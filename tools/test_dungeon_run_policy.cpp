@@ -121661,13 +121661,19 @@ static void TestHoldStandsTakeTheirOwnFloor()
     u.z = 132.4f;
     f.units.push_back(u);
     f.pointFloorZ = [](float x, float, float) { return 132.4f + (100.0f - x) * 0.2f; }; // the ramp rises behind the spot
-    std::vector<HoldStand> const stands = HoldStands(r, f, s);
+    // Building the list reads no floor (it runs every hold tick); the stands that are placed take theirs.
+    std::vector<HoldStand> stands = HoldStands(r, f, s);
     CHECK(stands.size() == 2);
+    for (HoldStand const& st : stands)
+        CHECK(st.z == 132.4f);
+    HoldStandsOnFloor(f, s, stands);
     for (HoldStand const& st : stands)
         CHECK(std::fabs(st.z - 133.6f) <= 0.05f);
     // No floor near the spot's height: the spot's height, as before.
     f.pointFloorZ = [](float, float, float) { return 79.2f; };
-    for (HoldStand const& st : HoldStands(r, f, s))
+    stands = HoldStands(r, f, s);
+    HoldStandsOnFloor(f, s, stands);
+    for (HoldStand const& st : stands)
         CHECK(st.z == 132.4f);
 }
 

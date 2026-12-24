@@ -23,17 +23,23 @@ def body(text, head):
 class FloorNetWiring(unittest.TestCase):
     def test_tether_walk_takes_its_own_floor(self):
         sup = body(REACH, "bool ai::FightTetherSupervise(")
-        self.assertIn("ai::FightTetherWalkFloor(tether, m, wx, wy, wz, ownFloor)", sup)
-        floor = sup.index("ai::FightTetherWalkFloor(")
-        # after the last thing that moves the point, before the ring veto and the hold read the final point
-        self.assertGreater(floor, sup.rindex("ShortenOutOfHazards("))
-        self.assertGreater(floor, sup.rindex("pickIdleRing()"))
-        self.assertLess(floor, sup.index("ai::StandLeashEndKeepout(ai, wx, wy, wz)"))
-        self.assertIn("!bot->IsInWater()", sup)
+        first = sup.index("ai::FightTetherWalkFloor(tether, m, wx, wy, wz, wetEnd(), endFloor)")
+        # resolved before anything is asked about the point, so that the checks read the floor the walk ends on
+        self.assertGreater(first, sup.index("FightTetherWalkBack("))
+        self.assertLess(first, sup.index("FightTetherHazardNear(ai, bot, wx, wy, wz"))
+        self.assertLess(first, sup.index("FightTetherWalkWakesIdle("))
+        # a refusal counts as no headway
+        self.assertGreater(sup.index("if (!floored)"), sup.index("FightTetherNoteWalkHeadway("))
+        # again only after the shortening, wanted at the height the point had; a ring pick keeps its own
+        again = sup.index("ai::FightTetherFloorNear(wz, ai::kWalkFloorLineBandYd, wetEnd(), endFloor, wz)")
+        self.assertGreater(again, sup.index("ShortenOutOfHazards("))
+        self.assertLess(again, sup.rindex("FightTetherWalkWakesIdle("))
+        self.assertIn("point.isInWater() || point.isUnderWater()", sup)
 
     def test_hold_row_takes_its_own_floor(self):
-        row = POLICY[POLICY.index("inline std::vector<HoldStand> HoldStands("):POLICY.index("inline bool SameStandNames(")]
-        self.assertIn("f.pointFloorZ(s.x + dx, s.y + dy, s.z)", row)
+        built = POLICY[POLICY.index("inline std::vector<HoldStand> HoldStands("):POLICY.index("inline void HoldStandsOnFloor(")]
+        self.assertNotIn("pointFloorZ", built)
+        self.assertIn("HoldStandsOnFloor(f, s, stands);\n            r.holdStands = std::move(stands);", POLICY)
 
     def test_thrown_net_at_start_and_landing(self):
         update = body(THROWN, "void Update(Player* bot, engine::Brain* brain)")
@@ -49,7 +55,7 @@ class FloorNetWiring(unittest.TestCase):
     def test_thrown_net_guards_and_move(self):
         net = body(THROWN, "bool PutBackOnFloor(")
         for needle in ('"TortoiseBots.Run.ThrownFloorNet", true', "IsBot()", "map->IsDungeon()", "PartyOnMap(bot)",
-                       "InWaterAt(bot)", "bot->GetTransport() != nullptr", "bot->IsInFlight()", "map->GetStaticHeight(",
+                       "InWaterAt(bot) || WaterAt(bot, map, x, y, z)", "bot->GetTransport() != nullptr", "bot->IsInFlight()", "map->GetStaticHeight(",
                        "engine::NavPolyAt(bot, x, y, floor,", "TeleportTo(bot->GetMapId(), x, y, floorZ"):
             self.assertIn(needle, net)
 

@@ -915,7 +915,7 @@ int main()
                 CHECK(std::fabs(wx - 3514.3f) < 0.2f && std::fabs(wy + 3379.0f) < 0.1f);
                 // GetHeightCompat: the highest floor under probeZ + 2.
                 auto floorAt = [&](float probeZ, float& z) { z = ramp(wx) <= probeZ + 2.0f ? ramp(wx) : 79.2f; return true; };
-                bool const found = FightTetherWalkFloor(t, priest, wx, wy, wz, floorAt);
+                bool const found = FightTetherWalkFloor(t, priest, wx, wy, wz, false, floorAt);
                 if (std::fabs(wz - 133.6f) > 0.1f)
                     std::cerr << "walk end z " << wz << ", floor 133.6\n";
                 CHECK(found && std::fabs(wz - 133.6f) <= 0.1f);
@@ -927,13 +927,30 @@ int main()
         FightTether t = TankTether();
         FightTetherMember m = At(FightTetherRole::Ranged, 40.0f);
         float wz = 0.0f;
-        CHECK(!FightTetherWalkFloor(t, m, 27.0f, 0.0f, wz, [](float, float& z) { z = -54.0f; return true; }));
-        CHECK(!FightTetherWalkFloor(t, m, 27.0f, 0.0f, wz, [](float, float&) { return false; }));
+        CHECK(!FightTetherWalkFloor(t, m, 27.0f, 0.0f, wz, false, [](float, float& z) { z = -54.0f; return true; }));
+        CHECK(!FightTetherWalkFloor(t, m, 27.0f, 0.0f, wz, false, [](float, float&) { return false; }));
         CHECK(wz == 0.0f);
         // A slope: tank at 0, member at 10 yd up, the point's floor between them is found from the line.
         m.z = 10.0f;
-        CHECK(FightTetherWalkFloor(t, m, 20.0f, 0.0f, wz, [](float probe, float& z) { z = 5.0f <= probe + 2.0f ? 5.0f : -54.0f; return true; }));
+        CHECK(FightTetherWalkFloor(t, m, 20.0f, 0.0f, wz, false, [](float probe, float& z) { z = 5.0f <= probe + 2.0f ? 5.0f : -54.0f; return true; }));
         CHECK(wz == 5.0f);
+    }
+
+    // A resolved end that is then moved (a ring pick at 0, shortened) under a gallery at 10 near the member keeps its floor.
+    {
+        float wz = 0.0f;
+        auto gallery = [](float probe, float& z) { z = 10.0f <= probe + 2.0f ? 10.0f : 0.0f; return true; };
+        CHECK(FightTetherFloorNear(wz, kWalkFloorLineBandYd, false, gallery, wz));
+        CHECK(wz == 0.0f);
+    }
+
+    // The healer ashore, the tank swimming over a bed far below: a point in water keeps its height, and the walk is made.
+    {
+        FightTether t = TankTether();
+        FightTetherMember m = At(FightTetherRole::Healer, 40.0f, 0.0f, 1.0f);
+        float wz = 0.0f;
+        CHECK(FightTetherWalkFloor(t, m, 27.0f, 0.0f, wz, true, [](float, float& z) { z = -20.0f; return true; }));
+        CHECK(wz == 0.0f);
     }
 
     std::cout << "All fight tether tests passed.\n";

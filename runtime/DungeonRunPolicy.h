@@ -1360,8 +1360,8 @@ constexpr float kHoldBehindYd = 6.0f;             // the ranged row this far beh
 constexpr float kHoldSpreadYd = 3.0f;             // ... its bots this far apart across the line ...
 constexpr float kHoldGatherYd = 10.0f;            // ... and none farther than this from the spot (nor out of the radius)
 constexpr float kHoldMobSideYd = 5.0f;            // the event's mobs' middle this far off the spot gives "away"
-constexpr float kHoldStandFloorBandYd = 3.0f;     // a stand's own floor this near the spot's height, else the spot's height
                                                   // (the four Stone Keepers ring the spot: 3.4 yd, no side)
+constexpr float kHoldStandFloorBandYd = 3.0f;     // a stand's own floor this near the spot's height, else the spot's height
 // Guarding the party from a stand point (GuardTarget): the run leader holds the
 // tank on "stay" at its pullback or walk-back point, where it does not go after
 // a mob on someone else. Uldaman rerun 2026-10-17, keepers door pull 100 and the
@@ -46728,9 +46728,7 @@ inline std::vector<HoldStand> HoldStands(const Run& r, const Facts& f, const Pla
                 dx *= reach / len;
                 dy *= reach / len;
             }
-            // Its own floor, not the spot's height (a row on a ramp stands under it at s.z); none near: the spot's.
-            float const h = f.pointFloorZ ? f.pointFloorZ(s.x + dx, s.y + dy, s.z) : s.z;
-            stands.push_back(HoldStand{names[i], s.x + dx, s.y + dy, std::fabs(h - s.z) <= kHoldStandFloorBandYd ? h : s.z});
+            stands.push_back(HoldStand{names[i], s.x + dx, s.y + dy, s.z});
         }
         return stands;
     };
@@ -46779,6 +46777,20 @@ inline std::vector<HoldStand> HoldStands(const Run& r, const Facts& f, const Pla
             return row(dx / len, dy / len);
     }
     return out;
+}
+
+// The stands about to be placed, each on its own floor rather than at the spot's height (a row on a ramp stands under it at
+// s.z); none near: the spot's. Read once, when the places are set, not on every tick the list is built.
+inline void HoldStandsOnFloor(const Facts& f, const PlanStep& s, std::vector<HoldStand>& stands)
+{
+    if (!f.pointFloorZ)
+        return;
+    for (HoldStand& st : stands)
+    {
+        float const h = f.pointFloorZ(st.x, st.y, s.z);
+        if (std::fabs(h - s.z) <= kHoldStandFloorBandYd)
+            st.z = h;
+    }
 }
 
 // Whether two stand lists name the same bots (positions aside: the event's
@@ -47060,6 +47072,7 @@ inline void HoldStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
         if (!r.holdPlaced || !SameStandNames(stands, r.holdStands))
         {
             r.holdPlaced = true;
+            HoldStandsOnFloor(f, s, stands);
             r.holdStands = std::move(stands);
             ++r.holdStandsGen;
             r.holdFarTicks = 0;

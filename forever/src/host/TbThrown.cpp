@@ -294,6 +294,12 @@ bool PartyOnMap(Player* bot)
     return false;
 }
 
+// Water (not only its surface) at the point.
+bool WaterAt(Player* bot, Map* map, float x, float y, float z)
+{
+    return (map->GetLiquidStatus(bot->GetPhaseShift(), x, y, z, {}) & (LIQUID_MAP_IN_WATER | LIQUID_MAP_UNDER_WATER)) != 0;
+}
+
 // The net under a thrown bot (TbThrownPure.h says why it cannot help a run past an obstacle): (x, y, z) is where its feet are
 // judged. True when it was put on the floor there: same x and y, the throw is lost and nothing is charged.
 bool PutBackOnFloor(Player* bot, Record& record, float x, float y, float z, float capZ)
@@ -308,7 +314,8 @@ bool PutBackOnFloor(Player* bot, Record& record, float x, float y, float z, floa
     net.instanceMap = map->IsDungeon();
     net.withParty = PartyOnMap(bot);
     net.alive = bot->IsAlive();
-    net.inWater = InWaterAt(bot);
+    // Where it is judged too: a late visit at the launch finds the swimmer already out of the water it was thrown from.
+    net.inWater = InWaterAt(bot) || WaterAt(bot, map, x, y, z);
     net.onTransport = bot->GetTransport() != nullptr;
     net.onTaxi = bot->IsInFlight();
     // Ground counts game objects too (a lift's deck under the feet); the floor it is put on is static only, never a lift's.
@@ -325,7 +332,7 @@ bool PutBackOnFloor(Player* bot, Record& record, float x, float y, float z, floa
     };
     auto const meshAt = [bot, map, x, y](float floor)
     {
-        if (map->GetLiquidStatus(bot->GetPhaseShift(), x, y, floor, {}) & (LIQUID_MAP_IN_WATER | LIQUID_MAP_UNDER_WATER))
+        if (WaterAt(bot, map, x, y, floor))
             return false;
         float polyZ = 0.0f;
         float polyDxy = 0.0f;
