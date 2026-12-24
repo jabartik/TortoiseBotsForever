@@ -2093,6 +2093,7 @@ TortoiseBots.Run.HoldUnreachableLead = 0
 #                     0 keeps the runner rules as before. Re-read on .reload config; a running run uses the new value
 #                     on its next tick.
 #        Default:     0
+#        A change needs a restart.
 #
 
 TortoiseBots.Run.RunnerGuard = 0

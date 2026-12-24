@@ -4497,7 +4497,6 @@ struct Run
     // the row's hold over; at the row's seconds the run ends.
     std::uint32_t bossGateHeldMs = 0;
     bool bossSeenAlive = false;     // a boss step: the boss was among the step's living units
-    bool bossReadAlive = false;     // ... read alive on this pass of the row (Facts::bossReadAlive): no 'already down' then
     // The run line's Hakkar notes (Facts::bossHpPct/bossBerserk/seekSiphon*): each is written once, the enrage at 540 s
     // and when the aura lands, the siphon once per cycle (kHakkarEntry, kHakkarBerserkSpell).
     bool bossBerserkSoonNoted = false;
@@ -4509,6 +4508,9 @@ struct Run
     // cleared by ResetStep (the same step across pauses) or a resume; a new run starts it over.
     std::set<std::uint32_t> bossFoughtEarly;
     std::set<std::size_t> bossStepsDown; // boss rows this run ended "boss down": a wipe or route return replays them
+    // Boss rows on which a living one of the entry was read (Facts::bossReadAlive) and no kill has been taken since. Kept
+    // over a resume and a wipe of the row: no earlier kill proves this one (the replay's 'already down', an old corpse).
+    std::set<std::size_t> bossReadAliveRows;
     bool replanStandWalked = false;      // TortoiseBots.Run.ReplanWalkToStand: a placed pull row has been at its stand row
     // A boss step past BossAwayWaitMs with the boss neither alive nor dead in sight asked the glue for the
     // instance-wide search (Facts::bossSearchRead, next tick); one per window (ResetStep clears it).
@@ -8521,7 +8523,6 @@ TB_RUN_FN void ResetStep(Run& r)
     // if he had been seen alive here, so his corpse near the lead bot is boss down.
     const PlanStep* const resetStep = Current(r);
     r.bossSeenAlive = resetStep && resetStep->kind == PlanStepKind::Boss && r.bossFoughtEarly.count(resetStep->entry) != 0;
-    r.bossReadAlive = false; // only a read of this pass: a boss fought early and killed since reads none
     r.bossSearchWanted = false;
     // The 600 s is cumulative per step across a pause and its resume: Resume calls ResetStep on the SAME step, so the timer
     // stays; NextStep moves on, so a new step starts it over, and so does a wipe return (ResetStandPullHold: the return is
@@ -38491,7 +38492,19 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
 // gap) is no dead boss.
 inline bool BossDownEvidence(const Run& r, const Facts& f)
 {
-    return f.bossDeadNearSpot || f.bossOwnDead || (r.bossSeenAlive && f.bossDeadNearLead);
+    if (f.bossOwnDead)
+        return true;
+    // A corpse is no proof while another of the entry reads alive: it may be an earlier life's (a script summoned him again).
+    if (f.bossReadAlive)
+        return false;
+    // Nor is the corpse this run already took as a kill, once a living one was read on the row again and has gone without one.
+    if (const PlanStep* const s = Current(r); s && f.bossCorpseGuid && r.bossReadAliveRows.count(r.step))
+    {
+        auto const kill = r.corpses.find(s->entry);
+        if (kill != r.corpses.end() && kill->second.guid == f.bossCorpseGuid)
+            return false;
+    }
+    return f.bossDeadNearSpot || (r.bossSeenAlive && f.bossDeadNearLead);
 }
 
 // The index of the row the next facts are read for (FactStep: a walk back replays an earlier one); -1: none.
@@ -38512,7 +38525,7 @@ TB_RUN_FN BossReading ReadingOfCurrentBoss(const Run& r, const Facts& f, std::si
     const PlanStep& s = r.plan->steps[r.step];
     if (s.kind != PlanStepKind::Boss || !s.entry)
         return BossReading::None;
-    if (f.bossOwnDead || f.bossDeadNearSpot)
+    if (f.bossOwnDead || (f.bossDeadNearSpot && !f.bossReadAlive))
         return BossReading::Dead;
     return f.bossSearchRead && f.bossSearchAlive ? BossReading::Alive : BossReading::None;
 }
@@ -39899,6 +39912,7 @@ inline void BossSearchDown(Run& r, const Facts& f, const PlanStep& s, std::uint3
     ClearDeathRoundArea(r);
     r.stealthPassed.erase(r.step);
     r.bossStepsDown.insert(r.step);
+    r.bossReadAliveRows.erase(r.step);
     std::string const after = " (an instance search after " + std::to_string(awayMs / 1000) + " s)";
     if (!f.bossSearchCorpseGuid)
     {
@@ -40093,6 +40107,7 @@ inline void FinishBossRow(Run& r, const Facts& f, const PlanStep& s)
     ClearDeathRoundAreaWon(r);
     r.stealthPassed.erase(r.step);
     r.bossStepsDown.insert(r.step);
+    r.bossReadAliveRows.erase(r.step);
     NextStep(r, "boss down" + diedAs);
     r.fightForwardDue = fought; // FightForwardTick
 }
@@ -40282,7 +40297,6 @@ inline bool StealthBaitTick(Run& r, const Facts& f, const PlanStep& s, std::uint
 inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vector<std::uint32_t>& killOrder,
     std::uint32_t dt, std::string& order)
 {
-    r.bossReadAlive = r.bossReadAlive || (s.kind == PlanStepKind::Boss && f.bossReadAlive);
     // The stealth bait of a flagged row, for the row's own team only (another team's row is skipped below, as any other pack is):
     // its walk and hold, or its pass. A bait left this tick (its formation read visible) ran the player gate with its exemption:
     // a player far from the lead bot holds the pull here, and the gate runs again next tick without the exemption.
@@ -41029,8 +41043,8 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
             return;
         }
         // A replayed row of a script-summoned boss this run saw die: there is no spawn to find, and nothing to skip. Not
-        // when a living one was read on this pass: the script summoned him again.
-        if (r.bossStepsDown.count(r.step) && !r.bossReadAlive && f.bossSearchRead && f.bossSearchNoSpawn)
+        // when a living one was read on the row since: the script summoned him again.
+        if (r.bossStepsDown.count(r.step) && !r.bossReadAliveRows.count(r.step) && f.bossSearchRead && f.bossSearchNoSpawn)
         {
             NextStep(r, "boss " + std::to_string(s.entry) + " already down in this run: a script summons him and the run saw his kill");
             return;
@@ -57057,6 +57071,9 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     // A summoned creature can appear and die entirely during combat.
     // Capture proof before any combat, task-busy or regroup early return.
     PlanStep const* pointUse = Current(r);
+    // A living boss of the row's entry, the same way: seen only while the party fights or rests, he is remembered all the same.
+    if (raw.bossReadAlive && pointUse && pointUse->kind == PlanStepKind::Boss && pointUse == FactStep(r))
+        r.bossReadAliveRows.insert(r.step);
     if (raw.proofRead && raw.proofUp && pointUse && pointUse == FactStep(r) &&
         pointUse->kind == PlanStepKind::UseItem && pointUse->openProof)
         r.itemProofStep = r.step;

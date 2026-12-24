@@ -27,7 +27,12 @@ namespace ai
                     it = watched_.erase(it);
                 else
                     ++it;
-            Watched& entry = watched_[{ instance, creature }];
+            auto const [it, added] = watched_.try_emplace({ instance, creature });
+            Watched& entry = it->second;
+            // A new entry counts from its birth time, so a look that had an older one sees a change and starts its clock again
+            // (after a stall longer than the watch a hit is forgotten with its entry).
+            if (added)
+                entry.hits = nowMs;
             entry.lookedMs = nowMs;
             until_.store(nowMs + kStaleHitWatchMs, std::memory_order_relaxed);
             armed_.store(true, std::memory_order_relaxed);

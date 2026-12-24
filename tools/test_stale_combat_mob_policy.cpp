@@ -101,12 +101,23 @@ int main()
     StaleHitLog log;
     CHECK(!log.Watching(1000));
     log.Note(1, 5);
-    CHECK(log.Watch(1, 5, 1000) == 0);
+    CHECK(log.Watch(1, 5, 1000) == 1000); // a new entry counts from its birth
     CHECK(log.Watching(1000) && log.Watching(1000 + kStaleHitWatchMs - 1) && !log.Watching(1000 + kStaleHitWatchMs));
     log.Note(1, 5); log.Note(2, 5); log.Note(1, 6);
-    CHECK(log.Watch(1, 5, 3000) == 1);
-    CHECK(log.Watch(2, 5, 3000) == 0 && log.Watch(1, 6, 3000) == 0);
-    CHECK(log.Watch(1, 5, 3000 + kStaleHitWatchMs + 1) == 0);      // forgotten, counted anew
+    CHECK(log.Watch(1, 5, 3000) == 1001);
+    CHECK(log.Watch(2, 5, 3000) == 3000 && log.Watch(1, 6, 3000) == 3000);
+    CHECK(log.Watch(1, 5, 3000 + kStaleHitWatchMs + 1) == 3000 + kStaleHitWatchMs + 1); // forgotten, counted anew
+    // A stall longer than the watch: the fresh hit goes with the entry, and the clock starts again, not on.
+    {
+        StaleHitLog stalled;
+        StaleCombatLook look;
+        StaleCombatMobFacts m = rift;
+        StaleCombatLookAgain(m, look, stalled.Watch(7, 42, 1000), 1000);
+        stalled.Note(7, 42);
+        std::uint32_t const later = 1000 + 3 * kStaleHitWatchMs;
+        StaleCombatLookAgain(m, look, stalled.Watch(7, 42, later), later);
+        CHECK(m.hitSinceLastLook && m.msWithoutVictim == 0);
+    }
     std::printf("PASS: %d stale-combat-mob checks\n", checks);
     return 0;
 }
