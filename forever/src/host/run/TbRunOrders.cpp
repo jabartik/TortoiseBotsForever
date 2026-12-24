@@ -19,6 +19,7 @@
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRun.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
+#include "playerbot/policy/dungeon/ReturnPositionPolicy.h"
 #include "host/run/TbRunBindingPure.h"
 #include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunFacts.h"
@@ -1570,6 +1571,7 @@ OrderAnswer DoRescueMember(Party const& ctx, ResolvedParty const& party, od::Par
     botAi->DropQueuedMovementOrders();
     botAi->Reset();
     botAi->SetMovementStrategy("stay");
+    h3::ApplyReturnPositionEvent(bot, true, ai::ReturnPositionEvent::RunMove, p.x, p.y, ground + 0.5f, bot->GetMapId());
     bot->GetMotionMaster()->Clear();
     OrderAnswer answer;
     Commit(ctx, order, nowMs, batch, answer);
@@ -1650,6 +1652,7 @@ OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed co
     ai->DropQueuedMovementOrders();
     ai->Reset();
     ai->SetMovementStrategy("stay");
+    h3::ApplyReturnPositionEvent(lead, true, ai::ReturnPositionEvent::RunMove, p.x, p.y, ground + 0.5f, lead->GetMapId());
     // #846: the run's own hold, so a fight lifts it (TbOrders.cpp LiftRunHoldInFight).
     ai->SetRunHoldActive(true);
     lead->GetMotionMaster()->Clear();
@@ -1691,6 +1694,8 @@ OrderAnswer DoBring(Party const& ctx, ResolvedParty const& party, od::Parsed con
         return Refuse(tele.code.empty() ? "failed" : tele.code, tele.text);
     if (PlayerbotAI* ai = AiOf(bot))
         ai->DropQueuedMovementOrders();
+    h3::ApplyReturnPositionEvent(bot, true, ai::ReturnPositionEvent::RunMove, bot->GetPositionX(), bot->GetPositionY(),
+        bot->GetPositionZ(), bot->GetMapId());
     OrderAnswer answer;
     Commit(ctx, order, nowMs, batch, answer);
     return Accept(answer, "bot:" + NameOf(bot), 1);
