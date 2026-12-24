@@ -88,6 +88,8 @@ class HireProvisionWiring(unittest.TestCase):
         provision = self.provision[i:self.provision.index("void SendParty", i)]
         self.assertIn('poolbags::Sync(bot, "hire");', provision)
         self.assertIn("sPlayerbotAIConfig.hireBagsByLevel", provision)
+        # With the key off too: the level's own bag pass waits for the bot's next think, after the kit.
+        self.assertNotRegex(provision, r'if \([^\n]*hireBagsByLevel\)\s+poolbags::Sync\(bot, "hire"\);')
         self.assertLess(provision.index("GiveLevel(pending.level)"), provision.index('poolbags::Sync(bot, "hire");'))
         self.assertLess(provision.index('poolbags::Sync(bot, "hire");'), provision.index("SetGearForTarget"))
         self.assertLess(provision.index('poolbags::Sync(bot, "hire");'), provision.index("fieldkit::Stock(bot);"))

@@ -2,6 +2,7 @@
 #include "playerbot/playerbot.h"
 #include "SnareTargetValue.h"
 #include "TargetValue.h"
+#include "DpsTargetValue.h"
 #include "CcMarkHoldPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/policy/combat/RaidSnarePolicy.h"
@@ -108,6 +109,10 @@ Unit* SnareTargetValue::Calculate()
                     return unit;
             }
         }
+
+        // TortoiseBots.Run.RunnerGuard: no charge after a runner into an idle pack.
+        if (spell == "intercept" && ai::RunnerGuardStopsWalk(ai, bot, unit))
+            continue;
 
         Unit* chaseTarget;
         switch (unit->GetMotionMaster()->GetCurrentMovementGeneratorType())

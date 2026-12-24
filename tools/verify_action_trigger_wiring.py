@@ -35,12 +35,6 @@ SKIP = {
 # Audited unresolvable refs (live files, kept deliberately; re-audit before
 # wiring anything new to these names):
 KNOWN = {
-    # Continuer of the "move random" node; "move random" itself is never
-    # queued, so this is unreachable, not a runtime hole.
-    'stay line': 'unreachable continuer',
-    # PossibleAdsStrategy is never added to any engine; its single node
-    # never evaluates. Delete the class if strategies are ever cleaned up.
-    'possible ads': 'strategy never added',
 }
 
 # Known-dead strategy files (exact basenames) whose queued names are expected

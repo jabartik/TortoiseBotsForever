@@ -10,6 +10,7 @@
 #include "host/TbH3.h"
 #include "host/run/TbPlanMatch.h"
 #include "host/run/TbRunGatherPure.h"
+#include "host/run/TbRunOffLevelPure.h"
 #include "host/run/TbRunRecoverPure.h"
 #include "host/run/TbRunStopPure.h"
 #include "host/run/TbRunHooks.h"
@@ -189,6 +190,7 @@ struct RunRec
         uint32 stepPass = 0;
     };
     StandHoldStallReport standHoldStall;
+    std::map<std::string, offlevel::Watch> offLevel; // TortoiseBots.Run.MemberFloorRescue: one watch a member
     ai::stall::TankStillWatch tankStill;        // [tank_still]: where the tank stopped and when it last said why (TankStillPolicy.h)
     // G8 (review): the bots the run's own `cc` orders marked, name -> mark. Run::ccHolds does not survive a step advance, a resume or a regroup
     // (DungeonRun::ResetStep clears it) and the bots' `rti cc` / `run cc family` do: this is what ClearRunCc resets at the run's end, moving an entry it

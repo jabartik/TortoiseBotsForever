@@ -73,13 +73,13 @@ namespace ai
             std::uint32_t destMapId = 0;
             float walkDistanceYd = 0.0f;
             bool destCapital = false;            // the destination area carries the capital chat flag
-            std::uint32_t destHostileLevel = 0;  // highest hostile creature level near the landing (0 = none)
+            std::uint32_t destHostiles = 0;      // creature spawns hostile to the bot's team near the landing (0 = none)
             bool destInstance = false;           // dungeon/raid destination, never a levelling exit
         };
 
         // Index of the portal to walk to, or -1. A destination that does not leave the bot's map and an instance
         // destination are refused. Rank, lexicographic: the least hostile landing (a bot is not dropped among the other
-        // side's guards; the level is the highest hostile creature within a capital's core), then a capital (services
+        // side's guards; counted as hostile spawns within a capital's core), then a capital (services
         // and the levelling network), then the shorter walk, then the lower entry so the pick is stable across ticks.
         inline int ChooseExitPortal(std::uint32_t botMapId, std::vector<PortalCandidate> const& candidates)
         {
@@ -98,8 +98,8 @@ namespace ai
 
                 PortalCandidate const& chosen = candidates[best];
                 bool better = false;
-                if (candidate.destHostileLevel != chosen.destHostileLevel)
-                    better = candidate.destHostileLevel < chosen.destHostileLevel;
+                if (candidate.destHostiles != chosen.destHostiles)
+                    better = candidate.destHostiles < chosen.destHostiles;
                 else if (candidate.destCapital != chosen.destCapital)
                     better = candidate.destCapital;
                 else if (candidate.walkDistanceYd != chosen.walkDistanceYd)
@@ -142,7 +142,7 @@ namespace ai
         struct Landing
         {
             bool capital = false;
-            std::uint32_t hostileLevel = 0;
+            std::uint32_t hostiles = 0;
         };
 
         struct LandingKey

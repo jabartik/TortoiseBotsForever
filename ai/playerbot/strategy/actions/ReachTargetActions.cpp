@@ -1957,6 +1957,100 @@ bool ai::LedgeHoldKeepsWalk(Player* bot)
     return LedgeHoldMemberOnNoFloor(bot);
 }
 
+namespace
+{
+// TortoiseBots.Run.HoldClearOfIdle: whether `target` has a healer of the party as its victim (the healer comes first).
+bool IdleClearHurtsHealer(Player* bot, Unit* target)
+{
+    Unit* const victim = target ? target->GetVictim() : nullptr;
+    Player* const owner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    return owner && bot->IsInSameRaidWith(owner) && PlayerbotAI::IsHeal(owner, true);
+}
+
+// Whether any member of the party has an attacker of the party in his reach (melee reach, a ranged damage dealer's spell range
+// and sight), and the party's health.
+bool IdleClearPartyInReach(PlayerbotAI* ai, Player* bot, std::uint64_t& health)
+{
+    std::vector<Player*> party;
+    health = 0;
+    if (Group* const group = bot->GetGroup())
+        for (Player* member : LiveGroupMembers(group))
+            if (member && member->IsAlive() && member->IsInWorld() && member->GetMap() == bot->GetMap())
+            {
+                party.push_back(member);
+                health += member->GetHealth();
+            }
+    for (Player* victim : party)
+        for (Unit* attacker : victim->getAttackers())
+            for (Player* member : party)
+            {
+                bool const healer = PlayerbotAI::IsHeal(member, true);
+                if (ai::IdleClearHolds(PlayerbotAI::IsTank(member, true), ai->IsRanged(member), healer)
+                        ? member->IsWithinMeleeRange(attacker)
+                        : !healer && member->GetDistance(attacker) <= ai->GetRange("spell") &&
+                            member->IsWithinLOSInMap(attacker, LINEOFSIGHT_ALL_CHECKS))
+                    return true;
+            }
+    return false;
+}
+}
+
+bool ai::IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd)
+{
+    std::uint64_t fight = 0;
+    Player* lead = nullptr;
+    if (!TortoiseBots::run::IdleClearOfMember(bot, fight, lead) || !target || !target->IsInWorld() ||
+        !IdleClearHolds(PlayerbotAI::IsTank(bot, true), ai->IsRanged(bot), PlayerbotAI::IsHeal(bot, true)))
+        return false;
+    PlayerbotAI* const leadAi = PlayerbotAIStorage::Instance().GetAI(lead);
+    if (!leadAi || !leadAi->GetAiObjectContext())
+        return false;
+    ai::IdleClearMemory& run = leadAi->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().idleClear;
+    if (run.fight != fight)
+    {
+        run.fight = fight;
+        run.stall = ai::IdleClearStall();
+    }
+    std::vector<ai::StandPullIdlePack> packs;
+    if (run.stall.off || !StandLeashIdlePacksOf(ai, bot, packs))
+        return false;
+    ai::StandPullWalkPoint const end = ai::IdleClearWalkEnd({bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()},
+        {target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()},
+        std::max(reachYd, bot->GetMeleeRange(target)));
+    if (!ai::IdleClearEndHeld(end, packs, IdleClearHurtsHealer(bot, target), StandPullPlayerOrdered(ai, target),
+            [&](ai::StandPullIdlePack const& pack) { return ai::FormationPackSeen(bot, end.x, end.y, end.z, pack); }))
+        return false;
+    std::uint64_t health = 0;
+    bool const inReach = IdleClearPartyInReach(ai, bot, health);
+    if (!ai::IdleClearStallTick(run.stall, inReach, health, WorldTimer::getMSTime()))
+        return true;
+    sLog.outString("TortoiseBots: hold-clear-of-idle: nothing in reach while the party takes damage: off for this fight (%s)",
+        lead->GetName().c_str());
+    return false;
+}
+
+bool ai::IdleClearEngageDue(PlayerbotAI* ai, Player* bot)
+{
+    // The key and the run first (IdleClearOfMember): with the key off no target value is computed.
+    std::uint64_t fight = 0;
+    Player* lead = nullptr;
+    if (!ai || !bot || !bot->IsAlive() || !TortoiseBots::run::IdleClearOfMember(bot, fight, lead) ||
+        !PlayerbotAI::IsTank(bot, true))
+        return false;
+    Unit* target = bot->GetVictim();
+    if (!target)
+        target = ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
+    if (!target || bot->IsWithinMeleeRange(target) ||
+        !IdleClearReachHeld(ai, bot, target, sPlayerbotAIConfig.meleeDistance))
+        return false;
+    std::uint32_t& last = ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().idleClear.engageMs;
+    std::uint32_t const now = WorldTimer::getMSTime();
+    if (last && now - last < 1000)
+        return false;
+    last = now;
+    return true;
+}
+
 bool ai::LedgeHoldReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, char const* source)
 {
     if (!LedgeHoldReachBlocked(ai, bot, target, source))

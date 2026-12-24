@@ -1,5 +1,6 @@
 #include "TbDashboard.h"
 #include "TbBotMgr.h"
+#include "TbVersion.h"
 #include "dash/TbDashEndpoint.h"
 #include "dash/TbDashboardAppearancePure.h"
 #include "dash/TbDashboardStatePure.h"
@@ -514,7 +515,7 @@ void SendServerInfo()
     TortoiseBots::BotMgr& mgr = TortoiseBots::BotMgr::Instance();
     std::ostringstream ss;
     ss << "{\"v\":" << ProtocolVersion << ",\"session\":" << s.session << ",\"seq\":" << s.seq << ",\"ts\":" << GameTime::GetGameTime()
-       << ",\"type\":\"SERVER_INFO\",\"module_version\":\"forever-port\",\"core_revision\":\"" << Escape(GitRevision::GetHash())
+       << ",\"type\":\"SERVER_INFO\",\"module_version\":\"" << Escape(TortoiseBots::BuildVersion()) << "\",\"core_revision\":\"" << Escape(GitRevision::GetHash())
        << "\",\"core_date\":\"" << Escape(GitRevision::GetDate()) << "\",\"uptime\":" << GameTime::GetUptime()
        << ",\"max_level\":" << sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL)
        << ",\"rates\":{\"xp_kill\":" << sWorld->getRate(RATE_XP_KILL) << ",\"xp_quest\":" << sWorld->getRate(RATE_XP_QUEST)
@@ -1109,7 +1110,7 @@ void NoteEnemy(FightAcc& fight, Unit const* unit)
     auto& entry = fight.engaged[creature->GetEntry()];
     entry.first = creature->GetName();
     entry.second.insert(creature->GetGUID());
-    if (DashBoss(creature) && !fight.boss)
+    if (!fight.boss && DashBoss(creature))
     {
         fight.boss = creature->GetEntry();
         fight.bossName = creature->GetName();

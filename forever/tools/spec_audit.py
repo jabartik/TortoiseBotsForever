@@ -138,6 +138,7 @@ def load_class_spells(root):
     table = defaultdict(dict)
     for number, fields in rows:
         klass, name, ids_text, sources_text = fields[0], fields[1].strip().lower(), fields[2], fields[3]
+        name = spell_audit.HOST_NAMES.get(name, name)
         level_text = fields[4] if len(fields) > 4 else ''
         ids = [int(value) for value in ids_text.split(';') if value.strip()]
         if not ids:

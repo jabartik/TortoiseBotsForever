@@ -89,7 +89,7 @@ The gear readiness of the bots you may order: the claimed guild bots you control
 .bot version
 ```
 
-Aliases: `.bot v`, `.bot about`, `.bot credits`. Prints the build line, the `TBM:VERSION` line the addon handshakes, and the author credit.
+Aliases: `.bot v`, `.bot about`, `.bot credits`. Prints `TortoiseBots: version: <version> (commit <module commit>, core <core commit>)`, the `TBM:VERSION` line the addon handshakes, and the author credit. Copy the first line into a fault report. What the version says for a release, a development or a source-archive build: [Checking the build](../../server/install.md#checking-the-build).
 
 ### `.bot features`
 
