@@ -68,7 +68,7 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         self.assertIn("FormationStationKeepsRefusedSpot(", follow)
         # the refused slot's follow is behind the leader at the ordinary distance: angle 0 is in front of him
         at = follow.index("if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())")
-        call = follow[at:follow.index("else", at)]
+        call = follow[at:follow.index("formation->getOffset()", at)]
         self.assertIn('moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));', call)
         self.assertNotIn("Follow(followTarget, 0, 0)", call)
 

@@ -910,23 +910,29 @@ void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, Unit* leader, std:
     Player* const player = botLed ? nullptr : FormationPlayerLead(ai, bot, leader);
     ai::FormationPackRule const rule = ai::FormationPackRuleFor(map->IsDungeon(), map->IsRaid(), bot->InBattleground(),
         botLed, player != nullptr);
-    if (rule == ai::FormationPackRule::None)
-        return;
-    if (rule == ai::FormationPackRule::BotLedRun)
+    ai::FormationPackRead& read = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().formationPacks;
+    if (rule == ai::FormationPackRule::None || rule == ai::FormationPackRule::BotLedRun)
     {
-        StandLeashIdlePacksOf(ai, bot, out);
+        read = ai::FormationPackRead(); // no player's party: the follow keeps its own way with a refused place
+        if (rule == ai::FormationPackRule::BotLedRun)
+            StandLeashIdlePacksOf(ai, bot, out);
         return;
     }
-    ai::FormationPackRead& read = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().formationPacks;
     std::uint32_t const nowMs = WorldTimer::getMSTime();
     if (ai::FormationPackReadDue(read, nowMs, bot->GetMapId(), bot->GetInstanceId()))
     {
         read = ai::FormationPackRead{true, nowMs, bot->GetMapId(), bot->GetInstanceId(), {}};
-        std::size_t looked = 0;
+        // Distance first, then the cap: the list is in no order, and the nearest pack may be listed last.
+        std::vector<std::pair<float, ObjectGuid>> nearest;
         for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
+            if (Unit* const unit = ai->GetUnit(guid))
+                if (unit->IsInWorld())
+                    nearest.emplace_back(ai::StandPullLeashDistance(player->GetPositionX(), player->GetPositionY(),
+                        player->GetPositionZ(), unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ()), guid);
+        ai::FormationPackNearest(nearest);
+        for (std::pair<float, ObjectGuid> const& entry : nearest)
         {
-            if (looked++ == ai::kFormationPackLookCap)
-                break;
+            ObjectGuid const& guid = entry.second;
             float const radius = StandPullIdlePackRadius(ai, bot, guid);
             if (radius <= 0.0f)
                 continue;

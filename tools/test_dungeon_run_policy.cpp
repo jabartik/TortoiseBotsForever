@@ -71149,6 +71149,41 @@ static void TestAPullThatNeverAnswersIsPassedAfterOneTry()
     CHECK(again.pullGuid == 9 && !again.passed.count(9));
 }
 
+// Through the row's own tick: a pack passed for no answer ends the row once; the next row is played, not skipped, and the
+// tank is not sent back. A patrol of the row that is still away keeps the row open.
+static void TestAPackPassedForNoAnswerPlaysTheNextRowOnce()
+{
+    for (bool attackable : {true, false})
+    {
+        DungeonPlan plan = PatrolPullPlan();
+        plan.steps[1].flags = 0;
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(3.0f);
+        Tick(r, f);
+        CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9);
+        f.pullSwung = true;
+        Tick(r, f);
+        f.units[0].attackable = attackable;
+        std::string order;
+        for (std::uint32_t ms = 0; ms < 10000 && r.step == 1; ms += kTickMs)
+            order = Tick(r, f);
+        CHECK(r.step == 2 && r.pullGuid == 0);
+        CHECK(order.compare(0, 4, "pull") != 0);
+        Tick(r, f);
+        CHECK(r.step == 2 && r.pullGuid == 0);
+    }
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = 0;
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(3.0f);
+    Tick(r, f);
+    f.patrollers = {PatrolUnit(30, 11368, 45.0f, 300)};
+    f.pullSwung = true;
+    for (std::uint32_t ms = 0; ms < 10000 && !r.passed.count(9); ms += kTickMs)
+        Tick(r, f);
+    CHECK(r.passed.count(9) && r.step == 1 && !r.notCleared.count(1));
+}
+
 static void TestStandPullShotLosAheadEndsAPullWhoseCastFailed()
 {
     DungeonPlan plan = PatrolPullPlan();
@@ -124326,6 +124361,7 @@ int main()
     TestKillOrderSheepInTheFight();
     TestDeadZonePullCancelledSkipsATrashRowAfterTwo();
     TestAPullThatNeverAnswersIsPassedAfterOneTry();
+    TestAPackPassedForNoAnswerPlaysTheNextRowOnce();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

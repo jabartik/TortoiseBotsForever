@@ -32,10 +32,17 @@ class PlayerSlotWiringTest(unittest.TestCase):
     def test_a_players_party_reads_once_a_second_and_a_capped_list(self):
         read = read_body()
         due = read[read.index("FormationPackReadDue("):]
-        self.assertIn("ai::kFormationPackLookCap", due)
-        self.assertLess(due.index("ai::kFormationPackLookCap"), due.index("StandPullIdlePackRadius(ai, bot, guid)"))
+        self.assertLess(due.index("ai::FormationPackNearest("), due.index("StandPullIdlePackRadius(ai, bot, guid)"))
         self.assertIn("ai::FormationPlayerPack(", due)
         self.assertIn("formationPacks = other.formationPacks;", LAST_MOVE)
+
+    def test_a_players_refused_bot_takes_the_side_away_from_the_pack(self):
+        follow = (ROOT / "ai/playerbot/strategy/actions/FollowActions.cpp").read_text()
+        at = follow.index("if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())")
+        refused = follow[at:follow.index("formation->getOffset()", at)]
+        self.assertIn("ai::FormationPackReadLive(", refused)
+        self.assertIn("ai::FormationAwaySpot(", refused)
+        self.assertIn("ai->StopMoving();", refused)
 
 
 if __name__ == "__main__":

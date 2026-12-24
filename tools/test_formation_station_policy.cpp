@@ -881,8 +881,42 @@ static void TestPackReadOnceASecond()
     CHECK(kFormationPackLookCap == 40);
 }
 
+// A full room: the nearest pack is read whatever its place in the unit list.
+static void TestPackReadTakesTheNearest()
+{
+    std::vector<std::pair<float, int>> units;
+    for (int i = 0; i < 45; ++i)
+        units.push_back({30.0f + 0.1f * i, i});
+    units.push_back({12.0f, 100}); // the 46th listed, the nearest
+    units.push_back({56.0f, 101}); // too far to matter
+    FormationPackNearest(units);
+    CHECK(units.size() == kFormationPackLookCap);
+    CHECK(units.front().second == 100);
+    for (auto const& unit : units)
+        CHECK(unit.first <= kFormationPackReadYd);
+}
+
+// A refused member of a player's party waits on the side away from the pack, wherever the player faces.
+static void TestRefusedSpotIsAwayFromThePack()
+{
+    float x = 0.0f, y = 0.0f;
+    StandPullIdlePack ahead{14.0f, 0.0f, 12.0f, 0.0f, 1};
+    CHECK(FormationAwaySpot(0.0f, 0.0f, 0.0f, 4.0f, &ahead, 1, x, y));
+    CHECK(Near(x, -4.0f, 0.01f) && Near(y, 0.0f, 0.01f));
+    StandPullIdlePack behind{-14.0f, 0.0f, 12.0f, 0.0f, 1};
+    CHECK(FormationAwaySpot(0.0f, 0.0f, 0.0f, 4.0f, &behind, 1, x, y));
+    CHECK(Near(x, 4.0f, 0.01f) && Near(y, 0.0f, 0.01f));
+    // Packs on every side: no spot, he stays.
+    StandPullIdlePack const around[] = {{14.0f, 0.0f, 12.0f, 0.0f, 1}, {-14.0f, 0.0f, 12.0f, 0.0f, 2},
+        {0.0f, 14.0f, 12.0f, 0.0f, 3}, {0.0f, -14.0f, 12.0f, 0.0f, 4}};
+    CHECK(!FormationAwaySpot(0.0f, 0.0f, 0.0f, 4.0f, around, 4, x, y));
+    CHECK(!FormationAwaySpot(0.0f, 0.0f, 0.0f, 4.0f, nullptr, 0, x, y));
+}
+
 int main()
 {
+    TestPackReadTakesTheNearest();
+    TestRefusedSpotIsAwayFromThePack();
     TestPlayerLedPackRule();
     TestPlayerLedPackRadius();
     TestPlayerLedPackInTheWorld();

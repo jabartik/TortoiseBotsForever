@@ -129,7 +129,24 @@ bool FollowAction::Execute(Event& event)
                 // (angle pi; 0 is in front of him, toward the next pack) at the ordinary follow distance.
                 FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
                 if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())
-                    moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));
+                {
+                    // A real player need not face the next pack: his party takes the side of him away from the pack, and
+                    // with none clear the bot stays where it stands.
+                    ai::FormationPackRead const& read = AI_VALUE(LastMovement&, "last movement").formationPacks;
+                    float x = 0.0f, y = 0.0f;
+                    if (!ai::FormationPackReadLive(read, bot->GetMapId(), bot->GetInstanceId()) || read.packs.empty())
+                        moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));
+                    else if (ai::FormationAwaySpot(followTarget->GetPositionX(), followTarget->GetPositionY(),
+                            followTarget->GetPositionZ(), ai->GetRange("follow"), read.packs.data(), read.packs.size(), x, y))
+                        moved = MoveTo(bot->GetMapId(), x, y, followTarget->GetPositionZ(), false, false, false, false,
+                            "move_follow");
+                    else
+                    {
+                        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                            ai->StopMoving();
+                        moved = true;
+                    }
+                }
                 else
                     moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());
             }

@@ -340,7 +340,7 @@ constexpr float kExactBackYd = 6.5f;              // a `cmd move` shorter than ~
 constexpr std::uint32_t kExactCapMs = kWalkRetryMs * kWalkTries; // the tighten's ceiling out of combat (36 s): then pause
 constexpr std::uint32_t kPullNoFightMs = 25000;   // a pull that started no fight in this time failed
 // ... and one whose target the tank has swung at needs no longer than this to be seen as one that cannot be hit or never
-// fights back (Stratholme's Plagued Insect beside a stand): passed after that one try (PullUnanswered).
+// fights back (Stratholme's Plagued Insect beside a stand): passed after that one try (PullNoAnswerTick).
 constexpr std::uint32_t kPullNoAnswerMs = 5000;
 // A pull's joiners: hostiles engaged with the party in this window after its pullback that are not in
 // the pulled pack (turtle-agent counts its own from the frames over the same 10 s).
@@ -26648,25 +26648,63 @@ inline bool DeadZonePullCancelTick(Run& r, const Facts& f)
     return true;
 }
 
-// Whether the pull under way got no answer: the tank swung at its unit kPullNoAnswerMs ago and no fight started. A trash
-// row's pull or a hop only: a boss, a stand pull and a wait's walker keep their own rules.
-inline bool PullUnanswered(Run& r, const Facts& f)
+// A pull with no answer: the tank swung at its unit kPullNoAnswerMs ago and no fight started. A trash row's pull or a
+// hop only: a boss, a stand pull and a wait's walker keep their own rules. The unit is passed after this one try; a trash
+// row with nothing else to pull or wait for ends as skipped, never as cleared. It ends a row where a dead-zone cancel
+// does (true: the tick is over), never inside AwaitPull, after which a row's step would run on with the old row.
+inline bool PullNoAnswerTick(Run& r, const Facts& f)
 {
     const PlanStep* const s = Current(r);
-    if (r.pullGuid == 0 || r.pullGuid == r.waitWalkerOutGuid || f.anyInCombat || f.leadInCombat || !s ||
-        (s->kind != PlanStepKind::Pull && !r.pullHop) || (s->flags & ai::kPlanFlagStandPull))
+    if (r.phase != Phase::AwaitPull || r.pullGuid == 0 || r.pullGuid == r.waitWalkerOutGuid || f.anyInCombat ||
+        f.leadInCombat || !s || (s->kind != PlanStepKind::Pull && !r.pullHop) || (s->flags & ai::kPlanFlagStandPull))
         return false;
     if (f.pullSwung && !r.pullSwung)
     {
         r.pullSwung = true;
         r.pullSwungMs = r.phaseMs;
     }
-    return r.pullSwung && r.phaseMs - r.pullSwungMs >= kPullNoAnswerMs;
+    if (!r.pullSwung || r.phaseMs - r.pullSwungMs < kPullNoAnswerMs)
+        return false;
+    std::uint64_t const pulled = r.pullGuid;
+    bool const hop = r.pullHop;
+    std::string const why = "the pull at " + PulledUnitText(f, pulled) +
+        " drew no answer: a swing at it started no fight (it cannot be hit or never fights back)";
+    Run::EventNote event;
+    event.name = "pull-no-answer";
+    event.why = "step " + std::to_string(r.step) + ": " + why;
+    r.runEvents.push_back(event);
+    r.passed.insert(pulled);
+    if (r.patrolSeen.count(pulled))
+        r.patrolGaveUp.insert(pulled);
+    if (hop)
+        r.neverCame.insert(pulled);
+    ClearStandTankHold(r);
+    ClearStandLeash(r);
+    r.pullGuid = 0;
+    r.pullLosFailedGuid = 0;
+    r.standPullAwayPullGuid = 0;
+    r.pullEntry = 0;
+    r.pullHop = false;
+    r.bodyPullOrder.clear();
+    bool another = hop;
+    for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue})
+        for (const UnitFact& u : *list)
+            another = another || (u.hostile && !r.passed.count(u.guid) && !r.unreachable.count(u.guid));
+    for (const UnitFact& u : f.patrollers)
+        another = another || PatrollerToWaitFor(r, f, u);
+    if (!another)
+    {
+        r.notCleared.insert(r.step);
+        NextStep(r, "pack skipped, not cleared: " + why);
+        return true;
+    }
+    EnterPhase(r, Phase::Begin);
+    return true;
 }
 
 inline void AwaitPull(Run& r, const Facts& f)
 {
-    if (DeadZonePullCancelTick(r, f))
+    if (DeadZonePullCancelTick(r, f) || PullNoAnswerTick(r, f))
         return;
     // TortoiseBots.Run.StandPullShotLosAhead: the pull's cast failed on line of sight and started no fight: end the
     // pull at once (counts back like an aborted shot that started no fight) so the walker's next radius crossing and sight
@@ -26692,18 +26730,14 @@ inline void AwaitPull(Run& r, const Facts& f)
         EnterPhase(r, Phase::Begin);
         return;
     }
-    bool const unanswered = PullUnanswered(r, f);
-    if (!unanswered && r.phaseMs < kPullNoFightMs)
+    if (r.phaseMs < kPullNoFightMs)
         return;
-    std::uint64_t const pulled = r.pullGuid;
-    bool const hop = r.pullHop;
     // A wait's walker pull that drew no fight is no ban: the same walker may come back into reach, and the wait's own
     // kWaitWalkerPulls (and kMaxPullsPerTarget) are its cap.
     bool const walkerPull = r.pullGuid != 0 && r.pullGuid == r.waitWalkerOutGuid;
     r.waitWalkerOutGuid = 0;
     auto it = r.pullTries.find(r.pullGuid);
-    // (A walker's pull is never `unanswered`: PullUnanswered leaves it to the wait.)
-    if (unanswered || (!walkerPull && it != r.pullTries.end() && it->second >= kPullTriesPerUnit))
+    if (!walkerPull && it != r.pullTries.end() && it->second >= kPullTriesPerUnit)
     {
         r.passed.insert(r.pullGuid);
         if (r.patrolSeen.count(r.pullGuid))
@@ -26721,26 +26755,6 @@ inline void AwaitPull(Run& r, const Facts& f)
     r.pullEntry = 0;
     r.pullHop = false;
     r.bodyPullOrder.clear(); // a body-pull retry whose pull ended is no order refused later
-    if (unanswered)
-    {
-        std::string const why = "the pull at " + PulledUnitText(f, pulled) +
-            " drew no answer: a swing at it started no fight (it cannot be hit or never fights back)";
-        Run::EventNote event;
-        event.name = "pull-no-answer";
-        event.why = "step " + std::to_string(r.step) + ": " + why;
-        r.runEvents.push_back(event);
-        // A trash row with nothing else to pull ends here, as skipped and never as cleared.
-        bool another = hop;
-        for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue})
-            for (const UnitFact& u : *list)
-                another = another || (u.hostile && !r.passed.count(u.guid) && !r.unreachable.count(u.guid));
-        if (!another)
-        {
-            r.notCleared.insert(r.step);
-            NextStep(r, "pack skipped, not cleared: " + why);
-            return;
-        }
-    }
     EnterPhase(r, Phase::Begin);
 }
 
@@ -40334,7 +40348,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         CompletePullRowClear(r, f, s);
         return;
     }
-    if (DeadZonePullCancelTick(r, f) || StandPullShotLosFailedTick(r, f, s))
+    if (DeadZonePullCancelTick(r, f) || PullNoAnswerTick(r, f) || StandPullShotLosFailedTick(r, f, s))
         return;
     if (StandPullAwayPullTick(r, f, dt, order))
         return;
