@@ -15,21 +15,24 @@ dungeon: "The Deadmines"
 order: 21
 reference_order: 3
 level: 22
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 22: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-24"
+proof_note: "passed once on core 0.1.44: 184 of 184 steps, 122 of 122 pulls, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, 15 legs, 122 pulls, 6 boss steps, the run keys, the weak spots and the level-22 run."
 guide_blurb: "the 15 legs, 122 pulls and 6 boss steps, run to the end at level 22"
 ---
 
 # The Deadmines Guide
 
+**PROOF:** passed once, on 24 December 2026, at level 22 on core 0.1.44: all 184 steps, all 122 pulls and all six bosses,
+with no deaths, no wipes, no pauses and no help, in 46.9 minutes.
+
 The Deadmines is the level-22 Westfall dungeon on map 36. The `deadmines` plan has been run end to end at level 22 with its doors, the gunpowder and the cannon.
 
 - **Recommended level:** 22 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `deadmines` (15 legs, 184 steps, 122 pulls, 6 boss steps).
-- **Time:** about 45 min in the run on ForeverCore 0.1.44 (57.9 min in the earlier run).
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 22): a full run of all 184 steps in 45 minutes, all six bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
+- **Time:** about 47 min in the run on ForeverCore 0.1.44 (57.9 min in the older run).
 
 ## Before you start
 
@@ -51,7 +54,7 @@ The plan's first step stands at -17.300 -383.700 62.400. It needs no key and no 
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. It only acts once a walk has stalled and names the reason. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | not changed | `720` | The run took 57.9 min, inside the shipped cap. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | not changed | `720` | The run took 46.9 min, inside the shipped cap. |
 
 `AiPlayerbot.DungeonRunAutoCc` needs no line: a five-man run goes without automatic crowd control, as every recorded run did. Keep `AiPlayerbot.DungeonSelfClear` on.
 
