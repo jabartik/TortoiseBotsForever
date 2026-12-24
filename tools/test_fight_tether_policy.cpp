@@ -993,6 +993,27 @@ int main()
         CHECK(z == 5.0f);
     }
 
+    // The edge point hangs over a hole: a unit attacking the party is not left alone for it, any other reach is held.
+    {
+        StandPullLeash l;
+        l.on = true;
+        StandPullReachFacts r;
+        r.tankFighting = true;
+        r.tx = 20.0f;
+        r.reachYd = 30.0f;
+        float wx = 0.0f, wy = 0.0f, wz = 0.0f;
+        r.targetHitsParty = true;
+        CHECK(StandPullLeashReach(l, r, wx, wy, wz) == StandPullReach::EdgeMove);
+        CHECK(StandPullLeashNoFloor(l, r) == StandPullReach::Free);
+        r.targetHitsParty = false;
+        CHECK(StandPullLeashNoFloor(l, r) == StandPullReach::Hold);
+        r.melee = r.tanksTarget = true;
+        l.fightMs = kStandPullComeMs;
+        CHECK(StandPullLeashNoFloor(l, r) == StandPullReach::Free);
+        r.targetNearIdlePack = true; // the idle pack's hold stays
+        CHECK(StandPullLeashNoFloor(l, r) == StandPullReach::Hold);
+    }
+
     // Only water deep enough to swim keeps the height: a wet ramp is floor, and so is a bridge over deep water.
     {
         // liquid, the end's height, the water's surface, its bed

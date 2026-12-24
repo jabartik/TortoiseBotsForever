@@ -55,6 +55,8 @@ class FloorNetWiring(unittest.TestCase):
         floored = judge.index("StandPullWalkFloored(bot, leash.z,")
         self.assertGreater(floored, judge.index("StandLeashJudgeMove("))
         self.assertLess(floored, judge.rindex("StandLeashEndRinged("))
+        self.assertGreater(judge.index("ai::StandPullLeashDistance(f.bx, f.by, f.bz, v.x, v.y, v.z)"), floored)
+        self.assertIn("return ai::StandPullLeashNoFloor(leash, r);", body(REACH, "static ai::StandPullReach StandPullReachOnFloor("))
         intercept = POLICY[POLICY.index("inline bool StandHoldTargetPoint("):POLICY.index("inline void StandTankHoldTick(")]
         self.assertLess(intercept.index("ai::WalkEndFloor("), intercept.index("r.standHoldInterceptOn = true;"))
 

@@ -63,7 +63,7 @@ static bool StandPullWalkFloored(Player* bot, float standZ, float ownZ, float wx
     return ai::WalkEndFloor(wz, standZ, ownZ, WalkEndSwims(bot, wx, wy, wz), floorAt, wz);
 }
 
-// StandPullLeashReach with the walk it orders ending on its own floor before anything is asked about that point; none near: held.
+// StandPullLeashReach with the walk it orders ending on its own floor before anything is asked about that point.
 static ai::StandPullReach StandPullReachOnFloor(Player* bot, ai::StandPullLeash const& leash, ai::StandPullReachFacts const& r,
     float& wx, float& wy, float& wz)
 {
@@ -71,7 +71,7 @@ static ai::StandPullReach StandPullReachOnFloor(Player* bot, ai::StandPullLeash 
     if (v != ai::StandPullReach::EdgeMove && v != ai::StandPullReach::WalkBack)
         return v;
     if (!StandPullWalkFloored(bot, leash.z, r.bz, wx, wy, wz))
-        return ai::StandPullReach::Hold;
+        return ai::StandPullLeashNoFloor(leash, r);
     // The point on the floor may be where the member already stands.
     if (v == ai::StandPullReach::EdgeMove &&
         ai::StandPullLeashDistance(r.bx, r.by, r.bz, wx, wy, wz) <= ai::kStandPullEdgeMarginYd)
@@ -1311,7 +1311,9 @@ ai::StandLeashMoveVerdict ai::StandLeashJudgeDestination(PlayerbotAI* ai, Player
     StandLeashMoveVerdict v = StandLeashJudgeMove(leash, f, rings);
     // The substituted point's height is on the stand's line, or the destination's own beside it: its own floor before anything
     // is asked about it; none near: held.
-    if (v.move == StandLeashMove::ToEdge && !StandPullWalkFloored(bot, leash.z, bot->GetPositionZ(), v.x, v.y, v.z))
+    // The judge's "already there" was asked at the height before the floor: asked again.
+    if (v.move == StandLeashMove::ToEdge && (!StandPullWalkFloored(bot, leash.z, f.bz, v.x, v.y, v.z) ||
+            ai::StandPullLeashDistance(f.bx, f.by, f.bz, v.x, v.y, v.z) <= ai::kStandPullEdgeMarginYd))
         v.move = StandLeashMove::Hold;
     // r21: the policy's clamp knows only the rings this read can place; the end point's own verdict came from the snapshot-aware check
     // too, so the point substituted for the walk is asked the same full check before it goes out. One the snapshot knows and the nearby

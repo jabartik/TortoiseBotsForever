@@ -1037,6 +1037,15 @@ namespace ai
         return StandPullReach::EdgeMove;
     }
 
+    // No floor under the point the reach would walk to: a unit attacking the party is treated as one that point cannot see
+    // (Free: the member goes for it); any other reach is held.
+    inline StandPullReach StandPullLeashNoFloor(StandPullLeash const& l, StandPullReachFacts r)
+    {
+        r.pointSees = false;
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        return StandPullLeashReach(l, r, x, y, z) == StandPullReach::Free ? StandPullReach::Free : StandPullReach::Hold;
+    }
+
     // Whether a hostile reach may land at (x, y, z): inside the member's stand limit (the chase edge for a melee defence),
     // or beyond it when a defence target stands where the edge point cannot reach or see it (the reach's Free defence).
     // A route bending around a ledge must not put the landing past the edge the reach holds.
