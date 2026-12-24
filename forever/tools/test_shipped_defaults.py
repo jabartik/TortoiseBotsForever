@@ -639,6 +639,16 @@ class ShippedDungeonDefaults(unittest.TestCase):
         keep = read(ROOT / "ai" / "playerbot" / "AvoidAoePolicy.h")
         self.assertIn("return lineSet ? value : run && !raid;", keep)
 
+    def test_the_startup_log_table_matches_the_proven_defaults(self):
+        expected = {}
+        for key, value in PROVEN.items():
+            if value == "0":
+                continue
+            expected[key] = "0" if value == FIVE_MAN_OFF else "1" if value == FIVE_MAN_ON else value
+        text = read(ROOT / "forever" / "src" / "host" / "TbDungeonDefaults.h")
+        found = dict(re.findall(r'\{"([^"]+)",\s*"([^"]*)"\}', text))
+        self.assertEqual(found, expected)
+
     def test_the_docs_carry_every_proven_value(self):
         keys_doc = config_keys_doc()
         config_doc = configuration_doc()

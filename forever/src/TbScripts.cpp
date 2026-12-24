@@ -70,6 +70,7 @@
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunLiquid.h"
 #include "host/run/TbRunTuning.h"
+#include "host/TbDungeonDefaults.h"
 #include "host/gear/TbGearGen.h"
 #include "host/TbSpecEnchant.h"
 #include "host/gear/TbGearSourceTier.h"
@@ -550,6 +551,7 @@ public:
             if (BotMgr::Instance().Enabled())
             {
                 LoadEngineConfig();
+                TortoiseBots::defaults::LogDungeonSettingsAtStartup();
                 // Old action log files: one bounded pass now, before any bot
                 // logs in, and never again this run (no timer, no thread,
                 // nothing at shutdown).

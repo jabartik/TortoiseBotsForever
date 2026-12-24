@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Server update: the first start logs one line naming any dungeon settings in your old config files that differ from the tested defaults (`TortoiseBots: N dungeon settings in your file differ from the tested defaults: key, your value, tested value`); your files are not changed, and the update page lists the defaults that changed since 0.4.1.
 - Dungeon runs with a real player now carry the plan's needed items and open locked doors by default (`AiPlayerbot.DungeonRunBotKeysForPlayers`, now 1): a player's own key or Lockpicking still opens first, `0` gives a real player's party no plan items, and a player's tactical `.bot` order in a running run is obeyed while the bot-led run pauses itself. The given items are soulbound, held in memory only, and taken back at run end or when the bot leaves the party.
 - Dungeon runs: one rest may now last 120 s instead of 60 (`TortoiseBots.Run.RestCapSec`), so a healer who renews long buffs during a rest no longer makes the run pause (#1265)
 - Dungeon runs: a walk back on a wet ramp no longer ends under its floor; only water the bot swims in keeps the height (#1265)
