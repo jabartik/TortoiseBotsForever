@@ -142,7 +142,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Scarlet Monastery: Armory](dungeons/scarlet-armory.md): the two legs, 35 pulls and 1 boss steps, run to the end at level 40.
 - [Ruins of Lordaeron](dungeons/ruins-of-lordaeron.md): the five legs, 141 pulls and 4 boss steps, run to the end at level 60.
 - [Blackmaw Hold](dungeons/blackmaw-hold.md): the eight legs, 55 pulls and 8 boss steps, run to the end at level 60.
-- [Blackrock Depths](dungeons/blackrock-depths.md): the ten legs, 245 pulls and 11 boss steps, a draft with open stops.
+- [Blackrock Depths](dungeons/blackrock-depths.md): level 60, ten parts, eleven boss steps.
 - [Lower Blackrock Spire](dungeons/lower-blackrock-spire.md): the eight legs, 112 pulls and 8 boss steps, a draft with open stops.
 - [Scholomance](dungeons/scholomance.md): the eleven legs, 132 pulls and 11 boss steps, a draft with open stops.
 <!-- END generated: dungeon-guides -->
