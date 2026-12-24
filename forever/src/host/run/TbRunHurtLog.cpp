@@ -4,9 +4,11 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "host/run/TbRunFactsPure.h"
+#include "host/run/TbRunGuidePure.h"
 #include "runtime/DungeonRunPolicy.h"
 
 #include <mutex>
+#include <set>
 
 namespace TortoiseBots
 {
@@ -31,7 +33,56 @@ facts::HurtGate& Gate()
     static facts::HurtGate gate;
     return gate;
 }
+guide::HitLog& PlayerHits()
+{
+    static guide::HitLog log;
+    return log;
+}
+std::set<std::uint64_t>& Players()
+{
+    static std::set<std::uint64_t> players;
+    return players;
+}
+facts::HurtGate& PlayerGate()
+{
+    static facts::HurtGate gate;
+    return gate;
+}
+constexpr std::size_t kPlayerHitsKeep = 4096;
 } // namespace
+
+void WatchPlayer(std::uint64_t player, std::uint32_t nowMs)
+{
+    PlayerGate().Arm(nowMs);
+    std::lock_guard<std::mutex> lock(LogMutex());
+    Players().insert(player);
+    if (PlayerHits().first.size() >= kPlayerHitsKeep)
+        PlayerHits().first.clear();
+}
+
+bool PlayersWatched(std::uint32_t nowMs)
+{
+    return PlayerGate().Active(nowMs);
+}
+
+void NotePlayerHit(std::uint64_t player, std::uint64_t enemy, std::uint32_t nowMs)
+{
+    std::lock_guard<std::mutex> lock(LogMutex());
+    if (Players().count(player))
+        PlayerHits().Note(player, enemy, nowMs);
+}
+
+bool PlayerHitSince(std::uint64_t player, std::uint64_t enemy, std::uint32_t nowMs, std::uint32_t& sinceMs)
+{
+    std::lock_guard<std::mutex> lock(LogMutex());
+    return PlayerHits().Since(player, enemy, nowMs, sinceMs);
+}
+
+void ForgetPlayerHit(std::uint64_t player, std::uint64_t enemy)
+{
+    std::lock_guard<std::mutex> lock(LogMutex());
+    PlayerHits().Forget(player, enemy);
+}
 
 void Watch(std::uint32_t instance, std::uint32_t nowMs)
 {

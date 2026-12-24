@@ -18,6 +18,8 @@
 #include "playerbot/policy/combat/AutoCcPolicy.h"
 #include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunFactsPure.h"
+#include "host/run/TbRunGuideUnitPure.h"
+#include "host/run/TbRunMidBindPure.h"
 #include "host/run/TbRunOrdersPure.h"
 #include "host/run/TbRunHurtLog.h"
 #include "host/run/TbRunLiquid.h"
@@ -3251,6 +3253,23 @@ std::vector<StepPackSpawn> BoundSpawnsOfStep(PlanCheck const& check, std::vector
     return BoundSpawnsFrom(check, binding, leg, seq);
 }
 
+// The map's read of one spawn and its pool slot: the run's reader of a row's spawn, also the player-tank guide's.
+fx::SpawnSlotRead SpawnSlotOnMap(Map* map, std::uint32_t spawnId, Creature*& creature)
+{
+    fx::SpawnSlotRead read;
+    creature = map->GetCreatureBySpawnId(spawnId);
+    if (creature)
+    {
+        read.bodyFound = true;
+        read.alive = creature->IsAlive();
+    }
+    else
+        read.respawnPending = map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime();
+    read.pooled = sPoolMgr->IsPartOfAPool<Creature>(spawnId) != 0;
+    read.poolSelected = !read.pooled || map->GetPoolData().IsSpawnedObject<Creature>(spawnId);
+    return read;
+}
+
 class CoreStepWorld : public fx::StepWorld
 {
 public:
@@ -3331,11 +3350,10 @@ public:
                 fact.homeY = data->spawnPoint.GetPositionY();
                 fact.homeZ = data->spawnPoint.GetPositionZ();
             }
-        fx::SpawnSlotRead read;
-        if (Creature* creature = _c.map->GetCreatureBySpawnId(row.spawnId))
+        Creature* creature = nullptr;
+        fx::SpawnSlotRead const read = SpawnSlotOnMap(_c.map, row.spawnId, creature);
+        if (creature)
         {
-            read.bodyFound = true;
-            read.alive = creature->IsAlive();
             fact.guid = _c.H(creature->GetGUID());
             fact.alive = read.alive;
             fact.hostile = !sServerFacade.IsFriendlyTo(creature, _c.lead);
@@ -3350,10 +3368,6 @@ public:
                 fact.z = creature->GetPositionZ();
             }
         }
-        else
-            read.respawnPending = _c.map->GetCreatureRespawnTime(row.spawnId) > GameTime::GetGameTime();
-        read.pooled = sPoolMgr->IsPartOfAPool<Creature>(row.spawnId) != 0;
-        read.poolSelected = !read.pooled || _c.map->GetPoolData().IsSpawnedObject<Creature>(row.spawnId);
         fx::FillPackSpawnSlot(fact, read);
         return true;
     }
@@ -5145,6 +5159,45 @@ bool NearestPointHostile(Player* lead, float x, float y, float z, PointHostileFa
 bool IsTankMember(Player* bot)
 {
     return bot && TortoiseBots::slice::hybrid::CountsAsTank(unsigned(bot->GetClass()), PlayerbotAI::IsTank(bot));
+}
+
+// The player-tank guide's read of one pack or boss step: the spawn that really stands for each of its unit rows.
+std::vector<guide::Unit> ReadGuideUnits(Map* map, std::string const& plan, std::uint8_t leg, std::uint16_t seq)
+{
+    std::vector<guide::Unit> out;
+    std::shared_ptr<PlanCheck const> const check = map ? CheckPlanOnMap(plan, map, false) : nullptr;
+    if (!check)
+        return out;
+    std::vector<PrekillPoolCandidate> pool;
+    bool poolRead = false;
+    for (UnitCheck const& row : check->units)
+    {
+        if (row.leg != leg || row.seq != seq)
+            continue;
+        std::uint32_t const spawnId = midbind::ReadableSpawn(row);
+        CreatureData const* const data = spawnId ? sObjectMgr->GetCreatureData(spawnId) : nullptr;
+        if (!data)
+            continue;
+        Creature* creature = nullptr;
+        fx::SpawnSlotRead const read = SpawnSlotOnMap(map, spawnId, creature);
+        if (read.pooled && !read.poolSelected && !poolRead)
+        {
+            poolRead = true;
+            for (auto const& loaded : map->GetCreatureBySpawnIdStore())
+                if (Creature* const other = loaded.second)
+                    if (CreatureData const* const spawn = sObjectMgr->GetCreatureData(uint32(loaded.first)); spawn && spawn->poolId)
+                        pool.push_back(PrekillPoolCandidate{ uint32(loaded.first), spawn->poolId, spawn->spawnPoint.GetPositionX(),
+                            spawn->spawnPoint.GetPositionY(), spawn->spawnPoint.GetPositionZ(), other->IsAlive() });
+        }
+        float const x = data->spawnPoint.GetPositionX(), y = data->spawnPoint.GetPositionY(), z = data->spawnPoint.GetPositionZ();
+        out.push_back(guide::StandFor(spawnId, creature ? creature->GetEntry() : row.entry, read, map->IsGridLoaded(x, y),
+            data->poolId, x, y, z, pool, [map](std::uint32_t id)
+            {
+                Creature const* const other = map->GetCreatureBySpawnId(id);
+                return other ? std::uint32_t(other->GetEntry()) : 0u;
+            }));
+    }
+    return out;
 }
 
 // One trace line set per unit every 4 s (the facts read runs every tick): the step-off search's rejections are for the run log, not the tick.

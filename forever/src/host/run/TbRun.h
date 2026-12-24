@@ -101,6 +101,7 @@ struct RunRec
     std::string commanderName;
     PlayerLed::State pl;
     guide::State tankGuide;     // pl.guide: the player-tank guide's steps (TbRunGuidePure.h)
+    std::set<ObjectGuid> guideOut, guideHeld;   // ... its bots out since he went, and those it holds at the door
     playerwait::Wait playerWait;   // the chat line of a player-led run that waits on its player
     playerwait::Tell told;         // #1265: the event lines already told (TellPlayer)
     // #351: a raid run (AiPlayerbot.DungeonRunRaid at its start, a raid group on a raid map). Read once, at the start: a group the core

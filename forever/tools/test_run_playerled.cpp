@@ -4,7 +4,7 @@
 // It checks the pure half of the start (host/run/TbRunPlayerLedPure.h: the `lead=` word, the bind gate with its refusals, the owned-bot rule) and
 // the follow logic the glue drives (runtime/PlayerLedPolicy.h Pick + Tick over a scripted player): a GM walks a small plan from its entrance to the
 // first boss, the run pulls each pack only when he stands near it and still, never orders a walk, and reaches the boss step.
-#include "forever/src/host/run/TbRunGuidePure.h"
+#include "forever/src/host/run/TbRunGuideUnitPure.h"
 #include "forever/src/host/run/TbRunPlayerLedPure.h"
 
 #include <cmath>
@@ -372,10 +372,11 @@ void TestHeldWhenHeIsAway()
 // ---- the player-tank guide: the player tanks and pulls, the run only names the next step ----
 namespace gd = TortoiseBots::run::guide;
 
-gd::Sight Pack(bool done = false) { return gd::Sight{ true, true, false, done }; }
-gd::Sight Door(bool done = false) { return gd::Sight{ true, false, true, done }; }
-gd::Sight Lever(bool done = false) { return gd::Sight{ true, false, false, done, true }; }
-gd::Sight Boss(bool done = false) { return gd::Sight{ true, true, false, done, true }; }
+// (the last flag: he has stood beside it)
+gd::Sight Pack(bool done = false) { return gd::Sight{ true, true, false, done, false, false, true }; }
+gd::Sight Door(bool done = false) { return gd::Sight{ true, false, true, done, false, false, true }; }
+gd::Sight Lever(bool done = false) { return gd::Sight{ true, false, false, done, true, false, true }; }
+gd::Sight Boss(bool done = false) { return gd::Sight{ true, true, false, done, true, false, true }; }
 gd::Sight NotShown() { return gd::Sight{}; }
 
 void TestGuideIsOnlyForAPlayerWhoTanks()
@@ -453,6 +454,122 @@ void TestGuideStandsStillWhileSomebodyIsDead()
     CHECK(n.current == 2 && n.passed == 1);
 }
 
+// The live fault (Scarlet Armory step 3): the row's Soldier spawn is pooled out, a Conjuror of the pool stands at its point,
+// and the step's patrol row resolves to the same spawn.
+void TestGuideNamesWhatReallyStandsThere()
+{
+    TortoiseBots::run::facts::SpawnSlotRead pooledOut;
+    pooledOut.pooled = true;
+    std::vector<TortoiseBots::run::PrekillPoolCandidate> pool{ { 25160516, 1040129, 1641.8f, -356.86f, 18.761f, true } };
+    auto const conjuror = [](std::uint32_t) { return std::uint32_t(4297); };
+    auto const soldierRow = [&]
+    {
+        return gd::StandFor(20040129, 4286, pooledOut, true, 1040129, 1641.8f, -356.86f, 18.761f, pool, conjuror);
+    };
+    gd::Pack p = gd::CountPack({ soldierRow(), soldierRow() });
+    CHECK(p.living == std::vector<std::uint32_t>({ 4297 }));   // one mob, and it is the Conjuror
+    CHECK(gd::Named(p, 4286) == 4297);
+    pool[0].alive = false; // he kills it: its body closes the step, as a kill
+    gd::Sight s = Pack();
+    gd::Judge(s, gd::CountPack({ soldierRow(), soldierRow() }), false);
+    CHECK(s.done && !s.absent);
+    pool.clear(); // nothing spawned at the point: the step closes by itself, not as a kill
+    s = Pack();
+    gd::Judge(s, gd::CountPack({ soldierRow() }), false);
+    CHECK(s.absent && !s.done);
+    TortoiseBots::run::facts::SpawnSlotRead plain; // no body, no respawn, not pooled
+    plain.poolSelected = true;
+    s = Pack();
+    gd::Judge(s, gd::CountPack({ gd::StandFor(7, 4286, plain, true, 0, 0, 0, 0, pool, conjuror) }), false);
+    CHECK(s.absent);
+    CHECK(gd::CountPack({ gd::StandFor(7, 4286, plain, false, 0, 0, 0, 0, pool, conjuror) }).living.size() == 1); // unseen
+    // a boss not spawned yet is not absent: his adds' bodies are not his
+    gd::Sight boss = Boss();
+    TortoiseBots::run::facts::SpawnSlotRead body;
+    body.bodyFound = true;
+    body.poolSelected = true;
+    gd::Judge(boss, gd::CountPack({ gd::StandFor(8, 1, body, true, 0, 0, 0, 0, pool, conjuror) }), true);
+    CHECK(!boss.done && !boss.absent);
+    // the next line follows an absent step; a later kill closes it without "passed"
+    gd::State g;
+    std::vector<gd::Sight> steps{ Pack(), Boss(), Pack() };
+    CHECK(gd::Update(g, steps, false).current == 0);
+    steps[0].absent = true;
+    steps[1].absent = true;
+    gd::News n = gd::Update(g, steps, false);
+    CHECK(n.current == 2 && n.changed && n.passed == 0);
+    steps[2].done = true;
+    n = gd::Update(g, steps, false);
+    CHECK(n.finished && n.passed == 0 && n.named.empty());
+}
+
+// `.bot run status` reads where he stands now, chat is told once.
+void TestGuideLineFollowsHim()
+{
+    gd::State s;
+    gd::News news;
+    news.current = 0;
+    news.changed = true;
+    CHECK(gd::Name(s, news, [](std::size_t) { return std::string("next: x, 44.6 yd NE."); }) == "next: x, 44.6 yd NE.");
+    news.changed = false;
+    CHECK(gd::Name(s, news, [](std::size_t) { return std::string("next: x, 1.0 yd N."); }).empty());
+    CHECK(s.line == "next: x, 1.0 yd N.");
+}
+
+// Live 07:22:03: the line said step 25, he killed a pack by the upper stairs (about step 54) and the guide jumped to the
+// boss at step 75, counting 49 steps of living packs he never came near as passed.
+void TestGuidePassesOnlyWhereHeHasBeen()
+{
+    gd::State s;
+    std::vector<gd::Sight> steps(6, Pack());
+    for (gd::Sight& step : steps)
+        step.beside = false;
+    gd::Update(s, steps, false);
+    steps[4].done = true;
+    gd::News n = gd::Update(s, steps, false);
+    CHECK(n.current == 0 && n.passed == 0 && !n.changed); // only that row closed
+    steps[1].beside = true; // he has stood beside step 2 and gone on
+    gd::Update(s, steps, false);
+    steps[1].beside = false;
+    steps[5].done = true;
+    n = gd::Update(s, steps, false);
+    CHECK(n.passed == 1 && s.mark[1] == gd::Mark::Passed && s.mark[2] == gd::Mark::Open && n.current == 0);
+    CHECK(gd::Skip(s)); // `.bot run skip` goes past it by hand
+    CHECK(gd::Update(s, steps, false).current == 2);
+}
+
+// Live: he released outside, two bots had released before him and walked from the entrance into a live pack 35 yd away.
+void TestGuideBotsWaitAtTheDoor()
+{
+    using D = gd::AtDoor;
+    // playerIn, playerInside, botUp, botWasOut, held
+    CHECK(gd::Door(false, false, true, true, false) == D::Hold);   // he is outside, a released bot is back in
+    CHECK(gd::Door(false, false, true, false, false) == D::Hold);  // he is outside, every bot inside stays
+    CHECK(gd::Door(false, true, true, true, false) == D::Hold);    // he lies inside, a released bot is back at the entrance
+    CHECK(gd::Door(false, true, true, false, false) == D::Leave);  // the priest beside his body goes on and raises him
+    CHECK(gd::Door(false, false, false, true, false) == D::Leave); // dead or outside itself
+    CHECK(gd::Door(false, false, true, true, true) == D::Leave);   // held already: an order of his meanwhile stands
+    CHECK(gd::Door(true, true, true, true, true) == D::Lift);      // he is in: go to him
+    CHECK(gd::Door(true, true, true, false, false) == D::Leave);
+}
+
+// The dead line names them all, not only the first to fall.
+void TestGuideNamesAllTheDead()
+{
+    gd::Deaths d;
+    CHECK(!gd::DeadLineDue(d, { "Flptank" }, 1000));
+    CHECK(!gd::DeadLineDue(d, { "Flptank", "Flppri" }, 3000));
+    CHECK(!gd::DeadLineDue(d, { "Flptank", "Flppri" }, 5000));
+    CHECK(gd::DeadLineDue(d, { "Flptank", "Flppri" }, 6000));
+    CHECK(!gd::DeadLineDue(d, { "Flptank", "Flppri" }, 9000));    // once
+    CHECK(!gd::DeadLineDue(d, { "Flppri" }, 12000));              // one raised: nothing new
+    CHECK(!gd::DeadLineDue(d, { "Flppri", "Flprog" }, 13000));
+    CHECK(gd::DeadLineDue(d, { "Flppri", "Flprog" }, 16000));
+    CHECK(!gd::DeadLineDue(d, {}, 17000));
+    CHECK(gd::DeadNames({ "a", "b" }) == "a, b");
+    CHECK(gd::DeadNames({ "a", "b", "c", "d", "e" }) == "a, b, c, d and 1 more");
+}
+
 void TestGuideSkip()
 {
     gd::State s;
@@ -507,6 +624,11 @@ int main()
     TestGuideNamesWhatAKillPasses();
     TestGuideStandsStillWhileSomebodyIsDead();
     TestGuideSkip();
+    TestGuideNamesWhatReallyStandsThere();
+    TestGuideLineFollowsHim();
+    TestGuidePassesOnlyWhereHeHasBeen();
+    TestGuideBotsWaitAtTheDoor();
+    TestGuideNamesAllTheDead();
     TestGuideEveryEnd();
     TestGuideTodo();
     TestGuideLine();

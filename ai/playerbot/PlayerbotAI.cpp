@@ -600,6 +600,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // an attack from before the charm, is stood down even while this bot's AI is throttled or yielding.
     UpdateCharmedAllyPetHold();
     UpdateCharmedAllyAttackHold();
+    ai::GuideStopHeld(this);
 
     // One line when a creature takes this bot (Possess 17244, any creature charm) and one when it lets it go. Logging only.
     ObjectGuid const takenBy = bot->GetCharmerGUID();

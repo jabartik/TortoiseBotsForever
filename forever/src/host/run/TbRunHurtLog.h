@@ -20,6 +20,13 @@ bool Active(std::uint32_t nowMs);
 void Note(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs);
 bool Within(std::uint32_t instance, std::uint64_t attacker, std::uint32_t nowMs);
 
+// The player-tank guide: its player's first hit on each creature (TbRunGuidePure.h HitLog). Armed by the guide's tick.
+void WatchPlayer(std::uint64_t player, std::uint32_t nowMs);
+bool PlayersWatched(std::uint32_t nowMs);
+void NotePlayerHit(std::uint64_t player, std::uint64_t enemy, std::uint32_t nowMs);
+bool PlayerHitSince(std::uint64_t player, std::uint64_t enemy, std::uint32_t nowMs, std::uint32_t& sinceMs);
+void ForgetPlayerHit(std::uint64_t player, std::uint64_t enemy);
+
 } // namespace hurtlog
 } // namespace run
 } // namespace TortoiseBots

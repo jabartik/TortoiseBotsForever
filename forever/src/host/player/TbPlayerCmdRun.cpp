@@ -622,7 +622,8 @@ void ControlRun(Player* player, ObjectGuid leadGuid, std::string const& verb, st
             RefuseRun(player, intent, skipped.code, skipped.detail);
             return;
         }
-        outcome.lines.push_back(RunText(*rec));
+        if (!rec->pl.guide)
+            outcome.lines.push_back(RunText(*rec));
     }
     else if (verb == "mode")
     {

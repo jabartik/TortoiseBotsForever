@@ -5,7 +5,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots
@@ -35,17 +38,137 @@ struct Sight
     bool needed = false; // a door, lever or key something later needs: never passed by a kill
     bool done = false;
     bool named = false;  // a boss or an object: said by name when a kill passes it
+    bool absent = false; // a pack or boss that is not there now (not spawned): not named, and not a kill
+    bool beside = false; // he stands within kWalkedPastYd of it now, on its floor
 };
+
+// The wait at the door: what to do with one bot while its player is dead or away.
+enum class AtDoor : std::uint8_t { Leave, Hold, Lift };
+// `playerIn`: alive in the instance; `playerInside`: in the instance, alive or dead. `botUp`: alive in the instance now;
+// `botWasOut`: it has been dead or outside since he went; `held`: the guide holds it already.
+inline AtDoor Door(bool playerIn, bool playerInside, bool botUp, bool botWasOut, bool held)
+{
+    if (playerIn)
+        return held ? AtDoor::Lift : AtDoor::Leave;
+    if (held || !botUp)
+        return AtDoor::Leave;
+    // He lies inside: the bots that never left him stay with him and raise him.
+    return !playerInside || botWasOut ? AtDoor::Hold : AtDoor::Leave;
+}
+
+// One pack row as the world reads it (TbRunGuideUnitPure.h StandFor).
+struct Unit
+{
+    std::uint32_t spawnId = 0;  // the spawn that really stands for the row, 0: the row resolves to none
+    std::uint32_t entry = 0;    // ... and what it is
+    bool alive = false, dead = false, unseen = false;
+    bool pooledOut = false;     // its pool picked nothing at its point
+};
+
+struct Pack
+{
+    std::vector<std::uint32_t> living;  // the entry of each distinct spawn that is up, or unseen
+    bool known = false;                 // a row resolves to a spawn
+    bool anyDead = false;
+    bool pooledOut = true;              // every such row is pooled out
+};
+
+inline Pack CountPack(std::vector<Unit> const& units)
+{
+    Pack p;
+    std::set<std::uint32_t> seen;       // a patrol row resolves to its pack row's spawn: one mob
+    for (Unit const& u : units)
+    {
+        if (!u.spawnId)
+            continue;
+        p.known = true;
+        p.pooledOut = p.pooledOut && u.pooledOut;
+        p.anyDead = p.anyDead || u.dead;
+        if ((u.alive || u.unseen) && seen.insert(u.spawnId).second)
+            p.living.push_back(u.entry);
+    }
+    return p;
+}
+
+// What a pull's line names: the plan's creature while one of it stands, else what does stand there.
+inline std::uint32_t Named(Pack const& p, std::uint32_t planned)
+{
+    for (std::uint32_t const entry : p.living)
+        if (entry == planned)
+            return planned;
+    return p.living.empty() ? planned : p.living.front();
+}
+
+// A pack or boss step from its rows. A pack whose rows are all dead or not spawned closes by itself: with a body it was
+// killed, without one it is absent. A boss keeps the world's own done read (`s.done` as given: his adds' bodies are not
+// his) and is absent only when his pool picked nothing, never because a script has yet to bring him.
+inline void Judge(Sight& s, Pack const& p, bool boss)
+{
+    if (!p.known)
+        return;
+    bool const none = p.living.empty();
+    if (boss)
+    {
+        s.absent = none && p.pooledOut && !s.done;
+        return;
+    }
+    s.done = none && p.anyDead;
+    s.absent = none && !p.anyDead;
+}
+
+constexpr float kWalkedPastYd = 30.0f;        // a step he has been this close to, on its floor, may count as walked past
+constexpr std::uint32_t kDeadSettleMs = 3000;  // the dead line waits this long after the last death, to name them all
+
+// Who was down, and whether the line named them.
+struct Deaths
+{
+    std::set<std::string> seen;
+    std::uint32_t lastNewMs = 0;
+    bool said = false;
+};
+
+// Whether the dead line is due: once, kDeadSettleMs after the last death, and again only when somebody else goes down.
+inline bool DeadLineDue(Deaths& d, std::vector<std::string> const& names, std::uint32_t nowMs)
+{
+    if (names.empty())
+    {
+        d = Deaths();
+        return false;
+    }
+    for (std::string const& name : names)
+        if (d.seen.insert(name).second)
+        {
+            d.lastNewMs = nowMs;
+            d.said = false;
+        }
+    if (d.said || nowMs - d.lastNewMs < kDeadSettleMs)
+        return false;
+    d.said = true;
+    return true;
+}
+
+// The names, four at most.
+inline std::string DeadNames(std::vector<std::string> const& names)
+{
+    std::string out;
+    for (std::size_t i = 0; i < names.size() && i < 4; ++i)
+        out += (i ? ", " : "") + names[i];
+    if (names.size() > 4)
+        out += " and " + std::to_string(names.size() - 4) + " more";
+    return out;
+}
 
 enum class Mark : std::uint8_t { Open, Done, Passed, Skipped };
 
 struct State
 {
     std::vector<Mark> mark;
+    std::vector<bool> been;      // he has stood near the step
     std::size_t current = kNone;
     bool read = false;
     // The host's: what it has said once.
-    bool saidDead = false, saidSkip = false;
+    bool saidSkip = false;
+    Deaths dead;
     std::string line; // the named step's chat line, the status note between waits
 };
 
@@ -58,9 +181,9 @@ struct News
     bool finished = false;
 };
 
-// A step is done when the world reads it done, whoever did it. A pack or boss that dies passes the open steps before it
-// (never a `needed` one), so a pack he walked by hides nothing later. The first read passes nothing. While anybody of the
-// party is dead nothing moves: the same step stays.
+// A step is done when the world reads it done, whoever did it. A pack or boss that dies passes the open steps before it that
+// he has stood near (never a `needed` one), so a pack he walked by hides nothing later. An absent one is not named, and a later kill closes it
+// without a word. The first read passes nothing. While anybody of the party is dead nothing moves: the same step stays.
 inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
 {
     News n;
@@ -68,7 +191,11 @@ inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
     {
         s = State();
         s.mark.assign(steps.size(), Mark::Open);
+        s.been.assign(steps.size(), false);
     }
+    for (std::size_t i = 0; i < steps.size(); ++i)
+        if (steps[i].beside)
+            s.been[i] = true;
     if (anyDead)
     {
         n.current = s.current;
@@ -86,19 +213,40 @@ inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
         for (std::size_t i = 0; i < killed; ++i)
             if (steps[i].shown && !steps[i].needed && s.mark[i] == Mark::Open)
             {
+                if (steps[i].absent)
+                {
+                    s.mark[i] = Mark::Done;
+                    continue;
+                }
+                if (!s.been[i])
+                    continue;        // never near it: a kill further on closes only its own row
                 s.mark[i] = Mark::Passed;
                 ++n.passed;
                 if (steps[i].named)
                     n.named.push_back(i);
             }
     for (std::size_t i = 0; i < steps.size() && n.current == kNone; ++i)
-        if (steps[i].shown && s.mark[i] == Mark::Open)
+        if (steps[i].shown && !steps[i].absent && s.mark[i] == Mark::Open)
             n.current = i;
     n.changed = !s.read || n.current != s.current;
     n.finished = n.current == kNone;
     s.current = n.current;
     s.read = true;
     return n;
+}
+
+// The named step's line, built on every tick: the yards and the direction are from where he stands now. Returns what chat
+// gets: the line when the step is new, else nothing.
+template <class Build>
+std::string Name(State& s, News const& n, Build&& build)
+{
+    s.line = build(n.current);
+    return n.changed ? s.line : std::string();
+}
+
+inline std::string SkippedLine(std::size_t step)
+{
+    return "TortoiseBots: skipped step " + std::to_string(step + 1) + ".";
 }
 
 // `.bot run skip`: the named step is left out. False when none is named.
@@ -116,6 +264,51 @@ inline std::size_t Passed(State const& s)
     for (Mark const m : s.mark)
         n += m == Mark::Passed ? 1u : 0u;
     return n;
+}
+
+// ---- the bots hold on an enemy until the player has hit it (TbRunGuideHold) ----
+constexpr std::uint32_t kAfterHitMs = 2000;     // after his first hit on it
+constexpr std::uint32_t kWeakMs = 3000;         // an enemy on the healer or a member under half health this long
+constexpr float kWeakPct = 50.0f;
+constexpr float kPlayerAwayYd = 40.0f;          // farther from the bot (or dead): the rules of no guide
+
+// His first hit on each creature. Keys: (player, creature).
+struct HitLog
+{
+    std::map<std::pair<std::uint64_t, std::uint64_t>, std::uint32_t> first;
+    void Note(std::uint64_t player, std::uint64_t enemy, std::uint32_t nowMs) { first.try_emplace({ player, enemy }, nowMs); }
+    bool Since(std::uint64_t player, std::uint64_t enemy, std::uint32_t nowMs, std::uint32_t& sinceMs) const
+    {
+        auto const found = first.find({ player, enemy });
+        if (found == first.end())
+            return false;
+        sinceMs = nowMs - found->second;
+        return true;
+    }
+    void Forget(std::uint64_t player, std::uint64_t enemy) { first.erase({ player, enemy }); }
+};
+
+// One enemy as a bot about to harm it reads it.
+struct Enemy
+{
+    bool hit = false;               // the player has hit it in this fight
+    std::uint32_t sinceHitMs = 0;   // ... that long ago, his first hit
+    bool onPlayer = false;          // its victim is the player
+    float playerThreat = 0.0f, botThreat = 0.0f;
+    std::uint32_t onWeakMs = 0;     // how long it has attacked the healer or a member under half health
+};
+
+// The player's enemy: any damage, area too, may go to it.
+inline bool Free(Enemy const& e)
+{
+    return e.hit && (e.sinceHitMs >= kAfterHitMs || (e.onPlayer && e.playerThreat > e.botThreat));
+}
+
+// `area`: an area spell or a cleave. `melee`: the bot fights in melee; `nearest`: it is the nearest such bot to the enemy.
+// An enemy that stays on a weak member is taken off him by single targets, never by an area.
+inline bool MayHarm(Enemy const& e, bool area, bool melee, bool nearest)
+{
+    return Free(e) || (!area && e.onWeakMs > kWeakMs && (!melee || nearest));
 }
 
 // Why the guide ends this tick, or null. Stop, the last step and the time limit end it elsewhere.

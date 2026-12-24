@@ -75,6 +75,35 @@ class PlayerTankGuide(unittest.TestCase):
         self.assertEqual(cmd.count("NeedsTankText(player)"), 2)        # both refusals go through it
         self.assertEqual(cmd.count("kRunNeedsBotTank"), 1)             # ... and nothing says the old line beside it
 
+    def test_the_guide_reads_what_stands_with_the_runs_own_reader(self):
+        facts = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
+        # one reader of a spawn and its pool slot, for the run's rows and for the guide
+        self.assertEqual(facts.count("SpawnSlotOnMap("), 3)
+        self.assertEqual(facts.count("GetPoolData().IsSpawnedObject<Creature>(spawnId)"), 2)
+        self.assertIn("guide::StandFor(", func(facts, "std::vector<guide::Unit> ReadGuideUnits("))
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertIn("guide::Judge(s, GuidePack(rec, player, step)", tick)
+        self.assertIn("guide::Name(g, news,", tick)          # the line is read every tick, from where he stands
+        self.assertNotIn("if (news.changed)", tick)
+
+    def test_the_guide_waits_at_the_door_with_the_runs_own_hold(self):
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertIn("GuideDoorWait(rec, player, group);", tick)
+        self.assertIn("guide::DeadLineDue(", tick)
+        wait = func(RUN_CPP, "void GuideDoorWait(")
+        self.assertIn('"stay chat shortcut"', wait)          # StayParty's hold: not saved, the player's own order stands
+        self.assertIn("SetRunHoldActive(true)", wait)
+        self.assertIn("MovementOrderOf(slot.guid).Holds()", wait)
+        self.assertIn("if (rec.pl.guide)\n        GuideLift(rec);",
+                      func(RUN_CPP, "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)"))
+
+    def test_a_skip_answers_with_the_new_step_not_the_old(self):
+        skip = func(RUN_CPP, "SkipOutcome SkipRun(")
+        self.assertIn("guide::SkippedLine(", skip)
+        self.assertIn("GuideRunTick(rec, nowMs);", skip)
+        cmd = (ROOT / "forever/src/host/player/TbPlayerCmdRun.cpp").read_text()
+        self.assertIn("if (!rec->pl.guide)\n            outcome.lines.push_back(RunText(*rec));", cmd)
+
     def test_the_guide_has_its_own_tick_before_any_order_of_the_run(self):
         tick = func(RUN_CPP, "void TickRun(RunRec& rec, uint32 nowMs)")
         branch = tick.index("if (rec.pl.guide)\n    {\n        GuideRunTick(rec, nowMs);\n        return;")

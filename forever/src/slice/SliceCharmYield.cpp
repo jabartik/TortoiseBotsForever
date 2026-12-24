@@ -8,6 +8,8 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/policy/combat/AoeOffPolicy.h"
+#include "playerbot/policy/combat/CcAreaGuardPolicy.h"
+#include "playerbot/strategy/actions/ReachTargetActions.h"
 #include "playerbot/strategy/actions/AttackAction.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
@@ -17,9 +19,16 @@
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "playerbot/strategy/values/PeriodicDamageAura.h"
 #include "playerbot/strategy/values/PositionValue.h"
+#include "playerbot/strategy/values/ThreatValues.h"
 #include "host/TbSpellHelpers.h"
 #include "host/TbSpellTargetingPure.h"
+#include "host/run/TbRunGuidePure.h"
+#include "host/run/TbRunPlan.h"
+#include "Pet.h"
 #include "SpellMgr.h"
+
+#include <algorithm>
+#include <set>
 
 using namespace ai;
 
@@ -321,6 +330,71 @@ bool CharmedAllyVeto(PlayerbotAI* ai, Player* bot, Action* action)
     return false;
 }
 
+// ---- the player-tank guide's hold (TortoiseBots.Run.PlayerTankGuide; TbRunGuidePure.h MayHarm) ----
+// The same "this bot may not harm that unit" paths as the charmed member: the multiplier every bot carries and the cast gates.
+// No guide, or the player dead or away: nothing is held.
+namespace gd = TortoiseBots::run::guide;
+
+// The enemies an area around `point` reaches: every attackable creature there, fighting or not (those are the ones it would pull).
+std::vector<Unit*> GuideEnemiesAround(PlayerbotAI* ai, Player* bot, float x, float y, float z, float radius)
+{
+    std::vector<Unit*> out;
+    AiObjectContext* context = ai->GetAiObjectContext();
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "possible targets no los"))
+        if (Unit* const unit = ai->GetUnit(guid); unit && unit->IsAlive() && bot->IsValidAttackTarget(unit) &&
+                unit->GetCreatureType() != CREATURE_TYPE_CRITTER && unit->GetDistance(x, y, z) <= radius)
+            out.push_back(unit);    // a critter is no enemy: it would hold every area spell for ever
+    return out;
+}
+
+gd::Enemy GuideEnemyOf(Player* bot, Player* player, Unit* unit)
+{
+    gd::Enemy e;
+    e.hit = TortoiseBots::run::GuideHitSince(player, unit, e.sinceHitMs);
+    e.onPlayer = unit->GetVictim() == player;
+    e.playerThreat = ThreatValue::GetThreat(player, unit);
+    e.botThreat = ThreatValue::GetThreat(bot, unit);
+    e.onWeakMs = TortoiseBots::run::GuideOnWeakMs(bot, unit);
+    return e;
+}
+
+// Whether `bot` may not harm `unit`; `area`: by an area spell or a cleave.
+bool GuideHoldsUnit(PlayerbotAI* ai, Player* bot, Player* player, Unit* unit, bool area)
+{
+    if (!unit || unit->IsPlayer() || !unit->IsAlive() || !bot->IsValidAttackTarget(unit))
+        return false;
+    bool const melee = !ai->IsRanged(bot) && !PlayerbotAI::IsHeal(bot);
+    return !gd::MayHarm(GuideEnemyOf(bot, player, unit), area, melee, melee && TortoiseBots::run::GuideNearestMelee(bot, unit));
+}
+
+bool GuideHoldsArea(PlayerbotAI* ai, Player* bot, Player* player, float x, float y, float z, float radius)
+{
+    for (Unit* const unit : GuideEnemiesAround(ai, bot, x, y, z, radius))
+        if (GuideHoldsUnit(ai, bot, player, unit, true))
+            return true;
+    return false;
+}
+
+// The action choice: an area action is held while any enemy it reaches is not the player's, another harmful one (a reach
+// towards an enemy too) by the unit it names. Healing, buffs, cures and protection are never held.
+bool GuideHoldVeto(PlayerbotAI* ai, Player* bot, Action* action)
+{
+    Player* const player = action && ai && bot ? TortoiseBots::run::GuidePlayerOf(bot) : nullptr;
+    if (!player || dynamic_cast<CastHealingSpellAction*>(action) || dynamic_cast<CastBuffSpellAction*>(action) ||
+        dynamic_cast<CastProtectSpellAction*>(action) || dynamic_cast<CurePartyMemberAction*>(action))
+        return false;
+    bool const cleave = IsCleaveToggleAction(action);
+    if (cleave || IsAreaDamageAction(ai, action))
+    {
+        Unit* const point = cleave ? nullptr : action->GetTarget();
+        Unit* const at = !point || action->GetTargetName() == "self target" ? static_cast<Unit*>(bot) : point;
+        return GuideHoldsArea(ai, bot, player, at->GetPositionX(), at->GetPositionY(), at->GetPositionZ(), kCharmedAllyAreaYd);
+    }
+    Unit* const aimed = action->GetTarget();
+    return aimed && (IsHarmfulTargetedAction(action) || dynamic_cast<ReachTargetAction*>(action)) &&
+        GuideHoldsUnit(ai, bot, player, aimed, false);
+}
+
 bool SpellIsCleaveToggle(uint32 spellId, char const* spellName)
 {
     if (spellId == 12292u || spellId == 13877u)
@@ -339,6 +413,34 @@ bool SpellIsCleaveToggle(uint32 spellId, char const* spellName)
         return *a == '\0' && *b == '\0';
     };
     return eqFold(spellName, "sweeping strikes") || eqFold(spellName, "blade flurry");
+}
+
+// The cast gate, under every way a spell goes out: an enemy area spell by every enemy it reaches (`dst`: the point of an
+// explicit ground cast), another enemy spell by its target.
+bool GuideHoldsSpell(PlayerbotAI* ai, uint32 spellId, Unit* target, float const* dst)
+{
+    Player* const bot = ai && spellId ? ai->GetBot() : nullptr;
+    Player* const player = bot ? TortoiseBots::run::GuidePlayerOf(bot) : nullptr;
+    SpellInfo const* const info = player ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+    if (!info)
+        return false;
+    bool const cleave = SpellIsCleaveToggle(info->Id, TbSpellHelpers::SpellName(info));
+    if (!cleave && !TortoiseBots::spelltarget::TargetsEnemy(info->Id, info->IsPositive()))
+        return false;
+    bool atTarget = false;
+    float radius = 0.0f;
+    float const scripted = CharmedAllyScriptedAreaYd(info->Id);
+    if (!cleave && !EnemyAreaOf(info, atTarget, radius) && !IsEnemyAreaSpell(info) && scripted <= 0.0f)
+        return GuideHoldsUnit(ai, bot, player, target, false);
+    float x = bot->GetPositionX(), y = bot->GetPositionY(), z = bot->GetPositionZ();
+    if (dst)
+        x = dst[0], y = dst[1], z = dst[2];
+    else if (!cleave && (info->Targets & TARGET_FLAG_DEST_LOCATION))
+        ai::AreaSpellGroundPoint(ai, info, target, x, y, z);
+    else if (atTarget && target)
+        x = target->GetPositionX(), y = target->GetPositionY(), z = target->GetPositionZ();
+    float const reach = std::max({ radius, kCharmedAllyAreaYd, scripted > 0.0f ? scripted + kCcAreaGuardMarginYd : 0.0f });
+    return GuideHoldsArea(ai, bot, player, x, y, z, reach);
 }
 
 bool BlocksAreaSpell(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* target, bool explicitDst,
@@ -421,7 +523,55 @@ namespace ai
 {
 float CharmedAllyHoldMultiplier::GetValue(Action* action)
 {
-    return CharmedAllyVeto(ai, bot, action) ? 0.0f : 1.0f;
+    return CharmedAllyVeto(ai, bot, action) || GuideHoldVeto(ai, bot, action) ? 0.0f : 1.0f;
+}
+
+bool GuideHoldsTarget(PlayerbotAI* ai)
+{
+    Player* const bot = ai ? ai->GetBot() : nullptr;
+    Player* const player = bot && !PlayerbotAI::IsHeal(bot) ? TortoiseBots::run::GuidePlayerOf(bot) : nullptr;
+    return player && GuideHoldsUnit(ai, bot, player, ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get(), false);
+}
+
+void GuideStopHeld(PlayerbotAI* ai)
+{
+    static std::set<ObjectGuid> parked;     // pets this hold parked; world thread only, as the engines
+    Player* const bot = ai ? ai->GetBot() : nullptr;
+    if (!bot || !bot->IsInWorld() || !bot->IsAlive())
+        return;
+    Player* const player = TortoiseBots::run::GuidePlayerOf(bot);
+    if (!player)
+    {
+        if (parked.erase(bot->GetGUID()))
+            ai->RestoreStandLeashPet();
+        return;
+    }
+    if (GuideHoldsUnit(ai, bot, player, bot->GetVictim(), false))
+        bot->AttackStop();
+    for (CurrentSpellTypes const slot :
+        { CURRENT_AUTOREPEAT_SPELL, CURRENT_MELEE_SPELL, CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL })
+    {
+        Spell* const spell = bot->GetCurrentSpell(slot);
+        if (!spell || !spell->m_spellInfo ||
+            !TortoiseBots::spelltarget::TargetsEnemy(spell->m_spellInfo->Id, spell->m_spellInfo->IsPositive()))
+            continue;
+        ObjectGuid const aimed = spell->m_targets.GetUnitTargetGUID();
+        if (!aimed.IsEmpty() && GuideHoldsUnit(ai, bot, player, ObjectAccessor::GetUnit(*bot, aimed), false))
+            bot->InterruptSpell(slot);
+    }
+    // The pet: the same. A passive pet stays at its owner; the stand leash's own park and release.
+    if (Pet* const pet = bot->GetPet())
+    {
+        Unit* const prey = pet->GetVictim() ? pet->GetVictim()
+            : ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
+        if (!prey || !bot->IsValidAttackTarget(prey) || GuideHoldsUnit(ai, bot, player, prey, false))
+        {
+            parked.insert(bot->GetGUID());
+            ai->ParkPetForStandLeash();
+        }
+        else if (parked.erase(bot->GetGUID()))
+            ai->RestoreStandLeashPet();
+    }
 }
 
 bool CharmedAllyBlocksSpell(PlayerbotAI* ai, uint32 spellId, Unit* target)
@@ -434,6 +584,8 @@ bool CharmedAllyBlocksSpell(PlayerbotAI* ai, uint32 spellId, Unit* target)
     SpellInfo const* const info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!info)
         return false;
+    if (GuideHoldsSpell(ai, spellId, target, nullptr))
+        return true;
     if (BlocksAreaSpell(ai, bot, info, target, false, 0.0f, 0.0f, 0.0f))
         return true;
     if (!target || !target->IsPlayer())
@@ -485,7 +637,8 @@ bool CharmedAllyBlocksAreaSpell(PlayerbotAI* ai, uint32 spellId, float x, float 
     SpellInfo const* const info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
     if (!info)
         return false;
-    return BlocksAreaSpell(ai, bot, info, nullptr, true, x, y, z);
+    float const dst[3] = { x, y, z };
+    return GuideHoldsSpell(ai, spellId, nullptr, dst) || BlocksAreaSpell(ai, bot, info, nullptr, true, x, y, z);
 }
 
 namespace
