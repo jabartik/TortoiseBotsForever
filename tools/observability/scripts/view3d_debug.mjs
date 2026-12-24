@@ -138,9 +138,12 @@ for (let i = 0; i < 2; i++) {
   tapped.push(boxText("v3d-marks-panel").match(/(Priest|Druid) diedDeath:/)[1]);
   assert.equal(api.state.popoverUnitId, "");
 }
-assert.deepEqual(tapped.sort(), ["Druid", "Priest"], "the second click opens the other mark");
+const tappedFirst = tapped[0];
+assert.deepEqual([...tapped].sort(), ["Druid", "Priest"], "the second click opens the other mark");
 tap();
 assert.notEqual(api.state.popoverUnitId, "", "after the last mark the unit is reached");
+tap();
+assert.match(boxText("v3d-marks-panel"), new RegExp(tappedFirst + " diedDeath:"), "and the next click starts over");
 api.state.popoverUnitId = "";
 console.log("PASS stacked marks: each opens in turn");
 assert.deepEqual(view.errors, []);

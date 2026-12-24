@@ -6933,13 +6933,14 @@ function unitAt(e) {
 
 function pickUnit(e) {
   // A mark is drawn over the unit, so it takes the first click. Marks that lie on each other open one by one, newest
-  // first, and after the last one the next click reaches the unit under them.
+  // first; after the last one the next click reaches the unit under them and closes the mark, so the one after starts over.
   const hits = marksAt(e);
   const mark = hits[hits.indexOf(debugPanels.openId()) + 1];
   if (mark) {
     debugPanels.open(mark);
     return;
   }
+  if (hits.includes(debugPanels.openId())) debugPanels.open(0);
   const id = unitAt(e);
   if (id) {
     selectUnit(id);

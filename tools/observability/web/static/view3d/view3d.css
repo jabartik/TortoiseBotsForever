@@ -493,6 +493,8 @@ main:has(> .v3d-walls-dock:not([hidden])) .v3d-hud-left { max-height: calc(100% 
   display: flex; flex-direction: column; gap: 5px;
 }
 .v3d-sel-pop > * { flex-shrink: 0; }
+/* Upright phone or a narrow window: there is no middle column, so the panel lies over the left one. */
+@media (max-width: 620px) and (min-height: 501px) { .v3d-sel-pop { grid-column: 1 / -1; } }
 .v3d-sel-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .v3d-sel-title { font-size: 13px; font-weight: 700; color: var(--fg); }
 .v3d-sel-sub { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -592,7 +594,7 @@ main:has(> .v3d-walls-dock:not([hidden])) .v3d-hud-left { max-height: calc(100% 
 /* Phone on its side: the run box comes first, the unit panel takes the right column, and everything to touch is 40 px high. */
 @media (max-height: 500px) {
   #bar { gap: 6px; padding: 0 8px; }
-  #bar h1, #runBreadcrumb, #clock { display: none; }
+  #bar h1, #runBreadcrumb { display: none; }
   /* A replay has more header than one row holds. */
   #bar:has(> #timelinebox:not([hidden])) { flex-wrap: wrap; height: auto; row-gap: 2px; padding-block: 2px; }
   #bar select { min-width: 64px; max-width: 140px; }
@@ -606,6 +608,10 @@ main:has(> .v3d-walls-dock:not([hidden])) .v3d-hud-left { max-height: calc(100% 
   .v3d-run-panel .v3d-run-next + .v3d-run-next { display: none; }
   .v3d-party-panel, .v3d-marks-panel { flex: 0 0 auto; }
   .v3d-marks-panel { max-height: none; }
+  .v3d-party-panel { max-height: 300px; } /* five fit; a raid scrolls here and the marks stay near */
+  /* The walls controls wrap before the Log button, and only the controls take the tap. */
+  .v3d-walls-dock { flex-wrap: wrap; max-width: calc(100% - 96px); pointer-events: none; }
+  .v3d-walls-dock > * { pointer-events: auto; }
   main:has(> .v3d-walls-dock:not([hidden])) .v3d-hud-left,
   main:has(> .v3d-walls-dock:not([hidden])) .v3d-sel-pop { max-height: calc(100% - 50px); }
 
@@ -630,4 +636,10 @@ main:has(> .v3d-walls-dock:not([hidden])) .v3d-hud-left { max-height: calc(100% 
   #bar select { max-width: 100px; }
   .v3d-overlay { grid-template-columns: 190px minmax(0, 1fr) 260px; }
   .v3d-cam-btn { padding: 3px 4px; }
+}
+
+/* Below this width the walls controls take two rows. */
+@media (max-height: 500px) and (max-width: 840px) {
+  main:has(> .v3d-walls-dock:not([hidden])) .v3d-hud-left,
+  main:has(> .v3d-walls-dock:not([hidden])) .v3d-sel-pop { max-height: calc(100% - 96px); }
 }
