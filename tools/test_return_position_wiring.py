@@ -82,8 +82,15 @@ class ReturnPositionWiring(unittest.TestCase):
         self.assertIn("ClearRunReturnPositions(rec, ai::ReturnPositionEvent::StepChange);", self.run)
         self.assertGreaterEqual(self.run.count("ClearRunReturnPositions(rec, ai::ReturnPositionEvent::StepChange);"), 2)
         self.assertGreaterEqual(self.run.count("ClearRunReturnPositions(rec, ai::ReturnPositionEvent::Wipe);"), 2)
-        self.assertIn("ClearRunReturnPositions(rec, ai::ReturnPositionEvent::Release);",
-                      body(self.run, "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)\n{"))
+        release = body(self.run, "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)\n{")
+        self.assertIn("ClearRunReturnPositions(rec, ai::ReturnPositionEvent::Release);", release)
+        self.assertLess(release.index("StayParty(rec, skipStay)"), release.index("ClearRunReturnPositions(rec, ai::ReturnPositionEvent::Release);"))
+        stay_party = body(self.run, "uint32 StayParty(RunRec const& rec, bool heldOnly)\n{")
+        self.assertIn('std::string("release")', stay_party)
+        shortcuts = read("ai/playerbot/strategy/actions/ChatShortcutActions.cpp")
+        stay = body(shortcuts, "bool StayChatShortcutAction::Execute(Event& event)\n{")
+        self.assertLess(stay.index('SetPosition(bot, "stay");'), stay.index("ResetPosition()"))
+        self.assertIn('event.GetParam() == "release"', stay)
         self.assertIn("h3::ApplyReturnPositionEvent(bot, true, ai::ReturnPositionEvent::Release);", body(self.run, "void ReleaseMember("))
         self.assertIn("ClearRunReturnPositions(rec, ai::ReturnPositionEvent::RunEnd);", body(self.run, "uint32 Finish("))
 

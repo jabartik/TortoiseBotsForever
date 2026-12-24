@@ -759,6 +759,7 @@ constexpr std::uint32_t kStrandCombatSettles = 3; // ... a wipe return's landing
                                                   //     teleports again out of combat) a return
 constexpr std::uint32_t kStrandWaits = 10;        // ... "wait" answers a step, then a pause
 constexpr std::uint32_t kStrandSummonWaitMs = 120000; // ... a bot left behind in a fight is waited for this long, then a pause
+constexpr std::uint32_t kStrandLeadFightCapMs = 60000; // ... a member at the lead bot with attackers but no combat flag is waited for this long, then a pause
 constexpr std::uint32_t kStrandSwimWaitMs = 20000; // ... a stranded lead bot waits this long for swimmers behind it before its teleport goes ahead
 constexpr float kStrandRearmYd = 100.0f;          // ... a lead bot moved this far from the point it was teleported to
                                                   //     arms the rescue again (RearmStrandIfLeadMovedAway)
@@ -1591,6 +1592,7 @@ constexpr float kRouteReturnProgressYd = 1.0f;
 // "At the instance entrance": this close to the plan's first cleared point. A release comes back at the entrance, which the plan's own first point
 // stands at, so a member revived there starts the route even when the party is not yet far (Facts::routeReturnFarYd).
 constexpr float kRouteReturnEntranceYd = 40.0f;
+constexpr std::uint32_t kRouteReturnEntranceHoldCapMs = 180000; // an entrance fight resets the route return's stall clock for this long in all
 // A member the run's own `revive party` raised outside the lead bot's area is brought to the lead bot by the existing
 // `bring` teleport instead of walking the plan's way back (Shadowfang Keep: the entrance graveyard stands 101 yd from the
 // Fenrus pull spot and 44 yd below it, and the way back crosses the courtyard packs its way back then dies there). An
@@ -5672,6 +5674,7 @@ struct Run
     {
         std::size_t idx = 0;          // the plan step whose point a summon fallback walks now (unused by the lead walk)
         std::uint32_t ms = 0;         // the run's clock of the last progress toward the point or the lead bot
+        std::uint32_t holdMs = 0;     // total time an entrance fight held the walk and reset ms (kRouteReturnEntranceHoldCapMs)
         std::uint32_t sentMs = 0;     // ... of the last `walk` sent
         float bestYd = 0.0f;          // the closest the member came to it
         bool fromSummon = false;      // true when fallback from a summon walk refused beyond ReactDistance
@@ -6322,6 +6325,7 @@ struct Run
     // reevaluates the teleport each tick instead of spending the summon retries and pausing early.
     std::set<std::string> strandSummonUnreachable;
     std::uint32_t strandSummonMs = 0; // how long the summons waited for a bot left behind in a fight
+    std::uint32_t strandLeadFightMs = 0; // how long a member at the lead bot has had attackers without a combat flag (kStrandLeadFightCapMs)
     // The stranded rescue's wait for out-of-gather swimmers before the lead bot's teleport: started on the run clock,
     // bounded by kStrandSwimWaitMs. Once spent the teleport goes ahead as before; the summon phase pauses if the
     // swimmers are still in the water after it.
@@ -8902,6 +8906,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.strandSummonTries.clear();
     r.strandSummonUnreachable.clear();
     r.strandSummonMs = 0;
+    r.strandLeadFightMs = 0;
     ClearStrandSwimWait(r);
     r.escapeFromMove = false;
     r.resendIdx = static_cast<std::size_t>(-1);
@@ -33329,6 +33334,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         r.strandSummonYd.clear();
         r.strandSummonUnreachable.clear();
         r.strandSummonMs = 0;
+        r.strandLeadFightMs = 0;
         r.note = "the lead bot was stranded at " + spot + " with no way back: teleported " +
             (r.strandParty ? "to the party, the point it would have gone to is held by live hostiles" : "to " + target);
         r.strandParty = false;
@@ -33358,13 +33364,43 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         // is teleported instead (FarReturnTick), in a fight or not. The wait counts
         // from the first tick: a summon the lead bot's own floor holds back is a bot
         // left behind like one in a fight, so it runs out and pauses too.
-        // No walk back while the party at the lead bot still fights: its clock does not run either.
+        // No walk back while the party at the lead bot still fights: its clock does not run either. A real fight (a
+        // combat flag) is the tick's own fight block (its ceiling pauses the run); a member beside the lead bot with
+        // attackers but no combat flag has no ceiling, so its own clock (kStrandLeadFightCapMs) bounds this wait.
         if (PartyFightsAtLead(r, f))
         {
+            bool combatFlag = f.leadInCombat;
+            const MemberFact* watcher = nullptr;
+            for (const MemberFact& m : f.members)
+            {
+                if (m.name.empty() || m.name == f.carrier || (!m.inCombat && m.attackers == 0))
+                    continue;
+                if (!((std::fabs(m.dz) <= kStragglerDzYd && m.yd <= kGatherYd) || r.strandArrived.count(m.name)))
+                    continue;
+                if (!watcher)
+                    watcher = &m;
+                if (m.inCombat)
+                    combatFlag = true;
+            }
+            if (combatFlag)
+                r.strandLeadFightMs = 0;
+            else
+            {
+                r.strandLeadFightMs += dt;
+                if (r.strandLeadFightMs >= kStrandLeadFightCapMs)
+                {
+                    Pause(r, "the lead bot was teleported to " + target + ", but " +
+                        (watcher ? watcher->name : std::string("a party member")) + " had attackers for " +
+                        std::to_string(kStrandLeadFightCapMs / 1000) +
+                        " s without being in combat: bring it to the lead bot, then .bot run resume");
+                    return true;
+                }
+            }
             r.note = "the lead bot was teleported to " + target + ": the party is in a fight; the bots left behind wait "
                 "to walk back";
             return true;
         }
+        r.strandLeadFightMs = 0;
         r.strandSummonMs += dt;
         const MemberFact* busy = nullptr;
         const MemberFact* pending = nullptr;
@@ -33523,6 +33559,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         {
             r.strandSummon = false;
             r.strandSummonMs = 0;
+            r.strandLeadFightMs = 0;
             r.strandSummonUnreachable.clear();
             ClearStrandSwimWait(r);
             return false;
@@ -51904,7 +51941,6 @@ inline void HoldCapForRoute(Run& r, float wayYd)
 // True when this tick is the route's (an order, or none).
 inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
-    (void)dt;
     if (!f.reviveRouteReturn || r.state != State::Running || !r.plan)
     {
         r.routeReturn.clear();
@@ -52098,6 +52134,16 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
             break;
         }
     }
+    // An entrance fight keeps the entrance returners together, but it resets their stall clock for at most
+    // kRouteReturnEntranceHoldCapMs in all: after that the 60 s stall clock (and the bring after it) runs again.
+    auto const holdForEntranceClock = [&](Run::RouteReturn& st, bool held)
+    {
+        if (!held)
+            return;
+        st.holdMs += dt;
+        if (st.holdMs < kRouteReturnEntranceHoldCapMs)
+            st.ms = r.runMs;
+    };
     for (auto it = r.routeReturn.begin(); it != r.routeReturn.end();)
     {
         const MemberFact* m = MemberNamed(f, it->first);
@@ -52342,8 +52388,7 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
                 order = WalkOrder(it->first, f.leadX, f.leadY, f.leadZ);
                 return true;
             }
-            if (holdForEntrance)
-                it->second.ms = r.runMs;
+            holdForEntranceClock(it->second, holdForEntrance);
             ++it;
             continue;
         }
@@ -52444,8 +52489,7 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
             order = WalkOrder(it->first, point.x, point.y, point.z);
             return true;
         }
-        if (holdForEntrance)
-            it->second.ms = r.runMs; // a fight at the entrance is no lack of progress on the route
+        holdForEntranceClock(it->second, holdForEntrance); // a fight at the entrance is no lack of progress on the route
         ++it;
     }
     return false;

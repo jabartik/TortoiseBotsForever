@@ -35371,6 +35371,56 @@ static void TestStrandedLeadIsTeleportedToTheLastReachedPoint()
     CHECK(kStrandTries == 3 && kStrandWaits == 10);
 }
 
+// The combat-flag half of the strand attackers clock: no pause from this clock.
+static void CheckStrandAttackersWithCombatFlag(Run fight, Facts f)
+{
+    f.leadInCombat = true;
+    std::string order;
+    for (int i = 0; i < 700; ++i)
+    {
+        order.clear();
+        CHECK(StrandedTeleportTick(fight, f, kTickMs, order) && order.empty());
+    }
+    CHECK(fight.state == State::Running && fight.strandSummon && fight.strandLeadFightMs == 0);
+}
+
+// A member beside the lead bot with attackers but no combat flag holds the strand summons without a ceiling: its own
+// 60 s clock pauses the run naming the member. With a combat flag the fight block owns the tick and this clock does not run.
+static void TestStrandSummonAttackersWithoutCombatHasClock()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, 100), PullStep(120, {1})};
+    Facts f = Party(0);
+    MemberFact lead = Mem("Tanky", 0.0f);
+    MemberFact far = Mem("Yssia", 100.0f);
+    far.x = -100.0f;
+    MemberFact hit = Mem("Healer", 2.0f);
+    hit.x = 2.0f;
+    hit.attackers = 1;
+    hit.inCombat = false;
+    f.members = {lead, far, hit};
+    f.maxMemberYd = 100.0f;
+    auto setup = [&]()
+    {
+        Run r = Start(&plan, 1);
+        r.strandSummon = true;
+        r.strandIdx = 1;
+        return r;
+    };
+    Run r = setup();
+    std::string order;
+    for (std::uint32_t ms = kTickMs; ms < kStrandLeadFightCapMs; ms += kTickMs)
+    {
+        order.clear();
+        CHECK(StrandedTeleportTick(r, f, kTickMs, order) && order.empty());
+        CHECK(r.state == State::Running && r.strandSummon);
+    }
+    order.clear();
+    CHECK(StrandedTeleportTick(r, f, kTickMs, order) && r.state == State::Paused);
+    CHECK(Has(r.note, "Healer") && Has(r.note, "attackers") && Has(r.note, "60 s"));
+    CheckStrandAttackersWithCombatFlag(setup(), f);
+}
+
 // ZG walk 22 test2 r4 step 99 (F7): the strand rescue's once-a-step latch (Run::strandStep) held after the lead bot
 // was moved away again. The glue's mass summon put it back at the ZG entrance hill, 560 yd from the point it was
 // teleported to; the walk back that followed could not teleport it a second time (RescueAllowed false), so it gave
@@ -101858,6 +101908,66 @@ static void TestEntranceRouteReturnStartsTogetherWithoutStall()
     }
 }
 
+// An entrance fight may reset the entrance returners' 60 s stall clock, but not for ever: after 180 s in all the clock runs
+// again (and the route moves on / brings the member).
+static void TestEntranceFightStallClockIsCapped()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0), Step(PlanStepKind::Move, 30), Step(PlanStepKind::Move, 60),
+        Step(PlanStepKind::Move, 200), PullStep(200, {1})};
+    Run r = Start(&plan, 4);
+    r.runMs = 60000;
+    r.strandSummon = true;
+    r.strandIdx = 4;
+    Facts f = Party(200);
+    f.reviveRouteReturn = true;
+    f.routeReturnFarYd = 30.0f;
+    f.routeReturnStallMs = 60000;
+    f.moveReachYd = 150.0f;
+    f.walkBackRescue = true;
+    MemberFact tank = MemberAt("Tanky", 200.0f, 0.0f, 0.0f, 0.0f);
+    tank.tank = true;
+    MemberFact healer = MemberAt("Healer", 5.5f, 0.0f, 0.0f, 194.5f);
+    healer.healer = true;
+    healer.attackers = 1; // an entrance member in a fight (no combat flag) holds the entrance returners
+    MemberFact mage = MemberAt("Mag", 5.5f, 0.0f, 0.0f, 194.5f);
+    f.members = {tank, healer, mage};
+    f.maxMemberYd = 194.5f;
+    std::string order;
+    CHECK(StrandedTeleportTick(r, f, kTickMs, order) && order.empty());
+    CHECK(r.summonRouteDue.count("Healer") && r.summonRouteDue.count("Mag"));
+    bool reset = false;
+    for (std::uint32_t ms = 0; ms < kRouteReturnEntranceHoldCapMs - 2 * kTickMs; ms += kTickMs)
+    {
+        r.runMs += kTickMs;
+        order.clear();
+        CHECK(!RouteReturnTick(r, f, kTickMs, order) || order.compare(0, 5, "walk ") != 0);
+        if (r.routeReturn.count("Mag"))
+            reset = reset || (r.routeReturn.at("Mag").ms == r.runMs);
+        CHECK(r.state == State::Running);
+    }
+    CHECK(reset);
+    std::size_t const before = r.routeReturn.count("Mag") ? r.routeReturn.at("Mag").idx : 99;
+    bool moved = false;
+    for (std::uint32_t ms = 0; ms < 70000; ms += kTickMs)
+    {
+        r.runMs += kTickMs;
+        order.clear();
+        bool const acted = RouteReturnTick(r, f, kTickMs, order);
+        if (acted && (order.compare(0, 5, "walk ") == 0 || order.compare(0, 5, "bring") == 0))
+        {
+            moved = true;
+            break;
+        }
+        if (!r.routeReturn.count("Mag") || r.routeReturn.at("Mag").idx != before)
+        {
+            moved = true;
+            break;
+        }
+    }
+    CHECK(moved);
+}
+
 // A route-return walk refused beyond AiPlayerbot.ReactDistance pauses without erasing the
 // route before Pause records it for resume (the waitFor walk to the lead bot and the fromSummon walk to a point);
 // with the reach read, a lead bot beyond it is never walked to (the refused order would pause the run).
@@ -124977,6 +125087,7 @@ int main()
     TestStandClearanceIgnoresAnotherStoreyOutOfSight();
     TestStandClearanceJudgesAPatrolByItsLoopStorey();
     TestStrandedLeadIsTeleportedToTheLastReachedPoint();
+    TestStrandSummonAttackersWithoutCombatHasClock();
     TestAFetchWithoutAnAnchorWaitsForOne();
     TestTheRescueNeverTeleportsAloneOntoLiveHostiles();
     TestTheRescueNeverPicksALiquidPoint();
@@ -126148,6 +126259,7 @@ int main()
     TestRouteReturnTooFarRefusalPreservesRouteForResume();
     TestRouteReturnArrivalRadiusFollowsTheRouteKind();
     TestEntranceRouteReturnStartsTogetherWithoutStall();
+    TestEntranceFightStallClockIsCapped();
     TestSummonWalkBudgetsAndKeepsComing();
     TestSummonTooFarFallsBackToRouteWalk();
     TestLootTargetDecisionTable();

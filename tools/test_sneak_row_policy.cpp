@@ -1101,7 +1101,8 @@ static void TestSneakGatherWalksTheFarMember()
     CHECK(r.state == State::Running && r.sneakState.phase == sneak::Phase::Drink);
 }
 
-// A member who does not move is walked again every five seconds, at most four times; then the ordered walk has failed.
+// A member who does not move is walked again every five seconds, at most four times; after that no walk is sent and
+// his follow may still bring him: the gather's old 120 s cap is the only pause.
 static void TestSneakGatherRepeatsAndPausesOnAFailedWalk()
 {
     DungeonPlan plan = Plan();
@@ -1124,8 +1125,14 @@ static void TestSneakGatherRepeatsAndPausesOnAFailedWalk()
     CHECK(walks.size() == 4 && walks[0] == 0);
     CHECK(walks.size() == 4 && walks[1] - walks[0] >= 5000 && walks[1] - walks[0] <= 6000);
     CHECK(walks.size() == 4 && walks[2] - walks[1] >= 5000 && walks[2] - walks[1] <= 6000);
+    CHECK(r.state == State::Running);
+    for (std::uint32_t t = 40000; t < 130000 && r.state == State::Running; t += kTickMs)
+    {
+        std::string const order = TP(r, w);
+        CHECK(order.empty());
+    }
     CHECK(r.state == State::Paused);
-    CHECK(Has(r.note, "Hunty") && Has(r.note, "did not walk"));
+    CHECK(Has(r.note, "Hunty") && Has(r.note, "did not gather"));
 }
 
 // A member still drinking or eating is waited for (the gather clock stands still up to 90 s), then walked.
@@ -1156,27 +1163,54 @@ static void TestSneakGatherWaitsForADrinkAndAMeal()
     }
 }
 
-// The host refuses the gather walk (a pack on its way): asked once more after a few seconds, the second refusal pauses.
+// The host refuses the gather walk (a pack on its way): asked once more after a few seconds, the second refusal sends
+// no more walks; his follow may still bring him and the old 120 s cap is the only pause.
 static void TestSneakGatherWalkRefusedTwicePauses()
 {
     DungeonPlan plan = Plan();
-    Run r = Start(&plan, 1);
-    World w;
-    w.offX[4] = 19.6f;
-    CHECK(T(r, w).empty());
-    std::string order = TP(r, w);
-    CHECK(order == "walk Hunty 163.0 154.0 109.5 range 3.00");
-    OrderRefused(r, order, "pack: Hunty's walk to the lead bot passes a live, unpulled pack.");
-    CHECK(r.state == State::Running && Has(r.note, "refused"));
-    order.clear();
-    for (int i = 0; i < 7 && order.empty() && r.state == State::Running; ++i)
-        order = TP(r, w);
-    CHECK(order == "walk Hunty 163.0 154.0 109.5 range 3.00");
-    OrderRefused(r, order, "pack: Hunty's walk to the lead bot passes a live, unpulled pack.");
-    TP(r, w);
-    CHECK(r.state == State::Paused);
-    CHECK(Has(r.note, "refused") && Has(r.note, "pack"));
-    CHECK(!IsSneakOrder(r.note));
+    {
+        Run r = Start(&plan, 1);
+        World w;
+        w.offX[4] = 19.6f;
+        CHECK(T(r, w).empty());
+        std::string order = TP(r, w);
+        CHECK(order == "walk Hunty 163.0 154.0 109.5 range 3.00");
+        OrderRefused(r, order, "pack: Hunty's walk to the lead bot passes a live, unpulled pack.");
+        CHECK(r.state == State::Running && Has(r.note, "refused"));
+        order.clear();
+        for (int i = 0; i < 7 && order.empty() && r.state == State::Running; ++i)
+            order = TP(r, w);
+        CHECK(order == "walk Hunty 163.0 154.0 109.5 range 3.00");
+        OrderRefused(r, order, "pack: Hunty's walk to the lead bot passes a live, unpulled pack.");
+        for (int i = 0; i < 20; ++i)
+        {
+            std::string const o = TP(r, w);
+            CHECK(o.empty());
+            CHECK(r.state == State::Running);
+        }
+        // His own follow brings him inside the gather radius: the row goes on.
+        w.offX[4] = 2.0f;
+        std::string const next = TP(r, w);
+        CHECK(next == "sneak pets away");
+        CHECK(r.state == State::Running);
+    }
+    { // never brought: the old gather cap pauses, not the refusals
+        Run r = Start(&plan, 1);
+        World w;
+        w.offX[4] = 19.6f;
+        CHECK(T(r, w).empty());
+        std::string order = TP(r, w);
+        OrderRefused(r, order, "pack: Hunty's walk to the lead bot passes a live, unpulled pack.");
+        order.clear();
+        for (int i = 0; i < 7 && order.empty() && r.state == State::Running; ++i)
+            order = TP(r, w);
+        OrderRefused(r, order, "pack: Hunty's walk to the lead bot passes a live, unpulled pack.");
+        for (std::uint32_t ms = 0; ms < 130000 && r.state == State::Running; ms += kTickMs)
+            CHECK(TP(r, w).empty());
+        CHECK(r.state == State::Paused);
+        CHECK(Has(r.note, "Hunty") && Has(r.note, "did not gather"));
+        CHECK(!IsSneakOrder(r.note));
+    }
 }
 
 // Raid shape: 40 members with 4 tanks and 10 healers; every role is looped over and one far member is walked per tick.

@@ -59,7 +59,7 @@ constexpr std::uint32_t kGatherRisingMs = 5000;     // a drink or meal still gai
 constexpr std::uint32_t kGatherComingMs = 2000;     // he still comes nearer: half a yard within this
 constexpr std::uint32_t kGatherStillMs = 5000;      // standing this long outside the radius: walked again
 constexpr std::uint32_t kGatherWalkTries = 4;       // ... at most this often before the pause
-constexpr std::uint32_t kGatherWalkRefusals = 2;    // a walk refused this often pauses naming the answer
+constexpr std::uint32_t kGatherWalkRefusals = 2;    // a walk refused this often is not sent again (his follow may still bring him; the gather cap pauses)
 constexpr float kGatherWalkMoveYd = 0.5f;           // moved less than this: he stands
 constexpr float kGatherArriveYd = 3.0f;             // the gather walk stops this close to the lead bot (inside kGatherYd)
 constexpr std::uint32_t kPackFreshMs = 3000;        // the live pack read around the start is used this long
@@ -668,8 +668,6 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                 bool drinking = false, coming = false, needPack = false;
                 const Member* pick = nullptr;
                 float pickYd = 0.0f;
-                const Member* blocked = nullptr;
-                std::string blockedText;
                 for (const Member& m : in.members)
                 {
                     if (m.player || m.yd <= kGatherYd || m.yd >= 1000.0f)
@@ -714,20 +712,8 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                     bool const closer = w.closerMs != 0 && now >= w.closerMs && now - w.closerMs <= kGatherComingMs;
                     drinking = drinking || eats;
                     coming = coming || closer;
-                    if (w.refused >= kGatherWalkRefusals &&
-                        (!blocked || m.yd > blocked->yd))
-                    {
-                        blocked = &m;
-                        blockedText = "sneak: " + m.name + " is " + Num1(m.yd) + " yd from the lead bot and his walk was refused (" +
-                            w.refusedWhy + "); bring it, then .bot run resume";
-                    }
-                    else if (w.orders >= kGatherWalkTries && w.stillMs >= kGatherStillMs &&
-                        (!blocked || m.yd > blocked->yd))
-                    {
-                        blocked = &m;
-                        blockedText = "sneak: " + m.name + " did not walk to the lead bot (" + Num1(m.yd) + " yd away after " +
-                            std::to_string(w.orders) + " walks); bring it, then .bot run resume";
-                    }
+                    // After two refused walks (or four ordered ones) no walk is sent again: his own follow may still
+                    // bring him inside kGatherYd, and the gather's old cap (kGatherCapMs) is the one that pauses.
                     bool const due = w.orders == 0 || (w.stillMs >= kGatherStillMs && w.orderAgeMs >= kGatherStillMs);
                     if (!eats && w.refused < kGatherWalkRefusals && w.orders < kGatherWalkTries && due)
                     {
@@ -746,12 +732,6 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                     s.gatherDrinkWaitMs += std::min(dt, kGatherDrinkWaitMs - s.gatherDrinkWaitMs);
                 else if (coming && s.gatherWalkWaitMs < kGatherWalkWaitMs)
                     s.gatherWalkWaitMs += std::min(dt, kGatherWalkWaitMs - s.gatherWalkWaitMs);
-                if (blocked)
-                {
-                    o.pause = true;
-                    o.text = blockedText;
-                    return o;
-                }
                 if (s.phaseMs > kGatherCapMs + s.gatherDrinkWaitMs + s.gatherWalkWaitMs)
                 {
                     o.pause = true;

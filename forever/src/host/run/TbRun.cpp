@@ -1122,7 +1122,8 @@ uint32 StayParty(RunRec const& rec, bool heldOnly)
             continue;
         }
         bool const follows = playerLed || stoppolicy::EndFollows(rec.run.untilHit, MasterNear(rec, bot));
-        if (ai->DoSpecificAction(follows ? "follow chat shortcut" : "stay chat shortcut", Event("tb order", std::string(), owner ? owner : bot), true))
+        // "release": the end stay clears the return position it writes when it runs (StayChatShortcutAction).
+        if (ai->DoSpecificAction(follows ? "follow chat shortcut" : "stay chat shortcut", Event("tb order", std::string("release"), owner ? owner : bot), true))
             ++stayed;
         ai->SetRunHoldActive(!follows);
     }
@@ -2212,6 +2213,7 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
     if (rec.pl.guide)
         GuideLift(rec);
     uint32 const stayed = rec.pl.guide ? 0 : StayParty(rec, skipStay);
+    // The stays above have run (and clear their own return position): every party member's return position is cleared after them.
     ClearRunReturnPositions(rec, ai::ReturnPositionEvent::Release);
     if (rec.run.focusIconClear)
     {

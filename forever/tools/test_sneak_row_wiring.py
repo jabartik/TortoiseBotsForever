@@ -39,6 +39,9 @@ class SneakWiring(unittest.TestCase):
         walk = function(read('TbRunOrders.cpp'), 'OrderAnswer DoWalk(')
         self.assertIn('sneakGatherWalk', walk)
         self.assertIn('WayPassesPack(check.way, walkRun->sneakGatherPacks)', walk)
+        orders = read('TbRunOrders.cpp')
+        fn = function(orders, 'bool WayPassesPack(')
+        self.assertIn('NoPathBack::WayEntersPack(', fn)   # a walk that starts inside a pack's range and leads away is allowed
         policy = (ROOT / 'runtime/DungeonRunPolicy.h').read_text()
         self.assertIn('r.sneakGatherWalkOrder = order;', policy)
 

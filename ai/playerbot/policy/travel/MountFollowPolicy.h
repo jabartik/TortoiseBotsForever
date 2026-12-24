@@ -58,6 +58,16 @@ namespace ai
         return botMounted ? MountActionVerdict::Dismount : MountActionVerdict::None;
     }
 
+    // A shapeshift travel form (Ghost Wolf, Travel Form) left for a fight is not entered again for this long: the
+    // party's attackers count for the bot too, so without it the mount action can flip the form on and off.
+    constexpr std::uint32_t kTravelFormFightBlockMs = 10000;
+    inline bool TravelFormBlockedAfterFight(bool inCombat, bool hasAttackers, bool leftForFight, std::uint32_t sinceLeftMs)
+    {
+        if (inCombat || hasAttackers)
+            return true;
+        return leftForFight && sinceLeftMs < kTravelFormFightBlockMs;
+    }
+
     // Pure mount/dismount decision outside battlegrounds.
     // Every dismount branch stops immediately (returning Dismount when mounted or
     // None when already on foot) rather than falling through to mount rules.

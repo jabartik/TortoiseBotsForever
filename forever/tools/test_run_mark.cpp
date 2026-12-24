@@ -68,6 +68,13 @@ int main()
     plan::NotePlayerSkull(his, 4, int(kImmune));
     CHECK(his == 0);
 
+    // A stored skull is gone once its unit dies, despawns or leaves the party's map, or wears another icon.
+    CHECK(!plan::PlayerSkullGone(true, true, true, true));
+    CHECK(plan::PlayerSkullGone(false, true, true, true));
+    CHECK(plan::PlayerSkullGone(true, false, true, true));
+    CHECK(plan::PlayerSkullGone(true, true, false, true));
+    CHECK(plan::PlayerSkullGone(true, true, true, false));
+
     std::printf("%s checks=%d failures=%d\n", g_fail ? "RESULT: FAIL" : "RESULT: PASS", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -2497,11 +2497,25 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
         if (!group)
             return "fail:no-party";
         // A player's own skull on a living unit is his until he takes it off or the unit dies: a focus the run gives by
-        // itself for another unit (an escort's attacker, a pick while his unit is not in the fight yet) leaves the skull there
-        // and this bot as it is.
+        // itself for another unit (an escort's attacker, a pick while his unit is not in the fight yet) leaves the skull
+        // where the player put it, and the attack is ordered by the unit's guid all the same.
         if (ObjectGuid const his = o.fromRun ? bossplan::PlayerSkull(group) : ObjectGuid::Empty; !his.IsEmpty() && his != o.unit)
             if (Unit const* marked = ObjectAccessor::GetUnit(*bot, his); marked && marked->IsAlive())
-                return "ok";
+            {
+                TortoiseBots::i13::NoteExplicitTarget(bot, o.unit);
+                ai->DropQueuedMovementOrders();
+                ai->EndStayForOrder();
+                if (o.fromRun && bossplan::OverridesRunOrder(ai, bot, o.unit))
+                    return "ok";
+                // AttackRTITargetAction takes the event's own unit for a run order: the attack goes to o.unit by guid and
+                // the player's skull is neither read nor moved.
+                if (act("attack rti target", Event("tb run order", o.unit, owner)))
+                {
+                    MarkRunAttackTarget(ai, o.fromRun, o.unit);
+                    return "ok";
+                }
+                return "fail:focus";
+            }
         // I13: a focus is an explicit order too: it takes the mob off the commander's ignore list before the mark goes on.
         TortoiseBots::i13::NoteExplicitTarget(bot, o.unit);
         bossplan::NoteMark(group, o.unit, o.fromRun);

@@ -581,8 +581,13 @@ ObjectGuid PlayerSkull(Group* group)
         return ObjectGuid::Empty;
     std::lock_guard<std::mutex> lock(g_markLock);
     auto const his = g_playerSkulls.find(guid::Key(group->GetGUID()));
-    if (his == g_playerSkulls.end() || group->GetTargetIcon(7) != his->second)
+    if (his == g_playerSkulls.end())
         return ObjectGuid::Empty;
+    if (group->GetTargetIcon(7) != his->second)
+    {
+        g_playerSkulls.erase(his);
+        return ObjectGuid::Empty;
+    }
     return his->second;
 }
 
@@ -622,6 +627,21 @@ void BeforeTick(Player* bot, PlayerbotAI* ai)
 {
     if (!bot || !ai || !ai->GetAiObjectContext())
         return;
+    // The player's skull is kept only while its unit lives on the party's map and still wears the skull: a dead or
+    // despawned unit, or the party leaving the map, ends the mark (a later mark is never taken for it).
+    if (bot->IsInWorld() && bot->FindMap())
+        if (Group* const group = bot->GetGroup())
+        {
+            std::lock_guard<std::mutex> lock(g_markLock);
+            auto const his = g_playerSkulls.find(guid::Key(group->GetGUID()));
+            if (his != g_playerSkulls.end())
+            {
+                Unit* const marked = his->second.IsEmpty() ? nullptr : ObjectAccessor::GetUnit(*bot, his->second);
+                if (PlayerSkullGone(marked && marked->IsAlive(), marked && marked->IsInWorld(),
+                        marked && marked->GetMap() == bot->GetMap(), group->GetTargetIcon(7) == his->second))
+                    g_playerSkulls.erase(his);
+            }
+        }
     static std::unordered_map<uint64, uint32> seen;
     uint32& version = seen[guid::Key(bot->GetGUID())];
     if (version != Version())

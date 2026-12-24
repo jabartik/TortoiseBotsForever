@@ -132,6 +132,18 @@ static void TestTravelFormDismountsInCombat()
     CHECK(ai::DecideMountState(f) == ai::MountActionVerdict::Mount);
 }
 
+static void TestTravelFormFightCooldown()
+{
+    // A shapeshift travel form is not entered during a fight (even with only the party's attackers) nor for 10 s after
+    // it was left for one: without that the mount action can flip Ghost Wolf / Travel Form on and off.
+    CHECK(ai::TravelFormBlockedAfterFight(true, false, false, 0));
+    CHECK(ai::TravelFormBlockedAfterFight(false, true, false, 0));
+    CHECK(ai::TravelFormBlockedAfterFight(false, false, true, 9999));
+    CHECK(!ai::TravelFormBlockedAfterFight(false, false, true, 10000));
+    CHECK(!ai::TravelFormBlockedAfterFight(false, false, false, 0));
+    CHECK(ai::kTravelFormFightBlockMs == 10000);
+}
+
 static void TestDecideMountCandidate()
 {
     // Unmounted paladin picks Summon Warhorse (60% -> 59).
@@ -177,6 +189,8 @@ int main()
     std::printf("  [PASS] far from leader and combat gates\n");
     TestTravelFormDismountsInCombat();
     std::printf("  [PASS] travel form dismounts in combat\n");
+    TestTravelFormFightCooldown();
+    std::printf("  [PASS] travel form fight cooldown\n");
     TestDecideMountCandidate();
     std::printf("  [PASS] mount candidate decisions\n");
     TestFollowYieldsAndBuffDefer();

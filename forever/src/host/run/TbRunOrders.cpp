@@ -6,6 +6,7 @@
 #include "host/TbPerfGuard.h"
 #include "host/run/TbRunOrders.h"
 #include "host/run/TbRunLiquid.h"
+#include "runtime/DungeonRunTuning.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -661,24 +662,23 @@ void SetPersistentSkull(Party const& ctx, ResolvedParty const& party, Unit const
 
 // ---- the verbs ----
 
-// Whether the walked way passes a live, unpulled pack of `packs`: its points, and each leg sampled every kLiveHostileMarginYd.
+// Whether the walked way takes a bot into a live, unpulled pack of `packs`: the same rule as the NoPathStepBack step's way
+// (NoPathBack::WayEntersPack): a way that starts inside a pack's reach plus kLiveHostileMarginYd is allowed when it does not
+// come nearer to that pack (the lead bot or a member can stand at the start beside a pack, and walking away wakes nothing).
 bool WayPassesPack(std::vector<G3D::Vector3> const& way, std::vector<DungeonRun::StandPackReach> const& packs)
 {
-    auto const none = [](std::uint64_t) { return false; };
-    for (std::size_t i = 0; i < way.size(); ++i)
-    {
-        G3D::Vector3 const& p = way[i];
-        G3D::Vector3 const q = i ? way[i - 1] : p;
-        float const leg = (p - q).length();
-        std::uint32_t const steps = std::max(1u, static_cast<std::uint32_t>(leg / DungeonRun::kLiveHostileMarginYd));
-        for (std::uint32_t s = 1; s <= steps; ++s)
-        {
-            G3D::Vector3 const at = q + (p - q) * (static_cast<float>(s) / static_cast<float>(steps));
-            if (ai::RunnerBesidePack(0, at.x, at.y, at.z, packs, none, DungeonRun::kLiveHostileMarginYd))
-                return true;
-        }
-    }
-    return false;
+    if (way.empty())
+        return false;
+    std::vector<NoPathBack::Spot> spots;
+    spots.reserve(way.size());
+    for (G3D::Vector3 const& p : way)
+        spots.push_back(NoPathBack::Spot{p.x, p.y, p.z});
+    std::vector<NoPathBack::Pack> reach;
+    reach.reserve(packs.size());
+    for (DungeonRun::StandPackReach const& p : packs)
+        reach.push_back(NoPathBack::Pack{p.guid, p.x, p.y, p.z, p.reachYd});
+    auto const sees = [](NoPathBack::Pack const&, NoPathBack::Spot const&) { return true; };
+    return NoPathBack::WayEntersPack(spots, reach, DungeonRun::kLiveHostileMarginYd, sees);
 }
 
 // TortoiseBots.Run.NoPathStepBack: the spot one short step away that the lead bot can walk to and can walk on to the
@@ -999,7 +999,7 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     if (!judged.ok)
     {
         OrderAnswer refusal = Refuse(judged);
-        if (check.pathRead)
+        if (DungeonRun::Tuning().noPathStepBack && check.pathRead)
             refusal.text += NoPathBack::PathFactsNote(check.facts.pathType, od::ProtocolSafe(check.incompleteReason));
         refusal.movePathRead = answer.movePathRead;
         refusal.movePathType = answer.movePathType;
@@ -1017,7 +1017,7 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                        ? "The swim to that point crosses or ends in liquid a swim cannot take (lava, dark water or a damaging liquid)"
                        : "The lead bot's way to that point crosses or ends in liquid (lava or water)") +
             (check.liquidAt.empty() ? std::string() : " at " + check.liquidAt) + ": no walkable path avoids it.");
-        if (check.pathRead)
+        if (DungeonRun::Tuning().noPathStepBack && check.pathRead)
             refusal.text += NoPathBack::PathFactsNote(check.facts.pathType, od::ProtocolSafe(check.incompleteReason));
         refusal.movePathRead = answer.movePathRead;
         refusal.movePathType = answer.movePathType;

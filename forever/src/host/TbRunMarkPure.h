@@ -56,6 +56,13 @@ inline void NotePlayerSkull(Guid& skull, int icon, Guid const& target)
         skull = Guid();
 }
 
+// A player's skull mark is gone once its unit died, despawned or is not on the party's map (the party left), or the group's
+// skull icon no longer names it: the stored mark is dropped so a later mark is never taken for it.
+inline bool PlayerSkullGone(bool unitAlive, bool unitInWorld, bool unitOnPartyMap, bool wearsSkull)
+{
+    return !unitAlive || !unitInWorld || !unitOnPartyMap || !wearsSkull;
+}
+
 // A real player put a raid icon on `target` (empty: took an icon off); `holder` wore that icon until now. The unit he marks
 // is his mark from now on, and the run's word about the unit that loses the icon is gone with it.
 template <class Guid>
