@@ -32,6 +32,7 @@
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/BossTacticsStand.h"
+#include "host/run/TbRunHooks.h"   // BotInLiveRun
 #include "CreatureAI.h"
 #include <cstdio>
 #include <ctime>
@@ -1699,6 +1700,22 @@ namespace ai
         std::string GetTargetName() override { return "pull target"; }
         bool RequiresAttackableTarget() const override { return true; }
 
+        bool isUseful() override
+        {
+            // A dead-zone pull made from where he stands needs no walk (DeadZonePullPolicy.h).
+            PullStrategy* strategy = PullStrategy::Get(ai);
+            Unit* target = GetTarget();
+            if (strategy && target && !strategy->IsCommandStationary())
+            {
+                DeadZonePull const deadZone = strategy->GetDeadZonePull(target);
+                if (deadZone == DeadZonePull::Here)
+                    return false;
+                if (deadZone == DeadZonePull::Cancel)
+                    return true; // Execute drops the pull
+            }
+            return ReachTargetAction::isUseful();
+        }
+
         bool Execute(Event& event) override
         {
             // The queued pull path runs this action as the "pull action"
@@ -1721,6 +1738,13 @@ namespace ai
                         // In the shot from here: the prerequisite is met. This action's own range is the pull's less a margin
                         // (Qualify), and a target in that gap would send the base action walking: a `stand` pull never takes it.
                         return true;
+                    }
+                    DeadZonePull const deadZone = strategy->GetDeadZonePull(target);
+                    if (deadZone == DeadZonePull::Cancel)
+                    {
+                        // No way to hit it without leaving the point or waking another pack: dropped, not opened.
+                        strategy->CancelDeadZonePull();
+                        return false;
                     }
                     strategy->NotePullApproach(target->GetDistance(bot), sServerFacade.isMoving(bot));
                 }
@@ -1750,6 +1774,24 @@ namespace ai
             PullStrategy* strategy = PullStrategy::Get(ai);
             if (!strategy || strategy->GetPullActionName() == "reach pull")
             {
+                // A run's tank inside his shot's dead zone never backs out to the bow's distance (DeadZonePullPolicy.h):
+                // he stays where he stands, or walks in to melee.
+                DeadZonePull const deadZone = strategy ? strategy->GetDeadZonePull(target) : DeadZonePull::None;
+                if (deadZone == DeadZonePull::Here)
+                    return true;
+                if (deadZone == DeadZonePull::Cancel)
+                    return false;
+                if (deadZone == DeadZonePull::StepIn)
+                {
+                    // A point move, so a target that wanders off is not followed past what was judged.
+                    float x = 0.0f, y = 0.0f;
+                    DeadZoneStepPoint(bot->GetPositionX(), bot->GetPositionY(), target->GetPositionX(),
+                        target->GetPositionY(), x, y);
+                    return MoveTo(target->GetMapId(), x, y, target->GetPositionZ(), false, false, false, false, "move_reach");
+                }
+                // A run's tank never chases at the bow's distance: no ammo or a broken bow keeps that range on this reach.
+                bool const runTank = PlayerbotAI::IsTank(bot, true) && TortoiseBots::run::BotInLiveRun(bot);
+
                 // A body pull at a target hanging above the floor (a hovering boss, a
                 // flier): its melee contact point lies below the target, which no chase
                 // from the target reaches, so the core drops the chase and the tank stands
@@ -1793,7 +1835,7 @@ namespace ai
                             break;
                     }
                 }
-                return ChaseTo(target, distance, target ? bot->GetAbsoluteAngle(target) : 0.0f);
+                return ChaseTo(target, runTank ? 0.0f : distance, target ? bot->GetAbsoluteAngle(target) : 0.0f);
             }
 
             bool const inLos = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
