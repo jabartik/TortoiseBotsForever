@@ -719,11 +719,28 @@ paladin who deals damage counts as a healer too, until he types `.bot role self 
 types `.bot role self healer`). Inside a scripted event (a hold, a ritual) the run does not wait for him. This holds in
 player-led runs too; raids keep their own healer rules, and a party without a real player is not changed.
 
-**A player cannot be the tank of a run yet.** The run pulls through its tank, so the tank is a bot. `.bot run start` on a
+**A player cannot be the tank of a run yet**, except with the [guide](#player-tank-guide) below. The run pulls through its tank, so the tank is a bot. `.bot run start` on a
 party with no bot that can tank says so and what to type: make a warrior, druid or paladin bot of your party the tank
 (`.bot run start [<plan>] tank <Bot>`), or hire one at a companion recruiter (`.bot hire warrior tank`; a full party needs a
 free place first, `/uninvite <Bot>`). `tank <your own name>` gets the same answer. To tank yourself, clear the dungeon with
 your bots without a run.
+
+### Player-tank guide
+
+Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`. You tank, the run is only your guide.
+
+- **Start:** lead your own party and type `.bot run start [<plan>] tank <your name>` (or leave `tank` out when none of your
+  bots can tank and you are a tank by role or talents). On a party you bound yourself before, only `tank <your name>` asks for
+  the guide. Your class must be a warrior, paladin or druid. No `from`, no `until`.
+- **What changes:** for the run you count as the party's tank and bot tanks as damage dealers, and every end puts both back.
+  The bots follow, assist and heal you as they do without a run, and your `.bot` orders reach them. Damage dealers hold back
+  on an enemy you have no threat on. The run never pulls, never moves you or your bots and never targets for you.
+- **What you read:** one chat line per next step: what, how many, how far and which way. A step is done when its units are
+  dead, whoever pulled them. Kill a later pack and what you walked past counts as passed (a door or a key is never passed);
+  passed bosses and objects are named in chat. `.bot run skip` goes on by hand. While anybody of the party is dead nothing moves.
+- **Objects:** doors, levers, keys, talks and events are yours: do them (or order a bot), then `.bot run skip` if the run
+  still names the step.
+- **Ends:** `.bot run stop`, the last step, your logout, somebody else leading, the party disbanded, the key switched off.
 
 ### Player-led runs
 

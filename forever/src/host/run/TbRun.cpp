@@ -47,6 +47,7 @@
 #include "host/run/TbRunPlan.h"
 #include "host/run/TbRunPlayerLed.h"
 #include "host/run/TbRunPlayerLedPure.h"
+#include "host/run/TbRunMidBind.h"
 #include "host/run/TbRunRaidPure.h"
 #include "host/run/TbRunRolesPure.h"
 #include "host/run/TbRunRelogPure.h"
@@ -70,6 +71,7 @@
 #include "GameTime.h"
 #include "Group.h"
 #include "InstanceScript.h"
+#include "ItemTemplate.h"
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -282,6 +284,12 @@ std::vector<RunRec::RoleChange> CommitStartRoles(Player* tank, std::vector<Playe
 void RestoreRoleChange(RunRec::RoleChange const& change, char const* when)
 {
     uint8 const storedNow = PlayerbotAIStorage::Instance().GetPlayerForcedRole(change.guid);
+    if (change.player)          // the guide run's player: no kit to rebuild, only what the bots read him as
+    {
+        if (storedNow == change.set)
+            PlayerbotAIStorage::Instance().SetPlayerForcedRole(change.guid, change.previous);
+        return;
+    }
     uint8 const lastingNow = PlayerbotAIStorage::Instance().GetPlayerLastingRole(change.guid);
     roles::Change const plan{ 0, change.previous, change.set };
     uint8 target = 0;
@@ -1282,6 +1290,11 @@ void ClearRunMarks(RunRec& rec)
 // attacking keeps its fight. Bounded to kStopDropPasses per record: the pass at the stop/end, one re-check kStopDropRecheckMs later.
 void ApplyStopCombatDrops(RunRec& rec, uint32 nowMs)
 {
+    if (rec.pl.guide)                       // a guide run started no fight of theirs: none is dropped
+    {
+        rec.stopDropPasses = stoppolicy::kStopDropPasses;
+        return;
+    }
     if (rec.endFight)
     {
         rec.stopDropPasses = stoppolicy::kStopDropPasses;   // the party fights on: ReleaseParty lets go once it is left alone
@@ -2144,7 +2157,8 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
     // #331: the roles only. The end's order below says how the party moves; after a hand order, the ordered bots keep theirs.
     RestoreStartRoles(rec.roleChanges, "run end");
     // skipStay: a hand order came in after the stop; only the bots still on the run's hold get the end's order, the ordered ones keep theirs.
-    uint32 const stayed = StayParty(rec, skipStay);
+    // A guide run never held them: they go on following him.
+    uint32 const stayed = rec.pl.guide ? 0 : StayParty(rec, skipStay);
     if (rec.run.focusIconClear)
     {
         DropFocusMark(rec, rec.run.focusIconClear);
@@ -2184,6 +2198,8 @@ uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, b
     // A natural end while something still attacks the party: done is said now, but nobody is told to stay and no fight is dropped
     // until it has been left alone (a melee bot told to stay here stood idle while the rest of the pack killed the casters).
     rec.endFight = !stopped && !deferRelease && !rec.corrupt && !DungeonRun::CombatLetGo(rec.run) && PartyAttacked(rec);
+    if (rec.pl.guide)
+        rec.endFight = false;               // a guide run holds nobody back: there is no release to wait with
     rec.endQuietSinceMs = 0;
     // #879: the drop runs while the record still has its party: ReleaseParty gives every binding back (`rec.bound` empties), and a late end pass
     // would then only see the leader.
@@ -2920,6 +2936,112 @@ void MemberFloorRescueTick(RunRec& rec, Player* lead, DungeonRun::Facts const& f
     }
 }
 
+// ---- the player-tank guide (TbRunGuidePure.h): no DungeonRun::Tick, no pull, no walk, no stay ----
+
+std::string GuideLine(RunRec const& rec, Player* player, std::size_t i)
+{
+    ai::DungeonPlan const& plan = *rec.run.plan;
+    ai::PlanStep const& step = plan.steps[i];
+    std::size_t count = 0;
+    if (PlayerLed::IsFight(step))
+        for (StepUnit const& row : UnitsOfPlan(plan.name))
+            count += row.leg == step.leg && row.seq == step.seq ? 1u : 0u;
+    PlayerLed::Anchor at;
+    at.x = player->GetPositionX();
+    at.y = player->GetPositionY();
+    at.z = player->GetPositionZ();
+    std::string const where = PlayerLed::Placeless(step) ? std::string("anywhere") :
+        DungeonRun::Num(player->GetDistance(step.x, step.y, step.z)) + " yd " + PlayerLed::Compass(at, step.x, step.y) +
+        PlayerLed::FloorWord(at, step.z);
+    std::string item;
+    if (step.item)
+    {
+        ItemTemplate const* const proto = sObjectMgr->GetItemTemplate(step.item);
+        item = proto ? std::string(proto->GetName(LOCALE_enUS)) : "item " + std::to_string(step.item);
+    }
+    return guide::Line(MidBindStepName(step), i, count, where,
+        guide::Todo(PlayerLed::IsFight(step), step.kind == ai::PlanStepKind::Loot, item));
+}
+
+void GuideRunTick(RunRec& rec, uint32 nowMs)
+{
+    Player* const player = ObjectAccessor::FindConnectedPlayer(rec.commander);
+    Group* const group = player ? player->GetGroup() : nullptr;
+    if (char const* const why = guide::EndReason(PlayerTankGuideOn(), player != nullptr,
+            group && group->GetLeaderGUID() == rec.commander, group && group->IsMember(rec.leader)))
+    {
+        EndEarly(rec, nowMs, DungeonRun::RunStopNote(why));
+        return;
+    }
+    DungeonRun::Run& run = rec.run;
+    if (run.state != State::Running)
+        return;
+    if (!player->IsInWorld() || player->GetMapId() != run.plan->map || player->GetInstanceId() != rec.instanceId)
+    {
+        run.note = "waiting: you are not in the plan's dungeon";
+        return;
+    }
+    auto const say = [player](std::string const& line) { ChatHandler(player->GetSession()).SendSysMessage(line.c_str()); };
+    std::string dead;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (Player* const member = InWorld(slot.guid); member && !member->IsAlive())
+            dead += (dead.empty() ? "" : ", ") + std::string(member->GetName());
+    std::vector<midbind::StepObs> const obs = ReadMidBindSteps(player->GetMap(), *run.plan, player, group);
+    std::vector<guide::Sight> sights(run.plan->steps.size());
+    for (std::size_t i = 0; i < sights.size() && i < obs.size(); ++i)
+    {
+        ai::PlanStep const& step = run.plan->steps[i];
+        guide::Sight& s = sights[i];
+        s.shown = PlayerLed::Pickable(*run.plan, i) && obs[i].state != midbind::StepState::Ignored;
+        s.fight = PlayerLed::IsFight(step);
+        s.needed = !s.fight && (step.door || step.kind == ai::PlanStepKind::Open ||
+            step.kind == ai::PlanStepKind::WaitObject || step.kind == ai::PlanStepKind::Loot);
+        s.done = obs[i].state == midbind::StepState::Done;
+        s.named = !s.fight || step.kind == ai::PlanStepKind::Boss;
+    }
+    guide::State& g = rec.tankGuide;
+    guide::News const news = guide::Update(g, sights, !dead.empty());
+    if (!dead.empty())
+    {
+        run.note = "waiting: " + dead + " dead. A bot healer raises them out of combat; with nobody to, a bot releases "
+            "after a few minutes and comes back at the entrance";
+        if (!g.saidDead)
+            say("TortoiseBots: " + run.note + ".");
+        g.saidDead = true;
+        return;
+    }
+    g.saidDead = false;
+    if (!news.named.empty())
+    {
+        std::vector<std::string> names;
+        for (std::size_t const i : news.named)
+            names.push_back(MidBindStepName(run.plan->steps[i]));
+        say(guide::PassedLine(names));
+    }
+    if (news.passed && !g.saidSkip)
+    {
+        g.saidSkip = true;
+        say("TortoiseBots: what you walked past counts as passed. .bot run skip goes on past any step by hand.");
+    }
+    if (news.finished)
+    {
+        run.state = State::Done;
+        run.note = "every step is behind you (" + std::to_string(guide::Passed(g)) + " passed)";
+        TellPlayer(rec, nowMs, playerwait::Told::End, playerwait::EndLine(run.note));
+        Finish(rec, nowMs, false, run.note);
+        return;
+    }
+    if (news.current == guide::kNone)
+        return;
+    run.step = rec.seenStep = news.current;
+    if (news.changed)
+    {
+        g.line = GuideLine(rec, player, news.current);
+        say(g.line);
+    }
+    run.note = g.line.substr(g.line.find(' ') + 1);    // back from a wait: the same step, not said twice
+}
+
 void TickRun(RunRec& rec, uint32 nowMs)
 {
     TickRunSanity const sanity(rec);
@@ -2942,6 +3064,11 @@ void TickRun(RunRec& rec, uint32 nowMs)
     if (run.state == State::Done)
     {
         Finish(rec, nowMs, false, run.note);
+        return;
+    }
+    if (rec.pl.guide)
+    {
+        GuideRunTick(rec, nowMs);
         return;
     }
 
@@ -4991,6 +5118,105 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
     return out;
 }
 
+bool PlayerTankGuideOn()
+{
+    return sConfigMgr->GetBoolDefault("TortoiseBots.Run.PlayerTankGuide", false);
+}
+
+// The player-tank guide's start: the commander leads his party and tanks it. For the run he reads as tank to the bots (they
+// hold back on what he has no threat on) and every bot tank as dps; both go back with every end (RestoreStartRoles).
+StartOutcome StartGuideRun(Player* commander, Player* keyBot, ai::DungeonPlan const* plan, uint32 nowMs)
+{
+    StartOutcome out;
+    auto const refuse = [&out](char const* code, std::string detail)
+    {
+        out.code = code;
+        out.detail = std::move(detail);
+        return out;
+    };
+    if (!plan || plan->steps.empty())
+        return refuse("no-plan", "the plan has no steps");
+    Group* const group = commander->GetGroup();
+    if (!group || group->GetLeaderGUID() != commander->GetGUID())
+        return refuse("not-leader", "You must lead the party to tank it.");
+    if (group->isRaidGroup())
+        return refuse("raid", "The player-tank guide is for a party so far, not a raid.");
+    if (commander->GetMapId() != plan->map)
+        return refuse("wrong-map", "You are not on the plan's map.");
+    std::vector<Player*> bots;
+    std::vector<std::uint64_t> party{ GuidKeyCompat(commander->GetGUID()) };
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        if (slot.guid == commander->GetGUID() || !BotMgr::Instance().IsBot(slot.guid))
+            continue;
+        Player* const bot = InWorld(slot.guid);
+        if (!bot || bot->GetMapId() != plan->map || bot->GetInstanceId() != commander->GetInstanceId())
+            return refuse("wrong-map", slot.name + " is not in your instance of map " + std::to_string(plan->map));
+        if (h3::CommanderGuid(slot.guid) != commander->GetGUID())
+            return refuse("not-commanded", slot.name + " is not commanded by you.");
+        bots.push_back(bot);
+        party.push_back(GuidKeyCompat(slot.guid));
+    }
+    if (std::find(bots.begin(), bots.end(), keyBot) == bots.end())
+        return refuse("no-bots", "Your party has no bot of yours to tank for.");
+    std::vector<LiveRunHold> live;
+    std::vector<std::string> liveNames;
+    LiveHolds(live, liveNames);
+    if (std::size_t const conflict = PartyConflict(live, party); conflict < live.size())
+        return refuse("already-running", "the party is in a run already (.bot run status): .bot run stop first");
+    ReleasePendingOver(party, nowMs);       // #805
+    ObjectGuid const key = keyBot->GetGUID();
+    if (Find(key))
+    {
+        ForgetRun(key);
+        tasks::Forget(key);
+        Remove(key);
+    }
+    RunRec* rec = Create(key, keyBot->GetName(), plan, nowMs, 0, false);
+    if (!rec)
+        return refuse("no-plan", "the run could not be created");
+    for (Player* bot : bots)
+    {
+        if (IsTankMember(bot))
+        {
+            uint8 const was = PlayerbotAIStorage::Instance().GetPlayerForcedRole(bot->GetGUID());
+            std::string code, detail;
+            if (h3::SetBotRole(bot, roles::kDps, code, detail))
+                rec->roleChanges.push_back(RunRec::RoleChange{ bot->GetGUID(), bot->GetName(), was, roles::kDps });
+        }
+        if (bot != keyBot)
+        {
+            RunRec::Binding entry;
+            entry.master = commander->GetGUID();
+            entry.commanded = true;
+            rec->bound[bot->GetGUID()] = entry;
+        }
+    }
+    uint8 const mine = PlayerbotAIStorage::Instance().GetPlayerForcedRole(commander->GetGUID());
+    if (mine != roles::kTank)
+    {
+        PlayerbotAIStorage::Instance().SetPlayerForcedRole(commander->GetGUID(), roles::kTank);
+        rec->roleChanges.push_back(RunRec::RoleChange{ commander->GetGUID(), commander->GetName(), mine, roles::kTank, true });
+    }
+    rec->commander = commander->GetGUID();
+    rec->commanderName = commander->GetName();
+    rec->pl.on = true;
+    rec->pl.guide = true;
+    rec->pl.tank = commander->GetName();
+    rec->run.playerLed = true;
+    rec->instanceId = commander->GetInstanceId();
+    rec->lastTickMs = nowMs;
+    rec->seenInit = true;
+    rec->seenState = rec->run.state;
+    rec->seenPhase = rec->run.phase;
+    rec->seenStep = rec->run.step;
+    rec->run.note = "you tank and pull: the next step is named in a moment";
+    Note(*rec, nowMs, "start", 0, plan->name + " (player-tank guide: " + rec->commanderName + ")");
+    CheckRunRecord(rec, "StartGuideRun");
+    out.rec = rec;
+    return out;
+}
+
 StopOutcome StopRun(RunRec& rec, uint32 nowMs, std::string const& reason)
 {
     StopOutcome out;
@@ -5109,6 +5335,15 @@ SkipOutcome SkipRun(RunRec& rec, uint32 nowMs, Player* commander)
         out.detail = "the run has no plan step to skip";
         return out;
     }
+    if (rec.pl.guide)
+    {
+        if (!guide::Skip(rec.tankGuide))
+        {
+            out.code = "state";
+            out.detail = "no step is named: nothing to skip";
+        }
+        return out;
+    }
     // A pull that is fighting is not cut under the bots: the skipped step's fight plays out first, as a stop's does.
     // A bare combat flag holds no skip (a pet's alone included, #806); the run's counted fight and a fighting member
     // or pet do (PartyFighting). A fight the run let go is no fight to the skip (DungeonRun::CombatLetGoAllowsSkip).
@@ -5166,7 +5401,7 @@ RunRec* RunOfBot(Player* bot)
 {
     Group* group = bot ? bot->GetGroup() : nullptr;
     RunRec* rec = group ? RunOfGroupLeader(group->GetLeaderGUID()) : nullptr;
-    if (!rec || Ended(*rec))
+    if (!rec || Ended(*rec) || rec->pl.guide)      // a guide run is none of the bots' business: they act as outside a run
         return nullptr;
     // A player-led run belongs to its roster: a bot that joined after the start, or dropped out of it, gets no run policy (kill-first, armed triggers, plan map).
     if (IsPlayerLed(*rec) && bot->GetGUID() != rec->leader && !rec->bound.count(bot->GetGUID()))
@@ -5367,7 +5602,7 @@ ai::OwnerRunRole RunRoleOf(Player* member)
     for (auto const& entry : Table())
     {
         RunRec* rec = entry.second.get();
-        if (!rec || Ended(*rec))
+        if (!rec || Ended(*rec) || rec->pl.guide)    // a guide's bots follow as without a run
             continue;
         if (rec->leader != guid && !rec->bound.count(guid))
             continue;

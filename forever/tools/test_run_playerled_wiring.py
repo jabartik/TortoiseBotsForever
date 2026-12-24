@@ -44,6 +44,57 @@ class BotLedUntouched(unittest.TestCase):
         self.assertIn(": StartRun(leader, check.plan, nowMs, check.fromStep,", CMDS)
 
 
+class PlayerTankGuide(unittest.TestCase):
+    """The player-tank guide (TbRunGuidePure.h): off by default, its own tick, and every end gives the roles back."""
+
+    def test_off_by_default_and_reached_only_by_wanted(self):
+        self.assertIn('GetBoolDefault("TortoiseBots.Run.PlayerTankGuide", false)', RUN_CPP)
+        cmd = (ROOT / "forever/src/host/player/TbPlayerCmdRun.cpp").read_text()
+        self.assertEqual(cmd.count("run::StartGuideRun("), 1)
+        self.assertIn("if (guided)\n        return StartGuide(player, lead, plan, start);", cmd)
+        self.assertIn("run::guide::Wanted(run::PlayerTankGuideOn()", cmd)
+        wants = func(cmd, "bool WantsGuide(")
+        self.assertIn("group && group->GetLeaderGUID() == player->GetGUID()", wants)    # only a party he leads and stands in
+        self.assertIn("WantsGuide(player, words, !autoBound)", cmd)                    # a binding he has: only his own name
+
+    def test_the_guide_has_its_own_tick_before_any_order_of_the_run(self):
+        tick = func(RUN_CPP, "void TickRun(RunRec& rec, uint32 nowMs)")
+        branch = tick.index("if (rec.pl.guide)\n    {\n        GuideRunTick(rec, nowMs);\n        return;")
+        for later in ("SyncBinding(", "TeleportStuckRevived(", "ReadFacts(", "Issue("):
+            self.assertLess(branch, tick.index(later))
+        guide = func(RUN_CPP, "void GuideRunTick(")
+        for never in ("Issue(", "Teleport", "StayParty", "DungeonRun::Tick", "PlayerLed::Tick", "SetTarget", "Attack"):
+            self.assertNotIn(never, guide)
+
+    def test_a_key_is_named_not_numbered(self):
+        line = func(RUN_CPP, "std::string GuideLine(")
+        self.assertIn("sObjectMgr->GetItemTemplate(step.item)", line)
+        self.assertIn("GetName(LOCALE_enUS)", line)
+        self.assertIn("guide::Todo(PlayerLed::IsFight(step), step.kind == ai::PlanStepKind::Loot, item)", line)
+
+    def test_the_bots_do_not_see_the_run(self):
+        self.assertIn("if (!rec || Ended(*rec) || rec->pl.guide)", func(RUN_CPP, "RunRec* RunOfBot(Player* bot)"))
+        # ... nor in the run role: a guide's bots keep their own steps and catch-up
+        self.assertIn("if (!rec || Ended(*rec) || rec->pl.guide)", func(RUN_CPP, "ai::OwnerRunRole RunRoleOf(Player* member)"))
+
+    def test_every_end_gives_both_roles_back_and_leaves_the_bots_alone(self):
+        guide = func(RUN_CPP, "void GuideRunTick(")
+        self.assertIn("guide::EndReason(", guide)            # key off, logout, leader, the run's bot
+        self.assertIn("EndEarly(rec, nowMs", guide)
+        self.assertIn("Finish(rec, nowMs, false, run.note);", guide)
+        release = func(RUN_CPP, "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)")
+        self.assertIn('RestoreStartRoles(rec.roleChanges, "run end");', release)
+        self.assertIn("rec.pl.guide ? 0 : StayParty(rec, skipStay)", release)
+        self.assertIn('RestoreStartRoles(it->second->roleChanges, "removal");', RUN_CPP)
+        restore = func(RUN_CPP, "void RestoreRoleChange(")
+        self.assertIn("if (change.player)", restore)
+        self.assertIn("SetPlayerForcedRole(change.guid, change.previous)", restore)
+        finish = func(RUN_CPP, "uint32 Finish(RunRec& rec, uint32 nowMs")
+        self.assertIn("if (rec.pl.guide)\n        rec.endFight = false;", finish)
+        drops = func(RUN_CPP, "void ApplyStopCombatDrops(")
+        self.assertLess(drops.index("if (rec.pl.guide)"), drops.index("rec.endFight"))
+
+
 class PlayerLedTick(unittest.TestCase):
     def setUp(self):
         self.tick = func(RUN_CPP, "void TickRun(RunRec& rec, uint32 nowMs)")
