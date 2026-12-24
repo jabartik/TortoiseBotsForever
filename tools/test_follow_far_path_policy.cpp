@@ -2,8 +2,10 @@
 //
 // A follower hundreds of yards behind its target asked one full-map navmesh
 // path (each tick): bot players get 512 polygons / 2048 yd while the core's own
-// default path is 74 polygons / 296 yd. The policy caps one follow leg to the
-// core default length and locks out a retry after a failed or slow search.
+// default path is 74 polygons / 296 yd. The policy asks the real goal with the
+// leg cap passed to MoveTo (so the node route wins when there is one and the
+// capped straight leg is only its fallback) and locks out a retry after a
+// failed search.
 #include "../ai/playerbot/policy/follow/FollowFarPathPolicy.h"
 
 #include <cassert>
@@ -14,40 +16,28 @@ int main()
 {
     using namespace ai;
 
-    // A bot hundreds of yards away is capped to the core's default path leg.
-    FollowFarPathLeg far = FollowFarPathLegTo(0.0f, 0.0f, 0.0f, 2000.0f, 0.0f, 0.0f);
-    assert(far.clamped);
-    assert(std::fabs(far.x - kFollowFarPathLegYd) < 0.01f);
-    assert(std::fabs(far.y) < 0.01f);
-    assert(std::fabs(far.z) < 0.01f);
-
-    // Inside the leg budget the target itself is used: no decision changes.
-    FollowFarPathLeg near = FollowFarPathLegTo(0.0f, 0.0f, 0.0f, 100.0f, 50.0f, 3.0f);
-    assert(!near.clamped);
-    assert(near.x == 100.0f && near.y == 50.0f && near.z == 3.0f);
-
-    // Z follows the same fraction of the way.
-    FollowFarPathLeg up = FollowFarPathLegTo(0.0f, 0.0f, 10.0f, 0.0f, 1000.0f, 210.0f);
-    assert(up.clamped);
-    assert(std::fabs(up.y - kFollowFarPathLegYd) < 0.01f);
-    assert(std::fabs(up.z - (10.0f + (kFollowFarPathLegYd / 1000.0f) * 200.0f)) < 0.01f);
+    // A cap point on the mesh can still be unreachable (a ridge, a river bank
+    // or a walled camp lies between): the follower asks its real goal with the
+    // 296 yd leg cap, never a straight-line cap point of its own.
+    FollowFarPathGoal goal = FollowFarPathGoalFor(500.0f, 40.0f, 12.0f);
+    assert(goal.x == 500.0f && goal.y == 40.0f && goal.z == 12.0f);
+    assert(goal.maxLegYd == kFollowFarPathLegYd);
 
     // A quick successful search leaves no lock.
-    std::uint32_t lock = FollowFarPathLockAfter(true, 50, 1000);
+    std::uint32_t lock = FollowFarPathLockAfter(true, 1000);
     assert(lock == 0);
     assert(FollowFarPathAllowed(lock, 1001));
 
+    // A successful search that took 1 s or more leaves no lock either.
+    lock = FollowFarPathLockAfter(true, 5000);
+    assert(lock == 0);
+    assert(FollowFarPathAllowed(lock, 5001));
+
     // A failed search is not repeated at once.
-    lock = FollowFarPathLockAfter(false, 10, 1000);
+    lock = FollowFarPathLockAfter(false, 1000);
     assert(lock == 1000 + kFollowFarPathLockMs);
     assert(!FollowFarPathAllowed(lock, 1000 + kFollowFarPathLockMs - 1));
     assert(FollowFarPathAllowed(lock, 1000 + kFollowFarPathLockMs));
-
-    // A long search (even one that returned true) is not repeated at once.
-    lock = FollowFarPathLockAfter(true, kFollowFarPathSlowMs, 5000);
-    assert(lock == 5000 + kFollowFarPathLockMs);
-    assert(!FollowFarPathAllowed(lock, 5000 + 1));
-    assert(FollowFarPathAllowed(lock, lock));
 
     // 32-bit wrap is handled by the signed millisecond difference.
     assert(!FollowFarPathAllowed(100, 50));
@@ -59,7 +49,7 @@ int main()
     assert(FollowFarPathAllowed(0x7ffffff0u, 0x00000010u));
 
     // A lock set just before the wrap still holds across it.
-    std::uint32_t wrapLock = FollowFarPathLockAfter(false, 10, 0xfffffff0u);
+    std::uint32_t wrapLock = FollowFarPathLockAfter(false, 0xfffffff0u);
     assert(wrapLock == 0xfffffff0u + kFollowFarPathLockMs);
     assert(!FollowFarPathAllowed(wrapLock, 0xfffffff0u + 1000u));
     assert(FollowFarPathAllowed(wrapLock, wrapLock));
@@ -73,23 +63,5 @@ int main()
     assert(!FollowFarPathFailureIsPath(false, 3, 4, 5, 15));
     assert(!FollowFarPathFailureIsPath(false, 17, 4, 5, 15));
     assert(!FollowFarPathFailureIsPath(true, 4, 4, 5, 15));
-
-    // The cap point must be on the mesh: snap to the nearest ground within
-    // 10 yd, otherwise try nearer along the line (never an off-mesh cap point).
-    FollowFarPathLeg meshOut;
-    float lastX = 0.0f;
-    auto tryMesh = [&lastX](float& x, float&, float&)
-    {
-        lastX = x;
-        if (x > 100.0f)
-            return false;
-        x = 100.0f;
-        return true;
-    };
-    assert(FollowFarPathLegOnMesh(0.0f, 0.0f, 0.0f, 2000.0f, 0.0f, 0.0f,
-        kFollowFarPathLegYd, tryMesh, meshOut));
-    assert(meshOut.clamped);
-    assert(lastX <= kFollowFarPathLegYd * 0.5f + 0.01f);
-    assert(std::fabs(meshOut.x - 100.0f) < 0.01f);
     return 0;
 }

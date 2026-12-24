@@ -1987,7 +1987,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
     if (bot->isMoving() && AI_VALUE2(time_t, "manual time", "travel step until") > time(0))
         return true;
 
-    // A failed or long path search is not repeated for 10 s instead of asking again every tick.
+    // A failed path search is not repeated for 10 s instead of asking again every tick.
     LastMovement& legMove = AI_VALUE(LastMovement&, "last movement");
     std::uint32_t const moveNow = WorldTimer::getMSTime();
     if (!ai::TravelPathLegAllowed(legMove.travelPathLockUntilMs, moveNow))
@@ -2002,14 +2002,10 @@ bool MoveToTravelTargetAction::Execute(Event& event)
         ? bot->movespline->timeRemaining() : -1;
     std::uint32_t const moveStarted = WorldTimer::getMSTime();
     bool canMove = MoveTo(mapId, x, y, z, false, false, false, false, "move_travel");
-    std::uint32_t const moveTook = WorldTimer::getMSTime() - moveStarted;
     bool const pathFailed = !canMove && (legMove.moveFailReason == MOVE_FAIL_EMPTY_ROUTE ||
         legMove.moveFailReason == MOVE_FAIL_SHORTCUT_EMPTY ||
         legMove.moveFailReason == MOVE_FAIL_NO_LAND_PATH);
-    if (canMove || pathFailed)
-        legMove.travelPathLockUntilMs = ai::TravelPathLegLockAfter(canMove, moveTook, moveStarted);
-    else if (moveTook >= ai::kTravelPathSlowMs)
-        legMove.travelPathLockUntilMs = moveStarted + ai::kTravelPathLockMs;
+    legMove.travelPathLockUntilMs = ai::TravelPathLegLockAfter(!pathFailed, moveStarted);
     if (canMove)
     {
         // Record the travel destination itself (not this leg's staging point, e.g. a lift foot on the way): a

@@ -106,12 +106,13 @@ class PickSearchSlice(unittest.TestCase):
 class MovePathLeg(unittest.TestCase):
     def test_travel_move_asks_a_bounded_leg(self):
         self.assertIn("TravelPathLegAllowed(legMove.travelPathLockUntilMs", MOVE)
-        self.assertIn("TravelPathLegLockAfter(canMove,", MOVE)
+        self.assertIn("TravelPathLegLockAfter(!pathFailed,", MOVE)
         self.assertIn('std::strcmp(castCancelSite, "move_travel") == 0', MOVEMENT)
         self.assertIn("kTravelPathLegYd", MOVEMENT)
 
     def test_walk_searches_are_capped_to_one_core_leg(self):
         self.assertIn("TravelPathLegTo(", WORLD)
+        self.assertIn("TravelPathWithUncappedTry", WORLD)
         self.assertIn("maxLegYd", WORLD)
         self.assertIn("maxLegYd", NODE)
         self.assertIn("maxLegYd", ASYNC_H)

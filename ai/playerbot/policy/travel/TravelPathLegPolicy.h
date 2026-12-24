@@ -11,13 +11,12 @@
 // node walk leg therefore asked a full-map path search in one turn, and an
 // inline search (workers off, a grouped bot, a transport) held the world
 // thread for seconds. Fix: cap each search leg to the core default 296 yd;
-// the next leg is planned on a later turn. A failed or >= 1 s search is not
-// repeated for 10 s, the same shape as FollowFarPathPolicy.h.
+// the next leg is planned on a later turn. A failed search is not repeated
+// for 10 s, the same shape as FollowFarPathPolicy.h.
 namespace ai
 {
     // 74 polygons * SMOOTH_PATH_STEP_SIZE (4 yd) = the core default path.
     constexpr float kTravelPathLegYd = 296.0f;
-    constexpr std::uint32_t kTravelPathSlowMs = 1000;
     constexpr std::uint32_t kTravelPathLockMs = 10000;
 
     struct TravelPathLeg
@@ -78,11 +77,23 @@ namespace ai
         return TravelPathChoice::DirectPath;
     }
 
-    // 0 = no lock. Called after the move attempt with its result and duration.
-    inline std::uint32_t TravelPathLegLockAfter(bool moved, std::uint32_t tookMs, std::uint32_t nowMs)
+    // 0 = no lock. Called after the move attempt with its result.
+    inline std::uint32_t TravelPathLegLockAfter(bool moved, std::uint32_t nowMs)
     {
-        if (!moved || tookMs >= kTravelPathSlowMs)
+        if (!moved)
             return nowMs + kTravelPathLockMs;
         return 0;
+    }
+
+    // A capped leg that comes back empty (the cap point lies in a mesh hole,
+    // a building or a cliff) gets ONE uncapped try to the walkable destination
+    // before the walk fails, so whatever dev could walk still works.
+    template <class Path, class Failed, class TryCapped, class TryUncapped>
+    inline Path TravelPathWithUncappedTry(Failed&& failed, TryCapped&& tryCapped, TryUncapped&& tryUncapped)
+    {
+        Path path = tryCapped();
+        if (failed(path))
+            path = tryUncapped();
+        return path;
     }
 }

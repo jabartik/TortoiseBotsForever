@@ -2524,7 +2524,9 @@ TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endP
                 clamped = true;
             }
         }
-        beginPath = legEnd.GetPathFromPath({ startPos }, unit, clamped ? 1 : 40, maxLegYd);
+        // Pass the real destination: getPathFromPath caps the leg itself and, if the
+        // capped leg comes back empty, makes one uncapped try to the destination.
+        beginPath = endPos.GetPathFromPath({ startPos }, unit, clamped ? 1 : 40, maxLegYd);
         directReachesDestination = clamped
             ? legEnd.isPathTo(beginPath, 5.0f)
             : endPos.isPathTo(beginPath, sPlayerbotAIConfig.spellDistance);

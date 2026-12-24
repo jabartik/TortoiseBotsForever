@@ -1822,19 +1822,16 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
     else
     {
         // One core-default leg per turn for a travel walk: the next leg asks again from where this one ends.
-        WorldPosition pathEnd = endPosition;
         bool clamped = false;
         if (maxLegYd > 0.0f && startPosition.GetMapId() == endPosition.GetMapId())
         {
             ai::TravelPathLeg const leg = ai::TravelPathLegTo(startPosition.getX(), startPosition.getY(), startPosition.getZ(),
                 endPosition.getX(), endPosition.getY(), endPosition.getZ(), maxLegYd);
-            if (leg.clamped)
-            {
-                pathEnd = WorldPosition(endPosition.GetMapId(), leg.x, leg.y, leg.z);
-                clamped = true;
-            }
+            clamped = leg.clamped;
         }
-        std::vector<WorldPosition> path = pathEnd.GetPathFromPath({ startPosition }, bot,
+        // Pass the real destination: getPathFromPath caps the leg itself and, if the capped
+        // leg comes back empty, makes one uncapped try to the destination before failing.
+        std::vector<WorldPosition> path = endPosition.GetPathFromPath({ startPosition }, bot,
             clamped ? 1 : 40, maxLegYd); //Navemesh pathfinding only.
         rebuiltPathType = WorldPosition::LastPathStepType();
 
@@ -4271,7 +4268,7 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, 
 }
 
 
-bool MovementAction::MoveTo(Unit* target, float distance, const char* castCancelSite)
+bool MovementAction::MoveTo(Unit* target, float distance, const char* castCancelSite, float maxLegYd)
 {
     if (ai->GetCampState().phase == PlayerbotAI::CampPhase::Camping)
         return false;
@@ -4326,7 +4323,7 @@ bool MovementAction::MoveTo(Unit* target, float distance, const char* castCancel
         float dx = tx;
         float dy = ty;
         float dz = tz;
-        return MoveTo(target->GetMapId(), dx, dy, dz, false, false, false, false, castCancelSite);
+        return MoveTo(target->GetMapId(), dx, dy, dz, false, false, false, false, castCancelSite, false, false, maxLegYd);
     }
 
     return true;
@@ -4493,51 +4490,22 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
             if (!ai::FollowFarPathAllowed(farMove.followFarLockUntilMs, now))
                 return false;
 
+            // One far-follow leg asks the real goal with a maxLegYd of 296 yd: getFullPath asks the
+            // node route first and uses the capped straight leg only as its fallback.
             bool moved = false;
-            std::uint32_t const started = WorldTimer::getMSTime();
-            bool const goalPointAllowed = useLongMove || (!target->IsFlying() && !target->GetTransport());
-            if (farGoal.GetMapId() == bot->GetMapId() && goalPointAllowed)
+            if (useLongMove)
             {
-                // One far-follow leg asks at most the core default path length (296 yd) instead of a full-map 2048 yd bot path.
-                ai::FollowFarPathLeg const leg = ai::FollowFarPathLegTo(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
-                    farGoal.getX(), farGoal.getY(), farGoal.getZ());
-                if (leg.clamped)
-                {
-                    ai::FollowFarPathLeg snapped;
-                    auto tryMesh = [this](float& x, float& y, float& z)
-                    {
-                        WorldPosition candidate(bot->GetMapId(), x, y, z);
-                        if (!candidate.isMmapLoaded(bot->GetInstanceId()) ||
-                            !candidate.ClosestCorrectPoint(ai::kFollowFarPathMeshSnapYd, ai::kFollowFarPathMeshSnapYd, bot->GetInstanceId()))
-                            return false;
-                        x = candidate.getX();
-                        y = candidate.getY();
-                        z = candidate.getZ();
-                        return true;
-                    };
-                    if (ai::FollowFarPathLegOnMesh(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
-                            farGoal.getX(), farGoal.getY(), farGoal.getZ(), ai::kFollowFarPathLegYd, tryMesh, snapped))
-                        moved = MoveTo(bot->GetMapId(), snapped.x, snapped.y, snapped.z, false, false, false, false, "follow", false, false, ai::kFollowFarPathLegYd);
-                    else if (useLongMove)
-                        moved = MoveTo(farGoal.GetMapId(), farGoal.getX(), farGoal.getY(), farGoal.getZ());
-                    else
-                        moved = MoveTo(target, ai->GetRange("follow"), "follow");
-                }
-                else if (useLongMove)
-                    moved = MoveTo(farGoal.GetMapId(), farGoal.getX(), farGoal.getY(), farGoal.getZ());
-                else
-                    moved = MoveTo(target, ai->GetRange("follow"), "follow");
+                ai::FollowFarPathGoal const goal = ai::FollowFarPathGoalFor(farGoal.getX(), farGoal.getY(), farGoal.getZ());
+                moved = MoveTo(farGoal.GetMapId(), goal.x, goal.y, goal.z, false, false, false, false, nullptr, false, false, goal.maxLegYd);
             }
-            else if (useLongMove)
-                moved = MoveTo(farGoal.GetMapId(), farGoal.getX(), farGoal.getY(), farGoal.getZ());
             else
-                moved = MoveTo(target, ai->GetRange("follow"), "follow");
+                moved = MoveTo(target, ai->GetRange("follow"), "follow", ai::kFollowFarPathLegYd);
 
             bool const pathFailed = ai::FollowFarPathFailureIsPath(moved, farMove.moveFailReason,
                 MOVE_FAIL_EMPTY_ROUTE, MOVE_FAIL_SHORTCUT_EMPTY, MOVE_FAIL_NO_LAND_PATH);
-            if (moved || pathFailed)
+            if (pathFailed)
             {
-                farMove.followFarLockUntilMs = ai::FollowFarPathLockAfter(moved, WorldTimer::getMSTime() - started, started);
+                farMove.followFarLockUntilMs = ai::FollowFarPathLockAfter(moved, now);
                 farMove.followFarLockTargetGUID = farMove.followFarLockUntilMs ? target->GetGUID() : ObjectGuid();
             }
             else

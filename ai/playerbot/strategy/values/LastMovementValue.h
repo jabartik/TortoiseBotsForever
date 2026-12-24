@@ -317,11 +317,11 @@ namespace ai
         // for the lead bot (DungeonRun::Facts::leadMoveFailed, PositionMoveFailing).
         uint32 positionMoveFailMs = 0;
         // WorldTimer ms until which a far follow (Follow, > sightDistance) does not ask another full path after a
-        // failed or long search (ai/playerbot/policy/follow/FollowFarPathPolicy.h). 0 = no lock; clear() leaves it alone.
+        // failed search (ai/playerbot/policy/follow/FollowFarPathPolicy.h). 0 = no lock; clear() leaves it alone.
         uint32 followFarLockUntilMs = 0;
         // The follow target that lock was set for: a new target never inherits it.
         ObjectGuid followFarLockTargetGUID;
-        // WorldTimer ms until which a travel target move does not ask another long path after a failed or long search
+        // WorldTimer ms until which a travel target move does not ask another long path after a failed search
         // (ai/playerbot/policy/travel/TravelPathLegPolicy.h). 0 = no lock; clear() leaves it alone.
         uint32 travelPathLockUntilMs = 0;
         // The last MoveTo2 left the bot waiting for its long route from the travel path workers: no move was made, so

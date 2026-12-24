@@ -9,6 +9,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 int main()
 {
@@ -41,21 +42,21 @@ int main()
     assert(third.x == 500.0f);
 
     // A quick successful search leaves no lock.
-    std::uint32_t lock = TravelPathLegLockAfter(true, 50, 1000);
+    std::uint32_t lock = TravelPathLegLockAfter(true, 1000);
     assert(lock == 0);
     assert(TravelPathLegAllowed(lock, 1001));
 
     // A failed search is not repeated at once.
-    lock = TravelPathLegLockAfter(false, 10, 1000);
+    lock = TravelPathLegLockAfter(false, 1000);
     assert(lock == 1000 + kTravelPathLockMs);
     assert(!TravelPathLegAllowed(lock, 1000 + kTravelPathLockMs - 1));
     assert(TravelPathLegAllowed(lock, 1000 + kTravelPathLockMs));
 
-    // A long search (even one that returned true) is not repeated at once.
-    lock = TravelPathLegLockAfter(true, kTravelPathSlowMs, 5000);
-    assert(lock == 5000 + kTravelPathLockMs);
-    assert(!TravelPathLegAllowed(lock, 5001));
-    assert(TravelPathLegAllowed(lock, lock));
+    // A successful search that took 1 s or more is not repeated for 10 s:
+    // only a failed search arms the lock.
+    lock = TravelPathLegLockAfter(true, 5000);
+    assert(lock == 0);
+    assert(TravelPathLegAllowed(lock, 5001));
 
     // 32-bit wrap is handled by the signed millisecond difference.
     assert(!TravelPathLegAllowed(100, 50));
@@ -71,7 +72,7 @@ int main()
     assert(TravelPathLegAllowed(0xfffff000u, 0x7ffffff0u));
 
     // A lock set just before the wrap still holds across it.
-    std::uint32_t wrapLock = TravelPathLegLockAfter(false, 10, 0xfffffff0u);
+    std::uint32_t wrapLock = TravelPathLegLockAfter(false, 0xfffffff0u);
     assert(wrapLock == 0xfffffff0u + kTravelPathLockMs);
     assert(!TravelPathLegAllowed(wrapLock, 0xfffffff0u + 1000u));
     assert(!TravelPathLegAllowed(wrapLock, wrapLock - 1u));
@@ -87,5 +88,26 @@ int main()
     assert(TravelFullPathChoice(true, false, true) == TravelPathChoice::NodeRoute);
     assert(TravelFullPathChoice(true, true, false) == TravelPathChoice::DirectPath);
     assert(TravelFullPathChoice(true, false, false) == TravelPathChoice::DirectPath);
+
+    // A capped leg that comes back empty (the cap point lies in a mesh hole)
+    // gets one uncapped try to the walkable destination before the walk fails.
+    {
+        int uncappedTries = 0;
+        std::vector<int> walked = TravelPathWithUncappedTry<std::vector<int>>(
+            [](std::vector<int> const& path) { return path.empty(); },
+            []() { return std::vector<int>{}; },
+            [&uncappedTries]() { ++uncappedTries; return std::vector<int>{ 0, 1 }; });
+        assert(uncappedTries == 1);
+        assert(walked.size() == 2 && walked.back() == 1);
+
+        // A capped leg that found a way never spends the uncapped try.
+        int noRetry = 0;
+        std::vector<int> direct = TravelPathWithUncappedTry<std::vector<int>>(
+            [](std::vector<int> const& path) { return path.empty(); },
+            []() { return std::vector<int>{ 0, 1 }; },
+            [&noRetry]() { ++noRetry; return std::vector<int>{}; });
+        assert(noRetry == 0);
+        assert(direct.size() == 2);
+    }
     return 0;
 }

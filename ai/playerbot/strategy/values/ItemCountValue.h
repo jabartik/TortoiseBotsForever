@@ -1,5 +1,4 @@
 #pragma once
-#include <ctime>
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Value.h"
@@ -7,16 +6,11 @@
 
 namespace ai
 {
-    // The bag walk itself is answered once per second by PlayerbotAI::inventoryScanMemo
-    // (ItemScanCachePolicy.h), stored as GUIDs and dropped at once on an inventory change.
-    // These values never cache Item pointers: every read resolves the live items.
     class ItemCountValue : public Uint32CalculatedValue, public Qualified
 	{
 	public:
         ItemCountValue(PlayerbotAI* ai, std::string name = "item count") : Uint32CalculatedValue(ai, name), Qualified() {}
         virtual uint32 Calculate() override;
-        virtual void Refresh() override { value = Calculate(); lastCheckTime = time(0); }
-        virtual uint32 LazyGet() override { return Get(); }
 	};
 
     class InventoryItemValue : public CalculatedValue<std::list<Item*> >, public Qualified
@@ -24,8 +18,6 @@ namespace ai
     public:
         InventoryItemValue(PlayerbotAI* ai, std::string name = "inventory items") : CalculatedValue<std::list<Item*> >(ai, name), Qualified() {}
         virtual std::list<Item*> Calculate() override;
-        virtual void Refresh() override { value = Calculate(); lastCheckTime = time(0); }
-        virtual std::list<Item*> LazyGet() override { return Get(); }
     };
 
     class InventoryItemIdValue : public CalculatedValue<std::list<uint32> >, public Qualified

@@ -362,7 +362,7 @@ namespace ai
 
         bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false, float maxLegYd = 0.0f);
         // A chase to a unit walks through the same interrupt: the site names the reason there too.
-        bool MoveTo(Unit* target, float distance = 0.0f, const char* castCancelSite = nullptr);
+        bool MoveTo(Unit* target, float distance = 0.0f, const char* castCancelSite = nullptr, float maxLegYd = 0.0f);
         // supportWalkRouteGuard rides each candidate walk's own dispatch (the near point is the core's, not a checked line).
         bool MoveNear(WorldObject* target, float distance = sPlayerbotAIConfig.contactDistance, IdleMobVeto const* veto = nullptr, bool supportWalkRouteGuard = false);
         // One checked step on land (LandWalkPolicy.h): asks the core for a real
