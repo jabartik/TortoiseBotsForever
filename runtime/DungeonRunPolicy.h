@@ -25454,7 +25454,7 @@ inline void KillOrderRemember(Run& r, int priority)
 // The living boss of a kill order boss step that is first in its order: it is in the fight and no engaged unit that could
 // take the skull (not crowd-controlled) has a lower priority number. The tank keeps it as its target
 // (ai::TankBoundToKillFirstBoss). 0: none. Never in a raid run or a party above five (KillOrderStep).
-inline std::uint64_t KillFirstBossInFight(const Run& r, const Facts& f)
+TB_RUN_FN std::uint64_t KillFirstBossInFight(const Run& r, const Facts& f)
 {
     if (!KillOrderStep(r, f) || Current(r)->kind != PlanStepKind::Boss)
         return 0;
