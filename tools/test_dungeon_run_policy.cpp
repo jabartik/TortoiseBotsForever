@@ -71222,6 +71222,63 @@ static void TestDeadZonePullCancelledSkipsATrashRowAfterTwo()
     }
 }
 
+// Cancelled pulls end a row as every failed pull does: a no-walk stand-pull row pauses (a skipped pack would leave the
+// next stand in its reach), a boss row is never skipped, ordinary trash is.
+static void TestDeadZonePullCancelledPausesWhereAFailedPullPauses()
+{
+    // Every pull the row sends is dropped by the tank, until the row ends or pauses.
+    auto const play = [](Run& r, Facts const& f)
+    {
+        Facts cancelled = f;
+        cancelled.pullDeadZoneCancelled = true;
+        int pulls = 0;
+        for (int i = 0; i < 4000 && r.state == State::Running && r.step == 1; ++i)
+            if (Tick(r, f).compare(0, 9, "pullback ") == 0)
+            {
+                ++pulls;
+                Tick(r, cancelled);
+            }
+        return pulls;
+    };
+    DungeonPlan noWalk = PatrolPullPlan();
+    noWalk.steps[1].flags |= ai::kPlanFlagStandPullNoWalk;
+    Run r = Start(&noWalk, 1);
+    CHECK(play(r, PatrolPullFacts(4.0f)) == 2);
+    CHECK(r.state == State::Paused && r.step == 1 && r.notCleared.count(1) == 0);
+    CHECK(r.note.find("stand pull: ") == 0 && Has(r.note, "was cancelled"));
+    CHECK(Has(r.note, ".bot run resume, or .bot run skip"));
+
+    DungeonPlan trash = PatrolPullPlan();
+    Run t = Start(&trash, 1);
+    CHECK(play(t, PatrolPullFacts(4.0f)) == 2);
+    CHECK(t.state == State::Running && t.step == 2 && t.notCleared.count(1) == 1);
+    CHECK(Has(t.note, "pack skipped, not cleared: "));
+
+    DungeonPlan boss = PatrolPullPlan();
+    boss.steps[1].kind = PlanStepKind::Boss;
+    boss.steps[1].entry = 14750;
+    Run b = Start(&boss, 1);
+    play(b, PatrolPullFacts(4.0f));
+    CHECK(b.notCleared.count(1) == 0 && b.step == 1);
+
+    // A pull the plan never defers is never passed alive either.
+    DungeonPlan noDefer = PatrolPullPlan();
+    noDefer.steps[1].flags |= ai::kPlanFlagNoDefer;
+    Run d = Start(&noDefer, 1);
+    CHECK(play(d, PatrolPullFacts(4.0f)) == 2);
+    CHECK(d.state == State::Paused && d.step == 1 && d.notCleared.count(1) == 0);
+    CHECK(d.note.find("pull: ") == 0 && Has(d.note, "was cancelled"));
+
+    // The one rule every failed pull asks.
+    PlanStep s = boss.steps[1];
+    CHECK(FailedPullPauses(s));
+    s.flags |= ai::kPlanFlagSkipUnreachable;
+    CHECK(!FailedPullPauses(s));
+    s.flags |= ai::kPlanFlagNoSkip; // a door or an event needs him
+    CHECK(FailedPullPauses(s));
+    CHECK(FailedPullPauses(noWalk.steps[1]) && !FailedPullPauses(trash.steps[1]));
+}
+
 static void TestStandPullShotLosAheadEndsAPullWhoseCastFailed()
 {
     DungeonPlan plan = PatrolPullPlan();
@@ -99567,6 +99624,158 @@ static void TestSpiritOfRedemptionHoldsTheNextPull()
     CHECK(!PullManaGateHold(event, f, 1000, order));
 }
 
+// Outside review of the spirit death: four dead with the lead bot and the priest a Spirit of Redemption 4 yd away, read as the
+// party's resurrector with mana. One wipe is counted, so its way back from the checkpoint is owed too, though all five stand at
+// the entrance again before a tick reads her dead.
+static void TestSpiritOfRedemptionWipeStillWalksFromTheCheckpoint()
+{
+    DungeonPlan plan;
+    for (int i = 0; i < 66; ++i)
+        plan.steps.push_back(Step(PlanStepKind::Move, static_cast<float>((i + 1) * 10)));
+    plan.steps.push_back(PullStep(670, {1}));
+    Run r = Start(&plan, 66);
+    Facts down = Party(660);
+    down.dead = 4;
+    down.alive = 1;
+    down.leadAlive = false;
+    down.deadNames = {"Tanky", "Ann", "Bo", "Cy"};
+    down.members = {Mem("Di", 4)};
+    down.members[0].spirit = true;
+    down.members[0].healer = true;
+    down.rezzer = true;
+    down.rezzerAlive = true;
+    down.raiserName = "Di";
+    (void)Tick(r, down);
+    CHECK(r.wipes == 1);
+    CHECK(r.wipeReturnOwed);
+    (void)Tick(r, down);
+    Facts back = Party(0);
+    back.reviveRouteReturn = true;
+    back.members = {Mem("Tanky", 0), Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)};
+    back.pointLiquid = [](float, float, float) { return false; };
+    back.pointFloorZ = [](float, float, float z) { return z; };
+    for (int tick = 0; tick < 3 && !r.strandDue; ++tick)
+        (void)Tick(r, back);
+    CHECK(r.strandDue && r.strandWipe);
+    CHECK(r.wipes == 1);
+}
+
+// Outside review of the spirit death: the priest is a spirit 7 s before the other four die. One wipe at once, but no revive and no
+// return while the spirit stands: started then, they bring four up and on, the spirit's body falls behind them and a second
+// regroup calls them back. She ends, all five are bodies, and one regroup revives them and returns them.
+static void TestSpiritOfRedemptionHoldsTheRegroupUntilItEnds()
+{
+    DungeonPlan plan;
+    for (int i = 0; i < 66; ++i)
+        plan.steps.push_back(Step(PlanStepKind::Move, static_cast<float>((i + 1) * 10)));
+    plan.steps.push_back(PullStep(670, {1}));
+    Run r = Start(&plan, 66);
+    Facts up = Party(660);
+    up.members = {Mem("Tanky", 0), Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 4)};
+    up.anyInCombat = true; // the pack of the pull: the row is not done under the party
+    up.leadInCombat = true;
+    (void)Tick(r, up);
+    Facts early = up;
+    early.members[4].spirit = true;
+    (void)Tick(r, early);
+    (void)Tick(r, early, 7000);
+    Facts down = Party(660);
+    down.dead = 4;
+    down.alive = 1;
+    down.leadAlive = false;
+    down.deadNames = {"Tanky", "Ann", "Bo", "Cy"};
+    down.members = {early.members[4]};
+    for (int tick = 0; tick < 6; ++tick)
+    {
+        std::string const order = Tick(r, down);
+        CHECK(order != "revive party");
+        CHECK(order.rfind("rescue", 0) != 0);
+    }
+    CHECK(r.wipes == 1);
+    CHECK(r.wipeReturnOwed);
+    CHECK(r.autoRegroups == 1);
+    Facts corpses = down;
+    corpses.dead = 5;
+    corpses.alive = 0;
+    corpses.deadNames.push_back("Di");
+    corpses.members.clear();
+    bool revived = false;
+    for (int tick = 0; tick < 10 && !revived; ++tick)
+        revived = Tick(r, corpses) == "revive party";
+    CHECK(revived);
+    Facts back = Party(0);
+    back.reviveRouteReturn = true;
+    back.members = up.members;
+    back.pointLiquid = [](float, float, float) { return false; };
+    back.pointFloorZ = [](float, float, float z) { return z; };
+    for (int tick = 0; tick < 3 && !r.strandDue; ++tick)
+        (void)Tick(r, back);
+    CHECK(r.strandDue && r.strandWipe);
+    CHECK(r.wipes == 1);
+    CHECK(r.autoRegroups == 1);
+    CHECK(r.state == State::Running);
+}
+
+// The wait is bounded: after 20 s a spirit is taken as dead and the regroup goes on.
+static void TestSpiritOfRedemptionWaitIsBounded()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 100)};
+    Run r = Start(&p);
+    (void)Tick(r, SpiritWipeParty());
+    Facts down = SpiritWipeParty();
+    down.dead = 4;
+    down.alive = 1;
+    down.leadAlive = false;
+    down.deadNames = {"Tanky", "Mage", "Rogue", "Hunter"};
+    down.members = {Mem("Healer", 4)};
+    down.members[0].spirit = true;
+    for (int tick = 0; tick < 3; ++tick)
+        CHECK(Tick(r, down, 5000) != "revive party");
+    bool revived = false;
+    for (int tick = 0; tick < 5 && !revived; ++tick)
+        revived = Tick(r, down, 5000) == "revive party";
+    CHECK(revived);
+}
+
+// Three died one by one in the fight and are back; then all five fall in one tick, the priest as a spirit. That is the party's
+// wipe, as with five bodies: its deaths are not the death rate's. (In the fight: singles out of combat are a death round each, and
+// three rounds pause by themselves.)
+static void TestSpiritOfRedemptionWipeIsNoDeathRate()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 100)};
+    Run r = Start(&plan);
+    Facts up = SpiritWipeParty();
+    up.anyInCombat = true;
+    up.leadInCombat = true;
+    (void)Tick(r, up);
+    for (char const* name : {"Mage", "Rogue", "Hunter"})
+    {
+        Facts one = up;
+        one.members.erase(std::remove_if(one.members.begin(), one.members.end(),
+            [name](MemberFact const& m) { return m.name == name; }), one.members.end());
+        one.deadNames = {name};
+        one.dead = 1;
+        one.alive = 4;
+        (void)Tick(r, one);
+        (void)Tick(r, up);
+    }
+    CHECK(r.state == State::Running);
+    CHECK(r.runDeathMs.size() == 3);
+    Facts down = up;
+    down.deadNames = {"Tanky", "Mage", "Rogue", "Hunter"};
+    down.dead = 4;
+    down.alive = 1;
+    down.leadAlive = false;
+    down.leadInCombat = false;
+    down.members = {Mem("Healer", 4)};
+    down.members[0].spirit = true;
+    (void)Tick(r, down);
+    CHECK(r.runDeathMs.size() == 3);
+    CHECK(r.state == State::Running);
+}
+
 // Live 12-23 (player heals, Scarlet Armory): the tank bot pulled on a player priest at 16 % mana. A real player who heals
 // holds the pull on the same line as a bot healer, for DungeonRunPullHealerWaitSec at most; then the pull goes out.
 static PlayerFact ManaPlayer(const char* name, std::uint32_t manaPct, bool healer = true)
@@ -123760,6 +123969,10 @@ int main()
     TestSpiritOfRedemptionReleaseIsBrought(false);
     TestSpiritOfRedemptionReleaseIsBrought(true);
     TestSpiritOfRedemptionLastToFallIsAWipe();
+    TestSpiritOfRedemptionWipeStillWalksFromTheCheckpoint();
+    TestSpiritOfRedemptionWipeIsNoDeathRate();
+    TestSpiritOfRedemptionHoldsTheRegroupUntilItEnds();
+    TestSpiritOfRedemptionWaitIsBounded();
     TestSpiritOfRedemptionWipeThenCorpseIsOne(false, false);
     TestSpiritOfRedemptionWipeThenCorpseIsOne(true, false);
     TestSpiritOfRedemptionWipeThenCorpseIsOne(false, true);
@@ -124882,6 +125095,7 @@ int main()
     TestKillOrderSheepInTheFight();
     TestHoldStandsTakeTheirOwnFloor();
     TestDeadZonePullCancelledSkipsATrashRowAfterTwo();
+    TestDeadZonePullCancelledPausesWhereAFailedPullPauses();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

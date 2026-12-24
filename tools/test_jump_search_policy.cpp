@@ -17,9 +17,9 @@ std::uint32_t g_now = 1000;
 std::uint32_t Clock() { return g_now; }
 
 // One bot's try as the action runs it: up to `wanted` searches of `costMs` each. Returns how many ran.
-int Try(ai::JumpSearchBudget& budget, std::uint64_t turn, int wanted, std::uint32_t costMs)
+int Try(ai::JumpSearchBudget& budget, std::uint64_t turn, int wanted, std::uint32_t costMs, bool order = false)
 {
-    ai::JumpSearchMeter meter(budget, turn, &Clock);
+    ai::JumpSearchMeter meter(budget, turn, &Clock, order);
     int ran = 0;
     while (ran < wanted && meter.MaySearch())
     {
@@ -119,12 +119,85 @@ void TestOwnSpot()
         CHECK(one);
 }
 
-// The automatic tries of a turn do not take a player's order's time.
-void TestOrderPot()
+// Two players order a jump in one turn and the first uses the time up: the second is kept and served in the next turn,
+// before the bots' own searches. One pot: orders and bots together stay at 50 ms (13 searches of 4) a turn.
+void TestOrderKept()
 {
-    CHECK(Try(ai::WorldJumpSearchBudget(false), 9, 800, 4) == 13);
-    CHECK(!ai::WorldJumpSearchBudget(false).Left(9));
-    CHECK(Try(ai::WorldJumpSearchBudget(true), 9, 800, 4) == 13);
+    ai::JumpSearchBudget& budget = ai::WorldJumpSearchBudget();
+    ai::JumpOrderKept kept;
+    CHECK(Try(budget, 1, 800, 4, true) == 13);
+    {
+        ai::JumpSearchMeter second(budget, 1, &Clock, true);
+        CHECK(!second.MaySearch());
+        CHECK(!second.Tried()); // no wait for a try that was none
+        kept.After(second.Short(), false, 1000);
+    }
+    CHECK(kept.Due(1050));
+    for (int i = 0; i < 40; ++i)
+        CHECK(Try(budget, 2, 800, 4) == 0); // the bots' own searches leave turn 2 to the orders
+    CHECK(Try(budget, 2, 5, 4, true) == 5);
+    kept.After(false, true, 1050);
+    CHECK(!kept.Due(1060));
+    CHECK(Try(budget, 3, 800, 4) == 13);
+    CHECK(Try(budget, 3, 800, 4, true) == 0);
+    // Also one that got only the rest of a turn comes short; one that had a whole turn's time does not.
+    CHECK(Try(budget, 4, 800, 4) == 0); // the order of turn 3 came short
+    CHECK(Try(budget, 5, 12, 4) == 12);
+    ai::JumpSearchMeter rest(budget, 5, &Clock, true);
+    CHECK(rest.MaySearch());
+    g_now += 4;
+    CHECK(!rest.MaySearch() && rest.Short());
+    ai::JumpSearchMeter whole(budget, 6, &Clock, true);
+    while (whole.MaySearch())
+        g_now += 4;
+    CHECK(!whole.Short());
+    // Two seconds from the first time, however often it comes short again; a new order starts anew.
+    kept.After(true, false, 5000);
+    kept.After(true, true, 6500);
+    CHECK(kept.Due(6999));
+    CHECK(!kept.Due(7000));
+    kept.After(true, false, 8000);
+    kept.After(true, false, 9500);
+    CHECK(kept.Due(11000));
+}
+
+// One try from the bot's own spot as CanJumpFromHere runs it, only +90 degrees working: the straight direction, then
+// the other seven from where the last try stopped.
+bool Plus90(std::uint64_t turn, ai::JumpSearchResume& resume, float botX = 0.0f, float targetX = 40.0f)
+{
+    ai::JumpSearchBudget budget;
+    ai::JumpSearchMeter meter(budget, turn, &Clock);
+    resume.Start(botX, 0.f, 0.f, targetX, 0.f, 0.f);
+    auto const ask = [&](int direction) { if (!meter.MaySearchOwnSpot()) return false; g_now += 4; return ai::JumpDirectionTurn(direction) == 2; };
+    ai::JumpSearchResume straight;
+    if (ai::JumpDirectionsFrom(meter, straight, 1, [&](int, int) { return ask(0); }))
+        return true;
+    return ai::JumpDirectionsFrom(meter, resume, ai::kJumpDirections - 1, [&](int d, int) { return ask(1 + d); });
+}
+
+void TestResume()
+{
+    ai::JumpSearchResume resume;
+    CHECK(!Plus90(1, resume)); // six searches: straight and 45 degrees either side
+    CHECK(resume.stopped);
+    CHECK(Plus90(2, resume, 2.0f, 42.0f)); // both moved 2 yd: it goes on at 90 degrees
+    CHECK(!resume.stopped);
+    CHECK(!Plus90(3, resume));
+    CHECK(!Plus90(4, resume, 3.5f)); // the bot moved more than 3 yd: from the start
+    CHECK(!Plus90(5, resume, 3.5f, 44.0f)); // so did the target
+    CHECK(Plus90(6, resume, 3.5f, 44.0f));
+}
+
+// 'jump tome' got no time, then 'jump inplace': the kept order is gone.
+void TestNewOrderDrops()
+{
+    ai::JumpOrderKept kept;
+    kept.After(true, false, 1000);
+    kept.Heard(false, false); // the bot's own jump
+    kept.Heard(true, true);   // the kept order's retry
+    CHECK(kept.Due(1100));
+    kept.Heard(true, false);
+    CHECK(!kept.Due(1200));
 }
 
 void TestPause()
@@ -161,7 +234,9 @@ int main()
     TestBudget();
     TestProbingWithoutSearches();
     TestOwnSpot();
-    TestOrderPot();
+    TestOrderKept();
+    TestResume();
+    TestNewOrderDrops();
     TestPause();
     TestCheapTests();
     std::cout << "test_jump_search_policy: OK\n";

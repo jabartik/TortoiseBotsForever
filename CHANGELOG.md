@@ -13,14 +13,15 @@ All notable changes to TortoiseBotsForever are documented here.
 - A warlock you ordered to keep a curse up now swaps it onto a second enemy too when that enemy is full of debuffs (#210)
 - Mage bots no longer hold back an area spell because a marked enemy stands on another floor (#210)
 - Warrior bots no longer use Hamstring on a runner their Piercing Howl already slows (#210)
-- Protection paladin bots keep Hammer of Justice for a cast when a mana user is among the attackers, instead of spending it on the walk to the pull
+- Paladin bots now stop an enemy's cast with Hammer of Justice when no party bot has a kick ready for it; a protection paladin keeps the stun for that when a mana user is among the attackers, instead of spending it on the walk to the pull (at low health it still stuns at once)
+- Bots keep the spells their class trainer sells after training; before, some were taken back, so warriors never used Victory Rush
 - Warlock bots now cast their highest rank of Curse of Agony. From level 28 they kept casting rank 2, because the game data names the curse Bane of Agony and only the first two ranks were translated back (#210)
 - Server update: the update page lists every step, what the first start prints and how to go back; `module_update_preflight.py --world stopped` now reads the SQL when `--source-dir` is given and says `NOT CHECKED` (exit 3) when it did not, instead of `ALLOW`
 - Level-60 bots now cast the highest ranks they know: Frostbolt, Fireball, Serpent Sting, Greater Heal, Renew, Holy Light, Healing Touch, Shadow Bolt and the other book ranks were learnt but never used. The same for Cone of Cold rank 5 (mages from 58), Mark of the Wild rank 4 (druids 30 to 39), Swipe (druids 34 to 43) and Counterattack rank 2 (hunters 30 to 41)
 - A healer low on mana in a fight casts a heal over time or an absorb shield one rank lower when it cannot pay the highest (Renew, Rejuvenation, Power Word: Shield)
 - A training dummy that is being hit is no longer sent home every 10 seconds as stale combat: debuffs and targets stay through the fight, and the dummy bench result line reports `resets=`
 - Dungeons: bots no longer fall through ramps. A walk back to the group now ends on the floor, not a little under it, and a bot knocked back from under a floor is put back on it (`TortoiseBots.Run.ThrownFloorNet`, on by default)
-- Dungeon runs: a healer whose hurt party member is in range but behind a corner walks until he sees him and then heals, instead of stepping back and forth without casting; in a stand pull he may leave the stand for this once the enemies are there, and a hidden tank below 40% goes before members in view who are above 60% (`AiPlayerbot.HealerSightWalk`, on by default)
+- Dungeon runs: a healer whose hurt party member is in range but behind a corner walks until he sees him and then heals, instead of stepping back and forth without casting, but never past enemies nobody has pulled; in a stand pull he may leave the stand for this once the enemies are there, and a hidden tank below 40% goes before members in view who are above 60% (`AiPlayerbot.HealerSightWalk`, on by default)
 - A bot no longer flees back through the poison cloud it has just stepped out of (under `AiPlayerbot.AvoidAoeKeepLanding`, on in five-man dungeon runs, with `TortoiseBots.Run.HazardWalkOutFirm`) (#1265)
 - Dungeon runs: a bot ordered out of a poison cloud it stands in now walks at once; one that still has not moved after 1.5 s stops its cast, meal or feign death and is sent again (`TortoiseBots.Run.HazardWalkOutFirm`, on; a heal on another member nearly dead still finishes; with no spot on its side of a ledge it steps over the line, and it eats nothing inside a cloud) (#1265)
 - Dungeon runs: at a ledge, a bot standing in a cloud tries the other sides when its first step is refused, tries again within seconds instead of five, and a walk it is on is no longer cut short (#1265)
@@ -33,6 +34,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Run start: a tank bot that is not inside the dungeon is named so, with `.bot summon`, instead of a distance of thousands of yards
 - `.bot hire` where chat hiring is off now says what to do: talk to a `<Mercenary Hire>` recruiter and choose there
 - `.bot summon` no longer answers `no-spot` in low places such as a dungeon entrance: the sight check beside you asked for twice your height of headroom
+- Dungeon plans on ForeverCore 0.1.44: Stratholme Live: better pulls in the hall, and the party kills Cannon Master Willey first; one full run passed (#1265)
 - A bot left in the open world while you are on another map (inside a dungeon) now fights back when something attacks it, instead of standing in an endless fight that also blocked `.bot summon`
 - `.bot summon` brings a bot of yours that fights alone far from you, while nobody else of your group is in a fight: ask again a minute after the first refusal, which says so (never out of a boss or player fight)
 - `.bot dungeon <name>` counts a real player by his talents when he has ticked no role, so a holy priest is the healer and a protection warrior the tank (#1265)
@@ -45,10 +47,12 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: a boss is no longer counted as down because another spawn of his lies dead while one was not looked at; a pool spawn that is not in this instance no longer counts as not looked at
 - `.tb arena <bot> dummy`: the `[BENCH]` lines now count crits and misses (they always read 0), and a missed, dodged or parried swing is no longer counted as a hit
 - `AiPlayerbot.ReactionMetrics = 1` now also logs one `[REACTION] interrupt` line a minute: how fast bots interrupt after they could (off by default, no change in what bots do)
+- Dungeon plans: in the Deadmines the tank no longer stops on the lip of a stair where no path was found; a full run on ForeverCore 0.1.44 passed (#1265)
 - Dungeon runs: with `TortoiseBots.Run.HoldClearOfIdle = 1` a tank or melee bot does not start a chase into a pack nobody has pulled once a pull's stand hold has let the tank go (default off; #1265)
 - Dungeon runs: with `TortoiseBots.Run.StandHoldWalkFirst = 1` the tank finishes his walk back after a pull before he attacks, unless a healer is in danger (default off; #1265)
 - Dungeon runs: a step for a boss that appears by script and already died earlier in this run ends at once instead of waiting and pausing (#1265)
 - Dungeon runs: a stand pull waits for a patrol by the way it walks, a follow order given during a sight pull survives a settings save, the body pull walks the way it checked, and a bot of your guild is left alone while its claim is not read yet (#1265)
+- Dungeon plans: in Blackrock Depths the party now walks round to the pack at the old step 41 before pulling it, so that pack now dies instead of being left alone; passed 3 of 3 live tries (#1265)
 - Dungeon plans on ForeverCore 0.1.44: Maraudon orange: run steps 504 to 508 no longer wait for a patrol that stands still; proven by a full run (#1265)
 - Druid bots in bear, cat, moonkin or tree form no longer shift out in combat to cast Mark of the Wild (tortoisebots/TortoiseBots#1725)
 - Outside dungeon runs (your own party, free bots) a ranged bot that walks to get sight of its target now stops as soon as it sees it from casting range, instead of walking on towards the target and the enemies behind it. Dungeon runs are unchanged.
@@ -101,7 +105,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - `.tb plan <plan> check` and the loot-ahead pack check no longer read a pooled spawn that its pool has not spawned as alive (#1265)
 - Run: a `sneak` row waits out a potion cooldown, one a bot's own mana or healing potion started too, instead of pausing (#1265)
 - Bots no longer reset a scripted passive creature they are in combat with while the party is near it, so Blackmaw Hold's purification ritual can finish; after 90 seconds in which nothing attacks the party and nothing hits it or is hit by it, it is sent home, so the party is not held in combat for ever. Any creature the party or a bot is still hitting, or that is still hitting somebody, is never sent home (#1265)
-- Bots no longer reset a scripted passive creature they are in combat with while the party is near it, so Blackmaw Hold's purification ritual can finish (#1265)
 - Arms warrior bots now use Slam between Mortal Strikes while standing still; before, they never cast it.
 - Warrior tank bots now use Last Stand at low health and keep Shield Wall for critical health; only a tank without Last Stand uses the Wall at low health.
 - Hunter bots that know Aimed Shot fire Arcane Shot on cooldown again, down to 20 % mana (40 % inside dungeons and raids).

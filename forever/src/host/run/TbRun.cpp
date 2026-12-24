@@ -3227,8 +3227,11 @@ void TickRun(RunRec& rec, uint32 nowMs)
     // #805: a lead that stays dead while the others fight on is said once (the fight itself goes on: the policy's rule), so the run is never silent about it.
     if (stoppolicy::LeadReadTick(rec.leadWatch, !facts.leadAlive, dt))
     {
-        Note(rec, nowMs, "lead-dead", run.step < plan->steps.size() ? int32(run.step) : -1, stoppolicy::DeadLeadNote(rec.leaderName, rec.leadWatch.deadMs, facts.alive));
-        if (facts.alive > 0)
+        uint32 standing = facts.alive; // a spirit fights on for nobody
+        for (DungeonRun::MemberFact const& member : facts.members)
+            standing -= member.spirit ? 1u : 0u;
+        Note(rec, nowMs, "lead-dead", run.step < plan->steps.size() ? int32(run.step) : -1, stoppolicy::DeadLeadNote(rec.leaderName, rec.leadWatch.deadMs, standing));
+        if (standing > 0)
             TellPlayer(rec, nowMs, playerwait::Told::Death, playerwait::DeathLine(rec.leaderName));
     }
     // #1265: the recovery had the binding's grace: a player's run pauses (a paused run sends no `revive party`, so not at once).

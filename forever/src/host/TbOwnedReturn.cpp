@@ -47,6 +47,25 @@ bool Due(Memory const& memory)
 {
     return StillDue(Minutes(), getMSTimeDiff(memory.lostMs, GameTime::GetGameTimeMS()));
 }
+
+// His bot now: an owned bot of his account that he (or a run's tank of his) masters, and not on its way out.
+bool StillHis(BotMgr& mgr, ObjectGuid bot, ObjectGuid player, uint32 bnet)
+{
+    ObjectGuid const master = mgr.MasterOf(bot);   // his, or a run's follower of his tank: not his second client's
+    return mgr.IsOwnedBot(bot) && !mgr.LogoutRequested(bot) && mgr.AddingOwnerBnetOf(bot) == bnet &&
+        (master == player || mgr.MasterOf(master) == player);
+}
+}
+
+void Forget(ObjectGuid bot)
+{
+    for (auto itr = g_memories.begin(); itr != g_memories.end();)
+    {
+        Memory& memory = itr->second;
+        memory.bots.erase(std::remove(memory.bots.begin(), memory.bots.end(), bot), memory.bots.end());
+        memory.moves.erase(bot);
+        itr = memory.bots.empty() ? g_memories.erase(itr) : std::next(itr);
+    }
 }
 
 void NoteLogout(Player* player)
@@ -61,7 +80,7 @@ void NoteLogout(Player* player)
     // in the party yet) are kept, each with the word the host holds for it now, never the word noted then.
     if (auto const old = g_memories.find(guid); old != g_memories.end() && old->second.added)
         for (ObjectGuid const& bot : old->second.bots)
-            if (mgr.IsOwnedBot(bot) && mgr.AddingOwnerBnetOf(bot) == session->GetBattlenetAccountId())
+            if (StillHis(mgr, bot, guid, session->GetBattlenetAccountId()))
             {
                 memory.bots.push_back(bot);
                 memory.moves[bot] = mgr.MovementOrderOf(bot);
@@ -69,16 +88,12 @@ void NoteLogout(Player* player)
     g_memories.erase(guid);
     if (Group* group = player->GetGroup())
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
-        {
-            ObjectGuid const master = mgr.MasterOf(slot.guid);   // his, or a run's follower of his tank: not his second client's
-            if (mgr.IsOwnedBot(slot.guid) && mgr.AddingOwnerBnetOf(slot.guid) == session->GetBattlenetAccountId() &&
-                (master == guid || mgr.MasterOf(master) == guid) &&
+            if (StillHis(mgr, slot.guid, guid, session->GetBattlenetAccountId()) &&
                 std::find(memory.bots.begin(), memory.bots.end(), slot.guid) == memory.bots.end())
             {
                 memory.bots.push_back(slot.guid);
                 memory.moves[slot.guid] = mgr.MovementOrderOf(slot.guid);
             }
-        }
     if (!Remembers(Minutes(), false, session->PlayerDisconnected(), memory.bots.size()))
         return;                     // a `/logout` forgets what was remembered
     memory.lostMs = GameTime::GetGameTimeMS();
@@ -175,6 +190,7 @@ namespace ownedreturn
 {
 void NoteLogout(Player*) { }
 void NoteLogin(Player*) { }
+void Forget(ObjectGuid) { }
 void Update(std::uint32_t) { }
 }
 }
