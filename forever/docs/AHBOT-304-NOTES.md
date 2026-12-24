@@ -146,10 +146,10 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
   cannot cancel it (the core answers a database error and logs a cheat line), a bid on it is "item not found", its
   bidders do not see it, and it does not expire.
 - **The old journal.** `tortoise_bots_ahbot_buyout` is renamed to `tortoise_bots_ahbot_buyout_old`
-  (`2026_12_23_21_tb_ahbot_buyout_old.sql`), and the buyer never reads it.
+  (`2026_12_23_21_tb_ahbot_buyout_old.sql`).
 - **Unfinished purchases of an older version** (`TbHostAhBotOld.h/.cpp`): the gap is closed. Rows left for a game
   master carry `tb_settled = 3` and one `ERROR` line names them; check both characters' mail before settling one by
-  hand. Needs `_LostOpenTransaction` like the buyer.
+  hand.
 - The scan gives each house at most one pass per buy cycle (`NextBuyScanAction`): a house whose sweep
   completed is finished and the scan moves to the next house before the index is read again; the next cycle
   (the next configured interval) re-reads it from a new rotation.
