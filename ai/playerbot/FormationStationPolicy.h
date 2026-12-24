@@ -201,9 +201,19 @@ namespace ai
         memory.settleBotY = botY;
     }
 
-    // #1265: in a server-led dungeon run a slot inside an idle enemy's waking range plus this is refused.
+    // #1265: in a server-led dungeon run and for a player-led five-man party, a slot inside an idle enemy's waking range
+    // plus this is refused.
     constexpr float kFormationStationPackMarginYd = 3.0f;
     constexpr float kFormationStationSafeStepYd = 1.0f;
+
+    // #1265: a real player leads this bot's party in a five-man instance outside a run and outside a fight. Every other
+    // group keeps the old rule: raids, battlegrounds, the open world, stealthed bots and fights.
+    inline bool FormationStationPlayerLedApplies(bool realPlayerMaster, bool masterInGroup, bool inDungeon, bool inRaid,
+        bool inBattleground, bool inLiveRun, bool stealthed, bool botFighting, bool playerFighting)
+    {
+        return realPlayerMaster && masterInGroup && inDungeon && !inRaid && !inBattleground && !inLiveRun &&
+            !stealthed && !botFighting && !playerFighting;
+    }
 
     inline bool FormationStationPointClear(float x, float y, float z, StandPullIdlePack const* packs, std::size_t count)
     {
@@ -225,6 +235,40 @@ namespace ai
         float x = 0.0f;
         float y = 0.0f;
     };
+
+    // #1265: when no clear place lies on the line to the leader, a player's party walks behind the player: 2 yd back,
+    // then in the existing 1.5 yd steps up to 10 yd. A taken spot or an idle enemy that sees the point is skipped, and
+    // `pathClear` must pass the way there (its exit and ledge check). False: he stays where he is.
+    constexpr float kFormationStationBackYd = 2.0f;
+    constexpr float kFormationStationBackMaxYd = 10.0f;
+
+    template <class Sees, class PathClear>
+    inline bool FormationStationBackSpot(float leaderX, float leaderY, float leaderZ, float facing,
+        StandPullIdlePack const* packs, std::size_t count, FormationStationSpot const* taken, std::size_t takenCount,
+        Sees&& sees, PathClear&& pathClear, float& outX, float& outY, float& outZ)
+    {
+        float const behind = facing + 3.14159265358979323846f;
+        for (float yd = kFormationStationBackYd; yd <= kFormationStationBackMaxYd + 1e-3f; yd += kFormationStationApartYd)
+        {
+            float const x = leaderX + std::cos(behind) * yd;
+            float const y = leaderY + std::sin(behind) * yd;
+            bool clear = true;
+            for (std::size_t p = 0; clear && p < count; ++p)
+                if (!FormationStationPointClear(x, y, leaderZ, &packs[p], 1) && sees(packs[p], x, y, leaderZ))
+                    clear = false;
+            for (std::size_t t = 0; clear && t < takenCount; ++t)
+                if (FormationStationDistance(x, y, taken[t].x, taken[t].y) < kFormationStationApartYd)
+                    clear = false;
+            if (clear && pathClear(x, y, leaderZ))
+            {
+                outX = x;
+                outY = y;
+                outZ = leaderZ;
+                return true;
+            }
+        }
+        return false;
+    }
 
     // Reads the slot against the idle enemies and replaces a refused one by a spot on its line to the leader: the clear spot
     // nearest the slot, else the end of the line beside the leader if it is farther than the slot from every enemy that would

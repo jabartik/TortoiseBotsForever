@@ -4,7 +4,6 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
-- Bots in a five-man dungeon you lead without a run: a formation place inside a sleeping group's waking range plus 2 yd moves to the nearest clear place on your own path behind you, else 2 yd behind you; when you stand in a group's range yourself they stay 2 yd behind you on the far side from it. A bot changes place only after the old one has been worse for more than a second; runs, raids, battlegrounds, the open world, stealthed bots and fights are unchanged (#1265)
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)
 - Your bots no longer accept duels from strangers: an own alt, a hired or claimed bot takes a duel only from its master, its owner, its group or a GameMaster, and says no to anybody else. Free server bots duel as before (#1265)

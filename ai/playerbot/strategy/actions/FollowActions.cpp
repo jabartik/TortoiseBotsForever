@@ -9,7 +9,6 @@
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "../../../../runtime/RemoteCommanderPolicy.h"
 #include "playerbot/FormationStationPolicy.h"
-#include "playerbot/FormationSlotClearGlue.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/JumpPolicy.h"
@@ -22,6 +21,11 @@
 #include "ObjectAccessor.h"
 #include "Map.h"
 #include "Phasing/PhasingHandler.h"
+namespace ai
+{
+    // Defined in ReachTargetActions.cpp.
+    bool FormationPlayerLedApplies(PlayerbotAI* ai, Player* bot);
+}
 using namespace ai;
 
 namespace
@@ -129,9 +133,13 @@ bool FollowAction::Execute(Event& event)
                 // #1265: a slot the station refused (an idle enemy would wake at it) is no follow spot either: behind the leader
                 // (angle pi; 0 is in front of him, toward the next pack) at the ordinary follow distance.
                 FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
-                if (station.slotRead == FormationSlotRead::Replaced && station.formation == formation->GetSerial() &&
-                    ai::FormationSlotClearApplies(ai, bot, followTarget))
-                    moved = MoveTo(station.slotMap, station.slotX, station.slotY, station.slotZ, true, false, false, false, "move_follow");
+                if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial() &&
+                    ai::FormationPlayerLedApplies(ai, bot))
+                {
+                    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                        ai->StopMoving();
+                    moved = true;
+                }
                 else if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())
                     moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));
                 else
@@ -466,11 +474,7 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         WorldPosition loc = formation->GetLocation();
         FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
         bool const refused = station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial();
-        bool const playerSpot = station.slotRead == FormationSlotRead::Replaced && station.formation == formation->GetSerial() &&
-            ai::FormationSlotClearApplies(ai, bot, followTarget);
-        if (playerSpot)
-            destination = WorldPosition(station.slotMap, station.slotX, station.slotY, station.slotZ);
-        else if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
+        if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
     moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow");
@@ -730,11 +734,7 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
         WorldPosition loc = formation->GetLocation();
         FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
         bool const refused = station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial();
-        bool const playerSpot = station.slotRead == FormationSlotRead::Replaced && station.formation == formation->GetSerial() &&
-            ai::FormationSlotClearApplies(ai, bot, followTarget);
-        if (playerSpot)
-            destination = WorldPosition(station.slotMap, station.slotX, station.slotY, station.slotZ);
-        else if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
+        if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
     moved = MoveTo2(destination, false, false, false, false, &packHold, "move_follow");

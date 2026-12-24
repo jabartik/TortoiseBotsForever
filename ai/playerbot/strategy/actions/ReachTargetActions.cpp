@@ -9,7 +9,6 @@
 #include "playerbot/strategy/values/PossibleTargetsValue.h"   // #1088 r3: the keep-out ring read of a leash point
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/FormationStationPolicy.h"
-#include "playerbot/FormationSlotClearGlue.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "runtime/PlayerbotAIStorage.h"
 #include "playerbot/AvoidAoePolicy.h"
@@ -984,12 +983,36 @@ bool ai::BuffTargetPassedOver(PlayerbotAI* ai, Unit* unit)
     return !(bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS) && bot->GetDistance(unit) <= ai->GetRange("spell"));
 }
 
-// #1265: the idle enemies a formation slot is read against (FormationStationSafeSlot), in a server-led dungeon run only: the
-// same units and waking ranges as the leash's read. Elsewhere nothing is read and every slot stands.
+// #1265: a real player leading this bot's party in a five-man instance outside a run and outside a fight.
+static bool FormationPlayerLedScope(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->GetMap() || !ai->GetAiObjectContext())
+        return false;
+    Map* const map = bot->GetMap();
+    Group* const group = bot->GetGroup();
+    Player* const master = ai->GetLiveMaster();
+    bool const masterInGroup = master && master != bot && master->IsInWorld() && master->GetMap() == map && group &&
+        master->GetGroup() == group;
+    bool const raid = map->IsRaid() || (group && group->isRaidGroup());
+    bool const botFighting = bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT);
+    return ai::FormationStationPlayerLedApplies(ai->HasRealPlayerMaster(), masterInGroup, map->IsDungeon(), raid,
+        bot->InBattleground(), TortoiseBots::run::BotInLiveRun(bot), bot->HasStealthAura(), botFighting,
+        master && master->IsInCombat());
+}
+
+bool ai::FormationPlayerLedApplies(PlayerbotAI* ai, Player* bot)
+{
+    return FormationPlayerLedScope(ai, bot);
+}
+
+// #1265: the idle enemies a formation slot is read against (FormationStationSafeSlot): in a server-led dungeon run and
+// for a real player's party in a five-man instance, the units and waking ranges of the leash's read. Elsewhere nothing is
+// read and every slot stands.
 void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<ai::StandPullIdlePack>& out)
 {
-    if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid() ||
-        TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+    if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid())
+        return;
+    if (TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed && !FormationPlayerLedScope(ai, bot))
         return;
     StandLeashIdlePacksOf(ai, bot, out);
 }
@@ -1040,59 +1063,6 @@ void ai::FormationEndSlotMove(Player* bot, Unit* leader, ai::FormationStationMem
     mm.Clear();
     mm.Clear(MOTION_SLOT_DEFAULT);
     mm.MoveIdle();
-}
-
-// The real player leading this bot under the player-led formation slot-clear rule (FormationSlotClearPolicy.h), or null
-// when the rule does not apply. Scope: a real player master online and in the bot's party, a five-man dungeon instance
-// (not raid or battleground), outside a live run, the bot not stealthed and nobody fighting.
-Player* ai::FormationSlotClearPlayer(PlayerbotAI* ai, Player* bot, Unit* leader)
-{
-    if (!ai || !bot || !bot->IsInWorld() || !bot->GetMap() || !bot->IsAlive())
-        return nullptr;
-    Group* const group = bot->GetGroup();
-    Player* const master = ai->GetLiveMaster();
-    Player* player = leader && leader->IsPlayer() && ai->IsRealPlayer(leader) ? leader->ToPlayer() : nullptr;
-    if (!player && master && master != bot && ai->IsRealPlayer(master))
-        player = master;
-    if (!player || player == bot || !player->IsInWorld() || !player->IsAlive() || !player->GetMap() ||
-        player->GetMap() != bot->GetMap() || player->GetInstanceId() != bot->GetInstanceId())
-        return nullptr;
-    bool const masterInGroup = master && master->IsInWorld() && group && master->GetGroup() == group &&
-        player->GetGroup() == group;
-    Map* const map = bot->GetMap();
-    bool const raid = map->IsRaid() || (group && group->isRaidGroup());
-    bool const botFighting = bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT);
-    bool const playerFighting = player->IsInCombat();
-    if (!ai::FormationSlotClearScopeApplies(ai->HasRealPlayerMaster(), masterInGroup, map->IsDungeon(), raid,
-            bot->InBattleground(), TortoiseBots::run::BotInLiveRun(bot), bot->HasStealthAura(), botFighting,
-            playerFighting))
-        return nullptr;
-    return player;
-}
-
-bool ai::FormationSlotClearApplies(PlayerbotAI* ai, Player* bot, Unit* leader)
-{
-    return ai::FormationSlotClearPlayer(ai, bot, leader) != nullptr;
-}
-
-// The idle living groups around this bot, read from the cached "possible targets no los" list at most once every
-// kFormationSlotClearScanMs per bot (FormationSlotClearReadDue). Between scans the state's cached packs are used, so a
-// scan of the list and every unit's waking range costs at most two per second a bot.
-void ai::FormationSlotClearReadPacks(PlayerbotAI* ai, Player* bot, ai::FormationSlotClearState& state)
-{
-    if (!ai || !bot || !bot->IsInWorld() || !bot->GetMap())
-        return;
-    std::uint32_t const nowMs = WorldTimer::getMSTime();
-    if (!ai::FormationSlotClearReadDue(state, nowMs, bot->GetMapId(), bot->GetInstanceId()))
-        return;
-    ai::FormationSlotClearNoteRead(state, nowMs, bot->GetMapId(), bot->GetInstanceId());
-    state.packs.clear();
-    StandLeashIdlePacksOf(ai, bot, state.packs);
-}
-
-void ai::FormationSlotClearEndMove(Player* bot, Unit* leader, ai::FormationStationMemory const& station)
-{
-    ai::FormationEndSlotMove(bot, leader, station);
 }
 
 // The party-wait walk's read (WaitStepPolicy.h): the same idle units, each with the height gap the core's aggro check allows
