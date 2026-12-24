@@ -275,13 +275,16 @@ bool ai::StayWalkPoint(PlayerbotAI* ai, Player* bot, PositionEntry& stay)
 bool ai::StayWalkDueNow(PlayerbotAI* ai, Player* bot, PositionEntry const& stayPosition)
 {
     // A follower's direct crossing is one spline across the gap: the stay walk must not interrupt it for the landing ahead.
-    LastMovement const& lastMove = AI_VALUE(LastMovement&, "last movement");
-    if (TortoiseBots::RemoteCommander::DirectFollowerSplineRunning(
-            bot->movespline && bot->movespline->Initialized(),
-            !bot->movespline || bot->movespline->Finalized(),
-            bot->movespline ? bot->movespline->GetId() : 0,
-            lastMove.directFollowerSplineId))
-        return false;
+    if (ai && ai->GetAiObjectContext())
+    {
+        LastMovement const& lastMove = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+        if (TortoiseBots::RemoteCommander::DirectFollowerSplineRunning(
+                bot->movespline && bot->movespline->Initialized(),
+                !bot->movespline || bot->movespline->Finalized(),
+                bot->movespline ? bot->movespline->GetId() : 0,
+                lastMove.directFollowerSplineId))
+            return false;
+    }
     PositionEntry point = stayPosition;
     StayWalkPoint(ai, bot, point);
     TortoiseBots::StayWalkBackoff& backoff = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().stayWalk;

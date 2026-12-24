@@ -2354,18 +2354,29 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
             if (route.size() < 2)
                 route.push_back(landing);
             ai->DropQueuedMovementOrders();
-            // The crossing ends on the landing: he really stays there (the stay strategy, not a follow that would take a
-            // formation slot on the upper floor), written as the stay point AFTER the strategy is set so the old one is gone,
-            // and recorded as the run's own hold so the row's end, a fight, a pause or a stop lifts it.
-            bool const stayed = act("stay chat shortcut", Event("tb order", std::string(), owner));
-            if (!stayed)
-                return "fail:stay";
-            WriteStay(ai, o.x, o.y, o.z, o.map);
-            Order hold = o;
-            hold.verb = "stay";
-            hold.directJoin = DirectJoinNone;
-            hold.directHold = true;
-            NoteRunHold(bot, ai, hold);
+            // The stay at the landing is the run's, only for a follower on its lift list on a marked drop over 3 yd; every
+            // other direct row (a short or upward row, or a person's own order) gives follow as before.
+            run::RunRec* const rec = o.fromRun ? RunOf(bot) : nullptr;
+            bool const landingHold = rec && !rec->stopped && rec->run.state == DungeonRun::State::Running &&
+                DungeonRun::HopMarkedDropRow(rec->run, DungeonRun::CrossingRow(rec->run)) &&
+                rec->run.hopStayWho.count(bot->GetName()) != 0;
+            bool stayed = false;
+            if (landingHold)
+            {
+                // Written as the stay point AFTER the strategy is set so the old one is gone, and recorded as the run's own
+                // hold so the row's end, a fight, a pause or a stop lifts it.
+                stayed = act("stay chat shortcut", Event("tb order", std::string(), owner));
+                if (!stayed)
+                    return "fail:stay";
+                WriteStay(ai, o.x, o.y, o.z, o.map);
+                Order hold = o;
+                hold.verb = "stay";
+                hold.directJoin = DirectJoinNone;
+                hold.directHold = true;
+                NoteRunHold(bot, ai, hold);
+            }
+            else
+                (void)act("follow chat shortcut", Event("tb order", std::string(), owner));
             bot->GetMotionMaster()->Clear();
             MoveSplineInitCompat init(*bot, "move-direct");
             init.MovebyPath(route);
@@ -2382,6 +2393,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
             // #1265: the run's own crossing is an ordered one: the ledge hold's net leaves exactly this spline alone until the member has landed.
             ai::StandLeashRouteExempt(bot);
             directSleepMs = launched.sleepMs;
+            if (!landingHold)
+                ai->SetRunHoldActive(false);
             return "ok";
         }
         if (run::liquid::SegmentPrefixRefusedOnMap(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), o.x, o.y, o.z))

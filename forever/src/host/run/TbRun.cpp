@@ -1128,6 +1128,7 @@ void ReleaseHopStays(RunRec& rec)
 {
     ReleaseHopStaysOf(rec, rec.run.hopStayWho);
     ReleaseHopStaysOf(rec, rec.run.hopStayLift); // a row that ended on the tick the run paused on
+    rec.run.hopHoldCarry = false;
 }
 
 // A unit attacking the bot, or its live pet: a fight that is being had. A run's end never cuts it (#805), so it is what keeps a pull going and what the

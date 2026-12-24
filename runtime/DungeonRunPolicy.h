@@ -13544,6 +13544,8 @@ TB_RUN_FN bool HeldFightSkipAllowed(const Run& r)
 
 TB_RUN_FN bool Skip(Run& r)
 {
+    if (!r.hopStayWho.empty() || r.hopHoldCarry)
+        HopStaysLift(r); // a skip leaves no carried hold behind
     r.hopCrossed.clear(); // issue #1265: a skip leaves the row's crossing notes behind
     r.hopCrossedRow = static_cast<std::size_t>(-1);
     r.hopOrderedRow = static_cast<std::size_t>(-1);
@@ -19541,20 +19543,12 @@ inline void HopCrossingTick(Run& r, const Facts& f)
     r.hopCrossedAll = false;
     r.hopFreshDue = false;
     r.hopRaidSeen = f.raid.on;
-    // Every end of a row keeps the stays it left until the lead crosses the next drop (or a launch walk overwrites them); a
-    // wipe lifts them at once.
+    // A wipe lifts the stays it left at once; the end of a row (NextStep) lifts or carries them.
     if (!r.hopStayWho.empty() && !f.leadAlive)
         HopStaysLift(r);
     if (!r.plan || f.raid.on)
         return;
     std::size_t const row = CrossingRow(r);
-    if (r.hopHoldCarry && row < r.plan->steps.size() && r.plan->steps[row].kind == PlanStepKind::MoveDirect &&
-        !f.leadFalling && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.plan->steps[row].x, r.plan->steps[row].y,
-            r.plan->steps[row].z) <= kArriveYd)
-    {
-        HopStaysLift(r); // the lead has crossed the next drop
-        return;
-    }
     if (row >= r.plan->steps.size() || !r.plan->steps[row].exactLaunch || r.plan->steps[row].kind != PlanStepKind::MoveDirect)
         return;
     if (r.hopCrossedRow != row)
@@ -19665,14 +19659,13 @@ inline void HopNoteJumpOrder(Run& r, const Facts& f, const std::string& out)
     if (row >= r.plan->steps.size() || r.plan->steps[row].kind != PlanStepKind::MoveDirect)
         return;
     bool const exact = r.plan->steps[row].exactLaunch;
-    if (!exact && !HopMarkedDropRow(r, row))
-        return;
     const PlanStep& s = r.plan->steps[row];
     std::string const xy = " " + DirectOrderCoord(s.x) + " " + DirectOrderCoord(s.y) + " ";
     bool const direct = out.size() > 7 && out.compare(out.size() - 7, 7, " direct") == 0;
     if (exact && direct && (out.compare(0, 5, "move ") == 0 || out.compare(0, 5, "walk ") == 0) && out.find(xy) != std::string::npos)
         r.hopOrderedRow = row;
-    if (!direct || (out.compare(0, 5, "move ") != 0 && out.compare(0, 5, "walk ") != 0) || out.find(xy) == std::string::npos)
+    if (!HopMarkedDropRow(r, row) || !direct ||
+        (out.compare(0, 5, "move ") != 0 && out.compare(0, 5, "walk ") != 0) || out.find(xy) == std::string::npos)
         return;
     // The members sent across by the party's own move (or a member's own direct crossing) are held at the landing like the
     // resent ones: the host lifts their stays with Run::hopStayWho.
@@ -57578,6 +57571,9 @@ inline void LuaStep(Run& r, const Facts& f, const PlanStep& s)
 inline std::string HopStayFollow(Run& r, const Facts& f, std::string out)
 {
     HopNoteJumpOrder(r, f, out); // the host holds the stay only with the order accepted; the lift waits for the row's end
+    bool const direct = out.size() > 7 && out.compare(out.size() - 7, 7, " direct") == 0;
+    if (!direct && out.size() >= 5 && out.compare(0, 5, "move ") == 0 && (!r.hopStayWho.empty() || r.hopHoldCarry))
+        HopStaysLift(r); // the row's own move gives the party follow again
     return out;
 }
 

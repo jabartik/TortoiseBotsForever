@@ -53,7 +53,14 @@ class HopStayReleaseWiringTest(unittest.TestCase):
         self.assertLess(write, note)
         self.assertIn('hold.verb = "stay";', direct)
         self.assertIn("hold.directHold = true;", direct)
-        self.assertNotIn("SetRunHoldActive(false)", direct)  # the crossing is a run hold now
+        # The stay is the run's only, for a member on its lift list on a marked drop over 3 yd; every other direct row
+        # (short, upward, or a person's own order) gives follow as in dev.
+        self.assertIn("o.fromRun ? RunOf(bot) : nullptr", direct)
+        self.assertIn("DungeonRun::HopMarkedDropRow(rec->run, DungeonRun::CrossingRow(rec->run))", direct)
+        self.assertIn("rec->run.hopStayWho.count(bot->GetName()) != 0", direct)
+        self.assertIn('act("follow chat shortcut"', direct)
+        self.assertIn("if (!landingHold)", direct)
+        self.assertIn("ai->SetRunHoldActive(false)", direct)
         note_fn = body(ORDERS, "void NoteRunHold(Player* bot, PlayerbotAI* ai, Order const& o)", "// Whether a sight-pull move")
         self.assertIn("SetRunHoldActive(o.fromRun)", note_fn)
         self.assertIn("RememberRunHold(bot, o)", note_fn)
@@ -63,6 +70,8 @@ class HopStayReleaseWiringTest(unittest.TestCase):
         self.assertIn("bool hopHoldCarry = false;", POLICY)
         self.assertIn("r.hopHoldCarry = true;", POLICY)
         self.assertIn("HopStaysLift(r);", POLICY)
+        self.assertIn("rec.run.hopHoldCarry = false;", RUN)
+        self.assertIn("if (!r.hopStayWho.empty() || r.hopHoldCarry)", body(POLICY, "TB_RUN_FN bool Skip(Run& r)", "r.hopCrossed.clear()"))
 
     def test_the_release_is_a_follow_and_forgets_the_remembered_hold(self):
         self.assertIn("bool ReleaseHopStay(Player* bot, Player* owner);", ORDERS_API)
@@ -75,6 +84,12 @@ class HopStayReleaseWiringTest(unittest.TestCase):
     def test_the_policy_tracks_who_was_walked(self):
         self.assertIn("std::set<std::string> hopStayWho;", POLICY)
         self.assertNotIn("hopStayLeft", POLICY)
+
+    def test_the_stay_walk_guard_uses_the_bot_context(self):
+        pos = (ROOT / "ai/playerbot/strategy/actions/PositionAction.cpp").read_text()
+        due = body(pos, "bool ai::StayWalkDueNow(", "TortoiseBots::StayWalkBackoff& backoff")
+        self.assertIn('ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get()', due)
+        self.assertNotIn("AI_VALUE(", due)  # a free function has no context
 
 
 class LandingPathReadWiringTest(unittest.TestCase):

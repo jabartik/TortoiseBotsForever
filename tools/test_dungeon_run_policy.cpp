@@ -42230,17 +42230,23 @@ static void TestLbrsDropOverThreeGathersAtLaunch()
     CHECK(LbrsNextOrder(r, f, 4) == "move 55.0 -547.0 22.9 direct");
 }
 
-// MEDIUM 1 (Opus review): the members sent by the party's own move are on the hold list too; the hold lasts past the row's
-// end and is lifted once the lead has crossed the next drop (or given way to the next row's own launch walk).
-static void TestLbrsPartyMoveHoldCarriesUntilNextDropCrossed()
+// Rows 103-107 of Lower Blackrock Spire WITH launch row 105: after drop 104 the hold carries through launch row 105
+// (whose own move gives follow); one follower late at 105 while the lead has landed on 106 is still held for his crossing,
+// those landed on 106 stay until the row ends, and the end of 106 frees everybody.
+static void TestLbrsRows103To107HoldAndLateFollowerCrossing()
 {
     DungeonPlan plan;
     plan.name = "lbrs";
     plan.steps = {Step(PlanStepKind::Move, 54.0f, -546.4f, 29.82f),
         Step(PlanStepKind::MoveDirect, 55.0f, -547.0f, 22.9f),
-        Step(PlanStepKind::MoveDirect, 56.0f, -548.0f, 18.0f), Step(PlanStepKind::Rest)};
-    Facts f = LbrsFloors(54.0f, -546.4f, 29.82f);
-    f.pointFloorZ = [](float x, float, float z) { return x >= 55.5f ? 18.0f : (z < 26.0f ? 22.9f : 29.82f); };
+        Step(PlanStepKind::Move, 61.3f, -533.0f, 22.9f),
+        Step(PlanStepKind::MoveDirect, 62.3f, -534.0f, 18.0f),
+        Step(PlanStepKind::Move, 63.0f, -535.0f, 18.0f)};
+    Facts f = Party(0);
+    f.pointFloorZ = [](float, float, float z) { return z < 20.0f ? 18.0f : (z < 26.0f ? 22.9f : 29.82f); };
+    f.leadX = 54.0f;
+    f.leadY = -546.4f;
+    f.leadZ = 29.82f;
     Run r = Start(&plan, 0);
     for (int i = 0; i < 8 && r.step == 0; ++i)
         CHECK(Tick(r, f).empty());
@@ -42251,7 +42257,6 @@ static void TestLbrsPartyMoveHoldCarriesUntilNextDropCrossed()
         MemberAt("Vypri", 54.0f, -546.0f, 29.82f, 0.4f), MemberAt("Vymag", 54.1f, -546.3f, 29.82f, 0.3f)};
     f.maxMemberYd = 0.4f;
     CHECK(Tick(r, f) == "move 55.0 -547.0 22.9 direct");
-    CHECK(r.step == 1);
     CHECK(r.hopStayWho.count("Vypri") == 1 && r.hopStayWho.count("Vymag") == 1); // party move members too
     f.leadX = 55.0f;
     f.leadY = -547.0f;
@@ -42259,16 +42264,63 @@ static void TestLbrsPartyMoveHoldCarriesUntilNextDropCrossed()
     f.members = {MemberAt("Tanky", 55.0f, -547.0f, 22.9f, 0.0f),
         MemberAt("Vypri", 55.0f, -547.0f, 22.9f, 0.0f), MemberAt("Vymag", 55.0f, -547.0f, 22.9f, 0.0f)};
     f.maxMemberYd = 0.0f;
-    Tick(r, f); // drop 1 is done; the next row is a drop too: the hold must not be lifted yet
-    CHECK(r.step == 2 && r.state == State::Running);
-    CHECK(r.hopStayWho.count("Vypri") == 1 && r.hopStayLift.empty());
-    // The lead has crossed the next drop: now the hold is lifted.
-    f.leadX = 56.0f;
-    f.leadY = -548.0f;
+    Tick(r, f); // drop 104 done; row 105 is the launch row of marked drop 106: the hold carries
+    CHECK(r.step == 2 && r.hopHoldCarry && r.hopStayWho.count("Vypri") == 1 && r.hopStayLift.empty());
+    std::string const launch = Tick(r, f); // row 105's own move gives the party follow and ends the hold
+    CHECK(launch == "move 61.3 -533.0 22.9");
+    CHECK(r.hopStayWho.empty() && r.hopStayLift.count("Vypri") == 1);
+    r.hopStayLift.clear(); // the host lifted it after that tick
+    f.leadX = 61.3f;
+    f.leadY = -533.0f;
+    f.leadZ = 22.9f;
+    f.members = {MemberAt("Tanky", 61.3f, -533.0f, 22.9f, 0.0f),
+        MemberAt("Vypri", 61.3f, -533.0f, 22.9f, 0.0f), MemberAt("Vymag", 61.3f, -533.0f, 22.9f, 0.0f)};
+    Tick(r, f); // launch 105 reached: row 106 starts
+    CHECK(r.step == 3);
+    CHECK(Tick(r, f) == "move 62.3 -534.0 18.0 direct");
+    CHECK(r.hopStayWho.count("Vypri") == 1 && r.hopStayWho.count("Vymag") == 1);
+    // The lead lands on 106 while Vymag is late on the launch above: Vypri landed stays held until the row ends.
+    f.leadX = 62.3f;
+    f.leadY = -534.0f;
     f.leadZ = 18.0f;
-    f.members = {MemberAt("Tanky", 56.0f, -548.0f, 18.0f, 0.0f)};
+    f.members = {MemberAt("Tanky", 62.3f, -534.0f, 18.0f, 0.0f),
+        MemberAt("Vypri", 62.3f, -534.0f, 18.0f, 0.0f), MemberAt("Vymag", 61.3f, -533.0f, 22.9f, 9.6f)};
+    f.maxMemberYd = 9.6f;
     Tick(r, f);
-    CHECK(r.hopStayLift.count("Vypri") == 1 && r.hopStayLift.count("Vymag") == 1);
+    CHECK(r.step == 3 && r.hopStayWho.count("Vypri") == 1 && r.hopStayWho.count("Vymag") == 1 && r.hopStayLift.empty());
+    // Vymag crosses: the row ends, and everybody held is freed.
+    f.members[2] = MemberAt("Vymag", 62.3f, -534.0f, 18.0f, 0.0f);
+    f.maxMemberYd = 0.0f;
+    Tick(r, f);
+    CHECK(r.step == 4 && r.hopStayWho.empty() && r.hopStayLift.count("Vypri") == 1 && r.hopStayLift.count("Vymag") == 1);
+}
+
+// MEDIUM 2/3: Uldaman leg 5 seq 2-4 shape: a plain direct row going up (3.2 yd) holds nobody, then the move to the same
+// point and a pull find the party following as dev did.
+static void TestUldamanUpDirectRowDoesNotHoldFollowers()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0.0f, 1.0f, 5.0f), Step(PlanStepKind::MoveDirect, 3.0f, 1.0f, 8.2f),
+        Step(PlanStepKind::Move, 3.0f, 1.0f, 8.2f), Step(PlanStepKind::Rest)};
+    Facts f = Party(0);
+    f.leadX = 0.0f;
+    f.leadY = 1.0f;
+    f.leadZ = 5.0f;
+    Run r = Start(&plan, 0);
+    for (int i = 0; i < 8 && r.step == 0; ++i)
+        CHECK(Tick(r, f).empty());
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 0.0f, 1.0f, 5.0f, 0.0f), MemberAt("Vypri", 0.2f, 1.0f, 5.0f, 0.2f)};
+    f.maxMemberYd = 0.2f;
+    CHECK(Tick(r, f) == "move 3.0 1.0 8.2 direct");
+    CHECK(r.hopStayWho.empty());
+    f.leadX = 3.0f;
+    f.leadY = 1.0f;
+    f.leadZ = 8.2f;
+    f.members = {MemberAt("Tanky", 3.0f, 1.0f, 8.2f, 0.0f), MemberAt("Vypri", 3.0f, 1.0f, 8.2f, 0.0f)};
+    Tick(r, f);
+    CHECK(r.step == 2 && r.hopStayWho.empty() && r.hopStayLift.empty());
 }
 
 // LEAD fix: the carry is decided when the row ends. The LAST drop followed by an ordinary move lifts the hold at the row's end.
@@ -123357,7 +123409,8 @@ int main()
     TestLbrsLaunchWalkTimeoutPausesNamingHimAndReason();
     TestLbrsSequentialLaunchWalkAndClockRestarts();
     TestLbrsDropOverThreeGathersAtLaunch();
-    TestLbrsPartyMoveHoldCarriesUntilNextDropCrossed();
+    TestLbrsRows103To107HoldAndLateFollowerCrossing();
+    TestUldamanUpDirectRowDoesNotHoldFollowers();
     TestLbrsLastDropFollowedByMoveLiftsAtRowEnd();
     TestShortExactHopFollowedByMoveLiftsAtRowEnd();
     TestLbrsSkipWhileCarriedLiftsHold();
