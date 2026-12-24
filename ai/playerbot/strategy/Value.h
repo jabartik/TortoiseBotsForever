@@ -10,13 +10,30 @@
 #include "NamedObjectContext.h"
 #include "ValueMacros.h"
 #include "ValueRefreshPolicy.h"
+#include "ValueLookup.h"
 
 namespace ai
 {
+    template<class T> class Value;
+
     class UntypedValue : public AiNamedObject
     {
     public:
         UntypedValue(PlayerbotAI* ai, std::string name) : AiNamedObject(ai, name) {}
+        // Set by CalculatedValue and ManualSetValue: GetValue<T> then knows the exact Value<T> subobject and can skip
+        // the cross-cast for the matching T. A value that never registered one (the slice's inert stand-ins) still
+        // goes through dynamic_cast, so the answer is the same.
+        template<class T> void SetValueObject(Value<T>* object)
+        {
+            valueTypeTag = ValueTypeTag<T>();
+            valueObject = object;
+        }
+        template<class T> Value<T>* AsValue()
+        {
+            if (valueTypeTag == ValueTypeTag<T>() && valueObject)
+                return static_cast<Value<T>*>(valueObject);
+            return dynamic_cast<Value<T>*>(this);
+        }
         virtual void Update() {}  //Nonfunctional see AiObjectContext::Update() to enable.
         virtual void Reset() {}
         virtual std::string Format() { return "?"; }
@@ -34,6 +51,10 @@ namespace ai
         virtual std::string GetHelpDescription() { return "This is a value."; }
         virtual std::vector<std::string> GetUsedValues() { return {}; }
 #endif
+
+    private:
+        void const* valueTypeTag = nullptr;
+        void* valueObject = nullptr;
     };
 
     template<class T>
@@ -60,6 +81,7 @@ namespace ai
             checkInterval(checkInterval), value{}
         {
             lastCheckTime = 0;
+            this->template SetValueObject<T>(static_cast<Value<T>*>(this));
         }
         virtual ~CalculatedValue() {}
 
@@ -373,7 +395,10 @@ namespace ai
     {
     public:
         ManualSetValue(PlayerbotAI* ai, T defaultValue, std::string name = "value") :
-            UntypedValue(ai, name), value(defaultValue), defaultValue(defaultValue) {}
+            UntypedValue(ai, name), value(defaultValue), defaultValue(defaultValue)
+        {
+            this->template SetValueObject<T>(static_cast<Value<T>*>(this));
+        }
         virtual ~ManualSetValue() {}
 
     public:

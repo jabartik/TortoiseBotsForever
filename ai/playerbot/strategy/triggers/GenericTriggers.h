@@ -812,7 +812,19 @@ namespace ai
     {
     public:
         ValueTrigger(PlayerbotAI* ai, std::string name = "val", int checkInterval = 1) : Trigger(ai, name, checkInterval), Qualified() {}
-        virtual bool IsActive() override { name = getQualifier();  return AI_VALUE(bool, getQualifier()); }
+        // The event names the value that fired, so copy the qualifier into the trigger's own name once when the
+        // context qualifies the trigger instead of building two temporary strings on every check.
+        virtual void Qualify(const std::string& qualifier) override
+        {
+            Qualified::Qualify(qualifier);
+            name = this->qualifier;
+        }
+        virtual void Qualify(int32 qualifier) override
+        {
+            Qualified::Qualify(qualifier);
+            name = this->qualifier;
+        }
+        virtual bool IsActive() override { return AI_VALUE(bool, qualifier); }
     };
 
     // `val` for a travel request row: while a trip runs the request would be refused, so the need is not read
@@ -823,9 +835,8 @@ namespace ai
         TravelRequestTrigger(PlayerbotAI* ai) : ValueTrigger(ai, "travel request") {}
         virtual bool IsActive() override
         {
-            name = getQualifier();
             return ai::TravelRequestWanted([&] { return AI_VALUE(bool, "travel target active"); },
-                [&] { return AI_VALUE(bool, getQualifier()); });
+                [&] { return AI_VALUE(bool, qualifier); });
         }
     };
 

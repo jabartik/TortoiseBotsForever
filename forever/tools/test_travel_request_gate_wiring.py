@@ -50,11 +50,17 @@ class TravelRequestGateWiring(unittest.TestCase):
 
     def test_trigger_reads_the_trip_first_and_is_registered(self):
         triggers = without_comments(read("ai/playerbot/strategy/triggers/GenericTriggers.h"))
+        value = triggers[triggers.index("class ValueTrigger"):]
+        value = value[:value.index("};")]
+        self.assertIn("name = this->qualifier;", value, "the event must carry the value's name, as `val` does")
+        self.assertIn("AI_VALUE(bool, qualifier)", value, "a check must read the stored qualifier without a copy")
+        self.assertNotIn("getQualifier()", value)
         body = triggers[triggers.index("class TravelRequestTrigger"):]
         body = body[:body.index("};")]
-        self.assertIn("name = getQualifier();", body, "the event must carry the value's name, as `val` does")
         self.assertIn("TravelRequestWanted(", body)
-        self.assertLess(body.index('"travel target active"'), body.index("getQualifier()); }"))
+        self.assertIn("AI_VALUE(bool, qualifier)", body)
+        self.assertNotIn("getQualifier()", body)
+        self.assertLess(body.index('"travel target active"'), body.index("AI_VALUE(bool, qualifier"))
         for path in ("ai/playerbot/strategy/triggers/TriggerContext.h", "forever/src/slice/SliceAiObjectContext.cpp"):
             self.assertRegex(read(path), r'creators\["travel request"\] = .*new TravelRequestTrigger\(ai\)', path)
 

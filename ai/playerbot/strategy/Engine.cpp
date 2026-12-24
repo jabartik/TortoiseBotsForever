@@ -449,7 +449,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
             ActionNode* actionNode = queue.Pop();
             // The candidate is the unit the timing names: its construction, usefulness check, multipliers,
             // prerequisites and possibility check all run under it, not under the action the loop ran
-            // before. The name is only built while the guard records (ActionNode::getName returns a copy).
+            // before.
             if (TortoiseBots::perfguard::Recording())
                 TortoiseBots::perfguard::Work("engine", "check", actionNode->getName().c_str(),
                     queue.Size(), triggerCheckCount);
@@ -905,6 +905,10 @@ bool Engine::MultiplyAndPush(NextAction** actions, float forceRelevance, bool sk
 bool Engine::MultiplyAndPush(const std::vector<NextAction>& actions, float forceRelevance,
                              bool skipPrerequisites, const Event& event, const char* pushType, Trigger* source)
 {
+    // Most strategies have no default actions: no array for nothing.
+    if (actions.empty())
+        return false;
+
     NextAction** compatibleActions = new NextAction*[actions.size() + 1];
     size_t index = 0;
     for (const NextAction& action : actions)

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <unordered_map>
 #include <cstdarg>
 #include <string>
 #include <iosfwd>
@@ -264,16 +263,16 @@ namespace ai
         NamedObjectContext(bool shared = false, bool supportsSiblings = false) :
             NamedObjectFactory<T>(), shared(shared), supportsSiblings(supportsSiblings) {}
 
-        // By const reference with a single map lookup on the hit path: this runs once per context for every
+        // By string_view with a single map lookup on the hit path: this runs once per context for every
         // by-name lookup of every bot turn, so a by-value std::string and three map walks per call add up.
-        T* Create(const std::string& name, PlayerbotAI* ai)
+        T* Create(std::string_view name, PlayerbotAI* ai)
         {
             auto it = created.find(name);
             if (it != created.end())
                 return it->second;
 
             T* object = NamedObjectFactory<T>::Create(name, ai);
-            created[name] = object;
+            created.emplace(std::string(name), object);
             return object;
         }
 
@@ -293,7 +292,7 @@ namespace ai
             created.clear();
         }
 
-        void Erase(const std::string& name)
+        void Erase(std::string_view name)
         {
             auto it = created.find(name);
             if (it != created.end())
@@ -324,7 +323,7 @@ namespace ai
         bool IsShared() { return shared; }
         bool IsSupportsSiblings() { return supportsSiblings; }
 
-        bool IsCreated(const std::string& name) { return created.find(name) != created.end(); }
+        bool IsCreated(std::string_view name) { return created.find(name) != created.end(); }
 
         std::set<std::string> GetCreated()
         {
@@ -335,7 +334,8 @@ namespace ai
         }
 
     protected:
-        std::map<std::string, T*> created;
+        // std::less<> lets every lookup take a string_view without building a key string.
+        std::map<std::string, T*, std::less<>> created;
         bool shared;
         bool supportsSiblings;
     };
@@ -362,11 +362,11 @@ namespace ai
         }
 
         // The first context that knows the name wins, as before. The answer is remembered by name, so a bot's turn
-        // does one hash lookup instead of one ordered-map walk per context for each AI_VALUE / trigger / action.
+        // does one lookup instead of one ordered-map walk per context for each AI_VALUE / trigger / action.
         // The result is the same object: the contexts before the winner have cached their miss (a null entry in
         // `created`) and keep answering null until Erase, which drops the remembered answer too. Objects of a shared
         // context are never remembered: another bot's Erase may delete them without passing through this list.
-        T* GetObject(const std::string& name, PlayerbotAI* ai)
+        T* GetObject(std::string_view name, PlayerbotAI* ai)
         {
             auto const hit = lookupCache.find(name);
             if (hit != lookupCache.end())
@@ -377,7 +377,7 @@ namespace ai
                 if (object)
                 {
                     if (!(*i)->IsShared())
-                        lookupCache.emplace(name, object);
+                        lookupCache.emplace(std::string(name), object);
                     return object;
                 }
             }
@@ -430,7 +430,7 @@ namespace ai
             }
         }
 
-        bool IsCreated(const std::string& name) const
+        bool IsCreated(std::string_view name) const
         {
             for (typename std::list<NamedObjectContext<T>*>::const_iterator i = contexts.begin(); i != contexts.end(); i++)
             {
@@ -454,9 +454,11 @@ namespace ai
             return result;
         }
 
-        void Erase(const std::string& name)
+        void Erase(std::string_view name)
         {
-            lookupCache.erase(name);
+            auto const cached = lookupCache.find(name);
+            if (cached != lookupCache.end())
+                lookupCache.erase(cached);
             for (typename std::list<NamedObjectContext<T>*>::iterator i = contexts.begin(); i != contexts.end(); i++)
             {
                 (*i)->Erase(name);
@@ -466,7 +468,8 @@ namespace ai
     private:
         std::list<NamedObjectContext<T>*> contexts;
         // GetObject's remembered answers (non-shared contexts only); see GetObject.
-        std::unordered_map<std::string, T*> lookupCache;
+        // std::less<> lets a lookup take the caller's string_view without building a key string.
+        std::map<std::string, T*, std::less<>> lookupCache;
     };
 
     template <class T>
