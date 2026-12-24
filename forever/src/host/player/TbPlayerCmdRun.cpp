@@ -330,8 +330,8 @@ bool WantsGuide(Player* player, std::vector<std::string> const& words, bool ownB
     // His last run on this lead was his guide: a plain start is that run again (the guide's end line says to type it).
     run::RunRec const* const last = lead.IsEmpty() ? nullptr : run::Find(lead);
     bool const again = last && last->pl.guide && last->commander == player->GetGUID();
-    return run::guide::Wanted(run::PlayerTankGuideOn(), leads, ownBinding && !again, NamesSelfAsTank(words, player->GetName()),
-        namesOther, botCanTank, slice::hybrid::CanLeadRun(unsigned(player->GetClass())), again || PlayerbotAI::IsTank(player));
+    return run::guide::Wanted(run::PlayerTankGuideOn(), leads, ownBinding, NamesSelfAsTank(words, player->GetName()) || again,
+        namesOther, botCanTank, slice::hybrid::CanLeadRun(unsigned(player->GetClass())), PlayerbotAI::IsTank(player));
 }
 
 // With the guide on, someone whose class can tank is not told that a player cannot: he is told how to.

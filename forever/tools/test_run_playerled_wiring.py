@@ -62,8 +62,8 @@ class PlayerTankGuide(unittest.TestCase):
         cmd = (ROOT / "forever/src/host/player/TbPlayerCmdRun.cpp").read_text()
         wants = func(cmd, "bool WantsGuide(")
         self.assertIn("last && last->pl.guide && last->commander == player->GetGUID()", wants)
-        self.assertIn("ownBinding && !again", wants)
-        self.assertIn("again || PlayerbotAI::IsTank(player)", wants)
+        # ... also with a bot warrior back in the party and leading the binding: `again` counts as naming himself.
+        self.assertIn("NamesSelfAsTank(words, player->GetName()) || again, namesOther", " ".join(wants.split()))
 
     def test_with_the_key_on_a_tank_class_is_never_told_a_player_cannot_tank(self):
         cmd = (ROOT / "forever/src/host/player/TbPlayerCmdRun.cpp").read_text()
