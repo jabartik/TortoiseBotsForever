@@ -160,7 +160,8 @@
       const events = (frame && frame.events) || [];
       const run = (frame && frame.run) || null;
       const fight = (frame && frame.fight) || null;
-      if (lastAt && nowMs - lastAt > GAP_MS) missed(lastAt, nowMs);
+      const afterGap = !!lastAt && nowMs - lastAt > GAP_MS;
+      if (afterGap) missed(lastAt, nowMs);
       else gap = null;
       lastAt = nowMs;
 
@@ -171,7 +172,9 @@
       for (const u of party) {
         const was = prev.get(String(u.id));
         if (was && !was.dead && u.dead) {
-          add("death", nowMs, posOf(u), clean(u.name, 48) + " died", "").unit = String(u.id);
+          const m = add("death", nowMs, posOf(u), clean(u.name, 48) + " died", "");
+          m.unit = String(u.id);
+          m.noticed = afterGap; // the time is when the page saw it, not when it happened
         }
       }
       // The killer's name arrives as a combat event, a report before or after the death itself. The feed repeats old
@@ -201,7 +204,7 @@
         return was && !was.dead;
       })))) {
         wiped = true;
-        add("wipe", nowMs, anchor(party), "Wipe" + (fight && fight.name ? ": " + fight.name : ""), run ? run.note : "");
+        add("wipe", nowMs, anchor(party), "Wipe" + (fight && fight.name ? ": " + fight.name : ""), run ? run.note : "").noticed = afterGap;
       } else if (wiped && anyAlive && fState !== "wipe") {
         wiped = false;
       }
@@ -307,7 +310,7 @@
     const marksBox = make("section", "v3d-panel v3d-marks-panel", column);
     const facts = popover ? make("div", "v3d-facts", popover) : null;
     runBox.hidden = marksBox.hidden = true;
-    let runSig = "", marksSig = "", factsSig = "", openMark = 0, last = null;
+    let runSig = "", marksSig = "", factsSig = "", openMark = 0, openRow = null, last = null;
 
     function renderRun(run, notes) {
       const r = runLines(run);
@@ -335,14 +338,18 @@
       marksSig = sig;
       marksBox.hidden = !marks.length;
       marksBox.replaceChildren();
+      openRow = null;
       if (!marks.length) return;
       const head = make("div", "v3d-panel-head", marksBox);
       line(head, "v3d-panel-title", "Marks");
       line(head, "v3d-run-next", String(marks.length));
       for (const m of marks) {
         const row = make("div", "v3d-mark is-" + m.kind, marksBox);
-        line(row, "", clock(m.at) + " · " + m.title);
-        if (m.id === openMark) line(row, "v3d-run-reason", MARK_KINDS[m.kind] + ": " + (m.reason || "no reason reported"));
+        line(row, "", (m.noticed ? "noticed at " : "") + clock(m.at) + " · " + m.title);
+        if (m.id === openMark) {
+          line(row, "v3d-run-reason", MARK_KINDS[m.kind] + ": " + (m.reason || "no reason reported"));
+          openRow = row;
+        }
         row.addEventListener("click", () => open(openMark === m.id ? 0 : m.id));
       }
     }
@@ -364,6 +371,11 @@
       openMark = id;
       if (!last) return;
       renderMarks(last.marks, last.version);
+      // The list scrolls on its own: bring the opened row into it, without moving the column.
+      if (openRow && openRow.offsetParent) {
+        const top = openRow.offsetTop - marksBox.offsetTop;
+        if (top < marksBox.scrollTop || top + openRow.offsetHeight > marksBox.scrollTop + marksBox.clientHeight) marksBox.scrollTop = top - 4;
+      }
       if (handlers && handlers.onMark) handlers.onMark(id);
     }
 

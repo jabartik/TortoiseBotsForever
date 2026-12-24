@@ -174,6 +174,7 @@ scene.background = new THREE.Color(0x070913);
 scene.fog = new THREE.Fog(0x070913, 38, 108);
 
 const hudScene = new THREE.Scene();
+const deathMarks = new Map(); // unit id -> where its newest death mark stands
 const hudUnitsGroup = new THREE.Group();
 const hudFctGroup = new THREE.Group();
 hudScene.add(hudUnitsGroup, hudFctGroup);
@@ -3578,7 +3579,7 @@ function updateRings(now) {
     } else {
       rec.icon.visible = !!(m.cast && !m.dead && (m.rank === "boss" || m.rank === "elite"));
       rec.label.visible = m.id === state.hover && !!m.dead;
-      rec.skull.visible = !!m.dead;
+      rec.skull.visible = !!m.dead && !underDeathMark(m);
       if (rec.roleSprite) {
         const camD = camera.position.distanceTo(rec.group.position);
         rec.roleSprite.visible = !m.dead && (m.kind === "agent" || m.kind === "party") && (m.role_kind === "tank" || m.role_kind === "heal") && camD < 40;
@@ -4354,7 +4355,7 @@ function makeMarker(m) {
   let roleSprite = null;
   if (isParty && m.role_kind) {
     roleSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: roleGlyphTex(m.role_kind), transparent: true, depthTest: false, toneMapped: false }));
-    roleSprite.renderOrder = 8;
+    roleSprite.renderOrder = 6.3;
     hudGroup.add(roleSprite);
   }
 
@@ -4385,7 +4386,7 @@ function makeMarker(m) {
   const skull = new THREE.Sprite(new THREE.SpriteMaterial({ map: skullMap(), transparent: true, depthTest: false, toneMapped: false }));
   skull.scale.set(0.85, 0.85, 1);
   skull.position.set(0, 1.15 * scale, 0);
-  skull.renderOrder = 10;
+  skull.renderOrder = 6.4; // under the marks and the name plates
   skull.visible = false;
   group.add(fig, occGroup);
   hudGroup.add(icon, label, skull, plateSprite);
@@ -4616,7 +4617,7 @@ function updateMarkers(units, dt) {
       rec.tombMat.opacity = tombAlpha;
       rec.tomb.scale.setScalar(0.82 + 0.18 * tombAlpha);
     }
-    rec.skull.visible = !!(m.dead && rec.fallT > 0.45 && !rec.hidden);
+    rec.skull.visible = !!(m.dead && rec.fallT > 0.45 && !rec.hidden && !underDeathMark(m));
     rec.skull.position.set(0, 0.95 * (rec.scale || 1), 0);
 
     rec.fig.rotation.y = rec.smoothFacing;
@@ -6931,12 +6932,15 @@ function unitAt(e) {
 }
 
 function pickUnit(e) {
-  // A mark is drawn over everything, so it takes the first click; with it open, the next one reaches the unit under it.
-  const mark = markAt(e);
-  if (mark && debugPanels.openId() !== mark) {
+  // A mark is drawn over the unit, so it takes the first click. Marks that lie on each other open one by one, newest
+  // first; after the last one the next click reaches the unit under them and closes the mark, so the one after starts over.
+  const hits = marksAt(e);
+  const mark = hits[hits.indexOf(debugPanels.openId()) + 1];
+  if (mark) {
     debugPanels.open(mark);
     return;
   }
+  if (hits.includes(debugPanels.openId())) debugPanels.open(0);
   const id = unitAt(e);
   if (id) {
     selectUnit(id);
@@ -7020,8 +7024,9 @@ const MARK_LOOK = {
   death: ["\u2620", "#f87171"], wipe: ["W", "#ef4444"], pause: ["II", "#f5b041"],
   stall: ["?", "#f5b041"], switch: ["!", "#fb7185"], late: ["+", "#c084fc"],
 };
+// In the label pass: over a unit's skull and role badges (a click there opens the mark), under the name plates.
 const markGroup = new THREE.Group();
-lineGroup.add(markGroup);
+hudScene.add(markGroup);
 const markTextures = new Map();
 let markSpriteSig = "";
 
@@ -7050,6 +7055,12 @@ function markTexture(kind) {
   return tex;
 }
 
+// A death mark shows the same skull, so the unit's own badge would only cover it.
+function underDeathMark(m) {
+  const at = deathMarks.get(m.id);
+  return !!at && Math.hypot(m.x - at.x, m.z - at.z) < 3;
+}
+
 function syncMarkSprites() {
   const open = debugPanels.openId();
   const sig = watcher.version() + ":" + open;
@@ -7059,35 +7070,37 @@ function syncMarkSprites() {
     markGroup.remove(sp);
     sp.material.dispose();
   }
+  deathMarks.clear();
   for (const m of watcher.marks()) {
     if (!MARK_LOOK[m.kind]) continue; // a hole in the feed has no place on the map
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({
       map: markTexture(m.kind), transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
     }));
     const p = Core.worldPos(m.x, m.y, m.z);
+    if (m.kind === "death" && !deathMarks.has(m.unit)) deathMarks.set(m.unit, p);
     sp.position.set(p.x, p.y + 2.6, p.z);
     const size = m.id === open ? 1.8 : 1.1;
     sp.scale.set(size, size, 1);
-    sp.renderOrder = 13;
+    sp.renderOrder = m.id === open ? 6.6 : 6.5;
     sp.userData.mark = m.id;
     markGroup.add(sp);
   }
   invalidate();
 }
 
-// The mark under the pointer, or 0.
-function markAt(e) {
+// The marks under the pointer, in the list's order (newest first): a second click a few pixels off keeps the order.
+function marksAt(e) {
   const rect = canvasRect;
   const x = e.clientX - rect.left, y = e.clientY - rect.top;
-  let best = 0, bestD = 16;
+  const hits = [];
   camera.updateMatrixWorld();
   for (const sp of markGroup.children) {
     camScratchUnitProj.copy(sp.position).project(camera);
     if (camScratchUnitProj.z < -1 || camScratchUnitProj.z > 1) continue;
     const d = Math.hypot((camScratchUnitProj.x * 0.5 + 0.5) * rect.width - x, (-camScratchUnitProj.y * 0.5 + 0.5) * rect.height - y);
-    if (d < bestD) { bestD = d; best = sp.userData.mark; }
+    if (d < 16) hits.push(sp.userData.mark);
   }
-  return best;
+  return hits;
 }
 
 function updateStatusPill() {
