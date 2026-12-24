@@ -19307,12 +19307,16 @@ inline bool DirectMemberAcross(const MemberFact& m, const ExactHopLanding& hop, 
 {
     if (m.offPlanMap || m.otherCopy || m.held || m.frozen)
         return true;
-    // A steep crossing (start and landing floors more than kLaunchSideDzYd apart) is judged by floor height: a member down
-    // on the landing's floor is across whatever the plane distance; one still on a floor above the landing is not. A short
-    // crossing keeps the plane distance. A follower 2.5 yd straight below on a separate floor reads as across until the
-    // hold is armed: no floor is that low, and before #1265 nothing checked a plain crossing at all.
+    // A steep crossing (start and landing floors more than kLaunchSideDzYd apart) is judged by floor height: a member
+    // nearer the landing's height than the start's (a tie is still at the start) and within kCrossedFellBelowYd of the
+    // landing's floor is across whatever the plane distance; one still on the start's side is not. A short crossing keeps
+    // the plane distance. A follower 2.5 yd straight below on a separate floor reads as across until the hold is armed:
+    // no floor is that low, and before #1265 nothing checked a plain crossing at all.
     if (hop.groundValid && std::fabs(from.z - hop.groundZ) > kLaunchSideDzYd)
-        return !m.airborne && std::fabs(m.z - hop.groundZ) <= kCrossedFellBelowYd;
+    {
+        float const toLandingZ = std::fabs(m.z - hop.groundZ);
+        return !m.airborne && toLandingZ <= kCrossedFellBelowYd && toLandingZ < std::fabs(m.z - from.z);
+    }
     return !m.airborne && std::fabs(m.z - hop.groundZ) <= kCrossedFellBelowYd &&
         ai::PlanDistance(m.x, m.y, 0.0f, hop.x, hop.y, 0.0f) <= ai::PlanDistance(m.x, m.y, 0.0f, from.x, from.y, 0.0f);
 }

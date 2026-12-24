@@ -1048,6 +1048,21 @@ static void TestDirectMemberAcrossSteepByHeight()
     hopUp.groundZ = 12.2f;
     CHECK(DR::DirectMemberAcross(HopMember("Down", 0.0f, 1, 5.0f, 3.0f), hopUp, fromUp) == false);
     CHECK(DR::DirectMemberAcross(HopMember("Up", 1.8f, 1, 12.2f, 1.8f), hopUp, fromUp));
+    // A height difference just over 3 yd: a member still beside the start must not read as near the landing height.
+    // Uldaman leg 5 seq 2 climbs 3.2 yd; he stands 0.25 yd above the start, 2.95 yd below the landing: not across.
+    ai::DungeonPlan const climb = PlainDropPlan(0.0f, 3.2f);
+    ai::PlanStep const& fromClimb = climb.steps[0];
+    DR::ExactHopLanding hopClimb;
+    hopClimb.x = 3.0f; hopClimb.y = 1.0f; hopClimb.z = 3.2f; hopClimb.groundZ = 3.2f; hopClimb.groundValid = true;
+    CHECK(!DR::DirectMemberAcross(HopMember("Beside", 0.5f, 1, 0.25f, 0.5f), hopClimb, fromClimb));
+    CHECK(DR::DirectMemberAcross(HopMember("Landed", 1.8f, 1, 3.0f, 1.8f), hopClimb, fromClimb));
+    // Mirror: a 3.2 yd drop, a member 0.25 yd below the start is not across; one 0.2 yd above the landing is.
+    ai::DungeonPlan const drop32 = PlainDropPlan(0.0f, -3.2f);
+    ai::PlanStep const& fromDrop32 = drop32.steps[0];
+    DR::ExactHopLanding hopDrop32;
+    hopDrop32.x = 3.0f; hopDrop32.y = 1.0f; hopDrop32.z = -3.2f; hopDrop32.groundZ = -3.2f; hopDrop32.groundValid = true;
+    CHECK(!DR::DirectMemberAcross(HopMember("Beside", 0.5f, 1, -0.25f, 0.5f), hopDrop32, fromDrop32));
+    CHECK(DR::DirectMemberAcross(HopMember("Landed", 1.8f, 1, -3.0f, 1.8f), hopDrop32, fromDrop32));
     ai::DungeonPlan const flat = PlainDropPlan(5.0f, 2.0f);
     ai::PlanStep const& fromFlat = flat.steps[0];
     DR::ExactHopLanding hopFlat = hop;
