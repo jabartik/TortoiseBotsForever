@@ -125,8 +125,8 @@ bool FollowAction::Execute(Event& event)
             WorldPosition loc = formation->GetLocation();
             if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
             {
-                // #1265: a slot the station refused (an idle enemy would wake at it) is no follow spot either: behind the leader
-                // (angle pi; 0 is in front of him, toward the next pack) at the ordinary follow distance.
+                // #1265: a slot the station refused (an idle enemy would wake at it) is no follow spot either: in a bot-led run
+                // behind the leader (angle pi; 0 is in front of him, toward the next pack) at the ordinary follow distance.
                 FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
                 if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())
                 {
