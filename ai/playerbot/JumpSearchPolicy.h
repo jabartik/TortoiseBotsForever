@@ -160,26 +160,31 @@ namespace ai
     {
         bool armed = false;
         std::uint32_t sinceMs = 0;
+        bool fighting = false; // the bot was in combat when the order was kept
 
         // After an order's search. `noTime`: it found nothing and came short (JumpSearchMeter::Short); else it is done.
         // `retry`: the kept order's own next try, which keeps the first time.
-        void After(bool noTime, bool retry, std::uint32_t nowMs)
+        void After(bool noTime, bool retry, std::uint32_t nowMs, bool inCombat)
         {
             if (noTime && (!armed || !retry))
+            {
                 sinceMs = nowMs;
+                fighting = inCombat;
+            }
             armed = noTime;
         }
 
-        // A jump asked of the bot: a player's new order drops the kept one; its own retry and the bot's own jumps do not.
+        // An order given to the bot: a player's new order, jump or other, drops the kept one; its own retry and the bot's own jumps do not.
         void Heard(bool order, bool retry)
         {
             if (order && !retry)
                 armed = false;
         }
 
-        bool Due(std::uint32_t nowMs)
+        // A fight begun since the order drops it.
+        bool Due(std::uint32_t nowMs, bool inCombat)
         {
-            armed = armed && nowMs - sinceMs < kJumpOrderKeepMs;
+            armed = armed && nowMs - sinceMs < kJumpOrderKeepMs && (fighting || !inCombat);
             return armed;
         }
     };
