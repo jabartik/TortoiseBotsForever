@@ -654,6 +654,11 @@ public:
             (actionName == "dps assist") ||
             (actionName == "select new target") ||
             (actionName == "follow") ||
+            // A run's `come` and `walk` (its moves, gathers, walk-outs and recalls) are walked by this action; a walk casts nothing
+            // and takes nobody out of stealth.
+            (actionName == "return to stay position") ||
+            // The follow's walk to a formation slot: "follow" steps aside for it, so a veto leaves the bot standing.
+            (actionName == "formation station") ||
             (actionName == "release pull hold") ||
             (actionName == "reach melee") ||
             (actionName == "prowl behind") ||
