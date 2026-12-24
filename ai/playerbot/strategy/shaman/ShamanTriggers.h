@@ -442,6 +442,14 @@ namespace ai
         bool inMovement;
     };
 
+    // Mana Tide while the healers still have mana, in a fight that will last (ManaTideEarly).
+    class ManaTideEarlyTrigger : public Trigger
+    {
+    public:
+        ManaTideEarlyTrigger(PlayerbotAI* ai) : Trigger(ai, "mana tide early") {}
+        bool IsActive() override;
+    };
+
     class WaterTotemTrigger : public Trigger
     {
     public:

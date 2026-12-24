@@ -106,5 +106,30 @@ class UrgentShieldBlockTest(unittest.TestCase):
             self.assertIn(call, body)
 
 
+class EarlyManaTideTest(unittest.TestCase):
+    def test_row_sits_under_the_critical_heals_and_falls_back_to_no_potion(self):
+        text = source("shaman/RestorationShamanStrategy.cpp")
+        rows = block(text, "void RestorationShamanStrategy::InitCombatTriggers")
+        self.assertRegex(rows, r'"mana tide early",\s*NextAction::array\(0, '
+                               r'new NextAction\("mana tide totem early", ACTION_MEDIUM_HEAL \+ 5\), NULL')
+        self.assertNotIn('creators["mana tide totem early"]', text)
+        self.assertRegex(rows, r'"low mana",\s*NextAction::array\(0, new NextAction\("mana tide totem", ACTION_EMERGENCY\)')
+        self.assertRegex(rows, r'"healer low mana",\s*NextAction::array\(0, new NextAction\("mana tide totem", ')
+        walk = block(text, "void RestorationShamanStrategy::InitNonCombatTriggers")
+        self.assertNotIn("mana tide", walk)
+
+    def test_registered(self):
+        context = source("shaman/ShamanAiObjectContext.cpp")
+        self.assertRegex(context, r'creators\["mana tide early"\][^\n]*new ManaTideEarlyTrigger\(ai\)')
+        self.assertRegex(context, r'creators\["mana tide totem early"\][^\n]*new CastManaTideTotemAction\(ai\)')
+
+    def test_trigger_reads_the_fight_and_the_subgroup_healers(self):
+        body = block(source("shaman/ShamanTriggers.cpp"), "bool ManaTideEarlyTrigger::IsActive()")
+        for call in ('HasSpell("mana tide totem")', "IsSpellReady(", "IsInCombat()", "InBattleground()", "IsRaid()",
+                     '"attackers"', "IsBossEntry(", "IsHeal(member)", "SameSubGroup(",
+                     "kManaTideReachYd", "ManaTideEarly("):
+            self.assertIn(call, body)
+
+
 if __name__ == "__main__":
     unittest.main()

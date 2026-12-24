@@ -101,4 +101,27 @@ inline bool ManaTideShouldFire(bool selfLowMana, bool subgroupHealerLowMana, boo
 {
     return selfLowMana || subgroupHealerLowMana || subgroupCasterLowMana;
 }
+
+// Mana Tide early (Forever), beside the low-mana rows above: in a fight that will last (a boss, or two or more enemies)
+// it goes down while there is still mana to work with, when the healers it reaches - the shaman included - average under
+// 60 %. An average, so that no single healer decides it. Its 5 min cooldown is the cast check's. Five-man and open
+// world only: a battleground and a raid keep the low-mana rows.
+constexpr uint8_t kManaTideEarlyPct = 60;
+constexpr float kManaTideReachYd = 30.0f; // the totem's restore radius
+
+struct ManaTideEarlyInput
+{
+    bool inCombat = false;          // never on the walk
+    bool battlegroundOrRaid = false;
+    bool bossFight = false;
+    uint32_t enemies = 0;
+    uint32_t healers = 0;           // living healers with mana the totem reaches, the shaman included
+    uint32_t healerManaSum = 0;     // their mana percentages added up
+};
+
+inline bool ManaTideEarly(ManaTideEarlyInput const& in)
+{
+    return in.inCombat && !in.battlegroundOrRaid && (in.bossFight || in.enemies >= 2) &&
+        in.healers > 0 && in.healerManaSum < in.healers * kManaTideEarlyPct;
+}
 }

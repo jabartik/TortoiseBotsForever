@@ -5,6 +5,8 @@
 #include "ShamanActions.h"
 #include "playerbot/policy/class/ShamanFireGatePolicy.h"
 #include "playerbot/strategy/values/ThreatValues.h"
+#include "playerbot/DungeonPlanMgr.h"
+#include "playerbot/ServerFacade.h"
 
 using namespace ai;
 
@@ -90,6 +92,53 @@ namespace
             ai->GetAiObjectContext()->GetValue<std::string>("manual saved string", TotemOrderKey(1))->Get());
         return stored.empty() || stored == "auto";
     }
+}
+
+bool ManaTideEarlyTrigger::IsActive()
+{
+    if (!ai->HasSpell("mana tide totem"))
+        return false;
+    uint32 const spellId = AI_VALUE2(uint32, "spell id", "mana tide totem");
+    if (!spellId || !sServerFacade.IsSpellReady(bot, spellId))
+        return false;
+
+    ManaTideEarlyInput in;
+    in.inCombat = bot->IsInCombat();
+    Group* const group = bot->GetGroup();
+    in.battlegroundOrRaid = bot->InBattleground() || (bot->GetMap() && bot->GetMap()->IsRaid()) ||
+        (group && group->isRaidGroup());
+    if (!in.inCombat || in.battlegroundOrRaid)
+        return false;
+
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+    {
+        Unit* const enemy = ai->GetUnit(guid);
+        if (!enemy || !enemy->IsAlive())
+            continue;
+        ++in.enemies;
+        Creature const* const creature = enemy->ToCreature();
+        in.bossFight = in.bossFight || (creature && (creature->isWorldBoss() || creature->IsDungeonBoss() ||
+            ai::DungeonPlanSnapshot()->IsBossEntry(creature->GetMapId(), creature->GetEntry())));
+    }
+
+    // The shaman, then the other healers of his own party the totem would reach.
+    in.healers = 1;
+    in.healerManaSum = AI_VALUE2(uint8, "mana", "self target");
+    if (group)
+    {
+        for (Player* member : LiveGroupMembers(group))
+        {
+            if (!member || member == bot || !sServerFacade.IsAlive(member) || !member->IsInWorld() ||
+                !group->SameSubGroup(bot, member) || member->GetMapId() != bot->GetMapId() ||
+                bot->GetDistance(member) > kManaTideReachYd)
+                continue;
+            if (!member->GetMaxPower(POWER_MANA) || !PlayerbotAI::IsHeal(member))
+                continue;
+            ++in.healers;
+            in.healerManaSum += ai->GetManaPercent(*member);
+        }
+    }
+    return ManaTideEarly(in);
 }
 
 bool TankFightTargetTrigger::IsActive()
