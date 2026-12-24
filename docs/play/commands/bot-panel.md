@@ -255,7 +255,7 @@ Writes every AI tick of one bot to the server log for up to 120 seconds (default
 .tb trace status
 ```
 
-The opt-in run recorder (`AiPlayerbot.RunTrace.Enabled`). Schema, files and the scorer: [Run Trace](../../server/run-trace.md).
+The opt-in run recorder (`AiPlayerbot.RunTrace.Enabled`). Up to four traces run at once, each bot in one trace; status lists them all, and a plain stop ends the caller's own trace or the only running one. Schema, files and the scorer: [Run Trace](../../server/run-trace.md).
 
 ## Not on ForeverCore Yet
 

@@ -168,11 +168,9 @@ bool HandleTrace(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         std::string const asked = args.w.size() > 1 ? args.w[1] : std::string();
         if (!asked.empty() && !RunTrace::ValidRunId(asked))
             return Say(handler, "Invalid run id: use 1-64 letters, digits, '.', '_' or '-'.");
-        if (char const* refusal = RunTrace::StopRunIdRefusal(service.RunId(), asked))
-            return Say(handler, std::string("The running trace is ") + service.RunId() + ", not " + asked +
-                "; nothing was stopped.");
+        Player* sender = SenderPlayer(handler);
         std::string message;
-        service.Stop("stop", message);
+        service.Stop(asked, sender ? GuidKeyCompat(sender->GetGUID()) : 0, "stop", message);
         return Say(handler, message);
     }
 

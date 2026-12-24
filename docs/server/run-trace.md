@@ -25,13 +25,15 @@ It is **off by default** (`AiPlayerbot.RunTrace.Enabled = 0`) and costs almost n
 .tb trace status
 ```
 
-`.tb trace` is a GameMaster command and also works from the server console. One run at a time.
+`.tb trace` is a GameMaster command and also works from the server console. Up to four runs trace at once, each bot in at most one trace.
 
 - `party` (the default) follows the group of the sender, or of the party leader you name after `party`. The group must hold at least one bot with an AI. From the console you must name the leader (`party <leader>`).
 - `bot <Name>` follows one bot.
+- A bot belongs to at most one trace. Starting a trace for a bot or party that is already being recorded is refused and names the running trace.
 - A run also ends by itself: size cap reached (`size_cap`), no bots for 10 s (`scope_lost`), config switch or bot AI off (`disabled`; a `start` with either off is refused), server shutdown (`shutdown`).
 - If the starter logs out, the run ends once the group has no bots for 10 s (`scope_lost`).
-- `.tb trace stop <run_id>` stops the run only when it is that run's own trace: another run's id answers `other-run` and nothing is stopped. A plain `.tb trace stop` stops whatever trace runs.
+- `.tb trace stop <run_id>` stops that trace only; an unknown run id is refused and the running trace ids are listed. A plain `.tb trace stop` stops the only running trace, or the caller's own trace; with several running and none matching the caller it refuses and lists them.
+- `.tb trace status` lists every running trace (and one still ending). Server shutdown ends all of them.
 
 `driver=<model>:<effort>:<run>` names what drove the run. It may stand anywhere after the run id, once, and takes 1-96 letters, digits and `. _ - : +`. It is written to the summary as `driver` and shown by the dashboard as self-reported: the server cannot verify it.
 
@@ -147,4 +149,4 @@ Thresholds can be overridden with `--set key=value`.
 - **During a run:** each interval, per scoped bot: member reads, its auras, its attackers, and a by-guid lookup of each hostile on its own map. No world scan, no database access.
 - Lines are built on the world thread; disk writes run on another thread through a queue of at most 8192 lines / 4 MiB. A line that does not fit is dropped and counted.
 - Size: roughly 200 bytes per bot and 150 per hostile per frame, plus action records; five bots in a fight at 500 ms is about 0.3-1 MiB a minute (estimate).
-- The scope is one party; two parties at once need two servers or two runs one after the other.
+- The scope is one party per trace; up to four traces run at once, each bot in at most one trace. Each trace keeps its own queue of at most 8192 lines / 4 MiB, so the total queue memory is at most 16 MiB.

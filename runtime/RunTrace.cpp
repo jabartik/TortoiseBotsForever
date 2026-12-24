@@ -39,6 +39,29 @@ constexpr size_t kQueueBytes = 4u * 1024u * 1024u;
 // the run ends by itself.
 constexpr uint32_t kEmptyScopeMs = 10000;
 
+std::string TraceDirPath()
+{
+    std::string dir = sPlayerbotAIConfig.runTraceDir;
+    if (dir.empty())
+        dir = "traces";
+    std::filesystem::path const p(dir);
+    if (p.is_absolute())
+        return dir;
+    return sPlayerbotAIConfig.logsDirPath() + dir;
+}
+
+std::string JoinIds(std::vector<std::string> const& ids)
+{
+    std::string out;
+    for (std::string const& id : ids)
+    {
+        if (!out.empty())
+            out += ", ";
+        out += id;
+    }
+    return out;
+}
+
 // Reports every action outcome of one bot's engine to the service. Owned by the
 // engine (deleted with it); it carries nothing but the bot's guid, so one that
 // outlives a run only finds the service inactive.
@@ -213,13 +236,19 @@ Unit* SeenHostile(Player* bot, ObjectGuid guid)
 
 } // namespace
 
+RunTraceService::RunTraceService()
+{
+    for (size_t i = 0; i < sessions_.size(); ++i)
+        sessions_[i].Bind(this, i);
+}
+
 RunTraceService& RunTraceService::Instance()
 {
     static RunTraceService service;
     return service;
 }
 
-void RunTraceService::AttachListeners(PlayerbotAI* ai)
+void RunTraceSession::AttachListeners(PlayerbotAI* ai)
 {
     if (!ai || !ai->GetBot())
         return;
@@ -232,7 +261,7 @@ void RunTraceService::AttachListeners(PlayerbotAI* ai)
     }
 }
 
-void RunTraceService::DetachListeners(PlayerbotAI* ai)
+void RunTraceSession::DetachListeners(PlayerbotAI* ai)
 {
     if (!ai)
         return;
@@ -244,7 +273,7 @@ void RunTraceService::DetachListeners(PlayerbotAI* ai)
 // Called from Update(), on the world tick and outside every engine's action
 // loop, so no listener list is being walked. A bot that logged out took its
 // engines (and their listeners) with it.
-void RunTraceService::DetachAllListeners()
+void RunTraceSession::DetachAllListeners()
 {
     detachPending_ = false;
     for (uint64_t guid : attachedGuids_)
@@ -253,18 +282,7 @@ void RunTraceService::DetachAllListeners()
     attachedGuids_.clear();
 }
 
-std::string RunTraceService::DirPath() const
-{
-    std::string dir = sPlayerbotAIConfig.runTraceDir;
-    if (dir.empty())
-        dir = "traces";
-    std::filesystem::path const p(dir);
-    if (p.is_absolute())
-        return dir;
-    return sPlayerbotAIConfig.logsDirPath() + dir;
-}
-
-bool RunTraceService::Start(StartParams const& params, std::string& message)
+bool RunTraceSession::Start(RunTraceStartParams const& params, std::string& message)
 {
     if (char const* refusal = lifecycle_.StartRefusal())
     {
@@ -289,7 +307,7 @@ bool RunTraceService::Start(StartParams const& params, std::string& message)
         return false;
     }
 
-    std::string const dir = DirPath();
+    std::string const dir = TraceDirPath();
     std::filesystem::path const base = std::filesystem::path(dir) / params.runId;
     tracePath_ = base.string() + ".jsonl";
     summaryPath_ = base.string() + ".summary.json";
@@ -298,6 +316,34 @@ bool RunTraceService::Start(StartParams const& params, std::string& message)
     {
         message = "A trace named " + params.runId + " already exists; pick another run id.";
         return false;
+    }
+
+    // Resolve the initial scope before opening or creating any file: a bot
+    // already held by another trace refuses this start, naming that trace.
+    wholeParty_ = params.wholeParty;
+    anchorGuid_ = params.anchorGuid;
+    requesterGuid_ = params.requesterGuid;
+    mayRecord_ = params.mayRecord;
+    std::vector<Player*> initialBots;
+    ResolveBots(initialBots);
+    std::vector<uint64_t> initialScope;
+    initialScope.reserve(initialBots.size());
+    for (Player* bot : initialBots)
+        initialScope.push_back(GuidKeyCompat(bot->GetGUID()));
+    if (owner_)
+    {
+        RunTrace::StartCheck const check = owner_->registry_.CheckStart(initialScope);
+        if (check.status == RunTrace::StartStatus::Full)
+        {
+            message = "Four traces are already active; stop one first: .bot trace stop";
+            return false;
+        }
+        if (check.status == RunTrace::StartStatus::BotBusy)
+        {
+            message = "Cannot start the trace: a bot in its scope is already being recorded by trace " +
+                check.busyRunId + ".";
+            return false;
+        }
     }
 
     Player* anchor = PlayerOfGuidKeyCompat(params.anchorGuid);
@@ -352,6 +398,10 @@ bool RunTraceService::Start(StartParams const& params, std::string& message)
     lifecycle_.Start();
     lastFailure_.clear();
     active_.store(true, std::memory_order_relaxed);
+    worldMark_.MarkCurrent();
+    if (owner_)
+        owner_->OnSessionStarted(slot_, RunTrace::TraceSlotInfo{ params.runId, initialScope, requesterGuid_,
+            anchorGuid_, wholeParty_ });
     Sample();
     message = "Tracing " + header_.scope + " " + header_.scopeName + " as run " + params.runId + " -> " + tracePath_;
     TB_LOG_BASIC("TortoiseBots: run trace %s started (%s %s) -> %s", params.runId.c_str(),
@@ -359,7 +409,7 @@ bool RunTraceService::Start(StartParams const& params, std::string& message)
     return true;
 }
 
-bool RunTraceService::Stop(char const* reason, std::string& message)
+bool RunTraceSession::Stop(char const* reason, std::string& message)
 {
     if (!Active())
     {
@@ -372,13 +422,97 @@ bool RunTraceService::Stop(char const* reason, std::string& message)
     return true;
 }
 
+bool RunTraceService::Start(StartParams const& params, std::string& message)
+{
+    worldMark_.MarkCurrent();
+    RunTraceSession* freeSlot = nullptr;
+    for (RunTraceSession& session : sessions_)
+        if (session.Phase() == RunTrace::RunPhase::Idle)
+        {
+            freeSlot = &session;
+            break;
+        }
+    if (!freeSlot)
+    {
+        std::vector<std::string> const ids = registry_.RunningIds();
+        message = ids.size() == RunTrace::kMaxTraces
+            ? "Four traces are already active (" + JoinIds(ids) + "); stop one first: .bot trace stop"
+            : "Four traces are already active (one is still being written); try again in a moment.";
+        return false;
+    }
+    return freeSlot->Start(params, message);
+}
+
+bool RunTraceService::Stop(std::string const& askedRunId, uint64_t callerGuid, char const* reason,
+    std::string& message)
+{
+    worldMark_.MarkCurrent();
+    RunTrace::StopChoice pick;
+    if (!askedRunId.empty())
+        pick = registry_.FindStopById(askedRunId);
+    else
+    {
+        std::array<bool, RunTrace::kMaxTraces> own{};
+        if (callerGuid)
+        {
+            Player* caller = PlayerOfGuidKeyCompat(callerGuid);
+            Group* callerGroup = caller ? caller->GetGroup() : nullptr;
+            for (size_t i = 0; i < RunTrace::kMaxTraces; ++i)
+            {
+                RunTrace::TraceSlotInfo const* info = registry_.Info(i);
+                if (!info)
+                    continue;
+                if (info->requesterGuid == callerGuid)
+                    own[i] = true;
+                else if (callerGroup && info->wholeParty)
+                    if (Player* anchor = PlayerOfGuidKeyCompat(info->anchorGuid))
+                        if (anchor->GetGroup() == callerGroup)
+                            own[i] = true;
+            }
+        }
+        pick = registry_.FindStopOwn(own);
+    }
+    switch (pick.kind)
+    {
+        case RunTrace::StopKind::None:
+            message = "No trace is running.";
+            return false;
+        case RunTrace::StopKind::One:
+            if (pick.slot < sessions_.size())
+                return sessions_[pick.slot].Stop(reason, message);
+            message = "No trace is running.";
+            return false;
+        case RunTrace::StopKind::NotFound:
+            message = "No running trace is " + askedRunId + "; running: " + JoinIds(pick.runIds) +
+                "; nothing was stopped.";
+            return false;
+        case RunTrace::StopKind::Ambiguous:
+            message = "More than one trace is running (" + JoinIds(pick.runIds) +
+                "); name one: .bot trace stop <run_id>";
+            return false;
+    }
+    message = "No trace is running.";
+    return false;
+}
+
+void RunTraceService::OnSessionStarted(size_t slot, RunTrace::TraceSlotInfo const& info)
+{
+    registry_.Begin(slot, info);
+    activeCount_.fetch_add(1, std::memory_order_relaxed);
+}
+
+void RunTraceService::OnSessionStopped(size_t slot)
+{
+    registry_.End(slot);
+    activeCount_.fetch_sub(1, std::memory_order_relaxed);
+}
+
 void RunTraceService::Initialize()
 {
     // Module start, before the first world tick: a summary still "running"
     // belongs to a run the last server never finalised (a crash, or a shutdown
     // that let the writer go). Mark it "incomplete"; its trace file stays.
-    RunTrace::ReconcileResult const r = RunTrace::ReconcileStaleSummaries(DirPath(),
-        lifecycle_.Phase() == RunTrace::RunPhase::Idle ? std::string() : header_.runId,
+    RunTrace::ReconcileResult const r = RunTrace::ReconcileStaleSummaries(TraceDirPath(), std::string(),
         static_cast<uint64_t>(std::time(nullptr)));
     for (std::string const& run : r.marked)
         TB_LOG_BASIC("TortoiseBots: run trace %s was not finalised before the server stopped; summary marked incomplete",
@@ -387,7 +521,7 @@ void RunTraceService::Initialize()
         TB_LOG_BASIC("TortoiseBots: run trace summary not reconciled: %s", error.c_str());
 }
 
-void RunTraceService::Shutdown()
+void RunTraceSession::Shutdown()
 {
     if (Active())
         Finish("shutdown", "complete");
@@ -408,7 +542,16 @@ void RunTraceService::Shutdown()
     lifecycle_.Finished();
 }
 
-void RunTraceService::CompleteFinish()
+void RunTraceService::Shutdown()
+{
+    worldMark_.MarkCurrent();
+    for (RunTraceSession& session : sessions_)
+        session.Shutdown();
+    registry_.EndAll();
+    activeCount_.store(0, std::memory_order_relaxed);
+}
+
+void RunTraceSession::CompleteFinish()
 {
     writer_.Reap();
     RunTrace::Counters const c = writer_.FinalCounters();
@@ -424,7 +567,7 @@ void RunTraceService::CompleteFinish()
     lifecycle_.Finished();
 }
 
-std::string RunTraceService::Status(bool detail) const
+std::string RunTraceSession::Status(bool detail) const
 {
     if (lifecycle_.Phase() == RunTrace::RunPhase::Finishing)
         return detail ? "Trace " + header_.runId + " is ending (writing its end record and summary)."
@@ -446,7 +589,53 @@ std::string RunTraceService::Status(bool detail) const
         std::to_string(ws.bytes / 1024) + " KiB written, " + std::to_string(ws.dropped) + " dropped.";
 }
 
+std::string RunTraceService::Status(bool detail) const
+{
+    std::vector<std::string> active;
+    std::vector<std::string> failed;
+    for (RunTraceSession const& session : sessions_)
+    {
+        RunTrace::RunPhase const phase = session.lifecycle_.Phase();
+        if (phase == RunTrace::RunPhase::Finishing || session.Active())
+            active.push_back(session.Status(detail));
+        else if (!session.lastFailure_.empty())
+            failed.push_back(session.Status(detail));
+    }
+    if (!active.empty())
+    {
+        if (!detail)
+            return active.size() > 1 ? "Traces are running." : "A trace is running.";
+        std::string out;
+        for (std::string const& line : active)
+        {
+            if (!out.empty())
+                out += " | ";
+            out += line;
+        }
+        return out;
+    }
+    if (!failed.empty())
+    {
+        std::string out;
+        for (std::string const& line : failed)
+        {
+            if (!out.empty())
+                out += " | ";
+            out += line;
+        }
+        return out;
+    }
+    return "No trace is running.";
+}
+
 void RunTraceService::Update(uint32_t diff)
+{
+    worldMark_.MarkCurrent();
+    for (RunTraceSession& session : sessions_)
+        session.Update(diff);
+}
+
+void RunTraceSession::Update(uint32_t diff)
 {
     worldMark_.MarkCurrent();
     if (lifecycle_.Phase() == RunTrace::RunPhase::Finishing && writer_.Finished())
@@ -492,24 +681,24 @@ void RunTraceService::Update(uint32_t diff)
     }
 }
 
-void RunTraceService::Emit(std::string line)
+void RunTraceSession::Emit(std::string line)
 {
     writer_.Push(std::move(line));
 }
 
-void RunTraceService::EmitEvent(RunTrace::Event const& e)
+void RunTraceSession::EmitEvent(RunTrace::Event const& e)
 {
     ++counters_.events;
     Emit(builder_->BuildEvent(elapsedMs_, e));
 }
 
-void RunTraceService::EmitAction(RunTrace::ActionRecord const& rec)
+void RunTraceSession::EmitAction(RunTrace::ActionRecord const& rec)
 {
     ++counters_.actions;
     Emit(builder_->BuildAction(rec));
 }
 
-void RunTraceService::FlushActions(bool all)
+void RunTraceSession::FlushActions(bool all)
 {
     std::vector<RunTrace::ActionRecord> done;
     coalescer_.Flush(elapsedMs_, all, done);
@@ -517,7 +706,7 @@ void RunTraceService::FlushActions(bool all)
         EmitAction(rec);
 }
 
-void RunTraceService::NoteAction(uint64_t botGuid, std::string const& name, std::string const& source,
+void RunTraceSession::NoteAction(uint64_t botGuid, std::string const& name, std::string const& source,
     RunTrace::ActionOutcome outcome, float relevance)
 {
     if (!Active() || !worldMark_.IsCurrent() || !scopeGuids_.Contains(botGuid))
@@ -550,7 +739,7 @@ void RunTraceService::NoteAction(uint64_t botGuid, std::string const& name, std:
     }
 }
 
-void RunTraceService::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName, std::string const& info1,
+void RunTraceSession::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName, std::string const& info1,
     std::string const& info2)
 {
     if (!Active() || !worldMark_.IsCurrent() || !ai || !ai->GetBot())
@@ -578,7 +767,7 @@ void RunTraceService::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName
     EmitEvent(e);
 }
 
-void RunTraceService::NoteReactionStep(PlayerbotAI* ai, std::string const& action, std::string const& detail)
+void RunTraceSession::NoteReactionStep(PlayerbotAI* ai, std::string const& action, std::string const& detail)
 {
     if (!Active() || !worldMark_.IsCurrent() || !ai || !ai->GetBot())
         return;
@@ -596,7 +785,7 @@ void RunTraceService::NoteReactionStep(PlayerbotAI* ai, std::string const& actio
     EmitEvent(e);
 }
 
-void RunTraceService::NoteSpellInterrupted(PlayerbotAI* ai, uint32_t spellId)
+void RunTraceSession::NoteSpellInterrupted(PlayerbotAI* ai, uint32_t spellId)
 {
     if (!Active() || !worldMark_.IsCurrent() || !ai || !ai->GetBot())
         return;
@@ -615,11 +804,54 @@ void RunTraceService::NoteSpellInterrupted(PlayerbotAI* ai, uint32_t spellId)
     EmitEvent(e);
 }
 
+RunTraceSession* RunTraceService::SessionForBot(uint64_t botGuid)
+{
+    size_t const slot = registry_.Route(botGuid);
+    return slot < sessions_.size() ? &sessions_[slot] : nullptr;
+}
+
+void RunTraceService::NoteAction(uint64_t botGuid, std::string const& name, std::string const& source,
+    RunTrace::ActionOutcome outcome, float relevance)
+{
+    if (!Active())
+        return;
+    if (RunTraceSession* session = SessionForBot(botGuid))
+        session->NoteAction(botGuid, name, source, outcome, relevance);
+}
+
+void RunTraceService::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName, std::string const& info1,
+    std::string const& info2)
+{
+    if (!Active() || !worldMark_.IsCurrent() || !ai || !ai->GetBot())
+        return;
+    uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetGUID());
+    if (RunTraceSession* session = SessionForBot(guid))
+        session->NoteBotEvent(ai, eventName, info1, info2);
+}
+
+void RunTraceService::NoteReactionStep(PlayerbotAI* ai, std::string const& action, std::string const& detail)
+{
+    if (!Active() || !worldMark_.IsCurrent() || !ai || !ai->GetBot())
+        return;
+    uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetGUID());
+    if (RunTraceSession* session = SessionForBot(guid))
+        session->NoteReactionStep(ai, action, detail);
+}
+
+void RunTraceService::NoteSpellInterrupted(PlayerbotAI* ai, uint32_t spellId)
+{
+    if (!Active() || !worldMark_.IsCurrent() || !ai || !ai->GetBot())
+        return;
+    uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetGUID());
+    if (RunTraceSession* session = SessionForBot(guid))
+        session->NoteSpellInterrupted(ai, spellId);
+}
+
 // Once a second (and at start and end): the instance map the party stands on,
 // who drives the run and, until one is known, the plan whose bosses the outcome
 // is judged against. In-memory reads only: the plan table is sealed at startup,
 // creature names come from the cached templates.
-void RunTraceService::RefreshContext()
+void RunTraceSession::RefreshContext()
 {
     Player* anchor = PlayerOfGuidKeyCompat(anchorGuid_);
     if (!anchor)
@@ -654,7 +886,7 @@ void RunTraceService::RefreshContext()
 // Boss units a bot saw alive: found dead by guid on the bot's map (a corpse
 // stays in the map's object store for a while), once per frame. A lookup per
 // tracked boss, never a scan.
-void RunTraceService::CheckBossKills(std::vector<Player*> const& bots)
+void RunTraceSession::CheckBossKills(std::vector<Player*> const& bots)
 {
     if (bossGuids_.empty() || bots.empty())
         return;
@@ -688,7 +920,7 @@ void RunTraceService::CheckBossKills(std::vector<Player*> const& bots)
     }
 }
 
-void RunTraceService::ResolveBots(std::vector<Player*>& bots)
+void RunTraceSession::ResolveBots(std::vector<Player*>& bots)
 {
     bots.clear();
     Player* anchor = PlayerOfGuidKeyCompat(anchorGuid_);
@@ -726,7 +958,7 @@ void RunTraceService::ResolveBots(std::vector<Player*>& bots)
         bots.push_back(found[index]);
 }
 
-void RunTraceService::Sample()
+void RunTraceSession::Sample()
 {
     static std::vector<Player*> bots;
     static std::vector<RunTrace::BotSample> botSamples;
@@ -742,7 +974,20 @@ void RunTraceService::Sample()
     scopeList.clear();
     for (Player* bot : bots)
         scopeList.push_back(GuidKeyCompat(bot->GetGUID()));
-    scopeGuids_.Replace(scopeList);
+    // A bot belongs to at most one trace: the registry keeps bots another
+    // running trace holds out of this frame's scope.
+    std::vector<uint64_t> accepted = owner_
+        ? owner_->registry_.AssignScope(slot_, scopeList)
+        : scopeList;
+    if (accepted.size() != scopeList.size())
+    {
+        std::unordered_set<uint64_t> const keep(accepted.begin(), accepted.end());
+        bots.erase(std::remove_if(bots.begin(), bots.end(), [&keep](Player* bot)
+        {
+            return !keep.count(GuidKeyCompat(bot->GetGUID()));
+        }), bots.end());
+    }
+    scopeGuids_.Replace(accepted);
     if (bots.empty())
     {
         emptyScopeMs_ += intervalMs_;
@@ -978,11 +1223,13 @@ void RunTraceService::Sample()
     Emit(builder_->BuildFrame(elapsedMs_, botSamples, mobSamples));
 }
 
-void RunTraceService::Finish(char const* reason, char const* status)
+void RunTraceSession::Finish(char const* reason, char const* status)
 {
-    active_.store(false, std::memory_order_relaxed);
+    bool const wasActive = active_.exchange(false, std::memory_order_relaxed);
     if (!lifecycle_.BeginFinish())
         return;  // not running: already ending
+    if (wasActive && owner_)
+        owner_->OnSessionStopped(slot_);
     finishReason_ = reason;
     FlushActions(true);
     if (std::string_view(reason) != "shutdown")  // the command glue's tables may be gone at shutdown
