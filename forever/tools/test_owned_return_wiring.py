@@ -31,8 +31,9 @@ class OwnedReturn(unittest.TestCase):
         src = text("forever/src/host/TbOwnedReturn.cpp")
         self.assertIn("tbhost::livekeys::Get().returnBotsMinutes", src)
         self.assertIn('number("TortoiseBots.Player.ReturnBotsMinutes", 10), 0, 1440)', text("forever/src/host/TbLiveKeys.cpp"))
-        self.assertIn("mgr.IsOwnedBot(slot.guid) && mgr.AddingOwnerBnetOf(slot.guid) == session->GetBattlenetAccountId()", src)
-        self.assertIn("ObjectGuid const master = mgr.MasterOf(slot.guid);", src)
+        self.assertIn("if (StillHis(mgr, slot.guid, guid, session->GetBattlenetAccountId()) &&", src)
+        self.assertIn("ObjectGuid const master = mgr.MasterOf(bot);", src)
+        self.assertIn("mgr.IsOwnedBot(bot) && !mgr.LogoutRequested(bot) && mgr.AddingOwnerBnetOf(bot) == bnet &&", src)
         self.assertIn('TortoiseBots::player::Dispatch(player, "add " + name);', src)
         self.assertIn("session->PlayerDisconnected()", src)
         self.assertIn("TortoiseBots.Player.ReturnBotsMinutes = 10", text("forever/conf/tortoisebots.conf.dist"))
@@ -42,7 +43,7 @@ class OwnedReturn(unittest.TestCase):
         logout = src[src.index("void NoteLogout(Player* player)"):src.index("void NoteLogin(Player* player)")]
         self.assertNotIn("memory = old->second", logout)
         older = logout[logout.index("old->second.added"):logout.index("g_memories.erase(guid);")]
-        self.assertIn("if (mgr.IsOwnedBot(bot) && mgr.AddingOwnerBnetOf(bot) == session->GetBattlenetAccountId())", older)
+        self.assertIn("if (StillHis(mgr, bot, guid, session->GetBattlenetAccountId()))", older)
         self.assertIn("memory.moves[bot] = mgr.MovementOrderOf(bot);", older)
 
     def test_nothing_about_a_run_and_a_bot_that_cannot_be_added_is_said_and_dropped(self):
@@ -76,7 +77,17 @@ class BuildAndBots(unittest.TestCase):
 
     def test_only_bots_mastered_by_him_or_by_his_bots_are_remembered(self):
         src = text("forever/src/host/TbOwnedReturn.cpp")
-        self.assertIn("master == guid || mgr.MasterOf(master) == guid", src)
+        self.assertIn("(master == player || mgr.MasterOf(master) == player)", src)
+
+    def test_a_bot_he_logs_out_or_dismisses_is_forgotten_at_once(self):
+        cmd = text("forever/src/host/player/TbPlayerCmd.cpp")
+        logout = cmd[cmd.index("bool HandleLogout("):cmd.index("bool HandleOrderVerb(")]
+        forget = logout.index("TortoiseBots::ownedreturn::Forget(bot->GetGUID());")
+        self.assertLess(logout.index("verdict != Verdict::Allowed"), forget)
+        self.assertLess(forget, logout.index("DismissNow("))
+        self.assertLess(forget, logout.index('"logged out by its owner"'))
+        scripts = text("forever/src/TbScripts.cpp")
+        self.assertIn('TortoiseBots::ownedreturn::Forget(guid);', scripts)
 
 
 if __name__ == "__main__":

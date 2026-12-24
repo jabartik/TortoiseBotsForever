@@ -10,6 +10,7 @@ REACH_H = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_tex
 REACH_CPP = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
 CONFIG_CPP = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
 RUN_CPP = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
+MOVE_CPP = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
 VALUE_CPP = (ROOT / "ai/playerbot/strategy/values/PartyMemberToHeal.cpp").read_text()
 
 
@@ -37,13 +38,29 @@ class HealSightWalkWiringTest(unittest.TestCase):
     def test_the_walk_follows_the_path_and_keeps_its_limits(self):
         fn = body(REACH_H, "bool WalkIntoHealSight(Unit* target)", "\n        }\n")
         self.assertIn("targetPosition.getPathStepFrom(botPosition, bot)", fn)
-        self.assertIn("SelectHealSightPoint(points, sees, stepOk)", fn)
+        self.assertIn("SelectHealSightPoint(points, sees, stepOk, clearOfSleepers)", fn)
         self.assertIn("HealSightDrop(from, to)", fn)                 # no ledge, no hop
         self.assertIn("LINEOFSIGHT_CHECK_GOBJECT", fn)               # no closed door
         self.assertIn("InsideAoeEffect(ring, to.x, to.y, to.z)", fn)  # no cloud
         self.assertIn("IsHazardNearPosition(spot)", fn)
         self.assertIn("LeashSourceScope const sightScope(*this, StandLeashSource::HealSight);", fn)
         self.assertIn("lm.reachWalkSight = true;", fn)
+
+    def test_every_walk_is_judged_against_sleepers_with_or_without_a_leash(self):
+        fn = body(REACH_H, "bool WalkIntoHealSight(Unit* target)", "\n        }\n")
+        self.assertIn("SelectHealSightPoint(points, sees, stepOk, clearOfSleepers)", fn)
+        self.assertIn("launchGuard = [&](std::vector<G3D::Vector3> const& vertices)", fn)   # what is really walked
+        self.assertEqual(fn.count("HealSightWalkWakes("), 2)
+        scan = body(REACH_CPP, "bool ai::HealSightWalkWakes(")
+        self.assertIn("StandLeashScanIdlePacks(ai, bot, &route, anyIdle, crosses);", scan)   # the leash's scan, no other
+        self.assertNotIn("StandLeashFacts", scan)
+
+    def test_the_ledge_step_waits_for_the_pull_and_wakes_nobody(self):
+        fn = body(REACH_H, "virtual bool Execute(Event& event) override", "\n        // How a reach action closes")
+        self.assertIn("!HealSightNoLedgeStep(ledge) && StepDownOffLedge(target, ledge.keyOn && ledge.inRun && ledge.healer)", fn)
+        step = body(MOVE_CPP, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)")
+        self.assertIn("ai::HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), point.x, point.y, point.z), &legs)", step)
+        self.assertIn("clearLine, pathFromLanding, wakes);", step)   # asked inside the search: the next landing is tried
 
     def test_a_sight_pull_is_a_pull_not_arrived(self):
         fn = body(REACH_CPP, "static bool HealSightPullNotArrived(Player* bot)")
