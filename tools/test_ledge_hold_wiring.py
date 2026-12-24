@@ -101,7 +101,7 @@ class ChaseOnlyWiring(unittest.TestCase):
                         move.index("FightTetherReachHeld(ai, bot, target, range)"))
         execute = body(header, r"class ReachTargetAction : public MovementAction[\s\S]*?virtual bool Execute\(Event& event\) override")
         self.assertIn("!isFriend && LedgeHoldReachHeld(ai, bot, target)", execute)
-        self.assertLess(execute.index("LedgeHoldReachHeld(ai, bot, target)"), execute.index("StepDownOffLedge(target)"))
+        self.assertLess(execute.index("LedgeHoldReachHeld(ai, bot, target)"), execute.index("StepDownOffLedge(target, "))
         self.assertLess(execute.index("LedgeHoldReachHeld(ai, bot, target)"), execute.index("MoveNear(target, chaseDist)"))
         self.assertLess(execute.index("LedgeHoldReachHeld(ai, bot, target)"), execute.index("MoveIntoRange(target, chaseDist)"))
         for cls in ("ReachMeleeAction", "ReachSpellAction"):

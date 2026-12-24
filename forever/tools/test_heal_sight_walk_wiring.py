@@ -10,6 +10,7 @@ REACH_H = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_tex
 REACH_CPP = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
 CONFIG_CPP = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
 RUN_CPP = (ROOT / "forever/src/host/run/TbRun.cpp").read_text()
+MOVE_CPP = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
 VALUE_CPP = (ROOT / "ai/playerbot/strategy/values/PartyMemberToHeal.cpp").read_text()
 
 
@@ -54,11 +55,11 @@ class HealSightWalkWiringTest(unittest.TestCase):
         self.assertIn("StandLeashScanIdlePacks(ai, bot, &route, anyIdle, crosses);", scan)   # the leash's scan, no other
         self.assertNotIn("StandLeashFacts", scan)
 
-    def test_the_sight_decision_comes_before_the_ledge_step(self):
+    def test_the_ledge_step_waits_for_the_pull_and_wakes_nobody(self):
         fn = body(REACH_H, "virtual bool Execute(Event& event) override", "\n        // How a reach action closes")
-        self.assertIn("if (!HealSightNoLedgeStep(HealSightFactsOf(ai, bot, target, range)) && StepDownOffLedge(target))", fn)
-        facts = body(REACH_CPP, "ai::HealSightFacts ai::HealSightFactsOf(")
-        self.assertIn("f.standOrSightPull = f.sightPull || HealSightStandPhase(bot) != ai::StandLeashPhase::Off;", facts)
+        self.assertIn("!HealSightNoLedgeStep(ledge) && StepDownOffLedge(target, ledge.keyOn && ledge.inRun && ledge.healer)", fn)
+        step = body(MOVE_CPP, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)")
+        self.assertLess(step.index("ai::HealSightWalkWakes(ai, bot, landing, &legs)"), step.index("LedgeProbeResult::Stepped"))
 
     def test_a_sight_pull_is_a_pull_not_arrived(self):
         fn = body(REACH_CPP, "static bool HealSightPullNotArrived(Player* bot)")

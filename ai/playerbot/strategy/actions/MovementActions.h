@@ -84,6 +84,9 @@ namespace ai
     // The destination rule: Allow, Hold (the move is not made) or ToEdge (made to the returned point inside the edge).
     StandLeashMoveVerdict StandLeashJudgeDestination(PlayerbotAI* ai, Player* bot, StandLeashSource source, float x, float y, float z,
         ObjectGuid const& servedTarget = ObjectGuid());
+    // HealSightWalkPolicy.h: whether a healer's walk into sight (or ledge step) to `spot` wakes an idle pack; `launched`: the
+    // vertices to be walked, else the path to the spot is read.
+    bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched);
     // The route rule: whether the move along `route` (the member first, the destination last, 3D) passes an idle pack's aggro range.
     bool StandLeashRouteVetoed(PlayerbotAI* ai, Player* bot, StandLeashSource source, std::vector<WorldPosition> const& route,
         ObjectGuid const& servedTarget = ObjectGuid());
@@ -451,7 +454,8 @@ namespace ai
         // lower, clear of lava, slime and hazards, with a complete path to the
         // target. Paced per action (LedgeStepDownClock); true only when that
         // move was launched. See LedgeStepDownPolicy.h.
-        bool StepDownOffLedge(Unit* target);
+        // clearOfSleepers: no step whose legs or landing pass an idle pack, with or without a stand leash.
+        bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false);
         void ClearIdleState();
         void UpdateMovementState();
 
