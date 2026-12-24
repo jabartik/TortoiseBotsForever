@@ -825,42 +825,8 @@ static void TestNeighboursRaysAreTheirOwn()
     CHECK(rays >= 2);
 }
 
-// No slot: the bot follows behind the leader, but not into a pack he has his back to.
-static void TestRefusedFollowTakesTheFarSide()
-{
-    float const pi = 3.14159265f;
-    auto const spot = [](float angle, float facing, float& x, float& y) {
-        x = 4.0f * std::cos(facing + angle);
-        y = 4.0f * std::sin(facing + angle);
-    };
-    auto const from = [](float x, float y, StandPullIdlePack const& pack) { return std::hypot(x - pack.x, y - pack.y); };
-
-    // Nothing near, or the pack in front of him: behind him, as before.
-    CHECK(Near(FormationStationRefusedFollowAngle(0.0f, 0.0f, 0.0f, 0.0f, 4.0f, nullptr, 0), pi));
-    StandPullIdlePack const ahead{15.0f, 0.0f, 13.0f, 0.0f};
-    CHECK(Near(FormationStationRefusedFollowAngle(0.0f, 0.0f, 0.0f, 0.0f, 4.0f, &ahead, 1), pi));
-
-    // His back is to the pack: the spot is on his other side, whatever he faces.
-    for (float facing : {0.0f, 1.3f, -2.4f})
-    {
-        StandPullIdlePack const back{-15.0f * std::cos(facing), -15.0f * std::sin(facing), 13.0f, 0.0f};
-        float x = 0.0f, y = 0.0f;
-        spot(FormationStationRefusedFollowAngle(0.0f, 0.0f, 0.0f, facing, 4.0f, &back, 1), facing, x, y);
-        CHECK(Near(from(x, y, back), 19.0f, 1e-3f));
-    }
-
-    // Packs before and behind him, the one ahead the nearer: behind him stays the farther spot.
-    StandPullIdlePack const both[] = {{-15.0f, 0.0f, 13.0f, 0.0f}, {12.0f, 0.0f, 13.0f, 0.0f}};
-    CHECK(Near(FormationStationRefusedFollowAngle(0.0f, 0.0f, 0.0f, 0.0f, 4.0f, both, 2), pi));
-
-    // A pack on another floor behind him wakes nobody.
-    StandPullIdlePack const below{-15.0f, 0.0f, 13.0f, -40.0f};
-    CHECK(Near(FormationStationRefusedFollowAngle(0.0f, 0.0f, 0.0f, 0.0f, 4.0f, &below, 1), pi));
-}
-
 int main()
 {
-    TestRefusedFollowTakesTheFarSide();
     TestNeighboursRaysAreTheirOwn();
     TestLeaderWalksPastPacks();
     TestEighthSpotOnTheSecondTick();

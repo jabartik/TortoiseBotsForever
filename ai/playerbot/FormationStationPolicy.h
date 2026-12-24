@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <limits>
 #include <vector>
 #include "FollowDeadZonePolicy.h"
 #include "policy/combat/StandPullLeashPolicy.h"   // StandPullTargetNearIdlePack: whether an idle enemy's waking range covers a point
@@ -202,45 +201,13 @@ namespace ai
         memory.settleBotY = botY;
     }
 
-    // #1265: in a five-man instance a slot inside an idle enemy's waking range plus this is refused.
+    // #1265: in a server-led dungeon run a slot inside an idle enemy's waking range plus this is refused.
     constexpr float kFormationStationPackMarginYd = 3.0f;
     constexpr float kFormationStationSafeStepYd = 1.0f;
 
     inline bool FormationStationPointClear(float x, float y, float z, StandPullIdlePack const* packs, std::size_t count)
     {
         return !StandPullTargetNearIdlePack(x, y, z, packs, count, kFormationStationPackMarginYd);
-    }
-
-    // The follow angle (from the leader's facing) beside a refused slot, `yd` off him: behind him (pi). When that spot is in an
-    // idle enemy's waking range and the leader's far side from that enemy is farther out of every range, that side.
-    inline float FormationStationRefusedFollowAngle(float leaderX, float leaderY, float leaderZ, float facing, float yd,
-        StandPullIdlePack const* packs, std::size_t count)
-    {
-        constexpr float kBehind = 3.14159265358979323846f;
-        // How far the spot at `angle` is out of the nearest range it stands in (`p`: that enemy; count: none).
-        auto const clearance = [&](float angle, std::size_t& p) {
-            float const x = leaderX + yd * std::cos(facing + angle), y = leaderY + yd * std::sin(facing + angle);
-            float least = std::numeric_limits<float>::max();
-            p = count;
-            for (std::size_t i = 0; i < count; ++i)
-            {
-                if (FormationStationPointClear(x, y, leaderZ, &packs[i], 1))
-                    continue;
-                float const out = FormationStationDistance(x, y, packs[i].x, packs[i].y) - packs[i].radius;
-                if (out < least)
-                {
-                    least = out;
-                    p = i;
-                }
-            }
-            return least;
-        };
-        std::size_t nearest = count, other = count;
-        float const behind = clearance(kBehind, nearest);
-        if (nearest == count)
-            return kBehind;
-        float const away = std::atan2(leaderY - packs[nearest].y, leaderX - packs[nearest].x) - facing;
-        return clearance(away, other) > behind ? away : kBehind;
     }
 
     // The sight rays one member's slot may cost a tick; how far either end of a kept answer may have moved, and how long it is

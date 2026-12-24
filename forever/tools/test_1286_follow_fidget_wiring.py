@@ -68,11 +68,10 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         follow = (ROOT / "ai/playerbot/strategy/actions/FollowActions.cpp").read_text()
         self.assertIn("if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())", follow)
         self.assertIn("FormationStationKeepsRefusedSpot(", follow)
-        # the refused slot's follow is at the ordinary distance, behind the leader or on his far side from an idle enemy
+        # the refused slot's follow is behind the leader at the ordinary distance: angle 0 is in front of him
         at = follow.index("if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())")
-        call = follow[at:follow.index("else\n", at)]
-        self.assertLess(call.index("FormationIdlePacksRead(ai, bot, idle);"),
-                        call.index('moved = Follow(followTarget, ai->GetRange("follow"), FormationStationRefusedFollowAngle('))
+        call = follow[at:follow.index("else", at)]
+        self.assertIn('moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));', call)
         self.assertNotIn("Follow(followTarget, 0, 0)", call)
 
     def test_stall_and_hold_share_dead_zone(self):
