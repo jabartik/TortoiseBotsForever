@@ -38,7 +38,7 @@ The shaman tank spec is Not on ForeverCore yet.
 - Casts *Stormstrike* on cooldown to amplify nature burst.
 - With five *Maelstrom Weapon* charges, casts the instant *Lightning Bolt* before *Earth Shock*.
 - Saves *Rage of the Farseer* (talent) for bosses, enemy players and strong fights.
-- Cycles *Flame Shock* for periodic damage and *Earth Shock* for burst damage.
+- Cycles *Flame Shock* for periodic damage and *Earth Shock* for burst damage; *Earth Shock* stays off below 40% mana (interrupts are exempt), while *Flame Shock* and *Stormstrike* keep running.
 - Off-heals allies at 20–50% health with *Healing Wave* per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
 
 ### Elemental (Ranged DPS)
@@ -58,6 +58,7 @@ Shamans maintain 4-element totem sets tailored to group composition:
 - **Fire Nova:** a burst around whichever fire totem is standing (10 yd, 10 s cooldown), fired on packs. It leaves the totem up, so a tank can drop *Magma Totem* and burst from it.
 - **Water Totem:** Drops *Mana Spring Totem* if mana users are present; *Healing Stream Totem* otherwise. Reacts to poison and disease with cleansing totems.
 - **Air Totem:** Drops *Windfury Totem* for melee groups; drops *Grace of Air Totem* for casters. Reacts to incoming enemy spells with *Grounding Totem*.
+- A shaman with nobody else in the group within totem reach counts as its own party, so it drops the totems its own spec can use (*Searing*, and for enhancement *Windfury*, *Strength of Earth* and *Mana Spring*) instead of standing every slot down. Fire and air totems are not dropped beside a sleeping pack.
 - **Out of Combat:** Totems drop in combat and in the pre-pull window (ready check / rebuff) only — never otherwise out of combat, so a following bot leaves no totems behind in town.
 - After the fight *Totemic Recall* refunds the standing set, and nothing re-drops it out of combat, so the refund sticks until the next fight.
 - `.bot totem` `mode manual` quiets the automatic rows.

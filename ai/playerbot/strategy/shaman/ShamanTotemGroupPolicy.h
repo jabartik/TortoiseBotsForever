@@ -71,6 +71,27 @@ inline std::string BestEarthTotemForSubgroup(TotemSubgroupCensus const& census,
     return strengthKnown ? "strength of earth totem" : "";
 }
 
+// A shaman with no other subgroup member in totem reach is its own party:
+// the shaman still benefits from its totems, so count the shaman itself as a
+// melee and/or mana beneficiary instead of standing the slot down on an empty
+// census. Any collected party member keeps self out, as before.
+inline TotemSubgroupCensus AddSoloSelfToCensus(TotemSubgroupCensus census,
+    bool selfMelee, bool selfHasMana)
+{
+    if (census.members != 0)
+        return census;
+    TotemGroupMember lone{false, selfMelee, selfHasMana};
+    return CountTotemSubgroup(&lone, 1);
+}
+
+// A group totem is still worth dropping when nobody else is in totem reach
+// (the shaman is alone in reach and drops for itself) or a nearby member
+// still lacks its aura. All nearby members covered: wait for it to fade.
+inline bool TotemDropForNearbyGroup(bool nearbyOtherMember, bool nearbyMemberMissingAura)
+{
+    return !nearbyOtherMember || nearbyMemberMissingAura;
+}
+
 // Air slot: Windfury when the subgroup has melee to buff, otherwise the
 // agility for casters/healers (Grace of Air when trained, else no air totem).
 // Manual `totem air ...` orders always win (caller checks HasStrategy).

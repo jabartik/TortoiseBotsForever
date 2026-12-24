@@ -10,11 +10,13 @@
     } \
 } while (0)
 
+using ai::AddSoloSelfToCensus;
 using ai::BestAirTotemForSubgroup;
 using ai::BestEarthTotemForSubgroup;
 using ai::BestWaterTotemForSubgroup;
 using ai::CountTotemSubgroup;
 using ai::ManaTideShouldFire;
+using ai::TotemDropForNearbyGroup;
 using ai::TotemGroupMember;
 using ai::TotemSubgroupCensus;
 
@@ -73,6 +75,48 @@ int main()
     CHECK(BestEarthTotemForSubgroup(caster, true) == "");
     CHECK(BestEarthTotemForSubgroup(solo, true) == "");
     std::puts("  [PASS] earth picks strength for melee, empty for casters");
+
+    // Solo shaman: nobody else in totem reach means the shaman is its own party.
+    TotemSubgroupCensus soloMelee = AddSoloSelfToCensus(solo, true, true);
+    CHECK(soloMelee.members == 1 && soloMelee.meleeAttackers == 1 && soloMelee.manaUsers == 1);
+    CHECK(BestAirTotemForSubgroup(soloMelee, true, true) == "windfury totem");
+    CHECK(BestEarthTotemForSubgroup(soloMelee, true) == "strength of earth totem");
+    CHECK(BestWaterTotemForSubgroup(soloMelee, true, true) == "mana spring totem");
+    TotemSubgroupCensus soloCaster = AddSoloSelfToCensus(solo, false, true);
+    CHECK(soloCaster.members == 1 && soloCaster.meleeAttackers == 0 && soloCaster.manaUsers == 1);
+    CHECK(BestAirTotemForSubgroup(soloCaster, true, true) == "grace of air totem");
+    CHECK(BestEarthTotemForSubgroup(soloCaster, true) == "");
+    CHECK(BestWaterTotemForSubgroup(soloCaster, true, true) == "mana spring totem");
+    // A real party census keeps the shaman out of its own beneficiary counts.
+    TotemSubgroupCensus party = AddSoloSelfToCensus(caster, true, true);
+    CHECK(party.members == caster.members && party.meleeAttackers == 0 && party.manaUsers == caster.manaUsers);
+    std::puts("  [PASS] solo shaman counts itself, party census stays party-only");
+
+    // Group totem drop rule: alone in reach still drops for self; covered members stop it.
+    CHECK(TotemDropForNearbyGroup(false, false));
+    CHECK(!TotemDropForNearbyGroup(true, false));
+    CHECK(TotemDropForNearbyGroup(true, true));
+    std::puts("  [PASS] totem drops for self when no groupmate is in reach");
+
+    // 5-member subgroup: 1 tank and 1 healer beside the shaman.
+    TotemGroupMember five[5] = {
+        {true, false, true}, {false, true, false}, {false, false, true},
+        {false, false, true}, {false, false, true}};
+    TotemSubgroupCensus fiveCensus = CountTotemSubgroup(five, 5);
+    CHECK(fiveCensus.members == 4 && fiveCensus.meleeAttackers == 1 && fiveCensus.manaUsers == 3);
+    CHECK(BestAirTotemForSubgroup(fiveCensus, true, true) == "windfury totem");
+    CHECK(BestEarthTotemForSubgroup(fiveCensus, true) == "strength of earth totem");
+    CHECK(BestWaterTotemForSubgroup(fiveCensus, true, true) == "mana spring totem");
+    // 40-member raid subgroup census: 4 tanks and 10 healers still counted in full.
+    TotemGroupMember raid[40];
+    for (int i = 0; i < 40; ++i)
+        raid[i] = TotemGroupMember{false, i < 4, i >= 4 && i < 14};
+    TotemSubgroupCensus raidCensus = CountTotemSubgroup(raid, 40);
+    CHECK(raidCensus.members == 40 && raidCensus.meleeAttackers == 4 && raidCensus.manaUsers == 10);
+    CHECK(BestAirTotemForSubgroup(raidCensus, true, true) == "windfury totem");
+    CHECK(BestEarthTotemForSubgroup(raidCensus, true) == "strength of earth totem");
+    CHECK(BestWaterTotemForSubgroup(raidCensus, true, true) == "mana spring totem");
+    std::puts("  [PASS] 5-member and 40-member subgroup censuses agree");
 
     std::puts("All shaman totem group policy checks PASSED!");
     return 0;

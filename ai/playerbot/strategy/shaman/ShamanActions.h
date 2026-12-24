@@ -6,9 +6,11 @@
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/actions/ChangeStrategyAction.h"
+#include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/policy/class/ShamanFireGatePolicy.h"
 #include "playerbot/policy/class/ShamanTankPolicy.h"
 #include "ShamanTotemCommandPolicy.h"
+#include "ShamanTotemSubgroup.h"
 
 namespace ai
 {
@@ -217,6 +219,10 @@ namespace ai
                 if (!bot->IsInCombat() || !target || bot->GetDistance(target) > 10.0f)
                     return false;
             }
+            if ((IsAirTotem(name) || IsFireTotem(name)) && !playerOrder &&
+                CcGuard(ai).UninvolvedEnemyNear(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                    kTotemWakeGuardRangeYd))
+                return false;
             if (!CastBuffSpellAction::isUseful())
                 return false;
 
@@ -236,6 +242,8 @@ namespace ai
             if (!group)
                 return true;
 
+            bool nearbyOther = false;
+            bool nearbyMissing = false;
             for (Player* member : LiveGroupMembers(group))
             {
                 if (!member || !sServerFacade.IsAlive(member))
@@ -258,11 +266,15 @@ namespace ai
                 // (live Naxx 2026-10-14: 3x air + 2x water rows USELESS
                 // every tick all fight). Match by the totem spell's aura
                 // id instead: any rank's aura on the member counts.
+                nearbyOther = true;
                 if (!HasTotemAura(GetSpellName(), member))
-                    return true;
+                {
+                    nearbyMissing = true;
+                    break;
+                }
             }
 
-            return false;
+            return TotemDropForNearbyGroup(nearbyOther, nearbyMissing);
         }
 
     protected:
@@ -293,6 +305,15 @@ namespace ai
                    totemName == "nature resistance totem" ||
                    totemName == "windwall totem" ||
                    totemName == "sentry totem";
+        }
+
+        static bool IsFireTotem(std::string const& totemName)
+        {
+            return totemName == "searing totem" ||
+                   totemName == "magma totem" ||
+                   totemName == "flametongue totem" ||
+                   totemName == "fire resistance totem" ||
+                   totemName == "frost resistance totem";
         }
 
         bool HasAnyAirTotem()
@@ -363,13 +384,21 @@ namespace ai
     {
     public:
         CastStrengthOfEarthTotemAction(PlayerbotAI* ai) : CastTotemAction(ai, "strength of earth totem") {}
+        virtual bool isUseful() override
+        {
+            return ShamanTotemSlotWants(ai, bot, 0, name) && CastTotemAction::isUseful();
+        }
     };
 
     class CastManaSpringTotemAction : public CastTotemAction
     {
     public:
         CastManaSpringTotemAction(PlayerbotAI* ai) : CastTotemAction(ai, "mana spring totem") {}
-        virtual bool isUseful() override { return CastTotemAction::isUseful() && !AI_VALUE2(bool, "has totem", "healing stream totem"); }
+        virtual bool isUseful() override
+        {
+            return ShamanTotemSlotWants(ai, bot, 2, name) && !AI_VALUE2(bool, "has totem", "healing stream totem") &&
+                CastTotemAction::isUseful();
+        }
     };
 
     // Mana Tide shares the water slot with Mana Spring / Healing Stream,
@@ -400,6 +429,10 @@ namespace ai
 	{
 	public:
 		CastHealingStreamTotemAction(PlayerbotAI* ai) : CastTotemAction(ai, "healing stream totem") {}
+        virtual bool isUseful() override
+        {
+            return ShamanTotemSlotWants(ai, bot, 2, name) && CastTotemAction::isUseful();
+        }
 	};
 
     class CastFrostResistanceTotemAction : public CastTotemAction
@@ -449,6 +482,10 @@ namespace ai
     {
     public:
         CastWindfuryTotemAction(PlayerbotAI* ai) : CastTotemAction(ai, "windfury totem") {}
+        virtual bool isUseful() override
+        {
+            return ShamanTotemSlotWants(ai, bot, 3, name) && CastTotemAction::isUseful();
+        }
     };
 
     class CastWindwallTotemAction : public CastTotemAction
@@ -461,6 +498,10 @@ namespace ai
     {
     public:
         CastGraceOfAirTotemAction(PlayerbotAI* ai) : CastTotemAction(ai, "grace of air totem") {}
+        virtual bool isUseful() override
+        {
+            return ShamanTotemSlotWants(ai, bot, 3, name) && CastTotemAction::isUseful();
+        }
     };
 
     class CastSearingTotemAction : public CastTotemAction
@@ -468,7 +509,11 @@ namespace ai
     public:
         CastSearingTotemAction(PlayerbotAI* ai) : CastTotemAction(ai, "searing totem") {}
         virtual std::string GetTargetName() override { return "self target"; }
-        virtual bool isUseful() override { return CastTotemAction::isUseful() && !AI_VALUE2(bool, "has totem", "flametongue totem"); }
+        virtual bool isUseful() override
+        {
+            return ShamanTotemSlotWants(ai, bot, 1, name) && !AI_VALUE2(bool, "has totem", "flametongue totem") &&
+                HasManaForBuff() && CastTotemAction::isUseful();
+        }
     };
 
     class CastMagmaTotemAction : public CastMeleeSpellAction
