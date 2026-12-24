@@ -448,23 +448,24 @@ client_build,class,spec,order,talent_id,rank,name,why
 70959 trait tree,warlock,destruction,15,1242,3,Fel Vitality,aotc 60: 55.3%
 70959 trait tree,warlock,destruction,16,105902,2,Demonic Aegis,aotc 60: 55.1%
 70959 trait tree,warlock,destruction,17,1281,1,Demonic Sacrifice,aotc 60: 54.3%
-70959 trait tree,druid,balance,1,762,5,Improved Wrath,aotc 60: 98%
+70959 trait tree,druid,balance,1,762,5,Starlight Wrath,aotc 60: 98%
 70959 trait tree,druid,balance,2,104924,2,Genesis,aotc 60: 71.2%
 70959 trait tree,druid,balance,3,783,3,Moonglow,aotc 60: 97.9%
 70959 trait tree,druid,balance,4,104927,2,Nature's Majesty,aotc 60: 99.9%
-70959 trait tree,druid,balance,5,763,2,Improved Moonfire,aotc 60: 99.9%
+70959 trait tree,druid,balance,5,763,2,Moon and Stars,aotc 60: 99.9%
 70959 trait tree,druid,balance,6,764,2,Nature's Reach,aotc 60: 99.3%
 70959 trait tree,druid,balance,7,104928,1,Nature's Splendor,aotc 60: 99%
 70959 trait tree,druid,balance,8,827,1,Insect Swarm,aotc 60: 99%
 70959 trait tree,druid,balance,9,792,5,Vengeance,aotc 60: 99%
 70959 trait tree,druid,balance,10,789,1,Nature's Grace,aotc 60: 99%
 70959 trait tree,druid,balance,11,104935,3,Eclipse,aotc 60: 93.2%
-70959 trait tree,druid,balance,12,790,5,Moonfury,aotc 60: 96.9%
+70959 trait tree,druid,balance,12,104924,3,Genesis,the 3 points Improved Starfire lost (25 November rework); not measured on the dummy yet; trait node id
 70959 trait tree,druid,balance,13,793,1,Moonkin Form,aotc 60: 93.7%
-70959 trait tree,druid,balance,14,784,5,Improved Starfire,aotc 60: 92.4%
-70959 trait tree,druid,balance,15,823,5,Nature's Focus,aotc 60: 83%
-70959 trait tree,druid,balance,16,829,3,Reflection,aotc 60: 90.2%
-70959 trait tree,druid,balance,17,824,5,Naturalist,aotc 60: 93.9%
+70959 trait tree,druid,balance,14,784,2,Improved Starfire,aotc 60: 92.4% at 5 ranks; the node has 2 ranks since the client rework of 25 November
+70959 trait tree,druid,balance,15,104936,5,Dreamstate,the node that was Moonfury until the client rework of 25 November (aotc 60: 96.9% then); trait node id
+70959 trait tree,druid,balance,16,823,5,Nature's Focus,aotc 60: 83%
+70959 trait tree,druid,balance,17,829,3,Reflection,aotc 60: 90.2%
+70959 trait tree,druid,balance,18,824,5,Naturalist,aotc 60: 93.9%
 70959 trait tree,druid,feral,1,796,5,Ferocity,aotc 60: 96.3%
 70959 trait tree,druid,feral,2,807,2,Feral Swiftness,aotc 60: 97.8%
 70959 trait tree,druid,feral,3,799,3,Feral Instinct,aotc 60: 60.8%

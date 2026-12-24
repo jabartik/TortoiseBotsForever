@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Balance druid bots follow the Balance tree of the 25 November client rework: Genesis 5 ranks, Improved Starfire 2, Dreamstate 5 where Moonfury was, Moonkin Form at level 40. Before, the server refused the Moonfury and most of the Improved Starfire points and the bot put them into other talents (Improved Entangling Roots, Overgrowth), so a level-60 bot built from now on differs by those. Not measured on a training dummy yet
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)
 - Your bots no longer accept duels from strangers: an own alt, a hired or claimed bot takes a duel only from its master, its owner, its group or a GameMaster, and says no to anybody else. Free server bots duel as before (#1265)
