@@ -129,7 +129,7 @@ class StandPullLeashWiringTest(unittest.TestCase):
         member = body(REACH, "int ai::StandPullLeashVerdict(", "\n}\n")
         read = member.index("facts.targetNearIdlePack = StandPullTargetNearIdlePackRead(ai, bot, target,")
         self.assertLess(member.index("if (facts.melee)"), read)
-        self.assertLess(read, member.index("StandPullLeashReach(leash, facts, wx, wy, wz)"))
+        self.assertLess(read, member.index("StandPullReachOnFloor(bot, leash, facts, wx, wy, wz)"))
         # The tank asks the read at every distance: a target inside the chase edge is no safe approach by itself, the idle unit
         # can stand just outside the edge and the walk's first yards are already in its waking range.
         self.assertIn("if (leash.on)\n        facts.targetNearIdlePack = StandPullTargetNearIdlePackRead(ai, bot, target,", helper)
@@ -973,7 +973,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         # vector is declared before the read's block and never hands out a pointer.
         glue = body(REACH, "ai::StandLeashMoveVerdict ai::StandLeashJudgeDestination(", "\n}\n")
         self.assertLess(glue.index("std::vector<StandLeashRingUnit> rings;"), glue.index("if (source != StandLeashSource::Hazard"))
-        self.assertIn("StandLeashMoveVerdict const v = StandLeashJudgeMove(leash, f, rings);", glue)
+        self.assertIn("StandLeashMoveVerdict v = StandLeashJudgeMove(leash, f, rings);", glue)
         self.assertNotIn("rings.data()", glue)
         self.assertIn("inline StandLeashMoveVerdict StandLeashJudgeMove(StandPullLeash const& l, StandLeashMoveFacts const& f,\n        std::vector<StandLeashRingUnit> const& rings)", POLICY)
         self.assertIn("withRings.rings = rings.data();", POLICY)

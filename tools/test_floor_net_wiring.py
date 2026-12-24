@@ -34,7 +34,29 @@ class FloorNetWiring(unittest.TestCase):
         again = sup.index("ai::FightTetherFloorNear(wz, ai::kWalkFloorLineBandYd, wetEnd(), endFloor, wz)")
         self.assertGreater(again, sup.index("ShortenOutOfHazards("))
         self.assertLess(again, sup.rindex("FightTetherWalkWakesIdle("))
-        self.assertIn("point.isInWater() || point.isUnderWater()", sup)
+        # one floor read for every walk, and only swim-depth water keeps a height (no plain "is wet" read)
+        self.assertIn("auto wetEnd = [&] { return WalkEndSwims(bot, wx, wy, wz); };", sup)
+        self.assertIn("return WalkEndFloorAt(bot, wx, wy, probeZ, z);", sup)
+        swims = body(REACH, "static bool WalkEndSwims(")
+        self.assertIn("ai::FightTetherSwimEnd(", swims)
+        self.assertIn("liquid.level, liquid.depth_level", swims)
+        self.assertNotIn("IsInWater()", swims + sup[:first])
+
+    def test_stand_leash_walks_take_their_own_floor(self):
+        # every reach read goes through the floored one, before the sight and keep-out checks read its point
+        self.assertEqual(REACH.count("StandPullLeashReach("), 1)
+        self.assertEqual(REACH.count("StandPullReachOnFloor(bot, leash, facts, wx, wy, wz)"), 4)
+        walk = body(REACH, "bool ai::StandPullLeashSupervise(")
+        floored = walk.index("StandPullWalkFloored(bot, leash.z, reach.bz, wx, wy, wz)")
+        self.assertGreater(floored, walk.index("StandPullLeashWalkBack("))
+        self.assertLess(floored, walk.index("StandPullWalkEntersMineRing("))
+        self.assertLess(floored, walk.index("StandPullPointSees("))
+        judge = body(REACH, "ai::StandLeashMoveVerdict ai::StandLeashJudgeDestination(")
+        floored = judge.index("StandPullWalkFloored(bot, leash.z,")
+        self.assertGreater(floored, judge.index("StandLeashJudgeMove("))
+        self.assertLess(floored, judge.rindex("StandLeashEndRinged("))
+        intercept = POLICY[POLICY.index("inline bool StandHoldTargetPoint("):POLICY.index("inline void StandTankHoldTick(")]
+        self.assertLess(intercept.index("ai::WalkEndFloor("), intercept.index("r.standHoldInterceptOn = true;"))
 
     def test_hold_row_takes_its_own_floor(self):
         built = POLICY[POLICY.index("inline std::vector<HoldStand> HoldStands("):POLICY.index("inline void HoldStandsOnFloor(")]
