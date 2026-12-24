@@ -32,10 +32,12 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: a boss is no longer counted as down because another spawn of his lies dead while one was not looked at; a pool spawn that is not in this instance no longer counts as not looked at
 - `.tb arena <bot> dummy`: the `[BENCH]` lines now count crits and misses (they always read 0), and a missed, dodged or parried swing is no longer counted as a hit
 - `AiPlayerbot.ReactionMetrics = 1` now also logs one `[REACTION] interrupt` line a minute: how fast bots interrupt after they could (off by default, no change in what bots do)
+- Dungeon plans: in the Deadmines the tank no longer stops on the lip of a stair where no path was found; a full run on ForeverCore 0.1.44 passed (#1265)
 - Dungeon runs: with `TortoiseBots.Run.HoldClearOfIdle = 1` a tank or melee bot does not start a chase into a pack nobody has pulled once a pull's stand hold has let the tank go (default off; #1265)
 - Dungeon runs: with `TortoiseBots.Run.StandHoldWalkFirst = 1` the tank finishes his walk back after a pull before he attacks, unless a healer is in danger (default off; #1265)
 - Dungeon runs: a step for a boss that appears by script and already died earlier in this run ends at once instead of waiting and pausing (#1265)
 - Dungeon runs: a stand pull waits for a patrol by the way it walks, a follow order given during a sight pull survives a settings save, the body pull walks the way it checked, and a bot of your guild is left alone while its claim is not read yet (#1265)
+- Dungeon plans: in Blackrock Depths the party now walks round to the pack at the old step 41 before pulling it, so that pack now dies instead of being left alone; passed 3 of 3 live tries (#1265)
 - Dungeon plans on ForeverCore 0.1.44: Maraudon orange: run steps 504 to 508 no longer wait for a patrol that stands still; proven by a full run (#1265)
 - Druid bots in bear, cat, moonkin or tree form no longer shift out in combat to cast Mark of the Wild (tortoisebots/TortoiseBots#1725)
 - Outside dungeon runs (your own party, free bots) a ranged bot that walks to get sight of its target now stops as soon as it sees it from casting range, instead of walking on towards the target and the enemies behind it. Dungeon runs are unchanged.
