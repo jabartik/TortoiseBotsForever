@@ -4180,6 +4180,8 @@ bool MovementAction::TryPlaceUnstick(LastMovement& lastMove)
 
     if (moved)
     {
+        TortoiseBots::BotCommands::NoteRunBotMoved(bot, "place-unstick", islandX, islandY, islandZ, x, y, z,
+            "no navmesh path off the piece it stands on");
         if (movePet)
             pet->NearTeleportTo(x, y, z, pet->GetOrientation());
         // A stay or guard point on the island would walk the bot straight back: clear only that one.
@@ -6380,8 +6382,11 @@ bool MovementAction::FollowOnTransport(Unit* target)
             botPlatform->RemovePassenger(bot);
             // A same-map teleport, not a bare relocation: every client sees the bot land, and its movement info drops
             // the transport. Combat and the pet stay.
-            bot->TeleportTo(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
-                target->GetOrientation(), TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
+            float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
+            if (bot->TeleportTo(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
+                    target->GetOrientation(), TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET))
+                TortoiseBots::BotCommands::NoteRunBotMoved(bot, "ride-place", fromX, fromY, fromZ, target->GetPositionX(),
+                    target->GetPositionY(), target->GetPositionZ(), "left a transport its leader is off");
             return true;
         }
     }

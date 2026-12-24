@@ -3998,6 +3998,12 @@ struct Run
     // (OrderRefused), at most kMaxApproachSkips. Kept across steps: reset by the run's start and by a player's resume
     // (ResumeChecked) only, never by ResetStep.
     std::uint32_t approachSkips = 0;
+    // The walks this run could not make and skipped by a teleport that moved somebody (NoteRunMove): run-wide, once per armed
+    // skip, shown by the status and the end line. moveSkipCounted: the skip now armed is counted. moveSkipWhy: why its walk was
+    // given up, for the `move-skip` events. RescueDue clears both.
+    std::uint32_t moveSkips = 0;
+    bool moveSkipCounted = false;
+    std::string moveSkipWhy;
     // The approach skips the run refused this tick (a guard, the spent count): the glue turns each into a run event
     // ("skip refused: <guard> (<numbers>)"), so a live run shows why a skip did not go even when the step defers
     // instead of pausing.
@@ -9020,6 +9026,59 @@ inline std::string LeadDeathCount(const Run& r)
     return std::to_string(r.leadDeaths) + (r.leadDeaths == 1 ? " lead death" : " lead deaths");
 }
 
+// "N skip(s)" (Run::moveSkips), or "" for none.
+TB_RUN_FN std::string SkipCount(const Run& r)
+{
+    if (!r.moveSkips)
+        return std::string();
+    return std::to_string(r.moveSkips) + (r.moveSkips == 1 ? " skip" : " skips");
+}
+
+// The text of one teleport of a bot, for its run event: who, from where to where, how far, how much higher (+) or lower (-)
+// it landed, the rule that moved it and why. The reason goes last: an event's text is cut at its end.
+TB_RUN_FN std::string RunMoveText(const std::string& name, float fx, float fy, float fz, float tx, float ty, float tz,
+    const char* rule, const std::string& why)
+{
+    float const up = tz - fz;
+    return name + " from " + Num(fx) + " " + Num(fy) + " " + Num(fz) + " to " + Num(tx) + " " + Num(ty) + " " + Num(tz) + ", " +
+        Num(ai::PlanDistance(fx, fy, fz, tx, ty, tz)) + " yd, height " + (up < 0.0f ? "" : "+") + Num(up) + " yd, rule " + rule +
+        (why.empty() ? std::string() : ": " + why);
+}
+
+// One teleport of a rescue order, taken after the executor moved the bot (DoRescue, DoRescueMember): the event's kind and text,
+// and the skip's count. `move-skip`: a walk the run could not make (rule partial-stall, hop-cap or pull-skip). `wipe-return`:
+// the party's return after a wipe. `rescue-teleport`: the lead bot's other rescues (rule off-floor, other-part, replay or
+// stranded). It reads the run and moves nobody.
+TB_RUN_FN RunMoveEvent NoteRunMove(Run& r, const std::string& name, float fx, float fy, float fz, float tx, float ty, float tz)
+{
+    RunMoveEvent out;
+    char const* rule = "stranded";
+    std::string why = r.note;
+    if (r.strandApproach && r.strandWipe)
+    {
+        out.kind = "wipe-return";
+        rule = "wipe-return";
+    }
+    else if (r.strandApproach)
+    {
+        out.kind = "move-skip";
+        rule = r.strandStand ? "pull-skip" : r.strandPartial ? "partial-stall" : "hop-cap";
+        why = r.moveSkipWhy;
+        if (!r.moveSkipCounted)
+        {
+            r.moveSkipCounted = true;
+            ++r.moveSkips;
+        }
+    }
+    else
+    {
+        out.kind = "rescue-teleport";
+        rule = r.strandOffFloor ? "off-floor" : r.strandFromOtherPart ? "other-part" : r.strandReplay ? "replay" : "stranded";
+    }
+    out.why = RunMoveText(name, fx, fy, fz, tx, ty, tz, rule, why);
+    return out;
+}
+
 // The deferred pulls the run left alive (Run::deferGivenUp: not reachable from the floor
 // the party took, skipped at the end of their leg, on a failed retry or at a stop), for the
 // run's end: "" when there are none.
@@ -9128,6 +9187,9 @@ inline std::string DoneNote(const Run& r)
     std::string const lead = LeadDeathCount(r);
     if (!lead.empty())
         counts += (counts.empty() ? "" : ", ") + lead;
+    std::string const moved = SkipCount(r);
+    if (!moved.empty())
+        counts += (counts.empty() ? "" : ", ") + moved;
     std::string const skipped = SkippedLegsReport(r);
     std::string all = counts.empty() ? skipped : skipped.empty() ? counts : counts + "; " + skipped;
     std::string const deferred = DeferredReport(r);
@@ -18402,6 +18464,7 @@ inline bool PartialStallMoveSkip(Run& r, const Facts& f, float x, float y, float
         RescueDue(r, f, r.step);
         r.strandApproach = true;
         r.strandPartial = true;
+        r.moveSkipWhy = why;
         r.note = why + ": skipped by a teleport to its point";
         return true;
     }
@@ -18890,6 +18953,8 @@ inline void RescueDue(Run& r, const Facts& f, std::size_t target, bool offFloor)
     r.strandWipe = false;     // WipeReturnRescue sets it again after this
     r.strandPartial = false;  // PartialStallMoveSkip sets it again after this
     r.strandStand = false;    // ... and with it a pull skip's own landing (TryPullSkip)
+    r.moveSkipCounted = false;
+    r.moveSkipWhy.clear();
     r.skipApproved = false;
     r.skipMembersSent = 0;
     r.skipMemberOrder.clear();
@@ -28600,6 +28665,7 @@ inline bool TryPullSkip(Run& r, const Facts& f, const PlanStep& s, const std::st
     r.strandStandY = y;
     r.strandStandZ = z;
     r.strandApproach = true;
+    r.moveSkipWhy = why;
     r.approachStand = 3; // the search is spent: a second cap at this step is no stand search
     r.approachStandWanted = false;
     RequestRescueScan(r, r.strandIdx); // the stand's own read (RequestRescueScan's skip point)
@@ -29399,6 +29465,7 @@ TB_RUN_FN void ApproachHop(Run& r, const Facts& f, const PlanStep& s, std::uint3
             // does one after kStrandTries failed teleports.
             RescueDue(r, f, r.step);
             r.strandApproach = true;
+            r.moveSkipWhy = why;
             r.note = why + ": skipped by a teleport to its point";
             return;
         }
@@ -63309,6 +63376,7 @@ TB_RUN_FN StatusFields StatusParts(const Run& r)
     f.left = r.deferGivenUp.size() + r.deferredPulls.size() + (DeferRetryOn(r) ? 1 : 0);
     f.speed = TrailLabel(r);
     f.waived = WaivedBossList(r);
+    f.skips = SkipCount(r);
     return f;
 }
 TB_RUN_FN std::string StatusLine(const Run& r)
@@ -63319,7 +63387,8 @@ TB_RUN_FN std::string StatusLine(const Run& r)
         "|" + f.phase + "|" + (f.note.empty() ? "-" : f.note) +
         (f.left ? "|left " + std::to_string(f.left) : std::string()) +
         (f.speed.empty() ? std::string() : "|" + f.speed) +
-        (f.waived.empty() ? std::string() : "|waived " + f.waived);
+        (f.waived.empty() ? std::string() : "|waived " + f.waived) +
+        (f.skips.empty() ? std::string() : "|" + f.skips);
 }
 
 // Which steps the run leader does today; the rest pause the run.

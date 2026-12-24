@@ -1092,6 +1092,8 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         StartOutcome const started = StartRun(leader, check.plan, nowMs, check.fromStep, check.untilStep, check.untilText);
         if (!started.code.empty())
             return notRestarted(started.code.c_str(), started.detail, replyRec);
+        // A replan is the same run on new plan rows: the walks it skipped stay counted on the restarted record.
+        started.rec->run.moveSkips = replanpolicy::KeptMoveSkips(replyRec.run.moveSkips, started.rec->run.moveSkips);
         NoteReplan(*started.rec, nowMs, int32(check.fromStep), "plan rows reloaded: " + std::to_string(swap.changes) + " changes; restarted at step " +
             std::to_string(check.fromStep));
         Rec end("run");

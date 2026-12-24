@@ -1597,6 +1597,8 @@ void PlayerbotAI::UpdateOwnerSteps()
                 bool const moved = bot->TeleportTo(bot->GetMapId(), x, y, z, bot->GetOrientation(), TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
                 if (moved)
                 {
+                    TortoiseBots::BotCommands::NoteRunBotMoved(bot, "catch-up", fromX, fromY, fromZ, x, y, z,
+                        "no headway toward the player it follows");
                     Pet* const pet = bot->GetPet();
                     if (pet && pet->IsInWorld() && pet->IsAlive() && pet->GetMapId() == bot->GetMapId())
                         pet->NearTeleportTo(x, y, z, pet->GetOrientation());

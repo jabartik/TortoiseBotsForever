@@ -1801,6 +1801,7 @@ static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> c
     {
         if (down(bot))
             return true;
+        float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
         // TeleportBotNextTo refuses a self target. The lead uses the same
         // core primitive and explicit instance as the followers.
         if (bot == lead)
@@ -1824,6 +1825,9 @@ static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> c
             if (!h4::TeleportBotNextTo(bot, lead, false, record, &landing, false, false, route->guarded))
                 return false;
         }
+        NoteTaskEvent(rec, GameTime::GetGameTimeMS(), "portal-bring", -1,
+            DungeonRun::RunMoveText(NameOf(bot), fromX, fromY, fromZ, route->x, route->y, route->z, "portal-bring",
+                "the plan row's crossing the core has no walk for"));
         if (PlayerbotAI* ai = AiOf(bot))
             ai->DropQueuedMovementOrders();
         uint32 seq = 0;

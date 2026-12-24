@@ -37,6 +37,13 @@ void ResetStep(Run& r);
 
 std::string WipeCounts(const Run& r);
 
+std::string SkipCount(const Run& r);
+
+std::string RunMoveText(const std::string& name, float fx, float fy, float fz, float tx, float ty, float tz,
+    const char* rule, const std::string& why);
+
+RunMoveEvent NoteRunMove(Run& r, const std::string& name, float fx, float fy, float fz, float tx, float ty, float tz);
+
 std::string UntilLabel(const Run& r);
 
 bool IsWalkBackPoint(const Run& r, std::size_t i);
