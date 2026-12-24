@@ -49,14 +49,18 @@ namespace
     // form), a silence or stun, a cast already in progress or a row the bot's
     // strategy does not hold all refuse the cast, and the picked member would
     // only hold the party's cast until its claim ran out.
-    bool InterruptKickerCanCast(PlayerbotAI* memberAi, uint32 spellId, char const* spellName, Unit* castUnit)
+    // `aboutToCount`: a global cooldown or a cast under way does not make him unready.
+    bool InterruptKickerCanCast(PlayerbotAI* memberAi, uint32 spellId, char const* spellName, Unit* castUnit,
+        bool aboutToCount)
     {
         if (!InterruptRowActive(memberAi, spellName))
             return false;
         // Range and facing are the reach check's business; this probe asks only
         // whether the cast itself would be refused.
         SpellCastResult check = SPELL_CAST_OK;
-        return memberAi->CanCastSpell(spellId, castUnit, 0, true, nullptr, true, false, false, &check);
+        if (memberAi->CanCastSpell(spellId, castUnit, 0, true, nullptr, true, false, false, &check))
+            return true;
+        return aboutToCount && (check == SPELL_FAILED_NOT_READY || check == SPELL_FAILED_SPELL_IN_PROGRESS);
     }
 
     // One member's best interrupt at the moment the order is latched: the
@@ -95,6 +99,9 @@ namespace
                 return;
             if (mustStopCast && !memberAi->IsInterruptableSpellCasting(reference, name, true))
                 return;
+            // AiPlayerbot.InterruptKeepForListed: he will not spend it on this cast.
+            if (mustStopCast && InterruptKeptBack(memberAi, name, reference))
+                return;
             hasInterrupt = true;
             float spellRange = 0.0f;
             memberAi->GetSpellRange(name, &spellRange);
@@ -102,7 +109,7 @@ namespace
                 reach = spellRange;
             if (!sServerFacade.IsSpellReady(member, id))
                 return;
-            if (!InterruptKickerCanCast(memberAi, id, name, reference))
+            if (!InterruptKickerCanCast(memberAi, id, name, reference, mustStopCast))
                 return;
             kicker.ready = true;
             if (spellRange > readyReach)

@@ -12,7 +12,6 @@
 #include "playerbot/strategy/values/CcMarkHoldPolicy.h"
 #include "playerbot/strategy/values/InterruptTargetValue.h"
 #include "playerbot/strategy/values/TargetValue.h"
-#include "host/TbSpellHelpers.h"
 #include "runtime/policy/class/JudgementUpkeepPolicy.h"
 #include "runtime/policy/class/ProtStrikePolicy.h"
 #include "runtime/policy/class/HolyMeleeWeavePolicy.h"
@@ -495,10 +494,6 @@ Unit* PaladinStunTargetValue::Calculate()
     uint32 const spellId = AI_VALUE2(uint32, "spell id", "hammer of justice");
     if (!spellId || !sServerFacade.IsSpellReady(bot, spellId))
         return nullptr;
-    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
-    if (!info || !TortoiseBots::PaladinStunAffordable(bot->GetPower(POWER_MANA), bot->GetMaxPower(POWER_MANA),
-            TbSpellHelpers::PowerCost(info, bot), sPlayerbotAIConfig.lowMana))
-        return nullptr;
 
     Unit* const current = AI_VALUE(Unit*, "current target");
     bool const isTank = ai->IsTank(bot);
@@ -517,8 +512,8 @@ Unit* PaladinStunTargetValue::Calculate()
     CcGuard ccGuard(ai);
     auto takes = [&](Unit* unit)
     {
-        if (!unit || !unit->IsAlive() ||
-            !TortoiseBots::PaladinStunConsiders(unit == current, isTank, castsAtMember(unit)))
+        if (!unit || !unit->IsAlive() || !TortoiseBots::PaladinStunConsiders(unit == current, isTank,
+                castsAtMember(unit), !unit->IsCreature() || unit->IsInCombat()))
             return false;
         // A stun counts here whatever AiPlayerbot.InterruptAllowStun says; the immune and every boss are refused.
         if (!ai->IsInterruptableSpellCasting(unit, "hammer of justice", true, true))
@@ -545,8 +540,6 @@ Unit* PaladinStunTargetValue::Calculate()
             }
         }
     }
-    if (picked && group)
-        BuffClaimRegistry::Claim(bot->GetGUID(), picked->GetGUID(), InterruptClaimKey());
     return picked;
 }
 

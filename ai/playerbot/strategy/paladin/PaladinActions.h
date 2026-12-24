@@ -847,6 +847,7 @@ namespace ai
     {
     public:
         CastHammerOfJusticeOnCastingEnemyAction(PlayerbotAI* ai) : CastSpellAction(ai, "hammer of justice") {}
+        bool Execute(Event& event) override;
 
     protected:
         std::string GetTargetName() override { return "paladin stun target"; }

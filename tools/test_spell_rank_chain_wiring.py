@@ -29,7 +29,7 @@ CLASSIC_ID_END = 100000
 
 # (class, spell name) -> why the bot does not cast the highest rank by name.
 PINNED = {
-    ('priest', 'dark sacrifice'): 'no action casts it; no trainer sells rank 1, so it is not taught (ranks 2 to 5 are)',
+    ('priest', 'dark sacrifice'): 'no action casts it; no trainer sells rank 1, which rank 2 requires, so a bot learns none',
     ('mage', 'conjure food'): 'the conjure actions pick the rank by items per cast, not by name',
     ('mage', 'conjure water'): 'the conjure actions pick the rank by items per cast, not by name',
     ('hunter', 'lacerate'): 'the level-60 rank is sold by no trainer and is on no book list; not taught to bots',

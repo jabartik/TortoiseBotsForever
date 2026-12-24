@@ -30,16 +30,13 @@ int main()
     // The health line itself is not below it.
     CHECK(!PaladinEmergencyStun(50, 60, 50));
 
-    // The threat floor: 15 % of a 1862 bar is 279 mana, and the stun costs 33.
-    CHECK(PaladinStunAffordable(312, 1862, 33, 15));
-    CHECK(!PaladinStunAffordable(311, 1862, 33, 15));
-    CHECK(!PaladinStunAffordable(20, 1862, 33, 0));
-
     // Every paladin: his own target. A tank: also another enemy casting at a party member.
-    CHECK(PaladinStunConsiders(true, false, false));
-    CHECK(PaladinStunConsiders(false, true, true));
-    CHECK(!PaladinStunConsiders(false, false, true));
-    CHECK(!PaladinStunConsiders(false, true, false));
+    CHECK(PaladinStunConsiders(true, false, false, true));
+    CHECK(PaladinStunConsiders(false, true, true, true));
+    CHECK(!PaladinStunConsiders(false, false, true, true));
+    CHECK(!PaladinStunConsiders(false, true, false, true));
+    // His target is an unpulled mob with an ambient channel: a stun would open the pull.
+    CHECK(!PaladinStunConsiders(true, true, false, false));
 
     std::printf("All %d paladin stun checks PASSED!\n", checks);
     return 0;

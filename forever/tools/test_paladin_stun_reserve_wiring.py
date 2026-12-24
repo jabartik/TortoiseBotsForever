@@ -75,8 +75,10 @@ class PaladinStunsACast(unittest.TestCase):
         body = function("Unit* PaladinStunTargetValue::Calculate()")
         # A stun counts whatever AiPlayerbot.InterruptAllowStun says; the probe refuses the immune and the bosses.
         self.assertIn('ai->IsInterruptableSpellCasting(unit, "hammer of justice", true, true)', body)
-        self.assertIn("TortoiseBots::PaladinStunAffordable(", body)
-        self.assertIn("sPlayerbotAIConfig.lowMana", body)
+        # An unpulled mob is left alone: a stun would open the pull.
+        self.assertIn("!unit->IsCreature() || unit->IsInCombat()", body)
+        # No mana floor of its own: the stun costs less than the threat spell it could displace.
+        self.assertNotIn("lowMana", body)
         self.assertIn("TortoiseBots::PaladinStunConsiders(", body)
         self.assertIn("ai->IsTank(bot)", body)
         self.assertIn("AttackersValue::CharmedAllyForbidsHarmful(unit, bot)", body)
@@ -84,7 +86,15 @@ class PaladinStunsACast(unittest.TestCase):
         # Never two bots on one cast, and none when a kick of the party can stop it.
         self.assertIn("BuffClaimRegistry::IsClaimedByOther(bot->GetGUID(), unit->GetGUID(), InterruptClaimKey())", body)
         self.assertIn("PartyKickReady(ai, unit)", body)
-        self.assertIn("BuffClaimRegistry::Claim(bot->GetGUID(), picked->GetGUID(), InterruptClaimKey())", body)
+        # The claim is the cast's, not the pick's: a vetoed cast must not hold a kick off.
+        self.assertNotIn("BuffClaimRegistry::Claim(", body)
+
+    def test_the_claim_is_written_when_the_cast_goes_out(self):
+        source = (PALADIN / "PaladinActions.cpp").read_text(encoding="utf-8")
+        start = source.index("bool CastHammerOfJusticeOnCastingEnemyAction::Execute(Event& event)")
+        body = source[start:source.index("\n}\n", start)]
+        self.assertLess(body.index("if (!CastSpellAction::Execute(event))"),
+                        body.index("BuffClaimRegistry::Claim(bot->GetGUID(), guid, InterruptClaimKey())"))
 
     def test_a_kick_is_ready_only_when_it_stops_this_cast(self):
         start = KICKS.index("bool ai::PartyKickReady(PlayerbotAI* ai, Unit* unit)")
@@ -92,6 +102,14 @@ class PaladinStunsACast(unittest.TestCase):
         self.assertIn('BuildKickers(ai->GetBot(), "", unit, false, true)', body)
         self.assertIn("kicker.ready && kicker.inRange", body)
         self.assertIn('if (mustStopCast && !memberAi->IsInterruptableSpellCasting(reference, name, true))', KICKS)
+
+    def test_a_kick_about_to_fire_counts_and_a_kept_one_does_not(self):
+        start = KICKS.index("bool InterruptKickerCanCast(")
+        body = KICKS[start:KICKS.index("\n    }\n", start)]
+        # A global cooldown or a cast under way ends within the enemy's cast.
+        self.assertIn("check == SPELL_FAILED_NOT_READY || check == SPELL_FAILED_SPELL_IN_PROGRESS", body)
+        self.assertIn("InterruptKickerCanCast(memberAi, id, name, reference, mustStopCast)", KICKS)
+        self.assertIn("if (mustStopCast && InterruptKeptBack(memberAi, name, reference))", KICKS)
 
     def test_the_stun_is_no_kick_of_the_rotation(self):
         start = KICKS.index("char const* const kKickerSpells[]")
