@@ -44,6 +44,8 @@ class IdleClearWiring(unittest.TestCase):
         self.assertLess(read.index("!tuning::HoldClearOfIdleOn()"), read.index("RunOfBot(member)"))
         rule = body(REACH, "bool ai::IdleClearReachHeld(")
         self.assertLess(rule.index("TortoiseBots::run::IdleClearOfMember("), rule.index("GetAiObjectContext()"))
+        due = body(REACH, "bool ai::IdleClearEngageDue(")
+        self.assertLess(due.index("TortoiseBots::run::IdleClearOfMember("), due.index("GetVictim()"))
 
     def test_the_rule_is_the_runs_after_the_release_and_off_in_raids(self):
         tick = body("runtime/DungeonRunPolicy.h", "inline void StandTankHoldTick(")

@@ -3173,6 +3173,7 @@ struct Facts
     // within kSeeYd of the lead bot; bossAlive: he stands in the step's units.
     bool bossDeadNearSpot = false;
     bool bossDeadNearLead = false;
+    bool bossReadAlive = false; // a boss step: a living one of its entry was read, inside the row's radius or not
     // ... and that corpse's guid and place (the nearest to the step's point when
     // there are several; 0: none seen), so a later `loot` step finds it where it
     // lies, not where the plan says he spawns (Revelosh dies 50-60 yd from his spot).
@@ -4496,6 +4497,7 @@ struct Run
     // the row's hold over; at the row's seconds the run ends.
     std::uint32_t bossGateHeldMs = 0;
     bool bossSeenAlive = false;     // a boss step: the boss was among the step's living units
+    bool bossReadAlive = false;     // ... read alive on this pass of the row (Facts::bossReadAlive): no 'already down' then
     // The run line's Hakkar notes (Facts::bossHpPct/bossBerserk/seekSiphon*): each is written once, the enrage at 540 s
     // and when the aura lands, the siphon once per cycle (kHakkarEntry, kHakkarBerserkSpell).
     bool bossBerserkSoonNoted = false;
@@ -8519,6 +8521,7 @@ TB_RUN_FN void ResetStep(Run& r)
     // if he had been seen alive here, so his corpse near the lead bot is boss down.
     const PlanStep* const resetStep = Current(r);
     r.bossSeenAlive = resetStep && resetStep->kind == PlanStepKind::Boss && r.bossFoughtEarly.count(resetStep->entry) != 0;
+    r.bossReadAlive = false; // only a read of this pass: a boss fought early and killed since reads none
     r.bossSearchWanted = false;
     // The 600 s is cumulative per step across a pause and its resume: Resume calls ResetStep on the SAME step, so the timer
     // stays; NextStep moves on, so a new step starts it over, and so does a wipe return (ResetStandPullHold: the return is
@@ -40279,6 +40282,7 @@ inline bool StealthBaitTick(Run& r, const Facts& f, const PlanStep& s, std::uint
 inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vector<std::uint32_t>& killOrder,
     std::uint32_t dt, std::string& order)
 {
+    r.bossReadAlive = r.bossReadAlive || (s.kind == PlanStepKind::Boss && f.bossReadAlive);
     // The stealth bait of a flagged row, for the row's own team only (another team's row is skipped below, as any other pack is):
     // its walk and hold, or its pass. A bait left this tick (its formation read visible) ran the player gate with its exemption:
     // a player far from the lead bot holds the pull here, and the gate runs again next tick without the exemption.
@@ -41024,8 +41028,9 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
             NextStep(r, BossEventOffNote(f.bossSearchEventId, f.bossSearchEventName));
             return;
         }
-        // A replayed row of a script-summoned boss this run saw die: there is no spawn to find, and nothing to skip.
-        if (r.bossStepsDown.count(r.step) && f.bossSearchRead && f.bossSearchNoSpawn)
+        // A replayed row of a script-summoned boss this run saw die: there is no spawn to find, and nothing to skip. Not
+        // when a living one was read on this pass: the script summoned him again.
+        if (r.bossStepsDown.count(r.step) && !r.bossReadAlive && f.bossSearchRead && f.bossSearchNoSpawn)
         {
             NextStep(r, "boss " + std::to_string(s.entry) + " already down in this run: a script summons him and the run saw his kill");
             return;

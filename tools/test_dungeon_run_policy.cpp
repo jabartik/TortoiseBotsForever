@@ -78760,6 +78760,30 @@ static void TestBossNotAtHisSpotIsSearchedForInTheInstance()
     Tick(nsd, noSpawn);
     CHECK(nsd.state == State::Running && nsd.step == 1 && !nsd.notCleared.count(0));
     CHECK(nsd.note.find("already down in this run") != std::string::npos);
+    // A living one read on the replayed row, inside its radius or not (the script summoned him again): never 'already down',
+    // skippable or not. A wipe starts the pass over: none read since, he is down as before.
+    for (std::uint32_t const flags : {0u, std::uint32_t(ai::kPlanFlagNoSkip)})
+    {
+        plan.steps[0].flags = flags;
+        Run again = Start(&plan);
+        again.bossStepsDown.insert(0);
+        Facts yonder = f;
+        yonder.bossReadAlive = true;
+        Tick(again, yonder);
+        CHECK(again.bossReadAlive);
+        toWindow(again, f);
+        Tick(again, noSpawn);
+        CHECK(again.note.find("already down in this run") == std::string::npos);
+        CHECK(flags ? again.state == State::Paused && again.step == 0 : again.step == 1 && again.notCleared.count(0));
+        Run wiped = Start(&plan);
+        wiped.bossStepsDown.insert(0);
+        Tick(wiped, yonder);
+        ResetStep(wiped);
+        CHECK(!wiped.bossReadAlive);
+        toWindow(wiped, f);
+        Tick(wiped, noSpawn);
+        CHECK(wiped.step == 1 && wiped.note.find("already down in this run") != std::string::npos);
+    }
     // A summoning boss a door needs (the loader's own 262144, or a hand-set row) pauses.
     plan.steps[0].flags = ai::kPlanFlagNoSkip;
     Run nsn = Start(&plan);
@@ -106266,9 +106290,10 @@ static void TestRunTuningRescueArrivalCancel()
         RescueReadClear(f, r);
         std::string order;
         WalkBack(r, f, kTickMs, order);
-        CHECK((r.note.find("the pending rescue is dropped unspent") != std::string::npos) == (mode == 1));
+        // The drop is unspent and the walk back goes on in the same tick: its own note (here its end) replaces the drop's.
+        CHECK((!r.strandDue && !r.strandOn && order.empty()) == (mode == 1));
         if (mode == 1)
-            CHECK(!r.strandDue && !r.strandOn && order.empty());
+            CHECK(r.note == "walked back to step 1");
         if (mode == 0)
             CHECK(order == "rescue from 50.0 0.0 6.2 to 50.0 0.0 0.0");
     }

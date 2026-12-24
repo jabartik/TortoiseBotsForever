@@ -7,6 +7,7 @@
 #include "playerbot/ServerFacade.h"
 #include "host/TbSpellHelpers.h"
 #include "SpellMgr.h"
+#include "runtime/DungeonRunTuning.h"  // TortoiseBots.Run.RunnerGuard
 
 using namespace ai;
 
@@ -105,10 +106,12 @@ void ClassStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "self defence needed",
         NextAction::array(0, new NextAction("defend self", ACTION_EMERGENCY + 2), NULL)));
 
-    // TortoiseBots.Run.RunnerGuard (the trigger is false with the key off).
-    triggers.push_back(new TriggerNode(
-        "runner to slow",
-        NextAction::array(0, new NextAction("slow runner", ACTION_HIGH + 2), NULL)));
+    // TortoiseBots.Run.RunnerGuard. Off, there is no trigger at all: a built one takes one rand() and shifts every later
+    // trigger's timing.
+    if (TortoiseBots::DungeonRun::Tuning().runnerGuard)
+        triggers.push_back(new TriggerNode(
+            "runner to slow",
+            NextAction::array(0, new NextAction("slow runner", ACTION_HIGH + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
         "invalid target",

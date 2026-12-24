@@ -1010,6 +1010,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         }
         if (bossEntry && f.bossHpPct < 0 && c.healthPct >= 0.0f)
             f.bossHpPct = static_cast<int>(c.healthPct);
+        // Before the radius filter below: a boss a script summoned beside the row's radius lives all the same.
+        f.bossReadAlive = f.bossReadAlive || bossEntry;
         PullReadIn read;
         bool residue = false;
         if (pullStep)
@@ -1079,8 +1081,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
                     break;
             }
         }
-        else if (fromPoint > step.radius)
-            continue; // a boss step lists no patrollers
+        else if (fromPoint > step.radius && !(bossEntry && run.bossStepsDown.count(run.step)))
+            continue; // a boss step lists no patrollers; a replayed boss row lists its living boss wherever it stands
         bool known = false;
         for (UnitFact const& have : f.units)
             known = known || have.guid == c.handle;

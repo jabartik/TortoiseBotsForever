@@ -16,7 +16,7 @@ class BossReplayDownWiringTest(unittest.TestCase):
     def test_both_boss_down_ends_remember_the_row(self):
         policy = text("runtime/DungeonRunPolicy.h")
         self.assertEqual(policy.count("r.bossStepsDown.insert(r.step);"), 2)
-        self.assertIn("if (r.bossStepsDown.count(r.step) && f.bossSearchRead && f.bossSearchNoSpawn)", policy)
+        self.assertIn("if (r.bossStepsDown.count(r.step) && !r.bossReadAlive && f.bossSearchRead && f.bossSearchNoSpawn)", policy)
 
     def test_the_instance_is_asked_for_a_replayed_row(self):
         self.assertIn("for (std::size_t const down : r.bossStepsDown)", text("forever/src/host/run/TbRunFactsPure.h"))
