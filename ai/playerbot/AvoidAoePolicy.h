@@ -176,6 +176,7 @@ namespace ai
     {
         float x, y, z, walkYd;
         bool free;
+        bool trail = false; // a point of the bot's own way: AoeTrailWalks judges it first
     };
     constexpr float kAoeLineExitDzYd = 3.0f;
     inline int AoeLineExitPick(std::vector<AoeLineExit> const& spots, float fromZ)
@@ -209,9 +210,56 @@ namespace ai
             return true;
         }
     };
-    template <class Free, class Crosses>
+    // #1265 a point of the bot's own way may be near on the map and a long walk off (up a ramp, round a wall): it lies on the bot's
+    // floor, its walk is at most the cloud's radius and kAoeTrailWalkExtraYd, and a tank takes none farther from his anchor than
+    // kAoeTankAnchorYd. One decision reads at most kAoeTrailPathQueries paths for them and keeps each.
+    constexpr float kAoeTrailWalkExtraYd = 12.0f;
+    constexpr std::size_t kAoeTrailPathQueries = 4;
+    struct AoeTrailWalks
+    {
+        float botX = 0.0f, botY = 0.0f, botZ = 0.0f, anchorX = 0.0f, anchorY = 0.0f;
+        float radius = 0.0f;
+        bool tank = false;
+        std::vector<std::pair<std::size_t, float>> read; // spot, walk in yards (-1: no path)
+        // The walk to spot i, -1: no candidate. `path()` reads it: its length, -1 without one.
+        template <class Path>
+        float Of(std::size_t i, AoeLineExit const& spot, Path path)
+        {
+            float const maxYd = radius + kAoeTrailWalkExtraYd;
+            float const dx = spot.x - botX, dy = spot.y - botY;
+            float const ax = spot.x - anchorX, ay = spot.y - anchorY;
+            if (std::fabs(spot.z - botZ) > kAoeLineExitDzYd || std::sqrt(dx * dx + dy * dy) > maxYd ||
+                (tank && std::sqrt(ax * ax + ay * ay) > kAoeTankAnchorYd))
+                return -1.0f;
+            float yd = -1.0f;
+            auto const kept = std::find_if(read.begin(), read.end(),
+                [&](std::pair<std::size_t, float> const& one) { return one.first == i; });
+            if (kept != read.end())
+                yd = kept->second;
+            else if (read.size() < kAoeTrailPathQueries)
+            {
+                yd = path();
+                read.push_back({ i, yd });
+            }
+            return yd <= maxYd ? yd : -1.0f;
+        }
+    };
+    // A way's length, point to point.
+    template <class Way>
+    inline float AoeWayLength(Way const& way)
+    {
+        float yd = 0.0f;
+        for (std::size_t i = 1; i < way.size(); ++i)
+        {
+            float const dx = way[i].x - way[i - 1].x, dy = way[i].y - way[i - 1].y, dz = way[i].z - way[i - 1].z;
+            yd += std::sqrt(dx * dx + dy * dy + dz * dz);
+        }
+        return yd;
+    }
+    // `walk(i)` of a trail spot: its walk, -1: no candidate. It ranks by that walk, any other spot by the straight line.
+    template <class Free, class Crosses, class Walk>
     inline int AoeTankSpotPick(std::vector<AoeLineExit> const& spots, float anchorX, float anchorY, float botX, float botY, float limitYd,
-        Free free, Crosses crosses)
+        Free free, Crosses crosses, Walk walk)
     {
         std::vector<std::pair<std::pair<int, float>, std::size_t>> order;
         for (std::size_t i = 0; i < spots.size(); ++i)
@@ -222,11 +270,32 @@ namespace ai
             float const dx = spots[i].x - botX, dy = spots[i].y - botY;
             order.push_back({ { crosses(i) ? 1 : 0, std::sqrt(dx * dx + dy * dy) }, i });
         }
-        std::sort(order.begin(), order.end());
-        for (auto const& next : order)
-            if (free(next.second))
-                return static_cast<int>(next.second);
+        std::vector<bool> walked(spots.size(), false);
+        while (!order.empty())
+        {
+            auto const at = std::min_element(order.begin(), order.end());
+            auto const next = *at;
+            order.erase(at);
+            std::size_t const i = next.second;
+            if (spots[i].trail && !walked[i])
+            {
+                walked[i] = true;
+                float const yd = walk(i); // never shorter than the straight line it stood in the order with
+                if (yd >= 0.0f)
+                    order.push_back({ { next.first.first, yd }, i });
+                continue;
+            }
+            if (free(i))
+                return static_cast<int>(i);
+        }
         return -1;
+    }
+    // Without a way of the bot's own among the spots.
+    template <class Free, class Crosses>
+    inline int AoeTankSpotPick(std::vector<AoeLineExit> const& spots, float anchorX, float anchorY, float botX, float botY, float limitYd,
+        Free free, Crosses crosses)
+    {
+        return AoeTankSpotPick(spots, anchorX, anchorY, botX, botY, limitYd, free, crosses, [](std::size_t) { return -1.0f; });
     }
 
     // The effect's own circle: whether a unit that is not this bot (his target) stands in it. `radius` carries this bot's reach.

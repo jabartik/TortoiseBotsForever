@@ -8094,16 +8094,15 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         for (float const outYd : { 1.0f, 4.0f })
             ring(hazardCenter.getX(), hazardCenter.getY(), botPos.getZ(), radius + outYd);
         for (FollowTrailPoint const& point : ai->GetOwnTrail()) // the way he came
-            spots.push_back(AoeLineExit{ point.x, point.y, point.z, 0.0f, true });
+            spots.push_back(AoeLineExit{ point.x, point.y, point.z, 0.0f, true, true });
         spots.push_back(AoeLineExit{ anchorX, anchorY, anchorZ, 0.0f, true });
         for (float const yd : { 3.0f, 6.0f, 7.9f, 12.0f, 18.0f })
             ring(anchorX, anchorY, anchorZ, yd);
         std::vector<WorldPosition> way;
         bool overLine = false; // the ledge line serves against sleeping packs, not against life
         AoeQueryBudget reads;
-        // `free` of a spot: the cheap tests first, then at most kAoeStepPathQueries path reads in one try. A spot that failed
-        // or whose walk was refused at its launch is not asked again (until the ledge line is given up).
-        auto const free = [&](std::size_t i)
+        // The cheap tests of a spot, with its floor.
+        auto const clear = [&](std::size_t i)
         {
             AoeLineExit& spot = spots[i];
             float z = 0.0f;
@@ -8114,10 +8113,37 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 AoeEndNearSleeper(sleepers, AoePoint{ botPos.getX(), botPos.getY(), botPos.getZ() }, AoePoint{ spot.x, spot.y, z }))
                 return spot.free = false;
             spot.z = z;
-            WorldPosition const to(bot->GetMapId(), spot.x, spot.y, z);
-            if (!reads.Take())
+            return true;
+        };
+        // The way the bot came: its own few path reads, each path kept for this decision.
+        AoeTrailWalks trail{ botPos.getX(), botPos.getY(), botPos.getZ(), anchorX, anchorY, radius, PlayerbotAI::IsTank(bot) };
+        std::map<std::size_t, std::vector<WorldPosition>> trailWays;
+        auto const walk = [&](std::size_t i)
+        {
+            if (!clear(i))
+                return -1.0f;
+            return trail.Of(i, spots[i], [&]
+            {
+                WorldPosition const to(bot->GetMapId(), spots[i].x, spots[i].y, spots[i].z);
+                std::vector<WorldPosition>& route = trailWays[i];
+                route = botPos.getPathTo(to, bot);
+                return to.isPathTo(route) ? AoeWayLength(wayTo(route)) : -1.0f;
+            });
+        };
+        // `free` of a spot: the cheap tests first, then at most kAoeStepPathQueries path reads in one try. A spot that failed
+        // or whose walk was refused at its launch is not asked again (until the ledge line is given up).
+        auto const free = [&](std::size_t i)
+        {
+            if (!clear(i))
+                return false;
+            AoeLineExit& spot = spots[i];
+            WorldPosition const to(bot->GetMapId(), spot.x, spot.y, spot.z);
+            if (spot.trail)
+                way = trailWays[i]; // read by walk
+            else if (!reads.Take())
                 return false; // not asked: the next try may
-            way = botPos.getPathTo(to, bot);
+            else
+                way = botPos.getPathTo(to, bot);
             if (!to.isPathTo(way) || (!overLine && stepOverLedge(to)) || wakesPack(wayTo(way)))
                 return spot.free = false;
             return true;
@@ -8145,7 +8171,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             }
             float const limit = attempt == 0 ? own : kAoeRangedAnchorYd;
             int pick = -1;
-            while ((pick = AoeTankSpotPick(spots, anchorX, anchorY, botPos.getX(), botPos.getY(), limit, free, crosses)) >= 0)
+            while ((pick = AoeTankSpotPick(spots, anchorX, anchorY, botPos.getX(), botPos.getY(), limit, free, crosses, walk)) >= 0)
             {
                 AoeLineExit const out = spots[static_cast<std::size_t>(pick)];
                 bool launched = false;
