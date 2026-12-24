@@ -217,6 +217,7 @@ namespace ai
                 creators["mutilate"] = [](PlayerbotAI* ai) { return new MutilateTrigger(ai); };
                 creators["death mark"] = [](PlayerbotAI* ai) { return new DeathMarkTrigger(ai); };
                 creators["backstab"] = [](PlayerbotAI* ai) { return new BackstabTrigger(ai); };
+                creators["no dagger in main hand"] = [](PlayerbotAI* ai) { return new NoDaggerMainHandTrigger(ai); };
                 creators["envenom"] = [](PlayerbotAI* ai) { return new EnvenomTrigger(ai); };
                 creators["shadow of death"] = [](PlayerbotAI* ai) { return new ShadowOfDeathTrigger(ai); };
                 creators["mark for death"] = [](PlayerbotAI* ai) { return new MarkForDeathTrigger(ai); };

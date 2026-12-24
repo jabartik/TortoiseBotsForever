@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Assassination and Subtlety rogue bots get daggers: `.tb gearup` follows a `.tb spec` still waiting or given just after it, hires, pool and autogear offer these specs daggers only, and a worn weapon the spec cannot strike with no longer keeps its slot by score (a protection tank's two-hander neither). Without a dagger in the main hand they build with Sinister Strike
 - `.bot summon` never takes a bot out of a running boss encounter, and each use of the lone-fight way waits its own minute; `.bot dungeon` reads a player's talents alone (no substitute tank)
 - Dungeon runs: a player whose client died (still in the world for a minute) counts as offline at once, so no new pull goes out
 - Run start: a tank bot that is not inside the dungeon is named so, with `.bot summon`, instead of a distance of thousands of yards

@@ -70,6 +70,11 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai);
 // TbHostOwnership.cpp BotCommands::IsInCommandedGroup: true for a bot that `.tb master` bound to a commander outside its group.
 bool IsCommandedBot(Player* bot);
 
+// The talent tab of a `.tb spec` order still waiting in the bot's queue, or -1: the spec the bot is being given (TbOrders.cpp).
+int PendingSpecTab(ObjectGuid bot);
+// After a spec is applied: a rogue `.tb gearup` dressed has its weapons judged once more (TbGearup.cpp).
+void RejudgeWeaponsAfterSpec(Player* bot);
+
 // What `.tb state` shows of the bot's last order, and the role `.tb role` asked for (0 = none). Defined with the slice only.
 struct OrderStatus
 {

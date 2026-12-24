@@ -244,7 +244,10 @@ void RunAutogearPass(Player* target,
 
         Item* existing = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
         ItemTemplate const* curTpl = existing ? existing->GetTemplate() : nullptr;
-        uint32 const currentScore = ScoreEquippedSlot(target, playerClass, specId, slot);
+        // A worn weapon the spec cannot strike with (a dagger spec's fist weapon) counts as an empty slot, whatever it scores.
+        bool const wornBlocksSpec = curTpl && ai::WornWeaponBlocksSpec(playerClass, canonicalSpec, slot,
+            uint8(curTpl->GetInventoryType()), uint8(curTpl->GetClass()), uint8(curTpl->GetSubClass()));
+        uint32 const currentScore = wornBlocksSpec ? 0 : ScoreEquippedSlot(target, playerClass, specId, slot);
         RangedAmmoKind const currentRanged = curTpl ? RangedKindOf(curTpl->GetClass(), curTpl->GetSubClass()) : RangedAmmoKind::Empty;
 
         std::vector<ai::GearItemCandidate> candidates;
@@ -297,7 +300,7 @@ void RunAutogearPass(Player* target,
         }
 
         bool const isRanged = (slot == EQUIPMENT_SLOT_RANGED);
-        bool const slotOccupied = existing != nullptr;
+        bool const slotOccupied = existing != nullptr && !wornBlocksSpec;
         uint32 const wornEntry = existing ? existing->GetEntry() : 0;
         for (ai::GearItemCandidate const& cand : candidates)
         {
@@ -322,12 +325,12 @@ void RunAutogearPass(Player* target,
             }
             else if (ammoAwareRanged)
             {
-                if (!ShouldEquipAutogearUpgrade(existing != nullptr, currentScore, cand.score, isRanged, currentRanged, candRanged, hasArrows, hasBullets))
+                if (!ShouldEquipAutogearUpgrade(slotOccupied, currentScore, cand.score, isRanged, currentRanged, candRanged, hasArrows, hasBullets))
                     continue;
             }
             else
             {
-                if (!ShouldEquipAutogearUpgrade(existing != nullptr, currentScore, cand.score, false, RangedAmmoKind::Empty, RangedAmmoKind::Empty, false, false))
+                if (!ShouldEquipAutogearUpgrade(slotOccupied, currentScore, cand.score, false, RangedAmmoKind::Empty, RangedAmmoKind::Empty, false, false))
                     continue;
             }
 

@@ -59,6 +59,22 @@ namespace ai
         bool IsActive() override;
     };
 
+    // Assassination and Subtlety build with a dagger. Without one in the main hand Mutilate and Backstab can never be cast
+    // and their triggers stay silent, so the rogue stood at full energy (live 2026-12-24): Sinister Strike builds instead.
+    class NoDaggerMainHandTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        NoDaggerMainHandTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "sinister strike") {}
+        bool IsActive() override
+        {
+            Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+            ItemTemplate const* proto = weapon ? weapon->GetTemplate() : nullptr;
+            if (proto && proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_DAGGER)
+                return false;
+            return SpellCanBeCastedTrigger::IsActive();
+        }
+    };
+
     class EnvenomTrigger : public NoBuffAndComboPointsAvailableTrigger
     {
     public:
