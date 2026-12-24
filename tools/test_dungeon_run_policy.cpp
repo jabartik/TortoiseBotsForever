@@ -42230,20 +42230,30 @@ static void TestLbrsDropOverThreeGathersAtLaunch()
     CHECK(LbrsNextOrder(r, f, 4) == "move 55.0 -547.0 22.9 direct");
 }
 
-// Rows 103-107 of Lower Blackrock Spire WITH launch row 105: after drop 104 the hold carries through launch row 105
-// (whose own move gives follow); one follower late at 105 while the lead has landed on 106 is still held for his crossing,
-// those landed on 106 stay until the row ends, and the end of 106 frees everybody.
-static void TestLbrsRows103To107HoldAndLateFollowerCrossing()
+// Rows 103-107 of Lower Blackrock Spire as a CHAIN of three marked drops 104 -> 105 -> 106 (all move_direct; the
+// measured points A, B, C): DirectStartRow gives 104 as the start of 105 and 105 as the start of 106 (ExactLaunch stays
+// dev's); the hold carries 104 -> 105 -> 106 with no plain move or follow between them; at every one of the three a
+// follower is late and stays held for his crossing, those landed stay held until the row ends, and after 106 all are free.
+static void TestLbrsRows103To107ThreeDropChain()
 {
     DungeonPlan plan;
     plan.name = "lbrs";
     plan.steps = {Step(PlanStepKind::Move, 54.0f, -546.4f, 29.82f),
         Step(PlanStepKind::MoveDirect, 55.0f, -547.0f, 22.9f),
-        Step(PlanStepKind::Move, 61.3f, -533.0f, 22.9f),
-        Step(PlanStepKind::MoveDirect, 62.3f, -534.0f, 18.0f),
-        Step(PlanStepKind::Move, 63.0f, -535.0f, 18.0f)};
+        Step(PlanStepKind::MoveDirect, 61.5f, -533.0f, 9.56f),
+        Step(PlanStepKind::MoveDirect, 59.5f, -530.0f, -3.7f),
+        Step(PlanStepKind::Move, 60.0f, -529.0f, -3.7f)};
+    // (a) measured points: 104 is the start of 105 and 105 the start of 106; ExactLaunch stays as it was.
+    CHECK(DirectStartRow(&plan, 2) == 1 && DirectStartRow(&plan, 3) == 2);
+    CHECK(ExactLaunch(&plan, 2) == static_cast<std::size_t>(-1) && ExactLaunch(&plan, 3) == static_cast<std::size_t>(-1));
+    Run probe = Start(&plan, 2);
+    CHECK(HopMarkedDropRow(probe, 2) && HopMarkedDropRow(probe, 3));
+    float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+    CHECK(HopGatherLaunch(probe, gx, gy, gz) && gx == 55.0f && gy == -547.0f && std::fabs(gz - 22.9f) < 0.01f);
+    probe.step = 3;
+    CHECK(HopGatherLaunch(probe, gx, gy, gz) && gx == 61.5f && gy == -533.0f && std::fabs(gz - 9.56f) < 0.01f);
     Facts f = Party(0);
-    f.pointFloorZ = [](float, float, float z) { return z < 20.0f ? 18.0f : (z < 26.0f ? 22.9f : 29.82f); };
+    f.pointFloorZ = [](float, float, float z) { return z < 0.0f ? -3.7f : (z < 15.0f ? 9.56f : (z < 26.0f ? 22.9f : 29.82f)); };
     f.leadX = 54.0f;
     f.leadY = -546.4f;
     f.leadZ = 29.82f;
@@ -42256,43 +42266,169 @@ static void TestLbrsRows103To107HoldAndLateFollowerCrossing()
     f.members = {MemberAt("Tanky", 54.0f, -546.4f, 29.82f, 0.0f),
         MemberAt("Vypri", 54.0f, -546.0f, 29.82f, 0.4f), MemberAt("Vymag", 54.1f, -546.3f, 29.82f, 0.3f)};
     f.maxMemberYd = 0.4f;
+    auto landWithLate = [&](std::size_t rowIdx, float lx, float ly, float lz, float vx, float vy, float vz,
+                            std::string const& expected)
+    {
+        CHECK(Tick(r, f) == expected);
+        CHECK(r.hopStayWho.count("Vypri") == 1 && r.hopStayWho.count("Vymag") == 1);
+        f.leadX = lx;
+        f.leadY = ly;
+        f.leadZ = lz;
+        f.members = {MemberAt("Tanky", lx, ly, lz, 0.0f), MemberAt("Vypri", lx, ly, lz, 0.0f),
+            MemberAt("Vymag", vx, vy, vz, 9.6f)};
+        f.maxMemberYd = 9.6f;
+        Tick(r, f); // the lead lands; Vymag is late above: Vypri landed stays held until the row ends
+        CHECK(r.step == rowIdx && r.hopStayWho.count("Vypri") == 1 && r.hopStayWho.count("Vymag") == 1 &&
+            r.hopStayLift.empty());
+        f.members[2] = MemberAt("Vymag", lx, ly, lz, 0.0f);
+        f.maxMemberYd = 0.0f;
+        Tick(r, f); // Vymag crosses: the row ends
+    };
+    // 104: late at 103's launch.
+    landWithLate(1, 55.0f, -547.0f, 22.9f, 54.0f, -546.4f, 29.82f, "move 55.0 -547.0 22.9 direct");
+    CHECK(r.step == 2 && r.hopHoldCarry && r.hopStayWho.count("Vypri") == 1 && r.hopStayWho.count("Vymag") == 1 &&
+        r.hopStayLift.empty());
+    // 105: a direct row too (13.4 yd down from 104), no plain move or follow between the drops.
+    landWithLate(2, 61.5f, -533.0f, 9.56f, 55.0f, -547.0f, 22.9f, "move 61.5 -533.0 9.56 direct");
+    CHECK(r.step == 3 && r.hopHoldCarry && r.hopStayWho.count("Vypri") == 1 && r.hopStayWho.count("Vymag") == 1 &&
+        r.hopStayLift.empty());
+    // 106: a plain move_direct row from 105; late at 105's point.
+    landWithLate(3, 59.5f, -530.0f, -3.7f, 61.5f, -533.0f, 9.56f, "move 59.5 -530.0 -3.7 direct");
+    // (d) after 106 all are free (the next row is an ordinary move).
+    CHECK(r.step == 4 && r.hopStayWho.empty() && r.hopStayLift.count("Vypri") == 1 && r.hopStayLift.count("Vymag") == 1);
+}
+
+// (e) A chain with a short hop (2.5 yd) behaves as dev: the marked drop's hold is lifted at its row end, and the short
+// hop holds nobody and sends the same direct order.
+static void TestLbrsChainWithShortHopKeepsDevBehaviour()
+{
+    DungeonPlan plan;
+    plan.name = "lbrs";
+    plan.steps = {Step(PlanStepKind::Move, 54.0f, -546.4f, 29.82f),
+        Step(PlanStepKind::MoveDirect, 55.0f, -547.0f, 22.9f),
+        Step(PlanStepKind::MoveDirect, 58.0f, -546.0f, 20.4f), Step(PlanStepKind::Move, 59.0f, -546.0f, 20.4f)};
+    Facts f = Party(0);
+    f.pointFloorZ = [](float, float, float z) { return z < 21.0f ? 20.4f : (z < 26.0f ? 22.9f : 29.82f); };
+    f.leadX = 54.0f;
+    f.leadY = -546.4f;
+    f.leadZ = 29.82f;
+    Run r = Start(&plan, 0);
+    for (int i = 0; i < 8 && r.step == 0; ++i)
+        CHECK(Tick(r, f).empty());
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 54.0f, -546.4f, 29.82f, 0.0f), MemberAt("Vypri", 54.0f, -546.0f, 29.82f, 0.4f)};
+    f.maxMemberYd = 0.4f;
     CHECK(Tick(r, f) == "move 55.0 -547.0 22.9 direct");
-    CHECK(r.hopStayWho.count("Vypri") == 1 && r.hopStayWho.count("Vymag") == 1); // party move members too
     f.leadX = 55.0f;
     f.leadY = -547.0f;
     f.leadZ = 22.9f;
-    f.members = {MemberAt("Tanky", 55.0f, -547.0f, 22.9f, 0.0f),
-        MemberAt("Vypri", 55.0f, -547.0f, 22.9f, 0.0f), MemberAt("Vymag", 55.0f, -547.0f, 22.9f, 0.0f)};
+    f.members = {MemberAt("Tanky", 55.0f, -547.0f, 22.9f, 0.0f), MemberAt("Vypri", 55.0f, -547.0f, 22.9f, 0.0f)};
     f.maxMemberYd = 0.0f;
-    Tick(r, f); // drop 104 done; row 105 is the launch row of marked drop 106: the hold carries
-    CHECK(r.step == 2 && r.hopHoldCarry && r.hopStayWho.count("Vypri") == 1 && r.hopStayLift.empty());
-    std::string const launch = Tick(r, f); // row 105's own move gives the party follow and ends the hold
-    CHECK(launch == "move 61.3 -533.0 22.9");
-    CHECK(r.hopStayWho.empty() && r.hopStayLift.count("Vypri") == 1);
-    r.hopStayLift.clear(); // the host lifted it after that tick
-    f.leadX = 61.3f;
+    Tick(r, f); // 104 ends; the next row is a short hop: the hold is lifted at the row end as dev
+    CHECK(r.step == 2 && r.hopStayWho.empty() && r.hopStayLift.count("Vypri") == 1);
+    r.hopStayLift.clear();
+    std::string shortOrder;
+    for (int i = 0; i < 5 && shortOrder.empty(); ++i)
+        shortOrder = Tick(r, f);
+    CHECK(shortOrder == "move 58.0 -546.0 20.4 direct");
+    CHECK(r.hopStayWho.empty());
+    f.leadX = 58.0f;
+    f.leadY = -546.0f;
+    f.leadZ = 20.4f;
+    f.members = {MemberAt("Tanky", 58.0f, -546.0f, 20.4f, 0.0f), MemberAt("Vypri", 58.0f, -546.0f, 20.4f, 0.0f)};
+    Tick(r, f);
+    CHECK(r.step == 3 && r.hopStayWho.empty() && r.hopStayLift.empty());
+}
+
+// (f) B is narrow: a member who slips off B early and stands near C's floor (60.9,-532.8,-1.5) counts as ACROSS for 106:
+// no walk back up, no 'party did not gather' pause, no 'fell below'/neither-side hold, while the lead still stands on B
+// and while the lead still stands on A.
+static void TestLbrsSlipOffEarlyCountsAcrossFor106()
+{
+    DungeonPlan plan;
+    plan.name = "lbrs";
+    plan.steps = {Step(PlanStepKind::Move, 54.0f, -546.4f, 29.82f),
+        Step(PlanStepKind::MoveDirect, 55.0f, -547.0f, 22.9f),
+        Step(PlanStepKind::MoveDirect, 61.5f, -533.0f, 9.56f),
+        Step(PlanStepKind::MoveDirect, 59.5f, -530.0f, -3.7f),
+        Step(PlanStepKind::Move, 60.0f, -529.0f, -3.7f)};
+    Facts f = Party(0);
+    f.pointFloorZ = [](float x, float, float z)
+    {
+        if (x > 59.0f && z < 5.0f)
+            return -3.7f;
+        return z < 0.0f ? -3.7f : (z < 15.0f ? 9.56f : (z < 26.0f ? 22.9f : 29.82f));
+    };
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    MemberFact const slip = MemberAt("Vymag", 60.9f, -532.8f, -1.5f, 11.0f);
+    // The lead stands on B (106's launch).
+    f.leadX = 61.5f;
     f.leadY = -533.0f;
+    f.leadZ = 9.56f;
+    f.members = {MemberAt("Tanky", 61.5f, -533.0f, 9.56f, 0.0f), MemberAt("Vypri", 61.5f, -533.0f, 9.56f, 0.0f), slip};
+    f.maxMemberYd = 11.0f;
+    Run r = Start(&plan, 3);
+    ExactHopLanding const hop = ExactHopLandingOf(plan.steps[3], f);
+    CHECK(DirectMemberAcross(slip, hop, plan.steps[2]));
+    CHECK(PlainHopGatherBlocked(r, f, 3));
+    std::string const order = Tick(r, f);
+    CHECK(order == "move 59.5 -530.0 -3.7 direct"); // no walk order back up
+    CHECK(r.state == State::Running && r.note.find("did not gather") == std::string::npos);
+    // The lead still stands on A.
+    f.leadX = 55.0f;
+    f.leadY = -547.0f;
     f.leadZ = 22.9f;
-    f.members = {MemberAt("Tanky", 61.3f, -533.0f, 22.9f, 0.0f),
-        MemberAt("Vypri", 61.3f, -533.0f, 22.9f, 0.0f), MemberAt("Vymag", 61.3f, -533.0f, 22.9f, 0.0f)};
-    Tick(r, f); // launch 105 reached: row 106 starts
-    CHECK(r.step == 3);
-    CHECK(Tick(r, f) == "move 62.3 -534.0 18.0 direct");
-    CHECK(r.hopStayWho.count("Vypri") == 1 && r.hopStayWho.count("Vymag") == 1);
-    // The lead lands on 106 while Vymag is late on the launch above: Vypri landed stays held until the row ends.
-    f.leadX = 62.3f;
-    f.leadY = -534.0f;
-    f.leadZ = 18.0f;
-    f.members = {MemberAt("Tanky", 62.3f, -534.0f, 18.0f, 0.0f),
-        MemberAt("Vypri", 62.3f, -534.0f, 18.0f, 0.0f), MemberAt("Vymag", 61.3f, -533.0f, 22.9f, 9.6f)};
-    f.maxMemberYd = 9.6f;
+    f.members[0] = MemberAt("Tanky", 55.0f, -547.0f, 22.9f, 0.0f);
+    Run rA = Start(&plan, 3);
+    CHECK(PlainHopGatherBlocked(rA, f, 3));
+    std::string const orderA = Tick(rA, f);
+    CHECK(orderA.find("walk Vymag") == std::string::npos && orderA.find("walk Tanky") == std::string::npos);
+    CHECK(rA.state == State::Running && rA.note.find("did not gather") == std::string::npos);
+    // Lead and Vypri land on C while Vymag is already near C's floor: no fell-below/neither-side hold, the row ends.
+    f.leadX = 59.5f;
+    f.leadY = -530.0f;
+    f.leadZ = -3.7f;
+    f.members = {MemberAt("Tanky", 59.5f, -530.0f, -3.7f, 0.0f), MemberAt("Vypri", 59.5f, -530.0f, -3.7f, 0.0f), slip};
     Tick(r, f);
-    CHECK(r.step == 3 && r.hopStayWho.count("Vypri") == 1 && r.hopStayWho.count("Vymag") == 1 && r.hopStayLift.empty());
-    // Vymag crosses: the row ends, and everybody held is freed.
-    f.members[2] = MemberAt("Vymag", 62.3f, -534.0f, 18.0f, 0.0f);
-    f.maxMemberYd = 0.0f;
-    Tick(r, f);
-    CHECK(r.step == 4 && r.hopStayWho.empty() && r.hopStayLift.count("Vypri") == 1 && r.hopStayLift.count("Vymag") == 1);
+    CHECK(r.step == 4 && r.state == State::Running);
+}
+
+// (g) While the party stands at B nobody gathers into one point; a follower at B is sent on to C as soon as the lead has
+// crossed, one after the other, without waiting for the others to arrive at B.
+static void TestLbrsPartyAtBSentOnAfterLeadCrosses()
+{
+    DungeonPlan plan;
+    plan.name = "lbrs";
+    plan.steps = {Step(PlanStepKind::Move, 54.0f, -546.4f, 29.82f),
+        Step(PlanStepKind::MoveDirect, 55.0f, -547.0f, 22.9f),
+        Step(PlanStepKind::MoveDirect, 61.5f, -533.0f, 9.56f),
+        Step(PlanStepKind::MoveDirect, 59.5f, -530.0f, -3.7f),
+        Step(PlanStepKind::Move, 60.0f, -529.0f, -3.7f)};
+    Facts f = Party(0);
+    f.pointFloorZ = [](float, float, float z) { return z < 0.0f ? -3.7f : (z < 15.0f ? 9.56f : (z < 26.0f ? 22.9f : 29.82f)); };
+    f.leadX = 61.5f;
+    f.leadY = -533.0f;
+    f.leadZ = 9.56f;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 61.5f, -533.0f, 9.56f, 0.0f), MemberAt("Vypri", 61.5f, -533.0f, 9.56f, 0.0f),
+        MemberAt("Vymag", 61.8f, -533.0f, 9.56f, 0.3f)};
+    f.maxMemberYd = 0.3f;
+    Run r = Start(&plan, 3);
+    CHECK(Tick(r, f) == "move 59.5 -530.0 -3.7 direct"); // no gather into one point at B
+    // Lead crosses to C; followers still stand at B.
+    f.leadX = 59.5f;
+    f.leadY = -530.0f;
+    f.leadZ = -3.7f;
+    f.members[0] = MemberAt("Tanky", 59.5f, -530.0f, -3.7f, 0.0f);
+    f.maxMemberYd = 11.0f;
+    std::string const first = Tick(r, f);
+    CHECK(first == "walk Vymag 59.5 -530.0 -3.7 direct"); // as soon as the lead crossed, one after the other
+    std::string const second = Tick(r, f);
+    CHECK(second == "walk Vypri 59.5 -530.0 -3.7 direct");
+    CHECK(r.state == State::Running && r.note.find("did not gather") == std::string::npos);
 }
 
 // MEDIUM 2/3: Uldaman leg 5 seq 2-4 shape: a plain direct row going up (3.2 yd) holds nobody, then the move to the same
@@ -123409,7 +123545,10 @@ int main()
     TestLbrsLaunchWalkTimeoutPausesNamingHimAndReason();
     TestLbrsSequentialLaunchWalkAndClockRestarts();
     TestLbrsDropOverThreeGathersAtLaunch();
-    TestLbrsRows103To107HoldAndLateFollowerCrossing();
+    TestLbrsRows103To107ThreeDropChain();
+    TestLbrsChainWithShortHopKeepsDevBehaviour();
+    TestLbrsSlipOffEarlyCountsAcrossFor106();
+    TestLbrsPartyAtBSentOnAfterLeadCrosses();
     TestUldamanUpDirectRowDoesNotHoldFollowers();
     TestLbrsLastDropFollowedByMoveLiftsAtRowEnd();
     TestShortExactHopFollowedByMoveLiftsAtRowEnd();

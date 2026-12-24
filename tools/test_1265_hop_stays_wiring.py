@@ -91,6 +91,11 @@ class HopStayReleaseWiringTest(unittest.TestCase):
         self.assertIn('ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get()', due)
         self.assertNotIn("AI_VALUE(", due)  # a free function has no context
 
+    def test_a_run_held_bot_does_not_move_out_of_collision(self):
+        moves = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
+        useful = body(moves, "bool MoveOutOfCollisionAction::isUseful()", "bool MoveRandomAction::Execute")
+        self.assertIn("if (ai->RunHoldActive())", useful)
+
 
 class LandingPathReadWiringTest(unittest.TestCase):
     def test_the_glue_reads_the_landing_path_where_the_policy_asks(self):

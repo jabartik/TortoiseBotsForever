@@ -19747,7 +19747,8 @@ inline bool NotLandedArrivalHeld(Run& r, const Facts& f, std::uint32_t dt, std::
         if (m.name.empty() || m.name == f.carrier)
             continue;
         // #1265: the hold is armed: a plain crossing counts only a strict landing (DirectMemberAcross arms it, never ends it).
-        if (!s.exactLaunch && (m.offPlanMap || m.otherCopy || m.held || m.frozen || DirectMemberLanded(m, hop, s.radius)))
+        if (!s.exactLaunch && (m.offPlanMap || m.otherCopy || m.held || m.frozen || DirectMemberLanded(m, hop, s.radius) ||
+            (start != static_cast<std::size_t>(-1) && DirectMemberAcross(m, hop, r.plan->steps[start]))))
             continue;
         HopSide side = HopSideOf(r, f, row, m, hop);
         if (plainFrom && !m.airborne)
@@ -19940,7 +19941,8 @@ inline bool NotLandedArrivalHeld(Run& r, const Facts& f, std::uint32_t dt, std::
             };
             bool const refusedDue = r.landingRefused.count(active->name) &&
                 (st.refusedMs == 0 || r.runMs >= st.refusedMs + kHopRefuseSpacingMs);
-            if (!st.arrived && !st.walking && (r.notLandedMs >= kLandingResendFirstMs || refusedDue || retryDue))
+            bool const atLaunch = ai::PlanDistance(active->x, active->y, active->z, l->x, l->y, l->z) <= kHopGatherRangeYd;
+            if (!st.arrived && !st.walking && (atLaunch || r.notLandedMs >= kLandingResendFirstMs || refusedDue || retryDue))
             {
                 if (ai::PlanDistance(active->x, active->y, active->z, l->x, l->y, l->z) <= kHopGatherRangeYd)
                     arriveAtLaunch(false);
