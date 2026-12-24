@@ -18825,6 +18825,19 @@ static Facts DoorFacts(const std::string& player, bool closed, bool botKeys = fa
     return f;
 }
 
+// The door found near the lead bot for a bots-only party (no real players): doorNeedRead at x 55, closed or open.
+static Facts BotsDoorFacts(bool closed)
+{
+    Facts f = Party(0);
+    f.legNeedRead = true;
+    f.doorNeedRead = true;
+    f.doorNeedState = closed ? 0 : 1;
+    f.doorNeedX = 55.0f;
+    f.doorNeedLockpick = 0;
+    f.legNeedHolders = {{11000, ""}};
+    return f;
+}
+
 // One tick as the glue runs it (TickDungeonRun): a paused door hold reads the door first (DoorOpenWhilePaused), then
 // the run's Tick.
 static std::string GlueDoorTick(Run& r, const Facts& f, std::uint32_t dt = kTickMs)
@@ -19085,6 +19098,82 @@ static void TestDoorRoguePicks()
     CHECK(LockPicker(bots, 251).empty());                // too little skill, or the only skilled one is dead
     CHECK(LockPicker(bots, 0).empty());                  // a lock with no picking row
     CHECK(LockPicker({ { "Dead", false, 300 } }, 250).empty());
+}
+
+// Bots alone: a living bot carrying the key opens the leg's door with the same open order as with BotKeysForPlayers
+// on; the party waits near the door until it reads open; a door already open gets no order and no wait; in a fight
+// the fight goes first; with no key a living rogue bot picks the lock.
+static void TestBotsAloneOpenTheDoor()
+{
+    DungeonPlan plan = DoorPlan();
+    Run r = Start(&plan);
+    Facts f = BotsDoorFacts(true);
+    f.doorNeedCarrier = "Tanky";
+    CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+    CHECK(r.state == State::Running && !r.doorPaused);
+    CHECK(r.note.find("Tanky opens it with Shadowforge Key for the party (1 of 3)") != std::string::npos);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.note.find("waiting for Tanky to open it") != std::string::npos);
+    CHECK(r.state == State::Running && r.legNeedDecided.count(1) == 0);
+    // In a fight the fight goes first: no order and no waiting clock.
+    f.anyInCombat = true;
+    for (int i = 0; i < 10; ++i)
+        CHECK(Tick(r, f, 5000).empty());
+    CHECK(r.state == State::Running && r.doorOpenTries == 1 && r.doorOpenMs == 0);
+    f.anyInCombat = false;
+    Facts open = BotsDoorFacts(false);
+    open.doorNeedCarrier = "Tanky";
+    CHECK(Tick(r, open) == "move 50.0 0.0 0.0");
+    CHECK(r.legNeedDecided.count(1) == 1 && r.runEvents.empty());
+
+    // The door already reads open: no order, no wait.
+    Run already = Start(&plan);
+    Facts atStart = BotsDoorFacts(false);
+    atStart.doorNeedCarrier = "Tanky";
+    CHECK(Tick(already, atStart) == "move 50.0 0.0 0.0");
+    CHECK(already.legNeedDecided.count(1) == 1 && already.runEvents.empty());
+
+    // No bot carries the key: a living rogue bot picks the lock.
+    Run rogue = Start(&plan);
+    Facts rf = BotsDoorFacts(true);
+    rf.doorNeedPicker = "Sneak";
+    CHECK(Tick(rogue, rf) == "open entry:170560@55.0,0.0,0.0 Sneak");
+    CHECK(rogue.note.find("Sneak picks its lock for the party (1 of 3)") != std::string::npos);
+}
+
+// Bots alone: three orders kDoorOpenWaitMs apart; still shut -> no pause, one `door-not-opened` run event naming the
+// door, step and reason, and the run goes on. No living opener at all gives the same event once.
+static void TestBotsAloneDoorNotOpenedEvent()
+{
+    DungeonPlan plan = DoorPlan();
+    Run r = Start(&plan);
+    Facts f = BotsDoorFacts(true);
+    f.doorNeedCarrier = "Tanky";
+    int orders = 0;
+    for (int i = 0; i < 100 && r.legNeedDecided.count(1) == 0; ++i)
+        if (Tick(r, f, 5000).rfind("open entry:170560", 0) == 0)
+            ++orders;
+    CHECK(orders == 3);
+    CHECK(r.state == State::Running && !r.doorPaused);
+    CHECK(r.legNeedDecided.count(1) == 1 && r.doorsPassed.count(170560) == 1);
+    CHECK(r.note.find("door 170560 step 1: Tanky could not open it in 3 tries") != std::string::npos);
+    std::vector<Run::EventNote> const events = TakeRunEvents(r);
+    CHECK(events.size() == 1 && events[0].name == "door-not-opened");
+    CHECK(events[0].why.find("door 170560") != std::string::npos);
+    CHECK(events[0].why.find("step 1") != std::string::npos);
+    CHECK(events[0].why.find("could not open it in 3 tries") != std::string::npos);
+    Tick(r, f);
+    CHECK(TakeRunEvents(r).empty());
+
+    Run none = Start(&plan);
+    Facts nf = BotsDoorFacts(true);
+    CHECK(Tick(none, nf).rfind("move ", 0) == 0);
+    CHECK(none.state == State::Running && none.legNeedDecided.count(1) == 1);
+    std::vector<Run::EventNote> const noOpener = TakeRunEvents(none);
+    CHECK(noOpener.size() == 1 && noOpener[0].name == "door-not-opened");
+    CHECK(noOpener[0].why.find("door 170560") != std::string::npos);
+    CHECK(noOpener[0].why.find("no living bot carries Shadowforge Key (item 11000) and no living rogue has Lockpicking 250") !=
+        std::string::npos);
 }
 
 // `.bot run skip` from the door hold walks the party past the closed door by hand: the leg is decided.
@@ -123876,6 +123965,8 @@ int main()
     TestSkipPastClosedDoorDecidesLeg();
     TestDoorHoldFlagOffHolds();
     TestDoorRoguePicks();
+    TestBotsAloneOpenTheDoor();
+    TestBotsAloneDoorNotOpenedEvent();
     TestUseOnPausesNamingPlayerCarrier();
     TestUseOnWithoutTheItemPauses();
     TestUseOnResendsOnceThenPauses();
