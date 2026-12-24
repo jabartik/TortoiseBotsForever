@@ -87,9 +87,12 @@ void TestProbingWithoutSearches()
         ++probes;
     }
     CHECK(probes == 25);
-    CHECK(!meter.Searched()); // probes alone are no try
+    CHECK(!meter.Searched());
+    CHECK(meter.Tried()); // it used the pot up, so the bot waits as after any failed try
     ai::JumpSearchMeter next(budget, 1, &Clock);
     CHECK(!next.TimeLeft());
+    CHECK(!next.MaySearch());
+    CHECK(!next.Tried()); // the time was gone before it began
 }
 
 // Only a few searches from the bot's own spot, the line to the target first; the other take-offs keep the rest.

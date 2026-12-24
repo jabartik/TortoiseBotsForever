@@ -9161,7 +9161,7 @@ bool JumpAction::Execute(ai::Event &event)
         if (automatic && retryPause.Waits(WorldTimer::getMSTime(), dest.getX(), dest.getY(), dest.getZ()))
             return false;
 
-        bool searched = false;
+        bool wasTry = false;
         {
             // The search stops when the server turn's shared time for jump searches is used up.
             ai::JumpSearchMeter meter(ai::WorldJumpSearchBudget(!automatic), GameTime::GetGameTimeMS(), &WorldTimer::getMSTime);
@@ -9171,14 +9171,14 @@ bool JumpAction::Execute(ai::Event &event)
             // try with pathfinder
             if (!jumpPoint)
                 jumpPoint = GetPossibleJumpStartFor(meter, src, dest, possibleLanding, bot, requiredSpeed, distanceTo, distanceFrom);
-            searched = meter.Searched();
+            wasTry = meter.Tried();
         }
-        // Says how a try ended. One that got no search at all (the turn's time was gone) is no try and starts no wait.
+        // Says how a try ended. One that found the turn's time already gone is no try and starts no wait.
         auto const tried = [&](bool worked)
         {
             if (worked)
                 retryPause.Clear();
-            else if (automatic && searched)
+            else if (automatic && wasTry)
                 retryPause.Failed(WorldTimer::getMSTime(), dest.getX(), dest.getY(), dest.getZ());
             return worked;
         };

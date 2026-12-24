@@ -36,7 +36,7 @@ class JumpSearchBudgetWiringTest(unittest.TestCase):
         self.assert_order(EXECUTE, "bool const automatic = !event.GetOwner();", "automatic && retryPause.Waits(",
                           "ai::JumpSearchMeter meter(ai::WorldJumpSearchBudget(!automatic), GameTime::GetGameTimeMS(),",
                           "GetPossibleJumpStartForInRange(meter,", "GetPossibleJumpStartFor(meter,",
-                          "retryPause.Clear();", "automatic && searched", "retryPause.Failed(")
+                          "retryPause.Clear();", "automatic && wasTry", "retryPause.Failed(")
 
     def test_each_direction_asks_before_its_search(self):
         self.assert_order(CAN_JUMP, "if (!meter.TimeLeft())", "CalculateJumpParameters(", "ai::JumpLandingCanWalk(",
@@ -63,6 +63,9 @@ class JumpSearchBudgetWiringTest(unittest.TestCase):
                           "distanceFrom, 1, ai::kJumpDirections - 1)")
         self.assertNotRegex(IN_RANGE + ALONG_PATH, r"CanJumpTo\(meter, src,")
         self.assertIn("maxDistance, i, 1, true)", body("bool JumpAction::CanJumpFromHere("))
+
+    def test_a_try_that_only_probed_the_pot_empty_waits_too(self):
+        self.assert_order(EXECUTE, "wasTry = meter.Tried();", "automatic && wasTry", "retryPause.Failed(")
 
     def test_a_players_order_has_its_own_pot(self):
         self.assertIn("ai::WorldJumpSearchBudget(!automatic)", EXECUTE)

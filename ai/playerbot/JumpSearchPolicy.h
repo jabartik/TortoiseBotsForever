@@ -73,6 +73,7 @@ namespace ai
             Lap();
             if (!cut_ && !budget_.Left(turn_))
                 cut_ = true;
+            started_ = started_ || !cut_;
             return !cut_;
         }
 
@@ -96,6 +97,9 @@ namespace ai
 
         bool Cut() const { return cut_; }           // the budget refused a search
         bool Searched() const { return searched_; } // at least one search was let through
+        // Whether this was a try: it searched, or it had time and used the pot up with probes alone. One that found the
+        // turn's time already gone is none.
+        bool Tried() const { return searched_ || (started_ && cut_); }
 
     private:
         void Lap()
@@ -111,6 +115,7 @@ namespace ai
         std::uint32_t lastMs_;
         bool cut_ = false;
         bool searched_ = false;
+        bool started_ = false;
         int ownSpot_ = 0;
     };
 
