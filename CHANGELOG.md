@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Bots take these talents as soon as their row opens at level 40: Shadowform (was level 46), Wild Growth (52), Prayer of Mending (47), Mutilate (49), Riptide (45), Rage of the Farseer (48) and marksmanship's Sniper Shot (48); a healing druid takes Swiftmend at 29 (was 34). The level-60 builds are the same. A bot that already exists keeps the points it has spent and follows the new order for the points still to come
 - Balance druid bots follow the Balance tree of the 25 November client rework: Genesis 5 ranks, Improved Starfire 2, Dreamstate 5 where Moonfury was, Moonkin Form at level 40. Before, the server refused the Moonfury and most of the Improved Starfire points and the bot put them into other talents (Improved Entangling Roots, Overgrowth), so a level-60 bot built from now on differs by those. Not measured on a training dummy yet
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)

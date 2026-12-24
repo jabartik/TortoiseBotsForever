@@ -119,7 +119,7 @@ The presets follow the level-60 picks of Forever druids on aotc.gg (read 2026-11
 | **Balance** | Ranged DPS | `38 / 0 / 13` | Moonkin Form (level 40), Eclipse, Vengeance, Insect Swarm, Genesis, Dreamstate, Improved Starfire. |
 | **Feral (Cat)** | Melee DPS | `9 / 32 / 10` | Predatory Discipline, Shifting Power, Blood Frenzy 2/2, Feral Instinct, Leader of the Pack, Lacerate, Primal Bite, Rend and Tear, Heart of the Wild. |
 | **Feral (Bear)** | Tank | `9 / 32 / 10` | Thick Hide, Feral Instinct, Blood Frenzy 1/2, Leader of the Pack, Lacerate, Primal Bite, Rend and Tear, Heart of the Wild; none of the cat's Predatory Discipline or Shifting Power. |
-| **Restoration** | Healer | `13 / 0 / 38` | Swiftmend, Nature's Swiftness, Wild Growth, Bloom, Gift of Nature. |
+| **Restoration** | Healer | `13 / 0 / 38` | Swiftmend (level 29), Wild Growth (level 40), Nature's Swiftness, Bloom, Gift of Nature. |
 
 The client rework of 25 November 2026 changed the Balance tree: *Improved Starfire* has 2 ranks and *Dreamstate* stands where *Moonfury* was. The Balance build keeps its other picks and puts the 3 points that freed into *Genesis*; this has not been measured on a training dummy yet.
 
