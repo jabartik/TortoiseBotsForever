@@ -75,6 +75,17 @@ def check_off_build_has_it(s):
     assert not re.search(match.group(1), "host/TbAutoTrain"), "TbAutoTrain must compile in both ON and OFF builds"
 
 
+def check_trainer_spells_are_kept(s):
+    host = s["host"]
+    index = host[host.index("void BuildIndex()"):host.index("uint32_t TeachClassSpells(")]
+    assert "for (Trainer::Spell const& sold : trainer.GetSpells())" in index
+    assert "index->soldByClass[cls].insert(sold.SpellId);" in index
+    assert "effect.Effect == SPELL_EFFECT_LEARN_SPELL" in index
+    assert "index->soldByClass[cls].insert(effect.TriggerSpell);" in index
+    removal = host[host.index("std::vector<uint32_t> taken;"):]
+    assert "knownBefore.count(spellId) != 0, index->soldByClass[classId].count(spellId) != 0))" in removal
+
+
 PINS = {
     "login_sync": check_login_sync,
     "level_sync": check_level_sync,
@@ -82,6 +93,7 @@ PINS = {
     "conf_and_docs": check_conf_and_docs,
     "handle_train_delegates": check_handle_train_delegates,
     "off_build_has_it": check_off_build_has_it,
+    "trainer_spells_are_kept": check_trainer_spells_are_kept,
 }
 
 MUTATIONS = {
@@ -91,6 +103,7 @@ MUTATIONS = {
     "conf_and_docs": ("conf", "TortoiseBots.AutoLearnOnLevel = 1", "TortoiseBots.AutoLearnOnLevel = 0"),
     "handle_train_delegates": ("scripts", "tbhost::autotrain::TeachClassSpells(bot, tally);", "// removed"),
     "off_build_has_it": ("cmake", "host/TbHost[^/]*", "host/TbHost[^/]*|host/TbAutoTrain"),
+    "trainer_spells_are_kept": ("host", "index->soldByClass[cls].insert(sold.SpellId);", "// removed"),
 }
 
 

@@ -652,7 +652,8 @@ public:
     uint8 GetManaPercent(const Unit& target) const;
     uint8 GetManaPercent() const;
 
-    virtual bool IsInterruptableSpellCasting(Unit* player, std::string spell, uint8 effectMask);
+    // stunCounts: take a stun as an interrupt whatever AiPlayerbot.InterruptAllowStun says.
+    virtual bool IsInterruptableSpellCasting(Unit* player, std::string spell, uint8 effectMask, bool stunCounts = false);
     virtual bool HasAuraToDispel(Unit* player, uint32 dispelType, const DispelOverride* override = nullptr);
     bool HasAuraToDispel(Unit* player, uint32 dispelType, const DispelOverride* override, bool* outHasSpreading);
     bool canDispel(SpellInfo const* entry, uint32 dispelType, const DispelOverride* override = nullptr);

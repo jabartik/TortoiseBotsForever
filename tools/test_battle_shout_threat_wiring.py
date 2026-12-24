@@ -21,9 +21,9 @@ def class_text(name):
 
 
 def priority(trigger, action):
-    m = re.search(r'"%s",\s*NextAction::array\(0, new NextAction\("%s", ACTION_(\w+)(?: \+ (\d+))?\)' % (
+    m = re.search(r'"%s",\s*NextAction::array\(0, new NextAction\("%s", ACTION_(\w+)(?: \+ ([\d.]+)f?)?\)' % (
         re.escape(trigger), re.escape(action)), PROT)
-    return (m.group(1), int(m.group(2) or 0)) if m else None
+    return (m.group(1), float(m.group(2) or 0)) if m else None
 
 
 class BattleShoutThreatTest(unittest.TestCase):

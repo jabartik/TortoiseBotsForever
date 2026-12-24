@@ -125,7 +125,7 @@ void HolyPaladinStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
     // Caster interrupt: Hammer of Justice (60-sec CD, 6-sec stun)
     triggers.push_back(new TriggerNode(
         "hammer of justice interrupt",
-        NextAction::array(0, new NextAction("hammer of justice", ACTION_INTERRUPT), NULL)));
+        NextAction::array(0, new NextAction("hammer of justice on casting enemy", ACTION_INTERRUPT), NULL)));
 
     // Holy setup casts on the group's tank: Light's Vigil (the next Holy Shock
     // on that ally costs no cooldown) sits below every real heal and below the

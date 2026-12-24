@@ -183,6 +183,14 @@ namespace ai
     DEBUFF_TRIGGER(StarshardsTrigger, "starshards");
 
     CAN_CAST_TRIGGER(MindBlastTrigger, "mind blast");
+
+    // The current target would die to Shadow Word: Death (ShadowWordDeathWouldFinish).
+    class ShadowWordDeathFinisherTrigger : public Trigger
+    {
+    public:
+        ShadowWordDeathFinisherTrigger(PlayerbotAI* ai) : Trigger(ai, "shadow word: death") {}
+        bool IsActive() override;
+    };
     CAN_CAST_TRIGGER(SmiteTrigger, "smite");
 
     class PowerWordFortitudeOnPartyTrigger : public BuffOnPartyTrigger

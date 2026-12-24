@@ -4,6 +4,7 @@
 #include "RogueActions.h"
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "../../../runtime/policy/class/RogueThreatPolicy.h"
+#include "../../../runtime/policy/class/RogueShankPolicy.h"
 
 using namespace ai;
 
@@ -58,6 +59,40 @@ bool DeathMarkTrigger::IsActive()
 		return false;
 
 	return AI_VALUE2(uint8, "health", "current target") > 30;
+}
+
+bool RogueShankTrigger::IsActive()
+{
+    // Read on every check so `.reload config` reaches logged-in bots; off by default.
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.RogueShank", false))
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    if (!target || !target->IsAlive())
+        return false;
+
+    Item* offHand = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND);
+    ItemTemplate const* offHandProto = offHand ? sObjectMgr->GetItemTemplate(offHand->GetEntry()) : nullptr;
+
+    uint32 const spellId = AI_VALUE2(uint32, "spell id", "shank");
+
+    TortoiseBots::RogueShankInputs in;
+    in.toggleOn = true;
+    in.inCombat = sServerFacade.IsInCombat(bot);
+    in.stealthed = ai->HasAura("stealth", bot);
+    in.hasLiveTarget = true;
+    in.offHandWeapon = offHandProto && offHandProto->GetClass() == ITEM_CLASS_WEAPON;
+    in.energy = AI_VALUE2(uint8, "energy", "self target");
+    in.flashOfSteel = bot->HasSpell(1329284);
+    in.knowsSpell = spellId != 0;
+    in.spellReady = in.knowsSpell && sServerFacade.IsSpellReady(bot, spellId);
+    in.targetInSpellRange = bot->IsWithinMeleeRange(target);
+
+    if (!TortoiseBots::ShouldRogueShank(in))
+        return false;
+
+    // Catch the remaining cast blockers (cooldown, power, CC denial).
+    return SpellCanBeCastedTrigger::IsActive();
 }
 
 bool AlmostDeadFinisherTrigger::IsActive()

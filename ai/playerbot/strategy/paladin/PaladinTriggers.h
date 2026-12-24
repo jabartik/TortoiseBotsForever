@@ -32,7 +32,12 @@ namespace ai
     {
     public:
         HolyShieldTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "holy shield") {}
-        bool IsActive() override { return ai->HasSpell("holy shield") && BuffTrigger::IsActive(); }
+        // Below medium mana the bar is kept for the taunt and the stun.
+        bool IsActive() override
+        {
+            return ai->HasSpell("holy shield") &&
+                AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.mediumMana && BuffTrigger::IsActive();
+        }
     };
 
     BUFF_TRIGGER(RighteousFuryTrigger, "righteous fury");
@@ -532,17 +537,29 @@ namespace ai
     public:
         HammerOfJusticeInterruptSpellTrigger(PlayerbotAI* ai) : InterruptSpellTrigger(ai, "hammer of justice") {}
 
-        // Stays on the current target: the "hammer of justice" action is
-        // shared with the "hammer of justice on enemy" stun rows, which
-        // stun the current target, so the trigger must not point at a
-        // different mob than its action hits.
-        virtual Value<Unit*>* GetTargetValue() override { return context->GetValue<Unit*>("current target"); }
+        // The pick is the whole answer (PaladinStunTargetValue): the generic interrupt probe does not count a stun
+        // with AiPlayerbot.InterruptAllowStun off, and Hammer of Justice is nothing else. The row's action reads
+        // the same value, so it hits what the trigger saw.
+        virtual Value<Unit*>* GetTargetValue() override { return context->GetValue<Unit*>("paladin stun target"); }
+        bool IsActive() override { return GetTarget(); }
+    };
+
+    // The casting enemy Hammer of Justice should stop now: the current target, or for a tank another enemy within
+    // the stun's range that casts at a party member. None while a kick of the party can stop that cast.
+    class PaladinStunTargetValue : public UnitCalculatedValue
+    {
+    public:
+        PaladinStunTargetValue(PlayerbotAI* ai) : UnitCalculatedValue(ai, "paladin stun target") {}
+
+    protected:
+        Unit* Calculate() override;
     };
 
     class HammerOfJusticeSnareTrigger : public SnareTargetTrigger
     {
     public:
         HammerOfJusticeSnareTrigger(PlayerbotAI* ai) : SnareTargetTrigger(ai, "hammer of justice") {}
+        bool IsActive() override;
     };
 
     class HammerOfJusticeOnEnemyTrigger : public Trigger

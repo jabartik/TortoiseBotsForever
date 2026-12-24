@@ -25,7 +25,7 @@ Rogues deliver exceptional single-target physical melee DPS, pre-combat crowd co
 ## What the bot does in combat
 
 ### Stealth & Openers
-- Automatically enters *Stealth* out of combat when a nearby target is present and Stealth is ready.
+- Automatically enters *Stealth* out of combat when a nearby target is present and Stealth is ready, never while the party fights. A rogue that stealthed on its own and is still stealthed when the party is attacked opens or leaves *Stealth* within 3 seconds; one you ordered into *Stealth* stays.
 - Manoeuvres behind targets to open with *Ambush* (with main-hand daggers) or *Garrote* (bleed, no weapon requirement).
 - Uses *Cheap Shot* as a fallback opener or when lockdown stuns are required.
 - The openers are tried only while the rogue is stealthed. Once the fight runs, the spec's own builder decides: *Mutilate* (needs daggers) or *Backstab* for Assassination, *Sinister Strike* for Combat.
@@ -59,6 +59,7 @@ When enabled via configuration, rogues in 5-man dungeons use the same threat-dro
 ## Custom abilities
 
 - **Death Mark:** Forever's delayed-detonation finisher. Spent at a full combo bar on targets above 30% health; the stored damage lands six seconds later.
+- **Shank:** Forever's off-hand strike that generates energy and can trigger the Venom and Boot Knife talents. Used in combat at 5-80 energy (5-65 with Flash of Steel) with a weapon in the off hand, out of stealth and with the target in range; off by default behind [`TortoiseBots.Run.RogueShank`](../server/configuration.md).
 - **Mutilate:** Forever's Assassination builder, learned from the class line and the trainer at 40; it replaces Backstab, which stays as the fallback.
 - **Surprise Attack, Noxious Assault, Envenom, Shadow of Death and Mark for Death:** Not on ForeverCore yet.
 
@@ -90,3 +91,4 @@ The presets follow the level-60 picks of Forever rogues on aotc.gg (read 2026-11
 
 - [`AiPlayerbot.RogueDungeonThreatDrops`](../server/settings/class-behaviour.md#aiplayerbotroguedungeonthreatdrops): Enables Feint on medium threat and Vanish on high threat in 5-man dungeons.
 - [`AiPlayerbot.SapApproachAvoidPack`](../server/settings/class-behaviour.md#aiplayerbotsapapproachavoidpack): The pre-pull Sap approach goes round the pack, or the Sap is skipped when no safe route exists. Off by default.
+- [`TortoiseBots.Run.RogueShank`](../server/configuration.md): Adds Shank to the rogue rotation at 5-80 energy with an off-hand weapon. Off by default; read on every check, so `.reload config` applies it.

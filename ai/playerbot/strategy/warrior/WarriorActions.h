@@ -573,7 +573,8 @@ namespace ai
         // the engine would then queue the Hamstring alternative and its
         // reach walk. Raid positioning refuses that fallback whatever
         // stopped the cast; a dungeon keeps it.
-        bool isAlternativeAllowed() override { return HowlFallbackAllowed(InRaid()); }
+        // A runner the Howl already slows gets no Hamstring on top either.
+        bool isAlternativeAllowed() override { return HowlFallbackAllowed(InRaid()) && !RunnerDazed(); }
 
     protected:
         // The same unit Gate reads: the base usefulness check finds the daze
@@ -588,6 +589,12 @@ namespace ai
         {
             Group* group = bot->GetGroup();
             return group && group->isRaidGroup();
+        }
+
+        bool RunnerDazed()
+        {
+            Unit* snare = GetTarget();
+            return snare && ai->HasAura("piercing howl", snare, false, true);
         }
 
         // Actions are cached singletons: the id resolved at construction
@@ -689,12 +696,48 @@ namespace ai
     BUFF_ACTION(CastShieldBlockAction, "shield block");
     MELEE_DEBUFF_ACTION_U(CastDisarmAction, "disarm", GetTarget() && GetTarget()->IsPlayer() ? !ai->IsRanged((Player*)GetTarget()) : CastMeleeDebuffSpellAction::isUseful());
     MELEE_DEBUFF_ENEMY_ACTION(CastDisarmOnAttackerAction, "disarm");
-    BUFF_ACTION(CastShieldWallAction, "shield wall");
+    // The tank's long defensives: not the second within moments of the first, so one gets to work.
+    class CastTankDefensiveAction : public CastBuffSpellAction
+    {
+    public:
+        CastTankDefensiveAction(PlayerbotAI* ai, std::string spell, std::string other, bool lowRowShieldWall = false)
+            : CastBuffSpellAction(ai, spell), other(other), lowRowShieldWall(lowRowShieldWall) {}
+
+        bool isUseful() override
+        {
+            Aura* aura = ai->GetAura(other, bot);
+            bool const running = aura && aura->GetMaxDuration() > 0;
+            uint32 const ageMs = running ? uint32(std::max(0, aura->GetMaxDuration() - aura->GetDuration())) : 0;
+            return TankDefensiveAllowed(lowRowShieldWall, lowRowShieldWall && ai->HasSpell("last stand"), running, ageMs) &&
+                CastBuffSpellAction::isUseful();
+        }
+
+    private:
+        std::string other;
+        bool lowRowShieldWall;
+    };
+
+    class CastShieldWallAction : public CastTankDefensiveAction
+    {
+    public:
+        CastShieldWallAction(PlayerbotAI* ai) : CastTankDefensiveAction(ai, "shield wall", "last stand") {}
+    };
+
+    // The low-health row's Shield Wall: only for a tank without Last Stand.
+    class CastEarlyShieldWallAction : public CastTankDefensiveAction
+    {
+    public:
+        CastEarlyShieldWallAction(PlayerbotAI* ai) : CastTankDefensiveAction(ai, "shield wall", "last stand", true) {}
+    };
     // protection utility
     PROTECT_ACTION(CastInterveneAction, "intervene");
 
     // protection talents
-    BUFF_ACTION(CastLastStandAction, "last stand");
+    class CastLastStandAction : public CastTankDefensiveAction
+    {
+    public:
+        CastLastStandAction(PlayerbotAI* ai) : CastTankDefensiveAction(ai, "last stand", "shield wall") {}
+    };
     MELEE_ACTION(CastShieldSlamAction, "shield slam");
     MELEE_ACTION(CastConcussionBlowAction, "concussion blow");
 

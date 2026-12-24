@@ -100,10 +100,14 @@ inline bool CurseElementsOrdered(PlayerbotAI* ai)
 // May this curse's spread row cast on a secondary target? With no order the
 // automatic row may; with an order set only the curse that order makes
 // effective can spread, so a stale manual row cannot overwrite the saved
-// order's aura on an enemy the bot switched away from.
+// order's aura on an enemy the bot switched away from. A Curse order leaves the
+// Agony spread as it was: it lands in the other slot.
 inline bool CurseSpreadCastAllowed(PlayerbotAI* ai, std::string const& spell)
 {
-    return TortoiseBots::WarlockCurseSpreadCasts(!OrderedCurseFor(ai).empty(),
+    std::string const ordered = OrderedCurseFor(ai);
+    if (spell == "curse of agony" && ShouldNoCurseTriggerFire(ordered))
+        return true;
+    return TortoiseBots::WarlockCurseSpreadCasts(!ordered.empty(),
                                                 CurseCastPlayerOrdered(ai, spell));
 }
 

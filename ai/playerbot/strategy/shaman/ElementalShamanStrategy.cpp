@@ -73,6 +73,11 @@ void ElementalShamanPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
 {
     ElementalShamanStrategy::InitCombatTriggers(triggers);
     ShamanPveStrategy::InitCombatTriggers(triggers);
+
+    // One enemy, above half mana: Chain Lightning before Flame Shock.
+    triggers.push_back(new TriggerNode(
+        "chain lightning single target",
+        NextAction::array(0, new NextAction("chain lightning single", ACTION_NORMAL + 1.5f), NULL)));
 }
 
 void ElementalShamanPveStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -129,6 +134,11 @@ void ElementalShamanRaidStrategy::InitCombatTriggers(std::list<TriggerNode*>& tr
 {
     ElementalShamanStrategy::InitCombatTriggers(triggers);
     ShamanRaidStrategy::InitCombatTriggers(triggers);
+
+    // One enemy, above half mana: Chain Lightning before Flame Shock.
+    triggers.push_back(new TriggerNode(
+        "chain lightning single target",
+        NextAction::array(0, new NextAction("chain lightning single", ACTION_NORMAL + 1.5f), NULL)));
 }
 
 void ElementalShamanRaidStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

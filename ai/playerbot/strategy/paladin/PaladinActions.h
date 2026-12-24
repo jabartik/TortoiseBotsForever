@@ -842,6 +842,19 @@ namespace ai
         CastHammerOfJusticeOnEnemyHealerAction(PlayerbotAI* ai) : CastSpellOnEnemyHealerAction(ai, "hammer of justice") {}
     };
 
+    // The interrupt row's cast, on the picked enemy. No walk: the pick is within the stun's range already.
+    class CastHammerOfJusticeOnCastingEnemyAction : public CastSpellAction
+    {
+    public:
+        CastHammerOfJusticeOnCastingEnemyAction(PlayerbotAI* ai) : CastSpellAction(ai, "hammer of justice") {}
+        bool Execute(Event& event) override;
+
+    protected:
+        std::string GetTargetName() override { return "paladin stun target"; }
+        std::string GetReachActionName() override { return ""; }
+        std::string getName() override { return "hammer of justice on casting enemy"; }
+    };
+
     class CastHammerOfJusticeSnareAction : public CastSnareSpellAction
     {
     public:
