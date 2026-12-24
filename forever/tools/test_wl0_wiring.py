@@ -466,6 +466,13 @@ class Wiring(unittest.TestCase):
         self.assertIn("bool CreationInFlight(std::string const& name) const;", (ROOT / "forever/src/TbBotMgr.h").read_text())
 
 
+class CapWording(unittest.TestCase):
+    def test_the_cap_says_what_it_counts(self):
+        # #1268: the cap is checked against what the database holds, so it can refuse while the registry lists fewer.
+        for rel in ("forever/conf/tortoisebots.conf.dist", "docs/server/bot-pool.md"):
+            self.assertIn("every character on the pool's accounts", (ROOT / rel).read_text(), rel)
+
+
 class Behaviour(unittest.TestCase):
     """The registry and creation's own translation units against a fake core: g++ and a run, no build tree."""
 

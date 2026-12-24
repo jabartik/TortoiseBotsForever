@@ -50,7 +50,7 @@ TortoiseBots.Pool.GearOnCreate = 1
 2. The schedule starts automatically when the world is up (and after an active startup reset finishes); use [`.tb pool stop`](admin-commands.md#the-bot-pool) to drain and pause it, and [`.tb pool start`](admin-commands.md#the-bot-pool) to start or restart it manually.
 3. Turn the pool off with `TortoiseBots.Pool.Enable = 0`. `TargetOnline = 0` keeps the schedule idle while the pool stays enabled.
 
-`CreatePerMinute = 0` means nothing may be created; `MaxCharacters = 0` means the pool cannot grow. `.tb pool create` creates only what still fits under the cap and refuses a full pool. If the core refuses one character (a race the realm's client data cannot create), that composition is skipped, the race is not rolled again for the rest of the job, the refusal is logged once, and creation continues; the job stops only when nothing it rolls can be created.
+`CreatePerMinute = 0` means nothing may be created; `MaxCharacters = 0` means the pool cannot grow. The cap counts every character on the pool's accounts, also ones the pool did not make or keeps after a reset, plus unfinished or failed creations until `.tb pool prune` removes them: a refusal can name more characters than the pool logs in. `.tb pool create` creates only what still fits under the cap and refuses a full pool. If the core refuses one character (a race the realm's client data cannot create), that composition is skipped, the race is not rolled again for the rest of the job, the refusal is logged once, and creation continues; the job stops only when nothing it rolls can be created.
 
 ### What a new character looks like
 
