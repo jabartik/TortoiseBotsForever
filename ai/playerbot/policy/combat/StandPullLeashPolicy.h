@@ -51,7 +51,7 @@ namespace ai
     constexpr std::uint32_t kStandPullTankGiveUpMs = 20000; // the tank's hold is released once no unit came within kStandPullChaseYd and none lost hp for this long
     constexpr std::uint32_t kStandPullRoamGraceMs = 15000; // the lead bot may be past kStandPullTankRoamYd this long (its own pullback run) before the leash goes
     constexpr float kStandPullIdlePackMarginYd = 1.0f;    // the floor of the idle-pack margin: the bot's own reach widens it (StandPullTargetNearIdlePack)
-    constexpr std::uint32_t kStandPullIdlePackHoldMs = 5000; // a wanted idle-pack hold ends this long after it began
+    constexpr float kStandPullIdlePackRouteMarginYd = 1.5f; // the idle-pack waking range plus this for the bot's own walk to its hit spot
 
     // The leash a run member's own AI reads (TortoiseBots::run::StandLeashOfMember). on: the member's run is in the fight
     // a stand-pull row's pullback from the stand opened; fightMs: how long that fight has run.
@@ -84,8 +84,7 @@ namespace ai
         bool fleeing = false;                    // the target runs from the fight (the core's flee state, or the low-hp flee for help): the tank goes after it
         bool targetNearIdlePack = false;         // the target stands within an idle unit's waking range plus the bot's reach (at least kStandPullIdlePackMarginYd)
         bool tankReaches = false;                // the tank stands within its own melee reach of the target: the core's reach is not asked for it, so no walk is prevented
-        bool targetAtTank = false;               // a tank stands within its melee reach of the target (the enemy is already at the tank)
-        std::uint32_t targetNearIdlePackMs = 0;  // how long this target has been read near an unseen idle pack (first read: 0)
+        bool idlePackWalkEnters = false;         // the bot's own way to its hit spot enters an idle unit's waking range plus kStandPullIdlePackRouteMarginYd
     };
 
     enum class StandPullReach : std::uint8_t { Free, Hold, EdgeMove, WalkBack };
@@ -179,19 +178,20 @@ namespace ai
     // it re-enters a range the member never woke the pack in (a wall between them at the start, a sight line the returning leg
     // rounds). Every segment from the one that leaves the circle on is held to the full waking range.
     inline bool StandPullSupportWalkPassesIdlePack(StandPullWalkPoint const* route, std::size_t routeCount,
-        StandPullIdlePack const& pack)
+        StandPullIdlePack const& pack, float extraYd = 0.0f)
     {
-        if (routeCount < 2)
+        if (routeCount < 2 || pack.radius <= 0.0f)
             return false;
+        float const radius = pack.radius + extraYd;
         StandPullWalkPoint const centre{pack.x, pack.y, pack.z};
         float const here = StandPullLeashDistance(route[0].x, route[0].y, route[0].z, pack.x, pack.y, pack.z);
-        bool escaped = here >= pack.radius;          // the member already stands outside: the full range from the first leg
-        float const escapeRadius = pack.radius < here ? pack.radius : here;
+        bool escaped = here >= radius;               // the member already stands outside: the full range from the first leg
+        float const escapeRadius = radius < here ? radius : here;
         for (std::size_t i = 1; i < routeCount; ++i)
         {
-            if (StandPullSegmentDistanceYd(route[i - 1], route[i], centre) < (escaped ? pack.radius : escapeRadius))
+            if (StandPullSegmentDistanceYd(route[i - 1], route[i], centre) < (escaped ? radius : escapeRadius))
                 return true;
-            if (StandPullLeashDistance(route[i].x, route[i].y, route[i].z, pack.x, pack.y, pack.z) >= pack.radius)
+            if (StandPullLeashDistance(route[i].x, route[i].y, route[i].z, pack.x, pack.y, pack.z) >= radius)
                 escaped = true;
         }
         return false;
@@ -200,12 +200,24 @@ namespace ai
     // The same over a list of packs: every one is asked, never a fixed first few (the creature standing on the route need not come
     // first in the read).
     inline bool StandPullSupportWalkEntersIdlePack(StandPullWalkPoint const* route, std::size_t routeCount,
-        StandPullIdlePack const* packs, std::size_t count)
+        StandPullIdlePack const* packs, std::size_t count, float extraYd = 0.0f)
     {
         for (std::size_t p = 0; p < count; ++p)
-            if (StandPullSupportWalkPassesIdlePack(route, routeCount, packs[p]))
+            if (StandPullSupportWalkPassesIdlePack(route, routeCount, packs[p], extraYd))
                 return true;
         return false;
+    }
+
+    // The spot a melee bot walks to for its target: its own reach short of the target, on the side the target lies toward
+    // the bot (or where the bot already stands when the target is within its reach, so there is no walk to judge).
+    inline StandPullWalkPoint StandPullMeleeHitSpot(float bx, float by, float bz, float tx, float ty, float tz, float reachYd)
+    {
+        float const dx = bx - tx, dy = by - ty, dz = bz - tz;
+        float const dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (dist <= reachYd || dist <= 0.0f)
+            return StandPullWalkPoint{bx, by, bz};
+        float const k = reachYd / dist;
+        return StandPullWalkPoint{tx + dx * k, ty + dy * k, tz + dz * k};
     }
 
     // Whether a unit standing at (tx, ty, tz) stands inside an idle unit's waking range: the range plus the margin, measured in 3D
@@ -970,29 +982,20 @@ namespace ai
         return dx * dx + dy * dy <= 1.0f;
     }
 
-    // A melee member's idle-pack hold: a target of the party's fight inside the leash is gone to (the pack is the fight's, not
-    // a sleeper beside a walk); an enemy that stands at the tank ends the hold, and a wanted hold for a target past the leash
-    // lasts at most kStandPullIdlePackHoldMs so the fight cannot wait on sleepers for good.
-    inline bool StandPullMeleeIdlePackHold(StandPullReachFacts const& r, bool defence, float target, float limit,
-        bool fightInsideGoes = true)
+    // A melee member's idle-pack hold, without a time limit: the bot's OWN way to its hit spot (its own reach short of the
+    // target, on its side) enters an idle unit's waking range plus the margin (r.idlePackWalkEnters), whatever the defence
+    // and inside the leash too. The hold stays until the walk stays outside it: a target 9 yd out beside a sleeper 18 yd off
+    // the stand is held, while x1's Adept reached from 11 yd away is released.
+    inline bool StandPullMeleeIdlePackHold(StandPullReachFacts const& r)
     {
-        if (!r.melee || !r.targetNearIdlePack)
-            return false;
-        if (fightInsideGoes && defence && target <= limit)
-            return false;
-        if (r.targetAtTank)
-            return false;
-        return r.targetNearIdlePackMs < kStandPullIdlePackHoldMs;
+        return r.melee && r.idlePackWalkEnters;
     }
 
-    // The tank's idle-pack hold: the same bounded wanted hold (an enemy at the tank is no walk either).
+    // The tank's idle-pack hold: the same own-walk rule, no time limit (an enemy already in the tank's reach has no walk and
+    // is fought where it stands: its hit spot is its own spot).
     inline bool StandPullTankIdlePackHold(StandPullReachFacts const& r)
     {
-        if (!r.targetNearIdlePack)
-            return false;
-        if (r.targetAtTank)
-            return false;
-        return r.targetNearIdlePackMs < kStandPullIdlePackHoldMs;
+        return r.idlePackWalkEnters;
     }
 
     // The member's reach toward a hostile under the leash.
@@ -1003,13 +1006,14 @@ namespace ai
     // EdgeMove: a member inside the leash whose target stands past its edge, and that it may go for (a ranged member or
     // early melee: the target within the limit plus its reach of the stand; melee past kStandPullComeMs: any), gets a
     // point move to (wx, wy, wz), kStandPullEdgeMarginYd inside the edge on the stand's line to the target, never a
-    // chase (a chase follows a fleeing or evading unit out past the edge).
+    // chase (a chase follows a fleeing or evading unit out past the edge). A melee member released from an idle-pack
+    // hold whose own route stays clear gets a point move to its own hit spot (StandPullMeleeHitSpot), never the core chase.
     // Hold: the reach issues no walk, and the caller ends a chase of THIS target under way (nothing else is stopped:
     // other movement goes on). A member inside whose target it may not go for, or one standing on its edge point
-    // (within kStandPullEdgeMarginYd of it); a melee member's target standing inside an idle pack's waking range
-    // (r.targetNearIdlePack), whatever the defence, and during a release's suspension too (membersSuspended by the stand hold's
-    // routine release or the tank's give-up, with the tank still held by the pack: the tank does not go, so neither does the melee
-    // member); a member on the far side of the ring is moved across, not held.
+    // (within kStandPullEdgeMarginYd of it); a melee member's own walk to its hit spot entering an idle pack's waking
+    // range (r.idlePackWalkEnters), whatever the defence, and during a release's suspension too (membersSuspended by the
+    // stand hold's routine release or the tank's give-up, with the tank still held by the pack: the tank does not go, so
+    // neither does the melee member); a member on the far side of the ring is moved across, not held.
     // WalkBack: a member more than kStandPullEdgeMarginYd past the edge (its chase of this target ended first) is walked
     // back to (wx, wy, wz), kStandPullEdgeMarginYd inside the edge on its line to the stand.
     inline StandPullReach StandPullLeashReach(StandPullLeash const& l, StandPullReachFacts const& r, float& wx, float& wy,
@@ -1030,21 +1034,32 @@ namespace ai
             // A release suspends the members so they follow the tank off the stand. Where an idle pack still holds that walk (the tank's
             // own reach is no free), a melee member that followed alone would wake the same pack, so it stays with the tank. Every
             // deliberate suspension (the lead bot's roam, a sight pull) leaves the members free as before.
-            if (l.suspendedByRelease && r.melee && r.targetNearIdlePack &&
-                StandPullMeleeIdlePackHold(r, defence, target, limit, false))
+            if (l.suspendedByRelease && r.melee && r.idlePackWalkEnters)
                 return StandPullReach::Hold;
             return StandPullReach::Free;
         }
-        // A melee member does not walk to a unit that stands inside an idle pack's waking range: the walk wakes the pack beside it.
-        // Sunken Temple st-r11b step 2930: the pulled High Priest 5273 held at range 30.5 yd off the stand and fled for help; the
-        // rogue walked the whole way to it, its spawn 12.6 yd from group 7's nearest unit, and group 7 woke (17 deaths, a wipe
-        // loop), while st-r11a met the same unit 8.9 yd off its spawn, 20.9 yd from group 7, and nothing woke. The chase edge is no
-        // safe approach either: a unit 9 yd out on the line of an idle one 18 yd off the stand is a walk into its range. A ranged
-        // member is unchanged: it shoots from the edge. A unit already in melee reach is fought where the member stands (the reach
-        // is not asked for it). The party's own fight inside the leash is gone to, and the wanted hold is bounded (see
-        // StandPullMeleeIdlePackHold).
-        if (StandPullMeleeIdlePackHold(r, defence, target, limit))
+        // A melee member does not walk to a unit when its own way to its hit spot enters an idle pack's waking range: the walk
+        // wakes the pack beside it. Sunken Temple st-r11b step 2930: the pulled High Priest 5273 held at range 30.5 yd off the
+        // stand and fled for help; the rogue walked the whole way to it, its spawn 12.6 yd from group 7's nearest unit, and group
+        // 7 woke (17 deaths, a wipe loop), while st-r11a met the same unit 8.9 yd off its spawn, 20.9 yd from group 7, and nothing
+        // woke. The route is the bot's own walk to its hit spot (StandPullMeleeHitSpot), whole and with a margin, never the
+        // target's spot alone: a unit 9 yd out on the line of an idle one 18 yd off the stand is still a walk into its range.
+        // A ranged member is unchanged: it shoots from the edge. The hold has no time limit (StandPullMeleeIdlePackHold).
+        if (StandPullMeleeIdlePackHold(r))
             return StandPullReach::Hold;
+        // The walk stays clear of every pack near the target: go to the bot's own hit spot as a point move, never the core
+        // chase, which could step behind the target into the pack the checked route avoided.
+        if (r.melee && r.targetNearIdlePack && !r.idlePackWalkEnters)
+        {
+            StandPullWalkPoint const hit = StandPullMeleeHitSpot(r.bx, r.by, r.bz, r.tx, r.ty, r.tz, r.reachYd);
+            if (StandPullLeashDistance(r.bx, r.by, r.bz, hit.x, hit.y, hit.z) > 0.01f)
+            {
+                wx = hit.x;
+                wy = hit.y;
+                wz = hit.z;
+                return StandPullReach::EdgeMove;
+            }
+        }
         float const bot = StandPullLeashDistance(r.bx, r.by, r.bz, l.x, l.y, l.z);
         // ... and it is no defence the leash holds when the member would stand where it cannot see the unit (round-6 review: a
         // caster at its edge point round a corner from the tank's target never cast): then it goes for it as before.
@@ -1110,9 +1125,9 @@ namespace ai
     // member stands in its target's range (the reach has nothing to walk to), so the supervision reads that chase itself. True: the
     // caller ends the member's chase of this unit (nothing else is stopped); every other suspension (the lead bot's roam, a sight
     // pull) frees the member as before, and a tank dead or out of the fight frees it too.
-    inline bool StandPullReleaseChaseHeld(StandPullLeash const& l, bool tankFighting, bool melee, bool targetNearIdlePack)
+    inline bool StandPullReleaseChaseHeld(StandPullLeash const& l, bool tankFighting, bool melee, bool idlePackWalkEnters)
     {
-        return l.on && tankFighting && l.membersSuspended && l.suspendedByRelease && melee && targetNearIdlePack;
+        return l.on && tankFighting && l.membersSuspended && l.suspendedByRelease && melee && idlePackWalkEnters;
     }
 
     // The tank's reach toward a hostile in the leash's fight (#949 dme-9: the tank walked 13.5 yd off the stand toward the pulled
@@ -1125,8 +1140,8 @@ namespace ai
     // too, by design (the tank's ranged shot, its taunt and its target switch still run; only its walk toward the unit waits: the
     // party's ranged members reach it from the stand's edge); a unit that stays away for kStandPullTankGiveUpMs with nothing hurt
     // releases the hold (l.tankReleased, DungeonRun::StandLeashAwayTick).
-    // A unit that stands inside an idle pack's waking range is held at a distance (and inside the chase edge until the wanted
-    // hold's bounded time, StandPullTankIdlePackHold): Sunken Temple
+    // A unit whose own walk to its hit spot enters an idle pack's waking range is held at a distance, without a time limit
+    // (StandPullTankIdlePackHold): Sunken Temple
     // st-r11b step 2930, the pulled High Priest 5273 held at range 30.5 yd off the stand and fled for help, the pickup (a unit on
     // another member within kStandPullTankPickupYd) walked the tank 30.5 yd to it, 12.6 yd from group 7's nearest unit, then group 7,
     // 2 and 3 woke (17 deaths, a wipe loop); st-r11a met the same unit 8.9 yd off its spawn, 20.9 yd from group 7, and nothing woke.

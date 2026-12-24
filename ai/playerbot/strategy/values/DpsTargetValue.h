@@ -27,9 +27,11 @@ namespace ai
         Unit* Calculate() override;
 
     private:
-        // A melee damage dealer whose own target cannot be reached or seen takes the tank's enemy after kMeleeTankFallbackMs.
+        // The melee tank-enemy fallback clock: per bot and target, reset on a fight end, target change, step or wipe
+        // (stuckFightKey is the run/step/step-pass key; 0 outside a run).
         ObjectGuid stuckTarget;
         std::uint32_t stuckSinceMs = 0;
+        std::uint64_t stuckFightKey = 0;
     };
 
     class DpsAoeTargetValue : public RtiTargetValue

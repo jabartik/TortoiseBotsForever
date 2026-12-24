@@ -5955,6 +5955,26 @@ bool StandLeashOfMember(Player* member, ai::StandPullLeash& out, bool& tankFight
     return false;
 }
 
+// The clock key of the live run this member is bound to: its run, step and step pass. A per-bot/target clock resets
+// when this changes (a step change, a wipe return) or when no run is read (the run ended). 0 outside a run.
+bool RunClockOfMember(Player* member, std::uint64_t& key)
+{
+    key = 0;
+    if (!member)
+        return false;
+    ObjectGuid const guid = member->GetGUID();
+    for (auto const& entry : Table())
+    {
+        RunRec* const rec = entry.second.get();
+        if (!rec || Ended(*rec) || !rec->bound.count(guid))
+            continue;
+        key = (std::uint64_t(rec->runId) << 32) ^ (std::uint64_t(rec->run.step) << 16) ^
+            std::uint64_t(rec->run.stepPass);
+        return true;
+    }
+    return false;
+}
+
 bool StandHoldWalkOfLead(Player* bot)
 {
     RunRec const* const rec = bot ? RunOfBot(bot) : nullptr;

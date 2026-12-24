@@ -1956,6 +1956,28 @@ bool ReturnToStayPositionTrigger::IsActive()
     return false;
 }
 
+// A party member under `pct` health on this map, or dead (0 %: a resurrect chain): a healer's chain is never cut by a recall
+// while somebody is under 60 %.
+static bool RecallPartyMemberUnderPct(Player* bot, float pct)
+{
+    if (!bot)
+        return false;
+    if (bot->IsAlive() && bot->GetHealthPct() < pct)
+        return true;
+    Group* const group = bot->GetGroup();
+    if (!group)
+        return false;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsInWorld() || member->GetMapId() != bot->GetMapId() ||
+            member->GetInstanceId() != bot->GetInstanceId())
+            continue;
+        if (!sServerFacade.IsAlive(member) || member->GetHealthPct() < pct)
+            return true;
+    }
+    return false;
+}
+
 bool RunRecallTrigger::IsActive()
 {
     // TortoiseBots.Run.StandHoldWalkFirst: the lead tank's walk back to the stand goes before his attacks.
@@ -1979,7 +2001,7 @@ bool RunRecallTrigger::IsActive()
     // The key first: with 0 no run table is read and the walk keeps its weight.
     if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.RecallWalkFirst", true, true))
     {
-        recallCastUntilMs = 0;
+        recallCastId = ObjectGuid();
         recallCastSpent = false;
         return false;
     }
@@ -1988,7 +2010,7 @@ bool RunRecallTrigger::IsActive()
     f.recalled = TortoiseBots::run::RunRecallOf(bot);
     if (!f.recalled)
     {
-        recallCastUntilMs = 0;
+        recallCastId = ObjectGuid();
         recallCastSpent = false;
         return false;
     }
@@ -1999,30 +2021,29 @@ bool RunRecallTrigger::IsActive()
             break;
         }
     f.casting = bot->IsNonMeleeSpellCast(false, false, true);
-    // A recalled member finishes at most the cast it was running, then walks: a cast chain that starts the next cast in
-    // the same tick the last one ends must not hold the recall walk for good.
+    // A recalled member finishes at most the cast it was running, then walks. Remember the cast's own id, not a time: a
+    // pushback extends it (it is still the same cast), while a chain that starts the next cast in the same tick the last
+    // one ends changes the id, so the walk is not held for good.
     if (f.casting && !recallCastSpent)
     {
-        uint32 const nowMs = WorldTimer::getMSTime();
-        if (recallCastUntilMs == 0)
-        {
-            Spell* cast = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-            if (!cast)
-                cast = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
-            uint32 const remaining = cast ? cast->GetTimer() : 0;
-            recallCastUntilMs = nowMs + (remaining > 0 ? remaining : 1);
-        }
-        else if (nowMs >= recallCastUntilMs)
+        Spell* cast = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        if (!cast || cast->getState() == SPELL_STATE_FINISHED)
+            cast = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+        ObjectGuid const castId = cast && cast->m_spellInfo && cast->getState() != SPELL_STATE_FINISHED
+            ? cast->m_castId : ObjectGuid();
+        if (castId.IsEmpty())
+            recallCastSpent = true;
+        else if (recallCastId.IsEmpty())
+            recallCastId = castId;
+        else if (castId != recallCastId)
             recallCastSpent = true;
     }
     else if (!f.casting)
         recallCastSpent = true;
     f.castElapsed = f.casting && recallCastSpent;
-    if (PlayerbotAI::IsHeal(bot))
-    {
-        Unit* const hurt = AI_VALUE(Unit*, "party member to heal");
-        f.healNeeded = hurt && hurt->GetHealthPct() < sPlayerbotAIConfig.criticalHealth;
-    }
+    f.healer = PlayerbotAI::IsHeal(bot);
+    // A healer's heal or resurrect chain is never cut by the recall while somebody is under 60 % (dead counts as 0 %).
+    f.healNeeded = f.healer && RecallPartyMemberUnderPct(bot, 60.0f);
     // The stay walk's own rule last (its range, hazards, magma, a walk that rests after failures). When the member is back is the
     // run's to say: it ends the recall.
     return ai::RunRecallWalksFirst(f) && ReturnToStayPositionTrigger::IsActive();
