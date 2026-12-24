@@ -86,8 +86,8 @@ class Wiring(unittest.TestCase):
         self.assertIn("CreateStart StartLineage(LineageCreate const& request)", CREATE)
         self.assertIn("world::CensusRaceForClass(s.lineageFaction, s.lineageKlass", CREATE)
         self.assertIn("lineage::store::Record(alt)", CREATE)
-        # Both confirmation paths record: a queued creation and an adopted one.
-        self.assertEqual(CREATE.count("RecordLineage("), 4)   # definition + reconciliation + confirmation + adoption
+        # Both confirmation paths record through the one completion step.
+        self.assertEqual(CREATE.count("RecordLineage("), 3)   # definition + reconciliation + completion
         # The queue's rung is the level ladder's, not a hard-coded 60.
         self.assertIn("PoolLadderBandCount(ladder.maxLevel, ladder.bandSize)", ROLL)
         self.assertNotIn("== 60", ROLL)
@@ -135,7 +135,7 @@ class Wiring(unittest.TestCase):
         reconcile = func(CREATE, "void Reconcile()")
         finish = reconcile.index("RecordLineage(claim, guid);")
         self.assertLess(reconcile.index("CharacterOwner(claim.name, found, guid, owner)"), finish)
-        self.assertEqual(CREATE.count("RecordLineage("), 4)   # definition + reconcile + confirmation + adoption
+        self.assertEqual(CREATE.count("RecordLineage("), 3)   # definition + reconcile + completion
 
     def test_the_pool_reset_check_passes(self):
         gxx = shutil.which("g++")
