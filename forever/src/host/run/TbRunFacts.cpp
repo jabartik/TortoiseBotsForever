@@ -1965,6 +1965,7 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             ReadMemberHazard(memberAi, bot, m, f.hazardClouds, watch == c.rec->run.hazardFirm.end() ? nullptr : &watch->second);
         }
         m.pullHeld = memberAi && memberAi->HasPullWindow(); // #1016: still in the pull's join window
+        m.spirit = bot->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION);
         m.staying = memberAi && memberAi->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) &&
             !memberAi->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT);
         // Round 5 (review, finding 2): where the stay holds the member (its "stay" position on its own map). A stay on another map or

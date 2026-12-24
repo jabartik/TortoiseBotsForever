@@ -10,6 +10,7 @@
 #include "Phasing/PhasingHandler.h"
 #include "playerbot/PullStartPolicy.h"
 #include "playerbot/PullAggroEstimatePolicy.h"   // AggroWakeRangeYd: an idle pack's waking range on the approach route
+#include "playerbot/policy/combat/BuffWalkPolicy.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/NamedObjectContext.h"
 #include "playerbot/strategy/values/MoveStyleValue.h"
@@ -67,6 +68,10 @@ namespace ai
     // #1265: the idle enemies round a member of a server-led dungeon run, for its formation slot (none anywhere else).
     struct StandPullIdlePack;
     void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
+    // BuffWalkPolicy.h: whether, in a dungeon run, the walk of a buff to `target` is not taken. Defined in ReachTargetActions.cpp.
+    bool BuffWalkRefused(PlayerbotAI* ai, Player* bot, Unit* target);
+    // Whether `unit` is passed over in a buff's pick: its walk was refused within kBuffWalkPassOverMs.
+    bool BuffTargetPassedOver(PlayerbotAI* ai, Unit* unit);
     struct FormationStationSpot;
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
     void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
@@ -1437,18 +1442,26 @@ namespace ai
                         }
 
                         // Force move if not in los
+                        bool walks = true;
                         if (bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
                         {
                             // A ranged reach stands at the stop band inside
                             // the range envelope, not at the rim or the
                             // target: a bot there casts instead of moving.
                             if (range > ATTACK_DISTANCE && !RequiresAttackableTarget())
-                                return !RangedApproachInPosition(bot->GetDistance(target), range, true);
+                                walks = !RangedApproachInPosition(bot->GetDistance(target), range, true);
                             // Check if the bot is already on the range required
-                            return !IsWithinReach(target);
+                            else
+                                walks = !IsWithinReach(target);
                         }
 
-                        return true;
+                        // Every buff's walk passes here (BuffWalkPolicy.h): the reach of the party, tank and greater buffs,
+                        // the totem's and the soulstone's. A player's own order of this walk is carried out.
+                        if (walks && !playerOrder && !qualifier.empty() &&
+                            IsBuffReachTarget(Qualified::getMultiQualifierStr(qualifier, 1, "::")) &&
+                            BuffWalkRefused(ai, bot, target))
+                            return false;
+                        return walks;
                     }
                 }
             }
@@ -1996,6 +2009,9 @@ namespace ai
                     continue;
 
                 if (!member->IsInWorld() || member->GetMapId() != bot->GetMapId())
+                    continue;
+
+                if (BuffTargetPassedOver(ai, member))
                     continue;
 
                 if (!bot->IsWithinDistInMap(member, 100.0f, false))

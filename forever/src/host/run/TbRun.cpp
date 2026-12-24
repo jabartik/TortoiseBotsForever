@@ -1543,7 +1543,8 @@ void CountEndFight(RunRec& rec, uint32 nowMs)
     std::vector<std::pair<std::string, bool>> inWorld;
     for (ObjectGuid guid : PartyAsItStands(rec))
         if (Player* member = InWorld(guid))
-            inWorld.emplace_back(member->GetName(), member->IsAlive());
+            inWorld.emplace_back(member->GetName(),
+                member->IsAlive() && !member->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION));
     stoppolicy::EndFightLook const look = stoppolicy::LookAtEndFight(rec.seenDead, inWorld);
     ai::DungeonPlan const* plan = rec.run.plan;
     int32 const current = plan && rec.run.step < plan->steps.size() ? int32(rec.run.step) : -1;
@@ -2033,10 +2034,11 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
     for (std::string const& name : gone)
         if (LeftOnce(rec.seenAbsent, name))
             Note(rec, nowMs, "left", current, run::LeftWorldText(name));
-    std::set<std::string> dead;
-    for (std::string const& name : f->deadNames)
-        if (!absent.count(name))
-            dead.insert(name);
+    std::vector<std::string> spirit;
+    for (DungeonRun::MemberFact const& member : f->members)
+        if (member.spirit)
+            spirit.push_back(member.name);
+    std::set<std::string> const dead = run::DeadInWorld(f->deadNames, absent, spirit);
     for (std::string const& name : dead)
         if (!rec.seenDead.count(name))
         {
@@ -2054,7 +2056,7 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
     rec.seenAbsent = std::move(gone);
     // #809: a wipe is every member in the world dead at once, and at least one member in the world (TbRunObservePure.h).
     bool const playerAlive = std::any_of(f->players.begin(), f->players.end(), [](DungeonRun::PlayerFact const& p) { return p.alive; });
-    bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive), playerAlive);
+    bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive) - uint32(spirit.size()), playerAlive);
     if (wipe && !rec.seenWipe)
     {
         ++rec.wipesSeen;
@@ -3720,7 +3722,7 @@ void NoteMemberLeft(Player* member)
     // A member that died before the tick read it dead (it died and logged out between two reads, or while the run was paused, which reads no
     // facts) would be lost with its cause: the death is counted here, while the member is still in the party. The seen-dead mark keeps the
     // tick from counting it twice, and a member back in the world alive drops it as usual.
-    if (!member->IsAlive() && !rec->seenDead.count(name))
+    if ((!member->IsAlive() || member->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION)) && !rec->seenDead.count(name))
     {
         rec->seenDead.insert(name);
         ++rec->deaths;
