@@ -58,6 +58,12 @@ inline void FillLegNeedFacts(const DungeonRun::Run& r, const std::vector<Member>
                 return m.name;
         return std::string();
     };
+    auto firstLivingBot = [&party](std::uint32_t item) -> std::string {
+        for (const Member& m : party)
+            if (m.bot && m.alive && Carries(m, item))
+                return m.name;
+        return std::string();
+    };
     for (const ai::PlanLegNeed* need : r.plan->NeedsOfLeg(s->leg))
     {
         if (!need || !need->item)
@@ -89,7 +95,7 @@ inline void FillLegNeedFacts(const DungeonRun::Run& r, const std::vector<Member>
         f.legNeedHolders.push_back({need->item, holder});
     }
     if (const ai::PlanLegNeed* door = DungeonRun::LegDoorNeed(r))
-        f.doorNeedCarrier = first(door->item, true);
+        f.doorNeedCarrier = firstLivingBot(door->item);
     f.legNeedRead = true;
 }
 

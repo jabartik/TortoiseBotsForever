@@ -85,6 +85,13 @@ static Member Player(std::string name, std::vector<std::uint32_t> carries, std::
     return m;
 }
 
+static Member DeadBot(std::string name, std::vector<std::uint32_t> carries)
+{
+    Member m = Bot(std::move(name), std::move(carries));
+    m.alive = false;
+    return m;
+}
+
 static void TestNeedsFrom()
 {
     ai::DungeonPlan const plan = MakePlan();
@@ -251,6 +258,13 @@ static void TestLegFacts()
     FillLegNeedFacts(runTwo, party, f2);
     CHECK(f2.legNeedHolders.size() == 1 && f2.legNeedHolders[0].second == "tank");
     CHECK(f2.doorNeedCarrier == "tank");
+    // A dead bot carrying the key is never the carrier; a living one after it is chosen.
+    Facts f3;
+    FillLegNeedFacts(run, { DeadBot("deadkey", {5397}), Bot("tank", {5397}) }, f3);
+    CHECK(f3.doorNeedCarrier == "tank");
+    Facts f4;
+    FillLegNeedFacts(run, { DeadBot("deadkey", {5397}) }, f4);
+    CHECK(f4.doorNeedCarrier.empty());
 }
 }
 

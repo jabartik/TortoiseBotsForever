@@ -54,6 +54,7 @@ struct Member
 {
     std::string name;
     bool bot = false;
+    bool alive = true;
     std::uint32_t lockpick = 0; // SKILL_LOCKPICKING value, real players only (0 none)
     std::vector<std::uint32_t> carries; // the need items in its bags (bank not counted)
 };

@@ -73,6 +73,8 @@ class LockpickHostWiring(unittest.TestCase):
         self.assertIn("return DoorQualified(r, f, door) ? std::string() : f.doorNeedPicker;", text("runtime/DungeonRunPolicy.h"))
         self.assertIn("if (required && b.able && b.lockpicking >= required)", text("runtime/DungeonRunApi.h"))
         self.assertIn("f.carrierPicks = picking && carrier && !carrier->hasStepItem &&", text("forever/src/host/run/TbRunFactsPure.h"))
+        self.assertIn("entry.alive = member->IsAlive();", text("forever/src/host/run/TbRunGiveItems.cpp"))
+        self.assertIn("if (m.bot && m.alive && Carries(m, item))", text("runtime/RunItemNeedFacts.h"))
 
 
 if __name__ == "__main__":

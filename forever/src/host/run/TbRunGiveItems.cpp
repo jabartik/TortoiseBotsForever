@@ -131,6 +131,7 @@ std::vector<RunItemNeed::Member> ReadNeedParty(Player* lead, std::vector<uint32>
         RunItemNeed::Member self;
         self.name = lead->GetName();
         self.bot = BotMgr::Instance().IsBot(lead->GetGUID());
+        self.alive = lead->IsAlive();
         for (uint32 item : items)
             if (item && lead->HasItemCount(item, 1, false))
                 self.carries.push_back(item);
@@ -155,6 +156,7 @@ std::vector<RunItemNeed::Member> ReadNeedParty(Player* lead, std::vector<uint32>
                 RunItemNeed::Member offline;
                 offline.name = slot.name;
                 offline.bot = false;
+                offline.alive = false;
                 out.push_back(std::move(offline));
             }
             continue;
@@ -162,6 +164,7 @@ std::vector<RunItemNeed::Member> ReadNeedParty(Player* lead, std::vector<uint32>
         RunItemNeed::Member entry;
         entry.name = member->GetName();
         entry.bot = isBot;
+        entry.alive = member->IsAlive();
         if (!isBot)
             entry.lockpick = member->GetSkillValue(SKILL_LOCKPICKING);
         for (uint32 item : items)

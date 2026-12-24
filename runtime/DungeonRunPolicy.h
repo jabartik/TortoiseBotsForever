@@ -16873,6 +16873,15 @@ inline bool OrderStillOpen(const Run& r, std::uint32_t orderNo)
     return orderNo == 0 || (r.orderPass == r.stepPass && r.orderRow == CrossingRow(r) && orderNo >= r.orderFirstNo);
 }
 
+// An open order of DoorKeyOpen: the leg's current door object in an "open entry:<object>@x,y,z <bot>" order.
+inline bool IsDoorOpenOrder(const Run& r, const std::string& order)
+{
+    if (r.doorOpenLeg < 0 || !r.doorOpenObject)
+        return false;
+    std::string const prefix = "open entry:" + std::to_string(r.doorOpenObject) + "@";
+    return order.compare(0, prefix.size(), prefix) == 0;
+}
+
 // #1265: a refused walk back to a dead player (PlayerRaiseTick) is tried again after this.
 constexpr std::uint32_t kPlayerRaiseRetryMs = 20000;
 
@@ -16893,6 +16902,20 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     if (IsSneakOrder(order))
     {
         SneakOrderRefused(r, order, answer);
+        return;
+    }
+    // A door open order refused because its opener died: the next living opener is chosen (DoorKeyOpen), never a pause.
+    if (IsDoorOpenOrder(r, order) && answer.find("is dead") != std::string::npos)
+    {
+        r.note = "door to leg " + (r.plan ? NeedLegLabel(*r.plan, static_cast<std::uint8_t>(r.doorOpenLeg))
+                                          : std::to_string(r.doorOpenLeg)) +
+            ": " + order + " refused: " + answer;
+        if (!r.doorOpenBot.empty() && answer.find(r.doorOpenBot) != std::string::npos)
+        {
+            r.doorOpenBot.clear();
+            r.doorOpenMs = kDoorOpenWaitMs;
+            r.note += "; choosing the next opener";
+        }
         return;
     }
     // TortoiseBots.Run.HazardWalkOutFirm: a second walk out of an effect the host refused: it is tried again, never a pause.
