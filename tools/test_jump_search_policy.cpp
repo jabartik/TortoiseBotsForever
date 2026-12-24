@@ -161,6 +161,33 @@ void TestOrderKept()
     CHECK(kept.Due(11000));
 }
 
+// One try from the bot's own spot as CanJumpFromHere runs it, only +90 degrees working: the straight direction, then
+// the other seven from where the last try stopped.
+bool Plus90(std::uint64_t turn, ai::JumpSearchResume& resume, float botX = 0.0f, float targetX = 40.0f)
+{
+    ai::JumpSearchBudget budget;
+    ai::JumpSearchMeter meter(budget, turn, &Clock);
+    resume.Start(botX, 0.f, 0.f, targetX, 0.f, 0.f);
+    auto const ask = [&](int direction) { if (!meter.MaySearchOwnSpot()) return false; g_now += 4; return ai::JumpDirectionTurn(direction) == 2; };
+    ai::JumpSearchResume straight;
+    if (ai::JumpDirectionsFrom(meter, straight, 1, [&](int, int) { return ask(0); }))
+        return true;
+    return ai::JumpDirectionsFrom(meter, resume, ai::kJumpDirections - 1, [&](int d, int) { return ask(1 + d); });
+}
+
+void TestResume()
+{
+    ai::JumpSearchResume resume;
+    CHECK(!Plus90(1, resume)); // six searches: straight and 45 degrees either side
+    CHECK(resume.stopped);
+    CHECK(Plus90(2, resume, 2.0f, 42.0f)); // both moved 2 yd: it goes on at 90 degrees
+    CHECK(!resume.stopped);
+    CHECK(!Plus90(3, resume));
+    CHECK(!Plus90(4, resume, 3.5f)); // the bot moved more than 3 yd: from the start
+    CHECK(!Plus90(5, resume, 3.5f, 44.0f)); // so did the target
+    CHECK(Plus90(6, resume, 3.5f, 44.0f));
+}
+
 void TestPause()
 {
     ai::JumpRetryPause pause;
@@ -196,6 +223,7 @@ int main()
     TestProbingWithoutSearches();
     TestOwnSpot();
     TestOrderKept();
+    TestResume();
     TestPause();
     TestCheapTests();
     std::cout << "test_jump_search_policy: OK\n";

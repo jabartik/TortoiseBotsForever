@@ -67,6 +67,13 @@ class JumpSearchBudgetWiringTest(unittest.TestCase):
     def test_a_try_that_only_probed_the_pot_empty_waits_too(self):
         self.assert_order(EXECUTE, "wasTry = meter.Tried();", "automatic && wasTry", "retryPause.Failed(")
 
+    def test_a_stopped_try_goes_on_at_its_direction(self):
+        self.assert_order(EXECUTE, "directionResume.Start(", "GetPossibleJumpStartForInRange(meter,")
+        self.assertIn("ai::JumpDirectionsFrom(meter, firstDirection > 0 ? directionResume : straight,",
+                      body("bool JumpAction::CanJumpFromHere("))
+        for search, before in ((IN_RANGE, "GetReachableRandomPointOnGround("), (ALONG_PATH, "dest.GetPathStepFrom(src,")):
+            self.assert_order(search, "distanceFrom, 0, 1)", "directionResume.stopped &&", before)
+
     def test_an_order_without_time_is_kept_and_tried_again(self):
         self.assert_order(EXECUTE, "noTime = meter.Short();", "if (!automatic)",
                           'ai->NoteJumpOrder(!jumpPoint && noTime, asked, event.GetOwner()->GetGUID(), event.getSource() == "jump order",')

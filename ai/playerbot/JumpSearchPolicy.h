@@ -210,6 +210,65 @@ namespace ai
         void Clear() { armed = false; }
     };
 
+    inline constexpr float kJumpResumeMovedYd = 3.0f; // bot or target this far from where a try stopped: the directions start anew
+
+    // One bot's place among the directions from its own spot, after the straight one: a try that ran into a limit leaves it
+    // where it stopped, so the next one reaches the directions this one did not.
+    struct JumpSearchResume
+    {
+        bool stopped = false;
+        int at = 0; // direction times two, plus the speed
+        float x = 0.0f, y = 0.0f, z = 0.0f, toX = 0.0f, toY = 0.0f, toZ = 0.0f;
+
+        void Start(float botX, float botY, float botZ, float targetX, float targetY, float targetZ)
+        {
+            auto const apart = [](float dx, float dy, float dz) { return dx * dx + dy * dy + dz * dz > kJumpResumeMovedYd * kJumpResumeMovedYd; };
+            if (stopped && (apart(botX - x, botY - y, botZ - z) || apart(targetX - toX, targetY - toY, targetZ - toZ)))
+                Done();
+            x = botX;
+            y = botY;
+            z = botZ;
+            toX = targetX;
+            toY = targetY;
+            toZ = targetZ;
+        }
+
+        void StoppedAt(int slot)
+        {
+            at = slot;
+            stopped = true;
+        }
+
+        void Done()
+        {
+            at = 0;
+            stopped = false;
+        }
+    };
+
+    // `tryOne(direction, speed)` over `directions` directions and two speeds, from where `resume` stopped, round.
+    template <class Try>
+    bool JumpDirectionsFrom(JumpSearchMeter const& meter, JumpSearchResume& resume, int directions, Try tryOne)
+    {
+        int const slots = directions * 2;
+        for (int k = 0; k < slots; ++k)
+        {
+            int const slot = (resume.at + k) % slots;
+            if (tryOne(slot / 2, slot % 2))
+            {
+                resume.Done();
+                return true;
+            }
+            if (meter.Stopped())
+            {
+                resume.StoppedAt(slot);
+                return false;
+            }
+        }
+        resume.Done();
+        return false;
+    }
+
     // The highest a jump goes above its take-off: the same number JumpAction::CanJumpTo refuses by.
     inline float JumpMaxRise(float vSpeed)
     {

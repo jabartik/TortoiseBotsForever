@@ -9423,6 +9423,7 @@ bool JumpAction::Execute(ai::Event &event)
         if (automatic && retryPause.Waits(WorldTimer::getMSTime(), dest.getX(), dest.getY(), dest.getZ()))
             return false;
 
+        directionResume.Start(src.getX(), src.getY(), src.getZ(), dest.getX(), dest.getY(), dest.getZ());
         bool wasTry = false;
         bool noTime = false;
         {
@@ -10156,18 +10157,15 @@ bool JumpAction::CanJumpFromHere(ai::JumpSearchMeter& meter, const WorldPosition
 {
     float jumpAngle;
     float const speeds[] = { jumper->GetSpeed(MOVE_WALK), jumper->GetSpeedRate(MOVE_RUN) * sPlayerbotAIConfig.jumpHSpeed };
-    for (int i = firstDirection; i < firstDirection + directions; ++i)
+    ai::JumpSearchResume straight; // the straight direction is always asked first
+    return ai::JumpDirectionsFrom(meter, firstDirection > 0 ? directionResume : straight, directions, [&](int direction, int gait)
     {
-        for (float const speed : speeds)
-        {
-            if (CanJumpTo(meter, src, dest, possibleLanding, jumpAngle, jumper, speed, maxDistance, i, 1, true))
-            {
-                requiredSpeed = speed;
-                return true;
-            }
-        }
-    }
-    return false;
+        int const i = firstDirection + direction;
+        if (!CanJumpTo(meter, src, dest, possibleLanding, jumpAngle, jumper, speeds[gait], maxDistance, i, 1, true))
+            return false;
+        requiredSpeed = speeds[gait];
+        return true;
+    });
 }
 
 WorldPosition JumpAction::GetPossibleJumpStartFor(ai::JumpSearchMeter& meter, const WorldPosition& src, const WorldPosition& dest, WorldPosition& possibleLanding, Unit* jumper, float &requiredSpeed, float distanceTo, float distanceFrom)
@@ -10184,6 +10182,10 @@ WorldPosition JumpAction::GetPossibleJumpStartFor(ai::JumpSearchMeter& meter, co
     float jumpAngle;
     // try the jump straight at the destination from where at
     if (CanJumpFromHere(meter, src, dest, possibleLanding, jumper, requiredSpeed, distanceFrom, 0, 1))
+        return src;
+
+    // go on where the last try stopped, before the other searches use the time up
+    if (directionResume.stopped && CanJumpFromHere(meter, src, dest, possibleLanding, jumper, requiredSpeed, distanceFrom, 1, ai::kJumpDirections - 1))
         return src;
 
     // try find a closer point
@@ -10255,6 +10257,10 @@ WorldPosition JumpAction::GetPossibleJumpStartForInRange(ai::JumpSearchMeter& me
         }
         return src;
     }
+
+    // go on where the last try stopped, before the other searches use the time up
+    if (directionResume.stopped && CanJumpFromHere(meter, src, dest, possibleLanding, jumper, requiredSpeed, distanceFrom, 1, ai::kJumpDirections - 1))
+        return src;
 
     // try find a point in range to jump from
 
