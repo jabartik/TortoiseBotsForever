@@ -19,6 +19,7 @@
 #include "playerbot/policy/pull/PullFiringPolicy.h"
 #include "playerbot/policy/pull/PullReachPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
+#include "playerbot/policy/heal/HealSightWalkPolicy.h"
 #include "playerbot/policy/combat/TrainingDummyPolicy.h"   // ExemptOrderedTrainingDummyFromGiveUp (#18 bench)
 #include "playerbot/HunterSwitchPolicy.h"
 #include "playerbot/strategy/hunter/HunterValues.h"
@@ -76,6 +77,8 @@ namespace ai
     bool StandPullWalkEntersMineRing(Player* bot, float x, float y, float z);
     // The same over the points a walk actually dispatches (a bent, replayed or swim route, not a fresh path to its endpoint).
     bool StandPullWalkRouteEntersMineRing(Player* bot, std::vector<WorldPosition> const& route);
+    // HealSightWalkPolicy.h: the facts of this member's walk into sight of `target`, a friendly unit, within `range`.
+    HealSightFacts HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range);
 
     class ReachTargetAction : public MovementAction, public Qualified
     {
@@ -107,6 +110,7 @@ namespace ai
         // One BossReachHover row per bot per 5 s (see MoveIntoRangeUnderHover).
         uint32 lastHoverLogMs = 0;
         static uint32 const kHoverLogMs = 5000;
+        uint32 healSightFailMs = 0;   // a sight walk that found no spot or was refused is not searched again for a second
 
         static uint32 const kNoHeadwayMs = 15000;
         static uint32 const kNoMoveMs = 10000;
@@ -555,6 +559,7 @@ namespace ai
                         lm.reachWalkSplineId = bot->movespline->GetId();
                         lm.reachWalkRange = range;
                         lm.reachWalkTarget = target->GetGUID();
+                        lm.reachWalkSight = false;
                     }
                     return moved;
                 }
@@ -574,6 +579,20 @@ namespace ai
         {
             if (sPlayerbotAIConfig.rangedReachHoverTarget && MoveIntoRangeUnderHover(target, distance))
                 return true;
+
+            // On a run a healer out of sight of a hurt friend walks until he sees him, or holds; never the walks below.
+            HealSightFacts const facts = HealSightFactsOf(ai, bot, target, range);
+            bool const wanted = HealSightWalkWanted(facts);
+            HealSightStep const sight =
+                HealSightStepFor(HealSightHeldByPull(facts), wanted, wanted && WalkIntoHealSight(target));
+            if (sight == HealSightStep::Hold)
+            {
+                LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
+                lm.healSightRefused = target->GetGUID();
+                lm.healSightRefusedMs = WorldTimer::getMSTime();
+            }
+            if (sight != HealSightStep::Other)
+                return sight == HealSightStep::Walk;
 
             if (MoveIntoRangeAlongPath(target, distance))
                 return true;
@@ -867,6 +886,99 @@ namespace ai
                 false, false, false, false, "move_reach");
             NoteRangedPathApproachResult(lm.rangedLosSearch, targetRaw, nowMs, moved);
             return moved;
+        }
+
+        // AiPlayerbot.HealerSightWalk (HealSightWalkPolicy.h): walk the navmesh path towards the friend up to the first spot
+        // that sees him, never through a closed door, over a ledge or into a ground effect; RangedReachWalkSupervise ends
+        // the walk when he comes into view earlier or the pick moves on. False: no walk at all, so he holds
+        // and instant heals go on.
+        bool WalkIntoHealSight(Unit* target)
+        {
+            Map* map = bot->GetMap();
+            if (!map || bot->GetTransport())
+                return false;
+
+            if (!bot->IsStopped() && !bot->movespline->Finalized())
+                return true;
+
+            uint32 const nowMs = WorldTimer::getMSTime();
+            if (!ai->CanMove() || !ai->IsSafe(target) || (healSightFailMs && nowMs - healSightFailMs < kRangedLosSearchCooldownMs))
+                return false;
+            healSightFailMs = nowMs;
+
+            WorldPosition const botPosition(bot);
+            WorldPosition const targetPosition(target);
+            std::vector<WorldPosition> const path = targetPosition.getPathStepFrom(botPosition, bot);
+            if (path.size() < 2)
+                return false;
+
+            std::vector<ApproachPoint> points;
+            points.reserve(path.size() + 1);
+            ApproachPoint front;
+            front.x = botPosition.getX();
+            front.y = botPosition.getY();
+            front.z = botPosition.getZ();
+            points.push_back(front);
+            for (WorldPosition const& step : path)
+            {
+                ApproachPoint point;
+                point.x = step.getX();
+                point.y = step.getY();
+                point.z = step.getZ();
+                points.push_back(point);
+            }
+
+            std::vector<AoeHazardCircle> rings;
+            CollectDamagingDynObjHazards(ai, bot, rings, true);
+            float const eye = bot->GetCollisionHeight();
+            float const friendEye = target->GetCollisionHeight();
+            float const maxDist = range + bot->GetCombatReach() + target->GetCombatReach();
+            auto const sees = [&](ApproachPoint const& point)
+            {
+                float const dx = point.x - target->GetPositionX(), dy = point.y - target->GetPositionY();
+                return dx * dx + dy * dy <= maxDist * maxDist &&
+                    map->isInLineOfSight(bot->GetPhaseShift(), point.x, point.y, point.z + eye, target->GetPositionX(),
+                        target->GetPositionY(), target->GetPositionZ() + friendEye, LINEOFSIGHT_ALL_CHECKS,
+                        VMAP::ModelIgnoreFlags::Nothing);
+            };
+            auto const stepOk = [&](ApproachPoint const& from, ApproachPoint const& to)
+            {
+                if (HealSightDrop(from, to))
+                    return false;
+                // A closed door is a game object in the way; the navmesh runs through it.
+                if (!map->isInLineOfSight(bot->GetPhaseShift(), from.x, from.y, from.z + eye, to.x, to.y, to.z + eye,
+                        LINEOFSIGHT_CHECK_GOBJECT, VMAP::ModelIgnoreFlags::Nothing))
+                    return false;
+                for (AoeHazardCircle const& ring : rings)
+                    if (InsideAoeEffect(ring, to.x, to.y, to.z))
+                        return false;
+                WorldPosition const spot(bot->GetMapId(), to.x, to.y, to.z);
+                return !IsHazardNearPosition(spot);
+            };
+
+            RangedApproachChoice const choice = SelectHealSightPoint(points, sees, stepOk);
+            if (!choice.valid)
+                return false;
+
+            // Past the stand pull's edge once the pull is here; the idle-pack guard reads the route as for every walk.
+            LeashSourceScope const sightScope(*this, StandLeashSource::HealSight);
+            uint32 const splineBefore = bot->movespline->GetId();
+            if (!MoveTo(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z, false, false, false, false, "move_reach"))
+                return false;
+            healSightFailMs = 0;
+            if (bot->movespline->GetId() != splineBefore)
+            {
+                LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
+                lm.reachWalkSplineId = bot->movespline->GetId();
+                lm.reachWalkRange = range;
+                lm.reachWalkTarget = target->GetGUID();
+                lm.reachWalkSight = true;
+                lm.reachWalkHealPick = AI_VALUE(Unit*, "party member to heal") == target;
+                lm.reachWalkEndX = choice.point.x;
+                lm.reachWalkEndY = choice.point.y;
+                lm.reachWalkEndZ = choice.point.z;
+            }
+            return true;
         }
 
         // AiPlayerbot.RangedReachHoverTarget: a hostile that hovers (Onyxia in P2, 19-23 yd above

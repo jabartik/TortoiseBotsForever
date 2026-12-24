@@ -247,6 +247,54 @@ bool ai::StandPullPlayerOrdered(PlayerbotAI* ai, ObjectGuid const& target)
         pull->IsPullPlayerOrdered(), TortoiseBots::guid::Key(target));
 }
 
+// Whether the run holds this member for a stand pull the enemy has not reached yet (the leash's window phase).
+static bool HealSightPullNotArrived(Player* bot)
+{
+    // A sight pull that moves or holds the party out of the shooters' view: he stays behind the corner with it.
+    if (TortoiseBots::run::SightPullOfMember(bot))
+        return true;
+    ai::StandPullLeash leash;
+    bool tankFighting = false;
+    uint64_t tankTarget = 0;
+    if (!TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTarget))
+        return false;
+    leash.on = true;
+    return ai::StandLeashPhaseOf(leash, tankFighting) == ai::StandLeashPhase::Window;
+}
+
+ai::HealSightFacts ai::HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range)
+{
+    HealSightFacts f;
+    f.keyOn = sPlayerbotAIConfig.healerSightWalk;
+    if (!f.keyOn || !target || target == bot || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() ||
+        !sServerFacade.IsFriendlyTo(bot, target))
+        return f;
+    f.inRun = TortoiseBots::run::BotInLiveRun(bot);
+    f.healer = PlayerbotAI::IsHeal(bot, true);
+    f.friendNeeds = !target->IsAlive() || target->GetHealthPct() < sPlayerbotAIConfig.almostFullHealth;
+    f.inRange = bot->GetDistance(target) <= range;
+    if (!f.inRun || !f.healer)
+        return f;
+    f.sightPull = TortoiseBots::run::SightPullOfMember(bot);
+    if (!f.sightPull && (!f.friendNeeds || !f.inRange))
+        return f;
+    f.inSight = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+    f.pullNotArrived = HealSightPullNotArrived(bot);
+    return f;
+}
+
+// Whether the stand pull's walk to (x, y, z) would take a healer out of sight of the friend he has to heal.
+static bool HealSightBlindSpot(PlayerbotAI* ai, Player* bot, float x, float y, float z)
+{
+    if (!sPlayerbotAIConfig.healerSightWalk || !PlayerbotAI::IsHeal(bot, true) || !ai->GetAiObjectContext())
+        return false;
+    Unit* const patient = ai->GetAiObjectContext()->GetValue<Unit*>("party member to heal")->Get();
+    if (!patient)
+        return false;
+    return ai::HealSightKeepsOffLeash(ai::HealSightFactsOf(ai, bot, patient, ai->GetRange("heal")),
+        StandPullPointSees(bot, patient, x, y, z));
+}
+
 // #1080: whether the walk the leash is about to send a member on goes into the ring of a live hostile proximity mine (Gnomeregan's
 // Dark Iron Land Mine, AvoidAoePolicy.h): it ends in one, or it starts outside and crosses one on the way (PathEntersAoeHazard on the
 // path the walk takes; the straight line from the member is the fallback when the navmesh finds no path, and a walk out of a ring is no
@@ -424,7 +472,8 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
         lastMove.clear();
     lastMove[key] = now;
     // The walk goes into a live mine's ring (#1080): the member stays where it is for this window, no walk into the blast.
-    if (StandPullWalkEntersMineRing(bot, wx, wy, wz))
+    // A healer stays too where the walk would take him out of sight of a friend he has to heal (HealSightWalkPolicy.h).
+    if (StandPullWalkEntersMineRing(bot, wx, wy, wz) || HealSightBlindSpot(ai, bot, wx, wy, wz))
         return 1;
     return 2;
 }
@@ -617,6 +666,9 @@ bool ai::StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float&
         if (!StandPullLeashWalkBack(leash, facts, wx, wy, wz))
             return false;
     }
+    // Nor out of sight of a friend the healer has to heal (HealSightWalkPolicy.h).
+    if (HealSightBlindSpot(ai, bot, wx, wy, wz))
+        return false;
     return true;
 }
 
@@ -1439,9 +1491,28 @@ void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)
     if (!lm.reachWalkSplineId)
         return;
     Unit* const target = ai->GetUnit(lm.reachWalkTarget);
-    if (!target || !target->IsAlive() || bot->movespline->Finalized() || bot->movespline->GetId() != lm.reachWalkSplineId)
+    // A healer's walk into sight may be to a dead friend (resurrect); it ends on sight, in a run too.
+    if (!target || (!target->IsAlive() && !lm.reachWalkSight) || bot->movespline->Finalized() ||
+        bot->movespline->GetId() != lm.reachWalkSplineId)
     {
         lm.reachWalkSplineId = 0;
+        return;
+    }
+    if (lm.reachWalkSight)
+    {
+        float const left = bot->GetExactDist(lm.reachWalkEndX, lm.reachWalkEndY, lm.reachWalkEndZ);
+        bool const pickChanged =
+            lm.reachWalkHealPick && ai->GetAiObjectContext()->GetValue<Unit*>("party member to heal")->Get() != target;
+        bool const needs = !target->IsAlive() || target->GetHealthPct() < sPlayerbotAIConfig.almostFullHealth;
+        // The sight ray only with more than the last step left.
+        bool const inView = HealSightWalkStops(true, left) && bot->GetDistance(target) <= lm.reachWalkRange &&
+            bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+        if (HealSightWalkEnds(pickChanged, needs, inView, left))
+        {
+            lm.reachWalkSplineId = 0;
+            ai->StopMoving();
+            ai->ClearActionClock();
+        }
         return;
     }
     float shotMax = 0.0f, shotMin = 0.0f;
@@ -2506,6 +2577,11 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
         return bot->IsInWater() || point.isInWater() || point.isUnderWater();
     };
     bool const floored = ai::FightTetherWalkFloor(tether, m, wx, wy, wz, wetEnd(), endFloor);
+    // A healer outside the tether only for sight stays where the walk would hide the friend he has to heal.
+    FightTetherMember seeing = m;
+    seeing.seesTank = true;
+    if (!FightTetherOutside(tether, seeing) && HealSightBlindSpot(ai, bot, wx, wy, wz))
+        return false;
     // The hazard covering the walk point, if any: hazard avoidance comes first at the member's own feet, and one that covers only the
     // point the walk heads for shortens the walk below. The rejection is still counted, like a ring's: a point a hazard covers for
     // good (the bot's own spot in a damaging liquid, the escape action's to leave) must not freeze the walk-back on the same point.

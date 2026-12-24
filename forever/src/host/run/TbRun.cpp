@@ -5691,6 +5691,20 @@ bool LedgeHoldPetRowOfMember(Player* member, ai::LedgeHold& out)
     return RowLedgeHold(member, out, true);
 }
 
+bool SightPullOfMember(Player* member)
+{
+    if (!member)
+        return false;
+    ObjectGuid const guid = member->GetGUID();
+    for (auto const& entry : Table())
+    {
+        RunRec* rec = entry.second.get();
+        if (rec && !Ended(*rec) && rec->run.state == State::Running && (rec->leader == guid || rec->bound.count(guid)))
+            return DungeonRun::LosPullKeepsHold(rec->run);
+    }
+    return false;
+}
+
 bool FightTetherOfMember(Player* member, ai::FightTether& out)
 {
     float const limit = sPlayerbotAIConfig.dungeonRunFightTetherYd;

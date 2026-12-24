@@ -68422,6 +68422,8 @@ static void TestStandLeashEveryMovementSourceEveryPhase()
         { StandLeashSource::LeashWalk, A, A, A, A, A },
         // a step out of a hazard: the hazard wins
         { StandLeashSource::Hazard, A, A, A, A, A },
+        // a healer's walk into sight of a hurt friend: held to the edge while the pull is on its way, free once it is here
+        { StandLeashSource::HealSight, A, E, A, A, A },
     };
     CHECK(sizeof(rows) / sizeof(rows[0]) == ai::kStandLeashSourceCount);
     for (Row const& row : rows)
@@ -68457,7 +68459,7 @@ static void TestStandLeashRouteGuardCoversEverySourceThatWalks()
     // healer's support walk; a Blink is a jump and a pet command the pet's own walk; a hazard step wins over the pack.
     StandLeashSource const walks[] = { StandLeashSource::SupportWalk, StandLeashSource::HostileReach, StandLeashSource::PointMove,
         StandLeashSource::SwimHandoff, StandLeashSource::Follow, StandLeashSource::Flee, StandLeashSource::SafeDistance,
-        StandLeashSource::LeashWalk };
+        StandLeashSource::LeashWalk, StandLeashSource::HealSight };
     for (StandLeashPhase phase : { StandLeashPhase::Window, StandLeashPhase::Fight })
     {
         for (StandLeashSource source : walks)

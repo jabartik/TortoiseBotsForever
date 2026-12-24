@@ -15,6 +15,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A healer low on mana in a fight casts a heal over time or an absorb shield one rank lower when it cannot pay the highest (Renew, Rejuvenation, Power Word: Shield)
 - A training dummy that is being hit is no longer sent home every 10 seconds as stale combat: debuffs and targets stay through the fight, and the dummy bench result line reports `resets=`
 - Dungeons: bots no longer fall through ramps. A walk back to the group now ends on the floor, not a little under it, and a bot knocked back from under a floor is put back on it (`TortoiseBots.Run.ThrownFloorNet`, on by default)
+- Dungeon runs: a healer whose hurt party member is in range but behind a corner walks until he sees him and then heals, instead of stepping back and forth without casting; in a stand pull he may leave the stand for this once the enemies are there, and a hidden tank below 40% goes before members in view who are above 60% (`AiPlayerbot.HealerSightWalk`, on by default)
 - `.bot summon` never takes a bot out of a running boss encounter, and each use of the lone-fight way waits its own minute; `.bot dungeon` reads a player's talents alone (no substitute tank)
 - Dungeon runs: a player whose client died (still in the world for a minute) counts as offline at once, so no new pull goes out
 - Run start: a tank bot that is not inside the dungeon is named so, with `.bot summon`, instead of a distance of thousands of yards

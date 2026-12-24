@@ -94,6 +94,8 @@ bool StandPullAwayOwnUnit(Player* member, Unit* unit);
 // the row's own units walks it, or the row's fight record marking it a survivor), or AiPlayerbot.DungeonRunStandPullLeash is
 // 0 (no new key). Read by the
 // tank's own reach (ReachTargetActions.cpp StandChaseVetoHeld). Same lock-free read as above.
+// The member's running run is moving the party out of the shooters' sight or holding it there (LosPull Go / Hold).
+bool SightPullOfMember(Player* member);
 bool StandChaseVetoOfMember(Player* member, Unit* target, ai::StandChaseVeto& out);
 
 // fu-holdleash: the sweeping hold's fight leash for the tank of the bot-led running run it leads (DungeonRun::HoldTankLeashFor): the
