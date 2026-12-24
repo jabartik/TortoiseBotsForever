@@ -49,6 +49,10 @@ public:
     // the teleport, after every check (h4::TeleportBotNextTo, host/TbSummonPartyPure.h).
     SummonOutcome RequestGroupSummon(Player* requester, Player* bot, SummonConditions const& conditions,
         bool requireMaster = true, bool joinDestParty = false);
+    // The known refusals of a request, changing nothing. A caller that must raise a dead bot asks this with
+    // `botWillBeRaised` first, so a refusal leaves the ghost, its corpse and the revive wait as they were.
+    bool RequestRefused(Player* requester, Player* bot, Player* anchor, bool requireMaster, bool allowDeadDestination,
+        bool botWillBeRaised, std::string& code, std::string& text) const;
     bool IsBusy(ObjectGuid botGuid) const;
     // How many of this bot's summons failed before or during the teleport (a refusal, or a change of state while the
     // teleport was in the air) since the server started. A dungeon run reads a rise of this count as a failed summon
@@ -88,6 +92,10 @@ private:
     void UpdateSummons(uint32 diff);
     SummonOutcome Request(Player* requester, Player* bot, Player* anchor, bool requireMaster, bool allowCombat,
         bool allowDeadDestination, bool joinDestParty = false);
+    bool PrepareRequest(Player* requester, Player* bot, Player* anchor, bool requireMaster, bool allowDeadDestination,
+        bool botWillBeRaised, Player*& origin, float& x, float& y, float& z, SummonOutcome& refusal) const;
+    SummonOutcome StartPreparedRequest(Player* requester, Player* bot, bool requireMaster, Player* origin, float x, float y,
+        float z, bool allowCombat, bool allowDeadDestination, bool joinDestParty);
     static SummonOutcome Refuse(SummonOutcome& outcome, char const* code, char const* text);
 
     std::unordered_map<uint64, SummonState> m_summons;

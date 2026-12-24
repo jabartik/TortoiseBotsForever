@@ -154,6 +154,15 @@ class Wiring(unittest.TestCase):
         self.assertIn('"in-battleground"', here)
         self.assertIn("SummonCooldownLeft(", here)
 
+    def test_summon_refusals_are_asked_before_the_ghost_is_raised(self):
+        body = function_body(self.cpp, r"bool HandleSummon\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
+        before = body[:body.index("ResurrectPlayer(1.0f, false)")]
+        self.assertIn("PlanSummon(", before)
+        self.assertIn("RequestRefused(", before)
+        service = read(SRC / "host" / "TbHostSummon.cpp")
+        group = function_body(service, r"PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon\(Player\* requester, Player\* bot,\s*SummonConditions const& conditions, bool requireMaster, bool joinDestParty\)\s*\{")
+        self.assertIn("PrepareRequest(", group[:group.index("bot->ResurrectPlayer(1.0f, false)")])
+
     def test_summon_dead_ghost_reuses_the_revive_rules(self):
         body = function_body(self.cpp, r"bool HandleSummon\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
         self.assertIn("ReviveFactsOf(player, bot)", body)

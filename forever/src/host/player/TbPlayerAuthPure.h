@@ -300,34 +300,41 @@ struct LoneFight
     bool otherInCombat = false;   // any other member of the caller's or the bot's group
     bool farOff = false;          // another map, or more than kLoneFightFarYd away
     bool bossOrPlayer = false;    // the bot's fight is with a boss or a player
+    bool inDuel = false;          // either side is dueling a player: the duel itself, also in a PvP lull
     bool inInstance = false;      // either side in a dungeon or raid: never a way past a door or skipped part
+};
+
+// The lone-fight minute: the first ask of this fight, the last ask, and which fight it belongs to (0 = none).
+struct LoneFightMinute
+{
+    std::uint64_t sinceMs = 0;
+    std::uint64_t lastAskMs = 0;
+    std::uint64_t fightId = 0;
 };
 
 enum class LoneFightVerdict : std::uint8_t { No, Wait, Come };
 
-// `sinceMs` is the caller's first-ask stamp for this bot, 0 = none; `lastAskMs` is its last ask.
-inline LoneFightVerdict DecideLoneFight(LoneFight const& f, std::uint64_t nowMs, std::uint64_t& sinceMs,
-    std::uint64_t& lastAskMs, std::uint32_t& leftS)
+// A new fight (another `fightId`), or 3 minutes without an ask, starts a new minute. The host uses the minute up only when
+// the summon started; a refused or failed teleport leaves it for the next ask.
+inline LoneFightVerdict DecideLoneFight(LoneFight const& f, std::uint64_t nowMs, std::uint64_t fightId,
+    LoneFightMinute& minute, std::uint32_t& leftS)
 {
     leftS = 0;
     if (!f.botInCombat)
     {
-        sinceMs = 0;   // the bot left combat: this fight's minute ends
-        lastAskMs = 0;
+        minute = LoneFightMinute{};   // the bot left combat: this fight's minute ends
         return LoneFightVerdict::No;
     }
-    if (!sinceMs || !lastAskMs || (nowMs > lastAskMs && nowMs - lastAskMs > kLoneFightForgetMs))
-        sinceMs = nowMs;   // the first ask of this fight, or after 3 minutes without one
-    lastAskMs = nowMs;
-    if (!f.ownRights || f.callerInCombat || f.otherInCombat || !f.farOff || f.bossOrPlayer || f.inInstance)
+    if (!minute.sinceMs || !minute.lastAskMs || minute.fightId != fightId ||
+        (nowMs > minute.lastAskMs && nowMs - minute.lastAskMs > kLoneFightForgetMs))
+        minute.sinceMs = nowMs;   // the first ask of this fight, or after 3 minutes without one
+    minute.lastAskMs = nowMs;
+    minute.fightId = fightId;
+    if (!f.ownRights || f.callerInCombat || f.otherInCombat || !f.farOff || f.bossOrPlayer || f.inDuel || f.inInstance)
         return LoneFightVerdict::No;
-    std::uint64_t const waited = nowMs - sinceMs;
+    std::uint64_t const waited = nowMs - minute.sinceMs;
     if (waited >= kLoneFightWaitMs)
-    {
-        sinceMs = 0;   // used up: the next lone fight waits its own minute
-        lastAskMs = 0;
         return LoneFightVerdict::Come;
-    }
     leftS = static_cast<std::uint32_t>((kLoneFightWaitMs - waited + 999) / 1000);
     return LoneFightVerdict::Wait;
 }

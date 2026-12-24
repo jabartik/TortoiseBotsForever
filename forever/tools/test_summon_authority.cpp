@@ -163,57 +163,66 @@ int main()
         CHECK(p::kLoneFightFarYd == 60.0f);
         p::LoneFight lone;
         lone.ownRights = lone.botInCombat = lone.farOff = true;
-        std::uint64_t since = 0, lastAsk = 0;
+        p::LoneFightMinute minute;
         std::uint32_t left = 0;
-        CHECK(p::DecideLoneFight(lone, 1000, since, lastAsk, left) == p::LoneFightVerdict::Wait && left == 60);
-        CHECK(since == 1000 && lastAsk == 1000);
-        CHECK(p::DecideLoneFight(lone, 31000, since, lastAsk, left) == p::LoneFightVerdict::Wait && left == 30);
-        CHECK(since == 1000 && lastAsk == 31000);
-        CHECK(p::DecideLoneFight(lone, 61000, since, lastAsk, left) == p::LoneFightVerdict::Come && since == 0);   // the ask is used up
+        CHECK(p::DecideLoneFight(lone, 1000, 1, minute, left) == p::LoneFightVerdict::Wait && left == 60);
+        CHECK(minute.sinceMs == 1000 && minute.lastAskMs == 1000 && minute.fightId == 1);
+        CHECK(p::DecideLoneFight(lone, 31000, 1, minute, left) == p::LoneFightVerdict::Wait && left == 30);
+        CHECK(minute.sinceMs == 1000 && minute.lastAskMs == 31000);
+        CHECK(p::DecideLoneFight(lone, 61000, 1, minute, left) == p::LoneFightVerdict::Come &&
+            minute.sinceMs == 1000 && minute.lastAskMs == 61000);
+        // A come that did not start a summon leaves the minute for the next ask.
+        CHECK(p::DecideLoneFight(lone, 120000, 1, minute, left) == p::LoneFightVerdict::Come);
+
+        // A new fight (another id) starts a new minute even without a combat-end sample.
+        CHECK(p::DecideLoneFight(lone, 125000, 2, minute, left) == p::LoneFightVerdict::Wait && left == 60 &&
+            minute.sinceMs == 125000 && minute.lastAskMs == 125000 && minute.fightId == 2);
 
         // Three minutes with no ask end the minute: the next ask starts a new one.
-        since = 1000; lastAsk = 1000;
-        CHECK(p::DecideLoneFight(lone, 400000, since, lastAsk, left) == p::LoneFightVerdict::Wait && left == 60 && since == 400000);
+        minute = { 1000, 1000, 1 };
+        CHECK(p::DecideLoneFight(lone, 400000, 1, minute, left) == p::LoneFightVerdict::Wait && left == 60 && minute.sinceMs == 400000);
 
         // A 200 s gap with no ask forgets the minute: the gap is measured from the last ask.
-        since = 1000; lastAsk = 1000;
-        CHECK(p::DecideLoneFight(lone, 201000, since, lastAsk, left) == p::LoneFightVerdict::Wait && left == 60 && since == 201000);
+        minute = { 1000, 1000, 1 };
+        CHECK(p::DecideLoneFight(lone, 201000, 1, minute, left) == p::LoneFightVerdict::Wait && left == 60 && minute.sinceMs == 201000);
 
         // Asks every 60 s for five minutes stay the same minute, even when a protection refuses them.
         {
             p::LoneFight held = lone;
             held.callerInCombat = true;
-            since = 0; lastAsk = 0;
+            minute = {};
             for (std::uint64_t t = 0; t <= 300000; t += 60000)
-                CHECK(p::DecideLoneFight(held, 1000 + t, since, lastAsk, left) == p::LoneFightVerdict::No);
-            CHECK(since == 1000 && lastAsk == 301000);
-            CHECK(p::DecideLoneFight(lone, 331000, since, lastAsk, left) == p::LoneFightVerdict::Come && since == 0);
+                CHECK(p::DecideLoneFight(held, 1000 + t, 1, minute, left) == p::LoneFightVerdict::No);
+            CHECK(minute.sinceMs == 1000 && minute.lastAskMs == 301000);
+            CHECK(p::DecideLoneFight(lone, 331000, 1, minute, left) == p::LoneFightVerdict::Come &&
+                minute.sinceMs == 1000 && minute.lastAskMs == 331000);
         }
 
         // The bot leaving combat ends the minute even on an ask inside the old minute.
-        since = 1000; lastAsk = 1000;
+        minute = { 1000, 1000, 1 };
         p::LoneFight out = lone;
         out.botInCombat = false;
-        CHECK(p::DecideLoneFight(out, 31000, since, lastAsk, left) == p::LoneFightVerdict::No && since == 0 && lastAsk == 0);
-        CHECK(p::DecideLoneFight(lone, 32000, since, lastAsk, left) == p::LoneFightVerdict::Wait && left == 60);
+        CHECK(p::DecideLoneFight(out, 31000, 1, minute, left) == p::LoneFightVerdict::No &&
+            minute.sinceMs == 0 && minute.lastAskMs == 0 && minute.fightId == 0);
+        CHECK(p::DecideLoneFight(lone, 32000, 1, minute, left) == p::LoneFightVerdict::Wait && left == 60);
 
         // Present protections still refuse, and they do not restart the minute.
         for (bool p::LoneFight::*held : { &p::LoneFight::callerInCombat, &p::LoneFight::otherInCombat, &p::LoneFight::bossOrPlayer,
-                                         &p::LoneFight::inInstance })
+                                         &p::LoneFight::inDuel, &p::LoneFight::inInstance })
         {
             p::LoneFight real = lone;
             real.*held = true;
-            since = 1000; lastAsk = 1000;
-            CHECK(p::DecideLoneFight(real, 31000, since, lastAsk, left) == p::LoneFightVerdict::No && since == 1000);
+            minute = { 1000, 1000, 1 };
+            CHECK(p::DecideLoneFight(real, 31000, 1, minute, left) == p::LoneFightVerdict::No && minute.sinceMs == 1000);
             real.*held = false;
-            CHECK(p::DecideLoneFight(real, 61000, since, lastAsk, left) == p::LoneFightVerdict::Come);
+            CHECK(p::DecideLoneFight(real, 61000, 1, minute, left) == p::LoneFightVerdict::Come);
         }
         for (bool p::LoneFight::*needed : { &p::LoneFight::ownRights, &p::LoneFight::farOff })
         {
             p::LoneFight other = lone;
             other.*needed = false;
-            since = 1000; lastAsk = 1000;
-            CHECK(p::DecideLoneFight(other, 31000, since, lastAsk, left) == p::LoneFightVerdict::No && since == 1000);
+            minute = { 1000, 1000, 1 };
+            CHECK(p::DecideLoneFight(other, 31000, 1, minute, left) == p::LoneFightVerdict::No && minute.sinceMs == 1000);
         }
     }
 

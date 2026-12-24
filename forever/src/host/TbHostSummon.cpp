@@ -122,31 +122,28 @@ PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon(Player* r
     }
 
     SummonConditionPlan const plan = PlanSummon(facts, conditions);
-    switch (plan.gate)
+    if (!plan.allowed())
     {
-        case SummonGate::Allowed:
-            break;
-        case SummonGate::MasterDead:
-            return Refuse(outcome, "master-dead", "you are dead: a dead master cannot summon a bot");
-        case SummonGate::InCombat:
-            return Refuse(outcome, "in-combat", "one of you is in combat");
-        case SummonGate::Cooldown:
-            return Refuse(outcome, "on-cooldown", "that bot was summoned moments ago");
-        case SummonGate::BotDead:
-            return Refuse(outcome, "bot-dead", "that bot is dead; raise it first");
-        case SummonGate::NotRevivable:
-            return Refuse(outcome, "bot-not-revived", "that bot is dead and this summon does not raise it");
+        SummonGateRefusal const refusal = SummonGateRefusalOf(plan.gate);
+        return Refuse(outcome, refusal.code, refusal.text);
     }
 
     if (plan.revive)
     {
+        Player* origin = nullptr;
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        if (PrepareRequest(requester, bot, nullptr, requireMaster, conditions.allowMasterDead, /*botWillBeRaised*/ true,
+                origin, x, y, z, outcome))
+            return outcome;
         bot->ResurrectPlayer(1.0f, false);
         bot->SpawnCorpseBones();
         if (!bot->IsAlive())
             return Refuse(outcome, "bot-dead", "the core left the bot dead");
+        outcome = StartPreparedRequest(requester, bot, requireMaster, origin, x, y, z, conditions.allowInCombat,
+            conditions.allowMasterDead, joinDestParty);
     }
-
-    outcome = Request(requester, bot, nullptr, requireMaster, conditions.allowInCombat, conditions.allowMasterDead, joinDestParty);
+    else
+        outcome = Request(requester, bot, nullptr, requireMaster, conditions.allowInCombat, conditions.allowMasterDead, joinDestParty);
     if (!outcome.started)
         return outcome;
 
@@ -157,45 +154,74 @@ PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon(Player* r
     return outcome;
 }
 
-PlayerConvenience::SummonOutcome PlayerConvenience::Request(Player* requester, Player* bot, Player* anchor, bool requireMaster,
-    bool allowCombat, bool allowDeadDestination, bool joinDestParty)
+bool PlayerConvenience::PrepareRequest(Player* requester, Player* bot, Player* anchor, bool requireMaster,
+    bool allowDeadDestination, bool botWillBeRaised, Player*& originOut, float& xOut, float& yOut, float& zOut,
+    SummonOutcome& refusal) const
 {
-    SummonOutcome outcome;
+    auto const refuse = [&refusal](char const* code, char const* text)
+    {
+        refusal = SummonOutcome();
+        refusal.code = code;
+        refusal.text = text;
+        return true;
+    };
     if (!requester || !bot)
-        return Refuse(outcome, "bad-target", "no such character");
+        return refuse("bad-target", "no such character");
 
     // The summon point: the master, or the anchor the caller names.
-    Player* origin = anchor ? anchor : requester;
+    Player* const origin = anchor ? anchor : requester;
     if (origin == bot || !origin->IsInWorld() || origin->IsBeingTeleported() || origin->IsInFlight())
-        return Refuse(outcome, "master-unavailable", "the summon point is not available");
+        return refuse("master-unavailable", "the summon point is not available");
     // #577: a summon point riding a moving platform has no walkable landing beside it (SummonSpotBeside would find the deck
     // or the shaft), and a bot ported there is stuck cargo on a hull the navmesh does not know. Refuse while the point rides;
     // the order is retried once the character steps off.
     if (origin->GetTransport())
-        return Refuse(outcome, "master-aboard", "the summon point is on a moving platform: step off first");
+        return refuse("master-aboard", "the summon point is on a moving platform: step off first");
     if (!allowDeadDestination && !origin->IsAlive())
-        return Refuse(outcome, "master-dead", "the summon point is dead");
+        return refuse("master-dead", "the summon point is dead");
     if (!bot->IsInWorld() || !bot->GetSession() || !bot->GetSession()->IsBot() || bot->IsBeingTeleported() ||
         bot->IsInFlight())
-        return Refuse(outcome, "bot-unavailable", "the bot is not available");
-    if (!bot->IsAlive())
-        return Refuse(outcome, "bot-dead", "that bot is dead; raise it first");
+        return refuse("bot-unavailable", "the bot is not available");
+    if (!bot->IsAlive() && !botWillBeRaised)
+        return refuse("bot-dead", "that bot is dead; raise it first");
+    if (requireMaster && BotMgr::Instance().MasterOf(bot->GetGUID()) != requester->GetGUID())
+        return refuse("not-master", "that bot's master is not you");
+    if (IsBusy(bot->GetGUID()))
+        return refuse("busy", "that bot is already being summoned");
 
+    PlayerSpotProbe probe(origin);
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    if (!SummonSpotBeside(probe, kSummonBesideYd, SummonAngle(origin), kMaxSummonGroundDrop, x, y, z))
+        return refuse("no-spot", "there is no room to summon next to you");
+    originOut = origin;
+    xOut = x;
+    yOut = y;
+    zOut = z;
+    return false;
+}
+
+bool PlayerConvenience::RequestRefused(Player* requester, Player* bot, Player* anchor, bool requireMaster,
+    bool allowDeadDestination, bool botWillBeRaised, std::string& code, std::string& text) const
+{
+    Player* origin = nullptr;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    SummonOutcome refusal;
+    if (!PrepareRequest(requester, bot, anchor, requireMaster, allowDeadDestination, botWillBeRaised, origin, x, y, z, refusal))
+        return false;
+    code = refusal.code;
+    text = refusal.text;
+    return true;
+}
+
+PlayerConvenience::SummonOutcome PlayerConvenience::StartPreparedRequest(Player* requester, Player* bot, bool requireMaster,
+    Player* origin, float x, float y, float z, bool allowCombat, bool allowDeadDestination, bool joinDestParty)
+{
+    SummonOutcome outcome;
     // The stale on-transport purge PlayerbotAI::Reset does (issue #216): a bot still holding transport data for a transport it no
     // longer sits on must never enter the summon flow frozen. A bot legitimately on a transport is left alone; the teleport
     // detaches it cleanly.
     if (!bot->GetTransport() && !bot->m_movementInfo.transport.guid.IsEmpty())
         bot->m_movementInfo.transport.Reset();
-
-    if (requireMaster && BotMgr::Instance().MasterOf(bot->GetGUID()) != requester->GetGUID())
-        return Refuse(outcome, "not-master", "that bot's master is not you");
-    if (IsBusy(bot->GetGUID()))
-        return Refuse(outcome, "busy", "that bot is already being summoned");
-
-    PlayerSpotProbe probe(origin);
-    float x = 0.0f, y = 0.0f, z = 0.0f;
-    if (!SummonSpotBeside(probe, kSummonBesideYd, SummonAngle(origin), kMaxSummonGroundDrop, x, y, z))
-        return Refuse(outcome, "no-spot", "there is no room to summon next to you");
 
     WorldLocation const landing(origin->GetMapId(), x, y, z, origin->GetOrientation());
     h3::Rec rec("summon");
@@ -228,6 +254,17 @@ PlayerConvenience::SummonOutcome PlayerConvenience::Request(Player* requester, P
         bot->GetName().c_str(), origin->GetName().c_str(), x, y, z, state.destMap);
     outcome.started = true;
     return outcome;
+}
+
+PlayerConvenience::SummonOutcome PlayerConvenience::Request(Player* requester, Player* bot, Player* anchor, bool requireMaster,
+    bool allowCombat, bool allowDeadDestination, bool joinDestParty)
+{
+    Player* origin = nullptr;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    SummonOutcome refusal;
+    if (PrepareRequest(requester, bot, anchor, requireMaster, allowDeadDestination, false, origin, x, y, z, refusal))
+        return refusal;
+    return StartPreparedRequest(requester, bot, requireMaster, origin, x, y, z, allowCombat, allowDeadDestination, joinDestParty);
 }
 
 PlayerConvenience::SummonOutcome PlayerConvenience::Refuse(SummonOutcome& outcome, char const* code, char const* text)
