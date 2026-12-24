@@ -131,6 +131,7 @@ namespace ai
         unsigned int slotMap = 0;
         bool slotFresh = false;
         bool wantWalk = false;      // issue a walk to the slot this tick
+        bool leaderStands = false;  // the trigger's read: the leader stands for this tick
         FormationSlotRead slotRead = FormationSlotRead::Clear; // Replaced: slotX/Y/Z is the spot that took the slot's place
         FormationSightMemory sight; // the rays already read for this slot
     };
@@ -220,6 +221,15 @@ namespace ai
         return !StandPullTargetNearIdlePack(x, y, z, packs, count, kFormationStationPackMarginYd);
     }
 
+    // #1265 decision A: the follow is stopped only for a slot no place replaced (NoSpot), beside a standing player, with the
+    // bot inside station reach. Waiting and Replaced never stop it; a walking player or a bot out of reach keeps the follow.
+    inline bool FormationStationStopsPlayerLedFollow(FormationSlotRead read, unsigned int stationFormation,
+        unsigned int formation, bool playerLed, bool leaderStands, float botLeaderYd, float slotLeaderYd)
+    {
+        return playerLed && read == FormationSlotRead::NoSpot && stationFormation == formation && leaderStands &&
+            FormationStationInReach(botLeaderYd, slotLeaderYd);
+    }
+
     // The sight rays one member's slot may cost a tick; how far either end of a kept answer may have moved, and how long it is
     // kept.
     constexpr int kFormationStationMaxRays = 6;
@@ -237,10 +247,12 @@ namespace ai
     };
 
     // #1265: when no clear place lies on the line to the leader, a player's party walks behind the player: 2 yd back,
-    // then in the existing 1.5 yd steps up to 10 yd. A taken spot or an idle enemy that sees the point is skipped, and
-    // `pathClear` must pass the way there (its exit and ledge check). False: he stays where he is.
+    // then in the existing 1.5 yd steps up to 10 yd. `pathClear` finalizes the candidate (clips it off walls and sets its
+    // ground z) and says its route to the bot is clear; a candidate finalizing moved more than 1 yd is refused. A taken
+    // spot or an idle enemy that sees the finalized ground point is skipped. False: no place behind the player.
     constexpr float kFormationStationBackYd = 2.0f;
     constexpr float kFormationStationBackMaxYd = 10.0f;
+    constexpr float kFormationStationBackMoveYd = 1.0f;
 
     template <class Sees, class PathClear>
     inline bool FormationStationBackSpot(float leaderX, float leaderY, float leaderZ, float facing,
@@ -250,20 +262,25 @@ namespace ai
         float const behind = facing + 3.14159265358979323846f;
         for (float yd = kFormationStationBackYd; yd <= kFormationStationBackMaxYd + 1e-3f; yd += kFormationStationApartYd)
         {
-            float const x = leaderX + std::cos(behind) * yd;
-            float const y = leaderY + std::sin(behind) * yd;
+            float const rawX = leaderX + std::cos(behind) * yd;
+            float const rawY = leaderY + std::sin(behind) * yd;
+            float x = rawX, y = rawY, z = leaderZ;
+            if (!pathClear(x, y, z))
+                continue;
+            if (FormationStationDistance(rawX, rawY, x, y) > kFormationStationBackMoveYd)
+                continue;
             bool clear = true;
             for (std::size_t p = 0; clear && p < count; ++p)
-                if (!FormationStationPointClear(x, y, leaderZ, &packs[p], 1) && sees(packs[p], x, y, leaderZ))
+                if (!FormationStationPointClear(x, y, z, &packs[p], 1) && sees(packs[p], x, y, z))
                     clear = false;
             for (std::size_t t = 0; clear && t < takenCount; ++t)
                 if (FormationStationDistance(x, y, taken[t].x, taken[t].y) < kFormationStationApartYd)
                     clear = false;
-            if (clear && pathClear(x, y, leaderZ))
+            if (clear)
             {
                 outX = x;
                 outY = y;
-                outZ = leaderZ;
+                outZ = z;
                 return true;
             }
         }
@@ -462,6 +479,7 @@ namespace ai
         // A spot in a refused slot's place is looked for only beside a leader who stands (#1265): a walking one would move
         // the line under the search every tick.
         bool const leaderStands = !leaderMoving && (firstTick || !leaderMovedThisTick);
+        memory.leaderStands = leaderStands;
         memory.slotRead = refuse(slotX, slotY, slotZ, leaderStands);
 
         memory.leaderX = leaderX;

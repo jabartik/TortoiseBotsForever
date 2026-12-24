@@ -27,6 +27,9 @@ namespace ai
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
     void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
     void FormationEndSlotMove(Player* bot, Unit* leader, FormationStationMemory const& station);
+    // Defined in ReachTargetActions.cpp: whether a walk to `spot` wakes an idle pack (the leash's own route scan).
+    bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot,
+        std::vector<G3D::Vector3> const* launched);
 }
 
 namespace ai
@@ -648,15 +651,22 @@ namespace ai
                     };
                     if (!leaderStands)
                         return FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees);
-                    FormationSlotRead const read = FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ,
-                        idle.data(), idle.size(), taken.data(), taken.size(), memory.sight, WorldTimer::getMSTime(), sees);
+                    FormationSlotRead const read = FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),
+                        taken.data(), taken.size(), memory.sight, WorldTimer::getMSTime(), sees);
                     if (read != FormationSlotRead::NoSpot || !playerLed)
                         return read;
-                    auto const pathClear = [&](float px, float py, float pz) {
-                        if (ExitRefusesSpot(bot, bot->GetMap(), px, py, pz))
-                            return false;
+                    auto const pathClear = [&](float& px, float& py, float& pz) {
                         float fx = px, fy = py, fz = pz;
-                        return FinalizeFollowSpot(bot, bot->GetMap(), leaderX, leaderY, leaderZ, fx, fy, fz);
+                        if (!FinalizeFollowSpot(bot, bot->GetMap(), leaderX, leaderY, leaderZ, fx, fy, fz))
+                            return false;
+                        if (ExitRefusesSpot(bot, bot->GetMap(), fx, fy, fz))
+                            return false;
+                        if (HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), fx, fy, fz), nullptr))
+                            return false;
+                        px = fx;
+                        py = fy;
+                        pz = fz;
+                        return true;
                     };
                     if (FormationStationBackSpot(leaderX, leaderY, leaderZ, memory.stableLeaderFacing, idle.data(),
                             idle.size(), taken.data(), taken.size(), sees, pathClear, x, y, z))
