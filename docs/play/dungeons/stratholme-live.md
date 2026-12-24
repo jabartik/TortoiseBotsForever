@@ -107,6 +107,10 @@ He calls three more riflemen every ten seconds. The bots must all attack him and
 
 You do not need to change any setting. The standard settings of version 1.0 are enough. `AiPlayerbot.DungeonSelfClear` must stay on (it is on as shipped).
 
+## Rows for core 0.1.44
+
+Stratholme living side: the party waits for the pull of step 36 from a new spot, so a knockback no longer throws it into the next group. These rows are not proven yet.
+
 ## Known limits
 
 - This is one run. Another run can go worse.
