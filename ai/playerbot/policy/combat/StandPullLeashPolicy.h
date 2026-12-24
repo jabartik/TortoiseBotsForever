@@ -692,8 +692,9 @@ namespace ai
         SafeDistance,  // the pull window's keep-safe-distance walk
         LeashWalk,     // the leash's own walk back inside the edge (the host's engine tick): ends inside the edge by construction
         Hazard,        // a step out of a hazard (avoid-aoe, mine ring): the hazard wins, as the keep-out ring always did
+        HealSight,     // a healer's walk into sight of a hurt friend: past the edge once the pack is here (HealSightWalkPolicy.h)
     };
-    constexpr std::size_t kStandLeashSourceCount = 11;
+    constexpr std::size_t kStandLeashSourceCount = 12;
 
     struct StandLeashMoveFacts
     {
@@ -772,6 +773,10 @@ namespace ai
                     StandPullLeashDistance(f.dx, f.dy, f.dz, l.x, l.y, l.z) > kStandPullChaseYd)
                     return hold();
                 return v;
+            case StandLeashSource::HealSight:
+                if (phase == StandLeashPhase::Fight && !f.endPointRinged)
+                    return v; // the pull has arrived: the healer goes where he sees his friend
+                break;
             case StandLeashSource::SafeDistance:
                 if (phase == StandLeashPhase::Window)
                     return hold(); // the pack comes to the stand: nobody keeps a distance from it elsewhere

@@ -103,7 +103,7 @@ class StandPullLeashWiringTest(unittest.TestCase):
         self.assertNotRegex(bridge, r"fightMs\s*=")
         self.assertIn("bool StandLeashOfMember(Player* member, ai::StandPullLeash& leash,", PLAN_H)
         callers = [REACH[i:i + 200] for i in range(len(REACH)) if REACH.startswith("StandLeashOfMember(", i)]
-        self.assertEqual(len(callers), 6)  # the member verdict, the tank's chase end, the supervision, the pull window's leash read, the move policy's read, the fallback landing's bound
+        self.assertEqual(len(callers), 7)  # the member verdict, the tank's chase end, the supervision, the pull window's leash read, the move policy's read, the fallback landing's bound, the healer's sight walk (has the pull arrived)
         for call in callers:
             self.assertRegex(call, r"StandLeashOfMember\(bot, (leash|tankLeash), ")
         # the tank's own reach reads the release from that leash, and the members' rules read the suspension from it
@@ -684,7 +684,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         for name in ("SupportWalk", "HostileReach", "PointMove", "SwimHandoff", "Follow", "Flee", "Blink", "PetCommand",
                      "SafeDistance", "LeashWalk", "Hazard"):
             self.assertIn(name + ",", enum)
-        self.assertIn("constexpr std::size_t kStandLeashSourceCount = 11;", POLICY)
+        self.assertIn("constexpr std::size_t kStandLeashSourceCount = 12;", POLICY)
         fn = body(POLICY, "inline StandLeashMoveVerdict StandLeashJudgeMove(")
         self.assertIn("StandLeashRouteHeld(l, f)", fn)
         self.assertLess(fn.index("StandLeashRouteHeld(l, f)"), fn.index("StandPullLeashLimitYd(l, f.melee)"))

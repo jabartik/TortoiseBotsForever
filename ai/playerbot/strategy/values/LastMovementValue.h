@@ -146,6 +146,10 @@ namespace ai
             reachWalkSplineId = other.reachWalkSplineId;
             reachWalkRange = other.reachWalkRange;
             reachWalkTarget = other.reachWalkTarget;
+            reachWalkSight = other.reachWalkSight;
+            reachWalkEndX = other.reachWalkEndX;
+            reachWalkEndY = other.reachWalkEndY;
+            reachWalkEndZ = other.reachWalkEndZ;
             moveEvent = Event();
         }
 
@@ -279,6 +283,11 @@ namespace ai
         uint32 reachWalkSplineId = 0;
         float reachWalkRange = 0.0f;
         ObjectGuid reachWalkTarget;
+        // True when it is a healer's walk into sight of a friend (HealSightWalkPolicy.h); its end point.
+        bool reachWalkSight = false;
+        float reachWalkEndX = 0.0f;
+        float reachWalkEndY = 0.0f;
+        float reachWalkEndZ = 0.0f;
         // True when the stamped spline was launched by an actual travel dispatch (MoveToTravelTargetAction):
         // only such a leg may be chained (TravelLegChainDue); other module legs keep splineId above for swim state.
         bool splineTravel = false;
