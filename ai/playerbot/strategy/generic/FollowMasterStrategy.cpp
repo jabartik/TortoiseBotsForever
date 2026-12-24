@@ -67,6 +67,9 @@ void FollowMasterStrategy::InitReactionTriggers(std::list<TriggerNode*>& trigger
     triggers.push_back(new TriggerNode(
         "stop follow",
         NextAction::array(0, new NextAction("stop follow", ACTION_PASSTROUGH), NULL)));
+    triggers.push_back(new TriggerNode(
+        "exit follow",
+        NextAction::array(0, new NextAction("stop follow", ACTION_PASSTROUGH), NULL)));
 }
 
 void FollowMasterStrategy::OnStrategyAdded(BotState state)

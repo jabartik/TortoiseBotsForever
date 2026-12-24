@@ -85,8 +85,20 @@ FOREVER_DEFAULTS = {
     "AiPlayerbot.AhBot.Neutral.MaxItems": "300",
 }
 
+# Keys that mean something of their own without a config line: shipped commented out, so a copied template sets nothing.
+UNSET_DEFAULTS = {
+    "AiPlayerbot.DungeonRunAutoCc": "off in a five-man dungeon run, on everywhere else; a line here (0 or 1) rules everywhere",
+}
+
 # Keys whose name alone does not say what the switch does: one short line above the key in aiplayerbot.conf.dist.
 TEMPLATE_NOTES = {
+    "AiPlayerbot.DungeonRunLowKillFirstPct":
+        "five-man runs only: a raid run keeps the plan's own kill order",
+    "AiPlayerbot.DungeonRunAuraTactics":
+        "1: the bots act on a boss's aura rules (holds, cleanse ranking, flee, freeze, taunt-after, tank swap) and its health gates. "
+        "Alone it acts in five-man dungeons only; raids also need AiPlayerbot.DungeonRunRaidAuraTactics",
+    "AiPlayerbot.DungeonRunRaidAuraTactics":
+        "1 (with DungeonRunAuraTactics on): the aura rules act in raids too. Off by default: they are unproven there",
     "AiPlayerbot.HunterSummonHawk":
         "off until the core checks that the hawk's target is still in the world; it can stop the server",
     "AiPlayerbot.HireBagsByLevel":
@@ -240,6 +252,9 @@ def collect(text):
             continue
         entries[key] = {"kind": kind, "lit": lit, "expr": default, "line": line, "notes": []}
         order.append(key)
+    for key, text in UNSET_DEFAULTS.items():
+        if key in entries:
+            entries[key].update(lit=None, expr=text, notes=[])
     for key, value in FOREVER_DEFAULTS.items():
         if key not in entries:
             sys.exit("FOREVER_DEFAULTS names %s, which PlayerbotAIConfig.cpp no longer reads" % key)

@@ -157,6 +157,13 @@ int main()
     Check(!PartyWiped(5, 5, 0), "5 members, all out of the world (logout or between maps): no wipe");
     Check(!PartyWiped(0, 0, 0), "an empty party is no wipe");
     Check(PartyWiped(1, 0, 0), "a party of one, dead: a wipe");
+    Check(!PartyWiped(5, 0, 0, true), "every bot dead, a real player up: no wipe");
+    Check(PartyWiped(5, 0, 0, false), "every bot dead and no player up: a wipe");
+
+    // #1265: the released are up again before the read, so only the run saw the wipe; the same wipe seen by both is one.
+    Check(ReportedWipes(0, 1) == 1, "the run's wipe the host never read is reported");
+    Check(ReportedWipes(1, 1) == 1, "a wipe both saw is one");
+    Check(ReportedWipes(1, 0) == 1, "a wipe only the host read is reported");
 
     // ---- the seen-dead marks: an absent member keeps its mark, so a dead logout is no second death on return ----
     {

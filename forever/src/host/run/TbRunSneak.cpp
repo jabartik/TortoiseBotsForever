@@ -22,6 +22,7 @@
 #include "SpellAuras.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
+#include "SmartEnum.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 
@@ -98,6 +99,15 @@ void Quiet(PlayerbotAI* ai, Lent& lent)
         SetPassive(ai, true);
         lent.passive = true;
     }
+}
+
+// A bot in Stealth or Prowl leaves it: its stealth filter drops the walk order, and a stealthed walk is too slow for the
+// potion to last. The passive just lent keeps it from going back in.
+void LeaveStealth(Player* bot, PlayerbotAI* ai)
+{
+    bot->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
+    ai->ChangeStrategy("-stealthed", BotState::BOT_STATE_COMBAT);
+    ai->ChangeStrategy("-stealthed", BotState::BOT_STATE_NON_COMBAT);
 }
 
 // A spell that puts a unit beside its caster: pets (call, revive, tame), demons, guardians, totems.
@@ -182,12 +192,17 @@ uint32 UseSpellOfEntry(uint32 itemEntry)
     return 0;
 }
 
-uint32 CooldownLeftMs(Player* bot, uint32 spellId)
+uint32 CooldownLeftMs(Player* bot, uint32 spellId, uint32 itemEntry)
 {
     SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
-    if (!info || !bot->GetSpellHistory() || !bot->GetSpellHistory()->HasCooldown(info))
+    if (!info || !bot->GetSpellHistory() || !bot->GetSpellHistory()->HasCooldown(info, itemEntry))
         return 0;
-    int64 const left = bot->GetSpellHistory()->GetRemainingCooldown(info).count();
+    // The item's category is not the spell's (potions share one): a mana potion keeps the invisibility potion from starting.
+    uint32 category = 0;
+    SpellHistory::GetCooldownDurations(info, itemEntry, nullptr, &category, nullptr);
+    int64 left = bot->GetSpellHistory()->GetRemainingCooldown(info).count();
+    if (category)
+        left = std::max<int64>(left, bot->GetSpellHistory()->GetRemainingCategoryCooldown(category).count());
     return left > 0 ? uint32(left) : 1u;   // on cooldown with nothing readable left: not ready
 }
 
@@ -198,6 +213,31 @@ uint32 AuraLeftMs(Player* bot, uint32 spellId)
         return 0;
     int32 const ms = aura->GetDuration();
     return ms > 0 ? uint32(ms) : 1u;       // a permanent or unread duration still counts as there
+}
+
+// Why the core would refuse this use right now (nullptr: it would not): a cast or channel under way, a stun, confuse,
+// fear or charm, or the global cooldown. Asked of every drinker before the first one drinks.
+char const* BusyWhy(Player* bot, uint32 spellId)
+{
+    if (bot->IsNonMeleeSpellCast(false, false, true))
+        return "is casting";
+    if (bot->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING) || bot->IsCharmed())
+        return "is stunned, confused, feared or charmed";
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    if (info && bot->GetSpellHistory()->HasGlobalCooldown(info))
+        return "is on the global cooldown";
+    return nullptr;
+}
+
+// Why the core did not take a use, in its own words, for the log: once per member while the row lends him anything.
+void NoteRefusedUse(Lent& lent, Player* bot, PlayerbotAI* ai, uint32 itemEntry)
+{
+    if (lent.refusalLogged)
+        return;
+    lent.refusalLogged = true;
+    SpellCastResult const result = ai->GetLastCastCheckFail();
+    TC_LOG_INFO("tortoisebots", "sneak: the core did not start {}'s item {}: {} ({})", bot->GetName(), itemEntry, int32(result),
+        result == SPELL_CAST_OK || !EnumUtils::IsValid(result) ? "no refusal reported" : EnumUtils::ToString(result).Constant);
 }
 
 Answer Refused(char const* code, std::string const& text)
@@ -341,7 +381,10 @@ Answer PetsAway(ObjectGuid leader, std::vector<Player*> const& bots)
     // between the two.
     for (Player* bot : bots)
         if (PlayerbotAI* const ai = Ready(bot) && bot->IsAlive() ? AiOf(bot) : nullptr)
+        {
             Quiet(ai, Ledger()[leader][bot->GetGUID()]);
+            LeaveStealth(bot, ai);
+        }
     for (Player* bot : bots)
     {
         if (!Ready(bot) || !bot->IsAlive())
@@ -362,7 +405,7 @@ Answer Drink(ObjectGuid leader, std::vector<Player*> const& bots, uint32 itemEnt
     // A second round (the resend, or a new try) leaves a member that is still invisible long enough alone: its potion is on cooldown by now.
     std::vector<Player*> drinkers;
     for (Player* bot : bots)
-        if (!Ready(bot) || DungeonRun::sneak::NeedsDrink(AuraLeftMs(bot, spellId), CooldownLeftMs(bot, spellId)))
+        if (!Ready(bot) || DungeonRun::sneak::NeedsDrink(AuraLeftMs(bot, spellId), CooldownLeftMs(bot, spellId, itemEntry)))
             drinkers.push_back(bot);
     for (Player* bot : drinkers)
     {
@@ -370,10 +413,12 @@ Answer Drink(ObjectGuid leader, std::vector<Player*> const& bots, uint32 itemEnt
             return Refused("unavailable", NameOf(bot) + " is dead, in flight or not in the world.");
         if (!bot->GetItemByEntry(itemEntry, ItemSearchLocation::Inventory))
             return Refused("no-item", NameOf(bot) + " no longer carries item " + std::to_string(itemEntry) + ".");
-        if (uint32 const left = CooldownLeftMs(bot, spellId))
+        if (uint32 const left = CooldownLeftMs(bot, spellId, itemEntry))
             return Refused("cooldown", NameOf(bot) + "'s item " + std::to_string(itemEntry) + " has " + std::to_string((left + 999u) / 1000u) + " s of cooldown left.");
         if (!AiOf(bot) || !dynamic_cast<TortoiseBots::BotSession*>(bot->GetSession()))
             return Refused("unavailable", NameOf(bot) + " has no module session.");
+        if (char const* const why = BusyWhy(bot, spellId))
+            return Refused("busy", NameOf(bot) + " " + why + ".");
     }
     Answer out;
     // Everybody is quiet, the ones that keep their invisibility too.
@@ -390,10 +435,15 @@ Answer Drink(ObjectGuid leader, std::vector<Player*> const& bots, uint32 itemEnt
         Item* const item = lentStack ? lentStack : bot->GetItemByEntry(itemEntry, ItemSearchLocation::Inventory);
         auto* const session = dynamic_cast<TortoiseBots::BotSession*>(bot->GetSession());
         tbhost::itemcast::ItemSpellUse used;
+        ai->ClearLastCastCheckFail();   // the use below notes the core's refusal of it, if it gets one
         {
             TortoiseBots::BotSession::EngineTickScope tick(session);
             used = tbhost::itemcast::CastItemSpell(ai, bot, spellId, itemEntry, 0, item, nullptr, nullptr, nullptr, false);
         }
+        if (!used.cast)
+            NoteRefusedUse(Ledger()[leader][bot->GetGUID()], bot, ai, itemEntry);
+        if (!used.cast && CooldownLeftMs(bot, spellId, itemEntry))
+            return Refused("cooldown", NameOf(bot) + "'s item " + std::to_string(itemEntry) + " went on cooldown before its use.");
         if (!used.cast)
             return Refused("failed", NameOf(bot) + ": the core did not start the item's use.");
         ++out.bots;
@@ -575,7 +625,7 @@ void ReadFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
         }
         if (spellId)
         {
-            m.sneakCdMs = CooldownLeftMs(bot, spellId);
+            m.sneakCdMs = CooldownLeftMs(bot, spellId, row.item);
             m.sneakAuraMs = AuraLeftMs(bot, spellId);
         }
     }

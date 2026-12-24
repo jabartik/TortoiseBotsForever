@@ -107,6 +107,8 @@ namespace ai
     // another spline takes its place.
     void StandLeashRouteExempt(Player* bot);
     void StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot);
+    // A ranged reach's walk ends once its target is in sight and in reach.
+    void RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot);
     // The host's walk-backs (TbOrders.cpp): refused when the route to the point passes an idle pack; the move they start is recorded.
     bool StandLeashWalkBackVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z);
     // Records the launched point move AND reads the spline the core launched against the live idle packs at once (stopped on the spot when
@@ -135,7 +137,7 @@ namespace ai
     // leashed keep-out rings and live mine rings, the fight tether's bound, and the stand bound (a defence target the
     // edge point cannot reach or see keeps the reach's Free exemption).
     bool StandLeashFallbackLandingAllowed(PlayerbotAI* ai, Player* bot, WorldObject* target, float x, float y, float z, float reachYd = 0.0f);
-    // TortoiseBots.Run.ChasePathCache: read on use so `.reload config` applies it; default off keeps today's per-tick reads.
+    // TortoiseBots.Run.ChasePathCache: read on use so `.reload config` applies it; on by default, 0 keeps the per-tick reads.
     bool StandLeashChasePathCacheOn();
     // A pet already on a unit the leash holds it from is recalled (GenericActions.cpp; the host's engine tick).
     void StandLeashPetSupervise(PlayerbotAI* ai, Player* bot);

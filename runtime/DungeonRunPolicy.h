@@ -69,6 +69,7 @@
 #include "../ai/playerbot/policy/dungeon/NoMotionGuardPolicy.h"
 #include "../ai/playerbot/policy/dungeon/PartialRouteStallPolicy.h"
 #include "../ai/playerbot/policy/dungeon/ReturnHoldPolicy.h"
+#include "../ai/playerbot/policy/move/FloorLevelPolicy.h" // FloorHeightOnSameLevel: a player back on the lead bot's floor
 #include "CcOrderFamily.h"
 #include "DungeonRunTuning.h" // RunTuning: the numbers read at the point of use (TortoiseBots.Run.*)
 #include "RunCcTable.h"
@@ -1046,8 +1047,8 @@ constexpr float kBodyPullIdleMarginYd = 3.0f;
 // TortoiseBots.Run.BodyPullFloorFilter: a body-pull scan unit more than this far above or below the scanned step-off
 // point with no direct path or reachable read is on another floor and cannot wake on the way (not counted).
 constexpr float kBodyPullFloorDz = 6.0f;
-static_assert(RunTuning{}.bodyPullFloorFilter == false, "TortoiseBots.Run.BodyPullFloorFilter default is off");
-static_assert(RunTuning{}.bodyPullAfterLap == false, "TortoiseBots.Run.StandPullBodyAfterLap default is off");
+static_assert(RunTuning{}.bodyPullFloorFilter == true, "TortoiseBots.Run.BodyPullFloorFilter default is on");
+static_assert(RunTuning{}.bodyPullAfterLap == true, "TortoiseBots.Run.StandPullBodyAfterLap default is on");
 constexpr float kBodyPullStepOffMoveYd = 1.0f;
 // ... and the glue looks for that point this far along the way from the stand to the unit (UnitFact::stepOff*): the first point there
 // that sees it lets the row tell how far the tank's own step would be, not only that the stand cannot see the unit.
@@ -1611,15 +1612,15 @@ constexpr std::uint32_t kRegroupGatherMaxMs = 180000; // ... from the farthest w
 // before a step, and ends when everybody is at the "end" line (or at kRestCapMs).
 // RestLines is the tunable of DungeonRunTuning.h (TortoiseBots.Run.RestLines); its default lines are the ones below.
 static_assert(RunTuning{}.restLines == RestLines{}, "TortoiseBots.Run.RestLines default is the run's own lines");
-static_assert(RunTuning{}.standPullAdoptArrival == false, "TortoiseBots.Run.StandPullAdoptArrival default is off");
+static_assert(RunTuning{}.standPullAdoptArrival == true, "TortoiseBots.Run.StandPullAdoptArrival default is on");
 static_assert(RunTuning{}.questLootTooFarNext == false, "TortoiseBots.Run.QuestLootTooFarNext default is off");
 static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.RefusedTeleportRetry default is off");
 static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.StealthPassedDeadClear default is off");
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
-static_assert(RunTuning{}.patrolGateDirection == false, "TortoiseBots.Run.PatrolGateDirection default is off");
-static_assert(RunTuning{}.patrolGateEndPull == false, "TortoiseBots.Run.PatrolGateEndPull default is off");
-static_assert(RunTuning{}.repullSharedSpawns == false, "TortoiseBots.Run.RepullSharedSpawns default is off");
-static_assert(RunTuning{}.deferredOpenAnyStep == false, "TortoiseBots.Run.DeferredOpenAnyStep default is off");
+static_assert(RunTuning{}.patrolGateDirection == true, "TortoiseBots.Run.PatrolGateDirection default is on");
+static_assert(RunTuning{}.patrolGateEndPull == true, "TortoiseBots.Run.PatrolGateEndPull default is on");
+static_assert(RunTuning{}.repullSharedSpawns == true, "TortoiseBots.Run.RepullSharedSpawns default is on");
+static_assert(RunTuning{}.deferredOpenAnyStep == true, "TortoiseBots.Run.DeferredOpenAnyStep default is on");
 static_assert(RunTuning{}.torchBodyMarginYd == 8.0f, "TortoiseBots.Run.TorchBodyMarginYd default is 8 (kLiveHostileMarginYd)");
 static_assert(RunTuning{}.respawnedPackClears == false, "TortoiseBots.Run.RespawnedPackClears default is off");
 static_assert(RunTuning{}.pullStepCapMs == 0, "TortoiseBots.Run.PullStepCapSec default is off");
@@ -1628,11 +1629,11 @@ static_assert(RunTuning{}.standPullShotLosAhead == false, "TortoiseBots.Run.Stan
 static_assert(RunTuning{}.stallShortStepOff == false, "TortoiseBots.Run.StallShortStepOff default is off");
 static_assert(RunTuning{}.ignoreUnattackable == false, "TortoiseBots.Run.IgnoreUnattackable default is off");
 static_assert(RunTuning{}.standPullAwayLocate == false, "TortoiseBots.Run.StandPullAwayLocate default is off");
-static_assert(RunTuning{}.postClearTetherYd == 0.0f, "TortoiseBots.Run.PostClearTetherYd default is off");
-static_assert(RunTuning{}.hazardRest == false, "TortoiseBots.Run.HazardRest default is off");
+static_assert(RunTuning{}.postClearTetherYd == 12.0f, "TortoiseBots.Run.PostClearTetherYd default is 12");
+static_assert(RunTuning{}.hazardRest == true, "TortoiseBots.Run.HazardRest default is on");
 static_assert(RunTuning{}.crewSweepInsideRadius == false, "TortoiseBots.Run.CrewSweepInsideRadius default is off");
 static_assert(RunTuning{}.gossipWaitCountsFight == false, "TortoiseBots.Run.GossipWaitCountsFight default is off");
-static_assert(RunTuning{}.ledgeHold == false, "TortoiseBots.Run.LedgeHold default is off");
+static_assert(RunTuning{}.ledgeHold == true, "TortoiseBots.Run.LedgeHold default is on");
 
 enum class State : std::uint8_t { Running, Paused, Done };
 enum class Phase : std::uint8_t { Begin, Gather, Walk, AwaitPull, AwaitTask, Rest, Wait, Hold };
@@ -2410,12 +2411,16 @@ struct PlayerFact
     bool alive = true;           // not dead (a body or a ghost)
     bool ghost = false;          // ... released: a ghost on its way back
     bool onMap = true;           // in the world on the plan's map (in the instance)
+    bool otherCopy = false;      // ... but in another copy of it than the lead bot (yd reads 1000)
     bool online = true;          // ... logged in (a member who logged out stays in the group's slots: onMap false)
     bool inCombat = false;       // a living player in a fight: the party is in it too (ApplyPlayerFacts)
     bool gm = false;             // a GameMaster account (IsBotAdministrator): the core keeps his hp at 1, he does not die
+    bool canResurrect = false;   // knows an out-of-combat resurrection (PlayerPartyReleasesHeld)
     float yd = 0.0f;             // from the lead bot (1000 off its map)
     float x = 0.0f, y = 0.0f, z = 0.0f; // where he stands (a `sneak` row's arrival check; unread on another map)
     std::uint32_t healthPct = 100;
+    bool healer = false;         // he plays a healer (the glue: PlayerbotAI::IsHeal): a pull waits for his mana
+    std::uint32_t manaPct = 100; // ... unread, or no mana user: 100
     std::uint64_t portalGuid = 0;
     bool portalPending = false; // connected player awaiting teleport acknowledgement
     bool portalAtSource = false;
@@ -2898,7 +2903,7 @@ struct Facts
     // AiPlayerbot.DungeonRunWalkBackRescue (default 1): a stuck walk back, and a placed run's lead bot revived behind
     // its start step, are teleported to a safe point (WalkBackStuckRescue, PlacedRunRescue). Off: the old pause.
     bool walkBackRescue = true;
-    // AiPlayerbot.DungeonRunStallGuards (default 0): the walk to the next step abandons a goal re-sent without motion (and a partial route
+    // AiPlayerbot.DungeonRunStallGuards (default 1): the walk to the next step abandons a goal re-sent without motion (and a partial route
     // re-driven without closing in) with a `stall:` pause note. Off: the walk keeps its own retry rule and nothing else changes.
     bool stallGuards = false;
     // AiPlayerbot.DungeonRunResumeLiveGate (default 1, a safety fix, #1013): the first plain move after a resume or a wipe return reads
@@ -3050,6 +3055,7 @@ struct Facts
     std::uint32_t minManaPct = 100;     // mana users that are not healers
     std::uint32_t eating = 0;           // living bots with a food or drink aura up (seated: standing ends it)
     bool rezzer = false;                // a living bot out of combat that can resurrect (priest, paladin, shaman)
+    std::string raiserName;             // ... one of them by name, a healer first (PlayerRaiseTick)
     bool rezzerAlive = false;           // #968 r5: a living bot that can resurrect, in combat or not (NearWipeLeadLost)
     // AiPlayerbot.DungeonRunRezHold: the glue read the roster for the rez hold
     // (RezHoldPolicy.h) and the regroup asks it instead of the fixed kPartyRezWaitMs
@@ -3645,6 +3651,14 @@ inline bool PointDamagingLiquid(const Facts* f, float x, float y, float z)
     return PointInLiquid(f, x, y, z) && !PointSwimWater(f, x, y, z);
 }
 
+// Whether the lead bot's own spot takes a teleport to it (a bring copies its coordinates): alive, on a floor that was read
+// (unread is no verdict: leadOffFloor is false then because nothing judged it), not falling, in no damaging liquid.
+inline bool LeadLandingSafe(const Facts& f)
+{
+    return f.leadAlive && !f.leadFloorUnread && !f.leadOffFloor && !f.leadFalling &&
+        !PointDamagingLiquid(&f, f.leadX, f.leadY, f.leadZ);
+}
+
 // The skip's landing in the swim mode (AiPlayerbot.DungeonRunSwim): a stand on its floor that is water may be landed in, so a
 // pull approach to a pack standing in a pool ends at a wet stand instead of the water's edge. Magma, dark water and a damaging liquid are
 // no landing (PointSwimWater is false there), and the landing height the teleport puts the lead bot on is judged the same way.
@@ -3844,6 +3858,13 @@ struct Run
     bool summonRefusedOffFloor = false;
     std::uint32_t stepIdleMs = 0;
     std::uint32_t playerGatherMs = 0; // a regroup's wait for a living player (RegroupPlayerWait)
+    std::uint32_t playerRaiseMs = 0;      // a dead player's wait for a raise (PlayerRaiseTick), and the next walk to him
+    std::uint32_t playerRaiseWalkMs = 0;
+    bool playerRaiseSaid = false;
+    bool playerRaiseBlocked = false;      // the host refused the walk back to him (DoMove)
+    std::string playerRaiseOrder;         // ... that walk, the one DoMove checks against the read packs
+    std::string playerLine;               // what the player is to be told now (the glue says and clears it)
+    std::string playerRaiseFor;           // the dead player the wait, the line, a refusal and the last pack read belong to
     std::uint32_t playerHoldMs = 0;   // a hold for a player (PlayerHoldNote) or a regroup's wait for a dead one, kPlayerHoldCapMs
     bool restDue = true;     // check the rest lines before the step
     std::size_t floorRestStep = static_cast<std::size_t>(-1); // the step whose walk-floor rest ran (once a step)
@@ -4970,6 +4991,10 @@ struct Run
     bool restForPullMana = false;
     bool pullManaGateSpent = false;
     bool pullManaPaused = false;
+    // A hold for a player healer's mana: the chat line for the players of the party, said once a hold (the glue sends it
+    // and clears it).
+    bool playerManaTold = false;
+    std::string playerManaTell;
     // Run-wide (kept across steps).
     std::unordered_set<std::uint64_t> unreachable;   // units given up on: never pulled again this run
     // Units that never came (PLAN-ZF-NOFIGHT; Zul'Farrak r3/r6, the island
@@ -5271,6 +5296,8 @@ struct Run
     // while the run is active. rezBodyScanWanted asks the glue for this tick's read (one grid scan a body,
     // kRezBodyScanMax bodies).
     std::vector<std::string> rezBodyHeld;
+    bool heldBodiesRelease = false; // a player's party: the held bodies are released too (PlayerPartyReleasesHeld)
+    std::uint32_t playerRaiseQuietMs = 0; // ... the quiet time a living player who can raise has had
     bool rezBodyScanWanted = false;
     void RestartRegroupClock()
     {
@@ -8313,6 +8340,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.pullDeathLatch = false;
     r.pullManaGateSpent = false;
     r.pullManaPaused = false;
+    r.playerManaTold = false;
     r.healerSightWalkMs = 0;
     r.healerSightWalks = 0;
     r.healerLeashHold = false;
@@ -12396,7 +12424,7 @@ TB_RUN_FN std::string LowerCopy(std::string v)
 // (Uldaman run 2, 2026-10-17: the agent's 3 h cap sent a plain stop).
 // ---------------------------------------------------------------------------
 
-constexpr std::uint32_t kRunMaxMinutesDefault = 180; // the shipped template and the code fallback agree (3 h)
+constexpr std::uint32_t kRunMaxMinutesDefault = 720; // the shipped template and the code fallback agree (12 h)
 
 // A run holds its dead (SM-REVIVE-PATH-2026-10-23 fix 3): while it runs or is
 // paused, a hired bot of its bound party that dies stays at its body (no auto
@@ -13634,25 +13662,31 @@ TB_RUN_FN bool LeadBackWhilePaused(Run& r, bool leadBack, std::uint32_t dt)
     return true;
 }
 
-// The 5 min player hold's pause (O2, pip S2 Deadmines run 1 2026-10-25: the ghost was away 7.5 min, past the cap).
-inline void PausePlayerHold(Run& r, const std::string& why)
+// The 5 min player hold's pause (O2, pip S2 Deadmines run 1 2026-10-25: the ghost was away 7.5 min, past the cap). `awayOnly`: its one
+// reason is a player too far off or offline, none dead or a ghost: it ends by itself once he is back (PlayerHoldBackWhilePaused), once
+// per step. Any other such pause waits for the resume `manual` names.
+inline void PausePlayerHold(Run& r, const std::string& cause, const std::string& manual, bool awayOnly)
 {
-    Pause(r, why);
-    r.playerHoldPaused = true;
-    r.resumesByItself = true;
+    bool const selfEnds = awayOnly && r.playerHoldResumedStep != r.step;
+    Pause(r, cause + (selfEnds ? "; the run goes on by itself once you are within " + std::to_string(int(kGatherYd)) +
+        " yd of the lead bot, on its floor" : manual));
+    r.playerHoldPaused = selfEnds;
+    r.resumesByItself = selfEnds; // one that waits for a typed resume is not taken over by a later lead-off-map name
 }
-// The cause gone: every player of the party alive and back on the plan's map
-// within kGatherYd (the regroup's own gather line). Once per step; never a player's pause.
-inline bool PlayerHoldBackWhilePaused(Run& r, const Facts& f, std::uint32_t dt)
+// The cause gone, for kPlayerHoldBackSettleMs in a row: every player of the party up, online, within kGatherYd of the lead bot (the
+// regroup's own gather line) on its floor, and nobody fighting. Once per step; never a player's pause.
+TB_RUN_FN bool PlayerHoldBackWhilePaused(Run& r, const Facts& f, std::uint32_t dt)
 {
     if (r.state != State::Paused || !r.playerHoldPaused || PausedByPlayer(r) || r.playerHoldResumedStep == r.step)
         return false;
+    bool back = !f.players.empty() && !f.anyInCombat && f.unreadMemberSlots == 0;
     for (const PlayerFact& p : f.players)
-        if (!p.alive || !p.onMap || p.yd > kGatherYd)
-        {
-            r.playerHoldBackMs = 0;
-            return false;
-        }
+        back = back && p.alive && p.online && p.onMap && !p.inCombat && p.yd <= kGatherYd && ai::FloorHeightOnSameLevel(f.leadZ, p.z);
+    if (!back)
+    {
+        r.playerHoldBackMs = 0;
+        return false;
+    }
     r.playerHoldBackMs += dt;
     if (r.playerHoldBackMs <= kPlayerHoldBackSettleMs)
         return false;
@@ -16575,6 +16609,25 @@ inline void SneakOrderRefused(Run& r, const std::string& sent, const std::string
         r.note = "sneak: the host could not give everything back (" + FirstSentence(answer) + ")";
         return;
     }
+    // #1265: a cooldown is no fault (Scholomance 171: a mana potion shares the invisibility potion's): the row goes back to
+    // waiting for it, whenever it started.
+    if (sent.compare(0, 12, "sneak drink ") == 0 && answer.compare(0, 9, "cooldown:") == 0)
+    {
+        r.sneakState.phase = sneak::Phase::Ready;
+        r.sneakState.phaseMs = 0;
+        r.sneakState.drinkSent = r.sneakState.resent = false;
+        r.note = "sneak: " + FirstSentence(answer) + ": waiting";
+        return;
+    }
+    // #1265: a member who is casting, stunned or on the global cooldown is asked again, everybody kept quiet, and only past
+    // the busy cap does the row pause naming him (nobody has drunk yet).
+    if (sent.compare(0, 12, "sneak drink ") == 0 && answer.compare(0, 5, "busy:") == 0 &&
+        r.sneakState.phaseMs < sneak::kBusyCapMs)
+    {
+        r.sneakState.drinkSent = r.sneakState.resent = false;
+        r.note = "sneak: " + FirstSentence(answer) + ": waiting";
+        return;
+    }
     Pause(r, "sneak: the host refused \"" + sent + "\": " + FirstSentence(answer) + "; then .bot run resume");
 }
 
@@ -16603,6 +16656,13 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     // A `move` that carried a stay range (WithStayRange) is the walk's own plain move to the policy's comparisons below; a `walk` keeps its
     // range (the hold's own token compares the sent text).
     std::string const order = sent.compare(0, 5, "move ") == 0 ? WithoutStayRange(sent) : sent;
+    // #1265: the walk back to the dead player refused: no step's move, the run's line says it.
+    if (!r.playerRaiseOrder.empty() && order == r.playerRaiseOrder)
+    {
+        r.playerRaiseBlocked = true;
+        r.note = order + " refused: " + answer;
+        return;
+    }
     if (IsSneakOrder(order))
     {
         SneakOrderRefused(r, order, answer);
@@ -22578,9 +22638,9 @@ constexpr std::uint32_t kStandHoldMemberHitMs = 3000;    // a member other than 
 constexpr std::uint32_t kStandHoldMemberHurtPct = 50;    // ... or a member under this many percent hp
 constexpr float kStandHoldRecallDz = 4.0f;               // a member this much above or below the stand is off it for the recall
 constexpr std::uint32_t kStandHoldRecallCapMs = 12000;   // somebody hit off the stand this long without a break: let the tank go
-static_assert(RunTuning{}.standHoldRecallMs == 0, "TortoiseBots.Run.StandHoldRecallSec default is 0 (off)");
+static_assert(RunTuning{}.standHoldRecallMs == 6000, "TortoiseBots.Run.StandHoldRecallSec default is 6");
 static_assert(RunTuning{}.standHoldRangedHitKeep == false, "TortoiseBots.Run.StandHoldRangedHitKeep default is off");
-static_assert(RunTuning{}.standPullWanderWaitMs == 0, "TortoiseBots.Run.StandPullWanderWaitSec default is 0 (off)");
+static_assert(RunTuning{}.standPullWanderWaitMs == 20000, "TortoiseBots.Run.StandPullWanderWaitSec default is 20");
 constexpr std::uint32_t kStandFightBackTankWaitMs = 4000; // a fight-back tank waits this long for the party still on the firing stand's side, per pull
 
 // The pull row's pack has a member that attacks a party member (UnitFact::hitsParty of the engaged read, or on the party's attackers list).
@@ -25962,14 +26022,37 @@ inline bool HealerManaShort(const Run& r, const Facts& f, std::string& who, std:
     return true;
 }
 
-// The healer mana gate (HealerManaShort): a healer under the line holds the pull (or body walk) and rests to it,
-// bounded by AiPlayerbot.DungeonRunPullHealerWaitSec. True: held or paused this tick.
+// The same line for a real player who heals (live 12-23: the tank bot pulled on a player healer at 16 %): the lowest of
+// the party's player healers under it, or null. A dead or absent one is PlayerHoldNote's; a raid's own healer rules
+// answer for a raid. Never inside an event: a hold's pull cannot wait (Zul'Farrak's freed crew dies alone). A party
+// without a real player has no PlayerFact, so nothing changes for it.
+inline const PlayerFact* PlayerHealerManaShort(const Run& r, const Facts& f)
+{
+    const PlayerFact* lowest = nullptr;
+    if (!f.raid.on && !InEvent(r))
+        for (const PlayerFact& p : f.players)
+            if (p.healer && p.alive && p.onMap && p.online && p.manaPct < PullHealerManaLine(r, f) &&
+                (!lowest || p.manaPct < lowest->manaPct))
+                lowest = &p;
+    return lowest;
+}
+
+// The healer mana gate (HealerManaShort, PlayerHealerManaShort): a healer under the line holds the pull (or body walk)
+// and rests to it, bounded by AiPlayerbot.DungeonRunPullHealerWaitSec. After that wait the run pauses for a bot healer
+// under the floor, and never for a player (he drinks on his own, and may be away). True: held or paused this tick.
 inline bool PullManaGateHold(Run& r, const Facts& f, std::uint32_t dt, std::string& order, std::string* outNote)
 {
     std::string manaWho;
     std::uint32_t manaPct = 0;
-    if (!r.pullManaGateSpent && HealerManaShort(r, f, manaWho, &manaPct))
+    bool const botShort = !r.pullManaGateSpent && HealerManaShort(r, f, manaWho, &manaPct);
+    const PlayerFact* const player = PlayerHealerManaShort(r, f);
+    if (botShort || player)
     {
+        if (!botShort)
+        {
+            manaWho = player->name;
+            manaPct = player->manaPct;
+        }
         bool const spent = r.pullManaHoldMs >= f.pullHealerWaitMs;
         if (!spent)
         {
@@ -25989,9 +26072,16 @@ inline bool PullManaGateHold(Run& r, const Facts& f, std::uint32_t dt, std::stri
                 order = "rest";
             }
             r.note = note;
+            if (player && !r.playerManaTold)
+            {
+                r.playerManaTold = true;
+                r.playerManaTell = "TortoiseBots: the run waits for " + player->name + "'s mana (" +
+                    std::to_string(player->manaPct) + "%): it pulls at " + std::to_string(PullHealerManaLine(r, f)) +
+                    "%, or after " + std::to_string(f.pullHealerWaitMs / 1000u) + " s.";
+            }
             return true;
         }
-        if (manaPct < f.pullHealerFloor)
+        if (botShort && manaPct < f.pullHealerFloor)
         {
             r.pullManaPaused = true;
             Pause(r, "healer " + manaWho + " at " + std::to_string(manaPct) + "% mana after " +
@@ -26006,6 +26096,7 @@ inline bool PullManaGateHold(Run& r, const Facts& f, std::uint32_t dt, std::stri
     {
         r.pullManaHoldMs = 0; // the healer covers the line: the next short healer starts a fresh hold
         r.pullManaPaused = false;
+        r.playerManaTold = false;
     }
     return false;
 }
@@ -26434,6 +26525,7 @@ inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& ord
     r.healerSightWalkMs = 0;
     r.healerSightWalks = 0;
     r.pullManaHoldMs = 0;
+    r.playerManaTold = false;
     r.pullDeathLatch = false;  // the next pull after a death has gone out: the ordinary line is back
     r.pullManaGateSpent = false;
     r.pullManaPaused = false;
@@ -27288,6 +27380,7 @@ inline bool BodyPullWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::stri
         ++r.pulls;
         NotePullCapStart(r);
         r.pullManaHoldMs = 0;
+        r.playerManaTold = false;
         r.pullDeathLatch = false;
         r.pullManaGateSpent = false;
         r.pullManaPaused = false;
@@ -30048,10 +30141,36 @@ inline std::string RegroupStillDeadText(const Run& r, const Facts& f)
     return r.raiseWhy.empty() ? why : why + "; " + r.raiseWhy;
 }
 
+// #1265: in a player's party a held body is released too (the release action brings it back at the entrance, not in the
+// pack), once nobody fights, the player included. A living player who can resurrect gets kPlayerRaiseWaitMs of quiet
+// first, and a raise waiting to be accepted is waited for.
+constexpr std::uint32_t kPlayerRaiseWaitMs = 60000;
+inline bool PlayerPartyReleasesHeld(Run& r, const Facts& f, std::uint32_t dt)
+{
+    bool fighting = f.anyInCombat || f.leadInCombat;
+    bool raiser = false;
+    for (PlayerFact const& p : f.players)
+    {
+        fighting = fighting || p.inCombat;
+        raiser = raiser || (p.alive && p.canResurrect);
+    }
+    if (f.players.empty() || f.dead == 0 || fighting || r.entranceWay)
+    {
+        r.playerRaiseQuietMs = 0;
+        return false;
+    }
+    if (!raiser)
+        return true;
+    r.playerRaiseQuietMs += dt;
+    return r.playerRaiseQuietMs >= kPlayerRaiseWaitMs && !f.rezInProgress;
+}
+
 // Every dead member the party's revive would raise (a body, not a ghost: `revive party` leaves a ghost to its own run
 // back, and an absent member is out of the world) lies in a live pack's reach: the revive has nothing to do this tick.
 inline bool ReviveBodyHeldAll(const Run& r, const Facts& f)
 {
+    if (r.heldBodiesRelease)
+        return false;
     bool any = false;
     for (const std::string& name : f.deadNames)
     {
@@ -34813,7 +34932,7 @@ constexpr std::uint32_t kPatrolLapMarginMs = 10000;
 constexpr std::uint32_t kPatrolLapMaxWaitMs = 1800000;
 static_assert(RunTuning{}.patrolLapMaxWaitMs == kPatrolLapMaxWaitMs, "TortoiseBots.Run.PatrolWaitCapSec default is kPatrolLapMaxWaitMs");
 static_assert(RunTuning{}.twoLapRowTimeout == false, "TortoiseBots.Run.TwoLapRowTimeout default is off");
-static_assert(RunTuning{}.fightBackRangedFollow == false, "TortoiseBots.Run.FightBackRangedFollow default is off");
+static_assert(RunTuning{}.fightBackRangedFollow == true, "TortoiseBots.Run.FightBackRangedFollow default is on");
 inline std::uint32_t PatrolLapWaitMs(std::uint32_t lapMs)
 {
     std::uint32_t const capMs = Tuning().patrolLapMaxWaitMs;
@@ -36483,14 +36602,10 @@ inline bool StandPullStealthedPass(Run& r, const Facts& f)
 }
 
 // The clearance of a stand-pull pull row: its `patrol_clear_yd` when set, else its `param` in yd, else 40.
-inline float StandPullClearYd(const PlanStep& s)
+TB_RUN_FN float StandPullClearYd(const PlanStep& s)
 {
     return RowPatrolClearYd(s);
 }
-
-// TortoiseBots.Run.PatrolGateDirection (#1265): a patrol past the clearance yet this near beyond it may be turning back
-// toward the stand; it holds the pull until it is seen walking away (Scholomance step 48, Blackrock Depths step 480).
-constexpr float kPatrolGateApproachYd = 20.0f;
 
 // How far (2D) a point lies from the way `pull` runs to the lead bot; -1: the pull's position not read, or the point on
 // another floor of the way. (The body of StandPullOtherPatrol's pathYd lambda, moved here unchanged.)
@@ -41511,7 +41626,8 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
 }
 
 // TortoiseBots.Run.MoveHealerGather (#1265): a plain move row does not start while every living bot healer is more than
-// kSummonYd from the lead bot; once gathering, it waits for one within kGatherYd. A real player's and a dead healer are
+// kSummonYd from the lead bot, on another floor or still walking a route back; once gathering, it waits for one within
+// kGatherYd that also has the lead bot in sight (unread: not yet), inside the gather's own cap. A real player's and a dead healer are
 // no member here; wipe returns, regroups, events and fights keep their own rules. A meal can end the gather (Rest, then
 // Begin): the next check asks kSummonYd again, which is good enough.
 inline bool MoveWaitsForHealer(const Run& r, const Facts& f)
@@ -41520,17 +41636,31 @@ inline bool MoveWaitsForHealer(const Run& r, const Facts& f)
         r.gatherWaived || r.phase == Phase::Walk || WipeReturnDecided(r) || WipeReturnSettleRow(r) || InEvent(r) ||
         EscortEventOn(r))
         return false;
-    float const nearYd = r.phase == Phase::Gather ? kGatherYd : kSummonYd;
+    bool const gathering = r.phase == Phase::Gather;
+    float const nearYd = gathering ? kGatherYd : kSummonYd;
     bool away = false;
     for (const MemberFact& m : f.members)
     {
         if (!m.healer || m.name.empty() || m.name == f.carrier || m.frozen || m.held || m.offPlanMap || m.otherCopy)
             continue;
-        if (m.yd <= nearYd)
+        // Near is no cover on a winding route: the healer straight below is a few yards off and a long way away.
+        if (m.yd <= nearYd && std::fabs(m.dz) <= kStragglerDzYd && !r.routeReturn.count(m.name) &&
+            !r.summonRouteDue.count(m.name) && (!gathering || m.healerSight))
             return false;
         away = true;
     }
     return away;
+}
+
+// The near healer that lacks only the sight line (MoveWaitsForHealer): he is not out of the gather, so no order of the
+// gather reaches him.
+inline const MemberFact* MoveHealerNoSight(const Run& r, const Facts& f)
+{
+    for (const MemberFact& m : f.members)
+        if (m.healer && !m.name.empty() && m.name != f.carrier && !m.frozen && !m.held && !m.offPlanMap && !m.otherCopy &&
+            !OutOfGather(m) && !m.healerSight && !r.routeReturn.count(m.name) && !r.summonRouteDue.count(m.name))
+            return &m;
+    return nullptr;
 }
 
 inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
@@ -41582,9 +41712,27 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
             EnterPhase(r, Phase::Gather);
             note("gathering before a move: the healer is far behind");
             SendGather(r, f, order);
+            r.healerSightWalkMs = 0;
+            r.healerSightWalks = 0;
         }
         else if (StragglerLadderTick(r, f, order))
         {
+        }
+        else if (const MemberFact* blind = MoveHealerNoSight(r, f))
+        {
+            // The pull gate's sight walk: the follow cannot get round a corner, the healer's own path can.
+            r.healerSightWalkMs += dt;
+            if (r.healerSightWalks < kHealerSightWalkMax &&
+                r.healerSightWalkMs >= kHealerSightWalkMs + r.healerSightWalks * kHealerSightWalkRepeatMs)
+            {
+                ++r.healerSightWalks;
+                order = WalkOrder(blind->name, f.leadX, f.leadY, f.leadZ);
+                note("gathering before a move: walking " + blind->name + " into the tank's sight (" +
+                    std::to_string(r.healerSightWalks) + " of " + std::to_string(kHealerSightWalkMax) + ")");
+            }
+            else if (r.healerSightWalkMs >= kGatherCapMs)
+                Pause(r, "the healer " + blind->name + " has no line of sight to the tank after " +
+                    std::to_string(kGatherCapMs / 1000) + " s before a move (bring him into sight, then .bot run resume)");
         }
         else if (r.phaseMs >= kGatherCapMs)
         {
@@ -50611,7 +50759,7 @@ inline bool ReviveBringTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
         }
         // The teleport's own gates (DoBring and the glue's teleport refuse the rest). The lead bot's own rules deal
         // with a dead or off-the-floor lead bot meanwhile.
-        if (!f.leadAlive || f.leadOffFloor || EngagedPlanBoss(r, f) || m->frozen || m->held)
+        if (!LeadLandingSafe(f) || EngagedPlanBoss(r, f) || m->frozen || m->held)
         {
             r.note = "revived away from the lead: " + name + " waits where it stands (" + ReviveWhere(*m) + ")";
             if (!m->held)
@@ -51244,12 +51392,13 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
                     std::to_string(f.routeReturnStallMs / 1000) + " s (" + Num(yd) + " yd from it)";
                 // The lead bot hangs off the floor (a ledge, mid-air: the glue's feet probe): no teleport lands a bot there,
                 // and the walk goes on. The budget is spent, so a lead bot that stays off the floor ends at the gather.
-                if (f.leadOffFloor)
+                if (!LeadLandingSafe(f))
                 {
                     ++it->second.brings;
                     it->second.ms = r.runMs;
                     it->second.sentMs = 0;
-                    r.note = "route return: " + reason + ": the lead bot is off the floor, no teleport lands on it";
+                    r.note = "route return: " + reason + (f.leadOffFloor ? ": the lead bot is off the floor, no teleport lands on it"
+                                                                        : ": no safe landing beside the lead bot, no teleport");
                     return true;
                 }
                 // A real player in the party (or a member slot still loading) would see the teleport: the gather's own follow
@@ -51369,7 +51518,7 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
             // (kRouteReturnBringTries), when a bot-only party may be teleported at all (no real player, no unread member
             // slot) and no walk reaches the member (within one walk's reach the gather's own follow gets its try first, as
             // before).
-            if (f.players.empty() && f.unreadMemberSlots == 0 && !f.leadOffFloor && it->second.brings < kRouteReturnBringTries &&
+            if (f.players.empty() && f.unreadMemberSlots == 0 && LeadLandingSafe(f) && it->second.brings < kRouteReturnBringTries &&
                 f.moveReachYd > 0.0f && m->yd > f.moveReachYd)
             {
                 if (FarBringStepLimit(r, who))
@@ -51509,8 +51658,7 @@ inline bool FarBringMemberPending(const Run& r, const Facts& f, const std::strin
         return false;
     if (!f.reviveRouteReturn && !r.farBringSwim.count(name))
         return false;
-    if (!f.players.empty() || f.unreadMemberSlots != 0 || !f.leadAlive || f.leadOffFloor || f.leadInCombat ||
-        EngagedPlanBoss(r, f) || PointDamagingLiquid(&f, f.leadX, f.leadY, f.leadZ) || f.leadFalling)
+    if (!f.players.empty() || f.unreadMemberSlots != 0 || !LeadLandingSafe(f) || f.leadInCombat || EngagedPlanBoss(r, f))
         return false;
     if (r.reviveBring.count(name))
         return false; // the revive bring owns it (with its own cap)
@@ -51661,7 +51809,7 @@ inline bool FarBringTick(Run& r, const Facts& f, std::uint32_t dt, std::string& 
     bool const leadInDamagingLiquid = PointDamagingLiquid(&f, f.leadX, f.leadY, f.leadZ);
     // A lead bot that is falling is no landing either: the bring copies its coordinates, so the rescued member would follow
     // it into the fall (Codex follow-up, high).
-    bool const dispatchOpen = dispatchBase && !leadInDamagingLiquid && !f.leadFalling;
+    bool const dispatchOpen = dispatchBase && LeadLandingSafe(f);
     // A floor-fall entry's window is observation, never elapsed run time: a tick adds to it only when the tick itself would
     // let the teleport go out AND sees the member below the lead bot's floor on the depth rescue's evidence (FellDeepBelow).
     // Any other tick -- a lead bot in a fight, a member slot unread, the member in a fight, held, frozen, owned by another
@@ -51799,9 +51947,8 @@ inline bool StuckGatherBring(Run& r, const Facts& f, std::string& order)
     if (!order.empty() || !f.reviveRouteReturn || r.playerLed)
         return false;
     // An unread floor is no verdict (leadOffFloor is false then because nothing judged it): no teleport onto it.
-    if (!f.leadAlive || f.leadFloorUnread || f.leadOffFloor || f.leadFalling || f.leadInCombat || f.anyInCombat ||
-        LeadInOtherPart(r, f) || FarBringPartyHeld(r, f) || EngagedPlanBoss(r, f) ||
-        PointDamagingLiquid(&f, f.leadX, f.leadY, f.leadZ))
+    if (!LeadLandingSafe(f) || f.leadInCombat || f.anyInCombat || LeadInOtherPart(r, f) || FarBringPartyHeld(r, f) ||
+        EngagedPlanBoss(r, f))
         return false;
     const MemberFact* pick = nullptr;
     std::size_t out = 0, with = 0; // the lead bot's own fact is one of those with it
@@ -55706,7 +55853,8 @@ inline bool OnlyGmFightOverDeadBots(const Facts& f)
 }
 
 // The players as party members in the facts the run judges (the glue calls it after reading them): a living player's
-// health counts for the rest gate (his mana does not: a player drinks on his own), and a living player in a fight
+// health counts for the rest gate (his mana does not: a player drinks on his own; only a player healer's holds a pull,
+// PlayerHealerManaShort), and a living player in a fight
 // puts the party in it (no walk, gather, regroup or revive while he fights; review round 1), except a GameMaster's
 // fight once every bot is dead (OnlyGmFightOverDeadBots).
 TB_RUN_FN void ApplyPlayerFacts(Facts& f)
@@ -55723,6 +55871,17 @@ TB_RUN_FN void ApplyPlayerFacts(Facts& f)
         f.anyInCombat = false; // the glue set it from the players' fight too (ReadRunPlayers)
         f.staleCombat = false;
     }
+}
+
+// The glue's distance for a player on the map but in another copy of it.
+constexpr float kOtherCopyYd = 1000.0f;
+
+// Where a real player is, for a note that waits for him: yards only inside the lead bot's own copy of the dungeon.
+inline std::string PlayerWhere(const PlayerFact& p)
+{
+    if (p.otherCopy)
+        return "in another copy of the dungeon: walk out and in again";
+    return p.onMap ? Num(p.yd) + " yd from the lead bot" : std::string("not in the instance");
 }
 
 // Why the run holds the step for a real player, or "" (2026-10-23). Out of combat, outside an event, before an order
@@ -55743,8 +55902,7 @@ inline std::string PlayerHoldNote(const Run& r, const Facts& f, const PlanStep& 
         return std::string();
     for (const PlayerFact& p : f.players)
         if (!p.alive && p.online)
-            return "holding: " + p.name + (p.ghost ? " is a ghost" : " is dead") + " (" +
-                (p.onMap ? Num(p.yd) + " yd from the lead bot" : std::string("not in the instance")) + "): " +
+            return "holding: " + p.name + (p.ghost ? " is a ghost" : " is dead") + " (" + PlayerWhere(p) + "): " +
                 (p.ghost ? "back to the body (or a resurrection) first" : "a resurrection in the party or a release first");
     // A walk whose next point has hostiles near it pulls them first (Facts::hopUnits): that is a pull too.
     bool const hopPull = (s.kind == PlanStepKind::Move || s.kind == PlanStepKind::MoveDirect) && !HopUnitsAtReach(r, f).empty();
@@ -55760,9 +55918,93 @@ inline std::string PlayerHoldNote(const Run& r, const Facts& f, const PlanStep& 
     bool const bait = StealthBaitRow(&s) && ai::StepForTeam(s, f.team) && (StealthBaitActive(r) || StandPullStealthedDecision(r, f));
     for (const PlayerFact& p : f.players)
         if (p.yd > kPlayerPullYd && !bait)
-            return "holding the pull: " + p.name + " is " + Num(p.yd) + " yd from the lead bot (the pull goes out within " +
-                Num(kPlayerPullYd) + " yd)";
+            return "holding the pull: " + p.name + " is " + PlayerWhere(p) +
+                (p.otherCopy ? std::string() : " (the pull goes out within " + Num(kPlayerPullYd) + " yd)");
     return std::string();
+}
+
+// #1265: nobody lies dead any more: the next death starts its wait, its line and its walk over.
+TB_RUN_FN void ForgetPlayerRaise(Run& r)
+{
+    r.playerRaiseMs = r.playerRaiseWalkMs = 0;
+    r.playerRaiseSaid = r.playerRaiseBlocked = false;
+    r.playerRaiseOrder.clear();
+    r.playerRaiseFor.clear();
+}
+
+// #1265: a dead player of the party, nobody fighting. A bot that can resurrect is alive: the run reads the live units round his
+// body (Run::corpseScanWanted, the dead lead's own read) and the party goes back when no pack holds the body or the straight
+// way and it is near enough; the host checks the path it really walks (DoMove, kPlayerRaiseWayYd). Within
+// kPlayerRaiseReachYd the raiser's own AI raises him. Else, or when kPlayerRaiseSayMs brought no raise, one line says what he
+// can do. A released ghost runs back by himself.
+constexpr float kPlayerRaiseReachYd = 30.0f;
+constexpr float kPlayerRaiseMaxYd = kCorpseScanYd - kLiveHostileMarginYd; // the read covers the way
+constexpr std::uint32_t kPlayerRaiseWalkEveryMs = 5000;
+constexpr std::uint32_t kPlayerRaiseSayMs = 60000;
+TB_RUN_FN void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    const PlayerFact* dead = nullptr;
+    for (const PlayerFact& p : f.players)
+        if (!p.alive && p.online && p.onMap && !p.ghost)
+            dead = &p;
+    if (!dead)
+    {
+        ForgetPlayerRaise(r);
+        return;
+    }
+    // Another body than last tick's: the wait, the walk clock, the line and a refused walk were the other one's.
+    bool const same = r.playerRaiseFor == dead->name;
+    if (!same)
+    {
+        r.playerRaiseMs = r.playerRaiseWalkMs = 0;
+        r.playerRaiseSaid = r.playerRaiseBlocked = false;
+        r.playerRaiseFor = dead->name;
+    }
+    bool const otherCopy = dead->yd >= kOtherCopyYd;
+    std::string why;
+    if (otherCopy)
+        why = "another copy";
+    else if (f.raiserName.empty())
+        why = "no bot alive can resurrect";
+    else if (dead->yd > kPlayerRaiseMaxYd)
+        why = "your body is too far for them to walk back";
+    else if (dead->yd > kPlayerRaiseReachYd)
+    {
+        // The read in these facts was asked for on the last tick: one made for another player's body says nothing here.
+        r.corpseScanWanted = true;
+        r.corpseScanX = dead->x;
+        r.corpseScanY = dead->y;
+        r.corpseScanZ = dead->z;
+        if (f.corpseRead && same)
+        {
+            r.corpseWayPacks.clear();
+            for (const StandPackReach& pack : f.corpseReach)
+                if (!FightPackPulled(r, f, pack.guid))
+                    r.corpseWayPacks.push_back(pack);
+            auto const none = [](std::uint64_t) { return false; };
+            if (ai::RunnerBesidePack(0, dead->x, dead->y, dead->z, r.corpseWayPacks, none, kLiveHostileMarginYd) ||
+                PackOnTheWay(r, f, f.corpseReach, f.leadX, f.leadY, f.leadZ, dead->x, dead->y, dead->z))
+                why = "a live pack is by your body or on the way to it";
+            else if (r.playerRaiseBlocked)
+                why = "the way back to your body is not safe to walk";
+            else if (order.empty() && r.playerRaiseMs >= r.playerRaiseWalkMs)
+            {
+                order = MoveOrder(dead->x, dead->y, dead->z, false);
+                r.playerRaiseOrder = order;
+                r.RestartRegroupClock(); // the walk back is no gather that failed
+                r.playerRaiseWalkMs = r.playerRaiseMs + kPlayerRaiseWalkEveryMs;
+            }
+        }
+    }
+    r.playerRaiseMs += dt;
+    if (r.playerRaiseSaid || (why.empty() && r.playerRaiseMs < kPlayerRaiseSayMs))
+        return;
+    r.playerRaiseSaid = true;
+    std::string const head = why.empty() ? std::string("your bots have not raised you yet") : "your bots cannot raise you: " + why;
+    // `.bot summon` is refused while the run goes; and in the wrong copy a summon there ends it.
+    r.playerLine = otherCopy
+        ? "you are in another copy of the dungeon: walk out and in again."
+        : head + ". Release (you come back alive) and walk to your bots, or type .bot run pause, then .bot summon, then .bot run resume.";
 }
 
 // The end of a regroup (the bots up and gathered): every living player on the plan's map comes within kGatherYd of the
@@ -55776,13 +56018,12 @@ inline bool RegroupPlayerWait(Run& r, const Facts& f, std::uint32_t dt)
         if (!p.alive && p.online)
         {
             r.playerHoldMs += dt;
-            std::string const why = p.name + (p.ghost ? " (a ghost, " : " (dead, ") +
-                (p.onMap ? Num(p.yd) + " yd from the lead bot)" : std::string("not in the instance)"));
+            std::string const why = p.name + (p.ghost ? " (a ghost, " : " (dead, ") + PlayerWhere(p) + ")";
             if (r.playerHoldMs >= kPlayerHoldCapMs)
             {
                 r.playerHoldMs = 0;
-                PausePlayerHold(r, "regroup: waited " + std::to_string(kPlayerHoldCapMs / 60000) + " min for " + why +
-                    ": a resurrection or a corpse run, then .bot run resume");
+                PausePlayerHold(r, "regroup: waited " + std::to_string(kPlayerHoldCapMs / 60000) + " min for " + why,
+                    ": a resurrection or a corpse run, then .bot run resume", false);
                 return true;
             }
             r.note = "regroup: waiting for " + why + ": a resurrection in the party or a release first";
@@ -55803,10 +56044,10 @@ inline bool RegroupPlayerWait(Run& r, const Facts& f, std::uint32_t dt)
     {
         r.playerGatherMs = 0;
         PausePlayerHold(r, "regroup: waited " + std::to_string(kPlayerGatherWaitMs / 1000) + " s for " + farthest->name + " (" +
-            Num(farthest->yd) + " yd from the lead bot): come to the party, then .bot run resume");
+            PlayerWhere(*farthest) + ")", ": come to the party, then .bot run resume", true);
         return true;
     }
-    r.note = "regroup: waiting for " + farthest->name + " (" + Num(farthest->yd) + " yd from the lead bot)";
+    r.note = "regroup: waiting for " + farthest->name + " (" + PlayerWhere(*farthest) + ")";
     return true;
 }
 
@@ -57202,7 +57443,7 @@ inline void EndRetreat(Run& r)
 }
 
 // ---------------------------------------------------------------------------
-// The line-of-sight pull (AiPlayerbot.DungeonRunLosPull, default 0). When the units of a pull stand back and shoot (wipe loops: Scarlet Monastery wings, Razorfen
+// The line-of-sight pull (AiPlayerbot.DungeonRunLosPull, default 1). When the units of a pull stand back and shoot (wipe loops: Scarlet Monastery wings, Razorfen
 // Kraul, the Zul'Farrak Antu'sul camp), the tank runs out to them and into the next pack. On: in a pull step's fight, a
 // unit hitting the party that stands still for kLosPullStillMs and farther than kLosPullFarYd from every living bot (a melee unit never
 // does) starts the line-of-sight pull, once a fight: the glue (LosPullTick asks, `losPullWanted`; LosPullPicked answers)
@@ -58892,6 +59133,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.rezBodyHeld.clear();
     else
         SyncRezBodyHeld(r, f);
+    r.heldBodiesRelease = PlayerPartyReleasesHeld(r, f, dt);
     r.rezBodyScanWanted = RezBodyScanDue(r, f);
     ResumeEntranceTick(r, f);
     DriftUpdate(r, f);
@@ -59416,7 +59658,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             return order;
         }
         // ... and every living real player of the party with it (bounded, then a pause naming him).
-        if (RegroupPlayerWait(r, f, dt))
+        bool const waitsPlayer = RegroupPlayerWait(r, f, dt);
+        PlayerRaiseTick(r, f, dt, order); // #1265: the dead player is gone back for, or told why not
+        if (waitsPlayer)
             return order;
         r.regroup = false;
         r.gatherMoveSent = false;
@@ -61216,7 +61460,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         bool const eventHolds = EventRestHolds(r, f);
         // The pull's healer mana gate rests only until its line, not to the full rest lines: the next pull needs that much.
         // Its own clock ending the wait leaves the rest too, so the gate (not the rest phase) decides the pull or pause.
-        bool const pullManaDone = r.restForPullMana && f.minHealerManaPct >= PullHealerManaLine(r, f);
+        bool const pullManaDone = r.restForPullMana && f.minHealerManaPct >= PullHealerManaLine(r, f) &&
+            !PlayerHealerManaShort(r, f);
         bool const pullManaWaitDone = r.restForPullMana && r.pullManaHoldMs >= f.pullHealerWaitMs;
         // The hold's rest ends on its own line (or its clock), never on the ordinary rest lines: a pull line set above
         // them would end and restart the rest every tick, sending `rest` at every tick instead of the resend cadence.
@@ -61561,8 +61806,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             if (r.playerHoldMs >= kPlayerHoldCapMs)
             {
                 r.playerHoldMs = 0;
-                PausePlayerHold(r, "waited " + std::to_string(kPlayerHoldCapMs / 60000) + " min: " + playerHold +
-                    "; .bot run resume once the party is together");
+                bool const awayOnly = std::all_of(f.players.begin(), f.players.end(), [](const PlayerFact& p) { return p.alive; });
+                PausePlayerHold(r, "waited " + std::to_string(kPlayerHoldCapMs / 60000) + " min: " + playerHold,
+                    "; .bot run resume once the party is together", awayOnly);
                 return order;
             }
             r.note = playerHold;

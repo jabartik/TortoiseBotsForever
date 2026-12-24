@@ -64,7 +64,8 @@ class PlayerScript(unittest.TestCase):
     def test_level_change_runs_the_grant_after_the_other_syncs(self):
         hook = block(read(SCRIPTS), "void OnLevelChanged(", "void OnFreeTalentPointsChanged(")
         self.assertIn('mountshop::SyncMounts(player, "level")', hook)
-        self.assertLess(hook.index('poolbags::Sync(player, "level")'),
+        # The food and bag syncs run in the bot's next think; the other syncs still come first.
+        self.assertLess(hook.index('autohunterpet::Sync(player, "level")'),
                         hook.index('mountshop::SyncMounts(player, "level")'))
 
     def test_the_script_does_not_grant_the_mount_itself(self):

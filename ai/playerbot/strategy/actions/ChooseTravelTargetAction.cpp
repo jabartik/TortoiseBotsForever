@@ -1,4 +1,5 @@
 #include "host/ModuleLog.h"
+#include "host/TbHostPortalLandings.h"
 #include "host/TbHostTravelPurposes.h"
 #include "host/travel/TbClassTrainerSearch.h"
 #include "host/travel/TbTrainerTripPlan.h"
@@ -2594,12 +2595,15 @@ namespace
     }
 
     // The teleport portals standing on the bot's map, with what the ranker needs. The destination is the portal
-    // spell's own target position; nothing here invents a landing point.
-    void CollectExitPortals(Player* bot, std::vector<ai::isolated_portal::PortalCandidate>& candidates,
-        std::vector<ai::TravelPortalExit>& portals)
+    // spell's own target position; nothing here invents a landing point. The ground there comes from the kept
+    // landings, never from the destination map itself (host/TbHostPortalLandings.h).
+    std::vector<ai::isolated_portal::PortalCandidate> CollectExitPortals(Player* bot,
+        std::vector<ai::TravelPortalExit> const& portals)
     {
         WorldPosition const botPosition(bot);
-        for (ai::TravelPortalExit const& portal : sTravelNodeMap.GetPortalExits(bot->GetMapId()))
+        std::vector<ai::isolated_portal::PortalCandidate> candidates;
+        candidates.reserve(portals.size());
+        for (ai::TravelPortalExit const& portal : portals)
         {
             ai::isolated_portal::PortalCandidate candidate;
             candidate.entry = portal.entry;
@@ -2607,22 +2611,23 @@ namespace
             candidate.walkDistanceYd = botPosition.distance(
                 WorldPosition(portal.mapId, portal.x, portal.y, portal.z, portal.o));
 
-            WorldPosition const destination(portal.destMapId, portal.destX, portal.destY, portal.destZ, portal.destO);
-            candidate.destCapital = destination.HasAreaFlag(AreaFlags::LinkedChat);
-            // A capital's own guards stand up to ~190 yd from where its portal lands, and only the other side's are
-            // hostile: the level tells the bot's own capital from the enemy's, which the area's faction mask does not.
-            candidate.destHostileLevel = destination.getHighestHostileLevelNear(250.0f, bot->GetTeam());
-
             MapEntry const* destinationMap = sMapStore.LookupEntry(portal.destMapId);
             candidate.destInstance = destinationMap && (destinationMap->IsDungeon() || destinationMap->IsRaid());
 
+            if (ai::isolated_portal::LandingMatters(bot->GetMapId(), portal.destMapId, candidate.destInstance))
+            {
+                ai::isolated_portal::Landing const landing = tbhost::portals::LandingOf(portal, bot->GetTeam());
+                candidate.destCapital = landing.capital;
+                candidate.destHostileLevel = landing.hostileLevel;
+            }
+
             candidates.push_back(candidate);
-            portals.push_back(portal);
         }
+        return candidates;
     }
 
-    // Index into `portals` of the one to walk to, or -1 when the exit does not apply. Fills `portals` with the same
-    // candidates either way.
+    // Index into `portals` of the one to walk to, or -1 when the exit does not apply; `portals` is filled only with an
+    // index. The facts about the bot come first: a bot that can never use a portal reaches no destination.
     int PickExitPortal(PlayerbotAI* ai, Player* bot, std::vector<ai::TravelPortalExit>& portals)
     {
         AiObjectContext* context = ai->GetAiObjectContext();
@@ -2645,21 +2650,12 @@ namespace
             AI_VALUE(bool, "should leave outgrown zone"),
             AI_VALUE2(bool, "manual bool", ai::isolated_portal::kOrderMailBlockedValue));
 
-        std::vector<ai::isolated_portal::PortalCandidate> candidates;
-        CollectExitPortals(bot, candidates, portals);
-        if (candidates.empty())
-            return -1;
-
-        std::size_t leavingMap = 0;
-        for (ai::isolated_portal::PortalCandidate const& candidate : candidates)
-            if (candidate.destMapId != bot->GetMapId())
-                ++leavingMap;
-        facts.portalCount = leavingMap;
-
-        if (!ai::isolated_portal::PortalExitApplies(facts))
-            return -1;
-
-        return ai::isolated_portal::ChooseExitPortal(bot->GetMapId(), candidates);
+        std::vector<ai::TravelPortalExit> const& exits = sTravelNodeMap.GetPortalExits(bot->GetMapId());
+        int const index = ai::isolated_portal::PickExit(bot->GetMapId(), facts, exits,
+            [&]() { return CollectExitPortals(bot, exits); });
+        if (index >= 0)
+            portals = exits;
+        return index;
     }
 }
 

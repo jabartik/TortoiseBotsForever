@@ -42,6 +42,7 @@ class AttackRelease(unittest.TestCase):
 #include <sstream>
 #include <iostream>
 using ObjectGuid = int;
+using uint32 = unsigned;
 namespace BotState { enum State { BOT_STATE_COMBAT, BOT_STATE_NON_COMBAT, BOT_STATE_REACTION }; }
 using namespace BotState;
 struct Unit { bool IsAlive() { return true; } int GetGUID() { return 2; } };
@@ -72,6 +73,8 @@ struct PlayerbotAI {
   runHold=false;
  }
  void SetRunHoldActive(bool v){runHold=v;}
+ bool RunHoldActive(){return runHold;}
+ uint32 MovementEpoch(){return strategyEdits;}
  bool HasActiveMovementStrategy();
  std::string GetDefaultMovementStrategy(){return "follow";}
  int GetState(){return BOT_STATE_COMBAT;}

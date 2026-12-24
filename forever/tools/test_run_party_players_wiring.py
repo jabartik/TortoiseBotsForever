@@ -108,6 +108,17 @@ class EveryPathGoesThroughTheRule(unittest.TestCase):
             self.assertIn(line, away)
         self.assertLess(body.index("order[i] == c.rec->bindingPlayer"), body.index("++f.unreadMemberSlots;"))
 
+    def test_a_player_healer_is_read_and_the_wait_for_him_is_said(self):
+        facts = text("host/run/TbRunFacts.cpp")
+        self.assertIn("p.healer = InWorldPlayer(bot) && PlayerbotAI::IsHeal(bot);", facts)
+        self.assertIn("p.manaPct = uint32(uint64(bot->GetPower(POWER_MANA)) * 100 / bot->GetMaxPower(POWER_MANA));", facts)
+        run = text("host/run/TbRun.cpp")
+        self.assertIn("playerwait::TellDue(rec.told, playerwait::Told::Mana, nowMs)", run)
+        self.assertIn("SendSysMessage(rec.run.playerManaTell.c_str());", run)
+        self.assertIn("rec.run.playerManaTell.clear();", run)
+        cmd = text("host/player/TbPlayerCmdRun.cpp")
+        self.assertEqual(cmd.count("if (RefuseSelfAsTank(player, words))"), 2)
+
     def test_the_start_judges_a_slot_before_it_asks_for_it_in_the_world(self):
         run = text("host/run/TbRun.cpp")
         start = function_body(run, r"StartOutcome StartRun\(Player\* leader, ai::DungeonPlan const\* plan,[^)]*\)\s*\{")

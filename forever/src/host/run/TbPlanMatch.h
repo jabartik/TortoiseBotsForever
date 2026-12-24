@@ -654,6 +654,36 @@ inline UnitCheck const* PrekillUnitRead(PlanCheck const& check, StepUnit const& 
     return nullptr;
 }
 
+// An earlier row's spawn: the whole plan's check, or where that gave the spawn to a later row standing nearer, `own`, the
+// match of the earlier rows among themselves (a later row takes nothing from them there).
+inline UnitCheck const* PrekillEarlierRead(PlanCheck const& check, PlanCheck const& own, StepUnit const& row)
+{
+    UnitCheck const* unit = PrekillUnitRead(check, row);
+    if (unit && unit->result == UnitResult::Matched && unit->spawnId)
+        return unit;
+    return PrekillUnitRead(own, row);
+}
+
+// The spawns the pull rows before the start list as their own targets: dead in a real run by the time it reaches the start.
+inline std::set<std::uint32_t> PrekillPulledSpawns(ai::DungeonPlan const& plan, std::vector<StepUnit> const& earlier,
+    PlanCheck const& check, PlanCheck const& own)
+{
+    std::set<std::pair<std::uint8_t, std::uint16_t>> pulls;
+    for (ai::PlanStep const& step : plan.steps)
+        if (step.kind == ai::PlanStepKind::Pull)
+            pulls.insert({ step.leg, step.seq });
+    std::set<std::uint32_t> out;
+    for (StepUnit const& row : earlier)
+        if (pulls.count({ row.leg, row.seq }))
+            if (UnitCheck const* unit = PrekillEarlierRead(check, own, row))
+                if (unit->result == UnitResult::Matched && unit->spawnId)
+                    out.insert(unit->spawnId);
+    return out;
+}
+
+// Whether a spawn is back within a minute of its death: a kill before the start says nothing about it at the start.
+using RespawnerLookup = std::function<bool(std::uint32_t spawnId)>;
+
 // The spawns a prekill must have on the map before it selects: the spawns the rows before N bind exactly (the targets it
 // may kill) and the spawns the rows at or after N list (the spawns and the encounters that protect them). A creature's
 // encounter is the instance's own boss AI, known only while the map holds the creature: loading both sides' grids first
@@ -662,8 +692,10 @@ inline std::set<std::uint32_t> PrekillSpawnsToRead(ai::DungeonPlan const& plan, 
     PlanCheck const& check, SpawnLookup const& spawnsOf, std::size_t beforeStep)
 {
     std::set<std::uint32_t> out = PrekillProtectedSpawns(plan, units, spawnsOf, beforeStep);
-    for (StepUnit const& row : PrekillUnitRows(plan, units, beforeStep))
-        if (UnitCheck const* unit = PrekillUnitRead(check, row))
+    std::vector<StepUnit> const earlier = PrekillUnitRows(plan, units, beforeStep);
+    PlanCheck const own = MatchPlanUnits(earlier, spawnsOf);
+    for (StepUnit const& row : earlier)
+        if (UnitCheck const* unit = PrekillEarlierRead(check, own, row))
             if (unit->result == UnitResult::Matched && unit->spawnId)
                 out.insert(unit->spawnId);
     return out;
@@ -861,6 +893,13 @@ struct PrekillPoolPick
     bool kept = false;           // a protected creature stands there instead: the run still meets it
 };
 
+// A spawn with no creature loaded: dead while its respawn waits, and not there at all when its pool has another member out
+// (a pooled-out spawn has no respawn time).
+inline bool UnloadedSpawnAlive(bool respawnPending, bool pooled, bool poolSpawned)
+{
+    return !respawnPending && (!pooled || poolSpawned);
+}
+
 // The live pool member standing at a pooled-out spawn's point: alive, of the same pool (poolId != 0, and equal to
 // `poolId`), its spawn point within kPrekillPoolSpotYd (3D) of `at`; nearest first, ties by lower spawnId. 0 = none. Never
 // a spawn in `protectedIds`, and never one whose point is within kPrekillPoolSpotYd of any point in `protectedPoints` (a
@@ -963,14 +1002,15 @@ inline std::set<std::uint64_t> PrekillLaterEncounterKeys(ai::DungeonPlan const& 
 using BossLookup = std::function<bool(std::uint32_t spawnId, std::uint32_t entry)>;
 
 // What a prekill kills and what it leaves: exactly the spawns the unit rows of the pull and boss steps before the start
-// step bind, minus a spawn that a row at or after the start step also lists and minus every creature of an encounter such
-// a row lists. Nothing is inferred from the pack data (a formation member without a row of its own stays alive), and a row
+// step bind, minus every creature of an encounter a row at or after the start step lists, and minus a spawn such a row also
+// lists unless a pull row before the start listed it and it is not back within a minute. Nothing is inferred from the pack data (a formation member without a row of its own stays alive), and a row
 // the check could not bind exactly is counted, never guessed at.
 struct PrekillSelection
 {
     std::vector<PrekillTarget> targets;
-    std::set<std::uint32_t> later;    // the spawns the rows at or after N list: no encounter holding one of them dies
-    std::set<std::uint32_t> kept;     // a spawn of a row before N that a row at or after N also lists: the run still meets it
+    std::set<std::uint32_t> later;    // the spawns the run still meets: no encounter holding one of them dies
+    std::set<std::uint32_t> kept;     // a spawn of a row before N that a row at or after N also lists and the run still meets
+    std::set<std::uint32_t> listedAgain; // targets a row at or after N lists too: a pull before N listed them, so they die
     std::uint32_t notLoaded = 0;      // rows before N whose spawn the check could not bind exactly
     std::uint32_t encounterLater = 0; // rows before N of an encounter a row at or after N lists: linked deaths would reach it
     std::uint32_t raidBoss = 0;       // rows before N of a raid boss: left alive for the run (or the operator's own kill)
@@ -978,15 +1018,18 @@ struct PrekillSelection
 
 inline PrekillSelection SelectPrekillTargets(ai::DungeonPlan const& plan, std::vector<StepUnit> const& units,
     PlanCheck const& check, SpawnLookup const& spawnsOf, EncounterLookup const& encounterOf, std::size_t beforeStep,
-    BossLookup const& bossOf = {})
+    BossLookup const& bossOf = {}, RespawnerLookup const& respawnerOf = {})
 {
     PrekillSelection out;
     out.later = PrekillProtectedSpawns(plan, units, spawnsOf, beforeStep);
     std::set<std::uint64_t> const laterEncounters = PrekillLaterEncounterKeys(plan, units, spawnsOf, encounterOf, beforeStep);
+    std::vector<StepUnit> const earlier = PrekillUnitRows(plan, units, beforeStep);
+    PlanCheck const own = MatchPlanUnits(earlier, spawnsOf);
+    std::set<std::uint32_t> const pulled = PrekillPulledSpawns(plan, earlier, check, own);
     std::set<std::uint32_t> seen;
-    for (StepUnit const& row : PrekillUnitRows(plan, units, beforeStep))
+    for (StepUnit const& row : earlier)
     {
-        UnitCheck const* unit = PrekillUnitRead(check, row);
+        UnitCheck const* unit = PrekillEarlierRead(check, own, row);
         if (!unit || unit->result != UnitResult::Matched || !unit->spawnId)
         {
             ++out.notLoaded;
@@ -1009,8 +1052,14 @@ inline PrekillSelection SelectPrekillTargets(ai::DungeonPlan const& plan, std::v
         }
         if (out.later.count(unit->spawnId))
         {
-            out.kept.insert(unit->spawnId);
-            continue;
+            // A pull before the start listed it: dead in a real run by now, whatever a later row lists.
+            if (!pulled.count(unit->spawnId) || (respawnerOf && respawnerOf(unit->spawnId)))
+            {
+                out.kept.insert(unit->spawnId);
+                continue;
+            }
+            out.later.erase(unit->spawnId);
+            out.listedAgain.insert(unit->spawnId);
         }
         out.targets.push_back(PrekillTarget{ unit->spawnId, unit->entry, encounter });
     }

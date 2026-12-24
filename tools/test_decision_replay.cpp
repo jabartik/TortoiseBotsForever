@@ -525,7 +525,7 @@ void TestWanderWaitTuningRoundTrips()
     CHECK(DecodeTuning(written).ignoreUnattackable);
     CHECK(DecodeTuning(written).standPullAwayLocate);
     MiniJson::Value const older = ParseText("{}");
-    CHECK(DecodeTuning(older).standPullWanderWaitMs == 0);
+    CHECK(DecodeTuning(older).standPullWanderWaitMs == 20000); // the shipped default, on since 1.0
     CHECK(!DecodeTuning(older).ignoreUnattackable);
     CHECK(!DecodeTuning(older).standPullAwayLocate);
     MiniJson::Value const off = ParseText("{\"ignoreUnattackable\":false}");
@@ -568,7 +568,7 @@ void TestFightBackRangedFollowTuningRoundTrips()
     MiniJson::Value const written = ParseText(text);
     CHECK(DecodeTuning(written).fightBackRangedFollow == true);
     MiniJson::Value const older = ParseText("{}");
-    CHECK(DecodeTuning(older).fightBackRangedFollow == false);
+    CHECK(DecodeTuning(older).fightBackRangedFollow == true); // on since 1.0
 }
 
 // The stand hold's key on the tank's walk back, the same round trip.
@@ -577,7 +577,7 @@ void TestStandHoldOwnsTankTuningRoundTrips()
     DungeonRun::RunTuning tuned;
     tuned.standHoldOwnsTank = true;
     CHECK(DecodeTuning(ParseText(DecisionCapture::TuningJson(tuned))).standHoldOwnsTank == true);
-    CHECK(DecodeTuning(ParseText("{}")).standHoldOwnsTank == false);
+    CHECK(DecodeTuning(ParseText("{}")).standHoldOwnsTank == true); // on since 1.0
 }
 
 // The ledge let-go's key, the same round trip.
@@ -600,6 +600,15 @@ void TestMoveHealerGatherTuningRoundTrips()
     CHECK(tuned != DungeonRun::RunTuning{});
 }
 
+void TestHoldUnreachableLeadTuningRoundTrips()
+{
+    DungeonRun::RunTuning tuned;
+    tuned.holdUnreachableLead = true;
+    CHECK(DecodeTuning(ParseText(DecisionCapture::TuningJson(tuned))).holdUnreachableLead == true);
+    CHECK(DecodeTuning(ParseText("{}")).holdUnreachableLead == false);
+    CHECK(tuned != DungeonRun::RunTuning{});
+}
+
 // The run keys the policy reads that the tuning had not carried yet, the same round trip: a capture taken with them
 // replays with them. A record without them keeps the shipped values (pack mop-up on).
 void TestLaterRunKeysTuningRoundTrips()
@@ -617,7 +626,7 @@ void TestLaterRunKeysTuningRoundTrips()
     CHECK(read.pullShotStop);
     CHECK(read.packMopUp);
     DungeonRun::RunTuning const older = DecodeTuning(ParseText("{}"));
-    CHECK(older.restSettleMs == 0 && !older.patrolGateEndPull && !older.stockPotions && !older.pullShotStop);
+    CHECK(older.restSettleMs == 4000 && older.patrolGateEndPull && older.stockPotions && !older.pullShotStop); // shipped since 1.0
     CHECK(older.packMopUp == DungeonRun::RunTuning().packMopUp); // a key a capture lacks takes the current default
 }
 
@@ -1106,6 +1115,7 @@ int main()
     TestStandHoldOwnsTankTuningRoundTrips();
     TestLedgeLetGoTuningRoundTrips();
     TestMoveHealerGatherTuningRoundTrips();
+    TestHoldUnreachableLeadTuningRoundTrips();
     TestSegmentFile();
     TestSegmentsLoadInHeaderOrder();
     TestSegmentsOfTwoCapturesRefused();

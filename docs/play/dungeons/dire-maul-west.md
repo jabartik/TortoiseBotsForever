@@ -136,15 +136,16 @@ a kill. The full run on the earlier route killed all five; the live test of the 
 - **The kill-first list is the plan's own.** It runs in this order: entry 14303, then the Eldreth Spectre (11473),
   then the Eldreth Sorcerer (11470), then entry 11484. It orders the focus inside a fight; it does not make a pack
   hit the party at once.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, the shipped default). The run
+- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The run
   placed no automatic mark.
 - **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
   its proof value (`0`) changes nothing. The plan's own authored stand pulls are the only ones that happen.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
   without motion and pauses a partial route as `stall:partial`. The proof had none.
-- **The sight pull was on in the proof** (`AiPlayerbot.DungeonRunLosPull = 1`, shipped default `0`): when a pack's
+- **The sight pull was on in the proof** (`AiPlayerbot.DungeonRunLosPull = 1`, the default since 1.0): when a pack's
   ranged units stand and shoot, the party steps out of their sight and holds until they come in.
-- **The run's time cap was raised for the proof** (`AiPlayerbot.DungeonRunMaxMinutes = 290`, shipped default `180`).
+- **The proof set its own time cap** (`AiPlayerbot.DungeonRunMaxMinutes = 290`); the default is `720` since 1.0,
+  so there is nothing to raise.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends
   the run. A pause is not a wipe: the proof had none.
@@ -161,11 +162,11 @@ a kill. The full run on the earlier route killed all five; the live test of the 
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: the run places no automatic crowd-control mark. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | On, from its shipped default of `0`: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunLosPull` | `1` | On, from its shipped default of `0`: a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `290` | The run's own time cap, from its shipped default of `180`. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
+| `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `290` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the whole
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

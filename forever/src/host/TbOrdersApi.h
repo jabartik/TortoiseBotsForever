@@ -152,7 +152,10 @@ bool QueueRekit(Player* bot, std::string& code, uint32* seq = nullptr);
 // refused (empty string = done, else the refusal code and detail, as `.tb role`). Its role is one held for a while: the bot's
 // lasting role (the talent build's) is left as it is. World thread only.
 uint8 BotNaturalRoles(Player* bot);
-bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail);
+// The role the spent talents alone say (the class's default tree with none spent): no stance, no group, no substitute tank.
+uint8 TalentRole(Player* player);
+// `follow` false: the movement mode the bot has is kept (ApplyKit keeps stay, guard and free; else follow).
+bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail, bool follow = true);
 
 // One role and/or spec write, the same one `.tb role` and `.tb spec` make. `roleSet` false leaves the stored role and the role map
 // alone (a spec-only change); `specTab` -2 leaves the forced spec tab alone, -1 clears it, 0..2 forces that tab. A tank role is
@@ -182,7 +185,7 @@ bool RoleHeldByFeature(Player* bot);
 // Issue #331: puts a role a run start set back, also when the bot is offline or has no engine. A bot in the world with an engine takes
 // the role now (SetBotRole: the stored role, the role map, the kit, `follow`), `how` = "engine"; without one the stored role and the role
 // map are written by guid and the kit follows at the bot's next engine tick (the BeforeEngineTick rule), `how` = "stored". No DB access.
-// World thread only.
+// The bot moves on as the player last told it (BotMgr::MovementOrderOf), or follows.
 bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how);
 
 // R6 (review item 1): the run's cancel. `CancelRunOrders` removes the orders the run's executor queued for this bot (OrderSpec::fromRun) and have not run yet

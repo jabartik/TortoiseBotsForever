@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring pins for the shared-spawn re-pull gate (TortoiseBots.Run.RepullSharedSpawns, off by default).
+"""Wiring pins for the shared-spawn re-pull gate (TortoiseBots.Run.RepullSharedSpawns, on by default since 1.0).
 
 The pure match and gate are tested in tools/test_forever_plan_match.cpp; this file pins the host helper's four binding
 sites, the gate reason, the start event on both start paths and the configuration key.
@@ -34,7 +34,7 @@ def function_body(source, signature):
 class KeyWiring(unittest.TestCase):
     def test_tuning_struct_loader_and_policy_default(self):
         tuning = text("runtime/DungeonRunTuning.h")
-        self.assertIn("bool repullSharedSpawns = false;", tuning)
+        self.assertIn("bool repullSharedSpawns = true; ", tuning)
         self.assertIn("a.repullSharedSpawns == b.repullSharedSpawns", tuning)
         loader = text("forever/src/host/run/TbRunTuning.cpp")
         self.assertIn(
@@ -42,18 +42,18 @@ class KeyWiring(unittest.TestCase):
             loader)
         policy = text("runtime/DungeonRunPolicy.h")
         self.assertIn(
-            'static_assert(RunTuning{}.repullSharedSpawns == false, "TortoiseBots.Run.RepullSharedSpawns default is off");',
+            'static_assert(RunTuning{}.repullSharedSpawns == true, "TortoiseBots.Run.RepullSharedSpawns default is on");',
             policy)
 
     def test_template_and_docs(self):
         conf = text("forever/conf/tortoisebots.conf.dist")
-        self.assertRegex(conf, r"(?m)^TortoiseBots\.Run\.RepullSharedSpawns = 0$")
-        block = conf[conf.index("#    TortoiseBots.Run.RepullSharedSpawns"):conf.index("TortoiseBots.Run.RepullSharedSpawns = 0")]
+        self.assertRegex(conf, r"(?m)^TortoiseBots\.Run\.RepullSharedSpawns = 1$")
+        block = conf[conf.index("#    TortoiseBots.Run.RepullSharedSpawns"):conf.index("TortoiseBots.Run.RepullSharedSpawns = 1")]
         self.assertIn(".reload config", block)
         self.assertIn("next tick", block)
         docs = text("docs/server/configuration.md")
-        self.assertRegex(docs, r"(?m)^\| `TortoiseBots\.Run\.RepullSharedSpawns` \| `0` \|")
-        self.assertIn('"RepullSharedSpawns": "0"', text("forever/tools/test_run_tuning_wiring.py"))
+        self.assertRegex(docs, r"(?m)^\| `TortoiseBots\.Run\.RepullSharedSpawns` \| `1` \|")
+        self.assertIn('"RepullSharedSpawns": "1"', text("forever/tools/test_run_tuning_wiring.py"))
 
 
 class HostBindingSites(unittest.TestCase):

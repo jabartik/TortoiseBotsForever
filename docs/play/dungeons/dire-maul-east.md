@@ -126,15 +126,16 @@ first pulls in the halls single-target, or expect the chase.
   first because they stand on the tank; the Hellcaller's Fireball and Rain of Fire hurt most.
 - **Two trash mobs flee at 15 percent health** (the Wildspawn Betrayer 11454 and the Wildspawn Hellcaller 11457).
   Nothing scripts a chase; finish a fleeing mob before the next pull.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, the shipped default). The run
+- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The run
   placed no automatic mark; every trash unit in this wing is a demon or an elemental, so no Polymorph lands anyway.
 - **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
   its proof value (`0`) changes nothing. The plan's own authored stand pulls are the only ones that happen.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
   without motion and pauses a partial route as `stall:partial`. The proof had none.
-- **The sight pull was on in the proof** (`AiPlayerbot.DungeonRunLosPull = 1`, shipped default `0`): when a pack's
+- **The sight pull was on in the proof** (`AiPlayerbot.DungeonRunLosPull = 1`, the default since 1.0): when a pack's
   ranged units stand and shoot, the party steps out of their sight and holds until they come in.
-- **The run's time cap was raised for the proof** (`AiPlayerbot.DungeonRunMaxMinutes = 300`, shipped default `180`).
+- **The proof set its own time cap** (`AiPlayerbot.DungeonRunMaxMinutes = 300`); the default is `720` since 1.0,
+  so there is nothing to raise.
   The run took about 111 minutes, so the default would also have fit.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends
@@ -150,11 +151,11 @@ first pulls in the halls single-target, or expect the chase.
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: the run places no automatic crowd-control mark. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | On, from its shipped default of `0`: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunLosPull` | `1` | On, from its shipped default of `0`: a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `300` | The run's own time cap, from its shipped default of `180`. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
+| `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `300` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the whole
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

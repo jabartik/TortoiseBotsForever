@@ -49,12 +49,12 @@ float SummonAngle(Player* origin)
 }
 
 // The two questions the beside-spot walk asks of the world: the floor under a ring point (Map's height search, the way
-// WorldObject::UpdateGroundPositionZ asks it) and the summoner's line of sight to that point, raised by the moving
-// character's collision height.
+// WorldObject::UpdateGroundPositionZ asks it) and the summoner's line of sight to that point. The core raises both ends to the
+// summoner's collision height itself: raised again here, the ray climbed 2 yd and every spot under a low ceiling was refused.
 class PlayerSpotProbe final : public SummonSpotProbe
 {
 public:
-    PlayerSpotProbe(Player* origin, Player* moved) : _origin(origin), _moved(moved) {}
+    explicit PlayerSpotProbe(Player* origin) : _origin(origin) {}
 
     float OriginX() const override { return _origin->GetPositionX(); }
     float OriginY() const override { return _origin->GetPositionY(); }
@@ -71,12 +71,11 @@ public:
 
     bool InLineOfSight(float x, float y, float z) const override
     {
-        return _origin->IsWithinLOS(x, y, z + _moved->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
+        return _origin->IsWithinLOS(x, y, z, LINEOFSIGHT_ALL_CHECKS);
     }
 
 private:
     Player* _origin;
-    Player* _moved;
 };
 
 void CountCancel(std::unordered_map<uint64, uint32>& cancels, ObjectGuid botGuid)
@@ -193,7 +192,7 @@ PlayerConvenience::SummonOutcome PlayerConvenience::Request(Player* requester, P
     if (IsBusy(bot->GetGUID()))
         return Refuse(outcome, "busy", "that bot is already being summoned");
 
-    PlayerSpotProbe probe(origin, bot);
+    PlayerSpotProbe probe(origin);
     float x = 0.0f, y = 0.0f, z = 0.0f;
     if (!SummonSpotBeside(probe, kSummonBesideYd, SummonAngle(origin), kMaxSummonGroundDrop, x, y, z))
         return Refuse(outcome, "no-spot", "there is no room to summon next to you");
@@ -331,6 +330,8 @@ void PlayerConvenience::UpdateSummons(uint32 diff)
         {
             // The player ordered stay/guard/hold after asking for the summon: the bot keeps holding, anchored where it landed.
             engine::AnchorBotAt(bot, state.destMap, state.destX, state.destY, state.destZ);
+            BotMgr::Instance().NoteMovementOrder(bot, "landed");
+            engine::HoldMovement(bot, BotMgr::Instance().MovementOrderOf(state.botGuid));     // an engine built since the landing follows
             sLog.outString("TortoiseBots: Summon finished for bot %s; follow restore skipped because a stay/guard/hold order came after it",
                 bot->GetName().c_str());
             it = m_summons.erase(it);
@@ -338,6 +339,7 @@ void PlayerConvenience::UpdateSummons(uint32 diff)
         }
 
         engine::FollowMaster(bot, master);
+        BotMgr::Instance().NoteMovementOrder(bot, "follow");    // also for a bot whose engine is off now
         sLog.outString("TortoiseBots: Summon finished for bot %s with follow restored to %s", bot->GetName().c_str(),
             master ? master->GetName().c_str() : "nobody (its master is gone)");
         it = m_summons.erase(it);

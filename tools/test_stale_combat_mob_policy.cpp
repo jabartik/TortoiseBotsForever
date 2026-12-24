@@ -35,6 +35,17 @@ int main()
     CHECK(StaleCombatMobRestoresReact(f));
     f.searchedAssistance = false; CHECK(!StaleCombatMobRestoresReact(f));   // passive by its own nature or script
     f.searchedAssistance = true; f.passive = false; CHECK(!StaleCombatMobRestoresReact(f));
+
+    // #1265, Blackmaw Hold step 297: the Unbound Spirit is passive by its script and never has a victim. Sent home, its
+    // event starts over every 13 s and never ends.
+    StaleCombatMobFacts s;
+    s.alive = true; s.inCombat = true; s.msWithoutVictim = 60000;
+    s.passive = true; s.scripted = true; s.partyNear = true;
+    CHECK(!StaleCombatMobCandidate(s) && !StaleCombatMobEvades(s));
+    s.searchedAssistance = true;  CHECK(StaleCombatMobEvades(s)); s.searchedAssistance = false; // a stranded fleer
+    s.scripted = false;           CHECK(StaleCombatMobEvades(s)); s.scripted = true;           // passive by nature
+    s.passive = false;            CHECK(StaleCombatMobEvades(s)); s.passive = true;            // scripted, but it fights
+    s.partyNear = false;          CHECK(StaleCombatMobEvades(s));                              // the party walked away
     std::printf("PASS: %d stale-combat-mob checks\n", checks);
     return 0;
 }

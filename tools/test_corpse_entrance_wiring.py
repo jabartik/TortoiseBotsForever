@@ -126,6 +126,25 @@ class CorpseEntranceWiringTest(unittest.TestCase):
         self.assertIn("bot->SpawnCorpseBones();", timeout)
         self.assertEqual(find.count("sObjectMgr->GetMapEntranceTrigger("), 1)  # once in this path; MapEntranceFallbackDoor (a6bcdb7f2) has its own call
 
+    def test_a_map_with_several_doors_and_none_recorded_asks_for_the_partys_wing(self):
+        fallback = func(ACTION, "uint32 ai::MapEntranceFallbackDoor(")
+        # a recorded entrance wins: the pick is only for an instance without one
+        self.assertLess(fallback.index("sObjectMgr->GetWorldSafeLoc(script->GetEntranceLocation()))"),
+                        fallback.index("SeveralDoors(map->GetId())"))
+        for part in ("TortoiseBots::run::PlanStartFor(", "g_arrivals.Find(", "UnrecordedDoorRef(", "FindEntranceTriggerByRules("):
+            self.assertIn(part, fallback)
+        ensure = func(MGR, "void BotMgr::EnsureEntrance(")
+        self.assertLess(ensure.index("ai::NoteDungeonArrival(me);"), ensure.index("IsCommandedHere("))
+        # both memos die with their map: the core gives a freed instance id to the next instance
+        self.assertIn("PerInstance<Trinity::unique_weak_ptr<Map>, DoorRef> g_arrivals;", ACTION)
+        self.assertIn("g_arrivals.Set(map->GetId(), bot->GetInstanceId(), map->GetWeakPtr(),", ACTION)
+        self.assertIn("PerInstance<Trinity::unique_weak_ptr<Map>, uint32> s_entryTriggers;", MGR)
+        self.assertIn("s_entryTriggers.Set(me->GetMapId(), instanceId, me->GetMap()->GetWeakPtr(), e.triggerId);", MGR)
+        self.assertNotIn("_entryTriggerByInstance", MGR)
+        # the recorded entry trigger is still written; only a guess on such a map is not
+        self.assertIn("if (!usedByEntry && ai::SeveralDoors(mapId))", ensure)
+        self.assertLess(ensure.index("usedByEntry = used->ID;"), ensure.index("ai::SeveralDoors(mapId)"))
+
     def test_the_release_answers_the_door_nearest_the_body(self):
         # The pick runs before the corpse is woken, because waking drops the corpse and its position.
         wake = func(RELEASE, "void WakeStaleCorpseBones()")

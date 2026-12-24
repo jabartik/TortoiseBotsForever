@@ -14,6 +14,10 @@
 namespace TortoiseBots {
 namespace DungeonRun {
 
+// TortoiseBots.Run.PatrolGateDirection (#1265): a patrol past the clearance yet this near beyond it may be turning back
+// toward the stand; it holds the pull until it is seen walking away (Scholomance step 48, Blackrock Depths step 480).
+constexpr float kPatrolGateApproachYd = 20.0f;
+
 // A crossing the run may make with no walkable way: a portal row with kPlanFlagPartyBring brings the bot party, but only
 // between a listed (map, from point, landing) pair. A third route is one line below; plan rows cannot add one.
 constexpr float kBringArriveYd = 3.0f; // a guarded bring has landed a member only this near the landing
@@ -57,6 +61,8 @@ constexpr float kLiveHostileMarginYd = 8.0f;
 // kFleeScanYd of the body, and the core caps a creature's aggro radius at 45 yd (Creature::GetAttackDistance), so a
 // pack within its reach plus kLiveHostileMarginYd of any point on that walk is read.
 constexpr float kCorpseScanYd = kFleeScanYd + 45.0f + kLiveHostileMarginYd;
+// The walk back to a dead player's body (PlayerRaiseTick, DoMove): the walked path at most this.
+constexpr float kPlayerRaiseWayYd = 120.0f;
 // The glue's scan around a rescue point for those hostiles: a pack's units stand a few tens of yards off it, and the
 // widest aggro reach stays inside this.
 constexpr float kRescueScanYd = 80.0f;

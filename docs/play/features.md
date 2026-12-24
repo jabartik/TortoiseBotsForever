@@ -114,7 +114,7 @@ These are the party orders both the `.tb order` command and the addon's `action`
 | Bots fight, interrupt, crowd-control and loot in an instance | Always | — | [Dungeons & raids](dungeons-and-raids.md) |
 | Party bots roll on group loot | Always | — | [Loot rules](dungeons-and-raids.md#loot) |
 | A commanded bot's body in a dungeon releases and returns after the backstop | Yes | `TortoiseBots.Slice.DeadBackstopSeconds = 180` | [Wipes](dungeons-and-raids.md#dead-bots) |
-| A bot far behind holds before a skipped pack | No | `AiPlayerbot.DungeonFollowHoldBeforePacks = 0` | [Following](dungeons-and-raids.md#following) |
+| A bot far behind holds before a skipped pack | No | `AiPlayerbot.DungeonFollowHoldBeforePacks = 0` | [Following](dungeons-and-raids.md#following-and-catching-up) |
 | Run leader walks a stored dungeon plan (a server-admin command) | Yes | `AiPlayerbot.DungeonSelfClear = 1` | [Run leader](dungeon-run-leader.md) |
 | Raid consumables: raid bots keep up their role's flask and elixirs, a food buff and a weapon stone or oil from their bags, or as a free cast; a levelling bot eats Well Fed food in the open world too | No | `TortoiseBots.RaidConsumables = 0` | [Configuration](../server/configuration.md) |
 | Boss rules in raids (rows ship for Naxxramas and Ahn'Qiraj) | Yes | `AiPlayerbot.DungeonTactics = 1` (some rule kinds have their own keys) | [Boss tactics](boss-tactics.md#raids) |
@@ -173,7 +173,7 @@ These are the party orders both the `.tb order` command and the addon's `action`
 | Pool bots learn two professions, First Aid and Cooking at level 5 | Yes | `TortoiseBots.AutoProfessions = 1` | [Professions](../world/living-world.md) |
 | Pool and free bots get the gathering and crafting tools they need | Yes | `TortoiseBots.AutoTools = 1` | [Professions](../world/living-world.md) |
 | Hunter bots get a starter pet and its control spells | Yes | `TortoiseBots.AutoHunterPet = 1` | [Hunter](../classes/hunter.md) |
-| Pool bots, free bots, hired companions and owned companion bots with a real-player master get level-fitting food and water, and dungeon-run party members when the run rests them | Yes | `TortoiseBots.AutoFood = 1` | [Living world](../world/living-world.md) |
+| Pool bots, free bots, hired companions and owned companion bots with a real-player master get level-fitting food and water, and dungeon-run party members when the run rests them; these rations cannot be sold or traded | Yes | `TortoiseBots.AutoFood = 1` | [Living world](../world/living-world.md) |
 | Bots learn the class-quest spells a player would earn (the class-line autotrain already teaches all but the family-0 rows such as the paladin's *Sense Undead*) | No | `TortoiseBots.ClassQuestSpells = 0` | [Class spells](../world/living-world.md#class-spells) |
 | Bots equip better gear they loot | Yes | `AiPlayerbot.AutoEquipUpgradeLoot = 1` | [Gear](../world/living-world.md#gear-evaluation--upgrades) |
 | Pool bots fill empty or badly outdated gear slots at level-up | No | `AiPlayerbot.PoolGearTopUpOnLevel = 0` | [Gear](../world/living-world.md#gear-evaluation--upgrades) |

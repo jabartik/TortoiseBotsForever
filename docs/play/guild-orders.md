@@ -19,7 +19,7 @@ In your own guild you can send a bot to fetch items for real: it crafts or gathe
 
 Before you start:
 
-- A bot of yours in the guild. Invite a pool bot like any player (`/ginvite <name>`); it accepts when it may (see [Guild bots](getting-started.md#guild-bots)).
+- A bot of yours in the guild. Invite a pool bot like any player (`/ginvite <name>`); it accepts when it may (see [Guild bots](commands/roster-and-hiring.md#guild-bots)).
 - Your guild rank must be allowed to edit officer notes.
 - For bank delivery, an unlocked guild bank. A guild whose master is a bot opens tab 1 itself; in a player-owned guild the bots' rank is opened on every tab you unlock. Without an unlocked bank, finished items go by mail. See [Guild bank access](#guild-bank-access).
 

@@ -19,6 +19,7 @@ class WorldPacket;
 
 namespace TortoiseBots
 {
+struct MovementOrder;           // host/MovementOrderPure.h
 namespace engine
 {
 // Opaque: holds the PlayerbotAI of one bot.
@@ -224,6 +225,10 @@ bool HasActiveTravelTarget(Player* bot);
 
 // True while `.tb travel` holds a pinned travel destination on `bot`.
 bool HasPinnedTravelTarget(Player* bot);
+
+// Puts the bot's engine on the player's movement order. None: left as it is; `follow` only takes a stay or guard off. No-op without a brain.
+constexpr float kGuardReturnYd = 60.0f;
+void HoldMovement(Player* bot, MovementOrder const& order);
 
 struct TbTravelOutcome
 {

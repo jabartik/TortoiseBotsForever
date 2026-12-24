@@ -571,6 +571,18 @@ void TestTheGearModeRowGoesAndItsUnansweredProbeDeletesNothing()
     CHECK(CharacterDatabase.moduleGearModeGuids.empty());
 }
 
+// A claims table without some columns: they are named. No table and a whole table name none.
+void TestAClaimsTableWithoutAColumnIsNamed()
+{
+    Reset();
+    CHECK(TortoiseBots::claim::MissingClaimColumns().empty());
+    CharacterDatabase.extraTables["tortoise_bots_claimed"] = { "bot_guid", "guild_id" };
+    CHECK(TortoiseBots::claim::MissingClaimColumns() == "owner_account_id, owner_player_guid");
+    CharacterDatabase.extraTables["tortoise_bots_claimed"] = kClaimColumns;
+    TbCharStore::ForgetColumnCounts();
+    CHECK(TortoiseBots::claim::MissingClaimColumns().empty());
+}
+
 // A bot released from its guild while the claims could not be read stays released once they are read.
 void TestAReleaseWhileTheClaimsAreUnknownStaysReleased()
 {
@@ -1154,6 +1166,7 @@ int main()
     TestNoClaimsAtAllStillResets();
     TestTheGearModeRowGoesAndItsUnansweredProbeDeletesNothing();
     TestAReleaseWhileTheClaimsAreUnknownStaysReleased();
+    TestAClaimsTableWithoutAColumnIsNamed();
 
     if (g_fail)
     {

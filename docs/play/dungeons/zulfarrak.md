@@ -16,8 +16,8 @@ order: 6
 reference_order: 30
 level: 48
 proof: full run
-proof_date: 2026-12-10
-proof_note: "Gahz'rilla waived"
+proof_date: 2026-12-23
+proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 1 death, Gahz'rilla waived"
 players_blurb: "The proven route, seven bosses, the pyramid event and the level-48 proof's limits."
 guide_blurb: "the ten areas, seven bosses and the pyramid event, proven at level 48"
 ---
@@ -34,11 +34,20 @@ altar) the party waits at a fixed spot and pulls the pack to it, so it no longer
 was tried twice on its own, with no death at those two pulls, and one creature of a later pack came along every time. A
 group of four creatures north of the altar, which belonged to no pull, now has a pull of its own from a spot up the
 slope; that was tried twice on its own without a death. A full rest was added before the Hydromancer's step, where a
-later full run lost its tank and healer to a second pack; this rest has not been played. There is no finished full run
-of the 292-step plan.
+later full run lost its tank and healer to a second pack.
 
-- **Recommended level:** 48 (44-50 range). The proof ran a level-48 party.
-- **Party:** one tank, one healer and three damage dealers, all host bots.
+Played on ForeverCore 0.1.44 (2026-12-23, level 48): a full run of all 292 steps in 88 minutes, 0 wipes, 0 pauses,
+0 helps and one death, the tank at step 265 in the pyramid event.
+
+- **Recommended level:** 48 (44-50 range). The proof runs were at level 48.
+- **Party:** one tank, one healer and three damage dealers, all host bots. The run on 0.1.44 had a warrior tank, a
+  priest, a mage, a rogue and a hunter.
+- **Time:** about an hour and a half (88 minutes).
+- **Potions:** the run hands them out itself. The priest, the mage and the hunter drank about 25 mana potions each;
+  one healing potion was used.
+- **Settings:** nothing to switch on; the run's settings are the defaults.
+- **Watch:** the healer's mana in the pyramid event, where the one death happened with the priest dry; and Weegli:
+  from the cage to the open End Door takes about six minutes, the fight included.
 - **Plan:** `zulfarrak` (18 legs, 292 steps, 91 pulls).
 
 ## Before you start
@@ -109,7 +118,8 @@ The event is the one part a player must not improvise:
 On core 0.1.43 the fight of run step 81 drew twelve creatures one after another and wiped the party. It is now four small
 pulls, each from a stand: both patrols first, the lone Shadowhunter, pull group 4 with its Witch Doctor first, then pull
 group 5 with its patrol. Every later step number is one higher. Steps 74 until 94 were played 4 times of 4 at level 48:
-0 deaths, 0 wipes, 0 pauses. This is a segment proof; no full run has been played with these rows.
+0 deaths, 0 wipes, 0 pauses. The full run on core 0.1.44 played these pulls. It also played rows that keep steps 118 and 120-127 away from the
+pool's edge, where an earlier try of that day had paused.
 
 ## Known limits
 
@@ -118,8 +128,7 @@ group 5 with its patrol. Every later step number is one higher. Steps 74 until 9
 - **The tactic rows name three bosses.** Antu'sul carries two interrupts and a kill-first, Sezz'ziz two
   interrupts, Ukorz a stay-behind; Gahz'rilla's two interrupt rows never fire because he is not summoned. Theka and
   Velratha have stand seats. Zum'rah, the Executioner and the crew are class-AI fights.
-- **Automatic crowd control was off in both proof runs** (`AiPlayerbot.DungeonRunAutoCc = 0`). The run placed no automatic
-  mark.
+- **Automatic crowd control is off in a five-man run** (the default now). The run places no automatic mark.
 - **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` is forced off, so its
   proof value (`0`) changes nothing.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk that is
@@ -132,16 +141,19 @@ group 5 with its patrol. Every later step number is one higher. Steps 74 until 9
 - **A boss that is out of reach is waived, not killed.** `.tb run status <leader>` names a waived boss; do not read
   the end note as a kill.
 - **If the run pauses,** read `.tb run status <leader>` for the step, fix the situation, or move past the step with
-  `.tb run skip <leader>`. A pause is not a wipe: neither full run had a wipe.
+  `.tb run skip <leader>`. A pause is not a wipe: no full run had a wipe.
 
 ## The proof runs
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
+| Full run, 2026-12-23, ForeverCore 0.1.44 | level 48 | 292 of 292 steps in 88 minutes, 0 wipes, 0 pauses, 0 helps, one death (the tank at step 265). Gahz'rilla not fought. |
 | Full run, 2026-12-10 | level 48 | Plan done end to end: 287 of 287 steps, 0 wipes, 0 helps, 0 pauses, no ASSERT; one lead death at step 81, revived by the priest. |
 | Earlier full run, 2026-12-09 | level 48 | 287 of 287 steps: 0 wipes, 0 deaths, 1 pause and 1 help (the Executioner's Key loot check), 4850 seconds (about 81 minutes). |
 
 ## The keys the proof used
+
+The table is of the 2026-12-10 run. Nothing needs to be set today: these are the defaults, or are not read.
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
@@ -149,5 +161,5 @@ group 5 with its patrol. Every later step number is one higher. Steps 74 until 9
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Forced off by this build; the stand-before-pull search is not ported. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the whole
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

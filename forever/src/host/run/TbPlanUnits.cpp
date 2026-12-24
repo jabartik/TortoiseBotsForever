@@ -12,6 +12,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "ObjectMgr.h"
+#include "Pools/PoolMgr.h"
 
 #include "host/TbSqlNames.h"
 #include <algorithm>
@@ -325,7 +326,9 @@ bool SpawnAliveOnMap(Map const* map, uint32 spawnId)
                 return true;
         return false;
     }
-    return !(map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime());
+    bool const pooled = sPoolMgr->IsPartOfAPool<Creature>(spawnId) != 0;
+    return UnloadedSpawnAlive(map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime(), pooled,
+        pooled && map->GetPoolData().IsSpawnedObject<Creature>(spawnId));
 }
 
 std::shared_ptr<PlanCheck const> CheckPlanOnMap(std::string const& planName, Map const* map, bool refresh)

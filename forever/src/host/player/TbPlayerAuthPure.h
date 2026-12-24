@@ -216,6 +216,15 @@ inline char const* CodeOf(Verdict verdict)
     return "";
 }
 
+// What a refused order says. A run's refusal names what works instead: the run walks the bot until it is paused or stopped.
+inline std::string OrderRefusalText(Verdict verdict, std::string const& bot)
+{
+    if (verdict != Verdict::InRun)
+        return "you may not order that bot";
+    return bot + " is in a running dungeon run, which walks it: .bot run pause first (then order it, .bot run resume goes on), or "
+        ".bot run stop. A player-led run pulls nothing while you keep walking or stand away from the packs.";
+}
+
 // D-1: the entry claims the command text only when its first word is `bot`, case-insensitively, followed by the end or a space.
 // `rest` is the text after that word (leading blanks dropped, the tail as typed).
 inline bool ClaimsCommand(std::string_view text, std::string_view& rest)
@@ -272,6 +281,46 @@ inline bool MayLoginOwned(std::uint32_t callerAccount, std::uint32_t characterAc
         return false;
     }
     return true;
+}
+
+// A bot that fights alone, far from its owner (live 12-23: a priest fought one low enemy for over four minutes and `.bot summon`
+// kept answering in-combat). Never a way out of a real fight: only the owner or hirer, out of combat himself, with nobody else
+// of the party or raid fighting, never from a boss or a player, and only on a second ask a minute after the first.
+constexpr float kLoneFightFarYd = 100.0f;
+constexpr std::uint64_t kLoneFightWaitMs = 60000;
+constexpr std::uint64_t kLoneFightForgetMs = 300000;
+
+struct LoneFight
+{
+    bool ownRights = false;
+    bool callerInCombat = false;
+    bool botInCombat = false;
+    bool otherInCombat = false;   // any other member of the caller's or the bot's group
+    bool farOff = false;          // another map, or more than kLoneFightFarYd away
+    bool bossOrPlayer = false;    // the bot's fight is with a boss or a player
+};
+
+enum class LoneFightVerdict : std::uint8_t { No, Wait, Come };
+
+// `sinceMs` is the caller's stamp for this bot, 0 = none.
+inline LoneFightVerdict DecideLoneFight(LoneFight const& f, std::uint64_t nowMs, std::uint64_t& sinceMs, std::uint32_t& leftS)
+{
+    leftS = 0;
+    if (!f.ownRights || f.callerInCombat || !f.botInCombat || f.otherInCombat || !f.farOff || f.bossOrPlayer)
+    {
+        sinceMs = 0;
+        return LoneFightVerdict::No;
+    }
+    if (!sinceMs || nowMs - sinceMs > kLoneFightForgetMs)
+        sinceMs = nowMs;
+    std::uint64_t const waited = nowMs - sinceMs;
+    if (waited >= kLoneFightWaitMs)
+    {
+        sinceMs = 0;   // used up: the next lone fight waits its own minute
+        return LoneFightVerdict::Come;
+    }
+    leftS = static_cast<std::uint32_t>((kLoneFightWaitMs - waited + 999) / 1000);
+    return LoneFightVerdict::Wait;
 }
 
 // D-8: whether the summon cooldown still holds. GMs are exempt, 0 seconds means no cooldown, and a stamp of 0 is "never summoned".

@@ -77,6 +77,36 @@ class SneakWiring(unittest.TestCase):
         for part in ('InterruptSpell(', 'UnSummon()', 'IsCompanion(', 'TC_LOG_INFO'):
             self.assertIn(part, send)
 
+    def test_a_stealthed_or_prowling_bot_leaves_it_before_the_walk(self):
+        # its stealth filter drops the walk order, and a stealthed walk is too slow for the potion
+        sneak = read('TbRunSneak.cpp')
+        away = function(sneak, 'Answer PetsAway(')
+        self.assertLess(away.index('Quiet(ai, '), away.index('LeaveStealth(bot, ai)'))
+        self.assertLess(away.index('LeaveStealth(bot, ai)'), away.index('SendAway('))
+        leave = function(sneak, 'void LeaveStealth(')
+        self.assertIn('RemoveAurasByType(SPELL_AURA_MOD_STEALTH)', leave)
+        for state in ('BOT_STATE_COMBAT', 'BOT_STATE_NON_COMBAT'):
+            self.assertIn('ChangeStrategy("-stealthed", BotState::%s)' % state, leave)
+
+    def test_nobody_drinks_while_one_cannot(self):
+        # #1265 Stratholme 185: the hunter's use was refused after the other four drank, 301 s of cooldown each
+        sneak = read('TbRunSneak.cpp')
+        busy = function(sneak, 'char const* BusyWhy(')
+        for check in ('IsNonMeleeSpellCast(false, false, true)', 'UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING',
+                      'IsCharmed()', 'HasGlobalCooldown(info)'):
+            self.assertIn(check, busy)
+        drink = function(sneak, 'Answer Drink(')
+        self.assertLess(drink.index('BusyWhy(bot, spellId)'), drink.index('CastItemSpell'))
+        self.assertIn('Refused("busy", NameOf(bot)', drink)
+
+    def test_a_busy_member_is_asked_again_before_the_pause(self):
+        policy = (ROOT / 'runtime/DungeonRunPolicy.h').read_text()
+        at = policy.index('answer.compare(0, 5, "busy:") == 0')
+        handled = policy[at - 120:at + 400]
+        self.assertIn('r.sneakState.phaseMs < sneak::kBusyCapMs', handled)
+        self.assertIn('r.sneakState.drinkSent = r.sneakState.resent = false;', handled)
+        self.assertLess(at, policy.index('Pause(r, "sneak: the host refused'))
+
     def test_the_look_counts_what_is_out_or_being_summoned(self):
         sneak = read('TbRunSneak.cpp')
         count = function(sneak, 'uint32 SummonsOut(')
@@ -143,8 +173,28 @@ class SneakWiring(unittest.TestCase):
 
     def test_a_second_round_leaves_the_invisible_alone(self):
         drink = function(read('TbRunSneak.cpp'), 'Answer Drink(')
-        self.assertIn('NeedsDrink(AuraLeftMs(bot, spellId), CooldownLeftMs(bot, spellId))', drink)
+        self.assertIn('NeedsDrink(AuraLeftMs(bot, spellId), CooldownLeftMs(bot, spellId, itemEntry))', drink)
         self.assertLess(drink.index('NeedsDrink('), drink.index('"cooldown"'))
+
+    def test_a_refused_use_is_logged_with_the_cores_own_reason(self):
+        sneak = read('TbRunSneak.cpp')
+        drink = function(sneak, 'Answer Drink(')
+        self.assertLess(drink.index('ai->ClearLastCastCheckFail();'), drink.index('CastItemSpell('))
+        self.assertLess(drink.index('CastItemSpell('), drink.index('NoteRefusedUse('))
+        self.assertLess(drink.index('NoteRefusedUse('), drink.index('"cooldown", NameOf(bot) + "\'s item " + std::to_string(itemEntry) + " went'))
+        note = function(sneak, 'void NoteRefusedUse(')
+        self.assertIn('if (lent.refusalLogged)', note)      # once per member and row
+        for part in ('GetLastCastCheckFail()', 'EnumUtils::ToString(result).Constant', 'bot->GetName()', 'itemEntry', 'int32(result)'):
+            self.assertIn(part, note)
+
+    def test_the_cooldown_read_counts_the_items_category(self):
+        # #1265 Scholomance 171: a mana potion shares the invisibility potion's category, which the spell alone does not carry.
+        sneak = read('TbRunSneak.cpp')
+        left = function(sneak, 'uint32 CooldownLeftMs(')
+        self.assertIn('HasCooldown(info, itemEntry)', left)
+        self.assertIn('GetCooldownDurations(info, itemEntry, nullptr, &category, nullptr)', left)
+        self.assertIn('GetRemainingCategoryCooldown(category)', left)
+        self.assertNotIn('CooldownLeftMs(bot, spellId)', sneak)
 
     def test_drink_and_walk_leave_the_bots_at_the_end_alone(self):
         body = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')

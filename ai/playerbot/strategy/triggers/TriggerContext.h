@@ -60,6 +60,7 @@ namespace ai
             creators["return"] = [](PlayerbotAI* ai) { return new ReturnTrigger(ai); };
             creators["sit"] = [](PlayerbotAI* ai) { return new SitTrigger(ai); };
             creators["return to stay position"] = [](PlayerbotAI* ai) { return new ReturnToStayPositionTrigger(ai); };
+            creators["run recall"] = [](PlayerbotAI* ai) { return new RunRecallTrigger(ai); };
             creators["return to pull position"] = [](PlayerbotAI* ai) { return new ReturnToPullPositionTrigger(ai); };
             creators["collision"] = [](PlayerbotAI* ai) { return new CollisionTrigger(ai); };
 
@@ -205,6 +206,7 @@ namespace ai
             creators["formation station"] = [](PlayerbotAI* ai) { return new FormationStationTrigger(ai); };
             creators["master target active"] = [](PlayerbotAI* ai) { return new MasterTargetActiveTrigger(ai); };
             creators["stop follow"] = [](PlayerbotAI* ai) { return new StopFollowTrigger(ai); };
+            creators["exit follow"] = [](PlayerbotAI* ai) { return new ExitFollowTrigger(ai); };
 
             // Register freefollow triggers
             creators["wander far"] = [](PlayerbotAI* ai) { return new WanderFarTrigger(ai); };

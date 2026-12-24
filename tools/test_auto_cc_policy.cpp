@@ -406,6 +406,18 @@ int main()
     CHECK(!SpellUsableForAutoCcOnCreature(Spell::None, CreatureBeast, true));
     CHECK(!SpellUsableForAutoCcOnCreature(Spell::Hibernate, CreatureBeast, true, SpellPermissionKind(Spell::Hibernate)));
 
+    // AiPlayerbot.DungeonRunAutoCc without a config line (value on): off only in a five-man dungeon run (1.0).
+    CHECK(!AutoCcKeyOn(true, false, true, false));   // five-man run
+    CHECK(AutoCcKeyOn(true, false, true, true));     // raid run: as before
+    CHECK(AutoCcKeyOn(true, false, false, true));    // raid
+    CHECK(AutoCcKeyOn(true, false, false, false));   // battleground, a player's party, bot-only groups outside runs
+    // A config line rules everywhere.
+    for (bool run : {false, true})
+        for (bool raid : {false, true})
+        {
+            CHECK(!AutoCcKeyOn(false, true, run, raid));
+            CHECK(AutoCcKeyOn(true, true, run, raid));
+        }
     std::cout << "RESULT: PASS\n";
     return 0;
 }

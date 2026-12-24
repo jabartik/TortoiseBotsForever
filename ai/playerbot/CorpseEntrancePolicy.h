@@ -42,6 +42,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <utility>
 #include <vector>
 
 namespace ai
@@ -265,4 +267,27 @@ namespace ai
         }
         return best;
     }
+
+    // #1265: the door of an instance with none recorded (a teleported or summoned party, a login inside, a restart) is the
+    // one nearest the start of the running plan, else where the party first stood there, else the bot.
+    struct DoorRef { bool known = false; float x = 0.0f, y = 0.0f, z = 0.0f; };
+    inline DoorRef UnrecordedDoorRef(DoorRef const& planStart, DoorRef const& arrived, DoorRef const& self)
+    {
+        return planStart.known ? planStart : arrived.known ? arrived : self;
+    }
+    // The core gives a destroyed instance's id to the next one, so what is kept per (map, instance) carries that map's weak
+    // pointer (Weak: anything with expired()) and is gone with it.
+    template <class Weak, class Value>
+    struct PerInstance
+    {
+        std::map<std::pair<std::uint32_t, std::uint32_t>, std::pair<Weak, Value>> entries;
+        Value const* Find(std::uint32_t map, std::uint32_t instance) const
+        {
+            auto const it = entries.find({ map, instance });
+            return it != entries.end() && !it->second.first.expired() ? &it->second.second : nullptr;
+        }
+        void Set(std::uint32_t map, std::uint32_t instance, Weak const& born, Value const& value) { entries[{ map, instance }] = { born, value }; }
+    };
+    // Dire Maul, Scarlet Monastery, Stratholme, Maraudon, Blackrock Spire: no guessed entrance is written for these.
+    inline bool SeveralDoors(std::uint32_t map) { return map == 429 || map == 189 || map == 329 || map == 349 || map == 229; }
 }

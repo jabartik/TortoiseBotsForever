@@ -1399,7 +1399,9 @@ void LiftRunHoldInFight(Player* bot, PlayerbotAI* ai)
     run::RunRec* runRec = anyInCombat ? RunOf(bot) : nullptr;
     bool const isRunLead = runRec && runRec->leader == bot->GetGUID();
     // A stopped or finished record stays for status and events; it owns no new out-of-fight lead engagement.
-    bool const runLive = runRec && !run::Ended(*runRec) && !runRec->stopped && runRec->run.state != DungeonRun::State::Done;
+    // A run in its end-fight still counts: its held tank goes for the party's attackers and gets no `follow`.
+    bool const runLive = runRec && run::RunHoldRunLive(run::Ended(*runRec), runRec->stopped,
+        runRec->run.state == DungeonRun::State::Done, runRec->endFight);
     bool const leadOutOfFight = !leadInCombat && isRunLead && runLive;
     bool const mobOnPartyMember = leadInCombat ? MobsOnPartyMember(bot, ai) : leadOutOfFight && MobsOnPartyMemberOf(bot);
     // #858: a fight the party lets go (units it cannot attack only) is no reason to move the held bot; it holds until the flags drop.
@@ -1566,7 +1568,8 @@ void RetryLiftedLeadEngagement(Player* bot, PlayerbotAI* ai)
     bool const leadIdle = !bot->GetVictim();
     bool const takenOver = ai->HasActiveMovementStrategy() || epoch != ai->MovementEpoch();
     run::RunRec* const runRec = (leadOutOfFight && anyInCombat) ? RunOf(bot) : nullptr;
-    bool const runLive = runRec && !run::Ended(*runRec) && !runRec->stopped && runRec->run.state != DungeonRun::State::Done &&
+    bool const runLive = runRec && run::RunHoldRunLive(run::Ended(*runRec), runRec->stopped,
+            runRec->run.state == DungeonRun::State::Done, runRec->endFight) &&
         runRec->leader == bot->GetGUID() &&
         run::RunLeadEngageLiftMatches(engageRunId, runRec->runId, engageStep, runRec->run.step);
     bool const retreatOn = runRec && runRec->run.retreatOn;
@@ -2536,7 +2539,15 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
     if (sightOwned)
         sightSerial = sightHeld->second.losSerial;
     bool const holdOrder = o.verb == "stay" || o.verb == "come" || o.verb == "move-direct";
-    if (!holdOrder && !sightOwned)
+    // #1265: the run's own rest, hold and release leave its stay standing, so the mark stays too: without it the end takes the stay for the player's.
+    bool const keepsRunStay = o.fromRun && (o.verb == "rest" || o.verb == "hold" || o.verb == "release") && ai->RunHoldActive();
+    // Any other order's claim ends here too; one that turns out to edit no movement mode gets the mark back below.
+    bool const runStay = !holdOrder && ai->RunHoldActive();
+    uint32 const movement = ai->MovementEpoch();
+    MovementOrder const told = BotMgr::Instance().MovementOrderOf(bot->GetGUID());
+    auto const onHold = [&] { return told.Holds() && !ai->RunHoldActive() && ai->HasStrategy(told.word, BotState::BOT_STATE_NON_COMBAT); };
+    bool const heldBefore = onHold();
+    if (!holdOrder && !sightOwned && !keepsRunStay)
     {
         ai->SetRunHoldActive(false);
         RunHolds().erase(bot->GetGUID());
@@ -2548,6 +2559,10 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         [&] { bot->SetStandState(UNIT_STAND_STATE_STAND); },
         [&] { ai->ClearActionClock(); },
         [&](uint32 sleepMs) { ai->SetActionDuration(sleepMs); });
+    // keepsRunStay: the run's `hold` adds `+passive`, which names a movement mode and drops the mark.
+    if (keepsRunStay || run::stoppolicy::RunStayStays(runStay, ai->MovementEpoch() != movement,
+            ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT)))
+        ai->SetRunHoldActive(true);
     // A hold order installed its own hold (or refreshed this one): the record is its own now, never a stale sight claim. Any other order that took
     // the movement (its stay is gone, a mode the hold had taken came back, or the flag changed hands) ends the hold here, before a later pull end
     // could give the hold's follow back over the order. An unrelated order leaves both the stay and the record with the pull.
@@ -2562,6 +2577,11 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         if (!untouched)
             ReleaseSightHold(bot, ai, DungeonRun::SightHoldExit::NewerMovementOrder);
     }
+    if (GoesBackToHold(o.fromRun, heldBefore, onHold(), result.compare(0, 5, "fail:") == 0))
+        engine::HoldMovement(bot, told);
+    if (PlayersMovementOrder(o.fromRun, o.placed || o.disengage || o.placeMaintenance, result))
+        BotMgr::Instance().NoteMovementOrder(bot, o.verb != "nc" ? o.verb : EditedMovement(o.arg,
+            [ai](std::string const& name) { return ai->HasStrategy(name, BotState::BOT_STATE_NON_COMBAT); }));
     return result;
 }
 
@@ -2774,6 +2794,8 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     // dmn-r10: the guarded support route is the spline the guard read; a spline that took its place (a generator's re-path, a later move) is
     // read by the same guard before it walks on, and a pet on a unit the leash holds it from is recalled.
     ai::StandLeashRouteSupervise(ai, bot);
+    // A ranged bot stops where it first sees its target in reach (not a dungeon run's member).
+    ai::RangedReachWalkSupervise(ai, bot);
     // TortoiseBots.Run.TetherIdleGuard: the tether's guarded walk is read on the spline it runs now (a patrol that moved onto it, a
     // core re-path after a root or speed change), before this tick's walk decisions.
     ai::FightTetherIdleGuardSupervise(ai, bot);
@@ -2803,7 +2825,8 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
             // allow. The hold is the run's alone while it is active: an ended run's record (RunOf's fallback) or a paused one
             // keeps its last copy, and a body released by hand afterwards is nobody's to veto.
             run::RunRec* const heldRec = RunOf(bot);
-            bool const held = heldRec && heldRec->run.state == DungeonRun::State::Running &&
+            bool const held = heldRec && BotMgr::Instance().IsBot(offerer->GetGUID()) && // #1265: a player's raise is taken
+                heldRec->run.state == DungeonRun::State::Running &&
                 std::find(heldRec->rezBodyHeld.begin(), heldRec->rezBodyHeld.end(), bot->GetName()) != heldRec->rezBodyHeld.end();
             if (held)
             {
@@ -2975,6 +2998,15 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         if (!staleSightMove && !staleHoldWalk && !staleRetreat && !staleStandReturn && order.verb != "ride")
             tbhost::ride::CancelOrderErrand(bot);
         std::string result = staleSightMove || staleRetreat || staleStandReturn ? "ok" : staleHoldWalk ? "fail:cancelled" : expired ? "fail:expired" : Run(bot, ai, order);
+        // A body-pull walk cancelled while a fight had lifted its hold: its replay runs nothing and the lift took the stay, so
+        // the tank is held where it stands, as a hold of the run (its next order or its end takes it).
+        if (staleStandReturn && order.fromRun && order.verb == "come" && !ai->HasActiveMovementStrategy())
+        {
+            WriteStay(ai, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetMapId());
+            ai->SetMovementStrategy("stay");
+            ai->SetRunHoldActive(true);
+            RememberLeadStand(bot);
+        }
         auto const afterRun = Recs().find(guid);
         BotRec* const live = afterRun == Recs().end() ? nullptr : &afterRun->second;
         if (live && (result == "ok" || result.compare(0, 7, "pending") == 0))
@@ -3603,6 +3635,16 @@ uint8 BotNaturalRoles(Player* bot)
     return bot ? uint8(AiFactory::GetPlayerRoles(bot)) : uint8(0);
 }
 
+uint8 TalentRole(Player* player)
+{
+    if (!player)
+        return 0;
+    std::map<uint32, int32> const tabs = AiFactory::GetPlayerSpecTabs(player);
+    unsigned const classId = unsigned(player->GetClass());
+    return TortoiseBots::slice::spec::DefaultSpecRole(classId, player->GetLevel(),
+        TortoiseBots::slice::spec::PickSpecTab(classId, player->GetLevel(), -1, tabs.at(0), tabs.at(1), tabs.at(2)));
+}
+
 bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std::string& code, std::string& detail)
 {
     engineNow = false;
@@ -3729,7 +3771,7 @@ bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std
     return true;
 }
 
-bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail)
+bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail, bool follow)
 {
     PlayerbotAI* ai = bot ? AiOf(bot) : nullptr;
     if (!ai || !ai->GetAiObjectContext())
@@ -3747,7 +3789,8 @@ bool SetBotRole(Player* bot, uint8 role, std::string& code, std::string& detail)
     if (!ApplyRoleSpec(bot, write, engineNow, code, detail))
         return false;
     // A bot taken out of free play keeps the free movement strategy through ApplyKit; a fill bot follows the player it was grouped with.
-    ai->SetMovementStrategy("follow");
+    if (follow)
+        ai->SetMovementStrategy("follow");
     return true;
 }
 
@@ -3762,7 +3805,13 @@ bool RestoreBotRole(ObjectGuid guid, uint8 role, std::string& how)
     if (ai && ai->GetAiObjectContext())
     {
         std::string code, detail;
-        bool const done = SetBotRole(bot, role, code, detail);
+        bool const done = SetBotRole(bot, role, code, detail, false);
+        // The kit rebuild writes the movement anew: the player's word goes on it, and without one no hold is left over.
+        MovementOrder back = BotMgr::Instance().MovementOrderOf(guid);
+        if (back.word.empty())
+            back.word = "follow";
+        if (done)
+            engine::HoldMovement(bot, back);
         if (done)
             how = "engine";
         else

@@ -27,6 +27,11 @@ class SummonPointWiringTest(unittest.TestCase):
         self.assertIn("ground <= INVALID_HEIGHT", SERVICE)
         self.assertIn("IsWithinLOS(", SERVICE)
 
+    def test_the_sight_check_is_not_raised_twice(self):
+        # Player::IsWithinLOS adds the collision height to the target itself (live 12-23: no-spot at most places of an entrance).
+        self.assertIn("return _origin->IsWithinLOS(x, y, z, LINEOFSIGHT_ALL_CHECKS);", SERVICE)
+        self.assertNotIn("GetCollisionHeight()", SERVICE)
+
     def test_ground_position_z_helper_is_not_the_walk(self):
         self.assertNotIn("UpdateGroundPositionZ(", SERVICE)
         self.assertIn("groundFound && std::fabs(groundZ - originZ) <= maxDrop && inLos", POINT)

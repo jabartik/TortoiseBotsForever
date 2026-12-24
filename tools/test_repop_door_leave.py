@@ -166,7 +166,7 @@ class RepopDoorMembershipTest(unittest.TestCase):
         action = (ROOT / "ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp").read_text()
         mgr = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
         scripts = (ROOT / "forever/src/TbScripts.cpp").read_text()
-        store = action[action.index("static std::mutex g_repopDoorMutex;"):action.index("uint32 ai::MapEntranceFallbackDoor(")]
+        store = action[action.index("static std::mutex g_repopDoorMutex;"):action.index("// #1265: where the first managed bot stood")]
         watch = func(mgr, "void BotMgr::RepopDoorWatch(")
         disband = func(scripts, "void OnDisband(Group* group) override").replace(" override", "", 1)
         source = DOUBLES + store + watch + "\n" + disband + STORY

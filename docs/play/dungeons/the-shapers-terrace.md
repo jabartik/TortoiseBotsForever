@@ -138,7 +138,7 @@ run has been played with these rows.
 - **The segment proof is partial.** It covered steps 94-100 on the committed plan; the 262027 packs were engaged during
   the step-96 approach, so the step-98 pull found them dead instead of walking a pull.
 - **The run is long.** The full run's last segment alone took 5487 s; `AiPlayerbot.DungeonRunMaxMinutes` was raised to
-  290 for the proof (shipped default 180).
+  290 for the proof; the default is 720 since 1.0, so there is nothing to raise.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out, `.tb run replan <leader> from step <n>`
   restarts the walk at a step after a plan change, and `.tb run stop <leader>` ends the run.
@@ -154,11 +154,11 @@ run has been played with these rows.
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, the shipped default: no automatic crowd-control mark. |
+| `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | On, from its shipped default of `0`: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `290` | The run's time cap, raised from the shipped `180`. |
+| `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `290` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
 | `TortoiseBots.Run.StandPullShotLosAhead` | `1` | On, set in the proof's `tortoisebots.conf`: a stand pull of a walker shoots only when sight holds a moment ahead. This key is read by the live build the proof ran, which is newer than this tree. |
 
-The other run settings stayed at their shipped defaults. See the [run leader](../dungeon-run-leader.md) for the whole
+The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

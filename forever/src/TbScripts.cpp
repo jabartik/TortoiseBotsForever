@@ -35,6 +35,7 @@
 #include "host/TbPet.h"
 #include "host/player/TbTbPlayerCmd.h"
 #include "host/TbPetHelpers.h"
+#include "host/TbHostPortalLandings.h"
 #include "host/TbHostTravelPurposes.h"
 #include "host/TbHostRelocate.h"
 #include "host/TbHostTaxi.h"
@@ -93,6 +94,8 @@
 #endif
 #endif
 #include "host/TbLootBoost.h"
+#include "host/TbPartyCopy.h"
+#include "host/TbOwnedReturn.h"
 #include "host/gear/TbGearMode.h"
 #include "host/TbBossPlanStore.h"
 #include "host/TbCoreHireBrokers.h"
@@ -561,6 +564,9 @@ public:
                 // on a reload. Only with the gather index on.
                 if (TortoiseBots::engine::ConfigReady())
                     tbhost::travel::FillGatherSpawnAreasAtBoot();
+                // Where each exit portal lands, read now: the first read of a destination map can take seconds.
+                if (TortoiseBots::engine::ConfigReady())
+                    tbhost::portals::ReadLandingsAtBoot();
 #endif
                 TortoiseBots::hire::AdvertiseAddonCaps();   // TBM:CAPS after the engine config, not at script registration
                 TortoiseBots::RunTraceService::Instance().Initialize();   // mark summaries the last server never finalised
@@ -621,6 +627,7 @@ public:
         // The abandoned-instance and orphaned-party sweeps (host/TbHostAbandoned.cpp), every 15 s.
         TortoiseBots::perfguard::Work("pass", "abandoned", "");
         tbhost::abandoned::Update(diff);
+        TortoiseBots::ownedreturn::Update(diff);
 #endif
         TortoiseBots::perfguard::Work("pass", "pool-reset", "");
         TortoiseBots::pool::Reset::Update(diff);   // the startup reset, one step and at most one deletion per tick
@@ -840,6 +847,9 @@ public:
 
     void OnAddMember(Group* group, ObjectGuid guid) override
     {
+        // A party formed inside a dungeon names no copy: record the leader's, or a member who walks out gets a new one.
+        if (TortoiseBots::BotMgr::Instance().Enabled())
+            TortoiseBots::RememberPartyCopy(group, ObjectAccessor::FindPlayer(group->GetLeaderGUID()));
 #ifdef TORTOISEBOTS_SLICE1
         tbhost::abandoned::NoteGroupAdd(group, guid);
 #endif
@@ -1070,6 +1080,7 @@ public:
         // A hire's master is back inside the disconnect grace: its companions rejoin the party (host/hire/TbHireLifecycle.cpp).
         TortoiseBots::HireLifecycle::Instance().OnMasterLogin(player);
 #endif
+        TortoiseBots::ownedreturn::NoteLogin(player);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::addonhint::NoteLogin(player);   // a real player whose client has not spoken TBM yet
         // An alt that logged out because its player came back greets that player with its summary; the rest answer the last
@@ -1121,8 +1132,8 @@ public:
             TortoiseBots::autoprofs::Sync(player, "level");
             TortoiseBots::autotools::Sync(player, "level");
             TortoiseBots::autohunterpet::Sync(player, "level");
-            TortoiseBots::autofood::Sync(player, "level");
-            TortoiseBots::poolbags::Sync(player, "level");
+            // Food and bags: in BotMgr's next think (this hook can run on a map thread).
+            BotMgr::Instance().NoteLevelUp(player->GetGUID());
             // New spells make trainer travel relevant, so the old trip may be stale.
             TortoiseBots::engine::NoteBotLevelChanged(player);
             // Dinging 40 or 60 grants riding and the tier mount of a free pool bot.
@@ -1196,6 +1207,8 @@ public:
         // A hire's master logs out: the disconnect grace starts, and the companions wait (host/hire/TbHireLifecycle.cpp).
         TortoiseBots::HireLifecycle::Instance().OnMasterLogout(player);
 #endif
+        // A lost connection (ReturnBotsMinutes): what to bring back is read while his bots still stand in the party and the run is live.
+        TortoiseBots::ownedreturn::NoteLogout(player);
         // Before the Player is deleted: the engine brain (PlayerbotAI) must be gone by then.
         BotMgr::Instance().OnPlayerLogout(player);
     }

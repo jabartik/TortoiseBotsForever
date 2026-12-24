@@ -84,6 +84,13 @@ inline bool RunHoldRestoresDefault(bool runActive, bool inFight)
     return !(runActive && inFight);
 }
 
+// Whether the bot's run still owns the party's fight: a run not yet done or stopped, or one that ended while something still attacks
+// the party (its end-fight, stoppolicy::DecideEndRelease). A held tank is freed for that fight and gets no `follow` to its commander.
+inline bool RunHoldRunLive(bool ended, bool stopped, bool done, bool endFight)
+{
+    return endFight || (!ended && !stopped && !done);
+}
+
 // Why a hold a fight lifted is or is not put back once the bot leaves the fight. The order of the answers is the order of the
 // questions: a run that is gone outranks a restart, a restart a pause or a stop, and those a step that moved on.
 enum class HoldFate : std::uint8_t

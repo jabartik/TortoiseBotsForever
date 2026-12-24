@@ -16,7 +16,7 @@ void LoadConfig();
 // TortoiseBots.Run.CorruptAbort (default on, read by LoadConfig): a run record whose death containers fail their check aborts the
 // world server (a core of the first corrupt sight); off, the record is stopped and never ticked again.
 bool CorruptAbortOn();
-// TortoiseBots.Run.LedgeHold (default off, read by LoadConfig): plan rows' ledge lines bound the party during that row's fight.
+// TortoiseBots.Run.LedgeHold (on by default, read by LoadConfig): plan rows' ledge lines bound the party during that row's fight.
 bool LedgeHoldOn();
 // TortoiseBots.Run.JunkAtRests (default off, read by LoadConfig): a resting run's bots with fewer than 8 free bag slots throw out grey junk.
 bool JunkAtRestsOn();

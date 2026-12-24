@@ -53,6 +53,8 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/WorldPosition.h"
 #include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/strategy/AiObjectContext.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
 #include "PlayerbotAIStorage.h"
 #include "runtime/BossPlanQuery.h"
 #include "runtime/DungeonRunPolicy.h"
@@ -651,6 +653,26 @@ void SetPersistentSkull(Party const& ctx, ResolvedParty const& party, Unit const
 
 // ---- the verbs ----
 
+// Whether the walked way passes a live, unpulled pack of `packs`: its points, and each leg sampled every kLiveHostileMarginYd.
+bool WayPassesPack(std::vector<G3D::Vector3> const& way, std::vector<DungeonRun::StandPackReach> const& packs)
+{
+    auto const none = [](std::uint64_t) { return false; };
+    for (std::size_t i = 0; i < way.size(); ++i)
+    {
+        G3D::Vector3 const& p = way[i];
+        G3D::Vector3 const q = i ? way[i - 1] : p;
+        float const leg = (p - q).length();
+        std::uint32_t const steps = std::max(1u, static_cast<std::uint32_t>(leg / DungeonRun::kLiveHostileMarginYd));
+        for (std::uint32_t s = 1; s <= steps; ++s)
+        {
+            G3D::Vector3 const at = q + (p - q) * (static_cast<float>(s) / static_cast<float>(steps));
+            if (ai::RunnerBesidePack(0, at.x, at.y, at.z, packs, none, DungeonRun::kLiveHostileMarginYd))
+                return true;
+        }
+    }
+    return false;
+}
+
 OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed const& p, std::string const& order, uint32 nowMs, bool gather)
 {
     Player* lead = party.lead;
@@ -843,7 +865,18 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
 
     // #1265: the run's own walk out of a damaging liquid (LiquidExitTick's last send) is judged by the exit rule while the lead bot stands in it.
     bool const exitOrder = ctx.fromRun && ctx.runRec && DungeonRun::IsLiquidExitOrder(ctx.runRec->run, order);
-    MoveCheck const check = CheckLeadMove(lead, wanted, ctx.fromRun, gather, wade, swim, false, exitOrder);
+    // #1265: the walk back to a dead player is judged on the path it really walks: short, and past no live pack.
+    bool const raiseWalk = ctx.fromRun && ctx.runRec && !ctx.runRec->run.playerRaiseOrder.empty() &&
+        order.rfind(ctx.runRec->run.playerRaiseOrder, 0) == 0;
+    MoveCheck const check = CheckLeadMove(lead, wanted, ctx.fromRun, gather, wade, swim, raiseWalk, exitOrder);
+    if (raiseWalk)
+    {
+        float yd = 0.0f;
+        for (std::size_t i = 1; i < check.way.size(); ++i)
+            yd += (check.way[i] - check.way[i - 1]).length();
+        if (!check.pathRead || yd > DungeonRun::kPlayerRaiseWayYd || WayPassesPack(check.way, ctx.runRec->run.corpseWayPacks))
+            return Refuse("pack", "The way back to the dead player's body is too long, unread or passes a live, unpulled pack.");
+    }
     // A wet hop says once what it waded (the live evidence of the next run): the deepest sample's depth (the core's surface minus
     // the ground under it) and liquid status there, and whether the wade rule refused that point.
     if (wade && check.wadeTrace.wetSamples != 0 && ctx.runRec && ctx.runRec->run.plan &&
@@ -1267,6 +1300,11 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     OrderAnswer refusal;
     if (!PreflightBatch(batch, refusal))
         return refusal;
+    // The body walk is dispatched by its end point alone: a stored leg to nearly the same point must not stand in for the
+    // route just checked against the roam bound and the packs.
+    if (bodyWalk)
+        if (PlayerbotAI* const walkAi = AiOf(bot))
+            walkAi->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().ClearRoute();
     OrderAnswer answer;
     Commit(ctx, order, nowMs, batch, answer);
     return Accept(answer, "bot:" + NameOf(bot), 1);
@@ -1818,7 +1856,8 @@ bool FarRescueOwnsBody(Party const& ctx, Player* bot)
 // far-body rescue raises it at the lead bot where its rules allow, and the run's note says what it waits for meanwhile.
 bool RezBodyHeldByRun(Party const& ctx, Player* bot)
 {
-    if (!ctx.fromRun || !ctx.runRec)
+    // #1265: in a player's party the held body is released with the others (DungeonRun::PlayerPartyReleasesHeld).
+    if (!ctx.fromRun || !ctx.runRec || ctx.runRec->run.heldBodiesRelease)
         return false;
     std::vector<std::string> const& held = ctx.runRec->rezBodyHeld;
     return std::find(held.begin(), held.end(), bot->GetName()) != held.end();

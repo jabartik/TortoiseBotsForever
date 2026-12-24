@@ -165,7 +165,7 @@ bool EvacuateBag(Player* bot, std::uint8_t slot, std::set<std::uint8_t> const& e
 
     for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
         if (Item* item = bag->GetItemByPos(i))
-            if (RunGivenItems::Has(item->GetGUID().GetCounter()))
+            if (RunGivenItems::Has(item->GetGUID().GetCounter()) && !RunGivenItems::IsRation(item->GetGUID().GetCounter()))
                 return false;
 
     for (std::uint32_t i = 0; i < bag->GetBagSize(); ++i)
@@ -173,6 +173,13 @@ bool EvacuateBag(Player* bot, std::uint8_t slot, std::set<std::uint8_t> const& e
         Item* item = bag->GetItemByPos(i);
         if (!item)
             continue;
+        // A free ration is never moved: thrown out here, stocked again later.
+        if (RunGivenItems::IsRation(item->GetGUID().GetCounter()))
+        {
+            RunGivenItems::All().erase(item->GetGUID().GetCounter());
+            bot->DestroyItem(slot, std::uint8_t(i), true);
+            continue;
+        }
 
         ItemPosCountVec dest;
         if (!FindDestination(bot, item, slot, excluded, dest))

@@ -203,8 +203,10 @@ static void PrekillSelectsOnlyTheListedEarlierRows()
     CHECK(At(sharedCheck, 1, 1, 0).spawnId == 10);
     CHECK(At(sharedCheck, 1, 3, 0).result == UnitResult::Missing);   // the shared spawn is bound to the earlier row only
     CHECK(PrekillProtectedSpawns(plan, bothRows, oneLookup, 2).count(10) == 1);
+    // It is dead in a real run by the start (the earlier pull killed it), so it is killed and counted as listed again.
     PrekillSelection const sharedSel = SelectPrekillTargets(plan, bothRows, sharedCheck, oneLookup, encounterOf, 2);
-    CHECK(sharedSel.targets.empty() && sharedSel.kept.size() == 1 && sharedSel.kept.count(10) == 1);
+    CHECK(sharedSel.targets.size() == 1 && sharedSel.targets[0].spawnId == 10 && sharedSel.kept.empty());
+    CHECK(sharedSel.listedAgain == (std::set<std::uint32_t>{ 10 }) && sharedSel.later.count(10) == 0);
     // a row the check could not bind exactly is counted, never guessed at, and its own spawn is still not protected (500 yd away)
     std::vector<StepUnit> const far{ Row(1, 1, 0, 11, 0, 0, 0, "pack"), Row(1, 4, 0, 44, 500, 0, 0, "boss") };
     Spawns const farSpawns{ { 11, { { 10, 0, 0, 0 } } }, { 44, { { 40, 0, 0, 0 } } } };
@@ -570,6 +572,49 @@ static void PrekillStopsAtTheStartStep()
     CHECK(first.targets.size() == 1 && first.targets[0].spawnId == 100);
     // a start at index 0 kills nothing: the start step is the first step
     CHECK(SelectPrekillTargets(plan, rows, check, lookup, encounterOf, 0).targets.empty());
+}
+
+// What a pull row before the start listed is dead in a real run by the start, whatever a later row lists (BRD group 46,
+// LBRS 222-230 against 315-316); what is listed for the first time at or after the start stays, and so does a spawn that is
+// back within a minute, or one only a boss or a move row listed before the start.
+static void PrekillKillsWhatAnEarlierPullListed()
+{
+    ai::DungeonPlan const plan = PrekillLayout();   // pull (1,1), move (1,2), pull (1,3), boss (1,4)
+    EncounterLookup const encounterOf = [](std::uint32_t, std::uint32_t) { return std::uint64_t(0); };
+    Spawns const spawns{ { 11, { { 10, 1, 0, 0 } } }, { 22, { { 20, 50, 0, 0 } } }, { 33, { { 30, 90, 0, 0 } } } };
+    SpawnLookup const lookup = Lookup(spawns);
+
+    // The later row stands nearer the spawn, so the one-to-one check gives it the spawn and reads the earlier row Missing
+    // or Near: the earlier pull still listed it.
+    std::vector<StepUnit> const nearer{ Row(1, 1, 0, 11, 0, 0, 0, "pack"), Row(1, 3, 0, 11, 1, 0, 0, "pack"),
+        Row(1, 3, 1, 22, 50, 0, 0, "pack") };
+    PlanCheck const nearerCheck = MatchPlanUnits(nearer, lookup);
+    CHECK(At(nearerCheck, 1, 1, 0).result == UnitResult::Missing);
+    PrekillSelection const sel = SelectPrekillTargets(plan, nearer, nearerCheck, lookup, encounterOf, 2);
+    CHECK(sel.targets.size() == 1 && sel.targets[0].spawnId == 10 && sel.notLoaded == 0);
+    CHECK(sel.listedAgain == (std::set<std::uint32_t>{ 10 }));
+    // Spawn 20 is listed for the first time at the start's side: kept alive, never a target.
+    CHECK(sel.later.count(20) == 1 && sel.later.count(10) == 0);
+    CHECK(PrekillSpawnsToRead(plan, nearer, nearerCheck, lookup, 2).count(10) == 1);
+
+    // A spawn that is back within a minute is not dead at the start: a later listing keeps it, as before.
+    RespawnerLookup const respawner = [](std::uint32_t spawnId) { return spawnId == 10; };
+    std::vector<StepUnit> const twice{ Row(1, 1, 0, 11, 1, 0, 0, "pack"), Row(1, 3, 0, 11, 1, 0, 0, "pack") };
+    PlanCheck const twiceCheck = MatchPlanUnits(twice, lookup);
+    PrekillSelection const back = SelectPrekillTargets(plan, twice, twiceCheck, lookup, encounterOf, 2, {}, respawner);
+    CHECK(back.targets.empty() && back.kept == (std::set<std::uint32_t>{ 10 }) && back.listedAgain.empty());
+    CHECK(back.later.count(10) == 1);
+
+    // A move row's unit is no pull's target: the later listing keeps it. A boss row before the start keeps it too: the rule
+    // is the pull rows' alone.
+    std::vector<StepUnit> const moved{ Row(1, 2, 0, 11, 1, 0, 0, "pack"), Row(1, 3, 0, 11, 1, 0, 0, "pack") };
+    PlanCheck const movedCheck = MatchPlanUnits(moved, lookup);
+    PrekillSelection const passed = SelectPrekillTargets(plan, moved, movedCheck, lookup, encounterOf, 2);
+    CHECK(passed.targets.empty() && passed.listedAgain.empty() && passed.later.count(10) == 1);
+    ai::DungeonPlan bossFirst = PrekillLayout();
+    bossFirst.steps[0].kind = ai::PlanStepKind::Boss;
+    PrekillSelection const boss = SelectPrekillTargets(bossFirst, twice, twiceCheck, lookup, encounterOf, 2);
+    CHECK(boss.targets.empty() && boss.kept == (std::set<std::uint32_t>{ 10 }) && boss.listedAgain.empty());
 }
 
 // The kill loop's dungeon rule (PrekillEncounterClaims): an encounter is killed or skipped whole, decided by the first
@@ -1019,8 +1064,20 @@ static void RepullBindingAfterReload()
     CHECK(BoundSpawnsFrom(checkAfter, &bound, 7, 6).size() == 1 && BoundSpawnsFrom(checkAfter, &bound, 7, 6)[0].spawnId == 9010);   // a row with its own match owns that match, never the old binding
 }
 
+// h-test5-m-1223: Bruegal Ironknuckle's pooled-out spawn 20079090 read alive (no creature, no respawn time) while the
+// other member of its pool was out.
+static void APooledOutSpawnIsNotAlive()
+{
+    CHECK(!UnloadedSpawnAlive(false, true, false));  // pooled out
+    CHECK(UnloadedSpawnAlive(false, true, true));    // the pool's member out, its grid not loaded
+    CHECK(UnloadedSpawnAlive(false, false, false));  // no pool: as before
+    CHECK(!UnloadedSpawnAlive(true, false, false));  // waiting to respawn
+    CHECK(!UnloadedSpawnAlive(true, true, true));
+}
+
 int main()
 {
+    APooledOutSpawnIsNotAlive();
     MatcherOrder();
     PatrolTakesAFreeSpawn();
     PatrolNeverTakesAnotherMembersSpawn();
@@ -1036,6 +1093,7 @@ int main()
     ZeroMatchStartEventTexts();
     CacheHoldsAcrossReloadAndEviction();
     PrekillSelectsOnlyTheListedEarlierRows();
+    PrekillKillsWhatAnEarlierPullListed();
     PrekillLoadsTheGridsOfItsMissingTargets();
     PrekillFindsThePoolStandInAtTheSpot();
     PrekillPicksTheDoorRowsBeforeTheStart();

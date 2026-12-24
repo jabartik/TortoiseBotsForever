@@ -884,6 +884,9 @@ public:
     // its target off the tank (bot threat plus the spell's flat threat under 110 % of the tank's in melee, 130 %
     // ranged). Earth Shock and Death Coil interrupt rows stay gated. Off = as before (vetoed at the high line).
     bool interruptIgnoresThreat = false;
+    // AiPlayerbot.AoeIgnoresLooseTrash (#1265): the area-spell threat check leaves out a non-elite enemy that attacks
+    // somebody who is no tank of the group (ThreatCapPolicy.h AoeThreatIgnores). Off = as before.
+    bool aoeIgnoresLooseTrash = false;
     // A stun counts as an interrupt (InterruptCastingPolicy): Bash, Hammer of Justice, War Stomp, Repentance and
     // Intercept's triggered stun interrupt a cast the target is not stun-immune to, even where the spell has no
     // interrupt-cast effect and the victim's cast is not silence-prevented. Off = as before (only silence / interrupt
@@ -912,8 +915,11 @@ public:
     // The aura tactic kinds and their row gates (dps_hold_after, dispel_priority, flee_on_aura, freeze_on_aura,
     // taunt_after_cast, swap_on_aura, and a row's hp_min/hp_max/bot_aura gate): on, the fight scan keeps them (its own
     // key on top of the tactics gate). Off, the six kinds are ignored and a gated row is closed, so the table behaves
-    // exactly as before them (BossTacticsPolicy.h RowGateOpen; default off).
+    // exactly as before them (BossTacticsPolicy.h RowGateOpen; on by default since 1.0, five-man maps only).
     bool dungeonRunAuraTactics = false;
+    // AiPlayerbot.DungeonRunRaidAuraTactics: the raid maps (every map that is no five-man) get the aura tactics only with
+    // this key and the one above both on (BossTacticsFiveManPolicy.h AuraTacticsOnMap; default off).
+    bool dungeonRunRaidAuraTactics = false;
     // The needs_aura boss-tactic kind (a bot without the row's aura never targets that unit, and the run guard sends
     // nobody at it): on, the rows are read; off, the rows load but nothing reads them (its own key on top of the
     // tactics gate; default off).
@@ -1287,6 +1293,7 @@ public:
     // dungeonRunAutoCcAbove bodies (DungeonRunPolicy.h RunAutoCcPickOrder; default off), the fear families only with
     // dungeonRunAutoCcRisky.
     bool dungeonRunAutoCc;
+    bool dungeonRunAutoCcSet = false;   // a config line names the key (AutoCcKeyOn, policy/combat/AutoCcPolicy.h)
     uint32 dungeonRunAutoCcAbove;
     // A kill_first unit at or under this health (percent) is the run's focus ahead of every rank (DungeonRunPolicy.h
     // LowKillFirstUnit). 0: off.
@@ -1297,10 +1304,10 @@ public:
     bool dungeonRunWalkBackAfterWonFight;
     bool dungeonRunRetreatAt2Dead;
     // A pull whose ranged units stand back and shoot: the party steps out of their sight and holds until they close in
-    // (DungeonRunPolicy.h LosPullTick; default off).
+    // (DungeonRunPolicy.h LosPullTick; on by default since 1.0).
     bool dungeonRunLosPull;
     bool dungeonRunWalkBackRescue;
-    // 0 (default): the walk to the next step keeps its own retry rule. 1: a goal re-sent without motion, and a partial route re-driven
+    // 0: the walk to the next step keeps its own retry rule. 1 (default since 1.0): a goal re-sent without motion, and a partial route re-driven
     // without closing in, are abandoned with a `stall:` pause note the run's own pause/resume path handles (DungeonRunPolicy.h WalkTo).
     bool dungeonRunStallGuards;
     // 1 (default; a safety fix, #1013): the first move after a `tb run resume` or a wipe return reads the live hostiles at the next plain move

@@ -50,7 +50,7 @@ class RunObserveWiring(unittest.TestCase):
     def test_tick_takes_the_cause_once_per_death(self):
         run = read("forever/src/host/run/TbRun.cpp")
         self.assertEqual(run.count("run::deathcause::Take(GuidKeyCompat(fallen->GetGUID()), nowMs, cause);"), 1)
-        self.assertEqual(run.count("NoteDeath(rec, nowMs, current, name);"), 1)
+        self.assertEqual(run.count("NoteDeath(rec, nowMs, current, name);"), 2)   # the tick, and the end's fight (an ended run has no tick)
         self.assertIn('NoteWithUnit(rec, nowMs, "death", step, unit,', run)
 
     def test_the_cause_table_is_guarded_for_map_threads(self):
@@ -141,8 +141,15 @@ class RunObserveWiring(unittest.TestCase):
 
     def test_wipe_uses_the_party_rule(self):
         run = read("forever/src/host/run/TbRun.cpp")
-        self.assertIn("bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive));", run)
+        self.assertIn("bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive), playerAlive);", run)
         self.assertNotIn("bool const wipe = f->total > 0 && f->alive == 0;", run)
+
+    def test_a_wipe_the_run_counted_reaches_the_report(self):
+        # #1265: a dungeon release revives at once, so the others are up again before the read that shows the last death.
+        run = read("forever/src/host/run/TbRun.cpp")
+        self.assertIn("++rec.wipesSeen;", run)
+        self.assertIn("run::ReportedWipes(rec.wipesSeen, run.wipes)", run)
+        self.assertNotIn("++rec.wipes;", run)
 
     def test_events_ring_holds_at_least_200_rows(self):
         header = read("forever/src/host/run/TbRun.h")

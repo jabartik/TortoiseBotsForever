@@ -134,6 +134,8 @@ bool RenamePauseToLeadOffMap(Run& r, bool present, bool inWorld, bool teleportin
 
 bool LeadBackWhilePaused(Run& r, bool leadBack, std::uint32_t dt);
 
+bool PlayerHoldBackWhilePaused(Run& r, const Facts& f, std::uint32_t dt);
+
 void PausePlayer(Run& r, const std::string& why);
 
 const ai::PlanLegNeed* LegDoorNeed(const Run& r);
@@ -348,6 +350,8 @@ const StandPullOwnBody* StandPullAwayOwnBody(const Facts& f, std::uint64_t forma
 
 bool StandPullAwayBodyEligible(const Run& r, const Facts& f, const StandPullOwnBody& b);
 
+float StandPullClearYd(const PlanStep& s);
+
 std::size_t FactStepIndex(const Run& r);
 
 BossReading ReadingOfCurrentBoss(const Run& r, const Facts& f, std::size_t factStep);
@@ -440,6 +444,10 @@ std::string UnitDropName(const UnitFact& u);
 std::uint32_t PartyDead(const Facts& f);
 
 void ApplyPlayerFacts(Facts& f);
+
+void ForgetPlayerRaise(Run& r);
+
+void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order);
 
 void EndLosPull(Run& r);
 

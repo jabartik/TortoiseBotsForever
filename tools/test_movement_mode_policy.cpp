@@ -19,6 +19,7 @@ using ai::DefaultFollowIsWander;
 using ai::IsMovementModeStrategy;
 using ai::NeedsDefaultMovementMode;
 using ai::SightHoldPersistable;
+using ai::SightHoldDebtStands;
 using ai::StoredStrategyRows;
 
 // True when a stored "+a,+b,..." strategy row holds a movement mode.
@@ -134,6 +135,18 @@ int main()
         }
     }
     std::cout << "  [PASS] a snapshot never keeps the sight hold's stay\n";
+
+    // An owed hold whose debt a newer movement edit took writes nothing back: a player's `-follow` stays removed.
+    CHECK(SightHoldDebtStands(true, false, 0, 3));
+    CHECK(SightHoldDebtStands(false, true, 3, 3));
+    CHECK(!SightHoldDebtStands(false, true, 3, 4));
+    CHECK(!SightHoldDebtStands(false, false, 3, 3));
+    {
+        std::vector<std::string> names = { "chat", "loot" };
+        SightHoldPersistable(names, false, SightHoldDebtStands(false, true, 3, 4), { "follow" });
+        CHECK((names == std::vector<std::string>{ "chat", "loot" }));
+    }
+    std::cout << "  [PASS] a snapshot never undoes a newer movement order\n";
 
     std::cout << "All TortoiseBots movement-mode policy tests passed.\n";
     return 0;

@@ -396,9 +396,11 @@ func applyView3DCommanderData(frame *model.View3DFrame, view model.CommandersVie
 		}
 		if bot.Action != "" {
 			frame.Units[i].Action = bot.Action
+			frame.Units[i].Result = bot.Result
 		} else if frame.Units[i].Action == "" {
 			frame.Units[i].Action = commanderStateWord(bot.State)
 		}
+		frame.Units[i].CC, frame.Units[i].Rest, frame.Units[i].Moving = bot.CC, bot.Rest, bot.Moving
 		if bot.Cast != "" {
 			target := bot.CastTarget
 			if target == "" {
@@ -480,7 +482,7 @@ func applyView3DCommanderData(frame *model.View3DFrame, view model.CommandersVie
 				ID: mob.ID, Name: mob.Name, Kind: kind, Level: mob.Level,
 				X: mob.X, Y: mob.Y, Z: z, HP: hp, MaxHP: maxHP,
 				Target: mob.Victim, Action: mob.Cast, Dead: strings.Contains(mob.Flags, "d"),
-				Rank: view3DRank(mob.Rank), Shape: mob.Shape, ZApprox: zApprox,
+				Rank: view3DRank(mob.Rank), Shape: mob.Shape, ZApprox: zApprox, CC: mob.CC,
 			}
 			for _, a := range mob.Auras {
 				unit.Auras = appendView3DAura(unit.Auras, view3DAura(a, false))

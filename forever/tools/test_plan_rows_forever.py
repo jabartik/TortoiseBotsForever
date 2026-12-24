@@ -4995,8 +4995,9 @@ def test_maraudon_orange_rotgrip_dry():
     if not os.path.exists(path):
         return [f'{MARAUDON_ROTGRIP_DRY_FIX} is missing']
     problems = []
-    rows, units = final_plan('maraudon_orange', skip='rest_rows')
-    old_rows, old_units = final_plan('maraudon_orange', skip=('rest_rows', 'rotgrip_dry'))
+    # up to the core 0.1.44 rows (2026_12_23_53), which change legs 3 and 4 and are proven by a full run
+    rows, units = final_plan('maraudon_orange', skip='rest_rows', upto='2026_12_23_52')
+    old_rows, old_units = final_plan('maraudon_orange', skip=('rest_rows', 'rotgrip_dry'), upto='2026_12_23_52')
 
     def row_key(s):
         return (int(s['leg']), int(s['seq']), s['kind'], int(s['entry']), round(float(s['x']), 3),
@@ -35105,8 +35106,8 @@ def test_scholomance_malicia_leg0_migration_1220():
 
 def test_scholomance_malicia_step8_mop_up_1220():
     """Step 8 (run step 8, the lane guard 10489 32.4 yd out): no row change. The row is a plain pull of 10489 at its own
-    spawn, and the run's pack mop-up pull covers a lone straggler when TortoiseBots.Run.PackMopUp is turned on (off by
-    default in the code and the conf); the patrol wait calls it before the 'pack not cleared' pause."""
+    spawn, and the run's pack mop-up pull covers a lone straggler with TortoiseBots.Run.PackMopUp on (on by default in the
+    code and the conf since 1.0); the patrol wait calls it before the 'pack not cleared' pause."""
     problems = []
     before, _bu, got, _gu, _text, err = _malicia_plans()
     if err:
@@ -35117,11 +35118,11 @@ def test_scholomance_malicia_step8_mop_up_1220():
                 abs(float(row['x']) - 200.35) > 0.05 or abs(float(row['y']) - 54.19) > 0.05:
             problems.append(f'{tag} leg 0 seq 8 is not the plain pull of 10489 at 200.35 54.19: {row and (row["kind"], row["entries"], row["flags"])}')
     tuning = open(os.path.join(ROOT, '..', 'runtime', 'DungeonRunTuning.h'), encoding='utf-8').read()
-    if not re.search(r'bool packMopUp = false;', tuning):
-        problems.append('DungeonRunTuning.h: packMopUp is not off by default')
+    if not re.search(r'bool packMopUp = true;', tuning):
+        problems.append('DungeonRunTuning.h: packMopUp is not on by default')
     conf = open(os.path.join(ROOT, 'conf', 'tortoisebots.conf.dist'), encoding='utf-8').read()
-    if not re.search(r'^TortoiseBots\.Run\.PackMopUp = 0$', conf, re.M):
-        problems.append('tortoisebots.conf.dist: TortoiseBots.Run.PackMopUp is not 0')
+    if not re.search(r'^TortoiseBots\.Run\.PackMopUp = 1$', conf, re.M):
+        problems.append('tortoisebots.conf.dist: TortoiseBots.Run.PackMopUp is not 1')
     policy = open(os.path.join(ROOT, '..', 'runtime', 'DungeonRunPolicy.h'), encoding='utf-8').read()
     if not re.search(r'Tuning\(\)\.packMopUp && !f\.stragglerPull && MopUpPull\(', policy):
         problems.append('DungeonRunPolicy.h: WaitForPatroller no longer calls MopUpPull before the pause')
@@ -37950,6 +37951,9 @@ CORE0143_PLAYED_ROWS = (
     ('2026_12_23_40_tortoisebots_plan_scarlet_cathedral_stand_pulls.sql', 'scarlet_cathedral', 73, 99, 92),
     ('2026_12_23_42_tortoisebots_plan_blackfathom_deeps_core0144.sql', 'blackfathom_deeps', 388, 384, 196),
     ('2026_12_23_39_tortoisebots_plan_razorfen_kraul_way_rows.sql', 'razorfen_kraul', 449, 486, 178),
+    ('2026_12_23_52_tortoisebots_plan_zulfarrak_pool_edge.sql', 'zulfarrak', 292, 292, 140),
+    ('2026_12_23_53_tortoisebots_plan_maraudon_orange_step504_508.sql', 'maraudon_orange', 869, 869, 397),
+    ('2026_12_23_54_tortoisebots_plan_scarlet_library_core0144.sql', 'scarlet_library', 83, 91, 76),
 )
 
 

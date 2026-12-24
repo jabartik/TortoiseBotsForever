@@ -30,6 +30,17 @@ using uint32 = std::uint32_t;
 using uint64 = std::uint64_t;
 using int32 = std::int32_t;
 
+// The characters database's transaction, as the other fakes declare it: the item and player save calls only take it.
+class FakeTransaction {};
+using Transaction = FakeTransaction;
+using CharacterDatabaseTransaction = std::shared_ptr<FakeTransaction>;
+struct FakeCharacterDatabase
+{
+    CharacterDatabaseTransaction BeginTransaction() { return std::make_shared<FakeTransaction>(); }
+    void CommitTransaction(CharacterDatabaseTransaction const&) {}
+};
+inline FakeCharacterDatabase CharacterDatabase;
+
 enum class HighGuid { Player, Item };
 
 struct ObjectGuid
@@ -96,6 +107,7 @@ struct SpellInfo
 {
     uint32 Targets = 0;
     int32 Reagent[MAX_SPELL_REAGENTS] = {};
+    int32 ReagentCount[MAX_SPELL_REAGENTS] = {};
 };
 struct FakeSpellMgr
 {
@@ -114,6 +126,7 @@ struct QuestObjective
 {
     uint8 Type = 0;
     int32 ObjectID = 0;
+    int32 Amount = 0;
 };
 inline constexpr uint32 QUEST_ITEM_DROP_COUNT = 4;
 struct Quest

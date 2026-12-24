@@ -102,10 +102,19 @@ inline bool PeekDeathCause(std::uint64_t victim, std::uint32_t nowMs, DeathCause
 }
 
 // A wipe: no member in the world is alive (`alive` counts the living members in the world), and at least one member is in the world.
-// `total` counts every member of the party, `absent` the ones out of the world.
-inline bool PartyWiped(std::uint32_t total, std::uint32_t absent, std::uint32_t alive)
+// `total` counts every member of the party, `absent` the ones out of the world. `playerAlive`: a real player of the party
+// lives (Facts::players, which `alive` does not count): no wipe, as the run's own rule has it (PartyAllDead).
+inline bool PartyWiped(std::uint32_t total, std::uint32_t absent, std::uint32_t alive, bool playerAlive = false)
 {
-    return alive == 0 && total > absent;
+    return !playerAlive && alive == 0 && total > absent;
+}
+
+// The report's wipe count: the host's own reads or the run's count, whichever is more. #1265 (Scholomance, step 167): a dungeon
+// release revives at once, so when the last living member dies the others are up again before the next read; only the run,
+// which keeps who died since the party last stood, saw that wipe.
+inline std::uint32_t ReportedWipes(std::uint32_t seenByHost, std::uint32_t countedByRun)
+{
+    return seenByHost > countedByRun ? seenByHost : countedByRun;
 }
 
 // The seen-dead marks of the next tick: every member dead in the world, plus every absent member that already had one. A member

@@ -528,7 +528,20 @@ namespace ai
                 }
                 else
                 {
-                    return MoveIntoRange(target, chaseDist);
+                    // A ranged walk at a hostile is watched until the target is in sight and reach (RangedReachWalkSupervise).
+                    bool const watch = !isFriend && range > ATTACK_DISTANCE && !RequiresAttackableTarget();
+                    uint32 const splineBefore = bot->movespline->GetId();
+                    bool const moved = MoveIntoRange(target, chaseDist);
+                    // Asked after the move: a hunter's walk may have fallen back to melee inside it, and that walk is not ours.
+                    if (watch && bot->movespline->GetId() != splineBefore && ai->IsRanged(bot) &&
+                        (bot->GetClass() != CLASS_HUNTER || ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT)))
+                    {
+                        LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
+                        lm.reachWalkSplineId = bot->movespline->GetId();
+                        lm.reachWalkRange = range;
+                        lm.reachWalkTarget = target->GetGUID();
+                    }
+                    return moved;
                 }
             }
 
@@ -1262,7 +1275,7 @@ namespace ai
                 // The target itself stands covered: walking in anyway is
                 // walking back in. The walk resumes when the ring is gone.
                 if (Unit* reachTarget = GetTarget())
-                    if (InsideAoeHazard(ring, reachTarget->GetPositionX(), reachTarget->GetPositionY(),
+                    if (InsideAoeEffect(ring, reachTarget->GetPositionX(), reachTarget->GetPositionY(),
                         reachTarget->GetPositionZ()))
                         return false;
             }

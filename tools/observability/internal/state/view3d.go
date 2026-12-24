@@ -149,6 +149,7 @@ func (s *Store) View3DFrame(mapID, instance, focus uint32, limit int) model.View
 	}
 	fx, fy := matched[focusIdx].X, matched[focusIdx].Y
 	focusGUID := matched[focusIdx].GUID
+	focusSnap := matched[focusIdx]
 	out.Focus = strconv.FormatUint(uint64(focusGUID), 10)
 	sort.SliceStable(matched, func(i, j int) bool {
 		di := squaredDistance(matched[i].X, matched[i].Y, fx, fy)
@@ -165,19 +166,12 @@ func (s *Store) View3DFrame(mapID, instance, focus uint32, limit int) model.View
 
 	out.State = "live"
 	out.Shown = len(matched)
+	focusFaction := factionFromRace(s.races[focusGUID])
 	for _, snap := range matched {
 		race := s.races[snap.GUID]
 		gender := s.genders[snap.GUID]
 		faction := factionFromRace(race)
-		kind := "neutral"
-		switch {
-		case snap.GUID == focusGUID:
-			kind = "agent"
-		case faction == "alliance":
-			kind = "party"
-		case faction == "horde":
-			kind = "hostile"
-		}
+		kind := view3DKind(snap, faction, focusSnap, focusFaction)
 		out.Units = append(out.Units, view3DUnit(snap, kind, faction, race, gender, s.appearanceForLocked(snap.GUID, race, gender)))
 	}
 	// A bot's target is the unit's name on the wire; the renderer matches
@@ -192,6 +186,23 @@ func (s *Store) View3DFrame(mapID, instance, focus uint32, limit int) model.View
 		}
 	}
 	return out
+}
+
+// view3DKind says which side a unit is on as seen from the followed one. A member of its group is never an enemy,
+// whatever the faction; outside the group the other faction is. While the followed unit's faction is unknown, alliance
+// reads as party and horde as hostile.
+func view3DKind(snap model.BotSnapshot, faction string, focus model.BotSnapshot, focusFaction string) string {
+	switch {
+	case snap.GUID == focus.GUID:
+		return "agent"
+	case focus.GroupID != 0 && snap.GroupID == focus.GroupID:
+		return "party"
+	case faction == "":
+		return "neutral"
+	case focusFaction == faction, focusFaction == "" && faction == "alliance":
+		return "party"
+	}
+	return "hostile"
 }
 
 func view3DUnit(snap model.BotSnapshot, kind, faction string, race, gender uint8, appearance *model.View3DAppearance) model.View3DUnit {

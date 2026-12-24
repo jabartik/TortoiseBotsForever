@@ -24,6 +24,7 @@ struct PointObs
     float leadX = 0.0f, leadY = 0.0f, leadZ = 0.0f;
     float x = 0.0f, y = 0.0f, z = 0.0f;
     float maxYd = 0.0f;     // AiPlayerbot.ReactDistance; 0 or less: the limit was not read, and nothing is refused
+    bool otherMap = false;  // the lead bot stands on another map than the plan's: the yards would mean nothing
 };
 
 struct Verdict
@@ -40,7 +41,8 @@ inline std::string Yd(float value)
     return buf;
 }
 
-// `stepNumber` is the number `.tb run start ... from step` takes (the zero-based plan index, the number `run status` shows as `step=`);
+// `stepNumber` is the number the caller's own `from step` takes: the zero-based plan index for `.tb run` (the `step=` of its status), the
+// `step N/M` from 1 for the player's `.bot run`;
 // `planName` names the plan in the refusal.
 inline Verdict CheckStartDistance(PointObs const& o, std::string const& leaderName, std::string const& planName,
     std::size_t stepNumber)
@@ -53,6 +55,12 @@ inline Verdict CheckStartDistance(PointObs const& o, std::string const& leaderNa
     if (o.maxYd <= 0.0f || v.yd <= o.maxYd)
         return v;
     v.refuse = true;
+    if (o.otherMap)
+    {
+        v.detail = leaderName + " is not inside the dungeon of " + planName + ": bring it in (.bot summon " + leaderName +
+            " while you stand inside) and start again";
+        return v;
+    }
     v.detail = leaderName + " is " + Yd(v.yd) + " yd from step " + std::to_string(stepNumber) + " of " + planName +
         ": the party must stand at the step's point (teleport it there first, or start from the step it stands at)";
     return v;

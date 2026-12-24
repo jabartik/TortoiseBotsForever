@@ -491,6 +491,7 @@ struct Facts
     bool leadAlive = true;
     int64_t leadDeadMs = 0;
     int64_t leadDeadGraceMs = 0;
+    bool runHoldsLead = false;          // #1265: an in-party binding's live run: the lead's death ends nothing, the run pauses
     bool leadGroup = true;              // the lead is in a live group
     bool leadGroupHoldsFollower = true; // that group holds a bound follower (true when the binding has none besides the lead)
     bool leadIsLeader = true;
@@ -515,7 +516,7 @@ inline End Decide(Stored const& stored, Facts const& facts)
         return End::Disabled;
     if (!facts.leadInWorld)
         return End::LeadLeft;
-    if (!facts.leadAlive && facts.leadDeadMs >= facts.leadDeadGraceMs && facts.leadDeadGraceMs >= 0)
+    if (!facts.leadAlive && !facts.runHoldsLead && facts.leadDeadMs >= facts.leadDeadGraceMs && facts.leadDeadGraceMs >= 0)
         return End::LeadDead;
     if (!facts.leadGroup || !facts.leadGroupHoldsFollower)
         return End::GroupChanged;

@@ -595,6 +595,24 @@ bool HasPinnedTravelTarget(Player* bot)
     return target && target->IsTbPinned();
 }
 
+void HoldMovement(Player* bot, MovementOrder const& order)
+{
+    PlayerbotAI* pai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    if (!pai || !pai->GetAiObjectContext())
+        return;
+    std::string const word = order.On(bot->GetMapId());
+    bool const holding = pai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || pai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
+    if (word.empty() || (word == "follow" && !holding))
+        return;
+    pai->SetMovementStrategy(word);
+    pai->ChangeStrategy(word == "guard" ? "-stay" : "-guard", BotState::BOT_STATE_ALL);
+    // A guard goes back to its post when that is near; else both hold where the bot stands, never at a point an old save gave back.
+    if (word != "follow")
+        pai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get()[word].Set(
+            word == "guard" && bot->GetExactDist(order.x, order.y, order.z) <= kGuardReturnYd
+                ? ai::WorldPosition(order.map, order.x, order.y, order.z, bot->GetOrientation()) : ai::WorldPosition(bot));
+}
+
 TbTravelOutcome StartPinnedTravel(Player* bot, uint32 mapId, float x, float y, float z)
 {
     ai::TbTravelStartInputs in;
@@ -1537,6 +1555,7 @@ void ApplyBotXpRate(Player*, uint32&) {}
 void NoteBotLevelChanged(Player*) {}
 bool HasActiveTravelTarget(Player*) { return false; }
 bool HasPinnedTravelTarget(Player*) { return false; }
+void HoldMovement(Player*, MovementOrder const&) {}
 TbTravelOutcome StartPinnedTravel(Player*, uint32, float, float, float)
 {
     return { false, "engine-not-built", "the engine is not built in (TORTOISEBOTS_SLICE1 is off)", -1 };
