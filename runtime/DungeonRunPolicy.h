@@ -26702,7 +26702,8 @@ inline void AwaitPull(Run& r, const Facts& f)
     bool const walkerPull = r.pullGuid != 0 && r.pullGuid == r.waitWalkerOutGuid;
     r.waitWalkerOutGuid = 0;
     auto it = r.pullTries.find(r.pullGuid);
-    if (!walkerPull && (unanswered || (it != r.pullTries.end() && it->second >= kPullTriesPerUnit)))
+    // (A walker's pull is never `unanswered`: PullUnanswered leaves it to the wait.)
+    if (unanswered || (!walkerPull && it != r.pullTries.end() && it->second >= kPullTriesPerUnit))
     {
         r.passed.insert(r.pullGuid);
         if (r.patrolSeen.count(r.pullGuid))

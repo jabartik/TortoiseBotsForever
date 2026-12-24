@@ -2838,7 +2838,7 @@ void ReadLead(Ctx& c, Facts& f)
                 f.pullDeadZoneCancelled = true;
         }
     // The lead bot's swing at the unit of its pull (Facts::pullSwung). An attack the core refuses sets no victim: the
-    // pull's own target then.
+    // pull's own target then. A unit running home (evade) cannot be hit for that while only: not read.
     if (c.rec && c.rec->run.phase == DungeonRun::Phase::AwaitPull && c.rec->run.pullGuid != 0)
     {
         Unit* unit = lead->GetVictim();
@@ -2848,8 +2848,9 @@ void ReadLead(Ctx& c, Facts& f)
             ai::PullStrategy* const pull = pullAi ? ai::PullStrategy::Get(pullAi) : nullptr;
             unit = pull ? pull->GetTarget() : nullptr;
         }
-        if (unit && c.H(unit->GetGUID()) == c.rec->run.pullGuid && lead->IsWithinMeleeRange(unit) &&
-            lead->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS))
+        Creature const* const creature = unit ? unit->ToCreature() : nullptr;
+        if (creature && !creature->IsInEvadeMode() && c.H(unit->GetGUID()) == c.rec->run.pullGuid &&
+            lead->IsWithinMeleeRange(unit) && lead->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS))
             f.pullSwung = lead->GetVictim() == unit || !lead->IsValidAttackTarget(unit);
     }
     // Terrain read: any point in or under liquid is refused; a map or terrain that cannot be found refuses the point too (do less).
