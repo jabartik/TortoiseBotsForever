@@ -13038,6 +13038,14 @@ inline bool StandPullNoWalk(const PlanStep& s)
 {
     return s.kind == PlanStepKind::Pull && (s.flags & ai::kPlanFlagStandPull) && (s.flags & ai::kPlanFlagStandPullNoWalk);
 }
+// The rows a failed pull never skips, the run pauses for them: a boss the plan does not let be skipped or whose death a
+// door or an event needs (kPlanFlagNoSkip), and a no-walk stand-pull row. One rule for every failed-pull ending.
+inline bool FailedPullPauses(const PlanStep& s)
+{
+    if (s.kind == PlanStepKind::Boss)
+        return (s.flags & ai::kPlanFlagNoSkip) || !(s.flags & ai::kPlanFlagSkipUnreachable);
+    return StandPullNoWalk(s);
+}
 // kPlanFlagStandPullBody: a fight-back no-walk stand-pull row whose tank steps off the stand alone for the sight of a
 // unit the stand cannot see. Without its fight point the flag acts as off, as a fight-back row does.
 inline bool StandPullBody(const Run& r, const PlanStep& s)
@@ -26675,9 +26683,10 @@ inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& ord
 // out of the hop picks at once (Run::neverCame: the agent's one pullback); a
 // step's own unit only for the step, after kPullTriesPerUnit such pulls.
 // A dead-zone pull the tank dropped (no way to hit the unit without leaving its point or waking another pack), said as
-// such. A trash row's first one counts as a try; its second ends the row as skipped, never as cleared, and leaves the
-// unit in no list, so the next steps' idle-pack reads still know it. A hop pull is left out of the hop picks as any that
-// drew no fight; every other row kind waits as for any pull without a fight.
+// such. A pull row's first one counts as a try; its second pauses a row no failed pull may skip (FailedPullPauses), else
+// ends it as skipped, never as cleared, and leaves the unit in no list, so the next steps' idle-pack reads still know it.
+// A hop pull is left out of the hop picks as any that drew no fight; every other row kind waits as for any pull without
+// a fight.
 inline bool DeadZonePullCancelTick(Run& r, const Facts& f)
 {
     const PlanStep* const s = Current(r);
@@ -26711,6 +26720,14 @@ inline bool DeadZonePullCancelTick(Run& r, const Facts& f)
     r.standStepOffGuid = 0;
     if (!hop && ++r.pullCancels >= kPullTriesPerUnit)
     {
+        // A row no failed pull may skip pauses here too; only ordinary trash is passed.
+        if (FailedPullPauses(*s))
+        {
+            EnterPhase(r, Phase::Begin);
+            Pause(r, "stand pull: " + StandPullRowUnit(r, f, *s) + " " + why +
+                ": pull it where the party can, then .bot run resume, or .bot run skip");
+            return true;
+        }
         r.notCleared.insert(r.step);
         NextStep(r, "pack skipped, not cleared: " + why);
         return true;
@@ -28053,7 +28070,7 @@ inline bool StalledPullRoundTick(Run& r, const Facts& f, const PlanStep& s)
     std::string const why = "the pull round stalled (" + std::to_string(kPullStallFightEnds) + " fight-ends, or " +
         std::to_string(Tuning().pullStallMs / 1000) + " s out of combat after one, with the pull counter at " +
         std::to_string(r.pulls) + " and no unit of the pack engaged)";
-    if (s.kind == PlanStepKind::Boss && !(s.flags & ai::kPlanFlagSkipUnreachable))
+    if (s.kind == PlanStepKind::Boss && FailedPullPauses(s))
     {
         Pause(r, "boss " + std::to_string(s.entry) + " out of reach: " + why +
             ": bring the party where it can reach him, then .bot run resume, or .bot run skip");
@@ -40907,7 +40924,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         }
         if (r.fruitlessPulls >= kFruitlessPulls)
         {
-            if (s.kind == PlanStepKind::Boss && ((s.flags & ai::kPlanFlagNoSkip) || !(s.flags & ai::kPlanFlagSkipUnreachable)))
+            if (s.kind == PlanStepKind::Boss && FailedPullPauses(s))
             {
                 Pause(r, "boss " + std::to_string(s.entry) + " out of reach after " +
                     std::to_string(kFruitlessPulls) +
@@ -41028,7 +41045,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     std::string const what = s.kind == PlanStepKind::Boss ? "boss" : "pack";
     if (end == FightEnd::OutOfReach)
     {
-        if (s.kind == PlanStepKind::Boss && ((s.flags & ai::kPlanFlagNoSkip) || !(s.flags & ai::kPlanFlagSkipUnreachable)))
+        if (s.kind == PlanStepKind::Boss && FailedPullPauses(s))
         {
             Pause(r, "boss " + std::to_string(s.entry) +
                 " is out of reach: bring the party where it can reach him, then .bot run resume, or .bot run skip");
