@@ -16203,6 +16203,8 @@ static Facts PitBringParty(float x, float y, float z)
 
 // LBRS step 93 (12-24): a hunter stood still on his formation spot 16.3 yd from the start point for the whole minute.
 // He is walked in after 5 s, again every 10 s, at most 4 times; one with no path still meets the pause at 60 s.
+static bool Has(const std::string& text, const std::string& part);
+
 static void TestBringGatherWalksAMemberWhoStandsOutside()
 {
     DungeonPlan const plan = PitBringPlan();

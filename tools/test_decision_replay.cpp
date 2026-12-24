@@ -385,7 +385,7 @@ void RecordRestTicks(DecisionCapture::Sink& sink, std::uint32_t restCapMs)
     DungeonRun::SetTuning(tuned);
     DungeonRun::Run run = DungeonRun::Start(&plan);
     run.phase = DungeonRun::Phase::Rest;
-    run.phaseMs = 70000; // past the shipped 60 s cap
+    run.phaseMs = 130000; // past the shipped 120 s cap
     for (std::uint64_t seq = 1; seq <= 2; ++seq)
     {
         DungeonRun::Facts facts;
@@ -408,7 +408,7 @@ void TestRecordedTuningIsReplayed()
     MemSink tunedSink;
     RecordRestTicks(tunedSink, 300000);
     MemSink shippedSink;
-    RecordRestTicks(shippedSink, 60000);
+    RecordRestTicks(shippedSink, 120000);
     Capture capture;
     Capture shipped;
     std::string err;
@@ -443,7 +443,7 @@ void TestRecordedTuningIsReplayed()
     for (const TickResult& tick : report.ticks)
         CHECK(tick.reproduced);
 
-    // The same ticks without the `tune` member: the replay is on the shipped 60 s cap and ends the rest, so neither
+    // The same ticks without the `tune` member: the replay is on the shipped 120 s cap and ends the rest, so neither
     // tick reproduces.
     MiniJson::Value root;
     CHECK(LoadJson(path, root));
