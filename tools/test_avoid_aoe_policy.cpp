@@ -1542,5 +1542,22 @@ int main()
     }
     std::cout << "  [PASS] a trail point is on the bot's floor, a short walk and inside the tank's bound\n";
 
+    // #1265 the walk back after an anchored step that found nothing judges the way the same: not the 44 yd ramp.
+    {
+        std::vector<AoePoint> const way{{-9.0f, 0, 0}, {-4.0f, 0, 0}};
+        auto const any = [](AoePoint const&) { return true; };
+        auto const back = [&](ai::AoeTrailWalks* walks, float lastYd, float restYd)
+        {
+            return ai::AoeTrailBack(way, AoePoint{0, 0, 0}, walks, [&](std::size_t k) { return k == 1 ? lastYd : restYd; }, any);
+        };
+        AoeTrailWalks ramp{ 0, 0, 0, 0, 0, 5.0f, false }, flat = ramp;
+        CHECK(back(&ramp, 44.0f, 10.0f) == 0);
+        CHECK(back(&flat, 4.0f, 10.0f) == 1);
+        CHECK(back(nullptr, 44.0f, 10.0f) == 1); // no anchored step: as before
+        AoeTrailWalks tank{ 0, 0, 0, 6, 0, 5.0f, true };
+        CHECK(back(&tank, 4.0f, 9.0f) == -1); // both farther than 8 yd from the fight point
+    }
+    std::cout << "  [PASS] the walk back keeps the trail rule\n";
+
     return 0;
 }

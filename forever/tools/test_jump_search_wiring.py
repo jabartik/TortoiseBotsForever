@@ -74,6 +74,10 @@ class JumpSearchBudgetWiringTest(unittest.TestCase):
         for search, before in ((IN_RANGE, "GetReachableRandomPointOnGround("), (ALONG_PATH, "dest.GetPathStepFrom(src,")):
             self.assert_order(search, "distanceFrom, 0, 1)", "directionResume.stopped &&", before)
 
+    def test_every_new_order_drops_the_kept_one(self):
+        self.assert_order(EXECUTE, 'ai->HearJumpOrder(event.GetOwner() != nullptr, event.getSource() == "jump order");',
+                          "jumpInPlace = true;", "GetPossibleJumpStartForInRange(meter,")
+
     def test_an_order_without_time_is_kept_and_tried_again(self):
         self.assert_order(EXECUTE, "noTime = meter.Short();", "if (!automatic)",
                           'ai->NoteJumpOrder(!jumpPoint && noTime, asked, event.GetOwner()->GetGUID(), event.getSource() == "jump order",')

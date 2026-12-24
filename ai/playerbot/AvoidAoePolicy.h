@@ -220,10 +220,10 @@ namespace ai
         float botX = 0.0f, botY = 0.0f, botZ = 0.0f, anchorX = 0.0f, anchorY = 0.0f;
         float radius = 0.0f;
         bool tank = false;
-        std::vector<std::pair<std::size_t, float>> read; // spot, walk in yards (-1: no path)
-        // The walk to spot i, -1: no candidate. `path()` reads it: its length, -1 without one.
-        template <class Path>
-        float Of(std::size_t i, AoeLineExit const& spot, Path path)
+        std::vector<std::pair<std::size_t, float>> read; // point, walk in yards (-1: no path)
+        // The walk to point i of the way, -1: no candidate. `path()` reads it: its length, -1 without one.
+        template <class Spot, class Path>
+        float Of(std::size_t i, Spot const& spot, Path path)
         {
             float const maxYd = radius + kAoeTrailWalkExtraYd;
             float const dx = spot.x - botX, dy = spot.y - botY;
@@ -645,6 +645,18 @@ namespace ai
                 return int(i - 1);
         }
         return -1;
+    }
+
+    // The walk back after an anchored step that found nothing (`walks`; null without one): the same judging of each point first.
+    // `path(k)` reads the walk to point k.
+    template <class Point, class Path, class Passes>
+    inline int AoeTrailBack(std::vector<Point> const& trail, AoePoint const& bot, AoeTrailWalks* walks, Path path, Passes passes)
+    {
+        return AoeTrailStep(trail, bot, [&](Point const& point)
+        {
+            std::size_t const k = static_cast<std::size_t>(&point - trail.data());
+            return (!walks || walks->Of(k, point, [&] { return path(k); }) >= 0.0f) && passes(point);
+        });
     }
 
     // The last resort, when no landing and no way is free: a party member who stands outside every effect, within this reach.

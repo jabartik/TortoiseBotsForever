@@ -188,6 +188,18 @@ void TestResume()
     CHECK(Plus90(6, resume, 3.5f, 44.0f));
 }
 
+// 'jump tome' got no time, then 'jump inplace': the kept order is gone.
+void TestNewOrderDrops()
+{
+    ai::JumpOrderKept kept;
+    kept.After(true, false, 1000);
+    kept.Heard(false, false); // the bot's own jump
+    kept.Heard(true, true);   // the kept order's retry
+    CHECK(kept.Due(1100));
+    kept.Heard(true, false);
+    CHECK(!kept.Due(1200));
+}
+
 void TestPause()
 {
     ai::JumpRetryPause pause;
@@ -224,6 +236,7 @@ int main()
     TestOwnSpot();
     TestOrderKept();
     TestResume();
+    TestNewOrderDrops();
     TestPause();
     TestCheapTests();
     std::cout << "test_jump_search_policy: OK\n";

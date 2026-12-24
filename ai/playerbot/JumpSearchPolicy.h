@@ -170,6 +170,13 @@ namespace ai
             armed = noTime;
         }
 
+        // A jump asked of the bot: a player's new order drops the kept one; its own retry and the bot's own jumps do not.
+        void Heard(bool order, bool retry)
+        {
+            if (order && !retry)
+                armed = false;
+        }
+
         bool Due(std::uint32_t nowMs)
         {
             armed = armed && nowMs - sinceMs < kJumpOrderKeepMs;
