@@ -33,6 +33,7 @@ struct Keys
     bool blinkIdleGuard = false;            // TortoiseBots.Run.BlinkIdleGuard
     bool leashLivePath = false;             // TortoiseBots.Run.LeashLivePath
     bool hunterLoneWolf = false;            // TortoiseBots.Run.HunterLoneWolf
+    bool rogueShank = false;                // TortoiseBots.Run.RogueShank
     bool recallWalkFirst = false;           // TortoiseBots.Run.RecallWalkFirst
     bool standHoldWalkFirst = false;        // TortoiseBots.Run.StandHoldWalkFirst
     bool memberFloorRescue = false;         // TortoiseBots.Run.MemberFloorRescue

@@ -46,6 +46,7 @@ void LoadConfig()
     k.blinkIdleGuard = flag("TortoiseBots.Run.BlinkIdleGuard", false);
     k.leashLivePath = flag("TortoiseBots.Run.LeashLivePath", false);
     k.hunterLoneWolf = flag("TortoiseBots.Run.HunterLoneWolf", false);
+    k.rogueShank = flag("TortoiseBots.Run.RogueShank", false);
     k.recallWalkFirst = flag("TortoiseBots.Run.RecallWalkFirst", false);
     k.standHoldWalkFirst = flag("TortoiseBots.Run.StandHoldWalkFirst", false);
     k.memberFloorRescue = flag("TortoiseBots.Run.MemberFloorRescue", false);
