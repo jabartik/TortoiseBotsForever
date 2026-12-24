@@ -3846,6 +3846,11 @@ struct Run
     State state = State::Running;
     Phase phase = Phase::Begin;
     sneak::State sneakState; // #1265: the current `sneak` row's state (SneakRowPolicy.h)
+    // #1265: the live pack read around a sneak row's start (kept a few seconds) and the gather walk order the host checks its route against
+    std::vector<StandPackReach> sneakGatherPacks;
+    bool sneakGatherPackRead = false;
+    std::uint32_t sneakGatherPackAtMs = 0;
+    std::string sneakGatherWalkOrder;
     std::string note;        // what it does now, or why it paused
     AdjustAsk adjustAsk;     // the pause's own remedy (AskAdjust sets it after Pause; Pause clears it first)
     // The last health bracket of the linked_death note (the highest living member's hp in 5 % steps; -1 none read):
@@ -8339,6 +8344,9 @@ inline void NotePullCapStart(Run& r)
 TB_RUN_FN void ResetStep(Run& r)
 {
     r.sneakState.ResetRow(); // #1265: a `sneak` row entered again starts over (it gives back what the host still holds first)
+    r.sneakGatherPacks.clear();
+    r.sneakGatherPackRead = false;
+    r.sneakGatherWalkOrder.clear();
     // The stealth bait is the step's own: a fresh step, a resume or a skip starts its walk and clock over (StealthBaitClear).
     r.baitStep = static_cast<std::size_t>(-1);
     r.baitArrivedMs = 0;
@@ -16985,6 +16993,15 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         SneakOrderRefused(r, order, answer);
         return;
     }
+    // #1265: a sneak gather walk the host refused (a live pack on the way, no route): counted for the gather's pause.
+    for (auto& w : r.sneakState.gatherWalks)
+        if (!w.order.empty() && w.order == order && OrderStillOpen(r, orderNo))
+        {
+            ++w.refused;
+            w.refusedWhy = FirstSentence(answer);
+            r.note = "sneak: gathering: " + w.name + "'s walk to the lead bot was refused (" + w.refusedWhy + ")";
+            return;
+        }
     // TortoiseBots.Run.HazardWalkOutFirm: a second walk out of an effect the host refused: it is tried again, never a pause.
     if (r.hazardWalkFirm && !r.hazardWalkOrder.empty() && order == r.hazardWalkOrder)
     {
@@ -57530,6 +57547,9 @@ inline sneak::In SneakInput(const Run& r, const Facts& f, const PlanStep& s)
         sm.bagsFull = m.sneakBagsFull;
         sm.wayYd = m.sneakWayYd;
         sm.petsOut = m.sneakPets;
+        sm.resting = m.resting;
+        sm.manaPct = m.manaPct;
+        sm.healthPct = m.healthPct;
         in.members.push_back(sm);
     }
     for (const PlayerFact& p : f.players)
@@ -57549,6 +57569,8 @@ inline sneak::In SneakInput(const Run& r, const Facts& f, const PlanStep& s)
             in.deadNames.push_back(p.name);
     }
     in.realPlayer = !f.players.empty();
+    in.packRead = r.sneakGatherPackRead && r.runMs >= r.sneakGatherPackAtMs &&
+        r.runMs - r.sneakGatherPackAtMs <= sneak::kPackFreshMs;
     return in;
 }
 
@@ -57608,11 +57630,38 @@ inline bool SneakGuardTick(Run& r, const Facts& f, std::string& order)
     return true;
 }
 
+// #1265: the live pack read around the sneak row's start (the previous row's point) is cached for a few seconds, so the
+// gather's walk orders are judged against the packs that stand there.
+inline void SneakGatherPackRead(Run& r, const Facts& f)
+{
+    if (!r.plan || r.step == 0 || r.step - 1 >= r.plan->steps.size())
+        return;
+    PlanStep const& prev = r.plan->steps[r.step - 1];
+    if (f.rescueRead && ai::PlanDistance(f.rescueReadX, f.rescueReadY, f.rescueReadZ, prev.x, prev.y, prev.z) <= kArriveYd)
+    {
+        r.sneakGatherPacks = f.rescueReach;
+        r.sneakGatherPackRead = true;
+        r.sneakGatherPackAtMs = r.runMs;
+        if (r.rescueScanWanted &&
+            ai::PlanDistance(r.rescueScanX, r.rescueScanY, r.rescueScanZ, prev.x, prev.y, prev.z) <= kArriveYd)
+            r.rescueScanWanted = false; // the read is taken; another is asked for when it ages out
+    }
+}
+
 // The row: the verdict of the state machine as the one order of the tick, a walk, a pause or the end of the step.
 inline void SneakStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, std::string& order)
 {
+    SneakGatherPackRead(r, f);
     sneak::In const in = SneakInput(r, f, s);
     sneak::Out const out = sneak::Tick(r.sneakState, in, dt);
+    if (out.needPackRead && !in.packRead && r.plan && r.step > 0 && r.step - 1 < r.plan->steps.size())
+    {
+        PlanStep const& prev = r.plan->steps[r.step - 1];
+        bool const ours = r.rescueScanWanted &&
+            ai::PlanDistance(r.rescueScanX, r.rescueScanY, r.rescueScanZ, prev.x, prev.y, prev.z) <= kArriveYd;
+        if (!ours && !r.rescueScanWanted)
+            RequestRescueScan(r, r.step - 1, false);
+    }
     bool const walking = out.act == sneak::Act::GoEnd || out.act == sneak::Act::GoStart;
     if (!walking && r.phase != Phase::Wait)
         EnterPhase(r, Phase::Wait); // the row's own wait: no pull, rest or walk phase of the plain steps applies
@@ -57648,7 +57697,18 @@ inline void SneakStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t d
         }
         return;
     }
-    if (out.act == sneak::Act::Back)
+    if (out.act == sneak::Act::WalkMember)
+    {
+        order = WithStayRange(WalkOrder(out.who, in.leadX, in.leadY, in.leadZ), sneak::kGatherArriveYd);
+        r.sneakGatherWalkOrder = order;
+        for (auto& w : r.sneakState.gatherWalks)
+            if (w.name == out.who)
+            {
+                w.order = order;
+                break;
+            }
+    }
+    else if (out.act == sneak::Act::Back)
         order = "sneak walk " + Num(in.startX) + " " + Num(in.startY) + " " + Num(in.startZ) + " " + Num(sneak::kArriveYd) + " " + out.who;
     else if (out.act != sneak::Act::None)
         order = SneakOrderText(out.act, s);
@@ -60055,6 +60115,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     if (r.eventOn)
         r.eventMs += dt; // an event's clock runs in its fights too
     r.gatherOrder.clear(); // only this tick's gather can be refused next
+    r.sneakGatherWalkOrder.clear(); // only this tick's sneak gather walk is checked against the packs
     if (f.anchorPathRead)
         r.anchorPathWanted = false;
     UpdateStill(r, f, dt);

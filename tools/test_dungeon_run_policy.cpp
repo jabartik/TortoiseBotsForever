@@ -38,6 +38,7 @@ using namespace TortoiseBots::DungeonRun;
 using ai::DungeonPlan;
 using ai::PlanStep;
 using ai::PlanStepKind;
+static bool Has(const std::string& text, const std::string& part); // defined with the note helpers below
 
 // The tuning most tests were written on: what 1.0 switched on by default, off again. A test of one of these settings turns
 // it on itself; TestRunTuningDefaults reads the shipped defaults (RunTuning{}).

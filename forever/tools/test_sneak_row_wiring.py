@@ -35,6 +35,13 @@ class SneakWiring(unittest.TestCase):
         for call in ('sneakrow::PetsAway', 'sneakrow::Drink', 'sneakrow::QuietOff', 'sneakrow::End'):
             self.assertIn(call, body)
 
+    def test_the_gather_walk_never_passes_a_live_pack(self):
+        walk = function(read('TbRunOrders.cpp'), 'OrderAnswer DoWalk(')
+        self.assertIn('sneakGatherWalk', walk)
+        self.assertIn('WayPassesPack(check.way, walkRun->sneakGatherPacks)', walk)
+        policy = (ROOT / 'runtime/DungeonRunPolicy.h').read_text()
+        self.assertIn('r.sneakGatherWalkOrder = order;', policy)
+
     def test_walk_is_one_own_come_per_bot_without_the_pack_clearance(self):
         body = function(read('TbRunOrders.cpp'), 'OrderAnswer DoSneak(')
         walk = body[body.index('Batch batch(ctx.fromRun)'):]
