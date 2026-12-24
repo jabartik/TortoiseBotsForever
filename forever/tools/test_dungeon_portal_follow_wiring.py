@@ -39,13 +39,15 @@ class PortalFollow(unittest.TestCase):
         self.assertIn("bot.brain ? engine::HasPinnedTravelTarget(me) : bot.onTrip", body)
         self.assertNotIn("TeleportTo", body)
 
-    def test_a_far_follower_in_a_dungeon_keeps_coming(self):
+    def test_a_follower_left_behind_is_said_and_not_moved(self):
         think = MGR[MGR.index("void BotMgr::Think(Bot& bot, Player* me)"):MGR.index("void BotMgr::FreeThink(")]
-        self.assertIn("if (far && me->GetMap()->IsDungeon())\n        FollowFar(bot, me, master);", think)
-        body = MGR[MGR.index("void BotMgr::FollowFar("):MGR.index("bool BotMgr::FollowThroughPortal(")]
-        for needle in ("engine::FollowsNow(me)", "BotLedRunLead(me).IsEmpty()", "PathGenerator path(me);",
-                       "LegOfPath(points, kFarLegYd)", "TellsBehind(noPath, bot.farCombatMs,"):
+        self.assertIn("if (far && me->GetMap()->IsDungeon())\n        NoteBehind(bot, me, master);", think)
+        body = MGR[MGR.index("void BotMgr::NoteBehind("):MGR.index("bool BotMgr::FollowThroughPortal(")]
+        for needle in ("BotLedRunLead(me).IsEmpty()", "engine::FollowsNow(me)", "StaysOutside(",
+                       "WatchBehind(bot.behind,", "BehindLine(names, farthest)"):
             self.assertIn(needle, body)
+        for never in ("MovePoint", "GetMotionMaster", "SetStandState", "TeleportTo"):
+            self.assertNotIn(never, body)
 
     def test_a_new_engine_gets_the_players_word(self):
         think = MGR[MGR.index("void BotMgr::Think(Bot& bot, Player* me)"):MGR.index("void BotMgr::FreeThink(")]

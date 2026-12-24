@@ -2,7 +2,6 @@
 // TbBotMgr::Think asks it before it drops the brain of an alive bot.
 #pragma once
 
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -82,45 +81,29 @@ inline std::string FarMembersLine(std::vector<std::string> const& names)
     return list.empty() ? list : "waiting for " + list + " (over 150 yd away)";
 }
 
-// A following bot far behind its player inside the same copy walks on to him in legs along the real path Outside dungeons nothing changes.
-constexpr float kFarFollowYd = 100.0f;                 // nearer is the engine's own follow
-constexpr float kFarLegYd = 60.0f;                     // one leg along the path
-constexpr std::uint32_t kFarQueryMs = 1000;            // one path query a second and bot
-constexpr std::uint32_t kFarCombatTellMs = 20000;
-constexpr std::uint32_t kFarTellEveryMs = 60000;
-inline bool FarFollowWalks(bool dungeonSameCopy, bool follows, bool alive, bool inCombat, bool busy, float yd)
-{
-    return dungeonSameCopy && follows && alive && !inCombat && !busy && yd > kFarFollowYd;
-}
+// A follower in the player's copy who is left behind: over kBehindYd away and no nearer for kBehindStillMs. The host only
+// says so (BehindLine), at most once a minute; it moves nobody.
+constexpr float kBehindYd = 150.0f;
+constexpr float kBehindNearerYd = 5.0f;                // this much closer counts as coming
+constexpr std::uint32_t kBehindStillMs = 20000;
+constexpr std::uint32_t kBehindTellEveryMs = 60000;
 
-struct PathPoint3
+struct BehindWatch
 {
-    float x = 0.0f, y = 0.0f, z = 0.0f;
+    float bestYd = 0.0f;                               // 0: not watched
+    std::uint32_t stillMs = 0;
+    bool Behind() const { return stillMs >= kBehindStillMs; }
 };
 
-// The point `legYd` along the path (its end when the path is shorter). The path's first point is the bot.
-inline PathPoint3 LegOfPath(std::vector<PathPoint3> const& path, float legYd)
+// `stepMs` since the last look; `follows` is false for a bot told to stay, a dead one, or one a run leads.
+inline void WatchBehind(BehindWatch& watch, bool follows, float yd, std::uint32_t stepMs)
 {
-    float walked = 0.0f;
-    for (std::size_t i = 1; i < path.size(); ++i)
-    {
-        PathPoint3 const& a = path[i - 1];
-        PathPoint3 const& b = path[i];
-        float const yd = std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z));
-        if (walked + yd >= legYd && yd > 0.0f)
-        {
-            float const t = (legYd - walked) / yd;
-            return { a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t };
-        }
-        walked += yd;
-    }
-    return path.empty() ? PathPoint3{} : path.back();
-}
-
-// The player is told when the bots cannot come (no path) or he fights and they are still behind, at most once a minute.
-inline bool TellsBehind(bool noPath, std::uint32_t playerCombatMs, bool saidBefore, std::uint32_t sinceSaidMs)
-{
-    return (noPath || playerCombatMs > kFarCombatTellMs) && (!saidBefore || sinceSaidMs >= kFarTellEveryMs);
+    if (!follows || yd <= kBehindYd)
+        watch = BehindWatch();
+    else if (watch.bestYd == 0.0f || yd < watch.bestYd - kBehindNearerYd)
+        watch = BehindWatch{ yd, 0 };
+    else if (watch.stillMs < kBehindStillMs)
+        watch.stillMs += stepMs;
 }
 
 inline std::string BehindLine(std::vector<std::string> const& names, float yd)
