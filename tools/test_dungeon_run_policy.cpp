@@ -78812,7 +78812,7 @@ static void TestBossNotAtHisSpotIsSearchedForInTheInstance()
     {
         Run old = Start(&plan);
         old.bossStepsDown.insert(0);
-        old.corpses[3976] = CorpseMark{0xC1, 30.0f, 0.0f, 0.0f};
+        old.bossTakenCorpses = {0xC1};
         Facts yonder = f;
         yonder.bossReadAlive = true;
         Tick(old, yonder);
@@ -78827,10 +78827,39 @@ static void TestBossNotAtHisSpotIsSearchedForInTheInstance()
         // With no living one read since the kill, its corpse proves the replayed row down as before.
         Run replayed = Start(&plan);
         replayed.bossStepsDown.insert(0);
-        replayed.corpses[3976] = CorpseMark{0xC1, 30.0f, 0.0f, 0.0f};
+        replayed.bossTakenCorpses = {0xC1};
         corpse.bossCorpseGuid = 0xC1;
         Tick(replayed, corpse);
         CHECK(replayed.step == 1);
+    }
+    // A boss fought too far from the point for the creature scan (no bossReadAlive) is remembered from the fight itself.
+    {
+        Run pulled = Start(&plan);
+        Facts fight = f;
+        fight.anyInCombat = true;
+        UnitFact dragged = Unit(0xB3, 3976, 5.0f);
+        dragged.hostile = dragged.attackable = dragged.engaged = true;
+        fight.engagedRead = true;
+        fight.engagedUnits = {dragged};
+        Tick(pulled, fight);
+        CHECK(pulled.bossReadAliveRows.count(0));
+    }
+    // A body taken as a kill stays taken, whatever a loot row or a second kill does to the loot mark.
+    {
+        Run first = Start(&plan);
+        Facts body = f;
+        body.bossDeadNearSpot = true;
+        body.bossCorpseGuid = 0xC1;
+        Tick(first, body);
+        CHECK(first.step == 1 && first.bossTakenCorpses.count(0xC1));
+        Run twice = Start(&plan);
+        twice.bossStepsDown.insert(0);
+        twice.bossTakenCorpses = {0xC1, 0xC2}; // two kills, no loot mark left
+        Facts yonder = f;
+        yonder.bossReadAlive = true;
+        Tick(twice, yonder);
+        Tick(twice, body);
+        CHECK(twice.step == 0);
     }
     // A summoning boss a door needs (the loader's own 262144, or a hand-set row) pauses.
     plan.steps[0].flags = ai::kPlanFlagNoSkip;
