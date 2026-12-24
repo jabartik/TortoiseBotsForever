@@ -185,4 +185,13 @@ namespace ai
         return !battleground && enemiesInRadius >= WARRIOR_THUNDER_CLAP_PACK;
     }
 
+    // Protection's Shield Block goes before Sunder Armor and Shield Slam only while something hits him in melee and he is
+    // hurt (under 80 % health) or two or more do. Otherwise its row stays below them, so that threat does not fall.
+    constexpr std::uint8_t WARRIOR_URGENT_BLOCK_HEALTH_PCT = 80;
+    inline bool ShouldShieldBlockFirst(std::uint32_t meleeAttackers, std::uint8_t healthPct, bool battleground)
+    {
+        return !battleground && meleeAttackers >= 1 &&
+            (healthPct < WARRIOR_URGENT_BLOCK_HEALTH_PCT || meleeAttackers >= 2);
+    }
+
 } // namespace ai

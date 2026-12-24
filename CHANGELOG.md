@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Protection warrior bots now raise Shield Block before Sunder Armor and Shield Slam while they are hurt (under 80 % health) or hit by two or more enemies
 - Protection warrior bots now cast Thunder Clap whenever it is ready against 3 or more enemies, not only when the target lost the debuff
 - Protection paladin bots now use Swift Judgement with Seal of Fury as a second taunt while Judgement is on cooldown (with Seal of Fury up it was never used at all)
 - Bots: a stealthed rogue or prowling cat druid now walks to its formation place beside a player who leads his own bots instead of standing still until he leaves the place's reach (a bot-led run is unchanged)

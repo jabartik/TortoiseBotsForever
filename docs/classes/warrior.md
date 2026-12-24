@@ -29,7 +29,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
 - **Automatic pull-back:** In a dungeon, when the tank starts a pull on its own, it opens from range and then walks the pack back to the group, so the fight happens at the party instead of at the pack. A `pullback` order uses the same return; it ends when the tank reaches the anchor or after `AiPlayerbot.PullBackMaxReturnTime` (15 seconds).
 - **Healer Rescue:** In combat, a mob hitting the healer or another non-tank member 8-25 yards away gets *Intercept* (a Berserker Stance swap and back) when the rage left after the swap pays for it; otherwise the tank runs in and taunts.
 - **Threat Generation:**
-  - Maintains *Shield Block* on cooldown, which opens up *Revenge*.
+  - Maintains *Shield Block* on cooldown, which opens up *Revenge*. While something hits the tank in melee and it is under 80% health, or two or more do, the block goes before *Sunder Armor* and *Shield Slam* (not in a battleground).
   - Uses *Revenge* as soon as a block, dodge or parry opens it, before *Sunder Armor* and *Shield Slam*.
   - Stacks *Sunder Armor* to 5 stacks, refreshing before expiry. With [`AiPlayerbot.AnnounceSunderStacks`](../server/settings/class-behaviour.md#aiplayerbotannouncesunderstacks) on (off by default), says "5 Sunders on <target>" once per elite or boss target when a real player is in the group; damage-dealing warriors do the same.
   - Casts *Shield Slam* on cooldown (or when procced by Improved Shield Slam).

@@ -79,5 +79,32 @@ class ThunderClapOnPackTest(unittest.TestCase):
         self.assertNotIn("DebuffSpellAction::isUseful", body)
 
 
+class UrgentShieldBlockTest(unittest.TestCase):
+    def rows(self):
+        return block(source("warrior/ProtectionWarriorStrategy.cpp"),
+                     "void ProtectionWarriorStrategy::InitCombatTriggers")
+
+    def relevance(self, trigger):
+        found = re.search(r'"%s",\s*NextAction::array\(0, new NextAction\("[^"]+", ACTION_HIGH \+ ([\d.]+)f?\)'
+                          % trigger, self.rows())
+        return float(found.group(1))
+
+    def test_above_sunder_and_slam_below_revenge(self):
+        urgent = self.relevance("urgent shield block")
+        self.assertGreater(urgent, self.relevance("sunder armor"))
+        self.assertGreater(urgent, self.relevance("light rage available"))
+        self.assertGreater(urgent, self.relevance("patchwerk shield slam"))
+        self.assertLess(urgent, self.relevance("revenge"))
+        self.assertIn('new NextAction("shield block", ACTION_HIGH + 2)', self.rows())
+
+    def test_trigger_counts_who_hits_him_and_asks_the_rule(self):
+        context = source("warrior/WarriorAiObjectContext.cpp")
+        self.assertRegex(context, r'creators\["urgent shield block"\][^\n]*new UrgentShieldBlockTrigger\(ai\)')
+        body = block(source("warrior/WarriorTriggers.cpp"), "bool UrgentShieldBlockTrigger::IsActive()")
+        for call in ('"attackers"', "GetVictim() == bot", "IsWithinMeleeRange(", "ShouldShieldBlockFirst(",
+                     "InBattleground()", "BuffTrigger::IsActive()"):
+            self.assertIn(call, body)
+
+
 if __name__ == "__main__":
     unittest.main()

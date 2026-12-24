@@ -21,6 +21,14 @@ namespace ai
     BUFF_TRIGGER_A(DefensiveStanceTrigger, "defensive stance");
     BUFF_TRIGGER_A(BerserkerStanceTrigger, "berserker stance");
     BUFF_TRIGGER_A(ShieldBlockTrigger, "shield block");
+    // The same block, asked for before the threat builders (ShouldShieldBlockFirst).
+    class UrgentShieldBlockTrigger : public BuffTrigger
+    {
+    public:
+        UrgentShieldBlockTrigger(PlayerbotAI* ai) : BuffTrigger(ai, "shield block") {}
+        std::string getName() override { return "urgent shield block"; }
+        bool IsActive() override;
+    };
     DEBUFF_TRIGGER(RendDebuffTrigger, "rend");
 
     class SunderArmorDebuffTrigger : public DebuffTrigger

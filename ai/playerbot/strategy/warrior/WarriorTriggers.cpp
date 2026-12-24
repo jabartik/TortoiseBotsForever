@@ -65,6 +65,19 @@ bool ThunderClapOnPackTrigger::IsActive()
     return ShouldThunderClapPack(enemies, bot->InBattleground()) && SpellCanBeCastedTrigger::IsActive();
 }
 
+bool UrgentShieldBlockTrigger::IsActive()
+{
+    uint32 meleeAttackers = 0;
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+    {
+        Unit* const enemy = ai->GetUnit(guid);
+        if (enemy && enemy->IsAlive() && enemy->GetVictim() == bot && bot->IsWithinMeleeRange(enemy))
+            ++meleeAttackers;
+    }
+    return ShouldShieldBlockFirst(meleeAttackers, AI_VALUE2(uint8, "health", "self target"), bot->InBattleground()) &&
+        BuffTrigger::IsActive();
+}
+
 bool ShieldBlockTrigger::IsActive()
 {
     Unit* target = AI_VALUE(Unit*, "current target");

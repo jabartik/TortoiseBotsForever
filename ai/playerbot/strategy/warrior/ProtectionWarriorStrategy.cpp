@@ -154,6 +154,12 @@ void ProtectionWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "shield block",
         NextAction::array(0, new NextAction("shield block", ACTION_HIGH + 2), NULL)));
 
+    // Hurt, or hit by two or more: the block goes before Sunder Armor (HIGH+5) and Shield Slam (HIGH+4). It stays under
+    // a usable Revenge (HIGH+5.5), which a block opens anyway.
+    triggers.push_back(new TriggerNode(
+        "urgent shield block",
+        NextAction::array(0, new NextAction("shield block", ACTION_HIGH + 5.25f), NULL)));
+
     triggers.push_back(new TriggerNode(
         "sunder armor",
         NextAction::array(0, new NextAction("sunder armor", ACTION_HIGH + 5), NULL)));

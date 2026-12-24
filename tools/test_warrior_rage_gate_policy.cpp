@@ -183,5 +183,15 @@ int main()
     CHECK(!ShouldThunderClapPack(3, true));
     std::cout << "  [PASS] thunder clap on a pack\n";
 
+    // Protection's Shield Block above Sunder and Shield Slam: hit in melee and under 80 % health or two attackers on him.
+    CHECK(ShouldShieldBlockFirst(1, 79, false));
+    CHECK(ShouldShieldBlockFirst(2, 100, false));
+    CHECK(ShouldShieldBlockFirst(9, 100, false));
+    CHECK(!ShouldShieldBlockFirst(1, 80, false));  // healthy against one: threat first
+    CHECK(!ShouldShieldBlockFirst(1, 100, false));
+    CHECK(!ShouldShieldBlockFirst(0, 10, false));  // nothing hits him: a block would block nothing
+    CHECK(!ShouldShieldBlockFirst(2, 50, true));
+    std::cout << "  [PASS] shield block before the threat builders\n";
+
     return 0;
 }
