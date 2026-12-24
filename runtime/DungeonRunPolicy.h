@@ -4608,6 +4608,7 @@ struct Run
     // out of the tank's shot when first seen): never waited for nor picked by PatrolStandPullGate again this step, left
     // to the plain pull (ResetStep clears it).
     std::unordered_set<std::uint64_t> standPullStatic;
+    std::unordered_map<std::uint64_t, std::uint32_t> standReturnFirstMs; // StandReturnFirst: the way back's time per unit
     // The stand-pull wander wait (WanderHoldTick): a step change (ResetStep), EndRunEarly, a wipe return and a lead death clear it.
     WanderHold wanderHold;
     // #945, a stand-pull pull row (StandPullPullRow): the members held at the stand. standHoldGatherMs: how long the
@@ -8632,6 +8633,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standApproachReached = false;
     r.ccOrderMs = 0;
     r.standPullStatic.clear();
+    r.standReturnFirstMs.clear();
     // The wander wait is cumulative across the pauses and resumes of its step, as standPullMs is (Resume calls ResetStep on the
     // same step): a spent wait stays spent, a holding one keeps its clock. A new step starts it over.
     if (r.wanderHold.step != r.step)
@@ -37401,6 +37403,29 @@ inline bool BodyPullStepOffEligible(const Run& r, const Facts& f, const PlanStep
 // walks back to the stand, walks to the step-off point or paused; null with `held` false when the gate is off or has
 // nothing to pull. `wanderReleased` is this tick's WanderHoldTick verdict (Released): the wanderers still out of shot are
 // no static pause this tick, so the shot goes out without judging them.
+constexpr std::uint32_t kStandReturnFirstMs = 20000; // a unit's "cannot be shot" verdict waits this long for the tank's way back
+
+// Sight and range decide against a unit only from the stand. With the lead bot off it (past the arrive radius: the last
+// fight left him there, and only a fight-back row walks him back) he walks back first and the judgement starts over (LBRS
+// step 256, Scholomance step 83, 12-24). One budget a unit: a stand he cannot reach ends in the pause as before.
+inline bool StandReturnFirst(Run& r, const Facts& f, const PlanStep& st, std::uint64_t unit, std::uint32_t dt,
+    std::string& order)
+{
+    if (!f.leadAlive || ai::PlanDistance(f.leadX, f.leadY, f.leadZ, st.x, st.y, st.z) <= kArriveYd)
+        return false;
+    std::uint32_t& spent = r.standReturnFirstMs[unit];
+    if (spent >= kStandReturnFirstMs)
+        return false;
+    if (spent % 3000 < dt)
+        order = TankWalkOrder(f, st.x, st.y, st.z);
+    spent += dt;
+    r.standPullMs = 0;
+    r.standPullOtherMs = 0;
+    r.standPullShotGuid = 0;
+    r.note = "back to the stand before judging the shot at " + GuidArg(unit);
+    return true;
+}
+
 inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt,
     std::string& order, bool& held, bool wanderReleased = false)
 {
@@ -37810,6 +37835,8 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         if (verdict.verdict == StandPullVerdict::Pause)
         {
             held = true;
+            if (st && best && StandReturnFirst(r, f, *st, best->guid, dt, order))
+                return nullptr;
             MarkStandPullSpent(r);
             std::string const unit = std::to_string(best->entry) + " " + GuidArg(best->guid);
             std::string const capS = std::to_string(StandPullCapMs(r) / 1000);
@@ -37945,6 +37972,7 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
         return text;
     };
     std::string staticList; // units first judged unable to come this tick (the one-tick note)
+    std::uint64_t backFor = 0; // ... or, with the tank off his stand, the first one to judge again from it
     auto judge = [&](const UnitFact& u)
     {
         if (!Pullable(r, f, u) || r.standPullStatic.count(u.guid))
@@ -37957,6 +37985,14 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
             bool const bodyStepOff = BodyPullStepOffEligible(r, f, s, u);
             if (!bodyStepOff && wanderReleased)
                 return; // the release tick: the unit in shot is shot, this one is judged later
+            // A verdict that would pause is the stand's: off it the unit is left unjudged while the way back has time.
+            if (!bodyStepOff && st && f.leadAlive && StandPullNoWalk(s) && fromStand > kArriveYd &&
+                r.standReturnFirstMs[u.guid] < kStandReturnFirstMs)
+            {
+                if (!backFor)
+                    backFor = u.guid;
+                return;
+            }
             if (!bodyStepOff)
             {
                 r.standPullStatic.insert(u.guid);
@@ -37980,6 +38016,11 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     for (const UnitFact& u : f.patrollers)
         if (PatrollerToWaitFor(r, f, u) && !PatrolShotGateWaits(r, u))
             judge(u);
+    if (backFor && (!pick || !inShotOf(*pick)) && StandReturnFirst(r, f, *st, backFor, dt, order))
+    {
+        held = true;
+        return nullptr;
+    }
     if (!staticList.empty())
     {
         held = true;

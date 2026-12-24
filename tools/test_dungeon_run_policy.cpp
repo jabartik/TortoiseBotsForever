@@ -116726,6 +116726,9 @@ static void TestWanderWaitUsesTheStandDistanceWithPatrollerShotGate()
         Facts f = facts(30.0f);
         f.units.front().spawnX = -12250.0f + 32.0f; // spawn 32 yd from the stand: reach 30 yd, past the 29 yd shot
         Tick(r, f);
+        CHECK(r.state == State::Running); // the lead bot is 7 yd off the stand: back first, the verdict is the stand's
+        f.leadX = -12250.0f;
+        Tick(r, f);
         CHECK(r.state == State::Paused);
     }
 }
@@ -122513,6 +122516,70 @@ static void TestHoldStandsTakeTheirOwnFloor()
         CHECK(st.z == 132.4f);
 }
 
+// 12-24, LBRS step 256 and Scholomance step 83: a no-walk stand pull judged "cannot be shot from the stand" while the
+// tank was not yet back on his stand. Off it he walks back first; the verdict is the stand's.
+static void TestStandPullJudgesAUnitOnlyFromTheStand()
+{
+    struct Case { float sx, sy, sz, ux, uy, uz, tx, ty, tz; char const* stand; };
+    Case const cases[] = {
+        // 256: the unit 18.1 yd from the stand, the tank 5.5 yd off it.
+        { 136.0f, 61.0f, 102.9f, 154.1f, 61.0f, 102.9f, 132.2f, 65.0f, 102.5f, "136.0 61.0 102.9" },
+        // 83: the unit 22.1 yd from the stand, the tank 5 yd short of it.
+        { 205.0f, 143.0f, 109.75f, 215.032f, 123.275f, 109.733f, 210.0f, 143.0f, 109.75f, "205.0 143.0 109.8" },
+    };
+    for (Case const& c : cases)
+    {
+        DungeonPlan plan;
+        PlanStep stand = Step(PlanStepKind::Move, c.sx, c.sy, c.sz);
+        PlanStep pull = Step(PlanStepKind::Pull, c.ux, c.uy, c.uz);
+        pull.flags = ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk;
+        pull.entries = {10475};
+        pull.radius = 4.0f;
+        plan.steps = {stand, pull, Step(PlanStepKind::Rest)};
+        auto const facts = [&c](float x, float y, float z, bool sees)
+        {
+            Facts f = Party(0);
+            f.leadX = x;
+            f.leadY = y;
+            f.leadZ = z;
+            f.seen = true;
+            f.pullStand = true;
+            f.leadShotYd = 28.5f + kStandPullMarginYd;
+            UnitFact u = Unit(7, 10475, ai::PlanDistance(x, y, z, c.ux, c.uy, c.uz));
+            u.x = c.ux;
+            u.y = c.uy;
+            u.z = c.uz;
+            u.losLead = sees;
+            f.units = {u};
+            return f;
+        };
+        Facts const off = facts(c.tx, c.ty, c.tz, false);
+        Run r = Start(&plan, 1);
+        std::string const first = Tick(r, off);
+        CHECK(r.state == State::Running && Has(first, c.stand));
+        for (int i = 0; i < 5; ++i)
+            Tick(r, off);
+        CHECK(r.state == State::Running);
+        std::string order;
+        for (int i = 0; i < 5 && order.compare(0, 9, "pullback ") != 0; ++i)
+            order = Tick(r, facts(c.sx, c.sy, c.sz, true));
+        CHECK(order == "pullback 7");
+
+        // A stand he cannot get back to: today's pause, after the one return of 20 s.
+        Run stuck = Start(&plan, 1);
+        std::uint32_t ms = 0;
+        for (; ms < 60000 && stuck.state == State::Running; ms += kTickMs)
+            Tick(stuck, off);
+        CHECK(stuck.state == State::Paused && ms > 20000 && ms <= 23000);
+        CHECK(Has(stuck.note, "cannot be shot from the stand"));
+
+        // On the stand the verdict is at once, as before.
+        Run onStand = Start(&plan, 1);
+        Tick(onStand, facts(c.sx, c.sy, c.sz, false));
+        CHECK(onStand.state == State::Paused && Has(onStand.note, "cannot be shot from the stand"));
+    }
+}
+
 int main()
 {
     SetTuning(BeforeOnePointOh());
@@ -125096,6 +125163,7 @@ int main()
     TestHoldStandsTakeTheirOwnFloor();
     TestDeadZonePullCancelledSkipsATrashRowAfterTwo();
     TestDeadZonePullCancelledPausesWhereAFailedPullPauses();
+    TestStandPullJudgesAUnitOnlyFromTheStand();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }
