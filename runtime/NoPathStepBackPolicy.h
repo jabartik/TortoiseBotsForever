@@ -28,7 +28,7 @@ namespace NoPathBack {
 constexpr char kNoRouteMark[] = "(no navmesh route reaches it)";
 
 constexpr float kReachedMaxYd = 6.0f;   // the last spot he really stood on is taken up to this far away
-constexpr float kMinStepYd = 1.05f;     // a move within 1 yd is "hold here" (RemoteCommander::kAtLeadDistance): no walk
+constexpr float kMinStepYd = 1.5f;      // half a yard past kArriveYd: a nearer spot is reached where he stands, the try wasted
 constexpr float kRingYd = 1.5f;         // else a spot this far from him
 constexpr float kFloorDz = 2.0f;        // the spot, and the way to it, stay on his floor
 constexpr float kRangeYd = 0.5f;        // the step's stay range (the follow range, 4 yd, would leave him where he is)

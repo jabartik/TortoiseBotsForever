@@ -57570,6 +57570,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
         UpdateHold(r, f);
         if (!r.hold.empty())
         {
+            r.noPathBack.phase = NoPathBack::StepPhase::Idle; // its spot and packs were read before the hold: dropped
             if (!SummonHeldToLead(r, f, order))
             {
                 // A held summon still in flight: the step must not run on a

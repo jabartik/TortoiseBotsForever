@@ -682,8 +682,8 @@ bool WayPassesPack(std::vector<G3D::Vector3> const& way, std::vector<DungeonRun:
 
 // TortoiseBots.Run.NoPathStepBack: the spot one short step away that the lead bot can walk to and can walk on to the
 // refused order's point from. Both paths are read before he moves, at most NoPathBack::kMaxQueries of them. The walk to the
-// spot is a whole navmesh path on his floor (never off a ledge) that enters no live pack's aggro range; the walk on is
-// judged as CheckLeadMove judges a run's move. Nothing read (packs unread): no spot.
+// spot is a whole navmesh path on his floor (never off a ledge), through no closed door and into no live pack's aggro
+// range; the walk on is judged as CheckLeadMove judges a run's move. Nothing read (packs unread): no spot.
 NoPathBack::Found FindNoPathStepBack(Player* lead, NoPathBack::Memory const& memory)
 {
     NoPathBack::Found const none;
@@ -736,9 +736,16 @@ NoPathBack::Found FindNoPathStepBack(Player* lead, NoPathBack::Memory const& mem
             return false;
         std::vector<NoPathBack::Spot> way{from};
         float walked = 0.0f;
+        G3D::Vector3 const lift(0.0f, 0.0f, 1.0f);
+        G3D::Vector3 door;
         for (G3D::Vector3 const& v : PathPointsCompat(path))
         {
             if (std::fabs(v.z - from.z) > NoPathBack::kFloorDz)
+                return false;
+            // The navmesh runs through a closed door (a game object): the core's path search keeps clear of one only with a
+            // PathGenerator::ClosedDoorCheck, which the module does not set. No leg may cross one, tested a yard up as there.
+            if (map->FindClosedDoorOnSegment(lead->GetPhaseShift(),
+                    G3D::Vector3(way.back().x, way.back().y, way.back().z) + lift, v + lift, door))
                 return false;
             walked += NoPathBack::Distance(way.back(), NoPathBack::Spot{v.x, v.y, v.z});
             way.push_back(NoPathBack::Spot{v.x, v.y, v.z});

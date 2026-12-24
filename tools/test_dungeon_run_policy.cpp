@@ -122685,6 +122685,21 @@ static void TestNoPathStepBackIsBounded()
         Tick(r, f);
         CHECK(r.noPathBack.phase == NoPathBack::StepPhase::Idle && r.state == State::Running);
     }
+    { // a hold starts on the way: the spot read before it is stale, the step is dropped
+        Facts f = Party(0);
+        std::string move;
+        Run r = AtTheLip(plan, f, move);
+        OrderRefused(r, move, kNoRouteAnswer, &f);
+        NoPathStepBackRead(r, true, -4, 0, 0);
+        r.regroup = true;
+        r.hold = {"Far"};
+        MemberFact far;
+        far.name = "Far";
+        far.yd = 50.0f;
+        f.members.push_back(far);
+        Tick(r, f);
+        CHECK(!r.hold.empty() && r.state == State::Running && r.noPathBack.phase == NoPathBack::StepPhase::Idle);
+    }
     { // the step's own order refused: today's pause, naming the refused move
         Facts f = Party(0);
         std::string move;
@@ -122728,6 +122743,13 @@ static void TestNoPathStepBackSpots()
         NoPathBack::Note(memory, {100.0f + 2.0f * i, 0, 0});
     CHECK(memory.trail.size() == NoPathBack::kTrailSpots);
     CHECK(NoPathBack::Candidates(memory, {0, 0, 0}, {10, 0, 0}).size() == 8); // nothing within 6 yd left
+
+    // A spot 1.05 yd away is on the spot (kArriveYd) before he has moved: it would spend the step's one try where he stands.
+    NoPathBack::Memory beside;
+    NoPathBack::Note(beside, {-4, 0, 0});
+    NoPathBack::Note(beside, {-1.05f, 0, 0});
+    CHECK(beside.trail.size() == 2 && NoPathBack::Candidates(beside, {0, 0, 0}, {10, 0, 0}).front().x == -4.0f);
+    CHECK(NoPathBack::kMinStepYd >= NoPathBack::kArriveYd + NoPathBack::kRangeYd); // a step is a real move
 
     unsigned asked = 0;
     auto const floor = [](Spot&) { return true; };
