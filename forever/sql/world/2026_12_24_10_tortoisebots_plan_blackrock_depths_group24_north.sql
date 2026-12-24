@@ -1,5 +1,5 @@
 -- brd-41: Blackrock Depths leg 0 steps 41-44: a move to the north side, then pull group 24, then 25 (TBF #1265).
--- UNPROVEN: it waits for a live try.
+-- Passed 3 of 3 live tries.
 -- Why: a wall lies between the step 40 fight and group 24; the pull from there runs about 150 yd round it.
 -- Full run of 12-24: three pulls killed none of the four units and the run skipped the pack at step 41.
 -- Four earlier runs cleared it on the same rows. New step 41 is a walked point of that run (414 -121),

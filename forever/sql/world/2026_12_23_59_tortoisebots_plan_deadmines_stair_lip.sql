@@ -1,6 +1,7 @@
 -- deadmines: map 36, 15 legs, 184 steps, 122 pull groups, 171 unit rows
 -- Deadmines: the stand before step 167 moves off the lip of the ship's stair, core 0.1.44 (TBF #1265).
--- PROOF: UNPROVEN
+-- PROVEN: old stand 2 of 2 tries paused, new stand 7 of 7 passed, then one full run on core 0.1.44: 184 of 184 steps,
+-- 122 of 122 pulls, 46.9 minutes, 0 deaths, 0 wipes, 0 pauses.
 -- Written from the live-edit rows by script. Was 184 steps and 171 unit rows.
 --
 -- All or nothing: one guard over every column of every step and unit row this file changes, over the plan's counts and the
