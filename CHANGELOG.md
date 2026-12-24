@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Dungeon runs: a `rest` row with a point more than 5 yd from the tank now walks the tank there first, the members following, before resting; with no way, a sleeping pack on the way, or the walk not arriving in the walk's own limit, the party rests where it stands and one `rest-walk-skipped` event says why. `TortoiseBots.Run.RestWalksToPoint = 0` keeps resting where it stands
 - Dungeon runs: one rest may now last 120 s instead of 60 (`TortoiseBots.Run.RestCapSec`), so a healer who renews long buffs during a rest no longer makes the run pause (#1265)
 - Dungeon runs: a walk back on a wet ramp no longer ends under its floor; only water the bot swims in keeps the height (#1265)
 - Dungeon runs: a pull target the tank cannot hit, or one that never fights back (the Plagued Insects of Stratholme), is passed after one try, a few seconds after his first swing, instead of after two waits of 25 s; a pack with nothing else left is reported as skipped, not cleared; a row the plan never defers pauses instead of skipping it

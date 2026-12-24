@@ -1622,6 +1622,21 @@ TortoiseBots.Run.RescueArrivalCancel = 0
 TortoiseBots.Run.ReplanWalkToStand = 0
 
 #
+#    TortoiseBots.Run.RestWalksToPoint
+#        Description: A dungeon run's `rest` row whose point is more than 5 yd from the tank walks the tank there first with
+#                     the ordinary move walk and arrival rule (3 yd, or the stalled arrival inside 6 yd), the members
+#                     following, before the rest begins. No path, a sleeping pack whose waking reach plus 8 yd meets the
+#                     walk's line, or the walk not arriving within a move row's own limit: the party rests where it stands
+#                     and one run event names why, never a pause. A row without a point, a point within 5 yd, a scripted
+#                     event, a dead member and a player-led party do not take the walk.
+#                     0 keeps today's rest where the party stands.
+#                     Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     1
+#
+
+TortoiseBots.Run.RestWalksToPoint = 1
+
+#
 #    TortoiseBots.Run.StealthPassedDeadClear
 #        Description: A pull or boss row the run walked past while its pack was stealthed stays a live unpulled pack
 #                     (the held lead's target bounds refuse its camp) until the pack dies in a later fight. On, the row

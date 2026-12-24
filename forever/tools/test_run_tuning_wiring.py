@@ -47,6 +47,7 @@ DEFAULTS = {
     "FleeFinishJoinerPct": "0",
     "RescueArrivalCancel": "0",
     "ReplanWalkToStand": "0",
+    "RestWalksToPoint": "1",
     "StealthPassedDeadClear": "0",
     "AmmoForeverCrafted": "0",
     "AmmoFreeSlotReserve": "0",

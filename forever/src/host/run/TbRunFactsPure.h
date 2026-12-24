@@ -1361,6 +1361,27 @@ struct AwayRouteObs
     float blockReachYd = 0.0f;
 };
 
+// TortoiseBots.Run.RestWalksToPoint: the walk from the lead bot to a rest row's point (Run::restWalkWanted): a navmesh
+// path reaches it (RestWalkPathOk), and no live hostile's waking reach plus kLiveHostileMarginYd meets the route
+// (blocked; blockEntry 0 means the pack scan could not be read clear).
+struct RestWalkRouteObs
+{
+    bool pathOk = false;
+    bool blocked = false;
+    std::uint32_t blockEntry = 0;
+    std::uint64_t blockGuid = 0;
+    float blockYd = 0.0f;
+    float blockReachYd = 0.0f;
+};
+
+// A navmesh route reaches the rest point by the move rows' own reach rule (NavPathReaches: no fallback and not ending
+// short), with at least one leg to walk.
+inline bool RestWalkPathOk(PathObs const& p, float x, float y, float z)
+{
+    return p.valid && p.calculated && p.points.size() >= 2 &&
+        DungeonRun::NavPathReaches(p.noPath, p.incomplete, p.shortcut, p.notUsingPath, p.endX, p.endY, p.endZ, x, y, z);
+}
+
 // The off-lap body's way from the lead bot is a complete navmesh path. NavPathReaches accepts an incomplete path ending
 // within 10 yd of the point; the locate pull walks the whole way, so an incomplete path is refused.
 inline bool AwayRoutePathOk(PathObs const& p, float x, float y, float z)
@@ -3581,6 +3602,9 @@ public:
     // standPullAwayLocateWanted): complete, and no other live pack's reach + kLiveHostileMarginYd along it.
     virtual bool AwayRoute(std::uint64_t /*formation*/, std::uint64_t /*bodyGuid*/, float /*x*/, float /*y*/, float /*z*/,
         AwayRouteObs& /*out*/) { return false; }
+    // TortoiseBots.Run.RestWalksToPoint: the way from the lead bot to a rest row's point (Run::restWalkWanted): a navmesh
+    // path reaches it (RestWalkPathOk), and no live hostile's waking reach plus kLiveHostileMarginYd meets the way.
+    virtual bool RestWalkRoute(float /*x*/, float /*y*/, float /*z*/, RestWalkRouteObs& /*out*/) { return false; }
     // Hostile creatures within `range` of the lead that may be hop-pulled around (cx,cy,cz): the world applies the budget (line of sight, at most
     // kMaxHopPaths path queries) and leaves `pathRead` false on the rest.
     virtual void HopCandidates(float range, float cx, float cy, float cz, std::vector<HopObs>& out) = 0;
@@ -4399,6 +4423,22 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
     }
     // TortoiseBots.Run.StandPullAwayLocate: the host's read of the away formation's body and the way to it, answered on
     // the tick the policy asked (Run::standPullAwayLocateWanted). The body's facts are the row's own read (FillStandPullOwn).
+    if (run.restWalkWanted != npos && run.plan && run.restWalkWanted < run.plan->steps.size() && lead.alive)
+    {
+        ai::PlanStep const& rest = run.plan->steps[run.restWalkWanted];
+        f.restWalkRead = true;
+        f.restWalkFor = run.restWalkWanted;
+        RestWalkRouteObs route;
+        if (w.RestWalkRoute(rest.x, rest.y, rest.z, route))
+        {
+            f.restWalkPathOk = route.pathOk;
+            f.restWalkBlocked = route.blocked;
+            f.restWalkBlockEntry = route.blockEntry;
+            f.restWalkBlockGuid = route.blockGuid;
+            f.restWalkBlockYd = route.blockYd;
+            f.restWalkBlockReachYd = route.blockReachYd;
+        }
+    }
     if (run.standPullAwayLocateWanted && DungeonRun::Tuning().standPullAwayLocate && !f.anyInCombat)
     {
         f.standPullAwayLocateRead = true;

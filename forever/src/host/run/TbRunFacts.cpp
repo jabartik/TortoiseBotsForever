@@ -3888,6 +3888,112 @@ public:
         return true;
     }
 
+    // TortoiseBots.Run.RestWalksToPoint: the way from the lead bot to a rest row's point. A complete navmesh path must
+    // reach it, and no living hostile's waking reach plus kLiveHostileMarginYd may meet the route (a sleeping pack on
+    // the walk line). A scan the grids cannot read clear answers blocked with no entry: rest where the party stands.
+    bool RestWalkRoute(float x, float y, float z, fx::RestWalkRouteObs& out) override
+    {
+        out = fx::RestWalkRouteObs();
+        if (!_c.map || !_c.lead || !_c.lead->IsAlive() || !_c.state)
+            return false;
+        fx::PathObs const path = QueryPath(_c, _c.lead, x, y, z);
+        if (!fx::RestWalkPathOk(path, x, y, z))
+            return true;
+        out.pathOk = true;
+        // The route scan must cover every waking reach plus the clearance margin and the sampling half-gap. The core's
+        // Creature::GetAttackDistance is capped at 45 * Rate.Creature.Aggro before the rate is applied again (max
+        // 45 * rate^2); m_CombatDistance plus both combat reaches is bounded at 60 yd for the supported dungeon
+        // creatures. When the resulting radius exceeds the supported coverage, refuse the route (never a blind walk).
+        constexpr float kRestWalkAggroCapYd = 45.0f;
+        constexpr float kRestWalkCombatOtherYd = 60.0f;
+        constexpr float kRestWalkSampleStepYd = 10.0f;
+        constexpr float kRestWalkScanMaxYd = 240.0f;
+        float const aggroRate = sWorld ? std::max(0.0f, sWorld->getRate(RATE_CREATURE_AGGRO)) : 1.0f;
+        float const scanYd = kRestWalkAggroCapYd * aggroRate * aggroRate + kRestWalkCombatOtherYd +
+            DungeonRun::kLiveHostileMarginYd + kRestWalkSampleStepYd * 0.5f;
+        if (scanYd > kRestWalkScanMaxYd)
+        {
+            out.blocked = true;
+            return true;
+        }
+        struct Pack { std::uint64_t guid; std::uint32_t entry; float x, y, z, reachYd; };
+        std::vector<Pack> active;
+        std::unordered_set<std::uint64_t> seen;
+        float lastX = 0.0f, lastY = 0.0f, lastZ = 0.0f;
+        bool haveLast = false;
+        auto readAt = [&](float px, float py, float pz) -> bool
+        {
+            if (haveLast)
+            {
+                float const dx = px - lastX, dy = py - lastY, dz = pz - lastZ;
+                if (dx * dx + dy * dy + dz * dz <= kRestWalkSampleStepYd * kRestWalkSampleStepYd)
+                    return true;
+            }
+            lastX = px;
+            lastY = py;
+            lastZ = pz;
+            haveLast = true;
+            std::vector<RunnerPackObs> packs;
+            if (!ReadRunnerPacksImpl(_c.lead, ObjectGuid(), px, py, pz, scanYd, packs))
+                return false;
+            for (RunnerPackObs const& p : packs)
+            {
+                if (p.inert || p.evading)
+                    continue;
+                std::uint64_t const key = GuidKeyCompat(p.guid);
+                if (!seen.insert(key).second)
+                    continue;
+                active.push_back(Pack{key, p.entry, p.x, p.y, p.z, p.reachYd});
+            }
+            return true;
+        };
+        std::vector<DungeonRun::PathPoint> const& pts = path.points;
+        haveLast = false;
+        if (!readAt(pts.front().x, pts.front().y, pts.front().z) ||
+            !readAt(pts.back().x, pts.back().y, pts.back().z))
+        {
+            out.blocked = true;
+            return true;
+        }
+        for (std::size_t i = 1; i < pts.size(); ++i)
+        {
+            DungeonRun::PathPoint const& a = pts[i - 1];
+            DungeonRun::PathPoint const& b = pts[i];
+            float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+            float const leg = std::sqrt(dx * dx + dy * dy + dz * dz);
+            std::uint32_t const steps = leg > 0.0f ? static_cast<std::uint32_t>(leg / kRestWalkSampleStepYd) + 1u : 0u;
+            for (std::uint32_t s = 0; s <= steps; ++s)
+            {
+                float const t = steps == 0 ? 1.0f : static_cast<float>(s) / static_cast<float>(steps);
+                if (!readAt(a.x + dx * t, a.y + dy * t, a.z + dz * t))
+                {
+                    out.blocked = true;
+                    return true;
+                }
+            }
+        }
+        for (std::size_t i = 1; i < pts.size(); ++i)
+        {
+            ai::StandPullWalkPoint const pa{pts[i - 1].x, pts[i - 1].y, pts[i - 1].z};
+            ai::StandPullWalkPoint const pb{pts[i].x, pts[i].y, pts[i].z};
+            for (Pack const& pack : active)
+            {
+                ai::StandPullWalkPoint const at{pack.x, pack.y, pack.z};
+                float const yd = ai::StandPullSegmentDistanceYd(pa, pb, at);
+                if (yd <= pack.reachYd + DungeonRun::kLiveHostileMarginYd)
+                {
+                    out.blocked = true;
+                    out.blockEntry = pack.entry;
+                    out.blockGuid = pack.guid;
+                    out.blockYd = yd;
+                    out.blockReachYd = pack.reachYd;
+                    return true;
+                }
+            }
+        }
+        return true;
+    }
+
     // wait_clear: its guard spawns by spawn id (the constructor listed them). A spawn that walks its own waypoint path
     // (the spawn's own creature_addon PathId != 0) is flagged walksPath: as the pull row's own pack unit (role "pack") it
     // holds the wait until it dies, or the wait's timeout pauses the run (WaitClearSpawnHolds); one found only by the

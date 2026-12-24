@@ -61,6 +61,7 @@ static RunTuning BeforeOnePointOh()
     tuning.patrolGateEndPull = false;
     tuning.standHoldOwnsTank = false;
     tuning.restSettleMs = 0;
+    tuning.restWalksToPoint = false;
     return tuning;
 }
 namespace RemoteCommander = TortoiseBots::RemoteCommander;
@@ -107249,6 +107250,7 @@ static void TestRunTuningDefaults()
         tuning.patrolGateEndPull && tuning.standHoldOwnsTank);
     CHECK(tuning.standHoldRecallMs == 6000 && tuning.standPullWanderWaitMs == 20000 && tuning.restSettleMs == 4000 &&
         tuning.postClearTetherYd == 12.0f);
+    CHECK(tuning.restWalksToPoint);
     TuningGuard guard;
     RunTuning floorFilter = tuning;
     floorFilter.bodyPullFloorFilter = false;
@@ -123032,6 +123034,347 @@ static void TestExactPointOrdersCarryTheirStayRange()
     CHECK(sent > 0 && ranged == sent);
 }
 
+// TortoiseBots.Run.RestWalksToPoint: a rest row with a point walks the tank there first. Scholomance's measured rest
+// row (seq 11): the tank ended the previous fight 18 yd off its point (214.29 53.52 125.79).
+struct RestWalkKeyGuard
+{
+    RunTuning const saved = Tuning();
+    explicit RestWalkKeyGuard(bool on)
+    {
+        RunTuning tuned = saved;
+        tuned.restWalksToPoint = on;
+        SetTuning(tuned);
+    }
+    ~RestWalkKeyGuard() { SetTuning(saved); }
+};
+
+static Facts RestWalkFacts(float lx, float ly = 0.0f, float lz = 0.0f)
+{
+    Facts f = Party(lx);
+    f.leadX = lx;
+    f.leadY = ly;
+    f.leadZ = lz;
+    f.members = {Mem("Tanky", 0.0f)};
+    f.maxMemberYd = 0.0f;
+    return f;
+}
+
+static DungeonPlan RestWalkPlan(float x, float y, float z, std::uint32_t flags = 0)
+{
+    DungeonPlan plan;
+    PlanStep rest = Step(PlanStepKind::Rest, x, y, z);
+    rest.flags = flags;
+    plan.steps = {rest, Step(PlanStepKind::Move, x + 5.0f, y, z)};
+    return plan;
+}
+
+static void TestRestWalkWalksToTheMeasuredScholomancePoint()
+{
+    RestWalkKeyGuard guard(true);
+    DungeonPlan plan = RestWalkPlan(214.29f, 53.52f, 125.79f, ai::kPlanFlagRestFull);
+    Run r = Start(&plan);
+    Facts f = RestWalkFacts(232.0f, 50.0f, 125.8f); // 18.1 yd off the rest point: the measured r1 step 11
+    std::string const order0 = Tick(r, f);
+    CHECK(order0.empty() && r.state == State::Running && r.step == 0 && !r.stepRested);
+    CHECK(r.restWalkOn && r.restWalkWanted == 0);
+    f.restWalkRead = true;
+    f.restWalkFor = 0;
+    f.restWalkPathOk = true;
+    CHECK(Tick(r, f) == MoveOrder(214.29f, 53.52f, 125.79f, false));
+    CHECK(r.phase == Phase::Walk && r.restWalkWanted == static_cast<std::size_t>(-1));
+    CHECK(CountEvents(r, "rest-walk-skipped") == 0);
+    // Members follow the same move order; on arrival the rest begins.
+    f.leadX = 214.29f;
+    f.leadY = 53.52f;
+    f.leadZ = 125.79f;
+    CHECK(Tick(r, f) == "rest");
+    CHECK(r.phase == Phase::Rest && r.stepRested && !r.restWalkOn && r.restWalkRefused);
+    CHECK(r.state == State::Running && CountEvents(r, "rest-walk-skipped") == 0);
+}
+
+static void TestRestWalkWorksInARaid()
+{
+    RestWalkKeyGuard guard(true);
+    DungeonPlan plan = RestWalkPlan(20.0f, 0.0f, 0.0f);
+    Run r = Start(&plan);
+    Facts f = RestWalkFacts(0.0f);
+    f.raid.on = true;
+    f.raid.tanksTotal = 4;
+    f.raid.healersTotal = 10;
+    for (int i = 0; i < 40; ++i)
+    {
+        MemberFact m = Mem("Bot" + std::to_string(i), 0.0f);
+        m.healer = i < 10;
+        m.tank = i == 0 || i == 10 || i == 20 || i == 30;
+        f.members.push_back(m);
+    }
+    CHECK(Tick(r, f).empty() && r.restWalkWanted == 0);
+    f.restWalkRead = true;
+    f.restWalkFor = 0;
+    f.restWalkPathOk = true;
+    CHECK(Tick(r, f) == "move 20.0 0.0 0.0");
+    f.leadX = 20.0f;
+    CHECK(Tick(r, f) == "rest");
+    CHECK(r.phase == Phase::Rest && r.state == State::Running && CountEvents(r, "rest-walk-skipped") == 0);
+}
+
+static void TestRestWalkNoPathRestsWhereItStandsWithOneEvent()
+{
+    RestWalkKeyGuard guard(true);
+    DungeonPlan plan = RestWalkPlan(20.0f, 0.0f, 0.0f);
+    Run r = Start(&plan);
+    Facts f = RestWalkFacts(0.0f);
+    CHECK(Tick(r, f).empty() && r.restWalkOn && r.restWalkWanted == 0);
+    f.restWalkRead = true;
+    f.restWalkFor = 0;
+    f.restWalkPathOk = false;
+    CHECK(Tick(r, f) == "rest");
+    CHECK(r.state == State::Running && r.phase == Phase::Rest && r.stepRested);
+    CHECK(CountEvents(r, "rest-walk-skipped") == 1);
+    bool named = false;
+    for (const Run::EventNote& e : r.runEvents)
+        if (e.name == "rest-walk-skipped")
+            named = e.why.find("no path") != std::string::npos;
+    CHECK(named);
+    for (int i = 0; i < 4; ++i)
+        Tick(r, f);
+    CHECK(CountEvents(r, "rest-walk-skipped") == 1);
+}
+
+static void TestRestWalkNotArrivedPausesNever()
+{
+    RestWalkKeyGuard guard(true);
+    DungeonPlan plan = RestWalkPlan(20.0f, 0.0f, 0.0f);
+    Run r = Start(&plan);
+    Facts f = RestWalkFacts(0.0f);
+    CHECK(Tick(r, f).empty());
+    f.restWalkRead = true;
+    f.restWalkFor = 0;
+    f.restWalkPathOk = true;
+    CHECK(Tick(r, f) == "move 20.0 0.0 0.0");
+    bool rested = false;
+    for (std::uint32_t ms = 0; ms < 60000 && !rested; ms += kTickMs)
+    {
+        std::string const order = Tick(r, f);
+        CHECK(r.state == State::Running);
+        if (order == "rest")
+            rested = true;
+    }
+    CHECK(rested && r.phase == Phase::Rest && r.state == State::Running);
+    CHECK(CountEvents(r, "rest-walk-skipped") == 1);
+    bool named = false;
+    for (const Run::EventNote& e : r.runEvents)
+        if (e.name == "rest-walk-skipped")
+            named = e.why.find("walk's limit") != std::string::npos;
+    CHECK(named);
+}
+
+static void TestRestWalkFightGoesFirstThenWalkGoesOn()
+{
+    RestWalkKeyGuard guard(true);
+    DungeonPlan plan = RestWalkPlan(20.0f, 0.0f, 0.0f);
+    Run r = Start(&plan);
+    Facts f = RestWalkFacts(0.0f);
+    Tick(r, f);
+    f.restWalkRead = true;
+    f.restWalkFor = 0;
+    f.restWalkPathOk = true;
+    CHECK(Tick(r, f) == "move 20.0 0.0 0.0");
+    Facts fight = f;
+    fight.anyInCombat = true;
+    fight.leadInCombat = true;
+    fight.engagedRead = true;
+    UnitFact u = Unit(0x71, 1234, 4.0f);
+    u.hostile = true;
+    u.attackable = true;
+    fight.engagedUnits = {u};
+    std::string const during = Tick(r, fight);
+    CHECK(during != "rest" && r.state == State::Running && r.phase != Phase::Rest);
+    CHECK(r.restWalkOn && !r.stepRested && CountEvents(r, "rest-walk-skipped") == 0);
+    f.leadX = 20.0f;
+    CHECK(Tick(r, f) == "rest");
+    CHECK(r.phase == Phase::Rest && r.state == State::Running);
+}
+
+static void TestRestWalkSkipsEventsDeadAndPlayers()
+{
+    RestWalkKeyGuard guard(true);
+    auto fresh = [](DungeonPlan& plan)
+    {
+        plan = RestWalkPlan(20.0f, 0.0f, 0.0f);
+        return Start(&plan);
+    };
+    // An event wait (boss event / scripted event) keeps today's rest at once, no walk.
+    {
+        DungeonPlan plan;
+        Run r = fresh(plan);
+        Facts f = RestWalkFacts(0.0f);
+        r.eventOn = true;
+        CHECK(Tick(r, f) == "rest");
+        CHECK(r.phase == Phase::Rest && !r.restWalkOn && r.restWalkWanted == static_cast<std::size_t>(-1));
+        CHECK(CountEvents(r, "rest-walk-skipped") == 0);
+    }
+    // A dead member who has to be raised where he lies: no walk (the raise goes first).
+    {
+        DungeonPlan plan;
+        Run r = fresh(plan);
+        Facts f = RestWalkFacts(0.0f);
+        f.dead = 1;
+        f.alive = 4;
+        f.deadNames = {"Healer"};
+        std::string order;
+        CHECK(!RestWalkToPointTick(r, f, *Current(r), kTickMs, false, order));
+        CHECK(!r.restWalkOn && r.restWalkWanted == static_cast<std::size_t>(-1) && order.empty());
+        std::string const tickOrder = Tick(r, f);
+        CHECK(tickOrder.find("move 20.0") == std::string::npos);
+    }
+    // A real player in the party, and a player-led run: nothing changes.
+    {
+        DungeonPlan plan;
+        Run r = fresh(plan);
+        Facts f = RestWalkFacts(0.0f);
+        f.players.push_back(PlayerFact{});
+        CHECK(Tick(r, f) == "rest");
+        CHECK(r.phase == Phase::Rest && !r.restWalkOn && r.restWalkWanted == static_cast<std::size_t>(-1));
+    }
+    {
+        DungeonPlan plan;
+        Run r = fresh(plan);
+        Facts f = RestWalkFacts(0.0f);
+        r.playerLed = true;
+        CHECK(Tick(r, f) == "rest");
+        CHECK(r.phase == Phase::Rest && !r.restWalkOn && r.restWalkWanted == static_cast<std::size_t>(-1));
+    }
+}
+
+static void TestRestWalkSleepingPackNoPointStandPointAndKeyOff()
+{
+    auto restNow = [](std::string const& order, Run const& r)
+    {
+        return order == "rest" && r.phase == Phase::Rest && r.state == State::Running;
+    };
+    // A sleeping pack within the usual clearance of the walk line: rest where they are and name it.
+    {
+        RestWalkKeyGuard guard(true);
+        DungeonPlan plan = RestWalkPlan(20.0f, 0.0f, 0.0f);
+        Run r = Start(&plan);
+        Facts f = RestWalkFacts(0.0f);
+        Tick(r, f);
+        f.restWalkRead = true;
+        f.restWalkFor = 0;
+        f.restWalkPathOk = true;
+        f.restWalkBlocked = true;
+        f.restWalkBlockEntry = 1234;
+        f.restWalkBlockYd = 4.0f;
+        f.restWalkBlockReachYd = 10.0f;
+        CHECK(restNow(Tick(r, f), r));
+        CHECK(CountEvents(r, "rest-walk-skipped") == 1);
+        bool named = false;
+        for (const Run::EventNote& e : r.runEvents)
+            if (e.name == "rest-walk-skipped")
+                named = e.why.find("1234") != std::string::npos;
+        CHECK(named);
+    }
+    // A pack scan that could not be read clear: rest where they are.
+    {
+        RestWalkKeyGuard guard(true);
+        DungeonPlan plan = RestWalkPlan(20.0f, 0.0f, 0.0f);
+        Run r = Start(&plan);
+        Facts f = RestWalkFacts(0.0f);
+        Tick(r, f);
+        f.restWalkRead = true;
+        f.restWalkFor = 0;
+        f.restWalkPathOk = true;
+        f.restWalkBlocked = true;
+        CHECK(restNow(Tick(r, f), r));
+        CHECK(CountEvents(r, "rest-walk-skipped") == 1);
+        bool named = false;
+        for (const Run::EventNote& e : r.runEvents)
+            if (e.name == "rest-walk-skipped")
+                named = e.why.find("could not be read") != std::string::npos;
+        CHECK(named);
+    }
+    // A rest row without a point: nothing changes.
+    {
+        RestWalkKeyGuard guard(true);
+        DungeonPlan plan = RestWalkPlan(0.0f, 0.0f, 0.0f);
+        Run r = Start(&plan);
+        Facts f = RestWalkFacts(0.0f);
+        CHECK(restNow(Tick(r, f), r));
+        CHECK(!r.restWalkOn && r.restWalkWanted == static_cast<std::size_t>(-1));
+        CHECK(CountEvents(r, "rest-walk-skipped") == 0);
+    }
+    // A point where the tank already stands (<= 5 yd): nothing changes.
+    for (float const leadX : {15.0f, 15.1f})
+    {
+        RestWalkKeyGuard guard(true);
+        DungeonPlan plan = RestWalkPlan(20.0f, 0.0f, 0.0f);
+        Run r = Start(&plan);
+        Facts f = RestWalkFacts(leadX);
+        CHECK(restNow(Tick(r, f), r));
+        CHECK(!r.restWalkOn && r.restWalkWanted == static_cast<std::size_t>(-1));
+        CHECK(CountEvents(r, "rest-walk-skipped") == 0);
+    }
+    // The key off is today's immediate rest, no read and no event.
+    {
+        RestWalkKeyGuard guard(false);
+        DungeonPlan plan = RestWalkPlan(20.0f, 0.0f, 0.0f);
+        Run r = Start(&plan);
+        Facts f = RestWalkFacts(0.0f);
+        CHECK(restNow(Tick(r, f), r));
+        CHECK(!r.restWalkOn && r.restWalkWanted == static_cast<std::size_t>(-1));
+        CHECK(CountEvents(r, "rest-walk-skipped") == 0);
+    }
+}
+
+static void TestRestWalkRefusedMoveRestsAndPathRule()
+{
+    namespace fx = TortoiseBots::run::facts;
+    fx::PathObs p;
+    p.valid = true;
+    p.calculated = true;
+    p.points = {PathPoint{0.0f, 0.0f, 0.0f}, PathPoint{20.0f, 0.0f, 0.0f}};
+    p.endX = 20.0f;
+    p.endY = 0.0f;
+    p.endZ = 0.0f;
+    CHECK(fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f));
+    p.incomplete = true;
+    p.endX = 12.0f; // 8 yd short: within the move row's reach tolerance
+    CHECK(fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f));
+    p.endX = 8.0f; // 12 yd short: no path reaches
+    CHECK(!fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f));
+    p.endX = 20.0f;
+    p.incomplete = false;
+    p.shortcut = true;
+    CHECK(!fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f));
+    p.shortcut = false;
+    p.noPath = true;
+    CHECK(!fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f));
+    p.noPath = false;
+    p.points.resize(1);
+    CHECK(!fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f));
+
+    RestWalkKeyGuard guard(true);
+    DungeonPlan plan = RestWalkPlan(20.0f, 0.0f, 0.0f);
+    Run r = Start(&plan);
+    Facts f = RestWalkFacts(0.0f);
+    Tick(r, f);
+    f.restWalkRead = true;
+    f.restWalkFor = 0;
+    f.restWalkPathOk = true;
+    CHECK(Tick(r, f) == "move 20.0 0.0 0.0");
+    OrderRefused(r, "move 20.0 0.0 0.0", "unreachable: no path", &f);
+    CHECK(r.state == State::Running && r.phase == Phase::Begin && r.restWalkRefused && !r.restWalkOn);
+    CHECK(CountEvents(r, "rest-walk-skipped") == 1);
+    bool named = false;
+    for (const Run::EventNote& e : r.runEvents)
+        if (e.name == "rest-walk-skipped")
+            named = e.why.find("refused") != std::string::npos;
+    CHECK(named);
+    CHECK(Tick(r, f) == "rest");
+    CHECK(r.phase == Phase::Rest && r.state == State::Running);
+}
+
 int main()
 {
     SetTuning(BeforeOnePointOh());
@@ -125624,6 +125967,14 @@ int main()
     TestHopGatherWaitsForADrinkAndTheWalkIn();
     TestStandPullJudgesAUnitOnlyFromTheStand();
     TestExactPointOrdersCarryTheirStayRange();
+    TestRestWalkWalksToTheMeasuredScholomancePoint();
+    TestRestWalkWorksInARaid();
+    TestRestWalkNoPathRestsWhereItStandsWithOneEvent();
+    TestRestWalkNotArrivedPausesNever();
+    TestRestWalkFightGoesFirstThenWalkGoesOn();
+    TestRestWalkSkipsEventsDeadAndPlayers();
+    TestRestWalkSleepingPackNoPointStandPointAndKeyOff();
+    TestRestWalkRefusedMoveRestsAndPathRule();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }
