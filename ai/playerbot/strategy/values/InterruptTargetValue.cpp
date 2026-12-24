@@ -14,6 +14,7 @@
 #include "host/run/TbRunPlan.h"
 #include "GroupMembers.h"
 #include "AttackersValue.h"
+#include "PossibleAttackTargetsValue.h"
 
 using namespace ai;
 
@@ -268,8 +269,8 @@ Unit* InterruptTargetValue::Calculate()
     }
 
     CcGuard ccGuard(ai);
-    std::list<ObjectGuid> const& attackers =
-        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+    // Also the all-immune units the list left out: an interrupt without damage (Counterspell) lands on them.
+    std::list<ObjectGuid> const attackers = PossibleAttackTargetsValue::WithImmune(ai);
 
     bool const orderOn = sPlayerbotAIConfig.dungeonRunInterruptOrder;
     DungeonPlan const* plan = orderOn ? TortoiseBots::run::PlanOfMember(bot) : nullptr;
