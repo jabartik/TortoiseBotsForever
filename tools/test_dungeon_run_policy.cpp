@@ -107250,7 +107250,8 @@ static void TestRunTuningDefaults()
         tuning.patrolGateEndPull && tuning.standHoldOwnsTank);
     CHECK(tuning.standHoldRecallMs == 6000 && tuning.standPullWanderWaitMs == 20000 && tuning.restSettleMs == 4000 &&
         tuning.postClearTetherYd == 12.0f);
-    CHECK(tuning.restWalksToPoint);
+    // Off by default: the shipped plans were proven without the rest walk.
+    CHECK(!tuning.restWalksToPoint);
     TuningGuard guard;
     RunTuning floorFilter = tuning;
     floorFilter.bodyPullFloorFilter = false;
@@ -123327,6 +123328,37 @@ static void TestRestWalkSleepingPackNoPointStandPointAndKeyOff()
     }
 }
 
+// TortoiseBots.Run.RestWalksToPoint: a point more than 45 yd away is a stale plan point (Stratholme living 0/69 lies
+// 152 yd off): the party rests where it stands with the one event naming the distance.
+static void TestRestWalkPointOver45YdRestsWhereItStands()
+{
+    // 45 yd is the last distance walked to.
+    {
+        RestWalkKeyGuard guard(true);
+        DungeonPlan plan = RestWalkPlan(45.0f, 0.0f, 0.0f);
+        Run r = Start(&plan);
+        Facts f = RestWalkFacts(0.0f);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.restWalkOn && r.restWalkWanted == 0 && CountEvents(r, "rest-walk-skipped") == 0);
+    }
+    for (float const pointX : {45.1f, 152.0f})
+    {
+        RestWalkKeyGuard guard(true);
+        DungeonPlan plan = RestWalkPlan(pointX, 0.0f, 0.0f);
+        Run r = Start(&plan);
+        Facts f = RestWalkFacts(0.0f);
+        CHECK(Tick(r, f) == "rest");
+        CHECK(r.phase == Phase::Rest && r.state == State::Running && r.stepRested);
+        CHECK(!r.restWalkOn && r.restWalkWanted == static_cast<std::size_t>(-1) && r.restWalkRefused);
+        CHECK(CountEvents(r, "rest-walk-skipped") == 1);
+        bool named = false;
+        for (const Run::EventNote& e : r.runEvents)
+            if (e.name == "rest-walk-skipped")
+                named = e.why.find("45") != std::string::npos && e.why.find("stands") != std::string::npos;
+        CHECK(named);
+    }
+}
+
 static void TestRestWalkRefusedMoveRestsAndPathRule()
 {
     namespace fx = TortoiseBots::run::facts;
@@ -125974,6 +126006,7 @@ int main()
     TestRestWalkFightGoesFirstThenWalkGoesOn();
     TestRestWalkSkipsEventsDeadAndPlayers();
     TestRestWalkSleepingPackNoPointStandPointAndKeyOff();
+    TestRestWalkPointOver45YdRestsWhereItStands();
     TestRestWalkRefusedMoveRestsAndPathRule();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;

@@ -836,9 +836,11 @@ constexpr std::uint32_t kDeadFightDropMs = 30000;  // a bot in combat that fight
 constexpr std::uint32_t kStaleConfirmMs = 3000;      // ... and it must stand this long without a break before a wait_object is finished over it
 constexpr std::uint32_t kRestCapMs = 120000;
 static_assert(RunTuning{}.restCapMs == kRestCapMs, "TortoiseBots.Run.RestCapSec default is kRestCapMs");
-// TortoiseBots.Run.RestWalksToPoint: a rest row with a point farther than this from the tank walks the tank there
-// first (the normal move row's walk and arrival rule) before resting.
+// TortoiseBots.Run.RestWalksToPoint: a rest row with a point farther than kRestWalkMinYd from the tank walks the tank
+// there first (the normal move row's walk and arrival rule) before resting. A point farther than kRestWalkMaxYd is a
+// stale row point (Stratholme living 0/69 lies 152 yd off): the party rests where it stands with the event note.
 constexpr float kRestWalkMinYd = 5.0f;
+constexpr float kRestWalkMaxYd = 45.0f;
 // The rest cap extension (TortoiseBots.Run.RestCapExtend): a full-flag rest row's cap waits on while nobody fights
 // the party, no hostile holds a member within its aggro reach and every short reading rose since one window ago, to
 // a hard cap of 3 x the rest cap (TortoiseBots.Run.RestCapSec). The window is the age of the readings a still-recovering
@@ -1638,7 +1640,7 @@ static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.Refus
 static_assert(RunTuning{}.fleeFinishJoinerPct == 0, "TortoiseBots.Run.FleeFinishJoinerPct default is 0");
 static_assert(RunTuning{}.rescueArrivalCancel == false, "TortoiseBots.Run.RescueArrivalCancel default is off");
 static_assert(RunTuning{}.replanWalkToStand == false, "TortoiseBots.Run.ReplanWalkToStand default is off");
-static_assert(RunTuning{}.restWalksToPoint == true, "TortoiseBots.Run.RestWalksToPoint default is on");
+static_assert(RunTuning{}.restWalksToPoint == false, "TortoiseBots.Run.RestWalksToPoint default is off");
 static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.StealthPassedDeadClear default is off");
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
 static_assert(RunTuning{}.patrolGateDirection == true, "TortoiseBots.Run.PatrolGateDirection default is on");
@@ -3965,7 +3967,7 @@ struct Run
     bool leadWalkReset = false;
     // TortoiseBots.Run.RestWalksToPoint: the walk to a `rest` row's own point before the rest begins. restWalkOn: the
     // read or walk for this step is under way; restWalkRefused: the row rests where the party stands (arrived, no
-    // path, a pack on the way, or the walk's limit spent), no retry this step; restWalkWanted: the host read the way
+    // path, a pack on the way, a point over kRestWalkMaxYd, or the walk's limit spent), no retry this step; restWalkWanted: the host read the way
     // next tick; restWalkPauseGuard/restWalkPauseHit: inside that WalkTo a pause is turned into the row's fallback.
     bool restWalkOn = false;
     bool restWalkRefused = false;
@@ -59699,13 +59701,14 @@ inline bool PullStepCapTick(Run& r, const Facts& f, const PlanStep& s)
     return true;
 }
 
-// TortoiseBots.Run.RestWalksToPoint: a `rest` row whose point lies farther than kRestWalkMinYd from the tank (the lead
-// bot) walks the tank there first, with the ordinary move walk and arrival rule (WalkTo), before the rest begins. The
-// host read answers next tick with a path to the point and whether a sleeping pack's waking reach plus
-// kLiveHostileMarginYd meets the way. No path, a pack on the way, or a walk that would hit its normal limit rests the
-// party where it stands with one run event, never a pause. A fight goes first (the fight block returns before this
-// helper), then the walk goes on. Rows without a point, within 5 yd, an event, a dead member, a player-led party and
-// the key off keep today's immediate rest.
+// TortoiseBots.Run.RestWalksToPoint: a `rest` row whose point lies farther than kRestWalkMinYd and at most
+// kRestWalkMaxYd from the tank (the lead bot) walks the tank there first, with the ordinary move walk and arrival rule
+// (WalkTo), before the rest begins. The host read answers next tick with a path to the point and whether a sleeping
+// pack's waking reach plus kLiveHostileMarginYd meets the way. No path, a pack on the way, a point over
+// kRestWalkMaxYd (a stale plan point) or a walk that would hit its normal limit rests the party where it stands with
+// one run event, never a pause. A fight goes first (the fight block returns before this helper), then the walk goes
+// on. Rows without a point, within 5 yd, an event, a dead member, a player-led party and the key off keep today's
+// immediate rest.
 inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, bool wipeReturnComing,
     std::string& order)
 {
@@ -59748,8 +59751,12 @@ inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::
     };
     if (!r.restWalkOn)
     {
-        if (ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= kRestWalkMinYd)
+        float const yd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z);
+        if (yd <= kRestWalkMinYd)
             return false;
+        if (yd > kRestWalkMaxYd)
+            return giveUp("the rest point is " + Num(yd) + " yd away (over " + Num(kRestWalkMaxYd) +
+                " yd, a stale plan point)");
         r.restWalkOn = true;
         r.restWalkWanted = r.step;
         r.note = "looking for the way to the rest point of " + step;
