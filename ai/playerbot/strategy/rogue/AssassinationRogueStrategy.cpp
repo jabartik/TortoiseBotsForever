@@ -63,6 +63,10 @@ void AssassinationRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& tri
         "backstab",
         NextAction::array(0, new NextAction("backstab", ACTION_NORMAL), NULL)));
 
+    triggers.push_back(new TriggerNode(
+        "no dagger in main hand",
+        NextAction::array(0, new NextAction("sinister strike", ACTION_NORMAL), NULL)));
+
 }
 
 void AssassinationRogueStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
