@@ -23,6 +23,7 @@
 #include "playerbot/policy/heal/DispelTargetPolicy.h"
 #include "playerbot/policy/travel/OrderFocusPolicy.h"
 #include "playerbot/policy/travel/BotPartyLeaderTravelPolicy.h"
+#include "playerbot/policy/item/ItemScanCachePolicy.h"
 #include "playerbot/PullJoinWindowPolicy.h"
 #include "playerbot/policy/class/MageFightClockPolicy.h"
 #include "playerbot/SurvivePolicy.h"
@@ -1406,6 +1407,9 @@ protected:
     // Counts UpdateAI calls: the per-tick caches (the boss tactics fight scan in BossTacticsActions.cpp) keep a value
     // for one update only.
     uint32 aiUpdateTick = 0;
+    // Per-tick cache of InventoryParseItems results (same text/mask reused across reaction
+    // engine and main engine in one bot update; ItemScanCachePolicy.h).
+    ai::ItemScanMemo<std::list<Item*>> inventoryScanMemo;
     bool creatureCharmed = false; // what the last UpdateAI saw, for the possessed/released log line
     // Issue #84 (P2): bumped by HandleTeleportAck, consumed by engines.
     uint64_t transitionGeneration = 0;
