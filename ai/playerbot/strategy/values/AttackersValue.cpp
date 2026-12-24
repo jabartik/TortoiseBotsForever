@@ -552,7 +552,7 @@ bool FriendlyQuestGiverBlocked(Unit* target, Player* viewer)
     FriendlyQuestGiverFacts facts;
     facts.questGiver = true;
     facts.friendlyOrNeutral = target->GetReactionTo(reactionTo) >= REP_NEUTRAL;
-    facts.playerVersusPlayer = target->IsPlayer() || target->GetCharmerOrOwnerPlayer() != nullptr;
+    facts.playerVersusPlayer = target->IsPlayer() || target->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
     facts.trainingDummy = AttackersValue::IsTrainingDummyUnit(target);
     facts.playerOrdered = PlayerOrderedQuestGiver(viewer, target, target->GetGUID(), facts.runNamed);
     return FriendlyQuestGiverOffLimits(facts);

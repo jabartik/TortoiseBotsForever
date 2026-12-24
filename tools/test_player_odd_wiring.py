@@ -1,8 +1,8 @@
-"""Wiring for the player-odd round: odd-target rules, .bot refusals and the pull docs sentence.
+"""Wiring for the player-odd round: the one friendly quest-giver rule, .bot refusals and the pull docs sentence.
 
 Pure policy tests are tools/test_odd_target_policy.cpp, forever/tools/test_player_commander.cpp (F2 texts) and
-forever/tools/test_player_auth.cpp (BotOrGmText). These pins prove the glue calls the rule and the player surface uses
-the one helper.
+forever/tools/test_player_auth.cpp (BotOrGmText). These pins prove the glue calls the rule from AttackersValue::IsValid
+(so "has attackers", pickers, healers and pets use it), the player's pull is an explicit order, and F2/F3 stay.
 """
 import pathlib
 import sys
@@ -14,6 +14,11 @@ def read(path):
     return (ROOT / path).read_text()
 
 
+def body(text, start, end):
+    i = text.index(start)
+    return text[i:text.index(end, i + len(start))]
+
+
 def check(cond, message):
     if not cond:
         print("FAIL:", message)
@@ -22,31 +27,45 @@ def check(cond, message):
 
 def main():
     policy = read("ai/playerbot/policy/combat/OddTargetPolicy.h")
-    for name in ("OddTargetExempt", "OddTargetNoProgress", "OddTargetDrops", "ProtectedTargetNeverPicked",
-                 "ProtectedAreaBlocks", "class OddTargetWatch", "ObservedImmortal"):
+    for name in ("FriendlyQuestGiverFacts", "FriendlyQuestGiverOffLimits"):
         check(name in policy, f"policy missing {name}")
+    for old in ("OddTargetWatch", "kOddTargetNoHealthLossMs", "ProtectedUnitInArea", "NoteDamage"):
+        check(old not in policy, f"old stateful rule still in policy: {old}")
 
-    glue = read("ai/playerbot/strategy/values/OddTargetHelpers.h")
-    for name in ("BlocksPick", "ProtectedUnitInArea", "NoteDamage", "OddFactsOf", "ProtectedFactsOf"):
-        check(name in glue, f"glue missing {name}")
-    check("CREATURE_STATIC_FLAG_UNKILLABLE" in glue, "core cannot-die flag not read")
-    check("IsQuestGiver()" in glue, "quest giver fact not read")
-    check("IsTotem()" in glue and "IsTrainingDummyUnit" in glue, "exemptions not fed")
+    attackers = read("ai/playerbot/strategy/values/AttackersValue.cpp")
+    valid = body(attackers, "bool AttackersValue::IsValid(", "bool AttackersValue::IsKeepoutSetAside(")
+    check("FriendlyQuestGiverBlocked(target, playerToCheckAgainst)" in valid,
+          "AttackersValue::IsValid does not ask the friendly quest-giver rule")
+    check("IsQuestGiver()" in attackers and "GetReactionTo(reactionTo) >= REP_NEUTRAL" in attackers,
+          "quest giver or reaction fact not fed")
+    check("TortoiseBots::bossplan::IsRunMark" in attackers and "AttackersValue::IsTrainingDummyUnit(target)" in attackers,
+          "run-named or training-dummy exemption not fed")
+    check("explicit attack target" in attackers and "automated attack target" in attackers,
+          "explicit player order or run order not fed")
+    check("GetVictim() == target" in attackers, "player's own attack not read as an order")
 
-    check("::ai::oddtarget::BlocksPick(target, player)" in read("ai/playerbot/strategy/values/PossibleAttackTargetsValue.cpp"),
-          "possible attack targets does not ask the odd-target rule")
     attack = read("ai/playerbot/strategy/actions/AttackAction.cpp")
-    check("::ai::oddtarget::BlocksPick(target, bot, explicitPlayerOrder)" in attack,
-          "AttackAction does not pass the player-order exemption")
-    check("::ai::oddtarget::BlocksPick" in read("ai/playerbot/strategy/values/GrindTargetValue.cpp"),
-          "grind pick bypasses the odd-target rule")
-    check("::ai::oddtarget::BlocksPick" in read("ai/playerbot/strategy/actions/PullActions.cpp"),
-          "automatic pull bypasses the odd-target rule")
+    usable_pet = body(attack, "Unit* UsablePetAttackTarget(", "\n}\n")
+    check("AttackersValue::IsValid(unit, bot, nullptr, false, false)" in usable_pet,
+          "UsablePetAttackTarget does not use AttackersValue::IsValid")
+    can_pet = body(attack, "bool AttackAction::CanPetAttack(", "bool AttackAction::Attack(")
+    check("AttackersValue::IsValid(target, bot, nullptr, false, false)" in can_pet,
+          "CanPetAttack does not use AttackersValue::IsValid")
+
+    pull = read("ai/playerbot/strategy/actions/PullActions.cpp")
+    execute = body(pull, "bool PullRequestAction::Execute(", "\n}\n")
+    check(execute.index("bool const playerOrdered") < execute.index("AttackersValue::IsValid(target, bot, nullptr, false)"),
+          "pull provenance must be known before validation")
+    check("bool const orderedTarget = playerOrdered || AttackersValue::IsTrainingDummyUnit(target);" in execute,
+          "player pull does not mark the target explicit")
+    check(execute.count('GetValue<ObjectGuid>("explicit attack target")->Set(target->GetGUID())') >= 2,
+          "player pull is not kept as the explicit attack target")
+
     spell = read("ai/playerbot/strategy/actions/GenericSpellActions.cpp")
-    check("::ai::oddtarget::ProtectedUnitInArea" in spell and "ProtectedAreaBlocks" in spell,
-          "area threat cast does not check protected units")
-    check("::ai::oddtarget::NoteDamage" in read("forever/src/host/TbHostBehaviourFeed.cpp"),
-          "damage hook does not feed the odd-target watch")
+    check("ProtectedUnitInArea" not in spell and "ProtectedAreaBlocks" not in spell,
+          "old area guard still in GenericSpellActions")
+    feed = read("forever/src/host/TbHostBehaviourFeed.cpp")
+    check("oddtarget" not in feed, "old damage hook still in behaviour feed")
 
     auth = read("forever/src/host/player/TbPlayerAuthPure.h")
     check("BotOrGmText" in auth, "F2 shared helper missing")
