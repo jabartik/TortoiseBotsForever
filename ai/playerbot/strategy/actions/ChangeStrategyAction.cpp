@@ -51,7 +51,8 @@ bool ChangeNonCombatStrategyAction::Execute(Event& event)
     ai->ChangeStrategy(text, BotState::BOT_STATE_NON_COMBAT);
     // `nc +stay` is a movement order like the word itself.
     if (event.getSource() == "nc" && requester && !TortoiseBots::BotMgr::Instance().IsBot(requester->GetGUID()))
-        TortoiseBots::BotMgr::Instance().NoteMovementOrder(bot, text);
+        TortoiseBots::BotMgr::Instance().NoteMovementOrder(bot, TortoiseBots::EditedMovement(text,
+            [this](std::string const& name) { return ai->HasStrategy(name, BotState::BOT_STATE_NON_COMBAT); }));
 
     if (!sPlayerbotAIConfig.bExplicitDbStoreSave)
     {

@@ -11916,6 +11916,34 @@ static void TestDeadPlayerIsGoneBackFor()
         }
         CHECK(r.playerLine.find("the way back to your body is not safe") != std::string::npos);
     }
+    // Two dead players: the read asked for one body judges no way to the other one's.
+    {
+        Run r = regroup();
+        Facts f = scene(75.0f, false, "Prist");
+        Tick(r, f);
+        read(r, f, -1.0f);
+        f.players.front().name = "Rogue"; // now the body the run goes for
+        CHECK(Tick(r, f) != back);
+        read(r, f, -1.0f); // the read asked for his
+        CHECK(Tick(r, f) == back);
+    }
+    // The walk to one body refused, then he releases: the other body's way is its own.
+    {
+        Run r = regroup();
+        Facts f = scene(75.0f, false, "Prist");
+        Tick(r, f);
+        read(r, f, -1.0f);
+        CHECK(Tick(r, f) == back);
+        OrderRefused(r, back, "pack: the way passes a live, unpulled pack");
+        PlayerFact other = f.players.front();
+        other.name = "Rogue";
+        f.players.front().ghost = true;
+        f.players.push_back(other);
+        read(r, f, -1.0f);
+        CHECK(Tick(r, f) != back); // his read is asked for first
+        read(r, f, -1.0f);
+        CHECK(Tick(r, f) == back);
+    }
     // A unit no plan row knows beside the body, or on the straight way: the line, and nobody walks into it.
     for (float const packX : {80.0f, 40.0f})
     {

@@ -331,6 +331,7 @@ void PlayerConvenience::UpdateSummons(uint32 diff)
             // The player ordered stay/guard/hold after asking for the summon: the bot keeps holding, anchored where it landed.
             engine::AnchorBotAt(bot, state.destMap, state.destX, state.destY, state.destZ);
             BotMgr::Instance().NoteMovementOrder(bot, "landed");
+            engine::HoldMovement(bot, BotMgr::Instance().MovementOrderOf(state.botGuid));     // an engine built since the landing follows
             sLog.outString("TortoiseBots: Summon finished for bot %s; follow restore skipped because a stay/guard/hold order came after it",
                 bot->GetName().c_str());
             it = m_summons.erase(it);

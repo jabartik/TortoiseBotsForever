@@ -57,9 +57,15 @@ void NoteLogout(Player* player)
     if (mgr.IsBot(guid) || !session)
         return;
     Memory memory;
-    // Lost again before all of them were back: the ones not in yet stay remembered.
+    // Lost again before all of them were back: this record replaces the older one. Of that one only the bots still his (the ones not
+    // in the party yet) are kept, each with the word the host holds for it now, never the word noted then.
     if (auto const old = g_memories.find(guid); old != g_memories.end() && old->second.added)
-        memory = old->second;
+        for (ObjectGuid const& bot : old->second.bots)
+            if (mgr.IsOwnedBot(bot) && mgr.AddingOwnerBnetOf(bot) == session->GetBattlenetAccountId())
+            {
+                memory.bots.push_back(bot);
+                memory.moves[bot] = mgr.MovementOrderOf(bot);
+            }
     g_memories.erase(guid);
     if (Group* group = player->GetGroup())
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
