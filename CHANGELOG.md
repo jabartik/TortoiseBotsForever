@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Dungeon runs: before a sneak row a member outside 5 yd of the lead bot is walked to it (again when he stands still), a member still drinking or eating is waited for, a walk past a live pack is refused, and the run pauses only when the walk fails
 - Dungeon runs: the gather before an exact hop waits for a member who is still drinking or walking in (90 s and 10 s at most), and nobody over 60 % mana starts a drink during a gather
 - Dungeon runs: before a bring to a landing, a member who just stands outside the start point is walked to it instead of the run waiting a minute and pausing
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points

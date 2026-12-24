@@ -1095,12 +1095,14 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     // test cannot see a stair's detour, and a snapshot left behind by an earlier tick must not jail another walk.
     bool const corpseWalk = ctx.runRec && order == ctx.runRec->run.leadCorpseOrder;
     DungeonRun::Run const* const walkRun = ctx.runRec ? &ctx.runRec->run : nullptr;
+    bool const sneakGatherWalk = ctx.fromRun && walkRun && !walkRun->sneakGatherWalkOrder.empty() &&
+        order == walkRun->sneakGatherWalkOrder;
     bool const bodyWalk = ctx.fromRun && walkRun && bot == party.lead &&
         walkRun->bodyWalkGuid != 0 && walkRun->bodyWalkStep == walkRun->step &&
         std::fabs(p.x - walkRun->walkX) <= 0.5f && std::fabs(p.y - walkRun->walkY) <= 0.5f &&
         (std::fabs(p.z - walkRun->walkZ) <= 0.5f || std::fabs(p.z - walkRun->walkGoalZ) <= 0.5f);
     bool const exitOrder = ctx.fromRun && ctx.runRec && DungeonRun::IsLiquidExitOrder(ctx.runRec->run, order); // #1265: see DoMove
-    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, corpseWalk || bodyWalk, exitOrder);
+    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, corpseWalk || bodyWalk || sneakGatherWalk, exitOrder);
     od::Judged const judged = od::JudgeMove(check.facts);
     if (!judged.ok)
         return Refuse(judged);
@@ -1116,6 +1118,15 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                        ? NameOf(bot) + "'s swim to that point crosses or ends in liquid a swim cannot take (lava, dark water or a damaging liquid)"
                        : NameOf(bot) + "'s way to that point crosses or ends in liquid (lava or water)") +
             ": no walkable path avoids it.");
+    }
+    if (sneakGatherWalk)
+    {
+        // The sneak gather walks a far member to the lead bot before a sneak row: the route it really walks must not pass a
+        // sleeping pack (the policy asked for the live pack read around the row's start).
+        if (!check.pathRead)
+            return Refuse("unread", NameOf(bot) + "'s walk to the lead bot was not read.");
+        if (WayPassesPack(check.way, walkRun->sneakGatherPacks))
+            return Refuse("pack", NameOf(bot) + "'s walk to the lead bot passes a live, unpulled pack.");
     }
     if (bodyWalk)
     {
