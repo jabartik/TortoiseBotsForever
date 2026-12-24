@@ -71535,6 +71535,49 @@ static void TestPullNoDeferRowPausesForNoAnswer()
     CHECK(!more.passed.count(9) && !more.passed.count(10));
 }
 
+// An unattackable hostile beside the target is no other pull: the row ends skipped, not cleared, after one no answer.
+static void TestPullNoAnswerIgnoresUnattackableNeighbour()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = 0; // a plain pull row
+    Facts swung = PatrolPullFacts(3.0f);
+    swung.pullSwung = true;
+    UnitFact other = PatrolUnit(10, 11368, 6.0f, 100);
+    other.attackable = false;
+    swung.units.push_back(other);
+    Run r = UnansweredPull(plan);
+    AwaitPullFor(r, swung, kPullNoAnswerMs + 1000);
+    CHECK(r.step == 2 && r.notCleared.count(1) == 1);
+    CHECK(Has(r.note, "pack skipped, not cleared: "));
+}
+
+// A swing seen before the unit evades is no swing of the pull: the unit is not passed while it runs home, and a new
+// swing after the evade starts the wait over.
+static void TestPullNoAnswerDropsSwingSeenBeforeEvade()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = 0; // a plain pull row
+    Facts walking = PatrolPullFacts(3.0f);
+    Facts swung = walking;
+    swung.pullSwung = true;
+    Run r = UnansweredPull(plan);
+    AwaitPullFor(r, walking, 3000);
+    AwaitPullFor(r, swung, 500); // the swing: the clock starts here
+    CHECK(r.pullGuid == 9 && !r.passed.count(9));
+    Facts evading = walking;
+    evading.units[0].evading = true;
+    AwaitPullFor(r, evading, 1000); // the unit runs home: the swing is dropped
+    CHECK(r.pullGuid == 9 && !r.passed.count(9));
+    AwaitPullFor(r, walking, kPullNoAnswerMs + 1000); // no new swing: not passed
+    CHECK(r.pullGuid == 9 && !r.passed.count(9));
+    AwaitPullFor(r, swung, 500); // back and swung at again: a fresh clock
+    CHECK(r.pullGuid == 9 && !r.passed.count(9));
+    AwaitPullFor(r, walking, kPullNoAnswerMs - 500);
+    CHECK(r.pullGuid == 9 && !r.passed.count(9));
+    AwaitPullFor(r, walking, 500);
+    CHECK(r.pullGuid == 0 && r.step == 2 && r.notCleared.count(1) == 1);
+}
+
 // Cancelled pulls end a row as every failed pull does: a no-walk stand-pull row pauses (a skipped pack would leave the
 // next stand in its reach), a boss row is never skipped, ordinary trash is.
 static void TestDeadZonePullCancelledPausesWhereAFailedPullPauses()
@@ -125728,6 +125771,8 @@ int main()
     TestAPullThatNeverAnswersIsPassedAfterOneTry();
     TestAPackPassedForNoAnswerPlaysTheNextRowOnce();
     TestPullNoDeferRowPausesForNoAnswer();
+    TestPullNoAnswerIgnoresUnattackableNeighbour();
+    TestPullNoAnswerDropsSwingSeenBeforeEvade();
     TestDeadZonePullCancelledPausesWhereAFailedPullPauses();
     TestBringGatherWalksAMemberWhoStandsOutside();
     TestHopGatherWaitsForADrinkAndTheWalkIn();

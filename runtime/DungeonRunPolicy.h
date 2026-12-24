@@ -26912,6 +26912,16 @@ inline bool PullNoAnswerTick(Run& r, const Facts& f)
     if (r.phase != Phase::AwaitPull || r.pullGuid == 0 || r.pullGuid == r.waitWalkerOutGuid || f.anyInCombat ||
         f.leadInCombat || !s || (s->kind != PlanStepKind::Pull && !r.pullHop) || (s->flags & ai::kPlanFlagStandPull))
         return false;
+    // A swing seen before the unit started to evade (running home) is no swing of this pull: drop it, and the wait
+    // starts over from a new swing once it is back.
+    for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
+        for (const UnitFact& u : *list)
+            if (u.guid == r.pullGuid && u.evading)
+            {
+                r.pullSwung = false;
+                r.pullSwungMs = 0;
+                return false;
+            }
     if (f.pullSwung && !r.pullSwung)
     {
         r.pullSwung = true;
@@ -26953,7 +26963,8 @@ inline bool PullNoAnswerTick(Run& r, const Facts& f)
     bool another = hop;
     for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue})
         for (const UnitFact& u : *list)
-            another = another || (u.hostile && u.guid != pulled && !r.passed.count(u.guid) && !r.unreachable.count(u.guid));
+            another = another || (u.hostile && u.attackable && u.guid != pulled && !r.passed.count(u.guid) &&
+                !r.unreachable.count(u.guid));
     for (const UnitFact& u : f.patrollers)
         another = another || (u.guid != pulled && PatrollerToWaitFor(r, f, u));
     r.passed.insert(pulled);
