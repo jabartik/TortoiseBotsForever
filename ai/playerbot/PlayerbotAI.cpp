@@ -352,6 +352,15 @@ Player* PlayerbotAI::GetLiveMaster()
     return master;
 }
 
+Player* PlayerbotAI::GetLiveMaster() const
+{
+    if (!master)
+        return nullptr;
+
+    Player* const live = !masterGuid.IsEmpty() ? ObjectAccessor::FindPlayer(masterGuid) : nullptr;
+    return live == master ? master : nullptr;
+}
+
 Player* PlayerbotAI::GetGroupMaster()
 {
     if (bot->InBattleground())
@@ -7586,7 +7595,7 @@ char const* PartyRaiseSpellFor(Player* player)
 
 }
 
-TortoiseBots::partyraise::RaiseScope PlayerbotAI::PlayerPartyRaiseScope()
+TortoiseBots::partyraise::RaiseScope PlayerbotAI::PlayerPartyRaiseScope() const
 {
     if (!bot || !bot->IsInWorld())
         return TortoiseBots::partyraise::RaiseScope::None;
@@ -7605,17 +7614,17 @@ TortoiseBots::partyraise::RaiseScope PlayerbotAI::PlayerPartyRaiseScope()
         inRaid, inBattleground, inLiveRun);
 }
 
-bool PlayerbotAI::InPlayerLedDungeon()
+bool PlayerbotAI::InPlayerLedDungeon() const
 {
     return PlayerPartyRaiseScope() == TortoiseBots::partyraise::RaiseScope::Dungeon;
 }
 
-bool PlayerbotAI::InPlayerLedOutdoors()
+bool PlayerbotAI::InPlayerLedOutdoors() const
 {
     return PlayerPartyRaiseScope() == TortoiseBots::partyraise::RaiseScope::Outdoors;
 }
 
-bool PlayerbotAI::PartyRaiseCanRaise()
+bool PlayerbotAI::PartyRaiseCanRaise() const
 {
     if (!bot || bot->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION))
         return false;
@@ -7623,7 +7632,7 @@ bool PlayerbotAI::PartyRaiseCanRaise()
     return name && HasSpell(name);
 }
 
-bool PlayerbotAI::PartyRaiseManaShort(Unit* target)
+bool PlayerbotAI::PartyRaiseManaShort(Unit* target) const
 {
     if (!bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
         return false;
@@ -7639,30 +7648,12 @@ bool PlayerbotAI::PartyRaiseManaShort(Unit* target)
     if (!info)
         return false;
     uint32 const cost = TbSpellHelpers::PowerCost(info, bot);
-    bool const shortMana = TortoiseBots::partyraise::RaiseManaShort(int(bot->GetPower(POWER_MANA)), int(cost));
-    uint64 const key = uint64(target->GetGUID().GetCounter());
-    if (shortMana)
-    {
-        if (raiseManaBodyKey_ != key)
-        {
-            raiseManaBodyKey_ = key;
-            raiseManaSinceMs_ = WorldTimer::getMSTime();
-        }
-    }
-    else if (raiseManaBodyKey_ == key)
-    {
-        raiseManaBodyKey_ = 0;
-        raiseManaSinceMs_ = 0;
-    }
-    return shortMana;
+    return TortoiseBots::partyraise::RaiseManaShort(int(bot->GetPower(POWER_MANA)), int(cost));
 }
 
 bool PlayerbotAI::PartyRaiseManaHoldActive(Unit* target)
 {
-    if (!PartyRaiseManaShort(target))
-        return false;
-    uint64 const key = uint64(target->GetGUID().GetCounter());
-    return TortoiseBots::partyraise::RaiseManaHoldActive(true, WorldTimer::getMSTime(), raiseManaBodyKey_ == key, raiseManaSinceMs_);
+    return raiseManaHold_.Active(PartyRaiseManaShort(target), WorldTimer::getMSTime());
 }
 
 void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target)
@@ -7798,11 +7789,16 @@ bool PlayerbotAI::PartyRaiseShouldSuppressFollow()
         return pause();
     Unit* const target = aiObjectContext->GetValue<Unit*>("party member to resurrect")->Get();
     if (!target)
+    {
+        raiseManaHold_.Reset();
         return pause();
+    }
     TortoiseBots::partyraise::RaiseTargetKey const key = PartyRaiseDeathKey(target);
     if (PartyRaiseBlocked(target))
         return TortoiseBots::partyraise::RaiseFollowHold(raiseFollow_, key, now, false);
     bool const manaShort = PartyRaiseManaShort(target);
+    if (!manaShort)
+        raiseManaHold_.Reset();
     bool const want = manaShort ? PartyRaiseManaHoldActive(target) : true;
     bool const capped = TortoiseBots::partyraise::RaiseFollowCapped(manaShort, PartyRaiseUnreachable(target));
     return TortoiseBots::partyraise::RaiseFollowHold(raiseFollow_, key, now, want, capped);
@@ -7963,8 +7959,7 @@ void PlayerbotAI::ClearPartyReturnWait()
 void PlayerbotAI::EndPartyRaiseFollowHold()
 {
     TortoiseBots::partyraise::RaiseFollowEnd(raiseFollow_, WorldTimer::getMSTime());
-    raiseManaBodyKey_ = 0;
-    raiseManaSinceMs_ = 0;
+    raiseManaHold_.Reset();
 }
 
 float PlayerbotAI::GetLevelFloat() const

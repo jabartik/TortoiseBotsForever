@@ -36,15 +36,15 @@ class PartyRaiseWiring(unittest.TestCase):
 
     def test_scope_guards_bots_alone_run_raid_battleground(self):
         src = text("ai/playerbot/PlayerbotAI.cpp")
-        scope = body(src, "TortoiseBots::partyraise::RaiseScope PlayerbotAI::PlayerPartyRaiseScope()",
-                     "bool PlayerbotAI::InPlayerLedDungeon()")
+        scope = body(src, "TortoiseBots::partyraise::RaiseScope PlayerbotAI::PlayerPartyRaiseScope() const",
+                     "bool PlayerbotAI::InPlayerLedDungeon() const")
         for needle in ("InBattleground()", "BotInLiveRun(bot)", "map->IsRaid()", "GetLiveMaster()",
                        "IsMember(master->GetGUID())", "RaiseScopeFor(", "inFiveManDungeon", "inRaid",
                        "inBattleground", "inLiveRun"):
             self.assertIn(needle, scope, needle)
-        dungeon = body(src, "bool PlayerbotAI::InPlayerLedDungeon()", "bool PlayerbotAI::InPlayerLedOutdoors()")
+        dungeon = body(src, "bool PlayerbotAI::InPlayerLedDungeon() const", "bool PlayerbotAI::InPlayerLedOutdoors() const")
         self.assertIn("RaiseScope::Dungeon", dungeon)
-        out = body(src, "bool PlayerbotAI::InPlayerLedOutdoors()", "bool PlayerbotAI::PartyRaiseCanRaise()")
+        out = body(src, "bool PlayerbotAI::InPlayerLedOutdoors() const", "bool PlayerbotAI::PartyRaiseCanRaise() const")
         self.assertIn("RaiseScope::Outdoors", out)
 
     def test_reach_action_walks_in_checked_legs_waits_for_mana_and_says_once(self):
@@ -83,6 +83,31 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("PartyRaiseUnreachable(target)", sup)
         self.assertIn("RaiseFollowCapped(manaShort, PartyRaiseUnreachable(target))", sup)
         self.assertIn("RaiseFollowHold(raiseFollow_, key, now, want, capped)", sup)
+
+    def test_release_side_reads_mana_const_and_the_healer_keeps_one_hold_start(self):
+        hdr = text("ai/playerbot/PlayerbotAI.h")
+        self.assertIn("bool PartyRaiseManaShort(Unit* target) const;", hdr)
+        self.assertIn("TortoiseBots::partyraise::RaiseManaHold raiseManaHold_;", hdr)
+        self.assertNotIn("raiseManaBodyKey_", hdr)
+        self.assertNotIn("raiseManaBodyKey_", text("ai/playerbot/PlayerbotAI.cpp"))
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        short = body(ai, "bool PlayerbotAI::PartyRaiseManaShort(Unit* target) const",
+                     "bool PlayerbotAI::PartyRaiseManaHoldActive")
+        self.assertNotIn("raiseManaHold_", short)
+        self.assertNotIn("WorldTimer::getMSTime()", short)  # pure read: no key and no timer
+        hold = body(ai, "bool PlayerbotAI::PartyRaiseManaHoldActive(Unit* target)",
+                    "void PlayerbotAI::PartyRaiseNoteBlocked")
+        self.assertIn("raiseManaHold_.Active(", hold)
+        self.assertIn("PartyRaiseManaShort(target)", hold)
+        end = body(ai, "void PlayerbotAI::EndPartyRaiseFollowHold()", "float PlayerbotAI::GetLevelFloat")
+        self.assertIn("raiseManaHold_.Reset()", end)
+        state = text("forever/src/host/TbPartyState.cpp")
+        can = body(state, "bool MemberCanCastOocResurrection(Player* member, Player* body)",
+                   "namespace\n{")
+        self.assertIn("ai->PartyRaiseManaShort(body)", can)
+        self.assertNotIn("PartyRaiseManaHoldActive", can)
+        policy = text("ai/playerbot/policy/death/PartyRaisePolicy.h")
+        self.assertIn("struct RaiseManaHold", policy)
 
     def test_unreachable_follow_hold_is_capped_and_ended_by_follow_and_summon(self):
         policy = text("ai/playerbot/policy/death/PartyRaisePolicy.h")
@@ -210,13 +235,29 @@ class PartyReturnWiring(unittest.TestCase):
         src = text("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
         useful = body(src, "virtual bool isUseful() override", "bool ShouldHoldFreeDeathRelease() const")
         for needle in ("deadSinceMs_", "playerLed", "PartyRaiserOnWay()",
-                       "wipeClock_.Tick(nowMs, allGroupDead, playerIsBody, livingRezzer, crewCombat)",
+                       "wipeClock_.Tick(nowMs, allGroupDead, playerIsBody, crewCanCastNow, crewCombat)",
                        "wipeComplete = wipeClock_.Complete()", "allGroupDead", "wipeComplete", "playerReleased",
                        "playerComing", "PartyPlayerComingToRaise()", "wipeComplete, playerReleased, playerComing"):
             self.assertIn(needle, useful, needle)
-        self.assertIn("PlayerMasterInstanceRelease(livingRezzer, crewCombat, playerIsBody, wipeMs)", useful)
+        self.assertIn("PlayerMasterInstanceRelease(livingRezzer, crewCombat, playerIsBody, wipeMs, playerComing)", useful)
         self.assertIn("MemberCanCastOocResurrection(member, bot)", src)
         self.assertIn("wipeClock_.Reset()", src)
+
+    def test_living_raiser_is_the_spell_book_and_mana_is_asked_only_by_the_wipe_clock(self):
+        src = text("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
+        auto = body(src, "class AutoReleaseSpiritAction", "class CorpseRunAction")
+        living = body(auto, "bool DungeonCrewHasLivingResurrecter() const", "bool DungeonCrewHasManaResurrecter() const")
+        self.assertIn("MemberKnowsOocResurrection(member)", living)
+        self.assertNotIn("MemberCanCastOocResurrection", living)
+        mana = body(auto, "bool DungeonCrewHasManaResurrecter() const", "bool DungeonCrewInCombat() const")
+        self.assertIn("MemberCanCastOocResurrection(member, bot)", mana)
+        useful = body(auto, "virtual bool isUseful() override", "bool ShouldHoldFreeDeathRelease() const")
+        self.assertIn("bool const livingRezzer = DungeonCrewHasLivingResurrecter();", useful)
+        self.assertIn("bool const crewCanCastNow = playerIsBody && livingRezzer && DungeonCrewHasManaResurrecter();", useful)
+        self.assertIn("wipeClock_.Tick(nowMs, allGroupDead, playerIsBody, crewCanCastNow, crewCombat)", useful)
+        # Decide, PlayerMasterInstanceRelease and relhold all keep the spell-book raiser.
+        self.assertIn("if (DungeonCrewHasLivingResurrecter())\n                    return \"rezzer\";", auto)
+        self.assertIn("PlayerMasterInstanceRelease(livingRezzer, crewCombat, playerIsBody, wipeMs, playerComing)", useful)
 
     def test_player_stay_or_wait_word_latches_coming_to_raise(self):
         ai = text("ai/playerbot/PlayerbotAI.cpp")

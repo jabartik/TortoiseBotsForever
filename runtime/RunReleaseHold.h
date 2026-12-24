@@ -77,8 +77,10 @@ struct WipeClock
     }
 
     // One isUseful tick; returns the elapsed wipeMs to pass to Decide (0 when the clock is not running).
+    // crewCanCastNow is a living member who knows a raise spell and can pay for it now (a host bot
+    // needs the mana): only the clock asks for mana; livingRezzer stays the spell book.
     std::uint32_t Tick(std::uint32_t nowMs, bool allGroupDead, bool playerIsBody,
-        bool crewHasLivingRezzer, bool crewInCombat)
+        bool crewCanCastNow, bool crewInCombat)
     {
         if (allGroupDead)
         {
@@ -90,7 +92,7 @@ struct WipeClock
         }
         else if (!complete)
         {
-            if (playerIsBody && !crewHasLivingRezzer && !crewInCombat)
+            if (playerIsBody && !crewCanCastNow && !crewInCombat)
             {
                 if (!sinceMs)
                     sinceMs = nowMs ? nowMs : 1;
@@ -119,6 +121,10 @@ inline AutoRelease Decide(BotActivity lease, bool heldByRun, bool crewHasLivingR
         return AutoRelease::Release;
     if (playerLedParty && deadMs >= kPlayerLedDeadBoundMs && !raiserOnWay)
         return AutoRelease::Release;
+    // A dead player's body releases at 60 s with nobody fighting, also when the only raiser knows the
+    // spell but could not pay for it within the 60 s (the wipe clock only runs while nobody can cast it now).
+    if (playerLedParty && playerIsBody && !crewInCombat && !playerComing && wipeMs >= kPlayerWipeWaitMs)
+        return AutoRelease::Release;
     if (playerLedParty && playerIsBody && !crewHasLivingRezzer && !crewInCombat &&
         (wipeMs < kPlayerWipeWaitMs || playerComing))
         return AutoRelease::Wait;
@@ -139,8 +145,10 @@ inline AutoRelease Decide(BotActivity lease, bool heldByRun, bool crewHasLivingR
 // in Blackfathom Deeps the tank released three times in three minutes and died each time in the same fight (deaths=8).
 // It now waits for the fight to end (won or wiped), then revives at the entrance with nothing left to kill it.
 inline AutoRelease PlayerMasterInstanceRelease(bool livingRezzerOnMap, bool crewInCombat = false,
-    bool playerIsBody = false, std::uint32_t wipeMs = kPlayerWipeWaitMs)
+    bool playerIsBody = false, std::uint32_t wipeMs = kPlayerWipeWaitMs, bool playerComing = false)
 {
+    if (playerIsBody && !crewInCombat && !playerComing && wipeMs >= kPlayerWipeWaitMs)
+        return AutoRelease::Release;
     if (livingRezzerOnMap || crewInCombat)
         return AutoRelease::Wait;
     if (playerIsBody && wipeMs < kPlayerWipeWaitMs)

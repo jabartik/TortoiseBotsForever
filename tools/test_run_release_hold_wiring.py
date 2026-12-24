@@ -66,11 +66,13 @@ class RunReleaseHoldWiringTest(unittest.TestCase):
 
     def test_the_wipe_clock_runs_for_a_dead_player_body_no_one_can_raise(self):
         tick = body(SEAM, "struct WipeClock", "\n};\n")
-        self.assertIn("playerIsBody && !crewHasLivingRezzer && !crewInCombat", tick)
+        self.assertIn("playerIsBody && !crewCanCastNow && !crewInCombat", tick)
         self.assertIn("complete = true", tick)
-        self.assertIn("wipeClock_.Tick(nowMs, allGroupDead, playerIsBody, livingRezzer, crewCombat)", self.useful)
+        self.assertIn("wipeClock_.Tick(nowMs, allGroupDead, playerIsBody, crewCanCastNow, crewCombat)", self.useful)
         self.assertIn("wipeComplete = wipeClock_.Complete()", self.useful)
         self.assertIn("wipeClock_.Reset()", ACTION)
+        decide = body(SEAM, "inline AutoRelease Decide(", "\n}\n")
+        self.assertIn("if (playerLedParty && playerIsBody && !crewInCombat && !playerComing && wipeMs >= kPlayerWipeWaitMs)", decide)
 
     def test_the_verdicts_map_to_wait_release_and_fall_through(self):
         u = self.useful
@@ -89,9 +91,11 @@ class RunReleaseHoldWiringTest(unittest.TestCase):
         # #1272: no longer a blind "return false"; the bot waits only while someone alive on the map can resurrect.
         # R2: and with nobody able to raise and no fight, a dead player's body holds the crew up to 60 s.
         u = self.useful
-        self.assertIn("return TortoiseBots::RunReleaseHold::PlayerMasterInstanceRelease(livingRezzer, crewCombat, playerIsBody, wipeMs) ==", u)
+        self.assertIn("return TortoiseBots::RunReleaseHold::PlayerMasterInstanceRelease(livingRezzer, crewCombat, playerIsBody, wipeMs, playerComing) ==", u)
         self.assertNotIn("(bot->GetMap()->IsRaid() || bot->GetMap()->IsDungeon()))\n                return false;", u)
         pm = body(SEAM, "inline AutoRelease PlayerMasterInstanceRelease(", "\n}\n")
+        self.assertIn("if (playerIsBody && !crewInCombat && !playerComing && wipeMs >= kPlayerWipeWaitMs)", pm)
+        self.assertLess(pm.index("wipeMs >= kPlayerWipeWaitMs"), pm.index("if (livingRezzerOnMap || crewInCombat)"))
         self.assertIn("if (livingRezzerOnMap || crewInCombat)", pm)
         self.assertIn("return AutoRelease::Wait;", pm)
         self.assertIn("if (playerIsBody && wipeMs < kPlayerWipeWaitMs)", pm)

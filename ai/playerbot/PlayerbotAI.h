@@ -848,6 +848,7 @@ public:
     // between a null check and the deref. Revalidating here clears dangling
     // pointers before any GetSession()/deref.
     Player* GetLiveMaster();
+    Player* GetLiveMaster() const;
     //Bot has a master that is a player.
     bool HasRealPlayerMaster() { Player* m = GetLiveMaster(); return m && m->GetSession() && HasNetworkTransportCompat(m->GetSession()); }
     //Bot has a master that is actively playing.
@@ -866,12 +867,13 @@ public:
     Player* GetGroupMaster();
     // Player-led party scope (design 24 Dec): a real player master online and in the bot's group,
     // five-man dungeon (or outdoors for the rules marked so), not a raid, battleground or live run.
-    TortoiseBots::partyraise::RaiseScope PlayerPartyRaiseScope();
-    bool InPlayerLedDungeon();
-    bool InPlayerLedOutdoors();
+    TortoiseBots::partyraise::RaiseScope PlayerPartyRaiseScope() const;
+    bool InPlayerLedDungeon() const;
+    bool InPlayerLedOutdoors() const;
     // R1: raise a dead party member far from the fight.
-    bool PartyRaiseCanRaise();
-    bool PartyRaiseManaShort(Unit* target);
+    bool PartyRaiseCanRaise() const;
+    // Pure read: no key, no timer (the release side asks it for each dead body).
+    bool PartyRaiseManaShort(Unit* target) const;
     bool PartyRaiseManaHoldActive(Unit* target);
     void PartyRaiseNoteBlocked(Unit* target);
     bool PartyRaiseBlocked(Unit* target);
@@ -1232,8 +1234,7 @@ public:
     // one-line-per-body notes; R3 the entrance return mark.
     std::map<uint64, uint32> raiseBlockedUntilMs_;
     std::map<uint64, uint32> raiseUnreachableUntilMs_;
-    uint64 raiseManaBodyKey_ = 0;
-    uint32 raiseManaSinceMs_ = 0;
+    TortoiseBots::partyraise::RaiseManaHold raiseManaHold_;
     std::map<TortoiseBots::partyraise::RaiseTargetKey, uint8> raiseLinesSaid_;
     std::map<uint64, uint32> partyMemberDeadSinceMs_;
     TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;

@@ -128,6 +128,30 @@ namespace partyraise
         return belowCost && latched && static_cast<std::uint32_t>(nowMs - sinceMs) < kManaHoldMs;
     }
 
+    // The healer's own mana hold: one start time while bodies wait, so a second body does
+    // not restart the 60 s; belowCost false (mana back, or no body waiting) resets it.
+    struct RaiseManaHold
+    {
+        std::uint32_t sinceMs = 0;
+
+        bool Active(bool belowCost, std::uint32_t nowMs)
+        {
+            if (!belowCost)
+            {
+                sinceMs = 0;
+                return false;
+            }
+            if (!sinceMs)
+                sinceMs = nowMs ? nowMs : 1;
+            return RaiseManaHoldActive(true, nowMs, true, sinceMs);
+        }
+
+        void Reset()
+        {
+            sinceMs = 0;
+        }
+    };
+
     // A walk leg stays short enough that every pack the leg could wake is
     // already inside the idle-pack scan's read (the scan radius is SightDistance).
     inline float RaiseWalkLegYd(float scanRadiusYd)

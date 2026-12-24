@@ -87,6 +87,21 @@ static void TestRaisePick()
     CHECK(!RaiseManaHoldActive(false, 150000, true, 100000));
     CHECK(!RaiseManaHoldActive(true, 150000, false, 100000));
 
+    // MEDIUM 2: the healer's mana hold keeps ONE start time while bodies wait; a second
+    // body does not restart the 60 s, and the mana coming back resets it.
+    {
+        RaiseManaHold hold;
+        CHECK(hold.Active(true, 1000));   // body A waits, healer below the raise cost
+        CHECK(hold.Active(true, 31000));  // body B waits too: same clock
+        CHECK(hold.Active(true, 60999));
+        CHECK(!hold.Active(true, 61000)); // ended 60 s after the first body, not later
+        CHECK(!hold.Active(true, 90000)); // a later body in the same shortage does not restart it
+        CHECK(!hold.Active(false, 91000)); // the healer drank (or no body waits): reset
+        CHECK(hold.Active(true, 92000));   // a later shortage starts one new 60 s
+        CHECK(hold.Active(true, 151999));
+        CHECK(!hold.Active(true, 152000));
+    }
+
     // A leg stays inside the 60 yd read of the idle-pack scan (a pack wakes from up to ~50 yd).
     CHECK(RaiseWalkLegYd(60.0f) == 8.0f);
     CHECK(RaiseWalkLegYd(45.0f) == 5.0f);
