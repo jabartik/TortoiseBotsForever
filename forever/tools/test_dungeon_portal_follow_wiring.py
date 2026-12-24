@@ -19,6 +19,18 @@ class PortalFollow(unittest.TestCase):
         self.assertLess(call, think.index('reason = "commander in an instance'))
         self.assertIn("bot.portalTriedInstance = 0;", think)
 
+    def test_the_wing_transfer_waits_while_the_party_fights(self):
+        follow = MGR[MGR.index("bool BotMgr::FollowThroughPortal("):MGR.index("void BotMgr::Think(Bot& bot, Player* me)")]
+        self.assertIn("PortalTransferQuiet(PartyInFight(master))", follow)
+        self.assertLess(follow.index("PortalTransferQuiet(PartyInFight(master))"),
+                        follow.index("bot.portalTriedInstance = master->GetInstanceId();"))
+        update = MGR[MGR.index("void BotMgr::UpdateEntry("):MGR.index("BotMgr::EntryInfo BotMgr::GetEntryInfo(")]
+        self.assertIn("PortalTransferQuiet(PartyInFight(leader))", update)
+        quiet = update.index("PortalTransferQuiet(PartyInFight(leader))")
+        self.assertLess(quiet, update.index("if (e.direct)", quiet))
+        self.assertLess(quiet, update.index("HandleAreaTriggerOpcode(packet)", quiet))
+        self.assertLess(quiet, update.index("me->TeleportTo(", quiet))
+
     def test_the_entry_is_the_core_checked_one(self):
         body = MGR[MGR.index("bool BotMgr::FollowThroughPortal("):MGR.index("void BotMgr::Think(Bot& bot, Player* me)")]
         self.assertIn("FollowsThroughPortal(", body)

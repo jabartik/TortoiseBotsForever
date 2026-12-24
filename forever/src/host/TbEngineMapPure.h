@@ -63,6 +63,13 @@ inline int PickPortalDoor(std::vector<PortalDoor> const& doors)
     return atADoor ? best : -1;
 }
 
+// A joining bot's wing transfer waits while the player's party is in a fight and is tried again when it is quiet: never
+// sent into the fight the player just pulled.
+inline bool PortalTransferQuiet(bool partyInCombat)
+{
+    return !partyInCombat;
+}
+
 // A bot that came in through a portal to its player and still has a long way to him is summoned next to him, when the summon
 // rules allow it: the same copy, the player alive, nobody of the party fighting, no boss fight.
 constexpr float kEntrySummonYd = 150.0f;

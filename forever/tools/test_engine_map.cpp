@@ -325,6 +325,9 @@ int main()
         Check(PickPortalDoor({}) == -1, "no door");
         // Two doors in reach (Library and Armory, 23 yd apart): the one by the player, not the one by the bot.
         Check(PickPortalDoor({{7.0f, 1400.0f}, {30.0f, 5.0f}}) == 1, "the door the player used wins over a nearer door");
+        using TortoiseBots::PortalTransferQuiet;
+        Check(PortalTransferQuiet(false), "a quiet party: the wing transfer runs");
+        Check(!PortalTransferQuiet(true), "the party fights: the wing transfer waits");
         using TortoiseBots::SummonsAfterEntry;
         Check(SummonsAfterEntry(1200.0f, true, true, false, false), "a long way, all quiet: summoned");
         Check(!SummonsAfterEntry(150.0f, true, true, false, false), "150 yd is walked");
