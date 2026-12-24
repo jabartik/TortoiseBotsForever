@@ -129,7 +129,7 @@ a kill. The full run on the earlier route killed all five; the live test of the 
 
 ## Rows for core 0.1.44
 
-Dire Maul West: the rows of the full run of 12-24. These rows are not proven yet.
+Dire Maul West: the rows of the full run of 12-24. These rows are not proven yet. The new stand and rests of steps 369 to 373 were tried 3 of 3.
 
 ## Known limits
 

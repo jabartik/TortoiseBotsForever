@@ -3676,6 +3676,8 @@ def final_plan(name, skip=(), upto=None):
     `upto` (a migration path or file name) stops after that migration and leaves every later one out, so a test
     of one migration sees the plan as that migration leaves it, whatever migrations come after."""
     skip_set = {skip} if isinstance(skip, str) else set(skip)
+    if skip_set:   # a test that looks back leaves the newest full-run rows out too
+        skip_set.add('_full_run_1224')
     cache_key = (_shipped_key(), name, tuple(sorted(skip_set)), os.path.basename(upto) if upto else None)
     cached = _FINAL_PLAN_CACHE.get(cache_key)
     if cached is not None:
