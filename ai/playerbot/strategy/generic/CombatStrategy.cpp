@@ -160,9 +160,6 @@ void WaitForAttackStrategy::InitCombatMultipliers(std::list<Multiplier*>& multip
 
 bool WaitForAttackStrategy::ShouldWait(PlayerbotAI* ai)
 {
-    // The player-tank guide: the wait is for the player's hit on this target (the swing and the pet read this).
-    if (GuideHoldsTarget(ai))
-        return true;
     // The run leader's healer is held on its stand for a pull but never kept
     // from healing: the join window gates damage, and it deals none.
     if (ai->RunHealOnly() && PlayerbotAI::IsHeal(ai->GetBot()))

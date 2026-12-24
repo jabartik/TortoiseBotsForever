@@ -26,6 +26,7 @@ bool PlayersWatched(std::uint32_t nowMs);
 void NotePlayerHit(std::uint64_t player, std::uint64_t enemy, std::uint32_t nowMs);
 bool PlayerHitSince(std::uint64_t player, std::uint64_t enemy, std::uint32_t nowMs, std::uint32_t& sinceMs);
 void ForgetPlayerHit(std::uint64_t player, std::uint64_t enemy);
+void ForgetPlayerHits(std::uint64_t player);
 
 } // namespace hurtlog
 } // namespace run

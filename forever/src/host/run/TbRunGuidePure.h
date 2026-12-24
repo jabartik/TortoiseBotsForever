@@ -286,7 +286,28 @@ struct HitLog
         return true;
     }
     void Forget(std::uint64_t player, std::uint64_t enemy) { first.erase({ player, enemy }); }
+    void ForgetAll(std::uint64_t player)
+    {
+        first.erase(first.lower_bound({ player, 0 }), first.upper_bound({ player, ~std::uint64_t(0) }));
+    }
 };
+
+constexpr std::uint32_t kCalmForgetMs = 5000;
+// His hits belong to the fight they were made in: gone when he is dead or away (`gone`), or has been out of combat for
+// kCalmForgetMs. `calmSinceMs` is the caller's.
+inline bool ForgetHits(std::uint32_t& calmSinceMs, bool gone, bool inCombat, std::uint32_t nowMs)
+{
+    if (gone)
+        return true;
+    if (inCombat)
+    {
+        calmSinceMs = 0;
+        return false;
+    }
+    if (!calmSinceMs)
+        calmSinceMs = nowMs ? nowMs : 1;
+    return nowMs - calmSinceMs >= kCalmForgetMs;
+}
 
 // One enemy as a bot about to harm it reads it.
 struct Enemy

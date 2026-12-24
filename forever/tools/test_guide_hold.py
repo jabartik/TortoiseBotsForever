@@ -21,12 +21,18 @@ class GuideHold(unittest.TestCase):
         for needed in ('return CharmedAllyVeto(ai, bot, action) || GuideHoldVeto(ai, bot, action) ? 0.0f : 1.0f;',
                        'if (GuideHoldsSpell(ai, spellId, target, nullptr))', 'GuideHoldsSpell(ai, spellId, nullptr, dst) ||'):
             self.assertIn(needed, SRC)
-        wait = (ROOT / 'ai/playerbot/strategy/generic/CombatStrategy.cpp').read_text()
-        self.assertIn('if (GuideHoldsTarget(ai))\n        return true;', wait)        # the melee swing and the pet
+        # the melee swing and the pet; not the wait-for-attack multiplier, which would stop potions and stepping out too
+        attack = (ROOT / 'ai/playerbot/strategy/actions/AttackAction.cpp').read_text()
+        self.assertEqual(attack.count('WaitForAttackStrategy::ShouldWait(ai) || GuideHoldsTarget(ai)'), 2)
+        pick = (ROOT / 'ai/playerbot/strategy/values/DpsTargetValue.cpp').read_text()
+        self.assertEqual(pick.count('return ai::GuidePick(ai, bot, guide);'), 2)
+        self.assertIn('return GuidePickTarget(ai, bot, player);', SRC)      # the pick knows the hold
         self.assertIn('ai::GuideStopHeld(this);', (ROOT / 'ai/playerbot/PlayerbotAI.cpp').read_text())
         self.assertIn('NotePlayerHit(', (ROOT / 'forever/src/host/TbHostBehaviourFeed.cpp').read_text())
         run = (ROOT / 'forever/src/host/run/TbRun.cpp').read_text()
         self.assertIn('hurtlog::WatchPlayer(', run)
+        self.assertIn('guide::ForgetHits(', run)
+        self.assertIn('hurtlog::ForgetPlayerHits(', run)
         self.assertIn('!rec->pl.guide || Ended(*rec)', run)        # no guide run (key 0): nothing is held
 
     def test_the_live_fights(self):
@@ -43,6 +49,8 @@ namespace gd = TortoiseBots::run::guide;
 struct Player;
 struct Unit {
     std::uint64_t id = 0; Unit* victim = nullptr; std::map<Unit const*, float> threat; float x = 0;
+    std::uint32_t health = 100;
+    std::uint32_t GetHealth() const { return health; }
     bool IsPlayer() const { return false; } bool IsAlive() const { return true; } Unit* GetVictim() const { return victim; }
 };
 struct Player : Unit { bool IsPlayer() const { return true; } bool IsValidAttackTarget(Unit* u) const { return u->id < 100; } };
@@ -64,13 +72,17 @@ struct ReachTargetAction : Action {};
 gd::HitLog hits; std::uint32_t now = 0; std::uint32_t weakMs = 0; bool nearest = true; bool guided = true;
 Player player;
 std::vector<Unit*> area;
+std::map<Unit*, std::uint32_t> weakBy; Unit* ordered = nullptr; Unit* selected = nullptr; std::vector<Unit*> attackers;
 namespace TortoiseBots { namespace run {
 Player* GuidePlayerOf(Player*) { return guided ? &player : nullptr; }
 bool GuideHitSince(Player*, Unit* u, std::uint32_t& since) { return hits.Since(1, u->id, now, since); }
-std::uint32_t GuideOnWeakMs(Player*, Unit*) { return weakMs; }
+std::uint32_t GuideOnWeakMs(Player*, Unit* u) { return weakBy.count(u) ? weakBy[u] : weakMs; }
 bool GuideNearestMelee(Player*, Unit*) { return nearest; }
 } }
 bool IsAreaDamageAction(PlayerbotAI*, Action* a) { return a && a->area; }
+bool GuideOrdered(PlayerbotAI*, Player*, Unit* u) { return u == ordered; }
+Unit* GuideSelected(PlayerbotAI*, Player*) { return selected; }
+std::vector<Unit*> GuideAttackers(PlayerbotAI*, Player*) { return attackers; }
 std::vector<Unit*> GuideEnemiesAround(PlayerbotAI*, Player*, float, float, float, float) { return area; }
 struct Where { float GetPositionX() const { return 0; } };
 static float const kCharmedAllyAreaYd = 10.0f;
@@ -116,6 +128,24 @@ int main()
     weakMs = 3100; CHECK(!held(single)); CHECK(held(volley));
     PlayerbotAI::melee = true; nearest = false; CHECK(held(melee)); nearest = true; CHECK(!held(melee));
     PlayerbotAI::melee = false; weakMs = 0;
+    // the target choice: he selects an enemy he has not hit, the bots go on with those he has
+    Unit c; c.id = 3; attackers = { &a, &b, &c }; area = attackers;
+    hits = gd::HitLog(); hits.Note(1, a.id, 1000); hits.Note(1, b.id, 1000); now = 10000; a.health = 80; b.health = 50; c.health = 10;
+    auto const pick = [&] { return GuidePickTarget(&ai, &bot, &player); };
+    selected = &c; CHECK(pick() == &b);
+    selected = &a; CHECK(pick() == &a);
+    weakBy[&c] = 4000; CHECK(pick() == &c);     // c stays on the healer: first
+    weakBy.clear(); hits = gd::HitLog(); CHECK(pick() == nullptr);
+    // a wipe: the same pack pulled again waits for his hit again
+    hits.Note(1, a.id, 1000); std::uint32_t calm = 0; selected = &a; CHECK(pick() == &a);
+    CHECK(gd::ForgetHits(calm, true, false, 20000)); hits.ForgetAll(1);      // dead or away
+    CHECK(pick() == nullptr); CHECK(held(single));
+    CHECK(!gd::ForgetHits(calm, false, true, 30000));
+    CHECK(!gd::ForgetHits(calm, false, false, 31000));
+    CHECK(gd::ForgetHits(calm, false, false, 36000));                          // 5 s out of combat
+    // his own attack or crowd-control order goes through, by single targets only
+    hits = gd::HitLog(); CHECK(held(single)); ordered = &a; CHECK(!held(single)); CHECK(!held(melee)); CHECK(!held(reach)); CHECK(pick() == &a); CHECK(held(nova));
+    ordered = nullptr; selected = nullptr;
     // healing is never held, and no guide holds nothing
     CastHealingSpellAction heal; heal.target = &a; heal.area = true; CHECK(!held(heal));
     CastHealingSpellAction flash; flash.targetName = "party member to heal"; flash.target = &bot; CHECK(!held(flash));

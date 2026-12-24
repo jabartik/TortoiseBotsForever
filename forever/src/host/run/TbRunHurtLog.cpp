@@ -84,6 +84,12 @@ void ForgetPlayerHit(std::uint64_t player, std::uint64_t enemy)
     PlayerHits().Forget(player, enemy);
 }
 
+void ForgetPlayerHits(std::uint64_t player)
+{
+    std::lock_guard<std::mutex> lock(LogMutex());
+    PlayerHits().ForgetAll(player);
+}
+
 void Watch(std::uint32_t instance, std::uint32_t nowMs)
 {
     Gate().Arm(nowMs);

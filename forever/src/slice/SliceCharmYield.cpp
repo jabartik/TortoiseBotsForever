@@ -5,6 +5,8 @@
 
 #include "playerbot/playerbot.h"
 #include "playerbot/CharmYieldPolicy.h"
+#include "playerbot/BossPlanTarget.h"
+#include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/policy/combat/AoeOffPolicy.h"
@@ -336,6 +338,32 @@ bool CharmedAllyVeto(PlayerbotAI* ai, Player* bot, Action* action)
 namespace gd = TortoiseBots::run::guide;
 
 // The enemies an area around `point` reaches: every attackable creature there, fighting or not (those are the ones it would pull).
+// The player's selected unit.
+Unit* GuideSelected(PlayerbotAI* ai, Player* player)
+{
+    return ai->GetUnit(player->GetTarget());
+}
+
+// Who fights the party, without what a crowd control holds.
+std::vector<Unit*> GuideAttackers(PlayerbotAI* ai, Player* bot)
+{
+    std::vector<Unit*> out;
+    AiObjectContext* context = ai->GetAiObjectContext();
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+        if (Unit* const unit = ai->GetUnit(guid); unit && unit->IsAlive() && bot->IsValidAttackTarget(unit) &&
+                !PossibleAttackTargetsValue::HasBreakableCC(unit, bot))
+            out.push_back(unit);
+    return out;
+}
+
+// The player's own order: the bot's ordered attack target, and the unit its crowd-control mark is on.
+bool GuideOrdered(PlayerbotAI* ai, Player* bot, Unit* unit)
+{
+    AiObjectContext* context = ai->GetAiObjectContext();
+    return (AI_VALUE(ObjectGuid, "explicit attack target") == unit->GetGUID() && ai::TargetOrderedByPlayer(ai, bot)) ||
+        AI_VALUE(Unit*, "rti cc target") == unit;
+}
+
 std::vector<Unit*> GuideEnemiesAround(PlayerbotAI* ai, Player* bot, float x, float y, float z, float radius)
 {
     std::vector<Unit*> out;
@@ -363,6 +391,8 @@ bool GuideHoldsUnit(PlayerbotAI* ai, Player* bot, Player* player, Unit* unit, bo
 {
     if (!unit || unit->IsPlayer() || !unit->IsAlive() || !bot->IsValidAttackTarget(unit))
         return false;
+    if (!area && GuideOrdered(ai, bot, unit))
+        return false;       // an order of the player always goes through
     bool const melee = !ai->IsRanged(bot) && !PlayerbotAI::IsHeal(bot);
     return !gd::MayHarm(GuideEnemyOf(bot, player, unit), area, melee, melee && TortoiseBots::run::GuideNearestMelee(bot, unit));
 }
@@ -393,6 +423,28 @@ bool GuideHoldVeto(PlayerbotAI* ai, Player* bot, Action* action)
     Unit* const aimed = action->GetTarget();
     return aimed && (IsHarmfulTargetedAction(action) || dynamic_cast<ReachTargetAction*>(action)) &&
         GuideHoldsUnit(ai, bot, player, aimed, false);
+}
+
+// The target choice under the guide: an enemy the bot may not harm is nobody's pick. First one that stays on the healer or a
+// weak member, then the player's own target, then any enemy he has hit (the lowest in health); else none.
+Unit* GuidePickTarget(PlayerbotAI* ai, Player* bot, Player* player)
+{
+    Unit* const selected = GuideSelected(ai, player);
+    Unit* weak = nullptr;
+    Unit* his = nullptr;
+    Unit* other = nullptr;
+    for (Unit* const unit : GuideAttackers(ai, bot))
+    {
+        if (GuideHoldsUnit(ai, bot, player, unit, false))
+            continue;
+        if (TortoiseBots::run::GuideOnWeakMs(bot, unit) > gd::kWeakMs)
+            weak = !weak || unit->GetHealth() < weak->GetHealth() ? unit : weak;
+        else if (unit == selected)
+            his = unit;
+        else
+            other = !other || unit->GetHealth() < other->GetHealth() ? unit : other;
+    }
+    return weak ? weak : his ? his : other;
 }
 
 bool SpellIsCleaveToggle(uint32 spellId, char const* spellName)
@@ -526,11 +578,13 @@ float CharmedAllyHoldMultiplier::GetValue(Action* action)
     return CharmedAllyVeto(ai, bot, action) || GuideHoldVeto(ai, bot, action) ? 0.0f : 1.0f;
 }
 
+Unit* GuidePick(PlayerbotAI* ai, Player* bot, Player* player) { return GuidePickTarget(ai, bot, player); }
+
 bool GuideHoldsTarget(PlayerbotAI* ai)
 {
     Player* const bot = ai ? ai->GetBot() : nullptr;
-    Player* const player = bot && !PlayerbotAI::IsHeal(bot) ? TortoiseBots::run::GuidePlayerOf(bot) : nullptr;
-    return player && GuideHoldsUnit(ai, bot, player, ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get(), false);
+    Player* const player = bot ? TortoiseBots::run::GuidePlayerOf(bot) : nullptr;
+    return player && !PlayerbotAI::IsHeal(bot) && GuideHoldsUnit(ai, bot, player, ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get(), false);
 }
 
 void GuideStopHeld(PlayerbotAI* ai)

@@ -740,7 +740,8 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
 - **The bots wait for your hit:** a bot or pet harms an enemy only after you have hit it, from 2 s after your first hit, or at
   once when it turns to you and you have more threat on it. Area spells go out only when every enemy in their area is yours in
   that way. An enemy that stays on the healer or on a member under half health for more than 3 s may be taken by single targets
-  (in melee by the nearest bot). Healing is never held. With you dead or more than 40 yd away they fight as usual.
+  (in melee by the nearest bot). Your own `.bot` attack and crowd-control orders always go through. Healing is never held.
+  With you dead or more than 40 yd away they fight as usual. A wipe, or 5 s out of combat, starts your hits over.
 - **While you are away:** when you are dead or outside the dungeon, a bot that comes back in waits where it came in and follows
   you again when you are in.
 - **What you read:** one chat line per next step: what stands there now, how many, how far and which way (`.bot run status`

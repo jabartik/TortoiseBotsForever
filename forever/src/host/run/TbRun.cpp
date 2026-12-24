@@ -3006,10 +3006,19 @@ std::uint32_t GuideOnWeakMs(Player* bot, Unit* enemy)
     }
     std::uint32_t const nowMs = GameTime::GetGameTimeMS();
     Since& since = weak[key];
-    if (!since.from || nowMs - since.seen > 1000)
+    if (!since.from || nowMs - since.seen > 2500)     // the guide's tick asks every second
         since.from = nowMs;
     since.seen = nowMs;
     return nowMs - since.from;
+}
+
+// The healer's and the weak members' clock runs with the guide's tick, for every enemy on them, not only for one a bot asks about.
+void GuideRunWeakClock(Group* group)
+{
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (Player* const member = InWorld(slot.guid))
+            for (Unit* const attacker : member->getAttackers())
+                GuideOnWeakMs(member, attacker);
 }
 
 bool GuideNearestMelee(Player* bot, Unit* enemy)
@@ -3107,6 +3116,11 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
     }
     hurtlog::WatchPlayer(GuidKeyCompat(rec.commander), nowMs);
     DungeonRun::Run& run = rec.run;
+    bool const gone = !player->IsInWorld() || !player->IsAlive() || player->GetMapId() != run.plan->map ||
+        player->GetInstanceId() != rec.instanceId;
+    if (guide::ForgetHits(rec.guideCalmMs, gone, player->IsInCombat(), nowMs))
+        hurtlog::ForgetPlayerHits(GuidKeyCompat(rec.commander));    // the next fight with the same pack starts over
+    GuideRunWeakClock(group);
     GuideDoorWait(rec, player, group);
     if (run.state != State::Running)
         return;
@@ -5420,6 +5434,12 @@ StateOutcome ResumeRun(RunRec& rec, uint32 nowMs)
         return refuse("not-running", "the run has ended");
     if (rec.run.state != State::Paused)
         return refuse("not-paused", "only a paused run can be resumed (it is " + StateName(rec) + ")");
+    if (rec.pl.guide)       // its start asked none of a run's conditions (loot method, the lead bot's spot)
+    {
+        rec.run.state = State::Running;
+        Observe(rec, nowMs, nullptr);
+        return out;
+    }
     Player* lead = InWorld(rec.leader);
     Group* group = lead ? lead->GetGroup() : nullptr;
     if (group)
@@ -6184,7 +6204,7 @@ bool RunnerPacksOfMember(Player* member, Unit* runner, std::vector<ai::RunnerPac
     for (auto const& entry : Table())
     {
         RunRec* rec = entry.second.get();
-        if (!rec || Ended(*rec) || rec->run.state != State::Running)
+        if (!rec || Ended(*rec) || rec->pl.guide || rec->run.state != State::Running)
             continue;
         if (rec->leader != guid && !rec->bound.count(guid))
             continue;
