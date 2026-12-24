@@ -6431,6 +6431,24 @@ static bool FleeCrossesCloud(PlayerbotAI* botAi, Player* bot, float x, float y)
     return AoeWalkCrosses(clouds, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), x, y);
 }
 
+// #1265: a heal on another member under 35% (the firm walk-out's one exception; a heal on himself never holds him).
+static bool HealsOtherInNeed(PlayerbotAI* botAi, Player* bot)
+{
+    Spell* spell = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    if (!spell)
+        spell = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    SpellInfo const* info = spell && bot->IsNonMeleeSpellCast(false, false, true) ? spell->GetSpellInfo() : nullptr;
+    if (!info)
+        return false;
+    for (auto const& effect : info->GetEffects())
+        if (effect.Effect == SPELL_EFFECT_HEAL || effect.ApplyAuraName == SPELL_AURA_PERIODIC_HEAL)
+        {
+            Unit* const healed = botAi->GetUnit(spell->m_targets.GetUnitTargetGUID());
+            return healed && healed != bot && healed->GetHealthPct() < 35.0f;
+        }
+    return false;
+}
+
 bool MovementAction::Flee(Unit *target)
 {
     // dmn-r10: every flee walk (the lead trail, the step away, the manager's spot, the walk to a member) is the Flee source.
@@ -7454,6 +7472,11 @@ bool AvoidAoeAction::ReactionEndsEarly() const
         }, ai->QueuedChatCommandCount() > 0);
     if (verdict == AoeKeptVerdict::Stop)
         bot->StopMoving(); // our own walk, and unsafe now: the next pick searches again
+    if (verdict != AoeKeptVerdict::Keep && ledgeStepExempt)
+    {
+        ledgeStepExempt = false;
+        ai::StandLeashRouteExemptEnd(bot);
+    }
     return verdict != AoeKeptVerdict::Keep;
 }
 
@@ -7476,6 +7499,7 @@ bool AvoidAoeAction::Execute(Event& event)
     RecallPetFromHazard(radius, center);
     AoeStepOutcome outcome = AoeStepOutcome::None;
     keptStep = AoeKeptStep{};
+    ledgeStepExempt = false;
     bool const moved = StrafeToSafety(center, radius, &outcome);
     // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk, so nothing orders it again or stops it.
     if (moved && TortoiseBots::aoe::KeepLandingOn(bot))
@@ -8467,12 +8491,21 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 spots.push_back(spot);
             }
         int const pick = AoeLineExitPick(spots, botPos.getZ());
-        if (pick >= 0 && ai->CanMove())
+        // One cast for another member in need finishes first; any other cast would block the walk and is stopped.
+        bool const healing = pick >= 0 && HealsOtherInNeed(ai, bot);
+        if (healing && (!ledgeHealMs || nowMs - ledgeHealMs > 10000))
+            ledgeHealMs = nowMs | 1u;
+        if (pick >= 0 && ai->CanMove() && !(healing && nowMs - ledgeHealMs < 3000))
         {
             AoeLineExit const& out = spots[static_cast<std::size_t>(pick)];
+            bot->InterruptNonMeleeSpells(false);
             if (bot->IsSitState())
                 bot->SetStandState(UNIT_STAND_STATE_STAND);
             bot->GetMotionMaster()->MovePoint(0, out.x, out.y, out.z, true);
+            // The ledge net (LedgeHoldNet) would stop this walk on the next tick. The exemption is this spline's only and ends
+            // with the reaction: arrived, or clear of every cloud (ReactionEndsEarly).
+            ai::StandLeashRouteExempt(bot);
+            ledgeStepExempt = true;
             sLog.outBasic("[BOT] ledge-step %s leaves the ground effect over the ledge line to (%.1f %.1f %.1f)",
                 bot->GetName().c_str(), out.x, out.y, out.z);
             if (outcome)

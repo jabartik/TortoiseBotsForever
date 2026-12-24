@@ -83,6 +83,16 @@ class HazardWalkFirmWiring(unittest.TestCase):
             at = source.index("AoeWalkCrosses(")
             self.assertIn("Tuning().hazardWalkOutFirm", source[at - 400:at], rel)
 
+    def test_the_step_over_the_line_is_exempt_from_the_ledge_net_until_it_is_over(self):
+        moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        step = moves[moves.index("AoeLineExitPick(spots"):]
+        step = step[:step.index("*outcome = AoeStepOutcome::LastResort;")]
+        self.assertLess(step.index("bot->InterruptNonMeleeSpells(false);"), step.index("MovePoint(0, out.x"))
+        self.assertLess(step.index("MovePoint(0, out.x"), step.index("ai::StandLeashRouteExempt(bot);"))
+        self.assertIn("ai::StandLeashRouteExemptEnd(bot);",
+                      moves[moves.index("bool AvoidAoeAction::ReactionEndsEarly() const"):moves.index("bool AvoidAoeAction::Execute(")])
+        self.assertIn("readClouds && c.pathOk", text("forever/src/host/run/TbRunFacts.cpp"))
+
 
 if __name__ == "__main__":
     unittest.main()

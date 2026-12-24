@@ -1142,7 +1142,8 @@ void ReadHazardWalk(Player* bot, WorldPosition const& from, DungeonRun::HazardRe
         c.pathOk = ai::LedgeHoldExitAllowed(line, {from.getX(), from.getY()}, way);
     }
     c.crossesCloud = false;
-    for (size_t k = 1; c.pathOk && !c.crossesCloud && k < route.size(); ++k)
+    bool const readClouds = DungeonRun::Tuning().hazardWalkOutFirm; // the key off: the walks rank as before
+    for (size_t k = 1; readClouds && c.pathOk && !c.crossesCloud && k < route.size(); ++k)
         c.crossesCloud = ai::AoeWalkCrosses(circles, route[k - 1].getX(), route[k - 1].getY(), route[k - 1].getZ(),
             route[k].getX(), route[k].getY());
     c.pathLenYd = 0.0f;

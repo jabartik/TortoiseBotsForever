@@ -106,6 +106,7 @@ namespace ai
     // A point spline launched outside the guard (a player-ordered walk, a hazard step-out): the live-path read skips it until
     // another spline takes its place.
     void StandLeashRouteExempt(Player* bot);
+    void StandLeashRouteExemptEnd(Player* bot); // the exempt walk is judged again like any other
     void StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot);
     // A ranged reach's walk ends once its target is in sight and in reach.
     void RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot);
@@ -632,6 +633,8 @@ namespace ai
         // The pack guard's enemies (packEnemies) that could still wake, with their wake range and height on this bot.
         void PackSleepers(std::vector<AoeSleeper>& sleepers, std::vector<Creature*>& units) const;
         mutable AoeKeptStep keptStep;
+        mutable bool ledgeStepExempt = false; // the walk under way is the step over a ledge line, exempt from its net
+        uint32 ledgeHealMs = 0;                // since when an urgent heal has held that step back (one cast's time)
         bool PackGuardOn() const;        // for the effect isUseful last found
         bool PackSearchBackedOff() const; // the last search found no way less than kAoePackRetryMs ago
         void NotePackStep(char const* branch, WorldPosition const& centre, float radius, float toX, float toY,
