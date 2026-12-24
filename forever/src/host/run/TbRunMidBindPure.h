@@ -77,6 +77,15 @@ inline StepState ReadlessState(ai::PlanStepKind kind, std::uint32_t entry)
     return walks && !entry ? StepState::Route : StepState::Unknown;
 }
 
+// A wait_clear row, judged now. A spot that reads loaded with no living hostile in the row's radius (the patroller it
+// waited for is dead or not spawned, or the place is empty) has nothing left to wait for: never the start, and no proof
+// of anything behind it. Otherwise it stays unread, so a hostile behind the party never pulls the start back to it.
+// A living patroller of the pull row before it keeps that row living, so it is not skipped.
+inline StepState WaitState(bool loaded, bool hostileNear)
+{
+    return loaded && !hostileNear ? StepState::Route : StepState::Unknown;
+}
+
 // A dungeon encounter is matched to a boss row's creature by name: the module has no other link between the two.
 inline bool EncounterNamed(std::string const& encounter, std::string const& creature)
 {
