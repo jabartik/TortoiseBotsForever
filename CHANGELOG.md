@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- 3D fight view: the Run box and the marks list stay on screen while a unit's panel is open; on a phone held sideways the run's state and reason show at once, the header buttons stay reachable and everything is large enough to tap; marks on the same spot open one by one; a death seen after a break in watching reads `noticed at` ([#1274](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1274))
 - `.bot summon` never takes a bot out of a running boss encounter, and each use of the lone-fight way waits its own minute; `.bot dungeon` reads a player's talents alone (no substitute tank)
 - Dungeon runs: a player whose client died (still in the world for a minute) counts as offline at once, so no new pull goes out
 - Run start: a tank bot that is not inside the dungeon is named so, with `.bot summon`, instead of a distance of thousands of yards
