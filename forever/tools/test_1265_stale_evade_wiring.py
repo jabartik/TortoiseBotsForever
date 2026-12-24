@@ -40,22 +40,22 @@ class StaleEvadeWiring(unittest.TestCase):
     def test_the_party_being_attacked_is_told_to_the_rule(self):
         # the script's own fight (its waves) keeps a scripted passive creature; a party nobody attacks does not keep it for ever
         feed = self.body[:self.body.index("!ai::StaleCombatMobCandidate(f)")]
-        for token in ("member->getAttackers().empty()", "ai::StaleCombatMobNoteMember(f, "):
+        for token in ("member->getAttackers().empty()", "f.partyAttacked = f.partyAttacked ||"):
             self.assertIn(token, feed, "the bot does not tell the rule that something attacks the party")
 
-    def test_the_partys_own_attack_is_told_to_the_rule(self):
-        # a rift, a pylon, an egg: the party attacks it, so the clock starts again
-        feed = self.body[:self.body.index("!ai::StaleCombatMobCandidate(f)")]
-        for token in ("AttacksCreature(member, creature)", "PartyDamageTicksOn(creature, group)"):
-            self.assertIn(token, feed, "the bot does not tell the rule that the party attacks the mob")
-        source = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text(encoding="utf-8")
-        attacks = body("ai/playerbot/PlayerbotAI.cpp", "bool AttacksCreature(Player* member, Creature const* creature)")
-        for token in ("member->GetVictim() == creature", "CURRENT_AUTOREPEAT_SPELL", "CURRENT_CHANNELED_SPELL",
-                      "GetUnitTargetGUID() == creature->GetGUID()", "member->m_Controlled"):
-            self.assertIn(token, attacks)
-        for token in ("SPELL_AURA_PERIODIC_DAMAGE", "SPELL_AURA_PERIODIC_LEECH", "group->IsMember("):
-            self.assertIn(token, source[source.index("bool PartyDamageTicksOn("):])
-
+    def test_a_hit_on_it_or_by_it_starts_the_clock_again(self):
+        # an instant spell, damage over time, a swing at a dummy, area damage by a creature with no victim
+        judge = self.body[self.body.index("!ai::StaleCombatMobCandidate(f)"):self.body.index("ai::StaleCombatMobEvades(f)")]
+        for token in ("ai::StaleCombatLookAgain(f, look, ", "ai::StaleHits().Watch(creature->GetInstanceId(),", "now), now);"):
+            self.assertIn(token, judge)
+        hook = body("forever/src/host/TbHostBehaviourFeed.cpp", "void NoteDamager(Unit* victim, Unit* attacker)")
+        for token in ("::ai::StaleHits().Watching(hitMs)", "{ attacker, victim }", "unit->IsCreature()",
+                      "::ai::StaleHits().Note(unit->GetInstanceId(), TortoiseBots::guid::Key(unit->GetGUID()));"):
+            self.assertIn(token, hook, "the damage hook does not count the hit")
+        # counted before the hook returns for a victim that is no player
+        self.assertLess(hook.index("StaleHits().Note("), hook.index("if (!victim || !victim->IsPlayer())"))
+        self.assertIn("tbhost::botai::NoteDamager(victim, attacker);",
+                      (ROOT / "forever/src/TbScripts.cpp").read_text(encoding="utf-8"))
 
 if __name__ == "__main__":
     unittest.main()

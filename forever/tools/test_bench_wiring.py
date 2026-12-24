@@ -80,7 +80,6 @@ class BenchWiringTest(unittest.TestCase):
             "ai/playerbot/strategy/triggers/StuckTriggers.h",
             "ai/playerbot/strategy/actions/UnstuckAction.cpp",
             "ai/playerbot/strategy/actions/ReachTargetActions.h",
-            "ai/playerbot/PlayerbotAI.cpp",     # the stale-combat evade
         ):
             src = read(rel)
             self.assertIn("ExemptOrderedTrainingDummyFromGiveUp(", src, rel)

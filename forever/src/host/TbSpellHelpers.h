@@ -4,6 +4,7 @@
 #include "SharedDefines.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "TbSpellAliasPure.h"   // ClassicSpellAlias: the new name a player types
 #include "Unit.h"
 
 #include <cmath>

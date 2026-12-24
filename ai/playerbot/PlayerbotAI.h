@@ -15,6 +15,7 @@
 #include "BotDiagnostics.h"
 #include "HealerDiagnostics.h"
 #include "playerbot/DeathClusterPolicy.h"
+#include "playerbot/policy/combat/StaleCombatMobPolicy.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/GatherSpotPolicy.h"
@@ -1375,7 +1376,7 @@ protected:
     uint32 channelWaitSpellId = 0;
     // #1296 point 9 (StaleCombatMobPolicy.h): the creatures in combat with this bot that have no victim, since when
     // (getMSTime), and the countdown to the next look.
-    std::unordered_map<ObjectGuid, uint32> staleCombatNoVictimSince;
+    std::unordered_map<ObjectGuid, ai::StaleCombatLook> staleCombatNoVictimSince;
     uint32 staleCombatCheckMs = 0;
     void UpdateStaleCombatMobs(uint32 elapsed);
     BotCheatMask cheatMask = BotCheatMask::none;
