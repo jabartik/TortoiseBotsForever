@@ -268,19 +268,25 @@ bool ai::StandPullPlayerOrdered(PlayerbotAI* ai, ObjectGuid const& target)
         pull->IsPullPlayerOrdered(), TortoiseBots::guid::Key(target));
 }
 
-// Whether the run holds this member for a stand pull the enemy has not reached yet (the leash's window phase).
+// The stand pull's leash on this member: Off without one.
+static ai::StandLeashPhase HealSightStandPhase(Player* bot)
+{
+    ai::StandPullLeash leash;
+    bool tankFighting = false;
+    uint64_t tankTarget = 0;
+    if (!TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTarget))
+        return ai::StandLeashPhase::Off;
+    leash.on = true;
+    return ai::StandLeashPhaseOf(leash, tankFighting);
+}
+
+// Whether the run holds this member for a pull the enemy has not reached yet (the leash's window phase, or a sight pull).
 static bool HealSightPullNotArrived(Player* bot)
 {
     // A sight pull that moves or holds the party out of the shooters' view: he stays behind the corner with it.
     if (TortoiseBots::run::SightPullOfMember(bot))
         return true;
-    ai::StandPullLeash leash;
-    bool tankFighting = false;
-    uint64_t tankTarget = 0;
-    if (!TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTarget))
-        return false;
-    leash.on = true;
-    return ai::StandLeashPhaseOf(leash, tankFighting) == ai::StandLeashPhase::Window;
+    return HealSightStandPhase(bot) == ai::StandLeashPhase::Window;
 }
 
 ai::HealSightFacts ai::HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range)
@@ -297,6 +303,7 @@ ai::HealSightFacts ai::HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* targ
     if (!f.inRun || !f.healer)
         return f;
     f.sightPull = TortoiseBots::run::SightPullOfMember(bot);
+    f.standOrSightPull = f.sightPull || HealSightStandPhase(bot) != ai::StandLeashPhase::Off;
     if (!f.sightPull && (!f.friendNeeds || !f.inRange))
         return f;
     f.inSight = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
@@ -1399,6 +1406,34 @@ bool ai::StandLeashRouteUnstated(PlayerbotAI* ai, Player* bot, StandLeashSource 
     StandLeashScanIdlePacks(ai, bot, nullptr, f.idlePackInRead, crosses, 0.0f, f.offLapPull);
     f.routeStated = false;
     return StandLeashRouteHeld(leash, f);
+}
+
+// HealSightWalkPolicy.h: whether a healer's walk into sight to `spot` passes a sleeper or ends by one, asked with or without a
+// stand leash, by the leash's own scan. `launched`: the vertices the core is about to walk, else the path to the spot is read
+// (only with a sleeper in the read).
+bool ai::HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched)
+{
+    bool anyIdle = false, crosses = false;
+    StandLeashScanIdlePacks(ai, bot, nullptr, anyIdle, crosses);
+    if (!anyIdle)
+        return false;
+    WorldPosition const from(bot);
+    std::vector<WorldPosition> route;
+    if (launched)
+    {
+        route.push_back(from); // Launch puts the mover's own spot in place of the first vertex
+        for (std::size_t i = 1; i < launched->size(); ++i)
+            route.emplace_back(bot->GetMapId(), (*launched)[i].x, (*launched)[i].y, (*launched)[i].z);
+    }
+    else
+    {
+        route = from.GetPathTo(spot, bot);
+        if (route.empty())
+            route.push_back(from);
+        route.push_back(spot); // a path that stops short still has its end judged
+    }
+    StandLeashScanIdlePacks(ai, bot, &route, anyIdle, crosses);
+    return crosses;
 }
 
 // Every segment of the route the move would take is checked, not only its end point: around a wall or a ramp the straight line to the
