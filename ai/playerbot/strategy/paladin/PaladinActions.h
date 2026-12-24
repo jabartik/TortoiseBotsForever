@@ -54,6 +54,26 @@ namespace ai
 		virtual std::string GetTargetName() override { return "attacker of non-tank target"; }
 	};
 
+	// The second taunt: Swift Judgement with Seal of Fury up is Judgement of Fury again, on its own cooldown. Offered on
+	// the same two rows as the judgement above, only while that one is on cooldown (ProtStrikePolicy.h).
+	class CastFurySwiftJudgementAction : public CastSpellAction
+	{
+	public:
+		CastFurySwiftJudgementAction(PlayerbotAI* ai) : CastSpellAction(ai, "swift judgement") { range = 10.0f; }
+		virtual std::string getName() override { return "fury swift judgement"; }
+		virtual bool isUseful() override;
+	};
+
+	class CastFurySwiftJudgementOnAttackerAction : public CastFurySwiftJudgementAction
+	{
+	public:
+		CastFurySwiftJudgementOnAttackerAction(PlayerbotAI* ai) : CastFurySwiftJudgementAction(ai) {}
+		virtual std::string getName() override { return "fury swift judgement on attacker"; }
+
+	protected:
+		virtual std::string GetTargetName() override { return "attacker of non-tank target"; }
+	};
+
 	// judgements
 	MELEE_DEBUFF_ACTION_R(CastJudgementOfLightAction, "judgement of light", 10.0f);
 	MELEE_DEBUFF_ACTION_R(CastJudgementOfWisdomAction, "judgement of wisdom", 10.0f);

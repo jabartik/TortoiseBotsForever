@@ -679,6 +679,8 @@ bool SwiftJudgementTrigger::IsActive()
     if (!SpellCanBeCastedTrigger::IsActive())
         return false;
 
+    // This is the damage row. Seal of Fury is left out on purpose: its judgement is the taunt, so with that Seal Swift
+    // Judgement waits for a lost enemy ("fury swift judgement" on the "lose aggro" and "party member attacked" rows).
     if (!ai->HasAnyAuraOf(bot, "seal of justice", "seal of command", "seal of righteousness", "seal of light", "seal of wisdom", NULL))
         return false;
 

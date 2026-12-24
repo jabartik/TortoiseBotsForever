@@ -8,6 +8,7 @@
 #include "playerbot/GroupMembers.h"
 #include "PaladinBlessingOrderPolicy.h"
 #include "../generic/ClassChoicePolicy.h"
+#include "runtime/policy/class/ProtStrikePolicy.h"
 
 using namespace ai;
 
@@ -17,6 +18,26 @@ bool CastJudgementAction::isUseful()
         return false;
 
     return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.mediumMana;
+}
+
+bool CastFurySwiftJudgementAction::isUseful()
+{
+    Unit* const target = GetTarget();
+    if (!target || !ai->HasSpell("swift judgement"))
+        return false;
+
+    uint32 const judgementId = AI_VALUE2(uint32, "spell id", "judgement");
+    Creature const* const creature = target->ToCreature();
+
+    TortoiseBots::protstrike::SwiftTauntInput in;
+    in.furySealUp = ai->HasAura("seal of fury", bot);
+    in.judgementOnCooldown = judgementId && bot->GetSpellHistory()->HasCooldown(judgementId);
+    in.enemyTauntable = creature && creature->CanHaveThreatList();
+    in.enemyOnTank = target->GetVictim() == bot;
+    in.tauntUp = target->HasAuraTypeWithCaster(SPELL_AURA_MOD_TAUNT, bot->GetGUID());
+
+    return TortoiseBots::protstrike::OffersSwiftTaunt(in) && !TauntRefusedByGate(ai, bot, target, "swift judgement") &&
+        !TauntTargetHeldByOtherTank(bot, target) && CastSpellAction::isUseful();
 }
 
 bool CastTemplarsBulwarkAction::isUseful()

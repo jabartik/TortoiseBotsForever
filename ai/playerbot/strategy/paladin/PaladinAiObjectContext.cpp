@@ -420,6 +420,8 @@ namespace ai
                 creators["seal of fury"] = [](PlayerbotAI* ai) { return new CastSealOfFuryAction(ai); };
                 creators["fury judgement"] = [](PlayerbotAI* ai) { return new CastFuryJudgementAction(ai); };
                 creators["fury judgement on attacker"] = [](PlayerbotAI* ai) { return new CastFuryJudgementOnAttackerAction(ai); };
+                creators["fury swift judgement"] = [](PlayerbotAI* ai) { return new CastFurySwiftJudgementAction(ai); };
+                creators["fury swift judgement on attacker"] = [](PlayerbotAI* ai) { return new CastFurySwiftJudgementOnAttackerAction(ai); };
                 creators["flash of light"] = [](PlayerbotAI* ai) { return new CastFlashOfLightAction(ai); };
                 creators["exorcism"] = [](PlayerbotAI* ai) { return new CastExorcismAction(ai); };
                 creators["judgement"] = [](PlayerbotAI* ai) { return new CastJudgementAction(ai); };
