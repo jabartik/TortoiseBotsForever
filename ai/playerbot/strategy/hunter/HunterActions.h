@@ -3,6 +3,7 @@
 #include "CreatureData.h"
 #include "Player.h"
 #include "playerbot/HunterSwitchPolicy.h"
+#include "playerbot/policy/class/HunterArcaneShotPolicy.h"
 #include "playerbot/strategy/hunter/HunterValues.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 
@@ -66,7 +67,13 @@ public:
     END_SPELL_ACTION()
 
     BEGIN_RANGED_SPELL_ACTION(CastArcaneShotAction, "arcane shot")
-        virtual bool isUseful() override { return HunterHasRangedAmmo(ai) && CastSpellAction::isUseful(); }
+        virtual bool isUseful() override
+        {
+            // Also gates Aimed Shot's fallback path, which bypasses ArcaneShotTrigger.
+            return HunterHasRangedAmmo(ai) &&
+                HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target")) &&
+                CastSpellAction::isUseful();
+        }
     END_SPELL_ACTION()
 
     // Forever's Beast Mastery dive-bomb, a shot on Arcane Shot's cooldown.
