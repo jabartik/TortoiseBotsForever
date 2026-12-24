@@ -93,6 +93,7 @@
 #include "PetPackets.h"
 #include "playerbot/policy/travel/PointDangerPolicy.h"
 #include "playerbot/policy/follow/FollowFarPathPolicy.h"
+#include "playerbot/policy/travel/TravelPathLegPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/move/FloorLevelPolicy.h"
 
@@ -1748,7 +1749,7 @@ std::string MovementAction::GetFailNote()
 std::atomic<uint32_t> MovementAction::routeReuseCount{ 0 };
 std::atomic<uint32_t> MovementAction::routeRebuildCount{ 0 };
 
-TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, const WorldPosition& endPosition, Unit* mover, LastMovement& lastMove, bool& routePending)
+TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, const WorldPosition& endPosition, Unit* mover, LastMovement& lastMove, bool& routePending, const float maxLegYd)
 {
     routePending = false;
     float totalDistance = startPosition.distance(endPosition);
@@ -1801,7 +1802,8 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
         }
 
         tbhost::travel::asyncpath::Answer answer;
-        switch (tbhost::travel::asyncpath::Request(bot, startPosition, endPosition, answer))
+        switch (tbhost::travel::asyncpath::Request(bot, startPosition, endPosition, answer,
+            tbhost::travel::asyncpath::RouteKind::FullPath, maxLegYd))
         {
             case tbhost::travel::asyncpath::Ask::Ready:
                 // The worker's route, and the verdicts its search left on the worker's thread.
@@ -1813,13 +1815,27 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
                 routePending = true;
                 return TravelPath();
             case tbhost::travel::asyncpath::Ask::Inline:
-                outMovePath = sTravelNodeMap.GetFullPath(startPosition, endPosition, bot); //Pathfind using nodes.
+                outMovePath = sTravelNodeMap.GetFullPath(startPosition, endPosition, bot, maxLegYd); //Pathfind using nodes.
                 break;
         }
     }
     else
     {
-        std::vector<WorldPosition> path = startPosition.GetPathTo(endPosition, bot); //Navemesh pathfinding only.
+        // One core-default leg per turn for a travel walk: the next leg asks again from where this one ends.
+        WorldPosition pathEnd = endPosition;
+        bool clamped = false;
+        if (maxLegYd > 0.0f && startPosition.GetMapId() == endPosition.GetMapId())
+        {
+            ai::TravelPathLeg const leg = ai::TravelPathLegTo(startPosition.getX(), startPosition.getY(), startPosition.getZ(),
+                endPosition.getX(), endPosition.getY(), endPosition.getZ(), maxLegYd);
+            if (leg.clamped)
+            {
+                pathEnd = WorldPosition(endPosition.GetMapId(), leg.x, leg.y, leg.z);
+                clamped = true;
+            }
+        }
+        std::vector<WorldPosition> path = pathEnd.GetPathFromPath({ startPosition }, bot,
+            clamped ? 1 : 40, maxLegYd); //Navemesh pathfinding only.
         rebuiltPathType = WorldPosition::LastPathStepType();
 
         outMovePath.addPath(path);
@@ -3534,7 +3550,9 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     else
     {
         bool routePending = false;
-        movePath = ResolveMovePath(startPos, endPos, mover, lastMove, routePending);
+        float const travelLegYd = castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0
+            ? ai::kTravelPathLegYd : 0.0f;
+        movePath = ResolveMovePath(startPos, endPos, mover, lastMove, routePending, travelLegYd);
         lastMove.routePending = routePending;
         if (routePending)
         {
