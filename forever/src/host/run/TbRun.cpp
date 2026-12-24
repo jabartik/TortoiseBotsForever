@@ -14,6 +14,7 @@
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "ai/playerbot/DungeonFollowHoldPolicy.h"
 #include "ai/playerbot/policy/move/FloorLevelPolicy.h"
+#include "ai/playerbot/policy/travel/MesaLiftPolicy.h"
 #include "ai/playerbot/SurvivePolicy.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbCc.h"
@@ -54,9 +55,12 @@
 #include "host/run/TbRunStartPure.h"
 #include "host/TbOrdersApi.h"
 #include "host/TbH4.h"
+#include "host/TbHostTransport.h"
 #include "host/run/TbRunStands.h"
 #include "host/run/TbRunTasks.h"
 #include "host/run/TbRunWipeNotePure.h"
+#include "playerbot/strategy/actions/MoveToTravelTargetAction.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
 #include "runtime/DecisionCapture.h"
 #include "runtime/SystemRunPolicy.h"
 #include "slice/SliceHybridPolicy.h"
@@ -2864,6 +2868,45 @@ struct TickRunSanity
     bool entryOk;
 };
 
+// A row uses a lift when reaching its point from the lead bot's or the member's place crosses a lift place
+// (MesaLiftPolicy): the climb takes the transport, never a path the rescue should judge.
+bool StepNeedsLift(uint32 mapId, Player const* who, ai::PlanStep const& step)
+{
+    if (!who || who->GetMapId() != mapId || (step.x == 0.0f && step.y == 0.0f && step.z == 0.0f))
+        return false;
+    uint32 const fromZone = ZoneIdAtCompat(mapId, who->GetPositionX(), who->GetPositionY(), who->GetPositionZ());
+    uint32 const toZone = ZoneIdAtCompat(mapId, step.x, step.y, step.z);
+    return ai::MesaLiftFor(mapId, who->GetPositionX(), who->GetPositionY(), who->GetPositionZ(), fromZone,
+        mapId, step.x, step.y, step.z, toZone).dir != ai::MesaLiftDir::None;
+}
+
+bool RowUsesLift(ai::DungeonPlan const& plan, std::size_t row, Player const* lead, Player const* member)
+{
+    if (row >= plan.steps.size())
+        return false;
+    ai::PlanStep const& step = plan.steps[row];
+    return StepNeedsLift(plan.map, lead, step) || StepNeedsLift(plan.map, member, step);
+}
+
+// The bot stands on a transport, earns its way onto one, or waits for one (a travel-path dock or a MesaLift shaft).
+bool MemberWaitsForTransport(Player* member)
+{
+    if (!member)
+        return false;
+    if (member->GetTransport() != nullptr || !member->m_movementInfo.transport.guid.IsEmpty())
+        return true;
+    PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(member);
+    if (!ai || !ai->GetAiObjectContext())
+        return false;
+    if (ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().lastTransportEntry != 0)
+        return true;
+    if (ai::MoveToTravelTargetAction* const lift = dynamic_cast<ai::MoveToTravelTargetAction*>(
+            ai->GetAiObjectContext()->GetAction("move to travel target")))
+        if (lift->IsRidingLift() || lift->IsWaitingForLift())
+            return true;
+    return tbhost::ride::HoldsMovement(member);
+}
+
 // TortoiseBots.Run.MemberFloorRescue (default 0): a member on another floor than its party with no way to the lead bot is
 // teleported beside him, in a fight too (TbRunOffLevelPure.h). The far bring waits for the fight to end and the off-floor
 // rescue is the lead bot's alone. A bot-only party, a lead bot on safe floor.
@@ -2902,6 +2945,8 @@ void MemberFloorRescueTick(RunRec& rec, Player* lead, DungeonRun::Facts const& f
         off.onPurpose = parted || run.reviveBring.count(m.name) || run.farBringDue.count(m.name) ||
             run.routeReturn.count(m.name) || run.routeReturnResumeFromSummon.count(m.name);
         off.afloat = m.inWater || member->GetTransport() != nullptr;
+        off.waitTransport = MemberWaitsForTransport(member);
+        off.liftRow = RowUsesLift(*run.plan, run.step, lead, member) || RowUsesLift(*run.plan, run.step + 1, lead, member);
         off.leadAfloat = f.leadInWater || f.leadOnTransport;
         off.exempt = m.frozen || m.held || m.airborne || m.offPlanMap || m.otherCopy ||
             (m.staying && m.stayKnown && std::fabs(m.stayZ - m.z) <= offlevel::kDzYd);

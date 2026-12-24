@@ -8,7 +8,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)
 - Your bots no longer accept duels from strangers: an own alt, a hired or claimed bot takes a duel only from its master, its owner, its group or a GameMaster, and says no to anybody else. Free server bots duel as before (#1265)
 - `.bot version` and the new `.tb version` show the module's version, its commit and the core commit (for example `0.4.1+0123456789`; a build of a release tag shows the release alone), so a fault report can name what runs
-- Dungeon runs: with `TortoiseBots.Run.MemberFloorRescue = 1` a bot that ends on another floor than the party with no way back is brought to the lead bot, in a fight too (default off; #1265)
+- Dungeon runs: with `TortoiseBots.Run.MemberFloorRescue = 1` a bot that ends on another floor than the party with no way back is brought to the lead bot, in a fight too, but never on a lift row or while it waits for a transport (default off; #1265)
 - Dungeon plans: in Stratholme (living side) a knockback at the step 36 pull no longer throws the party into the next group (#1265)
 - `cast bane of agony` and `cast bane of doom` find the spell again: the new Forever names and the Classic ones both work (#210)
 - Warlock bots now cast their highest rank of Curse of Agony. From level 28 they kept casting rank 2, because the game data names the curse Bane of Agony and only the first two ranks were translated back (#210)
