@@ -1165,8 +1165,15 @@ std::set<ObjectGuid> PartyAsItStands(RunRec const& rec)
 void GuideLift(RunRec& rec)
 {
     Player* const owner = ObjectAccessor::FindConnectedPlayer(rec.commander);
+    Group* const group = owner ? owner->GetGroup() : nullptr;
     for (auto it = rec.guideHeld.begin(); it != rec.guideHeld.end();)
     {
+        // Only the run's start roster still in the party: a bot that joined later or left is never sent to the player.
+        if (!guide::OwnsBot(*it == rec.leader, rec.bound.count(*it) != 0, group && group->IsMember(*it)))
+        {
+            it = rec.guideHeld.erase(it);
+            continue;
+        }
         Player* const bot = ObjectAccessor::FindPlayer(*it);
         PlayerbotAI* const ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
         if (!ai || !ai->GetAiObjectContext())
@@ -3097,7 +3104,9 @@ void GuideDoorWait(RunRec& rec, Player* player, Group* group)
         rec.guideOut.clear();
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
     {
-        if (!BotMgr::Instance().IsBot(slot.guid))
+        // Only the run's start roster (its leader or a bound bot) still in the party: a later joiner is never held.
+        if (!BotMgr::Instance().IsBot(slot.guid) ||
+            !guide::OwnsBot(slot.guid == rec.leader, rec.bound.count(slot.guid) != 0, group->IsMember(slot.guid)))
             continue;
         Player* const bot = ObjectAccessor::FindPlayer(slot.guid);
         bool const up = inPlan(bot) && bot->IsAlive();
