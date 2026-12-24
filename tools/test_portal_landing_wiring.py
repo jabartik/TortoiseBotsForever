@@ -36,7 +36,7 @@ def block(text, name):
 class PortalLandingWiringTest(unittest.TestCase):
     def test_the_action_reads_no_ground_itself(self):
         collect = block(ACTION, "CollectExitPortals(Player* bot")
-        for read in ("HasAreaFlag(", "getHighestHostileLevelNear("):
+        for read in ("HasAreaFlag(", "getHighestHostileLevelNear(", "getHostileSpawnCountNear("):
             self.assertNotIn(read, collect)
         self.assertIn("LandingMatters(", collect)
         self.assertIn("LandingOf(", collect)
@@ -63,6 +63,13 @@ class PortalLandingWiringTest(unittest.TestCase):
         self.assertTrue(own)
         for path in own:
             self.assertTrue(path.startswith("ai/playerbot/"), path)
+
+    def test_a_landing_counts_the_hostile_spawns(self):
+        # The spawn index stores level 0 for every spawn, so a highest-level read told an enemy capital from the bot's
+        # own never: both answered 0 and the nearer portal won.
+        read = block(HOST_PATH.read_text(), "ai::isolated_portal::Landing LandingOf(")
+        self.assertIn("getHostileSpawnCountNear(", read)
+        self.assertNotIn("getHighestHostileLevelNear(", read)
 
     def test_a_landing_is_read_with_its_tile_loaded(self):
         # The core asks for a building's area before it loads a tile: a first read without the tile answers with the

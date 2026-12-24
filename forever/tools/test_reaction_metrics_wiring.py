@@ -76,6 +76,24 @@ class ReactionMetricsWiringTest(unittest.TestCase):
         self.assertIn("TakeReactionMetricLines();", brain_h)
         self.assertEqual(brain_cpp.count("TakeReactionMetricLines()"), 2)  # ON + OFF stub
 
+    def test_interrupt_latency_hooks(self):
+        value = read("ai/playerbot/strategy/values/InterruptTargetValue.cpp")
+        self.assertIn('bool const measured = sPlayerbotAIConfig.reactionMetrics && interruptSpell != "spell lock";', value)
+        calculate = value[value.index("Unit* InterruptTargetValue::Calculate()"):]
+        self.assertIn("ai->NoteReactionKickPick(listed);", calculate)
+        self.assertIn("ai->NoteReactionKickPick(best);", calculate)
+        action = read("ai/playerbot/strategy/actions/GenericSpellActions.cpp")
+        body = action[action.index("bool CastInterruptSpellAction::Execute("):action.index("bool CastSpellAction::isPossible()")]
+        self.assertIn("bool const measured = sPlayerbotAIConfig.reactionMetrics;", body)
+        # A bot without a group counts too.
+        self.assertLess(body.index("ai->NoteReactionKick(target"), body.index("Group* group"))
+        ai_cpp = read("ai/playerbot/PlayerbotAI.cpp")
+        self.assertIn("TickReactionKicks(role);", ai_cpp)
+        self.assertIn("m_reactionKick.Reset();", ai_cpp)
+        self.assertIn("FormatKickWindowLines(agg.TakeKickSnapshot())", read("forever/src/host/TbEngineBrain.cpp"))
+        for doc in ("docs/server/settings/logging.md", "forever/docs/TB-COMMANDS.md"):
+            self.assertIn("[REACTION] interrupt", read(doc), doc)
+
     def test_docs_mention_reaction_metrics(self):
         self.assertIn("AiPlayerbot.ReactionMetrics", read("docs/server/settings/logging.md"))
         self.assertIn("[REACTION] gcd", read("forever/docs/TB-COMMANDS.md"))

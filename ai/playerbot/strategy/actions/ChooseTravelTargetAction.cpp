@@ -2618,7 +2618,7 @@ namespace
             {
                 ai::isolated_portal::Landing const landing = tbhost::portals::LandingOf(portal, bot->GetTeam());
                 candidate.destCapital = landing.capital;
-                candidate.destHostileLevel = landing.hostileLevel;
+                candidate.destHostiles = landing.hostiles;
             }
 
             candidates.push_back(candidate);

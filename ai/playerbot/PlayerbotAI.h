@@ -15,6 +15,7 @@
 #include "BotDiagnostics.h"
 #include "HealerDiagnostics.h"
 #include "playerbot/DeathClusterPolicy.h"
+#include "playerbot/policy/combat/StaleCombatMobPolicy.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/GatherSpotPolicy.h"
@@ -681,6 +682,8 @@ public:
     bool CanCastSpell(uint32 spellid, float x, float y, float z, uint8 effectMask, bool checkHasSpell = true, Item* itemTarget = nullptr, bool ignoreRange = false, bool ignoreInCombat = false, bool ignoreMount = false, SpellCastResult* checkResult = nullptr);
 
     virtual bool CastSpell(std::string name, Unit* target, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
+    // The rank the two casts by name above use: `spellId`, or in combat one rank lower for an unpayable HoT or shield.
+    uint32 PayableRank(uint32 spellId) const;
     bool CastSpell(uint32 spellId, Unit* target, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
     bool CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
     bool CastSpell(uint32 spellId, float x, float y, float z, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
@@ -1373,7 +1376,7 @@ protected:
     uint32 channelWaitSpellId = 0;
     // #1296 point 9 (StaleCombatMobPolicy.h): the creatures in combat with this bot that have no victim, since when
     // (getMSTime), and the countdown to the next look.
-    std::unordered_map<ObjectGuid, uint32> staleCombatNoVictimSince;
+    std::unordered_map<ObjectGuid, ai::StaleCombatLook> staleCombatNoVictimSince;
     uint32 staleCombatCheckMs = 0;
     void UpdateStaleCombatMobs(uint32 elapsed);
     BotCheatMask cheatMask = BotCheatMask::none;
@@ -1581,7 +1584,18 @@ protected:
     void NoteReactionMetricCast(SpellInfo const* info, int32 castOrChannelMs);
     void TickReactionMetrics();
 
+    // Interrupt latency (same key): the casts picked and not yet seen end. Defined in InterruptTargetValue.cpp.
+    ai::reaction::BotKickState<ObjectGuid> m_reactionKick;
+    void TickReactionKicks(ai::reaction::Role role);
+
 public:
+    // The "interrupt target" pick returned `target`.
+    void NoteReactionKickPick(Unit* target);
+    // The core's id of the cast on `target`'s bar, read before a kick. Empty without a cast.
+    ObjectGuid ReactionCastId(Unit* target) const;
+    // The core accepted the bot's interrupt of that cast; `landed`: the cast bar is gone or changed.
+    void NoteReactionKick(Unit* target, ObjectGuid const& castId, bool landed);
+
     enum class CampPhase : uint8
     {
         Idle = 0,

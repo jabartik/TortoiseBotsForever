@@ -37,6 +37,9 @@
 
 namespace ai
 {
+    // TortoiseBots.Run.RunnerGuard (DpsTargetValue.cpp): the walk to this runner would end beside an idle pack.
+    bool RunnerGuardStopsWalk(PlayerbotAI* ai, Player* bot, Unit* target);
+
     bool PatchwerkDpsOpeningHold(PlayerbotAI* ai);
     // #945: the stand-pull leash (StandPullLeashPolicy.h) on this member's reach toward a hostile, in the fight a
     // stand-pull row's pullback from the stand opened (the tank is never leashed). 0: the reach moves as before; 1: it
@@ -194,6 +197,9 @@ namespace ai
                 // movement (a step-down, a near point, a path walk or a chase) is dispatched; a friendly reach stays.
                 if (!isFriend && LedgeHoldReachHeld(ai, bot, target))
                     return false;
+                // TortoiseBots.Run.HoldClearOfIdle: nor is a chase started that ends inside a seen idle pack's range.
+                if (!isFriend && IdleClearReachHeld(ai, bot, target, chaseDist))
+                    return false;
                 // dmn-r10: the moves below are a support walk (a friendly target) or a hostile reach, whatever they call: the stand-leash
                 // policy's row for them. A hostile reach's destination is StandPullLeashReach's; its route is the policy's.
                 LeashSourceScope const leashScope(*this, isFriend ? StandLeashSource::SupportWalk : StandLeashSource::HostileReach);
@@ -262,6 +268,15 @@ namespace ai
                             DropAttackTarget();
                         return false;
                     }
+                }
+
+                // TortoiseBots.Run.RunnerGuard: the chase of a runner ends at an idle pack's reach (a player's order is obeyed).
+                if (!isFriend && ai::RunnerGuardStopsWalk(ai, bot, target))
+                {
+                    if (!bot->IsStopped())
+                        ai->StopMoving();
+                    DropAttackTarget();
+                    return false;
                 }
 
                 // #947 (mara-10): a runner (fleeing at low health, feared, confused) is not chased into a damaging liquid: the bot
