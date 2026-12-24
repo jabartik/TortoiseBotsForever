@@ -16201,6 +16201,45 @@ static Facts PitBringParty(float x, float y, float z)
     return f;
 }
 
+// LBRS step 93 (12-24): a hunter stood still on his formation spot 16.3 yd from the start point for the whole minute.
+// He is walked in after 5 s, again every 10 s, at most 4 times; one with no path still meets the pause at 60 s.
+static void TestBringGatherWalksAMemberWhoStandsOutside()
+{
+    DungeonPlan const plan = PitBringPlan();
+    Facts out = PitBringParty(-20, -352, 31.85f);
+    out.members[4].x = -36.3f;
+    Run r = Start(&plan, 1);
+    std::vector<std::uint32_t> walks;
+    for (std::uint32_t ms = 0; ms < 70000 && r.state == State::Running; ms += kTickMs)
+    {
+        std::string const order = Tick(r, out);
+        if (order.compare(0, 11, "walk Hunty ") == 0)
+            walks.push_back(ms);
+        else
+            CHECK(order.empty());
+    }
+    CHECK(walks.size() == 4);
+    CHECK(walks.size() == 4 && walks[0] >= 5000 && walks[0] <= 6000);
+    CHECK(walks.size() == 4 && walks[1] - walks[0] >= 10000 && walks[1] - walks[0] <= 11000);
+    CHECK(r.state == State::Paused && Has(r.note, "bring: waited 60 s for Hunty"));
+
+    // A member who moves is left to walk, and one in a fight is not ordered.
+    for (int k = 0; k < 2; ++k)
+    {
+        Run other = Start(&plan, 1);
+        Facts f = out;
+        f.members[4].inCombat = k == 1;
+        int ordered = 0;
+        for (std::uint32_t ms = 0; ms < 20000; ms += kTickMs)
+        {
+            if (k == 0)
+                f.members[4].x = (ms / kTickMs) % 2 ? -36.3f : -34.3f;
+            ordered += Tick(other, f).empty() ? 0 : 1;
+        }
+        CHECK(ordered == 0);
+    }
+}
+
 static void TestOpenBringRoute()
 {
     DungeonPlan const plan = PitBringPlan();
@@ -125010,6 +125049,7 @@ int main()
     TestHoldStandsTakeTheirOwnFloor();
     TestDeadZonePullCancelledSkipsATrashRowAfterTwo();
     TestDeadZonePullCancelledPausesWhereAFailedPullPauses();
+    TestBringGatherWalksAMemberWhoStandsOutside();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

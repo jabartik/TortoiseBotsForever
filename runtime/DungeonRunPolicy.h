@@ -3945,6 +3945,8 @@ struct Run
     std::uint32_t bringBacks = 0;
     std::size_t bringBackRow = static_cast<std::size_t>(-1);
     std::uint32_t portalGatherMs = 0;
+    struct BringStill { float x = 0.0f, y = 0.0f, z = 0.0f; std::uint32_t stillMs = 0, walks = 0; };
+    std::unordered_map<std::string, BringStill> bringStill; // members outside a guarded bring's start point
     std::size_t portalRow = static_cast<std::size_t>(-1);
     std::uint32_t portalWaitMs = 0;
     std::size_t itemProofStep = static_cast<std::size_t>(-1); // positive point-use proof survives combat and resume
@@ -12346,6 +12348,10 @@ constexpr std::uint32_t kBringLandMs = 10000;   // ... and this long for each la
 constexpr std::uint32_t kBringAgainMs = 3000;   // a refused order goes out again after this long, for kBringGatherMs
 constexpr float kBringWalkYd = 80.0f;           // the lead bot walks to the start point from no farther, on its floor
 constexpr float kBringWalkDz = 10.0f;
+constexpr std::uint32_t kBringStillMs = 5000;   // a member standing this long outside the start point is walked to it
+constexpr std::uint32_t kBringStillAgainMs = 10000; // ... and again after this long
+constexpr std::uint32_t kBringStillWalks = 4;   // ... at most this often: one with no path meets the pause
+constexpr float kBringStillYd = 0.5f;           // moved less than this: he stands
 constexpr float kBringFloorsYd = 10.0f;         // two ends this far apart in height tell the sides apart by height
 constexpr float kBringTogetherYd = 40.0f;       // past the landing: a party this near the lead bot on the far side goes on
 
@@ -43198,6 +43204,30 @@ inline void GuardedBringStep(Run& r, const Facts& f, const PlanStep& s, const Br
         if (!r.portalGatherMs || r.portalGatherMs / 3000 != (r.portalGatherMs + dt) / 3000)
             order = MoveOrder(route.fromX, route.fromY, route.fromZ, false);
         r.portalGatherMs += dt;
+    }
+    // A member who just stands outside the start point (his formation spot is past it) is walked in (LBRS step 93).
+    if (!r.portalWaitMs)
+        r.bringStill.clear();
+    for (MemberFact const& m : f.members)
+    {
+        if (m.offPlanMap || m.otherCopy || !(m.yd < 1000) || m.inCombat || AtBringSource(route, m.x, m.y, m.z))
+            continue;
+        Run::BringStill& w = r.bringStill[m.name];
+        if (ai::PlanDistance(m.x, m.y, m.z, w.x, w.y, w.z) > kBringStillYd)
+        {
+            w.x = m.x;
+            w.y = m.y;
+            w.z = m.z;
+            w.stillMs = 0;
+            continue;
+        }
+        w.stillMs += dt;
+        if (order.empty() && w.walks < kBringStillWalks && w.stillMs >= (w.walks ? kBringStillAgainMs : kBringStillMs))
+        {
+            order = WalkOrder(m.name, route.fromX, route.fromY, route.fromZ);
+            ++w.walks;
+            w.stillMs = 0;
+        }
     }
     r.note = "bring: waiting for " + waiting;
     r.portalWaitMs += dt;
