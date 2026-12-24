@@ -838,6 +838,11 @@ constexpr std::uint32_t kDeadFightDropMs = 30000;  // a bot in combat that fight
 constexpr std::uint32_t kStaleConfirmMs = 3000;      // ... and it must stand this long without a break before a wait_object is finished over it
 constexpr std::uint32_t kRestCapMs = 120000;
 static_assert(RunTuning{}.restCapMs == kRestCapMs, "TortoiseBots.Run.RestCapSec default is kRestCapMs");
+// TortoiseBots.Run.RestWalksToPoint: a rest row with a point farther than kRestWalkMinYd from the tank walks the tank
+// there first (the normal move row's walk and arrival rule) before resting. A point farther than kRestWalkMaxYd is a
+// stale row point (Stratholme living 0/69 lies 152 yd off): the party rests where it stands with the event note.
+constexpr float kRestWalkMinYd = 5.0f;
+constexpr float kRestWalkMaxYd = 45.0f;
 // The rest cap extension (TortoiseBots.Run.RestCapExtend): a full-flag rest row's cap waits on while nobody fights
 // the party, no hostile holds a member within its aggro reach and every short reading rose since one window ago, to
 // a hard cap of 3 x the rest cap (TortoiseBots.Run.RestCapSec). The window is the age of the readings a still-recovering
@@ -1639,6 +1644,7 @@ static_assert(RunTuning{}.noPathStepBack == false, "TortoiseBots.Run.NoPathStepB
 static_assert(RunTuning{}.fleeFinishJoinerPct == 0, "TortoiseBots.Run.FleeFinishJoinerPct default is 0");
 static_assert(RunTuning{}.rescueArrivalCancel == false, "TortoiseBots.Run.RescueArrivalCancel default is off");
 static_assert(RunTuning{}.replanWalkToStand == false, "TortoiseBots.Run.ReplanWalkToStand default is off");
+static_assert(RunTuning{}.restWalksToPoint == false, "TortoiseBots.Run.RestWalksToPoint default is off");
 static_assert(RunTuning{}.stealthPassedDeadClear == false, "TortoiseBots.Run.StealthPassedDeadClear default is off");
 static_assert(RunTuning{}.heldLeadJoinsOwnRow == false, "TortoiseBots.Run.HeldLeadJoinsOwnRow default is off");
 static_assert(RunTuning{}.patrolGateDirection == true, "TortoiseBots.Run.PatrolGateDirection default is on");
@@ -3060,6 +3066,18 @@ struct Facts
     bool restCapExtend = false;
     bool restHostileRead = false;
     bool restHostileNear = false;
+    // TortoiseBots.Run.RestWalksToPoint: the walk to a rest row's point (Run::restWalkWanted), read by the glue for that
+    // step: a navmesh path reaches the point (restWalkPathOk) and no live hostile's waking reach plus
+    // kLiveHostileMarginYd lies along it (restWalkBlocked false). Unread packs (grids unloaded or a cut scan) name no
+    // entry: blocked with entry 0, so the row rests where the party stands.
+    bool restWalkRead = false;
+    std::size_t restWalkFor = static_cast<std::size_t>(-1);
+    bool restWalkPathOk = false;
+    bool restWalkBlocked = false;
+    std::uint32_t restWalkBlockEntry = 0;
+    std::uint64_t restWalkBlockGuid = 0;
+    float restWalkBlockYd = 0.0f;
+    float restWalkBlockReachYd = 0.0f;
     // TortoiseBots.Run.WipeReturnOwnStand (default 0): after a wipe, a stand-pull row's own firing stand is no refusal
     // for that pull's own pack (WipeOwnStandExempt).
     bool wipeReturnOwnStand = false;
@@ -3959,6 +3977,15 @@ struct Run
     // ... the order of this tick is that second walk: the glue first stands the lead bot up (a seated bot is not
     // moved; standing ends its meal or drink). The glue clears it.
     bool leadWalkReset = false;
+    // TortoiseBots.Run.RestWalksToPoint: the walk to a `rest` row's own point before the rest begins. restWalkOn: the
+    // read or walk for this step is under way; restWalkRefused: the row rests where the party stands (arrived, no
+    // path, a pack on the way, a point over kRestWalkMaxYd, or the walk's limit spent), no retry this step; restWalkWanted: the host read the way
+    // next tick; restWalkPauseGuard/restWalkPauseHit: inside that WalkTo a pause is turned into the row's fallback.
+    bool restWalkOn = false;
+    bool restWalkRefused = false;
+    std::size_t restWalkWanted = static_cast<std::size_t>(-1);
+    bool restWalkPauseGuard = false;
+    bool restWalkPauseHit = false;
     bool stepRested = false; // a `rest` step has had its gate
     bool orderSent = false;  // task steps: the order went out
     // A click can complete during a pause. ResetStep must keep its original
@@ -5674,7 +5701,6 @@ struct Run
     {
         std::size_t idx = 0;          // the plan step whose point a summon fallback walks now (unused by the lead walk)
         std::uint32_t ms = 0;         // the run's clock of the last progress toward the point or the lead bot
-        std::uint32_t holdMs = 0;     // total time an entrance fight held the walk and reset ms (kRouteReturnEntranceHoldCapMs)
         std::uint32_t sentMs = 0;     // ... of the last `walk` sent
         float bestYd = 0.0f;          // the closest the member came to it
         bool fromSummon = false;      // true when fallback from a summon walk refused beyond ReactDistance
@@ -5693,6 +5719,7 @@ struct Run
         std::uint32_t enemyMaxHp = 0;
         std::uint32_t enemyMs = 0;    // ... the run's clock when that enemy was first read (its health watch)
         std::uint32_t memberHpStart = 0;
+        std::uint32_t holdMs = 0;     // total time an entrance fight held the walk and reset ms (kRouteReturnEntranceHoldCapMs)
     };
     std::map<std::string, RouteReturn> routeReturn;
     // Members that were walking to the lead bot when the run paused: revalidated on resume even if they
@@ -8114,6 +8141,13 @@ inline void AskAdjust(Run& r, AdjustKind kind, std::uint64_t guid = 0, std::uint
 
 TB_RUN_FN void Pause(Run& r, const std::string& why)
 {
+    // A rest row's walk to its point is bounded by a move row's own limit, but its failure rests the party where it
+    // stands (RestWalkToPointTick) instead of pausing the run.
+    if (r.restWalkPauseGuard)
+    {
+        r.restWalkPauseHit = true;
+        return;
+    }
     r.adjustAsk = AdjustAsk{};
     r.noPathBack.phase = NoPathBack::StepPhase::Idle; // a resume sends its own orders (the step's one try stays spent)
     r.gateHold = 0; // #1265: any pause starts the count over; a gate's own pause sets it after
@@ -8455,6 +8489,11 @@ TB_RUN_FN void ResetStep(Run& r)
     r.corpseScanWanted = false;
     r.rezBodyHeld.clear(); // a step change drops the last step's holds: this step's read decides them again
     r.stepRested = false;
+    r.restWalkOn = false;
+    r.restWalkRefused = false;
+    r.restWalkWanted = static_cast<std::size_t>(-1);
+    r.restWalkPauseGuard = false;
+    r.restWalkPauseHit = false;
     r.orderSent = false;
     r.taskResends = 0;
     r.proofWaitMs = 0;
@@ -17072,6 +17111,30 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
             r.note = "sneak: gathering: " + w.name + "'s walk to the lead bot was refused (" + w.refusedWhy + ")";
             return;
         }
+    // A rest row's walk to its point refused by the host: rest where the party stands, one run event, never a pause.
+    if (r.restWalkOn && answer.find("(fail:cancelled)") == std::string::npos && r.plan &&
+        r.step < r.plan->steps.size() && r.plan->steps[r.step].kind == PlanStepKind::Rest)
+    {
+        const PlanStep& rest = r.plan->steps[r.step];
+        bool const pointOrder = order == MoveOrder(rest.x, rest.y, rest.z, false) ||
+            (r.phase == Phase::Walk && r.walkX == rest.x && r.walkY == rest.y && r.walkZ == rest.z &&
+                order == MoveOrder(rest.x, rest.y, r.walkGoalZ, false));
+        if (pointOrder)
+        {
+            r.restWalkOn = false;
+            r.restWalkRefused = true;
+            r.restWalkWanted = static_cast<std::size_t>(-1);
+            EnterPhase(r, Phase::Begin);
+            Run::EventNote event;
+            event.name = "rest-walk-skipped";
+            event.why = "rest walk: the move to the rest point of step " + std::to_string(r.step + 1) +
+                " (" + Num(rest.x) + " " + Num(rest.y) + " " + Num(rest.z) + ") was refused (" + answer +
+                "); resting where the party stands";
+            r.note = event.why;
+            r.runEvents.push_back(std::move(event));
+            return;
+        }
+    }
     // TortoiseBots.Run.HazardWalkOutFirm: a second walk out of an effect the host refused: it is tried again, never a pause.
     if (r.hazardWalkFirm && !r.hazardWalkOrder.empty() && order == r.hazardWalkOrder)
     {
@@ -18778,7 +18841,7 @@ inline bool RestWalkResendDue(const Run& r, const Facts& f)
 inline bool StallFallback(Run& r, const Facts& f, float x, float y, float z, bool direct, std::string& order,
     bool tankOnly = false)
 {
-    if (direct || f.anyInCombat || r.stallFallback >= 3)
+    if (direct || f.anyInCombat || r.stallFallback >= 3 || r.restWalkPauseGuard)
         return false;
     if (r.stallFallback == 0 && (!f.leadMoveFailed || !StallPathFailure(f.leadMoveFailReason)))
         return false;
@@ -60071,6 +60134,110 @@ inline bool PullStepCapTick(Run& r, const Facts& f, const PlanStep& s)
     return true;
 }
 
+// TortoiseBots.Run.RestWalksToPoint: a `rest` row whose point lies farther than kRestWalkMinYd and at most
+// kRestWalkMaxYd from the tank (the lead bot) walks the tank there first, with the ordinary move walk and arrival rule
+// (WalkTo), before the rest begins. The host read answers next tick with a path to the point and whether a sleeping
+// pack's waking reach plus kLiveHostileMarginYd meets the way. No path, a pack on the way, a point over
+// kRestWalkMaxYd (a stale plan point) or a walk that would hit its normal limit rests the party where it stands with
+// one run event, never a pause. A fight goes first (the fight block returns before this helper), then the walk goes
+// on. Rows without a point, within 5 yd, an event, a dead member, a player-led party and the key off keep today's
+// immediate rest.
+inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, bool wipeReturnComing,
+    std::string& order)
+{
+    if (!Tuning().restWalksToPoint || s.kind != PlanStepKind::Rest || r.stepRested || r.phase == Phase::Rest)
+        return false;
+    if (s.x == 0.0f && s.y == 0.0f && s.z == 0.0f)
+        return false;
+    if (r.restWalkRefused)
+        return false;
+    bool const blocked = f.anyInCombat || f.leadInCombat || !f.leadAlive || f.dead > 0 || !f.players.empty() ||
+        r.playerLed || InEvent(r) || EscortEventOn(r) || EventRestHolds(r, f) || wipeReturnComing || r.regroup ||
+        r.walkBack || r.walkBackDue;
+    if (blocked)
+    {
+        if (r.restWalkOn)
+        {
+            r.restWalkOn = false;
+            r.restWalkRefused = true;
+            r.restWalkWanted = static_cast<std::size_t>(-1);
+            if (r.phase == Phase::Walk)
+                EnterPhase(r, Phase::Begin);
+        }
+        return false;
+    }
+    std::string const step = "step " + std::to_string(r.step + 1);
+    std::string const point = Num(s.x) + " " + Num(s.y) + " " + Num(s.z);
+    auto giveUp = [&](const std::string& why)
+    {
+        r.restWalkOn = false;
+        r.restWalkRefused = true;
+        r.restWalkWanted = static_cast<std::size_t>(-1);
+        order.clear();
+        if (r.phase == Phase::Walk)
+            EnterPhase(r, Phase::Begin);
+        Run::EventNote event;
+        event.name = "rest-walk-skipped";
+        event.why = "rest walk: " + why + " (" + step + " " + point + "); resting where the party stands";
+        r.runEvents.push_back(std::move(event));
+        return false;
+    };
+    if (!r.restWalkOn)
+    {
+        float const yd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z);
+        if (yd <= kRestWalkMinYd)
+            return false;
+        if (yd > kRestWalkMaxYd)
+            return giveUp("the rest point is " + Num(yd) + " yd away (over " + Num(kRestWalkMaxYd) +
+                " yd, a stale plan point)");
+        r.restWalkOn = true;
+        r.restWalkWanted = r.step;
+        r.note = "looking for the way to the rest point of " + step;
+        return true;
+    }
+    if (r.restWalkWanted == r.step)
+    {
+        if (!(f.restWalkRead && f.restWalkFor == r.step))
+        {
+            r.note = "looking for the way to the rest point of " + step;
+            return true;
+        }
+        r.restWalkWanted = static_cast<std::size_t>(-1);
+        if (!f.restWalkPathOk)
+            return giveUp("no path reaches the rest point");
+        if (f.restWalkBlocked)
+        {
+            if (f.restWalkBlockEntry)
+                return giveUp("a sleeping pack " + std::to_string(f.restWalkBlockEntry) +
+                    (f.restWalkBlockGuid ? " " + GuidArg(f.restWalkBlockGuid) : std::string()) + " stands " +
+                    Num(f.restWalkBlockYd) + " yd from the way (reach " + Num(f.restWalkBlockReachYd) +
+                    " + margin " + Num(kLiveHostileMarginYd) + " yd)");
+            return giveUp("the way could not be read clear of packs");
+        }
+    }
+    r.note = "walking to the rest point of " + step;
+    r.restWalkPauseGuard = true;
+    r.restWalkPauseHit = false;
+    bool const arrived = WalkTo(r, f, s.x, s.y, s.z, false, dt, order);
+    r.restWalkPauseGuard = false;
+    bool const pauseHit = r.restWalkPauseHit;
+    r.restWalkPauseHit = false;
+    if (arrived)
+    {
+        r.restWalkOn = false;
+        r.restWalkRefused = true;
+        r.restWalkWanted = static_cast<std::size_t>(-1);
+        if (r.phase == Phase::Walk)
+            EnterPhase(r, Phase::Begin);
+        return false;
+    }
+    if (pauseHit || r.stepIdleMs > kStepIdleCapMs)
+        return giveUp("the lead bot did not reach the rest point within the walk's limit");
+    if (r.state != State::Running)
+        r.restWalkOn = false;
+    return true;
+}
+
 inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds)
 {
     std::string order;
@@ -62441,7 +62608,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         PlayerHoldNote(r, f, *s).empty())
         r.stepIdleMs += dt;
     // MoveHealerGather (#1265): not before a started route return had its walking time, at most kRouteCapMaxMs.
-    if (r.stepIdleMs > StepIdleCapMs(*s) &&
+    if (r.stepIdleMs > StepIdleCapMs(*s) && !(r.restWalkOn && s->kind == PlanStepKind::Rest) &&
         (!Tuning().moveHealerGather || r.stepIdleMs > kRouteCapMaxMs || r.runMs >= r.routeCapDueMs))
     {
         std::string const unattackable = BossUnattackableNote(r, f, *s);
@@ -62752,6 +62919,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // #1248: so is a stand arrival still owed by a walk back that fell short of the stand (StandArrivalGate sends the party).
     bool const wipeReturnComing = (r.strandDue && r.strandWipe) || wipeReturnSettling || StandArrivalPending(r, f) ||
         ReplanStandWalkPending(r, f);
+    if (RestWalkToPointTick(r, f, *s, dt, wipeReturnComing, order))
+        return order;
     // The walk floor: a walk step never starts with a member under kWalkFloorHealthPct. The rest gate above this is owed
     // once a step (restDue) and judged on the light lines before a small pull; a rest it let go (a fight the run let go,
     // an escort's stand) or one that ended on its cap left the party to walk on at 22 % into the wall (Gnomeregan, 12-06).

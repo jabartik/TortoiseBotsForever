@@ -89,6 +89,14 @@ lightRest	1721	A	config	2	PlayerbotAIConfig (aiplayerbot.conf keys DungeonRun*),
 restCapExtend	2438	A	config	1	TortoiseBots.Run.RestCapExtend (tortoisebots.conf, default 1), copied once per read (TbRunFacts.cpp ReadConfig); the full rest row's cap extension
 restHostileRead	2439	no	skipped	1	the host's rest read only (TbRunFacts.cpp ReadFacts), a full rest row within a window of its cap: ReadStepFacts reads none, the Facts() default stands
 restHostileNear	2440	no	skipped	1	the host's rest read only (TbRunFacts.cpp ReadFacts): a living hostile holds a party member within its aggro reach; the Facts() default stands
+restWalkRead	3066	no	skipped	1	the host's rest walk read only (TbRunFacts.cpp RestWalkRoute, TortoiseBots.Run.RestWalksToPoint default off; the RFC plan has no rest rows): the Facts() default stands
+restWalkFor	3067	no	skipped	1	the host's rest walk read only (TbRunFacts.cpp RestWalkRoute, TortoiseBots.Run.RestWalksToPoint default off; the RFC plan has no rest rows): the Facts() default stands
+restWalkPathOk	3068	no	skipped	1	the host's rest walk read only (TbRunFacts.cpp RestWalkRoute, TortoiseBots.Run.RestWalksToPoint default off; the RFC plan has no rest rows): the Facts() default stands
+restWalkBlocked	3069	no	skipped	1	the host's rest walk read only (TbRunFacts.cpp RestWalkRoute, TortoiseBots.Run.RestWalksToPoint default off; the RFC plan has no rest rows): the Facts() default stands
+restWalkBlockEntry	3070	no	skipped	2	the host's rest walk read only (TbRunFacts.cpp RestWalkRoute, TortoiseBots.Run.RestWalksToPoint default off; the RFC plan has no rest rows): the Facts() default stands
+restWalkBlockGuid	3071	no	skipped	2	the host's rest walk read only (TbRunFacts.cpp RestWalkRoute, TortoiseBots.Run.RestWalksToPoint default off; the RFC plan has no rest rows): the Facts() default stands
+restWalkBlockYd	3072	no	skipped	1	the host's rest walk read only (TbRunFacts.cpp RestWalkRoute, TortoiseBots.Run.RestWalksToPoint default off; the RFC plan has no rest rows): the Facts() default stands
+restWalkBlockReachYd	3073	no	skipped	1	the host's rest walk read only (TbRunFacts.cpp RestWalkRoute, TortoiseBots.Run.RestWalksToPoint default off; the RFC plan has no rest rows): the Facts() default stands
 pullHealerMana	1900	A	config	2	PlayerbotAIConfig DungeonRunPullHealerMana (default 40), copied once per read
 pullHealerManaAfterDeath	1901	A	config	2	PlayerbotAIConfig DungeonRunPullHealerManaAfterDeath (default 70), copied once per read
 pullHealerWaitMs	1904	A	config	2	PlayerbotAIConfig DungeonRunPullHealerWaitSec (default 90), copied once per read

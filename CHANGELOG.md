@@ -12,6 +12,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots: a stealthed rogue or prowling cat druid now walks to its formation place beside a player who leads his own bots instead of standing still until he leaves the place's reach (a bot-led run is unchanged)
 - Player-tank guide: the end line counts a step walked past as passed even when it is killed later
 - Player-tank guide, run start and player-led runs: a step is named in plain words by kind (wait, move, talk, use, open, rest, ...), never the row's comment or internal kind name
+- Dungeon runs, off by default: with `TortoiseBots.Run.RestWalksToPoint = 1` a `rest` row with a point more than 5 yd and at most 45 yd from the tank walks the tank there first, the members following, before resting; with no way, a sleeping pack on the way, a point more than 45 yd away (a stale plan point) or the walk not arriving in the walk's own limit, the party rests where it stands and one `rest-walk-skipped` event says why. Off because the shipped plans were proven without it
 - Dungeon runs: one rest may now last 120 s instead of 60 (`TortoiseBots.Run.RestCapSec`), so a healer who renews long buffs during a rest no longer makes the run pause (#1265)
 - Dungeon runs: a walk back on a wet ramp no longer ends under its floor; only water the bot swims in keeps the height (#1265)
 - Dungeon runs: a pull target the tank cannot hit, or one that never fights back (the Plagued Insects of Stratholme), is passed after one try, a few seconds after his first swing, instead of after two waits of 25 s; a pack with nothing else left is reported as skipped, not cleared; a row the plan never defers pauses instead of skipping it
@@ -108,6 +109,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - New key `AiPlayerbot.InterruptKeepForListed` (default off): while an enemy with a listed dangerous cast is in the fight, one kick is kept for it (#1265)
 - Dungeon runs with a real player: when you die and nobody fights, your bots go back to your body to raise you; when they cannot, your chat says why and what to do (#1265)
 - Dungeon plans on ForeverCore 0.1.44: Blackrock Depths: better stands and pulls in four parts of the dungeon; proven by a full run (#1265)
+- Dungeon plans on ForeverCore 0.1.44: Blackrock Depths: after Fineous Darkvire the party opens the Shadowforge Lock and crosses the stone bridge to General Angerforge and Golem Lord Argelmach, instead of being moved over a locked gate; proven by a full run (#1265)
 - Dungeons: bots find their player's copy of the dungeon also when the party was formed inside it.
 - Mage bots no longer start Evocation while an enemy attacks them; they try a mana potion first (tortoisebots/TortoiseBots#1747)
 - Dungeon plans on ForeverCore 0.1.44: Zul'Farrak: steps 118 and 120-127 keep away from the pool's edge; proven by a full run (#1265)
