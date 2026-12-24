@@ -2839,8 +2839,8 @@ static void TestRestEndNote()
     }
 }
 
-// #1265 (Maraudon Orange step 30): small mobs break the rest every 6 s, so no 10 s window is ever judged: the row's 60 s cap
-// is no stall, the row rests on until the mana is there or the 180 s hard cap.
+// #1265 (Maraudon Orange step 30): small mobs break the rest every 6 s, so no 10 s window is ever judged: the row's 120 s cap
+// is no stall, the row rests on until the mana is there or the 360 s hard cap.
 static void TestRestCapExtendWaitsForAJudgedWindow()
 {
     DungeonPlan plan;
@@ -2857,7 +2857,7 @@ static void TestRestCapExtendWaitsForAJudgedWindow()
         f.minManaPct = 27;
         f.restHostileRead = true;
         f.restCapExtend = true;
-        for (int t = 0; t < 400 && r.state == State::Running && r.step == 0; ++t)
+        for (int t = 0; t < 1000 && r.state == State::Running && r.step == 0; ++t)
         {
             f.anyInCombat = t % 8 >= 6;
             if (manaComes && t == 100)
@@ -2874,7 +2874,7 @@ static void TestRestCapExtendWaitsForAJudgedWindow()
     }
 }
 
-// ... and a party already over the ordinary lines ends its row at the 60 s cap, whatever breaks its rest: nothing to wait for.
+// ... and a party already over the ordinary lines ends its row at the 120 s cap, whatever breaks its rest: nothing to wait for.
 static void TestRestCapExtendNotForAPartyOverTheOrdinaryLines()
 {
     DungeonPlan plan;
@@ -2966,7 +2966,7 @@ static void TestRestCapExtend()
         CHECK(r.phase != Phase::Rest);
         CHECK(r.state == State::Paused);
         CHECK(r.note.find("rest cap, the party still short") == 0);
-        CHECK(r.note.find("ended at 60 s") != std::string::npos);
+        CHECK(r.note.find("ended at " + std::to_string(kRestCapMs / 1000) + " s") != std::string::npos);
         CHECK(r.note.find("no reading the party was short of rose over a 10 s window") != std::string::npos);
     }
     // A full 10 s window, tick by tick, with no rise at all: the window completes, finds the party stalled and the
@@ -2983,7 +2983,7 @@ static void TestRestCapExtend()
         Tick(r, f, kRestCapMs - 11 * 1000);
         CHECK(r.phase != Phase::Rest);
         CHECK(r.state == State::Paused);
-        CHECK(r.note.find("ended at 60 s") != std::string::npos);
+        CHECK(r.note.find("ended at " + std::to_string(kRestCapMs / 1000) + " s") != std::string::npos);
         CHECK(r.note.find("no reading the party was short of rose over a 10 s window") != std::string::npos);
     }
     // A hostile near: no extension, the old cap and pause.
@@ -3034,7 +3034,8 @@ static void TestRestCapExtend()
         CHECK(r.phase != Phase::Rest);
         CHECK(r.state == State::Paused);
         CHECK(r.note.find("rest cap, the party still short") == 0);
-        CHECK(r.note.find("it waited on to its 180 s hard cap while the party kept recovering") != std::string::npos);
+        CHECK(r.note.find("it waited on to its " + std::to_string(3u * kRestCapMs / 1000) +
+            " s hard cap while the party kept recovering") != std::string::npos);
     }
     // The cap pause names the members under the ordinary lines; members over the lines are not named.
     {
@@ -71460,6 +71461,46 @@ static void TestAPackPassedForNoAnswerPlaysTheNextRowOnce()
     CHECK(r.passed.count(9) && r.step == 1 && !r.notCleared.count(1));
 }
 
+// A pull row the plan never defers (kPlanFlagNoDefer) may never be skipped: a pull that draws no answer pauses the
+// run, naming the unit, instead of ending the row as skipped (FailedPullPauses, the rule a dead-zone cancel asks).
+static void TestPullNoDeferRowPausesForNoAnswer()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = ai::kPlanFlagNoDefer;
+    Facts swung = PatrolPullFacts(3.0f);
+    swung.pullSwung = true;
+
+    Run r = UnansweredPull(plan);
+    r.runEvents.clear();
+    AwaitPullFor(r, swung, kPullNoAnswerMs + 1000);
+    CHECK(r.state == State::Paused && r.step == 1);
+    CHECK(r.notCleared.count(1) == 0 && r.passed.count(9) == 0); // the row and its unit are still owed
+    CHECK(r.pullGuid == 0);
+    CHECK(Has(r.note, "drew no answer"));
+    CHECK(Has(r.note, ".bot run resume, or .bot run skip"));
+    CHECK(std::any_of(r.runEvents.begin(), r.runEvents.end(),
+        [](Run::EventNote const& e) { return e.name == "pull-no-answer"; }));
+
+    // Through the row's own tick: the run pauses once and the next row is not played.
+    Run t = Start(&plan, 1);
+    Facts f = PatrolPullFacts(3.0f);
+    Tick(t, f);
+    CHECK(t.phase == Phase::AwaitPull && t.pullGuid == 9);
+    f.pullSwung = true;
+    for (std::uint32_t ms = 0; ms < 10000 && t.state == State::Running && t.step == 1; ms += kTickMs)
+        Tick(t, f);
+    CHECK(t.state == State::Paused && t.step == 1 && t.notCleared.count(1) == 0);
+    CHECK(Has(t.note, "drew no answer"));
+
+    // Another unit of the row is still to pull: the row goes on and only the silent unit is passed.
+    Facts two = swung;
+    two.units.push_back(PatrolUnit(10, 11368, 6.0f, 100));
+    Run more = UnansweredPull(plan);
+    AwaitPullFor(more, two, kPullNoAnswerMs + 1000);
+    CHECK(more.state == State::Running && more.step == 1 && more.phase == Phase::Begin);
+    CHECK(more.passed.count(9) && !more.passed.count(10) && more.notCleared.count(1) == 0);
+}
+
 // Cancelled pulls end a row as every failed pull does: a no-walk stand-pull row pauses (a skipped pack would leave the
 // next stand in its reach), a boss row is never skipped, ordinary trash is.
 static void TestDeadZonePullCancelledPausesWhereAFailedPullPauses()
@@ -96474,7 +96515,7 @@ static void TestJoinerSkirmishRestCapsOnAPull()
     CHECK(Tick(r, f).compare(0, 4, "pull") == 0);
     std::uint64_t guid = 0x6b;
     bool pulled = false;
-    for (int t = 0; t < 150 && !pulled; ++t)
+    for (int t = 0; t < static_cast<int>(3u * kRestCapMs / kTickMs) && !pulled; ++t)
     {
         bool const fought = t % 16 >= 12 && t % 16 < 14;
         bool const ends = t % 16 >= 14;
@@ -96514,7 +96555,7 @@ static void TestJoinerSkirmishRestCapsOnAMove()
     f.minManaPct = 30;
     std::uint64_t guid = 0x7b;
     bool moved = false;
-    for (int t = 0; t < 150 && !moved; ++t)
+    for (int t = 0; t < static_cast<int>(3u * kRestCapMs / kTickMs) && !moved; ++t)
     {
         bool const fought = t % 16 >= 12 && t % 16 < 14;
         bool const ends = t % 16 >= 14;
@@ -96540,7 +96581,7 @@ static void TestJoinerSkirmishRestCapsOnAMove()
     CHECK(r.step == 0);
 }
 
-// Control: a fight that engaged a unit of the step (no skirmish) still enters the rest with a fresh 60 s: the earlier
+// Control: a fight that engaged a unit of the step (no skirmish) still enters the rest with a fresh rest cap: the earlier
 // stint's 40 s do not count against it.
 static void TestARowFightRestartsTheRestClock()
 {
@@ -96566,7 +96607,7 @@ static void TestARowFightRestartsTheRestClock()
     f.engagedUnits.clear();
     Tick(r, f); // the fight-end enters the rest again
     CHECK(r.phase == Phase::Rest);
-    for (int i = 0; i < 55; ++i)
+    for (int i = 0; i < static_cast<int>(kRestCapMs / kTickMs) - 5; ++i)
         CHECK(Tick(r, f).compare(0, 4, "pull") != 0);
     std::string order;
     for (int i = 0; i < 10 && order.compare(0, 4, "pull") != 0; ++i)
@@ -96589,9 +96630,9 @@ static void TestARealFightAfterSkirmishesGetsTheFullRest()
     for (int i = 0; i < 8; ++i)
         f.units.push_back(RowPackUnit(0x500 + i, 12218, 54));
     CHECK(Tick(r, f) == "rest");
-    // Larva skirmishes every 16 s while the party rests: the stints sum to the 60 s cap and the step goes on to its pull.
+    // Larva skirmishes every 16 s while the party rests: the stints sum to the rest cap and the step goes on to its pull.
     std::uint64_t guid = 0x6b;
-    for (int t = 0; t < 112; ++t)
+    for (int t = 0; t < static_cast<int>(2u * kRestCapMs / kTickMs) && r.skirmishRestMs < kRestCapMs; ++t)
     {
         bool const fought = t % 16 >= 12 && t % 16 < 14;
         f.anyInCombat = fought;
@@ -96612,7 +96653,7 @@ static void TestARealFightAfterSkirmishesGetsTheFullRest()
     }
     CHECK(r.skirmishRestMs >= kRestCapMs);
     // The row's own pack fights at the stand and ends with no kill: that end is no skirmish, so it clears the larvae's
-    // budget and the rest it leaves due is the party's own, a full 60 s.
+    // budget and the rest it leaves due is the party's own, a full rest cap.
     f.anyInCombat = true;
     f.engagedRead = true;
     f.engagedUnits = {RunningJoiner(0x500, 12218, 54, 15)};
@@ -96627,12 +96668,12 @@ static void TestARealFightAfterSkirmishesGetsTheFullRest()
     CHECK(r.phase == Phase::Rest);
     // The rest's own length is the assertion: with the larvae's spent sum still standing it ended on its first tick.
     int rested = 0;
-    while (r.phase == Phase::Rest && rested < 100)
+    while (r.phase == Phase::Rest && rested < static_cast<int>(3u * kRestCapMs / kTickMs))
     {
         Tick(r, f);
         ++rested;
     }
-    CHECK(rested >= 55); // the 60 s cap, not the one-tick end the larvae's budget gave it
+    CHECK(rested >= static_cast<int>(kRestCapMs / kTickMs) - 2); // the full rest cap, not the one-tick end the larvae's budget gave it
 }
 
 // The walk floor's low-health rest is no skirmish rest either: a party that spent the larvae's 60 s and then came out
@@ -96648,7 +96689,7 @@ static void TestALowHealthMemberAfterSkirmishesStillRests()
     f.minManaPct = 30;
     std::uint64_t guid = 0x7b;
     bool moved = false;
-    for (int t = 0; t < 112; ++t)
+    for (int t = 0; t < static_cast<int>(3u * kRestCapMs / kTickMs) && (!moved || r.skirmishRestMs < kRestCapMs); ++t)
     {
         bool const fought = t % 16 >= 12 && t % 16 < 14;
         f.anyInCombat = fought;
@@ -96689,7 +96730,7 @@ static void TestALowHealthMemberAfterSkirmishesStillRests()
     CHECK(r.skirmishRestMs == 0);
     CHECK(r.phase == Phase::Rest);
     CHECK(r.note.find("walk floor") != std::string::npos);
-    for (int i = 0; i < 55; ++i)
+    for (int i = 0; i < static_cast<int>(kRestCapMs / kTickMs) - 5; ++i)
         CHECK(Tick(r, f).compare(0, 5, "move ") != 0);
 }
 
@@ -96707,7 +96748,7 @@ static void TestASkirmishBelowTheWalkFloorStillGetsItsRest()
     f.minManaPct = 30;
     std::uint64_t guid = 0x8b;
     bool moved = false;
-    for (int t = 0; t < 112; ++t)
+    for (int t = 0; t < static_cast<int>(3u * kRestCapMs / kTickMs) && (!moved || r.skirmishRestMs < kRestCapMs); ++t)
     {
         bool const fought = t % 16 >= 12 && t % 16 < 14;
         f.anyInCombat = fought;
@@ -96747,12 +96788,12 @@ static void TestASkirmishBelowTheWalkFloorStillGetsItsRest()
     CHECK(r.phase == Phase::Rest);
     CHECK(r.note.find("walk floor") != std::string::npos);
     int rested = 0;
-    while (r.phase == Phase::Rest && rested < 100)
+    while (r.phase == Phase::Rest && rested < static_cast<int>(3u * kRestCapMs / kTickMs))
     {
         Tick(r, f);
         ++rested;
     }
-    CHECK(rested >= 55); // the safety rest's own 60 s, not the one-tick end the spent sum gave it
+    CHECK(rested >= static_cast<int>(kRestCapMs / kTickMs) - 2); // the safety rest's own cap, not the one-tick end the spent sum gave it
 }
 
 // The walk-floor safety rest is owed on a Pull step too: its gate covers Move steps only, so before this a joiner
@@ -96770,9 +96811,9 @@ static void TestALowHealthSkirmishOnAPullStepHoldsThePull()
     for (int i = 0; i < 8; ++i)
         f.units.push_back(RowPackUnit(0x500 + i, 12218, 54));
     CHECK(Tick(r, f) == "rest");
-    // Larva skirmishes every 16 s while the party rests: the stints sum to the step's 60 s cap.
+    // Larva skirmishes every 16 s while the party rests: the stints sum to the step's rest cap.
     std::uint64_t guid = 0x6b;
-    for (int t = 0; t < 112; ++t)
+    for (int t = 0; t < static_cast<int>(2u * kRestCapMs / kTickMs) && r.skirmishRestMs < kRestCapMs; ++t)
     {
         bool const fought = t % 16 >= 12 && t % 16 < 14;
         f.anyInCombat = fought;
@@ -96824,7 +96865,7 @@ static void TestALowHealthSkirmishOnAPullStepHoldsThePull()
     CHECK(r.state == State::Running);
 }
 
-// Control: a rest row keeps its own 60 s clock across a joiner skirmish, as today: the row's clock does not restart.
+// Control: a rest row keeps its own rest-cap clock across a joiner skirmish, as today: the row's clock does not restart.
 static void TestARestRowKeepsItsOwnCapWithSkirmishes()
 {
     DungeonPlan plan;
@@ -96850,17 +96891,17 @@ static void TestARestRowKeepsItsOwnCapWithSkirmishes()
     CHECK(r.phase == Phase::Rest);
     CHECK(r.restRowMs == 10000); // the row's clock went on through the fight, and never restarted
     int ticks = 0;
-    while (r.step == 0 && ticks < 100)
+    while (r.step == 0 && ticks < static_cast<int>(2u * kRestCapMs / kTickMs))
     {
         Tick(r, f);
         ++ticks;
     }
     CHECK(r.step == 1);
-    CHECK(ticks <= 52); // 50 s left of the row's 60 s, not another 60 from the fight-end
+    CHECK(ticks <= static_cast<int>(kRestCapMs / kTickMs) - 10 + 2); // the time left of the row's cap, not another cap from the fight-end
     CHECK(r.note.find("rest cap") != std::string::npos);
 }
 
-// Control: a 1048576 rest row still pauses at its 60 s cap under the ordinary lines with a skirmish in the rest.
+// Control: a 1048576 rest row still pauses at its rest cap under the ordinary lines with a skirmish in the rest.
 static void TestAFullRestRowStillPausesAtItsCapWithSkirmishes()
 {
     DungeonPlan plan;
@@ -96887,7 +96928,7 @@ static void TestAFullRestRowStillPausesAtItsCapWithSkirmishes()
     f.ownFightUnits.clear();
     Tick(r, f);
     CHECK(r.phase == Phase::Rest);
-    for (int i = 0; i < 60 && r.state == State::Running; ++i)
+    for (int i = 0; i < static_cast<int>(2u * kRestCapMs / kTickMs) && r.state == State::Running; ++i)
         Tick(r, f);
     CHECK(r.state == State::Paused);
     CHECK(r.note.find("rest cap, the party still short") != std::string::npos);
@@ -125577,6 +125618,7 @@ int main()
     TestDeadZonePullCancelledSkipsATrashRowAfterTwo();
     TestAPullThatNeverAnswersIsPassedAfterOneTry();
     TestAPackPassedForNoAnswerPlaysTheNextRowOnce();
+    TestPullNoDeferRowPausesForNoAnswer();
     TestDeadZonePullCancelledPausesWhereAFailedPullPauses();
     TestBringGatherWalksAMemberWhoStandsOutside();
     TestHopGatherWaitsForADrinkAndTheWalkIn();

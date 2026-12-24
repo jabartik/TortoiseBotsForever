@@ -26913,17 +26913,13 @@ inline bool PullNoAnswerTick(Run& r, const Facts& f)
         return false;
     std::uint64_t const pulled = r.pullGuid;
     bool const hop = r.pullHop;
-    std::string const why = "the pull at " + PulledUnitText(f, pulled) +
+    std::string const answer = PulledUnitText(f, pulled) +
         " drew no answer: a swing at it started no fight (it cannot be hit or never fights back)";
+    std::string const why = "the pull at " + answer;
     Run::EventNote event;
     event.name = "pull-no-answer";
     event.why = "step " + std::to_string(r.step) + ": " + why;
     r.runEvents.push_back(event);
-    r.passed.insert(pulled);
-    if (r.patrolSeen.count(pulled))
-        r.patrolGaveUp.insert(pulled);
-    if (hop)
-        r.neverCame.insert(pulled);
     ClearStandTankHold(r);
     ClearStandLeash(r);
     r.pullGuid = 0;
@@ -26932,12 +26928,26 @@ inline bool PullNoAnswerTick(Run& r, const Facts& f)
     r.pullEntry = 0;
     r.pullHop = false;
     r.bodyPullOrder.clear();
+    // Whether another unit of the row is still to pull, read before the silent unit is marked passed so a row no
+    // failed pull may skip (FailedPullPauses: a pull the plan never defers) can pause with its unit still owed.
     bool another = hop;
     for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue})
         for (const UnitFact& u : *list)
-            another = another || (u.hostile && !r.passed.count(u.guid) && !r.unreachable.count(u.guid));
+            another = another || (u.hostile && u.guid != pulled && !r.passed.count(u.guid) && !r.unreachable.count(u.guid));
     for (const UnitFact& u : f.patrollers)
-        another = another || PatrollerToWaitFor(r, f, u);
+        another = another || (u.guid != pulled && PatrollerToWaitFor(r, f, u));
+    if (!another && FailedPullPauses(*s))
+    {
+        EnterPhase(r, Phase::Begin);
+        Pause(r, "pull: " + answer + ": this row may not be skipped: bring the party where it can be pulled, then "
+            ".bot run resume, or .bot run skip");
+        return true;
+    }
+    r.passed.insert(pulled);
+    if (r.patrolSeen.count(pulled))
+        r.patrolGaveUp.insert(pulled);
+    if (hop)
+        r.neverCame.insert(pulled);
     if (!another)
     {
         r.notCleared.insert(r.step);
@@ -52752,7 +52762,12 @@ inline std::uint32_t StepIdleCapMs(const PlanStep& s)
     // 300 s idle ceiling (Wailing Caverns' Kresh, 300 s), and the idle pause must not end the step before it.
     // A stealth bait row (kPlanFlagStealthBait) waits for its timeout_s at its point: the same minute to get there.
     bool const bait = s.kind == PlanStepKind::Pull && (s.flags & ai::kPlanFlagStealthBait);
-    std::uint32_t const own = (wait || bait) ? s.timeoutS * 1000 + 60000
+    // A full-flag rest row may wait on to its RestCapExtend hard cap of 3 x RestCapSec (360 s at the default, past
+    // the 300 s idle ceiling): the rest gate pauses it with its own note, not the step's idle one. Fights that
+    // interrupt the rest spend step time without adding rest time, so the row's ceiling leaves room past the hard cap.
+    bool const fullRest = s.kind == PlanStepKind::Rest && (s.flags & ai::kPlanFlagRestFull);
+    std::uint32_t const own = fullRest ? 4u * Tuning().restCapMs + 60000
+        : (wait || bait) ? s.timeoutS * 1000 + 60000
         : s.kind == PlanStepKind::Boss ? BossAwayWaitMs(s) + 60000
         : s.kind == PlanStepKind::Sneak ? sneak::kGatherCapMs + sneak::kReadyCapMs + (s.timeoutS ? s.timeoutS : sneak::kDefaultWalkS) * 1000 + 60000 : 0;
     return own > kStepIdleCapMs ? own : kStepIdleCapMs;
