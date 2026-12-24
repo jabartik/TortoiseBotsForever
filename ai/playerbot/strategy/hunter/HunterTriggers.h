@@ -645,9 +645,7 @@ private:
             Unit* target = GetTarget();
             if (!target)
                 return false;
-            Map* map = bot->GetMap();
-            if (!HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target"),
-                    map && map->IsDungeon()))
+            if (!HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target")))
                 return false;
             return ai->CanCastSpell("arcane shot", target, true, nullptr, true);
         }

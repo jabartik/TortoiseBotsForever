@@ -142,7 +142,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots no longer reset a scripted passive creature they are in combat with while the party is near it, so Blackmaw Hold's purification ritual can finish; after 90 seconds in which nothing attacks the party and nothing hits it or is hit by it, it is sent home, so the party is not held in combat for ever. Any creature the party or a bot is still hitting, or that is still hitting somebody, is never sent home (#1265)
 - Arms warrior bots now use Slam between Mortal Strikes while standing still; before, they never cast it.
 - Warrior tank bots now use Last Stand at low health and keep Shield Wall for critical health; only a tank without Last Stand uses the Wall at low health.
-- Hunter bots that know Aimed Shot fire Arcane Shot on cooldown again, down to 20 % mana (40 % inside dungeons and raids).
+- Hunter bots that know Aimed Shot fire Arcane Shot on cooldown again, but stop at 40 % mana so the rest of the pool stays for Aimed Shot (the fallback path from Aimed Shot also respects the floor).
 - Bear and cat druid bots now put Faerie Fire on their target in a fight; before, they only did it on the pull.
 - Shadow priest bots finish a dying enemy with Shadow Word: Death, only when the hit is sure to kill it and they are above half health
 - Fire mage bots no longer start a slow Pyroblast only to renew its burn; they cast Fireball and keep Pyroblast for Heating Up and Presence of Mind.
@@ -188,9 +188,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Balance druid bots now cast Starfire when Eclipse has stored a faster one, and Wrath otherwise, instead of Starfire every five seconds.
 - Warlock bots keep Bane of Agony up beside their own or an ordered Curse
 - Affliction warlock bots put Curse of the Elements on bosses for the party's casters
-- Fire mage bots with Missile Barrage use the free Arcane Missiles when the proc comes up.
+- Fire mage bots with Missile Barrage use the free Arcane Missiles when the proc comes up, and wait for its shortened channel instead of the base five seconds (no half-second idle gap after each channel).
 - Run: a stand pull that cannot see a standing unit steps off the stand or pauses with `TortoiseBots.Run.StandPullShotLosAhead` on too, as with the key off (#1265)
-- Cat druid bots now use Ferocious Bite at five points while Rip still has four seconds and energy is 60 or more.
+- Cat druid bots keep Rip ahead of Ferocious Bite at five points; the timed bite only fires when Rip is absent (a bleed-immune target), since a 12-second Rip leaves no window to build five points with four seconds left.
 - Run leader: a body stand pull no longer sends the tank to the step-off point for a patroller that is already dead: once its death is proven the lap and its walk are dropped and the row goes on with its living units (#1265)
 - Run: with `TortoiseBots.Run.LedgeHold` on, the step out of a ground effect or a mine does not cross a row's ledge line: the bot steps another way or stays; the run trace names a reaction step that moved a bot (`reaction_step`) (#1265)
 - Run: a resting run's host bots with fewer than 8 free bag slots throw out grey junk, cheapest first, with the run start's keep-list, behind `TortoiseBots.Run.JunkAtRests` (default off; #1265)
