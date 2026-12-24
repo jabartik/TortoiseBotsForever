@@ -89,6 +89,7 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/PullAggroEstimatePolicy.h"
+#include "playerbot/WorldPosition.h"
 #include "playerbot/strategy/Event.h"
 #include "playerbot/strategy/actions/LootRollAction.h"
 #include "playerbot/policy/gear/BetweenRunsVendorPolicy.h"
@@ -2839,10 +2840,45 @@ bool TakeTooFarLeg(RunRec& rec, Player* lead, DungeonRun::Facts const& facts, st
     return false;
 }
 
+// Whether the tank's own walk to its hit spot still enters `creature`'s waking range: the route half of the idle-pack
+// hold (ReachTargetActions.cpp StandPullWalkEntersIdlePackRead), read again on the tick for a route hold.
+bool StandPullBlockerRouteEnters(Player* tank, Unit* target, Creature* creature, float wake)
+{
+    if (!tank || !target || !creature || !tank->GetMap() || target->GetMapId() != tank->GetMapId())
+        return false;
+    float const reachYd = sPlayerbotAIConfig.meleeDistance;
+    ai::StandPullWalkPoint const hit = ai::StandPullMeleeHitSpot(tank->GetPositionX(), tank->GetPositionY(),
+        tank->GetPositionZ(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), reachYd);
+    if (ai::StandPullLeashDistance(tank->GetPositionX(), tank->GetPositionY(), tank->GetPositionZ(), hit.x, hit.y, hit.z) <= 0.01f)
+        return false;
+    std::vector<ai::StandPullWalkPoint> points;
+    WorldPosition const from(tank);
+    WorldPosition const to(tank->GetMapId(), hit.x, hit.y, hit.z);
+    std::vector<WorldPosition> const route = from.GetPathTo(to, tank);
+    if (route.size() >= 2)
+    {
+        points.reserve(route.size() + 1);
+        for (WorldPosition const& step : route)
+            points.push_back(ai::StandPullWalkPoint{step.getX(), step.getY(), step.getZ()});
+        ai::StandPullWalkPoint const& end = points.back();
+        if (ai::StandPullLeashDistance(end.x, end.y, end.z, hit.x, hit.y, hit.z) > 0.01f)
+            points.push_back(hit);
+    }
+    else
+    {
+        points.push_back(ai::StandPullWalkPoint{tank->GetPositionX(), tank->GetPositionY(), tank->GetPositionZ()});
+        points.push_back(hit);
+    }
+    ai::StandPullIdlePack const pack{creature->GetPositionX(), creature->GetPositionY(), wake, creature->GetPositionZ()};
+    return ai::StandPullSupportWalkEntersIdlePack(points.data(), points.size(), &pack, 1,
+        ai::kStandPullIdlePackRouteMarginYd);
+}
+
 // The idle unit a queued hold named, read again on the tick that decides the report: still in the world, alive, hostile to the
 // tank, aggressive, not neutral to all, and idle (no victim, out of combat, not evading: the bot read's own test), with its waking
-// range still reaching the unit (the bot read's margin is the tank's melee reach). A patrol that walked off the unit's spot no
-// longer covers it and the tank is free to reach the unit: the pause would wait for a pack that is not there.
+// range still reaching the unit (the bot read's margin is the tank's melee reach) or the tank's own walk to its hit spot entering
+// its waking range (a route hold the target's spot read never named). A patrol that walked off the unit's spot no longer covers
+// it and the tank is free to reach the unit: the pause would wait for a pack that is not there.
 bool StandPullBlockerStill(Player* tank, ObjectGuid const& blockerGuid, Unit* target)
 {
     if (!tank || blockerGuid.IsEmpty() || !target)
@@ -2858,7 +2894,9 @@ bool StandPullBlockerStill(Player* tank, ObjectGuid const& blockerGuid, Unit* ta
         creature->GetCombatReach(), tank->GetCombatReach());
     float const fromBlocker = ai::StandPullLeashDistance(target->GetPositionX(), target->GetPositionY(),
         target->GetPositionZ(), creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ());
-    return ai::StandPullHoldPackStill(qualifies, fromBlocker, wake, tank->GetMeleeRange(target));
+    if (ai::StandPullHoldPackStill(qualifies, fromBlocker, wake, tank->GetMeleeRange(target)))
+        return true;
+    return qualifies && StandPullBlockerRouteEnters(tank, target, creature, wake);
 }
 
 // The tank's reach queued a stand-hold stall between ticks (NoteStandPullHold); this reads it on the run's own tick, after the

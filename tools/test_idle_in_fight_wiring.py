@@ -34,21 +34,29 @@ class IdleInFightWiring(unittest.TestCase):
         self.assertIn("points.push_back(hit);", helper)
         self.assertIn('GetValue<std::list<ObjectGuid>>("possible targets no los")', helper)
         self.assertIn("if (guid == target->GetGUID())", helper)
-        self.assertIn("ai::StandPullSupportWalkEntersIdlePack(points.data(), points.size(), packs.data(), packs.size(),", helper)
+        self.assertIn("ai::StandPullSupportWalkPassesIdlePack(points.data(), points.size(), packs[p],", helper)
+        self.assertIn("*packGuid = guids[p];", helper)
         self.assertIn("ai::kStandPullIdlePackRouteMarginYd", helper)
         self.assertIn("kStandPullIdlePackRouteMarginYd = 1.5f", policy)
         self.assertIn("float const radius = pack.radius + extraYd;",
                       body(policy, "inline bool StandPullSupportWalkPassesIdlePack("))
         # The real calls: tank reach, melee reach, the ranking read and the release-chase supervision.
-        tank = body(reach, "bool StandPullTankHeld(", "\n}\n")
-        self.assertLess(tank.index("facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, meleeRange)"),
-                        tank.index("ai::StandPullTankReach(leash, facts)"))
-        self.assertIn("facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, meleeRange)", tank)
+        tank = body(reach, "ai::StandPullReach StandPullTankHeld(", "\n}\n")
+        self.assertLess(tank.index("facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, sPlayerbotAIConfig.meleeDistance, nullptr,"),
+                        tank.index("ai::StandPullTankReach(leash, facts, wx, wy, wz)"))
+        self.assertIn("facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, sPlayerbotAIConfig.meleeDistance, nullptr,", tank)
+        self.assertIn("&routeBlocker);", tank)
+        self.assertIn("if (facts.idlePackWalkEnters || !facts.targetNearIdlePack)", tank)
+        self.assertIn("facts.reachYd = sPlayerbotAIConfig.meleeDistance;", tank)
         member = body(reach, "int ai::StandPullLeashVerdict(", "\n}\n")
         self.assertLess(member.index("facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack)"),
                         member.index("StandPullReachOnFloor(bot, leash, facts, wx, wy, wz)"))
+        self.assertIn("ai::StandPullReach const tankVerdict = StandPullTankHeld(ai, bot, target, leash, facts, wx, wy, wz);", member)
+        self.assertIn("if (tankVerdict == ai::StandPullReach::Hold)", member)
         holds = body(reach, "bool ai::StandPullLeashHoldsTarget(", "\n}\n")
-        self.assertIn("facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, bot->GetMeleeRange(target));", holds)
+        self.assertIn("facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, sPlayerbotAIConfig.meleeDistance,", holds)
+        self.assertIn("ai::StandPullReach const tankVerdict = StandPullTankReach(leash, facts);", holds)
+        self.assertIn("if (tankVerdict == StandPullReach::EdgeMove)", holds)
         self.assertIn("facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack);", holds)
         sup = body(reach, "bool ai::StandPullLeashSupervise(")
         self.assertIn("StandPullWalkEntersIdlePackRead(ai, bot, chased, sPlayerbotAIConfig.meleeDistance)", sup)
@@ -66,7 +74,14 @@ class IdleInFightWiring(unittest.TestCase):
         self.assertIn("l.suspendedByRelease && r.melee && r.idlePackWalkEnters", suspend)
         # The stall report keeps the target-spot read (it names the idle unit for the run's tick) separate from the own-walk hold.
         self.assertIn("facts.targetNearIdlePack = StandPullTargetNearIdlePackRead(ai, bot, target, meleeRange, &blocker);", tank)
-        self.assertIn("if (!l.on || !r.targetNearIdlePack)", body(policy, "inline bool StandPullHoldStallsPull("))
+        self.assertIn("if (!l.on || (!r.targetNearIdlePack && !r.idlePackWalkEnters))",
+                      body(policy, "inline bool StandPullHoldStallsPull("))
+        route = body(read("forever/src/host/run/TbRun.cpp"), "bool StandPullBlockerRouteEnters(")
+        self.assertIn("from.GetPathTo(to, tank)", route)
+        self.assertIn("ai::StandPullHoldPackStill(qualifies, fromBlocker, wake, tank->GetMeleeRange(target))",
+                      body(read("forever/src/host/run/TbRun.cpp"), "bool StandPullBlockerStill("))
+        self.assertIn("return qualifies && StandPullBlockerRouteEnters(tank, target, creature, wake);",
+                      body(read("forever/src/host/run/TbRun.cpp"), "bool StandPullBlockerStill("))
 
     def test_both_measured_cases_are_in_the_policy_test(self):
         test = read("tools/test_stand_pull_idle_pack_policy.cpp")

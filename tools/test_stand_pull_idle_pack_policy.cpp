@@ -223,5 +223,82 @@ int main()
         CHECK(!ai::StandPullReleaseChaseHeld(l, true, false, true));
         CHECK(!ai::StandPullReleaseChaseHeld(l, true, true, false));
     }
+
+    // R2 H1: the tank's walk ends at the walk spacing (meleeDistance 1.5 yd), not its 5 yd melee range. A target 15.6 yd from
+    // a 19 yd sleeper on the tank's line: the hit spot is 17.1 yd from the sleeper (inside 19 + 1.5), so the tank is held;
+    // the old 5 yd spot (20.6 yd, clear) let the free chase walk into the range.
+    {
+        ai::StandPullIdlePack const sleeper{0.0f, 0.0f, 19.0f, 0.0f};
+        ai::StandPullLeash l = Leash(0.0f, 31.2f, 0.0f);
+        ai::StandPullReachFacts tank = Melee(0.0f, 31.2f, 0.0f, 0.0f, 15.6f, 0.0f, 1.5f);
+        tank.targetHitsParty = true;
+        CHECK(WalkEntersIdlePack(tank, sleeper));
+        tank.idlePackWalkEnters = true;
+        CHECK(ai::StandPullTankReach(l, tank) == ai::StandPullReach::Hold);
+        tank.reachYd = 5.0f;
+        CHECK(!WalkEntersIdlePack(tank, sleeper)); // the old 5 yd spot misses the waking range
+    }
+
+    // R2 H1: a tank target near an idle pack whose own walk is clear gets the hit-spot point move, not the free chase; already
+    // at that spot (or inside its 1.5 yd walk spacing) he holds, so a running chase ends even inside melee range.
+    {
+        ai::StandPullLeash l = Leash();
+        ai::StandPullReachFacts tank = Melee(0.0f, 0.0f, 0.0f, 0.0f, 4.0f, 0.0f, 1.5f);
+        tank.targetHitsParty = true;
+        tank.targetNearIdlePack = true;
+        tank.idlePackWalkEnters = false;
+        CHECK(ai::StandPullTankReach(l, tank, wx, wy, wz) == ai::StandPullReach::EdgeMove);
+        CHECK(std::fabs(wx) < 0.01f && std::fabs(wy - 2.5f) < 0.01f && std::fabs(wz) < 0.01f);
+        tank.ty = 1.0f; // already at the hit spot: hold and end the chase
+        CHECK(ai::StandPullTankReach(l, tank, wx, wy, wz) == ai::StandPullReach::Hold);
+        tank.ty = 4.0f;
+        tank.idlePackWalkEnters = true; // the walk itself enters the pack
+        CHECK(ai::StandPullTankReach(l, tank, wx, wy, wz) == ai::StandPullReach::Hold);
+        tank.idlePackWalkEnters = false;
+        tank.targetNearIdlePack = false;
+        CHECK(ai::StandPullTankReach(l, tank, wx, wy, wz) == ai::StandPullReach::Free);
+    }
+
+    // R2 M1: a hold that comes only from the route (the target itself clear of the pack) reports the same stall as the
+    // target-spot hold, at the same time (the give-up's clock spent, the tank out of reach).
+    {
+        ai::StandPullLeash l = Leash();
+        l.giveUpMs = ai::kStandPullTankGiveUpMs;
+        l.tankReleased = true;
+        ai::StandPullReachFacts r = Melee(0.0f, 0.0f, 0.0f, 30.0f, 0.0f, 0.0f, 5.0f);
+        r.tankFighting = true;
+        r.targetNearIdlePack = false;
+        r.idlePackWalkEnters = true;
+        float yd = 0.0f;
+        CHECK(ai::StandPullHoldStallsPull(l, r, yd));
+        CHECK(std::fabs(yd - 30.0f) < 0.1f);
+        l.giveUpMs = ai::kStandPullTankGiveUpMs - 1;
+        CHECK(!ai::StandPullHoldStallsPull(l, r, yd));
+        l.giveUpMs = ai::kStandPullTankGiveUpMs;
+        r.idlePackWalkEnters = false;
+        r.targetNearIdlePack = true;
+        CHECK(ai::StandPullHoldStallsPull(l, r, yd));
+        r.targetNearIdlePack = false;
+        CHECK(!ai::StandPullHoldStallsPull(l, r, yd));
+    }
+
+    // R2 M2: the melee hit-spot point move respects the leash edge: a target 22 yd out not hitting the party gets the edge
+    // point (10 yd edge, 1 yd margin: x=9) past the come time and Hold before it, never the hit spot past the edge. A defence
+    // target unreachable from the edge still gets the hit-spot point move (the old Free reaches it).
+    {
+        ai::StandPullLeash l = Leash();
+        l.fightMs = 0;
+        ai::StandPullReachFacts r = Melee(0.0f, 0.0f, 0.0f, 22.0f, 0.0f, 0.0f, 5.0f);
+        r.targetHitsParty = false;
+        r.targetNearIdlePack = true;
+        r.idlePackWalkEnters = false;
+        CHECK(ai::StandPullLeashReach(l, r, wx, wy, wz) == ai::StandPullReach::Hold);
+        l.fightMs = ai::kStandPullComeMs;
+        CHECK(ai::StandPullLeashReach(l, r, wx, wy, wz) == ai::StandPullReach::EdgeMove);
+        CHECK(std::fabs(wx - (ai::kStandPullChaseYd - ai::kStandPullEdgeMarginYd)) < 0.01f && std::fabs(wy) < 0.01f);
+        r.targetHitsParty = true; // the defence is unreachable from the edge: reached wherever it is (old Free)
+        CHECK(ai::StandPullLeashReach(l, r, wx, wy, wz) == ai::StandPullReach::EdgeMove);
+        CHECK(std::fabs(wx - 17.0f) < 0.01f && std::fabs(wy) < 0.01f);
+    }
     return 0;
 }
