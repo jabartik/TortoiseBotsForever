@@ -158,7 +158,7 @@ full run on core 0.1.44 passed all 197 steps with the default settings.
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | `290` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
-| `TortoiseBots.Run.StandPullShotLosAhead` | `1` | Set in this proof: a stand pull of a walker shoots only when sight holds a moment ahead. The full run on core 0.1.44 passed with the default `0`, so there is nothing to set. |
+| `TortoiseBots.Run.StandPullShotLosAhead` | `0` | The shipped default; the proof ran with `1`, but the full run on core 0.1.44 passed with `0`, so there is nothing to set. |
 
 The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.
