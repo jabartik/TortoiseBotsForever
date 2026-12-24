@@ -9207,6 +9207,23 @@ inline bool PartyAllDeadNow(const Facts& f)
     return AllBotsDeadNow(f) && !LivingPlayer(f);
 }
 
+// While a Spirit of Redemption stands, no revive, return or regroup step begins: she is dead for the counts already, but her body
+// falls only when the spirit ends, and a party raised and sent on before that leaves it behind for a second regroup. Her death's
+// time is the blow (Run::diedAtMs); after kSpiritWaitMs she is taken as dead and the steps go on.
+constexpr std::uint32_t kSpiritWaitMs = 20000;
+
+inline bool SpiritStillUp(const Run& r, const Facts& f)
+{
+    for (const MemberFact& m : f.members)
+        if (m.spirit)
+        {
+            auto const died = r.diedAtMs.find(m.name);
+            if (died == r.diedAtMs.end() || r.runMs - died->second < kSpiritWaitMs)
+                return true;
+        }
+    return false;
+}
+
 // The run clock a bot was last seen dead (every tick): a bot that died and came back after its last summon is
 // a new case for a direct step's summon (DirectSummonAllowed). A corpse or a released ghost is also kept for its
 // dead-to-alive turn (Run::deadCorpse, #909): an absent member is no death, it only left the world for a moment.
@@ -56020,7 +56037,7 @@ inline bool WipeStuckBringSafe(const Run& r, const Facts& f, const MemberFact& m
 inline void NearWipeSurvivorBring(Run& r, const Facts& f)
 {
     if (!r.regroup || !WipeReturnDecided(r) || r.state != State::Running || !f.players.empty() || f.raid.on ||
-        !f.reviveRouteReturn || !f.leadAlive)
+        !f.reviveRouteReturn || !f.leadAlive || SpiritStillUp(r, f))
         return;
     bool const rosterSafe = WipeStuckBringRosterSafe(r, f);
     for (const MemberFact& m : f.members)
@@ -59773,6 +59790,11 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         StragglersInFight(f).empty(); // a member still fighting is waited for
     if (r.regroup && !runBackWait && (!f.anyInCombat || graveyardReturn))
     {
+        if (SpiritStillUp(r, f))
+        {
+            r.note = "regroup: a Spirit of Redemption still stands: the revive and the way back wait for it to end";
+            return order; // the wipe is counted and its return owed; the regroup's clocks start when she is down
+        }
         r.regroupMs += dt;
         // Issue #828: a full party's wipe returns by one rescue teleport from the entrance (WipeReturnRescue), so the
         // bots must be up and gathered within kWipeReturnStartMs of the last member being up, not after the old 4-5 min
