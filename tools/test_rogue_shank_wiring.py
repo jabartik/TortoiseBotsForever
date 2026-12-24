@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Wiring and priority checks for Rogue Shank (TortoiseBots.Run.RogueShank, off by default).
+"""Wiring and priority checks for Rogue Shank (TortoiseBots.Run.RogueShank, on by default).
 
 The condition rules are tested in C++ (tools/test_rogue_shank_policy.cpp). This file pins:
-  * the reloadable key: read on every trigger check with default false, shipped at 0, documented;
+  * the reloadable key: read on every trigger check with default true, shipped at 1, documented;
   * the trigger's inputs (live target, combat, stealth, off-hand weapon, energy, spell ready);
   * the action and trigger registration and the three spec rotation rows;
   * the priority: Shank goes ahead of the finishers/Slice and Dice/builders and behind the
@@ -76,14 +76,14 @@ class KeyAndWiring(unittest.TestCase):
         self.trigger = read(ROGUE / "RogueTriggers.cpp")
         self.context = read(ROGUE / "RogueAiObjectContext.cpp")
 
-    def test_key_read_on_use_with_default_false(self):
-        self.assertIn('sConfigMgr->GetBoolDefault("%s", false)' % KEY, self.trigger)
+    def test_key_read_on_use_with_default_true(self):
+        self.assertIn('sConfigMgr->GetBoolDefault("%s", true)' % KEY, self.trigger)
 
-    def test_shipped_conf_default_is_zero(self):
-        self.assertRegex(read(CONF), rf"(?m)^{re.escape(KEY)} = 0$")
+    def test_shipped_conf_default_is_one(self):
+        self.assertRegex(read(CONF), rf"(?m)^{re.escape(KEY)} = 1$")
 
     def test_docs_rows_present(self):
-        self.assertIn(f"| `{KEY}` | `0` |", read(DOC))
+        self.assertIn(f"| `{KEY}` | `1` |", read(DOC))
         self.assertIn(KEY, read(CLASS_DOC))
 
     def test_trigger_and_action_registered(self):
