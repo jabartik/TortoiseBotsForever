@@ -69,6 +69,8 @@ void RebuildQuestEligibility();
 void ClearQuestEligibility();
 
 // ---- engine hooks (only built, and only called, with TORTOISEBOTS_SLICE1) ----
+// A free bot taking a master drops free movement but keeps explicit orders.
+void RebuildBoundKit(PlayerbotAI* ai);
 // Called by engine::Tick (TbEngineBrain.cpp) right before the bot's UpdateAI: runs the bot's queued orders through the legacy actions.
 void BeforeEngineTick(Player* bot, PlayerbotAI* ai);
 // TbHostOwnership.cpp BotCommands::IsInCommandedGroup: true for a bot that `.tb master` bound to a commander outside its group.

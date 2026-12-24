@@ -1195,7 +1195,13 @@ void BindMaster(Brain* brain, Player* master)
     brain->ai->Reset(true);
     if (!brain->ai->IsJumping())     // a flight in the air is not cut by a rebind: it lands where it was thrown
         brain->ai->StopMoving();
-    ReapplyStrategies(brain, false);
+    if (master)
+    {
+        TortoiseBots::h3::RebuildBoundKit(brain->ai);
+        tbhost::worldpvp::ApplyGrantedRole(brain->bot);
+    }
+    else
+        ReapplyStrategies(brain, false);
 }
 
 void FollowMaster(Player* bot, Player* master)
