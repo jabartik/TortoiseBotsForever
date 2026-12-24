@@ -5701,7 +5701,6 @@ struct Run
     {
         std::size_t idx = 0;          // the plan step whose point a summon fallback walks now (unused by the lead walk)
         std::uint32_t ms = 0;         // the run's clock of the last progress toward the point or the lead bot
-        std::uint32_t holdMs = 0;     // total time an entrance fight held the walk and reset ms (kRouteReturnEntranceHoldCapMs)
         std::uint32_t sentMs = 0;     // ... of the last `walk` sent
         float bestYd = 0.0f;          // the closest the member came to it
         bool fromSummon = false;      // true when fallback from a summon walk refused beyond ReactDistance
@@ -5720,6 +5719,7 @@ struct Run
         std::uint32_t enemyMaxHp = 0;
         std::uint32_t enemyMs = 0;    // ... the run's clock when that enemy was first read (its health watch)
         std::uint32_t memberHpStart = 0;
+        std::uint32_t holdMs = 0;     // total time an entrance fight held the walk and reset ms (kRouteReturnEntranceHoldCapMs)
     };
     std::map<std::string, RouteReturn> routeReturn;
     // Members that were walking to the lead bot when the run paused: revalidated on resume even if they
