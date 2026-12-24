@@ -41,6 +41,19 @@ class RunMark(unittest.TestCase):
         hook = hook[hook.index("void OnPacketReceive("):]
         self.assertIn("TortoiseBots::bossplan::OnRaidTargetPacket(session, packet);", hook[:hook.index("\n    }\n")])
 
+    def test_the_run_neither_moves_nor_takes_off_a_players_skull(self):
+        fight = text("forever/src/host/TbHostBossPlanFight.cpp")
+        packet = fight[fight.index("void OnRaidTargetPacket("):fight.index("void BeforeTick(")]
+        self.assertIn("NotePlayerSkull(g_playerSkulls[", packet)
+        orders = text("forever/src/host/TbOrders.cpp")
+        focus = orders[orders.index('if (o.verb == "focus")'):]
+        self.assertLess(focus.index("o.fromRun ? bossplan::PlayerSkull(group)"), focus.index("SetTargetIcon("))
+        run = text("forever/src/host/run/TbRun.cpp")
+        drop = run[run.index("void DropFocusMark("):]
+        self.assertIn("bossplan::PlayerSkull(group) != unit", drop[:drop.index("\n}\n")])
+        facts = text("forever/src/host/run/TbRunFacts.cpp")
+        self.assertIn("lo.playerSkull = his.IsEmpty() ? 0 : c.H(his);", facts)
+
 
 if __name__ == "__main__":
     unittest.main()

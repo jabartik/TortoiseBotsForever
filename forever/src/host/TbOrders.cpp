@@ -2496,6 +2496,12 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
         Group* group = bot->GetGroup();
         if (!group)
             return "fail:no-party";
+        // A player's own skull on a living unit is his until he takes it off or the unit dies: a focus the run gives by
+        // itself for another unit (an escort's attacker, a pick while his unit is not in the fight yet) leaves the skull there
+        // and this bot as it is.
+        if (ObjectGuid const his = o.fromRun ? bossplan::PlayerSkull(group) : ObjectGuid::Empty; !his.IsEmpty() && his != o.unit)
+            if (Unit const* marked = ObjectAccessor::GetUnit(*bot, his); marked && marked->IsAlive())
+                return "ok";
         // I13: a focus is an explicit order too: it takes the mob off the commander's ignore list before the mark goes on.
         TortoiseBots::i13::NoteExplicitTarget(bot, o.unit);
         bossplan::NoteMark(group, o.unit, o.fromRun);

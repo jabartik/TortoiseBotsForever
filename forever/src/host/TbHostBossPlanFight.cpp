@@ -295,6 +295,7 @@ struct RunMarks
 };
 std::mutex g_markLock;
 std::unordered_map<uint64, RunMarks> g_runMarks;    // by group
+std::unordered_map<uint64, ObjectGuid> g_playerSkulls;   // by group: where a real player put the skull himself
 
 // ---- the tank's spot ----
 
@@ -574,6 +575,17 @@ bool IsRunMark(Group* group, ObjectGuid unit)
     return IsRunMarked(marks->second.units, unit, [group](ObjectGuid const& marked) { return WearsIcon(group, marked); });
 }
 
+ObjectGuid PlayerSkull(Group* group)
+{
+    if (!group)
+        return ObjectGuid::Empty;
+    std::lock_guard<std::mutex> lock(g_markLock);
+    auto const his = g_playerSkulls.find(guid::Key(group->GetGUID()));
+    if (his == g_playerSkulls.end() || group->GetTargetIcon(7) != his->second)
+        return ObjectGuid::Empty;
+    return his->second;
+}
+
 void OnRaidTargetPacket(WorldSession* session, WorldPacket const& packet)
 {
     if (!session || session->IsBot() || packet.GetOpcode() != CMSG_UPDATE_RAID_TARGET)
@@ -595,6 +607,7 @@ void OnRaidTargetPacket(WorldSession* session, WorldPacket const& packet)
         if (!group || (group->isRaidGroup() && !group->IsLeader(player->GetGUID()) && !group->IsAssistant(player->GetGUID())))
             return;
         std::lock_guard<std::mutex> lock(g_markLock);
+        NotePlayerSkull(g_playerSkulls[guid::Key(group->GetGUID())], int(update.Symbol), update.Target);
         auto const marks = g_runMarks.find(guid::Key(group->GetGUID()));
         if (marks != g_runMarks.end())
             ForgetMarksSetByPlayer(marks->second.units, update.Target, group->GetTargetIcon(uint8(update.Symbol)));

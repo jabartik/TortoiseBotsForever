@@ -29825,6 +29825,68 @@ static void TestPreviousRunSkullIsNotThePlayers()
     CHECK(r.focusGuid == 1 && r.focusIconGuid == 2); // the player's mark: the run's own record stays where it was
 }
 
+// A raid icon a player sets is his, also on a unit the run marked a moment ago. Measured 2026-12-24 (Lower Blackrock
+// Spire): the run's pick A (9097), the player's skull to B, then back to A about 6 s later, inside
+// kFocusRefusedIgnoreMs of the run's mark. The run read A as its own mark, held B, and the damage dealers stayed on B.
+static void TestPlayerSkullBackOnTheRunsOwnTargetIsFollowed()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {9097, 9258})};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.units = {Unit(1, 9097, 6), Unit(2, 9258, 8)};
+    CHECK(Tick(r, f) == "pullback 1");
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.raidIconsRead = true;
+    f.engagedUnits = {Engaged(Unit(1, 9097, 6)), Engaged(Unit(2, 9258, 8))};
+    // The run's own pick, the nearest, and the order's skull on it.
+    CHECK(Tick(r, f) == "focus 1");
+    f.raidIcons[kFocusIcon] = 1;
+    // The player moves the skull to B.
+    f.raidIcons[kFocusIcon] = 2;
+    f.playerSkull = 2;
+    CHECK(Tick(r, f) == "focus 2");
+    for (int i = 0; i < 5; ++i)
+        CHECK(Tick(r, f).empty());
+    // ... and back to A, B still alive.
+    f.raidIcons[kFocusIcon] = 1;
+    f.playerSkull = 1;
+    CHECK(Tick(r, f) == "focus 1");
+    CHECK(r.focusGuid == 1);
+    CHECK(r.focusIconGuid == 0); // his skull, not the run's: never moved or cleared
+    CHECK(Tick(r, f).empty());
+}
+
+// His skull on the very unit the run's skull is on makes it his: the run's own pick never moves it, and the run does
+// not take it off. Once he takes it off, the run picks again.
+static void TestPlayerSkullOnTheRunsMarkedUnitStays()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {9097, 9258})};
+    Run r = Start(&plan);
+    Facts f = Party(0);
+    f.units = {Unit(1, 9097, 6), Unit(2, 9258, 8)};
+    CHECK(Tick(r, f) == "pullback 1");
+    f.anyInCombat = true;
+    f.engagedRead = true;
+    f.raidIconsRead = true;
+    f.engagedUnits = {Engaged(Unit(1, 9097, 6)), Engaged(Unit(2, 9258, 8))};
+    CHECK(Tick(r, f) == "focus 1");
+    f.raidIcons[kFocusIcon] = 1;
+    f.playerSkull = 1; // the player sets the skull there himself
+    // A unit of a better class would take the run's focus: not off his skull.
+    f.engagedUnits[1].caster = true;
+    CHECK(Tick(r, f).empty());
+    CHECK(r.focusGuid == 1);
+    CHECK(r.focusIconGuid == 0 && r.focusIconClear == 0);
+    // He takes it off: the run's own pick resumes.
+    f.raidIcons[kFocusIcon] = 0;
+    f.playerSkull = 0;
+    CHECK(Tick(r, f) == "focus 2");
+    CHECK(r.focusGuid == 2 && r.focusIconGuid == 2);
+}
+
 // The plan's own kill_first unit still wins over the pack's fallback: the fallback fills a gap, it never outranks the
 // list the plan names.
 static void TestPackFocusNeverOutranksThePlan()
@@ -124484,6 +124546,8 @@ int main()
     TestRunSkullsAgainAfterItsOwnTargetDied();
     TestRunsMarkOnAUnitThatLeftIsNotThePlayers();
     TestPreviousRunSkullIsNotThePlayers();
+    TestPlayerSkullBackOnTheRunsOwnTargetIsFollowed();
+    TestPlayerSkullOnTheRunsMarkedUnitStays();
     TestPackFocusNeverOutranksThePlan();
     TestPassiveKillFirstKeepsTheSkull();
     TestCrowdControlMustLand();

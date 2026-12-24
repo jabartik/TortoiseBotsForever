@@ -23,6 +23,7 @@ put("checkpointRoster", F, "ReadParty captures original group slot GUIDs before 
 put("players", F, "slots of the lead's group that are not host bots (Group.h:341, ObjectAccessor::FindPlayer)")
 put("raid", F, "a raid run only (Rec::raid and the group still a raid): RollUpRaid sets raid.on, the tank/healer totals, the raid rest floor and the near-wipe stop; every other raid sub-rule is forced off")
 put("raidIcons raidIconsRead", F, "Group::GetTargetIcon Group.h:365, each mark a guid handle")
+put("playerSkull", F, "bossplan::PlayerSkull: the skull a real player set himself (CMSG_UPDATE_RAID_TARGET), while it is still there")
 put("bossDeadNearSpot bossDeadNearLead bossCorpseGuid bossCorpseX bossCorpseY bossCorpseZ", F, "grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive")
 put("bossOwnDead bossOwnDeadEntry", F, "spawn id of the S5 unit row (role boss) -> Map::GetCreatureBySpawnId Map.h:456; not loaded: Map::GetCreatureRespawnTime Map.h:554 in the future = dead. No unit row matched: not known (false)")
 put("bossGateStacks bossGateMax bossGateSpell bossGateHoldS bossGatePriests", X, "no pull gate: ai_boss_tactic has no row for map 389 and boss tactics are not ported (stacks -1, rest 0/empty)")
