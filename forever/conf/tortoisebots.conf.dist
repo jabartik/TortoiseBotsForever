@@ -1340,6 +1340,18 @@ TortoiseBots.Run.MemberFloorRescue = 0
 TortoiseBots.Run.HoldClearOfIdle = 0
 
 #
+#    TortoiseBots.Run.IdlePackFloor
+#        Description: With 1, the stand-pull idle-pack guards only count the part of a walk inside the height gap across
+#                     which the core lets a non-flying creature wake (3 yd + its combat distance + both combat reaches +
+#                     the 1.5 yd route margin), instead of the plain 3D distance: a pack on another floor no longer holds
+#                     the party. Creatures that can fly keep the plain 3D distance. 0 keeps today's behaviour. Read on use,
+#                     so .reload config applies it.
+#        Default:     0
+#
+
+TortoiseBots.Run.IdlePackFloor = 0
+
+#
 #    TortoiseBots.Run.CorruptAbort
 #        Description: The run leader checks its run record's three death containers (a bounded walk, no allocation) at fixed points of
 #                     a run: the start, the start of each second's tick, just before the policy decides, the end of the tick, and around

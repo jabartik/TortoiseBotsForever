@@ -123,6 +123,24 @@ static float StandPullIdlePackRadius(PlayerbotAI* ai, Player* bot, ObjectGuid co
         bot->GetCombatReach());
 }
 
+// TortoiseBots.Run.IdlePackFloor: 0 off (the plain 3D distance), else the height gap across which the core's CanStartAttack
+// lets this non-flying creature wake (CREATURE_Z_ATTACK_RANGE + its combat distance + both combat reaches) plus the route margin.
+// A flyer has no floor: 0 (any height).
+static float StandPullIdlePackFloorYd(Player* bot, Unit* unit)
+{
+    static std::atomic<bool> quiet{false};
+    bool const quietRead = quiet.exchange(true, std::memory_order_relaxed);
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.IdlePackFloor", false, quietRead))
+        return 0.0f;
+    if (!bot || !unit || !unit->IsInWorld())
+        return 0.0f;
+    Creature* const creature = unit->ToCreature();
+    if (!creature || creature->CanFly())
+        return 0.0f;
+    return CREATURE_Z_ATTACK_RANGE + creature->m_CombatDistance + creature->GetCombatReach() + bot->GetCombatReach() +
+        ai::kStandPullIdlePackRouteMarginYd;
+}
+
 // Whether `target` stands inside an idle unit's waking range plus the member's reach (StandPullTargetNearIdlePack): a walk
 // toward it wakes the pack beside it. The read is the support walk's own (possible targets no los), every idle unit of it but the
 // target itself, asked one by one until one covers it: no fixed number of units is read (the dangerous one need not come first).
@@ -144,7 +162,8 @@ bool StandPullTargetNearIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
         Unit* const unit = ai->GetUnit(guid);
         if (!unit)
             continue;
-        ai::StandPullIdlePack const pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()};
+        ai::StandPullIdlePack pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()};
+        pack.floorYd = StandPullIdlePackFloorYd(bot, unit);
         if (ai::StandPullTargetNearIdlePack(tx, ty, tz, &pack, 1, reachYd))
         {
             if (packGuid)
@@ -180,7 +199,9 @@ bool StandPullWalkEntersIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
         Unit* const unit = ai->GetUnit(guid);
         if (!unit || !unit->IsInWorld())
             continue;
-        packs.push_back(ai::StandPullIdlePack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()});
+        ai::StandPullIdlePack pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()};
+        pack.floorYd = StandPullIdlePackFloorYd(bot, unit);
+        packs.push_back(pack);
         guids.push_back(guid);
     }
     if (packs.empty())
@@ -230,11 +251,13 @@ bool StandPullWalkEntersIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
 // (StandPullHoldStallsPull) is reported to the run, which pauses: the party is shot at from past an idle pack and nothing will
 // move it by itself.
 ai::StandPullReach StandPullTankHeld(PlayerbotAI* ai, Player* bot, Unit* target, ai::StandPullLeash const& leash,
-    ai::StandPullReachFacts& facts, float& wx, float& wy, float& wz)
+    ai::StandPullReachFacts& facts, float& wx, float& wy, float& wz, ObjectGuid* routePack = nullptr)
 {
     wx = 0.0f;
     wy = 0.0f;
     wz = 0.0f;
+    if (routePack)
+        *routePack = ObjectGuid();
     facts.tx = target->GetPositionX();
     facts.ty = target->GetPositionY();
     facts.tz = target->GetPositionZ();
@@ -261,6 +284,8 @@ ai::StandPullReach StandPullTankHeld(PlayerbotAI* ai, Player* bot, Unit* target,
         facts.targetNearIdlePack = StandPullTargetNearIdlePackRead(ai, bot, target, meleeRange, &blocker);
         facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, sPlayerbotAIConfig.meleeDistance, nullptr,
             &routeBlocker);
+        if (routePack)
+            *routePack = facts.idlePackWalkEnters ? routeBlocker : ObjectGuid();
         if (facts.idlePackWalkEnters || !facts.targetNearIdlePack)
             blocker = routeBlocker; // a route hold names the unit the walk enters
     }
@@ -535,23 +560,57 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
     // reaches keep the leash; only this order's unit is exempt, and only while it is the ordered one.
     if (StandPullPlayerOrdered(ai, target))
         return 0;
+    StandPullReachFacts facts;
+    LastMovement& lastMovement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    auto const noteHeld = [&](ObjectGuid const& packGuid)
+    {
+        lastMovement.heldReason = facts.idlePackWalkEnters ? MOVE_FAIL_HELD_IDLE_PACK : MOVE_FAIL_HELD_STAND;
+        lastMovement.heldEntry = 0;
+        if (facts.idlePackWalkEnters && !packGuid.IsEmpty())
+        {
+            Unit* const pack = ai->GetUnit(packGuid);
+            if (pack)
+                lastMovement.heldEntry = pack->GetEntry();
+        }
+    };
     bool const tank = PlayerbotAI::IsTank(bot, true);
+    ObjectGuid packGuid;
     // gnome-full-1517: the tank's step-long outer bound sits before the leash read: in the evidence the leash was gone, and this must hold then.
     if (tank && StandChaseVetoHeld(bot, target))
+    {
+        noteHeld(ObjectGuid());
         return 1;
+    }
     StandPullLeash leash;
-    StandPullReachFacts facts;
     uint64_t tankTarget = 0;
-    if (!TortoiseBots::run::StandLeashOfMember(bot, leash, facts.tankFighting, tankTarget))
-        return (tank && HoldTankHeld(bot, target)) ? 1 : 0; // fu-holdleash: a sweeping hold's leash, no stand pull to read
+    if (!TortoiseBots::run::StandLeashOfMember(bot, leash, facts.tankFighting, tankTarget)) // fu-holdleash: a sweeping hold's leash, no stand pull to read
+    {
+        if (tank && HoldTankHeld(bot, target))
+        {
+            noteHeld(ObjectGuid());
+            return 1;
+        }
+        return 0;
+    }
     leash.on = true;
     if (tank)
     {
-        ai::StandPullReach const tankVerdict = StandPullTankHeld(ai, bot, target, leash, facts, wx, wy, wz);
+        ObjectGuid tankPack;
+        ai::StandPullReach const tankVerdict = StandPullTankHeld(ai, bot, target, leash, facts, wx, wy, wz, &tankPack);
         if (tankVerdict == ai::StandPullReach::Free)
-            return HoldTankHeld(bot, target) ? 1 : 0;
+        {
+            if (HoldTankHeld(bot, target))
+            {
+                noteHeld(ObjectGuid());
+                return 1;
+            }
+            return 0;
+        }
         if (tankVerdict == ai::StandPullReach::Hold)
+        {
+            noteHeld(tankPack);
             return 1;
+        }
         // EdgeMove: the hit-spot point move shares the members' throttle and safety checks below.
     }
     else
@@ -568,7 +627,7 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
     // its hit spot is asked, whole and with a margin, not the target's spot. During a give-up release the same fact keeps the
     // member with a tank the pack still holds.
     if (facts.melee)
-        facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack);
+        facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack, &packGuid);
     facts.reachYd = reachYd;
     facts.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(target->GetGUID());
     Unit* const victim = target->GetVictim();
@@ -611,7 +670,10 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
         mm.MoveIdle();
     }
     if (verdict == StandPullReach::Hold)
+    {
+        noteHeld(packGuid);
         return 1;
+    }
     }
     // A point move (to the edge toward the target, or back to it): one per member per kStandPullWalkBackMs (the map's
     // own thread owns its bots: one table per thread), held in between.
@@ -620,14 +682,20 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
     uint64 const key = TortoiseBots::guid::Key(bot->GetGUID());
     auto const last = lastMove.find(key);
     if (last != lastMove.end() && now - last->second < kStandPullWalkBackMs)
+    {
+        noteHeld(packGuid);
         return 1;
+    }
     if (lastMove.size() > 4096)
         lastMove.clear();
     lastMove[key] = now;
     // The walk goes into a live mine's ring (#1080): the member stays where it is for this window, no walk into the blast.
     // A healer stays too where the walk would take him out of sight of a friend he has to heal (HealSightWalkPolicy.h).
     if (StandPullWalkEntersMineRing(bot, wx, wy, wz) || HealSightBlindSpot(ai, bot, wx, wy, wz))
+    {
+        noteHeld(packGuid);
         return 1;
+    }
     return 2;
 }
 
@@ -958,8 +1026,9 @@ void StandLeashScanIdlePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosi
         if (points.size() < 2)
             continue;
         Unit* const unit = ai->GetUnit(guid);
-        if (ai::StandPullSupportWalkPassesIdlePack(points.data(), points.size(),
-                ai::StandPullIdlePack{unit->GetPositionX(), unit->GetPositionY(), radius + slackYd, unit->GetPositionZ()}))
+        ai::StandPullIdlePack pack{unit->GetPositionX(), unit->GetPositionY(), radius + slackYd, unit->GetPositionZ()};
+        pack.floorYd = StandPullIdlePackFloorYd(bot, unit);
+        if (ai::StandPullSupportWalkPassesIdlePack(points.data(), points.size(), pack))
         {
             crosses = true;
             return;
