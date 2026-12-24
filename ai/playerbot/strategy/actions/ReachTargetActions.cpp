@@ -273,7 +273,10 @@ ai::HealSightFacts ai::HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* targ
     f.healer = PlayerbotAI::IsHeal(bot, true);
     f.friendNeeds = !target->IsAlive() || target->GetHealthPct() < sPlayerbotAIConfig.almostFullHealth;
     f.inRange = bot->GetDistance(target) <= range;
-    if (!f.inRun || !f.healer || !f.friendNeeds || !f.inRange)
+    if (!f.inRun || !f.healer)
+        return f;
+    f.sightPull = TortoiseBots::run::SightPullOfMember(bot);
+    if (!f.sightPull && (!f.friendNeeds || !f.inRange))
         return f;
     f.inSight = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
     f.pullNotArrived = HealSightPullNotArrived(bot);

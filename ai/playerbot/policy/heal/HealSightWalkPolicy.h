@@ -28,7 +28,22 @@ namespace ai
         bool inRange = false;         // within the spell's range
         bool inSight = false;
         bool pullNotArrived = false;  // the run holds him for a pull the enemy has not reached yet
+        bool sightPull = false;       // the run moves or holds the party out of the shooters' view
     };
+
+    // A sight pull keeps the healer behind the corner: no walk of any kind to a friend he does not see.
+    inline bool HealSightHeldByPull(HealSightFacts const& f)
+    {
+        return f.keyOn && f.inRun && f.healer && f.sightPull && !f.inSight;
+    }
+
+    constexpr std::uint32_t kHealSightRefusedMs = 10000;
+
+    // A friend whose walk was refused does not go before the members in view until he is seen or this time is over.
+    inline bool HealSightStillRefused(bool refused, std::uint32_t sinceMs, bool seen)
+    {
+        return refused && !seen && sinceMs < kHealSightRefusedMs;
+    }
 
     inline bool HealSightWalkWanted(HealSightFacts const& f)
     {
@@ -45,8 +60,10 @@ namespace ai
     // cap: instant heals go on), or (not this case) the reach's other walks. A wanted walk never falls back to those.
     enum class HealSightStep : std::uint8_t { Other, Walk, Hold };
 
-    inline HealSightStep HealSightStepFor(bool wanted, bool walking)
+    inline HealSightStep HealSightStepFor(bool held, bool wanted, bool walking)
     {
+        if (held)
+            return HealSightStep::Hold;
         if (!wanted)
             return HealSightStep::Other;
         return walking ? HealSightStep::Walk : HealSightStep::Hold;

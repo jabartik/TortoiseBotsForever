@@ -62,9 +62,16 @@ static void TestWanted()
 // A refused spot (a door, a ledge, a cloud, too far): he holds, he never takes the old walk.
 static void TestStep()
 {
-    CHECK(ai::HealSightStepFor(false, false) == ai::HealSightStep::Other);
-    CHECK(ai::HealSightStepFor(true, true) == ai::HealSightStep::Walk);
-    CHECK(ai::HealSightStepFor(true, false) == ai::HealSightStep::Hold);
+    CHECK(ai::HealSightStepFor(false, false, false) == ai::HealSightStep::Other);
+    CHECK(ai::HealSightStepFor(false, true, true) == ai::HealSightStep::Walk);
+    CHECK(ai::HealSightStepFor(false, true, false) == ai::HealSightStep::Hold);
+    // A sight pull: no walk of any kind to a friend he does not see, hurt and in range or not.
+    HealSightFacts f = Stuck(); f.sightPull = true; f.pullNotArrived = true; f.friendNeeds = false; f.inRange = false;
+    CHECK(ai::HealSightHeldByPull(f));
+    CHECK(ai::HealSightStepFor(ai::HealSightHeldByPull(f), ai::HealSightWalkWanted(f), false) == ai::HealSightStep::Hold);
+    f.inSight = true;                  CHECK(!ai::HealSightHeldByPull(f));
+    f = Stuck();                       CHECK(!ai::HealSightHeldByPull(f));
+    f.sightPull = true; f.healer = false; CHECK(!ai::HealSightHeldByPull(f));
 }
 
 // The route is capped: a friend a floor below can be 15 yd off and 120 yd by path.
@@ -102,6 +109,25 @@ static void TestHiddenTank()
     CHECK(picks(40, 80, true) == 1);
     CHECK(picks(30, 60, true) == 1);    // a visible member who is hurt too comes first
     CHECK(picks(30, 80, false) == 1);   // outside a run as before
+
+    // A tank whose walk was refused does not keep the visible ones waiting.
+    ai::HealingCandidate tank{ 1, 30, 100, 0, true, false, false, false };
+    ai::HealingCandidate mate{ 2, 80, 100, 0, false, false, false, true };
+    tank.walkRefused = true;
+    std::vector<ai::HealingCandidate> c = { tank, mate };
+    ai::FilterHealingLineOfSight(c, false, true, true);
+    CHECK(c.size() == 1 && c[0].guid == 2);
+    CHECK(ai::HealSightStillRefused(true, 9999, false));
+    CHECK(!ai::HealSightStillRefused(true, 10000, false)); // 10 s are over
+    CHECK(!ai::HealSightStillRefused(true, 100, true));    // seen again
+    CHECK(!ai::HealSightStillRefused(false, 100, false));
+
+    // A hurt pet in view does not push the hidden tank out.
+    tank.walkRefused = false;
+    ai::HealingCandidate pet{ 3, 50, 100, 0, false, true, false, true };
+    c = { tank, pet };
+    ai::FilterHealingLineOfSight(c, false, true, true);
+    CHECK(c.size() == 2);
 }
 
 static void TestPoint()

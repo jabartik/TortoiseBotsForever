@@ -566,8 +566,16 @@ namespace ai
                 return true;
 
             // On a run a healer out of sight of a hurt friend walks until he sees him, or holds; never the walks below.
-            bool const wanted = HealSightWalkWanted(HealSightFactsOf(ai, bot, target, range));
-            HealSightStep const sight = HealSightStepFor(wanted, wanted && WalkIntoHealSight(target));
+            HealSightFacts const facts = HealSightFactsOf(ai, bot, target, range);
+            bool const wanted = HealSightWalkWanted(facts);
+            HealSightStep const sight =
+                HealSightStepFor(HealSightHeldByPull(facts), wanted, wanted && WalkIntoHealSight(target));
+            if (sight == HealSightStep::Hold)
+            {
+                LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
+                lm.healSightRefused = target->GetGUID();
+                lm.healSightRefusedMs = WorldTimer::getMSTime();
+            }
             if (sight != HealSightStep::Other)
                 return sight == HealSightStep::Walk;
 

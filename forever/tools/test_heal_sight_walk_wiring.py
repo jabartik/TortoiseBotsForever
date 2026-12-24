@@ -26,9 +26,11 @@ class HealSightWalkWiringTest(unittest.TestCase):
 
     def test_reach_asks_the_sight_walk_before_the_fraction_walk(self):
         move = body(REACH_H, "virtual bool MoveIntoRange(Unit* target, float distance)", "\n        }\n")
-        self.assertIn("HealSightWalkWanted(HealSightFactsOf(ai, bot, target, range))", move)
+        self.assertIn("bool const wanted = HealSightWalkWanted(facts);", move)
         # Wanted and no walk launched is a hold: nothing hands the reach back to the old walk (a door, ledge or cloud).
-        self.assertIn("HealSightStepFor(wanted, wanted && WalkIntoHealSight(target))", move)
+        self.assertIn("HealSightStepFor(HealSightHeldByPull(facts), wanted, wanted && WalkIntoHealSight(target))", move)
+        self.assertIn("lm.healSightRefused = target->GetGUID();", move)
+        self.assertIn("candidate.walkRefused = HealSightStillRefused(", VALUE_CPP)
         self.assertIn("if (sight != HealSightStep::Other)\n                return sight == HealSightStep::Walk;", move)
         self.assertLess(move.index("WalkIntoHealSight(target)"), move.index("MoveIntoRangeAlongPath(target, distance)"))
 
