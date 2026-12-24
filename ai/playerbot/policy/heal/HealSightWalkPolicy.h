@@ -29,6 +29,7 @@ namespace ai
         bool inSight = false;
         bool pullNotArrived = false;  // the run holds him for a pull the enemy has not reached yet
         bool sightPull = false;       // the run moves or holds the party out of the shooters' view
+        bool standOrSightPull = false; // a stand pull's leash or a sight pull is on the party
     };
 
     // A sight pull keeps the healer behind the corner: no walk of any kind to a friend he does not see.
@@ -69,6 +70,13 @@ namespace ai
         return walking ? HealSightStep::Walk : HealSightStep::Hold;
     }
 
+    // The reach's ledge step comes after this decision: none for a healer in a stand or sight pull (a drop off a dais lands
+    // him among the shooters), and none where he is to walk into sight or hold.
+    inline bool HealSightNoLedgeStep(HealSightFacts const& f)
+    {
+        return f.keyOn && f.inRun && f.healer && (f.standOrSightPull || HealSightWalkWanted(f));
+    }
+
     // Checked every tick of the walk: in sight with more than the last step left (the friend came into view early).
     inline bool HealSightWalkStops(bool inSight, float leftYd)
     {
@@ -88,24 +96,31 @@ namespace ai
         return drop > kHealSightDropYd && drop * drop > dx * dx + dy * dy;
     }
 
+    constexpr std::size_t kHealSightTries = 3;   // sight spots whose walk is judged, per walk
+    constexpr float kHealSightNextYd = 3.0f;     // of walking between a refused spot and the next one tried
+
     // `path` runs from the healer (front) towards the friend (back). The spot is the first one that sees him, a step
     // further on. stepOk(from, to) refuses a leg (door, ledge, cloud): nothing past it is walked to, and nothing past
-    // kHealSightMaxWalkYd of walking.
-    template <typename SeesFn, typename StepFn>
-    inline RangedApproachChoice SelectHealSightPoint(std::vector<ApproachPoint> const& path, SeesFn sees, StepFn stepOk)
+    // kHealSightMaxWalkYd of walking. clear(spot) judges the whole walk to a spot and its end: refused, the first spot
+    // with sight and then later ones are tried, kHealSightTries in all. None: no walk.
+    template <typename SeesFn, typename StepFn, typename ClearFn>
+    inline RangedApproachChoice SelectHealSightPoint(std::vector<ApproachPoint> const& path, SeesFn sees, StepFn stepOk,
+        ClearFn clear)
     {
-        RangedApproachChoice choice;
-        float past = 0.0f;
+        std::vector<ApproachPoint> seen;   // every spot with sight, in walking order
+        std::vector<float> at;             // the yards walked to each
+        std::size_t stretch = 0;           // how many of them before sight is first lost again
         float walked = 0.0f;
-        for (std::size_t i = 1; i < path.size(); ++i)
+        bool open = true, lost = false;
+        for (std::size_t i = 1; open && i < path.size(); ++i)
         {
             ApproachPoint const& a = path[i - 1];
             ApproachPoint const& b = path[i];
             if (HealSightDrop(a, b))
-                return choice;
+                break;
             int const steps = static_cast<int>(std::sqrt(ApproachDistanceSq(a, b)) / kHealSightSampleYd) + 1;
             ApproachPoint from = a;
-            for (int s = 1; s <= steps; ++s)
+            for (int s = 1; open && s <= steps; ++s)
             {
                 float const t = static_cast<float>(s) / static_cast<float>(steps);
                 ApproachPoint to;
@@ -113,22 +128,53 @@ namespace ai
                 to.y = a.y + (b.y - a.y) * t;
                 to.z = a.z + (b.z - a.z) * t;
                 walked += std::sqrt(ApproachDistanceSq(from, to));
-                if (walked > kHealSightMaxWalkYd || !stepOk(from, to))
-                    return choice;
-                if (sees(to))
+                open = walked <= kHealSightMaxWalkYd && stepOk(from, to);
+                if (open && sees(to))
                 {
-                    if (choice.valid)
-                        past += std::sqrt(ApproachDistanceSq(from, to));
-                    choice.valid = true;
-                    choice.point = to;
-                    if (past >= kHealSightPastYd)
-                        return choice;
+                    seen.push_back(to);
+                    at.push_back(walked);
+                    if (!lost)
+                        stretch = seen.size();
                 }
-                else if (choice.valid)
-                    return choice;
+                else
+                    lost = !seen.empty();
                 from = to;
             }
         }
+
+        RangedApproachChoice choice;
+        if (seen.empty())
+            return choice;
+        std::size_t first = 0;
+        while (first + 1 < stretch && at[first] - at[0] < kHealSightPastYd)
+            ++first;
+        std::size_t tries = 0;
+        auto const takes = [&](std::size_t i)
+        {
+            ++tries;
+            if (!clear(seen[i]))
+                return false;
+            choice.valid = true;
+            choice.point = seen[i];
+            return true;
+        };
+        if (takes(first) || (first > 0 && takes(0)))
+            return choice;
+        float last = at[first];
+        for (std::size_t i = first + 1; i < seen.size() && tries < kHealSightTries; ++i)
+        {
+            if (at[i] - last < kHealSightNextYd)
+                continue;
+            if (takes(i))
+                break;
+            last = at[i];
+        }
         return choice;
+    }
+
+    template <typename SeesFn, typename StepFn>
+    inline RangedApproachChoice SelectHealSightPoint(std::vector<ApproachPoint> const& path, SeesFn sees, StepFn stepOk)
+    {
+        return SelectHealSightPoint(path, sees, stepOk, [](ApproachPoint const&) { return true; });
     }
 }

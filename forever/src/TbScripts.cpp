@@ -97,6 +97,7 @@
 #include "host/TbLootBoost.h"
 #include "host/TbPartyCopy.h"
 #include "host/TbOwnedReturn.h"
+#include "host/TbHostBossPlanFight.h"
 #include "host/gear/TbGearMode.h"
 #include "host/TbBossPlanStore.h"
 #include "host/TbCoreHireBrokers.h"
@@ -1237,6 +1238,8 @@ public:
         tbhost::altguild::OnPacket(session, packet);
         // #1283: the role a player picked in LFG (CMSG_PERKS_PROGRAM_REQUEST_REFUND) or with CMSG_SET_ROLE.
         TortoiseBots::lfgroles::OnPacket(session, packet);
+        // A player's own raid icon is never taken for the run's (host/TbHostBossPlanFight.cpp).
+        TortoiseBots::bossplan::OnRaidTargetPacket(session, packet);
 #endif
     }
 };
@@ -2602,6 +2605,7 @@ public:
         ObjectGuid const guid = GuidByName(name);
         if (!RequireOwnedBot(handler, guid))
             return false;
+        TortoiseBots::ownedreturn::Forget(guid);
         if (!BotMgr::Instance().Logout(guid, "command"))
         {
             handler->PSendSysMessage("TortoiseBots: %s is not a logged-in bot.", name.c_str());

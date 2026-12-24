@@ -37526,7 +37526,7 @@ def test_stratholme_live_core0143_rows_1265():
     before group 30 and before the rest of group 39; the blind stand of seq 120 is a plain pull. The migration changes
     nothing on a second run and nothing when any old row it touches differs."""
     problems = []
-    rows, units = final_plan('stratholme_live')
+    rows, units = final_plan('stratholme_live', skip='_full_run_1224')   # the plan before the full-run rows of 12-24
 
     def pulls_of(seq):
         return sorted((int(u['entry']), round(float(u['x']), 1), round(float(u['y']), 1)) for u in units
@@ -37952,6 +37952,7 @@ CORE0143_PLAYED_ROWS = (
     ('2026_12_23_36_tortoisebots_plan_the_drowned_city_pool_swim.sql', 'the_drowned_city', 159, 159, 209),
     ('2026_12_23_37_tortoisebots_plan_alcaz_prison_group3_stand_0144.sql', 'alcaz_prison', 80, 80, 81),
     ('2026_12_23_40_tortoisebots_plan_scarlet_cathedral_stand_pulls.sql', 'scarlet_cathedral', 73, 99, 92),
+    ('2026_12_23_55_tortoisebots_plan_stratholme_live_full_run_1224.sql', 'stratholme_live', 274, 254, 212),
     ('2026_12_23_42_tortoisebots_plan_blackfathom_deeps_core0144.sql', 'blackfathom_deeps', 388, 384, 196),
     ('2026_12_23_39_tortoisebots_plan_razorfen_kraul_way_rows.sql', 'razorfen_kraul', 449, 486, 178),
     ('2026_12_23_52_tortoisebots_plan_zulfarrak_pool_edge.sql', 'zulfarrak', 292, 292, 140),

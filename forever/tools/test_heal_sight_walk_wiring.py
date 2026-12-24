@@ -37,13 +37,28 @@ class HealSightWalkWiringTest(unittest.TestCase):
     def test_the_walk_follows_the_path_and_keeps_its_limits(self):
         fn = body(REACH_H, "bool WalkIntoHealSight(Unit* target)", "\n        }\n")
         self.assertIn("targetPosition.getPathStepFrom(botPosition, bot)", fn)
-        self.assertIn("SelectHealSightPoint(points, sees, stepOk)", fn)
+        self.assertIn("SelectHealSightPoint(points, sees, stepOk, clearOfSleepers)", fn)
         self.assertIn("HealSightDrop(from, to)", fn)                 # no ledge, no hop
         self.assertIn("LINEOFSIGHT_CHECK_GOBJECT", fn)               # no closed door
         self.assertIn("InsideAoeEffect(ring, to.x, to.y, to.z)", fn)  # no cloud
         self.assertIn("IsHazardNearPosition(spot)", fn)
         self.assertIn("LeashSourceScope const sightScope(*this, StandLeashSource::HealSight);", fn)
         self.assertIn("lm.reachWalkSight = true;", fn)
+
+    def test_every_walk_is_judged_against_sleepers_with_or_without_a_leash(self):
+        fn = body(REACH_H, "bool WalkIntoHealSight(Unit* target)", "\n        }\n")
+        self.assertIn("SelectHealSightPoint(points, sees, stepOk, clearOfSleepers)", fn)
+        self.assertIn("launchGuard = [&](std::vector<G3D::Vector3> const& vertices)", fn)   # what is really walked
+        self.assertEqual(fn.count("HealSightWalkWakes("), 2)
+        scan = body(REACH_CPP, "bool ai::HealSightWalkWakes(")
+        self.assertIn("StandLeashScanIdlePacks(ai, bot, &route, anyIdle, crosses);", scan)   # the leash's scan, no other
+        self.assertNotIn("StandLeashFacts", scan)
+
+    def test_the_sight_decision_comes_before_the_ledge_step(self):
+        fn = body(REACH_H, "virtual bool Execute(Event& event) override", "\n        // How a reach action closes")
+        self.assertIn("if (!HealSightNoLedgeStep(HealSightFactsOf(ai, bot, target, range)) && StepDownOffLedge(target))", fn)
+        facts = body(REACH_CPP, "ai::HealSightFacts ai::HealSightFactsOf(")
+        self.assertIn("f.standOrSightPull = f.sightPull || HealSightStandPhase(bot) != ai::StandLeashPhase::Off;", facts)
 
     def test_a_sight_pull_is_a_pull_not_arrived(self):
         fn = body(REACH_CPP, "static bool HealSightPullNotArrived(Player* bot)")

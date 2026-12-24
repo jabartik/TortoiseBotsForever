@@ -5,6 +5,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ## Unreleased
 
 - Dungeon runs: with `TortoiseBots.Run.NoPathStepBack = 1` a lead bot that the server finds no path for from the exact spot he stands on takes one short step and tries the same move once more before the run pauses (default off)
+- Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)
 - Your bots no longer accept duels from strangers: an own alt, a hired or claimed bot takes a duel only from its master, its owner, its group or a GameMaster, and says no to anybody else. Free server bots duel as before (#1265)
 - `.bot version` and the new `.tb version` show the module's version, its commit and the core commit (for example `0.4.1+0123456789`; a build of a release tag shows the release alone), so a fault report can name what runs
@@ -16,7 +17,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A healer low on mana in a fight casts a heal over time or an absorb shield one rank lower when it cannot pay the highest (Renew, Rejuvenation, Power Word: Shield)
 - A training dummy that is being hit is no longer sent home every 10 seconds as stale combat: debuffs and targets stay through the fight, and the dummy bench result line reports `resets=`
 - Dungeons: bots no longer fall through ramps. A walk back to the group now ends on the floor, not a little under it, and a bot knocked back from under a floor is put back on it (`TortoiseBots.Run.ThrownFloorNet`, on by default)
-- Dungeon runs: a healer whose hurt party member is in range but behind a corner walks until he sees him and then heals, instead of stepping back and forth without casting; in a stand pull he may leave the stand for this once the enemies are there, and a hidden tank below 40% goes before members in view who are above 60% (`AiPlayerbot.HealerSightWalk`, on by default)
+- Dungeon runs: a healer whose hurt party member is in range but behind a corner walks until he sees him and then heals, instead of stepping back and forth without casting, but never past enemies nobody has pulled; in a stand pull he may leave the stand for this once the enemies are there, and a hidden tank below 40% goes before members in view who are above 60% (`AiPlayerbot.HealerSightWalk`, on by default)
 - A bot no longer flees back through the poison cloud it has just stepped out of (under `AiPlayerbot.AvoidAoeKeepLanding`, on in five-man dungeon runs, with `TortoiseBots.Run.HazardWalkOutFirm`) (#1265)
 - Dungeon runs: a bot ordered out of a poison cloud it stands in now walks at once; one that still has not moved after 1.5 s stops its cast, meal or feign death and is sent again (`TortoiseBots.Run.HazardWalkOutFirm`, on; a heal on another member nearly dead still finishes; with no spot on its side of a ledge it steps over the line, and it eats nothing inside a cloud) (#1265)
 - Dungeon runs: at a ledge, a bot standing in a cloud tries the other sides when its first step is refused, tries again within seconds instead of five, and a walk it is on is no longer cut short (#1265)
@@ -29,6 +30,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Run start: a tank bot that is not inside the dungeon is named so, with `.bot summon`, instead of a distance of thousands of yards
 - `.bot hire` where chat hiring is off now says what to do: talk to a `<Mercenary Hire>` recruiter and choose there
 - `.bot summon` no longer answers `no-spot` in low places such as a dungeon entrance: the sight check beside you asked for twice your height of headroom
+- Dungeon plans on ForeverCore 0.1.44: Stratholme Live: better pulls in the hall, and the party kills Cannon Master Willey first; one full run passed (#1265)
 - A bot left in the open world while you are on another map (inside a dungeon) now fights back when something attacks it, instead of standing in an endless fight that also blocked `.bot summon`
 - `.bot summon` brings a bot of yours that fights alone far from you, while nobody else of your group is in a fight: ask again a minute after the first refusal, which says so (never out of a boss or player fight)
 - `.bot dungeon <name>` counts a real player by his talents when he has ticked no role, so a holy priest is the healer and a protection warrior the tank (#1265)

@@ -10,6 +10,7 @@
 #include "Phasing/PhasingHandler.h"
 #include "playerbot/PullStartPolicy.h"
 #include "playerbot/PullAggroEstimatePolicy.h"   // AggroWakeRangeYd: an idle pack's waking range on the approach route
+#include "playerbot/policy/combat/BuffWalkPolicy.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/NamedObjectContext.h"
 #include "playerbot/strategy/values/MoveStyleValue.h"
@@ -67,6 +68,10 @@ namespace ai
     // #1265: the idle enemies round a member of a server-led dungeon run, for its formation slot (none anywhere else).
     struct StandPullIdlePack;
     void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
+    // BuffWalkPolicy.h: whether, in a dungeon run, the walk of a buff to `target` is not taken. Defined in ReachTargetActions.cpp.
+    bool BuffWalkRefused(PlayerbotAI* ai, Player* bot, Unit* target);
+    // Whether `unit` is passed over in a buff's pick: its walk was refused within kBuffWalkPassOverMs.
+    bool BuffTargetPassedOver(PlayerbotAI* ai, Unit* unit);
     struct FormationStationSpot;
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
     void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
@@ -80,6 +85,7 @@ namespace ai
     bool StandPullWalkRouteEntersMineRing(Player* bot, std::vector<WorldPosition> const& route);
     // HealSightWalkPolicy.h: the facts of this member's walk into sight of `target`, a friendly unit, within `range`.
     HealSightFacts HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range);
+    bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched);
 
     class ReachTargetAction : public MovementAction, public Qualified
     {
@@ -537,7 +543,8 @@ namespace ai
                 // ends at its feet: the chase stands still and the walk below
                 // shuffles a yard. It steps down off the edge instead, for every
                 // reach (melee, spell, heal, pull); see StepDownOffLedge.
-                if (StepDownOffLedge(target))
+                // A healer's hold or walk into sight is decided first (HealSightWalkPolicy.h), in MoveIntoRange below.
+                if (!HealSightNoLedgeStep(HealSightFactsOf(ai, bot, target, range)) && StepDownOffLedge(target))
                     return true;
 
                 if (inLos && isFriend && (range <= ai->GetRange("follow")))
@@ -957,14 +964,29 @@ namespace ai
                 return !IsHazardNearPosition(spot);
             };
 
-            RangedApproachChoice const choice = SelectHealSightPoint(points, sees, stepOk);
+            // With or without a stand leash, no walk past a sleeper or to a spot by one.
+            auto const clearOfSleepers = [&](ApproachPoint const& point)
+            {
+                return !HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), point.x, point.y, point.z), nullptr);
+            };
+
+            RangedApproachChoice const choice = SelectHealSightPoint(points, sees, stepOk, clearOfSleepers);
             if (!choice.valid)
                 return false;
 
-            // Past the stand pull's edge once the pull is here; the idle-pack guard reads the route as for every walk.
+            // Past the stand pull's edge once the pull is here.
             LeashSourceScope const sightScope(*this, StandLeashSource::HealSight);
             uint32 const splineBefore = bot->movespline->GetId();
-            if (!MoveTo(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z, false, false, false, false, "move_reach"))
+            // The route the core really launches can differ from the one read above: it is judged again before the launch.
+            WorldPosition const spot(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z);
+            launchGuard = [&](std::vector<G3D::Vector3> const& vertices)
+            {
+                return !HealSightWalkWakes(ai, bot, spot, &vertices);
+            };
+            bool const moved = MoveTo(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z, false, false, false, false,
+                "move_reach");
+            launchGuard = nullptr;
+            if (!moved)
                 return false;
             healSightFailMs = 0;
             if (bot->movespline->GetId() != splineBefore)
@@ -1437,18 +1459,26 @@ namespace ai
                         }
 
                         // Force move if not in los
+                        bool walks = true;
                         if (bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
                         {
                             // A ranged reach stands at the stop band inside
                             // the range envelope, not at the rim or the
                             // target: a bot there casts instead of moving.
                             if (range > ATTACK_DISTANCE && !RequiresAttackableTarget())
-                                return !RangedApproachInPosition(bot->GetDistance(target), range, true);
+                                walks = !RangedApproachInPosition(bot->GetDistance(target), range, true);
                             // Check if the bot is already on the range required
-                            return !IsWithinReach(target);
+                            else
+                                walks = !IsWithinReach(target);
                         }
 
-                        return true;
+                        // Every buff's walk passes here (BuffWalkPolicy.h): the reach of the party, tank and greater buffs,
+                        // the totem's and the soulstone's. A player's own order of this walk is carried out.
+                        if (walks && !playerOrder && !qualifier.empty() &&
+                            IsBuffReachTarget(Qualified::getMultiQualifierStr(qualifier, 1, "::")) &&
+                            BuffWalkRefused(ai, bot, target))
+                            return false;
+                        return walks;
                     }
                 }
             }
@@ -1996,6 +2026,9 @@ namespace ai
                     continue;
 
                 if (!member->IsInWorld() || member->GetMapId() != bot->GetMapId())
+                    continue;
+
+                if (BuffTargetPassedOver(ai, member))
                     continue;
 
                 if (!bot->IsWithinDistInMap(member, 100.0f, false))
