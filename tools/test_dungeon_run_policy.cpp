@@ -47810,6 +47810,57 @@ static void TestSpiritOfRedemptionReleaseIsBrought(bool leadFights)
     CHECK(order == (leadFights ? "stay Rqpri" : "bring Rqpri"));
 }
 
+// The same spirit is a death for every rule that counts one, though no tick ever reads the priest dead: her release revives her at
+// the entrance between two ticks.
+static Facts SpiritWipeParty()
+{
+    Facts f = Party(0);
+    f.members = {Mem("Tanky", 0), Mem("Healer", 4), Mem("Mage", 5), Mem("Rogue", 5), Mem("Hunter", 6)};
+    return f;
+}
+
+static void TestSpiritOfRedemptionLastToFallIsAWipe()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 100)};
+    Run r = Start(&p);
+    Facts const up = SpiritWipeParty();
+    (void)Tick(r, up);
+    Facts down = up;
+    down.deadNames = {"Tanky", "Mage", "Rogue", "Hunter"};
+    down.dead = 4;
+    down.alive = 1;
+    down.leadAlive = false;
+    down.members = {Mem("Healer", 4)};
+    down.members[0].spirit = true;
+    (void)Tick(r, down);
+    CHECK(r.wipes == 1);
+    (void)Tick(r, down);
+    (void)Tick(r, up); // all five up again, the priest never read dead
+    CHECK(r.wipes == 1);
+}
+
+static void TestSpiritOfRedemptionDeathsReachTheDeathCap()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 100)};
+    Run r = Start(&p);
+    Facts const up = SpiritWipeParty();
+    Facts spirit = up;
+    spirit.members[1].spirit = true;
+    (void)Tick(r, up);
+    for (int death = 0; death < 2; ++death)
+    {
+        (void)Tick(r, spirit);
+        (void)Tick(r, spirit);
+        (void)Tick(r, up);
+    }
+    CHECK(r.state == State::Running);
+    (void)Tick(r, spirit);
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("a death loop: Healer died 3 times at this step") == 0);
+}
+
 // #909: a member back from the dead within walk reach of the lead bot gets no bring: the ordinary follow takes it.
 static void TestSelfReleasedMemberNearGetsNoBring()
 {
@@ -99259,6 +99310,25 @@ static void TestPullManaGateHoldsThePull()
     }
 }
 
+// A spirit's 15 s start no new pull: the priest is dead already.
+static void TestSpiritOfRedemptionHoldsTheNextPull()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(100, {5761})};
+    Run r = Start(&plan);
+    r.restDue = false;
+    Facts f = ManaParty(100);
+    f.members[1].spirit = true;
+    for (int tick = 0; tick < 5; ++tick)
+    {
+        std::string const order = Tick(r, f);
+        CHECK(order.rfind("pull", 0) != 0);
+    }
+    CHECK(r.note == "pull held: Wcpri is a Spirit of Redemption: no pull until it ends");
+    f.members[1].spirit = false;
+    CHECK(FirstOrder(r, f) == "pullback 7");
+}
+
 // Live 12-23 (player heals, Scarlet Armory): the tank bot pulled on a player priest at 16 % mana. A real player who heals
 // holds the pull on the same line as a bot healer, for DungeonRunPullHealerWaitSec at most; then the pull goes out.
 static PlayerFact ManaPlayer(const char* name, std::uint32_t manaPct, bool healer = true)
@@ -123135,6 +123205,9 @@ int main()
     TestSelfReleasedMemberNearGetsNoBring();
     TestSpiritOfRedemptionReleaseIsBrought(false);
     TestSpiritOfRedemptionReleaseIsBrought(true);
+    TestSpiritOfRedemptionLastToFallIsAWipe();
+    TestSpiritOfRedemptionDeathsReachTheDeathCap();
+    TestSpiritOfRedemptionHoldsTheNextPull();
     TestSelfReleasedMemberWithAPlayerGetsNoBring();
     TestSelfReleasedOutsideTheInstanceIsBrought();
     TestDeathDuringAPauseIsStillNoted();

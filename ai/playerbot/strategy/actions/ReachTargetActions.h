@@ -65,6 +65,8 @@ namespace ai
     void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
     // BuffWalkPolicy.h: whether, in a dungeon run, the walk of a buff to `target` is not taken. Defined in ReachTargetActions.cpp.
     bool BuffWalkRefused(PlayerbotAI* ai, Player* bot, Unit* target);
+    // Whether `unit` is passed over in a buff's pick: its walk was refused within kBuffWalkPassOverMs.
+    bool BuffTargetPassedOver(PlayerbotAI* ai, Unit* unit);
     struct FormationStationSpot;
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
     void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
@@ -1838,6 +1840,9 @@ namespace ai
                     continue;
 
                 if (!member->IsInWorld() || member->GetMapId() != bot->GetMapId())
+                    continue;
+
+                if (BuffTargetPassedOver(ai, member))
                     continue;
 
                 if (!bot->IsWithinDistInMap(member, 100.0f, false))

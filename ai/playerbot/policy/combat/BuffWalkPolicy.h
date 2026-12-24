@@ -2,6 +2,7 @@
 #include "StandPullLeashPolicy.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 // The walk of a buff in a dungeon run (Scholomance, 2026-12-24, step 133: a mage walked south past a wall to renew a buff on a
@@ -13,6 +14,34 @@ namespace ai
 {
     constexpr float kBuffWalkMaxYd = 30.0f;       // the longest walk to a member out of sight
     constexpr float kBuffWalkPackMarginYd = 5.0f; // kept beyond a sleeper's aggro radius
+
+    constexpr std::uint32_t kBuffWalkReadMs = 10000;     // one path read a target in this long: the verdict stands meanwhile
+    constexpr std::uint32_t kBuffWalkPassOverMs = 30000; // a refused member is passed over this long, so the others get theirs
+
+    // What a member keeps of its last path read towards one other.
+    struct BuffWalkNote
+    {
+        std::uint32_t readMs = 0;
+        bool read = false;
+        bool held = false;
+    };
+
+    inline bool BuffWalkReadDue(BuffWalkNote const& note, std::uint32_t nowMs)
+    {
+        return !note.read || nowMs - note.readMs >= kBuffWalkReadMs;
+    }
+
+    inline void NoteBuffWalkRead(BuffWalkNote& note, bool held, std::uint32_t nowMs)
+    {
+        note.readMs = nowMs;
+        note.read = true;
+        note.held = held;
+    }
+
+    inline bool BuffWalkPassedOver(BuffWalkNote const& note, std::uint32_t nowMs)
+    {
+        return note.read && note.held && nowMs - note.readMs < kBuffWalkPassOverMs;
+    }
 
     // The reach actions' targets whose walk is a buff's: the party and tank buffs (single and greater), a totem set beside a
     // member and the soulstone. A heal, a cleanse, a protection or a resurrection is not asked.

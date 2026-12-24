@@ -54,6 +54,18 @@ int main()
     CHECK(BuffWalkHeld(false, false, longClear, 2, nullptr, 0));
     CHECK(BuffWalkHeld(true, false, longClear, 2, sleepers, 2));
 
+    // ---- one path read a target in 10 s; a refused member is passed over for 30 s ----
+    BuffWalkNote note;
+    CHECK(BuffWalkReadDue(note, 1000));
+    CHECK(!BuffWalkPassedOver(note, 1000));
+    NoteBuffWalkRead(note, true, 1000);
+    CHECK(!BuffWalkReadDue(note, 10999));
+    CHECK(BuffWalkReadDue(note, 11000));
+    CHECK(BuffWalkPassedOver(note, 30999));
+    CHECK(!BuffWalkPassedOver(note, 31000));
+    NoteBuffWalkRead(note, false, 31000);
+    CHECK(!BuffWalkPassedOver(note, 31001));
+
     std::printf("%s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
     return failures ? 1 : 0;
 }
