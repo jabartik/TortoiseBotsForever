@@ -129,7 +129,10 @@ class Creation(unittest.TestCase):
         self.assertIn("sAccountMgr->CreateAccount(username, password, claim.stamp)", body)
         self.assertIn("AOR_NAME_ALREADY_EXIST", body)
         self.assertIn("AccountCarriesStamp(accountId, username, claim.stamp)", body)
-        self.assertLess(body.index("sAccountMgr->CreateAccount(username, password, claim.stamp)"), body.index("AccountMgr::GetId(username)"))
+        # Names that exist already are passed over before any claim; the id of a new account is read after its creation.
+        self.assertLess(body.index("AccountMgr::GetId(username)"), body.index("claim.stamp = RandomStamp();"))
+        created = body.index("sAccountMgr->CreateAccount(username, password, claim.stamp)")
+        self.assertIn("std::uint32_t const accountId = AccountMgr::GetId(username);", body[created:])
         self.assertIn("std::fill(password.begin(), password.end(), '\\0')", body)
         # A result other than OK, ALREADY_EXIST or DB_INTERNAL stops the job with the code (the spec's U4).
         self.assertIn("result == AccountOpResult::AOR_DB_INTERNAL_ERROR || result == AccountOpResult::AOR_NAME_ALREADY_EXIST", body)

@@ -236,7 +236,16 @@ ChosenAccount AccountFor(State& s, Step& step)
             return {};
         }
         std::uint32_t number = s.nextAccount;
-        std::string const username = AccountNameFor(number);
+        std::string username = AccountNameFor(number);
+        // Names that exist already (another realm's pool on the same login database) are passed over before anything is
+        // claimed and without using up a try; the account range bounds the walk. They are not counted in s.skipped, which
+        // stops the job after a few taken character names.
+        std::uint32_t const first = number;
+        while (number < kHighestAccount && AccountMgr::GetId(username))
+            username = AccountNameFor(++number);
+        if (number != first)
+            TC_LOG_INFO("tortoisebots", "TortoiseBots: {} pool account name(s) from {} exist already outside the pool registry: skipped",
+                number - first, world::PoolAccountName(first));
         s.nextAccount = number + 1;
 
         // The claim first: from here on a crash leaves a row the reconciliation can finish or remove.

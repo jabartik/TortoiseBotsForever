@@ -415,6 +415,26 @@ void TestAnotherRealmsLoggedInBotsDoNotStopTheRefill()
     CHECK(At(CharacterDatabase.accounts, 0).username == "TBPOOL0004");
 }
 
+// #1268: the other realm holds more names than one character may try (64). Names that exist already are passed over
+// without a claim and without using up a try.
+void TestAnotherRealmsAccountNamesArePassedOver()
+{
+    EmptyStartup();
+    for (uint32 id = 1; id <= 70; ++id)
+    {
+        std::string const number = std::to_string(id);
+        fakeAccounts.push_back(FakeAccount{ id, "TBPOOL" + std::string(4 - number.size(), '0') + number, kStamp });
+    }
+    fakeNextAccountId = 71;
+    Name("Newbot");
+    CHECK(pool::RefillAtStartup(1).started);
+    RunJob();
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(CharacterDatabase.accounts.size() == 1);
+    CHECK(At(CharacterDatabase.accounts, 0).username == "TBPOOL0071");
+    CHECK(fakeAccounts.size() == 71);
+}
+
 void TestRecoveryRollback()
 {
     for (unsigned failure : { 2u, 4u })
@@ -1298,6 +1318,7 @@ int main()
     TestMissingRegistry();
     TestAmbiguousRecovery();
     TestAnotherRealmsLoggedInBotsDoNotStopTheRefill();
+    TestAnotherRealmsAccountNamesArePassedOver();
     TestSkippedRegistrations();
     TestRecoveryRollback();
     TestCreationWritesTheClaimFirst();

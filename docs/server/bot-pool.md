@@ -22,7 +22,7 @@ Three character-database tables hold the pool:
 
 | Table | What it holds |
 | :--- | :--- |
-| `tb_pool_account` | The accounts the module made (`TBPOOL0001` ...). `username`, a random creation stamp (written as the account's e-mail, the one field the core's account lookup reads back) and a state. |
+| `tb_pool_account` | The accounts the module made (`TBPOOL0001` ...; names that exist already, such as those of another realm on the same login database, are passed over). `username`, a random creation stamp (written as the account's e-mail, the one field the core's account lookup reads back) and a state. |
 | `tb_pool_character` | The characters on those accounts: name, guid (empty until the character exists), race, class, gender, state, last login and last logout. |
 | `tb_pool_state` | One row: the last completed reset generation and when it finished, and the pause a purge leaves. |
 
