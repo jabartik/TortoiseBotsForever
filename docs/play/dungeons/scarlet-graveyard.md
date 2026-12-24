@@ -15,12 +15,17 @@ dungeon: "Scarlet Monastery: Graveyard"
 order: 24
 reference_order: 19
 level: 34
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 34: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 80 of 80 steps, 37 of 37 pulls, both bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, three legs, 37 pulls, 2 boss steps, the run keys, the weak spots and the level-34 run."
 guide_blurb: "the three legs, 37 pulls and 2 boss steps, run to the end at level 34"
 ---
 
 # Scarlet Monastery: Graveyard Guide
+
+**PROOF:** passed once, on 23 December 2026, at level 34 on core 0.1.44: all 80 steps, all 37 pulls and both bosses,
+with no deaths, no wipes, no pauses and no help, in 29 minutes.
 
 The Graveyard is the first Scarlet Monastery wing, on map 189. The `scarlet_graveyard` plan has been run end to end at level 34.
 
@@ -28,8 +33,6 @@ The Graveyard is the first Scarlet Monastery wing, on map 189. The `scarlet_grav
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `scarlet_graveyard` (3 legs, 80 steps, 37 pulls, 2 boss steps).
 - **Time:** about 29 min in the run on ForeverCore 0.1.44 (34.4 min in the earlier run).
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 34): a full run of all 80 steps in 29 minutes, both bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 

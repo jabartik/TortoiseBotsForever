@@ -2,7 +2,7 @@
 id: play-dungeons-the-drowned-city
 title: The Drowned City Guide
 category: play
-summary: "The Drowned City route for the run leader on map 2970, with its levels (run at 40 and 60), five legs, 60 pull steps, five boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run and segment results."
+summary: "The Drowned City route for the run leader on map 2970, with its levels (run at 40 and 60), five legs, 59 pull steps, five boss steps, the run keys, the route in plain words, the known stops and their fixes, and the full-run and segment results."
 tags: [guide, dungeon, the-drowned-city, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -15,19 +15,22 @@ dungeon: The Drowned City
 order: 16
 reference_order: 33
 level: 40
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 40: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 159 of 159 steps, 59 of 59 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 reference_bosses: "Zul'Alai (258905), Var'Taka (258924, with two Brinescale Priestess 260096 as first adds), Captain Dreadrise (260042), Deathless Marrow (260202), Min'loth the Serpent (260243)"
-players_blurb: "The route, five legs, 60 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes."
-guide_blurb: "the five legs, 60 pulls and five bosses, run to the end at levels 40 and 60"
+players_blurb: "The route, five legs, 59 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes."
+guide_blurb: "the five legs, 59 pulls and five bosses, run to the end at levels 40 and 60"
 ---
 
 # The Drowned City Guide
 
+**PROOF:** passed once, on 23 December 2026, at level 40 on core 0.1.44: all 159 steps, all 59 pulls and all five bosses,
+with no deaths, no wipes, no pauses and no help, in 75 minutes. The flooded quarter is left out.
+
 The Drowned City is a Forever-only five-man dungeon on map 2970. The `the_drowned_city` plan has been run end to end
 at two party levels: full run 3 at level 40 reached the plan's end with 0 deaths and 0 wipes, and full run 4 at level 60
 reached the plan's end with every plan boss dead and 0 wipes. A later segment from step 60 to Var'Taka also passed.
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 40): a full run of all 159 steps in 75 minutes, all five bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 - **Recommended level:** the dungeon's own band, 37-40. The core sets the bosses at levels 37-40
   (`sql/custom/world/2026_11_19_67_world_forever_the_drowned_city_live.sql`, lines 88-93). Run it at 40, the top of the
@@ -70,7 +73,7 @@ The flooded quarter is left out.
 | 0 | `zul_alai` | 21 | 9 | The entrance, pull groups 0-4 and Zul'Alai. |
 | 1 | `var_taka` | 45 | 24 | The lower-floor packs, the start-area ramp, the north packs and Var'Taka. |
 | 2 | `captain_dreadrise` | 44 | 13 | The south pack, Captain Dreadrise right after it, then the east and north packs. |
-| 3 | `deathless_marrow` | 29 | 14 | The lower-floor packs, the shaft stand for group 13 and Deathless Marrow. |
+| 3 | `deathless_marrow` | 29 | 13 | The lower-floor packs, the shaft stand for group 13 and Deathless Marrow. |
 | 4 | `minloth_the_serpent` | 20 | 0 | One walk to Min'loth the Serpent, no pulls. |
 
 Leg 0 opens with three moves and pulls group 0 (258818) at its fourth step, then clears groups 1-4 (packs of 258897

@@ -15,29 +15,28 @@ dungeon: Maraudon (purple side)
 order: 11
 reference_order: 15
 level: 50
-proof: full run
-proof_date: 2026-12-23
-proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 1 death, Rotgrip left out"
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 1514 of 1514 steps, 135 of 135 pulls, all five bosses, 1 death, 0 wipes, 0 pauses, 0 helps; Rotgrip left alone"
 players_blurb: "The route, its six legs, 135 pulls, five bosses, the sludge pull at step 193 and the level-50 run's limits."
 guide_blurb: "the six legs, 135 pulls and five bosses, run to the end at level 50"
 ---
 
 # Maraudon Purple Guide
 
+**PROOF:** passed once, on 23 December 2026, at level 50 on core 0.1.44: all 1514 steps, all 135 pulls and all five bosses,
+with one death (the mage at step 113), no wipes, no pauses and no help, in 221 minutes. Rotgrip and the lake-floor hydras were left alone.
+
 Maraudon purple is the purple-side wing of map 349. The `maraudon_purple` plan has been run end to end: a full
-self-driven run of the 1513-step plan finished all 1513 steps and all 135 pulls, killed Lord Vyletongue, Celebras the Cursed, Landslide,
-Tinkerer Gizlock and Princess Theradras, with 0 wipes, 0 pauses, 0 helps and 0 assertions, and one member death at
-step 193. The tank never died. Rotgrip and the two lake-floor Thessala Hydras are left alone, not killed.
+self-driven run on core 0.1.44 of the 1514-step plan finished all 1514 steps and all 135 pulls, killed Lord Vyletongue,
+Celebras the Cursed, Landslide, Tinkerer Gizlock and Princess Theradras, with 0 wipes, 0 pauses, 0 helps and one
+member death at step 113. The tank never died. Rotgrip and the two lake-floor Thessala Hydras are left alone, not killed.
 
 - **Recommended level:** 50 (Maraudon's own band is 45-55). The plan's migration notes recommend 50: at 48 the
   sludge formations can wipe a party. The proof ran a level-50 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank with a
   priest, a mage, a rogue and a hunter.
 - **Plan:** `maraudon_purple` (6 legs, 1514 steps, 135 pulls).
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 50): a full run of all 1514 steps in 221 minutes, all five bosses dead,
-0 wipes, 0 pauses, 0 helps and one death (the mage, at step 113, to a Vile Larva). The tank never died. The party was a
-warrior tank, a priest, a mage, a rogue and a hunter.
 
 - **Time:** about three and three quarter hours.
 - **Potions:** the run hands them out itself. Plan on about 40 to 50 mana potions each for the priest, the hunter and

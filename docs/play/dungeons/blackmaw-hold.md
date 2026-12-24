@@ -15,7 +15,9 @@ dungeon: "Blackmaw Hold"
 order: 29
 reference_order: 6
 level: 60
-status: "Full run to the end on 2026-12-16: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-24"
+proof_note: "passed once on core 0.1.44: 378 of 378 steps, 55 of 55 pulls, all eight bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 reference_bosses: "Impaan (247206), Tunnelweb Matriarch (250034), Withermaw (247195), Bonesnout (247198), Unbound Spirit (247231), Elder Shaman Bloodmane (247209), Blackmaw Behemoth with Clawbert (247207, 247996), Varrox (247234)"
 players_blurb: "The route, eight legs, 55 pulls, 8 boss steps, the run keys, the weak spots and the level-60 run."
 guide_blurb: "the eight legs, 55 pulls and 8 boss steps, run to the end at level 60"
@@ -23,12 +25,15 @@ guide_blurb: "the eight legs, 55 pulls and 8 boss steps, run to the end at level
 
 # Blackmaw Hold Guide
 
+**PROOF:** passed once, on 24 December 2026, at level 60 on core 0.1.44: all 378 steps, all 55 pulls and all eight bosses,
+with no deaths, no wipes, no pauses and no help, in 79 minutes.
+
 Blackmaw Hold is a Forever-only dungeon on map 2974 (the level range of its mobs is 57 to 60). The `blackmaw_hold` plan has been run end to end at level 60.
 
 - **Recommended level:** 60 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `blackmaw_hold` (8 legs, 378 steps, 55 pulls, 8 boss steps).
-- **Time:** about 82 min in the run.
+- **Time:** about 79 min in the run on ForeverCore 0.1.44.
 
 ## Before you start
 
@@ -56,7 +61,7 @@ The plan's first step stands at 3372.760 3810.514 308.379. It needs no key and n
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. It only acts once a walk has stalled and names the reason. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `230` | `720` | The cap the proof used; the run took 82 min. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `230` | `720` | The cap the proof used; the run took 79 min. |
 
 `AiPlayerbot.DungeonRunAutoCc` needs no line: a five-man run goes without automatic crowd control, as every recorded run did. Keep `AiPlayerbot.DungeonSelfClear` on.
 
@@ -101,7 +106,7 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Proof
 
-- **Proof run (2026-12-16, level 60):** 378 of 378 steps in 82 minutes, all 55 pulls, all eight bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps; the tank never died.
+- **Earlier proof run (2026-12-16, level 60):** 378 of 378 steps in 82 minutes, all 55 pulls, all eight bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps; the tank never died.
 
 ## Known limits
 

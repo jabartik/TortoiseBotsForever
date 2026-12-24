@@ -15,12 +15,17 @@ dungeon: "Scarlet Monastery: Armory"
 order: 27
 reference_order: 18
 level: 40
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 40: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 75 of 75 steps, 35 of 35 pulls, Herod dead, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, two legs, 35 pulls, 1 boss steps, the run keys, the weak spots and the level-40 run."
 guide_blurb: "the two legs, 35 pulls and 1 boss steps, run to the end at level 40"
 ---
 
 # Scarlet Monastery: Armory Guide
+
+**PROOF:** passed once, on 23 December 2026, at level 40 on core 0.1.44: all 75 steps, all 35 pulls and Herod,
+with no deaths, no wipes, no pauses and no help, in 24 minutes.
 
 The Armory is the Scarlet Monastery wing on map 189 that ends with Herod. The `scarlet_armory` plan has been run end to end at level 40.
 
@@ -28,8 +33,6 @@ The Armory is the Scarlet Monastery wing on map 189 that ends with Herod. The `s
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `scarlet_armory` (2 legs, 75 steps, 35 pulls, 1 boss steps).
 - **Time:** about 24 min in the run on ForeverCore 0.1.44 (25 min in the earlier run).
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 40): a full run of all 75 steps in 24 minutes, Herod dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
