@@ -11,12 +11,15 @@ The core cannot run without a server, so these pin the pieces in the source:
   6 the tick reads the engine's drinking, healer and raiser facts
   7 rule 5: flee goes to debug, the dungeon release line changes, a handout speaks once
   8 rule 4: the loot loop asks the pure rule, never leaves an order/win/own free-for-all copy, leaves only
-    for a real player who can take this item now, takes after 60 s and speaks the real command once per 60 s
+    for a real player who can take this item now, takes after 60 s and speaks the real command once per 60 s;
+    a player's explicit order clears that source's leave window so Add accepts it
   9 the text loader reads the table for this switch too; 0 turns off the texts only
  10 the docs pages, manifest and changelog name the behaviour
 """
 import pathlib
 import re
+import subprocess
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -32,6 +35,7 @@ MOVEMENT = ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp"
 RELEASE = ROOT / "ai/playerbot/strategy/actions/ReleaseSpiritAction.h"
 GIVE = ROOT / "ai/playerbot/strategy/actions/GiveItemAction.cpp"
 LOOT = ROOT / "ai/playerbot/strategy/actions/LootAction.cpp"
+LOOT_STACK = ROOT / "ai/playerbot/LootObjectStack.cpp"
 DOCS = ROOT / "docs"
 DOC_PARTY_CHAT = DOCS / "play/party-chat.md"
 DOC_SETTINGS = DOCS / "server/settings/party.md"
@@ -193,6 +197,100 @@ class PartyChatWiring(unittest.TestCase):
         self.assertIn("bool const reachedBags = countAfter > countBefore", tail)
         self.assertIn("if (reachedBags)", tail)
         self.assertIn("lastLootLineAt", loot)
+
+    def test_player_order_clears_a_leave_window(self):
+        # N1: IsAbandoned consults playerLeaves, so NotePlayerOrder must erase that source's leave
+        # entries too; otherwise a player's explicit order during the 60 s window is refused by Add.
+        source = read(LOOT_STACK)
+        is_abandoned = function_body(source, "IsAbandoned")
+        note_order = function_body(source, "NotePlayerOrder")
+        left_item = function_body(source, "LeftItemForPlayer")
+
+        # Compile and run the extracted IsAbandoned / NotePlayerOrder / LeftItemForPlayer bodies.
+        cpp = """
+#include <cstdint>
+#include <cstdio>
+#include <ctime>
+#include <map>
+#include <utility>
+#include "forever/src/host/TbPartyChatPure.h"
+
+using uint32 = uint32_t;
+
+struct ObjectGuid {
+    uint64_t raw = 0;
+    bool IsEmpty() const { return raw == 0; }
+    bool operator<(ObjectGuid const& other) const { return raw < other.raw; }
+};
+
+static time_t g_now = 1000;
+static time_t FakeTime() { return g_now; }
+#define time(x) FakeTime()
+
+struct StubStack
+{
+    static constexpr uint32 MAX_APPROACH_FAILURES = 3;
+    static constexpr time_t APPROACH_FAILURE_TTL = 120;
+    std::map<ObjectGuid, std::pair<uint32, time_t> > approachFailures;
+    std::map<ObjectGuid, time_t> playerOrders;
+    std::map<ObjectGuid, std::map<uint32, time_t> > playerLeaves;
+
+    void Remove(ObjectGuid) {}
+
+    bool IsAbandoned(ObjectGuid guid) """ + is_abandoned + """
+
+    void NotePlayerOrder(ObjectGuid guid) """ + note_order + """
+
+    void LeftItemForPlayer(ObjectGuid guid, uint32 itemId) """ + left_item + """
+};
+
+int main()
+{
+    StubStack stack;
+    ObjectGuid left;
+    left.raw = 7;
+    ObjectGuid other;
+    other.raw = 9;
+    g_now = 1000;
+    stack.LeftItemForPlayer(left, 5000);
+    stack.LeftItemForPlayer(other, 6000);
+    if (!stack.IsAbandoned(left))
+    {
+        std::printf("FAIL: the leave window is not active (test setup)\\n");
+        return 1;
+    }
+    stack.NotePlayerOrder(left);
+    if (stack.IsAbandoned(left))
+    {
+        std::printf("FAIL: a player's order did not clear the 60 s leave window (N1)\\n");
+        return 1;
+    }
+    if (!stack.IsAbandoned(other))
+    {
+        std::printf("FAIL: a player's order cleared another source's leave window\\n");
+        return 1;
+    }
+    std::printf("OK\\n");
+    return 0;
+}
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".cpp", delete=False) as f:
+            f.write(cpp)
+            src_path = f.name
+        exe_path = src_path[:-4]
+        try:
+            with subprocess.Popen(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
+                                   src_path, "-o", exe_path],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as build:
+                out = build.communicate(timeout=60)[0]
+                self.assertEqual(build.returncode, 0, out)
+            with subprocess.Popen([exe_path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as run:
+                out = run.communicate(timeout=60)[0]
+                self.assertEqual(run.returncode, 0, out)
+                self.assertIn("OK", out)
+        finally:
+            pathlib.Path(src_path).unlink(missing_ok=True)
+            pathlib.Path(exe_path).unlink(missing_ok=True)
 
     def test_text_loader_extension(self):
         h = read(BOT_TEXTS_H)

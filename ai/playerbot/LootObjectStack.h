@@ -110,9 +110,10 @@ namespace ai
         // stays lootable for the core, so "add all loot" would re-queue it and "open loot"
         // would re-open it every few seconds on the same spot. Same TTL as above.
         void Abandon(ObjectGuid guid);
-        // A player's explicit "loot" order on this object: it clears the failure memory so
-        // an earlier abandon cannot silently veto the order, and marks the object so the
-        // window it opens does not record a new abandon (TakePlayerOrder consumes the mark).
+        // A player's explicit "loot" order on this object: it clears the failure memory and any
+        // left-for-player window on this source so an earlier abandon or leave cannot silently
+        // veto the order, and marks the object so the window it opens does not record a new
+        // abandon (TakePlayerOrder consumes the mark).
         void NotePlayerOrder(ObjectGuid guid);
         bool TakePlayerOrder(ObjectGuid guid);
         // A quest/key item left on this source for a real player of the party: the source stays out of the

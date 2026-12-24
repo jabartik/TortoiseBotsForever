@@ -838,6 +838,9 @@ void LootObjectStack::NotePlayerOrder(ObjectGuid guid)
     }
 
     approachFailures.erase(guid);
+    // A player's explicit order also supersedes any "left to the player" window on this source:
+    // IsAbandoned would otherwise refuse it (and OrderByDistance skip it) for up to 60 s.
+    playerLeaves.erase(guid);
     playerOrders[guid] = now;
 }
 
