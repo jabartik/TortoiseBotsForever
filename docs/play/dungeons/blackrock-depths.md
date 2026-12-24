@@ -17,17 +17,18 @@ reference_order: 5
 level: 60
 proof: "full run"
 proof_date: "2026-12-24"
-proof_note: "958 of 958 steps, all 11 boss steps, 0 deaths, 0 wipes, 0 pauses, 0 helps, core 0.1.44; one small pack is left alone"
+proof_note: "passed once on core 0.1.44: 959 of 959 steps, 248 of 248 pulls, all eleven bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, with a 120 second rest limit"
 players_blurb: "Level 60, about five hours, the bosses in order, the hard spots and the Princess Moira warning."
 guide_blurb: "level 60, ten parts, eleven boss steps"
 ---
 
 # Blackrock Depths Guide
 
-**PROOF:** one full run on core 0.1.44 at level 60, on 24 December 2026, played all 958 steps and killed all 11 bosses
-with no deaths, no wipes, no pauses and no help.
+**PROOF:** passed once, on 24 December 2026, at level 60 on core 0.1.44: all 959 steps, all 248 pulls and all eleven
+bosses, with no deaths, no wipes, no pauses and no help, in 4 hours and 23 minutes. The lowest health in the run was 33 %.
+The run used a resting limit of 120 seconds. Steps 41 to 44 were improved on the same day and played separately.
 
-Blackrock Depths is a very long prison and city dungeon inside Blackrock Mountain. The run has ten parts, 958 steps
+Blackrock Depths is a very long prison and city dungeon inside Blackrock Mountain. The run has ten parts, 959 steps
 and 248 pulls.
 
 ## Level and party
@@ -65,21 +66,23 @@ To see where the run is, type `.tb run status <LeadBot>`.
 
 ## How long it takes
 
-The full run took 4 hours and 18 minutes. Expect four to five hours. Do it when you have the time to let it run. The run stops by itself after 12 hours.
+About five hours. Do it when you have the time to let it run. The run stops by itself after 12 hours.
 
 ## The bosses, in order
 
-The last boss is the Emperor. Phalanx only comes after the party has opened the bar.
+The last boss is the Emperor. Phalanx only comes after the party has opened the bar. The party walks the highway first,
+then Lord Incendius and Fineous Darkvire, then uses the Shadowforge Lock and crosses the stone bridge to General
+Angerforge and Golem Lord Argelmach.
 
 | # | Boss | Good to know |
 | :---: | :--- | :--- |
 | 1 | High Interrogator Gerstahn | Near the start. |
 | 2 | Houndmaster Grebmar | At the end of the longest part. |
 | 3 | Bael'Gar | - |
-| 4 | General Angerforge | - |
-| 5 | Golem Lord Argelmach | - |
-| 6 | Lord Incendius | - |
-| 7 | Fineous Darkvire | - |
+| 4 | Lord Incendius | - |
+| 5 | Fineous Darkvire | - |
+| 6 | General Angerforge | - |
+| 7 | Golem Lord Argelmach | - |
 | 8 | Phalanx | Appears when the bar door has been opened. |
 | 9 | Ambassador Flamelash | - |
 | 10 | Magmus | Comes after both braziers are lit. |
@@ -87,12 +90,18 @@ The last boss is the Emperor. Phalanx only comes after the party has opened the 
 
 ## Hard spots
 
-The party was closest to trouble right after Fineous Darkvire and at the braziers. Its weakest member then had about
-a quarter of their health.
-
 ### Patrols in the first halls
 
 Guards walk around in the first halls. Sometimes two groups join one fight. The bots rest before the big groups.
+
+### The Shadowforge Lock and the stone bridge
+
+After Fineous Darkvire the party returns to the highway and uses the Shadowforge Lock. The gate opens 20 to 30 seconds
+after the lock is used. Then the party crosses the stone bridge to General Angerforge and Golem Lord Argelmach. There
+is no jump any more.
+
+A bot or a player with the Shadowforge Key can open the lock, or a rogue with Lockpicking 250. Without either, the run
+stops at the lock and says so.
 
 ### The arena and the bar
 
@@ -111,7 +120,7 @@ Five dwarves stand close to the Emperor. About one time in four this fight goes 
 - Do not pull or attack anything yourself. The bots decide when to pull.
 - Do not give the bots other orders while the run goes on. It can break the plan.
 - Do not stop the run and start it again in the middle. Enemies come back after two hours.
-- Do not light the braziers or open doors for the bots.
+- Do not light the braziers or open other doors for the bots.
 
 ## Settings
 
@@ -119,9 +128,8 @@ You do not need to change any setting. The standard settings of version 1.0 are 
 
 ## Known limits
 
-- This is one run. Another run can go worse.
 - One small group early in the dungeon stays alive. The bots cannot reach it.
-- The priest, mage and hunter drink very many mana potions, about 230 in one run. The run gives them out itself.
+- The priest, mage and hunter drink very many mana potions. The run gives them out itself.
 - The throne room fight usually kills Princess Moira. No setting stops that. See the warning above.
 - Enemies come back after two hours. A slow run can meet the same patrols twice.
 - A party can wipe on the way. The bots then come back to life, rest and try again.
