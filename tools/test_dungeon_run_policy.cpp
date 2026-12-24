@@ -100358,7 +100358,7 @@ static void TestRestRefusedInCombatIsRetriedSoon()
     }
 }
 
-// Repeated in-combat refusals: the rest goes out no more than once per kRestCombatRetryMs, and the 60 s rest cap still ends the phase
+// Repeated in-combat refusals: the rest goes out no more than once per kRestCombatRetryMs, and the 120 s rest cap still ends the phase
 // with its own named note.
 static void TestRestRefusedInCombatRepeatsSpacedAndCapped()
 {
@@ -100375,7 +100375,7 @@ static void TestRestRefusedInCombatRepeatsSpacedAndCapped()
     std::vector<std::uint32_t> sentAt;
     std::uint32_t now = 0;
     bool capNote = false;
-    for (; now < 120000 && !capNote; now += kTickMs)
+    for (; now < kRestCapMs + 60000 && !capNote; now += kTickMs)
     {
         std::string const out = Tick(r, f);
         if (out == "rest")
