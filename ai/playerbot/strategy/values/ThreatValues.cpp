@@ -65,8 +65,9 @@ uint8 ThreatValue::Calculate()
                     continue;
             }
 
+            // An enemy no tank has or could take soon holds no area spell back.
             uint8 threat = Calculate(unit);
-            if (!maxThreat || threat > maxThreat)
+            if (threat > maxThreat && ThreatTankHasClaim(ai, unit))
                 maxThreat = threat;
         }
 
@@ -361,6 +362,25 @@ float ThreatValue::GetResetSuccessorThreat(PlayerbotAI* ai, Unit* target)
     const RaidTankRoles roles = GetRaidTankRoles(ai);
     const std::vector<ThreatCapTank> tanks = ai::ThreatCapTanksOf(ai, target, roles, ai->GetBot(), nullptr);
     return ai::ThreatResetReference(tanks);
+}
+
+bool ai::ThreatTankHasClaim(PlayerbotAI* ai, Unit* target)
+{
+    Player* const bot = ai->GetBot();
+    if (target && sServerFacade.IsFriendlyTo(target, bot))
+        target = target->GetVictim();
+    Group* const group = bot->GetGroup();
+    if (!target || !group)
+        return true;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !sServerFacade.IsAlive(member) || !ai->IsSafe(member) || !ai->IsTank(member))
+            continue;
+        if (ThreatTankClaims(sServerFacade.GetThreatManager(target).GetThreat(member), target->GetVictim() == member,
+                member->GetDistance(target)))
+            return true;
+    }
+    return false;
 }
 
 bool ai::TargetTauntImmune(Unit* target)

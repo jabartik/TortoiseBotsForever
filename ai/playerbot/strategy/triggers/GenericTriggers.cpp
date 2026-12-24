@@ -917,6 +917,11 @@ bool HighThreatTrigger::IsActive()
 
     if (relativeThreat >= kThreatHighLinePct)
     {
+        // The back-off protects a tank's hold: an enemy no tank has or could take soon reads 100 % all the same, and
+        // holding damage on it only leaves it on whoever it hits.
+        if (!ThreatTankHasClaim(ai, target))
+            return false;
+
         // AiPlayerbot.DungeonRunThreatSuccessorStrict: on a boss whose `threat_successor` row carries `strict` the 5 s
         // projection escape is off, so the 80 % line binds (ThreatCapPolicy.h HighThreatProjectionEscapes). A successor
         // row without the opt-in keeps the escape. The row is read only with the key on.

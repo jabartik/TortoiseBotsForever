@@ -131,6 +131,17 @@ namespace ai
         return latch.Update(successorTarget, isTank, pct, refZero) && whiteRunning;
     }
 
+    // Whether one living tank has a claim on an enemy, so that the damage back-off protects something (ThreatTankHasClaim):
+    // the tank has it (threat on it, or the enemy hits him) or could take it soon (within kThreatTankCanTakeYd of it, a
+    // few seconds' run). An enemy no tank claims is fought as usual: with nobody to take it, holding damage only keeps it
+    // alive (bot benchmark 2026-12-24: a druid with an enemy on himself cast no damage spell for 60 to 90 s).
+    constexpr float kThreatTankCanTakeYd = 30.0f;
+
+    inline bool ThreatTankClaims(float tankThreat, bool enemyHitsTank, float distanceYd)
+    {
+        return tankThreat > 0.0f || enemyHitsTank || distanceYd <= kThreatTankCanTakeYd;
+    }
+
     // The percentage a damage dealer's threat reads against the reference tank's (ThreatValue::Calculate), saturated to
     // the uint8 the threat values carry. botThreat * 100 / maxThreat above 255 used to wrap (300 % read as 44 %), and
     // the cap then let the attack through exactly where the margin matters most. `maxThreat` <= 0 is the caller's "no

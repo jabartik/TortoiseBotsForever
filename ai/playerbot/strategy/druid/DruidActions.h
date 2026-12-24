@@ -301,6 +301,8 @@ namespace ai
     {
     public:
         CastInnervateAction(PlayerbotAI* ai) : CastSpellTargetAction(ai, "innervate", "boost targets", true, true) {}
+        // A mana gift on a friend: no threat rule holds it back (the back-off used to veto it with the damage spells).
+        ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
         std::string GetTargetName() override { return "self target"; }
         std::string GetReachActionName() override { return "reach party member to heal"; }
 

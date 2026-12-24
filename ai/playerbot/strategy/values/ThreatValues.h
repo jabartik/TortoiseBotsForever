@@ -40,6 +40,11 @@ namespace ai
 	uint8 Calculate(Unit* target);
     };
 
+    // Whether any other living tank of the bot's group has a claim on `target` (ThreatCapPolicy.h ThreatTankClaims); a
+    // friendly target is read through to its victim. The damage back-off (high threat, "aoe" threat) asks it: no claim,
+    // no hold. True without a group or a target: there is nothing to judge then and the threat value decides alone.
+    bool ThreatTankHasClaim(PlayerbotAI* ai, Unit* target);
+
     // Whether the core makes this target immune to taunts: Creature::HasImmunityFlag(CREATURE_IMMUNITY_TAUNT) reads
     // creature_template.immunity_flags 0x02, which Creature.cpp applies to SPELL_EFFECT_ATTACK_ME and
     // SPELL_AURA_MOD_TAUNT (Hakkar 14834: no taunt has ever landed on him).

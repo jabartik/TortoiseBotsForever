@@ -30,6 +30,15 @@ int main()
     CHECK(ThreatCapReference({}, false) == -1.0f);
     CHECK(!ThreatCapPickReference({{1000.0f, false}, {600.0f, true, true}}, false).offTank);
 
+    // ThreatTankClaims: the back-off protects a tank's hold. A tank has the enemy (threat on it, or the enemy hits it) or
+    // could take it soon (within kThreatTankCanTakeYd); a tank farther off with no threat on it claims nothing.
+    CHECK(kThreatTankCanTakeYd == 30.0f);
+    CHECK(ThreatTankClaims(1.0f, false, 90.0f));
+    CHECK(ThreatTankClaims(0.0f, true, 90.0f));
+    CHECK(ThreatTankClaims(0.0f, false, 0.0f));
+    CHECK(ThreatTankClaims(0.0f, false, 30.0f));
+    CHECK(!ThreatTankClaims(0.0f, false, 30.1f));
+
     // ThreatCapsAtTheAssignedOffTank: on a target whose boss data asks for a successor (Hakkar) the damage dealers stay
     // below the assigned off-tank so a Cause Insanity threat reset hands the boss to it. Main 1000, off-tank 600: 600.
     CHECK(ThreatCapReference({{1000.0f, false}, {600.0f, true, true}}, true) == 600.0f);
