@@ -1888,6 +1888,10 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         // so a ramp or stairs it can walk are no fall (DungeonRun::FellThroughNoWalk).
         if (sameMap && !e.isLead && m.dz < -DungeonRun::kFellDeepDzYd)
             ReadMemberWayBack(c, bot, lead, m);
+        // TortoiseBots.Run.MemberFloorRescue asks the same read for a member above the lead bot, or less deep.
+        else if (sameMap && !e.isLead && std::fabs(m.dz) > TortoiseBots::run::offlevel::kDzYd &&
+            sConfigMgr->GetBoolDefault("TortoiseBots.Run.MemberFloorRescue", false, true))
+            ReadMemberWayBack(c, bot, lead, m);
         {
             // Issue #1265: an exact hop's row under way reads each member's walk to the landing point (the policy's cue).
             float landX = 0.0f, landY = 0.0f, landZ = 0.0f;
@@ -2975,6 +2979,7 @@ fx::BossSpawnObs ObserveSpawn(Ctx& c, uint32 spawnId, bool own)
         o.respawnPending = c.map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime();
         if (CreatureData const* data = sObjectMgr->GetCreatureData(spawnId))
             o.gridLoaded = c.map->IsGridLoaded(data->spawnPoint.GetPositionX(), data->spawnPoint.GetPositionY());
+        o.inactive = sPoolMgr->IsPartOfAPool<Creature>(spawnId) != 0 && !c.map->GetPoolData().IsSpawnedObject<Creature>(spawnId);
     }
     return o;
 }
@@ -4844,6 +4849,14 @@ void ReadStep(Ctx& c, Facts& f)
     CoreStepWorld world(c, f);
     fx::ReadStepFacts(f, run, lead, c.state->moveProbe, world);
     auto const* bossRow = DungeonRun::FactStep(run);
+    // What the instance holds of this boss row's encounter (the rule of 'down': runtime/DungeonRunPolicy.h BossDownEvidence).
+    if (bossRow && bossRow->kind == ai::PlanStepKind::Boss && c.map && c.lead->FindMap() == c.map && run.plan &&
+        run.plan->map == lead.mapId)
+    {
+        midbind::BossRecord const record = BossRecordOf(c.map, bossRow->entry);
+        f.bossEncounterKnown = record != midbind::BossRecord::None;
+        f.bossEncounterDone = record == midbind::BossRecord::Done;
+    }
     if (bossRow && c.map && c.lead->FindMap() == c.map && run.plan && run.plan->map == lead.mapId &&
         fx::BossFoughtBeforeHisRow(run, *bossRow) && BossRecordOf(c.map, bossRow->entry) == midbind::BossRecord::Done)
     {
@@ -4861,10 +4874,15 @@ void ReadStep(Ctx& c, Facts& f)
                     script->GetBossState(2) == DONE && script->GetBossState(3) == DONE && script->GetBossState(4) == DONE)
                     f.eventData = DONE;
                 // A fast kill may leave no corpse for the following boss row.
-                if (step->kind == ai::PlanStepKind::Boss && step->entry == 247032 && script->GetBossState(1) == DONE)
+                if (step->kind == ai::PlanStepKind::Boss && step->entry == 247032 && script->GetBossState(1) != TO_BE_DECIDED)
                 {
-                    f.bossOwnDead = true;
-                    f.bossOwnDeadEntry = step->entry;
+                    f.bossEncounterKnown = true;
+                    f.bossEncounterDone = script->GetBossState(1) == DONE;
+                    if (f.bossEncounterDone)
+                    {
+                        f.bossOwnDead = true;
+                        f.bossOwnDeadEntry = step->entry;
+                    }
                 }
             }
 
@@ -4956,6 +4974,20 @@ ItemPointProof ReadItemPointProof(Player* lead, RunRec const& rec)
                 return { true, true };
     }
     return { readable, false };
+}
+
+bool UnitCanFlee(Unit* unit)
+{
+    Creature* const creature = unit ? unit->ToCreature() : nullptr;
+    if (!creature)
+        return false;
+    SmartAIEventList events = sSmartScriptMgr->GetScript(-static_cast<int32>(creature->GetSpawnId()), SMART_SCRIPT_TYPE_CREATURE);
+    if (events.empty())
+        events = sSmartScriptMgr->GetScript(static_cast<int32>(creature->GetEntry()), SMART_SCRIPT_TYPE_CREATURE);
+    for (SmartScriptHolder const& e : events)
+        if (e.GetActionType() == SMART_ACTION_FLEE_FOR_ASSIST)
+            return true;
+    return false;
 }
 
 // The flee read the stand-pull leash's tank hold takes (ReachTargetActions.cpp, #949): the same as UnitFact::fleeing.
@@ -5368,6 +5400,8 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
                 c.lead->GetPositionZ(), false);
         }
     }
+    else
+        fx::KeepWalkSwimGoal(rec.run, f);
     // S9 (F9): the group's loot method (the five 1.12 methods keep their numbers; the core's personal loot reads as -1) and whether the lead leads the group
     // (Commander.cpp:11756), and the instance's doors (a lead revived in another part of the instance, Commander.cpp:11766).
     if (Group* leadGroup = c.lead->GetGroup())

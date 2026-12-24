@@ -984,7 +984,7 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
     }
     // boss search: alive, dead, own dead, not loaded grid, the pool cases (four spawn rows of the entry, one own), and the two orders
     // of a dead-and-gone spawn and a loaded corpse (the corpse must survive the dead-and-gone evidence in either order)
-    for (int variant = 0; variant < 10; ++variant)
+    for (int variant = 0; variant < 11; ++variant)
     {
         ScriptWorld w;
         Run r = Start(plan);
@@ -998,7 +998,7 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
             int variant = 0;
             bool BossSpawns(ai::PlanStep const& s, std::vector<fx::BossSpawnObs>& out) override
             {
-                if (variant >= 8)
+                if (variant == 8 || variant == 9)
                 {
                     fx::BossSpawnObs gone;
                     gone.entry = s.entry; gone.loaded = false; gone.gridLoaded = true; gone.respawnPending = true;
@@ -1039,9 +1039,10 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
                     {
                         o.loaded = false; o.gridLoaded = true; o.respawnPending = i == 1;
                     }
-                    else if (variant == 6)                  // no spot ever spawned; row 0's grid is not loaded
+                    else if (variant == 6 || variant == 10) // no spot ever spawned; row 0's grid is not loaded
                     {
                         o.loaded = false; o.gridLoaded = i != 0; o.respawnPending = false;
+                        o.inactive = variant == 10 && i == 0;   // the pool did not spawn that row: nothing was missed
                     }
                     else                                    // the up spot (a non-own row) lives, at its point
                     {
@@ -1068,6 +1069,7 @@ void DirectChecks(ai::DungeonPlan const* plan, std::vector<std::string>& failure
         if (variant == 4) ok = ok && f.bossSearchDead && f.bossSearchOwnDead && f.bossSearchCorpseGuid == 0;
         if (variant == 5) ok = ok && f.bossSearchDead && !f.bossSearchOwnDead && !f.bossSearchAlive && !f.bossSearchUnloaded && f.bossSearchCorpseGuid == 0;
         if (variant == 6) ok = ok && !f.bossSearchDead && !f.bossSearchAlive && !f.bossSearchOwnDead && f.bossSearchUnloaded;
+        if (variant == 10) ok = ok && !f.bossSearchUnloaded && !f.bossSearchDead;
         if (variant == 7) ok = ok && f.bossSearchAlive && f.bossSearchAliveEntry == plan->steps[firstBoss].entry && f.bossAliveX == w.x + 40.0f;
         if (variant == 8 || variant == 9)
             ok = ok && f.bossSearchDead && !f.bossSearchOwnDead && f.bossSearchCorpseGuid == 9 && f.bossSearchCorpseX == w.x + 40.0f;

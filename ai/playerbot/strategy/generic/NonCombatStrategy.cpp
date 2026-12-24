@@ -79,10 +79,6 @@ void FishStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("move to fish" + modifier, 3.0f), new NextAction("fish" + modifier, 4.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "val::can open fishing dobber",
-        NextAction::array(0, new NextAction("use fishing bobber", 99.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
         "val::done fishing",
         NextAction::array(0, new NextAction("equip upgrades", 6.0f), NULL)));
 }

@@ -6,6 +6,7 @@
 #include "playerbot/PerformanceMonitor.h"
 #include "MovementActions.h"
 #include "playerbot/strategy/values/AttackersValue.h"
+#include "playerbot/strategy/values/DpsTargetValue.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/CastCancelLog.h"
 #include "BossTacticsActions.h"
@@ -10063,5 +10064,6 @@ bool ai::RunnerNotPicked(PlayerbotAI* ai, Player* bot, Unit* unit)
     bool const inPosition = ai->IsRanged(bot)
         ? ai::RangedApproachInPosition(bot->GetDistance(unit), ai->GetRange("spell"), inLos)
         : (inLos && bot->IsWithinMeleeRange(unit));
-    return ai::RunnerPickVetoed(inPosition, ai::RunnerChaseNow(bot, unit));
+    // TortoiseBots.Run.RunnerGuard: a runner the bot may not walk to is no pick either.
+    return ai::RunnerPickVetoed(inPosition, ai::RunnerChaseNow(bot, unit)) || ai::RunnerGuardStopsWalk(ai, bot, unit);
 }

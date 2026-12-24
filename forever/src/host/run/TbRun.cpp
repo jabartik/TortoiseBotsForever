@@ -2862,6 +2862,64 @@ struct TickRunSanity
     bool entryOk;
 };
 
+// TortoiseBots.Run.MemberFloorRescue (default 0): a member on another floor than its party with no way to the lead bot is
+// teleported beside him, in a fight too (TbRunOffLevelPure.h). The far bring waits for the fight to end and the off-floor
+// rescue is the lead bot's alone. A bot-only party, a lead bot on safe floor.
+void MemberFloorRescueTick(RunRec& rec, Player* lead, DungeonRun::Facts const& f, uint32 nowMs)
+{
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.MemberFloorRescue", false, true))
+    {
+        rec.offLevel.clear();
+        return;
+    }
+    DungeonRun::Run const& run = rec.run;
+    if (!lead || !run.plan || !f.players.empty() || f.unreadMemberSlots != 0 || !f.leadAlive || f.leadFloorUnread ||
+        f.leadOffFloor || f.leadFalling)
+        return;
+    // Rows that part the party on purpose: a hop, a sneak walk, a portal (this row or the two before it) and an event.
+    bool parted = DungeonRun::InEvent(run);
+    for (std::size_t i = run.step >= 2 ? run.step - 2 : 0; i <= run.step && i < run.plan->steps.size(); ++i)
+    {
+        ai::PlanStepKind const kind = run.plan->steps[i].kind;
+        parted = parted || kind == ai::PlanStepKind::MoveDirect || kind == ai::PlanStepKind::Sneak ||
+            kind == ai::PlanStepKind::Portal;
+    }
+    for (DungeonRun::MemberFact const& m : f.members)
+    {
+        if (m.name.empty() || m.name == f.carrier)
+            continue;
+        Player* const member = ObjectAccessor::FindPlayerByName(m.name);
+        if (!member || member == lead || !member->IsAlive())
+            continue;
+        std::vector<float> otherZ;
+        for (DungeonRun::MemberFact const& o : f.members)
+            if (o.name != m.name && !o.offPlanMap && !o.otherCopy)
+                otherZ.push_back(o.z);
+        offlevel::Facts off;
+        // Its own walk back or a queued bring owns it already.
+        off.onPurpose = parted || run.reviveBring.count(m.name) || run.farBringDue.count(m.name) ||
+            run.routeReturn.count(m.name) || run.routeReturnResumeFromSummon.count(m.name);
+        off.afloat = m.inWater || member->GetTransport() != nullptr;
+        off.leadAfloat = f.leadInWater || f.leadOnTransport;
+        off.exempt = m.frozen || m.held || m.airborne || m.offPlanMap || m.otherCopy ||
+            (m.staying && m.stayKnown && std::fabs(m.stayZ - m.z) <= offlevel::kDzYd);
+        off.noWayToLead = (m.pathLeadKind == DungeonRun::NavWay::Truncated ||
+            m.pathLeadKind == DungeonRun::NavWay::MemberOffMesh) && m.pathLeadAgeMs <= DungeonRun::kFellWayFreshMs;
+        off.z = m.z;
+        off.leadZ = f.leadZ;
+        if (!offlevel::Due(rec.offLevel[m.name], offlevel::Off(off, otherZ), nowMs, run.step))
+            continue;
+        h3::Rec answer("tele");
+        h4::TeleportResult const result = h4::TeleportBotNextTo(member, lead, false, answer, nullptr, true, false, true);
+        if (result.started)
+            if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(member))
+                ai->DropQueuedMovementOrders();
+        Note(rec, nowMs, "member-floor-rescue", int32(run.step), m.name + " is " + std::to_string(int(std::fabs(m.z - f.leadZ))) +
+            " yd " + (m.z < f.leadZ ? "below" : "above") + " the lead bot with no way to him: " +
+            (result.started ? std::string("brought to him") : "teleport refused (" + result.code + ") " + result.text));
+    }
+}
+
 void TickRun(RunRec& rec, uint32 nowMs)
 {
     TickRunSanity const sanity(rec);
@@ -3215,6 +3273,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
         Observe(rec, nowMs, &facts);
         return;
     }
+    MemberFloorRescueTick(rec, lead, facts, nowMs);
     // S9 (C9): a loot step for an item whose carrier has no room for it pauses here with the reason (the loot code would leave the item, and the step would
     // end "done, but the item is not in the bags").
     if (std::string bagsWhy; BagsFullForStep(rec, facts, bagsWhy))
@@ -5342,6 +5401,20 @@ bool FightAnchorOfMember(Player* member, float& x, float& y, float& z)
     return false;
 }
 
+bool RunnerGuardOfMember(Player* member)
+{
+    if (!member || !DungeonRun::Tuning().runnerGuard)
+        return false;
+    ObjectGuid const guid = member->GetGUID();
+    for (auto const& entry : Table())
+    {
+        RunRec* rec = entry.second.get();
+        if (rec && !Ended(*rec) && rec->run.state == State::Running && (rec->leader == guid || rec->bound.count(guid)))
+            return true;
+    }
+    return false;
+}
+
 // The stand-pull leash is the stand's fight, not the run's walks: a pause stops the run's own orders while the bots go on fighting (a
 // player's pause, or the queue's own when the tank's hold stalls), so a paused run keeps the leash armed for its step. Done and
 // ended runs, and a run whose leash went with an earlier step, hold nothing.
@@ -5377,6 +5450,30 @@ bool StandLeashOfMember(Player* member, ai::StandPullLeash& out, bool& tankFight
         return true;
     }
     return false;
+}
+
+bool StandHoldWalkOfLead(Player* bot)
+{
+    RunRec const* const rec = bot ? RunOfBot(bot) : nullptr;
+    return rec && rec->leader == bot->GetGUID() && rec->run.state == DungeonRun::State::Running &&
+        DungeonRun::StandHoldOwnsTankNow(rec->run) && rec->run.standHoldWalked; // before that his stay point is the firing stand
+}
+
+bool IdleClearOfMember(Player* member, uint64_t& fight, Player*& lead)
+{
+    if (!tuning::HoldClearOfIdleOn() || !member || !member->IsInWorld())
+        return false;
+    RunRec const* const rec = RunOfBot(member);
+    // Paused too, as the ledge hold: the stall pause must not end the rule in the middle of the fight.
+    if (!rec || IsPlayerLed(*rec) || (rec->run.state != State::Running && rec->run.state != State::Paused) || !rec->run.plan ||
+        !ai::InRunInstance(member->GetMapId(), member->GetInstanceId(), rec->run.plan->map, rec->instanceId) ||
+        !DungeonRun::StandIdleClearNow(rec->run))
+        return false;
+    lead = ObjectAccessor::GetPlayer(*member, rec->leader);
+    if (!lead || (!member->IsInCombat() && !lead->IsInCombat()))
+        return false;
+    fight = (std::uint64_t(rec->runId) << 32) | std::uint64_t(rec->run.standHoldGen);
+    return true;
 }
 
 bool RunRecallOf(Player* member)

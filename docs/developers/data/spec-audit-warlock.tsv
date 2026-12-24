@@ -11,7 +11,7 @@ affliction	spell	create healthstone	yes	trainer level 10	ai/playerbot/strategy/w
 affliction	spell	create soul shard	allow	allow.csv: the spell exists on Forever but no trainer teaches it; isPossible() stays false and Drain Soul is the harvest path (WarlockActions.h)	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:104
 affliction	spell	create soulstone	yes	trainer level 18	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:114
 affliction	spell	create spellstone	yes	trainer level 36	ai/playerbot/strategy/warlock/AfflictionWarlockStrategy.cpp:209
-affliction	spell	curse of agony	allow	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:644
+affliction	spell	curse of agony	yes	trainer level 8	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:644
 affliction	spell	curse of exhaustion	no-talent	talent node the build does not take	ai/playerbot/strategy/warlock/AfflictionWarlockStrategy.cpp:327
 affliction	spell	death coil	yes	trainer level 42	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:411
 affliction	spell	demon armor	yes	trainer level 20	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:298
@@ -52,7 +52,7 @@ demonology	spell	create healthstone	yes	trainer level 10	ai/playerbot/strategy/w
 demonology	spell	create soul shard	allow	allow.csv: the spell exists on Forever but no trainer teaches it; isPossible() stays false and Drain Soul is the harvest path (WarlockActions.h)	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:104
 demonology	spell	create soulstone	yes	trainer level 18	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:114
 demonology	spell	create spellstone	yes	trainer level 36	ai/playerbot/strategy/warlock/DemonologyWarlockStrategy.cpp:214
-demonology	spell	curse of agony	allow	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:644
+demonology	spell	curse of agony	yes	trainer level 8	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:644
 demonology	spell	death coil	yes	trainer level 42	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:411
 demonology	spell	demon armor	yes	trainer level 20	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:298
 demonology	spell	devour magic	yes	common row: pet/racial spell on Forever	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:536
@@ -94,7 +94,7 @@ destruction	spell	create healthstone	yes	trainer level 10	ai/playerbot/strategy/
 destruction	spell	create soul shard	allow	allow.csv: the spell exists on Forever but no trainer teaches it; isPossible() stays false and Drain Soul is the harvest path (WarlockActions.h)	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:104
 destruction	spell	create soulstone	yes	trainer level 18	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:114
 destruction	spell	create spellstone	yes	trainer level 36	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:136
-destruction	spell	curse of agony	allow	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:644
+destruction	spell	curse of agony	yes	trainer level 8	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:644
 destruction	spell	curse of recklessness	yes	trainer level 14	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:426
 destruction	spell	curse of the elements	yes	trainer level 20	ai/playerbot/strategy/warlock/DestructionWarlockStrategy.cpp:393
 destruction	spell	death coil	yes	trainer level 42	ai/playerbot/strategy/warlock/WarlockStrategy.cpp:411
@@ -217,14 +217,14 @@ affliction	condition	HasAura("food", bot)	dead-all	not in class-spells for warlo
 affliction	condition	HasAura("drink", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:279
 affliction	condition	HasSpell("life tap")	live	trainer level 6	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:284
 affliction	condition	HasSpell("drain soul")	live	trainer level 10	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:338
-affliction	condition	HasSpell("curse of agony")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:403
-affliction	condition	HasSpell("curse of doom")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:404
+affliction	condition	HasSpell("curse of agony")	live	trainer level 8	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:403
+affliction	condition	HasSpell("curse of doom")	live	trainer level 60	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:404
 affliction	condition	HasSpell("curse of recklessness")	live	trainer level 14	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:405
 affliction	condition	HasSpell("curse of the elements")	live	trainer level 20	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:406
 affliction	condition	HasSpell("curse of weakness")	live	trainer level 4	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:407
 affliction	condition	HasSpell("curse of tongues")	live	trainer level 26	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:408
-affliction	condition	HasSpell("curse of agony")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:462
-affliction	condition	HasSpell("curse of doom")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:463
+affliction	condition	HasSpell("curse of agony")	live	trainer level 8	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:462
+affliction	condition	HasSpell("curse of doom")	live	trainer level 60	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:463
 affliction	condition	HasSpell("curse of recklessness")	live	trainer level 14	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:464
 affliction	condition	HasSpell("curse of the elements")	live	trainer level 20	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:465
 affliction	condition	HasSpell("curse of weakness")	live	trainer level 4	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:466
@@ -257,14 +257,14 @@ demonology	condition	HasAura("food", bot)	dead-all	not in class-spells for warlo
 demonology	condition	HasAura("drink", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:279
 demonology	condition	HasSpell("life tap")	live	trainer level 6	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:284
 demonology	condition	HasSpell("drain soul")	live	trainer level 10	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:338
-demonology	condition	HasSpell("curse of agony")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:403
-demonology	condition	HasSpell("curse of doom")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:404
+demonology	condition	HasSpell("curse of agony")	live	trainer level 8	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:403
+demonology	condition	HasSpell("curse of doom")	live	trainer level 60	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:404
 demonology	condition	HasSpell("curse of recklessness")	live	trainer level 14	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:405
 demonology	condition	HasSpell("curse of the elements")	live	trainer level 20	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:406
 demonology	condition	HasSpell("curse of weakness")	live	trainer level 4	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:407
 demonology	condition	HasSpell("curse of tongues")	live	trainer level 26	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:408
-demonology	condition	HasSpell("curse of agony")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:462
-demonology	condition	HasSpell("curse of doom")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:463
+demonology	condition	HasSpell("curse of agony")	live	trainer level 8	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:462
+demonology	condition	HasSpell("curse of doom")	live	trainer level 60	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:463
 demonology	condition	HasSpell("curse of recklessness")	live	trainer level 14	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:464
 demonology	condition	HasSpell("curse of the elements")	live	trainer level 20	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:465
 demonology	condition	HasSpell("curse of weakness")	live	trainer level 4	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:466
@@ -297,14 +297,14 @@ destruction	condition	HasAura("food", bot)	dead-all	not in class-spells for warl
 destruction	condition	HasAura("drink", bot)	dead-all	not in class-spells for warlock (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:279
 destruction	condition	HasSpell("life tap")	live	trainer level 6	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:284
 destruction	condition	HasSpell("drain soul")	live	trainer level 10	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:338
-destruction	condition	HasSpell("curse of agony")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:403
-destruction	condition	HasSpell("curse of doom")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:404
+destruction	condition	HasSpell("curse of agony")	live	trainer level 8	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:403
+destruction	condition	HasSpell("curse of doom")	live	trainer level 60	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:404
 destruction	condition	HasSpell("curse of recklessness")	live	trainer level 14	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:405
 destruction	condition	HasSpell("curse of the elements")	live	trainer level 20	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:406
 destruction	condition	HasSpell("curse of weakness")	live	trainer level 4	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:407
 destruction	condition	HasSpell("curse of tongues")	live	trainer level 26	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:408
-destruction	condition	HasSpell("curse of agony")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:462
-destruction	condition	HasSpell("curse of doom")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no warlock spec knows it)	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:463
+destruction	condition	HasSpell("curse of agony")	live	trainer level 8	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:462
+destruction	condition	HasSpell("curse of doom")	live	trainer level 60	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:463
 destruction	condition	HasSpell("curse of recklessness")	live	trainer level 14	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:464
 destruction	condition	HasSpell("curse of the elements")	live	trainer level 20	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:465
 destruction	condition	HasSpell("curse of weakness")	live	trainer level 4	ai/playerbot/strategy/warlock/WarlockTriggers.cpp:466
@@ -330,8 +330,6 @@ destruction	condition	HasAura("soulstone resurrection", bot)	dead-all	not in cla
 -	forever-only	agonizing flames	not-cast	sources line,talent; ids 17927;17929;17930;17931;17932	forever/data/spell-audit/class-spells.csv:1145
 -	forever-only	apocalypse	not-cast	sources line,talent; ids 18096	forever/data/spell-audit/class-spells.csv:1147
 -	forever-only	bane	not-cast	sources line,talent; ids 17788;17789;17790;17791;17792	forever/data/spell-audit/class-spells.csv:1148
--	forever-only	bane of agony	not-cast	sources line,trainer; ids 980;1014;6217;11711;11712;11713; level 8	forever/data/spell-audit/class-spells.csv:1149
--	forever-only	bane of doom	not-cast	sources line,trainer; ids 603; level 60	forever/data/spell-audit/class-spells.csv:1150
 -	forever-only	bane of doom effect	not-cast	sources line; ids 18662	forever/data/spell-audit/class-spells.csv:1151
 -	forever-only	cataclysm	not-cast	sources line,talent; ids 17778;17779;17780;17781;17782	forever/data/spell-audit/class-spells.csv:1154
 -	forever-only	chaos bolt	not-cast	sources line; ids 403629	forever/data/spell-audit/class-spells.csv:1155

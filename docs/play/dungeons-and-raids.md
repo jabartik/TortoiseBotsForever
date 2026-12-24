@@ -81,21 +81,22 @@ In a run with a real player, the run says in your chat when the lead bot dies or
 - A GameMaster can inspect a bot's bags, equipment and recent rolls with `.tb gear`, `.tb equip` and `.tb lootlog`.
 - Mages and warlocks can conjure food, water and healthstones. `.bot service <bot>` reports what a bot knows; `.bot service <bot> conjure <food|water|healthstone>` orders it. The addon's trade verb moves items between you and a bot.
 
-## The run leader (GameMaster) {#run-leader}
+## The run leader {#run-leader}
 
-The run leader walks a stored dungeon plan for a bound party. It is a **server-admin tool**, not a player command:
+The run leader walks a stored dungeon plan with your party. Players use it with `.bot run` in the game chat:
 
 ```text
-.tb master party <LeadBot> <Commander>
-.tb plan list
-.tb run start <LeadBot> <plan>
-.tb run status <LeadBot>
-.tb run pause|resume|stop <LeadBot>
+.bot run list
+.bot run start [<plan>]
+.bot run status
+.bot run pause|resume|stop
 ```
 
-- The lead bot must be in your party and bound to a commander first. A player-led start (`lead=player`) is opt-in and still experimental.
-- Plans live in the world database (`ai_dungeon_plan`, `ai_dungeon_step_unit`). `.tb plan <plan> check <character>` checks that every unit of a plan can be found in a fresh instance.
-- The run pulls, fights, loots, opens doors and regroups. It is work in progress: expect a plan to get stuck at a step, and use `.tb run status` and `.tb run events` to see where.
+- `.bot run start` binds your party first when you command no group yet. The tank of a run must be a bot.
+- `.bot run start [<plan>] lead=player` lets you lead: you walk and the tank bot pulls near you. This mode is still experimental.
+- GameMasters can also drive a bound bot party with `.tb run start <LeadBot> <plan>`; see [Commander](commands/commander.md#bot-led-dungeon-runs).
+- Plans live in the world database (`ai_dungeon_plan`, `ai_dungeon_step_unit`). `.tb plan <plan> check <character>` (GameMaster) checks that every unit of a plan can be found in a fresh instance.
+- The run pulls, fights, loots, opens doors and regroups. It is work in progress: expect a plan to get stuck at a step, and use `.bot run status` to see why.
 
 See [Dungeon run leader](dungeon-run-leader.md) for the full command set and route fields.
 

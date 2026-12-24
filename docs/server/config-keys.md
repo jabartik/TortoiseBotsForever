@@ -666,7 +666,7 @@ relates_to:
 | `AiPlayerbot.RaidBossDiagnostics` | `0` | bool | yes | `ai/playerbot/CastCancelLog.cpp`, `forever/src/slice/SliceVictimEscape.cpp` |
 | `AiPlayerbot.CastEvents` | `0` | bool | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
 | `AiPlayerbot.CastEventWindowSeconds` | `60` | int | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
-| `AiPlayerbot.ReactionMetrics` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAISpells.cpp`, `forever/src/host/TbEngineBrain.cpp` |
+| `AiPlayerbot.ReactionMetrics` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAISpells.cpp`, `ai/playerbot/strategy/actions/GenericSpellActions.cpp` +2 more |
 | `AiPlayerbot.AllowedLogFiles` | `bot_events.csv,deaths.csv` | string | yes | the config accessor (`PlayerbotAIConfig.cpp:1455`) |
 | `AiPlayerbot.LogRetentionDays` | `3` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.UpdateCheck` | `1` | bool | yes | `forever/src/host/TbUpdateCheck.cpp` |

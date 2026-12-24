@@ -65,6 +65,20 @@ endif()
 
 add_library(tortoisebots STATIC ${PRIVATE_SOURCES})
 
+# The module's version (forever/src/TbVersion.cpp): forever/cmake/TbVersion.cmake writes it from VERSION.txt and, in a git
+# checkout, the commit. At configure, and again at every build, so a pull without a new configure cannot leave the old commit
+# in the program; the header is rewritten only when it changes. Without git or without a checkout the build goes on.
+set(TB_VERSION_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/forever/cmake/TbVersion.cmake")
+if(EXISTS "${TB_VERSION_SCRIPT}")
+  set(TB_VERSION_HEADER "${CMAKE_CURRENT_BINARY_DIR}/tbversion/TbVersionData.h")
+  set(TB_VERSION_COMMAND "${CMAKE_COMMAND}" "-DTB_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}" "-DTB_OUTPUT=${TB_VERSION_HEADER}"
+    -P "${TB_VERSION_SCRIPT}")
+  execute_process(COMMAND ${TB_VERSION_COMMAND})
+  add_custom_target(tortoisebots_version BYPRODUCTS "${TB_VERSION_HEADER}" COMMAND ${TB_VERSION_COMMAND} VERBATIM)
+  add_dependencies(tortoisebots tortoisebots_version)
+  target_include_directories(tortoisebots PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/tbversion")
+endif()
+
 # The auction-house buyer (host/TbHostAhBot.cpp) writes a purchase in one transaction and never reads it back: that needs a core
 # that runs a transaction whole or not at all after a lost connection (ForeverCore 0.1.41, _LostOpenTransaction). Without it the
 # buyer does not start.

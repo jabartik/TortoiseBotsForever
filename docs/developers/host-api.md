@@ -180,7 +180,7 @@ The module reads item and spell data through ForeverCore's own `ItemTemplate` an
 
 - `host/TbItemTemplateHelpers.h` — item facts the core keeps behind accessors or in another table (damage rows, required level, stack size, effect category/spell id, resistances).
 - `host/TbSpellHelpers.h` — classic spell values from the core's `classic_spell_value`/`classic_spell_cost` rows (effect base points, dice, mana), the school index of a school mask, the Classic name for a core-renamed spell, and the immunity/power questions.
-- `host/TbSpellChains.h` — the rank chains (the core's own chain, the SkillLineAbility links and the trainer prerequisite links), so no rank question is answered by name or level.
+- `host/TbSpellChains.h` — the rank chains (the core's own chain, the SkillLineAbility links, the trainer prerequisite links and the module's own links in `host/TbSpellChainLinks.h`, which win over the others; refresh the spell snapshot the guard test reads with `forever/tools/spell_chain_extract.py`), so no rank question is answered by name or level.
 
 Features that do not work yet are listed in `forever/docs/UNPORTED.md`, counted through `host/TbUnported.h`, logged once (`TortoiseBots: not ported yet: <name>`) and printed by `.tb unported`. A helper returns "the action did not happen", never an invented value.
 

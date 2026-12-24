@@ -124,6 +124,63 @@ int main()
         CHECK(lines[0].find(" max=501 b50=1 b100=1 b150=1 b250=1 b500=1 gt500=1 ") != std::string::npos);
     }
 
+    // Interrupt latency: the same cast picked twice keeps its first time; the kick that ends it is the sample.
+    {
+        rx::ReactionAggregator agg;
+        rx::BotKickState<int> kick;
+        kick.OnPick(1300, 7, 100, 1000, rx::Role::Dps, agg);
+        kick.OnPick(1500, 7, 100, 1400, rx::Role::Dps, agg); // start jitter or pushback: still the same cast id
+        CHECK(kick.Pending() == 1);
+        kick.OnKick(1700, 7, 100, true, rx::Role::Dps, agg);
+        CHECK(kick.Pending() == 0);
+        auto const snap = agg.TakeKickSnapshot();
+        rx::KickCounts const& c = snap[std::size_t(rx::Role::Dps)];
+        CHECK(c.landed.n == 1 && c.landed.sumMs == 400 && c.landed.b500 == 1);
+        CHECK(c.missed == 0 && c.seenN == 1 && c.seenSumMs == 300);
+        CHECK(rx::FormatKickLine(rx::Role::Dps, c) == "[REACTION] interrupt role=dps n=1 mean=400.0 max=400 b50=0 b100=0 "
+            "b150=0 b250=0 b500=1 gt500=0 missed=0 seen=300.0");
+    }
+
+    // A cast that ends without this bot's kick is a miss, never a long sample; the next cast starts afresh.
+    {
+        rx::ReactionAggregator agg;
+        rx::BotKickState<int> kick;
+        kick.OnPick(1100, 7, 100, 1000, rx::Role::Tank, agg);
+        kick.OnTurnEnd(true, true, rx::Role::Tank, agg, [](int, int& cast) { cast = 100; return true; });
+        CHECK(kick.Pending() == 1); // still on the bar
+        kick.OnTurnEnd(true, true, rx::Role::Tank, agg, [](int, int& cast) { cast = 101; return true; });
+        CHECK(kick.Pending() == 0);
+        kick.OnPick(9100, 7, 101, 9000, rx::Role::Tank, agg);
+        kick.OnTurnEnd(true, true, rx::Role::Tank, agg, [](int, int&) { return false; });
+        kick.OnKick(12001, 7, 101, true, rx::Role::Tank, agg); // nothing pending: nothing counted
+        auto const snap = agg.TakeKickSnapshot();
+        rx::KickCounts const& c = snap[std::size_t(rx::Role::Tank)];
+        CHECK(c.landed.n == 0 && c.missed == 2);
+        CHECK(rx::FormatKickWindowLines(snap).size() == 1);
+        CHECK(rx::FormatKickWindowLines(agg.TakeKickSnapshot()).empty());
+    }
+
+    // An unconfirmed kick is neither; death or leaving combat drops what is pending; the clock may wrap.
+    {
+        rx::ReactionAggregator agg;
+        rx::BotKickState<int> kick;
+        auto const gone = [](int, int&) { return false; };
+        kick.OnPick(1000, 7, 100, 900, rx::Role::Healer, agg);
+        kick.OnKick(1100, 7, 100, false, rx::Role::Healer, agg);
+        kick.OnTurnEnd(true, true, rx::Role::Healer, agg, gone);
+        kick.OnPick(3000, 8, 200, 2900, rx::Role::Healer, agg);
+        kick.OnTurnEnd(false, true, rx::Role::Healer, agg, gone);
+        kick.OnPick(4000, 8, 201, 3900, rx::Role::Healer, agg);
+        kick.OnTurnEnd(true, false, rx::Role::Healer, agg, gone);
+        CHECK(kick.Pending() == 0);
+        kick.OnPick(0xFFFFFF00u, 9, 300, 0xFFFFFE00u, rx::Role::Healer, agg);
+        kick.OnKick(100, 9, 300, true, rx::Role::Healer, agg);
+        auto const snap = agg.TakeKickSnapshot();
+        rx::KickCounts const& c = snap[std::size_t(rx::Role::Healer)];
+        CHECK(c.missed == 0 && c.landed.n == 1 && c.landed.sumMs == 356);
+        CHECK(c.seenN == 4 && c.seenSumMs == 100 + 100 + 100 + 256);
+    }
+
     std::printf("%s: %d checks, %d failed\n", g_fail ? "FAIL" : "PASS", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

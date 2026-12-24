@@ -50,8 +50,9 @@ ai::isolated_portal::Landing LandingOf(ai::TravelPortalExit const& portal, Team 
         if (terrain)
             terrain->UnloadMap(gx, gy);
         // A capital's own guards stand up to ~190 yd from where its portal lands, and only the other side's are
-        // hostile: the level tells the bot's own capital from the enemy's, which the area's faction mask does not.
-        landing.hostileLevel = destination.getHighestHostileLevelNear(250.0f, team);
+        // hostile: they tell the bot's own capital from the enemy's, which the area's faction mask does not. Counted, not
+        // rated: the spawn index stores no level (getHighestHostileLevelNear answers 0 on this core).
+        landing.hostiles = destination.getHostileSpawnCountNear(250.0f, team);
         return landing;
     });
 }

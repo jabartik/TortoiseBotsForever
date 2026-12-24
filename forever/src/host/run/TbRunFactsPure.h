@@ -68,6 +68,20 @@ inline bool StepFightRecordOfStep(DungeonRun::Run const& run)
     return run.stepFoughtStep == run.step;
 }
 
+// A rescue switches the run to Phase::Begin while the lead bot may still be walking to its point, and the glue's liquid probe
+// runs only during Phase::Walk: keep the walk's recorded goal height for that same point.
+inline bool KeepWalkSwimGoal(DungeonRun::Run const& run, Facts& f)
+{
+    if (!DungeonRun::Tuning().rescueArrivalCancel || !f.swim || !run.strandDue || run.walkGoalZ == run.walkZ)
+        return false;
+    f.walkSwim = true;
+    f.walkSwimX = run.walkX;
+    f.walkSwimY = run.walkY;
+    f.walkSwimPointZ = run.walkZ;
+    f.walkSwimZ = run.walkGoalZ;
+    return true;
+}
+
 // #351: the fight read's own budget. `engagedUnits` keeps kMaxListed units, and the glue visits at most this many candidates (an attacker set entry,
 // a victim, a PvE combat reference) to find them: four a kept unit, enough to meet a pack's units more than once. Without it a raid in a dense pull
 // visits every reference of every bot, so the tick grows with the pack instead of the group.
@@ -996,6 +1010,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         }
         if (bossEntry && f.bossHpPct < 0 && c.healthPct >= 0.0f)
             f.bossHpPct = static_cast<int>(c.healthPct);
+        // Before the radius filter below: a boss a script summoned beside the row's radius lives all the same.
+        f.bossReadAlive = f.bossReadAlive || (bossEntry && c.hostile && c.attackable);
         PullReadIn read;
         bool residue = false;
         if (pullStep)
@@ -1065,8 +1081,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
                     break;
             }
         }
-        else if (fromPoint > step.radius)
-            continue; // a boss step lists no patrollers
+        else if (fromPoint > step.radius && !(bossEntry && run.bossStepsDown.count(run.step)))
+            continue; // a boss step lists no patrollers; a replayed boss row lists its living boss wherever it stands
         bool known = false;
         for (UnitFact const& have : f.units)
             known = known || have.guid == c.handle;
@@ -1249,6 +1265,7 @@ struct BossSpawnObs
     bool isOwn = false;             // the step's own spawn
     bool loaded = false;
     bool gridLoaded = true;         // the spawn's grid is loaded
+    bool inactive = false;          // a pool row this instance did not spawn: never the boss here
     bool alive = false;
     bool respawnPending = false;    // not loaded and a future respawn time: dead, body gone
     std::uint32_t entry = 0;
@@ -1263,7 +1280,8 @@ inline void ReadBossSearch(Facts& f, ai::PlanStep const& step, std::vector<BossS
     {
         if (!s.loaded && !s.respawnPending)
         {
-            if (!s.gridLoaded)
+            // A pool row the instance did not spawn is not a spot the search missed, whatever its grid.
+            if (!s.gridLoaded && !s.inactive)
                 f.bossSearchUnloaded = true;
             continue;
         }
