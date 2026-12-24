@@ -125,14 +125,17 @@ static float StandPullIdlePackRadius(PlayerbotAI* ai, Player* bot, ObjectGuid co
 
 // TortoiseBots.Run.IdlePackFloor: 0 off (the plain 3D distance), else the height gap across which the core's CanStartAttack
 // lets this non-flying creature wake (CREATURE_Z_ATTACK_RANGE + its combat distance + both combat reaches) plus the route margin.
-// A flyer has no floor: 0 (any height).
-static float StandPullIdlePackFloorYd(Player* bot, Unit* unit)
+// Read once per scan (the key's config lookup is not per idle unit). A flyer has no floor: 0 (any height).
+static bool StandPullIdlePackFloorOn()
 {
     static std::atomic<bool> quiet{false};
     bool const quietRead = quiet.exchange(true, std::memory_order_relaxed);
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.IdlePackFloor", false, quietRead))
-        return 0.0f;
-    if (!bot || !unit || !unit->IsInWorld())
+    return sConfigMgr->GetBoolDefault("TortoiseBots.Run.IdlePackFloor", false, quietRead);
+}
+
+static float StandPullIdlePackFloorYd(Player* bot, Unit* unit, bool floorOn)
+{
+    if (!floorOn || !bot || !unit || !unit->IsInWorld())
         return 0.0f;
     Creature* const creature = unit->ToCreature();
     if (!creature || creature->CanFly())
@@ -151,6 +154,7 @@ bool StandPullTargetNearIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
         *packGuid = ObjectGuid();
     if (!ai || !ai->GetAiObjectContext() || !target || !target->IsInWorld())
         return false;
+    bool const floorOn = StandPullIdlePackFloorOn();
     float const tx = target->GetPositionX(), ty = target->GetPositionY(), tz = target->GetPositionZ();
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
     {
@@ -163,7 +167,7 @@ bool StandPullTargetNearIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
         if (!unit)
             continue;
         ai::StandPullIdlePack pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()};
-        pack.floorYd = StandPullIdlePackFloorYd(bot, unit);
+        pack.floorYd = StandPullIdlePackFloorYd(bot, unit, floorOn);
         if (ai::StandPullTargetNearIdlePack(tx, ty, tz, &pack, 1, reachYd))
         {
             if (packGuid)
@@ -187,6 +191,7 @@ bool StandPullWalkEntersIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
         *packGuid = ObjectGuid();
     if (!ai || !ai->GetAiObjectContext() || !bot || !target || !target->IsInWorld() || !bot->GetMap())
         return false;
+    bool const floorOn = StandPullIdlePackFloorOn();
     std::vector<ai::StandPullIdlePack> packs;
     std::vector<ObjectGuid> guids;
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
@@ -200,7 +205,7 @@ bool StandPullWalkEntersIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
         if (!unit || !unit->IsInWorld())
             continue;
         ai::StandPullIdlePack pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()};
-        pack.floorYd = StandPullIdlePackFloorYd(bot, unit);
+        pack.floorYd = StandPullIdlePackFloorYd(bot, unit, floorOn);
         packs.push_back(pack);
         guids.push_back(guid);
     }
@@ -1002,6 +1007,7 @@ void StandLeashScanIdlePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosi
 {
     anyIdle = false;
     crosses = false;
+    bool const floorOn = StandPullIdlePackFloorOn();
     std::vector<ai::StandPullWalkPoint> points;
     if (route && route->size() >= 2)
     {
@@ -1027,7 +1033,7 @@ void StandLeashScanIdlePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosi
             continue;
         Unit* const unit = ai->GetUnit(guid);
         ai::StandPullIdlePack pack{unit->GetPositionX(), unit->GetPositionY(), radius + slackYd, unit->GetPositionZ()};
-        pack.floorYd = StandPullIdlePackFloorYd(bot, unit);
+        pack.floorYd = StandPullIdlePackFloorYd(bot, unit, floorOn);
         if (ai::StandPullSupportWalkPassesIdlePack(points.data(), points.size(), pack))
         {
             crosses = true;
