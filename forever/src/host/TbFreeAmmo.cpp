@@ -2,6 +2,7 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
+#include "host/TbCoreGlue.h"
 #include "host/TbPartyAmmo.h"
 #include "host/TbPetFactory.h"
 #include "host/run/TbRunGiveItems.h"
