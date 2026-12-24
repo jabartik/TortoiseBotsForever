@@ -86,7 +86,7 @@ namespace ai
     // HealSightWalkPolicy.h: the facts of this member's walk into sight of `target`, a friendly unit, within `range`.
     HealSightFacts HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range);
     // R1: one checked leg of the walk to a dead party member's stopping point (no step that wakes an idle pack).
-    struct RaiseWalkLeg { bool blocked = false; bool hasLeg = false; float x = 0.0f, y = 0.0f, z = 0.0f; };
+    struct RaiseWalkLeg { bool blocked = false; bool unreachable = false; bool hasLeg = false; float x = 0.0f, y = 0.0f, z = 0.0f; };
     RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd);
 
     class ReachTargetAction : public MovementAction, public Qualified
@@ -2002,12 +2002,21 @@ namespace ai
                             ai->StopMoving();
                         return false;
                     }
+                    if (leg.unreachable)
+                        return false;
                     raiseLeg_ = leg;
                     raiseLegTarget_ = target->GetGUID();
                     raiseLegMs_ = WorldTimer::getMSTime();
                 }
             }
             return ReachTargetAction::isUseful();
+        }
+
+        virtual bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false) override
+        {
+            if (RaiseTargetInScope(target))
+                return false;
+            return ReachTargetAction::StepDownOffLedge(target, clearOfSleepers);
         }
 
         virtual bool MoveIntoRange(Unit* target, float distance) override

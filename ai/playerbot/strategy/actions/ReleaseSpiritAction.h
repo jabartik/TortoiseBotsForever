@@ -321,18 +321,39 @@ namespace ai
             Player* const master = ai->GetLiveMaster();
             bool const playerIsBody = playerLed && master && !master->IsAlive() &&
                 !master->HasPlayerFlag(static_cast<PlayerFlags>(PLAYER_FLAGS_GHOST));
-            if (playerIsBody && !livingRezzer && !crewCombat)
+            bool const playerReleased = playerLed && master && (master->IsAlive() ||
+                master->HasPlayerFlag(static_cast<PlayerFlags>(PLAYER_FLAGS_GHOST)));
+            // A complete wipe is latched once every live member is dead at one moment;
+            // after it, no raised class at the entrance counts as a raiser for the dead.
+            bool allGroupDead = false;
+            if (Group* const group = bot->GetGroup())
             {
-                if (!wipeSinceMs_)
-                    wipeSinceMs_ = nowMs ? nowMs : 1;
+                allGroupDead = true;
+                int seen = 0;
+                for (Player* member : LiveGroupMembers(group))
+                {
+                    if (!member)
+                        continue;
+                    ++seen;
+                    if (member->IsAlive())
+                    {
+                        allGroupDead = false;
+                        break;
+                    }
+                }
+                if (!seen)
+                    allGroupDead = false;
             }
-            else
-                wipeSinceMs_ = 0;
-            uint32 const wipeMs = wipeSinceMs_ ? static_cast<uint32>(nowMs - wipeSinceMs_) : 0;
+            if (allGroupDead && !wipeSinceMs_)
+                wipeSinceMs_ = nowMs ? nowMs : 1;
+            bool const wipeComplete = wipeSinceMs_ != 0;
+            uint32 const wipeMs = wipeComplete ? static_cast<uint32>(nowMs - wipeSinceMs_) : 0;
+            bool const playerComing = playerLed && ai->PartyPlayerComingToRaise();
             TortoiseBots::RunReleaseHold::AutoRelease const verdict = TortoiseBots::RunReleaseHold::Decide(
                 TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter()),
                 TortoiseBots::RunReleaseHold::HeldByRun(bot), livingRezzer, crewCombat,
-                bot->GetMap() && bot->GetMap()->Instanceable(), playerLed, deadMs, raiserOnWay, playerIsBody, wipeMs);
+                bot->GetMap() && bot->GetMap()->Instanceable(), playerLed, deadMs, raiserOnWay, playerIsBody, wipeMs,
+                wipeComplete, playerReleased, playerComing);
             if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Wait)
                 return false;
             if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Release)

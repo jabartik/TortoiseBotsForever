@@ -927,7 +927,11 @@ void BotMgr::NoteMovementOrder(Player* bot, std::string const& verb)
         itr->second.move.Given(verb, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     if (PlayerbotAI* const ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
-        ai->ClearPartyReturnWait();
+    {
+        ai->NotePartyReturnOrder();
+        if (verb == "follow" || verb == "come" || verb == "summon" || verb == "landed")
+            ai->EndPartyRaiseFollowHold();
+    }
 #endif
 }
 

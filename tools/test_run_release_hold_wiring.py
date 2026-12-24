@@ -55,6 +55,15 @@ class RunReleaseHoldWiringTest(unittest.TestCase):
         self.assertIn("deadMs", call)
         self.assertIn("raiserOnWay", call)
 
+    def test_a_complete_wipe_releases_over_a_released_raiser_until_the_player_asks_for_it(self):
+        decide = body(SEAM, "inline AutoRelease Decide(", "\n}\n")
+        self.assertIn("wipeComplete && !playerComing && (playerReleased || wipeMs >= kPlayerWipeWaitMs)", decide)
+        self.assertIn("wipeComplete", self.useful)
+        self.assertIn("playerReleased", self.useful)
+        self.assertIn("playerComing", self.useful)
+        self.assertIn("allGroupDead", self.useful)
+        self.assertIn("PartyPlayerComingToRaise()", self.useful)
+
     def test_the_verdicts_map_to_wait_release_and_fall_through(self):
         u = self.useful
         self.assertIn("if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Wait)\n                return false;", u)

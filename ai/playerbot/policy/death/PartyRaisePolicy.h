@@ -11,9 +11,12 @@
 // Pure and core-free: forever/tools/test_party_res_policy.cpp includes it.
 // The glue owns the world reads (master, group, map, spells, packs).
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots
@@ -30,6 +33,10 @@ namespace partyraise
     inline constexpr std::uint32_t kBlockedMs = 10000;
     inline constexpr std::uint32_t kManaHoldMs = 60000;
     inline constexpr std::uint32_t kDeadBoundMs = 300000;
+    // An unreachable body holds the healer's follow for at most this much in all,
+    // and after a hold ends (or a player says follow/summon) not again for this long.
+    inline constexpr std::uint32_t kFollowHoldMs = 30000;
+    inline constexpr std::uint32_t kFollowAgainMs = 60000;
     // A creature wakes on a member from up to ~45-50 yd (attack distance cap plus both bodies' reaches).
     inline constexpr float kMaxWakeYd = 52.0f;
     inline constexpr float kMinLegYd = 5.0f;
@@ -130,6 +137,86 @@ namespace partyraise
     inline std::string RaiseManaLine(std::string const& bodyName)
     {
         return "I need mana first, then I raise " + bodyName + ".";
+    }
+
+    // A party line is said once per death: the body and when it died make the key.
+    using RaiseTargetKey = std::pair<std::uint64_t, std::uint64_t>;
+
+    inline RaiseTargetKey RaiseKeyFor(std::uint64_t bodyGuid, std::uint64_t deathTime)
+    {
+        return { bodyGuid, deathTime };
+    }
+
+    inline bool RaiseLineFresh(std::map<RaiseTargetKey, std::uint8_t>& said, RaiseTargetKey const& key, std::uint8_t bit)
+    {
+        std::uint8_t& bits = said[key];
+        if (bits & bit)
+            return false;
+        bits |= bit;
+        return true;
+    }
+
+    // Per-body follow hold while a raise is wanted: at most kFollowHoldMs in
+    // all, and after it ends (a cap or a player order) not again for kFollowAgainMs.
+    struct RaiseFollowClock
+    {
+        RaiseTargetKey key{ 0, 0 };
+        std::uint32_t heldMs = 0;
+        std::uint32_t lastMs = 0;
+        std::uint32_t endedMs = 0;
+        bool active = false;
+    };
+
+    inline bool RaiseFollowHold(RaiseFollowClock& clock, RaiseTargetKey const& key, std::uint32_t nowMs, bool want)
+    {
+        if (clock.key != key)
+        {
+            clock = RaiseFollowClock();
+            clock.key = key;
+        }
+        if (!want)
+        {
+            clock.active = false;
+            return false;
+        }
+        if (clock.endedMs && static_cast<std::uint32_t>(nowMs - clock.endedMs) < kFollowAgainMs)
+            return false;
+        if (clock.heldMs >= kFollowHoldMs)
+            return false;
+        if (!clock.active)
+        {
+            clock.active = true;
+            clock.lastMs = nowMs;
+        }
+        else
+        {
+            std::uint32_t const dt = nowMs - clock.lastMs;
+            clock.lastMs = nowMs;
+            clock.heldMs = clock.heldMs + dt >= kFollowHoldMs ? kFollowHoldMs : clock.heldMs + dt;
+        }
+        if (clock.heldMs >= kFollowHoldMs)
+        {
+            clock.active = false;
+            clock.endedMs = nowMs ? nowMs : 1;
+            return false;
+        }
+        return true;
+    }
+
+    inline void RaiseFollowEnd(RaiseFollowClock& clock, std::uint32_t nowMs)
+    {
+        if (clock.key.first || clock.key.second)
+        {
+            clock.active = false;
+            clock.endedMs = nowMs ? nowMs : 1;
+        }
+    }
+
+    // A departing raiser cancels the dead body's 300 s bound only while it
+    // keeps coming nearer or is casting its raise.
+    inline bool RaiserApproaching(bool havePrevious, float previousYd, float nowYd, bool casting)
+    {
+        return casting || (havePrevious && nowYd + 0.25f < previousYd);
     }
 
     inline std::string RaiseEnemiesLine(std::string const& bodyName)

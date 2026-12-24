@@ -30,21 +30,22 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("PartyRaiseBlocked(", src)
         self.assertIn("RaiseScope::Dungeon", src)
         self.assertIn("RaiseScope::Outdoors", src)
+        self.assertIn("NotePartyRaiseMemberState(member)", src)
         # a living member fighting limits the raise to SightDistance (policy facts)
         self.assertIn("livingMemberFighting", src)
 
     def test_scope_guards_bots_alone_run_raid_battleground(self):
         src = text("ai/playerbot/PlayerbotAI.cpp")
-        fn = body(src, "bool PlayerbotAI::InPlayerLedDungeon()", "bool PlayerbotAI::InPlayerLedOutdoors()")
-        self.assertIn("InBattleground()", fn)
-        self.assertIn("BotInLiveRun(bot)", fn)
-        self.assertIn("map->IsRaid()", fn)
-        self.assertIn("GetLiveMaster()", fn)
-        self.assertIn("IsMember(master->GetGUID())", fn)
+        scope = body(src, "TortoiseBots::partyraise::RaiseScope PlayerbotAI::PlayerPartyRaiseScope()",
+                     "bool PlayerbotAI::InPlayerLedDungeon()")
+        for needle in ("InBattleground()", "BotInLiveRun(bot)", "map->IsRaid()", "GetLiveMaster()",
+                       "IsMember(master->GetGUID())", "RaiseScopeFor(", "inFiveManDungeon", "inRaid",
+                       "inBattleground", "inLiveRun"):
+            self.assertIn(needle, scope, needle)
+        dungeon = body(src, "bool PlayerbotAI::InPlayerLedDungeon()", "bool PlayerbotAI::InPlayerLedOutdoors()")
+        self.assertIn("RaiseScope::Dungeon", dungeon)
         out = body(src, "bool PlayerbotAI::InPlayerLedOutdoors()", "bool PlayerbotAI::PartyRaiseCanRaise()")
-        self.assertIn("InBattleground()", out)
-        self.assertIn("BotInLiveRun(bot)", out)
-        self.assertIn("!map->IsDungeon() && !map->IsRaid()", out)
+        self.assertIn("RaiseScope::Outdoors", out)
 
     def test_reach_action_walks_in_checked_legs_waits_for_mana_and_says_once(self):
         hdr = text("ai/playerbot/strategy/actions/ReachTargetActions.h")
@@ -54,28 +55,77 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("PartyRaiseNoteBlocked(target)", act)
         self.assertIn("PartyRaiseSayEnemiesOnce(target)", act)
         self.assertIn("RaiseWalkLegFor(ai, bot, target, stopYd)", act)
+        self.assertIn("if (leg.unreachable)", act)
+        self.assertIn("virtual bool StepDownOffLedge(Unit* target", act)
+        self.assertIn("virtual bool StepDownOffLedge(Unit* target", text("ai/playerbot/strategy/actions/MovementActions.h"))
         cpp = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
         leg = body(cpp, "ai::RaiseWalkLeg ai::RaiseWalkLegFor", "bool ai::StandLeashRouteVetoed")
         self.assertIn("RaiseWalkLegYd(sPlayerbotAIConfig.sightDistance)", leg)
         self.assertIn("StandLeashScanIdlePacks(ai, bot, &legRoute", leg)
+        self.assertIn("to.isPathTo(route", leg)
+        self.assertIn("out.unreachable = true", leg)
         self.assertIn("stopYd", leg)
 
     def test_follow_stands_down_while_raising_or_waiting_for_mana(self):
         src = text("ai/playerbot/strategy/actions/FollowActions.cpp")
         useful = body(src, "bool FollowAction::isUseful()", "bool FollowAction::ObserveDungeonFollowStall")
-        self.assertIn("PartyRaiseShouldSuppressFollow()", useful)
+        self.assertIn("PartyHoldFollow(followTarget)", useful)
         ai = text("ai/playerbot/PlayerbotAI.cpp")
         sup = body(ai, "bool PlayerbotAI::PartyRaiseShouldSuppressFollow()", "bool PlayerbotAI::PartyRaiserOnWay()")
         self.assertIn("PartyRaiseCanRaise()", sup)
         self.assertIn("PartyRaiseManaShort(target)", sup)
         self.assertIn("PartyRaiseManaHoldActive(target)", sup)
         self.assertIn("party member to resurrect", sup)
+        self.assertIn("RaiseFollowHold(", sup)
+        self.assertIn("PartyRaiseDeathKey(target)", sup)
 
-    def test_lines_are_the_agreed_ones(self):
+    def test_unreachable_follow_hold_is_capped_and_ended_by_follow_and_summon(self):
+        policy = text("ai/playerbot/policy/death/PartyRaisePolicy.h")
+        self.assertIn("kFollowHoldMs = 30000", policy)
+        self.assertIn("kFollowAgainMs = 60000", policy)
+        self.assertIn("RaiseFollowHold(", policy)
+        self.assertIn("RaiseFollowEnd(", policy)
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        move = body(ai, "void PlayerbotAI::SetMovementStrategy(const std::string& movement)",
+                    "void PlayerbotAI::EnsureDefaultMovementStrategy")
+        self.assertIn('if (movement == "follow")', move)
+        self.assertIn("EndPartyRaiseFollowHold()", move)
+        end = body(ai, "void PlayerbotAI::EndPartyRaiseFollowHold()", "float PlayerbotAI::GetLevelFloat")
+        self.assertIn("RaiseFollowEnd(raiseFollow_", end)
+        mgr = text("forever/src/TbBotMgr.cpp")
+        note = body(mgr, "void BotMgr::NoteMovementOrder", "// A new engine starts")
+        self.assertIn("EndPartyRaiseFollowHold()", note)
+        self.assertIn('verb == "follow"', note)
+        self.assertIn('verb == "summon"', note)
+        summon = text("forever/src/host/TbHostSummon.cpp")
+        self.assertIn('NoteMovementOrder(bot, "summon")', summon)
+
+    def test_lines_are_per_death_and_the_agreed_ones(self):
         src = text("ai/playerbot/policy/death/PartyRaisePolicy.h")
         self.assertIn('"I need mana first, then I raise "', src)
         self.assertIn('"I cannot reach "', src)
         self.assertIn('", there are enemies in between."', src)
+        self.assertIn("RaiseTargetKey = std::pair<std::uint64_t, std::uint64_t>", src)
+        self.assertIn("RaiseLineFresh(", src)
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        lines = body(ai, "void PlayerbotAI::PartyRaiseSayManaOnce", "bool PlayerbotAI::PartyRaiseShouldSuppressFollow")
+        self.assertIn("PartyRaiseDeathKey(target)", lines)
+        self.assertIn("RaiseLineFresh(raiseLinesSaid_, key, 1)", lines)
+        self.assertIn("RaiseLineFresh(raiseLinesSaid_, key, 2)", lines)
+        member = body(ai, "void PlayerbotAI::NotePartyRaiseMemberState", "void PlayerbotAI::PartyRaiseSayManaOnce")
+        self.assertIn("partyMemberDeadSinceMs_.erase(key)", member)
+        self.assertIn("partyMemberDeadSinceMs_[key] =", member)
+        self.assertIn("RaiseKeyFor(guid, deathTime)", member)
+
+    def test_raiser_on_way_counts_only_a_bot_coming_nearer_or_casting(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        raiser = body(ai, "bool PlayerbotAI::PartyRaiserOnWay()", "bool PlayerbotAI::PartyHoldFollow")
+        self.assertIn("PlayerbotAIStorage::Instance().GetAI(member)", raiser)
+        self.assertIn("RaiserApproaching(", raiser)
+        self.assertIn("IsResurrectRequestedBy", raiser)
+        self.assertNotIn("PartyRaiseSpellFor(member)", raiser)
+        self.assertNotIn("member->GetSession()", raiser)
+        self.assertIn("RaiserApproaching(", text("ai/playerbot/policy/death/PartyRaisePolicy.h"))
 
 
 class PartyReturnWiring(unittest.TestCase):
@@ -86,41 +136,61 @@ class PartyReturnWiring(unittest.TestCase):
         self.assertIn("SetPartyReturnWait()", reloc)
         self.assertIn("if (released)", src)
 
-    def test_mark_holds_follow_and_formation_station(self):
+    def test_mark_holds_follow_and_formation_station_with_one_shared_check(self):
         src = text("ai/playerbot/strategy/actions/FollowActions.cpp")
         useful = body(src, "bool FollowAction::isUseful()", "bool FollowAction::ObserveDungeonFollowStall")
-        self.assertIn("PartyReturnHoldsMovement()", useful)
-        self.assertIn("FOLLOW_MOTION_TYPE", useful)
-        self.assertIn("PartyReturnWayWakes(followTarget)", useful)
+        self.assertIn("PartyHoldFollow(followTarget)", useful)
         station = body(src, "bool FormationStationAction::isUseful()", "bool FleeToMasterAction::isUseful()")
-        self.assertIn("PartyReturnHoldsMovement()", station)
+        self.assertIn("PartyHoldFollow(", station)
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        hold = body(ai, "bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)",
+                    "bool PlayerbotAI::PartyReturnMarkActive()")
+        for needle in ("PartyRaiseShouldSuppressFollow()", "PartyReturnHoldsMovement()",
+                       "MayFollowDeadPlayer(PartyReturnWaitMarked()", "PartyReturnWayWakes(followTarget)",
+                       "FOLLOW_MOTION_TYPE", "StopMoving()"):
+            self.assertIn(needle, hold, needle)
+        self.assertIn("PartyHoldFollow", text("ai/playerbot/PlayerbotAI.h"))
 
     def test_pull_join_and_caller_clears(self):
         pull = text("ai/playerbot/strategy/triggers/PullTriggers.cpp")
         active = body(pull, "bool ShouldPullTrigger::IsActive()", "return PullNearestTargetAction::FindPullTarget(ai) != nullptr;")
         self.assertIn("PartyReturnMarkActive()", active)
         self.assertIn("InPlayerLedDungeon()", active)
-        self.assertIn("!master->IsAlive()", active)
-        self.assertIn("master->GetMapId() != bot->GetMapId()", active)
+        self.assertIn("PullAllowed(", active)
+        self.assertIn("master->IsAlive()", active)
+        self.assertIn("master->GetMapId() == bot->GetMapId()", active)
         atk = text("ai/playerbot/strategy/values/AttackersValue.cpp")
-        self.assertEqual(atk.count("&& !ai->PartyReturnMarkActive()"), 2)
+        self.assertEqual(atk.count("JoinAllowed(ai->PartyReturnMarkActive())"), 2)
         mgr = text("forever/src/TbBotMgr.cpp")
         note = body(mgr, "void BotMgr::NoteMovementOrder", "// A new engine starts")
-        self.assertIn("ClearPartyReturnWait()", note)
+        self.assertIn("NotePartyReturnOrder()", note)
+        self.assertNotIn("ClearPartyReturnWait()", note)
 
     def test_mark_is_cleared_for_every_reason(self):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
         mark = body(ai, "bool PlayerbotAI::PartyReturnMarkActive()", "bool PlayerbotAI::PartyReturnWayWakes")
-        for needle in ("!bot->IsAlive()", "!InPlayerLedDungeon()", "GetMapId() != partyReturnMapId_",
-                       "GetInstanceId() != partyReturnInstanceId_", "kClearYd", "ClearPartyReturnWait()"):
-            self.assertIn(needle, mark)
+        self.assertIn("Clears(partyReturnWait_", mark)
+        for needle in ("within", "partyReturnOrdered_", "dead", "leftMap", "scopeEnded",
+                       "GetMapId() != partyReturnMapId_", "GetInstanceId() != partyReturnInstanceId_",
+                       "kClearYd", "ClearPartyReturnWait()"):
+            self.assertIn(needle, mark, needle)
         self.assertIn("ClearPartyReturnWait", text("ai/playerbot/PlayerbotAI.h"))
+        self.assertIn("NotePartyReturnOrder", text("ai/playerbot/PlayerbotAI.h"))
+
+    def test_entrance_line_waits_for_the_real_hold(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        setter = body(ai, "void PlayerbotAI::SetPartyReturnWait()", "void PlayerbotAI::NotePartyReturnOrder()")
+        self.assertNotIn("TellPlayer(", setter)
+        self.assertIn("partyReturnToldMs_ = 0;", setter)
+        holds = body(ai, "bool PlayerbotAI::PartyReturnHoldsMovement()", "void PlayerbotAI::SetPartyReturnWait()")
+        self.assertIn("MessageDue(now, partyReturnToldMs_)", holds)
+        self.assertIn("EntranceLine()", holds)
 
     def test_outdoor_revive_runs_the_enemy_check_after_60_s_and_not_the_spirit_healer(self):
         src = text("ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp")
         block = body(src, "bool const freeReviveCheck =", "sLog.outDetail(\"[BOT CORPSE] %s: revive from corpse - RECLAIMING corpse now\"")
         self.assertIn("InPlayerLedOutdoors()", block)
-        self.assertIn("OutdoorReviveWaitExpired", block)
+        self.assertIn("if (TortoiseBots::partyreturn::OutdoorReviveWaitExpired(true, ai->safeReviveUnsafeSinceMs_, WorldTimer::getMSTime()))", block)
         self.assertIn("GetUnitsAggro", block)
         self.assertIn("!playerMasterOutdoor && decision == TortoiseBots::SafeReviveDecision::SpiritHealer", block)
 
@@ -128,13 +198,24 @@ class PartyReturnWiring(unittest.TestCase):
         hold = text("runtime/RunReleaseHold.h")
         self.assertIn("kPlayerLedDeadBoundMs = 300000", hold)
         self.assertIn("kPlayerWipeWaitMs = 60000", hold)
+        self.assertIn("wipeComplete && !playerComing && (playerReleased || wipeMs >= kPlayerWipeWaitMs)", hold)
         src = text("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
         useful = body(src, "virtual bool isUseful() override", "bool ShouldHoldFreeDeathRelease() const")
-        self.assertIn("deadSinceMs_", useful)
-        self.assertIn("playerLed", useful)
-        self.assertIn("PartyRaiserOnWay()", useful)
-        self.assertIn("wipeSinceMs_", useful)
+        for needle in ("deadSinceMs_", "playerLed", "PartyRaiserOnWay()", "wipeSinceMs_", "allGroupDead",
+                       "wipeComplete", "playerReleased", "playerComing", "PartyPlayerComingToRaise()",
+                       "wipeComplete, playerReleased, playerComing"):
+            self.assertIn(needle, useful, needle)
         self.assertIn("PlayerMasterInstanceRelease(livingRezzer, crewCombat, playerIsBody, wipeMs)", useful)
+
+    def test_player_stay_or_wait_word_latches_coming_to_raise(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        handler = body(ai, "void PlayerbotAI::HandleCommand(", "void PlayerbotAI::PublishChatGate()")
+        self.assertIn('first == "stay"', handler)
+        self.assertIn('first == "wait"', handler)
+        self.assertIn("NotePartyPlayerComingToRaise()", handler)
+        self.assertIn('filtered.compare(0, 15, "wait for attack") != 0', handler)
+        res = body(ai, "void PlayerbotAI::OnResurrected()", "void PlayerbotAI::HandleCommands()")
+        self.assertIn("partyPlayerComingToRaise_ = false;", res)
 
     def test_entrance_line_is_the_agreed_one(self):
         src = text("ai/playerbot/policy/death/PartyReturnPolicy.h")

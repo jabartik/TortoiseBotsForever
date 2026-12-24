@@ -76,6 +76,7 @@ Unit* PartyMemberToResurrect::Calculate()
             if (!member || member == bot || !member->IsInWorld() ||
                 member->GetMapId() != bot->GetMapId() || member->GetInstanceId() != bot->GetInstanceId())
                 continue;
+            ai->NotePartyRaiseMemberState(member);
             if (member->IsAlive())
             {
                 if (member->IsInCombat())

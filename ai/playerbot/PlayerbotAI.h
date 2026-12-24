@@ -33,6 +33,7 @@
 #include "playerbot/CastEventPolicy.h"
 #include "playerbot/ReactionMetricsPolicy.h"
 #include "playerbot/SharedEnemyScanPolicy.h"
+#include "playerbot/policy/death/PartyRaisePolicy.h"
 #include "../../runtime/BotManager.h"
 
 class Player;
@@ -865,6 +866,7 @@ public:
     Player* GetGroupMaster();
     // Player-led party scope (design 24 Dec): a real player master online and in the bot's group,
     // five-man dungeon (or outdoors for the rules marked so), not a raid, battleground or live run.
+    TortoiseBots::partyraise::RaiseScope PlayerPartyRaiseScope();
     bool InPlayerLedDungeon();
     bool InPlayerLedOutdoors();
     // R1: raise a dead party member far from the fight.
@@ -876,15 +878,22 @@ public:
     void PartyRaiseSayManaOnce(Unit* target);
     void PartyRaiseSayEnemiesOnce(Unit* target);
     bool PartyRaiseShouldSuppressFollow();
-    // R2: is a living member walking to raise this dead bot (or a cast/request pending)?
+    void NotePartyRaiseMemberState(Player* member);
+    TortoiseBots::partyraise::RaiseTargetKey PartyRaiseDeathKey(Unit* target);
+    // R2: is a living BOT coming nearer or casting its raise on this dead body?
     bool PartyRaiserOnWay();
+    bool PartyPlayerComingToRaise() const { return partyPlayerComingToRaise_; }
+    void NotePartyPlayerComingToRaise() { partyPlayerComingToRaise_ = true; }
     // R3: come back together at the entrance.
+    bool PartyHoldFollow(Unit* followTarget);
     bool PartyReturnMarkActive();
     bool PartyReturnHoldsMovement();
     bool PartyReturnWayWakes(Unit* target);
     void SetPartyReturnWait();
     bool PartyReturnWaitMarked() const { return partyReturnWait_; }
+    void NotePartyReturnOrder();
     void ClearPartyReturnWait();
+    void EndPartyRaiseFollowHold();
 
     bool IsGroupLeader() { return bot->GetGroup() && bot->GetGroup()->GetLeaderGUID() == bot->GetGUID(); }
     ai::BotPartyFacts BuildBotPartyFacts();
@@ -1221,8 +1230,13 @@ public:
     std::map<uint64, uint32> raiseBlockedUntilMs_;
     uint64 raiseManaBodyKey_ = 0;
     uint32 raiseManaSinceMs_ = 0;
-    std::map<uint64, uint8> raiseLinesSaid_;
+    std::map<TortoiseBots::partyraise::RaiseTargetKey, uint8> raiseLinesSaid_;
+    std::map<uint64, uint32> partyMemberDeadSinceMs_;
+    TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;
+    std::map<uint64, float> raiserApproachYd_;
+    bool partyPlayerComingToRaise_ = false;
     bool partyReturnWait_ = false;
+    bool partyReturnOrdered_ = false;
     uint32 partyReturnMapId_ = 0;
     uint32 partyReturnInstanceId_ = 0;
     uint32 partyReturnToldMs_ = 0;

@@ -1440,7 +1440,12 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     WorldPosition const from(bot);
     WorldPosition const to(target);
     std::vector<WorldPosition> route = from.GetPathTo(to, bot);
-    if (route.empty() || route.front().distance(from) > 2.0f)
+    if (route.empty() || !to.isPathTo(route, std::max(5.0f, stopYd + 2.0f)))
+    {
+        out.unreachable = true;
+        return out;
+    }
+    if (route.front().distance(from) > 2.0f)
         route.insert(route.begin(), from);
     if (route.back().distance(to) > 0.5f)
         route.push_back(to);

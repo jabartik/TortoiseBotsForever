@@ -95,6 +95,57 @@ static void TestRaisePick()
     CHECK(RaiseEnemiesLine("Plchun") == "I cannot reach Plchun, there are enemies in between.");
 }
 
+static void TestRaisePerDeathAndFollowHold()
+{
+    using namespace partyraise;
+
+    // Lines are per death (body + death time), not once per body forever.
+    RaiseTargetKey const first = RaiseKeyFor(7, 1000);
+    RaiseTargetKey const second = RaiseKeyFor(7, 2000);
+    CHECK(first != second);
+    std::map<RaiseTargetKey, std::uint8_t> said;
+    CHECK(RaiseLineFresh(said, first, 1));
+    CHECK(!RaiseLineFresh(said, first, 1));
+    CHECK(RaiseLineFresh(said, first, 2));
+    CHECK(!RaiseLineFresh(said, first, 2));
+    CHECK(RaiseLineFresh(said, second, 1));
+
+    // An unreachable body holds follow at most 30 s in all per body, then not again for 60 s.
+    RaiseFollowClock clock;
+    CHECK(RaiseFollowHold(clock, first, 1000, true));
+    CHECK(RaiseFollowHold(clock, first, 11000, true));
+    CHECK(!RaiseFollowHold(clock, first, 31000, true));
+    CHECK(!RaiseFollowHold(clock, first, 32000, true));
+    CHECK(!RaiseFollowHold(clock, first, 91000, true)); // 30 s used in all: no more for this body
+    // A new death of the same body is a new clock.
+    CHECK(RaiseFollowHold(clock, second, 92000, true));
+
+    // Not wanting the hold pauses it without spending the budget.
+    RaiseFollowClock pause;
+    CHECK(RaiseFollowHold(pause, first, 1000, true));
+    CHECK(!RaiseFollowHold(pause, first, 5000, false));
+    CHECK(RaiseFollowHold(pause, first, 6000, true));
+    CHECK(RaiseFollowHold(pause, first, 16000, true));
+    CHECK(RaiseFollowHold(pause, first, 26000, true));
+    CHECK(!RaiseFollowHold(pause, first, 36000, true));
+
+    // A follow or summon order ends it at once and starts the 60 s quiet.
+    RaiseFollowClock ended;
+    CHECK(RaiseFollowHold(ended, second, 1000, true));
+    CHECK(RaiseFollowHold(ended, second, 5000, true));
+    RaiseFollowEnd(ended, 5000);
+    CHECK(!RaiseFollowHold(ended, second, 6000, true));
+    CHECK(!RaiseFollowHold(ended, second, 64999, true));
+    CHECK(RaiseFollowHold(ended, second, 65000, true)); // 60 s quiet over, 4 s budget left
+
+    // Only a raiser that comes nearer or casts cancels the 300 s bound.
+    CHECK(RaiserApproaching(false, 0.0f, 50.0f, true));
+    CHECK(RaiserApproaching(false, 0.0f, 50.0f, false) == false);
+    CHECK(RaiserApproaching(true, 50.0f, 49.5f, false));
+    CHECK(!RaiserApproaching(true, 50.0f, 49.9f, false));
+    CHECK(!RaiserApproaching(true, 50.0f, 55.0f, false));
+}
+
 static void TestReturnPolicy()
 {
     using namespace partyreturn;
@@ -142,6 +193,7 @@ int main()
 {
     TestRaiseScope();
     TestRaisePick();
+    TestRaisePerDeathAndFollowHold();
     TestReturnPolicy();
     std::cout << "party res policy: ok\n";
     return 0;

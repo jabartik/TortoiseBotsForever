@@ -112,6 +112,36 @@ int main()
     CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, true, 60000) == AutoRelease::Release);
     CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, false, 0) == AutoRelease::Release);
 
+    // Complete wipe: nobody waits for a raiser any more. A priest player who released first
+    // stands alive at the entrance (livingRezzer true), but the wiped crew releases at once.
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, false, 1000,
+        true, true, false) == AutoRelease::Release);
+    // A priest bot who released first is the living raiser too: the rest wait for the player
+    // or the 60 s after the wipe, never for the released bot.
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, true, 59000,
+        true, false, false) == AutoRelease::Wait);
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, true, 60000,
+        true, false, false) == AutoRelease::Release);
+    // Druid, shaman and paladin players/bots are the same: a released raiser never holds a wiped crew.
+    for (char const* raiser : { "druid", "shaman", "paladin" })
+    {
+        (void)raiser;
+        CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, false, 1000,
+            true, true, false) == AutoRelease::Release);
+        CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, true, 60000,
+            true, false, false) == AutoRelease::Release);
+    }
+    // The player stays dead: the crew waits 60 s after the complete wipe, then releases.
+    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, true, 59999,
+        true, false, false) == AutoRelease::Wait);
+    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, true, 60000,
+        true, false, false) == AutoRelease::Release);
+    // Only a player who types that he is coming to raise them keeps the wait.
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, false, 1000,
+        true, true, true) == AutoRelease::Wait);
+    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, true, 60000,
+        true, false, true) == AutoRelease::Wait);
+
     Register(nullptr);
     std::cout << "run release hold policy: ok\n";
     return 0;

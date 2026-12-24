@@ -223,6 +223,7 @@ PlayerConvenience::SummonOutcome PlayerConvenience::Request(Player* requester, P
     state.destZ = z;
     state.destMap = origin->GetMapId();
     m_summons[bot->GetGUID().GetCounter()] = state;
+    BotMgr::Instance().NoteMovementOrder(bot, "summon");
 
     sLog.outString("TortoiseBots: Summon started for bot %s beside %s at %.1f,%.1f,%.1f map %u",
         bot->GetName().c_str(), origin->GetName().c_str(), x, y, z, state.destMap);

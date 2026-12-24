@@ -879,9 +879,9 @@ bool ReviveFromCorpseAction::Execute(Event& event)
                 ai->safeReviveUnsafeSinceMs_ = WorldTimer::getMSTime();
                 ai->safeReviveCorpseGhostTime_ = corpse->GetGhostTime();
             }
-            // A player's bot waits at most 60 s for the pack to clear and never takes the spirit healer.
-            if (decision == TortoiseBots::SafeReviveDecision::SpiritHealer &&
-                TortoiseBots::partyreturn::OutdoorReviveWaitExpired(true, ai->safeReviveUnsafeSinceMs_, WorldTimer::getMSTime()))
+            // A player's bot waits at most 60 s for the pack to clear (also while a safe
+            // point is in reach) and then revives where it is allowed to; it never takes the spirit healer.
+            if (TortoiseBots::partyreturn::OutdoorReviveWaitExpired(true, ai->safeReviveUnsafeSinceMs_, WorldTimer::getMSTime()))
                 decision = TortoiseBots::SafeReviveDecision::Revive;
         }
         if (decision != TortoiseBots::SafeReviveDecision::Revive)

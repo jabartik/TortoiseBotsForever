@@ -64,11 +64,18 @@ inline constexpr std::uint32_t kPlayerWipeWaitMs = 60000;
 
 inline AutoRelease Decide(BotActivity lease, bool heldByRun, bool crewHasLivingRezzer, bool crewInCombat,
     bool onInstanceMap, bool playerLedParty = false, std::uint32_t deadMs = 0, bool raiserOnWay = false,
-    bool playerIsBody = false, std::uint32_t wipeMs = kPlayerWipeWaitMs)
+    bool playerIsBody = false, std::uint32_t wipeMs = kPlayerWipeWaitMs, bool wipeComplete = false,
+    bool playerReleased = false, bool playerComing = false)
 {
+    // A complete wipe ends the wait for a raiser: when the player has released, or 60 s after the
+    // wipe, every dead bot releases, also when a raising class already released and stands alive.
+    // Only a player who says he is coming to raise them (a stay/wait word) keeps the wait.
+    if (playerLedParty && wipeComplete && !playerComing && (playerReleased || wipeMs >= kPlayerWipeWaitMs))
+        return AutoRelease::Release;
     if (playerLedParty && deadMs >= kPlayerLedDeadBoundMs && !raiserOnWay)
         return AutoRelease::Release;
-    if (playerLedParty && playerIsBody && !crewHasLivingRezzer && !crewInCombat && wipeMs < kPlayerWipeWaitMs)
+    if (playerLedParty && playerIsBody && !crewHasLivingRezzer && !crewInCombat &&
+        (wipeMs < kPlayerWipeWaitMs || playerComing))
         return AutoRelease::Wait;
     if (lease == BotActivity::Dungeon && onInstanceMap)
         return !heldByRun && !crewHasLivingRezzer && !crewInCombat ? AutoRelease::Release : AutoRelease::Wait;
