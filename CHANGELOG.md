@@ -10,6 +10,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - `.bot version` and the new `.tb version` show the module's version, its commit and the core commit (for example `0.4.1+0123456789`; a build of a release tag shows the release alone), so a fault report can name what runs
 - Dungeon runs: with `TortoiseBots.Run.MemberFloorRescue = 1` a bot that ends on another floor than the party with no way back is brought to the lead bot, in a fight too (default off; #1265)
 - Dungeon plans: in Stratholme (living side) a knockback at the step 36 pull no longer throws the party into the next group (#1265)
+- Dungeon plans: six more plans now name their locked doors for a real player in the party (Dire Maul North and West, Scarlet Armory and Cathedral, Stratholme living and undead); a player without the key is held at the door and told what opens it (#1265)
 - `cast bane of agony` and `cast bane of doom` find the spell again: the new Forever names and the Classic ones both work (#210)
 - A warlock you ordered to keep a curse up now swaps it onto a second enemy too when that enemy is full of debuffs (#210)
 - Mage bots no longer hold back an area spell because a marked enemy stands on another floor (#210)
