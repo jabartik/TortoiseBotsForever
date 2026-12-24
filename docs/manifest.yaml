@@ -212,7 +212,7 @@ nodes:
   - id: play-dungeons-stratholme-live
     path: play/dungeons/stratholme-live.md
     category: play
-    summary: The Stratholme live-side route for the run leader on map 329, with its level-60 party, three legs, 254 steps, 56 pulls, four boss steps (Timmy the Cruel, Archivist Galford, Balnazzar, Cannon Master Willey), the run keys, the route in plain words, the known stops and their fixes, the full-run proof and the rows changed since.
+    summary: 'How a party of bots plays the living side of Stratholme at level 60: how to start, how long it takes, the bosses in order, the hard spots and the known limits.'
   - id: play-dungeons-ragefire-chasm
     path: play/dungeons/ragefire-chasm.md
     category: play

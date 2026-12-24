@@ -1,6 +1,6 @@
 -- stratholme_live: map 329, 3 legs, 254 steps, 56 pull groups, 212 unit rows
 -- Stratholme Live: the hall rows of the full run of 12-24, Cannon Master Willey dies first, core 0.1.44 (TBF #1265).
--- PROOF: UNPROVEN
+-- PROOF: full run at level 60 on core 0.1.44 (12-24): 254 of 254 steps, 0 wipes, 0 pauses, 0 helps, 1 death.
 -- Written from the live-edit rows by script. Was 274 steps and 223 unit rows.
 --
 -- All or nothing: one guard over every column of every step and unit row this file changes, over the plan's counts and the
