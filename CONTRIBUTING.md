@@ -48,7 +48,7 @@ Using an AI agent? Read [`AGENTIC_GUIDELINES.md`](AGENTIC_GUIDELINES.md).
 ## Current core target
 
 TortoiseBots targets the `forever` branch of
-[`Karrz1/TrinityCore`](https://github.com/Karrz1/TrinityCore) (ForeverCore; the pin
+[`Karrz1/ForeverCore`](https://github.com/Karrz1/ForeverCore) (the pin
 is in `forever/PINNED_CORE`). Build and test integration changes against it.
 The release build (a `dev` to `main` merge request) and the release itself use exactly that commit and name it in the
 job log, the release notes and the `core-commit.txt` release file. To try another core, set the CI variable
