@@ -99567,6 +99567,75 @@ static void TestSpiritOfRedemptionHoldsTheNextPull()
     CHECK(!PullManaGateHold(event, f, 1000, order));
 }
 
+// Outside review of the spirit death: four dead with the lead bot and the priest a Spirit of Redemption 4 yd away, read as the
+// party's resurrector with mana. One wipe is counted, so its way back from the checkpoint is owed too, though all five stand at
+// the entrance again before a tick reads her dead.
+static void TestSpiritOfRedemptionWipeStillWalksFromTheCheckpoint()
+{
+    DungeonPlan plan;
+    for (int i = 0; i < 66; ++i)
+        plan.steps.push_back(Step(PlanStepKind::Move, static_cast<float>((i + 1) * 10)));
+    plan.steps.push_back(PullStep(670, {1}));
+    Run r = Start(&plan, 66);
+    Facts down = Party(660);
+    down.dead = 4;
+    down.alive = 1;
+    down.leadAlive = false;
+    down.deadNames = {"Tanky", "Ann", "Bo", "Cy"};
+    down.members = {Mem("Di", 4)};
+    down.members[0].spirit = true;
+    down.members[0].healer = true;
+    down.rezzer = true;
+    down.rezzerAlive = true;
+    down.raiserName = "Di";
+    (void)Tick(r, down);
+    CHECK(r.wipes == 1);
+    CHECK(r.wipeReturnOwed);
+    (void)Tick(r, down);
+    Facts back = Party(0);
+    back.reviveRouteReturn = true;
+    back.members = {Mem("Tanky", 0), Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)};
+    back.pointLiquid = [](float, float, float) { return false; };
+    back.pointFloorZ = [](float, float, float z) { return z; };
+    for (int tick = 0; tick < 3 && !r.strandDue; ++tick)
+        (void)Tick(r, back);
+    CHECK(r.strandDue && r.strandWipe);
+    CHECK(r.wipes == 1);
+}
+
+// Three died one by one and are back; then all five fall in one tick, the priest as a spirit. That is the party's wipe, as with
+// five bodies: its deaths are not the death rate's.
+static void TestSpiritOfRedemptionWipeIsNoDeathRate()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 100)};
+    Run r = Start(&plan);
+    Facts const up = SpiritWipeParty();
+    (void)Tick(r, up);
+    for (char const* name : {"Mage", "Rogue", "Hunter"})
+    {
+        Facts one = up;
+        one.members.erase(std::remove_if(one.members.begin(), one.members.end(),
+            [name](MemberFact const& m) { return m.name == name; }), one.members.end());
+        one.deadNames = {name};
+        one.dead = 1;
+        one.alive = 4;
+        (void)Tick(r, one);
+        (void)Tick(r, up);
+    }
+    CHECK(r.runDeathMs.size() == 3);
+    Facts down = up;
+    down.deadNames = {"Tanky", "Mage", "Rogue", "Hunter"};
+    down.dead = 4;
+    down.alive = 1;
+    down.leadAlive = false;
+    down.members = {Mem("Healer", 4)};
+    down.members[0].spirit = true;
+    (void)Tick(r, down);
+    CHECK(r.runDeathMs.size() == 3);
+    CHECK(r.state == State::Running);
+}
+
 // Live 12-23 (player heals, Scarlet Armory): the tank bot pulled on a player priest at 16 % mana. A real player who heals
 // holds the pull on the same line as a bot healer, for DungeonRunPullHealerWaitSec at most; then the pull goes out.
 static PlayerFact ManaPlayer(const char* name, std::uint32_t manaPct, bool healer = true)
@@ -123760,6 +123829,8 @@ int main()
     TestSpiritOfRedemptionReleaseIsBrought(false);
     TestSpiritOfRedemptionReleaseIsBrought(true);
     TestSpiritOfRedemptionLastToFallIsAWipe();
+    TestSpiritOfRedemptionWipeStillWalksFromTheCheckpoint();
+    TestSpiritOfRedemptionWipeIsNoDeathRate();
     TestSpiritOfRedemptionWipeThenCorpseIsOne(false, false);
     TestSpiritOfRedemptionWipeThenCorpseIsOne(true, false);
     TestSpiritOfRedemptionWipeThenCorpseIsOne(false, true);
