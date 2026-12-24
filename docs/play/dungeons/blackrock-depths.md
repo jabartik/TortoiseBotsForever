@@ -15,14 +15,18 @@ dungeon: "Blackrock Depths"
 order: 30
 reference_order: 5
 level: 60
-status: "PROOF: to fill"
+proof: "full run"
+proof_date: "2026-12-24"
+proof_note: "passed once on core 0.1.44: 959 of 959 steps, 248 of 248 pulls, all eleven bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, with a 120 second rest limit"
 players_blurb: "Level 60, about five hours, the bosses in order, the hard spots and the Princess Moira warning."
 guide_blurb: "level 60, ten parts, eleven boss steps"
 ---
 
 # Blackrock Depths Guide
 
-**PROOF: to fill**
+**PROOF:** passed once, on 24 December 2026, at level 60 on core 0.1.44: all 959 steps, all 248 pulls and all eleven
+bosses, with no deaths, no wipes, no pauses and no help, in 4 hours and 23 minutes. The lowest health in the run was 33 %.
+The run used a resting limit of 120 seconds. Steps 41 to 44 were improved on the same day and played separately.
 
 Blackrock Depths is a very long prison and city dungeon inside Blackrock Mountain. The run has ten parts, 959 steps
 and 248 pulls.

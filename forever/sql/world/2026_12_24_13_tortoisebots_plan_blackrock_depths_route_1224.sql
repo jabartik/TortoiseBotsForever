@@ -1,6 +1,6 @@
 -- blackrock_depths: map 230, 10 legs, 959 steps, 248 pull groups, 928 unit rows
 -- Blackrock Depths: over the stone bridge instead of three teleports (TBF #1265).
--- Played live as brd-route-1224; UNPROVEN as one clean run. Not on top of any other live file.
+-- Passed one full run on 24 December 2026 (959 of 959 steps, no death, wipe or pause). Not on top of any other live file.
 -- WHY: steps 542 and 723 rose 26 yd by a teleport, 620 was a 26 yd drop. The Shadowforge Lock opens a bridge, and shuts the highway.
 -- NOW: everything on and behind the highway first (Incendius, Fineous), then the lock, the bridge once, Angerforge, Argelmach, the bar.
 -- New legs: 3 Lord Incendius, 4 Fineous Darkvire, 5 General Angerforge, 6 Golem Lord Argelmach, 7 Ambassador Flamelash.
