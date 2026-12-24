@@ -2837,6 +2837,21 @@ void ReadLead(Ctx& c, Facts& f)
                 c.H(dropped) == c.rec->run.pullGuid)
                 f.pullDeadZoneCancelled = true;
         }
+    // The lead bot's swing at the unit of its pull (Facts::pullSwung). An attack the core refuses sets no victim: the
+    // pull's own target then.
+    if (c.rec && c.rec->run.phase == DungeonRun::Phase::AwaitPull && c.rec->run.pullGuid != 0)
+    {
+        Unit* unit = lead->GetVictim();
+        if (!unit || c.H(unit->GetGUID()) != c.rec->run.pullGuid)
+        {
+            PlayerbotAI* const pullAi = PlayerbotAIStorage::Instance().GetAI(lead);
+            ai::PullStrategy* const pull = pullAi ? ai::PullStrategy::Get(pullAi) : nullptr;
+            unit = pull ? pull->GetTarget() : nullptr;
+        }
+        if (unit && c.H(unit->GetGUID()) == c.rec->run.pullGuid && lead->IsWithinMeleeRange(unit) &&
+            lead->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS))
+            f.pullSwung = lead->GetVictim() == unit || !lead->IsValidAttackTarget(unit);
+    }
     // Terrain read: any point in or under liquid is refused; a map or terrain that cannot be found refuses the point too (do less).
     uint32 const mapId = lead->GetMapId();
     uint32 const instanceId = lead->GetInstanceId();

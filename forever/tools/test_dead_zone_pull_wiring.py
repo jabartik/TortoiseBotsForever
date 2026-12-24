@@ -69,5 +69,18 @@ class DeadZonePullWiringTest(unittest.TestCase):
         self.assertIn("return 0.0f;", body(STRATEGY, "float PullStrategy::GetRange() const"))
 
 
+class UnansweredPullWiringTest(unittest.TestCase):
+    def test_the_swing_is_the_leads_own_in_melee_reach_and_sight(self):
+        facts = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
+        block = facts[facts.index("// The lead bot's swing at the unit of its pull"):]
+        block = block[:block.index("f.pullSwung = ") + 120]
+        self.assertIn("DungeonRun::Phase::AwaitPull", block)
+        self.assertIn("lead->GetVictim()", block)
+        self.assertIn("c.H(unit->GetGUID()) == c.rec->run.pullGuid", block)
+        self.assertIn("lead->IsWithinMeleeRange(unit)", block)
+        self.assertIn("lead->IsWithinLOSInMap(unit", block)
+        self.assertIn("!lead->IsValidAttackTarget(unit)", block)
+
+
 if __name__ == "__main__":
     unittest.main()
