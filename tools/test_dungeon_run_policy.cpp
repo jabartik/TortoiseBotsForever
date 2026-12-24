@@ -42271,6 +42271,76 @@ static void TestLbrsPartyMoveHoldCarriesUntilNextDropCrossed()
     CHECK(r.hopStayLift.count("Vypri") == 1 && r.hopStayLift.count("Vymag") == 1);
 }
 
+// LEAD fix: the carry is decided when the row ends. The LAST drop followed by an ordinary move lifts the hold at the row's end.
+static void TestLbrsLastDropFollowedByMoveLiftsAtRowEnd()
+{
+    DungeonPlan plan;
+    plan.name = "lbrs";
+    plan.steps = {Step(PlanStepKind::Move, 54.0f, -546.4f, 29.82f),
+        Step(PlanStepKind::MoveDirect, 55.0f, -547.0f, 22.9f), Step(PlanStepKind::Move, 56.0f, -548.0f, 22.9f)};
+    Facts f = LbrsFloors(54.0f, -546.4f, 29.82f);
+    Run r = Start(&plan, 0);
+    for (int i = 0; i < 8 && r.step == 0; ++i)
+        CHECK(Tick(r, f).empty());
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 54.0f, -546.4f, 29.82f, 0.0f), MemberAt("Vypri", 54.0f, -546.0f, 29.82f, 0.4f)};
+    f.maxMemberYd = 0.4f;
+    CHECK(Tick(r, f) == "move 55.0 -547.0 22.9 direct");
+    CHECK(r.hopStayWho.count("Vypri") == 1);
+    f.leadX = 55.0f;
+    f.leadY = -547.0f;
+    f.leadZ = 22.9f;
+    f.members = {MemberAt("Tanky", 55.0f, -547.0f, 22.9f, 0.0f), MemberAt("Vypri", 55.0f, -547.0f, 22.9f, 0.0f)};
+    f.maxMemberYd = 0.0f;
+    Tick(r, f);
+    CHECK(r.step == 2 && r.hopStayWho.empty() && r.hopStayLift.count("Vypri") == 1);
+}
+
+// LEAD fix: a shipped exact hop of 3 yd or less followed by an ordinary move lifts at the row's end, same orders as dev.
+static void TestShortExactHopFollowedByMoveLiftsAtRowEnd()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    plan.steps[2] = Step(PlanStepKind::Move, 20.0f, 1.0f, 5.0f);
+    Facts f;
+    Run r = HopLanded(plan, f, {MemberAt("Alpha", 0.5f, 1, 5, 14.0f)});
+    std::string order;
+    for (int i = 0; i < 8 && order.empty(); ++i)
+        order = Tick(r, f);
+    CHECK(order == "walk Alpha 14.0 1.0 5.0 direct");
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Alpha", 14.0f, 1, 5, 0.0f)};
+    Tick(r, f);
+    CHECK(r.step == 2 && r.hopStayWho.empty() && r.hopStayLift.count("Alpha") == 1);
+}
+
+// LEAD fix: a skip or jump to another row while the hold is carried lifts it at once.
+static void TestLbrsSkipWhileCarriedLiftsHold()
+{
+    DungeonPlan plan;
+    plan.name = "lbrs";
+    plan.steps = {Step(PlanStepKind::Move, 54.0f, -546.4f, 29.82f),
+        Step(PlanStepKind::MoveDirect, 55.0f, -547.0f, 22.9f),
+        Step(PlanStepKind::MoveDirect, 56.0f, -548.0f, 18.0f), Step(PlanStepKind::Rest)};
+    Facts f = LbrsFloors(54.0f, -546.4f, 29.82f);
+    f.pointFloorZ = [](float x, float, float z) { return x >= 55.5f ? 18.0f : (z < 26.0f ? 22.9f : 29.82f); };
+    Run r = Start(&plan, 0);
+    for (int i = 0; i < 8 && r.step == 0; ++i)
+        CHECK(Tick(r, f).empty());
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 54.0f, -546.4f, 29.82f, 0.0f), MemberAt("Vypri", 54.0f, -546.0f, 29.82f, 0.4f)};
+    f.maxMemberYd = 0.4f;
+    CHECK(Tick(r, f) == "move 55.0 -547.0 22.9 direct");
+    f.leadX = 55.0f;
+    f.leadY = -547.0f;
+    f.leadZ = 22.9f;
+    f.members = {MemberAt("Tanky", 55.0f, -547.0f, 22.9f, 0.0f), MemberAt("Vypri", 55.0f, -547.0f, 22.9f, 0.0f)};
+    Tick(r, f);
+    CHECK(r.step == 2 && r.hopHoldCarry && r.hopStayWho.count("Vypri") == 1); // carried into the next drop row
+    CHECK(Skip(r)); // jump to the rest row
+    CHECK(r.step == 3 && r.hopStayWho.empty() && r.hopStayLift.count("Vypri") == 1);
+}
+
 // MEDIUM 2: a member whose crossing was cut stays on the launch side and gets a second crossing 5 s later; while he waits the
 // next member gets his turn.
 static void TestLbrsSecondCrossingAndNextMemberTurn()
@@ -42674,9 +42744,8 @@ static void TestHopStaysEndWithTheRowNotWithAnOrderSent()
         if (variant == 0)
         {
             f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Lsrog", 14.0f, 1, 5, 0.0f)};
-            Tick(r, f); // the row is done
-            // The hold outlives the row: the lead still stands on the landing before the next drop.
-            CHECK(r.step == 2 && r.hopStayWho.count("Lsrog") == 1 && r.hopStayLift.empty() && r.hopHoldCarry);
+            Tick(r, f); // the row is done; the next row is not a drop: lifted at the row's end
+            CHECK(r.step == 2 && r.hopStayWho.empty() && r.hopStayLift.count("Lsrog") == 1);
         }
         else if (variant == 1)
         {
@@ -123289,6 +123358,9 @@ int main()
     TestLbrsSequentialLaunchWalkAndClockRestarts();
     TestLbrsDropOverThreeGathersAtLaunch();
     TestLbrsPartyMoveHoldCarriesUntilNextDropCrossed();
+    TestLbrsLastDropFollowedByMoveLiftsAtRowEnd();
+    TestShortExactHopFollowedByMoveLiftsAtRowEnd();
+    TestLbrsSkipWhileCarriedLiftsHold();
     TestLbrsSecondCrossingAndNextMemberTurn();
     TestLbrsRefusedCrossingSpacedOneSecond();
     TestShortExactHopKeepsDevResend();

@@ -8179,6 +8179,9 @@ inline bool HoldStandsNow(const Run& r)
 }
 
 inline void ClearHopLandingProgress(Run& r);
+inline void HopStaysLift(Run& r);
+inline std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row);
+inline bool HopMarkedDropRow(const Run& r, std::size_t row);
 
 // Clears an exact waypoint's tighten (not its standing proof, exactProved).
 inline void ResetExact(Run& r)
@@ -12232,8 +12235,6 @@ inline void ForgetDeferredOpens(Run& r, std::uint32_t openEntry, std::size_t exc
 TB_RUN_FN void NextStep(Run& r, const std::string& note)
 {
     ClearHopLandingProgress(r);
-    if (!r.hopStayWho.empty())
-        r.hopHoldCarry = true; // the hold outlives its row: the lead still stands on the landing before the next drop
     r.hopCrossed.clear(); // issue #1265: the crossings noted for the row end with the row
     r.hopCrossedRow = static_cast<std::size_t>(-1);
     r.hopOrderedRow = static_cast<std::size_t>(-1);
@@ -12241,7 +12242,11 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     r.gateHold = 0; // #1265: a step done
     // A run holding in escort mode past its plan has no step to move to: a late caller must not end the wait as `done`.
     if (r.untilHit || r.escortWait)
+    {
+        if (!r.hopStayWho.empty())
+            HopStaysLift(r);
         return;
+    }
     r.portalMembers.clear();
     r.portalDispatched = false;
     r.portalPlayers.clear();
@@ -12304,6 +12309,20 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     {
         r.stepReleased.clear();
         r.stepReleasedStep = r.step;
+    }
+    // The landing hold stays past its row only when the next row is itself a marked drop over 3 yd, or the next row
+    // is the launch row of such a drop (its own launch walk supersedes the old stay point); every other row end lifts it.
+    if (!r.hopStayWho.empty())
+    {
+        bool carry = HopMarkedDropRow(r, r.step);
+        if (!carry && r.plan && r.step + 1 < r.plan->steps.size() && HopMarkedDropRow(r, r.step + 1) &&
+            DirectStartRow(r.plan, r.step + 1) == r.step &&
+            (r.plan->steps[r.step].kind == PlanStepKind::Move || r.plan->steps[r.step].kind == PlanStepKind::MoveDirect))
+            carry = true;
+        if (carry)
+            r.hopHoldCarry = true;
+        else
+            HopStaysLift(r);
     }
     // #1013: the resume's live gate belongs to the first move after it; a run that goes on to a pull, a boss or a hold has used it up.
     // The gate is for the first move that walks: a move the party already stood on (a wipe return's landing) hands it to the next move row;
