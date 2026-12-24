@@ -952,6 +952,21 @@ int main()
         CHECK(FightTetherWalkFloor(t, m, 27.0f, 0.0f, wz, true, [](float, float& z) { z = -20.0f; return true; }));
         CHECK(wz == 0.0f);
     }
+    {
+        // Only water he swims in keeps the height: ankle-deep water on a ramp still ends the walk on the ramp's floor.
+        float const body = 2.0f;
+        CHECK(!FightTetherWetEnd(true, 0.3f, 0.0f, body));
+        CHECK(!FightTetherWetEnd(true, 2.0f, 0.0f, body));
+        CHECK(FightTetherWetEnd(true, 2.1f, 0.0f, body));
+        CHECK(!FightTetherWetEnd(false, 10.0f, 0.0f, body));
+        auto ramp = [](float, float& z) { z = 0.0f; return true; };
+        float wz = -1.5f;
+        CHECK(FightTetherFloorNear(wz, kWalkFloorLineBandYd, FightTetherWetEnd(true, 0.3f, 0.0f, body), ramp, wz));
+        CHECK(wz == 0.0f);
+        wz = -1.5f;
+        CHECK(FightTetherFloorNear(wz, kWalkFloorLineBandYd, FightTetherWetEnd(true, 6.0f, -20.0f, body), ramp, wz));
+        CHECK(wz == -1.5f);
+    }
 
     std::cout << "All fight tether tests passed.\n";
     return 0;

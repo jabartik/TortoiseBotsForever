@@ -2642,8 +2642,17 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
     };
     auto wetEnd = [&]
     {
-        WorldPosition const point(bot->GetMapId(), wx, wy, wz);
-        return bot->IsInWater() || point.isInWater() || point.isUnderWater();
+        Map* const map = bot->GetMap();
+        if (!map)
+            return false;
+        LiquidData liquid{};
+        ZLiquidStatus const status = map->GetLiquidStatus(bot->GetPhaseShift(), wx, wy, wz, {}, &liquid);
+        if (!(status & (LIQUID_MAP_IN_WATER | LIQUID_MAP_UNDER_WATER)))
+            return false;
+        // The floor under the surface, read from the surface: an end under a ramp must not take the floor below the ramp.
+        float const floorZ = GetHeightCompat(map, wx, wy, liquid.level);
+        return ai::FightTetherWetEnd(true, liquid.level, floorZ > INVALID_HEIGHT ? floorZ : liquid.depth_level,
+            bot->GetCollisionHeight());
     };
     bool const floored = ai::FightTetherWalkFloor(tether, m, wx, wy, wz, wetEnd(), endFloor);
     // A healer outside the tether only for sight stays where the walk would hide the friend he has to heal.

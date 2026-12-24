@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "StandPullLeashPolicy.h"
+#include "../move/BotSwimPolicy.h"
 
 // Pure policy for the fight tether of a dungeon run (issue #1049).
 //
@@ -233,6 +234,13 @@ namespace ai
     constexpr float kWalkFloorLineBandYd = 3.0f;   // a floor this near the height on the straight line reference -> member
     constexpr float kWalkFloorRefBandYd = 2.0f;    // ... else this near the reference's height
     constexpr float kWalkFloorOwnBandYd = 6.0f;    // ... else this near the member's own
+
+    // Whether a walk's end lies in water the bot swims in (BotSwimPolicy::IsDeep): the end is in a liquid and the floor under the
+    // surface lies more than a body height below it. Ankle-deep or waded water keeps no height: a wet ramp's end still takes its floor.
+    inline bool FightTetherWetEnd(bool inLiquid, float level, float floorUnderSurface, float collisionHeight)
+    {
+        return inLiquid && BotSwimPolicy::IsDeep(level, floorUnderSurface, collisionHeight);
+    }
 
     // Puts a walk's end on the floor within `bandYd` of the height wanted. `floorAt(probeZ, z)` answers the map's floor at the
     // end's x, y looked for from just above probeZ. `wet`: the end lies in or under water, a swimmer's spot with no floor to stand

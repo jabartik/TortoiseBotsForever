@@ -34,7 +34,9 @@ class FloorNetWiring(unittest.TestCase):
         again = sup.index("ai::FightTetherFloorNear(wz, ai::kWalkFloorLineBandYd, wetEnd(), endFloor, wz)")
         self.assertGreater(again, sup.index("ShortenOutOfHazards("))
         self.assertLess(again, sup.rindex("FightTetherWalkWakesIdle("))
-        self.assertIn("point.isInWater() || point.isUnderWater()", sup)
+        # only water he swims in keeps the height: the end's own liquid and depth, never the bot's standing in water
+        self.assertIn("return ai::FightTetherWetEnd(true, liquid.level,", sup)
+        self.assertNotIn("bot->IsInWater()", sup)
 
     def test_hold_row_takes_its_own_floor(self):
         built = POLICY[POLICY.index("inline std::vector<HoldStand> HoldStands("):POLICY.index("inline void HoldStandsOnFloor(")]
