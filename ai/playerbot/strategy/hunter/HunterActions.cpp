@@ -11,7 +11,7 @@
 #include "HunterValues.h"
 #include "../generic/ClassChoicePolicy.h"
 #include "../../../../runtime/PetRevivePolicy.h"
-#include "../../../../runtime/policy/class/HunterFeignDeathPolicy.h"
+#include "host/TbFeignDeath.h"
 
 using namespace ai;
 
@@ -431,30 +431,35 @@ bool HunterStepOutAction::Execute(Event& event)
 
 bool CastFeignDeathAction::isUseful()
 {
-    if (!CastBuffSpellAction::isUseful())
+    if (!CastBuffSpellAction::isUseful() || !TortoiseBots::FeignDeathKeepsFight(bot))
         return false;
-    // The mobs whose victim is the hunter (its own attacker set, no scan):
-    // the others on each one's threat list.
-    std::vector<uint32_t> others;
+    bool mobOnHunter = false;
     for (Unit* attacker : bot->getAttackers())
-    {
-        if (!attacker || !attacker->IsAlive() || attacker->GetVictim() != bot)
-            continue;
-        uint32_t n = 0;
-        for (ThreatReference const* ref : attacker->GetThreatManager().GetUnsortedThreatList())
+        if (attacker && attacker->IsAlive() && attacker->GetVictim() == bot)
         {
-            Unit* target = ref ? ref->GetVictim() : nullptr;
-            if (target && target != bot && target->IsAlive())
-                ++n;
+            mobOnHunter = true;
+            break;
         }
-        others.push_back(n);
-    }
     // Raid groups: medium threat on a tank-held mob is not a feign (it
     // drops combat while the raid fights). Only a mob on the hunter or
     // near-max threat feigns; dungeons keep the old rule.
     Group* group = bot->GetGroup();
     uint8 threat = AI_VALUE2(uint8, "threat", "current target");
-    return TortoiseBots::HunterFeignDeathRaidAllowed(group && group->isRaidGroup(), others, threat);
+    return TortoiseBots::HunterFeignDeathRaidAllowed(group && group->isRaidGroup(), mobOnHunter, threat);
+}
+
+bool TrapOnTargetAction::isUseful()
+{
+    if (!CastSpellAction::isUseful())
+        return false;
+    if (!WalksToTrapTarget())
+    {
+        Unit* trapTarget = AI_VALUE(Unit*, GetTrapTargetName());
+        if (!trapTarget || (trapTarget != bot && !HunterTrapTargetInReach(bot->GetDistance(trapTarget))))
+            return false;
+    }
+    // The trap starts with a Feign Death: with no safe one the row is skipped and the rotation goes on.
+    return TortoiseBots::FeignDeathKeepsFight(bot);
 }
 
 namespace ai

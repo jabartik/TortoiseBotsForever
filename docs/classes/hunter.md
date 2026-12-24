@@ -56,7 +56,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 
 ### Threat drops
 - When the mob the hunter is fighting is on the hunter itself (or about to be) and stands in melee reach, and a living tank is in the group, the hunter casts *Disengage* to drop off the mob's threat list so the tank can take it back. *Disengage* does not move the hunter and is not used as an escape.
-- Drops threat more heavily with *Feign Death* upon reaching medium threat. The bot holds back Feign Death if the attacking mob has only the hunter on its threat list to avoid causing scripted encounters to evade.
+- Drops threat more heavily with *Feign Death* upon reaching medium threat. Every Feign Death the bot casts in combat (this one, the one before a trap, the boss victim's escape) is held back while any enemy that has the hunter on its threat list has no other living group member on it, and no pet of one or of the hunter: the enemy would evade and the fight would reset. It needs no victim for that (a training dummy counts). This holds for a hunter without a group too, and there is no exception for a lost fight.
 - When two or more mobs are on the hunter itself, it stops trading: *Wing Clip* on the nearest attacker and a step back out to shooting range, then shoots the mobs chasing it (repeating until the tank takes them back or they die).
 
 <details>
@@ -94,7 +94,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
   - Deploys *Freezing Trap* on assigned crowd control marks; with `auto cc` on (the default for a real player's party) it also traps a loose extra attacker on its own — a non-tank attacker the tank is not on, above 80% health, not dotted and not already held by another crowd control — and walks into reach to lay the trap. The damage dealers leave a frozen mob for the tank's target or the next valid one. The trap freezes only a mob that walks over it.
   - Casts *Scare Beast* on assigned CC marks only; it sends the beast running, so the automatic pick does not use it.
 - **Combat Traps:**
-  - Lays *Immolation Trap*, *Frost Trap*, or *Explosive Trap* via *Feign Death*, avoiding melee suicide walks.
+  - Lays *Immolation Trap*, *Frost Trap*, or *Explosive Trap* via *Feign Death*, avoiding melee suicide walks. Without a safe Feign Death (see [Threat drops](#threat-drops)) no such trap is laid and the hunter goes on with the other attacks.
 - **Snares:** Uses *Concussive Shot* and *Wing Clip* to slow fleeing or pursuing enemies.
 - **Flare:** a hunter with *Flare* learned throws it at the ground where a stealthed or invisible enemy was last seen — in combat as a high-priority row and out of combat as a normal one — revealing a stealthing rogue or druid. It only throws when an enemy that fights the group (or that was seen in the last 10 seconds) is hidden now and its last seen spot is within 30 yards, remembers spots only for the attackers it already tracks, and never throws without such an enemy.
 

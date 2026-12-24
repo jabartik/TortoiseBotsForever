@@ -292,8 +292,8 @@ public:
     {
     public:
         CastFeignDeathAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "feign death") {}
-        // Not while a mob on the hunter has only the hunter on its threat list:
-        // it would evade (a scripted event resets). runtime/HunterFeignDeathPolicy.h
+        // Not while an enemy has nobody of the hunter's side left on its threat
+        // list without him: it would evade. forever/src/host/TbFeignDeath.h
         bool isUseful() override;
     };
 
@@ -535,15 +535,7 @@ public:
         // the tank's mob and the trap was never cast (#1018).
         virtual bool WalksToTrapTarget() const { return false; }
 
-        bool isUseful() override
-        {
-            if (!CastSpellAction::isUseful())
-                return false;
-            if (WalksToTrapTarget())
-                return true;
-            Unit* trapTarget = AI_VALUE(Unit*, GetTrapTargetName());
-            return trapTarget && (trapTarget == bot || HunterTrapTargetInReach(bot->GetDistance(trapTarget)));
-        }
+        bool isUseful() override;
 
         NextAction** getPrerequisites() override
         {
