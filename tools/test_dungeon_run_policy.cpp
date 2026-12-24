@@ -2901,7 +2901,7 @@ static void TestRestCapExtendNotForAPartyOverTheOrdinaryLines()
     CHECK(restedMs <= kRestCapMs);
 }
 
-// TortoiseBots.Run.RestCapExtend: a full-flag rest row at its 60 s cap does not pause while nobody fights the party,
+// TortoiseBots.Run.RestCapExtend: a full-flag rest row at its 120 s cap does not pause while nobody fights the party,
 // no hostile holds a member within its aggro reach, and every reading the party is short of rose since one window
 // ago (still drinking or regenerating); it waits on to a hard cap of 3 x kRestCapMs. A stalled party, a hostile
 // near, an unread party or the key off keeps the old cap and pause (TBF #941).

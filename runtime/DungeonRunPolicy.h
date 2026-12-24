@@ -827,7 +827,7 @@ constexpr std::uint32_t kPlayerHoldBackSettleMs = 5000; // a player back with th
 constexpr std::uint32_t kStaleCombatGraceMs = 20000; // a combat flag with nothing hostile engaged is waited out this long in all of one fight, then the fight ceiling runs again
 constexpr std::uint32_t kDeadFightDropMs = 30000;  // a bot in combat that fights nothing (no hp lost on either side) this long drops the flag (DeadFightTick)
 constexpr std::uint32_t kStaleConfirmMs = 3000;      // ... and it must stand this long without a break before a wait_object is finished over it
-constexpr std::uint32_t kRestCapMs = 60000;
+constexpr std::uint32_t kRestCapMs = 120000;
 static_assert(RunTuning{}.restCapMs == kRestCapMs, "TortoiseBots.Run.RestCapSec default is kRestCapMs");
 // The rest cap extension (TortoiseBots.Run.RestCapExtend): a full-flag rest row's cap waits on while nobody fights
 // the party, no hostile holds a member within its aggro reach and every short reading rose since one window ago, to
@@ -3039,7 +3039,7 @@ struct Facts
     // AiPlayerbot.DungeonRunLightRest (default 1): the light rest lines before a small pull (LightRestAhead). Off:
     // the full lines everywhere, as before.
     bool lightRest = true;
-    // TortoiseBots.Run.RestCapExtend (default 1): a full-flag rest row at its 60 s cap waits on while the party is
+    // TortoiseBots.Run.RestCapExtend (default 1): a full-flag rest row at its 120 s cap waits on while the party is
     // still recovering (the rest cap extension below). The glue reads the living hostiles near the party on the ticks
     // a full rest row is within a window of its cap or past it: restHostileRead false = not read (no extension),
     // restHostileNear true = one of them holds a party member within its aggro reach.
@@ -3904,7 +3904,7 @@ struct Run
     bool restFloor = false;
     int regroupDead = -1;    // the dead when the regroup was first read (-1 not yet): more than that is a new wipe
     std::uint32_t eatWaitMs = 0; // meal wait used since the last fight (kRestCapMs per fight: it cannot loop)
-    // The current `rest` row's own clock, every Rest stint on it counted (the meal hold's too): its 60 s cap is the
+    // The current `rest` row's own clock, every Rest stint on it counted (the meal hold's too): its 120 s cap is the
     // row's, so a meal wait started after a capped rest cannot add a second one.
     std::uint32_t restRowMs = 0;
     // TortoiseBots.Run.RestSettleMs on a full-flag rest row: the lines have been met with nobody casting or drinking
@@ -3922,7 +3922,7 @@ struct Run
     bool restWindowRead = false;
     std::uint32_t restWindowHealthPct = 0, restWindowHealerManaPct = 0, restWindowManaPct = 0;
     bool restRising = false; // the short readings rose against that sample
-    // Why the row's 60 s cap ended without waiting on (kRestCapStop* bits), kept from the cap tick: a player hold
+    // Why the row's 120 s cap ended without waiting on (kRestCapStop* bits), kept from the cap tick: a player hold
     // that answers before the row acts pauses on a later tick, and the pause still names the reason the cap fired.
     std::uint8_t restCapStops = 0;
     bool restForEating = false; // the rest phase is the meal wait: it also ends when nobody eats any more
@@ -6873,7 +6873,7 @@ struct UntilArgs
 namespace TortoiseBots {
 namespace DungeonRun {
 
-// #1265: the post-clear tether's cap: a full rest (60 s) plus a fight.
+// #1265: the post-clear tether's cap: a full rest of 60 s plus a fight (the rest cap itself is 120 s now).
 constexpr std::uint32_t kPostClearTetherCapMs = 120000;
 
 // #1265: drop the post-clear tether, naming why in `post-clear-tether-end` when a reason is given (a silent clear on
@@ -7633,7 +7633,7 @@ inline void ResetRestCapExtend(Run& r)
     r.restWindowHealthPct = 0;
     r.restWindowHealerManaPct = 0;
     r.restWindowManaPct = 0;
-    r.restRising = true; // no window judged yet is no stall: fights that restart the window must not end the row at 60 s
+    r.restRising = true; // no window judged yet is no stall: fights that restart the window must not end the row at its cap
     r.restCapStops = 0;
     r.restQuiet = false; // the settle's own stretch starts over too; its spent wait is the row's (restSettleSpentMs)
     r.restQuietMs = 0;
@@ -61855,7 +61855,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // Why a rest ends, with the party's own readings, for the rest row's note (the live log then says whether the lines
     // were met or the cap ended a rest the party was still short of).
     std::string restEndNote;
-    // A full-rest row whose 60 s cap ended the rest with the party still under the ORDINARY end lines (90 % health, 80 %
+    // A full-rest row whose 120 s cap ended the rest with the party still under the ORDINARY end lines (90 % health, 80 %
     // healer mana, 60 % other mana): the row pauses with the readings instead of walking the party into the pull it was
     // meant to rest for (TBF #941). Between the ordinary lines and the full ones the row goes on with its note, so a slow
     // regenerator (casters drinking from half mana) never stops an unattended run at a row that always worked (Gnomeregan's wall).
@@ -61867,7 +61867,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     if (r.phase == Phase::Rest)
     {
         if (restRow)
-            r.restRowMs += dt; // the row's own clock: a meal hold it starts counts into the same 60 s
+            r.restRowMs += dt; // the row's own clock: a meal hold it starts counts into the same cap
         if (r.joinerSkirmishes > 0)
             r.skirmishRestMs += dt; // the step's summed skirmish rest: the stint clock starts over at every fight-end
         if (r.restForEating)
@@ -61900,7 +61900,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             else
                 r.restWindowMs += dt;
         }
-        // The row's cap, not the stint's: a rest row that spent its 60 s and then saw someone eat does not rest again.
+        // The row's cap, not the stint's: a rest row that spent its cap and then saw someone eat does not rest again.
         // Off a rest row the skirmish sum caps the ordinary rest, so a larva that ends each stint early cannot hold the
         // step. Three rests take their own clock only, never the sum: the walk-floor rest (it exists because a member
         // is under the health floor, so a spent budget must not end it at 20 %), a rest that starts with a member under

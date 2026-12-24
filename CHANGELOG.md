@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Dungeon runs: one rest may now last 120 s instead of 60 (`TortoiseBots.Run.RestCapSec`), so a healer who renews long buffs during a rest no longer makes the run pause (#1265)
 - Dungeon runs: a walk back on a wet ramp no longer ends under its floor; only water the bot swims in keeps the height (#1265)
 - Dungeon runs: a pull target the tank cannot hit, or one that never fights back (the Plagued Insects of Stratholme), is passed after one try, a few seconds after his first swing, instead of after two waits of 25 s; a pack with nothing else left is reported as skipped, not cleared
 - Your own party: a bot's formation place no longer lies inside a sleeping pack's aggro range. In a dungeon or raid you lead it stands nearer to you, or on your side away from the pack (with no clear place it keeps behind you), once you have stood still for a second; while you walk your bots follow as ever. A pack on another floor or behind a wall does not count; when the place is within the pack's range plus 2 yd; in the open world only for packs at most 5 levels below the bot, and not when you stand in that range yourself

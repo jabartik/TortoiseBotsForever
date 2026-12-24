@@ -23,7 +23,7 @@ DEFAULTS = {
     "RestLines": "80 50 35 90 80 60",
     "LightRestLines": "60 35 25 75 60 45",
     "WalkFloorHealthPct": "50",
-    "RestCapSec": "60",
+    "RestCapSec": "120",
     "SelfAdjust": "0",
     "SelfAdjustMaxPerRun": "6",
     "SelfAdjustMaxKills": "3",

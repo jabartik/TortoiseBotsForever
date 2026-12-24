@@ -1253,19 +1253,21 @@ TortoiseBots.Run.WalkFloorHealthPct = 50
 #    TortoiseBots.Run.RestCapSec
 #        Description: The longest one rest holds the party, in seconds (10-600), the rest row's own cap included. The cap
 #                     ends a rest, it never pauses the run by itself. Re-read by .reload config; a running run uses the new
-#                     value on its next tick.
-#        Default:     60
+#                     value on its next tick. A healer who renews long buffs during a rest
+#                     falls from full to half mana; with 60 the run took that for a stall and paused. A normal rest lasts
+#                     about 18 s, so nobody waits longer without need.
+#        Default:     120
 #
 
-TortoiseBots.Run.RestCapSec = 60
+TortoiseBots.Run.RestCapSec = 120
 
 #
 #    TortoiseBots.Run.RestCapExtend
-#        Description: A plan `rest` row with the full flag (1048576) that reaches its cap (RestCapSec, 60 s by default)
+#        Description: A plan `rest` row with the full flag (1048576) that reaches its cap (RestCapSec, 120 s by default)
 #                     with the party still under the ordinary rest lines does not pause while the party is out of combat,
 #                     no living hostile holds a member within its own aggro reach, and every reading the party is short of
 #                     is higher than one rest window (10 s) ago: the party is still drinking or regenerating, so the rest
-#                     waits on, to a hard cap of 3 x the rest cap (180 s at the default). A stalled party (no rise, e.g.
+#                     waits on, to a hard cap of 3 x the rest cap (360 s at the default). A stalled party (no rise, e.g.
 #                     drinking blocked) or a hostile near pauses at the rest cap as before. 0 restores the cap and pause
 #                     everywhere.
 #        Default:     1
