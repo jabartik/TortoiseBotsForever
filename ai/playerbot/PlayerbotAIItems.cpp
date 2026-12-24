@@ -6,6 +6,7 @@
 #include "strategy/ItemVisitors.h"
 #include "RandomItemMgr.h"
 #include "TransmogMgr.h"
+#include <algorithm>
 
 using namespace ai;
 
@@ -454,6 +455,19 @@ void PlayerbotAI::InventoryTellItem(Player* player, ItemTemplate const* tpl, int
     return result
 
 
+static ai::MealItem MealItemFacts(Player* bot, ItemTemplate const* tpl)
+{
+    ai::MealItem facts;
+    facts.spellCategory = tbhost::GetItemEffectCategory(tbhost::GetItemEffectBySlot(tpl, 0));
+    facts.usable = bot->CanUseItem(tpl) == EQUIP_ERR_OK;
+    uint32 const spellId = tbhost::GetItemEffectSpellId(tbhost::GetItemEffectBySlot(tpl, 0));
+    if (SpellInfo const* spell = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr)
+        for (SpellEffectInfo const& effect : spell->GetEffects())
+            if (effect.ApplyAuraName == SPELL_AURA_MOD_REGEN || effect.ApplyAuraName == SPELL_AURA_OBS_MOD_HEALTH)
+                facts.restoresHealth = true;
+    return facts;
+}
+
 std::list<Item*> PlayerbotAI::InventoryParseItems(std::string text, IterateItemsMask mask)
 {
     if (text.empty())
@@ -656,19 +670,21 @@ std::list<Item*> PlayerbotAI::InventoryParseItems(std::string text, IterateItems
         VISIT;
     }
 
-    // The class match above ("food" = food and drink) added the water too.
-    if (text == "food")
+    std::list<Item*> result(found.begin(), found.end());
+    result.sort(compare_items_by_level);
+
+    // The class match above ("food" = food and drink) added water, other consumables and food above the bot's level,
+    // and a meal tries only the first item (MealItemPolicy.h).
+    if (text == "food" || text == "drink")
     {
-        for (auto it = found.begin(); it != found.end();)
-        {
-            if (ai::CountsAsFood(tbhost::GetItemEffectCategory(tbhost::GetItemEffectBySlot((*it)->GetTemplate(), 0))))
-                ++it;
-            else
-                it = found.erase(it);
-        }
+        bool const food = text == "food";
+        auto const facts = [this](Item* item) { return MealItemFacts(bot, item->GetTemplate()); };
+        result.remove_if([&](Item* item) { return food ? !ai::CountsAsFood(facts(item)) : !facts(item).usable; });
+        if (food)
+            std::stable_partition(result.begin(), result.end(), [&](Item* item) { return ai::EatsFirst(facts(item)); });
     }
 
-    RETURN_SORT_FOUND;
+    return result;
 }
 
 uint32 PlayerbotAI::InventoryGetItemCount(FindItemVisitor* visitor, IterateItemsMask mask)

@@ -17,9 +17,14 @@ def main():
 
     items = read("ai/playerbot/PlayerbotAIItems.cpp")
     body = items[items.index("::InventoryParseItems("):items.index("PlayerbotAI::InventoryGetItemCount(")]
-    filtered = body.find('if (text == "food")')
-    if filtered < body.find("FindItemsByClassVisitor") or "ai::CountsAsFood(" not in body[filtered:]:
-        failures.append('the "food" list is not stripped of drinks after the item class match')
+    filtered = body.find('if (text == "food" || text == "drink")')
+    tail = body[filtered:]
+    if filtered < body.find("FindItemsByClassVisitor") or "ai::CountsAsFood(" not in tail:
+        failures.append('the "food" list is not stripped after the item class match')
+    if "!facts(item).usable" not in tail or "CanUseItem(tpl)" not in items:
+        failures.append('the "food" / "drink" lists hold items the bot cannot use')
+    if "ai::EatsFirst(" not in tail or "stable_partition" not in tail:
+        failures.append("food does not go before the other consumables")
 
     actions = read("ai/playerbot/strategy/actions/UseItemAction.h")
     drink = actions[actions.index("class DrinkAction"):actions.index("class EatAction")]
