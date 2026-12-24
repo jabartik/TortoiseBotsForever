@@ -127,6 +127,10 @@ a kill. The full run on the earlier route killed all five; the live test of the 
   move and taunt, and puts the hold back after the fight. The fix ships with this release; without it a held lead can
   stay held while the pack hits the party.
 
+## Rows for core 0.1.44
+
+Dire Maul West: the rows of the full run of 12-24. These rows are not proven yet.
+
 ## Known limits
 
 - **Five member deaths on the earlier route.** The full run lost five members, one of them the tank; 0 wipes, 0 pauses,
