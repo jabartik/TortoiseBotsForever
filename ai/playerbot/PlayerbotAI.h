@@ -875,6 +875,9 @@ public:
     bool PartyRaiseManaHoldActive(Unit* target);
     void PartyRaiseNoteBlocked(Unit* target);
     bool PartyRaiseBlocked(Unit* target);
+    void PartyRaiseNoteUnreachable(Unit* target);
+    void PartyRaiseClearUnreachable(Unit* target);
+    bool PartyRaiseUnreachable(Unit* target);
     void PartyRaiseSayManaOnce(Unit* target);
     void PartyRaiseSayEnemiesOnce(Unit* target);
     bool PartyRaiseShouldSuppressFollow();
@@ -1228,6 +1231,7 @@ public:
     // Player-led party death rules (design 24 Dec): R1 blocked bodies, mana hold and
     // one-line-per-body notes; R3 the entrance return mark.
     std::map<uint64, uint32> raiseBlockedUntilMs_;
+    std::map<uint64, uint32> raiseUnreachableUntilMs_;
     uint64 raiseManaBodyKey_ = 0;
     uint32 raiseManaSinceMs_ = 0;
     std::map<TortoiseBots::partyraise::RaiseTargetKey, uint8> raiseLinesSaid_;

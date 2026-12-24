@@ -62,6 +62,51 @@ inline constexpr std::uint32_t kPlayerLedDeadBoundMs = 300000;
 // all of them release together (R2).
 inline constexpr std::uint32_t kPlayerWipeWaitMs = 60000;
 
+// The per-bot wipe wait clock (AutoReleaseSpiritAction::isUseful): a complete wipe latches it
+// until the bot is alive again; a dead player's body with no living raiser runs the same 60 s
+// clock while nobody can raise and no member fights.
+struct WipeClock
+{
+    std::uint32_t sinceMs = 0;
+    bool complete = false;
+
+    void Reset()
+    {
+        sinceMs = 0;
+        complete = false;
+    }
+
+    // One isUseful tick; returns the elapsed wipeMs to pass to Decide (0 when the clock is not running).
+    std::uint32_t Tick(std::uint32_t nowMs, bool allGroupDead, bool playerIsBody,
+        bool crewHasLivingRezzer, bool crewInCombat)
+    {
+        if (allGroupDead)
+        {
+            if (!complete)
+            {
+                sinceMs = nowMs ? nowMs : 1;
+                complete = true;
+            }
+        }
+        else if (!complete)
+        {
+            if (playerIsBody && !crewHasLivingRezzer && !crewInCombat)
+            {
+                if (!sinceMs)
+                    sinceMs = nowMs ? nowMs : 1;
+            }
+            else
+                sinceMs = 0;
+        }
+        return sinceMs ? static_cast<std::uint32_t>(nowMs - sinceMs) : 0;
+    }
+
+    bool Complete() const
+    {
+        return complete && sinceMs != 0;
+    }
+};
+
 inline AutoRelease Decide(BotActivity lease, bool heldByRun, bool crewHasLivingRezzer, bool crewInCombat,
     bool onInstanceMap, bool playerLedParty = false, std::uint32_t deadMs = 0, bool raiserOnWay = false,
     bool playerIsBody = false, std::uint32_t wipeMs = kPlayerWipeWaitMs, bool wipeComplete = false,

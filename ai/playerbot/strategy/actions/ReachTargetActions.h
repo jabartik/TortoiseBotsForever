@@ -1984,9 +1984,13 @@ namespace ai
             if (target && RaiseTargetInScope(target) && !bot->IsInCombat())
             {
                 if (ai->PartyRaiseBlocked(target))
+                {
+                    ai->PartyRaiseClearUnreachable(target);
                     return false;
+                }
                 if (ai->PartyRaiseManaShort(target))
                 {
+                    ai->PartyRaiseClearUnreachable(target);
                     ai->PartyRaiseSayManaOnce(target);
                     return false;
                 }
@@ -1996,6 +2000,7 @@ namespace ai
                     RaiseWalkLeg const leg = RaiseWalkLegFor(ai, bot, target, stopYd);
                     if (leg.blocked)
                     {
+                        ai->PartyRaiseClearUnreachable(target);
                         ai->PartyRaiseNoteBlocked(target);
                         ai->PartyRaiseSayEnemiesOnce(target);
                         if (sServerFacade.isMoving(bot))
@@ -2003,11 +2008,17 @@ namespace ai
                         return false;
                     }
                     if (leg.unreachable)
+                    {
+                        ai->PartyRaiseNoteUnreachable(target);
                         return false;
+                    }
+                    ai->PartyRaiseClearUnreachable(target);
                     raiseLeg_ = leg;
                     raiseLegTarget_ = target->GetGUID();
                     raiseLegMs_ = WorldTimer::getMSTime();
                 }
+                else
+                    ai->PartyRaiseClearUnreachable(target);
             }
             return ReachTargetAction::isUseful();
         }

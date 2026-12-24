@@ -32,6 +32,8 @@ namespace partyraise
 
     inline constexpr std::uint32_t kBlockedMs = 10000;
     inline constexpr std::uint32_t kManaHoldMs = 60000;
+    // How long a reach action's "unreachable body" note is trusted by the follow hold.
+    inline constexpr std::uint32_t kUnreachableNoteMs = 5000;
     inline constexpr std::uint32_t kDeadBoundMs = 300000;
     // An unreachable body holds the healer's follow for at most this much in all,
     // and after a hold ends (or a player says follow/summon) not again for this long.
@@ -167,7 +169,15 @@ namespace partyraise
         bool active = false;
     };
 
-    inline bool RaiseFollowHold(RaiseFollowClock& clock, RaiseTargetKey const& key, std::uint32_t nowMs, bool want)
+    // The 30 s follow-hold cap is only for a walk to an unreachable body; a reachable
+    // walk and the 60 s mana wait keep the hold.
+    inline bool RaiseFollowCapped(bool manaShort, bool unreachable)
+    {
+        return !manaShort && unreachable;
+    }
+
+    inline bool RaiseFollowHold(RaiseFollowClock& clock, RaiseTargetKey const& key, std::uint32_t nowMs, bool want,
+        bool capped = true)
     {
         if (clock.key != key)
         {
@@ -181,6 +191,12 @@ namespace partyraise
         }
         if (clock.endedMs && static_cast<std::uint32_t>(nowMs - clock.endedMs) < kFollowAgainMs)
             return false;
+        if (!capped)
+        {
+            // A reachable walk or the mana wait does not spend the unreachable body's 30 s budget.
+            clock.active = false;
+            return true;
+        }
         if (clock.heldMs >= kFollowHoldMs)
             return false;
         if (!clock.active)

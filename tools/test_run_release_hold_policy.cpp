@@ -108,9 +108,40 @@ int main()
     CHECK(PlayerMasterInstanceRelease(false, false, false, 0) == AutoRelease::Release);
     CHECK(PlayerMasterInstanceRelease(true, false, true, 60000) == AutoRelease::Wait);
     // The same wipe wait reaches a Dungeon-lease crew through Decide; releasing together at 60 s.
-    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, true, 59000) == AutoRelease::Wait);
-    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, true, 60000) == AutoRelease::Release);
-    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, false, 0) == AutoRelease::Release);
+    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, true, 59000, false, false, false) == AutoRelease::Wait);
+    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, true, 60000, false, false, false) == AutoRelease::Release);
+    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, false, 0, false, false, false) == AutoRelease::Release);
+
+    // MEDIUM A: the player lies dead as the body and one living bot cannot raise (no complete wipe).
+    // The clock runs, so the dead release at 60 s, not the 300 s bound.
+    {
+        WipeClock clock;
+        std::uint32_t const startMs = 1000;
+        std::uint32_t wipeMs = clock.Tick(startMs, false, true, false, false);
+        CHECK(wipeMs == 0);
+        CHECK(!clock.Complete());
+        CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 60000, false, true, wipeMs,
+            clock.Complete(), false, false) == AutoRelease::Wait);
+        wipeMs = clock.Tick(startMs + 60000, false, true, false, false);
+        CHECK(wipeMs == 60000);
+        CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 60000, false, true, wipeMs,
+            clock.Complete(), false, false) == AutoRelease::Release);
+        CHECK(PlayerMasterInstanceRelease(false, false, true, wipeMs) == AutoRelease::Release);
+        // A living raiser or a fight clears the partial clock; only a complete wipe latches past them.
+        CHECK(clock.Tick(startMs + 61000, false, true, false, false) == 61000);
+        CHECK(clock.Tick(startMs + 62000, false, true, true, false) == 0);
+        CHECK(clock.Tick(startMs + 63000, false, true, false, true) == 0);
+    }
+    {
+        WipeClock wipe;
+        CHECK(wipe.Tick(1000, true, false, false, false) == 0);
+        CHECK(wipe.Complete());
+        CHECK(wipe.Tick(61000, true, false, false, false) == 60000);
+        CHECK(wipe.Tick(62000, false, false, true, false) == 61000); // a released raiser stands alive
+        CHECK(wipe.Complete());
+        wipe.Reset();
+        CHECK(!wipe.Complete());
+    }
 
     // Complete wipe: nobody waits for a raiser any more. A priest player who released first
     // stands alive at the entrance (livingRezzer true), but the wiped crew releases at once.

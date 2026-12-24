@@ -187,7 +187,8 @@ namespace ai
     class AutoReleaseSpiritAction : public ReleaseSpiritAction
     {
     public:
-        // Any living group member on the bot's map whose class can resurrect?
+        // Any living group member on the bot's map whose class can resurrect and can cast it now
+        // (a host bot also needs the mana)?
         bool DungeonCrewHasLivingResurrecter() const
         {
             Group* group = bot->GetGroup();
@@ -200,7 +201,7 @@ namespace ai
                 switch (member->GetClass())
                 {
                     case CLASS_PRIEST: case CLASS_PALADIN: case CLASS_SHAMAN: case CLASS_DRUID:
-                        if (TortoiseBots::h3::MemberKnowsOocResurrection(member))   // the host asks the member's spell book
+                        if (TortoiseBots::h3::MemberCanCastOocResurrection(member, bot))   // spell book, and mana for a host bot
                             return true;
                         break;
                     default:
@@ -275,7 +276,7 @@ namespace ai
             if (!sServerFacade.UnitIsDead(bot))
             {
                 deadSinceMs_ = 0;
-                wipeSinceMs_ = 0;
+                wipeClock_.Reset();
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 return false;
             }
@@ -298,7 +299,7 @@ namespace ai
             if (bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
             {
                 deadSinceMs_ = 0;
-                wipeSinceMs_ = 0;
+                wipeClock_.Reset();
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 return false;
             }
@@ -325,6 +326,8 @@ namespace ai
                 master->HasPlayerFlag(static_cast<PlayerFlags>(PLAYER_FLAGS_GHOST)));
             // A complete wipe is latched once every live member is dead at one moment;
             // after it, no raised class at the entrance counts as a raiser for the dead.
+            // A dead player's body with no living member able to raise it runs the same
+            // 60 s clock (MEDIUM A: a partial death keeps its bound too).
             bool allGroupDead = false;
             if (Group* const group = bot->GetGroup())
             {
@@ -344,10 +347,8 @@ namespace ai
                 if (!seen)
                     allGroupDead = false;
             }
-            if (allGroupDead && !wipeSinceMs_)
-                wipeSinceMs_ = nowMs ? nowMs : 1;
-            bool const wipeComplete = wipeSinceMs_ != 0;
-            uint32 const wipeMs = wipeComplete ? static_cast<uint32>(nowMs - wipeSinceMs_) : 0;
+            uint32 const wipeMs = wipeClock_.Tick(nowMs, allGroupDead, playerIsBody, livingRezzer, crewCombat);
+            bool const wipeComplete = wipeClock_.Complete();
             bool const playerComing = playerLed && ai->PartyPlayerComingToRaise();
             TortoiseBots::RunReleaseHold::AutoRelease const verdict = TortoiseBots::RunReleaseHold::Decide(
                 TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter()),
@@ -395,7 +396,7 @@ namespace ai
 
         mutable TortoiseBots::DeathReleasePauseState deathPause_;
         uint32 deadSinceMs_ = 0;
-        uint32 wipeSinceMs_ = 0;
+        TortoiseBots::RunReleaseHold::WipeClock wipeClock_;
     };
 
     // "corpse run" chat command: set the "corpse run" flag so FindCorpseAction ignores the

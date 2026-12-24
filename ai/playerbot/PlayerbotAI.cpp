@@ -7691,6 +7691,39 @@ bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
     return true;
 }
 
+void PlayerbotAI::PartyRaiseNoteUnreachable(Unit* target)
+{
+    if (!target)
+        return;
+    if (raiseUnreachableUntilMs_.size() > 64)
+        raiseUnreachableUntilMs_.clear();
+    raiseUnreachableUntilMs_[uint64(target->GetGUID().GetCounter())] =
+        WorldTimer::getMSTime() + TortoiseBots::partyraise::kUnreachableNoteMs;
+}
+
+void PlayerbotAI::PartyRaiseClearUnreachable(Unit* target)
+{
+    if (!target)
+        return;
+    raiseUnreachableUntilMs_.erase(uint64(target->GetGUID().GetCounter()));
+}
+
+bool PlayerbotAI::PartyRaiseUnreachable(Unit* target)
+{
+    if (!target)
+        return false;
+    uint64 const key = uint64(target->GetGUID().GetCounter());
+    auto itr = raiseUnreachableUntilMs_.find(key);
+    if (itr == raiseUnreachableUntilMs_.end())
+        return false;
+    if (!TortoiseBots::partyraise::RaiseSkipActive(WorldTimer::getMSTime(), itr->second))
+    {
+        raiseUnreachableUntilMs_.erase(itr);
+        return false;
+    }
+    return true;
+}
+
 void PlayerbotAI::NotePartyRaiseMemberState(Player* member)
 {
     if (!member)
@@ -7769,8 +7802,10 @@ bool PlayerbotAI::PartyRaiseShouldSuppressFollow()
     TortoiseBots::partyraise::RaiseTargetKey const key = PartyRaiseDeathKey(target);
     if (PartyRaiseBlocked(target))
         return TortoiseBots::partyraise::RaiseFollowHold(raiseFollow_, key, now, false);
-    bool const want = PartyRaiseManaShort(target) ? PartyRaiseManaHoldActive(target) : true;
-    return TortoiseBots::partyraise::RaiseFollowHold(raiseFollow_, key, now, want);
+    bool const manaShort = PartyRaiseManaShort(target);
+    bool const want = manaShort ? PartyRaiseManaHoldActive(target) : true;
+    bool const capped = TortoiseBots::partyraise::RaiseFollowCapped(manaShort, PartyRaiseUnreachable(target));
+    return TortoiseBots::partyraise::RaiseFollowHold(raiseFollow_, key, now, want, capped);
 }
 
 bool PlayerbotAI::PartyRaiserOnWay()

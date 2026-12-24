@@ -56,6 +56,8 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("PartyRaiseSayEnemiesOnce(target)", act)
         self.assertIn("RaiseWalkLegFor(ai, bot, target, stopYd)", act)
         self.assertIn("if (leg.unreachable)", act)
+        self.assertIn("PartyRaiseNoteUnreachable(target)", act)
+        self.assertIn("PartyRaiseClearUnreachable(target)", act)
         self.assertIn("virtual bool StepDownOffLedge(Unit* target", act)
         self.assertIn("virtual bool StepDownOffLedge(Unit* target", text("ai/playerbot/strategy/actions/MovementActions.h"))
         cpp = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
@@ -78,6 +80,9 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("party member to resurrect", sup)
         self.assertIn("RaiseFollowHold(", sup)
         self.assertIn("PartyRaiseDeathKey(target)", sup)
+        self.assertIn("PartyRaiseUnreachable(target)", sup)
+        self.assertIn("RaiseFollowCapped(manaShort, PartyRaiseUnreachable(target))", sup)
+        self.assertIn("RaiseFollowHold(raiseFollow_, key, now, want, capped)", sup)
 
     def test_unreachable_follow_hold_is_capped_and_ended_by_follow_and_summon(self):
         policy = text("ai/playerbot/policy/death/PartyRaisePolicy.h")
@@ -85,6 +90,9 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("kFollowAgainMs = 60000", policy)
         self.assertIn("RaiseFollowHold(", policy)
         self.assertIn("RaiseFollowEnd(", policy)
+        self.assertIn("RaiseFollowCapped(bool manaShort, bool unreachable)", policy)
+        self.assertIn("return !manaShort && unreachable;", policy)
+        self.assertIn("bool capped = true", policy)
         ai = text("ai/playerbot/PlayerbotAI.cpp")
         move = body(ai, "void PlayerbotAI::SetMovementStrategy(const std::string& movement)",
                     "void PlayerbotAI::EnsureDefaultMovementStrategy")
@@ -201,11 +209,14 @@ class PartyReturnWiring(unittest.TestCase):
         self.assertIn("wipeComplete && !playerComing && (playerReleased || wipeMs >= kPlayerWipeWaitMs)", hold)
         src = text("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
         useful = body(src, "virtual bool isUseful() override", "bool ShouldHoldFreeDeathRelease() const")
-        for needle in ("deadSinceMs_", "playerLed", "PartyRaiserOnWay()", "wipeSinceMs_", "allGroupDead",
-                       "wipeComplete", "playerReleased", "playerComing", "PartyPlayerComingToRaise()",
-                       "wipeComplete, playerReleased, playerComing"):
+        for needle in ("deadSinceMs_", "playerLed", "PartyRaiserOnWay()",
+                       "wipeClock_.Tick(nowMs, allGroupDead, playerIsBody, livingRezzer, crewCombat)",
+                       "wipeComplete = wipeClock_.Complete()", "allGroupDead", "wipeComplete", "playerReleased",
+                       "playerComing", "PartyPlayerComingToRaise()", "wipeComplete, playerReleased, playerComing"):
             self.assertIn(needle, useful, needle)
         self.assertIn("PlayerMasterInstanceRelease(livingRezzer, crewCombat, playerIsBody, wipeMs)", useful)
+        self.assertIn("MemberCanCastOocResurrection(member, bot)", src)
+        self.assertIn("wipeClock_.Reset()", src)
 
     def test_player_stay_or_wait_word_latches_coming_to_raise(self):
         ai = text("ai/playerbot/PlayerbotAI.cpp")

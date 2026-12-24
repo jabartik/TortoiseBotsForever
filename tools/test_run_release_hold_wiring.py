@@ -64,6 +64,14 @@ class RunReleaseHoldWiringTest(unittest.TestCase):
         self.assertIn("allGroupDead", self.useful)
         self.assertIn("PartyPlayerComingToRaise()", self.useful)
 
+    def test_the_wipe_clock_runs_for_a_dead_player_body_no_one_can_raise(self):
+        tick = body(SEAM, "struct WipeClock", "\n};\n")
+        self.assertIn("playerIsBody && !crewHasLivingRezzer && !crewInCombat", tick)
+        self.assertIn("complete = true", tick)
+        self.assertIn("wipeClock_.Tick(nowMs, allGroupDead, playerIsBody, livingRezzer, crewCombat)", self.useful)
+        self.assertIn("wipeComplete = wipeClock_.Complete()", self.useful)
+        self.assertIn("wipeClock_.Reset()", ACTION)
+
     def test_the_verdicts_map_to_wait_release_and_fall_through(self):
         u = self.useful
         self.assertIn("if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Wait)\n                return false;", u)

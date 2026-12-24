@@ -138,6 +138,26 @@ static void TestRaisePerDeathAndFollowHold()
     CHECK(!RaiseFollowHold(ended, second, 64999, true));
     CHECK(RaiseFollowHold(ended, second, 65000, true)); // 60 s quiet over, 4 s budget left
 
+    // MEDIUM B: the 30 s cap is charged only for an unreachable body; a reachable
+    // walk and the 60 s mana wait keep the hold.
+    CHECK(RaiseFollowCapped(false, false) == false);
+    CHECK(RaiseFollowCapped(true, true) == false);
+    CHECK(RaiseFollowCapped(false, true) == true);
+    RaiseFollowClock reachable;
+    for (std::uint32_t t = 1000; t <= 121000; t += 10000)
+        CHECK(RaiseFollowHold(reachable, first, t, true, false));
+    RaiseFollowClock manaWait;
+    CHECK(RaiseFollowHold(manaWait, first, 1000, true, false));
+    CHECK(RaiseFollowHold(manaWait, first, 30000, true, false));
+    CHECK(RaiseFollowHold(manaWait, first, 60999, true, false));
+    CHECK(!RaiseFollowHold(manaWait, first, 61000, false)); // 60 s mana hold over: follow resumes
+    RaiseFollowClock mixed;
+    CHECK(RaiseFollowHold(mixed, first, 1000, true, false));
+    CHECK(RaiseFollowHold(mixed, first, 40000, true, false));
+    CHECK(RaiseFollowHold(mixed, first, 50000, true, true));
+    CHECK(RaiseFollowHold(mixed, first, 79000, true, true));
+    CHECK(!RaiseFollowHold(mixed, first, 81000, true, true)); // 30 s capped walk over
+
     // Only a raiser that comes nearer or casts cancels the 300 s bound.
     CHECK(RaiserApproaching(false, 0.0f, 50.0f, true));
     CHECK(RaiserApproaching(false, 0.0f, 50.0f, false) == false);
