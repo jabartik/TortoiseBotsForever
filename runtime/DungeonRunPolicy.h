@@ -9181,6 +9181,32 @@ inline std::vector<std::string> DeadNow(const Facts& f)
     return dead;
 }
 
+// The dead-now set in counts, for the facts count a Spirit of Redemption among the living bots (Facts::alive, not Facts::dead).
+// Every count of who is dead or still standing reads these (notes on each use: a spirit is nobody's survivor, resurrector or walker).
+inline std::uint32_t SpiritsUp(const Facts& f)
+{
+    std::uint32_t spirits = 0;
+    for (const MemberFact& m : f.members)
+        spirits += m.spirit ? 1u : 0u;
+    return spirits;
+}
+
+inline bool AllBotsDeadNow(const Facts& f)
+{
+    return f.total > 0 && f.alive <= SpiritsUp(f);
+}
+
+// PartyDead and PartyAllDead over the dead-now set: the players counted as PartyDead and PartyAllDead count them.
+inline std::uint32_t PartyDeadNow(const Facts& f)
+{
+    return PartyDead(f) + SpiritsUp(f);
+}
+
+inline bool PartyAllDeadNow(const Facts& f)
+{
+    return AllBotsDeadNow(f) && !LivingPlayer(f);
+}
+
 // The run clock a bot was last seen dead (every tick): a bot that died and came back after its last summon is
 // a new case for a direct step's summon (DirectSummonAllowed). A corpse or a released ghost is also kept for its
 // dead-to-alive turn (Run::deadCorpse, #909): an absent member is no death, it only left the world for a moment.
@@ -9375,7 +9401,7 @@ inline bool MemberDeathLoopTick(Run& r, const Facts& f, bool combatForRounds)
         if (!r.deadNow.count(name))
             r.diedAtMs[name] = r.runMs;
     r.deadNow = deadNow;
-    bool const partyWipe = WipeLevel(f, PartyDead(f)) || (f.total > 0 && f.alive == 0) || WindowWipe(r, f);
+    bool const partyWipe = WipeLevel(f, PartyDeadNow(f)) || AllBotsDeadNow(f) || WindowWipe(r, f);
     bool const wipeForMember = !f.leadAlive || partyWipe;
     bool const newWipe = partyWipe && !r.deathRoundWipeSeen;
     r.deathRoundWipeSeen = partyWipe;
@@ -9400,8 +9426,8 @@ inline bool MemberDeathLoopTick(Run& r, const Facts& f, bool combatForRounds)
                 ++newDeaths;
     // Every dead member is a death of this tick (players and absent slots included in the count): one corpse left
     // from an earlier tick means the party did not drop all at once, and the new deaths are the rate's.
-    bool const simultaneousWipe = newDeaths > 1 && f.absentNames.empty() && PartyAllDead(f) &&
-        newDeaths == PartyDead(f);
+    bool const simultaneousWipe = newDeaths > 1 && f.absentNames.empty() && PartyAllDeadNow(f) &&
+        newDeaths == PartyDeadNow(f);
     bool const burstWipe = f.raid.on && newDeaths >= WipeDead(f) && !LivingPlayer(f);
     bool const wipeDeaths = simultaneousWipe || burstWipe;
     bool newRealDead = false;
@@ -15502,7 +15528,7 @@ inline void DeferredOpenWatchTick(Run& r, const Facts& f)
         (f.dead > 0 || r.wipes > r.deferredOpen.wipesAtReturn) && r.deferredOpen.resumeStep <= r.plan->steps.size())
     {
         // A pause and resume on the way back (the resume's own regroup walk) is no wipe and no death: only these end the return.
-        bool const wipe = f.alive == 0 || !f.leadAlive || r.wipes > r.deferredOpen.wipesAtReturn;
+        bool const wipe = AllBotsDeadNow(f) || !f.leadAlive || r.wipes > r.deferredOpen.wipesAtReturn;
         EndDeferredReturnNotLit(r, std::string(wipe ? "a wipe" : "a death") + " on the way back", wipe);
     }
 }
@@ -30373,7 +30399,7 @@ inline void ResumeEntranceTick(Run& r, const Facts& f)
 // party is not all down (a full wipe's return raises at the entrance, never at the bodies).
 inline bool RezBodyScanDue(const Run& r, const Facts& f)
 {
-    return r.state == State::Running && f.dead > 0 && f.alive > 0 && !WipeReturnRaisesAtEntrance(r);
+    return r.state == State::Running && f.dead > 0 && f.alive > SpiritsUp(f) && !WipeReturnRaisesAtEntrance(r);
 }
 
 // Whether a stand-scan unit is one of the pull step's own pack. The scan runs round the stand while the step's unit
@@ -32274,7 +32300,7 @@ inline WipeReturnCheck WipeReturnWhy(Run& r, const Facts& f)
         // #1265: across a guarded bring the return goes to the landing and nowhere else, on the bring's own conditions.
         const PlanStep& l = r.plan->steps[last];
         const std::vector<StandPackReach>* const read = RescueLiveReach(f, l.x, l.y, l.z);
-        if (f.dead || f.alive != f.total || f.anyInCombat || f.leadInCombat)
+        if (f.dead || SpiritsUp(f) || f.alive != f.total || f.anyInCombat || f.leadInCombat)
             out.why = "the party is not all up and out of combat";
         else if (!read)
             out.why = "the landing is not read yet";
@@ -40310,7 +40336,7 @@ inline void StealthBaitClockTick(Run& r, const Facts& f, std::uint32_t dt)
 {
     if (r.baitStep == static_cast<std::size_t>(-1))
         return;
-    if (r.baitStep != r.step || !f.leadAlive || PartyAllDead(f))
+    if (r.baitStep != r.step || !f.leadAlive || PartyAllDeadNow(f))
     {
         StealthBaitClear(r);
         return;
@@ -41321,7 +41347,7 @@ inline std::size_t GateHoldKey(const Run& r, std::size_t point)
 // tank within kGateHoldSpotYd of where it was held, or on the way from there to an end of the point its walk was sent to.
 inline bool GateHoldSafe(const Run& r, const Facts& f)
 {
-    if (PartyDead(f) > 0 || !f.leadAlive || f.anyInCombat || f.leadInCombat)
+    if (PartyDeadNow(f) > 0 || !f.leadAlive || f.anyInCombat || f.leadInCombat)
         return false;
     if (ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.gateHoldX, r.gateHoldY, r.gateHoldZ) <= kGateHoldSpotYd)
         return true;
@@ -43016,8 +43042,8 @@ inline void GuardedBringStep(Run& r, const Facts& f, const PlanStep& s, const Br
     std::sort(members.begin(), members.end());
     PinCheckpointRoster(r, !f.checkpointRoster.empty() || f.unreadMemberSlots || members.size() != f.total
         ? f.checkpointRoster : members);
-    bool const together = f.total && members.size() == f.total && f.alive == f.total && !f.dead && !f.unreadMemberSlots &&
-        f.leadAlive && members == r.portalMembers;
+    bool const together = f.total && members.size() == f.total && f.alive == f.total && !f.dead && !SpiritsUp(f) &&
+        !f.unreadMemberSlots && f.leadAlive && members == r.portalMembers;
     if (r.bringRefusedMs)
         r.bringRefusedMs += dt;
     // Everybody who is there now, bots and players, stands at the landing: the row is done, however they got there (the
@@ -43025,7 +43051,7 @@ inline void GuardedBringStep(Run& r, const Facts& f, const PlanStep& s, const Br
     // kBringArriveYd, however long a fight holds its second order; with none pending (brought by hand, a wipe's return
     // beside it) within the row's radius.
     float const downYd = r.caveBringPending ? kBringArriveYd : s.radius;
-    bool const allDown = !f.members.empty() && f.members.size() == f.total && f.alive == f.total && !f.dead &&
+    bool const allDown = !f.members.empty() && f.members.size() == f.total && f.alive == f.total && !f.dead && !SpiritsUp(f) &&
         !f.unreadMemberSlots && f.leadAlive && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z) <= downYd &&
         std::all_of(f.members.begin(), f.members.end(), [&](MemberFact const& m)
         { return OnPortalLanding(m, s) && ai::PlanDistance(m.x, m.y, m.z, s.x, s.y, s.z) <= downYd; }) &&
@@ -43292,7 +43318,7 @@ inline void PortalStep(Run& r, const Facts& f, const PlanStep& s, std::string& o
         return;
     }
     bool const bring = (s.flags & ai::kPlanFlagPartyBring) != 0;
-    if (bring && (!CaveBringGate(r, s) || !f.leadAlive || f.alive != f.total ||
+    if (bring && (!CaveBringGate(r, s) || !f.leadAlive || f.alive != f.total || SpiritsUp(f) ||
         std::any_of(f.members.begin(), f.members.end(), [](MemberFact const& m)
         { return m.offPlanMap || m.otherCopy || !(m.yd < 1000); })))
     {
@@ -50258,7 +50284,7 @@ inline bool RunBackAllowed(const Run& r)
 // still runs.
 inline bool RunBack(Run& r, const Facts& f, std::uint32_t dt)
 {
-    bool const allowed = RunBackAllowed(r) && f.leadAlive && (r.regroup || (!WipeLevel(f, f.dead) && f.alive > 0));
+    bool const allowed = RunBackAllowed(r) && f.leadAlive && (r.regroup || (!WipeLevel(f, f.dead + SpiritsUp(f)) && f.alive > SpiritsUp(f)));
     if (!allowed)
     {
         ClearRunBack(r);
@@ -55939,7 +55965,7 @@ inline bool NearWipeLeadLost(const Facts& f)
     // A resurrector alive counts in or out of combat (Facts::rezzerAlive): the quiet view may drop a combat no unit
     // fights in (unattackable, unengaged, a returning member's), and a priest held there can still raise the lead bot.
     return !f.leadAlive && f.total > 0 && f.alive > 0 && !f.rezzer && !f.rezzerAlive && !f.raid.on && !LivingPlayer(f) &&
-        WipeLevel(f, PartyDead(f));
+        WipeLevel(f, PartyDeadNow(f));
 }
 
 // #968 r4: in the regroup of a wipe whose return is owed, a living member away from the lead bot (the near-wipe's
@@ -55962,7 +55988,7 @@ inline bool WipeStuckBringRosterSafe(const Run& r, const Facts& f)
         !f.reviveRouteReturn || !f.leadAlive)
         return false;
     bool const wipeWaitFor = r.wipeReturnOwed && !r.wipeReturnStandRow && WipeReturnApplies(f) &&
-        r.regroupGatherSent && r.wipeUpMs >= kStuckSummonMs && !f.dead && f.alive == f.total && f.total > 0 &&
+        r.regroupGatherSent && r.wipeUpMs >= kStuckSummonMs && !f.dead && !SpiritsUp(f) && f.alive == f.total && f.total > 0 &&
         !f.unreadMemberSlots && f.members.size() == f.total && MemberNamed(f, f.carrier) &&
         !f.anyInCombat && !f.leadInCombat && !f.leadOffFloor && !f.leadFalling &&
         !PointDamagingLiquid(&f, f.leadX, f.leadY, f.leadZ);
@@ -56013,10 +56039,12 @@ inline void NearWipeSurvivorBring(Run& r, const Facts& f)
 
 inline bool WipePartyCollapsed(const Facts& f)
 {
-    if (f.leadAlive || f.total == 0 || f.alive == 0 || f.raid.on || LivingPlayer(f) || !WipeLevel(f, PartyDead(f)))
+    if (f.leadAlive || f.total == 0 || f.alive == 0 || f.raid.on || LivingPlayer(f) || !WipeLevel(f, PartyDeadNow(f)))
         return false;
     for (const MemberFact& m : f.members)
     {
+        if (m.spirit)
+            continue; // no survivor: she is dead already
         if (m.yd <= kSeeYd && f.rezzer)
             return false;
         if (m.inCombat || m.attackers > 0)
@@ -56033,16 +56061,6 @@ inline bool LivingPlayer(const Facts& f)
         if (p.alive)
             return true;
     return false;
-}
-
-// PartyAllDead over the dead-now set (DeadNow): the facts count a Spirit of Redemption among the living bots, but she is dead. A
-// wipe counted at her blow is held (Run::wiped) through her corpse, so the one wipe is never counted again.
-inline bool PartyAllDeadNow(const Facts& f)
-{
-    std::uint32_t spirits = 0;
-    for (const MemberFact& m : f.members)
-        spirits += m.spirit ? 1u : 0u;
-    return f.total > 0 && f.alive <= spirits && !LivingPlayer(f);
 }
 
 // The run's full-wipe count (#937 decision 3, dme-4: 5 of 5 dead twice and the report said 0 wipes). Every member dead
@@ -56115,7 +56133,7 @@ inline void CountIncidentWipe(Run& r, const Facts& f)
 // GameMaster) in a fight still holds it, as does any bot alive.
 inline bool OnlyGmFightOverDeadBots(const Facts& f)
 {
-    if (f.total == 0 || f.alive > 0)
+    if (f.total == 0 || f.alive > SpiritsUp(f))
         return false;
     bool gmFight = false;
     for (const PlayerFact& p : f.players)
@@ -57253,7 +57271,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
         r.wipeReturnDue = false;
         r.wipeReturnStandRow = false;
     }
-    else if (r.state != State::Done && (PartyAllDead(base) || WipePartyCollapsed(base)))
+    else if (r.state != State::Done && (PartyAllDeadNow(base) || WipePartyCollapsed(base)))
     {
         r.wipeReturnOwed = true;
         // #1104: a full wipe's return is never the stand-row near wipe's. The survivors can die after its regroup
@@ -57272,9 +57290,9 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
             PausedRouteTick(r, base);
         // The revive after a full wipe starts the fight's clocks over (#937): the party that comes back walks into the
         // fight the dead party left, and the ceiling must not judge it on the time the dead stood there.
-        if (PartyAllDead(base) || WipePartyCollapsed(base))
+        if (PartyAllDeadNow(base) || WipePartyCollapsed(base))
             r.wipeClockResetDue = true;
-        else if (r.wipeClockResetDue && base.total > 0 && base.dead == 0 && base.leadAlive)
+        else if (r.wipeClockResetDue && base.total > 0 && base.dead == 0 && !SpiritsUp(base) && base.leadAlive)
         {
             r.wipeClockResetDue = false;
             r.fightMs = 0;
@@ -57694,7 +57712,7 @@ inline bool RetreatTick(Run& r, const Facts& f, const PlanStep& s, std::uint32_t
             Num(r.anchorX) + " " + Num(r.anchorY) + " " + Num(r.anchorZ) + " (" + Num(away) + " yd)";
         return true;
     }
-    if (r.retreatDone || f.raid.on || f.dead + 1 != kWipeDead || f.alive == 0 || !f.leadAlive || !r.anchorKnown ||
+    if (r.retreatDone || f.raid.on || f.dead + SpiritsUp(f) + 1 != kWipeDead || f.alive <= SpiritsUp(f) || !f.leadAlive || !r.anchorKnown ||
         !RetreatAllowedOn(r, s) || !FightBeingLost(r))
         return false;
     float const away = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.anchorX, r.anchorY, r.anchorZ);
@@ -58382,11 +58400,11 @@ inline void NoteWipes(Run& r, const Facts& f)
     CountIncidentWipe(r, f); // deaths spread over the fight and its regroup (#937 r5)
     if (windowWipe)
         r.windowWiped = true;
-    else if (!WipeLevel(f, PartyDead(f)))
+    else if (!WipeLevel(f, PartyDeadNow(f)))
         r.windowWiped = false;
     // A near wipe (kWipeDead or more dead, the players counted, someone still alive) counts once
     // too; one that ends in a wipe counts as both.
-    std::uint32_t const partyDead = PartyDead(f);
+    std::uint32_t const partyDead = PartyDeadNow(f);
     bool const nearWipe = WipeLevel(f, partyDead) && !partyWiped;
     // The latch holds until fewer than kWipeDead are dead: a near wipe that
     // turns into a wipe, and the revive one by one after it, is one event.
@@ -59646,16 +59664,16 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         return order;
     NoteWipes(r, f);
     // A wipe also ends the run's own fight below (the bots' all-dead: a dead player cannot be revived by the run).
-    bool const allDead = f.total > 0 && f.alive == 0;
+    bool const allDead = AllBotsDeadNow(f);
     // The return is the wipe's decision, never the revive's order (live Shadowfang Keep: the revive at t=215, the
     // last two deaths and the wipe event after it): a party brought up before the regroup runs out still owes it. A
     // wipe that leaves one member out of the fight (WipePartyCollapsed) owes it too.
-    if (WipeReturnApplies(f) && (PartyAllDead(f) || WipePartyCollapsed(f)))
+    if (WipeReturnApplies(f) && (PartyAllDeadNow(f) || WipePartyCollapsed(f)))
     {
         r.wipeReturnOwed = true;
         r.wipeReturnDue = true; // a regroup already running ends with the return
     }
-    std::uint32_t const partyDead = PartyDead(f);
+    std::uint32_t const partyDead = PartyDeadNow(f);
     // The full wipe's return and the fight the revived party walks into at the entrance (WipeGraveyardFight): a fight
     // first seen with every member up started after the revive and is not the wipe's; one seen with a member still
     // down outlived the party (a pet on something from before) and is no entrance fight.
@@ -59702,7 +59720,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // ever sees the corpse. There is no next pull to gather for. Use the normal
     // boss verdict, including sight, remaining enemies and the ambush gate.
     if (s->kind == PlanStepKind::Boss && r.step + 1 == r.plan->steps.size() && FactStep(r) == s &&
-        f.dead > f.absentNames.size() && f.alive && !f.anyInCombat && !f.leadInCombat && !combatForRounds &&
+        f.dead > f.absentNames.size() && f.alive > SpiritsUp(f) && !f.anyInCombat && !f.leadInCombat && !combatForRounds &&
         !wipeNow && !WipeReturnInFlight(r) && !r.escortWait && !EscortWaitDue(r) &&
         FightStepEnd(r, f, *s) == FightEnd::BossDown)
     {
