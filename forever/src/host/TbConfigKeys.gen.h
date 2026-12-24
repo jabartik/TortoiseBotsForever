@@ -188,6 +188,7 @@ inline constexpr char const* kConfigKeys[] = {
     "TortoiseBots.Run.RestLines",
     "TortoiseBots.Run.RestSettleMs",
     "TortoiseBots.Run.ReviveStandRead",
+    "TortoiseBots.Run.RogueShank",
     "TortoiseBots.Run.RunnerGuard",
     "TortoiseBots.Run.SelfAdjust",
     "TortoiseBots.Run.SelfAdjustMaxKills",
