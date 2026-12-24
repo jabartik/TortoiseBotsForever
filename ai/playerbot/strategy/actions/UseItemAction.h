@@ -14,6 +14,8 @@
 
 namespace ai
 {
+    bool StandsInGroundCloud(PlayerbotAI* ai, Player* bot); // NearestGameObjects.cpp
+
     // The hand-built Spell of the Turtle item-cheat paths (a lock opened without its key, a poison cast onto the weapon).
     // ForeverCore casts an owned item through Player::CastItemUseSpell, so no such Spell exists here: the poison item
     // cheat answers "not cast" first.
@@ -545,7 +547,7 @@ namespace ai
 
         virtual bool isUseful() override
         {
-            if (!UseTargetedItemIdAction::isUseful())
+            if (!UseTargetedItemIdAction::isUseful() || StandsInGroundCloud(ai, bot))
                 return false;
 
             if (BandageGateCheck(bot->HasAura(11196),
@@ -753,6 +755,9 @@ namespace ai
             if (sServerFacade.IsInCombat(bot))
                 return false;
 
+            if (StandsInGroundCloud(ai, bot))
+                return false;
+
             if (bot->GetPowerType() != POWER_MANA)
                 return false;
 
@@ -890,6 +895,9 @@ namespace ai
         bool Execute(Event& event) override
         {
             if (sServerFacade.IsInCombat(bot))
+                return false;
+
+            if (StandsInGroundCloud(ai, bot))
                 return false;
 
             if (bot->IsSitState() && ai->HasSeatedMeal(false))

@@ -1401,6 +1401,7 @@ public:
     bool avoidAoePackGuard;
     // A step out of a ground effect is walked to its end instead of being ordered again every pass (#1265).
     bool avoidAoeKeepLanding;
+    bool avoidAoeKeepLandingSet = false;   // a config line names the key (AoeKeepLandingOn, AvoidAoePolicy.h)
     // Bots may fly the taxi paths a core repair fixes (TaxiPathPolicy.h).
     bool allowRepairedTaxiPaths;
     // Test shortcut: a bot that boards a taxi arrives at the destination

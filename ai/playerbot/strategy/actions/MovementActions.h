@@ -106,6 +106,7 @@ namespace ai
     // A point spline launched outside the guard (a player-ordered walk, a hazard step-out): the live-path read skips it until
     // another spline takes its place.
     void StandLeashRouteExempt(Player* bot);
+    void StandLeashRouteExemptEnd(Player* bot); // the exempt walk is judged again like any other
     void StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot);
     // A ranged reach's walk ends once its target is in sight and in reach.
     void RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot);
@@ -593,6 +594,8 @@ namespace ai
         virtual bool ReactionDefersCastBreak() const override;
         // Under the pack guard staying is a planned answer: the engine's 5 s stand-down is not for it (isUseful's 1 s is).
         virtual bool ReactionExemptFromStandDown() const override;
+        // With a ledge line the walk under way is not stopped at the pick (AoeStepStopsAtPick).
+        virtual bool ShouldReactionInterruptMovement() const override;
         // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk; this ends it early (AoeKeptJudge).
         virtual bool ReactionEndsEarly() const override;
 
@@ -623,12 +626,16 @@ namespace ai
         // AiPlayerbot.AvoidAoePackGuard: the last search that found no way, and the last `cloud-step` line.
         uint32 packNoWayMs = 0;
         uint32 packStepLogMs = 0;
+        AoeStayClock ledgeStay;       // the steps that found no way on a row with a ledge line
         // Its own read of the enemies round the bot (AoeEnemyReadDue).
         std::vector<ObjectGuid> packEnemies;
         uint32 packEnemiesMs = 0, packEnemiesMap = 0, packEnemiesInstance = 0;
         // The pack guard's enemies (packEnemies) that could still wake, with their wake range and height on this bot.
         void PackSleepers(std::vector<AoeSleeper>& sleepers, std::vector<Creature*>& units) const;
         mutable AoeKeptStep keptStep;
+        mutable bool ledgeStepExempt = false; // the walk under way is the step over a ledge line, exempt from its net
+        bool hazardFlat = false;               // the cloud being stepped out of is judged on the floor (AoeHazardCircle::flat)
+        uint32 ledgeHealMs = 0;                // since when an urgent heal has held that step back (one cast's time)
         bool PackGuardOn() const;        // for the effect isUseful last found
         bool PackSearchBackedOff() const; // the last search found no way less than kAoePackRetryMs ago
         void NotePackStep(char const* branch, WorldPosition const& centre, float radius, float toX, float toY,

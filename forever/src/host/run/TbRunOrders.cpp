@@ -1277,6 +1277,12 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     batch.Back().y = check.point.y;
     batch.Back().z = check.point.z;
     batch.Back().map = bot->GetMapId();
+    if (ctx.fromRun && walkRun && !walkRun->hazardWalkOrder.empty() && order == walkRun->hazardWalkOrder)
+    {
+        // TortoiseBots.Run.HazardWalkOutFirm: moved at once, and on the second order what holds him is stopped.
+        batch.Back().precisePoint = true;
+        batch.Back().hazardFirm = walkRun->hazardWalkFirm;
+    }
     batch.Back().stayRangeYd = ctx.fromRun ? p.stayRangeYd : 0.0f; // the run's own fight-back retreat and tank walk's tighter arrival (DungeonRun::WithStayRange)
     // kPlanFlagStandPullFightBack: the member retreat keeps its target and combat state in the fight (the placement's
     // combat-time behaviour: no Reset), with combat `stay` kept so its return trigger executes the walk mid-fight.

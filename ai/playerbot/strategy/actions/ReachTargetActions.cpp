@@ -1474,6 +1474,12 @@ void ai::StandLeashRouteExempt(Player* bot)
         exempt.erase(key);
 }
 
+void ai::StandLeashRouteExemptEnd(Player* bot)
+{
+    if (bot)
+        StandLeashExemptMoves().erase(TortoiseBots::guid::Key(bot->GetGUID()));
+}
+
 void ai::StandLeashRouteForget(Player* bot)
 {
     if (!bot)

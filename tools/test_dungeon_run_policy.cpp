@@ -120858,6 +120858,167 @@ static void TestHazardRestOwedReadsAreServedInOrder()
     CHECK(budget.Take(6000, 99));
 }
 
+// #1265 TortoiseBots.Run.HazardWalkOutFirm: a member ordered out of an effect who has not moved 1 yd after 1.5 s is logged once and
+// ordered again with what holds him stopped; an urgent heal, a real player and a Spirit of Redemption are left alone.
+static void TestHazardFirmStandingMemberIsOrderedAgain()
+{
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    // 5 members, 1 healer (the Mage here casts).
+    {
+        Run r = Start(&plan);
+        HazardIdle(r);
+        Facts in = HazardRestFacts(true);
+        in.members[1].hazardInside = true;
+        std::string const first = Tick(r, in);
+        CHECK(first == HazardWalk(in.members[1]));
+        CHECK(r.hazardWalkOrder == first && !r.hazardWalkFirm);
+        in.members[1].busy = true; // he started a cast after the order
+        in.members[1].hazardHold = HazardHold::Cast;
+        CHECK(Tick(r, in) != HazardWalk(in.members[1])); // 1 s: not yet
+        in.members[1].hazardOutX = 99.0f;                // the glue's next landing
+        std::string const again = Tick(r, in);
+        CHECK(again == HazardWalk(in.members[1]));
+        CHECK(r.hazardWalkOrder == again && r.hazardWalkFirm);
+        CHECK(CountEvents(r, "hazard-stuck") == 1);
+        for (Run::EventNote const& e : r.runEvents)
+            if (e.name == "hazard-stuck")
+                CHECK(e.why.find("Mage") != std::string::npos && e.why.find("17742") != std::string::npos &&
+                    e.why.find("casting") != std::string::npos && e.why.find("health") != std::string::npos);
+        Tick(r, in);
+        CHECK(Tick(r, in) == HazardWalk(in.members[1])); // and again while he is inside
+        CHECK(CountEvents(r, "hazard-stuck") == 1);      // one line per case
+    }
+    // Casting from the start: no first order, but he does not stand it out either.
+    {
+        Run r = Start(&plan);
+        HazardIdle(r);
+        Facts in = HazardRestFacts(true);
+        in.members[1].hazardInside = true;
+        in.members[1].busy = true;
+        in.members[1].hazardHold = HazardHold::Cast;
+        CHECK(Tick(r, in) != HazardWalk(in.members[1]));
+        CHECK(Tick(r, in) == HazardWalk(in.members[1]) && r.hazardWalkFirm);
+    }
+    // The urgent heal finishes, a Spirit of Redemption cannot walk, a real player is never moved.
+    for (HazardHold const hold : {HazardHold::UrgentHeal, HazardHold::Spirit, HazardHold::Player, HazardHold::Control})
+    {
+        Run r = Start(&plan);
+        HazardIdle(r);
+        Facts in = HazardRestFacts(true);
+        in.members[1].hazardInside = true;
+        in.members[1].hazardHold = hold;
+        Tick(r, in);
+        if (hold == HazardHold::Player)
+            CHECK(r.hazardWalkOrder.empty()); // not even the first order moves him
+        MemberFact m = in.members[1];
+        Run::HazardWatch w;
+        w.distYd = m.hazardDistYd;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Wait);
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Stands);
+    }
+    // An urgent heal on another holds for one cast, once.
+    {
+        MemberFact m = HazardMember("Priest", 4, true);
+        m.hazardInside = true;
+        m.hazardHold = HazardHold::UrgentHeal;
+        Run::HazardWatch w;
+        w.distYd = m.hazardDistYd;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Wait);
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Stands);
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Stands);
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Order); // 4 s: more than a cast
+        Run::HazardWatch second;
+        second.distYd = m.hazardDistYd;
+        second.healMs = 1000; // a first heal held him ...
+        m.hazardHold = HazardHold::Cast;
+        CHECK(HazardFirmJudge(second, m, kTickMs) == HazardFirm::Wait);
+        m.hazardHold = HazardHold::UrgentHeal; // ... the next one does not
+        CHECK(HazardFirmJudge(second, m, kTickMs) == HazardFirm::Order);
+    }
+    // Walking to and fro inside is no progress (the rogue of 2026-12-24).
+    {
+        MemberFact m = HazardMember("Rogue", 5, true);
+        m.hazardInside = true;
+        Run::HazardWatch w;
+        w.distYd = 2.0f;
+        m.hazardDistYd = 4.0f;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Wait); // farther out once
+        m.hazardDistYd = 2.0f;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Wait);
+        m.hazardDistYd = 4.0f;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Order);
+    }
+    // A walk that crosses a cloud is taken only when no other serves.
+    {
+        HazardRestCandidate over = LedgeExit(1.0f, 0.0f);
+        over.crossesCloud = true;
+        HazardRestCandidate round = LedgeExit(2.0f, 0.0f);
+        round.pathLenYd = 30.0f;
+        CHECK(HazardRestPickPoint({over, round}) == 1);
+        CHECK(HazardRestShortestOut({over, round}) == 1);
+        CHECK(HazardRestPickPoint({over}) == 0);
+        CHECK(HazardRestShortestOut({over}) == 0);
+    }
+    // He moves: no second order. Dead or out of the effect, or in combat himself: the watch is dropped.
+    {
+        MemberFact m = HazardMember("Mage", 3, true);
+        m.hazardInside = true;
+        Run::HazardWatch w;
+        w.distYd = m.hazardDistYd;
+        for (int i = 0; i < 4; ++i)
+        {
+            m.hazardDistYd += 2.0f;
+            CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Wait);
+        }
+        m.hazard = false;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Drop);
+        m.hazard = true;
+        m.inCombat = true;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Drop);
+    }
+    // 40 members, 10 healers, all standing in clouds: one order a tick, each of them in turn.
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.members.clear();
+        for (int i = 0; i < 40; ++i)
+        {
+            MemberFact m = HazardMember("Raider" + std::to_string(i), 3.0f, true);
+            m.hazardInside = true;
+            m.healer = i < 10;
+            f.members.push_back(m);
+            HazardFirmSent(r, m, std::string(), false);
+        }
+        std::set<std::string> ordered;
+        std::string order;
+        CHECK(!HazardFirmTick(r, f, kTickMs, order));
+        for (int i = 0; i < 40; ++i)
+        {
+            order.clear();
+            CHECK(HazardFirmTick(r, f, kTickMs, order));
+            ordered.insert(order);
+        }
+        CHECK(ordered.size() == 40);
+    }
+    // The key off: as before.
+    {
+        RunTuning t = Tuning();
+        t.hazardWalkOutFirm = false;
+        SetTuning(t);
+        Run r = Start(&plan);
+        HazardIdle(r);
+        Facts in = HazardRestFacts(true);
+        in.members[1].hazardInside = true;
+        for (int i = 0; i < 4; ++i)
+            Tick(r, in);
+        CHECK(r.hazardWalkOrder.empty() && r.hazardFirm.empty() && CountEvents(r, "hazard-stuck") == 0);
+    }
+    SetTuning(saved);
+}
+
+
 // ROUND6-TESTS-END
 
 // The plan flag `kill order` (32768 on a pull or boss row, ai::kPlanFlagKillOrder).
@@ -124455,6 +124616,7 @@ int main()
     TestHazardRestSlowTicksAreNoGap();
     TestHazardRestAnUnreadLastCheckWaitsOneTick();
     TestHazardRestOwedReadsAreServedInOrder();
+    TestHazardFirmStandingMemberIsOrderedAgain();
     TestBrdLyceumKeyDefaults();
     TestBrdLyceumTorchHeldIsCurrent();
     TestBrdLyceumDeferredOpenReturnsAtAnyStep();
