@@ -286,15 +286,28 @@ namespace ai
     }
 
     // Explosive / frost / immolation trap on the current target: the hunter
-    // lays it at its own feet after Feign Death and no longer walks to the
-    // target first (#1018: 22-29 "reach melee" walks per Zul'Farrak run, 0
-    // traps cast). So the trap is only laid when the target is already in
-    // melee reach of the hunter (edge to edge) - the solo case, a mob on the
-    // hunter. A mob the tank holds 12 yd away gets no trap and no walk.
+    // lays it at its own feet (in combat too, no Feign Death) and does not walk
+    // to the target first (#1018: 22-29 "reach melee" walks per Zul'Farrak run,
+    // 0 traps cast). A mob the tank holds 12 yd away gets no trap and no walk.
     inline constexpr float kHunterTrapReachYd = 5.0f;
     inline constexpr bool HunterTrapTargetInReach(float edgeDistYd)
     {
         return edgeDistYd <= kHunterTrapReachYd;
+    }
+
+    // A laid trap fires on an enemy whose centre is within this radius plus its
+    // own combat reach, and it stands 60 s.
+    inline constexpr float kHunterTrapRadiusYd = 2.5f;
+    inline constexpr bool HunterTrapGoesOff(float centerDistYd, float enemyReachYd)
+    {
+        return centerDistYd - enemyReachYd < kHunterTrapRadiusYd;
+    }
+
+    // Whether a trap laid at the hunter's feet catches the enemy: it goes off at
+    // once, or the enemy comes at the hunter from close by and walks over it.
+    inline constexpr bool HunterTrapCatches(float centerDistYd, float enemyReachYd, float edgeDistYd, bool comingAtHunter)
+    {
+        return HunterTrapGoesOff(centerDistYd, enemyReachYd) || (comingAtHunter && HunterTrapTargetInReach(edgeDistYd));
     }
 
     // Raptor Strike / Mongoose Bite / Wing Clip against a mob that is already

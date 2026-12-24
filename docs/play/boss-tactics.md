@@ -41,7 +41,7 @@ fire no rule until their rows land.
   procs from allowed hits (Deadly Poison, Deep Wounds, Ignite) can still tick on it. This works whether the setting
   is on or off.
 - **Escape**: a non-tank victim of a boss that cannot be taunted uses its own way out (Feign Death, Vanish, Ice Block,
-  Divine Shield), or a paladin puts Blessing of Protection on it (`AiPlayerbot.DungeonRunImmuneBossVictimEscape`).
+  Divine Shield), or a paladin puts Blessing of Protection on it (`AiPlayerbot.DungeonRunImmuneBossVictimEscape`). A hunter whose Feign Death would leave an enemy with nobody of the group on its threat list counts as having no way out of its own.
 - **Stand seat**: the healer and casters walk to seats around the boss's anchor; a tank row keeps the tank at the
   boss. A seat is used only while it fits the fight now: ranged and healer seats stay 8–35 yd from the boss's current
   position with line of sight (a healer seat also within heal range of the tank), a melee seat inside melee reach;

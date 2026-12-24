@@ -24,6 +24,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: a bot no longer walks off his stand to a return position left over from an earlier fight or step: the run replaces it with the newer place and clears it on a step change, wipe, release or run end (#1265)
 - Dungeon runs: every teleport of a bot by a run is now a run event, and the status and the end line count the walks the run skipped (`plan done (..., 2 skips)`), so a run that was carried past a locked gate no longer reads as a clean one (#1265)
 - Dungeon runs: while the boss the party kills first is in the fight, the tank stays on it and taunts an add only off the healer or a cloth wearer, instead of leaving the boss for the adds (five-man runs; Cannon Master Willey)
+- Hunter bots no longer end a fight with Feign Death: they hold it back while an enemy has nobody else of the party and no pet of it on its threat list, so a training dummy or a boss does not reset
+- Hunter bots lay their traps straight in combat, without Feign Death, so hunters below level 30 use traps too; a trap is laid only where an enemy sets it off or walks over it, and a freezing trap never on a mob the party is hitting
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - When your bots are left far behind in a dungeon and stop coming, you are now told who and how far (`.bot summon` brings them)
 - Bots that come to you inside a dungeon with several wings now take the entrance of your wing, and are summoned next to you when the way is over 150 yd and nobody is fighting; a run that starts with members far away says who it waits for
