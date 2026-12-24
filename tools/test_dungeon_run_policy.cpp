@@ -71549,6 +71549,55 @@ static void TestPullNoDeferRowPausesForNoAnswer()
     CHECK(hop.pullTries[9] == 1);
 }
 
+// HIGH A (Waterys review): a no-defer row's unit stays owed through the retry. A retry whose pull draws no swing (or
+// whose swing an evade dropped) ends at the 25 s no-fight clock in a pause with the unit still owed, never passed.
+static void TestPullNoDeferRetryWithoutASwingPauses()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = ai::kPlanFlagNoDefer;
+    Facts walking = PatrolPullFacts(3.0f);
+    Facts swung = walking;
+    swung.pullSwung = true;
+
+    // First swing gets no answer: the row sends the unit again.
+    Run r = Start(&plan, 1);
+    Tick(r, walking);
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.pullTries[9] == 1);
+    for (std::uint32_t ms = 0; ms < kPullNoAnswerMs + 1000 && r.phase == Phase::AwaitPull; ms += kTickMs)
+        Tick(r, swung);
+    CHECK(r.state == State::Running && r.phase == Phase::Begin && r.pullGuid == 0 && r.pullTries[9] == 1);
+    // The retry pull goes out; its shot lands no swing, so the 25 s clock runs out with nothing passed.
+    Tick(r, walking);
+    CHECK(r.state == State::Running && r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.pullTries[9] == 2);
+    r.runEvents.clear();
+    for (std::uint32_t ms = 0; ms < kPullNoFightMs + 1000 && r.state == State::Running; ms += kTickMs)
+        Tick(r, walking);
+    CHECK(r.state == State::Paused && r.step == 1 && r.pullGuid == 0 && r.pullTries[9] == 2);
+    CHECK(!r.passed.count(9) && !r.notCleared.count(1));
+    CHECK(Has(r.note, "drew no answer in 25 s"));
+    CHECK(Has(r.note, "this row may not be skipped"));
+    CHECK(Has(r.note, ".bot run resume, or .bot run skip"));
+    CHECK(std::any_of(r.runEvents.begin(), r.runEvents.end(),
+        [](Run::EventNote const& e) { return e.name == "pull-no-answer"; }));
+
+    // The retry's swing landed and the unit evaded: the swing is dropped, and the same timeout pauses with it owed.
+    Run e = Start(&plan, 1);
+    Tick(e, walking);
+    for (std::uint32_t ms = 0; ms < kPullNoAnswerMs + 1000 && e.phase == Phase::AwaitPull; ms += kTickMs)
+        Tick(e, swung);
+    CHECK(e.state == State::Running && e.phase == Phase::Begin && e.pullTries[9] == 1);
+    Tick(e, walking);
+    CHECK(e.phase == Phase::AwaitPull && e.pullTries[9] == 2);
+    Tick(e, swung); // the retry's swing
+    Facts evading = swung;
+    evading.units[0].evading = true;
+    Tick(e, evading); // the unit runs home: the swing is dropped
+    for (std::uint32_t ms = 0; ms < kPullNoFightMs + 1000 && e.state == State::Running; ms += kTickMs)
+        Tick(e, evading);
+    CHECK(e.state == State::Paused && e.step == 1 && !e.passed.count(9) && !e.notCleared.count(1));
+    CHECK(Has(e.note, "this row may not be skipped"));
+}
+
 // An escort guard that holds a rest-phase tick (the unit on the NPC is out of reach and its orders are spent) never
 // reaches the rest gate: the held rest ticks count as step idle time, and the 300 s ceiling ends the wait as on dev.
 static void TestEscortGuardHeldRestEndsAtTheIdleCeiling()
@@ -71606,6 +71655,33 @@ static void TestPullNoAnswerIgnoresUnattackableNeighbour()
     AwaitPullFor(r, swung, kPullNoAnswerMs + 1000);
     CHECK(r.step == 2 && r.notCleared.count(1) == 1);
     CHECK(Has(r.note, "pack skipped, not cleared: "));
+}
+
+// MEDIUM C (Waterys review): a neighbour that is evading (unattackable while it runs home) is still a unit of the
+// row: the silent target is passed but the row is not ended skipped, and the neighbour is pulled once it is back.
+static void TestPullNoAnswerKeepsRowForAnEvadingNeighbour()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = 0; // a plain pull row
+    Facts swung = PatrolPullFacts(3.0f);
+    swung.pullSwung = true;
+    UnitFact other = PatrolUnit(10, 11368, 6.0f, 100);
+    other.attackable = false;
+    other.evading = true;
+    swung.units.push_back(other);
+    Run r = UnansweredPull(plan);
+    AwaitPullFor(r, swung, kPullNoAnswerMs + 1000);
+    CHECK(r.state == State::Running && r.step == 1 && r.phase == Phase::Begin);
+    CHECK(r.passed.count(9) && !r.passed.count(10) && !r.notCleared.count(1));
+
+    // The neighbour is back and attackable: the row pulls it instead of ending skipped.
+    Facts back = PatrolPullFacts(6.0f);
+    back.units = {PatrolUnit(10, 11368, 6.0f, 100)};
+    back.standPatrols = {back.units.front()};
+    bool pulled = false;
+    for (int i = 0; i < 20 && r.state == State::Running && !pulled; ++i)
+        pulled = Tick(r, back).compare(0, 4, "pull") == 0;
+    CHECK(pulled && r.step == 1 && r.pullGuid == 10);
 }
 
 // A swing seen before the unit evades is no swing of the pull: the unit is not passed while it runs home, and a new
@@ -80843,8 +80919,10 @@ static void TestHealedEnemyTakenDownAgainIsNoStall()
         Run r = Start(&plan);
         for (std::uint32_t s = 1; s <= 185 && r.state == State::Running; ++s)
             Tick(r, facts(measured(s), members));
-        CHECK(r.state == State::Running && r.fightMs == 185 * kTickMs);
-        // Healed back above the health it had 60 s ago on two reads in a row: its later falls no longer count.
+        // At 184 and 185 s its health (100 %, 77 %) stands above the health it had 60 s earlier (0 % at 124-125 s):
+        // two reads in a row, so its later falls no longer count and the 180 s ceiling pauses it on that tick.
+        CHECK(r.state == State::Paused && r.fightMs == 185 * kTickMs);
+        CHECK(Has(r.note, "a fight lasted more than 180 s and no engaged unit lost hp in 60 s"));
         CHECK(FightProgressTick(r, facts(770, members), kTickMs) == FightProgress::Stalled);
         CHECK(r.fightHp.at(tutor).noProgress);
     }
@@ -81204,11 +81282,12 @@ static void TestAbsoluteFightCap()
     CHECK(split.state == State::Running && split.fightStepMs == 300000);
     Facts out = Party(0);
     out.anyInCombat = false;
+    out.stepFightUnits = {Held(mob, 4300, 70)}; // the row's fight record still holds the living pack
     Tick(split, out); // the split: no combat this tick
     CHECK(split.fightStepMs == 300000);
     for (std::uint32_t t = 0; t < 302 && split.state == State::Running; ++t)
-        Tick(split, FightFacts({HpUnit(mob, 4300, falling(t), 10000),
-            HpUnit(0xF130001836000002ull, 4301, falling(t), 10000)})); // and a new unit
+        Tick(split, FightFacts({HpUnit(mob, 4300, falling(300 + t), 10000),
+            HpUnit(0xF130001836000002ull, 4301, falling(300 + t), 10000)})); // and a new unit
     CHECK(split.state == State::Paused && split.fightStepMs == kFightAbsoluteCapMs + kTickMs);
 
     // ResetStep (a new step, a wipe, a resume) clears the step's fight clock.
@@ -83343,8 +83422,8 @@ static void TestRaidHealerGuardDropsAPendingOrderWhenTheGateTurnsOff()
     CHECK(r.healerGuardDps.empty());
 }
 
-// Adds that die keep the hp watch losing, but only the plan boss's own loss holds a raid's boss fight through its
-// deaths: a flat boss with whelps dying every 20 s pauses on the first death past the 1200 s ceiling.
+// Adds that die keep the hp watch losing, so a raid's flat boss runs past the 420 s ceiling; the boss row's absolute
+// cap (900 s from the pull) ends it, wound or flat: a whelp dying every 20 s and party deaths at 1250 s do not hold it.
 static void TestRaidBossFightDeathsPauseWhenOnlyAddsLoseHp()
 {
     DungeonPlan plan;
@@ -83357,8 +83436,8 @@ static void TestRaidBossFightDeathsPauseWhenOnlyAddsLoseHp()
         Tick(r, f);
     }
     CHECK(r.state == State::Paused && r.ceilingPaused);
-    CHECK(r.fightMs == 1251000);
-    CHECK(r.note.find("a fight lasted more than 1200 s and a party member died in the last 60 s") == 0);
+    CHECK(r.fightMs == kBossFightAbsoluteCapMs + kTickMs);
+    CHECK(r.note.find("a fight lasted more than 900 s at this step, the absolute cap") == 0);
 }
 
 // The raid's wipe level in its boss fight regroups past the 420 s boss ceiling, not the raid's 1200 s one: that one is
@@ -102242,12 +102321,14 @@ static void TestFightCeilingWaitsForAMemberWalkingBack()
         Tick(r, WalkerFightFacts(false, 600000));
     CHECK(r.state == State::Paused && r.ceilingPaused && s >= 180 && s <= 185);
     CHECK(r.note.find("a fight lasted more than 180 s and no engaged unit lost hp in 60 s") == 0);
-    // A walker that never comes: the wait is bounded (fightWalkerWaitMs), then the fight's own ceiling pauses.
+    // A walker that never comes: the fight's absolute cap (600 s from the pull) ends it before the 600 s walker wait
+    // plus the 180 s progress ceiling; a fight is not held open past the cap for a member that does not come.
     Run b = Start(&plan);
     b.waitFor.insert("Healy");
     for (s = 0; s < 2000 && b.state == State::Running; ++s)
         Tick(b, WalkerFightFacts(true, 600000));
-    CHECK(b.state == State::Paused && b.ceilingPaused && s >= 780 && s <= 785); // 600 s waited + 180 s of the ceiling
+    CHECK(b.state == State::Paused && b.ceilingPaused && s >= 600 && s <= 605);
+    CHECK(Has(b.note, "a fight lasted more than 600 s at this step, the absolute cap"));
     // The key off (0): the ceiling counts the walker's time as before (the old pause at 180 s).
     Run c = Start(&plan);
     c.waitFor.insert("Healy");
@@ -115100,6 +115181,45 @@ static void TestStandReturnFirstKeepsItsToken()
     CHECK(StandReturnMoveToken(r) == 0);
 }
 
+// HIGH B (Waterys review): a meal wait returns before the pull gate, so a firing-stand return whose stand a patrol
+// closed must be revoked before the rest starts: its token would otherwise stay live and walk the tank on.
+static void TestStandReturnIsRevokedBeforeAMealRest()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk);
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    f.leadX = kDmnTX + 6.0f; // off the firing stand, still inside the step-off bound
+    f.members[0].x = f.leadX;
+    f.units[0].distLead = 40.0f; // out of the shot: judged from the stand, so the tank walks back first
+    f.units[0].losLead = false;
+    f.units[0].patrols = false;
+    f.standPatrols.clear();
+    std::string const back = Tick(r, f);
+    CHECK(back.compare(0, 5, "move ") == 0 || back.compare(0, 5, "walk ") == 0);
+    std::uint32_t const token = StandReturnMoveToken(r);
+    CHECK(token != 0 && StandReturnMoveLive(r, token) && IsStandReturnOrder(r, back));
+
+    // The step's rest is spent; the tank eats, the party is under the rest lines, and a patrol now closes the stand.
+    r.restDue = false;
+    Facts meal = f;
+    meal.eating = 1;
+    meal.minHealthPct = 50;
+    UnitFact blocker = Unit(20, 11368, 4.0f);
+    blocker.hostile = true;
+    blocker.patrols = true;
+    blocker.formation = 200;
+    blocker.cycleMs = 40000;
+    blocker.x = kDmnTX;
+    blocker.y = kDmnTY;
+    blocker.z = kDmnTZ;
+    meal.standPatrols = {blocker};
+    CHECK(Tick(r, meal).empty());
+    CHECK(r.state == State::Running && r.phase == Phase::Rest);
+    CHECK(Has(r.note, "eating or drinking"));
+    CHECK(!StandReturnMoveLive(r, token) && !IsStandReturnOrder(r, back));
+    CHECK(StandReturnMoveToken(r) == 0);
+}
+
 // The wipe recovery's walk-back pull of a body row keeps the plain gather: the stragglers are
 // gathered at the tank, never walked to the interrupted pull's fight point.
 static void TestBodyPullGateOverridesSkipWalkBackPulls()
@@ -125207,6 +125327,7 @@ int main()
     TestBodyPullIsOffInPlayerLedRun();
     TestBodyPullTankOnlyStandReturnKeepsItsToken();
     TestStandReturnFirstKeepsItsToken();
+    TestStandReturnIsRevokedBeforeAMealRest();
     TestBodyPullGateOverridesSkipWalkBackPulls();
     TestBodyPullRecallRecoveryStaysTankOnly();
     TestBodyPullRefusedTankWalkPauses();
@@ -125915,8 +126036,10 @@ int main()
     TestAPullThatNeverAnswersIsPassedAfterOneTry();
     TestAPackPassedForNoAnswerPlaysTheNextRowOnce();
     TestPullNoDeferRowPausesForNoAnswer();
+    TestPullNoDeferRetryWithoutASwingPauses();
     TestEscortGuardHeldRestEndsAtTheIdleCeiling();
     TestPullNoAnswerIgnoresUnattackableNeighbour();
+    TestPullNoAnswerKeepsRowForAnEvadingNeighbour();
     TestPullNoAnswerDropsSwingSeenBeforeEvade();
     TestDeadZonePullCancelledPausesWhereAFailedPullPauses();
     TestBringGatherWalksAMemberWhoStandsOutside();

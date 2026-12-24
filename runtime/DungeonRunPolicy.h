@@ -26970,12 +26970,14 @@ inline bool PullNoAnswerTick(Run& r, const Facts& f)
             ".bot run resume, or .bot run skip");
         return true;
     }
-    // Whether another unit of the row is still to pull, read before the silent unit is marked passed.
+    // Whether another unit of the row is still to pull, read before the silent unit is marked passed. An evading
+    // neighbour counts too (attackable only once it comes back), as it does in StepPackSpawnHolds: a row is not
+    // cleared while one of its units is still owed.
     bool another = hop;
     for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue})
         for (const UnitFact& u : *list)
-            another = another || (u.hostile && u.attackable && u.guid != pulled && !r.passed.count(u.guid) &&
-                !r.unreachable.count(u.guid));
+            another = another || (u.hostile && (u.attackable || u.evading) && u.guid != pulled &&
+                !r.passed.count(u.guid) && !r.unreachable.count(u.guid));
     for (const UnitFact& u : f.patrollers)
         another = another || (u.guid != pulled && PatrollerToWaitFor(r, f, u));
     r.passed.insert(pulled);
@@ -27030,6 +27032,33 @@ inline void AwaitPull(Run& r, const Facts& f)
     auto it = r.pullTries.find(r.pullGuid);
     if (!walkerPull && it != r.pullTries.end() && it->second >= kPullTriesPerUnit)
     {
+        // A pull row the plan never defers (FailedPullPauses) never passes its unit either: the unit stays owed
+        // through the retry (the first no answer sent it again, PullNoAnswerTick), so a retry that draws no swing,
+        // or whose swing an evade dropped, pauses the row here instead of marking it passed. (A boss row keeps its
+        // own after-timeout pause, which names where he is alive.)
+        const PlanStep* const pending = Current(r);
+        if (r.pullGuid != 0 && !r.pullHop && pending && pending->kind == PlanStepKind::Pull && FailedPullPauses(*pending))
+        {
+            std::uint64_t const pulled = r.pullGuid;
+            std::string const answer = PulledUnitText(f, pulled) + " drew no answer in " +
+                std::to_string(kPullNoFightMs / 1000) + " s: a swing at it started no fight";
+            Run::EventNote event;
+            event.name = "pull-no-answer";
+            event.why = "step " + std::to_string(r.step) + ": the pull at " + answer;
+            r.runEvents.push_back(event);
+            ClearStandTankHold(r);
+            ClearStandLeash(r);
+            r.pullGuid = 0;
+            r.pullLosFailedGuid = 0;
+            r.standPullAwayPullGuid = 0;
+            r.pullEntry = 0;
+            r.pullHop = false;
+            r.bodyPullOrder.clear();
+            EnterPhase(r, Phase::Begin);
+            Pause(r, "pull: " + answer + ": this row may not be skipped: bring the party where it can be pulled, then "
+                ".bot run resume, or .bot run skip");
+            return;
+        }
         r.passed.insert(r.pullGuid);
         if (r.patrolSeen.count(r.pullGuid))
             r.patrolGaveUp.insert(r.pullGuid); // a patroller that never came: not waited for again this run
@@ -37627,6 +37656,34 @@ inline bool StandReturnOpen(const Run& r, const Facts& f, const PlanStep& s, con
     float approachYd = -1.0f;
     bool nearApproach = false;
     return StandPullReturnPatrol(r, f, st, StandPullClearYd(s), approachYd, nearApproach) == nullptr;
+}
+
+// An early rest exit returns before the pull gate below, and the gate is what revokes an in-flight firing-stand
+// return whose way a patrol closed (StandReturnFirst, the fight-back branch). Check the active return before resting
+// so a meal or a rest does not keep its token live and walk the tank on into a patrol that now holds the stand.
+inline void StandReturnCheckBeforeRest(Run& r, const Facts& f)
+{
+    if (!r.standReturnActive)
+        return;
+    const PlanStep* const s = Current(r);
+    const PlanStep* const st = s ? StandPullStand(r, *s) : nullptr;
+    bool open = false;
+    if (s && st)
+    {
+        if (r.standReturnFirstMs != 0)
+            open = StandReturnOpen(r, f, *s, *st);
+        else
+        {
+            float approachYd = -1.0f;
+            bool nearApproach = false;
+            open = StandPullReturnPatrol(r, f, *st, StandPullClearYd(*s), approachYd, nearApproach) == nullptr;
+        }
+    }
+    if (!open)
+    {
+        r.standReturnActive = false;
+        r.standReturnOrder.clear();
+    }
 }
 inline bool StandReturnFirst(Run& r, const Facts& f, const PlanStep& s, const PlanStep& st, std::uint32_t dt,
     std::string& order)
@@ -62371,6 +62428,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 r.restRepeatMs = 0;
                 order = "rest";
             }
+            StandReturnCheckBeforeRest(r, f);
             return order;
         }
     }
@@ -62404,6 +62462,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             ++r.joinerRests; // a slot is spent by a rest that really starts, not by a pick the party was rested for
             r.restRepeatMs = 0;
             r.note = "resting: " + r.joinerNote;
+            StandReturnCheckBeforeRest(r, f);
             order = "rest";
             return order;
         }
@@ -62436,6 +62495,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.restRepeatMs = 0;
         r.note = "resting: the party is at " + std::to_string(f.minHealthPct) + " % health, under the walk floor of " +
             std::to_string(Tuning().walkFloorHealthPct) + " %";
+        StandReturnCheckBeforeRest(r, f);
         order = "rest";
         return order;
     }
@@ -62501,6 +62561,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 if (settles)
                     StartSettle(r, f, Rested(f, lightRest ? light : gate));
                 r.note = wipeRest ? "resting to full after wipe" : "resting";
+                StandReturnCheckBeforeRest(r, f);
                 order = "rest";
                 return order;
             }
@@ -62528,6 +62589,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             r.restForEating = true;
             r.restRepeatMs = 0;
             r.note = "resting: " + std::to_string(f.eating) + " eating or drinking";
+            StandReturnCheckBeforeRest(r, f);
             return order;
         }
     }
@@ -62546,6 +62608,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.restForJoiners = true;
         r.restRepeatMs = 0;
         r.note = "resting: a pack of " + std::to_string(OpenUnits(r, f)) + " units: the full rest lines first";
+        StandReturnCheckBeforeRest(r, f);
         order = "rest";
         return order;
     }
