@@ -16,18 +16,27 @@ namespace ai
     inline constexpr std::uint32_t kJumpRetryPauseMs = 10000;  // a bot's own wait after a try that failed
     inline constexpr float kJumpRetryMovedYd = 10.0f;          // the target this far from where the try failed ends it
     inline constexpr float kJumpWalkSlackYd = 5.0f;            // the navmesh snaps both ends of a walk
+    inline constexpr std::uint32_t kJumpOrderKeepMs = 2000;    // a player's order that got no time is tried again this long
 
     // The one pot of search time of a server turn. `turn` is any value that stays the same during a turn and differs in
     // the next. One lock: several map threads share the pot, and it is taken once per path search (milliseconds each).
     // Each thread may finish the search it already started, so a turn costs at most the budget plus one search a thread.
+    // Players' orders go first: after a turn in which an order came short, the next one serves no bot's own search.
     class JumpSearchBudget
     {
     public:
-        bool Left(std::uint64_t turn)
+        bool Left(std::uint64_t turn, bool order = false)
         {
             std::lock_guard<std::mutex> guard(lock_);
             Roll(turn);
-            return spentMs_ < kJumpSearchBudgetMs;
+            return spentMs_ < kJumpSearchBudgetMs && (order || !ordersFirst_);
+        }
+
+        void OrderShort(std::uint64_t turn)
+        {
+            std::lock_guard<std::mutex> guard(lock_);
+            Roll(turn);
+            orderShort_ = true;
         }
 
         void Charge(std::uint64_t turn, std::uint32_t ms)
@@ -44,12 +53,16 @@ namespace ai
             {
                 turn_ = turn;
                 spentMs_ = 0;
+                ordersFirst_ = orderShort_;
+                orderShort_ = false;
             }
         }
 
         std::mutex lock_;
         std::uint64_t turn_ = 0;
         std::uint64_t spentMs_ = 0;
+        bool orderShort_ = false;
+        bool ordersFirst_ = false;
     };
 
     // One try of one bot. MaySearch is asked before each path search: it charges the time since the last question (the
@@ -60,8 +73,8 @@ namespace ai
     public:
         using Clock = std::uint32_t (*)(); // wall clock in ms, may wrap
 
-        JumpSearchMeter(JumpSearchBudget& budget, std::uint64_t turn, Clock clock)
-            : budget_(budget), turn_(turn), clock_(clock), lastMs_(clock()) {}
+        JumpSearchMeter(JumpSearchBudget& budget, std::uint64_t turn, Clock clock, bool order = false)
+            : budget_(budget), turn_(turn), clock_(clock), lastMs_(clock()), order_(order) {}
         ~JumpSearchMeter() { Lap(); }
         JumpSearchMeter(JumpSearchMeter const&) = delete;
         JumpSearchMeter& operator=(JumpSearchMeter const&) = delete;
@@ -71,8 +84,12 @@ namespace ai
         bool TimeLeft()
         {
             Lap();
-            if (!cut_ && !budget_.Left(turn_))
+            if (!cut_ && !budget_.Left(turn_, order_))
+            {
                 cut_ = true;
+                if (Short())
+                    budget_.OrderShort(turn_);
+            }
             started_ = started_ || !cut_;
             return !cut_;
         }
@@ -89,13 +106,21 @@ namespace ai
         // Refusing one for that reason does not cut the try.
         bool MaySearchOwnSpot()
         {
-            if (ownSpot_ >= kJumpOwnSpotSearches || !MaySearch())
+            if (ownSpot_ >= kJumpOwnSpotSearches)
+            {
+                ownRefused_ = true;
+                return false;
+            }
+            if (!MaySearch())
                 return false;
             ++ownSpot_;
             return true;
         }
 
         bool Cut() const { return cut_; }           // the budget refused a search
+        bool Stopped() const { return cut_ || ownRefused_; } // the try ran into one of its limits
+        // An order cut before it had a whole turn's time to itself.
+        bool Short() const { return order_ && cut_ && ownMs_ < kJumpSearchBudgetMs; }
         bool Searched() const { return searched_; } // at least one search was let through
         // Whether this was a try: it searched, or it had time and used the pot up with probes alone. One that found the
         // turn's time already gone is none.
@@ -106,6 +131,7 @@ namespace ai
         {
             std::uint32_t const now = clock_();
             budget_.Charge(turn_, now - lastMs_);
+            ownMs_ += now - lastMs_;
             lastMs_ = now;
         }
 
@@ -113,20 +139,43 @@ namespace ai
         std::uint64_t const turn_;
         Clock const clock_;
         std::uint32_t lastMs_;
+        bool const order_;
+        std::uint32_t ownMs_ = 0;
+        bool ownRefused_ = false;
         bool cut_ = false;
         bool searched_ = false;
         bool started_ = false;
         int ownSpot_ = 0;
     };
 
-    // The budgets of this world (one world per process). A player's own `jump` order has a pot of its own, which the
-    // automatic tries never draw from, so it does not find the turn's time already gone.
-    inline JumpSearchBudget& WorldJumpSearchBudget(bool playerOrder)
+    // The pot of this world (one world per process), for players' orders and the bots' own searches alike.
+    inline JumpSearchBudget& WorldJumpSearchBudget()
     {
-        static JumpSearchBudget automatic;
-        static JumpSearchBudget orders;
-        return playerOrder ? orders : automatic;
+        static JumpSearchBudget world;
+        return world;
     }
+
+    // A player's order kept for the next turns (PlayerbotAI::UpdateAI tries it again).
+    struct JumpOrderKept
+    {
+        bool armed = false;
+        std::uint32_t sinceMs = 0;
+
+        // After an order's search. `noTime`: it found nothing and came short (JumpSearchMeter::Short); else it is done.
+        // `retry`: the kept order's own next try, which keeps the first time.
+        void After(bool noTime, bool retry, std::uint32_t nowMs)
+        {
+            if (noTime && (!armed || !retry))
+                sinceMs = nowMs;
+            armed = noTime;
+        }
+
+        bool Due(std::uint32_t nowMs)
+        {
+            armed = armed && nowMs - sinceMs < kJumpOrderKeepMs;
+            return armed;
+        }
+    };
 
     // Which way the i-th direction of a search points, in steps of 45 degrees off the line to the target: that line
     // first, then the ones nearest to it on both sides.

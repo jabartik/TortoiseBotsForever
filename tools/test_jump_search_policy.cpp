@@ -17,9 +17,9 @@ std::uint32_t g_now = 1000;
 std::uint32_t Clock() { return g_now; }
 
 // One bot's try as the action runs it: up to `wanted` searches of `costMs` each. Returns how many ran.
-int Try(ai::JumpSearchBudget& budget, std::uint64_t turn, int wanted, std::uint32_t costMs)
+int Try(ai::JumpSearchBudget& budget, std::uint64_t turn, int wanted, std::uint32_t costMs, bool order = false)
 {
-    ai::JumpSearchMeter meter(budget, turn, &Clock);
+    ai::JumpSearchMeter meter(budget, turn, &Clock, order);
     int ran = 0;
     while (ran < wanted && meter.MaySearch())
     {
@@ -119,12 +119,46 @@ void TestOwnSpot()
         CHECK(one);
 }
 
-// The automatic tries of a turn do not take a player's order's time.
-void TestOrderPot()
+// Two players order a jump in one turn and the first uses the time up: the second is kept and served in the next turn,
+// before the bots' own searches. One pot: orders and bots together stay at 50 ms (13 searches of 4) a turn.
+void TestOrderKept()
 {
-    CHECK(Try(ai::WorldJumpSearchBudget(false), 9, 800, 4) == 13);
-    CHECK(!ai::WorldJumpSearchBudget(false).Left(9));
-    CHECK(Try(ai::WorldJumpSearchBudget(true), 9, 800, 4) == 13);
+    ai::JumpSearchBudget& budget = ai::WorldJumpSearchBudget();
+    ai::JumpOrderKept kept;
+    CHECK(Try(budget, 1, 800, 4, true) == 13);
+    {
+        ai::JumpSearchMeter second(budget, 1, &Clock, true);
+        CHECK(!second.MaySearch());
+        CHECK(!second.Tried()); // no wait for a try that was none
+        kept.After(second.Short(), false, 1000);
+    }
+    CHECK(kept.Due(1050));
+    for (int i = 0; i < 40; ++i)
+        CHECK(Try(budget, 2, 800, 4) == 0); // the bots' own searches leave turn 2 to the orders
+    CHECK(Try(budget, 2, 5, 4, true) == 5);
+    kept.After(false, true, 1050);
+    CHECK(!kept.Due(1060));
+    CHECK(Try(budget, 3, 800, 4) == 13);
+    CHECK(Try(budget, 3, 800, 4, true) == 0);
+    // Also one that got only the rest of a turn comes short; one that had a whole turn's time does not.
+    CHECK(Try(budget, 4, 800, 4) == 0); // the order of turn 3 came short
+    CHECK(Try(budget, 5, 12, 4) == 12);
+    ai::JumpSearchMeter rest(budget, 5, &Clock, true);
+    CHECK(rest.MaySearch());
+    g_now += 4;
+    CHECK(!rest.MaySearch() && rest.Short());
+    ai::JumpSearchMeter whole(budget, 6, &Clock, true);
+    while (whole.MaySearch())
+        g_now += 4;
+    CHECK(!whole.Short());
+    // Two seconds from the first time, however often it comes short again; a new order starts anew.
+    kept.After(true, false, 5000);
+    kept.After(true, true, 6500);
+    CHECK(kept.Due(6999));
+    CHECK(!kept.Due(7000));
+    kept.After(true, false, 8000);
+    kept.After(true, false, 9500);
+    CHECK(kept.Due(11000));
 }
 
 void TestPause()
@@ -161,7 +195,7 @@ int main()
     TestBudget();
     TestProbingWithoutSearches();
     TestOwnSpot();
-    TestOrderPot();
+    TestOrderKept();
     TestPause();
     TestCheapTests();
     std::cout << "test_jump_search_policy: OK\n";

@@ -9288,6 +9288,7 @@ bool JumpAction::Execute(ai::Event &event)
     std::string param = event.GetParam();
     std::string qualify = getQualifier();
     std::string options = !param.empty() ? param : !qualify.empty() ? qualify : "";
+    std::string const asked = options;
     bool jumpInPlace = false;
     bool jumpBackward = false;
     bool showLanding = false;
@@ -9423,9 +9424,10 @@ bool JumpAction::Execute(ai::Event &event)
             return false;
 
         bool wasTry = false;
+        bool noTime = false;
         {
             // The search stops when the server turn's shared time for jump searches is used up.
-            ai::JumpSearchMeter meter(ai::WorldJumpSearchBudget(!automatic), GameTime::GetGameTimeMS(), &WorldTimer::getMSTime);
+            ai::JumpSearchMeter meter(ai::WorldJumpSearchBudget(), GameTime::GetGameTimeMS(), &WorldTimer::getMSTime, !automatic);
             // try nearby random points
             if (!jumpPoint && ai->AllowActivity())
                 jumpPoint = GetPossibleJumpStartForInRange(meter, src, dest, possibleLanding, bot, requiredSpeed, distanceTo, distanceFrom);
@@ -9433,7 +9435,12 @@ bool JumpAction::Execute(ai::Event &event)
             if (!jumpPoint)
                 jumpPoint = GetPossibleJumpStartFor(meter, src, dest, possibleLanding, bot, requiredSpeed, distanceTo, distanceFrom);
             wasTry = meter.Tried();
+            noTime = meter.Short();
         }
+        // A player's order that found nothing for want of time is tried again on the next turns.
+        if (!automatic)
+            ai->NoteJumpOrder(!jumpPoint && noTime, asked, event.GetOwner()->GetGUID(), event.getSource() == "jump order",
+                WorldTimer::getMSTime());
         // Says how a try ended. One that found the turn's time already gone is no try and starts no wait.
         auto const tried = [&](bool worked)
         {

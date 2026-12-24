@@ -624,6 +624,16 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     //     !bot->movespline->Finalized())
     //     DoSpecificAction("jump", ai::Event("jump hack", "random"), true);
 
+    // A player's `jump` order that got no search time (JumpAction::Execute), tried again for kJumpOrderKeepMs.
+    if (keptJumpOrder.armed && !IsJumping())
+    {
+        Player* const owner = keptJumpOrder.Due(WorldTimer::getMSTime()) ? ObjectAccessor::FindPlayer(keptJumpOwner) : nullptr;
+        if (!owner)
+            keptJumpOrder.armed = false;
+        else if (bot->IsInWorld() && bot->IsAlive() && !bot->IsInFlight())
+            DoSpecificAction("jump", ai::Event("jump order", keptJumpAsked, owner), true);
+    }
+
     // The next jump of a series of random running jumps (JumpAction::Execute), once the previous one has landed. A bot that
     // stopped, fights or cannot jump ends the series.
     if (GetJumpChainLeft() && !IsJumping())
