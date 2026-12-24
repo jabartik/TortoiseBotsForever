@@ -3122,6 +3122,10 @@ void BotMgr::Update(uint32 diff)
         engine::DumpActionCounts();
     }
 
+    // #1281: a stay in a harmful ground effect is written as it ends (nothing with AiPlayerbot.ReactionMetrics off).
+    for (std::string const& line : engine::TakeHazardStayLines())
+        TC_LOG_INFO("tortoisebots", "{}", line);
+
     // Per-role GCD gap metrics every minute when AiPlayerbot.ReactionMetrics is enabled.
     _reactionMetricsElapsedMs += diff;
     if (_reactionMetricsElapsedMs >= 60u * 1000u)

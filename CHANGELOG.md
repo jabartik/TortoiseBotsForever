@@ -43,6 +43,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: after a wipe, a boss the run already killed is no longer waited for and skipped (or paused on) when he left no body by his step
 - Dungeon runs: a boss is no longer counted as down because another spawn of his lies dead while one was not looked at; a pool spawn that is not in this instance no longer counts as not looked at
 - `.tb arena <bot> dummy`: the `[BENCH]` lines now count crits and misses (they always read 0), and a missed, dodged or parried swing is no longer counted as a hit
+- `AiPlayerbot.ReactionMetrics = 1` now also logs how long bots stand in harmful ground effects (`[REACTION] hazard` lines, and `longest in a harmful effect` when a dungeon run ends; off by default, no change in what bots do)
 - `AiPlayerbot.ReactionMetrics = 1` now also logs one `[REACTION] interrupt` line a minute: how fast bots interrupt after they could (off by default, no change in what bots do)
 - Dungeon runs: with `TortoiseBots.Run.HoldClearOfIdle = 1` a tank or melee bot does not start a chase into a pack nobody has pulled once a pull's stand hold has let the tank go (default off; #1265)
 - Dungeon runs: with `TortoiseBots.Run.StandHoldWalkFirst = 1` the tank finishes his walk back after a pull before he attacks, unless a healer is in danger (default off; #1265)

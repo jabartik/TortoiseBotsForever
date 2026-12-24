@@ -785,6 +785,8 @@ public:
     {
         TortoiseBots::Dashboard::OnDamage(attacker, victim, damage, spellInfo);
         TortoiseBots::arena::OnDamageSpell(attacker, victim, damage, spellInfo);
+        if (spellInfo && victim)
+            TortoiseBots::engine::NoteHazardDamage(victim->ToPlayer(), spellInfo->Id, damage);
     }
     void OnHealOutcome(Unit* healer, Unit* /*target*/, uint32 /*spellId*/, uint32 raw, uint32 effective) override { TortoiseBots::Dashboard::OnHealOutcome(healer, raw, effective); }
     // The bot AI's death handling reads the killer it recorded (the deaths-by-cause panel, deaths.csv, the lethal-killer

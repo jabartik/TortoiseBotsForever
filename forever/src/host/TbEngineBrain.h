@@ -286,8 +286,16 @@ bool RaiseTrigger(Player* bot, char const* trigger, WorldPacket const& packet);
 // this writes the cumulative action_counts.csv rows. No-op without the engine or with the key off.
 void DumpActionCounts();
 
-// Per-role GCD gap and interrupt latency lines (AiPlayerbot.ReactionMetrics) once a minute. Empty without the engine or with the key off.
+// Per-role GCD gap, interrupt latency and hazard exit lines (AiPlayerbot.ReactionMetrics) once a minute. Empty without the engine or
+// with the key off.
 std::vector<std::string> TakeReactionMetricLines();
+
+// Hazard exit (the same key, #1281): the damage a bot took, the stay and fight lines waiting to be written, and a run's one line for
+// its bots since it was last asked (`runEnds`: their stays still under way are closed and counted first). All nothing with the key
+// off.
+void NoteHazardDamage(Player* victim, uint32 spellId, uint32 damage);
+std::vector<std::string> TakeHazardStayLines();
+std::string TakeHazardRunLine(std::vector<ObjectGuid> const& bots, bool runEnds = false);
 
 struct BrainDeleter
 {

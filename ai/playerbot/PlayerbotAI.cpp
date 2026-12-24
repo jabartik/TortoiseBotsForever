@@ -618,6 +618,10 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // those before any fight, while the bot is still walking up).
     ObserveMageFightClock();
 
+    // AiPlayerbot.ReactionMetrics (#1281): the stay in a harmful ground effect, one look per 250 ms, also while the AI sleeps.
+    if (sPlayerbotAIConfig.reactionMetrics)
+        TickReactionHazard();
+
     // TEMP JUMP HACK (jump tests only, disabled): uncomment to make a running bot near a real player, in combat or not, jump
     // at every AI turn.
     // if (bot->IsInWorld() && bot->IsAlive() && !bot->IsInFlight() && !IsJumping() && HasPlayerNearby() &&
@@ -3402,6 +3406,9 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 void PlayerbotAI::NoteTeleportAcked()
 {
     ++transitionGeneration;
+    // A stay a teleport breaks off is not counted: it is neither a walk out nor an ended effect.
+    if (sPlayerbotAIConfig.reactionMetrics)
+        m_reactionHazard.Reset();
     // SharedEnemyScan: nothing calculated after the landing reads the departure's scan.
     m_enemyScan.stamp = {};
 }

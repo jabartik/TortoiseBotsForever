@@ -1588,7 +1588,20 @@ protected:
     ai::reaction::BotKickState<ObjectGuid> m_reactionKick;
     void TickReactionKicks(ai::reaction::Role role);
 
+    // Hazard exit (same key, #1281): the stays in harmful ground effects under way, and those of the fight so far. Defined in
+    // NearestGameObjects.cpp.
+    ai::reaction::BotHazardState<ObjectGuid> m_reactionHazard;
+    ai::reaction::HazardCounts m_reactionHazardFight;
+    void TickReactionHazard();
+
 public:
+    // The bot was ordered out of a ground effect (of the cloud at that centre, when the order names one); it took `damage` by
+    // `spellId`; the dungeon run it is in ended.
+    void NoteReactionHazardOrder();
+    void NoteReactionHazardOrder(float cloudX, float cloudY);
+    void CloseReactionHazard();
+    void NoteReactionHazardDamage(uint32 spellId, uint32 damage) { m_reactionHazard.OnDamage(spellId, damage); }
+
     // The "interrupt target" pick returned `target`.
     void NoteReactionKickPick(Unit* target);
     // The core's id of the cast on `target`'s bar, read before a kick. Empty without a cast.
