@@ -27,6 +27,7 @@ using ai::AoeTankSpotPick;
 using ai::AoeEndNearSleeper;
 using ai::AoeSleeper;
 using ai::kAoeRangedAnchorYd;
+using ai::kAoeTankAnchorYd;
 using ai::InsideAoeHazard;
 using ai::AoeFallbackHeadings;
 using ai::AoeHazardCircle;
@@ -952,24 +953,36 @@ int main()
     // #1265 s1, Scholomance 2026-12-24, step 224: the fight point 200 130, the sleeping pack "east B" at 208 105 and further east. Three
     // steps in a row went east: 203.1 108.7, 216.8 101.3, 218.3 104.1.
     {
-        auto const cloud = [](float x, float y, float cx, float cy) { return std::hypot(x - cx, y - cy) < 8.0f; };
-        // t 684: at 200.8 114.3 in the cloud at 197.9 116.2. The ring's eastern landing, or back towards the fight point.
-        std::vector<AoeLineExit> const first = {{203.1f, 108.7f, 0, 0, false}, {200.8f, 124.6f, 0, 0, false},
-            {216.8f, 101.3f, 0, 0, false}};
-        auto const clear = [&](std::size_t i) { return !cloud(first[i].x, first[i].y, 197.9f, 116.2f); };
-        CHECK(AoeTankSpotPick(first, 200.0f, 130.0f, 200.8f, 114.3f, clear) == 1);
-        // t 714: at 204.3 101.3 in the cloud at 204 104.6. East is farther from the fight than he stands: never, even when free.
-        std::vector<AoeLineExit> const second = {{216.8f, 101.3f, 0, 0, false}, {218.3f, 104.1f, 0, 0, false},
-            {222.3f, 98.8f, 0, 0, false}};
-        CHECK(AoeTankSpotPick(second, 200.0f, 130.0f, 204.3f, 101.3f, [](std::size_t) { return true; }) == -1);
-        // Outside 8 yd but towards the fight point: taken when nothing nearer is free.
-        std::vector<AoeLineExit> const third = {{201.0f, 128.0f, 0, 0, false}, {200.0f, 113.0f, 0, 0, false},
-            {216.8f, 101.3f, 0, 0, false}};
-        CHECK(AoeTankSpotPick(third, 200.0f, 130.0f, 204.3f, 101.3f, [](std::size_t i) { return i != 0; }) == 1);
-        CHECK(AoeTankSpotPick(third, 200.0f, 130.0f, 204.3f, 101.3f, [](std::size_t) { return true; }) == 0);
-        CHECK(AoeTankSpotPick(third, 200.0f, 130.0f, 204.3f, 101.3f, [](std::size_t) { return false; }) == -1);
+        auto const yes = [](std::size_t) { return true; };
+        auto const no = [](std::size_t) { return false; };
+        // t 684: at 200.8 114.3. The eastern landings are farther from the fight than the limit: only the one near the fight point.
+        std::vector<AoeLineExit> const first = {{203.1f, 108.7f, 0, 0, true}, {200.8f, 124.6f, 0, 0, true},
+            {216.8f, 101.3f, 0, 0, true}};
+        CHECK(AoeTankSpotPick(first, 200.0f, 130.0f, 200.8f, 114.3f, kAoeTankAnchorYd, yes, no) == 1);
+        CHECK(AoeTankSpotPick(first, 200.0f, 130.0f, 200.8f, 114.3f, kAoeRangedAnchorYd, yes, no) == 1);
+        // Two clouds on the fight point (200 128 and 203 134): nothing free within 8 yd, the 20 yd try finds the spot short of them.
+        std::vector<AoeLineExit> const two = {{200.0f, 131.0f, 0, 0, true}, {200.0f, 117.0f, 0, 0, true}};
+        auto const clear = [&](std::size_t i)
+        {
+            return std::hypot(two[i].x - 200.0f, two[i].y - 128.0f) >= 8.0f && std::hypot(two[i].x - 203.0f, two[i].y - 134.0f) >= 8.0f;
+        };
+        CHECK(AoeTankSpotPick(two, 200.0f, 130.0f, 200.0f, 122.0f, kAoeTankAnchorYd, clear, no) == -1);
+        CHECK(AoeTankSpotPick(two, 200.0f, 130.0f, 200.0f, 122.0f, kAoeRangedAnchorYd, clear, no) == 1);
+        // A walk through another cloud comes last, then the shortest walk wins; a refused spot is left and the next taken.
+        std::vector<AoeLineExit> const near = {{200.0f, 127.0f, 0, 0, true}, {204.0f, 130.0f, 0, 0, true},
+            {196.0f, 131.0f, 0, 0, true}};
+        auto const through = [](std::size_t i) { return i == 0; };
+        CHECK(AoeTankSpotPick(near, 200.0f, 130.0f, 201.0f, 122.0f, kAoeTankAnchorYd, yes, through) == 1);
+        CHECK(AoeTankSpotPick(near, 200.0f, 130.0f, 201.0f, 122.0f, kAoeTankAnchorYd, [](std::size_t i) { return i != 1; }, through) == 2);
+        CHECK(AoeTankSpotPick(near, 200.0f, 130.0f, 201.0f, 122.0f, kAoeTankAnchorYd, [](std::size_t i) { return i == 0; }, through) == 0);
+        CHECK(AoeTankSpotPick(near, 200.0f, 130.0f, 201.0f, 122.0f, kAoeTankAnchorYd, no, through) == -1);
+        // The last resorts keep out of the aggro radius itself (margin 0), not radius + 5.
+        std::vector<AoeSleeper> const pack = {{215.0f, 100.0f, 104.7f, 20.0f, 6.0f}};
+        CHECK(AoeEndNearSleeper(pack, {190.0f, 100.0f, 104.7f}, {192.0f, 100.0f, 104.7f}));
+        CHECK(!AoeEndNearSleeper(pack, {190.0f, 100.0f, 104.7f}, {192.0f, 100.0f, 104.7f}, 0.0f));
+        CHECK(AoeEndNearSleeper(pack, {190.0f, 100.0f, 104.7f}, {197.0f, 100.0f, 104.7f}, 0.0f));
     }
-    std::cout << "  [PASS] the tank steps out towards his fight point, never away past it\n";
+    std::cout << "  [PASS] the steps are judged from the fight, never away past it\n";
 
     // #1265 s2: the rogue's and the hunter's steps into the west pack (x 187-192, y 101-104), and s1's tank into east B.
     {
@@ -983,8 +996,10 @@ int main()
         CHECK(AoeEndNearSleeper(east, {200.8f, 114.3f, 107.1f}, {203.1f, 108.7f, 104.7f}));   // s1 t 684
         // A ranged member's limit is 20 yd from the fight point: a step 15 yd from it is taken though not nearer than he stands.
         std::vector<AoeLineExit> const spot = {{200.0f, 115.0f, 0, 0, false}};
-        CHECK(AoeTankSpotPick(spot, 200.0f, 130.0f, 200.0f, 118.0f, [](std::size_t) { return true; }, kAoeRangedAnchorYd) == 0);
-        CHECK(AoeTankSpotPick(spot, 200.0f, 130.0f, 200.0f, 118.0f, [](std::size_t) { return true; }) == -1);
+        auto const any = [](std::size_t) { return true; };
+        auto const none = [](std::size_t) { return false; };
+        CHECK(AoeTankSpotPick(spot, 200.0f, 130.0f, 200.0f, 118.0f, kAoeRangedAnchorYd, any, none) == 0);
+        CHECK(AoeTankSpotPick(spot, 200.0f, 130.0f, 200.0f, 118.0f, kAoeTankAnchorYd, any, none) == -1);
     }
     std::cout << "  [PASS] no step ends nearer to a sleeping pack than its aggro radius and 5 yd\n";
 

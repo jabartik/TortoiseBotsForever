@@ -101,7 +101,7 @@ class HazardWalkFirmWiring(unittest.TestCase):
         self.assertIn("outRadius = circle.radius + circle.landOutYd;", moves)
         self.assertIn("hazardCircle.flat = hazardFlat;", moves)
         self.assertIn("sPlayerbotAIConfig.avoidAoePackGuard || runRule, hazardIsMine,", moves)
-        self.assertIn("AoeEndNearSleeper(sleepers, way.front(), way.back())", moves)
+        self.assertIn("AoeEndNearSleeper(sleepers, way.front(), way.back(), sleeperEndYd)", moves)
         self.assertIn("if (StandsInGroundCloud(ai, bot))", text("ai/playerbot/strategy/actions/LootAction.cpp"))
         self.assertIn("float const dist = ai::AoeHazardDistance(circle,", text("forever/src/host/run/TbRunFacts.cpp"))
 
@@ -112,6 +112,16 @@ class HazardWalkFirmWiring(unittest.TestCase):
         self.assertLess(anchored, step.index('NotePackStep("ordinary"'))
         self.assertLess(anchored, step.index('char const* ringBranch = "ring";'))
         self.assertIn("bool TankFightAnchorOfMember(Player* member", text("forever/src/host/run/TbRun.cpp"))
+
+    def test_the_anchored_step_widens_keeps_its_reads_small_and_takes_the_next_spot(self):
+        moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        self.assertIn("float const limit = attempt == 0 ? own : kAoeRangedAnchorYd;", moves)
+        self.assertIn("queries >= kAoeStepPathQueries", moves)
+        self.assertIn("spots[static_cast<std::size_t>(pick)].free = false; // the launch refused it", moves)
+        self.assertIn("if (!anchorFailed && ai::AoeRingSearch(", moves)
+        run = text("forever/src/host/run/TbRun.cpp")
+        self.assertIn("x = at ? at->x : rec->pullAtX;", run)
+        self.assertIn("rec.pullAtKnown = true;", run)
 
 
 if __name__ == "__main__":

@@ -3182,6 +3182,15 @@ void TickRun(RunRec& rec, uint32 nowMs)
     facts.luaHooksOn = luabots::RunHooksAvailable();   // a `lua` row raises its hook only while Tortulua is there with run hooks
     ReadNeedFacts(rec, lead, facts);        // item-leg skip: the current leg's door/optional holders
     sneakrow::ReadFacts(rec, lead, facts);  // #1265: a sneak row's creatures near the line's start and each member's item, cooldown and aura
+    if (!facts.anyInCombat)
+        rec.pullAtKnown = false;
+    else if (!rec.pullAtKnown)
+    {
+        rec.pullAtKnown = true;
+        rec.pullAtX = facts.leadX;
+        rec.pullAtY = facts.leadY;
+        rec.pullAtZ = facts.leadZ;
+    }
     // S9 (C9): group loot or need-before-greed is the run's rule for every tick, not only at the start. A method changed under a running run would let a
     // chest or a corpse pay out under rules the policy does not know (rolls it cannot vote, items to chance). The pending loot task dies before its act,
     // and the run pauses; the resume checks the method again, so group loot or need-before-greed has to be back first.
@@ -5627,22 +5636,26 @@ bool TankFightAnchorOfMember(Player* member, float& x, float& y, float& z)
         if (!plan || !ai::InRunInstance(member->GetMapId(), member->GetInstanceId(), plan->map, rec->instanceId) ||
             rec->run.step >= plan->steps.size())
             continue;
-        for (std::size_t i = rec->run.step; i > 0 && plan->steps[i].leg == plan->steps[rec->run.step].leg; --i)
+        // The row being fought now: a stand-pull row's fight point, else its stand. Any other row: the pull's arrival. Never an
+        // older row's stand.
+        std::size_t const i = rec->run.step;
+        ai::PlanStep const& row = plan->steps[i];
+        ai::PlanStep const* at = nullptr;
+        if ((row.flags & ai::kPlanFlagStandPull) && i > 0 && plan->steps[i - 1].kind == ai::PlanStepKind::Move &&
+            plan->steps[i - 1].leg == row.leg)
         {
-            ai::PlanStep const& row = plan->steps[i];
-            ai::PlanStep const& stand = plan->steps[i - 1];
-            if (!(row.flags & ai::kPlanFlagStandPull) || stand.kind != ai::PlanStepKind::Move || stand.leg != row.leg)
-                continue;
-            ai::PlanStep const* at = &stand;
+            at = &plan->steps[i - 1];
             if ((row.flags & ai::kPlanFlagStandPullFightBack) && i >= 2 && plan->steps[i - 2].leg == row.leg &&
                 (plan->steps[i - 2].kind == ai::PlanStepKind::Move || plan->steps[i - 2].kind == ai::PlanStepKind::Rest) &&
                 (plan->steps[i - 2].x != 0.0f || plan->steps[i - 2].y != 0.0f))
                 at = &plan->steps[i - 2];
-            x = at->x;
-            y = at->y;
-            z = at->z;
-            return member->GetDistance(x, y, z) <= 40.0f;
         }
+        if (!at && !rec->pullAtKnown)
+            return false;
+        x = at ? at->x : rec->pullAtX;
+        y = at ? at->y : rec->pullAtY;
+        z = at ? at->z : rec->pullAtZ;
+        return member->GetDistance(x, y, z) <= 40.0f;
     }
     return false;
 }

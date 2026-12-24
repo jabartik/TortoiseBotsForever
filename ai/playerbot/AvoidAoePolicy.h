@@ -188,28 +188,29 @@ namespace ai
         return best;
     }
 
-    // #1265 the tank's step out of a ground effect with a fight point or stand set (Scholomance 2026-12-24: three steps in a row took
-    // him 20 yd east into a sleeping pack). The free spot nearest to that anchor, asked in that order: within kAoeTankAnchorYd of it,
-    // or at least nearer to it than he stands. -1: none, he stays and is healed. So two steps cannot drift.
+    // #1265 a step out of a ground effect in a run is judged from the fight (Scholomance 2026-12-24: steps judged from the last landing
+    // drifted a tank and two others into sleeping packs). Of the spots within limitYd of the anchor: a walk that crosses no other
+    // cloud first, then the shortest walk; `free` is asked in that order. -1: none within this limit (the caller widens it).
     constexpr float kAoeTankAnchorYd = 8.0f;   // melee and tank
-    constexpr float kAoeRangedAnchorYd = 20.0f; // ranged and healer
-    template <class Free>
-    inline int AoeTankSpotPick(std::vector<AoeLineExit> const& spots, float anchorX, float anchorY, float tankX, float tankY, Free free,
-        float limitYd = kAoeTankAnchorYd)
+    constexpr float kAoeRangedAnchorYd = 20.0f; // ranged and healer, and the second try of the others
+    constexpr int kAoeStepPathQueries = 6;      // path reads of one decision's anchored search (every member in a cloud runs it)
+    template <class Free, class Crosses>
+    inline int AoeTankSpotPick(std::vector<AoeLineExit> const& spots, float anchorX, float anchorY, float botX, float botY, float limitYd,
+        Free free, Crosses crosses)
     {
-        auto const away = [&](float x, float y) { return std::sqrt((x - anchorX) * (x - anchorX) + (y - anchorY) * (y - anchorY)); };
-        std::vector<std::pair<float, std::size_t>> order;
+        std::vector<std::pair<std::pair<int, float>, std::size_t>> order;
         for (std::size_t i = 0; i < spots.size(); ++i)
-            order.emplace_back(away(spots[i].x, spots[i].y), i);
-        std::sort(order.begin(), order.end());
-        float const now = away(tankX, tankY);
-        for (auto const& next : order)
         {
-            if (next.first > limitYd && next.first >= now)
-                break;
+            float const ax = spots[i].x - anchorX, ay = spots[i].y - anchorY;
+            if (std::sqrt(ax * ax + ay * ay) > limitYd)
+                continue;
+            float const dx = spots[i].x - botX, dy = spots[i].y - botY;
+            order.push_back({ { crosses(i) ? 1 : 0, std::sqrt(dx * dx + dy * dy) }, i });
+        }
+        std::sort(order.begin(), order.end());
+        for (auto const& next : order)
             if (free(next.second))
                 return static_cast<int>(next.second);
-        }
         return -1;
     }
 
@@ -453,14 +454,15 @@ namespace ai
     // (Scholomance 2026-12-24: the steps took a rogue and a hunter yard by yard into the west pack). Farther from it than where he
     // stands is no harm.
     constexpr float kAoeStepSleeperYd = 5.0f;
-    inline bool AoeEndNearSleeper(std::vector<AoeSleeper> const& sleepers, AoePoint const& from, AoePoint const& end)
+    inline bool AoeEndNearSleeper(std::vector<AoeSleeper> const& sleepers, AoePoint const& from, AoePoint const& end,
+        float marginYd = kAoeStepSleeperYd)
     {
         for (AoeSleeper const& s : sleepers)
         {
             if (s.wakeYd <= 0.0f || std::fabs(end.z - s.z) > s.upYd)
                 continue;
             float const after = AoePointDistance(end.x, end.y, end.z, s.x, s.y, s.z);
-            if (after < s.wakeYd + kAoeStepSleeperYd &&
+            if (after < s.wakeYd + marginYd &&
                 after < AoePointDistance(from.x, from.y, from.z, s.x, s.y, s.z) - 0.5f)
                 return true;
         }

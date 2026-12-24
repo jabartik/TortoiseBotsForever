@@ -7986,10 +7986,11 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     };
     // Sight is the sleeper's of the point walked, not the bot's of the sleeper: a pack round a corner counts.
     float packMarginYd = kAoePackMarginYd; // dropped for one search of the last resort
+    float sleeperEndYd = kAoeStepSleeperYd; // ... and both down to the aggro radius once the anchored step finds nothing
     auto wakesPack = [&](std::vector<AoePoint> const& way)
     {
         bool const runRule = TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot);
-        if (runRule && !way.empty() && AoeEndNearSleeper(sleepers, way.front(), way.back()))
+        if (runRule && !way.empty() && AoeEndNearSleeper(sleepers, way.front(), way.back(), sleeperEndYd))
             return true;
         return AoeWalkWakes(sleepers, way, [&](std::size_t i, AoePoint const& p)
         {
@@ -8069,8 +8070,10 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         leftOutByLine(route.back().getX(), route.back().getY(), route.back().getZ());
         return true;
     };
-    // #1265 a step out goes towards the fight, never drifts: judged from the run's fight point or stand, not from the last landing
-    // (AoeTankSpotPick), for every member; not for a mine or a keep-out.
+    // #1265 a step out is judged from the fight (AoeTankSpotPick), for every member; not for a mine or a keep-out. The tries: within
+    // the member's limit of the anchor, then within 20 yd, then over the ledge line; then the old last resorts, never into a sleeping
+    // pack's aggro radius; only then he stays.
+    bool anchorFailed = false;
     float anchorX = 0.0f, anchorY = 0.0f, anchorZ = 0.0f;
     if (packGuard && !hazardIsMine && keepoutSource.IsEmpty() && TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm &&
         TortoiseBots::aoe::KeepLandingOn(bot) &&
@@ -8083,76 +8086,93 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             for (int k = 0; k < 16; ++k)
             {
                 float const heading = static_cast<float>(k) * static_cast<float>(M_PI) / 8.0f;
-                spots.push_back(AoeLineExit{ cx + yd * std::cos(heading), cy + yd * std::sin(heading), cz, 0.0f, false });
+                spots.push_back(AoeLineExit{ cx + yd * std::cos(heading), cy + yd * std::sin(heading), cz, 0.0f, true });
             }
-        };
-        auto const anchorRings = [&]()
-        {
-            spots.push_back(AoeLineExit{ anchorX, anchorY, anchorZ, 0.0f, false });
-            for (float const yd : { 3.0f, 6.0f, 7.9f })
-                ring(anchorX, anchorY, anchorZ, yd);
         };
         for (float const outYd : { 1.0f, 4.0f })
             ring(hazardCenter.getX(), hazardCenter.getY(), botPos.getZ(), radius + outYd);
         for (FollowTrailPoint const& point : ai->GetOwnTrail()) // the way he came
-            spots.push_back(AoeLineExit{ point.x, point.y, point.z, 0.0f, false });
-        if (!ranged)
-            anchorRings(); // a ranged member or healer takes a step out near the cloud first, the fight point after
+            spots.push_back(AoeLineExit{ point.x, point.y, point.z, 0.0f, true });
+        spots.push_back(AoeLineExit{ anchorX, anchorY, anchorZ, 0.0f, true });
+        for (float const yd : { 3.0f, 6.0f, 7.9f, 12.0f, 18.0f })
+            ring(anchorX, anchorY, anchorZ, yd);
         std::vector<WorldPosition> way;
-        bool overLine = false; // second pass: the ledge line serves against sleeping packs, not against life
+        bool overLine = false; // the ledge line serves against sleeping packs, not against life
+        int queries = 0;
+        // `free` of a spot: the cheap tests first, then at most kAoeStepPathQueries path reads in one decision. A spot that failed
+        // or whose walk was refused at its launch is not asked again (until the ledge line is given up).
         auto const free = [&](std::size_t i)
         {
             AoeLineExit& spot = spots[i];
             float z = 0.0f;
-            if (!SameLevelFloorHeight(bot->GetMap(), spot.x, spot.y, spot.z, z) || InsideAoeHazard(hazardCircle, spot.x, spot.y, z) ||
-                LandingInsideHazard(damagingHazards, spot.x, spot.y, z) || (overLine && std::fabs(z - botPos.getZ()) > kAoeLineExitDzYd))
+            if (!spot.free || queries >= kAoeStepPathQueries)
                 return false;
+            if (!SameLevelFloorHeight(bot->GetMap(), spot.x, spot.y, spot.z, z) || InsideAoeHazard(hazardCircle, spot.x, spot.y, z) ||
+                LandingInsideHazard(damagingHazards, spot.x, spot.y, z) || (overLine && std::fabs(z - botPos.getZ()) > kAoeLineExitDzYd) ||
+                AoeEndNearSleeper(sleepers, AoePoint{ botPos.getX(), botPos.getY(), botPos.getZ() }, AoePoint{ spot.x, spot.y, z }))
+                return spot.free = false;
             spot.z = z;
             WorldPosition const to(bot->GetMapId(), spot.x, spot.y, z);
+            ++queries;
             way = botPos.getPathTo(to, bot);
-            return to.isPathTo(way) && (overLine || !stepOverLedge(to)) && !wakesPack(wayTo(way));
+            if (!to.isPathTo(way) || (!overLine && stepOverLedge(to)) || wakesPack(wayTo(way)))
+                return spot.free = false;
+            return true;
         };
-        float const limit = ranged ? kAoeRangedAnchorYd : kAoeTankAnchorYd;
-        auto const search = [&]() { return AoeTankSpotPick(spots, anchorX, anchorY, botPos.getX(), botPos.getY(), free, limit); };
-        int pick = search();
-        if (pick < 0 && ranged)
+        // A walk whose straight line enters another cloud than the one he leaves comes last.
+        auto const crosses = [&](std::size_t i)
         {
-            anchorRings();
-            pick = search();
-        }
-        if (pick < 0 && ledgeLeftOut)
+            std::vector<AoeHazardCircle> others;
+            for (AoeHazardCircle const& h : damagingHazards)
+                if (!InsideAoeHazard(h, botPos.getX(), botPos.getY(), botPos.getZ()))
+                    others.push_back(h);
+            return AoeWalkCrosses(others, botPos.getX(), botPos.getY(), botPos.getZ(), spots[i].x, spots[i].y);
+        };
+        float const own = ranged ? kAoeRangedAnchorYd : kAoeTankAnchorYd;
+        for (int attempt = 0; attempt < 3; ++attempt)
         {
-            overLine = true;
-            pick = search();
-        }
-        if (pick >= 0)
-        {
-            AoeLineExit const& out = spots[static_cast<std::size_t>(pick)];
-            bool launched = false;
-            if (!overLine)
-                launched = guardedMove(out.x, out.y, out.z, way);
-            else if (ai->CanMove() && !HealsOtherInNeed(ai, bot))
+            overLine = attempt == 2;
+            if (overLine)
             {
-                bot->InterruptNonMeleeSpells(false);
-                if (bot->IsSitState())
-                    bot->SetStandState(UNIT_STAND_STATE_STAND);
-                bot->GetMotionMaster()->MovePoint(0, out.x, out.y, out.z, true);
-                ai::StandLeashRouteExempt(bot); // the ledge net would stop it on the next tick; ReactionEndsEarly ends this
-                ledgeStepExempt = true;
-                launched = true;
+                if (!ledgeLeftOut)
+                    break;
+                for (AoeLineExit& spot : spots)
+                    spot.free = true;
+                queries = 0;
             }
-            if (launched)
+            float const limit = attempt == 0 ? own : kAoeRangedAnchorYd;
+            int pick = -1;
+            while ((pick = AoeTankSpotPick(spots, anchorX, anchorY, botPos.getX(), botPos.getY(), limit, free, crosses)) >= 0)
             {
+                AoeLineExit const out = spots[static_cast<std::size_t>(pick)];
+                bool launched = false;
+                if (!overLine)
+                    launched = guardedMove(out.x, out.y, out.z, way);
+                else if (ai->CanMove() && !HealsOtherInNeed(ai, bot))
+                {
+                    bot->InterruptNonMeleeSpells(false);
+                    if (bot->IsSitState())
+                        bot->SetStandState(UNIT_STAND_STATE_STAND);
+                    bot->GetMotionMaster()->MovePoint(0, out.x, out.y, out.z, true);
+                    ai::StandLeashRouteExempt(bot); // the ledge net would stop it on the next tick; ReactionEndsEarly ends this
+                    ledgeStepExempt = true;
+                    launched = true;
+                }
+                if (!launched)
+                {
+                    spots[static_cast<std::size_t>(pick)].free = false; // the launch refused it: the next one
+                    continue;
+                }
                 NotePackStep("anchor", hazardCenter, radius, out.x, out.y, sleepers, sleeperUnits);
                 if (outcome)
                     *outcome = AoeStepOutcome::Moved;
                 return true;
             }
         }
-        std::uint32_t const stayedMs = WorldTimer::getMSTime();
-        packNoWayMs = stayedMs ? stayedMs : 1;
-        NotePackStep("anchor-stays", hazardCenter, radius, botPos.getX(), botPos.getY(), sleepers, sleeperUnits);
-        return false;
+        anchorFailed = true;
+        packMarginYd = 0.0f;
+        sleeperEndYd = 0.0f;
+        count = 0; // no ordinary strafe: the last resorts below
     }
     // Candidate point for a heading: `stepYd` from the bot, on the same-level floor.
     auto candidateAt = [&](int i, float stepYd, WorldPosition& cand)
@@ -8466,7 +8486,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             return ai::AoeDispatch::Moved;
         };
         AoeHazardCircle const current = hazardCircle;
-        if (ai::AoeRingSearch(damagingHazards, current, steps, ledgeLeftOut, collect, dispatch))
+        if (!anchorFailed && ai::AoeRingSearch(damagingHazards, current, steps, ledgeLeftOut, collect, dispatch))
         {
             if (outcome)
                 *outcome = AoeStepOutcome::Moved;
@@ -8533,7 +8553,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                 packMarginYd = 0.0f;
                 ringBranch = "no-margin";
                 bool const moved = ai::AoeRingSearch(damagingHazards, current, steps, ledgeLeftOut, collect, dispatch);
-                packMarginYd = kAoePackMarginYd;
+                packMarginYd = anchorFailed ? 0.0f : kAoePackMarginYd;
                 return moved;
             };
             auto alongTrail = [&]()
