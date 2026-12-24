@@ -23,8 +23,8 @@ static DeadZonePullFacts Beside()
     f.tank = true;
     f.tooClose = true;
     f.inSight = true;
-    f.distYd = 1.8f; // the live case
-    f.meleeYd = 5.0f;
+    f.inMelee = true; // the live case: 1.8 yd off
+    f.stepClear = true;
     return f;
 }
 
@@ -32,21 +32,31 @@ int main()
 {
     CHECK(DecideDeadZonePull(Beside()) == DeadZonePull::Here);
 
-    // Past melee reach but inside the dead zone: toward the target, never away from it.
+    // "Here" only in melee reach and in sight, at a stand too: else nothing is hit and the pull must not count as opened.
     DeadZonePullFacts f = Beside();
-    f.distYd = 7.0f;
+    f.inMelee = false;
     CHECK(DecideDeadZonePull(f) == DeadZonePull::StepIn);
-    f.distYd = 1.8f;
+    f.holdsPoint = true;
+    f.stepFromPointYd = 7.0f;
+    CHECK(DecideDeadZonePull(f) == DeadZonePull::StepIn);
+    f.inMelee = true;
     f.inSight = false;
     CHECK(DecideDeadZonePull(f) == DeadZonePull::StepIn);
 
-    // He never leaves a stand or fight point for it.
-    f = Beside();
-    f.holdsPoint = true;
-    f.distYd = 7.0f;
-    CHECK(DecideDeadZonePull(f) == DeadZonePull::Here);
-    f.inSight = false;
-    CHECK(DecideDeadZonePull(f) == DeadZonePull::Here);
+    // Never more than 10 yd from the stand or fight point, never into another sleeping pack: the pull is cancelled.
+    f.stepFromPointYd = 10.5f;
+    CHECK(DecideDeadZonePull(f) == DeadZonePull::Cancel);
+    f.holdsPoint = false;
+    CHECK(DecideDeadZonePull(f) == DeadZonePull::StepIn); // no point to stay near
+    f.stepClear = false;
+    CHECK(DecideDeadZonePull(f) == DeadZonePull::Cancel);
+
+    // The step ends beside the target, on the tank's side of it.
+    float x = 0.0f, y = 0.0f;
+    ai::DeadZoneStepPoint(0.0f, 0.0f, 7.0f, 0.0f, x, y);
+    CHECK(x == 7.0f - ai::kDeadZoneStepShortYd && y == 0.0f);
+    ai::DeadZoneStepPoint(6.5f, 0.0f, 7.0f, 0.0f, x, y);
+    CHECK(x == 6.5f && y == 0.0f); // nearer already: he stays
 
     // Unchanged: outside a run, for anybody but a tank (a hunter keeps his distance), and for a shot that is not blocked
     // by the dead zone.

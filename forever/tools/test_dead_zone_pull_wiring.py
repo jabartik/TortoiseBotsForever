@@ -23,23 +23,38 @@ class DeadZonePullWiringTest(unittest.TestCase):
         self.assertIn('pullActionName != "shoot"', fn)
         self.assertIn("!PlayerbotAI::IsTank(bot, true)", fn)
         self.assertIn("!TortoiseBots::run::BotInLiveRun(bot)", fn)
-        self.assertIn("GetRangedBlocker(facts.distYd) == PullRangedBlocker::TooClose", fn)
+        self.assertIn("GetRangedBlocker(bot->GetDistance(target)) == PullRangedBlocker::TooClose", fn)
         self.assertIn("TortoiseBots::run::StandLeashOfMember(bot, leash,", fn)
         self.assertIn("TortoiseBots::run::HoldLeashOfTank(bot, hold)", fn)
+        self.assertIn("facts.inMelee = bot->IsWithinMeleeRange(target);", fn)
+        self.assertIn("ApproachPointClearOfPack(", fn)
         self.assertIn("return DecideDeadZonePull(facts);", fn)
 
     def test_a_pull_taken_here_is_in_range_of_the_pull_action(self):
         fn = body(STRATEGY, "float PullStrategy::GetRange() const")
-        self.assertIn("GetDeadZonePull(target) == DeadZonePull::Here", fn)
+        self.assertIn("if (deadZone == DeadZonePull::Here)", fn)
 
     def test_the_reach_does_not_walk_away(self):
         reach = body(REACH, "class ReachPullAction", "\n    };")
         useful = body(reach, "bool isUseful() override", "\n        }\n")
-        self.assertIn("GetDeadZonePull(target) == DeadZonePull::Here", useful)
+        self.assertIn("if (deadZone == DeadZonePull::Here)\n                    return false;", useful)
         self.assertIn("return false;", useful)
         move = body(reach, "bool MoveIntoRange(Unit* target, float distance) override", "\n            bool const inLos")
         self.assertIn("if (deadZone == DeadZonePull::Here)\n                    return true;", move)
-        self.assertIn("ChaseTo(target, deadZone == DeadZonePull::StepIn ? 0.0f : distance,", move)
+
+    def test_every_body_pull_of_a_runs_tank_chases_to_melee(self):
+        # No ammo or a broken bow keeps the bow's range on the reach: the chase must not use it, whatever the blocker.
+        reach = body(REACH, "class ReachPullAction", "\n    };")
+        move = body(reach, "bool MoveIntoRange(Unit* target, float distance) override", "\n            bool const inLos")
+        self.assertIn("bool const runTank = PlayerbotAI::IsTank(bot, true) && TortoiseBots::run::BotInLiveRun(bot);", move)
+        self.assertIn("ChaseTo(target, runTank ? 0.0f : distance,", move)
+
+    def test_a_cancelled_pull_is_not_opened(self):
+        reach = body(REACH, "class ReachPullAction", "\n    };")
+        execute = body(reach, "bool Execute(Event& event) override", "return ReachTargetAction::Execute(event);")
+        self.assertIn("if (deadZone == DeadZonePull::Cancel)", execute)
+        self.assertIn("strategy->CancelStationaryPull();", execute[execute.index("DeadZonePull::Cancel"):])
+        self.assertIn("return 0.0f;", body(STRATEGY, "float PullStrategy::GetRange() const"))
 
 
 if __name__ == "__main__":
