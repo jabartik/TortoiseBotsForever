@@ -604,6 +604,12 @@ namespace ai
         CastEarthquakeAction(PlayerbotAI* ai) : CastSpellAction(ai, "earthquake") {}
     };
 
+    class CastRageOfTheFarseerAction : public CastBuffSpellAction
+    {
+    public:
+        CastRageOfTheFarseerAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "rage of the farseer") {}
+    };
+
     class CastAncestralSwiftnessAction : public CastBuffSpellAction
     {
     public:

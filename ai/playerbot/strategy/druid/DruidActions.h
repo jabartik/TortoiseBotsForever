@@ -289,11 +289,9 @@ namespace ai
 
         bool isUseful() override
         {
-            // Turtle 22812 blocks all shapeshift forms and cuts melee attack
-            // speed by 20%: never worth it for Cat/Bear, which lose their
-            // form bonuses while it is up. Balance/Resto stay humanoid.
-            if (ai->HasAura("cat form", bot) || ai->HasAura("bear form", bot) ||
-                ai->HasAura("dire bear form", bot) || ai->HasAura("tree of life form", bot))
+            // Forever's 22812 has no "not shapeshifted" attribute: the bear uses it
+            // for the damage reduction. The cat and Tree of Life keep refusing.
+            if (ai->HasAura("cat form", bot) || ai->HasAura("tree of life form", bot))
                 return false;
             return CastBuffSpellAction::isUseful();
         }

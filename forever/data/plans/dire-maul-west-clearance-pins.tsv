@@ -32,10 +32,6 @@ leg	seq	kind	id	floor_yd	class	reason
 4	27	pack	20300176	11.6	deferred	14400 arcane mob: no row owns it (route not changed in round 4)
 4	27	pack	20300177	11.6	deferred	14400 arcane mob: no row owns it (route not changed in round 4)
 4	28	lane	803000000	0.1	lane	patrol lane 803000000 of 14399 crosses the walk or stand; it dies at leg 4 seq 33
-5	1	pack	20300002	0.0	deferred	14400 arcane mob: no row owns it (route not changed in round 4)
-5	1	pack	20300003	0.0	deferred	14400 arcane mob: no row owns it (route not changed in round 4)
-5	2	pack	20300002	0.0	deferred	14400 arcane mob: no row owns it (route not changed in round 4)
-5	2	pack	20300003	0.0	deferred	14400 arcane mob: no row owns it (route not changed in round 4)
 5	5	pack	20300176	10.6	deferred	14400 arcane mob: no row owns it (route not changed in round 4)
 5	5	pack	20300177	10.6	deferred	14400 arcane mob: no row owns it (route not changed in round 4)
 5	6	pack	20300176	10.1	deferred	14400 arcane mob: no row owns it (route not changed in round 4)
