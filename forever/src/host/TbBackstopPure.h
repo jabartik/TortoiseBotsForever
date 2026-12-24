@@ -8,8 +8,6 @@
 
 #include <cstdint>
 
-namespace TortoiseBots
-{
 namespace tbhost
 {
 constexpr std::uint32_t kPartyQuietMs = 60000;
@@ -32,4 +30,3 @@ inline bool PlayerPartyReleaseDue(PartyBackstopFacts const& f)
         !f.encounter && !f.raid && !f.raisePending;
 }
 } // namespace tbhost
-} // namespace TortoiseBots

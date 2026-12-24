@@ -239,7 +239,7 @@ static void TestPlayerIsTold()
 // #1265: a dead bot in a real player's own party releases after the bounded wait, once nobody fights.
 static void TestPlayerPartyBackstop()
 {
-    namespace th = TortoiseBots::tbhost;
+    namespace th = ::tbhost;
     th::PartyBackstopFacts f;
     f.deadMs = f.limitMs = 180000;
     f.quietMs = th::kPartyQuietMs;
