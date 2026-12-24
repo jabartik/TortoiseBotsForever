@@ -9,6 +9,8 @@
 #include "MoveSpline.h"
 #include "playerbot/policy/combat/RunnerFinishPolicy.h"
 #include "playerbot/policy/combat/TrainingDummyPolicy.h"
+#include "playerbot/policy/combat/OddTargetPolicy.h"
+#include "runtime/BossPlanQuery.h"
 #include "playerbot/CharmYieldPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/hunter/HunterActions.h"
@@ -473,6 +475,89 @@ bool WieldsWand(Player* member)
     return ranged && ranged->GetTemplate() && ranged->GetTemplate()->GetSubClass() == ITEM_SUBCLASS_WEAPON_WAND;
 }
 
+bool IsRealPlayer(Player* player)
+{
+    return player && player->GetSession() && !player->GetSession()->IsBot();
+}
+
+Player* PartyRealPlayer(Player* viewer)
+{
+    if (!viewer)
+        return nullptr;
+    if (IsRealPlayer(viewer))
+        return viewer;
+    if (PlayerbotAI* viewerAi = PlayerbotAIStorage::Instance().GetAI(viewer))
+        if (Player* master = viewerAi->GetMaster(); IsRealPlayer(master))
+            return master;
+    if (Group* group = viewer->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* member = ObjectAccessor::FindPlayer(slot.guid))
+                if (IsRealPlayer(member) && member->IsInWorld())
+                    return member;
+    return nullptr;
+}
+
+bool RealPlayerAttacks(Player* player, Unit* target)
+{
+    return player && IsRealPlayer(player) && target &&
+        (player->GetVictim() == target || target->GetThreatManager().GetThreat(player) > 0.0f);
+}
+
+bool PlayerOrderedQuestGiver(Player* viewer, Unit* target, ObjectGuid const& guid, bool& runNamed)
+{
+    bool playerOrdered = false;
+    PlayerbotAI* viewerAi = viewer ? PlayerbotAIStorage::Instance().GetAI(viewer) : nullptr;
+    if (viewerAi && viewerAi->GetAiObjectContext())
+    {
+        AiObjectContext* context = viewerAi->GetAiObjectContext();
+        ObjectGuid const explicitGuid = context->GetValue<ObjectGuid>("explicit attack target")->Get();
+        ObjectGuid const automatedGuid = context->GetValue<ObjectGuid>("automated attack target")->Get();
+        if (explicitGuid == guid && automatedGuid != guid)
+            playerOrdered = true;
+        if (automatedGuid == guid)
+            runNamed = true;
+    }
+    if (Group* group = viewer ? viewer->GetGroup() : nullptr)
+        for (uint8 icon = 0; icon < 8; ++icon)
+            if (group->GetTargetIcon(icon) == guid)
+            {
+                if (TortoiseBots::bossplan::IsRunMark(group, guid))
+                    runNamed = true;
+                else
+                    playerOrdered = true;
+            }
+    if (RealPlayerAttacks(PartyRealPlayer(viewer), target))
+        playerOrdered = true;
+    if (!playerOrdered && viewer)
+    {
+        if (PlayerbotAI* viewerAi = PlayerbotAIStorage::Instance().GetAI(viewer))
+            if (RealPlayerAttacks(viewerAi->GetMaster(), target))
+                playerOrdered = true;
+        if (Group* group = viewer->GetGroup())
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                if (Player* member = ObjectAccessor::FindPlayer(slot.guid))
+                    if (RealPlayerAttacks(member, target))
+                        playerOrdered = true;
+    }
+    return playerOrdered;
+}
+
+bool FriendlyQuestGiverBlocked(Unit* target, Player* viewer)
+{
+    if (!target || !viewer || !target->IsCreature() || !target->IsInWorld() || !target->IsQuestGiver())
+        return false;
+    Player* reactionTo = PartyRealPlayer(viewer);
+    if (!reactionTo)
+        reactionTo = viewer;
+    FriendlyQuestGiverFacts facts;
+    facts.questGiver = true;
+    facts.friendlyOrNeutral = target->GetReactionTo(reactionTo) >= REP_NEUTRAL;
+    facts.playerVersusPlayer = target->IsPlayer() || target->GetCharmerOrOwnerPlayer() != nullptr;
+    facts.trainingDummy = AttackersValue::IsTrainingDummyUnit(target);
+    facts.playerOrdered = PlayerOrderedQuestGiver(viewer, target, target->GetGUID(), facts.runNamed);
+    return FriendlyQuestGiverOffLimits(facts);
+}
+
 std::mutex g_charmBreakRecoveryMutex;
 std::unordered_map<std::uint64_t, ai::CharmBreakRecoveryState> g_charmBreakRecovery;
 std::unordered_map<std::uint64_t, ai::CharmBreakSoleTrackerState> g_charmBreakSoleTracker;
@@ -855,6 +940,10 @@ bool AttackersValue::CharmedAllyForbidsHarmful(Unit* target, Player* player)
 bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool checkInCombat, bool validatePossibleTarget)
 {
     Player* playerToCheckAgainst = owner != nullptr ? owner : player;
+
+    // A friendly or neutral quest giver is no bot's own pick, even in combat with the party.
+    if (FriendlyQuestGiverBlocked(target, playerToCheckAgainst))
+        return false;
 
     // AiPlayerbot.DungeonRunCharmYield: a group member a creature is charming is nobody's target, an explicit attack
     // order included (the order itself is refused on the attack path), except a damage-break charm above its line.

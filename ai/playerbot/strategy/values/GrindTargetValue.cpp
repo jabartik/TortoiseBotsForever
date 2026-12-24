@@ -10,7 +10,6 @@
 #include "playerbot/WorldPosition.h"
 #include "AttackersValue.h"
 #include "PossibleAttackTargetsValue.h"
-#include "OddTargetHelpers.h"
 #include "playerbot/strategy/actions/ChooseTargetActions.h"
 #include "playerbot/strategy/values/FreeMoveValues.h"
 #include "playerbot/policy/pull/PullRegenPolicy.h"
@@ -172,8 +171,6 @@ Unit* GrindTargetValue::FindOrderPrey()
         if (!creature || (!ai::GuildOrderSkinMobFor(bot, creature->GetEntry()) &&
             !ai::GuildOrderDropMobFor(bot, creature->GetEntry())))
             continue;
-        if (::ai::oddtarget::BlocksPick(unit, bot))
-            continue;
         if (creature->CanNotReachTarget() || creature->IsInEvadeMode())
             continue;
         // The order's own kill window (bot + 2) already passed in
@@ -276,8 +273,7 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
     // Players are left to the enemy-player kit, as every grind path does.
     if (Unit* attacker = ai->SelfDefenceTarget())
     {
-        if (!attacker->IsPlayer() && IsAllowedInstanceTarget(ai, attacker) &&
-            !::ai::oddtarget::BlocksPick(attacker, bot))
+        if (!attacker->IsPlayer() && IsAllowedInstanceTarget(ai, attacker))
         {
             logGrind(attacker, "(hostile) selected (self-defence).");
             return attacker;
@@ -490,11 +486,6 @@ Unit* GrindTargetValue::FindTargetForGrinding(int assistCount)
         if (!AttackersValue::IsValid(unit, bot, nullptr, false, false))
         {
             logGrind(unit, "ignored (is pet or evading/unkillable).");
-            continue;
-        }
-        if (::ai::oddtarget::BlocksPick(unit, bot))
-        {
-            logGrind(unit, "ignored (protected quest character or an unresponsive unit).");
             continue;
         }
         // Issue #872: an autonomous alt never PICKS a target whose kill
@@ -770,8 +761,6 @@ Unit* GrindTargetValue::FindIdleFallbackTarget()
     for (Unit* unit : units)
     {
         if (!unit || !sServerFacade.IsAlive(unit) || !IsAllowedInstanceTarget(ai, unit))
-            continue;
-        if (::ai::oddtarget::BlocksPick(unit, bot))
             continue;
 
         Creature* creature = dynamic_cast<Creature*>(unit);

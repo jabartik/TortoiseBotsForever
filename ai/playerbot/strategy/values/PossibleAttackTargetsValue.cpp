@@ -15,7 +15,6 @@
 #include "EnemyPlayerValue.h"
 #include "playerbot/policy/combat/IgnoreMobPolicy.h"
 #include "playerbot/policy/combat/ImmuneTargetPolicy.h"
-#include "playerbot/strategy/values/OddTargetHelpers.h"
 #include "host/TbIgnore.h"
 #include "runtime/BossPlanQuery.h"
 
@@ -332,11 +331,6 @@ bool PossibleAttackTargetsValue::IsValid(Unit* target, Player* player, float ran
     // attack target" acceptances below must not vouch for one. Held as "attack target" it
     // would otherwise stay a possible target for as long as the creature is away from home.
     if (target && target->IsCreature() && static_cast<Creature*>(target)->IsInEvadeMode() && !selfDefence)
-        return false;
-
-    // A friendly or neutral quest giver, a unit the core keeps alive at its floor, and a unit the
-    // party attacked without result for 15 s are no bot's own pick (a player's order still passes).
-    if (target && player && ::ai::oddtarget::BlocksPick(target, player))
         return false;
 
     // AiPlayerbot.DungeonRunCharmYield: a group member a creature is charming is no target for any pick that bypasses

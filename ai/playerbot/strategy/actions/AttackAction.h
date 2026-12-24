@@ -28,7 +28,7 @@ namespace ai
         bool Attack(Player* requester, Unit* target, float maxDistance = 0.0f, bool acceptCurrentVictim = false, bool runIssued = false);
         // Whether an attack order arms the melee auto-attack for this bot.
         bool ArmsMeleeSwing();
-        bool IsTargetValid(Player* requester, Unit* target, float maxDistance = 0.0f, bool explicitPlayerOrder = false);
+        bool IsTargetValid(Player* requester, Unit* target, float maxDistance = 0.0f);
 
         // Stealth hold timeout bookkeeping (one AttackAction object per bot).
         ObjectGuid stealthHoldTarget;
