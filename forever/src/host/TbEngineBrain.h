@@ -228,6 +228,8 @@ bool HasActiveTravelTarget(Player* bot);
 
 // True while `.tb travel` holds a pinned travel destination on `bot`.
 bool HasPinnedTravelTarget(Player* bot);
+// The bot follows now: "follow" on, neither "stay" nor "guard".
+bool FollowsNow(Player* bot);
 
 // Puts the bot's engine on the player's movement order. None: left as it is; `follow` only takes a stay or guard off. No-op without a brain.
 constexpr float kGuardReturnYd = 60.0f;

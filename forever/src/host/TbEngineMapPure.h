@@ -2,7 +2,10 @@
 // TbBotMgr::Think asks it before it drops the brain of an alive bot.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -39,11 +42,76 @@ inline bool FollowsThroughPortal(bool masterIsPlayer, bool inHisParty, bool mast
         portalYd <= kPortalFollowYd;
 }
 
-// Of the portals within reach of the bot, the one whose far side is nearest the player: two doors of one building can stand closer to each
-// other than the bot stands to the one he used (Scarlet Monastery's Library and Armory, 23 yd apart, one map).
-inline bool BetterPortal(float botYd, float playerFromFarSideYd, float bestFarSideYd)
+// Which door a bot takes to its player inside: of all the doors from the bot's map into his, the one whose far side is nearest
+// him, once the bot stands at any of them (a dungeon with several wings has its doors in one place outside). A door past the
+// bot's reach is not walked to: the entry takes it straight there. -1: the bot stands at no door.
+struct PortalDoor
 {
-    return botYd <= kPortalFollowYd && playerFromFarSideYd < bestFarSideYd;
+    float botYd = 0.0f;                 // the bot to the door outside
+    float playerFromFarSideYd = 0.0f;   // the player to where the door lands
+};
+inline int PickPortalDoor(std::vector<PortalDoor> const& doors)
+{
+    int best = -1;
+    bool atADoor = false;
+    for (std::size_t i = 0; i < doors.size(); ++i)
+    {
+        atADoor = atADoor || doors[i].botYd <= kPortalFollowYd;
+        if (best < 0 || doors[i].playerFromFarSideYd < doors[static_cast<std::size_t>(best)].playerFromFarSideYd)
+            best = static_cast<int>(i);
+    }
+    return atADoor ? best : -1;
+}
+
+// A bot that came in through a portal to its player and still has a long way to him is summoned next to him, when the summon
+// rules allow it: the same copy, the player alive, nobody of the party fighting, no boss fight.
+constexpr float kEntrySummonYd = 150.0f;
+constexpr std::uint32_t kEntryLoadingWaitMs = 15000;   // a player still loading is waited for this long
+inline bool SummonsAfterEntry(float wayYd, bool sameCopy, bool playerAlive, bool partyInCombat, bool bossFight)
+{
+    return wayYd > kEntrySummonYd && sameCopy && playerAlive && !partyInCombat && !bossFight;
+}
+
+// The one line of a run that starts with members far away; empty with none.
+inline std::string FarMembersLine(std::vector<std::string> const& names)
+{
+    std::string list;
+    for (std::string const& name : names)
+        list += (list.empty() ? "" : ", ") + name;
+    return list.empty() ? list : "waiting for " + list + " (over 150 yd away)";
+}
+
+// A follower in the player's copy who is left behind: over kBehindYd away and no nearer for kBehindStillMs. The host only
+// says so (BehindLine), at most once a minute; it moves nobody.
+constexpr float kBehindYd = 150.0f;
+constexpr float kBehindNearerYd = 5.0f;                // this much closer counts as coming
+constexpr std::uint32_t kBehindStillMs = 20000;
+constexpr std::uint32_t kBehindTellEveryMs = 60000;
+
+struct BehindWatch
+{
+    float bestYd = 0.0f;                               // 0: not watched
+    std::uint32_t stillMs = 0;
+    bool Behind() const { return stillMs >= kBehindStillMs; }
+};
+
+// `stepMs` since the last look; `follows` is false for a bot told to stay, a dead one, or one a run leads.
+inline void WatchBehind(BehindWatch& watch, bool follows, float yd, std::uint32_t stepMs)
+{
+    if (!follows || yd <= kBehindYd)
+        watch = BehindWatch();
+    else if (watch.bestYd == 0.0f || yd < watch.bestYd - kBehindNearerYd)
+        watch = BehindWatch{ yd, 0 };
+    else if (watch.stillMs < kBehindStillMs)
+        watch.stillMs += stepMs;
+}
+
+inline std::string BehindLine(std::vector<std::string> const& names, float yd)
+{
+    std::string list;
+    for (std::string const& name : names)
+        list += (list.empty() ? "" : ", ") + name;
+    return list + (names.size() == 1 ? " is " : " are ") + std::to_string(static_cast<int>(yd)) + " yd behind (.bot summon brings them)";
 }
 
 // Whether a party's record of a dungeon copy is written (TbPartyCopy.h): only for a party with a real player, only the copy the
