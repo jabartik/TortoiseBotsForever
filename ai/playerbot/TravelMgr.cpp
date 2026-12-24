@@ -3821,6 +3821,7 @@ public:
     }
 
     PartitionedTravelList TakeResult() { return std::move(result_); }
+    std::uint32_t CenterMapId() const { return center_.GetMapId(); }
 
 private:
     PlayerTravelInfo info_;
@@ -3861,6 +3862,11 @@ TravelPartitionTask::Status TravelPartitionTask::Step(std::chrono::steady_clock:
 PartitionedTravelList TravelPartitionTask::TakeResult()
 {
     return impl_->TakeResult();
+}
+
+std::uint32_t TravelPartitionTask::CenterMapId() const
+{
+    return impl_->CenterMapId();
 }
 
 PartitionedTravelList TravelMgr::GetOrderZonePartitions(const WorldPosition& center, const std::vector<uint32>& distancePartitions, const PlayerTravelInfo& info, uint32 purposeFlag, const std::vector<int32>& entries, uint32 zoneId, bool onlyPossible, float maxDistance) const

@@ -537,6 +537,9 @@ namespace ai
 	// the destination scan (bounded by the caller's budget) and resumes at the
 	// saved destination/point on the next turn; the synchronous GetPartitions
 	// runs the same scan to completion. See policy/travel/TravelPartitionScanPolicy.h.
+	// Runs on the world thread only (ChooseTravelTargetAction::Execute): the
+	// hooks read world positions and area data, and a destination reload is
+	// excluded by destinationReloadMutex and the generation check.
 	class TravelPartitionTask
 	{
 	public:
@@ -554,6 +557,7 @@ namespace ai
 		Status Step(std::chrono::steady_clock::time_point visitStart, std::uint64_t budgetUs);
 		PartitionedTravelList TakeResult();
 		std::uint64_t generation() const { return generation_; }
+		std::uint32_t CenterMapId() const;
 
 	private:
 		class Impl;

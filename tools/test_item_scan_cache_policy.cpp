@@ -4,6 +4,11 @@
 #include <cassert>
 #include <list>
 
+struct FakeItem
+{
+    int id;
+};
+
 int main()
 {
     ai::ItemScanMemo<std::list<int>> memo;
@@ -28,5 +33,29 @@ int main()
 
     memo.Clear();
     assert(!memo.Lookup(2, "mana potion", 3, out));
+
+    // Cached guids resolve back to live items; a used-up, sold or traded item
+    // (learnt by guid: guid is a value identity, not a pointer) makes the
+    // whole lookup miss so the caller walks the bags again.
+    std::list<FakeItem> items = { {13444}, {13443} };
+    std::list<int> guids = { 13444, 13443 };
+    std::list<FakeItem*> live;
+    auto resolve = [&items](int guid) -> FakeItem*
+    {
+        for (FakeItem& item : items)
+            if (item.id == guid)
+                return &item;
+        return nullptr;
+    };
+    assert(ai::ResolveItemGuids(guids, resolve, live));
+    assert(live.size() == 2 && live.front()->id == 13444 && live.back()->id == 13443);
+    items.pop_front(); // the first item was used up / sold / traded
+    assert(!ai::ResolveItemGuids(guids, resolve, live));
+    assert(live.empty());
+
+    // Guids stay valid across moves: id 13443 is still there alone.
+    std::list<int> one = { 13443 };
+    assert(ai::ResolveItemGuids(one, resolve, live));
+    assert(live.size() == 1 && live.front()->id == 13443);
     return 0;
 }

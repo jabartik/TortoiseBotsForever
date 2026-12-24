@@ -343,7 +343,7 @@ relates_to:
 | `AiPlayerbot.ExpireActionTime` | `5000` | int | yes | `ai/playerbot/strategy/Queue.cpp` |
 | `AiPlayerbot.DispelAuraDuration` | `2000` | int | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
 | `AiPlayerbot.DispelMinMana` | `25` | int | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
-| `AiPlayerbot.ReactDelay` | `100` | int | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +14 more |
+| `AiPlayerbot.ReactDelay` | `100` | int | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIBase.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +15 more |
 | `AiPlayerbot.PassiveDelay` | `10000` | int | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/MovementActions.cpp` |
 | `AiPlayerbot.RepeatDelay` | `5000` | int | yes | `ai/playerbot/PlayerbotAIChat.cpp`, `ai/playerbot/PlayerbotSecurity.cpp`, `ai/playerbot/strategy/triggers/GenericTriggers.cpp` |
 | `AiPlayerbot.ErrorRepeatDelay` | `30000` | int | yes | `ai/playerbot/PlayerbotAIChat.cpp` |

@@ -113,6 +113,9 @@ namespace ai
     // generation it was requested at. A quest destination reload advances the
     // generation before reclaiming the old destinations, so a ready or pending
     // result from an older generation is stale and must not be used.
+    // One resumable task lives here per bot context (never a shared table), so
+    // its memory is bounded by the loaded bots (at most 200 bots -> 200 tasks)
+    // and is freed on completion, reset, death or logout.
     class FutureDestinations
     {
     public:

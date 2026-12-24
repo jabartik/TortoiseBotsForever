@@ -2808,6 +2808,19 @@ void PlayerbotAI::MarkDeathSpotAvoided(uint32 mapId, float x, float y, uint32 no
 // 300 yd is the hunting-ground size that matters, where 3 deaths in 15 minutes
 // covers 109 of the 769 deaths (14%) across 25 bots. Half an hour off matches
 // the lethal-kind rule's cooldown.
+namespace
+{
+    // Drop a multi-turn travel search when the bot dies, resets, teleports or takes a new order.
+    void ClearResumableTravelSearch(AiObjectContext* context)
+    {
+        if (!context)
+            return;
+        if (Value<FutureDestinations*>* holder = context->GetValue<FutureDestinations*>("future travel destinations"))
+            if (FutureDestinations* destinations = holder->Get())
+                destinations->ClearResumable();
+    }
+}
+
 static constexpr uint32 kDeathClusterDeaths = 3;
 static constexpr uint32 kDeathClusterWindowMs = 15 * MINUTE * IN_MILLISECONDS;
 static constexpr float kDeathClusterRadiusYd = 300.0f;
@@ -2844,6 +2857,7 @@ void PlayerbotAI::OnDeath()
             return;
         }
         deathHandled_ = true;
+        ClearResumableTravelSearch(aiObjectContext);
 
         // A death inside a dungeon or raid gets the open-world [W1] line's facts plus the killer and the tank's
         // health: the server log is the only death record inside an instance (#1288).
@@ -3532,6 +3546,7 @@ void PlayerbotAI::Reset(bool full)
     recoveringPets.clear();
     TortoiseBots::perfguard::ScopedStep perfStep("reset");
     AiObjectContext* context = aiObjectContext;
+    ClearResumableTravelSearch(context);
 
     if (bot->IsInFlight())
         return;

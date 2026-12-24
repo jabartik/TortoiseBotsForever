@@ -1416,9 +1416,10 @@ protected:
     // Counts UpdateAI calls: the per-tick caches (the boss tactics fight scan in BossTacticsActions.cpp) keep a value
     // for one update only.
     uint32 aiUpdateTick = 0;
-    // Per-tick cache of InventoryParseItems results (same text/mask reused across reaction
-    // engine and main engine in one bot update; ItemScanCachePolicy.h).
-    ai::ItemScanMemo<std::list<Item*>> inventoryScanMemo;
+    // Per-tick cache of InventoryParseItems item guids (same text/mask reused across reaction
+    // engine and main engine in one bot update; ItemScanCachePolicy.h). Guids only:
+    // an item used up, sold or traded later in the tick resolves to null and misses.
+    ai::ItemScanMemo<std::list<ObjectGuid>> inventoryScanMemo;
     ai::HazardStandMemo hazardStandMemo;
     bool creatureCharmed = false; // what the last UpdateAI saw, for the possessed/released log line
     // Issue #84 (P2): bumped by HandleTeleportAck, consumed by engines.

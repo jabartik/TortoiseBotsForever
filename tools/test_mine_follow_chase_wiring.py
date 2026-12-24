@@ -109,7 +109,8 @@ class MineFollowChaseWiringTest(unittest.TestCase):
         # The follow lane's only earlier dispatches are its special branches (a lift ride, an unsafe or far or flying target, a
         # corpse, a water transition): a new dispatch added ahead of the guard would start a follow with the mine live.
         pre = follow[:follow.index(self.FOLLOW_GUARD)]
-        self.assertEqual(sorted(DISPATCH.findall(pre)), ["MoveTo"] * 6 + ["MoveTo2"])
+        # Eight MoveTo calls and MoveTo2: the far-follow branch adds a clamped leg and a fallback leg beside its target leg.
+        self.assertEqual(sorted(DISPATCH.findall(pre)), ["MoveTo"] * 8 + ["MoveTo2"])
         for branch in ("MoveToTravelTargetAction::FollowViaLift(ai, target)", "if (!ai->IsSafe(target))",
                        "Move to target corpse if alive.", "tDist > sPlayerbotAIConfig.sightDistance", "// Handle water transition"):
             self.assertIn(branch, pre)

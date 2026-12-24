@@ -446,7 +446,7 @@ void PlayerbotAI::InventoryTellItem(Player* player, ItemTemplate const* tpl, int
     for (std::set<Item*>::iterator i = found.begin(); i != found.end(); ++i)\
         result.push_back(*i); \
     result.sort(compare_items_by_level); \
-    inventoryScanMemo.Store(UpdateTick(), text, (uint8_t)mask, result); \
+    storeScanMemo(result); \
     return result
 
 #define RETURN_FOUND \
@@ -477,8 +477,19 @@ std::list<Item*> PlayerbotAI::InventoryParseItems(std::string text, IterateItems
         return result;
     }
 
+    auto storeScanMemo = [this, &text, mask](std::list<Item*> const& items)
+    {
+        std::list<ObjectGuid> guids;
+        for (Item* item : items)
+            if (item)
+                guids.push_back(item->GetGUID());
+        inventoryScanMemo.Store(UpdateTick(), text, (uint8_t)mask, guids);
+    };
+
+    std::list<ObjectGuid> cachedGuids;
     std::list<Item*> cached;
-    if (inventoryScanMemo.Lookup(UpdateTick(), text, (uint8_t)mask, cached))
+    if (inventoryScanMemo.Lookup(UpdateTick(), text, (uint8_t)mask, cachedGuids) &&
+        ai::ResolveItemGuids(cachedGuids, [this](ObjectGuid const& guid) { return bot->GetItemByGuid(guid); }, cached))
         return cached;
 
     AiObjectContext* context = aiObjectContext;
@@ -689,7 +700,7 @@ std::list<Item*> PlayerbotAI::InventoryParseItems(std::string text, IterateItems
             std::stable_partition(result.begin(), result.end(), [&](Item* item) { return ai::EatsFirst(facts(item)); });
     }
 
-    inventoryScanMemo.Store(UpdateTick(), text, (uint8_t)mask, result);
+    storeScanMemo(result);
     return result;
 }
 

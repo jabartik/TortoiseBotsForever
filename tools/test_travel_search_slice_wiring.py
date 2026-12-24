@@ -49,6 +49,7 @@ class PickSearchSlice(unittest.TestCase):
         self.assertIn("SetResumable(", VALUES)
         self.assertIn("hasResumable()", VALUES)
         self.assertIn("std::shared_ptr<TravelPartitionTask> task_", VALUES)
+        self.assertEqual(VALUES.count("std::shared_ptr<TravelPartitionTask> task_"), 1)
         invalidate = VALUES[VALUES.index("void InvalidateForReload()"):]
         invalidate = invalidate[:invalidate.index("}", invalidate.index("reloaded_ = true;"))]
         self.assertIn("task_.reset();", invalidate)
@@ -64,6 +65,32 @@ class PickSearchSlice(unittest.TestCase):
         # The pick's own deadline and resume cursor are still in front of every candidate.
         self.assertIn("SetBestTargetSliced(", body)
         self.assertIn("TravelPickOverBudget", (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").read_text(encoding="utf-8"))
+
+    def test_resumable_search_is_dropped_on_death_map_change_reset_or_new_order(self):
+        body = CHOOSER[CHOOSER.index("bool ChooseTravelTargetAction::Execute(Event& event)"):]
+        body = body[:body.index("bool ChooseTravelTargetAction::isUseful()")]
+        self.assertIn("bot->IsAlive()", body)
+        self.assertIn("CenterMapId() == bot->GetMapId()", body)
+        self.assertIn("std::uint32_t CenterMapId() const;", MGR_H)
+        self.assertIn("CenterMapId()", MGR)
+        ai = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text(encoding="utf-8")
+        self.assertIn("void ClearResumableTravelSearch(AiObjectContext* context)", ai)
+        self.assertIn("destinations->ClearResumable();", ai)
+        self.assertIn("ClearResumableTravelSearch(aiObjectContext);", ai)
+        self.assertIn("ClearResumableTravelSearch(context);", ai)
+        # Reset (teleport, new order, reset command) and OnDeath both drop it.
+        reset = ai[ai.index("void PlayerbotAI::Reset(bool full)"):]
+        self.assertIn("ClearResumableTravelSearch(context);", reset)
+        death = ai[ai.index("void PlayerbotAI::OnDeath()"):]
+        self.assertIn("ClearResumableTravelSearch(aiObjectContext);", death)
+
+    def test_spread_search_runs_on_the_world_thread_not_a_worker(self):
+        task = MGR[MGR.index("class TravelPartitionTask::Impl"):MGR.index("PartitionedTravelList TravelMgr::GetOrderZonePartitions")]
+        self.assertNotIn("std::async", task)
+        self.assertNotIn("std::thread", task)
+        step = function(MGR, "TravelPartitionTask::Status TravelPartitionTask::Step(")
+        self.assertIn("destinationReloadMutex", step)
+        self.assertIn("TravelDestinationGeneration()", step)
 
     def test_requests_use_the_resumable_task_instead_of_a_deferred_search(self):
         main = CHOOSER[CHOOSER.index("bool RequestTravelTargetAction::Execute(Event& event)"):]

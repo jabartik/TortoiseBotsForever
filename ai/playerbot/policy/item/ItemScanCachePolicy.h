@@ -77,4 +77,25 @@ namespace ai
         Slot _slots[kSlots];
         std::uint32_t _next = 0;
     };
+
+    // Turns a cached guid list back into live items. A guid whose item is gone
+    // (used up, sold, traded) fails the whole hit; the caller rescans the bags.
+    // The memo stores guids, never Item*: a cached pointer can be deleted later
+    // in the same tick by an action.
+    template <class ItemPtrList, class GuidList, class Resolve>
+    bool ResolveItemGuids(GuidList const& guids, Resolve&& resolve, ItemPtrList& out)
+    {
+        out.clear();
+        for (auto const& guid : guids)
+        {
+            auto item = resolve(guid);
+            if (!item)
+            {
+                out.clear();
+                return false;
+            }
+            out.push_back(item);
+        }
+        return true;
+    }
 }

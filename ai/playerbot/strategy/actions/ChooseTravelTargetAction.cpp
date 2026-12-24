@@ -577,8 +577,10 @@ bool ChooseTravelTargetAction::Execute(Event& event)
     }
 
     bool const hasResumable = futureDestinations->hasResumable();
+    // A spread search is dropped when the bot died or left its map/instance since the request.
     bool const resumableFresh = hasResumable &&
-        futureDestinations->generation() == TravelDestinationGeneration();
+        futureDestinations->generation() == TravelDestinationGeneration() &&
+        bot->IsAlive() && futureDestinations->resumable()->CenterMapId() == bot->GetMapId();
     if (!resuming && !futureDestinations->valid() && !resumableFresh)
     {
         if (hasResumable)

@@ -166,7 +166,8 @@ class SwimHandoffWiringTest(unittest.TestCase):
         self.hand = body(MOVES, "MovementAction::SwimHandoffResult MovementAction::SwimHandoff(", "\n}\n")
 
     def test_moveto2_asks_after_the_route_and_in_the_collapse(self):
-        resolve = self.move2.index("movePath = ResolveMovePath(startPos, endPos, mover, lastMove, routePending);")
+        self.assertIn("float const travelLegYd = castCancelSite && std::strcmp(castCancelSite, \"move_travel\") == 0", self.move2)
+        resolve = self.move2.index("movePath = ResolveMovePath(startPos, endPos, mover, lastMove, routePending, travelLegYd);")
         first = self.move2.index("switch (SwimHandoff(startPos, endPos, movePath, lastMove, packHold, ignoreEnemyTargets, supportWalkRouteGuard))")
         empty = self.move2.index("lastMove.moveFailReason = MOVE_FAIL_EMPTY_ROUTE;")
         self.assertLess(resolve, first)
