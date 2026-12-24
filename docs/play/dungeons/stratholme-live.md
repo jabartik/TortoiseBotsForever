@@ -2,7 +2,7 @@
 id: play-dungeons-stratholme-live
 title: Stratholme Live Guide
 category: play
-summary: The Stratholme live-side route for the run leader on map 329, with its level-60 party, three legs, 274 steps, 62 pulls, four boss steps (Timmy the Cruel, Archivist Galford, Balnazzar, Cannon Master Willey), the run keys, the route in plain words, the known stops and their fixes, the full-run proof and the rows changed since.
+summary: The Stratholme live-side route for the run leader on map 329, with its level-60 party, three legs, 254 steps, 56 pulls, four boss steps (Timmy the Cruel, Archivist Galford, Balnazzar, Cannon Master Willey), the run keys, the route in plain words, the known stops and their fixes, the full-run proof and the rows changed since.
 tags: [guide, dungeon, stratholme-live, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -33,7 +33,7 @@ full run 7 reached the plan's end (269 of 269 steps) with all four boss steps de
 
 - **Recommended level:** 60 (the level of the live run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander.
-- **Plan:** `stratholme_live` (3 legs, 274 steps: 62 pull steps, 4 boss steps; 223 unit rows).
+- **Plan:** `stratholme_live` (3 legs, 254 steps: 56 pull steps, 4 boss steps; 212 unit rows).
 
 ## Before you start
 
@@ -135,6 +135,10 @@ earlier row, so the newest file in name order wins.
 - **Earlier full runs:** full run 1 reached step 236 and paused; full run 3 reached the plan end with every boss dead
   and supplied the group 30 and post-boss rest fixes; full runs 4b and 6b supplied the patroller and rest fixes named
   above.
+
+## Rows for core 0.1.44
+
+Stratholme Live: the hall rows of the full run of 12-24, Cannon Master Willey dies first. These rows are not proven yet.
 
 ## Known limits
 
