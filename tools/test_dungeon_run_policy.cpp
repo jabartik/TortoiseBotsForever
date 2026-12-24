@@ -42217,7 +42217,7 @@ static void TestLbrsSequentialLaunchWalkAndClockRestarts()
         Tick(r, f);
     CHECK(r.state == State::Paused && r.step == 1);
     CHECK(r.note.find("Vymag") != std::string::npos && r.note.find("Vypri") == std::string::npos);
-    CHECK(r.landingClockRestarts == 2);
+    CHECK(r.landingClockRestarts == 0); // cleared with the hold at the pause
 }
 
 // Point 2: a plain direct hop row with a drop over 3 yd gathers the party within 2.5 yd of its launch point, as an exact
