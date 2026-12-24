@@ -9460,7 +9460,7 @@ bool JumpAction::Execute(ai::Event &event)
         // A player's order that found nothing for want of time is tried again on the next turns.
         if (!automatic)
             ai->NoteJumpOrder(!jumpPoint && noTime, asked, event.GetOwner()->GetGUID(), event.getSource() == "jump order",
-                WorldTimer::getMSTime());
+                WorldTimer::getMSTime(), bot->IsInCombat());
         // Says how a try ended. One that found the turn's time already gone is no try and starts no wait.
         auto const tried = [&](bool worked)
         {

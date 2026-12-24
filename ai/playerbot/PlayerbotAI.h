@@ -943,9 +943,9 @@ public:
     uint8 GetJumpChainLeft() const { return jumpChainLeft; }
     void HearJumpOrder(bool order, bool retry) { keptJumpOrder.Heard(order, retry); }
     // After a player's `jump` order searched: kept for UpdateAI when it came short of time (JumpSearchPolicy.h).
-    void NoteJumpOrder(bool noTime, std::string const& asked, ObjectGuid owner, bool retry, uint32 nowMs)
+    void NoteJumpOrder(bool noTime, std::string const& asked, ObjectGuid owner, bool retry, uint32 nowMs, bool inCombat)
     {
-        keptJumpOrder.After(noTime, retry, nowMs);
+        keptJumpOrder.After(noTime, retry, nowMs, inCombat);
         keptJumpAsked = asked;
         keptJumpOwner = owner;
     }
