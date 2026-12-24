@@ -23,6 +23,8 @@
 #include "playerbot/policy/heal/DispelTargetPolicy.h"
 #include "playerbot/policy/travel/OrderFocusPolicy.h"
 #include "playerbot/policy/travel/BotPartyLeaderTravelPolicy.h"
+#include "playerbot/policy/item/ItemScanCachePolicy.h"
+#include "playerbot/policy/combat/HazardScanCachePolicy.h"
 #include "playerbot/PullJoinWindowPolicy.h"
 #include "playerbot/policy/class/MageFightClockPolicy.h"
 #include "playerbot/SurvivePolicy.h"
@@ -953,6 +955,15 @@ public:
     bool CanMove(bool ignoreReturnHold = false);
     // The UpdateAI call this is (a scan cache's key): one bot updates at a time on a thread.
     uint32 UpdateTick() const { return aiUpdateTick; }
+    // Per-tick hazard standing answer at one spot (HazardScanCachePolicy.h).
+    bool HazardStandMemoLookup(float x, float y, float z, bool& out) const
+    {
+        return ai::HazardStandMemoLookup(hazardStandMemo, aiUpdateTick, x, y, z, out);
+    }
+    void HazardStandMemoStore(float x, float y, float z, bool standing)
+    {
+        ai::HazardStandMemoStore(hazardStandMemo, aiUpdateTick, x, y, z, standing);
+    }
     // A dungeon run is bringing this bot back (or it was revived far from the run): it stands still
     // (ai::ReturnHoldPolicy, the run leader's mark "return hold until ms").
     bool ReturnHeld();
@@ -1405,6 +1416,10 @@ protected:
     // Counts UpdateAI calls: the per-tick caches (the boss tactics fight scan in BossTacticsActions.cpp) keep a value
     // for one update only.
     uint32 aiUpdateTick = 0;
+    // Per-tick cache of InventoryParseItems results (same text/mask reused across reaction
+    // engine and main engine in one bot update; ItemScanCachePolicy.h).
+    ai::ItemScanMemo<std::list<Item*>> inventoryScanMemo;
+    ai::HazardStandMemo hazardStandMemo;
     bool creatureCharmed = false; // what the last UpdateAI saw, for the possessed/released log line
     // Issue #84 (P2): bumped by HandleTeleportAck, consumed by engines.
     uint64_t transitionGeneration = 0;

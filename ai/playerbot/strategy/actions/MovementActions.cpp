@@ -92,6 +92,7 @@
 #include "DB2Stores.h"
 #include "PetPackets.h"
 #include "playerbot/policy/travel/PointDangerPolicy.h"
+#include "playerbot/policy/follow/FollowFarPathPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/move/FloorLevelPolicy.h"
 
@@ -4465,7 +4466,29 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
 
         }
         if (!target->IsInFlight()/* || bot->GetTransport()*/)
-           return MoveTo(target, ai->GetRange("follow"), "follow");
+        {
+            LastMovement& farMove = AI_VALUE(LastMovement&, "last movement");
+            std::uint32_t const now = WorldTimer::getMSTime();
+            if (!ai::FollowFarPathAllowed(farMove.followFarLockUntilMs, now))
+                return false;
+
+            bool moved = false;
+            std::uint32_t const started = WorldTimer::getMSTime();
+            if (target->GetMapId() == bot->GetMapId() && !target->IsFlying() && !target->GetTransport())
+            {
+                // One far-follow leg asks at most the core default path length (296 yd) instead of a full-map 2048 yd bot path.
+                ai::FollowFarPathLeg const leg = ai::FollowFarPathLegTo(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                    target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
+                if (leg.clamped)
+                    moved = MoveTo(target->GetMapId(), leg.x, leg.y, leg.z, false, false, false, false, "follow");
+                else
+                    moved = MoveTo(target, ai->GetRange("follow"), "follow");
+            }
+            else
+                moved = MoveTo(target, ai->GetRange("follow"), "follow");
+            farMove.followFarLockUntilMs = ai::FollowFarPathLockAfter(moved, WorldTimer::getMSTime() - started, started);
+            return moved;
+        }
     }
 
     // Handle water transition
