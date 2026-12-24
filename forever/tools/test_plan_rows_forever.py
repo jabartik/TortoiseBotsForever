@@ -38108,7 +38108,7 @@ def test_brd_group24_north_1224():
     return problems
 
 
-LOCKED_DOOR_NEEDS_1224 = '2026_12_24_11_tortoisebots_locked_doors.sql'
+LOCKED_DOOR_NEEDS_1224 = '2026_12_24_23_tortoisebots_locked_doors.sql'
 LOCKED_DOOR_NEED_ROWS_1224 = (
     ('dire_maul_north', 2, 18266, 2, 0, 177219, 'Gordok Courtyard Door Key', "Dire Maul: Fengus's Chest (100 %)",
      'Courtyard Door 177219: leg 2 seq 0 crosses it'),
