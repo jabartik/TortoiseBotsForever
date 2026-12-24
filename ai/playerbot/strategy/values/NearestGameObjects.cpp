@@ -464,9 +464,17 @@ bool ai::StandsInGroundCloud(PlayerbotAI* ai, Player* bot)
 {
     if (!TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm)
         return false;
+    float const x = bot->GetPositionX();
+    float const y = bot->GetPositionY();
+    float const z = bot->GetPositionZ();
+    bool cached = false;
+    if (ai->HazardStandMemoLookup(x, y, z, cached))
+        return cached;
     std::vector<AoeHazardCircle> clouds;
     CollectDamagingDynObjHazards(ai, bot, clouds, true);
-    return LandingInsideHazard(clouds, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+    bool const standing = LandingInsideHazard(clouds, x, y, z);
+    ai->HazardStandMemoStore(x, y, z, standing);
+    return standing;
 }
 
 void ai::CollectDamagingDynObjHazardsAt(PlayerbotAI* ai, Player* bot, float x, float y, float z,
