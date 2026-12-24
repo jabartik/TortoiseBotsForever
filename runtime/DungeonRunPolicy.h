@@ -2233,6 +2233,9 @@ struct MemberFact
     // The bot still waits in the lead's pull window (PlayerbotAI::HasPullWindow: the join delay the pull's end starts) and has not joined the fight
     // yet, whatever its combat flag says (a healer's first heal or a pet puts it in combat before). Read for the stand hold's walk back (#1016).
     bool pullHeld = false;
+    // In Spirit of Redemption: the killing blow has fallen, the body still stands. The spirit's end writes no death event and the release
+    // that follows revives the priest at the entrance in the same second, so this is the run's one sight of that death.
+    bool spirit = false;
     bool staying = false;   // the bot holds non-combat "stay" without "follow" (confirmed parked before a body-pull walk)
     // Round 5: where that stay point is (the bot's own "stay" position on its map; stayKnown false: none read, or on another map).
     // A stay is a proof of the fight point only at a point the fight-point arrival rule accepts (StandFightBackStayAtFightPoint).
@@ -9139,6 +9142,14 @@ inline void NoteDeadSeen(Run& r, const Facts& f)
         if (!absent.count(name))
             r.deadCorpse.insert(name);
     }
+    // A priest in Spirit of Redemption is dead already (MemberFact::spirit): her release can revive her at the entrance before
+    // any tick reads her dead, and the revive bring must still know she died.
+    for (const MemberFact& m : f.members)
+        if (m.spirit)
+        {
+            r.deadSeenMs[m.name] = r.runMs;
+            r.deadCorpse.insert(m.name);
+        }
 }
 
 // A member revived away from the party (at the entrance after a release, or on its own body when its release or the run's revive
@@ -50622,6 +50633,11 @@ inline bool ReviveBringTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
                 continue;
             }
             it = r.deadCorpse.erase(it); // left the party
+            continue;
+        }
+        if (m->spirit)
+        {
+            ++it; // the spirit still stands: judged once it is up again
             continue;
         }
         it = r.deadCorpse.erase(it); // alive again: this death's one decision

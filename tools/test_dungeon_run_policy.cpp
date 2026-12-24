@@ -47764,6 +47764,52 @@ static void TestSelfReleasedMemberFarIsBrought()
     CHECK(r.state == State::Running);
 }
 
+// Scholomance, 2026-12-24, step 133: the priest fell as Spirit of Redemption, released in the second the spirit ended and stood at
+// the entrance (192, 126, 136), 61 yd from the party at (238, 126, 96). The run never read her dead, so no rule brought her and
+// she walked back alone through the sleeping rooms. The spirit is her death: the revive bring takes her once she is up.
+static void TestSpiritOfRedemptionReleaseIsBrought(bool leadFights)
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 228.0f, 146.0f, 95.9f), PullStep(238.0f, {10481}),
+        Step(PlanStepKind::Move, 250.0f, 120.0f, 95.9f)};
+    Run r = Start(&p, 1);
+    Facts spirit = Party(238.0f);
+    spirit.reviveRouteReturn = true;
+    spirit.leadX = 238.0f;
+    spirit.leadY = 126.0f;
+    spirit.leadZ = 95.9f;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = spirit.leadX;
+    tanky.y = spirit.leadY;
+    tanky.z = spirit.leadZ;
+    MemberFact priest = Mem("Rqpri", 4.0f);
+    priest.x = 242.2f;
+    priest.y = 123.2f;
+    priest.z = 95.8f;
+    priest.spirit = true;
+    spirit.members = {tanky, priest};
+    spirit.maxMemberYd = 4.0f;
+    (void)Tick(r, spirit);
+    (void)Tick(r, spirit);
+    CHECK(r.deadCorpse.count("Rqpri") == 1);   // the death is remembered while the spirit stands
+    CHECK(r.reviveBring.empty());
+    // Released and revived at the entrance between two ticks: never read dead, still brought.
+    Facts alive = spirit;
+    alive.leadInCombat = leadFights;
+    alive.anyInCombat = leadFights;
+    priest.spirit = false;
+    priest.x = 192.2f;
+    priest.y = 125.6f;
+    priest.z = 136.5f;
+    priest.yd = 61.4f;
+    priest.dz = 40.6f;
+    alive.members = {tanky, priest};
+    alive.maxMemberYd = 61.4f;
+    std::string const order = Tick(r, alive);
+    CHECK(r.reviveBring.count("Rqpri") == 1);
+    CHECK(order == (leadFights ? "stay Rqpri" : "bring Rqpri"));
+}
+
 // #909: a member back from the dead within walk reach of the lead bot gets no bring: the ordinary follow takes it.
 static void TestSelfReleasedMemberNearGetsNoBring()
 {
@@ -123087,6 +123133,8 @@ int main()
     TestReviveBringLeavesAReleasedGhost();
     TestSelfReleasedMemberFarIsBrought();
     TestSelfReleasedMemberNearGetsNoBring();
+    TestSpiritOfRedemptionReleaseIsBrought(false);
+    TestSpiritOfRedemptionReleaseIsBrought(true);
     TestSelfReleasedMemberWithAPlayerGetsNoBring();
     TestSelfReleasedOutsideTheInstanceIsBrought();
     TestDeathDuringAPauseIsStillNoted();

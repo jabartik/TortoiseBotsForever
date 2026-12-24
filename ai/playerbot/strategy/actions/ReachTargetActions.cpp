@@ -868,6 +868,29 @@ static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::
     return true;
 }
 
+// BuffWalkPolicy.h: the buff's walk in a dungeon run, against the leash's read of the sleepers. A walk in sight with no sleeper
+// read asks no path.
+bool ai::BuffWalkRefused(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    if (!bot || !target || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() ||
+        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::None)
+        return false;
+    std::vector<ai::StandPullIdlePack> packs;
+    StandLeashIdlePacksOf(ai, bot, packs);
+    bool const inSight = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+    if (inSight && packs.empty())
+        return false;
+    WorldPosition const from(bot);
+    WorldPosition const to(target);
+    std::vector<WorldPosition> const route = from.GetPathTo(to, bot);
+    bool const reaches = route.size() >= 2 && to.IsPathTo(route);
+    std::vector<ai::StandPullWalkPoint> points;
+    points.reserve(route.size());
+    for (WorldPosition const& point : route)
+        points.push_back(ai::StandPullWalkPoint{point.getX(), point.getY(), point.getZ()});
+    return ai::BuffWalkHeld(inSight, reaches, points.data(), points.size(), packs.data(), packs.size());
+}
+
 // #1265: the idle enemies a formation slot is read against (FormationStationSafeSlot), in a server-led dungeon run only: the
 // same units and waking ranges as the leash's read. Elsewhere nothing is read and every slot stands.
 void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<ai::StandPullIdlePack>& out)
