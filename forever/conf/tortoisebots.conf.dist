@@ -1290,12 +1290,13 @@ TortoiseBots.Run.RestDrinkFirst = 0
 #        Description: A dungeon run calls a member that is hit away from the stand pull's fight point back to it
 #                     (TortoiseBots.Run.StandHoldRecallSec). With 1 that walk goes before the member's next cast, while the run
 #                     calls it back and something attacks it; a cast under way finishes, and a healer goes on healing
-#                     somebody below the critical health. 0 keeps today's behaviour (the casts go first). Read on use, so
-#                     .reload config applies it on the next check.
-#        Default:     0
+#                     somebody below the critical health. In Scholomance a mage and a hunter hit away from the group cast
+#                     on instead of walking back, and one died; with 1 they are back in about 2 seconds. 0: the casts go
+#                     first. Read on use, so .reload config applies it on the next check.
+#        Default:     1
 #
 
-TortoiseBots.Run.RecallWalkFirst = 0
+TortoiseBots.Run.RecallWalkFirst = 1
 
 #
 #    TortoiseBots.Run.StandHoldWalkFirst

@@ -1976,8 +1976,8 @@ bool RunRecallTrigger::IsActive()
         if (ai::StandHoldWalksFirst(lead) && ReturnToStayPositionTrigger::IsActive())
             return true;
     }
-    // The key first: off (the default) no run table is read and the walk keeps its weight.
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.RecallWalkFirst", false, true))
+    // The key first: with 0 no run table is read and the walk keeps its weight.
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.RecallWalkFirst", true, true))
         return false;
     ai::RunRecallFacts f;
     f.keyOn = true;

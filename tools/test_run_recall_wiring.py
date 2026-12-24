@@ -2,7 +2,7 @@
 """A member the run calls back to its fight point walks before its next cast (#1265, Scarlet Library t4b).
 
 The walk back weighs 1.5 and Frostbolt 11: the recalled mage cast to the end of the fight. Behind
-TortoiseBots.Run.RecallWalkFirst (default 0) the combat stay strategy offers the same walk above the casts, only while the
+TortoiseBots.Run.RecallWalkFirst (default 1) the combat stay strategy offers the same walk above the casts, only while the
 run has the member's recall walk out (RunRecallPolicy.h, tools/test_run_recall_policy.cpp).
 
 Run: python3 tools/test_run_recall_wiring.py
@@ -37,7 +37,7 @@ class RunRecallWiring(unittest.TestCase):
     def test_the_trigger_asks_the_key_first_then_the_run_and_the_policy(self):
         text = read("ai/playerbot/strategy/triggers/GenericTriggers.cpp")
         run = body(text, "bool RunRecallTrigger::IsActive()")
-        key = run.index('GetBoolDefault("TortoiseBots.Run.RecallWalkFirst", false, true)')
+        key = run.index('GetBoolDefault("TortoiseBots.Run.RecallWalkFirst", true, true)')
         self.assertLess(key, run.index("TortoiseBots::run::RunRecallOf(bot)"))
         self.assertIn("bot->getAttackers()", run)
         self.assertIn("f.casting = bot->IsNonMeleeSpellCast(false, false, true);", run)
@@ -64,8 +64,8 @@ class RunRecallWiring(unittest.TestCase):
         for text in (run, read("ai/playerbot/policy/combat/RunRecallPolicy.h")):
             self.assertNotIn("backYd", text)
 
-    def test_the_key_ships_off(self):
-        self.assertRegex(read("forever/conf/tortoisebots.conf.dist"), r"(?m)^TortoiseBots\.Run\.RecallWalkFirst\s*=\s*0\s*$")
+    def test_the_key_ships_on(self):
+        self.assertRegex(read("forever/conf/tortoisebots.conf.dist"), r"(?m)^TortoiseBots\.Run\.RecallWalkFirst\s*=\s*1\s*$")
 
     def test_the_lead_tank_walks_back_before_he_attacks(self):
         # Scholomance r3 step 223: three walk orders in 10 s, the tank stayed 18.4 yd off the fight point (1.5 against his attacks).

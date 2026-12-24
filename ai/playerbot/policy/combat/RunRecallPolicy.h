@@ -5,7 +5,7 @@
 
 // #1265 (Scarlet Library t4b): the run calls a hit member back to its fight point, but "return to stay position" weighs 1.5
 // and Frostbolt 11, so a recalled caster casts on until it dies. Whether the walk back goes before the next cast
-// (TortoiseBots.Run.RecallWalkFirst, default off). Pure; tools/test_run_recall_policy.cpp.
+// (TortoiseBots.Run.RecallWalkFirst, default on). Pure; tools/test_run_recall_policy.cpp.
 
 namespace ai
 {
