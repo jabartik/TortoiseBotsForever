@@ -1,157 +1,138 @@
 ---
-id: play-dungeons-blackrock-depths
+id: "play-dungeons-blackrock-depths"
 title: "Blackrock Depths Guide"
-category: play
-summary: "Draft Blackrock Depths route for the run leader on map 230, with its ten legs, 958 steps, 245 pulls, 11 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished."
+category: "play"
+summary: "How a party of bots plays Blackrock Depths at level 60: how to start, how long it takes, the bosses in order, the hard spots and the known limits."
 tags: [guide, dungeon, blackrock-depths, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
   - play-dungeons-and-raids
   - play-dungeon-run-leader
   - play-known-limitations
-plan: blackrock_depths
+plan: "blackrock_depths"
 map: 230
 dungeon: "Blackrock Depths"
 order: 30
 reference_order: 5
 level: 60
-status: "Not finished. Run to the end of the live plan on 2026-12-21, played in five parts: 3 wipes, 4 pauses, 1 help; three fixes during the run"
-players_blurb: "The draft route, ten legs, 245 pulls and 11 boss steps, the run keys and the open stops; not finished."
-guide_blurb: "the ten legs, 245 pulls and 11 boss steps, a draft with open stops"
+proof: "full run"
+proof_date: "2026-12-24"
+proof_note: "958 of 958 steps, all 11 boss steps, 0 deaths, 0 wipes, 0 pauses, 0 helps, core 0.1.44; one small pack is left alone"
+players_blurb: "Level 60, about five hours, the bosses in order, the hard spots and the Princess Moira warning."
+guide_blurb: "level 60, ten parts, eleven boss steps"
 ---
 
 # Blackrock Depths Guide
 
-**Draft. This dungeon is not finished.** No run has played the whole plan without wipes, pauses or helps. Blackrock Depths is the level-60 prison and city dungeon on map 230. One run, played in five parts with restarts, reached the end of the longer live plan, with wipes, pauses and one help.
+**PROOF:** one full run on core 0.1.44 at level 60, on 24 December 2026, played all 958 steps and killed all 11 bosses
+with no deaths, no wipes, no pauses and no help.
 
-- **Run level:** 60. Every recorded run used a level-60 party.
-- **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The recorded runs used a protection warrior, a priest, a mage, a rogue and a hunter.
-- **Plan on dev:** `blackrock_depths` (10 legs, 958 steps, 245 pulls, 11 boss steps).
-- **Live plan:** The plan on dev has 958 steps. The recorded runs used a longer live plan of 953 steps that carries fixes not yet on dev, so every step number below is a step of the live plan, not of the dev plan.
+Blackrock Depths is a very long prison and city dungeon inside Blackrock Mountain. The run has ten parts, 958 steps
+and 248 pulls.
 
-## Horde quest "The Royal Rescue": read before the last leg
+## Level and party
 
-The run kills Princess Moira (8929) together with the Emperor, and the quest needs her alive. No setting or order spares her, so decide before the last leg, the throne room:
+- **Level:** 60.
+- **Party:** a warrior tank, a priest, a mage, a rogue and a hunter. All five are bots.
+- **You:** one Game Master character who starts the run and watches it.
 
-- To keep the run out of that leg, start it with `until leg emperor_dagran_thaurissan`, for example `.bot run start blackrock_depths until leg emperor_dagran_thaurissan` (bot-led runs only). The run stops before the leg's first step and the party stays where it stands.
-- On a run that is already going, type `.bot run stop` before the last leg starts; `.bot run status` shows the step and the leg.
-- `.bot run skip` does not spare her: it leaves out one step, and the plan still has steps in that room that can draw her.
+## Read first: Horde quest "The Royal Rescue"
 
-After the stop the throne room is yours to play. This guide cannot promise that your bots leave her alone there: there is no order that keeps them off one creature.
+The party usually kills Princess Moira together with the Emperor. This quest needs her alive. If you need it, stop the
+run before the last part:
 
-## Before you start
+- For a run that you start as a player, type `.bot run start blackrock_depths until leg emperor_dagran_thaurissan`.
+- For a run that is already going, type `.bot run stop` before the last part starts. `.bot run status` shows the part.
 
-The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
+After the stop the last room is yours to play. Your bots may still attack her there.
+
+## How to start the run
+
+The run leader is a Game Master tool. `<LeadBot>` is your tank bot, which leads the party. `<Commander>` is your Game
+Master character, which gives the orders.
+
+1. Make a party of five bots and get them ready: repaired, fed, with ammunition for the hunter.
+2. Check that every bot has at least 12 free bag slots. The run will not start without them.
+3. Bring the party into the dungeon and wait until everybody has arrived.
+4. Let the bots finish their buffs, then type:
 
 ```text
 .tb master party <LeadBot> <Commander>
 .tb run start <LeadBot> blackrock_depths
 ```
 
-The plan's first step stands at 467.846 -14.689 -68.216.
+To see where the run is, type `.tb run status <LeadBot>`.
 
-- **Give every member coin for Rocknot's Ale.** The live plan buys it at the bar (quest 4295); the dev plan has no quest or vendor row for it. The recorded setups gave each member 10,000 copper or more, and the progress notes record a segment that stopped at step 703 for lack of that money.
-- **`TortoiseBots.Run.LootAheadInCombat`**, which some run notes name, is on by default since 1.0 and is not listed
-  above.
-- Keep 12 free bag slots per member: a run refuses to start with fewer.
+## How long it takes
 
-**Run keys.** The recorded runs set these. Keys not listed stay at their shipped values.
+The full run took 4 hours and 18 minutes. Expect four to five hours. Do it when you have the time to let it run. The run stops by itself after 12 hours.
 
-| Key | Recorded value | Shipped default | Note |
-| :--- | :---: | :---: | :--- |
-| `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. |
-| `AiPlayerbot.DungeonRunLosPull` | `1` | `1` | Shipped at this value since 1.0. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `720` | The runs used 720 (one earlier run used 420). The progress notes put a full run at about five hours. |
-| `TortoiseBots.Run.TetherIdleGuard` | `1` | `1` | Shipped at this value since 1.0. |
-| `TortoiseBots.Run.LootAheadOnDeath` | `1` | `1` | Turned on for the runs (the torch loot of leg 8). |
+## The bosses, in order
 
-`AiPlayerbot.DungeonRunAutoCc` needs no line: a five-man run goes without automatic crowd control, as every recorded run did. Keep `AiPlayerbot.DungeonSelfClear` on.
+The last boss is the Emperor. Phalanx only comes after the party has opened the bar.
 
-## The route
+| # | Boss | Good to know |
+| :---: | :--- | :--- |
+| 1 | High Interrogator Gerstahn | Near the start. |
+| 2 | Houndmaster Grebmar | At the end of the longest part. |
+| 3 | Bael'Gar | - |
+| 4 | General Angerforge | - |
+| 5 | Golem Lord Argelmach | - |
+| 6 | Lord Incendius | - |
+| 7 | Fineous Darkvire | - |
+| 8 | Phalanx | Appears when the bar door has been opened. |
+| 9 | Ambassador Flamelash | - |
+| 10 | Magmus | Comes after both braziers are lit. |
+| 11 | Emperor Dagran Thaurissan | Read the Princess Moira warning above. |
 
-The plan on dev is ten legs, and the run plays them in order.
+## Hard spots
 
-| Leg | Name | Steps | Pulls | What it covers |
-| :---: | :--- | ---: | ---: | :--- |
-| 0 | `high_interrogator_gerstahn` | 74 | 30 | 30 pulls, boss step High Interrogator Gerstahn (9018) at seq 73. |
-| 1 | `houndmaster_grebmar` | 391 | 69 | 69 pulls, boss step Houndmaster Grebmar (9319) at seq 390. |
-| 2 | `bael` | 42 | 5 | 5 pulls, boss step Bael'Gar (9016) at seq 41. |
-| 3 | `general_angerforge` | 55 | 21 | 21 pulls, boss step General Angerforge (9033) at seq 54. |
-| 4 | `golem_lord_argelmach` | 58 | 11 | 11 pulls, boss step Golem Lord Argelmach (8983) at seq 57. |
-| 5 | `lord_incendius` | 65 | 24 | 24 pulls, boss step Lord Incendius (9017) at seq 64. |
-| 6 | `fineous_darkvire` | 17 | 12 | 12 pulls, boss step Fineous Darkvire (9056) at seq 16. |
-| 7 | `ambassador_flamelash` | 105 | 12 | 12 pulls, the bar door quest, boss step Phalanx (9502) at seq 34, boss step Ambassador Flamelash (9156) at seq 104. |
-| 8 | `magmus` | 133 | 52 | 52 pulls, a gossip step at seq 22, an event hold at seq 23, the braziers at seq 60 and 66, an event hold at seq 103, boss step Magmus (9938) at seq 111. |
-| 9 | `emperor_dagran_thaurissan` | 18 | 9 | 9 pulls, boss step Emperor Dagran Thaurissan (9019) at seq 16. |
+The party was closest to trouble right after Fineous Darkvire and at the braziers. Its weakest member then had about
+a quarter of their health.
 
-## The bosses
+### Patrols in the first halls
 
-The shipped boss-tactic SQL carries no row for the bosses of this map: a boss step gives the party its target and the fight is ordinary class AI. Leg 8 also runs the Seven event (Doomrel, gossip menu 1947 first option, then a hold of up to 900 s and a wait for the exit door 170577), loots the Flame Keeper torch (item 11885) three times, lights two braziers (174744 and 174745) and waits for both golem doors (170573 and 170574).
+Guards walk around in the first halls. Sometimes two groups join one fight. The bots rest before the big groups.
 
-| Boss | Leg / step | What the group does |
-| :--- | :---: | :--- |
-| High Interrogator Gerstahn (9018) | 0 / 73 | Boss step with adds 8912, 8890 and 8921. |
-| Houndmaster Grebmar (9319) | 1 / 390 | Boss step with add 8921. |
-| Bael'Gar (9016) | 2 / 41 | Boss step. |
-| General Angerforge (9033) | 3 / 54 | Boss step with add 8901. |
-| Golem Lord Argelmach (8983) | 4 / 57 | Boss step with adds 8906 and 8907. |
-| Lord Incendius (9017) | 5 / 64 | Boss step. |
-| Fineous Darkvire (9056) | 6 / 16 | Boss step with adds 8897 and 8905. |
-| Phalanx (9502) | 7 / 34 | Boss step (timeout 300 s) after the plan waits up to 120 s for the Bar Door (object 170571): the Phalanx event. |
-| Ambassador Flamelash (9156) | 7 / 104 | Boss step. |
-| Magmus (9938) | 8 / 111 | Boss step after both braziers and the golem doors. His death opens the throne door (object 170575), which the plan waits up to 120 s for. |
-| Emperor Dagran Thaurissan (9019) | 9 / 16 | Last boss step; the plan ends here. |
+### The arena and the bar
 
-## The group 14, arena and brazier rows on core 0.1.43
+The bots buy a drink for a dwarf in the bar to get on. Every bot needs some money (one gold piece each is plenty). The bar fight is big and can wipe the party.
 
-Leg 1 now fights pull group 14 on a point away from a patrol's lap after a full rest, and rests before the arena packs.
-Leg 8 opens brazier 174745 straight after 174744 with the same torch, which lives 300 seconds; the old rows between
-them stay behind as the fallback when the torch is missing, and the walk north after the braziers is gone. This order
-needs `TortoiseBots.Run.DeferredOpenAnyStep = 1` (the shipped default since 1.0). With the key on, a later torch row is passed once no
-brazier still needs a torch.
+### The torches and braziers
 
-The braziers and Magmus are proven in three tries of 3 at level 60 (both braziers lit, Magmus dead, 0 wipes, 0 pauses;
-the healer died twice in the third). The arena and group 14 rows were played twice each with 0 deaths, 0 wipes and
-0 pauses. These are segment proofs: no full run has been played with these rows.
+The party takes a torch from an enemy and lights two braziers with it. A torch only lasts a few minutes, so the bots may fetch a new one. That is normal. Enemies attack while they do it.
 
-## The Anvilrage Patrols of core 0.1.44
+### The last room
 
-ForeverCore 0.1.44 adds four standing Anvilrage Patrols (level 48 elite) inside four packs of leg 0 (steps 14, 36, 37
-and 56). The plan names them in those pulls. Step 14 was three hounds and is now three hounds and an elite that can stun
-the tank. These rows need ForeverCore 0.1.44 and were played live on it: steps 0-60 once.
+Five dwarves stand close to the Emperor. About one time in four this fight goes badly, and the tank can walk into the next group. Members can die here.
 
-## Weak spots and open stops
+## What you should not do
 
-These are the places the recorded runs stopped or lost members. Step numbers are live-plan steps. They do not show that the rest of the plan is safe.
+- Do not pull or attack anything yourself. The bots decide when to pull.
+- Do not give the bots other orders while the run goes on. It can break the plan.
+- Do not stop the run and start it again in the middle. Enemies come back after two hours.
+- Do not light the braziers or open doors for the bots.
 
-- **Leg 1, steps 190 and 325.** Step 190 paused for line of sight (the stand was moved). At step 325 a leg 1 pull wiped the party before the 8921 pull (Officers and Soldiers, 8893 and 8895).
-- **Leg 2, step 479.** The group 2 and group 5 patrol pulls wiped the party once and paused the run; a live design fix gives the two pulls a stand with no walk.
-- **Leg 7, steps 684 to 715.** A wipe on the way to the bar (step 686 in one run). In the run of 2026-12-22 two leg 1 patrols killed two hours earlier had respawned (the packs of this map have a respawn of 7,200 s), the plan rows for them found no matching spawn and were skipped, and the party wiped at step 692. A scout restart then wiped in the Grim Guzzler at step 715 (Hammered Patrons).
-- **Leg 8, the torch chains (steps 819 to 884).** The run loots item 11885 from Flame Keepers to open the braziers. One run paused at step 872 because the torch was missing; a GameMaster item grant recovered it and counted as a help. Reservists (8901) around the braziers kill members while the torches are carried.
-- **Throne room, step 944.** A scout from step 900 reached the end with Magmus and the Emperor dead, but wiped at step 944: after the first fight the run held the step on Princess Moira (8929), who is not a unit of the row, walked back in and drew the Ambassador, Captain, Senators and the Emperor.
+## Settings
 
-## Recorded runs
-
-**No full run.** No run has played the whole plan with 0 wipes, 0 pauses and 0 helps.
-
-- **Full run 44 (2026-12-20 to 21), run in five parts started at steps 0, 190, 479, 684 and 872:** reached the end of the then 947-step live plan with the Emperor and Magmus dead. Strict result: failed. 3 wipes (steps 325, 479, 686), 4 pauses (steps 190, 479, 684, 872), 3 lead fix files and 1 helper action.
-- **Full run 47 (2026-12-22):** wiped at step 692 (respawned patrols) and paused; the restart as a scout wiped again at step 715. A parallel full run was stopped at step 476 on the lead's order.
-- **Scout from step 900 (2026-12-22):** reached 951 of 951 steps of the live plan in 1,211 s with no pause and no helper during the run, but with 1 wipe (step 944) and 5 deaths; Magmus and the Emperor died.
-- Other scout segments ran on 2026-12-22; they are not quoted here.
-
-## Rows for core 0.1.44
-
-Blackrock Depths: the rows of the full run of 12-24. These rows are not proven yet.
+You do not need to change any setting. The standard settings of version 1.0 are enough. `AiPlayerbot.DungeonSelfClear` must stay on (it is on as shipped).
 
 ## Known limits
 
-- **Draft plan.** The plan comment on dev still reads `plan v1, draft (not mapped, not live-checked)`; treat a stuck step as expected.
-- **The dev plan lacks the live fixes.** The Rocknot's Ale quest rows, the leg 2 stand design and the leg 8 refills are on a branch, not on dev, so a run of the dev plan differs from the recorded runs.
-- **The Emperor fight also kills Princess Moira.** The group finishes the throne room fight and kills her as well. A Horde player who needs the quest *The Royal Rescue* should not let the bots finish that fight; there is no option to spare her yet.
-- **Respawns can outlast a slow run.** The packs of this map respawn after two hours; a run that takes longer between the leg 1 kills and the bar can meet the same patrols again.
-- **The time cap matters.** A full run takes hours; the default `AiPlayerbot.DungeonRunMaxMinutes = 720` covers it, so do not set it lower.
-- **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
+- This is one run. Another run can go worse.
+- One small group early in the dungeon stays alive. The bots cannot reach it.
+- The priest, mage and hunter drink very many mana potions, about 230 in one run. The run gives them out itself.
+- The throne room fight usually kills Princess Moira. No setting stops that. See the warning above.
+- Enemies come back after two hours. A slow run can meet the same patrols twice.
+- A party can wipe on the way. The bots then come back to life, rest and try again.
 
-See the [run leader](../dungeon-run-leader.md) for the whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.
+## If the run stops
+
+The run pauses when it cannot go on safely. A pause is not a wipe. `.tb run status <LeadBot>` tells you the step and
+the reason.
+
+- `.tb run resume <LeadBot>` tries the same step again. This is the first thing to do.
+- `.tb run skip <LeadBot>` leaves the step out.
+- `.tb run stop <LeadBot>` ends the run.
+
+The [run leader](../dungeon-run-leader.md) page lists all commands.

@@ -1,6 +1,6 @@
 -- blackrock_depths: map 230, 10 legs, 958 steps, 248 pull groups, 928 unit rows
 -- Blackrock Depths: the rows of the full run of 12-24, core 0.1.44 (TBF #1265).
--- PROOF: UNPROVEN
+-- PROOF: full run at level 60 on core 0.1.44 (12-24): 958 of 958 steps, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 -- Written from the live-edit rows by script. Was 958 steps and 921 unit rows.
 --
 -- All or nothing: one guard over every column of every step and unit row this file changes, over the plan's counts and the

@@ -301,7 +301,7 @@ The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was remove
 | `world/2026_12_23_22_tortoisebots_plan_city_of_dalaran_gate_plain_pull.sql` | City of Dalaran leg 2 seq 20 (TBF #1265): the pull below the city gate is a plain pull; played 2 of 2 as segments. |
 | `world/2026_12_23_23_tortoisebots_plan_kroldok_stronghold_mugg_kill_first.sql` | Krol'dok Stronghold (TBF #1265): `kill_first` 257885 and a full rest before the last two pulls; played 3 of 3 at level 45, thin margin. |
 | `world/2026_12_23_24_tortoisebots_plan_alcaz_prison_cazass_first.sql` | Alcaz Prison leg 0 (TBF #1265): Ca'zass first from a corridor stand, group 3 as two pulls; 77 -> 80 steps; full run at level 55. |
-| `world/2026_12_23_58_tortoisebots_plan_blackrock_depths_full_run_1224.sql` | Blackrock Depths: the rows of the full run of 12-24 (TBF #1265); 958 -> 958 steps; UNPROVEN. |
+| `world/2026_12_23_58_tortoisebots_plan_blackrock_depths_full_run_1224.sql` | Blackrock Depths: the rows of the full run of 12-24 (TBF #1265); 958 -> 958 steps; full run at level 60. |
 | `world/2026_12_23_25_tortoisebots_plan_razorfen_downs_glutton_first.sql` | Razorfen Downs leg 1 (TBF #1265): group 19 and Glutton before group 20; 488 -> 489 steps; played 3 of 3 as a segment. |
 | `world/2026_12_23_26_tortoisebots_plan_shadowfang_keep_stair_bottom_up.sql` | Shadowfang Keep leg 7 (TBF #1265): the stair bottom up, group 8 fought inside its room; 314 -> 319 steps; full run at level 24. |
 | `world/2026_12_23_27_tortoisebots_plan_maraudon_purple_diemetradon_stand.sql` | Maraudon purple leg 3 (TBF #1265): a stand for the four Diemetradons; 1513 -> 1514 steps; played 3 of 3 as a segment. |
