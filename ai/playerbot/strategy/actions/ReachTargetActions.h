@@ -1994,6 +1994,7 @@ namespace ai
                     ai->PartyRaiseSayManaOnce(target);
                     return false;
                 }
+                ai->PartyRaiseManaHoldReset();
                 float const stopYd = std::max(RangedApproachStopDistance(range) - sPlayerbotAIConfig.contactDistance, 0.0f);
                 if (bot->GetDistance(target) > stopYd)
                 {

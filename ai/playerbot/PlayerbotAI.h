@@ -874,6 +874,9 @@ public:
     bool PartyRaiseCanRaise() const;
     // Pure read: no key, no timer (the release side asks it for each dead body).
     bool PartyRaiseManaShort(Unit* target) const;
+    // The raise path clears the hold once the healer has mana for the cast, so the next
+    // body's shortage gets its own 60 s instead of the rest of this one's.
+    void PartyRaiseManaHoldReset();
     bool PartyRaiseManaHoldActive(Unit* target);
     void PartyRaiseNoteBlocked(Unit* target);
     bool PartyRaiseBlocked(Unit* target);

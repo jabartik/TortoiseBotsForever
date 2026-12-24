@@ -7656,6 +7656,11 @@ bool PlayerbotAI::PartyRaiseManaHoldActive(Unit* target)
     return raiseManaHold_.Active(PartyRaiseManaShort(target), WorldTimer::getMSTime());
 }
 
+void PlayerbotAI::PartyRaiseManaHoldReset()
+{
+    raiseManaHold_.Reset();
+}
+
 void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target)
 {
     if (!target)

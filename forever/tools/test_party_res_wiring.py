@@ -68,6 +68,21 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("out.unreachable = true", leg)
         self.assertIn("stopYd", leg)
 
+    def test_raise_path_clears_the_mana_hold_when_mana_is_enough(self):
+        hdr = text("ai/playerbot/PlayerbotAI.h")
+        self.assertIn("bool PartyRaiseManaShort(Unit* target) const;", hdr)
+        self.assertIn("void PartyRaiseManaHoldReset();", hdr)
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        reset = body(ai, "void PlayerbotAI::PartyRaiseManaHoldReset()", "\n}\n")
+        self.assertIn("raiseManaHold_.Reset();", reset)
+        act = body(text("ai/playerbot/strategy/actions/ReachTargetActions.h"),
+                   "class ReachPartyMemberToResurrectAction", "class ReachPartyMemberForTotemAction")
+        short_at = act.index("if (ai->PartyRaiseManaShort(target))")
+        short_end = act.index("return false;", short_at)
+        reset_at = act.index("ai->PartyRaiseManaHoldReset();")
+        self.assertLess(short_end, reset_at)
+        self.assertLess(reset_at, act.index("float const stopYd", short_at))
+
     def test_follow_stands_down_while_raising_or_waiting_for_mana(self):
         src = text("ai/playerbot/strategy/actions/FollowActions.cpp")
         useful = body(src, "bool FollowAction::isUseful()", "bool FollowAction::ObserveDungeonFollowStall")

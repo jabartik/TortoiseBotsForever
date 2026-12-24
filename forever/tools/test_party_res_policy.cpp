@@ -102,6 +102,34 @@ static void TestRaisePick()
         CHECK(!hold.Active(true, 152000));
     }
 
+    // MEDIUM 1: the healer raises before follow gets a tick, so the raise path clears the
+    // hold once he has drunk. Two and three dead bodies each get their own full 60 s while
+    // the player keeps moving (the follow stays held without spending the 30 s budget).
+    for (int bodyCount = 2; bodyCount <= 3; ++bodyCount)
+    {
+        RaiseManaHold hold;
+        RaiseFollowClock follow;
+        std::uint32_t startMs = 1000;
+        for (int body = 0; body < bodyCount; ++body)
+        {
+            RaiseTargetKey const key = RaiseKeyFor(100 + body, 1000 + body);
+            // The body falls while the healer is short: the hold starts its own 60 s.
+            CHECK(hold.Active(true, startMs));
+            CHECK(RaiseFollowHold(follow, key, startMs, true, RaiseFollowCapped(true, false)));
+            // Still short while drinking: this body's clock runs its own full 60 s, not the last body's.
+            CHECK(hold.Active(true, startMs + 59999));
+            CHECK(!hold.Active(true, startMs + 60000));
+            // The player keeps moving: follow stays held during the mana wait and the raise.
+            CHECK(RaiseFollowHold(follow, key, startMs + 29999, true, RaiseFollowCapped(true, false)));
+            // Mana back on the raise path: the hold is cleared for the next body.
+            CHECK(!hold.Active(false, startMs + 30000));
+            CHECK(RaiseFollowHold(follow, key, startMs + 39999, true, RaiseFollowCapped(false, false)));
+            startMs += 40000;
+        }
+        CHECK(follow.heldMs == 0);
+        CHECK(follow.endedMs == 0);
+    }
+
     // A leg stays inside the 60 yd read of the idle-pack scan (a pack wakes from up to ~50 yd).
     CHECK(RaiseWalkLegYd(60.0f) == 8.0f);
     CHECK(RaiseWalkLegYd(45.0f) == 5.0f);
