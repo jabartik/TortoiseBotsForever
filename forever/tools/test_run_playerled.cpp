@@ -444,6 +444,38 @@ void TestGuideStepsAndPassing()
     CHECK(n.current == 0 && n.passed == 0);
 }
 
+// Live (Stockade, scenario 6): the party went around a boss, passed it when a later pack died, then killed the boss
+// later; the end line said "(0 passed)" because the kill overwrote the Passed mark with Done.
+void TestGuidePassedSurvivesALaterKill()
+{
+    gd::State s;
+    std::vector<gd::Sight> steps{ Pack(), Boss(), Pack(), Pack() };
+    CHECK(gd::Update(s, steps, false).current == 0);
+    steps[0].done = true;
+    CHECK(gd::Update(s, steps, false).current == 1);
+    steps[1].beside = true; // he stood near the boss and walked past it
+    gd::Update(s, steps, false);
+    steps[2].done = true; // a later pack dies: the boss is passed and named
+    gd::News n = gd::Update(s, steps, false);
+    CHECK(n.current == 3 && n.passed == 1 && n.named == std::vector<std::size_t>({ 1 }));
+    CHECK(s.mark[1] == gd::Mark::Passed);
+    // he walks back and kills the passed boss: the mark stays Passed and the end counts it
+    steps[1].done = true;
+    n = gd::Update(s, steps, false);
+    CHECK(n.current == 3 && n.passed == 0 && s.mark[1] == gd::Mark::Passed && gd::Passed(s) == 1);
+    steps[3].done = true;
+    n = gd::Update(s, steps, false);
+    CHECK(n.finished && gd::Passed(s) == 1);
+    // a skipped step killed later stays skipped, not passed
+    gd::State k;
+    std::vector<gd::Sight> two{ Pack(), Pack() };
+    gd::Update(k, two, false);
+    CHECK(gd::Skip(k));
+    two[0].done = true;
+    n = gd::Update(k, two, false);
+    CHECK(n.current == 1 && k.mark[0] == gd::Mark::Skipped && gd::Passed(k) == 0);
+}
+
 void TestGuideStandsStillWhileSomebodyIsDead()
 {
     gd::State s;
@@ -668,6 +700,34 @@ void TestGuideTodo()
     CHECK(gd::Todo(false, true, "Defias Gunpowder") == "yours to do (take Defias Gunpowder); .bot run skip once done");
 }
 
+// Every kind speaks in plain words, never the row's comment or its internal kind name.
+void TestGuidePlainWordsForEveryKind()
+{
+    using K = ai::PlanStepKind;
+    struct Row { K kind; char const* word; };
+    Row const rows[] = {
+        { K::None, "step" }, { K::Move, "move" }, { K::MoveDirect, "move" },
+        { K::Pull, "pull" }, { K::Boss, "boss" }, { K::Loot, "loot" },
+        { K::Open, "open" }, { K::UseItem, "use" }, { K::WaitObject, "use" },
+        { K::WaitClear, "clear the room" }, { K::Rest, "rest" }, { K::Ritual, "use" },
+        { K::Hold, "hold" }, { K::Gossip, "talk to" }, { K::UseOn, "use" },
+        { K::Quest, "talk to" }, { K::Portal, "portal" }, { K::Lua, "event" }, { K::Sneak, "sneak" },
+    };
+    for (Row const& row : rows)
+    {
+        for (std::string const& name : { std::string("Scarlet Soldier"), std::string() })
+        {
+            std::string const what = gd::What(row.kind, name, false);
+            CHECK(!what.empty());
+            CHECK(what.find('_') == std::string::npos);
+            CHECK(what.find("wait until no hostile") == std::string::npos);
+            CHECK(what.compare(0, std::string(row.word).size(), row.word) == 0);
+        }
+        if (row.kind == K::WaitObject)
+            CHECK(gd::What(row.kind, "Armory Door", true) == "open Armory Door");
+    }
+}
+
 void TestGuideLine()
 {
     CHECK(gd::Line("pull Scarlet Soldier", 5, 4, "30 yd NE", "") ==
@@ -689,6 +749,7 @@ int main()
     TestHeldWhenHeIsAway();
     TestGuideIsOnlyForAPlayerWhoTanks();
     TestGuideStepsAndPassing();
+    TestGuidePassedSurvivesALaterKill();
     TestGuideNamesWhatAKillPasses();
     TestGuideStandsStillWhileSomebodyIsDead();
     TestGuideSkip();
@@ -699,6 +760,7 @@ int main()
     TestGuideNamesAllTheDead();
     TestGuideEndLineNamesThePlan();
     TestGuideSpeaksToThePlayerForEveryRowKind();
+    TestGuidePlainWordsForEveryKind();
     TestGuideEveryEnd();
     TestGuideTodo();
     TestGuideLine();
