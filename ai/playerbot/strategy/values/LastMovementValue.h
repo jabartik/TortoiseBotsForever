@@ -142,6 +142,9 @@ namespace ai
             placeUnstick = other.placeUnstick;
             stayWalk = other.stayWalk;
             formationStation = other.formationStation;
+            formationPacks = other.formationPacks;
+            formationStand = other.formationStand;
+            formationAway = other.formationAway;
             idleClear = other.idleClear;
             movementReasonLog = other.movementReasonLog;
             rangedLosSearch = other.rangedLosSearch;
@@ -377,6 +380,12 @@ namespace ai
         // its trigger, its action and the follow action's yield. clear() leaves
         // it alone: a move's clear must not lose the hysteresis mid-walk.
         FormationStationMemory formationStation;
+        // A player's party's kept unit read for the slot (FormationPackRead); clear() leaves it alone too.
+        FormationPackRead formationPacks;
+        // How long the real player who leads has stood (FormationPlayerStandTick); clear() leaves it alone.
+        FormationPlayerStand formationStand;
+        // A refused member's last away-spot search beside a player (FormationAwaySpotKept); clear() leaves it alone.
+        FormationAwayMemory formationAway;
         // TortoiseBots.Run.HoldClearOfIdle: the released stand fight watched, its stall clock and the last engage look. clear() leaves it alone.
         ai::IdleClearMemory idleClear;
         // The movement reason log's rate limit (MovementReasonLogPolicy.h).

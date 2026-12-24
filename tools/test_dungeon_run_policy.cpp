@@ -71243,6 +71243,132 @@ static void TestDeadZonePullCancelledSkipsATrashRowAfterTwo()
     }
 }
 
+// A trash row's pull at unit 9 under way, the tank not yet at it.
+static Run UnansweredPull(DungeonPlan const& plan)
+{
+    Run r = Start(&plan, 1);
+    r.pullGuid = 9;
+    r.pullTries[9] = 1;
+    EnterPhase(r, Phase::AwaitPull);
+    return r;
+}
+
+static void AwaitPullFor(Run& r, Facts const& f, std::uint32_t ms)
+{
+    for (std::uint32_t t = 0; t < ms && r.phase == Phase::AwaitPull && r.pullGuid == 9; t += 500)
+    {
+        r.phaseMs += 500;
+        AwaitPull(r, f);
+    }
+}
+
+// A pull target that cannot be hit or never fights back is passed after one try: kPullNoAnswerMs after the first swing.
+static void TestAPullThatNeverAnswersIsPassedAfterOneTry()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = 0; // a plain pull row
+    Facts walking = PatrolPullFacts(3.0f);
+    Facts swung = walking;
+    swung.pullSwung = true;
+
+    Run r = UnansweredPull(plan);
+    AwaitPullFor(r, walking, 3000);
+    AwaitPullFor(r, swung, 500); // the swing: the clock starts here
+    AwaitPullFor(r, walking, kPullNoAnswerMs - 500); // a swing seen once is enough
+    CHECK(r.pullGuid == 9 && !r.passed.count(9));
+    r.runEvents.clear();
+    AwaitPullFor(r, walking, 500);
+    CHECK(r.pullGuid == 0 && r.step == 2);
+    CHECK(r.notCleared.count(1));
+    CHECK(Has(r.note, "pack skipped, not cleared: "));
+    CHECK(std::any_of(r.runEvents.begin(), r.runEvents.end(),
+        [](Run::EventNote const& e) { return e.name == "pull-no-answer"; }));
+    CHECK(3000 + 500 + kPullNoAnswerMs <= 10000);
+
+    // Another unit of the row is still there: only this one is passed, the row goes on.
+    Facts two = swung;
+    two.units.push_back(PatrolUnit(10, 11368, 6.0f, 100));
+    Run more = UnansweredPull(plan);
+    AwaitPullFor(more, two, kPullNoAnswerMs + 1000);
+    CHECK(more.passed.count(9) && !more.passed.count(10) && more.step == 1 && more.phase == Phase::Begin);
+    CHECK(!more.notCleared.count(1));
+
+    // A hop pull is left out of the hop picks, its move row goes on.
+    Run hop = UnansweredPull(plan);
+    hop.pullHop = true;
+    AwaitPullFor(hop, swung, kPullNoAnswerMs + 1000);
+    CHECK(hop.passed.count(9) && hop.neverCame.count(9) && !hop.notCleared.count(1) && hop.step == 1);
+
+    // Never swung at it (still walking, or a shot from afar): the wait is the old one.
+    Run slow = UnansweredPull(plan);
+    AwaitPullFor(slow, walking, 24000);
+    CHECK(slow.pullGuid == 9 && !slow.passed.count(9));
+
+    // A fight answers it.
+    Facts fought = swung;
+    fought.leadInCombat = true;
+    Run fight = UnansweredPull(plan);
+    AwaitPullFor(fight, fought, 24000);
+    CHECK(fight.pullGuid == 9 && !fight.passed.count(9));
+
+    // A boss row, a stand pull and a wait's walker keep their own rules.
+    DungeonPlan boss = plan;
+    boss.steps[1].kind = PlanStepKind::Boss;
+    DungeonPlan standing = PatrolPullPlan();
+    for (DungeonPlan const* other : {&boss, &standing})
+    {
+        Run kept = UnansweredPull(*other);
+        AwaitPullFor(kept, swung, 24000);
+        CHECK(kept.pullGuid == 9 && !kept.passed.count(9));
+    }
+    Run walker = UnansweredPull(plan);
+    walker.waitWalkerOutGuid = 9;
+    AwaitPullFor(walker, swung, 24000);
+    CHECK(walker.pullGuid == 9 && !walker.passed.count(9));
+
+    // The next pull starts its own clock.
+    Run again = UnansweredPull(plan);
+    AwaitPullFor(again, swung, 500);
+    EnterPhase(again, Phase::AwaitPull);
+    AwaitPullFor(again, walking, 24000);
+    CHECK(again.pullGuid == 9 && !again.passed.count(9));
+}
+
+// Through the row's own tick: a pack passed for no answer ends the row once; the next row is played, not skipped, and the
+// tank is not sent back. A patrol of the row that is still away keeps the row open.
+static void TestAPackPassedForNoAnswerPlaysTheNextRowOnce()
+{
+    for (bool attackable : {true, false})
+    {
+        DungeonPlan plan = PatrolPullPlan();
+        plan.steps[1].flags = 0;
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(3.0f);
+        Tick(r, f);
+        CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9);
+        f.pullSwung = true;
+        Tick(r, f);
+        f.units[0].attackable = attackable;
+        std::string order;
+        for (std::uint32_t ms = 0; ms < 10000 && r.step == 1; ms += kTickMs)
+            order = Tick(r, f);
+        CHECK(r.step == 2 && r.pullGuid == 0);
+        CHECK(order.compare(0, 4, "pull") != 0);
+        Tick(r, f);
+        CHECK(r.step == 2 && r.pullGuid == 0);
+    }
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = 0;
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(3.0f);
+    Tick(r, f);
+    f.patrollers = {PatrolUnit(30, 11368, 45.0f, 300)};
+    f.pullSwung = true;
+    for (std::uint32_t ms = 0; ms < 10000 && !r.passed.count(9); ms += kTickMs)
+        Tick(r, f);
+    CHECK(r.passed.count(9) && r.step == 1 && !r.notCleared.count(1));
+}
+
 static void TestStandPullShotLosAheadEndsAPullWhoseCastFailed()
 {
     DungeonPlan plan = PatrolPullPlan();
@@ -124935,6 +125061,8 @@ int main()
     TestKillOrderSheepInTheFight();
     TestHoldStandsTakeTheirOwnFloor();
     TestDeadZonePullCancelledSkipsATrashRowAfterTwo();
+    TestAPullThatNeverAnswersIsPassedAfterOneTry();
+    TestAPackPassedForNoAnswerPlaysTheNextRowOnce();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

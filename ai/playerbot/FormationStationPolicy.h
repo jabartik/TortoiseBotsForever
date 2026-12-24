@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 #include <vector>
 #include "FollowDeadZonePolicy.h"
 #include "policy/combat/StandPullLeashPolicy.h"   // StandPullTargetNearIdlePack: whether an idle enemy's waking range covers a point
@@ -205,9 +206,146 @@ namespace ai
     constexpr float kFormationStationPackMarginYd = 3.0f;
     constexpr float kFormationStationSafeStepYd = 1.0f;
 
+    // A real player's party walks past a pack, and a member's place beside him must not wake it: its slot is read too.
+    constexpr float kFormationStationPlayerPackMarginYd = 2.0f;
+    constexpr std::uint32_t kFormationPackReadMs = 1000; // one unit read per bot and this long
+    constexpr std::size_t kFormationPackLookCap = 40;    // units looked at in one read, at most: the nearest to the player
+    constexpr float kFormationPackReadYd = 55.0f;        // from the player: the longest waking range and a wide line's place
+    constexpr int kFormationPackWorldLevelsBelow = 5;    // open world: a pack lower than the bot by more is walked by
+    constexpr float kFormationPackFloorYd = 5.0f;        // a unit this far above or below the player is on another floor
+    constexpr std::uint32_t kFormationPlayerStillMs = 1000; // the check counts once the player has stood this long
+    constexpr float kFormationPlayerStillYd = 0.5f;
+
+    // How long the real player who leads a member has stood where he is. His party follows him as ever while he walks.
+    struct FormationPlayerStand
+    {
+        bool seen = false;
+        bool stands = false;
+        float x = 0.0f;
+        float y = 0.0f;
+        std::uint32_t sinceMs = 0;
+    };
+
+    // Clocks his stand. True once, on the tick it has lasted kFormationPlayerStillMs.
+    inline bool FormationPlayerStandTick(FormationPlayerStand& stand, float x, float y, bool moving, std::uint32_t nowMs)
+    {
+        if (!stand.seen || moving ||
+            FormationStationDistance(x, y, stand.x, stand.y) > kFormationPlayerStillYd)
+        {
+            stand = FormationPlayerStand{true, false, x, y, nowMs};
+            return false;
+        }
+        if (stand.stands || nowMs - stand.sinceMs < kFormationPlayerStillMs)
+            return false;
+        stand.stands = true;
+        return true;
+    }
+
+    // Which rule a member's slot is read under. None: nothing is read and every slot stands.
+    enum class FormationPackRule : std::uint8_t { None, BotLedRun, PlayerLedInstance, PlayerLedWorld };
+
+    // instance: a dungeon or raid map. botLedRun: the member is in a server-led run (dungeons only, as #1265 had it).
+    // playerLeads: a real player on the member's map leads it.
+    inline FormationPackRule FormationPackRuleFor(bool instance, bool raid, bool battleground, bool botLedRun, bool playerLeads)
+    {
+        if (battleground)
+            return FormationPackRule::None;
+        if (botLedRun)
+            return instance && !raid ? FormationPackRule::BotLedRun : FormationPackRule::None;
+        if (!playerLeads)
+            return FormationPackRule::None;
+        return instance ? FormationPackRule::PlayerLedInstance : FormationPackRule::PlayerLedWorld;
+    }
+
+    // Whether a sleeping unit counts for a player's party: never one on another floor. In the open world also not one too
+    // low for the member, or one whose waking range the player stands inside himself (he means to). A kept unit's radius is shortened so that the
+    // shared slot reads, which add kFormationStationPackMarginYd, come out at kFormationStationPlayerPackMarginYd.
+    inline bool FormationPlayerPack(FormationPackRule rule, int packLevel, int botLevel, float leaderX, float leaderY,
+        float leaderZ, StandPullIdlePack& pack)
+    {
+        if (std::fabs(pack.z - leaderZ) > kFormationPackFloorYd)
+            return false;
+        if (rule == FormationPackRule::PlayerLedWorld &&
+            (botLevel - packLevel > kFormationPackWorldLevelsBelow ||
+             StandPullLeashDistance(leaderX, leaderY, leaderZ, pack.x, pack.y, pack.z) <= pack.radius))
+            return false;
+        pack.radius -= kFormationStationPackMarginYd - kFormationStationPlayerPackMarginYd;
+        return true;
+    }
+
+    // The units (distance from the player, unit) a read looks at: those within kFormationPackReadYd, nearest first,
+    // kFormationPackLookCap at most.
+    template <class Unit>
+    inline void FormationPackNearest(std::vector<std::pair<float, Unit>>& units)
+    {
+        using Entry = std::pair<float, Unit>;
+        units.erase(std::remove_if(units.begin(), units.end(),
+            [](Entry const& unit) { return unit.first > kFormationPackReadYd; }), units.end());
+        std::stable_sort(units.begin(), units.end(), [](Entry const& a, Entry const& b) { return a.first < b.first; });
+        if (units.size() > kFormationPackLookCap)
+            units.erase(units.begin() + kFormationPackLookCap, units.end());
+    }
+
+    // A player's party's last unit read, kept for kFormationPackReadMs; the slot is judged against it every tick.
+    struct FormationPackRead
+    {
+        bool read = false;
+        std::uint32_t readMs = 0;
+        std::uint32_t mapId = 0;
+        std::uint32_t instanceId = 0;
+        std::vector<StandPullIdlePack> packs;
+    };
+
+    // Whether the member stands to a real player's party here: only that read is kept.
+    inline bool FormationPackReadLive(FormationPackRead const& last, std::uint32_t mapId, std::uint32_t instanceId)
+    {
+        return last.read && last.mapId == mapId && last.instanceId == instanceId;
+    }
+
+    inline bool FormationPackReadDue(FormationPackRead const& last, std::uint32_t nowMs, std::uint32_t mapId,
+        std::uint32_t instanceId)
+    {
+        return !last.read || last.mapId != mapId || last.instanceId != instanceId || nowMs - last.readMs >= kFormationPackReadMs;
+    }
+
     inline bool FormationStationPointClear(float x, float y, float z, StandPullIdlePack const* packs, std::size_t count)
     {
         return !StandPullTargetNearIdlePack(x, y, z, packs, count, kFormationStationPackMarginYd);
+    }
+
+    // Where a refused member of a player's party waits: `distance` from the leader on the side away from the pack nearest
+    // him that sees him, else 45 or 90 degrees off that. A pack wakes at a spot as at a slot: in range and `sees(pack, x, y,
+    // z)`, so one behind a wall counts for nothing. False: no such spot, the follow keeps him behind the leader.
+    template <class Sees>
+    inline bool FormationAwaySpot(float leaderX, float leaderY, float leaderZ, float distance, StandPullIdlePack const* packs,
+        std::size_t count, float& x, float& y, Sees&& sees)
+    {
+        std::size_t nearest = count;
+        float best = 0.0f;
+        for (std::size_t p = 0; p < count; ++p)
+        {
+            float const away = StandPullLeashDistance(leaderX, leaderY, leaderZ, packs[p].x, packs[p].y, packs[p].z);
+            if ((nearest == count || away < best) && sees(packs[p], leaderX, leaderY, leaderZ))
+            {
+                nearest = p;
+                best = away;
+            }
+        }
+        if (nearest == count)
+            return false;
+        float const away = std::atan2(leaderY - packs[nearest].y, leaderX - packs[nearest].x);
+        float const eighth = 0.78539816f;
+        for (float turn : {0.0f, eighth, -eighth, 2.0f * eighth, -2.0f * eighth})
+        {
+            x = leaderX + distance * std::cos(away + turn);
+            y = leaderY + distance * std::sin(away + turn);
+            bool clear = true;
+            for (std::size_t p = 0; clear && p < count; ++p)
+                clear = FormationStationPointClear(x, y, leaderZ, &packs[p], 1) || !sees(packs[p], x, y, leaderZ);
+            if (clear)
+                return true;
+        }
+        return false;
     }
 
     // The sight rays one member's slot may cost a tick; how far either end of a kept answer may have moved, and how long it is
@@ -215,6 +353,18 @@ namespace ai
     constexpr int kFormationStationMaxRays = 6;
     constexpr float kFormationStationSightSameYd = 0.5f;
     constexpr std::uint32_t kFormationStationSightKeptMs = 2000;
+
+    // The kept answer for this enemy from this spot, both ends where they were; null: ask anew.
+    inline FormationSightMemory::Ray const* FormationSightKept(FormationSightMemory const& sight, StandPullIdlePack const& pack,
+        float px, float py, float pz)
+    {
+        for (FormationSightMemory::Ray const& ray : sight.rays)
+            if (ray.enemy == pack.id &&
+                StandPullLeashDistance(ray.fromX, ray.fromY, ray.fromZ, px, py, pz) <= kFormationStationSightSameYd &&
+                StandPullLeashDistance(ray.toX, ray.toY, ray.toZ, pack.x, pack.y, pack.z) <= kFormationStationSightSameYd)
+                return &ray;
+        return nullptr;
+    }
 
     // At most one member per replaced spot: they are at least this far apart, from each other and from the leader.
     constexpr float kFormationStationApartYd = 1.5f;
@@ -225,6 +375,46 @@ namespace ai
         float x = 0.0f;
         float y = 0.0f;
     };
+
+    // A player's party's away spot is looked for this often; the answer stands meanwhile.
+    constexpr std::uint32_t kFormationAwayMs = 1000;
+
+    struct FormationAwayMemory
+    {
+        bool read = false;
+        bool found = false;
+        std::uint32_t readMs = 0;
+        float x = 0.0f;
+        float y = 0.0f;
+    };
+
+    // FormationAwaySpot, once per kFormationAwayMs and with the slot's sight memory: an answer of the last
+    // kFormationStationSightKeptMs for the same enemy and spot is not asked again.
+    template <class Sees>
+    inline bool FormationAwaySpotKept(FormationAwayMemory& kept, FormationSightMemory& sight, std::uint32_t nowMs, float leaderX,
+        float leaderY, float leaderZ, float distance, StandPullIdlePack const* packs, std::size_t count, float& x, float& y,
+        Sees&& sees)
+    {
+        if (!kept.read || nowMs - kept.readMs >= kFormationAwayMs)
+        {
+            sight.rays.erase(std::remove_if(sight.rays.begin(), sight.rays.end(), [nowMs](FormationSightMemory::Ray const& ray) {
+                return nowMs - ray.readMs > kFormationStationSightKeptMs;
+            }), sight.rays.end());
+            kept.read = true;
+            kept.readMs = nowMs;
+            kept.found = FormationAwaySpot(leaderX, leaderY, leaderZ, distance, packs, count, kept.x, kept.y,
+                [&](StandPullIdlePack const& pack, float px, float py, float pz) {
+                    if (FormationSightMemory::Ray const* const ray = FormationSightKept(sight, pack, px, py, pz))
+                        return ray->seen;
+                    bool const seen = sees(pack, px, py, pz);
+                    sight.rays.push_back({pack.id, px, py, pz, pack.x, pack.y, pack.z, nowMs, seen});
+                    return seen;
+                });
+        }
+        x = kept.x;
+        y = kept.y;
+        return kept.found;
+    }
 
     // Reads the slot against the idle enemies and replaces a refused one by a spot on its line to the leader: the clear spot
     // nearest the slot, else the end of the line beside the leader if it is farther than the slot from every enemy that would
@@ -246,11 +436,8 @@ namespace ai
             StandPullIdlePack const& pack = packs[p];
             if (FormationStationPointClear(px, py, pz, &pack, 1))
                 return false;
-            for (FormationSightMemory::Ray const& ray : sight.rays)
-                if (ray.enemy == pack.id &&
-                    StandPullLeashDistance(ray.fromX, ray.fromY, ray.fromZ, px, py, pz) <= kFormationStationSightSameYd &&
-                    StandPullLeashDistance(ray.toX, ray.toY, ray.toZ, pack.x, pack.y, pack.z) <= kFormationStationSightSameYd)
-                    return ray.seen;
+            if (FormationSightMemory::Ray const* const ray = FormationSightKept(sight, pack, px, py, pz))
+                return ray->seen;
             if (used == kFormationStationMaxRays)
             {
                 spent = true;

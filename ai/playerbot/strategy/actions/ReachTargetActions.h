@@ -67,11 +67,12 @@ namespace ai
     bool StandPullHealerPassesWaitFor(PlayerbotAI* ai, Player* bot);
     // #1265: the idle enemies round a member of a server-led dungeon run, for its formation slot (none anywhere else).
     struct StandPullIdlePack;
-    void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
     // BuffWalkPolicy.h: whether, in a dungeon run, the walk of a buff to `target` is not taken. Defined in ReachTargetActions.cpp.
     bool BuffWalkRefused(PlayerbotAI* ai, Player* bot, Unit* target);
     // Whether `unit` is passed over in a buff's pick: its walk was refused within kBuffWalkPassOverMs.
     bool BuffTargetPassedOver(PlayerbotAI* ai, Unit* unit);
+    void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, Unit* leader, std::vector<StandPullIdlePack>& out);
+    bool FormationPlayerStandDue(PlayerbotAI* ai, Player* bot, Unit* leader);
     struct FormationStationSpot;
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
     void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
