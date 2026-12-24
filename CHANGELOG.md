@@ -155,7 +155,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Affliction warlock bots put Curse of the Elements on bosses for the party's casters
 - Fire mage bots with Missile Barrage use the free Arcane Missiles when the proc comes up.
 - Run: a stand pull that cannot see a standing unit steps off the stand or pauses with `TortoiseBots.Run.StandPullShotLosAhead` on too, as with the key off (#1265)
-- Cat druid bots now use Ferocious Bite at five points while Rip still has four seconds and energy is 60 or more.
+- Cat druid bots keep Rip ahead of Ferocious Bite at five points; the timed bite only fires when Rip is absent (a bleed-immune target), since a 12-second Rip leaves no window to build five points with four seconds left.
 - Run leader: a body stand pull no longer sends the tank to the step-off point for a patroller that is already dead: once its death is proven the lap and its walk are dropped and the row goes on with its living units (#1265)
 - Run: with `TortoiseBots.Run.LedgeHold` on, the step out of a ground effect or a mine does not cross a row's ledge line: the bot steps another way or stays; the run trace names a reaction step that moved a bot (`reaction_step`) (#1265)
 - Run: a resting run's host bots with fewer than 8 free bag slots throw out grey junk, cheapest first, with the run start's keep-list, behind `TortoiseBots.Run.JunkAtRests` (default off; #1265)
