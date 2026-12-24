@@ -2,7 +2,7 @@
 id: play-dungeons-stratholme-live
 title: Stratholme Live Guide
 category: play
-summary: The Stratholme live-side route for the run leader on map 329, with its level-60 party, three legs, 274 steps, 62 pulls, four boss steps (Timmy the Cruel, Archivist Galford, Balnazzar, Cannon Master Willey), the run keys, the route in plain words, the known stops and their fixes, the full-run proof and the rows changed since.
+summary: The Stratholme live-side route for the run leader on map 329, with its level-60 party, three legs, 254 steps, 56 pulls, four boss steps (Timmy the Cruel, Archivist Galford, Balnazzar, Cannon Master Willey), the run keys, the route in plain words, the known stops and their fixes, the full-run proof and the rows changed since.
 tags: [guide, dungeon, stratholme-live, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -20,8 +20,8 @@ proof: full run
 proof_date: 2026-12-21
 proof_note: "269/269, every boss dead, 0 wipes, 0 pauses, 0 fixes, 0 helps, one member death; rows changed since have no full run"
 reference_bosses: "Timmy the Cruel (10808), Archivist Galford (10811), Balnazzar (10813), Cannon Master Willey (10997)"
-players_blurb: "The route, three legs, 62 pulls and four boss steps at level 60, the run keys, the known stops and their fixes."
-guide_blurb: "the three legs, 62 pulls and four boss steps, level 60"
+players_blurb: "The route, three legs, 56 pulls and four boss steps at level 60, the run keys, the known stops and their fixes."
+guide_blurb: "the three legs, 56 pulls and four boss steps, level 60"
 ---
 
 # Stratholme Live Guide
@@ -33,7 +33,7 @@ full run 7 reached the plan's end (269 of 269 steps) with all four boss steps de
 
 - **Recommended level:** 60 (the level of the live run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander.
-- **Plan:** `stratholme_live` (3 legs, 274 steps: 62 pull steps, 4 boss steps; 223 unit rows).
+- **Plan:** `stratholme_live` (3 legs, 254 steps: 56 pull steps, 4 boss steps; 212 unit rows).
 
 ## Before you start
 
