@@ -1360,6 +1360,7 @@ constexpr float kHoldBehindYd = 6.0f;             // the ranged row this far beh
 constexpr float kHoldSpreadYd = 3.0f;             // ... its bots this far apart across the line ...
 constexpr float kHoldGatherYd = 10.0f;            // ... and none farther than this from the spot (nor out of the radius)
 constexpr float kHoldMobSideYd = 5.0f;            // the event's mobs' middle this far off the spot gives "away"
+constexpr float kHoldStandFloorBandYd = 3.0f;     // a stand's own floor this near the spot's height, else the spot's height
                                                   // (the four Stone Keepers ring the spot: 3.4 yd, no side)
 // Guarding the party from a stand point (GuardTarget): the run leader holds the
 // tank on "stay" at its pullback or walk-back point, where it does not go after
@@ -46727,7 +46728,9 @@ inline std::vector<HoldStand> HoldStands(const Run& r, const Facts& f, const Pla
                 dx *= reach / len;
                 dy *= reach / len;
             }
-            stands.push_back(HoldStand{names[i], s.x + dx, s.y + dy, s.z});
+            // Its own floor, not the spot's height (a row on a ramp stands under it at s.z); none near: the spot's.
+            float const h = f.pointFloorZ ? f.pointFloorZ(s.x + dx, s.y + dy, s.z) : s.z;
+            stands.push_back(HoldStand{names[i], s.x + dx, s.y + dy, std::fabs(h - s.z) <= kHoldStandFloorBandYd ? h : s.z});
         }
         return stands;
     };

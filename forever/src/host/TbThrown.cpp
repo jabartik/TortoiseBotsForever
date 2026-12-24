@@ -10,6 +10,8 @@
 #include "GridDefines.h"
 #include "Log.h"
 #include "Chat.h"
+#include "Config.h"
+#include "Group.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "MovementGenerator.h"
@@ -20,6 +22,7 @@
 #include "Timer.h"
 #include "runtime/policy/movement/TeleportLandingPolicy.h"
 #include "Unit.h"
+#include "WorldSession.h"
 
 #include <algorithm>
 #include <cmath>
@@ -72,6 +75,10 @@ struct Record
     float splineX = 0.0f;
     float splineY = 0.0f;
     float splineZ = 0.0f;
+    // The net under a thrown bot: whether the latest airborne sample was a throw (not the bot's own jump or charge, not a
+    // fall), and the height it was thrown from.
+    bool thrownBack = false;
+    float launchZ = 0.0f;
 };
 
 // How long a queued fall may take to start flying before the bot is put on the floor instead (ms): a few world ticks.
@@ -272,6 +279,76 @@ void CompleteSnap(Player* bot, Record& record, uint32 nowMs)
     TC_LOG_INFO("tortoisebots", "thrown: {} landed at z {:.1f} after the snap ({} fall damage)", bot->GetName(), bot->GetPositionZ(), record.falldmg);
 }
 
+// Another member of the bot's party is in this very instance.
+bool PartyOnMap(Player* bot)
+{
+    Group* const group = bot->GetGroup();
+    if (!group)
+        return false;
+    for (GroupReference const& reference : group->GetMembers())
+    {
+        Player* const member = reference.GetSource();
+        if (member && member != bot && member->FindMap() == bot->FindMap())
+            return true;
+    }
+    return false;
+}
+
+// The net under a thrown bot (TbThrownPure.h says why it cannot help a run past an obstacle): (x, y, z) is where its feet are
+// judged. True when it was put on the floor there: same x and y, the throw is lost and nothing is charged.
+bool PutBackOnFloor(Player* bot, Record& record, float x, float y, float z, float capZ)
+{
+    Map* const map = bot->FindMap();
+    if (!map)
+        return false;
+    kb::Net net;
+    net.on = sConfigMgr->GetBoolDefault("TortoiseBots.Run.ThrownFloorNet", true, true);
+    net.thrown = record.thrownBack;
+    net.botSession = bot->GetSession() && bot->GetSession()->IsBot();
+    net.instanceMap = map->IsDungeon();
+    net.withParty = PartyOnMap(bot);
+    net.alive = bot->IsAlive();
+    net.inWater = InWaterAt(bot);
+    net.onTransport = bot->GetTransport() != nullptr;
+    net.onTaxi = bot->IsInFlight();
+    // Ground counts game objects too (a lift's deck under the feet); the floor it is put on is static only, never a lift's.
+    auto const groundUnder = [bot, x, y, z]
+    {
+        // Searched from a little above the feet: a floor the bot stands on exactly is not missed.
+        float const under = bot->GetMapHeight(x, y, z + kb::kUnderFloorMinYd - Z_OFFSET_FIND_HEIGHT, true, kb::kReleaseGroundYd);
+        return kb::GroundUnderFeet(under > INVALID_HEIGHT, under, z);
+    };
+    auto const floorFrom = [bot, map, x, y](float probeZ, float& out)
+    {
+        out = map->GetStaticHeight(bot->GetPhaseShift(), x, y, probeZ, true, 10.0f);
+        return out > INVALID_HEIGHT;
+    };
+    auto const meshAt = [bot, map, x, y](float floor)
+    {
+        if (map->GetLiquidStatus(bot->GetPhaseShift(), x, y, floor, {}) & (LIQUID_MAP_IN_WATER | LIQUID_MAP_UNDER_WATER))
+            return false;
+        float polyZ = 0.0f;
+        float polyDxy = 0.0f;
+        return engine::NavPolyAt(bot, x, y, floor, kb::kSupportRangeYd, kb::kSupportDepthYd, polyZ, polyDxy) &&
+            polyDxy <= kb::kSupportRangeYd;
+    };
+    float floorZ = 0.0f;
+    if (!kb::FloorToPutBack(net, z, capZ, groundUnder, floorFrom, meshAt, floorZ))
+        return false;
+    bot->GetMotionMaster()->Clear();
+    if (!bot->TeleportTo(bot->GetMapId(), x, y, floorZ + bot->GetHoverOffset(), bot->GetOrientation(),
+            TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET))
+        return false;
+    bot->SetFallInformation(0, floorZ);
+    record.flight = kb::State();
+    record.groundFall = false;
+    record.groundPending = false;
+    record.thrownBack = false;
+    TC_LOG_INFO("tortoisebots", "thrown: {} was under the floor at {:.1f} {:.1f} z {:.1f}: put back on it at z {:.1f}", bot->GetName(),
+        x, y, z, floorZ);
+    return true;
+}
+
 Player* BotByName(ChatHandler* handler, std::string const& name)
 {
     ObjectGuid const guid = sCharacterCache ? sCharacterCache->GetCharacterGuidByName(name) : ObjectGuid::Empty;
@@ -311,6 +388,9 @@ void Update(Player* bot, engine::Brain* brain)
     // second knockback that replaced it.
     bool const fallSpline = !sample.splineDone && bot->movespline->isFalling();
     bool const flyingNow = sample.effectMotion && !sample.splineDone;
+    // A knockback or a pull: not the bot's own jump or charge, not a fall, not a path round a circle.
+    if (flyingNow)
+        record.thrownBack = !fallSpline && !bot->movespline->isCyclic() && !bot->HasUnitState(UNIT_STATE_JUMPING | UNIT_STATE_CHARGING);
 
     // Where the bot's spline was last seen running. A teleport finalises it with its elapsed time untouched, so a spline that reads
     // expired at another spot says nothing about the ground there; the release below only trusts "it ran out" while the bot is still
@@ -397,6 +477,18 @@ void Update(Player* bot, engine::Brain* brain)
                 if (interrupted)
                     record.flight.apexZ = std::max(record.flight.apexZ, interruptedApex);
                 ++record.thrown;
+                if (!interrupted)
+                    record.launchZ = sample.z;   // any flight's start; a throw's is read from its spline below
+                if (!interrupted && record.thrownBack)
+                {
+                    // The launch point comes from the spline: this visit may be late in the flight. A throw aimed far below a
+                    // bot that stands under a floor is stopped here, before it drops it.
+                    G3D::Vector3 const from = bot->movespline->_Spline().getPoint(bot->movespline->_Spline().first());
+                    record.launchZ = from.z;
+                    if (kb::ThrownThrough(from.z, bot->movespline->FinalDestination().z) &&
+                        PutBackOnFloor(bot, record, from.x, from.y, from.z, from.z + kb::kUnderFloorMaxUpYd))
+                        break;
+                }
             }
             if (brain)
                 engine::NoteThrown(brain, step.jumpUntilMs, true);
@@ -423,6 +515,10 @@ void Update(Player* bot, engine::Brain* brain)
             bool const interrupted = record.groundFall && step.chargesFall && !kb::FallArrived(step.landZ, record.groundFloorZ);
             bool const retry = interrupted && record.groundRetries < 1;
             bool const snap = interrupted && !retry;
+            // A throw that ended under a floor with nothing below is put on it instead of falling on.
+            if (step.chargesFall && !record.groundFall && PutBackOnFloor(bot, record, bot->GetPositionX(), bot->GetPositionY(),
+                    step.landZ, record.launchZ + kb::kUnderFloorAboveThrowYd))
+                break;
             kb::GroundStep const ground = DecideNow(bot, step.chargesFall, interrupted ? false : record.groundFall);
             if (ground.why == kb::Ground::Drop && snap)
             {

@@ -2497,6 +2497,23 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
         if (!pickIdleRing())
             return false;
     }
+    // The walk's end gets its own floor: the reference's height beside the reference lies under a ramp or over a step, and the
+    // core walks to it as asked (a knockback from under the floor then drops the bot to whatever lies below). A swimmer keeps
+    // the height. No floor near: no walk, counted as no headway, so the direct walk and the backoff apply.
+    auto ownFloor = [&](float probeZ, float& z)
+    {
+        WorldPosition const point(bot->GetMapId(), wx, wy, probeZ);
+        if (!bot->GetMap() || !point.isValid() || !point.isMmapLoaded(bot->GetInstanceId()))
+            return false;
+        z = GetHeightCompat(bot->GetMap(), wx, wy, probeZ);
+        return z > INVALID_HEIGHT;
+    };
+    if (!bot->IsInWater() && !ai::FightTetherWalkFloor(tether, m, wx, wy, wz, ownFloor))
+    {
+        sLog.outString("TortoiseBots: the fight tether does not walk %s: no floor at %.1f %.1f near %.1f", bot->GetName().c_str(),
+            wx, wy, wz);
+        return false;
+    }
     // #1088 r3: a walk into a creature keep-out ring is never made (the host's PartyWalkAllowed refuses it too, the single check
     // point of both leash walks). The veto comes after the headway and the throttle on purpose: a blocked point is a walk that makes
     // no headway, so the existing direct walk (the reference's own spot, tried after kFightTetherDirectAfterWalks) and the backoff

@@ -187,7 +187,7 @@ namespace ai
     }
 
     // The walk back: true with the point (wx, wy, wz) on the way from the member to its reference (FightTetherReference),
-    // kFightTetherEdgeMarginYd inside the bound; its height is the reference's (a point between two floors is no ground).
+    // kFightTetherEdgeMarginYd inside the bound; its height is the reference's until FightTetherWalkFloor puts it on its own floor.
     // `direct`: the point is on the way to the reference itself (a walk back that made no headway: a wall or another floor between),
     // and so is one for a healer out of sight only: it ends kFightTetherStopShortYd short of the reference, not on the tank's feet (a
     // member already that close gets no walk). A cast under way is left to finish unless the member is more than
@@ -225,6 +225,37 @@ namespace ai
         wy = ry + (m.y - ry) * k;
         wz = rz;
         return true;
+    }
+
+    // The walk back's height until the glue reads the floor is the reference's, and a point beside somebody at that somebody's
+    // height can lie under the member's own ramp: Stratholme step 36 walked the priest to 132.4 where the floor is 133.6, and
+    // the next knockback threw her from under it to the terrain at 79.2.
+    constexpr float kWalkFloorLineBandYd = 3.0f;   // a floor this near the height on the straight line reference -> member
+    constexpr float kWalkFloorRefBandYd = 2.0f;    // ... else this near the reference's height
+    constexpr float kWalkFloorOwnBandYd = 6.0f;    // ... else this near the member's own
+
+    // Puts the walk's end (wx, wy, wz) on the floor at its own x, y. `floorAt(probeZ, z)` answers the map's floor there looked
+    // for from just above probeZ. False: no floor in any band (wz unchanged): the walk is not made.
+    template <class FloorAt>
+    inline bool FightTetherWalkFloor(FightTether const& t, FightTetherMember const& m, float wx, float wy, float& wz, FloorAt&& floorAt)
+    {
+        float rx, ry, rz;
+        FightTetherReference(t, m, rx, ry, rz);
+        float const fromRef = FightTetherDist(wx, wy, 0.0f, rx, ry, 0.0f);
+        float const fromMember = FightTetherDist(wx, wy, 0.0f, m.x, m.y, 0.0f);
+        float const line = fromRef + fromMember > 0.01f ? rz + (m.z - rz) * fromRef / (fromRef + fromMember) : rz;
+        float const probe[] = { line, rz, m.z };
+        float const band[] = { kWalkFloorLineBandYd, kWalkFloorRefBandYd, kWalkFloorOwnBandYd };
+        for (int i = 0; i < 3; ++i)
+        {
+            float z = 0.0f;
+            if (floorAt(probe[i], z) && std::fabs(z - probe[i]) <= band[i])
+            {
+                wz = z;
+                return true;
+            }
+        }
+        return false;
     }
 
     // Whether a spot is inside the bound (a kite or flee landing): from the anchor; a healer with a living tank, within its heal range of it.

@@ -121637,6 +121637,40 @@ static void TestShippedTuningScenarios()
     SetTuning(BeforeOnePointOh());
 }
 
+// A hold's ranged row stands behind the spot on its own floor, not at the spot's height (Stratholme: a walk end at another's
+// height lies under the ramp and a knockback then throws through it).
+static void TestHoldStandsTakeTheirOwnFloor()
+{
+    Run r;
+    Facts f;
+    for (char const* name : {"Ana", "Bo"})
+    {
+        MemberFact m;
+        m.name = name;
+        m.ranged = true;
+        f.members.push_back(m);
+    }
+    PlanStep s;
+    s.x = 100.0f;
+    s.y = 50.0f;
+    s.z = 132.4f;
+    UnitFact u;
+    u.hostile = true;
+    u.x = 108.0f;
+    u.y = 50.0f;
+    u.z = 132.4f;
+    f.units.push_back(u);
+    f.pointFloorZ = [](float x, float, float) { return 132.4f + (100.0f - x) * 0.2f; }; // the ramp rises behind the spot
+    std::vector<HoldStand> const stands = HoldStands(r, f, s);
+    CHECK(stands.size() == 2);
+    for (HoldStand const& st : stands)
+        CHECK(std::fabs(st.z - 133.6f) <= 0.05f);
+    // No floor near the spot's height: the spot's height, as before.
+    f.pointFloorZ = [](float, float, float) { return 79.2f; };
+    for (HoldStand const& st : HoldStands(r, f, s))
+        CHECK(st.z == 132.4f);
+}
+
 int main()
 {
     SetTuning(BeforeOnePointOh());
@@ -124201,6 +124235,7 @@ int main()
     TestKillOrderTickKeepsTheSelfKeyedAddThroughAGap();
     TestKillOrderKeepsOneReaverForTheSheep();
     TestKillOrderSheepInTheFight();
+    TestHoldStandsTakeTheirOwnFloor();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

@@ -898,6 +898,44 @@ int main()
         CHECK(thirty.limitYd == 30.0f);
     }
 
+    // Stratholme (329) step 36: the priest at 134.1 was walked to 3514.3,-3379.0 at the tank's 132.4; the ramp there is 133.6 and
+    // below it only the terrain at 79.2. The walk's end takes its own floor. Two parties: 1 tank and 1 healer, then 4 and 10.
+    {
+        auto ramp = [](float x) { return 133.6f - (x - 3514.3f) * (1.2f / 10.2f); };
+        for (int healers : {1, 10})
+            for (int h = 0; h < healers; ++h)
+            {
+                FightTether t;
+                t.on = true;
+                FightTetherAnchor(t, false, 0, 0, 0, true, 3519.25f, -3379.71f, 132.4f);
+                FightTetherMember priest = At(FightTetherRole::Healer, 3510.8f, -3378.5f, 134.1f);
+                priest.seesTank = false;
+                float wx = 0, wy = 0, wz = 0;
+                CHECK(FightTetherWalkBack(t, priest, wx, wy, wz));
+                CHECK(std::fabs(wx - 3514.3f) < 0.2f && std::fabs(wy + 3379.0f) < 0.1f);
+                // GetHeightCompat: the highest floor under probeZ + 2.
+                auto floorAt = [&](float probeZ, float& z) { z = ramp(wx) <= probeZ + 2.0f ? ramp(wx) : 79.2f; return true; };
+                bool const found = FightTetherWalkFloor(t, priest, wx, wy, wz, floorAt);
+                if (std::fabs(wz - 133.6f) > 0.1f)
+                    std::cerr << "walk end z " << wz << ", floor 133.6\n";
+                CHECK(found && std::fabs(wz - 133.6f) <= 0.1f);
+            }
+    }
+
+    // No floor in any band (the terrain 54 yd down only): no walk, the height is left alone.
+    {
+        FightTether t = TankTether();
+        FightTetherMember m = At(FightTetherRole::Ranged, 40.0f);
+        float wz = 0.0f;
+        CHECK(!FightTetherWalkFloor(t, m, 27.0f, 0.0f, wz, [](float, float& z) { z = -54.0f; return true; }));
+        CHECK(!FightTetherWalkFloor(t, m, 27.0f, 0.0f, wz, [](float, float&) { return false; }));
+        CHECK(wz == 0.0f);
+        // A slope: tank at 0, member at 10 yd up, the point's floor between them is found from the line.
+        m.z = 10.0f;
+        CHECK(FightTetherWalkFloor(t, m, 20.0f, 0.0f, wz, [](float probe, float& z) { z = 5.0f <= probe + 2.0f ? 5.0f : -54.0f; return true; }));
+        CHECK(wz == 5.0f);
+    }
+
     std::cout << "All fight tether tests passed.\n";
     return 0;
 }
