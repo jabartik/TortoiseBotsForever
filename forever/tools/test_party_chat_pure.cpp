@@ -61,13 +61,13 @@ static void GroupGate()
     CHECK(pure::LineAllowed(raid, pure::LineKind::HealerOutOfMana));
     CHECK(pure::LineAllowed(raid, pure::LineKind::HealerReady));
     CHECK(!pure::LineAllowed(raid, pure::LineKind::OtherManaDrink));
-    CHECK(!pure::LineAllowed(raid, pure::LineKind::DeathWillRaise));
+    CHECK(!pure::LineAllowed(raid, pure::LineKind::DeathDown));
     CHECK(!pure::LineAllowed(raid, pure::LineKind::DeathNobody));
     CHECK(!pure::LineAllowed(raid, pure::LineKind::LootQuestItem));
 
     pure::GroupFacts raid5 = Raid40();
     raid5.members = 5;
-    CHECK(pure::LineAllowed(raid5, pure::LineKind::DeathWillRaise));
+    CHECK(pure::LineAllowed(raid5, pure::LineKind::DeathDown));
 
     // 5 members with 1 tank and 1 healer, and 40 with 4 tanks and 10 healers: the healer line is the raid survivor.
     pure::GroupFacts five = Party();
@@ -229,7 +229,7 @@ static void DeathRule()
 
     std::vector<pure::DeathMember> members = { victim, dpsBot, healerBot };
     pure::DeathDecision d = pure::DecideDeath(g, members, 1);
-    CHECK(d.verdict == pure::DeathVerdict::RaiseLine);
+    CHECK(d.verdict == pure::DeathVerdict::DownLine);
     CHECK(d.speaker == 3);
 
     // A raiser on another map or a dead raiser does not count.
@@ -294,13 +294,51 @@ static void LootRule()
 
     facts.group = Raid40();
     CHECK(pure::DecideQuestLoot(facts, false) == pure::LootVerdict::TakeSilently);
+
+    // H1, H3 and M3: an explicit order, a free-for-all copy or a won roll always takes.
+    facts.group = Party();
+    facts.explicitOrder = true;
+    CHECK(pure::DecideQuestLoot(facts, true) == pure::LootVerdict::TakeSilently);
+    facts.explicitOrder = false;
+    facts.personalCopy = true;
+    CHECK(pure::DecideQuestLoot(facts, true) == pure::LootVerdict::TakeSilently);
+    facts.personalCopy = false;
+    facts.wonItem = true;
+    CHECK(pure::DecideQuestLoot(facts, true) == pure::LootVerdict::TakeSilently);
+    facts.wonItem = false;
+
+    // A left item is taken after its 60 s leave window, even while the player could still take it.
+    facts.leftForPlayerExpired = true;
+    CHECK(pure::DecideQuestLoot(facts, true) == pure::LootVerdict::TakeAndTell);
+    facts.leftForPlayerExpired = false;
 }
 
 static void HandoutRule()
 {
     CHECK(pure::HandoutLineDue(-1, 0));
-    CHECK(!pure::HandoutLineDue(1000, 1000 + pure::kHandoutRepeatMs - 1));
-    CHECK(pure::HandoutLineDue(1000, 1000 + pure::kHandoutRepeatMs));
+    CHECK(!pure::HandoutLineDue(1000, 1000 + pure::kHandoutRepeatSec - 1));
+    CHECK(pure::HandoutLineDue(1000, 1000 + pure::kHandoutRepeatSec));
+    CHECK(!pure::RepeatLineDue(1000, 1059, 60));
+    CHECK(pure::RepeatLineDue(1000, 1060, 60));
+
+    CHECK(pure::LootLineDue(-1, 0));
+    CHECK(!pure::LootLineDue(1000, 1000 + pure::kLootLineRepeatSec - 1));
+    CHECK(pure::LootLineDue(1000, 1000 + pure::kLootLineRepeatSec));
+
+    CHECK(pure::LeftForPlayerActive(1000, 1059));
+    CHECK(!pure::LeftForPlayerActive(1000, 1060));
+    CHECK(!pure::LeftForPlayerDue(1000, 1059));
+    CHECK(pure::LeftForPlayerDue(1000, 1060));
+}
+
+static void RaiseClassRule()
+{
+    CHECK(pure::RaiseSpellForClass(pure::kClassPriest) == std::string("resurrection"));
+    CHECK(pure::RaiseSpellForClass(pure::kClassPaladin) == std::string("redemption"));
+    CHECK(pure::RaiseSpellForClass(pure::kClassShaman) == std::string("ancestral spirit"));
+    CHECK(pure::RaiseSpellForClass(pure::kClassDruid) == std::string("revive"));
+    CHECK(pure::RaiseSpellForClass(1) == nullptr); // warrior
+    CHECK(pure::RaiseSpellForClass(0) == nullptr);
 }
 
 int main()
@@ -313,6 +351,7 @@ int main()
     DeathRule();
     LootRule();
     HandoutRule();
+    RaiseClassRule();
 
     if (g_fail)
     {

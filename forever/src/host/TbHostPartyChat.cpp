@@ -2,17 +2,22 @@
 // sends one party-chat packet to the real players of the party.
 //
 // The rules that need the engine (healer and mana-user drink starts, the ready line, the raiser test) are checked on
-// the world tick. The loot line is asked by the loot action through SayPartyLine. No member list is read on a map
-// thread: there is no map-thread hook here.
+// the world tick; the loot action asks SayPartyLine and Text for the loot/take lines. The tick's maps (s_bots/s_groups)
+// are touched only by the tick; the actions reach the stateless helpers and the text table.
 #include "host/TbHostPartyChat.h"
 #include "host/TbPartyChatPure.h"
 #include "host/TbH3.h"
+#include "host/TbBackpackSlots.h"
+#include "host/TbSpellHelpers.h"
 #include "host/text/TbBotTexts.h"
 #include "host/text/TbBotTextsPure.h"
 
+#include "Bag.h"
 #include "ChatPackets.h"
 #include "Config.h"
 #include "Group.h"
+#include "Item.h"
+#include "ItemTemplate.h"
 #include "Log.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
@@ -22,6 +27,8 @@
 #include "SharedDefines.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
+#include "SpellMgr.h"
+#include "StringConvert.h"
 #include "World.h"
 #include "WorldSession.h"
 
@@ -80,6 +87,93 @@ bool IsBotPlayer(Player* player)
 {
     WorldSession* session = player ? player->GetSession() : nullptr;
     return session != nullptr && session->IsBot();
+}
+
+static_assert(pure::kClassPaladin == CLASS_PALADIN && pure::kClassPriest == CLASS_PRIEST &&
+    pure::kClassShaman == CLASS_SHAMAN && pure::kClassDruid == CLASS_DRUID,
+    "RaiseSpellForClass class ids drifted from the core");
+
+bool HasResurrectEffect(SpellInfo const* spell)
+{
+    if (!spell)
+        return false;
+    for (SpellEffectInfo const& effect : spell->GetEffects())
+        if (effect.Effect == SPELL_EFFECT_RESURRECT || effect.Effect == SPELL_EFFECT_RESURRECT_NEW ||
+            effect.Effect == SPELL_EFFECT_RESURRECT_WITH_AURA)
+            return true;
+    return false;
+}
+
+bool ItemCastsResurrection(ItemTemplate const* proto)
+{
+    if (!proto)
+        return false;
+    for (ItemEffectEntry const* effect : proto->Effects)
+    {
+        if (!effect || effect->SpellID <= 0)
+            continue;
+        if (effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE && effect->TriggerType != ITEM_SPELLTRIGGER_ON_NO_DELAY_USE)
+            continue;
+        if (HasResurrectEffect(sSpellMgr->GetSpellInfo(uint32(effect->SpellID), DIFFICULTY_NONE)))
+            return true;
+    }
+    return false;
+}
+
+bool CarriesResurrectItem(Player* member)
+{
+    if (!member)
+        return false;
+    for (std::uint8_t slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        if (Item* item = member->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            if (ItemCastsResurrection(item->GetTemplate()))
+                return true;
+    for (std::uint8_t slot = INVENTORY_SLOT_ITEM_START; slot < TortoiseBots::BackpackSlotEnd(member); ++slot)
+        if (Item* item = member->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            if (ItemCastsResurrection(item->GetTemplate()))
+                return true;
+    for (std::uint8_t bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+    {
+        Bag* bag = member->GetBagByPos(bagSlot);
+        if (!bag)
+            continue;
+        for (std::uint32_t slot = 0; slot < bag->GetBagSize(); ++slot)
+            if (Item* item = bag->GetItemByPos(static_cast<std::uint8_t>(slot)))
+                if (ItemCastsResurrection(item->GetTemplate()))
+                    return true;
+    }
+    return false;
+}
+
+bool RealPlayerKnowsRaiseSpell(Player* member)
+{
+    char const* const wanted = pure::RaiseSpellForClass(member ? member->GetClass() : 0);
+    if (!wanted)
+        return false;
+    for (auto const& [spellId, known] : member->GetSpellMap())
+    {
+        if (known.state == PLAYERSPELL_REMOVED || known.disabled)
+            continue;
+        SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        if (!spell)
+            continue;
+        char const* const name = TbSpellHelpers::SpellName(spell);
+        if (name && StringEqualI(name, wanted))
+            return true;
+    }
+    return false;
+}
+
+// The raiser test of the party chat line: a bot asks its own spell book (h3::MemberKnowsOocResurrection, the
+// release hold's test); a real player is asked by class and spell book here instead, because the legacy shared
+// function counts every real player of any class as a raiser. An item that casts a resurrection (jumper cables)
+// also counts for either.
+bool MemberCanRaiseForChat(Player* member)
+{
+    if (!member || !member->IsAlive() || member->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION))
+        return false;
+    bool const knowsSpell = IsBotPlayer(member) ? h3::MemberKnowsOocResurrection(member) : RealPlayerKnowsRaiseSpell(member);
+    return knowsSpell || CarriesResurrectItem(member);
 }
 
 std::uint8_t ManaPct(Player* player)
@@ -235,24 +329,11 @@ void ProcessGroup(Group* group, pure::GroupFacts const& groupFacts, std::int64_t
         state.wasDrinking = facts.drinkingNow;
     }
 
-    // Rule 3: a party member died. The raiser test is the engine's own (MemberKnowsOocResurrection).
-    std::vector<pure::DeathMember> deathFacts;
-    deathFacts.reserve(members.size());
-    for (Player* member : members)
-    {
-        pure::DeathMember fact;
-        fact.guid = member->GetGUID().GetCounter();
-        fact.bot = IsBotPlayer(member);
-        fact.alive = member->IsAlive();
-        fact.sameMap = true;
-        fact.canRaise = h3::MemberKnowsOocResurrection(member);
-        fact.healer = PlayerbotAI::IsHeal(member, true);
-        deathFacts.push_back(fact);
-    }
-    // Same-map is relative to each victim; recompute inside the loop below.
+    // Rule 3: a party member died. The raiser test needs the engine's spell book, class and bags, so it is only
+    // evaluated when one of the members has just died.
     std::unordered_set<std::uint64_t> present;
-    for (Player* member : members)
-        present.insert(member->GetGUID().GetCounter());
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        present.insert(slot.guid.GetCounter());
     for (auto it = groupState.deaths.dead.begin(); it != groupState.deaths.dead.end();)
     {
         if (!present.count(*it))
@@ -260,33 +341,57 @@ void ProcessGroup(Group* group, pure::GroupFacts const& groupFacts, std::int64_t
         else
             ++it;
     }
+    std::vector<std::uint64_t> newDeaths;
     for (Player* victim : members)
     {
         std::uint64_t const victimGuid = victim->GetGUID().GetCounter();
-        if (!groupState.deaths.NewDeath(victimGuid, victim->IsAlive()))
-            continue;
-        for (pure::DeathMember& fact : deathFacts)
+        if (groupState.deaths.NewDeath(victimGuid, victim->IsAlive()))
+            newDeaths.push_back(victimGuid);
+    }
+    if (!newDeaths.empty())
+    {
+        std::vector<pure::DeathMember> deathFacts;
+        deathFacts.reserve(members.size());
+        for (Player* member : members)
         {
-            auto const memberIt = byCounter.find(fact.guid);
-            Player* member = memberIt == byCounter.end() ? nullptr : memberIt->second;
-            fact.sameMap = member && member->GetMapId() == victim->GetMapId() &&
-                member->GetInstanceId() == victim->GetInstanceId();
+            pure::DeathMember fact;
+            fact.guid = member->GetGUID().GetCounter();
+            fact.bot = IsBotPlayer(member);
+            fact.alive = member->IsAlive();
+            fact.sameMap = true;
+            fact.canRaise = MemberCanRaiseForChat(member);
+            fact.healer = PlayerbotAI::IsHeal(member, true);
+            deathFacts.push_back(fact);
         }
-        pure::DeathDecision const decision = pure::DecideDeath(groupFacts, deathFacts, victimGuid);
-        if (decision.verdict == pure::DeathVerdict::None)
-            continue;
-        auto const speakerIt = byCounter.find(decision.speaker);
-        Player* speaker = speakerIt == byCounter.end() ? nullptr : speakerIt->second;
-        if (!speaker)
-            continue;
-        std::map<std::string, std::string> args;
-        args["%name"] = victim->GetName();
-        if (decision.verdict == pure::DeathVerdict::RaiseLine)
-            SayPartyLine(speaker, pure::LineKind::DeathWillRaise, "party_chat_death_raise",
-                "%name is down, I will raise them after the fight.", args);
-        else
-            SayPartyLine(speaker, pure::LineKind::DeathNobody, "party_chat_death_nobody",
-                "%name is down and nobody here can raise them.", args);
+        // Same-map is relative to each victim; recompute inside the loop below.
+        for (std::uint64_t const victimGuid : newDeaths)
+        {
+            auto const victimIt = byCounter.find(victimGuid);
+            Player* victim = victimIt == byCounter.end() ? nullptr : victimIt->second;
+            if (!victim)
+                continue;
+            for (pure::DeathMember& fact : deathFacts)
+            {
+                auto const memberIt = byCounter.find(fact.guid);
+                Player* member = memberIt == byCounter.end() ? nullptr : memberIt->second;
+                fact.sameMap = member && member->GetMapId() == victim->GetMapId() &&
+                    member->GetInstanceId() == victim->GetInstanceId();
+            }
+            pure::DeathDecision const decision = pure::DecideDeath(groupFacts, deathFacts, victimGuid);
+            if (decision.verdict == pure::DeathVerdict::None)
+                continue;
+            auto const speakerIt = byCounter.find(decision.speaker);
+            Player* speaker = speakerIt == byCounter.end() ? nullptr : speakerIt->second;
+            if (!speaker)
+                continue;
+            std::map<std::string, std::string> args;
+            args["%name"] = victim->GetName();
+            if (decision.verdict == pure::DeathVerdict::DownLine)
+                SayPartyLine(speaker, pure::LineKind::DeathDown, "party_chat_death_down", "%name is down.", args);
+            else
+                SayPartyLine(speaker, pure::LineKind::DeathNobody, "party_chat_death_nobody",
+                    "%name is down and nobody here can raise them.", args);
+        }
     }
 
     // Rule 2: the last drinking healer who had spoken is over 80%: Ready.
@@ -389,11 +494,6 @@ void AddScripts()
     new PartyChatWorldScript();
 }
 
-bool Enabled()
-{
-    return s_enabled;
-}
-
 pure::GroupFacts GroupFactsOf(Group* group)
 {
     pure::GroupFacts facts;
@@ -415,6 +515,8 @@ pure::GroupFacts GroupFactsOf(Group* group)
 
 std::string Text(char const* key, char const* fallback, std::map<std::string, std::string> const& args)
 {
+    if (!s_enabled)
+        return std::string();
     std::string text;
     if (key && *key)
         text = bottexts::GetModule(key, args);

@@ -19,6 +19,7 @@
 #include "../../runtime/GuildOrderStore.h"
 #include "playerbot/GuildOrderSources.h"
 #include "host/TbBackpackSlots.h"
+#include "host/TbPartyChatPure.h"
 
 #include "playerbot/policy/loot/GatherLootPolicy.h"
 
@@ -741,6 +742,15 @@ void LootObjectStack::NoteApproachFailure(ObjectGuid guid)
 
 bool LootObjectStack::IsAbandoned(ObjectGuid guid)
 {
+    auto const leave = playerLeaves.find(guid);
+    if (leave != playerLeaves.end())
+    {
+        time_t const now = time(0);
+        for (auto const& entry : leave->second)
+            if (TortoiseBots::partychat::pure::LeftForPlayerActive(entry.second, now))
+                return true;
+    }
+
     std::map<ObjectGuid, std::pair<uint32, time_t> >::iterator i = approachFailures.find(guid);
     if (i == approachFailures.end())
         return false;
@@ -765,6 +775,53 @@ void LootObjectStack::Abandon(ObjectGuid guid)
     entry.first = MAX_APPROACH_FAILURES;
     entry.second = time(0);
     Remove(guid);
+}
+
+void LootObjectStack::LeftItemForPlayer(ObjectGuid guid, uint32 itemId)
+{
+    if (guid.IsEmpty() || !itemId)
+        return;
+    time_t const now = time(0);
+    for (auto it = playerLeaves.begin(); it != playerLeaves.end();)
+    {
+        for (auto entry = it->second.begin(); entry != it->second.end();)
+        {
+            if (now - entry->second >= 600)
+                entry = it->second.erase(entry);
+            else
+                ++entry;
+        }
+        if (it->second.empty())
+            it = playerLeaves.erase(it);
+        else
+            ++it;
+    }
+    // The first leave starts the clock: a revisit inside the window keeps the same deadline.
+    auto& items = playerLeaves[guid];
+    if (items.find(itemId) == items.end())
+        items[itemId] = now;
+    Remove(guid);
+}
+
+bool LootObjectStack::LeftItemForPlayerDue(ObjectGuid guid, uint32 itemId)
+{
+    auto const bySource = playerLeaves.find(guid);
+    if (bySource == playerLeaves.end())
+        return false;
+    auto const entry = bySource->second.find(itemId);
+    if (entry == bySource->second.end())
+        return false;
+    return TortoiseBots::partychat::pure::LeftForPlayerDue(entry->second, time(0));
+}
+
+void LootObjectStack::ClearLeftItemForPlayer(ObjectGuid guid, uint32 itemId)
+{
+    auto bySource = playerLeaves.find(guid);
+    if (bySource == playerLeaves.end())
+        return;
+    bySource->second.erase(itemId);
+    if (bySource->second.empty())
+        playerLeaves.erase(bySource);
 }
 
 void LootObjectStack::NotePlayerOrder(ObjectGuid guid)
@@ -834,6 +891,7 @@ void LootObjectStack::Remove(ObjectGuid guid)
 
 void LootObjectStack::Clear()
 {
+    playerLeaves.clear();
     availableLoot.clear();
     approachFailures.clear();
     playerOrders.clear();

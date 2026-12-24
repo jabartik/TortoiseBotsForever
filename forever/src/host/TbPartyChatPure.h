@@ -25,7 +25,7 @@ enum class LineKind : std::uint8_t
     HealerOutOfMana,
     HealerReady,
     OtherManaDrink,
-    DeathWillRaise,
+    DeathDown,
     DeathNobody,
     LootQuestItem,
     Count
@@ -34,7 +34,9 @@ enum class LineKind : std::uint8_t
 inline constexpr std::size_t kLineKindCount = static_cast<std::size_t>(LineKind::Count);
 
 inline constexpr std::int64_t kBotCooldownMs = 60000;
-inline constexpr std::int64_t kHandoutRepeatMs = 60000;
+inline constexpr std::int64_t kHandoutRepeatSec = 60;
+inline constexpr std::int64_t kLootLineRepeatSec = 60;
+inline constexpr std::int64_t kLeftForPlayerSec = 60;
 inline constexpr std::uint8_t kHealerDrinkManaPct = 30;
 inline constexpr std::uint8_t kHealerCombatManaPct = 10;
 inline constexpr std::uint8_t kReadyManaPct = 80;
@@ -79,6 +81,32 @@ inline bool CooldownElapsed(std::int64_t lastMs, std::int64_t nowMs)
 inline void Stamp(BotLog& log, LineKind kind, std::int64_t nowMs)
 {
     log.lastMs[static_cast<std::size_t>(kind)] = nowMs;
+}
+
+// One line per bot per 60 s. The times are seconds, the unit of time(0) and of the handout/loot actions.
+inline bool RepeatLineDue(std::int64_t lastSec, std::int64_t nowSec, std::int64_t repeatSec)
+{
+    return lastSec < 0 || nowSec - lastSec >= repeatSec;
+}
+
+inline bool HandoutLineDue(std::int64_t lastSec, std::int64_t nowSec)
+{
+    return RepeatLineDue(lastSec, nowSec, kHandoutRepeatSec);
+}
+
+inline bool LootLineDue(std::int64_t lastSec, std::int64_t nowSec)
+{
+    return RepeatLineDue(lastSec, nowSec, kLootLineRepeatSec);
+}
+
+inline bool LeftForPlayerActive(std::int64_t leftSec, std::int64_t nowSec)
+{
+    return nowSec - leftSec < kLeftForPlayerSec;
+}
+
+inline bool LeftForPlayerDue(std::int64_t leftSec, std::int64_t nowSec)
+{
+    return nowSec - leftSec >= kLeftForPlayerSec;
 }
 
 struct DrinkFacts
@@ -194,7 +222,25 @@ struct DeathMember
     bool healer = false;
 };
 
-enum class DeathVerdict : std::uint8_t { None, RaiseLine, NobodyLine };
+enum class DeathVerdict : std::uint8_t { None, DownLine, NobodyLine };
+
+// Core-free copy of the class ids of the four raising classes (checked against the core in TbHostPartyChat.cpp).
+inline constexpr std::uint8_t kClassPaladin = 2;
+inline constexpr std::uint8_t kClassPriest = 5;
+inline constexpr std::uint8_t kClassShaman = 7;
+inline constexpr std::uint8_t kClassDruid = 11;
+
+inline char const* RaiseSpellForClass(std::uint8_t classId)
+{
+    switch (classId)
+    {
+        case kClassPriest: return "resurrection";
+        case kClassPaladin: return "redemption";
+        case kClassShaman: return "ancestral spirit";
+        case kClassDruid: return "revive";
+        default: return nullptr;
+    }
+}
 
 struct DeathDecision
 {
@@ -230,9 +276,9 @@ inline DeathDecision DecideDeath(GroupFacts const& group, std::vector<DeathMembe
     }
     if (botRaiser != 0)
     {
-        if (!LineAllowed(group, LineKind::DeathWillRaise))
+        if (!LineAllowed(group, LineKind::DeathDown))
             return decision;
-        decision.verdict = DeathVerdict::RaiseLine;
+        decision.verdict = DeathVerdict::DownLine;
         decision.speaker = botRaiser;
         return decision;
     }
@@ -270,20 +316,23 @@ struct LootFacts
 {
     GroupFacts group;
     bool itemStartsOrServesQuestOrKey = false;
+    bool explicitOrder = false;     // a player's or a dungeon run's loot order: always takes it
+    bool wonItem = false;           // this bot won the roll: never left behind
+    bool personalCopy = false;      // free-for-all copy: taking the bot's own takes nothing from the player
+    bool leftForPlayerExpired = false; // already left 60 s for a player: take it now and say so
 };
 
 inline LootVerdict DecideQuestLoot(LootFacts const& facts, bool realPlayerNearCouldTake)
 {
     if (!facts.itemStartsOrServesQuestOrKey || !facts.group.hasRealPlayer)
         return LootVerdict::TakeSilently;
+    if (facts.explicitOrder || facts.wonItem || facts.personalCopy)
+        return LootVerdict::TakeSilently;
     if (!LineAllowed(facts.group, LineKind::LootQuestItem))
         return LootVerdict::TakeSilently;
+    if (facts.leftForPlayerExpired)
+        return LootVerdict::TakeAndTell;
     return realPlayerNearCouldTake ? LootVerdict::LeaveForPlayer : LootVerdict::TakeAndTell;
-}
-
-inline bool HandoutLineDue(std::int64_t lastMs, std::int64_t nowMs)
-{
-    return lastMs < 0 || nowMs - lastMs >= kHandoutRepeatMs;
 }
 
 } // namespace pure

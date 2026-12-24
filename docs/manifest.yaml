@@ -91,7 +91,7 @@ nodes:
   - id: play-party-chat
     path: play/party-chat.md
     category: play
-    summary: What the bots say in party chat when they drink, are ready, see a party member die, or take a quest or key item, and the limits of those lines.
+    summary: What the bots say in party chat when they drink, are ready, see a party member die, or take a quest or key item, and the limits of those lines; the item-leaving loot rule is not a text.
   - id: play-commands
     path: play/commands/README.md
     category: play

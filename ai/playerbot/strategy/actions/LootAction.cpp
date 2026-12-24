@@ -8,6 +8,7 @@
 #include "host/TbLootHelpers.h"
 #include "host/TbHostPartyChat.h"
 #include "host/TbQuestHelpers.h"
+#include "host/TbUnitHelpers.h"
 #include "../../policy/loot/SkinningLootPolicy.h"
 #include "../../policy/loot/LootWindowPolicy.h"
 #include "../../policy/loot/LootHistoryPolicy.h"
@@ -556,13 +557,20 @@ bool IsQuestOrDungeonKeyItem(Player* bot, PlayerbotAI* ai, ItemTemplate const* p
     return false;
 }
 
-bool RealPartyPlayerCanTakeNearby(Player* bot, WorldObject* object, Group* group)
+// Can this real party member take THIS item right now? The core's own loot view answers the loot right and
+// quest/free-for-all/round-robin/roll case for this slot; a free bag slot, same map, distance and line of sight
+// answer whether he can take it now.
+bool RealPartyPlayerCanTakeItem(Player* bot, WorldObject* object, Group* group, Loot* loot, uint8 itemindex,
+    uint32 itemid, uint32 itemcount)
 {
-    if (!bot || !object || !group)
+    if (!bot || !object || !group || !loot)
         return false;
-    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    LootItem const* slot = loot->GetItemInSlot(itemindex);
+    if (!slot || slot->itemid != itemid)
+        return false;
+    for (Group::MemberSlot const& memberSlot : group->GetMemberSlots())
     {
-        Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        Player* member = ObjectAccessor::FindPlayer(memberSlot.guid);
         if (!member || member == bot || !member->IsInWorld() || !member->IsAlive())
             continue;
         WorldSession* session = member->GetSession();
@@ -572,9 +580,14 @@ bool RealPartyPlayerCanTakeNearby(Player* bot, WorldObject* object, Group* group
             continue;
         if (member->GetDistance(object) > TortoiseBots::partychat::pure::kPlayerLootYd)
             continue;
-        if (Creature* creature = object->ToCreature())
-            if (sServerFacade.getDeathState(creature) == CORPSE && !member->isAllowedToLoot(creature))
-                continue;
+        if (!IsWithinLOSInMapCompat(member, object))
+            continue;
+        Optional<LootSlotType> const uiType = slot->GetUiTypeForPlayer(member, *loot);
+        if (!uiType || (*uiType != LOOT_SLOT_TYPE_ALLOW_LOOT && *uiType != LOOT_SLOT_TYPE_OWNER))
+            continue;
+        ItemPosCountVec dest;
+        if (member->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemid, itemcount) != EQUIP_ERR_OK)
+            continue;
         return true;
     }
     return false;
@@ -659,6 +672,8 @@ bool StoreLootAction::Execute(Event& event)
         guid.IsGameObject() ? ai::GetNodeGatherSkill(ai->GetGameObject(guid)) : (uint32)SKILL_NONE);
 
     uint32 itemsTaken = 0;
+    bool leftAnyForPlayer = false;
+    LootObjectStack* const lootStack = AI_VALUE(LootObjectStack*, "available loot");
 
     Group* const lootGroup = bot->GetGroup();
     TortoiseBots::partychat::pure::GroupFacts const lootGroupFacts = TortoiseBots::partychat::GroupFactsOf(lootGroup);
@@ -799,11 +814,20 @@ bool StoreLootAction::Execute(Event& event)
             TortoiseBots::partychat::pure::LootFacts lootFacts;
             lootFacts.group = lootGroupFacts;
             lootFacts.itemStartsOrServesQuestOrKey = true;
-            bool const playerCanTake = RealPartyPlayerCanTakeNearby(bot, lootSource, lootGroup);
+            lootFacts.explicitOrder = commanderOrder;
+            lootFacts.wonItem = isWonItem;
+            lootFacts.personalCopy = slotIsFfa;
+            lootFacts.leftForPlayerExpired = lootStack && lootStack->LeftItemForPlayerDue(guid, itemid);
+            bool const playerCanTake = !lootFacts.explicitOrder && !lootFacts.wonItem && !lootFacts.personalCopy &&
+                !lootFacts.leftForPlayerExpired &&
+                RealPartyPlayerCanTakeItem(bot, lootSource, lootGroup, loot, itemindex, itemid, itemcount);
             TortoiseBots::partychat::pure::LootVerdict const lootVerdict =
                 TortoiseBots::partychat::pure::DecideQuestLoot(lootFacts, playerCanTake);
             if (lootVerdict == TortoiseBots::partychat::pure::LootVerdict::LeaveForPlayer)
             {
+                if (lootStack)
+                    lootStack->LeftItemForPlayer(guid, itemid);
+                leftAnyForPlayer = true;
                 sLog.outDebug("[BOT LOOT] %s: leave item=%u for a real player near the source", (bot->GetName()).c_str(), itemid);
                 continue;
             }
@@ -811,7 +835,7 @@ bool StoreLootAction::Execute(Event& event)
         }
 
         Player* master = ai->GetMaster();
-        uint32 const countBefore = commanderOrder ? bot->GetItemCount(itemid) : 0;
+        uint32 const countBefore = bot->GetItemCount(itemid);
         auto performAutostore = [&]()
         {
             if (sRandomBotFacade.IsRandomBot(bot) && master)
@@ -889,21 +913,32 @@ bool StoreLootAction::Execute(Event& event)
             performAutostore();
         }
         ++itemsTaken;
-        if (announceQuestItem)
+        uint32 const countAfter = bot->GetItemCount(itemid);
+        bool const reachedBags = countAfter > countBefore;
+        if (reachedBags)
         {
-            std::map<std::string, std::string> args;
-            args["%item"] = chat->formatItem(itemQualifier);
-            args["%bot"] = bot->GetName();
-            TortoiseBots::partychat::SayPartyLine(bot, TortoiseBots::partychat::pure::LineKind::LootQuestItem,
-                "party_chat_loot_took", "I took %item. Type '.bot use %bot' and I will use it.", args);
+            if (lootStack)
+                lootStack->ClearLeftItemForPlayer(guid, itemid);
+            if (announceQuestItem)
+            {
+                std::time_t const now = std::time(0);
+                if (TortoiseBots::partychat::pure::LootLineDue(lastLootLineAt, now))
+                {
+                    std::map<std::string, std::string> args;
+                    args["%item"] = chat->formatItem(itemQualifier);
+                    args["%bot"] = bot->GetName();
+                    if (TortoiseBots::partychat::SayPartyLine(bot, TortoiseBots::partychat::pure::LineKind::LootQuestItem,
+                            "party_chat_loot_took",
+                            "I took %item. If it is used on an object, type '.bot use %bot' and I will use it.", args))
+                        lastLootLineAt = now;
+                }
+            }
         }
-        if (commanderOrder)
+        if (commanderOrder && reachedBags)
         {
             // Only what really reached the bags counts (the core refuses a full bag or a unique item).
-            uint32 const countAfter = bot->GetItemCount(itemid);
-            if (countAfter > countBefore)
-                TortoiseBots::RemoteCommander::LootOrders().NoteItem(botRaw, tbhost::GuidKey(guid), itemid,
-                    std::min(itemcount, countAfter - countBefore));
+            TortoiseBots::RemoteCommander::LootOrders().NoteItem(botRaw, tbhost::GuidKey(guid), itemid,
+                std::min(itemcount, countAfter - countBefore));
         }
         sLog.outDebug("[BOT LOOT] %s: take item=%u x%u", (bot->GetName()).c_str(), itemid, itemcount);
 
@@ -938,21 +973,26 @@ bool StoreLootAction::Execute(Event& event)
     // this bot nothing (every item under a roll, view-only, unwanted, or no bag room) leaves
     // the corpse lootable for the core: abandon it so the next "add all loot" sweep does not
     // re-queue it and re-open the same empty window. A player's explicit order is only
-    // unqueued and keeps its open count (LootWindowPolicy).
-    LootObjectStack* lootStack = AI_VALUE(LootObjectStack*, "available loot");
+    // unqueued and keeps its open count (LootWindowPolicy). A source with an item left for a
+    // real player stays out of the stack for the 60 s leave window instead (LeftItemForPlayer).
     bool const playerOrdered = lootStack->TakePlayerOrder(guid);
-    switch (DecideAfterLootWindow(false, itemsTaken || gold, playerOrdered))
-    {
-    case LootWindowVerdict::ForgetFailures:
+    if (leftAnyForPlayer)
         lootStack->ForgetFailures(guid);
-        break;
-    case LootWindowVerdict::Abandon:
-        sLog.outDebug("[BOT LOOT] %s: abandoning guid=%llu (window gave nothing)",
-            (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid));
-        lootStack->Abandon(guid);
-        break;
-    case LootWindowVerdict::KeepCount:
-        break;
+    else
+    {
+        switch (DecideAfterLootWindow(false, itemsTaken || gold, playerOrdered))
+        {
+        case LootWindowVerdict::ForgetFailures:
+            lootStack->ForgetFailures(guid);
+            break;
+        case LootWindowVerdict::Abandon:
+            sLog.outDebug("[BOT LOOT] %s: abandoning guid=%llu (window gave nothing)",
+                (bot->GetName()).c_str(), (unsigned long long)tbhost::GuidKey(guid));
+            lootStack->Abandon(guid);
+            break;
+        case LootWindowVerdict::KeepCount:
+            break;
+        }
     }
 
     lootStack->Remove(guid);

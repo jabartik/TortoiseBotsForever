@@ -16,8 +16,8 @@ namespace ai
 
     protected:
         std::string item;
-        // One line for a whole hand-out, not one per receiver.
-        time_t lastHandoutAt = 0;
+        // One line for a whole hand-out, not one per receiver; seconds, like time(0).
+        time_t lastHandoutAt = -1;
     };
 
     class GiveFoodAction : public GiveItemAction

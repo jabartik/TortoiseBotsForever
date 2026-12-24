@@ -115,6 +115,11 @@ namespace ai
         // window it opens does not record a new abandon (TakePlayerOrder consumes the mark).
         void NotePlayerOrder(ObjectGuid guid);
         bool TakePlayerOrder(ObjectGuid guid);
+        // A quest/key item left on this source for a real player of the party: the source stays out of the
+        // stack for the leave window (60 s), then reopens so the bot takes the item when it may.
+        void LeftItemForPlayer(ObjectGuid guid, uint32 itemId);
+        bool LeftItemForPlayerDue(ObjectGuid guid, uint32 itemId);
+        void ClearLeftItemForPlayer(ObjectGuid guid, uint32 itemId);
 
     public:
         std::vector<LootObject> OrderByDistance(float maxDistance = 0);
@@ -127,6 +132,7 @@ namespace ai
         LootTargetList availableLoot;
         std::map<ObjectGuid, std::pair<uint32, time_t> > approachFailures;
         std::map<ObjectGuid, time_t> playerOrders;
+        std::map<ObjectGuid, std::map<uint32, time_t> > playerLeaves;
     };
 
 };

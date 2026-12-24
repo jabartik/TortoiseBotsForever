@@ -24,26 +24,31 @@ With `TortoiseBots.PartyChat.Enable = 1` (the default), bots tell the real playe
 
 ## A party member dies
 
-Read against the same rule the bots use to choose a healer for a resurrection: a living party member on the dead member's map who knows an out-of-combat resurrection (priest Resurrection, paladin Redemption, shaman Ancestral Spirit, druid Revive).
+Read against the same raiser test the bots use: a living party member on the dead member's map that knows an out-of-combat resurrection (priest Resurrection, paladin Redemption, shaman Ancestral Spirit, druid Revive), or carries an item that casts one. A real player's own class and spell book are checked; a warrior never counts as a raiser.
 
-- When a living bot can raise the dead member, a healer bot first says `<name> is down, I will raise them after the fight.`
+- When a living bot can raise the dead member, a healer bot first says `<name> is down.` The line states the death only; the bot does not promise a raise.
 - When no living party member can raise them, one living bot says `<name> is down and nobody here can raise them.`
-- The line is said once per death. If only the real player can raise, no bot promises a raise and no bot says nobody can.
+- The line is said once per death. If only the real player can raise, no bot says either line.
 
 ## Quest and key items
 
-A bot leaves a quest-starting or quest-serving item, or a key item used in the dungeon, in a chest, barrel, object or corpse when a real player of the party stands within 60 yards and could take it.
+A bot leaves a quest-starting or quest-serving item, or a key item used in the dungeon, in a chest, barrel, object or corpse only when a real player of the party can really take **that item now**: he is alive, on the same map and instance, within 60 yards and in line of sight, has the loot right for the slot, has a free bag slot, and the item is on his quest or is a key item he may hold.
 
-If no real player nearby can take it, the bot takes it and says `I took <item link>. Type '.bot use <BotName>' and I will use it.` Stand beside the object the item is for and type the command; the bot walks to the nearest usable object and uses it.
+- An explicit loot order always wins: a player who told the bot to loot, a dungeon run's loot step or a plan row never leaves the ordered item.
+- A free-for-all quest item is one copy per player: the bot takes its own copy, which takes nothing from the player.
+- An item the bot won by a roll is never left behind.
+- A left item is left for 60 seconds at most; after that the bot takes it when it may and says so.
+
+If no real player nearby can take it, the bot takes it and says `I took <item link>. If it is used on an object, type '.bot use <BotName>' and I will use it.` Stand beside the object the item is for and type the command; the bot walks to the nearest usable object and uses it. The take line is said at most once per bot in 60 seconds and only when the item really reached its bags.
 
 ## Other party lines
 
-- A bot that releases its spirit inside an instance says `I will come back from the entrance.` (outside an instance it still says `Meet me at the graveyard`).
+- A bot that releases its spirit inside a dungeon says `I will come back from the entrance.` when the release will revive it at the dungeon's entrance (not in a battleground, and not when it falls back to the home bind). Outside an instance it still says `Meet me at the graveyard`.
 - The conjured food or water a mage hands out at the start is announced once for the whole hand-out (`Handing out <item>`), not once for each receiver.
 - A bot that cannot find a place to flee logs the fact for the debug trace instead of whispering it to you.
 
 ## Texts and configuration
 
-The lines come from the world table `ai_playerbot_texts`, rows `party_chat_*` shipped by `forever/sql/world/2026_12_24_14_tortoisebots_party_chat_texts.sql`. A server owner can edit those rows to change the wording. The table is read when the bot engine loads its configuration; a restart applies a change.
+The lines come from the world table `ai_playerbot_texts`, rows `party_chat_*` shipped by `forever/sql/world/2026_12_24_18_tortoisebots_party_chat_texts.sql`. A server owner can edit those rows to change the wording. The table is read when the bot engine loads its configuration; a restart applies a change.
 
-The single switch is `TortoiseBots.PartyChat.Enable` in `tortoisebots.conf` (default `1`). With it at `0` no party chat line is sent; `.reload config` applies it. See [Party settings](../server/settings/party.md#party-chat-lines) for the server description.
+The switch is `TortoiseBots.PartyChat.Enable` in `tortoisebots.conf` (default `1`). With it at `0` no party chat text is sent (including the handout and release lines); `.reload config` applies it. The item-leaving rule is not a text: it follows the bots' usual loot behaviour switch (with the `loot` behaviour off, `.bot behavior <bot|party|raid> loot off`, the bots do not automatically loot or leave items). See [Party settings](../server/settings/party.md#party-chat-lines) for the server description.

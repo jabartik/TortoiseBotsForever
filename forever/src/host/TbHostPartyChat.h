@@ -4,11 +4,13 @@
 // raise, a quest or key item taken for a later .bot use). The rules are in TbPartyChatPure.h; this file is the host
 // seam TbScripts.cpp and the engine actions call.
 //
-// Compiled in the slice build only (the TbHost* filter in CMakeLists.txt): the lines need the engine's facts. World
-// thread only: a WorldScript tick walks the groups that have a real player in the world.
+// Compiled in the slice build only (the TbHost* filter in CMakeLists.txt): the lines need the engine's facts. The
+// WorldScript tick walks the groups that have a real player in the world; the loot and release actions also call the
+// stateless helpers and Text/SayPartyLine. The tick's own state maps are touched only by the tick.
 //
 // The texts are rows of the world table `ai_playerbot_texts` (keyed by name), read through host/text/TbBotTexts.*; the
-// baked-in English fallback keeps the lines working on a server whose table has not been migrated yet.
+// baked-in English fallback keeps the lines working on a server whose table has not been migrated yet. With
+// TortoiseBots.PartyChat.Enable = 0 every party chat text answers empty; the item-leaving loot rule is not a text.
 
 #include <cstdint>
 #include <map>
@@ -29,8 +31,6 @@ void LoadConfig();
 
 // The world tick. Called once, from AddSC_tortoisebots.
 void AddScripts();
-
-bool Enabled();
 
 // The audience facts of a group: a real player in the world, a raid flag and the member count.
 pure::GroupFacts GroupFactsOf(Group* group);

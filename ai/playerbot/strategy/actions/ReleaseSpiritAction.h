@@ -53,12 +53,18 @@ namespace ai
             WakeStaleCorpseBones();
 
             WorldPacket& p = event.GetPacket();
+            Map const* const map = bot->GetMap();
+            bool const entranceRelease = map && map->IsDungeon() && InstanceEntranceKnown() &&
+                !tbhost::pet::PetLoadPending(bot) && RepopZoneSafe(bot);
             if (!p.empty() && p.GetOpcode() == CMSG_REPOP_REQUEST)
                 ai->TellPlayerNoFacing(requester, "Releasing...", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
-            else if (bot->GetMap() && bot->GetMap()->Instanceable())
-                ai->TellPlayerNoFacing(requester,
-                    TortoiseBots::partychat::Text("party_chat_release_entrance", "I will come back from the entrance."),
+            else if (entranceRelease)
+            {
+                std::string const entranceLine =
+                    TortoiseBots::partychat::Text("party_chat_release_entrance", "I will come back from the entrance.");
+                ai->TellPlayerNoFacing(requester, entranceLine.empty() ? "Meet me at the graveyard" : entranceLine,
                     PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            }
             else
                 ai->TellPlayerNoFacing(requester, "Meet me at the graveyard", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 

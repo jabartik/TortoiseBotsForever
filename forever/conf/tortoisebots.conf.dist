@@ -2831,12 +2831,15 @@ TortoiseBots.BotTexts.Enable = 0
 #        Description: Bots tell the real players of their party what they are doing, in party chat only: a healer low on
 #                     mana when it starts to drink or is nearly out in a fight, other mana users starting to drink when
 #                     the player is far or leaving, a Ready line when the last drinking healer is over 80 %, a party
-#                     member's death and who can raise them, and a quest or key item taken for a later `.bot use`. Only a
-#                     party with a real player in the world hears anything; a group of bots alone is silent, and a raid
-#                     with more than five members hears only the healers' lines. On by default; with 0 no line is sent.
-#                     Read at load, on `.reload config` and at world start. The texts are rows of `ai_playerbot_texts`
-#                     (forever/sql/world/2026_12_24_14_tortoisebots_party_chat_texts.sql), read when the bot engine loads
-#                     its configuration.
+#                     member's death (a bot who can raise first says `<name> is down.`; with no raiser one living bot
+#                     says nobody can raise), and a quest or key item taken for a later `.bot use`. Only a party with a
+#                     real player in the world hears anything; a group of bots alone is silent, and a raid with more
+#                     than five members hears only the healers' lines. On by default; with 0 no party chat text is sent
+#                     (the handout and release lines are texts too). The item-leaving loot rule is not a text: it keeps
+#                     running with the bots' loot behaviour (the `loot` behaviour toggle). Read at load, on
+#                     `.reload config` and at world start. The texts are rows of `ai_playerbot_texts`
+#                     (forever/sql/world/2026_12_24_18_tortoisebots_party_chat_texts.sql), read when the bot engine
+#                     loads its configuration.
 #        Default:     1
 #
 

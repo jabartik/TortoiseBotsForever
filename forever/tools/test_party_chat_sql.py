@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Checks for the party chat text migration (forever/sql/world/2026_12_24_14_tortoisebots_party_chat_texts.sql).
+"""Checks for the party chat text migration (forever/sql/world/2026_12_24_18_tortoisebots_party_chat_texts.sql).
 
-The rows are delivered like the bot texts: an INSERT ... SELECT guarded by NOT EXISTS on (name, English text), so
-applying the file twice inserts the same rows once and a server's own row is never overwritten.
+The rows are delivered with an INSERT ... SELECT guarded by NOT EXISTS on the row name, so applying the file twice
+inserts the rows once and a server's own row (even edited) is never overwritten.
 
 Run: python3 -m unittest forever/tools/test_party_chat_sql.py
 """
@@ -11,7 +11,7 @@ import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SQL = ROOT / "forever/sql/world/2026_12_24_14_tortoisebots_party_chat_texts.sql"
+SQL = ROOT / "forever/sql/world/2026_12_24_18_tortoisebots_party_chat_texts.sql"
 README = ROOT / "forever/sql/README.md"
 HOST = ROOT / "forever/src/host/TbHostPartyChat.cpp"
 GIVE = ROOT / "ai/playerbot/strategy/actions/GiveItemAction.cpp"
@@ -23,9 +23,9 @@ EXPECTED = {
     "party_chat_healer_oom": "I am almost out of mana.",
     "party_chat_ready": "Ready.",
     "party_chat_other_drink": "Drinking, %mana mana, wait for me please.",
-    "party_chat_death_raise": "%name is down, I will raise them after the fight.",
+    "party_chat_death_down": "%name is down.",
     "party_chat_death_nobody": "%name is down and nobody here can raise them.",
-    "party_chat_loot_took": "I took %item. Type '.bot use %bot' and I will use it.",
+    "party_chat_loot_took": "I took %item. If it is used on an object, type '.bot use %bot' and I will use it.",
     "party_chat_release_entrance": "I will come back from the entrance.",
     "party_chat_handout": "Handing out %item.",
 }
@@ -48,28 +48,29 @@ class PartyChatSql(unittest.TestCase):
         self.assertEqual(dict(self.rows), EXPECTED)
         self.assertEqual(len(self.rows), len(EXPECTED))
 
-    def test_insert_is_guarded_and_idempotent_when_applied_twice(self):
+    def test_insert_is_guarded_by_name_and_idempotent_when_applied_twice(self):
         self.assertIn("INSERT INTO `ai_playerbot_texts`", self.raw)
         self.assertIn("WHERE NOT EXISTS (", self.raw)
-        self.assertIn("`have`.`name` = `seed`.`name` AND `have`.`text` = `seed`.`text`", self.raw)
+        self.assertIn("`have`.`name` = `seed`.`name`", self.raw)
+        self.assertNotIn("`have`.`text`", self.raw, "an edited server row must not get the default row back beside it")
         self.assertNotIn("`world`.", self.raw)
         self.assertTrue(self.raw.endswith(";\n"), "the file must end with a statement and a newline")
         self.assertNotRegex(self.raw, r"INSERT IGNORE")
 
-        present = set()
-        inserted_first = 0
-        for row in self.rows:
-            if row not in present:
-                present.add(row)
-                inserted_first += 1
-        inserted_second = sum(1 for row in self.rows if row not in present)
+        # The guard keys on the row name: a row present under the same name, even with edited text, blocks it.
+        present = {}
+        for name, text in self.rows:
+            if name not in present:
+                present[name] = text if name != "party_chat_death_down" else "edited server text"
+        inserted_first = len(present)
+        inserted_second = sum(1 for name, _ in self.rows if name not in present)
         self.assertEqual(inserted_first, len(EXPECTED))
         self.assertEqual(inserted_second, 0, "a second application must add nothing")
 
     def test_readme_documents_the_file(self):
         readme = read(README)
-        self.assertIn("2026_12_24_14_tortoisebots_party_chat_texts.sql", readme)
-        line = next((l for l in readme.splitlines() if "2026_12_24_14_tortoisebots_party_chat_texts.sql" in l), "")
+        self.assertIn("2026_12_24_18_tortoisebots_party_chat_texts.sql", readme)
+        line = next((l for l in readme.splitlines() if "2026_12_24_18_tortoisebots_party_chat_texts.sql" in l), "")
         self.assertIn("party chat", line.lower())
 
     def test_every_key_is_read_by_the_code(self):

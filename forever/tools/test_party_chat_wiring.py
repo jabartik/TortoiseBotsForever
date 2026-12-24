@@ -9,9 +9,10 @@ The core cannot run without a server, so these pin the pieces in the source:
   4 every line goes to party chat only, from a bot to the real players of a party with a real player
   5 the host uses the ai_playerbot_texts table through TbBotTexts, not a second catalog or a database read
   6 the tick reads the engine's drinking, healer and raiser facts
-  7 rule 5: flee goes to debug, the instance release line changes, a handout speaks once
-  8 rule 4: the loot loop asks the pure rule, skips for a near player and speaks the real command
-  9 the text loader reads the table for this switch too
+  7 rule 5: flee goes to debug, the dungeon release line changes, a handout speaks once
+  8 rule 4: the loot loop asks the pure rule, never leaves an order/win/own free-for-all copy, leaves only
+    for a real player who can take this item now, takes after 60 s and speaks the real command once per 60 s
+  9 the text loader reads the table for this switch too; 0 turns off the texts only
  10 the docs pages, manifest and changelog name the behaviour
 """
 import pathlib
@@ -111,6 +112,8 @@ class PartyChatWiring(unittest.TestCase):
 
     def test_text_comes_from_the_bot_text_table(self):
         host = read(HOST_CPP)
+        self.assertIn("if (!s_enabled)", host, "Text must answer empty when the sleep switch is off")
+        self.assertNotIn("bool Enabled()", host, "the unused switch reader is gone")
         self.assertIn("bottexts::GetModule(", host)
         self.assertNotIn("TbTextCatalog.h", host)
         self.assertNotIn("Database", host)
@@ -126,6 +129,14 @@ class PartyChatWiring(unittest.TestCase):
         self.assertIn("pure::DecideDrink(", host)
         self.assertIn("pure::ConsumeReady(", host)
         self.assertIn("pure::DecideDeath(", host)
+        # M2: a real player is judged by class and spell book, or by a resurrection item; the shared legacy
+        # function is only asked for bots.
+        self.assertIn("RealPlayerKnowsRaiseSpell(", host)
+        self.assertIn("GetSpellMap()", host)
+        self.assertIn("RaiseSpellForClass(", host)
+        self.assertIn("CarriesResurrectItem(", host)
+        self.assertIn("SPELL_EFFECT_RESURRECT", host)
+        self.assertIn("IsBotPlayer(member) ? h3::MemberKnowsOocResurrection(member) : RealPlayerKnowsRaiseSpell(member)", host)
 
     def test_rule5_odd_lines(self):
         movement = read(MOVEMENT)
@@ -135,8 +146,10 @@ class PartyChatWiring(unittest.TestCase):
         self.assertNotIn("TellError(", line)
 
         release = read(RELEASE)
-        self.assertIn("Instanceable()", release)
+        self.assertIn("IsDungeon()", release)
         self.assertIn("party_chat_release_entrance", release)
+        self.assertIn("InstanceEntranceKnown()", release)
+        self.assertIn("RepopZoneSafe(", release)
 
         give = read(GIVE)
         self.assertIn("host/TbHostPartyChat.h", give)
@@ -155,15 +168,31 @@ class PartyChatWiring(unittest.TestCase):
         self.assertIn("ITEM_CLASS_QUEST", loot)
         self.assertIn("ITEM_CLASS_KEY", loot)
         self.assertIn("IsNeededForQuest(", loot)
+        self.assertIn("GetUiTypeForPlayer(", loot)
+        self.assertIn("LOOT_SLOT_TYPE_OWNER", loot)
+        self.assertIn("CanStoreNewItem(", loot)
+        self.assertIn("IsWithinLOSInMapCompat(", loot)
+        self.assertIn("LeftItemForPlayer(", loot)
+        self.assertIn("LeftItemForPlayerDue(", loot)
+        self.assertIn("ClearLeftItemForPlayer(", loot)
+        self.assertIn("LootLineDue(", loot)
         self.assertNotIn("5397", loot, "the gunpowder case must be general, not a hardcoded item id")
         self.assertNotIn("Defias", loot)
+        # The facts carry H1/H3/M3 and the 60 s leave expiry into the pure rule.
+        for needle in ("lootFacts.explicitOrder = commanderOrder", "lootFacts.wonItem = isWonItem",
+                       "lootFacts.personalCopy = slotIsFfa", "lootFacts.leftForPlayerExpired ="):
+            self.assertIn(needle, loot)
         # The leave-for-player branch skips the item (continue) before it is taken.
         body = loot[loot.index("bool StoreLootAction::Execute"):]
         at = body.index("DecideQuestLoot(")
-        tail = body[at:at + 900]
+        tail = body[at:]
         self.assertIn("LeaveForPlayer", tail)
         self.assertIn("continue;", tail)
         self.assertIn("TakeAndTell", tail)
+        # The line is said only when the item reached the bags, and at most once per bot in 60 s.
+        self.assertIn("bool const reachedBags = countAfter > countBefore", tail)
+        self.assertIn("if (reachedBags)", tail)
+        self.assertIn("lastLootLineAt", loot)
 
     def test_text_loader_extension(self):
         h = read(BOT_TEXTS_H)
@@ -175,9 +204,16 @@ class PartyChatWiring(unittest.TestCase):
     def test_docs_manifest_and_changelog(self):
         self.assertTrue(DOC_PARTY_CHAT.is_file(), "docs/play/party-chat.md is missing")
         page = read(DOC_PARTY_CHAT)
-        for needle in ("Drinking", "Ready.", "I will raise", "nobody here can raise",
-                       ".bot use", "TortoiseBots.PartyChat.Enable", "I will come back from the entrance"):
+        for needle in ("Drinking", "Ready.", "<name> is down.", "nobody here can raise",
+                       ".bot use", "TortoiseBots.PartyChat.Enable", "I will come back from the entrance",
+                       "2026_12_24_18_tortoisebots_party_chat_texts.sql", "loot` behaviour"):
             self.assertIn(needle, page, f"docs/play/party-chat.md missing {needle!r}")
+        self.assertNotIn("I will raise", page)
+        self.assertNotIn("2026_12_24_14_tortoisebots_party_chat_texts.sql", read(DOC_SETTINGS))
+        self.assertIn("2026_12_24_18_tortoisebots_party_chat_texts.sql", read(DOC_SETTINGS))
+        self.assertIn("`0` turns off the texts only", read(DOC_CONFIG))
+        self.assertIn("loot", read(CONF))
+        self.assertIn("2026_12_24_18_tortoisebots_party_chat_texts.sql", read(CONF))
         self.assertIn("TortoiseBots.PartyChat.Enable", read(DOC_SETTINGS))
         self.assertIn("TortoiseBots.PartyChat.Enable", read(DOC_FEATURES))
         self.assertIn("TortoiseBots.PartyChat.Enable", read(DOC_CONFIG))
