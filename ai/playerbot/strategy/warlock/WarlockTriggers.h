@@ -80,6 +80,17 @@ namespace ai
         bool IsActive() override;
     };
 
+    // Affliction's own Curse of the Elements on bosses, for the party's casters
+    // (runtime/policy/class/WarlockElementsPolicy.h). DebuffTrigger keeps it
+    // off a target that any warlock has already cursed with it.
+    class CurseOfTheElementsForCastersTrigger : public DebuffTrigger
+    {
+    public:
+        CurseOfTheElementsForCastersTrigger(PlayerbotAI* ai) : DebuffTrigger(ai, "curse of the elements") {}
+        bool IsActive() override;
+        std::string getName() override { return "curse of the elements for casters"; }
+    };
+
     class NoCurseOnAttackerTrigger : public Trigger
     {
     public:
@@ -139,6 +150,16 @@ namespace ai
     };
 
 
+    // The same on a second enemy: the spread row of an ordered curse replaces this caster's own curse there too.
+    class WarlockCurseOnAttackerTrigger : public DebuffOnAttackerTrigger
+    {
+    public:
+        WarlockCurseOnAttackerTrigger(PlayerbotAI* ai, std::string const& spell) : DebuffOnAttackerTrigger(ai, spell) {}
+
+    protected:
+        bool IgnoresDebuffCap() override { return CurseOrderReplacesOwnCurse(ai, spell, GetTarget()); }
+    };
+
     // A `.bot choice` order casts through its own trigger row: fires only
     // while the given spell is the order and missing on the target.
     class ChoiceCurseTrigger : public WarlockCurseTrigger
@@ -163,10 +184,10 @@ namespace ai
         bool IsActive() override;
     };
 
-    class CurseOfAgonyOnAttackerTrigger : public DebuffOnAttackerTrigger
+    class CurseOfAgonyOnAttackerTrigger : public WarlockCurseOnAttackerTrigger
     {
     public:
-        CurseOfAgonyOnAttackerTrigger(PlayerbotAI* ai) : DebuffOnAttackerTrigger(ai, "curse of agony") {}
+        CurseOfAgonyOnAttackerTrigger(PlayerbotAI* ai) : WarlockCurseOnAttackerTrigger(ai, "curse of agony") {}
         bool IsActive() override;
     };
 
@@ -177,10 +198,10 @@ namespace ai
         bool IsActive() override;
     };
 
-    class CurseOfDoomOnAttackerTrigger : public DebuffOnAttackerTrigger
+    class CurseOfDoomOnAttackerTrigger : public WarlockCurseOnAttackerTrigger
     {
     public:
-        CurseOfDoomOnAttackerTrigger(PlayerbotAI* ai) : DebuffOnAttackerTrigger(ai, "curse of doom") {}
+        CurseOfDoomOnAttackerTrigger(PlayerbotAI* ai) : WarlockCurseOnAttackerTrigger(ai, "curse of doom") {}
         bool IsActive() override;
     };
 
@@ -191,10 +212,10 @@ namespace ai
         bool IsActive() override;
     };
 
-    class CurseOfTheElementsOnAttackerTrigger : public DebuffOnAttackerTrigger
+    class CurseOfTheElementsOnAttackerTrigger : public WarlockCurseOnAttackerTrigger
     {
     public:
-        CurseOfTheElementsOnAttackerTrigger(PlayerbotAI* ai) : DebuffOnAttackerTrigger(ai, "curse of the elements") {}
+        CurseOfTheElementsOnAttackerTrigger(PlayerbotAI* ai) : WarlockCurseOnAttackerTrigger(ai, "curse of the elements") {}
         bool IsActive() override;
         Value<Unit*>* GetTargetValue() override;
     };
@@ -206,10 +227,10 @@ namespace ai
         bool IsActive() override;
     };
 
-    class CurseOfRecklessnessOnAttackerTrigger : public DebuffOnAttackerTrigger
+    class CurseOfRecklessnessOnAttackerTrigger : public WarlockCurseOnAttackerTrigger
     {
     public:
-        CurseOfRecklessnessOnAttackerTrigger(PlayerbotAI* ai) : DebuffOnAttackerTrigger(ai, "curse of recklessness") {}
+        CurseOfRecklessnessOnAttackerTrigger(PlayerbotAI* ai) : WarlockCurseOnAttackerTrigger(ai, "curse of recklessness") {}
         bool IsActive() override;
     };
 
@@ -220,10 +241,10 @@ namespace ai
         bool IsActive() override;
     };
 
-    class CurseOfWeaknessOnAttackerTrigger : public DebuffOnAttackerTrigger
+    class CurseOfWeaknessOnAttackerTrigger : public WarlockCurseOnAttackerTrigger
     {
     public:
-        CurseOfWeaknessOnAttackerTrigger(PlayerbotAI* ai) : DebuffOnAttackerTrigger(ai, "curse of weakness") {}
+        CurseOfWeaknessOnAttackerTrigger(PlayerbotAI* ai) : WarlockCurseOnAttackerTrigger(ai, "curse of weakness") {}
         bool IsActive() override;
     };
 

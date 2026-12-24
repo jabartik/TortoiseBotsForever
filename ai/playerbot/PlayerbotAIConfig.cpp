@@ -144,6 +144,7 @@ void PlayerbotAIConfig::LoadDungeonRunKeys()
     substituteTank = config.GetBoolDefault("AiPlayerbot.SubstituteTank", true);
     dungeonRunRaidHealerGuard = config.GetBoolDefault("AiPlayerbot.DungeonRunRaidHealerGuard", false);
     interruptIgnoresThreat = config.GetBoolDefault("AiPlayerbot.InterruptIgnoresThreat", false);
+    interruptKeepForListed = config.GetBoolDefault("AiPlayerbot.InterruptKeepForListed", false);
     interruptAllowStun = config.GetBoolDefault("AiPlayerbot.InterruptAllowStun", false);
     dungeonRunInterruptOrder = config.GetBoolDefault("AiPlayerbot.DungeonRunInterruptOrder", true);
     spellFacingPrecheck = config.GetBoolDefault("AiPlayerbot.SpellFacingPrecheck", false);

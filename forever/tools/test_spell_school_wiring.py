@@ -315,7 +315,7 @@ def check_only_the_filler_swaps(s):
         "the shadow priest filler asks the switch with the spec's main nuke, Mind Blast"
     # The other kits' proc / debuff rows, by name: they stay plain.
     assert 'NextAction("shadow bolt", ACTION_HIGH + 2)' in s["strategy:warlock"], "the Nightfall row is the plain action"
-    assert 'NextAction("wrath", ACTION_HIGH + 3)' in s["kit:druid/BalanceDruidStrategy.cpp"], "the Eclipse row is the plain action"
+    assert 'NextAction("starfire", ACTION_HIGH + 3)' in s["kit:druid/BalanceDruidStrategy.cpp"], "the Eclipse row is the plain action"
     assert 'NextAction("fireball", ACTION_NORMAL + 1)' in s["kit:mage/FireMageStrategy.cpp"], "the Fireball debuff row is the plain action"
 
     # The filler row's node is the plain action's node under its own name, so alternatives (wand, Smite) survive.

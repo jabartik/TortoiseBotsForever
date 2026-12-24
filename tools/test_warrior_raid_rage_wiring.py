@@ -165,7 +165,7 @@ class RaidHowlFallbackDispatchTest(unittest.TestCase):
     def test_raid_howl_refuses_the_fallback(self):
         actions = (WARRIOR / "WarriorActions.h").read_text()
         body = class_body(actions, "class CastPiercingHowlAction")
-        self.assertIn("bool isAlternativeAllowed() override { return HowlFallbackAllowed(InRaid()); }",
+        self.assertIn("bool isAlternativeAllowed() override { return HowlFallbackAllowed(InRaid()) && !RunnerDazed(); }",
                       body)
         policy = (ROOT / "ai/playerbot/policy/combat/RaidSnarePolicy.h").read_text()
         i = policy.index("inline bool HowlFallbackAllowed(bool inRaidGroup)")

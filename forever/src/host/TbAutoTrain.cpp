@@ -40,6 +40,8 @@ struct Index
 {
     std::array<std::vector<uint32_t>, MAX_CLASSES> trainersByClass;
     std::array<std::vector<uint32_t>, MAX_CLASSES> lineSpellsByClass;
+    // What the class trainers sell: the listed spell, and what it teaches when it is a teaching spell.
+    std::array<std::unordered_set<uint32_t>, MAX_CLASSES> soldByClass;
 };
 
 std::mutex g_indexMutex;
@@ -169,6 +171,14 @@ void BuildIndex()
             if (mask == (1u << (cls - 1)))
             {
                 index->trainersByClass[cls].push_back(id);
+                for (Trainer::Spell const& sold : trainer.GetSpells())
+                {
+                    index->soldByClass[cls].insert(sold.SpellId);
+                    if (SpellInfo const* info = sSpellMgr->GetSpellInfo(sold.SpellId, DIFFICULTY_NONE))
+                        for (SpellEffectInfo const& effect : info->GetEffects())
+                            if (effect.Effect == SPELL_EFFECT_LEARN_SPELL && effect.TriggerSpell)
+                                index->soldByClass[cls].insert(effect.TriggerSpell);
+                }
                 break;
             }
         }
@@ -251,11 +261,12 @@ uint32_t TeachClassSpells(Player* bot, Tally& out, SpellEvent event)
     }
     out.passes = pass;
 
-    // A retail-era spell of a trainer row that is in no verified chain is not taught: take newly added ones back.
+    // A retail-era spell in no verified chain that no class trainer sells came in beside a trained one: take it back.
     std::vector<uint32_t> taken;
     for (auto const& [spellId, spell] : bot->GetSpellMap())
     {
-        if (ShouldRemovePostTrain(spellId, TortoiseBots::spells::RankOf(spellId), knownBefore.count(spellId) != 0))
+        if (ShouldRemovePostTrain(spellId, TortoiseBots::spells::RankOf(spellId),
+                knownBefore.count(spellId) != 0, index->soldByClass[classId].count(spellId) != 0))
             taken.push_back(spellId);
     }
     for (uint32_t spellId : taken)
