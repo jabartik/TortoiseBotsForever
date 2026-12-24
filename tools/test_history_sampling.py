@@ -23,9 +23,11 @@ class HistorySamplingTest(unittest.TestCase):
 using uint8 = unsigned char;
 using uint32 = unsigned;
 struct PlayerbotAI {};
+template<class T> class Value;
 struct UntypedValue {
     UntypedValue(PlayerbotAI*, std::string) {}
     virtual ~UntypedValue() = default;
+    template<class T> void SetValueObject(Value<T>*) {}
     virtual void Reset() {};
     virtual bool Expired() { return false; }
     virtual bool Expired(uint32) { return false; }

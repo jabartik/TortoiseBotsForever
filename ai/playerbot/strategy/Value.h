@@ -28,7 +28,12 @@ namespace ai
             valueTypeTag = ValueTypeTag<T>();
             valueObject = object;
         }
-        template<class T> Value<T>* AsValue();
+        template<class T> Value<T>* AsValue()
+        {
+            if (valueTypeTag == ValueTypeTag<T>() && valueObject)
+                return static_cast<Value<T>*>(valueObject);
+            return dynamic_cast<Value<T>*>(this);
+        }
         virtual void Update() {}  //Nonfunctional see AiObjectContext::Update() to enable.
         virtual void Reset() {}
         virtual std::string Format() { return "?"; }
@@ -67,14 +72,6 @@ namespace ai
         virtual void Set(T value) = 0;
         operator T() { return Get(); }
     };
-
-    template<class T>
-    Value<T>* UntypedValue::AsValue()
-    {
-        if (valueTypeTag == ValueTypeTag<T>() && valueObject)
-            return static_cast<Value<T>*>(valueObject);
-        return dynamic_cast<Value<T>*>(this);
-    }
 
     template<class T>
     class CalculatedValue : public UntypedValue, public Value<T>
