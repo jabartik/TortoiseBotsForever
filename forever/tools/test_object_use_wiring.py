@@ -118,7 +118,7 @@ def check_slice_only(src):
 def check_hooks(src):
     scripts = src["scripts"]
     assert "void OnPacketReceive(WorldSession* session, WorldPacket& packet) override" in scripts
-    assert guarded(scripts, "tbhost::ritualfill::OnPacket(session, packet);"), "the packet hook must be slice-guarded"
+    assert guarded(scripts, "tbhost::ritualfill::OnPacket(session, packet);", 1200), "the packet hook must be slice-guarded"   # the guarded block of hooks has grown
     assert (scripts.find("TortoiseBots::place::OnPacket(session, packet);")
             < scripts.find("tbhost::ritualfill::OnPacket")), "the fill hooks the same OnPacketReceive, after the place hook"
     assert guarded(scripts, "tbhost::ritualfill::NoteLogout(player);"), "the logout forget must be slice-guarded"
