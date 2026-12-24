@@ -1129,7 +1129,7 @@ float HazardSlackAt(HazardIdle const& mob, float reach, float x, float y, float 
 // The walk of one point is read (a navmesh path, its length, and the slack of every point of it past the idle hostiles). A walk that
 // crosses the ledge line is no path.
 void ReadHazardWalk(Player* bot, WorldPosition const& from, DungeonRun::HazardRestCandidate& c,
-    std::vector<HazardIdle> const& idle, ai::LedgeHold const& line)
+    std::vector<HazardIdle> const& idle, ai::LedgeHold const& line, std::vector<ai::AoeHazardCircle> const& circles)
 {
     WorldPosition const to(bot->GetMapId(), c.x, c.y, c.z);
     std::vector<WorldPosition> const route = from.getPathTo(to, bot);
@@ -1141,6 +1141,10 @@ void ReadHazardWalk(Player* bot, WorldPosition const& from, DungeonRun::HazardRe
             way.push_back({route[k].getX(), route[k].getY()});
         c.pathOk = ai::LedgeHoldExitAllowed(line, {from.getX(), from.getY()}, way);
     }
+    c.crossesCloud = false;
+    for (size_t k = 1; c.pathOk && !c.crossesCloud && k < route.size(); ++k)
+        c.crossesCloud = ai::AoeWalkCrosses(circles, route[k - 1].getX(), route[k - 1].getY(), route[k - 1].getZ(),
+            route[k].getX(), route[k].getY());
     c.pathLenYd = 0.0f;
     c.routeSlackYd = c.hostileSlackYd;
     for (size_t k = 1; c.pathOk && k < route.size(); ++k)
@@ -1194,7 +1198,8 @@ DungeonRun::HazardHold HazardHoldOf(PlayerbotAI* memberAi, Player* bot)
                 if (effect.Effect == SPELL_EFFECT_HEAL || effect.ApplyAuraName == SPELL_AURA_PERIODIC_HEAL)
                 {
                     Unit* const target = memberAi->GetUnit(spell->m_targets.GetUnitTargetGUID());
-                    if ((target ? target : bot)->GetHealthPct() < float(DungeonRun::kHazardUrgentHealPct))
+                    // A heal on himself never holds him: he would stand and heal until he is dead.
+                    if (target && target != bot && target->GetHealthPct() < float(DungeonRun::kHazardUrgentHealPct))
                         return Hold::UrgentHeal;
                 }
         return channel ? Hold::Channel : Hold::Cast;
@@ -1328,7 +1333,7 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     {
         if (!sHazardReads.Take(now, bot->GetGUID().GetCounter()))
             return false;
-        ReadHazardWalk(bot, from, scan.points[at], idle, line);
+        ReadHazardWalk(bot, from, scan.points[at], idle, line, circles);
         return true;
     };
     // The last check's cheap half: the point's clearance from the effects and from the idle hostiles as they stand NOW.
@@ -1351,8 +1356,8 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
         return DungeonRun::HazardRestScanTick(scan.points, scan.next, scan.readMs, now, inside, insideMs, readWalk, recheck,
             pending, checkOwed, line.on ? &hereClearYd : nullptr);
     };
-    // TortoiseBots.Run.HazardWalkOutFirm: about to be ordered again after standing still, he gets the next landing, not the same one
-    // (the same one only when there is no other).
+    // TortoiseBots.Run.HazardWalkOutFirm: about to be ordered again after standing still, he gets the next landing, not the same one,
+    // if that one is clean; else he keeps it (never traded for a spot beside a sleeping pack).
     std::vector<std::size_t> skipped;
     if (tried && tried->ms + DungeonRun::kTickMs >= DungeonRun::kHazardFirmMs)
         for (std::size_t i = 0; i < scan.points.size(); ++i)
@@ -1364,7 +1369,7 @@ void ReadMemberHazard(PlayerbotAI* memberAi, Player* bot, MemberFact& m, std::ve
     int pick = search();
     for (std::size_t const i : skipped)
         scan.points[i].floorOk = true;
-    if (pick < 0 && !pending && !skipped.empty())
+    if (!skipped.empty() && (pick < 0 || !DungeonRun::HazardRestIsClean(scan.points[static_cast<std::size_t>(pick)])))
         pick = search();
     if (checkOwed)
         sHazardReads.Owe(bot->GetGUID().GetCounter());

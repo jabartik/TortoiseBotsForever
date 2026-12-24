@@ -120639,23 +120639,62 @@ static void TestHazardFirmStandingMemberIsOrderedAgain()
             CHECK(r.hazardWalkOrder.empty()); // not even the first order moves him
         MemberFact m = in.members[1];
         Run::HazardWatch w;
-        w.x = m.x;
-        w.y = m.y;
-        w.z = m.z;
+        w.distYd = m.hazardDistYd;
         CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Wait);
         CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Stands);
+    }
+    // An urgent heal on another holds for one cast, once.
+    {
+        MemberFact m = HazardMember("Priest", 4, true);
+        m.hazardInside = true;
+        m.hazardHold = HazardHold::UrgentHeal;
+        Run::HazardWatch w;
+        w.distYd = m.hazardDistYd;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Wait);
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Stands);
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Stands);
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Order); // 4 s: more than a cast
+        Run::HazardWatch second;
+        second.distYd = m.hazardDistYd;
+        second.healMs = 1000; // a first heal held him ...
+        m.hazardHold = HazardHold::Cast;
+        CHECK(HazardFirmJudge(second, m, kTickMs) == HazardFirm::Wait);
+        m.hazardHold = HazardHold::UrgentHeal; // ... the next one does not
+        CHECK(HazardFirmJudge(second, m, kTickMs) == HazardFirm::Order);
+    }
+    // Walking to and fro inside is no progress (the rogue of 2026-12-24).
+    {
+        MemberFact m = HazardMember("Rogue", 5, true);
+        m.hazardInside = true;
+        Run::HazardWatch w;
+        w.distYd = 2.0f;
+        m.hazardDistYd = 4.0f;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Wait); // farther out once
+        m.hazardDistYd = 2.0f;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Wait);
+        m.hazardDistYd = 4.0f;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Order);
+    }
+    // A walk that crosses a cloud is taken only when no other serves.
+    {
+        HazardRestCandidate over = LedgeExit(1.0f, 0.0f);
+        over.crossesCloud = true;
+        HazardRestCandidate round = LedgeExit(2.0f, 0.0f);
+        round.pathLenYd = 30.0f;
+        CHECK(HazardRestPickPoint({over, round}) == 1);
+        CHECK(HazardRestShortestOut({over, round}) == 1);
+        CHECK(HazardRestPickPoint({over}) == 0);
+        CHECK(HazardRestShortestOut({over}) == 0);
     }
     // He moves: no second order. Dead or out of the effect, or in combat himself: the watch is dropped.
     {
         MemberFact m = HazardMember("Mage", 3, true);
         m.hazardInside = true;
         Run::HazardWatch w;
-        w.x = m.x;
-        w.y = m.y;
-        w.z = m.z;
+        w.distYd = m.hazardDistYd;
         for (int i = 0; i < 4; ++i)
         {
-            m.x += 2.0f;
+            m.hazardDistYd += 2.0f;
             CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Wait);
         }
         m.hazard = false;

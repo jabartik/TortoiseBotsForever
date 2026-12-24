@@ -7,6 +7,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "host/TbAoeKeepLanding.h"
+#include "runtime/DungeonRunTuning.h"  // TortoiseBots.Run.HazardWalkOutFirm
 #include "host/TbAreaTriggers.h"
 #include "host/TbGridHelpers.h"
 #include "AreaTrigger.h"
@@ -447,6 +448,15 @@ void ai::CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<
         if (TortoiseBots::hazards::AreaTriggerInfo(bot, guid, info))
             PushAreaTriggerHazard(ai, bot, info, out, creatureCastersOnly);
     }
+}
+
+bool ai::StandsInGroundCloud(PlayerbotAI* ai, Player* bot)
+{
+    if (!TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm)
+        return false;
+    std::vector<AoeHazardCircle> clouds;
+    CollectDamagingDynObjHazards(ai, bot, clouds, true);
+    return LandingInsideHazard(clouds, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
 }
 
 void ai::CollectDamagingDynObjHazardsAt(PlayerbotAI* ai, Player* bot, float x, float y, float z,

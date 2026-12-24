@@ -56,6 +56,33 @@ class HazardWalkFirmWiring(unittest.TestCase):
                      "FleeCrossesCloud(ai, bot, point.x, point.y))", "FleeCrossesCloud(ai, bot, cand.getX(), cand.getY()))"):
             self.assertIn(spot, flee)
 
+    def test_over_the_ledge_line_only_after_every_landing_on_this_side(self):
+        moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        step = moves[moves.index("bool AvoidAoeAction::StrafeToSafety("):]
+        step = step[:step.index("bool FleeWithPetAction::Execute(")]
+        self.assertLess(step.index("ai::AoeRingSearch("), step.index("AoeLineExitPick(spots"))
+        self.assertLess(step.index("AoeLineExitPick(spots"), step.index("*outcome = AoeStepOutcome::LedgeHeld;"))
+        self.assertIn("spot.free = spot.free && !wakesPack(wayTo(route));", step)
+        self.assertIn("if (!packGuard)\n            readSleepers();", step)
+
+    def test_no_meal_drink_or_bandage_inside_a_cloud(self):
+        use = text("ai/playerbot/strategy/actions/UseItemAction.h")
+        for cls in ("class DrinkAction", "class EatAction", "class UseBandageAction"):
+            body = use[use.index(cls):]
+            self.assertIn("StandsInGroundCloud(ai, bot)", body[:1200], cls)
+
+    def test_the_walk_reads_the_clouds_and_the_next_landing_must_be_clean(self):
+        facts = text("forever/src/host/run/TbRunFacts.cpp")
+        self.assertIn("c.crossesCloud = ai::AoeWalkCrosses(circles,", facts)
+        self.assertIn("!DungeonRun::HazardRestIsClean(scan.points[static_cast<std::size_t>(pick)])", facts)
+        self.assertIn("if (target && target != bot && target->GetHealthPct()", facts)
+
+    def test_key_off_leaves_flee_and_the_stay_walk_as_before(self):
+        for rel in ("ai/playerbot/strategy/actions/MovementActions.cpp", "ai/playerbot/strategy/actions/PositionAction.cpp"):
+            source = text(rel)
+            at = source.index("AoeWalkCrosses(")
+            self.assertIn("Tuning().hazardWalkOutFirm", source[at - 400:at], rel)
+
 
 if __name__ == "__main__":
     unittest.main()

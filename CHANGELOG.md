@@ -4,8 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
-- A bot no longer flees back through the poison cloud it has just stepped out of (under `AiPlayerbot.AvoidAoeKeepLanding`, on in five-man dungeon runs) (#1265)
-- Dungeon runs: a bot ordered out of a poison cloud it stands in now walks at once; one that still has not moved after 1.5 s stops its cast, meal or feign death and is sent again (`TortoiseBots.Run.HazardWalkOutFirm`, on; a heal on somebody nearly dead still finishes) (#1265)
+- A bot no longer flees back through the poison cloud it has just stepped out of (under `AiPlayerbot.AvoidAoeKeepLanding`, on in five-man dungeon runs, with `TortoiseBots.Run.HazardWalkOutFirm`) (#1265)
+- Dungeon runs: a bot ordered out of a poison cloud it stands in now walks at once; one that still has not moved after 1.5 s stops its cast, meal or feign death and is sent again (`TortoiseBots.Run.HazardWalkOutFirm`, on; a heal on another member nearly dead still finishes; with no spot on its side of a ledge it steps over the line, and it eats nothing inside a cloud) (#1265)
 - Dungeon runs: at a ledge, a bot standing in a cloud tries the other sides when its first step is refused, tries again within seconds instead of five, and a walk it is on is no longer cut short (#1265)
 - Dungeon runs: a bot stepping out of a cloud or a fire now finishes the step in five-man dungeon runs (`AiPlayerbot.AvoidAoeKeepLanding`, on there without a config line, off everywhere else; a line with `0` or `1` rules everywhere). A config file made from an older template has `AiPlayerbot.AvoidAoeKeepLanding = 0` and keeps the old behaviour: delete that line to get the new default (#1244, #1265)
 - `.bot summon` never takes a bot out of a running boss encounter, and each use of the lone-fight way waits its own minute; `.bot dungeon` reads a player's talents alone (no substitute tank)

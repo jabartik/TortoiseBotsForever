@@ -118,7 +118,8 @@ constexpr std::uint32_t kHazardRestOrderMs = 4000;
 // TortoiseBots.Run.HazardWalkOutFirm: a member ordered out who has not moved kHazardFirmMovedYd in this long is ordered again.
 constexpr std::uint32_t kHazardFirmMs = 1500;
 constexpr float kHazardFirmMovedYd = 1.0f;
-constexpr std::uint32_t kHazardUrgentHealPct = 35; // a heal on a member (or himself) under this is not stopped
+constexpr std::uint32_t kHazardUrgentHealPct = 35; // a heal on another member under this is not stopped ...
+constexpr std::uint32_t kHazardHealWaitMs = 3000;  // ... for one cast's time, once while he is inside
 // The walk-out point (HazardRestPickPoint): clear of EVERY effect by more than the 3 yd that flags a member (no shuttling), over a walk of
 // at most kHazardRestMaxWalkYd, outside every unpulled hostile's real reach by kHazardRestAggroMarginYd (or at least by a yard in the
 // fallback), and a hostile more than kHazardRestFloorDzYd above or below the point stands on another floor.
@@ -4631,10 +4632,12 @@ struct Run
     // TortoiseBots.Run.HazardWalkOutFirm: the members ordered out of an effect they stand in (HazardFirmJudge).
     struct HazardWatch
     {
-        float x = 0.0f, y = 0.0f, z = 0.0f; // where he stood at the order, or at his last step
+        float cx = 0.0f, cy = 0.0f;         // the circle he is measured against
+        float distYd = 0.0f;                // the farthest from its centre since the order: only progress outward counts
         float outX = 0.0f, outY = 0.0f;     // the landing the order named
-        std::uint32_t ms = 0;               // how long he has not moved
+        std::uint32_t ms = 0;               // how long he has not come farther out
         std::uint32_t noted = 0;            // the reasons already logged, a bit each
+        std::uint32_t healMs = 0;           // the time an urgent heal has held him (kHazardHealWaitMs)
     };
     std::unordered_map<std::string, HazardWatch> hazardFirm;
     std::string hazardWalkOrder; // this tick's walk-out order to a member inside (the glue moves him at once)
@@ -58248,29 +58251,33 @@ TB_RUN_FN std::uint64_t HazardRestCloudsKey(const std::vector<HazardCloud>& clou
 // most slack that is still outside every effect's edge and every reach; -1 when none (the party then rests where it stands).
 TB_RUN_FN int HazardRestPickPoint(const std::vector<HazardRestCandidate>& points)
 {
-    int shortClean = -1;
-    int longClean = -1;
-    int fallback = -1;
-    float best = 0.0f;
+    // Clean: short, long; then the same over walks that cross a circle (a short crossing beats standing).
+    int clean[4] = {-1, -1, -1, -1};
+    int fallback[2] = {-1, -1};
+    float best[2] = {0.0f, 0.0f};
     for (std::size_t i = 0; i < points.size(); ++i)
     {
         const HazardRestCandidate& c = points[i];
         if (!c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd)
             continue;
+        std::size_t const over = c.crossesCloud ? 1u : 0u;
         float const slack = std::min(c.hostileSlackYd, c.routeSlackYd);
         if (HazardRestIsClean(c))
         {
-            int& slot = c.pathLenYd <= kHazardRestShortWalkYd ? shortClean : longClean;
+            int& slot = clean[2 * over + (c.pathLenYd <= kHazardRestShortWalkYd ? 0u : 1u)];
             if (slot < 0)
                 slot = static_cast<int>(i);
         }
-        else if (c.cloudClearYd > kHazardRestEdgeYd && slack > 0.0f && (fallback < 0 || slack > best))
+        else if (c.cloudClearYd > kHazardRestEdgeYd && slack > 0.0f && (fallback[over] < 0 || slack > best[over]))
         {
-            fallback = static_cast<int>(i);
-            best = slack;
+            fallback[over] = static_cast<int>(i);
+            best[over] = slack;
         }
     }
-    return shortClean >= 0 ? shortClean : (longClean >= 0 ? longClean : fallback);
+    for (int const slot : clean)
+        if (slot >= 0)
+            return slot;
+    return fallback[0] >= 0 ? fallback[0] : fallback[1];
 }
 
 // The shortest way out of an effect the member stands IN, when no point is clean (HazardRestPickPoint -1): the point with a complete
@@ -58283,7 +58290,9 @@ TB_RUN_FN int HazardRestShortestOut(const std::vector<HazardRestCandidate>& poin
         const HazardRestCandidate& c = points[i];
         if (!c.floorOk || !c.pathOk || c.pathLenYd > kHazardRestMaxWalkYd || c.cloudClearYd <= kHazardRestEdgeYd)
             continue;
-        if (best < 0 || c.pathLenYd < points[static_cast<std::size_t>(best)].pathLenYd)
+        HazardRestCandidate const* const held = best < 0 ? nullptr : &points[static_cast<std::size_t>(best)];
+        if (!held || (held->crossesCloud && !c.crossesCloud) ||
+            (held->crossesCloud == c.crossesCloud && c.pathLenYd < held->pathLenYd))
             best = static_cast<int>(i);
     }
     return best;
@@ -58401,7 +58410,8 @@ TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::
     std::uint32_t reads = 0;
     for (;;)
     {
-        bool clean = std::any_of(points.begin(), points.end(), [](const HazardRestCandidate& c) { return HazardRestIsClean(c); });
+        bool clean = std::any_of(points.begin(), points.end(),
+            [](const HazardRestCandidate& c) { return HazardRestIsClean(c) && !c.crossesCloud; });
         for (; !clean && next < points.size() && (inside || reads < 1); ++next)
         {
             if (points[next].cloudClearYd <= kHazardRestEdgeYd)
@@ -58410,7 +58420,7 @@ TB_RUN_FN int HazardRestScanTick(std::vector<HazardRestCandidate>& points, std::
                 break; // the rest of the points next tick
             readMs[next] = nowMs;
             ++reads;
-            clean = HazardRestIsClean(points[next]);
+            clean = HazardRestIsClean(points[next]) && !points[next].crossesCloud;
         }
         bool const allRead = next >= points.size();
         int pick = HazardRestChoosePoint(points, inside, allRead, insideMs);
@@ -58548,7 +58558,7 @@ inline void HazardNoteOrder(Run& r, const Facts& f, const std::string& order, st
 }
 
 // TortoiseBots.Run.HazardWalkOutFirm. A real player is never moved; a Spirit of Redemption, a stunned, rooted or feared member
-// cannot; a heal on somebody under kHazardUrgentHealPct finishes first.
+// cannot; a heal on another member under kHazardUrgentHealPct finishes first (one cast: HazardFirmJudge).
 inline bool HazardFirmMayOrder(HazardHold hold)
 {
     return hold != HazardHold::Player && hold != HazardHold::Spirit && hold != HazardHold::Control && hold != HazardHold::UrgentHeal;
@@ -58561,7 +58571,7 @@ inline const char* HazardHoldWord(HazardHold hold)
         case HazardHold::Player: return "a real player";
         case HazardHold::Spirit: return "spirit of redemption";
         case HazardHold::Control: return "stunned, rooted or feared";
-        case HazardHold::UrgentHeal: return "healing a member under 35%";
+        case HazardHold::UrgentHeal: return "healing another member under 35%";
         case HazardHold::Feign: return "feign death";
         case HazardHold::Channel: return "channelling";
         case HazardHold::Cast: return "casting";
@@ -58573,32 +58583,42 @@ inline const char* HazardHoldWord(HazardHold hold)
 
 enum class HazardFirm : std::uint8_t { Drop, Wait, Stands, Order };
 
-// The rule for one watched member, one tick. Drop: dead, out of the effect or in combat himself (no walk-out then). Wait: he moves,
-// or not yet kHazardFirmMs. Stands: he stays and no order can help. Order: stop what holds him and send him again.
+// The rule for one watched member, one tick. Drop: dead, out of the effect or in combat himself (no walk-out then). Wait: he comes
+// farther out (walking to and fro inside is no progress), or not yet kHazardFirmMs. Stands: he stays and no order can help. Order: stop what holds him and send him again.
 inline HazardFirm HazardFirmJudge(Run::HazardWatch& w, const MemberFact& m, std::uint32_t dt)
 {
     if (!m.hazard || !m.hazardInside || m.inCombat)
         return HazardFirm::Drop;
-    if (ai::PlanDistance(m.x, m.y, m.z, w.x, w.y, w.z) >= kHazardFirmMovedYd)
+    if (std::fabs(m.hazardCx - w.cx) >= 1.0f || std::fabs(m.hazardCy - w.cy) >= 1.0f)
     {
-        w.x = m.x;
-        w.y = m.y;
-        w.z = m.z;
+        w.cx = m.hazardCx; // another circle is the nearest: measured anew, his clock runs on
+        w.cy = m.hazardCy;
+        w.distYd = m.hazardDistYd;
+    }
+    else if (m.hazardDistYd >= w.distYd + kHazardFirmMovedYd)
+    {
+        w.distYd = m.hazardDistYd;
         w.ms = 0;
         return HazardFirm::Wait;
     }
+    if (m.hazardHold == HazardHold::UrgentHeal)
+        w.healMs += dt;
+    else if (w.healMs)
+        w.healMs = kHazardHealWaitMs + 1; // that cast is over: the next one does not hold him
     w.ms += dt;
     if (w.ms < kHazardFirmMs)
         return HazardFirm::Wait;
+    if (m.hazardHold == HazardHold::UrgentHeal && w.healMs > kHazardHealWaitMs)
+        return HazardFirm::Order;
     return HazardFirmMayOrder(m.hazardHold) ? HazardFirm::Order : HazardFirm::Stands;
 }
 
 inline void HazardFirmSent(Run& r, const MemberFact& m, const std::string& order, bool firm)
 {
     Run::HazardWatch& w = r.hazardFirm[m.name];
-    w.x = m.x;
-    w.y = m.y;
-    w.z = m.z;
+    w.cx = m.hazardCx;
+    w.cy = m.hazardCy;
+    w.distYd = m.hazardDistYd;
     w.outX = m.hazardOutX;
     w.outY = m.hazardOutY;
     w.ms = 0;
@@ -58618,9 +58638,9 @@ inline bool HazardFirmTick(Run& r, const Facts& f, std::uint32_t dt, std::string
         if (m.busy && m.hazard && m.hazardInside && !m.inCombat && !r.hazardFirm.count(m.name))
         {
             Run::HazardWatch& fresh = r.hazardFirm[m.name];
-            fresh.x = m.x;
-            fresh.y = m.y;
-            fresh.z = m.z;
+            fresh.cx = m.hazardCx;
+            fresh.cy = m.hazardCy;
+            fresh.distYd = m.hazardDistYd;
         }
         auto const it = r.hazardFirm.find(m.name);
         if (it == r.hazardFirm.end())
@@ -58640,7 +58660,7 @@ inline bool HazardFirmTick(Run& r, const Facts& f, std::uint32_t dt, std::string
             it->second.noted |= bit;
             Run::EventNote event;
             event.name = "hazard-stuck";
-            event.why = "hazard stuck: " + m.name + " in effect " + std::to_string(m.hazardSpell) + " has not moved 1 yd in 1.5 s: " +
+            event.why = "hazard stuck: " + m.name + " in effect " + std::to_string(m.hazardSpell) + " has not come 1 yd farther out in 1.5 s: " +
                 (noWay ? "no clear landing" : HazardHoldWord(m.hazardHold)) + ", health " + std::to_string(m.healthPct) + "%";
             r.runEvents.push_back(event);
         }

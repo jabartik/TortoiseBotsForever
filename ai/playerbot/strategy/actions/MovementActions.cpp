@@ -6424,7 +6424,7 @@ void MovementAction::WaitForReach(const Movement::PointsArray& path)
 // step-out had reached straight back through the ghoul's cloud, and he died there (Scholomance, 2026-12-24).
 static bool FleeCrossesCloud(PlayerbotAI* botAi, Player* bot, float x, float y)
 {
-    if (!TortoiseBots::aoe::KeepLandingOn(bot))
+    if (!TortoiseBots::aoe::KeepLandingOn(bot) || !TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm)
         return false;
     std::vector<AoeHazardCircle> clouds;
     CollectDamagingDynObjHazards(botAi, bot, clouds, true);
@@ -7915,7 +7915,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     // the step; each keeps the range and the height its aggro check allows.
     std::vector<AoeSleeper> sleepers;
     std::vector<Creature*> sleeperUnits;
-    if (packGuard)
+    auto readSleepers = [&]()
     {
         std::uint32_t const readNow = WorldTimer::getMSTime();
         if (AoeEnemyReadDue(packEnemiesMs, readNow) || packEnemiesMap != bot->GetMapId() ||
@@ -7932,7 +7932,9 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
             packEnemiesInstance = bot->GetInstanceId();
         }
         PackSleepers(sleepers, sleeperUnits);
-    }
+    };
+    if (packGuard)
+        readSleepers();
     auto wayTo = [&](std::vector<WorldPosition> const& route)
     {
         std::vector<AoePoint> way{ AoePoint{ botPos.getX(), botPos.getY(), botPos.getZ() } };
@@ -8439,6 +8441,45 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     }
     if (!bestMineRoute.empty())
         refusedOverLedge(bestMineOut.getX(), bestMineOut.getY(), bestMineOut.getZ());
+    // #1265 TortoiseBots.Run.HazardWalkOutFirm: nothing on this side of the row's line (Scholomance 2026-12-24: three stayed in the
+    // cloud and died): the nearest free spot over it. Under AvoidAoeKeepLanding the walk there is kept like any step.
+    if (ledgeLeftOut && !hazardIsMine && TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm)
+    {
+        std::vector<AoeLineExit> spots;
+        if (!packGuard)
+            readSleepers(); // the pack guard's own read, whatever its key: nobody is woken over the line
+        for (float const outYd : { 2.0f, 5.0f })
+            for (int k = 0; k < 16; ++k)
+            {
+                float const heading = static_cast<float>(k) * static_cast<float>(M_PI) / 8.0f;
+                float const x = hazardCenter.getX() + (radius + outYd) * std::cos(heading);
+                float const y = hazardCenter.getY() + (radius + outYd) * std::sin(heading);
+                float z = 0.0f;
+                if (!SameLevelFloorHeight(bot->GetMap(), x, y, botPos.getZ(), z) ||
+                    InsideAoeHazard(hazardCircle, x, y, z) || LandingInsideHazard(damagingHazards, x, y, z))
+                    continue;
+                WorldPosition const to(bot->GetMapId(), x, y, z);
+                std::vector<WorldPosition> const route = botPos.getPathTo(to, bot);
+                AoeLineExit spot{ x, y, z, 0.0f, to.isPathTo(route) };
+                for (std::size_t n = 1; spot.free && n < route.size(); ++n)
+                    spot.walkYd += route[n - 1].distance(route[n]);
+                spot.free = spot.free && !wakesPack(wayTo(route));
+                spots.push_back(spot);
+            }
+        int const pick = AoeLineExitPick(spots, botPos.getZ());
+        if (pick >= 0 && ai->CanMove())
+        {
+            AoeLineExit const& out = spots[static_cast<std::size_t>(pick)];
+            if (bot->IsSitState())
+                bot->SetStandState(UNIT_STAND_STATE_STAND);
+            bot->GetMotionMaster()->MovePoint(0, out.x, out.y, out.z, true);
+            sLog.outBasic("[BOT] ledge-step %s leaves the ground effect over the ledge line to (%.1f %.1f %.1f)",
+                bot->GetName().c_str(), out.x, out.y, out.z);
+            if (outcome)
+                *outcome = AoeStepOutcome::LastResort;
+            return true;
+        }
+    }
     if (ledgeLeftOut && outcome)
         *outcome = AoeStepOutcome::LedgeHeld;
     return false;

@@ -870,6 +870,33 @@ int main()
     }
     std::cout << "  [PASS] a flee walk through a cloud is a crossing, one away from it is not\n";
 
+    // #1265 the mage of 2026-12-24 at step 208, 18.5 s in the cloud: the step-out took him east to x 211.5, "flee from area" took him
+    // back west to 197 through the centre, four times (positions rounded). With the wider circle the first walk ends outside, and no
+    // flee walk that is not a crossing can bring him back in.
+    {
+        std::vector<AoeHazardCircle> const ghoul = {{204.5f, 128.2f, 0.0f, 6.5f}};
+        CHECK(!AoeWalkCrosses(ghoul, 205.5f, 128.4f, 0.0f, 211.5f, 128.8f)); // the step out
+        CHECK(!InsideAoeHazard(ghoul[0], 211.5f, 128.8f, 0.0f));
+        for (int flee = 0; flee < 4; ++flee) // t 73, 76, 79, 82
+            CHECK(AoeWalkCrosses(ghoul, 211.5f, 128.8f, 0.0f, 197.0f, 127.4f));
+        for (int x = 190; x <= 220; ++x)
+            for (int y = 115; y <= 142; ++y)
+                CHECK(AoeWalkCrosses(ghoul, 211.5f, 128.8f, 0.0f, float(x), float(y)) ||
+                    !InsideAoeHazard(ghoul[0], float(x), float(y), 0.0f));
+    }
+    std::cout << "  [PASS] stepped out, no flee takes him back into the cloud\n";
+
+    // #1265 no landing on this side of a ledge line: the nearest free spot over it, 3 yd up or down at most.
+    {
+        std::vector<AoeLineExit> const spots = {{1.0f, 0.0f, 0.0f, 12.0f, true}, {2.0f, 0.0f, 3.5f, 4.0f, true},
+            {3.0f, 0.0f, 0.0f, 5.0f, false}, {4.0f, 0.0f, -2.5f, 8.0f, true}};
+        CHECK(AoeLineExitPick(spots, 0.0f) == 3);   // the nearer ones: too high, or waking a pack or no way
+        CHECK(AoeLineExitPick(spots, 6.0f) == 1);
+        CHECK(AoeLineExitPick(spots, 20.0f) == -1);
+        CHECK(AoeLineExitPick({}, 0.0f) == -1);
+    }
+    std::cout << "  [PASS] over the ledge line only to a near-level spot that wakes nobody\n";
+
     // Inside a hostile dynamic object -> step out (the AvoidAuraWithDynamicObj
     // decision: DynObjIsHostileHazard gate, then the centre test). Failing
     // case before the sensor was real: the value was a stub, so this decision

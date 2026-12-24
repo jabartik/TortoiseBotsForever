@@ -124,6 +124,24 @@ namespace ai
         return false;
     }
 
+    // #1265 a spot past a ledge row's line, for a member with no landing on his side: the line serves against sleeping packs, not
+    // against life. `free`: a walk to it exists, it is clear of every effect and neither it nor the way wakes anybody.
+    struct AoeLineExit
+    {
+        float x, y, z, walkYd;
+        bool free;
+    };
+    constexpr float kAoeLineExitDzYd = 3.0f;
+    inline int AoeLineExitPick(std::vector<AoeLineExit> const& spots, float fromZ)
+    {
+        int best = -1;
+        for (std::size_t i = 0; i < spots.size(); ++i)
+            if (spots[i].free && std::fabs(spots[i].z - fromZ) <= kAoeLineExitDzYd &&
+                (best < 0 || spots[i].walkYd < spots[static_cast<std::size_t>(best)].walkYd))
+                best = static_cast<int>(i);
+        return best;
+    }
+
     // The effect's own circle: whether a unit that is not this bot (his target) stands in it. `radius` carries this bot's reach.
     inline bool InsideAoeEffect(AoeHazardCircle hazard, float x, float y, float z)
     {

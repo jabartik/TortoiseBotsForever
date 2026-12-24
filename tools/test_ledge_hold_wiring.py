@@ -341,7 +341,7 @@ class HazardRestKeepsTheLine(unittest.TestCase):
         read = body(facts, r"void ReadMemberHazard\(")
         self.assertIn("LedgeHoldHazardRowOfMember(bot, line)", read)
         self.assertLess(read.index("ai::LedgeHoldExitAllowed(line,"), read.index("scan.points.push_back(c);"))
-        self.assertIn("ReadHazardWalk(bot, from, scan.points[at], idle, line);", read)
+        self.assertIn("ReadHazardWalk(bot, from, scan.points[at], idle, line, circles);", read)
         self.assertIn("!sameLine", read)
         self.assertIn("pending, checkOwed, line.on ? &hereClearYd : nullptr);", read)
         policy = text("runtime/DungeonRunPolicy.h")
