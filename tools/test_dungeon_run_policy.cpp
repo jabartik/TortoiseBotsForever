@@ -80760,8 +80760,8 @@ static void TestCombatDropNamesRecheckTheRead()
 // Dragonmaw Retreat r25 slot 7 (2026-10-23): step 260 paused four times on "a fight lasted more than 180 s (kept on
 // by entry 62072 ... attackable)" while the boss Searistrasz (62072) lost hp steadily from 100 % to 7 % over about
 // 20 min with the party fine; he died on his own after the run was stopped. The ceiling now pauses only when no
-// engaged unit lost kFightProgressPermille in the last kFightProgressWindowMs (FightProgressTick), with a hard cap
-// (kFightHardCapMs), and a plan boss engaged on any step gets the boss ceiling.
+// engaged unit lost kFightProgressPermille in the last kFightProgressWindowMs (FightProgressTick), with an absolute
+// cap (kBossFightAbsoluteCapMs), and a plan boss engaged on any step gets the boss ceiling.
 static UnitFact HpUnit(std::uint64_t guid, std::uint32_t entry, std::uint32_t hp, std::uint32_t maxHp)
 {
     UnitFact u = Engaged(Unit(guid, entry, 5));
@@ -80781,7 +80781,7 @@ static Facts FightFacts(std::vector<UnitFact> units)
     return f;
 }
 
-static void TestSlowSteadyBossFightNeverPausesBeforeTheHardCap()
+static void TestSlowSteadyBossFightPausesAtTheAbsoluteCap()
 {
     DungeonPlan plan;
     PlanStep boss = Step(PlanStepKind::Boss, 80);
@@ -80793,30 +80793,30 @@ static void TestSlowSteadyBossFightNeverPausesBeforeTheHardCap()
     auto hpAt = [&](std::uint32_t s) { return maxHp - (s / 20) * (maxHp / 100); };
     std::uint32_t s = 0;
     bool sawHeldNote = false;
-    for (; s < kFightHardCapMs / kTickMs && r.state == State::Running; ++s)
+    for (; s < kBossFightAbsoluteCapMs / kTickMs && r.state == State::Running; ++s)
     {
         Tick(r, FightFacts({HpUnit(0xF13000F27800A001ull, 62072, hpAt(s), maxHp)}));
         if (r.note.find("past the 420 s ceiling: an engaged unit lost hp in the last 60 s") != std::string::npos)
             sawHeldNote = true;
     }
-    CHECK(r.state == State::Running && r.step == 0 && r.fightMs == kFightHardCapMs);
+    CHECK(r.state == State::Running && r.step == 0 && r.fightMs == kBossFightAbsoluteCapMs);
     CHECK(sawHeldNote);
-    // The hard cap pauses anyway, naming the units and their hp.
+    // The absolute cap pauses anyway, naming the units and their hp.
     for (int i = 0; i < 3 && r.state == State::Running; ++i, ++s)
         Tick(r, FightFacts({HpUnit(0xF13000F27800A001ull, 62072, hpAt(s), maxHp)}));
     CHECK(r.state == State::Paused && r.ceilingPaused);
-    CHECK(r.note == "a fight lasted more than 1800 s, the hard cap, though an engaged unit still lost hp (kept on by "
-        "entry 62072 (0xF13000F27800A001) attackable at 10 %)");
+    CHECK(r.note == "a fight lasted more than 900 s at this step, the absolute cap (kept on by "
+        "entry 62072 (0xF13000F27800A001) attackable at 55 %)");
     // The same on the boss's own step.
     Run b = Start(&plan);
     b.step = 1;
     std::uint32_t t = 0;
-    for (; t < kFightHardCapMs / kTickMs && b.state == State::Running; ++t)
+    for (; t < kBossFightAbsoluteCapMs / kTickMs && b.state == State::Running; ++t)
         Tick(b, FightFacts({HpUnit(0xF13000F27800A001ull, 62072, hpAt(t), maxHp)}));
     CHECK(b.state == State::Running && b.step == 1);
     for (int i = 0; i < 3 && b.state == State::Running; ++i, ++t)
         Tick(b, FightFacts({HpUnit(0xF13000F27800A001ull, 62072, hpAt(t), maxHp)}));
-    CHECK(b.state == State::Paused && b.note.find("a fight lasted more than 1800 s, the hard cap") == 0);
+    CHECK(b.state == State::Paused && b.note.find("a fight lasted more than 900 s at this step, the absolute cap") == 0);
 }
 
 // Scholomance step 64 (2026-12-24 full run): Spectral Tutor 10498 was taken to 0 % and lived, came back at 87-100 % and
@@ -80844,7 +80844,9 @@ static void TestHealedEnemyTakenDownAgainIsNoStall()
         for (std::uint32_t s = 1; s <= 185 && r.state == State::Running; ++s)
             Tick(r, facts(measured(s), members));
         CHECK(r.state == State::Running && r.fightMs == 185 * kTickMs);
-        CHECK(FightProgressTick(r, facts(770, members), kTickMs) == FightProgress::Losing);
+        // Healed back above the health it had 60 s ago on two reads in a row: its later falls no longer count.
+        CHECK(FightProgressTick(r, facts(770, members), kTickMs) == FightProgress::Stalled);
+        CHECK(r.fightHp.at(tutor).noProgress);
     }
     // Healed back up and then left untouched: paused on the first tick past the ceiling.
     Run idle = Start(&plan);
@@ -80858,7 +80860,7 @@ static void TestHealedEnemyTakenDownAgainIsNoStall()
     {
         Run r = Start(&plan);
         for (ticks = 0; ticks < 600 && r.state == State::Running; ++ticks)
-            Tick(r, facts((ticks / 20) % 2 ? trough : 1000));
+            Tick(r, facts((ticks / 10) % 2 ? trough : 1000)); // period 20 s: 60 s ago is the same phase
         return r.state;
     };
     std::uint32_t swung = 0;
@@ -80896,17 +80898,15 @@ static void TestHealedEnemyTakenDownAgainIsNoStall()
             reset.note.find("no engaged unit lost hp in 60 s") != std::string::npos);
         CHECK(reset.fightHp.at(tutor).reset);
     }
-    // One that heals for ever is taken down for ever: the hard cap ends it.
+    // One that heals back above its 60 s-ago health twice in a row no longer counts as losing hp: the 180 s rule ends it.
     Run endless = Start(&plan);
     std::uint32_t e = 0;
     auto cycle = [&](std::uint32_t t) { return facts((t / 20) % 2 ? 180 : 1000); };
-    for (; e < kFightHardCapMs / kTickMs && endless.state == State::Running; ++e)
+    for (; e < 300 && endless.state == State::Running; ++e)
         Tick(endless, cycle(e));
-    CHECK(endless.state == State::Running && endless.fightMs == kFightHardCapMs);
-    for (int i = 0; i < 3 && endless.state == State::Running; ++i, ++e)
-        Tick(endless, cycle(e));
-    CHECK(endless.state == State::Paused && endless.ceilingPaused &&
-        endless.note.find("a fight lasted more than 1800 s, the hard cap") == 0);
+    CHECK(endless.state == State::Paused && endless.ceilingPaused && e == kFightCapMs / kTickMs + 1);
+    CHECK(endless.note.find("a fight lasted more than 180 s and no engaged unit lost hp in 60 s") == 0);
+    CHECK(endless.fightHp.at(tutor).noProgress);
     // The high goes with the watch: a fight's end clears it.
     Facts out = Party(0);
     Tick(idle, out);
@@ -81170,6 +81170,94 @@ static void TestFightWithNoHpLossPastTheCeilingPauses()
     Facts quiet = Party(0);
     Tick(c, quiet);
     CHECK(c.fightHp.empty() && c.fightHpMs == 0);
+}
+
+// A fight at one step has an absolute cap from its pull, whatever its health lines say: 600 s (a boss row 900 s).
+// Its clock counts every fight tick of the step's pulls and is reset only by a new step, a wipe and a resume.
+static void TestAbsoluteFightCap()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {1})};
+    std::uint64_t const mob = 0xF130001836000001ull;
+    // A normal long fight of 400 s with falling health: past the 180 s ceiling the hp loss holds it, no pause.
+    auto falling = [](std::uint32_t s) { return 10000u - s * 10u; }; // 1 % a second
+    Run normal = Start(&plan);
+    for (std::uint32_t s = 0; s < 400; ++s)
+        Tick(normal, FightFacts({HpUnit(mob, 4300, falling(s), 10000)}));
+    CHECK(normal.state == State::Running && normal.fightStepMs == 400000);
+
+    // Units that keep healing back (still net below their 60 s-ago health) hold the ceiling: 600 s ends it.
+    auto healing = [](std::uint32_t s) { return 10000u - s * 10u + ((s % 40) >= 20 ? 50u : 0u); };
+    Run r = Start(&plan);
+    std::uint32_t s = 0;
+    for (; s <= 700 && r.state == State::Running; ++s)
+        Tick(r, FightFacts({HpUnit(0xF1300029020000A1ull, 10498, healing(s), 10000)}));
+    CHECK(r.state == State::Paused && r.ceilingPaused);
+    CHECK(r.fightStepMs == kFightAbsoluteCapMs + kTickMs);
+    CHECK(Has(r.note, "a fight lasted more than 600 s at this step, the absolute cap"));
+    CHECK(Has(r.note, "entry 10498 (0xF1300029020000A1) attackable at 40 %"));
+
+    // A new unit and a split (a tick out of combat, then combat again) do not reset the step's fight clock.
+    Run split = Start(&plan);
+    for (std::uint32_t t = 0; t < 300; ++t)
+        Tick(split, FightFacts({HpUnit(mob, 4300, falling(t), 10000)}));
+    CHECK(split.state == State::Running && split.fightStepMs == 300000);
+    Facts out = Party(0);
+    out.anyInCombat = false;
+    Tick(split, out); // the split: no combat this tick
+    CHECK(split.fightStepMs == 300000);
+    for (std::uint32_t t = 0; t < 302 && split.state == State::Running; ++t)
+        Tick(split, FightFacts({HpUnit(mob, 4300, falling(t), 10000),
+            HpUnit(0xF130001836000002ull, 4301, falling(t), 10000)})); // and a new unit
+    CHECK(split.state == State::Paused && split.fightStepMs == kFightAbsoluteCapMs + kTickMs);
+
+    // ResetStep (a new step, a wipe, a resume) clears the step's fight clock.
+    Run reset = Start(&plan);
+    for (std::uint32_t t = 0; t < 300; ++t)
+        Tick(reset, FightFacts({HpUnit(mob, 4300, falling(t), 10000)}));
+    CHECK(reset.fightStepMs == 300000);
+    ResetStep(reset);
+    CHECK(reset.fightStepMs == 0);
+    for (std::uint32_t t = 0; t < 599 && reset.state == State::Running; ++t)
+        Tick(reset, FightFacts({HpUnit(mob, 4300, falling(t), 10000)}));
+    CHECK(reset.state == State::Running && reset.fightStepMs == 599000);
+    Tick(reset, FightFacts({HpUnit(mob, 4300, falling(599), 10000)}));
+    CHECK(reset.state == State::Running); // exactly 600 s: not past the cap
+    Tick(reset, FightFacts({HpUnit(mob, 4300, falling(600), 10000)}));
+    CHECK(reset.state == State::Paused);
+
+    // A boss row may take longer: 900 s. At 700 s it still runs.
+    DungeonPlan bossPlan;
+    PlanStep boss = Step(PlanStepKind::Boss, 80);
+    boss.entry = 62072;
+    bossPlan.steps = {boss};
+    Run b = Start(&bossPlan);
+    auto bossHp = [&](std::uint32_t t) { return falling(t < 900 ? t : 900); };
+    std::uint32_t t = 0;
+    for (; t < 700 && b.state == State::Running; ++t)
+        Tick(b, FightFacts({HpUnit(0xF13000F27800A001ull, 62072, bossHp(t), 10000)}));
+    CHECK(b.state == State::Running && b.fightStepMs == 700000);
+    for (; t <= 950 && b.state == State::Running; ++t)
+        Tick(b, FightFacts({HpUnit(0xF13000F27800A001ull, 62072, bossHp(t), 10000)}));
+    CHECK(b.state == State::Paused && b.fightStepMs == kBossFightAbsoluteCapMs + kTickMs);
+    CHECK(Has(b.note, "a fight lasted more than 900 s at this step, the absolute cap"));
+}
+
+// An enemy that heals back above the health it had 60 s ago, twice in a row, is no progress: its new lows no
+// longer count as "lost hp" for the 180 s ceiling rule until a genuine new low clears it.
+static void TestHealedBackEnemyTwiceIsNoProgress()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(10, {1})};
+    std::uint64_t const mob = 0xF130001836000001ull;
+    auto hpAt = [](std::uint32_t s) { return (s / 20) % 2 ? 2000u : 10000u; }; // 20 % for 20 s, 100 % for 20 s
+    Run r = Start(&plan);
+    std::uint32_t s = 0;
+    for (; s < 300 && r.state == State::Running; ++s)
+        Tick(r, FightFacts({HpUnit(mob, 4300, hpAt(s), 10000)}));
+    CHECK(r.state == State::Paused && r.ceilingPaused && s == kFightCapMs / kTickMs + 1);
+    CHECK(Has(r.note, "a fight lasted more than 180 s and no engaged unit lost hp in 60 s"));
+    CHECK(r.fightHp.at(mob).noProgress);
 }
 
 // A possessed party member (Baroness Anastari's Possess 17244) is listed among the engaged units while the boss is
@@ -81475,20 +81563,17 @@ static void TestRaidBossFightSurvivesItsDeaths()
 {
     DungeonPlan plan;
     Run r = RaidBossRun(plan);
-    // Her hp loses 2 % every 50 s while a party member dies every 50 s from 400 s and again from 1250 s: the deaths
-    // in the last 60 s would pause a party's fight at its 420 s ceiling, and they would pause a raid's one past the
-    // 1200 s raid ceiling if a death alone counted. The raid keeps fighting.
-    for (std::uint32_t s = 0; s <= 1500; ++s)
+    // Her hp loses 2 % every 50 s while a party member dies every 50 s from 400 s: the deaths in the last 60 s would
+    // pause a party's fight at its 420 s ceiling. The raid keeps fighting up to the 900 s boss absolute cap.
+    for (std::uint32_t s = 0; s <= 850; ++s)
     {
-        std::uint32_t const down = s >= 1300 ? 4u : s >= 1250 ? 3u : s >= 450 ? 2u : s >= 400 ? 1u : 0u;
+        std::uint32_t const down = s >= 450 ? 2u : s >= 400 ? 1u : 0u;
         Facts f = RaidBossFightFacts(s, true, down, 5000);
         f.engagedUnits.push_back(HpUnit(0xF130000000200000ull + s / 30, 11262, 1000, 1000)); // whelps come and die too
         Tick(r, f);
         CHECK(r.state == State::Running);
-        if (s == 1300)
-            CHECK(r.note.find("past the 1200 s ceiling: an engaged unit lost hp in the last 60 s") != std::string::npos);
     }
-    CHECK(r.fightMs == 1501000);
+    CHECK(r.fightMs == 851000);
 }
 
 static void TestBossFightDeathsPauseOutsideARaid()
@@ -81536,7 +81621,7 @@ static void TestRaidBossFightKeyOffKeepsTheBossCeiling()
     CHECK(r.note.find("a fight lasted more than 420 s and a party member died in the last 60 s") == 0);
 }
 
-static void TestRaidBossFightFlatHpPausesPastTheRaidCap()
+static void TestRaidBossFightFlatHpPausesAtTheAbsoluteCap()
 {
     DungeonPlan plan;
     Run r = RaidBossRun(plan);
@@ -81544,27 +81629,22 @@ static void TestRaidBossFightFlatHpPausesPastTheRaidCap()
     for (; s <= 1400 && r.state == State::Running; ++s)
         Tick(r, RaidBossFightFacts(s, true, 0, 1200));
     CHECK(r.state == State::Paused && r.ceilingPaused);
-    CHECK(r.fightMs == 1262000);
-    CHECK(r.note.find("a fight lasted more than 1200 s and no engaged unit lost hp in 60 s") == 0);
+    CHECK(r.fightMs == kBossFightAbsoluteCapMs + kTickMs);
+    CHECK(r.note.find("a fight lasted more than 900 s at this step, the absolute cap") == 0);
+    CHECK(r.note.find("attackable at 64 %") != std::string::npos);
 }
 
-static void TestRaidBossFightHardCapPauses()
+static void TestRaidBossFightLosingHpPausesAtTheAbsoluteCap()
 {
     DungeonPlan plan;
     Run r = RaidBossRun(plan);
     std::uint32_t s = 0;
-    bool sawRaidCeiling = false;
     for (; s <= 2000 && r.state == State::Running; ++s)
-    {
         Tick(r, RaidBossFightFacts(s, true, 0, 5000));
-        if (s == 1300)
-            sawRaidCeiling = r.note.find("past the 1200 s ceiling: an engaged unit lost hp in the last 60 s") !=
-                std::string::npos;
-    }
-    CHECK(sawRaidCeiling);
     CHECK(r.state == State::Paused && r.ceilingPaused);
-    CHECK(r.fightMs == 1801000);
-    CHECK(r.note.find("a fight lasted more than 1800 s, the hard cap") == 0);
+    CHECK(r.fightMs == kBossFightAbsoluteCapMs + kTickMs);
+    CHECK(r.note.find("a fight lasted more than 900 s at this step, the absolute cap") == 0);
+    CHECK(r.note.find("attackable at 64 %") != std::string::npos);
 }
 
 // Onyxia walk 1: with AiPlayerbot.DungeonRunRaidBossRules, in a raid's boss fight the adds that hit the party go to
@@ -125282,8 +125362,10 @@ int main()
     TestCombatDropNamesKeepTheUnfoughtPhantom();
     TestCombatDropNamesKeepTheHeldUnit();
     TestCombatDropNamesRecheckTheRead();
-    TestSlowSteadyBossFightNeverPausesBeforeTheHardCap();
+    TestSlowSteadyBossFightPausesAtTheAbsoluteCap();
     TestHealedEnemyTakenDownAgainIsNoStall();
+    TestAbsoluteFightCap();
+    TestHealedBackEnemyTwiceIsNoProgress();
     TestFightWithNoHpLossPastTheCeilingPauses();
     TestPossessedMemberHpLossHoldsTheFightCeiling();
     TestPossessedMemberExcludedFromFocusOrders();
@@ -125294,8 +125376,8 @@ int main()
     TestBossFightDeathsPauseOutsideARaid();
     TestRaidTrashFightDeathsStillPauseWithBossRules();
     TestRaidBossFightKeyOffKeepsTheBossCeiling();
-    TestRaidBossFightFlatHpPausesPastTheRaidCap();
-    TestRaidBossFightHardCapPauses();
+    TestRaidBossFightFlatHpPausesAtTheAbsoluteCap();
+    TestRaidBossFightLosingHpPausesAtTheAbsoluteCap();
     TestRaidBossWhelpsGoToAnOffTank();
     TestRaidBossWhelpsGoPastTheFightOrderCap();
     TestRaidBossWhelpOnlyTwiceAtTheSameMob();
