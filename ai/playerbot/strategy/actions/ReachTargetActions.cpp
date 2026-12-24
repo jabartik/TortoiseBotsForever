@@ -993,6 +993,14 @@ void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<ai::St
     StandLeashIdlePacksOf(ai, bot, out);
 }
 
+// MoveOutCollisionPolicy.h: the idle enemies a crowd sidestep is refused toward, read once for the whole search (the leash's
+// own read, no run-role filter: dungeons and raids, bot-led and player-led).
+void ai::CollisionIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out)
+{
+    out.clear();
+    StandLeashIdlePacksOf(ai, bot, out);
+}
+
 // Whether the point (x, y, z) has sight of the enemy: one behind a wall does not wake there.
 bool ai::FormationPackSeen(Player* bot, float x, float y, float z, ai::StandPullIdlePack const& pack)
 {
