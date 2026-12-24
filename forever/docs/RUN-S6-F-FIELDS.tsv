@@ -152,6 +152,9 @@ packNearestLeftRead	1825	yes	filled	1	grid search of the step's entries, classif
 hopUnits	1826	A	filled	3	Trinity::AnyUnfriendlyUnitInObjectRangeCheck Grids/Notifiers/GridNotifiers.h:1190 + Cell::VisitAllObjects, IsWithinLOSInMap Object.h:364, at most 4 path queries
 bossDeadNearSpot	1830	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
 bossDeadNearLead	1831	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
+bossReadAlive	1831	A	filled	1	grid search of the boss entry: a living one, before the row's radius filter
+bossEncounterKnown	1832	A	filled	1	BossRecordOf of the boss row's entry (InstanceScript::GetBossState by encounter name)
+bossEncounterDone	1833	A	filled	1	that encounter state reads DONE
 bossCorpseGuid	1835	A	filled	2	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
 bossCorpseX	1836	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
 bossCorpseY	1836	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
@@ -382,6 +385,7 @@ leadPullActive	2561	A	filled	1	PullStrategy::HasPullStarted() || IsCommandActive
 standPullPlainFallback	2679	A	config	2	PlayerbotAIConfig (AiPlayerbot.DungeonRunStandPullPlainFallback, #1028), copied once per read
 standPullShotAbortYd	3111	A	config	2	TortoiseBots.Run.StandPullShotAbortYd (tortoisebots.conf, default 0), copied once per read (TbRunFacts.cpp ReadConfig, ApplyConfig); the key that bounds a no-walk stand-pull row's shot walk before the abort
 pullCastLosFailed	3164	A	filled	1	the lead bot's failed pull cast read from its BotSession (TortoiseBots.Run.StandPullShotLosAhead): a newer SPELL_FAILED_LINE_OF_SIGHT failure while AwaitPull; the policy ends the pull at once
+pullDeadZoneCancelled	3585	A	filled	1	the lead bot's PullStrategy note of a dropped dead-zone pull, taken once while AwaitPull; the policy ends the pull
 bodyPullReach	3051	A	filled	2	the body pull's way scan around the step-off point (Run::bodyScanX/Y/Z, claimed by Run::bodyScanGuid): live hostiles neither inert nor evading (ReadRunnerPacksImpl in TbRunFacts.cpp ReadFacts), read only on a body-pull step; the policy's way scan reads each entry's place and reach
 bodyPullReachFor	3052	A	filled	2	the unit handle (Facts::bodyPullReach) the body-pull way scan answered for (Run::bodyScanGuid), 0 until read or when the read gave up
 standPullOwnBodies	2698	no	filled	1	a living body of each own formation (StandPullOwnObs bodyGuid/entry/x/y/z/attackable/bodyStealthed/evading/health/maxHealth, the row's own read in TbRunFacts.cpp StandPullOwn), filled by FillStandPullOwn (forever/src/host/run/TbRunFactsPure.h); the off-lap locate pulls it where it stands

@@ -100,6 +100,12 @@ void RefreshQuestTravel();
 // bot update). Only when the gather index is on.
 void FillGatherSpawnAreasAtBoot();
 
+// The terrain of both continents is held from boot to shutdown. The core keeps only a weak reference to it, so on a
+// continent nobody has been on each area read (a route check, a farm route probe) built it from disk again on the
+// caller's thread. The grids a read loads are still freed by the core's cleanup.
+void HoldContinentTerrain();
+void ReleaseContinentTerrain();
+
 // Logout: the bot's gather probe slots go; a search still running is kept until it ends (it is never waited for here).
 void ForgetGatherProbes(uint64_t botGuidCounter);
 

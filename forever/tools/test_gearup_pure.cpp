@@ -420,6 +420,34 @@ void TestWords()
     CHECK(std::string(g::RoleName(g::Role::Healer)) == "healer");
 }
 
+// The spec a gearup judges by is the one the bot is being given: a `.tb spec` order still waiting in the queue beats the talents.
+void TestQueuedSpecTab()
+{
+    CHECK(g::GearupSpecTab(0, 1) == 0);    // queued Assassination over the combat tree it still has
+    CHECK(g::GearupSpecTab(2, -1) == 2);   // and with no talents at all
+    CHECK(g::GearupSpecTab(-1, 1) == 1);   // nothing queued
+    CHECK(g::GearupSpecTab(-1, -1) == -1);
+}
+
+// The second look after a spec: three tries out of a fight, then nothing until the level or the hands change.
+void TestRejudgeTries()
+{
+    CHECK(g::RejudgeMayTry(0, false));
+    CHECK(g::RejudgeMayTry(2, false));
+    CHECK(!g::RejudgeMayTry(3, false));
+    CHECK(g::RejudgeMayTry(3, true));
+}
+
+// A worn weapon of the wrong kind for the spec never keeps its slot against a lower-scored piece of the right kind.
+void TestWrongKindGivesWay()
+{
+    std::vector<g::Candidate> pool = { Make(1700, g::kQualityRare, 63, 58, 13, kWeapon, 15, 100) };
+    g::Candidate const fist = Make(22317, g::kQualityRare, 63, 58, 13, kWeapon, 13, 900);
+    CHECK(g::GrantableAttempts(pool, &fist).empty());
+    CHECK(g::GrantableAttempts(pool, &fist, false).empty());
+    CHECK(g::GrantableAttempts(pool, &fist, true).size() == 1);
+}
+
 // `.tb gearup ... replace` destroys the piece its swap put in the bags, on a test or run bot only, and only when the character's account is a
 // pool or test account (the `.tb create` rule, world::CreateAccountAllowed, read here for real). A plain upgrade keeps the piece it displaces,
 // the sender's own character keeps its gear, a real player's bot (an owner's alt, a hire, a claim) keeps its gear, a quest item is never
@@ -807,6 +835,9 @@ int main()
     TestLevelCap();
     TestWords();
     TestReplacedPieceDestroy();
+    TestQueuedSpecTab();
+    TestWrongKindGivesWay();
+    TestRejudgeTries();
     TestRoleWordsPerClass();
     TestRoleFromTalents();
     TestAgilityAndRangedWeights();

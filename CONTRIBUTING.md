@@ -33,7 +33,9 @@ issue  ->  your branch  ->  PR into dev (owner approves)  ->  dev into main (own
    `dev` in one pull request once it is complete.
 4. **The owner approves every merge into `dev`.** `dev` is where finished work
    waits for the next release; only the owner merges `dev` into `main` and
-   makes releases.
+   makes releases. Right after a release, raise the number in `VERSION.txt`
+   in `dev` to the released one: releases are not merged back into `dev`, and
+   a build from `dev` names the number in that file.
 5. **Big new features are opt-in.** A big new feature or system (a new mode,
    a new way of controlling bots) ships behind a config key that is off by
    default. Fixes and smaller behaviour improvements do not need one.
@@ -48,7 +50,7 @@ Using an AI agent? Read [`AGENTIC_GUIDELINES.md`](AGENTIC_GUIDELINES.md).
 ## Current core target
 
 TortoiseBots targets the `forever` branch of
-[`Karrz1/TrinityCore`](https://github.com/Karrz1/TrinityCore) (ForeverCore; the pin
+[`Karrz1/ForeverCore`](https://github.com/Karrz1/ForeverCore) (the pin
 is in `forever/PINNED_CORE`). Build and test integration changes against it.
 The release build (a `dev` to `main` merge request) and the release itself use exactly that commit and name it in the
 job log, the release notes and the `core-commit.txt` release file. To try another core, set the CI variable

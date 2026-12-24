@@ -43,7 +43,7 @@ Type `.bot revive <Name>`, or `.bot revive all`. Add the word `here` to bring th
 
 ### What happens when I die?
 
-A priest or paladin bot of your party can raise you when the fight is over. You can also release and walk back as usual. In a dungeon run with you in it, the run waits for you and tells you in chat if your bots cannot raise you and what to type.
+A priest, paladin or shaman bot of your party can raise you when the fight is over. You can also release and walk back as usual. In a dungeon run with you in it, the run waits for you and tells you in chat if your bots cannot raise you and what to type.
 
 ### What happens when I lose the connection or log out?
 
@@ -51,7 +51,7 @@ Your own `.bot add` characters log out with you at once, and a run that they mad
 
 ### How do I get my bots back afterwards?
 
-Log in and type `.bot add <Name>` for each of them, then `.bot summon <Name>` if a bot is somewhere else. A server can set `TortoiseBots.Player.ReturnBotsMinutes` so that your own bots are added again by themselves after a lost connection; it is off by default and has not been tested in live play. A hired companion that was dismissed must be hired again.
+Log in and type `.bot add <Name>` for each of them, then `.bot summon <Name>` if a bot is somewhere else. After a lost connection (not after you log out) the server adds your own `.bot add` bots that were in your party again by itself, when you log back in on the same character within 10 minutes (`TortoiseBots.Player.ReturnBotsMinutes`; a server can change the time or set `0` to switch it off). A hired companion that was dismissed must be hired again.
 
 ### How do I start a dungeon?
 
@@ -77,7 +77,7 @@ The number of bots in the world is the main cost in processor time and memory. T
 
 ### Which version do I install?
 
-A plain `git clone` gives you the development branch, `dev`. For a released version, check out its tag, for example `git checkout v0.4.1`; the tags are listed on the [releases page](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/releases). The command `.bot version` does not show a version number yet.
+A plain `git clone` gives you the development branch, `dev`. For a released version, check out its tag, for example `git checkout v1.0.0`; the tags are listed on the [releases page](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/releases). `.bot version` shows which one a server runs: the release alone (for example `1.0.0`) for a build of a release tag, the last release plus a short commit (for example `1.0.0+0123456789`) for any other build, or `1.0.0+unknown` when the commit could not be read, as in a downloaded source archive.
 
 ### How do I update?
 
@@ -85,4 +85,4 @@ Back up your databases and config files first. Then follow [Updating](../server/
 
 ### Where do I report a fault?
 
-Open an issue at [gitlab.com/tortoisebots/TortoiseBotsForever](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/issues), or ask on [Discord](https://discord.gg/A2QeKRtHcb). Write what you did, what you expected and what happened, the output of `.bot version`, and for a dungeon run the line of `.bot run status`. Do not post passwords or server addresses.
+Open an issue at [gitlab.com/tortoisebots/TortoiseBotsForever](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/issues), or ask on [Discord](https://discord.gg/A2QeKRtHcb). Write what you did, what you expected and what happened, the `TortoiseBots: version:` line of `.bot version` (version, module commit and core commit; a server owner also gets it with `.tb version` on the console), and for a dungeon run the line of `.bot run status`. Do not post passwords or server addresses.

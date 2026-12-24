@@ -22,7 +22,7 @@ Every value is read when the bot engine starts, so a change needs a server resta
 
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
-| [`AiPlayerbot.AvoidAoeKeepLanding`](#aiplayerbotavoidaoekeeplanding) | `0` | A bot stepping out of a fire or cloud finishes the step instead of changing its mind every moment. |
+| [`AiPlayerbot.AvoidAoeKeepLanding`](#aiplayerbotavoidaoekeeplanding) | *(unset)* | A bot stepping out of a fire or cloud finishes the step instead of changing its mind every moment. |
 | [`AiPlayerbot.AvoidAoePackGuard`](#aiplayerbotavoidaoepackguard) | `0` | A bot never steps out of a fire or cloud into another group of enemies. |
 | [`AiPlayerbot.AvoidCreatureAuras`](#aiplayerbotavoidcreatureauras) | `1` | Bots keep out of permanent damaging creature auras and hazardous monsters. |
 | [`AiPlayerbot.BombRunoutDistance`](#aiplayerbotbombrunoutdistance) | `30` | Yards a bomb carrier must be clear of the group before its debuff may be cured. |
@@ -86,12 +86,17 @@ Every value is read when the bot engine starts, so a change needs a server resta
 
 ### `AiPlayerbot.AvoidAoeKeepLanding`
 A bot stepping out of a ground effect walks to the spot it chose.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** unset · **Values:** `0` off, `1` on · **Restart:** needed
+
+Without a line in the config file it is on in a five-man dungeon run (a paused run too) and off everywhere else: raid runs, raids,
+battlegrounds, a player's own party and bot-only groups outside a run. A line with `0` or `1` rules everywhere.
 
 <details>
 <summary>How it works in detail</summary>
 
 A ground effect is read as wide as the server hits with it (its radius plus the bot's own reach, about 1.5 yards for a player). A step out of a cloud or a trap is not ordered again and not interrupted until the bot himself is clear of them (by 2 yards); the walk then goes on to its spot like any other, and his heals, taunts and reactions come back. The walk is stopped and a new spot chosen when an effect covers its end, when the bot has not moved for a second or, with `AiPlayerbot.AvoidAoePackGuard`, when the rest of the way would now wake an enemy. Another movement (a player's command, a run order, a teleport) takes over at once. A bot without a target looks for a clear spot all round, the near ones first. Steps away from a creature (a spinning boss, a mine, a damaging aura) are chosen again as before.
+
+With the key on (and `TortoiseBots.Run.HazardWalkOutFirm`), a flee (to a member, along the leader's trail or a step away) never takes a walk that enters such an effect, or goes deeper into one; with no other walk the bot stays and fights.
 
 Off: the step is chosen again about ten times a second.
 
@@ -517,7 +522,7 @@ Lets a player who leads his own party start a player-led run.
 <details>
 <summary>How it works in detail</summary>
 
-The start is `.tb run start <tank> <plan> lead=player`, typed by the player who leads the party. He walks wherever he likes; the run reads where he stands and its tank pulls the plan's open pack or boss near him. The run never orders a walk.
+The start is `.bot run start [<plan>] lead=player`, typed by the player who leads the party (a GameMaster can also use `.tb run start <tank> <plan> lead=player`). He walks wherever he likes; the run reads where he stands and its tank pulls the plan's open pack or boss near him. The run never orders a walk.
 
 `0` refuses the word with `disabled` and ends a player-led run already going on the next tick. Without `lead=player` a run is bot-led, as always.
 
@@ -790,6 +795,8 @@ With `TortoiseBots.Run.StandPullAdoptArrival` on (default `1`), a stand-pull row
 With `TortoiseBots.Run.PostClearTetherYd` above `0` (default `12`, `0` off; clamped to 0-30 yd), a stand-pull pull row that clears onto a rest or wait_clear row arms a post-clear tether: the fight tether then anchors on the cleared row's stand (its leash anchor while the leash is on, else its fight point, else its stand), uses the smaller of `AiPlayerbot.DungeonRunFightTetherYd` and this value, and holds melee members on every target, not only runners. A `post-clear-tether` event names the anchor, the bound and the cleared step; the tether ends on a step change, a dead lead bot, the lead bot in combat, the lead bot or any member more than the key plus 5 yd from the tether point, a new stand-pull leash, the key read as `0`, or its 120 s cap, with a `post-clear-tether-end` event naming why.
 
 With `TortoiseBots.Run.HazardRest` on (default `1`), a member that is not itself in combat and stands in, or within 3 yd of, a hostile damaging ground effect (a creature's cloud or ring on the floor, such as the 5 yd poison cloud a dead Diseased Ghoul leaves for 20 s, or a creature's periodic ground aura; a friend's or a player's effect never counts) is walked out of it while the run waits or rests (begin, regroup, rest, wait, a task's wait), whoever else fights, when it stands idle and has had no run order of its own for 3 s. It never goes out during a walk, a pull that is out, a hold spot or fight-point stay, a hop or crossing, or a walk back. The point is the nearest one at least 4 yd clear of every such effect (so it does not flag again and shuttle), on the member's own floor, over a complete navmesh walk of at most 45 yd (a walk of up to 15 yd first), whose WHOLE route stays outside the real aggro reach (with sight, same floor) of every unpulled hostile. With no such point the farthest one that is still outside every effect and every reach is taken; a member standing in the effect with none of those is walked the shortest way out; one outside it rests where it stands. For a member inside, routes are read in the same tick until a clean one is found; for one only near, one a tick, and the rest is held meanwhile. While such a member walks no rest starts and a running one is suspended, when the rest is owed (not in an event, an escort's wait or with a wipe return coming); the rest is a party-wide order, so the others rest once the walker is clear, and the suspended rest goes on to its end lines, not only the start lines. The orders go to the flagged members in turn, again every 4 s, and stop after 25 s per plan step. The 25 s count on every tick a member stands in an effect. A member standing INSIDE the effect is walked out once it has stood for a second (no quiet wait); one inside with no walk out of it (the 25 s spent, or no way found) keeps the rest waiting, 25 s at most, then the run pauses naming the member, the spell and the place. For a member only NEAR an effect the hold applies only on a tick on which a walk out is under way or ordered (during a walk back, a hop or a pull the run's own rules go on). A member INSIDE an effect that has stood for a second is walked out in every phase, a walk back included (one crossing on the run's walk is not turned back), and no rest starts or goes on while he is being walked out. The two 25 s clocks (the walks, the rest's wait) start over once no member has stood in an effect for 3 s, so the next cloud in the same step is walked out of again. Each walk logs `hazard-rest` with the member, the spell and the yards from the effect's centre (or `no clear point`), and `hazard-rest-end` when it ends. A player-led run is neither held nor helped: the player moves the party. No walk out is ordered for a member who is in the air, on an exact or direct hop or ledge row, part of a pull that is out, casting, channelling, looting or carrying out a click or loot order (he finishes first). He does not stop the others resting outside. No order of the run is held back or changed for an effect, but a pull whose stand lies in one waits, 30 s for each effect at most. A member walked out of an effect is not walked out of the same one again for 10 s unless he loses health after coming back. A member inside with no point outside every idle pack's reach takes the shortest way out all the same.
+
+With `TortoiseBots.Run.HazardWalkOutFirm` on (default `1`), a member inside an effect who is ordered out is moved at once. If he has not come 1 yd farther out in 1.5 s, the run logs `hazard-stuck` once per reason (with the effect's spell and his health), ends his cast or channel, feign death, meal or drink, and sends him to the next landing, again while he stays inside. A member who is casting when he is found inside, and so is not ordered at first, gets the same after 1.5 s. The key also lets a bot with no landing on his side of a ledge row's line step over it, to a spot at most 3 yd higher or lower that wakes no sleeping pack, and keeps every bot from starting a meal, drink or bandage inside a creature's ground cloud. A heal on another member under 35% is left to finish for one cast; a heal on himself never holds him. The walk prefers a way that crosses no cloud, and the next landing is taken only if it is clear of effects and of sleeping packs. A real player is never moved, and a Spirit of Redemption or a stunned, rooted or feared member is only logged.
 </details>
 
 ### `AiPlayerbot.DungeonRunStandPullLosPause`

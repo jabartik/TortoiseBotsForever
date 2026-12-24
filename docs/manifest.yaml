@@ -212,7 +212,7 @@ nodes:
   - id: play-dungeons-stratholme-live
     path: play/dungeons/stratholme-live.md
     category: play
-    summary: The Stratholme live-side route for the run leader on map 329, with its level-60 party, three legs, 274 steps, 62 pulls, four boss steps (Timmy the Cruel, Archivist Galford, Balnazzar, Cannon Master Willey), the run keys, the route in plain words, the known stops and their fixes, the full-run proof and the rows changed since.
+    summary: 'How a party of bots plays the living side of Stratholme at level 60: how to start, how long it takes, the bosses in order, the hard spots and the known limits.'
   - id: play-dungeons-ragefire-chasm
     path: play/dungeons/ragefire-chasm.md
     category: play
@@ -260,7 +260,7 @@ nodes:
   - id: play-dungeons-blackrock-depths
     path: play/dungeons/blackrock-depths.md
     category: play
-    summary: Draft Blackrock Depths route for the run leader on map 230, with its ten legs, 958 steps, 245 pulls, 11 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished.
+    summary: 'How a party of bots plays Blackrock Depths at level 60: how to start, how long it takes, the bosses in order, the hard spots and the known limits.'
   - id: play-dungeons-lower-blackrock-spire
     path: play/dungeons/lower-blackrock-spire.md
     category: play

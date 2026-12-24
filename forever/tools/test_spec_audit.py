@@ -116,6 +116,12 @@ class DeadConditionTest(unittest.TestCase):
 class CheckTablesTest(unittest.TestCase):
     """`--check` against the committed tables."""
 
+    def test_the_table_is_read_with_the_module_names(self):
+        warlock = spec_audit.load_class_spells(spec_audit.ROOT)['warlock']
+        self.assertIn(11713, warlock['curse of agony']['ids'])
+        self.assertIn(603, warlock['curse of doom']['ids'])
+        self.assertNotIn('bane of agony', warlock)
+
     def test_check_passes_on_committed_tables(self):
         self.assertEqual(spec_audit.check_tables(ROOT), [])
 

@@ -9,6 +9,8 @@
 #include "playerbot/policy/pull/PullReachPolicy.h"
 #include "playerbot/policy/pull/PullReturnPolicy.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
+#include "host/run/TbRunHooks.h"  // BotInLiveRun
+#include "host/run/TbRunPlan.h"   // the tank's stand or hold point
 
 using namespace ai;
 
@@ -286,10 +288,49 @@ std::string PullStrategy::GetSpellName() const
     return spellName;
 }
 
+DeadZonePull PullStrategy::GetDeadZonePull(Unit* target) const
+{
+    Player* const bot = ai->GetBot();
+    if (!bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId() || pullActionName != "shoot" ||
+        !PlayerbotAI::IsTank(bot, true) || !TortoiseBots::run::BotInLiveRun(bot))
+        return DeadZonePull::None;
+    DeadZonePullFacts facts;
+    facts.inRun = true;
+    facts.tank = true;
+    facts.tooClose = GetRangedBlocker(bot->GetDistance(target)) == PullRangedBlocker::TooClose;
+    if (!facts.tooClose)
+        return DeadZonePull::None;
+    facts.inSight = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+    facts.inMelee = bot->IsWithinMeleeRange(target);
+    float stepX = 0.0f, stepY = 0.0f;
+    DeadZoneStepPoint(bot->GetPositionX(), bot->GetPositionY(), target->GetPositionX(), target->GetPositionY(), stepX, stepY);
+    facts.stepClear = DeadZoneStepClear(ai, bot, target, stepX, stepY);
+    // A stand pull's stand or fight point, or a sweeping hold's spot.
+    ai::StandPullLeash leash;
+    bool tankFighting = false;
+    uint64_t tankTarget = 0;
+    ai::HoldTankLeash hold;
+    bool const stand = TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTarget);
+    facts.holdsPoint = stand || TortoiseBots::run::HoldLeashOfTank(bot, hold);
+    if (facts.holdsPoint)
+        facts.stepFromPointYd = std::hypot(stepX - (stand ? leash.x : hold.x), stepY - (stand ? leash.y : hold.y));
+    return DecideDeadZonePull(facts);
+}
+
 float PullStrategy::GetRange() const
 {
     if (GetPullActionName() == "reach pull")
+    {
+        // A dead-zone pull is in range only where it can be made (in melee and sight): else the pull action must not
+        // count it as opened, it asks the reach (which steps in or cancels).
+        Unit* const target = GetTarget();
+        DeadZonePull const deadZone = target ? GetDeadZonePull(target) : DeadZonePull::None;
+        if (deadZone == DeadZonePull::Here)
+            return std::max<float>(ATTACK_DISTANCE, ai->GetBot()->GetDistance(target) + CONTACT_DISTANCE);
+        if (deadZone != DeadZonePull::None)
+            return 0.0f;
         return ATTACK_DISTANCE;
+    }
 
     float range;
 
@@ -714,9 +755,6 @@ float PullMultiplier::GetValue(Action* action)
 
 void PossibleAdsStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
-    triggers.push_back(new TriggerNode(
-        "possible ads",
-        NextAction::array(0, new NextAction("flee with pet", ACTION_EMERGENCY), NULL)));
 }
 
 void PullBackStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)

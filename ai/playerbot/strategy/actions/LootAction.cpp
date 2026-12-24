@@ -12,6 +12,7 @@
 #include "../../policy/loot/GameObjectPickupPolicy.h"
 #include "../../policy/loot/LootRollPolicy.h"
 #include "LootAction.h"
+#include "playerbot/strategy/values/NearestGameObjects.h"
 #include "LootAddonPush.h"
 #include "LootRollAction.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
@@ -91,6 +92,8 @@ bool OpenLootAction::Execute(Event& event)
 {
     // First, before any early return: LastRefusal() names this call's refusal or none, never an earlier call's.
     refusal = nullptr;
+    if (StandsInGroundCloud(ai, bot)) // #1265: the walk out comes first
+        return false;
     // mod-playerbots parity (OpenLootAction::Execute): never re-issue the
     // gather cast while one is running. The failure count below must not see
     // this tick either, or the three-strike abandon wedged the node before

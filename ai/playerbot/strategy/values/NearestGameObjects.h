@@ -90,6 +90,8 @@ namespace ai
     // With `creatureCastersOnly` a player-controlled caster is skipped
     // altogether: the step-out and the hold leave the open world and PvP
     // against players unchanged.
+    // #1265 TortoiseBots.Run.HazardWalkOutFirm: the bot stands inside a creature's ground cloud: no meal, drink or bandage starts.
+    bool StandsInGroundCloud(PlayerbotAI* ai, Player* bot);
     void CollectDamagingDynObjHazards(PlayerbotAI* ai, Player* bot, std::vector<AoeHazardCircle>& out,
         bool creatureCastersOnly = false);
 

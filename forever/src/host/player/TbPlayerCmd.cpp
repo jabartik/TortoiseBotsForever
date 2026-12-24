@@ -5,6 +5,7 @@
 #include "runtime/ClaimLifecycle.h"
 #include "behavior/PlayerConvenience.h"
 #include "host/player/TbPlayerCmd.h"
+#include "host/TbOwnedReturn.h"
 #include "host/player/TbChoiceCmd.h"
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/player/TbPlayerCommander.h"
@@ -19,6 +20,7 @@
 #include "host/hire/TbHireTiersPure.h"
 #include "host/TbSummonPartyPure.h"
 #include "host/player/TbUpkeep.h"
+#include "TbVersion.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -46,7 +48,6 @@
 #include "DB2Stores.h"
 #include "Define.h"
 #include "InstanceScript.h"
-#include "GitRevision.h"
 #include "Group.h"
 #include "Log.h"
 #include "Map.h"
@@ -624,6 +625,8 @@ bool HandleLogout(Player* player, Caller const& caller, OwnerScope const& scope,
         Refuse(player, "logout", CodeOf(verdict), "you may not log that bot out");
         return true;
     }
+    // Sent away on purpose: a lost connection does not bring it back.
+    TortoiseBots::ownedreturn::Forget(bot->GetGUID());
     // A hire is not a bot that may be parked: logging it out ends the hire and deletes its character,
     // and no fee is returned (the fee is for the hire that ran).
     // A hire with no ledger row is no hire any more and is logged out like any bot.
@@ -1707,12 +1710,12 @@ bool HandleGoto(Player* player, Caller const& caller, OwnerScope const& scope, s
     return true;
 }
 
-// TB's `.bot version` / `.bot about` / `.bot credits` (commands/Info.cpp HandleVersion): the build id, the
-// addon version line and the author notice NOTICE.md requires.
+// TB's `.bot version` / `.bot about` / `.bot credits` (commands/Info.cpp HandleVersion): the version with the module's and
+// the core's commit (what a fault report needs), the addon version line and the author notice NOTICE.md requires.
 bool HandleVersion(Player* player)
 {
-    Say(player, "TortoiseBots: version: forever-port (core " + std::string(GitRevision::GetFullVersion()) + ")");
-    Say(player, "TBM:VERSION|forever-port");
+    Say(player, "TortoiseBots: version: " + VersionReport());
+    Say(player, "TBM:VERSION|" + BuildVersion());
     Say(player, "TortoiseBots: version: by Sagiroth - https://gitlab.com/tortoisebots/TortoiseBots (AGPL-3.0 or GPL-2.0+, source available)");
     return true;
 }

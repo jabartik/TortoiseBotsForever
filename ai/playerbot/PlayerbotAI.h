@@ -15,7 +15,9 @@
 #include "BotDiagnostics.h"
 #include "HealerDiagnostics.h"
 #include "playerbot/DeathClusterPolicy.h"
+#include "playerbot/policy/combat/StaleCombatMobPolicy.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
+#include "playerbot/JumpSearchPolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/GatherSpotPolicy.h"
 #include "playerbot/policy/heal/DispelTargetPolicy.h"
@@ -681,6 +683,8 @@ public:
     bool CanCastSpell(uint32 spellid, float x, float y, float z, uint8 effectMask, bool checkHasSpell = true, Item* itemTarget = nullptr, bool ignoreRange = false, bool ignoreInCombat = false, bool ignoreMount = false, SpellCastResult* checkResult = nullptr);
 
     virtual bool CastSpell(std::string name, Unit* target, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
+    // The rank the two casts by name above use: `spellId`, or in combat one rank lower for an unpayable HoT or shield.
+    uint32 PayableRank(uint32 spellId) const;
     bool CastSpell(uint32 spellId, Unit* target, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
     bool CastSpell(uint32 spellId, GameObject* goTarget, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
     bool CastSpell(uint32 spellId, float x, float y, float z, Item* itemTarget = nullptr, bool waitForSpell = true, uint32* outSpellDuration = nullptr);
@@ -937,6 +941,14 @@ public:
     // A series of random running jumps, like a player's: the jumps still to come after this one's landing.
     void SetJumpChainLeft(uint8 left) { jumpChainLeft = left; }
     uint8 GetJumpChainLeft() const { return jumpChainLeft; }
+    void HearJumpOrder(bool order, bool retry) { keptJumpOrder.Heard(order, retry); }
+    // After a player's `jump` order searched: kept for UpdateAI when it came short of time (JumpSearchPolicy.h).
+    void NoteJumpOrder(bool noTime, std::string const& asked, ObjectGuid owner, bool retry, uint32 nowMs)
+    {
+        keptJumpOrder.After(noTime, retry, nowMs);
+        keptJumpAsked = asked;
+        keptJumpOwner = owner;
+    }
     // ignoreReturnHold: the body's own state only (facing an attacker is no move).
     bool CanMove(bool ignoreReturnHold = false);
     // The UpdateAI call this is (a scan cache's key): one bot updates at a time on a thread.
@@ -1373,7 +1385,7 @@ protected:
     uint32 channelWaitSpellId = 0;
     // #1296 point 9 (StaleCombatMobPolicy.h): the creatures in combat with this bot that have no victim, since when
     // (getMSTime), and the countdown to the next look.
-    std::unordered_map<ObjectGuid, uint32> staleCombatNoVictimSince;
+    std::unordered_map<ObjectGuid, ai::StaleCombatLook> staleCombatNoVictimSince;
     uint32 staleCombatCheckMs = 0;
     void UpdateStaleCombatMobs(uint32 elapsed);
     BotCheatMask cheatMask = BotCheatMask::none;
@@ -1381,6 +1393,9 @@ protected:
     uint32 jumpTime;
     WorldPosition runOnAfterJump;
     uint8 jumpChainLeft = 0;
+    ai::JumpOrderKept keptJumpOrder;
+    std::string keptJumpAsked;
+    ObjectGuid keptJumpOwner;
     bool fallAfterJump;
     // Last SpeedChange diagnostic row, in milliseconds (RaidBossDiagnostics).
     uint32 speedChangeAckLogMs = 0;
@@ -1581,7 +1596,18 @@ protected:
     void NoteReactionMetricCast(SpellInfo const* info, int32 castOrChannelMs);
     void TickReactionMetrics();
 
+    // Interrupt latency (same key): the casts picked and not yet seen end. Defined in InterruptTargetValue.cpp.
+    ai::reaction::BotKickState<ObjectGuid> m_reactionKick;
+    void TickReactionKicks(ai::reaction::Role role);
+
 public:
+    // The "interrupt target" pick returned `target`.
+    void NoteReactionKickPick(Unit* target);
+    // The core's id of the cast on `target`'s bar, read before a kick. Empty without a cast.
+    ObjectGuid ReactionCastId(Unit* target) const;
+    // The core accepted the bot's interrupt of that cast; `landed`: the cast bar is gone or changed.
+    void NoteReactionKick(Unit* target, ObjectGuid const& castId, bool landed);
+
     enum class CampPhase : uint8
     {
         Idle = 0,

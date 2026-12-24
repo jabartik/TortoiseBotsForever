@@ -184,6 +184,28 @@ int main()
         Check(SeenDeadNext(seen, deadInWorld, absent).count("Mtank"), "the dead member absent keeps its mark");
     }
 
+    // ---- Spirit of Redemption: one death, counted at the blow and not again at the spirit's end ----
+    {
+        std::set<std::string> seen;
+        std::uint32_t deaths = 0;
+        auto tick = [&](std::vector<std::string> const& deadNames, std::vector<std::string> const& spirit)
+        {
+            std::set<std::string> const dead = DeadInWorld(deadNames, {}, spirit);
+            for (std::string const& name : dead)
+                deaths += seen.count(name) ? 0 : 1;
+            seen = SeenDeadNext(seen, dead, {});
+        };
+        tick({}, { "Mpri" });
+        Check(deaths == 1, "a priest in Spirit of Redemption is counted dead");
+        tick({}, { "Mpri" });
+        tick({ "Mpri" }, {});     // the spirit ends, the body lies there
+        Check(deaths == 1, "the spirit's end is no second death");
+        tick({}, {});             // released and revived at the entrance
+        Check(deaths == 1 && seen.empty(), "alive again: the mark is dropped");
+        tick({}, { "Mpri" });
+        Check(deaths == 2, "the next blow is a new death");
+    }
+
     // ---- the members that really left the world: a connected member between maps did not leave ----
     {
         std::set<std::string> const absent{ "Mtank", "Mhealer" };

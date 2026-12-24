@@ -1222,6 +1222,7 @@ int main()
         std::string const text = c::kRunNeedsBotTank;
         CHECK(text.find("a player cannot be its tank") != std::string::npos);
         CHECK(text.find(".bot run start [<plan>] tank <Bot>") != std::string::npos);
+        CHECK(text.find(".bot run start [<plan>] lead=player tank <Bot>") != std::string::npos);   // else a player-led start turns bot-led
         CHECK(text.find(".bot hire warrior tank") != std::string::npos);
         CHECK(text.find("/uninvite <Bot>") != std::string::npos);
         CHECK(c::NamesSelfAsTank({ "start", "scarlet_armory", "tank", "flptank" }, "Flptank"));

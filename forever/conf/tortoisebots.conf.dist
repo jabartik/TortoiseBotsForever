@@ -1297,6 +1297,45 @@ TortoiseBots.Run.RestDrinkFirst = 0
 TortoiseBots.Run.RecallWalkFirst = 0
 
 #
+#    TortoiseBots.Run.StandHoldWalkFirst
+#        Description: While the stand hold of a plan's stand pull walks the tank back, his attacks still outweigh the walk,
+#                     so with rage he can stay where he is. With 1 the walk goes first, with a mob hitting him too (it
+#                     follows him to the party). A healer of the party who is attacked or below the critical health
+#                     wins: the tank picks up first. A cast under way finishes. Needs TortoiseBots.Run.StandHoldOwnsTank = 1;
+#                     off in raids. 0 keeps today's behaviour. Read on use, so .reload config applies it on the next check.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandHoldWalkFirst = 0
+
+#
+#    TortoiseBots.Run.MemberFloorRescue
+#        Description: With 1, a bot of a dungeon run that stands more than 12 yd above or below the lead bot and its
+#                     party, is not falling or swimming and has had no path to the lead bot for 3 s is teleported beside
+#                     the lead bot, in a fight too. Left alone: rows that part the party on purpose (a direct step, a
+#                     sneak walk, a portal, an event), held bots, bots staying at a point on their own floor, and a
+#                     party with a real player. At most twice a bot on one row. 0 keeps today's behaviour. Read on use,
+#                     so .reload config applies it on the next check.
+#        Default:     0
+#
+
+TortoiseBots.Run.MemberFloorRescue = 0
+
+#
+#    TortoiseBots.Run.HoldClearOfIdle
+#        Description: After a plan's stand pull hold lets the tank go, and until the fight ends, the step changes or the lead
+#                     bot dies, a melee bot or a tank does not start a chase that ends inside the waking range (plus 2 yards)
+#                     of a pack nobody has pulled that has line of sight to that place. Not held: ranged bots and healers, a
+#                     target that is hitting a healer, a player's order, a chase already running. A tank whose chase is held
+#                     takes an enemy in melee reach. When no member has an attacker in reach for 6 s while the party takes
+#                     damage, the rule is off for the rest of that fight (one log line). Off in raids. 0 keeps today's
+#                     behaviour. Read at load and on .reload config.
+#        Default:     0
+#
+
+TortoiseBots.Run.HoldClearOfIdle = 0
+
+#
 #    TortoiseBots.Run.CorruptAbort
 #        Description: The run leader checks its run record's three death containers (a bounded walk, no allocation) at fixed points of
 #                     a run: the start, the start of each second's tick, just before the policy decides, the end of the tick, and around
@@ -1546,6 +1585,39 @@ TortoiseBots.Run.StandPullShotAbortYd = 0
 TortoiseBots.Run.RefusedTeleportRetry = 0
 
 #
+#    TortoiseBots.Run.FleeFinishJoinerPct
+#        Description: An enemy of another pack that joined a pull or boss row's fight and flees is finished at this health
+#                     percent or less, inside the same leash and pack checks as the row's own. 0 keeps 10. Range 0-30.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.FleeFinishJoinerPct = 0
+
+#
+#    TortoiseBots.Run.RescueArrivalCancel
+#        Description: A pending rescue of a move step's point is dropped unspent when the lead bot already stands within
+#                     the arrival radius of that point (in water: at the walk's swim-adjusted height). Off keeps the
+#                     teleport even after the lead bot got there.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.RescueArrivalCancel = 0
+
+#
+#    TortoiseBots.Run.ReplanWalkToStand
+#        Description: A run placed on a pull step (`.tb run replan <leader> from step N`, or `start ... from step N`) whose stand
+#                     is the move row right before it in the same leg walks the party to that stand row's point before its first
+#                     pull. Off skips the stand row and pulls from where the party stands.
+#                     The walk looks for no enemies on the way: use it only where the way to the stand is cleared.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.ReplanWalkToStand = 0
+
+#
 #    TortoiseBots.Run.StealthPassedDeadClear
 #        Description: A pull or boss row the run walked past while its pack was stealthed stays a live unpulled pack
 #                     (the held lead's target bounds refuse its camp) until the pack dies in a later fight. On, the row
@@ -1776,6 +1848,17 @@ TortoiseBots.Run.LootAheadInCombat = 1
 #
 
 TortoiseBots.Run.TetherIdleGuard = 1
+
+#
+#    TortoiseBots.Run.ThrownFloorNet
+#        Description: A bot that a knockback or a pull catches under a floor (a ramp it stands a little below) is put back on that floor
+#                     instead of dropping through to whatever lies under it: same spot, at most 4 yd up, no fall damage, one log line.
+#                     Only a bot whose party has another member in the same dungeon or raid instance, only with no ground under its
+#                     feet, never on a jump of its own, in water, on a lift, ship or flight path, and never a player's own character.
+#        Default:     1
+#
+
+TortoiseBots.Run.ThrownFloorNet = 1
 
 #
 #    TortoiseBots.Run.MidBindResume
@@ -2011,6 +2094,22 @@ TortoiseBots.Run.MoveHealerGather = 0
 TortoiseBots.Run.HoldUnreachableLead = 0
 
 #
+#    TortoiseBots.Run.RunnerGuard
+#        Description: In a dungeon run, bot-led or player-led, a creature that can flee (it has a flee-for-assistance
+#                     script, or is seen running) is finished first below 30% health by the damage dealers in reach,
+#                     and whoever has a free class slow or stun puts it on it. Nobody, pets included, walks after a
+#                     running one into the reach of an idle pack: whoever hits it from where he stands goes on. The
+#                     tank stays with the other mobs, and while a mob is on a healer nobody walks after a runner. A player's own character is
+#                     never moved, and his attack order is obeyed.
+#                     0 keeps the runner rules as before. Re-read on .reload config; a running run uses the new value
+#                     on its next tick.
+#        Default:     0
+#        Turning it on also needs a restart: the bots' trigger is built with their strategies.
+#
+
+TortoiseBots.Run.RunnerGuard = 0
+
+#
 #    TortoiseBots.Run.IgnoreUnattackable
 #        Description: While the run orders a walk, a member held in combat only by units it cannot attack (not selectable, not
 #                     attackable or immune by flag, as the core's attack target check reads them) drops that combat at once
@@ -2129,6 +2228,23 @@ TortoiseBots.Run.PackMopUp = 1
 TortoiseBots.Run.HazardRest = 1
 
 #
+#    TortoiseBots.Run.HazardWalkOutFirm
+#        Description: With HazardRest on, a member INSIDE an effect who is ordered out is moved at once (the stay
+#                     walk rests while he is inside a ring). Not 1 yd farther out in 1.5 s: event "hazard-stuck" with the reason
+#                     and his health; his cast or channel, feign death, meal or drink is ended and he is sent to the
+#                     next landing, again while he stays inside (one casting when found inside, so not ordered at
+#                     first, too). Never stopped, for one cast: a heal on another member under 35 %. Never
+#                     moved: a real player, a Spirit of Redemption, a stunned, rooted or feared member. Also: with
+#                     no landing on his side of a ledge line, a bot steps over it (3 yd up or down at most, no
+#                     sleeping pack woken), and no bot starts to eat, drink or bandage inside a creature's ground
+#                     cloud. With AvoidAoeKeepLanding also: no flee or stay walk goes through such a cloud.
+#                     Re-read by .reload config.
+#        Default:     1 (0: the order only sets his stay point, as before)
+#
+
+TortoiseBots.Run.HazardWalkOutFirm = 1
+
+#
 #    TortoiseBots.Run.CrewSweepInsideRadius
 #        Description: On a crew-guard hold's 120 s first sweep tier, a unit is pulled only inside the hold's
 #                     radius (the same idle pull as any unit inside it), not out to radius + 8 yd: a
@@ -2200,7 +2316,9 @@ TortoiseBots.Run.QuestLootTooFarNext = 0
 #                     run. On such a row the step out of a
 #                     ground effect or a mine is tested too, strictly: no point of the step may lie 0.5 yd or more past the
 #                     line (for a member already past it: farther out than he stands). Such landings are left out of the
-#                     search; with no other the member stays. The way out of magma or slime is not tested.
+#                     search; with no other the member stays and looks again a second later (after three tries every 3 s), and
+#                     the walk he is on goes on. A landing the move refuses is followed by one on another side. The way out
+#                     of magma or slime is not tested.
 #                     Off: rows with a ledge line behave as before. Read at configuration load
 #                     (.reload config applies it); with the key off the run table is not scanned.
 #        Default:     1
@@ -2417,11 +2535,11 @@ TortoiseBots.Player.ReviveTestMode = 0
 #        Description: Your own `.bot add` characters log out with you, as ever. With a number of minutes here, after you LOSE YOUR
 #                     CONNECTION the server remembers which of them were in your party; log in again on the same character within
 #                     that time and they are added again by `.bot add` itself, and a line says when they are in. No run is started
-#                     for you, and a `/logout` or a server restart forgets it. 10 is a good value. Not proven live yet.
-#        Default:     0 (off)
+#                     for you, and a `/logout` or a server restart forgets it. 0 switches it off.
+#        Default:     10
 #
 
-TortoiseBots.Player.ReturnBotsMinutes = 0
+TortoiseBots.Player.ReturnBotsMinutes = 10
 
 #
 #    TortoiseBots.Player.DungeonTeleport

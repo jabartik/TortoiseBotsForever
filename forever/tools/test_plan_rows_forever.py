@@ -37526,7 +37526,7 @@ def test_stratholme_live_core0143_rows_1265():
     before group 30 and before the rest of group 39; the blind stand of seq 120 is a plain pull. The migration changes
     nothing on a second run and nothing when any old row it touches differs."""
     problems = []
-    rows, units = final_plan('stratholme_live')
+    rows, units = final_plan('stratholme_live', skip='_full_run_1224')   # the plan before the full-run rows of 12-24
 
     def pulls_of(seq):
         return sorted((int(u['entry']), round(float(u['x']), 1), round(float(u['y']), 1)) for u in units
@@ -37932,10 +37932,12 @@ def test_zulfarrak_camp():
     return problems
 
 
+    ('2026_12_23_59_tortoisebots_plan_deadmines_stair_lip.sql', 'deadmines', 184, 184, 171),
 # (migration, plan, steps before, steps after, unit rows after) of the core 0.1.43 rows of 2026-12-23 (TBF #1265)
 CORE0143_PLAYED_ROWS = (
     ('2026_12_23_22_tortoisebots_plan_city_of_dalaran_gate_plain_pull.sql', 'city_of_dalaran', 175, 175, 137),
     ('2026_12_23_23_tortoisebots_plan_kroldok_stronghold_mugg_kill_first.sql', 'kroldok_stronghold', 134, 134, 146),
+    ('2026_12_23_58_tortoisebots_plan_blackrock_depths_full_run_1224.sql', 'blackrock_depths', 958, 958, 928),
     ('2026_12_23_24_tortoisebots_plan_alcaz_prison_cazass_first.sql', 'alcaz_prison', 77, 80, 81),
     ('2026_12_23_25_tortoisebots_plan_razorfen_downs_glutton_first.sql', 'razorfen_downs', 488, 489, 210),
     ('2026_12_23_26_tortoisebots_plan_shadowfang_keep_stair_bottom_up.sql', 'shadowfang_keep', 314, 319, 138),
@@ -37952,12 +37954,35 @@ CORE0143_PLAYED_ROWS = (
     ('2026_12_23_36_tortoisebots_plan_the_drowned_city_pool_swim.sql', 'the_drowned_city', 159, 159, 209),
     ('2026_12_23_37_tortoisebots_plan_alcaz_prison_group3_stand_0144.sql', 'alcaz_prison', 80, 80, 81),
     ('2026_12_23_40_tortoisebots_plan_scarlet_cathedral_stand_pulls.sql', 'scarlet_cathedral', 73, 99, 92),
+    ('2026_12_23_55_tortoisebots_plan_stratholme_live_full_run_1224.sql', 'stratholme_live', 274, 254, 212),
     ('2026_12_23_42_tortoisebots_plan_blackfathom_deeps_core0144.sql', 'blackfathom_deeps', 388, 384, 196),
     ('2026_12_23_39_tortoisebots_plan_razorfen_kraul_way_rows.sql', 'razorfen_kraul', 449, 486, 178),
     ('2026_12_23_52_tortoisebots_plan_zulfarrak_pool_edge.sql', 'zulfarrak', 292, 292, 140),
     ('2026_12_23_53_tortoisebots_plan_maraudon_orange_step504_508.sql', 'maraudon_orange', 869, 869, 397),
     ('2026_12_23_54_tortoisebots_plan_scarlet_library_core0144.sql', 'scarlet_library', 83, 91, 76),
 )
+
+
+def test_brd_group24_north_1224():
+    """brd-41: a walked point before group 24, on top of the 12-24 full run rows; a second apply changes nothing."""
+    before = '2026_12_23_58_tortoisebots_plan_blackrock_depths_full_run_1224.sql'
+    mig = '2026_12_24_10_tortoisebots_plan_blackrock_depths_group24_north.sql'
+    rows, units = final_plan('blackrock_depths', upto=before)
+    new, new_units = apply_migration(rows, units, _sql_text(os.path.join(ROOT, 'sql', 'world', mig)),
+                                     'blackrock_depths', source=mig)
+    problems = []
+    if (len(new), len(new_units)) != (958, 928):
+        problems.append(f'counts {len(new)}/{len(new_units)}, want 958/928')
+    kinds = [new[(0, seq)]['kind'] for seq in range(41, 45)]
+    if kinds != ['move', 'pull', 'pull', 'move']:
+        problems.append(f'steps 41-44 read {kinds}')
+    if sorted({int(u['seq']) for u in new_units if int(u['leg']) == 0 and 41 <= int(u['seq']) <= 44}) != [42, 43]:
+        problems.append('the unit rows did not move with their pulls')
+    again, again_units = apply_migration(new, new_units, _sql_text(os.path.join(ROOT, 'sql', 'world', mig)),
+                                         'blackrock_depths', source=mig)
+    if again != new or sorted(map(repr, again_units)) != sorted(map(repr, new_units)):
+        problems.append('the migration is not idempotent')
+    return problems
 
 
 def test_core0143_played_rows_1223():
@@ -39242,6 +39267,7 @@ def main():
                       ('scholomance step 13 lap guard 10489 own pull 1265', test_scholomance_step13_lap_guard_10489_own_pull_1265),
                       ('scholomance scout stops 470 471 558 1265', test_scholomance_scout_470_471_558_1265),
                       ('scholomance full run 5 live fixes 1265', test_scholomance_full_run5_live_fixes_1265),
+                      ('brd group 24 from the north 1224', test_brd_group24_north_1224),
                       ('scholomance Polkelt room Waterys 1265', test_scholomance_polkelt_room_waterys_1265),
                       ('scholomance step 103 Necrofiend stand 1265', test_scholomance_step103_stand_1265),
                       ('scholomance step 278 patrols 14861 10499 first 1265', test_scholomance_step_278_patrol_10499_first_1265),

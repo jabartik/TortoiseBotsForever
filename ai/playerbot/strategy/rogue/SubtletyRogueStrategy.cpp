@@ -76,6 +76,11 @@ void SubtletyRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
     triggers.push_back(new TriggerNode(
         "not behind target",
         NextAction::array(0, new NextAction("hemorrhage front", ACTION_NORMAL), NULL)));
+
+    // Under Hemorrhage: it needs no dagger and stays the builder of a rogue who has learned it.
+    triggers.push_back(new TriggerNode(
+        "no dagger in main hand",
+        NextAction::array(0, new NextAction("sinister strike", ACTION_NORMAL - 0.5f), NULL)));
 }
 
 void SubtletyRogueStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

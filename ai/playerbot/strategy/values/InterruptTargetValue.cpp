@@ -14,6 +14,7 @@
 #include "host/run/TbRunPlan.h"
 #include "GroupMembers.h"
 #include "AttackersValue.h"
+#include "PossibleAttackTargetsValue.h"
 
 using namespace ai;
 
@@ -142,6 +143,32 @@ namespace
         return InterruptCastStartMs(total, cast->GetTimer(), nowMs);
     }
 
+    // The cast on the unit's live bar (preparing or channeling): the core's cast id and, for `seen=`, the bar's start clock.
+    bool ReadLiveCast(Unit* unit, uint32 nowMs, ObjectGuid& castId, uint32& startMs)
+    {
+        auto live = [](Spell const* spell)
+        {
+            return spell && spell->m_spellInfo &&
+                (spell->getState() == SPELL_STATE_PREPARING || spell->getState() == SPELL_STATE_CHANNELING);
+        };
+        Spell* cast = unit->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        if (!live(cast))
+            cast = unit->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+        if (!live(cast))
+            return false;
+        uint32 const total = cast->getState() == SPELL_STATE_CHANNELING
+            ? cast->m_spellInfo->CalcDuration(unit) : cast->GetCastTime();
+        castId = cast->m_castId;
+        startMs = InterruptCastStartMs(total, cast->GetTimer(), nowMs);
+        return true;
+    }
+
+    reaction::Role KickRole(Player* bot)
+    {
+        return PlayerbotAI::IsTank(bot) ? reaction::Role::Tank
+            : (PlayerbotAI::IsHeal(bot) ? reaction::Role::Healer : reaction::Role::Dps);
+    }
+
     // Whether a hand-authored ai_boss_tactic interrupt row governs this caster,
     // and whether it names the current cast. A caster with any such row is the
     // hand's: the plan list is not consulted for it.
@@ -162,6 +189,45 @@ namespace
                 handRowListed = true;
         }
     }
+}
+
+void PlayerbotAI::NoteReactionKickPick(Unit* target)
+{
+    uint32 const nowMs = WorldTimer::getMSTime();
+    ObjectGuid castId;
+    uint32 startMs = reaction::kNoCastStart;
+    if (target && ReadLiveCast(target, nowMs, castId, startMs))
+        m_reactionKick.OnPick(nowMs, target->GetGUID(), castId, startMs, KickRole(bot), reaction::GlobalReactionAggregator());
+}
+
+ObjectGuid PlayerbotAI::ReactionCastId(Unit* target) const
+{
+    ObjectGuid castId;
+    uint32 startMs = reaction::kNoCastStart;
+    if (target)
+        ReadLiveCast(target, WorldTimer::getMSTime(), castId, startMs);
+    return castId;
+}
+
+void PlayerbotAI::NoteReactionKick(Unit* target, ObjectGuid const& castId, bool landed)
+{
+    if (target)
+        m_reactionKick.OnKick(WorldTimer::getMSTime(), target->GetGUID(), castId, landed, KickRole(bot),
+            reaction::GlobalReactionAggregator());
+}
+
+void PlayerbotAI::TickReactionKicks(reaction::Role role)
+{
+    if (!m_reactionKick.Pending())
+        return;
+    uint32 const nowMs = WorldTimer::getMSTime();
+    m_reactionKick.OnTurnEnd(bot->IsInCombat(), bot->IsAlive(), role, reaction::GlobalReactionAggregator(),
+        [this, nowMs](ObjectGuid const& guid, ObjectGuid& castId)
+        {
+            Unit* unit = GetUnit(guid);
+            uint32 startMs = reaction::kNoCastStart;
+            return unit && unit->IsAlive() && ReadLiveCast(unit, nowMs, castId, startMs);
+        });
 }
 
 Unit* InterruptTargetValue::Calculate()
@@ -203,8 +269,8 @@ Unit* InterruptTargetValue::Calculate()
     }
 
     CcGuard ccGuard(ai);
-    std::list<ObjectGuid> const& attackers =
-        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+    // Also the all-immune units the list left out: an interrupt without damage (Counterspell) lands on them.
+    std::list<ObjectGuid> const attackers = PossibleAttackTargetsValue::WithImmune(ai);
 
     bool const orderOn = sPlayerbotAIConfig.dungeonRunInterruptOrder;
     DungeonPlan const* plan = orderOn ? TortoiseBots::run::PlanOfMember(bot) : nullptr;
@@ -213,6 +279,9 @@ Unit* InterruptTargetValue::Calculate()
     uint64 const selfKey = tbhost::GuidKey(bot->GetGUID());
     uint32 const nowMs = WorldTimer::getMSTime();
     bool const inCombat = bot->IsInCombat();
+
+    // Spell Lock is the pet's cast through another action, which reports no kick: its picks are not measured.
+    bool const measured = sPlayerbotAIConfig.reactionMetrics && interruptSpell != "spell lock";
 
     // Pass 1 (order on only): is a listed cast reachable, and which one the
     // rotation should act on? Claims are ignored here: the rotation decides
@@ -272,7 +341,11 @@ Unit* InterruptTargetValue::Calculate()
         // recalculated many times per cast, most of them not a kick).
         if (designated == selfKey &&
             InterruptRotationRegistry::ClaimKick(groupKey, targetKey, listedSpell, selfKey, nowMs))
+        {
+            if (measured)
+                ai->NoteReactionKickPick(listed);
             return listed;
+        }
     }
 
     Unit* best = NULL;
@@ -342,5 +415,7 @@ Unit* InterruptTargetValue::Calculate()
     if (best && bot->GetGroup())
         BuffClaimRegistry::Claim(bot->GetGUID(), best->GetGUID(), InterruptClaimKey());
 
+    if (measured && best)
+        ai->NoteReactionKickPick(best);
     return best;
 }

@@ -81,21 +81,22 @@ In a run with a real player, the run says in your chat when the lead bot dies or
 - A GameMaster can inspect a bot's bags, equipment and recent rolls with `.tb gear`, `.tb equip` and `.tb lootlog`.
 - Mages and warlocks can conjure food, water and healthstones. `.bot service <bot>` reports what a bot knows; `.bot service <bot> conjure <food|water|healthstone>` orders it. The addon's trade verb moves items between you and a bot.
 
-## The run leader (GameMaster) {#run-leader}
+## The run leader {#run-leader}
 
-The run leader walks a stored dungeon plan for a bound party. It is a **server-admin tool**, not a player command:
+The run leader walks a stored dungeon plan with your party. Players use it with `.bot run` in the game chat:
 
 ```text
-.tb master party <LeadBot> <Commander>
-.tb plan list
-.tb run start <LeadBot> <plan>
-.tb run status <LeadBot>
-.tb run pause|resume|stop <LeadBot>
+.bot run list
+.bot run start [<plan>]
+.bot run status
+.bot run pause|resume|stop
 ```
 
-- The lead bot must be in your party and bound to a commander first. A player-led start (`lead=player`) is opt-in and still experimental.
-- Plans live in the world database (`ai_dungeon_plan`, `ai_dungeon_step_unit`). `.tb plan <plan> check <character>` checks that every unit of a plan can be found in a fresh instance.
-- The run pulls, fights, loots, opens doors and regroups. It is work in progress: expect a plan to get stuck at a step, and use `.tb run status` and `.tb run events` to see where.
+- `.bot run start` binds your party first when you command no group yet. The tank of a run must be a bot.
+- `.bot run start [<plan>] lead=player` lets you lead: you walk and the tank bot pulls near you. This mode is still experimental.
+- GameMasters can also drive a bound bot party with `.tb run start <LeadBot> <plan>`; see [Commander](commands/commander.md#bot-led-dungeon-runs).
+- Plans live in the world database (`ai_dungeon_plan`, `ai_dungeon_step_unit`). `.tb plan <plan> check <character>` (GameMaster) checks that every unit of a plan can be found in a fresh instance.
+- The run pulls, fights, loots, opens doors and regroups. It is work in progress: expect a plan to get stuck at a step, and use `.bot run status` to see why.
 
 See [Dungeon run leader](dungeon-run-leader.md) for the full command set and route fields.
 
@@ -129,7 +130,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [The Drowned City](dungeons/the-drowned-city.md): the five legs, 60 pulls and five bosses, run to the end at levels 40 and 60.
 - [The Shaper's Terrace](dungeons/the-shapers-terrace.md): the six legs, 172 pulls and six boss steps, run to the end at level 60.
 - [City of Dalaran Sewers](dungeons/city-of-dalaran-sewers.md): the eight legs, 34 pulls and eight bosses, proven at level 33.
-- [Stratholme Live](dungeons/stratholme-live.md): the three legs, 62 pulls and four boss steps, level 60.
+- [Stratholme Live](dungeons/stratholme-live.md): level 60, three parts, four bosses.
 - [Ragefire Chasm](dungeons/ragefire-chasm.md): the nine legs, 50 pulls and 4 boss steps, run to the end at level 16.
 - [Wailing Caverns](dungeons/wailing-caverns.md): the 31 legs, 87 pulls and 7 boss steps, run to the end at level 20.
 - [The Deadmines](dungeons/the-deadmines.md): the 15 legs, 122 pulls and 6 boss steps, run to the end at level 22.
@@ -141,7 +142,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Scarlet Monastery: Armory](dungeons/scarlet-armory.md): the two legs, 35 pulls and 1 boss steps, run to the end at level 40.
 - [Ruins of Lordaeron](dungeons/ruins-of-lordaeron.md): the five legs, 141 pulls and 4 boss steps, run to the end at level 60.
 - [Blackmaw Hold](dungeons/blackmaw-hold.md): the eight legs, 55 pulls and 8 boss steps, run to the end at level 60.
-- [Blackrock Depths](dungeons/blackrock-depths.md): the ten legs, 245 pulls and 11 boss steps, a draft with open stops.
+- [Blackrock Depths](dungeons/blackrock-depths.md): level 60, ten parts, eleven boss steps.
 - [Lower Blackrock Spire](dungeons/lower-blackrock-spire.md): the eight legs, 112 pulls and 8 boss steps, a draft with open stops.
 - [Scholomance](dungeons/scholomance.md): the eleven legs, 132 pulls and 11 boss steps, a draft with open stops.
 <!-- END generated: dungeon-guides -->

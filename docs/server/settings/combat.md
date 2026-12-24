@@ -33,6 +33,7 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.RaidFollowDistance`](#aiplayerbotraidfollowdistance) | `4.0` | Following distance in yards inside dungeons and raids. |
 | [`AiPlayerbot.SightDistance`](#aiplayerbotsightdistance) | `60.0` | How far a bot looks for enemies, and the leash of a `guard` bot. |
 | [`AiPlayerbot.SpellDistance`](#aiplayerbotspelldistance) | `26.0` | Maximum range in yards for starting a ranged spell attack. |
+| [`AiPlayerbot.HealerSightWalk`](#aiplayerbothealersightwalk) | `1` | On a dungeon run, a healer out of sight of a hurt friend walks until he sees him. |
 | [`AiPlayerbot.ReactDistance`](#aiplayerbotreactdistance) | `150.0` | Distance in yards within which a bot answers the leader and combat calls. |
 | [`AiPlayerbot.LootDistance`](#aiplayerbotlootdistance) | `25.0` | How far from the master a corpse may be before bots skip it. |
 | [`AiPlayerbot.AoeRadius`](#aiplayerbotaoeradius) | `5.0` | Default yard radius for area damage and cluster checks. |
@@ -196,6 +197,23 @@ Maximum range in yards at which a ranged bot starts a spell attack.
 <summary>How it works in detail</summary>
 
 The default engagement range for ranged casters and several reach checks (dispels, totems, snare and healer targets). Bots walk closer until the target is inside this range.
+
+</details>
+
+### `AiPlayerbot.HealerSightWalk`
+On a dungeon run, a healer whose hurt or dead party member is in spell range but out of sight walks towards him until there is line of sight, then stops and casts.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+It acts only during a dungeon run; everywhere else healers move as before. The healer follows the walking path, at most 40 yards of it, and stops at the first spot that sees the member, a step further on. A member counts as hurt below `AiPlayerbot.AlmostFullHealth`. The walk ends early when the healer's pick moves to somebody else or the member no longer needs him.
+
+The walk and its end never come within the waking range of enemies nobody has pulled; a shorter or later spot with sight is tried instead. When a closed door, a ledge, a damaging ground effect or such enemies are in the way, or no spot within the 40 yards sees the member, the healer holds where he is and keeps casting what he can from there. While a stand pull or a sight pull is still on its way he also does not step down off a ledge towards a party member; afterwards he does, but never past such enemies.
+
+He stays put while a stand pull's enemies are still on their way and while a sight pull holds the party out of the shooters' view. Once the enemies are at the stand, the walk may leave the stand's edge, and neither the stand nor the fight tether walks him back out of sight of the member who needs him.
+
+A tank out of sight below 40% health also goes before party members in view who are all above 60%. Damage dealers are not affected.
 
 </details>
 
@@ -399,7 +417,7 @@ Lowest bot level that accepts a duel.
 <details>
 <summary>How it works in detail</summary>
 
-A bot accepts a duel when it is alive, out of combat and at least this level. A challenger other than the bot's own real player master must also leave the bot at 90 % health or more; the master is accepted at any health. A bot that belongs to a player's setup — grouped with or commanded by a real player, or driven by a `.tb run` — neither challenges nor accepts another bot's duel, so a test party being geared or lined up is not pulled into one; a real player may still challenge it. Two bots of one group never duel each other, even a party with no real player in it, and a duel already running between members of a party ends when `.tb party` forms it or `.tb tele party` moves it. A free world bot with none of these keeps the duel flavour. Bot-vs-bot duels anywhere dueling is allowed are limited to the global share set by `TortoiseBots.World.DuelPercent` (default 25, both challenger and target must be selected, independent of `TortoiseBots.World.CapitalErrands`); a challenge from a real player is unaffected.
+A bot accepts a duel when it is alive, out of combat and at least this level. A challenger other than the bot's own real player master must also leave the bot at 90 % health or more; the master is accepted at any health. A bot that belongs to a player's setup — grouped with or commanded by a real player, or driven by a `.tb run` — neither challenges nor accepts another bot's duel, so a test party being geared or lined up is not pulled into one; a real player may still challenge it. Who may duel a bot: anybody may duel a free server bot, while any other bot accepts a player's challenge only from its master, its owner (any game account of the same Battle.net account), a member of its group, a guild bot's claimer or officer, or a GameMaster, and tells everybody else no. No bot accepts while a `.tb run` drives it. Two bots of one group never duel each other, even a party with no real player in it, and a duel already running between members of a party ends when `.tb party` forms it or `.tb tele party` moves it. A free world bot with none of these keeps the duel flavour. Bot-vs-bot duels anywhere dueling is allowed are limited to the global share set by `TortoiseBots.World.DuelPercent` (default 25, both challenger and target must be selected, independent of `TortoiseBots.World.CapitalErrands`); a challenge from a real player is not limited by that share.
 
 The bot attacks its opponent with its normal kit. A duel never kills: the core leaves the loser at 1 health. The level comes from `aiplayerbot.conf`, the file the bot engine reads (not `worldserver.conf`).
 
