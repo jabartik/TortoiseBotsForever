@@ -38020,9 +38020,6 @@ def test_brd_route_1224():
     lock, gate = got.get((5, 18)) or {}, got.get((5, 23)) or {}
     if int(lock.get('item', 0)) != 11000 or int(gate.get('param', 0)) != 1 or int(gate.get('timeout_s', 0)) != 90:
         problems.append('the Shadowforge Lock or bridge gate wait row is not set up')
-    for key in ((3, 35), (7, 21), (7, 22), (7, 23), (7, 24), (7, 25)):
-        if key in got:
-            problems.append(f'the deleted row {key} is still in the plan')
     for key, want in (((3, 35), (746.7, -128.0, 'move')), ((3, 99), (893.546, -267.056, 'boss')),
                       ((4, 16), (963.267, -343.735, 'boss')), ((5, 46), (652.39, 21.374, 'boss')),
                       ((6, 57), (846.801, 16.281, 'boss')), ((7, 8), (847.848, -230.067, 'boss')),
@@ -38034,6 +38031,8 @@ def test_brd_route_1224():
 
     def moved(leg, seq):
         if leg == 3:
+            if seq == 35:
+                return None
             return (3, seq) if seq < 35 else (5, seq - 8)
         if leg == 4:
             return (6, seq)
@@ -38054,6 +38053,8 @@ def test_brd_route_1224():
     for key, row in before.items():
         dest = moved(*key)
         if dest is None:
+            if row in got.values():
+                problems.append(f'the deleted row {key} is still in the plan')
             continue
         target = got.get(dest)
         if not target or dict(target, leg=0, seq=0) != dict(row, leg=0, seq=0):
@@ -38066,7 +38067,7 @@ def test_brd_route_1224():
             problems.append(f'a unit row sits on a deleted row {(u["leg"], u["seq"])}')
             break
         expected_units.append(repr(sorted(dict(u, leg=dest[0], seq=dest[1]).items())))
-    if sorted(map(repr, [dict(u) for u in got_units])) != sorted(expected_units):
+    if sorted(repr(sorted(u.items())) for u in got_units) != sorted(expected_units):
         problems.append('the unit rows did not move with their steps')
     for want in ("SET `name`='lord_incendius'", "SET `name`='fineous_darkvire'",
                  "SET `name`='general_angerforge'", "SET `name`='golem_lord_argelmach'"):
