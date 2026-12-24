@@ -8494,7 +8494,7 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         // One cast for another member in need finishes first; any other cast would block the walk and is stopped.
         bool const healing = pick >= 0 && HealsOtherInNeed(ai, bot);
         if (healing && (!ledgeHealMs || nowMs - ledgeHealMs > 10000))
-            ledgeHealMs = nowMs | 1u;
+            ledgeHealMs = nowMs ? nowMs : 1u;
         if (pick >= 0 && ai->CanMove() && !(healing && nowMs - ledgeHealMs < 3000))
         {
             AoeLineExit const& out = spots[static_cast<std::size_t>(pick)];
