@@ -21,6 +21,7 @@
 #include "Globals/ObjectMgr.h"
 #include "Map.h"
 #include "host/TbH3.h"
+#include "host/TbHostPartyChat.h"
 #include "host/TbGraveyardGuard.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/travel/GraveyardTeleportPolicy.h"
@@ -54,6 +55,10 @@ namespace ai
             WorldPacket& p = event.GetPacket();
             if (!p.empty() && p.GetOpcode() == CMSG_REPOP_REQUEST)
                 ai->TellPlayerNoFacing(requester, "Releasing...", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            else if (bot->GetMap() && bot->GetMap()->Instanceable())
+                ai->TellPlayerNoFacing(requester,
+                    TortoiseBots::partychat::Text("party_chat_release_entrance", "I will come back from the entrance."),
+                    PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
             else
                 ai->TellPlayerNoFacing(requester, "Meet me at the graveyard", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 

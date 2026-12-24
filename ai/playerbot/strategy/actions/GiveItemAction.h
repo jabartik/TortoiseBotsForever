@@ -1,4 +1,5 @@
 #pragma once
+#include <ctime>
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/Action.h"
 #include "../../runtime/PlayerbotAIStorage.h" // Headless storage shim
@@ -15,6 +16,8 @@ namespace ai
 
     protected:
         std::string item;
+        // One line for a whole hand-out, not one per receiver.
+        time_t lastHandoutAt = 0;
     };
 
     class GiveFoodAction : public GiveItemAction

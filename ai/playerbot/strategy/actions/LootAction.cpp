@@ -1,8 +1,12 @@
 
 #include "playerbot/playerbot.h"
+#include "Group.h"
+#include "ObjectAccessor.h"
+#include "WorldSession.h"
 #include "host/TbSpellHelpers.h"
 #include "host/TbGuidKey.h"
 #include "host/TbLootHelpers.h"
+#include "host/TbHostPartyChat.h"
 #include "host/TbQuestHelpers.h"
 #include "../../policy/loot/SkinningLootPolicy.h"
 #include "../../policy/loot/LootWindowPolicy.h"
@@ -534,6 +538,49 @@ static void DescribeLootSource(PlayerbotAI* ai, ObjectGuid guid, uint32 gatherSk
 }
 
 
+namespace
+{
+bool IsQuestOrDungeonKeyItem(Player* bot, PlayerbotAI* ai, ItemTemplate const* proto, bool dungeonMap)
+{
+    if (!bot || !proto)
+        return false;
+    if (proto->GetStartQuest() != 0 || proto->GetClass() == ITEM_CLASS_QUEST || proto->GetBonding() == BIND_QUEST)
+        return true;
+    if (ItemUsageValue::IsNeededForQuest(bot, proto->GetId(), true))
+        return true;
+    Player* master = ai ? ai->GetMaster() : nullptr;
+    if (master && sPlayerbotAIConfig.syncQuestWithPlayer && ItemUsageValue::IsNeededForQuest(master, proto->GetId(), true))
+        return true;
+    if (dungeonMap && (proto->GetClass() == ITEM_CLASS_KEY || (proto->GetBagFamily() & BAG_FAMILY_MASK_KEYS) != 0))
+        return true;
+    return false;
+}
+
+bool RealPartyPlayerCanTakeNearby(Player* bot, WorldObject* object, Group* group)
+{
+    if (!bot || !object || !group)
+        return false;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        Player* member = ObjectAccessor::FindPlayer(slot.guid);
+        if (!member || member == bot || !member->IsInWorld() || !member->IsAlive())
+            continue;
+        WorldSession* session = member->GetSession();
+        if (!session || session->IsBot())
+            continue;
+        if (member->GetMapId() != object->GetMapId() || member->GetInstanceId() != object->GetInstanceId())
+            continue;
+        if (member->GetDistance(object) > TortoiseBots::partychat::pure::kPlayerLootYd)
+            continue;
+        if (Creature* creature = object->ToCreature())
+            if (sServerFacade.getDeathState(creature) == CORPSE && !member->isAllowedToLoot(creature))
+                continue;
+        return true;
+    }
+    return false;
+}
+} // namespace
+
 bool StoreLootAction::Execute(Event& event)
 {
     Player* requester = event.GetOwner() ? event.GetOwner() : GetMaster();
@@ -613,6 +660,11 @@ bool StoreLootAction::Execute(Event& event)
 
     uint32 itemsTaken = 0;
 
+    Group* const lootGroup = bot->GetGroup();
+    TortoiseBots::partychat::pure::GroupFacts const lootGroupFacts = TortoiseBots::partychat::GroupFactsOf(lootGroup);
+    bool const dungeonMap = bot->GetMap() && (bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid());
+    WorldObject* const lootSource = ai->GetWorldObject(guid);
+
     // A remote commander's loot order on this very object (cmd loot / cmd open): an explicit
     // order takes its item (or everything the group rules give this bot) without the strategy's
     // loot filter, and the window reports what it took.
@@ -651,6 +703,7 @@ bool StoreLootAction::Execute(Event& event)
         uint8 lootslot_type;
         uint8 itemindex;
         bool grab = false;
+        bool announceQuestItem = false;
 
         p >> itemindex;
         p >> itemid;
@@ -741,6 +794,22 @@ bool StoreLootAction::Execute(Event& event)
             continue;
         }
 
+        if (IsQuestOrDungeonKeyItem(bot, ai, proto, dungeonMap))
+        {
+            TortoiseBots::partychat::pure::LootFacts lootFacts;
+            lootFacts.group = lootGroupFacts;
+            lootFacts.itemStartsOrServesQuestOrKey = true;
+            bool const playerCanTake = RealPartyPlayerCanTakeNearby(bot, lootSource, lootGroup);
+            TortoiseBots::partychat::pure::LootVerdict const lootVerdict =
+                TortoiseBots::partychat::pure::DecideQuestLoot(lootFacts, playerCanTake);
+            if (lootVerdict == TortoiseBots::partychat::pure::LootVerdict::LeaveForPlayer)
+            {
+                sLog.outDebug("[BOT LOOT] %s: leave item=%u for a real player near the source", (bot->GetName()).c_str(), itemid);
+                continue;
+            }
+            announceQuestItem = lootVerdict == TortoiseBots::partychat::pure::LootVerdict::TakeAndTell;
+        }
+
         Player* master = ai->GetMaster();
         uint32 const countBefore = commanderOrder ? bot->GetItemCount(itemid) : 0;
         auto performAutostore = [&]()
@@ -820,6 +889,14 @@ bool StoreLootAction::Execute(Event& event)
             performAutostore();
         }
         ++itemsTaken;
+        if (announceQuestItem)
+        {
+            std::map<std::string, std::string> args;
+            args["%item"] = chat->formatItem(itemQualifier);
+            args["%bot"] = bot->GetName();
+            TortoiseBots::partychat::SayPartyLine(bot, TortoiseBots::partychat::pure::LineKind::LootQuestItem,
+                "party_chat_loot_took", "I took %item. Type '.bot use %bot' and I will use it.", args);
+        }
         if (commanderOrder)
         {
             // Only what really reached the bags counts (the core refuses a full bag or a unique item).
