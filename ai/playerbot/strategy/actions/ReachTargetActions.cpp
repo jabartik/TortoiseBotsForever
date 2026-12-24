@@ -221,6 +221,27 @@ bool HoldTankHeld(Player* bot, Unit* target)
 }
 }
 
+bool ai::DeadZoneStepClear(PlayerbotAI* ai, Player* bot, Unit* target, float x, float y)
+{
+    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
+    {
+        float const radius = StandPullIdlePackRadius(ai, bot, guid);
+        if (radius <= 0.0f)
+            continue;
+        Unit* const unit = ai->GetUnit(guid);
+        // The units beside the target are its own pack.
+        if (!unit || unit == target || unit->GetDistance(target) <= kDeadZonePackMateYd)
+            continue;
+        ApproachIdlePack pack;
+        pack.x = unit->GetPositionX();
+        pack.y = unit->GetPositionY();
+        pack.radius = radius + kDeadZonePackMarginYd;
+        if (!ApproachPointClearOfPack(x, y, bot->GetPositionX(), bot->GetPositionY(), pack))
+            return false;
+    }
+    return true;
+}
+
 // Whether this bot's explicit attack target is the unit and the order was no run's own: a player's or GM's command always executes
 // (the leash is the party's automation, player control comes first). The run marks its own orders as the automated target, and every
 // command commit clears that mark (AttackAction::CommitExplicitAttackTarget).

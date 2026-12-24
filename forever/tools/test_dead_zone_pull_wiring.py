@@ -18,6 +18,19 @@ def body(text, start, end="\n}"):
 
 
 class DeadZonePullWiringTest(unittest.TestCase):
+    def test_only_a_sleeping_pack_blocks_the_step(self):
+        # The stand pull's own filter: a critter, a neutral or a sheeped unit is no pack.
+        reach_cpp = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
+        fn = body(reach_cpp, "bool ai::DeadZoneStepClear(")
+        self.assertIn("StandPullIdlePackRadius(ai, bot, guid)", fn)
+        self.assertIn("DeadZoneStepClear(ai, bot, target, stepX, stepY)", STRATEGY)
+
+    def test_the_run_hears_of_a_cancelled_pull(self):
+        facts = (ROOT / "forever/src/host/run/TbRunFacts.cpp").read_text()
+        self.assertIn("f.pullDeadZoneCancelled = true;", facts)
+        reach = body(REACH, "class ReachPullAction", "\n    };")
+        self.assertIn("strategy->CancelDeadZonePull();", reach)
+
     def test_the_facts_come_from_the_run_and_the_weapon(self):
         fn = body(STRATEGY, "DeadZonePull PullStrategy::GetDeadZonePull(Unit* target) const")
         self.assertIn('pullActionName != "shoot"', fn)
@@ -27,7 +40,6 @@ class DeadZonePullWiringTest(unittest.TestCase):
         self.assertIn("TortoiseBots::run::StandLeashOfMember(bot, leash,", fn)
         self.assertIn("TortoiseBots::run::HoldLeashOfTank(bot, hold)", fn)
         self.assertIn("facts.inMelee = bot->IsWithinMeleeRange(target);", fn)
-        self.assertIn("ApproachPointClearOfPack(", fn)
         self.assertIn("return DecideDeadZonePull(facts);", fn)
 
     def test_a_pull_taken_here_is_in_range_of_the_pull_action(self):
@@ -53,7 +65,7 @@ class DeadZonePullWiringTest(unittest.TestCase):
         reach = body(REACH, "class ReachPullAction", "\n    };")
         execute = body(reach, "bool Execute(Event& event) override", "return ReachTargetAction::Execute(event);")
         self.assertIn("if (deadZone == DeadZonePull::Cancel)", execute)
-        self.assertIn("strategy->CancelStationaryPull();", execute[execute.index("DeadZonePull::Cancel"):])
+        self.assertIn("strategy->CancelDeadZonePull();", execute[execute.index("DeadZonePull::Cancel"):])
         self.assertIn("return 0.0f;", body(STRATEGY, "float PullStrategy::GetRange() const"))
 
 

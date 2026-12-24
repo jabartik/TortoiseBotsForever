@@ -11,8 +11,6 @@
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "host/run/TbRunHooks.h"  // BotInLiveRun
 #include "host/run/TbRunPlan.h"   // the tank's stand or hold point
-#include "playerbot/policy/combat/RangedApproachPolicy.h"  // ApproachPointClearOfPack
-#include "playerbot/PullAggroEstimatePolicy.h"             // AggroWakeRangeYd
 
 using namespace ai;
 
@@ -306,26 +304,7 @@ DeadZonePull PullStrategy::GetDeadZonePull(Unit* target) const
     facts.inMelee = bot->IsWithinMeleeRange(target);
     float stepX = 0.0f, stepY = 0.0f;
     DeadZoneStepPoint(bot->GetPositionX(), bot->GetPositionY(), target->GetPositionX(), target->GetPositionY(), stepX, stepY);
-    // No step into another sleeping pack; the units beside the target are its own.
-    facts.stepClear = true;
-    for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
-    {
-        Unit* const unit = ai->GetUnit(guid);
-        Creature* const creature = unit ? unit->ToCreature() : nullptr;
-        if (!creature || unit == target || !unit->IsAlive() || unit->GetVictim() || unit->IsFriendlyTo(bot) ||
-            unit->GetDistance(target) <= kDeadZonePackMateYd)
-            continue;
-        ApproachIdlePack pack;
-        pack.x = unit->GetPositionX();
-        pack.y = unit->GetPositionY();
-        pack.radius = ai::AggroWakeRangeYd(creature->GetAttackDistance(bot), creature->m_CombatDistance,
-            creature->GetCombatReach(), bot->GetCombatReach()) + kDeadZonePackMarginYd;
-        if (!ApproachPointClearOfPack(stepX, stepY, bot->GetPositionX(), bot->GetPositionY(), pack))
-        {
-            facts.stepClear = false;
-            break;
-        }
-    }
+    facts.stepClear = DeadZoneStepClear(ai, bot, target, stepX, stepY);
     // A stand pull's stand or fight point, or a sweeping hold's spot.
     ai::StandPullLeash leash;
     bool tankFighting = false;

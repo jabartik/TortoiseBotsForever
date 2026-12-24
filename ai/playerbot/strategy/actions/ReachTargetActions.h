@@ -1616,7 +1616,7 @@ namespace ai
                     if (deadZone == DeadZonePull::Cancel)
                     {
                         // No way to hit it without leaving the point or waking another pack: dropped, not opened.
-                        strategy->CancelStationaryPull();
+                        strategy->CancelDeadZonePull();
                         return false;
                     }
                     strategy->NotePullApproach(target->GetDistance(bot), sServerFacade.isMoving(bot));

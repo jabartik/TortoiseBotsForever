@@ -71026,6 +71026,35 @@ static void TestShotGateWaitUsesTheRowStepOff()
     }
 }
 
+// A dead-zone pull the tank dropped: said so, and after two a trash row ends as skipped, never as cleared.
+static void TestDeadZonePullCancelledSkipsATrashRowAfterTwo()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(22.0f);
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts cancelled = f;
+    cancelled.pullDeadZoneCancelled = true;
+    r.runEvents.clear();
+    Tick(r, cancelled);
+    CHECK(r.step == 1 && r.pullGuid == 0 && r.pullCancels == 1);
+    CHECK(std::any_of(r.runEvents.begin(), r.runEvents.end(),
+        [](Run::EventNote const& e) { return e.name == "pull-cancelled"; }));
+    CHECK(Tick(r, f) == "pullback 9");
+    Tick(r, cancelled);
+    CHECK(r.notCleared.count(1));
+    CHECK(Has(r.note, "pack skipped, not cleared: "));
+    CHECK(!r.passed.count(9) && !r.neverCame.count(9)); // still a pack to the next steps' idle checks
+
+    // A boss row waits as for any pull without a fight, and pauses as today.
+    plan.steps[1].kind = PlanStepKind::Boss;
+    Run boss = Start(&plan, 1);
+    boss.pullGuid = 9;
+    EnterPhase(boss, Phase::AwaitPull);
+    AwaitPull(boss, cancelled);
+    CHECK(boss.phase == Phase::AwaitPull && boss.pullGuid == 9 && boss.pullCancels == 0);
+}
+
 static void TestStandPullShotLosAheadEndsAPullWhoseCastFailed()
 {
     DungeonPlan plan = PatrolPullPlan();
@@ -124201,6 +124230,7 @@ int main()
     TestKillOrderTickKeepsTheSelfKeyedAddThroughAGap();
     TestKillOrderKeepsOneReaverForTheSheep();
     TestKillOrderSheepInTheFight();
+    TestDeadZonePullCancelledSkipsATrashRowAfterTwo();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }
