@@ -7,6 +7,7 @@
 #include "RandomItemMgr.h"
 #include "TransmogMgr.h"
 #include <algorithm>
+#include <ctime>
 
 using namespace ai;
 
@@ -59,6 +60,45 @@ std::vector<Bag*> PlayerbotAI::GetEquippedQuivers()
     }
 
     return bags;
+}
+
+uint64 PlayerbotAI::InventoryShape()
+{
+    uint64 h = 0xcbf29ce484222325ull;
+    auto mix = [&h](uint64 value)
+    {
+        h ^= value;
+        h *= 0x100000001b3ull;
+    };
+    auto addItem = [&mix](uint64 slotKey, Item* item)
+    {
+        mix(slotKey);
+        if (!item)
+        {
+            mix(0);
+            return;
+        }
+        mix(static_cast<uint64>(item->GetGUID().GetCounter()));
+        mix(static_cast<uint64>(item->GetCount()));
+    };
+
+    for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        addItem(0x10000ull | slot, bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+
+    int const backpackEnd = TortoiseBots::BackpackSlotEnd(bot);
+    for (int slot = INVENTORY_SLOT_ITEM_START; slot < backpackEnd; ++slot)
+        addItem(0x20000ull | static_cast<uint64>(slot), bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot));
+
+    for (int bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+    {
+        Bag* bag = (Bag*)bot->GetItemByPos(INVENTORY_SLOT_BAG_0, bagSlot);
+        addItem(0x30000ull | static_cast<uint64>(bagSlot), bag);
+        if (!bag)
+            continue;
+        for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+            addItem(0x40000ull | (static_cast<uint64>(bagSlot) << 16) | slot, bag->GetItemByPos(slot));
+    }
+    return h;
 }
 
 std::vector<Item*> PlayerbotAI::GetInventoryAndEquippedItems()
@@ -477,18 +517,21 @@ std::list<Item*> PlayerbotAI::InventoryParseItems(std::string text, IterateItems
         return result;
     }
 
-    auto storeScanMemo = [this, &text, mask](std::list<Item*> const& items)
+    std::uint64_t const shape = InventoryShape();
+    std::int64_t const nowSec = static_cast<std::int64_t>(time(nullptr));
+
+    auto storeScanMemo = [this, &text, mask, shape, nowSec](std::list<Item*> const& items)
     {
         std::list<ObjectGuid> guids;
         for (Item* item : items)
             if (item)
                 guids.push_back(item->GetGUID());
-        inventoryScanMemo.Store(UpdateTick(), text, (uint8_t)mask, guids);
+        inventoryScanMemo.Store(shape, nowSec, text, (uint8_t)mask, guids);
     };
 
     std::list<ObjectGuid> cachedGuids;
     std::list<Item*> cached;
-    if (inventoryScanMemo.Lookup(UpdateTick(), text, (uint8_t)mask, cachedGuids) &&
+    if (inventoryScanMemo.Lookup(shape, nowSec, text, (uint8_t)mask, cachedGuids) &&
         ai::ResolveItemGuids(cachedGuids, [this](ObjectGuid const& guid) { return bot->GetItemByGuid(guid); }, cached))
         return cached;
 

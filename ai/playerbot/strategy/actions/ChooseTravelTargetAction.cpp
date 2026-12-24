@@ -955,6 +955,8 @@ void ChooseTravelTargetAction::setNewTarget(Player* requester, TravelTarget* new
 
     //Actually apply the new target to the travel target used by the bot.
     oldTarget->CopyTarget(newTarget);
+    // A lock belongs to the target it failed on: a new target starts unlocked.
+    AI_VALUE(LastMovement&, "last movement").travelPathLockUntilMs = 0;
 
     // Decide-once flight plan (#426 item 5): evaluate fly-or-walk for the
     // freshly set target now (startup caches only, no vmap), store the
@@ -3688,14 +3690,12 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             ClassTrainerRequestMaxDistance(masterless, bot->GetLevel(),
                 tbhost::travel::LearnableClassSpells(bot), 10000.0f) :
             CampRequestMaxDistance(masterless, bot->GetLevel(), 10000.0f);
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [entries = trainerEntries, travelInfo = PlayerTravelInfo(bot), center, trainerMaxDistance, type]()
-            {
-                // The same search the trainer need's reach probe runs (#302 review of 52f8f6b34): one area rule for both.
-                if (type == TRAINER_TYPE_CLASS)
-                    return tbhost::travel::ClassTrainerSearch(center, travelInfo, entries, trainerMaxDistance);
-                return sTravelMgr.GetPartitions(center, travelPartitions, travelInfo,
-                    (uint32)TravelDestinationPurpose::Trainer, entries, false, trainerMaxDistance);
-            });
+        {
+            TravelSearchJob const job{ (uint32)TravelDestinationPurpose::Trainer, trainerEntries, false, trainerMaxDistance, 0, 0 };
+            auto task = std::make_shared<TravelPartitionTask>(PlayerTravelInfo(bot), center, travelPartitions,
+                std::vector<TravelSearchJob>{ job }, TravelDestinationGeneration());
+            AI_VALUE(FutureDestinations*, "future travel destinations")->SetResumable(std::move(task), TravelDestinationGeneration());
+        }
     }
     else if (travelName == "mount")
     {
@@ -3710,10 +3710,12 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             return false;
         }
 
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [entries = mountVendorEntries, partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center]()
-            {
-                return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::Vendor, entries, false);
-            });
+        {
+            TravelSearchJob const job{ (uint32)TravelDestinationPurpose::Vendor, mountVendorEntries, false, 10000.0f, 0, 0 };
+            auto task = std::make_shared<TravelPartitionTask>(PlayerTravelInfo(bot), center, travelPartitions,
+                std::vector<TravelSearchJob>{ job }, TravelDestinationGeneration());
+            AI_VALUE(FutureDestinations*, "future travel destinations")->SetResumable(std::move(task), TravelDestinationGeneration());
+        }
     }
     else if (travelName == "order focus")
     {

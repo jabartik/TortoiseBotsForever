@@ -35,6 +35,11 @@ int main()
         CHECK(!(a == otherMap));
         CHECK(!(a == otherInst));
         CHECK(!(a == otherDir));
+        // A capped search and an uncapped search never share a walk-leg answer.
+        TravelWalkLegKey const uncapped = MakeTravelWalkLegKey(101, 0, 0, 1570.1f, 230.9f, -62.2f, TravelWalkLegDirection::NodeToEnd, 0.0f);
+        TravelWalkLegKey const capped = MakeTravelWalkLegKey(101, 0, 0, 1570.1f, 230.9f, -62.2f, TravelWalkLegDirection::NodeToEnd, 296.0f);
+        CHECK(!(a == capped));
+        CHECK(!(uncapped == capped));
         std::cout << "  [PASS] key quantization and identity\n";
     }
 

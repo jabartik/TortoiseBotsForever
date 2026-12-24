@@ -121,6 +121,7 @@ namespace ai
             cachedMovePathType = other.cachedMovePathType;
             positionMoveFailMs = other.positionMoveFailMs;
             followFarLockUntilMs = other.followFarLockUntilMs;
+            followFarLockTargetGUID = other.followFarLockTargetGUID;
             travelPathLockUntilMs = other.travelPathLockUntilMs;
             routePending = other.routePending;
             moveTries = other.moveTries;
@@ -318,6 +319,8 @@ namespace ai
         // WorldTimer ms until which a far follow (Follow, > sightDistance) does not ask another full path after a
         // failed or long search (ai/playerbot/policy/follow/FollowFarPathPolicy.h). 0 = no lock; clear() leaves it alone.
         uint32 followFarLockUntilMs = 0;
+        // The follow target that lock was set for: a new target never inherits it.
+        ObjectGuid followFarLockTargetGUID;
         // WorldTimer ms until which a travel target move does not ask another long path after a failed or long search
         // (ai/playerbot/policy/travel/TravelPathLegPolicy.h). 0 = no lock; clear() leaves it alone.
         uint32 travelPathLockUntilMs = 0;

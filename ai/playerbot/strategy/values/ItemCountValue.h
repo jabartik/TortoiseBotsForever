@@ -7,8 +7,9 @@
 
 namespace ai
 {
-    // The bag walk itself is cached once per bot tick by PlayerbotAI::inventoryScanMemo
-    // (ItemScanCachePolicy.h). These values do not keep a second copy across ticks.
+    // The bag walk itself is answered once per second by PlayerbotAI::inventoryScanMemo
+    // (ItemScanCachePolicy.h), stored as GUIDs and dropped at once on an inventory change.
+    // These values never cache Item pointers: every read resolves the live items.
     class ItemCountValue : public Uint32CalculatedValue, public Qualified
 	{
 	public:

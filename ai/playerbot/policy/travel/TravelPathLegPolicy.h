@@ -48,10 +48,34 @@ namespace ai
         return leg;
     }
 
-    // Unsigned subtraction handles the 32-bit millisecond wrap.
+    // Unsigned subtraction handles the 32-bit millisecond wrap; 0 = no lock.
+    // A live lock lies at most kTravelPathLockMs ahead of now: a value further
+    // ahead is an old lock from before the wrap and must not lock the bot again.
     inline bool TravelPathLegAllowed(std::uint32_t lockUntilMs, std::uint32_t nowMs)
     {
-        return static_cast<std::int32_t>(nowMs - lockUntilMs) >= 0;
+        if (!lockUntilMs)
+            return true;
+        if (static_cast<std::int32_t>(nowMs - lockUntilMs) >= 0)
+            return true;
+        return static_cast<std::int32_t>(lockUntilMs - nowMs) > static_cast<std::int32_t>(kTravelPathLockMs);
+    }
+
+    // What a full path asks: over the cap the node route is asked first and the
+    // direct 296 yd leg is only the no-node-route fallback; an uncapped direct
+    // path that already reaches the destination wins as before.
+    enum class TravelPathChoice
+    {
+        DirectPath,
+        NodeRoute
+    };
+
+    inline TravelPathChoice TravelFullPathChoice(bool capped, bool directReachesDestination, bool hasNodeRoute)
+    {
+        if (!capped && directReachesDestination)
+            return TravelPathChoice::DirectPath;
+        if (hasNodeRoute)
+            return TravelPathChoice::NodeRoute;
+        return TravelPathChoice::DirectPath;
     }
 
     // 0 = no lock. Called after the move attempt with its result and duration.

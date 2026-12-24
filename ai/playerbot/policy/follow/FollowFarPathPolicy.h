@@ -24,6 +24,7 @@ namespace ai
     constexpr float kFollowFarPathLegYd = 296.0f;
     constexpr std::uint32_t kFollowFarPathSlowMs = 1000;
     constexpr std::uint32_t kFollowFarPathLockMs = 10000;
+    constexpr float kFollowFarPathMeshSnapYd = 10.0f;
 
     struct FollowFarPathLeg
     {
@@ -53,10 +54,51 @@ namespace ai
         return leg;
     }
 
-    // Unsigned subtraction handles the 32-bit millisecond wrap.
+    // Unsigned subtraction handles the 32-bit millisecond wrap; 0 = no lock.
+    // A live lock lies at most kFollowFarPathLockMs ahead of now: a value further
+    // ahead is an old lock from before the wrap and must not lock the bot again.
     inline bool FollowFarPathAllowed(std::uint32_t lockUntilMs, std::uint32_t nowMs)
     {
-        return static_cast<std::int32_t>(nowMs - lockUntilMs) >= 0;
+        if (!lockUntilMs)
+            return true;
+        if (static_cast<std::int32_t>(nowMs - lockUntilMs) >= 0)
+            return true;
+        return static_cast<std::int32_t>(lockUntilMs - nowMs) > static_cast<std::int32_t>(kFollowFarPathLockMs);
+    }
+
+    // A far-follow cap point must be on the mesh: try the full leg first (the
+    // caller snaps to nearest ground within kFollowFarPathMeshSnapYd), and if
+    // none is there try nearer points along the line instead.
+    template <class TryMesh>
+    inline bool FollowFarPathLegOnMesh(float botX, float botY, float botZ,
+        float targetX, float targetY, float targetZ, float legYd,
+        TryMesh&& tryMesh, FollowFarPathLeg& out)
+    {
+        static float const fractions[] = { 1.0f, 0.75f, 0.5f, 0.25f };
+        for (float fraction : fractions)
+        {
+            FollowFarPathLeg const candidate = FollowFarPathLegTo(botX, botY, botZ,
+                targetX, targetY, targetZ, legYd * fraction);
+            if (!candidate.clamped)
+                continue;
+            float snappedX = candidate.x, snappedY = candidate.y, snappedZ = candidate.z;
+            if (!tryMesh(snappedX, snappedY, snappedZ))
+                continue;
+            out.x = snappedX;
+            out.y = snappedY;
+            out.z = snappedZ;
+            out.clamped = true;
+            return true;
+        }
+        return false;
+    }
+
+    // A failed move locks only after a real path failure, never after stun,
+    // root, fear, fall, leash, arrived or another non-path refusal.
+    inline bool FollowFarPathFailureIsPath(bool moved, std::uint32_t failReason, std::uint32_t emptyRoute,
+        std::uint32_t shortcutEmpty, std::uint32_t noLandPath)
+    {
+        return !moved && (failReason == emptyRoute || failReason == shortcutEmpty || failReason == noLandPath);
     }
 
     // 0 = no lock. Called after the MoveTo attempt with its result and duration.

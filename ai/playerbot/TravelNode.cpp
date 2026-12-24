@@ -2299,7 +2299,7 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                             reinterpret_cast<std::uintptr_t>(endNode),
                             endPos.mapId, cacheInstanceId,
                             endPos.getX(), endPos.getY(), endPos.getZ(),
-                            ai::TravelWalkLegDirection::NodeToEnd)
+                            ai::TravelWalkLegDirection::NodeToEnd, maxLegYd)
                         : ai::TravelWalkLegKey{};
 
                     bool hasPath = false;
@@ -2375,7 +2375,7 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                             reinterpret_cast<std::uintptr_t>(startNode),
                             startPos.mapId, cacheInstanceId,
                             startPos.getX(), startPos.getY(), startPos.getZ(),
-                            ai::TravelWalkLegDirection::StartToNode)
+                            ai::TravelWalkLegDirection::StartToNode, maxLegYd)
                         : ai::TravelWalkLegKey{};
 
                     bool cacheHit = false;
@@ -2506,11 +2506,13 @@ TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endP
     std::vector<WorldPosition> beginPath, endPath;
     LastRouteFail().clear();
 
+    bool clamped = false;
+    bool directReachesDestination = false;
     if (maxLegYd > 0.0f)
     {
-        // One bounded leg per turn: a long walk asks the next leg next turn,
-        // and the node route is still tried when this leg does not reach.
-        bool clamped = false;
+        // One bounded leg per turn: a long walk asks the next leg next turn.
+        // Over the cap the node route is asked first; the straight leg is only
+        // the fallback when the graph has no route.
         WorldPosition legEnd = endPos;
         if (startPos.GetMapId() == endPos.GetMapId())
         {
@@ -2523,21 +2525,17 @@ TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endP
             }
         }
         beginPath = legEnd.GetPathFromPath({ startPos }, unit, clamped ? 1 : 40, maxLegYd);
-        if (clamped)
-        {
-            if (legEnd.isPathTo(beginPath, 5.0f))
-                return TravelPath(beginPath);
-        }
-        else if (endPos.isPathTo(beginPath, sPlayerbotAIConfig.spellDistance))
-            return TravelPath(beginPath);
+        directReachesDestination = clamped
+            ? legEnd.isPathTo(beginPath, 5.0f)
+            : endPos.isPathTo(beginPath, sPlayerbotAIConfig.spellDistance);
     }
     else
     {
         beginPath = endPos.GetPathFromPath({ startPos }, unit, 40);
-
-        if (endPos.isPathTo(beginPath,sPlayerbotAIConfig.spellDistance)) //If we can get within spell distance a longer route won't help.
-            return TravelPath(beginPath);
+        directReachesDestination = endPos.isPathTo(beginPath, sPlayerbotAIConfig.spellDistance);
     }
+    if (!clamped && directReachesDestination) //If we can get within spell distance a longer route won't help.
+        return TravelPath(beginPath);
 
     //[[Node pathfinding system]]
                 //We try to find nodes near the bot and near the end position that have a route between them.
@@ -2551,8 +2549,9 @@ TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endP
     //Find the route of nodes starting at a node closest to the start position and ending at a node closest to the endposition.
     //Also returns longPath: The path from the start position to the first node in the route.
     TravelNodeRoute route = sTravelNodeMap.GetRoute(startPos, endPos, beginPath, endPath, unit, maxLegYd);
+    bool const hasNodeRoute = !route.isEmpty();
 
-    if (route.isEmpty())
+    if (ai::TravelFullPathChoice(clamped, directReachesDestination, hasNodeRoute) == ai::TravelPathChoice::DirectPath)
     {
         route.cleanTempNodes();
         return TravelPath(directPath);

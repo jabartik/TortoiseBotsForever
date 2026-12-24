@@ -74,7 +74,7 @@ namespace ai
     template <class T>
     inline void const* ValueTypeTag()
     {
-        static char const tag = 0;
+        static char tag = 0;
         return &tag;
     }
 }

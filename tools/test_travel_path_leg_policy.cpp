@@ -60,5 +60,32 @@ int main()
     // 32-bit wrap is handled by the signed millisecond difference.
     assert(!TravelPathLegAllowed(100, 50));
     assert(TravelPathLegAllowed(100, 100));
+
+    // No lock (0) is never locked, even once the clock has passed 2^31.
+    assert(TravelPathLegAllowed(0, 0x80000001u));
+    assert(TravelPathLegAllowed(0, 0xffffffffu));
+
+    // An old lock value from before the wrap does not lock the bot again:
+    // a live lock lies at most kTravelPathLockMs ahead of now.
+    assert(TravelPathLegAllowed(0x7ffffff0u, 0x00000010u));
+    assert(TravelPathLegAllowed(0xfffff000u, 0x7ffffff0u));
+
+    // A lock set just before the wrap still holds across it.
+    std::uint32_t wrapLock = TravelPathLegLockAfter(false, 10, 0xfffffff0u);
+    assert(wrapLock == 0xfffffff0u + kTravelPathLockMs);
+    assert(!TravelPathLegAllowed(wrapLock, 0xfffffff0u + 1000u));
+    assert(!TravelPathLegAllowed(wrapLock, wrapLock - 1u));
+    assert(TravelPathLegAllowed(wrapLock, wrapLock));
+
+    // Over the cap the node route is asked first; the direct leg is only the
+    // fallback without a node route. A short trip keeps the direct path before
+    // and after the cap.
+    assert(TravelFullPathChoice(false, true, false) == TravelPathChoice::DirectPath);
+    assert(TravelFullPathChoice(false, true, true) == TravelPathChoice::DirectPath);
+    assert(TravelFullPathChoice(false, false, true) == TravelPathChoice::NodeRoute);
+    assert(TravelFullPathChoice(true, true, true) == TravelPathChoice::NodeRoute);
+    assert(TravelFullPathChoice(true, false, true) == TravelPathChoice::NodeRoute);
+    assert(TravelFullPathChoice(true, true, false) == TravelPathChoice::DirectPath);
+    assert(TravelFullPathChoice(true, false, false) == TravelPathChoice::DirectPath);
     return 0;
 }

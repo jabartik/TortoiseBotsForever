@@ -13,16 +13,22 @@
 
 namespace ai
 {
+    // One-second bag-scan answer, stored as GUIDs (never Item*), plus the
+    // inventory shape it was read from. A shape change (add, remove, stack,
+    // equip, trade, mail, bank) drops every entry at once; the same text+mask
+    // inside one second returns the stored answer. 32 slots keep a dozen
+    // different texts from thrashing.
     template <class ItemList>
     class ItemScanMemo
     {
     public:
-        static constexpr std::uint32_t kSlots = 8;
+        static constexpr std::uint32_t kSlots = 32;
 
-        bool Lookup(std::uint32_t tick, std::string const& text, std::uint8_t mask, ItemList& out) const
+        bool Lookup(std::uint64_t shape, std::int64_t nowSec, std::string const& text, std::uint8_t mask, ItemList& out)
         {
+            SyncShape(shape);
             for (Slot const& slot : _slots)
-                if (slot.tick == tick && slot.mask == mask && slot.text == text)
+                if (slot.used && slot.sec == nowSec && slot.mask == mask && slot.text == text)
                 {
                     out = slot.items;
                     return true;
@@ -30,11 +36,12 @@ namespace ai
             return false;
         }
 
-        void Store(std::uint32_t tick, std::string const& text, std::uint8_t mask, ItemList const& items)
+        void Store(std::uint64_t shape, std::int64_t nowSec, std::string const& text, std::uint8_t mask, ItemList const& items)
         {
+            SyncShape(shape);
             Slot* target = nullptr;
             for (Slot& slot : _slots)
-                if (slot.tick == tick && slot.mask == mask && slot.text == text)
+                if (slot.used && slot.mask == mask && slot.text == text)
                 {
                     target = &slot;
                     break;
@@ -42,7 +49,7 @@ namespace ai
             if (!target)
             {
                 for (Slot& slot : _slots)
-                    if (slot.tick != tick)
+                    if (!slot.used || slot.sec != nowSec)
                     {
                         target = &slot;
                         break;
@@ -50,7 +57,8 @@ namespace ai
             }
             if (!target)
                 target = &_slots[_next++ % kSlots];
-            target->tick = tick;
+            target->used = true;
+            target->sec = nowSec;
             target->mask = mask;
             target->text = text;
             target->items = items;
@@ -61,20 +69,39 @@ namespace ai
             for (Slot& slot : _slots)
             {
                 slot = Slot();
-                slot.tick = 0;
+                slot.used = false;
             }
+            _shape = 0;
+            _hasShape = false;
             _next = 0;
         }
 
     private:
+        void SyncShape(std::uint64_t shape)
+        {
+            if (_hasShape && _shape == shape)
+                return;
+            for (Slot& slot : _slots)
+            {
+                slot = Slot();
+                slot.used = false;
+            }
+            _next = 0;
+            _shape = shape;
+            _hasShape = true;
+        }
+
         struct Slot
         {
-            std::uint32_t tick = 0;
+            std::int64_t sec = 0;
             std::uint8_t mask = 0;
+            bool used = false;
             std::string text;
             ItemList items;
         };
         Slot _slots[kSlots];
+        std::uint64_t _shape = 0;
+        bool _hasShape = false;
         std::uint32_t _next = 0;
     };
 

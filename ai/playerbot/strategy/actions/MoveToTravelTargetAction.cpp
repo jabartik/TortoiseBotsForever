@@ -1987,7 +1987,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
     if (bot->isMoving() && AI_VALUE2(time_t, "manual time", "travel step until") > time(0))
         return true;
 
-    // A failed or long path search is not repeated at once; the bot waits a few seconds instead of asking again every tick.
+    // A failed or long path search is not repeated for 10 s instead of asking again every tick.
     LastMovement& legMove = AI_VALUE(LastMovement&, "last movement");
     std::uint32_t const moveNow = WorldTimer::getMSTime();
     if (!ai::TravelPathLegAllowed(legMove.travelPathLockUntilMs, moveNow))
@@ -2315,6 +2315,8 @@ bool MoveToTravelTargetAction::isUseful()
     // Never re-dispatch a travel leg mid-walk: a new dispatch makes the core stop the live player spline and
     // relaunch, which read as a little step every MaxWaitForMove. The previous guard checked a position timestamp
     // that only moves once a minute (CurrentPositionValue.minChangeInterval = 60), so it stopped protecting after 10 s.
+    if (newTravelOrder)
+        AI_VALUE(LastMovement&, "last movement").travelPathLockUntilMs = 0;
     if (bot->isMoving() && !legChainDue && !newTravelOrder)
         return false;
 

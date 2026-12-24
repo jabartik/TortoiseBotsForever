@@ -3355,7 +3355,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 }
 
  
- bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, PackHoldResult* packHold, const char* castCancelSite, std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard, bool keepWalkStart)
+ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, PackHoldResult* packHold, const char* castCancelSite, std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard, bool keepWalkStart, float maxLegYd)
 {
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
     lastMove.plannedRouteEndSet = false;
@@ -3550,8 +3550,8 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     else
     {
         bool routePending = false;
-        float const travelLegYd = castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0
-            ? ai::kTravelPathLegYd : 0.0f;
+        float const travelLegYd = maxLegYd > 0.0f ? maxLegYd
+            : (castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0 ? ai::kTravelPathLegYd : 0.0f);
         movePath = ResolveMovePath(startPos, endPos, mover, lastMove, routePending, travelLegYd);
         lastMove.routePending = routePending;
         if (routePending)
@@ -4224,7 +4224,7 @@ bool MovementAction::TryPlaceUnstick(LastMovement& lastMove)
     return moved;
 }
 
-bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, const char* castCancelSite, bool supportWalkRouteGuard, bool keepWalkStart)
+bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, const char* castCancelSite, bool supportWalkRouteGuard, bool keepWalkStart, float maxLegYd)
 {
     // A free bot sitting at its campfire stays there: only the camp's own end (its time, combat, the fire going out) stands it up.
     if (ai->GetCampState().phase == PlayerbotAI::CampPhase::Camping)
@@ -4267,7 +4267,7 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, 
             }
         }
     }
-    return MoveTo2(endPos, idle, react, noPath, ignoreEnemyTargets, nullptr, castCancelSite, nullptr, supportWalkRouteGuard, keepWalkStart);
+    return MoveTo2(endPos, idle, react, noPath, ignoreEnemyTargets, nullptr, castCancelSite, nullptr, supportWalkRouteGuard, keepWalkStart, maxLegYd);
 }
 
 
@@ -4465,46 +4465,86 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
 
     if (tDist > sPlayerbotAIConfig.sightDistance || (target->IsFlying() && !bot->IsFlying()) || target->IsInFlight())
     {
+        // Follow a bot where it is going if that is closer and in the same direction.
+        WorldPosition farGoal = tarPos;
+        bool useLongMove = false;
         if (target->GetGUID().IsPlayer())
         {
             Player* player = (Player*)target;
-
-            if (ai->IsSafe(player))
+            if (ai->IsSafe(player) && PlayerbotAIStorage::Instance().GetAI(player))
             {
-                if (PlayerbotAIStorage::Instance().GetAI(player)) //Try to move to where the bot is going if it is closer and in the same direction.
+                WorldPosition longMove = PAI_VALUE(WorldPosition, "last long move");
+                if (longMove)
                 {
-                    WorldPosition longMove = PAI_VALUE(WorldPosition, "last long move");
-
-                    if (longMove)
-                    {
-                        return MoveTo(longMove.GetMapId(), longMove.getX(), longMove.getY(), longMove.getZ());
-                    }
+                    farGoal = longMove;
+                    useLongMove = true;
                 }
             }
-
         }
-        if (!target->IsInFlight()/* || bot->GetTransport()*/)
+        if (!target->IsInFlight() || useLongMove)
         {
             LastMovement& farMove = AI_VALUE(LastMovement&, "last movement");
+            if (!farMove.followFarLockTargetGUID.IsEmpty() && farMove.followFarLockTargetGUID != target->GetGUID())
+            {
+                farMove.followFarLockUntilMs = 0;
+                farMove.followFarLockTargetGUID.Clear();
+            }
             std::uint32_t const now = WorldTimer::getMSTime();
             if (!ai::FollowFarPathAllowed(farMove.followFarLockUntilMs, now))
                 return false;
 
             bool moved = false;
             std::uint32_t const started = WorldTimer::getMSTime();
-            if (target->GetMapId() == bot->GetMapId() && !target->IsFlying() && !target->GetTransport())
+            bool const goalPointAllowed = useLongMove || (!target->IsFlying() && !target->GetTransport());
+            if (farGoal.GetMapId() == bot->GetMapId() && goalPointAllowed)
             {
                 // One far-follow leg asks at most the core default path length (296 yd) instead of a full-map 2048 yd bot path.
                 ai::FollowFarPathLeg const leg = ai::FollowFarPathLegTo(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
-                    target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
+                    farGoal.getX(), farGoal.getY(), farGoal.getZ());
                 if (leg.clamped)
-                    moved = MoveTo(target->GetMapId(), leg.x, leg.y, leg.z, false, false, false, false, "follow");
+                {
+                    ai::FollowFarPathLeg snapped;
+                    auto tryMesh = [this](float& x, float& y, float& z)
+                    {
+                        WorldPosition candidate(bot->GetMapId(), x, y, z);
+                        if (!candidate.isMmapLoaded(bot->GetInstanceId()) ||
+                            !candidate.ClosestCorrectPoint(ai::kFollowFarPathMeshSnapYd, ai::kFollowFarPathMeshSnapYd, bot->GetInstanceId()))
+                            return false;
+                        x = candidate.getX();
+                        y = candidate.getY();
+                        z = candidate.getZ();
+                        return true;
+                    };
+                    if (ai::FollowFarPathLegOnMesh(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                            farGoal.getX(), farGoal.getY(), farGoal.getZ(), ai::kFollowFarPathLegYd, tryMesh, snapped))
+                        moved = MoveTo(bot->GetMapId(), snapped.x, snapped.y, snapped.z, false, false, false, false, "follow", false, false, ai::kFollowFarPathLegYd);
+                    else if (useLongMove)
+                        moved = MoveTo(farGoal.GetMapId(), farGoal.getX(), farGoal.getY(), farGoal.getZ());
+                    else
+                        moved = MoveTo(target, ai->GetRange("follow"), "follow");
+                }
+                else if (useLongMove)
+                    moved = MoveTo(farGoal.GetMapId(), farGoal.getX(), farGoal.getY(), farGoal.getZ());
                 else
                     moved = MoveTo(target, ai->GetRange("follow"), "follow");
             }
+            else if (useLongMove)
+                moved = MoveTo(farGoal.GetMapId(), farGoal.getX(), farGoal.getY(), farGoal.getZ());
             else
                 moved = MoveTo(target, ai->GetRange("follow"), "follow");
-            farMove.followFarLockUntilMs = ai::FollowFarPathLockAfter(moved, WorldTimer::getMSTime() - started, started);
+
+            bool const pathFailed = ai::FollowFarPathFailureIsPath(moved, farMove.moveFailReason,
+                MOVE_FAIL_EMPTY_ROUTE, MOVE_FAIL_SHORTCUT_EMPTY, MOVE_FAIL_NO_LAND_PATH);
+            if (moved || pathFailed)
+            {
+                farMove.followFarLockUntilMs = ai::FollowFarPathLockAfter(moved, WorldTimer::getMSTime() - started, started);
+                farMove.followFarLockTargetGUID = farMove.followFarLockUntilMs ? target->GetGUID() : ObjectGuid();
+            }
+            else
+            {
+                farMove.followFarLockUntilMs = 0;
+                farMove.followFarLockTargetGUID.Clear();
+            }
             return moved;
         }
     }

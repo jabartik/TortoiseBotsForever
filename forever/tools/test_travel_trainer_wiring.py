@@ -209,10 +209,11 @@ class TravelTrainerWiring(unittest.TestCase):
             search)
         branch = CHOOSER[CHOOSER.index('else if (travelName.find("trainer") == 0)'):]
         branch = branch[:branch.index('else if (travelName == "mount")')]
-        self.assertIn("return tbhost::travel::ClassTrainerSearch(center, travelInfo, entries, trainerMaxDistance);", branch)
-        # The mount/trade/pet entries go through the same GetPartitions call for the Trainer purpose.
-        self.assertIn("return sTravelMgr.GetPartitions(center, travelPartitions, travelInfo,", branch)
-        self.assertIn("(uint32)TravelDestinationPurpose::Trainer, entries, false, trainerMaxDistance);", branch)
+        # Class and the mount/trade/pet trainers both search the same purpose and window;
+        # the chooser runs that search in the sliced TravelPartitionTask on the world thread.
+        self.assertIn("TravelSearchJob const job{ (uint32)TravelDestinationPurpose::Trainer, trainerEntries, false, trainerMaxDistance, 0, 0 };", branch)
+        self.assertIn("SetResumable(", branch)
+        self.assertNotIn("std::async", branch)
         # The chooser's center for a free bot (no event owner, no master) is the bot itself, as in the probe.
         execute = CHOOSER[CHOOSER.index("bool RequestNamedTravelTargetAction::Execute(Event& event)"):]
         self.assertIn("WorldPosition center = event.GetOwner() ? event.GetOwner() : (GetMaster() ? GetMaster() : bot);",

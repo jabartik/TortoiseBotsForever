@@ -722,6 +722,9 @@ public:
     ReputationRank getReaction(FactionTemplateEntry const* factionTemplate) { return GetFactionReaction(bot->GetFactionTemplateEntry(), factionTemplate);}
 
     void InventoryIterateItems(IterateItemsVisitor* visitor, IterateItemsMask mask);
+    // Cheap fingerprint of the bag+equip items (slots, guids, stack counts): an
+    // inventory change drops the one-second item scan cache at once.
+    uint64 InventoryShape();
     void InventoryTellItems(Player* player, std::map<uint32, int> items, std::map<uint32, bool> soulbound);
     void InventoryTellItem(Player* player, ItemTemplate const* tpl, int count, bool soulbound);
     std::list<Item*> InventoryParseItems(std::string text, IterateItemsMask mask);
@@ -1416,9 +1419,9 @@ protected:
     // Counts UpdateAI calls: the per-tick caches (the boss tactics fight scan in BossTacticsActions.cpp) keep a value
     // for one update only.
     uint32 aiUpdateTick = 0;
-    // Per-tick cache of InventoryParseItems item guids (same text/mask reused across reaction
-    // engine and main engine in one bot update; ItemScanCachePolicy.h). Guids only:
-    // an item used up, sold or traded later in the tick resolves to null and misses.
+    // One-second cache of InventoryParseItems item guids (same text/mask reused across
+    // engine turns; ItemScanCachePolicy.h). Guids only, dropped at once when the bot's
+    // inventory shape changes (add, remove, stack, equip, trade, mail, bank).
     ai::ItemScanMemo<std::list<ObjectGuid>> inventoryScanMemo;
     ai::HazardStandMemo hazardStandMemo;
     bool creatureCharmed = false; // what the last UpdateAI saw, for the possessed/released log line

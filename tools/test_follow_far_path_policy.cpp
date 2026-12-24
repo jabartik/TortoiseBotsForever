@@ -52,5 +52,44 @@ int main()
     // 32-bit wrap is handled by the signed millisecond difference.
     assert(!FollowFarPathAllowed(100, 50));
     assert(FollowFarPathAllowed(100, 100));
+
+    // No lock (0) is never locked once the clock has passed 2^31; an old lock
+    // value from before the wrap does not lock the bot again.
+    assert(FollowFarPathAllowed(0, 0x80000001u));
+    assert(FollowFarPathAllowed(0x7ffffff0u, 0x00000010u));
+
+    // A lock set just before the wrap still holds across it.
+    std::uint32_t wrapLock = FollowFarPathLockAfter(false, 10, 0xfffffff0u);
+    assert(wrapLock == 0xfffffff0u + kFollowFarPathLockMs);
+    assert(!FollowFarPathAllowed(wrapLock, 0xfffffff0u + 1000u));
+    assert(FollowFarPathAllowed(wrapLock, wrapLock));
+
+    // A failed move locks only after a real path failure, never after a stun,
+    // root, fear, fall, leash or arrival.
+    assert(FollowFarPathFailureIsPath(false, 4, 4, 5, 15));
+    assert(FollowFarPathFailureIsPath(false, 5, 4, 5, 15));
+    assert(FollowFarPathFailureIsPath(false, 15, 4, 5, 15));
+    assert(!FollowFarPathFailureIsPath(false, 2, 4, 5, 15));
+    assert(!FollowFarPathFailureIsPath(false, 3, 4, 5, 15));
+    assert(!FollowFarPathFailureIsPath(false, 17, 4, 5, 15));
+    assert(!FollowFarPathFailureIsPath(true, 4, 4, 5, 15));
+
+    // The cap point must be on the mesh: snap to the nearest ground within
+    // 10 yd, otherwise try nearer along the line (never an off-mesh cap point).
+    FollowFarPathLeg meshOut;
+    float lastX = 0.0f;
+    auto tryMesh = [&lastX](float& x, float&, float&)
+    {
+        lastX = x;
+        if (x > 100.0f)
+            return false;
+        x = 100.0f;
+        return true;
+    };
+    assert(FollowFarPathLegOnMesh(0.0f, 0.0f, 0.0f, 2000.0f, 0.0f, 0.0f,
+        kFollowFarPathLegYd, tryMesh, meshOut));
+    assert(meshOut.clamped);
+    assert(lastX <= kFollowFarPathLegYd * 0.5f + 0.01f);
+    assert(std::fabs(meshOut.x - 100.0f) < 0.01f);
     return 0;
 }
