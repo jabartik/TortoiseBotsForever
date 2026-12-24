@@ -1,3 +1,4 @@
+#include "../ai/playerbot/policy/combat/StaleCombatHitLog.h"
 #include "../ai/playerbot/policy/combat/StaleCombatMobPolicy.h"
 
 #include <cstdio>
@@ -58,48 +59,54 @@ int main()
     // Only for the scripted passive creature near the party: everything else is judged as before.
     s.scripted = false;           CHECK(StaleCombatMobEvades(s));
 
-    // The party's own attack keeps it too (a rift, a pylon, an egg, a raid object): the clock starts again while anybody hits it.
-    // The bot's clock as PlayerbotAI keeps it: it runs only while the mob is a candidate. When the mob goes home, 0 = it stays.
-    auto const play = [](StaleCombatMobFacts m, std::uint32_t hitMs, std::uint32_t totalMs)
+    // Something happened to it since the last look: the clock starts again. The bot's look as PlayerbotAI makes it, every 2 s,
+    // with the hits the damage hook counted in between. Returns when the mob is sent home, 0 = it stays.
+    auto const play = [](StaleCombatMobFacts m, std::uint32_t hitEveryMs, std::uint32_t hitUntilMs, std::uint32_t totalMs)
     {
-        std::uint32_t since = 0;
-        bool running = false;
-        for (std::uint32_t now = kStaleCombatCheckMs; now <= totalMs; now += kStaleCombatCheckMs)
+        StaleHitLog log;
+        StaleCombatLook look;
+        for (std::uint32_t now = 1; now <= totalMs; ++now)
         {
-            m.partyAttacksIt = now <= hitMs;
-            if (!StaleCombatMobCandidate(m))
-            {
-                running = false;
+            if (hitEveryMs && now % hitEveryMs == 0 && now <= hitUntilMs)
+                log.Note(7, 42);
+            if (now % kStaleCombatCheckMs)
                 continue;
-            }
-            if (!running)
-                since = now;
-            running = true;
-            m.msWithoutVictim = now - since;
+            m.hitSinceLastLook = false;
+            m.msWithoutVictim = 0;
+            StaleCombatLookAgain(m, look, log.Watch(7, 42, now), now);
             if (StaleCombatMobEvades(m))
                 return now;
         }
         return std::uint32_t(0);
     };
-    StaleCombatMobFacts rift;
+    StaleCombatMobFacts rift;   // a quest rift, a pylon, an egg: scripted and passive, the party near
     rift.alive = true; rift.inCombat = true; rift.passive = true; rift.scripted = true; rift.partyNear = true;
-    CHECK(play(rift, 100000, 100000) == 0);                                                     // attacked for 100 s: it stays
-    CHECK(play(rift, 100000, 300000) == 100000 + kStaleCombatCheckMs + kStaleScriptedQuietMs);  // stopped 90 s ago: home
-    // 40 members and one of them attacks: it stays.
-    StaleCombatMobFacts raid = rift;
-    raid.msWithoutVictim = 600000;
-    for (int i = 0; i < 40; ++i)
-        StaleCombatMobNoteMember(raid, false, i == 31);
-    CHECK(raid.partyAttacksIt && !raid.partyAttacked);
-    CHECK(!StaleCombatMobCandidate(raid) && !StaleCombatMobEvades(raid));
-    // Only the scripted passive creature: an unscripted mob nobody can reach goes home however hard the party tries.
-    raid.scripted = false;        CHECK(StaleCombatMobEvades(raid));
+    CHECK(play(rift, 100000, 0, 100000) == 92000);                  // nobody hits it: home 90 s after the first look
+    CHECK(play(rift, 30000, 300000, 300000) == 0);                  // an instant spell between two looks, now and then: it stays
+    std::uint32_t const stopped = play(rift, 3000, 100000, 300000); // hit for 100 s, then left alone
+    CHECK(stopped >= 100000 + kStaleScriptedQuietMs && stopped <= 100000 + kStaleScriptedQuietMs + 2 * kStaleCombatCheckMs);
+    // A training dummy in use: no script threshold needed, a cast or a tick every few seconds keeps it, 10 s after the last
+    // one the party can rest again. Area damage BY a creature without a victim is a hit of its own the same way.
+    StaleCombatMobFacts dummy;
+    dummy.alive = true; dummy.inCombat = true; dummy.passive = true;
+    CHECK(play(dummy, 3500, 120000, 120000) == 0);
+    std::uint32_t const left = play(dummy, 3500, 60000, 200000);
+    CHECK(left >= 59500 + kStaleCombatMobMs && left <= 60000 + kStaleCombatMobMs + 2 * kStaleCombatCheckMs);
+    // The script's waves attack the party (not a hit on the creature): no clock either.
+    StaleCombatMobFacts waves = rift;
+    waves.partyAttacked = true;
+    CHECK(play(waves, 100000, 0, 300000) == 0);
 
-    // A training dummy in use never has a victim: sent home every 10 s, a dummy fight lost its debuffs and targets.
-    StaleCombatMobFacts d;
-    d.alive = true; d.inCombat = true; d.passive = true; d.msWithoutVictim = 300000; d.dummyInUse = true;
-    CHECK(!StaleCombatMobCandidate(d) && !StaleCombatMobEvades(d));
-    d.dummyInUse = false;         CHECK(StaleCombatMobEvades(d));                              // left behind: rest again
+    // The log: hits of a creature nobody looks at are not kept, instances are apart, and the hook's gate closes by itself.
+    StaleHitLog log;
+    CHECK(!log.Watching(1000));
+    log.Note(1, 5);
+    CHECK(log.Watch(1, 5, 1000) == 0);
+    CHECK(log.Watching(1000) && log.Watching(1000 + kStaleHitWatchMs - 1) && !log.Watching(1000 + kStaleHitWatchMs));
+    log.Note(1, 5); log.Note(2, 5); log.Note(1, 6);
+    CHECK(log.Watch(1, 5, 3000) == 1);
+    CHECK(log.Watch(2, 5, 3000) == 0 && log.Watch(1, 6, 3000) == 0);
+    CHECK(log.Watch(1, 5, 3000 + kStaleHitWatchMs + 1) == 0);      // forgotten, counted anew
     std::printf("PASS: %d stale-combat-mob checks\n", checks);
     return 0;
 }

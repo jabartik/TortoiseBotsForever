@@ -15,9 +15,9 @@
 // purpose: the core's run for help at low health drops the victim too, #1265), and never one already evading. A passive
 // creature with a script of its own, while a living party member is near, has no victim by design (UpdateVictim drops it)
 // and its script owns the fight (Blackmaw Hold's Unbound Spirit, #1265): no clock runs while something attacks the party
-// (the script's waves) or a member of the group attacks or damages the creature itself (a quest rift, a pylon, an egg), and
-// it goes home only after kStaleScriptedQuietMs in which neither did, so the party is not held in combat for ever. Never
-// a training dummy in use: it has no victim by design, and sent home it loses every aura and combat reference mid-fight.
+// (the script's waves), and it goes home only after kStaleScriptedQuietMs. For every creature the clock starts again when
+// something happened to it since the last look: a hit on it or by it (StaleCombatHitLog.h). So a quest rift, a pylon, an egg
+// or a training dummy that is being hit stays, and one nobody hits goes home, so the party is not held in combat for ever.
 // Pure: the bot's AI feeds it the facts, tools/test_stale_combat_mob_policy.cpp tests it.
 
 namespace ai
@@ -42,17 +42,9 @@ namespace ai
         bool scripted = false;          // it has a script of its own (Creature::GetScriptId; SmartAI has none)
         bool partyNear = false;         // a living party member within kStaleScriptedNearYd of it
         bool partyAttacked = false;     // something attacks such a member or its pet
-        bool partyAttacksIt = false;    // a member (or his pet) attacks it, or damage over time of the group ticks on it
-        bool dummyInUse = false;        // a training dummy this bot is ordered on, or one somebody swings at
-        std::uint32_t msWithoutVictim = 0;
+        bool hitSinceLastLook = false;  // it was hit, or it hit somebody, since the bot's last look
+        std::uint32_t msWithoutVictim = 0;  // and without anything happening to it
     };
-
-    // One group member's part of the facts: any one member counts, however large the group.
-    inline void StaleCombatMobNoteMember(StaleCombatMobFacts& f, bool underAttack, bool attacksIt)
-    {
-        f.partyAttacked = f.partyAttacked || underAttack;
-        f.partyAttacksIt = f.partyAttacksIt || attacksIt;
-    }
 
     // A scripted passive creature with the party near: it waits for its script, not for a victim.
     inline bool StaleCombatMobHeldByScript(StaleCombatMobFacts const& f)
@@ -63,14 +55,33 @@ namespace ai
     // True while the mob counts as a candidate: the clock runs only while this holds.
     inline bool StaleCombatMobCandidate(StaleCombatMobFacts const& f)
     {
-        return f.alive && f.inCombat && !f.hasVictim && !f.crowdControlled && !f.fleeing && !f.boss && !f.immuneToPc && !f.evading && !f.dummyInUse &&
-            !(StaleCombatMobHeldByScript(f) && (f.partyAttacked || f.partyAttacksIt));
+        return f.alive && f.inCombat && !f.hasVictim && !f.crowdControlled && !f.fleeing && !f.boss && !f.immuneToPc && !f.evading &&
+            !f.hitSinceLastLook && !(StaleCombatMobHeldByScript(f) && f.partyAttacked);
     }
 
     inline bool StaleCombatMobEvades(StaleCombatMobFacts const& f)
     {
         return StaleCombatMobCandidate(f) &&
             f.msWithoutVictim >= (StaleCombatMobHeldByScript(f) ? kStaleScriptedQuietMs : kStaleCombatMobMs);
+    }
+
+    // A bot's last look at a candidate.
+    struct StaleCombatLook
+    {
+        std::uint32_t sinceMs = 0;  // the clock's start
+        std::uint32_t hits = 0;     // the hits counted then (StaleHitLog::Watch)
+        bool looked = false;
+    };
+
+    // The next look: a hit since the last one starts the clock again. Fills the facts' hit and time.
+    inline void StaleCombatLookAgain(StaleCombatMobFacts& f, StaleCombatLook& look, std::uint32_t hits, std::uint32_t nowMs)
+    {
+        f.hitSinceLastLook = look.looked && hits != look.hits;
+        if (!look.looked || f.hitSinceLastLook)
+            look.sinceMs = nowMs;
+        look.looked = true;
+        look.hits = hits;
+        f.msWithoutVictim = nowMs - look.sinceMs;
     }
 
     // The core makes a mob passive when it runs for help (MotionMaster::MoveSeekAssistance) and aggressive again only when

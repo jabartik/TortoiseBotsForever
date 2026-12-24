@@ -5,6 +5,8 @@ one (a data fix on the core's side makes it a no-op). Pins the three ids the bot
     python3 forever/tools/test_spell_name_wiring.py
 """
 import os
+import subprocess
+import tempfile
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
@@ -53,6 +55,21 @@ class SpellNameWiringTest(unittest.TestCase):
         # turns the rule into a no-op instead of overwriting the new name.
         for block in self.blocks:
             self.assertIn('std::strcmp(name, "Bane of', block)
+
+    def test_a_typed_new_name_finds_the_spell(self):
+        # The bot knows the spells by the Classic names, so "cast bane of agony" is read as "curse of agony" before the lookup.
+        value = read('ai/playerbot/strategy/values/SpellIdValue.cpp')
+        self.assertLess(value.index('TbSpellHelpers::ClassicSpellAlias(namepart)'), value.index('chat->SpellIds(namepart)'))
+        self.assertIn('#include "TbSpellAliasPure.h"', read(HELPERS))
+
+    def test_the_alias_check_builds_and_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = os.path.join(tmp, 'alias')
+            built = subprocess.run(['g++', '-std=c++17', '-O1', '-Wall', '-Wextra', '-I', os.path.join(ROOT, 'forever/src'),
+                                    os.path.join(ROOT, 'forever/tools/test_spell_alias.cpp'), '-o', binary],
+                                   capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            self.assertEqual(subprocess.run([binary]).returncode, 0)
 
 
 if __name__ == '__main__':

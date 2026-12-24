@@ -1,3 +1,4 @@
+#include "playerbot/policy/combat/StaleCombatHitLog.h"
 #include "playerbot/policy/combat/StaleCombatMobPolicy.h"
 #include "playerbot/strategy/actions/ViscidusActions.h"
 #include "playerbot/CastCancelLog.h"
@@ -100,7 +101,6 @@
 #include "Group.h"
 #include "Pet.h"
 #include "SpellAuras.h"
-#include "SpellAuraEffects.h"
 #include "SpellMgr.h"
 #include "PlayerbotDbStore.h"
 #include "strategy/values/PositionValue.h"
@@ -133,7 +133,6 @@
 #include "strategy/ItemVisitors.h"
 #include "strategy/values/LootValues.h"
 #include "strategy/values/AttackersValue.h"
-#include "playerbot/policy/combat/TrainingDummyPolicy.h"
 #include "Transport.h"
 #include "GuildMgr.h"
 #include "ChannelMgr.h"
@@ -492,39 +491,8 @@ bool PlayerbotAI::HasSeatedMeal(bool drink) const
     return false;
 }
 
-namespace
-{
-// Whether the member, or a pet or guardian of his, attacks the creature: as victim, or as the target of a shot, cast or
-// channel under way. The member is in the creature's map.
-bool AttacksCreature(Player* member, Creature const* creature)
-{
-    if (member->GetVictim() == creature)
-        return true;
-    for (CurrentSpellTypes const slot : { CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL, CURRENT_AUTOREPEAT_SPELL })
-        if (Spell* const spell = member->GetCurrentSpell(slot))
-            if (spell->m_targets.GetUnitTargetGUID() == creature->GetGUID())
-                return true;
-    for (Unit* const unit : member->m_Controlled)
-        if (unit->GetVictim() == creature)
-            return true;
-    return false;
-}
-
-// Whether damage over time of the group (a member's or his pet's) still ticks on the creature.
-bool PartyDamageTicksOn(Creature* creature, Group const* group)
-{
-    for (AuraType const type : { SPELL_AURA_PERIODIC_DAMAGE, SPELL_AURA_PERIODIC_LEECH })
-        for (AuraEffect const* const effect : creature->GetAuraEffectsByType(type))
-            if (Unit* const caster = effect->GetCaster())
-                if (Player* const owner = caster->GetCharmerOrOwnerPlayerOrPlayerItself())
-                    if (group->IsMember(owner->GetGUID()))
-                        return true;
-    return false;
-}
-}
-
 // #1296 point 9: a creature in combat with the bot that has had no victim for 10 s (a water mob that cannot reach anybody)
-// is sent home, so the party's combat flag drops and it can rest (StaleCombatMobPolicy.h).
+// and that nothing happened to is sent home, so the party's combat flag drops and it can rest (StaleCombatMobPolicy.h).
 void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
 {
     if (staleCombatCheckMs > elapsed)
@@ -540,7 +508,7 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
     }
     uint32 const now = WorldTimer::getMSTime();
     std::vector<Creature*> stale;
-    std::unordered_map<ObjectGuid, uint32> seen;
+    std::unordered_map<ObjectGuid, ai::StaleCombatLook> seen;
     for (auto const& [guid, ref] : bot->GetCombatManager().GetPvECombatRefs())
     {
         Unit* other = ref ? ref->GetOther(bot) : nullptr;
@@ -568,32 +536,25 @@ void PlayerbotAI::UpdateStaleCombatMobs(uint32 elapsed)
         f.passive = creature->HasReactState(REACT_PASSIVE);
         f.searchedAssistance = creature->HasSearchedAssistance();
         f.scripted = creature->GetScriptId() != 0;
-        bool const dummy = ai::AttackersValue::IsTrainingDummyUnit(creature);
-        f.dummyInUse = dummy && (ai::ExemptOrderedTrainingDummyFromGiveUp(dummy,
-            aiObjectContext->GetValue<ObjectGuid>("explicit attack target")->Get() == creature->GetGUID()) ||
-            !creature->getAttackers().empty());
         // A party that walked away ends a scripted creature's fight as before (the core may hold it for ever). So does a
-        // long quiet: the clock runs only while nothing attacks a member near it and no member attacks the creature.
+        // long quiet: the clock runs only while nothing attacks a member near it (the script's own waves).
         if (Group* const group = f.passive && f.scripted ? bot->GetGroup() : nullptr)
-        {
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
                 if (Player* const member = ObjectAccessor::FindPlayer(slot.guid))
-                {
-                    bool const memberNear = member->IsAlive() && member->IsWithinDistInMap(creature, ai::kStaleScriptedNearYd);
-                    f.partyNear = f.partyNear || memberNear;
-                    bool const underAttack = memberNear && (!member->getAttackers().empty() ||
-                        (member->GetPet() && !member->GetPet()->getAttackers().empty()));
-                    ai::StaleCombatMobNoteMember(f, underAttack,
-                        member->IsInWorld() && member->GetMap() == creature->GetMap() && AttacksCreature(member, creature));
-                }
-            f.partyAttacksIt = f.partyAttacksIt || PartyDamageTicksOn(creature, group);
-        }
+                    if (member->IsAlive() && member->IsWithinDistInMap(creature, ai::kStaleScriptedNearYd))
+                    {
+                        f.partyNear = true;
+                        f.partyAttacked = f.partyAttacked || !member->getAttackers().empty() ||
+                            (member->GetPet() && !member->GetPet()->getAttackers().empty());
+                    }
         if (!ai::StaleCombatMobCandidate(f))
             continue;
+        // Something happened to it since the last look (a hit on it or by it): the clock starts again.
         auto const it = staleCombatNoVictimSince.find(creature->GetGUID());
-        uint32 const since = it != staleCombatNoVictimSince.end() ? it->second : now;
-        seen[creature->GetGUID()] = since;
-        f.msWithoutVictim = WorldTimer::getMSTimeDiff(since, now);
+        ai::StaleCombatLook look = it != staleCombatNoVictimSince.end() ? it->second : ai::StaleCombatLook();
+        ai::StaleCombatLookAgain(f, look, ai::StaleHits().Watch(creature->GetInstanceId(),
+            TortoiseBots::guid::Key(creature->GetGUID()), now), now);
+        seen[creature->GetGUID()] = look;
         if (ai::StaleCombatMobEvades(f))
             stale.push_back(creature);
     }
