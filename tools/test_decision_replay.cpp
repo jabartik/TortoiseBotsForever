@@ -368,7 +368,7 @@ void TestChainNeedsTheGlueDelta()
 }
 
 // The capture records the run tuning each tick read, and a replay applies it before that tick: two ticks of a rest
-// that the shipped 60 s cap would end are recorded under a 300 s cap, replayed from their own record and reproduce;
+// that the shipped 120 s cap would end are recorded under a 300 s cap, replayed from their own record and reproduce;
 // with the `tune` member dropped (a capture from before it existed) the replay uses the shipped cap and ends the rest,
 // so the ticks no longer reproduce.
 void RecordRestTicks(DecisionCapture::Sink& sink, std::uint32_t restCapMs)
