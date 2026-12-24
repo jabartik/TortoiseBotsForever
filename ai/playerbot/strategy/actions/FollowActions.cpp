@@ -148,7 +148,9 @@ bool FollowAction::Execute(Event& event)
                         return ai::FormationPackSeen(bot, px, py, pz, pack);
                     };
                     float x = 0.0f, y = 0.0f;
-                    if (byPack && ai::FormationAwaySpot(followTarget->GetPositionX(), followTarget->GetPositionY(),
+                    LastMovement& kept = AI_VALUE(LastMovement&, "last movement");
+                    if (byPack && ai::FormationAwaySpotKept(kept.formationAway, kept.formationStation.sight,
+                            WorldTimer::getMSTime(), followTarget->GetPositionX(), followTarget->GetPositionY(),
                             followTarget->GetPositionZ(), ai->GetRange("follow"), read.packs.data(), read.packs.size(), x, y,
                             sees))
                         moved = MoveTo(bot->GetMapId(), x, y, followTarget->GetPositionZ(), false, false, false, false,

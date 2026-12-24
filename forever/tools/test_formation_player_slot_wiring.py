@@ -41,7 +41,7 @@ class PlayerSlotWiringTest(unittest.TestCase):
         at = follow.index("if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())")
         refused = follow[at:follow.index("formation->getOffset()", at)]
         self.assertIn("ai::FormationPackReadLive(", follow[at - 900:at])
-        self.assertIn("ai::FormationAwaySpot(", refused)
+        self.assertIn("ai::FormationAwaySpotKept(kept.formationAway, kept.formationStation.sight,", refused)
         self.assertIn("ai::FormationPackSeen(bot, px, py, pz, pack)", refused)
         self.assertNotIn("StopMoving", refused)  # never left standing: the old place behind him
         self.assertIn('moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));', refused)
@@ -59,6 +59,7 @@ class PlayerSlotWiringTest(unittest.TestCase):
         read = read_body()
         self.assertLess(read.index("formationStand.stands"), read.index("FormationPackReadDue("))
         self.assertIn("formationStand = other.formationStand;", LAST_MOVE)
+        self.assertIn("formationAway = other.formationAway;", LAST_MOVE)
 
 
 if __name__ == "__main__":

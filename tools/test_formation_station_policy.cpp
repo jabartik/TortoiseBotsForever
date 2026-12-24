@@ -929,6 +929,35 @@ static void TestPackBehindAWallCountsForNothing()
     CHECK(FormationPlayerPack(FormationPackRule::PlayerLedInstance, 60, 60, 0.0f, 0.0f, 0.0f, step));
 }
 
+// The away spot is looked for once a second and its sight answers are kept as the slot's are: 30 s of 100 ms ticks beside
+// a standing player, every spot refused, is 4 rays a second and bot (a search each tick was 120).
+static void TestAwaySpotChecksAreKept()
+{
+    StandPullIdlePack const packs[] = {{10.0f, 0.0f, 20.0f, 0.0f, 1}, {12.0f, 0.0f, 20.0f, 0.0f, 2}};
+    int rays = 0;
+    auto const sees = [&rays](StandPullIdlePack const& pack, float, float, float) { ++rays; return pack.id == 2; };
+    FormationAwayMemory kept;
+    FormationSightMemory sight;
+    float x = 0.0f, y = 0.0f;
+    for (std::uint32_t t = 0; t < 30000; t += 100)
+        CHECK(!FormationAwaySpotKept(kept, sight, 1000 + t, 0.0f, 0.0f, 0.0f, 1.5f, packs, 2, x, y, sees));
+    CHECK(rays == 120);
+    CHECK(sight.rays.size() <= 12);
+
+    // The last answer stands until the next search, a second later.
+    StandPullIdlePack pack{14.0f, 0.0f, 12.0f, 0.0f, 3};
+    auto const open = [](StandPullIdlePack const&, float, float, float) { return true; };
+    FormationAwayMemory found;
+    FormationSightMemory seen;
+    CHECK(FormationAwaySpotKept(found, seen, 5000, 0.0f, 0.0f, 0.0f, 4.0f, &pack, 1, x, y, open));
+    CHECK(Near(x, -4.0f, 0.01f));
+    pack.x = -14.0f;
+    CHECK(FormationAwaySpotKept(found, seen, 5900, 0.0f, 0.0f, 0.0f, 4.0f, &pack, 1, x, y, open));
+    CHECK(Near(x, -4.0f, 0.01f));
+    CHECK(FormationAwaySpotKept(found, seen, 6000, 0.0f, 0.0f, 0.0f, 4.0f, &pack, 1, x, y, open));
+    CHECK(Near(x, 4.0f, 0.01f));
+}
+
 // The check counts only for a player who stands: walking past a pack it never comes due.
 static void TestPlayerWalkingPastAPack()
 {
@@ -957,6 +986,7 @@ int main()
     TestPackBehindAWallCountsForNothing();
     TestPlayerWalkingPastAPack();
     TestPlayerStandingBesideAPack();
+    TestAwaySpotChecksAreKept();
     TestPlayerLedPackRule();
     TestPlayerLedPackRadius();
     TestPlayerLedPackInTheWorld();

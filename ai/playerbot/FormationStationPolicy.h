@@ -354,6 +354,18 @@ namespace ai
     constexpr float kFormationStationSightSameYd = 0.5f;
     constexpr std::uint32_t kFormationStationSightKeptMs = 2000;
 
+    // The kept answer for this enemy from this spot, both ends where they were; null: ask anew.
+    inline FormationSightMemory::Ray const* FormationSightKept(FormationSightMemory const& sight, StandPullIdlePack const& pack,
+        float px, float py, float pz)
+    {
+        for (FormationSightMemory::Ray const& ray : sight.rays)
+            if (ray.enemy == pack.id &&
+                StandPullLeashDistance(ray.fromX, ray.fromY, ray.fromZ, px, py, pz) <= kFormationStationSightSameYd &&
+                StandPullLeashDistance(ray.toX, ray.toY, ray.toZ, pack.x, pack.y, pack.z) <= kFormationStationSightSameYd)
+                return &ray;
+        return nullptr;
+    }
+
     // At most one member per replaced spot: they are at least this far apart, from each other and from the leader.
     constexpr float kFormationStationApartYd = 1.5f;
 
@@ -363,6 +375,46 @@ namespace ai
         float x = 0.0f;
         float y = 0.0f;
     };
+
+    // A player's party's away spot is looked for this often; the answer stands meanwhile.
+    constexpr std::uint32_t kFormationAwayMs = 1000;
+
+    struct FormationAwayMemory
+    {
+        bool read = false;
+        bool found = false;
+        std::uint32_t readMs = 0;
+        float x = 0.0f;
+        float y = 0.0f;
+    };
+
+    // FormationAwaySpot, once per kFormationAwayMs and with the slot's sight memory: an answer of the last
+    // kFormationStationSightKeptMs for the same enemy and spot is not asked again.
+    template <class Sees>
+    inline bool FormationAwaySpotKept(FormationAwayMemory& kept, FormationSightMemory& sight, std::uint32_t nowMs, float leaderX,
+        float leaderY, float leaderZ, float distance, StandPullIdlePack const* packs, std::size_t count, float& x, float& y,
+        Sees&& sees)
+    {
+        if (!kept.read || nowMs - kept.readMs >= kFormationAwayMs)
+        {
+            sight.rays.erase(std::remove_if(sight.rays.begin(), sight.rays.end(), [nowMs](FormationSightMemory::Ray const& ray) {
+                return nowMs - ray.readMs > kFormationStationSightKeptMs;
+            }), sight.rays.end());
+            kept.read = true;
+            kept.readMs = nowMs;
+            kept.found = FormationAwaySpot(leaderX, leaderY, leaderZ, distance, packs, count, kept.x, kept.y,
+                [&](StandPullIdlePack const& pack, float px, float py, float pz) {
+                    if (FormationSightMemory::Ray const* const ray = FormationSightKept(sight, pack, px, py, pz))
+                        return ray->seen;
+                    bool const seen = sees(pack, px, py, pz);
+                    sight.rays.push_back({pack.id, px, py, pz, pack.x, pack.y, pack.z, nowMs, seen});
+                    return seen;
+                });
+        }
+        x = kept.x;
+        y = kept.y;
+        return kept.found;
+    }
 
     // Reads the slot against the idle enemies and replaces a refused one by a spot on its line to the leader: the clear spot
     // nearest the slot, else the end of the line beside the leader if it is farther than the slot from every enemy that would
@@ -384,11 +436,8 @@ namespace ai
             StandPullIdlePack const& pack = packs[p];
             if (FormationStationPointClear(px, py, pz, &pack, 1))
                 return false;
-            for (FormationSightMemory::Ray const& ray : sight.rays)
-                if (ray.enemy == pack.id &&
-                    StandPullLeashDistance(ray.fromX, ray.fromY, ray.fromZ, px, py, pz) <= kFormationStationSightSameYd &&
-                    StandPullLeashDistance(ray.toX, ray.toY, ray.toZ, pack.x, pack.y, pack.z) <= kFormationStationSightSameYd)
-                    return ray.seen;
+            if (FormationSightMemory::Ray const* const ray = FormationSightKept(sight, pack, px, py, pz))
+                return ray->seen;
             if (used == kFormationStationMaxRays)
             {
                 spent = true;
