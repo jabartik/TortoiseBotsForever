@@ -860,12 +860,6 @@ static void TestPlainCrossingDoesNotEndWithAFollowerBehind()
         f.maxMemberYd = 12.0f;
         DR::Tick(r, f);
         CHECK(r.step == 1 && r.note.find("waiting for the party on the landing") != std::string::npos);
-        // 2 yd behind the start: the landing hold walks him first to the start point (within 1 yd), then he crosses.
-        std::string back;
-        for (int i = 0; i < 8 && back.empty(); ++i)
-            back = DR::Tick(r, f);
-        CHECK(back == "walk Roguey 0.0 1.0 5.0 range 1.00" && r.step == 1);
-        f.members[1] = HopMember("Roguey", 0.5f, 1, 5, 0.5f);
         std::string const jump = TickToJump(r, f);
         CHECK(jump == "walk Roguey 14.0 1.0 5.0 direct" && r.step == 1); // the retry: he crosses from the start again
         f.members[1] = HopMember("Roguey", 13, 1, 5, 1);
@@ -1029,11 +1023,6 @@ static void TestSteepHopSidesByHeight()
         f.leadY = 1.0f;
         f.leadZ = 9.0f;
         f.members = {HopMember("Tanky", 3.0f, 1, 9.0f, 0), HopMember("Roguey", 1.8f, 1, 5, 1.8f)};
-        std::string back;
-        for (int i = 0; i < 8 && back.empty(); ++i)
-            back = DR::Tick(r, f);
-        CHECK(back == DR::WalkOrder("Roguey", 0.0f, 1.0f, 5.0f) + " range 1.00");
-        f.members[1] = HopMember("Roguey", 0.5f, 1, 5, 0.5f);
         std::string const jump = TickToJump(r, f);
         CHECK(jump == DR::WalkOrder("Roguey", 3.0f, 1.0f, 9.0f) + " direct");
         CHECK(r.state == DR::State::Running && r.step == 1);

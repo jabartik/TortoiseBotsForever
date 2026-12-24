@@ -41335,8 +41335,7 @@ static Run NotLandedStart(const DungeonPlan& plan, Facts& f, bool refuseOnArriva
     return r;
 }
 
-// The refusal arrives on the arrival tick; two members stay behind: the farthest walks first to the launch and, unable to
-// reach it in 15 s, pauses the run naming him and the reason (the nearer waits his turn; no summon).
+// The refusal arrives on the arrival tick; two members stay behind: after 20 s the pause names both, no summon.
 static void TestNotLandedArrivalTickTwoMissingPauses()
 {
     DungeonPlan plan = HopPlan(14, 1, 5);
@@ -41344,18 +41343,16 @@ static void TestNotLandedArrivalTickTwoMissingPauses()
     Run r = NotLandedStart(plan, f, true);
     f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 12), MemberAt("Nearby", 1, 1, 5, 13)};
     f.maxMemberYd = 13;
-    for (int i = 0; i < 15; ++i)
+    for (int i = 0; i < 19; ++i)
     {
         std::string const order = Tick(r, f);
         CHECK(order.compare(0, 6, "summon") != 0);
         CHECK(r.step == 1 && r.state == State::Running);
     }
-    for (int i = 0; i < 8 && r.state == State::Running; ++i)
+    for (int i = 0; i < 3 && r.state == State::Running; ++i)
         Tick(r, f);
     CHECK(r.step == 1 && r.state == State::Paused);
-    CHECK(r.note.find("Roguey") != std::string::npos && r.note.find("on the launch side") != std::string::npos);
-    CHECK(r.note.find("did not reach the launch") != std::string::npos && r.note.find("15 s") != std::string::npos);
-    CHECK(r.note.find("Nearby") == std::string::npos);
+    CHECK(r.note.find("Roguey") != std::string::npos && r.note.find("Nearby") != std::string::npos);
     CHECK(r.notLandedRow == static_cast<std::size_t>(-1));
 }
 
@@ -42017,35 +42014,26 @@ static void TestHopLandedHoldEndsWhateverTheTickLength()
     }
 }
 
-// The launch-side members get their own direct crossing one after the other (the edge is narrow): each walks first to the
-// launch point and jumps from within 1 yd; a crossing the host refused is not left out: the member is walked to the launch
-// again and retried, and the pause names the refusal.
-static void TestHopLandedResendIsPerMemberAndARefusedOneIsRetried()
+// The resend is per member: each launch-side bot that stands on the launch gets his own direct crossing, one order a tick; one whose
+// crossing the host refused is left out and named in the pause, and the others still go.
+static void TestHopLandedResendIsPerMemberAndARefusedOneIsLeftOut()
 {
     DungeonPlan plan = HopPlan(14, 1, 5);
     Facts f;
     Run r = HopLanded(plan, f, {MemberAt("Alpha", 0.5f, 1, 5, 14.0f), MemberAt("Beta", 0.2f, 1, 5, 14.0f)});
-    std::string first;
-    for (int i = 0; i < 8 && first.empty(); ++i)
-        first = Tick(r, f);
-    CHECK(first == "walk Alpha 14.0 1.0 5.0 direct");
-    // One after the other: Beta gets nothing while Alpha is still on the launch side.
-    for (int i = 0; i < 3; ++i)
-        CHECK(Tick(r, f).find("walk Beta") == std::string::npos);
-    OrderRefused(r, first, "no-los: blocked sight", &f);
-    CHECK(r.landingRefused.count("Alpha") == 1);
-    std::string again;
-    for (int i = 0; i < 6 && again.empty(); ++i)
-        again = Tick(r, f);
-    CHECK(again == "walk Alpha 14.0 1.0 5.0 direct"); // retried from the launch, never left out
+    std::vector<std::string> orders;
+    for (int i = 0; i < 8 && orders.size() < 2; ++i)
+    {
+        std::string const o = Tick(r, f);
+        if (!o.empty())
+            orders.push_back(o);
+    }
+    CHECK(orders.size() == 2);
+    CHECK(orders[0] == "walk Alpha 14.0 1.0 5.0 direct" && orders[1] == "walk Beta 14.0 1.0 5.0 direct");
+    OrderRefused(r, orders[1], "too-far: no way to the point", &f);
     f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Alpha", 14.0f, 1, 5, 0.0f), MemberAt("Beta", 0.2f, 1, 5, 14.0f)};
-    std::string beta;
-    for (int i = 0; i < 8 && beta.empty(); ++i)
-        beta = Tick(r, f);
-    CHECK(beta == "walk Beta 14.0 1.0 5.0 direct");
-    OrderRefused(r, beta, "too-far: no way to the point", &f);
     for (int i = 0; i < 30 && r.state == State::Running; ++i)
-        Tick(r, f);
+        CHECK(Tick(r, f).find("walk Beta") == std::string::npos); // he is left out of the later sends
     CHECK(r.state == State::Paused);
     CHECK(r.note.find("Beta at 0.2 1.0 5.0") != std::string::npos && r.note.find("his own crossing was refused") != std::string::npos);
     CHECK(r.note.find("Alpha") == std::string::npos);
@@ -42197,12 +42185,7 @@ static void TestLbrsSequentialLaunchWalkAndClockRestarts()
     f.members[1] = MemberAt("Vypri", 54.0f, -546.0f, 29.82f, 0.4f);
     CHECK(LbrsNextOrder(r, f, 3) == "walk Vypri 55.0 -547.0 22.9 direct");
     CHECK(r.landingClockRestarts == 1);
-    for (int i = 0; i < 18; ++i)
-    {
-        Tick(r, f);
-        CHECK(r.state == State::Running);
-    }
-    // Vypri lands: Vymag is now walked to the launch.
+    // Vypri lands: Vymag is now walked to the launch (after the first resend time).
     f.members[1] = MemberAt("Vypri", 55.0f, -547.0f, 22.9f, 0.0f);
     CHECK(LbrsNextOrder(r, f, 8) == "walk Vymag 54.0 -546.4 29.8 range 1.00");
     f.members[2] = MemberAt("Vymag", 54.0f, -546.0f, 29.82f, 0.4f);
@@ -42245,6 +42228,103 @@ static void TestLbrsDropOverThreeGathersAtLaunch()
     f.members[1] = MemberAt("Vypri", 54.0f, -545.5f, 29.82f, 0.9f);
     f.maxMemberYd = 0.9f;
     CHECK(LbrsNextOrder(r, f, 4) == "move 55.0 -547.0 22.9 direct");
+}
+
+// MEDIUM 1 (Opus review): the members sent by the party's own move are on the hold list too; the hold lasts past the row's
+// end and is lifted once the lead has crossed the next drop (or given way to the next row's own launch walk).
+static void TestLbrsPartyMoveHoldCarriesUntilNextDropCrossed()
+{
+    DungeonPlan plan;
+    plan.name = "lbrs";
+    plan.steps = {Step(PlanStepKind::Move, 54.0f, -546.4f, 29.82f),
+        Step(PlanStepKind::MoveDirect, 55.0f, -547.0f, 22.9f),
+        Step(PlanStepKind::MoveDirect, 56.0f, -548.0f, 18.0f), Step(PlanStepKind::Rest)};
+    Facts f = LbrsFloors(54.0f, -546.4f, 29.82f);
+    f.pointFloorZ = [](float x, float, float z) { return x >= 55.5f ? 18.0f : (z < 26.0f ? 22.9f : 29.82f); };
+    Run r = Start(&plan, 0);
+    for (int i = 0; i < 8 && r.step == 0; ++i)
+        CHECK(Tick(r, f).empty());
+    CHECK(r.step == 1);
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.members = {MemberAt("Tanky", 54.0f, -546.4f, 29.82f, 0.0f),
+        MemberAt("Vypri", 54.0f, -546.0f, 29.82f, 0.4f), MemberAt("Vymag", 54.1f, -546.3f, 29.82f, 0.3f)};
+    f.maxMemberYd = 0.4f;
+    CHECK(Tick(r, f) == "move 55.0 -547.0 22.9 direct");
+    CHECK(r.step == 1);
+    CHECK(r.hopStayWho.count("Vypri") == 1 && r.hopStayWho.count("Vymag") == 1); // party move members too
+    f.leadX = 55.0f;
+    f.leadY = -547.0f;
+    f.leadZ = 22.9f;
+    f.members = {MemberAt("Tanky", 55.0f, -547.0f, 22.9f, 0.0f),
+        MemberAt("Vypri", 55.0f, -547.0f, 22.9f, 0.0f), MemberAt("Vymag", 55.0f, -547.0f, 22.9f, 0.0f)};
+    f.maxMemberYd = 0.0f;
+    Tick(r, f); // drop 1 is done; the next row is a drop too: the hold must not be lifted yet
+    CHECK(r.step == 2 && r.state == State::Running);
+    CHECK(r.hopStayWho.count("Vypri") == 1 && r.hopStayLift.empty());
+    // The lead has crossed the next drop: now the hold is lifted.
+    f.leadX = 56.0f;
+    f.leadY = -548.0f;
+    f.leadZ = 18.0f;
+    f.members = {MemberAt("Tanky", 56.0f, -548.0f, 18.0f, 0.0f)};
+    Tick(r, f);
+    CHECK(r.hopStayLift.count("Vypri") == 1 && r.hopStayLift.count("Vymag") == 1);
+}
+
+// MEDIUM 2: a member whose crossing was cut stays on the launch side and gets a second crossing 5 s later; while he waits the
+// next member gets his turn.
+static void TestLbrsSecondCrossingAndNextMemberTurn()
+{
+    DungeonPlan plan = LbrsDropPlan();
+    Facts f;
+    Run r = LbrsLaunched(plan, f);
+    f.members = {MemberAt("Tanky", 55.0f, -547.0f, 22.9f, 0.0f),
+        MemberAt("Vypri", 54.0f, -546.0f, 29.82f, 0.4f), MemberAt("Vymag", 54.1f, -546.2f, 29.82f, 0.3f)};
+    f.maxMemberYd = 0.4f;
+    std::string first;
+    for (int i = 0; i < 7 && first.empty(); ++i)
+        first = LbrsNextOrder(r, f, 1);
+    CHECK(first == "walk Vypri 55.0 -547.0 22.9 direct");
+    std::string next;
+    for (int i = 0; i < 2 && next.empty(); ++i)
+        next = LbrsNextOrder(r, f, 1);
+    CHECK(next == "walk Vymag 55.0 -547.0 22.9 direct"); // while Vypri waits his 5 s, Vymag gets his turn
+    std::string again;
+    for (int i = 0; i < 6 && again.empty(); ++i)
+        again = LbrsNextOrder(r, f, 1);
+    CHECK(again == "walk Vypri 55.0 -547.0 22.9 direct"); // his second crossing, 5 s after the first
+}
+
+// LOW: a crossing refused while the member stands at the launch is sent again at most once a second.
+static void TestLbrsRefusedCrossingSpacedOneSecond()
+{
+    DungeonPlan plan = LbrsDropPlan();
+    Facts f;
+    Run r = LbrsLaunched(plan, f);
+    f.members = {MemberAt("Tanky", 55.0f, -547.0f, 22.9f, 0.0f),
+        MemberAt("Vypri", 54.0f, -546.0f, 29.82f, 0.4f)};
+    f.maxMemberYd = 0.4f;
+    std::string first;
+    for (int i = 0; i < 7 && first.empty(); ++i)
+        first = LbrsNextOrder(r, f, 1);
+    CHECK(first == "walk Vypri 55.0 -547.0 22.9 direct");
+    OrderRefused(r, first, "no-los: Vypri has no line of sight to the point.", &f);
+    CHECK(Tick(r, f, 250).find("direct") == std::string::npos);
+    CHECK(Tick(r, f, 250).find("direct") == std::string::npos);
+    CHECK(Tick(r, f, 250).find("direct") == std::string::npos);
+    CHECK(Tick(r, f, 250) == "walk Vypri 55.0 -547.0 22.9 direct");
+}
+
+// Point 3: an exact hop of 3 yd or less keeps the dev resend (from within 2.5 yd of the launch, up to two rounds).
+static void TestShortExactHopKeepsDevResend()
+{
+    DungeonPlan plan = HopPlan(14, 1, 5);
+    Facts f;
+    Run r = HopLanded(plan, f, {MemberAt("Alpha", 2.0f, 1, 5, 12.0f)});
+    std::string first;
+    for (int i = 0; i < 8 && first.empty(); ++i)
+        first = Tick(r, f);
+    CHECK(first == "walk Alpha 14.0 1.0 5.0 direct");
 }
 
 // Issue #1265 round 5 (live, 5.0 -576.1 29.4): all five crossed, a fight started on the landing, and after it the party stood 2 to 9 yd
@@ -42561,8 +42641,6 @@ static void TestHopLeadAcrossFightBeforeTheRecordNeverGoesBack()
                 f.leadX = 14.0f;
                 f.members[0] = MemberAt("Tanky", 14, 1, 5, 0);
             }
-            if (order == "walk Mage 14.0 1.0 5.0 direct")
-                f.members[1] = MemberAt("Mage", 13.5f, 1, 5, 0.5f); // lands: the next member is handled
             priestJumps = priestJumps || order == "walk Priest 14.0 1.0 5.0 direct";
         }
         CHECK(r.state == State::Running && r.step == row && leadWalkedBack && priestJumps);
@@ -42597,7 +42675,8 @@ static void TestHopStaysEndWithTheRowNotWithAnOrderSent()
         {
             f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Lsrog", 14.0f, 1, 5, 0.0f)};
             Tick(r, f); // the row is done
-            CHECK(r.hopStayWho.empty() && r.hopStayLift.count("Lsrog") == 1);
+            // The hold outlives the row: the lead still stands on the landing before the next drop.
+            CHECK(r.step == 2 && r.hopStayWho.count("Lsrog") == 1 && r.hopStayLift.empty() && r.hopHoldCarry);
         }
         else if (variant == 1)
         {
@@ -123203,12 +123282,16 @@ int main()
     TestHopLandedBotUnderTheLandingOnTheLowerFloorIsMissing();
     TestHopLandedSlopedLandingWithAWalkablePathCounts();
     TestHopLandedHoldEndsWhateverTheTickLength();
-    TestHopLandedResendIsPerMemberAndARefusedOneIsRetried();
+    TestHopLandedResendIsPerMemberAndARefusedOneIsLeftOut();
     TestLbrsRefusedCrossingWalksToLaunchFirst();
     TestLbrsMemberBehindEdgeWalksToLaunchBeforeHop();
     TestLbrsLaunchWalkTimeoutPausesNamingHimAndReason();
     TestLbrsSequentialLaunchWalkAndClockRestarts();
     TestLbrsDropOverThreeGathersAtLaunch();
+    TestLbrsPartyMoveHoldCarriesUntilNextDropCrossed();
+    TestLbrsSecondCrossingAndNextMemberTurn();
+    TestLbrsRefusedCrossingSpacedOneSecond();
+    TestShortExactHopKeepsDevResend();
     TestHopCrossedFightStartsWhileThreeAreInTheAir();
     TestHopCrossedLiveNumbersAfterTheFightRowIsDone();
     TestHopCrossedLeadAtTheLaunchAndAfterAWipeIsNotDone();

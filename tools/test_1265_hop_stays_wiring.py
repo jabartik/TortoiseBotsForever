@@ -43,6 +43,27 @@ class HopStayReleaseWiringTest(unittest.TestCase):
         release = body(RUN, "void ReleaseHopStays(RunRec& rec)", "// A unit attacking the bot")
         self.assertIn("ReleaseHopStaysOf(rec, rec.run.hopStayLift);", release)
 
+    def test_a_direct_crossing_landed_follower_really_stays(self):
+        direct = body(ORDERS, "bool const toLaunch = o.directJoin == DirectJoinPath",
+            "if (run::liquid::SegmentPrefixRefusedOnMap(map, bot->GetPositionX()")
+        stays = direct.index('act("stay chat shortcut"')
+        write = direct.index("WriteStay(ai, o.x, o.y, o.z, o.map)")
+        note = direct.index("NoteRunHold(bot, ai, hold)")
+        self.assertLess(stays, write)
+        self.assertLess(write, note)
+        self.assertIn('hold.verb = "stay";', direct)
+        self.assertIn("hold.directHold = true;", direct)
+        self.assertNotIn("SetRunHoldActive(false)", direct)  # the crossing is a run hold now
+        note_fn = body(ORDERS, "void NoteRunHold(Player* bot, PlayerbotAI* ai, Order const& o)", "// Whether a sight-pull move")
+        self.assertIn("SetRunHoldActive(o.fromRun)", note_fn)
+        self.assertIn("RememberRunHold(bot, o)", note_fn)
+        self.assertIn("LiftRunHoldInFight(bot, ai)", note_fn)  # a fight lifts it
+
+    def test_the_policy_keeps_the_hold_through_the_next_row(self):
+        self.assertIn("bool hopHoldCarry = false;", POLICY)
+        self.assertIn("r.hopHoldCarry = true;", POLICY)
+        self.assertIn("HopStaysLift(r);", POLICY)
+
     def test_the_release_is_a_follow_and_forgets_the_remembered_hold(self):
         self.assertIn("bool ReleaseHopStay(Player* bot, Player* owner);", ORDERS_API)
         release = body(ORDERS, "bool ReleaseHopStay(Player* bot, Player* owner)", "// ---- O6: the queue as a call")
