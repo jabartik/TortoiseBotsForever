@@ -17,6 +17,7 @@
 #include "playerbot/DeathClusterPolicy.h"
 #include "playerbot/policy/combat/StaleCombatMobPolicy.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
+#include "playerbot/JumpSearchPolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/GatherSpotPolicy.h"
 #include "playerbot/policy/heal/DispelTargetPolicy.h"
@@ -940,6 +941,14 @@ public:
     // A series of random running jumps, like a player's: the jumps still to come after this one's landing.
     void SetJumpChainLeft(uint8 left) { jumpChainLeft = left; }
     uint8 GetJumpChainLeft() const { return jumpChainLeft; }
+    void HearJumpOrder(bool order, bool retry) { keptJumpOrder.Heard(order, retry); }
+    // After a player's `jump` order searched: kept for UpdateAI when it came short of time (JumpSearchPolicy.h).
+    void NoteJumpOrder(bool noTime, std::string const& asked, ObjectGuid owner, bool retry, uint32 nowMs)
+    {
+        keptJumpOrder.After(noTime, retry, nowMs);
+        keptJumpAsked = asked;
+        keptJumpOwner = owner;
+    }
     // ignoreReturnHold: the body's own state only (facing an attacker is no move).
     bool CanMove(bool ignoreReturnHold = false);
     // The UpdateAI call this is (a scan cache's key): one bot updates at a time on a thread.
@@ -1384,6 +1393,9 @@ protected:
     uint32 jumpTime;
     WorldPosition runOnAfterJump;
     uint8 jumpChainLeft = 0;
+    ai::JumpOrderKept keptJumpOrder;
+    std::string keptJumpAsked;
+    ObjectGuid keptJumpOwner;
     bool fallAfterJump;
     // Last SpeedChange diagnostic row, in milliseconds (RaidBossDiagnostics).
     uint32 speedChangeAckLogMs = 0;

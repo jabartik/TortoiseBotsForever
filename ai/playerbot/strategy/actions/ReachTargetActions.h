@@ -548,7 +548,9 @@ namespace ai
                 // ends at its feet: the chase stands still and the walk below
                 // shuffles a yard. It steps down off the edge instead, for every
                 // reach (melee, spell, heal, pull); see StepDownOffLedge.
-                if (StepDownOffLedge(target))
+                // A run's healer (HealSightWalkPolicy.h): no step while a pull is on its way, and never one that wakes a sleeper.
+                HealSightFacts const ledge = HealSightFactsOf(ai, bot, target, range);
+                if (!HealSightNoLedgeStep(ledge) && StepDownOffLedge(target, ledge.keyOn && ledge.inRun && ledge.healer))
                     return true;
 
                 if (inLos && isFriend && (range <= ai->GetRange("follow")))
@@ -1014,7 +1016,13 @@ namespace ai
                 return !IsHazardNearPosition(spot);
             };
 
-            RangedApproachChoice const choice = SelectHealSightPoint(points, sees, stepOk,
+            // With or without a stand leash, no walk past a sleeper or to a spot by one.
+            auto const clearOfSleepers = [&](ApproachPoint const& point)
+            {
+                return !HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), point.x, point.y, point.z), nullptr);
+            };
+
+            RangedApproachChoice const choice = SelectHealSightPoint(points, sees, stepOk, clearOfSleepers,
                 hostile ? kRangedSightMaxWalkYd : kHealSightMaxWalkYd);
             if (!choice.valid)
                 return false;
@@ -1023,7 +1031,16 @@ namespace ai
             // The idle-pack guard reads the route as for every walk.
             LeashSourceScope const sightScope(*this, hostile ? StandLeashSource::HostileReach : StandLeashSource::HealSight);
             uint32 const splineBefore = bot->movespline->GetId();
-            if (!MoveTo(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z, false, false, false, false, "move_reach"))
+            // The route the core really launches can differ from the one read above: it is judged again before the launch.
+            WorldPosition const spot(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z);
+            launchGuard = [&](std::vector<G3D::Vector3> const& vertices)
+            {
+                return !HealSightWalkWakes(ai, bot, spot, &vertices);
+            };
+            bool const moved = MoveTo(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z, false, false, false, false,
+                "move_reach");
+            launchGuard = nullptr;
+            if (!moved)
                 return false;
             healSightFailMs = 0;
             if (bot->movespline->GetId() != splineBefore)

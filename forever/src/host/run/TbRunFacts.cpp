@@ -2138,7 +2138,7 @@ void ReadRezRoster(Ctx& c, Facts& f)
         }
         m.inCombat = bot->IsInCombat();
         uint32 const* list = nullptr;
-        uint8 const cls = bot->GetClass();
+        uint8 const cls = bot->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION) ? 0 : bot->GetClass(); // a spirit raises nobody
         switch (cls)
         {
             case CLASS_PRIEST: list = priest; m.rez = RezClass::Priest; break;

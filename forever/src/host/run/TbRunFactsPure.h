@@ -584,11 +584,12 @@ inline void RollUpParty(Facts& f, std::vector<PartyEntry> const& party)
         f.members.push_back(e.fact);
         if (e.eating)
             ++f.eating;
-        if (e.canResurrect && !e.inCombat)
+        bool const raises = e.canResurrect && !e.fact.spirit; // a Spirit of Redemption raises nobody
+        if (raises && !e.inCombat)
             f.rezzer = true;
-        if (e.canResurrect && (f.raiserName.empty() || e.healer))
+        if (raises && (f.raiserName.empty() || e.healer))
             f.raiserName = e.name; // #1265
-        if (e.canResurrect)
+        if (raises)
             f.rezzerAlive = true; // #968 r5: in combat or not
         f.minHealthPct = std::min(f.minHealthPct, e.healthPct);
         if (e.usesMana)

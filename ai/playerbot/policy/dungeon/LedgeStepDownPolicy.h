@@ -195,10 +195,11 @@ namespace ai
     // - a clear line for both legs (`clearLine(a, b)`: bot to edge, edge to
     //   landing; the caller checks low enough to catch railings),
     // - a complete navmesh path from it to the target that starts on the point
-    //   itself (`pathFromLanding(point)` -> LedgePathProbe, LedgeLandingOnMesh).
-    template <typename GroundFn, typename SafeFn, typename LineFn, typename PathFn>
+    //   itself (`pathFromLanding(point)` -> LedgePathProbe, LedgeLandingOnMesh),
+    // - no sleeping pack woken on the two legs or the landing (`wakes(edge, point)`).
+    template <typename GroundFn, typename SafeFn, typename LineFn, typename PathFn, typename WakesFn>
     inline LedgeStepDownChoice SelectLedgeStepDownPoint(LedgePoint const& bot, LedgePoint const& target,
-        GroundFn groundAt, SafeFn landingSafe, LineFn clearLine, PathFn pathFromLanding)
+        GroundFn groundAt, SafeFn landingSafe, LineFn clearLine, PathFn pathFromLanding, WakesFn wakes)
     {
         LedgeStepDownChoice result;
         for (LedgePoint candidate : LedgeStepDownCandidates(bot, target))
@@ -222,6 +223,8 @@ namespace ai
             LedgePathProbe const probe = pathFromLanding(candidate);
             if (!probe.normal || !probe.hasStart || !LedgeLandingOnMesh(candidate, probe.start))
                 continue;
+            if (wakes(edge, candidate))
+                continue;
 
             result.valid = true;
             result.point = candidate;
@@ -229,6 +232,14 @@ namespace ai
             return result;
         }
         return result;
+    }
+
+    template <typename GroundFn, typename SafeFn, typename LineFn, typename PathFn>
+    inline LedgeStepDownChoice SelectLedgeStepDownPoint(LedgePoint const& bot, LedgePoint const& target,
+        GroundFn groundAt, SafeFn landingSafe, LineFn clearLine, PathFn pathFromLanding)
+    {
+        return SelectLedgeStepDownPoint(bot, target, groundAt, landingSafe, clearLine, pathFromLanding,
+            [](LedgePoint const&, LedgePoint const&) { return false; });
     }
 
     enum class LedgeProbeResult
