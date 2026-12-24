@@ -21,7 +21,6 @@
 #include "playerbot/RouteReplayPolicy.h"
 #include "playerbot/TravelLegChainPolicy.h"
 #include "playerbot/policy/travel/TravelRoutePolicy.h"
-#include "playerbot/policy/travel/TravelPathLegPolicy.h"
 #include "playerbot/policy/travel/FlightErrandPolicy.h"
 #include "playerbot/policy/travel/BotPartyLeaderTravelPolicy.h"
 #include "playerbot/policy/travel/OrderFocusPolicy.h"
@@ -1987,30 +1986,16 @@ bool MoveToTravelTargetAction::Execute(Event& event)
     if (bot->isMoving() && AI_VALUE2(time_t, "manual time", "travel step until") > time(0))
         return true;
 
-    // A failed path search is not repeated for 10 s instead of asking again every tick.
-    LastMovement& legMove = AI_VALUE(LastMovement&, "last movement");
-    std::uint32_t const moveNow = WorldTimer::getMSTime();
-    if (!ai::TravelPathLegAllowed(legMove.travelPathLockUntilMs, moveNow))
-    {
-        SetDuration(sPlayerbotAIConfig.reactDelay);
-        return true;
-    }
-
     TravelNodeMap::LastRouteFail().clear();
     bool const wasMoving = bot->isMoving();
     int32 const remainBefore = (bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized())
         ? bot->movespline->timeRemaining() : -1;
-    std::uint32_t const moveStarted = WorldTimer::getMSTime();
     bool canMove = MoveTo(mapId, x, y, z, false, false, false, false, "move_travel");
-    bool const pathFailed = !canMove && (legMove.moveFailReason == MOVE_FAIL_EMPTY_ROUTE ||
-        legMove.moveFailReason == MOVE_FAIL_SHORTCUT_EMPTY ||
-        legMove.moveFailReason == MOVE_FAIL_NO_LAND_PATH);
-    legMove.travelPathLockUntilMs = ai::TravelPathLegLockAfter(!pathFailed, moveStarted);
     if (canMove)
     {
         // Record the travel destination itself (not this leg's staging point, e.g. a lift foot on the way): a
         // replacement order is told by the target changing, not by the leg ending somewhere else.
-        LastMovement& lastMove = legMove;
+        LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
         lastMove.travelDestSet = true;
         lastMove.travelDestMapId = location.GetMapId();
         lastMove.travelDestX = location.getX();
@@ -2311,8 +2296,6 @@ bool MoveToTravelTargetAction::isUseful()
     // Never re-dispatch a travel leg mid-walk: a new dispatch makes the core stop the live player spline and
     // relaunch, which read as a little step every MaxWaitForMove. The previous guard checked a position timestamp
     // that only moves once a minute (CurrentPositionValue.minChangeInterval = 60), so it stopped protecting after 10 s.
-    if (newTravelOrder)
-        AI_VALUE(LastMovement&, "last movement").travelPathLockUntilMs = 0;
     if (bot->isMoving() && !legChainDue && !newTravelOrder)
         return false;
 

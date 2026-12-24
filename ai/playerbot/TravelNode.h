@@ -515,14 +515,14 @@ namespace ai
         TravelNodeRoute GetRoute(TravelNode* start, TravelNode* goal, Unit* unit = nullptr) { return getRoute(start, goal, unit); }
 
         //Find the best node between two positions
-        TravelNodeRoute getRoute(WorldPosition startPos, WorldPosition endPos, std::vector<WorldPosition>& startPath, std::vector<WorldPosition>& endPath, Unit* unit = nullptr, float maxLegYd = 0.0f);
-        TravelNodeRoute GetRoute(WorldPosition startPos, WorldPosition endPos, std::vector<WorldPosition>& startPath, std::vector<WorldPosition>& endPath, Unit* unit = nullptr, float maxLegYd = 0.0f) { return getRoute(startPos, endPos, startPath, endPath, unit, maxLegYd); }
+        TravelNodeRoute getRoute(WorldPosition startPos, WorldPosition endPos, std::vector<WorldPosition>& startPath, std::vector<WorldPosition>& endPath, Unit* unit = nullptr);
+        TravelNodeRoute GetRoute(WorldPosition startPos, WorldPosition endPos, std::vector<WorldPosition>& startPath, std::vector<WorldPosition>& endPath, Unit* unit = nullptr) { return getRoute(startPos, endPos, startPath, endPath, unit); }
 
         //Find the full path between those locations
-        static TravelPath getFullPath(WorldPosition startPos, WorldPosition endPos, Unit* unit = nullptr, float maxLegYd = 0.0f);
+        static TravelPath getFullPath(WorldPosition startPos, WorldPosition endPos, Unit* unit = nullptr);
         // Why the last getFullPath on this thread found no node route ("" when it did), for the TravelMoveFailed row.
         static std::string& LastRouteFail() { static thread_local std::string reason; return reason; }
-        static TravelPath GetFullPath(WorldPosition startPos, WorldPosition endPos, Unit* unit = nullptr, float maxLegYd = 0.0f) { return getFullPath(startPos, endPos, unit, maxLegYd); }
+        static TravelPath GetFullPath(WorldPosition startPos, WorldPosition endPos, Unit* unit = nullptr) { return getFullPath(startPos, endPos, unit); }
 
         //Manage/update nodes
         void manageNodes(Unit* bot, bool mapFull = false);

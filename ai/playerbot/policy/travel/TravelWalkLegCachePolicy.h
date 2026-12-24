@@ -38,7 +38,6 @@ namespace ai
         std::int32_t cellX = 0;
         std::int32_t cellY = 0;
         std::int32_t cellZ = 0;
-        std::int32_t capYdTenths = 0;
         std::uint8_t direction = 0;
 
         bool operator==(TravelWalkLegKey const& other) const
@@ -49,7 +48,6 @@ namespace ai
                 && cellX == other.cellX
                 && cellY == other.cellY
                 && cellZ == other.cellZ
-                && capYdTenths == other.capYdTenths
                 && direction == other.direction;
         }
     };
@@ -66,8 +64,7 @@ namespace ai
             mix(h, (static_cast<std::uint64_t>(key.mapId) << 32) | key.instanceId);
             mix(h, (static_cast<std::uint64_t>(static_cast<std::uint32_t>(key.cellX)) << 32)
                 | static_cast<std::uint32_t>(key.cellY));
-            mix(h, (static_cast<std::uint64_t>(static_cast<std::uint32_t>(key.cellZ)) << 32)
-                | (static_cast<std::uint64_t>(static_cast<std::uint32_t>(key.capYdTenths)) << 8)
+            mix(h, (static_cast<std::uint64_t>(static_cast<std::uint32_t>(key.cellZ)) << 8)
                 | key.direction);
             return static_cast<std::size_t>(h);
         }
@@ -82,7 +79,6 @@ namespace ai
         std::uint32_t mapId, std::uint32_t instanceId,
         float x, float y, float z,
         TravelWalkLegDirection direction,
-        float maxLegYd = 0.0f,
         float stepYd = TRAVEL_WALK_LEG_QUANTIZE_YD)
     {
         TravelWalkLegKey key;
@@ -92,7 +88,6 @@ namespace ai
         key.cellX = QuantizeTravelWalkLegCoord(x, stepYd);
         key.cellY = QuantizeTravelWalkLegCoord(y, stepYd);
         key.cellZ = QuantizeTravelWalkLegCoord(z, stepYd);
-        key.capYdTenths = static_cast<std::int32_t>(std::lround(maxLegYd * 10.0f));
         key.direction = static_cast<std::uint8_t>(direction);
         return key;
     }

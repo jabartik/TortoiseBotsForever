@@ -56,7 +56,6 @@ struct Job
     uint64_t guid = 0;
     uint64_t slot = 0;
     RouteKind kind = RouteKind::FullPath;
-    float maxLegYd = 0.0f;
     Player* bot = nullptr;
     PlayerbotAI* ai = nullptr;
     uint32_t mapId = 0;
@@ -145,10 +144,10 @@ void RunJob(Pool& pool, std::shared_ptr<Job> const& job)
             // getFullPath takes the same lock around its own getRoute.
             std::shared_lock<std::shared_timed_mutex> lock(sTravelNodeMap.m_nMapMtx);
             job->answer.route = sTravelNodeMap.getRoute(job->start, job->end, job->answer.beginPath,
-                job->answer.endPath, job->bot, job->maxLegYd);
+                job->answer.endPath, job->bot);
         }
         else
-            job->answer.path = ai::TravelNodeMap::getFullPath(job->start, job->end, job->bot, job->maxLegYd);
+            job->answer.path = ai::TravelNodeMap::getFullPath(job->start, job->end, job->bot);
         job->answer.routeFail = ai::TravelNodeMap::LastRouteFail();
         job->answer.pathStepType = ai::WorldPosition::LastPathStepType();
         finished = true;
@@ -268,8 +267,7 @@ bool Enabled()
     return LivePool() != nullptr;
 }
 
-Ask Request(Player* bot, ai::WorldPosition const& start, ai::WorldPosition const& end, Answer& out, RouteKind kind,
-    float maxLegYd)
+Ask Request(Player* bot, ai::WorldPosition const& start, ai::WorldPosition const& end, Answer& out, RouteKind kind)
 {
     Pool* const pool = bot ? LivePool() : nullptr;
     if (!pool || bot->GetGroup() || bot->GetTransport())
@@ -290,8 +288,7 @@ Ask Request(Player* bot, ai::WorldPosition const& start, ai::WorldPosition const
         float const endTolerance = kind == RouteKind::NodeRoute ? kEndToleranceYd
             : std::max(kEndToleranceYd, job->start.distance(job->end) * 0.1f);
         bool const sameAsk = job->bot == bot && job->mapId == bot->GetMapId() && job->instanceId == bot->GetInstanceId() &&
-            job->end.GetMapId() == end.GetMapId() && job->end.distance(end) <= endTolerance &&
-            job->maxLegYd == maxLegYd;
+            job->end.GetMapId() == end.GetMapId() && job->end.distance(end) <= endTolerance;
         if (job->state == JobState::Done)
         {
             pool->byBot.erase(it);
@@ -333,7 +330,6 @@ Ask Request(Player* bot, ai::WorldPosition const& start, ai::WorldPosition const
     job->guid = guid;
     job->slot = slot;
     job->kind = kind;
-    job->maxLegYd = maxLegYd;
     job->bot = bot;
     job->ai = PlayerbotAIStorage::Instance().GetAI(bot);
     job->mapId = bot->GetMapId();

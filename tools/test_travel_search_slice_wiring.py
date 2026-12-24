@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""Wiring pins for the bounded travel pick and travel move path.
+"""Wiring pins for the bounded travel pick.
 
 The pick's destination walk runs in slices across visits instead of whole
 inside choose_travel_target (TravelMgr::GetPartitions / TravelPartitionTask),
-the chooser resumes it under TravelPickBudgetUs, and the travel move asks one
-core-default (296 yd) navmesh leg per turn with a lock after a failed or long
-search.
+and the chooser resumes it under TravelPickBudgetUs.
 """
 import pathlib
 import unittest
@@ -15,12 +13,6 @@ MGR = (ROOT / "ai/playerbot/TravelMgr.cpp").read_text(encoding="utf-8")
 MGR_H = (ROOT / "ai/playerbot/TravelMgr.h").read_text(encoding="utf-8")
 CHOOSER = (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").read_text(encoding="utf-8")
 VALUES = (ROOT / "ai/playerbot/strategy/values/TravelValues.h").read_text(encoding="utf-8")
-MOVE = (ROOT / "ai/playerbot/strategy/actions/MoveToTravelTargetAction.cpp").read_text(encoding="utf-8")
-MOVEMENT = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text(encoding="utf-8")
-WORLD = (ROOT / "ai/playerbot/WorldPosition.cpp").read_text(encoding="utf-8")
-NODE = (ROOT / "ai/playerbot/TravelNode.cpp").read_text(encoding="utf-8")
-ASYNC_H = (ROOT / "forever/src/host/travel/TbAsyncTravelPathRequest.h").read_text(encoding="utf-8")
-ASYNC = (ROOT / "forever/src/host/travel/TbAsyncTravelPath.cpp").read_text(encoding="utf-8")
 
 
 def function(text, signature):
@@ -101,22 +93,6 @@ class PickSearchSlice(unittest.TestCase):
         quest = quest[:quest.index("bool RequestQuestTravelTargetAction::isAllowed()")]
         self.assertIn("SetResumable(", quest)
         self.assertNotIn("std::async(", quest)
-
-
-class MovePathLeg(unittest.TestCase):
-    def test_travel_move_asks_a_bounded_leg(self):
-        self.assertIn("TravelPathLegAllowed(legMove.travelPathLockUntilMs", MOVE)
-        self.assertIn("TravelPathLegLockAfter(!pathFailed,", MOVE)
-        self.assertIn('std::strcmp(castCancelSite, "move_travel") == 0', MOVEMENT)
-        self.assertIn("kTravelPathLegYd", MOVEMENT)
-
-    def test_walk_searches_are_capped_to_one_core_leg(self):
-        self.assertIn("TravelPathLegTo(", WORLD)
-        self.assertIn("TravelPathWithUncappedTry", WORLD)
-        self.assertIn("maxLegYd", WORLD)
-        self.assertIn("maxLegYd", NODE)
-        self.assertIn("maxLegYd", ASYNC_H)
-        self.assertIn("job->maxLegYd", ASYNC)
 
 
 if __name__ == "__main__":

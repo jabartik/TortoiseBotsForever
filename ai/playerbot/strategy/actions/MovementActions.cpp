@@ -92,8 +92,6 @@
 #include "DB2Stores.h"
 #include "PetPackets.h"
 #include "playerbot/policy/travel/PointDangerPolicy.h"
-#include "playerbot/policy/follow/FollowFarPathPolicy.h"
-#include "playerbot/policy/travel/TravelPathLegPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/move/FloorLevelPolicy.h"
 
@@ -1749,7 +1747,7 @@ std::string MovementAction::GetFailNote()
 std::atomic<uint32_t> MovementAction::routeReuseCount{ 0 };
 std::atomic<uint32_t> MovementAction::routeRebuildCount{ 0 };
 
-TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, const WorldPosition& endPosition, Unit* mover, LastMovement& lastMove, bool& routePending, const float maxLegYd)
+TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, const WorldPosition& endPosition, Unit* mover, LastMovement& lastMove, bool& routePending)
 {
     routePending = false;
     float totalDistance = startPosition.distance(endPosition);
@@ -1802,8 +1800,7 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
         }
 
         tbhost::travel::asyncpath::Answer answer;
-        switch (tbhost::travel::asyncpath::Request(bot, startPosition, endPosition, answer,
-            tbhost::travel::asyncpath::RouteKind::FullPath, maxLegYd))
+        switch (tbhost::travel::asyncpath::Request(bot, startPosition, endPosition, answer))
         {
             case tbhost::travel::asyncpath::Ask::Ready:
                 // The worker's route, and the verdicts its search left on the worker's thread.
@@ -1815,24 +1812,13 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
                 routePending = true;
                 return TravelPath();
             case tbhost::travel::asyncpath::Ask::Inline:
-                outMovePath = sTravelNodeMap.GetFullPath(startPosition, endPosition, bot, maxLegYd); //Pathfind using nodes.
+                outMovePath = sTravelNodeMap.GetFullPath(startPosition, endPosition, bot); //Pathfind using nodes.
                 break;
         }
     }
     else
     {
-        // One core-default leg per turn for a travel walk: the next leg asks again from where this one ends.
-        bool clamped = false;
-        if (maxLegYd > 0.0f && startPosition.GetMapId() == endPosition.GetMapId())
-        {
-            ai::TravelPathLeg const leg = ai::TravelPathLegTo(startPosition.getX(), startPosition.getY(), startPosition.getZ(),
-                endPosition.getX(), endPosition.getY(), endPosition.getZ(), maxLegYd);
-            clamped = leg.clamped;
-        }
-        // Pass the real destination: getPathFromPath caps the leg itself and, if the capped
-        // leg comes back empty, makes one uncapped try to the destination before failing.
-        std::vector<WorldPosition> path = endPosition.GetPathFromPath({ startPosition }, bot,
-            clamped ? 1 : 40, maxLegYd); //Navemesh pathfinding only.
+        std::vector<WorldPosition> path = startPosition.GetPathTo(endPosition, bot); //Navemesh pathfinding only.
         rebuiltPathType = WorldPosition::LastPathStepType();
 
         outMovePath.addPath(path);
@@ -3352,7 +3338,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 }
 
  
- bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, PackHoldResult* packHold, const char* castCancelSite, std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard, bool keepWalkStart, float maxLegYd)
+ bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, PackHoldResult* packHold, const char* castCancelSite, std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard, bool keepWalkStart)
 {
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
     lastMove.plannedRouteEndSet = false;
@@ -3547,9 +3533,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     else
     {
         bool routePending = false;
-        float const travelLegYd = maxLegYd > 0.0f ? maxLegYd
-            : (castCancelSite && std::strcmp(castCancelSite, "move_travel") == 0 ? ai::kTravelPathLegYd : 0.0f);
-        movePath = ResolveMovePath(startPos, endPos, mover, lastMove, routePending, travelLegYd);
+        movePath = ResolveMovePath(startPos, endPos, mover, lastMove, routePending);
         lastMove.routePending = routePending;
         if (routePending)
         {
@@ -4221,7 +4205,7 @@ bool MovementAction::TryPlaceUnstick(LastMovement& lastMove)
     return moved;
 }
 
-bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, const char* castCancelSite, bool supportWalkRouteGuard, bool keepWalkStart, float maxLegYd)
+bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, const char* castCancelSite, bool supportWalkRouteGuard, bool keepWalkStart)
 {
     // A free bot sitting at its campfire stays there: only the camp's own end (its time, combat, the fire going out) stands it up.
     if (ai->GetCampState().phase == PlayerbotAI::CampPhase::Camping)
@@ -4264,11 +4248,11 @@ bool MovementAction::MoveTo(uint32 mapId, float x, float y, float z, bool idle, 
             }
         }
     }
-    return MoveTo2(endPos, idle, react, noPath, ignoreEnemyTargets, nullptr, castCancelSite, nullptr, supportWalkRouteGuard, keepWalkStart, maxLegYd);
+    return MoveTo2(endPos, idle, react, noPath, ignoreEnemyTargets, nullptr, castCancelSite, nullptr, supportWalkRouteGuard, keepWalkStart);
 }
 
 
-bool MovementAction::MoveTo(Unit* target, float distance, const char* castCancelSite, float maxLegYd)
+bool MovementAction::MoveTo(Unit* target, float distance, const char* castCancelSite)
 {
     if (ai->GetCampState().phase == PlayerbotAI::CampPhase::Camping)
         return false;
@@ -4323,7 +4307,7 @@ bool MovementAction::MoveTo(Unit* target, float distance, const char* castCancel
         float dx = tx;
         float dy = ty;
         float dz = tz;
-        return MoveTo(target->GetMapId(), dx, dy, dz, false, false, false, false, castCancelSite, false, false, maxLegYd);
+        return MoveTo(target->GetMapId(), dx, dy, dz, false, false, false, false, castCancelSite);
     }
 
     return true;
@@ -4462,59 +4446,26 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
 
     if (tDist > sPlayerbotAIConfig.sightDistance || (target->IsFlying() && !bot->IsFlying()) || target->IsInFlight())
     {
-        // Follow a bot where it is going if that is closer and in the same direction.
-        WorldPosition farGoal = tarPos;
-        bool useLongMove = false;
         if (target->GetGUID().IsPlayer())
         {
             Player* player = (Player*)target;
-            if (ai->IsSafe(player) && PlayerbotAIStorage::Instance().GetAI(player))
+
+            if (ai->IsSafe(player))
             {
-                WorldPosition longMove = PAI_VALUE(WorldPosition, "last long move");
-                if (longMove)
+                if (PlayerbotAIStorage::Instance().GetAI(player)) //Try to move to where the bot is going if it is closer and in the same direction.
                 {
-                    farGoal = longMove;
-                    useLongMove = true;
+                    WorldPosition longMove = PAI_VALUE(WorldPosition, "last long move");
+
+                    if (longMove)
+                    {
+                        return MoveTo(longMove.GetMapId(), longMove.getX(), longMove.getY(), longMove.getZ());
+                    }
                 }
             }
-        }
-        if (!target->IsInFlight() || useLongMove)
-        {
-            LastMovement& farMove = AI_VALUE(LastMovement&, "last movement");
-            if (!farMove.followFarLockTargetGUID.IsEmpty() && farMove.followFarLockTargetGUID != target->GetGUID())
-            {
-                farMove.followFarLockUntilMs = 0;
-                farMove.followFarLockTargetGUID.Clear();
-            }
-            std::uint32_t const now = WorldTimer::getMSTime();
-            if (!ai::FollowFarPathAllowed(farMove.followFarLockUntilMs, now))
-                return false;
 
-            // One far-follow leg asks the real goal with a maxLegYd of 296 yd: getFullPath asks the
-            // node route first and uses the capped straight leg only as its fallback.
-            bool moved = false;
-            if (useLongMove)
-            {
-                ai::FollowFarPathGoal const goal = ai::FollowFarPathGoalFor(farGoal.getX(), farGoal.getY(), farGoal.getZ());
-                moved = MoveTo(farGoal.GetMapId(), goal.x, goal.y, goal.z, false, false, false, false, nullptr, false, false, goal.maxLegYd);
-            }
-            else
-                moved = MoveTo(target, ai->GetRange("follow"), "follow", ai::kFollowFarPathLegYd);
-
-            bool const pathFailed = ai::FollowFarPathFailureIsPath(moved, farMove.moveFailReason,
-                MOVE_FAIL_EMPTY_ROUTE, MOVE_FAIL_SHORTCUT_EMPTY, MOVE_FAIL_NO_LAND_PATH);
-            if (pathFailed)
-            {
-                farMove.followFarLockUntilMs = ai::FollowFarPathLockAfter(moved, now);
-                farMove.followFarLockTargetGUID = farMove.followFarLockUntilMs ? target->GetGUID() : ObjectGuid();
-            }
-            else
-            {
-                farMove.followFarLockUntilMs = 0;
-                farMove.followFarLockTargetGUID.Clear();
-            }
-            return moved;
         }
+        if (!target->IsInFlight()/* || bot->GetTransport()*/)
+           return MoveTo(target, ai->GetRange("follow"), "follow");
     }
 
     // Handle water transition

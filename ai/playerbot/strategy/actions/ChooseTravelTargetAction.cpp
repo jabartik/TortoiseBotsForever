@@ -20,9 +20,8 @@
 #include "playerbot/policy/rpg/LocalPickPolicy.h"
 #include "playerbot/GrindSpotPolicy.h"
 #include "playerbot/policy/rpg/ZoneMigratePolicy.h"
-#include "playerbot/policy/travel/TravelInstancePolicy.h"
-#include "playerbot/policy/travel/TravelPathLegPolicy.h"
-#include "playerbot/policy/travel/IsolatedMapPortalPolicy.h"
+ #include "playerbot/policy/travel/TravelInstancePolicy.h"
+ #include "playerbot/policy/travel/IsolatedMapPortalPolicy.h"
 #include "playerbot/policy/travel/BotPartyLeaderTravelPolicy.h"
 #include "playerbot/TravelRepickPolicy.h"
 #include "playerbot/policy/travel/TravelRouteDangerPolicy.h"
@@ -955,8 +954,6 @@ void ChooseTravelTargetAction::setNewTarget(Player* requester, TravelTarget* new
 
     //Actually apply the new target to the travel target used by the bot.
     oldTarget->CopyTarget(newTarget);
-    // A lock belongs to the target it failed on: a new target starts unlocked.
-    AI_VALUE(LastMovement&, "last movement").travelPathLockUntilMs = 0;
 
     // Decide-once flight plan (#426 item 5): evaluate fly-or-walk for the
     // freshly set target now (startup caches only, no vmap), store the
@@ -1405,7 +1402,7 @@ static bool RouteIsSurvivableUncached(Player* bot, WorldPosition const& start, W
         endPath = std::move(searched->endPath);
     }
     else
-        route = sTravelNodeMap.getRoute(start, *position, beginPath, endPath, bot, ai::kTravelPathLegYd);
+         route = sTravelNodeMap.getRoute(start, *position, beginPath, endPath, bot);
     if (route.isEmpty() && start.getMapId() != position->getMapId())
     {
         blocker = "no route to that continent";
@@ -1691,8 +1688,7 @@ static bool SharedRouteVerdict(Player* bot, WorldPosition* position, std::string
     if (deferred)
     {
         namespace asyncpath = tbhost::travel::asyncpath;
-        asyncpath::Ask const ask = asyncpath::Request(bot, start, *position, searched,
-            asyncpath::RouteKind::NodeRoute, ai::kTravelPathLegYd);
+        asyncpath::Ask const ask = asyncpath::Request(bot, start, *position, searched, asyncpath::RouteKind::NodeRoute);
         if (ask == asyncpath::Ask::Pending)
         {
             *deferred = true;

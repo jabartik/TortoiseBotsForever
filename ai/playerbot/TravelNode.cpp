@@ -10,7 +10,6 @@
 #include "playerbot/policy/travel/TravelLinkPolicy.h"
 #include "playerbot/policy/travel/TravelZonePolicy.h"
 #include "playerbot/policy/travel/TravelWalkLegCachePolicy.h"
-#include "playerbot/policy/travel/TravelPathLegPolicy.h"
 #include "playerbot/policy/travel/CreatureLevelPolicy.h"
 #include "playerbot/policy/world/PoolCompositionPolicy.h"
 #include "playerbot/DungeonFollowHoldPolicy.h"
@@ -2182,7 +2181,7 @@ TravelNodeRoute TravelNodeMap::getRoute(TravelNode* start, TravelNode* goal, Uni
 // How close a walk leg to/from the node route must end to count as reaching it.
 static float const TRAVEL_WALK_LEG_REACH_YD = 5.0f;
 
-TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition endPos, std::vector<WorldPosition>& startPath, std::vector<WorldPosition>& endPath, Unit* unit, float maxLegYd)
+TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition endPos, std::vector<WorldPosition>& startPath, std::vector<WorldPosition>& endPath, Unit* unit)
 {
     if (m_nodes.empty())
         return TravelNodeRoute();
@@ -2246,10 +2245,6 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
     std::vector<TravelNode*> badStartNodes, badEndNodes;
     uint32 noRouteCombos = 0;
 
-    // A start walk leg is the same for a start node whichever end node is
-    // tried, so one walk answers all of them. Failure does not move any state.
-    std::unordered_map<TravelNode*, std::pair<bool, std::vector<WorldPosition>>> startLegCache;
-
     // Grounded bot players share the same PathGenerator filter and 512-poly
     // budget, so walk legs only depend on node, quantized point, and map/instance.
     Player const* const cachePlayer = unit ? unit->ToPlayer() : nullptr;
@@ -2299,7 +2294,7 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
                             reinterpret_cast<std::uintptr_t>(endNode),
                             endPos.mapId, cacheInstanceId,
                             endPos.getX(), endPos.getY(), endPos.getZ(),
-                            ai::TravelWalkLegDirection::NodeToEnd, maxLegYd)
+                            ai::TravelWalkLegDirection::NodeToEnd)
                         : ai::TravelWalkLegKey{};
 
                     bool hasPath = false;
@@ -2309,7 +2304,7 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
 
                     if (!cacheHit)
                     {
-                        endPath = endNodePosition.GetPathTo(endPos, unit, maxLegYd);
+                        endPath = endNodePosition.GetPathTo(endPos, unit);
 
                         // 5 yd, not 1: a target a step off the mesh (npc in a doorway,
                         // on a bridge) refused the whole route. 395 of 453 nopath
@@ -2333,7 +2328,7 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
 
                             if (moved)
                             {
-                                endPath = surfaceNode.GetPathTo(surfaceEnd, unit, maxLegYd);
+                                endPath = surfaceNode.GetPathTo(surfaceEnd, unit);
                                 hasPath = surfaceEnd.isPathTo(endPath, TRAVEL_WALK_LEG_REACH_YD);
                             }
                         }
@@ -2361,57 +2356,47 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
 
             if (!hasPath)
             {
-                auto const cachedStart = startLegCache.find(startNode);
-                if (cachedStart != startLegCache.end())
-                {
-                    hasPath = cachedStart->second.first;
-                    newStartPath = cachedStart->second.second;
-                }
-                else
-                {
-                    bool const cacheStart = botCanCacheWalkLeg && cachePlayer->GetMapId() == startPos.mapId;
-                    ai::TravelWalkLegKey const startKey = cacheStart
-                        ? ai::MakeTravelWalkLegKey(
-                            reinterpret_cast<std::uintptr_t>(startNode),
-                            startPos.mapId, cacheInstanceId,
-                            startPos.getX(), startPos.getY(), startPos.getZ(),
-                            ai::TravelWalkLegDirection::StartToNode, maxLegYd)
-                        : ai::TravelWalkLegKey{};
+                bool const cacheStart = botCanCacheWalkLeg && cachePlayer->GetMapId() == startPos.mapId;
+                ai::TravelWalkLegKey const startKey = cacheStart
+                    ? ai::MakeTravelWalkLegKey(
+                        reinterpret_cast<std::uintptr_t>(startNode),
+                        startPos.mapId, cacheInstanceId,
+                        startPos.getX(), startPos.getY(), startPos.getZ(),
+                        ai::TravelWalkLegDirection::StartToNode)
+                    : ai::TravelWalkLegKey{};
 
-                    bool cacheHit = false;
-                    if (cacheStart)
-                        cacheHit = LookupSharedWalkLeg(startKey, cacheNowSec, hasPath, newStartPath);
+                bool cacheHit = false;
+                if (cacheStart)
+                    cacheHit = LookupSharedWalkLeg(startKey, cacheNowSec, hasPath, newStartPath);
 
-                    if (!cacheHit)
+                if (!cacheHit)
+                {
+                    newStartPath = startPos.GetPathTo(startNodePosition, unit);
+                    hasPath = startNodePosition.isPathTo(newStartPath, maxStartDistance);
+
+                    if (!hasPath)
                     {
-                        newStartPath = startPos.GetPathTo(startNodePosition, unit, maxLegYd);
-                        hasPath = startNodePosition.isPathTo(newStartPath, maxStartDistance);
-
-                        if (!hasPath)
+                        if (!startPosSurface)
+                            startPosSurface = toWaterSurface(startPos);
+                        WorldPosition surfaceStart = startPosSurface->position;
+                        WorldPosition surfaceNode = startNodePosition;
+                        bool moved = startPosSurface->moved;
+                        if (!moved)
                         {
-                            if (!startPosSurface)
-                                startPosSurface = toWaterSurface(startPos);
-                            WorldPosition surfaceStart = startPosSurface->position;
-                            WorldPosition surfaceNode = startNodePosition;
-                            bool moved = startPosSurface->moved;
-                            if (!moved)
-                            {
-                                WaterSurface const& startNodeSurface = nodeSurface(startNode);
-                                surfaceNode = startNodeSurface.position;
-                                moved = startNodeSurface.moved;
-                            }
-
-                            if (moved)
-                            {
-                                newStartPath = surfaceStart.GetPathTo(surfaceNode, unit, maxLegYd);
-                                hasPath = surfaceNode.isPathTo(newStartPath, maxStartDistance);
-                            }
+                            WaterSurface const& startNodeSurface = nodeSurface(startNode);
+                            surfaceNode = startNodeSurface.position;
+                            moved = startNodeSurface.moved;
                         }
 
-                        if (cacheStart)
-                            StoreSharedWalkLeg(startKey, hasPath, hasPath ? newStartPath : std::vector<WorldPosition>{}, cacheNowSec);
+                        if (moved)
+                        {
+                            newStartPath = surfaceStart.GetPathTo(surfaceNode, unit);
+                            hasPath = surfaceNode.isPathTo(newStartPath, maxStartDistance);
+                        }
                     }
-                    startLegCache.emplace(startNode, std::make_pair(hasPath, newStartPath));
+
+                    if (cacheStart)
+                        StoreSharedWalkLeg(startKey, hasPath, hasPath ? newStartPath : std::vector<WorldPosition>{}, cacheNowSec);
                 }
             }
 
@@ -2499,44 +2484,16 @@ TravelNodeRoute TravelNodeMap::getRoute(WorldPosition startPos, WorldPosition en
     return TravelNodeRoute();
 }
 
-TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endPos, Unit* unit, float maxLegYd)
+TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endPos, Unit* unit)
 {
     TortoiseBots::perfguard::ScopedStep perfWork("travel");
     TravelPath movePath;
     std::vector<WorldPosition> beginPath, endPath;
     LastRouteFail().clear();
 
-    bool clamped = false;
-    bool directReachesDestination = false;
-    if (maxLegYd > 0.0f)
-    {
-        // One bounded leg per turn: a long walk asks the next leg next turn.
-        // Over the cap the node route is asked first; the straight leg is only
-        // the fallback when the graph has no route.
-        WorldPosition legEnd = endPos;
-        if (startPos.GetMapId() == endPos.GetMapId())
-        {
-            ai::TravelPathLeg const leg = ai::TravelPathLegTo(startPos.getX(), startPos.getY(), startPos.getZ(),
-                endPos.getX(), endPos.getY(), endPos.getZ(), maxLegYd);
-            if (leg.clamped)
-            {
-                legEnd = WorldPosition(endPos.GetMapId(), leg.x, leg.y, leg.z);
-                clamped = true;
-            }
-        }
-        // Pass the real destination: getPathFromPath caps the leg itself and, if the
-        // capped leg comes back empty, makes one uncapped try to the destination.
-        beginPath = endPos.GetPathFromPath({ startPos }, unit, clamped ? 1 : 40, maxLegYd);
-        directReachesDestination = clamped
-            ? legEnd.isPathTo(beginPath, 5.0f)
-            : endPos.isPathTo(beginPath, sPlayerbotAIConfig.spellDistance);
-    }
-    else
-    {
-        beginPath = endPos.GetPathFromPath({ startPos }, unit, 40);
-        directReachesDestination = endPos.isPathTo(beginPath, sPlayerbotAIConfig.spellDistance);
-    }
-    if (!clamped && directReachesDestination) //If we can get within spell distance a longer route won't help.
+    beginPath = endPos.GetPathFromPath({ startPos }, unit, 40);
+
+    if (endPos.isPathTo(beginPath,sPlayerbotAIConfig.spellDistance)) //If we can get within spell distance a longer route won't help.
         return TravelPath(beginPath);
 
     //[[Node pathfinding system]]
@@ -2550,10 +2507,9 @@ TravelPath TravelNodeMap::getFullPath(WorldPosition startPos, WorldPosition endP
 
     //Find the route of nodes starting at a node closest to the start position and ending at a node closest to the endposition.
     //Also returns longPath: The path from the start position to the first node in the route.
-    TravelNodeRoute route = sTravelNodeMap.GetRoute(startPos, endPos, beginPath, endPath, unit, maxLegYd);
-    bool const hasNodeRoute = !route.isEmpty();
+    TravelNodeRoute route = sTravelNodeMap.GetRoute(startPos, endPos, beginPath, endPath, unit);
 
-    if (ai::TravelFullPathChoice(clamped, directReachesDestination, hasNodeRoute) == ai::TravelPathChoice::DirectPath)
+    if (route.isEmpty())
     {
         route.cleanTempNodes();
         return TravelPath(directPath);

@@ -288,9 +288,9 @@ namespace ai
         bool MoveNear(uint32 mapId, float x, float y, float z, float distance = sPlayerbotAIConfig.contactDistance);
         bool FlyDirect(const WorldPosition &startPosition,  const WorldPosition &endPosition , WorldPosition& movePosition, TravelPath movePath);
 
-        inline bool MoveTo(const WorldPosition& location, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false, float maxLegYd = 0.0f)
+        inline bool MoveTo(const WorldPosition& location, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false)
         {
-           return MoveTo(location.mapId, location.x, location.y, location.z, idle, react, noPath, ignoreEnemyTargets, castCancelSite, supportWalkRouteGuard, false, maxLegYd);
+           return MoveTo(location.mapId, location.x, location.y, location.z, idle, react, noPath, ignoreEnemyTargets, castCancelSite, supportWalkRouteGuard);
         }
 
         static bool UseTaxi(PlayerbotAI* ai, uint32 entry = 0, bool needNpc = true);
@@ -304,8 +304,7 @@ namespace ai
             const WorldPosition& endPosition,
             Unit* mover,
             LastMovement& lastMove,
-            bool& routePending,
-            const float maxLegYd = 0.0f);
+            bool& routePending);
 
         bool HandleSpecialMovement(TravelPath& path);
 
@@ -358,11 +357,11 @@ namespace ai
         // the clip and the hazard rewrite (the mine step-out scores the route it will walk).
         // keepWalkStart: a guarded leg the clip shortened to its destination keeps the member's own origin point.
         bool MoveTo2(const WorldPosition& endPosRequested, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, PackHoldResult* packHold = nullptr, const char* castCancelSite = nullptr,
-            std::vector<WorldPosition> const* exactRoute = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false, float maxLegYd = 0.0f);
+            std::vector<WorldPosition> const* exactRoute = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false);
 
-        bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false, float maxLegYd = 0.0f);
+        bool MoveTo(uint32 mapId, float x, float y, float z, bool idle = false, bool react = false, bool noPath = false, bool ignoreEnemyTargets = false, const char* castCancelSite = nullptr, bool supportWalkRouteGuard = false, bool keepWalkStart = false);
         // A chase to a unit walks through the same interrupt: the site names the reason there too.
-        bool MoveTo(Unit* target, float distance = 0.0f, const char* castCancelSite = nullptr, float maxLegYd = 0.0f);
+        bool MoveTo(Unit* target, float distance = 0.0f, const char* castCancelSite = nullptr);
         // supportWalkRouteGuard rides each candidate walk's own dispatch (the near point is the core's, not a checked line).
         bool MoveNear(WorldObject* target, float distance = sPlayerbotAIConfig.contactDistance, IdleMobVeto const* veto = nullptr, bool supportWalkRouteGuard = false);
         // One checked step on land (LandWalkPolicy.h): asks the core for a real
