@@ -5,6 +5,7 @@
 
 #include "host/run/TbPlanMatch.h"
 #include "host/run/TbPlanUnits.h"
+#include "host/run/TbRunGuidePure.h"
 #include "host/run/TbRunTasksPure.h"
 
 #include "CellImpl.h"
@@ -17,6 +18,7 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
+#include "ItemTemplate.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "ObjectAccessor.h"
@@ -427,22 +429,36 @@ midbind::BossRecord BossRecordOf(Map* map, std::uint32_t entry)
     return midbind::BossRecord::None;
 }
 
-// What a step is, for the player: its kind and the name of what it kills or uses.
+// What a step is, for the player: plain words and the name of what it kills or uses (never the row's comment or kind
+// name).
 std::string MidBindStepName(ai::PlanStep const& step)
 {
-    std::string const kind = ai::PlanStepKindName(step.kind);
     std::uint32_t const entry = step.entry ? step.entry : step.entries.empty() ? 0u : step.entries.front();
-    bool const object = step.kind == PlanStepKind::Open || step.kind == PlanStepKind::UseOn ||
-        step.kind == PlanStepKind::WaitObject || step.kind == PlanStepKind::Loot;
-    if (object && entry)
-        if (GameObjectTemplate const* const info = sObjectMgr->GetGameObjectTemplate(entry))
-            return kind + " " + info->name;
-    bool const unit = step.kind == PlanStepKind::Pull || step.kind == PlanStepKind::Boss || step.kind == PlanStepKind::Loot ||
-        step.kind == PlanStepKind::Gossip || step.kind == PlanStepKind::Quest;
-    if (unit && entry)
-        if (CreatureTemplate const* const info = sObjectMgr->GetCreatureTemplate(entry))
-            return kind + " " + info->Name;
-    return step.label.empty() || step.label == kind ? kind : kind + " (" + step.label + ")";
+    std::string name;
+    bool door = false;
+    if (entry)
+    {
+        if (step.kind == PlanStepKind::UseItem)
+        {
+            ItemTemplate const* const item = sObjectMgr->GetItemTemplate(entry);
+            if (item)
+                name = item->GetName(LOCALE_enUS);
+        }
+        else if (step.kind == PlanStepKind::Open || step.kind == PlanStepKind::UseOn ||
+            step.kind == PlanStepKind::WaitObject || step.kind == PlanStepKind::Loot || step.kind == PlanStepKind::Ritual)
+        {
+            if (GameObjectTemplate const* const info = sObjectMgr->GetGameObjectTemplate(entry))
+            {
+                name = info->name;
+                door = step.kind == PlanStepKind::WaitObject && info->type == GAMEOBJECT_TYPE_DOOR;
+            }
+        }
+        if (name.empty() && (step.kind == PlanStepKind::Pull || step.kind == PlanStepKind::Boss ||
+                step.kind == PlanStepKind::Loot || step.kind == PlanStepKind::Gossip || step.kind == PlanStepKind::Quest))
+            if (CreatureTemplate const* const info = sObjectMgr->GetCreatureTemplate(entry))
+                name = info->Name;
+    }
+    return guide::What(step.kind, name, door);
 }
 
 std::vector<midbind::StepObs> ReadMidBindSteps(Map* map, ai::DungeonPlan const& plan, Player* lead, Group* group)

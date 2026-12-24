@@ -180,6 +180,7 @@ inline bool Asks(ai::PlanStepKind kind, bool neededLater)
 }
 
 // The player's words for a row, from what it is about (`name`, may be empty): never the row's comment or kind name.
+// Every kind has plain words (walks, rests and holds are not named by the guide, but a start line names any step).
 inline std::string What(ai::PlanStepKind kind, std::string const& name, bool door)
 {
     using K = ai::PlanStepKind;
@@ -197,7 +198,13 @@ inline std::string What(ai::PlanStepKind kind, std::string const& name, bool doo
         case K::Gossip: case K::Quest: return of("talk to ", "them");
         case K::Loot: return of("loot ", "it");
         case K::WaitClear: return name.empty() ? std::string("clear the room") : "clear the room, " + name + " is left";
-        default: return std::string();
+        case K::Move: case K::MoveDirect: return std::string("move");
+        case K::Rest: return std::string("rest");
+        case K::Hold: return std::string("hold");
+        case K::Portal: return std::string("portal");
+        case K::Lua: return std::string("event");
+        case K::Sneak: return std::string("sneak");
+        default: return std::string("step");
     }
 }
 

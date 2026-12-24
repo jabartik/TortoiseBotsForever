@@ -700,6 +700,34 @@ void TestGuideTodo()
     CHECK(gd::Todo(false, true, "Defias Gunpowder") == "yours to do (take Defias Gunpowder); .bot run skip once done");
 }
 
+// Every kind speaks in plain words, never the row's comment or its internal kind name.
+void TestGuidePlainWordsForEveryKind()
+{
+    using K = ai::PlanStepKind;
+    struct Row { K kind; char const* word; };
+    Row const rows[] = {
+        { K::None, "step" }, { K::Move, "move" }, { K::MoveDirect, "move" },
+        { K::Pull, "pull" }, { K::Boss, "boss" }, { K::Loot, "loot" },
+        { K::Open, "open" }, { K::UseItem, "use" }, { K::WaitObject, "use" },
+        { K::WaitClear, "clear the room" }, { K::Rest, "rest" }, { K::Ritual, "use" },
+        { K::Hold, "hold" }, { K::Gossip, "talk to" }, { K::UseOn, "use" },
+        { K::Quest, "talk to" }, { K::Portal, "portal" }, { K::Lua, "event" }, { K::Sneak, "sneak" },
+    };
+    for (Row const& row : rows)
+    {
+        for (std::string const& name : { std::string("Scarlet Soldier"), std::string() })
+        {
+            std::string const what = gd::What(row.kind, name, false);
+            CHECK(!what.empty());
+            CHECK(what.find('_') == std::string::npos);
+            CHECK(what.find("wait until no hostile") == std::string::npos);
+            CHECK(what.compare(0, std::string(row.word).size(), row.word) == 0);
+        }
+        if (row.kind == K::WaitObject)
+            CHECK(gd::What(row.kind, "Armory Door", true) == "open Armory Door");
+    }
+}
+
 void TestGuideLine()
 {
     CHECK(gd::Line("pull Scarlet Soldier", 5, 4, "30 yd NE", "") ==
@@ -732,6 +760,7 @@ int main()
     TestGuideNamesAllTheDead();
     TestGuideEndLineNamesThePlan();
     TestGuideSpeaksToThePlayerForEveryRowKind();
+    TestGuidePlainWordsForEveryKind();
     TestGuideEveryEnd();
     TestGuideTodo();
     TestGuideLine();
