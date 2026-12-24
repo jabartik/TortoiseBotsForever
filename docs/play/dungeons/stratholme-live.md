@@ -20,8 +20,8 @@ proof: full run
 proof_date: 2026-12-21
 proof_note: "269/269, every boss dead, 0 wipes, 0 pauses, 0 fixes, 0 helps, one member death; rows changed since have no full run"
 reference_bosses: "Timmy the Cruel (10808), Archivist Galford (10811), Balnazzar (10813), Cannon Master Willey (10997)"
-players_blurb: "The route, three legs, 56 pulls and four boss steps at level 60, the run keys, the known stops and their fixes."
-guide_blurb: "the three legs, 56 pulls and four boss steps, level 60"
+players_blurb: "The route, three legs, 62 pulls and four boss steps at level 60, the run keys, the known stops and their fixes."
+guide_blurb: "the three legs, 62 pulls and four boss steps, level 60"
 ---
 
 # Stratholme Live Guide
