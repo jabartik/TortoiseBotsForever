@@ -17,7 +17,7 @@ MULTIPLIERS = {
 WALKS = ("return to stay position", "formation station", "follow")
 
 
-IN_RUN = "TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::None"
+IN_RUN = "TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed"
 
 
 def value(name, action, in_run=True):
@@ -27,7 +27,8 @@ def value(name, action, in_run=True):
     body = body[:body.index("return 0.0f;")]
     listed = body[body.index("if (("):body.index("return 1.0f;")]
     listed = re.sub(r"//[^\n]*", "", listed)
-    run_only = re.findall(r'\(\(actionName == "([^"]+)"\) && %s\)' % re.escape(IN_RUN), listed)
+    run_only = re.findall(r'\(\(actionName == "([^"]+)"\) && %s' % re.escape(IN_RUN), listed)
+    assert not run_only or re.search(r"BotLed &&\s*bot->GetMap\(\)->IsDungeon\(\) && !bot->GetMap\(\)->IsRaid\(\)", listed)
     if action in run_only:
         return 1.0 if in_run else 0.0
     return 1.0 if action in re.findall(r'actionName == "([^"]+)"', listed) else 0.0
@@ -40,7 +41,7 @@ class StealthedWalk(unittest.TestCase):
                 with self.subTest(multiplier=name, action=action):
                     self.assertEqual(value(name, action), 1.0)
 
-    def test_outside_a_run_only_the_stay_walk_and_the_follow_pass(self):
+    def test_outside_a_bot_led_run_only_the_stay_walk_and_the_follow_pass(self):
         for name in MULTIPLIERS:
             with self.subTest(multiplier=name):
                 self.assertEqual(value(name, "formation station", in_run=False), 0.0)

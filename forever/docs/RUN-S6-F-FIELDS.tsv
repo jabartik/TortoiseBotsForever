@@ -153,6 +153,8 @@ hopUnits	1826	A	filled	3	Trinity::AnyUnfriendlyUnitInObjectRangeCheck Grids/Noti
 bossDeadNearSpot	1830	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
 bossDeadNearLead	1831	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
 bossReadAlive	1831	A	filled	1	grid search of the boss entry: a living one, before the row's radius filter
+bossEncounterKnown	1832	A	filled	1	BossRecordOf of the boss row's entry (InstanceScript::GetBossState by encounter name)
+bossEncounterDone	1833	A	filled	1	that encounter state reads DONE
 bossCorpseGuid	1835	A	filled	2	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
 bossCorpseX	1836	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive
 bossCorpseY	1836	A	filled	1	grid search of the boss entry, WorldObject::GetCreatureListWithEntryInGrid Object.h:500; Creature::IsAlive

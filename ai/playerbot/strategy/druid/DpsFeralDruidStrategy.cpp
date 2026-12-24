@@ -1,6 +1,7 @@
 
 #include "playerbot/playerbot.h"
 #include "host/run/TbRunPlan.h"  // RunRoleOf
+#include "Map.h"
 #include "DruidMultipliers.h"
 #include "DpsFeralDruidStrategy.h"
 
@@ -659,8 +660,9 @@ public:
             // and takes nobody out of stealth.
             (actionName == "return to stay position") ||
             // The follow's walk to a formation slot: "follow" steps aside for it, so a veto leaves the bot standing. In a
-            // dungeon run only: elsewhere a slot is read against no idle pack.
-            ((actionName == "formation station") && TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::None) ||
+            // bot-led dungeon run only: elsewhere a slot is read against no idle pack (FormationIdlePacksRead).
+            ((actionName == "formation station") && TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed &&
+                bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid()) ||
             (actionName == "release pull hold") ||
             (actionName == "reach melee") ||
             (actionName == "prowl behind") ||

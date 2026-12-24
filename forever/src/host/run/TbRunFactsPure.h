@@ -993,9 +993,6 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         bool const bossEntry = boss && (c.entry == step.entry || (c.formOf != 0 && c.formOf == step.entry));
         if (!c.alive)
         {
-            // A body already taken as a kill is passed over once a living one was read on the row: the next body is seen.
-            if (bossEntry && run.bossTakenCorpses.count(c.handle) && run.bossReadAliveRows.count(run.step))
-                continue;
             if (bossEntry && fromPoint <= step.radius + kSeeYd)
                 f.bossDeadNearSpot = true;
             if (bossEntry && c.distLead <= kSeeYd)
@@ -1014,7 +1011,7 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         if (bossEntry && f.bossHpPct < 0 && c.healthPct >= 0.0f)
             f.bossHpPct = static_cast<int>(c.healthPct);
         // Before the radius filter below: a boss a script summoned beside the row's radius lives all the same.
-        f.bossReadAlive = f.bossReadAlive || bossEntry;
+        f.bossReadAlive = f.bossReadAlive || (bossEntry && c.hostile && c.attackable);
         PullReadIn read;
         bool residue = false;
         if (pullStep)
@@ -2192,13 +2189,7 @@ inline PatrolPoint PatrolWalkPoint(const PatrolPoint& at, const std::vector<Patr
 // wants his body: the row's own reads and search find where it lies, and ending first would lose the place.
 inline bool BossFoughtBeforeHisRow(const DungeonRun::Run& r, const DungeonRun::PlanStep& s)
 {
-    if (!r.plan || s.kind != DungeonRun::PlanStepKind::Boss || !s.entry)
-        return false;
-    // A replayed row this run already ended down: the instance is asked as for a boss fought early (its corpse is marked).
-    for (std::size_t const down : r.bossStepsDown)
-        if (down < r.plan->steps.size() && &r.plan->steps[down] == &s)
-            return true;
-    if (!r.bossFoughtEarly.count(s.entry))
+    if (!r.plan || s.kind != DungeonRun::PlanStepKind::Boss || !s.entry || !r.bossFoughtEarly.count(s.entry))
         return false;
     bool later = false;
     for (const DungeonRun::PlanStep& other : r.plan->steps)

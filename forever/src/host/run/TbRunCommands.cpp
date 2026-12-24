@@ -1092,8 +1092,6 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         StartOutcome const started = StartRun(leader, check.plan, nowMs, check.fromStep, check.untilStep, check.untilText);
         if (!started.code.empty())
             return notRestarted(started.code.c_str(), started.detail, replyRec);
-        // The bodies already taken as kills lie there still (guids: the row numbers may have shifted).
-        started.rec->run.bossTakenCorpses = replyRec.run.bossTakenCorpses;
         NoteReplan(*started.rec, nowMs, int32(check.fromStep), "plan rows reloaded: " + std::to_string(swap.changes) + " changes; restarted at step " +
             std::to_string(check.fromStep));
         Rec end("run");
