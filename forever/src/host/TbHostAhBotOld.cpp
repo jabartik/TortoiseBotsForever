@@ -53,10 +53,11 @@ struct CoreOld
         facts.seller.mailed = fields[2].GetUInt64() != 0;
         facts.seller.maybeMailed = fields[3].GetUInt64() != 0;
         facts.bidder.mailed = fields[4].GetUInt64() != 0;
-        facts.seller.exists = !fields[5].IsNull() && Known(row.seller);
-        facts.seller.lastSeen = fields[5].IsNull() ? 0 : fields[5].GetInt64();
-        facts.bidder.exists = !fields[6].IsNull() && Known(row.bidder);
-        facts.bidder.lastSeen = fields[6].IsNull() ? 0 : fields[6].GetInt64();
+        facts.bidder.maybeMailed = fields[5].GetUInt64() != 0;
+        facts.seller.exists = !fields[6].IsNull() && Known(row.seller);
+        facts.seller.lastSeen = fields[6].IsNull() ? 0 : fields[6].GetInt64();
+        facts.bidder.exists = !fields[7].IsNull() && Known(row.bidder);
+        facts.bidder.lastSeen = fields[7].IsNull() ? 0 : fields[7].GetInt64();
         return facts;
     }
 
@@ -131,11 +132,12 @@ struct CoreOld
             "TortoiseBots: unfinished AhBot purchase of an older version, auction {}: seller {} ({} copper): {}; "
             "outbid bidder {} ({} copper): {}{}",
             row.auctionId, row.seller, proceeds, say(verdict.seller), row.bidder, row.refund, say(verdict.refund),
-            verdict.odd ? "; the listing is still for sale and its seller holds a mail of it" : "");
+            verdict.odd ? "; the listing is still there although a mail of this purchase was sent" : "");
         if (!committed)
             TC_LOG_ERROR("tortoisebots", "{} - the database did not confirm it, asked again at the next start", line);
         else if (verdict.mark() == old::Mark::GameMaster)
-            TC_LOG_ERROR("tortoisebots", "{} - left for a game master ({}, tb_settled = 3)", line, row.table);
+            TC_LOG_ERROR("tortoisebots", "{} - left for a game master: table {}, auction_id {}, tb_settled = 3", line,
+                row.table, row.auctionId);
         else
             TC_LOG_INFO("tortoisebots", "{} - settled", line);
     }
@@ -199,6 +201,7 @@ std::vector<OldRow> Load(std::string const& table)
         row.bonusIds = old::BonusIds(fields[14].GetString());
         row.writtenAt = fields[15].GetInt64();
         row.now = fields[16].GetInt64();
+        row.mailDelay = sWorld->getIntConfig(CONFIG_MAIL_DELIVERY_DELAY);
         rows.push_back(std::move(row));
     } while (result->NextRow());
     return rows;

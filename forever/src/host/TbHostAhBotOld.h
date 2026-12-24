@@ -4,9 +4,10 @@
 // buyer in `tortoise_bots_ahbot_buyout` and repaired it from the database; this version keeps no journal, so a row an
 // update leaves behind is settled ONCE, at server start, before anyone can log in.
 //
-// A row can owe the seller the sale's gold or an outbid bidder his money. Neither is mailed twice:
-// - a missing mail proves nothing if its receiver has been online since the row was written (he may have taken and
-//   deleted it) or the row is old enough for the core to have expired it: that row is left for a game master;
+// A row can owe the seller the sale's gold or an outbid bidder his money. In doubt nothing is mailed:
+// - a missing mail counts only while the row is younger than MailDeliveryDelay (nobody can have taken the purchase's
+//   own mail yet) and its receiver has not been online since the row was written; otherwise the row is left for a game
+//   master;
 // - the mails and the row's mark are ONE transaction, and the pinned core runs a transaction whole or not at all. A stop
 //   in the middle leaves the row open and nothing mailed; a marked row is never read again.
 // The rows stay; `tb_settled` says what became of each.
@@ -29,9 +30,6 @@ namespace old
 
 // The journal under the name the 2026_12_23_21 migration gives it, and under its own on a server that did not run it.
 inline constexpr char const* kTables[] = { "tortoise_bots_ahbot_buyout_old", "tortoise_bots_ahbot_buyout" };
-
-// Auction mail expires after 30 days, and the core deletes expired mail when it starts.
-inline constexpr std::int64_t kProofSec = 29 * 24 * 60 * 60;
 
 // `tb_settled`.
 enum class Mark : std::uint8_t { Open = 0, Paid = 1, NothingOwed = 2, GameMaster = 3 };
@@ -56,6 +54,7 @@ struct Row
     std::vector<std::int32_t> bonusIds;
     std::int64_t writtenAt = 0;     // Unix seconds
     std::int64_t now = 0;
+    std::int64_t mailDelay = 0;     // MailDeliveryDelay, seconds: what the purchase's own mails waited
 };
 
 // What the database says about someone a row may owe.
@@ -63,8 +62,8 @@ struct Party
 {
     bool exists = false;            // a character that is older than the row
     bool mailed = false;            // an auction mail of this sale is in his box
-    bool maybeMailed = false;       // a commodity mail of this item: it carries no auction number
-    std::int64_t lastSeen = 0;      // characters.logout_time, which every save of an online character writes
+    bool maybeMailed = false;       // a mail that may be it: a commodity mail of the item, or an emptied outbid mail
+    std::int64_t lastSeen = 0;      // characters.logout_time
 };
 
 struct Facts
@@ -81,7 +80,7 @@ struct Verdict
 {
     Debt seller = Debt::None;       // total + deposit - cut
     Debt refund = Debt::None;
-    bool odd = false;               // the listing is still for sale and its seller holds a mail of it
+    bool odd = false;               // the listing is still there although a mail of its purchase is, too
 
     bool Pays() const { return seller == Debt::Pay || refund == Debt::Pay; }
 
@@ -99,7 +98,7 @@ inline Debt Owed(Row const& row, Party const& party)
         return Debt::None;
     if (!party.exists)
         return Debt::NoCharacter;
-    if (party.maybeMailed || party.lastSeen >= row.writtenAt || row.now - row.writtenAt >= kProofSec)
+    if (party.maybeMailed || party.lastSeen >= row.writtenAt || row.now - row.writtenAt >= row.mailDelay)
         return Debt::Unproven;
     return Debt::Pay;
 }
@@ -115,9 +114,18 @@ inline Verdict Judge(Row const& row, Facts const& facts)
         else
             verdict.seller = Owed(row, facts.seller);
     }
-    // The outbid bidder's money is owed once his bid no longer holds the listing.
-    if (row.bidder != 0 && row.refund != 0 && (!facts.listed || facts.listedBidder != row.bidder))
-        verdict.refund = Owed(row, facts.bidder);
+    if (row.bidder == 0 || row.refund == 0)
+        return verdict;
+    if (facts.listed && facts.listedBidder == row.bidder)
+    {
+        // He still holds the listing, so nothing is owed; with a refund of it in his box somebody has to look.
+        verdict.odd = verdict.odd || facts.bidder.mailed || facts.bidder.maybeMailed;
+        return verdict;
+    }
+    verdict.refund = Owed(row, facts.bidder);
+    // A third bidder on it: the core's own outbid mail does not wait, so a missing one proves nothing.
+    if (verdict.refund == Debt::Pay && facts.listed && facts.listedBidder != row.buyer)
+        verdict.refund = Debt::Unproven;
     return verdict;
 }
 
@@ -148,8 +156,8 @@ inline std::string LoadSql(std::string const& table)
 }
 
 // One row of: listed, listed bidder (NULL), seller's mails of this sale, seller's commodity mails of this item, bidder's
-// mails of this sale, seller's logout_time (NULL: no such character), bidder's. Core tables. An auction mail's subject
-// is "item:0:type:auction:...", with auction 0 for a commodity.
+// mails of this sale, bidder's emptied outbid mails of it, seller's logout_time (NULL: no such character), bidder's.
+// Core tables. An auction mail's subject is "item:0:type:auction:...", with auction 0 for a commodity.
 inline std::string EvidenceSql(Row const& row)
 {
     std::string const listing = " FROM `auctionhouse` WHERE `id` = " + std::to_string(row.auctionId) +
@@ -165,11 +173,14 @@ inline std::string EvidenceSql(Row const& row)
         return "(SELECT `logout_time` FROM `characters` WHERE `guid` = " + std::to_string(guid) +
             " AND `createTime` <= " + std::to_string(row.writtenAt) + ")";
     };
-    // An outbid mail (type 0) of an earlier round of the same auction has another amount and is not this refund.
+    // An outbid mail (type 0) of an earlier round of the same auction has another amount and is not this refund; one
+    // with no money left may be.
+    std::string const type = "SUBSTRING_INDEX(SUBSTRING_INDEX(`subject`, ':', 3), ':', -1)";
     return "SELECT (SELECT COUNT(*)" + listing + ", (SELECT `bidder`" + listing + ", " +
         mails(row.seller, row.auctionId) + "), " + mails(row.seller, 0) + "), " +
-        mails(row.bidder, row.auctionId) + " AND (SUBSTRING_INDEX(SUBSTRING_INDEX(`subject`, ':', 3), ':', -1) <> '0' "
-        "OR `money` = " + std::to_string(row.refund) + ")), " + seen(row.seller) + ", " + seen(row.bidder);
+        mails(row.bidder, row.auctionId) + " AND (" + type + " <> '0' OR `money` = " + std::to_string(row.refund) +
+        ")), " + mails(row.bidder, row.auctionId) + " AND " + type + " = '0' AND `money` = 0), " + seen(row.seller) +
+        ", " + seen(row.bidder);
 }
 
 inline std::string MarkSql(std::string const& table, std::uint32_t auctionId, Mark mark)

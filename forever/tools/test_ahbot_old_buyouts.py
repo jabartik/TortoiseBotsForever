@@ -52,23 +52,31 @@ INSERT INTO characters VALUES (10, 100, 4000), (20, 6000, 0);
 """
 
 # What is in the database -> the evidence row: listed, listed bidder, the seller's mails of the sale, his commodity
-# mails of the item, the bidder's mails of the sale, the two logout times.
+# mails of the item, the bidder's mails of the sale, his emptied outbid mails of it, the two logout times.
 CASES = {
-    "": "0 NULL 0 0 0 4000 NULL",
-    "INSERT INTO auctionhouse VALUES (7, 10, 20)": "1 20 0 0 0 4000 NULL",
-    "INSERT INTO auctionhouse VALUES (7, 11, 20)": "0 NULL 0 0 0 4000 NULL",   # the number, given out again
+    "": "0 NULL 0 0 0 0 4000 NULL",
+    "INSERT INTO auctionhouse VALUES (7, 10, 20)": "1 20 0 0 0 0 4000 NULL",
+    "INSERT INTO auctionhouse VALUES (7, 11, 20)": "0 NULL 0 0 0 0 4000 NULL",   # the number, given out again
     "INSERT INTO mail (messageType, receiver, subject, money) VALUES "
     "(2, 10, '2589:0:2:7:1:0:0:0:0:0:0:0:', 195), (2, 10, '2589:0:2:70:1:0:0:0:0:0:0:0:', 1), "
-    "(2, 10, '25:0:2:7:1:0:0:0:0:0:0:0:', 1), (0, 10, '2589:0:2:7:1:0:0:0:0:0:0:0:', 1)": "0 NULL 1 0 0 4000 NULL",
+    "(2, 10, '25:0:2:7:1:0:0:0:0:0:0:0:', 1), (0, 10, '2589:0:2:7:1:0:0:0:0:0:0:0:', 1)": "0 NULL 1 0 0 0 4000 NULL",
     "INSERT INTO mail (messageType, receiver, subject, money) VALUES "
-    "(2, 10, '2589:0:2:0:5:0:0:0:0:0:0:0:', 9)": "0 NULL 0 1 0 4000 NULL",
+    "(2, 10, '2589:0:2:0:5:0:0:0:0:0:0:0:', 9)": "0 NULL 0 1 0 0 4000 NULL",
     "INSERT INTO mail (messageType, receiver, subject, money) VALUES "
     "(2, 20, '2589:0:0:7:1:0:0:0:0:0:0:0:', 70), (2, 20, '2589:0:0:7:1:0:0:0:0:0:0:0:', 50), "
-    "(2, 20, '2589:0:1:7:1:0:0:0:0:0:0:0:', 0)": "0 NULL 0 0 2 4000 NULL",     # this refund and a won mail
+    "(2, 20, '2589:0:1:7:1:0:0:0:0:0:0:0:', 0)": "0 NULL 0 0 2 0 4000 NULL",     # this refund and a won mail
+    # An outbid mail of this listing with no money left.
+    "INSERT INTO mail (messageType, receiver, subject, money) VALUES "
+    "(2, 20, '2589:0:0:7:1:0:0:0:0:0:0:0:', 0)": "0 NULL 0 0 0 1 4000 NULL",
 }
 
 
 class AhBotOldPurchases(unittest.TestCase):
+    def test_called_at_server_start(self):
+        scripts = (ROOT / "forever/src/TbScripts.cpp").read_text()
+        startup = scripts.split("void OnStartup() override", 1)[1].split("void OnBeforeMapsUpdate(", 1)[0]
+        self.assertIn("tbhost::ahbot::SettleOldPurchases();", startup)
+
     def test_settled_once(self):
         with tempfile.TemporaryDirectory() as tmp:
             exe = pathlib.Path(tmp) / "test_ahbot_old_buyouts"

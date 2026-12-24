@@ -151,10 +151,11 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
   is settled once at server start, before anyone can log in: a missing sold mail or outbid refund is mailed, in one
   transaction
   with the row's mark `tb_settled` (1 paid, 2 nothing owed, 3 for a game master; the column is added where it is,
-  as is `kind` on a journal from before bids). A missing mail counts as never sent only while its receiver has not
-  been online since the row was written and the row is younger than 29 days; otherwise, and for a commodity mail of
-  the item (it names no auction), nothing is mailed, the row is marked 3 and one `ERROR` line names the parties and
-  the amounts. A character that no longer exists is not paid. Needs `_LostOpenTransaction` like the buyer.
+  as is `kind` on a journal from before bids). In doubt nothing is mailed: a missing mail counts only while the row
+  is younger than `MailDeliveryDelay` and its receiver has not been online since it was written; otherwise, and for a
+  commodity mail of the item (it names no auction) or an emptied outbid mail, the row is marked 3 and one `ERROR`
+  line names the row, the parties and the amounts. So a server updated later than that delay mails nothing on a
+  missing mail and leaves those rows to a game master. A character that no longer exists is not paid. Needs `_LostOpenTransaction` like the buyer.
 - The scan gives each house at most one pass per buy cycle (`NextBuyScanAction`): a house whose sweep
   completed is finished and the scan moves to the next house before the index is read again; the next cycle
   (the next configured interval) re-reads it from a new rotation.

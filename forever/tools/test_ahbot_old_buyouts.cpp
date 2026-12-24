@@ -29,7 +29,8 @@ using namespace tbhost::ahbot::old;
 constexpr std::uint64_t kSeller = 10;
 constexpr std::uint64_t kBidder = 20;
 constexpr std::int64_t kWritten = 1000000;
-constexpr std::int64_t kNow = kWritten + 3600;
+constexpr std::int64_t kDelay = 3600;       // MailDeliveryDelay
+constexpr std::int64_t kNow = kWritten + 600;
 constexpr std::uint64_t kCut = 10;
 
 struct Mail
@@ -130,6 +131,7 @@ Row MakeRow(std::uint32_t auctionId = 7)
     row.itemEntry = 2589;
     row.writtenAt = kWritten;
     row.now = kNow;
+    row.mailDelay = kDelay;
     return row;
 }
 
@@ -236,9 +238,77 @@ void NeverWithoutProof()
     CHECK(commodity.Start().gameMaster == 1 && commodity.db.mail.empty());
 
     Row oldRow = row;
-    oldRow.now = kWritten + kProofSec;          // the core may have expired the mail
+    oldRow.now = kWritten + kDelay;             // as old as the mail delay
     Env stale = One(oldRow, Gone());
     CHECK(stale.Start().gameMaster == 1 && stale.db.mail.empty());
+
+    Row noDelay = row;
+    noDelay.mailDelay = 0;                      // no delay: no row is young enough
+    Env instant = One(noDelay, Gone());
+    CHECK(instant.Start().gameMaster == 1 && instant.db.mail.empty());
+}
+
+// A refund the bidder may have had already is not mailed again.
+void RefundInDoubt()
+{
+    Row row = MakeRow();
+    row.bid = true;
+    row.bidder = kBidder;
+    row.refund = 70;
+    row.now = kWritten + kDelay + 120;
+    Facts facts = Gone();
+    facts.listed = true;
+    facts.listedBidder = row.buyer;
+    Env env = One(row, facts);
+    CHECK(env.Start().gameMaster == 1);
+    CHECK(env.db.mail.empty() && env.db.marks[7] == Mark::GameMaster);
+
+    row.now = kNow;
+    facts.bidder.maybeMailed = true;            // an emptied outbid mail
+    Env early = One(row, facts);
+    CHECK(early.Start().gameMaster == 1 && early.db.mail.empty());
+}
+
+// The same for the sale's gold.
+void SaleInDoubt()
+{
+    Row row = MakeRow();
+    row.now = kWritten + kDelay + 120;
+    Env env = One(row, Gone());                 // no mail of the sale, not online since
+    CHECK(env.Start().gameMaster == 1);
+    CHECK(env.db.mail.empty() && env.db.marks[7] == Mark::GameMaster);
+}
+
+// The listing still names him and a refund of it is there.
+void RefundedAndStillBidding()
+{
+    Row row = MakeRow();
+    row.bidder = kBidder;
+    row.refund = 70;
+    Facts facts = Gone();
+    facts.listed = true;
+    facts.listedBidder = kBidder;
+    facts.bidder.mailed = true;
+    Env env = One(row, facts);
+    CHECK(env.Start().gameMaster == 1 && env.db.mail.empty() && env.db.marks[7] == Mark::GameMaster);
+
+    facts.bidder.mailed = false;
+    facts.bidder.maybeMailed = true;            // emptied
+    Env taken = One(row, facts);
+    CHECK(taken.Start().gameMaster == 1 && taken.db.mail.empty());
+}
+
+// A third bidder holds the listing: nothing is mailed.
+void OutbidByAnother()
+{
+    Row row = MakeRow();
+    row.bidder = kBidder;
+    row.refund = 70;
+    Facts facts = Gone();
+    facts.listed = true;
+    facts.listedBidder = 31;
+    Env env = One(row, facts);
+    CHECK(env.Start().gameMaster == 1 && env.db.mail.empty());
 }
 
 void StillListed()
@@ -309,6 +379,10 @@ int main()
     NeverWithoutProof();
     StillListed();
     Bids();
+    RefundInDoubt();
+    SaleInDoubt();
+    RefundedAndStillBidding();
+    OutbidByAnother();
     RowsAreIndependent();
     Texts();
     std::printf("PASS: %d checks\n", checks);

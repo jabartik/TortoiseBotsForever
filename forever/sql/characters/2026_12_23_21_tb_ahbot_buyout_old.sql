@@ -1,6 +1,6 @@
 -- TortoiseBots on ForeverCore: the auction-house buyer's journal is no longer used (TBF #1385).
 --
--- A purchase is one database transaction now and nothing is kept about it, so nothing reads
+-- A purchase is one database transaction now and nothing is kept about it, so the buyer does not read
 -- `tortoise_bots_ahbot_buyout`. A row still in it is a purchase an older version had not finished; it stays as
 -- `tortoise_bots_ahbot_buyout_old`, and the module settles it once at the next server start (TbHostAhBotOld.h),
 -- recording the outcome in `tb_settled` (3: a game master decides):
