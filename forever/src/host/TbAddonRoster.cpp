@@ -7,6 +7,7 @@
 // `list` aliases `roster` here: TB's plain-text HandleList stays a chat-side
 // shape and is not ported.
 #include "host/TbAddonRoster.h"
+#include "TbVersion.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbAddonChannel.h"
@@ -33,7 +34,6 @@
 #include "Config.h"
 #include "DB2Stores.h"
 #include "Define.h"
-#include "GitRevision.h"
 #include "Group.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -276,7 +276,7 @@ std::string TransportFor(Player* requester)
 
 void SendTrailer(Player* requester)
 {
-    addon::Send(requester, VersionLine(GitRevision::GetFullVersion()));
+    addon::Send(requester, VersionLine(BuildVersion()));
     addon::Send(requester, ProtoLine());
     addon::Send(requester, LatestLine(updatecheck::LatestModule(), updatecheck::LatestAddon()));
     // Counted like ROSTER: the token list exceeds one 255-byte message, so

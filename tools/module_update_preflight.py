@@ -5,7 +5,8 @@ Run it after `cmake --install` and before restarting the worldserver. For every 
 hotfixes) it works out whether the core's updater would run it at the next start, from the rows the updater recorded
 in each database and the updater's own rules, then says whether a restart is safe:
 
-  * world stopped: allowed. Nothing is stopped; the core's updater checks the SQL at the next start.
+  * world stopped with --source-dir: the same files and databases are read, and the files the next start would run
+    are listed ("CHECKED"). Without --source-dir, or when a database cannot be read: "NOT CHECKED", exit 3.
   * world running, the updater would run no module file: allowed, the restart may stop the world.
   * world running, the updater would run a module file, or the state cannot be read: refused. The message names the
     files or the database that could not be read. Stop the world for an offline update instead, or apply them first.
@@ -16,7 +17,8 @@ SourceDirectory. A running world requires --source-dir to check the installed co
 worldserver.conf and worldserver.conf.d/*.conf beside it; without it the core defaults (1, 1, 0) are assumed.
 
 The tool only reads. It runs SELECT statements on a read-only session, writes nothing and never stops,
-starts or restarts a service. Exit code 0 allows the restart, 1 refuses it, 2 is a usage error.
+starts or restarts a service. Exit code 0 allows the restart (stopped world: checked), 1 refuses it, 2 is a usage
+error, 3 means a stopped world was not checked.
 
 Usage:
     python3 tools/module_update_preflight.py --world running [--operation update|install]
@@ -243,7 +245,7 @@ def describe_settings(settings, from_conf):
 def report(operation, running, statuses, decision):
     allowed, _ = decision
     if not running:
-        return ["ALLOW: the world is stopped, so nothing is stopped. The core's updater checks the SQL at the next start."]
+        return stopped_report(statuses)
     if allowed:
         return ["ALLOW: the core's updater would run no module SQL file in " + ", ".join(statuses)
                 + ". The restart may stop the world."]
@@ -259,12 +261,32 @@ def report(operation, running, statuses, decision):
     return lines
 
 
+def stopped_report(statuses):
+    """Lines for a stopped world: what the next start would run, or that nothing is known about it."""
+    if not statuses:
+        return ["NOT CHECKED: the world is stopped and no --source-dir was given, so no SQL file and no database was "
+                "read. Give --source-dir and the database options to see what the next start runs."]
+    unread = overall(statuses) == "unknown"
+    lines = ["NOT CHECKED: not every database could be read." if unread else
+             "CHECKED: the world is stopped. Module SQL the core's updater would run at the next start:"
+             if overall(statuses) == "pending" else
+             "CHECKED: the world is stopped. The core's updater would run no module SQL file."]
+    for database, (state, detail) in statuses.items():
+        if state == "pending":
+            lines.append("  " + database + ": " + str(len(detail)) + " SQL file(s):")
+            lines.extend("    " + name for name in detail)
+        elif state == "unknown":
+            lines.append("  " + database + ": SQL state unreadable: " + "; ".join(detail))
+    return lines
+
+
 def parse_args(argv):
     env = os.environ.get
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--world", required=True, choices=("running", "stopped"), help="state of the worldserver now")
     ap.add_argument("--operation", default="update", choices=OPERATIONS)
-    ap.add_argument("--source-dir", default=None, help="worldserver SourceDirectory on this machine (required for a running world)")
+    ap.add_argument("--source-dir", default=None, help="worldserver SourceDirectory on this machine (required for a running world; "
+                         "without it a stopped world is not checked)")
     ap.add_argument("--worldserver-conf", default=None, help="worldserver.conf, read for the Updates.* switches only")
     ap.add_argument("--db-host", default=env("UPDATE_PREFLIGHT_DB_HOST"), help="default: the option file, else localhost")
     ap.add_argument("--db-port", type=int, default=int(env("UPDATE_PREFLIGHT_DB_PORT", "0")) or None)
@@ -281,7 +303,7 @@ def parse_args(argv):
     if args.db_pass is not None:
         print("Warning: --db-pass exposes the password in process listings. Use --db-defaults or --ask-pass.",
               file=sys.stderr)
-    elif args.ask_pass and args.world == "running":
+    elif args.ask_pass and (args.world == "running" or args.source_dir):
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("error", getpass.GetPassWarning)
@@ -298,7 +320,8 @@ def main(argv=None):
     running = args.world == "running"
     statuses = {}
     notes = []
-    if running:
+    check = running or bool(args.source_dir)
+    if check:
         try:
             settings = read_updater_settings(args.worldserver_conf) if args.worldserver_conf else dict(UPDATER_DEFAULTS)
         except OSError as err:
@@ -310,6 +333,8 @@ def main(argv=None):
     decision = plan(operation=args.operation, running=running, restart_required=True,
                     migrations=overall(statuses) if running else "unknown", config={})
     print("\n".join(report(args.operation, running, statuses, decision) + notes))
+    if not running and (not check or overall(statuses) == "unknown"):
+        return 3
     return 0 if decision[0] else 1
 
 

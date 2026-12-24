@@ -111,8 +111,8 @@ void TestFactionChoice()
     CHECK(ChooseExitPortal(2991, candidates) == 0);
     CHECK(ChooseExitPortal(2991, candidates) == 0);                  // stable across calls
 
-    candidates[0].destHostileLevel = 60;
-    candidates[1].destHostileLevel = 0;
+    candidates[0].destHostiles = 60;
+    candidates[1].destHostiles = 0;
     CHECK(ChooseExitPortal(2991, candidates) == 1);
 }
 
@@ -245,7 +245,7 @@ void TestUnrankedLandingsNeedNoRead()
         if (!LandingMatters(2991, candidate.destMapId, candidate.destInstance))
         {
             candidate.destCapital = false;
-            candidate.destHostileLevel = 0;
+            candidate.destHostiles = 0;
         }
     CHECK(ChooseExitPortal(2991, read) == 2);
     CHECK(ChooseExitPortal(2991, unread) == 2);
@@ -261,7 +261,7 @@ void TestLandingReadOncePerPlaceAndTeam()
     LandingKey const alliance{ 0, -8900.0f, 550.0f, 94.0f, 469 };
     CHECK(cache.Get(alliance, capital).capital);
     CHECK(cache.Get(alliance, open).capital);                   // kept: not read again
-    CHECK(cache.Get(alliance, open).hostileLevel == 60);
+    CHECK(cache.Get(alliance, open).hostiles == 60);
     CHECK(reads == 1);
 
     LandingKey horde = alliance;

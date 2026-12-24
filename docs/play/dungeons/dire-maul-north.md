@@ -132,13 +132,13 @@ This is a segment proof; no full run has been played with these rows.
   stand pulls are the rows that happen.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
   without motion and pauses a partial route as `stall:partial`. It is on by default since 1.0.
-- **The sight pull was off in the proof** (`AiPlayerbot.DungeonRunLosPull = 0`). The plan uses its own body pulls and
-  stand pulls instead. The key is on by default since 1.0: set `0` to play the plan as proven.
+- **The sight pull needs no change.** The level-60 proof below had `AiPlayerbot.DungeonRunLosPull = 0`. A later full run
+  on core 0.1.44 passed with `1`, the default since 1.0.
 - **The interrupt and aura orders were on in the proof** (`AiPlayerbot.DungeonRunInterruptOrder = 1` and
   `AiPlayerbot.DungeonRunAuraTactics = 1`, both on by default since 1.0), so the Mage-Lord's Polymorph and Flamestrike are
   interrupted and its Polymorph is dispelled.
-- **The proof's live branch also set two run-code keys not present in this plan branch:**
-  `TortoiseBots.Run.StandHoldRangedHitKeep = 1` and `TortoiseBots.Run.StandPullAdoptArrival = 1`.
+- **Two more keys need no change.** The level-60 proof set `TortoiseBots.Run.StandHoldRangedHitKeep = 1` and
+  `TortoiseBots.Run.StandPullAdoptArrival = 1`. The full run on core 0.1.44 passed with the defaults (`0` and `1`).
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends
   the run.
@@ -156,7 +156,7 @@ This is a segment proof; no full run has been played with these rows.
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunLosPull` | `0` | Off in the proof: the plan's body pulls and stand pulls are its own rows. On by default since 1.0, so set `0` to match. |
+| `AiPlayerbot.DungeonRunLosPull` | `0` | Off in this proof. The later full run on core 0.1.44 passed with `1`, the default since 1.0, so there is nothing to set. |
 | `AiPlayerbot.DungeonRunInterruptOrder` | `1` | On (the default since 1.0): the interrupt order ranks the Mage-Lord's Polymorph and Flamestrike casts. |
 | `AiPlayerbot.DungeonRunAuraTactics` | `1` | On (the default since 1.0): the map 429 dispel rows act on the Mage-Lord's Polymorph. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | `280` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |

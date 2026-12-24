@@ -706,7 +706,8 @@ namespace ai
 
         virtual bool IsActive() override
         {
-            if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
+            // On a transport HoldFollowOutOfExit does not hold the follow, so a stopped one would only start again.
+            if (bot->GetTransport() || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
                 return false;
             Unit* target = AI_VALUE(Unit*, "follow target");
             // No spot is judged: the running follow keeps the angle it was started with, not the formation's moved slot. The

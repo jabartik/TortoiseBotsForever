@@ -11915,6 +11915,17 @@ static void TestDeadPlayerIsGoneBackFor()
             CHECK(Tick(r, f) != back);
         }
         CHECK(r.playerLine.find("the way back to your body is not safe") != std::string::npos);
+        // ... and one refusal is not for ever: after kPlayerRaiseRetryMs the way is tried again (the pack in it may have moved).
+        bool again = false;
+        for (std::uint32_t ms = 0; ms <= kPlayerRaiseRetryMs && !again; ms += kTickMs)
+        {
+            read(r, f, -1.0f);
+            again = Tick(r, f) == back;
+        }
+        CHECK(again);
+        OrderRefused(r, back, "pack: the way passes a live, unpulled pack"); // refused once more: held again
+        read(r, f, -1.0f);
+        CHECK(Tick(r, f) != back);
     }
     // Two dead players: the read asked for one body judges no way to the other one's.
     {
@@ -11984,6 +11995,20 @@ static void TestDeadPlayerIsGoneBackFor()
         Run r = regroup();
         Facts f = scene(75.0f, false, "");
         CHECK(Tick(r, f) != back && r.playerLine.find("no bot alive can resurrect") != std::string::npos);
+    }
+    // Two dead players: the nearer body is walked to, whichever is read last (one in another copy must not hide the other).
+    {
+        Run r = regroup();
+        Facts f = scene(75.0f, false, "Prist");
+        PlayerFact other = f.players.front(); // not `far`: a Windows header macro
+        other.name = "Rogue";
+        other.yd = 1000.0f;
+        other.x = 500.0f;
+        f.players.push_back(other);
+        Tick(r, f);
+        read(r, f, -1.0f);
+        CHECK(Tick(r, f) == back);
+        CHECK(r.playerLine.empty());
     }
     // A released ghost runs back by himself; a party with no player is as before.
     {
@@ -78728,6 +78753,139 @@ static void TestBossNotAtHisSpotIsSearchedForInTheInstance()
     CHECK((ns.waivedBosses == std::vector<std::size_t>{0}));
     CHECK(ns.note.find("for 60 s; the instance was not searched: he has no spawn row on this map (a script summons him): "
         "skipped, not cleared (he is not in the instance after his wait)") != std::string::npos);
+    // A script boss this run killed on this row (a wipe return replays it): not waited for, nothing of him read.
+    Run nsd = Start(&plan);
+    nsd.bossStepsDown.insert(0);
+    Tick(nsd, f);
+    CHECK(nsd.state == State::Running && nsd.step == 1 && !nsd.bossSearchWanted && !nsd.notCleared.count(0));
+    CHECK(nsd.note.find("boss down") != std::string::npos);
+    // A living one of the entry read this tick, by the creature scan (beyond the row's radius) or in the party's own fight, is
+    // not down, whatever was recorded, read or reported.
+    for (bool const inFight : {false, true})
+    {
+        Run live = Start(&plan);
+        live.bossStepsDown.insert(0);
+        Facts yonder = f;
+        yonder.bossOwnDead = yonder.bossDeadNearSpot = true;
+        if (inFight)
+        {
+            UnitFact he = Unit(0xB3, 3976, 90.0f);
+            he.hostile = he.attackable = he.engaged = true;
+            yonder.anyInCombat = yonder.engagedRead = true;
+            yonder.engagedUnits = {he};
+        }
+        else
+            yonder.bossReadAlive = true;
+        CHECK(!BossDownEvidence(live, yonder));
+        CHECK(ReadingOfCurrentBoss(live, yonder, 0) == BossReading::None);
+        Tick(live, yonder);
+        CHECK(live.step == 0);
+    }
+    // City of Dalaran's Lyn (NoSkip): read alive, then killed, the instance's Done and no corpse: down at once. Nothing of the
+    // sighting is kept, so a resume of the row and a run started anew at it (a replan) end the same way.
+    {
+        plan.steps[0].flags = ai::kPlanFlagNoSkip;
+        Run lyn = Start(&plan);
+        Facts fought = f;
+        fought.bossEncounterKnown = fought.bossReadAlive = fought.anyInCombat = true;
+        Tick(lyn, fought);
+        CHECK(lyn.step == 0);
+        Run resumed = lyn;
+        ResetStep(resumed);
+        Run replanned = Start(&plan);
+        Facts done = f;
+        done.bossEncounterKnown = done.bossEncounterDone = true;
+        for (Run* run : {&lyn, &resumed, &replanned})
+        {
+            for (int i = 0; i < 5 && run->step == 0; ++i)
+                Tick(*run, done);
+            CHECK(run->state == State::Running && run->step == 1);
+        }
+    }
+    // The real plans' facts, row by row, on a row the run once killed (a replay, a resume, the status) unless said.
+    {
+        plan.steps[0].flags = 0;
+        auto const down = [&plan](Facts const& facts)
+        {
+            Run r = Start(&plan);
+            r.bossStepsDown.insert(0);
+            return BossDownEvidence(r, facts);
+        };
+        Facts known = f;
+        known.bossEncounterKnown = true;
+        Facts corpse = f;
+        corpse.bossDeadNearSpot = true;
+        // Razorgore (BWL 12435) killed before the eggs are gone: the encounter failed, he respawns: not down, body or none.
+        Facts razorgore = known;
+        razorgore.bossDeadNearSpot = true;
+        CHECK(!down(razorgore));
+        razorgore.bossReadAlive = true;
+        CHECK(!down(razorgore));
+        // Ragnaros (MC 11502), Sezz'ziz (ZF 7275), Ramstein, Jandice (her illusions are another entry), Phalanx, Unbound Spirit:
+        // the instance knows each, so Done and nothing else.
+        CHECK(!down(known));
+        Facts done = known;
+        done.bossEncounterDone = true;
+        CHECK(down(done));
+        // Majordomo (MC 12018): done, alive, friendly (no living one by the rule): down.
+        UnitFact domo = Unit(0xD1, 3976, 10.0f);
+        domo.engaged = true;
+        done.engagedUnits = {domo};
+        CHECK(down(done));
+        // Skeram (AQ40 15263): an image dead, the encounter not done: not down, also in the row's own fight with him read.
+        Facts image = known;
+        image.bossDeadNearSpot = image.bossReadAlive = true;
+        Run fighting = Start(&plan);
+        fighting.pulls = 1;
+        CHECK(!BossDownEvidence(fighting, image));
+        // The row's own fight ends it by the body as ever.
+        Facts own = known;
+        own.bossDeadNearSpot = true;
+        CHECK(BossDownEvidence(fighting, own));
+        // Four Horsemen (16064) and the Lost Dwarves (6906-6908): the instance knows none by name. A corpse is enough for a
+        // dead dwarf's row (also after a replan with the body gone: the search's spawn); 16064 alive is not down.
+        Run fresh = Start(&plan);
+        CHECK(BossDownEvidence(fresh, corpse));
+        CHECK(down(f));
+        Facts wipe = corpse;
+        wipe.bossReadAlive = true;
+        CHECK(!down(wipe));
+        // The status says the same: a kill in a failed encounter is no 'dead'.
+        Run status = Start(&plan);
+        status.pulls = 1;
+        CHECK(ReadingOfCurrentBoss(status, own, 0) != BossReading::Dead);
+        CHECK(ReadingOfCurrentBoss(status, done, 0) == BossReading::Dead);
+    }
+    // Four Horsemen, one dead: the row waits for every unit of it (as ever).
+    {
+        Run r = Start(&plan);
+        Facts horsemen = f;
+        horsemen.bossDeadNearSpot = true;
+        UnitFact other = Unit(0xF4, 16063, 10.0f);
+        other.hostile = other.attackable = true;
+        horsemen.units = {other};
+        Tick(r, horsemen);
+        CHECK(r.step == 0);
+    }
+    // An old corpse at the point and a new one of the entry alive 20 yd off, whose pulls drew no fight: no 'boss down', the
+    // pause names the living one.
+    for (std::uint32_t const flags : {0u, std::uint32_t(ai::kPlanFlagNoSkip)})
+    {
+        plan.steps[0].flags = flags;
+        Run stuck = Start(&plan);
+        Facts both = f;
+        both.bossDeadNearSpot = true;
+        both.bossCorpseGuid = 0xC1;
+        both.bossReadAlive = true;
+        UnitFact living = Unit(0xB2, 3976, 20.0f);
+        living.hostile = living.attackable = true;
+        both.units = {living};
+        stuck.passed.insert(0xB2);
+        Tick(stuck, both);
+        CHECK(stuck.state == State::Paused && stuck.step == 0);
+        CHECK(stuck.note.find("boss 3976 is alive by his spot") == 0);
+    }
+    plan.steps[0].flags = 0;
     // A summoning boss a door needs (the loader's own 262144, or a hand-set row) pauses.
     plan.steps[0].flags = ai::kPlanFlagNoSkip;
     Run nsn = Start(&plan);
@@ -78736,13 +78894,13 @@ static void TestBossNotAtHisSpotIsSearchedForInTheInstance()
     CHECK(nsn.state == State::Paused && nsn.waivedBosses.empty());
     CHECK(nsn.note.find("(a script summons him) (.bot run skip if he is already dead)") != std::string::npos);
     plan.steps[0].flags = 0;
-    // Dead in a loaded part with another spawn unloaded: still boss down.
+    // Another spawn dead in a loaded part with a spawn unread: no proof, the unread one may be him. The pause stays.
     Run du = Start(&plan);
     toWindow(du, f);
     Facts deadUnloaded = dead;
     deadUnloaded.bossSearchUnloaded = true;
     Tick(du, deadUnloaded);
-    CHECK(du.state == State::Running && du.step == 1 && du.note.find("boss down: his corpse lies at 330.0") == 0);
+    CHECK(du.state == State::Paused && du.step == 0 && du.note.find("an unloaded area was not searched") != std::string::npos);
     // Not read (no glue answer): the old pause and note.
     Run o = Start(&plan);
     toWindow(o, f);
@@ -106171,6 +106329,118 @@ struct TuningGuard
 };
 } // namespace
 
+// TortoiseBots.Run.FleeFinishJoinerPct: 0 finishes a fleeing joiner at 10 % or under, 25 also at 20 %.
+static void TestRunTuningFleeFinishJoiner()
+{
+    TuningGuard guard;
+    DungeonPlan plan;
+    plan.steps = {PullStep(30.0f, {4442})};
+    Run r = Start(&plan);
+    r.fightAnchorKnown = true;
+    r.fightAnchorStep = 0;
+    Facts f = Party(0);
+    UnitFact larva = Unit(0x77, 13533, 12.0f);
+    larva.x = 12.0f;
+    larva.hostile = larva.attackable = larva.engaged = larva.fleeing = true;
+    larva.maxHealth = 100;
+    larva.health = 20;
+    f.engagedRead = true;
+    f.engagedUnits = {larva};
+    CHECK(FleeFinishTarget(r, f) == nullptr);
+    RunTuning tuned = Tuning();
+    tuned.fleeFinishJoinerPct = 25;
+    SetTuning(tuned);
+    const UnitFact* const pick = FleeFinishTarget(r, f);
+    CHECK(pick && pick->guid == 0x77);
+    f.engagedUnits[0].health = 30;
+    CHECK(FleeFinishTarget(r, f) == nullptr);
+}
+
+// TortoiseBots.Run.RescueArrivalCancel: a pending rescue is dropped unspent when the lead bot already reached its point at
+// the walk's swim-adjusted goal height; never an off-floor rescue, and off (0) neither the drop nor the kept height.
+static void TestRunTuningRescueArrivalCancel()
+{
+    namespace fx = TortoiseBots::run::facts;
+    for (int mode = 0; mode < 3; ++mode) // 0: key off; 1: on; 2: on, an off-floor rescue
+    {
+        TuningGuard guard;
+        RunTuning tuned = Tuning();
+        tuned.rescueArrivalCancel = mode != 0;
+        SetTuning(tuned);
+        DungeonPlan plan;
+        plan.steps = {Step(PlanStepKind::Move, 50.0f, 0.0f, 0.0f), Step(PlanStepKind::Move, 80.0f, 0.0f, 0.0f)};
+        Run r = Start(&plan);
+        r.restDue = false;
+        r.phase = Phase::Begin;
+        r.walkBack = true;
+        r.walkBackIdx = r.walkBackStart = 0;
+        r.strandDue = true;
+        r.strandIdx = 0;
+        r.strandOffFloor = mode == 2;
+        r.walkX = 50.0f;
+        r.walkY = 0.0f;
+        r.walkZ = 0.0f;
+        r.walkGoalZ = 6.24f;
+        Facts f = Party(50.0f);
+        f.leadY = 0.0f;
+        f.leadZ = 6.24f;
+        f.swim = true;
+        f.leadFloorUnread = mode == 2; // an unread floor keeps the off-floor rescue armed
+        f.pointLiquid = [](float, float, float) { return false; };
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        CHECK(fx::KeepWalkSwimGoal(r, f) == (mode != 0));
+        RescueReadClear(f, r);
+        std::string order;
+        WalkBack(r, f, kTickMs, order);
+        // The drop is unspent and the walk back goes on in the same tick: its own note (here its end) replaces the drop's.
+        CHECK((!r.strandDue && !r.strandOn && order.empty()) == (mode == 1));
+        if (mode == 1)
+            CHECK(r.note == "walked back to step 1");
+        if (mode == 0)
+            CHECK(order == "rescue from 50.0 0.0 6.2 to 50.0 0.0 0.0");
+    }
+}
+
+// TortoiseBots.Run.ReplanWalkToStand: a run placed on a pull row walks to the stand row's point first, and the tick it
+// arrives on pulls nothing, so the rest gate is asked before the pull; off, the pull goes out from where it stands.
+static void TestRunTuningReplanWalkToStand()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    auto placed = [&](std::size_t startStep)
+    {
+        Run r = Start(&plan, 1);
+        r.startStep = startStep; // the host sets startStep next to Start for a placed start
+        return r;
+    };
+    auto offStand = [] { Facts f = PatrolPullFacts(22.0f); f.leadX = -12246.0f; return f; };
+    TuningGuard guard;
+    {
+        Run r = placed(1);
+        Facts f = offStand();
+        CHECK(Tick(r, f) == "pullback 9");
+    }
+    RunTuning tuned = Tuning();
+    tuned.replanWalkToStand = true;
+    SetTuning(tuned);
+    for (std::uint32_t health : {100u, 40u})
+    {
+        Run r = placed(1);
+        Facts f = offStand();
+        f.minHealthPct = health;
+        CHECK(Tick(r, f) == "move -12250.0 -1497.5 132.8");
+        CHECK(r.step == 1 && r.phase == Phase::Walk && !r.replanStandWalked);
+        f.leadX = -12250.0f;
+        CHECK(Tick(r, f).empty()); // arrived: nothing goes out on this tick
+        CHECK(r.replanStandWalked && r.phase == Phase::Begin);
+        CHECK((Tick(r, f) == "pullback 9") == (health == 100u)); // hurt: the rest comes first
+    }
+    {
+        Run r = placed(0); // walked from the beginning: no placed start, no stand walk
+        Facts f = offStand();
+        CHECK(Tick(r, f) == "pullback 9");
+    }
+}
+
 static void TestRunTuningDefaults()
 {
     RunTuning const tuning{};
@@ -121723,6 +121993,9 @@ int main()
     TestDepartedSwimmerLeavesTheFarBringQueue();
     TestReviveBringPrunesSwimmerTags();
     TestRunTuningDefaults();
+    TestRunTuningFleeFinishJoiner();
+    TestRunTuningRescueArrivalCancel();
+    TestRunTuningReplanWalkToStand();
     TestRunTuningReviveStandRead();
     TestStandPullAwayLocate();
     TestStandPullAwayLocateFixes();

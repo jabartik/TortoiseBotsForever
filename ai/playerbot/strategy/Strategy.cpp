@@ -57,7 +57,7 @@ private:
     {
         return new ActionNode ("move random",
             /*P*/ NULL,
-            /*A*/ NextAction::array(0, new NextAction("stay line"), NULL),
+            /*A*/ NULL,
             /*C*/ NULL);
     }
     static ActionNode* move_to_loot(PlayerbotAI* ai)

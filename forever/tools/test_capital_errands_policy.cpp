@@ -197,6 +197,18 @@ int main()
         ++checks;
     }
 
+    // 6b. Who is a stranger: (bot challenger, master, free pool bot, same group, owner or GM). Only a player with no tie to a bot that is
+    // somebody's is refused; a player's alt playing on its own still takes its owner's challenge.
+    {
+        assert(DuelChallengerIsStranger(false, false, false, false, false));  // a stranger to an alt, a hire or a claimed bot
+        assert(!DuelChallengerIsStranger(false, false, false, false, true));  // the owner (also from a second game account) or a GM
+        assert(!DuelChallengerIsStranger(false, true, false, false, false));  // the master
+        assert(!DuelChallengerIsStranger(false, false, false, true, false));  // a member of the bot's group
+        assert(!DuelChallengerIsStranger(false, false, true, false, false));  // anybody, to a free pool bot
+        assert(!DuelChallengerIsStranger(true, false, false, false, false));  // a bot: the setup rules judge it
+        ++checks;
+    }
+
     // 7. Classic capital zone fallback recognizes Stormwind/Orgrimmar/etc. even without LinkedChat flag.
     {
         assert(IsCapitalZoneId(1519));  // Stormwind

@@ -37,6 +37,25 @@ class StaleEvadeWiring(unittest.TestCase):
                       "f.scripted = creature->GetScriptId() != 0;", "ai::kStaleScriptedNearYd", "member->IsAlive()"):
             self.assertIn(token, feed)
 
+    def test_the_party_being_attacked_is_told_to_the_rule(self):
+        # the script's own fight (its waves) keeps a scripted passive creature; a party nobody attacks does not keep it for ever
+        feed = self.body[:self.body.index("!ai::StaleCombatMobCandidate(f)")]
+        for token in ("member->getAttackers().empty()", "f.partyAttacked = f.partyAttacked ||"):
+            self.assertIn(token, feed, "the bot does not tell the rule that something attacks the party")
+
+    def test_a_hit_on_it_or_by_it_starts_the_clock_again(self):
+        # an instant spell, damage over time, a swing at a dummy, area damage by a creature with no victim
+        judge = self.body[self.body.index("!ai::StaleCombatMobCandidate(f)"):self.body.index("ai::StaleCombatMobEvades(f)")]
+        for token in ("ai::StaleCombatLookAgain(f, look, ", "ai::StaleHits().Watch(creature->GetInstanceId(),", "now), now);"):
+            self.assertIn(token, judge)
+        hook = body("forever/src/host/TbHostBehaviourFeed.cpp", "void NoteDamager(Unit* victim, Unit* attacker)")
+        for token in ("::ai::StaleHits().Watching(hitMs)", "{ attacker, victim }", "unit->IsCreature()",
+                      "::ai::StaleHits().Note(unit->GetInstanceId(), TortoiseBots::guid::Key(unit->GetGUID()));"):
+            self.assertIn(token, hook, "the damage hook does not count the hit")
+        # counted before the hook returns for a victim that is no player
+        self.assertLess(hook.index("StaleHits().Note("), hook.index("if (!victim || !victim->IsPlayer())"))
+        self.assertIn("tbhost::botai::NoteDamager(victim, attacker);",
+                      (ROOT / "forever/src/TbScripts.cpp").read_text(encoding="utf-8"))
 
 if __name__ == "__main__":
     unittest.main()

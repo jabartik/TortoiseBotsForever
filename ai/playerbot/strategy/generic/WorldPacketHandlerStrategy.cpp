@@ -32,22 +32,6 @@ void WorldPacketHandlerStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &
         NextAction::array(0, new NextAction("check mount state", 2.0f), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "group invite",
-        NextAction::array(0, new NextAction("accept invitation", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "uninvite",
-        NextAction::array(0, new NextAction("uninvite", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "uninvite guid",
-        NextAction::array(0, new NextAction("uninvite", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "group set leader",
-        NextAction::array(0, /*new NextAction("leader", relevance),*/ new NextAction("reset ai soft", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
         "not enough money",
         NextAction::array(0, new NextAction("tell not enough money", relevance), NULL)));
 
@@ -60,43 +44,12 @@ void WorldPacketHandlerStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &
         NextAction::array(0, new NextAction("tell cannot equip", relevance), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "use game object",
-        NextAction::array(0,
-            new NextAction("add loot", relevance),
-            new NextAction("use meeting stone", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "gossip hello",
-        NextAction::array(0,
-            new NextAction("trainer", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
         "activate taxi",
         NextAction::array(0, new NextAction("remember taxi", relevance), new NextAction("taxi", relevance), NULL)));
 
     triggers.push_back(new TriggerNode(
         "taxi done",
         NextAction::array(0, new NextAction("taxi", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "trade status",
-        NextAction::array(0, new NextAction("accept trade", relevance), new NextAction("equip upgrades", relevance), NULL)));
-
-    // Rogue lockbox in trade (AG-5): the extended update carries the trade
-    // window contents; when the trader parks a locked box in the
-    // do-not-trade slot, a rogue bot picks it. The action gates on rogue +
-    // locked box present, so this is inert for everyone else.
-    triggers.push_back(new TriggerNode(
-        "trade status extended",
-        NextAction::array(0, new NextAction("unlock traded item", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "area trigger",
-        NextAction::array(0, new NextAction("reach area trigger", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "within area trigger",
-        NextAction::array(0, new NextAction("area trigger", relevance), NULL)));
 
     triggers.push_back(new TriggerNode(
         "loot response",
@@ -109,10 +62,6 @@ void WorldPacketHandlerStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &
     triggers.push_back(new TriggerNode(
         "loot roll won",
         NextAction::array(0, new NextAction("log roll won", relevance), new NextAction("equip upgrades", relevance), NULL)));
-    triggers.push_back(new TriggerNode(
-        "ready check finished",
-        NextAction::array(0, new NextAction("finish ready check", relevance), NULL)));
-
     // Deferred ready-check confirm (SOC-S5): the trigger only fires while a
     // confirm is held, and the action replies once buffs settle or the cap
     // hits. Inert unless AiPlayerbot.ForceRebuffOnReadyCheck is on. Relevance
@@ -121,42 +70,6 @@ void WorldPacketHandlerStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &
     triggers.push_back(new TriggerNode(
         "force rebuff pending",
         NextAction::array(0, new NextAction("ready reply", 6.0f), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "often",
-        NextAction::array(0, new NextAction("check mail", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "guild accept",
-        NextAction::array(0, new NextAction("guild accept", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "petition offer",
-        NextAction::array(0, new NextAction("petition sign", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "xpgain",
-        NextAction::array(0, new NextAction("xp gain", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "honorgain",
-        NextAction::array(0, new NextAction("honor gain", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "levelup",
-        NextAction::array(0, new NextAction("auto talents", relevance), new NextAction("auto learn spell", relevance), new NextAction("equip upgrades", relevance), new NextAction("pool gear top up", relevance), new NextAction("pool money top up", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "release spirit",
-        NextAction::array(0, new NextAction("release", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "revive from corpse",
-        NextAction::array(0, new NextAction("revive from corpse", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "summon request",
-        NextAction::array(0, new NextAction("accept summon", relevance), NULL)));
 }
 
 void WorldPacketHandlerStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
