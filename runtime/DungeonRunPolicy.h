@@ -4647,9 +4647,9 @@ struct Run
     std::size_t standLeashStep = static_cast<std::size_t>(-1);
     float standLeashX = 0.0f, standLeashY = 0.0f, standLeashZ = 0.0f;
     // #1265: after a stand-pull row clears onto a Rest or WaitClear row, the post-clear tether holds melee on any target
-    // around the cleared row's stand for at most kPostClearTetherCapMs. ResetStep keeps it (a pause and resume keep it);
-    // a step change, a dead lead, the lead in combat, the lead or any member more than the armed yd plus 5 yd from the
-    // anchor, a new leash, the key now 0 or the cap ends it (PostClearTetherTick).
+    // around the cleared row's stand for at most PostClearTetherCapMs() (the rest cap plus 60 s). ResetStep keeps it (a
+    // pause and resume keep it); a step change, a dead lead, the lead in combat, the lead or any member more than the
+    // armed yd plus 5 yd from the anchor, a new leash, the key now 0 or the cap ends it (PostClearTetherTick).
     bool postClearOn = false;
     std::size_t postClearStep = static_cast<std::size_t>(-1);
     float postClearX = 0.0f, postClearY = 0.0f, postClearZ = 0.0f;
@@ -6893,8 +6893,11 @@ struct UntilArgs
 namespace TortoiseBots {
 namespace DungeonRun {
 
-// #1265: the post-clear tether's cap: a full rest of 60 s plus a fight (the rest cap itself is 120 s now).
-constexpr std::uint32_t kPostClearTetherCapMs = 120000;
+// #1265: the post-clear tether's cap: the rest cap plus 60 s (180 s at the default rest cap of 120 s).
+inline std::uint32_t PostClearTetherCapMs()
+{
+    return Tuning().restCapMs + 60000;
+}
 
 // #1265: drop the post-clear tether, naming why in `post-clear-tether-end` when a reason is given (a silent clear on
 // the run's start or stop names none).
@@ -24544,9 +24547,10 @@ inline void PostClearTetherTick(Run& r, const Facts& f, std::uint32_t dt)
         ClearPostClearTether(r, "the key is off");
         return;
     }
-    if (r.postClearMs >= kPostClearTetherCapMs)
+    std::uint32_t const capMs = PostClearTetherCapMs();
+    if (r.postClearMs >= capMs)
     {
-        ClearPostClearTether(r, "the cap ran out after " + std::to_string(kPostClearTetherCapMs / 1000) + " s");
+        ClearPostClearTether(r, "the cap ran out after " + std::to_string(capMs / 1000) + " s");
         return;
     }
     if (f.leadInCombat)
@@ -26895,9 +26899,11 @@ inline bool DeadZonePullCancelTick(Run& r, const Facts& f)
 }
 
 // A pull with no answer: the tank swung at its unit kPullNoAnswerMs ago and no fight started. A trash row's pull or a
-// hop only: a boss, a stand pull and a wait's walker keep their own rules. The unit is passed after this one try; a trash
-// row with nothing else to pull or wait for ends as skipped, never as cleared. It ends a row where a dead-zone cancel
-// does (true: the tick is over), never inside AwaitPull, after which a row's step would run on with the old row.
+// hop only: a boss, a stand pull and a wait's walker keep their own rules. A row that may be skipped passes the unit
+// after this one try; a trash row with nothing else to pull or wait for ends as skipped, never as cleared. A row no
+// failed pull may skip (FailedPullPauses) retries the unit once, then pauses with its unit still owed. It ends a row
+// where a dead-zone cancel does (true: the tick is over), never inside AwaitPull, after which a row's step would run
+// on with the old row.
 inline bool PullNoAnswerTick(Run& r, const Facts& f)
 {
     const PlanStep* const s = Current(r);
@@ -26928,21 +26934,26 @@ inline bool PullNoAnswerTick(Run& r, const Facts& f)
     r.pullEntry = 0;
     r.pullHop = false;
     r.bodyPullOrder.clear();
-    // Whether another unit of the row is still to pull, read before the silent unit is marked passed so a row no
-    // failed pull may skip (FailedPullPauses: a pull the plan never defers) can pause with its unit still owed.
+    // A row no failed pull may skip (FailedPullPauses: a pull the plan never defers) never passes a silent unit: the
+    // first no answer sends the pull again, and the second pauses the row with its unit still owed, also when another
+    // unit of the row remains.
+    if (FailedPullPauses(*s))
+    {
+        auto const tried = r.pullTries.find(pulled);
+        EnterPhase(r, Phase::Begin);
+        if (tried != r.pullTries.end() && tried->second < kPullTriesPerUnit)
+            return true;
+        Pause(r, "pull: " + answer + ": this row may not be skipped: bring the party where it can be pulled, then "
+            ".bot run resume, or .bot run skip");
+        return true;
+    }
+    // Whether another unit of the row is still to pull, read before the silent unit is marked passed.
     bool another = hop;
     for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue})
         for (const UnitFact& u : *list)
             another = another || (u.hostile && u.guid != pulled && !r.passed.count(u.guid) && !r.unreachable.count(u.guid));
     for (const UnitFact& u : f.patrollers)
         another = another || (u.guid != pulled && PatrollerToWaitFor(r, f, u));
-    if (!another && FailedPullPauses(*s))
-    {
-        EnterPhase(r, Phase::Begin);
-        Pause(r, "pull: " + answer + ": this row may not be skipped: bring the party where it can be pulled, then "
-            ".bot run resume, or .bot run skip");
-        return true;
-    }
     r.passed.insert(pulled);
     if (r.patrolSeen.count(pulled))
         r.patrolGaveUp.insert(pulled);
@@ -52762,12 +52773,7 @@ inline std::uint32_t StepIdleCapMs(const PlanStep& s)
     // 300 s idle ceiling (Wailing Caverns' Kresh, 300 s), and the idle pause must not end the step before it.
     // A stealth bait row (kPlanFlagStealthBait) waits for its timeout_s at its point: the same minute to get there.
     bool const bait = s.kind == PlanStepKind::Pull && (s.flags & ai::kPlanFlagStealthBait);
-    // A full-flag rest row may wait on to its RestCapExtend hard cap of 3 x RestCapSec (360 s at the default, past
-    // the 300 s idle ceiling): the rest gate pauses it with its own note, not the step's idle one. Fights that
-    // interrupt the rest spend step time without adding rest time, so the row's ceiling leaves room past the hard cap.
-    bool const fullRest = s.kind == PlanStepKind::Rest && (s.flags & ai::kPlanFlagRestFull);
-    std::uint32_t const own = fullRest ? 4u * Tuning().restCapMs + 60000
-        : (wait || bait) ? s.timeoutS * 1000 + 60000
+    std::uint32_t const own = (wait || bait) ? s.timeoutS * 1000 + 60000
         : s.kind == PlanStepKind::Boss ? BossAwayWaitMs(s) + 60000
         : s.kind == PlanStepKind::Sneak ? sneak::kGatherCapMs + sneak::kReadyCapMs + (s.timeoutS ? s.timeoutS : sneak::kDefaultWalkS) * 1000 + 60000 : 0;
     return own > kStepIdleCapMs ? own : kStepIdleCapMs;
@@ -61998,13 +62004,11 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     }
 
     // A walk back is bounded point by point (WalkTo), not by the step's ceiling.
-    // The joiner rest (aggro estimate) is bounded by kRestCapMs and kMaxJoinerRests a step, and does not count
-    // toward the step's idle ceiling: several loud packs in one pull step must not pause the run.
-    // The pull's healer mana hold rests the party for AiPlayerbot.DungeonRunPullHealerWaitSec at most and is the gate's
-    // own work, not idling: its rest ticks must not spend the step's ceiling before the gate can decide.
+    // Time in which the run itself rests (the rest gate, any row kind) is not step idle time: the rest has its own
+    // cap (kRestCapMs, 3 x that for a full-flag row under RestCapExtend), so several rests in one step cannot pause
+    // it on the step's idle ceiling.
     // A hold for a real player (PlayerHoldNote) is not idle time either: it ends by itself when he is back.
-    if (!r.walkBack && !(r.phase == Phase::Rest && (r.restForJoiners || r.restForPullMana)) &&
-        PlayerHoldNote(r, f, *s).empty())
+    if (!r.walkBack && r.phase != Phase::Rest && PlayerHoldNote(r, f, *s).empty())
         r.stepIdleMs += dt;
     // MoveHealerGather (#1265): not before a started route return had its walking time, at most kRouteCapMaxMs.
     if (r.stepIdleMs > StepIdleCapMs(*s) &&

@@ -54572,6 +54572,35 @@ static void TestIdleCeilingPauseNamesTheHold()
     CHECK(Has(r.note, "6234 spawn 513"));
 }
 
+// A step that hangs without any rest still pauses after the same kStepIdleCapMs (300 s): only rest time is excluded
+// from the step's idle ceiling, never the time a stuck step spends waiting.
+static void TestAStepHangingWithoutARestPausesAtTheSameCeiling()
+{
+    DungeonPlan plan;
+    PlanStep boss = Step(PlanStepKind::Boss, 10);
+    boss.entry = 4542;
+    ai::NormalizePlanStep(boss);
+    CHECK(StepIdleCapMs(boss) == kStepIdleCapMs);
+    plan.steps = {boss, Step(PlanStepKind::Move, 30)};
+    Facts f = Party(0);
+    UnitFact held = Unit(1, 4542, 25);
+    held.attackable = false; // cannot be pulled: the boss step waits with no rest
+    f.units = {held};
+    Run r = Start(&plan);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 0 && r.state == State::Running);
+    std::uint32_t ticks = 1;
+    while (r.state == State::Running && ticks <= kStepIdleCapMs / kTickMs + 5)
+    {
+        CHECK(r.phase != Phase::Rest); // no rest is taken in this wait
+        Tick(r, f);
+        ++ticks;
+    }
+    CHECK(r.state == State::Paused && r.step == 0);
+    CHECK(r.note.find("took more than " + std::to_string(kStepIdleCapMs / 1000) + " s out of combat") != std::string::npos);
+    CHECK(ticks >= kStepIdleCapMs / kTickMs && ticks <= kStepIdleCapMs / kTickMs + 2);
+}
+
 // The wait cap: kPatrolWaitMs (60 s), or the row's timeout_s when that is shorter.
 static void WaitOut(std::uint32_t timeoutS, std::uint32_t expectS)
 {
@@ -71461,8 +71490,8 @@ static void TestAPackPassedForNoAnswerPlaysTheNextRowOnce()
     CHECK(r.passed.count(9) && r.step == 1 && !r.notCleared.count(1));
 }
 
-// A pull row the plan never defers (kPlanFlagNoDefer) may never be skipped: a pull that draws no answer pauses the
-// run, naming the unit, instead of ending the row as skipped (FailedPullPauses, the rule a dead-zone cancel asks).
+// A pull row the plan never defers (kPlanFlagNoDefer) may never be skipped: a unit that draws no answer gets a second
+// try, then the row pauses naming the unit, also when another unit of the row remains; nothing is passed silently.
 static void TestPullNoDeferRowPausesForNoAnswer()
 {
     DungeonPlan plan = PatrolPullPlan();
@@ -71473,32 +71502,37 @@ static void TestPullNoDeferRowPausesForNoAnswer()
     Run r = UnansweredPull(plan);
     r.runEvents.clear();
     AwaitPullFor(r, swung, kPullNoAnswerMs + 1000);
-    CHECK(r.state == State::Paused && r.step == 1);
-    CHECK(r.notCleared.count(1) == 0 && r.passed.count(9) == 0); // the row and its unit are still owed
-    CHECK(r.pullGuid == 0);
-    CHECK(Has(r.note, "drew no answer"));
-    CHECK(Has(r.note, ".bot run resume, or .bot run skip"));
-    CHECK(std::any_of(r.runEvents.begin(), r.runEvents.end(),
-        [](Run::EventNote const& e) { return e.name == "pull-no-answer"; }));
+    // The first no answer sends the unit again: it is not passed and the run is not paused.
+    CHECK(r.state == State::Running && r.step == 1 && r.phase == Phase::Begin && r.pullGuid == 0);
+    CHECK(r.notCleared.count(1) == 0 && r.passed.count(9) == 0);
+    CHECK(r.pullTries[9] == 1);
 
-    // Through the row's own tick: the run pauses once and the next row is not played.
+    // Through the row's own tick: the first no answer retries the unit, the second pauses with it still owed and the
+    // next row is not played.
     Run t = Start(&plan, 1);
     Facts f = PatrolPullFacts(3.0f);
     Tick(t, f);
     CHECK(t.phase == Phase::AwaitPull && t.pullGuid == 9);
     f.pullSwung = true;
-    for (std::uint32_t ms = 0; ms < 10000 && t.state == State::Running && t.step == 1; ms += kTickMs)
+    for (std::uint32_t ms = 0; ms < 20000 && t.state == State::Running && t.step == 1; ms += kTickMs)
         Tick(t, f);
-    CHECK(t.state == State::Paused && t.step == 1 && t.notCleared.count(1) == 0);
+    CHECK(t.state == State::Paused && t.step == 1 && t.notCleared.count(1) == 0 && t.passed.count(9) == 0);
+    CHECK(t.pullGuid == 0 && t.pullTries[9] == 2);
     CHECK(Has(t.note, "drew no answer"));
+    CHECK(Has(t.note, ".bot run resume, or .bot run skip"));
+    CHECK(std::any_of(t.runEvents.begin(), t.runEvents.end(),
+        [](Run::EventNote const& e) { return e.name == "pull-no-answer"; }));
 
-    // Another unit of the row is still to pull: the row goes on and only the silent unit is passed.
+    // Another unit of the row is still to pull: the second no answer still pauses with neither unit passed.
     Facts two = swung;
     two.units.push_back(PatrolUnit(10, 11368, 6.0f, 100));
     Run more = UnansweredPull(plan);
     AwaitPullFor(more, two, kPullNoAnswerMs + 1000);
-    CHECK(more.state == State::Running && more.step == 1 && more.phase == Phase::Begin);
-    CHECK(more.passed.count(9) && !more.passed.count(10) && more.notCleared.count(1) == 0);
+    CHECK(more.state == State::Running && more.phase == Phase::Begin && more.passed.count(9) == 0);
+    for (std::uint32_t ms = 0; ms < 30000 && more.state == State::Running && more.step == 1; ms += kTickMs)
+        Tick(more, two);
+    CHECK(more.state == State::Paused && more.step == 1 && more.notCleared.count(1) == 0);
+    CHECK(!more.passed.count(9) && !more.passed.count(10));
 }
 
 // Cancelled pulls end a row as every failed pull does: a no-walk stand-pull row pauses (a skipped pack would leave the
@@ -96957,7 +96991,7 @@ static void TestTheIdleCeilingNamesJoinerSkirmishes()
     f.anyInCombat = false;
     f.engagedUnits.clear();
     Tick(r, f);
-    r.stepIdleMs = kStepIdleCapMs; // the tick's own dt takes it past the ceiling
+    r.stepIdleMs = kStepIdleCapMs + 1; // already past the ceiling: a rest tick adds no step idle time
     Tick(r, f);
     CHECK(r.state == State::Paused);
     CHECK(r.note.find("joiner skirmishes 1 (last: 13533 ran off)") != std::string::npos);
@@ -100381,8 +100415,8 @@ static void TestPullManaGateSpendsAndPauses()
 }
 
 // The hold's rest is the gate's work, not the step idling: a step that saw a death, rested twice (its walk's rest and
-// the one a fight's end sets, 60 s each) and then held twice for 90 s must reach its pulls instead of pausing mid-hold
-// on the step's own 300 s ceiling.
+// the one a fight's end sets, kRestCapMs each) and then held twice for 90 s must reach its pulls; rest time never
+// counts toward the step's own 300 s idle ceiling.
 static void TestPullManaGateRestDoesNotHitTheStepCeiling()
 {
     DungeonPlan plan;
@@ -100412,7 +100446,7 @@ static void TestPullManaGateRestDoesNotHitTheStepCeiling()
             ms += kTickMs;
         }
     }
-    CHECK(r.stepIdleMs >= 2 * kRestCapMs - kTickMs);
+    CHECK(r.stepIdleMs < kRestCapMs); // the rest time is no step idle time
     // Two packs: a 90 s hold before each pull, the first pack's unit gone from the read after its pull.
     Facts f = ManaParty(30);
     f.units = {Unit(7, 5761, 40), Unit(8, 5761, 41)}; // two packs; the first unit is gone from the read after its pull
@@ -100435,6 +100469,33 @@ static void TestPullManaGateRestDoesNotHitTheStepCeiling()
     CHECK(r.state == State::Running);
     CHECK(pulls == 2);
     CHECK(holds == 2);
+    CHECK(r.stepIdleMs < kStepIdleCapMs);
+    CHECK(r.note.find("took more than") == std::string::npos);
+}
+
+// Three rests to the rest cap (3 x 120 s at the default) on one pull row are not step idle time: the rest has its own
+// cap, so the step's 300 s ceiling must not pause the run while the party rests.
+static void TestThreeCappedRestsOnAPullRowAreNotStepIdle()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(100, {5761})};
+    Run r = Start(&plan);
+    Facts rest = ManaParty(30);
+    rest.minHealthPct = 50; // under the ordinary lines, not under the walk floor: each rest runs to kRestCapMs
+    rest.seen = false;      // the pack is out of sight, so no pull goes out between the rests
+    for (int pass = 0; pass < 3; ++pass)
+    {
+        r.restDue = true;
+        CHECK(Tick(r, rest) == "rest");
+        std::uint32_t ms = 0;
+        while (r.phase == Phase::Rest && ms < kRestCapMs + 2 * kTickMs)
+        {
+            Tick(r, rest);
+            ms += kTickMs;
+        }
+        CHECK(r.state == State::Running && r.step == 0);
+        CHECK(ms >= kRestCapMs - kTickMs);
+    }
     CHECK(r.stepIdleMs < kStepIdleCapMs);
     CHECK(r.note.find("took more than") == std::string::npos);
 }
@@ -118936,15 +118997,33 @@ static void TestPostClearTetherDropsAndEmitsEnd()
         CHECK(CountEvents(r, "post-clear-tether-end") == 1);
     }
     {
-        // The 120 s cap.
+        // The cap is the rest cap plus 60 s (180 s at the default), computed from the setting.
+        Facts f;
+        Run r = PostClearArmedRun(plan, f);
+        std::uint32_t const capMs = kRestCapMs + 60000;
+        for (int i = 0; i < static_cast<int>(capMs / kTickMs); ++i)
+            PostClearTetherTick(r, f, kTickMs);
+        CHECK(r.postClearOn && r.postClearMs == capMs);
+        PostClearTetherTick(r, f, kTickMs);
+        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
+        CHECK(CountEvents(r, "post-clear-tether-end") == 1);
+        CHECK(std::any_of(r.runEvents.begin(), r.runEvents.end(), [](Run::EventNote const& e) {
+            return e.name == "post-clear-tether-end" && e.why.find("after 180 s") != std::string::npos;
+        }));
+    }
+    {
+        // A 60 s rest cap: the tether cap follows the setting to 120 s, never a fixed constant.
+        RunTuning lowRest = saved;
+        lowRest.postClearTetherYd = 12.0f;
+        lowRest.restCapMs = 60000;
+        SetTuning(lowRest);
         Facts f;
         Run r = PostClearArmedRun(plan, f);
         for (int i = 0; i < 120; ++i)
             PostClearTetherTick(r, f, kTickMs);
-        CHECK(r.postClearOn && r.postClearMs == kPostClearTetherCapMs);
+        CHECK(r.postClearOn && r.postClearMs == 120000);
         PostClearTetherTick(r, f, kTickMs);
-        CHECK(!r.postClearOn && !PostClearTetherFor(r).on);
-        CHECK(CountEvents(r, "post-clear-tether-end") == 1);
+        CHECK(!r.postClearOn);
     }
     SetTuning(saved);
 }
@@ -123141,6 +123220,7 @@ int main()
     TestRestSettleLeavesThePullManaHold();
     TestPullManaGateSpendsAndPauses();
     TestPullManaGateRestDoesNotHitTheStepCeiling();
+    TestThreeCappedRestsOnAPullRowAreNotStepIdle();
     TestPullManaGateRestHoldsAboveTheRestLines();
     TestRestRefusedInCombatIsRetriedSoon();
     TestRestRefusedInCombatRepeatsSpacedAndCapped();
@@ -123362,6 +123442,7 @@ int main()
     TestPatrolAndLeftSpawnsNeverHold();
     TestFoughtSurvivorKeepsThePauseWithItsSpawnNamed();
     TestIdleCeilingPauseNamesTheHold();
+    TestAStepHangingWithoutARestPausesAtTheSameCeiling();
     TestGroundUnitAboveTheBandIsUnchanged();
     TestAirborneFloorAskedOnlyAboveTheBand();
     TestPullStepWaitsForItsOwnPatrolAtTheFarEnd();
