@@ -10,7 +10,6 @@
 #include "playerbot/policy/class/PriestHealLinePolicy.h"
 
 #include <algorithm>
-#include <set>
 
 using namespace ai;
 
@@ -84,15 +83,6 @@ bool PrayerOfMendingFirstTrigger::IsActive()
     if (!TankCanTakePrayer())
         return false;
 
-    std::set<ObjectGuid> attacked;
-    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
-    {
-        Unit* const enemy = ai->GetUnit(guid);
-        Unit* const victim = enemy && enemy->IsAlive() ? enemy->GetVictim() : nullptr;
-        if (victim && victim->IsPlayer() && group->IsMember(victim->GetGUID()))
-            attacked.insert(victim->GetGUID());
-    }
-
     float lowest = 100.0f;
     for (Player* member : LiveGroupMembers(group))
     {
@@ -101,7 +91,7 @@ bool PrayerOfMendingFirstTrigger::IsActive()
             lowest = std::min(lowest, member->GetHealthPct());
     }
 
-    return PriestPrayerFirst(uint32(attacked.size()), PrayerIsOut(group), lowest);
+    return PriestPrayerFirst(PrayerIsOut(group), lowest, AI_VALUE2(uint8, "mana", "self target"));
 }
 
 bool PrayerOfHealingPartyTrigger::IsActive()

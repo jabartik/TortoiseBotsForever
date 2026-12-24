@@ -175,22 +175,29 @@ int main()
     std::cout << "  [PASS] cost constants pinned\n";
 
     std::cout << "All TortoiseBots warrior rage gate policy tests passed.\n";
-    // Protection's Thunder Clap on a pack: 3 or more in its radius, whatever the target's debuff; never in a battleground.
-    CHECK(ShouldThunderClapPack(3, false));
-    CHECK(ShouldThunderClapPack(12, false));
-    CHECK(!ShouldThunderClapPack(2, false)); // below it the "target lost the debuff" row is the only one
-    CHECK(!ShouldThunderClapPack(1, false));
-    CHECK(!ShouldThunderClapPack(3, true));
+    // Protection's Thunder Clap on a pack: 3 or more in its radius, whatever the target's debuff; five-man party only.
+    // Arguments: enemies in the radius, how many of them attack this tank, five-man party, a second tank in it.
+    CHECK(ShouldThunderClapPack(3, 3, true, false));
+    CHECK(ShouldThunderClapPack(12, 0, true, false));  // the only tank claps them back off the others
+    CHECK(!ShouldThunderClapPack(2, 2, true, false));  // below it the "target lost the debuff" row is the only one
+    CHECK(!ShouldThunderClapPack(1, 1, true, false));
+    CHECK(!ShouldThunderClapPack(12, 12, false, true)); // 40 members, 4 tanks: a raid is as before
+    CHECK(!ShouldThunderClapPack(3, 3, false, false));  // battleground, raid map or no party
+    CHECK(ShouldThunderClapPack(3, 2, true, true));    // two tanks: the one most of them attack
+    CHECK(!ShouldThunderClapPack(3, 1, true, true));
+    CHECK(!ShouldThunderClapPack(4, 2, true, true));   // split evenly: neither holds the pack
+    CHECK(!ShouldThunderClapPack(3, 0, true, true));
     std::cout << "  [PASS] thunder clap on a pack\n";
 
     // Protection's Shield Block above Sunder and Shield Slam: hit in melee and under 80 % health or two attackers on him.
-    CHECK(ShouldShieldBlockFirst(1, 79, false));
-    CHECK(ShouldShieldBlockFirst(2, 100, false));
-    CHECK(ShouldShieldBlockFirst(9, 100, false));
-    CHECK(!ShouldShieldBlockFirst(1, 80, false));  // healthy against one: threat first
-    CHECK(!ShouldShieldBlockFirst(1, 100, false));
-    CHECK(!ShouldShieldBlockFirst(0, 10, false));  // nothing hits him: a block would block nothing
-    CHECK(!ShouldShieldBlockFirst(2, 50, true));
+    // Arguments: attackers in melee, his health, five-man party.
+    CHECK(ShouldShieldBlockFirst(1, 79, true));
+    CHECK(ShouldShieldBlockFirst(2, 100, true));
+    CHECK(ShouldShieldBlockFirst(9, 100, true));
+    CHECK(!ShouldShieldBlockFirst(1, 80, true));  // healthy against one: threat first
+    CHECK(!ShouldShieldBlockFirst(1, 100, true));
+    CHECK(!ShouldShieldBlockFirst(0, 10, true));  // nothing hits him: a block would block nothing
+    CHECK(!ShouldShieldBlockFirst(2, 50, false)); // raid, battleground or no party: as before
     std::cout << "  [PASS] shield block before the threat builders\n";
 
     return 0;

@@ -221,11 +221,11 @@ elemental	condition	HasSpell("earth shock")	live	trainer level 4	ai/playerbot/st
 elemental	condition	HasSpell("flame shock")	live	trainer level 10	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:54
 elemental	condition	HasSpell("frost shock")	live	trainer level 20	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:54
 elemental	condition	HasSpell("mana tide totem")	dead	talent node the build does not take	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:99
-elemental	condition	HasSpell("strength of earth totem")	live	trainer level 10	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:195
-elemental	condition	HasSpell("stoneclaw totem")	live	trainer level 8	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:299
-elemental	condition	HasSpell("water shield")	live	talent node is in the build	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:335
-elemental	condition	HasSpell("stormstrike")	dead	talent node the build does not take	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:360
-elemental	condition	HasSpell("magma totem")	live	trainer level 26	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:368
+elemental	condition	HasSpell("strength of earth totem")	live	trainer level 10	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:206
+elemental	condition	HasSpell("stoneclaw totem")	live	trainer level 8	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:310
+elemental	condition	HasSpell("water shield")	live	talent node is in the build	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:346
+elemental	condition	HasSpell("stormstrike")	dead	talent node the build does not take	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:371
+elemental	condition	HasSpell("magma totem")	live	trainer level 26	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:379
 elemental	condition	HasSpell("totemic recall")	live	trainer level 20	ai/playerbot/strategy/shaman/ShamanTriggers.h:83
 elemental	condition	HasSpell("strength of earth totem")	live	trainer level 10	ai/playerbot/strategy/shaman/ShamanTriggers.h:344
 elemental	condition	HasSpell("windfury totem")	live	trainer level 32	ai/playerbot/strategy/shaman/ShamanTriggers.h:428
@@ -249,11 +249,11 @@ enhancement	condition	HasSpell("earth shock")	live	trainer level 4	ai/playerbot/
 enhancement	condition	HasSpell("flame shock")	live	trainer level 10	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:54
 enhancement	condition	HasSpell("frost shock")	live	trainer level 20	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:54
 enhancement	condition	HasSpell("mana tide totem")	dead	talent node the build does not take	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:99
-enhancement	condition	HasSpell("strength of earth totem")	live	trainer level 10	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:195
-enhancement	condition	HasSpell("stoneclaw totem")	live	trainer level 8	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:299
-enhancement	condition	HasSpell("water shield")	dead	talent node the build does not take	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:335
-enhancement	condition	HasSpell("stormstrike")	live	talent node is in the build	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:360
-enhancement	condition	HasSpell("magma totem")	live	trainer level 26	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:368
+enhancement	condition	HasSpell("strength of earth totem")	live	trainer level 10	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:206
+enhancement	condition	HasSpell("stoneclaw totem")	live	trainer level 8	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:310
+enhancement	condition	HasSpell("water shield")	dead	talent node the build does not take	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:346
+enhancement	condition	HasSpell("stormstrike")	live	talent node is in the build	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:371
+enhancement	condition	HasSpell("magma totem")	live	trainer level 26	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:379
 enhancement	condition	HasSpell("totemic recall")	live	trainer level 20	ai/playerbot/strategy/shaman/ShamanTriggers.h:83
 enhancement	condition	HasSpell("strength of earth totem")	live	trainer level 10	ai/playerbot/strategy/shaman/ShamanTriggers.h:344
 enhancement	condition	HasSpell("windfury totem")	live	trainer level 32	ai/playerbot/strategy/shaman/ShamanTriggers.h:428
@@ -277,11 +277,11 @@ restoration	condition	HasSpell("earth shock")	live	trainer level 4	ai/playerbot/
 restoration	condition	HasSpell("flame shock")	live	trainer level 10	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:54
 restoration	condition	HasSpell("frost shock")	live	trainer level 20	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:54
 restoration	condition	HasSpell("mana tide totem")	live	talent node is in the build	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:99
-restoration	condition	HasSpell("strength of earth totem")	live	trainer level 10	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:195
-restoration	condition	HasSpell("stoneclaw totem")	live	trainer level 8	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:299
-restoration	condition	HasSpell("water shield")	live	talent node is in the build	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:335
-restoration	condition	HasSpell("stormstrike")	dead	talent node the build does not take	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:360
-restoration	condition	HasSpell("magma totem")	live	trainer level 26	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:368
+restoration	condition	HasSpell("strength of earth totem")	live	trainer level 10	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:206
+restoration	condition	HasSpell("stoneclaw totem")	live	trainer level 8	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:310
+restoration	condition	HasSpell("water shield")	live	talent node is in the build	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:346
+restoration	condition	HasSpell("stormstrike")	dead	talent node the build does not take	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:371
+restoration	condition	HasSpell("magma totem")	live	trainer level 26	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:379
 restoration	condition	HasSpell("totemic recall")	live	trainer level 20	ai/playerbot/strategy/shaman/ShamanTriggers.h:83
 restoration	condition	HasSpell("strength of earth totem")	live	trainer level 10	ai/playerbot/strategy/shaman/ShamanTriggers.h:344
 restoration	condition	HasSpell("windfury totem")	live	trainer level 32	ai/playerbot/strategy/shaman/ShamanTriggers.h:428
@@ -305,11 +305,11 @@ tank	condition	HasSpell("earth shock")	live	trainer level 4	ai/playerbot/strateg
 tank	condition	HasSpell("flame shock")	live	trainer level 10	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:54
 tank	condition	HasSpell("frost shock")	live	trainer level 20	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:54
 tank	condition	HasSpell("mana tide totem")	dead	talent node the build does not take	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:99
-tank	condition	HasSpell("strength of earth totem")	live	trainer level 10	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:195
-tank	condition	HasSpell("stoneclaw totem")	live	trainer level 8	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:299
-tank	condition	HasSpell("water shield")	dead	talent node the build does not take	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:335
-tank	condition	HasSpell("stormstrike")	live	talent node is in the build	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:360
-tank	condition	HasSpell("magma totem")	live	trainer level 26	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:368
+tank	condition	HasSpell("strength of earth totem")	live	trainer level 10	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:206
+tank	condition	HasSpell("stoneclaw totem")	live	trainer level 8	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:310
+tank	condition	HasSpell("water shield")	dead	talent node the build does not take	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:346
+tank	condition	HasSpell("stormstrike")	live	talent node is in the build	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:371
+tank	condition	HasSpell("magma totem")	live	trainer level 26	ai/playerbot/strategy/shaman/ShamanTriggers.cpp:379
 tank	condition	HasSpell("totemic recall")	live	trainer level 20	ai/playerbot/strategy/shaman/ShamanTriggers.h:83
 tank	condition	HasSpell("strength of earth totem")	live	trainer level 10	ai/playerbot/strategy/shaman/ShamanTriggers.h:344
 tank	condition	HasSpell("windfury totem")	live	trainer level 32	ai/playerbot/strategy/shaman/ShamanTriggers.h:428

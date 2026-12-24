@@ -90,8 +90,8 @@ void HolyPriestStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "prayer of mending",
         NextAction::array(0, new NextAction("prayer of mending on tank", ACTION_LIGHT_HEAL + 1), NULL)));
 
-    // Before the direct heals while nobody is under 45 % (PriestPrayerFirst). Above Inner Focus, so the free crit is
-    // left for the heal after it; under the shield and the party's Prayer of Healing.
+    // Before the direct heals while no copy is out, nobody is under 45 % and mana is 40 % or more (PriestPrayerFirst).
+    // Above Inner Focus, so the free crit is left for the heal after it; under the shield and the party's Prayer of Healing.
     triggers.push_back(new TriggerNode(
         "prayer of mending first",
         NextAction::array(0, new NextAction("prayer of mending on tank", ACTION_MEDIUM_HEAL + 3.5f), NULL)));

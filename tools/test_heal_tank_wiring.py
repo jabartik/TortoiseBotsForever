@@ -69,8 +69,17 @@ class ThunderClapOnPackTest(unittest.TestCase):
     def test_trigger_counts_the_radius_and_asks_the_rule(self):
         body = block(source("warrior/WarriorTriggers.cpp"), "bool ThunderClapOnPackTrigger::IsActive()")
         for call in ('"attackers"', "WARRIOR_THUNDER_CLAP_RADIUS_YD", "ShouldThunderClapPack(",
-                     "InBattleground()", "SpellCanBeCastedTrigger::IsActive()"):
+                     "InFiveManParty(bot)", "HasOtherTank(", "GetVictim() == bot", "SpellCanBeCastedTrigger::IsActive()"):
             self.assertIn(call, body)
+
+    def test_the_pack_and_block_rules_are_for_a_five_man_party(self):
+        text = source("warrior/WarriorTriggers.cpp")
+        party = block(text, "bool InFiveManParty(Player* bot)")
+        for call in ("GetGroup()", "isRaidGroup()", "InBattleground()", "IsRaid()"):
+            self.assertIn(call, party)
+        tanks = block(text, "bool HasOtherTank(PlayerbotAI* ai, Player* bot)")
+        for call in ("LiveGroupMembers(", "member != bot", "IsTank(member)"):
+            self.assertIn(call, tanks)
 
     def test_action_skips_the_debuff_rule_but_not_the_guards(self):
         body = block(source("warrior/WarriorActions.h"), "class CastThunderClapOnPackAction")
@@ -102,7 +111,7 @@ class UrgentShieldBlockTest(unittest.TestCase):
         self.assertRegex(context, r'creators\["urgent shield block"\][^\n]*new UrgentShieldBlockTrigger\(ai\)')
         body = block(source("warrior/WarriorTriggers.cpp"), "bool UrgentShieldBlockTrigger::IsActive()")
         for call in ('"attackers"', "GetVictim() == bot", "IsWithinMeleeRange(", "ShouldShieldBlockFirst(",
-                     "InBattleground()", "BuffTrigger::IsActive()"):
+                     "InFiveManParty(bot)", "BuffTrigger::IsActive()"):
             self.assertIn(call, body)
 
 
@@ -126,8 +135,15 @@ class EarlyManaTideTest(unittest.TestCase):
     def test_trigger_reads_the_fight_and_the_subgroup_healers(self):
         body = block(source("shaman/ShamanTriggers.cpp"), "bool ManaTideEarlyTrigger::IsActive()")
         for call in ('HasSpell("mana tide totem")', "IsSpellReady(", "IsInCombat()", "InBattleground()", "IsRaid()",
-                     '"attackers"', "IsBossEntry(", "IsHeal(member)", "SameSubGroup(",
+                     '"attackers"', "IsInstanceBoss(", "IsHeal(member)", "SameSubGroup(",
                      "kManaTideReachYd", "ManaTideEarly("):
+            self.assertIn(call, body)
+
+    def test_the_players_totem_order_and_manual_mode_win(self):
+        body = block(source("shaman/ShamanTriggers.cpp"), "bool ManaTideEarlyTrigger::IsActive()")
+        for call in ("TotemAutoRowActive(ai, bot, bot->IsInCombat())", "NormalizeSavedTotemOrder(2,", "TotemOrderKey(2)",
+                     '"totem water cleansing"', '"totem water resistance"', '"totem water healing"',
+                     '"totem water mana"', '"totem water poison"'):
             self.assertIn(call, body)
 
 
@@ -145,8 +161,8 @@ class PrayerOfMendingFirstTest(unittest.TestCase):
         context = source("priest/PriestAiObjectContext.cpp")
         self.assertRegex(context, r'creators\["prayer of mending first"\][^\n]*new PrayerOfMendingFirstTrigger\(ai\)')
         body = block(source("priest/PriestTriggers.cpp"), "bool PrayerOfMendingFirstTrigger::IsActive()")
-        for call in ("isRaidGroup()", "InBattleground()", "IsRaid()", "TankCanTakePrayer()", '"attackers"',
-                     "IsMember(", "GetHealthPct()", "PriestPrayerFirst(", "PrayerIsOut("):
+        for call in ("isRaidGroup()", "InBattleground()", "IsRaid()", "TankCanTakePrayer()", "GetHealthPct()",
+                     '"mana", "self target"', "PriestPrayerFirst(PrayerIsOut("):
             self.assertIn(call, body)
 
     def test_the_plain_row_still_waits_for_the_copy_to_be_spent(self):
