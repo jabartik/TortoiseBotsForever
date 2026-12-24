@@ -15,21 +15,22 @@ dungeon: Maraudon (orange side)
 order: 9
 reference_order: 14
 level: 52
-proof: full run
-proof_date: 2026-12-14
-proof_note: "Rotgrip left alone"
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 869 of 869 steps, 139 of 139 pulls, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps; Rotgrip and the lake-floor hydras left alone"
 players_blurb: "The proven route, its seven legs, 139 pulls, six bosses, the sludge pull's known gap and the level-52 proof's limits."
 guide_blurb: "the seven legs, 139 pulls and six bosses, proven at level 52"
 ---
 
 # Maraudon Orange Guide
 
+**PROOF:** passed once, on 23 December 2026, at level 52 on core 0.1.44: all 869 steps, all 139 pulls and all six bosses,
+with no deaths, no wipes, no pauses and no help, in 174 minutes. Rotgrip and the two lake-floor Thessala Hydras were left alone.
+
 Maraudon orange is the orange-side wing of map 349. The `maraudon_orange` plan is proven end to end: a full
-self-driven run finished all 869 steps and all 139 pulls, killed Noxxion, Razorlash, Celebras the Cursed, Landslide,
-Tinkerer Gizlock and Princess Theradras, with 0 wipes, 0 pauses, 0 helps and 0 ASSERT, in 11205 seconds (about 3 hours
-7 minutes). The tank never died. The run is **CLEARED** (the plan finished end to end) but **not CLEAN**: it lost two
-members at the Creeping Sludge pull, step 286. Rotgrip and the two lake-floor Thessala Hydras are left alone, not
-killed.
+self-driven run on core 0.1.44 finished all 869 steps and all 139 pulls, killed Noxxion, Razorlash, Celebras the Cursed,
+Landslide, Tinkerer Gizlock and Princess Theradras, with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 174 minutes. The
+tank never died. Rotgrip and the two lake-floor Thessala Hydras are left alone, not killed.
 
 - **Recommended level:** 52 (the plan's own band is 42-52). The proof ran a level-52 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a protection warrior tank
@@ -57,8 +58,8 @@ The plan is seven legs, and the run plays them in order. Steps and pulls are the
 | 0 | `noxxion` | 60 | 26 | The orange-side entrance, the pool and vine packs, the Creeping Sludge pairs, the dryad-pair and Spewed Larva waits, the dry stand south of the pool and Noxxion. |
 | 1 | `razorlash` | 26 | 8 | The room before Razorlash cleared from its edge one pack at a time, the sisters wait, the north packs and Razorlash. |
 | 2 | `celebras_the_cursed` | 362 | 56 | The corridor, junction, ledge and south and north vine and slime caves with their patrol waits, the Creeping Sludge pull at step 286, the approach packs and Celebras the Cursed. |
-| 3 | `landslide` | 155 | 16 | The retrace of the cleared route and the packs along the way down to Landslide. |
-| 4 | `tinkerer_gizlock` | 186 | 20 | The packs through the cavern and along the lake shore (the two lake-floor Thessala Hydras are left alone), then Tinkerer Gizlock. |
+| 3 | `landslide` | 157 | 18 | The retrace of the cleared route and the packs along the way down to Landslide. |
+| 4 | `tinkerer_gizlock` | 184 | 18 | The packs through the cavern and along the lake shore (the two lake-floor Thessala Hydras are left alone), then Tinkerer Gizlock. |
 | 5 | `rotgrip` | 69 | 5 | Five packs and the walk to the dry upper floor on the way to Princess Theradras' chamber; Rotgrip and the lake-floor hydras are left alone, so the leg has no boss step. |
 | 6 | `princess_theradras` | 11 | 8 | The eight packs around the upper chamber and Princess Theradras. |
 

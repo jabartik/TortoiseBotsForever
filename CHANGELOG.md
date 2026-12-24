@@ -7,6 +7,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: a plan's `move_direct` and `move_hop_exact` rows may drop up to 14 yd down onto a floor within 1.5 yd of the row's z (up stays 8 yd, across 25 yd), so a plan hop such as Lower Blackrock Spire's 8.08 and 12.2 yd drops goes out; a person's `.tb cmd move ... direct` keeps 8 yd up or down
 - Dungeon runs: a steep direct drop (launch and landing floors more than 3 yd apart in height) judges a follower by floor height, not flat distance: one still on the launch floor is sent across again, one already on the landing floor counts as across at once, and a follower's own line is capped at the plan row's 14.5 yd fall
 - Dungeon runs: a member still on the launch side of a drop over 3 yd (or whose crossing was refused) walks first to the launch point (within 1 yd) and gets his own crossing; it pauses naming him and the reason if he cannot reach it in 15 s; a drop over 3 yd gathers the party within 2.5 yd of the launch first; landed followers really stay at the landing (the stay strategy and point, recorded as the run's hold) until the lead crosses the next drop, the next row starts its own launch walk, or the run pauses or stops
+- Player guides: every dungeon plan that passed a full run on ForeverCore 0.1.44 now shows its run's steps, pulls, bosses, deaths, wipes, pauses and helps (#1265)
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)
 - Your bots no longer accept duels from strangers: an own alt, a hired or claimed bot takes a duel only from its master, its owner, its group or a GameMaster, and says no to anybody else. Free server bots duel as before (#1265)
@@ -71,6 +72,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - New key `AiPlayerbot.InterruptKeepForListed` (default off): while an enemy with a listed dangerous cast is in the fight, one kick is kept for it (#1265)
 - Dungeon runs with a real player: when you die and nobody fights, your bots go back to your body to raise you; when they cannot, your chat says why and what to do (#1265)
 - Dungeon plans on ForeverCore 0.1.44: Blackrock Depths: better stands and pulls in four parts of the dungeon; proven by a full run (#1265)
+- Dungeon plans on ForeverCore 0.1.44: Blackrock Depths: after Fineous Darkvire the party opens the Shadowforge Lock and crosses the stone bridge to General Angerforge and Golem Lord Argelmach, instead of being moved over a locked gate; proven by a full run (#1265)
 - Dungeons: bots find their player's copy of the dungeon also when the party was formed inside it.
 - Mage bots no longer start Evocation while an enemy attacks them; they try a mana potion first (tortoisebots/TortoiseBots#1747)
 - Dungeon plans on ForeverCore 0.1.44: Zul'Farrak: steps 118 and 120-127 keep away from the pool's edge; proven by a full run (#1265)

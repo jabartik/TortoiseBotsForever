@@ -15,24 +15,25 @@ dungeon: Razorfen Downs
 order: 4
 reference_order: 16
 level: 40
-proof: full run
-proof_date: 2026-12-23
-proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 0 deaths"
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 489 of 489 steps, 59 of 59 pulls, all three bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The proven route, the three bosses and the level-40 proof's limits."
 guide_blurb: "the three legs, the 59 pulls and the three bosses, proven at level 40"
 ---
 
 # Razorfen Downs Guide
 
+**PROOF:** passed once, on 23 December 2026, at level 40 on core 0.1.44: all 489 steps, all 59 pulls and all three bosses,
+with no deaths, no wipes, no pauses and no help, in 77.6 minutes.
+
 Razorfen Downs is a five-man instance on map 129. The `razorfen_downs` plan is proven end to end: a full
-self-driven run of the 488-step plan finished all 488 steps, cleared 59 of 59 pulls and killed the three bosses, with 0 deaths, 0 wipes,
-0 pauses and 0 helps, in 4814 seconds (about 80 minutes).
+self-driven run of the 489-step plan on core 0.1.44 finished all 489 steps, cleared 59 of 59 pulls and killed the three
+bosses, with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 77.6 minutes.
 
 - **Recommended level:** 40 or higher. The proof ran a level-40 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `razorfen_downs` (3 legs, 489 steps, 59 pulls).
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 40): a full run of all 489 steps in 78 minutes, all three bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
