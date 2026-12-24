@@ -574,6 +574,14 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
     Player* bot = ObjectAccessor::FindPlayer(fight.botGuid);
     if (!bot)
     {
+        // The teleport to another map hides the bot from FindPlayer until its worldport is answered: not gone yet.
+        if (fight.phase == Phase::Travel)
+        {
+            Player* const away = ObjectAccessor::FindConnectedPlayer(fight.botGuid);
+            fight.travelMs += diff;
+            if (StillOnTheWay(away != nullptr, away && away->IsBeingTeleported(), fight.travelMs))
+                return;
+        }
         Finish(fight, Outcome::Gone, bench::Outcome::Gone);
         done = true;
         return;
