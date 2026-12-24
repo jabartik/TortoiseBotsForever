@@ -8138,6 +8138,8 @@ TB_RUN_FN void Pause(Run& r, const std::string& why)
     r.exactProved = static_cast<std::size_t>(-1); // ... so an exact point is proved again after a resume
     r.state = State::Paused;
     r.standFightBackFollowOn = false;
+    r.standReturnActive = false;
+    r.standReturnOrder.clear();
     // A paused run keeps its loot-ahead mark, but an in-flight loot order loses its task answer across the pause:
     // dropping it lets the resumed tick ask again (or give up) instead of waiting on a reply that can never come.
     if (r.lootAhead.ordered)
@@ -37608,9 +37610,19 @@ inline bool StandReturnFirst(Run& r, const Facts& f, const PlanStep& s, const Pl
     std::string& order)
 {
     if (!StandReturnOpen(r, f, s, st))
+    {
+        r.standReturnActive = false;
+        r.standReturnOrder.clear();
         return false;
+    }
     if (r.standReturnFirstMs % 3000 < dt)
+    {
         order = WithStayRange(TankWalkOrder(f, st.x, st.y, st.z), kExactStayRangeYd);
+        if (++r.standReturnSerial == 0)
+            ++r.standReturnSerial;
+        r.standReturnActive = true;
+        r.standReturnOrder = order;
+    }
     r.standReturnFirstMs += dt;
     r.standPullShotGuid = 0;
     r.note = "back to the stand before judging the shot";
@@ -37952,8 +37964,13 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
                 }
                 // An arrived state short of the stand's side (or no walk to send): hand back to the gate below.
             }
-    r.standReturnActive = false;
-    r.standReturnOrder.clear();
+    // The StandReturnFirst token (a no-walk row's way back before judging the shot) is kept through quiet ticks: it is
+    // revoked when its way back is no longer owed (StandReturnFirst, or the branch below) or by a pause.
+    if (!(r.standReturnActive && r.standReturnFirstMs != 0))
+    {
+        r.standReturnActive = false;
+        r.standReturnOrder.clear();
+    }
     // (An active straggler try is served first, below: the ceiling a long lap wait raised to must not cut it off.)
     if ((r.standPullNoWalkAsked || r.standPullMs >= StandPullCapMs(r)) && !r.stragglerGuid)
     {
@@ -38213,10 +38230,19 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
     for (const UnitFact& u : f.patrollers)
         if (PatrollerToWaitFor(r, f, u) && !PatrolShotGateWaits(r, u))
             judge(u);
-    if (backFor && (!pick || !inShotOf(*pick)) && StandReturnFirst(r, f, s, *st, dt, order))
+    bool const backFirst = backFor && (!pick || !inShotOf(*pick));
+    if (backFirst)
     {
-        held = true;
-        return nullptr;
+        if (StandReturnFirst(r, f, s, *st, dt, order))
+        {
+            held = true;
+            return nullptr;
+        }
+    }
+    else if (r.standReturnFirstMs != 0)
+    {
+        r.standReturnActive = false;
+        r.standReturnOrder.clear();
     }
     if (!staticList.empty())
     {

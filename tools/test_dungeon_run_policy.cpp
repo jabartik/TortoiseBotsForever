@@ -114893,6 +114893,33 @@ static void TestBodyPullTankOnlyStandReturnKeepsItsToken()
     CHECK(!StandReturnMoveLive(r, token) && !IsStandReturnOrder(r, returnOrder));
 }
 
+// The walk back to the firing stand before the shot (StandReturnFirst) carries the stand-return token: it stays live
+// over quiet ticks (no order sent) and is revoked on a pause, so an accepted walk does not go on.
+static void TestStandReturnFirstKeepsItsToken()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk);
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    f.leadX = kDmnTX + 6.0f; // off the firing stand, still inside the step-off bound
+    f.members[0].x = f.leadX;
+    f.units[0].distLead = 40.0f; // out of the shot: judged from the stand, so the tank walks back first
+    f.units[0].losLead = false;
+    f.units[0].patrols = false;
+    f.standPatrols.clear();
+    std::string const back = Tick(r, f);
+    CHECK(back.compare(0, 5, "move ") == 0 || back.compare(0, 5, "walk ") == 0);
+    CHECK(Has(r.note, "back to the stand before judging the shot"));
+    std::uint32_t const token = StandReturnMoveToken(r);
+    CHECK(token != 0 && StandReturnMoveLive(r, token) && IsStandReturnOrder(r, back));
+    // A quiet tick sends no new order and keeps the token live.
+    CHECK(Tick(r, f).empty());
+    CHECK(StandReturnMoveToken(r) == token && StandReturnMoveLive(r, token) && IsStandReturnOrder(r, back));
+    // The run pauses: the accepted walk is revoked.
+    Pause(r, "test pause");
+    CHECK(!StandReturnMoveLive(r, token) && !IsStandReturnOrder(r, back));
+    CHECK(StandReturnMoveToken(r) == 0);
+}
+
 // The wipe recovery's walk-back pull of a body row keeps the plain gather: the stragglers are
 // gathered at the tank, never walked to the interrupted pull's fight point.
 static void TestBodyPullGateOverridesSkipWalkBackPulls()
@@ -124994,6 +125021,7 @@ int main()
     TestBodyPullRefusalTracksOnlyTankWalk();
     TestBodyPullIsOffInPlayerLedRun();
     TestBodyPullTankOnlyStandReturnKeepsItsToken();
+    TestStandReturnFirstKeepsItsToken();
     TestBodyPullGateOverridesSkipWalkBackPulls();
     TestBodyPullRecallRecoveryStaysTankOnly();
     TestBodyPullRefusedTankWalkPauses();
