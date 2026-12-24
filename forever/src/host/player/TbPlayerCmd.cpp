@@ -941,10 +941,11 @@ void StampSummon(Caller const& caller, std::uint64_t guid, std::uint64_t nowMs)
     SummonStamps()[{ SummonStampCaller(caller), guid }] = nowMs;
 }
 
-// A lone-fight ask: the minute's stamp and the bot, so a tick can end it as soon as the bot leaves combat between asks.
+// A lone-fight ask: the minute's stamp, the last ask, and the bot, so a tick can end it as soon as the bot leaves combat.
 struct LoneAsk
 {
     std::uint64_t sinceMs = 0;
+    std::uint64_t lastAskMs = 0;
     ObjectGuid botGuid;
 };
 
@@ -1189,7 +1190,7 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         std::pair<std::uint64_t, std::uint64_t> const key{ SummonStampCaller(caller), bot->GetGUID().GetCounter() };
         LoneAsk& ask = LoneAsks()[key];
         ask.botGuid = bot->GetGUID();
-        LoneFightVerdict const lone = DecideLoneFight(LoneFightOf(player, bot, right.ownRights), nowMs, ask.sinceMs, wait);
+        LoneFightVerdict const lone = DecideLoneFight(LoneFightOf(player, bot, right.ownRights), nowMs, ask.sinceMs, ask.lastAskMs, wait);
         if (lone == LoneFightVerdict::Wait)
         {
             Refuse(player, "summon", "in-combat", bot->GetName() + " is fighting alone, away from you. If its fight does not end, "
@@ -2516,7 +2517,7 @@ bool CallerOwnsBotForChat(Player const& sender, Player const& bot)
     return ChatOwnerAllowed(false, scope.bnet, botOwnerBnet);
 }
 
-// Ends a lone-fight minute when the bot left combat between two asks (or is gone, dead, or no ask came within the minute's memory).
+// Ends a lone-fight minute when the bot left combat between two asks (or is gone, dead, or no ask came for 3 minutes).
 void UpdateSummonAsks()
 {
     auto& asks = LoneAsks();
@@ -2528,7 +2529,8 @@ void UpdateSummonAsks()
     {
         Player* bot = ObjectAccessor::FindPlayer(it->second.botGuid);
         bool const ended = !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->IsInCombat() ||
-            it->second.sinceMs == 0 || (nowMs > it->second.sinceMs && nowMs - it->second.sinceMs > kLoneFightForgetMs);
+            it->second.sinceMs == 0 || !it->second.lastAskMs ||
+            (nowMs > it->second.lastAskMs && nowMs - it->second.lastAskMs > kLoneFightForgetMs);
         if (ended)
             it = asks.erase(it);
         else

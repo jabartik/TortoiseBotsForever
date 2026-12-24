@@ -290,7 +290,7 @@ inline bool MayLoginOwned(std::uint32_t callerAccount, std::uint32_t characterAc
 // combat or 3 minutes pass without an ask. Never in an instance (a dungeon or raid): no skipped part or locked door.
 constexpr float kLoneFightFarYd = 60.0f;
 constexpr std::uint64_t kLoneFightWaitMs = 60000;
-constexpr std::uint64_t kLoneFightForgetMs = 300000;
+constexpr std::uint64_t kLoneFightForgetMs = 180000;
 
 struct LoneFight
 {
@@ -305,23 +305,27 @@ struct LoneFight
 
 enum class LoneFightVerdict : std::uint8_t { No, Wait, Come };
 
-// `sinceMs` is the caller's stamp for this bot, 0 = none.
-inline LoneFightVerdict DecideLoneFight(LoneFight const& f, std::uint64_t nowMs, std::uint64_t& sinceMs, std::uint32_t& leftS)
+// `sinceMs` is the caller's first-ask stamp for this bot, 0 = none; `lastAskMs` is its last ask.
+inline LoneFightVerdict DecideLoneFight(LoneFight const& f, std::uint64_t nowMs, std::uint64_t& sinceMs,
+    std::uint64_t& lastAskMs, std::uint32_t& leftS)
 {
     leftS = 0;
     if (!f.botInCombat)
     {
         sinceMs = 0;   // the bot left combat: this fight's minute ends
+        lastAskMs = 0;
         return LoneFightVerdict::No;
     }
-    if (!sinceMs || nowMs - sinceMs > kLoneFightForgetMs)
+    if (!sinceMs || !lastAskMs || (nowMs > lastAskMs && nowMs - lastAskMs > kLoneFightForgetMs))
         sinceMs = nowMs;   // the first ask of this fight, or after 3 minutes without one
+    lastAskMs = nowMs;
     if (!f.ownRights || f.callerInCombat || f.otherInCombat || !f.farOff || f.bossOrPlayer || f.inInstance)
         return LoneFightVerdict::No;
     std::uint64_t const waited = nowMs - sinceMs;
     if (waited >= kLoneFightWaitMs)
     {
         sinceMs = 0;   // used up: the next lone fight waits its own minute
+        lastAskMs = 0;
         return LoneFightVerdict::Come;
     }
     leftS = static_cast<std::uint32_t>((kLoneFightWaitMs - waited + 999) / 1000);

@@ -32,12 +32,12 @@ class LoneFightSummonWiringTest(unittest.TestCase):
         self.assertNotIn("asked[key] = 0;", summon)
         self.assertIn("LoneAsk& ask = LoneAsks()[key];", summon)
         self.assertIn("ask.botGuid = bot->GetGUID();", summon)
-        self.assertIn("DecideLoneFight(LoneFightOf(player, bot, right.ownRights), nowMs, ask.sinceMs, wait)", summon)
+        self.assertIn("DecideLoneFight(LoneFightOf(player, bot, right.ownRights), nowMs, ask.sinceMs, ask.lastAskMs, wait)", summon)
 
     def test_leaving_combat_ends_the_minute_between_asks(self):
         body = CMD[CMD.index("void UpdateSummonAsks()"):]
         body = body[:body.index("\n}\n")]
-        for needle in ("LoneAsks()", "ObjectAccessor::FindPlayer(", "bot->IsInCombat()", "asks.erase", "kLoneFightForgetMs"):
+        for needle in ("LoneAsks()", "ObjectAccessor::FindPlayer(", "bot->IsInCombat()", "asks.erase", "kLoneFightForgetMs", "lastAskMs"):
             self.assertIn(needle, body)
         scripts = (ROOT / "forever/src/TbScripts.cpp").read_text()
         self.assertIn("TortoiseBots::player::UpdateSummonAsks();", scripts)
