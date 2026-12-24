@@ -1,5 +1,6 @@
 // See TbOwnedReturn.h.
 #include "host/TbCoreGlue.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbOwnedReturn.h"
 #include "host/TbOwnedReturnPure.h"
 
@@ -9,7 +10,6 @@
 #include "host/player/TbPlayerCmd.h"
 
 #include "CharacterCache.h"
-#include "Config.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "ObjectAccessor.h"
@@ -40,7 +40,7 @@ std::map<ObjectGuid, Memory> g_memories;      // by the player's character
 
 uint32 Minutes()
 {
-    return uint32(std::clamp<int32>(sConfigMgr->GetIntDefault("TortoiseBots.Player.ReturnBotsMinutes", 0), 0, 1440));
+    return uint32(tbhost::livekeys::Get().returnBotsMinutes);
 }
 
 bool Due(Memory const& memory)
