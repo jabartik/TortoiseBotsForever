@@ -38004,13 +38004,9 @@ LOCKED_DOOR_NEED_ROWS_1224 = (
      'The Bastion Door 175967: leg 0 seq 162 crosses it'),
     ('stratholme_live', 2, 7146, 2, 175, 176194, 'The Scarlet Key', 'Scarlet Monastery Library chest (Arcanist Doan)',
      'Hall of the High Command 176194: leg 2 seq 14 crosses it'),
-    ('stratholme_undead', 0, 12382, 2, 300, 175352, 'Key to the City', 'Stratholme: Magistrate Barthilas (100 %)',
-     "King's Square Gate 175352: leg 0 seq 55 crosses it"),
-    ('stratholme_undead', 1, 12382, 2, 300, 175357, 'Key to the City', 'Stratholme: Magistrate Barthilas (100 %)',
-     'Gauntlet Gate 175357: leg 1 seq 82 crosses it'),
 )
 LOCKED_DOOR_MAP_1224 = {'dire_maul_north': 429, 'dire_maul_west': 429, 'scarlet_armory': 189, 'scarlet_cathedral': 189,
-                        'stratholme_live': 329, 'stratholme_undead': 329}
+                        'stratholme_live': 329}
 
 
 def test_locked_door_need_rows_1224():
@@ -38075,7 +38071,7 @@ def test_locked_door_need_rows_1224():
         if near > 30.0:
             problems.append(f"{plan} leg {r['leg']}: door {r['object']} is {near:.1f} yd from every step of the leg")
 
-    # Apply the migration in SQLite: guard 1, ten rows, a second run changes nothing, a changed step row inserts nothing.
+    # Apply the migration in SQLite: guard 1, eight rows, a second run changes nothing, a changed step row inserts nothing.
     def replay(seed_mutate=None, seed_rows=()):
         with sqlite3.connect(':memory:') as db:
             db.executescript('CREATE TABLE ai_dungeon_step (plan TEXT, leg INTEGER, seq INTEGER, kind TEXT, x REAL, y REAL, z REAL);'

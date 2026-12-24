@@ -4,9 +4,9 @@
 -- where a player gets it. Every plan had no such row after its migration, so the bots walked through every locked
 -- door and a real player without the key was left behind. This file adds one Door row per locked door on the first
 -- leg whose route crosses it (one row per leg and key: the table's key is (plan, leg, item), and the run reads one
--- door per leg). Not for blackrock_depths or scholomance: those plans are being changed by others.
+-- door per leg). Not for blackrock_depths, scholomance or stratholme_undead: those plans are being changed by others.
 --
--- The guards check the exact door-crossing step rows and plan step counts of the six plans; any other layout, or a
+-- The guards check the exact door-crossing step rows and plan step counts of the five plans; any other layout, or a
 -- second run, changes nothing. Only ai_dungeon_leg_need rows are inserted; no step, unit, leg or plan row changes.
 START TRANSACTION;
 SET @g_locked_doors := (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'dire_maul_north' AND `leg` = 2 AND `seq` = 0 AND `kind` = 'move' AND ABS(`x` - (384.28)) < 0.05 AND ABS(`y` - (391.12)) < 0.05 AND ABS(`z` - (-0.97)) < 0.05);
@@ -23,10 +23,7 @@ SET @g_locked_doors := @g_locked_doors = 1
   AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'stratholme_live' AND `leg` = 0 AND `seq` = 160 AND `kind` = 'move' AND ABS(`x` - (3641)) < 0.05 AND ABS(`y` - (-3144)) < 0.05 AND ABS(`z` - (136.211)) < 0.05) = 1
   AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'stratholme_live' AND `leg` = 0 AND `seq` = 162 AND `kind` = 'move' AND ABS(`x` - (3651.671)) < 0.05 AND ABS(`y` - (-3116.822)) < 0.05 AND ABS(`z` - (134.94)) < 0.05) = 1
   AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'stratholme_live') = 254
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'stratholme_live' AND `leg` = 2 AND `seq` = 14 AND `kind` = 'move' AND ABS(`x` - (3544.267)) < 0.05 AND ABS(`y` - (-3068.266)) < 0.05 AND ABS(`z` - (135.74)) < 0.05) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'stratholme_undead' AND `leg` = 0 AND `seq` = 55 AND `kind` = 'move' AND ABS(`x` - (3570)) < 0.05 AND ABS(`y` - (-3446)) < 0.05 AND ABS(`z` - (137.14)) < 0.05) = 1
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'stratholme_undead') = 361
-  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'stratholme_undead' AND `leg` = 1 AND `seq` = 82 AND `kind` = 'move' AND ABS(`x` - (3726.945)) < 0.05 AND ABS(`y` - (-3598.121)) < 0.05 AND ABS(`z` - (142.674)) < 0.05) = 1;
+  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'stratholme_live' AND `leg` = 2 AND `seq` = 14 AND `kind` = 'move' AND ABS(`x` - (3544.267)) < 0.05 AND ABS(`y` - (-3068.266)) < 0.05 AND ABS(`z` - (135.74)) < 0.05) = 1;
 SELECT @g_locked_doors AS guard_expect_1;
 INSERT INTO `ai_dungeon_leg_need` (`plan`, `leg`, `item`, `mode`, `pick`, `object`, `name`, `how`, `comment`)
   SELECT 'dire_maul_north', 2, 18266, 2, 0, 177219, 'Gordok Courtyard Door Key', 'Dire Maul: Fengus''s Chest (100 %)', 'Courtyard Door 177219: leg 2 seq 0 crosses it' FROM DUAL
@@ -52,10 +49,4 @@ INSERT INTO `ai_dungeon_leg_need` (`plan`, `leg`, `item`, `mode`, `pick`, `objec
 INSERT INTO `ai_dungeon_leg_need` (`plan`, `leg`, `item`, `mode`, `pick`, `object`, `name`, `how`, `comment`)
   SELECT 'stratholme_live', 2, 7146, 2, 175, 176194, 'The Scarlet Key', 'Scarlet Monastery Library chest (Arcanist Doan)', 'Hall of the High Command 176194: leg 2 seq 14 crosses it' FROM DUAL
   WHERE @g_locked_doors = 1 AND NOT EXISTS (SELECT 1 FROM `ai_dungeon_leg_need` WHERE `plan` = 'stratholme_live' AND `leg` = 2 AND `item` = 7146);
-INSERT INTO `ai_dungeon_leg_need` (`plan`, `leg`, `item`, `mode`, `pick`, `object`, `name`, `how`, `comment`)
-  SELECT 'stratholme_undead', 0, 12382, 2, 300, 175352, 'Key to the City', 'Stratholme: Magistrate Barthilas (100 %)', 'King''s Square Gate 175352: leg 0 seq 55 crosses it' FROM DUAL
-  WHERE @g_locked_doors = 1 AND NOT EXISTS (SELECT 1 FROM `ai_dungeon_leg_need` WHERE `plan` = 'stratholme_undead' AND `leg` = 0 AND `item` = 12382);
-INSERT INTO `ai_dungeon_leg_need` (`plan`, `leg`, `item`, `mode`, `pick`, `object`, `name`, `how`, `comment`)
-  SELECT 'stratholme_undead', 1, 12382, 2, 300, 175357, 'Key to the City', 'Stratholme: Magistrate Barthilas (100 %)', 'Gauntlet Gate 175357: leg 1 seq 82 crosses it' FROM DUAL
-  WHERE @g_locked_doors = 1 AND NOT EXISTS (SELECT 1 FROM `ai_dungeon_leg_need` WHERE `plan` = 'stratholme_undead' AND `leg` = 1 AND `item` = 12382);
 COMMIT;
