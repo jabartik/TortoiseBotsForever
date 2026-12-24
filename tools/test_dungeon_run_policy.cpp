@@ -83230,6 +83230,28 @@ static void TestTotemFocusYieldsToTheRetreat()
     CHECK(Tick(q, g) == "focus 501");
 }
 
+// The third death is the priest as a Spirit of Redemption (alive to Facts::dead): the retreat that began at two dead ends at
+// that blow, as it does at her body.
+static void TestRetreatEndsAtTheThirdDeathAsASpirit()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0), PullStep(40, {15112})};
+    Facts f = Party(20);
+    f.anyInCombat = true;
+    f.retreatAt2Dead = true;
+    f.dead = 2;
+    f.alive = 3;
+    f.members = {Mem("Healer", 4)};
+    f.members[0].spirit = true;
+    Run r = Start(&plan, 1);
+    r.fighting = true;
+    r.anchorKnown = true;
+    r.retreatOn = true;
+    r.retreatOrders = 1;
+    (void)Tick(r, f);
+    CHECK(!r.retreatOn && r.retreatDone);
+}
+
 // ---- AiPlayerbot.DungeonRunLosPull (#957): the line-of-sight pull for ranged packs ----
 
 // A pull step's fight with a ranged unit (guid 77) standing back at `shooterX`, hitting a party bot; the lead bot at the origin,
@@ -124632,6 +124654,7 @@ int main()
     TestTotemFocusLeavesTheSkullOnTheBoss();
     TestTotemFocusMayInterrupt();
     TestTotemFocusYieldsToTheRetreat();
+    TestRetreatEndsAtTheThirdDeathAsASpirit();
     TestLosPullPicksTheNearestHiddenPoint();
     TestLosPullHoldEndsWhenTheShooterComesIn();
     TestLosPullYieldsToATankInTrouble();
