@@ -8590,6 +8590,24 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                     std::vector<AoePoint> const way = wayTo(route);
                     if (wakesPack(way) || !AoeFirstClearOnWay(way, clearThere, stop))
                         return false;
+                    // The stop lies on a straight piece of the way, under the floor where that crosses a ramp's top.
+                    auto stopFloor = [&](float probeZ, float& z)
+                    {
+                        z = GetHeightCompat(bot->GetMap(), stop.x, stop.y, probeZ);
+                        return z > INVALID_HEIGHT;
+                    };
+                    // Only water the bot swims in keeps the stop's height: ankle-deep water on a ramp still takes its floor.
+                    auto stopSwims = [&]
+                    {
+                        Map* const map = bot->GetMap();
+                        if (!map)
+                            return false;
+                        LiquidData liquid{};
+                        ZLiquidStatus const status = map->GetLiquidStatus(bot->GetPhaseShift(), stop.x, stop.y, stop.z + 2.0f, {}, &liquid);
+                        return ai::FightTetherSwimEnd(status != LIQUID_MAP_NO_WATER, stop.z, liquid.level, liquid.depth_level);
+                    };
+                    if (!ai::FightTetherFloorNear(stop.z, ai::kWalkFloorLineBandYd, stopSwims(), stopFloor, stop.z))
+                        return false;
                     WorldPosition const part(bot->GetMapId(), stop.x, stop.y, stop.z);
                     return guardedMove(stop.x, stop.y, stop.z, botPos.getPathTo(part, bot));
                 });

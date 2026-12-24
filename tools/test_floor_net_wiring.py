@@ -10,6 +10,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 REACH = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
+MOVE = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
 THROWN = (ROOT / "forever/src/host/TbThrown.cpp").read_text()
 CONF = (ROOT / "forever/conf/tortoisebots.conf.dist").read_text()
 POLICY = (ROOT / "runtime/DungeonRunPolicy.h").read_text()
@@ -59,6 +60,24 @@ class FloorNetWiring(unittest.TestCase):
         self.assertIn("return ai::StandPullLeashNoFloor(leash, r);", body(REACH, "static ai::StandPullReach StandPullReachOnFloor("))
         intercept = POLICY[POLICY.index("inline bool StandHoldTargetPoint("):POLICY.index("inline void StandTankHoldTick(")]
         self.assertLess(intercept.index("ai::WalkEndFloor("), intercept.index("r.standHoldInterceptOn = true;"))
+
+    def test_leash_walk_ends_take_their_own_floor(self):
+        # the fallback landing's point takes its own floor before its sight check; only swim-depth water keeps a height
+        fallback = body(REACH, "bool ai::StandLeashFallbackLandingAllowed(")
+        self.assertLess(fallback.index("StandPullWalkFloored(bot, leash.z,"),
+                        fallback.index("rf.pointSees = StandPullPointSees(bot, unit, px, py, pz)"))
+        floored = body(REACH, "static bool StandPullWalkFloored(")
+        self.assertIn("ai::WalkEndFloor(wz, standZ, ownZ, WalkEndSwims(bot, wx, wy, wz), floorAt, wz)", floored)
+        self.assertNotIn("IsInWater()", REACH[:REACH.index("static ai::StandPullReach StandPullReachOnFloor(")])
+
+    def test_cloud_step_stop_on_the_way_takes_its_own_floor(self):
+        member = MOVE[MOVE.index("auto toMember = [&]()"):MOVE.index("auto noMargin = [&]()")]
+        floor = member.index("ai::FightTetherFloorNear(stop.z, ai::kWalkFloorLineBandYd,")
+        self.assertGreater(floor, member.index("AoeFirstClearOnWay(way, clearThere, stop)"))
+        self.assertLess(floor, member.index("guardedMove(stop.x, stop.y, stop.z,"))
+        # only water the bot swims in keeps the stop's height, never a plain in-water read
+        self.assertIn("ai::FightTetherSwimEnd(status != LIQUID_MAP_NO_WATER, stop.z, liquid.level, liquid.depth_level)", member)
+        self.assertNotIn("IsInWater()", member)
 
     def test_hold_row_takes_its_own_floor(self):
         built = POLICY[POLICY.index("inline std::vector<HoldStand> HoldStands("):POLICY.index("inline void HoldStandsOnFloor(")]

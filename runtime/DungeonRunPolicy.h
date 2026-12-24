@@ -23117,7 +23117,7 @@ inline bool StandHoldTargetPoint(Run& r, const Facts& f, const PlanStep& st, flo
     if (!ai::StandHoldInterceptPoint(base.x, base.y, base.z, ringed, ix, iy, iz))
         return false;
     // The point's height is between the stand's and the pack's: its own floor, or the walk ends under a ramp. None near: no
-    // meeting point, the tank holds the stand.
+    // meeting point, the tank holds the stand. Only deep water (water the bot swims in) keeps the point's height.
     if (f.pointFloorZ)
     {
         auto floorAt = [&](float probeZ, float& h)
@@ -23125,7 +23125,14 @@ inline bool StandHoldTargetPoint(Run& r, const Facts& f, const PlanStep& st, flo
             h = f.pointFloorZ(ix, iy, probeZ);
             return !std::isnan(h);
         };
-        if (!ai::WalkEndFloor(iz, base.z, f.leadZ, false, floorAt, iz))
+        bool wet = false;
+        if (f.pointLiquidSurfaceZ)
+        {
+            float const surface = f.pointLiquidSurfaceZ(ix, iy, iz);
+            float const bed = f.pointFloorZ(ix, iy, iz);
+            wet = surface == surface && bed == bed && ai::FightTetherSwimEnd(true, iz, surface, bed);
+        }
+        if (!ai::WalkEndFloor(iz, base.z, f.leadZ, wet, floorAt, iz))
             return false;
     }
     r.standHoldInterceptOn = true;
