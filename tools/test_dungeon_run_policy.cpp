@@ -81282,9 +81282,10 @@ static void TestAbsoluteFightCap()
     CHECK(split.state == State::Running && split.fightStepMs == 300000);
     Facts out = Party(0);
     out.anyInCombat = false;
+    out.packClearRepulls = 3;
     out.stepFightUnits = {Held(mob, 4300, 70)}; // the row's fight record still holds the living pack
     Tick(split, out); // the split: no combat this tick
-    CHECK(split.fightStepMs == 300000);
+    CHECK(split.state == State::Running && split.fightStepMs == 300000);
     for (std::uint32_t t = 0; t < 302 && split.state == State::Running; ++t)
         Tick(split, FightFacts({HpUnit(mob, 4300, falling(300 + t), 10000),
             HpUnit(0xF130001836000002ull, 4301, falling(300 + t), 10000)})); // and a new unit
