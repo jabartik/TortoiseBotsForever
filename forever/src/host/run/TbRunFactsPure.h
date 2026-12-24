@@ -1011,7 +1011,7 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         if (bossEntry && f.bossHpPct < 0 && c.healthPct >= 0.0f)
             f.bossHpPct = static_cast<int>(c.healthPct);
         // Before the radius filter below: a boss a script summoned beside the row's radius lives all the same.
-        f.bossReadAlive = f.bossReadAlive || bossEntry;
+        f.bossReadAlive = f.bossReadAlive || (bossEntry && c.hostile && c.attackable);
         PullReadIn read;
         bool residue = false;
         if (pullStep)

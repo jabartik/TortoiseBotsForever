@@ -16,7 +16,7 @@ class BossReplayDownWiringTest(unittest.TestCase):
     def test_both_boss_down_ends_remember_the_row(self):
         policy = text("runtime/DungeonRunPolicy.h")
         self.assertEqual(policy.count("r.bossStepsDown.insert(r.step);"), 2)
-        self.assertIn("return f.bossOwnDead || r.bossStepsDown.count(r.step) || f.bossDeadNearSpot ||", policy)
+        self.assertIn("(!f.bossEncounterKnown && r.bossStepsDown.count(r.step));", policy)
 
 if __name__ == "__main__":
     unittest.main()

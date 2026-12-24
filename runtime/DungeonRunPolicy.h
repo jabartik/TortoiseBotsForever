@@ -3173,7 +3173,9 @@ struct Facts
     // within kSeeYd of the lead bot; bossAlive: he stands in the step's units.
     bool bossDeadNearSpot = false;
     bool bossDeadNearLead = false;
-    bool bossReadAlive = false; // a boss step: a living one of its entry was read, inside the row's radius or not
+    bool bossReadAlive = false; // a boss step: a living (hostile, attackable) one of its entry was read, inside the radius or not
+    bool bossEncounterKnown = false; // ... the instance holds his encounter's state (BossRecordOf, or the script's own id)
+    bool bossEncounterDone = false;  // ... and it reads done
     // ... and that corpse's guid and place (the nearest to the step's point when
     // there are several; 0: none seen), so a later `loot` step finds it where it
     // lies, not where the plan says he spawns (Revelosh dies 50-60 yd from his spot).
@@ -38484,22 +38486,35 @@ inline const UnitFact* PatrolStandPullGate(Run& r, const Facts& f, const PlanSte
 }
 
 // A living one of the row's entry read on this tick: by the creature scan (as far as it reaches, not only the row's radius) or in
-// the party's own fight.
+// the party's own fight. Living is hostile and attackable: one friendly after his defeat (Majordomo) is none.
 inline bool BossReadLiving(const PlanStep& s, const Facts& f)
 {
     return f.bossReadAlive || std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(),
-        [&s](UnitFact const& u) { return IsStepBoss(s, u); });
+        [&s](UnitFact const& u) { return u.hostile && u.attackable && IsStepBoss(s, u); });
 }
 
-// Whether the current boss row's boss is down, the one rule for every place that says so: the instance reads him done (or his own
-// spawn dead), the run took this row's kill before, or his corpse is read (near the step's spot, or near the lead bot once he was
-// seen alive) AND this tick reads no living one of his entry. Absence alone proves nothing. No body and no sighting is kept
-// between ticks, so one summoned AGAIN after his kill and out of sight for a moment is taken as down (no plan of ours has one).
+// Whether a body (a corpse, his own spawn dead, an instance search) may say the current boss is down: never while a living one of
+// his entry is read, and for a boss whose encounter the instance knows only on the pass of the row that fought him (a kill in a
+// failed encounter is none: replay, resume, replan, an earlier row and the status ask for Done).
+inline bool BossBodyCounts(const Run& r, const Facts& f, const PlanStep& s)
+{
+    bool const ownFight = r.pulls > 0 || (r.bossSeenAlive && !r.bossFoughtEarly.count(s.entry));
+    return (!f.bossEncounterKnown || ownFight) && !BossReadLiving(s, f);
+}
+
+// Whether the current boss row's boss is down, the one rule for every place that says so. The instance's Done is enough. Else a
+// body (BossBodyCounts): his corpse (near the step's spot, or near the lead bot once he was seen alive), his own spawn dead, or,
+// for a boss the instance does not know, the run's kill on this row. Nothing seen is kept between ticks, so such a one summoned
+// AGAIN after his kill and out of sight for a moment is taken as down (no plan of ours has one). Absence alone proves nothing.
 inline bool BossDownEvidence(const Run& r, const Facts& f)
 {
-    if (const PlanStep* const s = Current(r); s && BossReadLiving(*s, f))
+    if (f.bossEncounterDone)
+        return true;
+    const PlanStep* const s = Current(r);
+    if (!s || !BossBodyCounts(r, f, *s))
         return false;
-    return f.bossOwnDead || r.bossStepsDown.count(r.step) || f.bossDeadNearSpot || (r.bossSeenAlive && f.bossDeadNearLead);
+    return f.bossOwnDead || f.bossDeadNearSpot || (r.bossSeenAlive && f.bossDeadNearLead) ||
+        (!f.bossEncounterKnown && r.bossStepsDown.count(r.step));
 }
 
 // The index of the row the next facts are read for (FactStep: a walk back replays an earlier one); -1: none.
@@ -38520,7 +38535,7 @@ TB_RUN_FN BossReading ReadingOfCurrentBoss(const Run& r, const Facts& f, std::si
     const PlanStep& s = r.plan->steps[r.step];
     if (s.kind != PlanStepKind::Boss || !s.entry)
         return BossReading::None;
-    if (BossDownEvidence(r, f))
+    if (BossDownEvidence(r, f) && (!f.bossEncounterKnown || f.bossEncounterDone))
         return BossReading::Dead;
     return f.bossSearchRead && f.bossSearchAlive ? BossReading::Alive : BossReading::None;
 }
@@ -40992,7 +41007,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
             return;
         }
         r.bossSearchWanted = false;
-        if (f.bossSearchRead && f.bossSearchOwnDead && !BossReadLiving(s, f))
+        if (f.bossSearchRead && f.bossSearchOwnDead && BossBodyCounts(r, f, s))
         {
             BossSearchDown(r, f, s, awayMs);
             return;
@@ -41022,7 +41037,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         }
         // A dead spawn other than the step's own proves the kill only from a complete search: the spawn in the unread grid
         // may be him, alive. (The step's own spawn dead is judged above and needs no such thing.)
-        if (f.bossSearchRead && f.bossSearchDead && !f.bossSearchUnloaded && !BossReadLiving(s, f))
+        if (f.bossSearchRead && f.bossSearchDead && !f.bossSearchUnloaded && BossBodyCounts(r, f, s))
         {
             BossSearchDown(r, f, s, awayMs);
             return;

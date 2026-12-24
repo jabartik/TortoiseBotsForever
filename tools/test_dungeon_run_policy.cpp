@@ -78781,27 +78781,91 @@ static void TestBossNotAtHisSpotIsSearchedForInTheInstance()
         Tick(live, yonder);
         CHECK(live.step == 0);
     }
-    // City of Dalaran's Lyn (NoSkip): read alive, then killed, the instance's Done and no corpse: on at once. Nothing of the
+    // City of Dalaran's Lyn (NoSkip): read alive, then killed, the instance's Done and no corpse: down at once. Nothing of the
     // sighting is kept, so a resume of the row and a run started anew at it (a replan) end the same way.
     {
         plan.steps[0].flags = ai::kPlanFlagNoSkip;
         Run lyn = Start(&plan);
         Facts fought = f;
-        fought.bossReadAlive = fought.anyInCombat = true;
+        fought.bossEncounterKnown = fought.bossReadAlive = fought.anyInCombat = true;
         Tick(lyn, fought);
         CHECK(lyn.step == 0);
         Run resumed = lyn;
         ResetStep(resumed);
         Run replanned = Start(&plan);
         Facts done = f;
-        done.bossOwnDead = true;
-        done.bossOwnDeadEntry = 3976;
+        done.bossEncounterKnown = done.bossEncounterDone = true;
         for (Run* run : {&lyn, &resumed, &replanned})
         {
             for (int i = 0; i < 5 && run->step == 0; ++i)
                 Tick(*run, done);
             CHECK(run->state == State::Running && run->step == 1);
         }
+    }
+    // The real plans' facts, row by row, on a row the run once killed (a replay, a resume, the status) unless said.
+    {
+        plan.steps[0].flags = 0;
+        auto const down = [&plan](Facts const& facts)
+        {
+            Run r = Start(&plan);
+            r.bossStepsDown.insert(0);
+            return BossDownEvidence(r, facts);
+        };
+        Facts known = f;
+        known.bossEncounterKnown = true;
+        Facts corpse = f;
+        corpse.bossDeadNearSpot = true;
+        // Razorgore (BWL 12435) killed before the eggs are gone: the encounter failed, he respawns: not down, body or none.
+        Facts razorgore = known;
+        razorgore.bossDeadNearSpot = true;
+        CHECK(!down(razorgore));
+        razorgore.bossReadAlive = true;
+        CHECK(!down(razorgore));
+        // Ragnaros (MC 11502), Sezz'ziz (ZF 7275), Ramstein, Jandice (her illusions are another entry), Phalanx, Unbound Spirit:
+        // the instance knows each, so Done and nothing else.
+        CHECK(!down(known));
+        Facts done = known;
+        done.bossEncounterDone = true;
+        CHECK(down(done));
+        // Majordomo (MC 12018): done, alive, friendly (no living one by the rule): down.
+        UnitFact domo = Unit(0xD1, 3976, 10.0f);
+        domo.engaged = true;
+        done.engagedUnits = {domo};
+        CHECK(down(done));
+        // Skeram (AQ40 15263): an image dead, the encounter not done: not down, also in the row's own fight with him read.
+        Facts image = known;
+        image.bossDeadNearSpot = image.bossReadAlive = true;
+        Run fighting = Start(&plan);
+        fighting.pulls = 1;
+        CHECK(!BossDownEvidence(fighting, image));
+        // The row's own fight ends it by the body as ever.
+        Facts own = known;
+        own.bossDeadNearSpot = true;
+        CHECK(BossDownEvidence(fighting, own));
+        // Four Horsemen (16064) and the Lost Dwarves (6906-6908): the instance knows none by name. A corpse is enough for a
+        // dead dwarf's row (also after a replan with the body gone: the search's spawn); 16064 alive is not down.
+        Run fresh = Start(&plan);
+        CHECK(BossDownEvidence(fresh, corpse));
+        CHECK(down(f));
+        Facts wipe = corpse;
+        wipe.bossReadAlive = true;
+        CHECK(!down(wipe));
+        // The status says the same: a kill in a failed encounter is no 'dead'.
+        Run status = Start(&plan);
+        status.pulls = 1;
+        CHECK(ReadingOfCurrentBoss(status, own, 0) != BossReading::Dead);
+        CHECK(ReadingOfCurrentBoss(status, done, 0) == BossReading::Dead);
+    }
+    // Four Horsemen, one dead: the row waits for every unit of it (as ever).
+    {
+        Run r = Start(&plan);
+        Facts horsemen = f;
+        horsemen.bossDeadNearSpot = true;
+        UnitFact other = Unit(0xF4, 16063, 10.0f);
+        other.hostile = other.attackable = true;
+        horsemen.units = {other};
+        Tick(r, horsemen);
+        CHECK(r.step == 0);
     }
     // An old corpse at the point and a new one of the entry alive 20 yd off, whose pulls drew no fight: no 'boss down', the
     // pause names the living one.

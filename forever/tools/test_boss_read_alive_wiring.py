@@ -12,7 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 class BossReadAlive(unittest.TestCase):
     def test_kept_before_the_radius_filter_and_listed_on_a_replayed_row(self):
         pure = (ROOT / "forever/src/host/run/TbRunFactsPure.h").read_text(encoding="utf-8")
-        kept = pure.index("f.bossReadAlive = f.bossReadAlive || bossEntry;")
+        kept = pure.index("f.bossReadAlive = f.bossReadAlive || (bossEntry && c.hostile && c.attackable);")
         skip = pure.index("else if (fromPoint > step.radius && !(bossEntry && run.bossStepsDown.count(run.step)))")
         self.assertLess(kept, skip)
 
