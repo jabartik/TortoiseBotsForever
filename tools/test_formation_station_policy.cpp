@@ -826,6 +826,22 @@ static void TestNeighboursRaysAreTheirOwn()
 }
 
 // A real player's party: which rule reads the slot, which sleeping packs count, what a kept read is worth.
+// The plain follow spot behind the leader asks the same pack check as a slot (FormationFallbackClear): with a pack
+// behind the player the back spot is refused; a free side, a far spot or a wall-blocked pack is not.
+static void TestFallbackFollowSpotAsksPackCheck()
+{
+    StandPullIdlePack const rear{0.0f, -20.0f, 20.0f, 0.0f, 1};
+    auto const seen = [](StandPullIdlePack const&, float, float, float) { return true; };
+    auto const hidden = [](StandPullIdlePack const&, float, float, float) { return false; };
+    CHECK(!FormationFallbackClear(0.0f, -5.0f, 0.0f, &rear, 1, seen));  // 15 yd from a 20 yd wake: refused
+    CHECK(FormationFallbackClear(0.0f, 5.0f, 0.0f, &rear, 1, seen));     // 25 yd: clear
+    CHECK(FormationFallbackClear(0.0f, -5.0f, 0.0f, &rear, 1, hidden));  // behind a wall: no wake
+    // Packs in front and behind: neither heading behind the player is free.
+    StandPullIdlePack const packs[] = {{0.0f, 20.0f, 20.0f, 0.0f, 2}, rear};
+    CHECK(!FormationFallbackClear(0.0f, -5.0f, 0.0f, packs, 2, seen));
+    CHECK(!FormationFallbackClear(0.0f, 5.0f, 0.0f, packs, 2, seen));
+}
+
 static void TestPlayerLedPackRule()
 {
     // (instance, raid, battleground, a bot-led run, a real player leads)
@@ -987,6 +1003,7 @@ int main()
     TestPlayerWalkingPastAPack();
     TestPlayerStandingBesideAPack();
     TestAwaySpotChecksAreKept();
+    TestFallbackFollowSpotAsksPackCheck();
     TestPlayerLedPackRule();
     TestPlayerLedPackRadius();
     TestPlayerLedPackInTheWorld();

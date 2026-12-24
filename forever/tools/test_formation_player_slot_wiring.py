@@ -43,7 +43,11 @@ class PlayerSlotWiringTest(unittest.TestCase):
         self.assertIn("ai::FormationPackReadLive(", follow[at - 900:at])
         self.assertIn("ai::FormationAwaySpotKept(kept.formationAway, kept.formationStation.sight,", refused)
         self.assertIn("ai::FormationPackSeen(bot, px, py, pz, pack)", refused)
-        self.assertNotIn("StopMoving", refused)  # never left standing: the old place behind him
+        # The plain back fallback asks the same pack check: no free place stands where he is and looks again soon.
+        self.assertIn("ai::FormationFallbackClear(", refused)
+        self.assertIn("followTarget->GetNearPoint(", refused)
+        self.assertIn("StopMoving", refused)
+        self.assertIn("SetDuration(ai->GetAIInternalUpdateDelay());", refused)
         self.assertIn('moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));', refused)
         whole = follow[at:follow.index("moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());", at)
                        + 600]
