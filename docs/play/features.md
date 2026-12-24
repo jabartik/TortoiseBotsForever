@@ -47,6 +47,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | You set how the bots play a boss: kill order, area spells, fear, other crowd control, the tank's position (the addon's Boss plans view, or `.bot tactics`) | Yes | `TortoiseBots.Player.BossPlans = 1` | [Boss plans](boss-tactics.md#boss-plans) |
 | `.bot follow`, `stay`, `attack`, `flee` give a bot one order | Always | — | [Whisper commands](commands/whispers.md) |
 | A quest you share with your party is taken by your own bots; a hired companion turns it down, so the next share reaches it | Always | — | — |
+| An own bot low on arrows, bullets or a thrown weapon says `I am low on arrows` in party chat once per 10 minutes; it never gets free ammunition | Always | — | [Party ammo](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunammorefill) |
 | `.bot maintenance <bot>` refills the kit and repairs | No | `AiPlayerbot.OwnedBotMaintenanceEnabled = 0` | [Maintenance](commands/roster-and-hiring.md#maintenance) |
 | `.bot autogear <bot>` dresses an owned bot in fitting gear | No | `AiPlayerbot.OwnedBotAutogearEnabled = 0` | [Autogear](commands/roster-and-hiring.md#gearing) |
 | `.autogear` for your own player character | GM only | `AiPlayerbot.PlayerAutogearForAll = 0` | [Autogear](commands/roster-and-hiring.md#autogear) |
@@ -74,6 +75,7 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 | Dismissing a companion deletes its character | Always | — | [Roster](commands/roster-and-hiring.md#hiring-a-companion) |
 | Companions of one class and spec get different but equally strong gear; `.bot regear` re-rolls it | No | `AiPlayerbot.VariedCompanionGear = 0` | [Gearing](commands/roster-and-hiring.md#gearing) |
 | A companion arrives with its class reagents, one potion stack, food, drink, bandages and (rogues and warriors) a thrown weapon; the kit is topped up hourly | Yes | — | [Hiring settings](../server/settings/hiring.md) |
+| A hired companion or pool bot in your party keeps the best arrows, bullets or thrown weapon for its level out of combat; the free stacks cannot be sold, traded or mailed and are taken back when the hire or the party ends | Yes | `AiPlayerbot.DungeonRunAmmoRefill = 1` | [Party ammo](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunammorefill) |
 | Gear-tier contracts; `HireGearAllQuestsAvailable` offers every tier contract at once | Yes | `AiPlayerbot.HireGearTiersEnabled = 1`, `AiPlayerbot.HireGearAllQuestsAvailable = 0` | [Hiring settings](../server/settings/hiring.md) |
 
 ## Party Controls

@@ -9,7 +9,9 @@
 // command): a lent item stays in its slot. A bot's upkeep and crafting leave it alone (host/TbRunLent.h).
 //
 // The free food and water (host/TbAutoFood.cpp) carry the same mark, as Kind::Ration: no run owns them and nothing takes them
-// back. They leave a bot by being eaten, or thrown out to make way. World thread only. Plain std, includable without core.
+// back. They leave a bot by being eaten, or thrown out to make way. Hired and pool ammunition under a real player
+// (host/TbPartyAmmo.cpp) is Kind::Ammo (run 0): taken back when the hire ends or the real-player party is left.
+// World thread only. Plain std, includable without core.
 
 #include <cstdint>
 #include <iterator>
@@ -25,7 +27,8 @@ enum class Kind : std::uint8_t
 {
     Needed,     // the plan's needed items (keys, mallets): DecideGiveTick's holders
     Potion,     // the run's potions
-    Ration      // a bot's free food or water (run 0)
+    Ration,     // a bot's free food or water (run 0)
+    Ammo        // hired/pool free ammunition under a real player (run 0, taken back on leave/hire end)
 };
 
 struct Entry
@@ -130,7 +133,8 @@ inline bool Barred(std::uint64_t itemGuidLow, std::uint64_t bot)
     if (!Has(itemGuidLow))
         return false;
     Entry const& entry = All().at(itemGuidLow);
-    return entry.takeBack || entry.bot != bot || (entry.kind != Kind::Ration && LoanLive() && !LoanLive()(entry.run, bot));
+    return entry.takeBack || entry.bot != bot ||
+        ((entry.kind != Kind::Ration && entry.kind != Kind::Ammo) && LoanLive() && !LoanLive()(entry.run, bot));
 }
 
 // The character logged in: what was given to its earlier Player object died with that object.

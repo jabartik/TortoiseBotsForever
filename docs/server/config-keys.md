@@ -155,7 +155,7 @@ relates_to:
 | `AiPlayerbot.DungeonReviveHoldYd` | `0.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.DungeonRunFightForward` | `1` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunLightRest` | `1` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
-| `AiPlayerbot.DungeonRunAmmoRefill` | `1` | bool | yes | `forever/src/host/run/TbRunAmmo.cpp` |
+| `AiPlayerbot.DungeonRunAmmoRefill` | `1` | bool | yes | `forever/src/host/TbPartyAmmo.cpp`, `forever/src/host/run/TbRunAmmo.cpp` |
 | `AiPlayerbot.DungeonRunPullHoldHealer` | `1` | bool | yes | `forever/src/host/TbOrders.cpp` |
 | `AiPlayerbot.DungeonRunPullHealerMana` | `40` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunPullHealerManaAfterDeath` | `70` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/run/TbRunFacts.cpp` |

@@ -29,7 +29,7 @@ bool InWorldPlayer(Player* player)
 }
 
 // A slot of the backpack or a bag that stands empty and takes the whole stack: StoreItem then neither clones nor merges.
-bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest)
+bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest, uint16 wantedPos = 0)
 {
     auto const fits = [&](uint8 bag, uint8 slot)
     {
@@ -39,6 +39,8 @@ bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest)
         return bot->CanStoreNewItem(bag, slot, dest, item, count) == EQUIP_ERR_OK && dest.size() == 1 &&
             dest.front().pos == uint16((bag << 8) | slot);
     };
+    if (wantedPos)
+        return fits(uint8(wantedPos >> 8), uint8(wantedPos & 0xFF));
     for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < BackpackSlotEnd(bot); ++slot)
         if (fits(INVENTORY_SLOT_BAG_0, slot))
             return true;
@@ -51,7 +53,8 @@ bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest)
 }
 }
 
-uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind)
+uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind, uint16 wantedPos,
+    bool withLootMark)
 {
     if (!InWorldPlayer(bot) || !count)
         return 0;
@@ -61,7 +64,7 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
         proto->GetClass() == ITEM_CLASS_QUIVER || proto->HasFlag(ITEM_FLAG_HAS_LOOT) || count > proto->GetMaxStackSize())
         return 0;
     ItemPosCountVec dest;
-    if (!EmptySlotFor(bot, item, count, dest))
+    if (!EmptySlotFor(bot, item, count, dest, wantedPos))
         return 0;
     Item* given = Item::CreateItem(item, count, ItemContext::NONE, bot);
     if (!given)
@@ -75,7 +78,8 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
     // login joins item_instance); the start deletes it when its guid is at or above the next item guid, else it stays,
     // unused.
     given->FSetState(ITEM_UNCHANGED);
-    given->m_lootGenerated = true;
+    if (withLootMark)
+        given->m_lootGenerated = true;
     Item* stored = bot->StoreItem(dest, given, true);
     if (!stored)
         return 0;
@@ -218,6 +222,11 @@ void SweepRunItems()
             continue;
         }
         Item* item = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(it->first));
+        if (entry.kind == RunGivenItems::Kind::Ammo && !item)
+        {
+            it = entries.erase(it);     // free ammunition that was shot away needs no take-back
+            continue;
+        }
         if (item)
             entry.seen = item->GetCount();
         else if (entry.seen > 1)

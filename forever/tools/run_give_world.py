@@ -11,7 +11,8 @@ RUN = ROOT / "forever" / "src" / "host" / "run"
 STUBS = (
     "Bag.h", "GameObject.h", "Group.h", "Item.h", "ItemTemplate.h", "Log.h", "ObjectAccessor.h",
     "ObjectGuid.h", "ObjectMgr.h", "Player.h", "SharedDefines.h", "TbBotMgr.h", "host/TbBackpackSlots.h",
-    "host/run/TbRun.h", "playerbot/PlayerbotAI.h", "playerbot/PlayerbotAIConfig.h",
+    "host/run/TbRun.h", "host/run/TbRunHooks.h", "playerbot/PlayerbotAI.h", "playerbot/PlayerbotAIConfig.h",
+    "PlayerbotAIStorage.h", "Pet.h",
     "playerbot/strategy/actions/LootRollAction.h", "runtime/DungeonRunPolicy.h", "runtime/DungeonRunTuning.h",
     "runtime/HireLifecycle.h", "runtime/RunItemNeedFacts.h", "SpellInfo.h", "SpellMgr.h", "QuestDef.h",
     "host/TbH3.h", "host/run/TbRunSneak.h",
