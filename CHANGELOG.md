@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
-- Bots no longer pick a friendly or neutral quest giver on their own, even while it fights the party; a player's attack or pull order, a target the dungeon run names, PvP and training dummies still work
+- Bots no longer pick a friendly or neutral quest giver on their own, even while it fights the party, and a neutral quest giver that hits a bot is neither fought back against nor fled from; a player's attack or pull order, a target the dungeon run names, PvP and training dummies still work. Bots may still wait while the core keeps them in combat with one
 - `.bot` refusals that named a GameMaster `.tb` command now tell a player which `.bot` command helps instead; GameMasters keep the old text
 - Docs: a skull mark alone does not pull; select the enemy and use `pull` or `pullback`, or whisper or party-chat `pull rti skull` to tell the tank to pull
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points

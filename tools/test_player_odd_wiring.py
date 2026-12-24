@@ -40,9 +40,16 @@ def main():
           "quest giver or reaction fact not fed")
     check("TortoiseBots::bossplan::IsRunMark" in attackers and "AttackersValue::IsTrainingDummyUnit(target)" in attackers,
           "run-named or training-dummy exemption not fed")
+    check(attackers.count("runNamed = true") >= 2, "run order or run mark does not exempt a quest giver")
     check("explicit attack target" in attackers and "automated attack target" in attackers,
           "explicit player order or run order not fed")
-    check("GetVictim() == target" in attackers, "player's own attack not read as an order")
+    real_player = body(attackers, "bool RealPlayerAttacks(", "\n}\n")
+    check("RealPlayerAttackCountsAsOrder(IsRealPlayer(player), player->GetVictim() == target)" in real_player,
+          "player's own victim is not the only real-player attack order")
+    check("GetThreat" not in real_player, "a real player's threat still counts as an order")
+    pull_rule = body(attackers, "bool AttackersValue::FriendlyQuestGiverBlocksPull(", "\n}\n")
+    check("PlayerPullNeedsExplicitAttackTarget(true, FriendlyQuestGiverTargetFacts(target, player))" in pull_rule,
+          "pull quest-giver check does not use the pure rule")
 
     attack = read("ai/playerbot/strategy/actions/AttackAction.cpp")
     usable_pet = body(attack, "Unit* UsablePetAttackTarget(", "\n}\n")
@@ -56,10 +63,11 @@ def main():
     execute = body(pull, "bool PullRequestAction::Execute(", "\n}\n")
     check(execute.index("bool const playerOrdered") < execute.index("AttackersValue::IsValid(target, bot, nullptr, false)"),
           "pull provenance must be known before validation")
-    check("bool const orderedTarget = playerOrdered || AttackersValue::IsTrainingDummyUnit(target);" in execute,
-          "player pull does not mark the target explicit")
-    check(execute.count('GetValue<ObjectGuid>("explicit attack target")->Set(target->GetGUID())') >= 2,
-          "player pull is not kept as the explicit attack target")
+    check("AttackersValue::IsTrainingDummyUnit(target)" in execute, "training dummy pull is not ordered")
+    check("playerOrdered && AttackersValue::FriendlyQuestGiverBlocksPull(target, bot)" in execute,
+          "player pull does not mark the target explicit only when the quest-giver rule blocks it")
+    check(execute.count('GetValue<ObjectGuid>("explicit attack target")->Set(target->GetGUID())') == 1,
+          "every player pull still sets the explicit attack target")
 
     spell = read("ai/playerbot/strategy/actions/GenericSpellActions.cpp")
     check("ProtectedUnitInArea" not in spell and "ProtectedAreaBlocks" not in spell,

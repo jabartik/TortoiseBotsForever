@@ -299,9 +299,11 @@ bool PullRequestAction::Execute(Event& event)
     bool const playerOrdered = event.getSource() == "pull" || event.getSource() == "pullback" ||
         event.getSource() == "pull rti" || event.getSource() == "pull back" || event.getSource() == "tb order";
 
-    // #1122: a pull order names its target like `attack` does, so a training dummy or a player's pull can be
-    // validated on order. A player's pull is the player's explicit order for the whole approach.
-    bool const orderedTarget = playerOrdered || AttackersValue::IsTrainingDummyUnit(target);
+    // #1122: a pull order names its target like `attack` does, so a training dummy can be pulled on order. A player's
+    // pull carries the explicit target only when the friendly quest-giver rule would otherwise refuse it; every other
+    // pull leaves the explicit target alone.
+    bool const orderedTarget = AttackersValue::IsTrainingDummyUnit(target) ||
+        (playerOrdered && AttackersValue::FriendlyQuestGiverBlocksPull(target, bot));
     ObjectGuid const previousExplicitAttackTarget =
         orderedTarget ? ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get() : ObjectGuid();
     if (orderedTarget)
@@ -346,8 +348,6 @@ bool PullRequestAction::Execute(Event& event)
     // engine drops it every few ticks and re-paths the walk to the mob.
     AiObjectContext* pullContext = ai->GetAiObjectContext();
     pullContext->GetValue<ObjectGuid>("attack target")->Set(target->GetGUID());
-    if (playerOrdered)
-        pullContext->GetValue<ObjectGuid>("explicit attack target")->Set(target->GetGUID());
     pullContext->GetValue<bool>("invalid target", "current target")->Reset();
 
     // Force change combat state to have a faster reaction time

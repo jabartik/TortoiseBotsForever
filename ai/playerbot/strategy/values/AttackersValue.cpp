@@ -499,8 +499,7 @@ Player* PartyRealPlayer(Player* viewer)
 
 bool RealPlayerAttacks(Player* player, Unit* target)
 {
-    return player && IsRealPlayer(player) && target &&
-        (player->GetVictim() == target || target->GetThreatManager().GetThreat(player) > 0.0f);
+    return player && target && RealPlayerAttackCountsAsOrder(IsRealPlayer(player), player->GetVictim() == target);
 }
 
 bool PlayerOrderedQuestGiver(Player* viewer, Unit* target, ObjectGuid const& guid, bool& runNamed)
@@ -542,20 +541,30 @@ bool PlayerOrderedQuestGiver(Player* viewer, Unit* target, ObjectGuid const& gui
     return playerOrdered;
 }
 
-bool FriendlyQuestGiverBlocked(Unit* target, Player* viewer)
+FriendlyQuestGiverFacts FriendlyQuestGiverTargetFacts(Unit* target, Player* viewer)
 {
+    FriendlyQuestGiverFacts facts;
     if (!target || !viewer || !target->IsCreature() || !target->IsInWorld() || !target->IsQuestGiver())
-        return false;
+        return facts;
     Player* reactionTo = PartyRealPlayer(viewer);
     if (!reactionTo)
         reactionTo = viewer;
-    FriendlyQuestGiverFacts facts;
     facts.questGiver = true;
     facts.friendlyOrNeutral = target->GetReactionTo(reactionTo) >= REP_NEUTRAL;
     facts.playerVersusPlayer = target->IsPlayer() || target->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
     facts.trainingDummy = AttackersValue::IsTrainingDummyUnit(target);
     facts.playerOrdered = PlayerOrderedQuestGiver(viewer, target, target->GetGUID(), facts.runNamed);
-    return FriendlyQuestGiverOffLimits(facts);
+    return facts;
+}
+
+bool FriendlyQuestGiverBlocked(Unit* target, Player* viewer)
+{
+    return FriendlyQuestGiverOffLimits(FriendlyQuestGiverTargetFacts(target, viewer));
+}
+
+bool AttackersValue::FriendlyQuestGiverBlocksPull(Unit* target, Player* player)
+{
+    return PlayerPullNeedsExplicitAttackTarget(true, FriendlyQuestGiverTargetFacts(target, player));
 }
 
 std::mutex g_charmBreakRecoveryMutex;

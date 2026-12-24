@@ -91,9 +91,9 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 | `rest`, `drink`, `eat`, `repair`, `sell`, `learn`, `release` orders | Always | — | [Whisper commands](commands/whispers.md) |
 | Bots follow you onto a boat, zeppelin, tram or city lift, ride with you, and step off with you once you land | Always | — | [Movement](../developers/bot-mechanics.md#3-movement) |
 
- These are the party orders both the `.tb order` command and the addon's `action` verb accept. Chat users get the four movement/combat orders (`.bot follow`, `stay`, `attack`, `flee`), and a player may also use `.tb order` for the bots of their own party or the bots they master or command; GameMaster-only `.tb` words answer a clear GM-only line.
+These are the party orders both the `.tb order` command and the addon's `action` verb accept. Chat users get the four movement/combat orders (`.bot follow`, `stay`, `attack`, `flee`), and a player may also use `.tb order` for the bots of their own party or the bots they master or command; GameMaster-only `.tb` words answer a clear GM-only line.
 
-Bots do not pick a friendly or neutral quest giver on their own, even while it fights the party. Your `attack` or `pull` order, a target the dungeon run names, PvP and training dummies are unaffected.
+Bots do not pick a friendly or neutral quest giver on their own, even while it fights the party; they may still wait behind when the core keeps them in combat with one, and a neutral quest giver that hits a bot is neither fought back against nor fled from. Your `attack` or `pull` order, a target the dungeon run names, PvP and training dummies are unaffected.
 
 ## Combat & Classes
 

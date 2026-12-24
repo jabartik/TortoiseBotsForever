@@ -5,7 +5,8 @@
 #include <cstdlib>
 
 static int checks = 0;
-#define CHECK(x) do { ++checks; if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); std::exit(1); } } while (0)
+static int failures = 0;
+#define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
 
 int main()
 {
@@ -16,37 +17,17 @@ int main()
     //   FactionTemplate 714: Faction = 66 (Horde Generic, no reputation), Flags = 33,
     //                        FactionGroup = 4 (Horde), FriendGroup = 4, EnemyGroup = 0
     // He is friendly to a Horde player and neutral to an Alliance player; the live party is Alliance.
-    constexpr std::uint32_t kNpcFlag = 2;
-    constexpr std::uint32_t kQuestGiverFlag = 2;
-    constexpr std::uint8_t kAllianceGroup = 2;
-    constexpr std::uint8_t kHordeGroup = 4;
-    constexpr std::uint8_t kVincentFriendGroup = 4;
-    constexpr std::uint8_t kVincentEnemyGroup = 0;
-    constexpr std::uint32_t kVincentFlags = 33;
-    constexpr std::uint32_t kHostileByDefaultFlag = 0x2000;
-
-    auto friendlyOrNeutral = [](std::uint8_t friendGroup, std::uint8_t enemyGroup, std::uint32_t flags, std::uint8_t playerGroup)
-    {
-        if (enemyGroup & playerGroup)
-            return false;
-        if (friendGroup & playerGroup)
-            return true;
-        return (flags & kHostileByDefaultFlag) == 0;
-    };
-
-    CHECK((kNpcFlag & kQuestGiverFlag) != 0);
-    CHECK(friendlyOrNeutral(kVincentFriendGroup, kVincentEnemyGroup, kVincentFlags, kAllianceGroup));
-    CHECK(friendlyOrNeutral(kVincentFriendGroup, kVincentEnemyGroup, kVincentFlags, kHordeGroup));
-
+    // The reaction itself is the core's Unit::GetReactionTo, which this pure test cannot call; the live check is the
+    // Shadowfang Keep step 5 fight beside Deathstalker Vincent (4444): the party kills the pack and leaves him be.
     FriendlyQuestGiverFacts vincent;
-    vincent.questGiver = (kNpcFlag & kQuestGiverFlag) != 0;
+    vincent.questGiver = true;
     // Vincent in combat with a bot as his victim: combat and victim do not matter.
-    vincent.friendlyOrNeutral = friendlyOrNeutral(kVincentFriendGroup, kVincentEnemyGroup, kVincentFlags, kAllianceGroup);
+    vincent.friendlyOrNeutral = true;
     CHECK(FriendlyQuestGiverOffLimits(vincent));
     CHECK(FriendlyQuestGiverOffLimits(vincent)); // a pet uses AttackersValue::IsValid and the same facts
 
     // The faction decides: a hostile quest giver is an ordinary enemy.
-    vincent.friendlyOrNeutral = !friendlyOrNeutral(kVincentFriendGroup, kVincentEnemyGroup, kVincentFlags, kHordeGroup);
+    vincent.friendlyOrNeutral = false;
     CHECK(!FriendlyQuestGiverOffLimits(vincent));
     vincent.friendlyOrNeutral = true;
 
@@ -55,7 +36,8 @@ int main()
     CHECK(!FriendlyQuestGiverOffLimits(vincent));
     vincent.questGiver = true;
 
-    // Exemptions: the player's attack or pull order, a run-named target, PvP and training dummies.
+    // Exemptions: the player's attack or pull order, a target the run marks (automated attack target or run icon),
+    // PvP and training dummies.
     FriendlyQuestGiverFacts exempt = vincent;
     exempt.playerOrdered = true;
     CHECK(!FriendlyQuestGiverOffLimits(exempt));
@@ -69,6 +51,24 @@ int main()
     exempt.trainingDummy = true;
     CHECK(!FriendlyQuestGiverOffLimits(exempt));
 
-    std::printf("PASS: %d friendly quest-giver checks\n", checks);
-    return 0;
+    // N1: a real player's order counts when that player has the unit as their own victim, never for mere threat.
+    CHECK(RealPlayerAttackCountsAsOrder(true, true));
+    CHECK(!RealPlayerAttackCountsAsOrder(true, false));  // threat from a heal or an AoE touch is no order
+    CHECK(!RealPlayerAttackCountsAsOrder(false, true)); // a bot's victim is no real player's order
+
+    // N2: a player's pull names the target explicitly only when the friendly quest-giver rule would block it.
+    CHECK(PlayerPullNeedsExplicitAttackTarget(true, vincent));
+    FriendlyQuestGiverFacts mob = vincent;
+    mob.questGiver = false;
+    CHECK(!PlayerPullNeedsExplicitAttackTarget(true, mob));
+    FriendlyQuestGiverFacts hostile = vincent;
+    hostile.friendlyOrNeutral = false;
+    CHECK(!PlayerPullNeedsExplicitAttackTarget(true, hostile));
+    FriendlyQuestGiverFacts runNamed = vincent;
+    runNamed.runNamed = true;
+    CHECK(!PlayerPullNeedsExplicitAttackTarget(true, runNamed));
+    CHECK(!PlayerPullNeedsExplicitAttackTarget(false, vincent));
+
+    std::printf("%s: %d friendly quest-giver checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
+    return failures ? 1 : 0;
 }

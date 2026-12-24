@@ -21,4 +21,21 @@ namespace ai
         return f.questGiver && f.friendlyOrNeutral && !f.playerOrdered && !f.runNamed &&
             !f.playerVersusPlayer && !f.trainingDummy;
     }
+
+    // A real player's attack counts as their explicit order only when the unit is the player's own victim (GetVictim);
+    // threat alone (a heal received, an AoE touch) does not order the bots onto the unit.
+    inline bool RealPlayerAttackCountsAsOrder(bool isRealPlayer, bool isPlayerVictim)
+    {
+        return isRealPlayer && isPlayerVictim;
+    }
+
+    // A player's pull carries the explicit attack target only when the friendly quest-giver rule would otherwise
+    // refuse the pull. Every other pull is left as it was.
+    inline bool PlayerPullNeedsExplicitAttackTarget(bool playerOrdered, FriendlyQuestGiverFacts f)
+    {
+        if (!playerOrdered)
+            return false;
+        f.playerOrdered = false;
+        return FriendlyQuestGiverOffLimits(f);
+    }
 }

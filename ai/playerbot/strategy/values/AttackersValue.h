@@ -29,6 +29,9 @@ namespace ai
         // A training dummy (TrainingDummyPolicy.h): a listed entry, or a "Training/Target/Boss Dummy" name on a creature
         // that cannot move. IgnoreTarget passes over one unless it is the bot's explicit attack target.
         static bool IsTrainingDummyUnit(Unit* unit);
+        // Whether the friendly/neutral quest-giver rule would refuse a pull of this target unless the pull carries the
+        // player's explicit attack target.
+        static bool FriendlyQuestGiverBlocksPull(Unit* target, Player* player);
         // True while `bot` passes over `target` as a training dummy nobody ordered it onto. Asked by IgnoreTarget and by
         // PossibleAttackTargetsValue::IsValid, so the tank's victim (assist) cannot bring a dummy in either.
         static bool IgnoresTrainingDummy(Unit* target, Player* bot);
