@@ -69,8 +69,11 @@ class LockpickHostWiring(unittest.TestCase):
         # The picker is read for every party; BotKeysForPlayers only chooses the key carrier in the policy (DoorBot).
         picker_at = body.index("f.doorNeedPicker =")
         self.assertNotIn("botKeysForPlayers", body[picker_at - 200:picker_at])
-        self.assertIn("if (f.botKeysForPlayers && !f.doorNeedCarrier.empty())", text("runtime/DungeonRunPolicy.h"))
-        self.assertIn("return DoorQualified(r, f, door) ? std::string() : f.doorNeedPicker;", text("runtime/DungeonRunPolicy.h"))
+        policy = text("runtime/DungeonRunPolicy.h")
+        self.assertIn("if ((botsOnly || f.botKeysForPlayers) && !f.doorNeedCarrier.empty())", policy)
+        self.assertIn("if (!botsOnly && DoorQualified(r, f, door))", policy)
+        self.assertIn("return f.doorNeedPicker;", policy)
+        self.assertIn('event.name = "door-not-opened";', policy)
         self.assertIn("if (required && b.able && b.lockpicking >= required)", text("runtime/DungeonRunApi.h"))
         self.assertIn("f.carrierPicks = picking && carrier && !carrier->hasStepItem &&", text("forever/src/host/run/TbRunFactsPure.h"))
         self.assertIn("entry.alive = member->IsAlive();", text("forever/src/host/run/TbRunGiveItems.cpp"))
