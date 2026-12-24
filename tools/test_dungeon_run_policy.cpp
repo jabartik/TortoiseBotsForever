@@ -115135,6 +115135,63 @@ static void TestStandReturnIsRevokedBeforeAMealRest()
     CHECK(StandReturnMoveToken(r) == 0);
 }
 
+// HIGH A (Waterys review): a follower dead on the tick a patrol blocks the firing-stand return starts the regroup
+// before the pull gate can revoke the walk. The regroup revokes the stand return itself, so the token dies at once
+// and stays dead through the revive party and the regroup that follows.
+static void TestStandReturnIsRevokedWhenADeathRegroupStarts()
+{
+    DungeonPlan plan = DmnEdgePlan(ai::kPlanFlagStandPull | ai::kPlanFlagStandPullNoWalk | ai::kPlanFlagStandPullFightBack);
+    UnitFact blocker = Unit(20, 11368, 4.0f);
+    blocker.hostile = true;
+    blocker.patrols = true;
+    blocker.formation = 200;
+    blocker.cycleMs = 40000;
+    blocker.x = kDmnTX;
+    blocker.y = kDmnTY;
+    blocker.z = kDmnTZ;
+    Run r = Start(&plan, 2);
+    Facts f = DmnEdgeFacts();
+    f.leadX = kDmnS2bX;
+    f.leadY = kDmnS2bY;
+    f.leadZ = kDmnS2bZ;
+    f.units[0].patrols = true;
+    f.units[0].formation = 100;
+    f.units[0].losLead = false;
+    f.standPatrols = {f.units[0]};
+    f.members = {DmnMember("Tanky", kDmnS2bX, kDmnS2bY), DmnMember("Prist", kDmnS2bX, kDmnS2bY)};
+    std::string const returnOrder = Tick(r, f);
+    CHECK(returnOrder.compare(0, 11, "walk Tanky ") == 0);
+    std::uint32_t const token = StandReturnMoveToken(r);
+    CHECK(token != 0 && StandReturnMoveLive(r, token) && IsStandReturnOrder(r, returnOrder));
+
+    // The patrol closes the stand and Prist is dead on the same tick: the death check starts the regroup first.
+    Facts down = f;
+    down.leadY = kDmnS2bY - 1.0f;
+    down.members[0].y = down.leadY;
+    down.standPatrols = {down.units[0], blocker};
+    down.dead = 1;
+    down.alive = 4;
+    down.deadNames = {"Prist"};
+    CHECK(Tick(r, down).empty());
+    CHECK(r.regroup);
+    CHECK(!StandReturnMoveLive(r, token) && !IsStandReturnOrder(r, returnOrder));
+    CHECK(StandReturnMoveToken(r) == 0);
+
+    // The regroup's revive goes out and the regroup goes on: the old return never becomes live again.
+    CHECK(Tick(r, down) == "revive party");
+    CHECK(!StandReturnMoveLive(r, token) && !IsStandReturnOrder(r, returnOrder));
+    CHECK(StandReturnMoveToken(r) == 0);
+    Facts up = down;
+    up.dead = 0;
+    up.alive = 5;
+    up.deadNames.clear();
+    for (int i = 0; i < 8; ++i)
+    {
+        Tick(r, up);
+        CHECK(!StandReturnMoveLive(r, token) && !IsStandReturnOrder(r, returnOrder));
+    }
+}
+
 // The wipe recovery's walk-back pull of a body row keeps the plain gather: the stragglers are
 // gathered at the tank, never walked to the interrupted pull's fight point.
 static void TestBodyPullGateOverridesSkipWalkBackPulls()
@@ -125243,6 +125300,7 @@ int main()
     TestBodyPullTankOnlyStandReturnKeepsItsToken();
     TestStandReturnFirstKeepsItsToken();
     TestStandReturnIsRevokedBeforeAMealRest();
+    TestStandReturnIsRevokedWhenADeathRegroupStarts();
     TestBodyPullGateOverridesSkipWalkBackPulls();
     TestBodyPullRecallRecoveryStaysTankOnly();
     TestBodyPullRefusedTankWalkPauses();

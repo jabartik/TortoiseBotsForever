@@ -11901,6 +11901,11 @@ inline void DropHopWaiver(Run& r)
 
 inline void BeginRegroup(Run& r)
 {
+    // A death regroup starts before the pull gate runs (the death check returns first): the walk back to the firing
+    // stand is revoked here as the gate revokes it when a patrol blocks the way, so the token and its queued order die
+    // with the regroup and the tank does not walk on into the patrol while the dead are raised.
+    r.standReturnActive = false;
+    r.standReturnOrder.clear();
     DropHopWaiver(r);
     StealthBaitClear(r); // a wipe or a death regroup re-enters the bait from the stand with a fresh clock
     r.neverCame.clear(); // a resume or a wipe recovery judges the hop units afresh
