@@ -37,6 +37,17 @@ namespace ai
         bool UseItemSpell(Player* requester, uint32 itemId, uint32 spellId);
         bool UseGameObject(Player* requester, Event& event, GameObject* gameObject);
 
+        // The other half of a meal from the bags (food with drink), when its own
+        // "should eat" / "should drink" says so: one meal's sleep would otherwise
+        // leave that bar waiting.
+        bool UseSecondMeal(Event& event, std::string const& should, std::string const& kind)
+        {
+            if (!AI_VALUE(bool, should))
+                return false;
+            std::list<Item*> const items = AI_VALUE2(std::list<Item*>, "inventory items", kind);
+            return !items.empty() && UseItem(event.GetOwner(), items.front()->GetEntry());
+        }
+
         //void TellConsumableUse(Player* requester, Item* item, std::string action, float percent);
 
         bool HasItemCooldown(uint32 itemId) const;
@@ -846,7 +857,11 @@ namespace ai
 
             bool const used = UseAction::Execute(event);
             if (used)
+            {
                 SET_AI_VALUE(bool, "drink unfinished", true);
+                // Eat and drink at the same time, from the bags too.
+                UseSecondMeal(event, "should eat", "food");
+            }
             return used;
         }
 
@@ -972,7 +987,11 @@ namespace ai
             if (AI_VALUE2(std::list<Item*>, "inventory items", name).empty())
                 return false;
 
-            return UseAction::Execute(event);
+            bool const used = UseAction::Execute(event);
+            // Eat and drink at the same time, from the bags too.
+            if (used && UseSecondMeal(event, "should drink", "drink"))
+                SET_AI_VALUE(bool, "drink unfinished", true);
+            return used;
         }
 
         bool isUseful() override

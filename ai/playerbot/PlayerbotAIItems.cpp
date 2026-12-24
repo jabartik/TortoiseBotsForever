@@ -2,6 +2,7 @@
 #include "host/TbItemTemplateHelpers.h"
 #include "PlayerbotAI.h"
 #include "host/TbBackpackSlots.h"
+#include "policy/combat/MealItemPolicy.h"
 #include "strategy/ItemVisitors.h"
 #include "RandomItemMgr.h"
 #include "TransmogMgr.h"
@@ -653,6 +654,18 @@ std::list<Item*> PlayerbotAI::InventoryParseItems(std::string text, IterateItems
     {
         FindNamedItemVisitor visitor(bot, text);
         VISIT;
+    }
+
+    // The class match above ("food" = food and drink) added the water too.
+    if (text == "food")
+    {
+        for (auto it = found.begin(); it != found.end();)
+        {
+            if (ai::CountsAsFood(tbhost::GetItemEffectCategory(tbhost::GetItemEffectBySlot((*it)->GetTemplate(), 0))))
+                ++it;
+            else
+                it = found.erase(it);
+        }
     }
 
     RETURN_SORT_FOUND;
