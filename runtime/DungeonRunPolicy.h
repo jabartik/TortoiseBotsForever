@@ -10223,6 +10223,14 @@ inline bool HasActiveSummonRouteReturn(const Run& r)
     return false;
 }
 
+// At the instance entrance: within kRouteReturnEntranceYd of the plan's first cleared move point. The release
+// revives a dead member there, so several members can stand on the same entrance spot at once.
+inline bool AtRouteEntrance(const Run& r, const MemberFact& m)
+{
+    RoutePoint const first = NextRoutePoint(r, 0);
+    return first.found && ai::PlanDistance(m.x, m.y, m.z, first.x, first.y, first.z) <= kRouteReturnEntranceYd;
+}
+
 // One movement owner per bot per tick: a member already on the cleared route return (or qualifying to start it)
 // keeps RouteReturnTick as its movement owner, so no summon-turned-walk path may send a direct walk to the lead.
 inline bool MemberQualifiesForRouteReturn(const Run& r, const Facts& f, const MemberFact& m)
@@ -33043,6 +33051,22 @@ inline bool OwnNextPullsHoldPoint(const Run& r, const Facts& f, std::size_t idx,
     return true;
 }
 
+// A fight of the members at the lead bot (or of the lead bot itself): a left-behind member's own fight is not this
+// one, so the strand's wait still bounds it. No summon (on ForeverCore a walk to the lead bot) goes out while this holds.
+inline bool PartyFightsAtLead(const Run& r, const Facts& f)
+{
+    if (f.leadInCombat)
+        return true;
+    for (const MemberFact& m : f.members)
+    {
+        if (m.name.empty() || m.name == f.carrier || (!m.inCombat && m.attackers == 0))
+            continue;
+        if ((std::fabs(m.dz) <= kStragglerDzYd && m.yd <= kGatherYd) || r.strandArrived.count(m.name))
+            return true;
+    }
+    return false;
+}
+
 // The stranded lead bot's teleport (StrandedLead): sent on the first walk-back tick
 // with the party out of combat ("rescue from lx ly lz to x y z", the glue's own
 // RunStrandedTeleport, not a `cmd`; the spot read afresh from this tick's facts),
@@ -33203,6 +33227,13 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         // is teleported instead (FarReturnTick), in a fight or not. The wait counts
         // from the first tick: a summon the lead bot's own floor holds back is a bot
         // left behind like one in a fight, so it runs out and pauses too.
+        // No walk back while the party at the lead bot still fights: its clock does not run either.
+        if (PartyFightsAtLead(r, f))
+        {
+            r.note = "the lead bot was teleported to " + target + ": the party is in a fight; the bots left behind wait "
+                "to walk back";
+            return true;
+        }
         r.strandSummonMs += dt;
         const MemberFact* busy = nullptr;
         const MemberFact* pending = nullptr;
@@ -33332,6 +33363,18 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
                 // The lead bot's own landing comes first: the bot stays left behind and is waited for like one in a
                 // fight, so the pause below still comes.
                 leadNoFloor = true;
+                if (!pending)
+                    pending = &m;
+                continue;
+            }
+            // A member revived at the instance entrance with the lead bot farther than one walk's reach: its summon
+            // would be refused too far (and is a walk on ForeverCore). Queue the whole entrance group on the cleared
+            // route in this same tick, so they set off together instead of one summon at a time.
+            if (f.reviveRouteReturn && f.moveReachYd > 0.0f && m.yd > f.moveReachYd && AtRouteEntrance(r, m))
+            {
+                r.returnHold.erase(m.name);
+                if (r.summonRouteDue.insert(m.name).second)
+                    ++r.strandSummonTries[m.name];
                 if (!pending)
                     pending = &m;
                 continue;
@@ -51878,6 +51921,52 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
         r.routeCapDueMs = std::min(r.routeCapDueMs, r.runMs + kRouteCapMarginMs); // no route left: only its margin
         return false;
     }
+    // A summon fallback's plan waypoint is a direction marker: one inside the bot's follow/stay range is not walked
+    // to, so its arrival radius is kRouteReturnArriveYd (not kArriveYd). Advance every not-yet-started fallback over
+    // such points before any walk goes out, so several members revived at the entrance start on the same first real
+    // point, on consecutive ticks, not one route's stall after another.
+    for (auto& entry : r.routeReturn)
+    {
+        Run::RouteReturn& st = entry.second;
+        if (!st.fromSummon || st.sentMs)
+            continue;
+        const MemberFact* m = MemberNamed(f, entry.first);
+        if (!m || m->offPlanMap || m->otherCopy || m->held || m->frozen)
+            continue;
+        for (std::size_t guard = 0; guard <= r.plan->steps.size(); ++guard)
+        {
+            RoutePoint const point = NextRoutePoint(r, st.idx);
+            if (!point.found)
+                break;
+            RoutePoint const next = NextRoutePoint(r, point.idx + 1);
+            float const yd = ai::PlanDistance(m->x, m->y, m->z, point.x, point.y, point.z);
+            float const nextYd = next.found ? ai::PlanDistance(m->x, m->y, m->z, next.x, next.y, next.z) : -1.0f;
+            if (yd > kRouteReturnArriveYd)
+                break;
+            if (!next.found || next.idx > st.stopIdx)
+                break; // the main loop erases or finishes it
+            st.idx = next.idx;
+            st.ms = r.runMs;
+            st.bestYd = nextYd;
+            st.sentMs = 0;
+        }
+    }
+    // One movement owner per bot and no walk while the party fights: an entrance member in a fight of its own holds
+    // the other entrance returners too, so they walk back together when it is free.
+    bool entranceMemberFighting = false;
+    for (auto const& entry : r.routeReturn)
+    {
+        Run::RouteReturn const& st = entry.second;
+        if (st.sentMs || !st.fromSummon)
+            continue;
+        const MemberFact* m = MemberNamed(f, entry.first);
+        if (m && !m->offPlanMap && !m->otherCopy && AtRouteEntrance(r, *m) &&
+            (m->inCombat || m->attackers > 0 || m->held || m->frozen))
+        {
+            entranceMemberFighting = true;
+            break;
+        }
+    }
     for (auto it = r.routeReturn.begin(); it != r.routeReturn.end();)
     {
         const MemberFact* m = MemberNamed(f, it->first);
@@ -51912,9 +52001,10 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
             yd = ai::PlanDistance(m->x, m->y, m->z, point.x, point.y, point.z);
             next = NextRoutePoint(r, point.idx + 1);
             nextYd = next.found ? ai::PlanDistance(m->x, m->y, m->z, next.x, next.y, next.z) : -1.0f;
-            // A summoned bot's walk-in ends at the exact kArriveYd (it was sent to that point): on to the next one, or the
-            // gather takes it once past the lead bot's point.
-            if (yd <= kArriveYd)
+            // A plan waypoint is a direction marker, not a spot to stand on: within kRouteReturnArriveYd (the follow
+            // range is up to 4 yd and the path may end a few yards short) it is reached. Otherwise the route re-sends
+            // a walk the bot will not make and waits out the whole routeReturnStallMs before passing the point.
+            if (yd <= kRouteReturnArriveYd)
             {
                 bool const pastSummonStop = !next.found || next.idx > it->second.stopIdx;
                 if (pastSummonStop)
@@ -52113,13 +52203,16 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
             // Its own walk to the lead bot's spot, not a follow: re-sent while it is not there, so the walk follows the
             // lead bot if it steps on.
             bool const sendDue = !it->second.sentMs || r.runMs - it->second.sentMs >= kRouteReturnResendMs;
-            if (sendDue && !f.anyInCombat)
+            bool const holdForEntrance = entranceMemberFighting && AtRouteEntrance(r, *m);
+            if (sendDue && !f.anyInCombat && !holdForEntrance)
             {
                 r.note = "route return: " + it->first + " walks to the lead bot (" + Num(yd) + " yd from it)";
                 it->second.sentMs = r.runMs;
                 order = WalkOrder(it->first, f.leadX, f.leadY, f.leadZ);
                 return true;
             }
+            if (holdForEntrance)
+                it->second.ms = r.runMs;
             ++it;
             continue;
         }
@@ -52208,9 +52301,11 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
             it = r.routeReturn.erase(it);
             continue;
         }
-        // The member's own walk, not a follow: one point at a time, on the ground the party cleared.
+        // The member's own walk, not a follow: one point at a time, on the ground the party cleared. Never while the
+        // party fights, nor while another entrance returner is in a fight: they walk back together.
         bool const sendDue = !it->second.sentMs || r.runMs - it->second.sentMs >= kRouteReturnResendMs;
-        if (sendDue && !f.anyInCombat)
+        bool const holdForEntrance = entranceMemberFighting && AtRouteEntrance(r, *m);
+        if (sendDue && !f.anyInCombat && !holdForEntrance)
         {
             r.note = "route return: " + it->first + " walks the plan's way back to the point of step " +
                 std::to_string(point.idx + 1) + " (" + Num(yd) + " yd from it, " + Num(m->yd) + " yd from the lead bot)";
@@ -52218,6 +52313,8 @@ inline bool RouteReturnTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
             order = WalkOrder(it->first, point.x, point.y, point.z);
             return true;
         }
+        if (holdForEntrance)
+            it->second.ms = r.runMs; // a fight at the entrance is no lack of progress on the route
         ++it;
     }
     return false;
