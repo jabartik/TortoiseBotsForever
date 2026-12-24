@@ -63,7 +63,7 @@ relates_to:
 | `AiPlayerbot.DungeonRunTankPostKeepsUnit` | `0` | bool | yes | `ai/playerbot/strategy/values/TankTargetValue.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunTankPostWaits` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunTankPostHealers` | `0` | bool | yes | `forever/src/host/TbHostBossPlanFight.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
-| `AiPlayerbot.DungeonRunSeekAura` | `0` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbHostBossPlanFight.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
+| `AiPlayerbot.DungeonRunSeekAura` | `0` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/strategy/values/NearestGameObjects.cpp`, `forever/src/host/TbHostBossPlanFight.cpp` +1 more |
 | `AiPlayerbot.DungeonRunSeekPullCycle` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunSeekSonMeet` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunSeekTakeEdge` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |

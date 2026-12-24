@@ -199,7 +199,7 @@ int main()
         for (std::uint32_t t = 0; t < 14000; t += 250)
         {
             if (t == 5000)
-                mag.OnOrder(1000 + t);
+                mag.OnOrder(1000 + t, 100.0f, 100.0f);
             if (t > 9000)
                 x += 0.75f;
             for (auto& s : mag.OnLook(1000 + t, true, false, x, 100.0f, cloud, alive))
@@ -224,7 +224,7 @@ int main()
 
         // Ordered 500 ms before the aura landed (the step-out starts on the circle): reaction 0, out after 4 s.
         rx::BotHazardState<int> war;
-        war.OnOrder(19500);
+        war.OnOrder(19500, 100.0f, 100.0f);
         float wx = 101.0f;
         out.clear();
         for (std::uint32_t t = 0; t < 4000; t += 250, wx += 0.6f)
@@ -299,7 +299,7 @@ int main()
         CHECK(lines.size() == 3);
         CHECK(lines.size() == 3 && lines[2] ==
             "[REACTION] hazard role=dps n=2 mean=3000.0 median=3000 max=5000 b50=0 b100=0 b150=0 b250=0 b500=0 gt500=2 stays=2 "
-            "inside_median=8000 inside_worst=14000 damage=700 out=2 ended=0 dead=0 tank_stayed=0");
+            "inside_median=8000 inside_worst=14000 damage=700 out=2 ended=0 dead=0 run_over=0 tank_stayed=0");
         CHECK(rx::FormatHazardWindowLines(agg.TakeHazardSnapshot()).empty());
 
         // Per fight and per bot: the same numbers under the bot's name.
@@ -312,7 +312,7 @@ int main()
         fight.Add(one);
         CHECK(rx::FormatHazardFightLine("Vztrog", rx::Role::Dps, fight) ==
             "[REACTION] hazard fight bot=Vztrog role=dps n=1 mean=250.0 median=250 max=250 b50=0 b100=0 b150=0 b250=1 b500=0 gt500=0 "
-            "stays=1 inside_median=2000 inside_worst=2000 damage=30 out=1 ended=0 dead=0 tank_stayed=0");
+            "stays=1 inside_median=2000 inside_worst=2000 damage=30 out=1 ended=0 dead=0 run_over=0 tank_stayed=0");
 
         // The run's one line: the longest stay of its own bots, each asked once; a stayed tank never is the longest.
         CHECK(rx::FormatHazardRunLine(agg.TakeHazardLongest({ 2, 3, 77 })) == "longest in a harmful effect: tank 4.0");
@@ -328,6 +328,93 @@ int main()
         two.OnLook(250, true, false, 101.0f, 100.0f, { Aura{ 1, 1, 13, 101.0f, 100.0f } }, alive);
         auto const rest = two.OnLook(500, true, false, 101.0f, 100.0f, {}, alive);
         CHECK(rest.size() == 1 && rest[0].spellId == 1 && rest[0].insideMs == 500);
+    }
+
+    // #1281 an order belongs to one stay. A second cloud within a second of it is not ordered and has no reaction of 0.
+    {
+        using Aura = rx::HazardAura<int>;
+        auto const alive = [](int) { return true; };
+        std::vector<Aura> const first{ Aura{ 17742, 17742, 1, 100.0f, 100.0f } };
+        std::vector<Aura> const second{ Aura{ 17742, 17742, 2, 110.0f, 100.0f } };
+        for (bool const centred : { true, false })
+        {
+            rx::BotHazardState<int> bot;
+            bot.OnLook(0, true, false, 101.0f, 100.0f, first, alive);
+            if (centred)
+                bot.OnOrder(400, 100.0f, 100.0f);
+            else
+                bot.OnOrder(400); // the run's walk out names no cloud
+            auto const a = bot.OnLook(500, true, false, 101.0f, 100.0f, {}, alive);
+            CHECK(a.size() == 1 && a[0].ordered && a[0].reactionMs == 400);
+            bot.OnLook(900, true, false, 109.0f, 100.0f, second, alive);
+            auto const b = bot.OnLook(1900, true, false, 109.0f, 100.0f, {}, alive);
+            CHECK(b.size() == 1 && !b[0].ordered && b[0].reactionMs == rx::kHazardNoTime);
+        }
+
+        // An early order waits for its own cloud: another one landing first does not take it. The run's does not wait at all.
+        rx::BotHazardState<int> bot;
+        bot.OnOrder(1000, 100.0f, 100.0f);
+        bot.OnLook(1100, true, false, 109.0f, 100.0f, second, alive);
+        auto const other = bot.OnLook(1350, true, false, 101.0f, 100.0f, first, alive);
+        CHECK(other.empty() || !other[0].ordered);
+        auto const own = bot.OnLook(1600, true, false, 101.0f, 100.0f, {}, alive);
+        CHECK(own.size() == 1 && own[0].ordered && own[0].reactionMs == 0);
+        rx::BotHazardState<int> early;
+        early.OnOrder(1000);
+        early.OnLook(1100, true, false, 101.0f, 100.0f, first, alive);
+        auto const none = early.OnLook(1350, true, false, 101.0f, 100.0f, {}, alive);
+        CHECK(none.size() == 1 && !none[0].ordered);
+    }
+
+    // #1281 a tank counts apart only while the stay order held for the whole stay.
+    {
+        using Aura = rx::HazardAura<int>;
+        auto const alive = [](int) { return true; };
+        std::vector<Aura> const cloud{ Aura{ 1, 1, 1, 100.0f, 100.0f } };
+        rx::BotHazardState<int> tank;
+        tank.OnLook(0, true, true, 101.0f, 100.0f, cloud, alive);
+        tank.OnLook(250, true, false, 101.0f, 100.0f, cloud, alive);
+        auto const out = tank.OnLook(20000, true, false, 101.0f, 100.0f, {}, alive);
+        CHECK(out.size() == 1 && !out[0].tankStayed);
+    }
+
+    // #1281 the look as PlayerbotAI::TickReactionHazard drives it: which auras count, the stays into the run's line, the fight
+    // line once out of combat, and a stay the run's end finds open.
+    {
+        CHECK(rx::HazardAuraCounts(false, true, false, false, 6.0f));
+        CHECK(!rx::HazardAuraCounts(true, true, false, false, 6.0f));  // positive
+        CHECK(!rx::HazardAuraCounts(false, false, false, false, 6.0f)); // its effect is gone
+        CHECK(!rx::HazardAuraCounts(false, true, true, false, 6.0f));  // a player's
+        CHECK(!rx::HazardAuraCounts(false, true, false, false, 40.0f)); // too wide to step out of
+
+        using Aura = rx::HazardAura<int>;
+        auto const alive = [](int) { return true; };
+        std::vector<Aura> cloud{ Aura{ 17742, 17742, 1, 100.0f, 100.0f } };
+        rx::ReactionAggregator agg;
+        rx::BotHazardState<int> state;
+        rx::HazardCounts fight;
+        auto const role = [] { return rx::Role::Dps; };
+        rx::HazardBotLook look{ 0, true, true, false, 101.0f, 100.0f, 9, "Vztmag" };
+        rx::HazardLook(state, fight, agg, look, cloud, alive, role);
+        look.nowMs = 4000;
+        rx::HazardLook(state, fight, agg, look, std::vector<Aura>{}, alive, role);
+        CHECK(agg.TakeHazardLines().size() == 1 && fight.stays == 1); // the stay; the fight goes on
+        look.nowMs = 5000;
+        look.inCombat = false;
+        rx::HazardLook(state, fight, agg, look, std::vector<Aura>{}, alive, role);
+        auto const lines = agg.TakeHazardLines();
+        CHECK(lines.size() == 1 && lines[0].rfind("[REACTION] hazard fight bot=Vztmag role=dps", 0) == 0 && fight.Empty());
+
+        cloud[0].soughtUnknown = true;
+        look.nowMs = 10000;
+        look.inCombat = true;
+        rx::HazardLook(state, fight, agg, look, cloud, alive, role);
+        rx::RecordHazardStays(state.CloseAll(70000), 9, "Vztmag", rx::Role::Dps, fight, agg);
+        auto const over = agg.TakeHazardLines();
+        CHECK(over.size() == 1 && over[0] ==
+            "[REACTION] hazard stay bot=Vztmag role=dps spell=17742 reaction=- inside=60000 still=0 damage=0 ordered=0 end=run-over sought=unknown");
+        CHECK(fight.runOver == 1 && !state.AnyOpen());
+        CHECK(rx::FormatHazardRunLine(agg.TakeHazardLongest({ 9 })) == "longest in a harmful effect: dps 60.0");
     }
 
     std::printf("%s: %d checks, %d failed\n", g_fail ? "FAIL" : "PASS", g_checks, g_fail);

@@ -291,10 +291,11 @@ void DumpActionCounts();
 std::vector<std::string> TakeReactionMetricLines();
 
 // Hazard exit (the same key, #1281): the damage a bot took, the stay and fight lines waiting to be written, and a run's one line for
-// its bots (their guid counters) since it was last asked. All nothing with the key off.
+// its bots since it was last asked (`runEnds`: their stays still under way are closed and counted first). All nothing with the key
+// off.
 void NoteHazardDamage(Player* victim, uint32 spellId, uint32 damage);
 std::vector<std::string> TakeHazardStayLines();
-std::string TakeHazardRunLine(std::vector<uint64> const& botCounters);
+std::string TakeHazardRunLine(std::vector<ObjectGuid> const& bots, bool runEnds = false);
 
 struct BrainDeleter
 {

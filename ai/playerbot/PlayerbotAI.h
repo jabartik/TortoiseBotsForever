@@ -1595,8 +1595,11 @@ protected:
     void TickReactionHazard();
 
 public:
-    // The bot was ordered out of a ground effect; it took `damage` by `spellId`.
+    // The bot was ordered out of a ground effect (of the cloud at that centre, when the order names one); it took `damage` by
+    // `spellId`; the dungeon run it is in ended.
     void NoteReactionHazardOrder();
+    void NoteReactionHazardOrder(float cloudX, float cloudY);
+    void CloseReactionHazard();
     void NoteReactionHazardDamage(uint32 spellId, uint32 damage) { m_reactionHazard.OnDamage(spellId, damage); }
 
     // The "interrupt target" pick returned `target`.

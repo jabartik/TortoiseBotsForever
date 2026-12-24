@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <unordered_map>
 
+#include "playerbot/BossTacticsMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "host/TbAoeKeepLanding.h"
@@ -465,9 +466,24 @@ void PlayerbotAI::NoteReactionHazardOrder()
     m_reactionHazard.OnOrder(WorldTimer::getMSTime());
 }
 
-// AiPlayerbot.ReactionMetrics (#1281): one look at the harmful ground auras on the bot. The aura is the truth: a ground effect's aura
-// that is not positive, judged by the step-out's own test (DynObjIsHostileHazard, creature casters only, a sought cloud left out).
-// It reads the bot's own auras, searches nothing and changes nothing the bot does.
+void PlayerbotAI::NoteReactionHazardOrder(float cloudX, float cloudY)
+{
+    m_reactionHazard.OnOrder(WorldTimer::getMSTime(), cloudX, cloudY);
+}
+
+void PlayerbotAI::CloseReactionHazard()
+{
+    std::vector<ai::reaction::HazardStay> const ended = m_reactionHazard.CloseAll(WorldTimer::getMSTime());
+    if (ended.empty())
+        return;
+    ai::reaction::Role const role = IsTank(bot) ? ai::reaction::Role::Tank
+        : (IsHeal(bot) ? ai::reaction::Role::Healer : ai::reaction::Role::Dps);
+    ai::reaction::RecordHazardStays(ended, bot->GetGUID().GetCounter(), bot->GetName(), role, m_reactionHazardFight,
+        ai::reaction::GlobalReactionAggregator());
+}
+
+// AiPlayerbot.ReactionMetrics (#1281): one look at the harmful ground auras on the bot. The aura is the truth. It only observes:
+// the bot's own auras and the static boss rows, no search, no AI value and no boss tactics scan.
 void PlayerbotAI::TickReactionHazard()
 {
     uint32 const nowMs = WorldTimer::getMSTime();
@@ -484,15 +500,15 @@ void PlayerbotAI::TickReactionHazard()
     {
         AuraApplication const* const application = entry.second;
         Aura* const aura = application->GetBase();
-        if (application->IsPositive() || aura->GetType() != DYNOBJ_AURA_TYPE)
+        if (aura->GetType() != DYNOBJ_AURA_TYPE)
             continue;
         DynamicObject* const dyn = aura->GetDynobjOwner();
-        if (!dyn || !dyn->IsInWorld() || IsSoughtCloudFor(this, bot, dyn))
+        if (!dyn)
             continue;
         Unit* const caster = dyn->GetCaster();
-        bool const casterPlayerControlled = caster && caster->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
-        if (casterPlayerControlled ||
-            !DynObjIsHostileHazard(false, false, caster && sServerFacade.IsFriendlyTo(caster, bot), dyn->GetRadius()))
+        if (!ai::reaction::HazardAuraCounts(application->IsPositive(), dyn->IsInWorld(),
+                caster && caster->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr,
+                caster && sServerFacade.IsFriendlyTo(caster, bot), dyn->GetRadius()))
             continue;
         ai::reaction::HazardAura<ObjectGuid> seen{ aura->GetId(), aura->GetId(), dyn->GetGUID(), dyn->GetPositionX(), dyn->GetPositionY() };
         for (SpellEffectInfo const& effect : aura->GetSpellInfo()->GetEffects())
@@ -501,36 +517,40 @@ void PlayerbotAI::TickReactionHazard()
                 seen.tickSpellId = effect.TriggerSpell;
                 break;
             }
+        // A seek_aura cloud is stood in on purpose, but only while its boss fights: finding that out takes the tick's fight scan,
+        // which the metric must not run. The static rows say which spells it can be; such a stay is marked.
+        if (sPlayerbotAIConfig.dungeonRunSeekAura && GetBossTactics().HasSeekAuraMap(bot->GetMapId()))
+            for (BossTacticRow const& row : GetBossTactics().RowsOnMap(bot->GetMapId()))
+                if (row.kind == BossTacticKind::SeekAura && row.spellId == aura->GetId())
+                {
+                    seen.soughtUnknown = true;
+                    break;
+                }
         auras.push_back(seen);
     }
 
+    ai::reaction::HazardBotLook look;
+    look.nowMs = nowMs;
+    look.alive = bot->IsAlive();
+    look.inCombat = bot->IsInCombat();
     // "Told to stay" is a tank's stay order itself, read only while he stands in something.
-    bool const toldToStay = !auras.empty() && IsTank(bot) &&
-        HasStrategy("stay", bot->IsInCombat() ? BotState::BOT_STATE_COMBAT : BotState::BOT_STATE_NON_COMBAT);
+    look.toldToStay = !auras.empty() && IsTank(bot) &&
+        HasStrategy("stay", look.inCombat ? BotState::BOT_STATE_COMBAT : BotState::BOT_STATE_NON_COMBAT);
+    look.x = bot->GetPositionX();
+    look.y = bot->GetPositionY();
+    look.key = bot->GetGUID().GetCounter();
+    look.name = bot->GetName();
     Map* const map = bot->GetMap();
-    std::vector<ai::reaction::HazardStay> const ended = m_reactionHazard.OnLook(nowMs, bot->IsAlive(), toldToStay,
-        bot->GetPositionX(), bot->GetPositionY(), auras, [map](ObjectGuid const& guid)
+    ai::reaction::HazardLook(m_reactionHazard, m_reactionHazardFight, ai::reaction::GlobalReactionAggregator(), look, auras,
+        [map](ObjectGuid const& guid)
         {
             DynamicObject* const dyn = map->GetDynamicObject(guid);
             return dyn && dyn->IsInWorld() && dyn->GetDuration() > 0;
+        },
+        [this]
+        {
+            return IsTank(bot) ? ai::reaction::Role::Tank : (IsHeal(bot) ? ai::reaction::Role::Healer : ai::reaction::Role::Dps);
         });
-
-    bool const fightOver = !m_reactionHazardFight.Empty() && !bot->IsInCombat() && !m_reactionHazard.AnyOpen();
-    if (ended.empty() && !fightOver)
-        return;
-    ai::reaction::Role const role = IsTank(bot) ? ai::reaction::Role::Tank
-        : (IsHeal(bot) ? ai::reaction::Role::Healer : ai::reaction::Role::Dps);
-    ai::reaction::ReactionAggregator& agg = ai::reaction::GlobalReactionAggregator();
-    for (ai::reaction::HazardStay const& stay : ended)
-    {
-        agg.RecordHazardStay(bot->GetGUID().GetCounter(), bot->GetName(), role, stay);
-        m_reactionHazardFight.Add(stay);
-    }
-    if (!bot->IsInCombat() && !m_reactionHazard.AnyOpen() && !m_reactionHazardFight.Empty())
-    {
-        agg.QueueHazardLine(ai::reaction::FormatHazardFightLine(bot->GetName(), role, m_reactionHazardFight));
-        m_reactionHazardFight = {};
-    }
 }
 
 bool ai::StandsInGroundCloud(PlayerbotAI* ai, Player* bot)

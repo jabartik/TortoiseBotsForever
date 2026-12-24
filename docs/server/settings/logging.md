@@ -286,13 +286,13 @@ The interrupt line measures, for each cast a bot picks to interrupt, the time fr
 
 **Hazard exit.** A stay is the time a bot carries the aura of a harmful ground effect (a hostile cloud of a creature, the same ones it steps out of). Each bot is looked at every 250 ms at most, and the server puts an aura on or takes it off up to half a second after the bot enters or leaves, so times are only good to under a second. Overlapping clouds of one spell are one stay. One line is written when a stay ends:
 
-`[REACTION] hazard stay bot=<name> role=<role> spell=<id> reaction=<ms|-> inside=<ms> still=<ms> damage=<n> ordered=<0|1> end=<out|effect-ended|dead> [tank_stayed=1]`
+`[REACTION] hazard stay bot=<name> role=<role> spell=<id> reaction=<ms|-> inside=<ms> still=<ms> damage=<n> ordered=<0|1> end=<out|effect-ended|dead|run-over> [tank_stayed=1] [sought=unknown]`
 
-`reaction` runs from the aura to the order to leave or to the first step away from the centre, whichever came first (`-`: neither). `ordered=1` means the step-out or a dungeon run's walk-out ordered it. `end=effect-ended` means the effect ran out on a bot still in it, which is not a good exit. `damage` is what the effect itself did. `tank_stayed=1` marks a tank with a stay order that was never ordered or walked out; such a stay is left out of every statistic below.
+`reaction` runs from the aura to the order to leave or to the first step away from the centre, whichever came first (`-`: neither). `ordered=1` means the step-out from that cloud, or a dungeon run's walk-out, ordered it; an order counts for one stay only. `end=effect-ended` means the effect ran out on a bot still in it, which is not a good exit; `end=run-over` that the dungeon run ended while he was still in it. `damage` is what the effect itself did. `tank_stayed=1` marks a tank that had a stay order for the whole stay and was never ordered or walked out; such a stay is left out of every statistic below. `sought=unknown` marks a spell that a `seek_aura` boss rule of the map names (with `DungeonRunSeekAura` on): bots may stand in it on purpose, and the metric does not work out whether this one did. It is counted like any other.
 
 When a bot is out of combat after one or more stays it gets a summary of them, and once a minute each role gets one:
 
-`[REACTION] hazard fight bot=<name> role=<role> n= mean= median= max= b50= b100= b150= b250= b500= gt500= stays= inside_median= inside_worst= damage= out= ended= dead= tank_stayed=`
+`[REACTION] hazard fight bot=<name> role=<role> n= mean= median= max= b50= b100= b150= b250= b500= gt500= stays= inside_median= inside_worst= damage= out= ended= dead= run_over= tank_stayed=`
 
 `[REACTION] hazard role=<role> ...` (the same fields). `n`, `mean`, `median`, `max` and the buckets are of the reaction times; `inside_median` and `inside_worst` are of the time inside.
 

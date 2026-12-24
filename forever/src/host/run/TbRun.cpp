@@ -2164,11 +2164,11 @@ uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)
 }
 
 // AiPlayerbot.ReactionMetrics (#1281): whose stays in harmful effects the run's report line covers: the leader and the bots it bound.
-std::vector<uint64> HazardKeys(RunRec const& rec)
+std::vector<ObjectGuid> HazardKeys(RunRec const& rec)
 {
-    std::vector<uint64> keys{ rec.leader.GetCounter() };
+    std::vector<ObjectGuid> keys{ rec.leader };
     for (auto const& entry : rec.bound)
-        keys.push_back(entry.first.GetCounter());
+        keys.push_back(entry.first);
     return keys;
 }
 
@@ -2194,7 +2194,7 @@ uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, b
     h3::ReleaseLosPullHold(rec.runId);
     ClearRunMarks(rec);
     // #1281: read before the release below empties `rec.bound`. Empty with AiPlayerbot.ReactionMetrics off.
-    std::string const hazardLine = TortoiseBots::engine::TakeHazardRunLine(HazardKeys(rec));
+    std::string const hazardLine = TortoiseBots::engine::TakeHazardRunLine(HazardKeys(rec), true);
     // A natural end while something still attacks the party: done is said now, but nobody is told to stay and no fight is dropped
     // until it has been left alone (a melee bot told to stay here stood idle while the rest of the pack killed the casters).
     rec.endFight = !stopped && !deferRelease && !rec.corrupt && !DungeonRun::CombatLetGo(rec.run) && PartyAttacked(rec);

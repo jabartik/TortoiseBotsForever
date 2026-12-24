@@ -1525,11 +1525,19 @@ std::vector<std::string> TakeHazardStayLines()
     return ai::reaction::GlobalReactionAggregator().TakeHazardLines();
 }
 
-std::string TakeHazardRunLine(std::vector<uint64> const& botCounters)
+std::string TakeHazardRunLine(std::vector<ObjectGuid> const& bots, bool runEnds)
 {
     if (!g_configReady || !sPlayerbotAIConfig.reactionMetrics)
         return {};
-    return ai::reaction::FormatHazardRunLine(ai::reaction::GlobalReactionAggregator().TakeHazardLongest(botCounters));
+    std::vector<std::uint64_t> keys;
+    for (ObjectGuid const& guid : bots)
+    {
+        keys.push_back(guid.GetCounter());
+        if (runEnds)
+            if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(guid))
+                ai->CloseReactionHazard();
+    }
+    return ai::reaction::FormatHazardRunLine(ai::reaction::GlobalReactionAggregator().TakeHazardLongest(keys));
 }
 }
 }
@@ -1609,7 +1617,7 @@ void DumpActionCounts() {}
 std::vector<std::string> TakeReactionMetricLines() { return {}; }
 void NoteHazardDamage(Player*, uint32, uint32) {}
 std::vector<std::string> TakeHazardStayLines() { return {}; }
-std::string TakeHazardRunLine(std::vector<uint64> const&) { return {}; }
+std::string TakeHazardRunLine(std::vector<ObjectGuid> const&, bool) { return {}; }
 }
 }
 

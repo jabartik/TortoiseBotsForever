@@ -8,6 +8,8 @@
 // castable after GCD ended, and stale gaps past kDefaultMaxGcdGapMs are excluded from the latency buckets and
 // counted separately. Pure policy/aggregator, no core types; tested by tools/test_reaction_metrics_policy.cpp.
 
+#include "AvoidAoePolicy.h" // DynObjIsHostileHazard: the step-out's own test
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -121,6 +123,7 @@ constexpr std::uint32_t kHazardNoTime = 0xFFFFFFFFu;  // he was never ordered ou
 constexpr float kHazardStillYd = 0.5f;               // moved less than this between two looks: standing
 constexpr float kHazardAwayYd = 1.0f;                // this much farther from the centre than he was: started out
 constexpr std::uint32_t kHazardEarlyOrderMs = 1000;  // the step-out starts on the circle, before the aura lands
+constexpr float kHazardOrderCentreYd = 1.0f;         // an order is for the cloud at this centre
 constexpr std::size_t kHazardMaxSamples = 4096;      // times kept for the medians of one window or fight
 constexpr std::size_t kHazardMaxLines = 512;         // stay and fight lines waiting to be written
 
@@ -129,7 +132,15 @@ enum class StayEnd : std::uint8_t
     Out,         // the aura is gone and the effect is still there: he is out
     EffectEnded, // the effect ended under him: not a good exit
     Dead,
+    RunOver,     // still in it when the dungeon run ended
 };
+
+// Which of a bot's ground effect auras count: a harmful one whose effect is still in the world, laid by no player or pet, and one the
+// step-out would take (DynObjIsHostileHazard).
+inline bool HazardAuraCounts(bool positive, bool effectInWorld, bool casterPlayerControlled, bool casterFriendly, float radius)
+{
+    return effectInWorld && !casterPlayerControlled && DynObjIsHostileHazard(positive, false, casterFriendly, radius);
+}
 
 // A harmful ground effect's aura on the bot at one look. `tickSpellId`: the spell its damage comes by (the aura's own, or the one
 // it triggers). `effect` names the effect on the ground; (cx, cy) is its centre.
@@ -140,6 +151,7 @@ struct HazardAura
     std::uint32_t tickSpellId = 0;
     Id effect{};
     float cx = 0.0f, cy = 0.0f;
+    bool soughtUnknown = false; // a boss rule of the map has bots stand in this spell's cloud; whether this one does was not asked
 };
 
 // One stay: from the look that first saw the aura to the look that saw it end.
@@ -153,6 +165,7 @@ struct HazardStay
     StayEnd end = StayEnd::Out;
     bool ordered = false;
     bool tankStayed = false;                  // a tank told to stay, never sent or moved out: counted apart
+    bool soughtUnknown = false;
 };
 
 inline std::uint32_t MedianMs(std::vector<std::uint32_t> values)
@@ -170,7 +183,7 @@ struct HazardCounts
 {
     BucketCounts reaction;
     std::vector<std::uint32_t> reactionMs, insideMs;
-    std::uint64_t stays = 0, damage = 0, out = 0, ended = 0, dead = 0, tankStayed = 0;
+    std::uint64_t stays = 0, damage = 0, out = 0, ended = 0, dead = 0, runOver = 0, tankStayed = 0;
     std::uint32_t insideWorstMs = 0;
 
     bool Empty() const { return !stays && !tankStayed; }
@@ -187,7 +200,7 @@ struct HazardCounts
         }
         ++stays;
         damage += stay.damage;
-        ++(stay.end == StayEnd::Out ? out : stay.end == StayEnd::Dead ? dead : ended);
+        ++(stay.end == StayEnd::Out ? out : stay.end == StayEnd::Dead ? dead : stay.end == StayEnd::RunOver ? runOver : ended);
         insideWorstMs = std::max(insideWorstMs, stay.insideMs);
         if (insideMs.size() < kHazardMaxSamples)
             insideMs.push_back(stay.insideMs);
@@ -209,8 +222,10 @@ inline std::string FormatHazardStayLine(std::string const& bot, Role role, Hazar
         " still=" + std::to_string(s.stillMs) +
         " damage=" + std::to_string(s.damage) +
         " ordered=" + (s.ordered ? "1" : "0") +
-        " end=" + (s.end == StayEnd::Out ? "out" : s.end == StayEnd::Dead ? "dead" : "effect-ended") +
-        (s.tankStayed ? " tank_stayed=1" : "");
+        " end=" + (s.end == StayEnd::Out ? "out" : s.end == StayEnd::Dead ? "dead"
+            : s.end == StayEnd::RunOver ? "run-over" : "effect-ended") +
+        (s.tankStayed ? " tank_stayed=1" : "") +
+        (s.soughtUnknown ? " sought=unknown" : "");
 }
 
 // n, mean, median, max and the buckets are of the reaction times (the interrupt line's shape); inside_* of the time inside.
@@ -235,6 +250,7 @@ inline std::string FormatHazardCounts(HazardCounts const& c)
         " out=" + std::to_string(c.out) +
         " ended=" + std::to_string(c.ended) +
         " dead=" + std::to_string(c.dead) +
+        " run_over=" + std::to_string(c.runOver) +
         " tank_stayed=" + std::to_string(c.tankStayed);
 }
 
@@ -288,14 +304,41 @@ public:
     }
     void Reset() { *this = {}; }
 
-    // The bot was ordered out of a ground effect (the step-out, or the run's walk out).
+    // The bot was ordered out of the cloud centred at (cx, cy): the step-out. One stay takes the order (the next look gives it
+    // to the stay of that cloud, also one whose aura lands up to kHazardEarlyOrderMs later), and then it is used up.
+    void OnOrder(std::uint32_t nowMs, float cx, float cy)
+    {
+        orderMs_ = nowMs;
+        orderX_ = cx;
+        orderY_ = cy;
+        orderNamesCloud_ = true;
+        hasOrder_ = true;
+    }
+
+    // An order that names no cloud (the run's walk out): for one stay already under way.
     void OnOrder(std::uint32_t nowMs)
     {
         orderMs_ = nowMs;
+        orderNamesCloud_ = false;
         hasOrder_ = true;
+    }
+
+    // The run ended: every stay under way ends here.
+    std::vector<HazardStay> CloseAll(std::uint32_t nowMs)
+    {
+        std::vector<HazardStay> ended;
         for (Open& open : open_)
-            if (open.used)
-                Order(open, nowMs);
+        {
+            if (!open.used)
+                continue;
+            Claim(open, open.cx, open.cy);
+            open.stay.insideMs = nowMs - open.cameMs;
+            open.stay.end = StayEnd::RunOver;
+            open.stay.tankStayed = StayedByOrder(open);
+            ended.push_back(open.stay);
+            open = Open{};
+        }
+        return ended;
     }
 
     // Damage the bot took by `spellId`.
@@ -325,10 +368,15 @@ public:
             open.stay.insideMs = nowMs - open.cameMs;
             if (stood)
                 open.stay.stillMs += since;
+            Claim(open, open.cx, open.cy);
             HazardAura<Id> const* aura = nullptr;
             for (HazardAura<Id> const& a : auras)
-                if (alive && a.spellId == open.stay.spellId && (!aura || a.effect == open.effect))
-                    aura = &a;
+                if (alive && a.spellId == open.stay.spellId)
+                {
+                    Claim(open, a.cx, a.cy);
+                    if (!aura || a.effect == open.effect)
+                        aura = &a;
+                }
             if (aura)
             {
                 if (!(aura->effect == open.effect)) // another cloud of the same spell: judged from its own centre
@@ -338,7 +386,8 @@ public:
                 }
                 open.cx = aura->cx;
                 open.cy = aura->cy;
-                open.toldToStay = open.toldToStay || toldToStay;
+                open.toldToStay = open.toldToStay && toldToStay; // told to stay for all of it, or he counts like anybody
+                open.stay.soughtUnknown = open.stay.soughtUnknown || aura->soughtUnknown;
                 Watch(open, x, y, nowMs);
                 continue;
             }
@@ -346,14 +395,15 @@ public:
             if (open.stay.end == StayEnd::Out)
                 Watch(open, x, y, nowMs); // the step that took him out may be his first one away
             // A death under a stay order is no healed tank: it counts like any other.
-            open.stay.tankStayed = open.toldToStay && open.stay.end != StayEnd::Dead && !open.stay.ordered &&
-                open.stay.reactionMs == kHazardNoTime;
+            open.stay.tankStayed = open.stay.end != StayEnd::Dead && StayedByOrder(open);
             ended.push_back(open.stay);
             open = Open{};
         }
         if (alive)
             for (HazardAura<Id> const& aura : auras)
                 Begin(aura, nowMs, toldToStay, x, y);
+        if (hasOrder_ && static_cast<std::int32_t>(nowMs - orderMs_) > static_cast<std::int32_t>(kHazardEarlyOrderMs))
+            hasOrder_ = false; // no stay came for it
         lastLookMs_ = nowMs;
         lastX_ = x;
         lastY_ = y;
@@ -379,11 +429,27 @@ private:
         return std::sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by));
     }
 
-    static void Order(Open& open, std::uint32_t nowMs)
+    static bool StayedByOrder(Open const& open)
     {
+        return open.toldToStay && !open.stay.ordered && open.stay.reactionMs == kHazardNoTime;
+    }
+
+    // Gives the waiting order to `open` if it is its own, judged by one of its clouds' centres.
+    void Claim(Open& open, float cx, float cy)
+    {
+        if (!hasOrder_)
+            return;
+        std::int32_t const after = static_cast<std::int32_t>(orderMs_ - open.cameMs);
+        bool const own = orderNamesCloud_
+            ? Distance(cx, cy, orderX_, orderY_) <= kHazardOrderCentreYd && after >= -static_cast<std::int32_t>(kHazardEarlyOrderMs)
+            : after >= 0;
+        if (!own)
+            return;
+        hasOrder_ = false;
         open.stay.ordered = true;
-        if (open.stay.reactionMs == kHazardNoTime)
-            open.stay.reactionMs = nowMs - open.cameMs;
+        std::uint32_t const reaction = after > 0 ? std::uint32_t(after) : 0u;
+        if (open.stay.reactionMs == kHazardNoTime || reaction < open.stay.reactionMs)
+            open.stay.reactionMs = reaction;
     }
 
     static void Watch(Open& open, float x, float y, std::uint32_t nowMs)
@@ -416,16 +482,15 @@ private:
         free->cy = aura.cy;
         free->nearestYd = Distance(x, y, aura.cx, aura.cy);
         free->stay.spellId = aura.spellId;
-        if (hasOrder_ && nowMs - orderMs_ <= kHazardEarlyOrderMs)
-        {
-            free->stay.ordered = true;
-            free->stay.reactionMs = 0;
-        }
+        free->stay.soughtUnknown = aura.soughtUnknown;
+        Claim(*free, aura.cx, aura.cy);
     }
 
     std::array<Open, kMaxOpen> open_{};
     std::uint32_t lastLookMs_ = 0;
     std::uint32_t orderMs_ = 0;
+    float orderX_ = 0.0f, orderY_ = 0.0f;
+    bool orderNamesCloud_ = false;
     float lastX_ = 0.0f, lastY_ = 0.0f;
     bool looked_ = false;
     bool hasOrder_ = false;
@@ -574,6 +639,49 @@ private:
     std::vector<std::string> lines_;
     std::map<std::uint64_t, HazardLongest> longest_;
 };
+
+// Stays that ended, into the window and the bot's fight.
+inline void RecordHazardStays(std::vector<HazardStay> const& ended, std::uint64_t botKey, std::string const& bot, Role role,
+    HazardCounts& fight, ReactionAggregator& agg)
+{
+    for (HazardStay const& stay : ended)
+    {
+        agg.RecordHazardStay(botKey, bot, role, stay);
+        fight.Add(stay);
+    }
+}
+
+// What one look reads of the bot.
+struct HazardBotLook
+{
+    std::uint32_t nowMs = 0;
+    bool alive = false;
+    bool inCombat = false;
+    bool toldToStay = false; // a tank with a stay order
+    float x = 0.0f, y = 0.0f;
+    std::uint64_t key = 0;
+    std::string name;
+};
+
+// One look of one bot (PlayerbotAI::TickReactionHazard): the stays that ended are written, and a fight that is over (out of combat,
+// nothing under way) gets its line. `roleOf` is asked only when there is something to write.
+template <class Id, class EffectAlive, class RoleOf>
+void HazardLook(BotHazardState<Id>& state, HazardCounts& fight, ReactionAggregator& agg, HazardBotLook const& bot,
+    std::vector<HazardAura<Id>> const& auras, EffectAlive effectAlive, RoleOf roleOf)
+{
+    std::vector<HazardStay> const ended =
+        state.OnLook(bot.nowMs, bot.alive, bot.toldToStay, bot.x, bot.y, auras, effectAlive);
+    bool const over = !bot.inCombat && !state.AnyOpen();
+    if (ended.empty() && (!over || fight.Empty()))
+        return;
+    Role const role = roleOf();
+    RecordHazardStays(ended, bot.key, bot.name, role, fight, agg);
+    if (over && !fight.Empty())
+    {
+        agg.QueueHazardLine(FormatHazardFightLine(bot.name, role, fight));
+        fight = {};
+    }
+}
 
 inline ReactionAggregator& GlobalReactionAggregator()
 {

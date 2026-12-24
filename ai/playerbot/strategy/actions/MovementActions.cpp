@@ -7518,8 +7518,9 @@ bool AvoidAoeAction::Execute(Event& event)
     keptStep = AoeKeptStep{};
     ledgeStepExempt = false;
     bool const moved = StrafeToSafety(center, radius, &outcome);
-    if (moved && sPlayerbotAIConfig.reactionMetrics)
-        ai->NoteReactionHazardOrder(); // #1281: ordered out
+    // #1281: ordered out of this cloud. A step from a trap or a trigger NPC is no order out of a cloud.
+    if (moved && stepFromCloud && sPlayerbotAIConfig.reactionMetrics)
+        ai->NoteReactionHazardOrder(center.getX(), center.getY());
     // AiPlayerbot.AvoidAoeKeepLanding: the reaction lasts the walk, so nothing orders it again or stops it.
     if (moved && TortoiseBots::aoe::KeepLandingOn(bot))
     {
@@ -7619,6 +7620,7 @@ bool AvoidAoeAction::AvoidAuraWithDynamicObj(float& outRadius, WorldPosition& ou
     // Creature-cast clouds only: a player's (or a pet's) ground effect is left
     // to the normal engines, so the open world and PvP stay unchanged.
     hazardFlat = false;
+    stepFromCloud = false;
     std::vector<AoeHazardCircle> clouds;
     CollectDamagingDynObjHazards(ai, bot, clouds, true);
     for (AoeHazardCircle const& circle : clouds)
@@ -7627,6 +7629,7 @@ bool AvoidAoeAction::AvoidAuraWithDynamicObj(float& outRadius, WorldPosition& ou
             continue;
         outRadius = circle.radius + circle.landOutYd; // where a landing is clear of it
         hazardFlat = circle.flat;
+        stepFromCloud = true;
         outCenter = WorldPosition(bot->GetMapId(), circle.x, circle.y, circle.z);
         return true;
     }

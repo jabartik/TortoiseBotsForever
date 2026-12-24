@@ -106,9 +106,15 @@ class ReactionMetricsWiringTest(unittest.TestCase):
         body = values[values.index("void PlayerbotAI::TickReactionHazard()"):values.index("bool ai::StandsInGroundCloud(")]
         self.assertIn("bot->GetAppliedAuras()", body)  # the aura is the truth
         self.assertIn("DYNOBJ_AURA_TYPE", body)
-        self.assertNotIn("CollectDamaging", body)  # it must not move the step-out's clocks
+        # It only observes: nothing that moves the step-out's clocks, refreshes an AI value or fills the tick's fight scan.
+        for call in ("CollectDamaging", "IsSoughtCloudFor", "ScanBossTactics", "GetValue", "AI_VALUE"):
+            self.assertNotIn(call, body)
+        self.assertIn("ai::reaction::HazardLook(", body)  # the logic itself is run by the policy test
+        self.assertIn("ai::reaction::HazardAuraCounts(", body)
         actions = read("ai/playerbot/strategy/actions/MovementActions.cpp")
-        self.assertRegex(actions, r"if \(moved && sPlayerbotAIConfig\.reactionMetrics\)\s+ai->NoteReactionHazardOrder\(\);")
+        # Only a cloud's step is an order, and it names the cloud: not a trap's or a trigger NPC's.
+        self.assertRegex(actions, r"if \(moved && stepFromCloud && sPlayerbotAIConfig\.reactionMetrics\)\s+"
+                                  r"ai->NoteReactionHazardOrder\(center\.getX\(\), center\.getY\(\)\);")
         self.assertIn("walker->NoteReactionHazardOrder();", read("forever/src/host/run/TbRunOrders.cpp"))
         # Both starts drop stays from before the run.
         self.assertEqual(read("forever/src/host/run/TbRun.cpp").count("TakeHazardRunLine(HazardKeys(*rec));"), 2)
@@ -121,7 +127,7 @@ class ReactionMetricsWiringTest(unittest.TestCase):
         run = read("forever/src/host/run/TbRun.cpp")
         finish = run[run.index("uint32 Finish(RunRec& rec"):]
         # Read while `rec.bound` still holds the party; the line comes before the stop/done event, which stays last.
-        self.assertLess(finish.index("TakeHazardRunLine(HazardKeys(rec))"), finish.index("ApplyStopCombatDrops(rec, nowMs);"))
+        self.assertLess(finish.index("TakeHazardRunLine(HazardKeys(rec), true)"), finish.index("ApplyStopCombatDrops(rec, nowMs);"))
         self.assertLess(finish.index('Note(rec, nowMs, "report", current, hazardLine);'),
                         finish.index('Note(rec, nowMs, stopped ? "stop" : "done", current, why);'))
         for doc in ("docs/server/settings/logging.md", "forever/docs/TB-COMMANDS.md"):
