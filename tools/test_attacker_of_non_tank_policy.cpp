@@ -221,6 +221,62 @@ int main()
         CHECK(AttackerOfNonTankPick(candidates) == 1);
     }
 
+    // Cannon Master Willey (find-willey-L-1224): 'everybody on Willey until he is dead', and the tank left for the riflemen
+    // at 35 s (42 and 46 s in the fights before): 67.5 s of 114.5 on them.
+    {
+        ai::HeldBossFoeFacts rifle;
+        rifle.bossOnTank = true;
+        rifle.victimMember = true; // shooting the mage from where it stands
+        rifle.victimHealthPct = 80.0f;
+        CHECK(!ai::HeldBossTankMayTake(rifle));
+        rifle.victimHealer = true; // on the healer, but not in melee
+        CHECK(!ai::HeldBossTankMayTake(rifle));
+        rifle.victimHealthPct = 10.0f; // a standing shooter is never chased
+        CHECK(!ai::HeldBossTankMayTake(rifle));
+
+        ai::HeldBossFoeFacts add = rifle;
+        add.victimHealer = true;
+        add.victimHealthPct = 90.0f;
+        add.inVictimMelee = true; // it hits the healer in melee
+        CHECK(ai::HeldBossTankMayTake(add));
+        add.victimHealer = false; // on a healthy damage dealer: the tank stays
+        CHECK(!ai::HeldBossTankMayTake(add));
+        add.victimHealthPct = 40.0f; // "under 40 %"
+        CHECK(!ai::HeldBossTankMayTake(add));
+        add.victimHealthPct = 39.0f;
+        CHECK(ai::HeldBossTankMayTake(add));
+        add.inVictimMelee = false;
+        add.moving = true; // it runs at him
+        CHECK(ai::HeldBossTankMayTake(add));
+        add.victimMember = false;
+        CHECK(!ai::HeldBossTankMayTake(add));
+
+        rifle.tankHoldRow = true; // a tactic row hands this add to the tank
+        CHECK(ai::HeldBossTankMayTake(rifle));
+        rifle.tankHoldRow = false;
+        rifle.isBoss = true;
+        CHECK(ai::HeldBossTankMayTake(rifle));
+        rifle.isBoss = false;
+        rifle.bossOnTank = false; // no such boss on him: the pick is as before
+        CHECK(ai::HeldBossTankMayTake(rifle));
+    }
+    // Asked per tank: five with one tank on the boss, forty with four tanks of which one has him.
+    {
+        int const sizes[][2] = { { 5, 1 }, { 40, 4 } };
+        for (auto const& size : sizes)
+        {
+            int held = 0;
+            for (int tank = 0; tank < size[1]; ++tank)
+            {
+                ai::HeldBossFoeFacts f;
+                f.bossOnTank = tank == 0;
+                f.victimMember = true;
+                held += ai::HeldBossTankMayTake(f) ? 0 : 1;
+            }
+            CHECK(held == 1);
+        }
+    }
+
     // Empty scan / nothing fighting: no pick.
     {
         std::vector<AttackerOfNonTankCandidate> candidates;

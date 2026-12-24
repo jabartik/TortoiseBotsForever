@@ -17,6 +17,8 @@
 #include "playerbot/policy/combat/ImmuneTargetPolicy.h"
 #include "host/TbIgnore.h"
 #include "runtime/BossPlanQuery.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
+#include "host/TbGuidKey.h"
 
 using namespace ai;
 using namespace MaNGOS;
@@ -85,9 +87,39 @@ std::list<ObjectGuid> PossibleAttackTargetsValue::WithImmune(PlayerbotAI* ai)
     return list;
 }
 
+bool PossibleAttackTargetsValue::SeenToCast(Player* bot, Unit* target)
+{
+    return bot && target && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS) &&
+        target->IsWithinLOSInMap(bot, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::M2);
+}
+
+bool PossibleAttackTargetsValue::LeftUnseen(Unit* target, Player* player)
+{
+    PlayerbotAI* ai = target && player ? PlayerbotAIStorage::Instance().GetAI(player) : nullptr;
+    if (!ai)
+        return false;
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    LastMovement& lm = context->GetValue<LastMovement&>("last movement")->Get();
+    uint64_t const key = TortoiseBots::guid::Key(target->GetGUID());
+    if (!lm.sightAside.Holds(key, WorldTimer::getMSTime()))
+        return false;
+
+    bool const seen = SeenToCast(player, target);
+    if (seen)
+        lm.sightAside.Drop(key);
+    std::list<ObjectGuid> const possible = context->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+    bool const other = std::any_of(possible.begin(), possible.end(),
+        [target](ObjectGuid const& guid) { return guid != target->GetGUID(); });
+    return RangedSightLeaves(true, seen, other);
+}
+
 bool PossibleAttackTargetsValue::LeftAsImmune(Unit* target, Player* player)
 {
     PlayerbotAI* ai = target && player ? PlayerbotAIStorage::Instance().GetAI(player) : nullptr;
+    // Every pick that leaves an immune unit leaves one this bot cannot see, too (LeftUnseen).
+    if (ai && LeftUnseen(target, player))
+        return true;
     if (!ai || !target->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL))
         return false;
 

@@ -15,6 +15,7 @@
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "../../../../runtime/PlayerbotAIStorage.h"
+#include "../../../../runtime/CommandedGroupQuery.h"
 
 using namespace ai;
 
@@ -165,6 +166,50 @@ namespace
     }
 } // namespace
 
+Unit* ai::HeldKillFirstBoss(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || !ai->IsTank(bot) || TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty())
+        return nullptr;
+
+    for (Unit* unit : bot->getAttackers())
+    {
+        // A boss immune to all damage is not held: its helpers are the fight then.
+        if (!unit || !unit->IsAlive() || unit->GetVictim() != bot || unit->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL))
+            continue;
+        const std::vector<BossTacticRow>* rows = GetBossTactics().Rows(unit->GetMapId(), unit->GetEntry());
+        if (!rows)
+            continue;
+        for (const BossTacticRow& row : *rows)
+            if (row.kind == BossTacticKind::KillFirst && TacticSubjectEntry(row) == unit->GetEntry() &&
+                RowGateOpen(row, sPlayerbotAIConfig.dungeonRunAuraTactics, int(unit->GetHealthPct()),
+                    row.botAura && bot->HasAura(row.botAura)))
+                return unit;
+    }
+    return nullptr;
+}
+
+bool ai::HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe)
+{
+    if (!boss || !foe)
+        return true;
+
+    HeldBossFoeFacts facts;
+    facts.bossOnTank = true;
+    facts.isBoss = foe == boss;
+    facts.tankHoldRow = MarkHasTankHoldRow(foe);
+    Unit* const victim = foe->GetVictim();
+    Player* const member = victim ? victim->ToPlayer() : nullptr;
+    facts.victimMember = member && (member == bot || (bot->GetGroup() && member->GetGroup() == bot->GetGroup()));
+    if (facts.victimMember)
+    {
+        facts.victimHealer = PlayerbotAI::IsHeal(member, true);
+        facts.victimHealthPct = member->GetHealthPct();
+        facts.inVictimMelee = foe->IsWithinMeleeRange(member);
+        facts.moving = foe->isMoving() || (foe->movespline && !foe->movespline->Finalized());
+    }
+    return HeldBossTankMayTake(facts);
+}
+
 // mod-playerbots FindTankTargetSmartStrategy (a63c6b67, refined by 0a76fc1d):
 // bucket attackers by GetIntervalLevel instead of a flat lowest-threat
 // tournament. Loose mobs (nothing held) come first so adds get picked up;
@@ -173,7 +218,8 @@ namespace
 class FindTankTargetSmartStrategy : public FindNonCcTargetStrategy
 {
 public:
-    FindTankTargetSmartStrategy(PlayerbotAI* ai) : FindNonCcTargetStrategy(ai) {}
+    FindTankTargetSmartStrategy(PlayerbotAI* ai, Unit* heldBoss = nullptr) : FindNonCcTargetStrategy(ai),
+        heldBoss(heldBoss) {}
 
 public:
     virtual void CheckAttacker(Unit* attacker, ThreatManager* /*threatManager*/) override
@@ -190,6 +236,9 @@ public:
             return;
 
         if (IsCcTarget(attacker) || SkipsCrowdControlledTarget(ai, attacker)) return;
+
+        // With a kill-first boss on him the tank takes only what HeldBossLetsTankTake lets him.
+        if (heldBoss && !::ai::HeldBossLetsTankTake(ai, bot, heldBoss, attacker)) return;
 
         // #947 (liquid r3): a runner the reach action would stop at a damaging liquid's edge is no pick (ai::RunnerNotPicked): the tank
         // would attack, stop, drop and pick it again every tick, and build no threat on its other mobs meanwhile.
@@ -316,6 +365,8 @@ public:
         return false;
     }
 
+private:
+    Unit* const heldBoss;
 };
 
 
@@ -353,6 +404,10 @@ Unit* TankTargetValue::Calculate()
     Unit* rti = RtiTargetValue::CalculateFocus();
     if (rti && (AttackersValue::IsKeepoutSetAside(rti, bot) || AttackersValue::IgnoresTrainingDummy(rti, bot) ||
             PossibleAttackTargetsValue::LeftAsImmune(rti, bot)))   // nor a marked dummy, or an immune unit, without an order
+        rti = nullptr;
+    // A kill-first boss on this tank keeps him: a mark on another enemy does not walk him off it.
+    Unit* const heldBoss = HeldKillFirstBoss(ai, bot);
+    if (rti && !HeldBossLetsTankTake(ai, bot, heldBoss, rti))
         rti = nullptr;
     // A ranged_only subject is out of the melee tanks' reach: they take the adds and the boss's threat stays with the
     // ranged until it lands.
@@ -409,7 +464,7 @@ Unit* TankTargetValue::Calculate()
             return rti;
     }
 
-    FindTankTargetSmartStrategy strategy(ai);
+    FindTankTargetSmartStrategy strategy(ai, heldBoss);
     if (Unit* target = FindTarget(&strategy))
         return target;
     // Only CC-marked mobs left: pick the last one up instead of idling.

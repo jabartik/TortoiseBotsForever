@@ -968,7 +968,11 @@ bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMa
                 // own StopMoving is never reached for a free bot because this
                 // probe refuses first. Stand it for a combat cast; the next
                 // tick's cast passes the gate.
-                if (!HasActivePlayerMaster() && sServerFacade.IsInCombat(bot) && bot->GetVictim())
+                // A walk into sight of the target is not stopped: standing there, no cast would reach it either.
+                LastMovement const& walk = aiObjectContext->GetValue<LastMovement&>("last movement")->Get();
+                bool const sightWalk = walk.reachWalkSight && walk.reachWalkHostile && walk.reachWalkSplineId &&
+                    bot->movespline->GetId() == walk.reachWalkSplineId;
+                if (!sightWalk && !HasActivePlayerMaster() && sServerFacade.IsInCombat(bot) && bot->GetVictim())
                     bot->StopMoving();
 
                 if (checkResult)

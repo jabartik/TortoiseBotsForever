@@ -90,9 +90,10 @@ namespace ai
 
     // `path` runs from the healer (front) towards the friend (back). The spot is the first one that sees him, a step
     // further on. stepOk(from, to) refuses a leg (door, ledge, cloud): nothing past it is walked to, and nothing past
-    // kHealSightMaxWalkYd of walking.
+    // maxWalkYd of walking.
     template <typename SeesFn, typename StepFn>
-    inline RangedApproachChoice SelectHealSightPoint(std::vector<ApproachPoint> const& path, SeesFn sees, StepFn stepOk)
+    inline RangedApproachChoice SelectHealSightPoint(std::vector<ApproachPoint> const& path, SeesFn sees, StepFn stepOk,
+        float maxWalkYd = kHealSightMaxWalkYd)
     {
         RangedApproachChoice choice;
         float past = 0.0f;
@@ -113,7 +114,7 @@ namespace ai
                 to.y = a.y + (b.y - a.y) * t;
                 to.z = a.z + (b.z - a.z) * t;
                 walked += std::sqrt(ApproachDistanceSq(from, to));
-                if (walked > kHealSightMaxWalkYd || !stepOk(from, to))
+                if (walked > maxWalkYd || !stepOk(from, to))
                     return choice;
                 if (sees(to))
                 {
@@ -130,5 +131,95 @@ namespace ai
             }
         }
         return choice;
+    }
+
+    // --- the same walk for a ranged damage dealer in a bot-led dungeon run (find-willey-L-1224: a hunter stood 52 s
+    // without sight of Cannon Master Willey; "reach spell" was useless because he was in range).
+
+    constexpr std::uint32_t kRangedSightWaitMs = 2000;   // out of sight for longer than this before he walks
+    constexpr float kRangedSightMaxWalkYd = 25.0f;
+    constexpr float kRangedSightPackMarginYd = 5.0f;     // added to a sleeping pack's waking range
+    constexpr std::uint32_t kRangedSightAsideMs = 8000;  // a target with no spot is left this long, then tried again
+
+    struct RangedSightFacts
+    {
+        bool botLedRun = false;
+        bool rangedDps = false;   // neither tank nor healer, fighting from range
+        bool fighting = false;    // the bot and its hostile target are in combat
+        bool inRange = false;     // within the bot's spell or shot range
+        bool inSight = false;     // by the reach's ray and by the cast's, which runs from the target
+        bool heldByPull = false;  // a sight pull, a stand pull not arrived, or a "stay"
+    };
+
+    inline bool RangedSightWanted(RangedSightFacts const& f)
+    {
+        return f.botLedRun && f.rangedDps && f.fighting && f.inRange && !f.inSight && !f.heldByPull;
+    }
+
+    struct RangedSightClock
+    {
+        std::uint64_t target = 0;
+        std::uint32_t sinceMs = 0;
+    };
+
+    inline bool RangedSightDue(RangedSightClock& clock, std::uint64_t target, bool wanted, std::uint32_t nowMs)
+    {
+        if (!wanted)
+        {
+            clock = RangedSightClock();
+            return false;
+        }
+        if (clock.target != target)
+        {
+            clock.target = target;
+            clock.sinceMs = nowMs;
+        }
+        return nowMs - clock.sinceMs > kRangedSightWaitMs;
+    }
+
+    // The targets this bot found no spot to see: while one is left, the picks take the next one of the kill order.
+    struct RangedSightAside
+    {
+        static constexpr std::size_t kSlots = 4;
+        std::uint64_t target[kSlots] = {};
+        std::uint32_t sinceMs[kSlots] = {};
+
+        bool Holds(std::uint64_t key, std::uint32_t nowMs) const
+        {
+            for (std::size_t i = 0; i < kSlots; ++i)
+                if (key && target[i] == key)
+                    return nowMs - sinceMs[i] < kRangedSightAsideMs;
+            return false;
+        }
+
+        void Put(std::uint64_t key, std::uint32_t nowMs)
+        {
+            std::size_t slot = 0; // its own slot, else a free one, else the oldest
+            for (std::size_t i = 0; i < kSlots; ++i)
+            {
+                if (target[i] == key)
+                {
+                    slot = i;
+                    break;
+                }
+                if (target[slot] && (!target[i] || nowMs - sinceMs[i] > nowMs - sinceMs[slot]))
+                    slot = i;
+            }
+            target[slot] = key;
+            sinceMs[slot] = nowMs;
+        }
+
+        void Drop(std::uint64_t key)
+        {
+            for (std::size_t i = 0; i < kSlots; ++i)
+                if (target[i] == key)
+                    target[i] = 0;
+        }
+    };
+
+    // Whether a target set aside is still passed over: not while he sees it again, and not when it is all there is.
+    inline bool RangedSightLeaves(bool aside, bool seen, bool otherTarget)
+    {
+        return aside && !seen && otherTarget;
     }
 }

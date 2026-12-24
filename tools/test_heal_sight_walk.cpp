@@ -211,6 +211,89 @@ static void TestStops()
     CHECK(!ai::HealSightWalkStops(false, 6.0f));
 }
 
+// --- the ranged damage dealer's walk into sight (Cannon Master Willey, find-willey-L-1224: the hunter stood 52 s without
+// line of sight from second 58, "reach spell" useless because the target was in range).
+
+static ai::RangedSightFacts Blind()
+{
+    ai::RangedSightFacts f;
+    f.botLedRun = true;
+    f.rangedDps = true;
+    f.fighting = true;
+    f.inRange = true;
+    f.inSight = false;
+    return f;
+}
+
+static void TestRangedWanted()
+{
+    CHECK(ai::RangedSightWanted(Blind()));
+    ai::RangedSightFacts f = Blind();
+    f.botLedRun = false; // only in a bot-led run
+    CHECK(!ai::RangedSightWanted(f));
+    f = Blind();
+    f.rangedDps = false; // healers have their own walk, melee and tanks their reach
+    CHECK(!ai::RangedSightWanted(f));
+    f = Blind();
+    f.fighting = false; // nobody walks to an enemy before the fight
+    CHECK(!ai::RangedSightWanted(f));
+    f = Blind();
+    f.inRange = false; // out of range is the reach's case
+    CHECK(!ai::RangedSightWanted(f));
+    f = Blind();
+    f.inSight = true;
+    CHECK(!ai::RangedSightWanted(f));
+    f = Blind();
+    f.heldByPull = true; // never out of a sight pull's corner
+    CHECK(!ai::RangedSightWanted(f));
+}
+
+static void TestRangedWait()
+{
+    ai::RangedSightClock c;
+    std::uint32_t const at = 58000;
+    CHECK(!ai::RangedSightDue(c, 10997, true, at));
+    CHECK(!ai::RangedSightDue(c, 10997, true, at + 2000)); // "more than 2 s"
+    CHECK(ai::RangedSightDue(c, 10997, true, at + 2001));
+    CHECK(ai::RangedSightDue(c, 10997, true, at + 52000)); // and stays due: the 52 s of the note
+    CHECK(!ai::RangedSightDue(c, 10997, false, at + 52100)); // seen once: the clock starts over
+    CHECK(!ai::RangedSightDue(c, 10997, true, at + 52200));
+    CHECK(!ai::RangedSightDue(c, 11054, true, at + 56000)); // another target has its own clock
+}
+
+static void TestRangedPoint()
+{
+    // The wall ends 20 yd along: walked. 30 yd along: past the 25 yd cap, no spot (the healer's cap stays 40).
+    std::vector<ApproachPoint> const path = { P(0, 0), P(0, 40) };
+    auto const all = [](ApproachPoint const&, ApproachPoint const&) { return true; };
+    auto const at20 = [](ApproachPoint const& p) { return p.y >= 20.0f; };
+    auto const at30 = [](ApproachPoint const& p) { return p.y >= 30.0f; };
+    CHECK(ai::SelectHealSightPoint(path, at20, all, ai::kRangedSightMaxWalkYd).valid);
+    CHECK(!ai::SelectHealSightPoint(path, at30, all, ai::kRangedSightMaxWalkYd).valid);
+    CHECK(ai::SelectHealSightPoint(path, at30, all).valid);
+    CHECK(ai::kRangedSightMaxWalkYd == 25.0f);
+    CHECK(ai::kRangedSightPackMarginYd == 5.0f);
+}
+
+static void TestRangedAside()
+{
+    ai::RangedSightAside a;
+    CHECK(!a.Holds(10997, 60000));
+    a.Put(10997, 60000);
+    CHECK(a.Holds(10997, 60000 + ai::kRangedSightAsideMs - 1));
+    CHECK(!a.Holds(10997, 60000 + ai::kRangedSightAsideMs)); // then he is tried again
+    a.Put(10997, 70000);
+    a.Put(11054, 70000); // a second blind unit does not give the first one back
+    CHECK(a.Holds(10997, 70500) && a.Holds(11054, 70500));
+    a.Drop(10997); // seen again
+    CHECK(!a.Holds(10997, 70500) && a.Holds(11054, 70500));
+
+    CHECK(ai::RangedSightLeaves(true, false, true));
+    CHECK(!ai::RangedSightLeaves(false, false, true));
+    CHECK(!ai::RangedSightLeaves(true, true, true));   // he is in view again
+    CHECK(!ai::RangedSightLeaves(true, false, false)); // nothing else to fight: he stays the target
+}
+
 // The rule is per member: five with one healer, and forty with four tanks and ten healers.
 static void TestGroups()
 {
@@ -228,6 +311,23 @@ static void TestGroups()
     }
 }
 
+static void TestRangedGroups()
+{
+    // tanks, healers, everybody else is taken as a ranged damage dealer
+    int const sizes[][3] = { { 5, 1, 1 }, { 40, 4, 10 } };
+    for (auto const& size : sizes)
+    {
+        int walkers = 0;
+        for (int i = 0; i < size[0]; ++i)
+        {
+            ai::RangedSightFacts f = Blind();
+            f.rangedDps = i >= size[1] + size[2];
+            walkers += ai::RangedSightWanted(f) ? 1 : 0;
+        }
+        CHECK(walkers == size[0] - size[1] - size[2]);
+    }
+}
+
 int main()
 {
     TestWanted();
@@ -240,6 +340,11 @@ int main()
     TestLeash();
     TestStops();
     TestGroups();
+    TestRangedWanted();
+    TestRangedWait();
+    TestRangedPoint();
+    TestRangedAside();
+    TestRangedGroups();
     std::cout << "PASS test_heal_sight_walk\n";
     return 0;
 }

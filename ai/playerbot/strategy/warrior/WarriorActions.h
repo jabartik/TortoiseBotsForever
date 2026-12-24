@@ -13,6 +13,7 @@
 #include "WarriorGapCloser.h"
 #include "playerbot/policy/combat/RaidSnarePolicy.h"
 #include "playerbot/LedgeHoldGlue.h"
+#include "playerbot/strategy/values/TankTargetValue.h"   // HeldBossLetsTankTake
 
 namespace ai
 {
@@ -659,7 +660,8 @@ namespace ai
         virtual bool isUseful() override
         {
             return CastSnareSpellAction::isUseful() && !TauntRefusedByGate(ai, bot, GetTarget(), "taunt") &&
-                !TauntTargetHeldByOtherTank(bot, GetTarget());
+                !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+                HeldBossLetsTankTake(ai, bot, HeldKillFirstBoss(ai, bot), GetTarget());
         }
     };
 

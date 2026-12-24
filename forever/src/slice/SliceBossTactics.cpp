@@ -22,6 +22,7 @@
 #include "playerbot/strategy/triggers/RaidStrategyTriggers.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
+#include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/strategy/values/HealerCoverage.h"
 #include "playerbot/strategy/values/ThreatValues.h"
 #include "playerbot/policy/raid/UseObjectPolicy.h"
@@ -405,6 +406,7 @@ Unit* FindBossKillFirst(PlayerbotAI* ai,Player* bot,BossTacticsFight const& figh
     {
         Unit* unit=fight.units[i];
         if (unit->HasBreakableByDamageCrowdControlAura()) continue;
+        if (PossibleAttackTargetsValue::LeftUnseen(unit,bot)) continue; // no spot sees it: the next of the kill order
         int priority=256;
         for (auto* row:fight.rows)
             if (row->kind==BossTacticKind::KillFirst && TacticSubjectEntry(*row)==unit->GetEntry() &&

@@ -107,4 +107,33 @@ namespace ai
             return newRank > oldRank;
         return newDistance < oldDistance;
     }
+
+    // While a living boss that its own kill_first row names is on a tank, that tank neither taunts nor runs to another
+    // enemy, but for one that needs it (Cannon Master Willey, find-willey-L-1224: the tank left for the riflemen at
+    // 35 s, the boss turned with him and the ranged lost sight). Asked per tank, so the other tanks of a raid are free.
+    constexpr float kHeldBossMemberLowPct = 40.0f;
+
+    struct HeldBossFoeFacts
+    {
+        bool bossOnTank = false;      // a bot-led run, and such a boss has this tank as its victim
+        bool isBoss = false;          // the enemy asked about is that boss
+        bool tankHoldRow = false;     // a tank_hold row hands this add to the tank
+        bool victimMember = false;    // it hits a group member
+        bool victimHealer = false;
+        bool inVictimMelee = false;
+        bool moving = false;
+        float victimHealthPct = 100.0f;
+    };
+
+    inline bool HeldBossTankMayTake(HeldBossFoeFacts const& f)
+    {
+        if (!f.bossOnTank || f.isBoss || f.tankHoldRow)
+            return true;
+        // An add that stands and shoots does not come to a taunt: never chased.
+        if (!f.victimMember || (!f.inVictimMelee && !f.moving))
+            return false;
+        if (f.victimHealer && f.inVictimMelee)
+            return true;
+        return f.victimHealthPct < kHeldBossMemberLowPct;
+    }
 }

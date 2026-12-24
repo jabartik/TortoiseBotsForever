@@ -585,7 +585,7 @@ namespace ai
             HealSightFacts const facts = HealSightFactsOf(ai, bot, target, range);
             bool const wanted = HealSightWalkWanted(facts);
             HealSightStep const sight =
-                HealSightStepFor(HealSightHeldByPull(facts), wanted, wanted && WalkIntoHealSight(target));
+                HealSightStepFor(HealSightHeldByPull(facts), wanted, wanted && WalkIntoSight(target, false));
             if (sight == HealSightStep::Hold)
             {
                 LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
@@ -889,12 +889,13 @@ namespace ai
             return moved;
         }
 
-        // AiPlayerbot.HealerSightWalk (HealSightWalkPolicy.h): walk the navmesh path towards the friend up to the first spot
-        // that sees him, never through a closed door, over a ledge or into a ground effect; RangedReachWalkSupervise ends
+        // HealSightWalkPolicy.h: walk the navmesh path towards the unit (a healer's friend, AiPlayerbot.HealerSightWalk, or
+        // with `hostile` a ranged damage dealer's target) up to the first spot that sees him, never through a closed door, over a ledge or into a ground effect; RangedReachWalkSupervise ends
         // the walk when he comes into view earlier or the pick moves on. False: no walk at all, so he holds
         // and instant heals go on.
-        bool WalkIntoHealSight(Unit* target)
+        bool WalkIntoSight(Unit* target, bool hostile)
         {
+            sightNoSpot = false;
             Map* map = bot->GetMap();
             if (!map || bot->GetTransport())
                 return false;
@@ -911,7 +912,10 @@ namespace ai
             WorldPosition const targetPosition(target);
             std::vector<WorldPosition> const path = targetPosition.getPathStepFrom(botPosition, bot);
             if (path.size() < 2)
+            {
+                sightNoSpot = true;
                 return false;
+            }
 
             std::vector<ApproachPoint> points;
             points.reserve(path.size() + 1);
@@ -929,6 +933,23 @@ namespace ai
                 points.push_back(point);
             }
 
+            // A damage dealer's walk keeps clear of every sleeping pack's waking range, by a margin.
+            std::vector<ApproachIdlePack> idlePacks;
+            if (hostile)
+                for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "possible targets no los"))
+                {
+                    Unit* unit = ai->GetUnit(guid);
+                    Creature* creature = unit ? unit->ToCreature() : nullptr;
+                    if (!creature || unit == target || !sServerFacade.IsAlive(unit) || unit->IsFriendlyTo(bot) ||
+                        unit->IsInCombat() || unit->GetVictim())
+                        continue;
+                    float const wakeRadius = ai::AggroWakeRangeYd(creature->GetAttackDistance(bot),
+                        creature->m_CombatDistance, creature->GetCombatReach(), bot->GetCombatReach());
+                    if (wakeRadius > 0.0f)
+                        idlePacks.push_back({ unit->GetPositionX(), unit->GetPositionY(),
+                            wakeRadius + kRangedSightPackMarginYd });
+                }
+
             std::vector<AoeHazardCircle> rings;
             CollectDamagingDynObjHazards(ai, bot, rings, true);
             float const eye = bot->GetCollisionHeight();
@@ -937,10 +958,18 @@ namespace ai
             auto const sees = [&](ApproachPoint const& point)
             {
                 float const dx = point.x - target->GetPositionX(), dy = point.y - target->GetPositionY();
-                return dx * dx + dy * dy <= maxDist * maxDist &&
-                    map->isInLineOfSight(bot->GetPhaseShift(), point.x, point.y, point.z + eye, target->GetPositionX(),
+                if (dx * dx + dy * dy > maxDist * maxDist ||
+                    !map->isInLineOfSight(bot->GetPhaseShift(), point.x, point.y, point.z + eye, target->GetPositionX(),
                         target->GetPositionY(), target->GetPositionZ() + friendEye, LINEOFSIGHT_ALL_CHECKS,
-                        VMAP::ModelIgnoreFlags::Nothing);
+                        VMAP::ModelIgnoreFlags::Nothing))
+                    return false;
+                if (!hostile)
+                    return true;
+                // The cast's own ray, from the target's side (PossibleAttackTargetsValue::SeenToCast at this spot).
+                Position const from = target->GetHitSpherePointFor(Position(point.x, point.y, point.z + eye));
+                return map->isInLineOfSight(bot->GetPhaseShift(), from.GetPositionX(), from.GetPositionY(),
+                    from.GetPositionZ(), point.x, point.y, point.z + friendEye, LINEOFSIGHT_ALL_CHECKS,
+                    VMAP::ModelIgnoreFlags::M2);
             };
             auto const stepOk = [&](ApproachPoint const& from, ApproachPoint const& to)
             {
@@ -953,19 +982,35 @@ namespace ai
                 for (AoeHazardCircle const& ring : rings)
                     if (InsideAoeEffect(ring, to.x, to.y, to.z))
                         return false;
+                if (hostile)
+                {
+                    for (ApproachIdlePack const& pack : idlePacks)
+                        if (!ApproachPointClearOfPack(to.x, to.y, front.x, front.y, pack))
+                            return false;
+                    if (!FightTetherAllowsPoint(ai, bot, to.x, to.y, to.z))
+                        return false;
+                }
                 WorldPosition const spot(bot->GetMapId(), to.x, to.y, to.z);
                 return !IsHazardNearPosition(spot);
             };
 
-            RangedApproachChoice const choice = SelectHealSightPoint(points, sees, stepOk);
+            RangedApproachChoice const choice = SelectHealSightPoint(points, sees, stepOk,
+                hostile ? kRangedSightMaxWalkYd : kHealSightMaxWalkYd);
             if (!choice.valid)
+            {
+                sightNoSpot = true;
                 return false;
+            }
 
-            // Past the stand pull's edge once the pull is here; the idle-pack guard reads the route as for every walk.
-            LeashSourceScope const sightScope(*this, StandLeashSource::HealSight);
+            // A healer goes past the stand pull's edge once the pull is here; a damage dealer keeps the edge as for any reach.
+            // The idle-pack guard reads the route as for every walk.
+            LeashSourceScope const sightScope(*this, hostile ? StandLeashSource::HostileReach : StandLeashSource::HealSight);
             uint32 const splineBefore = bot->movespline->GetId();
             if (!MoveTo(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z, false, false, false, false, "move_reach"))
+            {
+                sightNoSpot = true;
                 return false;
+            }
             healSightFailMs = 0;
             if (bot->movespline->GetId() != splineBefore)
             {
@@ -974,7 +1019,8 @@ namespace ai
                 lm.reachWalkRange = range;
                 lm.reachWalkTarget = target->GetGUID();
                 lm.reachWalkSight = true;
-                lm.reachWalkHealPick = AI_VALUE(Unit*, "party member to heal") == target;
+                lm.reachWalkHostile = hostile;
+                lm.reachWalkHealPick = !hostile && AI_VALUE(Unit*, "party member to heal") == target;
                 lm.reachWalkEndX = choice.point.x;
                 lm.reachWalkEndY = choice.point.y;
                 lm.reachWalkEndZ = choice.point.z;
@@ -1491,6 +1537,7 @@ namespace ai
     protected:
         float range;
         std::string spellName;
+        bool sightNoSpot = false;     // WalkIntoSight: the last search ran and gave no walk
     };
 
     class CastReachTargetSpellAction : public CastSpellAction
@@ -1635,6 +1682,51 @@ namespace ai
             if (BossSeatVetoesReach(ai, bot))
                 return false;
             return ReachTargetAction::MoveIntoRange(target, distance);
+        }
+    };
+
+    // The bot's shooting range: a hunter's Auto Shot, else the spell range.
+    inline float RangedSightRange(PlayerbotAI* ai, Player* bot)
+    {
+        float shotMax = 0.0f, shotMin = 0.0f;
+        if (bot->GetClass() == CLASS_HUNTER && ai->GetSpellRange("auto shot", &shotMax, &shotMin) && shotMax > 0.0f)
+            return shotMax;
+        return ai->GetRange("spell");
+    }
+
+    // A ranged damage dealer whose target stayed out of sight (RangedSightSupervise): the healer's sight walk towards it,
+    // and where no spot sees it, the target is set aside so the picks take the next one of the kill order.
+    class RangedSightWalkAction : public ReachTargetAction
+    {
+    public:
+        RangedSightWalkAction(PlayerbotAI* ai) : ReachTargetAction(ai, "ranged sight walk", ai->GetRange("spell")) {}
+
+        bool isUseful() override
+        {
+            if (ai->HasStrategy("stay", ai->GetState()) ||
+                ai::MoveBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true), false))
+                return false;
+            std::vector<AoeHazardCircle> rings;
+            CollectDamagingDynObjHazards(ai, bot, rings, true);
+            for (AoeHazardCircle const& ring : rings)
+                if (InsideAoeHazard(ring, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()))
+                    return false; // the step out of the cloud goes first
+            return GetTarget() != nullptr;
+        }
+
+        bool Execute(Event& event) override
+        {
+            Unit* target = GetTarget();
+            if (!target || BossSeatVetoesReach(ai, bot) || BossOwnerHoldsCasterReach(ai, bot, target) ||
+                LedgeHoldReachHeld(ai, bot, target))
+                return false;
+            range = RangedSightRange(ai, bot);
+            if (WalkIntoSight(target, true))
+                return true;
+            if (sightNoSpot)
+                AI_VALUE(LastMovement&, "last movement").sightAside.Put(
+                    GuidKeyCompat(target->GetGUID()), WorldTimer::getMSTime());
+            return false;
         }
     };
 
