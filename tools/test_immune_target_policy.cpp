@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <vector>
 
 static int checks = 0;
@@ -20,12 +21,30 @@ int main()
     f.playerOrder = false;
     f.immuneToAll = false;    CHECK(!LeaveImmuneTarget(f));         // one school only, or the immunity ended
 
-    std::vector<int> const none, rooted{1}, immune{2}, sheep{3};
-    CHECK(FallbackTargets(rooted, immune, sheep) == rooted);        // a stunned add can be hurt, the immune unit not
-    CHECK(FallbackTargets(none, immune, sheep) == immune);          // never break a sheep while the immune unit stands
-    CHECK(FallbackTargets(none, immune, none) == immune);           // the only enemy stays the target
-    CHECK(FallbackTargets(none, none, sheep) == sheep);
-    CHECK(FallbackTargets(none, none, none).empty());
+    f.immuneToAll = true;     f.otherTarget = true;
+    f.tankOnHim = true;       CHECK(!LeaveImmuneTarget(f));        // the tank keeps the one attacking him
+    f.tankOnHim = false;      CHECK(LeaveImmuneTarget(f));
+
+    // The real list code: unit 1 free, 2 immune, 3 feared, 4 sheep, 5 stunned, 9 not valid.
+    std::map<int, StripKind> const kinds{{1, StripKind::Free}, {2, StripKind::ImmuneToAll}, {3, StripKind::Feared},
+        {4, StripKind::Breakable}, {5, StripKind::Rooted}, {9, StripKind::Refused}};
+    auto const strip = [&kinds](std::vector<int> list, bool getOne = false)
+    {
+        StripTargets(list, getOne, [&kinds](int unit) { return kinds.at(unit); });
+        return list;
+    };
+    using L = std::vector<int>;
+    CHECK(strip({2, 1, 9}) == L{1});                                // the immune unit is left while another can be hurt
+    CHECK(strip({2}) == L{2});                                      // the only enemy stays the target
+    CHECK(strip({2, 5}) == L{5});                                   // a stunned add can be hurt
+    CHECK(strip({3, 2}) == L{2});                                   // a feared add is no reason to chase it
+    CHECK(strip({3, 4}) == L{3});                                   // no immune unit: the feared one, as before
+    CHECK((strip({3, 5}) == L{5, 3}));
+    CHECK(strip({4, 2}) == L{2});                                   // never break a sheep while the immune unit stands
+    CHECK(strip({4}) == L{4});
+    CHECK(strip({9}).empty());
+    CHECK(strip({2, 1}, true) == L{1});                             // getOne: a free unit
+    CHECK(strip({2}, true) == L{2});
 
     std::printf("PASS %d checks\n", checks);
     return 0;

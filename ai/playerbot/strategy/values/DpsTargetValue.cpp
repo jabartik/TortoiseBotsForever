@@ -762,6 +762,9 @@ char const* ai::DamageDealerRefusal(PlayerbotAI* ai, Player* bot, Unit* unit)
         return "not-attackable";
     if (PossibleAttackTargetsValue::HasBreakableCC(unit, bot) || PossibleAttackTargetsValue::HasUnBreakableCC(unit, bot))
         return "crowd-control";
+    // InvalidTargetValue drops it: the plan must not pick it again.
+    if (PossibleAttackTargetsValue::LeftAsImmune(unit, bot))
+        return "immune";
     if (!PossibleAttackTargetsValue::IsValid(unit, bot, sPlayerbotAIConfig.reactDistance, false, false))
         return "no-valid-target";
     if (AttackersValue::IgnoreTarget(unit, bot))

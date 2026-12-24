@@ -13,8 +13,9 @@ using namespace ai;
 
 Unit* AttackerOfNonTankTargetValue::Calculate()
 {
-    std::list<ObjectGuid> attackers =
-        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+    // A tank also sees the all-immune units the list left out: a taunt is no damage.
+    std::list<ObjectGuid> const attackers = ai->IsTank(bot) ? PossibleAttackTargetsValue::WithImmune(ai)
+        : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
     CcGuard ccGuard(ai);
     // A held CC mark may be touched only by the tank's Taunt under the
     // held-mark exception; the IsTank walk and the scan radius never change
@@ -24,12 +25,6 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
     bool const tankTaunt = ai->IsTank(bot);
     float const scanRadius = ai->GetRange("spell");
     Player* const master = ai->GetMaster();
-    // An all-immune unit left out of that list is still taunted off a party member: a taunt is no damage.
-    if (tankTaunt)
-        for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("attackers")->Get())
-            if (Unit* unit = ai->GetUnit(guid))
-                if (PossibleAttackTargetsValue::LeftAsImmune(unit, bot))
-                    attackers.push_back(guid);
 
     std::vector<AttackerOfNonTankCandidate> candidates;
     std::vector<Unit*> units;

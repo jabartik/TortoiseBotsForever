@@ -17,21 +17,63 @@ namespace ai
         bool immuneToAll = false;   // every school, by school or damage immunity (Unit::IsImmunedToDamage, all schools)
         bool playerOrder = false;   // a player's attack order or raid mark names it
         bool otherTarget = false;   // the target list names enemies and not this one
+        bool tankOnHim = false;     // the bot is a tank and the unit attacks it: held (position, taunt)
     };
 
     // Whether a bot leaves this unit: no pick, and dropped if it is the current target.
     inline bool LeaveImmuneTarget(ImmuneTargetFacts const& facts)
     {
-        return facts.immuneToAll && !facts.playerOrder && facts.otherTarget;
+        return facts.immuneToAll && !facts.playerOrder && !facts.tankOnHim && facts.otherTarget;
     }
 
     // What fills a target list the strips emptied: rooted or stunned units (they can be hurt), then the all-immune ones,
-    // then the breakable crowd control (a hit would end it).
+    // then feared ones (picking one is a chase), then the breakable crowd control (a hit would end it). With no immune
+    // unit the feared ones count like the rooted ones.
     template <class List>
-    List const& FallbackTargets(List const& rootedOrStunned, List const& immuneToAll, List const& breakableCc)
+    List FallbackTargets(List rootedOrStunned, List const& immuneToAll, List const& feared, List const& breakableCc)
     {
+        if (immuneToAll.empty())
+            rootedOrStunned.insert(rootedOrStunned.end(), feared.begin(), feared.end());
         if (!rootedOrStunned.empty())
             return rootedOrStunned;
         return immuneToAll.empty() ? breakableCc : immuneToAll;
+    }
+
+    // What one unit of the target list is. Free stays; the set-aside ones come back only into an emptied list.
+    enum class StripKind { Refused, Free, Breakable, Rooted, Feared, ImmuneToAll };
+
+    // The strip of "possible attack targets" (PossibleAttackTargetsValue::RemoveNonThreating). getOne: the first free
+    // unit alone is the answer.
+    template <class List, class KindOf>
+    void StripTargets(List& targets, bool getOne, KindOf kindOf)
+    {
+        List breakableCc, rootedOrStunned, feared, immuneToAll;
+        for (auto it = targets.begin(); it != targets.end();)
+        {
+            StripKind const kind = kindOf(*it);
+            if (kind == StripKind::Free)
+            {
+                if (getOne)
+                {
+                    List one;
+                    one.push_back(*it);
+                    targets = one;
+                    return;
+                }
+                ++it;
+                continue;
+            }
+            if (kind == StripKind::Breakable)
+                breakableCc.push_back(*it);
+            else if (kind == StripKind::Rooted)
+                rootedOrStunned.push_back(*it);
+            else if (kind == StripKind::Feared)
+                feared.push_back(*it);
+            else if (kind == StripKind::ImmuneToAll)
+                immuneToAll.push_back(*it);
+            it = targets.erase(it);
+        }
+        if (targets.empty())
+            targets = FallbackTargets(rootedOrStunned, immuneToAll, feared, breakableCc);
     }
 }

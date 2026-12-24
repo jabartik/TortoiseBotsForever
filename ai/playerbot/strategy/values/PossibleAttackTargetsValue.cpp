@@ -56,56 +56,33 @@ std::list<ObjectGuid> PossibleAttackTargetsValue::Calculate()
 
 void PossibleAttackTargetsValue::RemoveNonThreating(std::list<ObjectGuid>& targets, bool getOne)
 {
-    std::list<ObjectGuid> breakableCC;
-    std::list<ObjectGuid> unBreakableCC;
-    std::list<ObjectGuid> immuneToAll;   // #1265, ImmuneTargetPolicy.h
-
-    for(std::list<ObjectGuid>::iterator tIter = targets.begin(); tIter != targets.end();)
+    // The strip itself is pure and tested: ImmuneTargetPolicy.h.
+    StripTargets(targets, getOne, [this](ObjectGuid guid)
     {
-        Unit* target = ai->GetUnit(*tIter);
+        Unit* target = ai->GetUnit(guid);
         if (!IsValid(target, bot, sPlayerbotAIConfig.sightDistance, true, false))
-        {
-            std::list<ObjectGuid>::iterator tIter2 = tIter;
-            ++tIter;
-            targets.erase(tIter2);
-        }
-        else if (!HasIgnoreCCRti(target, bot) && HasBreakableCC(target, bot))
-        {
-            breakableCC.push_back(*tIter);
-            std::list<ObjectGuid>::iterator tIter2 = tIter;
-            ++tIter;
-            targets.erase(tIter2);
-        }
-        else if (!HasIgnoreCCRti(target, bot) && HasUnBreakableCC(target, bot))
-        {
-            unBreakableCC.push_back(*tIter);
-            std::list<ObjectGuid>::iterator tIter2 = tIter;
-            ++tIter;
-            targets.erase(tIter2);
-        }
-        else if (target->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL))
-        {
-            immuneToAll.push_back(*tIter);
-            tIter = targets.erase(tIter);
-        }
-        else
-        {
-            if (getOne)
-            {
-                // If the target is valid return it straight away
-                std::list<ObjectGuid> result = { *tIter };
-                targets = result;
-                break;
-            }
-            else
-            {
-                ++tIter;
-            }
-        }
-    }
+            return StripKind::Refused;
+        if (!HasIgnoreCCRti(target, bot) && HasBreakableCC(target, bot))
+            return StripKind::Breakable;
+        if (!HasIgnoreCCRti(target, bot) && HasUnBreakableCC(target, bot))
+            return sServerFacade.IsFeared(target) ? StripKind::Feared : StripKind::Rooted;
+        return target->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) ? StripKind::ImmuneToAll : StripKind::Free;
+    });
+}
 
-    if (targets.empty())
-        targets = ai::FallbackTargets(unBreakableCC, immuneToAll, breakableCC);
+std::list<ObjectGuid> PossibleAttackTargetsValue::WithImmune(PlayerbotAI* ai)
+{
+    AiObjectContext* context = ai->GetAiObjectContext();
+    std::list<ObjectGuid> list = context->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+    for (ObjectGuid const& guid : context->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+    {
+        Unit* unit = ai->GetUnit(guid);
+        if (unit && unit->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) &&
+            std::find(list.begin(), list.end(), guid) == list.end() &&
+            IsValid(unit, ai->GetBot(), sPlayerbotAIConfig.sightDistance, true, false))
+            list.push_back(guid);
+    }
+    return list;
 }
 
 bool PossibleAttackTargetsValue::LeftAsImmune(Unit* target, Player* player)
@@ -118,6 +95,7 @@ bool PossibleAttackTargetsValue::LeftAsImmune(Unit* target, Player* player)
     ObjectGuid const guid = target->GetGUID();
     ImmuneTargetFacts facts;
     facts.immuneToAll = true;
+    facts.tankOnHim = PlayerbotAI::IsTank(player) && target->GetVictim() == player;
     // A player's order: an attack order the run did not give, or a raid mark the run did not set.
     facts.playerOrder = context->GetValue<ObjectGuid>("explicit attack target")->Get() == guid &&
         context->GetValue<ObjectGuid>("automated attack target")->Get() != guid;

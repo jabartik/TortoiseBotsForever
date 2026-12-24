@@ -14,10 +14,22 @@ def body(name, head):
 
 
 class ImmuneTargetWiring(unittest.TestCase):
-    def test_the_target_list_sets_all_immune_units_aside(self):
+    def test_the_target_list_runs_the_tested_strip(self):
         strip = body("PossibleAttackTargetsValue.cpp", "void PossibleAttackTargetsValue::RemoveNonThreating(")
-        self.assertIn("IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL)", strip)
-        self.assertIn("ai::FallbackTargets(unBreakableCC, immuneToAll, breakableCC)", strip)
+        for token in ("StripTargets(targets, getOne,", "IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL)", "StripKind::ImmuneToAll",
+                      "IsFeared(target) ? StripKind::Feared : StripKind::Rooted"):
+            self.assertIn(token, strip)
+
+    def test_what_does_no_damage_still_sees_the_immune_unit(self):
+        for name in ("InterruptTargetValue.cpp", "AttackerOfNonTankTargetValue.cpp"):
+            self.assertIn("PossibleAttackTargetsValue::WithImmune(ai)", (ROOT / VALUES / name).read_text(encoding="utf-8"))
+        added = body("PossibleAttackTargetsValue.cpp", "std::list<ObjectGuid> PossibleAttackTargetsValue::WithImmune(")
+        for token in ('"attackers"', "IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL)", "IsValid(unit,"):
+            self.assertIn(token, added)
+
+    def test_the_tank_keeps_the_one_attacking_him(self):
+        rule = body("PossibleAttackTargetsValue.cpp", "bool PossibleAttackTargetsValue::LeftAsImmune(")
+        self.assertIn("facts.tankOnHim = PlayerbotAI::IsTank(player) && target->GetVictim() == player;", rule)
 
     def test_the_rule_reads_the_immunity_the_order_and_the_list(self):
         rule = body("PossibleAttackTargetsValue.cpp", "bool PossibleAttackTargetsValue::LeftAsImmune(")
@@ -40,9 +52,9 @@ class ImmuneTargetWiring(unittest.TestCase):
                 ("TargetValue.cpp", "Unit* TargetValue::GetExplicitAttackTarget()", 1),
                 ("DpsTargetValue.cpp", "Unit* GetGroupTankTarget(", 1),
                 ("DpsTargetValue.cpp", "Unit* DpsTargetValue::Calculate()", 1),
+                ("DpsTargetValue.cpp", "char const* ai::DamageDealerRefusal(", 1),
                 ("DpsTargetValue.cpp", "Unit* DpsAoeTargetValue::Calculate()", 1),
-                ("TankTargetValue.cpp", "Unit* TankTargetValue::Calculate()", 1),
-                ("AttackerOfNonTankTargetValue.cpp", "Unit* AttackerOfNonTankTargetValue::Calculate()", 1)):
+                ("TankTargetValue.cpp", "Unit* TankTargetValue::Calculate()", 1)):
             text = (ROOT / VALUES / name).read_text(encoding="utf-8")
             start = text.index(head)
             end = text.find("\n}\n", start)
