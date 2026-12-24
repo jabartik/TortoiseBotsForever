@@ -1543,7 +1543,8 @@ void CountEndFight(RunRec& rec, uint32 nowMs)
     std::vector<std::pair<std::string, bool>> inWorld;
     for (ObjectGuid guid : PartyAsItStands(rec))
         if (Player* member = InWorld(guid))
-            inWorld.emplace_back(member->GetName(), member->IsAlive());
+            inWorld.emplace_back(member->GetName(),
+                member->IsAlive() && !member->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION));
     stoppolicy::EndFightLook const look = stoppolicy::LookAtEndFight(rec.seenDead, inWorld);
     ai::DungeonPlan const* plan = rec.run.plan;
     int32 const current = plan && rec.run.step < plan->steps.size() ? int32(rec.run.step) : -1;
@@ -2033,10 +2034,11 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
     for (std::string const& name : gone)
         if (LeftOnce(rec.seenAbsent, name))
             Note(rec, nowMs, "left", current, run::LeftWorldText(name));
-    std::set<std::string> dead;
-    for (std::string const& name : f->deadNames)
-        if (!absent.count(name))
-            dead.insert(name);
+    std::vector<std::string> spirit;
+    for (DungeonRun::MemberFact const& member : f->members)
+        if (member.spirit)
+            spirit.push_back(member.name);
+    std::set<std::string> const dead = run::DeadInWorld(f->deadNames, absent, spirit);
     for (std::string const& name : dead)
         if (!rec.seenDead.count(name))
         {
@@ -2054,7 +2056,7 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
     rec.seenAbsent = std::move(gone);
     // #809: a wipe is every member in the world dead at once, and at least one member in the world (TbRunObservePure.h).
     bool const playerAlive = std::any_of(f->players.begin(), f->players.end(), [](DungeonRun::PlayerFact const& p) { return p.alive; });
-    bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive), playerAlive);
+    bool const wipe = run::PartyWiped(uint32(f->total), uint32(f->absentNames.size()), uint32(f->alive) - uint32(spirit.size()), playerAlive);
     if (wipe && !rec.seenWipe)
     {
         ++rec.wipesSeen;
@@ -3225,8 +3227,11 @@ void TickRun(RunRec& rec, uint32 nowMs)
     // #805: a lead that stays dead while the others fight on is said once (the fight itself goes on: the policy's rule), so the run is never silent about it.
     if (stoppolicy::LeadReadTick(rec.leadWatch, !facts.leadAlive, dt))
     {
-        Note(rec, nowMs, "lead-dead", run.step < plan->steps.size() ? int32(run.step) : -1, stoppolicy::DeadLeadNote(rec.leaderName, rec.leadWatch.deadMs, facts.alive));
-        if (facts.alive > 0)
+        uint32 standing = facts.alive; // a spirit fights on for nobody
+        for (DungeonRun::MemberFact const& member : facts.members)
+            standing -= member.spirit ? 1u : 0u;
+        Note(rec, nowMs, "lead-dead", run.step < plan->steps.size() ? int32(run.step) : -1, stoppolicy::DeadLeadNote(rec.leaderName, rec.leadWatch.deadMs, standing));
+        if (standing > 0)
             TellPlayer(rec, nowMs, playerwait::Told::Death, playerwait::DeathLine(rec.leaderName));
     }
     // #1265: the recovery had the binding's grace: a player's run pauses (a paused run sends no `revive party`, so not at once).
@@ -3243,6 +3248,15 @@ void TickRun(RunRec& rec, uint32 nowMs)
     facts.luaHooksOn = luabots::RunHooksAvailable();   // a `lua` row raises its hook only while Tortulua is there with run hooks
     ReadNeedFacts(rec, lead, facts);        // item-leg skip: the current leg's door/optional holders
     sneakrow::ReadFacts(rec, lead, facts);  // #1265: a sneak row's creatures near the line's start and each member's item, cooldown and aura
+    if (!facts.anyInCombat)
+        rec.pullAtKnown = false;
+    else if (!rec.pullAtKnown)
+    {
+        rec.pullAtKnown = true;
+        rec.pullAtX = facts.leadX;
+        rec.pullAtY = facts.leadY;
+        rec.pullAtZ = facts.leadZ;
+    }
     // S9 (C9): group loot or need-before-greed is the run's rule for every tick, not only at the start. A method changed under a running run would let a
     // chest or a corpse pay out under rules the policy does not know (rolls it cannot vote, items to chance). The pending loot task dies before its act,
     // and the run pauses; the resume checks the method again, so group loot or need-before-greed has to be back first.
@@ -3711,7 +3725,7 @@ void NoteMemberLeft(Player* member)
     // A member that died before the tick read it dead (it died and logged out between two reads, or while the run was paused, which reads no
     // facts) would be lost with its cause: the death is counted here, while the member is still in the party. The seen-dead mark keeps the
     // tick from counting it twice, and a member back in the world alive drops it as usual.
-    if (!member->IsAlive() && !rec->seenDead.count(name))
+    if ((!member->IsAlive() || member->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION)) && !rec->seenDead.count(name))
     {
         rec->seenDead.insert(name);
         ++rec->deaths;
@@ -5686,9 +5700,61 @@ bool LedgeHoldHazardRowOfMember(Player* member, ai::LedgeHold& out)
     return RowLedgeHold(member, out, false, true);
 }
 
+bool TankFightAnchorOfMember(Player* member, float& x, float& y, float& z)
+{
+    if (!member)
+        return false;
+    ObjectGuid const guid = member->GetGUID();
+    for (auto const& entry : Table())
+    {
+        RunRec* rec = entry.second.get();
+        if (!rec || Ended(*rec) || IsPlayerLed(*rec) || (rec->leader != guid && !rec->bound.count(guid)))
+            continue;
+        ai::DungeonPlan const* const plan = rec->run.plan;
+        if (!plan || !ai::InRunInstance(member->GetMapId(), member->GetInstanceId(), plan->map, rec->instanceId) ||
+            rec->run.step >= plan->steps.size())
+            continue;
+        // The row being fought now: a stand-pull row's fight point, else its stand. Any other row: the pull's arrival. Never an
+        // older row's stand.
+        std::size_t const i = rec->run.step;
+        ai::PlanStep const& row = plan->steps[i];
+        ai::PlanStep const* at = nullptr;
+        if ((row.flags & ai::kPlanFlagStandPull) && i > 0 && plan->steps[i - 1].kind == ai::PlanStepKind::Move &&
+            plan->steps[i - 1].leg == row.leg)
+        {
+            at = &plan->steps[i - 1];
+            if ((row.flags & ai::kPlanFlagStandPullFightBack) && i >= 2 && plan->steps[i - 2].leg == row.leg &&
+                (plan->steps[i - 2].kind == ai::PlanStepKind::Move || plan->steps[i - 2].kind == ai::PlanStepKind::Rest) &&
+                (plan->steps[i - 2].x != 0.0f || plan->steps[i - 2].y != 0.0f))
+                at = &plan->steps[i - 2];
+        }
+        if (!at && !rec->pullAtKnown)
+            return false;
+        x = at ? at->x : rec->pullAtX;
+        y = at ? at->y : rec->pullAtY;
+        z = at ? at->z : rec->pullAtZ;
+        return member->GetDistance(x, y, z) <= 40.0f;
+    }
+    return false;
+}
+
 bool LedgeHoldPetRowOfMember(Player* member, ai::LedgeHold& out)
 {
     return RowLedgeHold(member, out, true);
+}
+
+bool SightPullOfMember(Player* member)
+{
+    if (!member)
+        return false;
+    ObjectGuid const guid = member->GetGUID();
+    for (auto const& entry : Table())
+    {
+        RunRec* rec = entry.second.get();
+        if (rec && !Ended(*rec) && rec->run.state == State::Running && (rec->leader == guid || rec->bound.count(guid)))
+            return DungeonRun::LosPullKeepsHold(rec->run);
+    }
+    return false;
 }
 
 bool FightTetherOfMember(Player* member, ai::FightTether& out)

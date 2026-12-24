@@ -2,6 +2,7 @@
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "../generic/ClassChoicePolicy.h"
+#include "runtime/policy/class/RogueBuilderPolicy.h"
 
 namespace ai
 {
@@ -57,6 +58,28 @@ namespace ai
     public:
         DeathMarkTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "death mark") {}
         bool IsActive() override;
+    };
+
+    // Assassination and Subtlety build with a dagger. When neither Mutilate (a dagger in each hand) nor Backstab (a dagger,
+    // behind the target) can be cast, their triggers stay silent and the rogue stood at full energy (live 2026-12-24):
+    // Sinister Strike builds instead (runtime/policy/class/RogueBuilderPolicy.h).
+    class NoDaggerMainHandTrigger : public SpellCanBeCastedTrigger
+    {
+    public:
+        NoDaggerMainHandTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "sinister strike") {}
+        bool IsActive() override
+        {
+            auto const dagger = [this](uint8 slot)
+            {
+                Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+                ItemTemplate const* proto = weapon ? weapon->GetTemplate() : nullptr;
+                return proto && proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_DAGGER;
+            };
+            if (!RoguePlainBuilderNeeded(AI_VALUE2(uint32, "spell id", "mutilate") != 0, dagger(EQUIPMENT_SLOT_MAINHAND),
+                    dagger(EQUIPMENT_SLOT_OFFHAND), AI_VALUE2(bool, "behind", "current target")))
+                return false;
+            return SpellCanBeCastedTrigger::IsActive();
+        }
     };
 
     class EnvenomTrigger : public NoBuffAndComboPointsAvailableTrigger

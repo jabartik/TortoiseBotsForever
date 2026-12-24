@@ -826,7 +826,8 @@ namespace h3
 // MemberKnowsOocResurrectionCompat (compat/TbCompat_D4.h), so the engine's hold and `relhold` agree.
 bool MemberKnowsOocResurrection(Player* member)
 {
-    if (!member)
+    // A Spirit of Redemption is dead already and raises nobody: the run's facts, the release hold and `.tb state` all ask here.
+    if (!member || member->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION))
         return false;
     PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(member);
     if (!ai)

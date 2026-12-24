@@ -28,6 +28,8 @@
 #include "Spell.h"
 #include "SpellInfo.h"
 #include "host/TbGuidKey.h"
+#include "host/run/TbRunHooks.h"  // BotInLiveRun
+#include "playerbot/policy/heal/HealSightWalkPolicy.h"
 
 using namespace ai;
 
@@ -330,6 +332,11 @@ Unit* PartyMemberToHeal::Calculate()
             target->GetMaxHealth(), preHealing ? getIncomingdamage(target) : 0,
             tank, pet, false,
             sServerFacade.IsWithinLOSInMap(bot, target)};
+        LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
+        candidate.walkRefused = HealSightStillRefused(lm.healSightRefused == target->GetGUID(),
+            WorldTimer::getMSTime() - lm.healSightRefusedMs, candidate.inLos);
+        if (candidate.inLos && lm.healSightRefused == target->GetGUID())
+            lm.healSightRefused = ObjectGuid();
         candidate.hunted = huntOn && HuntedByGatedUnit(target);
         if (!NeedsPartyHealing(candidate, bands))
             return;
@@ -391,7 +398,8 @@ Unit* PartyMemberToHeal::Calculate()
 
     bool const canReach = ai->CanMove() && !ai->HasStrategy("stay", ai->GetState()) &&
         !bot->IsNonMeleeSpellCast(true, false, true);
-    FilterHealingLineOfSight(candidates, focused, canReach);
+    FilterHealingLineOfSight(candidates, focused, canReach,
+        sPlayerbotAIConfig.healerSightWalk && TortoiseBots::run::BotInLiveRun(bot));
 
     if (candidates.empty())
         return nullptr;

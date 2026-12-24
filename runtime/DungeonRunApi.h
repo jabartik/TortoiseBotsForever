@@ -82,6 +82,7 @@ struct HazardRestCandidate
     float cloudClearYd = 0.0f; // the smallest distance past any effect's edge
     float hostileSlackYd = 1000.0f; // the smallest distance past any hostile's reach (HazardRestHostileSlack)
     float routeSlackYd = 1000.0f;   // the same, the smallest over every point of the walk (the route can bend past an idle pack)
+    bool crossesCloud = false; // the walk enters an effect's circle, or goes deeper into one: taken only when no other serves
 };
 
 

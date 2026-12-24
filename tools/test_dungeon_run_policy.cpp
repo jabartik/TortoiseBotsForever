@@ -47789,6 +47789,143 @@ static void TestSelfReleasedMemberFarIsBrought()
     CHECK(r.state == State::Running);
 }
 
+// Scholomance, 2026-12-24, step 133: the priest fell as Spirit of Redemption, released in the second the spirit ended and stood at
+// the entrance (192, 126, 136), 61 yd from the party at (238, 126, 96). The run never read her dead, so no rule brought her and
+// she walked back alone through the sleeping rooms. The spirit is her death: the revive bring takes her once she is up.
+static void TestSpiritOfRedemptionReleaseIsBrought(bool leadFights)
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 228.0f, 146.0f, 95.9f), PullStep(238.0f, {10481}),
+        Step(PlanStepKind::Move, 250.0f, 120.0f, 95.9f)};
+    Run r = Start(&p, 1);
+    Facts spirit = Party(238.0f);
+    spirit.reviveRouteReturn = true;
+    spirit.leadX = 238.0f;
+    spirit.leadY = 126.0f;
+    spirit.leadZ = 95.9f;
+    MemberFact tanky = Mem("Tanky", 0);
+    tanky.x = spirit.leadX;
+    tanky.y = spirit.leadY;
+    tanky.z = spirit.leadZ;
+    MemberFact priest = Mem("Rqpri", 4.0f);
+    priest.x = 242.2f;
+    priest.y = 123.2f;
+    priest.z = 95.8f;
+    priest.spirit = true;
+    spirit.members = {tanky, priest};
+    spirit.maxMemberYd = 4.0f;
+    (void)Tick(r, spirit);
+    (void)Tick(r, spirit);
+    CHECK(r.deadCorpse.count("Rqpri") == 1);   // the death is remembered while the spirit stands
+    CHECK(r.reviveBring.empty());
+    // Released and revived at the entrance between two ticks: never read dead, still brought.
+    Facts alive = spirit;
+    alive.leadInCombat = leadFights;
+    alive.anyInCombat = leadFights;
+    priest.spirit = false;
+    priest.x = 192.2f;
+    priest.y = 125.6f;
+    priest.z = 136.5f;
+    priest.yd = 61.4f;
+    priest.dz = 40.6f;
+    alive.members = {tanky, priest};
+    alive.maxMemberYd = 61.4f;
+    std::string const order = Tick(r, alive);
+    CHECK(r.reviveBring.count("Rqpri") == 1);
+    CHECK(order == (leadFights ? "stay Rqpri" : "bring Rqpri"));
+}
+
+// The same spirit is a death for every rule that counts one, though no tick ever reads the priest dead: her release revives her at
+// the entrance between two ticks.
+static Facts SpiritWipeParty()
+{
+    Facts f = Party(0);
+    f.members = {Mem("Tanky", 0), Mem("Healer", 4), Mem("Mage", 5), Mem("Rogue", 5), Mem("Hunter", 6)};
+    return f;
+}
+
+static void TestSpiritOfRedemptionLastToFallIsAWipe()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 100)};
+    Run r = Start(&p);
+    Facts const up = SpiritWipeParty();
+    (void)Tick(r, up);
+    Facts down = up;
+    down.deadNames = {"Tanky", "Mage", "Rogue", "Hunter"};
+    down.dead = 4;
+    down.alive = 1;
+    down.leadAlive = false;
+    down.members = {Mem("Healer", 4)};
+    down.members[0].spirit = true;
+    (void)Tick(r, down);
+    CHECK(r.wipes == 1);
+    (void)Tick(r, down);
+    (void)Tick(r, up); // all five up again, the priest never read dead
+    CHECK(r.wipes == 1);
+}
+
+static void TestSpiritOfRedemptionDeathsReachTheDeathCap()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 100)};
+    Run r = Start(&p);
+    Facts const up = SpiritWipeParty();
+    Facts spirit = up;
+    spirit.members[1].spirit = true;
+    (void)Tick(r, up);
+    for (int death = 0; death < 2; ++death)
+    {
+        (void)Tick(r, spirit);
+        (void)Tick(r, spirit);
+        (void)Tick(r, up);
+    }
+    CHECK(r.state == State::Running);
+    (void)Tick(r, spirit);
+    CHECK(r.state == State::Paused);
+    CHECK(r.note.find("a death loop: Healer died 3 times at this step") == 0);
+}
+
+// One full wipe is one, whatever comes later: the spirit's corpse read on a later tick is no second wipe. `spread`: the other four
+// died more than kWipeWindowMs apart, so the window never covers them. `paused`: the run counts on the paused read alone.
+static void TestSpiritOfRedemptionWipeThenCorpseIsOne(bool spread, bool paused)
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 100)};
+    Run r = Start(&p);
+    (void)Tick(r, SpiritWipeParty());
+    std::vector<std::string> const four = {"Tanky", "Mage", "Rogue", "Hunter"};
+    Facts down = SpiritWipeParty();
+    if (spread)
+        for (std::size_t n = 1; n < four.size(); ++n)
+        {
+            Facts some = SpiritWipeParty();
+            some.deadNames.assign(four.begin(), four.begin() + n);
+            some.dead = static_cast<std::uint32_t>(n);
+            some.alive = 5 - some.dead;
+            (void)Tick(r, some);
+            (void)Tick(r, some, kWipeWindowMs);
+        }
+    if (paused)
+        r.state = State::Paused;
+    down.deadNames = four;
+    down.dead = 4;
+    down.alive = 1;
+    down.leadAlive = false;
+    down.members = {Mem("Healer", 4)};
+    down.members[0].spirit = true;
+    (void)Tick(r, down);
+    (void)Tick(r, down);
+    Facts corpses = down;
+    corpses.deadNames.push_back("Healer");
+    corpses.dead = 5;
+    corpses.alive = 0;
+    corpses.members.clear();
+    (void)Tick(r, corpses);
+    (void)Tick(r, corpses);
+    CHECK(r.wipes == 1);
+}
+
 // #909: a member back from the dead within walk reach of the lead bot gets no bring: the ordinary follow takes it.
 static void TestSelfReleasedMemberNearGetsNoBring()
 {
@@ -68422,6 +68559,8 @@ static void TestStandLeashEveryMovementSourceEveryPhase()
         { StandLeashSource::LeashWalk, A, A, A, A, A },
         // a step out of a hazard: the hazard wins
         { StandLeashSource::Hazard, A, A, A, A, A },
+        // a healer's walk into sight of a hurt friend: held to the edge while the pull is on its way, free once it is here
+        { StandLeashSource::HealSight, A, E, A, A, A },
     };
     CHECK(sizeof(rows) / sizeof(rows[0]) == ai::kStandLeashSourceCount);
     for (Row const& row : rows)
@@ -68457,7 +68596,7 @@ static void TestStandLeashRouteGuardCoversEverySourceThatWalks()
     // healer's support walk; a Blink is a jump and a pet command the pet's own walk; a hazard step wins over the pack.
     StandLeashSource const walks[] = { StandLeashSource::SupportWalk, StandLeashSource::HostileReach, StandLeashSource::PointMove,
         StandLeashSource::SwimHandoff, StandLeashSource::Follow, StandLeashSource::Flee, StandLeashSource::SafeDistance,
-        StandLeashSource::LeashWalk };
+        StandLeashSource::LeashWalk, StandLeashSource::HealSight };
     for (StandLeashPhase phase : { StandLeashPhase::Window, StandLeashPhase::Fight })
     {
         for (StandLeashSource source : walks)
@@ -71049,6 +71188,95 @@ static void TestShotGateWaitUsesTheRowStepOff()
         CHECK(!Has(r.note, "back to the stand for the patrol pull"));
         CHECK(Has(r.note, "waiting for the patroller"));
     }
+}
+
+// A dead-zone pull the tank dropped: said so, and after two a trash row ends as skipped, never as cleared.
+static void TestDeadZonePullCancelledSkipsATrashRowAfterTwo()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    Run r = Start(&plan, 1);
+    Facts f = PatrolPullFacts(22.0f);
+    CHECK(Tick(r, f) == "pullback 9");
+    Facts cancelled = f;
+    cancelled.pullDeadZoneCancelled = true;
+    r.runEvents.clear();
+    Tick(r, cancelled);
+    CHECK(r.step == 1 && r.pullGuid == 0 && r.pullCancels == 1);
+    CHECK(std::any_of(r.runEvents.begin(), r.runEvents.end(),
+        [](Run::EventNote const& e) { return e.name == "pull-cancelled"; }));
+    CHECK(Tick(r, f) == "pullback 9");
+    Tick(r, cancelled);
+    CHECK(r.notCleared.count(1));
+    CHECK(Has(r.note, "pack skipped, not cleared: "));
+    CHECK(!r.passed.count(9) && !r.neverCame.count(9)); // still a pack to the next steps' idle checks
+
+    // Only pull rows and hop pulls act on it: a boss or hold row waits as for any pull without a fight.
+    for (PlanStepKind kind : { PlanStepKind::Boss, PlanStepKind::Hold })
+    {
+        plan.steps[1].kind = kind;
+        Run other = Start(&plan, 1);
+        other.pullGuid = 9;
+        EnterPhase(other, Phase::AwaitPull);
+        AwaitPull(other, cancelled);
+        CHECK(other.phase == Phase::AwaitPull && other.pullGuid == 9 && other.pullCancels == 0);
+    }
+}
+
+// Cancelled pulls end a row as every failed pull does: a no-walk stand-pull row pauses (a skipped pack would leave the
+// next stand in its reach), a boss row is never skipped, ordinary trash is.
+static void TestDeadZonePullCancelledPausesWhereAFailedPullPauses()
+{
+    // Every pull the row sends is dropped by the tank, until the row ends or pauses.
+    auto const play = [](Run& r, Facts const& f)
+    {
+        Facts cancelled = f;
+        cancelled.pullDeadZoneCancelled = true;
+        int pulls = 0;
+        for (int i = 0; i < 4000 && r.state == State::Running && r.step == 1; ++i)
+            if (Tick(r, f).compare(0, 9, "pullback ") == 0)
+            {
+                ++pulls;
+                Tick(r, cancelled);
+            }
+        return pulls;
+    };
+    DungeonPlan noWalk = PatrolPullPlan();
+    noWalk.steps[1].flags |= ai::kPlanFlagStandPullNoWalk;
+    Run r = Start(&noWalk, 1);
+    CHECK(play(r, PatrolPullFacts(4.0f)) == 2);
+    CHECK(r.state == State::Paused && r.step == 1 && r.notCleared.count(1) == 0);
+    CHECK(r.note.find("stand pull: ") == 0 && Has(r.note, "was cancelled"));
+    CHECK(Has(r.note, ".bot run resume, or .bot run skip"));
+
+    DungeonPlan trash = PatrolPullPlan();
+    Run t = Start(&trash, 1);
+    CHECK(play(t, PatrolPullFacts(4.0f)) == 2);
+    CHECK(t.state == State::Running && t.step == 2 && t.notCleared.count(1) == 1);
+    CHECK(Has(t.note, "pack skipped, not cleared: "));
+
+    DungeonPlan boss = PatrolPullPlan();
+    boss.steps[1].kind = PlanStepKind::Boss;
+    boss.steps[1].entry = 14750;
+    Run b = Start(&boss, 1);
+    play(b, PatrolPullFacts(4.0f));
+    CHECK(b.notCleared.count(1) == 0 && b.step == 1);
+
+    // A pull the plan never defers is never passed alive either.
+    DungeonPlan noDefer = PatrolPullPlan();
+    noDefer.steps[1].flags |= ai::kPlanFlagNoDefer;
+    Run d = Start(&noDefer, 1);
+    CHECK(play(d, PatrolPullFacts(4.0f)) == 2);
+    CHECK(d.state == State::Paused && d.step == 1 && d.notCleared.count(1) == 0);
+    CHECK(d.note.find("pull: ") == 0 && Has(d.note, "was cancelled"));
+
+    // The one rule every failed pull asks.
+    PlanStep s = boss.steps[1];
+    CHECK(FailedPullPauses(s));
+    s.flags |= ai::kPlanFlagSkipUnreachable;
+    CHECK(!FailedPullPauses(s));
+    s.flags |= ai::kPlanFlagNoSkip; // a door or an event needs him
+    CHECK(FailedPullPauses(s));
+    CHECK(FailedPullPauses(noWalk.steps[1]) && !FailedPullPauses(trash.steps[1]));
 }
 
 static void TestStandPullShotLosAheadEndsAPullWhoseCastFailed()
@@ -99371,6 +99599,183 @@ static void TestPullManaGateHoldsThePull()
     }
 }
 
+// A spirit's 15 s start no new pull: the priest is dead already.
+static void TestSpiritOfRedemptionHoldsTheNextPull()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(100, {5761})};
+    Run r = Start(&plan);
+    r.restDue = false;
+    Facts f = ManaParty(100);
+    f.members[1].spirit = true;
+    for (int tick = 0; tick < 5; ++tick)
+    {
+        std::string const order = Tick(r, f);
+        CHECK(order.rfind("pull", 0) != 0);
+    }
+    CHECK(r.note == "pull held: Wcpri is a Spirit of Redemption: no pull until it ends");
+    f.members[1].spirit = false;
+    CHECK(FirstOrder(r, f) == "pullback 7");
+    // Inside an event a hold's pull cannot wait: the spirit holds nothing.
+    Run event = Start(&plan);
+    event.eventOn = true;
+    f.members[1].spirit = true;
+    std::string order;
+    CHECK(!PullManaGateHold(event, f, 1000, order));
+}
+
+// Outside review of the spirit death: four dead with the lead bot and the priest a Spirit of Redemption 4 yd away, read as the
+// party's resurrector with mana. One wipe is counted, so its way back from the checkpoint is owed too, though all five stand at
+// the entrance again before a tick reads her dead.
+static void TestSpiritOfRedemptionWipeStillWalksFromTheCheckpoint()
+{
+    DungeonPlan plan;
+    for (int i = 0; i < 66; ++i)
+        plan.steps.push_back(Step(PlanStepKind::Move, static_cast<float>((i + 1) * 10)));
+    plan.steps.push_back(PullStep(670, {1}));
+    Run r = Start(&plan, 66);
+    Facts down = Party(660);
+    down.dead = 4;
+    down.alive = 1;
+    down.leadAlive = false;
+    down.deadNames = {"Tanky", "Ann", "Bo", "Cy"};
+    down.members = {Mem("Di", 4)};
+    down.members[0].spirit = true;
+    down.members[0].healer = true;
+    down.rezzer = true;
+    down.rezzerAlive = true;
+    down.raiserName = "Di";
+    (void)Tick(r, down);
+    CHECK(r.wipes == 1);
+    CHECK(r.wipeReturnOwed);
+    (void)Tick(r, down);
+    Facts back = Party(0);
+    back.reviveRouteReturn = true;
+    back.members = {Mem("Tanky", 0), Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 5)};
+    back.pointLiquid = [](float, float, float) { return false; };
+    back.pointFloorZ = [](float, float, float z) { return z; };
+    for (int tick = 0; tick < 3 && !r.strandDue; ++tick)
+        (void)Tick(r, back);
+    CHECK(r.strandDue && r.strandWipe);
+    CHECK(r.wipes == 1);
+}
+
+// Outside review of the spirit death: the priest is a spirit 7 s before the other four die. One wipe at once, but no revive and no
+// return while the spirit stands: started then, they bring four up and on, the spirit's body falls behind them and a second
+// regroup calls them back. She ends, all five are bodies, and one regroup revives them and returns them.
+static void TestSpiritOfRedemptionHoldsTheRegroupUntilItEnds()
+{
+    DungeonPlan plan;
+    for (int i = 0; i < 66; ++i)
+        plan.steps.push_back(Step(PlanStepKind::Move, static_cast<float>((i + 1) * 10)));
+    plan.steps.push_back(PullStep(670, {1}));
+    Run r = Start(&plan, 66);
+    Facts up = Party(660);
+    up.members = {Mem("Tanky", 0), Mem("Ann", 5), Mem("Bo", 5), Mem("Cy", 5), Mem("Di", 4)};
+    up.anyInCombat = true; // the pack of the pull: the row is not done under the party
+    up.leadInCombat = true;
+    (void)Tick(r, up);
+    Facts early = up;
+    early.members[4].spirit = true;
+    (void)Tick(r, early);
+    (void)Tick(r, early, 7000);
+    Facts down = Party(660);
+    down.dead = 4;
+    down.alive = 1;
+    down.leadAlive = false;
+    down.deadNames = {"Tanky", "Ann", "Bo", "Cy"};
+    down.members = {early.members[4]};
+    for (int tick = 0; tick < 6; ++tick)
+    {
+        std::string const order = Tick(r, down);
+        CHECK(order != "revive party");
+        CHECK(order.rfind("rescue", 0) != 0);
+    }
+    CHECK(r.wipes == 1);
+    CHECK(r.wipeReturnOwed);
+    CHECK(r.autoRegroups == 1);
+    Facts corpses = down;
+    corpses.dead = 5;
+    corpses.alive = 0;
+    corpses.deadNames.push_back("Di");
+    corpses.members.clear();
+    bool revived = false;
+    for (int tick = 0; tick < 10 && !revived; ++tick)
+        revived = Tick(r, corpses) == "revive party";
+    CHECK(revived);
+    Facts back = Party(0);
+    back.reviveRouteReturn = true;
+    back.members = up.members;
+    back.pointLiquid = [](float, float, float) { return false; };
+    back.pointFloorZ = [](float, float, float z) { return z; };
+    for (int tick = 0; tick < 3 && !r.strandDue; ++tick)
+        (void)Tick(r, back);
+    CHECK(r.strandDue && r.strandWipe);
+    CHECK(r.wipes == 1);
+    CHECK(r.autoRegroups == 1);
+    CHECK(r.state == State::Running);
+}
+
+// The wait is bounded: after 20 s a spirit is taken as dead and the regroup goes on.
+static void TestSpiritOfRedemptionWaitIsBounded()
+{
+    DungeonPlan p;
+    p.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 100)};
+    Run r = Start(&p);
+    (void)Tick(r, SpiritWipeParty());
+    Facts down = SpiritWipeParty();
+    down.dead = 4;
+    down.alive = 1;
+    down.leadAlive = false;
+    down.deadNames = {"Tanky", "Mage", "Rogue", "Hunter"};
+    down.members = {Mem("Healer", 4)};
+    down.members[0].spirit = true;
+    for (int tick = 0; tick < 3; ++tick)
+        CHECK(Tick(r, down, 5000) != "revive party");
+    bool revived = false;
+    for (int tick = 0; tick < 5 && !revived; ++tick)
+        revived = Tick(r, down, 5000) == "revive party";
+    CHECK(revived);
+}
+
+// Three died one by one in the fight and are back; then all five fall in one tick, the priest as a spirit. That is the party's
+// wipe, as with five bodies: its deaths are not the death rate's. (In the fight: singles out of combat are a death round each, and
+// three rounds pause by themselves.)
+static void TestSpiritOfRedemptionWipeIsNoDeathRate()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 40), Step(PlanStepKind::Move, 100)};
+    Run r = Start(&plan);
+    Facts up = SpiritWipeParty();
+    up.anyInCombat = true;
+    up.leadInCombat = true;
+    (void)Tick(r, up);
+    for (char const* name : {"Mage", "Rogue", "Hunter"})
+    {
+        Facts one = up;
+        one.members.erase(std::remove_if(one.members.begin(), one.members.end(),
+            [name](MemberFact const& m) { return m.name == name; }), one.members.end());
+        one.deadNames = {name};
+        one.dead = 1;
+        one.alive = 4;
+        (void)Tick(r, one);
+        (void)Tick(r, up);
+    }
+    CHECK(r.state == State::Running);
+    CHECK(r.runDeathMs.size() == 3);
+    Facts down = up;
+    down.deadNames = {"Tanky", "Mage", "Rogue", "Hunter"};
+    down.dead = 4;
+    down.alive = 1;
+    down.leadAlive = false;
+    down.leadInCombat = false;
+    down.members = {Mem("Healer", 4)};
+    down.members[0].spirit = true;
+    (void)Tick(r, down);
+    CHECK(r.runDeathMs.size() == 3);
+    CHECK(r.state == State::Running);
+}
+
 // Live 12-23 (player heals, Scarlet Armory): the tank bot pulled on a player priest at 16 % mana. A real player who heals
 // holds the pull on the same line as a bot healer, for DungeonRunPullHealerWaitSec at most; then the pull goes out.
 static PlayerFact ManaPlayer(const char* name, std::uint32_t manaPct, bool healer = true)
@@ -120881,6 +121286,167 @@ static void TestHazardRestOwedReadsAreServedInOrder()
     CHECK(budget.Take(6000, 99));
 }
 
+// #1265 TortoiseBots.Run.HazardWalkOutFirm: a member ordered out of an effect who has not moved 1 yd after 1.5 s is logged once and
+// ordered again with what holds him stopped; an urgent heal, a real player and a Spirit of Redemption are left alone.
+static void TestHazardFirmStandingMemberIsOrderedAgain()
+{
+    DungeonPlan plan = HazardRestPlan();
+    RunTuning const saved = Tuning();
+    HazardRestOn(true);
+    // 5 members, 1 healer (the Mage here casts).
+    {
+        Run r = Start(&plan);
+        HazardIdle(r);
+        Facts in = HazardRestFacts(true);
+        in.members[1].hazardInside = true;
+        std::string const first = Tick(r, in);
+        CHECK(first == HazardWalk(in.members[1]));
+        CHECK(r.hazardWalkOrder == first && !r.hazardWalkFirm);
+        in.members[1].busy = true; // he started a cast after the order
+        in.members[1].hazardHold = HazardHold::Cast;
+        CHECK(Tick(r, in) != HazardWalk(in.members[1])); // 1 s: not yet
+        in.members[1].hazardOutX = 99.0f;                // the glue's next landing
+        std::string const again = Tick(r, in);
+        CHECK(again == HazardWalk(in.members[1]));
+        CHECK(r.hazardWalkOrder == again && r.hazardWalkFirm);
+        CHECK(CountEvents(r, "hazard-stuck") == 1);
+        for (Run::EventNote const& e : r.runEvents)
+            if (e.name == "hazard-stuck")
+                CHECK(e.why.find("Mage") != std::string::npos && e.why.find("17742") != std::string::npos &&
+                    e.why.find("casting") != std::string::npos && e.why.find("health") != std::string::npos);
+        Tick(r, in);
+        CHECK(Tick(r, in) == HazardWalk(in.members[1])); // and again while he is inside
+        CHECK(CountEvents(r, "hazard-stuck") == 1);      // one line per case
+    }
+    // Casting from the start: no first order, but he does not stand it out either.
+    {
+        Run r = Start(&plan);
+        HazardIdle(r);
+        Facts in = HazardRestFacts(true);
+        in.members[1].hazardInside = true;
+        in.members[1].busy = true;
+        in.members[1].hazardHold = HazardHold::Cast;
+        CHECK(Tick(r, in) != HazardWalk(in.members[1]));
+        CHECK(Tick(r, in) == HazardWalk(in.members[1]) && r.hazardWalkFirm);
+    }
+    // The urgent heal finishes, a Spirit of Redemption cannot walk, a real player is never moved.
+    for (HazardHold const hold : {HazardHold::UrgentHeal, HazardHold::Spirit, HazardHold::Player, HazardHold::Control})
+    {
+        Run r = Start(&plan);
+        HazardIdle(r);
+        Facts in = HazardRestFacts(true);
+        in.members[1].hazardInside = true;
+        in.members[1].hazardHold = hold;
+        Tick(r, in);
+        if (hold == HazardHold::Player)
+            CHECK(r.hazardWalkOrder.empty()); // not even the first order moves him
+        MemberFact m = in.members[1];
+        Run::HazardWatch w;
+        w.distYd = m.hazardDistYd;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Wait);
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Stands);
+    }
+    // An urgent heal on another holds for one cast, once.
+    {
+        MemberFact m = HazardMember("Priest", 4, true);
+        m.hazardInside = true;
+        m.hazardHold = HazardHold::UrgentHeal;
+        Run::HazardWatch w;
+        w.distYd = m.hazardDistYd;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Wait);
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Stands);
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Stands);
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Order); // 4 s: more than a cast
+        Run::HazardWatch second;
+        second.distYd = m.hazardDistYd;
+        second.healMs = 1000; // a first heal held him ...
+        m.hazardHold = HazardHold::Cast;
+        CHECK(HazardFirmJudge(second, m, kTickMs) == HazardFirm::Wait);
+        m.hazardHold = HazardHold::UrgentHeal; // ... the next one does not
+        CHECK(HazardFirmJudge(second, m, kTickMs) == HazardFirm::Order);
+    }
+    // Walking to and fro inside is no progress (the rogue of 2026-12-24).
+    {
+        MemberFact m = HazardMember("Rogue", 5, true);
+        m.hazardInside = true;
+        Run::HazardWatch w;
+        w.distYd = 2.0f;
+        m.hazardDistYd = 4.0f;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Wait); // farther out once
+        m.hazardDistYd = 2.0f;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Wait);
+        m.hazardDistYd = 4.0f;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Order);
+    }
+    // A walk that crosses a cloud is taken only when no other serves.
+    {
+        HazardRestCandidate over = LedgeExit(1.0f, 0.0f);
+        over.crossesCloud = true;
+        HazardRestCandidate round = LedgeExit(2.0f, 0.0f);
+        round.pathLenYd = 30.0f;
+        CHECK(HazardRestPickPoint({over, round}) == 1);
+        CHECK(HazardRestShortestOut({over, round}) == 1);
+        CHECK(HazardRestPickPoint({over}) == 0);
+        CHECK(HazardRestShortestOut({over}) == 0);
+    }
+    // He moves: no second order. Dead or out of the effect, or in combat himself: the watch is dropped.
+    {
+        MemberFact m = HazardMember("Mage", 3, true);
+        m.hazardInside = true;
+        Run::HazardWatch w;
+        w.distYd = m.hazardDistYd;
+        for (int i = 0; i < 4; ++i)
+        {
+            m.hazardDistYd += 2.0f;
+            CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Wait);
+        }
+        m.hazard = false;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Drop);
+        m.hazard = true;
+        m.inCombat = true;
+        CHECK(HazardFirmJudge(w, m, kTickMs) == HazardFirm::Drop);
+    }
+    // 40 members, 10 healers, all standing in clouds: one order a tick, each of them in turn.
+    {
+        Run r = Start(&plan);
+        Facts f = Party(0);
+        f.members.clear();
+        for (int i = 0; i < 40; ++i)
+        {
+            MemberFact m = HazardMember("Raider" + std::to_string(i), 3.0f, true);
+            m.hazardInside = true;
+            m.healer = i < 10;
+            f.members.push_back(m);
+            HazardFirmSent(r, m, std::string(), false);
+        }
+        std::set<std::string> ordered;
+        std::string order;
+        CHECK(!HazardFirmTick(r, f, kTickMs, order));
+        for (int i = 0; i < 40; ++i)
+        {
+            order.clear();
+            CHECK(HazardFirmTick(r, f, kTickMs, order));
+            ordered.insert(order);
+        }
+        CHECK(ordered.size() == 40);
+    }
+    // The key off: as before.
+    {
+        RunTuning t = Tuning();
+        t.hazardWalkOutFirm = false;
+        SetTuning(t);
+        Run r = Start(&plan);
+        HazardIdle(r);
+        Facts in = HazardRestFacts(true);
+        in.members[1].hazardInside = true;
+        for (int i = 0; i < 4; ++i)
+            Tick(r, in);
+        CHECK(r.hazardWalkOrder.empty() && r.hazardFirm.empty() && CountEvents(r, "hazard-stuck") == 0);
+    }
+    SetTuning(saved);
+}
+
+
 // ROUND6-TESTS-END
 
 // The plan flag `kill order` (32768 on a pull or boss row, ai::kPlanFlagKillOrder).
@@ -121905,6 +122471,46 @@ static void TestShippedTuningScenarios()
     TestShippedTuningArrivalStand();
     TestShippedTuningLedgeHold();
     SetTuning(BeforeOnePointOh());
+}
+
+// A hold's ranged row stands behind the spot on its own floor, not at the spot's height (Stratholme: a walk end at another's
+// height lies under the ramp and a knockback then throws through it).
+static void TestHoldStandsTakeTheirOwnFloor()
+{
+    Run r;
+    Facts f;
+    for (char const* name : {"Ana", "Bo"})
+    {
+        MemberFact m;
+        m.name = name;
+        m.ranged = true;
+        f.members.push_back(m);
+    }
+    PlanStep s;
+    s.x = 100.0f;
+    s.y = 50.0f;
+    s.z = 132.4f;
+    UnitFact u;
+    u.hostile = true;
+    u.x = 108.0f;
+    u.y = 50.0f;
+    u.z = 132.4f;
+    f.units.push_back(u);
+    f.pointFloorZ = [](float x, float, float) { return 132.4f + (100.0f - x) * 0.2f; }; // the ramp rises behind the spot
+    // Building the list reads no floor (it runs every hold tick); the stands that are placed take theirs.
+    std::vector<HoldStand> stands = HoldStands(r, f, s);
+    CHECK(stands.size() == 2);
+    for (HoldStand const& st : stands)
+        CHECK(st.z == 132.4f);
+    HoldStandsOnFloor(f, s, stands);
+    for (HoldStand const& st : stands)
+        CHECK(std::fabs(st.z - 133.6f) <= 0.05f);
+    // No floor near the spot's height: the spot's height, as before.
+    f.pointFloorZ = [](float, float, float) { return 79.2f; };
+    stands = HoldStands(r, f, s);
+    HoldStandsOnFloor(f, s, stands);
+    for (HoldStand const& st : stands)
+        CHECK(st.z == 132.4f);
 }
 
 int main()
@@ -123360,6 +123966,18 @@ int main()
     TestReviveBringLeavesAReleasedGhost();
     TestSelfReleasedMemberFarIsBrought();
     TestSelfReleasedMemberNearGetsNoBring();
+    TestSpiritOfRedemptionReleaseIsBrought(false);
+    TestSpiritOfRedemptionReleaseIsBrought(true);
+    TestSpiritOfRedemptionLastToFallIsAWipe();
+    TestSpiritOfRedemptionWipeStillWalksFromTheCheckpoint();
+    TestSpiritOfRedemptionWipeIsNoDeathRate();
+    TestSpiritOfRedemptionHoldsTheRegroupUntilItEnds();
+    TestSpiritOfRedemptionWaitIsBounded();
+    TestSpiritOfRedemptionWipeThenCorpseIsOne(false, false);
+    TestSpiritOfRedemptionWipeThenCorpseIsOne(true, false);
+    TestSpiritOfRedemptionWipeThenCorpseIsOne(false, true);
+    TestSpiritOfRedemptionDeathsReachTheDeathCap();
+    TestSpiritOfRedemptionHoldsTheNextPull();
     TestSelfReleasedMemberWithAPlayerGetsNoBring();
     TestSelfReleasedOutsideTheInstanceIsBrought();
     TestDeathDuringAPauseIsStillNoted();
@@ -124438,6 +125056,7 @@ int main()
     TestHazardRestSlowTicksAreNoGap();
     TestHazardRestAnUnreadLastCheckWaitsOneTick();
     TestHazardRestOwedReadsAreServedInOrder();
+    TestHazardFirmStandingMemberIsOrderedAgain();
     TestBrdLyceumKeyDefaults();
     TestBrdLyceumTorchHeldIsCurrent();
     TestBrdLyceumDeferredOpenReturnsAtAnyStep();
@@ -124474,6 +125093,9 @@ int main()
     TestKillOrderTickKeepsTheSelfKeyedAddThroughAGap();
     TestKillOrderKeepsOneReaverForTheSheep();
     TestKillOrderSheepInTheFight();
+    TestHoldStandsTakeTheirOwnFloor();
+    TestDeadZonePullCancelledSkipsATrashRowAfterTwo();
+    TestDeadZonePullCancelledPausesWhereAFailedPullPauses();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }

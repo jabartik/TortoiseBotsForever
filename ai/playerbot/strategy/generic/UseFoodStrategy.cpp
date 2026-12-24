@@ -41,6 +41,11 @@ void UseFoodStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &triggers)
     }
     else
     {
+        // "low health" stops at CriticalHealth: without its own row a bot below
+        // that line had no food trigger.
+        triggers.push_back(new TriggerNode(
+            "critical health",
+            NextAction::array(0, new NextAction("food", 6.0f), NULL)));
         triggers.push_back(new TriggerNode(
             "low health",
             NextAction::array(0, new NextAction("food", 6.0f), NULL)));

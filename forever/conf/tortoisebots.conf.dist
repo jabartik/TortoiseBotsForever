@@ -1850,6 +1850,17 @@ TortoiseBots.Run.LootAheadInCombat = 1
 TortoiseBots.Run.TetherIdleGuard = 1
 
 #
+#    TortoiseBots.Run.ThrownFloorNet
+#        Description: A bot that a knockback or a pull catches under a floor (a ramp it stands a little below) is put back on that floor
+#                     instead of dropping through to whatever lies under it: same spot, at most 4 yd up, no fall damage, one log line.
+#                     Only a bot whose party has another member in the same dungeon or raid instance, only with no ground under its
+#                     feet, never on a jump of its own, in water, on a lift, ship or flight path, and never a player's own character.
+#        Default:     1
+#
+
+TortoiseBots.Run.ThrownFloorNet = 1
+
+#
 #    TortoiseBots.Run.MidBindResume
 #        Description: `.bot run start` with no `from` and no `until` words, on a lead that already stands in the plan's
 #                     instance, reads the plan's steps from the live world and starts at the first step that still has
@@ -2217,6 +2228,23 @@ TortoiseBots.Run.PackMopUp = 1
 TortoiseBots.Run.HazardRest = 1
 
 #
+#    TortoiseBots.Run.HazardWalkOutFirm
+#        Description: With HazardRest on, a member INSIDE an effect who is ordered out is moved at once (the stay
+#                     walk rests while he is inside a ring). Not 1 yd farther out in 1.5 s: event "hazard-stuck" with the reason
+#                     and his health; his cast or channel, feign death, meal or drink is ended and he is sent to the
+#                     next landing, again while he stays inside (one casting when found inside, so not ordered at
+#                     first, too). Never stopped, for one cast: a heal on another member under 35 %. Never
+#                     moved: a real player, a Spirit of Redemption, a stunned, rooted or feared member. Also: with
+#                     no landing on his side of a ledge line, a bot steps over it (3 yd up or down at most, no
+#                     sleeping pack woken), and no bot starts to eat, drink or bandage inside a creature's ground
+#                     cloud. With AvoidAoeKeepLanding also: no flee or stay walk goes through such a cloud.
+#                     Re-read by .reload config.
+#        Default:     1 (0: the order only sets his stay point, as before)
+#
+
+TortoiseBots.Run.HazardWalkOutFirm = 1
+
+#
 #    TortoiseBots.Run.CrewSweepInsideRadius
 #        Description: On a crew-guard hold's 120 s first sweep tier, a unit is pulled only inside the hold's
 #                     radius (the same idle pull as any unit inside it), not out to radius + 8 yd: a
@@ -2288,7 +2316,9 @@ TortoiseBots.Run.QuestLootTooFarNext = 0
 #                     run. On such a row the step out of a
 #                     ground effect or a mine is tested too, strictly: no point of the step may lie 0.5 yd or more past the
 #                     line (for a member already past it: farther out than he stands). Such landings are left out of the
-#                     search; with no other the member stays. The way out of magma or slime is not tested.
+#                     search; with no other the member stays and looks again a second later (after three tries every 3 s), and
+#                     the walk he is on goes on. A landing the move refuses is followed by one on another side. The way out
+#                     of magma or slime is not tested.
 #                     Off: rows with a ledge line behave as before. Read at configuration load
 #                     (.reload config applies it); with the key off the run table is not scanned.
 #        Default:     1
@@ -2505,11 +2535,11 @@ TortoiseBots.Player.ReviveTestMode = 0
 #        Description: Your own `.bot add` characters log out with you, as ever. With a number of minutes here, after you LOSE YOUR
 #                     CONNECTION the server remembers which of them were in your party; log in again on the same character within
 #                     that time and they are added again by `.bot add` itself, and a line says when they are in. No run is started
-#                     for you, and a `/logout` or a server restart forgets it. 10 is a good value. Not proven live yet.
-#        Default:     0 (off)
+#                     for you, and a `/logout` or a server restart forgets it. 0 switches it off.
+#        Default:     10
 #
 
-TortoiseBots.Player.ReturnBotsMinutes = 0
+TortoiseBots.Player.ReturnBotsMinutes = 10
 
 #
 #    TortoiseBots.Player.DungeonTeleport

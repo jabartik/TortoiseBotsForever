@@ -1,4 +1,5 @@
 #include "../ai/playerbot/policy/gear/RogueWeaponPolicy.h"
+#include "../ai/playerbot/policy/item/GearSetPolicy.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -20,6 +21,20 @@ static constexpr uint32_t FIST = ROGUE_POLICY_WS_FIST;
 static constexpr uint32_t DAGGER = ROGUE_POLICY_WS_DAGGER;
 static constexpr uint32_t SWORD2 = 8;
 static constexpr uint32_t BOW = 2;
+
+static ai::GearItemCandidate Piece(uint32_t id, uint8_t subClass, uint32_t score)
+{
+    ai::GearItemCandidate c;
+    c.itemId = id;
+    c.quality = 3;
+    c.itemLevel = 63;
+    c.requiredLevel = 58;
+    c.inventoryType = 13; // one-hander
+    c.itemClass = 2;      // weapon
+    c.subClass = subClass;
+    c.score = score;
+    return c;
+}
 
 int main()
 {
@@ -128,6 +143,43 @@ int main()
     CHECK(RogueWeaponAllowed("", false, false, false, SWORD2) == false);
     CHECK(RogueWeaponAllowed("", false, false, false, BOW) == false);
     std::cout << "  [PASS] [Turtle 1.18.1] fallback spec allows all rogue one-handers\n";
+
+    // 3. The gear passes (hire, pool, autogear, level top-up): a dagger spec takes no other weapon in either hand
+    // (live 2026-12-24: a fist weapon in the main hand, no Mutilate in two hours). Combat keeps every one-hander.
+    {
+        std::vector<ai::GearItemCandidate> pool = {
+            Piece(22317, FIST, 9999), // highest score
+            Piece(18816, SWORD, 9000),
+            Piece(18392, DAGGER, 100),
+        };
+        for (uint8_t slot : { uint8_t(15), uint8_t(16) })
+        {
+            for (char const* spec : { "assas", "assassination", "subtle", "subtlety" })
+            {
+                auto ranked = ai::RankCandidatesForSlot(pool, 4, spec, 60, slot, 3, true, false);
+                CHECK(ranked.size() == 1);
+                CHECK(ranked[0].itemId == 18392);
+            }
+            CHECK(ai::RankCandidatesForSlot(pool, 4, "combat", 60, slot, 3, true, false).size() == 3);
+        }
+    }
+    std::cout << "  [PASS] dagger specs are offered daggers only\n";
+
+    // 4. A worn weapon that takes the spec's own abilities away does not keep its slot by score: a dagger spec's other
+    // weapon in either hand, a shield spec's two-hander. Everything else is decided by score as before.
+    CHECK(ai::WornWeaponBlocksSpec(4, "assas", 15, 13, 2, FIST));
+    CHECK(ai::WornWeaponBlocksSpec(4, "subtle", 16, 13, 2, SWORD));
+    CHECK(!ai::WornWeaponBlocksSpec(4, "assas", 15, 13, 2, DAGGER));
+    CHECK(!ai::WornWeaponBlocksSpec(4, "combat", 15, 13, 2, FIST));
+    CHECK(!ai::WornWeaponBlocksSpec(4, "assas", 17, 15, 2, BOW));   // the ranged slot
+    CHECK(!ai::WornWeaponBlocksSpec(4, "assas", 16, 23, 4, 0));     // not a weapon
+    CHECK(ai::WornWeaponBlocksSpec(1, "prot", 15, 17, 2, 8));
+    CHECK(ai::WornWeaponBlocksSpec(2, "protection", 15, 17, 2, 8));
+    CHECK(ai::WornWeaponBlocksSpec(7, "shamantank", 15, 17, 2, 5));
+    CHECK(!ai::WornWeaponBlocksSpec(1, "prot", 15, 13, 2, SWORD));
+    CHECK(!ai::WornWeaponBlocksSpec(1, "arms", 15, 17, 2, 8));
+    CHECK(!ai::WornWeaponBlocksSpec(3, "marks", 15, 17, 2, 8));
+    std::cout << "  [PASS] a worn weapon of the wrong kind gives way\n";
 
     std::cout << "All rogue weapon policy checks PASSED!\n";
     return 0;

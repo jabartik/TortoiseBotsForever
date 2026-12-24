@@ -103,7 +103,7 @@ class StandPullLeashWiringTest(unittest.TestCase):
         self.assertNotRegex(bridge, r"fightMs\s*=")
         self.assertIn("bool StandLeashOfMember(Player* member, ai::StandPullLeash& leash,", PLAN_H)
         callers = [REACH[i:i + 200] for i in range(len(REACH)) if REACH.startswith("StandLeashOfMember(", i)]
-        self.assertEqual(len(callers), 6)  # the member verdict, the tank's chase end, the supervision, the pull window's leash read, the move policy's read, the fallback landing's bound
+        self.assertEqual(len(callers), 7)  # the member verdict, the tank's chase end, the supervision, the pull window's leash read, the move policy's read, the fallback landing's bound, the healer's sight walk (has the pull arrived)
         for call in callers:
             self.assertRegex(call, r"StandLeashOfMember\(bot, (leash|tankLeash), ")
         # the tank's own reach reads the release from that leash, and the members' rules read the suspension from it
@@ -445,8 +445,9 @@ class ProximityMineWiringTest(unittest.TestCase):
         # its own scan, wide enough for the widest landing: the cached 15 yd trigger list does not reach it (Codex review of #1083)
         self.assertIn("GetCreatureListWithEntryInGrid(found, mine.entry, ProximityMineScanYd(mine, kWidestAoeStepYd))", fn)
         self.assertLess(fn.index("damagingHazards.push_back(ProximityMineCircle("), fn.index("LandingInsideHazard(damagingHazards"))
-        unpulled = fn[fn.index("bool nearUnpulled = false;"):fn.index("if (nearUnpulled)")]
+        unpulled = fn[fn.index("auto nearUnpulled = "):fn.index("for (int pass = 0; pass < 3; ++pass)")]
         self.assertIn("FindProximityMine(unit->GetMapId(), unit->GetEntry())", unpulled)
+        self.assertIn("if (nearUnpulled(out))\n                continue;", fn)
 
     def test_mine_step_out_dispatches_the_route_it_scored(self):
         # Codex review of #1134 H1: passing only the landing let the dispatcher substitute a cached last path or re-plan
@@ -598,7 +599,7 @@ class PullWindowWiringTest(unittest.TestCase):
         self.assertIn('"move_reach");', path)
         self.assertIn("return MoveNear(target, chaseDist);", REACH_H)
         # The ledge step-down launches a raw two-leg spline ahead of any reach route: both legs are checked before the launch.
-        ledge = body(move, "bool MovementAction::StepDownOffLedge(Unit* target)")
+        ledge = body(move, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)")
         veto = ledge.index("ai::StandLeashRouteVetoed(ai, bot, leashSource, route, leashOrderedTarget)")
         self.assertLess(veto, ledge.index("init.Launch()"))
         legs = ledge[ledge.index("std::vector<WorldPosition> route;"):veto]
@@ -684,7 +685,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         for name in ("SupportWalk", "HostileReach", "PointMove", "SwimHandoff", "Follow", "Flee", "Blink", "PetCommand",
                      "SafeDistance", "LeashWalk", "Hazard"):
             self.assertIn(name + ",", enum)
-        self.assertIn("constexpr std::size_t kStandLeashSourceCount = 11;", POLICY)
+        self.assertIn("constexpr std::size_t kStandLeashSourceCount = 12;", POLICY)
         fn = body(POLICY, "inline StandLeashMoveVerdict StandLeashJudgeMove(")
         self.assertIn("StandLeashRouteHeld(l, f)", fn)
         self.assertLess(fn.index("StandLeashRouteHeld(l, f)"), fn.index("StandPullLeashLimitYd(l, f.melee)"))
@@ -1048,7 +1049,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
 
     def test_ledge_step_spline_is_recorded_for_the_patrol_recheck(self):
         # Codex r14 medium
-        fn = body(self.MOVE, "bool MovementAction::StepDownOffLedge(Unit* target)", "\n}\n")
+        fn = body(self.MOVE, "bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)", "\n}\n")
         launch = fn.index("init.Launch();")
         self.assertIn("if (ai::StandLeashRouteGuardOn(ai, bot, leashSource))\n        ai::StandLeashRouteRemember(bot, leashSource);", fn[launch:launch + 600])
 
@@ -1302,7 +1303,7 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         reach_h = body(header, "bool Execute(Event& event) override", "MoveIntoRange(Unit* target, float distance)")
         self.assertIn("StandPullPlayerOrdered(ai, target->GetGUID())", reach_h)
         self.assertIn("LeashOrderScope const leashOrderScope(*this, orderedTarget);", reach_h)
-        self.assertLess(reach_h.index("LeashOrderScope const leashOrderScope"), reach_h.index("StepDownOffLedge(target)"))
+        self.assertLess(reach_h.index("LeashOrderScope const leashOrderScope"), reach_h.index("StepDownOffLedge(target, "))
         self.assertLess(reach_h.index("LeashOrderScope const leashOrderScope"), reach_h.index("MoveIntoRange(target, chaseDist)"))
         # ChaseTo carries the target identity: the core chase is not gated or rewritten for the player's ordered unit.
         chase = body(reach, "bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)", "\n}\n")

@@ -5,6 +5,7 @@
 #include "runtime/ClaimLifecycle.h"
 #include "behavior/PlayerConvenience.h"
 #include "host/player/TbPlayerCmd.h"
+#include "host/TbOwnedReturn.h"
 #include "host/player/TbChoiceCmd.h"
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/player/TbPlayerCommander.h"
@@ -624,6 +625,8 @@ bool HandleLogout(Player* player, Caller const& caller, OwnerScope const& scope,
         Refuse(player, "logout", CodeOf(verdict), "you may not log that bot out");
         return true;
     }
+    // Sent away on purpose: a lost connection does not bring it back.
+    TortoiseBots::ownedreturn::Forget(bot->GetGUID());
     // A hire is not a bot that may be parked: logging it out ends the hire and deletes its character,
     // and no fee is returned (the fee is for the hire that ran).
     // A hire with no ledger row is no hire any more and is logged out like any bot.

@@ -14,7 +14,7 @@ def text(rel):
 class PlayerRaiseWiring(unittest.TestCase):
     def test_the_party_read_names_a_living_bot_that_can_resurrect(self):
         pure = text("forever/src/host/run/TbRunFactsPure.h")
-        self.assertIn("if (e.canResurrect && (f.raiserName.empty() || e.healer))", pure)
+        self.assertIn("if (raises && (f.raiserName.empty() || e.healer))", pure)
 
     def test_the_line_is_told_in_the_players_chat(self):
         run = text("forever/src/host/run/TbRun.cpp")

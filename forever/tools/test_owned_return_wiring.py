@@ -29,19 +29,20 @@ class OwnedReturn(unittest.TestCase):
 
     def test_only_his_own_bots_of_the_party_by_the_add_command_itself(self):
         src = text("forever/src/host/TbOwnedReturn.cpp")
-        self.assertIn('"TortoiseBots.Player.ReturnBotsMinutes", 0)', src)
-        self.assertIn("mgr.IsOwnedBot(slot.guid) && mgr.AddingOwnerBnetOf(slot.guid) == session->GetBattlenetAccountId()", src)
-        self.assertIn("ObjectGuid const master = mgr.MasterOf(slot.guid);", src)
+        self.assertIn('"TortoiseBots.Player.ReturnBotsMinutes", 10)', src)
+        self.assertIn("if (StillHis(mgr, slot.guid, guid, session->GetBattlenetAccountId()) &&", src)
+        self.assertIn("ObjectGuid const master = mgr.MasterOf(bot);", src)
+        self.assertIn("mgr.IsOwnedBot(bot) && !mgr.LogoutRequested(bot) && mgr.AddingOwnerBnetOf(bot) == bnet &&", src)
         self.assertIn('TortoiseBots::player::Dispatch(player, "add " + name);', src)
         self.assertIn("session->PlayerDisconnected()", src)
-        self.assertIn("TortoiseBots.Player.ReturnBotsMinutes = 0", text("forever/conf/tortoisebots.conf.dist"))
+        self.assertIn("TortoiseBots.Player.ReturnBotsMinutes = 10", text("forever/conf/tortoisebots.conf.dist"))
 
     def test_a_second_lost_connection_takes_the_newest_word_not_the_older_records(self):
         src = text("forever/src/host/TbOwnedReturn.cpp")
         logout = src[src.index("void NoteLogout(Player* player)"):src.index("void NoteLogin(Player* player)")]
         self.assertNotIn("memory = old->second", logout)
         older = logout[logout.index("old->second.added"):logout.index("g_memories.erase(guid);")]
-        self.assertIn("if (mgr.IsOwnedBot(bot) && mgr.AddingOwnerBnetOf(bot) == session->GetBattlenetAccountId())", older)
+        self.assertIn("if (StillHis(mgr, bot, guid, session->GetBattlenetAccountId()))", older)
         self.assertIn("memory.moves[bot] = mgr.MovementOrderOf(bot);", older)
 
     def test_nothing_about_a_run_and_a_bot_that_cannot_be_added_is_said_and_dropped(self):
@@ -75,7 +76,17 @@ class BuildAndBots(unittest.TestCase):
 
     def test_only_bots_mastered_by_him_or_by_his_bots_are_remembered(self):
         src = text("forever/src/host/TbOwnedReturn.cpp")
-        self.assertIn("master == guid || mgr.MasterOf(master) == guid", src)
+        self.assertIn("(master == player || mgr.MasterOf(master) == player)", src)
+
+    def test_a_bot_he_logs_out_or_dismisses_is_forgotten_at_once(self):
+        cmd = text("forever/src/host/player/TbPlayerCmd.cpp")
+        logout = cmd[cmd.index("bool HandleLogout("):cmd.index("bool HandleOrderVerb(")]
+        forget = logout.index("TortoiseBots::ownedreturn::Forget(bot->GetGUID());")
+        self.assertLess(logout.index("verdict != Verdict::Allowed"), forget)
+        self.assertLess(forget, logout.index("DismissNow("))
+        self.assertLess(forget, logout.index('"logged out by its owner"'))
+        scripts = text("forever/src/TbScripts.cpp")
+        self.assertIn('TortoiseBots::ownedreturn::Forget(guid);', scripts)
 
 
 if __name__ == "__main__":
