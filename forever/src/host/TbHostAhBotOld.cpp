@@ -136,8 +136,9 @@ struct CoreOld
         if (!committed)
             TC_LOG_ERROR("tortoisebots", "{} - the database did not confirm it, asked again at the next start", line);
         else if (verdict.mark() == old::Mark::GameMaster)
-            TC_LOG_ERROR("tortoisebots", "{} - left for a game master: table {}, auction_id {}, tb_settled = 3", line,
-                row.table, row.auctionId);
+            TC_LOG_ERROR("tortoisebots", "{} - left for a game master: table {}, auction_id {}, tb_settled = 3. One side "
+                "may already have been paid: check both characters' mail before settling by hand", line, row.table,
+                row.auctionId);
         else
             TC_LOG_INFO("tortoisebots", "{} - settled", line);
     }

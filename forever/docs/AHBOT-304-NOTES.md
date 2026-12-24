@@ -154,7 +154,8 @@ TB's fair price, or bid on them when `Buyer.BidAgainstPlayers` is on (both off b
   as is `kind` on a journal from before bids). In doubt nothing is mailed: a missing mail counts only while the row
   is younger than `MailDeliveryDelay` and its receiver has not been online since it was written; otherwise, and for a
   commodity mail of the item (it names no auction) or an emptied outbid mail, the row is marked 3 and one `ERROR`
-  line names the row, the parties and the amounts. So a server updated later than that delay mails nothing on a
+  line names the row, the parties and the amounts. One side of such a row may already have been paid: check both
+  characters' mail before settling it by hand. So a server updated later than that delay mails nothing on a
   missing mail and leaves those rows to a game master. A character that no longer exists is not paid. Needs `_LostOpenTransaction` like the buyer.
 - The scan gives each house at most one pass per buy cycle (`NextBuyScanAction`): a house whose sweep
   completed is finished and the scan moves to the next house before the index is read again; the next cycle

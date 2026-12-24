@@ -98,7 +98,9 @@ inline Debt Owed(Row const& row, Party const& party)
         return Debt::None;
     if (!party.exists)
         return Debt::NoCharacter;
-    if (party.maybeMailed || party.lastSeen >= row.writtenAt || row.now - row.writtenAt >= row.mailDelay)
+    // A clock set back leaves the row's age unknown.
+    if (party.maybeMailed || party.lastSeen >= row.writtenAt || row.now < row.writtenAt ||
+        row.now - row.writtenAt >= row.mailDelay)
         return Debt::Unproven;
     return Debt::Pay;
 }

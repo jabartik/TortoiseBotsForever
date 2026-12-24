@@ -242,6 +242,11 @@ void NeverWithoutProof()
     Env stale = One(oldRow, Gone());
     CHECK(stale.Start().gameMaster == 1 && stale.db.mail.empty());
 
+    Row setBack = row;
+    setBack.now = kWritten - 1;                 // the clock was set back: the row's age is unknown
+    Env earlier = One(setBack, Gone());
+    CHECK(earlier.Start().gameMaster == 1 && earlier.db.mail.empty());
+
     Row noDelay = row;
     noDelay.mailDelay = 0;                      // no delay: no row is young enough
     Env instant = One(noDelay, Gone());
