@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Dungeon runs: a tank a step or two off an exact point now walks onto it instead of standing until the run pauses
 - Dungeon runs: a stand pull no longer pauses with 'cannot be shot from the stand' while the tank is not yet back on it after a fight; he walks back first and the shot is judged from the stand
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)

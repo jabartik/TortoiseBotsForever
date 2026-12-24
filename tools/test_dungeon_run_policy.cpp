@@ -23751,14 +23751,14 @@ static void TestStandGuardLeavesTheLaunchReadToTheGate_1213()
             fullLandingOnTheHop = f.rescueRead && !f.rescueReadGate && f.rescueReadX == 50.0f;
             break;
         }
-        if (order == "move 30.0 0.0 0.0")
+        if (order == "move 30.0 0.0 0.0 range 1.00")
         {
             f.leadX = 30.0f; // the walk to the launch arrives; the proof runs on the spot
             f.leadMoving = false;
         }
     }
     CHECK(r.state == State::Running);
-    CHECK(orders.find("move 30.0 0.0 0.0") != std::string::npos);
+    CHECK(orders.find("move 30.0 0.0 0.0 range 1.00") != std::string::npos);
     CHECK(orders.find("move 50.0 0.0 0.0 direct") != std::string::npos);
     CHECK(fullLandingOnTheHop);
 
@@ -38120,7 +38120,7 @@ static void TestDirectLosRetryOnlyAfterArrival()
         Facts f = Party(0);
         OrderRefused(r, "move 20.0 0.0 0.0 direct", "no-los: no line of sight");
         CHECK(r.walkBack && r.directLosWalkPoint == 1);
-        CHECK(Tick(r, f) == "move 10.0 0.0 0.0"); // the exact launch point
+        CHECK(Tick(r, f) == "move 10.0 0.0 0.0 range 1.00"); // the exact launch point
         OrderRefused(r, "move 10.0 0.0 0.0", "unreachable: no navmesh route reaches it");
         CHECK(Tick(r, f).empty()); // the earlier point is no stand-in for the exact launch: the pause
         CHECK(r.state == State::Paused && !r.walkBack);
@@ -40332,7 +40332,7 @@ static void TestExactSerpentisFootIsNotSkipped()
         back = order;
     }
     // The rows 1 and 2 are within 6.5 yd of the foot on the ground plane: row 0.
-    CHECK(back == "move -308.6 -32.1 -60.9");
+    CHECK(back == "move -308.6 -32.1 -60.9 range 1.00");
     // Walking there: no order over the move.
     f.leadMoving = true;
     f.leadX = -300.0f;
@@ -40349,7 +40349,7 @@ static void TestExactSerpentisFootIsNotSkipped()
         onto = Tick(r, f);
         CHECK(!IsDirectOrder(onto) && r.step == 3);
     }
-    CHECK(onto == "move -293.3 0.5 -58.0");
+    CHECK(onto == "move -293.3 0.5 -58.0 range 1.00");
     // On the foot but still moving: no proof.
     f.leadX = -293.2f;
     f.leadY = 0.4f;
@@ -40407,11 +40407,11 @@ static void TestExactReissuesTheMoveAndIgnoresTheStallRule()
         if (!order.empty())
             orders.push_back(order);
     }
-    CHECK(!orders.empty() && orders[0] == "move 10.0 0.0 0.0");
+    CHECK(!orders.empty() && orders[0] == "move 10.0 0.0 0.0 range 1.00");
     // A stall 4.5 yd short (the plain walk's 3 s / 6 yd arrival): not done either.
     Run r2 = Start(&plan);
     Facts g = Party(0);
-    CHECK(Tick(r2, g) == "move 10.0 0.0 0.0");
+    CHECK(Tick(r2, g) == "move 10.0 0.0 0.0 range 1.00");
     g.leadX = 5.5f;
     for (int i = 0; i < 10; ++i)
     {
@@ -40465,7 +40465,7 @@ static void TestWalkBackReplaysTheExactPoint()
         back = Tick(r, f);
         CHECK(!IsDirectOrder(back) && r.walkBackIdx == 3 && r.walkBack);
     }
-    CHECK(back == "move -308.6 -32.1 -60.9");
+    CHECK(back == "move -308.6 -32.1 -60.9 range 1.00");
     // Skipping the foot's replay is caught by the hop's own check.
     Run r2 = Start(&plan, 5);
     r2.walkBack = true;
@@ -40606,7 +40606,7 @@ static void TestBackPointStopsAtADirectStep()
         std::string first;
         for (int i = 0; i < 6 && first.empty(); ++i)
             first = Tick(r, f);
-        CHECK(first == "move 0.0 0.0 0.0");
+        CHECK(first == "move 0.0 0.0 0.0 range 1.00");
     }
 }
 
@@ -122573,11 +122573,59 @@ static void TestStandPullJudgesAUnitOnlyFromTheStand()
         CHECK(stuck.state == State::Paused && ms > 20000 && ms <= 23000);
         CHECK(Has(stuck.note, "cannot be shot from the stand"));
 
+        // 3.5 yd off is off the stand, and the order carries a range that makes him walk it.
+        Run close = Start(&plan, 1);
+        std::string const near = Tick(close, facts(c.sx + 3.5f, c.sy, c.sz, false));
+        CHECK(close.state == State::Running && Has(near, " range 1.00"));
+
+        // Two units: one budget for the step, and both are named in the pause.
+        Run two = Start(&plan, 1);
+        Facts both = off;
+        UnitFact second = both.units.front();
+        second.guid = 8;
+        second.y += 1.0f;
+        both.units.push_back(second);
+        for (ms = 0; ms < 60000 && two.state == State::Running; ms += kTickMs)
+            Tick(two, both);
+        CHECK(two.state == State::Paused && ms <= 23000);
+        CHECK(Has(two.note, GuidArg(7)) && Has(two.note, GuidArg(8)));
+
+        // At the row's ceiling the way back takes its 20 s in real time, not one tick per ceiling.
+        Run capped = Start(&plan, 1);
+        Facts walking = off;
+        walking.units.front().patrols = true;
+        Tick(capped, walking);
+        capped.standPullMs = StandPullCapMs(capped);
+        for (ms = 0; ms < 60000 && capped.state == State::Running; ms += kTickMs)
+            Tick(capped, walking);
+        CHECK(capped.state == State::Paused && ms <= 23000);
+
         // On the stand the verdict is at once, as before.
         Run onStand = Start(&plan, 1);
         Tick(onStand, facts(c.sx, c.sy, c.sz, false));
         CHECK(onStand.state == State::Paused && Has(onStand.note, "cannot be shot from the stand"));
     }
+}
+
+// Scholomance step 179/180 (12-24): an exact point 1.7 yd off was never walked, a stay order counts ~4 yd as arrived.
+static void TestExactPointOrdersCarryTheirStayRange()
+{
+    DungeonPlan plan;
+    plan.steps = {ExactStep(95, 181, 93), Step(PlanStepKind::Rest)};
+    Run r = Start(&plan, 0);
+    Facts f = Party(0);
+    f.leadX = 95.0f;
+    f.leadY = 179.3f;
+    f.leadZ = 93.0f;
+    int sent = 0, ranged = 0;
+    for (std::uint32_t ms = 0; ms < kExactCapMs && r.state == State::Running; ms += kTickMs)
+    {
+        std::string order;
+        ExactWalkTo(r, f, 0, kTickMs, order);
+        sent += order.empty() ? 0 : 1;
+        ranged += Has(order, " range 1.00") ? 1 : 0;
+    }
+    CHECK(sent > 0 && ranged == sent);
 }
 
 int main()
@@ -125164,6 +125212,7 @@ int main()
     TestDeadZonePullCancelledSkipsATrashRowAfterTwo();
     TestDeadZonePullCancelledPausesWhereAFailedPullPauses();
     TestStandPullJudgesAUnitOnlyFromTheStand();
+    TestExactPointOrdersCarryTheirStayRange();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }
