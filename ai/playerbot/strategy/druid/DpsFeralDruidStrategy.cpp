@@ -641,6 +641,9 @@ public:
     float GetValue(Action* action) override
     {
         // Only allow stealth actions
+        // "reach leader", "return to pull position" and the boss tactic walks stay refused: a bot-led run orders none of
+        // them to a stealthed member. Its orders walk a member by "come"/"walk", "return to pull position" runs only under
+        // "pull back" (the run orders pulls to its tank alone), and the other two are the bot's own walks, not orders.
         const std::string& actionName = action->GetName();
         if ((actionName == "unstealth") ||
             (actionName == "check stealth") ||
