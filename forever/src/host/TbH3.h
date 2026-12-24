@@ -72,8 +72,10 @@ bool IsCommandedBot(Player* bot);
 
 // The talent tab of a `.tb spec` order still waiting in the bot's queue, or -1: the spec the bot is being given (TbOrders.cpp).
 int PendingSpecTab(ObjectGuid bot);
-// After a spec is applied: a rogue `.tb gearup` dressed has its weapons judged once more (TbGearup.cpp).
+// After a spec is applied: a rogue `.tb gearup` dressed has its weapons judged again (TbGearup.cpp). The engine tick
+// repeats the look until the swap went through.
 void RejudgeWeaponsAfterSpec(Player* bot);
+void RejudgeWeaponsWhenFree(Player* bot);
 
 // What `.tb state` shows of the bot's last order, and the role `.tb role` asked for (0 = none). Defined with the slice only.
 struct OrderStatus

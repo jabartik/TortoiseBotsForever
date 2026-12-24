@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -320,6 +321,50 @@ void Visibility()
     Check(!hire::IsCapitalRecruiter(1000000), "a non-capital recruiter");
 }
 
+// Every committed kit (all classes, specs, races and tiers): a weapon row the slot rules refuse never leaves its slot to
+// nobody. Before the tier pass the pool gets the slot, and a hand still empty after it is filled too (live 2026-12-24: the
+// daggers-only rule skipped the sword rows of the rogue kits, and the pool mask still called those slots the kit's).
+void NoKitLeavesARefusedWeaponSlotEmpty()
+{
+    std::ifstream in("forever/sql/world/2026_11_25_01_tortoisebots_hire_gear.sql");
+    Check(in.good(), "the committed hire gear rows open (run from the repository root)");
+    std::vector<hire::TierGearRow> rows;
+    for (std::string line; std::getline(in, line);)
+    {
+        unsigned cls = 0, race = 0, tier = 0, slot = 0, item = 0;
+        char spec[32] = {};
+        if (std::sscanf(line.c_str(), "(%u,'%31[^']',%u,%u,%u,%u)", &cls, spec, &race, &tier, &slot, &item) != 6)
+            continue;
+        hire::TierGearRow row{};
+        row.classId = static_cast<uint8_t>(cls);
+        row.race = static_cast<uint8_t>(race);
+        row.tier = static_cast<uint8_t>(tier);
+        row.slot = static_cast<uint8_t>(slot);
+        row.itemId = item;
+        std::strncpy(row.spec, spec, sizeof(row.spec) - 1);
+        rows.push_back(row);
+    }
+    Check(rows.size() > 2000, "all kits read");
+
+    unsigned weaponRows = 0;
+    for (hire::TierGearRow const& row : rows)
+    {
+        if (row.slot < 15 || row.slot > 17 || !row.itemId)
+            continue;
+        ++weaponRows;
+        uint32_t const bit = 1u << row.slot;
+        uint32_t const kept = hire::TierPoolFillSlotMask(rows.data(), rows.size(), row.classId, row.spec, row.race, row.tier, 0);
+        uint32_t const refused = hire::TierPoolFillSlotMask(rows.data(), rows.size(), row.classId, row.spec, row.race, row.tier, 0, bit);
+        Check(!(kept & bit), "a weapon row that passes is the kit's own");
+        Check((refused & bit) != 0, "a refused weapon row goes to the pool");
+        Check((hire::TierEmptyHandMask(0, bit) & bit) != 0, "a weapon slot the kit did not place and that is empty is filled");
+    }
+    Check(weaponRows > 300, "weapon rows of every kit walked");
+    // Only weapon slots are handed back, never a slot the kit placed or one that holds something.
+    Check(hire::TierEmptyHandMask(1u << 15, (1u << 15) | (1u << 16)) == (1u << 16), "a placed slot stays the kit's");
+    Check(hire::TierEmptyHandMask(0, 1u << 0) == 0, "an empty head is no hand");
+}
+
 } // namespace
 
 int main()
@@ -330,6 +375,7 @@ int main()
     SpecKeys();
     RowLookup();
     PoolMaskAndWornCopy();
+    NoKitLeavesARefusedWeaponSlotEmpty();
     Quests();
     Counters();
     KillRules();

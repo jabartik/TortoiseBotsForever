@@ -647,7 +647,19 @@ uint32 TierKitPoolFillMask(Player* bot, uint8 tier, int specIndex, uint32 ilvlCa
     if (!key)
         return gear::kGearAllSlots;
     std::vector<TierGearRow> const set = SetRows(bot->GetClass(), key, tier);
-    return TierPoolFillSlotMask(set.data(), set.size(), bot->GetClass(), key, bot->GetRace(), tier, ilvlCap);
+    // A weapon row the slot rules refuse (the gate in EquipTierSet) is not the kit's: the pool gets its slot.
+    std::string const canonicalSpec = ai::CanonicalSpecName(bot->GetClass(), key);
+    uint32 refused = 0;
+    for (uint8 slot : { EQUIPMENT_SLOT_MAINHAND, EQUIPMENT_SLOT_OFFHAND, EQUIPMENT_SLOT_RANGED })
+    {
+        TierGearRow const* row = nullptr;
+        if (!LookupTierGearRow(set.data(), set.size(), bot->GetClass(), key, bot->GetRace(), tier, slot, row) || !row || !row->itemId)
+            continue;
+        if (ai::GearItemCandidate const* cand = gear::FindCandidate(row->itemId))
+            if (!ai::CandidateFitsSlotPolicy(*cand, bot->GetClass(), canonicalSpec, 60, slot, 4, bot->CanDualWield(), false))
+                refused |= 1u << slot;
+    }
+    return TierPoolFillSlotMask(set.data(), set.size(), bot->GetClass(), key, bot->GetRace(), tier, ilvlCap, refused);
 }
 
 bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext const& variety,
@@ -956,6 +968,14 @@ bool EquipTierSet(Player* bot, uint8 tier, int specIndex, gear::VarietyContext c
         if (havePick)
             gear::VarietyCommit(tierBudget, tierBase, tierPick);
     }
+    // Under an item level cap the capped pool pass filled the refused slots before this one (TierKitPoolFillMask).
+    uint32 emptySlots = 0;
+    for (uint8 slot : { EQUIPMENT_SLOT_MAINHAND, EQUIPMENT_SLOT_OFFHAND, EQUIPMENT_SLOT_RANGED })
+        if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+            emptySlots |= uint32(1) << slot;
+    uint32 const emptyHands = ilvlCap ? 0 : TierEmptyHandMask(ownedSlots, emptySlots);
+    if (emptyHands)
+        gear::SetGearForTarget(bot, canonicalSpec, bot->GetLevel(), -1, gear::VarietyContext{}, emptyHands);
     if (outOwnedSlots)
         *outOwnedSlots = ownedSlots;
     return true;

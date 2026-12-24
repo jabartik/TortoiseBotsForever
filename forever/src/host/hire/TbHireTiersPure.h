@@ -177,10 +177,12 @@ constexpr uint8_t kTierNoSlot = kTierEquipSlotCount;
 // The slots the kit leaves alone at this tier and cap: no row, or a row whose item is above the cap. A row with item 0
 // is the kit's own (it clears the slot). Only these may a pool pass touch before the kit runs; a covered slot is the
 // kit's, and filling it first would leave the worn piece in the bags with a fresh copy equipped over it.
+// `refusedSlots`: weapon slots whose row the spec's slot rules refuse, so the kit will place nothing there.
+constexpr uint32_t kTierWeaponSlotMask = (1u << 15) | (1u << 16) | (1u << 17); // main hand, off hand, ranged
 inline uint32_t TierPoolFillSlotMask(TierGearRow const* rows, size_t count, uint8_t classId, char const* spec,
-    uint8_t race, uint8_t tier, uint32_t ilvlCap)
+    uint8_t race, uint8_t tier, uint32_t ilvlCap, uint32_t refusedSlots = 0)
 {
-    uint32_t mask = 0;
+    uint32_t mask = refusedSlots & kTierWeaponSlotMask;
     for (uint8_t slot = 0; slot < kTierGearPoolSlots; ++slot)
     {
         TierGearRow const* row = nullptr;
@@ -195,6 +197,13 @@ inline uint32_t TierPoolFillSlotMask(TierGearRow const* rows, size_t count, uint
             mask |= 1u << slot;
     }
     return mask;
+}
+
+// The weapon slots the kit pass did not place and that hold nothing afterwards: whatever refused the row (the slot
+// rules, the core), a hire never stands with an empty hand, so the pool fills these.
+inline uint32_t TierEmptyHandMask(uint32_t ownedSlots, uint32_t emptySlots)
+{
+    return kTierWeaponSlotMask & ~ownedSlots & emptySlots;
 }
 
 // Finger and trinket slots are two slots of one kind: a kit row may find its own copy worn in the paired slot, where a

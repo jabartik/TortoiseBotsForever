@@ -9,6 +9,7 @@ Run: python3 -m unittest forever/tools/test_rogue_dagger_wiring.py
 """
 import pathlib
 import re
+import sys
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -48,11 +49,37 @@ class GearupReadsTheSpecBeingGiven(unittest.TestCase):
         self.assertIn("gearup::GrantableAttempts(std::move(attempts), &worn, wornBlocksSpec)", gear)
 
     def test_a_spec_given_after_gearup_is_judged_once(self):
-        after = body(self.text, "void RejudgeWeaponsAfterSpec(")
-        self.assertIn("GearedRogues().erase", after)
+        after = body(self.text, "void RejudgeWeaponsWhenFree(")
+        self.assertIn("IsInCombat()", after)
         self.assertIn("GearUpTarget(nullptr,", after)
+        # The entry goes only once neither hand blocks the spec any more: a refused swap is tried again.
+        self.assertGreater(after.rindex("GearedRogues().erase"), after.index("GearUpTarget(nullptr,"))
+        self.assertIn("RejudgeWeaponsWhenFree(bot)", body(read("forever/src/host/TbOrders.cpp"), "void BeforeEngineTick("))
         order = body(read("forever/src/host/TbOrders.cpp"), "bool ApplyRoleSpec(")
         self.assertLess(order.index("talents::RespecForSpec("), order.index("RejudgeWeaponsAfterSpec(bot)"))
+
+
+class HireKits(unittest.TestCase):
+    # Every dagger any rogue kit names, after the dagger rows: Felstriker, Distracting Dagger, Core Hound Tooth,
+    # Death's Sting, Blessed Qiraji Pugio, Kingsfall, Maexxna's Fang.
+    DAGGERS = {12590, 18392, 18805, 21126, 21244, 22802, 22804}
+
+    def test_the_dagger_specs_hold_daggers_at_every_tier(self):
+        sys.path.insert(0, str(ROOT / "forever/tools"))
+        import gen_hire_tiers as gen
+        held = {(c, s, r, t, slot): item for c, s, r, t, slot, item in gen.rows()}
+        held.update(gen.DAGGER_ROWS)
+        wrong = {key: item for key, item in held.items()
+                 if key[0] == 4 and key[1] in ("assassination", "subtlety") and key[4] in (15, 16) and item not in self.DAGGERS}
+        self.assertEqual(wrong, {})
+        sql = read("forever/sql/world/2026_12_24_00_tortoisebots_hire_rogue_daggers.sql")
+        self.assertEqual(sql, gen.render_daggers())
+        self.assertEqual(sql.count("UPDATE `tortoise_bots_hire_gear`"), 8)
+
+    def test_a_refused_row_goes_to_the_pool_and_no_hand_stays_empty(self):
+        tiers = read("forever/src/host/hire/TbHireTiers.cpp")
+        self.assertIn("ilvlCap, refused)", body(tiers, "uint32 TierKitPoolFillMask(Player* bot"))
+        self.assertIn("TierEmptyHandMask(ownedSlots, emptySlots)", body(tiers, "bool EquipTierSet(Player* bot"))
 
 
 class AutogearPasses(unittest.TestCase):

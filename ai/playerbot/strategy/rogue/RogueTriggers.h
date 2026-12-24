@@ -69,7 +69,9 @@ namespace ai
         {
             Item* weapon = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
             ItemTemplate const* proto = weapon ? weapon->GetTemplate() : nullptr;
-            if (proto && proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_DAGGER)
+            // With a dagger and no Mutilate learned, Backstab is the only dagger builder and a rogue the target faces has none.
+            if (proto && proto->GetClass() == ITEM_CLASS_WEAPON && proto->GetSubClass() == ITEM_SUBCLASS_WEAPON_DAGGER &&
+                (AI_VALUE2(uint32, "spell id", "mutilate") || AI_VALUE2(bool, "behind", "current target")))
                 return false;
             return SpellCanBeCastedTrigger::IsActive();
         }

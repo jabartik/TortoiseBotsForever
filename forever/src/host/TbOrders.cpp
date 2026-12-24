@@ -2763,6 +2763,9 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         return;
     ObjectGuid const guid = bot->GetGUID();
 
+    // A spec given in a fight leaves a gearup rogue's weapons to be judged once he is free (TbGearup.cpp).
+    RejudgeWeaponsWhenFree(bot);
+
     // The sight pull's hold does not outlive its bot (SightHoldExit::Death): a dead straggler's record and stay go now, so the corpse run and the
     // resurrected bot are not walked by a stay nobody owns. A bot without one pays a map lookup.
     if (!bot->IsAlive())
