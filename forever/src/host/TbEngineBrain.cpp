@@ -8,6 +8,7 @@
 //   Destroy = PlayerbotAIAdapter::Shutdown         (runtime/PlayerbotAIAdapter.cpp:149-158)
 // See forever/docs/SLICE1-R5-NOTES.md.
 #include "host/TbCoreGlue.h"
+#include "host/cmd/TbArena.h"
 #include "host/TbIdCheck.h"
 #include "TbEngineBrain.h"
 #include "TbBotSession.h"
@@ -1028,7 +1029,8 @@ void Tick(Brain* brain, uint32 diff)
         // #215: during a ride (waiting at the dock, stepping onto the deck, aboard) the ride alone moves the bot: the
         // engine's follow walked it off the dock and out of the deck in world space. A fight still gets the engine.
         TortoiseBots::perfguard::Work("engine", "ai", "");
-        if (!tbhost::ride::HoldsMovement(brain->bot) || brain->bot->IsInCombat())
+        // `.tb spellcheck` casts for the bot: the engine would add its own debuffs, moves and spells to the measurement.
+        if (!TortoiseBots::arena::HoldsAi(brain->bot) && (!tbhost::ride::HoldsMovement(brain->bot) || brain->bot->IsInCombat()))
             brain->ai->UpdateAI(diff, false);
         NoteCastStart(brain);
         if (ai::Value<ai::TravelTarget*>* tv = brain->ai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target"))

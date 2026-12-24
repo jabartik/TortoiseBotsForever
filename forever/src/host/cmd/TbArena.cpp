@@ -15,6 +15,7 @@
 #include "host/TbSpellHelpers.h"
 #include "host/cmd/TbArenaPure.h"
 #include "host/cmd/TbBenchPure.h"
+#include "host/cmd/TbSpellCheck.h"
 
 #include "ai/playerbot/PlayerbotAI.h"
 #include "PlayerbotAIStorage.h"
@@ -45,6 +46,7 @@
 #include <cstddef>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -66,6 +68,7 @@ constexpr float kSlotArriveYd = 5.0f;
 constexpr float kSpawnDistanceYd = 20.0f;
 constexpr uint32 kSpawnDespawnMs = 150000;
 constexpr uint32 kHostileFaction = 14;
+constexpr uint32 kSpellCheckMaxMs = 30 * 60 * 1000;
 
 struct Slot
 {
@@ -128,9 +131,11 @@ struct Fight
     bench::BenchTally bench;
     PendingSpellDmg pendingSpellDmg;
     bench::SwingMiss<ObjectGuid> swingMiss;
+    std::shared_ptr<spellcheck::Session> check;   // `.tb spellcheck`: the dummy is measured spell by spell
 };
 
 std::atomic<uint32> g_activeBenches{ 0 };
+std::atomic<uint32> g_activeChecks{ 0 };
 
 std::mutex& FightsMutex()
 {
@@ -455,9 +460,10 @@ bool SpawnAndEngage(Player* bot, Fight& fight)
             g_activeBenches.fetch_add(1, std::memory_order_relaxed);
         }
         fight.bench.BeginMana(uint32(bot->GetPower(POWER_MANA)));
-        if (Creature* dummy = SpawnCreature(bot, fight.spawns.front()))
+        if (Creature* dummy = SpawnCreature(bot, fight.spawns.front()); dummy && !fight.check)
             OrderAttackDummy(bot, dummy);
-        TC_LOG_INFO("tortoisebots", "[BENCH] start bot={} class={} level={} entry={} mob={} moblevel={} armor={} secs={} fightback={}",
+        if (!fight.check)
+            TC_LOG_INFO("tortoisebots", "[BENCH] start bot={} class={} level={} entry={} mob={} moblevel={} armor={} secs={} fightback={}",
             fight.botName, fight.classId, fight.level, fight.entry, fight.mobName, fight.mobLevel, fight.mobArmor,
             fight.durationMs / 1000, fight.fightBack ? 1 : 0);
     }
@@ -484,7 +490,13 @@ void Finish(Fight& fight, Outcome arenaOutcome, bench::Outcome benchOutcome = be
         fight.dummyActive = false;
         g_activeBenches.fetch_sub(1, std::memory_order_relaxed);
     }
-    if (fight.dummy)
+    if (fight.check)
+    {
+        g_activeChecks.fetch_sub(1, std::memory_order_relaxed);
+        spellcheck::Close(*fight.check);
+        ClearDummyOrder(bot);
+    }
+    else if (fight.dummy)
     {
         if (bot)
             fight.bench.SampleMana(uint32(bot->GetPower(POWER_MANA)));
@@ -615,6 +627,19 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
     }
 
     fight.fightMs += diff;
+    if (fight.check)
+    {
+        Creature* dummy = SpawnCreature(bot, fight.spawns.front());
+        if (dummy && dummy->IsAlive() && dummy->GetVictim())
+            dummy->AttackStop();
+        if (!dummy || !dummy->IsAlive() || !bot->IsAlive() || fight.fightMs >= fight.durationMs ||
+            spellcheck::Step(*fight.check, bot, dummy, diff))
+        {
+            Finish(fight, Outcome::Timeout);
+            done = true;
+        }
+        return;
+    }
     if (fight.dummy)
     {
         fight.bench.SampleMana(uint32(bot->GetPower(POWER_MANA)));
@@ -691,6 +716,55 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
         done = true;
     }
 }
+
+// The checks every fight needs, a slot, and the way there. False when it refused (and said so).
+bool Launch(ChatHandler* handler, Player* bot, Fight&& fight, int& slot)
+{
+    if (!bot->IsAlive())
+        return !Refuse(handler, bot->GetName(), "dead");
+    if (bot->IsInCombat())
+        return !Refuse(handler, bot->GetName(), "in-combat");
+
+    Map* map = bot->FindMap();
+    if (!map || map->IsDungeon() || map->IsBattlegroundOrArena() || bot->InBattleground())
+        return !Refuse(handler, bot->GetName(), "instance");
+
+    uint64 const key = bot->GetGUID().GetCounter();
+    {
+        std::lock_guard<std::mutex> lock(FightsMutex());
+        if (Fights().count(key))
+            return !Refuse(handler, bot->GetName(), "busy");
+    }
+    if (bot->IsBeingTeleported() || bot->IsInFlight())
+        return !Refuse(handler, bot->GetName(), "busy");
+
+    slot = FreeSlot();
+    if (slot < 0)
+        return !Refuse(handler, bot->GetName(), "no-slot");
+    Slot& spot = Slots()[std::size_t(slot)];
+
+    fight.botGuid = bot->GetGUID();
+    if (handler && handler->GetSession() && handler->GetSession()->GetPlayer())
+        fight.requesterGuid = handler->GetSession()->GetPlayer()->GetGUID();
+    fight.botName = bot->GetName();
+    fight.classId = bot->GetClass();
+    fight.level = bot->GetLevel();
+    fight.slot = slot;
+    fight.kit = CombatStrategies(bot);
+    fight.pet = HasLivingPet(bot);
+    fight.home = Home{ bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation() };
+
+    if (!bot->TeleportTo(WorldLocation(kIslandMapId, spot.x, spot.y, spot.z, bot->GetOrientation()), TELE_TO_NOT_UNSUMMON_PET))
+        return !Refuse(handler, bot->GetName(), "busy");
+    spot.taken = true;
+    if (fight.check)
+        g_activeChecks.fetch_add(1, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lock(FightsMutex());
+        Fights().emplace(key, std::move(fight));
+    }
+    return true;
+}
 } // namespace
 
 bool HandleArena(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
@@ -713,36 +787,7 @@ bool HandleArena(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 
     if (!tmpl)
         return Refuse(handler, bot->GetName(), "no-creature");
-    if (!bot->IsAlive())
-        return Refuse(handler, bot->GetName(), "dead");
-    if (bot->IsInCombat())
-        return Refuse(handler, bot->GetName(), "in-combat");
-
-    Map* map = bot->FindMap();
-    if (!map || map->IsDungeon() || map->IsBattlegroundOrArena() || bot->InBattleground())
-        return Refuse(handler, bot->GetName(), "instance");
-
-    uint64 const key = bot->GetGUID().GetCounter();
-    {
-        std::lock_guard<std::mutex> lock(FightsMutex());
-        if (Fights().count(key))
-            return Refuse(handler, bot->GetName(), "busy");
-    }
-    if (bot->IsBeingTeleported() || bot->IsInFlight())
-        return Refuse(handler, bot->GetName(), "busy");
-
-    int const slot = FreeSlot();
-    if (slot < 0)
-        return Refuse(handler, bot->GetName(), "no-slot");
-    Slot& spot = Slots()[std::size_t(slot)];
-
     Fight fight;
-    fight.botGuid = bot->GetGUID();
-    if (handler && handler->GetSession() && handler->GetSession()->GetPlayer())
-        fight.requesterGuid = handler->GetSession()->GetPlayer()->GetGUID();
-    fight.botName = bot->GetName();
-    fight.classId = bot->GetClass();
-    fight.level = bot->GetLevel();
     fight.entry = entry;
     fight.mobName = NameWithUnderscores(tmpl->Name);
     fight.count = parsed.count;
@@ -750,22 +795,59 @@ bool HandleArena(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     fight.dummy = parsed.dummy;
     fight.fightBack = parsed.fightBack;
     fight.durationMs = parsed.seconds * 1000u;
-    fight.slot = slot;
-    fight.kit = CombatStrategies(bot);
-    fight.pet = HasLivingPet(bot);
-    fight.home = Home{ bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation() };
-
-    if (!bot->TeleportTo(WorldLocation(kIslandMapId, spot.x, spot.y, spot.z, bot->GetOrientation()), TELE_TO_NOT_UNSUMMON_PET))
-        return Refuse(handler, bot->GetName(), "busy");
-    spot.taken = true;
-    {
-        std::lock_guard<std::mutex> lock(FightsMutex());
-        Fights().emplace(key, std::move(fight));
-    }
+    int slot = -1;
+    if (!Launch(handler, bot, std::move(fight), slot))
+        return true;
     if (parsed.dummy)
         return Say(handler, "started bot=" + bot->GetName() + " mode=dummy seconds=" + std::to_string(parsed.seconds) +
             " level=" + std::to_string(parsed.level) + " slot=" + std::to_string(slot));
     return Say(handler, "started bot=" + bot->GetName() + " slot=" + std::to_string(slot));
+}
+
+bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
+{
+    Words const words = Split(tail);
+    spellcheck::Args const args = spellcheck::ParseArgs(words.w);
+    if (!args.ok)
+        return Say(handler, "usage: .tb spellcheck <bot> [class|spell name|spell id] [casts=5] [level=63]");
+
+    Player* bot = ResolveBot(args.bot);
+    if (!bot)
+        return Refuse(handler, args.bot, "unknown-bot");
+    ObjectGuid requester;
+    if (handler->GetSession() && handler->GetSession()->GetPlayer())
+        requester = handler->GetSession()->GetPlayer()->GetGUID();
+    // A bot that plays with somebody else is never taken.
+    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (ai->HasRealPlayerMaster() && ai->GetLiveMaster()->GetGUID() != requester)
+        return Refuse(handler, bot->GetName(), "player-bot");
+    if (args.classId && args.classId != bot->GetClass())
+        return Refuse(handler, bot->GetName(), "wrong-class");
+
+    Fight fight;
+    CreatureTemplate const* tmpl = nullptr;
+    if (!FindDummyTemplate(fight.entry, tmpl))
+        return Refuse(handler, bot->GetName(), "no-creature");
+    fight.check = spellcheck::Open(bot, args, requester);
+    if (!fight.check)
+        return Refuse(handler, bot->GetName(), "no-spell");
+    fight.mobName = NameWithUnderscores(tmpl->Name);
+    fight.levelWanted = args.level;
+    fight.dummy = true;
+    fight.durationMs = kSpellCheckMaxMs;
+    int slot = -1;
+    if (Launch(handler, bot, std::move(fight), slot))
+        Say(handler, "spellcheck started bot=" + bot->GetName() + " slot=" + std::to_string(slot));
+    return true;
+}
+
+bool HoldsAi(Player* bot)
+{
+    if (g_activeChecks.load(std::memory_order_relaxed) == 0 || !bot)
+        return false;
+    std::lock_guard<std::mutex> lock(FightsMutex());
+    auto const it = Fights().find(bot->GetGUID().GetCounter());
+    return it != Fights().end() && it->second.check;
 }
 
 void Update(uint32 diff)
@@ -839,6 +921,12 @@ void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId, uint8 outcome)
     if (!owner || owner->GetGUID() != f->botGuid)
         return;
     bool const isPet = attacker != owner;
+    if (f->check)
+    {
+        if (!isPet)
+            spellcheck::OnHit(*f->check, spellId, outcome);
+        return;
+    }
     bool const crit = outcome == HIT_OUTCOME_CRIT;
     bool const miss = outcome == HIT_OUTCOME_MISS || outcome == HIT_OUTCOME_DODGE || outcome == HIT_OUTCOME_PARRY ||
         outcome == HIT_OUTCOME_RESIST;
@@ -869,6 +957,8 @@ void OnDamageSpell(Unit* attacker, Unit* victim, uint32 damage, SpellInfo const*
     bool const isPet = attacker != owner;
     uint32 const spellId = spellInfo ? spellInfo->Id : 0;
     char const* name = spellInfo ? TbSpellHelpers::SpellName(spellInfo) : (isPet ? "pet_melee" : "melee");
+    if (f->check && !isPet)
+        spellcheck::OnDamage(*f->check, spellId, damage);
     // A missed swing arrives here with 0 damage and is no hit. It is still marked as seen below, so OnDamage does not count it either.
     if (spellInfo || !f->swingMiss.Take(attacker->GetGUID(), damage))
         f->bench.RecordDamage(spellId, name, damage, isPet, false);
@@ -930,6 +1020,13 @@ bool HandleArena(ChatHandler* handler, Trinity::ChatCommands::Tail args)
 {
     return h3::NotBuilt(handler, args, "arena");
 }
+
+bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail args)
+{
+    return h3::NotBuilt(handler, args, "spellcheck");
+}
+
+bool HoldsAi(Player* /*bot*/) { return false; }
 
 void Update(uint32 /*diff*/) { }
 

@@ -90,9 +90,24 @@ class BenchWiringTest(unittest.TestCase):
         self.assertIn(".tb arena <bot> dummy", read("docs/server/admin-commands.md"))
         self.assertIn(".tb arena <bot> dummy", read("forever/docs/TB-COMMANDS.md"))
 
+    def test_spell_check_is_gm_only_and_holds_the_ai(self):
+        scripts = read("forever/src/TbScripts.cpp")
+        self.assertIn('{ "spellcheck", TortoiseBots::arena::HandleSpellCheck, rbac::RBAC_PERM_COMMAND_GM, Console::Yes }', scripts)
+        brain = read("forever/src/host/TbEngineBrain.cpp")
+        self.assertIn("!TortoiseBots::arena::HoldsAi(brain->bot) &&", brain)
+        engine = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")[0]
+        handle = engine[engine.index("bool HandleSpellCheck("):engine.index("bool HoldsAi(")]
+        self.assertIn('"player-bot"', handle)
+        hit = engine[engine.index("void OnHitOutcome("):engine.index("void OnDamageSpell(")]
+        self.assertIn("spellcheck::OnHit(", hit)
+        self.assertIn("spellcheck::OnDamage(", engine[engine.index("void OnDamageSpell("):])
+        for rel in ("docs/server/admin-commands.md", "forever/docs/TB-COMMANDS.md"):
+            self.assertIn(".tb spellcheck <bot>", read(rel), rel)
+
     @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
     def test_pure_checks_build_and_pass(self):
-        for rel in ("forever/tools/test_arena_pure.cpp", "forever/tools/test_bench_pure.cpp"):
+        for rel in ("forever/tools/test_arena_pure.cpp", "forever/tools/test_bench_pure.cpp",
+                    "forever/tools/test_spell_check_pure.cpp"):
             with tempfile.TemporaryDirectory() as tmp:
                 binary = Path(tmp) / Path(rel).stem
                 build = subprocess.run(

@@ -17,6 +17,9 @@ namespace TortoiseBots
 namespace arena
 {
 bool HandleArena(ChatHandler* handler, Trinity::ChatCommands::Tail args);
+// `.tb spellcheck` (TbSpellCheck.h): the dummy bench's slot and boss dummy, with the bot's AI held while it casts.
+bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail args);
+bool HoldsAi(Player* bot);
 // The fights' own clock, run from the world tick (TbScripts.cpp OnBeforeMapsUpdate).
 void Update(uint32 diff);
 // A non-triggered cast of a player; only a bot that is in an arena fight or dummy bench is counted.
