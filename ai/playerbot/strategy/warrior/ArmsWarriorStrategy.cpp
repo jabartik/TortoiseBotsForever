@@ -79,12 +79,13 @@ void ArmsWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("victory rush", ACTION_HIGH + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "instant slam",
-        NextAction::array(0, new NextAction("slam", ACTION_HIGH + 2), NULL)));
-
-    triggers.push_back(new TriggerNode(
         "mortal strike",
         NextAction::array(0, new NextAction("mortal strike", ACTION_NORMAL + 3), NULL)));
+
+    // Slam fills the gap between Mortal Strikes while the bot stands (SlamTrigger).
+    triggers.push_back(new TriggerNode(
+        "slam",
+        NextAction::array(0, new NextAction("slam", ACTION_NORMAL + 2.5f), NULL)));
 
     // Forever's Arms talent strike (75% weapon damage, more against
     // giants/dragonkin, 15 rage, 20 s cooldown): below Mortal Strike and

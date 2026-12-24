@@ -90,22 +90,10 @@ void BalanceDruidStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "faerie fire",
         NextAction::array(0, new NextAction("faerie fire", ACTION_NORMAL + 3), NULL)));
 
-    // Tortoise Balance redesign: Eclipse rotation swap.
-    // The capstone Eclipse talent (51444) procs Arcane Eclipse buff on Wrath
-    // crit (boosts Arcane = Starfire), and Nature Eclipse buff on Starfire
-    // crit (boosts Nature = Wrath). Each ~10-sec window with a 30-sec
-    // internal CD. We pivot to the boosted school during the buff.
-    //
-    // HIGH+3 priority: above the standard PVE rotation (NORMAL+0..+2) so the
-    // bot prioritizes Eclipse-boosted casts when the buff fires, but below
-    // health/utility triggers (HIGH+5+) so it doesn't override emergencies.
+    // Starfire spends the stored Eclipse charges, above the DoT rows; Wrath, the filler, stores them.
     triggers.push_back(new TriggerNode(
-        "arcane eclipse",
+        "eclipse charges",
         NextAction::array(0, new NextAction("starfire", ACTION_HIGH + 3), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "nature eclipse",
-        NextAction::array(0, new NextAction("wrath", ACTION_HIGH + 3), NULL)));
 
     // A unit under the party's crowd control inside the hurricane breaks the
     // hold on its next tick: stop the channel above the pack cast.
@@ -150,10 +138,6 @@ void BalanceDruidPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigge
     triggers.push_back(new TriggerNode(
         "moonfire",
         NextAction::array(0, new NextAction("moonfire", ACTION_NORMAL + 1), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "very often",
-        NextAction::array(0, new NextAction("starfire", ACTION_NORMAL), NULL)));
 }
 
 void BalanceDruidPveStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
@@ -186,10 +170,6 @@ void BalanceDruidPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigge
     triggers.push_back(new TriggerNode(
         "moonfire",
         NextAction::array(0, new NextAction("moonfire", ACTION_NORMAL + 1), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "very often",
-        NextAction::array(0, new NextAction("starfire", ACTION_NORMAL), NULL)));
 }
 
 void BalanceDruidPvpStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)

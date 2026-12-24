@@ -366,8 +366,9 @@ bool CcGuard::ProtectedEnemyNearImpl(std::function<bool(Unit*)> inReach, std::fu
     for (ObjectGuid const& guid : attackers)
     {
         Unit* unit = ai->GetUnit(guid);
+        // An area spell does not reach another floor: the same height bound the mark icons get below.
         if (!unit || !CcGuardCountsUnit(unit == skip) || !sServerFacade.IsAlive(unit) ||
-            !inReach(unit))
+            !inReach(unit) || (spell && !CcMarkInAreaCylinder(true, radius, heightOf(unit))))
             continue;
         // Cheapest test first; each later one only runs when the earlier
         // ones did not already protect the unit.

@@ -47,7 +47,7 @@ The bot verifies that the target does not have the *Weakened Soul* debuff before
 1. Maintains *Shadowform*.
 2. Keeps *Vampiric Embrace* active on primary targets (party healing comes from the server spell effect).
 3. Applies and maintains *Shadow Word: Pain* (plus *Devouring Plague* wherever known — an undead racial, gated by the spellbook).
-4. Casts *Mind Blast* on cooldown.
+4. Casts *Mind Blast* on cooldown, and *Shadow Word: Death* only as a finisher: when its smallest hit kills the target and the priest is above half health, so the backlash is never paid.
 5. Channels *Mind Flay* as primary filler, stacking *Shadow Weaving* where talented.
 6. Casts *Silence* to interrupt dangerous enemy spellcasters and healers.
 7. Off-heals wounded allies (*Power Word: Shield*, *Greater Heal*, *Renew* by wound band) per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`). In *Shadowform* the priest leaves a *Renew* to another healer who already covers that ally, and drops the form only when its heal can go out at once (not during a global cooldown or a wand swing).

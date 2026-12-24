@@ -3676,7 +3676,7 @@ def final_plan(name, skip=(), upto=None):
     `upto` (a migration path or file name) stops after that migration and leaves every later one out, so a test
     of one migration sees the plan as that migration leaves it, whatever migrations come after."""
     skip_set = {skip} if isinstance(skip, str) else set(skip)
-    if skip_set:   # a test that looks back leaves the newest full-run rows out too
+    if skip_set and upto is None:   # a test that looks back leaves the newest full-run rows out too
         skip_set.add('_full_run_1224')
     cache_key = (_shipped_key(), name, tuple(sorted(skip_set)), os.path.basename(upto) if upto else None)
     cached = _FINAL_PLAN_CACHE.get(cache_key)
@@ -37948,12 +37948,14 @@ CORE0143_PLAYED_ROWS = (
     ('2026_12_23_31_tortoisebots_plan_ruins_of_lordaeron_patrol_lap.sql', 'ruins_of_lordaeron', 183, 183, 259),
     ('2026_12_23_32_tortoisebots_plan_zulfarrak_step81_small_pulls.sql', 'zulfarrak', 291, 292, 140),
     ('2026_12_23_33_tortoisebots_plan_shadowfang_keep_leg0_order.sql', 'shadowfang_keep', 319, 319, 138),
+    ('2026_12_23_56_tortoisebots_plan_dire_maul_west_full_run_1224.sql', 'dire_maul_west', 464, 464, 238),
     ('2026_12_23_34_tortoisebots_plan_blackrock_depths_core0144_patrols.sql', 'blackrock_depths', 958, 958, 921),
     ('2026_12_23_35_tortoisebots_plan_the_drowned_city_core0144_spirits.sql', 'the_drowned_city', 159, 159, 209),
     ('2026_12_23_36_tortoisebots_plan_the_drowned_city_pool_swim.sql', 'the_drowned_city', 159, 159, 209),
     ('2026_12_23_37_tortoisebots_plan_alcaz_prison_group3_stand_0144.sql', 'alcaz_prison', 80, 80, 81),
     ('2026_12_23_40_tortoisebots_plan_scarlet_cathedral_stand_pulls.sql', 'scarlet_cathedral', 73, 99, 92),
     ('2026_12_23_55_tortoisebots_plan_stratholme_live_full_run_1224.sql', 'stratholme_live', 274, 254, 212),
+    ('2026_12_23_60_tortoisebots_plan_stratholme_live_step36_stand.sql', 'stratholme_live', 254, 254, 212),
     ('2026_12_23_42_tortoisebots_plan_blackfathom_deeps_core0144.sql', 'blackfathom_deeps', 388, 384, 196),
     ('2026_12_23_39_tortoisebots_plan_razorfen_kraul_way_rows.sql', 'razorfen_kraul', 449, 486, 178),
     ('2026_12_23_52_tortoisebots_plan_zulfarrak_pool_edge.sql', 'zulfarrak', 292, 292, 140),

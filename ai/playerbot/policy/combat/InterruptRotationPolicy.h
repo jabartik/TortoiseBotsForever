@@ -156,6 +156,42 @@ namespace ai
         return 0;
     }
 
+    // AiPlayerbot.InterruptKeepForListed. The kicker that keeps its interrupt for one listed caster: the best one that
+    // is ready and reaches him, in the rotation's rank; 0 when nobody does (he is immune, or out of everybody's reach).
+    inline std::uint64_t InterruptReserveKicker(std::vector<InterruptKicker> const& kickers)
+    {
+        return InterruptRotationPick(RankInterruptKickers(kickers), kickers);
+    }
+
+    // Whether `self` keeps its interrupt instead of spending it on a cast nobody lists: only the reserve does. With
+    // nobody ready against the listed caster (he is immune) nobody holds.
+    inline bool InterruptKeptForListed(bool castListed, bool listedCasterAlive, std::uint64_t self,
+        std::uint64_t reserve)
+    {
+        return !castListed && listedCasterAlive && reserve == self;
+    }
+
+    // A listed caster of the fight; `controlled`: held by crowd control, so he casts nothing now.
+    struct ListedCaster
+    {
+        std::uint64_t guid = 0;
+        bool controlled = false;
+    };
+
+    // The fight's reserve: of the free listed casters, by guid so that every bot walks them alike, the first that has
+    // one (`reserveOf(guid)` is InterruptReserveKicker for that caster). 0 when none has.
+    template <class ReserveOf>
+    std::uint64_t FightReserve(std::vector<ListedCaster> casters, ReserveOf reserveOf)
+    {
+        std::sort(casters.begin(), casters.end(),
+            [](ListedCaster const& a, ListedCaster const& b) { return a.guid < b.guid; });
+        for (ListedCaster const& caster : casters)
+            if (!caster.controlled)
+                if (std::uint64_t const reserve = reserveOf(caster.guid))
+                    return reserve;
+        return 0;
+    }
+
     // Shared by every bot in the process, keyed by group guid. One order per
     // fight: it is latched by the first listed cast any member sees and is kept
     // while the group fights, so a cooldown coming up mid-fight does not

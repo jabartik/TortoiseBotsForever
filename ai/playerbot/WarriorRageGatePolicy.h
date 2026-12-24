@@ -153,4 +153,26 @@ namespace ai
     {
         return !isTank && isArms && grouped && !pvpOrBg;
     }
+    // The protection tank's Shield Wall and Last Stand. Low health spends Shield Wall only while Last Stand is not learned
+    // (else it is kept for critical health), and neither follows the other within a few seconds.
+    constexpr std::uint32_t WARRIOR_DEFENSIVE_GAP_MS = 5000;
+    inline bool TankDefensiveAllowed(bool lowRowShieldWall, bool knowsLastStand, bool otherRunning, std::uint32_t otherAgeMs)
+    {
+        if (lowRowShieldWall && knowsLastStand)
+            return false;
+        return !otherRunning || otherAgeMs >= WARRIOR_DEFENSIVE_GAP_MS;
+    }
+
+    // Arms Slam is a cast: only standing, at 20 % target health or more (below it Execute spends the rage), over (cast or
+    // global cooldown, `busyMs`) before Mortal Strike is ready again, and, once the strike is known, with its 30 rage left
+    // over Slam's 15.
+    constexpr std::uint8_t WARRIOR_SLAM_RAGE_WITH_MORTAL_STRIKE = 45;
+    inline bool ShouldSlam(bool moving, std::uint8_t targetHealth, bool knowsMortalStrike, std::uint32_t mortalStrikeLeftMs,
+                           std::uint32_t busyMs, std::uint8_t rage)
+    {
+        if (moving || targetHealth < 20)
+            return false;
+        return !knowsMortalStrike || (mortalStrikeLeftMs >= busyMs && rage >= WARRIOR_SLAM_RAGE_WITH_MORTAL_STRIKE);
+    }
+
 } // namespace ai
