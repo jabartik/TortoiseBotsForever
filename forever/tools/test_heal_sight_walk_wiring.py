@@ -28,21 +28,21 @@ class HealSightWalkWiringTest(unittest.TestCase):
         move = body(REACH_H, "virtual bool MoveIntoRange(Unit* target, float distance)", "\n        }\n")
         self.assertIn("bool const wanted = HealSightWalkWanted(facts);", move)
         # Wanted and no walk launched is a hold: nothing hands the reach back to the old walk (a door, ledge or cloud).
-        self.assertIn("HealSightStepFor(HealSightHeldByPull(facts), wanted, wanted && WalkIntoHealSight(target))", move)
+        self.assertIn("HealSightStepFor(HealSightHeldByPull(facts), wanted, wanted && WalkIntoSight(target, false))", move)
         self.assertIn("lm.healSightRefused = target->GetGUID();", move)
         self.assertIn("candidate.walkRefused = HealSightStillRefused(", VALUE_CPP)
         self.assertIn("if (sight != HealSightStep::Other)\n                return sight == HealSightStep::Walk;", move)
-        self.assertLess(move.index("WalkIntoHealSight(target)"), move.index("MoveIntoRangeAlongPath(target, distance)"))
+        self.assertLess(move.index("WalkIntoSight(target, false)"), move.index("MoveIntoRangeAlongPath(target, distance)"))
 
     def test_the_walk_follows_the_path_and_keeps_its_limits(self):
-        fn = body(REACH_H, "bool WalkIntoHealSight(Unit* target)", "\n        }\n")
+        fn = body(REACH_H, "bool WalkIntoSight(Unit* target, bool hostile)", "\n        }\n")
         self.assertIn("targetPosition.getPathStepFrom(botPosition, bot)", fn)
-        self.assertIn("SelectHealSightPoint(points, sees, stepOk)", fn)
+        self.assertIn("SelectHealSightPoint(points, sees, stepOk,", fn)
         self.assertIn("HealSightDrop(from, to)", fn)                 # no ledge, no hop
         self.assertIn("LINEOFSIGHT_CHECK_GOBJECT", fn)               # no closed door
         self.assertIn("InsideAoeEffect(ring, to.x, to.y, to.z)", fn)  # no cloud
         self.assertIn("IsHazardNearPosition(spot)", fn)
-        self.assertIn("LeashSourceScope const sightScope(*this, StandLeashSource::HealSight);", fn)
+        self.assertIn("LeashSourceScope const sightScope(*this, hostile ? StandLeashSource::HostileReach : StandLeashSource::HealSight);", fn)
         self.assertIn("lm.reachWalkSight = true;", fn)
 
     def test_a_sight_pull_is_a_pull_not_arrived(self):

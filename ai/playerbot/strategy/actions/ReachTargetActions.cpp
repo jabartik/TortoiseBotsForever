@@ -1,6 +1,7 @@
 // Implemented inline by ReachTargetActions.h, except the stand-pull leash hook (#945).
 #include "ReachTargetActions.h"
 #include "playerbot/strategy/values/TargetValue.h"
+#include "playerbot/strategy/Engine.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "playerbot/policy/combat/WaitStepPolicy.h"
 #include "playerbot/policy/combat/FightTetherPolicy.h"
@@ -22,6 +23,7 @@
 #include "PointMovementGenerator.h"
 #include "host/run/TbRunHooks.h"       // BotInLiveRun
 #include "host/run/TbRunPlan.h"
+#include "host/run/TbRunTuning.h"     // RangedWalkForSightOn
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "Config.h"
 #include <atomic>
@@ -1677,6 +1679,62 @@ void ai::StandLeashRouteForget(Player* bot)
     StandLeashRouteExempt(bot);
 }
 
+bool ai::SightCastSees(Player* bot, Unit* target)
+{
+    return bot && target && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS) &&
+        target->IsWithinLOSInMap(bot, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::M2);
+}
+
+ai::SightWalkFence ai::SightWalkFenceOf(PlayerbotAI* ai, Player* bot)
+{
+    SightWalkFence fence;
+    LedgeHold ledge;
+    // A stand-pull row plays as it does without the walk: many fight behind their corner on purpose.
+    fence.closed = ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT) || TortoiseBots::run::SightPullOfMember(bot) ||
+        TortoiseBots::run::LedgeHoldRowOfMember(bot, ledge) ||
+        (TortoiseBots::run::RowFlagsOfMember(bot) & kPlanFlagStandPull) != 0;
+    fence.point = TortoiseBots::run::TankFightAnchorOfMember(bot, fence.pointX, fence.pointY, fence.pointZ);
+    return fence;
+}
+
+// Called every engine tick (TbOrders.cpp). TortoiseBots.Run.RangedWalkForSight: in a bot-led dungeon run a ranged damage
+// dealer whose target is in range but out of sight for more than two seconds walks until he sees it ("reach spell" is
+// useless then: the target is in range).
+void ai::RangedSightSupervise(PlayerbotAI* ai, Player* bot)
+{
+    if (!TortoiseBots::run::tuning::RangedWalkForSightOn())
+        return;
+    Map* const map = bot->GetMap();
+    if (!map || !map->IsDungeon() || !bot->IsAlive() || TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty())
+        return;
+
+    RangedSightFacts f;
+    f.botLedRun = true;
+    f.rangedDps = !PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot, true) && ai->IsRanged(bot) &&
+        (bot->GetClass() != CLASS_HUNTER || ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT));
+    if (!f.rangedDps)
+        return;
+
+    Unit* const target = ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get();
+    f.fighting = target && target->IsAlive() && bot->IsInCombat() && target->IsInCombat() &&
+        sServerFacade.IsHostileTo(bot, target);
+    if (f.fighting)
+    {
+        f.inRange = bot->GetDistance(target) <= RangedSightRange(ai, bot);
+        f.inSight = !f.inRange || SightCastSees(bot, target);
+    }
+    if (f.fighting && f.inRange && !f.inSight)
+        f.heldByPull = SightWalkFenceOf(ai, bot).closed;
+
+    LastMovement& lm = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    if (!RangedSightDue(lm.sightClock, target ? GuidKeyCompat(target->GetGUID()) : 0, RangedSightWanted(f),
+            WorldTimer::getMSTime()))
+        return;
+    // Queued, not run here: the engine's multipliers still hold it (a freeze, a listed cast's blast).
+    if (Engine* const engine = ai->GetEngineByState(BotState::BOT_STATE_COMBAT))
+        engine->QueueAction("ranged sight walk", ACTION_MOVE + 1.0f, Event("ranged sight"));
+}
+
 // Called every engine tick (TbOrders.cpp). The reach trigger goes quiet once the target is in sight and range, a cast
 // bar is refused while walking and the engine sleeps through the walk, so the bot would walk on to the booked end: with
 // the chase fallback, to the target itself. The stop rule is the reach's own isUseful one, so no new walk follows it.
@@ -1691,6 +1749,20 @@ void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)
         bot->movespline->GetId() != lm.reachWalkSplineId)
     {
         lm.reachWalkSplineId = 0;
+        return;
+    }
+    if (lm.reachWalkSight && lm.reachWalkHostile)
+    {
+        float const left = bot->GetExactDist(lm.reachWalkEndX, lm.reachWalkEndY, lm.reachWalkEndZ);
+        bool const pickChanged = ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get() != target;
+        bool const inView = HealSightWalkStops(true, left) && bot->GetDistance(target) <= lm.reachWalkRange &&
+            SightCastSees(bot, target);
+        if (HealSightWalkEnds(pickChanged, target->IsAlive(), inView, left))
+        {
+            lm.reachWalkSplineId = 0;
+            ai->StopMoving();
+            ai->ClearActionClock();
+        }
         return;
     }
     if (lm.reachWalkSight)

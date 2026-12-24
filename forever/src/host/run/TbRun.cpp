@@ -5766,6 +5766,23 @@ bool LedgeHoldPetRowOfMember(Player* member, ai::LedgeHold& out)
     return RowLedgeHold(member, out, true);
 }
 
+std::uint32_t RowFlagsOfMember(Player* member)
+{
+    if (!member)
+        return 0;
+    ObjectGuid const guid = member->GetGUID();
+    for (auto const& entry : Table())
+    {
+        RunRec* rec = entry.second.get();
+        if (!rec || Ended(*rec) || (rec->run.state != State::Running && rec->run.state != State::Paused) ||
+            (rec->leader != guid && !rec->bound.count(guid)))
+            continue;
+        ai::PlanStep const* const step = DungeonRun::Current(rec->run);
+        return step ? step->flags : 0;
+    }
+    return 0;
+}
+
 bool SightPullOfMember(Player* member)
 {
     if (!member)

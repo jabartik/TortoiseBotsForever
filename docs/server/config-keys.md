@@ -40,7 +40,7 @@ relates_to:
 | `AiPlayerbot.FankrissSwapStacks` | `5` | int | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.PatchwerkOpeningDelay` | `4` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.DungeonRunLinkedDeath` | `0` | bool | yes | `ai/playerbot/strategy/values/AoeValues.cpp`, `ai/playerbot/strategy/values/DpsTargetValue.cpp`, `forever/src/host/run/TbRunFacts.cpp` +1 more |
-| `AiPlayerbot.DungeonRunAuraTactics` | `1` | bool | yes | `ai/playerbot/strategy/values/PartyMemberToDispel.cpp`, `forever/src/host/TbHostBossPlanFight.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
+| `AiPlayerbot.DungeonRunAuraTactics` | `1` | bool | yes | `ai/playerbot/strategy/values/PartyMemberToDispel.cpp`, `ai/playerbot/strategy/values/TankTargetValue.cpp`, `forever/src/host/TbHostBossPlanFight.cpp` +1 more |
 | `AiPlayerbot.DungeonRunRaidAuraTactics` | `0` | bool | yes | `ai/playerbot/strategy/values/PartyMemberToDispel.cpp`, `forever/src/host/TbHostBossPlanFight.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunAuraGatedTargets` | `0` | bool | yes | `ai/playerbot/strategy/actions/AttackAction.cpp`, `ai/playerbot/strategy/actions/GenericSpellActions.cpp`, `ai/playerbot/strategy/values/PartyMemberToHeal.cpp` +1 more |
 | `AiPlayerbot.DungeonRunRespawnNest` | `0` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |

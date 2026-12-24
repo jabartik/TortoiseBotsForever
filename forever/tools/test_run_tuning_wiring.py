@@ -78,6 +78,8 @@ DEFAULTS = {
     "CrewSweepInsideRadius": "0",
     "GossipWaitCountsFight": "0",
     "QuestLootTooFarNext": "0",
+    "RangedWalkForSight": "0",
+    "TankHoldsKillFirstBoss": "0",
 }
 
 
