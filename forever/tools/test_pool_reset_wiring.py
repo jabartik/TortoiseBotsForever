@@ -114,7 +114,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("ApplyGeneration(s.setting)", rebuilding)
         self.assertIn("s.phase = Phase::Complete;", rebuilding)
         self.assertIn("s.maintenance = false;", rebuilding)
-        self.assertLess(rebuilding.index("ApplyGeneration("), rebuilding.index("StartCreate("))
+        self.assertLess(rebuilding.index("ApplyGeneration("), rebuilding.index("RefillAfterReset("))
         self.assertLess(rebuilding.index("lineage::store::Reset(stays,"), rebuilding.index("ApplyGeneration("))
 
     def test_the_preflight_refuses_before_maintenance_and_deletes_nothing(self):

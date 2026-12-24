@@ -57,6 +57,10 @@ CreateStart StartCreate(std::uint32_t count);
 // enough; the returned message is empty then. `targetOnline` is the configured TortoiseBots.Pool.TargetOnline.
 CreateStart RefillAtStartup(std::uint32_t targetOnline);
 
+// The reset's rebuild: with both registry tables empty the surviving bots are recovered first (the reset could not see
+// them), then the cap-filling job starts. A recovery that fails starts nothing; the message says why.
+CreateStart RefillAfterReset();
+
 // A lineage alt (host/pool/TbPoolLineage.cpp): the level 1 successor of a level 60 pool character, on a new pool account.
 // The faction and class are the lineage's pick; the race is one of the faction's races that can be the class, and the gender
 // is rolled. The job is one character and otherwise a normal creation (cap, rate, claims, confirmation). The lineage row is

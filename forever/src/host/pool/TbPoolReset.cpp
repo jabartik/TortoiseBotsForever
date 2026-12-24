@@ -1909,7 +1909,7 @@ void Update(std::uint32_t diff)
                 TC_LOG_INFO("tortoisebots", "TortoiseBots: random pool reset complete (development 'always' mode); pool rebuild starts now");
             if (Enabled() && CreatePerMinute() > 0)
             {
-                CreateStart const start = StartCreate(MaxCharacters());
+                CreateStart const start = RefillAfterReset();
                 if (!start.started)
                     TC_LOG_WARN("tortoisebots", "TortoiseBots: the pool refill did not start: {}", start.message);
             }

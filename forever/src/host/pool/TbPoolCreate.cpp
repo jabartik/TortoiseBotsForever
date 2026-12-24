@@ -1002,6 +1002,20 @@ CreateStart StartCreate(std::uint32_t count)
     return StartJob(count, nullptr);
 }
 
+CreateStart RefillAfterReset()
+{
+    // The reset deletes only what the registry names. Tables lost before it leave their bots alive, so they are enrolled
+    // again (as at a startup refill) before anything is created beside them.
+    std::string failure;
+    if (sConfigMgr->GetBoolDefault("TortoiseBots.Pool.RecoverMissingRegistry", true) && !RecoverMissingRegistry(failure))
+    {
+        CreateStart start;
+        start.message = std::move(failure);
+        return start;
+    }
+    return StartCreate(MaxCharacters());
+}
+
 CreateStart RefillAtStartup(std::uint32_t targetOnline)
 {
     CreateStart start;
@@ -1415,6 +1429,11 @@ CreateStart StartCreate(std::uint32_t /*count*/)
     CreateStart start;
     start.message = "the bot engine is not built in (TORTOISEBOTS_SLICE1 is off): the pool can create nothing";
     return start;
+}
+
+CreateStart RefillAfterReset()
+{
+    return StartCreate(0);
 }
 
 CreateStart RefillAtStartup(std::uint32_t /*targetOnline*/)

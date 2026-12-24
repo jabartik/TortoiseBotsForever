@@ -864,6 +864,29 @@ void TestStartupRefillIsOffWhenCreationIsOff()
     CHECK(!pool::Creating());
 }
 
+// #1268: both registry tables were lost and a reset is configured. The reset has nothing to delete, and its rebuild must not
+// make a second pool beside the bots that are still there: it recovers them first, as the startup refill does.
+void TestTheResetRebuildRecoversALostRegistry()
+{
+    Reset();
+    fakeConfig.ints["TortoiseBots.Pool.MaxCharacters"] = 2;
+    pool::LoadConfig();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.accounts.clear();
+    CharacterDatabase.characters.clear();
+
+    pool::Reset::PlanAtStartup("once:t-lost");
+    RefillNames(4);
+    RunToCompletion();
+    RunCreation();
+
+    CHECK(HasStateRow("t-lost"));
+    CHECK(fakeDeletes.empty());
+    CHECK(fakeBotMgrState.createCalls == 0);
+    CHECK(fakeAccounts.size() == 3);                  // the two pool accounts and the player's, none added
+    CHECK(CharacterDatabase.characters.size() == 2);
+}
+
 } // namespace
 
 void TestAGuildBotSurvivesTheReset()
@@ -1127,6 +1150,7 @@ int main()
     TestStartupRefillWaitsForTheReset();
     TestStartupRefillWaitsForAFailedReset();
     TestStartupRefillIsOffWhenCreationIsOff();
+    TestTheResetRebuildRecoversALostRegistry();
 
     TestRealPlayerGuildRefusesBeforeAnyDeletion();
     TestDanglingGuildMemberRefuses();
