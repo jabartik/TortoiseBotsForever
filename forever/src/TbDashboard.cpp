@@ -515,7 +515,7 @@ void SendServerInfo()
     TortoiseBots::BotMgr& mgr = TortoiseBots::BotMgr::Instance();
     std::ostringstream ss;
     ss << "{\"v\":" << ProtocolVersion << ",\"session\":" << s.session << ",\"seq\":" << s.seq << ",\"ts\":" << GameTime::GetGameTime()
-       << ",\"type\":\"SERVER_INFO\",\"module_version\":\"" << Escape(BuildVersion()) << "\",\"core_revision\":\"" << Escape(GitRevision::GetHash())
+       << ",\"type\":\"SERVER_INFO\",\"module_version\":\"" << Escape(TortoiseBots::BuildVersion()) << "\",\"core_revision\":\"" << Escape(GitRevision::GetHash())
        << "\",\"core_date\":\"" << Escape(GitRevision::GetDate()) << "\",\"uptime\":" << GameTime::GetUptime()
        << ",\"max_level\":" << sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL)
        << ",\"rates\":{\"xp_kill\":" << sWorld->getRate(RATE_XP_KILL) << ",\"xp_quest\":" << sWorld->getRate(RATE_XP_QUEST)
