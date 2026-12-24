@@ -2,7 +2,7 @@
 id: play-dungeons-dire-maul-west
 title: Dire Maul West Guide
 category: play
-summary: The Dire Maul West route for the run leader, with its six legs, 90 pulls, five bosses, the pylon and crystal event holds, the level-60 full-run proof of the earlier route, its keys, what the route leaves out and its limits.
+summary: The Dire Maul West route for the run leader, with its six legs, 89 pulls, five bosses, the pylon and crystal event holds, the level-60 full-run proof of the earlier route, its keys, what the route leaves out and its limits.
 tags: [guide, dungeon, dire-maul-west, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -45,7 +45,7 @@ after it, the way in from the west and the last leg have not been played on this
 - **Recommended level:** 60 (the proof ran a level-60 party).
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank with a priest,
   a mage, a rogue and a hunter.
-- **Plan:** `dire_maul_west` (6 legs, 464 steps, 90 pulls).
+- **Plan:** `dire_maul_west` (6 legs, 464 steps, 89 pulls).
 
 ## Before you start
 
@@ -129,7 +129,7 @@ a kill. The full run on the earlier route killed all five; the live test of the 
 
 ## Rows for core 0.1.44
 
-Dire Maul West: the rows of the full run of 12-24. These rows are not proven yet. The new stand and rests of steps 369 to 373 were tried 3 of 3.
+Dire Maul West: the rows of the full run of 12-24. These rows are not proven yet. The new stand and rests of steps 369 to 373 were tried 3 of 3, the pull of step 435 once; the full run is still open.
 
 ## Known limits
 
