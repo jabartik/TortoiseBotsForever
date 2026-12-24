@@ -4160,6 +4160,9 @@ struct Run
     std::string doorOpenBot;
     std::uint32_t doorOpenTries = 0;
     std::uint32_t doorOpenMs = 0;
+    // The tick whose facts belong to a door just passed (the host read them for the old door): the door rules skip
+    // that read, so a second door of the leg waits for the next tick's read of its own object.
+    std::uint64_t doorReadSpentTick = 0;
     // Windhorn Canyon r26 slot 5b step 68: pull steps whose pack was judged not reachable
     // from the floor the party stood on (DeferUnreachablePack) were deferred, not paused:
     // each is tried once more at the end of its leg (StepAfter), from where the party is then.
@@ -13985,6 +13988,7 @@ inline void MarkDoorPassed(Run& r, std::uint8_t leg, std::uint32_t object)
 {
     if (object)
         r.doorsPassed.insert(object);
+    r.doorReadSpentTick = r.tickNo;
     if (!r.plan)
         return;
     for (const ai::PlanLegNeed& need : r.plan->needs)
@@ -14082,6 +14086,8 @@ inline bool DoorNeedHold(Run& r, const Facts& f)
         return false;
     if (r.legNeedDecided.count(s->leg))
         return false;
+    if (r.doorReadSpentTick == r.tickNo)
+        return false;
     const ai::PlanLegNeed* door = LegDoorNeed(r);
     if (!door)
         return false;
@@ -14128,6 +14134,8 @@ inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& o
     if (!s || !r.plan || f.anyInCombat)
         return false;
     if (r.legNeedDecided.count(s->leg))
+        return false;
+    if (r.doorReadSpentTick == r.tickNo)
         return false;
     const ai::PlanLegNeed* door = LegDoorNeed(r);
     if (!door || !f.doorNeedRead)
@@ -14242,6 +14250,7 @@ inline bool DoorOpenWhilePaused(Run& r, const Facts& f, ResumeKind kind)
         MarkDoorPassed(r, leg, door->object);
     else
         r.legNeedDecided.insert(leg);
+    r.doorReadSpentTick = r.tickNo + 1; // the next tick's facts were read for the door just passed
     if (!Resume(r, kind))
         return false;
     r.note = "door to leg " + (r.plan ? NeedLegLabel(*r.plan, leg) : std::to_string(leg)) +

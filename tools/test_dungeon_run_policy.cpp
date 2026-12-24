@@ -19126,10 +19126,12 @@ static void TestBotsAloneOpenTheDoor()
     CHECK(r.note.find("waiting for Tanky to open it") != std::string::npos);
     CHECK(r.state == State::Running && r.legNeedDecided.count(1) == 0);
     // In a fight the fight goes first: no order and no waiting clock.
+    std::uint32_t const triesBefore = r.doorOpenTries;
+    std::uint32_t const msBefore = r.doorOpenMs;
     f.anyInCombat = true;
     for (int i = 0; i < 10; ++i)
         CHECK(Tick(r, f, 5000).empty());
-    CHECK(r.state == State::Running && r.doorOpenTries == 1 && r.doorOpenMs == 0);
+    CHECK(r.state == State::Running && r.doorOpenTries == triesBefore && r.doorOpenMs == msBefore);
     f.anyInCombat = false;
     Facts open = BotsDoorFacts(false);
     open.doorNeedCarrier = "Tanky";
