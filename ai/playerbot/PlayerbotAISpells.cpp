@@ -2300,6 +2300,26 @@ bool PlayerbotAI::HasAuraToDispel(Unit* target, uint32 dispelType, const DispelO
     return HasAuraToDispel(target, dispelType, override, nullptr);
 }
 
+void PlayerbotAI::NoteDispelCast(Unit* target, uint32 dispelType)
+{
+    if (!target)
+        return;
+    uint32 const nowMs = WorldTimer::getMSTime();
+    auto& seen = dispelEcho[target->GetGUID()];
+    for (uint32 type = SPELL_AURA_NONE; type < TOTAL_AURAS; ++type)
+        for (AuraEffect const* effect : target->GetAuraEffectsByType((AuraType)type))
+        {
+            Aura const* aura = effect ? effect->GetBase() : nullptr;
+            SpellInfo const* entry = aura ? aura->GetSpellInfo() : nullptr;
+            if (!entry || entry->Dispel != dispelType || entry->IsPositive())
+                continue;
+            DispelEchoEntry& echo = seen[entry->Id];
+            echo.dispelType = dispelType;
+            echo.presentMs = 0;
+            echo.removedMs = nowMs;
+        }
+}
+
 bool PlayerbotAI::HasAuraToDispel(Unit* target, uint32 dispelType, const DispelOverride* override, bool* outHasSpreading)
 {
     if (outHasSpreading)
@@ -2307,6 +2327,61 @@ bool PlayerbotAI::HasAuraToDispel(Unit* target, uint32 dispelType, const DispelO
 
     bool found = false;
     bool isFriend = sServerFacade.IsFriendlyTo(bot, target);
+    bool const healer = ContainsStrategy(STRATEGY_TYPE_HEAL);
+    uint8 const manaPct = GetManaPercent(*bot);
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (isFriend)
+    {
+        // Cleanse echo memory (DispelTargetPolicy.h): remember the friendly
+        // debuffs of this type the bot sees on the member, and stamp when one
+        // it had seen goes away, so a quick re-apply can be skipped below 50 %
+        // mana unless it is dangerous.
+        std::vector<uint32> present;
+        for (uint32 type = SPELL_AURA_NONE; type < TOTAL_AURAS; ++type)
+            for (AuraEffect const* effect : target->GetAuraEffectsByType((AuraType)type))
+            {
+                Aura const* aura = effect ? effect->GetBase() : nullptr;
+                SpellInfo const* entry = aura ? aura->GetSpellInfo() : nullptr;
+                if (!entry || entry->Dispel != dispelType || entry->IsPositive())
+                    continue;
+                if (std::find(present.begin(), present.end(), entry->Id) == present.end())
+                    present.push_back(entry->Id);
+            }
+        auto& seen = dispelEcho[target->GetGUID()];
+        for (auto& kv : seen)
+        {
+            DispelEchoEntry& echo = kv.second;
+            if (echo.dispelType != dispelType)
+                continue;
+            bool const isPresent = std::find(present.begin(), present.end(), kv.first) != present.end();
+            if (isPresent)
+                echo.presentMs = nowMs;
+            else if (echo.presentMs != 0)
+            {
+                echo.presentMs = 0;
+                echo.removedMs = nowMs;
+            }
+        }
+        for (uint32 spellId : present)
+        {
+            auto it = seen.find(spellId);
+            if (it == seen.end())
+                seen[spellId] = { dispelType, nowMs, 0 };
+            else if (it->second.dispelType != dispelType)
+                it->second = { dispelType, nowMs, 0 };
+        }
+        for (auto it = seen.begin(); it != seen.end();)
+        {
+            DispelEchoEntry const& echo = it->second;
+            uint32 const last = echo.removedMs ? echo.removedMs : echo.presentMs;
+            if (last != 0 && (nowMs - last) > 60000)
+                it = seen.erase(it);
+            else
+                ++it;
+        }
+        if (seen.empty())
+            dispelEcho.erase(target->GetGUID());
+    }
 	for (uint32 type = SPELL_AURA_NONE; type < TOTAL_AURAS; ++type)
 	{
 		for (AuraEffect const* effect : target->GetAuraEffectsByType((AuraType)type))
@@ -2327,21 +2402,35 @@ bool PlayerbotAI::HasAuraToDispel(Unit* target, uint32 dispelType, const DispelO
 			if (!canDispel(entry, dispelType, override))
 				continue;
 
-			bool const isSpreading = isFriend && IsSpreadingAura(entry);
-			bool isDangerous = false;
-			if (isFriend && !isSpreading)
-			{
-				DispelDebuffInput debuff;
-				debuff.mechanic = entry->Mechanic;
-				debuff.allMechanicMask = uint32(entry->GetAllEffectsMechanicMask() >> 1);
-				for (size_t i = 0; i < std::min<size_t>(MAX_EFFECT_INDEX, entry->GetEffects().size()); ++i)
-				{
-					SpellEffectInfo const& eff = entry->GetEffects()[i];
-					if (eff.ApplyAuraName)
-						debuff.effects.push_back({ eff.ApplyAuraName, TbSpellHelpers::EffectSimpleValue(entry, uint32(i)) });
-				}
-				isDangerous = IsDangerousDispelDebuff(debuff);
-			}
+            bool const isSpreading = isFriend && IsSpreadingAura(entry);
+            bool isDangerous = false;
+            if (isFriend)
+            {
+                DispelDebuffInput debuff;
+                debuff.mechanic = entry->Mechanic;
+                debuff.allMechanicMask = uint32(entry->GetAllEffectsMechanicMask() >> 1);
+                for (size_t i = 0; i < std::min<size_t>(MAX_EFFECT_INDEX, entry->GetEffects().size()); ++i)
+                {
+                    SpellEffectInfo const& eff = entry->GetEffects()[i];
+                    if (eff.ApplyAuraName)
+                        debuff.effects.push_back({ eff.ApplyAuraName, TbSpellHelpers::EffectSimpleValue(entry, uint32(i)) });
+                }
+                isDangerous = IsDangerousDispelDebuff(debuff);
+            }
+            if (isFriend)
+            {
+                bool const removedRecently = [&]() {
+                    auto const mit = dispelEcho.find(target->GetGUID());
+                    if (mit == dispelEcho.end())
+                        return false;
+                    auto const ait = mit->second.find(spellId);
+                    if (ait == mit->second.end())
+                        return false;
+                    return DispelRemovedWithinWindow(nowMs, ait->second.removedMs);
+                }();
+                if (DispelEchoSkips(healer, manaPct, isDangerous, removedRecently))
+                    continue;
+            }
 
 			DispelWorthInput worth;
 			worth.isFriendlyTarget = isFriend;
@@ -2349,8 +2438,8 @@ bool PlayerbotAI::HasAuraToDispel(Unit* target, uint32 dispelType, const DispelO
 			worth.isSpreading = isSpreading;
 			worth.remainingDurationMs = aura->GetDuration();
 			worth.minDurationMs = sPlayerbotAIConfig.dispelAuraDuration;
-			worth.casterHasMana = bot->GetMaxPower(POWER_MANA) > 0;
-			worth.casterManaPct = worth.casterHasMana ? GetManaPercent(*bot) : 100;
+            worth.casterHasMana = bot->GetMaxPower(POWER_MANA) > 0;
+            worth.casterManaPct = worth.casterHasMana ? manaPct : 100;
 			worth.minManaPct = static_cast<uint8>(std::min<uint32>(sPlayerbotAIConfig.dispelMinMana, 100u));
 			if (!IsDispelWorthMana(worth))
 				continue;

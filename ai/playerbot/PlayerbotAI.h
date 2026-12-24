@@ -28,6 +28,7 @@
 #include "playerbot/SurvivePolicy.h"
 #include "playerbot/ThreatCapPolicy.h"
 #include "playerbot/BotAreaTriggerPolicy.h"
+#include "playerbot/FollowDrinkHoldPolicy.h"
 #include "playerbot/FollowTrailPolicy.h"
 #include "../../runtime/PublicNotePolicy.h"
 #include "playerbot/CastEventPolicy.h"
@@ -901,6 +902,14 @@ public:
     // pet/guardian is. Group state only, no grid scan, so it is cheap enough
     // for the per-tick resting wake.
     bool IsGroupMemberNearInCombat();
+    // Player-led drink hold (FollowDrinkHoldPolicy.h): the sleeping healer or
+    // other mana user finishes its running drink while the real player stays
+    // near; follow stands down until this clears.
+    bool IsFollowDrinkHold() const { return followDrinkHold; }
+    // Cleanse echo (DispelTargetPolicy.h): stamp the debuffs a just-cast cure
+    // was aimed at as removed now, so a quick re-apply is not cured again by a
+    // low-mana healer.
+    void NoteDispelCast(Unit* target, uint32 dispelType);
 
     // Cache master's GUID alongside the raw pointer so we can revalidate
     // the pointer each tick against ObjectAccessor — if the master Player
@@ -1236,6 +1245,8 @@ public:
     uint32 mealSleepUntilMs = 0;
     // Seated on a drink (true) or a food (false) aura.
     bool HasSeatedMeal(bool drink) const;
+    // Player-led drink hold state (FollowDrinkHoldPolicy.h).
+    bool followDrinkHold = false;
 
     const Action* GetLastExecutedAction(BotState state) const;
     // Trigger source of that engine's last successful action; pairs with GetLastExecutedAction (dashboard).
@@ -1388,6 +1399,15 @@ protected:
     // (getMSTime), and the countdown to the next look.
     std::unordered_map<ObjectGuid, ai::StaleCombatLook> staleCombatNoVictimSince;
     uint32 staleCombatCheckMs = 0;
+    // Cleanse echo memory (DispelTargetPolicy.h): per group member and debuff
+    // spell, when the bot last saw the aura present and when it last went.
+    struct DispelEchoEntry
+    {
+        std::uint32_t dispelType = 0;
+        std::uint32_t presentMs = 0;
+        std::uint32_t removedMs = 0;
+    };
+    std::map<ObjectGuid, std::map<std::uint32_t, DispelEchoEntry>> dispelEcho;
     void UpdateStaleCombatMobs(uint32 elapsed);
     BotCheatMask cheatMask = BotCheatMask::none;
     WorldPosition jumpDestination;

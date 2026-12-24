@@ -84,6 +84,7 @@
 #include "playerbot/CastKeepsRunningPolicy.h"
     // Follow-first (owner report 2026-11-01): seated bots stand when the
     // master pulls away, instead of finishing the meal.
+#include "playerbot/FollowDrinkHoldPolicy.h"
 #include "playerbot/FollowUrgencyPolicy.h"
 #include "playerbot/WandPolicy.h"
 #include "playerbot/PortalFollowPolicy.h"
@@ -696,6 +697,67 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
     // Issue #846: after the master check, so the gate sees the live master.
     PublishChatGate();
+    // Player-led drink hold (FollowDrinkHoldPolicy.h): a healer (below 60 %
+    // mana) or another mana user (below 40 %) who is drinking finishes the
+    // drink to 90 % while the real player stays within 60 yd on the same map,
+    // nobody in the party fights and nobody is below 60 % health. A fight, a
+    // wounded member or the player walking past 60 yd stands the bot at once
+    // and clears the hold, so follow owns the next tick again. Bot-led runs
+    // and raids keep their old rest rules.
+    {
+        bool const holdCandidate = followDrinkHold ||
+            (bot && bot->IsInWorld() && bot->IsSitState() && HasSeatedMeal(true));
+        bool newHold = false;
+        if (holdCandidate && bot && bot->IsInWorld() && HasRealPlayerMaster() && master && master != bot &&
+            bot->GetMaxPower(POWER_MANA) > 0)
+        {
+            Group* const group = bot->GetGroup();
+            Map* const map = bot->FindMap();
+            ai::FollowDrinkHoldInput in;
+            in.playerLed = true;
+            in.raid = (group && group->isRaidGroup()) || (map && map->IsRaid());
+            in.usesMana = true;
+            in.drinkingNow = bot->IsSitState() && HasSeatedMeal(true);
+            in.healer = ContainsStrategy(STRATEGY_TYPE_HEAL);
+            in.manaPct = GetManaPercent();
+            bool fighting = sServerFacade.IsInCombat(bot) || IsGroupMemberNearInCombat();
+            if (!fighting && group)
+                for (Player* member : LiveGroupMembers(group))
+                {
+                    if (member && member != bot && member->IsInWorld() && member->IsAlive() &&
+                        member->GetMapId() == bot->GetMapId() && sServerFacade.IsInCombat(member) &&
+                        (member->GetVictim() || !member->getAttackers().empty()))
+                    {
+                        fighting = true;
+                        break;
+                    }
+                }
+            in.anyoneInCombat = fighting;
+            bool wounded = bot->GetHealthPct() < ai::kDrinkHoldMemberHealthPct;
+            if (!wounded && group)
+                for (Player* member : LiveGroupMembers(group))
+                {
+                    if (member && member != bot && member->IsInWorld() && member->IsAlive() &&
+                        member->GetMapId() == bot->GetMapId() &&
+                        member->GetHealthPct() < ai::kDrinkHoldMemberHealthPct)
+                    {
+                        wounded = true;
+                        break;
+                    }
+                }
+            in.anyoneBelowHealth = wounded;
+            in.masterOnSameMap = master->IsInWorld() && master->IsAlive() &&
+                master->GetMap() == bot->GetMap();
+            in.masterDistanceYd = in.masterOnSameMap ? sServerFacade.GetDistance2d(bot, master) : 0.0f;
+            newHold = ai::FollowDrinkHoldNext(followDrinkHold, in);
+        }
+        if (followDrinkHold && !newHold && bot->IsSitState() && HasSeatedMeal(true))
+        {
+            bot->SetStandState(UNIT_STAND_STATE_STAND);
+            ResetAIInternalUpdateDelay();
+        }
+        followDrinkHold = newHold;
+    }
 
     // Sample the leader's path on every AI tick, because the follow action is
     // not called while the core follow runs: a straggler needs the points from
@@ -843,6 +905,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
             HasSeatedAura(bot) && master && master->IsInWorld() && master->isMoving() &&
             (HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) ||
                 HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)) &&
+            !followDrinkHold &&
             ai::FollowOverridesDowntime(sServerFacade.GetDistance2d(bot, master), GetRange("follow")))
         {
             bot->SetStandState(UNIT_STAND_STATE_STAND);

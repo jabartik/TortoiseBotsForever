@@ -9,6 +9,7 @@
 #include "runtime/policy/ah/AhBuyerPolicy.h"
 #include "playerbot/policy/gear/VendorTripPolicy.h"
 #include "playerbot/policy/group/GroupFightReadinessPolicy.h"
+#include "playerbot/FollowDrinkHoldPolicy.h"
 #include "playerbot/FollowUrgencyPolicy.h"
 
 
@@ -323,10 +324,17 @@ namespace ai
             // cheat-bot caster that stops at 85 re-pulls half-oom and
             // chain-pulls OOM the same way a wounded bot chain-pulls dead.
             uint8 const manaPct = AI_VALUE2(uint8, "mana", "self target");
-            uint32 const stopManaPct = AI_VALUE(bool, "rest to full") ? 100 : DrinkStopManaPct(
-                ai->HasCheat(BotCheatMask::item), sPlayerbotAIConfig.almostFullHealth);
+            bool const hold = ai->IsFollowDrinkHold();
+            uint32 const stopManaPct = hold ? ai::kDrinkHoldFinishManaPct :
+                (AI_VALUE(bool, "rest to full") ? 100 : DrinkStopManaPct(
+                    ai->HasCheat(BotCheatMask::item), sPlayerbotAIConfig.almostFullHealth));
             if (!ShouldDrinkAtManaPct(bot->GetPowerType() == POWER_MANA, manaPct, stopManaPct))
                 return false;
+
+            // Player-led drink hold (FollowDrinkHoldPolicy.h): finish the running
+            // drink to 90 % while the player stays within 60 yd.
+            if (hold)
+                return true;
 
             Player* master = ai->GetMaster();
             if (!master)

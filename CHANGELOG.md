@@ -4,6 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- A healer below 60 % mana who is drinking in a player-led party finishes the drink (to 90 % or the aura's end) while the player stays within 60 yd on the same map, nobody fights and nobody is below 60 % health; another mana user gets the same hold below 40 %. A stray step no longer cancels every drink; walking past 60 yd, a fight or a wounded member ends it at once, and bot-led runs and raids keep their rules
+- A healer below 50 % mana no longer casts a party cure on a debuff that came back to the same member within 10 s of being removed, unless it is on the dangerous list
 - Player guides: every dungeon plan that passed a full run on ForeverCore 0.1.44 now shows its run's steps, pulls, bosses, deaths, wipes, pauses and helps (#1265)
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)

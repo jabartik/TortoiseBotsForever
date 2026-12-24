@@ -58,6 +58,8 @@ bool FollowAction::Execute(Event& event)
             bot->movespline ? bot->movespline->GetId() : 0,
             lastMove.directFollowerSplineId))
         return true;
+    if (ai->IsFollowDrinkHold() && bot->IsSitState() && ai->HasSeatedMeal(true))
+        return false;
     bool moved = false;
     Unit* followTarget = AI_VALUE(Unit*, "follow target");
     Formation* formation = AI_VALUE(Formation*, "formation");
@@ -287,6 +289,10 @@ bool FollowAction::isUseful()
 {
     // A stay order always wins: the follow must never walk a staying bot away.
     if (ai->HasStrategy("stay", ai->GetState()))
+        return false;
+    // Player-led drink hold: a drinking healer/other mana user finishes its
+    // drink while the real player stays near (FollowDrinkHoldPolicy.h).
+    if (ai->IsFollowDrinkHold() && bot->IsSitState() && ai->HasSeatedMeal(true))
         return false;
     // A follow step breaks the Mining / Herb Gathering cast, and even a no-op
     // Follow() stops the cast before checking whether the bot needs to move.

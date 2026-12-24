@@ -489,6 +489,8 @@ namespace ai
         // The dispel type this cure removes (a dispel_priority row ranks auras of the same type).
         uint32 GetDispelType() const { return dispelType; }
 
+        virtual bool Execute(Event& event) override;
+
     protected:
         virtual std::string GetReachActionName() override { return "reach party member to heal"; }
         virtual std::string getName() override { return PartyMemberActionNameSupport::getName(); }
