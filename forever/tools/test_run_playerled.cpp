@@ -6,6 +6,7 @@
 // first boss, the run pulls each pack only when he stands near it and still, never orders a walk, and reaches the boss step.
 #include "forever/src/host/run/TbRunGuideUnitPure.h"
 #include "forever/src/host/run/TbRunPlayerLedPure.h"
+#include "forever/src/host/run/TbRunPlayerWaitPure.h"
 
 #include <cmath>
 #include <cstdio>
@@ -570,6 +571,14 @@ void TestGuideNamesAllTheDead()
     CHECK(gd::DeadNames({ "a", "b", "c", "d", "e" }) == "a, b, c, d and 1 more");
 }
 
+// Live 08:04:50: "Start again with .bot run start." was refused on a map with several plans (Scarlet Monastery).
+void TestGuideEndLineNamesThePlan()
+{
+    namespace pw = TortoiseBots::run::playerwait;
+    CHECK(pw::EndLine("x", "scarlet_armory") == "TortoiseBots: the run has ended: x. Start again with .bot run start scarlet_armory.");
+    CHECK(pw::EndLine("x") == "TortoiseBots: the run has ended: x. Start again with .bot run start."); // every other run: as it was
+}
+
 void TestGuideSkip()
 {
     gd::State s;
@@ -629,6 +638,7 @@ int main()
     TestGuidePassesOnlyWhereHeHasBeen();
     TestGuideBotsWaitAtTheDoor();
     TestGuideNamesAllTheDead();
+    TestGuideEndLineNamesThePlan();
     TestGuideEveryEnd();
     TestGuideTodo();
     TestGuideLine();

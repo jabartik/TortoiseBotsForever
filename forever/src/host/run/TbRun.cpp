@@ -2256,7 +2256,7 @@ uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, b
 
 uint32 EndEarly(RunRec& rec, uint32 nowMs, std::string const& note)
 {
-    TellPlayer(rec, nowMs, playerwait::Told::End, playerwait::EndLine(note));
+    TellPlayer(rec, nowMs, playerwait::Told::End, playerwait::EndLine(note, rec.pl.guide ? rec.planName : std::string()));
     DungeonRun::EndRunEarly(rec.run, note);
     return Finish(rec, nowMs, true, note);
 }
@@ -3179,7 +3179,7 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
     {
         run.state = State::Done;
         run.note = "every step is behind you (" + std::to_string(guide::Passed(g)) + " passed)";
-        TellPlayer(rec, nowMs, playerwait::Told::End, playerwait::EndLine(run.note));
+        TellPlayer(rec, nowMs, playerwait::Told::End, playerwait::EndLine(run.note, rec.planName));
         Finish(rec, nowMs, false, run.note);
         return;
     }

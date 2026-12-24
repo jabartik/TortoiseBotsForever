@@ -104,6 +104,10 @@ class PlayerTankGuide(unittest.TestCase):
         cmd = (ROOT / "forever/src/host/player/TbPlayerCmdRun.cpp").read_text()
         self.assertIn("if (!rec->pl.guide)\n            outcome.lines.push_back(RunText(*rec));", cmd)
 
+    def test_the_guides_end_lines_name_the_plan(self):
+        self.assertIn("playerwait::EndLine(note, rec.pl.guide ? rec.planName : std::string())", RUN_CPP)
+        self.assertIn("playerwait::EndLine(run.note, rec.planName)", func(RUN_CPP, "void GuideRunTick("))
+
     def test_the_guide_has_its_own_tick_before_any_order_of_the_run(self):
         tick = func(RUN_CPP, "void TickRun(RunRec& rec, uint32 nowMs)")
         branch = tick.index("if (rec.pl.guide)\n    {\n        GuideRunTick(rec, nowMs);\n        return;")
