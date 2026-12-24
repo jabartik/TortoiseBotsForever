@@ -333,11 +333,11 @@ AiPlayerbot.DungeonRunPlayerLedPullYd = 40.0
 AiPlayerbot.DungeonRunPlayerLedAwayMinutes = 10
 
 # AiPlayerbot.DungeonRunGiveItems  (bool, PlayerbotAIConfig.cpp:308)
-#   1 (default): a bot-only start hands the plan's needed keys and items to the bots that lack them, and the run hands them again if used; 0: a bot-only start is refused when a needed item or door key is not carried. Bots alone open a locked leg door with a living key holder, else a living rogue with enough Lockpicking: up to three open orders 20 s apart, then one door-not-opened run event and the run goes on
+#   1 (default): a bot-only start hands the plan's needed keys and items to the bots that lack them, and the run hands them again if used; 0: a bot-only start is refused when a needed blocking item is not carried (a door key never refuses the start: a rogue bot may pick it and the locked door is reported at the door later). Bots alone open a locked leg door with a living key holder, else a living rogue with enough Lockpicking, only on a walk that crosses the door with no live pack near it; a pack behind the door that is the next pull is opened by the tank: up to three open orders 20 s apart, then one door-not-opened run event and the run goes on
 AiPlayerbot.DungeonRunGiveItems = 1
 
 # AiPlayerbot.DungeonRunBotKeysForPlayers  (bool, PlayerbotAIConfig.cpp:309)
-#   only about handing out the plan's key items when a real player is in the party (and letting a player's tactical .bot order reach a bot of a running run, which then pauses): 0 still lets a living rogue bot with enough Lockpicking open a locked door or an open row with no key. With bots alone a living bot carrying the key opens a locked leg door first and a dead bot is never chosen as opener
+#   only about handing out the plan's key items when a real player is in the party (and letting a player's tactical .bot order reach a bot of a running run, which then pauses): 0 still lets a living rogue bot with enough Lockpicking open a locked door or an open row with no key. With bots alone a living bot carrying the key opens a locked leg door first and a dead bot is never chosen as opener; when a pack stands behind the door and is the next pull, a tank opens it rather than a cloth wearer
 AiPlayerbot.DungeonRunBotKeysForPlayers = 0
 
 # AiPlayerbot.BotLfgGroups  (bool, PlayerbotAIConfig.cpp:310)

@@ -60,6 +60,9 @@ inline void FillLegNeedFacts(const DungeonRun::Run& r, const std::vector<Member>
     };
     auto firstLivingBot = [&party](std::uint32_t item) -> std::string {
         for (const Member& m : party)
+            if (m.bot && m.tank && m.alive && Carries(m, item))
+                return m.name;
+        for (const Member& m : party)
             if (m.bot && m.alive && Carries(m, item))
                 return m.name;
         return std::string();

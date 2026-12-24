@@ -5139,6 +5139,33 @@ bool ReadRunnerPacks(Player* lead, ObjectGuid skip, float x, float y, float z, s
     return true;
 }
 
+void ReadDoorPackFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs)
+{
+    f.doorReach.clear();
+    f.doorReachRead = false;
+    if (!lead || !f.doorNeedRead || f.doorNeedState != 0)
+        return;
+    std::vector<RunnerPackObs> packs;
+    if (!ReadRunnerPacksImpl(lead, ObjectGuid(), f.doorNeedX, f.doorNeedY, f.doorNeedZ,
+            DungeonRun::kRescueScanYd, packs))
+        return;
+    ObjectGuid const leader = rec.leader;
+    for (RunnerPackObs const& p : packs)
+    {
+        if (p.inert || p.evading)
+            continue;
+        DungeonRun::StandPackReach reach;
+        reach.guid = HandleFor(leader, p.guid, nowMs);
+        reach.entry = p.entry;
+        reach.x = p.x;
+        reach.y = p.y;
+        reach.z = p.z;
+        reach.reachYd = p.reachYd;
+        f.doorReach.push_back(reach);
+    }
+    f.doorReachRead = true;
+}
+
 // TortoiseBots.Run.BodyPullFloorFilter: a direct line of sight from the scanned step-off point, or a navmesh route from
 // the lead bot to the unit. No map or no lead in the world: not reached (the filter never drops a unit unread).
 bool BodyPullPackReachable(Player* lead, float scanX, float scanY, float scanZ, float x, float y, float z)

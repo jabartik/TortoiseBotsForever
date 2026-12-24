@@ -38009,6 +38009,13 @@ LOCKED_DOOR_NEED_ROWS_1224 = (
 )
 LOCKED_DOOR_MAP_1224 = {'dire_maul_north': 429, 'dire_maul_west': 429, 'scarlet_armory': 189, 'scarlet_cathedral': 189,
                         'stratholme_live': 329}
+LOCKED_DOOR_GUARDS_1224 = {
+    'dire_maul_north': 'g_dmn',
+    'dire_maul_west': 'g_dmw',
+    'scarlet_armory': 'g_sa',
+    'scarlet_cathedral': 'g_sc',
+    'stratholme_live': 'g_sl',
+}
 
 
 def test_locked_door_need_rows_1224():
@@ -38037,7 +38044,8 @@ def test_locked_door_need_rows_1224():
         row = dict(zip(cols, vals))
         parsed.append(row)
         where = m.group(3)
-        if not re.search(r'@g_locked_doors\s*=\s*1', where) or not re.search(
+        guard = LOCKED_DOOR_GUARDS_1224.get(row['plan'], '')
+        if not guard or not re.search(r'@%s\s*=\s*1' % re.escape(guard), where) or not re.search(
                 r'NOT EXISTS\s*\(\s*SELECT 1 FROM `ai_dungeon_leg_need` WHERE `plan` = \'%s\' AND `leg` = %d AND `item` = %d\s*\)'
                 % (re.escape(str(row['plan'])), int(row['leg']), int(row['item'])), where, re.I | re.S):
             problems.append(f"{row['plan']} leg {row['leg']}: the insert has no applies-once guard")
@@ -38083,8 +38091,9 @@ def test_locked_door_need_rows_1224():
         problems.append(f'the Stratholme living door lists are {listed.get(("stratholme_live", 0))} and '
                         f'{listed.get(("stratholme_live", 2))}')
 
-    # Apply the migration in SQLite: guard 1, eight rows, a second run changes nothing, a changed step row inserts nothing.
-    def replay(seed_mutate=None, seed_rows=()):
+    # Apply the migration in SQLite: guard 1, eight rows, a second run changes nothing, a changed plan gets no rows
+    # while the other plans still do.
+    def replay(seed_mutate=None, seed_rows=(), twice_on_one_db=False):
         with sqlite3.connect(':memory:') as db:
             db.executescript('CREATE TABLE ai_dungeon_step (plan TEXT, leg INTEGER, seq INTEGER, kind TEXT, x REAL, y REAL, z REAL);'
                              'CREATE TABLE ai_dungeon_leg_need (plan TEXT, leg INTEGER, item INTEGER, mode INTEGER, pick INTEGER,'
@@ -38097,54 +38106,62 @@ def test_locked_door_need_rows_1224():
                     db.execute('INSERT INTO ai_dungeon_step VALUES (?,?,?,?,?,?,?)', vals)
             for row in seed_rows:
                 db.execute('INSERT INTO ai_dungeon_leg_need VALUES (?,?,?,?,?,?,?,?,?)', row)
-            var = None
-            for stmt in _split_sql_statements(text):
-                if re.match(r'^(?:START\s+TRANSACTION|BEGIN|COMMIT)\b', stmt, re.I):
-                    continue
-                m1 = re.match(r"^SET\s+@g_locked_doors\s*:?=\s*\((SELECT COUNT\(\*\) FROM .+)\)$", stmt, re.I | re.S)
-                if m1:
-                    var = int(db.execute(m1.group(1)).fetchone()[0])
-                    continue
-                m2 = re.match(r"^SET\s+@g_locked_doors\s*:?=\s*(.+)$", stmt, re.I | re.S)
-                if m2:
-                    held = 1
-                    for term in _split_outside(m2.group(1), r"\s+AND\s+"):
-                        term = term.strip()
-                        if term == '@g_locked_doors = 1':
-                            held = held and int(var == 1)
-                            continue
-                        mc = re.fullmatch(r"\((SELECT COUNT\(\*\) FROM .+)\)\s*=\s*(\d+)", term, re.I | re.S)
-                        if not mc:
-                            raise ValueError(f'cannot read guard term: {term[:80]}')
-                        held = held and int(db.execute(mc.group(1)).fetchone()[0] == int(mc.group(2)))
-                    var = int(held)
-                    continue
-                if re.match(r'^SELECT\s+@g_locked_doors\b', stmt, re.I):
-                    continue
-                if stmt.startswith('INSERT INTO `ai_dungeon_leg_need`'):
-                    sql = stmt.replace('@g_locked_doors', str(int(var))).replace(' FROM DUAL', '').replace('`', '')
-                    db.execute(sql)
-                    continue
-                raise ValueError(f'cannot read migration statement: {stmt[:80]}')
+            def run_once():
+                guards = {}
+                for stmt in _split_sql_statements(text):
+                    if re.match(r'^(?:START\s+TRANSACTION|BEGIN|COMMIT)\b', stmt, re.I):
+                        continue
+                    m1 = re.match(r"^SET\s+@(\w+)\s*:?=\s*\((SELECT COUNT\(\*\) FROM .+)\)$", stmt, re.I | re.S)
+                    if m1:
+                        guards[m1.group(1)] = int(db.execute(m1.group(2)).fetchone()[0])
+                        continue
+                    m2 = re.match(r"^SET\s+@(\w+)\s*:?=\s*(.+)$", stmt, re.I | re.S)
+                    if m2:
+                        held = 1
+                        for term in _split_outside(m2.group(2), r"\s+AND\s+"):
+                            term = term.strip()
+                            mv = re.fullmatch(r'@(\w+)\s*=\s*(\d+)', term)
+                            if mv:
+                                held = held and int(guards.get(mv.group(1), 0) == int(mv.group(2)))
+                                continue
+                            mc = re.fullmatch(r"\((SELECT COUNT\(\*\) FROM .+)\)\s*=\s*(\d+)", term, re.I | re.S)
+                            if not mc:
+                                raise ValueError(f'cannot read guard term: {term[:80]}')
+                            held = held and int(db.execute(mc.group(1)).fetchone()[0] == int(mc.group(2)))
+                        guards[m2.group(1)] = int(held)
+                        continue
+                    if re.match(r'^SELECT\s+@', stmt, re.I):
+                        continue
+                    if stmt.startswith('INSERT INTO `ai_dungeon_leg_need`'):
+                        sql = re.sub(r'@(\w+)', lambda m: str(int(guards.get(m.group(1), 0))),
+                                     stmt.replace(' FROM DUAL', '').replace('`', ''))
+                        db.execute(sql)
+                        continue
+                    raise ValueError(f'cannot read migration statement: {stmt[:80]}')
+            run_once()
+            if twice_on_one_db:
+                run_once()
             rows = sorted(db.execute('SELECT plan, leg, item, mode, pick, object, name, how, comment FROM ai_dungeon_leg_need').fetchall())
             return rows
 
     want = sorted(LOCKED_DOOR_NEED_ROWS_1224)
     try:
         first = replay()
-        second = replay()
+        second = replay(twice_on_one_db=True)
         if first != want:
             problems.append(f'the migration rows are {len(first)}, not the expected {len(want)}')
         if second != first:
-            problems.append('the migration is not idempotent: a second run changes the rows')
+            problems.append('the migration is not idempotent: a second run on the same database changes the rows')
         # One row already present (an inherited row) is left as it is and the others are still added.
         pre = replay(seed_rows=[want[0]])
         if pre != want:
             problems.append('an existing leg_need row stops the migration or is duplicated')
-        # A different plan layout (one guard step moved) inserts nothing.
+        # A different plan layout (one guard step moved) inserts nothing for that plan, while the other plans still do.
         wrong = replay(seed_mutate=lambda plan, leg, seq: plan == 'dire_maul_north' and leg == 2 and seq == 0)
-        if wrong:
-            problems.append('the migration is not guarded: it wrote rows on a changed plan layout')
+        want_other = [r for r in want if r[0] != 'dire_maul_north']
+        if wrong != want_other:
+            problems.append(f'the migration is not guarded per plan: a changed dire_maul_north wrote {len(wrong)} rows, '
+                            f'expected the {len(want_other)} rows of the other plans')
         # No step or unit row changes: apply_migration reads the step guard and writes no step rows.
         for plan in LOCKED_DOOR_MAP_1224:
             rows, units = final_plan(plan)

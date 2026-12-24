@@ -66,11 +66,12 @@ static ai::DungeonPlan MakePlan()
     return plan;
 }
 
-static Member Bot(std::string name, std::vector<std::uint32_t> carries)
+static Member Bot(std::string name, std::vector<std::uint32_t> carries, std::uint32_t lockpick = 0)
 {
     Member m;
     m.name = std::move(name);
     m.bot = true;
+    m.lockpick = lockpick;
     m.carries = std::move(carries);
     return m;
 }
@@ -124,25 +125,30 @@ static void TestNeedsFrom()
 static void TestBotOnlyRefusal()
 {
     ai::DungeonPlan const plan = MakePlan();
-    // GiveItems off, a blocking need nobody carries: refused, naming the item and where it is needed.
+    // GiveItems off, a blocking need nobody carries: refused, naming the item and where it is needed. The door key
+    // (first need) is no start refusal, so the altar stone is the one named.
     std::vector<Member> const party = { Bot("tank", {}), Bot("healer", {}) };
     StartVerdict const v = CheckStart(plan, 0, party, false);
     CHECK(v.refuse);
-    CHECK(v.text.find("Gate Key") != std::string::npos);   // the first need (leg gate), named with its item
-    CHECK(v.text.find("5397") != std::string::npos);
-    CHECK(v.text.find("leg gate") != std::string::npos);
+    CHECK(v.text.find("Altar Stone") != std::string::npos);
+    CHECK(v.text.find("5533") != std::string::npos);
+    CHECK(v.text.find("leg altar") != std::string::npos);
     // Carrying the key but not the altar stone: the blocking need is what refuses then.
     StartVerdict const noAltar = CheckStart(plan, 0, { Bot("tank", {5397}) }, false);
     CHECK(noAltar.refuse);
     CHECK(noAltar.text.find("Altar Stone") != std::string::npos);
     CHECK(noAltar.text.find("5533") != std::string::npos);
     CHECK(noAltar.text.find("leg altar") != std::string::npos);
-    // A missing DOOR key is refused too: no bot picks a lock (the key has to be carried); the message names it.
+    // A missing DOOR key never refuses the start: a capable rogue bot can pick it, and without key or rogue the run
+    // starts too (the door reports itself later).
     StartVerdict const noKey = CheckStart(plan, 0, { Bot("tank", {5533, 7001}) }, false);
-    CHECK(noKey.refuse);
-    CHECK(noKey.text.find("Gate Key") != std::string::npos);
-    CHECK(noKey.text.find("5397") != std::string::npos);
-    CHECK(noKey.text.find("pick the lock") != std::string::npos);
+    CHECK(!noKey.refuse);
+    StartVerdict const rogue = CheckStart(plan, 0, { Bot("tank", {5533, 7001}), Bot("rogue", {}, 100) }, false);
+    CHECK(!rogue.refuse);
+    // A missing blocking item still refuses even when the door's rogue is there.
+    StartVerdict const noAltarRogue = CheckStart(plan, 0, { Bot("tank", {5397}), Bot("rogue", {}, 100) }, false);
+    CHECK(noAltarRogue.refuse);
+    CHECK(noAltarRogue.text.find("Altar Stone") != std::string::npos);
     // Every need carried: not refused.
     StartVerdict const carried = CheckStart(plan, 0, { Bot("tank", {5533, 7001, 5397}) }, false);
     CHECK(!carried.refuse);

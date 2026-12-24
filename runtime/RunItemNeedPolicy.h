@@ -55,6 +55,7 @@ struct Member
     std::string name;
     bool bot = false;
     bool alive = true;
+    bool tank = false; // a bot with the tank role (the opener when a pack stands behind a door)
     std::uint32_t lockpick = 0; // SKILL_LOCKPICKING value, real players only (0 none)
     std::vector<std::uint32_t> carries; // the need items in its bags (bank not counted)
 };
@@ -236,9 +237,9 @@ inline StartVerdict CheckStart(const ai::DungeonPlan& plan, std::size_t fromStep
     {
         for (const NeedItem& n : needs)
         {
-            // A bot-only party has no player to open a locked door (no bot picks a lock) and nobody to hand a blocking item to:
-            // both refuse when nobody carries what the plan needs.
-            if ((n.mode != ai::LegNeedMode::Blocking && n.mode != ai::LegNeedMode::Door) || MadeEarlier(plan, fromStep, n))
+            // A bot-only party has nobody to hand a blocking item to: it refuses when nobody carries what the run needs. A
+            // door key is never a start refusal: a rogue bot may pick it and a locked door is reported at the door later.
+            if (n.mode != ai::LegNeedMode::Blocking || MadeEarlier(plan, fromStep, n))
                 continue;
             bool carried = false;
             std::string missing; // a sneak row: the first bot without its own
@@ -267,8 +268,7 @@ inline StartVerdict CheckStart(const ai::DungeonPlan& plan, std::size_t fromStep
                 (n.everyone ? ": every bot drinks its own and " + missing + " does not carry it"
                             : ": no bot of the party carries it") +
                 " and AiPlayerbot.DungeonRunGiveItems is 0. Give it to " + (n.everyone ? "every bot" : "a bot") + " (.additem " +
-                std::to_string(n.item) + "), then start again." +
-                (n.mode == ai::LegNeedMode::Door ? " A bot cannot pick the lock: the key has to be carried." : "");
+                std::to_string(n.item) + "), then start again.";
             return v;
         }
         return v;

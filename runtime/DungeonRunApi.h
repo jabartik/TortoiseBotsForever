@@ -139,6 +139,9 @@ enum class DoorRead
 
 // The hold stops the party this near the door (yd): the step about to cross it, or the lead bot beside it.
 constexpr float kDoorNearYd = 25.0f;
+// A due walk whose line passes this close to the door's origin passes its frame (doors can be 5-10 yd wide: Dire Maul
+// West's 179550 walk line runs 5.5 yd from its origin through its box).
+constexpr float kDoorPassYd = 6.0f;
 
 struct MoveProbeCache
 {
