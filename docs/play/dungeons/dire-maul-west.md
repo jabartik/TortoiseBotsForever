@@ -16,12 +16,18 @@ reference_name: "Dire Maul (West)"
 order: 13
 reference_order: 27
 level: 60
-status: "Not yet proven"
+proof: "full run"
+proof_date: "2026-12-24"
+proof_note: "passed once on core 0.1.44: 464 of 464 steps, 89 of 89 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, with a 120 second rest limit"
 players_blurb: "Level 60, about three hours, five bosses, the pylons, the hard spots and the hall the run goes around."
 guide_blurb: "level 60, six parts, five bosses"
 ---
 
 # Dire Maul West Guide
+
+**PROOF:** passed once, on 24 December 2026, at level 60 on core 0.1.44: all 464 steps, all 89 pulls and all five bosses,
+with no deaths, no wipes, no pauses and no help. The lowest health in the run was 20 %. The run used a resting limit of
+120 seconds (see Settings).
 
 Dire Maul West is one wing of Dire Maul. The run has six parts, 464 steps and 89 pulls. It goes around most of the
 big ghost hall on purpose and leaves those creatures alive.
@@ -51,7 +57,7 @@ To see where the run is, type `.tb run status <LeadBot>`.
 
 ## How long it takes
 
-About three hours.
+The full run took 2 hours and 23 minutes. Expect about two and a half hours.
 
 ## The bosses, in order
 
@@ -100,10 +106,18 @@ The run waits for a pylon to switch off before it goes on. This can take a short
 
 ## Settings
 
-You do not need to change any setting. The standard settings of version 1.0 are enough. `AiPlayerbot.DungeonSelfClear` must stay on (it is on as shipped).
+The full run used one value that may differ from yours. In `tortoisebots.conf`, the bots rest for at most
+`TortoiseBots.Run.RestCapSec` seconds. Set it to 120 if your file says 60:
+
+```text
+TortoiseBots.Run.RestCapSec = 120
+```
+
+All other settings can stay as shipped. `AiPlayerbot.DungeonSelfClear` must stay on (it is on as shipped).
 
 ## Known limits
 
+- This is one run. Another run can go worse.
 - The bots do not clear the whole wing. Most of the ghost hall stays alive, including a rare creature.
 - A creature the run cannot reach may be left out. `.tb run status <LeadBot>` then says so. Do not count it as a kill.
 - Bot fights against these bosses use normal class play. There are no special orders for them.

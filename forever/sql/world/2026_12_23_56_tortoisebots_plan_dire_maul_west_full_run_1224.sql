@@ -1,7 +1,6 @@
 -- dire_maul_west: map 429, 6 legs, 464 steps, 89 pull groups, 238 unit rows
 -- Dire Maul West: the rows of the full run of 12-24, core 0.1.44 (TBF #1265).
--- PROOF: UNPROVEN
--- Tried; the full run is the proof that is still open.
+-- PROOF: full run at level 60 on core 0.1.44 (12-24): 464 of 464 steps, 0 deaths, 0 wipes, 0 pauses, 0 helps, RestCapSec 120.
 -- Written from the live-edit rows by script. Was 464 steps and 257 unit rows.
 --
 -- All or nothing: one guard over every column of every step and unit row this file changes, over the plan's counts and the
