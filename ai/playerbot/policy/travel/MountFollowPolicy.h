@@ -21,6 +21,8 @@ namespace ai
     struct MountFollowFacts
     {
         bool botMounted = false;
+        // The active "mount" is a shapeshift travel form (Ghost Wolf, Travel Form), not a real mount.
+        bool botTravelForm = false;
         bool botCastingNonMelee = false;
         bool onTransportOrFlightOrTeleport = false;
         bool indoorsOrRestricted = false;
@@ -62,6 +64,12 @@ namespace ai
     inline MountActionVerdict DecideMountState(MountFollowFacts const& f)
     {
         if (f.onTransportOrFlightOrTeleport || f.indoorsOrRestricted)
+            return MountResult(f.botMounted, false, f.botCastingNonMelee);
+
+        // A shapeshift travel form (Ghost Wolf, Travel Form) is not a real mount: the core
+        // refuses every spell instead of stripping the form, so any fight must drop it even
+        // where a real mount would be kept.
+        if (f.botTravelForm && f.botMounted && (f.botInCombat || f.hasAttackers))
             return MountResult(f.botMounted, false, f.botCastingNonMelee);
 
         if (f.canAttackTarget)

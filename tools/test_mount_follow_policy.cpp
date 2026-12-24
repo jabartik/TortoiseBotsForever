@@ -106,6 +106,32 @@ static void TestFarFromLeaderAndCombat()
     CHECK(ai::DecideMountState(f) == ai::MountActionVerdict::None);
 }
 
+static void TestTravelFormDismountsInCombat()
+{
+    ai::MountFollowFacts f;
+    f.hasFollowOrWander = true;
+    f.hasLeader = true;
+    f.leaderMounted = true;
+    f.botMounted = true;
+    f.botTravelForm = true;
+    f.botInCombat = true;
+
+    // A travel form is a shapeshift, not a mount: the core refuses every spell instead of
+    // dismounting it, so a fight must drop it even when the mount policy kept a real mount.
+    CHECK(ai::DecideMountState(f) == ai::MountActionVerdict::Dismount);
+
+    // Being attacked without the combat flag yet is still a fight.
+    f.botInCombat = false;
+    f.hasAttackers = true;
+    CHECK(ai::DecideMountState(f) == ai::MountActionVerdict::Dismount);
+
+    // Out of combat the travel form still rides.
+    f.hasAttackers = false;
+    f.leaderMounted = false;
+    f.farFromLeader = true;
+    CHECK(ai::DecideMountState(f) == ai::MountActionVerdict::Mount);
+}
+
 static void TestDecideMountCandidate()
 {
     // Unmounted paladin picks Summon Warhorse (60% -> 59).
@@ -149,6 +175,8 @@ int main()
     std::printf("  [PASS] dismount reasons and no fall-through\n");
     TestFarFromLeaderAndCombat();
     std::printf("  [PASS] far from leader and combat gates\n");
+    TestTravelFormDismountsInCombat();
+    std::printf("  [PASS] travel form dismounts in combat\n");
     TestDecideMountCandidate();
     std::printf("  [PASS] mount candidate decisions\n");
     TestFollowYieldsAndBuffDefer();

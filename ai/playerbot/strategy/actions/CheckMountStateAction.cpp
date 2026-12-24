@@ -72,6 +72,7 @@ bool CheckMountStateAction::Decide(Player* requester)
 
     uint32 const selfMountSpeed = AI_VALUE2(uint32, "current mount speed", "self target");
     bool IsMounted = bot->IsMounted() || selfMountSpeed > 0;
+    bool const travelForm = selfMountSpeed > 0 && !bot->IsMounted() && bot->GetShapeshiftForm() != FORM_NONE;
     bool const leaderIsMasterTarget = (leader == masterUnit);
     bool IsLeaderMounted = leader && leader != bot &&
         (leader->IsMounted() || (leaderIsMasterTarget && AI_VALUE2(uint32, "current mount speed", "master target") > 0));
@@ -130,6 +131,7 @@ bool CheckMountStateAction::Decide(Player* requester)
 
     MountFollowFacts facts;
     facts.botMounted = IsMounted;
+    facts.botTravelForm = travelForm;
     facts.botCastingNonMelee = bot->IsNonMeleeSpellCast(false, true, true);
     facts.indoorsOrRestricted = !bot->IsOutdoors() || (bot->IsMountRestrictedHere(false) && bot->GetMapId() != 531);
     facts.canAttackTarget = canAttackTarget;
