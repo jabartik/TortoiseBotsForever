@@ -18,6 +18,7 @@
 #include "playerbot/strategy/values/PossibleAttackTargetsValue.h"
 #include "playerbot/strategy/values/AttackersValue.h"
 #include "playerbot/strategy/values/DpsTargetValue.h"
+#include "playerbot/strategy/values/OddTargetHelpers.h"
 #include "playerbot/policy/combat/StealthOpenerPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/LedgeHoldGlue.h"
@@ -409,7 +410,9 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
         return false;
     }
 
-    if (IsTargetValid(requester, target, maxDistance))
+    bool const explicitPlayerOrder = maxDistance > 0.0f && !runIssued &&
+        requester && (!requester->GetSession() || !requester->GetSession()->IsBot());
+    if (IsTargetValid(requester, target, maxDistance, explicitPlayerOrder))
     {
         SC_LOG("attack-cmd valid-tgt bot=%s tgt=%s mounted=%d range=%.1f",
                (bot ? bot->GetName() : "(null)").c_str(),
@@ -625,7 +628,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
     return false;
 }
 
-bool AttackAction::IsTargetValid(Player* requester, Unit* target, float maxDistance)
+bool AttackAction::IsTargetValid(Player* requester, Unit* target, float maxDistance, bool explicitPlayerOrder)
 {
     if (!target)
     {
@@ -734,6 +737,21 @@ bool AttackAction::IsTargetValid(Player* requester, Unit* target, float maxDista
 
             return false;
         }
+    }
+
+    // A friendly or neutral quest giver, an immortal unit and a unit the watch proved unresponsive are no
+    // bot's own pick; a player's explicit attack order (not a run's) still passes.
+    if (::ai::oddtarget::BlocksPick(target, bot, explicitPlayerOrder))
+    {
+        if (verbose)
+        {
+            std::ostringstream msg;
+            msg << target->GetName();
+            msg << " is not a fight I start on my own";
+            ai->TellPlayerNoFacing(requester, msg.str());
+        }
+
+        return false;
     }
 
     return true;

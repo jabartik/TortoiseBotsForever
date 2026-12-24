@@ -33,6 +33,7 @@
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
 #include "playerbot/policy/combat/CcAreaGuardPolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
+#include "playerbot/strategy/values/OddTargetHelpers.h"
 #include "playerbot/strategy/values/PeriodicDamageAura.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
@@ -641,6 +642,12 @@ bool CastSpellAction::isUseful()
     // A player's order is carried out.
     if (!playerOrder && ai::AreaSafetyVetoes(playerOrder,
             UninvolvedEnemyInArea(ai, bot, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE), spellTarget)))
+        return false;
+
+    // Never shout or blast a protected quest character that is not the player's own target: a threat area spell held
+    // while one stands in the blast reads the cached nearby-enemy list, so no grid search runs here.
+    if (::ai::oddtarget::ProtectedUnitInArea(ai, bot, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE), spellTarget) &&
+        ai::ProtectedAreaBlocks(true, playerOrder))
         return false;
 
     return true;

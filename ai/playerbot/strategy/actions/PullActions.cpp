@@ -5,6 +5,7 @@
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/policy/pull/PullReturnPolicy.h"
 #include "playerbot/strategy/values/AttackersValue.h"
+#include "playerbot/strategy/values/OddTargetHelpers.h"
 #include "PullActions.h"
 #include "host/run/TbRunPlan.h"   // WaitWalkerStillVetted: the walker pull's isolation, re-read before its opener
 #include "host/run/TbRunHooks.h"  // BotRunPullShotStop: the run's pull row asks for the shot stop
@@ -249,6 +250,8 @@ Unit* PullNearestTargetAction::FindPullTarget(PlayerbotAI* ai)
             continue;
 
         if (!AttackersValue::IsValid(unit, bot, nullptr, false))
+            continue;
+        if (::ai::oddtarget::BlocksPick(unit, bot))
             continue;
 
         const float distance = unit->GetDistance(bot);

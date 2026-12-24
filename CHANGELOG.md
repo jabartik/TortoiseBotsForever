@@ -4,6 +4,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Bots no longer attack a friendly or neutral quest giver, a unit the core keeps alive at its health floor, or a unit that attacks nobody and loses no health for 15 seconds while the party attacks it, unless the player orders, marks or attacks it; a boss in an immune phase, a totem, a dungeon run's own unit and training dummies are left as before, and a threat area shout or damage spell is held while such a unit stands in its radius
+- `.bot` refusals that named a GameMaster `.tb` command now tell a player which `.bot` command helps instead; GameMasters keep the old text
+- Docs: a skull mark alone does not pull; select the enemy and use `pull` or `pullback`, or whisper or party-chat `pull rti skull` to tell the tank to pull
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)
 - Your bots no longer accept duels from strangers: an own alt, a hired or claimed bot takes a duel only from its master, its owner, its group or a GameMaster, and says no to anybody else. Free server bots duel as before (#1265)

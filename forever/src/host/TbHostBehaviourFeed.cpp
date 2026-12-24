@@ -11,6 +11,7 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/policy/combat/StaleCombatHitLog.h"
 #include "playerbot/strategy/values/AttackersValue.h"
+#include "playerbot/strategy/values/OddTargetHelpers.h"
 #include "PlayerbotAIStorage.h"
 
 #include "host/TbGuidKey.h"
@@ -27,6 +28,7 @@ namespace botai
 
 void NoteDamager(Unit* victim, Unit* attacker)
 {
+    ::ai::oddtarget::NoteDamage(attacker, victim, getMSTime());
     // #1265: the stale-combat rule's "something happened to it": a hit counts for both ends, whatever its amount (a training
     // dummy's script takes it to zero). No lock unless the rule is looking at some creature.
     if (std::uint32_t const hitMs = getMSTime(); ::ai::StaleHits().Watching(hitMs))
