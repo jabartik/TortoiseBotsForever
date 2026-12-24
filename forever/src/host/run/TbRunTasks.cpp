@@ -360,9 +360,32 @@ void ReleaseItemWalk(Task const& task)
         }
 }
 
+// An open task ended, however it ended: the opener is not left on the walk's stay (TbRunTasksPure.h EndOpenWalk). A player-led run's lead bot follows
+// its player like the rest.
+void ReleaseOpenWalk(ObjectGuid owner, Task const& task)
+{
+    RunRec const* const rec = task.ownerKind == OwnerKind::Run ? Find(owner) : nullptr;
+    bool const runLead = task.ownerKind == OwnerKind::Run && task.bot == owner && (!rec || rec->commander.IsEmpty());
+    Player* const bot = ObjectAccessor::FindConnectedPlayer(task.bot);
+    if (!bot)
+        return;
+    EndOpenWalk(task.verb, task.walkSeq, runLead,
+        [&] { h3::CancelRunOrders(task.bot, task.walkSeq); },
+        [&] { return h3::ReleasePlaceStay(bot, task.walkSeq, task.walkX, task.walkY, task.walkZ, task.walkMap); },
+        [&]
+        {
+            // The follow forgets the run hold the walk left too (a fight's end would replay it). A bot it cannot reach now (dead, between
+            // maps) takes the movement mode alone.
+            if (!bot->IsInWorld() || !h3::ReleaseHopStay(bot, ObjectAccessor::FindPlayer(owner)))
+                if (PlayerbotAI* ai = AiOf(bot))
+                    ai->SetMovementStrategy("follow");
+        });
+}
+
 void Finish(ObjectGuid owner, RunTasks& rt, Task const& task, bool ok, std::string const& code, std::string const& message, uint32 nowMs)
 {
     ReleaseItemWalk(task);
+    ReleaseOpenWalk(owner, task);
     Totals& totals = TotalsRw();
     // The ledger watch is given back whatever the result (a window that never closes must not hold the bot's next corpse).
     RC::LootOrders().Forget(GuidKeyCompat(task.bot));
@@ -2152,6 +2175,7 @@ void Cancel(ObjectGuid leader)
     for (auto const& entry : found->second.byBot)
     {
         ReleaseItemWalk(entry.second);
+        ReleaseOpenWalk(leader, entry.second);
         RC::LootOrders().Forget(GuidKeyCompat(entry.first));
         ++TotalsRw().cancelled;
     }
