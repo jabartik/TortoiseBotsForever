@@ -5613,6 +5613,40 @@ bool LedgeHoldHazardRowOfMember(Player* member, ai::LedgeHold& out)
     return RowLedgeHold(member, out, false, true);
 }
 
+bool TankFightAnchorOfMember(Player* member, float& x, float& y, float& z)
+{
+    if (!member)
+        return false;
+    ObjectGuid const guid = member->GetGUID();
+    for (auto const& entry : Table())
+    {
+        RunRec* rec = entry.second.get();
+        if (!rec || Ended(*rec) || IsPlayerLed(*rec) || (rec->leader != guid && !rec->bound.count(guid)))
+            continue;
+        ai::DungeonPlan const* const plan = rec->run.plan;
+        if (!plan || !ai::InRunInstance(member->GetMapId(), member->GetInstanceId(), plan->map, rec->instanceId) ||
+            rec->run.step >= plan->steps.size())
+            continue;
+        for (std::size_t i = rec->run.step; i > 0 && plan->steps[i].leg == plan->steps[rec->run.step].leg; --i)
+        {
+            ai::PlanStep const& row = plan->steps[i];
+            ai::PlanStep const& stand = plan->steps[i - 1];
+            if (!(row.flags & ai::kPlanFlagStandPull) || stand.kind != ai::PlanStepKind::Move || stand.leg != row.leg)
+                continue;
+            ai::PlanStep const* at = &stand;
+            if ((row.flags & ai::kPlanFlagStandPullFightBack) && i >= 2 && plan->steps[i - 2].leg == row.leg &&
+                (plan->steps[i - 2].kind == ai::PlanStepKind::Move || plan->steps[i - 2].kind == ai::PlanStepKind::Rest) &&
+                (plan->steps[i - 2].x != 0.0f || plan->steps[i - 2].y != 0.0f))
+                at = &plan->steps[i - 2];
+            x = at->x;
+            y = at->y;
+            z = at->z;
+            return member->GetDistance(x, y, z) <= 40.0f;
+        }
+    }
+    return false;
+}
+
 bool LedgeHoldPetRowOfMember(Player* member, ai::LedgeHold& out)
 {
     return RowLedgeHold(member, out, true);

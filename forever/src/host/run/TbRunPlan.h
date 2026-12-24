@@ -108,6 +108,9 @@ bool LedgeHoldRowOfMember(Player* member, ai::LedgeHold& hold);
 // The line the hazard rest's walk-out keeps to: LedgeHoldRowOfMember's, and between rows (Begin, Rest, Gather) the line of the row just
 // fought when the current one has none (ai::LedgeHoldRowBefore).
 bool LedgeHoldHazardRowOfMember(Player* member, ai::LedgeHold& hold);
+// #1265: where the member's running run fights: the fight point of the stand-pull row it is at or last passed in this leg, else that
+// row's stand. False: no run, a player-led one, no such row, or it lies more than 40 yd off.
+bool TankFightAnchorOfMember(Player* member, float& x, float& y, float& z);
 // The same for the member's pets and guardians: after the row, the last marked row still holds while its fight goes on.
 bool LedgeHoldPetRowOfMember(Player* member, ai::LedgeHold& hold);
 // How the player's way moves a bot (AiPlayerbot.FollowOwnerSteps, AiPlayerbot.CatchUpToOwner): None (no run), BotLed (a member of a live bot-led

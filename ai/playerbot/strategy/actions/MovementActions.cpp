@@ -7396,10 +7396,9 @@ bool AvoidAoeAction::PackGuardOn() const
 {
     // #1265 TortoiseBots.Run.HazardWalkOutFirm: a tank's step never ends by a sleeping pack in a five-man run, whatever the key
     // (Scholomance: 11 yd east out of a cloud woke nine).
-    // A mine and a creature keep-out keep their own picks, for the tank too.
-    bool const tankRule = TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot) &&
-        PlayerbotAI::IsTank(bot);
-    return AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard || tankRule, hazardIsMine, !keepoutSource.IsEmpty());
+    // A mine and a creature keep-out keep their own picks, under the run's rule too.
+    bool const runRule = TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot);
+    return AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard || runRule, hazardIsMine, !keepoutSource.IsEmpty());
 }
 
 bool AvoidAoeAction::PackSearchBackedOff() const
@@ -7419,6 +7418,17 @@ bool AvoidAoeAction::ReactionExemptFromStandDown() const
 
 bool AvoidAoeAction::ShouldReactionInterruptMovement() const
 {
+    // #1265 HazardWalkOutFirm: a walk under way that leads out of the clouds (the run's walk out) is not cut by a new search,
+    // which may find nothing and leave him standing.
+    if (TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot) &&
+        bot->movespline->Initialized() && !bot->movespline->Finalized())
+    {
+        G3D::Vector3 const to = bot->movespline->FinalDestination();
+        std::vector<AoeHazardCircle> clouds;
+        CollectDamagingDynObjHazards(ai, bot, clouds, true);
+        if (!LandingInsideHazard(clouds, to.x, to.y, to.z))
+            return false;
+    }
     return AoeStepStopsAtPick(ai::LedgeHoldStepOutArmed(ai, bot));
 }
 
@@ -7978,6 +7988,9 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
     float packMarginYd = kAoePackMarginYd; // dropped for one search of the last resort
     auto wakesPack = [&](std::vector<AoePoint> const& way)
     {
+        bool const runRule = TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm && TortoiseBots::aoe::KeepLandingOn(bot);
+        if (runRule && !way.empty() && AoeEndNearSleeper(sleepers, way.front(), way.back()))
+            return true;
         return AoeWalkWakes(sleepers, way, [&](std::size_t i, AoePoint const& p)
         {
             return IsWithinLOSCompat(sleeperUnits[i], p.x, p.y, p.z + bot->GetCollisionHeight(), false);
@@ -8056,6 +8069,91 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
         leftOutByLine(route.back().getX(), route.back().getY(), route.back().getZ());
         return true;
     };
+    // #1265 a step out goes towards the fight, never drifts: judged from the run's fight point or stand, not from the last landing
+    // (AoeTankSpotPick), for every member; not for a mine or a keep-out.
+    float anchorX = 0.0f, anchorY = 0.0f, anchorZ = 0.0f;
+    if (packGuard && !hazardIsMine && keepoutSource.IsEmpty() && TortoiseBots::DungeonRun::Tuning().hazardWalkOutFirm &&
+        TortoiseBots::aoe::KeepLandingOn(bot) &&
+        TortoiseBots::run::TankFightAnchorOfMember(bot, anchorX, anchorY, anchorZ))
+    {
+        bool const ranged = !PlayerbotAI::IsTank(bot) && (ai->IsRanged(bot) || ai->IsHeal(bot));
+        std::vector<AoeLineExit> spots;
+        auto const ring = [&](float cx, float cy, float cz, float yd)
+        {
+            for (int k = 0; k < 16; ++k)
+            {
+                float const heading = static_cast<float>(k) * static_cast<float>(M_PI) / 8.0f;
+                spots.push_back(AoeLineExit{ cx + yd * std::cos(heading), cy + yd * std::sin(heading), cz, 0.0f, false });
+            }
+        };
+        auto const anchorRings = [&]()
+        {
+            spots.push_back(AoeLineExit{ anchorX, anchorY, anchorZ, 0.0f, false });
+            for (float const yd : { 3.0f, 6.0f, 7.9f })
+                ring(anchorX, anchorY, anchorZ, yd);
+        };
+        for (float const outYd : { 1.0f, 4.0f })
+            ring(hazardCenter.getX(), hazardCenter.getY(), botPos.getZ(), radius + outYd);
+        for (FollowTrailPoint const& point : ai->GetOwnTrail()) // the way he came
+            spots.push_back(AoeLineExit{ point.x, point.y, point.z, 0.0f, false });
+        if (!ranged)
+            anchorRings(); // a ranged member or healer takes a step out near the cloud first, the fight point after
+        std::vector<WorldPosition> way;
+        bool overLine = false; // second pass: the ledge line serves against sleeping packs, not against life
+        auto const free = [&](std::size_t i)
+        {
+            AoeLineExit& spot = spots[i];
+            float z = 0.0f;
+            if (!SameLevelFloorHeight(bot->GetMap(), spot.x, spot.y, spot.z, z) || InsideAoeHazard(hazardCircle, spot.x, spot.y, z) ||
+                LandingInsideHazard(damagingHazards, spot.x, spot.y, z) || (overLine && std::fabs(z - botPos.getZ()) > kAoeLineExitDzYd))
+                return false;
+            spot.z = z;
+            WorldPosition const to(bot->GetMapId(), spot.x, spot.y, z);
+            way = botPos.getPathTo(to, bot);
+            return to.isPathTo(way) && (overLine || !stepOverLedge(to)) && !wakesPack(wayTo(way));
+        };
+        float const limit = ranged ? kAoeRangedAnchorYd : kAoeTankAnchorYd;
+        auto const search = [&]() { return AoeTankSpotPick(spots, anchorX, anchorY, botPos.getX(), botPos.getY(), free, limit); };
+        int pick = search();
+        if (pick < 0 && ranged)
+        {
+            anchorRings();
+            pick = search();
+        }
+        if (pick < 0 && ledgeLeftOut)
+        {
+            overLine = true;
+            pick = search();
+        }
+        if (pick >= 0)
+        {
+            AoeLineExit const& out = spots[static_cast<std::size_t>(pick)];
+            bool launched = false;
+            if (!overLine)
+                launched = guardedMove(out.x, out.y, out.z, way);
+            else if (ai->CanMove() && !HealsOtherInNeed(ai, bot))
+            {
+                bot->InterruptNonMeleeSpells(false);
+                if (bot->IsSitState())
+                    bot->SetStandState(UNIT_STAND_STATE_STAND);
+                bot->GetMotionMaster()->MovePoint(0, out.x, out.y, out.z, true);
+                ai::StandLeashRouteExempt(bot); // the ledge net would stop it on the next tick; ReactionEndsEarly ends this
+                ledgeStepExempt = true;
+                launched = true;
+            }
+            if (launched)
+            {
+                NotePackStep("anchor", hazardCenter, radius, out.x, out.y, sleepers, sleeperUnits);
+                if (outcome)
+                    *outcome = AoeStepOutcome::Moved;
+                return true;
+            }
+        }
+        std::uint32_t const stayedMs = WorldTimer::getMSTime();
+        packNoWayMs = stayedMs ? stayedMs : 1;
+        NotePackStep("anchor-stays", hazardCenter, radius, botPos.getX(), botPos.getY(), sleepers, sleeperUnits);
+        return false;
+    }
     // Candidate point for a heading: `stepYd` from the bot, on the same-level floor.
     auto candidateAt = [&](int i, float stepYd, WorldPosition& cand)
     {
@@ -8559,6 +8657,9 @@ bool MoveToLootAction::StuckOnApproach(ObjectGuid guid, float dist3d)
 
 bool MoveToLootAction::Execute(Event& event)
 {
+    // #1265: no looting inside a creature's ground cloud (it walked a priest back into one, Scholomance 2026-12-24).
+    if (StandsInGroundCloud(ai, bot))
+        return false;
     LootObject loot = AI_VALUE(LootObject, "loot target");
     if (!loot.IsLootPossible(bot))
     {

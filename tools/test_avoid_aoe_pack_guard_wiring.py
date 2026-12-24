@@ -29,7 +29,7 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertIn('avoidAoePackGuard = config.GetBoolDefault("AiPlayerbot.AvoidAoePackGuard", false);',
                       text("ai/playerbot/PlayerbotAIConfig.cpp"))
         self.assertIn("AiPlayerbot.AvoidAoePackGuard = 0", text("forever/conf/aiplayerbot.conf.dist"))
-        self.assertIn("AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard || tankRule, hazardIsMine, !keepoutSource.IsEmpty())",
+        self.assertIn("AoePackGuardOn(sPlayerbotAIConfig.avoidAoePackGuard || runRule, hazardIsMine, !keepoutSource.IsEmpty())",
                       body(MOVE, "bool AvoidAoeAction::PackGuardOn() const"))
         self.assertIn("bool const packGuard = PackGuardOn();", STEP)
 
@@ -52,8 +52,8 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertIn("CollectDamagingDynObjHazardsAt(ai, bot, end.x, end.y, end.z,", launch)
         self.assertIn("launchGuard = nullptr;", launch)
         self.assertIn("return moved && launched;", launch)
-        # ordinary, ring, member and trail all walk through it
-        self.assertEqual(STEP.count("guardedMove("), 4)
+        # anchored, ordinary, ring, member and trail all walk through it
+        self.assertEqual(STEP.count("guardedMove("), 5)
         dispatch = body(MOVE, "bool MovementAction::DispatchMovement(")
         self.assertEqual(dispatch.count("!launchGuard("), 1)
         self.assertIn("!launchGuard && !movePath.GetPath().empty()", dispatch)

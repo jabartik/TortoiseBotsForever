@@ -100,8 +100,18 @@ class HazardWalkFirmWiring(unittest.TestCase):
         moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
         self.assertIn("outRadius = circle.radius + circle.landOutYd;", moves)
         self.assertIn("hazardCircle.flat = hazardFlat;", moves)
-        self.assertIn("sPlayerbotAIConfig.avoidAoePackGuard || tankRule, hazardIsMine,", moves)
+        self.assertIn("sPlayerbotAIConfig.avoidAoePackGuard || runRule, hazardIsMine,", moves)
+        self.assertIn("AoeEndNearSleeper(sleepers, way.front(), way.back())", moves)
+        self.assertIn("if (StandsInGroundCloud(ai, bot))", text("ai/playerbot/strategy/actions/LootAction.cpp"))
         self.assertIn("float const dist = ai::AoeHazardDistance(circle,", text("forever/src/host/run/TbRunFacts.cpp"))
+
+    def test_the_tank_step_is_anchored_before_every_branch(self):
+        moves = text("ai/playerbot/strategy/actions/MovementActions.cpp")
+        step = moves[moves.index("bool AvoidAoeAction::StrafeToSafety("):]
+        anchored = step.index("TortoiseBots::run::TankFightAnchorOfMember(bot, anchorX, anchorY, anchorZ)")
+        self.assertLess(anchored, step.index('NotePackStep("ordinary"'))
+        self.assertLess(anchored, step.index('char const* ringBranch = "ring";'))
+        self.assertIn("bool TankFightAnchorOfMember(Player* member", text("forever/src/host/run/TbRun.cpp"))
 
 
 if __name__ == "__main__":

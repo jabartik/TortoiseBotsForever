@@ -23,6 +23,10 @@ using ai::AoeLineExit;
 using ai::AoeLineExitPick;
 using ai::AoeFloorCircle;
 using ai::AoeAuraClock;
+using ai::AoeTankSpotPick;
+using ai::AoeEndNearSleeper;
+using ai::AoeSleeper;
+using ai::kAoeRangedAnchorYd;
 using ai::InsideAoeHazard;
 using ai::AoeFallbackHeadings;
 using ai::AoeHazardCircle;
@@ -944,6 +948,45 @@ int main()
         CHECK(LandingInsideHazard({later}, 198.8f, 124.5f, 107.7f) && !LandingInsideHazard({later}, 198.8f, 126.0f, 107.7f));
     }
     std::cout << "  [PASS] a ground cloud is judged on the floor and by its aura\n";
+
+    // #1265 s1, Scholomance 2026-12-24, step 224: the fight point 200 130, the sleeping pack "east B" at 208 105 and further east. Three
+    // steps in a row went east: 203.1 108.7, 216.8 101.3, 218.3 104.1.
+    {
+        auto const cloud = [](float x, float y, float cx, float cy) { return std::hypot(x - cx, y - cy) < 8.0f; };
+        // t 684: at 200.8 114.3 in the cloud at 197.9 116.2. The ring's eastern landing, or back towards the fight point.
+        std::vector<AoeLineExit> const first = {{203.1f, 108.7f, 0, 0, false}, {200.8f, 124.6f, 0, 0, false},
+            {216.8f, 101.3f, 0, 0, false}};
+        auto const clear = [&](std::size_t i) { return !cloud(first[i].x, first[i].y, 197.9f, 116.2f); };
+        CHECK(AoeTankSpotPick(first, 200.0f, 130.0f, 200.8f, 114.3f, clear) == 1);
+        // t 714: at 204.3 101.3 in the cloud at 204 104.6. East is farther from the fight than he stands: never, even when free.
+        std::vector<AoeLineExit> const second = {{216.8f, 101.3f, 0, 0, false}, {218.3f, 104.1f, 0, 0, false},
+            {222.3f, 98.8f, 0, 0, false}};
+        CHECK(AoeTankSpotPick(second, 200.0f, 130.0f, 204.3f, 101.3f, [](std::size_t) { return true; }) == -1);
+        // Outside 8 yd but towards the fight point: taken when nothing nearer is free.
+        std::vector<AoeLineExit> const third = {{201.0f, 128.0f, 0, 0, false}, {200.0f, 113.0f, 0, 0, false},
+            {216.8f, 101.3f, 0, 0, false}};
+        CHECK(AoeTankSpotPick(third, 200.0f, 130.0f, 204.3f, 101.3f, [](std::size_t i) { return i != 0; }) == 1);
+        CHECK(AoeTankSpotPick(third, 200.0f, 130.0f, 204.3f, 101.3f, [](std::size_t) { return true; }) == 0);
+        CHECK(AoeTankSpotPick(third, 200.0f, 130.0f, 204.3f, 101.3f, [](std::size_t) { return false; }) == -1);
+    }
+    std::cout << "  [PASS] the tank steps out towards his fight point, never away past it\n";
+
+    // #1265 s2: the rogue's and the hunter's steps into the west pack (x 187-192, y 101-104), and s1's tank into east B.
+    {
+        std::vector<AoeSleeper> const west = {{189.5f, 102.5f, 105.0f, 18.0f, 6.0f}};
+        CHECK(AoeEndNearSleeper(west, {199.6f, 110.6f, 105.5f}, {196.5f, 108.6f, 105.0f}));   // t 149
+        CHECK(AoeEndNearSleeper(west, {196.5f, 108.6f, 105.0f}, {196.6f, 103.8f, 105.0f}));   // t 152
+        CHECK(AoeEndNearSleeper(west, {197.5f, 108.9f, 105.0f}, {194.9f, 103.7f, 105.0f}));   // the hunter, t 159
+        CHECK(!AoeEndNearSleeper(west, {196.6f, 103.8f, 105.0f}, {202.0f, 111.0f, 105.5f}));  // out, away from them: no harm
+        CHECK(!AoeEndNearSleeper(west, {199.6f, 110.6f, 105.5f}, {200.0f, 130.0f, 109.8f}));
+        std::vector<AoeSleeper> const east = {{215.0f, 100.0f, 104.7f, 20.0f, 6.0f}};
+        CHECK(AoeEndNearSleeper(east, {200.8f, 114.3f, 107.1f}, {203.1f, 108.7f, 104.7f}));   // s1 t 684
+        // A ranged member's limit is 20 yd from the fight point: a step 15 yd from it is taken though not nearer than he stands.
+        std::vector<AoeLineExit> const spot = {{200.0f, 115.0f, 0, 0, false}};
+        CHECK(AoeTankSpotPick(spot, 200.0f, 130.0f, 200.0f, 118.0f, [](std::size_t) { return true; }, kAoeRangedAnchorYd) == 0);
+        CHECK(AoeTankSpotPick(spot, 200.0f, 130.0f, 200.0f, 118.0f, [](std::size_t) { return true; }) == -1);
+    }
+    std::cout << "  [PASS] no step ends nearer to a sleeping pack than its aggro radius and 5 yd\n";
 
     // Inside a hostile dynamic object -> step out (the AvoidAuraWithDynamicObj
     // decision: DynObjIsHostileHazard gate, then the centre test). Failing

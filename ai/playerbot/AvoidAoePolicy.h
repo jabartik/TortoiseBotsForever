@@ -188,6 +188,31 @@ namespace ai
         return best;
     }
 
+    // #1265 the tank's step out of a ground effect with a fight point or stand set (Scholomance 2026-12-24: three steps in a row took
+    // him 20 yd east into a sleeping pack). The free spot nearest to that anchor, asked in that order: within kAoeTankAnchorYd of it,
+    // or at least nearer to it than he stands. -1: none, he stays and is healed. So two steps cannot drift.
+    constexpr float kAoeTankAnchorYd = 8.0f;   // melee and tank
+    constexpr float kAoeRangedAnchorYd = 20.0f; // ranged and healer
+    template <class Free>
+    inline int AoeTankSpotPick(std::vector<AoeLineExit> const& spots, float anchorX, float anchorY, float tankX, float tankY, Free free,
+        float limitYd = kAoeTankAnchorYd)
+    {
+        auto const away = [&](float x, float y) { return std::sqrt((x - anchorX) * (x - anchorX) + (y - anchorY) * (y - anchorY)); };
+        std::vector<std::pair<float, std::size_t>> order;
+        for (std::size_t i = 0; i < spots.size(); ++i)
+            order.emplace_back(away(spots[i].x, spots[i].y), i);
+        std::sort(order.begin(), order.end());
+        float const now = away(tankX, tankY);
+        for (auto const& next : order)
+        {
+            if (next.first > limitYd && next.first >= now)
+                break;
+            if (free(next.second))
+                return static_cast<int>(next.second);
+        }
+        return -1;
+    }
+
     // The effect's own circle: whether a unit that is not this bot (his target) stands in it. `radius` carries this bot's reach.
     inline bool InsideAoeEffect(AoeHazardCircle hazard, float x, float y, float z)
     {
@@ -422,6 +447,24 @@ namespace ai
     {
         float const dx = ax - bx, dy = ay - by, dz = az - bz;
         return std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    // #1265 a step out never ends nearer to a sleeping pack than its aggro radius and kAoeStepSleeperYd, whatever it sees from there
+    // (Scholomance 2026-12-24: the steps took a rogue and a hunter yard by yard into the west pack). Farther from it than where he
+    // stands is no harm.
+    constexpr float kAoeStepSleeperYd = 5.0f;
+    inline bool AoeEndNearSleeper(std::vector<AoeSleeper> const& sleepers, AoePoint const& from, AoePoint const& end)
+    {
+        for (AoeSleeper const& s : sleepers)
+        {
+            if (s.wakeYd <= 0.0f || std::fabs(end.z - s.z) > s.upYd)
+                continue;
+            float const after = AoePointDistance(end.x, end.y, end.z, s.x, s.y, s.z);
+            if (after < s.wakeYd + kAoeStepSleeperYd &&
+                after < AoePointDistance(from.x, from.y, from.z, s.x, s.y, s.z) - 0.5f)
+                return true;
+        }
+        return false;
     }
 
     // Whether standing at `p` wakes a sleeper the bot at `from` is not already as near to: a bot inside a margin may walk out
