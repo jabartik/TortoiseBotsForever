@@ -57,9 +57,10 @@ CreateStart StartCreate(std::uint32_t count);
 // enough; the returned message is empty then. `targetOnline` is the configured TortoiseBots.Pool.TargetOnline.
 CreateStart RefillAtStartup(std::uint32_t targetOnline);
 
-// The reset's rebuild: with both registry tables empty the surviving bots are recovered first (the reset could not see
-// them), then the cap-filling job starts. A recovery that fails starts nothing; the message says why.
-CreateStart RefillAfterReset();
+// With both registry tables empty, enrolls the surviving pool bots again (TortoiseBots.Pool.RecoverMissingRegistry); only
+// characters with the pool's own mark. False stops the caller and `failure` says why. `survivors`, when given, receives the
+// guid of every character seen on a pool account, recovered or not.
+bool RecoverLostRegistry(std::string& failure, std::vector<std::uint32_t>* survivors);
 
 // A lineage alt (host/pool/TbPoolLineage.cpp): the level 1 successor of a level 60 pool character, on a new pool account.
 // The faction and class are the lineage's pick; the race is one of the faction's races that can be the class, and the gender

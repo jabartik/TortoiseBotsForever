@@ -100,6 +100,7 @@ void Reset()
     CharacterDatabase.extraTables["tortoise_bots_guild_order_refund"] = { "bot_guid" };
     CharacterDatabase.extraTables["tortoise_bots_guild_disenchant"] = { "bot_guid" };
     CharacterDatabase.extraTables["tortoise_bots_lineage"] = { "guid", "parent_guid", "founder_guid", "name", "race", "class", "created_at", "reached_60_at" };
+    CharacterDatabase.extraTables["tortoise_bots_player_flag"] = { "guid", "flag", "set_at" };
     pool::LoadConfig();
     pool::LoadConfig();          // a reload: keys, schema cache and rows start from the fake database
     pool::Reset::Shutdown();
@@ -874,6 +875,8 @@ void TestTheResetRebuildRecoversALostRegistry()
     SeedTwoPoolCharacters();
     CharacterDatabase.accounts.clear();
     CharacterDatabase.characters.clear();
+    SeedLineageRow(101, "Poolone");                                  // the alt's mark, and the history it must keep
+    CharacterDatabase.spawnFlags.push_back({ 102, 200 });
 
     pool::Reset::PlanAtStartup("once:t-lost");
     RefillNames(4);
@@ -885,6 +888,31 @@ void TestTheResetRebuildRecoversALostRegistry()
     CHECK(fakeBotMgrState.createCalls == 0);
     CHECK(fakeAccounts.size() == 3);                  // the two pool accounts and the player's, none added
     CHECK(CharacterDatabase.characters.size() == 2);
+    CHECK(OnlyLineageRow(101));
+}
+
+// A player's character on a proven pool account (moved there, or the id came back from a login restore) is never enrolled,
+// so no later reset deletes it, and its lineage row, if it has one, stays.
+void TestAPlayersCharacterOnAPoolAccountSurvivesEveryReset()
+{
+    Reset();
+    SeedTwoPoolCharacters();
+    CharacterDatabase.accounts.clear();
+    CharacterDatabase.characters.clear();
+    CharacterDatabase.spawnFlags.push_back({ 101, 200 });            // account 1: a bot; account 2: the player's character
+
+    pool::Reset::PlanAtStartup("once:t-mark");
+    RefillNames(8);
+    RunToCompletion();
+    RunCreation();
+    pool::Reset::Shutdown();
+    pool::Reset::PlanAtStartup("always");
+    RunToCompletion();
+    RunCreation();
+
+    CHECK(HasCoreCharacter(102));
+    CHECK(!HasCoreCharacter(101));                    // the marked bot was recovered, so the next reset took it
+    CHECK(std::find(fakeDeletes.begin(), fakeDeletes.end(), uint64(102)) == fakeDeletes.end());
 }
 
 } // namespace
@@ -1151,6 +1179,7 @@ int main()
     TestStartupRefillWaitsForAFailedReset();
     TestStartupRefillIsOffWhenCreationIsOff();
     TestTheResetRebuildRecoversALostRegistry();
+    TestAPlayersCharacterOnAPoolAccountSurvivesEveryReset();
 
     TestRealPlayerGuildRefusesBeforeAnyDeletion();
     TestDanglingGuildMemberRefuses();

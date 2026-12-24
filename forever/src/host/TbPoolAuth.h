@@ -45,7 +45,8 @@ inline bool ReadPoolRegistrations(std::vector<Account>& accounts, std::uint32_t&
             failedId = account.id;
             return false;
         }
-        // Logged in is the caller's question: another realm on this login database keeps its own bots online.
+        // Logged in is the caller's question: it matters only for an account with a character here. (The core marks no bot
+        // session online, so this is a client's doing, not another realm's bots.)
         if (f[5].GetUInt8())
             online.insert(account.id);
         accounts.push_back(std::move(account));

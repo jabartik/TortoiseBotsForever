@@ -1886,6 +1886,14 @@ void Update(std::uint32_t diff)
             for (Character const& row : registry)
                 if (row.guid)
                     stays.push_back(std::uint32_t(row.guid));
+            // Registry tables lost before this reset leave their bots alive and unseen by it: they are enrolled again
+            // before the lineage rows are judged, and nothing on a pool account counts as deleted.
+            std::string lost;
+            if (!RecoverLostRegistry(lost, &stays))
+            {
+                Fail(lost + "; no lineage row is deleted");
+                return;
+            }
             // The read above answered, so an empty list here is an empty pool. Before the generation: a stop between
             // the two repeats the delete at the next start, never the other way round.
             if (!lineage::store::Reset(stays, stays.empty()))
@@ -1909,7 +1917,7 @@ void Update(std::uint32_t diff)
                 TC_LOG_INFO("tortoisebots", "TortoiseBots: random pool reset complete (development 'always' mode); pool rebuild starts now");
             if (Enabled() && CreatePerMinute() > 0)
             {
-                CreateStart const start = RefillAfterReset();
+                CreateStart const start = StartCreate(MaxCharacters());
                 if (!start.started)
                     TC_LOG_WARN("tortoisebots", "TortoiseBots: the pool refill did not start: {}", start.message);
             }
