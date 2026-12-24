@@ -6971,7 +6971,7 @@ bool MovementAction::IsHazardNearPosition(const WorldPosition& position, HazardP
     return false;
 }
 
-bool MovementAction::StepDownOffLedge(Unit* target)
+bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
 {
     // Dungeon navmeshes have islands: raised daises and ledges the mesh does
     // not link to the floor (Uldaman's Hall of the Keepers has 17, about 4 yd
@@ -7109,6 +7109,20 @@ bool MovementAction::StepDownOffLedge(Unit* target)
             ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
             ai->TellDebug(GetMaster(), "Staying on the ledge above " + std::string(target->GetName()) +
                 " - the step down crosses an idle pack", "debug move");
+            return false;
+        }
+    }
+    if (clearOfSleepers)
+    {
+        std::vector<G3D::Vector3> const legs{ G3D::Vector3(from.x, from.y, from.z),
+            G3D::Vector3(choice.edge.x, choice.edge.y, choice.edge.z),
+            G3D::Vector3(choice.point.x, choice.point.y, choice.point.z) };
+        WorldPosition const landing(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z);
+        if (ai::HealSightWalkWakes(ai, bot, landing, &legs))
+        {
+            ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
+            ai->TellDebug(GetMaster(), "Staying on the ledge above " + std::string(target->GetName()) +
+                " - the step down wakes an idle pack", "debug move");
             return false;
         }
     }

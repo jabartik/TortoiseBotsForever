@@ -29,7 +29,6 @@ namespace ai
         bool inSight = false;
         bool pullNotArrived = false;  // the run holds him for a pull the enemy has not reached yet
         bool sightPull = false;       // the run moves or holds the party out of the shooters' view
-        bool standOrSightPull = false; // a stand pull's leash or a sight pull is on the party
     };
 
     // A sight pull keeps the healer behind the corner: no walk of any kind to a friend he does not see.
@@ -70,11 +69,11 @@ namespace ai
         return walking ? HealSightStep::Walk : HealSightStep::Hold;
     }
 
-    // The reach's ledge step comes after this decision: none for a healer in a stand or sight pull (a drop off a dais lands
-    // him among the shooters), and none where he is to walk into sight or hold.
+    // No ledge step for a healer while a stand or sight pull is still on its way (a drop off a dais lands him among the
+    // shooters). Once the fight is on he steps down as any member: stuck on an island he would heal that friend never.
     inline bool HealSightNoLedgeStep(HealSightFacts const& f)
     {
-        return f.keyOn && f.inRun && f.healer && (f.standOrSightPull || HealSightWalkWanted(f));
+        return f.keyOn && f.inRun && f.healer && f.pullNotArrived;
     }
 
     // Checked every tick of the walk: in sight with more than the last step left (the friend came into view early).

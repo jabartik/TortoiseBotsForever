@@ -194,21 +194,17 @@ static void TestSleeper()
     CHECK(c.valid && c.point.x >= 18.0f);
 }
 
-// A hurt friend unseen below a dais: no step off it in a stand or sight pull, and none before the sight decision.
+// A hurt friend unseen below a dais: no step off it while a pull is still on its way. Once the fight is on, or with no
+// pull, the healer comes down off the ledge as before: one stuck on an island would give that friend no heal at all.
 static void TestLedge()
 {
     HealSightFacts f = Stuck();
-    CHECK(ai::HealSightNoLedgeStep(f));              // he walks into sight or holds
-    f.sightPull = true; f.pullNotArrived = true; f.standOrSightPull = true;
-    CHECK(ai::HealSightNoLedgeStep(f));              // the sight pull
-    f = Stuck(); f.pullNotArrived = true; f.standOrSightPull = true;
-    CHECK(ai::HealSightNoLedgeStep(f));              // the stand pull's window
-    f = Stuck(); f.inSight = true; f.standOrSightPull = true;
-    CHECK(ai::HealSightNoLedgeStep(f));
-    f.standOrSightPull = false;                      CHECK(!ai::HealSightNoLedgeStep(f)); // as before
-    f = Stuck(); f.healer = false; f.standOrSightPull = true; CHECK(!ai::HealSightNoLedgeStep(f));
-    f = Stuck(); f.inRun = false;                    CHECK(!ai::HealSightNoLedgeStep(f));
-    f = Stuck(); f.keyOn = false;                    CHECK(!ai::HealSightNoLedgeStep(f));
+    CHECK(!ai::HealSightNoLedgeStep(f));             // the fight is on, or no pull
+    f.pullNotArrived = true;                         CHECK(ai::HealSightNoLedgeStep(f)); // a sight or stand pull
+    f.friendNeeds = false; f.inRange = false;        CHECK(ai::HealSightNoLedgeStep(f));
+    f = Stuck(); f.pullNotArrived = true; f.healer = false; CHECK(!ai::HealSightNoLedgeStep(f));
+    f = Stuck(); f.pullNotArrived = true; f.inRun = false;  CHECK(!ai::HealSightNoLedgeStep(f));
+    f = Stuck(); f.pullNotArrived = true; f.keyOn = false;  CHECK(!ai::HealSightNoLedgeStep(f));
 }
 
 static void TestDrop()
