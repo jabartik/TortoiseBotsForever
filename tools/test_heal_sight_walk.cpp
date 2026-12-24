@@ -164,6 +164,53 @@ static void TestPoint()
     CHECK(!SelectHealSightPoint(std::vector<ApproachPoint>{ P(0, 0) }, sees, AllSteps).valid);
 }
 
+// The healer's walk to (p): the path's prefix up to it, against one sleeper with the leash's own measure.
+static auto ClearOf(ai::StandPullIdlePack const& pack, int& asked)
+{
+    return [pack, &asked](ApproachPoint const& p)
+    {
+        ++asked;
+        ai::StandPullWalkPoint const way[] = { { 0.0f, 0.0f, 0.0f }, { p.x < 24.0f ? p.x : 24.0f, 0.0f, 0.0f }, { p.x, p.y, p.z } };
+        return !ai::StandPullSupportWalkPassesIdlePack(way, 3, pack);
+    };
+}
+
+// Healer at (0, 0), the hurt tank at (24, 10), first sight at x = 14, a sleeper at (15, 6). No stand leash.
+static void TestSleeper()
+{
+    std::vector<ApproachPoint> const path = { P(0, 0), P(24, 0), P(24, 10) };
+    auto const sees = [](ApproachPoint const& p) { return p.x >= 14.0f; };
+    int asked = 0;
+    // Every spot that sees him is past the sleeper: no walk, he holds (and the heal pick goes to somebody he sees).
+    RangedApproachChoice c = SelectHealSightPoint(path, sees, AllSteps, ClearOf({ 15.0f, 6.0f, 8.0f }, asked));
+    CHECK(!c.valid);
+    CHECK(asked <= 3);                  // bounded
+    CHECK(ai::HealSightStepFor(false, true, c.valid) == ai::HealSightStep::Hold);
+    // Only the step past the first sight wakes it: he stops at the first sight.
+    c = SelectHealSightPoint(path, sees, AllSteps, ClearOf({ 19.0f, 6.0f, 6.9f }, asked));
+    CHECK(c.valid && c.point.x >= 14.0f && c.point.x < 15.0f);
+    // The first two refused: a later spot is tried.
+    c = SelectHealSightPoint(path, sees, AllSteps, [](ApproachPoint const& p) { return p.x >= 18.0f; });
+    CHECK(c.valid && c.point.x >= 18.0f);
+}
+
+// A hurt friend unseen below a dais: no step off it in a stand or sight pull, and none before the sight decision.
+static void TestLedge()
+{
+    HealSightFacts f = Stuck();
+    CHECK(ai::HealSightNoLedgeStep(f));              // he walks into sight or holds
+    f.sightPull = true; f.pullNotArrived = true; f.standOrSightPull = true;
+    CHECK(ai::HealSightNoLedgeStep(f));              // the sight pull
+    f = Stuck(); f.pullNotArrived = true; f.standOrSightPull = true;
+    CHECK(ai::HealSightNoLedgeStep(f));              // the stand pull's window
+    f = Stuck(); f.inSight = true; f.standOrSightPull = true;
+    CHECK(ai::HealSightNoLedgeStep(f));
+    f.standOrSightPull = false;                      CHECK(!ai::HealSightNoLedgeStep(f)); // as before
+    f = Stuck(); f.healer = false; f.standOrSightPull = true; CHECK(!ai::HealSightNoLedgeStep(f));
+    f = Stuck(); f.inRun = false;                    CHECK(!ai::HealSightNoLedgeStep(f));
+    f = Stuck(); f.keyOn = false;                    CHECK(!ai::HealSightNoLedgeStep(f));
+}
+
 static void TestDrop()
 {
     CHECK(!ai::HealSightDrop(P(0, 0, 0), P(4, 0, 0)));
@@ -239,6 +286,8 @@ int main()
     TestDrop();
     TestLeash();
     TestStops();
+    TestSleeper();
+    TestLedge();
     TestGroups();
     std::cout << "PASS test_heal_sight_walk\n";
     return 0;

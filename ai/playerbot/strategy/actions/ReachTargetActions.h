@@ -85,6 +85,7 @@ namespace ai
     bool StandPullWalkRouteEntersMineRing(Player* bot, std::vector<WorldPosition> const& route);
     // HealSightWalkPolicy.h: the facts of this member's walk into sight of `target`, a friendly unit, within `range`.
     HealSightFacts HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range);
+    bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched);
 
     class ReachTargetAction : public MovementAction, public Qualified
     {
@@ -542,7 +543,8 @@ namespace ai
                 // ends at its feet: the chase stands still and the walk below
                 // shuffles a yard. It steps down off the edge instead, for every
                 // reach (melee, spell, heal, pull); see StepDownOffLedge.
-                if (StepDownOffLedge(target))
+                // A healer's hold or walk into sight is decided first (HealSightWalkPolicy.h), in MoveIntoRange below.
+                if (!HealSightNoLedgeStep(HealSightFactsOf(ai, bot, target, range)) && StepDownOffLedge(target))
                     return true;
 
                 if (inLos && isFriend && (range <= ai->GetRange("follow")))
@@ -962,14 +964,29 @@ namespace ai
                 return !IsHazardNearPosition(spot);
             };
 
-            RangedApproachChoice const choice = SelectHealSightPoint(points, sees, stepOk);
+            // With or without a stand leash, no walk past a sleeper or to a spot by one.
+            auto const clearOfSleepers = [&](ApproachPoint const& point)
+            {
+                return !HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), point.x, point.y, point.z), nullptr);
+            };
+
+            RangedApproachChoice const choice = SelectHealSightPoint(points, sees, stepOk, clearOfSleepers);
             if (!choice.valid)
                 return false;
 
-            // Past the stand pull's edge once the pull is here; the idle-pack guard reads the route as for every walk.
+            // Past the stand pull's edge once the pull is here.
             LeashSourceScope const sightScope(*this, StandLeashSource::HealSight);
             uint32 const splineBefore = bot->movespline->GetId();
-            if (!MoveTo(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z, false, false, false, false, "move_reach"))
+            // The route the core really launches can differ from the one read above: it is judged again before the launch.
+            WorldPosition const spot(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z);
+            launchGuard = [&](std::vector<G3D::Vector3> const& vertices)
+            {
+                return !HealSightWalkWakes(ai, bot, spot, &vertices);
+            };
+            bool const moved = MoveTo(bot->GetMapId(), choice.point.x, choice.point.y, choice.point.z, false, false, false, false,
+                "move_reach");
+            launchGuard = nullptr;
+            if (!moved)
                 return false;
             healSightFailMs = 0;
             if (bot->movespline->GetId() != splineBefore)
