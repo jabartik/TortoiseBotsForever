@@ -53,7 +53,7 @@ class PortalFollow(unittest.TestCase):
                     writers.append(path.name)
         self.assertEqual(sorted(writers), ["AttackAction.cpp", "ChangeStrategyAction.cpp", "ChatShortcutActions.cpp", "EmoteAction.cpp", "TbHostSummon.cpp", "TbOrders.cpp"])
         orders = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
-        self.assertIn("if (PlayersMovementOrder(o.fromRun, o.placed || o.disengage || o.placeMaintenance, result))\n        BotMgr::Instance().NoteMovementOrder(bot, o.verb != \"nc\" ? o.verb : MovementEdits(o.arg,", orders)
+        self.assertIn("if (PlayersMovementOrder(o.fromRun, o.placed || o.disengage || o.placeMaintenance, result))\n        BotMgr::Instance().NoteMovementOrder(bot, o.verb != \"nc\" ? o.verb : EditedMovement(o.arg,", orders)
         actions = ROOT / "ai/playerbot/strategy/actions"
         attack = (actions / "AttackAction.cpp").read_text()
         mine = attack[attack.index("bool AttackMyTargetAction::Execute("):attack.index("bool AttackRTITargetAction::Execute(")]
