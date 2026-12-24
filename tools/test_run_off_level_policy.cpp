@@ -35,7 +35,13 @@ int main()
         changed.noWayToLead = false; // stairs or a ramp: it walks
         CHECK(!offlevel::Off(changed, others));
         changed = fell;
-        changed.afloat = true; // swimming, or on a lift
+        changed.afloat = true; // on the lift itself
+        CHECK(!offlevel::Off(changed, others));
+        changed = fell;
+        changed.waitTransport = true; // waiting at the shaft for the lift
+        CHECK(!offlevel::Off(changed, others));
+        changed = fell;
+        changed.liftRow = true; // the run's present or next row uses a lift
         CHECK(!offlevel::Off(changed, others));
         changed = fell;
         changed.reachable = true; // somebody is fighting it down there: no teleport out of a fight it is in
@@ -44,6 +50,8 @@ int main()
         changed.leadAfloat = true; // Blackfathom Deeps: the lead bot dives, the last bot ashore reads no path
         CHECK(!offlevel::Off(changed, others));
     }
+    // A bot really under the floor, no lift in sight: still brought back.
+    CHECK(offlevel::Off(fell, std::vector<float>(4, 80.0f)));
     // Five: anybody else down there keeps it (the party is split, not one member lost).
     CHECK(!offlevel::Off(fell, { 80.0f, 80.0f, 80.0f, 60.0f }));
     // Forty: nine of the other 39 fallen beside it are still lost members, ten are a floor of their own.

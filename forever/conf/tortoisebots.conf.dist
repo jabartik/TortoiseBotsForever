@@ -1317,9 +1317,10 @@ TortoiseBots.Run.StandHoldWalkFirst = 0
 #        Description: With 1, a bot of a dungeon run that stands more than 12 yd above or below the lead bot and its
 #                     party, is not falling or swimming and has had no path to the lead bot for 3 s is teleported beside
 #                     the lead bot, in a fight too. Left alone: a bot an enemy attacks and can reach, rows that part the
-#                     party on purpose (a direct step, a sneak walk, a portal, an event), held bots, bots staying at a
-#                     point on their own floor, and a party with a real player. At most twice a bot on one row. 0 keeps today's behaviour. Read on use,
-#                     so .reload config applies it on the next check.
+#                     party on purpose (a direct step, a sneak walk, a portal, an event) or take a lift, bots standing on
+#                     or waiting for a transport, held bots, bots staying at a point on their own floor, and a party with
+#                     a real player. At most twice a bot on one row. 0 keeps today's behaviour. Read on use, so .reload
+#                     config applies it on the next check.
 #        Default:     0
 #
 
