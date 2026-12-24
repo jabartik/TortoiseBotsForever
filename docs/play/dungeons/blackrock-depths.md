@@ -2,7 +2,7 @@
 id: play-dungeons-blackrock-depths
 title: "Blackrock Depths Guide"
 category: play
-summary: "Draft Blackrock Depths route for the run leader on map 230, with its ten legs, 958 steps, 245 pulls, 11 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished."
+summary: "Draft Blackrock Depths route for the run leader on map 230, with its ten legs, 958 steps, 248 pulls, 11 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished."
 tags: [guide, dungeon, blackrock-depths, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -16,8 +16,8 @@ order: 30
 reference_order: 5
 level: 60
 status: "Not finished. Run to the end of the live plan on 2026-12-21, played in five parts: 3 wipes, 4 pauses, 1 help; three fixes during the run"
-players_blurb: "The draft route, ten legs, 245 pulls and 11 boss steps, the run keys and the open stops; not finished."
-guide_blurb: "the ten legs, 245 pulls and 11 boss steps, a draft with open stops"
+players_blurb: "The draft route, ten legs, 248 pulls and 11 boss steps, the run keys and the open stops; not finished."
+guide_blurb: "the ten legs, 248 pulls and 11 boss steps, a draft with open stops"
 ---
 
 # Blackrock Depths Guide
@@ -26,7 +26,7 @@ guide_blurb: "the ten legs, 245 pulls and 11 boss steps, a draft with open stops
 
 - **Run level:** 60. Every recorded run used a level-60 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The recorded runs used a protection warrior, a priest, a mage, a rogue and a hunter.
-- **Plan on dev:** `blackrock_depths` (10 legs, 958 steps, 245 pulls, 11 boss steps).
+- **Plan on dev:** `blackrock_depths` (10 legs, 958 steps, 248 pulls, 11 boss steps).
 - **Live plan:** The plan on dev has 958 steps. The recorded runs used a longer live plan of 953 steps that carries fixes not yet on dev, so every step number below is a step of the live plan, not of the dev plan.
 
 ## Horde quest "The Royal Rescue": read before the last leg
