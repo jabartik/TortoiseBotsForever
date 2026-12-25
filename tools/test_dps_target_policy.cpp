@@ -104,6 +104,14 @@ int main()
         // One tank in the group: #846 exactly as today.
         CHECK(ai::SkullYieldsToTank(true, true, false));
         CHECK(!ai::SkullYieldsToTank(true, true, true));
+        // Party-size cases: a 5-member party with 1 tank and 1 healer has no other tank, so the skull yields
+        // exactly as #846 today; a 40-member raid with 4 tanks and 10 healers has another living tank, so it stays.
+        bool const fiveManHeld = ai::SkullHeldByOtherLivingTank(true, true, false, false);
+        CHECK(!fiveManHeld);
+        CHECK(ai::SkullYieldsToTank(true, true, false, true, fiveManHeld, true));
+        bool const raidHeld = ai::SkullHeldByOtherLivingTank(true, true, true, false);
+        CHECK(raidHeld);
+        CHECK(!ai::SkullYieldsToTank(true, true, false, true, raidHeld, true));
         std::cout << "  [PASS] run skull stays on a unit held by another living tank\n";
     }
 
