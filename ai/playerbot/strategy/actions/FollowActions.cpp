@@ -1025,6 +1025,9 @@ bool FormationStationAction::isUseful()
         return false;
     if (!ai->CanMove())
         return false;
+    // A held drinker keeps his seat: the slot walk would stand him and end the drink (FollowDrinkHoldPolicy.h).
+    if (ai->IsFollowDrinkHold())
+        return false;
     if (ai->PartyHoldFollow(AI_VALUE(Unit*, "follow target")))
         return false;
     TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");

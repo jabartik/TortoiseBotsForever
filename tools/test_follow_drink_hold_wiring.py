@@ -11,6 +11,7 @@ checks pin that the real callers ask them:
   * DoNextAction asks the stay-seated rule before standing on a sleep end or a
     standing master; the hold stands only for a break reason, never for 90%.
   * The 5-second resume gap keeps the hold.
+  * The formation station action yields to the hold (a held drinker keeps his seat).
 
 Run: python3 -m unittest tools/test_follow_drink_hold_wiring.py
 """
@@ -82,6 +83,11 @@ class FollowDrinkHoldWiring(unittest.TestCase):
         ai = read("ai/playerbot/PlayerbotAI.cpp")
         self.assertIn("followDrinkHoldDrinkSeenMs", ai)
         self.assertIn("ai::kDrinkHoldAuraGapMs + 1", ai)
+
+    def test_formation_station_asks_the_hold(self):
+        follow = read("ai/playerbot/strategy/actions/FollowActions.cpp")
+        useful = body(follow, "bool FormationStationAction::isUseful()", "\n}\n")
+        self.assertIn("if (ai->IsFollowDrinkHold())", useful)
 
     def test_dispel_echo_is_gone(self):
         for rel in ("ai/playerbot/PlayerbotAI.h", "ai/playerbot/PlayerbotAI.cpp",
