@@ -3,6 +3,8 @@
 #include "Object.h"
 #include "MageActions.h"
 #include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/policy/combat/BlinkIdleGuardPolicy.h"
+#include "playerbot/policy/combat/FleeClearIdlePolicy.h"
 
 using namespace ai;
 
@@ -22,6 +24,44 @@ bool CastBlinkAction::isUseful()
     if (BlinkIdleGuardHeld(ai, bot, heading, 20.0f))
         return false;
     return CastBuffSpellAction::isUseful();
+}
+
+bool CastBlinkBackAction::isUseful()
+{
+    if (!CastBlinkAction::isUseful() || ai->HasStrategy("hold position", BotState::BOT_STATE_COMBAT))
+        return false;
+    if (!ai::ClearOfIdleStepsOn(bot))
+        return true;
+
+    // TortoiseBots.Run.HoldClearOfIdle: a kite Blink does not wake a sleeping pack on its straight way or landing.
+    // Asked here, before Execute stops the walk or turns the mage, so a refused Blink leaves a running flee walk
+    // alone. The full 20 yd landing point is the BlinkIdleGuard one; walls ignored, the whole straight line is
+    // checked (the safe side). A refusal is remembered for 2 s.
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (ai::FleeClearBackedOff(blinkIdleRefusedMs, nowMs))
+        return false;
+    Unit* const threat = AI_VALUE(Unit*, "current target");
+    if (!threat || !threat->IsAlive())
+        return true;
+    std::vector<ai::StandPullIdlePack> idlePacks;
+    ai::CollisionIdlePacksRead(ai, bot, idlePacks);
+    if (idlePacks.empty())
+        return true;
+    float const heading = bot->GetAbsoluteAngle(threat) + M_PI_F;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    ai::BlinkIdleLandingPoint(bot->GetPositionX(), bot->GetPositionY(), heading, 20.0f,
+        bot->GetPositionZ(), x, y, z);
+    WorldPosition const landing(bot->GetMapId(), x, y, bot->GetPositionZ());
+    float const groundZ = landing.isValid() ? landing.GetHeight() : INVALID_HEIGHT;
+    if (groundZ <= INVALID_HEIGHT ||
+        ai::BlinkBackLineWakes(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), x, y, groundZ,
+            idlePacks.data(), idlePacks.size()))
+    {
+        blinkIdleRefusedMs = nowMs ? nowMs : 1;
+        ai::IdleStepRefusedLog(bot, "blink back");
+        return false;
+    }
+    return true;
 }
 
 bool CastBlinkBackAction::Execute(Event& event)
