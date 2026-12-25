@@ -165,6 +165,23 @@ class Wiring(unittest.TestCase):
         self.assertIn("!(m.flags & L::FlagSideLead)", function_body(self.cpp, r"void NoteGroupLeader\(Group\* group, ObjectGuid newLeader\)\s*\{"))
         self.assertEqual(self.cpp.count("(L::FlagInParty | L::FlagSideLead)"), 2, "a joined or returning player ends a side bind")
 
+    def test_releasing_the_lead_with_tb_master_none_takes_nobody_else_along(self):
+        master = function_body(self.cpp, r"void NoteMaster\([^)]*uint32 bgInstance\)\s*\{")
+        # The command releases bots, never their party: an emptied record ends without a party action.
+        self.assertIn("ReleaseCommander(cmd, L::End::Unbound, nullptr, true);", master)
+        self.assertNotIn("ReleaseCommander(cmd, L::End::Unbound);", master)
+        self.assertIn("leadReleased && others.empty()", master)
+        # The hand-over picks a bot of the released lead's party and takes the SideLead rule, as the bind does, before the row is written.
+        self.assertIn("L::Successor(cmd.GetCounter(), others, PartyBinds(released->GetGroup()))", master)
+        self.assertLess(master.index("m.flags = L::HandOverFlags("), master.index("SaveRow(cmd, m)"))
+        refusal = function_body(self.cpp, r"std::string ReleaseRefusal\(std::vector<Player\*> const& bots\)\s*\{")
+        self.assertIn("L::BoundThrough(", refusal)
+        self.assertIn("L::MayReleaseLead(", refusal)
+        for word in ("SetCommander", "ClearBotMaster", "RemoveMember", "ChangeLeader", "SaveRow", "ReleaseCommander"):
+            self.assertNotIn(word, code(refusal))                              # a question, never a change
+        handler = function_body(text(HOST / "TbOrders.cpp"), r"bool HandleMaster\(ChatHandler\* handler, Trinity::ChatCommands::Tail tail\)\s*\{")
+        self.assertLess(handler.index("cmd::ReleaseRefusal(who.bots)"), handler.index("ApplyMaster("))   # refused before anything is written
+
     def test_persistence_is_off_by_default_and_every_read_is_guarded(self):
         self.assertIn("TortoiseBots.Commander.KeepBindings = 0", self.conf)
         self.assertIn('GetBoolDefault("TortoiseBots.Commander.KeepBindings", false)', self.store)
