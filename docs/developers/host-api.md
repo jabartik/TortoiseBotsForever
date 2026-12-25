@@ -157,10 +157,10 @@ A host service is engine-facing code. It may include legacy headers and read `Pl
 
 It gives scripts two things:
 
-- A per-tick snapshot of the bots in the world (owner, group, role, spec, master, commander, last order, run) and the run ring's step/stop events.
+- A per-tick snapshot of the bots in the world (owner, group, role, spec, master, commander, last order, run) and the run ring's step/stop events. A plan `lua` row's named hook is handed over through the engine's separate 2.1 `takeRunHooks` callback when the engine carries run hooks; the provider registers with the versioned entry point and keeps the legacy unversioned path (with one log line) for an older engine.
 - Orders. Every verb reaches the same module entry point the `.tb` command uses, so a script gets the console's checks, refusals and behaviour rather than a copy. A script has the server console's authority, not a player's: the checks that ask who is calling pass, and every check about the world still applies.
 
-Run events wait in a bounded stream of 4096 rows. If the engine does not take them in time, the oldest rows are dropped and the next take starts with one `RUN_LOST` event that carries how many were dropped; a shutdown still hands over what it holds with one last take after the provider turned unavailable, and a disabled module keeps nothing.
+Run events and run hooks wait in bounded streams of 4096 rows each. If the engine does not take them in time, the oldest rows are dropped and the next event take starts with one `RUN_LOST` event that carries how many were dropped; a shutdown still hands over what it holds with one last take after the provider turned unavailable, and a disabled module keeps nothing. The run's `lua` row raises its hook only when the provider registered successfully, the engine built with run hooks has pumped it recently, and the module is enabled; a Lua error in a hook handler is reported back through `noteRunHookError` so the row ends with a clear note without stopping the run.
 
 Order rules a script can see:
 
@@ -172,7 +172,7 @@ Order rules a script can see:
 | Follow / assist member | The named character must be in the world, another member of the bot's own party, and not the bot itself. A follow of a named member also needs the `follow target` action at hand-off, the same as `.tb order`. |
 | Outcome store | The newest word of at most 4096 orders is kept. Past that, the oldest order ends `fail:evicted` immediately instead of timing out as `lost`. |
 
-The provider reads no database and keeps no `Player` pointer across ticks; `snapshot`, `submit`, `outcomes` and `takeRunEvents` run on the world thread.
+The provider reads no database and keeps no `Player` pointer across ticks; `snapshot`, `submit`, `outcomes`, `takeRunEvents`, `takeRunHooks` and `noteRunHookError` run on the world thread.
 
 ## 8. Data helpers
 

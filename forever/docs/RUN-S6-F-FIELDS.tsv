@@ -16,6 +16,7 @@ doorReachRead	2764	no	skipped	1	not read by an RFC run (doors, objects, loot, it
 doorNeedLockpick	1589	no	skipped	1	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 botKeysForPlayers	1592	no	skipped	2	not read by an RFC run (config copy (aiplayerbot.conf key read once per tick)): the Facts() default stands
 luaHooksOn	2365	no	skipped	2	not read by an RFC run (no lua rows; the host glue fills it each tick from the Tortulua run-hook availability): the Facts() default stands
+luaHookError	2370	no	skipped	1	not read by an RFC run (no lua rows; filled only on a lua row when Tortulua reported a Lua error): the Facts() default stands
 total	1594	A	filled	6	the lead's group slots: a slot with no player in the world counts dead and 1000 yd away
 alive	1594	A	filled	5	the lead's group slots: a slot with no player in the world counts dead and 1000 yd away
 dead	1594	A	filled	22	the lead's group slots: a slot with no player in the world counts dead and 1000 yd away
