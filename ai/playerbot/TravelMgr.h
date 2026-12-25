@@ -3,6 +3,7 @@
 #include "strategy/AiObject.h"
 #include "GuidPosition.h"
 #include <functional>
+#include <string>
 #include <utility>
 #include "strategy/values/TravelValues.h"
 #include "WorldSquare.h"
@@ -525,12 +526,19 @@ namespace ai
 
 	struct TravelSearchJob
 	{
+		enum class Kind : std::uint8_t { Partition = 0, OrderZone = 1, NamedZone = 2 };
+
 		std::uint32_t purposeFlag = 0;
 		std::vector<int32> entries;
 		bool onlyPossible = true;
 		float maxDistance = 10000.0f;
 		int32 grindZoneFloor = 0;
 		std::uint32_t excludeZoneId = 0;
+		Kind kind = Kind::Partition;
+		std::uint32_t zoneId = 0;
+		std::string name;
+		bool skipIfNotEmpty = false;
+		std::function<void(PartitionedTravelList&)> filter;
 	};
 
 	// A resumable TravelMgr::GetPartitions walk. Step runs one turn's slice of

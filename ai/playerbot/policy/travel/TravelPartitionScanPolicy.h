@@ -4,6 +4,7 @@
 #include <cfloat>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <random>
 #include <utility>
 #include <vector>
@@ -168,5 +169,222 @@ namespace ai
         float bestDistance_ = FLT_MAX;
         Point bestPoint_{};
         std::vector<Point> currentPoints_;
+    };
+
+    // Resumable destination walk for TravelMgr::GetOrderZonePartitions.
+    //
+    // The order farm search filters destinations, shuffles them with the same
+    // selection seed, then walks each destination's points in shuffled order,
+    // keeping the nearest valid in-zone point per distance band. The scan
+    // keeps that order and those choices; a deadline only stops between
+    // destinations/points and the next visit continues from the saved spot.
+    //
+    // Hooks:
+    //   using Destination = ...; using Point = ...;
+    //   bool KeepDestination(Destination const&) const;
+    //   std::vector<Point> Points(Destination const&) const; // source order
+    //   float PointDistance(Point const&) const;
+    //   bool PointWithinDistance(float distance) const;
+    //   std::uint32_t Band(float distance) const;
+    //   bool PointAllowed(Destination const&, Point const&, float distance) const;
+    //   void Emit(Destination const&, Point const&, float distance, std::uint32_t band);
+    //   std::uint32_t SelectionSeed() const;
+    template <class Hooks>
+    class TravelOrderZoneScan
+    {
+    public:
+        using Destination = typename Hooks::Destination;
+        using Point = typename Hooks::Point;
+
+        explicit TravelOrderZoneScan(Hooks hooks)
+            : hooks_(std::move(hooks)), seed_(hooks_.SelectionSeed())
+        {
+        }
+
+        void SetDestinations(std::vector<Destination> destinations)
+        {
+            source_ = std::move(destinations);
+            kept_.clear();
+            listIndex_ = 0;
+            destinationIndex_ = 0;
+            pointIndex_ = 0;
+            inDestination_ = false;
+            bestByBand_.clear();
+            currentPoints_.clear();
+            phase_ = Phase::Filter;
+        }
+
+        template <class OverBudget>
+        bool Step(OverBudget&& overBudget)
+        {
+            if (phase_ == Phase::Done)
+                return true;
+
+            if (phase_ == Phase::Filter)
+            {
+                while (listIndex_ < source_.size())
+                {
+                    if (overBudget())
+                        return false;
+                    Destination const& destination = source_[listIndex_++];
+                    if (hooks_.KeepDestination(destination))
+                        kept_.push_back(destination);
+                }
+                std::shuffle(kept_.begin(), kept_.end(), std::default_random_engine(seed_));
+                phase_ = Phase::Walk;
+            }
+
+            while (phase_ == Phase::Walk)
+            {
+                if (!inDestination_)
+                {
+                    if (destinationIndex_ >= kept_.size())
+                    {
+                        phase_ = Phase::Done;
+                        return true;
+                    }
+                    if (overBudget())
+                        return false;
+
+                    Destination const& destination = kept_[destinationIndex_];
+                    currentPoints_ = hooks_.Points(destination);
+                    unsigned const pointSeed = MixTravelRouteSeed(seed_ ^ std::uint32_t(currentPoints_.size() + 1));
+                    std::shuffle(currentPoints_.begin(), currentPoints_.end(),
+                        std::default_random_engine(pointSeed));
+                    bestByBand_.clear();
+                    pointIndex_ = 0;
+                    inDestination_ = true;
+                }
+
+                while (pointIndex_ < currentPoints_.size())
+                {
+                    if (overBudget())
+                        return false;
+                    Point const& position = currentPoints_[pointIndex_++];
+                    if (!position)
+                        continue;
+                    float const distance = hooks_.PointDistance(position);
+                    if (!hooks_.PointWithinDistance(distance))
+                        continue;
+                    std::uint32_t const band = hooks_.Band(distance);
+                    auto found = bestByBand_.find(band);
+                    if (found != bestByBand_.end() && distance >= found->second.distance)
+                        continue;
+                    if (!hooks_.PointAllowed(kept_[destinationIndex_], position, distance))
+                        continue;
+                    bestByBand_[band] = BandBest{ position, distance };
+                }
+
+                Destination const& destination = kept_[destinationIndex_];
+                for (auto const& [band, best] : bestByBand_)
+                    hooks_.Emit(destination, best.point, best.distance, band);
+                bestByBand_.clear();
+                currentPoints_.clear();
+                inDestination_ = false;
+                ++destinationIndex_;
+            }
+
+            return phase_ == Phase::Done;
+        }
+
+        bool Done() const { return phase_ == Phase::Done; }
+
+    private:
+        enum class Phase : std::uint8_t { Filter, Walk, Done };
+        struct BandBest
+        {
+            Point point{};
+            float distance = 0.0f;
+        };
+
+        Hooks hooks_;
+        std::uint32_t seed_ = 0;
+        std::vector<Destination> source_;
+        std::vector<Destination> kept_;
+        size_t listIndex_ = 0;
+        size_t destinationIndex_ = 0;
+        size_t pointIndex_ = 0;
+        Phase phase_ = Phase::Filter;
+        bool inDestination_ = false;
+        std::map<std::uint32_t, BandBest> bestByBand_;
+        std::vector<Point> currentPoints_;
+    };
+
+    // Resumable walk for the named zone searches (pvp, guild meeting):
+    // FindDestination keeps matching destinations in their source order, then
+    // each destination picks one point with GetNextPoint. A deadline only
+    // stops between destinations and the next visit continues in the same order.
+    //
+    // Hooks:
+    //   using Destination = ...; using Point = ...;
+    //   bool KeepDestination(Destination const&) const;
+    //   Point NextPoint(Destination const&) const; // null = no point
+    //   float PointDistance(Point const&) const;
+    //   void Emit(Destination const&, Point const&, float distance);
+    template <class Hooks>
+    class TravelNamedDestinationScan
+    {
+    public:
+        using Destination = typename Hooks::Destination;
+        using Point = typename Hooks::Point;
+
+        explicit TravelNamedDestinationScan(Hooks hooks) : hooks_(std::move(hooks))
+        {
+        }
+
+        void SetDestinations(std::vector<Destination> destinations)
+        {
+            source_ = std::move(destinations);
+            kept_.clear();
+            listIndex_ = 0;
+            keptIndex_ = 0;
+            phase_ = Phase::Filter;
+        }
+
+        template <class OverBudget>
+        bool Step(OverBudget&& overBudget)
+        {
+            if (phase_ == Phase::Done)
+                return true;
+
+            if (phase_ == Phase::Filter)
+            {
+                while (listIndex_ < source_.size())
+                {
+                    if (overBudget())
+                        return false;
+                    Destination const& destination = source_[listIndex_++];
+                    if (hooks_.KeepDestination(destination))
+                        kept_.push_back(destination);
+                }
+                phase_ = Phase::Walk;
+            }
+
+            while (keptIndex_ < kept_.size())
+            {
+                if (overBudget())
+                    return false;
+                Destination const& destination = kept_[keptIndex_++];
+                Point point = hooks_.NextPoint(destination);
+                if (!point)
+                    continue;
+                hooks_.Emit(destination, point, hooks_.PointDistance(point));
+            }
+
+            phase_ = Phase::Done;
+            return true;
+        }
+
+        bool Done() const { return phase_ == Phase::Done; }
+
+    private:
+        enum class Phase : std::uint8_t { Filter, Walk, Done };
+
+        Hooks hooks_;
+        std::vector<Destination> source_;
+        std::vector<Destination> kept_;
+        size_t listIndex_ = 0;
+        size_t keptIndex_ = 0;
+        Phase phase_ = Phase::Filter;
     };
 }

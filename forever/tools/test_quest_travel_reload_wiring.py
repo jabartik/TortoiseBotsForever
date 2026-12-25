@@ -84,7 +84,7 @@ class QuestTravelReload(unittest.TestCase):
         self.assertLess(body.index("writeLock(destinationReloadMutex)"), body.index("delete dest;"))
         self.assertIn("std::shared_lock<std::shared_mutex> readLock(destinationReloadMutex);", MGR)
         self.assertIn("DestinationList TravelMgr::GetDestinationsLocked(", MGR)
-        self.assertIn("DestinationList destinations = GetDestinationsLocked(", MGR)
+        self.assertIn("scan.SetDestinations(SnapshotDestinationsLocked(purposeFlag, entries));", MGR)
         self.assertIn("std::shared_mutex destinationReloadMutex;", MGR_H)
         clear = function(MGR, "void TravelMgr::Clear()")
         self.assertLess(clear.index("ClearData();"), len(clear))
@@ -170,18 +170,18 @@ class QuestSearchesStayOffWorkers(unittest.TestCase):
         self.assertIn("SetResumable(", named)
         self.assertNotIn("std::launch::deferred", named)
 
-    def test_no_other_worker_search_names_a_quest_purpose(self):
-        marker = "std::async((sPlayerbotAIConfig.asyncTravelPartitions"
+    def test_no_deferred_named_search_remains(self):
+        self.assertNotIn("std::launch::deferred", self.CHOOSER)
+        marker = "std::async("
         launch = self.CHOOSER.find(marker)
         seen = 0
         while launch >= 0:
             body = lambda_at(self.CHOOSER, launch)
             self.assertNotIn("TravelDestinationPurpose::Quest", body)
             self.assertNotIn("TravelDestinationPurpose::None", body)
-            self.assertNotIn("(uint32)purpose", body)
             seen += 1
             launch = self.CHOOSER.find(marker, launch + 1)
-        self.assertGreater(seen, 5)
+        self.assertEqual(seen, 1)
 
 
 if __name__ == "__main__":

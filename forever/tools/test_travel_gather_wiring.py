@@ -505,12 +505,14 @@ class TravelGatherWiring(unittest.TestCase):
     def test_order_search_reads_kept_area_keys_for_nodes(self):
         # Review of 776de27c3 (high): the guild-order farm search runs on a worker with AsyncTravelPartitions; a herb or ore
         # spawn is judged there only through its kept area key (no terrain read), and one without a key is left out.
-        body = function(MGR, "PartitionedTravelList TravelMgr::GetOrderZonePartitions(")
+        start = MGR.index("bool PointAllowed(Destination dest, Point position, float) const")
+        body = MGR[start:]
+        body = body[:body.index("\n        }\n") + len("\n        }\n")]
         self.assertIn("if (GatherTravelDestination::AsNode(dest))", body)
-        self.assertIn("if (!tbhost::travel::KeptAreaKey(position, key))\n                    continue;", body)
+        self.assertIn("if (!tbhost::travel::KeptAreaKey(position, key))\n                    return false;", body)
         self.assertIn("kept.emplace(*position, key);", body)
         self.assertIn("AreaTableEntry const* area = judged->GetArea();", body)
-        self.assertIn("if (!IsLocationLevelValid(*judged, info, purposeFlag))", body)
+        self.assertIn("TravelMgr::IsLocationLevelValid(*judged, *info, job->purposeFlag)", body)
         self.assertNotIn("position->GetArea()", body)
         self.assertNotIn("IsLocationLevelValid(*position", body)
         self.assertLess(body.index("KeptAreaKey(position, key)"), body.index("judged->GetArea()"))

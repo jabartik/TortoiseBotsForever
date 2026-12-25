@@ -96,6 +96,14 @@ class PickSearchSlice(unittest.TestCase):
         self.assertIn("SetResumable(", quest)
         self.assertNotIn("std::async(", quest)
 
+    def test_named_requests_use_the_resumable_task_and_no_deferred_async_remains(self):
+        named = CHOOSER[CHOOSER.index("bool RequestNamedTravelTargetAction::Execute(Event& event)"):]
+        named = named[:named.index("bool RequestNamedTravelTargetAction::isAllowed()")]
+        self.assertIn("SetResumable(", named)
+        self.assertNotIn("std::async", named)
+        self.assertNotIn("std::launch::deferred", CHOOSER)
+        self.assertNotIn("std::launch::deferred", MGR)
+
 
 if __name__ == "__main__":
     unittest.main()
