@@ -2,7 +2,7 @@
 id: "play-dungeons-dire-maul-west"
 title: "Dire Maul West Guide"
 category: "play"
-summary: "How a party of bots plays Dire Maul West at level 60: how to start, how long it takes, the bosses in order, the hard spots and the known limits."
+summary: "How a party of bots plays Dire Maul West at level 60: how to start, how long it takes, the bosses in order, the hard spots, the level-60 full run and the known limits."
 tags: [guide, dungeon, dire-maul-west, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -16,19 +16,21 @@ reference_name: "Dire Maul (West)"
 order: 13
 reference_order: 27
 level: 60
-status: "Not proven yet: the full run of 2026-12-24 at level 60 does not count (the bots crossed a shut door); to be repeated"
-players_blurb: "Level 60, about three hours, five bosses, the pylons, the hard spots and the hall the run goes around."
-guide_blurb: "level 60, six parts, five bosses"
+proof: "full run"
+proof_date: "2026-12-25"
+proof_note: "passed once on core 0.1.44: 467 of 467 steps, 89 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
+players_blurb: "Level 60, about two hours 20 minutes, five bosses, the pylons, the hard spots and the hall the run goes around."
+guide_blurb: "level 60, six parts, five bosses, run to the end at level 60"
 ---
 
 # Dire Maul West Guide
 
-**Not proven yet.** A full run on 24 December 2026, at level 60 on core 0.1.44, reached the end of the plan of that day
-(464 steps, 89 pulls, all five bosses). It does not count: the bots crossed a door that was shut. The run is to be
-repeated. It used a resting limit of 120 seconds (see Settings), and the lowest health in it was 20 %.
+**PROOF:** passed once, on 25 December 2026, at level 60 on core 0.1.44: all 467 steps, all 89 pulls and all five bosses,
+with no deaths, no wipes, no pauses and no help, in 142 minutes. Every door the plan passes read open at the first
+crossing. The lowest health in the party was 24 % (step 286).
 
-Dire Maul West is one wing of Dire Maul. The run has six parts, 467 steps and 89 pulls (the 24 December run played the earlier
-464-step rows). It goes around most of the big ghost hall on purpose and leaves those creatures alive.
+Dire Maul West is one wing of Dire Maul. The run has six parts, 467 steps and 89 pulls. It goes around most of the big
+ghost hall on purpose and leaves those creatures alive.
 
 ## Level and party
 
@@ -55,7 +57,7 @@ To see where the run is, type `.tb run status <LeadBot>`.
 
 ## How long it takes
 
-The full run took 2 hours and 23 minutes. Expect about two and a half hours.
+The full run took 2 hours and 22 minutes. Expect about two and a half hours.
 
 ## The bosses, in order
 
@@ -98,6 +100,11 @@ The run waits for a pylon to switch off before it goes on. This can take a short
 party opens door 177211 right before crossing it; the door closes by itself, so the click row sits immediately before
 the crossing.
 
+### The west hall pack
+
+An Eldreth Spectre walks a long round past the place the tank pulls from. The bots rest to 95 % mana before this pull, and
+the Spectre is part of it. It is invisible until it fights, so the run does not stand waiting for it.
+
 ## What you should not do
 
 - Do not pull or attack anything yourself. The bots decide when to pull.
@@ -112,12 +119,21 @@ written for 0.4.1 may still carry `TortoiseBots.Run.RestCapSec = 60`: delete tha
 
 `AiPlayerbot.DungeonSelfClear` must stay on (it is on as shipped).
 
+The full run had `TortoiseBots.Run.BlinkMindsLanding = 1`, which has been the default since then: the mage does not Blink
+into a sleeping pack or over a drop.
+
 ## Known limits
 
 - This is one run. Another run can go worse.
 - The bots do not clear the whole wing. Most of the ghost hall stays alive, including a rare creature.
 - A creature the run cannot reach may be left out. `.tb run status <LeadBot>` then says so. Do not count it as a kill.
 - Bot fights against these bosses use normal class play. There are no special orders for them.
+
+## The proof run
+
+| Run | Party | Result |
+| :--- | :--- | :--- |
+| Full run, 2026-12-25, ForeverCore 0.1.44 | level 60 | Plan done end to end: 467 of 467 steps, 89 of 89 pulls, Tendris Warpwood (11489), Illyanna Ravenoak (11488), Magister Kalendris (11487), Immol'thar (11496) and Prince Tortheldrin (11486) dead, 0 deaths, 0 wipes, 0 pauses, 0 helps, 8510 seconds (about 142 minutes). Lowest health in the party 24 % (step 286). |
 
 ## If the run stops
 

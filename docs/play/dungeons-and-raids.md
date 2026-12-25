@@ -131,7 +131,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Hall of Thanes](dungeons/hall-of-thanes.md): the five legs, 59 pulls, four bosses and the Magmatus Summoner stands, run to the end at level 16.
 - [Maraudon Purple](dungeons/maraudon-purple.md): the six legs, 135 pulls and five bosses, run to the end at level 50.
 - [Blackfathom Deeps](dungeons/blackfathom-deeps.md): the seven legs, 142 pulls, five bosses and the shrine event, run to the end at level 26.
-- [Dire Maul West](dungeons/dire-maul-west.md): level 60, six parts, five bosses.
+- [Dire Maul West](dungeons/dire-maul-west.md): level 60, six parts, five bosses, run to the end at level 60.
 - [Dire Maul North](dungeons/dire-maul-north.md): the five legs, 74 pulls and four bosses, run to the end at level 60 with the step-94 body pull.
 - [Alcaz Prison](dungeons/alcaz-prison.md): the four legs, 34 pulls and five bosses, proven at level 55.
 - [The Drowned City](dungeons/the-drowned-city.md): the five legs, 59 pulls and five bosses, run to the end at levels 40 and 60.

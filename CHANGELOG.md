@@ -61,14 +61,14 @@ All notable changes to TortoiseBotsForever are documented here.
 - A ledge row holds its pause back at most 180 s while a living member is over 100 yd from the stand. `TortoiseBots.Run.ReturnDropsFarCombat` (off) lets a wipe return end a far fight that holds it.
 - After a wipe, bot-led parties no longer walk through a gate a script keeps shut: they return past it, or the run pauses naming the gate (`TortoiseBots.Run.ReturnMindsGates`, off by default).
 - `TortoiseBots.Run.BlinkMindsLanding` (now on, bot-led runs only): a run's mage does not Blink over a ledge line, into a sleeping pack, past a shut door or off a drop; it turns or stays.
-- Dungeon plans: Dire Maul West now has the two rows of its full run of 25 December: the patrolling Eldreth Spectre is pulled with the west hall pack, and two standing packs no longer wait for the loop Spectres.
+- Dungeon plans: Dire Maul West now has the two rows of its full run of 25 December: the patrolling Eldreth Spectre is pulled with the west hall pack, and two standing packs no longer wait for the loop Spectres. Its guide says proven again: 467 of 467 steps on core 0.1.44 with 0 deaths, 0 wipes, 0 pauses, 0 helps.
 - Dungeon plans: Lower Blackrock Spire now walks the proven 535-step route on foot to Overlord Wyrmthalak, with the pit camp and three drops; passed a full run on core 0.1.44 (0 deaths, 0 wipes, 0 pauses).
 - Dungeon plans: Scholomance now runs its proven 542-step route in the geographic order, opening its gates, the Viewing Room Door and passing the hatchery; passed a full run on core 0.1.44 (0 deaths, 0 wipes, 0 pauses, 0 helps, all 11 bosses).
 - Dungeon runs: a plain `move_direct` no longer waits for a member already across its landing with a short walk to it (not on drops or in raids): no order or teleport for him; a server refusal logs `direct-across-refused`.
 - Dungeon plans have updated routes and stands for Deadmines, Razorfen Kraul, Scarlet Library and Cathedral, Blackfathom Deeps, Alcaz Prison, Dire Maul West, Maraudon Orange, Zul'Farrak, Blackrock Depths, and Stratholme Live.
 - The Drowned City plan now skips the flooded quarter because creatures stand deep underwater on ForeverCore, leaving 159 steps and 60 pulls.
 - Dungeon guides show each proven plan's steps, pulls, bosses, deaths, wipes, pauses, and helps; the Blackrock Depths guide notes the Emperor fight also kills Princess Moira.
-- Dungeon guides: Blackrock Depths, Dire Maul North and West and Stratholme (live side) no longer claim a proof; their counted runs crossed a shut door and are to be repeated (#1265)
+- Dungeon guides: Blackrock Depths, Dire Maul North and Stratholme (live side) no longer claim a proof; their counted runs crossed a shut door and are to be repeated (#1265)
 - Starting a run mid-dungeon now resumes at the first live step instead of step 1, skipping cleared waits and walking up to 60 yd to the start (`TortoiseBots.Run.MidBindResume`, on by default).
 - Dungeon rests now last up to 120 seconds instead of 60 (`TortoiseBots.Run.RestCapSec = 120`) and settle until healers buff and recover mana, preventing false pauses on long buffs.
 - Recalled damage dealers walk back to the fight spot before casting again (`TortoiseBots.Run.RecallWalkFirst = 1`), and finish at most their current cast while healers keep healing allies below 60 % health.
