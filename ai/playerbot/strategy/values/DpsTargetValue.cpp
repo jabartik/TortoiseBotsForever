@@ -529,27 +529,6 @@ namespace
         return false;
     }
 
-    // A same-group member a boss possesses with a damage-break charm (Possess 17244), at or above its break line: the
-    // party's single-target damage target until the charm breaks. The tank keeps the boss's place and a healer stays
-    // off it; only the damage dealers take it.
-    Unit* CharmedAllyDamageBreakTarget(PlayerbotAI* ai, Player* bot)
-    {
-        if (!bot || !bot->GetGroup())
-            return nullptr;
-        for (Player* member : LiveGroupMembers(bot->GetGroup()))
-        {
-            if (!member || member == bot || !member->IsAlive() || !member->IsInWorld() ||
-                member->GetMapId() != bot->GetMapId())
-                continue;
-            if (!AttackersValue::CharmedAllyDamageBreakOpen(member, bot))
-                continue;
-            if (!PossibleAttackTargetsValue::IsValid(member, bot, sPlayerbotAIConfig.sightDistance, false, false))
-                continue;
-            return member;
-        }
-        return nullptr;
-    }
-
     Unit* GetGroupTankTarget(PlayerbotAI* ai)
     {
         Player* bot = ai ? ai->GetBot() : nullptr;
@@ -857,7 +836,7 @@ bool ai::RunnerGuardNovaSafe(PlayerbotAI* ai, Player* bot)
 bool ai::TargetPickedByHardRule(PlayerbotAI* ai, Player* bot)
 {
     if (GetFankrissDpsTarget(ai) || GetFankrissSpawnTarget(ai) || GetViscidusCombatTarget(ai) ||
-        CharmedAllyDamageBreakTarget(ai, bot) || FourHorsemenRotationTarget(ai, bot))
+        AttackersValue::CharmedAllyDamageBreakTarget(ai, bot) || FourHorsemenRotationTarget(ai, bot))
         return true;
     if (!sPlayerbotAIConfig.dungeonRunLinkedDeath || !ai->HasStrategy("boss tactics", BotState::BOT_STATE_COMBAT))
         return false;
@@ -963,7 +942,7 @@ Unit* DpsTargetValue::Calculate()
         return ai::GuidePick(ai, bot, guide);
 
     if (!PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot))
-        if (Unit* charmed = CharmedAllyDamageBreakTarget(ai, bot))
+        if (Unit* charmed = AttackersValue::CharmedAllyDamageBreakTarget(ai, bot))
             return charmed;
 
     // A Four Horsemen mark carrier fights the horseman at its new corner

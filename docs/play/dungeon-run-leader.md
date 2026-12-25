@@ -571,7 +571,8 @@ Walk back to the stand after every guarded fight is opt-in with `AiPlayerbot.Dun
 - Charmed and fake-death units read as cannot-attack. A party member possessed by a damage-break possess (Baroness
   Anastari's Possess 17244) is listed as an engaged unit while charmed ("possessed by entry: name at hp %"), so its
   health loss counts as fight progress while the boss is untargetable; the party damages it with direct single-target
-  damage, one fixed role/class pick below 40 % health and nobody below 30 % (damage-over-time procs such as Deadly
+  damage, one fixed role/class pick below 40 % health that keeps hitting down to below 25 % (the tank takes over
+  when no damage dealer is free in a five-man dungeon), and nobody below 25 % (damage-over-time procs such as Deadly
   Poison, Deep Wounds and Ignite from allowed hits can still tick on it).
 - A game-event-gated boss is skipped, not paused.
 - Off-plan-map bots never hold fights, and bots never leave the plan map by follow, flee, or trigger.
@@ -648,8 +649,8 @@ A crew-guard hold's 120 s reach tier stays inside the hold radius when `Tortoise
 - A charmed group member is never a fight's unit: orders at it are refused and the reads leave it out. The exception
   is a member possessed by a damage-break possess (Possess 17244): it is listed as an engaged unit ("possessed by
   entry: name at hp %") so its health loss holds the fight ceiling's progress watch while the boss is untargetable,
-  and the damage dealers take it with direct single-target damage, one fixed role/class pick below 40 % health and
-  nobody below 30 %.
+  and the damage dealers take it with direct single-target damage, one fixed role/class pick below 40 % health down
+  to below 25 %, and the tank takes over when no damage dealer is free in a five-man dungeon; nobody below 25 %.
 
 ### Aggro estimate
 

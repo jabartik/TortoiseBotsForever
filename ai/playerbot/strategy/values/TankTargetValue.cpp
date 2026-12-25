@@ -420,6 +420,22 @@ Unit* TankTargetValue::Calculate()
     if (Unit* explicitTarget = GetExplicitAttackTarget())
         return explicitTarget;
 
+    // A possessed party member is still the party's job while nothing is on the tank.
+    if (Unit* charmed = AttackersValue::CharmedAllyDamageBreakTarget(ai, bot))
+    {
+        bool livingCreature = false;
+        for (Unit* attacker : bot->getAttackers())
+        {
+            if (attacker && attacker->IsAlive() && attacker->GetTypeId() == TYPEID_UNIT)
+            {
+                livingCreature = true;
+                break;
+            }
+        }
+        if (!livingCreature)
+            return charmed;
+    }
+
     // Assigned Fankriss boss tanks keep threat during their off-tank turn
     // instead of joining the loose-add pick; a spare Fankriss tank takes the
     // raid's Spawns. Other attack and mark orders still win (both return

@@ -92,10 +92,12 @@ bool IsHarmfulTargetedAction(Action* action)
 
 // Mechanics that make a cast control or interrupt the charmed member instead of plain damage; the damage-break rule
 // allows single-target damage only.
+// A snare on a damage spell does no harm here (Frostbolt carries MECHANIC_SNARE and is still direct damage); a
+// snare with no direct damage is refused by the shape below.
 constexpr std::uint64_t kNoDamageBreakMechanicMask =
     (1ull << MECHANIC_CHARM) | (1ull << MECHANIC_DISORIENTED) | (1ull << MECHANIC_FEAR) |
     (1ull << MECHANIC_ROOT) | (1ull << MECHANIC_SILENCE) | (1ull << MECHANIC_SLEEP) |
-    (1ull << MECHANIC_SNARE) | (1ull << MECHANIC_STUN) | (1ull << MECHANIC_FREEZE) |
+    (1ull << MECHANIC_STUN) | (1ull << MECHANIC_FREEZE) |
     (1ull << MECHANIC_KNOCKOUT) | (1ull << MECHANIC_POLYMORPH) | (1ull << MECHANIC_BANISH) |
     (1ull << MECHANIC_SHACKLE) | (1ull << MECHANIC_TURN) | (1ull << MECHANIC_HORROR) |
     (1ull << MECHANIC_INTERRUPT) | (1ull << MECHANIC_SAPPED);
@@ -232,8 +234,8 @@ const CharmedAllyCache& CharmedAllies(PlayerbotAI* ai, Player* bot)
             ? AttackersValue::CharmedAllyPendingDamagePct(member, bot)
             : 0u;
         bool const needSole = breakBelowPct != 0 &&
-            healthPct < ai::CharmedAllySoleAttackerBelowPct(breakBelowPct, expected, pending) &&
-            !PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot);
+            AttackersValue::CharmBreakAttackerRole(bot, member) &&
+            healthPct < ai::CharmedAllySoleAttackerBelowPct(breakBelowPct, expected, pending);
         t_charmedAllies.members[t_charmedAllies.count] = member;
         t_charmedAllies.breakBelowPct[t_charmedAllies.count] = breakBelowPct;
         t_charmedAllies.expectedAttackers[t_charmedAllies.count] = expected;
@@ -285,10 +287,9 @@ bool CharmedAllyVeto(PlayerbotAI* ai, Player* bot, Action* action)
                     ? static_cast<std::uint32_t>(static_cast<std::uint64_t>(member->GetHealth()) * 100u /
                         member->GetMaxHealth())
                     : 100u;
-                bool const damageDealer = !PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot);
+                bool const damageDealer = AttackersValue::CharmBreakAttackerRole(bot, member);
                 damageBreakAttackAllowed = CharmedAllyMayAttackWithBreak(true, true, false, damageDealer,
                     charmed.soleAttacker[i], breakBelowPct, healthPct,
-                    AttackersValue::CharmedAllyDamageBreakRecoveryOpen(member, bot),
                     charmed.expectedAttackers[i], charmed.pendingDamagePct[i]);
                 // Below the sole-attacker line the one attacker only auto-attacks: no spell, no ability.
                 singleTargetDamage = CharmedAllyDamageActionShapeAllowed(IsAutoAttackAction(action),
@@ -681,10 +682,9 @@ bool CharmedAllyBlocksSpell(PlayerbotAI* ai, uint32 spellId, Unit* target)
                 ? static_cast<std::uint32_t>(static_cast<std::uint64_t>(member->GetHealth()) * 100u /
                     member->GetMaxHealth())
                 : 100u;
-            bool const damageDealer = !PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot);
+            bool const damageDealer = AttackersValue::CharmBreakAttackerRole(bot, member);
             damageBreakAttackAllowed = CharmedAllyMayAttackWithBreak(true, true, false, damageDealer,
                 charmed.soleAttacker[i], breakBelowPct, healthPct,
-                AttackersValue::CharmedAllyDamageBreakRecoveryOpen(member, bot),
                 charmed.expectedAttackers[i], charmed.pendingDamagePct[i]);
             bool const autoRepeat = info->IsAutoRepeatRangedSpell();
             char const* const rawName = TbSpellHelpers::SpellName(info);
