@@ -150,6 +150,9 @@ class PartyChatWiring(unittest.TestCase):
         host = read(HOST_CPP)
         self.assertIn("pure::GroupLog said;", host, "the shared limit lives with the group, not with the bot")
         tick = function_body(host, "ProcessGroup")
+        # A raid's healers are asked lowest mana first, so the one line goes to the neediest.
+        self.assertIn("pure::OrderByNeed(asked, groupFacts,", tick)
+        self.assertIn("for (Player* member : asked)", tick)
         self.assertIn("pure::GroupLineFree(groupState.said, kind, speaker, nowMs)", tick)
         self.assertIn("pure::NoteGroupLine(groupState.said, kind, speaker, nowMs)", tick)
         self.assertIn("pure::ConsumeReady(groupState.ready, readings, groupState.said, nowMs)", tick)

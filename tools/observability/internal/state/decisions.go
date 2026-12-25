@@ -82,7 +82,7 @@ func (s *Store) Decisions(commander string, from, to int64) []TrackDecision {
 	}
 	standing := make(map[uint32]TrackDecision, len(t.base))
 	for guid, d := range t.base {
-		if d.T <= from && d.T <= to {
+		if d.T <= from {
 			standing[guid] = d
 		}
 	}
@@ -115,5 +115,19 @@ func (s *Store) Decisions(commander string, from, to int64) []TrackDecision {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].GUID < out[j].GUID })
-	return append(out, inside...)
+	// A change made inside the window whose frame has been dropped still holds from its own time on. It is older than
+	// every retained frame, so it goes before the changes read from them.
+	var dropped []TrackDecision
+	for guid, d := range t.base {
+		if d.T > from && d.T <= to && inWindow[guid] {
+			dropped = append(dropped, d)
+		}
+	}
+	sort.Slice(dropped, func(i, j int) bool {
+		if dropped[i].T != dropped[j].T {
+			return dropped[i].T < dropped[j].T
+		}
+		return dropped[i].GUID < dropped[j].GUID
+	})
+	return append(append(out, dropped...), inside...)
 }

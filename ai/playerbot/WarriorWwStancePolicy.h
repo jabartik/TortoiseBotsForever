@@ -50,6 +50,16 @@ namespace ai
             RageAfterStanceSwap(inBerserkerStance, rage, tmRank) >= WARRIOR_PUMMEL_RAGE_COST;
     }
 
+    // Whether a warrior outside Berserker Stance counts as a kicker of the party:
+    // he knows the stance, the swap keeps the rage Pummel costs, and a tank only
+    // with AiPlayerbot.WarriorTankKeptRage.
+    inline bool WarriorPummelsAfterSwap(bool knowsBerserkerStance, bool isTank, bool tankCountsAuras,
+                                        uint32_t rage, unsigned tmRank)
+    {
+        return knowsBerserkerStance && (!isTank || tankCountsAuras) &&
+            ShouldPummelStanceDance(true, false, rage, tmRank, true);
+    }
+
     // Forever's Thunder Clap is Battle/Defensive Stance only (client
     // SpellShapeshift mask 196608 = Battle 65536 | Defensive 131072); the
     // Turtle spell carries no stance mask. A Berserker-stance kit cannot pay

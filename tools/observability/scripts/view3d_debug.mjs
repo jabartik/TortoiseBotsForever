@@ -256,6 +256,22 @@ assert.match(boxText("v3d-run-panel"), /No ground loaded/);
 console.log("PASS missing context");
 assert.deepEqual(view.errors, []);
 
+// ---- a unit without a model: the note leaves with the unit
+const bare = { ...worm, id: "77", display_id: 5 };
+const wait = () => new Promise((r) => setTimeout(r, 50));
+api.state.assetsGone = false;
+api.applyAnswer(frame([unit(), bare]));
+await wait();
+now += 1000;
+api.applyAnswer(frame([unit(), bare]));
+assert.match(boxText("v3d-run-panel"), /Some model files are missing/);
+api.applyAnswer(frame([unit()]));
+now += 1000;
+api.applyAnswer(frame([unit()]));
+assert.doesNotMatch(boxText("v3d-run-panel"), /Some model files are missing/);
+api.state.assetsGone = true;
+console.log("PASS missing model note leaves with the unit");
+
 // ---- claims the feed cannot carry
 const horde = { ...healer, id: "7", name: "Shaman", kind: "hostile", faction: "horde", class: "shaman", target: "1" };
 const roster = Debug.createWatcher(40);

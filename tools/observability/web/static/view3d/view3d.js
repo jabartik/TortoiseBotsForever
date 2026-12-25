@@ -72,7 +72,7 @@ const state = {
   hover: "", index: null, indexMap: null, navTiles: new Map(), navWalls: [], modelFloorMeshes: [], modelFloorEdges: null, terrain: new Map(), terrainLoading: new Set(), terrainMissing: new Set(),
   placements: new Map(), placementLoading: new Set(), placementMissing: new Set(), placed: new Map(), models: new Map(),
   cutGroups: [],
-  mapSince: 0, miniNone: false, keys: new Set(), navmeshGone: false, assetsGone: false, vmapGone: false, vmapMap: null, vmapMeshes: [], vmapEdges: [], vmapEdgesBuilt: false, vmapKey: "",
+  mapSince: 0, keys: new Set(), navmeshGone: false, assetsGone: false, vmapGone: false, vmapMap: null, vmapMeshes: [], vmapEdges: [], vmapEdgesBuilt: false, vmapKey: "",
   vmapIsCave: false, caveCutHeight: 11.5, autoCutHeight: null, cutHeightManual: false,
   elevMode: initElevMode, elevY: initElevY, elevInfo: { minY: -10, maxY: 20, levels: [] }, vmapElev: null, navElev: null, navSceneRef: null, elevLocalX: NaN, elevLocalZ: NaN, lastElevText: "",
   faded: new Map(), culled: new Set(), lastZoom: 0,
@@ -4423,7 +4423,7 @@ function attachMini(rec, m) {
   const tryNext = (i) => {
     if (state.assetsGone) return;
     // Only a unit that got no model at all counts: several files are tried and a miss on the first is normal.
-    if (i >= urls.length) { state.miniNone = true; return; }
+    if (i >= urls.length) { rec.noModel = true; return; }
     const url = urls[i];
     if (miniMissing.has(url)) return tryNext(i + 1);
     let p = minis.get(url);
@@ -7007,7 +7007,7 @@ function updateDebugPanels(units) {
     marks: watcher.marks(),
     pack: watcher.pack(),
     hasGround: groundState(),
-    artMissing: state.miniNone,
+    artMissing: [...markers.values()].some((r) => r.noModel),
     version: watcher.version(),
   });
   syncMarkSprites();
@@ -7261,7 +7261,6 @@ function applyAnswer(raw) {
   if (!isDemo && map != null && map !== state.map) {
     state.map = map;
     state.mapSince = epochNow;
-    state.miniNone = false;
     state.sceneKey = "";
     state.scene = null;
     state.navmeshGone = false;
