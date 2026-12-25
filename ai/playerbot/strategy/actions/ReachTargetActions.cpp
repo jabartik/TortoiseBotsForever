@@ -38,6 +38,7 @@
 #include "playerbot/PullAggroEstimatePolicy.h"   // AggroWakeRangeYd: the idle pack's waking range against the member
 #include "host/TbCoreGlue.h"
 #include "host/TbGuidKey.h"
+#include "host/TbPerfGuard.h"
 #include "MotionMaster.h"
 #include "Pet.h"
 #include "MoveSpline.h"
@@ -586,7 +587,10 @@ bool ai::StandPullWalkEntersMineRing(Player* bot, float x, float y, float z)
     std::vector<std::array<float, 3>> walkPath;
     float farYd = 0.0f;
     PathGenerator path(bot);
-    if (path.CalculatePath(x, y, z, false) && !(static_cast<uint32>(path.GetPathType()) & PATHFIND_NOPATH))
+    TortoiseBots::perfguard::PathSearchClock const searchClock;
+    bool const calculated = path.CalculatePath(x, y, z, false);
+    searchClock.Done(path, bot->GetMapId());
+    if (calculated && !(static_cast<uint32>(path.GetPathType()) & PATHFIND_NOPATH))
     {
         for (G3D::Vector3 const& point : path.GetPath())
         {

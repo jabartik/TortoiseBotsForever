@@ -20,7 +20,8 @@ inline constexpr std::uint32_t kRefillBelow = 200;
 inline constexpr std::uint64_t kRefillCooldownMs = 60 * 1000;
 inline constexpr std::uint64_t kNoticeCooldownMs = 10 * 60 * 1000;
 inline constexpr std::uint64_t kRealPlayerGraceMs = 120 * 1000;
-inline constexpr char const* kLowAmmoText = "I am low on arrows";
+inline constexpr char const* kLowArrowsText = "I am low on arrows";
+inline constexpr char const* kLowBulletsText = "I am low on bullets";
 inline constexpr std::uint32_t kStackSize = 200;
 inline constexpr std::uint32_t kFallbackStacks = 4;
 
@@ -80,6 +81,17 @@ inline std::uint32_t BestItemFor(AmmoKind kind, std::uint8_t level, bool forever
     if (kind == AmmoKind::Thrown)
         return fieldkit::ThrownForLevel(level);
     return 0;
+}
+
+// What a player's own character says when low: the word for what its weapon fires. nullptr: a thrown weapon (or
+// nothing to fire) needs no sentence.
+inline char const* NoticeText(AmmoKind kind)
+{
+    if (kind == AmmoKind::Arrow)
+        return kLowArrowsText;
+    if (kind == AmmoKind::Bullet)
+        return kLowBulletsText;
+    return nullptr;
 }
 
 inline bool BelowThreshold(AmmoKind kind, std::uint32_t count)
@@ -153,7 +165,7 @@ inline Action Decide(BotFacts const& f)
     if (!BelowThreshold(f.kind, f.ammoCount))
         return Action::None;
     if (f.owned)
-        return Action::Notice;
+        return NoticeText(f.kind) ? Action::Notice : Action::None;
     if (!(f.hired || f.pool))
         return Action::None;
     if (f.inCombat)

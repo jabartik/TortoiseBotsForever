@@ -1637,7 +1637,9 @@ void PlayerbotAI::UpdateOwnerSteps()
         {
             PathGenerator path(bot);
             WorldPosition::ExcludeSteepSlopes(path);
+            TortoiseBots::perfguard::PathSearchClock const searchClock;
             path.CalculatePath(owner->GetPositionX(), owner->GetPositionY(), owner->GetPositionZ(), false);
+            searchClock.Done(path, bot->GetMapId());
             uint32 const type = static_cast<uint32>(path.GetPathType());
             G3D::Vector3 const end = path.GetActualEndPosition();
             float const endGap = owner->GetDistance(end.x, end.y, end.z);
@@ -1652,7 +1654,9 @@ void PlayerbotAI::UpdateOwnerSteps()
                     {
                         PathGenerator stepPath(bot);
                         WorldPosition::ExcludeSteepSlopes(stepPath);
+                        TortoiseBots::perfguard::PathSearchClock const stepClock;
                         stepPath.CalculatePath(step.x, step.y, step.z, false);
+                        stepClock.Done(stepPath, bot->GetMapId());
                         uint32 const stepType = static_cast<uint32>(stepPath.GetPathType());
                         G3D::Vector3 const stepEnd = stepPath.GetActualEndPosition();
                         float const dx = stepEnd.x - step.x, dy = stepEnd.y - step.y, dz = stepEnd.z - step.z;
@@ -6959,6 +6963,7 @@ void PlayerbotAI::FinishPetDismiss(int prevReact, bool dismissed)
 
 void PlayerbotAI::YieldPetStanceHolds()
 {
+    ++petStanceOrders_;
     standLeashPetStance_ = kNoSavedStance;
     standLeashPetGuid_.Clear();
     pullHoldPetStance_ = kNoSavedStance;

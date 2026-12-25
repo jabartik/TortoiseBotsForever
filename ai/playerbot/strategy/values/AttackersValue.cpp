@@ -21,6 +21,7 @@
 #include "host/run/TbRunHooks.h"
 #include "runtime/DungeonRunTuning.h"  // TortoiseBots.Run.LedgeLetGo
 #include "host/TbGridHelpers.h"
+#include "host/TbPerfGuard.h"
 #include "host/TbGuidKey.h"
 #include "host/TbSpellTargetingPure.h"
 #include <algorithm>
@@ -1250,7 +1251,9 @@ static void ReadRunnerWay(Unit* target, Player* bot, bool& complete, bool& cliff
     }
     PathGenerator path(bot);
     WorldPosition::ExcludeSteepSlopes(path);
+    TortoiseBots::perfguard::PathSearchClock const searchClock;
     path.CalculatePath(tx, ty, tz, false);
+    searchClock.Done(path, bot->GetMapId());
     complete = path.GetPathType() == PATHFIND_NORMAL;
     std::vector<ai::RunnerPathPoint> points;
     ai::RunnerPathPoint front;

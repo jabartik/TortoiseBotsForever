@@ -1743,6 +1743,7 @@ std::vector<WorldPosition> WorldPosition::getPathStepFrom(const WorldPosition& s
 std::vector<WorldPosition> WorldPosition::PathStepFrom(const WorldPosition& startPos, std::unique_ptr<PathGenerator>& pathfinder, const Unit* bot, bool forceNormalPath) const
 {
     TortoiseBots::perfguard::ScopedStep perfWork("pathfind");
+    TortoiseBots::perfguard::PathSearchClock const searchClock; // tile loads and the search, for the slow line
     std::hash<std::thread::id> hasher;
     uint32 instanceId;
     if (sTravelNodeMap.gethasToGen())
@@ -1778,6 +1779,7 @@ std::vector<WorldPosition> WorldPosition::PathStepFrom(const WorldPosition& star
         pathfinder->CalculatePath(start.getX(), start.getY(), start.getZ(), end.getX(), end.getY(), end.getZ(), false);
         points = pathfinder->GetPath();
     }
+    searchClock.Done(*pathfinder, startPos.GetMapId());
 
     if (bot && dynamic_cast<Transport*>(bot->GetTransport()))
     {

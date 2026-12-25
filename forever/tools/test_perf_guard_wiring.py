@@ -164,6 +164,12 @@ int main()
                 "struct Config { int GetIntDefault(const char*, int v) { return v; } } cfg;\n"
                 "#define sConfigMgr (&cfg)\n")
             (root / "Log.h").write_text("#define TC_LOG_INFO(...)\n#define TC_LOG_WARN(...)\n")
+            (root / "PathGenerator.h").write_text(
+                "namespace G3D { struct Vector3 { float x, y, z; }; }\n"
+                "struct PathGenerator { G3D::Vector3 p;\n"
+                "  G3D::Vector3 const& GetStartPosition() const { return p; }\n"
+                "  G3D::Vector3 const& GetEndPosition() const { return p; }\n"
+                "  int GetPathType() const { return 0; } };\n")
             binary = root / "scopes"
             subprocess.run(["g++", "-std=c++17", "-pthread", "-I", tmp, "-I", GUARD_CPP.parent.parent,
                             "-x", "c++", "-", "-o", binary], input=harness, text=True, check=True)
