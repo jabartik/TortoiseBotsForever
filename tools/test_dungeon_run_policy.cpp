@@ -71711,6 +71711,110 @@ static void TestPullNoAnswerDropsSwingSeenBeforeEvade()
     CHECK(r.pullGuid == 0 && r.step == 2 && r.notCleared.count(1) == 1);
 }
 
+// HIGH B (Waterys review): pull at t0, swing at t1, no fight; the unit becomes unattackable without evading at t5
+// and the 5 s no-answer clock drops the pull at t6. A no-defer row keeps the unit owed, so the row is not cleared at
+// t7: OpenUnits and StepPackSpawnHolds both count the owed living unit while it is not attackable. It waits out the
+// idle ceiling, pauses naming it, and a resume keeps it owed with fresh tries.
+static void TestPullNoDeferOwedUnattackableUnitHoldsRow()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = ai::kPlanFlagNoDefer;
+    Facts walking = PatrolPullFacts(3.0f);
+    Facts swung = walking;
+    swung.pullSwung = true;
+    Run r = Start(&plan, 1);
+    Tick(r, walking); // t0: the pull goes out
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.pullTries[9] == 1);
+    Tick(r, swung); // t1: the swing starts the 5 s answer clock
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9);
+    Tick(r, swung);
+    Tick(r, swung);
+    Tick(r, swung);
+    Facts stuck = swung;
+    stuck.units[0].attackable = false; // t5: unattackable without evading
+    Tick(r, stuck);
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9);
+    CHECK(Tick(r, stuck).empty()); // t6: no answer: the pull is dropped for the retry
+    CHECK(r.state == State::Running && r.step == 1 && r.phase == Phase::Begin && r.pullGuid == 0);
+    CHECK(r.pullTries[9] == 1 && r.pullOwed.count(9) == 1 && !r.passed.count(9) && !r.notCleared.count(1));
+    Tick(r, stuck); // t7: the retry cannot pull an unattackable unit; the owed unit keeps the row open
+    CHECK(r.state == State::Running && r.step == 1 && !r.notCleared.count(1));
+    CHECK(Has(r.note, "owed pull: 1 unit pulled without an answer, can no longer be attacked (14750 0x0000000000000009)"));
+    CHECK(!Has(r.note, "pack cleared"));
+
+    // Both open-unit reads count the owed unit while it cannot be attacked.
+    Facts withSpawn = stuck;
+    PackSpawnFact sp;
+    sp.spawnId = 77;
+    sp.guid = 9;
+    sp.entry = 14750;
+    sp.role = "pack";
+    sp.alive = true;
+    sp.hostile = true;
+    sp.attackable = false;
+    sp.x = -12256.0f;
+    sp.y = -1487.0f;
+    sp.z = kPatrolPullFloorZ;
+    withSpawn.stepPackSpawns = {sp};
+    CHECK(OpenUnits(r, withSpawn) == 1);
+    CHECK(StepPackSpawnsOpen(r, withSpawn) == 1);
+    CHECK(StepPackSpawnHolds(r, sp));
+    // A read that lists only the owed spawn keeps the row open past the unfought-spawn hold (never "pack cleared").
+    Facts spawnOnly = withSpawn;
+    spawnOnly.units.clear();
+    for (std::uint32_t ms = 0; ms < kSpawnHoldMs + 5000 && r.state == State::Running; ms += kTickMs)
+        Tick(r, spawnOnly);
+    CHECK(r.state == State::Running && r.step == 1 && r.pullOwed.count(9) == 1 && !r.notCleared.count(1));
+    CHECK(!Has(r.note, "pack cleared"));
+    // It cannot be attacked: the row waits out its idle ceiling and pauses with text that names the owed unit.
+    for (std::uint32_t ms = 0; ms < 305000 && r.state == State::Running; ms += kTickMs)
+        Tick(r, withSpawn);
+    CHECK(r.state == State::Paused && r.step == 1 && !r.notCleared.count(1));
+    CHECK(Has(r.note, "took more than 300 s out of combat"));
+    CHECK(Has(r.note, "owed pull: 1 unit pulled without an answer, can no longer be attacked (14750 0x0000000000000009)"));
+    CHECK(!Has(r.note, "pack cleared"));
+
+    // The resume keeps the unit owed with fresh tries; attackable again, the fresh try pulls it.
+    CHECK(Resume(r));
+    CHECK(r.pullOwed.count(9) == 1 && r.pullTries.empty() && r.passed.empty());
+    Facts back = walking;
+    bool pulled = false;
+    for (int i = 0; i < 80 && r.state == State::Running && r.step == 1 && !pulled; ++i)
+    {
+        pulled = Tick(r, back).compare(0, 4, "pull") == 0;
+        CHECK(r.pullOwed.count(9) == 1);
+    }
+    CHECK(pulled && r.state == State::Running && r.step == 1 && r.pullGuid == 9 && r.pullTries[9] == 1);
+    CHECK(!r.passed.count(9));
+}
+
+// HIGH B (Waterys review): an owed unit that dies is no longer owed: it leaves the set and the row ends.
+static void TestPullNoDeferOwedUnitDeathEndsRow()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = ai::kPlanFlagNoDefer;
+    Facts walking = PatrolPullFacts(3.0f);
+    Facts swung = walking;
+    swung.pullSwung = true;
+    Run r = Start(&plan, 1);
+    Tick(r, walking);
+    Tick(r, swung);
+    Tick(r, swung);
+    Tick(r, swung);
+    Tick(r, swung);
+    Facts stuck = swung;
+    stuck.units[0].attackable = false;
+    Tick(r, stuck);
+    Tick(r, stuck); // the 5 s no-answer drops the pull and owes the unit
+    CHECK(r.pullOwed.count(9) == 1 && r.step == 1);
+    Tick(r, stuck);
+    CHECK(r.step == 1 && r.pullOwed.count(9) == 1);
+    Facts dead = stuck;
+    dead.units.clear(); // the unit dies: the glue lists it nowhere
+    Tick(r, dead);
+    CHECK(r.state == State::Running && r.step == 2 && r.pullOwed.empty() && !r.notCleared.count(1));
+}
+
 // Cancelled pulls end a row as every failed pull does: a no-walk stand-pull row pauses (a skipped pack would leave the
 // next stand in its reach), a boss row is never skipped, ordinary trash is.
 static void TestDeadZonePullCancelledPausesWhereAFailedPullPauses()
@@ -126012,6 +126116,8 @@ int main()
     TestPullNoAnswerIgnoresUnattackableNeighbour();
     TestPullNoAnswerKeepsRowForAnEvadingNeighbour();
     TestPullNoAnswerDropsSwingSeenBeforeEvade();
+    TestPullNoDeferOwedUnattackableUnitHoldsRow();
+    TestPullNoDeferOwedUnitDeathEndsRow();
     TestDeadZonePullCancelledPausesWhereAFailedPullPauses();
     TestBringGatherWalksAMemberWhoStandsOutside();
     TestHopGatherWaitsForADrinkAndTheWalkIn();

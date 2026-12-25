@@ -4315,6 +4315,10 @@ struct Run
     std::uint32_t pullEntry = 0;
     std::uint32_t pulls = 0;
     std::unordered_map<std::uint64_t, std::uint32_t> pullTries;
+    // Units a row no failed pull may skip (FailedPullPauses) pulled with no answer: still owed while they live, so an
+    // unattackable one keeps the row open until it dies, fights the party, or the row ends (ResetStep). A pause and
+    // resume keeps them (fresh tries come from ResetStep); an ordinary row's set stays empty.
+    std::set<std::uint64_t> pullOwed;
     std::unordered_set<std::uint64_t> mopUpTried; // TortoiseBots.Run.PackMopUp: units a mop-up pull went out for this step
     std::unordered_set<std::uint64_t> passed;
     bool pullHop = false;           // the pull out is a hop pull (a move's or the walk back's)
@@ -8495,6 +8499,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.pullCancels = 0;
     r.pullCapStartMs = 0;
     r.pullTries.clear();
+    r.pullOwed.clear();
     r.mopUpTried.clear();
     r.passed.clear();
     // TortoiseBots.Run.RespawnedPackClears: the spawns seen dead belong to the step pass (a step change, a resume, a skip, a wipe's regroup).
@@ -13359,7 +13364,11 @@ TB_RUN_FN bool Resume(Run& r, ResumeKind kind = ResumeKind::Player)
     // resume is the answer: the next plain pull is then theirs, and it clears the mark).
     bool const plainArmedKept = kind == ResumeKind::Automatic && r.standPullPlainArmed;
     std::size_t const keptFightBackStandStep = r.standFightBackStandStep;
+    // A paused row's owed pulled unit stays owed through the resume: ResetStep clears the row's tries for the fresh
+    // attempt, and the owed unit still holds the row (never a "pack cleared" beside it).
+    std::set<std::uint64_t> const keptPullOwed = r.pullOwed;
     ResetStep(r);
+    r.pullOwed = keptPullOwed;
     r.standPullShotGuid = 0; // a resume never keeps a stale in-shot authorization
     if (kind == ResumeKind::Player)
         r.standPullPlainArmed = false;
@@ -20430,10 +20439,90 @@ inline std::size_t OpenUnits(const Run& r, const Facts& f)
     bool const boss = s && s->kind == PlanStepKind::Boss;
     std::size_t n = 0;
     for (const UnitFact& u : f.units)
-        if (u.hostile && (u.attackable || u.evading || boss) && !r.passed.count(u.guid) && !r.unreachable.count(u.guid) &&
-            !RunnerOutOfThisFightsReach(r, f, u) && !RespawnedUnitClears(r, f, u))
+        if (u.hostile && (u.attackable || u.evading || boss || r.pullOwed.count(u.guid)) && !r.passed.count(u.guid) &&
+            !r.unreachable.count(u.guid) && !RunnerOutOfThisFightsReach(r, f, u) && !RespawnedUnitClears(r, f, u))
             ++n;
     return n;
+}
+
+// A unit a row no failed pull may skip (FailedPullPauses) pulled without an answer stays owed while it lives: it holds
+// the row even when it cannot be attacked, until it dies, fights the party, or the row ends (ResetStep). The glue
+// lists only living units; one the step's read no longer finds while the lead bot stands at the step is dead. A
+// regroup or walk back with the step unseen keeps it owed until the read returns. Ordinary rows never fill the set.
+inline void PullOwedTick(Run& r, const Facts& f)
+{
+    if (r.pullOwed.empty())
+        return;
+    for (auto it = r.pullOwed.begin(); it != r.pullOwed.end();)
+    {
+        std::uint64_t const guid = *it;
+        bool alive = false;
+        bool fighting = false;
+        bool death = false;
+        for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
+            for (const UnitFact& u : *list)
+                if (u.guid == guid && u.hostile)
+                {
+                    alive = true;
+                    if (UnitInCombatWithParty(f, u))
+                        fighting = true;
+                }
+        for (const UnitFact& u : f.engagedUnits)
+            if (u.guid == guid)
+            {
+                alive = true;
+                fighting = true;
+            }
+        for (const PackSpawnFact& p : f.stepPackSpawns)
+            if (p.guid == guid && p.alive && p.hostile)
+                alive = true;
+        for (const std::vector<OwnUnitFact>* list : {&f.stepFightUnits, &f.ownFightUnits})
+            for (const OwnUnitFact& u : *list)
+                if (u.guid == guid)
+                {
+                    if (u.state == OwnUnitState::Dead)
+                        death = true;
+                    else if (u.state != OwnUnitState::Gone && u.hostile)
+                        alive = true;
+                }
+        it = (fighting || death || (f.seen && !alive)) ? r.pullOwed.erase(it) : std::next(it);
+    }
+}
+
+// The owed pulled units, named for the wait and the idle-ceiling pause that ends a row whose owed unit cannot be
+// attacked: its entry and handle (or spawn when only a spawn fact is read). Empty when nothing is owed.
+inline std::string PullOwedNote(const Run& r, const Facts& f)
+{
+    if (r.pullOwed.empty())
+        return std::string();
+    std::size_t n = 0;
+    std::string list;
+    for (std::uint64_t const guid : r.pullOwed)
+    {
+        ++n;
+        if (list.size() >= 200)
+            continue;
+        std::string name;
+        for (const std::vector<UnitFact>* units : {&f.units, &f.packResidue, &f.patrollers})
+            for (const UnitFact& u : *units)
+                if (u.guid == guid)
+                {
+                    name = std::to_string(u.entry) + " " + GuidArg(guid);
+                    break;
+                }
+        if (name.empty())
+            for (const PackSpawnFact& p : f.stepPackSpawns)
+                if (p.guid == guid)
+                {
+                    name = std::to_string(p.entry) + " spawn " + std::to_string(p.spawnId) + " " + GuidArg(guid);
+                    break;
+                }
+        if (name.empty())
+            name = GuidArg(guid);
+        list += (list.empty() ? "" : ", ") + name;
+    }
+    return "owed pull: " + std::to_string(n) + (n == 1 ? " unit" : " units") +
+        " pulled without an answer, can no longer be attacked (" + list + ")";
 }
 
 // A living unit's health as the policy's 0-100 read: a positive share below 1 % reads 1 %, never 0 (0 is "not read",
@@ -26956,6 +27045,7 @@ inline bool PullNoAnswerTick(Run& r, const Facts& f)
     // unit of the row remains. A hop pull is not the row's own unit (as DeadZonePullCancelTick): it goes to neverCame.
     if (!hop && FailedPullPauses(*s))
     {
+        r.pullOwed.insert(pulled);
         auto const tried = r.pullTries.find(pulled);
         EnterPhase(r, Phase::Begin);
         if (tried != r.pullTries.end() && tried->second < kPullTriesPerUnit)
@@ -27034,6 +27124,7 @@ inline void AwaitPull(Run& r, const Facts& f)
         if (r.pullGuid != 0 && !r.pullHop && pending && pending->kind == PlanStepKind::Pull && FailedPullPauses(*pending))
         {
             std::uint64_t const pulled = r.pullGuid;
+            r.pullOwed.insert(pulled);
             std::string const answer = PulledUnitText(f, pulled) + " drew no answer in " +
                 std::to_string(kPullNoFightMs / 1000) + " s: a swing at it started no fight";
             Run::EventNote event;
@@ -39415,8 +39506,8 @@ inline bool StepPackSpawnHolds(Run const& r, PackSpawnFact const& s)
     // TortoiseBots.Run.RespawnedPackClears: a spawn the run saw dead this step that is back within 60 s holds nothing.
     if (s.alive && !s.engaged && RespawnedSpawnProven(r, s.spawnId, s.respawnSec, s.entry))
         return false;
-    return s.alive && s.guid && s.hostile && (s.attackable || s.evading) && !r.passed.count(s.guid) &&
-        !r.unreachable.count(s.guid) && !r.residueOutOfReach.count(s.guid) &&
+    return s.alive && s.guid && s.hostile && (s.attackable || s.evading || r.pullOwed.count(s.guid)) &&
+        !r.passed.count(s.guid) && !r.unreachable.count(s.guid) && !r.residueOutOfReach.count(s.guid) &&
         !r.patrolGaveUp.count(s.guid) && !r.spawnPatrolGaveUp.count(s.guid);
 }
 
@@ -40217,6 +40308,14 @@ inline bool StepFightHoldTick(Run& r, Facts const& f, std::uint32_t dt, std::str
                 " to come back, never cleared; the step's idle ceiling ends the wait";
             return true;
         }
+        // An owed spawn (pulled without an answer on a row no failed pull may skip) is no fight record unit: the
+        // unfought-spawn timeout never clears it, and the step's idle ceiling pauses naming it (PullOwedNote).
+        for (PackSpawnFact const& p : f.stepPackSpawns)
+            if (p.guid && r.pullOwed.count(p.guid) && StepPackSpawnHolds(r, p))
+            {
+                r.note = PullOwedNote(r, f);
+                return true;
+            }
         // A required loot source still needed whose own spawn is confirmed live out of the scan (no fight record
         // pick) is re-pulled like any survivor, within the pack-clear limits; at the cap the row pauses naming its
         // spawn id instead of expiring into a clear. Ordinary packs keep their bounded spawn hold below.
@@ -41401,7 +41500,9 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         // the party cannot attack is named instead: his spawn's flags or an
         // event hold him, and no pull will ever be picked.
         std::string const unattackable = BossUnattackableNote(r, f, s);
-        r.note = unattackable.empty() ? "waiting for the pack to settle" : unattackable;
+        std::string const owed = PullOwedNote(r, f);
+        r.note = (unattackable.empty() ? "waiting for the pack to settle" : unattackable) +
+            (owed.empty() ? std::string() : "; " + owed);
         bool const stealthOnly = [&] {
             for (const UnitFact& u : f.units)
                 if (u.hostile && !r.passed.count(u.guid) && !u.stealthed)
@@ -59781,6 +59882,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         r.note = DoneNote(r);
         return order;
     }
+    // The row's owed pulled units leave the set when they die or fight the party; a regroup or a walk back with the
+    // step unseen keeps them until the read returns (PullOwedTick).
+    PullOwedTick(r, f);
     // TortoiseBots.Run.GossipWaitCountsFight: the wait-for-NPC clock counts a fight's ticks too (they return before
     // GossipStep); GossipStep leaves its own tick to this one while the key is on.
     if (Tuning().gossipWaitCountsFight && s->kind == PlanStepKind::Gossip)
@@ -62124,9 +62228,11 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // A hold still active at the ceiling names what it waits for: without it the pause says only the step and the
         // time, and the unit or spawn that never went down is what a human needs (.bot run resume / skip).
         std::string const hold = StepFightHolds(r, f) ? StepFightHoldNote(r, f) : std::string();
+        std::string const owed = PullOwedNote(r, f);
         std::string reason = "step " + std::to_string(r.step + 1) + " (" + ai::PlanStepKindName(s->kind) + ") took more than " +
             std::to_string(StepIdleCapMs(*s) / 1000) + " s out of combat" +
             (unattackable.empty() ? std::string() : "; " + unattackable) +
+            (owed.empty() ? std::string() : "; " + owed) +
             (hold.empty() ? std::string() : "; " + hold);
         if (std::any_of(f.members.begin(), f.members.end(), [](const MemberFact& m) { return !m.name.empty() && OutOfGather(m); }))
             reason += "; " + FarBotText(f);
