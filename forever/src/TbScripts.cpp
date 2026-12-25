@@ -893,6 +893,13 @@ class tortoisebots_player : public PlayerScript
 public:
     tortoisebots_player() : PlayerScript("tortoisebots_player") { TortoiseBots::DungeonRun::RangedShotLedger::Instance().Arm(); }
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    void OnMapChanged(Player* player) override
+    {
+        TortoiseBots::h3::ForgetMapAnchors(player);
+    }
+#endif
+
     // Any deletion path (a hire, a pool reset, a GM delete): the guid is recycled, so the new character must never
     // inherit the old one's remembered gear mode.
     void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override

@@ -143,7 +143,8 @@ bool FollowAction::Execute(Event& event)
                 else if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())
                 {
                     // He need not face the next pack: his party takes the side of him away from it, else the old place
-                    // behind him; it is never left standing far off.
+                    // behind him. With no free place by the packs he stays where he is (also far behind the player)
+                    // until the player moves or fights.
                     auto const sees = [&](ai::StandPullIdlePack const& pack, float px, float py, float pz) {
                         return ai::FormationPackSeen(bot, px, py, pz, pack);
                     };
@@ -156,7 +157,30 @@ bool FollowAction::Execute(Event& event)
                         moved = MoveTo(bot->GetMapId(), x, y, followTarget->GetPositionZ(), false, false, false, false,
                             "move_follow");
                     else
-                        moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));
+                    {
+                        // The plain follow spot behind the player asks the same pack check: with no free place the
+                        // bot stands where he is and looks again soon; the moving or fighting branch above follows
+                        // him at once then.
+                        bool backClear = true;
+                        if (byPack)
+                        {
+                            float bx = followTarget->GetPositionX();
+                            float by = followTarget->GetPositionY();
+                            float bz = followTarget->GetPositionZ();
+                            followTarget->GetNearPoint(bot, bx, by, bz, ai->GetRange("follow"),
+                                followTarget->ToAbsoluteAngle(static_cast<float>(M_PI)));
+                            backClear = ai::FormationFallbackClear(bx, by, bz, read.packs.data(), read.packs.size(), sees);
+                        }
+                        if (!backClear)
+                        {
+                            if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                                ai->StopMoving();
+                            SetDuration(ai->GetAIInternalUpdateDelay());
+                            moved = true;
+                        }
+                        else
+                            moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));
+                    }
                 }
                 else
                     moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());

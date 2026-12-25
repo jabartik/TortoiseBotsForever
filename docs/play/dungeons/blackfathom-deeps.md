@@ -15,24 +15,27 @@ dungeon: Blackfathom Deeps
 order: 12
 reference_order: 4
 level: 26
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 26: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 384 of 384 steps, 142 of 142 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps; Old Serra'kis left alone"
 players_blurb: "The route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 run's known gaps and limits."
 guide_blurb: "the seven legs, 142 pulls, five bosses and the shrine event, run to the end at level 26"
 ---
 
 # Blackfathom Deeps Guide
 
-Blackfathom Deeps is map 48. The `blackfathom_deeps` plan reached its end in a full self-driven run: it finished all
-388 steps and all 142 pulls, killed Ghamoo-ra, Lady Sarevess, Gelihast, Twilight Lord Kelris and Aku'mai, with 0
-wipes, 0 pauses, 0 helps and 0 assertions, and one member death at step 350. The tank never died. Old Serra'kis is left
-alone, not killed. The run needs the swimmer-bring run fix (it ships with this release).
+**PROOF:** passed once, on 23 December 2026, at level 26 on core 0.1.44: all 384 steps, all 142 pulls and all five bosses,
+with no deaths, no wipes, no pauses and no help, in 106 minutes. Old Serra'kis was left alone.
+
+Blackfathom Deeps is map 48. The `blackfathom_deeps` plan reached its end in a full self-driven run on core 0.1.44: it
+finished all 384 steps and all 142 pulls, killed Ghamoo-ra, Lady Sarevess, Gelihast, Twilight Lord Kelris and Aku'mai,
+with 0 deaths, 0 wipes, 0 pauses and 0 helps. Old Serra'kis is left alone, not killed. The run needs the
+swimmer-bring run fix (it ships with this release).
 
 - **Recommended level:** 26 (the proof ran a level-26 party).
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a protection warrior tank with
   a priest, a mage, a rogue and a hunter.
 - **Plan:** `blackfathom_deeps` (7 legs, 384 steps, 142 pulls).
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 26): a full run of all 384 steps in 106 minutes, all five bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
@@ -63,8 +66,8 @@ The plan is seven legs, and the run plays them in order. Steps and pulls are the
 | 1 | `lady_sarevess` | 18 | 8 | The west-pool pack, the dry south-ledge stand, the seven ledge packs and Lady Sarevess, then the way back across the water. |
 | 2 | `gelihast` | 153 | 47 | The long cave and pool route, the two patrols pulled on the way in, two authored stand pulls, the water crossings and Gelihast. |
 | 3 | `velthelaxx_the_defiler` | 11 | 3 | The path past Velthelaxx's area with its three packs; no boss step. |
-| 4 | `old_serra'kis` | 56 | 11 | The north ledge and corridor packs from dry stands; the spur and pool packs are left alone; no boss step. |
-| 5 | `twilight_lord_kelris` | 48 | 19 | The dry corridor packs with authored stand pulls and full rests, Twilight Lord Kelris, the four shrine fires and their waves, and the Portal of Aku'mai. |
+| 4 | `old_serra'kis` | 49 | 11 | The north ledge and corridor packs from dry stands; the spur and pool packs are left alone; no boss step. |
+| 5 | `twilight_lord_kelris` | 51 | 19 | The dry corridor packs with authored stand pulls and full rests, Twilight Lord Kelris, the four shrine fires and their waves, and the Portal of Aku'mai. |
 | 6 | `aku'mai` | 11 | 3 | Three packs and Aku'mai. |
 
 Leg 0 opens at the instance entrance and pulls the seven packs its entry walk passes, then 44 more on the cave route,

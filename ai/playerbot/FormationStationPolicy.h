@@ -313,6 +313,18 @@ namespace ai
         return !StandPullTargetNearIdlePack(x, y, z, packs, count, kFormationStationPackMarginYd);
     }
 
+    // The plain follow spot behind the leader when no formation place is free: the same pack check as a slot (distance
+    // plus the margin, and sight from the point). False: the follower stays where he is and looks again soon.
+    template <class Sees>
+    inline bool FormationFallbackClear(float x, float y, float z, StandPullIdlePack const* packs, std::size_t count,
+        Sees&& sees)
+    {
+        for (std::size_t p = 0; p < count; ++p)
+            if (!FormationStationPointClear(x, y, z, &packs[p], 1) && sees(packs[p], x, y, z))
+                return false;
+        return true;
+    }
+
     // Where a refused member of a player's party waits: `distance` from the leader on the side away from the pack nearest
     // him that sees him, else 45 or 90 degrees off that. A pack wakes at a spot as at a slot: in range and `sees(pack, x, y,
     // z)`, so one behind a wall counts for nothing. False: no such spot, the follow keeps him behind the leader.

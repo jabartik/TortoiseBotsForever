@@ -29,6 +29,10 @@ namespace TortoiseBots
 {
 namespace h3
 {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+void ForgetMapAnchors(Player* player);
+#endif
+
 // ---- command handlers (rows of the `.tb` table in TbScripts.cpp) ----
 bool HandleOrder(ChatHandler* handler, Trinity::ChatCommands::Tail args);      // .tb order <bot|party [leader]> <verb> [arg] [#token]
 bool HandleRole(ChatHandler* handler, Trinity::ChatCommands::Tail args);       // .tb role [<bot|character|party [leader]>] tank|healer|dps|none [#token]

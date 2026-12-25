@@ -1757,6 +1757,20 @@ BotMgr::EntryStart BotMgr::StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint
 
 namespace
 {
+// Nobody of the player's party is fighting on his map (the summon's own party rule): a joining bot's wing transfer
+// waits for this and is tried again when it is quiet.
+bool PartyInFight(Player* player)
+{
+    if (!player)
+        return false;
+    bool fighting = player->IsInCombat();
+    if (Group* const group = player->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid))
+                fighting = fighting || (member->IsInWorld() && member->GetMap() == player->GetMap() && member->IsInCombat());
+    return fighting;
+}
+
 struct DoorPick
 {
     uint32 triggerId = 0;
@@ -1803,11 +1817,7 @@ void SummonAfterEntry(Player* me, ObjectGuid playerGuid)
     Player* const player = ObjectAccessor::FindPlayer(playerGuid);
     if (!player || !player->IsInWorld() || player->IsBeingTeleported() || !me->IsInWorld())
         return;
-    bool fighting = me->IsInCombat() || player->IsInCombat();
-    if (Group* const group = player->GetGroup())
-        for (Group::MemberSlot const& slot : group->GetMemberSlots())
-            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid))
-                fighting = fighting || (member->IsInWorld() && member->GetMap() == player->GetMap() && member->IsInCombat());
+    bool const fighting = me->IsInCombat() || PartyInFight(player);
     InstanceMap* const copy = player->GetMap()->ToInstanceMap();
     InstanceScript* const script = copy ? copy->GetInstanceScript() : nullptr;
     if (!SummonsAfterEntry(me->GetExactDist(player), me->GetMap() == player->GetMap(), player->IsAlive(), fighting,
@@ -2123,6 +2133,20 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         e.phase = "waiting-leader";
         return;
     }
+    // The wing transfer of a joining bot waits while the player's party is in a fight, and is tried again when it is
+    // quiet: never sent into the fight the player just pulled.
+    if (e.portal && !e.leader.IsEmpty())
+        if (Player* const leader = ObjectAccessor::FindPlayer(e.leader); leader && leader->IsInWorld() && !PortalTransferQuiet(PartyInFight(leader)))
+        {
+            e.phase = "waiting-quiet";
+            e.ageMs = 0; // a long fight does not time the entry out
+            if (!engine::InFlight(bot.brain.get()))
+            {
+                me->GetMotionMaster()->Clear();
+                me->StopMoving();
+            }
+            return;
+        }
 
     // M4 live finding: the walk's MovePoint generator survived the teleport and the bot kept walking toward the BOX'S map-1 coordinates inside the dungeon
     // (a straight line, 200+ yd in 30 s). Stop it before the handler runs. A flight in the air is not cut (S3).
@@ -3439,6 +3463,9 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
             me->IsAlive(), me->IsInCombat(), stays, tried, portalYd);
     };
     if (!follows(0.0f))
+        return false;
+    // A fight in the player's party: the wing transfer waits for quiet, and is asked again (not once per copy).
+    if (!PortalTransferQuiet(PartyInFight(master)))
         return false;
     // The door into the player's wing, once the bot stands at one of the dungeon's doors.
     DoorPick const door = PortalDoorFor(me, master);

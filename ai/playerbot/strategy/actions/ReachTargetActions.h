@@ -34,8 +34,10 @@
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/BossTacticsStand.h"
 #include "host/run/TbRunHooks.h"   // BotInLiveRun
+#include "host/run/TbRunTuning.h"   // RangedWalkForSightOn
 #include "CreatureAI.h"
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 
 namespace ai
@@ -1754,9 +1756,16 @@ namespace ai
 
         bool Execute(Event& event) override
         {
+            if (!TortoiseBots::run::tuning::RangedWalkForSightOn())
+                return false;
             Unit* target = GetTarget();
-            if (!target || BossSeatVetoesReach(ai, bot) || BossOwnerHoldsCasterReach(ai, bot, target) ||
+            std::uint64_t const bound = std::strtoull(event.getParam().c_str(), nullptr, 10);
+            if (!target || bound == 0 || GuidKeyCompat(target->GetGUID()) != bound ||
+                BossSeatVetoesReach(ai, bot) || BossOwnerHoldsCasterReach(ai, bot, target) ||
                 LedgeHoldReachHeld(ai, bot, target))
+                return false;
+            LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
+            if (!RangedSightDue(lm.sightClock, bound, true, WorldTimer::getMSTime()))
                 return false;
             range = RangedSightRange(ai, bot);
             return WalkIntoSight(target, true);

@@ -16,9 +16,9 @@ reference_name: City of Dalaran
 order: 17
 reference_order: 7
 level: 33
-proof: full run
-proof_date: 2026-12-23
-proof_note: "eight bosses dead, 0 deaths, 0 wipes, 0 pauses"
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 175 of 175 steps, 34 of 34 pulls, all eight bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 reference_bosses: "Atrexis (247126), Lyn the Ignored (247032), Unstable Sentinel (246017), Arcanic Enigma (246016), Arcane Anomaly (245999), Mana Devourer (246008), Fel Ancient (246003), Shade of the Archmage (246020)"
 players_blurb: "The proven route, eight legs, 34 pulls and eight bosses at level 33, the run keys, the known stops and their fixes."
 guide_blurb: "the eight legs, 34 pulls and eight bosses, proven at level 33"
@@ -26,9 +26,10 @@ guide_blurb: "the eight legs, 34 pulls and eight bosses, proven at level 33"
 
 # City of Dalaran Sewers Guide
 
-City of Dalaran is a Forever-only five-man dungeon on map 2959. The `city_of_dalaran` plan has been run end to end.
+**PROOF:** passed once, on 23 December 2026, at level 33 on core 0.1.44: all 175 steps, all 34 pulls and all eight bosses,
+with no deaths, no wipes, no pauses and no help, in 48 minutes.
 
-Played on ForeverCore 0.1.44 (2026-12-23): full run without a wipe or pause.
+City of Dalaran is a Forever-only five-man dungeon on map 2959. The `city_of_dalaran` plan has been run end to end.
 
 - **Recommended level:** the dungeon's own band, 28-33. The core lists the dungeon at levels 28-33 and sets the bosses
   at levels 29-33 (`sql/custom/world/2026_11_07_97_world_forever_city_of_dalaran.sql`, lines 1 and 41-43). The proof

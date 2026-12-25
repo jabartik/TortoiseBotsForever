@@ -41,7 +41,18 @@ class RunRecallWiring(unittest.TestCase):
         self.assertLess(key, run.index("TortoiseBots::run::RunRecallOf(bot)"))
         self.assertIn("bot->getAttackers()", run)
         self.assertIn("f.casting = bot->IsNonMeleeSpellCast(false, false, true);", run)
-        self.assertIn("sPlayerbotAIConfig.criticalHealth", run)
+        # The running cast is remembered by its cast id, never a time: a pushback keeps waiting, a chained next cast does not.
+        self.assertIn("cast->m_castId", run)
+        self.assertNotIn("recallCastUntilMs", run)
+        self.assertNotIn("GetTimer()", run)
+        self.assertIn("else if (castId != recallCastId)", run)
+        self.assertIn("recallCastId = ObjectGuid();", run)
+        self.assertIn("f.castElapsed = f.casting && recallCastSpent;", run)
+        # A healer's heal/resurrect chain is never cut while somebody is under 60 % (dead included as 0 %).
+        self.assertIn("f.healer = PlayerbotAI::IsHeal(bot);", run)
+        self.assertIn("f.healNeeded = f.healer && RecallPartyMemberUnderPct(bot, 60.0f);", run)
+        self.assertIn("if (!sServerFacade.IsAlive(member) || member->GetHealthPct() < pct)", text)
+        self.assertNotIn("sPlayerbotAIConfig.criticalHealth", run[run.index("ai::RunRecallFacts f;"):])
         self.assertIn("ReturnToStayPositionTrigger::IsActive()", run)
         self.assertIn("return ai::RunRecallWalksFirst(f) &&", run)
 

@@ -72,6 +72,10 @@ bool WaitWalkerStillVetted(Player* lead, Unit* walker);
 // run table with no lock: the table is written only by the world thread while every map is idle (see the top of this file).
 bool StandLeashOfMember(Player* member, ai::StandPullLeash& leash, bool& tankFighting, uint64_t& tankTarget);
 
+// The live run + step + step pass this member is bound to (the clock key for per-bot/target clocks: it changes on a step
+// change and a wipe return; false and key 0 outside a run). Same lock-free read as StandLeashOfMember.
+bool RunClockOfMember(Player* member, std::uint64_t& key);
+
 // dmn-r9c: whether `member` is the lead bot of the live run whose stand-pull leash StandLeashOfMember hands out (that run's
 // tank, whatever its role): the pull window's safe-distance walk is its to make. False: no such run, or no leash. Same lock-free
 // read as StandLeashOfMember.

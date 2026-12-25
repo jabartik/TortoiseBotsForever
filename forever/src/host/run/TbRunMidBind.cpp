@@ -195,17 +195,45 @@ midbind::StepState WaitRowState(Map* map, PlanStep const& step, Player* lead, Gr
             if (Player* const member = ObjectAccessor::FindPlayer(slot.guid); member && !member->IsGameMaster() && member->FindMap() == map)
                 lead = member;
     if (!map || !lead || lead->IsGameMaster() || lead->FindMap() != map)
-        return midbind::WaitState(false, false);
+        return midbind::WaitState(false, false, false);
     // Map::Visit skips an unloaded grid without a word: a scan that spans one is no read.
     for (float const dx : {-step.radius, step.radius})
         for (float const dy : {-step.radius, step.radius})
             if (!map->IsGridLoaded(step.x + dx, step.y + dy))
-                return midbind::WaitState(false, false);
+                return midbind::WaitState(false, false, false);
     std::list<Creature*> found;
     HostileAtSpot check{lead, step.x, step.y, step.radius};
     Trinity::CreatureListSearcher<HostileAtSpot> searcher(lead, found, check);
     Cell::VisitAllObjects(step.x, step.y, map, searcher, step.radius);
-    return midbind::WaitState(true, !found.empty());
+    // The row's own spawn-bound guards, wherever they walked: a spawn whose home lies in the radius and has no path of
+    // its own holds the wait while it lives outside the circle too (the run's WaitClearSpawnHolds). A spawn the map
+    // cannot read is no proof the row is empty.
+    bool spawnsClear = true;
+    for (SpawnAround const& around : SpawnsAroundOnMap(map, step.x, step.y, step.z,
+             step.radius + DungeonRun::kSpawnOwnTolYd, DungeonRun::kWaitGuardZYd))
+    {
+        Creature* const creature = map->GetCreatureBySpawnId(around.spawnId);
+        if (!creature)
+        {
+            if (map->GetCreatureRespawnTime(around.spawnId) > GameTime::GetGameTime())
+                continue;
+            if (!map->IsGridLoaded(around.x, around.y))
+            {
+                spawnsClear = false;
+                break;
+            }
+            continue;
+        }
+        if (!creature->IsAlive() || !creature->GetOwnerGUID().IsEmpty() || !lead->IsHostileTo(creature) ||
+            !lead->IsValidAttackTarget(creature))
+            continue;
+        CreatureAddon const* const addon = sObjectMgr->GetCreatureAddon(around.spawnId);
+        if (addon && addon->PathId)
+            continue; // walks its own path: it is no guard bound to this spot
+        spawnsClear = false;
+        break;
+    }
+    return midbind::WaitState(true, !found.empty(), spawnsClear);
 }
 
 // An object step that reads nothing: unseen (living) while its part of the map is not loaded.

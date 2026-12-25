@@ -46,6 +46,16 @@ class RangedSightWalkWiringTest(unittest.TestCase):
         self.assertIn("HealSightDrop(from, to)", fn)
         self.assertIn("InsideAoeEffect(ring, to.x, to.y, to.z)", fn)
 
+    def test_the_queued_walk_is_bound_to_its_target_and_rechecked(self):
+        fn = body(REACH_CPP, "void ai::RangedSightSupervise(PlayerbotAI* ai, Player* bot)")
+        self.assertIn('Event("ranged sight", std::to_string(', fn)
+        act = REACH_H[REACH_H.index("class RangedSightWalkAction"):]
+        act = act[:act.index("    };")]
+        self.assertIn("RangedWalkForSightOn()", act)
+        self.assertIn("event.getParam()", act)
+        self.assertIn("GuidKeyCompat(target->GetGUID()) != bound", act)
+        self.assertIn("RangedSightDue(lm.sightClock, bound", act)
+
     def test_the_walk_ends_on_sight_and_a_cast_probe_does_not_stop_it(self):
         fn = body(REACH_CPP, "void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)")
         self.assertIn("if (lm.reachWalkSight && lm.reachWalkHostile)", fn)
