@@ -18,6 +18,7 @@
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/LedgeHoldGlue.h"
 #include "playerbot/SideRoomGlue.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "../../../../runtime/RunTrace.h"
 #include "playerbot/LootObjectStack.h"
@@ -3372,6 +3373,8 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
  bool MovementAction::MoveTo2(const WorldPosition& endPosRequested, bool idle, bool react, bool noPath, bool ignoreEnemyTargets, PackHoldResult* packHold, const char* castCancelSite, std::vector<WorldPosition> const* exactRoute, bool supportWalkRouteGuard, bool keepWalkStart)
 {
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+    // TortoiseBots.Run.FollowShutDoorWaitSec: only a "move_follow" point walk is a follow walk for the periodic check.
+    lastMove.followShutDoorPointSplineId = 0;
     lastMove.plannedRouteEndSet = false;
     lastMove.plannedRouteEndFull = false;
     lastMove.plannedRouteSplineId = 0;
@@ -3943,6 +3946,8 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 
     LogMovementReason(ai, bot, getName().c_str(), "MoveTo", endPos.GetMapId(),
         endPos.getX(), endPos.getY(), endPos.getZ());
+    if (castCancelSite && std::strcmp(castCancelSite, "move_follow") == 0 && bot == mover && bot->movespline)
+        lastMove.followShutDoorPointSplineId = bot->movespline->GetId();
     return true;
 }
 
@@ -4433,6 +4438,15 @@ static void StandLeashFollowDestination(WorldObject* target, Player* bot, float 
 bool MovementAction::Follow(Unit* target, float distance, float angle)
 {
     LeashSourceScope const leashScope(*this, ai::StandLeashSource::Follow);
+    // TortoiseBots.Run.FollowShutDoorWaitSec: before a follow starts, with the route it would take.
+    if (target && target != bot && target->IsInWorld() && target->GetMapId() == bot->GetMapId())
+    {
+        float destX = target->GetPositionX(), destY = target->GetPositionY(), destZ = target->GetPositionZ();
+        if (distance > 0.0f)
+            StandLeashFollowDestination(target, bot, distance, angle, destX, destY, destZ);
+        if (ai::FollowShutDoorWaitBeforeFollow(ai, bot, destX, destY, destZ))
+            return true;
+    }
     // #1265: the way out of a damaging liquid is under way: the follow waits.
     if (ai::ExitLatchBlocks(ai, bot))
         return true;

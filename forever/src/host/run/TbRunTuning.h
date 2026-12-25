@@ -29,6 +29,8 @@ bool RangedWalkForSightOn();
 bool TankHoldsKillFirstBossOn();
 // TortoiseBots.Run.JunkAtRests (default off, read by LoadConfig): a resting run's bots with fewer than 8 free bag slots throw out grey junk.
 bool JunkAtRestsOn();
+// TortoiseBots.Run.FollowShutDoorWaitSec (default 0, read by LoadConfig): a bot-led five-man dungeon run's member waits in front of a shut DOOR up to this many seconds before that door is free for him.
+int FollowShutDoorWaitSec();
 } // namespace tuning
 } // namespace run
 } // namespace TortoiseBots

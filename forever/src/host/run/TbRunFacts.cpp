@@ -26,6 +26,7 @@
 #include "host/run/TbRunNavProbe.h"
 #include "host/run/TbRunWipeNotePure.h"
 #include "playerbot/policy/move/BotSwimPolicy.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "slice/SliceHybridPolicy.h"
 #include "host/run/TbRunTasks.h"
 
@@ -1944,6 +1945,17 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         // A meal or drink holds it seated too: the revive bring waits for it to stand up before the teleport (#898).
         m.resting = e.eating || bot->GetStandState() != UNIT_STAND_STATE_STAND;
         m.casting = bot->IsNonMeleeSpellCast(false, false, /*skipAutorepeat=*/true);
+        // TortoiseBots.Run.FollowShutDoorWaitSec: this member's follow waits at a shut door (never the lead bot; the
+        // follow glue answers false first when the key is 0).
+        if (sameMap && !e.isLead)
+        {
+            std::uint32_t waitDoor = 0;
+            if (ai::FollowShutDoorWaitOf(bot, &waitDoor) && waitDoor)
+            {
+                m.doorWait = true;
+                m.doorWaitDoor = waitDoor;
+            }
+        }
         m.yd = bot == lead ? 0.0f : sameMap ? bot->GetDistance(lead) : 1000.0f;
         m.dz = sameMap ? bot->GetPositionZ() - lead->GetPositionZ() : 0.0f;
         // A member this far below the lead bot may have fallen through the floor: read its own walk back (once per 5 s)

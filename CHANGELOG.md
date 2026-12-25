@@ -254,6 +254,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Docs: the Blackrock Depths guide notes that the Emperor fight also kills Princess Moira (#1265)
 ### Dungeons
 
+- Dungeon runs, off by default: with `TortoiseBots.Run.FollowShutDoorWaitSec = N` a bot-led five-man run member (never the lead) whose follow would cross a shut door waits up to N s in front of it; one `door-wait` event says why the wait ended
 - Dungeons: with `TortoiseBots.Run.HoldClearOfIdle` no bot starts a reach or charge up to an enemy on another floor for the first 8 s, and a formation place walk stays put when its place or way wakes a sleeping pack.
 - Dungeon runs, off by default: with `TortoiseBots.Run.OwnStepsShutDoors` a bot's own steps (set behind, side steps, flee, blink back, cloud/hazard exits, reaches, charge, formation, loot, buff) cross no shut door; run orders and returns are free
 - Dungeon runs: a pull row that passes over a living enemy ends `pack skipped, not cleared` with a `pull-skipped` event; the skip counts at the run's end only while that unit reads alive (a replan carries it)

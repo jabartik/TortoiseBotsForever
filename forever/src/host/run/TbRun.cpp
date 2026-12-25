@@ -66,8 +66,10 @@
 #include "host/run/TbRunWipeNotePure.h"
 #include "playerbot/strategy/actions/MoveToTravelTargetAction.h"
 #include "playerbot/SideRoomGlue.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "runtime/DecisionCapture.h"
+#include "runtime/FollowShutDoorWaitPolicy.h"
 #include "runtime/BossPlanQuery.h"
 #include "runtime/SystemRunPolicy.h"
 #include "slice/SliceHybridPolicy.h"
@@ -227,6 +229,22 @@ struct PendingSideRoomNote
 std::vector<PendingSideRoomNote>& PendingSideRoomNotes()
 {
     static std::vector<PendingSideRoomNote> notes;
+    return notes;
+}
+
+// The follow shut-door wait lines (NoteDoorWait): same queue and mutex, drained into the member's run ring as `door-wait`.
+struct PendingDoorWaitNote
+{
+    ObjectGuid member;
+    std::string memberName;
+    std::uint32_t door = 0;
+    std::uint32_t waitedMs = 0;
+    std::string why;
+};
+
+std::vector<PendingDoorWaitNote>& PendingDoorWaitNotes()
+{
+    static std::vector<PendingDoorWaitNote> notes;
     return notes;
 }
 
@@ -2315,6 +2333,17 @@ std::vector<ObjectGuid> HazardKeys(RunRec const& rec)
 // end (the time limit, a dead lead, the plan done, a skip past its last step) lets go of those fights exactly as a stop does.
 uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, bool deferRelease = false)
 {
+    // TortoiseBots.Run.FollowShutDoorWaitSec: a wait still active at the run's end writes its `door-wait` event now,
+    // before the party binding goes back and the record's own end gates the note queues.
+    for (auto const& entry : rec.bound)
+    {
+        if (Player* bot = ObjectAccessor::FindPlayer(entry.first))
+        {
+            for (ai::FollowShutDoorEndedWait const& ended : ai::FollowShutDoorEndRun(bot, nowMs))
+                Note(rec, nowMs, "door-wait", int32(rec.run.step),
+                    TortoiseBots::FollowDoorWait::EventText(bot->GetName(), ended.door, ended.waitedMs, ended.why));
+        }
+    }
     rec.ghostRescuePending.clear(); // Review r4 H2: a pending entrance recovery never outlives the run
     rec.ghostRescueDoor = 0;
     if (!rec.corrupt)
@@ -2866,7 +2895,8 @@ void HoldGatherForReviveTeleport(RunRec& rec, DungeonRun::Facts& facts, uint32 n
     // RollUpParty's own rule for the farthest member: the living members' distances, 1000 yd for one out of the world.
     float farthest = 0.0f;
     for (DungeonRun::MemberFact const& m : facts.members)
-        farthest = std::max(farthest, m.yd);
+        if (!m.doorWait)
+            farthest = std::max(farthest, m.yd);
     facts.maxMemberYd = facts.absentNames.empty() ? farthest : std::max(farthest, 1000.0f);
     if (gather::HoldNoteDue(nowMs, rec.reviveHoldNoteMs))
         Note(rec, nowMs, "gather-wait", rec.run.step < (rec.run.plan ? rec.run.plan->steps.size() : 0) ? int32(rec.run.step) : -1,
@@ -3140,7 +3170,7 @@ void MemberFloorRescueTick(RunRec& rec, Player* lead, DungeonRun::Facts const& f
         off.waitTransport = MemberWaitsForTransport(member);
         off.liftRow = RowUsesLift(*run.plan, run.step, lead, member) || RowUsesLift(*run.plan, run.step + 1, lead, member);
         off.leadAfloat = f.leadInWater || f.leadOnTransport;
-        off.exempt = m.frozen || m.held || m.airborne || m.offPlanMap || m.otherCopy ||
+        off.exempt = m.frozen || m.held || m.airborne || m.offPlanMap || m.otherCopy || m.doorWait ||
             (m.staying && m.stayKnown && std::fabs(m.stayZ - m.z) <= offlevel::kDzYd);
         off.noWayToLead = (m.pathLeadKind == DungeonRun::NavWay::Truncated ||
             m.pathLeadKind == DungeonRun::NavWay::MemberOffMesh) && m.pathLeadAgeMs <= DungeonRun::kFellWayFreshMs;
@@ -4594,6 +4624,31 @@ void DrainSideRoomNotes()
     }
 }
 
+// The world-tick half of NoteDoorWait, the `door-wait` event (one per wait).
+void DrainDoorWaitNotes()
+{
+    std::vector<PendingDoorWaitNote> notes;
+    {
+        std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+        notes.swap(PendingDoorWaitNotes());
+    }
+    if (notes.empty())
+        return;
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    for (PendingDoorWaitNote const& note : notes)
+    {
+        for (auto const& entry : Table())
+        {
+            RunRec* rec = entry.second.get();
+            if (!rec || rec->endedMs || (rec->leader != note.member && !rec->bound.count(note.member)))
+                continue;
+            std::string const text = FollowDoorWait::EventText(note.memberName, note.door, note.waitedMs, note.why);
+            Note(*rec, nowMs, "door-wait", int32(rec->run.step), text);
+            break;
+        }
+    }
+}
+
 // The world-tick half of NoteTargetChange: each queued change goes onto its member's live run ring as a `target-change`
 // event with the picked unit's entry.
 void DrainTargetChangeNotes()
@@ -4688,6 +4743,7 @@ void Update(uint32 diffMs)
         DrainInterruptNotes();
         DrainLedgeHoldNotes();
         DrainSideRoomNotes();
+        DrainDoorWaitNotes();
         DrainDoorVetoNotes();
         DrainCloudStepNotes();
         DrainStandPullHoldNotes();
@@ -6841,6 +6897,16 @@ void NoteSideRoom(Player* member, char const* why)
     std::vector<PendingSideRoomNote>& notes = PendingSideRoomNotes();
     if (notes.size() < 512) // a stalled world tick: a diagnostic lost, nothing else
         notes.push_back(PendingSideRoomNote{member->GetGUID(), why});
+}
+
+void NoteDoorWait(Player* member, std::uint32_t door, std::uint32_t waitedMs, char const* why)
+{
+    if (!member || !door || !why)
+        return;
+    std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+    std::vector<PendingDoorWaitNote>& notes = PendingDoorWaitNotes();
+    if (notes.size() < 512) // a stalled world tick: a diagnostic lost, nothing else
+        notes.push_back(PendingDoorWaitNote{member->GetGUID(), member->GetName(), door, waitedMs, why});
 }
 
 bool TargetEventsWanted()

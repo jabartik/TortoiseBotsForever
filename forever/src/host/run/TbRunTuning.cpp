@@ -123,6 +123,7 @@ bool restChaseClear = false;    // TortoiseBots.Run.RestChaseClear; world thread
 bool sideRoomGates = false;     // TortoiseBots.Run.SideRoomGates; world thread writes at config load, checked before any side-room read
 bool rangedWalkForSight = false;      // TortoiseBots.Run.RangedWalkForSight; written at config load
 bool tankHoldsKillFirstBoss = false;  // TortoiseBots.Run.TankHoldsKillFirstBoss; written at config load
+int followShutDoorWaitSec = 0;     // TortoiseBots.Run.FollowShutDoorWaitSec; written at config load (0 = off)
 
 } // namespace
 
@@ -170,6 +171,11 @@ bool TankHoldsKillFirstBossOn()
     return tankHoldsKillFirstBoss;
 }
 
+int FollowShutDoorWaitSec()
+{
+    return followShutDoorWaitSec;
+}
+
 void LoadConfig()
 {
     corruptAbort = sConfigMgr->GetBoolDefault("TortoiseBots.Run.CorruptAbort", true);
@@ -184,6 +190,8 @@ void LoadConfig()
     RunTuning const defaults{};
     RunTuning tuning = defaults;
     std::string clamped;
+    followShutDoorWaitSec = Bounded<std::int32_t>("TortoiseBots.Run.FollowShutDoorWaitSec",
+        sConfigMgr->GetIntDefault("TortoiseBots.Run.FollowShutDoorWaitSec", 0), 0, 600, clamped);
 
     tuning.restCapMs = SecondsOf("TortoiseBots.Run.RestCapSec", defaults.restCapMs, 10, 600, clamped);
     tuning.selfAdjustMode = std::uint32_t(Bounded<std::int32_t>("TortoiseBots.Run.SelfAdjust",

@@ -56,6 +56,7 @@
 //     once it has arrived. Never during an event.
 
 #include "RunDoorWatchPolicy.h"
+#include "FollowShutDoorWaitPolicy.h"
 #include "../ai/playerbot/CombatSpreadPolicy.h"
 #include "../ai/playerbot/DungeonPlanPolicy.h"
 #include "../ai/playerbot/GuardGracePolicy.h"
@@ -2287,6 +2288,11 @@ struct MemberFact
     // In Spirit of Redemption: the killing blow has fallen, the body still stands. The spirit's end writes no death event and the release
     // that follows revives the priest at the entrance in the same second, so this is the run's one sight of that death.
     bool spirit = false;
+    // TortoiseBots.Run.FollowShutDoorWaitSec: this member's follow waits in front of a shut DOOR (never the lead bot).
+    // The host reads it from the bot's follow-shut-door glue; other run rules leave it out of their gather, strand and
+    // too-far clocks and rescue teleports while it waits.
+    bool doorWait = false;
+    std::uint32_t doorWaitDoor = 0;
     bool staying = false;   // the bot holds non-combat "stay" without "follow" (confirmed parked before a body-pull walk)
     // Round 5: where that stay point is (the bot's own "stay" position on its map; stayKnown false: none read, or on another map).
     // A stay is a proof of the fight point only at a point the fight-point arrival rule accepts (StandFightBackStayAtFightPoint).
@@ -4264,6 +4270,8 @@ struct Run
     // Shut doors a bots-only run walked through (no opener, three failed orders, a pack read that could not be had):
     // one door-walked-through event each (a HELP in a proof run), shown in the status and the done note.
     std::uint32_t doorWalkedThrough = 0;
+    // TortoiseBots.Run.FollowShutDoorWaitSec: the status line's `N waits at the shut gate <entry>` text (empty: none).
+    std::string doorWaitStatus;
     // Where each door object was last read, so the same leg's later crossing of it reads its state again even after
     // the door was passed (a shut door is opened again by the same rule).
     struct DoorSpot
@@ -10165,7 +10173,7 @@ inline const MemberFact* NotWithLead(const Facts& f)
         return nullptr;
     const MemberFact* pick = nullptr;
     for (const MemberFact& m : f.members)
-        if (!m.name.empty() && !m.frozen && !m.withLead && (!pick || m.yd > pick->yd))
+        if (!m.name.empty() && !m.frozen && !m.withLead && !m.doorWait && (!pick || m.yd > pick->yd))
             pick = &m;
     return pick;
 }
@@ -10597,7 +10605,7 @@ inline bool SummonStraggler(Run& r, const Facts& f, std::string& order, bool sti
     bool pickStill = false;
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty() || m.frozen || r.summoned.count(m.name) || r.summonWalks.count(m.name) ||
+        if (m.name.empty() || m.doorWait || m.frozen || r.summoned.count(m.name) || r.summonWalks.count(m.name) ||
             MemberQualifiesForRouteReturn(r, f, m))
             continue;
         // A bot in a fight, or with something on it, is never summoned, far or
@@ -10656,7 +10664,7 @@ inline bool HeldStragglerWait(Run& r, const Facts& f)
     std::string held;
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty() || m.yd <= kGatherYd)
+        if (m.name.empty() || m.doorWait || m.yd <= kGatherYd)
             continue;
         if (!r.combatDrop.count(m.name))
             return false;
@@ -10922,7 +10930,7 @@ inline std::string StragglersInFight(const Facts& f)
     std::string held;
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty() || !OutOfGather(m) || !(m.inCombat || m.attackers > 0))
+        if (m.name.empty() || m.doorWait || !OutOfGather(m) || !(m.inCombat || m.attackers > 0))
             continue;
         held += (held.empty() ? "" : ", ") + m.name + " (" + Num(m.yd) + " yd)";
     }
@@ -10977,7 +10985,7 @@ inline void UpdateStraggle(Run& r, const Facts& f, std::uint32_t dt)
     }
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty() || m.name == f.carrier || m.frozen || !OutOfGather(m) || OnCcWait(r, m.name) ||
+        if (m.name.empty() || m.doorWait || m.name == f.carrier || m.frozen || !OutOfGather(m) || OnCcWait(r, m.name) ||
             MemberQualifiesForRouteReturn(r, f, m))
             continue;
         Run::Straggle s;
@@ -11012,7 +11020,7 @@ inline bool StragglerLadderTick(Run& r, const Facts& f, std::string& order)
     for (const MemberFact& m : f.members)
     {
         auto const it = r.straggle.find(m.name);
-        if (it == r.straggle.end() || m.inCombat || m.attackers || m.frozen || !OutOfGather(m) ||
+        if (it == r.straggle.end() || m.doorWait || m.inCombat || m.attackers || m.frozen || !OutOfGather(m) ||
             MemberQualifiesForRouteReturn(r, f, m) || r.summonWalks.count(m.name) ||
             (r.farBringDue.count(m.name) && !UnreachableBringHeld(r, f, m.name)))
             continue; // a member the far bring teleports (#968) gets no walk over its bring; a held bring teleports nobody (#1031)
@@ -11112,7 +11120,7 @@ inline const MemberFact* MemberNamed(const Facts& f, const std::string& name); /
 // Far enough for the teleport return, and on the lead bot's map in its copy (the other cases have their own).
 inline bool FetchFar(const Run& r, const Facts& f, const MemberFact& m)
 {
-    return r.fetchOn && m.yd > f.teleportReturnYd && !m.offPlanMap && !m.otherCopy;
+    return r.fetchOn && m.yd > f.teleportReturnYd && !m.offPlanMap && !m.otherCopy && !m.doorWait;
 }
 
 // The run is bringing `name` back: it stands still until it arrives (Run::returnHold).
@@ -11423,7 +11431,7 @@ inline bool StragglerLadderPending(Run& r, const Facts& f)
     for (const MemberFact& m : f.members)
     {
         auto const it = r.straggle.find(m.name);
-        if (it == r.straggle.end() || m.inCombat || m.attackers || m.frozen || !OutOfGather(m) ||
+        if (it == r.straggle.end() || m.doorWait || m.inCombat || m.attackers || m.frozen || !OutOfGather(m) ||
             MemberQualifiesForRouteReturn(r, f, m) ||
             (r.farBringDue.count(m.name) && !UnreachableBringHeld(r, f, m.name)))
             continue;
@@ -11508,7 +11516,7 @@ inline FarBotRead ReadFarBot(const Facts& f)
     std::size_t nearCount = 0;
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty())
+        if (m.name.empty() || m.doorWait)
             continue;
         if (!farthest || m.yd > farthest->yd)
             farthest = &m;
@@ -11698,7 +11706,8 @@ inline void GatherCeiling(Run& r, const Facts& f, std::string& order, const std:
     }
     const MemberFact* farthest = nullptr;
     for (const MemberFact& m : f.members)
-        if (!m.name.empty() && !m.frozen && m.yd > kGatherYd && (!farthest || m.yd > farthest->yd))
+        if (!m.name.empty() && !m.doorWait && !m.frozen && m.yd > kGatherYd &&
+            (!farthest || m.yd > farthest->yd))
             farthest = &m;
     if (direct && !farthest)
         farthest = NotWithLead(f);
@@ -11794,7 +11803,7 @@ inline void GatherCeiling(Run& r, const Facts& f, std::string& order, const std:
     }
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty() || m.frozen)
+        if (m.name.empty() || m.doorWait || m.frozen)
             continue;
         bool const routeWalk = r.routeReturn.count(m.name) || r.summonRouteDue.count(m.name) ||
             r.routeReturnResumeFromSummon.count(m.name);
@@ -11866,8 +11875,8 @@ inline bool SummonStuckInRegroup(Run& r, const Facts& f, std::string& order)
     const MemberFact* pick = nullptr;
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty() || m.name == f.carrier || m.frozen || r.summoned.count(m.name) || m.inCombat || m.attackers ||
-            r.summonWalks.count(m.name) || MemberQualifiesForRouteReturn(r, f, m))
+        if (m.name.empty() || m.doorWait || m.name == f.carrier || m.frozen || r.summoned.count(m.name) || m.inCombat ||
+            m.attackers || r.summonWalks.count(m.name) || MemberQualifiesForRouteReturn(r, f, m))
             continue;
         if (m.yd <= kSummonYd && std::fabs(m.dz) <= kStragglerDzYd)
             continue;
@@ -11902,7 +11911,7 @@ TB_RUN_FN std::string WaitNote(const Run& r, const Facts& f)
     for (const std::string& name : f.deadNames)
         add(name, "dead");
     for (const MemberFact& m : f.members)
-        if (!m.name.empty() && (m.yd > kGatherYd || std::fabs(m.dz) > kStragglerDzYd) &&
+        if (!m.name.empty() && !m.doorWait && (m.yd > kGatherYd || std::fabs(m.dz) > kStragglerDzYd) &&
             (r.waitFor.count(m.name) || r.regroup))
             add(m.name, m.offPlanMap ? "outside the instance" : m.otherCopy ? "in another copy of the instance" : "running back");
     if (out.empty() && f.dead)
@@ -34113,7 +34122,7 @@ inline bool PartyFightsAtLead(const Run& r, const Facts& f)
         return true;
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty() || m.name == f.carrier || (!m.inCombat && m.attackers == 0))
+        if (m.name.empty() || m.doorWait || m.name == f.carrier || (!m.inCombat && m.attackers == 0))
             continue;
         if ((std::fabs(m.dz) <= kStragglerDzYd && m.yd <= kGatherYd) || r.strandArrived.count(m.name))
             return true;
@@ -34291,7 +34300,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
             const MemberFact* watcher = nullptr;
             for (const MemberFact& m : f.members)
             {
-                if (m.name.empty() || m.name == f.carrier || (!m.inCombat && m.attackers == 0))
+                if (m.name.empty() || m.doorWait || m.name == f.carrier || (!m.inCombat && m.attackers == 0))
                     continue;
                 if (!((std::fabs(m.dz) <= kStragglerDzYd && m.yd <= kGatherYd) || r.strandArrived.count(m.name)))
                     continue;
@@ -34327,7 +34336,7 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         std::vector<std::string> stalledSwimmers;
         for (const MemberFact& m : f.members)
         {
-            if (m.name.empty() || m.name == f.carrier || m.frozen || r.strandArrived.count(m.name))
+            if (m.name.empty() || m.doorWait || m.name == f.carrier || m.frozen || r.strandArrived.count(m.name))
                 continue;
             bool const close = std::fabs(m.dz) <= kStragglerDzYd && m.yd <= kGatherYd;
             auto const sent = r.strandSummoned.find(m.name);
@@ -34592,8 +34601,8 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
     {
         std::string swimmers;
         for (const MemberFact& m : f.members)
-            if (!m.name.empty() && m.name != f.carrier && !m.offPlanMap && !m.otherCopy && OutOfGather(m) &&
-                MemberInWater(f, m))
+            if (!m.name.empty() && !m.doorWait && m.name != f.carrier && !m.offPlanMap && !m.otherCopy &&
+                OutOfGather(m) && MemberInWater(f, m))
                 swimmers += (swimmers.empty() ? "" : ", ") + m.name;
         if (!swimmers.empty())
         {
@@ -52342,8 +52351,8 @@ inline bool SummonToOtherPartLead(Run& r, const Facts& f, std::string& order)
     const MemberFact* pick = nullptr;
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty() || m.name == f.carrier || m.frozen || m.offPlanMap || m.inCombat || m.attackers ||
-            m.yd <= kGatherYd || r.summoned.count(m.name))
+        if (m.name.empty() || m.doorWait || m.name == f.carrier || m.frozen || m.offPlanMap || m.inCombat ||
+            m.attackers || m.yd <= kGatherYd || r.summoned.count(m.name))
             continue;
         if (!pick || m.yd > pick->yd)
             pick = &m;
@@ -53678,7 +53687,7 @@ inline bool LiquidExitExhausted(const Run& r, const Facts& f)
 // budgets end ownership here; the caller's own deadline (kStrandSummonWaitMs) still bounds the overall wait.
 inline bool FarBringRetryOwned(const Run& r, const Facts& f, const MemberFact& m)
 {
-    if (r.state != State::Running || !r.plan || !r.farBringDue.count(m.name))
+    if (r.state != State::Running || !r.plan || !r.farBringDue.count(m.name) || m.doorWait)
         return false;
     if (!f.reviveRouteReturn && !r.farBringSwim.count(m.name))
         return false;
@@ -53723,7 +53732,8 @@ inline bool FarBringMemberPending(const Run& r, const Facts& f, const std::strin
             return false;
     }
     const MemberFact* m = MemberNamed(f, name);
-    if (!m || m->offPlanMap || m->otherCopy || m->frozen || m->held || m->inCombat || m->attackers > 0)
+    if (!m || m->doorWait || m->offPlanMap || m->otherCopy || m->frozen || m->held || m->inCombat ||
+        m->attackers > 0)
         return false;
     if (m->yd <= kGatherYd && std::fabs(m->dz) <= kStragglerDzYd)
         return false; // landed within the stand tolerance of the lead bot: arrived
@@ -53822,7 +53832,7 @@ inline bool FarBringTick(Run& r, const Facts& f, std::uint32_t dt, std::string& 
     for (auto it = r.farBringDue.begin(); it != r.farBringDue.end();)
     {
         const MemberFact* m = MemberNamed(f, *it);
-        bool const back = m && m->yd <= kGatherYd && std::fabs(m->dz) <= kStragglerDzYd;
+        bool const back = m && !m->doorWait && m->yd <= kGatherYd && std::fabs(m->dz) <= kStragglerDzYd;
         bool const fellGone =
             r.farBringFell.count(*it) && (m ? FellRecovered(*m) : !MemberInRoster(f, *it));
         bool const swimDry =
@@ -53871,8 +53881,9 @@ inline bool FarBringTick(Run& r, const Facts& f, std::uint32_t dt, std::string& 
         if (!r.farBringFell.count(name))
             continue;
         const MemberFact* m = MemberNamed(f, name);
-        bool const watching = dispatchOpen && m && !r.reviveBring.count(name) && !r.routeReturn.count(name) &&
-            !r.routeReturnResumeFromSummon.count(name) && !UnreachableBringHeld(r, f, name) && FellDeepBelow(*m);
+        bool const watching = dispatchOpen && m && !m->doorWait && !r.reviveBring.count(name) &&
+            !r.routeReturn.count(name) && !r.routeReturnResumeFromSummon.count(name) &&
+            !UnreachableBringHeld(r, f, name) && FellDeepBelow(*m);
         std::uint32_t& watched = r.farBringDeepMs[name];
         watched = watching ? watched + dt : 0;
     }
@@ -53885,7 +53896,7 @@ inline bool FarBringTick(Run& r, const Facts& f, std::uint32_t dt, std::string& 
         {
             for (const MemberFact& m : f.members)
             {
-                if (m.name.empty() || !r.farBringDue.count(m.name) || r.reviveBring.count(m.name) ||
+                if (m.name.empty() || m.doorWait || !r.farBringDue.count(m.name) || r.reviveBring.count(m.name) ||
                     r.routeReturn.count(m.name) || r.routeReturnResumeFromSummon.count(m.name) ||
                     UnreachableBringHeld(r, f, m.name))
                     continue;
@@ -53909,6 +53920,14 @@ inline bool FarBringTick(Run& r, const Facts& f, std::uint32_t dt, std::string& 
         if (m.name.empty() || !r.farBringDue.count(m.name) || r.reviveBring.count(m.name) ||
             r.routeReturn.count(m.name) || r.routeReturnResumeFromSummon.count(m.name) || UnreachableBringHeld(r, f, m.name))
             continue;
+        if (m.doorWait)
+        {
+            // TortoiseBots.Run.FollowShutDoorWaitSec: a waiting member's far-bring clocks do not run and no rescue
+            // teleport fetches him during the wait; the queued bring is judged again once the wait ends.
+            r.farBringUnreadMs.erase(m.name);
+            r.farBringDeepMs.erase(m.name);
+            continue;
+        }
         // A fight, a freeze, a hold, another map or copy holds the rest, and holds the unread window with it: it restarts
         // when the member is back in reach, never firing on a window spent there.
         if (m.offPlanMap || m.otherCopy || m.frozen || m.held || m.inCombat || m.attackers > 0)
@@ -54005,7 +54024,7 @@ inline bool StuckGatherBring(Run& r, const Facts& f, std::string& order)
     std::size_t out = 0, with = 0; // the lead bot's own fact is one of those with it
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty())
+        if (m.name.empty() || m.doorWait)
             continue;
         if (m.offPlanMap || m.otherCopy || OutOfGather(m))
         {
@@ -57655,12 +57674,32 @@ inline Facts HoldView(const Run& r, const Facts& f)
     g.maxMemberYd = 0.0f;
     for (const MemberFact& m : f.members)
     {
+        if (m.doorWait && m.name != r.summonWait)
+            continue;
         if (m.name != r.summonWait && std::find(r.hold.begin(), r.hold.end(), m.name) != r.hold.end())
             continue;
         g.members.push_back(m);
         g.maxMemberYd = std::max(g.maxMemberYd, m.yd);
     }
     return g;
+}
+
+// TortoiseBots.Run.FollowShutDoorWaitSec: the status line's waiting phrase, grouped by door entry:
+// "N waits at the shut gate <entry>", joined with "; ".
+inline std::string DoorWaitStatusText(const Facts& f)
+{
+    std::map<std::uint32_t, std::uint32_t> counts;
+    for (const MemberFact& m : f.members)
+        if (m.doorWait && !m.name.empty() && m.doorWaitDoor)
+            ++counts[m.doorWaitDoor];
+    std::string out;
+    for (auto const& entry : counts)
+    {
+        if (!out.empty())
+            out += "; ";
+        out += TortoiseBots::FollowDoorWait::StatusText(entry.second, entry.first);
+    }
+    return out;
 }
 
 // The party's dead: the bots and the real players (2026-10-23). A wipe is every member dead, the players too.
@@ -57698,14 +57737,28 @@ inline bool PartyGathered(const Facts& f)
         for (const MemberFact& m : f.members)
         {
             ++alive;
-            if (m.yd <= RaidLayout::kRaidGatherYd)
+            if (m.doorWait || m.yd <= RaidLayout::kRaidGatherYd)
                 ++within;
             else if (m.core)
                 ++coreAway;
         }
         return RaidLayout::RaidGathered(alive, within, coreAway);
     }
-    return f.maxMemberYd <= kGatherYd;
+    if (f.maxMemberYd <= kGatherYd)
+        return true;
+    bool doorWait = false;
+    for (const MemberFact& m : f.members)
+        if (m.doorWait)
+        {
+            doorWait = true;
+            break;
+        }
+    if (!doorWait || !f.absentNames.empty())
+        return false;
+    for (const MemberFact& m : f.members)
+        if (!m.doorWait && !m.name.empty() && m.yd > kGatherYd)
+            return false;
+    return true;
 }
 
 inline bool PartyAllDead(const Facts& f)
@@ -57802,7 +57855,7 @@ inline void NearWipeSurvivorBring(Run& r, const Facts& f)
     bool const rosterSafe = WipeStuckBringRosterSafe(r, f);
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty() || m.name == f.carrier || !OutOfGather(m) || m.offPlanMap || m.otherCopy ||
+        if (m.name.empty() || m.doorWait || m.name == f.carrier || !OutOfGather(m) || m.offPlanMap || m.otherCopy ||
             r.reviveBring.count(m.name) || r.routeReturn.count(m.name))
             continue;
         bool const stuckWaitFor = rosterSafe && WipeStuckWaitForMember(r, f, m);
@@ -59030,6 +59083,9 @@ inline std::string HopStayFollow(Run& r, std::string out)
 TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs, const RestLines& lines = Tuning().restLines)
 {
     ++r.tickNo; // issue #1265: one per Tick call, whatever its length (the landing hold's continuity)
+    // TortoiseBots.Run.FollowShutDoorWaitSec: the status line names the waiting members by gate entry; the lost-member
+    // rules read MemberFact::doorWait to leave them out of their gather, strand and far-bring clocks and rescue teleports.
+    r.doorWaitStatus = DoorWaitStatusText(raw);
     if (r.state != State::Done)
         PassedLeftAliveTick(r, raw);
     // TortoiseBots.Run.NoPathStepBack: the spots the lead bot really stood on, the first choice of its step.
@@ -64694,6 +64750,7 @@ TB_RUN_FN StatusFields StatusParts(const Run& r)
             c = ' ';
     f.left = r.deferGivenUp.size() + r.deferredPulls.size() + (DeferRetryOn(r) ? 1 : 0);
     f.doorWalkedThrough = r.doorWalkedThrough;
+    f.doorWait = r.doorWaitStatus;
     f.speed = TrailLabel(r);
     f.waived = WaivedBossList(r);
     f.skips = SkipCount(r);
@@ -64707,6 +64764,7 @@ TB_RUN_FN std::string StatusLine(const Run& r)
         "|" + f.phase + "|" + (f.note.empty() ? "-" : f.note) +
         (f.left ? "|left " + std::to_string(f.left) : std::string()) +
         (f.doorWalkedThrough ? "|door-walked-through " + std::to_string(f.doorWalkedThrough) : std::string()) +
+        (f.doorWait.empty() ? std::string() : "|" + f.doorWait) +
         (f.speed.empty() ? std::string() : "|" + f.speed) +
         (f.waived.empty() ? std::string() : "|waived " + f.waived) +
         (f.skips.empty() ? std::string() : "|" + f.skips);

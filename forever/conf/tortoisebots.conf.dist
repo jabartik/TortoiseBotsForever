@@ -1671,6 +1671,20 @@ TortoiseBots.Run.NoPathStepBack = 0
 TortoiseBots.Run.FleeFinishJoinerPct = 0
 
 #
+#    TortoiseBots.Run.FollowShutDoorWaitSec
+#        Description: In a bot-led five-man dungeon run (never a raid), a member (never the lead bot) whose follow would
+#                     cross a shut DOOR waits in front of it up to this many seconds for that member and that door; a
+#                     door that never opens costs one wait and is then free for him until it is seen open again. The
+#                     route before a follow starts and the next 8 yd of a running follow walk are tested; the run does
+#                     not count him lost while he waits, nor send a rescue teleport, and one `door-wait` run event
+#                     says why the wait ended. 0 keeps the base. Range 0-600. Not yet proven live.
+#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.FollowShutDoorWaitSec = 0
+
+#
 #    TortoiseBots.Run.RescueArrivalCancel
 #        Description: A pending rescue of a move step's point is dropped unspent when the lead bot already stands within
 #                     the arrival radius of that point (in water: at the walk's swim-adjusted height). Off keeps the

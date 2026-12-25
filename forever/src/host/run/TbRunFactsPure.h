@@ -580,7 +580,8 @@ inline void RollUpParty(Facts& f, std::vector<PartyEntry> const& party)
             f.anyInCombat = true;
         if (e.isLead)
             f.leadInCombat = e.inCombat;
-        f.maxMemberYd = std::max(f.maxMemberYd, e.fact.yd);
+        if (!e.fact.doorWait) // TortoiseBots.Run.FollowShutDoorWaitSec: a waiting member is not a straggler
+            f.maxMemberYd = std::max(f.maxMemberYd, e.fact.yd);
         f.members.push_back(e.fact);
         if (e.eating)
             ++f.eating;

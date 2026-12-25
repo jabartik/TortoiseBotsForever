@@ -18,6 +18,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/DungeonFollowStallPolicy.h"
 #include "playerbot/policy/travel/MountFollowPolicy.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "ObjectAccessor.h"
 #include "Map.h"
 #include "Phasing/PhasingHandler.h"
@@ -67,6 +68,22 @@ bool FollowAction::Execute(Event& event)
     bool moved = false;
     Unit* followTarget = AI_VALUE(Unit*, "follow target");
     Formation* formation = AI_VALUE(Formation*, "formation");
+    if (followTarget && followTarget != bot && followTarget->IsInWorld() && followTarget->GetMapId() == bot->GetMapId())
+    {
+        float destX = followTarget->GetPositionX(), destY = followTarget->GetPositionY(), destZ = followTarget->GetPositionZ();
+        if (formation)
+        {
+            WorldPosition const loc = formation->GetLocation();
+            if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
+            {
+                destX = loc.x;
+                destY = loc.y;
+                destZ = loc.z;
+            }
+        }
+        if (ai::FollowShutDoorWaitBeforeFollow(ai, bot, destX, destY, destZ))
+            return true;
+    }
     // Follow-first: a catch-up follow breaks downtime at once (drink/food
     // auras drop on standing, casts stop below). Follow() stands the bot up
     // and interrupts itself, but only after the rescue/safety branches; do
@@ -86,7 +103,8 @@ bool FollowAction::Execute(Event& event)
         if (leashVerdict.move == StandLeashMove::ToEdge)
         {
             LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
-            return MoveTo(bot->GetMapId(), leashVerdict.x, leashVerdict.y, leashVerdict.z);
+            return MoveTo(bot->GetMapId(), leashVerdict.x, leashVerdict.y, leashVerdict.z, false, false, false, false,
+                "move_follow");
         }
     }
 
