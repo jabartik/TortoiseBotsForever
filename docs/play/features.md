@@ -47,6 +47,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | You set how the bots play a boss: kill order, area spells, fear, other crowd control, the tank's position (the addon's Boss plans view, or `.bot tactics`) | Yes | `TortoiseBots.Player.BossPlans = 1` | [Boss plans](boss-tactics.md#boss-plans) |
 | `.bot follow`, `stay`, `attack`, `flee` give a bot one order | Always | — | [Whisper commands](commands/whispers.md) |
 | A quest you share with your party is taken by your own bots; a hired companion turns it down, so the next share reaches it | Always | — | — |
+| An own bot low on arrows, bullets or a thrown weapon says `I am low on arrows` in party chat once per 10 minutes; it never gets free ammunition | Always | — | [Party ammo](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunammorefill) |
 | `.bot maintenance <bot>` refills the kit and repairs | No | `AiPlayerbot.OwnedBotMaintenanceEnabled = 0` | [Maintenance](commands/roster-and-hiring.md#maintenance) |
 | `.bot autogear <bot>` dresses an owned bot in fitting gear | No | `AiPlayerbot.OwnedBotAutogearEnabled = 0` | [Autogear](commands/roster-and-hiring.md#gearing) |
 | `.autogear` for your own player character | GM only | `AiPlayerbot.PlayerAutogearForAll = 0` | [Autogear](commands/roster-and-hiring.md#autogear) |
@@ -75,6 +76,7 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 | Dismissing a companion deletes its character | Always | — | [Roster](commands/roster-and-hiring.md#hiring-a-companion) |
 | Companions of one class and spec get different but equally strong gear; `.bot regear` re-rolls it | No | `AiPlayerbot.VariedCompanionGear = 0` | [Gearing](commands/roster-and-hiring.md#gearing) |
 | A companion arrives with its class reagents, one potion stack, food, drink, bandages and (rogues and warriors) a thrown weapon; the kit is topped up hourly | Yes | — | [Hiring settings](../server/settings/hiring.md) |
+| A hired companion or pool bot in your party keeps the best arrows, bullets or thrown weapon for its level out of combat; the free stacks cannot be sold (also by order), traded or mailed and are taken back after the fight when the hire or the party ends (a player briefly loading or gone still counts for 120 s) | Yes | `AiPlayerbot.DungeonRunAmmoRefill = 1` | [Party ammo](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunammorefill) |
 | Gear-tier contracts; `HireGearAllQuestsAvailable` offers every tier contract at once | Yes | `AiPlayerbot.HireGearTiersEnabled = 1`, `AiPlayerbot.HireGearAllQuestsAvailable = 0` | [Hiring settings](../server/settings/hiring.md) |
 | Hired companions receive level-fitting bags once on hire into empty bag slots | Yes | `AiPlayerbot.HireBagsByLevel = 1` | [Hiring settings](../server/settings/hiring.md) |
 
@@ -94,6 +96,8 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 | Bots follow you onto a boat, zeppelin, tram or city lift, ride with you, and step off with you once you land | Always | — | [Movement](../developers/bot-mechanics.md#3-movement) |
 
 These are the party orders both the `.tb order` command and the addon's `action` verb accept. Chat users get the four movement/combat orders (`.bot follow`, `stay`, `attack`, `flee`), and a player may also use `.tb order` for the bots of their own party or the bots they master or command; GameMaster-only `.tb` words answer a clear GM-only line.
+
+Bots do not start a fight with a neutral or friendly quest giver on their own; they fight back when he attacks the group, and they attack when you attack him or order it. They may still wait behind when the core keeps them in combat with one. A target the dungeon run names, PvP and training dummies are unaffected.
 
 ## Combat & Classes
 
@@ -117,6 +121,7 @@ These are the party orders both the `.tb order` command and the addon's `action`
 | Bots fight, interrupt, crowd-control and loot in an instance | Always | — | [Dungeons & raids](dungeons-and-raids.md) |
 | Party bots roll on group loot | Always | — | [Loot rules](dungeons-and-raids.md#loot) |
 | A commanded bot's body in a dungeon releases and returns after the backstop | Yes | `TortoiseBots.Slice.DeadBackstopSeconds = 180` | [Wipes](dungeons-and-raids.md#dead-bots) |
+| In a party led by you, a healer walks to dead members and after a wipe the bots come back together | Always | — | [Dead bots](dungeons-and-raids.md#dead-bots) |
 | A bot far behind holds before a skipped pack | No | `AiPlayerbot.DungeonFollowHoldBeforePacks = 0` | [Following](dungeons-and-raids.md#following-and-catching-up) |
 | Run leader walks a stored dungeon plan (a server-admin command) | Yes | `AiPlayerbot.DungeonSelfClear = 1` | [Run leader](dungeon-run-leader.md) |
 | Raid consumables: raid bots keep up their role's flask and elixirs, a food buff and a weapon stone or oil from their bags, or as a free cast; a levelling bot eats Well Fed food in the open world too | No | `TortoiseBots.RaidConsumables = 0` | [Configuration](../server/configuration.md) |

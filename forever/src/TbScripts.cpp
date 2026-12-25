@@ -4,6 +4,7 @@
 #include "TbBotMgr.h"
 #include "TbDashboard.h"
 #include "TbVersion.h"
+#include "host/TbCharRows.h"
 #include "host/TbCoreRulesPure.h"
 #include "host/TbDashboardLauncher.h"
 #include "dash/TbDashRuns.h"
@@ -133,6 +134,7 @@
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "World.h"
 #include "QuestDef.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
@@ -628,6 +630,8 @@ public:
         TortoiseBots::perfguard::PassScope perfPass;
         BotMgr::Instance().Update(diff);
 #ifdef TORTOISEBOTS_SLICE1
+        // A lone-fight summon minute ends when its bot leaves combat (host/player/TbPlayerCmd.cpp).
+        TortoiseBots::player::UpdateSummonAsks();
         // The hire ledger's grace, battleground boundary and one-per-tick deletion drain (host/hire/TbHireLifecycle.cpp).
         TortoiseBots::perfguard::Work("pass", "hire", "");
         TortoiseBots::HireLifecycle::Instance().Update(diff);
@@ -911,12 +915,24 @@ public:
     }
 #endif
 
-    // Any deletion path (a hire, a pool reset, a GM delete): the guid is recycled, so the new character must never
-    // inherit the old one's remembered gear mode.
+    // A player's new character has a number that may have been used before. The module's own creations (a bot session) clear
+    // theirs in the creation's transaction, and may have written fresh rows by the time this runs.
+    void OnCreate(Player* player) override
+    {
+        if (player && player->GetSession() && !player->GetSession()->IsBot())
+            TortoiseBots::charrows::Purge(player->GetGUID().GetCounter());
+    }
+
+    // The core calls this for a character deleted at the character screen (the module's own deletions clear their rows
+    // themselves): the number is handed out again, so the next character must find nothing of this one. With
+    // CharDelete.Method = 1 the character can be restored and keeps its saved rows.
     void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
     {
-        if (!guid.IsEmpty() && guid.IsPlayer())
-            TortoiseBots::gear::ForgetGearMode(uint32(guid.GetCounter()));
+        if (guid.IsEmpty() || !guid.IsPlayer())
+            return;
+        TortoiseBots::gear::ForgetGearMode(uint32(guid.GetCounter()));
+        if (sWorld->getIntConfig(CONFIG_CHARDELETE_METHOD) == CHAR_DELETE_REMOVE)
+            TortoiseBots::charrows::Purge(guid.GetCounter());
     }
 
     void OnCreatureKill(Player* killer, Creature* killed) override
@@ -1039,6 +1055,9 @@ public:
             // P11 (G8): a bot has no client to choose its ammo, so the core's pick prefers a stack that is drawn with a model (Player.h:1531).
             player->SetPreferDrawableAmmo(true);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // What a run gave this character's earlier Player object is gone with it (memory only): forget the old
+            // records before any login give registers new ones.
+            TortoiseBots::run::ForgetGivenItems(player->GetGUID());
             TortoiseBots::p11::EnsureHunterStarterAmmo(player);
             if (!TortoiseBots::p11::EnsureHunterStarterWeapon(player) && player->GetClass() == CLASS_HUNTER)
                 TC_LOG_INFO("tortoisebots", "TortoiseBots: hunter {} (level {}) has no ranged weapon; Auto Shot stays off until it gets a bow, gun or crossbow",
@@ -1056,8 +1075,6 @@ public:
             // #20: a resist set left on by a crash or a logout that could not put every piece back goes back first.
             TortoiseBots::resistgear::RecoverLogin(player);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-            // What a run gave this character's earlier Player object is gone with it (memory only).
-            TortoiseBots::run::ForgetGivenItems(player->GetGUID());
             // #815: a bot that logged out of a bot-led run's party goes back into it (once, at this login).
             TortoiseBots::run::RestoreRelogOnLogin(player);
 #endif

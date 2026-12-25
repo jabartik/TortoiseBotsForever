@@ -8,6 +8,7 @@
 #include "host/TbTickBudgetPure.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbAutoFood.h"
+#include "host/TbPartyAmmo.h"
 #include "host/TbFieldKit.h"
 #include "host/TbPoolBags.h"
 #include "host/TbHostGroupQuestPure.h"
@@ -70,6 +71,7 @@
 #include "host/TbEngineMapPure.h"
 #include "host/run/TbRunFollowPure.h"
 #include "host/TbLuaBotsPure.h"   // TBF-B1 finding 1: KeepInSnapshot, the provider's retention rule, also read here (game-free)
+#include "host/TbCharRows.h"      // the rows a reused guid must not inherit
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "runtime/HireLifecycle.h" // #1314: OnCharacterGuidAllocated (a reused guid)
 #include "host/TbH3.h"            // h3::LastOrder: a bot told to stay does not follow through a portal
@@ -922,10 +924,30 @@ void BotMgr::DropBrain(Bot& bot)
     bot.brain.reset();
 }
 
+void BotMgr::NotePlayerOrder(Player* bot, std::string const& verb)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (PlayerbotAI* const ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
+        ai->NotePlayerOrder(verb);
+#else
+    (void)bot;
+    (void)verb;
+#endif
+}
+
 void BotMgr::NoteMovementOrder(Player* bot, std::string const& verb)
 {
     if (auto itr = bot ? _bots.find(bot->GetGUID()) : _bots.end(); itr != _bots.end())
         itr->second.move.Given(verb, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (PlayerbotAI* const ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
+    {
+        ai->NotePartyReturnOrder();
+        ai->ForgetPartyRaiseBlocks(); // a player's order: a way judged blocked is judged anew
+        if (verb == "follow" || verb == "come" || verb == "summon" || verb == "landed")
+            ai->EndPartyRaiseFollowHold();
+    }
+#endif
 }
 
 // A new engine starts on the player's word, over what its saved settings say. In a bot-led run the run leads: a hold from before it waits.
@@ -1263,6 +1285,11 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     if (newGuid <= std::numeric_limits<uint32_t>::max())
         HireLifecycle::Instance().OnCharacterGuidAllocated(static_cast<uint32_t>(newGuid));
 #endif
+    // A new character by definition: whatever the module stored under this number (saved orders above all) was a gone character's.
+    // The deletes go in the creation's own transaction.
+    std::vector<std::string> oldRows;
+    if (!charrows::Statements(newGuid, oldRows))
+        return "the characters database did not say which module tables hold rows of its number";
     if (!player->Create(newGuid, &info))
         return "the core refused to create it";
 
@@ -1271,6 +1298,9 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
 
     LoginDatabaseTransaction loginTransaction = LoginDatabase.BeginTransaction();
     CharacterDatabaseTransaction characterTransaction = CharacterDatabase.BeginTransaction();
+    for (std::string const& statement : oldRows)
+        characterTransaction->Append(statement.c_str());
+    gear::ForgetGearMode(static_cast<uint32>(newGuid));
     player->SaveToDB(loginTransaction, characterTransaction, true);
     std::string const effectiveSurname = CharacterCache::AreSurnamesEnabled() ? surname : std::string();
     if (!effectiveSurname.empty())
@@ -3502,6 +3532,7 @@ void BotMgr::Think(Bot& bot, Player* me)
     // Every bot that eats on its own: pool bots, free bots and hired companions (TbAutoFood's gate). A hire has a
     // master and no pool record, so the free-bot path below never reached it.
     autofood::TickTopUp(me);
+    partyammo::Tick(me);
     // A pool or free bot never sees `.bot maintenance` or a hire's sweep: keep the named combat item its class kit fires
     // in its bags on the same hourly cadence (TbFieldKit gates and throttles).
     fieldkit::TickTopUp(me);

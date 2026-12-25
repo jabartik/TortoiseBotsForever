@@ -19,7 +19,9 @@
 #include "TbBotMgr.h"
 
 #include "host/TbCharStore.h"
+#include "host/TbCharRows.h"
 #include "host/TbFieldKit.h"
+#include "host/TbPartyAmmo.h"
 #include "host/gear/TbGearMode.h"
 #include "host/TbSqlNames.h"
 #include "AsyncCallbackProcessor.h"
@@ -708,6 +710,7 @@ bool HireLifecycle::Dismiss(HiredRecord const& record, char const* reason, bool 
     // Erased first: the group removal below raises the group hooks, and this bot is no longer an active hire.
     m_hired.erase(botGuidLow);
     g_tracked.erase(botGuidLow);
+    partyammo::ReleaseHire(record.botGuid);
 
     if (Player* bot = ObjectAccessor::FindPlayer(record.botGuid))
         if (removeFromGroup && bot->GetGroup())
@@ -1029,7 +1032,8 @@ bool HireLifecycle::RecoverStaleHires()
         // character does not exist is stale and goes at once, before the guid can be handed out again. COUNT(*) always
         // answers, so a failed read removes nothing and the row is queued as before (#1314).
         QueryResult const there = TbCharStore::Query("SELECT COUNT(*) FROM `characters` WHERE `guid` = " + std::to_string(guidLow));
-        if (there && there->Fetch()[0].GetUInt64() == 0)
+        // Its module rows go with it; unanswered, the row is queued and the sweep tries both again.
+        if (there && there->Fetch()[0].GetUInt64() == 0 && charrows::Purge(guidLow))
         {
             HireWrite("DELETE FROM `tb_hire` WHERE `character_guid` = " + std::to_string(guidLow));
             TC_LOG_INFO("tortoisebots", "TortoiseBots: stale hire ledger row of character {} removed at the start (no such character)", guidLow);
@@ -1187,8 +1191,13 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
             entry.nextCheck = quick;
             return false;
         case DeletionAction::DropLedger:
+            // The character is gone: its saved orders go before the ledger row, which keeps this entry until they did.
+            if (!charrows::Purge(guidLow))
+            {
+                entry.nextCheck = quick;
+                return false;
+            }
             HireWrite("DELETE FROM `tb_hire` WHERE `character_guid` = " + std::to_string(guidLow));
-            gear::ForgetGearMode(guidLow);
             TC_LOG_INFO("tortoisebots", "TortoiseBots: hired character {} deleted ({})", guidLow, reason);
             return true;
         case DeletionAction::Keep:
@@ -1235,6 +1244,11 @@ bool HireLifecycle::ProcessDeletion(PendingDeletion& entry, time_t now)
         {
             entry.nextCheck = quick;
             return false; // the creation's commit may still land
+        }
+        if (!charrows::Purge(guidLow))
+        {
+            entry.nextCheck = quick;
+            return false;
         }
         HireWrite("DELETE FROM `tb_hire` WHERE `character_guid` = " + std::to_string(guidLow));
         return true;

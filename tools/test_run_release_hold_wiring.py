@@ -47,8 +47,32 @@ class RunReleaseHoldWiringTest(unittest.TestCase):
         call = body(u, "TortoiseBots::RunReleaseHold::Decide(", ";")
         self.assertIn("BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter())", call)
         self.assertIn("TortoiseBots::RunReleaseHold::HeldByRun(bot)", call)
-        self.assertIn("DungeonCrewHasLivingResurrecter()", call)
-        self.assertIn("DungeonCrewInCombat()", call)
+        self.assertIn("DungeonCrewHasLivingResurrecter()", u)
+        self.assertIn("DungeonCrewInCombat()", u)
+        self.assertIn("livingRezzer", call)
+        self.assertIn("crewCombat", call)
+        self.assertIn("playerLed", call)
+        self.assertIn("deadMs", call)
+        self.assertIn("raiserOnWay", call)
+
+    def test_a_complete_wipe_releases_over_a_released_raiser_until_the_player_asks_for_it(self):
+        decide = body(SEAM, "inline AutoRelease Decide(", "\n}\n")
+        self.assertIn("wipeComplete && !playerComing && (playerReleased || wipeMs >= kPlayerWipeWaitMs)", decide)
+        self.assertIn("wipeComplete", self.useful)
+        self.assertIn("playerReleased", self.useful)
+        self.assertIn("playerComing", self.useful)
+        self.assertIn("allGroupDead", self.useful)
+        self.assertIn("PartyPlayerComingToRaise()", self.useful)
+
+    def test_the_wipe_clock_runs_for_a_dead_player_body_no_one_can_raise(self):
+        tick = body(SEAM, "struct WipeClock", "\n};\n")
+        self.assertIn("playerIsBody && !crewCanCastNow && !crewInCombat", tick)
+        self.assertIn("complete = true", tick)
+        self.assertIn("wipeClock_.Tick(nowMs, allGroupDead, playerIsBody, crewCanCastNow, crewCombat)", self.useful)
+        self.assertIn("wipeComplete = wipeClock_.Complete()", self.useful)
+        self.assertIn("wipeClock_.Reset()", ACTION)
+        decide = body(SEAM, "inline AutoRelease Decide(", "\n}\n")
+        self.assertIn("if (playerLedParty && playerIsBody && !crewInCombat && !playerComing && wipeMs >= kPlayerWipeWaitMs)", decide)
 
     def test_the_verdicts_map_to_wait_release_and_fall_through(self):
         u = self.useful
@@ -65,11 +89,17 @@ class RunReleaseHoldWiringTest(unittest.TestCase):
 
     def test_player_master_on_the_instance_map_asks_for_a_rezzer(self):
         # #1272: no longer a blind "return false"; the bot waits only while someone alive on the map can resurrect.
+        # R2: and with nobody able to raise and no fight, a dead player's body holds the crew up to 60 s.
         u = self.useful
-        self.assertIn("return TortoiseBots::RunReleaseHold::PlayerMasterInstanceRelease(DungeonCrewHasLivingResurrecter(), DungeonCrewInCombat()) ==", u)
+        self.assertIn("return TortoiseBots::RunReleaseHold::PlayerMasterInstanceRelease(livingRezzer, crewCombat, playerIsBody, wipeMs, playerComing) ==", u)
         self.assertNotIn("(bot->GetMap()->IsRaid() || bot->GetMap()->IsDungeon()))\n                return false;", u)
         pm = body(SEAM, "inline AutoRelease PlayerMasterInstanceRelease(", "\n}\n")
-        self.assertIn("return livingRezzerOnMap || crewInCombat ? AutoRelease::Wait : AutoRelease::Release;", pm)
+        self.assertIn("if (playerIsBody && !crewInCombat && !playerComing && wipeMs >= kPlayerWipeWaitMs)", pm)
+        self.assertLess(pm.index("wipeMs >= kPlayerWipeWaitMs"), pm.index("if (livingRezzerOnMap || crewInCombat)"))
+        self.assertIn("if (livingRezzerOnMap || crewInCombat)", pm)
+        self.assertIn("return AutoRelease::Wait;", pm)
+        self.assertIn("if (playerIsBody && wipeMs < kPlayerWipeWaitMs)", pm)
+        self.assertIn("return AutoRelease::Release;", pm)
 
     def test_fresh_instance_falls_back_to_the_map_entrance_trigger(self):
         # #1272: a fresh instance has no entrance (only a saved lock restores one) and the host sets one only for a commanded

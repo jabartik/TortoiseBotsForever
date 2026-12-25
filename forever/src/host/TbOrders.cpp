@@ -19,6 +19,7 @@
 #include "host/TbHostLfgFill.h"      // #1029: the fill's claims hold a bot's role (FillHoldsBot)
 #include "host/TbHostGroupFinder.h"  // #1029: a live bot-led listing holds its members' role (ListingHoldsBot)
 #include "host/TbHostBotLfg.h"       // #1029: the server-formed crews hold their members' role (IsCrewMember)
+#include "playerbot/FollowDrinkHoldPolicy.h"
 #include "playerbot/MovementModePolicy.h"   // kMovementModeStrategies: the movement mode a sight pull's straggler hold replaces
 #include "playerbot/SideRoomGlue.h"
 #include "playerbot/FollowShutDoorGlue.h"
@@ -2677,6 +2678,10 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         ai->SetRunHoldActive(false);
         RunHolds().erase(bot->GetGUID());
     }
+    // A rest the player or the run asks for takes back the player's last order's "no meals now" before it runs: the meal is
+    // judged inside the verb.
+    if (!o.placed && !o.disengage && !o.placeMaintenance && ai::FollowDrinkHoldOrderClears(o.fromRun, o.verb))
+        BotMgr::Instance().NotePlayerOrder(bot, o.verb);
     std::string const result = RunOrderDispatch(o.verb,
         [&](uint32& directSleepMs) { return RunVerb(bot, ai, o, directSleepMs); },
         [&] { return bot->IsInCombat(); },
@@ -2706,6 +2711,9 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         engine::HoldMovement(bot, told);
     if (PlayersMovementOrder(o.fromRun, o.placed || o.disengage || o.placeMaintenance, result))
         BotMgr::Instance().NoteMovementOrder(bot, o.verb != "nc" ? o.verb : EditedMovement(o.arg,
+            [ai](std::string const& name) { return ai->HasStrategy(name, BotState::BOT_STATE_NON_COMBAT); }));
+    if (PlayersMovementOrder(o.fromRun, o.placed || o.disengage || o.placeMaintenance, result))
+        BotMgr::Instance().NotePlayerOrder(bot, o.verb != "nc" ? o.verb : EditedMovement(o.arg,
             [ai](std::string const& name) { return ai->HasStrategy(name, BotState::BOT_STATE_NON_COMBAT); }));
     return result;
 }
@@ -3460,7 +3468,7 @@ namespace
 {
 // The refusals PullRequestAction::Execute would make later (PullActions.cpp:200-224), asked now (commands/Party.cpp:528 CheckPullTarget, same codes and
 // texts): a refused pull must change no bot's state, and the run leader's pause rules read the code.
-bool CheckPullUnit(Player* bot, ObjectGuid guid, std::string& code, std::string& detail)
+bool CheckPullUnit(Player* bot, ObjectGuid guid, bool fromRun, std::string& code, std::string& detail)
 {
     Unit* target = ObjectAccessor::GetUnit(*bot, guid);
     if (!target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
@@ -3488,7 +3496,11 @@ bool CheckPullUnit(Player* bot, ObjectGuid guid, std::string& code, std::string&
         detail = "The target is too far from the tank to pull (more than " + std::to_string(uint32(maxPullDistance)) + " yd).";
         return false;
     }
-    if (!ai::AttackersValue::IsValid(target, bot, nullptr, false))
+    // Ask the one quest-giver rule with the order's provenance (the player's own pull names the target; a run's
+    // pull does not), and the ordinary attack check with that rule left out so the other refusals still apply.
+    bool const questGiverBlocked = ai::AttackersValue::FriendlyQuestGiverBlocked(target, bot, !fromRun);
+    bool const valid = ai::AttackersValue::IsValid(target, bot, nullptr, false, true, true);
+    if (questGiverBlocked || !valid)
     {
         code = "invalid-target";
         detail = "The tank cannot pull the target: it is not attackable, evading, out of the tank's sight, or a player.";
@@ -3596,7 +3608,7 @@ bool PreflightOrder(Player* bot, OrderSpec const& spec, std::string& code, std::
                 detail = "the bot has no `pull` combat strategy or is not a tank (give it the tank role)";
                 return false;
             }
-            return CheckPullUnit(bot, spec.unit, code, detail);
+            return CheckPullUnit(bot, spec.unit, spec.fromRun, code, detail);
         }
         Unit* unit = ObjectAccessor::GetUnit(*bot, spec.unit);
         if (!unit)

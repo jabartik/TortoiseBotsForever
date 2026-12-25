@@ -82,6 +82,7 @@ struct BindFacts
     std::string leadName;
     std::size_t nameCount = 0;                 // the lead plus every named bot
     bool callerInBg = false;
+    bool callerGm = false;                     // the caller holds the GameMaster right: keep the `.tb` command words
     bool leadFound = false;
     bool leadIsBot = false;
     bool leadInBg = false;
@@ -176,7 +177,7 @@ inline bool OwnerOfAll(BindFacts const& facts)
     return FirstNotOwned(facts) == nullptr;
 }
 
-inline std::string MemberRefusalText(Member const& member)
+inline std::string MemberRefusalText(Member const& member, bool gm = false)
 {
     switch (member.verdict)
     {
@@ -184,7 +185,9 @@ inline std::string MemberRefusalText(Member const& member)
         case Verdict::NotABot: return member.name + " is not a bot of this server.";
         case Verdict::NotYours: return member.name + " is not one of your characters.";
         case Verdict::InRun:
-            return member.name + " is in a running dungeon run (a GameMaster pauses it with .tb run pause).";
+            return member.name + BotOrGmText(gm,
+                " is in a running dungeon run (a GameMaster pauses it with .tb run pause).",
+                " is in a running dungeon run; pause it with .bot run pause, or wait for it to end.");
     }
     return std::string();
 }
@@ -296,8 +299,9 @@ inline BindDecision JudgeBind(BindFacts const& facts)
     if (facts.nameCount == 0 || facts.nameCount > kMaxParty)
         return fixed(BindRefusal::Usage, "usage", ".bot commander bind party [<LeadBot>] | .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
     if (facts.raidWord)
-        return fixed(BindRefusal::Unsupported, "unsupported",
-            "the player surface binds a party, not a raid; a GameMaster uses .tb master and .tb layout");
+        return fixed(BindRefusal::Unsupported, "unsupported", BotOrGmText(facts.callerGm,
+            "the player surface binds a party, not a raid; a GameMaster uses .tb master and .tb layout",
+            "the player surface binds a party of up to five bots, not a raid; a GameMaster sets up a raid"));
     RC::BindingKind const kind = facts.inPartyWord ? RC::BindingKind::InParty : RC::BindingKind::Remote;
     if (!RC::BindingKindEnabled(kind, facts.gates))
         return fixed(BindRefusal::Disabled, "disabled", facts.inPartyWord
@@ -347,7 +351,7 @@ inline BindDecision JudgeBind(BindFacts const& facts)
         BindDecision decision;
         decision.refusal = BindRefusal::NotOwned;
         decision.code = CodeOf(member->verdict);
-        decision.text = MemberRefusalText(*member);
+        decision.text = MemberRefusalText(*member, facts.callerGm);
         decision.name = member->name;
         return decision;
     }
@@ -551,6 +555,7 @@ struct OrderFacts
     RC::BindingKind kind = RC::BindingKind::Remote;
     std::string verb;                        // already folded and lower case
     bool callerInBg = false;
+    bool callerGm = false;                   // the caller holds the GameMaster right: keep the `.tb` command words
     std::vector<Member> members;             // the lead first
 };
 
@@ -579,15 +584,18 @@ inline std::string OrderMemberText(Member const& member)
 // The player order surface's own off text. The shared OrderOffText promises the run leader's in-game words (`enter`, `summon`),
 // which `.bot cmd` does not carry (they are `unknown-verb` here), and names the remote commander for a player-led card whose
 // switch is really the self-clear one; this text names the key that blocks the order and offers no word the allowlist refuses.
-inline std::string PlayerOrderOffText(RC::BindingKind kind, RC::FeatureGates const& gates)
+inline std::string PlayerOrderOffText(RC::BindingKind kind, RC::FeatureGates const& gates, bool gm = false)
 {
     switch (kind)
     {
         case RC::BindingKind::Remote:
             return "The remote commander is off (AiPlayerbot.RemoteCommander = 0).";
         case RC::BindingKind::InParty:
-            return "With AiPlayerbot.RemoteCommander = 0 an in-party binding takes no .bot cmd orders; a GameMaster gives them "
-                "with .tb cmd, or set AiPlayerbot.RemoteCommander = 1.";
+            return BotOrGmText(gm,
+                "With AiPlayerbot.RemoteCommander = 0 an in-party binding takes no .bot cmd orders; a GameMaster gives them "
+                "with .tb cmd, or set AiPlayerbot.RemoteCommander = 1.",
+                "With AiPlayerbot.RemoteCommander = 0 an in-party binding takes no .bot cmd orders; set "
+                "AiPlayerbot.RemoteCommander = 1 to give them.");
         case RC::BindingKind::PlayerLed:
             if (!gates.dungeonSelfClear)
                 return "Player-led groups are off (AiPlayerbot.DungeonSelfClear = 0).";
@@ -617,10 +625,11 @@ inline OrderDecision JudgeOrder(OrderFacts const& facts)
         return fixed(OrderRefusal::Disabled, "disabled",
             "The player commander is off (AiPlayerbot.RemoteCommander = 0 and AiPlayerbot.DungeonSelfClear = 0).");
     if (!facts.bound)
-        return fixed(OrderRefusal::NotBound, "not-bound",
-            "You command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]");
+        return fixed(OrderRefusal::NotBound, "not-bound", BotOrGmText(facts.callerGm,
+            "You command no group; use .bot commander bind <LeadBot> [<Bot> ...] [inparty]",
+            "You command no bots yet; bind your own with .bot commander bind party (or use .bot follow <Bot> for one bot, or .bot action <order> on your party)"));
     if (!RC::OrderAllowed(facts.kind, facts.gates, false, facts.verb))
-        return fixed(OrderRefusal::Disabled, "disabled", PlayerOrderOffText(facts.kind, facts.gates));
+        return fixed(OrderRefusal::Disabled, "disabled", PlayerOrderOffText(facts.kind, facts.gates, facts.callerGm));
     if (facts.callerInBg)
         return fixed(OrderRefusal::Battleground, "battleground", "Orders are not given from a battleground or arena.");
     for (Member const& member : facts.members)

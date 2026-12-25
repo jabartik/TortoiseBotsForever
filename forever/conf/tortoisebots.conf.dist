@@ -2092,6 +2092,19 @@ TortoiseBots.Run.BlinkMindsLanding = 0
 TortoiseBots.Run.OwnStepsShutDoors = 0
 
 #
+#    TortoiseBots.Run.ReturnMindsGates
+#        Description: Before a bot-led dungeon run's party teleports back after a wipe, the way from the return point
+#                     along the plan's steps to the present step is tested (straight pieces, at most 100 yd) for a
+#                     DOOR that is shut now, such as a gate a boss script holds closed. A shut one: the party goes to
+#                     the first point of the present leg past it that is clear of every living pack. With no such point
+#                     the party returns as before and the run pauses naming the gate. A door the plan opens itself
+#                     does not count. Five-man runs only. Re-read by .reload config.
+#        Default:     0
+#
+
+TortoiseBots.Run.ReturnMindsGates = 0
+
+#
 #    TortoiseBots.Run.LeashLivePath
 #        Description: When a stand-pull leash holds a dungeon run member whose point move is already running (launched before the
 #                     leash took hold, so it has no guarded-route record), the supervision reads that move's live spline before it
