@@ -170,6 +170,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Classes
 
+- Healers and casters use mana potions in hard fights, put emergency healing first, and use runes only at safe health.
 - Druids use Rebirth when nearby allies are too low-level or lack the spell to raise the dead.
 - Rogue bots now use Shank in the off-hand by default (`TortoiseBots.Run.RogueShank = 1`); one-dagger Assassination rogues build combo points with Sinister Strike, and rogues and feral druids no longer enter Stealth or Prowl mid-fight.
 - Assassination and Subtlety rogue bots receive daggers from hires, pool gear, autogear, and `.tb gearup` after `.tb spec`; specs no longer keep weapons they cannot strike with.

@@ -60,8 +60,40 @@ class TestCombatItemsWiring(unittest.TestCase):
         factory = read("forever/src/slice/SliceAiFactory.cpp")
         if MUTATE:
             factory = factory.replace('"potions"', '"no_potions"')
-        self.assertIn('"potions"', factory)
+        combat = factory.split("void AiFactory::AddDefaultCombatStrategies(", 1)[1]
+        self.assertIn('combatEngine->addStrategy("potions");', combat.split("switch (player->GetClass())", 1)[0])
+        self.assertIn('reactionEngine->addStrategies("react", "avoid aoe", "potions", NULL);', factory)
         self.assertIn('"poisons"', factory)
+
+    def test_health_potions_outrank_mana_and_runes(self):
+        strategy = read("ai/playerbot/strategy/generic/UsePotionsStrategy.cpp")
+        for trigger in ("critical health", "run tank potion"):
+            self.assertRegex(strategy, rf'"{trigger}",\s*NextAction::array\(0, '
+                                       r'new NextAction\("healing potion", ACTION_CRITICAL_HEAL \+ 0\.5f\)')
+        for action, priority in (("mana potion", ""), ("dark rune", " - 1")):
+            self.assertIn(f'new NextAction("{action}", ACTION_CRITICAL_HEAL{priority})', strategy)
+        self.assertNotIn('"high mana"', strategy)
+
+    def test_mana_recovery_checks_the_fight_even_on_class_fallbacks(self):
+        action = read("ai/playerbot/strategy/actions/UseItemAction.cpp")
+        for use in ("UseManaPotionAction", "UseDarkRuneAction"):
+            self.assertIn(f"bool {use}::isUseful()", action)
+            useful = action.split(f"bool {use}::isUseful()", 1)[1].split("\n}", 1)[0]
+            self.assertIn("ManaRecoveryUseful(", useful)
+            self.assertIn(f"bool {use}::Execute(Event& event)", action)
+            execute = action.split(f"bool {use}::Execute(Event& event)", 1)[1].split("\n}", 1)[0]
+            self.assertIn("isUseful() &&", execute)
+        triggers = read("ai/playerbot/strategy/triggers/HealthTriggers.cpp")
+        for gate in ("ManaRuneSafe(", "GetPvECombatRefs()", 'ai->HasStrategy("potions", BotState::BOT_STATE_REACTION)',
+                     "RunTankPotionTrigger(ai).IsActive()"):
+            self.assertIn(gate, triggers)
+
+    def test_stocked_mana_potions_are_found_in_bags_and_ranked_together(self):
+        visitor = read("ai/playerbot/strategy/ItemVisitors.h").split("class FindPotionVisitor", 1)[1]
+        self.assertIn("TortoiseBots::fieldkit::IsStockedManaPotion(itemId)", visitor.split("class FindFoodVisitor", 1)[0])
+        action = read("ai/playerbot/strategy/actions/UseItemAction.h").split("class UsePotionAction", 1)[1]
+        self.assertRegex(action, r"if \(effect == SPELL_EFFECT_ENERGIZE\)\s*"
+                                 r"return items\.empty\(\) \? 0 : BestOffCooldownItemId\(items\);")
 
     def test_item_cast_seam_uses_core_cast(self):
         cast = read("forever/src/host/TbItemCast.h")

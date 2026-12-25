@@ -77,8 +77,7 @@ inline bool TakesBack(bool realPlayer, bool inRunParty)
     return realPlayer || !inRunParty;
 }
 
-// The healing potion of the tank of a run the server leads (not one a player leads). The healer needs no line of its own: the "high mana" row already drinks a mana potion
-// below 65 % mana (ai::HealerRestStartManaPct), above what a run asks for.
+// The earlier healing-potion line for a tank in a bot-led run.
 inline bool TankPotionDue(bool keyOn, bool serverLedRun, bool tank, std::uint8_t healthPct)
 {
     return keyOn && serverLedRun && tank && healthPct < kTankPotionHealthPct;

@@ -1,6 +1,7 @@
 #pragma once
 #include "playerbot/strategy/Trigger.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/policy/combat/ManaRecoveryPolicy.h"
 
 namespace ai
 {
@@ -9,6 +10,7 @@ namespace ai
     // Reads the live bot, group, drink availability and should-drink gates;
     // the decision itself stays pure and unit-tested.
     bool HealerRestDefersTopUp(PlayerbotAI* ai);
+    bool ManaRecoveryUseful(PlayerbotAI* ai, ManaRecoveryItem item);
 
     class ValueInRangeTrigger : public Trigger
     {

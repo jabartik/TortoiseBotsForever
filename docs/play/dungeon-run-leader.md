@@ -651,7 +651,17 @@ one spare.
 The server logs `[run] ammo refill` when it adds ammunition. A refill that adds none reports no room only if a new stack
 was needed and had no available slot.
 
-With `TortoiseBots.Run.StockPotions = 1` (default `1`), at run start every host bot of the party gets 5 healing potions of the best kind for its level, and every mana user that is not a tank 5 mana potions; at an out-of-combat rest or step boundary a bot with fewer than 2 of a kind left gets 5 more. A stack never takes one of the bot's last 4 free bag slots (the server log says when a bot got none). Each stack is soulbound, lies in its own slot and is drunk before the bot's own potions. When the run ends, when the bot leaves the party and when a real player joins, the run takes back what is left of it; a bot that is teleporting then is asked again when it has landed. Hired companions (they carry their own), a player's own bots and player characters get none, and a party with a real player gets none at all. A healer drinks a mana potion below 65 % mana as always; in a run the server leads the tank drinks a healing potion below 30 % health (otherwise `AiPlayerbot.CriticalHealth`, 20 %). Potions share one 2 minute cooldown.
+With `TortoiseBots.Run.StockPotions = 1` (default `1`), at run start each eligible host bot gets 5 healing potions of
+the best kind for its level if it has fewer than 5. Mana users outside the tank role also get 5 mana potions under the
+same rule. At an out-of-combat rest or step boundary, a bot with fewer than 2 of a kind left gets 5 more. A stack never
+takes one of the bot's last 4 free bag slots. Hired companions and a player's own bots use their own supplies. A party
+with a real player gets no run potions.
+
+Each run stack is soulbound and uses its own bag slot. On a healing-potion choice the bot uses the run's stock first.
+For mana, it uses the best ready potion and drinks the run's stack before its own of the same kind. When the run ends,
+the bot leaves, or a real player joins, the run takes back the rest, waiting for the bot to land if it is teleporting.
+The usual [combat mana rules](../classes/overview.md#combat-mana-recovery) apply. The tank in a bot-led run drinks a
+healing potion below 30% health. Healing and mana potions share a two-minute cooldown.
 
 What a run gives (the plan's keys and other items, the potions) lives in memory only: it is never saved, never joins a stack of the bot's own, and cannot be traded, mailed, sold or auctioned. After a crash, a restart or the bot's logout it is gone; looted copies of the same item stay with the bot. The run hands plan items out again only when no bot holds any item it gave for the plan (a used-up one still counts until the run takes it back), and then to every bot that lacks one. A bag upgrade leaves lent items where they are, and a bot's upkeep and crafting leave them alone. There is no table and nothing to clean up at a login or a start (an older version's ledger is renamed to `ai_run_given_item_old` and no longer read; the items it lists stay with their bots).
 With `AiPlayerbot.DungeonRunFightForward = 1` (default `1`), the next pack within 30 yd is pulled from where the tank stands.

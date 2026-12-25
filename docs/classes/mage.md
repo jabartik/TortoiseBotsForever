@@ -74,7 +74,8 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 ## Custom abilities
 
 - **Arcane Power:** The bot enforces a 70% mana floor and requires a live hostile target before activating, and never cancels the buff once active.
-- **Evocation:** Not started while an enemy attacks the mage (a mana potion is tried instead). Arms below 40% mana, channels *Evocation* when out of spell reach, and cancels the channel at 95% mana to resume combat.
+- **Evocation:** Arms below 40% mana, channels when out of spell reach, and cancels at 95% mana. If an enemy is
+  attacking the mage, the bot can use a mana potion under the [combat mana rules](overview.md#combat-mana-recovery).
 - **Arcane Rupture:** Not on ForeverCore yet.
 - **Icicles:** Not on ForeverCore yet.
 - **Hot Streak:** Not on ForeverCore yet; Forever's version of the proc is *Heating Up* above.
@@ -88,7 +89,8 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 - **Food & Drink Conjuration:** Conjures food and water out of combat for itself when it has none. You can also order conjuration with `.bot service <Name> conjure <food|water>` and trade it through the addon.
 - **Portals:** `.bot service <Name>` lists the portals the mage knows, and `.bot service <Name> portal <spellId>` casts one (the addon's service action does the same). Out of combat only, rune is free. Only the mage's group can use the portal, so invite the bot first.
 - **Portal Follow:** When you step through a party mage's city portal, your bots follow on their own: each walks to the portal and uses it, out of combat and with the follow strategy, and a mage bot that cast it goes last (at least five seconds). If the portal closes first, or forty-five seconds pass, the bot asks for the summon to you instead.
-- **Mana Gems & Runes:** Consumes the strongest mana gem held (Ruby down to Agate) below 40% mana in combat, re-conjuring gems between pulls. Uses *Dark Rune* below 40% mana when no ready gem is held (requires level 50).
+- **Mana Gems & Runes:** Uses the strongest mana gem held (Ruby down to Agate) below 40% mana and makes more between
+  pulls. A [mana rune](overview.md#combat-mana-recovery) is an option when no ready gem is held.
 - **Party Buffs:** Maintains *Arcane Intellect* (and *Arcane Brilliance*), refreshing expiring buffs (under 15 seconds) and coordinating buff claims with other mages.
 - **Defensive Wards:** Casts *Mana Shield* at low health (also requires mana above medium) and *Ice Block* at critical health.
 - **Decurse:** Casts *Remove Lesser Curse* on party members afflicted by debilitating curses.
