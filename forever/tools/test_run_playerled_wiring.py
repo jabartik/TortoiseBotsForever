@@ -136,9 +136,12 @@ class PlayerTankGuide(unittest.TestCase):
 
     def test_a_key_is_named_not_numbered(self):
         line = func(RUN_CPP, "std::string GuideLine(")
-        self.assertIn("sObjectMgr->GetItemTemplate(step.item)", line)
-        self.assertIn("GetName(LOCALE_enUS)", line)
-        self.assertIn("guide::Todo(PlayerLed::IsFight(step) || room, step.kind == ai::PlanStepKind::Loot, item)", line)
+        self.assertIn("GuideItemName(step.item)", line)
+        name = func(RUN_CPP, "std::string GuideItemName(")
+        self.assertIn("sObjectMgr->GetItemTemplate(item)", name)
+        self.assertIn("GetName(LOCALE_enUS)", name)
+        self.assertIn("guide::Todo(PlayerLed::IsFight(step) || room || deed == guide::Deed::Event,", line)
+        self.assertIn("step.kind == ai::PlanStepKind::Loot, item, bots)", line)
 
     def test_the_bots_do_not_see_the_run(self):
         self.assertIn("if (!rec || Ended(*rec) || rec->pl.guide)", func(RUN_CPP, "RunRec* RunOfBot(Player* bot)"))
