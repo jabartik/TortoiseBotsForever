@@ -1027,7 +1027,16 @@ bool BuffOnPartyAction::isUseful()
         return true;
     if (AI_VALUE2(uint32, "has reagents for", AI_VALUE2(uint32, "spell id", groupName)) == 0)
         return true;
-    return !ai::ShouldUpgradeToGroupBuff(true, true, CountGroupMembersMissingBoth(groupName));
+    if (!ai::ShouldUpgradeToGroupBuff(true, true, CountGroupMembersMissingBoth(groupName)))
+        return true;
+
+    if (!bot->IsInCombat() && GetSpellName() == "power word: fortitude")
+    {
+        Action* prayer = context->GetAction("prayer of fortitude on party");
+        return !prayer || !prayer->isUseful() || !prayer->isPossible();
+    }
+
+    return false;
 }
 
 bool CastBuffSpellAction::Execute(Event& event)
@@ -1752,6 +1761,18 @@ bool CastItemTargetAction::HasItemSpellCooldown(uint32 itemId)
     }
 
     return false;
+}
+
+NextAction** CurePartyMemberAction::getPrerequisites()
+{
+    uint32 const spellId = ai->PayableRank(AI_VALUE2(uint32, "spell id", GetSpellName()));
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    // Let the cast check reach a cheaper fallback without spending a turn walking for this spell.
+    if (info && TbSpellHelpers::PowerType(info) == POWER_MANA &&
+        TbSpellHelpers::PowerCost(info, bot) > uint32(bot->GetPower(POWER_MANA)))
+        return Action::getPrerequisites();
+
+    return CastSpellAction::getPrerequisites();
 }
 
 bool CurePartyMemberAction::isUseful()

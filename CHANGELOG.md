@@ -181,6 +181,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Classes
 
+- Outside combat, priests can buff allies with Power Word: Fortitude when Prayer of Fortitude is unavailable.
+- Bots with too little mana for a dispel no longer walk into range to cast it.
 - Out of combat, druids save Rebirth only for nearby allies who have learned a resurrection spell.
 - Outside raids, warlocks who know Rain of Fire save Drain Soul for when at most two enemies are still fighting.
 - Healers and casters use mana potions in hard fights and put emergency healing first. Mana potions and Dark Runes wait for the current heal to finish.
