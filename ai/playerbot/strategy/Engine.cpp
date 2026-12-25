@@ -522,6 +522,9 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
 // E2E green: pmo stub
                 }
                 action->SetPlayerOrder(false);
+                // The bot's own area channel runs on: its harmful spells wait (Action::HoldsForOwnAreaChannel).
+                if (isUseful && action->HoldsForOwnAreaChannel(event.IsPlayerOrder()))
+                    isUseful = false;
 
                 if (isUseful)
                 {
@@ -961,6 +964,8 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
             action->SetPlayerOrder(ordered);
             bool isUseful = action->isUseful();
             action->SetPlayerOrder(false);
+            if (isUseful && action->HoldsForOwnAreaChannel(ordered))
+                isUseful = false;
 // E2E green: pmo stub
 
             if (isUseful)

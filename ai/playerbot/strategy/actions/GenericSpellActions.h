@@ -72,6 +72,8 @@ namespace ai
         virtual bool Execute(Event& event) override;
         virtual bool isPossible() override;
 		virtual bool isUseful() override;
+        // An own harmful spell waits while the bot's area channel runs over enough enemies (AreaChannelKeepPolicy.h).
+        bool HoldsForOwnAreaChannel(bool ordered) override;
 
         // Used when this action is executed as a reaction
         bool ShouldReactionInterruptCast() const override { return true; }
@@ -145,6 +147,8 @@ namespace ai
         CastPetSpellAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, spell) {}
 
         virtual bool isPossible() override;
+        // The pet casts: the owner's channel runs on.
+        bool HoldsForOwnAreaChannel(bool /*ordered*/) override { return false; }
 
     protected:
         virtual std::string GetTargetName() override { return "current target"; }
@@ -191,6 +195,8 @@ namespace ai
         // A successful cast of a listed cast is the rotation's kick: the run's
         // event is written here, once per cast, not on the value's recalcs.
         bool Execute(Event& event) override;
+        // An assigned kick may cut the bot's own channel.
+        bool HoldsForOwnAreaChannel(bool /*ordered*/) override { return false; }
 
         // Whether this interrupt skips the damage threat back-off with AiPlayerbot.InterruptIgnoresThreat on
         // (ThreatMultiplier, ThreatCapInterruptExempt): a pure interrupt (Kick, Pummel, Shield Bash, Bash, Counterspell,

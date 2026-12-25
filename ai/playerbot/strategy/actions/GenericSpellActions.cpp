@@ -33,6 +33,7 @@
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
 #include "playerbot/policy/combat/CcAreaGuardPolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
+#include "playerbot/policy/combat/AreaChannelKeepPolicy.h"
 #include "playerbot/strategy/values/PeriodicDamageAura.h"
 #include "playerbot/strategy/values/PartyMemberToHeal.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
@@ -659,6 +660,49 @@ bool CastSpellAction::isUseful()
 
     return true;
 }
+bool CastSpellAction::HoldsForOwnAreaChannel(bool ordered)
+{
+    // The cheap read first: without a channel of its own nothing else is looked at.
+    Spell const* const channel = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    if (ordered || !channel || !channel->m_spellInfo || channel->getState() == SPELL_STATE_FINISHED)
+        return false;
+
+    SpellInfo const* const info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    bool channelAtTarget = false;
+    float radius = 0.0f, reach = 0.0f;
+    if (!info || !ai::GuardedAreaOf(channel->m_spellInfo, channelAtTarget, radius, reach))
+        return false;
+
+    ai::AreaChannelCastFacts facts;
+    facts.areaChannel = true;
+    // As the core's Unit::SetCurrentCastSpell: a swing and Auto Shot leave a channel alone, so do the two attributes.
+    facts.breaksChannel = info->IsChanneled() ||
+        (!info->IsNextMeleeSwingSpell() && info->Id != 75 &&
+            !channel->m_spellInfo->HasAttribute(SPELL_ATTR5_ALLOW_ACTIONS_DURING_CHANNEL) &&
+            !info->HasAttribute(SPELL_ATTR9_ALLOW_CAST_WHILE_CHANNELING));
+    Unit* const target = GetTarget();
+    bool atTarget = false;
+    bool const enemyArea = ai::IsEnemyAreaSpell(info) || ai::GuardedAreaOf(info, atTarget, radius, reach);
+    facts.harmful = !info->IsPositive() &&
+        (enemyArea || (target && target != bot && !sServerFacade.IsFriendlyTo(target, bot)));
+    facts.interrupt = info->HasEffect(SPELL_EFFECT_INTERRUPT_CAST) || info->HasEffect(SPELL_EFFECT_DISPEL) ||
+        info->HasAura(SPELL_AURA_MOD_SILENCE);
+    facts.control = FindNonCcTargetStrategy::IsCcSpell(info) || info->HasAura(SPELL_AURA_MOD_ROOT) ||
+        info->HasAura(SPELL_AURA_MOD_ROOT_2) || info->HasAura(SPELL_AURA_MOD_STUN) ||
+        info->HasAura(SPELL_AURA_MOD_FEAR) || info->HasAura(SPELL_AURA_MOD_CONFUSE);
+    facts.lowHealth = bot->GetHealthPct() < float(sPlayerbotAIConfig.lowHealth);
+    facts.orderedChannel = ai->OrderedChannelSpared(channel);
+
+    // The enemies are counted only for a cast that a full area would hold back.
+    facts.enemiesInside = ai::kAreaChannelKeepEnemies;
+    if (!ai::AreaChannelHoldsCast(facts))
+        return false;
+    CcGuard guard(ai);
+    if (!guard.RunningAreaEnemies(channel, ai::kAreaChannelKeepEnemies, facts.enemiesInside, facts.ccInArea))
+        return false;
+    return ai::AreaChannelHoldsCast(facts);
+}
+
 NextAction** CastSpellAction::getPrerequisites()
 {
     // Set the reach action as the cast spell prerequisite when needed

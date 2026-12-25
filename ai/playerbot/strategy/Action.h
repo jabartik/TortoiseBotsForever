@@ -151,6 +151,10 @@ namespace ai
 
         uint32 GetDuration() const { return duration; }
 
+        // True while this action would cut an own area channel that should run on (CastSpellAction); the engine then
+        // treats it as not useful. `ordered`: a player ordered it, so it is carried out.
+        virtual bool HoldsForOwnAreaChannel(bool /*ordered*/) { return false; }
+
     protected:
         void SetDuration(uint32 inDuration) { duration = inDuration; }
 
