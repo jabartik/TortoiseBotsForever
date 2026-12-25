@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <string>
 
 // Player-led drink hold: outside combat, a healer below 60 % mana (other mana
 // users below 40 %) who is already drinking finishes the drink to 90 % while
@@ -9,8 +10,12 @@
 // fights and nobody is below 60 % health. A fight, a wound, the player walking
 // past 60 yd or a new map breaks the hold at once; a rest-to-full order is
 // never cut (it finishes at 100 %). The hold survives a short gap between
-// drinks so a resumed drink goes on to 90 %. Bot-led runs and raids keep their
-// own rest rules unchanged.
+// drinks so a resumed drink goes on to 90 %. An explicit order of the real
+// player who leads (follow, come, summon, attack, tank attack) breaks the hold
+// at once and stands the bot, and for the next 20 s no drink or food starts and
+// no hold latches unless the bot has arrived within 10 yd, the player has
+// stood still for 5 s and nobody fights; rest, drink, eat and stay take that
+// stamp away. Bot-led runs and raids keep their own rest rules unchanged.
 //
 // No core includes: callers translate game state into these plain inputs, so
 // the rules stay testable in tools/test_follow_drink_hold_policy.cpp without
@@ -25,6 +30,9 @@ namespace ai
     constexpr std::uint32_t kDrinkHoldMemberHealthPct = 60;
     constexpr float kDrinkHoldMasterDistanceYd = 60.0f;
     constexpr std::uint32_t kDrinkHoldAuraGapMs = 5000;
+    constexpr std::uint32_t kDrinkHoldOrderGapMs = 20000;
+    constexpr float kDrinkHoldArrivedYd = 10.0f;
+    constexpr std::uint32_t kDrinkHoldPlayerStillMs = 5000;
 
     struct FollowDrinkHoldInput
     {
@@ -40,7 +48,35 @@ namespace ai
         bool anyoneBelowHealth = false;  // bot or a party member below 60 % health
         bool masterOnSameMap = false;
         float masterDistanceYd = 0.0f;
+        std::uint32_t msSincePlayerOrder = kDrinkHoldOrderGapMs + 1; // none or expired
+        std::uint32_t msPlayerStill = 0; // how long the leading player has stood still
     };
+
+    // The explicit order words that stamp the hold-off, and those that take it away.
+    inline bool FollowDrinkHoldStampsOrder(std::string const& verb)
+    {
+        return verb == "follow" || verb == "come" || verb == "summon" ||
+            verb == "attack" || verb == "tank attack";
+    }
+
+    inline bool FollowDrinkHoldClearsOrder(std::string const& verb)
+    {
+        return verb == "rest" || verb == "drink" || verb == "eat" || verb == "stay";
+    }
+
+    // An explicit order of the real player who leads holds meals off for 20 s
+    // and breaks a running hold at once; the hold-off lifts once the bot has
+    // arrived within 10 yd, the player has stood still for 5 s and nobody fights.
+    inline bool FollowDrinkHoldOrderBlocks(FollowDrinkHoldInput const& in)
+    {
+        if (!in.playerLed || in.raid)
+            return false;
+        if (in.msSincePlayerOrder >= kDrinkHoldOrderGapMs)
+            return false;
+        bool const arrived = in.masterOnSameMap && std::isfinite(in.masterDistanceYd) &&
+            in.masterDistanceYd >= 0.0f && in.masterDistanceYd <= kDrinkHoldArrivedYd;
+        return !(arrived && in.msPlayerStill >= kDrinkHoldPlayerStillMs && !in.anyoneInCombat);
+    }
 
     // A bot-led run is never player-led, even when a real player is the
     // durable master of a commanded bot party.
@@ -62,12 +98,14 @@ namespace ai
         return holding ? kDrinkHoldFinishManaPct : normalStop;
     }
 
-    // A break of the hold that stands the bot at once: fight, wound, the
-    // player on another map or gone, or walking past 60 yd.
+    // A break of the hold that stands the bot at once: explicit player order,
+    // fight, wound, the player on another map or gone, or walking past 60 yd.
     inline bool FollowDrinkHoldBreaks(FollowDrinkHoldInput const& in)
     {
         if (!in.playerLed || in.raid)
             return false;
+        if (FollowDrinkHoldOrderBlocks(in))
+            return true;
         if (in.anyoneInCombat || in.anyoneBelowHealth || !in.masterOnSameMap)
             return true;
         return !std::isfinite(in.masterDistanceYd) || in.masterDistanceYd < 0.0f ||
@@ -76,7 +114,8 @@ namespace ai
 
     // Next hold state: latches a drink started below the role's start line and
     // runs to the finish line (100 % on a rest-to-full order) or the aura's
-    // end, waiting up to 5 s for a resumed drink at 65-89 %.
+    // end, waiting up to 5 s for a resumed drink at 65-89 %; an explicit player
+    // order's hold-off latches nothing until it lifts.
     inline bool FollowDrinkHoldNext(bool holding, FollowDrinkHoldInput const& in)
     {
         if (!in.playerLed || in.raid || !in.usesMana)

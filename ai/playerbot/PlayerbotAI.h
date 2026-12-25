@@ -949,6 +949,10 @@ public:
     // other mana user finishes its running drink while the real player stays
     // near; follow stands down until this clears.
     bool IsFollowDrinkHold() const { return followDrinkHold; }
+    // An explicit order of the real player who leads holds drinks and food off
+    // for 20 s (FollowDrinkHoldPolicy.h). NotePlayerOrder stamps or clears it.
+    bool IsFollowDrinkHoldOrderOff() const { return followDrinkHoldOrderOff; }
+    void NotePlayerOrder(std::string const& verb);
 
     // Cache master's GUID alongside the raw pointer so we can revalidate
     // the pointer each tick against ObjectAccessor — if the master Player
@@ -962,8 +966,17 @@ public:
     // but not dangling.
     void SetMaster(Player* m)
     {
+        ObjectGuid const guid = m ? m->GetGUID() : ObjectGuid();
+        if (guid != masterGuid)
+        {
+            orderedMs = 0;
+            followDrinkHoldOrderOff = false;
+            masterStillSeen = false;
+            masterStillGuid = ObjectGuid();
+            masterStillSinceMs = 0;
+        }
         this->master = m;
-        this->masterGuid = m ? m->GetGUID() : ObjectGuid();
+        this->masterGuid = guid;
     }
     // Clear only the raw pointer after a human logout. Keep masterGuid so the
     // module can rebind the same owned bot when that character reconnects.
@@ -1304,6 +1317,16 @@ public:
     bool followDrinkHold = false;
     bool followDrinkHoldSeat = false;
     uint32 followDrinkHoldDrinkSeenMs = 0;
+    bool followDrinkHoldOrderOff = false;
+    // WorldTimer ms of the newest explicit order of the real player who leads; 0 = none or
+    // taken away by rest, drink, eat or stay (FollowDrinkHoldPolicy.h).
+    uint32 orderedMs = 0;
+    // The leading player's stand clock: where he was last seen standing and since when.
+    bool masterStillSeen = false;
+    ObjectGuid masterStillGuid;
+    float masterStillX = 0.0f;
+    float masterStillY = 0.0f;
+    uint32 masterStillSinceMs = 0;
 
     const Action* GetLastExecutedAction(BotState state) const;
     // Trigger source of that engine's last successful action; pairs with GetLastExecutedAction (dashboard).
