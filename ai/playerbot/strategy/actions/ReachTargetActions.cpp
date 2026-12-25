@@ -1026,7 +1026,7 @@ bool StandLeashFacts(PlayerbotAI* ai, Player* bot, ai::StandLeashSource source, 
 // One scan of the idle units in the member's read: whether any stands there at all, and whether the route passes one's aggro radius.
 // Every unit is asked, never a fixed first few (the creature standing on the route need not come first in the read).
 void StandLeashScanIdlePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const* route, bool& anyIdle, bool& crosses,
-    float slackYd = 0.0f, bool offLapPull = false)
+    float slackYd = 0.0f, bool offLapPull = false, std::vector<ObjectGuid>* crossers = nullptr)
 {
     anyIdle = false;
     crosses = false;
@@ -1060,9 +1060,29 @@ void StandLeashScanIdlePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosi
         if (ai::StandPullSupportWalkPassesIdlePack(points.data(), points.size(), pack))
         {
             crosses = true;
-            return;
+            if (!crossers)
+                return;
+            crossers->push_back(guid);
         }
     }
+}
+
+// A creature that blocked a raise walk, read wherever it stands now (the bot may be out of its own read of it): idle with
+// `route` through its waking range, or in a fight or a crowd control and so not gone yet.
+bool RaisePackStillOnWay(PlayerbotAI* ai, Player* bot, ObjectGuid const& guid, std::vector<WorldPosition> const& route)
+{
+    Unit* const unit = ai->GetUnit(guid);
+    if (!unit || !unit->IsInWorld() || !sServerFacade.IsAlive(unit))
+        return false;
+    float const radius = StandPullIdlePackRadius(ai, bot, guid);
+    if (radius <= 0.0f)
+        return unit->IsInCombat();
+    std::vector<ai::StandPullWalkPoint> points;
+    for (WorldPosition const& point : route)
+        points.push_back(ai::StandPullWalkPoint{point.getX(), point.getY(), point.getZ()});
+    ai::StandPullIdlePack pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()};
+    pack.floorYd = StandPullIdlePackFloorYd(bot, unit, StandPullIdlePackFloorOn());
+    return points.size() >= 2 && ai::StandPullSupportWalkPassesIdlePack(points.data(), points.size(), pack);
 }
 
 // The guarded route object: the id of the spline a guarded move launched (one per member, the map's own thread owns its bots).
@@ -1859,9 +1879,9 @@ bool ai::HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& s
     return crosses;
 }
 
-// R1: one leg of the walk to a dead party member, checked against the idle packs in the read. The route is cut at the
-// reach's stopping point (not at the body) and into short legs so every pack a leg could wake is already in the read.
-ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd)
+// R1: one leg of the walk to a dead party member. The whole way up to the reach's stopping point (not the body) is checked
+// against the idle packs first; the leg is short so every pack it could wake is already in the read.
+ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs)
 {
     RaiseWalkLeg out;
     if (!ai || !bot || !target || !ai->GetAiObjectContext())
@@ -1917,6 +1937,21 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     if (prefix.back().distance(stopPoint) > 0.5f)
         prefix.push_back(stopPoint);
 
+    bool anyIdle = false, crosses = false;
+    std::vector<ObjectGuid> found;
+    StandLeashScanIdlePacks(ai, bot, &prefix, anyIdle, crosses, 0.0f, false, &found);
+    if (packs)
+        for (ObjectGuid const& guid : *packs)
+            if (std::find(found.begin(), found.end(), guid) == found.end() && RaisePackStillOnWay(ai, bot, guid, prefix))
+                found.push_back(guid);
+    if (!found.empty())
+    {
+        if (packs)
+            *packs = found;
+        out.blocked = true;
+        return out;
+    }
+
     // One leg at most kRaiseWalkLegYd long; a shorter way is walked whole.
     float const legYd = TortoiseBots::partyraise::RaiseWalkLegYd(sPlayerbotAIConfig.sightDistance);
     std::vector<WorldPosition> legRoute;
@@ -1949,13 +1984,6 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     if (legEnd.distance(prefix[0]) < 0.5f)
         return out;
 
-    bool anyIdle = false, crosses = false;
-    StandLeashScanIdlePacks(ai, bot, &legRoute, anyIdle, crosses);
-    if (crosses)
-    {
-        out.blocked = true;
-        return out;
-    }
     out.hasLeg = true;
     out.x = legEnd.getX();
     out.y = legEnd.getY();

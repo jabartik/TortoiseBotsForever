@@ -374,7 +374,7 @@ relates_to:
 | `AiPlayerbot.WanderMinDistance` | `5.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.WanderMaxDistance` | `50.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.WhisperDistance` | `6000.0` | float | yes | `ai/playerbot/PlayerbotAIChat.cpp` |
-| `AiPlayerbot.ContactDistance` | `0.5` | float | yes | `ai/playerbot/HealReachPolicy.h`, `ai/playerbot/strategy/actions/GenericSpellActions.cpp`, `ai/playerbot/strategy/actions/GenericSpellActions.h` +8 more |
+| `AiPlayerbot.ContactDistance` | `0.5` | float | yes | `ai/playerbot/HealReachPolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/GenericSpellActions.cpp` +9 more |
 | `AiPlayerbot.AoeRadius` | `5.0` | float | yes | `ai/playerbot/policy/combat/AttackersAoeDensityPolicy.h`, `ai/playerbot/strategy/triggers/GenericTriggers.cpp`, `ai/playerbot/strategy/values/AoeValues.cpp` +2 more |
 | `AiPlayerbot.RpgDistance` | `200.0` | float | yes | `ai/playerbot/policy/rpg/GroupHygienePolicy.h`, `ai/playerbot/strategy/actions/ChooseRpgTargetAction.cpp`, `ai/playerbot/strategy/actions/LeaveGroupAction.cpp` +1 more |
 | `AiPlayerbot.ProximityDistance` | `20.0` | float | yes | `ai/playerbot/strategy/values/PositionValue.h` |

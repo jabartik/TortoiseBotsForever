@@ -52,13 +52,13 @@ class PartyRaiseWiring(unittest.TestCase):
         act = body(hdr, "class ReachPartyMemberToResurrectAction", "class ReachPartyMemberForTotemAction")
         self.assertIn("PartyRaiseManaShort(target)", act)
         self.assertIn("PartyRaiseSayManaOnce(target)", act)
-        self.assertIn("PartyRaiseNoteBlocked(target)", act)
+        self.assertIn("PartyRaiseNoteBlocked(target, rangeYd, packs)", act)
         self.assertIn("PartyRaiseSayEnemiesOnce(target)", act)
-        self.assertIn("RaiseWalkLegFor(ai, bot, target, stopYd)", act)
+        self.assertIn("RaiseWalkLegFor(ai, bot, target, stopYd, &packs)", act)
         # A body near by but out of sight is walked to (and its way checked) up to the body; after "follow" no walk back.
         self.assertIn("bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);", act)
         self.assertIn("seen ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance)", act)
-        self.assertLess(act.index("PartyRaiseWalkPaused(target)"), act.index("RaiseWalkLegFor(ai, bot, target, stopYd)"))
+        self.assertLess(act.index("PartyRaiseWalkPaused(target)"), act.index("RaiseWalkLegFor(ai, bot, target, stopYd, &packs)"))
         self.assertIn("if (leg.unreachable)", act)
         self.assertIn("PartyRaiseNoteUnreachable(target)", act)
         self.assertIn("PartyRaiseClearUnreachable(target)", act)
@@ -67,10 +67,20 @@ class PartyRaiseWiring(unittest.TestCase):
         cpp = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
         leg = body(cpp, "ai::RaiseWalkLeg ai::RaiseWalkLegFor", "bool ai::StandLeashRouteVetoed")
         self.assertIn("RaiseWalkLegYd(sPlayerbotAIConfig.sightDistance)", leg)
-        self.assertIn("StandLeashScanIdlePacks(ai, bot, &legRoute", leg)
+        self.assertIn("StandLeashScanIdlePacks(ai, bot, &prefix", leg)  # the whole way, not one leg
+        self.assertIn("RaisePackStillOnWay(ai, bot, guid, prefix)", leg)
         self.assertIn("to.isPathTo(route", leg)
         self.assertIn("out.unreachable = true", leg)
         self.assertIn("stopYd", leg)
+
+    def test_a_blocked_way_is_held_and_read_again_without_walking(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        blocked = body(ai, "bool PlayerbotAI::PartyRaiseBlocked(Unit* target)", "void PlayerbotAI::PartyRaiseNoteUnreachable")
+        self.assertIn("raiseBlocks_.Blocked(PartyRaiseDeathKey(target)", blocked)
+        self.assertIn("RaiseWalkLegFor(this, bot, target, stopYd, &packs)", blocked)
+        self.assertNotIn("MoveTo", blocked)
+        note = body(text("forever/src/TbBotMgr.cpp"), "void BotMgr::NoteMovementOrder", "// A new engine starts")
+        self.assertIn("ForgetPartyRaiseBlocks()", note)
 
     def test_raise_path_clears_the_mana_hold_when_mana_is_enough(self):
         hdr = text("ai/playerbot/PlayerbotAI.h")
