@@ -4460,6 +4460,7 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         if (ai::FollowShutDoorWaitBeforeFollow(ai, bot, destX, destY, destZ))
             return true;
     }
+    ai::FollowShutDoorWalkScope const doorWalk(ai, bot);
     // A leader on the other level of a lift place (the Undercity floor under the Ruins, a mesa
     // top): ride the lift to him. The core's follow path otherwise walks down the shaft.
     if (target && !bot->GetTransport() && MoveToTravelTargetAction::FollowViaLift(ai, target))

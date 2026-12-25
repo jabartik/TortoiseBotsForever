@@ -20,6 +20,18 @@ namespace ai
     // The periodic check (BeforeEngineTick; 250 ms per bot at most): ends waits and stops a running follow walk that would
     // cross a shut door.
     void FollowShutDoorWaitNet(PlayerbotAI* ai, Player* bot);
+// Held over a follow: a point walk it starts, whatever its call, is a follow walk for the periodic check.
+struct FollowShutDoorWalkScope
+{
+    FollowShutDoorWalkScope(PlayerbotAI* ai, Player* bot);
+    ~FollowShutDoorWalkScope();
+    FollowShutDoorWalkScope(FollowShutDoorWalkScope const&) = delete;
+    FollowShutDoorWalkScope& operator=(FollowShutDoorWalkScope const&) = delete;
+    PlayerbotAI* ai;
+    Player* bot;
+    bool on = false;
+    unsigned int before = 0;
+};
 
     // True while this member waits at a shut door now (the door's cached spot in `spot` when given): the host facts glue.
     bool FollowShutDoorWaitOf(Player* bot, TortoiseBots::DoorWatch::NearDoor* spot = nullptr);

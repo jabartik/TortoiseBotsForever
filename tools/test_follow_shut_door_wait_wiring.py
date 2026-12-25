@@ -97,6 +97,14 @@ class Glue(unittest.TestCase):
         self.assertIn("FollowDoorWait::BeforeFollow(", before)
         self.assertIn("FollowDoorWait::Net(", net)
         self.assertNotIn("GetPathTo", before + net)
+        # A gate that shuts under a walk: the follow reads the list of every door and asks each door itself.
+        world = reach[reach.index("struct FollowDoorWorld"):reach.index("void FollowDoorStop(")]
+        self.assertIn("BotCommands::RunNearGates(bot)", world)
+        self.assertNotIn("RunNearShutDoors", world)
+        watch = read("forever/src/host/run/TbRunDoorWatch.cpp")
+        gates = function_body(watch, r"void CollectNearGates\(Player\* bot, std::vector<DoorWatch::NearDoor>& out\)\s*\{")
+        self.assertNotIn("ShutWithModel", gates)
+        self.assertIn("if (tuning::FollowShutDoorWaitSec() > 0)", watch)
         self.assertIn("movespline->_Spline()", reach)
         self.assertIn("RunRoleOf(bot) != ai::OwnerRunRole::BotLed", gate)
         self.assertIn("BotLedRunLead(bot)", gate)
@@ -110,6 +118,7 @@ class Glue(unittest.TestCase):
         moves = read(MOVES)
         self.assertIn("ai::FollowShutDoorWaitBeforeFollow(ai, bot, destX, destY, destZ)", follow)
         self.assertIn("ai::FollowShutDoorWaitBeforeFollow(ai, bot, destX, destY, destZ)", moves)
+        self.assertIn("ai::FollowShutDoorWalkScope const doorWalk(ai, bot);", moves)
         station = function_body(follow, r"bool FormationStationAction::Execute\(Event& event\)\s*\{")
         ask = station.index("ai::FollowShutDoorWaitBeforeFollow(ai, bot, memory.slotX, memory.slotY, memory.slotZ)")
         self.assertLess(ask, station.index("MoveTo(memory.slotMap"))
