@@ -28,7 +28,7 @@ class HireInvitePlay(unittest.TestCase):
             (folder / "invite.inc").write_text(invite)
             (folder / "ungroup.inc").write_text(ungroup)
             exe = folder / "play"
-            built = subprocess.run(["g++", "-std=c++17", "-O0", "-I", tmp, "-I", str(ROOT / "forever/src"),
+            built = subprocess.run(["g++", "-std=c++17", "-O0", "-DTORTOISEBOTS_SLICE1=1", "-I", tmp, "-I", str(ROOT / "forever/src"),
                                     str(SCENARIOS), "-o", str(exe)], capture_output=True, text=True, timeout=140)
             self.assertEqual(built.returncode, 0, built.stderr[-4000:])
             ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
