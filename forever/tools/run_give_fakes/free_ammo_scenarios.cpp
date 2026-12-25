@@ -20,6 +20,8 @@ std::uint32_t TortoiseBots::autofood::StockRations(Player*, bool, char const*, b
 
 static constexpr uint32 kArrow = 2512;
 static constexpr uint32 kBow = 2504;
+static constexpr uint32 kBullet = 2516;
+static constexpr uint32 kGun = 2505;
 static constexpr uint32 kThrown = 2947;
 static constexpr uint32 kHigherThrown = 2946;
 static constexpr uint32 kJunk = 9999;
@@ -288,6 +290,48 @@ static void StarterRoundsAtLogin()
     }
 }
 
+static void StarterRoundsPreferTheQuiver()
+{
+    Kit k = Make(false, false, false, false, CLASS_HUNTER, false);
+    uint8 const quiverSlot = INVENTORY_SLOT_BAG_START;
+    Bag& quiver = k.bot->bags[quiverSlot];
+    quiver.size = 1;
+    quiver.klass = ITEM_CLASS_QUIVER;
+    quiver.proto.subClass = ITEM_SUBCLASS_QUIVER;
+
+    p11::EnsureHunterStarterAmmo(k.bot);
+
+    Item* stack = k.bot->GetItemByPos(quiverSlot, 0);
+    EXPECT(Guarded(stack, RunGivenItems::Kind::StarterAmmo), "starter arrows skipped the quiver");
+    EXPECT(k.bot->GetItemCount(kArrow) == 200, "starter arrows were lost or duplicated");
+}
+
+static void RefillPrefersTheAmmoPouchAndFallsBackWhenFull()
+{
+    for (bool full : { false, true })
+    {
+        Kit k = Make(false, false, false, false, CLASS_HUNTER, false);
+        Register(kBullet, ITEM_CLASS_PROJECTILE, ITEM_SUBCLASS_BULLET, 200);
+        Register(kGun, ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_GUN, 1);
+        Put(k.bot, INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED, kGun, 1);
+        uint8 const pouchSlot = INVENTORY_SLOT_BAG_START;
+        Bag& pouch = k.bot->bags[pouchSlot];
+        pouch.size = 1;
+        pouch.klass = ITEM_CLASS_QUIVER;
+        pouch.proto.subClass = ITEM_SUBCLASS_AMMO_POUCH;
+        Item* own = full ? Put(k.bot, pouchSlot, 0, kBullet, 50) : nullptr;
+
+        freeammo::RefillCheatAmmo(k.bot);
+        freeammo::RefillCheatAmmo(k.bot);
+
+        Item* stack = full ? k.bot->GetItemByPos(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START)
+                           : k.bot->GetItemByPos(pouchSlot, 0);
+        EXPECT(Guarded(stack, RunGivenItems::Kind::CheatAmmo), "the refill put its stack in the wrong bag");
+        EXPECT(!own || own->GetCount() == 50, "the refill merged into the hunter's own bullets");
+        EXPECT(k.bot->GetItemCount(kBullet) == (full ? 250 : 200), "refill bullets were lost or duplicated");
+    }
+}
+
 static void CheatRunsWhereThePartyRuleCannot()
 {
     {
@@ -413,6 +457,8 @@ int main()
     LeavingThePartyLosesThePartyStack();
     FullBagsGetNothingAndOneLine();
     StarterRoundsAtLogin();
+    StarterRoundsPreferTheQuiver();
+    RefillPrefersTheAmmoPouchAndFallsBackWhenFull();
     CheatRunsWhereThePartyRuleCannot();
     MaintenanceUsesTheGuardToo();
     HireFieldKitThrownIsNotSaved();

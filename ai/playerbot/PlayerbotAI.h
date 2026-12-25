@@ -1693,6 +1693,7 @@ public:
     // For a pet hold kept outside this class (the Onyxia ground hold): it says when it parks a pet number, what it owes a pet it
     // could not give its stance back, and it puts nothing back after a player's pet stance order (the count moves).
     void NoteOutsidePetPark(std::uint32_t petNumber) { owedPetStance_.Parked(petNumber); }
+    bool WasPetStanceWritten(std::uint32_t petNumber) const { return petNumber && owedPetStance_.written == petNumber; }
     void OweOutsidePetStance(std::uint32_t petNumber, int stance) { owedPetStance_.Owe(petNumber, stance); }
     std::uint32_t PetStanceOrderCount() const { return petStanceOrders_; }
     bool IsStandLeashPetParked() const { return standLeashPetStance_ != kNoSavedStance || idlePetHold_.held; }

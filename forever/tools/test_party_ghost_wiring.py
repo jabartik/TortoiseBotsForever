@@ -72,7 +72,17 @@ class PartyGhostWiring(unittest.TestCase):
         tell = between(src, "void TellPartyGhostWait(", "bool SpawnInEmptyPhase(")
         self.assertIn("for (Player* member : LiveGroupMembers(group))", tell)
         self.assertIn("!member->IsAlive() && TortoiseBots::player::MayRevive(master, member)", tell)
-        self.assertIn("partyghost::WaitLine(canRevive)", tell)
+
+    def test_the_offer_uses_the_same_summon_wait_as_revive_here(self):
+        src = read(ACTIONS + "ReviveFromCorpseAction.cpp")
+        tell = between(src, "void TellPartyGhostWait(", "bool SpawnInEmptyPhase(")
+        self.assertIn("ReviveHereSummonWait(master, member)", tell)
+        self.assertIn("partyghost::WaitLine(canRevive, summonWait)", tell)
+        cmd = read("forever/src/host/player/TbPlayerCmd.cpp")
+        here = between(cmd, "bool HereDestinationRefused(", "char const* ReviveText(")
+        offer = between(cmd, "std::uint32_t ReviveHereSummonWait(", "void LoadConfig(")
+        self.assertIn("SummonWaitLeft(caller, bot, nowMs)", here)
+        self.assertIn("SummonWaitLeft(caller, bot, NowMs())", offer)
 
     def test_key_is_off_by_default(self):
         self.assertIn('GetBoolDefault("AiPlayerbot.PlayerGraveyardRevive", false)', read("ai/playerbot/PlayerbotAIConfig.cpp"))
