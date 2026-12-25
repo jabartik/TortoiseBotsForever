@@ -76,6 +76,8 @@ The `isBot` flag is read by generic mechanics that must treat a socketless actor
 ## 4. One world thread
 
 The engine checks for a deferred walk round a shut door after the bot's ordinary actions on the world thread.
+The shut-door check samples the remainder of a running round before those actions. A stopped round can retry once the
+bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.
 
 The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` and then the pool, battleground, dashboard and (in the slice build) run/feed/trace services. Bots with a master and owned bots are visited first and whole; the rest form a turn queue that the per-tick budget may cut. Bot sessions that are still loading, teleporting or logging out are never cut.
 

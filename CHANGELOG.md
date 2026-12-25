@@ -6,7 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
-- After a fight or stop, dungeon followers can pick up an interrupted walk round a shut door from where they stand.
+- In bot-led dungeons, a blocked reach or walk back can send a member round a shut door during a fight. Combat can
+  extend the door timer by up to one wait. A member stops and looks for a safer route if a patrol cuts off the walk.
 - Dungeon runs around shut doors can retry a walk stopped at its start. The lead bot comes back for a waiting member
   only when its own trail crossed that door.
 - When a run waits for a member who is out of the world, the note says the party leader can remove them.

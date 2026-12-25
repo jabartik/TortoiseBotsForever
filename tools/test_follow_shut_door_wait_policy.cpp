@@ -811,6 +811,31 @@ void TestInAFightTheTrackIsWalkedToo()
     CHECK(Free(other.state, "Heal", 161462));
 }
 
+void TestAHealerCanLaunchRoundDuringTheFight()
+{
+    NearDoor const box = ::Door(161462, 723.1f, -105.9f);
+    for (bool reach : {false, true})
+    {
+        ++cases;
+        Memory memory;
+        BoxWorld w = MageBehindTheBox();
+        std::vector<Ending> out;
+        bool const held = reach ? VetoSendsRound(memory, "Healer", box, 30000, 1000, true, w, out)
+            : HoldsWalkBack(memory, On(30000), "Healer", w.lead, false, 1000, w, &out, true);
+        CHECK(held && memory.roundSend && CleanRound(memory, w));
+        memory.roundSend = false;
+        memory.roundLaunch = true;
+        RoundRetryFacts facts;
+        facts.nowMs = 1100;
+        facts.fighting = facts.idle = facts.canMove = facts.sameMap = facts.sameTeleport = true;
+        facts.casting = true;
+        CHECK(DecideRoundRetry(memory, facts) == RoundRetry::Wait);
+        facts.casting = false;
+        CHECK(DecideRoundRetry(memory, facts) == RoundRetry::Launch);
+        CHECK(RejoinRound(memory, "Healer", w) && CleanRound(memory, w));
+    }
+}
+
 // The veto's question: only a door between him and the lead counts. One beside them (he has the lead in sight) keeps the
 // veto's end.
 void TestTheVetosWayRoundIsOnlyPastTheDoorBetween()
@@ -1196,9 +1221,9 @@ void TestAStoppedSplineRetriesUnlessItReachedItsEnd()
         memory.roundEnd = {5.0f, 0.0f};
         memory.round = {{0.0f, 0.0f}, {20.0f, 0.0f}};
         Point const self = arrived ? memory.roundEnd : memory.round.front();
-        TrackRound(memory, "member", self, true, false, 1000);
+        TrackRound(memory, "member", self, true, false, 1000, 30000);
         CHECK(!memory.roundLaunch && memory.roundSplineId == 1);
-        TrackRound(memory, "member", self, false, false, 2000);
+        TrackRound(memory, "member", self, false, false, 2000, 30000);
         CHECK(memory.roundLaunch == !arrived && memory.roundSplineId == 0);
     }
 }
@@ -1286,6 +1311,7 @@ int main()
     TestAWaitEndsWhenTheTrackGoesRound();
     TestTheRunningWalkGoesRound();
     TestInAFightTheTrackIsWalkedToo();
+    TestAHealerCanLaunchRoundDuringTheFight();
     TestAFightingMeleeIsSentRound();
     TestARoundEndsWithoutProgress();
     TestTheLostTrackEnds();

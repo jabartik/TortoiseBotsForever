@@ -57,12 +57,6 @@ struct FollowShutDoorWalkScope
     bool FollowShutDoorLeadBack(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot, float maxYd, float& x, float& y,
         float& z);
 
-    // The run ended: every active wait of this member ends (`run ended`) and its state is cleared; one item per wait.
-    struct FollowShutDoorEndedWait
-    {
-        std::uint32_t door = 0;
-        std::uint32_t waitedMs = 0;
-        std::string why;
-    };
-    std::vector<FollowShutDoorEndedWait> FollowShutDoorEndRun(Player* bot, std::uint32_t nowMs);
+    // The run ended: return the ending trace lines before the run releases the party.
+    std::vector<std::string> FollowShutDoorEndRun(Player* bot, std::uint32_t nowMs);
 }

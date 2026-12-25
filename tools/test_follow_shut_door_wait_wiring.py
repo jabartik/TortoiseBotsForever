@@ -91,12 +91,12 @@ class PureAndTests(unittest.TestCase):
 
 
 class Glue(unittest.TestCase):
-    def test_a_target_turn_leaves_a_running_round_when_the_member_is_unattacked(self):
+    def test_a_target_turn_leaves_a_running_round_outside_combat(self):
         facing = function_body(read(FACADE), r"void ServerFacade::SetFacingTo\(Unit\* unit, float angle, bool force\)")
         self.assertRegex(facing, r"if \(ai::FollowShutDoorKeepsFacing\(unit->ToPlayer\(\)\)\)\s*return;")
         self.assertLess(facing.index("FollowShutDoorKeepsFacing("), facing.index("unit->SetFacingTo("))
         keeps = function_body(read(REACH), r"bool ai::FollowShutDoorKeepsFacing\(Player\* bot\)")
-        self.assertIn("!bot->getAttackers().empty()", keeps)
+        self.assertIn("FollowDoorInFight(bot)", keeps)
         self.assertIn("FollowDoorRoundRunning(bot, door)", keeps)
 
     def test_run_time_limit_ends_a_paused_round(self):
@@ -224,7 +224,7 @@ class Glue(unittest.TestCase):
         self.assertIn("BotCommands::RunLeadTrail(bot)", track)
         self.assertIn("lead == bot ||", track)
         walk = function_body(reach,
-                             r"void FollowDoorWalkRound\(PlayerbotAI\* ai, Player\* bot, FollowDoorWait::Memory& door\)")
+                             r"void FollowDoorWalkRound\(PlayerbotAI\* ai, Player\* bot, FollowDoorWait::Memory& door,")
         spline = function_body(reach, r"void FollowDoorLaunchRound\(Player\* bot, FollowDoorWait::Memory& door,")
         self.assertIn("init.MovebyPath(points);", spline)
         self.assertIn("init.Launch();", spline)
@@ -271,6 +271,38 @@ class Glue(unittest.TestCase):
         self.assertIn("RoundStartSafe(", rejoin)
         self.assertIn("FollowDoorWait::ForgetRound(door,", retry)
 
+    def test_combat_refusals_can_send_the_healer_round(self):
+        policy = read(PURE)
+        for signature in (r"bool VetoSendsRound\(", r"bool HoldsWalkBack\("):
+            self.assertIn("memory.roundInFight", function_body(policy, signature))
+        retry = function_body(policy, r"inline RoundRetry DecideRoundRetry\(")
+        self.assertIn("facts.fighting && !memory.roundInFight", retry)
+
+    def test_an_unending_fight_has_a_shared_pause_budget(self):
+        policy = read(PURE)
+        clock = function_body(policy, r"inline void PauseRoundClock\(")
+        self.assertIn("waitMs", clock)
+        self.assertIn("e.fightPauseMs", clock)
+        reconcile = function_body(policy, r"void Reconcile\(")
+        self.assertIn("PauseRoundClock(e, nowMs, gate.waitMs", reconcile)
+        self.assertIn("Why::TimeUp", reconcile)
+
+    def test_patrol_on_the_running_round_queues_a_safe_retry(self):
+        net = function_body(read(PURE), r"Action Net\(")
+        self.assertIn("RunningRoundUnsafe(memory, world)", net)
+        action = function_body(read(REACH), r"void ai::FollowShutDoorWaitNet\(")
+        self.assertIn("Action::StopRound", action)
+        self.assertIn('"unsafe way"', action)
+        self.assertIn("roundLaunch = true", action)
+
+    def test_shadowfang_pending_retry_holds_follow_during_combat(self):
+        before = function_body(read(PURE), r"Action BeforeFollow\(")
+        self.assertRegex(before, r"if \(\(RoundPending\(memory\) \|\| memory\.roundSplineId\)[^{}]*?\n\s*return Action::WalkRound;")
+        note = function_body(read(REACH), r"std::string FollowDoorRoundNote\(")
+        for field in ("roundSplineId", "roundStart", "roundStartedMs", "replacedBy"):
+            self.assertIn(field, note)
+        self.assertIn('"gate-wait"', function_body(read(RUN), r"void DrainDoorWaitNotes\(\)"))
+
     def test_run_facts_and_event(self):
         facts = read(FACTS)
         self.assertIn("!bot->IsInCombat() && bot->getAttackers().empty()", facts)
@@ -280,7 +312,7 @@ class Glue(unittest.TestCase):
             self.assertIn(needle, facts)
         run = read(RUN)
         self.assertIn("ReadGateWaitFacts(rec, lead, facts, nowMs)", run)
-        self.assertIn('Note(*rec, nowMs, "gate-wait", int32(rec->run.step), text)', run)
+        self.assertIn('Note(*rec, nowMs, "gate-wait", int32(rec->run.step), note.text)', run)
         self.assertIn("DrainDoorWaitNotes()", run)
         self.assertIn("FollowShutDoorEndRun(bot, nowMs)", run)
         self.assertNotIn('"door-wait"', run)

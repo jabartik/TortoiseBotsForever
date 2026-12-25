@@ -48,10 +48,12 @@ struct World
     Door::Point target;               // the one he follows
     std::vector<Door::Point> station; // a formation point he is sent to instead (empty: none)
     std::vector<Door::Point> running; // a running follow walk (empty: none)
+    NearDoor door = Spot();
+    std::size_t safe = 64;
     mutable int pathQueries = 0;
 
     Door::Point Self() const { return self; }
-    std::vector<NearDoor> Doors() const { return listed ? std::vector<NearDoor>{Spot()} : std::vector<NearDoor>{}; }
+    std::vector<NearDoor> Doors() const { return listed ? std::vector<NearDoor>{door} : std::vector<NearDoor>{}; }
     bool Shut(NearDoor const&) const { return shut; }
     bool Crosses(NearDoor const&, Door::Point const& a, Door::Point const& b) const
     {
@@ -74,7 +76,7 @@ struct World
     std::vector<Door::Point> track; // the lead's recorded way, his position last (empty: none)
     std::vector<Door::Point> LeadTrack() const { return track; }
     bool Walkable(Door::Point const&, Door::Point const&) const { return true; }
-    std::size_t SafePoints(std::vector<Door::Point> const& route) const { return route.size(); }
+    std::size_t SafePoints(std::vector<Door::Point> const& route) const { return std::min(safe, route.size()); }
     float BoxYd(TortoiseBots::DoorWatch::NearDoor const&) const { return 0.0f; }
 };
 
@@ -326,9 +328,10 @@ void TestTheWaitRunsOut()
     CHECK(Pulls(log) > 0);
 }
 
-void TestAnInterruptedRoundAtTheShutDoor()
+void TestShadowfangCourtyardRound()
 {
     constexpr std::uint32_t chosen = 304000, interrupted = 309000, oldTimeout = 336000, fightOver = 342000;
+    constexpr std::uint32_t waitMs = 30000;
     Door::Point const lead{0.0f, -10.0f};
     for (bool trailLost : {false, true})
     {
@@ -336,6 +339,7 @@ void TestAnInterruptedRoundAtTheShutDoor()
         Follower member = Lagging("member", 0.0f, 6.0f);
         Door::Memory& memory = member.memory;
         World& world = member.world;
+        world.door.entry = 18895;
         world.track = {{0.0f, 6.0f}, {8.0f, 6.0f}, {8.0f, -2.0f}, {7.0f, -8.0f}, lead};
         CHECK(Follow(member, 30, false, chosen, lead) == Door::Action::WalkRound);
         CHECK(member.ended.size() == 1 && member.ended.front().why == Door::Why::Round);
@@ -345,14 +349,15 @@ void TestAnInterruptedRoundAtTheShutDoor()
         memory.roundEnd = memory.round.back();
 
         world.self.x = 3.0f;
-        Door::TrackRound(memory, member.name, world.self, false, true, interrupted);
+        Door::TrackRound(memory, member.name, world.self, false, true, interrupted, waitMs);
         CHECK(memory.roundLaunch && !memory.roundSplineId);
-        CHECK(Door::VetoHolds(memory, member.name, Spot(), 30000, interrupted, member.ended));
+        CHECK(Door::VetoHolds(memory, member.name, world.door, waitMs, interrupted, member.ended));
         if (trailLost)
             world.track.clear();
         Door::Net(memory, Key(30), member.name, true, oldTimeout, world, member.ended);
-        CHECK(Door::VetoHolds(memory, member.name, Spot(), 30000, oldTimeout, member.ended));
-        CHECK(!Door::Free(memory.state, member.name, kGate) && member.ended.size() == 1);
+        CHECK(Door::VetoHolds(memory, member.name, world.door, waitMs, oldTimeout, member.ended));
+        CHECK(!Door::Free(memory.state, member.name, world.door.entry) && member.ended.size() == 1);
+        CHECK(Follow(member, 30, true, oldTimeout, lead) == Door::Action::WalkRound);
 
         Door::RoundRetryFacts facts;
         facts.idle = facts.canMove = facts.sameMap = facts.sameTeleport = true;
@@ -361,35 +366,112 @@ void TestAnInterruptedRoundAtTheShutDoor()
         CHECK(Door::DecideRoundRetry(memory, facts) == Door::RoundRetry::Wait);
         facts.nowMs = fightOver;
         facts.fighting = false;
+        Door::TrackRound(memory, member.name, world.self, false, false, fightOver, waitMs);
         CHECK(Door::DecideRoundRetry(memory, facts) == Door::RoundRetry::Launch);
-        CHECK(Door::RoundStillNeeded(Spot(), world));
+        CHECK(Door::RoundStillNeeded(world.door, world));
         CHECK(Door::RejoinRound(memory, member.name, world) == !trailLost);
 
         if (trailLost)
         {
-            Door::ForgetRound(memory, member.name, fightOver);
-            CHECK(Door::MeetShut(memory.state, Key(30), member.name, Spot(), fightOver).wait);
-            std::uint32_t const due = fightOver + 30000 - (interrupted - chosen);
+            Door::ForgetRound(memory, member.name, fightOver, waitMs);
+            CHECK(Door::MeetShut(memory.state, Key(30), member.name, world.door, fightOver).wait);
+            std::uint32_t const due = chosen + 2 * waitMs;
             Door::Net(memory, Key(30), member.name, false, due - Door::kSampleMs, world, member.ended);
-            CHECK(!Door::Free(memory.state, member.name, kGate));
+            CHECK(!Door::Free(memory.state, member.name, world.door.entry));
             Door::Net(memory, Key(30), member.name, false, due, world, member.ended);
-            CHECK(Door::Free(memory.state, member.name, kGate));
+            CHECK(Door::Free(memory.state, member.name, world.door.entry));
             CHECK(member.ended.size() == 2 && member.ended.back().why == Door::Why::TimeUp);
             CHECK(member.ended.back().waitedMs == 30000);
             continue;
         }
 
         CHECK(Door::Yd(world.self, memory.round.front()) == 0.0f);
-        CHECK(Door::FirstCrossing(world, memory.round, {Spot()}, Door::kRoundMaxYd, nullptr) < 0.0f);
+        CHECK(Door::FirstCrossing(world, memory.round, {world.door}, Door::kRoundMaxYd, nullptr) < 0.0f);
         memory.roundLaunch = false;
         memory.roundSplineId = 2;
         memory.roundEnd = memory.round.back();
-        Door::RoundClock(memory, member.name, fightOver, false);
+        Door::RoundClock(memory, member.name, fightOver, waitMs, false);
         world.self = memory.roundEnd;
-        Door::TrackRound(memory, member.name, world.self, false, false, fightOver + 1000);
-        CHECK(!memory.roundLaunch && !Door::RoundStillNeeded(Spot(), world));
-        CHECK(!Door::Free(memory.state, member.name, kGate));
+        Door::TrackRound(memory, member.name, world.self, false, false, fightOver + 1000, waitMs);
+        CHECK(!memory.roundLaunch && !Door::RoundStillNeeded(world.door, world));
+        CHECK(!Door::Free(memory.state, member.name, world.door.entry));
     }
+}
+
+void TestTheFightCannotHoldTheDoorForever()
+{
+    constexpr std::uint32_t chosen = 1000, waitMs = 30000, due = chosen + 2 * waitMs;
+    enum class Scenario { OneFight, TwoFights, LostTrack };
+    for (Scenario scenario : {Scenario::OneFight, Scenario::TwoFights, Scenario::LostTrack})
+    {
+        ++cases;
+        Follower healer = Lagging("Healer", 0.0f, 6.0f);
+        Door::Point const lead{0.0f, -10.0f};
+        World& world = healer.world;
+        Door::Memory& memory = healer.memory;
+        world.target = lead;
+        world.track = {{0.0f, 6.0f}, {8.0f, 6.0f}, {8.0f, -2.0f}, {7.0f, -8.0f}, lead};
+        CHECK(Door::VetoSendsRound(memory, healer.name, world.door, waitMs, chosen, true, world, healer.ended));
+        memory.roundSend = false;
+        memory.roundLaunch = true;
+        Door::RoundClock(memory, healer.name, chosen, waitMs, true);
+        for (std::uint32_t now = chosen + Door::kSampleMs; now < due; now += Door::kSampleMs)
+        {
+            bool const fighting = scenario != Scenario::TwoFights || now < 10000 || now >= 15000;
+            if (!fighting)
+                memory.roundLaunch = false;
+            else if (scenario == Scenario::TwoFights && now == 15000)
+                memory.roundLaunch = true;
+            Door::Net(memory, Key(30), healer.name, fighting, now, world, healer.ended);
+            if (scenario == Scenario::LostTrack && now == 5000)
+            {
+                world.track.clear();
+                Door::ForgetRound(memory, healer.name, now, waitMs);
+            }
+            CHECK(!Door::Free(memory.state, healer.name, world.door.entry));
+        }
+        Door::Net(memory, Key(30), healer.name, true, due, world, healer.ended);
+        CHECK(Door::Free(memory.state, healer.name, world.door.entry));
+        CHECK(!Door::VetoHolds(memory, healer.name, world.door, waitMs, due, healer.ended));
+        CHECK(!Door::HoldsWalkBack(memory, Key(30), healer.name, lead, false, due, world, &healer.ended, true));
+        CHECK(healer.ended.size() == 2 && healer.ended.back().why == Door::Why::TimeUp);
+    }
+}
+
+void TestAPatrolCutsTheRunningRound()
+{
+    for (std::size_t safe : {1u, 3u})
+    {
+        ++cases;
+        Follower member = Lagging("Rogue", 0.0f, 6.0f);
+        Door::Point const lead{0.0f, -10.0f};
+        World& world = member.world;
+        Door::Memory& memory = member.memory;
+        world.track = {{0.0f, 6.0f}, {8.0f, 6.0f}, {8.0f, -2.0f}, {7.0f, -8.0f}, lead};
+        CHECK(Follow(member, 30, false, 1000, lead) == Door::Action::WalkRound);
+        if (memory.round.size() < 2)
+            continue;
+        memory.roundSplineId = 1;
+        memory.roundEnd = memory.round.back();
+        world.running = memory.round;
+        CHECK(Door::Net(memory, Key(30), member.name, false, 2000, world, member.ended) == Door::Action::WalkRound);
+
+        world.safe = safe;
+        CHECK(Door::Net(memory, Key(30), member.name, false, 3000, world, member.ended) == Door::Action::StopRound);
+        Door::TrackRound(memory, member.name, world.self, false, false, 3000, 30000);
+        CHECK(memory.roundLaunch);
+        CHECK(Door::RejoinRound(memory, member.name, world) == (safe > 1));
+        if (safe > 1 && !memory.round.empty())
+            CHECK(Door::Yd(memory.round.back(), memory.roundEnd) > Door::kRoundStartYd);
+    }
+
+    ++cases;
+    World world;
+    Door::Memory memory;
+    world.running = {{0.0f, 0.0f}, {6.0f, 0.0f}, {7.5f, 0.0f}};
+    memory.roundEnd = world.running.back();
+    world.safe = 2;
+    CHECK(!Door::RunningRoundUnsafe(memory, world));
 }
 
 void TestTheRunTimeLimitClearsADeferredRound()
@@ -402,7 +484,7 @@ void TestTheRunTimeLimitClearsADeferredRound()
     member.world.track = {{0.0f, 6.0f}, {8.0f, 6.0f}, {8.0f, -2.0f}, {7.0f, -8.0f}, lead};
     CHECK(Follow(member, 30, false, 1000, lead) == Door::Action::WalkRound);
     member.memory.roundLaunch = true;
-    Door::RoundClock(member.memory, member.name, 1000, true);
+    Door::RoundClock(member.memory, member.name, 1000, 30000, false);
     std::uint32_t const limit = kRunMaxMinutesDefault * 60000u;
     Door::Net(member.memory, Key(30), member.name, false, limit - 1, member.world, member.ended);
     CHECK(!RunTimeLimitReached(limit - 1, kRunMaxMinutesDefault));
@@ -914,7 +996,9 @@ int main()
     TestLaggingMageWaitsAndTheRunGoesOn();
     TestFourWaitingFollowers();
     TestTheWaitRunsOut();
-    TestAnInterruptedRoundAtTheShutDoor();
+    TestShadowfangCourtyardRound();
+    TestTheFightCannotHoldTheDoorForever();
+    TestAPatrolCutsTheRunningRound();
     TestTheRunTimeLimitClearsADeferredRound();
     TestTheLeadComesBack();
     TestAStationOnHisSideKeepsTheWait();
