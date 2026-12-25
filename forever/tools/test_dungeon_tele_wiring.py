@@ -156,6 +156,15 @@ class Wiring(unittest.TestCase):
         self.assertIn("MaySummonFromParty(player, bot)", summon)
         self.assertNotIn("catchUp", strip_comments(self.dungeon_cpp))
 
+    def test_each_summon_asks_again_whether_the_bot_is_still_ordered_and_free(self):
+        summon = function_body(self.dungeon_cpp, r"void SummonBots\(Player\* player, Trip& trip, bool callerLeft, bool waitOver\)\s*\{")
+        self.assertIn("dtele::StillOrdered(group && group->IsMember(guid), trip.serial, s_newestOrder[guid.GetCounter()])", summon)
+        self.assertIn("seen.battleground = SummonBarredByBattleground(player, bot);", summon)
+        handle = function_body(self.dungeon_cpp, r"bool Handle\(Player\* player, bool gm, std::string_view tail\)\s*\{")
+        self.assertIn("s_newestOrder[bot.id.GetCounter()] = trip.serial;", handle)
+        # the one bar `.bot summon` uses
+        self.assertEqual(self.cpp.count("SummonBarredByBattleground(player, bot)"), 1)
+
     def test_the_automatic_catch_up_keeps_its_wait(self):
         think = function_body(read(SRC / "TbBotMgr.cpp"), r"void BotMgr::Think\(Bot& bot, Player\* me\)\s*\{")
         self.assertIn('else if (bot.catchUpCooldownMs > 0)\n            reason = "catch-up cooldown";', think)
@@ -179,7 +188,12 @@ class Wiring(unittest.TestCase):
                      "order_names_a_bot_that_never_became_ready",
                      "order_refusals_are_said_once_in_plain_words",
                      "order_gives_no_new_right",
-                     "order_beside_and_caller_left"):
+                     "order_beside_and_caller_left",
+                     "order_drops_a_kicked_bot_silently",
+                     "order_ends_silently_when_the_caller_left_the_group",
+                     "order_gives_way_to_a_newer_order",
+                     "order_leaves_a_bot_in_a_battleground",
+                     "order_names_at_most_ten_bots"):
             self.assertIn(f"case: {case}", self.unit, f"missing case {case}")
 
     def test_pure_rule_compiles_and_passes(self):

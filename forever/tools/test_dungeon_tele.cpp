@@ -418,6 +418,82 @@ int main()
         CHECK(d::kBotWaitMs == 30000);
     }
 
+    // A bot kicked while it was waited for is not brought, and nothing is said about it.
+    // case: order_drops_a_kicked_bot_silently
+    {
+        Play play;
+        play.Add(2, "Hunter", Loading());
+        play.Pass();
+        CHECK(play.pending.size() == 1);
+        play.looks[2] = Far();
+        play.looks[2].gone = !d::StillOrdered(false, 1, 1);     // kicked after 10 s
+        play.Pass();
+        CHECK(play.asked[2] == 0);
+        CHECK(play.pending.empty());
+        CHECK(d::OutcomeLine("zf", play.out).empty());
+    }
+
+    // The caller left the group: no bot of the order is in it any more, loading or not, also at the end of the wait.
+    // case: order_ends_silently_when_the_caller_left_the_group
+    {
+        Play play;
+        d::BotLook loading = Loading();
+        loading.gone = true;
+        d::BotLook away;
+        away.gone = true;
+        play.Add(2, "Hunter", loading);
+        play.Add(3, "Rogue", away);
+        play.Pass(false, true);
+        CHECK(play.pending.empty() && play.asked[2] == 0 && play.asked[3] == 0);
+        CHECK(d::OutcomeLine("zf", play.out).empty());
+    }
+
+    // A later order that names the bot takes it over; the older one brings it nowhere.
+    // case: order_gives_way_to_a_newer_order
+    {
+        CHECK(d::StillOrdered(true, 7, 7));
+        CHECK(!d::StillOrdered(true, 7, 8));
+        CHECK(!d::StillOrdered(false, 7, 7));
+        Play play;
+        d::BotLook taken = Far();
+        taken.gone = !d::StillOrdered(true, 7, 8);
+        play.Add(2, "Hunter", taken);
+        play.Pass();
+        CHECK(play.asked[2] == 0 && play.pending.empty());
+        CHECK(d::OutcomeLine("zf", play.out).empty());
+    }
+
+    // No summon out of a battleground or arena, as `.bot summon`; the line says why.
+    // case: order_leaves_a_bot_in_a_battleground
+    {
+        Play play;
+        d::BotLook fighting = Far();
+        fighting.battleground = true;
+        play.Add(2, "Hunter", fighting);
+        play.Pass();
+        play.Pass();
+        CHECK(play.asked[2] == 0 && play.pending.empty());
+        CHECK(play.out.failed.size() == 1 && play.out.failed[0] == "Hunter did not come: it is in a battleground");
+    }
+
+    // A bot that is not his is not waited for, and a raid's line stays short.
+    // case: order_names_at_most_ten_bots
+    {
+        Play play;
+        d::BotLook stranger = Loading();
+        stranger.mayBring = false;
+        for (int i = 0; i < 12; ++i)
+            play.Add(i, "Bot", stranger);
+        play.Pass();
+        CHECK(play.pending.empty() && play.out.failed.size() == 12);
+        std::string const line = d::OutcomeLine("zf", play.out);
+        std::size_t named = 0;
+        for (std::size_t at = line.find("Bot did not come"); at != std::string::npos; at = line.find("Bot did not come", at + 1))
+            ++named;
+        CHECK(named == 10);
+        CHECK(line.find("; and 2 more did not come") != std::string::npos);
+    }
+
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

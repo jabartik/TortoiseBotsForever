@@ -66,10 +66,13 @@ struct Trip
     std::uint64_t landedMs = 0;
     std::uint64_t nextMs = 0;
     dtele::Outcome outcome;
+    std::uint64_t serial = 0;
 };
 
 std::unordered_map<ObjectGuid::LowType, Trip> s_trips;
 std::unordered_map<ObjectGuid::LowType, std::uint64_t> s_lastUseMs;
+std::unordered_map<ObjectGuid::LowType, std::uint64_t> s_newestOrder;   // bot -> the serial of the last trip that named it
+std::uint64_t s_serial = 0;
 
 std::uint64_t NowMs()
 {
@@ -265,9 +268,12 @@ void SendList(Player* player)
 // One pass over a landed trip (dtele::TripPass): each bot takes the one bot teleport path; a bot already beside the caller stays.
 void SummonBots(Player* player, Trip& trip, bool callerLeft, bool waitOver)
 {
-    auto const look = [player](ObjectGuid const& guid)
+    auto const look = [player, &trip](ObjectGuid const& guid)
     {
         dtele::BotLook seen;
+        // The group's member slots, not bot->GetGroup(): they also hold a bot that is between two maps or in a battleground.
+        Group* const group = player->GetGroup();
+        seen.gone = !dtele::StillOrdered(group && group->IsMember(guid), trip.serial, s_newestOrder[guid.GetCounter()]);
         Player* bot = ObjectAccessor::FindPlayer(guid);
         if (!bot || !bot->IsInWorld())
             return seen;
@@ -276,6 +282,7 @@ void SummonBots(Player* player, Trip& trip, bool callerLeft, bool waitOver)
         seen.beside = bot->GetMapId() == player->GetMapId() && bot->GetInstanceId() == player->GetInstanceId() && bot->GetExactDist(player) < 40.0f;
         seen.mayBring = MaySummonFromParty(player, bot);
         seen.inRun = run::BotInRunningRun(bot);
+        seen.battleground = SummonBarredByBattleground(player, bot);
         return seen;
     };
     auto const bring = [player](ObjectGuid const& guid)
@@ -370,6 +377,9 @@ bool Handle(Player* player, bool gm, std::string_view tail)
     trip.startMs = nowMs;
     trip.key = d->key;
     trip.bots = bots;
+    trip.serial = ++s_serial;
+    for (dtele::Pending<ObjectGuid> const& bot : bots)
+        s_newestOrder[bot.id.GetCounter()] = trip.serial;
     s_trips[me] = std::move(trip);
     TC_LOG_INFO("tortoisebots", "TortoiseBots: dungeon {}: {} teleported to {} ({} {:.1f} {:.1f} {:.1f}), {} bot(s) to follow", d->key,
         player->GetName(), dest->stone ? "the meeting stone" : "the entrance", dest->loc.GetMapId(), dest->loc.GetPositionX(),

@@ -240,8 +240,9 @@ teleport path).
   exit outside the map, or a fixed outside point when it has neither).
 - The bots of your group follow you. Once you have landed, the ones still more than 40 yards away that `.bot summon` would bring
   are summoned to you; the automatic catch-up's wait of 30 seconds does not stop this. A bot that is being teleported or still
-  loading is waited for, up to 30 seconds. One line tells you how many were summoned and names each bot that did not come, with
-  the reason (in combat, dead, not yours to summon, and so on). A landing on another map tells you your bots stay where they are.
+  loading is waited for, up to 30 seconds. One line tells you how many were summoned and names the bots that did not come (up to
+  ten), with the reason (in combat, dead, in a battleground, not yours to summon, and so on). A bot that left your group, or that
+  a later dungeon order named, is left alone and not named. A landing on another map tells you your bots stay where they are.
   A pending trip that has not landed after 60 seconds is dropped, and logging out drops yours.
 - Rules, each with its code in this order: `disabled` (the switch is off and you are not a GameMaster), `in-combat`, `dead`,
   `in-flight` (you ride a taxi), `teleporting` (you are being teleported or a dungeon trip of yours has not landed), `in-battleground`

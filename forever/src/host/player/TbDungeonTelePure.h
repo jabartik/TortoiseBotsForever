@@ -329,7 +329,16 @@ struct BotLook
     bool beside = false;        // on the caller's map and copy, close by
     bool mayBring = false;      // `.bot summon`'s own right
     bool inRun = false;         // in a running dungeon run
+    bool gone = false;          // no longer part of the order (StillOrdered)
+    bool battleground = false;  // `.bot summon`'s battleground and arena bar
 };
+
+// Asked again at every pass, so a summon after the wait obeys what the order obeyed: the bot is still in the caller's group,
+// and no later dungeon order (the caller's or another player's) has named it.
+inline bool StillOrdered(bool inCallersGroup, std::uint64_t trip, std::uint64_t newest)
+{
+    return inCallersGroup && trip == newest;
+}
 
 // What the summon of one bot answered.
 struct BotBring
@@ -385,13 +394,15 @@ void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, bool callerLeft, 
         BotLook const bot = look(it->id);
         bool const away = !bot.here || bot.teleporting;
         std::string why;
-        if (!away && bot.beside)
+        if (bot.gone || (!away && bot.beside))
         {
             it = pending.erase(it);
             continue;
         }
         if (callerLeft)
             why = "you moved on before it was ready";
+        else if (bot.here && !bot.mayBring)
+            why = bot.inRun ? "it is in a running dungeon run" : "it is not yours to summon";
         else if (away)
         {
             if (!waitOver)
@@ -401,8 +412,8 @@ void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, bool callerLeft, 
             }
             why = bot.here ? "it is still being teleported" : "it is not in the world";
         }
-        else if (!bot.mayBring)
-            why = bot.inRun ? "it is in a running dungeon run" : "it is not yours to summon";
+        else if (bot.battleground)
+            why = "it is in a battleground";
         else
         {
             BotBring const result = bring(it->id);
@@ -430,8 +441,10 @@ inline std::string OutcomeLine(std::string const& key, Outcome const& out)
     if (!out.summoned && out.failed.empty())
         return std::string();
     std::string line = "TortoiseBots: dungeon " + key + ": " + std::to_string(out.summoned) + " bot(s) summoned";
-    for (std::string const& failed : out.failed)
-        line += "; " + failed;
+    for (std::size_t i = 0; i < out.failed.size() && i < 10; ++i)    // a raid's line stays readable
+        line += "; " + out.failed[i];
+    if (out.failed.size() > 10)
+        line += "; and " + std::to_string(out.failed.size() - 10) + " more did not come";
     return line;
 }
 }
