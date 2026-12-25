@@ -12,6 +12,7 @@
     } \
 } while (0)
 
+using ai::ShouldShieldEngagedRageTank;
 using ai::ShouldShieldTarget;
 using ai::TankForShield;
 
@@ -47,6 +48,15 @@ int main()
     CHECK(!ShouldShieldTarget(TankForShield(false, false, false, true), true, 66.0f, 20.0f));
     // A stance tank below critical: the save lands.
     CHECK(ShouldShieldTarget(TankForShield(false, false, true, false), true, 19.0f, 20.0f));
+
+    // A bear or Defensive Stance tank an enemy is on: under 35 % only (class test priest-holy-pws-bear-bal).
+    CHECK(!ShouldShieldEngagedRageTank(99.0f, 3065, 0));
+    CHECK(!ShouldShieldEngagedRageTank(65.0f, 2015, 200));
+    CHECK(!ShouldShieldEngagedRageTank(35.0f, 1085, 0));
+    CHECK(ShouldShieldEngagedRageTank(34.5f, 1070, 0));
+    // Above it only when the next swings would take the rest: nothing else is in time.
+    CHECK(ShouldShieldEngagedRageTank(40.0f, 1200, 1200));
+    CHECK(!ShouldShieldEngagedRageTank(40.0f, 1200, 1199));
 
     std::cout << "All shield-target policy tests passed.\n";
     return 0;
