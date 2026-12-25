@@ -44,7 +44,8 @@ struct World
 {
     bool shut = true;
     Door::Point self;
-    Door::Point target;               // where he follows to
+    Door::Point target;               // the one he follows
+    std::vector<Door::Point> station; // a formation point he is sent to instead (empty: none)
     std::vector<Door::Point> running; // a running follow walk (empty: none)
     mutable int pathQueries = 0;
 
@@ -59,6 +60,11 @@ struct World
         return std::fabs(a.x + (b.x - a.x) * t) < 6.0f;
     }
     std::vector<Door::Point> Way() const
+    {
+        ++pathQueries;
+        return {self, station.empty() ? target : station.front()};
+    }
+    std::vector<Door::Point> WayToLead() const
     {
         ++pathQueries;
         return {self, target};
@@ -338,6 +344,17 @@ void TestTheLeadComesBack()
     CHECK(mage.ended.size() == 2 && mage.ended[1].why == Door::Why::TimeUp);
 }
 
+// A formation station on his own side of the gate does not end the wait while the lead bot is across it.
+void TestAStationOnHisSideKeepsTheWait()
+{
+    Follower mage = Lagging("Mage", 0.0f, 7.0f);
+    ++cases;
+    CHECK(Follow(mage, 25, false, 1000, kLead) == Door::Action::Wait);
+    mage.world.station = {Door::Point{3.0f, 6.0f, 0.0f}};
+    CHECK(Follow(mage, 25, false, 2500, kLead) == Door::Action::Wait);
+    CHECK(mage.ended.empty() && Door::Waiting(mage.memory.state, "Mage"));
+}
+
 void TestAFightBegins()
 {
     DungeonPlan plan = PullPlan();
@@ -561,6 +578,7 @@ int main()
     TestFourWaitingFollowers();
     TestTheWaitRunsOut();
     TestTheLeadComesBack();
+    TestAStationOnHisSideKeepsTheWait();
     TestAFightBegins();
     TestAWalkFromFartherOutStopsShort();
     TestTheRunningWalkIsStopped();

@@ -2132,16 +2132,16 @@ struct FollowDoorWorld
         return OwnStepDoorCrossed(FollowDoorObject(bot, spot), bot->GetPhaseShift(),
             WorldPosition(bot->GetMapId(), a.x, a.y, a.z), WorldPosition(bot->GetMapId(), b.x, b.y, b.z));
     }
-    std::vector<FollowDoorWait::Point> Way() const
+    std::vector<FollowDoorWait::Point> Way() const { return dest ? PathTo(*dest) : WayToLead(); }
+    std::vector<FollowDoorWait::Point> WayToLead() const
+    {
+        if (!target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
+            return {}; // unread: a started wait stands, its seconds bound it
+        return PathTo(FollowDoorWait::Point{target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()});
+    }
+    std::vector<FollowDoorWait::Point> PathTo(FollowDoorWait::Point const& end) const
     {
         std::vector<FollowDoorWait::Point> way;
-        FollowDoorWait::Point end;
-        if (dest)
-            end = *dest;
-        else if (target && target->IsInWorld() && target->GetMapId() == bot->GetMapId())
-            end = FollowDoorWait::Point{target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()};
-        else
-            return way;
         WorldPosition const from(bot);
         for (WorldPosition const& p : from.GetPathTo(WorldPosition(bot->GetMapId(), end.x, end.y, end.z), bot))
             way.push_back(FollowDoorWait::Point{p.getX(), p.getY(), p.getZ()});

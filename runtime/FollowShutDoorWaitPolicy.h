@@ -347,7 +347,8 @@ inline std::string StatusText(std::uint32_t count, std::uint32_t door)
 //   std::vector<DoorWatch::NearDoor> Doors()   the cached doors of his map that read shut now
 //   bool Shut(NearDoor const&)                 that door reads shut now
 //   bool Crosses(NearDoor const&, Point, Point) the piece of way passes through it
-//   std::vector<Point> Way()                   the path to where he follows (a path query)
+//   std::vector<Point> Way()                   the path to the point he is sent to now (a path query)
+//   std::vector<Point> WayToLead()             the path to the one he follows (a path query)
 //   std::vector<Point> Running()               the rest of his running follow walk, from himself (empty: none)
 struct Point
 {
@@ -491,7 +492,8 @@ void Reconcile(Memory& memory, Gate const& gate, std::string const& member, bool
     }
 }
 
-// A started wait judged again, once a second: does his way still cross that door?
+// A started wait judged again, once a second: does his way to the one he follows still cross that door? A formation
+// station on his own side proves nothing.
 template <class World>
 void JudgeWay(Memory& memory, std::string const& member, std::uint32_t nowMs, World& world, std::vector<Ending>& out)
 {
@@ -502,7 +504,7 @@ void JudgeWay(Memory& memory, std::string const& member, std::uint32_t nowMs, Wo
         (memory.routeMs != 0 && ElapsedMs(memory.routeMs, nowMs) < kRouteEveryMs))
         return;
     memory.routeMs = nowMs ? nowMs : 1;
-    std::vector<Point> const way = world.Way();
+    std::vector<Point> const way = world.WayToLead();
     if (way.size() < 2 || FirstCrossing(world, way, {spot}, 100000.0f, nullptr) >= 0.0f)
         return; // no way read: the wait stands, the seconds still bound it
     memory.state.entries[Key{member, door}].waiting = false;

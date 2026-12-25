@@ -4438,6 +4438,9 @@ static void StandLeashFollowDestination(WorldObject* target, Player* bot, float 
 bool MovementAction::Follow(Unit* target, float distance, float angle)
 {
     LeashSourceScope const leashScope(*this, ai::StandLeashSource::Follow);
+    // #1265: the way out of a damaging liquid is under way: the follow waits.
+    if (ai::ExitLatchBlocks(ai, bot))
+        return true;
     // TortoiseBots.Run.FollowShutDoorWaitSec: before a follow starts, with the route it would take.
     if (target && target != bot && target->IsInWorld() && target->GetMapId() == bot->GetMapId())
     {
@@ -4447,9 +4450,6 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
         if (ai::FollowShutDoorWaitBeforeFollow(ai, bot, destX, destY, destZ))
             return true;
     }
-    // #1265: the way out of a damaging liquid is under way: the follow waits.
-    if (ai::ExitLatchBlocks(ai, bot))
-        return true;
     // A leader on the other level of a lift place (the Undercity floor under the Ruins, a mesa
     // top): ride the lift to him. The core's follow path otherwise walks down the shaft.
     if (target && !bot->GetTransport() && MoveToTravelTargetAction::FollowViaLift(ai, target))
