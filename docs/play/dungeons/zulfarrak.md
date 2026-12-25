@@ -32,7 +32,7 @@ core 0.1.44 finished all 292 steps and all 91 pulls, with 0 wipes, 0 pauses, 0 h
 265 in the pyramid event). Gahz'rilla, the optional mallet summon, was not fought: this world has no Mallet of
 Zul'Farrak, so the plan walks his altar and moves on.
 
-Since that run the plan changed for the newer core and has 292 steps. At step 26 (the amphitheatre) and step 106 (the
+Since the run of 10 December the plan changed for the newer core and has 292 steps. At step 26 (the amphitheatre) and step 106 (the
 altar) the party waits at a fixed spot and pulls the pack to it, so it no longer chases into the next packs; each spot
 was tried twice on its own, with no death at those two pulls, and one creature of a later pack came along every time. A
 group of four creatures north of the altar, which belonged to no pull, now has a pull of its own from a spot up the

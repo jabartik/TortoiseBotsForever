@@ -33,8 +33,8 @@ on core 0.1.44 finished all 380 steps and all 94 pulls, killed Zevrim Thornhoof,
 Wildshaper, with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 105 minutes. The tank never died.
 
 - **Recommended level:** 60, the level of the run on ForeverCore 0.1.44. The plan's own band is 53-58, and the earlier
-  proof below ran a level-58 party.
-- **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank with a priest,
+  run of 13 December ran a level-58 party.
+- **Party:** one tank, one healer and three damage dealers, all host bots. The run of 13 December had a warrior tank with a priest,
   a mage, a rogue and a hunter.
 - **Plan:** `dire_maul_east` (4 legs, 380 steps, 94 pulls).
 
@@ -82,7 +82,7 @@ trash unit when it joins a pull.
 | Alzzin the Wildshaper (11492) | 3 | Pulled as a boss step at the end of the cave, after the six cave pulls. | His Wither (22662) is a stacking damage-over-time effect; a long fight is what makes it hurt. |
 
 A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names it, so do not read the end note as
-a kill. This proof killed all four.
+a kill. The proof run killed all four.
 
 ## The Conservatory Door and Pusillin
 
@@ -93,12 +93,12 @@ treant; earlier runs stalled there with "no walkable path" when the gossip was r
 
 The halls past the door are Pusillin's (14354). He is not a plan step and the run never targets him. He stands
 friendly until his chase starts, and an area-of-effect attack that touches him aggros every Wildspawn Imp within 100
-yards. The proof left him alone; a party that trades area damage next to him gets the whole hall at once. Keep the
+yards. The runs left him alone; a party that trades area damage next to him gets the whole hall at once. Keep the
 first pulls in the halls single-target, or expect the chase.
 
 ## Known spots
 
-- **Steps 79-82, the Warpwood Guardians (11461).** The proof's rogue died at step 82 to a Warpwood Guardian, and an
+- **Steps 79-82, the Warpwood Guardians (11461).** The rogue of the run of 13 December died at step 82 to a Warpwood Guardian, and an
   earlier run lost its hunter at step 79 to the same mob. The guardians patrol the courtyard in long loops and their
   Regrowth heals the pack, which is why 11461 is fourth on the kill-first list, after the Warpwood Treant, the Warpwood
   Tangler and the Phase Lasher. Kill it as soon as those three are down and do not let the fight drift into the next
@@ -106,10 +106,10 @@ first pulls in the halls single-target, or expect the chase.
 - **Step 177, the Phase Lasher pair.** Pull group 46 is the Phase Lasher (13196) and the Fel Lash (13197); their
   spawns are 10 yards apart, so they always come together. The group's stand sits 13.4 yards from the Phase Lasher
   (inside the plan's kill-first reach), 22.7 yards from the Fel Lash, and clear of group 47 and Hydrospawn's patrol
-  lane. Fight them at that stand: the lasher's volleys killed the priest in an earlier run, and the proof passed this
+  lane. Fight them at that stand: the lasher's volleys killed the priest in an earlier run, and the run of 13 December passed this
   step without a death.
 - **Steps 221-223, the Wildspawn Rogues (11452).** This is the Shadowstalker ambush and group 26, the six satyrs at
-  the east end of the basin. The proof's priest died at this pull (step 222 then). The approach and the ambush point were moved off
+  the east end of the basin. The priest of the run of 13 December died at this pull (step 222 then). The approach and the ambush point were moved off
   group 26's camp and the stalker's patrol lane, and group 26 is a stand pull with 60 yards of patrol clearance. If a
   patroller joins anyway, the rogue's damage is usually what kills.
 
@@ -117,8 +117,8 @@ first pulls in the halls single-target, or expect the chase.
 
 - **Pull group 34 (step 134) can wipe a tired party.** In a full run on the newer core (379 of 379 steps, 8 deaths) that
   one fight took 7 of the deaths and the only wipe; the healer went in with 66% mana. The plan now rests the party to
-  full just before it (step 132). The proof below ran without that rest; the run on ForeverCore 0.1.44 played it.
-- **Two deaths, no wipe.** The proof lost the rogue at step 82 (Warpwood Guardian) and the priest at step 222
+  full just before it (step 132). The run of 13 December had no such rest; the run on ForeverCore 0.1.44 played it.
+- **Two deaths, no wipe, on 13 December.** The run of 13 December lost the rogue at step 82 (Warpwood Guardian) and the priest at step 222
   (Wildspawn Rogue); the priest revived both, and the tank stayed alive for the whole run. 0 wipes, 0 pauses, 0 helps.
 - **No boss scripts for this map.** Interrupts, add control, dispels and movement come from the general class AI.
   Only Lethtendris' row carries an order (Pimgib first); the other boss steps only give the party its target.
@@ -127,28 +127,29 @@ first pulls in the halls single-target, or expect the chase.
   first because they stand on the tank; the Hellcaller's Fireball and Rain of Fire hurt most.
 - **Two trash mobs flee at 15 percent health** (the Wildspawn Betrayer 11454 and the Wildspawn Hellcaller 11457).
   Nothing scripts a chase; finish a fleeing mob before the next pull.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The run
+- **Automatic crowd control was off in the run of 13 December** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The run
   placed no automatic mark; every trash unit in this wing is a demon or an elemental, so no Polymorph lands anyway.
 - **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
-  its proof value (`0`) changes nothing. The plan's own authored stand pulls are the only ones that happen.
+  its value in that run (`0`) changes nothing. The plan's own authored stand pulls are the only ones that happen.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
-  without motion and pauses a partial route as `stall:partial`. The proof had none.
-- **The sight pull was on in the proof** (`AiPlayerbot.DungeonRunLosPull = 1`, the default since 1.0): when a pack's
+  without motion and pauses a partial route as `stall:partial`. That run had none.
+- **The sight pull was on in the run of 13 December** (`AiPlayerbot.DungeonRunLosPull = 1`, the default since 1.0): when a pack's
   ranged units stand and shoot, the party steps out of their sight and holds until they come in.
-- **The proof set its own time cap** (`AiPlayerbot.DungeonRunMaxMinutes = 300`); the default is `720` since 1.0,
+- **The run of 13 December set its own time cap** (`AiPlayerbot.DungeonRunMaxMinutes = 300`); the default is `720` since 1.0,
   so there is nothing to raise.
   The run took about 111 minutes, so the default would also have fit.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends
-  the run. A pause is not a wipe: the proof had none.
+  the run. A pause is not a wipe: that run had none.
 
-## The proof run
+## The proof runs
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
+| Full run, 2026-12-23, ForeverCore 0.1.44 | level 60 | 380 of 380 steps in 105 minutes, 94 of 94 pulls, all four bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps. Pusillin left alone. |
 | Full run, 2026-12-13 | level 58 | Plan done end to end: 379 of 379 steps, 94 of 94 pulls, Zevrim Thornhoof (11490), Hydrospawn (13280), Lethtendris (14327) and Alzzin the Wildshaper (11492) dead, 0 wipes, 0 pauses, 0 helps, 2 member deaths (the rogue at step 82, the priest at step 222), the tank alive throughout, 6646 seconds (about 110 minutes). |
 
-## The keys the proof used
+## The keys of the 13 December run
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
@@ -156,7 +157,7 @@ first pulls in the halls single-target, or expect the chase.
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `300` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `300` | That run's time cap. The default is `720` since 1.0, so there is nothing to set. |
 
 The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

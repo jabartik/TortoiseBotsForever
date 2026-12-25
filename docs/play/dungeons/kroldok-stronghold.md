@@ -34,7 +34,7 @@ Zarmok, Nar'gurk, War Handler Ashka, Bossman Toof and Overlord Mugg, with 0 deat
 in about 64 minutes.
 
 - **Recommended level:** 45, the level of the proof run.
-- **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a protection warrior tank
+- **Party:** one tank, one healer and three damage dealers, all host bots. The run of 14 December had a protection warrior tank
   with a holy priest, a mage, a rogue and a hunter.
 - **Plan:** `kroldok_stronghold` (6 legs, 134 steps, 63 pulls).
 
@@ -84,7 +84,7 @@ target, and the fight is the party's ordinary class AI. Only War Handler Ashka's
 | Overlord Mugg (258968) | 5 | The last boss step, after four pulls on the final floor. | Nothing in the rows; the step only sets the target. |
 
 A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names it, so do not read the end note as
-a kill. This proof killed all six.
+a kill. The proof run killed all six.
 
 ## The upper-floor walks
 
@@ -117,7 +117,7 @@ problem.
 
 ## The Mugg floor on core 0.1.43
 
-On ForeverCore 0.1.43 Overlord Mugg and his two Centurions hit 7 to 8 times harder than in the proof run. The rows
+On ForeverCore 0.1.43 Overlord Mugg and his two Centurions hit 7 to 8 times harder than in the run of 14 December. The rows
 now kill the Centurions first (`kill_first`) and rest the party to 90 % health and 95 % mana before the last two pulls
 (steps 131 and 132). Steps 128 to 133 were played 3 times of 3 at level 45 with these rows: 0 deaths, 0 wipes, 0 pauses.
 The margin is thin: the healer's mana fell to 0-15 % in the Mugg fight, and the party's lowest health was 7 % once.
@@ -131,7 +131,7 @@ A full run on core 0.1.44 with these rows then finished 134 of 134 steps at leve
 - **One kill-first entry, no crowd-control lists.** `kill_first` is `257885`, the Twilight Centurion, and applies to
   every Centurion pack of the plan; `cc_priority`, `cc_always` and `cc_never` are empty. Ashka's two adds are the
   first-kill units on her own row.
-- **The plan row still says `draft`.** The proof is recorded on the [dungeon reference](../dungeon-reference.md)
+- **The plan row still says `draft`.** The proof run is recorded on the [dungeon reference](../dungeon-reference.md)
   page; the plan's own `comment` column changes only when the plan is exported again.
 - **Automatic crowd control was off in the live runs** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The
   run placed no automatic mark.
@@ -141,16 +141,17 @@ A full run on core 0.1.44 with these rows then finished 134 of 134 steps at leve
   `AiPlayerbot.DungeonRunLosPull = 1`, both on by default since 1.0). With the guards on, a walk re-sent without motion is
   named and a partial route pauses as `stall:partial`; with the sight pull on, a pack's ranged units that stand and
   shoot are pulled by stepping the party out of their sight and holding.
-- **The run stayed inside the default time cap.** The proof took about 67 minutes against
+- **The run stayed inside the default time cap.** The run of 14 December took about 67 minutes against
   `AiPlayerbot.DungeonRunMaxMinutes = 180`; the default is `720` since 1.0.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends
-  the run. A pause is not a wipe: the proof had none.
+  the run. A pause is not a wipe: that run had none.
 
-## The proof run
+## The proof runs
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
+| Full run, 2026-12-23, ForeverCore 0.1.44 | level 45 | 134 of 134 steps in about 64 minutes, 63 of 63 pulls, all six bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps. |
 | Full run, 2026-12-14 | level 45 | Plan done end to end: 134 of 134 steps, 63 of 63 pulls, all six bosses dead (Slavecrusher Grox, Twilight Commander Zarmok, Nar'gurk, War Handler Ashka, Bossman Toof, Overlord Mugg), 0 deaths, 0 wipes, 0 pauses, 0 helps, no assertion, about 67 minutes. The tank never died. |
 
 ## The keys the live runs used
