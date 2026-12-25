@@ -271,6 +271,15 @@ static void StarterRoundsAtLogin()
     EXPECT(k.bot->GetAmmoId() == kArrow, "the starter rounds were not selected");
     k.bot->Save();
     EXPECT(gDb.items.empty(), "the starter rounds were saved");
+    // A warrior or a rogue with a bow gets matching rounds too (a warrior tank's stand pull needs them), a mage gets none.
+    for (uint8 const klass : { CLASS_WARRIOR, CLASS_ROGUE, CLASS_MAGE })
+    {
+        Kit other = Make(false, false, false, false, klass, false);
+        Put(other.bot, INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED, kBow, 1);
+        p11::EnsureHunterStarterAmmo(other.bot);
+        Item* rounds = FirstWithKind(other.bot, kArrow, RunGivenItems::Kind::StarterAmmo);
+        EXPECT((rounds != nullptr) == (klass != CLASS_MAGE), "a class with a bow got the wrong starter rounds");
+    }
 }
 
 static void CheatRunsWhereThePartyRuleCannot()
