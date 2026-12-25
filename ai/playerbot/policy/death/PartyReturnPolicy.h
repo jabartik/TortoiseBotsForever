@@ -47,6 +47,16 @@ namespace partyreturn
         return !marked;
     }
 
+    // Once the way was free the bot walks off; a pack that then stops it must not hear "at the entrance".
+    inline constexpr float kLeftEntranceYd = 10.0f;
+    inline std::string EntranceLine();
+
+    inline std::string ReturnWaitLine(float movedYd)
+    {
+        return movedYd > kLeftEntranceYd ? "I stopped on the way, enemies are between us. Come here or use .bot summon."
+            : EntranceLine();
+    }
+
     inline bool MessageDue(std::uint32_t nowMs, std::uint32_t toldMs)
     {
         return toldMs == 0 || static_cast<std::uint32_t>(nowMs - toldMs) >= kMessageMs;

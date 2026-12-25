@@ -114,7 +114,12 @@ bool FollowChatShortcutAction::Execute(Event& event)
         if (Formation::IsNullLocation(loc) || loc.mapId == -1)
             return false;
         if (ai::FormationWalkRefused(ai, bot, loc.x, loc.y, loc.z))
+        {
+            // The follow order stands; only this walk is not made, and the player hears why.
+            if (announce)
+                ai->TellPlayerNoFacing(requester, "I cannot come yet, the way would wake enemies.");
             return false;
+        }
 
         if (MoveTo(loc.mapId, loc.x, loc.y, loc.z, false, false))
         {

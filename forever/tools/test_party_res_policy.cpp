@@ -136,6 +136,14 @@ static void TestRaisePick()
 
     CHECK(RaiseManaLine("Plchun") == "I need mana first, then I raise Plchun.");
     CHECK(RaiseEnemiesLine("Plchun") == "I cannot reach Plchun, there are enemies in between.");
+    // A wall or a ledge is not a pack: its own words, and they leave the pack line unsaid for later.
+    CHECK(RaiseNoWayLine("Plchun") == "I cannot reach Plchun, I find no way there.");
+    std::map<RaiseTargetKey, std::uint8_t> said;
+    RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    CHECK(RaiseLineFresh(said, death, kRaiseNoWaySaid));
+    CHECK(!RaiseLineFresh(said, death, kRaiseNoWaySaid));
+    CHECK(RaiseLineFresh(said, death, 2));
+    CHECK(RaiseLineFresh(said, death, 1));
 }
 
 // A way judged blocked keeps the healer beside the player: the body is not offered again until a read of the whole way
@@ -328,6 +336,16 @@ static void TestReturnPolicy()
     CHECK(EntranceLine() == "I am at the entrance, enemies are between us. Come here or use .bot summon.");
 }
 
+// The waiting bot says where it stands: at the entrance, or stopped on the way once it has walked off.
+static void TestReturnWaitLine()
+{
+    using namespace partyreturn;
+    CHECK(ReturnWaitLine(0.0f) == EntranceLine());
+    CHECK(ReturnWaitLine(kLeftEntranceYd) == EntranceLine());
+    CHECK(ReturnWaitLine(kLeftEntranceYd + 1.0f) ==
+        "I stopped on the way, enemies are between us. Come here or use .bot summon.");
+}
+
 int main()
 {
     TestRaiseScope();
@@ -336,6 +354,7 @@ int main()
     TestRaiseBlockedWay();
     TestRaiseWayReaches();
     TestReturnPolicy();
+    TestReturnWaitLine();
     std::cout << "party res policy: ok\n";
     return 0;
 }
