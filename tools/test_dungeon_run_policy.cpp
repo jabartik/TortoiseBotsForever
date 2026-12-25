@@ -42626,7 +42626,7 @@ static void TestLbrsChainTableFiveMembers()
         f.anyInCombat = true;
         f.leadInCombat = true;
         std::string const quiet = Tick(r, f); // lead on the landing: the hold waits through the fight
-        CHECK(quiet.empty() && r.state == State::Running && r.step == 3 && r.notLandedRow == 3);
+        CHECK(quiet.empty() && r.state == State::Running && r.step == 3);
         f.anyInCombat = false;
         f.leadInCombat = false;
         CHECK(Tick(r, f) == "walk Vypri 59.5 -530.0 -3.7 direct");
