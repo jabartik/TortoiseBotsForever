@@ -13,6 +13,7 @@
 #include "../forever/src/host/run/TbRunStopPure.h"
 #include "../forever/src/host/run/TbRunMidBindPure.h"
 #include "../forever/src/host/run/TbPlanMatch.h"
+#include "../forever/src/host/run/TbRunOrdersPure.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -38,6 +39,7 @@ using namespace TortoiseBots::DungeonRun;
 using ai::DungeonPlan;
 using ai::PlanStep;
 using ai::PlanStepKind;
+namespace hostOrders = TortoiseBots::run::orders;
 static bool Has(const std::string& text, const std::string& part); // defined with the note helpers below
 
 // The tuning most tests were written on: what 1.0 switched on by default, off again. A test of one of these settings turns
@@ -43794,7 +43796,7 @@ static void TestLbrsChainTableFiveMembers()
         f.leadInCombat = false;
         CHECK(Tick(r, f) == "walk Vypri 59.5 -530.0 -3.7 direct");
     }
-    // The lead slips from B to C's floor: still a plain direct step to C, no pause.
+    // The lead slips from B to C's floor: he walks to the landing alone, no party direct and no pause.
     {
         Run r = Start(&plan, 3);
         Facts f = floors();
@@ -43802,8 +43804,8 @@ static void TestLbrsChainTableFiveMembers()
         f.members = fiveAt(61.5f, -533.0f, 9.56f);
         withLeadAll(f, 3);
         f.maxMemberYd = 15.7f;
-        CHECK(Tick(r, f) == toC);
-        CHECK(r.state == State::Running);
+        CHECK(Tick(r, f) == "walk Tanky 59.5 -530.0 -3.7 range 1.50");
+        CHECK(r.state == State::Running && r.step == 3 && r.notLandedRow == 3);
     }
 }
 
@@ -43911,6 +43913,352 @@ static void TestLbrsChainSeparateFloorNotAcross()
     up.steps = {Step(PlanStepKind::Move, 0.0f, 0.0f, 10.0f), Step(PlanStepKind::MoveDirect, 1.0f, 0.0f, 15.0f)};
     auto flat = [](float, float, float z) { return z; };
     CHECK(!HopChainAcross(&up, 1, flat, 1.0f, 0.0f, 15.0f, false));
+}
+
+// Real coordinates and measured floors for the Lower Blackrock Spire chain 104 -> 105 -> 106 (A 22.9, B 9.56, C -3.7;
+// the slope beside B's edge at 60.9 -532.8 is -1.5).
+static Facts LbrsChainFacts()
+{
+    Facts f = Party(0);
+    f.pointFloorZ = [](float x, float, float z)
+    {
+        if (x > 59.0f && z < 5.0f)
+            return x > 60.5f ? -1.5f : -3.7f;
+        return z < 0.0f ? -3.7f : (z < 15.0f ? 9.56f : (z < 26.0f ? 22.9f : 29.82f));
+    };
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    return f;
+}
+
+static DungeonPlan LbrsChainPlan()
+{
+    DungeonPlan plan;
+    plan.name = "lbrs";
+    plan.steps = {Step(PlanStepKind::Move, 54.0f, -546.4f, 29.82f),
+        Step(PlanStepKind::MoveDirect, 55.0f, -547.0f, 22.9f),
+        Step(PlanStepKind::MoveDirect, 61.5f, -533.0f, 9.56f),
+        Step(PlanStepKind::MoveDirect, 59.5f, -530.0f, -3.7f),
+        Step(PlanStepKind::Move, 60.0f, -529.0f, -3.7f), Step(PlanStepKind::Rest)};
+    return plan;
+}
+
+static void LbrsChainMembers(Facts& f, const DungeonPlan& plan, std::size_t row, float leadX, float leadY, float leadZ,
+    std::vector<MemberFact> const& members)
+{
+    f.leadX = leadX;
+    f.leadY = leadY;
+    f.leadZ = leadZ;
+    f.members = members;
+    for (MemberFact& m : f.members)
+        ChainWithLead(plan, row, f, m, leadX, leadY, leadZ);
+    f.maxMemberYd = 0.0f;
+    for (MemberFact const& m : f.members)
+        if (!m.name.empty() && m.name != f.carrier)
+            f.maxMemberYd = std::max(f.maxMemberYd, ai::PlanDistance(m.x, m.y, m.z, leadX, leadY, leadZ));
+}
+
+static void LbrsMoveMember(Facts& f, std::string const& who, float x, float y, float z, const DungeonPlan& plan,
+    std::size_t row)
+{
+    for (MemberFact& m : f.members)
+        if (m.name == who)
+            m = MemberAt(who, x, y, z, 0.0f);
+    if (who == f.carrier)
+    {
+        f.leadX = x;
+        f.leadY = y;
+        f.leadZ = z;
+    }
+    for (MemberFact& m : f.members)
+        ChainWithLead(plan, row, f, m, f.leadX, f.leadY, f.leadZ);
+    f.maxMemberYd = 0.0f;
+    for (MemberFact const& m : f.members)
+        if (!m.name.empty() && m.name != f.carrier)
+            f.maxMemberYd = std::max(f.maxMemberYd, ai::PlanDistance(m.x, m.y, m.z, f.leadX, f.leadY, f.leadZ));
+}
+
+static bool LbrsParseWalk(std::string const& order, std::string& who, float& x, float& y, float& z, bool& direct)
+{
+    direct = false;
+    if (order.compare(0, 5, "walk ") != 0)
+        return false;
+    std::istringstream iss(order.substr(5));
+    if (!(iss >> who >> x >> y >> z))
+        return false;
+    std::string rest;
+    while (iss >> rest)
+        if (rest == "direct")
+            direct = true;
+    return true;
+}
+
+// The host's direct-step judge over these facts (the same pure functions the glue reads, with no path/sight join
+// across the drop face unless the follower stands with the lead on its floor).
+static hostOrders::Judged LbrsJudgeDrop(const DungeonPlan& plan, Facts const& f, std::size_t row)
+{
+    PlanStep const& s = plan.steps[row];
+    float const ground = f.pointFloorZ ? f.pointFloorZ(s.x, s.y, s.z) : s.z;
+    std::vector<hostOrders::DirectFollower> followers;
+    for (MemberFact const& m : f.members)
+    {
+        if (m.name.empty() || m.name == f.carrier)
+            continue;
+        hostOrders::DirectFollower d;
+        d.name = m.name;
+        d.alive = true;
+        d.landed = hostOrders::DirectFollowerLanded(m.x, m.y, m.z, s.x, s.y, s.z, kArriveYd, ground);
+        d.across = !d.landed && f.pointFloorZ &&
+            HopChainAcross(&plan, row, f.pointFloorZ, m.x, m.y, m.z, m.airborne);
+        if (!d.landed && !d.across)
+        {
+            float const dx = m.x - f.leadX, dy = m.y - f.leadY, dz = m.z - f.leadZ;
+            d.horizontalToLead = std::sqrt(dx * dx + dy * dy);
+            d.verticalToLead = dz;
+            d.seesLead = std::fabs(dz) <= 1.0f && d.horizontalToLead <= 5.0f;
+            d.pathComplete = false;
+            d.pathLength = -1.0f;
+            d.ownLine = false;
+        }
+        followers.push_back(d);
+    }
+    float const dx = s.x - f.leadX, dy = s.y - f.leadY;
+    return hostOrders::JudgeDirect(f.carrier, std::sqrt(dx * dx + dy * dy), s.z - f.leadZ, true, ground, s.z, true,
+        followers, true);
+}
+
+// (a) Row 106: the lead slipped to 60.9 -532.8 -1.5 (across) while four stand on B. He walks to the landing alone,
+// the hold armed at once sends each follower his own crossing from B, no party direct, no too-far, no summon; all five
+// end on C. The host's JudgeDirect refuses the party direct the base sent (too-far naming a follower).
+static void TestLbrsChainLeadSlipWalksAloneHoldArmed()
+{
+    DungeonPlan plan = LbrsChainPlan();
+    Facts f = LbrsChainFacts();
+    std::vector<MemberFact> members = {MemberAt("Tanky", 60.9f, -532.8f, -1.5f, 0.0f),
+        MemberAt("Vypri", 61.5f, -533.0f, 9.56f, 11.06f), MemberAt("Vymag", 61.5f, -533.0f, 9.56f, 11.06f),
+        MemberAt("Zappy", 61.5f, -533.0f, 9.56f, 11.06f), MemberAt("Belly", 61.5f, -533.0f, 9.56f, 11.06f)};
+    LbrsChainMembers(f, plan, 3, 60.9f, -532.8f, -1.5f, members);
+    CHECK(!f.members[1].withLead);
+    hostOrders::Judged const refused = LbrsJudgeDrop(plan, f, 3);
+    CHECK(!refused.ok && refused.code == "too-far" && refused.text.find("is not with Tanky") != std::string::npos);
+    Run r = Start(&plan, 3);
+    std::string const first = Tick(r, f);
+    CHECK(first == "walk Tanky 59.5 -530.0 -3.7 range 1.50");
+    CHECK(first.find("move ") == std::string::npos && first.find("summon") == std::string::npos);
+    CHECK(r.state == State::Running && r.step == 3 && r.notLandedRow == 3);
+    LbrsMoveMember(f, "Tanky", 59.5f, -530.0f, -3.7f, plan, 3);
+    std::string seen;
+    for (int i = 0; i < 10 && r.step == 3 && r.state == State::Running; ++i)
+    {
+        std::string const o = Tick(r, f);
+        seen += o + ";";
+        CHECK(o.find("move ") == std::string::npos && o.find("summon") == std::string::npos);
+        std::string who;
+        float x = 0, y = 0, z = 0;
+        bool direct = false;
+        if (LbrsParseWalk(o, who, x, y, z, direct) && direct && who != f.carrier)
+            LbrsMoveMember(f, who, x, y, z, plan, 3);
+    }
+    CHECK(r.step == 4 && r.state == State::Running);
+    for (MemberFact const& m : f.members)
+        if (m.name != f.carrier)
+            CHECK(std::fabs(m.x - 59.5f) < 0.01f && std::fabs(m.y + 530.0f) < 0.01f && std::fabs(m.z + 3.7f) < 0.01f);
+    CHECK(seen.find("walk Vypri 59.5 -530.0 -3.7 direct") != std::string::npos);
+    CHECK(seen.find("too-far") == std::string::npos);
+}
+
+// (b) Row 105: the lead misses B on arrival and stands on C's floor at 60.9 -532.8 -1.5 while four are still on A.
+// He counts as arrived for row 105 (across by a later landing); no walk upward and no pause; they cross 105 from A,
+// then row 106 runs by rule (a) and all end on C. The host's JudgeDirect refuses the upward move to B (over 8 yd up).
+static void TestLbrsChainLeadMissesBCountsArrived105()
+{
+    DungeonPlan plan = LbrsChainPlan();
+    Facts f = LbrsChainFacts();
+    std::vector<MemberFact> onA = {MemberAt("Tanky", 55.0f, -547.0f, 22.9f, 0.0f),
+        MemberAt("Vypri", 55.0f, -547.0f, 22.9f, 0.0f), MemberAt("Vymag", 55.0f, -547.0f, 22.9f, 0.0f),
+        MemberAt("Zappy", 55.0f, -547.0f, 22.9f, 0.0f), MemberAt("Belly", 55.0f, -547.0f, 22.9f, 0.0f)};
+    LbrsChainMembers(f, plan, 2, 55.0f, -547.0f, 22.9f, onA);
+    CHECK(LbrsJudgeDrop(plan, f, 2).ok);
+    Run r = Start(&plan, 2);
+    CHECK(Tick(r, f) == "move 61.5 -533.0 9.56 direct");
+    // The lead missed B: he stands on C's floor; the followers are still on A.
+    LbrsMoveMember(f, "Tanky", 60.9f, -532.8f, -1.5f, plan, 2);
+    hostOrders::Judged const up = LbrsJudgeDrop(plan, f, 2);
+    CHECK(!up.ok && up.code == "too-far");
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 3 && r.state == State::Running);
+    CHECK(Tick(r, f) == "walk Tanky 59.5 -530.0 -3.7 range 1.50");
+    CHECK(r.step == 3 && r.state == State::Running);
+    LbrsMoveMember(f, "Tanky", 59.5f, -530.0f, -3.7f, plan, 3);
+    std::string seen;
+    for (int i = 0; i < 20 && r.step == 3 && r.state == State::Running; ++i)
+    {
+        std::string const o = Tick(r, f);
+        seen += o + ";";
+        CHECK(o.find("move ") == std::string::npos && o.find("summon") == std::string::npos);
+        std::string who;
+        float x = 0, y = 0, z = 0;
+        bool direct = false;
+        if (LbrsParseWalk(o, who, x, y, z, direct) && direct && who != f.carrier)
+            LbrsMoveMember(f, who, x, y, z, plan, 3);
+    }
+    CHECK(r.step == 4 && r.state == State::Running);
+    for (MemberFact const& m : f.members)
+        if (m.name != f.carrier)
+            CHECK(std::fabs(m.x - 59.5f) < 0.01f && std::fabs(m.y + 530.0f) < 0.01f && std::fabs(m.z + 3.7f) < 0.01f);
+    CHECK(seen.find("walk Vypri 61.5 -533.0 9.6 direct") != std::string::npos);
+    CHECK(seen.find("walk Vypri 59.5 -530.0 -3.7 direct") != std::string::npos);
+}
+
+// (c) A follower slips off B to C's floor while the lead still stands on B: the host's JudgeDirect accepts the party
+// direct (the slipped one is across, the B followers join at the lead's spot), and the row ends on C.
+static void TestLbrsChainFollowerSlipsWhileLeadOnB()
+{
+    DungeonPlan plan = LbrsChainPlan();
+    Facts f = LbrsChainFacts();
+    std::vector<MemberFact> members = {MemberAt("Tanky", 61.5f, -533.0f, 9.56f, 0.0f),
+        MemberAt("Vypri", 61.5f, -533.0f, 9.56f, 0.0f), MemberAt("Vymag", 61.5f, -533.0f, 9.56f, 0.0f),
+        MemberAt("Zappy", 61.5f, -533.0f, 9.56f, 0.0f), MemberAt("Belly", 60.9f, -532.8f, -1.5f, 3.8f)};
+    LbrsChainMembers(f, plan, 3, 61.5f, -533.0f, 9.56f, members);
+    CHECK(f.members[4].withLead); // Belly is across by the landing floor
+    CHECK(LbrsJudgeDrop(plan, f, 3).ok);
+    Run r = Start(&plan, 3);
+    CHECK(Tick(r, f) == "move 59.5 -530.0 -3.7 direct");
+    for (char const* who : {"Tanky", "Vypri", "Vymag", "Zappy"})
+        LbrsMoveMember(f, who, 59.5f, -530.0f, -3.7f, plan, 3);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 4 && r.state == State::Running);
+}
+
+// (d) Normal play of 104 to 106 with the whole party moving together: the same three direct orders as the base.
+static void TestLbrsChainNormalPlaySameOrderLog()
+{
+    DungeonPlan plan = LbrsChainPlan();
+    Facts f = LbrsChainFacts();
+    std::vector<MemberFact> members = {MemberAt("Tanky", 54.0f, -546.4f, 29.82f, 0.0f),
+        MemberAt("Vypri", 54.0f, -546.4f, 29.82f, 0.0f), MemberAt("Vymag", 54.0f, -546.4f, 29.82f, 0.0f),
+        MemberAt("Zappy", 54.0f, -546.4f, 29.82f, 0.0f), MemberAt("Belly", 54.0f, -546.4f, 29.82f, 0.0f)};
+    LbrsChainMembers(f, plan, 1, 54.0f, -546.4f, 29.82f, members);
+    Run r = Start(&plan, 1);
+    CHECK(LbrsJudgeDrop(plan, f, 1).ok);
+    std::vector<std::string> log;
+    CHECK(Tick(r, f) == "move 55.0 -547.0 22.9 direct");
+    log.push_back("move 55.0 -547.0 22.9 direct");
+    for (char const* who : {"Tanky", "Vypri", "Vymag", "Zappy", "Belly"})
+        LbrsMoveMember(f, who, 55.0f, -547.0f, 22.9f, plan, 2);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 2 && LbrsJudgeDrop(plan, f, 2).ok);
+    CHECK(Tick(r, f) == "move 61.5 -533.0 9.56 direct");
+    log.push_back("move 61.5 -533.0 9.56 direct");
+    for (char const* who : {"Tanky", "Vypri", "Vymag", "Zappy", "Belly"})
+        LbrsMoveMember(f, who, 61.5f, -533.0f, 9.56f, plan, 3);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 3 && LbrsJudgeDrop(plan, f, 3).ok);
+    CHECK(Tick(r, f) == "move 59.5 -530.0 -3.7 direct");
+    log.push_back("move 59.5 -530.0 -3.7 direct");
+    for (char const* who : {"Tanky", "Vypri", "Vymag", "Zappy", "Belly"})
+        LbrsMoveMember(f, who, 59.5f, -530.0f, -3.7f, plan, 3);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.step == 4 && r.state == State::Running && log.size() == 3);
+}
+
+// (e) A resume in the middle of the chain uses the same rule: row 106 with the lead across at -1.5 walks him to the
+// landing alone then the hold crosses the four from B; row 105 with the lead on C's floor counts as arrived on resume.
+static void TestLbrsChainResumeMidChain()
+{
+    DungeonPlan plan = LbrsChainPlan();
+    Facts f = LbrsChainFacts();
+    std::vector<MemberFact> members = {MemberAt("Tanky", 60.9f, -532.8f, -1.5f, 0.0f),
+        MemberAt("Vypri", 61.5f, -533.0f, 9.56f, 11.06f), MemberAt("Vymag", 61.5f, -533.0f, 9.56f, 11.06f),
+        MemberAt("Zappy", 61.5f, -533.0f, 9.56f, 11.06f), MemberAt("Belly", 61.5f, -533.0f, 9.56f, 11.06f)};
+    LbrsChainMembers(f, plan, 3, 60.9f, -532.8f, -1.5f, members);
+    Run r = Start(&plan, 3);
+    Pause(r, "paused mid-chain");
+    CHECK(Resume(r));
+    CHECK(Tick(r, f) == "walk Tanky 59.5 -530.0 -3.7 range 1.50");
+    CHECK(r.state == State::Running && r.step == 3);
+    LbrsMoveMember(f, "Tanky", 59.5f, -530.0f, -3.7f, plan, 3);
+    for (int i = 0; i < 10 && r.step == 3 && r.state == State::Running; ++i)
+    {
+        std::string const o = Tick(r, f);
+        std::string who;
+        float x = 0, y = 0, z = 0;
+        bool direct = false;
+        if (LbrsParseWalk(o, who, x, y, z, direct) && direct && who != f.carrier)
+            LbrsMoveMember(f, who, x, y, z, plan, 3);
+    }
+    CHECK(r.step == 4 && r.state == State::Running);
+    // Row 105 current, lead on C's floor: a resume counts the row arrived, then row 106 walks him to the landing.
+    Facts g = LbrsChainFacts();
+    members[0] = MemberAt("Tanky", 60.9f, -532.8f, -1.5f, 0.0f);
+    members[1] = MemberAt("Vypri", 55.0f, -547.0f, 22.9f, 15.3f);
+    members[2] = MemberAt("Vymag", 55.0f, -547.0f, 22.9f, 15.3f);
+    members[3] = MemberAt("Zappy", 55.0f, -547.0f, 22.9f, 15.3f);
+    members[4] = MemberAt("Belly", 55.0f, -547.0f, 22.9f, 15.3f);
+    LbrsChainMembers(g, plan, 2, 60.9f, -532.8f, -1.5f, members);
+    Run r2 = Start(&plan, 2);
+    Pause(r2, "paused after missing B");
+    CHECK(Resume(r2));
+    CHECK(Tick(r2, g).empty());
+    CHECK(r2.step == 3 && r2.state == State::Running);
+    CHECK(Tick(r2, g) == "walk Tanky 59.5 -530.0 -3.7 range 1.50");
+}
+
+// (f) A walk back replaying row 106: a member off every edge is waited for and walked to his edge first (the wait the
+// base lacked), then his own crossings of 104 and 105, then the party direct; the host's JudgeDirect refuses the
+// party direct while he is stray.
+static void TestLbrsChainWalkBackReplay()
+{
+    DungeonPlan plan = LbrsChainPlan();
+    Facts f = LbrsChainFacts();
+    std::vector<MemberFact> members = {MemberAt("Tanky", 61.5f, -533.0f, 9.56f, 0.0f),
+        MemberAt("Vypri", 61.5f, -533.0f, 9.56f, 0.0f), MemberAt("Vymag", 50.7f, -541.0f, 26.9f, 13.4f),
+        MemberAt("Zappy", 61.5f, -533.0f, 9.56f, 0.0f), MemberAt("Belly", 61.5f, -533.0f, 9.56f, 0.0f)};
+    LbrsChainMembers(f, plan, 3, 61.5f, -533.0f, 9.56f, members);
+    hostOrders::Judged const refused = LbrsJudgeDrop(plan, f, 3);
+    CHECK(!refused.ok && refused.code == "too-far" && DirectStragglerName(refused.text) == "Vymag");
+    Run r = Start(&plan, 4);
+    r.walkBack = true;
+    r.walkBackIdx = 3;
+    r.walkBackStart = 3;
+    std::vector<std::string> orders;
+    for (int i = 0; i < 20 && r.walkBack && r.state == State::Running; ++i)
+    {
+        std::string const o = Tick(r, f);
+        if (!o.empty())
+            orders.push_back(o);
+        CHECK(o.find("summon") == std::string::npos && o.find("too-far") == std::string::npos);
+        std::string who;
+        float x = 0, y = 0, z = 0;
+        bool direct = false;
+        if (o.compare(0, 5, "move ") == 0 && o.find(" direct") != std::string::npos)
+        {
+            std::istringstream iss(o.substr(5));
+            std::string d;
+            iss >> x >> y >> z >> d;
+            for (char const* n : {"Tanky", "Vypri", "Vymag", "Zappy", "Belly"})
+                LbrsMoveMember(f, n, x, y, z, plan, 3);
+        }
+        else if (LbrsParseWalk(o, who, x, y, z, direct) && who != f.carrier)
+            LbrsMoveMember(f, who, x, y, z, plan, 3);
+    }
+    CHECK(!r.walkBack && r.state == State::Running);
+    bool sawWait = false, saw105 = false, saw106 = false, sawParty = false;
+    for (std::string const& o : orders)
+    {
+        if (o == "walk Vymag 54.0 -546.4 29.8")
+            sawWait = true;
+        if (o == "walk Vymag 55.0 -547.0 22.9 direct")
+            saw105 = true;
+        if (o == "walk Vymag 61.5 -533.0 9.6 direct")
+            saw106 = true;
+        if (o == "move 59.5 -530.0 -3.7 direct")
+            sawParty = true;
+    }
+    CHECK(sawWait && saw105 && saw106 && sawParty);
+    for (MemberFact const& m : f.members)
+        if (m.name != f.carrier)
+            CHECK(std::fabs(m.x - 59.5f) < 0.01f && std::fabs(m.y + 530.0f) < 0.01f && std::fabs(m.z + 3.7f) < 0.01f);
 }
 
 // (g) While the party stands at B nobody gathers into one point; a follower at B is sent on to C as soon as the lead has
@@ -127247,6 +127595,12 @@ int main()
     TestLbrsChainNoGatherAtLaunch();
     TestLbrsChainResumeFarLeadWalksBack();
     TestLbrsChainSeparateFloorNotAcross();
+    TestLbrsChainLeadSlipWalksAloneHoldArmed();
+    TestLbrsChainLeadMissesBCountsArrived105();
+    TestLbrsChainFollowerSlipsWhileLeadOnB();
+    TestLbrsChainNormalPlaySameOrderLog();
+    TestLbrsChainResumeMidChain();
+    TestLbrsChainWalkBackReplay();
     TestLbrsPartyAtBSentOnAfterLeadCrosses();
     TestUldamanUpDirectRowDoesNotHoldFollowers();
     TestLbrsLastDropFollowedByMoveLiftsAtRowEnd();
