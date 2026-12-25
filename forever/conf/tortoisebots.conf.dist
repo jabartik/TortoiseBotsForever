@@ -2146,7 +2146,8 @@ TortoiseBots.Run.BlinkMindsLanding = 0
 #                     base.
 #                     A refusal ends: after FollowShutDoorWaitSec (30 s when that is 0), counted per member
 #                     and door on the wait's own clock, the lead bot too, the step is allowed until the door
-#                     is seen open.
+#                     is seen open. A clock the member has not asked about for 6 s (and is not waiting
+#                     on) starts anew.
 #        Default:     1
 #
 

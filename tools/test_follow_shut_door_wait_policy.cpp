@@ -402,8 +402,9 @@ void TestTheVetoHasTheWaitsEnd()
         CHECK(MeetShut(memory.state, On(30000), "Member", ::Door(175351), 1000).wait);
         CHECK(VetoHolds(memory, "Member", ::Door(175351), 30000, 30999, out));
         CHECK(!VetoHolds(memory, "Member", ::Door(175351), 30000, 31000, out));
-        Memory other;
-        CHECK(VetoHolds(other, "Member", ::Door(175351), 30000, 1000, out));
+        Memory other; // asked every 2 s by the veto, then met by the follow: the same clock
+        for (std::uint32_t now = 1000; now < 31000; now += 2000)
+            CHECK(VetoHolds(other, "Member", ::Door(175351), 30000, now, out));
         Decision const follow = MeetShut(other.state, On(30000), "Member", ::Door(175351), 31000);
         CHECK(follow.free && !follow.wait);
     }
@@ -442,6 +443,56 @@ void TestTheClockWraps()
     CHECK(MeetShut(s, On(), "Tanky", Door(7), 15000).free);
 }
 
+// A clock nobody asks about starts anew: one refused step must not let the member through a minute later without a wait.
+void TestAClockNobodyAsksAboutStartsAnew()
+{
+    std::vector<Ending> out;
+    // Refused once, asked again 60 s later: the full time again, by the veto and by the follow.
+    {
+        ++cases;
+        Memory memory;
+        CHECK(VetoHolds(memory, "Member", ::Door(175351), 30000, 1000, out));
+        CHECK(VetoHolds(memory, "Member", ::Door(175351), 30000, 61000, out));
+        for (std::uint32_t now = 63000; now < 91000; now += 2000)
+            CHECK(VetoHolds(memory, "Member", ::Door(175351), 30000, now, out));
+        CHECK(!VetoHolds(memory, "Member", ::Door(175351), 30000, 91000, out));
+        Memory other;
+        CHECK(VetoHolds(other, "Member", ::Door(175351), 30000, 1000, out));
+        Decision const follow = MeetShut(other.state, On(30000), "Member", ::Door(175351), 61000);
+        CHECK(follow.wait && !follow.free);
+    }
+    // The walk back too.
+    {
+        ++cases;
+        Memory memory;
+        TrapWorld world;
+        CHECK(HoldsWalkBack(memory, On(30000), "Member", world.to, false, 1000, world));
+        CHECK(HoldsWalkBack(memory, On(30000), "Member", world.to, false, 61000, world));
+    }
+    // Free and on his way through: looked at on every update, the mark stays. Away for longer: it lapses, a full wait.
+    {
+        ++cases;
+        Memory memory;
+        TrapWorld world;
+        CHECK(MeetShut(memory.state, On(30000), "Member", ::Door(175351), 1000).wait);
+        for (std::uint32_t now = 1050; now <= 31500; now += 50)
+            Net(memory, On(30000), "Member", false, now, world, out);
+        CHECK(Free(memory.state, "Member", 175351));
+        world.running = {world.self, world.to};
+        for (std::uint32_t now = 31550; now <= 36000; now += 50)
+            CHECK(Net(memory, On(30000), "Member", false, now, world, out) == Action::Follow);
+        CHECK(Free(memory.state, "Member", 175351));
+        world.self.y = -100.0f; // far from the door: nobody asks
+        world.running.clear();
+        for (std::uint32_t now = 36050; now <= 60000; now += 50)
+            Net(memory, On(30000), "Member", false, now, world, out);
+        world.self.y = -2.3f;
+        world.running = {world.self, world.to};
+        CHECK(Net(memory, On(30000), "Member", false, 60050, world, out) == Action::Wait);
+        CHECK(!Free(memory.state, "Member", 175351));
+    }
+}
+
 int main()
 {
     TestKeyZeroAndGates();
@@ -452,6 +503,7 @@ int main()
     TestTheWalkBackWaitsAtAShutGate();
     TestTheVetoHasTheWaitsEnd();
     TestTheClockWraps();
+    TestAClockNobodyAsksAboutStartsAnew();
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);
     return failures ? 1 : 0;
 }
