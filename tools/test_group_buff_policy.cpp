@@ -171,6 +171,31 @@ static void TestManaBuffTargets()
     CHECK(BuffTargetFits("mark of the wild", true, 0));
 }
 
+// Fortitude first (class test priest-holy-fort-ooc): out of combat the priest's other upkeep buffs wait while
+// somebody in reach lacks Fortitude and she can cast it now, or is low enough to drink for it first.
+static void TestFortitudeFirst()
+{
+    // the held buffs, and not Fortitude itself, Prayer of Fortitude, a heal or a combat cast
+    CHECK(BuffFollowsFortitude("shadow protection"));
+    CHECK(BuffFollowsFortitude("shadow protection on party"));
+    CHECK(BuffFollowsFortitude("prayer of shadow protection on party"));
+    CHECK(BuffFollowsFortitude("divine spirit"));
+    CHECK(BuffFollowsFortitude("divine spirit on party"));
+    CHECK(BuffFollowsFortitude("prayer of spirit on party"));
+    CHECK(BuffFollowsFortitude("inner fire"));
+    CHECK(!BuffFollowsFortitude("power word: fortitude"));
+    CHECK(!BuffFollowsFortitude("power word: fortitude on party"));
+    CHECK(!BuffFollowsFortitude("prayer of fortitude on party"));
+    CHECK(!BuffFollowsFortitude("renew on party"));
+
+    // inCombat, missingInReach, castableNow, manaPct, drinkStartPct
+    CHECK(HoldBuffForFortitude(false, true, true, 90, 65));   // Fortitude can go out: it goes first
+    CHECK(HoldBuffForFortitude(false, true, false, 39, 65));  // she drinks next: keep the mana for Fortitude
+    CHECK(!HoldBuffForFortitude(false, true, false, 80, 65)); // no drink would start: nothing is starved
+    CHECK(!HoldBuffForFortitude(false, false, false, 39, 65)); // the group has it (or nobody is in reach)
+    CHECK(!HoldBuffForFortitude(true, true, true, 90, 65));   // never a fight
+}
+
 int main()
 {
     TestRefreshWindow();
@@ -183,6 +208,7 @@ int main()
     TestUpgradeQuorum();
     TestUpgradeStock();
     TestManaBuffTargets();
+    TestFortitudeFirst();
     std::printf("test_group_buff_policy: %d checks passed\n", checks);
     return 0;
 }
