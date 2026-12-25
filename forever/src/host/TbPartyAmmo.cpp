@@ -92,12 +92,31 @@ std::map<ObjectGuid, ObjectGuid>& PartyOwners()
     return *table;
 }
 
+std::map<ObjectGuid, std::uint64_t>& RealPlayerSeen()
+{
+    static auto* table = new std::map<ObjectGuid, std::uint64_t>();
+    return *table;
+}
+
 bool IsRealPlayerCharacter(ObjectGuid guid)
 {
     if (guid.IsEmpty() || BotMgr::Instance().IsBot(guid))
         return false;
-    Player* player = ObjectAccessor::FindPlayer(guid);
-    return player && player->IsInWorld() && player->GetSession() && !player->GetSession()->IsBot();
+    std::uint64_t const now = NowMs();
+    Player* player = ObjectAccessor::FindConnectedPlayer(guid);
+    if (player && player->GetSession() && !player->GetSession()->IsBot())
+    {
+        RealPlayerSeen()[guid] = now;
+        return true;
+    }
+    auto& seen = RealPlayerSeen();
+    auto const it = seen.find(guid);
+    if (it == seen.end())
+        return false;
+    if (RealPlayerWithinGrace(it->second, now))
+        return true;
+    seen.erase(it);
+    return false;
 }
 
 bool MasterIsRealPlayer(Player* bot)
@@ -406,7 +425,9 @@ std::uint32_t FillThrown(Player* bot, std::uint32_t itemId)
 
 bool Serves(Player* bot)
 {
-    if (!bot)
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive())
+        return false;
+    if (!sPlayerbotAIConfig.dungeonRunAmmoRefill)
         return false;
     BotFacts facts;
     ObjectGuid const guid = bot->GetGUID();
@@ -416,7 +437,12 @@ bool Serves(Player* bot)
     facts.owned = BotMgr::Instance().IsOwnedBot(guid);
     facts.masterIsRealPlayer = MasterIsRealPlayer(bot);
     facts.groupHasRealPlayer = GroupHasRealPlayer(bot);
-    return MayHoldFreeAmmo(facts);
+    facts.alive = true;
+    facts.inWorld = true;
+    facts.inBattleground = bot->InBattleground();
+    if (!MayHoldFreeAmmo(facts) || facts.inBattleground || run::BotInLiveRun(bot))
+        return false;
+    return Choose(bot).kind != AmmoKind::None;
 }
 
 void Tick(Player* bot)
@@ -441,19 +467,21 @@ void Tick(Player* bot)
     facts.alive = bot->IsAlive();
     facts.inWorld = true;
     facts.inBattleground = bot->InBattleground();
+    bool const inCombat = PartyInCombat(bot);
 
     std::uint64_t const uid = guid.GetCounter();
     auto const& botEntries = RunGivenItems::GuidsOfBot(uid);
     if (!botEntries.empty())
     {
         bool marked = false;
-        ObjectGuid const master = BotMgr::Instance().MasterOf(guid);
+        ObjectGuid const owner = run::OwnerBeforeRun(guid);
         auto& owners = PartyOwners();
         auto const ownerIt = owners.find(guid);
-        bool const ownerChanged = ownerIt != owners.end() && ownerIt->second != master;
-        if (ownerChanged)
-            owners.erase(ownerIt);
+        bool const ownerChanged = ownerIt != owners.end() && ownerIt->second != owner;
         bool const mayHold = MayHoldFreeAmmo(facts);
+        bool const takeBack = !inCombat && (!mayHold || ownerChanged);
+        if (takeBack && ownerIt != owners.end())
+            owners.erase(ownerIt);
         for (std::uint64_t entryGuid : botEntries)
         {
             auto it = RunGivenItems::All().find(entryGuid);
@@ -462,7 +490,7 @@ void Tick(Player* bot)
             RunGivenItems::Entry& entry = it->second;
             if (entry.kind != RunGivenItems::Kind::Ammo || entry.takeBack)
                 continue;
-            if (!mayHold || ownerChanged)
+            if (takeBack)
             {
                 entry.takeBack = true;
                 RunGivenItems::DirtyBots().insert(entry.bot);
@@ -480,7 +508,6 @@ void Tick(Player* bot)
     if (run::BotInLiveRun(bot))
         return;
 
-    bool const inCombat = PartyInCombat(bot);
     if (inCombat && !owned)
         return;
     Choice const choice = Choose(bot);

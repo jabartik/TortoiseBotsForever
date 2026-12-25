@@ -100,7 +100,9 @@ class PartyAmmoWiring(unittest.TestCase):
     def test_party_review_rules_are_wired(self):
         src = code(HOST_CPP)
         self.assertIn("RunGivenItems::GuidsOfBot", src)
-        self.assertIn("player && player->IsInWorld() && player->GetSession() && !player->GetSession()->IsBot()", src)
+        self.assertIn("ObjectAccessor::FindConnectedPlayer(guid)", src)
+        self.assertIn("RealPlayerWithinGrace(it->second, now)", src)
+        self.assertIn("bool const takeBack = !inCombat && (!mayHold || ownerChanged);", src)
         self.assertIn("ItemSearchLocation::Default", body(src, r"bool HasThrownWeapon\("))
         fill = body(src, r"std::uint32_t FillProjectiles\(")
         self.assertIn("UsableRounds(bot, projectileSubclass) < kRefillBelow", fill)
@@ -109,6 +111,7 @@ class PartyAmmoWiring(unittest.TestCase):
         tick = body(src, r"void Tick\(Player\* bot\)")
         self.assertIn("PartyOwners()", tick)
         self.assertIn("ownerChanged", tick)
+        self.assertIn("run::OwnerBeforeRun(guid)", tick)
         self.assertIn("facts.inBattleground = bot->InBattleground()", tick)
         self.assertIn("bool Serves(Player* bot)", src)
         policy = code(POLICY)

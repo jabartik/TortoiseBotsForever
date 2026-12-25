@@ -132,6 +132,12 @@ int main()
     CHECK(BestItemFor(AmmoKind::None, 60, false) == 0);
 
     // The own character says once per 10 minutes.
+    CHECK(kRealPlayerGraceMs == 120 * 1000);
+    CHECK(!RealPlayerWithinGrace(0, 1000));
+    CHECK(RealPlayerWithinGrace(1000, 1000));
+    CHECK(RealPlayerWithinGrace(1000, 1000 + 119999));
+    CHECK(!RealPlayerWithinGrace(1000, 1000 + 120000));
+    CHECK(!RealPlayerWithinGrace(2000, 1000));
     CHECK(NoticeDue(0, 1000));
     CHECK(!NoticeDue(1000, 1000));
     CHECK(!NoticeDue(1000, 1000 + 10 * 60 * 1000 - 1));

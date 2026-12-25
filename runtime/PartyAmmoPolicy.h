@@ -19,6 +19,7 @@ namespace partyammo
 inline constexpr std::uint32_t kRefillBelow = 200;
 inline constexpr std::uint64_t kRefillCooldownMs = 60 * 1000;
 inline constexpr std::uint64_t kNoticeCooldownMs = 10 * 60 * 1000;
+inline constexpr std::uint64_t kRealPlayerGraceMs = 120 * 1000;
 inline constexpr char const* kLowAmmoText = "I am low on arrows";
 inline constexpr std::uint32_t kStackSize = 200;
 inline constexpr std::uint32_t kFallbackStacks = 4;
@@ -162,6 +163,15 @@ inline bool Due(std::uint64_t lastMs, std::uint64_t nowMs, std::uint64_t windowM
     if (!lastMs || nowMs < lastMs)
         return true;
     return nowMs - lastMs >= windowMs;
+}
+
+// A real player who was connected recently (a loading screen, a logout) still counts as the party's real player
+// for this grace, so the party stacks are not taken back on a brief absence.
+inline bool RealPlayerWithinGrace(std::uint64_t lastSeenMs, std::uint64_t nowMs)
+{
+    if (!lastSeenMs || nowMs < lastSeenMs)
+        return false;
+    return nowMs - lastSeenMs < kRealPlayerGraceMs;
 }
 
 inline bool NoticeDue(std::uint64_t lastMs, std::uint64_t nowMs)

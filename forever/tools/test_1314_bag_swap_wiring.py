@@ -123,6 +123,10 @@ class BagSwapNeverDestroys(unittest.TestCase):
     def test_a_late_refusal_puts_the_item_back_where_it_was(self):
         self.assertIn("ItemPosCount(uint16((oldBagBag->GetSlot() << 8) | i)", EQUIP_ITEM)
 
+    def test_all_refusals_run_before_the_guarded_stacks_are_dropped(self):
+        last_refusal = max(EQUIP_ITEM.index("CanUnequipItem("), EQUIP_ITEM.index("ReserveBagSwapSlots("))
+        self.assertLess(last_refusal, EQUIP_ITEM.index("DestroyItem("))
+
 
 if __name__ == "__main__":
     unittest.main()

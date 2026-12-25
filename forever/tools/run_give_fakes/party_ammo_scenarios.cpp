@@ -286,12 +286,84 @@ static void FullQuiverOfOwnFullStacksIsEnough()
     EXPECT(gLogged.empty(), "a success line was logged when nothing was given");
 }
 
-static void OfflineGroupMemberIsNotARealPlayer()
+static void LoadingScreenPlayerStillCountsAsReal()
 {
     World w(false, true, false);   // pool bot, no hire: the group slot is its only link to a real player
+    w.master->inWorld = false;     // connected, still loading in
+    partyammo::Tick(w.bot);
+    EXPECT(w.bot->GetItemCount(kRoughArrow) == 800, "a player on a loading screen was not a real player");
+}
+
+static void JustGonePlayerCountsAsRealForTheGrace()
+{
+    World w(false, true, false);
+    partyammo::Tick(w.bot);
+    EXPECT(w.bot->GetItemCount(kRoughArrow) == 800, "the pool bot was not refilled");
+    w.master->connected = false;
     w.master->inWorld = false;
     partyammo::Tick(w.bot);
-    EXPECT(w.bot->GetItemCount(kRoughArrow) == 0, "an offline group member counted as a real player");
+    EXPECT(w.bot->GetItemCount(kRoughArrow) == 800, "the party stack was taken while the player was just gone");
+}
+
+static void PartyStacksAreNotTakenInAFight()
+{
+    World w(false, true, false);
+    partyammo::Tick(w.bot);
+    EXPECT(w.bot->GetItemCount(kRoughArrow) == 800, "the pool bot was not refilled");
+    uint64 const id = w.bot->GetGUID().GetCounter();
+    w.bot->combat = true;
+    BotMgr::Instance().masters.erase(id);
+    w.group->slots = { { w.bot->guid, w.bot->name } };
+    partyammo::Tick(w.bot);
+    EXPECT(w.bot->GetItemCount(kRoughArrow) == 800, "the party stack was taken in a fight");
+    w.bot->combat = false;
+    partyammo::Tick(w.bot);
+    EXPECT(w.bot->GetItemCount(kRoughArrow) == 0, "the party stack was not taken once the fight ended");
+    EXPECT(RunGivenItems::All().empty(), "the take-back left registry rows");
+}
+
+static void PartyRuleServesOnlyWhenItCanRefill()
+{
+    World w(false, true, false);
+    EXPECT(partyammo::Serves(w.bot), "the party rule did not serve a pool hunter under a real player");
+    w.bot->inBattleground = true;
+    EXPECT(!partyammo::Serves(w.bot), "the party rule claimed to serve in a battleground");
+    w.bot->inBattleground = false;
+    TortoiseBots::run::gBotInLiveRun = true;
+    EXPECT(!partyammo::Serves(w.bot), "the party rule claimed to serve in a live run");
+    TortoiseBots::run::gBotInLiveRun = false;
+    bool const refillKey = sPlayerbotAIConfig.dungeonRunAmmoRefill;
+    sPlayerbotAIConfig.dungeonRunAmmoRefill = false;
+    EXPECT(!partyammo::Serves(w.bot), "the party rule claimed to serve with the refill key off");
+    sPlayerbotAIConfig.dungeonRunAmmoRefill = refillKey;
+    EXPECT(partyammo::Serves(w.bot), "the party rule did not serve again with the refill key on");
+    w.bot->klass = CLASS_WARRIOR;
+    w.bot->slots.erase(At(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED));
+    EXPECT(partyammo::Serves(w.bot), "the party rule did not serve a warrior that needs a thrown weapon");
+    TortoiseBots::run::gBotInLiveRun = true;
+    EXPECT(!partyammo::Serves(w.bot), "the party rule claimed to serve a warrior in a live run");
+    TortoiseBots::run::gBotInLiveRun = false;
+}
+
+static void RunBindingIsNoOwnerChange()
+{
+    World w(false, true, false);
+    w.bot->klass = CLASS_ROGUE;
+    w.bot->slots.erase(At(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED));
+    partyammo::Tick(w.bot);
+    EXPECT(w.bot->GetItemCount(kThrown) == 1 && MarkedCount(w.bot, kThrown) == 1,
+        "the pool rogue got no guarded thrown weapon from the party rule");
+
+    uint64 const id = w.bot->GetGUID().GetCounter();
+    Player* tank = AddPlayer(id + 3000000);
+    BotMgr::Instance().masters[id] = tank->guid;
+    TortoiseBots::run::RunRec* rec = new TortoiseBots::run::RunRec;
+    rec->leader = tank->guid;
+    rec->bound[w.bot->GetGUID()] = { w.master->GetGUID(), true };
+    TortoiseBots::run::Records().push_back(rec);
+    partyammo::Tick(w.bot);
+    EXPECT(w.bot->GetItemCount(kThrown) == 1 && MarkedCount(w.bot, kThrown) == 1,
+        "a run's binding took the party thrown weapon back");
 }
 
 static void NoPartyRefillInBattlegrounds()
@@ -343,7 +415,11 @@ int main()
     EquippedThrownCounts();
     QuiverFullOfOwnFallsBackToTheBags();
     FullQuiverOfOwnFullStacksIsEnough();
-    OfflineGroupMemberIsNotARealPlayer();
+    LoadingScreenPlayerStillCountsAsReal();
+    JustGonePlayerCountsAsRealForTheGrace();
+    PartyStacksAreNotTakenInAFight();
+    PartyRuleServesOnlyWhenItCanRefill();
+    RunBindingIsNoOwnerChange();
     NoPartyRefillInBattlegrounds();
     RaidPartyStillRefills();
     OwnerChangeTakesThePartyStackBack();

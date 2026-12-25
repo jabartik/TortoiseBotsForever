@@ -443,16 +443,9 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
                     {
                         std::uint64_t const contentGuid = content->GetGUID().GetCounter();
                         if (!TortoiseBots::RunGivenItems::Has(contentGuid) ||
-                            TortoiseBots::RunGivenItems::IsRation(contentGuid))
+                            TortoiseBots::RunGivenItems::IsRation(contentGuid) ||
+                            TortoiseBots::RunGivenItems::IsFreeAmmo(contentGuid))
                             continue;
-                        // A guarded ammunition stack is dropped and made again after the swap; any other lent item
-                        // stays where it is (the core refuses a move of it) and leaves the whole bag alone.
-                        if (TortoiseBots::RunGivenItems::IsFreeAmmo(contentGuid))
-                        {
-                            TortoiseBots::RunGivenItems::Remove(contentGuid);
-                            bot->DestroyItem(newBagSlot, uint8(i), true);
-                            continue;
-                        }
                         return;
                     }
 
@@ -465,14 +458,6 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
                     bot->SendEquipError(unequip, item, nullptr);
                     return;
                 }
-                // Free rations are never moved: thrown out here, stocked again later.
-                for (uint32 i = 0; i < oldBagBag->GetBagSize(); ++i)
-                    if (Item* content = oldBagBag->GetItemByPos(i))
-                        if (TortoiseBots::RunGivenItems::IsRation(content->GetGUID().GetCounter()))
-                        {
-                            TortoiseBots::RunGivenItems::Remove(content->GetGUID().GetCounter());
-                            bot->DestroyItem(newBagSlot, uint8(i), true);
-                        }
                 Bag* newBag = (Bag*)item;
                 uint32 const carrySlots =
                     (newBag->IsEmpty() && !Player::IsBagPos(item->GetPos())) ? newBag->GetBagSize() : 0;
@@ -481,6 +466,11 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
                 for (uint32 i = 0; i < oldBagBag->GetBagSize(); ++i)
                     if (Item* content = oldBagBag->GetItemByPos(i))
                     {
+                        std::uint64_t const contentGuid = content->GetGUID().GetCounter();
+                        if (TortoiseBots::RunGivenItems::Has(contentGuid) &&
+                            (TortoiseBots::RunGivenItems::IsRation(contentGuid) ||
+                             TortoiseBots::RunGivenItems::IsFreeAmmo(contentGuid)))
+                            continue;   // free stacks are thrown out, never moved
                         contentSlots.push_back(i);
                         // The new bag itself, carried inside the old one, has to come out before the swap.
                         fitsNewBag.push_back(content != item && content->GetTemplate() &&
@@ -552,6 +542,25 @@ void EquipAction::EquipItem(PlayerbotAI* ai, Player* requester, Item* item, bool
                         RESET_AI_VALUE2(ItemUsage, "item usage", ItemQualifier(oldOffhand).GetQualifier());
                     return;
                 }
+                // Every refusal check has passed: only now are free rations and guarded ammunition thrown out, and
+                // they are made again after the swap.
+                for (uint32 i = 0; i < oldBagBag->GetBagSize(); ++i)
+                    if (Item* content = oldBagBag->GetItemByPos(i))
+                        if (TortoiseBots::RunGivenItems::IsRation(content->GetGUID().GetCounter()))
+                        {
+                            TortoiseBots::RunGivenItems::Remove(content->GetGUID().GetCounter());
+                            bot->DestroyItem(newBagSlot, uint8(i), true);
+                        }
+                for (uint32 i = 0; i < oldBagBag->GetBagSize(); ++i)
+                    if (Item* content = oldBagBag->GetItemByPos(i))
+                    {
+                        std::uint64_t const contentGuid = content->GetGUID().GetCounter();
+                        if (TortoiseBots::RunGivenItems::IsFreeAmmo(contentGuid))
+                        {
+                            TortoiseBots::RunGivenItems::Remove(contentGuid);
+                            bot->DestroyItem(newBagSlot, uint8(i), true);
+                        }
+                    }
                 oldBag = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, newBagSlot);
                 oldBagBag = (oldBag && oldBag->IsBag()) ? (Bag*)oldBag : nullptr;
                 carriedBySwap = fitsNewBag.size() > plan.moveOut.size();

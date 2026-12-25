@@ -211,6 +211,8 @@ public:
     bool IsBag() const { return false; }
     bool IsInTrade() const { return false; }
     bool IsSoulBound() const { return bound; }
+    ObjectGuid GetCreator() const;
+    bool IsConjuredConsumable() const { return false; }
     bool IsNotEmptyBag() const { return false; }
     bool IsEquipped() const { return (pos >> 8) == INVENTORY_SLOT_BAG_0 && (pos & 255) < INVENTORY_SLOT_BAG_START; }
     // The core's first two refusals (the loot mark, a bound item); test_run_memory_items_core.py pins the first.
@@ -327,6 +329,7 @@ public:
     uint32 ammoId = 0;
     bool sessionBot = false;
     bool inBattleground = false;
+    InventoryResult unequipResult = EQUIP_ERR_OK;
     Pet* pet = nullptr;
     uint8 backpack = 16;
     Group* group = nullptr;
@@ -560,7 +563,7 @@ public:
         }
     }
     static bool IsBagPos(uint16) { return false; }
-    InventoryResult CanUnequipItem(uint16, bool) const { return EQUIP_ERR_OK; }
+    InventoryResult CanUnequipItem(uint16, bool) const { return unequipResult; }
     uint32 equipErrors = 0;                  // what the bot was told
     void SendEquipError(InventoryResult, Item const*, Item const*) { ++equipErrors; }
 
@@ -718,6 +721,7 @@ public:
 };
 
 inline ObjectGuid Item::GetOwnerGUID() const { return creator ? creator->GetGUID() : ownerGuid; }
+inline ObjectGuid Item::GetCreator() const { return creator ? creator->GetGUID() : ObjectGuid::Empty; }
 
 inline void Item::SetState(ItemUpdateState state, Player* forPlayer)
 {
@@ -933,6 +937,7 @@ public:
     std::set<uint64> hired;
     static HireLifecycle& Instance() { static HireLifecycle life; return life; }
     bool IsHired(ObjectGuid guid) const { return hired.count(guid.GetCounter()) != 0; }
+    bool IsReceived(ObjectGuid, uint64) const { return false; }
     uint32 BagsGiven(ObjectGuid) const { return 0; }
 };
 
@@ -1076,6 +1081,23 @@ namespace run
 {
 inline bool gBotInLiveRun = false;
 inline bool BotInLiveRun(Player*) { return gBotInLiveRun; }
+inline ObjectGuid OwnerBeforeRun(ObjectGuid bot)
+{
+    ObjectGuid const master = BotMgr::Instance().MasterOf(bot);
+    for (RunRec* rec : Records())
+    {
+        if (!rec || Ended(*rec))
+            continue;
+        auto const it = rec->bound.find(bot);
+        if (it == rec->bound.end())
+            continue;
+        if (it->second.master == master)
+            return master;
+        if (rec->leader == master)
+            return it->second.master;
+    }
+    return master;
+}
 }
 }
 

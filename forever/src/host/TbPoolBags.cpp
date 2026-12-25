@@ -487,8 +487,12 @@ bool IsStockForHire(std::uint32_t entry)
 
 bool HireItemMayLeave(Player* bot, Item* item)
 {
+    if (!bot || !item)
+        return true;
+    if (RunGivenItems::Has(item->GetGUID().GetCounter()) || item->m_lootGenerated)
+        return false;
     HireLifecycle& life = HireLifecycle::Instance();
-    if (!bot || !item || !life.IsHired(bot->GetGUID()))
+    if (!life.IsHired(bot->GetGUID()))
         return true;
     bool const stock = IsStockForHire(item->GetEntry());
     bool const crafted = item->GetCreator() == bot->GetGUID();   // what the hire made itself is its own

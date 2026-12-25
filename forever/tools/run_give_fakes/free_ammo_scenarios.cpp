@@ -273,6 +273,39 @@ static void StarterRoundsAtLogin()
     EXPECT(gDb.items.empty(), "the starter rounds were saved");
 }
 
+static void CheatRunsWhereThePartyRuleCannot()
+{
+    {
+        Kit k = Make(true, false, false, false, CLASS_HUNTER, true);
+        k.bot->inBattleground = true;
+        freeammo::RefillCheatAmmo(k.bot);
+        EXPECT(CountKind(k.bot, RunGivenItems::Kind::CheatAmmo) == 1, "the cheat gave nothing in a battleground");
+    }
+    {
+        bool const refillKey = sPlayerbotAIConfig.dungeonRunAmmoRefill;
+        sPlayerbotAIConfig.dungeonRunAmmoRefill = false;
+        Kit k = Make(true, false, false, false, CLASS_HUNTER, true);
+        freeammo::RefillCheatAmmo(k.bot);
+        sPlayerbotAIConfig.dungeonRunAmmoRefill = refillKey;
+        EXPECT(CountKind(k.bot, RunGivenItems::Kind::CheatAmmo) == 1, "the cheat gave nothing with the refill key off");
+    }
+    {
+        Kit k = Make(true, false, false, false, CLASS_ROGUE, true);
+        Put(k.bot, INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED, kBow, 1);
+        TortoiseBots::run::gBotInLiveRun = true;
+        freeammo::RefillCheatAmmo(k.bot);
+        TortoiseBots::run::gBotInLiveRun = false;
+        EXPECT(CountKind(k.bot, RunGivenItems::Kind::CheatAmmo) == 1, "the cheat gave nothing to a melee class in a live run");
+    }
+    {
+        Kit k = Make(true, false, false, false, CLASS_ROGUE, true);
+        TortoiseBots::run::gBotInLiveRun = true;
+        freeammo::EnsureCheatThrown(k.bot);
+        TortoiseBots::run::gBotInLiveRun = false;
+        EXPECT(k.bot->GetItemCount(kThrown) == 1, "the cheat gave no thrown weapon to a rogue in a live run");
+    }
+}
+
 static void MaintenanceUsesTheGuardToo()
 {
     Kit k = Make(false, true, false, false, CLASS_HUNTER, false);
@@ -299,6 +332,7 @@ int main()
     LeavingThePartyLosesThePartyStack();
     FullBagsGetNothingAndOneLine();
     StarterRoundsAtLogin();
+    CheatRunsWhereThePartyRuleCannot();
     MaintenanceUsesTheGuardToo();
     if (gFailed)
     {
