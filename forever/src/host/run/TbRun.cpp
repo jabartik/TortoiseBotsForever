@@ -6111,6 +6111,14 @@ ObjectGuid BotLedRunLead(Player* bot)
     return rec && !Ended(*rec) && !IsPlayerLed(*rec) ? rec->leader : ObjectGuid::Empty;
 }
 
+ObjectGuid BotLedRunLeadOfParty(Player* bot)
+{
+    // RunOfGroupLeader also finds the run when a bound player leads the party.
+    Group* group = bot ? bot->GetGroup() : nullptr;
+    RunRec* rec = group ? RunOfGroupLeader(group->GetLeaderGUID()) : nullptr;
+    return rec && !Ended(*rec) && !IsPlayerLed(*rec) ? rec->leader : ObjectGuid::Empty;
+}
+
 std::vector<DoorWatch::NearDoor> const* BotRunNearShutDoors(Player* bot)
 {
     RunRec* rec = bot ? RunOfBot(bot) : nullptr;

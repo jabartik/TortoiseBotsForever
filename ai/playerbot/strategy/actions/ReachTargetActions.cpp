@@ -2385,7 +2385,7 @@ FollowDoorWait::Gate FollowDoorGateOf(Player* bot, std::int32_t sec)
         return gate;
     if (!bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid())
         return gate;
-    ObjectGuid const lead = TortoiseBots::BotCommands::BotLedRunLead(bot);
+    ObjectGuid const lead = TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot); // a player may lead the party
     if (lead.IsEmpty() || lead == bot->GetGUID())
         return gate; // the lead bot never asks
     if (Group* const group = bot->GetGroup(); group && group->isRaidGroup())

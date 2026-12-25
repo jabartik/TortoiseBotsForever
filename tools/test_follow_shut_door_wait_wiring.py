@@ -114,7 +114,7 @@ class Glue(unittest.TestCase):
         self.assertIn("if (tuning::FollowShutDoorWaitSec() > 0)", watch)
         self.assertIn("movespline->_Spline()", reach)
         self.assertIn("RunRoleOf(bot) != ai::OwnerRunRole::BotLed", gate)
-        self.assertIn("BotLedRunLead(bot)", gate)
+        self.assertIn("BotLedRunLeadOfParty(bot)", gate)
         self.assertIn("lead == bot->GetGUID()", gate)
         self.assertIn("IsDungeon()", gate)
         self.assertIn("IsRaid()", gate)
@@ -178,6 +178,15 @@ class Glue(unittest.TestCase):
         body = function_body(read("ai/playerbot/strategy/actions/FollowActions.cpp"),
                              r"bool FormationStationAction::Execute\(Event& event\)\s*\{")
         self.assertLess(body.index("ai::FollowShutDoorWaitBeforeFollow("), body.index("ai::OwnStepShutDoorPathVetoed("))
+
+    def test_a_player_leading_the_party_keeps_the_gate_wait(self):
+        """A bound player may lead the party of a bot-led run: the gate wait finds that run; a player-led run stays out."""
+        gate = function_body(read(REACH), r"FollowDoorWait::Gate FollowDoorGateOf\(Player\* bot, std::int32_t sec\)\s*\{")
+        self.assertIn("BotCommands::BotLedRunLeadOfParty(bot)", gate)
+        self.assertIn("return run::BotLedRunLeadOfParty(bot);", read("forever/src/host/TbHostOwnership.cpp"))
+        body = function_body(read("forever/src/host/run/TbRun.cpp"), r"ObjectGuid BotLedRunLeadOfParty\(Player\* bot\)\s*\{")
+        self.assertIn("RunOfGroupLeader(group->GetLeaderGUID())", body)
+        self.assertIn("!Ended(*rec) && !IsPlayerLed(*rec)", body)
 
     def test_run_facts_and_event(self):
         facts = read(FACTS)
