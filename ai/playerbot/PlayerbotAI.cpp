@@ -8045,6 +8045,11 @@ void PlayerbotAI::NotePlayerOrder(std::string const& verb)
     {
         orderedMs = 0;
         followDrinkHoldOrderOff = false;
+        // Both are kept for two ticks: a "no" of a moment ago must not refuse the meal asked for now.
+        if (aiObjectContext)
+            for (char const* meal : { "should drink", "should eat" })
+                if (ai::Value<bool>* const wanted = aiObjectContext->GetValue<bool>(meal))
+                    wanted->Reset();
         return;
     }
     if (ai::FollowDrinkHoldStampsOrder(verb) && HasRealPlayerMaster())

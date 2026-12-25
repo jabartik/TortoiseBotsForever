@@ -150,6 +150,11 @@ class FollowDrinkHoldWiring(unittest.TestCase):
                       "        BotMgr::Instance().NoteMovementOrder(", run)
         self.assertIn("if (PlayersMovementOrder(o.fromRun, o.placed || o.disengage || o.placeMaintenance, result))\n"
                       "        BotMgr::Instance().NotePlayerOrder(bot, o.verb != \"nc\" ? o.verb : EditedMovement(o.arg,", run)
+        # rest / drink / eat take the hold-off back BEFORE the verb judges the meal, and the kept answers with it.
+        self.assertLess(run.index("ai::FollowDrinkHoldClearsOrder(o.verb))\n        BotMgr::Instance().NotePlayerOrder(bot, o.verb);"),
+                        run.index("RunOrderDispatch(o.verb,"))
+        self.assertIn('for (char const* meal : { "should drink", "should eat" })', note)
+        self.assertIn("wanted->Reset();", note)
 
         cmd = read("forever/src/host/player/TbPlayerCmd.cpp")
         summon = body(cmd, "bool HandleSummon(Player* player", "// The live facts of one raise")
