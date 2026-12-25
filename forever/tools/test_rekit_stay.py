@@ -80,6 +80,7 @@ struct PlayerbotAI {
     void Reset(bool) {}
     bool IsJumping() { return false; }
     void StopMoving() {}
+    void EndPartyRaiseFollowHold() {}
     bool HasStrategy(std::string name, BotState state) {
         return name == "passive" ? passive[int(state)] : name == mode;
     }
