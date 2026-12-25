@@ -37,6 +37,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with bots
 
+- Party invites: an owned bot, a hire or a claimed guild bot joins only its owner's, its hirer's or its guild controller's party, as `.bot invite` has it; world bots nobody owns join as before
 - Group teleport to a meeting stone (`TortoiseBots.Player.DungeonTeleport = 1`, `TortoiseBots.Player.DungeonTeleportMinGroup = 5`, `TortoiseBots.Player.DungeonTeleportRequireRoles = 1`, `TortoiseBots.Player.DungeonTeleportCooldown = 60`).
 - Players can now customize boss tactics (kill order, AoE, fear, CC, tank spot) via `.bot tactics` or the addon (`TortoiseBots.Player.BossPlans = 1`).
 - After a disconnect, your `.bot add` party bots automatically return if you log back into the same character within 10 minutes (`TortoiseBots.Player.ReturnBotsMinutes = 10`, `0` disables); manual logout still dismisses them.
