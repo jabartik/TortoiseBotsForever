@@ -158,21 +158,25 @@ class QuestSearchesStayOffWorkers(unittest.TestCase):
         self.assertIn("eligible searches can collect candidates on a worker thread", setting)
         self.assertIn("Searches for quest givers, objectives and takers", setting)
         self.assertIn("stay on the world thread", setting)
-        self.assertIn("`TravelPickBudgetUs` only limits the scoring pass", setting)
+        self.assertIn("`TravelPickBudgetUs` limits the split searches on the world thread", setting)
 
     def test_the_quest_request_is_never_launched_on_a_worker(self):
         start = self.CHOOSER.index("bool RequestQuestTravelTargetAction::Execute(")
         quest = self.CHOOSER[start:self.CHOOSER.index("bool RequestQuestTravelTargetAction::isAllowed()", start)]
-        launch = quest[quest.index("std::async("):]
-        self.assertTrue(launch.startswith("std::async(std::launch::deferred,"),
-                        "the quest search reads Quest data on a worker thread with AsyncTravelPartitions")
+        self.assertNotIn("std::async(", quest, "the quest search reads Quest data on a worker thread")
+        self.assertNotIn("std::launch::async", quest)
+        self.assertIn("SetResumable(", quest)
+        self.assertIn("TravelPartitionTask", quest)
 
     def test_a_named_request_stays_home_for_a_quest_purpose(self):
         start = self.CHOOSER.index("bool RequestTravelTargetAction::Execute(")
         named = self.CHOOSER[start:self.CHOOSER.index("RequestTravelTargetAction::isAllowed()", start)]
         self.assertIn("ai::TravelSearchMayUseWorker(sPlayerbotAIConfig.asyncTravelPartitions, (uint32)actionPurpose)",
                       named)
-        self.assertIn("std::async((onWorker ? std::launch::async : std::launch::deferred),", named)
+        self.assertIn("if (onWorker)", named)
+        self.assertIn("std::async(std::launch::async,", named)
+        self.assertIn("SetResumable(", named)
+        self.assertNotIn("std::launch::deferred", named)
 
     def test_no_other_worker_search_names_a_quest_purpose(self):
         marker = "std::async((sPlayerbotAIConfig.asyncTravelPartitions"

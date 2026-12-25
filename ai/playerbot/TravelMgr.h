@@ -10,6 +10,9 @@
 #include "TravelPointKey.h"
 #include "policy/travel/TaxiNodeZoneCache.h"
 #include "policy/travel/TbTravelPolicy.h"
+#include <chrono>
+#include <memory>
+#include <optional>
 #include <shared_mutex>
 #include <unordered_set>
 
@@ -518,6 +521,50 @@ namespace ai
 		uint32 relevance = 0;
 	};
 
+	class TravelPartitionTask;
+
+	struct TravelSearchJob
+	{
+		std::uint32_t purposeFlag = 0;
+		std::vector<int32> entries;
+		bool onlyPossible = true;
+		float maxDistance = 10000.0f;
+		int32 grindZoneFloor = 0;
+		std::uint32_t excludeZoneId = 0;
+	};
+
+	// A resumable TravelMgr::GetPartitions walk. Step runs one turn's slice of
+	// the destination scan (bounded by the caller's budget) and resumes at the
+	// saved destination/point on the next turn; the synchronous GetPartitions
+	// runs the same scan to completion. See policy/travel/TravelPartitionScanPolicy.h.
+	// Runs on the world thread only (ChooseTravelTargetAction::Execute): the
+	// hooks read world positions and area data, and a destination reload is
+	// excluded by destinationReloadMutex and the generation check.
+	class TravelPartitionTask
+	{
+	public:
+		enum class Status : std::uint8_t { Pending = 0, Done = 1, Stale = 2 };
+
+		TravelPartitionTask(PlayerTravelInfo info, WorldPosition center,
+			std::vector<std::uint32_t> distancePartitions,
+			std::vector<TravelSearchJob> jobs,
+			std::uint64_t generation,
+			std::optional<TravelSearchJob> fallbackJob = std::nullopt);
+		~TravelPartitionTask();
+		TravelPartitionTask(TravelPartitionTask const&) = delete;
+		TravelPartitionTask& operator=(TravelPartitionTask const&) = delete;
+
+		Status Step(std::chrono::steady_clock::time_point visitStart, std::uint64_t budgetUs);
+		PartitionedTravelList TakeResult();
+		std::uint64_t generation() const { return generation_; }
+		std::uint32_t RequestMapId() const; // the map the bot stood on when it asked (the centre can be its master's map)
+
+	private:
+		class Impl;
+		std::unique_ptr<Impl> impl_;
+		std::uint64_t generation_ = 0;
+	};
+
 	//General container for all travel destinations.
 	class TravelMgr
 	{
@@ -579,6 +626,8 @@ namespace ai
 		// caller that teleports (the login scatter) uses it to search both continents from an island start.
 		DestinationList GetDestinations(const PlayerTravelInfo& info, uint32 purposeFlag = (uint32)TravelDestinationPurpose::None, const std::vector<int32>& entries = {}, bool onlyPossible = true, float maxDistance = 10000.0f, bool allMaps = false) const;
 		void GetPartitionsLock(bool getLock = true);
+		friend class TravelPartitionTask;
+		DestinationList SnapshotDestinationsLocked(uint32 purposeFlag, const std::vector<int32>& entries) const;
 		static bool IsLocationLevelValid(const WorldPosition& position, const PlayerTravelInfo& info, uint32 purposeFlag = (uint32)TravelDestinationPurpose::None, int32 grindZoneFloor = 0, uint32 excludeZoneId = 0);
 		PartitionedTravelList GetPartitions(const WorldPosition& center, const std::vector<uint32>& distancePartitions, const PlayerTravelInfo& info, uint32 purposeFlag = (uint32)TravelDestinationPurpose::None, const std::vector<int32>& entries = {}, bool onlyPossible = true, float maxDistance = 10000.0f, int32 grindZoneFloor = 0, uint32 excludeZoneId = 0) const;
 		// Zone-scoped order-leg search: like GetPartitions, but the point walk
