@@ -26,6 +26,10 @@ All notable changes to TortoiseBotsForever are documented here.
   route if a patrol cuts off the walk.
 - Dungeon runs around shut doors can retry a walk stopped at its start. The lead bot comes back for a waiting member
   only when its own trail crossed that door.
+- In bot-led runs, stalled followers check for shut doors before taking a straight rescue step.
+- In bot-led runs, followers check for shut doors before walking to the edge of their stand area.
+- In bot-led runs, a freshly revived bot looks for another escape route if a shut door blocks its first choice.
+- In bot-led runs, healers check for shut doors before walking to raise a fallen party member.
 - When a run waits for a member who is out of the world, the note says the party leader can remove them.
 - With `TortoiseBots.Run.PlayerTankGuide` (off by default), bots open ordinary doors, levers and chests. You start fights
   and events, and the guide tells you what to use and what follows (#1318).

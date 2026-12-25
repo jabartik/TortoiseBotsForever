@@ -701,6 +701,24 @@ void TestTheDoorOpensOnTheWayRound()
     CHECK(memory.state.entries.empty());
 }
 
+void TestARescueRefusalLetsTheNextFollowWait()
+{
+    ++cases;
+    Memory memory;
+    TrapWorld w;
+    NearDoor const door = ::Door(175351);
+    std::vector<Ending> out;
+    Gate const gate = On();
+    CHECK(w.Crosses(door, w.self, w.to));
+    CHECK(VetoHolds(memory, "member", door, gate.waitMs, 1000, out, DistanceToDoor(w.self, door)));
+    CHECK(!Waiting(memory.state, "member"));
+    CHECK(BeforeFollow(memory, gate, "member", false, 1500, w, out) == Action::Wait);
+    CHECK(Waiting(memory.state, "member"));
+    w.shut = false;
+    CHECK(BeforeFollow(memory, gate, "member", false, 2500, w, out) == Action::Follow);
+    CHECK(Count(out, Why::Open) == 1);
+}
+
 // The base stays: the lead's track crosses the object (he went through a door that has shut since), there is no track,
 // the walk round is longer than 60 yd, or the first leg may not be walked.
 void TestNoWayRoundIsAsBefore()
@@ -1306,6 +1324,7 @@ int main()
     TestAClockNobodyAsksAboutStartsAnew();
     TestTheTrackGoesRound();
     TestTheDoorOpensOnTheWayRound();
+    TestARescueRefusalLetsTheNextFollowWait();
     TestNoWayRoundIsAsBefore();
     TestAWaitEndsWhenTheTrackGoesRound();
     TestTheRunningWalkGoesRound();

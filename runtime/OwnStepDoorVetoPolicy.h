@@ -11,6 +11,8 @@
 //   - a vetoed step is not asked again for 2 s for the same destination (within 2 yd) and the same action; another
 //     destination or another action is asked anew; one log line per member and door in 10 s; one `door-veto` run
 //     event per member, door and step
+//   - own steps also include the straight follow rescue, the walk to the stand edge, the escape after revival,
+//     and the healer's walk to raise a party member
 // Plain data and arithmetic only (no core types); tools/test_own_step_door_veto_policy.cpp runs the table test.
 #include "RunDoorWatchPolicy.h"
 

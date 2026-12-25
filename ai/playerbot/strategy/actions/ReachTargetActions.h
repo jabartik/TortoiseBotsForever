@@ -2171,6 +2171,16 @@ namespace ai
             : ReachTargetAction(ai, "reach party member to resurrect", ai->GetRange("spell")) {}
         virtual std::string GetTargetName() override { return "party member to resurrect"; }
 
+        bool Execute(Event& event) override
+        {
+            Unit* const target = GetTarget();
+            if (target && !target->IsAlive() && target->IsInWorld() && target->GetMapId() == bot->GetMapId() &&
+                ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(),
+                    target->GetPositionZ(), "raise walk"))
+                return false;
+            return ReachTargetAction::Execute(event);
+        }
+
         // R1: a player-led party's healer reads the whole way to a dead member before she walks it in short legs, so she
         // never steps into an idle pack; a blocked way, or none at all, keeps her beside the player until the body, the player
         // or that pack moves, or 20 s pass, and it reads free (a read, without walking); a raiser short of mana does not walk.
