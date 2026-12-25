@@ -147,7 +147,7 @@ class ProcFixture(unittest.TestCase):
 
         record, printed = self.turn(update, "computing")
         self.assertEqual([row["tid"] for row in record["leaders"]], [101])
-        self.assertNotIn("lock", record["evidence"])
+        self.assertNotIn("futex wait", record["evidence"])
         self.assertIn("300.0 ms (60.0% of span)", printed.splitlines()[0])
 
     def test_only_finished_pool_workers_leave_an_unknown_verdict_with_evidence(self):
@@ -163,10 +163,11 @@ class ProcFixture(unittest.TestCase):
         else:
             self.thread(101, "R", runtime=1 if step < 2 else 20_000_001, name="map")
 
-    def test_futex_wait_with_immediate_cpu_progress_is_lock(self):
-        record, printed = self.turn(lambda step: self.lock_worker(step, resume=11), "lock")
-        self.assertEqual([row["tid"] for row in record["leaders"]], [101])
-        self.assertIn("lock: thread 101 'map', 400.0 ms (80.0% of span)", printed)
+    def test_futex_wait_is_evidence_but_never_the_verdict(self):
+        record, printed = self.turn(lambda step: self.lock_worker(step, resume=11), "unknown")
+        self.assertEqual(record["leaders"], [])
+        self.assertEqual([row["tid"] for row in record["evidence"]["futex wait"]], [101])
+        self.assertIn("futex wait: thread 101 'map', 400.0 ms (80.0% of span)", printed)
         self.assertNotIn("computing", record["evidence"])
 
     def test_futex_wait_is_a_fallback_when_computing_explains_half_the_turn(self):

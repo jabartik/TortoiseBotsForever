@@ -19,10 +19,10 @@ for BOTHANG). Buffered logs can shift this window. A pause in world-thread
 CPU progress can also be normal sleep. A slow turn that keeps the world
 thread on the CPU needs a log line. Times come from pairs of samples inside
 the span. The largest per-thread time must explain at least half the span,
-with contenders within 20% of it shown alongside it. Otherwise a futex wait
-can explain the span if it covered at least half and the thread resumed CPU
-work immediately afterward. Disk evidence cannot identify a device, and
-futex waits cannot identify a lock owner. Pressure is system-wide. An
+with contenders within 20% of it shown alongside it. Otherwise the verdict is
+unknown; threads that waited on a futex for at least half the span and then
+computed at once are listed below it, because a finished worker looks the same
+as one that is held up by a lock. Disk evidence cannot identify a device. Pressure is system-wide. An
 unavailable field is null.
 """
 
@@ -53,7 +53,8 @@ WATCHDOG_REPEAT = 5  # forever/src/host/TbPerfGuardPure.h:462
 HISTORY = BEFORE + AFTER + 2 * WATCHDOG_REPEAT
 TICK = 1 / os.sysconf("SC_CLK_TCK")
 MEASURED_KINDS = ("computing", "disk", "waiting for CPU")
-KINDS = (*MEASURED_KINDS, "lock", "unknown")
+WAIT = "futex wait"  # evidence only: a finished worker waits like one that is held up, so it is never the verdict
+KINDS = (*MEASURED_KINDS, "unknown")
 IO_WAIT = {"io_schedule", "io_schedule_timeout"}
 
 # forever/src/host/TbPerfGuardPure.h:442,491,572 and forever/src/host/TbPerfGuard.cpp:128,160,210,321,364,489.
@@ -501,7 +502,7 @@ def attribute(event, window, world_tid):
                 continue
             key = (tid, thread.start_ticks)
             if after_turn:
-                if times["lock", key] and cpu_time(before, thread):
+                if times[WAIT, key] and cpu_time(before, thread):
                     resumed.add(key)
                 continue
             if tid == world_tid:
@@ -525,12 +526,12 @@ def attribute(event, window, world_tid):
                 times["disk", key] += disk
                 details["disk", key] = disk_detail
             if lock:
-                times["lock", key] += blocked - disk
-                details["lock", key] = lock
+                times[WAIT, key] += blocked - disk
+                details[WAIT, key] = lock
     length = event.end - event.start
-    rows = {kind: [] for kind in KINDS}
+    rows = {kind: [] for kind in (*KINDS, WAIT)}
     for (kind, key), seconds in sorted(times.items(), key=lambda item: (-item[1], item[0])):
-        if kind == "lock" and (key not in resumed or not at_least(seconds, length / 2)):
+        if kind == WAIT and (key not in resumed or not at_least(seconds, length / 2)):
             continue
         tid, _ = key
         rows[kind].append({"tid": tid, "name": names[key], "ms": seconds * 1000, "share_pct": 100 * seconds / length,
@@ -594,10 +595,10 @@ class Report:
                         key=lambda row: -row["ms"])
         candidates = ranked
         if ranked and at_least(ranked[0]["ms"] / 1000, duration / 2):
-            rows["lock"] = []
+            rows[WAIT] = []
         else:
-            candidates = [dict(row, kind="lock") for row in rows["lock"]]
-            ranked = candidates + ranked
+            candidates = []
+            ranked += [dict(row, kind=WAIT) for row in rows[WAIT]]
         leaders = []
         if candidates:
             minimum = 0.8 * candidates[0]["ms"] / 1000
@@ -611,9 +612,6 @@ class Report:
             verdict = "unknown: no thread explained half the span"
         else:
             verdict = "unknown: no qualifying thread evidence"
-        if kind == "lock" and leaders[0]["tid"] != self.world_tid:
-            world = clock.threads.get(self.world_tid)
-            verdict += f", world thread {self.world_tid}" + (f" {world.name!r}" if world else "")
         print(f"{when}  {duration * 1000:.0f} ms span  {sources}  {verdict}", flush=True)
         for row in ranked[len(leaders):]:
             print(f"  {format_evidence(row)}")
