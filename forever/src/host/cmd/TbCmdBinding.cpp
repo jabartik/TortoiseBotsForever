@@ -1437,7 +1437,7 @@ std::string ReleaseRefusal(std::vector<Player*> const& bots)
         if (it == s.metas.end() || !it->second.restored || it->second.lead != bot->GetGUID())
             continue;
         if (!L::MayReleaseLead(commander.GetCounter(), OthersOf(commander, it->second, released), party))
-            return std::string(bot->GetName()) + " holds this binding and none of its other bots in the party can take it over: release those first, or bring one into the party.";
+            return std::string(bot->GetName()) + " holds this binding and none of its other bots in the party can take it over: release those by name first (an offline one has to log in), or bring one into the party.";
     }
     return std::string();
 }
