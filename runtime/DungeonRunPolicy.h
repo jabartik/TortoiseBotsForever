@@ -13401,7 +13401,7 @@ TB_RUN_FN bool Resume(Run& r, ResumeKind kind = ResumeKind::Player)
     r.entranceWay = WipeReturnRaisesAtEntrance(r); // #1265: nobody is raised where he lies
     r.standRefused = standRefusedKept;
     r.standRefusedIdx = standRefusedIdxKept;
-    r.walkBackDue = true; // a party revived at the entrance walks back the plan's way
+    r.walkBackDue = !HopChainResumeKeepsPlace(r); // a party revived at the entrance walks back the plan's way, not a chain resumed in place
     if (Current(r) && StandPullFightPoint(r, *Current(r)))
         r.standFightBackStandStep = r.step;
     else if (keptFightBackStandStep != static_cast<std::size_t>(-1) && r.step < keptFightBackStandStep)
@@ -16649,6 +16649,13 @@ TB_RUN_FN bool HopPauseKeepsHolds(const Run& r)
         return true;
     std::size_t const row = CrossingRow(r);
     return row < r.plan->steps.size() && HopMarkedDropRow(r, row);
+}
+
+// A mid-chain resume neither gathers on the lead bot nor walks back up the chain: each earlier-edge member drops on
+// from his own edge (no wipe return owed).
+inline bool HopChainResumeKeepsPlace(const Run& r)
+{
+    return !r.wipeReturnDue && !r.wipeReturnOwed && HopChainedDropRow(r, CrossingRow(r));
 }
 
 // Issue #1265: the launch point of the hop being crossed (CrossingRow): an exact hop's exact launch, or for a plain direct
@@ -60625,7 +60632,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 Pause(r, RegroupStillDeadText(r, f));
             return order;
         }
-        if (!PartyGathered(f) && !f.anyInCombat && !r.gatherWaived && !returnFetches)
+        if (!PartyGathered(f) && !f.anyInCombat && !r.gatherWaived && !returnFetches && !HopChainResumeKeepsPlace(r))
         {
             // A revived bot far away is summoned before the gather walks it.
             if (SummonRevived(r, f, order))
