@@ -2134,8 +2134,8 @@ namespace ai
         virtual std::string GetTargetName() override { return "party member to resurrect"; }
 
         // R1: a player-led party's healer reads the whole way to a dead member before she walks it in short legs, so she
-        // never steps into an idle pack; a blocked way keeps her beside the player until it reads free (read at most every
-        // 10 s, without walking), and a raiser short of mana does not walk.
+        // never steps into an idle pack; a blocked way, or none at all, keeps her beside the player until the body, the player
+        // or that pack moves, or 20 s pass, and it reads free (a read, without walking); a raiser short of mana does not walk.
         virtual bool isUseful() override
         {
             Unit* const target = GetTarget();
@@ -2161,8 +2161,6 @@ namespace ai
                 float const stopYd = seen ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
                 if (!seen || bot->GetDistance(target) > stopYd)
                 {
-                    if (ai->PartyRaiseUnreachable(target))
-                        return false; // looked for a way (and every stand) a moment ago and found none
                     std::vector<ObjectGuid> packs;
                     RaiseWalkLeg const leg = RaiseWalkLegFor(ai, bot, target, stopYd, &packs);
                     if (leg.pending)
@@ -2178,8 +2176,12 @@ namespace ai
                     }
                     if (leg.unreachable)
                     {
+                        // Held like a blocked way, or she sets out for him again as soon as a read finds a first step.
+                        ai->PartyRaiseNoteBlocked(target, rangeYd, packs);
                         ai->PartyRaiseNoteUnreachable(target);
                         ai->PartyRaiseSayNoWayOnce(target); // once a death, apart from the line about enemies
+                        if (sServerFacade.isMoving(bot))
+                            ai->StopMoving();
                         return false;
                     }
                     ai->PartyRaiseClearUnreachable(target);

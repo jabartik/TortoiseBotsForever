@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- A healer that cannot reach your dead member stays with you instead of walking to and fro; it looks again when something has moved, else after 20 s.
 - A refused `.bot follow` now gives its reason (`the way would wake enemies`) instead of `can't follow: follow`.
 - A dead bot in a dungeon you lead now waits only for the `stay` or `wait` of somebody who may order it, not of any party member.
 - A player's own character that runs low on arrows or thrown weapons in a dungeon run now says `I am low on arrows`; the run gives it none.

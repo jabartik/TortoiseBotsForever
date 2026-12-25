@@ -889,6 +889,7 @@ public:
     void PartyRaiseManaHoldReset();
     bool PartyRaiseManaHoldActive(Unit* target);
     void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs);
+    TortoiseBots::partyraise::RaiseScene PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs);
     void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); }
     TortoiseBots::partyraise::Ways& PartyWays() { return partyWays_; }
     bool PartyRaiseBlocked(Unit* target);

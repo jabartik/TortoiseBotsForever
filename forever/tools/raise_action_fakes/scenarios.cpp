@@ -231,6 +231,7 @@ public:
     bool InPlayerLedOutdoors() const { return false; }
     void StopMoving() { ++stopped; }
     void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs);
+    TortoiseBots::partyraise::RaiseScene PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs);
     bool PartyRaiseBlocked(Unit* target);
     void PartyRaiseNoteUnreachable(Unit* target);
     void PartyRaiseClearUnreachable(Unit* target);
