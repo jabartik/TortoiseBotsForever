@@ -7930,11 +7930,12 @@ void PlayerbotAI::PartyRaiseManaHoldReset()
     raiseManaHold_.Reset();
 }
 
-void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs)
+void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs,
+    bool stoppedWalk)
 {
     if (target)
         raiseBlocks_.Note(PartyRaiseDeathKey(target), WorldTimer::getMSTime(), rangeYd, packs,
-            PartyRaiseScene(target, packs));
+            PartyRaiseScene(target, packs), stoppedWalk);
 }
 
 TortoiseBots::partyraise::RaiseScene PlayerbotAI::PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs)

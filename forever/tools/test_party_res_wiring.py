@@ -52,7 +52,7 @@ class PartyRaiseWiring(unittest.TestCase):
         act = body(hdr, "class ReachPartyMemberToResurrectAction", "class ReachPartyMemberForTotemAction")
         self.assertIn("PartyRaiseManaShort(target)", act)
         self.assertIn("PartyRaiseSayManaOnce(target)", act)
-        self.assertIn("PartyRaiseNoteBlocked(target, rangeYd, packs)", act)
+        self.assertIn("PartyRaiseNoteBlocked(target, rangeYd, packs, walking)", act)
         self.assertIn("PartyRaiseSayEnemiesOnce(target)", act)
         self.assertIn("RaiseWalkLegFor(ai, bot, target, stopYd, &packs)", act)
         # A body near by but out of sight is walked to (and its way checked) up to the body; after "follow" no walk back.

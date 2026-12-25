@@ -230,7 +230,7 @@ public:
     bool InPlayerLedDungeon() const { return true; }
     bool InPlayerLedOutdoors() const { return false; }
     void StopMoving() { ++stopped; }
-    void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs);
+    void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs, bool stoppedWalk);
     TortoiseBots::partyraise::RaiseScene PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs);
     bool PartyRaiseBlocked(Unit* target);
     void PartyRaiseNoteUnreachable(Unit* target);
@@ -370,7 +370,7 @@ static void APackOnTheWayStopsItAtOnce()
     CHECK(g_world.searches == before);
     CHECK(s.ai.saidEnemies == 1);
     g_world.packs.clear();
-    CHECK(!s.action->isUseful()); // a blocked way is read again after 10 s
+    CHECK(!s.action->isUseful()); // a walk stopped by a pack is held 10 s unless the pack dies
     g_now += 10000;
     s.Tick();
     CHECK(g_walk.checked);
@@ -420,7 +420,7 @@ static void NoStandAtAllIsSaidAfterAllAreTried()
     CHECK(!s.ai.raiseUnreachableUntilMs_.empty());
 }
 
-// After a pack block the way is read every 10 s; a read that is still trying stands goes on a second later, not ten.
+// After a pack block has been read anew, a read still trying stands goes on a second later, not after the full wait.
 static void ALateStandAfterABlockDoesNotWaitTenSecondsEach()
 {
     Stage s(100.0f);

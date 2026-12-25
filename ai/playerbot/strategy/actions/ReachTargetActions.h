@@ -2161,6 +2161,9 @@ namespace ai
                 float const stopYd = seen ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
                 if (!seen || bot->GetDistance(target) > stopYd)
                 {
+                    // A leg for this body a moment ago: a refusal now stops a walk already begun.
+                    bool const walking = raiseLegTarget_ == target->GetGUID() &&
+                        static_cast<uint32>(WorldTimer::getMSTime() - raiseLegMs_) < 5000;
                     std::vector<ObjectGuid> packs;
                     RaiseWalkLeg const leg = RaiseWalkLegFor(ai, bot, target, stopYd, &packs);
                     if (leg.pending)
@@ -2168,7 +2171,7 @@ namespace ai
                     if (leg.blocked)
                     {
                         ai->PartyRaiseClearUnreachable(target);
-                        ai->PartyRaiseNoteBlocked(target, rangeYd, packs);
+                        ai->PartyRaiseNoteBlocked(target, rangeYd, packs, walking);
                         ai->PartyRaiseSayEnemiesOnce(target);
                         if (sServerFacade.isMoving(bot))
                             ai->StopMoving();
@@ -2177,7 +2180,7 @@ namespace ai
                     if (leg.unreachable)
                     {
                         // Held like a blocked way, or she sets out for him again as soon as a read finds a first step.
-                        ai->PartyRaiseNoteBlocked(target, rangeYd, packs);
+                        ai->PartyRaiseNoteBlocked(target, rangeYd, packs, walking);
                         ai->PartyRaiseNoteUnreachable(target);
                         ai->PartyRaiseSayNoWayOnce(target); // once a death, apart from the line about enemies
                         if (sServerFacade.isMoving(bot))
