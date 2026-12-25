@@ -5,7 +5,7 @@ The build fetches the observability dashboard for the platform from this module'
 published SHA-256 and installs it next to worldserver, together with the generated zone art. This test runs `cmake` on
 a tiny stand-in core (a no-op `trinity_add_module` and one dummy module source) with the repository added as the module:
 
-  * no network                      -> configure succeeds, one warning, no program, the build goes on
+  * release files not yet published  -> configure succeeds, one warning, no program; configure can retry
   * a release with a matching hash  -> the program lands in build/tortoise-observability and installs next to the server
   * a release with a wrong hash     -> refused with the same warning
   * TORTOISEBOTS_DASHBOARD_DOWNLOAD=OFF -> no download, no warning; the art rule stays
@@ -13,19 +13,15 @@ a tiny stand-in core (a no-op `trinity_add_module` and one dummy module source) 
 The generated ForeverCore art set (`maps/`, `icons/` and the lookup tables) is installed into `forever-art/` next to the
 program, where the auto-start looks for it when `TortoiseBots.Dashboard.ArtDir` is empty.
 
-Run:  python3 -m unittest forever/tools/test_dashboard_install.py        (needs cmake and a C++ compiler)
+Run:  python3 -m unittest forever/tools/test_dashboard_install.py        (needs cmake, plus Ninja for multi-config)
       DASH_INSTALL_MUTATE=1 python3 -m unittest forever/tools/test_dashboard_install.py   (install rule removed: must FAIL)
 """
-import functools
 import hashlib
-import http.server
 import os
 import re
 import shutil
-import socket
 import subprocess
 import tempfile
-import threading
 import unittest
 from pathlib import Path
 
@@ -33,12 +29,22 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 CMAKE = ROOT / "CMakeLists.txt"
 PROGRAM = "tortoise-observability-windows-amd64.exe" if os.name == "nt" else "tortoise-observability-linux-amd64"
 WARNING = "could not download the dashboard program"
+WINDOWS_PROGRAM = "tortoise-observability-windows-amd64.exe"
 
 STANDIN_CORE = """cmake_minimum_required(VERSION 3.16)
-project(standin CXX)
+project(standin NONE)
+set(CMAKE_CXX_CREATE_STATIC_LIBRARY "")
 function(trinity_add_module library loader)
 endfunction()
+# The stand-in has no bundled zlib. Simulate the Windows install layout on any host.
+set(UNIX TRUE)
+if(TEST_WINDOWS_LAYOUT)
+  set(WIN32 TRUE)
+  file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/worldserver-$<CONFIG>.exe" CONTENT "$<CONFIG>")
+  install(PROGRAMS "${CMAKE_BINARY_DIR}/worldserver-$<CONFIG>.exe" DESTINATION "." RENAME "worldserver.exe")
+endif()
 add_subdirectory(module)
+set_target_properties(tortoisebots PROPERTIES LINKER_LANGUAGE CXX)
 """
 
 
@@ -50,33 +56,10 @@ def module_cmake():
     return text
 
 
-def free_port():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
-class Release:
-    """A local release folder served over HTTP."""
-
-    def __init__(self, directory, program_bytes, sha_hex):
-        self.directory = Path(directory)
-        self.directory.mkdir(parents=True, exist_ok=True)
-        (self.directory / PROGRAM).write_bytes(program_bytes)
-        (self.directory / "tortoise-observability-sha256.txt").write_text(f"{sha_hex}  {PROGRAM}\n")
-        handler = functools.partial(QuietHandler, directory=str(self.directory))
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
-
-    def close(self):
-        self.server.shutdown()
-        self.server.server_close()
-
-
-class QuietHandler(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
+def publish_release(directory, program_bytes, sha_hex):
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / PROGRAM).write_bytes(program_bytes)
+    (directory / "tortoise-observability-sha256.txt").write_text(f"{sha_hex}  {PROGRAM}\n")
 
 
 def write_module(tmp):
@@ -94,19 +77,19 @@ def write_module(tmp):
     (tmp / "CMakeLists.txt").write_text(STANDIN_CORE)
 
 
-def configure(tmp, url, download="ON", seed=False):
+def configure(tmp, url, download="ON", seed=None, extra=()):
     build = tmp / "build"
     if seed:
         target = build / "tortoise-observability"
         target.mkdir(parents=True)
-        (target / PROGRAM).write_bytes(b"seeded")
-        os.chmod(target / PROGRAM, 0o755)
+        (target / seed).write_bytes(b"seeded")
+        os.chmod(target / seed, 0o755)
     result = subprocess.run(
         ["cmake", "-S", str(tmp), "-B", str(build),
          "-DBUILD_TORTOISEBOTS=1",
          f"-DTORTOISEBOTS_DASHBOARD_DOWNLOAD={download}",
          f"-DTORTOISEBOTS_DASHBOARD_RELEASE_URL={url}",
-         f"-DTORTOISEBOTS_DASHBOARD_ART_DIR={tmp / 'art'}"],
+         f"-DTORTOISEBOTS_DASHBOARD_ART_DIR={tmp / 'art'}", *extra],
         capture_output=True, text=True)
     return result, build
 
@@ -115,29 +98,37 @@ def output(result):
     return " ".join((result.stdout + result.stderr).split())
 
 
-@unittest.skipUnless(shutil.which("cmake") and shutil.which("c++"), "cmake or a C++ compiler not installed")
+@unittest.skipUnless(shutil.which("cmake"), "cmake not installed")
 class DashboardInstall(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.tmp = Path(self._tmp.name)
+        self._tmp = tempfile.TemporaryDirectory(dir=ROOT)
+        self.tmp = Path(self._tmp.name).resolve()
+        self.release = self.tmp / "release"
+        self.release_url = self.release.as_uri()
         write_module(self.tmp)
 
     def tearDown(self):
         self._tmp.cleanup()
 
-    def test_offline_configure_warns_once_and_continues(self):
-        result, build = configure(self.tmp, f"http://127.0.0.1:{free_port()}")
+    def test_unpublished_release_warns_once_and_can_retry(self):
+        result, build = configure(self.tmp, self.release_url)
         self.assertEqual(result.returncode, 0, output(result))
         self.assertEqual(output(result).count(WARNING), 1, output(result))
+        self.assertIn(self.release_url + "/tortoise-observability-sha256.txt", output(result))
+        self.assertIn("run CMake configure again", output(result))
         self.assertFalse((build / "tortoise-observability" / PROGRAM).exists())
+
+        program = b"published"
+        publish_release(self.release, program, hashlib.sha256(program).hexdigest())
+        result, _ = configure(self.tmp, self.release_url)
+        self.assertEqual(result.returncode, 0, output(result))
+        self.assertNotIn(WARNING, output(result))
+        self.assertEqual((build / "tortoise-observability" / PROGRAM).read_bytes(), program)
 
     def test_verified_release_is_fetched_and_installed(self):
         program = b"#!/bin/sh\necho tortoise-observability\n"
-        release = Release(self.tmp / "release", program, hashlib.sha256(program).hexdigest())
-        try:
-            result, build = configure(self.tmp, release.url)
-        finally:
-            release.close()
+        publish_release(self.release, program, hashlib.sha256(program).hexdigest())
+        result, build = configure(self.tmp, self.release_url)
         self.assertEqual(result.returncode, 0, output(result))
         self.assertNotIn(WARNING, output(result))
         fetched = build / "tortoise-observability" / PROGRAM
@@ -157,17 +148,14 @@ class DashboardInstall(unittest.TestCase):
         self.assertTrue((root / "forever-art" / "spells-text.json").is_file())
 
     def test_checksum_mismatch_is_refused(self):
-        release = Release(self.tmp / "release", b"tampered", "0" * 64)
-        try:
-            result, build = configure(self.tmp, release.url)
-        finally:
-            release.close()
+        publish_release(self.release, b"tampered", "0" * 64)
+        result, build = configure(self.tmp, self.release_url)
         self.assertEqual(result.returncode, 0, output(result))
         self.assertEqual(output(result).count(WARNING), 1, output(result))
         self.assertFalse((build / "tortoise-observability" / PROGRAM).exists())
 
     def test_option_off_does_not_fetch(self):
-        result, build = configure(self.tmp, f"http://127.0.0.1:{free_port()}", download="OFF")
+        result, build = configure(self.tmp, self.release_url, download="OFF")
         self.assertEqual(result.returncode, 0, output(result))
         self.assertNotIn(WARNING, output(result))
         self.assertNotIn("downloading the dashboard program", output(result))
@@ -176,12 +164,58 @@ class DashboardInstall(unittest.TestCase):
 
     def test_install_rule_names_the_program_and_the_art(self):
         # A build folder with the program already there (a previous configure) needs no network at all.
-        result, build = configure(self.tmp, f"http://127.0.0.1:{free_port()}", seed=True)
+        result, build = configure(self.tmp, self.release_url, seed=PROGRAM)
         self.assertEqual(result.returncode, 0, output(result))
         self.assertNotIn(WARNING, output(result))
         install = (build / "module" / "cmake_install.cmake").read_text()
         self.assertIn(PROGRAM, install)
         self.assertIn("forever-art", install)
+
+    def check_windows_install(self, generator_args, configs):
+        original = self.tmp / "original prefix"
+        result, build = configure(
+            self.tmp, self.release_url, seed=WINDOWS_PROGRAM,
+            extra=("-DTEST_WINDOWS_LAYOUT=ON", f"-DCMAKE_INSTALL_PREFIX={original}", *generator_args))
+        self.assertEqual(result.returncode, 0, output(result))
+        for config in configs:
+            with self.subTest(config=config):
+                prefix = self.tmp / f"new {config} prefix"
+                installed = subprocess.run(
+                    ["cmake", "--install", str(build), "--config", config, "--prefix", str(prefix)],
+                    capture_output=True, text=True)
+                self.assertEqual(installed.returncode, 0, output(installed))
+                self.assertEqual((prefix / "worldserver.exe").read_text(), config)
+                self.assertTrue((prefix / WINDOWS_PROGRAM).is_file(), output(installed))
+                self.assertTrue((prefix / "forever-art" / "maps" / "1.webp").is_file(), output(installed))
+                self.assertFalse(original.exists(), output(installed))
+
+    def test_windows_single_config_install_follows_prefix(self):
+        generator = "Ninja" if os.name == "nt" else "Unix Makefiles"
+        if generator == "Ninja" and not shutil.which("ninja"):
+            self.skipTest("Ninja not installed")
+        self.check_windows_install(("-G", generator, "-DCMAKE_BUILD_TYPE=Release"), ("Release",))
+
+    @unittest.skipUnless(shutil.which("ninja"), "Ninja not installed")
+    def test_windows_multi_config_install_follows_prefix(self):
+        self.check_windows_install(("-G", "Ninja Multi-Config"), ("Debug", "Release"))
+
+
+class BuildWiring(unittest.TestCase):
+    def test_slice_option_names_the_source_list_it_reads(self):
+        cmake = module_cmake()
+        manifest = re.search(r"set\(TB_SLICE_LIST \$\{CMAKE_CURRENT_SOURCE_DIR\}/([^\s)]+)\)", cmake)[1]
+        self.assertTrue((ROOT / manifest).is_file())
+        option_at = cmake.index("option(TORTOISEBOTS_SLICE1 ")
+        self.assertIn(manifest, cmake[option_at:cmake.index("\n", option_at)])
+        self.assertNotIn("forever/SLICE1.txt", cmake[:option_at])
+
+    def test_windows_launcher_accepts_the_installed_program_and_dashboard_flags(self):
+        launcher = (ROOT / "tools/observability/run-dashboard-forever.ps1").read_text()
+        self.assertIn(WINDOWS_PROGRAM, launcher)
+        self.assertIn("Get-Setting 'TBDASH_INSTALL_DIR' $PSScriptRoot", launcher)
+        self.assertIn("'-data-dir', (Get-Setting 'TBDASH_DATA_DIR' $installDir)", launcher)
+        self.assertIn("'forever-art'", launcher)
+        self.assertIn("@dashArgs @args", launcher)
 
 
 if __name__ == "__main__":

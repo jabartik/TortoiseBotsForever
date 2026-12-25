@@ -212,6 +212,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Server owners
 
+- The bot engine build option names the source list it uses.
+- On Windows, the dashboard and its map art install beside the server when you change the install prefix.
+- The Windows dashboard script finds the installed program and map art and accepts extra dashboard flags.
+- Dashboard download warnings show what failed and when to retry if a release is still being published.
 - The missing resist-gear table warning explains why swaps are skipped and lists the database files to apply.
 - Startup only clears overlapping core hire brokers when bots and hiring are enabled.
 - Removed two unused jump settings. Existing configuration files can keep those lines.

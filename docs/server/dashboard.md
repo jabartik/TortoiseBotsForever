@@ -92,36 +92,56 @@ If the program is somewhere else, set `TortoiseBots.Dashboard.Bin` (an absolute 
 
 #### Manual build (fallback)
 
-Turn the download off with `-DTORTOISEBOTS_DASHBOARD_DOWNLOAD=OFF` at configure time, or use this path when the configure had no network. Build the program and put it next to `worldserver`:
+Use these steps if the release download was unavailable or you configured with
+`-DTORTOISEBOTS_DASHBOARD_DOWNLOAD=OFF`. On Linux, build the program and put it next to `worldserver`:
 
 ```bash
 cd tools/observability
-go build -o tortoise-observability ./cmd/server                     # Windows: -o tortoise-observability.exe
+go build -o tortoise-observability ./cmd/server
 cp tortoise-observability /path/to/the/folder/holding/worldserver/
 ```
 
-The configure warns once when the download fails and finishes the rest of the build; the server then runs without a dashboard until the program is in place. Generate the art set into `<parent of the core>/data/forever-art` as described under [Map artwork](#map-artwork), then rebuild and install, or copy it into `forever-art/` beside the program yourself.
+On Windows, run `go build -o tortoise-observability.exe ./cmd/server` from `tools/observability`, then copy the
+program next to `worldserver.exe`. Generate the art set into `<parent of the core>/data/forever-art` as described
+under [Map artwork](#map-artwork). Run the install again or copy the art into `forever-art/` beside the program.
 
 ### The Forever start script (by hand)
 
-`tools/observability/run-dashboard-forever.sh` starts the binary with ForeverCore's defaults and accepts extra flags:
+On Linux, `tools/observability/run-dashboard-forever.sh` starts a manually built binary and accepts extra flags.
 
 ```bash
 ./tools/observability/run-dashboard-forever.sh
 ```
 
-It expects `tools/observability/tortoise-observability`. Its environment variables and defaults:
+The Linux script expects `tools/observability/tortoise-observability`.
+
+On Windows, run the PowerShell script from the module checkout. Set `TBDASH_INSTALL_DIR` to the folder containing
+`worldserver.exe`, which is the Windows CMake install prefix.
+
+```powershell
+$env:TBDASH_INSTALL_DIR = 'C:\Game Server'
+.\tools\observability\run-dashboard-forever.ps1 -http-port 8100
+```
+
+The script runs from that folder and looks for the installed `tortoise-observability-windows-amd64.exe` first,
+then the manually built `tortoise-observability.exe`. If you copy the script beside the program, you can leave
+`TBDASH_INSTALL_DIR` unset. Set `TBDASH_DATA_DIR` to the server's `LogsDir` if the data files are elsewhere.
+Set `TBDASH_ART_DIR` if the art is outside the installed `forever-art` folder. Extra dashboard flags override
+the script defaults.
+
+Both scripts read these environment variables.
 
 | Variable | Default |
 | :--- | :--- |
-| `DB_HOST`, `DB_PORT` | `127.0.0.1`, `3310` |
+| `DB_HOST`, `DB_PORT` | `127.0.0.1`, `3310` on Linux or `3306` on Windows |
 | `DB_USER`, `DB_PASSWORD` | `trinity`, `trinity` |
 | `DB_LOGIN`, `DB_CHAR`, `DB_WORLD` | `auth`, `characters`, `world` |
 | `HTTP_HOST`, `HTTP_PORT` | `127.0.0.1`, `8095` |
 | `UDP_HOST`, `UDP_PORT` | `127.0.0.1`, `9195` |
 | `MIN_GM_LEVEL` | `2` |
 
-Set the variables for your server, then open `http://localhost:8095` and sign in. If port 8095 is taken, the daemon says so; pass `-http-port` (or set `HTTP_PORT`) to move it.
+Set the variables for your server and open the address the dashboard prints. It starts at `http://localhost:8095`
+by default and tries the next nine ports if needed. Pass `-http-port` or set `HTTP_PORT` to choose a starting port.
 
 ### Manual start
 

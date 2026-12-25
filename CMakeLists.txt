@@ -37,9 +37,7 @@ file(GLOB_RECURSE PRIVATE_SOURCES CONFIGURE_DEPENDS
 # headers, so they too belong to the TORTOISEBOTS_SLICE1 build only.
 list(FILTER PRIVATE_SOURCES EXCLUDE REGEX "/forever/src/(slice/[^/]*|host/TbHost[^/]*)\\.cpp$")
 
-# Slice 1 (forever/docs/SLICE1-R2-NOTES.md): the legacy bot brain files listed in forever/SLICE1.txt, built next to the
-# module. OFF (the default) leaves the module exactly as it was: nothing below this option runs.
-option(TORTOISEBOTS_SLICE1 "Also build the slice-1 legacy bot engine (forever/SLICE1.txt)" OFF)
+option(TORTOISEBOTS_SLICE1 "Also build the legacy bot engine (forever/SLICE-W4.txt)" OFF)
 
 # The option-OFF build is the spike plus the item and spell helpers and nothing more (R9, findings R12): the compat sources that only the engine
 # needs (the R4C helpers, the legacy ini reader, the unported-feature counters) are not compiled into it. TbScripts.cpp and TbEngineBrain.cpp
@@ -159,19 +157,18 @@ set_target_properties(tortoisebots
 
 # The dashboard program: fetched once from this module's latest release into the build folder, checked against the
 # published SHA-256 and installed next to worldserver, where the module's auto-start looks for it (candidate names in
-# TbDashboardAutostartPure.h). A configure without network warns once and goes on; the manual `go build` in
+# TbDashboardAutostartPure.h). If the download fails, configure warns once and goes on. The manual `go build` in
 # docs/server/dashboard.md is the fallback.
 option(TORTOISEBOTS_DASHBOARD_DOWNLOAD "Download the observability dashboard program from this module's latest release" ON)
 set(TORTOISEBOTS_DASHBOARD_RELEASE_URL "https://gitlab.com/tortoisebots/TortoiseBotsForever/-/releases/permalink/latest/downloads"
   CACHE STRING "Base URL of the release holding the dashboard program and tortoise-observability-sha256.txt")
 
+# Relative destinations follow `cmake --install --prefix`, just like the core's worldserver rule.
 if(WIN32)
   set(TB_DASH_PROGRAM "tortoise-observability-windows-amd64.exe")
-  # The core installs worldserver into the prefix itself on Windows.
-  set(TB_DASH_INSTALL_DIR "${CMAKE_INSTALL_PREFIX}")
+  set(TB_DASH_INSTALL_DIR ".")
 else()
   set(TB_DASH_PROGRAM "tortoise-observability-linux-amd64")
-  # Relative, like the core's own worldserver rule, so `cmake --install --prefix` moves the dashboard with it.
   set(TB_DASH_INSTALL_DIR "bin")
 endif()
 set(TB_DASH_DIR "${CMAKE_BINARY_DIR}/tortoise-observability")
@@ -180,19 +177,24 @@ set(TB_DASH_PATH "${TB_DASH_DIR}/${TB_DASH_PROGRAM}")
 if(TORTOISEBOTS_DASHBOARD_DOWNLOAD AND NOT EXISTS "${TB_DASH_PATH}")
   message(STATUS "TortoiseBots: downloading the dashboard program (${TB_DASH_PROGRAM})")
   file(MAKE_DIRECTORY "${TB_DASH_DIR}/download")
-  file(DOWNLOAD "${TORTOISEBOTS_DASHBOARD_RELEASE_URL}/tortoise-observability-sha256.txt"
-    "${TB_DASH_DIR}/download/sha256.txt" STATUS _tb_dash_status TIMEOUT 60)
+  set(_tb_dash_url "${TORTOISEBOTS_DASHBOARD_RELEASE_URL}/tortoise-observability-sha256.txt")
+  file(DOWNLOAD "${_tb_dash_url}" "${TB_DASH_DIR}/download/sha256.txt" STATUS _tb_dash_status TIMEOUT 60)
   list(GET _tb_dash_status 0 _tb_dash_code)
   set(_tb_dash_hash "")
   if(_tb_dash_code EQUAL 0)
     file(STRINGS "${TB_DASH_DIR}/download/sha256.txt" _tb_dash_line REGEX " \\*?${TB_DASH_PROGRAM}$")
     string(REGEX MATCH "^[0-9a-fA-F]+" _tb_dash_hash "${_tb_dash_line}")
-    file(DOWNLOAD "${TORTOISEBOTS_DASHBOARD_RELEASE_URL}/${TB_DASH_PROGRAM}"
-      "${TB_DASH_DIR}/download/${TB_DASH_PROGRAM}" STATUS _tb_dash_status TIMEOUT 300)
+  endif()
+  if(NOT _tb_dash_hash STREQUAL "")
+    set(_tb_dash_url "${TORTOISEBOTS_DASHBOARD_RELEASE_URL}/${TB_DASH_PROGRAM}")
+    file(DOWNLOAD "${_tb_dash_url}" "${TB_DASH_DIR}/download/${TB_DASH_PROGRAM}" STATUS _tb_dash_status TIMEOUT 300)
     list(GET _tb_dash_status 0 _tb_dash_code)
   endif()
   set(_tb_dash_ok FALSE)
-  if(_tb_dash_code EQUAL 0 AND NOT _tb_dash_hash STREQUAL "")
+  set(_tb_dash_problem "missing or incorrect SHA-256 checksum")
+  if(NOT _tb_dash_code EQUAL 0)
+    list(GET _tb_dash_status 1 _tb_dash_problem)
+  elseif(NOT _tb_dash_hash STREQUAL "")
     file(SHA256 "${TB_DASH_DIR}/download/${TB_DASH_PROGRAM}" _tb_dash_actual)
     string(TOLOWER "${_tb_dash_hash}" _tb_dash_hash)
     if(_tb_dash_actual STREQUAL _tb_dash_hash)
@@ -203,8 +205,11 @@ if(TORTOISEBOTS_DASHBOARD_DOWNLOAD AND NOT EXISTS "${TB_DASH_PATH}")
   endif()
   file(REMOVE_RECURSE "${TB_DASH_DIR}/download")
   if(NOT _tb_dash_ok)
-    message(WARNING "TortoiseBots: could not download the dashboard program (${TB_DASH_PROGRAM}); the server runs without it. "
-      "Build it by hand (docs/server/dashboard.md), or configure with -DTORTOISEBOTS_DASHBOARD_DOWNLOAD=OFF to stop trying.")
+    message(WARNING "TortoiseBots: could not download the dashboard program (${TB_DASH_PROGRAM}).\n"
+      "  ${_tb_dash_url} (${_tb_dash_problem})\n"
+      "The server can run without it. If the release files are still being published, run CMake configure again "
+      "after they appear. For a manual build see docs/server/dashboard.md. Set "
+      "-DTORTOISEBOTS_DASHBOARD_DOWNLOAD=OFF to skip the download.")
   endif()
 endif()
 
@@ -228,11 +233,6 @@ else()
 endif()
 
 if(TORTOISEBOTS_SLICE1)
-  # Slice 2 (R3): the option keeps its name TORTOISEBOTS_SLICE1 (the macro of the host code and the build scripts) and reads the newest list (forever/SLICE-W4.txt: the W1 list plus the W4 travel files),
-  # which holds every file of SLICE1.txt .. SLICE5.txt (the plan loader DungeonPlanMgr.cpp, BossTacticsMgr.cpp; forever/docs/RUN-S5-P-NOTES.md), the L9 files of
-  # slice 9 (LootRollAction.cpp, ItemUsageValue.cpp; forever/docs/SLICE9-L-NOTES.md; the doors package adds no legacy file), and every file of the slice-8, slice-10
-  # and slice-11 lists that integration batch 2 brought in (mage, rogue, give item, the 40 druid/paladin/shaman files, hunter, warlock, pets:
-  # forever/docs/SLICE8-K-NOTES.md, SLICE10-K-NOTES.md, SLICE11-NOTES.md). It is the newest list; SLICE5, SLICE8, SLICE10 and SLICE11 are subsets of it.
   set(TB_SLICE_LIST ${CMAKE_CURRENT_SOURCE_DIR}/forever/SLICE-W4.txt)
   # Re-run CMake when the list changes.
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${TB_SLICE_LIST})
