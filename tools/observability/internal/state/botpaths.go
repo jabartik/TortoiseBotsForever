@@ -52,8 +52,8 @@ func (s *Store) ApplyBotPaths(p *model.BotPathsPayload) bool {
 		default:
 			path.Reach = ""
 		}
-		// No points, verdict or destination: the record is taken back.
-		if len(path.Points) == 0 && path.Reach == "" && path.To == nil {
+		// No points, no verdict, no destination and no stall: the bot left its run or fight, and the record is taken back.
+		if len(path.Points) == 0 && path.Reach == "" && path.To == nil && path.StallMS == 0 {
 			delete(st.paths, path.GUID)
 			continue
 		}

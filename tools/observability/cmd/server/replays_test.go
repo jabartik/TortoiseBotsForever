@@ -143,3 +143,54 @@ func TestReplaySaver(t *testing.T) {
 		t.Fatalf("a fight without positions was saved: %+v", list)
 	}
 }
+
+func TestReplayMutationsRequireSameOrigin(t *testing.T) {
+	st := combat.NewStore(nil)
+	if !st.Add(1, meterFight("a")) {
+		t.Fatal("Add refused")
+	}
+	rs, err := replays.Open(t.TempDir(), replays.Limits{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &fakeReplayTrack{fakeTrack{frames: meterFrames(1000, 3)}}
+	key := combat.Key("G", 1, "a")
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/combat/replays", requireSameOrigin(replayKeepHandler(rs, st, nil, src)))
+	mux.HandleFunc("DELETE /api/v1/combat/replays/{id}", requireSameOrigin(replayDeleteHandler(rs)))
+
+	for _, origin := range []string{"", "http://evil.example", "null"} {
+		for _, tc := range []struct{ method, path string }{
+			{"POST", "/api/v1/combat/replays?key=" + url.QueryEscape(key)},
+			{"DELETE", "/api/v1/combat/replays/" + replays.ID(key)},
+		} {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Host = "127.0.0.1:8095"
+			if origin != "" {
+				req.Header.Set("Origin", origin)
+			}
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("%s %s Origin=%q: got %d, want 403", tc.method, tc.path, origin, rec.Code)
+			}
+		}
+	}
+
+	req := httptest.NewRequest("POST", "/api/v1/combat/replays?key="+url.QueryEscape(key), nil)
+	req.Host = "127.0.0.1:8095"
+	req.Header.Set("Origin", "http://127.0.0.1:8095")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("same-origin POST: got %d", rec.Code)
+	}
+	req = httptest.NewRequest("DELETE", "/api/v1/combat/replays/"+replays.ID(key), nil)
+	req.Host = "127.0.0.1:8095"
+	req.Header.Set("Origin", "http://127.0.0.1:8095")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("same-origin DELETE: got %d", rec.Code)
+	}
+}

@@ -50,4 +50,13 @@ func TestBotPaths(t *testing.T) {
 	if got := s.BotPaths(); len(got) != 1 {
 		t.Fatalf("a new server session starts afresh: %+v", got)
 	}
+	// A stall without points (after a path was taken back) is kept until an empty record clears it.
+	s.ApplyBotPaths(pay(6, 200, model.BotPath{GUID: 8, StallMS: 3500, Requests: 3}))
+	if got := s.BotPaths(); got[8].StallS != 3 || got[8].Requests != 3 {
+		t.Fatalf("stall without points: %+v", got[8])
+	}
+	s.ApplyBotPaths(pay(6, 300, model.BotPath{GUID: 8}))
+	if got := s.BotPaths(); len(got) != 1 {
+		t.Fatalf("clearing the no-points stall: %+v", got)
+	}
 }

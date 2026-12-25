@@ -150,6 +150,8 @@ public:
         bool const wanted = s.wanted && (running || (asked && !s.casting));
         // A request that found nothing launches no spline.
         bool const nothing = !newSpline && asked && reach == "none";
+        bool const wasShown = st.Shown();
+        bool const moved = first || Distance2d(s.pos, st.lastPos) > kProgressYd * kProgressYd;
         bool changed = false;
         if (newSpline || nothing)
         {
@@ -157,19 +159,33 @@ public:
             st.requests += first ? 1 : added;
             if (newSpline)
                 st.splineId = s.splineId;
-            changed = newSpline || st.reach != "none" || st.stalled;
+            bool const prevStalled = st.stalled;
+            bool const resetClock = moved || !wasShown || (nothing && st.reach != "none");
+            changed = newSpline || st.reach != reach;
             st.reach = reach;
             st.points = newSpline ? Thin(s.path) : std::vector<Point>();
-            st.lastPos = s.pos;
-            st.progressMs = nowMs;
-            st.asks = 0;
-            st.stalled = false;
+            if (resetClock)
+            {
+                st.lastPos = s.pos;
+                st.progressMs = nowMs;
+                st.asks = 0;
+                st.stalled = false;
+            }
+            else
+            {
+                st.asks = asked ? st.asks + 1 : 0;
+                if (!s.alive || s.casting || (!st.points.empty() && Distance2d(s.pos, st.points.back()) <= kArrivedYd * kArrivedYd))
+                    st.stalled = false;
+                else if (!st.stalled && (running || st.asks >= 2) && nowMs - st.progressMs >= kStallAfterMs)
+                    st.stalled = true;
+            }
+            changed = changed || st.stalled != prevStalled;
         }
         else
         {
             st.requests += added;
             // The walk is over and nothing asks for another (stopped, cast, arrived, teleported): no old path is shown.
-            if (!running && st.Shown() && (!asked || s.casting || !OnPath(s.pos, st.points)))
+            if (!running && wasShown && (!asked || s.casting || !OnPath(s.pos, st.points)))
             {
                 st.points.clear();
                 st.reach.clear();
@@ -180,7 +196,7 @@ public:
                 st.stalled = false;
                 changed = true;
             }
-            else if (first || Distance2d(s.pos, st.lastPos) > kProgressYd * kProgressYd)
+            else if (moved)
             {
                 st.lastPos = s.pos;
                 st.progressMs = nowMs;
@@ -190,10 +206,13 @@ public:
             }
             else
             {
+                if (!wasShown && st.asks == 0 && asked)
+                    st.progressMs = nowMs;
                 // A stall is a bot that should be moving: a spline walks it, or requests keep coming report after report.
                 st.asks = asked ? st.asks + 1 : 0;
-                if (!st.stalled && (running || st.asks >= 2) && s.alive && !s.casting && !st.points.empty() &&
-                    nowMs - st.progressMs >= kStallAfterMs && Distance2d(s.pos, st.points.back()) > kArrivedYd * kArrivedYd)
+                if (!st.stalled && (running || st.asks >= 2) && s.alive && !s.casting &&
+                    nowMs - st.progressMs >= kStallAfterMs &&
+                    (st.points.empty() || Distance2d(s.pos, st.points.back()) > kArrivedYd * kArrivedYd))
                     changed = st.stalled = true;
             }
         }
@@ -231,7 +250,7 @@ public:
 private:
     struct State
     {
-        bool Shown() const { return !points.empty() || !reach.empty() || hasTo; }
+        bool Shown() const { return !points.empty() || !reach.empty() || hasTo || stalled; }
 
         uint32_t tries = 0;
         uint32_t requests = 0;

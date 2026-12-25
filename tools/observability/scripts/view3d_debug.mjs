@@ -74,8 +74,11 @@ assert.equal(attackOf({ cast_info: { name: "Frostbolt", target: "90" } }), "Atta
 assert.equal(attackOf({ cast_info: { name: "Flash Heal", target: "1" } }), "Not attacking: casting Flash Heal on Tank");
 assert.equal(attackOf({ cast: "Blizzard" }), "Casting Blizzard");
 assert.equal(attackOf({ atk: "m", target: "90" }), "Attacking: melee on Murk Worm");
+assert.equal(attackOf({ atk: "m", target: "1" }), "Attacking: melee");
 assert.equal(attackOf({ atk: "r", target: "90" }), "Attacking: shooting at Murk Worm");
+assert.equal(attackOf({ atk: "r", target: "1" }), "Attacking: shooting");
 assert.equal(attackOf({ atk: "c", target: "90" }), "Not attacking yet: out of melee reach of Murk Worm");
+assert.equal(attackOf({ atk: "c", target: "1" }), "Not attacking yet: out of melee reach");
 assert.equal(attackOf({ ai_off: "spike (master away)", rest: "d" }), "Not attacking: its AI is not running (spike (master away))");
 assert.equal(attackOf({ passive: "co", st: "c" }), "Not attacking: the passive strategy is on");
 assert.match(attackOf({ passive: "co", st: "n" }), /not in combat/, "the combat list says nothing out of combat");
@@ -388,6 +391,7 @@ assert.deepEqual(view.errors, []);
   assert.equal(Debug.pathLine({ path: { st: "none", n: 1, p: [] } }), "Walking: no path found · 1 move request");
   assert.equal(Debug.pathLine({ path: { st: "reached", n: 3, p: [[1, 2, 3]] } }), "Walking: a full path was found · 3 move requests");
   assert.equal(Debug.pathLine({ path: { n: 0, p: [[1, 2, 3]] } }), "Walking: on a path · 0 move requests");
+  assert.equal(Debug.pathLine({ path: { stall_s: 4, n: 3, p: [] } }), "Walking: trying to move · no progress for 4 s · 3 move requests");
 
   const tank = unit({ path: { st: "reached", n: 3, p: [[0, 0, 0], [5, 0, 0], [9, 0, 0]] } });
   const mage = unit({ id: "3", name: "Mage", role: "dps", kind: "party", x: 4, path: { st: "partial", n: 7, stall_s: 12, p: [[4, 0, 0], [8, 2, 0]] } });

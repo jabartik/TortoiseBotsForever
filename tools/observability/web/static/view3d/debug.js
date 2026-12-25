@@ -67,10 +67,13 @@
       const foe = at.kind === "hostile" || at.kind === "neutral";
       return (foe ? "Attacking: casting " : "Not attacking: casting ") + spell + " on " + clean(at.name, 48);
     }
-    const victim = nameOf(u.target, byId) || "its target";
-    if (u.atk === "m") return "Attacking: melee on " + victim;
-    if (u.atk === "r") return "Attacking: shooting at " + victim;
-    if (u.atk === "c") return "Not attacking yet: out of melee reach of " + victim;
+    const targetUnit = u.target ? byId.get(String(u.target)) : null;
+    const victim = targetUnit
+      ? (targetUnit.kind === "hostile" || targetUnit.kind === "neutral" ? clean(targetUnit.name, 48) : "")
+      : (nameOf(u.target, byId) || "its target");
+    if (u.atk === "m") return victim ? "Attacking: melee on " + victim : "Attacking: melee";
+    if (u.atk === "r") return victim ? "Attacking: shooting at " + victim : "Attacking: shooting";
+    if (u.atk === "c") return victim ? "Not attacking yet: out of melee reach of " + victim : "Not attacking yet: out of melee reach";
     if (u.ai_off) return no("its AI is not running (" + clean(u.ai_off, 96) + ")");
     // The passive strategy is per engine: the combat list counts in combat, the other one out of it.
     const passive = String(u.passive || "").split(" ");
@@ -363,7 +366,8 @@
     if (!path) return "";
     const walks = Array.isArray(path.p) && path.p.length > 0;
     const verdict = path.st === "partial" ? "the path stops short (partial)" : path.st === "none" ? "no path found" :
-      path.st === "reached" ? "a full path was found" : walks || !path.to ? "on a path" : "move refused";
+      path.st === "reached" ? "a full path was found" : walks ? "on a path" :
+        path.to ? "move refused" : "trying to move";
     const away = path.to ? Math.round(Math.hypot((+path.to[0] || 0) - (+u.x || 0), (+path.to[1] || 0) - (+u.y || 0))) : 0;
     const n = Math.max(0, Math.trunc(+path.n) || 0), stalled = Math.trunc(+path.stall_s) || 0;
     return "Walking: " + verdict + (path.to ? " · asked to go " + away + " yd away" : "") +

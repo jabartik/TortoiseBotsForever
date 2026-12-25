@@ -1130,9 +1130,9 @@ func main() {
 	// The fight history across nights: the night picker's days, one day's fights, and the same pack across runs. Fights the
 	// daemon still remembers and ones only on disk answer alike; the history disabled answers the empty shapes.
 	mux.HandleFunc("GET /api/v1/combat/replays", requireAuth(replayListHandler(replayStore)))
-	mux.HandleFunc("POST /api/v1/combat/replays", requireAuth(replayKeepHandler(replayStore, combatStore, historyStore, store)))
+	mux.HandleFunc("POST /api/v1/combat/replays", requireAuth(requireSameOrigin(replayKeepHandler(replayStore, combatStore, historyStore, store))))
 	mux.HandleFunc("GET /api/v1/combat/replays/{id}", requireAuth(replayOpenHandler(replayStore, combatStore)))
-	mux.HandleFunc("DELETE /api/v1/combat/replays/{id}", requireAuth(replayDeleteHandler(replayStore)))
+	mux.HandleFunc("DELETE /api/v1/combat/replays/{id}", requireAuth(requireSameOrigin(replayDeleteHandler(replayStore))))
 	mux.HandleFunc("GET /api/v1/combat/history/days", requireAuth(history.DaysHandler(historyStore)))
 	mux.HandleFunc("GET /api/v1/combat/history/commanders", requireAuth(history.CommandersHandler(historyStore)))
 	mux.HandleFunc("GET /api/v1/combat/history", requireAuth(history.ListHandler(historyStore)))
@@ -1633,6 +1633,19 @@ func sessionGate(authService *auth.Service, noAuth bool, next func(http.Response
 	}
 }
 
+// requireSameOrigin rejects state-changing requests without a matching Origin
+// header (same rule as logout: a browser fetch always sends Origin, while a
+// cross-site form or sandboxed frame sends another or null).
+func requireSameOrigin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Origin") == "" || !ws.SameOrigin(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
 // logoutHandler ends the session. Logout is POST-only: a GET or HEAD must not
 // clear the cookie, or a sandboxed page could log a GM out with a plain request.
 // POST alone is not enough: a cross-site HTML form POST is a top-level
@@ -1652,12 +1665,10 @@ func logoutHandler(authService *auth.Service) http.HandlerFunc {
 		// relies on that for non-browser clients). Logout is stricter: the
 		// dashboard's button is a same-origin fetch POST, which every current
 		// browser sends with Origin, so a POST without one is refused too.
-		if r.Header.Get("Origin") == "" || !ws.SameOrigin(r) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		authService.ClearSessionCookie(w)
-		w.WriteHeader(http.StatusNoContent)
+		requireSameOrigin(func(w http.ResponseWriter, _ *http.Request) {
+			authService.ClearSessionCookie(w)
+			w.WriteHeader(http.StatusNoContent)
+		})(w, r)
 	}
 }
 

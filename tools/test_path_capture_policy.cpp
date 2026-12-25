@@ -199,6 +199,48 @@ int main()
     refused.casting = true;
     Check(!dest.Observe(1, 15000, refused, r), "to: not shown for a bot that is casting");
 
+    // Relaunching a walk every report from the same spot does not reset the stall clock.
+    Tracker relaunch;
+    Sample r1 = At(0, 50, Line(100));
+    r1.tries = 1;
+    Check(relaunch.Observe(1, 1000, r1, r) && !r.stalled, "relaunch: first walk");
+    Sample r2 = At(0, 51, Line(100));
+    r2.tries = 2;
+    Check(relaunch.Observe(1, 3000, r2, r) && !r.stalled, "relaunch: new spline before 3 s is not yet stalled");
+    Sample r3 = At(0, 52, Line(100));
+    r3.tries = 3;
+    Check(relaunch.Observe(1, 4500, r3, r) && r.stalled && r.progressMs == 1000,
+        "relaunch: new spline at the same spot after 3 s stalls");
+    Sample r4 = At(0, 53, Line(100));
+    r4.tries = 4;
+    Check(relaunch.Observe(1, 6500, r4, r) && r.stalled && r.progressMs == 1000,
+        "relaunch: another new spline keeps the stall");
+    Sample r5 = At(5, 54, Line(100));
+    r5.tries = 5;
+    Check(relaunch.Observe(1, 8500, r5, r) && !r.stalled, "relaunch: moving clears the stall");
+
+    // Refused move requests after a path was taken back still stall (and start their clock on the first ask).
+    Tracker noPoints;
+    Sample w1 = At(0, 60, Line(100));
+    w1.tries = 1;
+    Check(noPoints.Observe(1, 1000, w1, r), "no-points: initial walk");
+    Sample wStop = At(0, 0, {});
+    wStop.finished = true;
+    wStop.tries = 1;
+    Check(noPoints.Observe(1, 3000, wStop, r) && r.points.empty() && !r.stalled, "no-points: path taken back");
+    Sample req = At(0, 0, {});
+    req.finished = true;
+    req.tries = 2;
+    Check(!noPoints.Observe(1, 10000, req, r), "no-points: first request starts the stall clock after idle");
+    req.tries = 3;
+    Check(!noPoints.Observe(1, 12000, req, r), "no-points: second request before 3 s is not yet stalled");
+    req.tries = 4;
+    Check(noPoints.Observe(1, 13500, req, r) && r.stalled && r.points.empty() && r.progressMs == 10000,
+        "no-points: repeated refused requests stall without points");
+    req.tries = 4;
+    Check(noPoints.Observe(1, 15500, req, r) && !r.stalled && r.points.empty(),
+        "no-points: stopping requests takes the stall back");
+
     tracker.Keep({1});
     Check(tracker.Size() == 1, "bots no longer watched are forgotten");
 

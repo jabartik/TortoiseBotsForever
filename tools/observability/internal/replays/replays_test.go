@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -173,5 +174,43 @@ func TestRequestNamesAreNotPaths(t *testing.T) {
 	}
 	if _, err := os.Stat(outside); err != nil {
 		t.Fatal("the outside file is gone")
+	}
+}
+
+// Two saves in the same second keep save order so a full folder never prunes the newly saved fight ahead of an older one.
+func TestSameSecondSavesDropOlderFirst(t *testing.T) {
+	// Pick two keys whose hashes sort kNew < kOld so ID order alone would prune kNew.
+	kOld, kNew := "same-sec-1", "same-sec-0"
+	for i := 2; ID(kNew) >= ID(kOld); i++ {
+		kNew = "same-sec-" + strconv.Itoa(i)
+	}
+	dir, c := t.TempDir(), &clock{time.Unix(5000, 0)}
+	s := open(t, dir, c, Limits{MaxFiles: 1, MaxAge: 100 * time.Hour})
+	if _, err := s.Save(record(kOld, true)); err != nil {
+		t.Fatalf("first save: %v", err)
+	}
+	if _, err := s.Save(record(kNew, true)); err != nil {
+		t.Fatalf("second unkept save in same second should drop older unkept: %v", err)
+	}
+	if got := keys(s); got != kNew {
+		t.Fatalf("unkept same-second: got %q, want %q", got, kNew)
+	}
+
+	// Keeping a fight when the folder is full of kept fights saved in the same second also drops the older kept one.
+	keptOld := record(kOld, true)
+	keptOld.Kept = true
+	if _, err := s.Save(keptOld); err != nil {
+		t.Fatalf("kept save: %v", err)
+	}
+	if got := keys(s); got != kOld {
+		t.Fatalf("kept replaced unkept: got %q, want %q", got, kOld)
+	}
+	keptNew := record(kNew, true)
+	keptNew.Kept = true
+	if _, err := s.Save(keptNew); err != nil {
+		t.Fatalf("kept save in same second should drop older kept: %v", err)
+	}
+	if got := keys(s); got != kNew {
+		t.Fatalf("kept same-second: got %q, want %q", got, kNew)
 	}
 }

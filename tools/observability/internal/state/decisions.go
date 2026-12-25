@@ -80,7 +80,10 @@ func (s *Store) Decisions(commander string, from, to int64) []TrackDecision {
 	if t == nil {
 		return nil
 	}
-	standing := map[uint32]TrackDecision{}
+	standing := make(map[uint32]TrackDecision, len(t.base))
+	for guid, d := range t.base {
+		standing[guid] = d
+	}
 	var inside []TrackDecision
 	for _, f := range t.frames {
 		if f.T > to {

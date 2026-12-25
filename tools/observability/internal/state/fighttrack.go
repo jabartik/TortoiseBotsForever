@@ -90,6 +90,23 @@ type commanderTrack struct {
 	lastSeen time.Time
 	bytes    int64
 	last     map[uint32]TrackDecision // each bot's newest decision, to record changes only
+	base     map[uint32]TrackDecision // last decision per bot from frames dropped off the front
+}
+
+func (t *commanderTrack) dropFront() int64 {
+	f := t.frames[0]
+	if len(f.Dec) > 0 {
+		if t.base == nil {
+			t.base = map[uint32]TrackDecision{}
+		}
+		for _, d := range f.Dec {
+			t.base[d.GUID] = d
+		}
+	}
+	dropped := trackFrameBytes(f)
+	t.bytes -= dropped
+	t.frames = append(t.frames[:0], t.frames[1:]...)
+	return dropped
 }
 
 // noteTracks appends one frame per binding to the fight track. Called with the lock held.
@@ -179,9 +196,8 @@ func (st *commandersState) noteTracks(list []model.CommanderBinding, ts int64, n
 		}
 		t.frames = append(t.frames, f)
 		t.bytes += trackFrameBytes(f)
-		if len(t.frames) > TrackMaxFrames {
-			t.bytes -= trackFrameBytes(t.frames[0])
-			t.frames = append(t.frames[:0], t.frames[len(t.frames)-TrackMaxFrames:]...)
+		for len(t.frames) > TrackMaxFrames {
+			t.dropFront()
 		}
 	}
 	for c, t := range st.tracks {
@@ -261,10 +277,7 @@ func (st *commandersState) trimTrackBudgetLocked() {
 			}
 		}
 		if victim != "" {
-			t := st.tracks[victim]
-			dropped := trackFrameBytes(t.frames[0])
-			t.bytes -= dropped
-			t.frames = append(t.frames[:0], t.frames[1:]...)
+			dropped := st.tracks[victim].dropFront()
 			total -= dropped
 			continue
 		}

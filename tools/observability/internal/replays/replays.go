@@ -64,16 +64,18 @@ type Entry struct {
 	Kept      bool   `json:"kept"`
 	Bytes     int64  `json:"bytes"`
 	HasTrack  bool   `json:"track"`
+	order     uint64
 }
 
 // Store is the folder and its index.
 type Store struct {
-	dir     string
-	lim     Limits
-	now     func() time.Time
-	mu      sync.Mutex
-	entries map[string]Entry // by id; the only way a request reaches a file
-	damaged int
+	dir       string
+	lim       Limits
+	now       func() time.Time
+	mu        sync.Mutex
+	entries   map[string]Entry // by id; the only way a request reaches a file
+	damaged   int
+	nextOrder uint64
 }
 
 var fileName = regexp.MustCompile(`^([0-9a-f]{16})\.json$`)
@@ -162,7 +164,9 @@ func (s *Store) Save(r Record) (Entry, error) {
 	defer s.mu.Unlock()
 	id := ID(r.Key)
 	r.V, r.SavedAt = Version, s.now().Unix()
-	if _, ok := s.entries[id]; ok {
+	var oldOrder uint64
+	if prev, ok := s.entries[id]; ok {
+		oldOrder = prev.order
 		if old, _, err := readRecord(s.path(id)); err == nil && old.Key == r.Key {
 			r.SavedAt, r.Kept = old.SavedAt, r.Kept || old.Kept
 			if len(r.Track) == 0 {
@@ -187,6 +191,12 @@ func (s *Store) Save(r Record) (Entry, error) {
 		return Entry{}, err
 	}
 	e := entryOf(id, r, int64(len(raw)))
+	if oldOrder != 0 {
+		e.order = oldOrder
+	} else {
+		s.nextOrder++
+		e.order = s.nextOrder
+	}
 	s.entries[id] = e
 	s.prune()
 	if _, ok := s.entries[id]; !ok {
@@ -225,6 +235,9 @@ func (s *Store) newestFirst() []Entry {
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].SavedAt != out[j].SavedAt {
 			return out[i].SavedAt > out[j].SavedAt
+		}
+		if out[i].order != out[j].order {
+			return out[i].order > out[j].order
 		}
 		return out[i].ID > out[j].ID
 	})

@@ -58,3 +58,24 @@ func TestTrackDecisionsOnlyOnChange(t *testing.T) {
 		t.Error("an unknown commander has no decisions")
 	}
 }
+
+func TestDecisionsKeepStandingBeforeWindowAfterTrim(t *testing.T) {
+	s := newTestStore(newClock())
+	b := trackBot(1, 1, 2, 10, 10)
+	b.Name = "Tank"
+	b.Action, b.Result, b.TargetName = "defensive stance", "O", "Boss"
+	if !s.ApplyCommanders(trackPayload(1, 100, trackBinding("c", []model.CommanderBot{b}, nil))) {
+		t.Fatal("initial payload refused")
+	}
+	// Push TrackMaxFrames newer frames with no decision changes so frame 100 is evicted off the front.
+	for i := 1; i <= TrackMaxFrames; i++ {
+		ts := int64(100 + i*2)
+		if !s.ApplyCommanders(trackPayload(1, ts, trackBinding("c", []model.CommanderBot{b}, nil))) {
+			t.Fatalf("payload %d refused", ts)
+		}
+	}
+	got := s.Decisions("c", 1000, 1500)
+	if len(got) != 1 || got[0].Action != "defensive stance" || got[0].T != 100 {
+		t.Fatalf("decision evicted with old frame: %+v", got)
+	}
+}
