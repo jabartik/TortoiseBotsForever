@@ -505,7 +505,8 @@ void Tick(Player* bot)
         return;
     if (!(masterReal || groupReal) || !(hired || pool || owned))
         return;
-    if (run::BotInLiveRun(bot))
+    facts.inLiveRun = run::BotInLiveRun(bot);
+    if (facts.inLiveRun && !owned)
         return;
 
     if (inCombat && !owned)
