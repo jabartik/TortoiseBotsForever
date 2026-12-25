@@ -49,6 +49,10 @@ class ChestWonLootWiringTest(unittest.TestCase):
         self.assertIn("ai::AllowActivatedChestLoot(go->GetGoType() == GAMEOBJECT_TYPE_CHEST,", do_loot)
         self.assertIn("go->getLootState() == GO_ACTIVATED, LootObject::HoldsWonLoot(bot, go)", do_loot)
 
+    def test_won_loot_fetch_mark_uses_the_pending_window(self):
+        for name in ("NoteWonLootFetch", "HasWonLootFetch", "TakeWonLootFetch"):
+            self.assertIn("WonLootFetchMarkFresh", body(STACK, name + "(ObjectGuid guid)"))
+
     def test_the_won_loot_read_is_the_corpse_rule_on_the_object_loot(self):
         holds = body(STACK, "bool LootObject::HoldsWonLoot(", "\n}\n")
         self.assertIn("go->GetLootForPlayer(bot)", holds)

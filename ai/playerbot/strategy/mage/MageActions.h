@@ -17,6 +17,14 @@ namespace ai
     public:
         CastBlinkAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "blink") {}
         bool isUseful() override;
+        bool Execute(Event& event) override;
+
+    protected:
+        // TortoiseBots.Run.BlinkMindsLanding: the heading a Blink from `facing` may be cast along; false: none.
+        bool LandingHeading(float facing, float& heading);
+
+    private:
+        uint32 landingRefusedLogMs = 0;
     };
 
     // Kite escape ("blink back" trigger, a live target inside 8 yd). Blink
@@ -27,7 +35,8 @@ namespace ai
     // Ported from mod-playerbots CastBlinkBackAction (MageActions.cpp, 79bd428):
     // turn away from the current target, then cast. With TortoiseBots.Run.HoldClearOfIdle a bot-led dungeon run's
     // blink back is not useful while its straight way away from the target or its landing would wake a sleeping pack,
-    // refused for 2 s. The plain "blink" (root and stun escape) keeps the current facing.
+    // refused for 2 s. The plain "blink" (root and stun escape) keeps the current facing. With
+    // TortoiseBots.Run.BlinkMindsLanding (BlinkLandingPolicy.h) the landing point decides for both, and either may turn.
     class CastBlinkBackAction : public CastBlinkAction
     {
     public:

@@ -65,8 +65,9 @@ uint8 ThreatValue::Calculate()
                     continue;
             }
 
+            // An enemy no tank has or could take soon holds no area spell back.
             uint8 threat = Calculate(unit);
-            if (!maxThreat || threat > maxThreat)
+            if (threat > maxThreat && ThreatTankHasClaim(ai, unit))
                 maxThreat = threat;
         }
 
@@ -424,4 +425,23 @@ uint8 ThreatValue::Calculate(Unit* target)
 
     // A reference of 0 on an engaged target reads 100 ("the tank has no threat": hold), see ThreatPctOf.
     return ThreatPctOf(botThreat, maxThreat, target->IsInCombat(), fleeing);
+}
+
+bool ai::ThreatTankHasClaim(PlayerbotAI* ai, Unit* target)
+{
+    Player* const bot = ai->GetBot();
+    if (target && sServerFacade.IsFriendlyTo(target, bot))
+        target = target->GetVictim();
+    Group* const group = bot->GetGroup();
+    if (!target || !group)
+        return true;
+    std::vector<ThreatTankFacts> tanks;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !ai->IsSafe(member) || !ai->IsTank(member))
+            continue;
+        tanks.push_back({ sServerFacade.IsAlive(member), sServerFacade.GetThreatManager(target).GetThreat(member),
+            target->GetVictim() == member, member->GetDistance(target) });
+    }
+    return ThreatAnyTankClaims(tanks);
 }

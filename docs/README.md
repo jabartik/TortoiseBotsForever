@@ -132,7 +132,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Blackmaw Hold guide](play/dungeons/blackmaw-hold.md) | The route, eight legs, 55 pulls, 8 boss steps, the run keys, the weak spots and the level-60 run. |
 | [Blackrock Depths guide](play/dungeons/blackrock-depths.md) | Level 60, about five hours, the bosses in order, the hard spots and the Princess Moira warning. |
 | [Lower Blackrock Spire guide](play/dungeons/lower-blackrock-spire.md) | Level 60, about two and a half hours, eight parts, 123 pulls and eight bosses, the walked route, the three drops and the hard spots. |
-| [Scholomance guide](play/dungeons/scholomance.md) | The draft route, eleven legs, 132 pulls and 11 boss steps, the run keys and the open stops; not finished. |
+| [Scholomance guide](play/dungeons/scholomance.md) | Level 60, about two hours 40 minutes, eleven parts, 129 pulls and eleven bosses, the doors, the hatchery sneak and the side rooms. |
 | [Run leader](play/dungeon-run-leader.md) | `.tb run` and the plan tables, for server admins. |
 | [Boss tactics](play/boss-tactics.md) | The five-man per-boss rows and stand seats, and what of the raid rules still does not run. |
 | [Resist gear](play/resist-gear.md) | The raid-boss resistance swap, its settings, read-outs and crash-safe store. |

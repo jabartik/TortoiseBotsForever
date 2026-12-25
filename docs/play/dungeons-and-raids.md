@@ -40,7 +40,7 @@ While it waits, a bot moves out to casting distance on its own side of the enemy
 
 - Bots use their own class control: Polymorph, Sap, Shackle Undead, Banish, Hibernate, Freezing Trap and fear effects. A bot keeps damage off a unit it is holding.
 - `cc <mark> [bot]` puts a crowd-control mark on your target and `cc clear` removes it (see [Party Actions](commands/party-actions.md)).
-- By default (no switch needed), bots check a cylinder of the spell's blast radius plus 2 yd (including the target's combat reach) before casting an enemy-area spell, cone, or chain jump (Flare does no damage and is exempt) and skip it if it would hit damage-breakable crowd control or held CC marks (5 yd margin for wandering Polymorph or confuse effects) or any unpulled hostile or neutral enemy (except a tank's own-position areas such as Thunder Clap, Consecration, Whirlwind, or Swipe, direct player orders such as `do blizzard`, and neutral mobs on emergency Frost Nova or Psychic Scream while hit in melee). Running area channels (Blizzard, Volley, Rain of Fire, Hurricane) check every 0.5 s and stop if breakable CC enters (with 2 yd hysteresis on the start limit) or if no fighting enemy stands inside for 1 s (player orders get a 3 s target grace); you can still call AoE off with `aoe`.
+- By default (no switch needed), bots check a cylinder of the spell's blast radius plus 2 yd (including the target's combat reach) before casting an enemy-area spell, cone, or chain jump (Flare does no damage and is exempt; Frost Trap, Magma Totem and Fire Nova count with their 10, 8 and 10 yd, Fire Nova around the fire totem) and skip it if it would hit damage-breakable crowd control or held CC marks (5 yd margin for wandering Polymorph or confuse effects) or any unpulled hostile or neutral enemy (except a tank's own-position areas such as Thunder Clap, Consecration, Whirlwind, or Swipe, direct player orders such as `do blizzard`, and neutral mobs on emergency Frost Nova or Psychic Scream while hit in melee). Running area channels (Blizzard, Volley, Rain of Fire, Hurricane) check every 0.5 s and stop if breakable CC enters (with 2 yd hysteresis on the start limit) or if no fighting enemy stands inside for 1 s (player orders get a 3 s target grace); you can still call AoE off with `aoe`.
 - Two related switches ship off (`0`) in `aiplayerbot.conf`: `AiPlayerbot.AoeIgnoresLooseTrash` lets the AoE threat cap ignore loose non-elites attacking non-tanks (unless the caster is below medium health), while leaving the CC and unpulled-enemy checks on; `AiPlayerbot.AvoidAoePackGuard` keeps bots stepping out of hostile ground effects from walking into or past unpulled packs (plus 2 yd), and does not gate area-spell casts.
 - Pets follow their owner's target. A hunter's pet and a warlock's demon are part of the fight.
 
@@ -147,7 +147,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Blackmaw Hold](dungeons/blackmaw-hold.md): the eight legs, 55 pulls and 8 boss steps, run to the end at level 60.
 - [Blackrock Depths](dungeons/blackrock-depths.md): level 60, ten parts, eleven boss steps.
 - [Lower Blackrock Spire](dungeons/lower-blackrock-spire.md): level 60, eight parts, 123 pulls and eight bosses, the three drops.
-- [Scholomance](dungeons/scholomance.md): the eleven legs, 132 pulls and 11 boss steps, a draft with open stops.
+- [Scholomance](dungeons/scholomance.md): level 60, eleven parts, 129 pulls and eleven bosses, the side rooms.
 <!-- END generated: dungeon-guides -->
 
 ## Turtle content

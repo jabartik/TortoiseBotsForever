@@ -205,6 +205,21 @@ namespace ai
     {
     public:
         BashInterruptSpellTrigger(PlayerbotAI* ai) : InterruptSpellTrigger(ai, "bash") {}
+
+        // The pick is the whole answer (BearStunTargetValue): the generic interrupt probe does not count a stun with
+        // AiPlayerbot.InterruptAllowStun off, and Bash is nothing else. The row's action reads the same value.
+        virtual Value<Unit*>* GetTargetValue() override { return context->GetValue<Unit*>("bear stun target"); }
+        bool IsActive() override { return GetTarget(); }
+    };
+
+    // The casting enemy Bash should stop now (CastStunPick).
+    class BearStunTargetValue : public UnitCalculatedValue
+    {
+    public:
+        BearStunTargetValue(PlayerbotAI* ai) : UnitCalculatedValue(ai, "bear stun target") {}
+
+    protected:
+        Unit* Calculate() override;
     };
 
     class TigersFuryTrigger : public BoostTrigger
