@@ -7,6 +7,7 @@
 // the targets gone. No query here is built from configuration text: a token is escaped as a string literal and every
 // other value is a number.
 #include "host/pool/TbPoolReset.h"
+#include "host/TbCharRows.h"
 
 #include <algorithm>
 #include <cstdint>
