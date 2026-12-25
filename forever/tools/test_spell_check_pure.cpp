@@ -121,6 +121,22 @@ int main()
     CHECK(Record(dot, half));
     CHECK(Judge(dot, why) == Verdict::Fail && why == "dot");
 
+    // A self-heal is held to the same data sum: base roll plus healing power at the coefficient.
+    SpellResult heal;
+    heal.heal = heal.direct = true;
+    heal.coeff = 0.5;
+    heal.power = 400.0;
+    heal.hitBonus = 0.5 * 400.0;
+    heal.hit = HealExpected(Range{ 1000.0, 1000.0, 1000.0 }, 0.5, 400.0);
+    heal.hits.Add(1200.0);
+    CHECK(Judge(heal, why) == Verdict::Pass);
+    SpellResult healLow = heal;
+    healLow.hits = Tally{};
+    healLow.hits.Add(1100.0);      // half the coefficient: below the floor
+    CHECK(Judge(healLow, why) == Verdict::Fail && why == "hit");
+    Range const healRange = HealExpected(Range{ 1000.0, 1200.0, 1400.0 }, 0.5, 400.0);
+    CHECK(healRange.lo == 1200.0 && healRange.mean == 1400.0 && healRange.hi == 1600.0);
+
     // A weapon hit is held to its floor only.
     SpellResult swing;
     swing.direct = swing.floor = true;
@@ -141,7 +157,7 @@ int main()
     Attempt miss;
     miss.missed = true;
     CHECK(!Record(none, miss) && none.misses == 1);
-    CHECK(Judge(none, why) == Verdict::Skip && why == "every-cast-missed");
+    CHECK(Judge(none, why) == Verdict::Fail && why == "never-landed");
 
     Facts f;
     CHECK(std::string(SkipReason(f)) == "no-damage");
@@ -151,12 +167,48 @@ int main()
     CHECK(SkipReason(f) == nullptr);
     f.stealth = true;
     CHECK(std::string(SkipReason(f)) == "needs-stealth");
+    Facts healFacts;
+    healFacts.healDirect = true;
+    CHECK(SkipReason(healFacts) == nullptr);
 
     Args a = ParseArgs({ "Bot", "Shadow", "Bolt", "casts=8" });
     CHECK(a.ok && a.bot == "Bot" && a.spell == "shadow bolt" && a.casts == 8 && !a.exportData);
     a = ParseArgs({ "Bot", "export" });
     CHECK(a.ok && a.exportData && a.spell.empty() && a.casts == kDefaultCasts);
     CHECK(!ParseArgs({}).ok && !ParseArgs({ "Bot", "casts=0" }).ok && !ParseArgs({ "Bot", "casts=99" }).ok);
+
+    // `.tb spellcheck all`: one free level 60 bot per class; a missing class gets one SKIP line.
+    Args all = ParseArgs({ "all", "casts=3" });
+    CHECK(all.ok && all.all && all.casts == 3 && all.spell.empty());
+    CHECK(!ParseArgs({ "all", "fireball" }).ok && !ParseArgs({ "all", "export" }).ok);
+    std::vector<FreeCandidate> freeBots = {
+        { 7, 2, 60, true },     // paladin
+        { 5, 1, 60, true },     // warrior
+        { 6, 2, 59, true },     // a paladin below 60 is not enough
+    };
+    std::vector<AllSlot> const plan = PlanAll(freeBots);
+    CHECK(plan.size() == 9);
+    auto const slotOf = [&plan](std::uint8_t cls)
+    {
+        for (AllSlot const& slot : plan)
+            if (slot.classId == cls)
+                return slot;
+        return AllSlot{};
+    };
+    CHECK(slotOf(1).guid == 5 && slotOf(1).skipReason.empty());
+    CHECK(slotOf(2).guid == 7 && slotOf(2).skipReason.empty());
+    CHECK(slotOf(5).guid == 0 && slotOf(5).skipReason == "no-free-bot");
+    CHECK(slotOf(7).guid == 0 && slotOf(7).skipReason == "no-free-bot");
+    CHECK(ClassSkipLine("priest", "no-free-bot") == "[SPELLCHECK] SKIP class=priest reason=no-free-bot");
+    std::vector<AllSlot> const paladinOnly = PlanAll({ { 6, 2, 59, true } });
+    auto const paladinSlot = [&paladinOnly]()
+    {
+        for (AllSlot const& slot : paladinOnly)
+            if (slot.classId == 2)
+                return slot;
+        return AllSlot{};
+    }();
+    CHECK(paladinSlot.guid == 0 && paladinSlot.skipReason == "no-free-level-60-bot");
 
     if (g_failed)
         return 1;

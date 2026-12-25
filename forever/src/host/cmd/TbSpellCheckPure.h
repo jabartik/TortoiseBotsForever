@@ -139,6 +139,7 @@ struct SpellResult
 {
     bool direct = false;            // the spell has a direct hit
     bool dot = false;               // and / or damage over time
+    bool heal = false;              // the expected hit and tick are healing (no armour or resist)
     bool floor = false;             // a weapon hit: held to its floor only
     Range hit, tick;                // expected non-crit hit and tick
     std::uint32_t ticks = 0;        // ticks in one application
@@ -164,6 +165,12 @@ struct Attempt
     bool hit = false, crit = false, missed = false, reset = false;      // hit: a direct hit that did not crit
     double application = 0.0;
 };
+
+// Every cast missed and nothing landed: the command casts once more with double casts before judging.
+inline bool AllMissed(SpellResult const& r)
+{
+    return r.misses > 0 && !r.hits.n && !r.applications.n && !r.crits && !r.resets;
+}
 
 // True when the cast counts towards the number wanted: the judgement needs that many non-crit hits (or applications).
 inline bool Record(SpellResult& r, Attempt const& a)
@@ -240,8 +247,8 @@ inline Verdict Judge(SpellResult const& r, std::string& why)
         flag("dot");                // the hit landed, its damage over time never ticked
     if (!r.hits.n && !r.applications.n)
     {
-        why = r.resets ? "dummy-reset" : r.crits ? "only-crits" : r.misses ? "every-cast-missed" : "no-damage";
-        return r.resets || r.crits || r.misses ? Verdict::Skip : Verdict::Fail;
+        why = r.resets ? "dummy-reset" : r.crits ? "only-crits" : r.misses ? "never-landed" : "no-damage";
+        return r.resets || r.crits ? Verdict::Skip : Verdict::Fail;
     }
     return why.empty() ? Verdict::Pass : Verdict::Fail;
 }
@@ -250,6 +257,7 @@ inline Verdict Judge(SpellResult const& r, std::string& why)
 struct Facts
 {
     bool direct = false, periodic = false;
+    bool healDirect = false, healPeriodic = false;
     bool triggered = false;         // its damage is another spell's
     bool groundArea = false, comboPoints = false, stealth = false, pet = false;
 };
@@ -257,20 +265,95 @@ struct Facts
 // nullptr: the bench casts it.
 inline char const* SkipReason(Facts const& f)
 {
-    if (!f.direct && !f.periodic)
+    bool const hurts = f.direct || f.periodic;
+    bool const heals = f.healDirect || f.healPeriodic;
+    if (!hurts && !heals)
         return f.triggered ? "damage-comes-from-a-triggered-spell" : "no-damage";
-    return f.pet ? "needs-a-pet" : f.stealth ? "needs-stealth" : f.comboPoints ? "needs-combo-points"
-        : f.groundArea ? "ground-area-damage" : nullptr;
+    if (f.pet)
+        return "needs-a-pet";
+    if (f.stealth)
+        return "needs-stealth";
+    if (f.comboPoints)
+        return "needs-combo-points";
+    if (f.groundArea)
+        return "ground-area-damage";
+    return hurts && heals ? "mixed-damage-and-heal" : nullptr;
 }
 
 struct Args
 {
     bool ok = false;
     bool exportData = false;        // write the reference rows instead of casting
+    bool all = false;               // one free level 60 bot per class
     std::string bot;
-    std::string spell;              // lower case name; empty: every damage spell of the class
+    std::string spell;              // lower case name; empty: every key spell of the class
     std::uint32_t casts = kDefaultCasts;
 };
+
+// A self-heal's floor: the base roll plus healing power at the data's coefficient, then its percent bonus.
+inline Range HealExpected(Range base, double coeff, double healingPower, double pct = 1.0)
+{
+    return WithBonus(base, Bonus{ coeff, healingPower, 0.0, 0.0, pct });
+}
+
+struct FreeCandidate
+{
+    std::uint64_t guid = 0;
+    std::uint8_t classId = 0;
+    std::uint32_t level = 0;
+    bool ready = true;
+};
+
+struct AllSlot
+{
+    std::uint8_t classId = 0;
+    std::string className;
+    std::uint64_t guid = 0;
+    std::string skipReason;
+};
+
+// The classes of the game, in the order `.tb spellcheck all` runs them: one free level 60 bot each.
+inline std::vector<AllSlot> PlanAll(std::vector<FreeCandidate> const& candidates)
+{
+    static std::pair<std::uint8_t, char const*> const classes[] = {
+        { 1, "warrior" }, { 2, "paladin" }, { 3, "hunter" }, { 4, "rogue" }, { 5, "priest" },
+        { 7, "shaman" }, { 8, "mage" }, { 9, "warlock" }, { 11, "druid" }
+    };
+    std::vector<AllSlot> slots;
+    for (auto const& [classId, className] : classes)
+    {
+        AllSlot slot;
+        slot.classId = classId;
+        slot.className = className;
+        bool anyClass = false, anyLevel60 = false, anyReady = false;
+        std::uint64_t best = 0;
+        for (FreeCandidate const& c : candidates)
+        {
+            if (c.classId != classId)
+                continue;
+            anyClass = true;
+            if (c.level != kJudgedLevel)
+                continue;
+            anyLevel60 = true;
+            if (!c.ready)
+                continue;
+            anyReady = true;
+            if (c.guid && (!best || c.guid < best))
+                best = c.guid;
+        }
+        slot.guid = best;
+        if (!best)
+            slot.skipReason = !anyClass ? "no-free-bot" : !anyLevel60 ? "no-free-level-60-bot"
+                : !anyReady ? "free-bot-not-ready" : "no-free-bot";
+        slots.push_back(std::move(slot));
+    }
+    return slots;
+}
+
+inline std::string ClassSkipLine(std::string const& className, std::string const& reason)
+{
+    return "[SPELLCHECK] SKIP class=" + className + " reason=" + reason;
+}
 
 inline bool ParseNumber(std::string const& word, std::uint32_t& out)
 {
@@ -293,6 +376,18 @@ inline Args ParseArgs(std::vector<std::string> const& words)
     Args a;
     if (words.empty())
         return a;
+    if (Lower(words[0]) == "all")
+    {
+        a.all = true;
+        for (std::size_t i = 1; i < words.size(); ++i)
+        {
+            std::string const word = Lower(words[i]);
+            if (word.rfind("casts=", 0) != 0 || !ParseNumber(word.substr(6), a.casts) || !a.casts || a.casts > kMaxCasts)
+                return a;
+        }
+        a.ok = true;
+        return a;
+    }
     a.bot = words[0];
     for (std::size_t i = 1; i < words.size(); ++i)
     {

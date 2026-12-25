@@ -755,6 +755,7 @@ public:
         TortoiseBots::DecisionCaptureService::Instance().Shutdown();
 #endif
         TortoiseBots::pool::Reset::Shutdown();
+        TortoiseBots::arena::Shutdown();   // a running spell check gives its bot back before the bots log out
         // Save and remove every bot while the world is still up.
 #ifdef TORTOISEBOTS_SLICE1
         // From here the action log writes nothing new and leaves its open
@@ -787,7 +788,11 @@ public:
         TortoiseBots::Dashboard::OnDamage(attacker, victim, damage, spellInfo);
         TortoiseBots::arena::OnDamageSpell(attacker, victim, damage, spellInfo);
     }
-    void OnHealOutcome(Unit* healer, Unit* /*target*/, uint32 /*spellId*/, uint32 raw, uint32 effective) override { TortoiseBots::Dashboard::OnHealOutcome(healer, raw, effective); }
+    void OnHealOutcome(Unit* healer, Unit* target, uint32 spellId, uint32 raw, uint32 effective) override
+    {
+        TortoiseBots::Dashboard::OnHealOutcome(healer, raw, effective);
+        TortoiseBots::arena::OnHealOutcome(healer, target, spellId, raw, effective);
+    }
     // The bot AI's death handling reads the killer it recorded (the deaths-by-cause panel, deaths.csv, the lethal-killer
     // rule) and falls back to the last attacker when the death hook names no killer; the slice host feeds both, so a death
     // is classified from the blow that caused it.

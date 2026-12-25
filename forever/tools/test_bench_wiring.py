@@ -28,6 +28,8 @@ class BenchWiringTest(unittest.TestCase):
         scripts = read("forever/src/TbScripts.cpp")
         on_spell = scripts[scripts.index("void OnDamageSpell("):scripts.index("void OnHealOutcome(")]
         self.assertIn("TortoiseBots::arena::OnDamageSpell(attacker, victim, damage, spellInfo);", on_spell)
+        on_heal = scripts[scripts.index("void OnHealOutcome("):scripts.index("void OnDamage(")]
+        self.assertIn("TortoiseBots::arena::OnHealOutcome(healer, target, spellId, raw, effective);", on_heal)
         on_dmg = scripts[scripts.index("void OnDamage("):scripts.index("void OnUnitDeath(")]
         self.assertIn("TortoiseBots::arena::OnDamage(attacker, victim, damage);", on_dmg)
         on_cast = scripts[scripts.index("void OnSpellCast("):scripts.index("void OnTextEmote(")]
@@ -103,12 +105,19 @@ class BenchWiringTest(unittest.TestCase):
     def test_spell_check_is_gm_only_and_holds_the_ai(self):
         scripts = read("forever/src/TbScripts.cpp")
         self.assertIn('{ "spellcheck", TortoiseBots::arena::HandleSpellCheck, rbac::RBAC_PERM_COMMAND_GM, Console::Yes }', scripts)
+        self.assertIn("TortoiseBots::arena::Shutdown();", scripts)
         brain = read("forever/src/host/TbEngineBrain.cpp")
         self.assertIn("!TortoiseBots::arena::HoldsAi(brain->bot) &&", brain)
         engine = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")[0]
         handle = engine[engine.index("bool HandleSpellCheck("):engine.index("bool HoldsAi(")]
         self.assertIn('"player-bot"', handle)
         self.assertIn('"in-a-run"', handle)
+        self.assertIn("spellcheck::PlanAll(", handle)
+        self.assertIn("StartNextAll(", handle)
+        self.assertIn("void OnHealOutcome(", engine)
+        self.assertIn("spellcheck::Cleanup(", engine)
+        self.assertIn("spellcheck::OnHeal(", engine)
+        self.assertIn("void Shutdown(", engine)
         # The bot is beside the dummy before anything moves it or attacks.
         tick = engine[engine.index("if (fight.check)\n    {\n        Creature* dummy"):]
         self.assertLess(tick.index("bot->GetMap() != dummy->GetMap()"), tick.index("spellcheck::Step("))
@@ -118,6 +127,7 @@ class BenchWiringTest(unittest.TestCase):
         self.assertIn("spellcheck::OnDamage(", engine[engine.index("void OnDamageSpell("):])
         for rel in ("docs/server/admin-commands.md", "forever/docs/TB-COMMANDS.md"):
             self.assertIn(".tb spellcheck <bot>", read(rel), rel)
+            self.assertIn(".tb spellcheck all [casts=5]", read(rel), rel)
 
     def test_spell_check_prints_its_one_verdict(self):
         cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")
