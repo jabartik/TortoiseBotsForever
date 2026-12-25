@@ -376,6 +376,52 @@ static void NoStandAtAllIsSaidAfterAllAreTried()
     CHECK(!s.ai.raiseUnreachableUntilMs_.empty());
 }
 
+// After a pack block the way is read every 10 s; a read that is still trying stands goes on a second later, not ten.
+static void ALateStandAfterABlockDoesNotWaitTenSecondsEach()
+{
+    Stage s(100.0f);
+    g_world.packs.push_back(Pack{ 50.0f, 0.0f, 5.0f, 9 });
+    s.Tick();
+    CHECK(s.ai.saidEnemies == 1); // blocked
+    // The pack leaves, and from here only the last of the sixteen stands arrives.
+    g_world.packs.clear();
+    g_world.sight = false;
+    g_world.shortOfBodyYd = 15.0f;
+    g_world.standsFromSeenSpot = 16;
+    g_now += 10000;
+    uint32 const firstLook = g_now + 500;
+    for (int i = 0; i < 200 && !g_walk.checked; ++i)
+    {
+        s.Tick();
+        CHECK(!g_walk.unchecked);
+    }
+    CHECK(g_walk.checked);
+    CHECK(g_now - firstLook <= 10000);
+    CHECK(s.worstTick <= 4);
+    CHECK(g_world.asked.size() == 16);
+}
+
+// A search that goes on from a kept stand still tries every stand before it says there is none.
+static void EveryStandIsReadBeforeTheSearchGivesUp()
+{
+    using namespace TortoiseBots::partyraise;
+    StandSearch search;
+    search.spots.assign(5, WayPoint{});
+    std::size_t tries = 0;
+    auto only = [&](std::size_t good)
+    {
+        tries = 0;
+        StandAnswer answer = StandAnswer::Pending;
+        while (answer == StandAnswer::Pending)
+            answer = StepStandSearch(search, [&](WayPoint const&, std::size_t index) { ++tries; return index == good; });
+        return answer;
+    };
+    CHECK(only(4) == StandAnswer::Found);
+    CHECK(only(1) == StandAnswer::Found); // before the kept stand
+    CHECK(only(9) == StandAnswer::None);
+    CHECK(tries == 5);
+}
+
 // Follow and the formation station ask about the same player in the same tick.
 static void TheEntranceWaitSharesOneSearch()
 {
@@ -425,6 +471,8 @@ int main()
     NoStandAtAllIsSaidAfterAllAreTried();
     TheEntranceWaitSharesOneSearch();
     TheKeptPathFollowsTheBot();
+    ALateStandAfterABlockDoesNotWaitTenSecondsEach();
+    EveryStandIsReadBeforeTheSearchGivesUp();
     if (g_fail)
     {
         std::printf("raise action play: %d checks failed\n", g_fail);

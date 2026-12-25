@@ -41,6 +41,7 @@ static void TestCrewKeepsGroupOnRepop()
     CHECK(!RepopLeavesGroup(false, true));
     CHECK(!RepopLeavesGroup(true, true));
     CHECK(!RepopLeavesGroup(false, false, true));
+    CHECK(!RepopLeavesGroup(false, false, false, true)); // a hire that leaves is dismissed and its character deleted
     std::cout << "  [PASS] a repop never takes a dungeon crew or bot-led party bot out of its group\n";
 }
 
