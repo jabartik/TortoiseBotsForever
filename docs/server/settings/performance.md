@@ -13,7 +13,8 @@ relates_to:
 
 These settings control how the bot engine schedules its work, how much CPU time bots may use per server tick, and a few core server settings that matter on a bot-heavy realm.
 
-- Engine settings go in `aiplayerbot.conf`. The engine reads that file once, when it first starts a bot, so changing them needs a server restart.
+- Engine settings go in `aiplayerbot.conf` and load at server startup. The two watchdog keys below go in
+  `tortoisebots.conf` and can be reloaded.
 - Core settings go in `worldserver.conf`. Those are the core's own settings; see its comments for the full description.
 
 > **Which bots these settings apply to.** They shape the bot engine. Every bot the pool logs in, and every character a player adds with `.bot add`, runs the engine. A bot a GameMaster logs in with `.tb login <character> <master>` runs it only with `TortoiseBots.Slice.EngineByDefault = 1` in `tortoisebots.conf`, or after `.tb engine <character> on`.
@@ -42,7 +43,7 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`AiPlayerbot.GenerateTravelNodes`](#aiplayerbotgeneratetravelnodes) | `1` | Builds the bot travel network once, when its tables are empty. |
 | [`AiPlayerbot.TravelGraphBuildPause`](#aiplayerbottravelgraphbuildpause) | `5` | Milliseconds slept every 50 nodes of that one-time build. |
 | [`AiPlayerbot.IterationsPerTick`](#aiplayerbotiterationspertick) | `100` | Action evaluations a bot may do per tick, per queued action. |
-| [`AiPlayerbot.MaxWaitForMove`](#aiplayerbotmaxwaitformove) | `3000` | Milliseconds a move may take before it is given up. |
+| [`AiPlayerbot.MaxWaitForMove`](#aiplayerbotmaxwaitformove) | `3000` | Longest wait before the AI checks again during a move, in milliseconds. |
 | [`AiPlayerbot.FailedActionRetryBase`](#aiplayerbotfailedactionretrybase) | `250` | First retry delay after an action fails, in milliseconds. |
 | [`AiPlayerbot.FailedActionRetryMax`](#aiplayerbotfailedactionretrymax) | `2000` | Longest retry delay after repeated failures. |
 | [`AiPlayerbot.FailedActionCacheTtl`](#aiplayerbotfailedactioncachettl) | `30000` | Milliseconds a failed-action record is kept. |
@@ -304,13 +305,14 @@ The engine multiplies this by the number of queued actions and halves it for min
 </details>
 
 ### `AiPlayerbot.MaxWaitForMove`
-Milliseconds a movement may take before the bot gives up on it.
+Longest wait before the AI checks again during a move, in milliseconds.
 **Default:** `3000` · **Values:** milliseconds · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-If a move has not arrived within this time, the move action expires and the bot can pick another target or recalculate its path. It also caps how long the bot waits on a travel move.
+A bot sets its wait based on the distance and caps it at this value. When the wait ends, the AI can check the move
+again while the bot keeps walking.
 
 </details>
 
@@ -520,7 +522,7 @@ The watchdog reads atomics and the marker (a seqlock) only. It takes no lock, re
 
 ### `AiPlayerbot.FarTeleportAcksPerPass`
 How many bot far-teleport acknowledgments one module pass may run.
-**Default:** `0` (every ack runs at once, today's behaviour) · **Values:** `0` or `1..20` · **Restart:** engine config load
+**Default:** `0` (no per-pass limit) · **Values:** `0` or `1..20` · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>

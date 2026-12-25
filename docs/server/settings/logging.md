@@ -17,9 +17,10 @@ These settings configure the module's own log output, the bot engine's CSV event
 Two configuration files are involved:
 
 - `tortoisebots.conf` holds the server-side switches (the module's log category, the dashboard). A `.reload config` applies changes here.
-- `aiplayerbot.conf` holds the bot engine's settings. The engine reads it once, when it first starts a bot, so a change needs a server restart.
+- `aiplayerbot.conf` holds the bot engine's settings. The engine reads it at server startup, so the settings on this
+  page need a restart unless their entry says otherwise.
 
-The live dashboard in this build uses the Go observability daemon (`tools/observability`; see [Dashboard](../dashboard.md)). The module feeds it with the `TortoiseBots.Dashboard.*` keys in `worldserver.conf.d/tortoisebots.conf`. The legacy `AiPlayerbot.Observability*` keys in `aiplayerbot.conf` change nothing: the engine-side emitter is switched off on this build.
+The live dashboard in this build uses the Go observability daemon (`tools/observability`; see [Dashboard](../dashboard.md)). The module feeds it with the `TortoiseBots.Dashboard.*` keys in `worldserver.conf.d/tortoisebots.conf`. The legacy emitter is off on ForeverCore. `AiPlayerbot.ObservabilityRaids` and `AiPlayerbot.ObservabilityRaidsDetail` still control the module's [raid telemetry](../dashboard.md#dungeons-and-raids).
 
 > **Which bots these settings apply to.** Most of the files below are written by the bot engine. Every bot the pool logs in, and every character a player adds with `.bot add`, runs the engine. A bot a GameMaster logs in with `.tb login <character> <master>` runs it only with `TortoiseBots.Slice.EngineByDefault = 1` in `tortoisebots.conf`, or after `.tb engine <character> on`.
 

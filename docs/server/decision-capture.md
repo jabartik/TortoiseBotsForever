@@ -95,7 +95,7 @@ decisions/<captureId>/seg-0002.jsonl
 One JSON object per line, version 1. `seq` counts ticks of the capture from 1 and never resets across segments.
 
 ```text
-{"k":"hdr","v":1,"schema":"<16 hex>","capture":"<id>","seg":3,"module":"<version>","commander":"Fionaa",
+{"k":"hdr","v":1,"schema":"<16 hex>","capture":"<id>","seg":3,"module":"<version>","commander":"<leader>",
  "startedUnixMs":...,"settings":{...},"plan":{"name":...,"map":...,"hash":...,"body":{...}},
  "tactics":{"set":true,"rows":[...]}}
 {"k":"tick","seq":1242,"t":<unix ms>,"dt":1000,"key":false,

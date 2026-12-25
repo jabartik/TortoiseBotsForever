@@ -56,13 +56,13 @@ All keys live in `worldserver.conf.d/tortoisebots.conf`:
 | `TortoiseBots.Dashboard.PathCapture` | 0 | Send where the bots of a dungeon run, or of a fight, are walking, for the 3D fight view. It asks for no path and changes no movement; while on, the movement code also keeps the destination each move was asked for. Engine build only. |
 | `TortoiseBots.Dashboard.RunSummaryDir` | empty | Folder for `<run>.summary.json` files (Dungeon runs tab). Empty = no summary files. |
 | `TortoiseBots.Dashboard.Behaviour` | 1 | Count bot deaths, trips and item uses next to the players' published shares for the Server tab. Engine build only. In memory, no database; lost on restart. 0 stops counting and hides the panels. |
-| `TortoiseBots.Dashboard.TraceDir` | empty | Folder for a summary of every dungeon or raid run with bots. Empty = `<LogsDir>/runs`. |
+| `TortoiseBots.Dashboard.TraceDir` | empty | Folder the auto-started daemon reads for run summaries. Empty = `<LogsDir>/runs`. |
 
 Point the daemon's `-trace-dir` (`TBDASH_TRACE_DIR`) at the same folder when you start it by hand.
 
 The live fight stream (`COMBAT_EVENTS`) carries a `hit` event for floating combat numbers when `TortoiseBots.Dashboard.LiveHits = 1`: sources are the group's bots, the commander binding's real player, and hostile units hitting a member; `h` separates healing from damage, `c` flags any merged crit, `s`/`sid`/`sc` name the biggest single hit's spell and school, and `hn` counts the hits merged per source, target and heal flag during the 100 ms drain. At most 48 hit events go out per group per drain (the biggest totals stay), and hits are live-only: they are never written into the finished `COMBAT_FIGHT` record.
 
-ForeverCore's shipped `LogsDir` is empty, which means its working folder. The module's files follow it: `dashboard.log`, `tortoisebots-*.json` and `runs/` land beside `worldserver` then, and a non-empty `LogsDir` puts them in that folder.
+ForeverCore's shipped `LogsDir` is empty, which means its working folder. By default `dashboard.log` and `tortoisebots-*.json` go there, and the daemon looks for run summaries in `runs/` there. A non-empty `LogsDir` sets a different base folder.
 
 ## Quick setup
 
@@ -121,7 +121,8 @@ It expects `tools/observability/tortoise-observability`. Its environment variabl
 | `UDP_HOST`, `UDP_PORT` | `127.0.0.1`, `9195` |
 | `MIN_GM_LEVEL` | `2` |
 
-Set the variables for your server, then open `http://localhost:8095` and sign in. If port 8095 is taken, the daemon says so; pass `-http-port` (or set `HTTP_PORT`) to move it.
+Set the variables for your server, then open `http://localhost:8095` and sign in. If port 8095 is taken, the daemon
+tries the next nine ports and prints the port it bound. Set `-http-port` (or `HTTP_PORT`) to choose the starting port.
 
 ### Manual start
 
@@ -169,7 +170,7 @@ The Server tab draws the module's live bot settings from `SERVER_INFO.bots` besi
 The Forever sender also builds a `pool` block into `SERVER_INFO` once a minute, from the pool registry and the character cache in memory (no character-table read): `total` and `ceiling` with `ceiling_reached`, `low_pool`/`low_wanted` (the stock the lineages keep below the level cap), `per_hour`, `sixty`, the alt counters (`alts`, `alts_24h`, `alts_alliance`, `alts_horde`), `oldest_sixty_unseen_sec` against `sixty_cycle_sec` (a level 60's expected turn through the ladder), `character_db_bytes` (one `information_schema` read every ten minutes) and `bands` (`name`, `pool`, `online`, `target` per level-ladder band). It is absent while the pool is off. The Server tab draws it as POOL · LINEAGES; each character's profile page shows its line from the `tortoise_bots_lineage` rows.
 
 ### Pool vs census (Server tab)
-The Forever sender also builds a `pool_census` block into `SERVER_INFO` once a minute, from the pool registry in memory — its class, race, gender and rolled spec counts, plus the live shares the pool picker uses. The Server tab draws it as three panels: class, race, and gender with the per-class spec mix. Each row shows the pool count and share next to the census share, so the pool can be checked against the live game. The level row is a reference only: a fresh pool bot rolls a start level between 1 and 60 and then levels by playing, so its levels are not expected to match the census's. Nothing here reads the characters table.
+The Forever sender also builds a `pool_census` block into `SERVER_INFO` once a minute, from the pool registry in memory — its class, race, gender and rolled spec counts, plus the live shares the pool picker uses. The Server tab draws it as three panels: class, race, and gender with the per-class spec mix. Each row shows the pool count and share next to the census share, so the pool can be checked against the live game. The level row is a reference only: a fresh pool bot rolls a start level between 5 and 60 by default and then levels by playing, so its levels are not expected to match the census's. Nothing here reads the characters table.
 
 ### Bot behaviour vs players (Server tab)
 
@@ -312,7 +313,7 @@ Every name a request can influence is checked before the file is opened: the pat
 
 ### Dungeon runs tab
 
-The **Dungeon runs** tab reads the run summaries the server writes to `TortoiseBots.Dashboard.RunSummaryDir` or `TraceDir` (see [Run trace](run-trace.md)). It shows per dungeon: runs, success rate, best and median clear time, boss kill times, wipes and deaths. Build and driver filters narrow every number. This is not the live **Dungeons** tab: that one shows the instance copies right now, this one the finished and running traced runs.
+The **Dungeon runs** tab reads one folder of summaries. Set `TortoiseBots.Dashboard.TraceDir` to the run leader's `TortoiseBots.Dashboard.RunSummaryDir` or to the recorder's `AiPlayerbot.RunTrace.Dir` under `LogsDir` (see [Run trace](run-trace.md)). It shows per dungeon: runs, success rate, best and median clear time, boss kill times, wipes and deaths. Build and driver filters narrow every number. This is not the live **Dungeons** tab: that one shows the instance copies right now, this one the finished and running traced runs.
 
 ## Issue tracking
 
@@ -339,7 +340,7 @@ Prometheus metrics at `http://localhost:8095/metrics` include:
 Selected REST endpoints (login required, same GM rank):
 
 - `GET /api/v1/status`, `/api/v1/bots`, `/api/v1/issues`
-- `GET /api/v1/map/positions` (one map's units, capped; see below)
+- `GET /api/v1/map/positions` (one map's units, capped; see [3D map positions](#3d-map-positions))
 - `GET /api/v1/armory/bots`, `/api/v1/armory/bot/{guid}`
 - `GET /api/v1/behaviour`
 - `GET /api/v1/commanders`, `/api/v1/dungeons`, `/api/v1/raids`

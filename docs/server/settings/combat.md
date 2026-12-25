@@ -13,7 +13,8 @@ relates_to:
 
 These settings configure health and mana trigger percentages, engagement ranges, casting delays, when a pool melee bot breaks off a fight, tank pull mechanics, and the open-world PvP behaviour of the bot pool. Settings go in `aiplayerbot.conf`; see [How configuration works](../configuration.md).
 
-The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A change to a setting on this page needs a server restart, unless its entry says `.reload config` is enough.
+The bot engine reads `aiplayerbot.conf` at server startup. A change to a setting on this page needs a server restart,
+unless its entry says `.reload config` is enough.
 
 > **Which bots these settings apply to.** They shape the bot engine. Every bot the pool logs in, and every character a player adds with `.bot add`, runs the engine. A bot a GameMaster logs in with `.tb login <character> <master>` runs it only with `TortoiseBots.Slice.EngineByDefault = 1` in `tortoisebots.conf`, or after `.tb engine <character> on`.
 
@@ -32,7 +33,7 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.FollowDistance`](#aiplayerbotfollowdistance) | `1.5` | Following distance in yards, on foot, in the open world. |
 | [`AiPlayerbot.RaidFollowDistance`](#aiplayerbotraidfollowdistance) | `4.0` | Following distance in yards inside dungeons and raids. |
 | [`AiPlayerbot.SightDistance`](#aiplayerbotsightdistance) | `60.0` | How far a bot looks for enemies, and the leash of a `guard` bot. |
-| [`AiPlayerbot.SpellDistance`](#aiplayerbotspelldistance) | `26.0` | Maximum range in yards for starting a ranged spell attack. |
+| [`AiPlayerbot.SpellDistance`](#aiplayerbotspelldistance) | `26.0` | Default range in yards for ranged spell attacks. |
 | [`AiPlayerbot.HealerSightWalk`](#aiplayerbothealersightwalk) | `1` | On a dungeon run, a healer out of sight of a hurt friend walks until he sees him. |
 | [`AiPlayerbot.RangedChaseOwnSide`](#aiplayerbotrangedchaseownside) | `0` | A ranged bot or healer in range and sight stays put when its target turns. |
 | [`AiPlayerbot.ReactDistance`](#aiplayerbotreactdistance) | `150.0` | Distance in yards within which a bot answers the leader and combat calls. |
@@ -42,7 +43,7 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.GlobalCooldown`](#aiplayerbotglobalcooldown) | `1500` | Milliseconds between rapid spell casts. |
 | [`AiPlayerbot.InterruptIgnoresThreat`](#aiplayerbotinterruptignoresthreat) | `0` | Lets pure interrupts ignore the threat back-off. |
 | [`AiPlayerbot.InterruptKeepForListed`](#aiplayerbotinterruptkeepforlisted) | `0` | Keeps one kick back for a dangerous cast that is listed. |
-| [`AiPlayerbot.AoeIgnoresLooseTrash`](#aiplayerbotaoeignoresloosetrash) | `0` | One loose non-elite no longer holds area spells back. |
+| [`AiPlayerbot.AoeIgnoresLooseTrash`](#aiplayerbotaoeignoresloosetrash) | `0` | Lets area spells go ahead despite loose non-elite trash when enabled. |
 | [`AiPlayerbot.InterruptAllowStun`](#aiplayerbotinterruptallowstun) | `0` | Counts a stun as an interrupt. |
 | [`AiPlayerbot.SpellFacingPrecheck`](#aiplayerbotspellfacingprecheck) | `0` | Refuses impossible-facing casts (Gouge, Backstab) before asking the core. |
 | [`AiPlayerbot.TankTakesRaidElitesFromPet`](#aiplayerbottanktakesraidelitesfrompet) | `1` | Tanks take elite enemies off pets in raid instances. |
@@ -192,13 +193,14 @@ Sets the perception distance for hostile creatures, and the leash of a bot holdi
 </details>
 
 ### `AiPlayerbot.SpellDistance`
-Maximum range in yards at which a ranged bot starts a spell attack.
+Default range in yards at which a ranged bot starts a spell attack.
 **Default:** `26.0` · **Values:** positive float · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-The default engagement range for ranged casters and several reach checks (dispels, totems, snare and healer targets). Bots walk closer until the target is inside this range.
+The default engagement range for ranged casters and several reach checks (dispels, totems, snare and healer targets).
+When an action uses a specific spell's range, the bot walks into that spell's range.
 
 </details>
 

@@ -33,6 +33,7 @@ From the root of the ForeverCore checkout:
 
 ```bash
 git clone https://gitlab.com/tortoisebots/TortoiseBotsForever.git src/modules/TortoiseBots
+git checkout "$(cat src/modules/TortoiseBots/forever/PINNED_CORE)"
 ```
 
 The core discovers it through `trinity_add_module`; no core file is edited.
@@ -50,9 +51,9 @@ cmake -S . -B build \
 | `BUILD_TORTOISEBOTS` | OFF | Builds the module at all. |
 | `TORTOISEBOTS_SLICE1` | OFF | Also builds the legacy bot engine, the engine's config and `.bot`. OFF gives the session/host-only module. |
 | `BUILD_PLAYERBOT_V2` | OFF | Must stay OFF: the configure stops when both bot systems are asked for. |
-| `BUILD_FOREVER_LUA` | OFF | Builds the module's provider for the ForeverLua engine. It needs the `ForeverLua` module beside this one (`src/modules/ForeverLua`), otherwise configure stops with the expected path. |
-| `TORTOISEBOTS_DEBUG_INFO` | OFF | Compiles the module with debug info (`-g`) for backtraces. |
-| `TORTOISEBOTS_DASHBOARD_DOWNLOAD` | ON | Downloads this module's release dashboard for the platform, checks its published SHA-256 and installs it next to `worldserver` together with the generated zone art. OFF: install the program by hand. |
+| `BUILD_FOREVER_LUA` | OFF | Builds the module's provider for the ForeverLua engine with `TORTOISEBOTS_SLICE1=ON`. It needs the `ForeverLua` module beside this one (`src/modules/ForeverLua`), otherwise configure stops with the expected path. |
+| `TORTOISEBOTS_DEBUG_INFO` | OFF | Compiles the engine build with debug info (`-g`) for backtraces on non-MSVC compilers. |
+| `TORTOISEBOTS_DASHBOARD_DOWNLOAD` | ON | Downloads this module's release dashboard for the platform, checks its published SHA-256 and installs it next to `worldserver` together with the generated zone art. OFF skips the download and still installs any existing copy in the build folder. |
 
 ### 3. Build and install
 
@@ -68,7 +69,7 @@ The install writes the module's templates and never overwrites a live file:
 | File | Installed from | Read by |
 | :--- | :--- | :--- |
 | `worldserver.conf.d/tortoisebots.conf` (rename the installed `.dist`) | `forever/conf/tortoisebots.conf.dist` | The module itself (`TortoiseBots.*` keys: enable, pool, battleground, dashboard, automation, player commands). |
-| `aiplayerbot.conf` | `forever/conf/aiplayerbot.conf.dist`, only in a `TORTOISEBOTS_SLICE1` build | The legacy engine, at engine start, from **the same folder as `worldserver.conf`**. The installed `.dist` is a template; the deployment copies it next to `worldserver.conf` as `aiplayerbot.conf`. |
+| `aiplayerbot.conf` (copy from `worldserver.conf.d/aiplayerbot.conf.dist`) | `forever/conf/aiplayerbot.conf.dist`, only in a `TORTOISEBOTS_SLICE1` build | The legacy engine reads it from **the same folder as `worldserver.conf`**, unless `AiPlayerbot.ConfigFile` gives another path. |
 
 - `TortoiseBots.Enable` ships as `1`, and so do the pool (`TortoiseBots.Pool.Enable = 1`, `TargetOnline = 20`) and the battleground fill (`TortoiseBots.Bg.Enable = 1`): a fresh install of the engine build creates its pool characters and logs them in on the first start. [First start](configuration.md#first-start) lists the switches and how to turn a service off.
 - The engine's `aiplayerbot.conf` is read through the engine's own config reader, not the core's. If it is missing, the server logs `TortoiseBots: engine configuration not loaded (...)` and the next engine start tries again.
@@ -97,9 +98,9 @@ The module ships SQL in three folders, all idempotent and all delivered by the c
 1. Copy `forever/sql/world/`, `forever/sql/characters/` and `forever/sql/hotfixes/` to `<SourceDirectory>/sql/tortoisebots/world/`, `.../characters/` and `.../hotfixes/`.
 2. Once per database, add the include row:
    ```sql
-   INSERT INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/world', 'RELEASED');
-   INSERT INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/characters', 'RELEASED');
-   INSERT INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/hotfixes', 'RELEASED');
+   INSERT IGNORE INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/world', 'RELEASED');
+   INSERT IGNORE INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/characters', 'RELEASED');
+   INSERT IGNORE INTO updates_include (path, state) VALUES ('$/sql/tortoisebots/hotfixes', 'RELEASED');
    ```
    The first row goes into the world database, the second into the characters database, the third into the hotfixes database.
 3. Restart the worldserver. The updater applies every file it has not seen (or whose hash changed) in file-name order.
@@ -112,7 +113,7 @@ On a server without the include rows, run the file against the right database, f
 
 ```bash
 mysql -u USER -p world < forever/sql/world/2026_11_20_00_tortoisebots_plans.sql
-mysql -u USER -p characters < forever/sql/characters/2026_11_20_01_tb_pool.sql
+mysql -u USER -p characters < forever/sql/characters/2026_11_20_02_tb_pool_rows.sql
 mysql -u USER -p hotfixes < forever/sql/hotfixes/2026_11_25_02_tortoisebots_hire_recruiter_text.sql
 ```
 
@@ -124,7 +125,7 @@ sed 's/`world`\.//g' forever/sql/world/2026_11_23_00_tortoisebots_travelnodes.sq
 
 and the same for the other two. With the core updater, remove the prefix in the copies under `<SourceDirectory>/sql/tortoisebots/world/`, and again after every new copy (step 7 of [Updating](#updating) does this).
 
-**Self-created tables.** Several character tables are also created by the module itself the first time the feature is enabled, when the database user may create tables: the pool tables, the commander binding, the guild bot rank, the disenchant queue, the AI store and the add-on hint flags. That path is for a server whose user may not. A missing table disables that feature with one logged line (the add-on hint keeps working, once per server run); it never aborts the server.
+**Self-created tables.** Several character tables are also created by the module itself the first time the feature is enabled, when the database user may create tables: the pool tables, the commander binding, the guild bot rank, the disenchant queue, the AI store and the add-on hint flags. If the server's database user cannot create tables, apply the SQL with a user that can. A missing table disables that feature with one logged line (the add-on hint keeps working, once per server run); it never aborts the server.
 
 ## Checking the build
 
@@ -132,7 +133,7 @@ and the same for the other two. With the core updater, remove the prefix in the 
 | :--- | :--- |
 | Server startup log | `TortoiseBots (ForeverCore port, spike): enabled` (or `disabled` when `TortoiseBots.Enable = 0`). |
 | Server log | `TortoiseBots: engine configuration loaded in <n> ms` in a `TORTOISEBOTS_SLICE1` build; a warning naming the reason when it is missing. |
-| Server log | `>> Loaded <n> fish locations (<m> with a fishable zone)` after `Loading Fish locations.`; `<m>` must be non-zero. `0` or the `No persisted fish locations` line means the named-location migration above is missing; a `none of the ... fish rows maps to a fishing zone` error means the area data does not match the rows. |
+| Server log | `>> Loaded <n> fish locations (<m> with a fishable zone)` after `Loading Fish locations.`; `<m>` must be non-zero. `No persisted fish locations` means the fish rows could not be read. A zero fishable count and `none of the ... fish rows maps to a fishing zone` mean the area data does not match the rows. |
 | Server log | The first `not ported yet` line, when the engine reaches one of the unported services. |
 | Server log | `TortoiseBots: id check: <n> tables, <m> ids missing ...` once at startup, naming the hardcoded portal, mount, pet-rank, auction-group and camp ids this core lacks. The Swift Riding Turtle is allowed only when the check finds both its spell and item; camp stays off when its tent item or spell is missing. |
 | `.tb status` | `TortoiseBots: enabled, <n> bot session(s).` |
@@ -142,7 +143,7 @@ and the same for the other two. With the core updater, remove the prefix in the 
 
 The version is baked in when the server is built, from `VERSION.txt` (the last release) and, in a git checkout, the commit:
 
-- only a build of a release tag from a git checkout says the release alone, for example `0.4.1`;
+- a clean build from a git checkout at the tag matching `VERSION.txt` says the release alone, for example `0.4.1`;
 - any other commit, for example on `dev`, says the last release plus the short commit: `0.4.1+0123456789`, with `-modified` added when tracked files differ from that commit;
 - when no commit can be read (a source archive, also one of a release, a copy without `.git`, or a build machine without git) it says `0.4.1+unknown`.
 
@@ -280,9 +281,9 @@ The database commands read the user, password and host from your MySQL option fi
    | `AiPlayerbot.DungeonRunLosPull` | `0` | `1` | The tank pulls casters around a corner when it can. |
    | `AiPlayerbot.DungeonRunMaxMinutes` | `180` | `720` | Long runs are no longer stopped after three hours. |
    | `AiPlayerbot.DungeonRunStallGuards` | `0` | `1` | A walk that cannot go on is named instead of hanging. |
-   | `TortoiseBots.Run.RestCapSec` | `60` | `120` | A rest may last 120 seconds. |
-   | `TortoiseBots.Run.RecallWalkFirst` | `0` | `1` | A member recalled to the fight point walks there before its next cast. |
-   | `TortoiseBots.Run.RogueShank` | `0` | `1` | Rogue bots use Shank. |
+   | `TortoiseBots.Run.RestCapSec` | fixed at `60` | `120` | A rest may last 120 seconds. |
+   | `TortoiseBots.Run.RecallWalkFirst` | no key | `1` | A recalled member walks to the fight point before casting. |
+   | `TortoiseBots.Run.RogueShank` | no key | `1` | Rogue bots use Shank. |
 
    Dungeon settings added in 1.0 are new keys: a file without them gets the tested default automatically.
 9. **See what the first start will run.** It needs the `pymysql` package and access to the database: your `~/.my.cnf`, or `--db-host`, `--db-port`, `--db-user` and the password in `UPDATE_PREFLIGHT_DB_PASS`. Without them it says `NOT CHECKED`.
@@ -305,7 +306,7 @@ The database commands read the user, password and host from your MySQL option fi
     | `TortoiseBots: N dungeon settings in your file differ from the tested defaults: ...` | Old dungeon lines in your config files differ from the tested defaults; see [Defaults that changed since the last release](#defaults-that-changed-since-the-last-release). Nothing was changed. |
     | `World initialized in ...` | The server is up. |
 
-11. **Check that it worked.** Go through [Checking the build](#checking-the-build), and run the command of step 9 again: it must now say that the updater would run no module SQL file. Then log in and check one character and one bot.
+11. **Check that it worked.** Go through [Checking the build](#checking-the-build), and run the command of step 9 with `--world running`: it must now say `ALLOW`. If you apply SQL by hand, skip the preflight check as in step 9. Then log in and check one character and one bot.
 
 ### Going back
 
@@ -352,7 +353,7 @@ If you have copied new SQL under a world that is still running, check from the c
 
 ```bash
 python3 src/modules/TortoiseBots/tools/module_update_preflight.py --world running --db-defaults ~/.my.cnf \
-  --source-dir <SourceDirectory> --worldserver-conf <folder of worldserver.conf>/worldserver.conf
+  --source-dir "/path/to/SourceDirectory" --worldserver-conf "/path/to/worldserver.conf"
 ```
 
 It only reads the core updater's tables (`updates_include`, `updates`) in the world, characters and hotfixes databases, and applies the updater's own rules to work out which module SQL files it would run at the next start. It never changes a database or stops a service. `ALLOW` (exit 0): the updater would run no module file, so restart. `REFUSE` (exit 1): it names each file the updater would run (not applied yet, changed, or a copy of an applied file that is still there), or the database it could not read (no connection, or no `updates_include` row). Then stop the world and start it as an offline update, so the updater applies the files at start, or apply them by hand and run the check again.

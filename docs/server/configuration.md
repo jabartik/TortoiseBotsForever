@@ -46,13 +46,15 @@ A fresh install of the engine build (`TORTOISEBOTS_SLICE1=ON`) is populated: the
 
 | Switch | File | Default | What it turns on |
 | :--- | :--- | :---: | :--- |
-| `TortoiseBots.Enable` | `tortoisebots.conf` | `1` | The module itself. With it off nothing below runs and `.tb` commands refuse. |
+| `TortoiseBots.Enable` | `tortoisebots.conf` | `1` | The module's bot services. With it off, `.tb status` and `.tb version` still answer. |
 | `TortoiseBots.Pool.Enable` | `tortoisebots.conf` | `1` | The bot pool: it creates its own characters and logs them in and out. |
 | `TortoiseBots.Pool.TargetOnline` | `tortoisebots.conf` | `20` | How many pool bots stay online; `0` keeps the schedule idle even with the pool on. |
-| `TortoiseBots.Bg.Enable` | `tortoisebots.conf` | `1` | Battleground fill and bot matches. |
+| `TortoiseBots.Bg.Enable` | `tortoisebots.conf` | `1` | Battleground fill for player queues. Bot-only matches need `TortoiseBots.Bg.Autonomous = 1`. |
 | `AiPlayerbot.RandomBotLftEnabled` | `aiplayerbot.conf` | `1` | Dungeon-finder fill. It fills with free bots, so it needs the pool. |
 
-The first start creates the pool's characters: the module makes the tables, the account and the character, at `TortoiseBots.Pool.CreatePerMinute` (30) and up to `TortoiseBots.Pool.MaxCharacters` (50), then logs them in toward `TargetOnline`. The startup reset keys stay off.
+On first start the module creates the pool tables if needed and makes accounts and characters at
+`TortoiseBots.Pool.CreatePerMinute` (30) up to `TortoiseBots.Pool.MaxCharacters` (50). The scheduler logs them in toward
+`TargetOnline` as they become available. The startup reset keys stay off.
 
 ```ini
 # worldserver.conf.d/tortoisebots.conf
@@ -68,7 +70,8 @@ AiPlayerbot.AhMarketEnabled = 1
 AiPlayerbot.AhMarketBuyer = 1
 ```
 
-The shipped defaults already give this preset: the first start creates the characters toward `TargetOnline = 20` and `.tb pool start` (or the automatic start) keeps them online. Bots level from play; raise `TargetOnline` or use `.tb pool population high` for a busier world.
+The shipped defaults already give this preset. The first start creates up to 50 characters and the scheduler aims to
+keep 20 online. Bots level from play. Raise `TargetOnline` or use `.tb pool population high` for a busier world.
 
 ## Settings index
 
@@ -143,7 +146,7 @@ Raid diagnostics stay opt-in through
 
 | Key | Default | Meaning |
 | :--- | :--- | :--- |
-| `TortoiseBots.Enable` | `1` | Master switch. With it off the module loads and answers nothing; free bots and host services stay dormant. |
+| `TortoiseBots.Enable` | `1` | Master switch for bot services. With it off new bot logins are refused; `.tb status` and `.tb version` still answer. |
 | `TortoiseBots.AutoLearnOnLevel` | `1` | Bots learn class trainer and skill-line spells for free on login and level-up. |
 | `TortoiseBots.AutoTalentsOnLevel` | `1` | Bots spend free talent points on login and level-up along a spec build (`.tb spec` wins); an automatic pass never resets spent points. `.tb talents <bot>` shows and applies, and `.bot talents <bot> reset` is the explicit respec. The builds (`forever/data/waterys/talent-builds.csv`, 51 points per spec) follow the class trait trees the server validates and the level-60 picks of Forever players; `python3 forever/tools/talent_builds.py --check` checks them. |
 | `TortoiseBots.AutoProfessions` | `1` | Pool bots reaching level 5 learn two primary professions that fit together, plus First Aid and Cooking, for free. A trainer such a bot passes starts only one of that pair, never a third primary or another one; a free bot may learn whatever the trainer offers. |
