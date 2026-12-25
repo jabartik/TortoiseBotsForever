@@ -26,6 +26,7 @@ import glob
 import csv
 import hashlib
 import io
+import json
 import math
 import os
 import re
@@ -34055,6 +34056,7 @@ def test_sunken_temple_group27_before_hakkar_wait_r14():
 
 
 SCHOLO_G32_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_19_03_tortoisebots_plan_scholomance_g32_stand_pull.sql')
+SCHOLO_ROUTE_1225_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_25_11_tortoisebots_plan_scholomance_route_1225.sql')
 
 
 def _scholo_g32_step(seq, kind, x, y, z, radius=0.0, param=0, flags=0, entries='', comment=''):
@@ -34091,7 +34093,7 @@ def test_scholomance_g32_stand_pull_1219():
         problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
 
     # the chain state's leg 0 seq 65-70 (spec-1265-scholo-g32 section 2 BEFORE) over the committed plan's rows
-    base_rows, base_units = final_plan('scholomance')
+    base_rows, base_units = final_plan('scholomance', skip=os.path.basename(SCHOLO_ROUTE_1225_MIG))
     rows = {k: dict(v) for k, v in base_rows.items() if not (k[0] == 0 and 65 <= k[1] <= 70)}
     rows.update({
         (0, 65): _scholo_g32_step(65, 'move', 205.000, 143.000, 109.750),
@@ -34493,7 +34495,7 @@ def test_scholomance_live_chain_fold_1220():
     if max((len(s) for s in strings), default=0) > 255:
         problems.append(f'a string in the migration is {max(len(s) for s in strings)} characters (want 255 or less)')
 
-    base_rows, base_units = final_plan('scholomance')
+    base_rows, base_units = final_plan('scholomance', skip=os.path.basename(SCHOLO_ROUTE_1225_MIG))
     got, got_units = apply_migration(base_rows, base_units, text, 'scholomance', source=os.path.basename(SCHOLO_FOLD_MIG))
     if (len(got), len(got_units)) != (663, 377):
         problems.append(f'the folded plan has {len(got)} steps and {len(got_units)} units, not 663 and 377')
@@ -34717,7 +34719,7 @@ def test_scholomance_pull_10469_before_48_1219():
             problems.append(f'spawn 20091333 is {d_off:.2f} yd from the step-off point and {d_stand:.2f} yd from '
                             f'the stand, not 18.3 and 23.3')
 
-    base_rows, base_units = final_plan('scholomance', skip=os.path.basename(SCHOLO_MALICIA_MIG))
+    base_rows, base_units = final_plan('scholomance', skip=(os.path.basename(SCHOLO_MALICIA_MIG), os.path.basename(SCHOLO_ROUTE_1225_MIG)))
     # applying the migration to the shipped 640-row chain changes nothing (guards match only the live chain)
     got_base, got_base_units = apply_migration(base_rows, base_units, text, 'scholomance',
                                                source=os.path.basename(SCHOLO_PULL_10469_MIG))
@@ -39915,6 +39917,7 @@ def main():
                       ('scholomance hatchery sneak 1222', test_scholomance_hatchery_sneak_1222),
                       ('scholomance students room 1222', test_scholomance_students_room_1222),
                       ('scholomance geographic order 1222', test_scholomance_geographic_order_1222),
+                      ('scholomance route 1225 live rows and pins', test_scholomance_route_1225),
                       ('dire_maul_west without the Eldreth hall 1265', test_dire_maul_west_no_eldreth_hall_1223),
                       ('dire_maul_west Illyanna first 1265', test_dire_maul_west_illyanna_first_1223),
                       ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
@@ -42321,6 +42324,208 @@ def test_scholomance_geographic_order_1222():
     got, got_units = apply_migration(wrong, base_units, text, 'scholomance', source=name)
     if got != wrong or sorted(map(repr, got_units)) != sorted(map(repr, base_units)):
         problems.append('the migration is not guarded: it changed a plan whose layout is another one')
+    return problems
+
+
+SCHOLO_ROUTE_1225_STEPS = os.path.join(HERE, 'testdata', 'scholomance-1225-steps.tsv')
+SCHOLO_ROUTE_1225_UNITS = os.path.join(HERE, 'testdata', 'scholomance-1225-units.tsv')
+SCHOLO_ROUTE_1225_META = os.path.join(HERE, 'testdata', 'scholomance-1225-meta.json')
+SCHOLO_ROUTE_1225_PINS = os.path.join(ROOT, 'data', 'plans', 'scholomance-route-clearance-pins.tsv')
+SCHOLO_ROUTE_1225_EXTRA = ('entries', 'vendor', 'vendor_item', 'vendor_count', 'object_state', 'ledge',
+                           'stand_leash_yd', 'step_off_yd', 'patrol_wait_s', 'patrol_clear_yd', 'pull_no_healer',
+                           'rest_hp_pct', 'rest_mana_pct', 'hook', 'timeout_s')
+SCHOLO_ROUTE_1225_BANNED = re.compile(
+    r'\b(?:UNPROVEN|DESIGN|LIVE|live|lead|party|scout|Karrz|Waterys|ff2|fk2|session|segb|lbrs|TBF|wipe|proof|'
+    r'proved|attempt|tries|try|old row|was|dead)\b', re.I)
+SCHOLO_ROUTE_1225_TABLES = {
+    'ai_dungeon_leg': (('plan', 'leg', 'name', 'comment'), {'leg'}, set()),
+    'ai_dungeon_boss': (('map', 'entry', 'name'), {'map', 'entry'}, set()),
+    'ai_boss_stand': (('map', 'boss_entry', 'anchor', 'anchor_x', 'anchor_y', 'anchor_r', 'role', 'window_spell',
+                       'aura', 'side', 'seq', 'x', 'y', 'z', 'dx', 'dy', 'slots', 'hold_ms', 'release_anchor',
+                       'window_signal', 'comment'),
+                      {'map', 'boss_entry', 'anchor', 'window_spell', 'aura', 'side', 'seq', 'dx', 'dy', 'slots',
+                       'hold_ms', 'release_anchor'},
+                      {'anchor_x', 'anchor_y', 'anchor_r', 'x', 'y', 'z'}),
+    'ai_boss_tactic': (('map', 'boss_entry', 'kind', 'target_entry', 'spell_id', 'priority', 'param', 'burn_order',
+                        'hp_min', 'hp_max', 'bot_aura', 'tactic_mode', 'window_s', 'cycle_spell', 'cycle_s',
+                        'spot_x', 'spot_y', 'spot_z', 'healers', 'comment'),
+                       {'map', 'boss_entry', 'target_entry', 'spell_id', 'priority', 'hp_min', 'hp_max', 'bot_aura',
+                        'cycle_spell', 'healers'},
+                       {'param', 'window_s', 'cycle_s', 'spot_x', 'spot_y', 'spot_z'}),
+    'ai_dungeon_leg_need': (('plan', 'leg', 'item', 'mode', 'pick', 'object', 'name', 'how', 'comment'),
+                            {'leg', 'item', 'mode', 'pick', 'object'}, set()),
+}
+
+
+def _scholo_route_1225_step_view(row):
+    extra = {c: row.get(c) for c in SCHOLO_ROUTE_1225_EXTRA}
+    return (str(row['kind']), int(row['entry']), float(row['x']), float(row['y']), float(row['z']),
+            int(row['flags']), float(row['radius']), int(row['param']), int(row['door']), int(row['item']), extra)
+
+
+def _scholo_route_1225_expected():
+    steps, units = {}, {}
+    with open(SCHOLO_ROUTE_1225_STEPS, encoding='utf-8') as handle:
+        if handle.readline().rstrip('\n').split('\t') != [
+                'key', 'kind', 'entry', 'x', 'y', 'z', 'flags', 'radius', 'param', 'door', 'item', 'data']:
+            raise ValueError('unexpected steps fixture header')
+        for line in handle:
+            cols = line.rstrip('\n').split('\t')
+            leg, seq = (int(x) for x in cols[0].split(':'))
+            steps[(leg, seq)] = (cols[1], int(cols[2]), float(cols[3]), float(cols[4]), float(cols[5]),
+                                 int(cols[6]), float(cols[7]), int(cols[8]), int(cols[9]), int(cols[10]),
+                                 json.loads(cols[11]))
+    with open(SCHOLO_ROUTE_1225_UNITS, encoding='utf-8') as handle:
+        if handle.readline().rstrip('\n').split('\t') != ['key', 'idx', 'entry', 'x', 'y', 'z', 'role']:
+            raise ValueError('unexpected units fixture header')
+        for line in handle:
+            cols = line.rstrip('\n').split('\t')
+            leg, seq = (int(x) for x in cols[0].split(':'))
+            units[(leg, seq, int(cols[1]))] = (int(cols[2]), float(cols[3]), float(cols[4]), float(cols[5]), cols[6])
+    return steps, units
+
+
+def _scholo_route_1225_table_rows(text, table):
+    out = []
+    for stmt in _split_sql_statements(text):
+        if not re.match(r"^INSERT\s+INTO\s+`%s`\s*\(" % table, stmt, re.I):
+            continue
+        tbl, _cols, rows = _parse_insert_rows(stmt, 'route 1225', 'cannot read the migration row')
+        if tbl == table:
+            out.extend(rows)
+    return out
+
+
+def _scholo_route_1225_norm(row, columns, ints, floats):
+    out = []
+    for c in columns:
+        v = row[c]
+        if c in ints:
+            out.append(int(v))
+        elif c in floats:
+            out.append(round(float(v), 4))
+        else:
+            out.append(str(v))
+    return tuple(out)
+
+
+def test_scholomance_route_1225():
+    """The proven Scholomance route (TBF #1265): the committed 451-step plan becomes the 542 live rows of the TSVs
+    (1 plan row, 11 legs, 542 steps, 129 pulls, 281 unit rows, 11 bosses, 30 boss stands, 11 tactics, no leg need);
+    every step and unit field equals the TSV fixture, the comments are neutral and short, the clearance pins cover
+    every living pack, joiner and lane within reach, and a second run changes nothing."""
+    name = os.path.basename(SCHOLO_ROUTE_1225_MIG)
+    problems = []
+    for path in (SCHOLO_ROUTE_1225_MIG, SCHOLO_ROUTE_1225_STEPS, SCHOLO_ROUTE_1225_UNITS,
+                 SCHOLO_ROUTE_1225_META, SCHOLO_ROUTE_1225_PINS):
+        if not os.path.exists(path):
+            problems.append(f'{os.path.basename(path)} is missing')
+    if problems:
+        return problems
+    text = open(SCHOLO_ROUTE_1225_MIG, encoding='utf-8').read()
+    meta = json.load(open(SCHOLO_ROUTE_1225_META, encoding='utf-8'))
+    if header_counts(SCHOLO_ROUTE_1225_MIG, 'scholomance') != (11, 542, 129, 281):
+        problems.append(f'header counts are {header_counts(SCHOLO_ROUTE_1225_MIG, "scholomance")}, '
+                        'not (11, 542, 129, 281)')
+    if 'START TRANSACTION;' not in text or 'COMMIT;' not in text:
+        problems.append('the migration is not one transaction')
+    if "'scholomance'" not in text:
+        problems.append('the migration does not name the plan')
+
+    before, before_units = final_plan('scholomance', skip=name, upto=name)
+    if (len(before), len(before_units)) != (451, 338):
+        problems.append(f'the committed plan before the file is {len(before)}/{len(before_units)}, not 451/338')
+    got, got_units = final_plan('scholomance')
+    applied, applied_units = apply_migration(before, before_units, text, 'scholomance', source=name)
+    if applied != got or sorted(map(repr, applied_units)) != sorted(map(repr, got_units)):
+        problems.append('applying the migration to the committed rows does not give final_plan')
+    counts = (len({k[0] for k in got}), len(got), sum(1 for r in got.values() if r['kind'] == 'pull'), len(got_units))
+    if counts != (11, 542, 129, 281):
+        problems.append(f'the plan after the file is {counts}, not (11, 542, 129, 281)')
+
+    want_steps, want_units = _scholo_route_1225_expected()
+    if set(got) != set(want_steps):
+        problems.append(f'the steps have {len(got)} keys, the fixture {len(want_steps)}; missing '
+                        f'{sorted(set(want_steps) - set(got))[:3]}, extra {sorted(set(got) - set(want_steps))[:3]}')
+    for key in sorted(set(got) & set(want_steps)):
+        have = _scholo_route_1225_step_view(got[key])
+        if have != want_steps[key]:
+            problems.append(f'leg {key[0]} seq {key[1]} differs from the live TSV: {have[0]} {have[2:10]} data {have[10]}')
+            break
+    got_unit_view = {(int(u['leg']), int(u['seq']), int(u['idx'])):
+                     (int(u['entry']), float(u['x']), float(u['y']), float(u['z']), str(u['role']))
+                     for u in got_units}
+    if got_unit_view != want_units:
+        missing = sorted(set(want_units) - set(got_unit_view))
+        extra = sorted(set(got_unit_view) - set(want_units))
+        diff = sorted(k for k in set(got_unit_view) & set(want_units) if got_unit_view[k] != want_units[k])
+        problems.append(f'unit rows differ from the live TSV: missing {missing[:3]}, extra {extra[:3]}, changed {diff[:3]}')
+    for key, row in sorted(got.items()):
+        comment = str(row.get('comment', ''))
+        if SCHOLO_ROUTE_1225_BANNED.search(comment) or len(comment) > 120:
+            problems.append(f'leg {key[0]} seq {key[1]} comment is not neutral and short: {comment!r}')
+            break
+    if any(str(u.get('comment', '')) for u in got_units):
+        problems.append('a unit row carries a comment')
+
+    # non-step rows from the live TSVs: legs, bosses, boss stands and tactics of this plan only, no leg need
+    for table, (columns, ints, floats) in SCHOLO_ROUTE_1225_TABLES.items():
+        rows = _scholo_route_1225_table_rows(text, table)
+        key = {'ai_dungeon_leg': 'legs', 'ai_dungeon_boss': 'bosses', 'ai_boss_stand': 'stands',
+               'ai_boss_tactic': 'tactics', 'ai_dungeon_leg_need': 'leg_needs'}[table]
+        have = sorted(_scholo_route_1225_norm(r, columns, ints, floats) for r in rows)
+        want = sorted(_scholo_route_1225_norm(r, columns, ints, floats) for r in meta[key])
+        if have != want:
+            problems.append(f'{table} rows are {len(have)}, the live TSV has {len(want)}: '
+                            f'{sorted(set(have) ^ set(want))[:2]}')
+    plan_update = next((s for s in _split_sql_statements(text)
+                        if re.match(r"^UPDATE\s+`ai_dungeon_plan`\s+SET\s+", s, re.I)), None)
+    if plan_update is None:
+        problems.append('the migration does not update the plan row')
+    else:
+        m = re.match(r"^UPDATE\s+`ai_dungeon_plan`\s+SET\s+(.+?)\s+WHERE\s+(.+)$", plan_update, re.I | re.S)
+        assigns = {}
+        if m:
+            for item in _split_outside(m.group(1), r'\s*,\s*'):
+                mc = re.match(r"^`(\w+)`\s*=\s*(.+)$", item.strip(), re.S)
+                if mc:
+                    assigns[mc.group(1)] = _parse_sql_literal(mc.group(2).strip())
+        for col in ('cc_priority', 'cc_always', 'kill_first', 'cc_never', 'interrupt_spells', 'source'):
+            if assigns.get(col) != meta['plan'][col]:
+                problems.append(f'the plan row {col} is {assigns.get(col)!r}, not {meta["plan"][col]!r}')
+        if not assigns.get('comment') or SCHOLO_ROUTE_1225_BANNED.search(str(assigns.get('comment'))):
+            problems.append(f'the plan comment is not neutral: {assigns.get("comment")!r}')
+        if not m or not (re.search(r"`plan`\s*=\s*'scholomance'", m.group(2), re.I) and
+                         re.search(r"`comment`\s*=\s*'plan v1, draft", m.group(2), re.I)):
+            problems.append('the plan update is not guarded by the committed plan row')
+    if int(meta['plan']['map']) != shipped()['scholomance'][1]:
+        problems.append('the plan map is not 289')
+
+    # clearance pins: every living pack, joiner and lane within reach holds at its recorded floor, none is stale
+    pins = PC.load_pins(SCHOLO_ROUTE_1225_PINS)
+    used = set()
+    errors, _warnings = PC.clearance(got, got_units, 289, waive=pins, used_pins=used, **PC.MAP_OPTIONS.get(289, {}))
+    if errors:
+        problems.append(f'plan_clearance on the live rows has unwaived errors: {errors[:3]}')
+    stale = sorted(set(pins) - used)
+    if stale:
+        problems.append(f'stale scholomance route clearance pins: {stale[:3]}')
+    if not pins:
+        problems.append('the clearance pins file holds no pins')
+
+    again, again_units = apply_migration(got, got_units, text, 'scholomance', source=name)
+    if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    wrong = {k: dict(v) for k, v in before.items()}
+    wrong[(0, 0)]['x'] = 0.0
+    kept, kept_units = apply_migration(wrong, before_units, text, 'scholomance', source=name)
+    if kept != wrong or sorted(map(repr, kept_units)) != sorted(map(repr, before_units)):
+        problems.append('the guard does not hold: a plan whose leg 0 seq 0 differs changed')
+    edited = {k: dict(v) for k, v in got.items()}
+    edited[(0, 0)]['x'] = 1.0
+    kept, _ = apply_migration(edited, got_units, text, 'scholomance', source=name)
+    if kept != edited:
+        problems.append('a hand edit after the migration is reset by a second run')
     return problems
 
 

@@ -147,7 +147,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Blackmaw Hold](dungeons/blackmaw-hold.md): the eight legs, 55 pulls and 8 boss steps, run to the end at level 60.
 - [Blackrock Depths](dungeons/blackrock-depths.md): level 60, ten parts, eleven boss steps.
 - [Lower Blackrock Spire](dungeons/lower-blackrock-spire.md): the eight legs, 112 pulls and 8 boss steps, a draft with open stops.
-- [Scholomance](dungeons/scholomance.md): the eleven legs, 132 pulls and 11 boss steps, a draft with open stops.
+- [Scholomance](dungeons/scholomance.md): level 60, eleven parts, 129 pulls and eleven bosses, the side rooms.
 <!-- END generated: dungeon-guides -->
 
 ## Turtle content
