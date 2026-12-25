@@ -1446,6 +1446,14 @@ def check_c7(plan, steps, step_index, order, t):
 
 # ------------------------------------------------------------------------------------------------------------- C10
 
+NO_MOVEMENT = 'no movement data: C10 is not reliable, see --movement'
+
+
+def has_movement(movement):
+    """Whether any movement data was read: without it C10 has no formations, wander distances or speeds."""
+    return any((movement or {}).values())
+
+
 def read_movement_tsv(path):
     """The movement file export_movement writes: what the committed spawn and path lists do not carry."""
     m = dict(formations=[], wander={}, speeds={}, paths={}, delays={})
@@ -1712,7 +1720,8 @@ def check_c10(plan, steps, units, match_units, spawns, paths, formations, t, ign
                   f"patrol_wait={h['wait_s'] or 'none'} "
                   f"formation={'yes' if h['formation'] else 'no'}")
         findings.append(Finding(plan, h['leg'], h['seq'], h['step'], 'pull', 'C10', h['severity'], h['far_row'],
-                                h['z_gap'], detail, f"{h['still']} standing", f"{h['guid']}:{h['entry']}",
+                                h['z_gap'], detail + ('' if has_movement(t.get('movement')) else ' [no movement data]'),
+                                f"{h['still']} standing", f"{h['guid']}:{h['entry']}",
                                 -h['far_row']))
     return findings
 
@@ -1735,10 +1744,10 @@ def wander_table(hits):
     return sorted(best.values(), key=order)
 
 
-def write_wanderers(out, hits):
-    table = wander_table(hits)
+def write_wanderers(out, hits, reliable=True):
+    table = [dict(h, movement='yes' if reliable else 'none') for h in wander_table(hits)]
     cols = ['plan', 'leg', 'seq', 'step', 'entry', 'guid', 'spawns', 'severity', 'how', 'named', 'far_mid', 'far_row',
-            'radius', 'round_s', 'away_s', 'read_s', 'row_read_s', 'wait_s', 'formation', 'stand']
+            'radius', 'round_s', 'away_s', 'read_s', 'row_read_s', 'wait_s', 'formation', 'stand', 'movement']
 
     def text(value):
         if value is None:
@@ -1752,13 +1761,14 @@ def write_wanderers(out, hits):
         f.write('\t'.join(cols) + '\n')
         for h in table:
             f.write('\t'.join(text(h[c]) for c in cols) + '\n')
-    L = ['| # | dungeon | leg/seq | entry (spawns) | from pack / from row (radius) yd | round s | away s |'
+    L = [] if reliable else [NO_MOVEMENT, '']
+    L += ['| # | dungeon | leg/seq | entry (spawns) | from pack / from row (radius) yd | round s | away s |'
          ' row wait s | patrol wait | formation | severity, named by |', '|---|---|---|---|---|---|---|---|---|---|---|']
     for n, h in enumerate(table, 1):
         L.append(f"| {n} | {h['plan']} | {h['leg']}/{h['seq']} | {h['entry']} ({h['spawns']}) | {h['far_mid']:.0f} / "
                  f"{h['far_row']:.0f} ({h['radius']:g}) | {text(h['round_s']) or '?'} | {text(h['away_s']) or '?'} | "
                  f"{text(h['row_read_s']) or '?'} | {h['wait_s'] or 'none'} | {text(h['formation'])} | {h['severity']}, "
-                 f"{h['named']}{', stand pull' if h['stand'] else ''} |")
+                 f"{h['named']}{', stand pull' if h['stand'] else ''}{'' if reliable else ', no movement data'} |")
     with open(os.path.join(out, 'wanderers.md'), 'w', encoding='utf-8') as f:
         f.write('\n'.join(L) + '\n')
     return table
@@ -1772,6 +1782,9 @@ def run_wanderers(args):
         import test_plan_rows_forever as T
         loaded = [load_plan_migrations(p) for p in ([args.plan] if args.plan else sorted(T.shipped()))]
     movement = read_movement_tsv(args.movement)
+    reliable = has_movement(movement)
+    if not reliable:
+        print(NO_MOVEMENT)
     hits, maps = [], {}
     for plan, map_id, steps, units in loaded:
         if map_id not in maps:
@@ -1784,7 +1797,7 @@ def run_wanderers(args):
         match_units, _tally = match_plan_units(units, by_entry)
         hits += wander_hits(plan, steps, units, match_units, spawns, paths, formations, movement,
                             (args.faction or 'horde').lower())
-    table = write_wanderers(args.out, hits)
+    table = write_wanderers(args.out, hits, reliable)
     counts = collections.Counter(h['severity'] for h in table)
     print(f"plans {len(loaded)}; rows with a far walker: hit {counts['hit']}, warn {counts['warn']}, "
           f"formation (fine) {counts['info']}")
@@ -1860,7 +1873,8 @@ def summary_text(plan, findings, steps, thresholds, meta=None):
         by_check[f.check][f.severity] += 1
     console_present = bool(thresholds.get('console_present',
                                           thresholds.get('console') is not None))
-    L = [f'# Plan scout: {plan}', '']
+    L = [] if has_movement(thresholds.get('movement')) else [NO_MOVEMENT, '']
+    L += [f'# Plan scout: {plan}', '']
     if meta:
         L.append(f"map {meta.get('map_id', '')}; steps {meta.get('step_count', 0)}; "
                  f"matched {meta.get('matched', 0)}, near {meta.get('near', 0)}, "
