@@ -10,7 +10,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - Now on, bot-led runs only: `TortoiseBots.Run.OwnStepsShutDoors`, `SideRoomGates`, `HoldClearOfIdle`, `IdlePackFloor`, `StandPullLeaveLaterRow`, `RetryRefusedMove`, `FollowShutDoorWaitSec` = 30.
 - Dungeon runs: with `OwnStepsShutDoors` and `FollowShutDoorWaitSec` a healer is no longer walked through a shut gate to get sight of the fighting tank; he waits and goes when it opens
 - Dungeon runs: a party raised without a full wipe walks back to the last point when the way is 200 yd or less; before, all five were teleported.
-- Dungeon runs: a party raised without a full wipe walks back to the last point when it is 60 yd or less; before, all five were teleported.
 - With `TortoiseBots.Run.BossDeadNeedsRecord` (off) a dungeon run does not tick off a boss that only falls for a moment: it needs the instance's record, or 20 s dead (#1319)
 - A healer that cannot reach your dead member stays with you instead of walking to and fro; it looks again when something has moved, else after 20 s.
 - Blackfathom Deeps: proven route (394 steps, no deaths, 25 December): walks round the pools and keeps clear of the shut portal (#1265)
@@ -46,7 +45,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - Hire: sending a hire away with `.bot logout` or `.bot remove`, or kicking it, no longer deletes the other hire of the party; a friend in the group stays too (the deleted character was taken out of its party twice); a hire row left over from a crash can no longer end a new hire that got the same character number (#1314)
 - Auto CC: bots now hold one mob of a pack on their own. A mob on the tank counts too (three or more enemies), the party leaves the chosen mob alone before the cast lands, a caster that chains long casts no longer misses its chance, and a mob whose holds the party broke twice is killed instead (#1315)
 - Crowd control: Frost Nova, Thunder Clap, Arcane Explosion and other area spells around the caster no longer break a sheep, sap or shackle next to them; the guard read their radius as 0 (#1315)
-- A ledge row no longer pauses a run while a living member is over 100 yd from the stand. `TortoiseBots.Run.ReturnDropsFarCombat` (off) lets a wipe return end a far-off fight that holds it.
 - With `TortoiseBots.Run.StandPullLeaveLaterRow = 1` (on by default in bot-led runs) an enemy left to a later row no longer counts in the present fight unless it fights a party member: no re-pull, no wait.
 - A ledge row holds its pause back at most 180 s while a living member is over 100 yd from the stand. `TortoiseBots.Run.ReturnDropsFarCombat` (off) lets a wipe return end a far fight that holds it.
 - After a wipe, bot-led parties no longer walk through a gate a script keeps shut: they return past it, or the run pauses naming the gate (`TortoiseBots.Run.ReturnMindsGates`, off by default).

@@ -248,7 +248,7 @@ int main()
     }
 
     std::vector<std::string> failures;
-    // The three review cases as tables (Opus review of 6134180df5):
+    // The three review cases as tables (review of 6134180df5):
     // 1. Which fight the rule counts from (TbRun.cpp IdleClearOfMember): at rest any living party member (pets too) in combat
     //    counts; the stand rule keeps the member-or-lead gate.
     struct GateCase
