@@ -15,6 +15,9 @@ constexpr float kLeaderFloorWalkSlackYd = 10.0f; // ... plus this
 constexpr float kLeaderFloorMovedYd = 2.0f;      // a verdict stands while neither end moved farther than this
 constexpr float kLeaderFloorHoldYd = 6.0f;       // ... or, for a short while, than this
 constexpr std::uint32_t kLeaderFloorHoldMs = 500;
+constexpr float kLeaderFloorReachYd = 3.0f;       // a route ends by the player when this close, flat and in height
+constexpr std::uint32_t kLeaderFloorNoWayMs = 15000; // no way to him: the flat rule counts this long ...
+constexpr float kLeaderFloorNoWayMovedYd = 5.0f;     // ... or until he moved this far
 
 struct LeaderFloorPoint
 {
@@ -49,6 +52,22 @@ inline bool LeaderFloorOtherFloor(LeaderFloorPoint const& bot, LeaderFloorPoint 
         walkToLeaderYd > kLeaderFloorWalkFactor * LeaderFloorStraightYd(bot, leader) + kLeaderFloorWalkSlackYd;
 }
 
+// The walk read to the player: its length and where it ends.
+struct LeaderFloorRoute
+{
+    float yd = 0.0f;
+    LeaderFloorPoint end;
+};
+
+// Whether the walk gets to him. A route that stops short (he stands on a rock with no way up) does not.
+inline bool LeaderFloorRouteReaches(LeaderFloorPoint const& end, LeaderFloorPoint const& leader)
+{
+    float const dx = end.x - leader.x;
+    float const dy = end.y - leader.y;
+    return dx * dx + dy * dy <= kLeaderFloorReachYd * kLeaderFloorReachYd &&
+        std::fabs(end.z - leader.z) <= kLeaderFloorReachYd;
+}
+
 // The last answer, so a member who stands asks the navmesh once.
 struct LeaderFloorVerdict
 {
@@ -57,6 +76,7 @@ struct LeaderFloorVerdict
     LeaderFloorPoint bot;
     LeaderFloorPoint leader;
     std::uint32_t ms = 0;
+    bool noWay = false; // no walk got to the player
 
     bool Stands(LeaderFloorPoint const& b, LeaderFloorPoint const& l, std::uint32_t nowMs) const
     {
@@ -64,13 +84,16 @@ struct LeaderFloorVerdict
             return false;
         float const botYd = LeaderFloorStraightYd(bot, b);
         float const leaderYd = LeaderFloorStraightYd(leader, l);
+        // No way to him: the member is left in peace, wherever he goes meanwhile.
+        if (noWay)
+            return nowMs - ms < kLeaderFloorNoWayMs && leaderYd <= kLeaderFloorNoWayMovedYd;
         float const movedYd = botYd > leaderYd ? botYd : leaderYd;
         return movedYd <= kLeaderFloorMovedYd || (nowMs - ms < kLeaderFloorHoldMs && movedYd <= kLeaderFloorHoldYd);
     }
 };
 
-// The walk to the player when the member is on another floor than he is, else 0. `walkToLeader()` is asked only when the
-// heights are apart and no kept answer stands.
+// The walk to the player when the member is on another floor than he is, else 0 (also when no walk gets to him: the flat
+// rule counts then). `walkToLeader()` is asked only when the heights are apart and no kept answer stands.
 template <typename WalkToLeader>
 float LeaderFloorApartAnswer(LeaderFloorVerdict& memory, LeaderFloorPoint const& bot, LeaderFloorPoint const& leader,
     std::uint32_t nowMs, WalkToLeader&& walkToLeader)
@@ -79,9 +102,10 @@ float LeaderFloorApartAnswer(LeaderFloorVerdict& memory, LeaderFloorPoint const&
         return 0.0f;
     if (memory.Stands(bot, leader, nowMs))
         return memory.value;
-    float const walkYd = walkToLeader();
+    LeaderFloorRoute const way = walkToLeader();
     memory.set = true;
-    memory.value = LeaderFloorOtherFloor(bot, leader, walkYd) ? walkYd : 0.0f;
+    memory.noWay = !LeaderFloorRouteReaches(way.end, leader);
+    memory.value = !memory.noWay && LeaderFloorOtherFloor(bot, leader, way.yd) ? way.yd : 0.0f;
     memory.bot = bot;
     memory.leader = leader;
     memory.ms = nowMs;

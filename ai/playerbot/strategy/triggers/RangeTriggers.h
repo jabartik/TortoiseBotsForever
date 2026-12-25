@@ -548,7 +548,6 @@ namespace ai
             // This tick's verdict only: a stale walk is never replayed.
             memory.slotFresh = false;
             memory.wantWalk = false;
-            memory.toLeader = false;
 
             if (ai->IsStateActive(BotState::BOT_STATE_COMBAT))
             {
@@ -614,7 +613,7 @@ namespace ai
                 leaderStillSinceSettle && !(apartYd > 0.0f) && (memory.gaveUp || botStillSinceSettle))
                 return false;
 
-            // #1319: the slot failed from another floor: the normal follow walk to the player's own point takes over.
+            // #1319: the slot failed from another floor: the walk goes to the player's own point.
             if (leaderStillSinceSettle && FormationStationWalksToLeader(memory, formation->GetSerial(), apartYd,
                     sServerFacade.isMoving(bot), WorldTimer::getMSTime()))
             {

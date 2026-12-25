@@ -3514,11 +3514,14 @@ bool IdleClearTargetFightsParty(Player* bot, Unit* target)
 }
 
 // The navmesh walking route from the bot to the target, the straight line when the mesh has none.
-float IdleClearRouteYd(Player* bot, Unit* target)
+// `end` (#1319) is where that route stops: the bot's own place when the mesh has none.
+float IdleClearRouteYd(Player* bot, Unit* target, WorldPosition* end = nullptr)
 {
     WorldPosition const from(bot);
     WorldPosition const to(target);
     std::vector<WorldPosition> const path = from.GetPathTo(to, bot);
+    if (end)
+        *end = path.size() < 2 ? from : path.back();
     if (path.size() < 2)
         return from.distance(to);
     float yd = 0.0f;
@@ -3561,7 +3564,11 @@ float ai::LeaderFloorApartYd(PlayerbotAI* ai, Player* bot, Unit* leader)
     return ai::LeaderFloorApartAnswer(memory,
         ai::LeaderFloorPoint{ bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() },
         ai::LeaderFloorPoint{ leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ() },
-        WorldTimer::getMSTime(), [&] { return IdleClearRouteYd(bot, leader); });
+        WorldTimer::getMSTime(), [&] {
+            WorldPosition end;
+            float const yd = IdleClearRouteYd(bot, leader, &end);
+            return ai::LeaderFloorRoute{ yd, { end.getX(), end.getY(), end.getZ() } };
+        });
 }
 
 // TortoiseBots.Run.HoldClearOfIdle: a tank, melee or ranged bot does not start a reach or a charge to a hostile on

@@ -1093,17 +1093,9 @@ bool FormationStationAction::Execute(Event& event)
         return false;
     }
 
-    bool moved = false;
-    // #1319: the walk to the player's own point is the follow's walk; it spends no aim of the slot's.
-    if (memory.toLeader)
-        moved = MoveTo2(WorldPosition(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ), false, false, false,
-            false, nullptr, "move_follow");
-    else
-    {
-        moved = MoveTo(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ,
-            true, false, false, false, "move_follow");
-        FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);
-    }
+    bool const moved = MoveTo(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ,
+        true, false, false, false, "move_follow");
+    FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);
     memory.wantWalk = false;
     return moved;
 }

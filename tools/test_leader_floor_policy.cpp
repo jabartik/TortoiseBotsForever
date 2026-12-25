@@ -40,6 +40,9 @@ static float Walk(std::vector<P> const& way)
 static std::vector<P> const kWayUp = { { -236, 2145, 77 }, { -231, 2140, 81 }, { -221, 2115, 78 }, { -204, 2108, 80 },
     { -195, 2142, 86 }, { -208, 2144, 90 }, { -222, 2146, 91 }, { -240, 2160, 90 } };
 
+// A walk that gets to him.
+static LeaderFloorRoute To(float yd, P const& player) { return LeaderFloorRoute{ yd, player }; }
+
 static auto const kClear = [](float&, float&, float&, bool) { return FormationSlotRead::Clear; };
 
 static void TestLiveGeometry()
@@ -51,9 +54,9 @@ static void TestLiveGeometry()
 
     LeaderFloorVerdict memory;
     int asked = 0;
-    CHECK(LeaderFloorApartAnswer(memory, bot, player, 1000, [&] { ++asked; return up; }) == up);
+    CHECK(LeaderFloorApartAnswer(memory, bot, player, 1000, [&] { ++asked; return To(up, player); }) == up);
     // Standing: the kept answer, no second walk read, however long it lasts.
-    CHECK(LeaderFloorApartAnswer(memory, bot, player, 60000, [&] { ++asked; return up; }) == up);
+    CHECK(LeaderFloorApartAnswer(memory, bot, player, 60000, [&] { ++asked; return To(up, player); }) == up);
     CHECK(asked == 1);
 }
 
@@ -89,10 +92,10 @@ static void TestSlopeAndFlatUnchanged()
     P const bot{ 12, 0, 14 };
     float const straight = LeaderFloorStraightYd(bot, player);
     LeaderFloorVerdict memory;
-    CHECK(LeaderFloorApartAnswer(memory, bot, player, 1000, [&] { return straight * 1.05f; }) == 0.0f);
+    CHECK(LeaderFloorApartAnswer(memory, bot, player, 1000, [&] { return To(straight * 1.05f, player); }) == 0.0f);
     LeaderFloorVerdict flat;
     int asked = 0;
-    CHECK(LeaderFloorApartAnswer(flat, P{ 1, 0, 20 }, player, 1000, [&] { ++asked; return 500.0f; }) == 0.0f);
+    CHECK(LeaderFloorApartAnswer(flat, P{ 1, 0, 20 }, player, 1000, [&] { ++asked; return To(500.0f, player); }) == 0.0f);
     CHECK(asked == 0);
 
     // The station on flat ground, as before: arrived inside a yard, no walk, and the aim is measured from above.
@@ -110,7 +113,7 @@ static void TestSlopeAndFlatUnchanged()
 static void TestBridge()
 {
     LeaderFloorVerdict memory;
-    CHECK(LeaderFloorApartAnswer(memory, P{ 0, 0, 0 }, P{ 0, 0, 12 }, 1000, [] { return 90.0f; }) == 90.0f);
+    CHECK(LeaderFloorApartAnswer(memory, P{ 0, 0, 0 }, P{ 0, 0, 12 }, 1000, [] { return To(90.0f, P{ 0, 0, 12 }); }) == 90.0f);
 }
 
 // A kept answer is read again once an end moved.
@@ -119,7 +122,7 @@ static void TestVerdictStands()
     LeaderFloorVerdict memory;
     P const at{ 0, 0, 0 };
     CHECK(!memory.Stands(at, at, 0));
-    LeaderFloorApartAnswer(memory, at, P{ 0, 0, 10 }, 1000, [] { return 90.0f; });
+    LeaderFloorApartAnswer(memory, at, P{ 0, 0, 10 }, 1000, [] { return To(90.0f, P{ 0, 0, 10 }); });
     P const leader{ 0, 0, 10 };
     CHECK(memory.Stands(P{ 1.5f, 0, 0 }, leader, 90000));
     CHECK(memory.Stands(P{ 4, 0, 0 }, leader, 1400));
@@ -145,7 +148,7 @@ static void TestEightStraightBelow()
     P const player{ 0, 0, 20 };
     P const bot{ 0.3f, 0, 12 };
     LeaderFloorVerdict memory;
-    float const apart = LeaderFloorApartAnswer(memory, bot, player, 1000, [] { return 20.0f; });
+    float const apart = LeaderFloorApartAnswer(memory, bot, player, 1000, [&] { return To(20.0f, player); });
     FormationStationMemory station;
     FormationStationTick(station, 1, bot.x, bot.y, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 20.0f, 0, false, 1000, false, kClear,
         apart);
@@ -200,6 +203,44 @@ static void TestFollowPlaceRecord()
     CHECK(std::string(FormationStationPlaceWhy(station)) == "station-other-floor");
 }
 
+// The player on a rock 6 yd up with no way to it, the bot eating right below: the route stops short, so the flat rule counts:
+// arrived, and left in peace for 15 s or until the player moves 5 yd.
+static void TestUnreachableRock()
+{
+    P const player{ 0, 0, 26 };
+    P const bot{ 0.5f, 0, 20 };
+    P const foot{ 0, 0, 20 };
+    LeaderFloorVerdict memory;
+    int asked = 0;
+    auto const stops = [&] { ++asked; return LeaderFloorRoute{ 0.5f, foot }; };
+    float const apart = LeaderFloorApartAnswer(memory, bot, player, 1000, stops);
+    CHECK(apart == 0.0f);
+
+    FormationStationMemory station;
+    FormationStationTick(station, 1, bot.x, bot.y, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 26.0f, 0, false, 1000, false, kClear,
+        apart);
+    CHECK(station.settled && !station.wantWalk);
+    CHECK(!FormationStationWalksToLeader(station, 1, apart, false, 60000));
+
+    // Wherever the bot sits meanwhile, and the player shifts a little: no new search, no walk.
+    CHECK(LeaderFloorApartAnswer(memory, P{ 9, 0, 20 }, P{ 4, 0, 26 }, 15900, stops) == 0.0f);
+    CHECK(asked == 1);
+    // After 15 s it is read again, and so it is once he moved more than 5 yd.
+    LeaderFloorApartAnswer(memory, bot, player, 16000, stops);
+    CHECK(asked == 2);
+    LeaderFloorApartAnswer(memory, bot, P{ 6, 0, 26 }, 16100, stops);
+    CHECK(asked == 3);
+}
+
+// Where a route ends decides: by him, or short of him in height or beside him.
+static void TestRouteReaches()
+{
+    P const player{ 0, 0, 26 };
+    CHECK(LeaderFloorRouteReaches(P{ 1, 1, 25 }, player));
+    CHECK(!LeaderFloorRouteReaches(P{ 0, 0, 20 }, player));
+    CHECK(!LeaderFloorRouteReaches(P{ 5, 0, 26 }, player));
+}
+
 int main()
 {
     TestLiveGeometry();
@@ -213,6 +254,8 @@ int main()
     TestThreeFailedLooksThenTheWalkToThePlayer();
     TestHeadwayOnTheWayUp();
     TestFollowPlaceRecord();
+    TestUnreachableRock();
+    TestRouteReaches();
     std::printf("test_leader_floor_policy: %d checks OK\n", checks);
     return 0;
 }

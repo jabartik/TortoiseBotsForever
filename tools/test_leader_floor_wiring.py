@@ -30,15 +30,22 @@ class LeaderFloorWiringTest(unittest.TestCase):
         apart = body(REACH, "float ai::LeaderFloorApartYd(")
         self.assertLess(apart.index("ai::LeaderFloorApart("), apart.index("LeaderFloorScope("))
 
+    def test_a_route_that_stops_short_is_no_way(self):
+        route = body(REACH, "float IdleClearRouteYd(")
+        self.assertIn("*end = path.size() < 2 ? from : path.back();", route)
+        apart = body(REACH, "float ai::LeaderFloorApartYd(")
+        self.assertIn("IdleClearRouteYd(bot, leader, &end)", apart)
+        self.assertIn("ai::LeaderFloorRoute{", apart)
+
     def test_the_station_asks_and_walks_to_the_player_after_giving_up(self):
         station = body(TRIGGERS, "class FormationStationTrigger", "class ExitFollowTrigger")
         self.assertIn("!(apartYd > 0.0f) && (memory.gaveUp || botStillSinceSettle)", station)
         self.assertLess(station.index("FormationStationWalksToLeader("), station.index("formation->GetLocation()"))
         self.assertIn("}, apartYd);", station)
-        execute = body(FOLLOW, "bool FormationStationAction::Execute(Event& event)")
-        at = execute.index("if (memory.toLeader)")
-        self.assertIn("MoveTo2(", execute[at:at + 200])
-        self.assertLess(at, execute.index("FormationStationAimed("))
+        due = station[station.index("FormationStationWalksToLeader("):station.index("formation->GetLocation()")]
+        for key in ("memory.slotX = leaderX;", "memory.slotY = leaderY;", "memory.slotFresh = true;",
+                    "memory.wantWalk = true;", "return true;"):
+            self.assertIn(key, due)
 
     def test_the_trace_record_costs_nothing_without_a_trace(self):
         note = body(MOVE, "void ai::NoteFollowPlace(")

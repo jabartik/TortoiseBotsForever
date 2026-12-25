@@ -138,7 +138,6 @@ namespace ai
         bool wakeRetrySet = false;  // a formation-place walk woke an idle pack: ask again once per 2 s
         std::uint32_t wakeRetryMs = 0;
         float apartYd = 0.0f;       // #1319: the walk to the leader when the bot is on another floor, else 0
-        bool toLeader = false;      // this tick's walk is to the leader's own point (the slot failed from another floor)
         std::uint32_t leaderWalkMs = 0; // when that walk was last asked for
     };
 
@@ -187,8 +186,8 @@ namespace ai
         return memory.apartYd > flatYd ? memory.apartYd : flatYd;
     }
 
-    // #1319: whether the walk to the leader's own point is due: the station gave the slot up and the bot is still on
-    // another floor. Asked again while it does not move, at most once per kFormationStationLeaderWalkMs.
+    // #1319: whether the walk to the leader's own point is due (the station's own walk, aimed at him): the station gave
+    // the slot up and the bot is still on another floor. Asked again while it does not move, at most once per kFormationStationLeaderWalkMs.
     constexpr std::uint32_t kFormationStationLeaderWalkMs = 2000;
     inline bool FormationStationWalksToLeader(FormationStationMemory& memory, unsigned int formation, float apartYd,
         bool botMoving, std::uint32_t nowMs)
