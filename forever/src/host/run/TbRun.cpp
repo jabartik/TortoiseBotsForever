@@ -3769,6 +3769,10 @@ void TickRun(RunRec& rec, uint32 nowMs)
     }
     DungeonRun::ApplyPlayerFacts(facts);
     facts.luaHooksOn = luabots::RunHooksAvailable();   // a `lua` row raises its hook only while Tortulua is there with run hooks
+    facts.luaHookError.clear();
+    if (facts.luaHooksOn)
+        if (ai::PlanStep const* cur = DungeonRun::Current(run); cur && cur->kind == ai::PlanStepKind::Lua)
+            luabots::TakeRunHookError(rec.leader, rec.planName, uint32(run.step), cur->leg, cur->hook, facts.luaHookError);
     ReadNeedFacts(rec, lead, facts);        // item-leg skip: the current leg's door/optional holders
     ReadDoorPackFacts(rec, lead, facts, nowMs); // the live packs by that door (no opener order into a sleeping pack)
     ReadGateWaitFacts(rec, lead, facts, nowMs); // FollowShutDoorWaitSec: the gate hold's key and packs

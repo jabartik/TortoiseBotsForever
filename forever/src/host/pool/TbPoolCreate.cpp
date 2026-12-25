@@ -1042,6 +1042,9 @@ bool RecoverMissingRegistry(std::string& failure, std::vector<std::uint32_t>* su
         {
             ++leftAccounts;
             leftCharacters += unmarked;
+            // The pool's own account name (proven by its stamp above), so an operator can find it. Never a character's name.
+            TC_LOG_WARN("tortoisebots", "Pool recovery: leaving account {} (id {}) alone, {} character(s) without the pool's own mark",
+                account.username, account.id, unmarked);
             continue;
         }
         if (online.count(account.id))        // a pool character here on a logged-in account: somebody is using it

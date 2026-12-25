@@ -19,6 +19,8 @@ namespace ai
             , param(other.param)
             , packet(other.packet)
             , owner(other.owner)
+            , playerOrder(other.playerOrder)
+            , playerOrderDecided(other.playerOrderDecided)
         {}
         Event& operator=(Event const& other)
         {
@@ -27,6 +29,8 @@ namespace ai
             param = other.param;
             packet = WorldPacket(other.packet);  // copy-construct + move-assign
             owner = other.owner;
+            playerOrder = other.playerOrder;
+            playerOrderDecided = other.playerOrderDecided;
             return *this;
         }
         Event() {}
@@ -42,6 +46,12 @@ namespace ai
         WorldPacket& getPacket() { return packet; }
         ObjectGuid getObject();
         Player* getOwner() { return owner; }
+        // Decided once when the event is queued, while the owner is valid: a
+        // queued drop lives up to 60 s and its raw owner may log out before
+        // the pop. Copies, loans and retries carry this bool, never re-read.
+        bool IsPlayerOrder() const { return playerOrder; }
+        bool HasPlayerOrder() const { return playerOrderDecided; }
+        void SetPlayerOrder(bool ordered) { playerOrder = ordered; playerOrderDecided = true; }
         std::string GetParam() { return getParam(); }
         WorldPacket& GetPacket() { return getPacket(); }
         Player* GetOwner() { return getOwner(); }
@@ -52,6 +62,8 @@ namespace ai
         std::string param;
         WorldPacket packet;
         Player* owner = nullptr;
+        bool playerOrder = false;
+        bool playerOrderDecided = false;
 	};
 }
 

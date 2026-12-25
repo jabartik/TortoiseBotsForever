@@ -121,6 +121,22 @@ int main()
     CHECK(Record(dot, half));
     CHECK(Judge(dot, why) == Verdict::Fail && why == "dot");
 
+    // A self-heal is held to the same data sum: base roll plus healing power at the coefficient.
+    SpellResult heal;
+    heal.heal = heal.direct = true;
+    heal.coeff = 0.5;
+    heal.power = 400.0;
+    heal.hitBonus = 0.5 * 400.0;
+    heal.hit = HealExpected(Range{ 1000.0, 1000.0, 1000.0 }, 0.5, 400.0);
+    heal.hits.Add(1200.0);
+    CHECK(Judge(heal, why) == Verdict::Pass);
+    SpellResult healLow = heal;
+    healLow.hits = Tally{};
+    healLow.hits.Add(1100.0);      // half the coefficient: below the floor
+    CHECK(Judge(healLow, why) == Verdict::Fail && why == "hit");
+    Range const healRange = HealExpected(Range{ 1000.0, 1200.0, 1400.0 }, 0.5, 400.0);
+    CHECK(healRange.lo == 1200.0 && healRange.mean == 1400.0 && healRange.hi == 1600.0);
+
     // A weapon hit is held to its floor only.
     SpellResult swing;
     swing.direct = swing.floor = true;
@@ -141,7 +157,7 @@ int main()
     Attempt miss;
     miss.missed = true;
     CHECK(!Record(none, miss) && none.misses == 1);
-    CHECK(Judge(none, why) == Verdict::Skip && why == "every-cast-missed");
+    CHECK(Judge(none, why) == Verdict::Fail && why == "never-landed");
 
     Facts f;
     CHECK(std::string(SkipReason(f)) == "no-damage");
@@ -151,12 +167,100 @@ int main()
     CHECK(SkipReason(f) == nullptr);
     f.stealth = true;
     CHECK(std::string(SkipReason(f)) == "needs-stealth");
+    Facts healFacts;
+    healFacts.healDirect = true;
+    CHECK(SkipReason(healFacts) == nullptr);
 
     Args a = ParseArgs({ "Bot", "Shadow", "Bolt", "casts=8" });
     CHECK(a.ok && a.bot == "Bot" && a.spell == "shadow bolt" && a.casts == 8 && !a.exportData);
     a = ParseArgs({ "Bot", "export" });
     CHECK(a.ok && a.exportData && a.spell.empty() && a.casts == kDefaultCasts);
     CHECK(!ParseArgs({}).ok && !ParseArgs({ "Bot", "casts=0" }).ok && !ParseArgs({ "Bot", "casts=99" }).ok);
+
+    // `.tb spellcheck all`: one free level 60 bot per class; a missing class gets one SKIP line.
+    Args all = ParseArgs({ "all", "casts=3" });
+    CHECK(all.ok && all.all && all.casts == 3 && all.spell.empty());
+    CHECK(!ParseArgs({ "all", "fireball" }).ok && !ParseArgs({ "all", "export" }).ok);
+    std::vector<FreeCandidate> freeBots = {
+        { 7, 2, 60, true },     // paladin
+        { 5, 1, 60, true },     // warrior
+        { 6, 2, 59, true },     // a paladin below 60 is not enough
+    };
+    std::vector<AllSlot> const plan = PlanAll(freeBots);
+    CHECK(plan.size() == 9);
+    auto const slotOf = [&plan](std::uint8_t cls)
+    {
+        for (AllSlot const& slot : plan)
+            if (slot.classId == cls)
+                return slot;
+        return AllSlot{};
+    };
+    CHECK(slotOf(1).guid == 5 && slotOf(1).skipReason.empty());
+    CHECK(slotOf(2).guid == 7 && slotOf(2).skipReason.empty());
+    CHECK(slotOf(5).guid == 0 && slotOf(5).skipReason == "no-free-bot");
+    CHECK(slotOf(7).guid == 0 && slotOf(7).skipReason == "no-free-bot");
+    CHECK(ClassSkipLine("priest", "no-free-bot") == "[SPELLCHECK] SKIP class=priest reason=no-free-bot");
+    std::vector<AllSlot> const paladinOnly = PlanAll({ { 6, 2, 59, true } });
+    auto const paladinSlot = [&paladinOnly]()
+    {
+        for (AllSlot const& slot : paladinOnly)
+            if (slot.classId == 2)
+                return slot;
+        return AllSlot{};
+    }();
+    CHECK(paladinSlot.guid == 0 && paladinSlot.skipReason == "no-free-level-60-bot");
+
+    // `all` never takes a player's alt or a bot a player has, however low its guid. RED on the old code: FreeCandidate has no
+    // freePool/claimed, and the lowest ready guid (the alt's) was picked.
+    {
+        FreeCandidate alt{ 3, 8, 60, true };
+        alt.freePool = false;
+        FreeCandidate grouped{ 5, 8, 60, true };
+        grouped.claimed = true;
+        FreeCandidate pool{ 9, 8, 60, true };
+        auto const mageOf = [](std::vector<FreeCandidate> const& list)
+        {
+            for (AllSlot const& slot : PlanAll(list))
+                if (slot.classId == 8)
+                    return slot;
+            return AllSlot{};
+        };
+        CHECK(mageOf({ alt, grouped, pool }).guid == 9);
+        AllSlot const none = mageOf({ alt, grouped });
+        CHECK(none.guid == 0 && none.skipReason == "no-free-bot");
+    }
+
+    // A player claims the bot mid-check: master, group mate or a run ends it; the requester alone does not. RED on the old code:
+    // only the live master was looked at, and nothing ended the check for a group mate.
+    CHECK(TakenByPlayer(true, false, false) && TakenByPlayer(false, true, false) && TakenByPlayer(false, false, true));
+    CHECK(!TakenByPlayer(false, false, false));
+    CHECK(TakenLine(ClassName(8)) == "[SPELLCHECK] SKIP mage: taken by a player");
+
+    // The heal expectation is the data's sum, the one function production calls: base roll + coefficient x healing power.
+    // RED on the old code: the expectation came from the core's own healing functions, and HealExpected had no caller.
+    {
+        Range const heal = HealExpected(Range{ 100.0, 120.0, 140.0 }, 0.5, 400.0);
+        CHECK(heal.lo == 300.0 && heal.mean == 320.0 && heal.hi == 340.0);
+        Range const noPower = HealExpected(Range{ 100.0, 120.0, 140.0 }, 0.5, 0.0);
+        CHECK(noPower.lo == 100.0 && noPower.hi == 140.0);
+    }
+
+    // An empty reference table: every spell reads SKIP no-reference, the sum counts them and `all` ends with a FAIL.
+    // RED on the old code: no count, and `all done` read as a clean finish.
+    {
+        Reference const empty;
+        SpellLine const line = SpellVerdict("Bot", 60, 900001, "Test Bolt", now, empty, nullptr);
+        CHECK(line.verdict == Verdict::Skip && line.noReference && line.text.find("reason=no-reference") != std::string::npos);
+        CHECK(!SpellVerdict("Bot", 60, 900001, "Test Bolt", { ref.at({ 900001u, 0u }) }, ref, nullptr).noReference);
+        AllTotals totals;
+        totals.skip = totals.noReference = 12;
+        std::vector<std::string> const lines = AllDoneLines(totals);
+        CHECK(lines.size() == 2 && lines[0].find("skip=12 no-reference=12") != std::string::npos);
+        CHECK(lines[1].find("FAIL no reference data") != std::string::npos);
+        totals.pass = 1;
+        CHECK(AllDoneLines(totals).size() == 1);
+        CHECK(AllDoneLines(AllTotals{}).size() == 1 && AllDoneLines(AllTotals{})[0] == "[SPELLCHECK] all done ended=finished");
+    }
 
     if (g_failed)
         return 1;
