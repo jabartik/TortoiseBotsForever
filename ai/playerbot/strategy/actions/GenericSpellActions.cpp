@@ -39,6 +39,7 @@
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/MountDismountPolicy.h"
 #include "DB2Stores.h"
+#include "ObjectAccessor.h"
 #include "BotActionLog.h"
 #include "playerbot/SchoolSwitchCast.h"
 
@@ -53,6 +54,16 @@ using namespace TortoiseBots::MissingReagent;
 
 namespace
 {
+// Where an area that does not stand at the cast's destination is centred: the caster, except Fire Nova, which goes off at
+// the standing fire totem, wherever the shaman has walked to since.
+WorldObject* OwnAreaCentre(Player* bot, SpellInfo const* info)
+{
+    if (ai::FiresFromFireTotem(info->Id))
+        if (Creature* const totem = ObjectAccessor::GetCreature(*bot, bot->m_SummonSlot[SUMMON_SLOT_TOTEM]))
+            return totem;
+    return bot;
+}
+
 // True when `info` hits enemies in an area that would reach crowd control:
 // a mob in damage-breakable CC within the blast, the caster's own CC mark
 // while it will still CC it, or a held CC mark (under a CC cast bar or in
@@ -86,7 +97,7 @@ bool BreaksCcInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* s
 
     // Instant areas and chains spare a held mark too (CcAreaSpellBlocked):
     // build 13 had the tank on the Moon mob inside its hold.
-    WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : bot;
+    WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : OwnAreaCentre(bot, info);
     return ccGuard.AreaSpellBlocked(center, reach, info);
 }
 
@@ -148,7 +159,7 @@ bool UninvolvedEnemyInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, 
     if (atTarget && ai::AreaSpellGroundPoint(ai, info, spellTarget, gx, gy, gz))
         return ccGuard.UninvolvedEnemyNear(gx, gy, gz, reach, info, spareNeutral);
 
-    WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : bot;
+    WorldObject* const center = atTarget ? static_cast<WorldObject*>(spellTarget) : OwnAreaCentre(bot, info);
     // A chain jumps from its target: the core measures it in 3D with both units' combat reach.
     float const chainSourceReach = IsChainSpell(info) ? spellTarget->GetCombatReach() : -1.0f;
     return ccGuard.UninvolvedEnemyNear(center->GetPositionX(), center->GetPositionY(), center->GetPositionZ(), reach, info,
