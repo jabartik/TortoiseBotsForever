@@ -1372,7 +1372,33 @@ struct RestWalkRouteObs
     std::uint64_t blockGuid = 0;
     float blockYd = 0.0f;
     float blockReachYd = 0.0f;
+    std::vector<DungeonRun::PathPoint> points; // the route itself (a raise's walk back measures it)
 };
+
+// A raise's walk back (Run::raiseReturn.wanted) for plan point `idx`: the route read, its length and the first shut
+// door on it. No door reader is no answer: no walk.
+inline void NoteRaisedWalk(DungeonRun::Facts& f, std::size_t idx, bool read, RestWalkRouteObs const& route)
+{
+    f.raisedWalkRead = true;
+    f.raisedWalkFor = idx;
+    if (!read || !f.shutDoorsOnPiece)
+        return;
+    f.raisedWalkPathOk = route.pathOk;
+    f.raisedWalkBlocked = route.blocked;
+    f.raisedWalkBlockEntry = route.blockEntry;
+    for (std::size_t i = 1; i < route.points.size(); ++i)
+    {
+        DungeonRun::PathPoint const& a = route.points[i - 1];
+        DungeonRun::PathPoint const& b = route.points[i];
+        f.raisedWalkYd += std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z));
+        if (!f.raisedWalkDoor)
+            for (std::uint32_t const door : f.shutDoorsOnPiece(a.x, a.y, a.z, b.x, b.y, b.z))
+            {
+                f.raisedWalkDoor = door;
+                break;
+            }
+    }
+}
 
 // A navmesh route reaches the rest point by the move rows' own reach rule (NavPathReaches: no fallback and not ending
 // short), with at least one leg to walk.
@@ -4549,6 +4575,13 @@ inline void ReadStepFacts(Facts& f, DungeonRun::Run const& run, LeadView const& 
     }
     // TortoiseBots.Run.StandPullAwayLocate: the host's read of the away formation's body and the way to it, answered on
     // the tick the policy asked (Run::standPullAwayLocateWanted). The body's facts are the row's own read (FillStandPullOwn).
+    if (run.raiseReturn.wanted != npos && run.raiseReturn.wanted < run.plan->steps.size() && lead.alive)
+    {
+        ai::PlanStep const& back = run.plan->steps[run.raiseReturn.wanted];
+        RestWalkRouteObs route;
+        bool const read = w.RestWalkRoute(back.x, back.y, back.z, route);
+        NoteRaisedWalk(f, run.raiseReturn.wanted, read, route);
+    }
     if (run.restWalkWanted != npos && run.plan && run.restWalkWanted < run.plan->steps.size() && lead.alive)
     {
         ai::PlanStep const& rest = run.plan->steps[run.restWalkWanted];
