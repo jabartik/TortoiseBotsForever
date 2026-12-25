@@ -168,6 +168,7 @@ class Glue(unittest.TestCase):
         veto = reach[reach.index("bool ai::OwnStepShutDoorVetoed("):reach.index("bool ai::OwnStepShutDoorPathVetoed(")]
         self.assertLess(veto.index("FollowDoorWait::VetoHolds("), veto.index("NoteDoorVeto("))
         self.assertIn("run::NoteDoorWait(bot, e.door,", veto)
+        self.assertIn("hit.fromBot))", veto)  # a free member at the door stays free
         net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
         self.assertIn("if (sec <= 0 && !steps)", net)
         self.assertIn("FollowDoorWait::StandDown(", net)

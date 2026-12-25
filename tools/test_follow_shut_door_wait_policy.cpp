@@ -469,7 +469,7 @@ void TestAClockNobodyAsksAboutStartsAnew()
         CHECK(HoldsWalkBack(memory, On(30000), "Member", world.to, false, 1000, world));
         CHECK(HoldsWalkBack(memory, On(30000), "Member", world.to, false, 61000, world));
     }
-    // Free and on his way through: looked at on every update, the mark stays. Away for longer: it lapses, a full wait.
+    // Free and on his way through: looked at on every update, the mark stays.
     {
         ++cases;
         Memory memory;
@@ -482,14 +482,42 @@ void TestAClockNobodyAsksAboutStartsAnew()
         for (std::uint32_t now = 31550; now <= 36000; now += 50)
             CHECK(Net(memory, On(30000), "Member", false, now, world, out) == Action::Follow);
         CHECK(Free(memory.state, "Member", 175351));
-        world.self.y = -100.0f; // far from the door: nobody asks
+        // Away 40 yd and back after a minute to the still shut door: it is asked again on the way, far from it, and the
+        // mark lapses; he waits anew.
+        world.self.y = -40.0f;
         world.running.clear();
-        for (std::uint32_t now = 36050; now <= 60000; now += 50)
+        for (std::uint32_t now = 36050; now <= 96000; now += 50)
             Net(memory, On(30000), "Member", false, now, world, out);
-        world.self.y = -2.3f;
-        world.running = {world.self, world.to};
-        CHECK(Net(memory, On(30000), "Member", false, 60050, world, out) == Action::Wait);
+        bool waited = false;
+        for (std::uint32_t now = 96050; now <= 102000 && !waited; now += 50)
+        {
+            world.self.y += 0.35f;
+            world.running = {world.self, world.to};
+            waited = Net(memory, On(30000), "Member", false, now, world, out) == Action::Wait;
+        }
+        CHECK(waited && world.self.y < 0.0f);
         CHECK(!Free(memory.state, "Member", 175351));
+    }
+    // A free member standing in the doorway in a fight: nobody asks for 20 s, and the mark is still his; the lead too.
+    for (bool lead : {false, true})
+    {
+        ++cases;
+        Memory memory;
+        TrapWorld world;
+        CHECK(VetoHolds(memory, "Member", ::Door(175351), 30000, 1000, out, 2.3f));
+        for (std::uint32_t now = 3000; now < 31000; now += 2000)
+            CHECK(VetoHolds(memory, "Member", ::Door(175351), 30000, now, out, 2.3f));
+        CHECK(!VetoHolds(memory, "Member", ::Door(175351), 30000, 31000, out, 2.3f));
+        world.self.y = -0.3f;
+        world.running.clear();
+        for (std::uint32_t now = 31050; now <= 51000; now += 50)
+            if (lead)
+                StandDown(memory, "Member", true, true, now, world, out);
+            else
+                Net(memory, On(30000), "Member", true, now, world, out);
+        CHECK(!VetoHolds(memory, "Member", ::Door(175351), 30000, 51050, out, 0.3f));
+        // Asked again from 40 yd after a minute: held anew.
+        CHECK(VetoHolds(memory, "Member", ::Door(175351), 30000, 111000, out, 40.0f));
     }
 }
 
