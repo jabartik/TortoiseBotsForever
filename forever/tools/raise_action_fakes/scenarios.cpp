@@ -264,6 +264,7 @@ public:
     void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs, bool stoppedWalk);
     TortoiseBots::partyraise::RaiseScene PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs);
     bool PartyRaiseBlocked(Unit* target);
+    std::uint32_t PartyRaiseUnreadMs(Unit* target);
     void PartyRaiseNoteUnreachable(Unit* target);
     void PartyRaiseClearUnreachable(Unit* target);
     bool PartyRaiseUnreachable(Unit* target);

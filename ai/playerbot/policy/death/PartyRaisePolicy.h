@@ -249,7 +249,7 @@ namespace partyraise
         {
             if (blocks_.size() > 64)
                 blocks_.clear();
-            blocks_[key.first] = Block{ key.second, nowMs, rangeYd, std::move(packs), std::move(scene), stoppedWalk, nowMs };
+            blocks_[key.first] = Block{ key.second, nowMs, rangeYd, std::move(packs), std::move(scene), stoppedWalk, nowMs, nowMs };
         }
 
         // inReach(rangeYd): she sees the body from within reach. sceneNow(packs): what the refusal is judged on, now.
@@ -293,6 +293,23 @@ namespace partyraise
                 itr->second.stoppedWalk = false;
         }
 
+        // The body's way had its turn of the tick's path searches.
+        void MarkRead(RaiseTargetKey const& key, std::uint32_t nowMs)
+        {
+            auto const itr = blocks_.find(key.first);
+            if (itr != blocks_.end())
+                itr->second.readMs = nowMs;
+        }
+
+        // How long ago that was; the largest number when the way was never judged, for this death.
+        std::uint32_t UnreadMs(RaiseTargetKey const& key, std::uint32_t nowMs) const
+        {
+            auto const itr = blocks_.find(key.first);
+            if (itr == blocks_.end() || itr->second.death != key.second)
+                return UINT32_MAX;
+            return nowMs - itr->second.readMs;
+        }
+
         void Clear()
         {
             blocks_.clear();
@@ -308,6 +325,7 @@ namespace partyraise
             RaiseScene scene;
             bool stoppedWalk = false;
             std::uint32_t refusedMs = 0;
+            std::uint32_t readMs = 0;
         };
         std::map<std::uint64_t, Block> blocks_;
     };

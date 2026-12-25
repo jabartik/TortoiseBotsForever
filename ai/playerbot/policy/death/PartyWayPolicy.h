@@ -108,6 +108,12 @@ namespace partyraise
             left_ = kSearchesPerTick;
         }
 
+        // The searches this tick still has.
+        std::size_t Left() const
+        {
+            return left_;
+        }
+
         // The path from `bot` to the goal: the kept one, cut to where the bot is now, or a new `search()`. With `dry`,
         // a search that is due while only `keep` are left is not made: `*dry` is set and the path is empty. Without it
         // the search is always made (the way's safety check is never put off).
