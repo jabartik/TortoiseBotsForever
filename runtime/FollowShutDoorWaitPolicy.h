@@ -129,7 +129,7 @@ struct Decision
 
 inline std::uint32_t ElapsedMs(std::uint32_t sinceMs, std::uint32_t nowMs)
 {
-    return nowMs >= sinceMs ? nowMs - sinceMs : 0;
+    return nowMs - sinceMs; // unsigned: right across the clock's 49.7-day wrap
 }
 
 // One entry's clock: while still under the key's seconds the wait goes on; at the limit the door is free for this

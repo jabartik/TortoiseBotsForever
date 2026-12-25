@@ -430,6 +430,18 @@ void TestTheVetoHasTheWaitsEnd()
     }
 }
 
+// The server's millisecond clock wraps after 49.7 days: a wait begun before the wrap still runs out.
+void TestTheClockWraps()
+{
+    ++cases;
+    CHECK(ElapsedMs(0xFFFFFF00u, 0x100u) == 0x200u);
+    State s;
+    std::uint32_t const before = 0xFFFFFFFFu - 4999u; // 5 s before the wrap
+    CHECK(MeetShut(s, On(), "Tanky", Door(7), before).wait);
+    CHECK(MeetShut(s, On(), "Tanky", Door(7), 14000).wait);
+    CHECK(MeetShut(s, On(), "Tanky", Door(7), 15000).free);
+}
+
 int main()
 {
     TestKeyZeroAndGates();
@@ -439,6 +451,7 @@ int main()
     TestFiveAndFortyMemberShapes();
     TestTheWalkBackWaitsAtAShutGate();
     TestTheVetoHasTheWaitsEnd();
+    TestTheClockWraps();
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);
     return failures ? 1 : 0;
 }
