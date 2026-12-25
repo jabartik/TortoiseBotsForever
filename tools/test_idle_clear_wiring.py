@@ -145,6 +145,10 @@ class IdleClearWiring(unittest.TestCase):
         shortcut = body("ai/playerbot/strategy/actions/ChatShortcutActions.cpp", "bool FollowChatShortcutAction::Execute(")
         self.assertLess(shortcut.index("FormationWalkRefused(ai, bot, loc.x"),
                         shortcut.index("MoveTo(loc.mapId"))
+        # A player's follow order refused for a sleeping pack is answered, not dropped in silence.
+        refusedOrder = shortcut[shortcut.index("FormationWalkRefused(ai, bot, loc.x"):shortcut.index("MoveTo(loc.mapId")]
+        self.assertIn("if (announce)", refusedOrder)
+        self.assertIn("I cannot come yet, the way would wake enemies.", refusedOrder)
         # In a fight the station reads no replacement place: a waking place or way leaves the bot where it stands.
         trigger = text("ai/playerbot/strategy/triggers/RangeTriggers.h")
         self.assertIn("if (ai::FormationWalkGuardOn(ai, bot))", trigger)
