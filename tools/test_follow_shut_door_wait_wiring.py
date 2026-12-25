@@ -88,6 +88,16 @@ class PureAndTests(unittest.TestCase):
         for needle in ("Door::BeforeFollow(", "Door::Net(", "Tick(r, f)"):
             self.assertIn(needle, tick)
 
+    def test_the_door_holds_before_the_pull_is_counted(self):
+        policy = read(POLICY)
+        pull = function_body(policy, r"inline void PullUnit\(")
+        count = pull.index("++tries;")
+        self.assertIn("if (f.heldMemberDoorWait || GateWaiter(f))", pull[:count])
+        held = function_body(policy, r"inline Facts HoldView\(")
+        self.assertIn("g.heldMemberDoorWait = g.heldMemberDoorWait || m.doorWait;", held)
+        tick = function_body(policy, r"TB_RUN_FN std::string Tick\(")
+        self.assertNotIn('GateWaiter(f) && order.compare(0, 4, "pull")', tick)
+
 
 class Glue(unittest.TestCase):
     def test_key_zero_returns_first_and_lead_never_asks(self):
@@ -168,7 +178,7 @@ class Glue(unittest.TestCase):
         veto = reach[reach.index("bool ai::OwnStepShutDoorVetoed("):reach.index("bool ai::OwnStepShutDoorPathVetoed(")]
         self.assertLess(veto.index("FollowDoorWait::VetoHolds("), veto.index("NoteDoorVeto("))
         self.assertIn("run::NoteDoorWait(bot, e.door,", veto)
-        self.assertIn("hit.fromBot))", veto)  # a free member at the door stays free
+        self.assertIn("FollowDoorWait::DistanceToDoor({bx, by, bz}, hit.spot)", veto)
         # A refused reach (not the Blink read) sends a fighting member round on the lead's track.
         self.assertIn('bool const reach = actionName.compare(0, 5, "reach") == 0;', veto)
         self.assertIn("(reach && ai::FollowShutDoorVetoRound(bot, hit.spot, nowMs))", veto)
@@ -176,6 +186,11 @@ class Glue(unittest.TestCase):
         self.assertIn("if (sec <= 0 && !steps)", net)
         self.assertIn("FollowDoorWait::StandDown(", net)
         self.assertNotIn("FollowDoorWait::EndAll(", net)
+
+    def test_the_follow_scan_uses_the_door_box_for_the_free_zone(self):
+        policy = read(PURE)
+        doors = function_body(policy, r"std::vector<DoorWatch::NearDoor> DoorsWithin\(")
+        self.assertIn("DistanceToDoor(self, door) <= kFreeKeptYd", doors)
 
     def test_the_station_walk_asks_the_wait_before_the_veto(self):
         """A vetoed station walk must not skip the wait: the member would stand at the shut gate with no clock and no event."""
