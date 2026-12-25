@@ -42,8 +42,9 @@ The run leader is a Game Master tool. `<LeadBot>` is your tank bot, which leads 
 Master character, which gives the orders.
 
 1. Make a party of five bots and get them ready: repaired, fed, with ammunition for the hunter.
-2. Check that every bot has at least 12 free bag slots. The run will not start without them.
-3. Bring the party into the dungeon and wait until everybody has arrived.
+2. Check that every bot has 12 free slots for ordinary loot. The run clears spare junk first and refuses if that
+   still leaves too few.
+3. Bring the party into the dungeon near the first step (-74.000 184.000 -3.430) and wait until everybody arrives.
 4. Let the bots finish their buffs, then type:
 
 ```text
@@ -52,6 +53,9 @@ Master character, which gives the orders.
 ```
 
 To see where the run is, type `.tb run status <LeadBot>`.
+
+Doors 177221 and 179550 take the Crescent Key (18249) or Lockpicking 300. By default the run lends missing keys to
+a bot-only party. If you join the party, bring the key or use your own Lockpicking.
 
 ## How long it takes
 
@@ -95,8 +99,7 @@ safe spot before they go on.
 ### The pylons
 
 The run waits for a pylon to switch off before it goes on. This can take a short while. Before the last pylon the
-party opens door 177211 right before crossing it; the door closes by itself, so the click row sits immediately before
-the crossing.
+party opens door 177211 and waits for it to read open right before crossing it. The door closes by itself.
 
 ## What you should not do
 

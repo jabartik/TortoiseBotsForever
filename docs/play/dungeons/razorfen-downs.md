@@ -37,7 +37,8 @@ bosses, with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 77.6 minutes.
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+Bring the party into the instance near the first step (2591.581 1061.336 53.776). The commands below are
+for GameMasters. Bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -63,9 +64,9 @@ straight run spends most of its time in leg 1 and leg 2.
 
 ## Bosses
 
-No per-boss tactic rows ship for Razorfen Downs. The run pulls each boss as a boss step; the tank picks the boss up
-and the party fights it with its ordinary class AI. A movement or add order a script would give is not there, so the
-party leader watches the fight.
+The plan leaves out the Tuten'kash event. No per-boss tactic rows ship for Razorfen Downs. The run pulls each boss as a
+boss step. The tank picks the boss up and the party fights it with its ordinary class AI. A movement or add order a
+script would give is not there, so the party leader watches the fight.
 
 | Boss | Leg | What the bots do | What to watch |
 | :--- | :---: | :--- | :--- |
@@ -91,11 +92,11 @@ ForeverCore 0.1.44 on 23 December is the first full run with these rows.
   stand seats and movement rules come from the general class AI, not from a Razorfen Downs row.
 - **Automatic crowd control was off in the earlier run** (`AiPlayerbot.DungeonRunAutoCc = 0`). The run placed no automatic
   mark; the plan's crowd-control lists were not used.
-- **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read on
-  ForeverCore, so its value in that run (`0`) changes nothing.
+- **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` has no effect
+  in this build, so its value in that run (`0`) changes nothing.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk that is
   re-sent without motion and pauses a partial route as `stall:partial`.
-- **A boss that is out of reach is waived, not killed.** `.tb run status <leader>` names a waived boss; do not read
+- **A waived boss gives no kill credit.** `.tb run status <leader>` names a waived boss; do not read
   the end note as a kill.
 - **If the run pauses,** read `.tb run status <leader>` for the step, fix the situation, or move past the step with
   `.tb run skip <leader>`. A pause is not a wipe: the proof run of 23 December had none.
@@ -105,7 +106,7 @@ ForeverCore 0.1.44 on 23 December is the first full run with these rows.
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the stand-before-pull search is not ported. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | The setting has no effect in this build. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 
 The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the

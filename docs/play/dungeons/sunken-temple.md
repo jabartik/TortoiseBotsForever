@@ -20,7 +20,9 @@ proof_date: "2026-12-23"
 proof_note: "passed once on core 0.1.44: 4357 of 4357 steps, 101 of 101 pulls, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, its eight legs, 101 pulls, six bosses, the Jammal'an room and the Eranikus sweep, and the level-54 run's limits."
 guide_blurb: "the eight legs, 101 pull groups and six bosses, run to the end at level 54"
-reference_bosses: "Atal'alarion (8580, statue event hold), Jammal'an the Prophet (5710), Weaver (5720), Dreamscythe (5721), Morphaz (5719), Shade of Eranikus (5709)"
+reference_bosses: >-
+  Atal'alarion (8580, statue event), Jammal'an the Prophet (5710), Weaver (5720), Dreamscythe (5721), Morphaz (5719),
+  Shade of Eranikus (5709)
 ---
 
 # Sunken Temple Guide
@@ -48,15 +50,16 @@ Nobody died, the tank included (the Shade of Eranikus was killed without a death
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+Bring the party into the instance near the first step (-398.033 93.817 -172.932). The commands below are
+for GameMasters. Bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
 .tb run start <LeadBot> sunken_temple
 ```
 
-`AiPlayerbot.DungeonSelfClear` must be on (default `1`). The plan needs no key, door or player hand: it walks, pulls,
-rests, waits at its event holds and runs every boss step itself.
+`AiPlayerbot.DungeonSelfClear` must be on (default `1`). The plan needs no key or player hand. It walks, pulls, rests,
+clicks the six statues, waits for the Jammal'an barrier and runs every boss step itself.
 
 ## The route
 
@@ -80,14 +83,14 @@ The plan does not carry a per-boss tactic row for each one.
 
 | Encounter | Leg | What the run does |
 | :--- | :---: | :--- |
-| Atal'alarion (8580) | 0 | A statue event hold. The step waits for his death; if his summon is missing, the run pauses rather than going on. |
+| Atal'alarion (8580) | 0 | Boss step after the six statue clicks. The run pauses if his summon is missing. |
 | Jammal'an the Prophet (5710) | 3 | The Jammal'an room's boss step. Ogom (5711) is the step's add. |
 | Weaver (5720) | 4 | The leg's boss step. |
 | Dreamscythe (5721) | 5 | The leg's boss step. |
 | Morphaz (5719) | 6 | The leg's boss step. |
 | Shade of Eranikus (5709) | 7 | The leg's boss step, after the Nightmare dragonkin sweep and the rest. |
 
-A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names it, so do not read the end note as
+A waived boss gives no kill credit. `.tb run status <leader>` names it, so do not read the end note as
 a kill. This proof reported every boss dead.
 
 ## The tricky parts

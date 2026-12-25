@@ -127,11 +127,11 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Scarlet Monastery: Graveyard guide](play/dungeons/scarlet-graveyard.md) | The route, three legs, 37 pulls, 2 boss steps, the run keys, the weak spots and the level-34 run. |
 | [Scarlet Monastery: Library guide](play/dungeons/scarlet-library.md) | The route, three legs, 39 pulls, 2 boss steps, the run keys, the weak spots and the level-35 run. |
 | [Scarlet Monastery: Cathedral guide](play/dungeons/scarlet-cathedral.md) | The route, two legs, 53 pulls, the event hold, the run keys, the weak spots and the level-40 run. |
-| [Scarlet Monastery: Armory guide](play/dungeons/scarlet-armory.md) | The route, two legs, 35 pulls, 1 boss steps, the run keys, the weak spots and the level-40 run. |
+| [Scarlet Monastery: Armory guide](play/dungeons/scarlet-armory.md) | The route, two legs, 35 pulls, 1 boss step, the run keys, the weak spots and the level-40 run. |
 | [Ruins of Lordaeron guide](play/dungeons/ruins-of-lordaeron.md) | The route, five legs, 141 pulls, 4 boss steps, the run keys, the weak spots and the level-60 run. |
 | [Blackmaw Hold guide](play/dungeons/blackmaw-hold.md) | The route, eight legs, 55 pulls, 8 boss steps, the run keys, the weak spots and the level-60 run. |
 | [Blackrock Depths guide](play/dungeons/blackrock-depths.md) | Level 60, about five hours, the bosses in order, the hard spots and the Princess Moira warning. |
-| [Lower Blackrock Spire guide](play/dungeons/lower-blackrock-spire.md) | Level 60, about two and a half hours, eight parts, 123 pulls and eight bosses, the walked route, the three drops and the hard spots. |
+| [Lower Blackrock Spire guide](play/dungeons/lower-blackrock-spire.md) | Level 60, about two and a half hours, eight parts, 123 pulls and eight bosses, the walked route, the two drops and the hard spots. |
 | [Scholomance guide](play/dungeons/scholomance.md) | Level 60, about two hours 40 minutes, eleven parts, 129 pulls and eleven bosses, the doors, the hatchery sneak and the side rooms. |
 | [Run leader](play/dungeon-run-leader.md) | `.tb run` and the plan tables, for server admins. |
 | [Boss tactics](play/boss-tactics.md) | The five-man per-boss rows and stand seats, and what of the raid rules still does not run. |

@@ -35,12 +35,12 @@ plan order, and ended with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 101 minut
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `razorfen_kraul` (9 legs, 486 steps, 108 pulls).
 
-Every row of the plan is a walk, a pull or a boss: the route carries no door, loot, object or gossip step, and
+Every row of the plan is a walk, a rest, a pull or a boss: the route carries no door, loot, object or gossip step, and
 nothing has to be handed to the party.
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+The commands below are for GameMasters. Bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -103,7 +103,7 @@ The rows walk the way as it is played and cross gaps by direct steps. The full r
   The run raised each by teleporting the released member next to the lead bot; the party is not left scattered.
 - **Automatic crowd control was off on 10 December** (`AiPlayerbot.DungeonRunAutoCc = 0`), so the plan's own
   `cc_priority` and `cc_always` entry lists placed nothing.
-- **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` is forced off,
+- **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` has no effect,
   so its value in that run (`0`) changes nothing.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk
   that is re-sent without motion and pauses a partial route as `stall:partial`.
@@ -127,7 +127,7 @@ run before the run's own limit; the run finished well inside both.
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Forced off by this build; the stand-before-pull search is not ported. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | The setting has no effect in this build. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | `205` | That run's time cap. The default is `720` since 1.0, so there is nothing to set. |
 

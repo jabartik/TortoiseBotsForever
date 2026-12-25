@@ -36,7 +36,9 @@ Shadowfang Keep is the Silverpine dungeon on map 33. The `shadowfang_keep` plan 
 
 ## Before you start
 
-The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
+The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
+GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind
+it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -47,7 +49,7 @@ The plan's first step stands at -231.683 2111.820 76.994. It needs no key and no
 
 
 - **Courtyard Door.** Leg 4 clicks lever 101812 on the near side; it opens the Courtyard Door (object 18895) for the later crossings on the way up the keep. Before Rethilgore, leg 0 clicks lever 101811 and waits for Cell Door 18935, the way into his corridor; Cell Door 18934 stays shut. After Fenrus the party waits for the Sorcerer's Gate (object 18972) before pulling the pack behind it. After Wolf Master Nandos it waits for Arugal's Lair (object 18971), which opens when he dies.
-- Keep 12 free bag slots per member: a run refuses to start with fewer.
+- Keep 12 free slots for ordinary loot per bot. The run clears spare junk first and refuses if that still leaves too few.
 
 **Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 
@@ -58,7 +60,7 @@ The plan's first step stands at -231.683 2111.820 76.994. It needs no key and no
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. It only acts once a walk has stalled and names the reason. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `720` | The run took 56 min, inside the shipped cap. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | `1` | The sight pull. |
-| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `1` | A bot's own steps cross no shut door. |
+| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `1` | Holds certain bot moves at shut doors, up to a time limit. |
 | `TortoiseBots.Run.RetryRefusedMove` | `1` | `1` | A refused move is tried again. |
 | `TortoiseBots.Run.DeferredOpenAnyStep` | `1` | `1` | Shipped at this value. |
 

@@ -37,7 +37,9 @@ Blackmaw Hold is a Forever-only dungeon on map 2974 (the level range of its mobs
 
 ## Before you start
 
-The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
+The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
+GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind
+it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -52,7 +54,7 @@ The plan's first step stands at 3372.760 3810.514 308.379. It needs no key and n
 - **Offline start.** Teleport the party onto the first stand: `.tb tele <LeadBot> 2974 3372.760 3810.514 308.379 4.788`, then `.tb tele <member> to <LeadBot>` for every other member. With server area triggers enabled, `.tb enter party map 2974` lands near the exit instead; move the leader to the first stand before you gather the followers.
 - **Defend Elder Bramblesnap.** The plan holds at the Unbound Spirit event until the Spirit can be attacked. After the Behemoth the run brings the living party down to the cave and checks every landing; no player crossing is provided, so the run is bot-led and offline only.
 - **The commander stays upstairs.** The commander stood outside the party for the whole run and did not go down with it.
-- Keep 12 free bag slots per member: a run refuses to start with fewer.
+- Keep 12 free slots for ordinary loot per bot. The run clears spare junk first and refuses if that still leaves too few.
 
 **Run keys.** The run of 16 December set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 

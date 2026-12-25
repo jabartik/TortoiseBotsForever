@@ -37,7 +37,9 @@ The Ruins of Lordaeron is a Forever-only dungeon on map 2999. The `ruins_of_lord
 
 ## Before you start
 
-The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
+The commands below are for GameMasters. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your
+GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind
+it, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -48,9 +50,11 @@ The plan's first step stands at 1804.150 149.174 71.596. It needs no key and no 
 
 
 
-- **There is no entrance trigger.** The run of 7 December could not use `.tb enter` (no area trigger leads into map 2999, so no entrance is set). Teleport the party onto the first step instead: `.tb tele party <LeadBot> 2999 1804.15 149.174 71.6`.
+- **Entrance.** The run of 7 December could not use `.tb enter`. The server-side entrance needs
+  `TortoiseBots.Run.EnterServerAreaTriggers`, off by default. With the default, teleport the party onto the first step
+  with `.tb tele party <LeadBot> 2999 1804.15 149.174 71.6`.
 - **The commander stays outside.** In the run of 7 December the commander stood outside the instance at level 1; the run does not need it inside.
-- Keep 12 free bag slots per member: a run refuses to start with fewer.
+- Keep 12 free slots for ordinary loot per bot. The run clears spare junk first and refuses if that still leaves too few.
 
 **Run keys.** The run of 7 December set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 
@@ -84,8 +88,10 @@ The plan carries four boss steps.
 | Witherfang (250483) | 0 / 18 | Boss step at the end of leg 0, timeout 120 s. |
 | The Baron (250660) | 1 / 50 | Boss step at the end of leg 1, timeout 120 s. |
 | Rath'mael (250657) | 2 / 74 | Boss step at the end of leg 2. |
-| Bjork (256097) | 4 / 20 | Last boss step, timeout 480 s. In the run of 7 December he fled at 23% health and the run went on and killed him. |
-| The Abandoned (250631 and its pack) | 3 / 16 | A hold with a 600 s timeout: the party fights the event on the spot until every unit of it is dead. |
+| The Abandoned (250631 and its pack) | 3 / 16 | The party fights the event on the spot, with a 600 s timeout. |
+| Bjork (256097) | 4 / 20 | Last boss step, timeout 480 s. |
+
+In the run of 7 December Bjork fled at 23% health and the run went on and killed him.
 
 The plan's own target lists are in its data rows; automatic crowd control stays off with the recommended setting.
 

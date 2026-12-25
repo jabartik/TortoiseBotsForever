@@ -39,16 +39,20 @@ him needs him dead.
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+The commands below are for GameMasters. Bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
 .tb run start <LeadBot> dire_maul_north
 ```
 
-`AiPlayerbot.DungeonSelfClear` must be on (default `1`). The plan needs no key and no player hand: its first step is
-the instance entrance (the areatrigger 3189 landing at 254.920 -19.463 -2.560), the run teleports the party there,
-and the plan has no object or gossip rows. Guard Slip'kik is walked past, not attacked.
+`AiPlayerbot.DungeonSelfClear` must be on (default `1`). The first step is
+the instance entrance (the areatrigger 3189 landing at 254.920 -19.463 -2.560). Bring the party there before
+starting. The plan has no object or gossip steps. It walks past Guard Slip'kik.
+
+The Courtyard Door (177219) needs the Gordok Courtyard Door Key (18266). The Inner Door (177217) takes the Gordok
+Inner Door Key (18268) or Lockpicking 200. By default the run lends missing keys to a bot-only party. If you join
+the party, bring the keys or use your own Lockpicking where it works.
 
 ## The route
 
@@ -75,10 +79,14 @@ and the Gordok Warlock (11448); the other bosses are fought by the party's class
 
 | Encounter | Leg / step | What the bots do | What to watch |
 | :--- | :---: | :--- | :--- |
-| Guard Mol'dar (14326) | 0 / seq 66 | Pulled as a boss step after the hall's 19 pulls. Class AI fights him. | All three Gordok guards share one script: Shield Charge hits the farthest party member in line of sight (first at 0.5 s, then every 12-16 s), Shield Bash only while its victim casts, Strike, and Knock Away (which also cuts his threat by 50%). Below 50% he casts Enrage (8269), calling every ogre within 50 yd; clear the hall packs before the pull. |
+| Guard Mol'dar (14326) | 0 / seq 67 | After 19 pulls. Fought with class AI. | See the guard abilities below. |
 | Guard Fengus (14321) | 1 / seq 15 pull, seq 71 boss step | His lane 800843790 runs through pull groups 6 and 7, so he is pulled first on his lane at seq 15 from stand F (seq 14, 480.0 322.0 2.97), 20.7 yd from the lane's east turn 470.6 340.4 and 41.7+ yd from group 6. Same guard script as Mol'dar. | Enrage (8269) below 50% calls every ogre within 50 yd; groups 6 and 7 are pulled after him, not before. |
 | Captain Kromcrush (14325) | 3 / seq 24 | A full rest on stand B (537.61 483.58 29.73) precedes him at seq 23, 90.0 yd from his spawn. Tactic rows: kill_first 14325 (Kromcrush himself dies before the two Gordok Reavers he calls below 50%) and behind 22859 (Mortal Cleave front cone, so non-tanks leave its front). | Intimidating Shout (19134) is a 10 yd fear and is not interruptible, so no interrupt row exists. He cannot be pulled away from King Gordok: a 2.5 s link check sends the King at Kromcrush's victim. |
 | King Gordok (11501) with Cho'Rush the Observer (14324) | 4 / seq 8 | The boss row lists Cho'Rush as its first unit; the two are pulled together by a 2.5 s link check in both directions. Cho'Rush keeps one random kit per run (mage, shaman or priest) with that kit's spells; King Gordok casts Sunder Armor (15572), Mortal Strike (15708), War Stomp (16727, AoE) and Berserker Charge (22886, random target that skips the top threat). No map 429 tactic rows for either: class AI fights them. | Cho'Rush's kit is random per run; his healing and Bloodlust go to the King within 30 yd. |
+
+The three Gordok guards share one script. Shield Charge hits the farthest party member in sight (first at 0.5 s, then
+every 12-16 s). Shield Bash hits a casting victim. They also use Strike and Knock Away, which cuts threat by 50%.
+Below 50% they cast Enrage (8269) and call every ogre within 50 yd. Clear the hall packs before pulling Mol'dar.
 
 Guard Slip'kik (14323) has no boss step: he cannot be attacked on this core (his spawn flags hold him) and the plan
 leaves him alone. The plan's crowd-control priority list is `11448,11444,11445`; its `kill_first` list names the Wandering Eye (14386),
@@ -133,7 +141,7 @@ This is a segment proof; no full run has been played with these rows.
   the Gordok Warlock (11448) have map 429 `ai_boss_tactic` rows. Guard Mol'dar, Guard Fengus, Cho'Rush and King
   Gordok use the general class AI.
 - **Automatic crowd control was off in the runs** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The run
-  placed no automatic mark. `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build; the plan's authored
+  placed no automatic mark. `AiPlayerbot.DungeonRunStandPullPreCc` has no effect in this build; the plan's authored
   stand pulls are the rows that happen.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
   without motion and pauses a partial route as `stall:partial`. It is on by default since 1.0.
@@ -159,7 +167,7 @@ This is a segment proof; no full run has been played with these rows.
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | The setting has no effect in this build. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunLosPull` | `0` | Off in that run. The later full run on core 0.1.44 reached the end with `1`, the default since 1.0, so there is nothing to set. |
 | `AiPlayerbot.DungeonRunInterruptOrder` | `1` | On (the default since 1.0): the interrupt order ranks the Mage-Lord's Polymorph and Flamestrike casts. |

@@ -43,8 +43,9 @@ The run leader is a Game Master tool. `<LeadBot>` is your tank bot, which leads 
 Master character, which gives the orders.
 
 1. Make a party of five bots and get them ready: repaired, fed, with ammunition for the hunter.
-2. Check that every bot has at least 12 free bag slots. The run will not start without them.
-3. Bring the party into the dungeon and wait until everybody has arrived.
+2. Check that every bot has 12 free slots for ordinary loot. The run clears spare junk first and refuses if that
+   still leaves too few.
+3. Bring the party into the dungeon near the first step (3392.800 -3364.400 143.000) and wait until everybody arrives.
 4. Let the bots finish their buffs, then type:
 
 ```text
@@ -53,6 +54,10 @@ Master character, which gives the orders.
 ```
 
 To see where the run is, type `.tb run status <LeadBot>`.
+
+The Bastion Door (175967), Hall of the High Command (176194) and Hoard Door (175968) take The Scarlet Key (7146)
+or Lockpicking 175. By default the run lends missing keys to a bot-only party. If you join the party, bring the
+key or use your own Lockpicking.
 
 ## How long it takes
 
@@ -94,7 +99,8 @@ At one place every bot drinks a free potion that makes it invisible. The potion 
 
 ### Cannon Master Willey
 
-He calls three more riflemen every ten seconds. The bots must all attack him and not the riflemen. When he is dead, riflemen are still there for a few minutes. Members can die then.
+He calls three more riflemen every ten seconds. The run tells the damage dealers to kill him first. After he dies,
+riflemen are still there for a few minutes. Members can die then.
 
 ## What you should not do
 

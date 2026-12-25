@@ -39,16 +39,17 @@ and all 172 pulls, killed all six plan bosses, and ended with 0 deaths, 0 wipes,
 
 ## Before you start
 
-The run leader is a GameMaster tool. The plan has no door, key or item row: its 197 steps are 172 pulls, 6 boss steps
+The commands below are for GameMasters. The plan has no door, key or item row: its 197 steps are 172 pulls, 6 boss steps
 and 19 moves, so the run needs no key and no player hand. What it does need is the party in the instance, ready:
 
 1. **Enter the instance.** The instance table lists a server-side entrance for map 3001 and no client one, so a GM
-   teleports the party to the plan's start point, the ledge above the landing pool (-5914.0 -977.2 z 64.9):
+   teleports the party to the ledge above the landing pool (-5914.0 -977.2 z 64.9), just above the first step at z 63.38:
    `.tb tele party <LeadBot> 3001 -5914.0 -977.2 64.9`. Teleport the commander too, and check it is in the same instance
    as the party (`.tb instance <LeadBot> info` should show one instance, map 3001, difficulty 1).
 2. **Ready the party.** Level 60, trained, specced, geared (`gearup 60`), full health and mana, out of combat. Give a
    hunter a bow and ammunition (the run of 19 December used 3200 arrows in a quiver), and give mana users water.
-3. **Free bag slots.** A run refuses to start when a member has fewer than 12 free bag slots (it names the member).
+3. **Free bag slots.** The run clears spare junk first. If a bot still has fewer than 12 slots for ordinary loot,
+   it refuses and names the bot.
 4. **Bind and start:**
 
 ```text
@@ -69,7 +70,7 @@ The plan is six legs, one per boss, and the run plays them in order. Steps, pull
 | :---: | :--- | ---: | ---: | ---: | :--- |
 | 0 | `torrel_and_izharel` | 78 | 74 | 157 | The ledge drop, the landing pool, 74 pulls, then Tor'Rel with Izha'Rel (boss step at seq 77, -5628.3 -1223.8 33.8). |
 | 1 | `venomridge` | 32 | 21 | 48 | The tar-pit walks (dry points only, see below), 21 pulls, then Venomridge (seq 31, -5908.8 -1192.2 6.8). |
-| 2 | `thunderhoof` | 28 | 24 | 38 | 24 pulls, then Thunderhoof (seq 25, -5952.4 -1463.5 8.6). |
+| 2 | `thunderhoof` | 28 | 24 | 38 | 24 pulls, then Thunderhoof (seq 27, -5952.4 -1463.5 8.6). |
 | 3 | `king_op` | 31 | 29 | 62 | 29 pulls, then King Op with his gorillas (seq 30, -6107.1 -1971.4 43.6). |
 | 4 | `direhorn_matriarch` | 5 | 3 | 5 | A short leg: three pulls, then the Direhorn Matriarch (seq 4, -5862.1 -1739.6 13.2). |
 | 5 | `nanaya` | 23 | 21 | 31 | 21 pulls, then Nanaya (seq 22, -5854.2 -1587.5 37.3). |
@@ -78,8 +79,8 @@ The plan uses only `move`, `pull` and `boss` rows. The row that leaves the landi
 
 ## The bosses
 
-The instance script lists 12 boss entries; the plan fights the seven that spawn on the map as named creatures (six boss
-steps, with Izha'Rel pulled together with Tor'Rel). The other five (Titanosaur, which has a spawn but no boss step, and
+The instance script lists 12 boss entries. The plan fights seven in six boss steps because it pulls Izha'Rel with Tor'Rel.
+The other five (Titanosaur, which has a spawn but no boss step, and
 the event-spawned Cinder, Snowtalon, Bolt and Vitrix) are not fought. Map 3001 has no `ai_boss_tactic` rows: the tank
 picks each boss up and the party fights with its ordinary class AI.
 
@@ -87,12 +88,12 @@ picks each boss up and the party fights with its ordinary class AI.
 | :--- | :---: | :--- |
 | Tor'Rel (261811) with Izha'Rel (253218) | 0 / seq 77 | Pulled together. Tor'Rel claws the tank with Fiery Talons and goes Berserk 19.4 s in; Izha'Rel casts Chilled at a non-tank and Frost Shock at the party (Chilled's timing is inferred). |
 | Venomridge (261813) | 1 / seq 31 | Poison Bolt Volley around him and Tendon Rip on the tank; timers from the 1 Dec 2026 live capture. |
-| Thunderhoof (261812) | 2 / seq 25 | Thunderclap, Shock and Chain Lightning at the party; Lightning Cloud at a player's spot. |
+| Thunderhoof (261812) | 2 / seq 27 | Thunderclap, Shock and Chain Lightning at the party. Lightning Cloud at a player. |
 | King Op (261993) | 3 / seq 30 | Shock at the party; the gorillas around him (262299, 262300, 262301) join the fight. Timers are inferred. |
 | Direhorn Matriarch (262127) | 4 / seq 4 | Puncture on the tank, Tail Lash (stun around her) and Trihorn Charge at someone else; timers from the 1 Dec 2026 live capture. |
 | Nanaya (261809) | 5 / seq 22 | Roots herself every 17 s from 18 s and energizes from the next crystal (blue, red, green, yellow), then casts that crystal's ability (Blizzard, Blast Wave, an aura, Chain Lightning) 6 s later, plus Powerful Slam and Sonic Screech. Green and yellow timers are inferred. |
 
-A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names it. The run of 19 December killed Tor'Rel
+A waived boss gives no kill credit. `.tb run status <leader>` names it. The run of 19 December killed Tor'Rel
 (dead by step 82) and, in its last segment, Nanaya, Thunderhoof, Venomridge, King Op and the Direhorn Matriarch, with 0
 deaths.
 
@@ -159,7 +160,7 @@ full run on core 0.1.44 passed all 197 steps with the default settings.
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | The setting has no effect in this build. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | `290` | That run's time cap. The default is `720` since 1.0, so there is nothing to set. |
 | `TortoiseBots.Run.StandPullShotLosAhead` | `0` | The shipped default; the run of 19 December ran with `1`, but the full run on core 0.1.44 passed with `0`, so there is nothing to set. |
