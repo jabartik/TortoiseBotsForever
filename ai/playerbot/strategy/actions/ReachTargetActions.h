@@ -74,8 +74,10 @@ namespace ai
     // false with no running run, no leash, or the leash not holding.
     bool StandPullSafeDistanceWalkOffFor(PlayerbotAI* ai, Player* bot);
     bool StandPullHealerPassesWaitFor(PlayerbotAI* ai, Player* bot);
-    // #1265: the idle enemies round a member of a server-led dungeon run, for its formation slot (none anywhere else).
+    // #1265: the idle enemies round a member of a server-led dungeon run or a player-led party (dungeon, raid or open
+    // world), for its formation slot (none anywhere else).
     struct StandPullIdlePack;
+    bool FormationPlayerLedApplies(PlayerbotAI* ai, Player* bot);
     // BuffWalkPolicy.h: whether, in a dungeon run, the walk of a buff to `target` is not taken. Defined in ReachTargetActions.cpp.
     bool BuffWalkRefused(PlayerbotAI* ai, Player* bot, Unit* target);
     // Whether `unit` is passed over in a buff's pick: its walk was refused within kBuffWalkPassOverMs.
@@ -100,6 +102,10 @@ namespace ai
     SightWalkFence SightWalkFenceOf(PlayerbotAI* ai, Player* bot);
     // HealSightWalkPolicy.h: the facts of this member's walk into sight of `target`, a friendly unit, within `range`.
     HealSightFacts HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range);
+    // R1: one checked leg of the walk to a dead party member's stopping point (no step that wakes an idle pack).
+    struct RaiseWalkLeg { bool blocked = false; bool unreachable = false; bool hasLeg = false; float x = 0.0f, y = 0.0f, z = 0.0f; };
+    // `packs`: the creatures that blocked this way before, read again wherever they stand; on a blocked way, all that block it.
+    RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs = nullptr);
 
     class ReachTargetAction : public MovementAction, public Qualified
     {
@@ -2123,6 +2129,90 @@ namespace ai
         ReachPartyMemberToResurrectAction(PlayerbotAI* ai)
             : ReachTargetAction(ai, "reach party member to resurrect", ai->GetRange("spell")) {}
         virtual std::string GetTargetName() override { return "party member to resurrect"; }
+
+        // R1: a player-led party's healer reads the whole way to a dead member before she walks it in short legs, so she
+        // never steps into an idle pack; a blocked way keeps her beside the player until it reads free (read at most every
+        // 10 s, without walking), and a raiser short of mana does not walk.
+        virtual bool isUseful() override
+        {
+            Unit* const target = GetTarget();
+            if (target && RaiseTargetInScope(target) && !bot->IsInCombat())
+            {
+                if (ai->PartyRaiseBlocked(target))
+                {
+                    ai->PartyRaiseClearUnreachable(target);
+                    return false;
+                }
+                if (ai->PartyRaiseManaShort(target))
+                {
+                    ai->PartyRaiseClearUnreachable(target);
+                    ai->PartyRaiseSayManaOnce(target);
+                    return false;
+                }
+                ai->PartyRaiseManaHoldReset();
+                if (ai->PartyRaiseWalkPaused(target))
+                    return false; // he goes with the player who called him, not back to the body
+                float const rangeYd = std::max(RangedApproachStopDistance(range) - sPlayerbotAIConfig.contactDistance, 0.0f);
+                // A body near by but out of sight (behind a wall) needs a walk too, up to the body: its way is checked the same.
+                bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+                float const stopYd = seen ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
+                if (!seen || bot->GetDistance(target) > stopYd)
+                {
+                    if (ai->PartyRaiseUnreachable(target))
+                        return false; // looked for a way (and every stand) a moment ago and found none
+                    std::vector<ObjectGuid> packs;
+                    RaiseWalkLeg const leg = RaiseWalkLegFor(ai, bot, target, stopYd, &packs);
+                    if (leg.blocked)
+                    {
+                        ai->PartyRaiseClearUnreachable(target);
+                        ai->PartyRaiseNoteBlocked(target, rangeYd, packs);
+                        ai->PartyRaiseSayEnemiesOnce(target);
+                        if (sServerFacade.isMoving(bot))
+                            ai->StopMoving();
+                        return false;
+                    }
+                    if (leg.unreachable)
+                    {
+                        ai->PartyRaiseNoteUnreachable(target);
+                        ai->PartyRaiseSayEnemiesOnce(target); // the "cannot reach" line, once a death
+                        return false;
+                    }
+                    ai->PartyRaiseClearUnreachable(target);
+                    raiseLeg_ = leg;
+                    raiseLegTarget_ = target->GetGUID();
+                    raiseLegMs_ = WorldTimer::getMSTime();
+                }
+                else
+                    ai->PartyRaiseClearUnreachable(target);
+            }
+            return ReachTargetAction::isUseful();
+        }
+
+        virtual bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false) override
+        {
+            if (RaiseTargetInScope(target))
+                return false;
+            return ReachTargetAction::StepDownOffLedge(target, clearOfSleepers);
+        }
+
+        virtual bool MoveIntoRange(Unit* target, float distance) override
+        {
+            if (target && raiseLeg_.hasLeg && raiseLegTarget_ == target->GetGUID() &&
+                static_cast<uint32>(WorldTimer::getMSTime() - raiseLegMs_) < 5000)
+                return MoveTo(bot->GetMapId(), raiseLeg_.x, raiseLeg_.y, raiseLeg_.z, false, false, false, false, "move_raise");
+            return ReachTargetAction::MoveIntoRange(target, distance);
+        }
+
+    private:
+        bool RaiseTargetInScope(Unit* target) const
+        {
+            if (!target || !target->IsPlayer() || target->IsAlive())
+                return false;
+            return ai->InPlayerLedDungeon() || ai->InPlayerLedOutdoors();
+        }
+        RaiseWalkLeg raiseLeg_;
+        ObjectGuid raiseLegTarget_;
+        uint32 raiseLegMs_ = 0;
     };
 
     class ReachPartyMemberForTotemAction : public ReachTargetAction

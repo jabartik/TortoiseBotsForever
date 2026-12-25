@@ -231,6 +231,7 @@ void LoadConfig()
     tuning.standPullAdoptArrival = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAdoptArrival", defaults.standPullAdoptArrival);
     tuning.refusedTeleportRetry = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RefusedTeleportRetry", defaults.refusedTeleportRetry);
     tuning.noPathStepBack = sConfigMgr->GetBoolDefault("TortoiseBots.Run.NoPathStepBack", defaults.noPathStepBack);
+    tuning.retryRefusedMove = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RetryRefusedMove", defaults.retryRefusedMove);
     tuning.rescueArrivalCancel = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RescueArrivalCancel", defaults.rescueArrivalCancel);
     tuning.replanWalkToStand = sConfigMgr->GetBoolDefault("TortoiseBots.Run.ReplanWalkToStand", defaults.replanWalkToStand);
     tuning.restWalksToPoint = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestWalksToPoint", defaults.restWalksToPoint);
@@ -250,6 +251,7 @@ void LoadConfig()
     tuning.respawnedPackClears = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RespawnedPackClears", defaults.respawnedPackClears);
     tuning.pullStepCapMs = SecondsOf("TortoiseBots.Run.PullStepCapSec", defaults.pullStepCapMs, 0, 3600, clamped);
     tuning.patrollerShotGate = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PatrollerShotGate", defaults.patrollerShotGate);
+    tuning.returnMindsGates = sConfigMgr->GetBoolDefault("TortoiseBots.Run.ReturnMindsGates", defaults.returnMindsGates);
     tuning.standPullShotLosAhead = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullShotLosAhead", defaults.standPullShotLosAhead);
     tuning.stallShortStepOff = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StallShortStepOff", defaults.stallShortStepOff);
     tuning.ignoreUnattackable = sConfigMgr->GetBoolDefault("TortoiseBots.Run.IgnoreUnattackable", defaults.ignoreUnattackable);

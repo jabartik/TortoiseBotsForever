@@ -197,6 +197,22 @@ class Config(unittest.TestCase):
         self.assertIn('FeatureLine("alt-bots"', ALT)
 
 
+class PlayerAnswers(unittest.TestCase):
+    def test_a_player_is_told_no_tb_command(self):
+        cmd = read("forever/src/host/player/TbPlayerCmd.cpp")
+        for verb, name in (('"add", "takeback-refused"', "entry->Name"), ('"add", "login-refused"', "entry->Name"),
+                           ('"invite", "refused"', "bot->GetName()")):
+            self.assertIn("Refuse(player, %s, caller.gm ? error : playercmd::PlayerJoinWords(error, %s));" % (verb, name), cmd)
+        self.assertIn("text = playercmd::PlayerJoinWords(text, bot->GetName());", cmd)
+        self.assertIn("PlayerUngroupWords(", read("forever/src/host/player/TbPlayerCmdRun.cpp"))
+        # the phrases the rewrite looks for are the ones BotMgr writes
+        mgr = read("forever/src/TbBotMgr.cpp")
+        for phrase in ("the bot is already in another party (use .tb ungroup first)", " (.tb login <bot> <master> joins a raid)",
+                       ": .tb login <bot> <master> makes a raid", " (.tb group or .tb party add to a raid)",
+                       ": .tb group or .tb party make it a raid"):
+            self.assertIn(phrase, mgr)
+
+
 class Header(unittest.TestCase):
     def test_the_service_header_is_core_light(self):
         includes = re.findall(r'^#include "([^"]+)"', ALT_H, re.M)

@@ -17,6 +17,7 @@
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "playerbot/policy/combat/AutoCcPolicy.h"
 #include "host/run/TbRunDirectJoin.h"
+#include "host/run/TbRunDoorWatch.h"
 #include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunGuideUnitPure.h"
 #include "host/run/TbRunMidBindPure.h"
@@ -5822,6 +5823,9 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     }
     if (f.leadAlive)
         f.doors = InstanceDoors(rec.run.plan->map);
+    // TortoiseBots.Run.ReturnMindsGates: a bot-led run's wipe return tests its way for shut gates.
+    if (DungeonRun::Tuning().returnMindsGates && !IsPlayerLed(rec))
+        SetReturnGateReader(c.lead, f);
     ReadStep(c, f);
     // The units a pull row passed over and left alive: their guids read back every tick, report only (Run::passedLeftAlive).
     ReadPassedLeftAliveUnits(c, f.passedLeftAliveUnits);

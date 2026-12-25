@@ -232,7 +232,7 @@ static void TestJudge()
     p = pp::JudgeParty(kPlayerBound, {Binder(pp::Presence::LoggedOut), Stranger(pp::Presence::LoggedOut)});
     CHECK(p.verdict == pp::Verdict::Stranger && p.member.name == "Nox");
     p = pp::JudgeParty(kPlayerBound, {OfflineBot(), Binder()});
-    CHECK(p.verdict == pp::Verdict::Stranger && pp::Waits(p) && Has(pp::WaitNote(kPlayerBound, p), "`.tb ungroup Grimbot`"));
+    CHECK(p.verdict == pp::Verdict::Stranger && pp::Waits(p) && Has(pp::WaitNote(kPlayerBound, p), "`/uninvite Grimbot`"));
     CHECK(!Has(pp::WaitNote(kPlayerBound, p), "is not the player whose binding"));
     p = pp::JudgeParty(kPlayerBound, {Binder(pp::Presence::BetweenMaps)});
     CHECK(p.verdict == pp::Verdict::Away && p.member.name == "Celena" && !pp::Waits(p));

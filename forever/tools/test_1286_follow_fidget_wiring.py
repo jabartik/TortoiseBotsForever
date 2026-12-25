@@ -56,7 +56,7 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         reach = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
         read = reach[reach.index("void ai::FormationIdlePacksRead("):]
         read = read[:read.index("\n}\n")]
-        self.assertIn("ai::FormationPackRuleFor(map->IsDungeon(), map->IsRaid(), bot->InBattleground(),", read)
+        self.assertIn("FormationPlayerLedScope(ai, bot)", read)
         self.assertIn("TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed", read)
         self.assertIn("StandLeashIdlePacksOf(ai, bot, out);", read)
         end = reach[reach.index("void ai::FormationEndSlotMove("):]

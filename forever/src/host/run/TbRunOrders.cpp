@@ -787,6 +787,41 @@ NoPathBack::Found FindNoPathStepBack(Player* lead, NoPathBack::Memory const& mem
     return NoPathBack::Find(NoPathBack::Candidates(memory, from, NoPathBack::Spot{goal.x, goal.y, goal.z}), place, reach, onward);
 }
 
+// #direct-gather: a follower's own walk path to a plain direct step's landing point, read once for the order.
+struct DirectLandingPath
+{
+    bool read = false;
+    bool reaches = false;
+    float lengthYd = -1.0f;
+};
+
+DirectLandingPath ReadDirectLandingPath(Player* follower, Map* map, float x, float y, float z)
+{
+    DirectLandingPath out;
+    if (!follower || !map || !follower->IsAlive() || !follower->IsInWorld() || follower->FindMap() != map)
+        return out;
+    PathGenerator path(follower);
+    out.read = PathCalculateCompat(path, x, y, z, false);
+    if (!out.read)
+        return out;
+    uint32 const type = PathTypeCompat(path);
+    G3D::Vector3 const end = PathActualEndCompat(path);
+    Movement::PointsArray const& way = PathPointsCompat(path);
+    float len = 0.0f;
+    for (std::size_t i = 1; i < way.size(); ++i)
+        len += ai::PlanDistance(way[i - 1].x, way[i - 1].y, way[i - 1].z, way[i].x, way[i].y, way[i].z);
+    out.lengthYd = len;
+    out.reaches = len > 0.0f && DungeonRun::NavPathReaches((type & PATHFIND_NOPATH) != 0, (type & PATHFIND_INCOMPLETE) != 0,
+        (type & PATHFIND_SHORTCUT) != 0, (type & PATHFIND_NOT_USING_PATH) != 0, end.x, end.y, end.z, x, y, z);
+    return out;
+}
+
+struct DirectAcrossPathInfo
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    DirectLandingPath path;
+};
+
 OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed const& p, std::string const& order, uint32 nowMs, bool gather)
 {
     Player* lead = party.lead;
@@ -844,6 +879,38 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
             float const h = GetHeightCompat(floorMap, x, y, z, true, 4.0f);
             return h > INVALID_HEIGHT ? h : std::numeric_limits<float>::quiet_NaN();
         };
+        // #direct-gather: only a run's plain move_direct in a five-man party counts a follower already across its
+        // landing; exact hops, raids and a player's orders keep the old judge.
+        bool plainAcross = false;
+        float acrossFromX = 0.0f, acrossFromY = 0.0f;
+        if (ctx.fromRun && ctx.runRec && ctx.runRec->run.plan && ctx.runRec->run.state == DungeonRun::State::Running)
+        {
+            Group* const group = lead->GetGroup();
+            bool const raidRun = ctx.runRec->raid && group && group->isRaidGroup();
+            DungeonRun::Run const& run = ctx.runRec->run;
+            if (!raidRun)
+            {
+                std::size_t const row = DungeonRun::CrossingRow(run);
+                if (row < run.plan->steps.size())
+                {
+                    ai::PlanStep const& s = run.plan->steps[row];
+                    bool const rowOrder = order == DungeonRun::MoveOrder(s.x, s.y, s.z, true) ||
+                        (run.phase == DungeonRun::Phase::Walk && run.walkX == s.x && run.walkY == s.y && run.walkZ == s.z &&
+                            order == DungeonRun::MoveOrder(s.x, s.y, run.walkGoalZ, true));
+                    if (rowOrder && DungeonRun::DirectAcrossRow(run.plan, row))
+                    {
+                        std::size_t const start = DungeonRun::DirectStartRow(run.plan, row);
+                        plainAcross = true;
+                        acrossFromX = run.plan->steps[start].x;
+                        acrossFromY = run.plan->steps[start].y;
+                    }
+                }
+            }
+        }
+        std::map<std::string, DirectAcrossPathInfo> acrossPaths;
+        std::string acrossRefusedName;
+        float acrossRefusedYd = -1.0f;
+
         std::vector<od::DirectFollower> followers;
         for (Player* bot : party.bots)
         {
@@ -878,13 +945,53 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                         f.pathLength = join.pathLength;
                         f.ownLine = join.ownLine;
                     }
+                    if (plainAcross)
+                    {
+                        bool const joined = od::DirectFollowerJoined(f);
+                        float const bx = bot->GetPositionX(), by = bot->GetPositionY(), bz = bot->GetPositionZ();
+                        DirectLandingPath path;
+                        if (!joined)
+                            path = ReadDirectLandingPath(bot, lead->GetMap(), p.x, p.y, p.z);
+                        f.acrossPlain = od::DirectFollowerAcross(f, bot->FindMap() == lead->GetMap(), bot->IsFalling(),
+                            bx, by, bz, p.x, p.y, ground, acrossFromX, acrossFromY, path.reaches, path.lengthYd);
+                        if (!joined)
+                        {
+                            DirectAcrossPathInfo& info = acrossPaths[f.name];
+                            info.x = bx;
+                            info.y = by;
+                            info.z = bz;
+                            info.path = path;
+                            if (!f.acrossPlain && f.horizontalToLead > acrossRefusedYd)
+                            {
+                                acrossRefusedYd = f.horizontalToLead;
+                                acrossRefusedName = f.name;
+                            }
+                        }
+                    }
                 }
             }
             followers.push_back(f);
         }
         od::Judged const judged = od::JudgeDirect(NameOf(lead), horizontal, vertical, true, ground, p.z, leadSees, followers, ctx.fromRun);
         if (!judged.ok)
+        {
+            if (plainAcross && !acrossRefusedName.empty() && judged.code == "too-far" &&
+                judged.text.find(" is not with ") != std::string::npos)
+            {
+                auto const it = acrossPaths.find(acrossRefusedName);
+                if (it != acrossPaths.end())
+                {
+                    DirectAcrossPathInfo const& info = it->second;
+                    std::string const pathText = info.path.read
+                        ? DungeonRun::Num(info.path.lengthYd) + " yd" : std::string("unread");
+                    std::string const why = acrossRefusedName + " at " + DungeonRun::Num(info.x) + " " + DungeonRun::Num(info.y) +
+                        " " + DungeonRun::Num(info.z) + " landing " + DungeonRun::Num(p.x) + " " + DungeonRun::Num(p.y) + " " +
+                        DungeonRun::Num(ground) + " path " + pathText;
+                    NoteTaskEvent(*ctx.runRec, nowMs, "direct-across-refused", -1, why);
+                }
+            }
             return Refuse(judged);
+        }
         // R6 (review item 7): a direct step walks the straight line, so the whole line is read, not its end: any liquid on it (lava, water: TbRunLiquid.h rule,
         // sampled every <= 1.5 yd, both ends; wet only as the prefix that holds the lead's own spot, the end dry) refuses the step with the code a point with no safe ground gets.
         // With the swim mode on the run's own direct step swims the line instead (the swim rule: water at any depth, the end too;
@@ -964,6 +1071,8 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                 }
                 od::DirectFollowerPlan const plan = od::PlanDirectFollower(true, follower && follower->landed,
                     follower ? *follower : od::DirectFollower(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground);
+                if (plan.skip)
+                    continue; // already across the landing: no order at all, his normal follow takes him to it
                 if (plan.hold)
                 {
                     batch.Add(bot, "stay", false, true, true);

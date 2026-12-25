@@ -46,6 +46,12 @@ class RationsAreBound(unittest.TestCase):
         self.assertLess(scripts.index("run::ForgetGivenItems(player->GetGUID())"),
                         scripts.index('autofood::Sync(player, "login")'))
 
+    def test_a_login_forgets_before_the_first_starter_ammo(self):
+        scripts = (ROOT / "forever" / "src" / "TbScripts.cpp").read_text()
+        login = scripts.index("void OnLogin(Player* player")
+        self.assertLess(scripts.index("run::ForgetGivenItems(player->GetGUID())"),
+                        scripts.index("EnsureHunterStarterAmmo(player)", login))
+
     def test_a_level_gain_writes_no_mark_on_a_map_thread(self):
         scripts = code(ROOT / "forever" / "src" / "TbScripts.cpp")
         hook = scripts[scripts.index("void OnLevelChanged("):scripts.index("void OnFreeTalentPointsChanged(")]

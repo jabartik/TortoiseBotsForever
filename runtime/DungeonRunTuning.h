@@ -116,6 +116,7 @@ struct RunTuning
     bool standPullLeaveLaterRow = false;                 // TortoiseBots.Run.StandPullLeaveLaterRow (off: an own formation alive only on later rows still waits)
     bool refusedTeleportRetry = false;                   // TortoiseBots.Run.RefusedTeleportRetry (off: a refused skip teleport stays approved on retry)
     bool noPathStepBack = false;                         // TortoiseBots.Run.NoPathStepBack (off: a NOPATH move of the lead bot pauses at once)
+    bool retryRefusedMove = false;                       // TortoiseBots.Run.RetryRefusedMove (off: a refused walk of the lead bot pauses at once)
     bool restFightIdleMates = false;                     // TortoiseBots.Run.RestFightIdleMates (off: one fighting unit engages its plan row)
     bool restWalksToPoint = false;                       // TortoiseBots.Run.RestWalksToPoint (off: a rest row rests where the party stands)
     bool reviveStandRead = false;                        // TortoiseBots.Run.ReviveStandRead (off: the old order; on: read the stand before an approach hop)
@@ -125,6 +126,7 @@ struct RunTuning
     bool patrolGateEndPull = true;                       // TortoiseBots.Run.PatrolGateEndPull (off: a stand pull's patrol hold that ends pauses the row)
     bool repullSharedSpawns = true;                      // TortoiseBots.Run.RepullSharedSpawns (off: a zero-match pull row is skipped not-cleared)
     bool patrollerShotGate = false;                      // TortoiseBots.Run.PatrollerShotGate (off: a stand pull shoots a walking patroller in the lead's shot at once)
+    bool returnMindsGates = false;                       // TortoiseBots.Run.ReturnMindsGates (off: a wipe return ignores a shut gate between its point and the step)
     bool standPullShotLosAhead = false;                  // TortoiseBots.Run.StandPullShotLosAhead (off: shoot on the tick the walker is in shot and sight)
     bool stallShortStepOff = false;                      // TortoiseBots.Run.StallShortStepOff (off: a goal needs 3 yd of motion)
     bool ignoreUnattackable = false;                     // TortoiseBots.Run.IgnoreUnattackable (off: none of a run walk's unattackable-only combat is let go)
@@ -171,7 +173,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.ammoForeverCrafted == b.ammoForeverCrafted && a.stockPotions == b.stockPotions &&
         a.ammoFreeSlotReserve == b.ammoFreeSlotReserve && a.standPullWanderWaitMs == b.standPullWanderWaitMs &&
         a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry &&
-        a.noPathStepBack == b.noPathStepBack && a.restFightIdleMates == b.restFightIdleMates &&
+        a.noPathStepBack == b.noPathStepBack && a.retryRefusedMove == b.retryRefusedMove && a.restFightIdleMates == b.restFightIdleMates &&
         a.restWalksToPoint == b.restWalksToPoint && a.reviveStandRead == b.reviveStandRead &&
         a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
         a.patrolGateDirection == b.patrolGateDirection && a.patrolGateEndPull == b.patrolGateEndPull &&

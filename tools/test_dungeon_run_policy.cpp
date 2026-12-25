@@ -1684,6 +1684,225 @@ static void TestDirectSummonAfterADeathIsANewCase()
     CHECK(r.stepSummons.empty() && !r.directRefusedOn && r.directWaitFor.empty());
 }
 
+// #direct-gather: the member's read walking path to the landing point, of `yd` yards.
+static void DirectLandPath(MemberFact& m, float yd)
+{
+    m.landPathRead = true;
+    m.landPathReaches = true;
+    m.landPathAgeMs = 0;
+    m.landPathLenYd = yd;
+}
+
+// The orders of `ticks` ticks on a five-man plain direct step `plan` (its row 1) whose second member stands at `m`.
+static std::string DirectGatherLog(const DungeonPlan& plan, const MemberFact& m, bool raid, int ticks)
+{
+    Run r = Start(&plan, 1);
+    Facts f = Party(0);
+    f.leadX = plan.steps[0].x;
+    f.leadY = plan.steps[0].y;
+    f.leadZ = plan.steps[0].z;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.raid.on = raid;
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    f.members = {MemberAt("Tanky", f.leadX, f.leadY, f.leadZ, 0.0f), m};
+    f.maxMemberYd = m.yd;
+    std::string log;
+    for (int i = 0; i < ticks && r.state == State::Running; ++i)
+        log += Tick(r, f) + "|";
+    return log;
+}
+
+// #direct-gather: near the landing on its floor is not across without a short walking path to it: behind a pillar (the
+// way round is 14 yd) or a shut door (no complete path) the gather waits for him as before.
+static void TestDirectPlainAcrossNeedsAWalkingPath()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0, 1, 5), Step(PlanStepKind::MoveDirect, 14, 1, 5)};
+    MemberFact near = MemberAt("Nearby", 9.5f, 1.0f, 5.0f, 9.5f);
+    near.withLead = false;
+    CHECK(DirectGatherLog(plan, near, false, 5).find("direct") == std::string::npos); // shut door: no path read
+    DirectLandPath(near, 14.0f);
+    CHECK(DirectGatherLog(plan, near, false, 5).find("direct") == std::string::npos); // pillar: too long a way
+    DirectLandPath(near, 3.5f);
+    CHECK(DirectGatherLog(plan, near, false, 5).find("move 14.0 1.0 5.0 direct") != std::string::npos);
+    // With a join to the lead bot he is never across: past kGatherYd the party waits for him as before (within it he is
+    // with the lead and gets his order).
+    DungeonPlan longer;
+    longer.steps = {Step(PlanStepKind::Move, 0, 1, 5), Step(PlanStepKind::MoveDirect, 24, 1, 5)};
+    MemberFact far = MemberAt("Faraway", 22.0f, 1.0f, 5.0f, 22.0f);
+    DirectLandPath(far, 2.0f);
+    far.withLead = false;
+    CHECK(DirectGatherLog(longer, far, false, 5).find("move 24.0 1.0 5.0 direct") != std::string::npos);
+    far.withLead = true;
+    CHECK(DirectGatherLog(longer, far, false, 5).find("direct") == std::string::npos);
+}
+
+// #direct-gather: marked drops (the start more than 3 yd above the landing), exact hops and raids keep the old gather:
+// the same orders whether or not a member below reads as across.
+static void TestDirectPlainAcrossSkipsDropsAndRaids()
+{
+    DungeonPlan drop;
+    drop.steps = {Step(PlanStepKind::Move, 0, 1, 10), Step(PlanStepKind::MoveDirect, 14, 1, 5)};
+    DungeonPlan level;
+    level.steps = {Step(PlanStepKind::Move, 0, 1, 5), Step(PlanStepKind::MoveDirect, 14, 1, 5)};
+    DungeonPlan up;
+    up.steps = {Step(PlanStepKind::Move, 0, 1, 1), Step(PlanStepKind::MoveDirect, 14, 1, 5)};
+    DungeonPlan exact = level;
+    exact.steps[1].exactLaunch = true;
+    CHECK(DirectAcrossRow(&level, 1) && DirectAcrossRow(&up, 1));
+    CHECK(!DirectAcrossRow(&drop, 1) && !DirectAcrossRow(&exact, 1) && !DirectAcrossRow(&level, 0) &&
+        !DirectAcrossRow(&level, 2) && !DirectAcrossRow(nullptr, 0));
+
+    MemberFact across = MemberAt("Across", 13.0f, 1.0f, 5.0f, 13.0f);
+    across.withLead = false;
+    MemberFact read = across;
+    DirectLandPath(read, 1.0f);
+    std::string const dropLog = DirectGatherLog(drop, read, false, 8);
+    CHECK(dropLog == DirectGatherLog(drop, across, false, 8));
+    CHECK(dropLog.find("direct") == std::string::npos);
+    std::string const raidLog = DirectGatherLog(level, read, true, 8);
+    CHECK(raidLog == DirectGatherLog(level, across, true, 8));
+    CHECK(raidLog.find("direct") == std::string::npos);
+    CHECK(DirectGatherLog(level, read, false, 8).find("move 14.0 1.0 5.0 direct") != std::string::npos);
+}
+
+// #direct-gather: Shadowfang Keep step 250 (leg 7 seq 12): the lead bot stands below a 1.5 yd navmesh break and the hunter is
+// already on the far floor with a walking route to the landing. The plain five-man move_direct's gather is complete with him
+// across; on the base the summon refused/his combat held the ceiling and it paused at 30 s.
+static void TestDirectPlainAcrossGathersRealFault()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, -140.5f, 2183.0f, 110.4f),
+        Step(PlanStepKind::MoveDirect, -138.6f, 2182.4f, 111.6f)};
+    Run r = Start(&plan, 1);
+    Facts f = Party(0);
+    f.leadX = -140.5f;
+    f.leadY = 2183.0f;
+    f.leadZ = 110.4f;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    MemberFact hunter = MemberAt("Hunter", -135.2f, 2184.1f, 114.0f, 3.6f);
+    hunter.inCombat = true; // the base ceiling skipped the summon and paused here
+    hunter.withLead = false;
+    hunter.landPathRead = true;
+    hunter.landPathReaches = true;
+    hunter.landPathAgeMs = 0;
+    hunter.landPathLenYd = 4.0f;
+    f.members = {MemberAt("Tanky", -140.5f, 2183.0f, 110.4f, 0.0f), hunter};
+    f.maxMemberYd = 3.6f;
+    for (int i = 0; i < 31 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Done); // the base paused at the 30 s gather ceiling
+}
+
+// #direct-gather: a member on a wrong floor below the landing is not across the plain crossing.
+static void TestDirectPlainMemberBelowTheLandingIsNotAcross()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0, 1, 5), Step(PlanStepKind::MoveDirect, 14, 1, 5)};
+    Run r = Start(&plan, 1);
+    Facts f = Party(0);
+    f.leadX = 0;
+    f.leadY = 1;
+    f.leadZ = 5;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    MemberFact under = MemberAt("Under", 13.0f, 1.0f, 3.4f, 13.0f);
+    under.withLead = false;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), under};
+    f.maxMemberYd = 13.0f;
+    CHECK(Tick(r, f) == "move 0.0 1.0 5.0");
+    CHECK(r.phase == Phase::Gather && r.step == 1 && r.state == State::Running);
+    for (int i = 0; i < 4; ++i)
+    {
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+    }
+}
+
+// #direct-gather: a member already across counts while the lead bot is still far from the landing (> kGatherYd).
+static void TestDirectPlainAcrossCountsWhileTheLeadIsFarOff()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::MoveDirect, 24, 0, 0)};
+    Run r = Start(&plan, 1);
+    Facts f = Party(0);
+    f.leadX = 0;
+    f.leadY = 0;
+    f.leadZ = 0;
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    MemberFact across = MemberAt("Across", 23.0f, 0.0f, 0.0f, 23.0f);
+    across.withLead = false;
+    DirectLandPath(across, 1.0f);
+    f.members = {MemberAt("Tanky", 0, 0, 0, 0), across};
+    f.maxMemberYd = 23.0f;
+    CHECK(Tick(r, f) == "move 24.0 0.0 0.0 direct");
+    CHECK(r.phase == Phase::Walk && r.state == State::Running && r.step == 1);
+}
+
+// #direct-gather: the walk back's own plain move_direct gather counts a member already across its landing too.
+static void TestDirectPlainAcrossGathersOnTheWalkBack()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0, 1, 5), Step(PlanStepKind::MoveDirect, 14, 1, 5),
+        Step(PlanStepKind::Rest)};
+    Run r = Start(&plan, 2);
+    r.walkBack = true;
+    r.walkBackIdx = r.walkBackStart = 0;
+    Facts f = Party(0);
+    f.leadX = 0;
+    f.leadY = 1;
+    f.leadZ = 5;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    MemberFact across = MemberAt("Across", 13.0f, 1.0f, 5.0f, 13.0f);
+    across.withLead = false;
+    DirectLandPath(across, 1.0f);
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 1.0f, 1.0f, 5.0f, 1.0f), across};
+    f.maxMemberYd = 13.0f;
+    std::string order;
+    for (int i = 0; i < 12; ++i)
+    {
+        std::string const o = Tick(r, f);
+        if (!o.empty() && o != "rest")
+            order = o;
+        if (order.compare(0, 5, "move ") == 0)
+            break;
+    }
+    CHECK(order == "move 14.0 1.0 5.0 direct");
+    CHECK(r.walkBack && r.walkBackIdx == 1 && r.phase == Phase::Walk && r.state == State::Running);
+}
+
+// #direct-gather: everybody with the lead keeps exactly today's orders (the old gate passes first).
+static void TestDirectPlainGatheredAllWithLeadKeepsTodaysOrders()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0, 1, 5), Step(PlanStepKind::MoveDirect, 14, 1, 5),
+        Step(PlanStepKind::Move, 20, 1, 5)};
+    Run r = Start(&plan, 1);
+    Facts f = Party(0);
+    f.leadX = 0;
+    f.leadY = 1;
+    f.leadZ = 5;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+    f.maxMemberYd = 2.0f;
+    CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
+    f.leadX = 14;
+    f.leadY = 1;
+    f.leadZ = 5;
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Roguey", 14.5f, 1, 5, 0.5f)};
+    f.maxMemberYd = 0.5f;
+    CHECK(Tick(r, f).empty()); // the landing row ends as it always did
+    CHECK(Tick(r, f) == "move 20.0 1.0 5.0");
+}
+
 // `.bot run skip` while running goes on running.
 static void TestSkipWhileRunning()
 {
@@ -18901,7 +19120,7 @@ static Facts BotsDoorFacts(bool closed)
 static std::string GlueDoorTick(Run& r, const Facts& f, std::uint32_t dt = kTickMs)
 {
     if (r.state == State::Paused && r.doorPaused)
-        DoorOpenWhilePaused(r, f);
+        DoorHoldEndsOpen(r, f);
     return Tick(r, f, dt);
 }
 
@@ -127678,6 +127897,232 @@ static void TestRestWalkRefusedMoveRestsAndPathRule()
     CHECK(r.phase == Phase::Rest && r.state == State::Running);
 }
 
+// TortoiseBots.Run.RetryRefusedMove: live Blackfathom Deeps step 67. The fight of the step before ended with the lead bot at the
+// surface of a flooded pit (-515, 167, -56.6); the run ordered the row's point at the swim height and the host refused it as
+// unreachable (the surface is a navmesh island), so the run paused at once. All through Tick and the refusal (OrderRefused).
+static std::string const kSwimRefusal = "unreachable: The lead bot has no walkable path to that point.";
+
+struct RetryRefusedMoveKey
+{
+    RunTuning const saved = Tuning();
+    explicit RetryRefusedMoveKey(bool on)
+    {
+        RunTuning tuned = saved;
+        tuned.retryRefusedMove = on;
+        SetTuning(tuned);
+    }
+    ~RetryRefusedMoveKey() { SetTuning(saved); }
+};
+
+static DungeonPlan FloodedPit()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, -524.2f, 164.2f, -75.2f), Step(PlanStepKind::Rest)};
+    return plan;
+}
+
+static Facts AtTheSurface(float x = -515.0f)
+{
+    Facts f = Party(x);
+    f.leadY = 167.0f;
+    f.leadZ = -56.6f;
+    f.swim = true;
+    f.leadInWater = true;
+    return f;
+}
+
+// The first order goes out at the row's height; from the next tick the glue has read the swim height for the walk point.
+static Run RefusedInThePit(DungeonPlan const& plan, Facts& f, std::vector<std::string>& log)
+{
+    Run r = Start(&plan, 0);
+    log.push_back(Tick(r, f));
+    f.walkSwim = true;
+    f.walkSwimX = -524.2f;
+    f.walkSwimY = 164.2f;
+    f.walkSwimPointZ = -75.2f;
+    f.walkSwimZ = -57.2f;
+    log.push_back(Tick(r, f));
+    OrderRefused(r, log.back(), kSwimRefusal, &f);
+    return r;
+}
+
+// Ticks until the run sends an order or `ms` pass: the order, and how long it took.
+static std::string NextOrder(Run& r, Facts const& f, std::uint32_t& waited, std::uint32_t ms = 4000)
+{
+    std::string order;
+    for (waited = 0; order.empty() && waited < ms && r.state == State::Running; waited += kTickMs)
+        order = Tick(r, f);
+    return order;
+}
+
+static std::vector<std::string> RetryEvents(Run const& r)
+{
+    std::vector<std::string> out;
+    for (Run::EventNote const& e : r.runEvents)
+        if (e.name == "move-retry")
+            out.push_back(e.why);
+    return out;
+}
+
+static std::string const kRowOrder = "move -524.2 164.2 -75.2";
+static std::string const kSwimOrder = "move -524.2 164.2 -57.2";
+
+static void TestRetryRefusedMoveKeyOffPausesAtOnce()
+{
+    RetryRefusedMoveKey const key(false);
+    DungeonPlan const plan = FloodedPit();
+    Facts f = AtTheSurface();
+    std::vector<std::string> log;
+    Run r = RefusedInThePit(plan, f, log);
+    CHECK((log == std::vector<std::string>{kRowOrder, kSwimOrder}));
+    CHECK(r.state == State::Paused && r.note.find("cmd " + kSwimOrder + " refused: " + kSwimRefusal) == 0);
+    CHECK(RetryEvents(r).empty() && r.moveRetry.tries == 0);
+    std::uint32_t waited = 0;
+    CHECK(NextOrder(r, f, waited).empty());
+}
+
+static void TestRetryRefusedMoveGoesOnAtTheRowsHeight()
+{
+    RetryRefusedMoveKey const key(true);
+    DungeonPlan const plan = FloodedPit();
+    Facts f = AtTheSurface();
+    std::vector<std::string> log;
+    Run r = RefusedInThePit(plan, f, log);
+    CHECK(r.state == State::Running);
+    std::uint32_t waited = 0;
+    CHECK(NextOrder(r, f, waited) == kRowOrder);
+    CHECK(waited >= 2000 && waited <= 2000 + 2 * kTickMs);
+    CHECK(Tick(r, f).empty()); // taken: the walk goes on, nothing is sent again
+    CHECK(RetryEvents(r).size() == 1 && Has(RetryEvents(r)[0], "1 of 3") && Has(RetryEvents(r)[0], "taken"));
+    f.leadX = -524.2f;
+    f.leadY = 164.2f;
+    f.leadZ = -57.2f;
+    for (int i = 0; i < 4 && r.step == 0; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Running && r.step == 1);
+}
+
+static void TestRetryRefusedMoveThatStaysPausesWithTheSameText()
+{
+    RetryRefusedMoveKey const key(true);
+    DungeonPlan const plan = FloodedPit();
+    for (bool swimming : {true, false})
+    {
+        Facts f = AtTheSurface();
+        f.leadInWater = swimming;
+        std::vector<std::string> log;
+        Run r = RefusedInThePit(plan, f, log);
+        std::uint32_t waited = 0, total = 0;
+        std::vector<std::string> sent;
+        for (int i = 0; i < 3; ++i)
+        {
+            sent.push_back(NextOrder(r, f, waited));
+            total += waited;
+            CHECK(r.state == State::Running);
+            OrderRefused(r, sent.back(), kSwimRefusal, &f);
+        }
+        // Every retry at the row's own height, never a straight move.
+        CHECK((sent == std::vector<std::string>{kRowOrder, kRowOrder, kRowOrder}));
+        CHECK(total >= 6000 && total <= 6000 + 6 * kTickMs);
+        CHECK(r.state == State::Paused && r.note.find("cmd " + kSwimOrder + " refused: " + kSwimRefusal) == 0);
+        CHECK(r.unreachableMovePauses <= 1);
+        CHECK(RetryEvents(r).size() == 1 && Has(RetryEvents(r)[0], "3 of 3") && Has(RetryEvents(r)[0], "paused"));
+        // A resume has its retries again.
+        CHECK(Resume(r, ResumeKind::Player) && r.moveRetry.tries == 0);
+    }
+}
+
+static void TestRetryRefusedMoveOtherRefusalsAndRunsPauseAtOnce()
+{
+    RetryRefusedMoveKey const key(true);
+    DungeonPlan const plan = FloodedPit();
+    // Another reason, at the first refusal and at a retry's.
+    for (char const* answer : {"lead-unavailable: The lead bot is dead, on a taxi or teleporting.",
+             "off-mesh: The point is not on walkable ground.", "no-ground: The point has no ground within 3 yd below it.",
+             "failed: the bot's engine could not carry the order out (fail:wrong-map)"})
+    {
+        for (bool atRetry : {false, true})
+        {
+            Facts f = AtTheSurface();
+            std::vector<std::string> log;
+            Run r = RefusedInThePit(plan, f, log);
+            std::string order = log.back();
+            std::uint32_t waited = 0;
+            if (atRetry)
+                order = NextOrder(r, f, waited);
+            else
+            {
+                r = Start(&plan, 0);
+                order = Tick(r, f);
+            }
+            OrderRefused(r, order, answer, &f);
+            CHECK(r.state == State::Paused && r.note.find("cmd " + order + " refused: " + answer) == 0);
+            CHECK(RetryEvents(r).size() == (atRetry ? 1u : 0u));
+        }
+    }
+    // A raid, a player-led run, a member dead, a fight on, no facts.
+    for (int why = 0; why < 6; ++why)
+    {
+        Facts f = AtTheSurface();
+        Run r = Start(&plan, 0);
+        std::string const order = Tick(r, f);
+        r.playerLed = why == 1;
+        if (why == 0)
+        {
+            f.raid.on = true;
+            f.total = f.alive = 40;
+        }
+        if (why == 2)
+        {
+            f.dead = 1;
+            f.alive = 4;
+        }
+        f.anyInCombat = why == 3;
+        f.leadInCombat = why == 4;
+        OrderRefused(r, order, kSwimRefusal, why == 5 ? nullptr : &f);
+        CHECK(r.state == State::Paused && r.moveRetry.tries == 0 && !r.moveRetry.waiting);
+    }
+}
+
+static void TestRetryRefusedMoveFightAndPlayerPauseDuringTheWait()
+{
+    RetryRefusedMoveKey const key(true);
+    DungeonPlan const plan = FloodedPit();
+    { // a fight: the wait is dropped, the run does not pause, nothing of the retry goes out in the fight
+        Facts f = AtTheSurface();
+        std::vector<std::string> log;
+        Run r = RefusedInThePit(plan, f, log);
+        CHECK(Tick(r, f).empty());
+        f.anyInCombat = true;
+        f.leadInCombat = true;
+        for (int i = 0; i < 6; ++i)
+        {
+            std::string const order = Tick(r, f);
+            CHECK(order != kRowOrder);
+        }
+        CHECK(r.state == State::Running && !r.moveRetry.waiting && !r.moveRetry.sent);
+        CHECK(RetryEvents(r).size() == 1 && Has(RetryEvents(r)[0], "0 of 3") && Has(RetryEvents(r)[0], "dropped"));
+    }
+    { // a stop by a player during the wait: paused at once, no order later
+        Facts f = AtTheSurface();
+        std::vector<std::string> log;
+        Run r = RefusedInThePit(plan, f, log);
+        Pause(r, "paused by the player");
+        std::uint32_t waited = 0;
+        CHECK(NextOrder(r, f, waited).empty() && r.state == State::Paused && r.note == "paused by the player");
+        CHECK(RetryEvents(r).size() == 1 && Has(RetryEvents(r)[0], "the run paused"));
+    }
+}
+
+static void RetryRefusedMoveCases()
+{
+    TestRetryRefusedMoveKeyOffPausesAtOnce();
+    TestRetryRefusedMoveGoesOnAtTheRowsHeight();
+    TestRetryRefusedMoveThatStaysPausesWithTheSameText();
+    TestRetryRefusedMoveOtherRefusalsAndRunsPauseAtOnce();
+    TestRetryRefusedMoveFightAndPlayerPauseDuringTheWait();
+}
+
 int main()
 {
     TestNoPathStepBackPlaysOneStepAndReaches();
@@ -128213,6 +128658,13 @@ int main()
     TestResumeWithLeadDead();
     TestFarMoveWalksBackInHops();
     TestDirectStepGathersFirst();
+    TestDirectPlainAcrossGathersRealFault();
+    TestDirectPlainMemberBelowTheLandingIsNotAcross();
+    TestDirectPlainAcrossCountsWhileTheLeadIsFarOff();
+    TestDirectPlainAcrossGathersOnTheWalkBack();
+    TestDirectPlainGatheredAllWithLeadKeepsTodaysOrders();
+    TestDirectPlainAcrossNeedsAWalkingPath();
+    TestDirectPlainAcrossSkipsDropsAndRaids();
     TestDirectGateAsksTheGluesWithLeadTest();
     TestDirectGatherCeilingSummonsAgain();
     TestRefusedDirectStepSummonsAgainAndPausesLate();
@@ -130363,6 +130815,7 @@ int main()
     TestRestWalkSleepingPackNoPointStandPointAndKeyOff();
     TestRestWalkPointOver45YdRestsWhereItStands();
     TestRestWalkRefusedMoveRestsAndPathRule();
+    RetryRefusedMoveCases();
     std::cout << "test_dungeon_run_policy: ok\n";
     return 0;
 }
