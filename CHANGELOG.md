@@ -11,6 +11,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Removed the unused setting that promised to reserve assigned enemies for their raid tanks.
 - Removed the unused setting for how far enemies call for help in the run's pull estimate.
 - The respawn-nest setting now says it has no effect in this version.
+- In your party, healers walk to raise before buffing at a distance and explain blocked or stalled approaches.
 - Dungeon-run ammo refills report no room only when a needed stack has no available slot.
 - When the core refuses an ammo stack for an empty slot, the dungeon-run refill logs the inventory error.
 - Dungeon runs around shut doors can retry a walk stopped at its start. The lead bot comes back for a waiting member

@@ -3479,7 +3479,8 @@ void BotMgr::NoteBehind(Bot& bot, Player* me, Player* master)
     if (names.empty())
         return;
     _behindTold[master->GetGUID()] = nowMs;
-    ChatHandler(master->GetSession()).SendSysMessage(("TortoiseBots: " + BehindLine(names, farthest)).c_str());
+    std::string const line = BehindLine(names, farthest, master->IsAlive());
+    ChatHandler(master->GetSession()).SendSysMessage(("TortoiseBots: " + line).c_str());
 #endif
 }
 

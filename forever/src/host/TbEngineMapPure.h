@@ -113,12 +113,15 @@ inline void WatchBehind(BehindWatch& watch, bool follows, float yd, std::uint32_
         watch.stillMs += stepMs;
 }
 
-inline std::string BehindLine(std::vector<std::string> const& names, float yd)
+inline std::string BehindLine(std::vector<std::string> const& names, float yd, bool playerAlive)
 {
+    std::string const yards = std::to_string(static_cast<int>(yd));
+    if (!playerAlive)
+        return "Your bots are up to " + yards + " yd behind you.";
     std::string list;
     for (std::string const& name : names)
         list += (list.empty() ? "" : ", ") + name;
-    return list + (names.size() == 1 ? " is " : " are ") + std::to_string(static_cast<int>(yd)) + " yd behind (.bot summon brings them)";
+    return list + (names.size() == 1 ? " is " : " are ") + yards + " yd behind (.bot summon brings them)";
 }
 
 // Whether a party's record of a dungeon copy is written (TbPartyCopy.h): only for a party with a real player, only the copy the

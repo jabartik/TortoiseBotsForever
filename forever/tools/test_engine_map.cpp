@@ -352,7 +352,10 @@ int main()
         Check(!watch(w, true, 150.0f, 100), "150 yd is not behind");
         Check(!watch(w, false, 300.0f, 100), "told to stay, dead or run-led: never");
         using TortoiseBots::BehindLine;
-        Check(BehindLine({"Ab", "Cd"}, 312.6f) == "Ab, Cd are 312 yd behind (.bot summon brings them)", "the line");
+        Check(BehindLine({"Ab", "Cd"}, 312.6f, true) == "Ab, Cd are 312 yd behind (.bot summon brings them)",
+            "a living player gets summon advice");
+        Check(BehindLine({"Ab", "Cd"}, 312.6f, false) == "Your bots are up to 312 yd behind you.",
+            "a dead player gets a distance without summon advice");
         using TortoiseBots::FarMembersLine;
         Check(FarMembersLine({}).empty(), "nobody far: no line");
         Check(FarMembersLine({"Ab", "Cd"}) == "waiting for Ab, Cd (over 150 yd away)", "one line names them");

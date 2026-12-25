@@ -107,7 +107,16 @@ namespace ai
     bool PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal);
     // R1: one checked leg of the walk to a dead party member's stopping point (no step that wakes an idle pack).
     // `pending`: stands around the body are still being tried, a few a call. `deferred`: the tick had no search left.
-    struct RaiseWalkLeg { bool blocked = false; bool unreachable = false; bool hasLeg = false; float x = 0.0f, y = 0.0f, z = 0.0f; bool pending = false; bool deferred = false; };
+    struct RaiseWalkLeg
+    {
+        bool blocked = false;
+        bool unreachable = false;
+        bool hasLeg = false;
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        bool pending = false;
+        bool deferred = false;
+        float wayYd = 0.0f;
+    };
     // `packs`: the creatures that blocked this way before, read again wherever they stand; on a blocked way, all that block it.
     RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs = nullptr,
         std::size_t keepSearches = 0);
@@ -1569,7 +1578,7 @@ namespace ai
                         // the totem's and the soulstone's. A player's own order of this walk is carried out.
                         if (walks && !playerOrder && !qualifier.empty() &&
                             IsBuffReachTarget(Qualified::getMultiQualifierStr(qualifier, 1, "::")) &&
-                            BuffWalkRefused(ai, bot, target))
+                            (ai->PartyRaiseOwnsWalk() || BuffWalkRefused(ai, bot, target)))
                             return false;
                         return walks;
                     }
@@ -2153,35 +2162,36 @@ namespace ai
             Unit* const target = GetTarget();
             if (target && RaiseTargetInScope(target) && !bot->IsInCombat())
             {
+                raiseLeg_.hasLeg = false;
                 if (ai->PartyRaiseBlocked(target))
                 {
+                    raiseStall_.Reset();
                     ai->PartyRaiseClearUnreachable(target);
                     return false;
                 }
-                if (ai->PartyRaiseManaShort(target))
-                {
-                    ai->PartyRaiseClearUnreachable(target);
-                    ai->PartyRaiseSayManaOnce(target);
-                    return false;
-                }
-                ai->PartyRaiseManaHoldReset();
                 if (ai->PartyRaiseWalkPaused(target))
-                    return false; // he goes with the player who called him, not back to the body
-                float const rangeYd = std::max(RangedApproachStopDistance(range) - sPlayerbotAIConfig.contactDistance, 0.0f);
+                {
+                    raiseStall_.Reset();
+                    return false;
+                }
+                float const rangeYd = std::max(
+                    RangedApproachStopDistance(range) - sPlayerbotAIConfig.contactDistance, 0.0f);
                 // A body near by but out of sight (behind a wall) needs a walk too, up to the body: its way is checked the same.
                 bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
                 float const stopYd = seen ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
+                RaiseWalkLeg leg;
                 if (!seen || bot->GetDistance(target) > stopYd)
                 {
                     // A leg for this body a moment ago: a refusal now stops a walk already begun.
                     bool const walking = raiseLegTarget_ == target->GetGUID() &&
                         static_cast<uint32>(WorldTimer::getMSTime() - raiseLegMs_) < 5000;
                     std::vector<ObjectGuid> packs;
-                    RaiseWalkLeg const leg = RaiseWalkLegFor(ai, bot, target, stopYd, &packs);
+                    leg = RaiseWalkLegFor(ai, bot, target, stopYd, &packs);
                     if (leg.pending)
                         return false; // no way known yet: no walk until a stand is found or all are tried
                     if (leg.blocked)
                     {
+                        raiseStall_.Reset();
                         ai->PartyRaiseClearUnreachable(target);
                         ai->PartyRaiseNoteBlocked(target, rangeYd, packs, walking);
                         ai->PartyRaiseSayEnemiesOnce(target);
@@ -2191,6 +2201,7 @@ namespace ai
                     }
                     if (leg.unreachable)
                     {
+                        raiseStall_.Reset();
                         // Held like a blocked way, or she sets out for him again as soon as a read finds a first step.
                         ai->PartyRaiseNoteBlocked(target, rangeYd, packs, walking);
                         ai->PartyRaiseNoteUnreachable(target);
@@ -2199,14 +2210,29 @@ namespace ai
                             ai->StopMoving();
                         return false;
                     }
-                    ai->PartyRaiseClearUnreachable(target);
+                }
+                ai->PartyRaiseClearUnreachable(target);
+                if (ai->PartyRaiseManaShort(target))
+                {
+                    raiseStall_.Reset();
+                    ai->PartyRaiseSayManaOnce(target);
+                    return false;
+                }
+                ai->PartyRaiseManaHoldReset();
+                if (leg.hasLeg)
+                {
+                    uint32 const now = WorldTimer::getMSTime();
+                    if (raiseStall_.Watch(ai->PartyRaiseDeathKey(target), leg.wayYd, now))
+                        ai->PartyRaiseSayNoWayOnce(target, true);
                     raiseLeg_ = leg;
                     raiseLegTarget_ = target->GetGUID();
-                    raiseLegMs_ = WorldTimer::getMSTime();
+                    raiseLegMs_ = now;
                 }
                 else
-                    ai->PartyRaiseClearUnreachable(target);
+                    raiseStall_.Reset();
             }
+            else
+                raiseStall_.Reset();
             return ReachTargetAction::isUseful();
         }
 
@@ -2233,6 +2259,7 @@ namespace ai
             return ai->InPlayerLedDungeon() || ai->InPlayerLedOutdoors();
         }
         RaiseWalkLeg raiseLeg_;
+        TortoiseBots::partyraise::RaiseStallWatch raiseStall_;
         ObjectGuid raiseLegTarget_;
         uint32 raiseLegMs_ = 0;
     };
