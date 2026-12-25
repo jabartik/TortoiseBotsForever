@@ -27,6 +27,40 @@ namespace RunTrace
 
 constexpr size_t kMaxTraces = 4;
 
+inline constexpr bool kIsForeverCore =
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    true;
+#else
+    false;
+#endif
+
+// Stop command shown in player-facing messages (ForeverCore registers `.tb trace`, Turtle `.bot trace`).
+inline char const* TraceStopCommand(bool foreverCore = kIsForeverCore)
+{
+    return foreverCore ? ".tb trace stop" : ".bot trace stop";
+}
+
+inline std::string JoinRunIds(std::vector<std::string> const& ids)
+{
+    std::string out;
+    for (std::string const& id : ids)
+    {
+        if (!out.empty())
+            out += ", ";
+        out += id;
+    }
+    return out;
+}
+
+// First Idle slot, or MultiTraceRegistry::kNoSlot when every slot is Running or Finishing.
+inline size_t PickFreeSlot(std::array<RunPhase, kMaxTraces> const& phases)
+{
+    for (size_t i = 0; i < phases.size(); ++i)
+        if (phases[i] == RunPhase::Idle)
+            return i;
+    return static_cast<size_t>(-1);
+}
+
 // Who is asking about a trace: the caller's guid and whether it is a GameMaster.
 struct TraceViewer
 {
@@ -424,6 +458,87 @@ private:
     std::array<Slot, kMaxTraces> slots_{};
     std::shared_ptr<RouteMap const> routes_ = std::make_shared<RouteMap const>();
 };
+
+// Guids from `attached` that `slot` may detach now (bots no other running
+// trace holds).
+inline std::vector<uint64_t> GuidsToDetach(MultiTraceRegistry const& registry, size_t slot,
+    std::unordered_set<uint64_t> const& attached)
+{
+    std::vector<uint64_t> out;
+    out.reserve(attached.size());
+    for (uint64_t guid : attached)
+        if (registry.MayDetach(slot, guid))
+            out.push_back(guid);
+    return out;
+}
+
+inline std::string FormatSessionBusyReply(char const* refusal, std::string const& visibleName,
+    bool foreverCore = kIsForeverCore)
+{
+    if (refusal && std::string_view(refusal) == "finishing")
+        return "The previous trace (" + visibleName + ") is still being written; try again in a moment.";
+    return "A trace is already running (" + visibleName + "). Stop it first: " + TraceStopCommand(foreverCore);
+}
+
+inline std::string FormatStartSlotsFullReply(std::vector<std::string> const& visibleIds, size_t runningCount,
+    bool foreverCore = kIsForeverCore)
+{
+    if (runningCount == kMaxTraces)
+        return "Four traces are already active (" + JoinRunIds(visibleIds) + "); stop one first: " +
+            TraceStopCommand(foreverCore);
+    return "Four traces are already active (one is still being written); try again in a moment.";
+}
+
+inline std::string FormatStartCheckRefusal(StartCheck const& check, bool foreverCore = kIsForeverCore)
+{
+    if (check.status == StartStatus::Full)
+        return std::string("Four traces are already active; stop one first: ") + TraceStopCommand(foreverCore);
+    if (check.status == StartStatus::BotBusy)
+        return "Cannot start the trace: a bot in its scope is already being recorded by " +
+            check.busyLabel + ".";
+    return std::string();
+}
+
+inline std::string FormatStopChoiceRefusal(StopChoice const& pick, std::string const& askedRunId,
+    bool foreverCore = kIsForeverCore)
+{
+    switch (pick.kind)
+    {
+        case StopKind::Forbidden:
+            return "Only a GameMaster or the player who started the trace can stop it.";
+        case StopKind::NotFound:
+            return "No running trace is " + askedRunId + "; running: " + JoinRunIds(pick.runIds) +
+                "; nothing was stopped.";
+        case StopKind::Ambiguous:
+            return "More than one trace is running (" + JoinRunIds(pick.runIds) +
+                "); name one: " + TraceStopCommand(foreverCore) + " <run_id>";
+        default:
+            return "No trace is running.";
+    }
+}
+
+inline std::string FormatSessionStatus(RunPhase phase, bool active, bool detail, std::string const& runId,
+    std::string const& scope, std::string const& scopeName, std::string const& lastRunId,
+    std::string const& lastFailure, uint32_t elapsedMs, Counters const& counters,
+    uint64_t writtenBytes, uint64_t writerDropped)
+{
+    if (phase == RunPhase::Finishing)
+        return detail ? "Trace " + runId + " is ending (writing its end record and summary)."
+                      : "A trace is ending.";
+    if (!active)
+    {
+        if (!lastFailure.empty())
+            return detail ? "No trace is running. The last one (" + lastRunId + ") failed: " + lastFailure
+                          : "No trace is running. The last one failed.";
+        return "No trace is running.";
+    }
+    if (!detail)
+        return "A trace is running.";
+    return "Trace " + runId + " running (" + scope + " " + scopeName + "): " +
+        std::to_string(elapsedMs / 1000) + " s, " + std::to_string(counters.frames) + " frames, " +
+        std::to_string(counters.actions) + " actions, " + std::to_string(counters.events) + " events, " +
+        std::to_string(writtenBytes / 1024) + " KiB written, " + std::to_string(writerDropped) + " dropped.";
+}
 
 } // namespace RunTrace
 } // namespace TortoiseBots

@@ -9,9 +9,12 @@
 
 #include "../runtime/RunTraceMulti.h"
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 using namespace TortoiseBots::RunTrace;
@@ -402,6 +405,170 @@ static void TestBotMoveBetweenTraces()
     CHECK(reg.MayDetach(1, 12));
 }
 
+// Listener attach/detach: attaching to a bot already carrying the listener
+// keeps one copy; when one slot ends, it detaches only bots no other running
+// trace holds (including a same-tick handover before detach runs).
+static void TestListenerAttachAndDetach()
+{
+    MultiTraceRegistry reg;
+    std::unordered_map<uint64_t, int> listeners;
+    std::array<std::unordered_set<uint64_t>, kMaxTraces> attached;
+    auto attach = [&](size_t slot, std::vector<uint64_t> const& guids)
+    {
+        for (uint64_t guid : guids)
+        {
+            if (listeners[guid] == 0)
+                listeners[guid] = 1;
+            attached[slot].insert(guid);
+        }
+    };
+    auto detachSlot = [&](size_t slot)
+    {
+        for (uint64_t guid : GuidsToDetach(reg, slot, attached[slot]))
+            listeners.erase(guid);
+        attached[slot].clear();
+    };
+
+    reg.Begin(0, Slot("r1", {11, 12}, 1));
+    attach(0, {11, 12});
+    CHECK_EQ(listeners[11], 1);
+    CHECK_EQ(listeners[12], 1);
+
+    // Slot 0 drops bot 12 and slot 1 picks it up: listener count stays 1.
+    reg.AssignScope(0, {11});
+    reg.Begin(1, Slot("r2", {12, 21}, 2));
+    attach(1, {12, 21});
+    CHECK_EQ(listeners[12], 1);
+    CHECK_EQ(listeners[21], 1);
+
+    // Slot 0 ends: bot 11 is detached, bot 12 stays attached for slot 1.
+    reg.End(0);
+    detachSlot(0);
+    CHECK(listeners.count(11) == 0);
+    CHECK_EQ(listeners[12], 1);
+    CHECK_EQ(listeners[21], 1);
+
+    // Same-tick handover: slot 1 ends and slot 2 starts on bot 21 before
+    // slot 1's deferred detach runs; bot 12 is detached, bot 21 stays.
+    reg.End(1);
+    reg.Begin(2, Slot("r3", {21}, 3));
+    attach(2, {21});
+    detachSlot(1);
+    CHECK(listeners.count(12) == 0);
+    CHECK_EQ(listeners[21], 1);
+
+    reg.End(2);
+    detachSlot(2);
+    CHECK(listeners.empty());
+}
+
+// A slot that is still Finishing cannot be reused yet, so a new start picks
+// the second slot while the first one ends, and can reuse the bots that the
+// ended registry entry already released.
+static void TestStartSecondSlotWhileFirstEnds()
+{
+    MultiTraceRegistry reg;
+    std::array<RunLifecycle, kMaxTraces> lifecycles;
+    auto phases = [&]()
+    {
+        std::array<RunPhase, kMaxTraces> out{};
+        for (size_t i = 0; i < kMaxTraces; ++i)
+            out[i] = lifecycles[i].Phase();
+        return out;
+    };
+
+    size_t s0 = PickFreeSlot(phases());
+    CHECK_EQ(s0, 0u);
+    CHECK(lifecycles[s0].Start());
+    reg.Begin(s0, Slot("r1", {11, 12}, 1));
+
+    // Stop moves slot 0 into Finishing and clears its bots from the registry.
+    CHECK(lifecycles[s0].BeginFinish());
+    reg.End(s0);
+    CHECK(lifecycles[s0].Phase() == RunPhase::Finishing);
+
+    // New start skips Finishing slot 0 and takes slot 1, even for bot 11.
+    CHECK(reg.CheckStart({11}, Viewer(2)).status == StartStatus::Ok);
+    size_t s1 = PickFreeSlot(phases());
+    CHECK_EQ(s1, 1u);
+    CHECK(lifecycles[s1].Start());
+    reg.Begin(s1, Slot("r2", {11}, 2));
+    CHECK(lifecycles[0].Phase() == RunPhase::Finishing);
+    CHECK(lifecycles[1].Phase() == RunPhase::Running);
+
+    // Fill slots 2 and 3 while slot 0 is still Finishing: no free slot left.
+    CHECK(lifecycles[2].Start());
+    reg.Begin(2, Slot("r3", {21}, 3));
+    CHECK(lifecycles[3].Start());
+    reg.Begin(3, Slot("r4", {31}, 4));
+    CHECK(PickFreeSlot(phases()) == MultiTraceRegistry::kNoSlot);
+    CHECK_EQ(reg.RunningCount(), 3u);
+    CHECK_EQ(FormatStartSlotsFullReply(reg.RunningIdsFor(Viewer(0, true)), reg.RunningCount(), true),
+        std::string("Four traces are already active (one is still being written); try again in a moment."));
+
+    // Once slot 0 finishes writing, it is Idle and available again.
+    CHECK(lifecycles[0].Finished());
+    CHECK_EQ(PickFreeSlot(phases()), 0u);
+}
+
+// Reply texts name the command of the target core (`.tb trace` on ForeverCore,
+// `.bot trace` on Turtle) and reflect the registry and session outcomes.
+static void TestReplyTexts()
+{
+    CHECK_EQ(std::string(TraceStopCommand(true)), std::string(".tb trace stop"));
+    CHECK_EQ(std::string(TraceStopCommand(false)), std::string(".bot trace stop"));
+
+    CHECK_EQ(FormatSessionBusyReply("finishing", "r1", true),
+        std::string("The previous trace (r1) is still being written; try again in a moment."));
+    CHECK_EQ(FormatSessionBusyReply("running", "r1", true),
+        std::string("A trace is already running (r1). Stop it first: .tb trace stop"));
+    CHECK_EQ(FormatSessionBusyReply("running", "another trace", false),
+        std::string("A trace is already running (another trace). Stop it first: .bot trace stop"));
+
+    CHECK_EQ(FormatStartSlotsFullReply({"r1", "r2", "r3", "r4"}, kMaxTraces, true),
+        std::string("Four traces are already active (r1, r2, r3, r4); stop one first: .tb trace stop"));
+    CHECK_EQ(FormatStartSlotsFullReply({"r1", "r2", "r3", "r4"}, kMaxTraces, false),
+        std::string("Four traces are already active (r1, r2, r3, r4); stop one first: .bot trace stop"));
+
+    CHECK_EQ(FormatStartCheckRefusal(StartCheck{ StartStatus::Full, "" }, true),
+        std::string("Four traces are already active; stop one first: .tb trace stop"));
+    CHECK_EQ(FormatStartCheckRefusal(StartCheck{ StartStatus::Full, "" }, false),
+        std::string("Four traces are already active; stop one first: .bot trace stop"));
+    CHECK_EQ(FormatStartCheckRefusal(StartCheck{ StartStatus::BotBusy, "trace r1" }, true),
+        std::string("Cannot start the trace: a bot in its scope is already being recorded by trace r1."));
+
+    CHECK_EQ(FormatStopChoiceRefusal(StopChoice{ StopKind::None, MultiTraceRegistry::kNoSlot, {} }, "", true),
+        std::string("No trace is running."));
+    CHECK_EQ(FormatStopChoiceRefusal(StopChoice{ StopKind::Forbidden, MultiTraceRegistry::kNoSlot, {} }, "r1", true),
+        std::string("Only a GameMaster or the player who started the trace can stop it."));
+    CHECK_EQ(FormatStopChoiceRefusal(StopChoice{ StopKind::NotFound, MultiTraceRegistry::kNoSlot, {"r1", "another trace"} },
+        "missing", true),
+        std::string("No running trace is missing; running: r1, another trace; nothing was stopped."));
+    CHECK_EQ(FormatStopChoiceRefusal(StopChoice{ StopKind::Ambiguous, MultiTraceRegistry::kNoSlot, {"r1", "r2"} }, "", true),
+        std::string("More than one trace is running (r1, r2); name one: .tb trace stop <run_id>"));
+    CHECK_EQ(FormatStopChoiceRefusal(StopChoice{ StopKind::Ambiguous, MultiTraceRegistry::kNoSlot, {"r1", "r2"} }, "", false),
+        std::string("More than one trace is running (r1, r2); name one: .bot trace stop <run_id>"));
+
+    Counters counters;
+    counters.frames = 12;
+    counters.actions = 34;
+    counters.events = 5;
+    CHECK_EQ(FormatSessionStatus(RunPhase::Finishing, false, true, "r1", "party", "Lead", "", "", 0, counters, 0, 0),
+        std::string("Trace r1 is ending (writing its end record and summary)."));
+    CHECK_EQ(FormatSessionStatus(RunPhase::Finishing, false, false, "r1", "party", "Lead", "", "", 0, counters, 0, 0),
+        std::string("A trace is ending."));
+    CHECK_EQ(FormatSessionStatus(RunPhase::Idle, false, true, "", "", "", "r1", "disk full", 0, counters, 0, 0),
+        std::string("No trace is running. The last one (r1) failed: disk full"));
+    CHECK_EQ(FormatSessionStatus(RunPhase::Idle, false, false, "", "", "", "r1", "disk full", 0, counters, 0, 0),
+        std::string("No trace is running. The last one failed."));
+    CHECK_EQ(FormatSessionStatus(RunPhase::Idle, false, true, "", "", "", "", "", 0, counters, 0, 0),
+        std::string("No trace is running."));
+    CHECK_EQ(FormatSessionStatus(RunPhase::Running, true, false, "r1", "party", "Lead", "", "", 5000, counters, 2048, 1),
+        std::string("A trace is running."));
+    CHECK_EQ(FormatSessionStatus(RunPhase::Running, true, true, "r1", "party", "Lead", "", "", 5000, counters, 2048, 1),
+        std::string("Trace r1 running (party Lead): 5 s, 12 frames, 34 actions, 5 events, 2 KiB written, 1 dropped."));
+}
+
 int main()
 {
     TestTwoTracesRecordOwnBots();
@@ -415,6 +582,9 @@ int main()
     TestFifthIsRefused();
     TestStatusDetailPerTrace();
     TestBotMoveBetweenTraces();
+    TestListenerAttachAndDetach();
+    TestStartSecondSlotWhileFirstEnds();
+    TestReplyTexts();
     std::printf("test_run_trace_multi: %d checks passed\n", checks);
     return 0;
 }

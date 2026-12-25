@@ -94,6 +94,10 @@ private:
     std::string Status(bool detail) const;
     RunTrace::RunPhase Phase() const { return lifecycle_.Phase(); }
     bool Active() const { return active_.load(std::memory_order_relaxed); }
+    bool NeedsUpdate() const
+    {
+        return Active() || lifecycle_.Phase() == RunTrace::RunPhase::Finishing || detachPending_;
+    }
 
     // World thread, every world tick.
     void Update(uint32_t diff);
@@ -132,7 +136,7 @@ private:
     void Sample();
     void RefreshContext();
     void CheckBossKills(std::vector<Player*> const& bots);
-    void ResolveBots(std::vector<Player*>& bots);
+    void ResolveBots(std::vector<Player*>& bots) const;
     void Emit(std::string line);
     void EmitEvent(RunTrace::Event const& e);
     void EmitAction(RunTrace::ActionRecord const& rec);
@@ -141,7 +145,6 @@ private:
     void CompleteFinish();
     // Detaches only the listeners of bots no other running trace holds now.
     void DetachAllListeners();
-    std::string DirPath() const;
 
     RunTraceService* owner_ = nullptr;
     size_t slot_ = 0;
@@ -237,6 +240,7 @@ private:
     std::array<RunTraceSession, RunTrace::kMaxTraces> sessions_;
     RunTrace::MultiTraceRegistry registry_;
     std::atomic<uint32_t> activeCount_{0};
+    std::atomic<bool> needsUpdate_{false};
     WorldThreadMark worldMark_;  // hooks off the world thread never touch session state
 };
 
