@@ -6,6 +6,7 @@ import csv
 import sys
 
 import plan_scout as S
+from plan_clearance import MAP_OPTIONS
 
 REST_MIN_YD = 5.0   # DungeonRunPolicy.h kRestWalkMinYd
 REST_MAX_YD = 45.0  # DungeonRunPolicy.h kRestWalkMaxYd
@@ -86,13 +87,14 @@ def hostile_columns(place, nearest, kill_step):
     return {f'{place}_{field}': value for field, value in zip(LOCATION_FIELDS, values)}
 
 
-def rest_rows(plan, steps, units, spawns, formations, faction=S.DEFAULTS['faction']):
+def rest_rows(plan, steps, units, spawns, formations, faction=S.DEFAULTS['faction'], *, ignore_entries=()):
     by_entry = collections.defaultdict(list)
     for spawn in spawns:
         by_entry[int(spawn['entry'])].append(spawn)
     matched, _ = S.match_plan_units(units, by_entry)
-    dead_before, kill_step, _, _, order = S.simulate_plan(steps, spawns, formations, matched, ASSIST_YD, faction)
-    hostiles = [(int(s['guid']), int(s['entry']), S._spawn_xyz(s)) for s in spawns if S.is_hostile(s, ())]
+    dead_before, kill_step, _, _, order = S.simulate_plan(
+        steps, spawns, formations, matched, ASSIST_YD, faction, ignore_entries=ignore_entries)
+    hostiles = [(int(s['guid']), int(s['entry']), S._spawn_xyz(s)) for s in spawns if S.is_hostile(s, ignore_entries)]
     route = [key for key in order if S.row_allowed(steps[key], faction)]
     previous = None
     for key, next_key in zip(route, route[1:] + [None]):
@@ -127,7 +129,12 @@ def main(argv=None):
     parser.add_argument('--plan', help='check one shipped plan by name')
     parser.add_argument('--faction', choices=('horde', 'alliance'), default=S.DEFAULTS['faction'],
                         help='apply faction-specific route rows (default: %(default)s)')
+    parser.add_argument('--ignore-entries', default='', help='comma-separated entries to ignore in addition to map defaults')
     args = parser.parse_args(argv)
+    try:
+        extra_ignores = {int(entry) for entry in args.ignore_entries.split(',') if entry.strip()}
+    except ValueError:
+        parser.error('--ignore-entries expects comma-separated integers')
     from test_plan_rows_forever import shipped
 
     plans = [args.plan] if args.plan else sorted(shipped())
@@ -138,7 +145,8 @@ def main(argv=None):
         plan, map_id, steps, units = S.load_plan_migrations(name)
         spawns = S.read_spawns_tsv(S.DATA, map_id)
         formations = S.read_formations_tsv(S.DATA, map_id)
-        rows = list(rest_rows(plan, steps, units, spawns, formations, args.faction))
+        ignore_entries = extra_ignores.union(MAP_OPTIONS.get(map_id, {}).get('neutral', ()))
+        rows = list(rest_rows(plan, steps, units, spawns, formations, args.faction, ignore_entries=ignore_entries))
         for row in rows:
             writer.writerow({key: f'{value:.1f}' if isinstance(value, float) else value for key, value in row.items()})
         print(summary(plan, rows), file=sys.stderr)
