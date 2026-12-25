@@ -90,6 +90,12 @@ class PartyRaiseWiring(unittest.TestCase):
         note = body(text("forever/src/TbBotMgr.cpp"), "void BotMgr::NoteMovementOrder", "// A new engine starts")
         self.assertIn("ForgetPartyRaiseBlocks()", note)
 
+    def test_each_tick_of_the_bot_has_its_own_few_path_searches(self):
+        src = text("ai/playerbot/PlayerbotAI.cpp")
+        tick = body(src, "void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)", "A creature that charms the bot")
+        self.assertIn("partyWays_.NewTick();", tick)
+        self.assertIn("TortoiseBots::partyraise::kSearchesKeptForWalk", src)
+
     def test_raise_path_clears_the_mana_hold_when_mana_is_enough(self):
         hdr = text("ai/playerbot/PlayerbotAI.h")
         self.assertIn("bool PartyRaiseManaShort(Unit* target) const;", hdr)

@@ -281,12 +281,16 @@ namespace partyraise
             return false;
         }
 
-        // The read just made has more stands to try: read again soon, not after kBlockedMs.
-        void ReadAgainSoon(RaiseTargetKey const& key, std::uint32_t nowMs)
+        // The read just made is not done: read again after inMs, not after kBlockedMs. 0: the tick had no search left
+        // for it, so the next one goes on, past a broken-off walk's hold that had already ended.
+        void ReadAgainSoon(RaiseTargetKey const& key, std::uint32_t nowMs, std::uint32_t inMs = kPendingReadMs)
         {
             auto const itr = blocks_.find(key.first);
-            if (itr != blocks_.end())
-                itr->second.judgedMs = nowMs - (kBlockedMs - kPendingReadMs);
+            if (itr == blocks_.end())
+                return;
+            itr->second.judgedMs = nowMs - (kBlockedMs - inMs);
+            if (!inMs)
+                itr->second.stoppedWalk = false;
         }
 
         void Clear()

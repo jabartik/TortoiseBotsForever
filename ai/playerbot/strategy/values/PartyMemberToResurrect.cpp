@@ -71,6 +71,7 @@ Unit* PartyMemberToResurrect::Calculate()
         std::vector<TortoiseBots::partyraise::RaiseCandidate> candidates;
         std::map<uint64, Player*> byKey;
         bool livingMemberFighting = false;
+        std::vector<std::pair<float, Player*>> dead;
         for (Player* member : LiveGroupMembers(bot->GetGroup()))
         {
             if (!member || member == bot || !member->IsInWorld() ||
@@ -87,11 +88,19 @@ Unit* PartyMemberToResurrect::Calculate()
                 member->IsResurrectRequested() || sServerFacade.getDeathState(member) != CORPSE ||
                 !member->IsVisible() || IsTargetOfSpellCast(member, predicate))
                 continue;
+            dead.emplace_back(bot->GetDistance(member), member);
+        }
+        // Nearest first: a tick has a few path searches for the refused bodies, the rest are read in the next ones.
+        std::stable_sort(dead.begin(), dead.end(), [](std::pair<float, Player*> const& a, std::pair<float, Player*> const& b)
+            { return a.first < b.first; });
+        for (std::pair<float, Player*> const& body : dead)
+        {
+            Player* const member = body.second;
             uint64 const key = uint64(member->GetGUID().GetCounter());
             TortoiseBots::partyraise::RaiseCandidate c;
             c.bodyKey = key;
             c.isPlayer = member == master;
-            c.distanceYd = bot->GetDistance(member);
+            c.distanceYd = body.first;
             c.deadUnreleased = true;
             c.skipped = ai->PartyRaiseBlocked(member);
             c.sameInstanceCopy = true;
