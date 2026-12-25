@@ -1,0 +1,71 @@
+"""Wiring pins: a melee reach's sleep ends on arrival, and a tank drops its cached attacker lists for a new enemy on a
+real player.
+
+The rules are pure (ai/playerbot/policy/combat/ReachArrivalPolicy.h and TankPlayerPullPolicy.h) and
+tools/test_reach_arrival_policy.cpp / tools/test_tank_player_pull_policy.cpp exercise them standalone. These pins prove the
+live code reaches them.
+
+Run: python3 -m unittest forever/tools/test_tank_fast_wiring.py
+"""
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+ENGINE = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
+BASE = (ROOT / "ai/playerbot/PlayerbotAIBase.cpp").read_text()
+ACTION = (ROOT / "ai/playerbot/strategy/Action.h").read_text()
+REACH = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
+TRIGGER = (ROOT / "ai/playerbot/strategy/triggers/BotStateTriggers.cpp").read_text()
+
+NOTICE = TRIGGER[TRIGGER.find("void CombatStartTrigger::NoticePlayerPull()"):]
+NOTICE = NOTICE[:NOTICE.find("\nnamespace\n")]
+
+
+class ReachArrivalWiring(unittest.TestCase):
+    def test_a_later_sleep_is_told_apart(self):
+        self.assertIn("aiInternalUpdateDelay = delay;\n    ++sleepSerial;", BASE)
+        self.assertIn("aiInternalUpdateDelay += delay;\n    ++sleepSerial;", BASE)
+
+    def test_the_reach_books_its_sleep(self):
+        self.assertIn("virtual ObjectGuid ArrivalTarget() const { return ObjectGuid(); }", ACTION)
+        self.assertIn("SetAIInternalUpdateDelay(action->GetDuration());\n            arrivalTarget_ = action->ArrivalTarget();\n"
+                      "            arrivalSleepSerial_ = sleepSerial;", ENGINE)
+        melee = REACH[REACH.find("class ReachMeleeAction"):REACH.find("class ReachSpellAction")]
+        self.assertIn("ObjectGuid ArrivalTarget() const override { return arrivalTarget; }", melee)
+        # Cleared before the leash's edge walk, so only the base class's walk-up is booked.
+        self.assertLess(melee.index("arrivalTarget.Clear();"), melee.index("StandPullLeashVerdict("))
+        self.assertIn("if (moved && !isFriend)\n                        arrivalTarget = target->GetGUID();", REACH)
+
+    def test_the_engine_ends_it_on_arrival(self):
+        self.assertIn("arrivalSleepSerial_ != sleepSerial", ENGINE)
+        self.assertIn("ai::DelayAfterArrival(facts, aiInternalUpdateDelay, sPlayerbotAIConfig.reactDelay)", ENGINE)
+
+
+class TankPlayerPullWiring(unittest.TestCase):
+    def test_combat_start_notices_before_it_reads(self):
+        start = TRIGGER[TRIGGER.find("bool CombatStartTrigger::IsActive()"):]
+        self.assertLess(start.index("NoticePlayerPull();"), start.index('return AI_VALUE(bool, "has attackers");'))
+
+    def test_orders_and_runs_are_asked_first(self):
+        for fact in ('HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT)', 'HasStrategy("stay", BotState::BOT_STATE_COMBAT)',
+                     'HasStrategy("passive", BotState::BOT_STATE_COMBAT)', "IsInRunningDungeonRun(bot)", "ai->IsTank(bot)"):
+            self.assertIn(fact, NOTICE)
+        self.assertLess(NOTICE.index("TankWatchesPlayers(watch)"), NOTICE.index("->Reset()"))
+
+    def test_no_scan_and_no_order_of_its_own(self):
+        self.assertIn("member->GetSession()->IsBot()", NOTICE)
+        self.assertIn("member->getAttackers()", NOTICE)
+        self.assertLess(NOTICE.index("NewPlayerAttacker(onPlayers, noticedPlayerAttacker)"), NOTICE.index("->Reset()"))
+        for forbidden in ("Cell::", "possible targets", "Attack(", "Move"):
+            self.assertNotIn(forbidden, NOTICE)
+
+
+class HeldTankStays(unittest.TestCase):
+    def test_a_stay_refuses_the_reach(self):
+        # A tank held at a stand is on "stay": no reach is useful, so no walk is booked and the notice is off.
+        base = REACH[REACH.find("class ReachTargetAction : public"):REACH.find("class ReachMeleeAction")]
+        self.assertIn('// Do not move if stay strategy is set\n            if (!ai->HasStrategy("stay", ai->GetState()))', base)
+
+
+if __name__ == "__main__":
+    unittest.main()

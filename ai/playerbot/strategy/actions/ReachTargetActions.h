@@ -116,6 +116,10 @@ namespace ai
     public:
         ReachTargetAction(PlayerbotAI* ai, std::string name, float range = 0.0f) : MovementAction(ai, name), Qualified(), range(range), spellName("") {}
 
+    protected:
+        // Set by a walk up to a hostile target, or the wait for him to come (Action::ArrivalTarget).
+        ObjectGuid arrivalTarget;
+
     private:
         // Give-up bookkeeping for a hostile target that is out of line of sight (see Execute).
         ObjectGuid noLosTarget;
@@ -376,6 +380,8 @@ namespace ai
                         sServerFacade.isInFront(target, bot, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT) &&
                         sServerFacade.IsDistanceGreaterThan(distanceToTarget, sPlayerbotAIConfig.tooCloseDistance))
                 {
+                    if (!isFriend)
+                        arrivalTarget = target->GetGUID();
                     return true;
                 }
 
@@ -594,6 +600,8 @@ namespace ai
                     bool const watch = !isFriend && range > ATTACK_DISTANCE && !RequiresAttackableTarget();
                     uint32 const splineBefore = bot->movespline->GetId();
                     bool const moved = MoveIntoRange(target, chaseDist);
+                    if (moved && !isFriend)
+                        arrivalTarget = target->GetGUID();
                     // Asked after the move: a hunter's walk may have fallen back to melee inside it, and that walk is not ours.
                     if (watch && bot->movespline->GetId() != splineBefore && ai->IsRanged(bot) &&
                         (bot->GetClass() != CLASS_HUNTER || ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT)))
@@ -1663,11 +1671,13 @@ namespace ai
     public:
         ReachMeleeAction(PlayerbotAI* ai) : ReachTargetAction(ai, "reach melee") {}
         bool RequiresAttackableTarget() const override { return true; }
+        ObjectGuid ArrivalTarget() const override { return arrivalTarget; }
 
         // The boss movement owner first (MeleeReachHeld): this reach is also run directly, past the multipliers, by
         // AttackAction::Attack (kill-first, assist) and the target choosers.
         bool Execute(Event& event) override
         {
+            arrivalTarget.Clear();   // the leash's own edge walk below is no walk-up
             LeashReachScope const leashReachScope(*this, sPlayerbotAIConfig.meleeDistance);
             if (BossOwnerHoldsMeleeReach(ai, bot, GetTarget()))
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_BOSS_OWNER);

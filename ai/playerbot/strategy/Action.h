@@ -150,6 +150,8 @@ namespace ai
 #endif
 
         uint32 GetDuration() const { return duration; }
+        // The enemy whose walk-up this sleep covers: it ends when the bot is in melee reach of him. Empty: it runs out.
+        virtual ObjectGuid ArrivalTarget() const { return ObjectGuid(); }
 
     protected:
         void SetDuration(uint32 inDuration) { duration = inDuration; }

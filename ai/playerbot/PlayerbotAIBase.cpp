@@ -37,6 +37,7 @@ void PlayerbotAIBase::SetAIInternalUpdateDelay(const uint32 delay)
         sLog.outDebug("Setting lesser ai internal update delay %d -> %d", aiInternalUpdateDelay, delay);
 
     aiInternalUpdateDelay = delay;
+    ++sleepSerial;
 
     if (aiInternalUpdateDelay > sPlayerbotAIConfig.globalCoolDown)
         sLog.outDebug( "Set ai internal update delay: %d", aiInternalUpdateDelay);
@@ -45,6 +46,7 @@ void PlayerbotAIBase::SetAIInternalUpdateDelay(const uint32 delay)
 void PlayerbotAIBase::IncreaseAIInternalUpdateDelay(uint32 delay)
 {
     aiInternalUpdateDelay += delay;
+    ++sleepSerial;
 
     if (aiInternalUpdateDelay > sPlayerbotAIConfig.globalCoolDown)
         sLog.outDebug( "Increase ai internal update delay: %d", aiInternalUpdateDelay);

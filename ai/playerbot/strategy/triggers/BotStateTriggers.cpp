@@ -5,6 +5,9 @@
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/SeekWalkoutPolicy.h"
+#include "playerbot/GroupMembers.h"
+#include "playerbot/policy/combat/TankPlayerPullPolicy.h"
+#include "../../../../runtime/CommandedGroupQuery.h"
 #include "BotStateTriggers.h"
 
 using namespace ai;
@@ -18,11 +21,58 @@ bool CombatStartTrigger::IsActive()
         for (Unit* attacker : bot->getAttackers())
             if (attacker && attacker->IsAlive() && attacker->IsHostileTo(bot) && !ai->WalkIgnoresUnattackable(attacker))
                 return true;
+        NoticePlayerPull();
         // Check if any member of the group (near this bot) is getting attacked
         return AI_VALUE(bool, "has attackers");
     }
 
     return false;
+}
+
+void CombatStartTrigger::NoticePlayerPull()
+{
+    Group* const group = bot->GetGroup();
+    if (!group || bot->InBattleground() || !ai->IsTank(bot))
+        return;
+
+    TankWatchFacts watch;
+    watch.tank = true;
+    watch.stay = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT);
+    watch.passive = ai->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT) ||
+        ai->HasStrategy("passive", BotState::BOT_STATE_COMBAT) || ai->HasStrategy("passive", BotState::BOT_STATE_REACTION);
+    watch.botLedRun = TortoiseBots::BotCommands::IsInRunningDungeonRun(bot);
+    if (!TankWatchesPlayers(watch))
+        return;
+
+    // The players' own attacker sets: no unit scan.
+    std::vector<ObjectGuid> onPlayers;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->GetSession() || member->GetSession()->IsBot() || !member->IsInWorld() ||
+            member->GetMap() != bot->GetMap() || !sServerFacade.IsAlive(member))
+            continue;
+        for (Unit* attacker : member->getAttackers())
+        {
+            if (!attacker || !attacker->IsInWorld())
+                continue;
+            Creature const* const creature = attacker->ToCreature();
+            PlayerAttackerFacts enemy;
+            enemy.alive = sServerFacade.IsAlive(attacker);
+            enemy.hostile = attacker->IsHostileTo(bot);
+            enemy.leftAlone = (creature && creature->IsInEvadeMode()) || ai->WalkIgnoresUnattackable(attacker);
+            enemy.distanceYd = bot->GetDistance(attacker);
+            if (PlayerAttackerCounts(enemy, sPlayerbotAIConfig.sightDistance))
+                onPlayers.push_back(attacker->GetGUID());
+        }
+    }
+    if (!NewPlayerAttacker(onPlayers, noticedPlayerAttacker))
+        return;
+
+    context->GetValue<std::list<ObjectGuid>>("attackers")->Reset();
+    context->GetValue<std::list<ObjectGuid>>("attackers", 1)->Reset();
+    context->GetValue<bool>("has attackers")->Reset();
+    context->GetValue<std::list<ObjectGuid>>("possible attack targets")->Reset();
+    context->GetValue<Unit*>("tank target")->Reset();
 }
 
 namespace

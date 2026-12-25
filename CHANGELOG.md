@@ -114,6 +114,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with bots
 
+- A bot walking up to an enemy in melee now acts as soon as it reaches it, instead of waiting out the walk it first expected.
+- When an enemy goes for you, the tank in your party notices at once. Its `stay` and `passive` orders and how far it goes are unchanged, and so are runs led by bots.
 - In your party a bot under or over you no longer counts as arrived in its place and walks on to you. A run trace records where each follower is wanted. Runs led by bots are unchanged.
 - In a party you lead, a healer who cannot reach a dead member stays beside you instead of running to the enemies and back, and a body behind a thin wall no longer leaves her waiting there.
 - `.bot add` for a bot in another party names `.bot logout` instead of a GameMaster command, and a rest your dungeon run orders is no longer held back by your last order.
