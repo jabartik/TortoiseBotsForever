@@ -543,7 +543,7 @@ namespace ai
         //Nodes are placed based on key locations based on objects/creatures in the world and paths are generated using the standardpathfinder.
 
         void generateNpcNodes();                  //Creates node at innkeepers, flightmasters, spirithealers and bosses.
-        void generateStartNodes();                //Create node at lvl1 players spawn.
+        void generateStartNodes(bool countSkipped = true);
         void ensureStartNodes();                  //Create a node every race start lacks and join an isolated start node to the walk graph.
         void generateAreaTriggerNodes();          //Create node at area trigger (dungeon portals/teleports) and also link the entry and exit.
         //Create helper node to enter/exit transport. transportEntry is the vehicle's
@@ -571,7 +571,7 @@ namespace ai
         void removeUselessPathMap(uint32 mapId);  //Remove any path which can be replaced by multiple paths of combined equivalent or shorter length. (Single paths get a 10% length increase to make it prefer multiple paths with a slight detour)
         void removeUselessPaths();                //Call above method for all maps async.
         void calculatePathCosts();                //Calculate distance, swim distance and expected max alliance, horde and mob level along the path.
-        void generateTaxiPaths();                 //Create paths and links from all flightmasters along their taxi routes.
+        void generateTaxiPaths(bool countSkipped = true);
         void generatePaths(bool helpers = true);  //Call above methods.
 
         void generateAll();                       //Generate nodes, paths when needed. Map-offsets,transfers and node coverage is also calculated.
@@ -601,6 +601,8 @@ namespace ai
 
         std::shared_timed_mutex m_nMapMtx;
     private:
+        bool acceptTravelMap(uint32 mapId, bool countSkipped = true);
+        void reportSkippedMaps();
         void buildPortalExits();
         bool isStartNode(TravelNode* node);
         bool isExcludedZoneNode(TravelNode* node);
@@ -618,6 +620,8 @@ namespace ai
         std::unordered_map<uint32, bool> m_mapIsolated;
 
         std::vector<std::pair<uint32, WorldPosition>> mapOffsets;
+        std::map<uint32, uint32> skippedMaps;
+        bool filteredSavedMaps = false;
 
         bool hasToSave = false;
         bool hasToGen = false;

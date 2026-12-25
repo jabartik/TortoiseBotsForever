@@ -2086,7 +2086,7 @@ void TravelMgr::LoadTaxiNodeZones()
     uint32 resolved = 0;
     for (TaxiNodesEntry const* node : sTaxiNodesStore)
     {
-        if (!node)
+        if (!node || !sMapStore.LookupEntry(node->ContinentID))
             continue;
 
         ++nodes;
@@ -3167,6 +3167,8 @@ void TravelMgr::LoadFishLocations()
 
         std::string name = fields[0].GetString();
         uint32 mapId = fields[1].GetUInt16();
+        if (!sMapStore.LookupEntry(mapId))
+            continue;
         float positionX = float(fields[2].GetDouble());
         float positionY = float(fields[3].GetDouble());
         float positionZ = float(fields[4].GetDouble());

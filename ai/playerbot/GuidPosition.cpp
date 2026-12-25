@@ -72,10 +72,10 @@ Creature* GuidPosition::GetCreature(uint32 instanceId) const
     if (!*this)
         return nullptr;
 
-    if (!getMap(instanceId))
+    Map* map = getMap(instanceId);
+    if (!map)
         return nullptr;
 
-    Map* map = getMap(instanceId);
     return IsPet() ? static_cast<Creature*>(map->GetPet(*this)) : map->GetCreature(*this);
 }
 
@@ -95,10 +95,8 @@ GameObject* GuidPosition::GetGameObject(uint32 instanceId) const
     if (!*this)
         return nullptr;
 
-    if (!getMap(instanceId))
-        return nullptr;
-
-    return getMap(instanceId)->GetGameObject(*this);
+    Map* map = getMap(instanceId);
+    return map ? map->GetGameObject(*this) : nullptr;
 }
 
 Player* GuidPosition::GetPlayer() const
@@ -150,10 +148,8 @@ const ReputationRank GuidPosition::GetReactionTo(const GuidPosition& other, uint
 
 bool GuidPosition::isDead(uint32 instanceId) const
 {
-    if (!getMap(instanceId))
-        return false;
-
-    if (!getMap(instanceId)->IsGridLoaded(getX(), getY()))
+    Map* map = getMap(instanceId);
+    if (!map || !map->IsGridLoaded(getX(), getY()))
         return false;
 
     if (IsUnit() && GetUnit(instanceId) && GetUnit(instanceId)->IsInWorld() && GetUnit(instanceId)->IsAlive())
