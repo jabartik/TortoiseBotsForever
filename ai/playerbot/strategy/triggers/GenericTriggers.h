@@ -1,4 +1,5 @@
 #pragma once
+#include "playerbot/BoostReadinessPolicy.h"
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/policy/quest/QuestLogPolicy.h"
 #include "playerbot/WandPolicy.h"
@@ -707,22 +708,18 @@ namespace ai
         virtual bool IsActive() override;
     };
 
-	class BoostTrigger : public BuffTrigger
-	{
-	public:
-		BoostTrigger(PlayerbotAI* ai, std::string spell, float balance = 50) : BuffTrigger(ai, spell, 3), balance(balance) {}
-		virtual bool IsActive() override;
+    class BoostTrigger : public BuffTrigger
+    {
+    public:
+        BoostTrigger(PlayerbotAI* ai, std::string spell, float balance = kBoostBalanceLimit)
+            : BuffTrigger(ai, spell, 3), balance(balance) {}
+        bool IsActive() override;
 
-	protected:
-		float balance;
-	};
+    protected:
+        virtual bool IsBonusTarget(Unit* target) const;
+        float balance;
+    };
 
-    // Difficulty-gated cooldown trigger (mod-playerbots parity, CD-2):
-    // fires in combat when the fight is hard enough (balance <= 50, i.e.
-    // not a trivial pull), always against a PvP target, or always for a
-    // player-owned bot (local master bypass, same as BoostTrigger).
-    // Rewires only the generic racial/trinket rows; per-class
-    // BoostTrigger consumers keep their own gates.
     class GenericBoostTrigger : public Trigger
     {
     public:

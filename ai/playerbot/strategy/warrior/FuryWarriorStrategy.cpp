@@ -71,11 +71,6 @@ void FuryWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         NextAction::array(0, new NextAction("bloodthirst", ACTION_NORMAL + 3), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "instant slam",
-        NextAction::array(0, new NextAction("slam", ACTION_HIGH + 2), NULL)));
-
-    // The single-target row uses the same splash safety checks as the pack row.
-    triggers.push_back(new TriggerNode(
         "whirlwind",
         NextAction::array(0, new NextAction("whirlwind", ACTION_NORMAL + 2), NULL)));
 
@@ -315,7 +310,7 @@ void FuryWarriorBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
         NextAction::array(0, new NextAction("retaliation", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "fury recklessness",
+        "recklessness",
         NextAction::array(0, new NextAction("recklessness", ACTION_HIGH), NULL)));
 }
 

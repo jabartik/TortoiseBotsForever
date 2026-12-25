@@ -159,7 +159,15 @@ namespace ai
     SNARE_TRIGGER(InterceptSnareTrigger, "intercept");
     CD_TRIGGER(InterceptCanCastTrigger, "intercept");
     BOOST_TRIGGER(DeathWishTrigger, "death wish");
-    BOOST_TRIGGER(RecklessnessTrigger, "recklessness");
+
+    class RecklessnessTrigger : public BoostTrigger
+    {
+    public:
+        RecklessnessTrigger(PlayerbotAI* ai) : BoostTrigger(ai, "recklessness") {}
+
+    protected:
+        bool IsBonusTarget(Unit* target) const override;
+    };
     INTERRUPT_HEALER_TRIGGER(ShieldBashInterruptEnemyHealerSpellTrigger, "shield bash");
     INTERRUPT_TRIGGER(ShieldBashInterruptSpellTrigger, "shield bash");
     INTERRUPT_HEALER_TRIGGER(PummelInterruptEnemyHealerSpellTrigger, "pummel");
@@ -176,7 +184,6 @@ namespace ai
         virtual Value<Unit*>* GetTargetValue() override { return context->GetValue<Unit*>("current target"); }
     };
     HAS_AURA_TRIGGER(SuddenDeathTrigger, "sudden death");
-    HAS_AURA_TRIGGER(SlamInstantTrigger, "slam!");
     HAS_AURA_TRIGGER(TasteForBloodTrigger, "taste for blood");
 
     class BattleShoutTrigger : public Trigger
@@ -329,11 +336,13 @@ namespace ai
         bool IsActive() override;
     };
 
-    class FuryDamageCooldownTrigger : public BoostTrigger
+    class FuryDeathWishTrigger : public DeathWishTrigger
     {
     public:
-        FuryDamageCooldownTrigger(PlayerbotAI* ai, std::string spell) : BoostTrigger(ai, spell) {}
-        std::string getName() override { return "fury " + spell; }
-        bool IsActive() override;
+        FuryDeathWishTrigger(PlayerbotAI* ai) : DeathWishTrigger(ai) {}
+        std::string getName() override { return "fury death wish"; }
+
+    protected:
+        bool IsBonusTarget(Unit* target) const override;
     };
 }

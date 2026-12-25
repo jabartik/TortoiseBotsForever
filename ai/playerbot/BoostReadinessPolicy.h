@@ -15,6 +15,17 @@
 
 namespace ai
 {
+    constexpr float kBoostBalanceLimit = 50.0f;
+    constexpr float kBoostTargetHealthFloor = 60.0f;
+
+    inline bool BoostSituationReady(bool hasRealPlayerMaster, std::uint8_t balance,
+                                    float balanceLimit = kBoostBalanceLimit, bool targetQualifies = false,
+                                    float targetHealthPct = 0.0f)
+    {
+        return hasRealPlayerMaster || balance <= balanceLimit ||
+            (targetQualifies && targetHealthPct > kBoostTargetHealthFloor);
+    }
+
     // A boost trigger may arm only while its spell is trained and off cooldown.
     inline bool BoostReady(bool spellKnown, bool spellReady)
     {
@@ -30,11 +41,11 @@ namespace ai
         return firstCastable || secondCastable;
     }
 
-    // Solo/bot-only parties still pop offensive racials on equal-or-harder
-    // pulls (balance <= 100) or when taking real damage, holding the 2-min
-    // cooldown only for trivial lower-level pulls at healthy HP.
-    inline bool RacialBoostSituationReady(bool targetIsPlayer, bool hasRealPlayerMaster, std::uint8_t balance, std::uint8_t selfHealthPct)
+    inline bool RacialBoostSituationReady(bool targetIsPlayer, bool hasRealPlayerMaster, std::uint8_t balance,
+                                          std::uint8_t selfHealthPct, bool targetIsBoss = false,
+                                          float targetHealthPct = 0.0f)
     {
-        return targetIsPlayer || hasRealPlayerMaster || balance <= 100 || selfHealthPct < 80;
+        return targetIsPlayer || selfHealthPct < 80 ||
+            BoostSituationReady(hasRealPlayerMaster, balance, 100.0f, targetIsBoss, targetHealthPct);
     }
 }

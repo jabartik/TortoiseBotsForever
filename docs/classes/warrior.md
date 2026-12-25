@@ -46,6 +46,8 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
 - **Buffs:** Keeps *Battle Shout* on the party like the other specs, under the same *Blessing of Might* and 10-rage checks, and applies a sharpening or weight stone to its weapons between fights. It adds *Demoralizing Shout* on top.
 
 ### Arms & Fury (Melee DPS)
+- *Death Wish* and *Recklessness* can fire in hard fights or against [healthy bosses](overview.md#shared-bot-behaviors).
+  The extra chance to use *Recklessness* against a boss is for damage dealers.
 - **Opening (both specs):** With `AiPlayerbot.WarriorGapCloser` on (off by default), out of combat and with the target 8-25 yards away, opens with *Charge* (Fury swaps to Battle Stance for it and back to Berserker Stance after); a crowd-controlled mob is never charged, and in a dungeon only a mob already in the fight is.
 - **Arms:**
   - Fights in Battle Stance, maintaining *Rend*, casting *Mortal Strike* on cooldown and *Overpower* on dodges. It swaps to Berserker Stance for *Pummel* and *Intercept*, then back to Battle Stance, but never dances for anything else — and never casts *Thunder Clap* in a group (a tank-only spell; solo Arms keeps it).
@@ -55,10 +57,10 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - Cleaves packs with *Sweeping Strikes* (Battle Stance, 3 or more attackers in melee) and *Whirlwind* (only while already in Berserker Stance). *Sweeping Strikes* and its rage spenders agree on the pack size, so on two targets Arms keeps its single-target cycle instead of holding damage back for a buff that never fires. *Sweeping Strikes* is never started, and is dropped, beside a mob under the party's crowd control.
 - **Fury:**
   - Fights in Berserker Stance, centering rage spend on *Bloodthirst* and *Whirlwind*. The build takes Dual-Wield Specialization.
-  - Queues *Heroic Strike* above 30 rage before level 40 and above 50 rage from level 40, leaving room for the main strikes.
+  - Queues *Heroic Strike* from 25 rage below level 20, above 30 from levels 20 to 39, and above 50 from level 40.
   - Skips *Thunder Clap* on Forever: the spell needs Battle or Defensive Stance, and the Fury kit is pinned to Berserker Stance. A Battle swap would keep only the Tactical Mastery rage while the Berserker upkeep row pulls it straight back, so the row stands down instead of failing a cast every time.
-  - Uses *Death Wish* and *Recklessness* when ready against a target in melee above 60% health.
-    Uses *Retaliation* at high health against 2 or more melee attackers.
+  - Also uses *Death Wish* on an elite in melee above 60% health when fighting without a real player as master.
+  - Uses *Retaliation* at high health against 2 or more melee attackers.
   - Rests in Berserker Stance between fights, so there is no Battle/Berserker swap per pull.
 - **Feared:** breaks the fear with *Berserker Rage*, falling back to *Death Wish* when *Berserker Rage* cannot be cast (on cooldown, or not learned). Protection reads the same fear row.
 - **Snaring:** *Piercing Howl* is cast on the runner the snare pick names and only lands on a mob inside its own 10-yard radius (in a raid, only a runner beside the warrior, whatever the current target); a refused Howl falls back to *Hamstring* on that tick in a dungeon, and in a raid no Hamstring chase follows, not even when the Howl itself fails after it was picked.

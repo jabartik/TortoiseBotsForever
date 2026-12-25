@@ -232,6 +232,9 @@ namespace ai
     {
     public:
         NaturesGraspTrigger(PlayerbotAI* ai) : BoostTrigger(ai, "nature's grasp") {}
+
+    protected:
+        bool IsBonusTarget(Unit*) const override { return false; }
     };
 
     class EntanglingRootsTrigger : public HasCcTargetTrigger
@@ -513,7 +516,14 @@ namespace ai
         bool IsActive() override;
     };
 
-    BOOST_TRIGGER(BerserkTrigger, "berserk");
+    class BerserkTrigger : public BoostTrigger
+    {
+    public:
+        BerserkTrigger(PlayerbotAI* ai) : BoostTrigger(ai, "berserk") {}
+
+    protected:
+        bool IsBonusTarget(Unit* target) const override;
+    };
 
     class RebirthTrigger : public SpellTargetTrigger
     {

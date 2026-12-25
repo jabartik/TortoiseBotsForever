@@ -50,6 +50,10 @@ Without an override, role detection uses:
 
 ## Shared Bot Behaviors
 
+Bots without a real player as master can use offensive cooldowns on world bosses and dungeon-plan bosses above 60%
+health. These casts wait through tank pull delays, threat back-off, boss damage holds and player hold orders.
+This also applies to *Berserking* and *Blood Fury*. Each ability still has its usual opportunities in other fights.
+
 | Subsystem | Trigger | Bot Behavior |
 | :--- | :--- | :--- |
 | **Resting & Recovery** | Out of combat, health or mana low. | Sits and eats or drinks to recover. A low-mana healer finishes its drink to the stop line before medium/almost-full top-ups; critical and low health still heal at once. See [Combat settings](../server/settings/combat.md). |

@@ -220,17 +220,19 @@ bool VictoryRushTrigger::IsActive()
 
 bool FuryHeroicStrikeTrigger::IsActive()
 {
-    return (ai->IsTank(bot) || AI_VALUE2(uint8, "rage", "self target") > (bot->GetLevel() < 40 ? 30 : 50))
+    return (ai->IsTank(bot) || ShouldHeroicStrikeForFury(bot->GetLevel(), AI_VALUE2(uint8, "rage", "self target")))
         && HeroicStrikeTrigger::IsActive();
 }
 
-bool FuryDamageCooldownTrigger::IsActive()
+bool RecklessnessTrigger::IsBonusTarget(Unit* target) const
 {
-    if (ai->IsTank(bot))
-        return BoostTrigger::IsActive();
+    // Recklessness increases damage taken, so the boss alone should not prompt a tank to use it.
+    return !ai->IsTank(bot) && BoostTrigger::IsBonusTarget(target);
+}
 
-    Unit* target = AI_VALUE(Unit*, "current target");
-    return ai->IsStateActive(BotState::BOT_STATE_COMBAT) && target && target->IsAlive() &&
-        target->HealthAbovePct(60) && bot->IsWithinMeleeRange(target) &&
-        BuffTrigger::IsActive() && ai->CanCastSpell(spell, bot);
+bool FuryDeathWishTrigger::IsBonusTarget(Unit* target) const
+{
+    Creature* creature = target->ToCreature();
+    return BoostTrigger::IsBonusTarget(target) ||
+        (!ai->IsTank(bot) && creature && creature->IsElite() && bot->IsWithinMeleeRange(creature));
 }
