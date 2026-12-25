@@ -187,6 +187,10 @@ class FollowDrinkHoldWiring(unittest.TestCase):
             self.assertNotIn("dispelEcho", text)
             self.assertNotIn("DispelEchoSkips", text)
 
+    def test_the_players_distance_counts_height(self):
+        ai = read("ai/playerbot/PlayerbotAI.cpp")
+        self.assertIn("in.masterDistanceYd = in.masterOnSameMap ? bot->GetDistance(master) : 0.0f;", ai)
+
 
 if __name__ == "__main__":
     unittest.main()

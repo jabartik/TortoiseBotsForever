@@ -22743,6 +22743,29 @@ inline bool UnitInCombatWithParty(const Facts& f, const UnitFact& u)
     return false;
 }
 
+// In a fight with the party by any read this tick: the engaged units, the party's attackers or a member's own list.
+inline bool GuidInPartyFight(const Facts& f, std::uint64_t guid)
+{
+    auto const is = [guid](const UnitFact& e) { return e.guid == guid; };
+    return std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(), is) ||
+        std::any_of(f.partyAttackers.begin(), f.partyAttackers.end(), is) ||
+        std::any_of(f.members.begin(), f.members.end(), [&is](const MemberFact& m)
+            { return std::any_of(m.engaged.begin(), m.engaged.end(), is); });
+}
+
+// TortoiseBots.Run.StandPullLeaveLaterRow, the read lists (StepFightLeftToLaterRow is the fight record's half): a unit
+// whose spawn is left to a later row (Facts::standPullOwnLaterRow) and that fights no party member is not of the present
+// pack, so it is neither waited for, pulled nor counted as left.
+inline bool UnitLeftToLaterRow(const Facts& f, const UnitFact& u)
+{
+    if (!Tuning().standPullLeaveLaterRow || !u.spawnId || f.standPullOwnLaterRow.empty())
+        return false;
+    if (std::none_of(f.standPullOwnLaterRow.begin(), f.standPullOwnLaterRow.end(),
+            [&u](const StandPullLaterRowFact& row) { return row.spawnId == u.spawnId; }))
+        return false;
+    return !u.engaged && !u.hitsParty && !GuidInPartyFight(f, u.guid);
+}
+
 inline bool RespawnedSpawnProven(const Run& r, std::uint32_t spawnId, std::uint32_t respawnSec, std::uint32_t entry)
 {
     if (!Tuning().respawnedPackClears || !spawnId || respawnSec < 1 || respawnSec > kRespawnClearMaxSec)
@@ -22773,7 +22796,8 @@ inline std::size_t OpenUnits(const Run& r, const Facts& f)
     std::size_t n = 0;
     for (const UnitFact& u : f.units)
         if (u.hostile && (u.attackable || u.evading || boss || r.pullOwed.count(u.guid)) && !r.passed.count(u.guid) &&
-            !r.unreachable.count(u.guid) && !RunnerOutOfThisFightsReach(r, f, u) && !RespawnedUnitClears(r, f, u))
+            !r.unreachable.count(u.guid) && !RunnerOutOfThisFightsReach(r, f, u) && !RespawnedUnitClears(r, f, u) &&
+            !UnitLeftToLaterRow(f, u))
             ++n;
     return n;
 }
@@ -22928,7 +22952,7 @@ inline bool RunnerOutOfThisFightsReach(const Run& r, const Facts& f, const UnitF
 // Whether a unit may be pulled or crowd-controlled now (PickPull's rules).
 inline bool Pullable(const Run& r, const Facts& f, const UnitFact& u)
 {
-    return u.hostile && u.attackable && !u.evading && !u.stealthed && !r.passed.count(u.guid) &&
+    return u.hostile && u.attackable && !u.evading && !u.stealthed && !r.passed.count(u.guid) && !UnitLeftToLaterRow(f, u) &&
         !r.unreachable.count(u.guid) && !UnitRunnerBeyondLeash(r, f, u);
 }
 
@@ -38025,7 +38049,8 @@ TB_RUN_FN PullRead ClassifyPullRead(const PullReadIn& in, float radius, float ma
 inline bool PackResidueOpenUnit(const Run& r, const Facts& f, const UnitFact& u)
 {
     if (!u.hostile || !u.attackable || FightRecordIgnoresEntry(u.entry) || r.passed.count(u.guid) ||
-        r.unreachable.count(u.guid) || r.residueOutOfReach.count(u.guid) || UnitRunnerBeyondLeash(r, f, u))
+        r.unreachable.count(u.guid) || r.residueOutOfReach.count(u.guid) || UnitRunnerBeyondLeash(r, f, u) ||
+        UnitLeftToLaterRow(f, u))
         return false;
     if (!r.plan)
         return true;
@@ -38988,7 +39013,7 @@ inline StragglerVerdict StragglerPullTick(Run& r, const Facts& f, const UnitFact
 inline bool PatrollerToWaitFor(const Run& r, const Facts& f, const UnitFact& u)
 {
     if (!u.hostile || r.passed.count(u.guid) || r.unreachable.count(u.guid) || r.patrolGaveUp.count(u.guid) ||
-        r.spawnPatrolGaveUp.count(u.guid))
+        r.spawnPatrolGaveUp.count(u.guid) || UnitLeftToLaterRow(f, u))
         return false;
     if (f.packClearMarginYd > 0.0f && u.spawnOwned)
         return true; // it spawned in this step's radius: the step's wherever it walked, whatever a later step holds
@@ -39568,11 +39593,7 @@ inline bool StepFightLeftToLaterRow(const Facts& f, const OwnUnitFact& u)
 {
     if (!Tuning().standPullLeaveLaterRow || !u.spawnId || u.state != OwnUnitState::Alive)
         return false;
-    auto const is = [&u](const UnitFact& e) { return e.guid == u.guid; };
-    if (std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(), is) ||
-        std::any_of(f.partyAttackers.begin(), f.partyAttackers.end(), is) ||
-        std::any_of(f.members.begin(), f.members.end(), [&is](const MemberFact& m)
-            { return std::any_of(m.engaged.begin(), m.engaged.end(), is); }))
+    if (GuidInPartyFight(f, u.guid))
         return false;
     return std::any_of(f.standPullOwnLaterRow.begin(), f.standPullOwnLaterRow.end(),
         [&u](const StandPullLaterRowFact& row) { return row.spawnId == u.spawnId; });

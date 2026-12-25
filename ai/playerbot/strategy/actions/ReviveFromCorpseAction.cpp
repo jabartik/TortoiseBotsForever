@@ -5,6 +5,7 @@
 #include "playerbot/PlayerbotAIConfig.h"
 #include "Config.h"
 #include "playerbot/FleeManager.h"
+#include "playerbot/GroupMembers.h"
 #include "playerbot/TravelMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/DeadValues.h"
@@ -154,7 +155,11 @@ namespace
             if (!lines.Take(group->GetGUID().GetCounter(), stage, static_cast<int64>(time(nullptr))))
                 return;
         }
-        ai->SayToParty(TortoiseBots::partyghost::WaitLine(TortoiseBots::player::MayRevive(master, bot)));
+        // `.bot revive all` is named when it works for any dead bot here, not only for the one that speaks.
+        bool canRevive = TortoiseBots::player::MayRevive(master, bot);
+        for (Player* member : LiveGroupMembers(group))
+            canRevive = canRevive || (member && !member->IsAlive() && TortoiseBots::player::MayRevive(master, member));
+        ai->SayToParty(TortoiseBots::partyghost::WaitLine(canRevive));
     }
 
     // Static spawn data answers for points no loaded grid holds. A spawn with

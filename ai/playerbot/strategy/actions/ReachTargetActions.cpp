@@ -2541,6 +2541,26 @@ struct FollowDoorWorld
         }
         return true;
     }
+    // The farthest corner of the object's own box (the model bounds the ray test reads) from its origin, in the plane;
+    // read once per object.
+    float BoxYd(DoorWatch::NearDoor const& spot) const
+    {
+        static thread_local std::map<std::pair<std::uint64_t, std::uint64_t>, float> cache;
+        std::pair<std::uint64_t, std::uint64_t> const key{spot.guidHi, spot.guidLo};
+        auto const known = cache.find(key);
+        if (known != cache.end())
+            return known->second;
+        GameObject* const go = FollowDoorObject(bot, spot);
+        if (!go || !go->m_model)
+            return 0.0f;
+        G3D::AABox const& box = go->m_model->getBounds();
+        float const yd = std::hypot(std::max(std::fabs(box.low().x - spot.x), std::fabs(box.high().x - spot.x)),
+            std::max(std::fabs(box.low().y - spot.y), std::fabs(box.high().y - spot.y)));
+        if (cache.size() > 4096)
+            cache.clear();
+        cache[key] = yd;
+        return yd;
+    }
     // The leading points of a walk round that wake no sleeping group (judged as WalkWakesIdlePack judges a walk) and, in
     // a side room fight, enter no side room. No path query.
     std::size_t SafePoints(std::vector<FollowDoorWait::Point> const& route) const
@@ -3921,8 +3941,8 @@ bool ai::IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float re
     bool const inReach = IdleClearPartyInReach(ai, bot, restRule, health);
     if (!ai::IdleClearStallTick(run.stall, inReach, health, WorldTimer::getMSTime()))
         return true;
-    sLog.outString("TortoiseBots: hold-clear-of-idle: nothing in reach while the party takes damage: off for this fight (%s)",
-        lead->GetName().c_str());
+    sLog.outString("TortoiseBots: %s: nothing in reach while the party takes damage: off for this fight (%s)",
+        restRule ? "rest-chase-clear" : "hold-clear-of-idle", lead->GetName().c_str());
     return false;
 }
 

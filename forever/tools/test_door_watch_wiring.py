@@ -96,13 +96,27 @@ class TheHostWatchIsSmallAndWired(unittest.TestCase):
         self.assertIn("DoorHitAt(door, phaseShift, from, to, DoorWatch::kLowHeightYd)", crossed)
         self.assertIn("DoorHitAt(door, phaseShift, from, to, DoorWatch::kHighHeightYd)", crossed)
         tick = function_body(cpp, r"void DoorWatchTick\(RunRec& rec, uint32 nowMs\)\s*\{")
-        self.assertIn("DoorCrossedBySegment(candidate.go, phase, from, to)", tick)
+        self.assertIn("return DoorCrossedBySegment(candidate.go, phase, a, b);", tick)
         self.assertIn("bot->GetPhaseShift()", tick)
-        self.assertIn("DoorWatch::SteadyShut(candidate.shutNow, candidate.shutPrev)", tick)
-        self.assertIn("spotTakenMs", tick)
-        self.assertIn("DoorWatch::SpotTakenSinceShut(spotTakenMs, candidate.shutSinceMs)", tick)
+        self.assertRegex(tick, r"DoorWatch::CrossedShutDoor\(spot\.box, candidate\.shutNow, candidate\.shutPrev, "
+                         r"candidate\.shutSinceMs,\s*steps, rays, from\)")
+        header = read(RUNTIME / "RunDoorWatchPolicy.h")
+        rule = function_body(header, r"inline bool CrossedShutDoor\([^)]*\)\s*\{")
+        for needle in ("SteadyShut(shutNow, shutPrevious)", "PlaneUsable(box)",
+                       "PlaneCrossed(box, steps.previous, steps.now)",
+                       "SpotTakenSinceShut(steps.keptTakenMs, shutSinceMs)", "rays(steps.kept, steps.now)"):
+            self.assertIn(needle, rule)
         self.assertIn("IsPlayerLed(rec)", tick)
         self.assertIn("DungeonRun::State::Running", tick)
+
+    def test_each_near_door_carries_the_box_of_its_own_model(self):
+        cpp = read(SRC / "host" / "run" / "TbRunDoorWatch.cpp")
+        box = function_body(cpp, r"DoorWatch::DoorBox ReadDoorBox\(GameObjectModel const& model\)\s*\{")
+        for needle in ("model.GetWorldModel()", "getGroupModels()", "GetMeshTreeBound()", "model.GetInvRot()",
+                       "model.GetPosition()", "model.GetScale()", "box.known = true;"):
+            self.assertIn(needle, box)
+        add = function_body(cpp, r"void AddNearDoor\([^)]*\)\s*\{")
+        self.assertIn("door.box = ReadDoorBox(*go->m_model);", add)
 
     def test_door_types_and_steady_state_sample_to_sample(self):
         cpp = read(SRC / "host" / "run" / "TbRunDoorWatch.cpp")
@@ -125,7 +139,7 @@ class TheHostWatchIsSmallAndWired(unittest.TestCase):
         self.assertIn("rec.bound", refresh)
         tick = function_body(cpp, r"void DoorWatchTick\(RunRec& rec, uint32 nowMs\)\s*\{")
         self.assertIn("RefreshNearDoors(rec, nowMs)", tick)
-        self.assertIn("DoorWatch::SampleStep(track, now, nowMs, from, to) != DoorWatch::MoveKind::Judge", tick)
+        self.assertIn("DoorWatch::TakeSample(state.last[id], now, nowMs)", tick)
         self.assertIn("state.shutSince", tick)
         self.assertNotIn("state.last[id] = now", tick)
 
