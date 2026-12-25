@@ -86,7 +86,10 @@ Every setting is documented in a settings page:
 | [Guild orders](settings/guild-orders.md) | `tortoisebots.conf` | The shared bot rank and guild bank access. |
 | [Group Finder & battlegrounds](settings/queues.md) | `aiplayerbot.conf` + `tortoisebots.conf` | Group Finder fill, bot-led listings and battleground queues. |
 | [Performance & tick budget](settings/performance.md) | `aiplayerbot.conf` + `worldserver.conf` | Per-tick AI turn limits and self-tuning tick controllers. |
-| [Diagnostic logging](settings/logging.md) | `aiplayerbot.conf` + `tortoisebots.conf` | Module log levels, telemetry streams, CSV logs, and per-bot action log rotation. |
+| [Diagnostic logging](settings/logging.md) | Both files | Module verbosity, telemetry, CSV logs and action logs. |
+
+`AiPlayerbot.DungeonRunRespawnNest` and `AiPlayerbot.ClassRace.UseFixedClassRaceCounts` have no effect in this version.
+`TortoiseBots.LogLevel` defaults to `2` and applies at startup and on `.reload config` in builds with the bot engine.
 
 ## World buffs for bots
 

@@ -19,7 +19,6 @@ FIX = "--fix" in sys.argv
 CODE_CHECKS = {
     "DungeonRunRaidBossRules": ("forever/src/host/run/TbRunFactsPure.h", "f.raid.bossRules = false;"),
     "DungeonRunRaidHealerGuard": ("forever/src/host/run/TbRunFactsPure.h", "f.raid.healerGuard = false;"),
-    "DungeonRunGuardLeavesAssignedTank": ("forever/src/host/run/TbRunFactsPure.h", "f.raid.guardLeavesAssigned = false;"),
     "DungeonRunGuardClockHittable": ("forever/src/host/run/TbRunFactsPure.h", "f.raid.guardClockHittable = false;"),
     "DungeonRunRezHold": ("forever/src/host/run/TbRunFacts.cpp", "f.rezHold = true;"),
     "DungeonRunWalkBackRescue": ("forever/src/host/run/TbRunFactsPure.h", "f.walkBackRescue = false;"),
@@ -35,8 +34,8 @@ CODE_CHECKS_EXTRA = {
 FORCED_OFF = {
     "DungeonRunPullStand": "f.pullStand = false;", "DungeonRunStandClearance": "f.standClearance = false;", "DungeonRunStandPullPreCc": "f.standPullPreCc = false;",
     "DungeonRunStandDiscipline": "f.standDiscipline = false;", "DungeonRunAggroEstimate": "f.joinerCeiling = 0;", "DungeonRunAggroCeiling": "f.joinerCeiling = 0;",
-    "DungeonRunAggroWalkRing": "f.aggroWalkRing = false;", "DungeonRunStragglerPull": "f.stragglerPull = false;", "DungeonRunRespawnNest": "f.respawnNest = false;",
-    "DungeonRunTotemFocus": "f.totemFocus = false;", "DungeonRunPackFocusSparesTacticUnits": "f.packFocusSparesTacticUnits = false;",
+    "DungeonRunAggroWalkRing": "f.aggroWalkRing = false;", "DungeonRunStragglerPull": "f.stragglerPull = false;",
+    "DungeonRunTotemFocus": "f.totemFocus = false;",
     "DungeonRunAutoCcRisky": "f.autoCcRisky = false;",
 }
 

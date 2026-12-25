@@ -9,6 +9,11 @@
 
 TortoiseBots.Enable = 1
 
+#    TortoiseBots.LogLevel
+#        Controls module messages in builds with the bot engine. Applies at startup and on .reload config.
+#        0 = silence these messages, 1 = basic, 2 = detail, 3 = debug. Other log messages keep their own settings.
+TortoiseBots.LogLevel = 2
+
 #
 #    TortoiseBots.Spike.FollowDistance
 #        Description: How far behind its master a bot stands, in yards.
