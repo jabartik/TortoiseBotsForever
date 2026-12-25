@@ -827,7 +827,7 @@ static void TestNeighboursRaysAreTheirOwn()
 
 // #1265 player-led scope: one helper for both bundles. A real player leading a dungeon party (5 members, 1 tank, 1 healer)
 // or a raid (40 members, 4 tanks, 10 healers; O's case) or the open world (O's case; its level and leader filters are
-// FormationPlayerPack's) outside a run and a fight. Battlegrounds, live runs, stealthed bots and fights are unchanged;
+// FormationPlayerPack's) outside a bot-led run and a fight (a player-led run counts as his party). Battlegrounds, stealthed bots and fights are unchanged;
 // a bot-led run is kept out by the glue (RunRoleOf), as its own read stays the old one.
 static void TestPlayerLedScope()
 {
@@ -837,16 +837,29 @@ static void TestPlayerLedScope()
     CHECK(!FormationStationPlayerLedApplies(false, true, true, false, false, false, false, false, false)); // no real player
     CHECK(!FormationStationPlayerLedApplies(true, false, true, false, false, false, false, false, false)); // master not grouped
     CHECK(!FormationStationPlayerLedApplies(true, true, true, false, true, false, false, false, false));  // battleground
-    CHECK(!FormationStationPlayerLedApplies(true, true, true, false, false, true, false, false, false));  // live run
+    CHECK(!FormationStationPlayerLedApplies(true, true, true, false, false, true, false, false, false));  // bot-led run
     CHECK(!FormationStationPlayerLedApplies(true, true, true, false, false, false, true, false, false));  // stealthed bot
     CHECK(!FormationStationPlayerLedApplies(true, true, true, false, false, false, false, true, false));  // bot in combat
     CHECK(!FormationStationPlayerLedApplies(true, true, true, false, false, false, false, false, true));  // player in combat
 }
 
 // #1265 decision A: the follow stops only for NoSpot beside a standing player with the bot inside station reach. A walking
-// player past sleepers never stops the follow; a healer 30 yd back beside a standing player follows too.
+// player past sleepers never stops the follow; a healer 30 yd back beside a standing player follows too, unless the spot
+// behind the player is in a pack's reach (FormationFallbackClear).
 static void TestPlayerLedFollowStop()
 {
+    StandPullIdlePack const rear{0.0f, -20.0f, 20.0f, 0.0f, 1};
+    auto const seen = [](StandPullIdlePack const&, float, float, float) { return true; };
+    auto const hidden = [](StandPullIdlePack const&, float, float, float) { return false; };
+    CHECK(!FormationFallbackClear(0.0f, -5.0f, 0.0f, &rear, 1, seen));  // 15 yd from a 20 yd wake: refused
+    CHECK(FormationFallbackClear(0.0f, 5.0f, 0.0f, &rear, 1, seen));    // 25 yd: clear
+    CHECK(FormationFallbackClear(0.0f, -5.0f, 0.0f, &rear, 1, hidden)); // behind a wall: no wake
+    FormationPackRead read;
+    CHECK(!FormationPackReadLive(read, 1000, 1, 2));
+    read.read = true; read.readMs = 1000; read.mapId = 1; read.instanceId = 2;
+    CHECK(FormationPackReadLive(read, 3999, 1, 2));
+    CHECK(!FormationPackReadLive(read, 4000, 1, 2)); // an old read tells nothing
+    CHECK(!FormationPackReadLive(read, 1000, 1, 3)); // another instance
     CHECK(FormationStationStopsPlayerLedFollow(FormationSlotRead::NoSpot, 3, 3, true, true, 4.0f, 1.5f));
     CHECK(!FormationStationStopsPlayerLedFollow(FormationSlotRead::NoSpot, 3, 3, true, false, 4.0f, 1.5f)); // player walks
     CHECK(!FormationStationStopsPlayerLedFollow(FormationSlotRead::NoSpot, 3, 3, true, true, 30.0f, 1.5f)); // 30 yd back

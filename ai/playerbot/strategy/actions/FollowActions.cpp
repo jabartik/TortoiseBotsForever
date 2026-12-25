@@ -168,7 +168,35 @@ bool FollowAction::Execute(Event& event)
                     SetDuration(ai->GetAIInternalUpdateDelay());
                 }
                 else if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())
-                    moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));
+                {
+                    // The spot behind a standing player asks the same pack check, also from far behind him: with no free
+                    // place the bot stands where it is and looks again soon. A walking or fighting player is followed.
+                    ai::FormationPackRead const& read = AI_VALUE(LastMovement&, "last movement").formationPacks;
+                    bool backClear = true;
+                    if (!read.packs.empty() && !sServerFacade.isMoving(followTarget) &&
+                        !ai->IsStateActive(BotState::BOT_STATE_COMBAT) &&
+                        ai::FormationPackReadLive(read, WorldTimer::getMSTime(), bot->GetMapId(), bot->GetInstanceId()))
+                    {
+                        float bx = followTarget->GetPositionX();
+                        float by = followTarget->GetPositionY();
+                        float bz = followTarget->GetPositionZ();
+                        followTarget->GetNearPoint(bot, bx, by, bz, ai->GetRange("follow"),
+                            followTarget->ToAbsoluteAngle(static_cast<float>(M_PI)));
+                        backClear = ai::FormationFallbackClear(bx, by, bz, read.packs.data(), read.packs.size(),
+                            [&](ai::StandPullIdlePack const& pack, float px, float py, float pz) {
+                                return ai::FormationPackSeen(bot, px, py, pz, pack);
+                            });
+                    }
+                    if (backClear)
+                        moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));
+                    else
+                    {
+                        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                            ai->StopMoving();
+                        moved = true;
+                        SetDuration(ai->GetAIInternalUpdateDelay());
+                    }
+                }
                 else
                     moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());
             }

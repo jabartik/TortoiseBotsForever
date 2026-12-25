@@ -433,8 +433,8 @@ With `0`, an alt keeps playing after your logout until you `.bot remove` it or t
 The bots' own party chat lines (`TortoiseBots.PartyChat.Enable`, in `tortoisebots.conf`) are separate from the opt-in raid mechanics calls below.
 
 ### `TortoiseBots.PartyChat.Enable`
-Bots tell the real players of their party what they are doing, in party chat. `0` turns off every party chat text (including the handout and release lines); it does not switch off the item-leaving loot rule, which follows the bots' loot behaviour (`loot` toggle, `.bot behavior <bot|party|raid> loot off`).
-**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`); the text rows need a restart
+Bots tell the real players of their party what they are doing, in party chat. Off by default. With `0` none of these lines is sent (a hand-out and the release are told in the old plain words); it does not switch off the item-leaving loot rule, which follows the bots' loot behaviour (`loot` toggle, `.bot behavior <bot|party|raid> loot off`).
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`); the text rows need a restart
 
 <details>
 <summary>What is said, when, and the limits</summary>

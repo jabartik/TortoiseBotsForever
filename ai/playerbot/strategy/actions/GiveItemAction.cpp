@@ -78,8 +78,9 @@ bool GiveItemAction::Execute(Event& event)
             std::map<std::string, std::string> args;
             args["%item"] = movedLink;
             std::string const line = TortoiseBots::partychat::Text("party_chat_handout", "Handing out %item.", args);
-            if (!line.empty())
-                ai->TellPlayerNoFacing(requester, line, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            // With the party chat lines off the hand-out is still told, as it always was.
+            ai->TellPlayerNoFacing(requester, line.empty() ? "Handing out " + movedLink + "." : line,
+                PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         }
     }
 

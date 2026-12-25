@@ -1131,7 +1131,7 @@ bool ai::BuffTargetPassedOver(PlayerbotAI* ai, Unit* unit)
     return !(bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS) && bot->GetDistance(unit) <= ai->GetRange("spell"));
 }
 
-// #1265: a real player leading this bot's party in a dungeon, raid or open world outside a run and outside a fight.
+// #1265: a real player leading this bot's party in a dungeon, raid or open world outside a bot-led run and outside a fight.
 static bool FormationPlayerLedScope(PlayerbotAI* ai, Player* bot)
 {
     if (!ai || !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->GetMap() || !ai->GetAiObjectContext())
@@ -1146,7 +1146,7 @@ static bool FormationPlayerLedScope(PlayerbotAI* ai, Player* bot)
     bool const raid = map->IsRaid() || (group && group->isRaidGroup());
     bool const botFighting = bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT);
     return ai::FormationStationPlayerLedApplies(ai->HasRealPlayerMaster(), masterInGroup, map->IsDungeon(), raid,
-        bot->InBattleground(), TortoiseBots::run::BotInLiveRun(bot), bot->HasStealthAura(), botFighting,
+        bot->InBattleground(), false, bot->HasStealthAura(), botFighting, // not in a bot-led run: asked above
         master && master->IsInCombat());
 }
 

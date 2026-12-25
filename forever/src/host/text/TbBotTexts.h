@@ -1,6 +1,6 @@
 // The bot text table on ForeverCore: `ai_playerbot_texts`, the rows the engine asks for by name and the module's
 // party chat lines. World thread only (one load when the engine reads its configuration, then a lookup per whisper
-// or command). TortoiseBots.BotTexts.Enable gates the engine's reply lines; TortoiseBots.PartyChat.Enable (on by
+// or command). TortoiseBots.BotTexts.Enable gates the engine's reply lines; TortoiseBots.PartyChat.Enable (off by
 // default) also reads the table for the party chat lines. The switches are read at that load, so a change takes a
 // restart.
 #pragma once

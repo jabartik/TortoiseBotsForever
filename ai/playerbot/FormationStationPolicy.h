@@ -208,16 +208,16 @@ namespace ai
     constexpr float kFormationStationPackMarginYd = 3.0f;
     constexpr float kFormationStationSafeStepYd = 1.0f;
 
-    // #1265: a real player leads this bot's party in a dungeon, a raid or the open world outside a run and a fight.
-    // Battlegrounds, live runs, stealthed bots and fights keep the old rule. One scope helper for both bundles: O's
+    // #1265: a real player leads this bot's party in a dungeon, a raid or the open world outside a bot-led run and a fight
+    // (a player-led run is his party like any other). Battlegrounds, bot-led runs, stealthed bots and fights keep the old rule. One scope helper for both bundles: O's
     // player-led raid and open-world cases are added to its table test (the read applies FormationPlayerPack's world
     // filter and the glue keeps bot-led runs out).
     inline bool FormationStationPlayerLedApplies(bool realPlayerMaster, bool masterInGroup, bool inDungeon, bool inRaid,
-        bool inBattleground, bool inLiveRun, bool stealthed, bool botFighting, bool playerFighting)
+        bool inBattleground, bool inBotLedRun, bool stealthed, bool botFighting, bool playerFighting)
     {
         (void)inDungeon;
         (void)inRaid;
-        return realPlayerMaster && masterInGroup && !inBattleground && !inLiveRun && !stealthed && !botFighting &&
+        return realPlayerMaster && masterInGroup && !inBattleground && !inBotLedRun && !stealthed && !botFighting &&
             !playerFighting;
     }
 
@@ -301,9 +301,30 @@ namespace ai
     {
         return !last.read || last.mapId != mapId || last.instanceId != instanceId || nowMs - last.readMs >= kFormationPackReadMs;
     }
+
+    // Whether a kept read still tells about now: this map, and no older than three read times (a fight or a walk stops the
+    // reading).
+    inline bool FormationPackReadLive(FormationPackRead const& last, std::uint32_t nowMs, std::uint32_t mapId,
+        std::uint32_t instanceId)
+    {
+        return last.read && last.mapId == mapId && last.instanceId == instanceId &&
+            nowMs - last.readMs < 3 * kFormationPackReadMs;
+    }
     inline bool FormationStationPointClear(float x, float y, float z, StandPullIdlePack const* packs, std::size_t count)
     {
         return !StandPullTargetNearIdlePack(x, y, z, packs, count, kFormationStationPackMarginYd);
+    }
+
+    // The plain follow spot behind the leader when no formation place is free: the same pack check as a slot (distance
+    // plus the margin, and sight from the point). False: the follower stays where he is and looks again soon.
+    template <class Sees>
+    inline bool FormationFallbackClear(float x, float y, float z, StandPullIdlePack const* packs, std::size_t count,
+        Sees&& sees)
+    {
+        for (std::size_t p = 0; p < count; ++p)
+            if (!FormationStationPointClear(x, y, z, &packs[p], 1) && sees(packs[p], x, y, z))
+                return false;
+        return true;
     }
 
     // #1265 decision A: the follow is stopped only for a slot no place replaced (NoSpot), beside a standing player, with the

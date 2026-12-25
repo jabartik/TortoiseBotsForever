@@ -58,7 +58,10 @@ class PlayerSlotWiringTest(unittest.TestCase):
         self.assertIn('moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));', refused)
         self.assertIn("FormationStationStopHoldsFollow(PlayerLedFormationStop(ai, bot, followTarget, formation),", follow)
         self.assertNotIn("FormationAwaySpotKept", follow)
-        self.assertNotIn("FormationFallbackClear", follow)
+        # The spot behind the player asks the pack check too, also from far behind him; a walking player is followed.
+        self.assertLess(refused.index("FormationPackReadLive(read,"), refused.index("backClear = ai::FormationFallbackClear("))
+        self.assertIn("!sServerFacade.isMoving(followTarget)", refused)
+        self.assertLess(refused.index("if (backClear)"), refused.index("moved = Follow(followTarget,"))
 
     def test_the_check_counts_only_for_a_player_who_stands(self):
         station = TRIGGERS[TRIGGERS.index("class FormationStationTrigger"):]

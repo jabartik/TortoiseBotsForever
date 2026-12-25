@@ -23,13 +23,13 @@ def body(text, start, end):
 class FormationStationWiringTest(unittest.TestCase):
     def test_scope_is_player_led_party_outside_run_and_fight(self):
         scope = body(POLICY, "inline bool FormationStationPlayerLedApplies(", "\n    }\n")
-        for key in ("realPlayerMaster", "masterInGroup", "inDungeon", "inRaid", "!inBattleground", "!inLiveRun",
+        for key in ("realPlayerMaster", "masterInGroup", "inDungeon", "inRaid", "!inBattleground", "!inBotLedRun",
                     "!stealthed", "!botFighting", "!playerFighting"):
             self.assertIn(key, scope)
         glue = body(REACH, "static bool FormationPlayerLedScope(PlayerbotAI* ai, Player* bot)", "\n}\n")
         for key in ("ai->HasRealPlayerMaster()", "bot->GetGroup()", "master->GetGroup() == group",
                     "map->IsRaid()", "group->isRaidGroup()", "bot->InBattleground()",
-                    "TortoiseBots::run::BotInLiveRun(bot)", "bot->HasStealthAura()",
+                    "TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed", "bot->HasStealthAura()",
                     "ai->IsStateActive(BotState::BOT_STATE_COMBAT)", "master->IsInCombat()",
                     "FormationStationPlayerLedApplies(", "RunRoleOf(bot) == ai::OwnerRunRole::BotLed"):
             self.assertIn(key, glue)
