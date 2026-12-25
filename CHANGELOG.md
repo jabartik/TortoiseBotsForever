@@ -12,6 +12,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The plan scout flags targets that may be missed even when other targets in the pull have fixed spawns.
 - `.bot dungeon` reports which bots it could not summon. Bots may still follow you after you use the entrance portal.
 - `.bot dungeon` explains when a bot stays in a battleground, including pool bots you cannot summon.
+- Route updates preserve custom plans in Lower Blackrock Spire, Scholomance, Shadowfang Keep and Blackfathom Deeps.
 - Dire Maul North now waits for wandering Eyes before the warlocks and splits the first pull on the way to the final boss. Five level-60 bots passed one full run on 25 December, with a live pull correction and no deaths, wipes, pauses or outside help.
 - A route can mark a rest point for the party to walk to, even with rest walks turned off globally.
 - Removed the unused setting that promised to keep the run's fallback skull off boss-tactic targets.
