@@ -73,12 +73,28 @@ class RunAmmoWiring(unittest.TestCase):
         self.assertRegex(self.cpp, r"new std::map<ObjectGuid,\s*std::uint32_t>")
 
     def test_fallback_topups_run_before_reserve_limit(self):
-        body = function_body(self.cpp, r"void FillBags\(Player\* bot, std::uint32_t ammoId\)")
+        body = function_body(self.cpp, r"bool FillBags\(Player\* bot, std::uint32_t ammoId\)")
         first_topup = body.find("TopUpStack(")
         reserve_use = body.find("NewStacksAllowed(")
         self.assertGreaterEqual(first_topup, 0, "FillBags must top up existing stacks")
         self.assertGreaterEqual(reserve_use, 0, "FillBags must apply the free-slot reserve")
         self.assertLess(first_topup, reserve_use, "top-ups must not wait on the reserve rule")
+
+    def test_no_room_requires_a_blocked_refill(self):
+        refill = function_body(self.cpp, r"void RefillBot\(")
+        self.assertRegex(refill, r'else if \(noRoomForNewStack\)\s*freeammo::NoteNoAmmoRoom\(bot, "run refill"\);')
+        self.assertIn("noRoomForNewStack = FillAmmoBag(", refill)
+        self.assertIn("noRoomForNewStack = FillBags(", refill)
+
+        # Full stacks of the selected ammo in a quiver leave nothing to refill.
+        quiver = function_body(self.cpp, r"bool FillAmmoBag\(")
+        self.assertRegex(quiver, r"if \(!item\)\s*\{\s*hasEmptySlot = true;")
+        self.assertIn("hasOtherItem = hasOtherItem || slots[i].entry != ammoId;", quiver)
+        self.assertIn("return !hasEmptySlot && hasOtherItem;", quiver)
+
+        plain = function_body(self.cpp, r"bool FillBags\(")
+        self.assertRegex(plain, r"if \(wantStacks == 0\)\s*return false;")
+        self.assertRegex(plain, r"if \(freeSlots == 0 \|\| allowedStacks == 0\)\s*return true;")
 
     def test_docs_name_both_keys(self):
         config_doc = CONFIG_DOC.read_text()
@@ -105,9 +121,9 @@ class RunAmmoWiring(unittest.TestCase):
         ordinary = function_body(self.cpp, r"bool IsOrdinaryContainer\(Item\* item\)")
         self.assertIn("ITEM_CLASS_CONTAINER", ordinary)
         self.assertIn("ITEM_SUBCLASS_CONTAINER", ordinary)
-        fill_bags = function_body(self.cpp, r"void FillBags\(Player\* bot, std::uint32_t ammoId\)")
-        self.assertIn("ai::FreePlainBagSlots(", fill_bags)
-        self.assertRegex(fill_bags, r"NewStacksAllowed\(\s*ai::FreePlainBagSlots\(bot\)")
+        fill_bags = function_body(self.cpp, r"bool FillBags\(Player\* bot, std::uint32_t ammoId\)")
+        self.assertIn("freeSlots = ai::FreePlainBagSlots(bot)", fill_bags)
+        self.assertIn("NewStacksAllowed(freeSlots,", fill_bags)
         self.assertNotIn("FreeOrdinarySlots(", self.cpp)
         self.assertGreaterEqual(fill_bags.count("IsOrdinaryContainer("), 2)
 
