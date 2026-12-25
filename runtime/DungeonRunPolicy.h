@@ -4890,6 +4890,8 @@ struct Run
     std::map<std::string, std::uint32_t> ledgeHoldMemberPct;
     bool ledgeHoldPlayers = false;
     std::string ledgeHoldPauseWhy;
+    // #1319: how long this split (LedgePartySplit) has held the ledge pause back; 0 once a ledge fight is seen together or over.
+    std::uint32_t ledgeSplitHeldMs = 0;
     // The marked row whose fight is still on: the pets' hold stays on it after the row (ai::LedgeHoldFightStepNext).
     std::size_t ledgeHoldFightStep = ai::kNoLedgeFightStep;
     bool standLeashArrived = false;       // dmn-r10: a unit of the pulled pack came within ai::kStandPullChaseYd of the stand (StandLeashAwayTick); ends the leash's pull window
@@ -24625,8 +24627,10 @@ inline const PlanStep* LedgeHoldCalmRow(const Run& r, float& ax, float& ay, floa
 
 // A split party's fight is no stalled fight of the row (live Dire Maul West 234: the wipe return had moved one member, four
 // stood at the entrance with a far unit on one, and the calm pause named it). Off in a raid: one straggler of forty may
-// not switch the pause off.
+// not switch the pause off. #1319: at most kLedgeSplitHoldMs for one split, then the pause's clock runs as for a party
+// together (else only the fight ceiling and the walkers' allowance end it, about 13 minutes).
 constexpr float kLedgeSplitYd = 100.0f;
+constexpr std::uint32_t kLedgeSplitHoldMs = 180000;
 
 inline bool LedgePartySplit(const Facts& f, float ax, float ay, float az)
 {
@@ -24681,8 +24685,10 @@ inline void LedgeHoldCalmTick(Run& r, const Facts& f, std::uint32_t dt)
     const PlanStep* row = nullptr;
     if (Tuning().ledgeHold && !r.playerLed && !r.ledgeHoldPlayers && f.players.empty() && (r.standLeashOn || f.anyInCombat))
         row = LedgeHoldCalmRow(r, anchorX, anchorY, anchorZ);
+    bool const split = row && LedgePartySplit(f, anchorX, anchorY, anchorZ);
+    r.ledgeSplitHeldMs = split ? std::min(r.ledgeSplitHeldMs + dt, kLedgeSplitHoldMs) : 0;
     ai::LedgeHold line;
-    if (!row || !anyHostile || hurt || LedgePartySplit(f, anchorX, anchorY, anchorZ) ||
+    if (!row || !anyHostile || hurt || (split && r.ledgeSplitHeldMs < kLedgeSplitHoldMs) ||
         !ai::LedgeHoldFromText(row->ledge, line))
     {
         r.ledgeHoldCalmMs = 0;

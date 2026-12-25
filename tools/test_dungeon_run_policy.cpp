@@ -122728,6 +122728,52 @@ static void TestLedgeHoldSplitPartyNoPause()
     }
 }
 
+// #1319: a split holds the ledge pause back for kLedgeSplitHoldMs in all, then the 90 s clock runs and the run pauses with
+// its reason. One member stays at the far end, so the walkers' allowance holds the fight ceiling off. A member who comes
+// back within the time ends the split: the 90 s clock starts then, and the next split has its full time again.
+// Fail-before: LedgeHoldCalmTick started its clock over on every tick of a split party, so nothing paused at 270 s.
+static void TestLedgeHoldSplitHoldIsBounded()
+{
+    LedgeHoldTuningGuard guard(true);
+    DungeonPlan plan = LedgeV3Plan(true);
+    std::uint32_t const hold = kLedgeSplitHoldMs / kTickMs;
+    std::uint32_t const calm = ai::kLedgeHoldCalmPauseMs / kTickMs;
+    for (bool back : {false, true})
+    {
+        Run r = LedgeV3Armed(&plan);
+        Facts split = LedgeV3Fight(r, 100);
+        split.engagedUnits[0].x = r.standLeashX + 60.0f;
+        split.members.push_back(StandMember("Hunty", -150.0f));
+        split.fightWalkerWaitMs = 600000;
+        for (MemberFact& m : split.members)
+            m.engagedRead = true;
+        std::uint32_t ticks = 0;
+        while (ticks < hold - 4 && r.state == State::Running)
+        {
+            Tick(r, split);
+            ++ticks;
+        }
+        CHECK(r.state == State::Running && r.ledgeHoldCalmMs == 0 && r.ledgeSplitHeldMs == ticks * kTickMs);
+        if (back)
+        {
+            Facts together = split;
+            together.members.back() = StandMember("Hunty", -3.0f);
+            together.members.back().engagedRead = true;
+            Tick(r, together);
+            CHECK(r.ledgeSplitHeldMs == 0 && r.ledgeHoldCalmMs == kTickMs);
+            // Split once more: the whole time again.
+            ticks = 0;
+        }
+        while (ticks < hold + calm + 8 && r.state == State::Running)
+        {
+            Tick(r, split);
+            ++ticks;
+        }
+        CHECK(r.state == State::Paused && ticks >= hold + calm - 2 && ticks <= hold + calm + 2);
+        CHECK(r.note == "held: 9098 stays beyond the ledge, 60.0 yd from the stand");
+    }
+}
+
 // #1265 the pet net: the fourth live try's numbers. Line 16 -577 -> 37 -592; the hunter held 5.0 yd on the near side at
 // (32.9, -582.9); his pet at (4.0, -581.8), 10.9 yd past the line, on a unit at (4.5, -581.6) across the pit, a floor read under it.
 // The members' rule leaves a mover 3 yd or more past the line alone; a pet on a unit past the line comes back to its owner.
@@ -130772,6 +130818,7 @@ int main()
     TestLedgeHoldV3KeyOffAndNoLineAreToday();
     TestLedgeHoldV3CalmFightPausesAfterNinetySeconds();
     TestDireMaulWestSplitReturnBringsEveryone();
+    TestLedgeHoldSplitHoldIsBounded();
     TestReturnFarDropSparesAChase();
     TestLedgeHoldSplitPartyNoPause();
     TestLedgeHoldV3EventThrottleAndFloor();
