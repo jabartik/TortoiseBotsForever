@@ -33,7 +33,6 @@ inline constexpr Entry kTestedDefaults[] = {
     {"AiPlayerbot.DungeonRunAuraTactics", "1"},
     {"AiPlayerbot.DungeonRunAutoCc", "0"},
     {"AiPlayerbot.DungeonRunAutoCcAbove", "2"},
-    {"AiPlayerbot.DungeonRunBotKeysForPlayers", "1"},
     {"AiPlayerbot.DungeonRunFightForward", "1"},
     {"AiPlayerbot.DungeonRunFightTetherYd", "30.0"},
     {"AiPlayerbot.DungeonRunFightWalkerWaitSec", "600"},

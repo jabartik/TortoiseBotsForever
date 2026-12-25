@@ -218,6 +218,7 @@ PROVEN = {
     'AiPlayerbot.DungeonRunSeekWalkoutStandLog': '0',
     'AiPlayerbot.DungeonRunSeekWalkoutStandSight': '0',
     'AiPlayerbot.DungeonRunShadeHealerCover': '0',
+    'AiPlayerbot.DungeonRunSkullStaysOnHeldUnit': '0',
     'AiPlayerbot.DungeonRunStallGuards': '1',
     'AiPlayerbot.DungeonRunStandClearance': '0',
     'AiPlayerbot.DungeonRunStandDiscipline': '0',
@@ -273,6 +274,9 @@ PROVEN = {
     'TortoiseBots.Run.HoldClearOfIdle': '0',
     'TortoiseBots.Run.HoldUnreachableLead': '0',
     'TortoiseBots.Run.HunterLoneWolf': '0',
+    'TortoiseBots.Run.HunterStepOutRealRange': '0',
+    'TortoiseBots.Run.HunterStuckMelee': '0',
+    'TortoiseBots.Run.IdlePackFloor': '0',
     'TortoiseBots.Run.IdleStallSec': '90',
     'TortoiseBots.Run.IgnoreUnattackable': '0',
     'TortoiseBots.Run.JunkAtRests': '0',
@@ -285,6 +289,7 @@ PROVEN = {
     'TortoiseBots.Run.MemberFloorRescue': '0',
     'TortoiseBots.Run.MidBindResume': '1',
     'TortoiseBots.Run.MoveHealerGather': '0',
+    'TortoiseBots.Run.NoPathStepBack': '0',
     'TortoiseBots.Run.PackMopUp': '1',
     'TortoiseBots.Run.PatrolGateDirection': '1',
     'TortoiseBots.Run.PatrolGateEndPull': '1',
@@ -312,6 +317,7 @@ PROVEN = {
     'TortoiseBots.Run.RestFightIdleMates': '0',
     'TortoiseBots.Run.RestLines': '80 50 35 90 80 60',
     'TortoiseBots.Run.RestSettleMs': '4000',
+    'TortoiseBots.Run.RestWalksToPoint': '0',
     'TortoiseBots.Run.ReviveStandRead': '0',
     'TortoiseBots.Run.RogueShank': '1',
     'TortoiseBots.Run.RunnerGuard': '0',
@@ -319,6 +325,7 @@ PROVEN = {
     'TortoiseBots.Run.SelfAdjustMaxKills': '3',
     'TortoiseBots.Run.SelfAdjustMaxPerRun': '6',
     'TortoiseBots.Run.SelfRecover': '1',
+    'TortoiseBots.Run.SideRoomGates': '0',
     'TortoiseBots.Run.StallShortStepOff': '0',
     'TortoiseBots.Run.StandHoldOwnsTank': '1',
     'TortoiseBots.Run.StandHoldRangedHitKeep': '0',
@@ -327,12 +334,14 @@ PROVEN = {
     'TortoiseBots.Run.StandPullAdoptArrival': '1',
     'TortoiseBots.Run.StandPullAwayLocate': '0',
     'TortoiseBots.Run.StandPullBodyAfterLap': '1',
+    'TortoiseBots.Run.StandPullLeaveLaterRow': '0',
     'TortoiseBots.Run.StandPullShotAbortYd': '0',
     'TortoiseBots.Run.StandPullShotLosAhead': '0',
     'TortoiseBots.Run.StandPullWanderWaitSec': '20',
     'TortoiseBots.Run.StealthPassedDeadClear': '0',
     'TortoiseBots.Run.StockPotions': '1',
     'TortoiseBots.Run.TankHoldsKillFirstBoss': '0',
+    'TortoiseBots.Run.TargetEvents': '0',
     'TortoiseBots.Run.TetherHoldAfterChecks': '0',
     'TortoiseBots.Run.TetherIdleGuard': '1',
     'TortoiseBots.Run.ThrownFloorNet': '1',
@@ -377,6 +386,7 @@ PROVEN_OFF = (
 
 TOOL_ONLY = (
     'TortoiseBots.Run.EnterServerAreaTriggers', 'TortoiseBots.Run.SelfAdjust',
+    'TortoiseBots.Run.TargetEvents',
 )
 
 RAID_ONLY = (
@@ -426,6 +436,14 @@ UNPROVEN = (
     'TortoiseBots.Run.StealthPassedDeadClear', 'TortoiseBots.Run.TankHoldsKillFirstBoss',
     'TortoiseBots.Run.TetherHoldAfterChecks', 'TortoiseBots.Run.TwoLapRowTimeout',
     'TortoiseBots.Run.WipeReturnOwnStand',
+    'TortoiseBots.Run.HunterStepOutRealRange',
+    'TortoiseBots.Run.HunterStuckMelee',
+    'TortoiseBots.Run.IdlePackFloor',
+    'TortoiseBots.Run.NoPathStepBack',
+    'TortoiseBots.Run.RestWalksToPoint',
+    'TortoiseBots.Run.SideRoomGates',
+    'TortoiseBots.Run.StandPullLeaveLaterRow',
+    'AiPlayerbot.DungeonRunSkullStaysOnHeldUnit',
 )
 
 NEEDED_OFF = {
