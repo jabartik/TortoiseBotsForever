@@ -235,6 +235,36 @@ class RunningWalkSupervision(unittest.TestCase):
         self.assertIn("routes.erase(it);", sup)
 
 
+class GandlingRoomTeleport(unittest.TestCase):
+    """Gandling (Scholomance, map 289): the tank's tank_ignore row names the room's Risen Guardians 11598. The idle guard
+    skips that entry, and a walk back whose point has no floor (the room wall) heads to the reference's own spot instead."""
+
+    def setUp(self):
+        self.reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        self.body = function_body(
+            self.reach, "bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz)")
+
+    def test_idle_read_skips_the_ported_add(self):
+        idle = function_body(self.reach, "static void FightTetherIdleRead(")
+        self.assertIn("FightTetherPortedAdd(bot)", idle)
+        self.assertIn("ai::FightTetherIdleCounts(portedAdd, unit->GetEntry())", idle)
+        self.assertLess(idle.index("FightTetherPortedAdd(bot)"), idle.index("for ("))
+
+    def test_ported_add_comes_from_the_five_man_tank_ignore_row(self):
+        fn = function_body(self.reach, "FightTetherPortedAdd(Player* bot)")
+        self.assertIn("IsNonRaidDungeon", fn)
+        self.assertIn("BossTacticKind::TankIgnore", fn)
+        self.assertIn("GetBossTactics()", fn)
+        self.assertIn("BotLedRunLead(bot)", fn)
+
+    def test_the_walk_back_to_the_reference_stands_before_the_headway_note_and_no_floor_log(self):
+        block = self.body.index("FightTetherWalksToReference(")
+        self.assertLess(block, self.body.index("FightTetherNoteWalkHeadway(walked"))
+        self.assertLess(block, self.body.index("no floor at"))
+        self.assertIn("FightTetherReference(tether, m", self.body[block:block + 800])
+        self.assertIn("WalkEndFloorAt(bot, wx, wy, wz, z)", self.body[block:block + 800])
+
+
 class PolicyHelpersPresent(unittest.TestCase):
     def test_pure_ring_and_wake_policy_is_declared(self):
         policy = text("ai/playerbot/policy/combat/FightTetherPolicy.h")

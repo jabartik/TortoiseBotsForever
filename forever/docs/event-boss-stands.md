@@ -1,8 +1,8 @@
-# Summoned Stratholme boss stands and the Gandling gap
+# Summoned Stratholme boss stands and the Gandling room
 
 The [review decision](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/merge_requests/864)
 authorizes plain tank/melee/ranged coverage for Timmy and Ramstein, without special
-tactics, and retains Gandling as a visible gap. The additive migration is
+tactics. The additive migration is
 `2026_12_05_91_tortoisebots_stratholme_event_stands.sql`; no applied migration changes.
 
 ## Coordinates and ordinary stand behavior
@@ -51,10 +51,18 @@ radius. The local cast-based tactics read only currently active casts
 not proof that an avoid/interrupt window exists. Taunt-after-cast is not an enabled
 five-man kind (`ai/playerbot/BossTacticsFiveManPolicy.h:26–32`). No such rows added.
 
-## Gandling remains an explicit gap
+## Gandling: the tactic rows and the walk back
 
-Exact known-gap reason: **room teleport not handled: a ported member fights its
-way out alone**. The Gandling plan leg and boss entry remain unchanged.
+The Gandling plan leg and boss entry remain unchanged.
+`2026_12_25_00_tortoisebots_boss_tactics_gandling.sql` gives Darkmaster Gandling
+(map 289, boss entry 1853) three `ai_boss_tactic` rows (it replaces any earlier
+rows of his in one transaction, plain VALUES, no plan row):
+
+| kind | target | priority | what it does |
+|---|---|---|---|
+| `tank_ignore` | 11598 | 0 | the tank leaves the Risen Guardians the portal raises in the side rooms to the damage dealers |
+| `kill_first` | 11598 | 1 | a damage dealer kills a guardian on the healer first, else the nearest |
+| `kill_first` | 1853 | 1 | Gandling himself, at the same priority as his guardians |
 
 At the same core pin, `scholomance/classic_instance_scholomance.cpp:550–558`
 removes portal-target threat and triggers a room portal; `:591–601` raises Risen
@@ -62,11 +70,16 @@ Guardians and registers them to the closed room gate. `:381–403` releases the 
 after its registered guardians are dead/gone. Guardian entry 11598 is in
 `scholomance/classic_scholomance.h:51`; the portal scripts are bound in
 `sql/custom/world/2026_10_16_11_world_classic_gandling_shadow_portal.sql:5–14`.
+No stand row is added: a fixed stand can conflict with the forced room teleport.
 
-A Gandling-only kill-first row would not implement room isolation/rejoin and may
-not even activate when Gandling is absent from the ported bot's engaged-unit scan
-(`SliceBossTactics.cpp:274–313`). Ordinary kill-first excludes tanks, healers and
-ordered bots (`:325–327`). A fixed stand can also conflict with a forced room
-teleport. No surrogate tactic or stand is added to make coverage appear complete.
-The test names only Gandling as the new gap; Timmy and Ramstein must have real
-stand rows and cannot pass through that exception.
+The fight tether walks a teleported member back when the walk's straight end
+point has no floor (a wall), and only for a five-man dungeon whose living tank has
+a live attacker with a `tank_ignore` row on that map: it reads the row's target
+entry (11598) and walks the member to its reference's own spot (the tank's spot
+for a healer, else the anchor), flooring that point there. The idle guard also
+skips that entry there, so the room's guardians are not treated as an idle pack
+the walk back must stay clear of. Everywhere else, raids included, the tether is
+unchanged, and there is no new setting. The plan test pins these three rows,
+requires `KNOWN_GAPS == {}`, and checks that no other five-man map in
+`forever/sql/world` carries a `tank_ignore` row. A live run is still required to
+prove the room teleport and the walk back end to end.

@@ -585,6 +585,20 @@ namespace ai
         return FightTetherIdleGuardActive(t) && walkWakesIdle;
     }
 
+    // Gandling (map 289) on a five-man map: the tank's tank_ignore row names the room's Risen Guardians 11598. That entry is
+    // the room's idle guard, not an idle pack the walk back must stay clear of (portedAdd = 0 elsewhere: every entry counts).
+    inline bool FightTetherIdleCounts(std::uint32_t portedAdd, std::uint32_t entry)
+    {
+        return !(portedAdd != 0 && entry == portedAdd);
+    }
+
+    // A teleported member whose straight way back has no floor (a wall): with a five-man tank_ignore row the walk goes to the
+    // reference's own spot instead (the tank's or the anchor's). Elsewhere, or when the first point has a floor, unchanged.
+    inline bool FightTetherWalksToReference(std::uint32_t portedAdd, bool floored)
+    {
+        return portedAdd != 0 && !floored;
+    }
+
     // The radius of the ring a refused walk looks for its point on: the bound less its margin; a healer's also inside its heal reach
     // (FightTetherHealYd) with horizontal room for the landing floor to differ from the reference by kStandLeashStepOutDropYd:
     // the reach is 3D, so the horizontal leg is sqrt(reach^2 - drop^2). <= 0: no room, no ring.

@@ -11,7 +11,9 @@
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/FormationStationPolicy.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
+#include "playerbot/BossTacticsMgr.h"
 #include "runtime/PlayerbotAIStorage.h"
+#include "ObjectAccessor.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/PullAggroEstimatePolicy.h"   // AggroWakeRangeYd: the idle pack's waking range against the member
 #include "host/TbCoreGlue.h"
@@ -2787,19 +2789,44 @@ bool ShortenOutOfHazards(PlayerbotAI* ai, Player* bot, ai::FightTether const& te
 }
 }
 
+// Gandling's room (Scholomance, map 289): the tank's tank_ignore row names the Risen Guardians 11598 the portal puts in the side
+// rooms. Only a five-man map has such a row; the walk back and the idle guard use it.
+static std::uint32_t FightTetherPortedAdd(Player* bot)
+{
+    Map* const map = bot ? bot->GetMap() : nullptr;
+    if (!map || !map->IsNonRaidDungeon())
+        return 0;
+    Player* const tank = ObjectAccessor::GetPlayer(*bot, TortoiseBots::BotCommands::BotLedRunLead(bot));
+    if (!tank || !tank->IsAlive() || tank->GetMap() != map)
+        return 0;
+    for (Unit* unit : tank->getAttackers())
+    {
+        if (!unit || !unit->IsAlive())
+            continue;
+        const std::vector<ai::BossTacticRow>* const rows = ai::GetBossTactics().Rows(bot->GetMapId(), unit->GetEntry());
+        if (!rows)
+            continue;
+        for (ai::BossTacticRow const& row : *rows)
+            if (row.kind == ai::BossTacticKind::TankIgnore)
+                return row.targetEntry;
+    }
+    return 0;
+}
+
 // TetherIdleGuard (Fix B, brd-r23-1217): the idle packs of the member's read, with their entries. The read is the leash's own
 // (StandPullIdlePackRadius: hostile, aggressive, no victim, not in combat, not crowd-controlled), so the fight's own pack never blocks it.
 static void FightTetherIdleRead(PlayerbotAI* ai, Player* bot, std::vector<ai::StandPullIdlePack>& packs, std::vector<uint32>& entries)
 {
     if (!ai || !bot || !ai->GetAiObjectContext())
         return;
+    std::uint32_t const portedAdd = FightTetherPortedAdd(bot);
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
     {
         float const radius = StandPullIdlePackRadius(ai, bot, guid);
         if (radius <= 0.0f)
             continue;
         Unit* const unit = ai->GetUnit(guid);
-        if (!unit || !unit->IsInWorld())
+        if (!unit || !unit->IsInWorld() || !ai::FightTetherIdleCounts(portedAdd, unit->GetEntry()))
             continue;
         packs.push_back(ai::StandPullIdlePack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()});
         entries.push_back(unit->GetEntry());
@@ -2862,7 +2889,21 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
     // whatever lies below).
     auto endFloor = [&](float probeZ, float& z) { return WalkEndFloorAt(bot, wx, wy, probeZ, z); };
     auto wetEnd = [&] { return WalkEndSwims(bot, wx, wy, wz); };
-    bool const floored = ai::FightTetherWalkFloor(tether, m, wx, wy, wz, wetEnd(), endFloor);
+    bool floored = ai::FightTetherWalkFloor(tether, m, wx, wy, wz, wetEnd(), endFloor);
+    // Gandling's room: the straight way back can lie in a wall (no floor). A five-man boss with a tank_ignore row walks the
+    // member to its reference's own spot instead (the tank's or the anchor's), and that spot's floor is read there.
+    if (!floored)
+    {
+        std::uint32_t const portedAdd = FightTetherPortedAdd(bot);
+        if (ai::FightTetherWalksToReference(portedAdd, floored))
+        {
+            ai::FightTetherReference(tether, m, wx, wy, wz);
+            float z = 0.0f;
+            floored = WalkEndFloorAt(bot, wx, wy, wz, z);
+            if (floored)
+                wz = z;
+        }
+    }
     // A healer outside the tether only for sight stays where the walk would hide the friend he has to heal.
     FightTetherMember seeing = m;
     seeing.seesTank = true;

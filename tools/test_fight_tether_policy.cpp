@@ -594,6 +594,17 @@ int main()
         CHECK(!FightTetherIdleGuardActive(t));
     }
 
+    // Gandling's room teleport (scholomance, map 289): the tank's tank_ignore row names the room's Risen Guardians 11598. A
+    // teleported member's straight way back can lie in a wall (no floor), and the room's guardians are no idle pack to keep off.
+    {
+        CHECK(FightTetherIdleCounts(0, 11598));            // no five-man tank_ignore row: every idle unit counts
+        CHECK(!FightTetherIdleCounts(11598, 11598));       // the room's Risen Guardians do not
+        CHECK(FightTetherIdleCounts(11598, 10489));        // any other idle unit still does
+        CHECK(FightTetherWalksToReference(11598, false));  // no floor on the way: walk to the reference's own spot
+        CHECK(!FightTetherWalksToReference(11598, true));  // a floored point stays as it is
+        CHECK(!FightTetherWalksToReference(0, false));     // no row: unchanged
+    }
+
     // TetherIdleGuard follow-up (12-17): the tether walk's point generator carries its own id; another point move (an explicit
     // order's id 0) is not the guarded walk, so it is never judged or stopped by the guard.
     {

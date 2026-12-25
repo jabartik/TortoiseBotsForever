@@ -86,7 +86,7 @@ The plan on dev is eleven legs, and the run plays them in order.
 
 ## The bosses
 
-The shipped boss-tactic SQL carries a row for Instructor Malicia, The Ravenian, Lorekeeper Polkelt, Lady Illucia Barov, Rattlegore, Vectus, Ras Frostwhisper and Lord Alexei Barov; Jandice Barov, Doctor Theolen Krastinov and Darkmaster Gandling have none.
+The shipped boss-tactic SQL carries rows for Instructor Malicia, The Ravenian, Lorekeeper Polkelt, Lady Illucia Barov, Rattlegore, Vectus, Ras Frostwhisper, Lord Alexei Barov and Darkmaster Gandling (the tank leaves his Risen Guardians to the damage dealers, who kill a guardian on the healer first; a member teleported into a side room walks back to the tank); Jandice Barov and Doctor Theolen Krastinov have none.
 
 | Boss | Leg / step | What the group does |
 | :--- | :---: | :--- |
