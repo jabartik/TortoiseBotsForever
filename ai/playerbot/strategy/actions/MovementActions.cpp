@@ -96,7 +96,6 @@
 #include "DB2Stores.h"
 #include "PetPackets.h"
 #include "playerbot/policy/travel/PointDangerPolicy.h"
-#include "playerbot/policy/travel/TravelRefusedGoalPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/combat/MoveOutCollisionPolicy.h"
 #include "playerbot/policy/combat/FleeClearIdlePolicy.h"
@@ -1786,44 +1785,41 @@ std::atomic<uint32_t> MovementAction::routeRebuildCount{ 0 };
 
 namespace
 {
-    // World thread only: bot actions are its only callers, the travel path workers never reach it. The world's maps
-    // are never unloaded and instanced ones are not remembered, so entries just age out.
-    ai::RefusedTravelGoals s_refusedTravelGoals;
-
     ai::TravelMemoPoint TravelMemoPointOf(WorldPosition const& pos)
     {
         return { pos.GetMapId(), pos.getX(), pos.getY(), pos.getZ() };
     }
 }
 
-bool MovementAction::HoldTravelSearch(WorldPosition const& startPosition)
+ai::TravelSearchAnswer const* MovementAction::HeldTravelSearch(WorldPosition const& startPosition,
+    WorldPosition const& searched, bool nodeRoute) const
 {
-    if (!travelGoal)
-        return false;
-    travelGoalHeld = s_refusedTravelGoals.Refused(static_cast<uint32>(bot->GetGUID().GetCounter()),
-        TravelMemoPointOf(startPosition), TravelMemoPointOf(*travelGoal), WorldTimer::getMSTime(), travelGoalAnswer);
-    return travelGoalHeld;
+    if (!travelMemory)
+        return nullptr;
+    return travelMemory->Find(TravelMemoPointOf(startPosition), TravelMemoPointOf(searched), nodeRoute,
+        WorldTimer::getMSTime());
 }
 
 void MovementAction::NoteTravelSearch(WorldPosition const& startPosition, WorldPosition const& searched,
-    TravelPath& found, uint32 pathType, bool navmesh)
+    TravelPath& found, bool nodeRoute)
 {
-    if (!travelGoal)
+    if (!travelMemory)
         return;
-    float gap = 0.0f;
-    bool hasPath = !found.empty();
-    if (hasPath)
+    bool const empty = found.empty();
+    float fromStart = 0.0f;
+    if (!empty)
     {
         WorldPosition const back = found.GetBack();
-        hasPath = back.GetMapId() == searched.GetMapId();
-        gap = hasPath ? back.distance(searched) : 0.0f;
+        if (back.GetMapId() != startPosition.GetMapId())
+            return;
+        fromStart = back.distance(startPosition);
     }
-    if (ai::TravelSearchReached(hasPath, gap))
+    if (!ai::TravelSearchGaveNoWalk(empty, fromStart))
         return;
-    if (navmesh) // a node route is another question than the failed row's direct probe
-        travelGoalAnswer = pathType;
-    s_refusedTravelGoals.Remember(static_cast<uint32>(bot->GetGUID().GetCounter()), TravelMemoPointOf(startPosition),
-        TravelMemoPointOf(*travelGoal), pathType, WorldTimer::getMSTime());
+    travelMiss.set = true;
+    travelMiss.start = TravelMemoPointOf(startPosition);
+    travelMiss.goal = TravelMemoPointOf(searched);
+    travelMiss.answer = { nodeRoute, empty, WorldPosition::LastPathStepType(), TravelNodeMap::LastRouteFail() };
 }
 
 TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, const WorldPosition& endPosition, Unit* mover, LastMovement& lastMove, bool& routePending)
@@ -1878,9 +1874,16 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
             }
         }
 
-        if (HoldTravelSearch(startPosition))
-            return TravelPath();
-
+        // A search this thread just ran for nothing is not run again: its answer stands in and the move goes on as then.
+        if (ai::TravelSearchAnswer const* held = HeldTravelSearch(startPosition, endPosition, true))
+        {
+            TravelNodeMap::LastRouteFail() = held->routeFail;
+            WorldPosition::LastPathStepType() = held->pathType;
+            if (!held->emptyRoute)
+                outMovePath.addPath(std::vector<WorldPosition>{ startPosition });
+        }
+        else
+        {
         tbhost::travel::asyncpath::Answer answer;
         switch (tbhost::travel::asyncpath::Request(bot, startPosition, endPosition, answer))
         {
@@ -1895,28 +1898,32 @@ TravelPath MovementAction::ResolveMovePath(const WorldPosition& startPosition, c
                 return TravelPath();
             case tbhost::travel::asyncpath::Ask::Inline:
                 outMovePath = sTravelNodeMap.GetFullPath(startPosition, endPosition, bot); //Pathfind using nodes.
+                NoteTravelSearch(startPosition, endPosition, outMovePath, true); // a worker's search holds nothing up
                 break;
+        }
         }
     }
     else
     {
-        if (HoldTravelSearch(startPosition))
-            return TravelPath();
-
-        std::vector<WorldPosition> path = startPosition.GetPathTo(endPosition, bot); //Navemesh pathfinding only.
+        std::vector<WorldPosition> path;
+        ai::TravelSearchAnswer const* held = HeldTravelSearch(startPosition, endPosition, false);
+        if (held)
+        {
+            WorldPosition::LastPathStepType() = held->pathType;
+            if (!held->emptyRoute)
+                path.push_back(startPosition);
+        }
+        else
+            path = startPosition.GetPathTo(endPosition, bot); //Navemesh pathfinding only.
         rebuiltPathType = WorldPosition::LastPathStepType();
 
         outMovePath.addPath(path);
+        if (!held)
+            NoteTravelSearch(startPosition, endPosition, outMovePath, false);
     }
 
     // A route-cache hit returned above, so reaching this line means the route was planned.
     routeRebuildCount.fetch_add(1, std::memory_order_relaxed);
-
-    // A route or a walk that got somewhere reads "incomplete": the last step's own type says nothing about the goal
-    // then, and "not found" is only right when the one search answered so from the start.
-    bool const gotOn = useNodeRoute || (!outMovePath.empty() && outMovePath.GetBack().distance(startPosition) > 1.0f);
-    uint32 const answer = gotOn ? static_cast<uint32>(PATHFIND_INCOMPLETE) : rebuiltPathType;
-    NoteTravelSearch(startPosition, endPosition, outMovePath, answer, !useNodeRoute);
 
     if (!lastMove.lastPath.empty() && !outMovePath.empty() && lastMove.lastPath.GetBack().distance(endPosition) <= outMovePath.GetBack().distance(endPosition))
     {
@@ -3637,12 +3644,6 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
         bool routePending = false;
         movePath = ResolveMovePath(startPos, endPos, mover, lastMove, routePending);
         lastMove.routePending = routePending;
-        if (travelGoalHeld)
-        {
-            // This goal failed from about here a moment ago: the move fails as it did then, without the search.
-            lastMove.moveFailReason = MOVE_FAIL_GOAL_REFUSED;
-            return false;
-        }
         if (routePending)
         {
             // The long route is being searched off the world thread; the bot keeps what it is doing (a walk in progress

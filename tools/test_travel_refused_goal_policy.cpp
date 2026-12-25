@@ -12,81 +12,90 @@
 
 using namespace ai;
 
+static TravelSearchMiss Miss(TravelMemoPoint const& start, TravelMemoPoint const& goal, bool nodeRoute = false)
+{
+    TravelSearchMiss miss;
+    miss.set = true;
+    miss.start = start;
+    miss.goal = goal;
+    miss.answer = { nodeRoute, !nodeRoute, 0x08, "startwalk" };
+    return miss;
+}
+
 int main()
 {
     TravelMemoPoint const start{ 1, 101.0f, 201.0f, 11.0f };
     TravelMemoPoint const goal{ 1, 151.0f, 251.0f, 11.0f };
-    std::uint32_t type = 0;
 
-    // A refused goal asked again within 60 s, by the same bot from about the same place.
-    RefusedTravelGoals table;
-    CHECK(!table.Refused(7, start, goal, 1000, type));
-    table.Remember(7, start, goal, 0x04, 1000);
-    CHECK(table.Refused(7, start, goal, 1001, type));
-    CHECK(type == 0x04);
-    CHECK(table.Refused(7, start, goal, 60999, type));
-    // 9 yd on, over the cell edge: still the same bot's place.
-    CHECK(table.Refused(7, { 1, 110.0f, 201.0f, 11.0f }, goal, 2000, type));
+    // Only a search that gave no walk is a miss: a partial route that leads away is a walk as before.
+    CHECK(TravelSearchGaveNoWalk(true, 0.0f));
+    CHECK(TravelSearchGaveNoWalk(false, 0.0f));
+    CHECK(TravelSearchGaveNoWalk(false, 1.0f));
+    CHECK(!TravelSearchGaveNoWalk(false, 1.1f));
+    CHECK(!TravelSearchGaveNoWalk(false, 9.0f)); // under 10 yd is a walk too
+
+    // Nothing is remembered without a miss, or when the move walked after all.
+    RefusedTravelGoals none;
+    none.Remember(TravelSearchMiss(), false, 1000);
+    CHECK(!none.Find(start, goal, false, 1001));
+    none.Remember(Miss(start, goal), true, 1000);
+    CHECK(!none.Find(start, goal, false, 1001));
+
+    // Asked again within 60 s from about the same place: the same answer, with all that the failed search left.
+    RefusedTravelGoals mine;
+    mine.Remember(Miss(start, goal), false, 1000);
+    TravelSearchAnswer const* held = mine.Find(start, goal, false, 1001);
+    CHECK(held);
+    CHECK(held->pathType == 0x08 && held->emptyRoute && !held->nodeRoute && held->routeFail == "startwalk");
+    CHECK(mine.Find(start, goal, false, 60999));
+    CHECK(mine.Find({ 1, 111.0f, 201.0f, 16.0f }, goal, false, 2000)); // 10 yd on, 5 yd up
 
     // After 60 s it is searched again.
-    CHECK(!table.Refused(7, start, goal, 61000, type));
+    CHECK(!mine.Find(start, goal, false, 61000));
 
-    // From another place: more than 10 yd on, or another floor.
-    CHECK(!table.Refused(7, { 1, 112.0f, 201.0f, 11.0f }, goal, 2000, type));
-    CHECK(!table.Refused(7, { 1, 101.0f, 201.0f, 25.0f }, goal, 2000, type));
-    CHECK(!table.Refused(7, { 0, 101.0f, 201.0f, 11.0f }, goal, 2000, type));
-    // Another goal is searched.
-    CHECK(!table.Refused(7, start, { 1, 160.0f, 251.0f, 11.0f }, 2000, type));
+    // From another place, for another goal, or by the other kind of search.
+    CHECK(!mine.Find({ 1, 111.5f, 201.0f, 11.0f }, goal, false, 2000));
+    CHECK(!mine.Find({ 1, 101.0f, 201.0f, 16.5f }, goal, false, 2000));
+    CHECK(!mine.Find({ 0, 101.0f, 201.0f, 11.0f }, goal, false, 2000));
+    CHECK(!mine.Find(start, { 1, 153.0f, 251.0f, 11.0f }, false, 2000));
+    CHECK(!mine.Find(start, goal, true, 2000));
 
-    // Another bot: the same start cell and goal cell count, 9 yd in the next cell does not.
-    CHECK(table.Refused(8, { 1, 109.0f, 209.0f, 19.0f }, goal, 2000, type));
-    CHECK(!table.Refused(8, { 1, 110.0f, 201.0f, 11.0f }, goal, 2000, type));
+    // Each bot's own: another bot on the very spot has its own table and searches.
+    RefusedTravelGoals other;
+    CHECK(!other.Find(start, goal, false, 1001));
 
     // The millisecond clock wraps.
     RefusedTravelGoals wrapped;
-    wrapped.Remember(7, start, goal, 0x08, 0xFFFFFF00u);
-    CHECK(wrapped.Refused(7, start, goal, 100, type));
-    CHECK(!wrapped.Refused(7, start, goal, 60000, type));
+    wrapped.Remember(Miss(start, goal), false, 0xFFFFFF00u);
+    CHECK(wrapped.Find(start, goal, false, 100));
+    CHECK(!wrapped.Find(start, goal, false, 60000));
 
-    // Table full: the oldest entry goes, the others and the new one stay.
+    // Table full: the oldest goes.
     RefusedTravelGoals full;
     for (std::uint32_t i = 0; i < kRefusedGoalSlots; ++i)
-        full.Remember(100 + i, start, { 1, 1000.0f + 10.0f * i, 251.0f, 11.0f }, 0x04, 1000 + i);
-    full.Remember(7, start, goal, 0x04, 2000);
-    CHECK(full.Refused(7, start, goal, 2001, type));
-    CHECK(!full.Refused(100, start, { 1, 1000.0f, 251.0f, 11.0f }, 2001, type));
-    CHECK(full.Refused(101, start, { 1, 1010.0f, 251.0f, 11.0f }, 2001, type));
+        full.Remember(Miss(start, { 1, 1000.0f + 10.0f * i, 251.0f, 11.0f }), false, 1000 + i);
+    full.Remember(Miss(start, goal), false, 2000);
+    CHECK(full.Find(start, goal, false, 2001));
+    CHECK(!full.Find(start, { 1, 1000.0f, 251.0f, 11.0f }, false, 2001));
+    CHECK(full.Find(start, { 1, 1010.0f, 251.0f, 11.0f }, false, 2001));
 
-    // The same bot and goal keep one entry: asking it from many places does not push the others out.
+    // A goal keeps one entry, the newest start, also when an older entry has run out before it.
     RefusedTravelGoals one;
-    one.Remember(9, start, goal, 0x04, 1000);
-    for (std::uint32_t i = 0; i < 2 * kRefusedGoalSlots; ++i)
-        one.Remember(7, { 1, 100.0f * i, 0.0f, 0.0f }, goal, 0x04, 1001);
-    CHECK(one.Refused(9, start, goal, 1002, type));
+    one.Remember(Miss(start, { 1, 1000.0f, 251.0f, 11.0f }), false, 1000);
+    one.Remember(Miss(start, goal), false, 30000);
+    one.Remember(Miss({ 1, 300.0f, 201.0f, 11.0f }, goal), false, 62000);
+    CHECK(!one.Find(start, goal, false, 62001));
+    CHECK(one.Find({ 1, 300.0f, 201.0f, 11.0f }, goal, false, 62001));
 
     // A player's order, a player's bot, a dungeon, water and a transport are always searched.
     CHECK(TravelGoalMemoryApplies({}));
-    TravelGoalAsk ask;
-    ask.ordered = true;
-    CHECK(!TravelGoalMemoryApplies(ask));
-    ask = {};
-    ask.realPlayer = true;
-    CHECK(!TravelGoalMemoryApplies(ask));
-    ask = {};
-    ask.instanced = true;
-    CHECK(!TravelGoalMemoryApplies(ask));
-    ask = {};
-    ask.inWater = true;
-    CHECK(!TravelGoalMemoryApplies(ask));
-    ask = {};
-    ask.onTransport = true;
-    CHECK(!TravelGoalMemoryApplies(ask));
-
-    // A goal that is reached is not remembered, however slow its search was: the verdict has no time in it.
-    CHECK(TravelSearchReached(true, 0.0f));
-    CHECK(TravelSearchReached(true, 4.9f));
-    CHECK(!TravelSearchReached(true, 5.1f));   // partial or cut off
-    CHECK(!TravelSearchReached(false, 0.0f));  // no path
+    for (int i = 0; i < 5; ++i)
+    {
+        TravelGoalAsk ask;
+        bool* const flags[5] = { &ask.realPlayer, &ask.ordered, &ask.instanced, &ask.inWater, &ask.onTransport };
+        *flags[i] = true;
+        CHECK(!TravelGoalMemoryApplies(ask));
+    }
 
     std::cout << "RESULT: PASS (test_travel_refused_goal_policy)\n";
     return 0;

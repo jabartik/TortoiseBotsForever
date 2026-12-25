@@ -21,7 +21,6 @@
 #include "playerbot/RouteReplayPolicy.h"
 #include "playerbot/TravelLegChainPolicy.h"
 #include "playerbot/policy/travel/TravelRoutePolicy.h"
-#include "playerbot/policy/travel/TravelRefusedGoalPolicy.h"
 #include "host/TbPerfGuard.h"
 #include "playerbot/policy/travel/FlightErrandPolicy.h"
 #include "playerbot/policy/travel/BotPartyLeaderTravelPolicy.h"
@@ -2004,25 +2003,18 @@ bool MoveToTravelTargetAction::Execute(Event& event)
     bool const wasMoving = bot->isMoving();
     int32 const remainBefore = (bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized())
         ? bot->movespline->timeRemaining() : -1;
-    // #1265: a goal whose search just failed from about here is not searched again for a minute. A staged walk
-    // (flight master, lift) has its own goal.
-    WorldPosition const goal = hasFlightPlan || liftStaged ? WorldPosition(uint32(mapId), x, y, z) : location;
+    // #1265: a search that just gave no walk from about here is not run again for a minute; the move is as it was.
     ai::TravelGoalAsk ask;
     ask.realPlayer = ai->HasRealPlayerMaster();
     ask.ordered = target->IsForced() || target->IsTbPinned();
     ask.instanced = bot->GetMap()->Instanceable();
     ask.inWater = bot->IsInWater();
     ask.onTransport = bot->GetTransport() != nullptr;
-    travelGoalHeld = false;
-    travelGoalAnswer = 0;
-    travelGoal = ai::TravelGoalMemoryApplies(ask) ? &goal : nullptr;
+    travelMiss = ai::TravelSearchMiss();
+    travelMemory = ai::TravelGoalMemoryApplies(ask) ? &refusedGoals : nullptr;
     bool canMove = MoveTo(mapId, x, y, z, false, false, false, false, "move_travel");
-    travelGoal = nullptr;
-    bool const goalHeld = travelGoalHeld;
-    travelGoalHeld = false;
-    // A part of the way that is still being walked is finished first; it counts once the bot stands.
-    if (!canMove && goalHeld && bot->isMoving())
-        return true;
+    travelMemory = nullptr;
+    refusedGoals.Remember(travelMiss, canMove, WorldTimer::getMSTime());
     if (canMove)
     {
         // Record the travel destination itself (not this leg's staging point, e.g. a lift foot on the way): a
@@ -2103,8 +2095,6 @@ bool MoveToTravelTargetAction::Execute(Event& event)
             std::string pathTag;
             if (location.GetMapId() != bot->GetMapId())
                 pathTag = "crossmap";
-            else if (travelGoalAnswer) // the probe would ask the same goal again
-                pathTag = TravelMoveFailPathTag(travelGoalAnswer);
             else
             {
                 PathGenerator probe(bot);

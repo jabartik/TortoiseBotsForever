@@ -19,6 +19,7 @@
 #include "playerbot/policy/combat/TankFacingPolicy.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "playerbot/policy/combat/PetIdleHoldPolicy.h"
+#include "playerbot/policy/travel/TravelRefusedGoalPolicy.h"
 #include "playerbot/policy/loot/LootApproachPolicy.h"
 #include <atomic>
 #include <functional>
@@ -283,19 +284,17 @@ namespace ai
         void BeforeExecute() override;
     private:
         uint32 failNoteMark = 0; // LastMovement::moveTries before this Execute
-        // The refused-goal memory's answer before a new search (TravelRefusedGoalPolicy.h): true, none is run.
-        bool HoldTravelSearch(WorldPosition const& startPosition);
-        // What this turn's search answered: a goal the path does not reach is remembered.
-        void NoteTravelSearch(WorldPosition const& startPosition, WorldPosition const& searched,
-            TravelPath& found, uint32 pathType, bool navmesh);
+        // What the same search answered within the last minute, or null: search (TravelRefusedGoalPolicy.h).
+        ai::TravelSearchAnswer const* HeldTravelSearch(WorldPosition const& startPosition, WorldPosition const& searched,
+            bool nodeRoute) const;
+        // This turn's own search: one that gave no walk is noted for the caller.
+        void NoteTravelSearch(WorldPosition const& startPosition, WorldPosition const& searched, TravelPath& found,
+            bool nodeRoute);
     protected:
-        // Set by MoveToTravelTargetAction for the length of its walk call: the travel goal the memory is kept for.
-        // Null for every other move, which is always searched.
-        WorldPosition const* travelGoal = nullptr;
-        bool travelGoalHeld = false;     // the memory answered this turn: no search ran
-        // What the path toward the goal answered when it does not get there, remembered or this turn's own
-        // navmesh search (0: neither): the failed move's row takes it instead of probing the same goal again.
-        uint32 travelGoalAnswer = 0;
+        // Set by MoveToTravelTargetAction for the length of its walk call: that bot's memory. Null for every other
+        // move, which is always searched.
+        ai::RefusedTravelGoals const* travelMemory = nullptr;
+        ai::TravelSearchMiss travelMiss;
     public:
 
         static bool MinimalMove(PlayerbotAI* ai);

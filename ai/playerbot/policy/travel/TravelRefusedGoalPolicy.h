@@ -4,19 +4,20 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
-// Pure policy: a travel goal whose path search did not reach it is not searched again from about the same place for
-// a minute (MoveToTravelTargetAction -> MovementAction::ResolveMovePath). One search step toward such a goal held
-// the world thread for up to 1.6 s, and the bot asked it again on every travel turn. The search itself is not
-// changed, and a bot that gets on along a partial route is never held: it asks from another place.
+// Pure policy: a travel search that gave no walk at all is not run again from about the same place for a minute
+// (MoveToTravelTargetAction -> MovementAction::ResolveMovePath). One such search held the world thread for up to
+// 1.6 s, and the bot asked it again on every travel turn. Only the search is spared: the bot is handed what it
+// answered then, so the move fails, counts and recovers exactly as it did. The memory is each bot's own.
 namespace ai
 {
     constexpr std::uint32_t kRefusedGoalMs = 60000;
-    constexpr float kRefusedGoalSameStartYd = 10.0f;  // the same bot: this near the start that failed
-    constexpr float kRefusedGoalStartCellYd = 10.0f;  // any bot: the same start cell
-    constexpr float kRefusedGoalCellYd = 5.0f;        // and the same goal cell
-    constexpr float kRefusedGoalReachYd = 5.0f;       // a path that ends this near the searched point reached it
-    constexpr std::size_t kRefusedGoalSlots = 128;
+    constexpr float kRefusedGoalStartYd = 10.0f;     // this near the start that failed
+    constexpr float kRefusedGoalStartHeightYd = 5.0f;  // and on about the same level
+    constexpr float kRefusedGoalSameYd = 1.0f;       // the same searched point
+    constexpr float kRefusedGoalNoWalkYd = 1.0f;     // a route that ends this near its start is no walk
+    constexpr std::size_t kRefusedGoalSlots = 4;
 
     struct TravelMemoPoint
     {
@@ -24,16 +25,32 @@ namespace ai
         float x = 0.0f, y = 0.0f, z = 0.0f;
     };
 
-    // The verdict of one search. Only the path counts: a goal the path reaches is never remembered, however long
-    // the search took; no path, a partial one and one cut off short of the point all are.
-    inline bool TravelSearchReached(bool hasPath, float endGapYd)
+    // What a search left behind, to be handed out again in its place.
+    struct TravelSearchAnswer
     {
-        return hasPath && endGapYd <= kRefusedGoalReachYd;
+        bool nodeRoute = false;     // the travel graph was asked, not the navmesh alone
+        bool emptyRoute = false;    // not even the start point came back
+        std::uint32_t pathType = 0; // the core's type for the last step
+        std::string routeFail;      // why the travel graph had no route
+    };
+
+    // This turn's search gave no walk: kept until it is known that nothing was dispatched either.
+    struct TravelSearchMiss
+    {
+        bool set = false;
+        TravelMemoPoint start;
+        TravelMemoPoint goal;
+        TravelSearchAnswer answer;
+    };
+
+    // A route that leads away from the start is a walk, however short of the goal it stops.
+    inline bool TravelSearchGaveNoWalk(bool emptyRoute, float endFromStartYd)
+    {
+        return emptyRoute || endFromStartYd <= kRefusedGoalNoWalkYd;
     }
 
-    // Who the memory is for. A real player's bot and an ordered trip are always tried; dungeons, raids and
-    // battlegrounds are left alone (their maps also come and go, the world's do not); swimming and riding a
-    // transport have their own way on when a path stops short.
+    // Who the memory is for. A bot following a real player and an ordered trip are always searched; dungeons, raids
+    // and battlegrounds are left alone; swimming and riding a transport have their own way on.
     struct TravelGoalAsk
     {
         bool realPlayer = false;
@@ -48,69 +65,71 @@ namespace ai
         return !ask.realPlayer && !ask.ordered && !ask.instanced && !ask.inWater && !ask.onTransport;
     }
 
-    inline bool SameTravelCell(TravelMemoPoint const& a, TravelMemoPoint const& b, float cellYd)
-    {
-        return a.map == b.map && std::floor(a.x / cellYd) == std::floor(b.x / cellYd) &&
-            std::floor(a.y / cellYd) == std::floor(b.y / cellYd) && std::floor(a.z / cellYd) == std::floor(b.z / cellYd);
-    }
-
-    // A fixed table: a full one gives up its oldest entry. Ages are unsigned differences, so the millisecond clock
-    // may wrap.
+    // One bot's last searches without a walk. A full table gives up its oldest entry. Ages are unsigned
+    // differences, so the millisecond clock may wrap.
     class RefusedTravelGoals
     {
     public:
-        void Remember(std::uint32_t bot, TravelMemoPoint const& start, TravelMemoPoint const& goal, std::uint32_t pathType,
-            std::uint32_t nowMs)
+        // `dispatched`: the move walked after all (a kept route, the core's swim); then nothing is remembered.
+        void Remember(TravelSearchMiss const& miss, bool dispatched, std::uint32_t nowMs)
         {
+            if (!miss.set || dispatched)
+                return;
             Entry* slot = nullptr;
-            std::uint32_t slotAge = 0;
             for (Entry& entry : entries)
-            {
-                if (!Live(entry, nowMs) || (entry.bot == bot && SameTravelCell(entry.goal, goal, kRefusedGoalCellYd)))
+                if (entry.used && SameGoal(entry.goal, miss.goal))
                 {
                     slot = &entry;
                     break;
                 }
-                std::uint32_t const age = nowMs - entry.stampMs;
-                if (!slot || age > slotAge)
+            if (!slot)
+            {
+                slot = &entries[0];
+                for (Entry& entry : entries)
                 {
-                    slot = &entry;
-                    slotAge = age;
+                    if (!Live(entry, nowMs))
+                    {
+                        slot = &entry;
+                        break;
+                    }
+                    if (nowMs - entry.stampMs > nowMs - slot->stampMs)
+                        slot = &entry;
                 }
             }
-            *slot = Entry{ true, bot, start, goal, pathType, nowMs };
+            *slot = Entry{ true, miss.start, miss.goal, miss.answer, nowMs };
         }
 
-        // True: this goal failed from about here within the last minute. `pathType` gets what that search answered.
-        bool Refused(std::uint32_t bot, TravelMemoPoint const& start, TravelMemoPoint const& goal, std::uint32_t nowMs,
-            std::uint32_t& pathType) const
+        // The answer of the same search within the last minute, or null: search.
+        TravelSearchAnswer const* Find(TravelMemoPoint const& start, TravelMemoPoint const& goal, bool nodeRoute,
+            std::uint32_t nowMs) const
         {
             for (Entry const& entry : entries)
             {
-                if (!Live(entry, nowMs) || !SameTravelCell(entry.goal, goal, kRefusedGoalCellYd))
+                if (!Live(entry, nowMs) || entry.answer.nodeRoute != nodeRoute || !SameGoal(entry.goal, goal) ||
+                    entry.start.map != start.map || std::fabs(start.z - entry.start.z) > kRefusedGoalStartHeightYd)
                     continue;
-                float const dx = start.x - entry.start.x, dy = start.y - entry.start.y, dz = start.z - entry.start.z;
-                bool const ownStart = entry.bot == bot && entry.start.map == start.map &&
-                    dx * dx + dy * dy + dz * dz <= kRefusedGoalSameStartYd * kRefusedGoalSameStartYd;
-                if (ownStart || SameTravelCell(entry.start, start, kRefusedGoalStartCellYd))
-                {
-                    pathType = entry.pathType;
-                    return true;
-                }
+                float const dx = start.x - entry.start.x, dy = start.y - entry.start.y;
+                if (dx * dx + dy * dy <= kRefusedGoalStartYd * kRefusedGoalStartYd)
+                    return &entry.answer;
             }
-            return false;
+            return nullptr;
         }
 
     private:
         struct Entry
         {
             bool used = false;
-            std::uint32_t bot = 0;
             TravelMemoPoint start;
             TravelMemoPoint goal;
-            std::uint32_t pathType = 0;
+            TravelSearchAnswer answer;
             std::uint32_t stampMs = 0;
         };
+
+        static bool SameGoal(TravelMemoPoint const& a, TravelMemoPoint const& b)
+        {
+            float const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+            return a.map == b.map && dx * dx + dy * dy + dz * dz <= kRefusedGoalSameYd * kRefusedGoalSameYd;
+        }
 
         static bool Live(Entry const& entry, std::uint32_t nowMs)
         {

@@ -216,7 +216,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Fixes
 
-- A travel goal whose path does not get there is not searched again from about the same place for 60 s, by that bot or one beside it; the bot drops it as any goal it cannot reach. Your own bots, ordered trips, dungeons and swimming bots are not touched.
+- A travel search that gives no walk at all is not run again for 60 s by that bot from about the same place; the move fails and the bot recovers as before. Bots following a real player, ordered trips, dungeons and swimming bots always search.
 - A bot path search over 100 ms now writes a `BOTSLOW` line with from, to, straight distance, result and time, at most 10 a minute (off with `AiPlayerbot.PerfSlowStepMs = 0`).
 - Hazard timings (`AiPlayerbot.ReactionMetrics`) count a bot still in a cloud at a run's end once, and only its time inside the run.
 - Switching the 3D view's path capture off clears its paths at once, and bot pool recovery logs the pool accounts it leaves alone.

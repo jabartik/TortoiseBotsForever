@@ -54,7 +54,6 @@ namespace ai
         MOVE_FAIL_HELD_LEDGE = 23,    // Reach: a reach held by the ledge hold policy
         MOVE_FAIL_HELD_CLEAR_IDLE = 24, // ReachTargetAction: a chase held clear of an idle pack
         MOVE_FAIL_HELD_BOSS_OWNER = 25, // ReachMelee/ReachSpell: a reach held by the boss movement owner
-        MOVE_FAIL_GOAL_REFUSED = 26,  // MoveTo2: this travel goal failed from about here within the last minute
     };
 
     inline const char* MoveFailReasonName(uint32 reason)
@@ -79,7 +78,6 @@ namespace ai
             case MOVE_FAIL_SUPPORT_WALK_PACK: return "support-walk-pack";
             case MOVE_FAIL_STAND_LEASH: return "stand-leash";
             case MOVE_FAIL_EXIT_LATCH: return "exit-latch";
-            case MOVE_FAIL_GOAL_REFUSED: return "goal-refused";
             case MOVE_FAIL_LEAD_UNREACHABLE: return "lead-unreachable";
             case MOVE_FAIL_HELD_IDLE_PACK: return "held-idle-pack";
             case MOVE_FAIL_HELD_STAND: return "held-stand";
