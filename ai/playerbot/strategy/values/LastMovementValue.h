@@ -16,6 +16,7 @@
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"   // RangedSightClock
 #include "../../../../runtime/StayArrivalPolicy.h"
 #include "../../../../runtime/IdleClearPolicy.h"
+#include "../../../../runtime/FollowShutDoorWaitPolicy.h"
 
 namespace ai
 {
@@ -178,6 +179,7 @@ namespace ai
             formationStand = other.formationStand;
             idleClear = other.idleClear;
             sideRoom = other.sideRoom;
+            followShutDoor = other.followShutDoor;
             movementReasonLog = other.movementReasonLog;
             rangedLosSearch = other.rangedLosSearch;
             reachWalkSplineId = other.reachWalkSplineId;
@@ -428,6 +430,9 @@ namespace ai
         ai::IdleClearMemory idleClear;
         // TortoiseBots.Run.SideRoomGates: the Gandling side-room fight scan, its cut-off answer and the two log clocks. clear() leaves it alone.
         ai::SideRoomMemory sideRoom;
+        // TortoiseBots.Run.FollowShutDoorWaitSec: this bot's follow wait clocks per door and its check memos
+        // (FollowDoorWait::Memory). clear() leaves it alone (a move's clear must not stop a wait).
+        TortoiseBots::FollowDoorWait::Memory followShutDoor;
         // The movement reason log's rate limit (MovementReasonLogPolicy.h).
         // clear() leaves it alone so a move's clear cannot reset the throttle.
         MovementReasonLogState movementReasonLog;

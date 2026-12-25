@@ -7,6 +7,23 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 
 - Dungeon runs: a leg with several locked doors now watches all of them, not only the first: the shut one next on the way is opened, also one that shut again ahead of the party.
+- With `TortoiseBots.Run.TankTakesReachEnemy` (off) a run's tank that may not walk to its target takes an attacker in melee range after 3 s, and goes back later.
+- `.tb master` with a party member who does not lead no longer dissolves the party: the bot takes its new master, the party stays as it is.
+- A bot's pet that is dismissed, mounted away or replaced while the bot holds it passive no longer stays passive: the same pet gets its old stance back when it returns.
+- Dungeon runs, off by default: with `TortoiseBots.Run.FollowShutDoorWaitSec = N` a five-man bot-led run member waits up to N s at a shut door instead of following through it, and the lead bot waits for him; one `gate-wait` event per wait
+- Dungeons: with `TortoiseBots.Run.HoldClearOfIdle` no bot starts a reach or charge up to an enemy on another floor for the first 8 s, and a formation place walk stays put when its place or way wakes a sleeping pack.
+- Dungeon runs, off by default: with `TortoiseBots.Run.OwnStepsShutDoors` a bot's own steps (set behind, side steps, flee, blink back, cloud/hazard exits, reaches, charge, formation, loot, buff) cross no shut door; run orders and returns are free
+- Dungeon runs: a pull row that passes over a living enemy ends `pack skipped, not cleared` with a `pull-skipped` event; the skip counts at the run's end only while that unit reads alive (a replan carries it)
+- Run: a bot stuck on terrain at a gathering point, which the walk and the summon did not move, is teleported to the lead bot once a step before the run pauses (#1265)
+- Bots in a fight: a creature that runs for help at low health is no longer sent home by the stale-combat rule, and no creature the rule sends home stays passive (#1265)
+- Offline auction-house buyer: the faults with buying listings, bids, money and items are closed (#1385). It needs ForeverCore 0.1.41 or newer and `CharacterDatabase.WorkerThreads` at 1. The old buyer table is renamed to `tortoise_bots_ahbot_buyout_old`; `SELECT * FROM tortoise_bots_ahbot_buyout_old WHERE tb_settled = 3;` lists any left for a game master
+- Run: the faults with the items a dungeon run gives its bots (lost or left behind after a crash or a logout, or after a bag upgrade) are closed (#1385). The old `ai_run_given_item` table is renamed to `ai_run_given_item_old` (characters migration `2026_12_23_20`)
+- Run: the party's own host bots get healing and mana potions for the run and give them back at its end, and the run's tank drinks a healing potion below 30 % health, behind `TortoiseBots.Run.StockPotions` (on by default since 1.0; #1265)
+- Dungeon plans: The Drowned City leaves the flooded quarter out. On ForeverCore 0.1.43 its creatures stand deep under water; the plan now has 159 steps and 60 pulls (#1265)
+- Hire: sending a hire away with `.bot logout` or `.bot remove`, or kicking it, no longer deletes the other hire of the party; a friend in the group stays too (the deleted character was taken out of its party twice); a hire row left over from a crash can no longer end a new hire that got the same character number (#1314)
+- Auto CC: bots now hold one mob of a pack on their own. A mob on the tank counts too (three or more enemies), the party leaves the chosen mob alone before the cast lands, a caster that chains long casts no longer misses its chance, and a mob whose holds the party broke twice is killed instead (#1315)
+- Crowd control: Frost Nova, Thunder Clap, Arcane Explosion and other area spells around the caster no longer break a sheep, sap or shackle next to them; the guard read their radius as 0 (#1315)
+- A ledge row no longer pauses a run while a living member is over 100 yd from the stand. `TortoiseBots.Run.ReturnDropsFarCombat` (off) lets a wipe return end a far-off fight that holds it.
 - After a wipe, bot-led parties no longer walk through a gate a script keeps shut: they return past it, or the run pauses naming the gate (`TortoiseBots.Run.ReturnMindsGates`, off by default).
 - With `TortoiseBots.Run.BlinkMindsLanding = 1` (off) a run's mage does not Blink over a ledge line, into a sleeping pack, past a shut door or off a drop; it turns or stays.
 - Dungeon plans: Lower Blackrock Spire now walks the proven 535-step route on foot to Overlord Wyrmthalak, with the pit camp and three drops; passed a full run on core 0.1.44 (0 deaths, 0 wipes, 0 pauses).

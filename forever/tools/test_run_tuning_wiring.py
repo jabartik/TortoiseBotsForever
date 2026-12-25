@@ -46,6 +46,7 @@ DEFAULTS = {
     "RefusedTeleportRetry": "0",
     "NoPathStepBack": "0",
     "RetryRefusedMove": "0",
+    "ReturnDropsFarCombat": "0",
     "FleeFinishJoinerPct": "0",
     "RescueArrivalCancel": "0",
     "ReplanWalkToStand": "0",
@@ -84,6 +85,7 @@ DEFAULTS = {
     "QuestLootTooFarNext": "0",
     "RangedWalkForSight": "0",
     "TankHoldsKillFirstBoss": "0",
+    "TankTakesReachEnemy": "0",
 }
 
 

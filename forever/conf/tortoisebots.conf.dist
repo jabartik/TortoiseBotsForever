@@ -1673,6 +1673,18 @@ TortoiseBots.Run.NoPathStepBack = 0
 TortoiseBots.Run.RetryRefusedMove = 0
 
 #
+#    TortoiseBots.Run.ReturnDropsFarCombat
+#        Description: While a bot-only five-man run's wipe return is pending, a bot beside the lead bot that is held only by
+#                     units more than 100 yd away, none of which has come 2 yd closer for 10 s, is taken out of combat so
+#                     that the return can go on. This ends a fight a player could not end: do not set it for proof runs. Each
+#                     time is a `far-combat-dropped` run event. Not in a raid or with a real player in the party. Re-read by
+#                     .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.ReturnDropsFarCombat = 0
+
+#
 #    TortoiseBots.Run.FleeFinishJoinerPct
 #        Description: An enemy of another pack that joined a pull or boss row's fight and flees is finished at this health
 #                     percent or less, inside the same leash and pack checks as the row's own. 0 keeps 10. Range 0-30.
@@ -1681,6 +1693,23 @@ TortoiseBots.Run.RetryRefusedMove = 0
 #
 
 TortoiseBots.Run.FleeFinishJoinerPct = 0
+
+#
+#    TortoiseBots.Run.FollowShutDoorWaitSec
+#        Description: In a bot-led five-man dungeon run (never a raid), a member (never the lead bot) whose follow or
+#                     formation walk would cross a shut DOOR waits for it up to this many seconds for that member and
+#                     that door; after that the door is free for him until it is seen open again. The wait begins with
+#                     the door within 8 yd along his way (a walk from farther out ends 3 yd short of it) and ends at once
+#                     when the door is open, his way no longer crosses it, or a fight has him. While he waits out of a
+#                     fight he is not gathered: the lead bot stands (or comes back to within 15 yd of the door on its
+#                     side, with no unpulled pack within 25 yd) and the run starts no pull and no walk on. A key
+#                     door of the leg with the lead bot at it and no pack by it gets one open order and one retry
+#                     10 s later. One `gate-wait` run event per wait. 0 keeps the base. Range 0-600. Not yet proven
+#                     live. Re-read by .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.FollowShutDoorWaitSec = 0
 
 #
 #    TortoiseBots.Run.RescueArrivalCancel
@@ -2465,6 +2494,19 @@ TortoiseBots.Run.RangedWalkForSight = 0
 #
 
 TortoiseBots.Run.TankHoldsKillFirstBoss = 0
+
+#
+#    TortoiseBots.Run.TankTakesReachEnemy
+#        Description: Bot-led dungeon runs, not raids: when a tank has been refused the walk to its target for 3 s
+#                     (stand pull hold, sleeping pack, ledge line, shut door, "stay") while an enemy attacking the
+#                     party stands in its melee range, it takes that enemy, a healer's attacker first. It goes back
+#                     when the first target is in range or the walk is free, never before 3 s on the new one. A
+#                     player's order or mark, kill_first and tank_hold rows and crowd control stay stronger. Re-read
+#                     by .reload config: a running run uses it on its next tick.
+#        Default:     0 (the tank keeps the target it may not reach)
+#
+
+TortoiseBots.Run.TankTakesReachEnemy = 0
 
 #
 #    TortoiseBots.Run.CrewSweepInsideRadius
