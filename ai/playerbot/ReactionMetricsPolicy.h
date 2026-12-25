@@ -494,13 +494,18 @@ public:
                     open.cy = aura->cy;
                     open.radius = aura->radius;
                 }
+                open.lastEffect = aura->effect;
+                if (open.exitOpen) // a cloud he came into on the way out is still one to get out of, also when its aura is gone
+                    for (HazardAura<Id> const& a : auras)
+                        if (a.spellId == open.stay.spellId)
+                            AddOrderCloud(open, a.effect, a.cx, a.cy, a.radius);
                 open.toldToStay = open.toldToStay && toldToStay; // told to stay for all of it, or he counts like anybody
                 CheckExit(open, alive, x, y, nowMs, auras, combatReach);
                 Watch(open, x, y, nowMs);
                 continue;
             }
             CheckExit(open, alive, x, y, nowMs, auras, combatReach);
-            open.stay.end = !alive ? StayEnd::Dead : effectAlive(open.effect) ? StayEnd::Out : StayEnd::EffectEnded;
+            open.stay.end = !alive ? StayEnd::Dead : effectAlive(open.lastEffect) ? StayEnd::Out : StayEnd::EffectEnded;
             if (open.exitOpen)
             {
                 exits_.push_back(HazardExitEvent{ 0, open.stay.end == StayEnd::Dead ? HazardExitEnd::Dead
@@ -540,9 +545,10 @@ private:
         bool used = false;
         bool toldToStay = false;
         Id effect{};
+        Id lastEffect{}; // the cloud whose aura he had last: its end or his way out ends the stay
         bool clockSet = false; // the order set the cloud the clock is about
         Id clockEffect{};
-        std::vector<CloudRef> orderClouds; // same-spell clouds he stood in at the order
+        std::vector<CloudRef> orderClouds; // same-spell clouds he stood in at the order or came into on the way out
         std::uint32_t tickSpellId = 0;
         std::uint32_t cameMs = 0;
         float cx = 0.0f, cy = 0.0f;
@@ -753,6 +759,7 @@ private:
         free->used = true;
         free->toldToStay = toldToStay;
         free->effect = aura.effect;
+        free->lastEffect = aura.effect;
         free->tickSpellId = aura.tickSpellId;
         free->cameMs = nowMs;
         free->cx = aura.cx;

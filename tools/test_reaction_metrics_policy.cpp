@@ -561,6 +561,28 @@ int main()
         exits = intoB.TakeExitEvents();
         CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Landed && exits[0].ms == 550);
 
+        // Ordered out of A, into B, and B runs out under him: the effect ended, he did not get out. A is still on the ground.
+        rx::BotHazardState<int> underB;
+        underB.OnLook(70000, true, false, 102.0f, 100.0f, { apart[0] }, alive);
+        underB.OnOrder(70200, 100.0f, 100.0f);
+        underB.OnLook(70250, true, false, 105.0f, 100.0f, { apart[0] }, alive);
+        underB.OnLook(70500, true, false, 110.0f, 100.0f, { apart[1] }, alive);
+        auto stays = underB.OnLook(74000, true, false, 110.0f, 100.0f, none, [](int effect) { return effect == 1; });
+        exits = underB.TakeExitEvents();
+        CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::EffectEnded);
+        CHECK(stays.size() == 1 && stays[0].end == rx::StayEnd::EffectEnded);
+
+        // A runs out, he walks out of the living B: a landed exit, and the stay ended by his own step.
+        rx::BotHazardState<int> outOfB;
+        outOfB.OnLook(80000, true, false, 102.0f, 100.0f, { apart[0] }, alive);
+        outOfB.OnOrder(80200, 100.0f, 100.0f);
+        outOfB.OnLook(80250, true, false, 105.0f, 100.0f, { apart[0] }, alive);
+        outOfB.OnLook(80500, true, false, 110.0f, 100.0f, { apart[1] }, alive);
+        stays = outOfB.OnLook(81000, true, false, 124.0f, 100.0f, none, [](int effect) { return effect == 2; });
+        exits = outOfB.TakeExitEvents();
+        CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Landed && exits[0].ms == 800);
+        CHECK(stays.size() == 1 && stays[0].end == rx::StayEnd::Out);
+
         // The line has the interrupt line's shape over landed exits; apart counts beside it.
         auto const snap = agg.TakeHazardExitSnapshot();
         auto const& dps = snap[std::size_t(rx::Role::Dps)];
