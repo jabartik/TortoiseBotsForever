@@ -45139,7 +45139,10 @@ inline bool FightBackBystander(const Run& r, const Facts& f, const PlanStep& pul
     {
         bool const ownFormation = v.formation && r.standPullOwnStep == r.standFightBackStandStep &&
             r.standPullOwn.count(v.formation);
-        return ownFormation || IsStepTarget(pull, v.entry) || OwnPullUnit(f, pull, v) || PlanBossOrHoldEntry(r, v.entry);
+        bool const bossRow = r.plan && std::any_of(r.plan->steps.begin(), r.plan->steps.end(), [&v](const PlanStep& row)
+            { return row.kind == PlanStepKind::Boss && IsStepTarget(row, v.entry); }); // his `entries` too
+        return ownFormation || IsStepTarget(pull, v.entry) || OwnPullUnit(f, pull, v) || bossRow ||
+            PlanBossOrHoldEntry(r, v.entry);
     };
     if (!u.standing || planned(u))
         return false;
@@ -45249,6 +45252,8 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
         }
         if (!idlePassed.empty())
         {
+            if (counted.size() - kept.size() > 1)
+                idlePassed += " (and " + std::to_string(counted.size() - kept.size() - 1) + " more)";
             if (r.runMs - r.fightBackQuietSinceMs < kFightBackIdleWaitMs)
             {
                 r.rescueScanMs = 0;

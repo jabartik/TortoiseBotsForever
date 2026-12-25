@@ -223,6 +223,10 @@ static void TestWhatStillHoldsTheReturn()
         guard.formation = other.formation = 5;
         held(Plan(mate == kOwn ? 0 : mate), { guard, other });
     }
+    // A boss row's `entries` (his guards, a second boss) are boss units too.
+    DungeonPlan guarded = Plan(777);
+    guarded.steps.back().entries = { kOther };
+    held(guarded, { Idle(20, kOther, 20.0f) });
     // One that moves (a wanderer, an evader, a fleer the party lost) does not only stand.
     StandPackReach moving = Idle(20, kOther, 20.0f);
     moving.standing = false;

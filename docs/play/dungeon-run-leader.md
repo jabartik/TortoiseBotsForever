@@ -822,6 +822,7 @@ The run's own numbers are `TortoiseBots.Run.*` keys in `tortoisebots.conf`, read
 | `PatrolWaitCapSec` | `1800` | 60-3600 | The hard ceiling of any patrol wait. |
 | `TwoLapRowTimeout` | `0` | 0/1 | With `1`, an unread patrol lap's stand-pull wait is capped by the row's own `timeout_s`, as a read lap is; `0` keeps the fixed loops. |
 | `FightBackRangedFollow` | `1` | 0/1 | With `1`, ranged members and healers on the firing stand's side of a fight-back point (even within 15 yd) or more than 15 yd from it are walked to it after the tank hold is released while the tank stays within its roam reach of the point on the fight-point side; a healer only when the point stays in its heal reach and sight of the tank; a tank leaving that anchor cancels outstanding follow walks and holds; `0` keeps the old order. |
+| `FightBackPassIdle` | `0` | 0/1 | With `1`, on the return to a fight-back firing stand, an enemy that only stands and is none of the pull row's units and no boss or event unit of the plan is left out once the party has fought nothing for 10 s; walking on may wake it. `0` holds the return and the run pauses. |
 | `PullStallSec` | `180` | 30-1800 | Out-of-combat time after a frozen pull cycle before the pull round is stalled. |
 | `IdleStallSec` | `90` | 30-1800 | Out-of-combat time after a fight-end cycle nobody fought before the step is stalled. |
 | `WalkMovingCapSec` | `120` | 30-1800 | How long a walk may make progress that is not toward its point. |
