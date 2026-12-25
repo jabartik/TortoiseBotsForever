@@ -22,14 +22,25 @@
 
 namespace
 {
+    // Decides a player order ONCE, while the event is being queued and its
+    // raw owner is valid, and stores it as a bool on the event the queue entry
+    // carries. A queued order (a drop lives up to 60 s) may pop after its owner
+    // logged out: later copies and retries read the stored bool, never the pointer.
     bool PlayerOrderedEvent(PlayerbotAI* ai, ai::Event& event)
     {
+        if (event.HasPlayerOrder())
+            return event.IsPlayerOrder();
         if (!ai)
+        {
+            event.SetPlayerOrder(false);
             return false;
+        }
         Player* const requester = event.getOwner();
-        return ai::IsPlayerOrder(requester != nullptr, requester == ai->GetBot(),
+        bool const ordered = ai::IsPlayerOrder(requester != nullptr, requester == ai->GetBot(),
             requester && (!requester->GetSession() || requester->GetSession()->IsBot()),
             event.getSource() == "tb run order");
+        event.SetPlayerOrder(ordered);
+        return ordered;
     }
 
     bool SpellActionOnCooldown(Player* bot, ai::Action* action)
@@ -503,7 +514,7 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
             {
                 bool isUseful = false;
                 ai->ClearLastCastCheckFail();
-                action->SetPlayerOrder(PlayerOrderedEvent(ai, event));
+                action->SetPlayerOrder(event.IsPlayerOrder());
                 if (!isStunned || action->isUsefulWhenStunned())
                 {
                     // E2E green: PerformanceMonitor stub
@@ -833,10 +844,12 @@ ActionNode* Engine::CreateActionNode(const std::string& name)
     return new ActionNode(name);
 }
 
-bool Engine::MultiplyAndPush(NextAction** actions, float forceRelevance, bool skipPrerequisites, const Event& event, const char* pushType, Trigger* source)
+bool Engine::MultiplyAndPush(NextAction** actions, float forceRelevance, bool skipPrerequisites, const Event& sourceEvent, const char* pushType, Trigger* source)
 {
     bool pushed = false;
     Origin const origin = OriginFromPushType(pushType);
+    Event event(sourceEvent);
+    PlayerOrderedEvent(ai, event);
     uint32_t const nowMs = WorldTimer::getMSTime();
     bool const triggerHandlers = source != nullptr;
     bool const defaultHandlers = !triggerHandlers && strcmp(pushType, "default") == 0;
@@ -987,8 +1000,10 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
     return actionResult;
 }
 
-bool Engine::QueueAction(const std::string& name, float relevance, const Event& event)
+bool Engine::QueueAction(const std::string& name, float relevance, const Event& sourceEvent)
 {
+    Event event(sourceEvent);
+    PlayerOrderedEvent(ai, event);
     ActionNode* actionNode = CreateActionNode(name);
     if (!actionNode)
         return false;

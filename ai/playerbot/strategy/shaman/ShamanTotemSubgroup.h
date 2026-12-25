@@ -2,6 +2,7 @@
 
 #include "playerbot/playerbot.h"
 #include "playerbot/GroupMembers.h"
+#include "SpellMgr.h"
 #include "ShamanTotemGroupPolicy.h"
 #include "ShamanTotemCommandPolicy.h"
 
@@ -68,6 +69,57 @@ namespace ai
         bool const selfMelee = ai->IsMelee(bot) || ai->IsTank(bot);
         return AddShamanSelfToCensus(CountTotemSubgroup(members, count),
             selfMelee, bot->GetMaxPower(POWER_MANA) > 0);
+    }
+
+    // Whether a member carries any rank's aura of this totem spell (own or a
+    // group mate's): the same aura-id match CastTotemAction uses, shared with
+    // the addon's drop check so the command never refuses a totem the action
+    // would place.
+    inline bool TotemAuraOnMember(PlayerbotAI* ai, Player* member, std::string const& totemSpell)
+    {
+        if (!ai || !member || totemSpell.empty())
+            return false;
+        std::uint32_t spellId = ai->GetAiObjectContext()->GetValue<std::uint32_t>("spell id", totemSpell)->Get();
+        if (!spellId)
+            return false;
+        SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+        if (!info)
+            return false;
+        for (size_t effect = 0, n = std::min<size_t>(3, info->GetEffects().size()); effect < n; ++effect)
+        {
+            std::uint32_t auraId = info->GetEffects()[effect].TriggerSpell;
+            if (!auraId)
+                continue;
+            if (ai->HasAura(auraId, member))
+                return true;
+        }
+        return ai->HasAura(spellId, member);
+    }
+
+    // Every nearby group member (same map, 100 yd, alive) already carries the
+    // totem's aura: a lasting reason a drop places nothing right now. With no
+    // groupmate in reach false, so the shaman still drops for itself.
+    inline bool TotemGroupCovered(PlayerbotAI* ai, Player* bot, std::string const& totemSpell)
+    {
+        if (!ai || !bot || totemSpell.empty())
+            return false;
+        Group* group = bot->GetGroup();
+        if (!group)
+            return false;
+        bool nearbyOther = false;
+        for (Player* member : LiveGroupMembers(group))
+        {
+            if (!member || member == bot || !sServerFacade.IsAlive(member))
+                continue;
+            if (!member->IsInWorld() || member->GetMapId() != bot->GetMapId())
+                continue;
+            if (!bot->IsWithinDistInMap(member, 100.0f, false))
+                continue;
+            nearbyOther = true;
+            if (!TotemAuraOnMember(ai, member, totemSpell))
+                return false;
+        }
+        return nearbyOther;
     }
 
     // The totem one slot should hold right now: a manual slot strategy wins,
