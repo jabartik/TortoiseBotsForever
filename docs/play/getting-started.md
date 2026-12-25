@@ -22,7 +22,7 @@ TortoiseBots fills a **ForeverCore** realm with bots and lets you take some of t
 - A server that runs TortoiseBots **with the bot engine** and the module switched on (`TortoiseBots.Enable = 1`, on by default).
 - The [TortoiseBotsForeverManager](commands/addon.md) addon (`/tbfm`, also `/tb`, `/tbot` and `/tortoise`) in your client's `Interface/AddOns/` folder. Optional, but easier than typing commands. A server that enables the add-on hint sends one system line with the download link about 45 seconds after you log in without it; you are told once per character.
 
-The `.bot` command is for players only while `TortoiseBots.Player.Commands = 1` (the default). A server admin can turn it off; then only GameMasters may use `.bot`.
+Players can give `.bot` orders while `TortoiseBots.Player.Commands = 1` (the default). If a server admin turns it off, players can still use `version` (and its aliases), `features`, `offers`, `language` and `raidchat`.
 
 ## The kinds of bots
 
@@ -30,7 +30,7 @@ The `.bot` command is for players only while `TortoiseBots.Player.Commands = 1` 
 | :--- | :--- | :--- | :--- |
 | **Free bot** (pool bot) | A bot that lives in the world: quests, grinds, loots, sells, trains. Pool bots are free bots that the server's pool logs in and out on a schedule. | You don't. One may join your group for a shared quest or fill your dungeon-fill request. | It carries on with its own life. |
 | **Own alt** | A character on your own account, played by the server. | `.bot add <Name>` or the addon's roster. | `.bot logout <Name>` logs it out. |
-| **Hired companion** | A temporary character on a hire account, levelled and geared to your request. | `.bot hire <class> ...` at a recruiter, or anywhere with `AiPlayerbot.HireAnywhere = 1`. | `.bot logout <Name>` ends the hire and deletes it; no fee is returned. |
+| **Hired companion** | A temporary character on a hire account, levelled and geared to your request. | Use a recruiter’s menu, or type `.bot hire <class> ...` with `AiPlayerbot.HireAnywhere = 1`. | `.bot logout <Name>` ends the hire and deletes it; no fee is returned. |
 
 A pool bot you invite into your guild becomes a **guild bot**: you and your guild's officers control it like your own. See [Guild bots](commands/roster-and-hiring.md#guild-bots).
 
@@ -49,11 +49,11 @@ A pool bot you invite into your guild becomes a **guild bot**: you and your guil
 - Want to play the alt yourself? Log into it from the character screen; the bot session ends by itself.
 - `.bot stats` shows the fleet in one line; `.bot stats <Name>` shows one bot's level, class, health, mana, money, zone and whether it follows, stays or is free.
 - A summoned bot arrives beside you (on the ground the core finds in your sight) only when the summons allow it: by default neither of you may be in combat, on a taxi or being teleported, and neither of you in a battleground; the same bot has a short wait between summons (`AiPlayerbot.OwnedBotSummonCooldown`, 300 seconds by default). One exception for a fight: a bot of yours that fights alone more than 60 yd from you (or on another map), while nobody else in your group is fighting, comes when a minute has passed since the first ask in that fight; the minute belongs to that fight, a new fight starts a new minute, only a summon that starts uses it up, and it ends after 3 minutes without an ask (never out of a fight with a boss, a player or a duel, nor inside a dungeon or raid). A dead bot is told what helps; a released ghost far from you with no enemy near you is raised and brought by `.bot revive`'s rules, and a refused summon changes nothing. The five `AiPlayerbot.OwnedBotSummon*` switches (combat, dead master, dead bot, revive, repair) open the refusals; all are off by default.
-- Invite a bot in your party from the game client: it accepts and follows you. With `AiPlayerbot.OwnedBotSummonWhenGroup = 1` it is summoned to you on the accept when it stands farther than sight range on your map. A warlock's Ritual of Summoning, or a meeting stone or innkeeper used with a bot of yours selected, also brings the bot to you (or you to a bot standing at a stone); see [Summon](commands/roster-and-hiring.md#being-invited-and-summoned-by-the-game).
-- A dead bot is raised where it fell with `.bot revive <Name>` (or `.bot revive all`); with the word `here` it is raised and brought to you. You must be alive and out of combat, both of you, and the same short wait applies.
+- Invite a bot to your party from the game client. A bot that accepts follows you. With `AiPlayerbot.OwnedBotSummonWhenGroup = 1` it is summoned to you on the accept when it stands farther than sight range on your map. A warlock's Ritual of Summoning, or a meeting stone or innkeeper used with a bot of yours selected, also brings the bot to you (or you to a bot standing at a stone); see [Summon](commands/roster-and-hiring.md#being-invited-and-summoned-by-the-game).
+- A dead bot is raised where its body or ghost is with `.bot revive <Name>` (or `.bot revive all`); the word `here` also tries to bring it to you under the summon rules. You must be alive and out of combat, both of you, and the same short wait applies.
 - To travel the other way, `.bot goto <Name>` takes you to one of your own bots when the server enables `AiPlayerbot.PlayerGotoOwnBot` (off by default), with its own wait and fee and the same instance rules. See [Go to](commands/roster-and-hiring.md#go-to).
 
-`.bot help` prints the commands your server allows. For example: `add`, `logout`, `who`, `stats`, `summon`, `revive`, `goto`, `follow`, `stay`, `attack`, `flee`, `maintenance`, `autogear`, `totem`, `behavior`, `blessing`, `choice`, `service`, `lfg`, `version`, `features`, `hire`, `dungeon` and `run`. The full list is in [Player commands](commands/README.md).
+`.bot help` prints command usage, including commands that need a server switch. For example: `add`, `logout`, `who`, `stats`, `summon`, `revive`, `goto`, `follow`, `stay`, `attack`, `flee`, `maintenance`, `totem`, `behavior`, `blessing`, `choice`, `service`, `lfg`, `version`, `features`, `hire`, `dungeon` and `run`. The full list is in [Player commands](commands/README.md).
 
 ## Ordering bots in the field
 
@@ -73,7 +73,7 @@ The addon's `action` command sends the same party orders `.tb order` gives (play
 | Interrupt | `interrupt` | Picks a party member who can interrupt and sends it. |
 | Focus a target | `focus skull` | Marks the target Skull and sends the party at it. |
 | Clear a CC mark | `cc clear` | Clears the bot's crowd-control mark. |
-| Train / rest / repair / sell | `learn`, `rest`, `drink`, `eat`, `repair`, `sell` | Runs the errand at a nearby NPC. |
+| Train / rest / repair / sell | `learn`, `rest`, `drink`, `eat`, `repair`, `sell` | Trains, repairs or sells at a nearby NPC, or sits to eat and drink. |
 | Release | `release` | Releases the bot's spirit. |
 
 Other party orders — `cc <mark>`, `aoe`, `auto cc`, `sap`, `loot`, `corpse run`, `trade`, `use`, `ready`, `raid ...` — work too; see [Party Actions](commands/party-actions.md).
@@ -90,11 +90,12 @@ Free bots quest, grind, loot, vendor, repair, train, run capital errands, fish, 
 
 ## Guilds
 
-A free bot may accept `/ginvite` from your guild when it has no guild (`TortoiseBots.World.Guilds = 1`, on by default). A pool bot in your party, or your hire, accepts `/ginvite` only from you (a hire only into your own guild), when you are in that guild, on its side and the guild is below 1000 members. Anyone else's invite, a party member's included, is declined at once. It keeps living its own life. A server admin gives it [guild orders](guild-orders.md) with `.tb` (a guild leader who has no GM rights cannot): farm, buy or craft an item for the guild bank, or mail it an item to disenchant.
+A free bot may accept `/ginvite` from your guild when it has no guild (`TortoiseBots.World.Guilds = 1`, on by default). A pool bot in your party, or your hire, accepts `/ginvite` only from you (a hire only into your own guild), when you are in that guild, on its side and the guild is below 1000 members. Anyone else's invite, a party member's included, is declined at once. It keeps living its own life. Give it [guild orders](guild-orders.md) in the add-on if your guild rank allows you to edit officer notes. GameMasters can use `.tb`. The bot can farm, craft or enchant, and can buy items if the server enables player Buy orders. You can also mail an item to a guild enchanter to disenchant.
 
 A server that turns on `TortoiseBots.World.GuildAcceptPlayers` (off by default) gets the other direction too: whisper a bot of a bot-run guild (its leader is a pool bot) `ginv`, `invite me`, `can i join` or another of the phrases on the [Whisper Commands](commands/whispers.md#guild-invite-requests) page, and it sends the normal guild invite (with `TortoiseBots.World.Guilds` on).
 
-A guild invite does **not** make the bot your companion: you cannot order it with `.bot` commands unless it is one of your own characters or the server has bound it to you as a commander.
+A wandering pool bot that joins your guild becomes a guild bot. You can order it with `.bot` commands if you recruited it
+or your guild rank lets you edit officer notes.
 
 ## Levelling, spells and gear
 
@@ -103,8 +104,8 @@ A guild invite does **not** make the bot your companion: you cannot order it wit
 | **Class spells** | Learned free on login and every level-up (`TortoiseBots.AutoLearnOnLevel`) | Learned free on login and every level-up |
 | **Talents** | Spent automatically on a premade build (`TortoiseBots.AutoTalentsOnLevel`) | Spent automatically on a premade build; the builds are the level-60 picks of Forever players for each spec |
 | **Professions** | Not granted automatically | Two professions, First Aid and Cooking at level 5 (`TortoiseBots.AutoProfessions`) |
-| **Tools and food** | Not granted automatically | Gathering/crafting tools and level-fitting food and water (`TortoiseBots.AutoTools`, `TortoiseBots.AutoFood`) |
-| **Gear** | What you give it; it also equips upgrades it loots | Loot, quest rewards, one spawn kit at the rolled start level (level 5+) and generated upgrades (`AiPlayerbot.AutoEquipUpgradeLoot`) |
+| **Tools and food** | No automatic tools. A companion with a real-player master gets level-fitting food and water (`TortoiseBots.AutoFood`). | Gathering/crafting tools and level-fitting food and water (`TortoiseBots.AutoTools`, `TortoiseBots.AutoFood`) |
+| **Gear** | What you give it; it also equips upgrades it loots | Loot, quest rewards, one spawn kit at the rolled start level (level 5+) and looted upgrades (`AiPlayerbot.AutoEquipUpgradeLoot`). Generated level-up gear is off by default (`AiPlayerbot.PoolGearTopUpOnLevel`) |
 | **Mounts** | Yours to buy | Given riding 75 and a slow mount at 40, riding 150 and an epic at 60 (`AiPlayerbot.LevelUpMounts`); with the switch off it buys both from its race's capital vendors |
 | **Loot rolls** | Rolls with the group | Rolls with the group |
 
@@ -118,7 +119,7 @@ One tank, one healer, one melee damage dealer and two ranged damage dealers:
 
 | Role | Good picks | What they bring |
 | :--- | :--- | :--- |
-| **Tank** | Protection Warrior, Bear Druid, Protection Paladin | Holds threat and interrupts (a protection paladin has no taunt on ForeverCore) |
+| **Tank** | Protection Warrior, Bear Druid, Protection Paladin | Holds threat and interrupts (a protection paladin taunts with Judgement of Fury once it knows Seal of Fury) |
 | **Healer** | Holy Priest, Restoration Shaman, Holy Paladin, Restoration Druid | Healing and dispels |
 | **Melee DPS** | Combat or Assassination Rogue, Fury Warrior, Cat Druid | Burst, interrupts |
 | **Ranged DPS** (2) | Frost or Fire Mage, Marksmanship Hunter, Affliction Warlock | Polymorph, Freezing Trap, Banish, conjured food and water |

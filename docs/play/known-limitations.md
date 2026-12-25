@@ -16,9 +16,9 @@ TortoiseBots on **ForeverCore** is a port of the Turtle WoW module. The bot engi
 
 ## The two switches first
 
-- **A fresh install is populated.** `TortoiseBots.Enable`, `TortoiseBots.Pool.Enable` (`TargetOnline = 20`) and `TortoiseBots.Bg.Enable` ship on, and the dungeon-finder fill (`AiPlayerbot.RandomBotLftEnabled`) ships on, so bots appear without configuration. An admin who wants a quiet server turns any service off; `TortoiseBots.Enable = 0` loads the module but makes its commands refuse and nothing tick.
+- **A fresh install is populated.** `TortoiseBots.Enable`, `TortoiseBots.Pool.Enable` (`TargetOnline = 20`) and `TortoiseBots.Bg.Enable` ship on, and the dungeon-finder fill (`AiPlayerbot.RandomBotLftEnabled`) ships on, so pool bots appear after the engine config is in place. An admin who wants a quiet server turns any service off; `TortoiseBots.Enable = 0` loads the module but stops the bots, leaves `.bot` unavailable and makes bot work refuse. A GameMaster can still read `.tb status` and `.tb version`.
 - **The bot engine is a build option.** With `TORTOISEBOTS_SLICE1=OFF` the module has the session, the pool and the `.tb` commands, but no bot brain: `.bot` is unknown to the core and every engine command answers that the engine is not built in.
-- **Players can lose `.bot`.** `TortoiseBots.Player.Commands = 0` leaves `.bot` to GameMasters only.
+- **Players can lose `.bot`.** `TortoiseBots.Player.Commands = 0` leaves most `.bot` commands to GameMasters. Players can still use `version` (and its aliases), `features`, `offers`, `language` and `raidchat`.
 
 ## Features that are not on ForeverCore yet
 
@@ -58,10 +58,10 @@ The `not ported yet` list also covers internals with no player-visible switch: t
 
 ## What bots cannot do
 
-- Start a dungeon run with a real player as the tank. The tank of a run must be a bot (`AiPlayerbot.DungeonSelfClear`; `TortoiseBots.Run.PlayerTankGuide` is off by default).
+- Run a dungeon automatically with a real player as the tank. The [player-tank guide](dungeon-run-leader.md#player-tank-guide) can guide a player who tanks when `TortoiseBots.Run.PlayerTankGuide` is enabled (off by default).
 - Use the hunter **Summon Hawk** spell (`AiPlayerbot.HunterSummonHawk = 0`). It stays off because a fault in the server core can crash the server.
 - Follow you across magma in a dungeon or raid. A bot refuses even a narrow strip with no dry way round (Molten Core, Blackrock Depths, Blackrock Spire, Ragefire Chasm) and joins you again when you come back to its side.
 - Turn the character **you are playing** into a bot. Bots are separate sessions on your account or free bots the server runs.
-- Chat with players on their own. They answer orders and the questions the engine knows; there is no conversation model.
+- Hold a conversation with a player. They answer orders and known questions, and can send short calls and suggestions when enabled.
 - Run a raid as it runs a five-player dungeon. `.bot run start` refuses a raid group unless the server sets `AiPlayerbot.DungeonRunRaid = 1` (off by default), and not every raid has boss rules yet (see the table above).
 - Play on the opposite faction's side of a battleground queue. Warsong Gulch's flags, Arathi Basin's nodes and (when `av` is enabled) Alterac Valley's towers and graveyards are played; Alterac Valley's tactics can be turned off with `TortoiseBots.Bg.Av.Tactics = 0`.

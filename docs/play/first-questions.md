@@ -23,7 +23,7 @@ TortoiseBots runs on a ForeverCore server for the WoW Forever client, Classic 1.
 
 ### How do I get bots?
 
-Type `.bot add <Name>` to bring in another character of your own account as a bot. You can also hire a temporary companion with `.bot hire <class>` at a mercenary recruiter in an inn; it costs game money. `.bot who` lists the bots you can give orders to. See [Getting Started](getting-started.md).
+Type `.bot add <Name>` to bring in another character of your own account as a bot. You can also pay game money for a temporary companion through a mercenary recruiter’s menu in an inn. The chat command `.bot hire <class>` needs `AiPlayerbot.HireAnywhere = 1`, which is off by default. `.bot who` lists the bots you can give orders to. See [Getting Started](getting-started.md).
 
 ### How many bots can I have?
 
@@ -43,7 +43,7 @@ Type `.bot revive <Name>`, or `.bot revive all`. Add the word `here` to bring th
 
 ### What happens when I die?
 
-A priest, paladin or shaman bot of your party can raise you when the fight is over. You can also release and walk back as usual. In a dungeon run with you in it, the run waits for you and tells you in chat if your bots cannot raise you and what to type.
+A party bot that knows a resurrection spell can raise you when the fight is over. A druid that knows Rebirth can use it if no living priest, paladin or shaman in the party is near the body. You can also release and walk back as usual. In a dungeon run with you in it, the run waits for you and tells you in chat if your bots cannot raise you and what to type.
 
 ### What happens when I lose the connection or log out?
 
@@ -59,7 +59,7 @@ Make a party with a bot that can tank, a healer and damage dealers, and go into 
 
 ### Can I be the tank of a dungeon run?
 
-Not yet. The tank of a run must be a bot: a warrior, a druid or a paladin. You can tank a dungeon yourself if you do not start a run.
+Normally a warrior, druid or paladin bot tanks the run. If the server enables `TortoiseBots.Run.PlayerTankGuide` (off by default), you can tank with `.bot run start [<plan>] tank <your name>` and use the run as a [guide](dungeon-run-leader.md#player-tank-guide). You can also tank a dungeon without starting a run.
 
 ### Which dungeons work?
 
@@ -73,11 +73,11 @@ The number of bots in the world is the main cost in processor time and memory. T
 
 ### How do I turn the bots off?
 
-`TortoiseBots.Enable = 0` in `tortoisebots.conf` stops the module. `TortoiseBots.Player.Commands = 0` leaves the `.bot` commands to game masters only. The documentation does not yet describe how to remove the module's database tables.
+`TortoiseBots.Enable = 0` in `tortoisebots.conf` stops the module. `TortoiseBots.Player.Commands = 0` leaves most `.bot` commands to GameMasters. Players still have `version` (and its aliases), `features`, `offers`, `language` and `raidchat`. The documentation does not yet describe how to remove the module's database tables.
 
 ### Which version do I install?
 
-A plain `git clone` gives you the development branch, `dev`. For a released version, check out its tag, for example `git checkout v1.0.0`; the tags are listed on the [releases page](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/releases). `.bot version` shows which one a server runs: the release alone (for example `1.0.0`) for a build of a release tag, the last release plus a short commit (for example `1.0.0+0123456789`) for any other build, or `1.0.0+unknown` when the commit could not be read, as in a downloaded source archive.
+A plain `git clone` gives you the development branch, `dev`. For a released version, check out its tag, for example `git checkout v1.0.0`; the tags are listed on the [releases page](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/releases). `.bot version` shows which one a server runs: the release alone (for example `1.0.0`) for a build of a release tag, the version in `VERSION.txt` plus a short commit (for example `1.0.0+0123456789`) for other builds, or `1.0.0+unknown` when the commit could not be read, as in a downloaded source archive. A build with tracked local changes also shows `-modified`.
 
 ### How do I update?
 

@@ -46,7 +46,7 @@ player levels and gears up at their own pace, and bots fill the world and their 
 - [Guild Orders](docs/play/features.md#guild-orders): Bots in your guild farm or craft items for the guild.
 - [Economy](docs/play/features.md#economy-auction-house): Free bots sell their own loot on the Auction House.
 - [Group Finder & Battlegrounds](docs/play/features.md#dungeon-fill--battlegrounds): Group Finder listings are filled after a timer, searches show bot-led groups, and `.bot lfg join` fills missing roles
-  with free bots; battleground fill for Warsong Gulch and Arathi Basin.
+  with free bots. Battleground fill covers Warsong Gulch and Arathi Basin by default, with Alterac Valley as an option.
 - [Server & Monitoring](docs/play/features.md#server--monitoring): Live browser map, bot roster and character sheets.
 
 Not on WoW Forever yet: arenas, boss rules for some raids, and the Turtle WoW
@@ -72,8 +72,7 @@ custom content. See [Known limitations](docs/play/known-limitations.md).
 
 ## 🛠️ Quick Build
 
-The module is its own repository and does not depend on a core branch: clone it into `src/modules/TortoiseBots` of any
-ForeverCore checkout that has the module system (`src/modules`), such as branch `forever`, and build.
+The module is its own repository. Clone it into `src/modules/TortoiseBots` of the pinned ForeverCore checkout and build.
 
 The tested core is the commit in [`forever/PINNED_CORE`](forever/PINNED_CORE), a release commit of branch `forever`.
 The core author's `forever-bots` branch adds his own bot module (PlayerbotV2); this module does not need it, and the
@@ -89,10 +88,10 @@ cmake --install build
 ```
 
 - `BUILD_TORTOISEBOTS=1` turns the module on. `TORTOISEBOTS_SLICE1=ON` builds the ported bot engine; without it the
-  bots log in but do not think.
-- Install copies `tortoisebots.conf.dist` into `worldserver.conf.d/`. A fresh install of the engine build is populated:
-  the module, the pool (`TargetOnline = 20`) and the battleground fill ship on, so bots arrive without configuration. Set
-  `TortoiseBots.Enable = 0` (or turn the pool/battleground fill off) for a quiet server.
+  GameMaster login can bring bots into the world without the bot AI.
+- Install copies the config templates into `worldserver.conf.d/`. A fresh install of the engine build is populated:
+  the module, the pool (`TargetOnline = 20`) and the battleground fill ship on, so pool bots arrive once the engine
+  config is in place. For a quiet server, set `TortoiseBots.Enable = 0` or turn the pool and battleground fill off.
 - The engine's own settings file, `aiplayerbot.conf`, must sit next to `worldserver.conf` (copy it from
   `forever/conf/aiplayerbot.conf.dist`); the module says so at startup when it is missing.
 - World database rows (dungeon plans and bosses) are in [`forever/sql/world`](forever/sql/world). The core's updater
