@@ -1200,10 +1200,15 @@ void ReleaseHopStaysOf(RunRec& rec, std::set<std::string>& who)
     who.clear();
 }
 
-void ReleaseHopStays(RunRec& rec)
+void ReleaseHopStays(RunRec& rec, bool forPause = false)
 {
+    if (forPause && DungeonRun::HopPauseKeepsHolds(rec.run))
+        if (Player* const lead = InWorld(rec.leader))
+            if (lead->IsAlive())
+                return; // a mid-chain pause keeps the holds; the resume sends each member from his edge
     ReleaseHopStaysOf(rec, rec.run.hopStayWho);
     ReleaseHopStaysOf(rec, rec.run.hopStayLift); // a row that ended on the tick the run paused on
+    rec.run.hopHoldCarry = false;
 }
 
 // A unit attacking the bot, or its live pet: a fight that is being had. A run's end never cuts it (#805), so it is what keeps a pull going and what the
@@ -2034,7 +2039,7 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
         {
             ++rec.pauses;
             CancelRunWork(rec, true);       // R6: a paused run has no order in flight and no pull hold nobody is fighting (the order of this very tick included)
-            ReleaseHopStays(rec);           // #1265: the stays the exact hop's walks to its launch left (a paused run gets no policy tick)
+            ReleaseHopStays(rec, true);     // #1265: a mid-chain pause keeps the holds; skip/end/stop still release them
             Note(rec, nowMs, "pause", current, rec.pauseCode.empty() ? run.note : rec.pauseCode);
             if (!playerwait::PauseIsHisOwn(rec.pauseCode))
                 TellPlayer(rec, nowMs, playerwait::Told::Pause, rec.pauseCode == "lead-dead"
@@ -5729,7 +5734,7 @@ StateOutcome PauseRun(RunRec& rec, uint32 nowMs)
     DungeonRun::PausePlayer(rec.run, "paused by .tb run pause");
     PauseWith(rec, "command");
     CancelRunWork(rec, true);               // R6: at once, not at the next tick's Observe: an order queued a moment ago must not run
-    ReleaseHopStays(rec);                   // #1265: the exact hop's stays end with the pause
+    ReleaseHopStays(rec, true);             // #1265: a mid-chain pause keeps the holds; skip/end/stop still release them
     Observe(rec, nowMs, nullptr);
     return out;
 }

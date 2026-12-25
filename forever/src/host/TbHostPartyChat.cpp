@@ -55,7 +55,8 @@ std::int64_t constexpr kTickMs = 1000;
 std::int64_t constexpr kStateIdleMs = 600000;
 std::uint8_t constexpr kStatePruneTicks = 60;
 
-std::atomic<bool> s_enabled{true};
+std::atomic<bool> s_enabled{false};
+std::atomic<bool> s_leaveQuestItems{false};
 
 struct BotState
 {
@@ -484,6 +485,7 @@ void LoadConfig()
 {
     bool const enabled = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.Enable", false);
     s_enabled = enabled;
+    s_leaveQuestItems = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.LeaveQuestItems", false);
     if (!enabled)
         ClearState();
     TC_LOG_INFO("tortoisebots", "TortoiseBots: party chat {}", enabled ? "on" : "off");
@@ -492,6 +494,11 @@ void LoadConfig()
 void AddScripts()
 {
     new PartyChatWorldScript();
+}
+
+bool LeavesQuestItems()
+{
+    return s_leaveQuestItems;
 }
 
 pure::GroupFacts GroupFactsOf(Group* group)

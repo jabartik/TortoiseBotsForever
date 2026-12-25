@@ -54,5 +54,9 @@ bool Dispatch(Player* player, std::string_view rest);
 // sender's Battle.net account's game accounts, read fresh now, the way `.bot` decides ownership? False for a stranger, for bnet 0 and with the
 // engine off. GMs are decided by the caller.
 bool CallerOwnsBotForChat(Player const& sender, Player const& bot);
+// Whether a bot answers `inviter`'s party invite with yes as far as ownership goes (MayTakeInvite). False with the engine off.
+bool InviteAllowed(Player* inviter, Player* bot);
+// Whether being the bot's recorded master makes `sender` its owner for the chat words (MasterCountsAsOwner). False with the engine off.
+bool MasterOwnsBotForChat(Player const& sender, Player const& bot);
 }
 }

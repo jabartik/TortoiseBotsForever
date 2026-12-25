@@ -25,7 +25,8 @@ class GuideHold(unittest.TestCase):
         attack = (ROOT / 'ai/playerbot/strategy/actions/AttackAction.cpp').read_text()
         self.assertEqual(attack.count('WaitForAttackStrategy::ShouldWait(ai) || GuideHoldsTarget(ai)'), 2)
         pick = (ROOT / 'ai/playerbot/strategy/values/DpsTargetValue.cpp').read_text()
-        self.assertEqual(pick.count('return ai::GuidePick(ai, bot, guide);'), 2)
+        self.assertEqual(pick.count('return ai::GuidePick(ai, bot, guide);'), 1)
+        self.assertEqual(pick.count('return pick(ai::GuidePick(ai, bot, guide), targetchange::TargetPick::Guide);'), 1)
         self.assertIn('return GuidePickTarget(ai, bot, player);', SRC)      # the pick knows the hold
         self.assertIn('ai::GuideStopHeld(this);', (ROOT / 'ai/playerbot/PlayerbotAI.cpp').read_text())
         self.assertIn('NotePlayerHit(', (ROOT / 'forever/src/host/TbHostBehaviourFeed.cpp').read_text())

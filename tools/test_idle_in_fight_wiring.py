@@ -118,7 +118,7 @@ class IdleInFightWiring(unittest.TestCase):
                     "LinkedDeathHoldsMember(linkedScan.param, linkedScan.members"):
             self.assertIn(flt, allowed)
         self.assertNotIn("return tankEnemy;", fallback[:fallback.index("fallback.tankTargetAllowed =")])
-        self.assertIn("if (ai::MeleeTakesTankTarget(fallback))\n            return tankEnemy;", fallback)
+        self.assertIn("if (ai::MeleeTakesTankTarget(fallback))\n            return pick(tankEnemy, targetchange::TargetPick::Tank);", fallback)
         self.assertIn("f.tankTargetAllowed &&", policy)
         # Player control first: the boss plan, explicit order and raid icon return before the fallback, so a player's mark
         # or kill order is never overridden by the tank's enemy; and the normal filtered tank pick is kept right below.

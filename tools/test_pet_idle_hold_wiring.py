@@ -120,7 +120,7 @@ class PetHoldWiring(unittest.TestCase):
         self.assertIn("StandPullIdlePackFloorOn()", reader)
         walk = body(REACH_CPP, "bool ai::WalkWakesIdlePack(")
         self.assertIn("FormationPackSeen(bot, ", walk)
-        self.assertIn("MoveOutCollisionRouteRefused(", walk)
+        self.assertIn("ai::HunterStepOutPackAllowed(true, 0.0f, 0.0f, route, pack)", walk)
         # The crowd sidestep uses the one walk helper too, not a second route copy.
         execute = body(MOVEMENT_CPP, "bool MoveOutOfCollisionAction::Execute(Event& event)")
         self.assertIn("WalkWakesIdlePack(", execute)

@@ -103,8 +103,7 @@ class ReturnPositionWiring(unittest.TestCase):
 
     def test_changelog_names_the_player_visible_fix(self):
         log = read("CHANGELOG.md")
-        self.assertIn("return position", log)
-        self.assertIn("step change", log)
+        self.assertIn("no longer walks back to a place left over from an earlier fight", log)
 
 
 if __name__ == "__main__":
