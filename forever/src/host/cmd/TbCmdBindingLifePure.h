@@ -64,7 +64,7 @@ inline uint32_t FlagsOf(bool inParty, bool raid, bool playerLed, bool system)
 }
 
 // A bind made on a bot that does not lead its party, by a commander who does not lead it either (`.tb master <bot> <member>`). It gives the bot
-// its master and nothing else: no party rule ends it (the lead never led) and its release never touches the party (ReleaseReachesParty). It lives
+// its master and nothing else: a leader or a player in the party ends nothing (the lead never led) and its release never touches the party. It lives
 // in memory only: a restore would have to re-form a party around a bot that does not lead it.
 inline bool SideLead(bool inGroup, bool leadLeads, bool commanderLeads)
 {

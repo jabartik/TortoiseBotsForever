@@ -7,6 +7,7 @@
 // when the refusal starts is left alone; a player's own pet order is never touched. Pure; tools/test_pet_idle_hold_policy.cpp.
 
 #include <cstdint>
+#include <map>
 
 namespace ai
 {
@@ -28,20 +29,25 @@ inline bool PetHoldKeepsOtherPark(bool pullHold, bool standLeashHold, bool idleH
     return pullHold || standLeashHold || idleHold;
 }
 
-// The stance a hold still owes: its pet went away while parked (dismiss, death, logout, mount, a new pet) and the core keeps a parked
-// pet passive. The owner's next passive pet takes it; a stance the player orders forgets it. Stances: 0 = passive, negative = none.
+// The stances the holds still owe: a pet went away while parked (dead, mounted away, replaced) and the core keeps a parked pet passive.
+// A debt names its pet by the pet number (it survives a new summon, the guid does not) and only that pet is paid; an order of the player
+// for that pet forgets it, and it lives no longer than the owner's login. Stances: 0 = passive, negative = none.
 struct PetOwedStance
 {
-    int stance = -1;
-    void Owe(int saved) { if (saved > 0) stance = saved; }
-    void Forget() { stance = -1; }
+    std::map<std::uint32_t, int> debts;
+    std::uint32_t written = 0;   // the pet whose right stance is on it for a save (a dismiss, a death), until a hold parks it again
+    void Owe(std::uint32_t pet, int saved) { if (pet && pet != written && saved > 0) debts[pet] = saved; }
+    void Wrote(std::uint32_t pet) { written = pet; debts.erase(pet); }
+    void Parked(std::uint32_t pet) { if (written == pet) written = 0; }
+    void Forget(std::uint32_t pet) { debts.erase(pet); }
     // The stance to set on this pet now, -1 = none.
-    int Take(bool petPassive, bool petHeld)
+    int Take(std::uint32_t pet, bool petPassive)
     {
-        if (stance < 0 || !petPassive || petHeld)
+        auto const it = debts.find(pet);
+        if (it == debts.end() || !petPassive)
             return -1;
-        int const taken = stance;
-        stance = -1;
+        int const taken = it->second;
+        debts.erase(it);
         return taken;
     }
 };
