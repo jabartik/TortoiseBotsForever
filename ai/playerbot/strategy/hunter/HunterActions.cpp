@@ -415,7 +415,7 @@ bool HunterStepOutAction::Execute(Event& event)
         if (currentDist > sPlayerbotAIConfig.sightDistance)
             continue;
 
-        bool const isUnpulled = !unit->GetVictim() && unit != target && !unit->IsInCombat();
+        bool const isUnpulled = !unit->GetVictim() && unit != target && (!realRange || !unit->IsInCombat());
         bool const victimOnBot = unit->GetVictim() == bot;
         nearbyEnemies.push_back({ unit, currentDist, isUnpulled, victimOnBot });
     }
