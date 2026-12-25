@@ -173,6 +173,12 @@ class Glue(unittest.TestCase):
         self.assertIn("FollowDoorWait::StandDown(", net)
         self.assertNotIn("FollowDoorWait::EndAll(", net)
 
+    def test_the_station_walk_asks_the_wait_before_the_veto(self):
+        """A vetoed station walk must not skip the wait: the member would stand at the shut gate with no clock and no event."""
+        body = function_body(read("ai/playerbot/strategy/actions/FollowActions.cpp"),
+                             r"bool FormationStationAction::Execute\(Event& event\)\s*\{")
+        self.assertLess(body.index("ai::FollowShutDoorWaitBeforeFollow("), body.index("ai::OwnStepShutDoorPathVetoed("))
+
     def test_run_facts_and_event(self):
         facts = read(FACTS)
         self.assertIn("!bot->IsInCombat() && bot->getAttackers().empty()", facts)
