@@ -341,6 +341,57 @@ static void RaiseClassRule()
     CHECK(pure::RaiseSpellForClass(0) == nullptr);
 }
 
+// One limit for all healers of a party or raid: a kind of line said by one healer is not said again by another one
+// within the single-bot window; the kinds do not block each other; the same healer is bound only by his own window.
+static void SharedHealerLimit()
+{
+    // 40 members with 10 healers, all sitting down to drink in the same tick: one line.
+    pure::GroupLog raid;
+    pure::GroupFacts const facts = Raid40();
+    int said = 0;
+    for (std::uint64_t healer = 1; healer <= 10; ++healer)
+    {
+        pure::BotLog own;
+        pure::DrinkFacts f = Healer();
+        f.drinkingNow = true;
+        if (pure::DecideDrink(f, facts, own, 1000) != pure::DrinkVerdict::HealerDrink)
+            continue;
+        if (!pure::GroupLineFree(raid, pure::LineKind::HealerDrink, healer, 1000))
+            continue;
+        pure::NoteGroupLine(raid, pure::LineKind::HealerDrink, healer, 1000);
+        ++said;
+    }
+    CHECK(said == 1);
+    CHECK(!pure::GroupLineFree(raid, pure::LineKind::HealerDrink, 2, 1000 + pure::kBotCooldownMs - 1));
+    CHECK(pure::GroupLineFree(raid, pure::LineKind::HealerDrink, 2, 1000 + pure::kBotCooldownMs));
+    CHECK(pure::GroupLineFree(raid, pure::LineKind::HealerOutOfMana, 2, 2000));
+    CHECK(pure::GroupLineFree(raid, pure::LineKind::HealerReady, 2, 2000));
+    // The same healer is not held by the shared limit (his own window is BotLog's).
+    CHECK(pure::GroupLineFree(raid, pure::LineKind::HealerDrink, 1, 2000));
+    // The other lines have their own rules.
+    pure::NoteGroupLine(raid, pure::LineKind::DeathDown, 1, 1000);
+    CHECK(pure::GroupLineFree(raid, pure::LineKind::DeathDown, 2, 1000));
+
+    // A held "Ready." is kept, not lost: it is said when the window of the other healer's line ends.
+    pure::GroupLog said5;
+    pure::NoteGroupLine(said5, pure::LineKind::HealerReady, 51, 5000);
+    pure::ReadyState state;
+    pure::NoteHealerSpoke(state, 52);
+    std::vector<pure::ReadyReading> const full = { { 52, true, 95 } };
+    CHECK(pure::ConsumeReady(state, full, said5, 6000) == 0);
+    CHECK(state.spoken.size() == 1);
+    CHECK(pure::ConsumeReady(state, full, said5, 5000 + pure::kBotCooldownMs) == 52);
+    CHECK(state.spoken.empty());
+
+    // Five members, one healer: his second "Ready." inside 60 s is said as before.
+    pure::GroupLog one;
+    pure::NoteGroupLine(one, pure::LineKind::HealerReady, 61, 5000);
+    pure::ReadyState again;
+    pure::NoteHealerSpoke(again, 61);
+    std::vector<pure::ReadyReading> const own = { { 61, true, 95 } };
+    CHECK(pure::ConsumeReady(again, own, one, 6000) == 61);
+}
+
 int main()
 {
     GroupGate();
@@ -352,6 +403,7 @@ int main()
     LootRule();
     HandoutRule();
     RaiseClassRule();
+    SharedHealerLimit();
 
     if (g_fail)
     {

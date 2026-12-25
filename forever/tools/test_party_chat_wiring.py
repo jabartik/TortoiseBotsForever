@@ -146,6 +146,15 @@ class PartyChatWiring(unittest.TestCase):
         self.assertIn("SPELL_EFFECT_RESURRECT", host)
         self.assertIn("IsBotPlayer(member) ? h3::MemberKnowsOocResurrection(member) : RealPlayerKnowsRaiseSpell(member)", host)
 
+    def test_healer_lines_share_one_limit_per_group(self):
+        host = read(HOST_CPP)
+        self.assertIn("pure::GroupLog said;", host, "the shared limit lives with the group, not with the bot")
+        tick = function_body(host, "ProcessGroup")
+        self.assertIn("pure::GroupLineFree(groupState.said, kind, speaker, nowMs)", tick)
+        self.assertIn("pure::NoteGroupLine(groupState.said, kind, speaker, nowMs)", tick)
+        self.assertIn("pure::ConsumeReady(groupState.ready, readings, groupState.said, nowMs)", tick)
+        self.assertIn("pure::NoteGroupLine(groupState.said, pure::LineKind::HealerReady, speakerGuid, nowMs)", tick)
+
     def test_rule5_odd_lines(self):
         movement = read(MOVEMENT)
         at = movement.index('"Nowhere to flee"')
