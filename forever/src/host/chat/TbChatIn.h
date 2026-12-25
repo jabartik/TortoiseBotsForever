@@ -54,7 +54,8 @@ void Forget(ObjectGuid bot);
 
 // `.tb hear <bot> <sender> whisper|party <text>`: the line a real sender would produce, judged by the same rule with the `injected` marker
 // (only the `not-real` test is skipped) and queued like one from the world. Returns the verdict, for the command's reply.
-Verdict Hear(Player* bot, Player* sender, unsigned kind, std::string const& text);
+// The native addon command proxy marks its source here, independently of the chat language.
+Verdict Hear(Player* bot, Player* sender, unsigned kind, std::string const& text, bool fromAddon = false);
 
 // The `.tb state` block this round appends to a bot's record: `chatin=<accepted>:<refused>:<dropped>` and `chatlast=<word>` (empty
 // until a line was judged). Defined with the slice only (TbChatIn.cpp).

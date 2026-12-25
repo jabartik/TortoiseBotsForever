@@ -79,7 +79,7 @@ TARGETS_SIG = (r"bool TargetsOf\(Player\* player,\s*player::Caller const& caller
 # ---- the checks the mutations must break (plain functions so the mutate runner can call them on mutated text) ----
 
 def check_dispatch(cpp):
-    dispatch = function_body(cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
+    dispatch = function_body(cpp, r"bool Dispatch\(Player\* player, std::string_view rest, bool fromAddon\)\s*\{")
     assert 'verb == "totem"' in dispatch, "Dispatch does not route totem"
     assert "choice::HandleTotem(player, caller, scope, AfterFirstWord(rest))" in dispatch
     assert 'verb == "behavior" || verb == "behaviour"' in dispatch, "Dispatch does not route behavior/behaviour"
@@ -246,7 +246,7 @@ CHOICE_KNOWN_SIG = r"bool ChoiceKnown\(PlayerbotAI\* botAi, Player\* bot, int ki
 
 
 def check_dispatch_r2(cpp):
-    dispatch = function_body(cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
+    dispatch = function_body(cpp, r"bool Dispatch\(Player\* player, std::string_view rest, bool fromAddon\)\s*\{")
     unknown = dispatch.index('"unknown-verb"')
     for verb, call in (
         ("blessing", "choice::HandleBlessing(player, caller, scope, AfterFirstWord(rest))"),

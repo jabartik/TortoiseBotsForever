@@ -297,13 +297,12 @@ inline std::string RunListLine(std::vector<PlanEntry> const& plans)
     return line;
 }
 
-// The addon reads every name in the role fields as a raid member, including a dash.
+// TBM:RAID_LAYOUT|<bots>|<tanks>|<tankHealers>|<raidHealers>|<groups>.
 inline std::string RaidLayoutLine(std::string_view bots, std::string_view tanks, std::string_view tankHealers,
     std::string_view raidHealers, std::string_view groups)
 {
-    auto roleField = [](std::string_view field) { return field.empty() ? std::string{} : addon::pure::Safe(field); };
-    return "TBM:RAID_LAYOUT|" + addon::pure::Safe(bots) + "|" + roleField(tanks) + "|" +
-        roleField(tankHealers) + "|" + roleField(raidHealers) + "|" + roleField(groups);
+    return "TBM:RAID_LAYOUT|" + addon::pure::Safe(bots) + "|" + addon::pure::Safe(tanks) + "|" +
+        addon::pure::Safe(tankHealers) + "|" + addon::pure::Safe(raidHealers) + "|" + addon::pure::Safe(groups);
 }
 
 inline std::string RaidLayoutWarning(std::string_view text)

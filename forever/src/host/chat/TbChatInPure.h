@@ -159,6 +159,7 @@ struct Envelope
     unsigned lang = 0;
     std::string text;
     bool injected = false;
+    bool fromAddon = false;
 };
 
 constexpr std::size_t InboxCapacity = 16;

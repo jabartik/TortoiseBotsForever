@@ -44,7 +44,7 @@ class ChatSurfaceWiring(unittest.TestCase):
         self.addon_pure = read(SRC / "host" / "TbAddonVerbsPure.h")
 
     def test_dispatch_routes_every_restored_verb(self):
-        body = function_body(self.cmd, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
+        body = function_body(self.cmd, r"bool Dispatch\(Player\* player, std::string_view rest, bool fromAddon\)\s*\{")
         routes = {
             "command": "HandleCommandProxy",
             "status": "HandleStatus",
@@ -67,7 +67,7 @@ class ChatSurfaceWiring(unittest.TestCase):
         self.assertIn("playercmd::ParseForward", body)
         self.assertIn("ResolveBot(request.bot, bot, code)", body)
         self.assertIn("Decide(caller, facts, Tier::Tactical)", body)
-        self.assertIn("chatin::Hear(bot, player, chatin::KindWhisper, request.words)", body)
+        self.assertIn("chatin::Hear(bot, player, chatin::KindWhisper, request.words, fromAddon)", body)
         self.assertIn('"TortoiseBots: command " + bot->GetName() + ": ok forwarded: "', body)
         # The refusal is the whisper path's own code, not a generic failure.
         self.assertIn("chatin::CodeName(delivered.code)", body)

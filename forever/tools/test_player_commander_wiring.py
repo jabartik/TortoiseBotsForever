@@ -78,7 +78,7 @@ class Wiring(unittest.TestCase):
         self.unit = read(TEST)
 
     def test_dispatch_routes_commander(self):
-        dispatch = function_body(self.cmd, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
+        dispatch = function_body(self.cmd, r"bool Dispatch\(Player\* player, std::string_view rest, bool fromAddon\)\s*\{")
         self.assertIn('if (verb == "commander")', dispatch)
         self.assertIn("cmdr::HandleCommander(player, caller, scope, AfterFirstWord(rest))", dispatch)
         # Before the unknown-verb refusal: an unknown `.bot` word still answers with the help hint.
@@ -442,7 +442,7 @@ class Wiring(unittest.TestCase):
     # ---- R2: `.bot cmd <order>` ----
 
     def test_dispatch_routes_cmd(self):
-        dispatch = function_body(self.cmd, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
+        dispatch = function_body(self.cmd, r"bool Dispatch\(Player\* player, std::string_view rest, bool fromAddon\)\s*\{")
         self.assertIn('if (verb == "cmd")', dispatch)
         self.assertIn("cmdr::HandleCmdOrder(player, caller, scope, AfterFirstWord(rest))", dispatch)
         self.assertLess(dispatch.index('if (verb == "cmd")'), dispatch.index('"unknown-verb"'))
@@ -572,7 +572,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("`cmd ", addon)
 
     def test_cmd_rate_limit_and_tick_budget_inside_the_handler(self):
-        dispatch = function_body(self.cmd, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
+        dispatch = function_body(self.cmd, r"bool Dispatch\(Player\* player, std::string_view rest, bool fromAddon\)\s*\{")
         # The rate bucket runs inside the handler, after the word is known to be an order, so a refused word always answers.
         self.assertNotIn("AllowOrderDispatch", dispatch)
         self.assertNotIn("AllowOrderDispatch", self.hdr)
@@ -636,7 +636,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("confirmedCount == 0 && out.refused > 0", reply_fn)
 
     def test_run_is_routed_and_help_rows_are_gated(self):
-        dispatch = function_body(self.cmd, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
+        dispatch = function_body(self.cmd, r"bool Dispatch\(Player\* player, std::string_view rest, bool fromAddon\)\s*\{")
         self.assertIn('if (verb == "run")', dispatch)
         self.assertIn("cmdr::HandleRunCommand(player, AfterFirstWord(rest))", dispatch)
         self.assertLess(dispatch.index('if (verb == "run")'), dispatch.index('"unknown-verb"'))

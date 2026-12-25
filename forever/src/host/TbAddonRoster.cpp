@@ -345,7 +345,7 @@ void HandleRoster(Player* requester, std::string_view /*args*/)
         if (!InRequesterGroup(requester, bot))
             continue;
         PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
-        states.push_back(behsvc::BotStateLine(requester, bot, ai));
+        states.push_back(behsvc::RosterBotStateLine(requester, bot, ai, caller, FactsOf(requester, bot, scope)));
     }
     addon::Send(requester, BotStateBegin(states.size()));
     for (std::string const& state : states)

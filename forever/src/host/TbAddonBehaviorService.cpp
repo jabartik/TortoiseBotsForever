@@ -87,14 +87,19 @@ player::BotFacts FactsFor(Player* requester, Player* bot, std::uint32_t bnet)
         facts.leaderIsBot = BotMgr::Instance().IsBot(leader);
     }
     facts.inRun = run::BotInRunningRun(bot);
-    facts.guildControl = ClaimLifecycle::Instance().MayControl(std::uint32_t(bot->GetGUID().GetCounter()), requester);
     return facts;
+}
+
+player::Verdict OwnerVerdict(Player* requester, Player* bot, player::Caller const& caller, player::BotFacts facts)
+{
+    facts.guildControl = ClaimLifecycle::Instance().MayControl(std::uint32_t(bot->GetGUID().GetCounter()), requester);
+    return player::Decide(caller, facts, player::Tier::Owner);
 }
 
 bool OwnerAllowed(player::Caller const& caller, std::uint32_t bnet, Player* requester, Player* bot)
 {
     return bot && bot != requester && bot->IsInWorld() &&
-        player::Decide(caller, FactsFor(requester, bot, bnet), player::Tier::Owner) ==
+        OwnerVerdict(requester, bot, caller, FactsFor(requester, bot, bnet)) ==
             player::Verdict::Allowed;
 }
 
@@ -119,7 +124,7 @@ Player* FindOwnedBotByName(Player* requester, player::Caller const& caller, std:
             continue;
         if (Lower(bot->GetName()) != wanted)
             continue;
-        player::Verdict const v = player::Decide(caller, FactsFor(requester, bot, bnet), player::Tier::Owner);
+        player::Verdict const v = OwnerVerdict(requester, bot, caller, FactsFor(requester, bot, bnet));
         if (v == player::Verdict::Allowed)
             return bot;
         outErrCode = player::CodeOf(v);
@@ -269,6 +274,8 @@ TortoiseBots::gift::Offer BestGiftFor(Player* bot, Player* master, ObjectGuid& i
     }
     return best;
 }
+
+std::string BotStateLine(Player* requester, Player* bot, PlayerbotAI* ai);
 
 void SendBotState(Player* requester, Player* bot, PlayerbotAI* ai)
 {
@@ -532,8 +539,6 @@ void HandleService(Player* requester, std::string_view args)
         HandleServicePortal(requester, bot, ai, parsed.spellId);
 }
 
-} // namespace
-
 std::string BotStateLine(Player* requester, Player* bot, PlayerbotAI* ai)
 {
     std::string fields = "move=" + roster::MovementWord(bot, ai);
@@ -586,6 +591,16 @@ std::string BotStateLine(Player* requester, Player* bot, PlayerbotAI* ai)
         fields += ",specs=" + specs;
 
     return roster::BotStateText(bot->GetName(), fields);
+}
+
+} // namespace
+
+std::string RosterBotStateLine(Player* requester, Player* bot, PlayerbotAI* ai, player::Caller const& caller,
+    player::BotFacts const& facts)
+{
+    if (ai && OwnerVerdict(requester, bot, caller, facts) == player::Verdict::Allowed)
+        return BotStateLine(requester, bot, ai);
+    return roster::BotStateText(bot->GetName(), "move=" + roster::MovementWord(bot, ai));
 }
 
 void RegisterAddonVerbsBehaviorService()

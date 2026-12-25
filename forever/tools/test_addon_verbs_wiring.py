@@ -94,10 +94,10 @@ class VerbsWiring(unittest.TestCase):
             self.assertNotIn(f'RegisterVerb("{verb}"', self.verbs_cpp)
         self.assertIn("player::SetReplySink(&lines);", self.verbs_cpp)
         self.assertIn("player::SetReplySink(nullptr);", self.verbs_cpp)
-        self.assertIn("player::Dispatch(requester, rest)", self.verbs_cpp)
+        self.assertIn("player::Dispatch(requester, rest, true)", self.verbs_cpp)
 
     def test_registered_verbs_ride_dispatch(self):
-        body = function_body(self.cmd_cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
+        body = function_body(self.cmd_cpp, r"bool Dispatch\(Player\* player, std::string_view rest, bool fromAddon\)\s*\{")
         if "HandleSummon" in self.cmd_cpp:
             for verb in REGISTERED:   # player-commands R3 merged: every verb routes
                 self.assertIn(f'"{verb}"', body)

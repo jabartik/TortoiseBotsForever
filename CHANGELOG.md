@@ -282,10 +282,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Fixes
 
-- Roster refreshes keep bot behaviour settings and the last known bag and gift details. Opening one bot's Behaviour panel keeps the other bots' settings visible.
+- Roster refreshes keep behaviour settings and the last known bag and gift details for bots you can manage through Behaviour. Opening one bot's Behaviour panel keeps the other bots' settings visible.
 - Mailing from a bot's bag menu uses the same checks as a whisper and reports whether the mail was sent, submitted, or refused.
-- The addon spell panel can read crafting spells and receives the spell list beyond the first 50 rows.
-- Run status leaves raid roles blank when no layout is available, so it no longer shows a placeholder as a tank.
+- The addon spell panel can read crafting spells and receives the full spell list. Chat commands show up to 50 rows and report how many are left.
 - Bot travel maps stop joining failed walks and skip one-point walk links when loading saved maps.
 - If you hearth or leave during a dungeon summon, late bots stay where they are and you get one report.
 - Temporary weapons stay out of mail, trades, banks and auctions, even when replaced with full bags.

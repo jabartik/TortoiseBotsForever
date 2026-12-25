@@ -8,10 +8,11 @@ namespace ai
     public:
         ChatCommandTrigger(PlayerbotAI* ai, std::string command) : Trigger(ai, command) {}
 
-        virtual void ExternalEvent(std::string param, Player* owner = NULL) override
+        virtual void ExternalEvent(std::string param, Player* owner = NULL, bool fromAddon = false) override
         {
             this->param = param;
             this->owner = owner;
+            this->fromAddon = fromAddon;
             triggered = true;
         }
 
@@ -20,7 +21,7 @@ namespace ai
             if (!triggered)
                 return Event();
 
-            return Event(getName(), param, owner);
+            return Event(getName(), param, owner, fromAddon);
         }
 
         virtual void Reset() override

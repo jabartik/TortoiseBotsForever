@@ -190,7 +190,8 @@ void HandleRunStatus(Player* requester)
         return;
     }
     addon::Send(requester, TortoiseBots::DungeonRun::StatusLine(rec->run));
-    addon::Send(requester, RaidLayoutLine(std::to_string(rec->bound.size() + 1), "", "", "", ""));
+    // The released addon drops the bot count when the tank field is empty.
+    addon::Send(requester, RaidLayoutLine(std::to_string(rec->bound.size() + 1), "-", "-", "-", "-"));
     TortoiseBots::DungeonRun::StatusFields const fields = TortoiseBots::DungeonRun::StatusParts(rec->run);
     addon::Ack(requester, "run status", "party", std::uint32_t(fields.step), fields.plan);
 #else

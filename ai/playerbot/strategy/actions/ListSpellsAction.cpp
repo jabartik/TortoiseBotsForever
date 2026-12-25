@@ -279,8 +279,18 @@ bool ListSpellsAction::Execute(Event& event)
     ai->TellPlayer(requester, "=== Spells ===");
     spells.sort(CompareSpells);
 
+    bool const fromAddon = event.IsAddonCommand();
+    std::size_t const rowLimit = fromAddon ? spells.size() : 50;
+    std::size_t sent = 0;
     for (auto const& spell : spells)
-        ai->TellPlayerNoFacing(requester, spell.second, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
+    {
+        if (sent == rowLimit)
+            break;
+        ai->TellPlayerNoFacing(requester, spell.second, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, !fromAddon);
+        ++sent;
+    }
+    if (sent < spells.size())
+        ai->TellPlayerNoFacing(requester, std::to_string(spells.size() - sent) + " more...");
 
     return true;
 }

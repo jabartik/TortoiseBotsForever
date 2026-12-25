@@ -51,11 +51,21 @@ namespace ObjectAccessor
 {
     Player* FindConnectedPlayer(ObjectGuid g) { auto i = online.find(g.v); return i == online.end() ? nullptr : i->second; }
 }
-static std::vector<std::pair<std::string, Player*>> ran;
+struct ParsedCommand
+{
+    std::string text;
+    Player* owner;
+    bool fromAddon;
+};
+static std::vector<ParsedCommand> ran;
 struct ExternalEventHelper
 {
     ExternalEventHelper(int) {}
-    bool ParseChatCommand(std::string const& c, Player* owner) { ran.emplace_back(c, owner); return true; }
+    bool ParseChatCommand(std::string const& c, Player* owner, bool fromAddon)
+    {
+        ran.push_back({ c, owner, fromAddon });
+        return true;
+    }
 };
 '''
 
@@ -78,17 +88,17 @@ int main()
     online = { { 1, &stays }, { 2, leaves } };
     PlayerbotAI ai;
     ai.chatCommands.push(ChatCommandHolder("late from the leaver", leaves, CHAT_MSG_WHISPER, 110));
-    ai.chatCommands.push(ChatCommandHolder("late from the other", &stays, CHAT_MSG_WHISPER, 110));
+    ai.chatCommands.push(ChatCommandHolder("late from the other", &stays, CHAT_MSG_WHISPER, 110, true));
     ai.chatCommands.push(ChatCommandHolder("no sender", nullptr));
     ai.HandleCommands();
-    assert(ran.size() == 1 && ran[0].first == "no sender" && !ran[0].second);
+    assert(ran.size() == 1 && ran[0].text == "no sender" && !ran[0].owner && !ran[0].fromAddon);
     assert(ai.chatCommands.size() == 2);
     online.erase(2);
     delete leaves;
     now = 120;
     ran.clear();
     ai.HandleCommands();
-    assert(ran.size() == 1 && ran[0].first == "late from the other" && ran[0].second == &stays);
+    assert(ran.size() == 1 && ran[0].text == "late from the other" && ran[0].owner == &stays && ran[0].fromAddon);
     assert(ai.chatCommands.empty());
     return 0;
 }

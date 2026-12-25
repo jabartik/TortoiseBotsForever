@@ -36,7 +36,7 @@ void RunVerb(std::string_view verb, Player* requester, std::string_view args)
     std::vector<std::string> lines;
     player::SetReplySink(&lines);
     std::string const rest = args.empty() ? std::string(verb) : std::string(verb) + " " + std::string(args);
-    bool const claimed = player::Dispatch(requester, rest);
+    bool const claimed = player::Dispatch(requester, rest, true);
     player::SetReplySink(nullptr);
     if (!claimed)
         return;

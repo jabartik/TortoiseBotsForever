@@ -375,7 +375,7 @@ void DeliverChat(Brain* brain)
             continue;
         if (HandleMageTeleportWhisper(brain, sender, line))
             continue;
-        brain->ai->HandleCommand(line.kind, line.text, *sender, line.lang);
+        brain->ai->HandleCommand(line.kind, line.text, *sender, line.lang, line.fromAddon);
     }
 }
 

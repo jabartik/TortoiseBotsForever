@@ -209,7 +209,7 @@ def check(bot_mgr, bot_mgr_h, brain, context, generator, slice_list, host_guild,
     if len(deliver) != 2:
         raise AssertionError("TbEngineBrain.cpp lost DeliverChat")
     deliver_body = deliver[1].split("\n}\n", 1)[0]
-    if deliver_body.index("HandleWhisper") > deliver_body.index("brain->ai->HandleCommand(line.kind, line.text, *sender, line.lang);"):
+    if deliver_body.index("HandleWhisper") > deliver_body.index("brain->ai->HandleCommand(line.kind, line.text, *sender, line.lang, line.fromAddon);"):
         raise AssertionError("the guild whisper handler must run before the engine's chat commands")
     if "BotMgr::Instance().GuildsEnabled()" not in code_host_join:
         raise AssertionError("the whisper handler must be gated by the guild key")

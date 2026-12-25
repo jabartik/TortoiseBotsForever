@@ -21,6 +21,7 @@ namespace ai
             , owner(other.owner)
             , playerOrder(other.playerOrder)
             , playerOrderDecided(other.playerOrderDecided)
+            , fromAddon(other.fromAddon)
         {}
         Event& operator=(Event const& other)
         {
@@ -31,11 +32,13 @@ namespace ai
             owner = other.owner;
             playerOrder = other.playerOrder;
             playerOrderDecided = other.playerOrderDecided;
+            fromAddon = other.fromAddon;
             return *this;
         }
         Event() {}
         Event(std::string source) : source(source) {}
-        Event(std::string source, std::string param, Player* owner = NULL) : source(source), param(param), owner(owner) {}
+        Event(std::string source, std::string param, Player* owner = NULL, bool fromAddon = false)
+            : source(source), param(param), owner(owner), fromAddon(fromAddon) {}
         Event(std::string source, WorldPacket &packet, Player* owner = NULL) : source(source), packet(packet), owner(owner) {}
         Event(std::string source, ObjectGuid object, Player* owner = NULL) : source(source), owner(owner) { packet << object; }
         virtual ~Event() {}
@@ -51,6 +54,7 @@ namespace ai
         // the pop. Copies, loans and retries carry this bool, never re-read.
         bool IsPlayerOrder() const { return playerOrder; }
         bool HasPlayerOrder() const { return playerOrderDecided; }
+        bool IsAddonCommand() const { return fromAddon; }
         void SetPlayerOrder(bool ordered) { playerOrder = ordered; playerOrderDecided = true; }
         std::string GetParam() { return getParam(); }
         WorldPacket& GetPacket() { return getPacket(); }
@@ -64,6 +68,7 @@ namespace ai
         Player* owner = nullptr;
         bool playerOrder = false;
         bool playerOrderDecided = false;
+        bool fromAddon = false;
 	};
 }
 
