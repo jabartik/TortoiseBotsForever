@@ -357,6 +357,8 @@ def read_plan(path):
     for stmt in _split_sql_statements(text):
         if not re.match(r"^(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\b", stmt, re.I):
             continue
+        if re.match(r"^INSERT\s+INTO\s+`?ai_route_skip\b", stmt, re.I):
+            continue   # route_guard.record_sql: the note of a skipped file, no plan row
         table, cols, rows = _parse_insert_rows(stmt, os.path.basename(path), 'cannot read plan SQL')
         if table not in out:
             out[table] = (cols, rows)
@@ -42786,7 +42788,7 @@ def test_blackfathom_route_1225():
     return problems
 
 
-DMW_ROUTE_1225_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_25_14_tortoisebots_plan_dire_maul_west_route_1225.sql')
+DMW_ROUTE_1225_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_25_15_tortoisebots_plan_dire_maul_west_route_1225.sql')
 
 
 def test_dire_maul_west_route_1225():
