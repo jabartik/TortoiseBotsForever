@@ -51,7 +51,7 @@ class LockpickHostWiring(unittest.TestCase):
         run = text("forever/src/host/run/TbRun.cpp")
         paused = run[run.index("    if (run.state == State::Paused)\n    {"):run.index("    // ---- running ----")]
         self.assertIn("if (run.doorPaused)", paused)
-        self.assertIn("ReadPausedDoor(rec, lead, door) == DungeonRun::DoorRead::Open && DungeonRun::DoorOpenWhilePaused(run, door)", paused)
+        self.assertIn("ReadPausedDoor(rec, lead, door) == DungeonRun::DoorRead::Open && DungeonRun::DoorHoldEndsOpen(run, door)", paused)
         resume = function_body(run, "StateOutcome ResumeRun(RunRec& rec, uint32 nowMs)")
         self.assertIn("rec.run.doorPaused ? ReadPausedDoor(rec, lead, door) : DungeonRun::DoorRead::Closed", resume)
         self.assertIn("DungeonRun::ResumeChecked(rec.run, spot, refusal, doorRead)", resume)

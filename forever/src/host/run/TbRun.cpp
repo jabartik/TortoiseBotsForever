@@ -3561,7 +3561,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
         if (run.doorPaused)
         {
             DungeonRun::Facts door;
-            if (ReadPausedDoor(rec, lead, door) == DungeonRun::DoorRead::Open && DungeonRun::DoorOpenWhilePaused(run, door))
+            if (ReadPausedDoor(rec, lead, door) == DungeonRun::DoorRead::Open && DungeonRun::DoorHoldEndsOpen(run, door))
                 BaselineOrders(rec);
         }
         // A pause whose one reason was a player too far off or offline ends by itself when he is back.
