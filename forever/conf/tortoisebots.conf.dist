@@ -1690,10 +1690,10 @@ TortoiseBots.Run.FleeFinishJoinerPct = 0
 #                     the door within 8 yd along his way (a walk from farther out ends 3 yd short of it) and ends at once
 #                     when the door is open, his way no longer crosses it, or a fight has him. While he waits out of a
 #                     fight he is not gathered: the lead bot stands (or comes back to within 15 yd of the door on its
-#                     side, with no unpulled pack within 25 yd) and the run starts no pull and no walk on. A key door of
-#                     the leg with the lead bot at it gets one open order. One `gate-wait` run event per wait. 0 keeps
-#                     the base. Range 0-600. Not yet proven live. Re-read by .reload config; a running run uses the new
-#                     value on its next tick.
+#                     side, with no unpulled pack within 25 yd) and the run starts no pull and no walk on. A key
+#                     door of the leg with the lead bot at it and no pack by it gets one open order and one retry
+#                     10 s later. One `gate-wait` run event per wait. 0 keeps the base. Range 0-600. Not yet proven
+#                     live. Re-read by .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #
 

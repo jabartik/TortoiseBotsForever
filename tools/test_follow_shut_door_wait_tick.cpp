@@ -27,7 +27,7 @@ static int cases = 0;
 namespace
 {
 constexpr std::uint32_t kGate = 175999;
-constexpr float kRunYdPerTick = 3.5f; // 7 yd/s at the run's 500 ms tick
+constexpr float kRunYdPerTick = 3.5f; // 7 yd/s over the 500 ms step of the follow side here
 
 NearDoor Spot()
 {
@@ -474,7 +474,8 @@ void TestTheLeadWalksBackToTheGate()
     }
 }
 
-// A key door of the leg with the lead bot within reach: one fresh open order, once. No such row: none.
+// A key door of the leg with the lead bot within reach: one open order, one retry 10 s later while still shut, no more.
+// No such row: none.
 void TestOneOpenOrderForALegDoor()
 {
     ++cases;
@@ -497,12 +498,13 @@ void TestOneOpenOrderForALegDoor()
         r.doorsPassed.insert(kGate); // the run opened it earlier on this leg
         int opens = 0;
         std::string open;
-        for (int i = 0; i < 90; ++i) // 45 s of the wait
+        for (int i = 0; i < 90; ++i) // 90 s of run ticks
         {
             Facts f = FactsFor(kLead, party, 60);
             f.doorNeedRead = row != 0;
             f.doorNeedState = 0;
             f.doorNeedCarrier = "Rogue";
+            f.doorReachRead = true;
             std::string const order = Tick(r, f);
             if (order.compare(0, 5, "open ") == 0)
             {
@@ -510,7 +512,7 @@ void TestOneOpenOrderForALegDoor()
                 open = order;
             }
         }
-        CHECK(opens == row);
+        CHECK(opens == 2 * row);
         if (row)
         {
             CHECK(open.find("175999") != std::string::npos && open.find(" Rogue") != std::string::npos);
@@ -518,6 +520,86 @@ void TestOneOpenOrderForALegDoor()
             CHECK(r.state == State::Running);
         }
     }
+}
+
+// The host's part for the door facts: it reads the door LegDoorNeed names, the waited gate at the origin or the other one
+// 8 yd east of it.
+void DoorFactsFor(Run const& r, Facts& f)
+{
+    ai::PlanLegNeed const* const need = LegDoorNeed(r);
+    if (!need)
+        return;
+    f.doorNeedRead = true;
+    f.doorNeedState = 0;
+    f.doorNeedX = need->object == kGate ? 0.0f : 8.0f;
+    f.doorNeedCarrier = "Rogue";
+    f.doorReachRead = true;
+}
+
+ai::PlanLegNeed KeyDoor(std::uint32_t object)
+{
+    ai::PlanLegNeed need;
+    need.leg = 0;
+    need.item = 12382;
+    need.mode = ai::LegNeedMode::Door;
+    need.object = object;
+    need.name = "the key";
+    return need;
+}
+
+// 50 run ticks of a mage waiting at the gate; the ticks at which an open order went out.
+std::vector<int> OpenTicks(DungeonPlan const& plan, bool packBesideTheLever, std::string& open)
+{
+    Run r = Start(&plan);
+    std::vector<Follower> party{Lagging("Mage", 0.0f, 6.0f)};
+    Follow(party[0], 60, false, 1000, kLead);
+    std::vector<int> ticks;
+    for (int i = 0; i < 50; ++i)
+    {
+        Facts f = FactsFor(kLead, party, 60);
+        DoorFactsFor(r, f);
+        if (packBesideTheLever)
+        {
+            StandPackReach pack;
+            pack.guid = 9001;
+            pack.entry = 200;
+            pack.x = 2.0f;
+            pack.y = -1.0f;
+            pack.reachYd = 20.0f;
+            f.doorReach = {pack};
+        }
+        std::string const order = Tick(r, f);
+        if (order.compare(0, 5, "open ") == 0)
+        {
+            ticks.push_back(i);
+            open = order;
+        }
+    }
+    return ticks;
+}
+
+// The leg names another door first, not passed: the waited gate still is the present door, and only it is ordered.
+void TestTheWaitedGateGoesBeforeAnEarlierDoor()
+{
+    DungeonPlan plan = PullPlan();
+    plan.needs = {KeyDoor(111111), KeyDoor(kGate)};
+    std::string open;
+    ++cases;
+    std::vector<int> const ticks = OpenTicks(plan, false, open);
+    CHECK(ticks.size() == 2);
+    CHECK(ticks.size() == 2 && (ticks[1] - ticks[0]) * kTickMs >= 10000);
+    CHECK(open.find("175999") != std::string::npos && open.find("111111") == std::string::npos);
+}
+
+// A pack by the lever: no order goes out, the hold goes on.
+void TestNoOpenOrderWithAPackBesideTheLever()
+{
+    DungeonPlan plan = PullPlan();
+    plan.needs = {KeyDoor(kGate)};
+    std::string open;
+    ++cases;
+    CHECK(OpenTicks(plan, false, open).size() == 2);
+    CHECK(OpenTicks(plan, true, open).empty());
 }
 
 // Forty members: the hold loops the members and hard-codes no count.
@@ -584,6 +666,8 @@ int main()
     TestTheRunningWalkIsStopped();
     TestTheLeadWalksBackToTheGate();
     TestOneOpenOrderForALegDoor();
+    TestTheWaitedGateGoesBeforeAnEarlierDoor();
+    TestNoOpenOrderWithAPackBesideTheLever();
     TestFortyMembersHoldForOne();
     TestKeyZeroIsTheBase();
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);

@@ -4291,11 +4291,12 @@ struct Run
     // TortoiseBots.Run.FollowShutDoorWaitSec: the status line's `N waits at the shut gate <entry>` text (empty: none).
     std::string doorWaitStatus;
     // The same key's gate hold (GateHoldTick): the lead bot's way (the point on his side of the gate to come back to), the
-    // hold itself, its one walk back and its one open order.
+    // hold itself, its one walk back, the gate it holds for (LegDoorNeed) and that gate's open order and one retry.
     std::vector<ai::ApproachPoint> gateTrail;
     bool gateHeld = false;
     bool gateBackSent = false;
-    std::uint32_t gateOpenTried = 0;
+    std::uint32_t gateDoor = 0;
+    std::uint32_t gateOpenTried = 0, gateOpenTries = 0, gateOpenMs = 0;
     std::string gateBackOrder, gateOpenOrder;
     // Where each door object was last read, so the same leg's later crossing of it reads its state again even after
     // the door was passed (a shut door is opened again by the same rule).
@@ -14500,6 +14501,13 @@ inline bool DoorNeedOwnRowHandles(const ai::DungeonPlan& plan, const ai::PlanLeg
 // The current leg's first Door need row not handled yet (nullptr none).
 TB_RUN_FN const ai::PlanLegNeed* LegDoorNeed(const Run& r)
 {
+    // TortoiseBots.Run.FollowShutDoorWaitSec: while the run holds for a member at a shut gate, that gate is the present
+    // door when a need of this leg names it, passed or not and whatever else the leg has (the host reads its facts).
+    if (r.gateDoor && r.plan && Current(r))
+        for (const ai::PlanLegNeed& held : r.plan->needs)
+            if (held.leg == Current(r)->leg && held.mode == ai::LegNeedMode::Door && held.object == r.gateDoor &&
+                !DoorNeedOwnRowHandles(*r.plan, held))
+                return &held;
     const PlanStep* s = Current(r);
     if (!s || !r.plan)
         return nullptr;
@@ -60346,6 +60354,9 @@ constexpr float kGateWaitBackYd = 15.0f;
 constexpr float kGateWaitPackYd = 25.0f;
 constexpr float kGateTrailStepYd = 3.0f;
 constexpr std::size_t kGateTrailCap = 64;
+constexpr std::uint32_t kGateOpenRetryMs = 10000; // still shut this long after the open order: one retry
+constexpr std::uint32_t kGateOpenTries = 2;
+constexpr float kGateSameDoorYd = 3.0f;
 
 inline const MemberFact* GateWaiter(const Facts& f)
 {
@@ -60355,45 +60366,49 @@ inline const MemberFact* GateWaiter(const Facts& f)
     return nullptr;
 }
 
-// One fresh open order for the waited gate, only for a key door of this leg and only with the lead bot within its reach
-// (the leg's own door watch opens a door again only while the row's walk still crosses it, and does not run while the run
-// holds). A door already marked passed is armed again first, so the host reads its opener on the next tick.
-inline bool GateOpenOnce(Run& r, const Facts& f, const MemberFact& m, std::string& order)
+// The open order for the waited gate (LegDoorNeed names it during the hold), and one retry kGateOpenRetryMs later while it
+// is still shut: the leg's own door watch does not run while the run holds. Only with the host's read of this very gate,
+// the lead bot within reach and, as for every door order, a pack read that shows nothing by the way or the door.
+inline bool GateOpenTick(Run& r, const Facts& f, const MemberFact& m, std::string& order, std::uint32_t dt)
 {
     PlanStep const* const s = Current(r);
-    if (!s || !r.plan || r.gateOpenTried == m.doorWaitDoor || (!f.players.empty() && !f.botKeysForPlayers) ||
-        r.doorsWalkedThrough.count(m.doorWaitDoor))
+    const ai::PlanLegNeed* const door = LegDoorNeed(r);
+    if (!s || !door || door->object != m.doorWaitDoor || (!f.players.empty() && !f.botKeysForPlayers) ||
+        r.doorsWalkedThrough.count(door->object))
         return false;
-    const ai::PlanLegNeed* door = nullptr;
-    for (const ai::PlanLegNeed& need : r.plan->needs)
-        if (need.leg == s->leg && need.mode == ai::LegNeedMode::Door && need.object == m.doorWaitDoor &&
-            !DoorNeedOwnRowHandles(*r.plan, need))
-            door = &need;
-    if (!door || ai::PlanDistance(f.leadX, f.leadY, f.leadZ, m.doorWaitX, m.doorWaitY, m.doorWaitZ) > kDoorNearYd)
+    if (r.gateOpenTries && (r.gateOpenTries >= kGateOpenTries || (r.gateOpenMs += dt) < kGateOpenRetryMs))
         return false;
-    if (r.doorsPassed.erase(door->object))
-    {
-        r.legNeedDecided.erase(s->leg);
-        r.doorBotOpenDecided.erase(s->leg);
+    // The position: this tick's door facts may still be another door's (the first read after the gate was named).
+    if (!f.doorNeedRead || f.doorNeedState != 0 || !DoorNear(r, f) ||
+        ai::PlanDistance(f.doorNeedX, f.doorNeedY, f.doorNeedZ, m.doorWaitX, m.doorWaitY, m.doorWaitZ) > kGateSameDoorYd)
         return false;
-    }
-    const ai::PlanLegNeed* const read = LegDoorNeed(r);
-    if (!read || read->object != door->object || !f.doorNeedRead || f.doorNeedState != 0)
+    DoorPackCheck const packs = DoorPackCheckOf(r, f, *s);
+    if (!packs.read || packs.wayBlocked)
         return false;
-    std::string const bot = DoorBot(f, *read);
+    std::string const bot = DoorBot(f, *door);
     if (bot.empty())
         return false;
-    r.gateOpenTried = m.doorWaitDoor;
+    ++r.gateOpenTries;
+    r.gateOpenMs = 0;
     order = "open " + EntryArg(door->object, f.doorNeedX, f.doorNeedY, f.doorNeedZ) + " " + bot;
     r.gateOpenOrder = order;
     return true;
+}
+
+// The hold no longer acts on a gate: this tick's door facts were read for it, not for the leg's present door.
+inline void GateDoorRelease(Run& r)
+{
+    if (!r.gateDoor)
+        return;
+    r.gateDoor = 0;
+    r.doorReadSpentTick = r.tickNo;
 }
 
 // A living member waits at a shut gate: out of a fight the run starts no pull, no walk away and no row that needs the party.
 // The lead bot stands (whatever it was doing ends with its own `stay`), or comes back to the last point of its own way on
 // its side within kGateWaitBackYd of the gate, only with a read that shows no unpulled pack within kGateWaitPackYd. A fight
 // goes on; the dead, a wipe's return and a lead in water or in the air keep their own rules. Ends when nobody waits.
-inline bool GateHoldTick(Run& r, const Facts& f, std::string& order)
+inline bool GateHoldTick(Run& r, const Facts& f, std::string& order, std::uint32_t dt)
 {
     if (f.gateWaitOn && f.leadAlive &&
         (r.gateTrail.empty() || ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.gateTrail.back().x, r.gateTrail.back().y,
@@ -60408,7 +60423,8 @@ inline bool GateHoldTick(Run& r, const Facts& f, std::string& order)
     {
         r.gateHeld = false;
         r.gateBackSent = false;
-        r.gateOpenTried = 0;
+        r.gateOpenTried = r.gateOpenTries = r.gateOpenMs = 0;
+        GateDoorRelease(r);
         r.gateBackOrder.clear();
         r.gateOpenOrder.clear();
         return false;
@@ -60417,7 +60433,14 @@ inline bool GateHoldTick(Run& r, const Facts& f, std::string& order)
         (r.regroup && r.wipeReturnOwed) || f.leadInWater || f.leadFalling || f.leadOffFloor || f.leadOnTransport)
     {
         r.gateHeld = false;
+        GateDoorRelease(r);
         return false;
+    }
+    r.gateDoor = waiter->doorWaitDoor;
+    if (r.gateOpenTried != r.gateDoor)
+    {
+        r.gateOpenTried = r.gateDoor;
+        r.gateOpenTries = r.gateOpenMs = 0;
     }
     std::string names;
     for (const MemberFact& m : f.members)
@@ -60438,7 +60461,7 @@ inline bool GateHoldTick(Run& r, const Facts& f, std::string& order)
             order = "stay " + f.carrier;
         return true;
     }
-    if (GateOpenOnce(r, f, *waiter, order))
+    if (GateOpenTick(r, f, *waiter, order, dt))
         return true;
     float const gx = waiter->doorWaitX, gy = waiter->doorWaitY, gz = waiter->doorWaitZ;
     if (r.gateBackSent || f.carrier.empty() || !f.gateReachRead ||
@@ -60706,7 +60729,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     r.standHoldWalkWhy.clear();
     r.standHoldRecallOrder.clear();
     r.standHoldRecallWhy.clear();
-    if (GateHoldTick(r, f, order))
+    if (GateHoldTick(r, f, order, dt))
     {
         r.runMs += dt; // the run's clock goes on; the step's own clocks do not
         r.noPathBack.phase = NoPathBack::StepPhase::Idle;
