@@ -72,7 +72,7 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("to.isPathTo(route", leg)
         # behind a thin wall: the way must reach the body, else the next stand, else the "cannot reach" line
         self.assertIn("RaiseWayReaches(", leg)
-        self.assertIn("RaiseStand(ai, bot, target, to, route)", leg)
+        self.assertIn("RaiseStand(ai, bot, target, to, route, dry, keepSearches)", leg)
         self.assertIn("if (!seen || bot->GetDistance(target) > stopYd)", act)
         unreachable = act[act.index("if (leg.unreachable)"):act.index("raiseLeg_ = leg;")]
         # no way at all is not "enemies in between": its own line
@@ -85,7 +85,7 @@ class PartyRaiseWiring(unittest.TestCase):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
         blocked = body(ai, "bool PlayerbotAI::PartyRaiseBlocked(Unit* target)", "void PlayerbotAI::PartyRaiseNoteUnreachable")
         self.assertIn("raiseBlocks_.Blocked(PartyRaiseDeathKey(target)", blocked)
-        self.assertIn("RaiseWalkLegFor(this, bot, target, stopYd, &packs)", blocked)
+        self.assertIn("RaiseWalkLegFor(this, bot, target, stopYd, &packs,", blocked)
         self.assertNotIn("MoveTo", blocked)
         note = body(text("forever/src/TbBotMgr.cpp"), "void BotMgr::NoteMovementOrder", "// A new engine starts")
         self.assertIn("ForgetPartyRaiseBlocks()", note)
