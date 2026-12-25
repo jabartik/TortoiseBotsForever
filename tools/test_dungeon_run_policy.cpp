@@ -1724,9 +1724,16 @@ static void TestDirectPlainAcrossNeedsAWalkingPath()
     CHECK(DirectGatherLog(plan, near, false, 5).find("direct") == std::string::npos); // pillar: too long a way
     DirectLandPath(near, 3.5f);
     CHECK(DirectGatherLog(plan, near, false, 5).find("move 14.0 1.0 5.0 direct") != std::string::npos);
-    // With a join to the lead bot he is never across: the party waits for him and the direct order takes him along.
-    near.withLead = true;
-    CHECK(DirectGatherLog(plan, near, false, 5).find("direct") == std::string::npos);
+    // With a join to the lead bot he is never across: past kGatherYd the party waits for him as before (within it he is
+    // with the lead and gets his order).
+    DungeonPlan longer;
+    longer.steps = {Step(PlanStepKind::Move, 0, 1, 5), Step(PlanStepKind::MoveDirect, 24, 1, 5)};
+    MemberFact far = MemberAt("Faraway", 22.0f, 1.0f, 5.0f, 22.0f);
+    DirectLandPath(far, 2.0f);
+    far.withLead = false;
+    CHECK(DirectGatherLog(longer, far, false, 5).find("move 24.0 1.0 5.0 direct") != std::string::npos);
+    far.withLead = true;
+    CHECK(DirectGatherLog(longer, far, false, 5).find("direct") == std::string::npos);
 }
 
 // #direct-gather: marked drops (the start more than 3 yd above the landing), exact hops and raids keep the old gather:
