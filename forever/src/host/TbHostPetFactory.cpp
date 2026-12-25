@@ -13,6 +13,7 @@
 #include "host/TbSpellHelpers.h"
 #include "runtime/RunGivenItemRegistry.h"
 
+#include "host/TbFreeAmmo.h"
 #include "host/TbPetFactory.h"
 #include "host/run/TbRunSneakQuery.h"
 #include "host/TbPetSummonPure.h"
@@ -214,69 +215,6 @@ GiveResult GiveHunterPet(Player* bot, bool saveToDb)
     PetSummonSteps steps{ bot, pet, map, saveToDb };
     return SummonTamedPet(steps) == PetSummonOutcome::Out ? GiveResult::Ok : GiveResult::NotSummoned;
 }
-// Auto Shot needs a bow, gun or crossbow in the ranged slot; an empty slot or a thrown weapon means it cannot start.
-static bool HasAutoShotWeapon(Player* bot)
-{
-    Item* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
-    ItemTemplate const* proto = ranged ? ranged->GetTemplate() : nullptr;
-    if (!proto || proto->GetClass() != ITEM_CLASS_WEAPON)
-        return false;
-    uint32 const subClass = proto->GetSubClass();
-    return subClass == ITEM_SUBCLASS_WEAPON_BOW || subClass == ITEM_SUBCLASS_WEAPON_GUN ||
-        subClass == ITEM_SUBCLASS_WEAPON_CROSSBOW;
-}
-
-// The core gives every new hunter a bow and arrows (CharacterLoadout), but a character made before this data, or one
-// that lost them, would never fire Auto Shot. Below level 5 the starter bow is put back; from 5 the spawn kit and
-// autogear own the slot. The answer is read back from the slot.
-bool EnsureHunterStarterWeapon(Player* bot)
-{
-    if (!bot || bot->GetClass() != CLASS_HUNTER)
-        return false;
-    if (HasAutoShotWeapon(bot))
-        return true;
-
-    uint32 const itemId = TortoiseBots::HunterStarterRangedItemId(bot->GetLevel());
-    if (itemId && sObjectMgr->GetItemTemplate(itemId))
-    {
-        uint16 dest = 0;
-        if (bot->CanEquipNewItem(EQUIPMENT_SLOT_RANGED, dest, itemId, false) == EQUIP_ERR_OK)
-            bot->EquipNewItem(dest, itemId, ItemContext::NONE, true);
-    }
-    return HasAutoShotWeapon(bot);
-}
-// Despite the name, warriors and rogues take ammo here too: without it a geared bow or gun never fires. The starter
-// weapon stays hunter-only (EnsureHunterStarterWeapon checks the class).
-void EnsureHunterStarterAmmo(Player* bot)
-{
-    if (!bot || (bot->GetClass() != CLASS_HUNTER && bot->GetClass() != CLASS_WARRIOR && bot->GetClass() != CLASS_ROGUE))
-        return;
-    EnsureHunterStarterWeapon(bot);
-    bot->SetPreferDrawableAmmo(true);
-    bot->AutoSelectAmmo();
-    if (AmmoItemIdCompat(bot) != 0)
-        return;
-
-    Item* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
-    ItemTemplate const* rangedProto = ranged ? ranged->GetTemplate() : nullptr;
-    if (!rangedProto)
-        return;
-
-    bool isBullet = false;
-    if (rangedProto->GetSubClass() == ITEM_SUBCLASS_WEAPON_GUN)
-        isBullet = true;
-    else if (rangedProto->GetSubClass() != ITEM_SUBCLASS_WEAPON_BOW &&
-             rangedProto->GetSubClass() != ITEM_SUBCLASS_WEAPON_CROSSBOW)
-        return;
-
-    uint32 const ammoId = TortoiseBots::HunterStarterAmmoId(isBullet, bot->GetLevel());
-    if (!ammoId || !sObjectMgr->GetItemTemplate(ammoId))
-        return;
-
-    if (bot->GetItemCount(ammoId) == 0)
-        bot->StoreNewItemInBestSlots(ammoId, 200, ItemContext::NONE);
-    bot->AutoSelectAmmo();
-}
 void EnsureShamanStarterTotems(Player* bot)
 {
     if (!bot || bot->GetClass() != CLASS_SHAMAN)
@@ -311,52 +249,7 @@ void PlayerbotFactory::InitThrown()
         return;
     if (!TortoiseBots::fieldkit::ItemCheatSeedsThrown(bot->GetClass(), sRandomBotFacade.IsRandomBot(bot), ai->HasCheat(BotCheatMask::item)))
         return;
-
-    Item* ranged = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
-    ItemTemplate const* rangedTpl = ranged ? ranged->GetTemplate() : nullptr;
-    if (rangedTpl && rangedTpl->GetClass() == ITEM_CLASS_WEAPON && rangedTpl->GetSubClass() == ITEM_SUBCLASS_WEAPON_THROWN)
-        return;
-
-    uint32 const entry = TortoiseBots::fieldkit::ThrownForLevel(bot->GetLevel());
-    ItemTemplate const* tierTpl = entry ? sObjectMgr->GetItemTemplate(entry) : nullptr;
-    if (!tierTpl)
-        return;
-
-    // Retire strictly worse spares from the bags; a gift or raid drop at or
-    // above the tier stays.
-    {
-        ai::FindThrownVisitor spares(bot);
-        ai->InventoryIterateItems(&spares, IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
-        for (Item* spare : spares.GetResult())
-        {
-            ItemTemplate const* spareTpl = spare ? spare->GetTemplate() : nullptr;
-            if (!spareTpl || spare->GetEntry() == entry ||
-                TortoiseBots::RunGivenItems::Has(spare->GetGUID().GetCounter()))   // a run's loan stays
-                continue;
-            if (spareTpl->GetBaseRequiredLevel() < tierTpl->GetBaseRequiredLevel())
-                bot->DestroyItem(spare->GetBagSlot(), spare->GetSlot(), true);
-        }
-    }
-
-    if (bot->GetItemCount(entry) == 0)
-    {
-        // A worn bow, gun or crossbow is never replaced: the stack goes to
-        // the bags and is left there while that weapon holds the slot.
-        if (!bot->StoreNewItemInBestSlots(entry, 1, ItemContext::NONE))
-            return;
-    }
-    if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
-        return;
-
-    ai::FindItemByIdVisitor visitor(entry);
-    ai->InventoryIterateItems(&visitor, IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
-    if (visitor.GetResult().empty())
-        return;
-    Item* thrown = visitor.GetResult().front();
-    uint16 dest = 0;
-    if (thrown && bot->CanEquipItem(NULL_SLOT, dest, thrown, true) == EQUIP_ERR_OK &&
-        (dest & 0xFF) == EQUIPMENT_SLOT_RANGED)
-        bot->SwapItem(thrown->GetPos(), dest);
+    TortoiseBots::freeammo::EnsureCheatThrown(bot);
 }
 
 void PlayerbotFactory::InitPet(bool saveToDb)

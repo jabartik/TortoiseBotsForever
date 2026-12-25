@@ -5200,6 +5200,24 @@ bool BotInLiveRun(Player* bot)
     return RunOfBot(bot) != nullptr;
 }
 
+ObjectGuid OwnerBeforeRun(ObjectGuid bot)
+{
+    ObjectGuid const master = BotMgr::Instance().MasterOf(bot);
+    for (RunRec* rec : All())
+    {
+        if (!rec || Ended(*rec))
+            continue;
+        auto const it = rec->bound.find(bot);
+        if (it == rec->bound.end())
+            continue;
+        if (it->second.master == master)
+            return master;      // a player-led run leaves the player its owner
+        if (rec->leader == master)
+            return it->second.master;   // the run's own binding to its tank
+    }
+    return master;
+}
+
 bool BotInRunWalk(Player* bot)
 {
     RunRec* rec = RunOfBot(bot);

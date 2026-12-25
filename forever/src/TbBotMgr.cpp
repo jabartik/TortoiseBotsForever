@@ -8,6 +8,7 @@
 #include "host/TbTickBudgetPure.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbAutoFood.h"
+#include "host/TbPartyAmmo.h"
 #include "host/TbFieldKit.h"
 #include "host/TbPoolBags.h"
 #include "host/TbHostGroupQuestPure.h"
@@ -3379,6 +3380,7 @@ void BotMgr::Think(Bot& bot, Player* me)
     // Every bot that eats on its own: pool bots, free bots and hired companions (TbAutoFood's gate). A hire has a
     // master and no pool record, so the free-bot path below never reached it.
     autofood::TickTopUp(me);
+    partyammo::Tick(me);
     // A pool or free bot never sees `.bot maintenance` or a hire's sweep: keep the named combat item its class kit fires
     // in its bags on the same hourly cadence (TbFieldKit gates and throttles).
     fieldkit::TickTopUp(me);

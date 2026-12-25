@@ -30,7 +30,7 @@ inline std::uint32_t DropRations(Player* bot, std::uint32_t item)
             gone += stack->GetCount();
             bot->DestroyItem(stack->GetBagSlot(), stack->GetSlot(), true);
         }
-        RunGivenItems::All().erase(guid);
+        RunGivenItems::Remove(guid);
     }
     return gone;
 }

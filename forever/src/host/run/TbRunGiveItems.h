@@ -45,9 +45,12 @@ NeedStart CheckStartNeeds(Player* leader, ai::DungeonPlan const& plan, size_t fr
 void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f);
 
 // The one give: `count` of `item` to `bot`, as a soulbound stack of its own in an empty slot that exists in memory only,
-// recorded for run `run`. Returns its guid; 0 = refused (not in the world, no empty slot, more than a stack, a container or
-// a loot item).
-uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind);
+// recorded for run `run`. `wantedPos` (bag << 8 | slot) pins the slot when given; otherwise the first empty slot is used.
+// `withLootMark` puts the core's loot mark on the stack (the default); an equipable weapon clears it only until it is
+// worn, then the caller restores it. Returns its guid; 0 = refused (not in the world, no empty slot, more than a stack, a
+// container or a loot item).
+uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind, uint16 wantedPos = 0,
+    bool withLootMark = true);
 
 // The stack of `item` the run lent `bot`, or nullptr: what is drunk or used before a stack of the bot's own.
 Item* LentItemOf(Player* bot, uint32 item);

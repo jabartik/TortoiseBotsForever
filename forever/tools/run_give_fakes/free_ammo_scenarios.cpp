@@ -1,0 +1,344 @@
+// The item cheat, starter rounds and maintenance against the real TbFreeAmmo.cpp, TbPartyAmmo.cpp and
+// TbRunGiveItems.cpp in the in-memory world: own saved stacks, fresh looted stacks, own characters, guarded thrown
+// weapons, leaving the party, full bags, quivers, and two relogs without gain.
+
+#include "host/TbFreeAmmo.h"
+#include "host/TbPartyAmmo.h"
+#include "host/TbPetFactory.h"
+#include "host/run/TbRunGiveItems.h"
+#include "runtime/RunGivenItemRegistry.h"
+
+#include <string>
+#include <vector>
+
+using namespace TortoiseBots;
+
+static constexpr uint32 kArrow = 2512;
+static constexpr uint32 kBow = 2504;
+static constexpr uint32 kThrown = 2947;
+static constexpr uint32 kJunk = 9999;
+
+static void Register(uint32 id, uint32 klass, uint32 sub, uint32 maxStack)
+{
+    gObjectMgr.special[id] = ItemTemplate{};
+    gObjectMgr.special[id].id = id;
+    gObjectMgr.special[id].maxStack = maxStack;
+    gObjectMgr.special[id].klass = klass;
+    gObjectMgr.special[id].subClass = sub;
+}
+
+static void Templates()
+{
+    Register(kArrow, ITEM_CLASS_PROJECTILE, ITEM_SUBCLASS_WEAPON_BOW, 200);
+    Register(kBow, ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_BOW, 1);
+    Register(kThrown, ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_THROWN, 1);
+    Register(kJunk, ITEM_CLASS_CONSUMABLE, 0, 1);
+}
+
+static uint16 At(uint8 bag, uint8 slot) { return uint16((bag << 8) | slot); }
+
+static Item* Put(Player* bot, uint8 bag, uint8 slot, uint32 entry, uint32 count)
+{
+    Item* item = Item::CreateItem(entry, count, ItemContext::NONE, bot);
+    item->pos = At(bag, slot);
+    item->inWorld = true;
+    item->uState = ITEM_UNCHANGED;
+    bot->slots[item->pos] = item;
+    return item;
+}
+
+static uint64 gNextBotId = 1;
+
+struct Kit
+{
+    Player* bot = nullptr;
+    Player* master = nullptr;
+    Group* group = nullptr;
+};
+
+static Kit Make(bool pool, bool owned, bool autonomous, bool hired, uint8 klass, bool withMaster)
+{
+    ResetWorld();
+    RunGivenItems::Clear();
+    Templates();
+    Kit kit;
+    uint64 const id = gNextBotId++;
+    kit.bot = AddPlayer(id);
+    kit.bot->klass = klass;
+    kit.bot->level = 1;
+    if (klass == CLASS_HUNTER)
+        Put(kit.bot, INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED, kBow, 1);
+    if (pool)
+        BotMgr::Instance().pool.insert(id);
+    if (owned)
+        BotMgr::Instance().owned.insert(id);
+    if (autonomous)
+        AltBotService::Instance().autonomous.insert(id);
+    if (hired)
+        HireLifecycle::Instance().hired.insert(id);
+    if (withMaster)
+    {
+        kit.master = AddPlayer(id + 1000000, false);
+        kit.group = new Group;
+        kit.group->slots = { { kit.bot->guid, kit.bot->name }, { kit.master->guid, kit.master->name } };
+        kit.bot->group = kit.group;
+        BotMgr::Instance().masters[id] = kit.master->guid;
+    }
+    return kit;
+}
+
+static bool Guarded(Item* item, RunGivenItems::Kind kind)
+{
+    if (!item || !RunGivenItems::Has(item->GetGUID().GetCounter()))
+        return false;
+    auto const it = RunGivenItems::All().find(item->GetGUID().GetCounter());
+    return it != RunGivenItems::All().end() && it->second.kind == kind && item->IsSoulBound() &&
+        item->m_lootGenerated && !item->CanBeTraded(false, false) && !item->CanBeTraded(true, true);
+}
+
+static Item* FirstWithKind(Player* bot, uint32 entry, RunGivenItems::Kind kind)
+{
+    for (auto const& [pos, item] : bot->slots)
+        if (item->entry == entry && RunGivenItems::Has(item->GetGUID().GetCounter()))
+        {
+            auto it = RunGivenItems::All().find(item->GetGUID().GetCounter());
+            if (it != RunGivenItems::All().end() && it->second.kind == kind)
+                return item;
+        }
+    return nullptr;
+}
+
+static uint32 CountKind(Player* bot, RunGivenItems::Kind kind)
+{
+    uint32 n = 0;
+    for (auto const& [pos, item] : bot->slots)
+        if (RunGivenItems::Has(item->GetGUID().GetCounter()))
+        {
+            auto it = RunGivenItems::All().find(item->GetGUID().GetCounter());
+            if (it != RunGivenItems::All().end() && it->second.kind == kind)
+                ++n;
+        }
+    return n;
+}
+
+static void OwnSavedStackStaysUnboundThroughCheatAndRelog()
+{
+    Kit k = Make(false, false, false, false, CLASS_HUNTER, false);
+    k.bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED)->SetState(ITEM_NEW, k.bot);
+    Item* own = Put(k.bot, INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, kArrow, 50);
+    own->SetState(ITEM_NEW, k.bot);
+    k.bot->Save();
+    freeammo::RefillCheatAmmo(k.bot);
+    EXPECT(own->GetCount() == 50 && !own->IsSoulBound(), "the cheat changed the bot's own saved stack");
+    Item* freeStack = FirstWithKind(k.bot, kArrow, RunGivenItems::Kind::CheatAmmo);
+    EXPECT(freeStack && Guarded(freeStack, RunGivenItems::Kind::CheatAmmo), "the cheat gave no guarded stack of its own");
+    k.bot->Save();
+    EXPECT(gDb.items.size() == 2 && gDb.items.count(own->GetGUID().GetCounter()) == 1,
+        "a cheat stack was saved or the own stack lost its row");
+
+    uint64 const botId = k.bot->GetGUID().GetCounter();
+    Player* after = Relog(k.bot);
+    RunGivenItems::ForgetBot(botId);
+    EXPECT(after->GetItemCount(kArrow) == 50, "the own stack changed across the relog");
+    Item* loaded = after->First(kArrow);
+    EXPECT(loaded && !loaded->IsSoulBound(), "the own stack came back bound");
+
+    // A second cheat refill and relog gives no saved gain either.
+    freeammo::RefillCheatAmmo(after);
+    EXPECT(after->GetItemCount(kArrow) == 250, "the second cheat refill did not give one stack beside the own 50");
+    after->Save();
+    EXPECT(gDb.items.size() == 2, "the second relog saved a cheat stack");
+    Player* third = Relog(after);
+    RunGivenItems::ForgetBot(botId);
+    EXPECT(third->GetItemCount(kArrow) == 50, "two relogs in a row gave a saved gain");
+}
+
+static void PartyRefillLeavesOwnSavedStackAloneAcrossRelog()
+{
+    Kit k = Make(true, false, false, false, CLASS_HUNTER, true);
+    Item* own = Put(k.bot, INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, kArrow, 50);
+    own->SetState(ITEM_NEW, k.bot);
+    k.bot->Save();
+    partyammo::Tick(k.bot);
+    EXPECT(own->GetCount() == 50 && !own->IsSoulBound(), "the party refill changed the bot's own stack");
+    EXPECT(CountKind(k.bot, RunGivenItems::Kind::Ammo) == 3, "the party refill did not give three guarded stacks");
+    k.bot->Save();
+    EXPECT(gDb.items.size() == 1, "the party refill saved a free stack");
+    uint64 const botId = k.bot->GetGUID().GetCounter();
+    Player* after = Relog(k.bot);
+    RunGivenItems::ForgetBot(botId);
+    EXPECT(after->GetItemCount(kArrow) == 50 && !after->First(kArrow)->IsSoulBound(),
+        "the own stack changed after the relog");
+}
+
+static void FreshLootedStackSurvivesTheLogout()
+{
+    Kit k = Make(false, false, false, false, CLASS_HUNTER, false);
+    Item* looted = k.bot->Loot(kArrow, 50);
+    EXPECT(looted && looted->GetState() == ITEM_NEW, "the looted stack was not queued as new");
+    if (!looted)
+        return;
+    freeammo::RefillCheatAmmo(k.bot);
+    EXPECT(looted->GetCount() == 50 && looted->GetState() == ITEM_NEW, "the cheat unqueued the fresh looted stack");
+    k.bot->Save();
+    uint64 const botId = k.bot->GetGUID().GetCounter();
+    Player* after = Relog(k.bot);
+    RunGivenItems::ForgetBot(botId);
+    EXPECT(after->GetItemCount(kArrow) == 50, "the freshly looted stack was lost at logout");
+}
+
+static void OwnCharactersGetNothing()
+{
+    for (int kind = 0; kind < 2; ++kind)
+    {
+        Kit k = Make(false, kind == 0, kind == 1, false, CLASS_HUNTER, false);
+        freeammo::RefillCheatAmmo(k.bot);
+        p11::EnsureHunterStarterAmmo(k.bot);
+        EXPECT(k.bot->GetItemCount(kArrow) == 0, "a player's own character got free ammunition");
+        EXPECT(RunGivenItems::All().empty(), "a player's own character got registry rows");
+    }
+    Kit rogue = Make(false, true, true, false, CLASS_ROGUE, false);
+    freeammo::EnsureCheatThrown(rogue.bot);
+    EXPECT(rogue.bot->GetItemCount(kThrown) == 0, "a player's own rogue got a cheat thrown weapon");
+}
+
+static void PoolBotPlayerMasterCannotTradeTheThrownWeapon()
+{
+    Kit k = Make(true, false, false, false, CLASS_ROGUE, true);
+    partyammo::Tick(k.bot);
+    Item* thrown = k.bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    EXPECT(thrown && thrown->entry == kThrown, "the pool rogue was not given and equipped its thrown weapon");
+    EXPECT(thrown && Guarded(thrown, RunGivenItems::Kind::Ammo), "the thrown weapon is not guarded");
+    EXPECT(thrown && !thrown->CanBeTraded(false, true) && !thrown->CanBeTraded(true, false),
+        "the pool bot with a player master can trade its thrown weapon");
+    k.bot->Save();
+    EXPECT(gDb.items.empty(), "the guarded thrown weapon was saved");
+}
+
+static void CheatThrownIsGuarded()
+{
+    Kit k = Make(false, false, false, false, CLASS_ROGUE, false);
+    freeammo::EnsureCheatThrown(k.bot);
+    Item* thrown = k.bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    EXPECT(thrown && thrown->entry == kThrown, "the free rogue got no cheat thrown weapon");
+    EXPECT(thrown && Guarded(thrown, RunGivenItems::Kind::CheatAmmo), "the cheat thrown weapon is not guarded");
+    freeammo::EnsureCheatThrown(k.bot);
+    EXPECT(k.bot->GetItemCount(kThrown) == 1, "an equipped thrown weapon was given a spare");
+}
+
+static void LeavingThePartyLosesThePartyStack()
+{
+    Kit k = Make(true, false, false, false, CLASS_HUNTER, true);
+    partyammo::Tick(k.bot);
+    EXPECT(CountKind(k.bot, RunGivenItems::Kind::Ammo) == 4, "the pool bot got no party stacks");
+    freeammo::RefillCheatAmmo(k.bot);   // the party rule serves this bot: the cheat gives nothing
+    EXPECT(CountKind(k.bot, RunGivenItems::Kind::CheatAmmo) == 0, "the cheat gave a stack while the party rule served");
+    EXPECT(CountKind(k.bot, RunGivenItems::Kind::Ammo) == 4, "a party stack changed its kind");
+
+    uint64 const botId = k.bot->GetGUID().GetCounter();
+    BotMgr::Instance().masters.erase(botId);
+    k.group->slots = { { k.bot->guid, k.bot->name } };
+    partyammo::Tick(k.bot);
+    EXPECT(k.bot->GetItemCount(kArrow) == 0, "the party stack stayed after leaving the party");
+    EXPECT(CountKind(k.bot, RunGivenItems::Kind::Ammo) == 0, "the party entry stayed after leaving");
+
+    freeammo::RefillCheatAmmo(k.bot);
+    EXPECT(CountKind(k.bot, RunGivenItems::Kind::CheatAmmo) == 1, "the cheat did not resume after the party ended");
+}
+
+static void FullBagsGetNothingAndOneLine()
+{
+    Kit k = Make(false, false, false, false, CLASS_HUNTER, false);
+    k.bot->backpack = 4;
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_START + 4; ++slot)
+        Put(k.bot, INVENTORY_SLOT_BAG_0, slot, kJunk, 1);
+    for (uint8 slot = INVENTORY_SLOT_BAG_START; slot < INVENTORY_SLOT_BAG_END; ++slot)
+        Put(k.bot, INVENTORY_SLOT_BAG_0, slot, kJunk, 1);
+    freeammo::RefillCheatAmmo(k.bot);
+    freeammo::RefillCheatAmmo(k.bot);
+    EXPECT(k.bot->GetItemCount(kArrow) == 0, "a full bag got free ammunition");
+    EXPECT(RunGivenItems::All().empty(), "a full bag kept registry rows");
+    EXPECT(gLogged.size() == 1, "a full bag did not log exactly one line");
+}
+
+static void StarterRoundsAtLogin()
+{
+    Kit k = Make(false, false, false, false, CLASS_HUNTER, false);
+    p11::EnsureHunterStarterAmmo(k.bot);
+    Item* arrow = FirstWithKind(k.bot, kArrow, RunGivenItems::Kind::StarterAmmo);
+    EXPECT(arrow && arrow->GetCount() == 200 && Guarded(arrow, RunGivenItems::Kind::StarterAmmo),
+        "the pool hunter's starter rounds are not one guarded stack");
+    EXPECT(k.bot->GetAmmoId() == kArrow, "the starter rounds were not selected");
+    k.bot->Save();
+    EXPECT(gDb.items.empty(), "the starter rounds were saved");
+}
+
+static void CheatRunsWhereThePartyRuleCannot()
+{
+    {
+        Kit k = Make(true, false, false, false, CLASS_HUNTER, true);
+        k.bot->inBattleground = true;
+        freeammo::RefillCheatAmmo(k.bot);
+        EXPECT(CountKind(k.bot, RunGivenItems::Kind::CheatAmmo) == 1, "the cheat gave nothing in a battleground");
+    }
+    {
+        bool const refillKey = sPlayerbotAIConfig.dungeonRunAmmoRefill;
+        sPlayerbotAIConfig.dungeonRunAmmoRefill = false;
+        Kit k = Make(true, false, false, false, CLASS_HUNTER, true);
+        freeammo::RefillCheatAmmo(k.bot);
+        sPlayerbotAIConfig.dungeonRunAmmoRefill = refillKey;
+        EXPECT(CountKind(k.bot, RunGivenItems::Kind::CheatAmmo) == 1, "the cheat gave nothing with the refill key off");
+    }
+    {
+        Kit k = Make(true, false, false, false, CLASS_ROGUE, true);
+        Put(k.bot, INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED, kBow, 1);
+        TortoiseBots::run::gBotInLiveRun = true;
+        freeammo::RefillCheatAmmo(k.bot);
+        TortoiseBots::run::gBotInLiveRun = false;
+        EXPECT(CountKind(k.bot, RunGivenItems::Kind::CheatAmmo) == 1, "the cheat gave nothing to a melee class in a live run");
+    }
+    {
+        Kit k = Make(true, false, false, false, CLASS_ROGUE, true);
+        TortoiseBots::run::gBotInLiveRun = true;
+        freeammo::EnsureCheatThrown(k.bot);
+        TortoiseBots::run::gBotInLiveRun = false;
+        EXPECT(k.bot->GetItemCount(kThrown) == 1, "the cheat gave no thrown weapon to a rogue in a live run");
+    }
+}
+
+static void MaintenanceUsesTheGuardToo()
+{
+    Kit k = Make(false, true, false, false, CLASS_HUNTER, false);
+    EXPECT(freeammo::GiveMaintenanceAmmo(k.bot), "maintenance gave no ammunition");
+    Item* arrow = FirstWithKind(k.bot, kArrow, RunGivenItems::Kind::StarterAmmo);
+    EXPECT(arrow && Guarded(arrow, RunGivenItems::Kind::StarterAmmo), "maintenance ammunition is not guarded");
+    k.bot->Save();
+    EXPECT(gDb.items.empty(), "maintenance ammunition was saved");
+
+    Kit rogue = Make(false, true, false, false, CLASS_ROGUE, false);
+    EXPECT(freeammo::GiveMaintenanceThrown(rogue.bot), "maintenance gave no thrown weapon");
+    Item* thrown = rogue.bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    EXPECT(thrown && Guarded(thrown, RunGivenItems::Kind::StarterAmmo), "maintenance thrown weapon is not guarded");
+}
+
+int main()
+{
+    OwnSavedStackStaysUnboundThroughCheatAndRelog();
+    PartyRefillLeavesOwnSavedStackAloneAcrossRelog();
+    FreshLootedStackSurvivesTheLogout();
+    OwnCharactersGetNothing();
+    PoolBotPlayerMasterCannotTradeTheThrownWeapon();
+    CheatThrownIsGuarded();
+    LeavingThePartyLosesThePartyStack();
+    FullBagsGetNothingAndOneLine();
+    StarterRoundsAtLogin();
+    CheatRunsWhereThePartyRuleCannot();
+    MaintenanceUsesTheGuardToo();
+    if (gFailed)
+    {
+        std::printf("%d free ammo scenario(s) failed\n", gFailed);
+        return 1;
+    }
+    std::printf("free ammo scenarios passed\n");
+    return 0;
+}
