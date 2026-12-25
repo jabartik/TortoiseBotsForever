@@ -453,7 +453,12 @@ public:
     // whispered attack.
     void EndStayForOrder();
     bool KitPending() const { return kitPending_; }
-    void SetKitPending(bool on) { kitPending_ = on; }
+    bool KitAdoptionPending() const { return kitAdoptionPending_; }
+    void SetKitPending(bool on, bool adopting)
+    {
+        kitPending_ = on;
+        kitAdoptionPending_ = on && adopting;
+    }
 
     // The run's own hold (`.tb run`'s stay, come and direct steps, and the
     // lead bot's stand between pulls) is marked on the bot it holds, so a
@@ -1590,6 +1595,7 @@ protected:
     ai::MageFightClock mageFightClock_; // one area-spell clock per fight (MageFightClockPolicy.h)
     bool runHealOnly_ = false;      // see RunHealOnly
     bool kitPending_ = false;
+    bool kitAdoptionPending_ = false;
     bool runHoldActive_ = false;    // see RunHoldActive/LiftRunHold
     bool stayStopOnAdd_ = true;     // false while a sight pull's straggler hold writes "stay" (ChangeStrategyWithoutStayStop)
     enum class SightHoldState : uint8 { None, Installed, Owed };

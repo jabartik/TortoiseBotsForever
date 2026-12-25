@@ -348,6 +348,7 @@ bool FollowAction::WalkLeadTrail(Unit* followTarget, bool& moved)
         return false;
 
     ai::FollowTrailPoint const& point = trail[static_cast<std::size_t>(index)];
+    ai::NoteFollowPlace(bot, followTarget, point.x, point.y, point.z, "follow-trail");
     moved = MoveTo2(WorldPosition(bot->GetMapId(), point.x, point.y, point.z), false, false, false, false,
         nullptr, "move_follow");
     return moved;
@@ -575,6 +576,7 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         moved = false;
         return true;
     }
+    ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-rescue");
     moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow");
     followStallWatch.Walked(nowMs, moved);
     if (moved)
@@ -835,6 +837,7 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
         if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
+    ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-hold");
     moved = MoveTo2(destination, false, false, false, false, &packHold, "move_follow");
 
     // MoveTo2 can return without launching a move (path collapsed, no route, a
