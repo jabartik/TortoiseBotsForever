@@ -28,6 +28,11 @@ def decision_body():
 
 
 class RunDecisionsWiring(unittest.TestCase):
+    def test_positional_snapshot_delta_checks_equal_field_counts(self):
+        codec = text("runtime/DecisionCaptureCodec.h")
+        delta = codec.split("inline std::string SnapshotDeltaObject(", 1)[1].split("\n}", 1)[0]
+        self.assertLess(delta.index("assert(previous.size() == now.size());"), delta.index("previous[i].second"))
+
     def test_the_verb_is_registered_and_parsed(self):
         scripts = text("forever/src/TbScripts.cpp")
         self.assertEqual(scripts.count('{ "run",    TortoiseBots::run::HandleRun'), 1)

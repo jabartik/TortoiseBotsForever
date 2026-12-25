@@ -649,7 +649,7 @@ level 60, falling back to the Thorium tier when the server data lacks them. `Tor
 (backpack and plain bags). Top-ups take no slot and are never limited, and `4` leaves 2 starting slots, one loot item and
 one spare.
 The server logs `[run] ammo refill` when it adds ammunition. A refill that adds none reports no room only if a new stack
-was needed and had no available slot.
+was needed and had no available slot. If the inventory check refuses a stack for an empty slot, the log gives its error code.
 
 With `TortoiseBots.Run.StockPotions = 1` (default `1`), at run start every host bot of the party gets 5 healing potions of the best kind for its level, and every mana user that is not a tank 5 mana potions; at an out-of-combat rest or step boundary a bot with fewer than 2 of a kind left gets 5 more. A stack never takes one of the bot's last 4 free bag slots (the server log says when a bot got none). Each stack is soulbound, lies in its own slot and is drunk before the bot's own potions. When the run ends, when the bot leaves the party and when a real player joins, the run takes back what is left of it; a bot that is teleporting then is asked again when it has landed. Hired companions (they carry their own), a player's own bots and player characters get none, and a party with a real player gets none at all. A healer drinks a mana potion below 65 % mana as always; in a run the server leads the tank drinks a healing potion below 30 % health (otherwise `AiPlayerbot.CriticalHealth`, 20 %). Potions share one 2 minute cooldown.
 

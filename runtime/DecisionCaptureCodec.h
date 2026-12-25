@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cerrno>
 #include <cmath>
 #include <cstddef>
@@ -557,6 +558,7 @@ inline std::string DeltaObject(const FieldMap& previous, const FieldMap& now)
 // Both snapshots come from the same complete field list in declaration order.
 inline std::string SnapshotDeltaObject(const FieldMap& previous, const FieldMap& now)
 {
+    assert(previous.size() == now.size());
     return BuildDeltaObject(now, [&](std::size_t i) { return &previous[i].second; });
 }
 

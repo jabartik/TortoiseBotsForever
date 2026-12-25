@@ -83,7 +83,7 @@ public:
     }
 
 public:
-    bool Initialize();
+    bool Initialize(void (*beforeWorldData)() = nullptr);
     // The run leader's keys (AiPlayerbot.DungeonSelfClear and AiPlayerbot.DungeonRun*) and the `.reload`-able combat
     // keys (AiPlayerbot.InterruptIgnoresThreat, AiPlayerbot.InterruptAllowStun, AiPlayerbot.SpellFacingPrecheck), read
     // from the loaded aiplayerbot.conf: by Initialize, and again by ReloadDungeonRunKeys after a `.reload config`.

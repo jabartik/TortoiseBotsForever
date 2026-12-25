@@ -52,7 +52,8 @@ TickBudgetConfig ReadTickBudgetConfig();
 // calls it when the engine is built in and the module is enabled, so the first bot does not pay for it). Safe to call again:
 // a success is remembered and later calls return at once; a failure is NOT remembered, the next call tries again (the next
 // brain, `.tb engine on`, a config reload). Empty string = ready, else why the engine cannot run.
-std::string EnsureConfig();
+// The startup hook runs after the settings are read and before the engine builds its world data caches.
+std::string EnsureConfig(void (*beforeWorldData)() = nullptr);
 
 // Builds the brain for a bot that is in the world and placed next to `master`: PlayerbotAI, master, default strategies,
 // registration where the legacy code looks a bot's AI up. Null (with `error` set) when it could not be built; the

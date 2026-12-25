@@ -2117,19 +2117,19 @@ AiPlayerbot.ToggleAlwaysOnlineChars =
 # AiPlayerbot.TargetPosRecalcDistance  (float, PlayerbotAIConfig.cpp:1692)
 AiPlayerbot.TargetPosRecalcDistance = 0.1
 
-# AiPlayerbot.FarTeleportAcksPerPass  (int, PlayerbotAIConfig.cpp:1740)
+# AiPlayerbot.FarTeleportAcksPerPass  (int, PlayerbotAIConfig.cpp:1743)
 AiPlayerbot.FarTeleportAcksPerPass = 0
 
-# AiPlayerbot.DungeonRunFightTetherYd  (float, PlayerbotAIConfig.cpp:1743)
+# AiPlayerbot.DungeonRunFightTetherYd  (float, PlayerbotAIConfig.cpp:1746)
 AiPlayerbot.DungeonRunFightTetherYd = 30.0
 
-# AiPlayerbot.PoolStartingPurseCurve  (string, PlayerbotAIConfig.cpp:1745)
+# AiPlayerbot.PoolStartingPurseCurve  (string, PlayerbotAIConfig.cpp:1748)
 AiPlayerbot.PoolStartingPurseCurve = 1:0,10:2,20:8,30:25,40:60,50:120,60:220
 
-# AiPlayerbot.PoolStartingPurseSpreadPercent  (int, PlayerbotAIConfig.cpp:1746)
+# AiPlayerbot.PoolStartingPurseSpreadPercent  (int, PlayerbotAIConfig.cpp:1749)
 AiPlayerbot.PoolStartingPurseSpreadPercent = 50
 
-# AiPlayerbot.AoeIgnoresLooseTrash  (bool, PlayerbotAIConfig.cpp:1747)
+# AiPlayerbot.AoeIgnoresLooseTrash  (bool, PlayerbotAIConfig.cpp:1750)
 AiPlayerbot.AoeIgnoresLooseTrash = 0
 
 # World buffs a bot gives itself out of combat when it lacks the aura.

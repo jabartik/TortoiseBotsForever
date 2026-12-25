@@ -77,8 +77,10 @@ Rules the manager enforces:
 
 The module registers no core patch. `AddSC_tortoisebots` creates the scripts below.
 
-After loading the engine config at world start, the world script checks whether hiring is enabled before removing
-overlapping core hire brokers from the spawn store and queuing their deletion from the world database.
+At world start the engine reads its settings. If hiring is enabled, the world script removes overlapping core hire brokers.
+The script removes their spawn records before quest travel indexes them and queues their deletion from the world database.
+If a config reload first enables hiring while overlapping brokers are present, the log calls for a restart because loaded
+creatures stay in the world when their spawn records are removed.
 
 | Script | Hook | Use |
 | :--- | :--- | :--- |

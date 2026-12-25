@@ -56,7 +56,8 @@ The build also refuses to configure with the core's own PlayerbotV2 module enabl
 
 `CMakeLists.txt` declares `BUILD_TORTOISEBOTS` (default off) and returns immediately when it is off. The module target is a static library built from `forever/src`; the slice build adds the engine files from `forever/SLICE-W4.txt`, the replaced factory/context sources, and the trace, decision-capture and combat-monitor runtime units.
 
-The world-start cleanup of overlapping core hire brokers requires a loaded engine and enabled module hiring.
+The world-start cleanup reads the module's hiring setting before the engine builds its quest travel table.
+If a config reload first enables hiring while overlapping brokers are present, the log calls for a restart.
 The database updater runs legacy migrations independently of these settings.
 
 ## 2. No bot AI in the core

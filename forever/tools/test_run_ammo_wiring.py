@@ -96,6 +96,17 @@ class RunAmmoWiring(unittest.TestCase):
         self.assertRegex(plain, r"if \(wantStacks == 0\)\s*return false;")
         self.assertRegex(plain, r"if \(freeSlots == 0 \|\| allowedStacks == 0\)\s*return true;")
 
+    def test_empty_slot_refusal_logs_the_core_inventory_error(self):
+        give = (AMMO_CPP.parent / "TbRunGiveItems.cpp").read_text()
+        slot = function_body(give, r"bool EmptySlotFor\(")
+        self.assertRegex(slot, r"result = bot->CanStoreNewItem\([^;]+;\s*if \(storeResult\)\s*\*storeResult = result;")
+        self.assertIn("EmptySlotFor(bot, item, count, dest, wantedPos, storeResult)", give)
+        stack = function_body(self.cpp, r"bool GiveAmmoStack\(")
+        self.assertIn("wantedPos, true, &result", stack)
+        self.assertRegex(stack, r'if \(!given && result != EQUIP_ERR_OK\)\s*sLog\.outString')
+        self.assertIn("inventory error %u", stack)
+        self.assertIn("static_cast<unsigned>(result)", stack)
+
     def test_docs_name_both_keys(self):
         config_doc = CONFIG_DOC.read_text()
         leader_doc = LEADER_DOC.read_text()

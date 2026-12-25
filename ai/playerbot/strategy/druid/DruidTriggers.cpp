@@ -14,6 +14,8 @@
 #include "DruidTriggers.h"
 #include "DruidActions.h"
 
+#include <initializer_list>
+
 using namespace ai;
 
 bool EntanglingRootsKiteTrigger::IsActive()
@@ -128,32 +130,31 @@ namespace
 {
 bool KnowsNormalResurrection(Player* member, bool isRealPlayer)
 {
-    // Trainer levels come from forever/data/spell-audit/chain-spells.csv.
-    // The level-12 Redemption quest is recorded in forever/tools/test_class_quest_spells.cpp (quest 94441).
-    char const* spell;
-    uint8 learnLevel;
+    auto const knows = [member, isRealPlayer](char const* spell, std::initializer_list<uint32> ranks)
+    {
+        if (isRealPlayer)
+        {
+            for (uint32 rank : ranks)
+                if (member->HasSpell(rank))
+                    return true;
+            return false;
+        }
+        PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(member);
+        return memberAi && memberAi->HasSpell(spell);
+    };
+
+    // Spell ranks come from forever/data/spell-audit/class-spells.csv.
     switch (member->GetClass())
     {
         case CLASS_PRIEST:
-            spell = "resurrection";
-            learnLevel = 10;
-            break;
+            return knows("resurrection", {2006, 2010, 10880, 10881, 20770});
         case CLASS_PALADIN:
-            spell = "redemption";
-            learnLevel = 12;
-            break;
+            return knows("redemption", {7328, 10322, 10324, 20772, 20773});
         case CLASS_SHAMAN:
-            spell = "ancestral spirit";
-            learnLevel = 12;
-            break;
+            return knows("ancestral spirit", {2008, 20609, 20610, 20776, 20777});
         default:
             return false;
     }
-
-    if (isRealPlayer)
-        return member->GetLevel() >= learnLevel;
-    PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(member);
-    return memberAi && memberAi->HasSpell(spell);
 }
 }
 

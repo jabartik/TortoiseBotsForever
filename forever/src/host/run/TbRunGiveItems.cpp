@@ -29,14 +29,18 @@ bool InWorldPlayer(Player* player)
 }
 
 // A slot of the backpack or a bag that stands empty and takes the whole stack: StoreItem then neither clones nor merges.
-bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest, uint16 wantedPos = 0)
+bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest, uint16 wantedPos,
+    InventoryResult* storeResult)
 {
     auto const fits = [&](uint8 bag, uint8 slot)
     {
         if (bot->GetItemByPos(bag, slot))
             return false;
         dest.clear();
-        return bot->CanStoreNewItem(bag, slot, dest, item, count) == EQUIP_ERR_OK && dest.size() == 1 &&
+        InventoryResult const result = bot->CanStoreNewItem(bag, slot, dest, item, count);
+        if (storeResult)
+            *storeResult = result;
+        return result == EQUIP_ERR_OK && dest.size() == 1 &&
             dest.front().pos == uint16((bag << 8) | slot);
     };
     if (wantedPos)
@@ -54,7 +58,7 @@ bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest,
 }
 
 uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind, uint16 wantedPos,
-    bool withLootMark)
+    bool withLootMark, InventoryResult* storeResult)
 {
     if (!InWorldPlayer(bot) || !count)
         return 0;
@@ -64,7 +68,7 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
         proto->GetClass() == ITEM_CLASS_QUIVER || proto->HasFlag(ITEM_FLAG_HAS_LOOT) || count > proto->GetMaxStackSize())
         return 0;
     ItemPosCountVec dest;
-    if (!EmptySlotFor(bot, item, count, dest, wantedPos))
+    if (!EmptySlotFor(bot, item, count, dest, wantedPos, storeResult))
         return 0;
     Item* given = Item::CreateItem(item, count, ItemContext::NONE, bot);
     if (!given)

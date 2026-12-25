@@ -697,7 +697,7 @@ void PlayerbotAIConfig::LoadAhBotPhaseKeys()
 // (forever/tools/gen_aiplayerbot_conf.py keeps the generated template in sync).
 constexpr uint32 kRandomBotStartLevelMinDefault = 5;
 
-bool PlayerbotAIConfig::Initialize()
+bool PlayerbotAIConfig::Initialize(void (*beforeWorldData)())
 {
     sLog.outString("Initializing AI Playerbot by ike3, based on the original Playerbot by blueboy");
 
@@ -1689,7 +1689,10 @@ bool PlayerbotAIConfig::Initialize()
 
     loadFreeAltBotAccounts();
 
-    targetPosRecalcDistance = config.GetFloatDefault("AiPlayerbot.TargetPosRecalcDistance", 0.1f),
+    targetPosRecalcDistance = config.GetFloatDefault("AiPlayerbot.TargetPosRecalcDistance", 0.1f);
+
+    if (beforeWorldData)
+        beforeWorldData();
 
     sLog.outString("Loading area levels.");
     sTravelMgr.LoadAreaLevels();

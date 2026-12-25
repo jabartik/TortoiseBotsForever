@@ -797,7 +797,7 @@ in `forever/conf/aiplayerbot.conf.dist`. The loader reads the other 78 keys, whi
 | `AiPlayerbot.ToggleAlwaysOnlineAccounts` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.ToggleAlwaysOnlineChars` | *(empty)* | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.TargetPosRecalcDistance` | `0.1` | float | yes | `ai/playerbot/ServerFacade.cpp`, `ai/playerbot/TravelNode.cpp`, `ai/playerbot/WorldPosition.cpp` +3 more |
-| `AiPlayerbot.FarTeleportAcksPerPass` | `0` | int | yes | `PlayerbotAIConfig.cpp:1740` |
+| `AiPlayerbot.FarTeleportAcksPerPass` | `0` | int | yes | `PlayerbotAIConfig.cpp:1743` |
 | `AiPlayerbot.DungeonRunFightTetherYd` | `30.0` | float | yes | `ai/playerbot/strategy/actions/ReachTargetActions.cpp`, `forever/src/host/run/TbRun.cpp` |
 | `AiPlayerbot.PoolStartingPurseCurve` | `1:0,10:2,20:8,30:25,40:60,50:120,60:220` | string | yes | `forever/src/host/pool/TbPoolPurse.cpp`, `forever/src/host/pool/TbPoolSpawn.cpp` |
 | `AiPlayerbot.PoolStartingPurseSpreadPercent` | `50` | int | yes | `forever/src/host/pool/TbPoolPurse.cpp`, `forever/src/host/pool/TbPoolSpawn.cpp` |

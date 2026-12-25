@@ -192,6 +192,18 @@ void CollectMovableStacks(Player* bot, std::uint32_t ammoId, std::vector<Movable
     }
 }
 
+bool GiveAmmoStack(Player* bot, std::uint8_t bag, std::uint8_t slot, std::uint32_t ammoId)
+{
+    std::uint16_t const wantedPos = static_cast<std::uint16_t>((bag << 8) | slot);
+    InventoryResult result = EQUIP_ERR_OK;
+    bool const given = GiveRunItem(bot, ammoId, kAmmoStackSize, 0, RunGivenItems::Kind::RunAmmo,
+        wantedPos, true, &result) != 0;
+    if (!given && result != EQUIP_ERR_OK)
+        sLog.outString("[run] ammo refill could not store item %u in an empty slot (inventory error %u)",
+            ammoId, static_cast<unsigned>(result));
+    return given;
+}
+
 bool FillAmmoBag(Player* bot, std::uint8_t bagSlot, Bag* bag, std::uint32_t ammoId)
 {
     if (!bot || !bag)
@@ -247,8 +259,7 @@ bool FillAmmoBag(Player* bot, std::uint8_t bagSlot, Bag* bag, std::uint32_t ammo
         std::uint8_t const slot = static_cast<std::uint8_t>(i);
         if (plan[i].action == QuiverFillAction::Create)
         {
-            std::uint16_t const wantedPos = static_cast<std::uint16_t>((bagSlot << 8) | slot);
-            GiveRunItem(bot, ammoId, kAmmoStackSize, 0, RunGivenItems::Kind::RunAmmo, wantedPos);
+            GiveAmmoStack(bot, bagSlot, slot, ammoId);
             continue;
         }
         bool const topUp = plan[i].action == QuiverFillAction::TopUp ||
@@ -278,8 +289,7 @@ bool StoreFullStack(Player* bot, std::uint8_t bag, std::uint8_t slot, std::uint3
 {
     if (total + kAmmoStackSize > budget)
         return false;
-    std::uint16_t const wantedPos = static_cast<std::uint16_t>((bag << 8) | slot);
-    if (!GiveRunItem(bot, ammoId, kAmmoStackSize, 0, RunGivenItems::Kind::RunAmmo, wantedPos))
+    if (!GiveAmmoStack(bot, bag, slot, ammoId))
         return false;
     total += kAmmoStackSize;
     return true;
