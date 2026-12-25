@@ -61416,8 +61416,6 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // and walk-back rules.
     if (!f.players.empty() && !f.botKeysForPlayers && DoorNeedHold(r, f))
         return order;
-    if (DoorNeedHold(r, f))
-        return order;
     NoteWipes(r, f);
     // A wipe also ends the run's own fight below (the bots' all-dead: a dead player cannot be revived by the run).
     bool const allDead = AllBotsDeadNow(f);

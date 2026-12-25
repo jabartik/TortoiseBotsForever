@@ -37,6 +37,8 @@
 
 #include <cstdint>
 
+#include "policy/combat/MoveOutCollisionPolicy.h"
+
 namespace ai
 {
     // Glued inside the shot's dead zone: the donor's own melee edge, and the
@@ -146,6 +148,8 @@ namespace ai
     // episode runs out and a fresh one starts.
     inline constexpr uint32_t kHunterStepOutRetryMs = 10000;
     inline constexpr uint8_t kHunterStepOutMaxAttempts = 3;
+    // After an attempt that did not move, the next one waits this long (HunterStepOutRealRange).
+    inline constexpr uint32_t kHunterStepOutRetryGapMs = 1000;
     // The step aims this far from the target (edge to edge): well clear of
     // the 8 yd dead zone, so a small move of the mob or the tank does not put
     // the hunter straight back inside (#1018; it used to aim edge + 3 yd).
@@ -171,6 +175,10 @@ namespace ai
         // Current attempt inside the episode (1-based) and when it began.
         uint8_t stepOutAttempt = 0;
         uint32_t stepOutAttemptMs = 0;
+        // Last step attempt did not move (WorldTimer ms; 0: none): the next attempt waits
+        // kHunterStepOutRetryGapMs when HunterStepOutRealRange is on.
+        bool stepOutFailed = false;
+        uint32_t stepOutFailedMs = 0;
         // Out-of-LOS melee fallback episode (per target).
         uint64_t losMeleeTarget = 0;
         uint32_t losMeleeStartMs = 0;
@@ -254,7 +262,7 @@ namespace ai
     enum class HunterDeadZoneStep { None, StepOut, Hold, Stuck };
 
     inline HunterDeadZoneStep DecideHunterDeadZoneStep(HunterKitState const& state, uint64_t target,
-        uint32_t nowMs, bool inDeadZone, bool victimOnBot, bool moving)
+        uint32_t nowMs, bool inDeadZone, bool victimOnBot, bool moving, bool retryBlocked = false)
     {
         if (!inDeadZone || victimOnBot)
             return HunterDeadZoneStep::None;
@@ -263,8 +271,22 @@ namespace ai
         if (moving && nowMs - state.stepOutAttemptMs < kHunterStepOutWindowMs)
             return HunterDeadZoneStep::Hold;
         if (state.stepOutAttempt < kHunterStepOutMaxAttempts)
-            return HunterDeadZoneStep::StepOut;
+            return retryBlocked ? HunterDeadZoneStep::Hold : HunterDeadZoneStep::StepOut;
         return HunterDeadZoneStep::Stuck;
+    }
+
+    // A step attempt that did not move waits kHunterStepOutRetryGapMs before the next (key
+    // HunterStepOutRealRange: attempts were burning three deep in 0.1 s from one spot).
+    inline void NoteHunterStepOutResult(HunterKitState& state, bool moved, uint32_t nowMs)
+    {
+        state.stepOutFailed = !moved;
+        state.stepOutFailedMs = !moved ? (nowMs ? nowMs : 1) : 0;
+    }
+
+    inline bool HunterStepOutRetryWait(HunterKitState const& state, uint32_t nowMs)
+    {
+        return state.stepOutFailed && state.stepOutFailedMs != 0 &&
+            nowMs - state.stepOutFailedMs < kHunterStepOutRetryGapMs;
     }
 
     // Straight-back step from edgeDistYd that lands kHunterStepOutTargetYd
@@ -325,6 +347,68 @@ namespace ai
     {
         return distToCreature >= aggroDistance;
     }
+
+    // The run gate for the two hunter keys: on only in a dungeon, never a raid, and in a run led by
+    // bots (RunRoleOf == BotLed). Solo hunters, player-led parties and raids stay as they are.
+    inline bool HunterStepOutKeyAllowed(bool keyOn, bool dungeon, bool raid, bool botLed)
+    {
+        return keyOn && dungeon && !raid && botLed;
+    }
+
+    // A candidate point against a sleeping pack: key off keeps the flat 2D aggro-distance rule; key on
+    // uses the route rule (3D waking range, pack floor height and line of sight) over the whole walk.
+    inline bool HunterStepOutPackAllowed(bool realRange, float flatDistYd, float aggroDistanceYd,
+        std::vector<StandPullWalkPoint> const& route, StandPullIdlePack const& pack)
+    {
+        if (!realRange)
+            return IsShootingSpotSafeFromUnpulled(flatDistYd, aggroDistanceYd);
+        return !MoveOutCollisionRouteRefused(route, &pack, 1);
+    }
+
+    // The dead-zone decision: shoot (out of the zone, or the mob is on the hunter: other rows own it),
+    // step out, wait (a step under way, the 1 s failed-attempt gap, or no safe step/melee), or melee
+    // (HunterStuckMelee: three attempts stuck, the mob in melee reach and already held by the tank/party).
+    enum class HunterStepOutChoice { Shoot, StepOut, Melee, Wait };
+
+    struct HunterStepOutChoiceFacts
+    {
+        bool inDeadZone = false;
+        bool victimOnBot = false;
+        bool episodeOpen = false;
+        bool moving = false;
+        uint32_t attemptAgeMs = 0;
+        uint8_t attempts = 0;
+        bool retryBlocked = false;
+        bool stuckMeleeAllowed = false;
+        bool inMeleeReach = false;
+        bool targetInFight = false;
+    };
+
+    inline HunterStepOutChoice DecideHunterStepOut(HunterStepOutChoiceFacts const& f)
+    {
+        if (!f.inDeadZone || f.victimOnBot)
+            return HunterStepOutChoice::Shoot;
+        if (!f.episodeOpen)
+            return HunterStepOutChoice::StepOut;
+        if (f.moving && f.attemptAgeMs < kHunterStepOutWindowMs)
+            return HunterStepOutChoice::Wait;
+        if (f.attempts < kHunterStepOutMaxAttempts)
+            return f.retryBlocked ? HunterStepOutChoice::Wait : HunterStepOutChoice::StepOut;
+        if (f.stuckMeleeAllowed && f.inMeleeReach && f.targetInFight)
+            return HunterStepOutChoice::Melee;
+        return HunterStepOutChoice::Wait;
+    }
+
+    // One counter per check that refused a candidate point; the log line and run trace carry all six.
+    struct HunterStepOutRefusals
+    {
+        uint32_t idlePack = 0;
+        uint32_t sight = 0;
+        uint32_t path = 0;
+        uint32_t tether = 0;
+        uint32_t floor = 0;
+        uint32_t tooNear = 0;
+    };
 
     // Evaluates whether a candidate shooting spot is outside an active enemy's dead zone
     // and does not step closer to an approaching enemy targeting the bot.
