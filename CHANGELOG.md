@@ -219,6 +219,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Fixes
 
+- `.bot dungeon` now brings your bots also after a teleport to another continent and a bot that was still loading; one line names any that did not come, and why.
 - Hazard timings (`AiPlayerbot.ReactionMetrics`) count a bot still in a cloud at a run's end once, and only its time inside the run.
 - Switching the 3D view's path capture off clears its paths at once, and bot pool recovery logs the pool accounts it leaves alone.
 - 3D view and fight debugger: the recording hint names `.tb trace`, a refused keep or delete says why, and a long fight's saved replay keeps early decisions.

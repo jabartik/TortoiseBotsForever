@@ -239,10 +239,13 @@ teleport path).
 - You land a few yards in front of the meeting stone, facing it. A dungeon with no usable stone lands outside its entrance (the
   exit outside the map, or a fixed outside point when it has neither).
 - The bots of your group follow you. Once you have landed, the ones still more than 40 yards away that `.bot summon` would bring
-  are summoned to you. A landing on another map tells you your bots stay where they are. A pending trip that
-  has not landed after 60 seconds is dropped, and logging out drops yours.
+  are summoned to you; the automatic catch-up's wait of 30 seconds does not stop this. A bot that is being teleported or still
+  loading is waited for, up to 30 seconds. One line tells you how many were summoned and names the bots that did not come (up to
+  ten), with the reason (in combat, dead, in a battleground, not yours to summon, and so on). A bot that left your group, or that
+  a later dungeon order named, is left alone and not named. A landing on another map tells you your bots stay where they are.
+  A pending trip that has not landed after 60 seconds is dropped, and logging out drops yours.
 - Rules, each with its code in this order: `disabled` (the switch is off and you are not a GameMaster), `in-combat`, `dead`,
-  `in-flight` (you ride a taxi), `teleporting` (you are being teleported or a dungeon trip of yours is in flight), `in-battleground`
+  `in-flight` (you ride a taxi), `teleporting` (you are being teleported or a dungeon trip of yours has not landed), `in-battleground`
   (you stand in a battleground or arena), `group-too-small` (fewer than `TortoiseBots.Player.DungeonTeleportMinGroup` online group
   members, default 5; a player with no party counts as one), `group-roles` (with `TortoiseBots.Player.DungeonTeleportRequireRoles = 1`,
   default 1: at least 1 tank, 1 healer and 3 damage dealers; a player counts as the role ticked in the Group Finder or the party, else as his talents say), `on-cooldown` (`TortoiseBots.Player.DungeonTeleportCooldown`, default
