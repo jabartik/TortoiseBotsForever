@@ -23,27 +23,52 @@ For what the settings mean, see [How configuration works](configuration.md).
 
 ## Prerequisites
 
-A working build environment for the pinned ForeverCore checkout (CMake, a C++ compiler, MySQL client libraries). Build the server itself first; the module is one more static library in that build.
+A working build environment for the pinned ForeverCore checkout (Git, CMake, a C++ compiler, and the core's
+dependencies, including MySQL client libraries). Install the dependencies for your platform using the pinned core's
+build instructions. The module is one more static library in the core build.
 
 ## Quick build
 
-From the root of the ForeverCore checkout:
-
 ### 1. Put the module in the tree
 
-```bash
+Clone the core and module. These commands work in Bash on Linux and in PowerShell on Windows:
+
+```sh
+git clone --branch forever https://github.com/Karrz1/ForeverCore.git ForeverCore
+cd ForeverCore
 git clone https://gitlab.com/tortoisebots/TortoiseBotsForever.git src/modules/TortoiseBots
-git checkout "$(cat src/modules/TortoiseBots/forever/PINNED_CORE)"
 ```
 
-The core discovers it through `trinity_add_module`; no core file is edited.
+From the root of the core checkout, check out the commit shipped in the module. On Linux:
+
+```bash
+git checkout --detach "$(cat src/modules/TortoiseBots/forever/PINNED_CORE)"
+```
+
+On Windows in PowerShell:
+
+```powershell
+$pin = (Get-Content src/modules/TortoiseBots/forever/PINNED_CORE -Raw).Trim()
+git checkout --detach $pin
+```
+
+Continue once `git rev-parse HEAD` matches `src/modules/TortoiseBots/forever/PINNED_CORE`. The core discovers the
+module through `trinity_add_module`; no core file is edited.
 
 ### 2. Configure
 
+On Linux:
+
 ```bash
-cmake -S . -B build \
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/install" \
   -DBUILD_TORTOISEBOTS=1 \
   -DTORTOISEBOTS_SLICE1=ON
+```
+
+On Windows, use a Developer PowerShell for Visual Studio with the C++ build tools installed:
+
+```powershell
+cmake -S . -B build -A x64 "-DCMAKE_INSTALL_PREFIX=$PWD/install" -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
 ```
 
 | CMake option | Default | Purpose |
@@ -51,16 +76,31 @@ cmake -S . -B build \
 | `BUILD_TORTOISEBOTS` | OFF | Builds the module at all. |
 | `TORTOISEBOTS_SLICE1` | OFF | Also builds the legacy bot engine, the engine's config and `.bot`. OFF gives the session/host-only module. |
 | `BUILD_PLAYERBOT_V2` | OFF | Must stay OFF: the configure stops when both bot systems are asked for. |
-| `BUILD_FOREVER_LUA` | OFF | Builds the module's provider for the ForeverLua engine with `TORTOISEBOTS_SLICE1=ON`. It needs the `ForeverLua` module beside this one (`src/modules/ForeverLua`), otherwise configure stops with the expected path. |
-| `TORTOISEBOTS_DEBUG_INFO` | OFF | Compiles the engine build with debug info (`-g`) for backtraces on non-MSVC compilers. |
+| `BUILD_FOREVER_LUA` | OFF | Builds the module's provider in slice builds. See the dependency below. |
+| `TORTOISEBOTS_DEBUG_INFO` | OFF | Adds debug info (`-g`) in slice builds with non-MSVC compilers. |
 | `TORTOISEBOTS_DASHBOARD_DOWNLOAD` | ON | Downloads this module's release dashboard for the platform, checks its published SHA-256 and installs it next to `worldserver` together with the generated zone art. OFF skips the download and still installs any existing copy in the build folder. |
+
+With `BUILD_FOREVER_LUA=ON`, configure requires `src/modules/ForeverLua/src/engine/BotProvider.h` from the core
+root. Use a provider with bot API version 2. CMake reports the expected path if the header is missing.
 
 ### 3. Build and install
 
+On Linux:
+
 ```bash
-cmake --build build -j"$(nproc)"
+cmake --build build --parallel
 cmake --install build
 ```
+
+On Windows:
+
+```powershell
+cmake --build build --config Release --parallel
+cmake --install build --config Release
+```
+
+Both examples install into `install` under the core checkout. Set `CMAKE_INSTALL_PREFIX` at configure time to
+use a different location.
 
 ## Configuration files
 
@@ -201,14 +241,15 @@ The database commands read the user, password and host from your MySQL option fi
    )
    ```
    Do not make another backup of this folder after step 4 has begun: it would hold the new version.
-4. **Get the new module version** (it names the core version it needs): check out the release tag. If you follow a branch instead, use `git pull` in place of the `git checkout` line.
+4. **Get the new module version** (it names the core version it needs). Set `RELEASE` to the desired tag from the
+   TortoiseBotsForever release list in your shell, then fetch that tag from the module's `origin`. If you follow a
+   branch instead, use `git pull` in place of the fetch and checkout.
    ```bash
    ( set -eu
-     RELEASE=v1.0.0                 # the release you update to
      test -f "${BACKUP:?}/complete"
      cd "${CORE:?}/src/modules/TortoiseBots"
-     git fetch --tags
-     git checkout "${RELEASE:?}"
+     git fetch --no-tags origin "refs/tags/${RELEASE:?set RELEASE to the module release tag}"
+     git checkout --detach FETCH_HEAD
      echo "Step 4 done"
    )
    ```

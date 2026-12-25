@@ -27,7 +27,9 @@ Technical documentation, architecture invariants, strategy engine details, host 
 ## Contribution Guidelines & Tools
 
 - [Contributing Guidelines](../../CONTRIBUTING.md): Workflow, branching conventions, and submission requirements.
-- [Agentic Guidelines & Invariants](../../AGENTS.md): Coding rules, validation expectations, and donor lookup rules.
-- [Hire Gear Generator](../../tools/hire_gear/README.md): Offline gear and item level scaling tools.
+- [Agentic Guidelines](../../AGENTIC_GUIDELINES.md): Workflow for contributions made with an agent.
+- [Project Invariants](../../AGENTS.md): Coding rules, validation expectations, and donor lookup rules.
+- [Building and Installing](../server/install.md): Linux and Windows builds at the pinned core commit.
+- [Hire Gear Generator](../../tools/hire_gear/README.md): Offline Turtle gear selection, the source for mapped Forever tiers.
 - [Gear Enchants Generator](../../tools/hire_gear/enchants/README.md): Tier-scaled enchantment generator tools.
 - [Observability Daemon](../../tools/observability/README.md): Telemetry pipeline, Prometheus metrics, and live monitoring.

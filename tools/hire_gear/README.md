@@ -1,8 +1,10 @@
 # Hire-gear offline data (issue #490, PR 1 step 1)
 
-Static BIS snapshots + item tier classification. The final per-tier set
-generator is a later step; this directory holds only source snapshots and
-the ladder-tier table it will select from.
+Static BIS snapshots, item tier classification and the Turtle per-tier set
+generator `generate.py`. The generated [hire gear reference](../../docs/reference/hire-gear.md)
+shows those Turtle sets. ForeverCore's shipped sets use the item mappings in
+`forever/data/waterys/gear-replacements.csv`. Check the delivered SQL from
+the repository root with `python3 forever/tools/gen_hire_tiers.py --check`.
 
 ## Layout
 
@@ -33,9 +35,10 @@ the ladder-tier table it will select from.
 
 ## Re-running
 
-Needs the world DB (read-only SELECTs). The generator itself takes DB
-connection from env vars or CLI args — never hardcode hosts in committed
-files.
+Run from `tools/hire_gear`. Classification and gear generation need PyMySQL
+and the Turtle world DB (read-only SELECTs). The tools take DB connection
+details from environment variables or CLI args. Keep those details out of
+committed files.
 
 ```sh
 git clone https://github.com/Warkdev/BestInSlotClassic /tmp/bisc
@@ -44,9 +47,10 @@ python3 sources/bisclassic/parse.py /tmp/bisc/data
 python3 sources/wowisclassic/scrape.py        # ~3 min, 1 req/s
 python3 -c "import openpyxl" || pip install openpyxl
 python3 sources/turtle_sheets/fetch.py        # xlsx per workbook
-HIRE_GEAR_DB_HOST=<db> HIRE_GEAR_DB_USER=<u> HIRE_GEAR_DB_PASS=<p> \
-  python3 classify_items.py
-# or: python3 classify_items.py --db-host <db> --db-user <u> --db-pass <p>
+# Set HIRE_GEAR_DB_HOST, HIRE_GEAR_DB_USER, HIRE_GEAR_DB_PASS and HIRE_GEAR_DB_NAME first.
+# The matching CLI options are --db-host, --db-user, --db-pass and --db-name.
+python3 classify_items.py
+python3 generate.py
 ```
 
 DB tables read: `creature`, `gameobject`, `creature_template`,
