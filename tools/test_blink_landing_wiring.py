@@ -19,9 +19,12 @@ class KeyAndScope(unittest.TestCase):
     def setUp(self):
         self.on = function_body(text(GLUE), "bool ai::BlinkLandingRuleOn(PlayerbotAI* ai, Player* bot)")
 
-    def test_key_read_on_use_default_false_before_any_run_read(self):
-        key = self.on.index(f'if (!sConfigMgr->GetBoolDefault("{KEY}", false))')
-        self.assertLess(key, self.on.index("RunRoleOf(bot)"))
+    def test_role_first_then_the_key_read_at_config_load(self):
+        """A bot outside a bot-led run asks no key at all; the key is never looked up by name per cast."""
+        self.assertNotIn("sConfigMgr", self.on)
+        self.assertLess(self.on.index("RunRoleOf(bot)"), self.on.index("tuning::BlinkMindsLandingOn()"))
+        self.assertIn(f'blinkMindsLanding = sConfigMgr->GetBoolDefault("{KEY}", false);',
+                      text("forever/src/host/run/TbRunTuning.cpp"))
 
     def test_bot_led_dungeon_only_never_a_players_bot(self):
         for needle in ("map->IsDungeon()", "map->IsRaid()", "ai::OwnerRunRole::BotLed", "ai->HasRealPlayerMaster()"):
