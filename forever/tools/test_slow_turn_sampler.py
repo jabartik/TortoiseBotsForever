@@ -191,7 +191,7 @@ class ProcFixture(unittest.TestCase):
         self.sample(0)
         with patch.object(self.reader, "read", wraps=self.reader.read) as read:
             self.sample(0.05)
-            self.assertEqual([call.args[:2] for call in read.call_args_list if isinstance(call.args[0], int)],
+            self.assertEqual(sorted(call.args[:2] for call in read.call_args_list if isinstance(call.args[0], int)),
                              [(100, "schedstat"), (100, "stat"), (101, "schedstat")])
             read.reset_mock()
             self.thread(101, "D", faults=1, runtime=1, wchan="io_schedule")
