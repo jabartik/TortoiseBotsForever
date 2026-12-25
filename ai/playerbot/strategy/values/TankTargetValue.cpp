@@ -8,6 +8,7 @@
 #include "PossibleAttackTargetsValue.h"
 #include "AttackersValue.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/CharmYieldPolicy.h"
 #include "playerbot/FourHorsemenRotationPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/MainTankPolicy.h"
@@ -419,6 +420,24 @@ Unit* TankTargetValue::Calculate()
 {
     if (Unit* explicitTarget = GetExplicitAttackTarget())
         return explicitTarget;
+
+    // A possessed party member is still the party's job while nothing hurtable is on the tank (the invisible,
+    // damage-immune boss of the Possess does not count; a real add, or the boss once touchable again, does).
+    if (Unit* charmed = AttackersValue::CharmedAllyDamageBreakTarget(ai, bot))
+    {
+        bool hurtableCreature = false;
+        for (Unit* attacker : bot->getAttackers())
+        {
+            if (attacker && attacker->IsAlive() && attacker->GetTypeId() == TYPEID_UNIT &&
+                bot->IsValidAttackTarget(attacker) && !attacker->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL))
+            {
+                hurtableCreature = true;
+                break;
+            }
+        }
+        if (ai::CharmedAllyTankTakesMember(true, hurtableCreature))
+            return charmed;
+    }
 
     // Assigned Fankriss boss tanks keep threat during their off-tank turn
     // instead of joining the loose-add pick; a spare Fankriss tank takes the

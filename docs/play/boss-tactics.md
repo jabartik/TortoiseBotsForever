@@ -33,11 +33,14 @@ fire no rule until their rows land.
 - **Charmed ally**: while a creature charms a party member, the party's area spells and harmful bolts skip that member
   (`AiPlayerbot.DungeonRunCharmYield`). A member possessed by a damage-breaking possess (Baroness Anastari's Possess)
   is the exception: damage dealers hit it with direct single-target damage only (no area damage, crowd control,
-  interrupts, damage-over-time, channels or big finishers); below 40 % health only one damage dealer attacks it —
+  interrupts, damage-over-time, channels or big finishers; a snare on a damage spell such as Frostbolt still counts
+  as damage, a snare alone does not); below 40 % health only one damage dealer attacks it —
   the same pick for every bot, from the group alone: a melee non-rogue (warrior, paladin, shaman), else a wand user,
   else a hunter, else a rogue, never the tank or a healer — and it only auto-attacks (melee swings, Shoot, Auto
-  Shot), no spell or ability. Below 30 % everyone stops. With no eligible damage dealer nobody attacks
-  it below 40 % and the party stays on the boss. Healers stay off it and the tank keeps the boss. Damage-over-time
+  Shot), no spell or ability. It keeps hitting down to below 25 % health; below 25 % everyone stops. When no damage
+  dealer is free in a five-man dungeon the tank takes over; in a raid the party stays on the boss. Healers stay off
+  it and the tank keeps the boss's place while a damage dealer is free. With only a real player as free damage
+  dealer it is left to the player below 40 %. Damage-over-time
   procs from allowed hits (Deadly Poison, Deep Wounds, Ignite) can still tick on it. This works whether the setting
   is on or off.
 - **Escape**: a non-tank victim of a boss that cannot be taunted uses its own way out (Feign Death, Vanish, Ice Block,
