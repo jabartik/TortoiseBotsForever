@@ -22,6 +22,7 @@
 #include "DungeonRunTypes.h"
 #include "../ai/playerbot/BossTacticsPolicy.h"
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cmath>
@@ -520,19 +521,15 @@ inline std::string FullObject(const FieldMap& fields)
     return out;
 }
 
-inline std::string DeltaObject(const FieldMap& previous, const FieldMap& now)
+template <typename PreviousValue>
+std::string BuildDeltaObject(const FieldMap& now, PreviousValue previousValue)
 {
     std::string out = "{";
     bool first = true;
-    for (const auto& field : now)
+    for (std::size_t i = 0; i < now.size(); ++i)
     {
-        const std::string* before = nullptr;
-        for (const auto& old : previous)
-            if (old.first == field.first)
-            {
-                before = &old.second;
-                break;
-            }
+        const auto& field = now[i];
+        const std::string* before = previousValue(i);
         if (before && *before == field.second)
             continue;
         if (!first)
@@ -544,6 +541,23 @@ inline std::string DeltaObject(const FieldMap& previous, const FieldMap& now)
     }
     out.push_back('}');
     return out;
+}
+
+inline std::string DeltaObject(const FieldMap& previous, const FieldMap& now)
+{
+    return BuildDeltaObject(now, [&](std::size_t i) -> const std::string*
+    {
+        for (const auto& old : previous)
+            if (old.first == now[i].first)
+                return &old.second;
+        return nullptr;
+    });
+}
+
+// Both snapshots come from the same complete field list in declaration order.
+inline std::string SnapshotDeltaObject(const FieldMap& previous, const FieldMap& now)
+{
+    return BuildDeltaObject(now, [&](std::size_t i) { return &previous[i].second; });
 }
 
 inline void ApplyDelta(FieldMap& fields, const MiniJson::Value& delta)
@@ -962,8 +976,64 @@ inline bool DecodeTactics(const MiniJson::Value& value, ai::BossTacticTable& out
     return true;
 }
 
+template <typename T>
+bool SameRowValue(const T& a, const T& b)
+{
+    if constexpr (std::is_floating_point_v<T>)
+        return std::memcmp(&a, &b, sizeof(T)) == 0; // The encoding distinguishes signed zeros.
+    else if constexpr (std::is_arithmetic_v<T> || std::is_enum_v<T> || std::is_same_v<T, std::string>)
+        return a == b;
+    else
+        return StructFields<T>::SameRow(a, b);
+}
+
+template <typename T>
+bool SameRowValue(const std::vector<T>& a, const std::vector<T>& b)
+{
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(),
+                      [](const T& lhs, const T& rhs) { return SameRowValue(lhs, rhs); });
+}
+
+template <typename T>
+class RowEncoding
+{
+public:
+    template <typename EncodeRow>
+    std::string Encode(const std::vector<T>& rows, EncodeRow encodeRow)
+    {
+        std::size_t const previousSize = entries_.size();
+        entries_.resize(rows.size());
+        std::string out = "[";
+        for (std::size_t i = 0; i < rows.size(); ++i)
+        {
+            Entry& entry = entries_[i];
+            if (i >= previousSize || !SameRowValue(entry.row, rows[i]))
+            {
+                std::string text = encodeRow(rows[i]);
+                entry.row = rows[i];
+                entry.text = std::move(text);
+            }
+            if (i)
+                out.push_back(',');
+            out += entry.text;
+        }
+        out.push_back(']');
+        return out;
+    }
+
+private:
+    struct Entry
+    {
+        T row;
+        std::string text;
+    };
+
+    std::vector<Entry> entries_;
+};
+
 // One field list per captured struct, from the generated header.
 #define TB_DCAP_EACH_FIELD(name) fn(#name, obj.name);
+#define TB_DCAP_COMPARE_FIELD(name) && SameRowValue(a.name, b.name)
 #define TB_DCAP_DECODE_FIELD(name) \
     if (!known && entry.first == #name) \
     { \
@@ -982,6 +1052,11 @@ inline bool DecodeTactics(const MiniJson::Value& value, ai::BossTacticTable& out
         static void Each(Obj& obj, Fn&& fn) \
         { \
             TB_DCAP_FIELDS_##Mangled(TB_DCAP_EACH_FIELD) \
+        } \
+        template <typename Obj> \
+        static bool SameRow(const Obj& a, const Obj& b) \
+        { \
+            return true TB_DCAP_FIELDS_##Mangled(TB_DCAP_COMPARE_FIELD); \
         } \
         template <typename Obj> \
         static bool Decode(const MiniJson::Value& value, Obj& out, const DecodeContext& context, \
@@ -1005,6 +1080,7 @@ TB_DCAP_STRUCTS(TB_DCAP_DEFINE_STRUCT)
 
 #undef TB_DCAP_DEFINE_STRUCT
 #undef TB_DCAP_DECODE_FIELD
+#undef TB_DCAP_COMPARE_FIELD
 #undef TB_DCAP_EACH_FIELD
 
 #define TB_DCAP_ENUM_VALUE(value) || value_ == (value)
