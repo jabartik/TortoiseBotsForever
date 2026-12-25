@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Tests for plan_scout.py (checks C1..C10, fixtures and a stub console)."""
+import contextlib
+import io
 import json
 import os
 import stat
