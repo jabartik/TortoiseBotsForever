@@ -10824,7 +10824,7 @@
       const sbtn = e.target.closest && e.target.closest('[data-fd-keep], [data-fd-saved-open], [data-fd-saved-del]');
       if (sbtn) {
         const id = sbtn.dataset.fdSavedDel;
-        if (sbtn.dataset.fdSavedOpen) fdSavedOpen(card, key, sbtn.dataset.fdSavedOpen);
+        if (sbtn.dataset.fdSavedOpen) fdSavedOpen(card, key, sbtn.dataset.fdSavedOpen, true);
         else if (id) { if (window.confirm('Delete this saved replay?')) fdSavedChange(card, key, 'DELETE', '/api/v1/combat/replays/' + encodeURIComponent(id), 'Deleted.'); }
         else if (fd.sel && fd.sel !== 'live') fdSavedChange(card, key, 'POST', '/api/v1/combat/replays?key=' + encodeURIComponent(fd.sel), 'Saved.');
         return;
@@ -11216,7 +11216,7 @@
   }
 
   function fdState(key) {
-    if (!cmdFd[key]) cmdFd[key] = { mode: 'live', sel: null, userSel: false, liveWin: FdLive.DEFAULT_WINDOW, liveKey: null, liveRange: null, view: FdView.create(null), dragEnd: 0, drag: null, au: { key: null, sid: null, marker: null, userSid: false, userMark: false }, filter: FdFilter.empty(), evShown: FD_EV_PAGE, evWhy: '', evFor: null, evCtx: null, evKeep: null, evTimer: 0, evPending: null, evPaintedT: -1, bot: null, focus: null, death: null, readyOpen: false, details: {}, failed: {}, saved: null, savedAt: 0, savedBusy: false, savedOpening: false, savedTried: {}, loading: false, loadingKey: null, list: [], day: '', days: [], daysAt: 0, hist: {}, histPending: {}, packs: {}, packPending: {}, packAll: false, tracks: {}, trackAt: {}, rp: { on: false, t: 0, playing: false, speed: 1, timer: 0, key: null }, run: { on: false, t: null, playing: false, timer: 0, model: null, track: undefined, loading: false, key: null } };
+    if (!cmdFd[key]) cmdFd[key] = { mode: 'live', sel: null, userSel: false, liveWin: FdLive.DEFAULT_WINDOW, liveKey: null, liveRange: null, view: FdView.create(null), dragEnd: 0, drag: null, au: { key: null, sid: null, marker: null, userSid: false, userMark: false }, filter: FdFilter.empty(), evShown: FD_EV_PAGE, evWhy: '', evFor: null, evCtx: null, evKeep: null, evTimer: 0, evPending: null, evPaintedT: -1, bot: null, focus: null, death: null, readyOpen: false, details: {}, failed: {}, saved: null, savedAt: 0, savedBusy: false, savedOpening: false, savedTried: {}, savedSig: '', loading: false, loadingKey: null, list: [], day: '', days: [], daysAt: 0, hist: {}, histPending: {}, packs: {}, packPending: {}, packAll: false, tracks: {}, trackAt: {}, rp: { on: false, t: 0, playing: false, speed: 1, timer: 0, key: null }, run: { on: false, t: null, playing: false, timer: 0, model: null, track: undefined, loading: false, key: null } };
     return cmdFd[key];
   }
 
@@ -11801,6 +11801,7 @@
   function renderFightDebug(card, bind) {
     if (!card || !bind || typeof FightDebug === 'undefined') return;
     const key = bind.commander, fd = fdState(key), layout = bind.layout || null;
+    fd.lastBind = bind;
     // A chosen night lists its own stored fights; Tonight is today's stored fights with the live list on top.
     const list = fd.day ? (fd.list || []) : (bind.history ? (fd.list || []) : fdTonightRows(fd, key));
     fd.list = list;
@@ -11850,7 +11851,7 @@
     fdDecisionsSync(card, fd, fight);
     const gone = hist || !!(fight && fd.tracks[fd.sel] && fd.tracks[fd.sel] !== 'loading' && !FightReplay.window(fd.tracks[fd.sel].prep, fight).ok);
     const savedRow = det && !det.saved && gone && fd.saved ? fd.saved.list.find(r => r.key === fd.sel && r.track) : null;
-    if (savedRow && !fd.savedTried[savedRow.id]) fdSavedOpen(card, bind.commander, savedRow.id);
+    if (savedRow && !fd.savedTried[savedRow.id]) fdSavedOpen(card, bind.commander, savedRow.id, false);
     if (fd.death != null && fight && !(fight.deaths || [])[fd.death]) fd.death = null;
     const recaps = fight ? FightDebug.deathRecaps(fight) : [];
     // No fight yet: one line where the fight panels would be, and none of their empty boxes (the run strip, checks, timeline
@@ -14014,6 +14015,12 @@
 
   const FD_SAVED_EVERY_MS = 30000;
 
+  // A card drawn again from its own answers: a read-only history card has no binding to look up, so the last one is kept.
+  function fdSavedRender(card, commander) {
+    const fd = cmdFd[commander], bind = cmdFindBind(commander) || (fd && fd.lastBind);
+    if (card && bind) renderFightDebug(card, bind);
+  }
+
   // The list of a commander's saved replays, asked for at most every 30 s (and after a change).
   function fdSavedLoad(card, commander, force) {
     const fd = cmdFd[commander];
@@ -14022,11 +14029,19 @@
     fetch('/api/v1/combat/replays?commander=' + encodeURIComponent(commander), { credentials: 'same-origin' }).then(jsonOrThrow)
       .then(res => { fd.saved = { enabled: !!res.enabled, list: res.replays || [], damaged: res.damaged || 0, open: !!(fd.saved && fd.saved.open), note: fd.saved && fd.saved.note }; })
       .catch(() => {})
-      .then(() => { fd.savedBusy = false; fd.savedAt = Date.now(); fdSavedSync(card, fd); });
+      .then(() => {
+        fd.savedBusy = false;
+        fd.savedAt = Date.now();
+        // A list that changed may hold the picked fight's positions: draw the card again, not only the list.
+        const sig = ((fd.saved && fd.saved.list) || []).map(r => r.id).join(',');
+        if (sig !== fd.savedSig) { fd.savedSig = sig; fdSavedRender(card, commander); }
+        else fdSavedSync(card, fd);
+      });
   }
 
-  // Puts a saved fight on screen: its detail and its positions, so the replay plays it like a fight still in memory.
-  function fdSavedOpen(card, commander, id) {
+  // Puts a saved fight on screen: its detail and its positions, so the replay plays it like a fight still in memory. pick:
+  // the reader asked for it (Open); without it only the picked fight's positions are filled in and the pick rule stands.
+  function fdSavedOpen(card, commander, id, pick) {
     const fd = cmdFd[commander];
     if (!fd || fd.savedOpening) return;
     fd.savedOpening = true;
@@ -14036,13 +14051,12 @@
         const entry = ((fd.saved && fd.saved.list) || []).find(r => r.id === id);
         if (!res || !res.fight || !entry) return;
         res.fight.decisions = res.decisions || [];
-        fd.details[entry.key] = res;
+        fd.details[entry.key] = Object.assign({}, fd.details[entry.key], res);
         if (res.track) fd.tracks[entry.key] = { raw: res.track, prep: FightReplay.prep(res.track) };
-        fd.sel = entry.key;
-        fd.userSel = true;
+        if (pick) { fd.sel = entry.key; fd.userSel = true; }
       })
-      .catch(() => { fd.saved.note = 'That saved fight could not be opened.'; })
-      .then(() => { fd.savedOpening = false; renderFightDebug(card, cmdFindBind(commander)); });
+      .catch(() => { if (fd.saved) fd.saved.note = 'That saved fight could not be opened.'; })
+      .then(() => { fd.savedOpening = false; fdSavedRender(card, commander); });
   }
 
   // Keep and delete, then the list again.
