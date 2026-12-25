@@ -1031,7 +1031,9 @@ bool FindCorpseAction::PartyGhost(Corpse* corpse, bool corpseRunOrdered, bool& r
     }
 
     result = true;
-    if (bot->isMoving())
+    time_t const now = time(nullptr);
+    if (bot->isMoving() ||
+        now - AI_VALUE2(time_t, "manual time", "party ghost pick failed") < TortoiseBots::partyghost::kPickAgainSec)
         return true;
 
     std::list<ObjectGuid> const foes = PartyFoesAround(bot, corpsePos,
@@ -1060,6 +1062,7 @@ bool FindCorpseAction::PartyGhost(Corpse* corpse, bool corpseRunOrdered, bool& r
     if (walking)
         return true;
 
+    SET_AI_VALUE2(time_t, "manual time", "party ghost pick failed", now);
     ai->StopMoving();
     WorldSafeLocsEntry const* const grave = ClosestGraveyardSafe(bot, corpse->GetMapId(), corpsePos.getX(),
         corpsePos.getY(), corpsePos.getZ(), bot->GetTeam());
@@ -1077,7 +1080,6 @@ bool FindCorpseAction::PartyGhost(Corpse* corpse, bool corpseRunOrdered, bool& r
             return true;
         }
     }
-    time_t const now = time(nullptr);
     if (now - AI_VALUE2(time_t, "manual time", "party ghost wait logged") >= 60)
     {
         SET_AI_VALUE2(time_t, "manual time", "party ghost wait logged", now);

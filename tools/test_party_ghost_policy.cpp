@@ -68,13 +68,13 @@ int main()
     CHECK(PickSpot(Spots(Spot{}, Spot{}), clearOfEast, [&](Spot const& spot) { out = spot; return true; }));
     CHECK(out.x < 0.0f && FromBody(out) > 33.0f);
 
-    // A free spot the ghost cannot walk to is passed over; the path reads of one turn are bounded.
+    // A free spot the ghost cannot walk to is passed over, however many of the nearest ones that is.
     int walks = 0;
     CHECK(PickSpot(Spots(Spot{}, ghost), [](Spot&) { return true; }, [&](Spot const&) { return ++walks == 3; }));
     CHECK(walks == 3);
     walks = 0;
     CHECK(!PickSpot(Spots(Spot{}, ghost), [](Spot&) { return true; }, [&](Spot const&) { ++walks; return false; }));
-    CHECK(walks == static_cast<int>(kMaxPathReads));
+    CHECK(walks == static_cast<int>(spots.size()));
 
     // The player at the graveyard, key off and on.
     GraveFacts facts;

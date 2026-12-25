@@ -22,8 +22,8 @@ namespace partyghost
     inline constexpr float kRingYd[] = { 8.0f, 17.0f, 26.0f, 34.0f };
     inline constexpr float kOuterRingYd = 34.0f;
     inline constexpr std::uint32_t kSpotsPerRing = 16;
-    // Free spots that get a path read before the ghost gives the pick up for this turn.
-    inline constexpr std::uint32_t kMaxPathReads = 6;
+    // After a turn that found no spot to walk to, the next pick (65 spots, a path read for each free one) waits this long.
+    inline constexpr std::uint32_t kPickAgainSec = 3;
 
     inline bool Applies(partyraise::RaiseScope scope)
     {
@@ -61,16 +61,9 @@ namespace partyghost
     template <class Free, class Walk>
     bool PickSpot(std::vector<Spot> spots, Free free, Walk walk)
     {
-        std::uint32_t reads = 0;
         for (Spot& spot : spots)
-        {
-            if (!free(spot))
-                continue;
-            if (walk(spot))
+            if (free(spot) && walk(spot))
                 return true;
-            if (++reads >= kMaxPathReads)
-                break;
-        }
         return false;
     }
 
