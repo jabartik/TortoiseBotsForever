@@ -2041,10 +2041,14 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     {
         // Behind a wall, say: walk onto a stand that sees the body instead.
         TortoiseBots::partyraise::StandAnswer const stand = RaiseStand(ai, bot, target, to, route);
-        if (stand != TortoiseBots::partyraise::StandAnswer::Found)
+        if (stand == TortoiseBots::partyraise::StandAnswer::Pending)
         {
-            out.pending = stand == TortoiseBots::partyraise::StandAnswer::Pending;
-            out.unreachable = !out.pending;
+            out.pending = true;
+            return out;
+        }
+        if (stand == TortoiseBots::partyraise::StandAnswer::None)
+        {
+            out.unreachable = true;
             return out;
         }
         stopYd = 0.0f;
