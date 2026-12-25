@@ -79,7 +79,7 @@ int main()
         for (std::uint32_t t = from; t <= to; t += 1000, z += zStep)
         {
             f.z = z;
-            brought = offlevel::Due(w, offlevel::Off(f, party), z, t, 7) || brought;
+            brought = offlevel::Due(w, offlevel::Off(f, party), z, t, 7, f.falling) || brought;
         }
         return brought;
     };
@@ -122,13 +122,32 @@ int main()
     CHECK(!ticks(swim, fell, 59.7f, 0.0f, 21000, 23000));
     CHECK(ticks(swim, fell, 59.7f, 0.0f, 24000, 24000));
 
+    // A teleport cut his fall short and the core's falling flag stays set: it counts alone for 5 s, then only his height.
+    offlevel::Watch stuck;
+    offlevel::Facts flagged = fell;
+    flagged.falling = true;
+    CHECK(!ticks(stuck, flagged, 59.7f, 0.0f, 1000, 8000));
+    CHECK(ticks(stuck, flagged, 59.7f, 0.0f, 9000, 9000));
+    // Hanging off the walk mesh the host reads no way for a member with that flag (unread), not "no way".
+    offlevel::Watch hanging;
+    offlevel::Facts unread = flagged;
+    unread.noWayToLead = false;
+    unread.wayUnread = true;
+    CHECK(!ticks(hanging, unread, 59.7f, 0.0f, 1000, 8000));
+    CHECK(ticks(hanging, unread, 59.7f, 0.0f, 9000, 9000));
+    unread.falling = false;
+    CHECK(!offlevel::Off(unread, party)); // without the flag an unread way says nothing
+    // Flag and height both changing: a long fall is never brought up.
+    offlevel::Watch dropping;
+    CHECK(!ticks(dropping, flagged, 200.0f, -4.0f, 1000, 20000));
+
     // With a way (stairs) never.
     offlevel::Watch lower;
     CHECK(!ticks(lower, beside, 59.7f, 0.0f, 1000, 30000));
 
     // Twice a row, 10 s apart; a new row starts over.
     offlevel::Watch capped;
-    auto const at = [&capped, &fell](std::uint32_t t, std::size_t step) { return offlevel::Due(capped, true, fell.z, t, step); };
+    auto const at = [&capped, &fell](std::uint32_t t, std::size_t step) { return offlevel::Due(capped, true, fell.z, t, step, false); };
     std::vector<std::uint32_t> sent;
     for (std::uint32_t t = 1000; t <= 60000; t += 1000)
         if (at(t, 7))
