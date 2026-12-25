@@ -147,7 +147,7 @@ static void TestRaisePick()
 }
 
 // A way judged blocked keeps the healer beside the player: the body is not offered again until a read of the whole way
-// (no walk, at most every 10 s) finds it free.
+// (no walk: when something in the scene moved, else after 20 s) finds it free.
 static void TestRaiseBlockedWay()
 {
     using namespace partyraise;
@@ -156,41 +156,62 @@ static void TestRaiseBlockedWay()
     RaiseTargetKey const body = RaiseKeyFor(7, 1000);
     int reads = 0;
     bool stillBlocked = true, inReach = false;
+    RaiseScene scene;
+    scene.packs.resize(2);
+    scene.packs[0].alive = scene.packs[1].alive = true;
     auto blocked = [&](RaiseTargetKey const& key, std::uint32_t nowMs)
     {
         return blocks.Blocked(key, nowMs, [&](float rangeYd) { CHECK(rangeYd == 28.0f); return inReach; },
+            [&](std::vector<int> const&) { return scene; },
             [&](float, std::vector<int>& packs) { ++reads; CHECK(packs.size() == 2); return stillBlocked; });
     };
 
     CHECK(!blocked(body, 1000)); // never judged
-    blocks.Note(body, 1000, 28.0f, { 11, 12 });
+    blocks.Note(body, 1000, 28.0f, { 11, 12 }, scene);
     CHECK(blocked(body, 1000));
-    CHECK(blocked(body, 10999));
-    CHECK(reads == 0);
-    // 10 s on the way is read, not walked: still blocked, however long it lasts, one read each 10 s.
-    CHECK(blocked(body, 11000));
-    CHECK(blocked(body, 11001));
     CHECK(blocked(body, 20999));
+    CHECK(reads == 0);
+    // Nothing moved: one read each 20 s, not walked, however long it lasts.
+    CHECK(blocked(body, 21000));
+    CHECK(blocked(body, 21001));
+    CHECK(blocked(body, 40999));
     CHECK(reads == 1);
     CHECK(blocked(body, 600000));
     CHECK(reads == 2);
-    stillBlocked = false; // the pack is dead or gone
-    CHECK(blocked(body, 609999));
-    CHECK(!blocked(body, 610000));
-    CHECK(!blocked(body, 610001));
+    // The player, the body or a creature on the way moved, or one of them died or entered a fight: read within a second.
+    scene.player.x = 2.0f; // less than 3 yd
+    CHECK(blocked(body, 602000));
+    CHECK(reads == 2);
+    scene.player.x = 4.0f;
+    CHECK(blocked(body, 603000));
+    CHECK(reads == 3);
+    CHECK(blocked(body, 604000)); // judged on the new scene: no further read
+    CHECK(reads == 3);
+    scene.body.y = 5.0f;
+    CHECK(blocked(body, 605000));
+    scene.packs[1].at.z = 4.0f;
+    CHECK(blocked(body, 606000));
+    scene.packs[0].fighting = true;
+    CHECK(blocked(body, 607000));
+    CHECK(reads == 6);
+    scene.packs[0].alive = false;
+    stillBlocked = false; // the pack is dead
+    CHECK(blocked(body, 607999)); // not sooner than a second after the last read
+    CHECK(!blocked(body, 608000));
+    CHECK(!blocked(body, 608001));
 
     // In reach of the body (the player led her there) there is nothing to walk.
     stillBlocked = true;
-    blocks.Note(body, 700000, 28.0f, { 11, 12 });
+    blocks.Note(body, 700000, 28.0f, { 11, 12 }, scene);
     inReach = true;
     CHECK(!blocked(body, 700001));
     inReach = false;
     CHECK(!blocked(body, 700002));
 
     // A new death of the same body is judged afresh, and a player's order drops the verdict.
-    blocks.Note(body, 800000, 28.0f, { 11, 12 });
+    blocks.Note(body, 800000, 28.0f, { 11, 12 }, scene);
     CHECK(!blocked(RaiseKeyFor(7, 2000), 800001));
-    blocks.Note(body, 900000, 28.0f, { 11, 12 });
+    blocks.Note(body, 900000, 28.0f, { 11, 12 }, scene);
     blocks.Clear();
     CHECK(!blocked(body, 900001));
 }

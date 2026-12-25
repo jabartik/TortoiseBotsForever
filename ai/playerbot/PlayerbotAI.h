@@ -888,7 +888,8 @@ public:
     // body's shortage gets its own 60 s instead of the rest of this one's.
     void PartyRaiseManaHoldReset();
     bool PartyRaiseManaHoldActive(Unit* target);
-    void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs);
+    void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs, bool stoppedWalk);
+    TortoiseBots::partyraise::RaiseScene PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs);
     void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); }
     TortoiseBots::partyraise::Ways& PartyWays() { return partyWays_; }
     bool PartyRaiseBlocked(Unit* target);

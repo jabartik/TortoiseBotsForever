@@ -7930,10 +7930,28 @@ void PlayerbotAI::PartyRaiseManaHoldReset()
     raiseManaHold_.Reset();
 }
 
-void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs)
+void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs,
+    bool stoppedWalk)
 {
     if (target)
-        raiseBlocks_.Note(PartyRaiseDeathKey(target), WorldTimer::getMSTime(), rangeYd, packs);
+        raiseBlocks_.Note(PartyRaiseDeathKey(target), WorldTimer::getMSTime(), rangeYd, packs,
+            PartyRaiseScene(target, packs), stoppedWalk);
+}
+
+TortoiseBots::partyraise::RaiseScene PlayerbotAI::PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs)
+{
+    TortoiseBots::partyraise::RaiseScene scene;
+    scene.body = { target->GetPositionX(), target->GetPositionY(), target->GetPositionZ() };
+    if (Player* const master = GetLiveMaster())
+        scene.player = { master->GetPositionX(), master->GetPositionY(), master->GetPositionZ() };
+    for (ObjectGuid const& guid : packs)
+    {
+        TortoiseBots::partyraise::RaisePackSeen seen;
+        if (Unit* const unit = GetUnit(guid))
+            seen = { { unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ() }, unit->IsAlive(), unit->IsInCombat() };
+        scene.packs.push_back(seen);
+    }
+    return scene;
 }
 
 bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
@@ -7943,6 +7961,7 @@ bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
     auto seen = [this, target]() { return bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS); };
     return raiseBlocks_.Blocked(PartyRaiseDeathKey(target), WorldTimer::getMSTime(),
         [&](float rangeYd) { return bot->GetDistance(target) <= rangeYd && seen(); },
+        [&](std::vector<ObjectGuid> const& packs) { return PartyRaiseScene(target, packs); },
         [&](float rangeYd, std::vector<ObjectGuid>& packs)
         {
             // Read only, no walk: the same way the reach action would walk.

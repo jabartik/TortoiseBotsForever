@@ -56,7 +56,7 @@ class RaiseActionPlay(unittest.TestCase):
         for index in (1, 3, 4, 5):
             self.assertTrue(walk[index], f"walk function {index} not found")
         members = [definition(ai, name) for name in
-                   ("PartyRaiseNoteBlocked", "PartyRaiseBlocked", "PartyRaiseNoteUnreachable",
+                   ("PartyRaiseNoteBlocked", "PartyRaiseScene", "PartyRaiseBlocked", "PartyRaiseNoteUnreachable",
                     "PartyRaiseClearUnreachable", "PartyRaiseUnreachable", "PartyReturnWayWakes")]
         self.assertTrue(all(members), "a PlayerbotAI member was not found")
         with tempfile.TemporaryDirectory() as tmp:
