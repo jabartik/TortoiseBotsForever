@@ -116,7 +116,7 @@ On Linux, `tools/observability/run-dashboard-forever.sh` starts a manually built
 The Linux script expects `tools/observability/tortoise-observability`.
 
 On Windows, run the PowerShell script from the module checkout. Set `TBDASH_INSTALL_DIR` to the folder containing
-`worldserver.exe`, which is the Windows CMake install prefix.
+`worldserver.exe`. Choose this folder at CMake configure time with `-DCMAKE_INSTALL_PREFIX=<folder>`.
 
 ```powershell
 $env:TBDASH_INSTALL_DIR = 'C:\Game Server'

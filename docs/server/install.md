@@ -79,10 +79,12 @@ their `.dist` suffix.
 
 With `TORTOISEBOTS_DASHBOARD_DOWNLOAD` on (the default), CMake fetches the dashboard program from this module's
 latest release into `build/tortoise-observability/` and verifies it with `tortoise-observability-sha256.txt`.
-The dashboard and art follow `cmake --install --prefix` to the chosen prefix on Windows and its `bin/` folder
-on Linux, beside the installed `worldserver`. With a multi-configuration build, use `--config` to pick the
-server build to install. The same dashboard program serves each configuration. A server started from the
-build folder can find the downloaded program there too.
+On Windows, choose the install prefix at configure time with `-DCMAKE_INSTALL_PREFIX=<folder>`.
+The server, dashboard and art stay in that folder even if you pass `cmake --install --prefix`.
+On Linux, the dashboard and art install beside `worldserver` in the prefix's `bin/` folder and follow
+`cmake --install --prefix`. With a multi-configuration build, use `--config` to pick the server build to
+install. The same dashboard program serves each configuration. A server started from the build folder can
+find the downloaded program there too.
 
 If the download fails, CMake reports the URL and continues without installing the program. A new tag may
 still be waiting for its release files. If CMake could not fetch them, run configure again once the upload

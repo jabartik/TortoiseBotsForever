@@ -163,10 +163,10 @@ option(TORTOISEBOTS_DASHBOARD_DOWNLOAD "Download the observability dashboard pro
 set(TORTOISEBOTS_DASHBOARD_RELEASE_URL "https://gitlab.com/tortoisebots/TortoiseBotsForever/-/releases/permalink/latest/downloads"
   CACHE STRING "Base URL of the release holding the dashboard program and tortoise-observability-sha256.txt")
 
-# Relative destinations follow `cmake --install --prefix`, just like the core's worldserver rule.
 if(WIN32)
   set(TB_DASH_PROGRAM "tortoise-observability-windows-amd64.exe")
-  set(TB_DASH_INSTALL_DIR ".")
+  # ForeverCore installs worldserver to the absolute configured prefix, so match it even with --prefix.
+  set(TB_DASH_INSTALL_DIR "${CMAKE_INSTALL_PREFIX}")
 else()
   set(TB_DASH_PROGRAM "tortoise-observability-linux-amd64")
   set(TB_DASH_INSTALL_DIR "bin")

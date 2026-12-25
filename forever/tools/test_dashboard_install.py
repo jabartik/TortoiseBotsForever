@@ -9,6 +9,7 @@ a tiny stand-in core (a no-op `trinity_add_module` and one dummy module source) 
   * a release with a matching hash  -> the program lands in build/tortoise-observability and installs next to the server
   * a release with a wrong hash     -> refused with the same warning
   * TORTOISEBOTS_DASHBOARD_DOWNLOAD=OFF -> no download, no warning; the art rule stays
+  * Windows install with --prefix   -> the server, program and art stay in the configured prefix
 
 The generated ForeverCore art set (`maps/`, `icons/` and the lookup tables) is installed into `forever-art/` next to the
 program, where the auto-start looks for it when `TortoiseBots.Dashboard.ArtDir` is empty.
@@ -41,7 +42,9 @@ set(UNIX TRUE)
 if(TEST_WINDOWS_LAYOUT)
   set(WIN32 TRUE)
   file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/worldserver-$<CONFIG>.exe" CONTENT "$<CONFIG>")
-  install(PROGRAMS "${CMAKE_BINARY_DIR}/worldserver-$<CONFIG>.exe" DESTINATION "." RENAME "worldserver.exe")
+  # ForeverCore uses the absolute configured prefix for its Windows worldserver target.
+  install(PROGRAMS "${CMAKE_BINARY_DIR}/worldserver-$<CONFIG>.exe"
+    DESTINATION "${CMAKE_INSTALL_PREFIX}" RENAME "worldserver.exe")
 endif()
 add_subdirectory(module)
 set_target_properties(tortoisebots PROPERTIES LINKER_LANGUAGE CXX)
@@ -128,7 +131,8 @@ class DashboardInstall(unittest.TestCase):
     def test_verified_release_is_fetched_and_installed(self):
         program = b"#!/bin/sh\necho tortoise-observability\n"
         publish_release(self.release, program, hashlib.sha256(program).hexdigest())
-        result, build = configure(self.tmp, self.release_url)
+        configured_prefix = self.tmp / "configured prefix"
+        result, build = configure(self.tmp, self.release_url, extra=(f"-DCMAKE_INSTALL_PREFIX={configured_prefix}",))
         self.assertEqual(result.returncode, 0, output(result))
         self.assertNotIn(WARNING, output(result))
         fetched = build / "tortoise-observability" / PROGRAM
@@ -136,11 +140,11 @@ class DashboardInstall(unittest.TestCase):
         if os.name != "nt":
             self.assertTrue(os.access(fetched, os.X_OK), "the downloaded program is not executable")
 
-        prefix = self.tmp / "prefix"
-        installed = subprocess.run(["cmake", "--install", str(build), "--prefix", str(prefix)],
+        override_prefix = self.tmp / "override prefix"
+        installed = subprocess.run(["cmake", "--install", str(build), "--prefix", str(override_prefix)],
                                    capture_output=True, text=True)
         self.assertEqual(installed.returncode, 0, output(installed))
-        root = prefix if os.name == "nt" else prefix / "bin"
+        root = configured_prefix if os.name == "nt" else override_prefix / "bin"
         self.assertEqual((root / PROGRAM).read_bytes(), program)
         self.assertEqual((root / "forever-art" / "maps" / "index.json").read_text(), '{"1": {"w": 1, "h": 1}}')
         self.assertTrue((root / "forever-art" / "maps" / "1.webp").is_file(), "the map art was not installed")
@@ -172,31 +176,32 @@ class DashboardInstall(unittest.TestCase):
         self.assertIn("forever-art", install)
 
     def check_windows_install(self, generator_args, configs):
-        original = self.tmp / "original prefix"
+        configured_prefix = self.tmp / "configured prefix"
         result, build = configure(
             self.tmp, self.release_url, seed=WINDOWS_PROGRAM,
-            extra=("-DTEST_WINDOWS_LAYOUT=ON", f"-DCMAKE_INSTALL_PREFIX={original}", *generator_args))
+            extra=("-DTEST_WINDOWS_LAYOUT=ON", f"-DCMAKE_INSTALL_PREFIX={configured_prefix}", *generator_args))
         self.assertEqual(result.returncode, 0, output(result))
         for config in configs:
             with self.subTest(config=config):
-                prefix = self.tmp / f"new {config} prefix"
+                override_prefix = self.tmp / f"{config} override prefix"
                 installed = subprocess.run(
-                    ["cmake", "--install", str(build), "--config", config, "--prefix", str(prefix)],
+                    ["cmake", "--install", str(build), "--config", config, "--prefix", str(override_prefix)],
                     capture_output=True, text=True)
                 self.assertEqual(installed.returncode, 0, output(installed))
-                self.assertEqual((prefix / "worldserver.exe").read_text(), config)
-                self.assertTrue((prefix / WINDOWS_PROGRAM).is_file(), output(installed))
-                self.assertTrue((prefix / "forever-art" / "maps" / "1.webp").is_file(), output(installed))
-                self.assertFalse(original.exists(), output(installed))
+                self.assertEqual((configured_prefix / "worldserver.exe").read_text(), config)
+                self.assertTrue((configured_prefix / WINDOWS_PROGRAM).is_file(), output(installed))
+                self.assertTrue((configured_prefix / "forever-art" / "maps" / "1.webp").is_file(), output(installed))
+                self.assertFalse(override_prefix.exists(), output(installed))
+                shutil.rmtree(configured_prefix)
 
-    def test_windows_single_config_install_follows_prefix(self):
+    def test_windows_single_config_install_uses_configured_prefix(self):
         generator = "Ninja" if os.name == "nt" else "Unix Makefiles"
         if generator == "Ninja" and not shutil.which("ninja"):
             self.skipTest("Ninja not installed")
         self.check_windows_install(("-G", generator, "-DCMAKE_BUILD_TYPE=Release"), ("Release",))
 
     @unittest.skipUnless(shutil.which("ninja"), "Ninja not installed")
-    def test_windows_multi_config_install_follows_prefix(self):
+    def test_windows_multi_config_install_uses_configured_prefix(self):
         self.check_windows_install(("-G", "Ninja Multi-Config"), ("Debug", "Release"))
 
 
