@@ -499,6 +499,8 @@ void EndLosPull(Run& r);
 
 std::vector<Run::EventNote> TakeRunEvents(Run& r);
 
+void GateTrailNote(Run& r, float x, float y, float z);
+
 std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs, const RestLines& lines = Tuning().restLines);
 
 LosMoveFollower LosMoveFollowerOrder(std::uint32_t losSerial, float yardsToLead, bool following);

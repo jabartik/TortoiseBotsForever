@@ -17,6 +17,7 @@
 
 class Player;
 class PlayerbotAI;
+namespace ai { struct ApproachPoint; }
 
 namespace TortoiseBots {
 namespace BotCommands {
@@ -65,6 +66,8 @@ std::vector<DoorWatch::NearDoor> const* RunNearShutDoors(Player* bot);
 // Every DOOR with a model near such a run, open or shut, listed once a second while FollowShutDoorWaitSec is above 0:
 // the reader asks each door itself whether it is shut. World thread only.
 std::vector<DoorWatch::NearDoor> const* RunNearGates(Player* bot);
+// The lead bot's own recent way in such a run, oldest first (Run::gateTrail; null: none): the walk round a shut door.
+std::vector<ai::ApproachPoint> const* RunLeadTrail(Player* bot);
 // A bot's own step was vetoed at a shut door: the run's next tick writes one `door-veto` event per member, door and step.
 // Safe from a map thread; nothing in no run.
 void NoteDoorVeto(Player* member, std::uint32_t door, std::string const& action);

@@ -48,6 +48,8 @@ The fee is charged only after the character exists. A hire that fails later (the
 
 A companion arrives with the field kit: class reagents, one healing potion (a mana potion and a dark rune for mana users), level-fitting food and drink, First Aid bandages, a thrown weapon for rogues and warriors, and the named combat items its kits can fire (a rogue's Thistle Tea at 60, an engineer's Sapper Charge, a tank's Stoneshield Potion, a Free Action Potion). The same bounded kit is topped up hourly while the hire lives. The automatic food service also feeds a hire, and an owner's own companion bot with a real-player master, so neither stops at the no-ration line.
 
+Thrown weapons supplied by the hire's field kit are temporary, like its free ammunition. They cannot be sold, traded or mailed and disappear on logout or server restart. The restock skips a hire that already carries a thrown weapon.
+
 ## Not on ForeverCore Yet
 
 - Raid hiring (`.bot hire raid`, whole-composition hires) is a later issue.

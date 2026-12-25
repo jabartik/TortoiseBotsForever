@@ -1734,9 +1734,14 @@ TortoiseBots.Run.FleeFinishJoinerPct = 0
 #                     fight he is not gathered: the lead bot stands (or comes back to within 15 yd of the door on its
 #                     side, with no unpulled pack within 25 yd) and the run starts no pull and no walk on. A key
 #                     door of the leg with the lead bot at it and no pack by it gets one open order and one retry
-#                     10 s later. One `gate-wait` run event per wait. Runs led by bots only; off in raids and player-led
-#                     runs. 0 keeps the base. Range 0-600. Re-read by .reload config; a running run uses the new
-#                     value on its next tick.
+#                     10 s later. One `gate-wait` run event per wait. The way round comes first: where the lead bot's own
+#                     recent way reaches him without crossing the door, the member walks along it (at most 60 yd,
+#                     in a fight too) with no wait; the walk stops short of a sleeping group or a side room, and
+#                     after these seconds without progress on it the door is free for him (not once he has arrived
+#                     beside the lead: he stays there). A way that crosses the
+#                     door (the lead went through before it shut) or none: the wait. Runs led by bots only; off in
+#                     raids and player-led runs. 0 keeps the base. Range 0-600. Re-read by .reload config; a running run
+#                     uses the new value on its next tick.
 #        Default:     30
 #
 

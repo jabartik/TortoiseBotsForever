@@ -296,6 +296,18 @@ bool GiveMaintenanceAmmo(Player* bot)
     return EnsureStarterAmmo(bot, true);
 }
 
+bool GiveStarterThrown(Player* bot, std::uint32_t itemId, char const* why)
+{
+    std::uint64_t const guid = run::GiveRunItem(bot, itemId, 1, 0, RunGivenItems::Kind::StarterAmmo, 0, false);
+    if (!guid)
+    {
+        NoteNoAmmoRoom(bot, why);
+        return false;
+    }
+    EquipGuardedThrown(bot, guid);
+    return true;
+}
+
 bool GiveMaintenanceThrown(Player* bot)
 {
     if (!bot || !bot->IsInWorld() || !fieldkit::WantsThrown(bot->GetClass()))
@@ -310,14 +322,7 @@ bool GiveMaintenanceThrown(Player* bot)
         return false;
     if (bot->GetItemCount(entry) >= 1)
         return false;
-    std::uint64_t const guid = run::GiveRunItem(bot, entry, 1, 0, RunGivenItems::Kind::StarterAmmo, 0, false);
-    if (!guid)
-    {
-        NoteNoAmmoRoom(bot, "maintenance thrown");
-        return false;
-    }
-    EquipGuardedThrown(bot, guid);
-    return true;
+    return GiveStarterThrown(bot, entry, "maintenance thrown");
 }
 }
 }
