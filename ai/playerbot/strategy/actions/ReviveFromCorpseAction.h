@@ -21,6 +21,9 @@ namespace ai
     // instance has its own entrance, has no script, or no trigger leads in (#1272).
     uint32 MapEntranceFallbackDoor(Player* bot);
 
+    // No enemy would wake on the bot coming back where it is (a player's party outdoors, PartyGhostPolicy.h).
+    bool PartyReviveSafeHere(Player* bot);
+
 	class ReviveFromCorpseAction : public MovementAction
     {
 	public:
@@ -34,6 +37,11 @@ namespace ai
         FindCorpseAction(PlayerbotAI* ai) : MovementAction(ai, "find corpse") {}
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
+
+    private:
+        // A released ghost of a player's party outdoors, on the body's map. False: the ordinary corpse run goes on;
+        // true: `result` is the action's answer.
+        bool PartyGhost(Corpse* corpse, bool corpseRunOrdered, bool& result);
     };
 
 	class SpiritHealerAction : public MovementAction

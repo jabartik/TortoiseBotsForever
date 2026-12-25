@@ -190,6 +190,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Fixes
 
+- A bot in your party outdoors no longer comes back to life at its body among enemies; it takes a free spot nearby or waits as a ghost, and releases when it dies beside you at the graveyard.
+- `AiPlayerbot.PlayerGraveyardRevive` (off): with you alive at the graveyard such a ghost with no free spot comes back at the spirit healer, at 25 % durability.
 - Reloading quests while the module is disabled no longer crashes the server when re-enabled (codeofthelich).
 - Scripted passive creatures like Blackmaw Hold's ritual NPCs no longer reset mid-event, and fleeing mobs calling for help are not sent home as stale combat.
 - Bots in combat refuse gear swaps with the correct in-combat message instead of claiming not to be in combat.

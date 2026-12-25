@@ -481,6 +481,9 @@ public:
     // Repop brings a random masterless bot back at the nearest graveyard instead of its
     // racial starting area, so evacuations stop draining bots into the starting zones.
     bool repopAtGraveyard = true;
+    // A player's party outdoors: a ghost with no spot free of enemies at its body comes back at the spirit healer once
+    // the player is alive at the graveyard (PartyGhostPolicy.h).
+    bool playerGraveyardRevive = false;
     // Login/level-up mount grant: a free pool bot at 40 or above is set to
     // riding 75 and learns one of its race's normal mounts, and at 60 to riding
     // 150 and one of its epic mounts. Runs on login and on the level change;

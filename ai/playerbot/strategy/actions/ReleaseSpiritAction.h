@@ -28,6 +28,7 @@
 #include "playerbot/policy/travel/LongStuckRescuePolicy.h"
 #include "playerbot/policy/rpg/GroupHygienePolicy.h"
 #include "playerbot/policy/death/DeathReleasePausePolicy.h"
+#include "playerbot/policy/death/PartyGhostPolicy.h"
 
 namespace ai
 {
@@ -398,6 +399,8 @@ namespace ai
                 return false;
             if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Release)
                 return true;
+            if (DeadAtGraveyardBesidePlayer())
+                return true;
 
             if (!bot->GetGroup())
                 return !ShouldHoldFreeDeathRelease();
@@ -425,6 +428,27 @@ namespace ai
         }
 
     private:
+        // Outdoors in a player's party the stock rule keeps a body beside the living player; at the graveyard it releases.
+        bool DeadAtGraveyardBesidePlayer() const
+        {
+            Player* const master = ai->GetLiveMaster();
+            if (!TortoiseBots::partyghost::Applies(ai->PlayerPartyRaiseScope()) || !master || !master->IsAlive() ||
+                bot->IsResurrectRequested())
+                return false;
+            WorldSafeLocsEntry const* const grave = ClosestGraveyardCompat(bot);
+            if (!grave || grave->Loc.GetMapId() != bot->GetMapId())
+                return false;
+            bool botRaiserReady = false;
+            if (Group* const group = bot->GetGroup())
+                for (Player* member : LiveGroupMembers(group))
+                    if (member != bot && member->IsAlive() && member->GetMapId() == bot->GetMapId() &&
+                        PlayerbotAIStorage::Instance().GetAI(member) &&
+                        TortoiseBots::h3::MemberCanCastOocResurrection(member, bot))
+                        botRaiserReady = true;
+            return TortoiseBots::partyghost::ReleaseAtGraveyard(true, true, WorldPosition(bot).fDist(WorldPosition(grave)),
+                botRaiserReady, sPlayerbotAIConfig.sightDistance);
+        }
+
         bool ShouldHoldFreeDeathRelease() const
         {
             return !ai->HasActivePlayerMaster() &&
@@ -597,6 +621,10 @@ namespace ai
         {
             WorldSession* const session = bot ? bot->GetSession() : nullptr;
             if (!session)
+                return false;
+            // A player's party outdoors never comes back among enemies; a whispered order does.
+            if (!event.GetOwner() && TortoiseBots::partyghost::Applies(ai->PlayerPartyRaiseScope()) &&
+                !PartyReviveSafeHere(bot))
                 return false;
             // The list is the core's own priority order; the core either resurrects the player or consumes the spell.
             for (int32 spellId : bot->m_activePlayerData->SelfResSpells)
