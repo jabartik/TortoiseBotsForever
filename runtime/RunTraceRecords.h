@@ -328,6 +328,21 @@ struct Event
     std::string s2;
 };
 
+// `follow_place` (#1319): where a formation station or follow walk wants a bot (s2 `to`), where the one followed
+// stands (s2 `player`) and why that place (s). Written at most once per kFollowPlaceEveryMs a bot and reason.
+constexpr uint32_t kFollowPlaceEveryMs = 1000;
+
+inline Event FollowPlaceEvent(uint64_t bot, char const* why, float x, float y, float z, float px, float py, float pz)
+{
+    Event e;
+    e.ev = "follow_place";
+    e.a = bot;
+    e.s = why;
+    e.s2 = "to " + FixedStr(x, 1) + " " + FixedStr(y, 1) + " " + FixedStr(z, 1) + " player " + FixedStr(px, 1) + " " +
+        FixedStr(py, 1) + " " + FixedStr(pz, 1);
+    return e;
+}
+
 struct ActionRecord
 {
     uint64_t guid = 0;

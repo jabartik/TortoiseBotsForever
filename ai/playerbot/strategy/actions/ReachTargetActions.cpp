@@ -3514,11 +3514,14 @@ bool IdleClearTargetFightsParty(Player* bot, Unit* target)
 }
 
 // The navmesh walking route from the bot to the target, the straight line when the mesh has none.
-float IdleClearRouteYd(Player* bot, Unit* target)
+// `end` (#1319) is where that route stops: the bot's own place when the mesh has none.
+float IdleClearRouteYd(Player* bot, Unit* target, WorldPosition* end = nullptr)
 {
     WorldPosition const from(bot);
     WorldPosition const to(target);
     std::vector<WorldPosition> const path = from.GetPathTo(to, bot);
+    if (end)
+        *end = path.size() < 2 ? from : path.back();
     if (path.size() < 2)
         return from.distance(to);
     float yd = 0.0f;
@@ -3530,6 +3533,42 @@ float IdleClearRouteYd(Player* bot, Unit* target)
     }
     return yd + prev.distance(to);
 }
+}
+
+// #1319: the player-floor rule's scope: a real player's party, in a dungeon or outdoors. Runs led by bots, battlegrounds,
+// flight, transports and water are left as they were.
+static bool LeaderFloorScope(PlayerbotAI* ai, Player* bot, Unit* leader)
+{
+    if (!ai || !bot || !leader || leader == bot || !bot->IsInWorld() || !bot->IsAlive() || !leader->IsInWorld() ||
+        !leader->IsAlive() || leader->GetMap() != bot->GetMap() || !ai->GetAiObjectContext())
+        return false;
+    if (bot->InBattleground() || bot->IsFlying() || bot->IsInFlight() || bot->GetTransport() || leader->IsFlying() ||
+        leader->IsInFlight() || leader->GetTransport() || bot->IsInWater() || leader->IsInWater())
+        return false;
+    if (TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
+        return false;
+    return FormationPlayerLead(ai, bot, leader) != nullptr;
+}
+
+float ai::LeaderFloorApartYd(PlayerbotAI* ai, Player* bot, Unit* leader)
+{
+    // The height first: a member at the player's height asks nothing.
+    if (!bot || !leader || !ai::LeaderFloorApart(bot->GetPositionZ(), leader->GetPositionZ()) ||
+        !LeaderFloorScope(ai, bot, leader))
+        return 0.0f;
+    // Beyond sight the follow walks to him himself; no route is read that far.
+    if (bot->GetDistance(leader) > sPlayerbotAIConfig.sightDistance)
+        return 0.0f;
+    ai::LeaderFloorVerdict& memory =
+        ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().leaderFloor;
+    return ai::LeaderFloorApartAnswer(memory,
+        ai::LeaderFloorPoint{ bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() },
+        ai::LeaderFloorPoint{ leader->GetPositionX(), leader->GetPositionY(), leader->GetPositionZ() },
+        WorldTimer::getMSTime(), [&] {
+            WorldPosition end;
+            float const yd = IdleClearRouteYd(bot, leader, &end);
+            return ai::LeaderFloorRoute{ yd, { end.getX(), end.getY(), end.getZ() } };
+        });
 }
 
 // TortoiseBots.Run.HoldClearOfIdle: a tank, melee or ranged bot does not start a reach or a charge to a hostile on

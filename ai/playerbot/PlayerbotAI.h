@@ -453,7 +453,12 @@ public:
     // whispered attack.
     void EndStayForOrder();
     bool KitPending() const { return kitPending_; }
-    void SetKitPending(bool on) { kitPending_ = on; }
+    bool KitAdoptionPending() const { return kitAdoptionPending_; }
+    void SetKitPending(bool on, bool adopting)
+    {
+        kitPending_ = on;
+        kitAdoptionPending_ = on && adopting;
+    }
 
     // The run's own hold (`.tb run`'s stay, come and direct steps, and the
     // lead bot's stand between pulls) is marked on the bot it holds, so a
@@ -900,6 +905,9 @@ public:
     bool PartyRaiserOnWay();
     bool PartyPlayerComingToRaise() const { return partyPlayerComingToRaise_; }
     void NotePartyPlayerComingToRaise() { partyPlayerComingToRaise_ = true; }
+    // A follow order whose walk was refused because it would wake enemies: the order queue reads it for its reason.
+    void NoteFollowWalkRefused() { followWalkRefused_ = true; }
+    bool TakeFollowWalkRefused() { bool const refused = followWalkRefused_; followWalkRefused_ = false; return refused; }
     // R3: come back together at the entrance.
     bool PartyHoldFollow(Unit* followTarget);
     // The player said follow (or the hold's cap ran out) for this body less than a minute ago: no walk back to it.
@@ -1272,6 +1280,7 @@ public:
     TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;
     std::map<uint64, float> raiserApproachYd_;
     bool partyPlayerComingToRaise_ = false;
+    bool followWalkRefused_ = false;
     bool partyReturnWait_ = false;
     bool partyReturnOrdered_ = false;
     uint32 partyReturnMapId_ = 0;
@@ -1586,6 +1595,7 @@ protected:
     ai::MageFightClock mageFightClock_; // one area-spell clock per fight (MageFightClockPolicy.h)
     bool runHealOnly_ = false;      // see RunHealOnly
     bool kitPending_ = false;
+    bool kitAdoptionPending_ = false;
     bool runHoldActive_ = false;    // see RunHoldActive/LiftRunHold
     bool stayStopOnAdd_ = true;     // false while a sight pull's straggler hold writes "stay" (ChangeStrategyWithoutStayStop)
     enum class SightHoldState : uint8 { None, Installed, Owed };

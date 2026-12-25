@@ -425,7 +425,8 @@ std::uint32_t FillThrown(Player* bot, std::uint32_t itemId)
 
 bool Serves(Player* bot)
 {
-    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive())
+    // Dead or alive: a dead party bot left to the item cheat would get a stack that stays.
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
         return false;
     if (!sPlayerbotAIConfig.dungeonRunAmmoRefill)
         return false;
@@ -505,7 +506,8 @@ void Tick(Player* bot)
         return;
     if (!(masterReal || groupReal) || !(hired || pool || owned))
         return;
-    if (run::BotInLiveRun(bot))
+    facts.inLiveRun = run::BotInLiveRun(bot);
+    if (facts.inLiveRun && !owned)
         return;
 
     if (inCombat && !owned)

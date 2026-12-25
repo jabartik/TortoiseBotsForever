@@ -285,7 +285,7 @@ class FreeAndCommanded(unittest.TestCase):
         bind = func(ENGINE, "void BindMaster(Brain* brain, Player* master)")
         self.assertIn("SetMaster(master)", bind)
         self.assertIn("Reset(true)", bind)                    # the travel/grind targets and the current path go
-        self.assertIn("ReapplyStrategies(brain, false)", bind)  # ... and the kit is the commanded one, not the free one
+        self.assertIn("RebuildBoundKit(brain->ai)", bind)  # adopt the commanded kit while retaining explicit orders
         self.assertIn("void BindMaster(Brain* brain, Player* master)", ENGINE_H)
 
     def test_the_factory_and_the_host_agree_on_free(self):

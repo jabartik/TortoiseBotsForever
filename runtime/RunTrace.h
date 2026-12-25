@@ -115,6 +115,8 @@ private:
     void NoteReactionStep(PlayerbotAI* ai, std::string const& action, std::string const& detail);
     // PlayerbotAI::SpellInterrupted: one of the bot's own casts was cancelled.
     void NoteSpellInterrupted(PlayerbotAI* ai, uint32_t spellId);
+    // A formation station or follow walk wants `bot` at (x, y, z) beside `leader`: the `follow_place` event.
+    void NoteFollowPlace(Player* bot, Unit* leader, float x, float y, float z, char const* why);
 
     // Attaches the action listener to the bot's engines (once per engine).
     static void AttachListeners(PlayerbotAI* ai);
@@ -187,6 +189,7 @@ private:
     uint32_t intervalMs_ = RunTrace::kDefaultIntervalMs;
     std::unordered_map<uint64_t, BotTrack> tracks_;
     std::unordered_set<uint64_t> seenMobs_;
+    std::unordered_map<std::string, uint32_t> followPlaceMs_;  // bot and reason -> its last `follow_place`
     RunTrace::ScopeSet scopeGuids_;  // read by NoteAction on the world thread only
 };
 
@@ -230,6 +233,7 @@ public:
         std::string const& info2);
     void NoteReactionStep(PlayerbotAI* ai, std::string const& action, std::string const& detail);
     void NoteSpellInterrupted(PlayerbotAI* ai, uint32_t spellId);
+    void NoteFollowPlace(Player* bot, Unit* leader, float x, float y, float z, char const* why);
 
 private:
     RunTraceService();
