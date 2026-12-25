@@ -189,4 +189,30 @@ bool WayEntersPack(std::vector<Spot> const& way, std::vector<Pack> const& packs,
 }
 
 } // namespace NoPathBack
+
+// TortoiseBots.Run.RetryRefusedMove (default 0): a bot-led five-man run's walk of the lead bot refused `unreachable` is
+// ordered again before today's pause (live Blackfathom Deeps step 67: the lead bot swam at the surface of a pit, which is a
+// navmesh island; the same order went through seconds later). The rule's steps are in runtime/DungeonRunPolicy.h
+// (MoveRetryRefused, MoveRetryTick). Off in a raid and in a player-led run.
+namespace RetryMove {
+
+constexpr std::uint32_t kTries = 3;     // retries a step and walk point
+constexpr std::uint32_t kGapMs = 2000;  // the wait before each
+constexpr float kSwimMaxYd = 25.0f;     // the straight swim of the second retry, at most
+
+struct MoveRetryState
+{
+    std::size_t step = static_cast<std::size_t>(-1); // the plan step the tries were spent on ...
+    float x = 0.0f, y = 0.0f, z = 0.0f;              // ... and the walk's point (Run::walkX/Y/Z)
+    float goalZ = 0.0f;                              // Run::walkGoalZ: over deep water the surface
+    std::uint32_t tries = 0;                         // retries sent
+    std::uint32_t ms = 0;                            // the wait's clock
+    bool waiting = false;                            // a retry is due
+    bool sent = false;                               // a retry went out and no refusal has come back
+    bool swim = false;                               // that retry is the straight swim
+    std::string order;                               // the retry order sent: its refusal goes on with the tries
+    std::string first, answer;                       // the first refused order and its answer: the pause's own text
+};
+
+} // namespace RetryMove
 } // namespace TortoiseBots

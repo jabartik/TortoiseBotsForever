@@ -202,6 +202,8 @@ void NoteOrderWindow(Run& r, std::uint32_t nextNo);
 
 void NoPathStepBackRead(Run& r, bool found, float x, float y, float z);
 
+bool IsRetrySwimOrder(const Run& r, const std::string& order);
+
 void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr,
     std::uint32_t orderNo = 0);
 

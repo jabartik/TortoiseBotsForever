@@ -391,6 +391,32 @@ inline bool PathSwimRefused(Points const& p, std::size_t n, Read&& read, SwimSta
     return s.Finish();
 }
 
+// TortoiseBots.Run.RetryRefusedMove: whether the straight line a -> b lies in one body of water: at most `maxYd` long and every
+// sample (<= kSegmentSampleYd, both ends) at or under the surface of a swimmable liquid, the same surface all the way. `probe`
+// answers a LiquidProbe; a point not read, dry, above the water or in another liquid refuses.
+constexpr float kSameWaterYd = 0.5f;
+template <class Probe>
+inline bool OneWaterLine(float ax, float ay, float az, float bx, float by, float bz, float maxYd, Probe&& probe)
+{
+    float const dx = bx - ax, dy = by - ay, dz = bz - az;
+    float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (!(length <= maxYd))
+        return false;
+    std::size_t const steps = length > kSegmentSampleYd ? static_cast<std::size_t>(std::ceil(length / kSegmentSampleYd)) : 1;
+    float surface = 0.0f;
+    for (std::size_t i = 0; i <= steps; ++i)
+    {
+        float const t = static_cast<float>(i) / static_cast<float>(steps);
+        auto const at = probe(ax + t * dx, ay + t * dy, az + t * dz);
+        if (!at.known || at.status == 0 || !PointRefused(at.status, at.level, az + t * dz) ||
+            !SwimWaterOf(at.typeFlags, at.damageSpell) || (i != 0 && std::fabs(at.level - surface) > kSameWaterYd))
+            return false;
+        if (i == 0)
+            surface = at.level;
+    }
+    return true;
+}
+
 // Deep water at a point: a liquid SwimWaterOf (water, ocean, a slime without a damage spell, or no type flag when the core
 // names no damage) and its bed more than a body height under the surface (BotSwimPolicy.h IsDeep): shallower water is waded.
 // The caller substitutes the swim z for a plan point.
@@ -806,6 +832,8 @@ bool SegmentWadeRefusedOnMap(Map* map, float ax, float ay, float az, float bx, f
 // kSwimMaxLineYd refuses. The destination may be deep water.
 SwimWay SwimPointOnMap(Map* map, float x, float y, float z);
 bool SegmentSwimRefusedOnMap(Map* map, float ax, float ay, float az, float bx, float by, float bz, SwimState* state = nullptr);
+// OneWaterLine over the map's terrain.
+bool OneWaterLineOnMap(Map* map, float ax, float ay, float az, float bx, float by, float bz, float maxYd);
 template <class Points>
 inline bool PathSwimRefusedOnMap(Map* map, Points const& p, std::size_t n, SwimState* state = nullptr)
 {

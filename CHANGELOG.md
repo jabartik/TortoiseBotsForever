@@ -56,6 +56,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - `TortoiseBots.Run.HoldClearOfIdle`: flee, `blink back`, climbs to another floor and formation places also keep clear of sleeping groups
 - `TortoiseBots.Run.OwnStepsShutDoors` (off by default): a bot's own steps cross no shut door; the run's orders and returns stay free
 - A run reports each shut door a bot walked through (`door-walked-through`), and an enemy it passed alive (`pull-skipped`) instead of calling the group cleared
+- New `TortoiseBots.Run.RetryRefusedMove` (off by default): a bot-led five-man run orders a move refused as unreachable again up to 3 times before it pauses, swimming straight down the water if the leader swims.
 
 ### Playing with bots
 

@@ -152,6 +152,7 @@ struct Order
     uint8 directJoin = 0;       // move-direct: a direct step's follower crossing (DirectFollowerJoin), 0 for the lead's own straight walk
     float launchX = 0, launchY = 0, launchZ = 0;
     bool directHold = false;    // stay: a direct step's landed follower hold; x/y/z carry the verified landing point (z its floor)
+    bool swimLine = false;      // move-direct: a straight swim down one body of water (TortoiseBots.Run.RetryRefusedMove)
     uint32 queuedAt = 0;
     bool placeMaintenance = false; // automatic walk-back or release, not a new player command
     bool precisePoint = false;
@@ -1243,6 +1244,7 @@ void RememberRunHold(Player* bot, Order const& o)
     hold.spec.launchY = o.launchY;
     hold.spec.launchZ = o.launchZ;
     hold.spec.directHold = run::LiftedHoldReplayDirectHold(o.directHold);
+    hold.spec.swimLine = o.swimLine;
     hold.spec.fromRun = true;
     hold.spec.placeMaintenance = true;
     hold.spec.keepCombatStay = o.keepCombatStay;
@@ -2447,7 +2449,14 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
                 ai->SetRunHoldActive(false);
             return "ok";
         }
-        if (run::liquid::SegmentPrefixRefusedOnMap(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), o.x, o.y, o.z))
+        // The retry's straight swim (TortoiseBots.Run.RetryRefusedMove) ends in water: it is read by its own rule.
+        if (o.swimLine)
+        {
+            if (!run::liquid::OneWaterLineOnMap(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), o.x, o.y, o.z,
+                    RetryMove::kSwimMaxYd))
+                return "fail:liquid";
+        }
+        else if (run::liquid::SegmentPrefixRefusedOnMap(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), o.x, o.y, o.z))
             return "fail:liquid";
         ai->DropQueuedMovementOrders();
         ai->Reset();
@@ -3643,6 +3652,7 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.launchY = spec.launchY;
     order.launchZ = spec.launchZ;
     order.directHold = spec.directHold;
+    order.swimLine = spec.swimLine;
     order.placeMaintenance = spec.placeMaintenance;
     order.fromRun = spec.fromRun;
     order.precisePoint = spec.precisePoint;

@@ -56,6 +56,7 @@ struct OrderSpec
     // stay: a direct step's landed follower hold (review r5 H2). x/y/z carry the verified landing point (z its floor) and
     // map/instance its copy; the executor re-checks landing before applying the hold and reports fail:not-landed if it moved.
     bool directHold = false;
+    bool swimLine = false;    // move-direct: the run's retry of a refused move, a straight swim read as one body of water
     bool placeMaintenance = false; // automatic walk-back or release, not a new player command
     bool fromRun = false;
     bool precisePoint = false; // come: the item circle is smaller than the stay arrival range
