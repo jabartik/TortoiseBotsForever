@@ -26,6 +26,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A pool bot in a party whose real player logged out now waits `TortoiseBots.Slice.MasterGraceSeconds` (300 s) before it leaves, in a dungeon or raid too; before, 90 s (#1319)
 - A healer that cannot reach your dead member stays with you instead of walking to and fro; it looks again when something has moved, else after 20 s.
 - Blackfathom Deeps: proven route (394 steps, no deaths, 25 December): walks round the pools and keeps clear of the shut portal (#1265)
+- Stratholme (living side) passed a 260-step run on 25 December, opening its gates and clearing Willey's riflemen (#1265).
 - With `TortoiseBots.Run.MemberFloorRescue` (off) a bot on a lift, in a jump or in a fall is no longer brought up; one under the floor still is after 3 s (#1319)
 - A refused `.bot follow` now gives its reason (`the way would wake enemies`) instead of `can't follow: follow`.
 - A dead bot in a dungeon you lead now waits only for the `stay` or `wait` of somebody who may order it, not of any party member.

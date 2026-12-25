@@ -37491,21 +37491,20 @@ def test_stratholme_live_group26_stand_range_1312():
     """TBF #1312: every standing unit of pull group 26 (seq 188 and its second row 204) is within 28.5 yd of the stand
     row before it. Red first: at 3606 -3084 the 10420 is 29.26 yd off."""
     problems = []
-    final, final_units = final_plan('stratholme_live')
+    if not os.path.exists(SL_G26_STAND):
+        return [f'{os.path.basename(SL_G26_STAND)} is missing']
+    name = os.path.basename(SL_G26_STAND)
+    text = open(SL_G26_STAND, encoding='utf-8').read()
+    base, base_units = final_plan('stratholme_live', upto=os.path.join(ROOT, 'sql', 'world', SL_FULL6B))
+    rows, units = final_plan('stratholme_live', upto=SL_G26_STAND)
     for pull in (188, 204):
-        stand = final[(0, pull - 1)]
-        for u in final_units:
+        stand = rows[(0, pull - 1)]
+        for u in units:
             if int(u['leg']) != 0 or int(u['seq']) != pull:
                 continue
             d = math.dist((float(stand['x']), float(stand['y'])), (float(u['x']), float(u['y'])))
             if d > 28.5:
                 problems.append(f"leg 0 seq {pull}: {u['entry']} is {d:.2f} yd from the stand of seq {pull - 1}")
-    if not os.path.exists(SL_G26_STAND):
-        return problems + [f'{os.path.basename(SL_G26_STAND)} is missing']
-    name = os.path.basename(SL_G26_STAND)
-    text = open(SL_G26_STAND, encoding='utf-8').read()
-    base, base_units = final_plan('stratholme_live', upto=os.path.join(ROOT, 'sql', 'world', SL_FULL6B))
-    rows, units = final_plan('stratholme_live', upto=SL_G26_STAND)
     if sorted(k for k in rows if rows[k] != base.get(k)) != [(0, 187), (0, 203)] or len(rows) != len(base):
         problems.append('rows other than leg 0 seq 187 and 203 changed')
     if sorted(map(repr, units)) != sorted(map(repr, base_units)):
@@ -39941,6 +39940,12 @@ def main():
                       ('blackrock_depths Loregrain row 1265', test_blackrock_depths_loregrain_row_1265),
                       ('stratholme_live group 26 stand range 1312', test_stratholme_live_group26_stand_range_1312),
                       ('stratholme_live core 0.1.43 rows 1265', test_stratholme_live_core0143_rows_1265),
+                      ('stratholme_live ghoul patrol before group 2', test_stratholme_live_ghoul_patrol_1225),
+                      ('stratholme_live kill order', test_stratholme_live_kill_order_1225),
+                      ('stratholme_live group 4 before the horror', test_stratholme_live_group4_1225),
+                      ('stratholme_live Willey and riflemen', test_stratholme_live_willey_1225),
+                      ('stratholme_live Hall of the High Command door', test_stratholme_live_door_1225),
+                      ('stratholme_live middle formations', test_stratholme_live_middle_formations_1225),
                       ('the_shapers_terrace magma dry way 1222', test_the_shapers_terrace_magma_dry_way_1222),
                       ('lbrs scout rows file 1265', test_lbrs_scout_rows_file_1265),
                       ('lbrs scout 75/76 exact point 1265', test_lbrs_scout_75_76_exact_point_1265),
@@ -42783,6 +42788,77 @@ def test_blackfathom_route_1225():
     if kept != wrong or sorted(map(repr, kept_units)) != sorted(map(repr, before_units)):
         problems.append('the guard does not hold: a plan whose approach row differs changed')
     return problems
+
+
+def test_stratholme_live_ghoul_patrol_1225():
+    rows, units = final_plan('stratholme_live')
+    actions = [(rows[(0, seq)]['kind'], rows[(0, seq)]['entries']) for seq in range(15, 20)]
+    expected = [('pull', '10405'), ('wait_clear', ''), ('rest', ''), ('move', ''), ('pull', '10382,10390,10391')]
+    ghoul = [int(u['entry']) for u in units if (int(u['leg']), int(u['seq'])) == (0, 15)]
+    if actions != expected or ghoul != [10405]:
+        return ['the ghoul must be pulled alone and cleared before the party rests and pulls group 2']
+    return []
+
+
+def test_stratholme_live_kill_order_1225():
+    from test_route_guard import Replay
+
+    replay = Replay()
+    for path in sorted(glob.glob(os.path.join(ROOT, 'sql', 'world', '*.sql'))):
+        replay.apply(os.path.basename(path), _load_sql_file(path)[1])
+    row = replay.db.execute('SELECT kill_first FROM ai_dungeon_plan WHERE plan = ?', ('stratholme_live',)).fetchone()
+    if row is None or row['kill_first'] != '10390,10423,10421,10420,11032':
+        return ['the Skeletal Guardian must be first in the kill order']
+    return []
+
+
+def test_stratholme_live_group4_1225():
+    rows, units = final_plan('stratholme_live')
+    actions = [rows[(0, seq)]['kind'] for seq in range(33, 41)]
+    entries = {seq: sorted(int(u['entry']) for u in units if (int(u['leg']), int(u['seq'])) == (0, seq))
+               for seq in (35, 39)}
+    if (actions != ['rest', 'move', 'pull', 'move', 'rest', 'move', 'pull', 'wait_clear']
+            or entries != {35: [10381, 10382, 10382, 10390, 10390, 10391, 10391], 39: [10414]}):
+        return ['group 4 must be pulled before the lone Patchwork Horror, then the party waits for it to clear']
+    return []
+
+
+def test_stratholme_live_willey_1225():
+    rows, units = final_plan('stratholme_live')
+    boss = rows[(2, 41)]
+    cleanup = rows.get((2, 42), {})
+    if (boss['kind'], int(boss['entry']), int(boss['flags'])) != ('boss', 10997, 32768):
+        return ['Willey must keep his boss-burn flag for the riflemen waves']
+    summoned = not any(int(u['leg']) == 2 and int(u['seq']) == 42 for u in units)
+    if (cleanup.get('kind'), cleanup.get('entries')) != ('pull', '11054') or not summoned:
+        return ['the last pull must clear the summoned riflemen after Willey']
+    return []
+
+
+def test_stratholme_live_door_1225():
+    rows, units = final_plan('stratholme_live')
+    door = rows[(0, 195)]
+    entries = {seq: sorted(int(u['entry']) for u in units if (int(u['leg']), int(u['seq'])) == (0, seq))
+               for seq in (193, 196)}
+    if ((door['kind'], int(door['entry'])) != ('open', 176194)
+            or int(door['item']) != 7146 or rows[(0, 196)]['kind'] != 'pull'
+            or rows[(0, 196)]['entries'] != '10424,10425'
+            or entries != {193: [10424, 10424, 10426, 10426], 196: [10424, 10425]}):
+        return ['the party must open door 176194 between the four in front and the two behind it']
+    return []
+
+
+def test_stratholme_live_middle_formations_1225():
+    rows, units = final_plan('stratholme_live')
+    actions = [rows[(0, seq)]['kind'] for seq in range(172, 178)]
+    formations = {seq: sorted((int(u['entry']), round(float(u['x']), 2)) for u in units
+                              if (int(u['leg']), int(u['seq'])) == (0, seq)) for seq in (174, 177)}
+    if (actions != ['rest', 'move', 'pull'] * 2
+            or formations != {174: [(10418, 3623.20), (10419, 3616.10)], 177: [(10418, 3622.81), (10419, 3619.75)]}):
+        return ['each middle formation must have its own stand pull, two units and a full rest beforehand']
+    if any(not int(rows[(0, seq)]['flags']) & 1048576 for seq in (172, 175)):
+        return ['both rests before the middle formations must be full rests']
+    return []
 
 
 DMW_NO_HALL = os.path.join(ROOT, 'sql', 'world', '2026_12_23_02_tortoisebots_plan_dire_maul_west_no_eldreth_hall.sql')
