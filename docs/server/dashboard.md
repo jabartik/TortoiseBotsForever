@@ -258,7 +258,7 @@ The header's **3D fight view** button opens `/static/view3d/index.html` (same GM
   while following a path or making new move requests. A cast, a stop on purpose, or standing still with no new move
   requests is no stall. A bot that casts in between is still marked if it stands in one spot for 30 seconds while
   asking to move more than 5 yards away. The path goes away when a report takes it back, such as after a teleport or
-  when the walk ends and nothing asks for another. When updates stop for 5 seconds, the last path also says `no news for N seconds` and
+  when the walk ends and nothing asks for another. When updates stop for 5 seconds, the facts of the bot also say `no news for N seconds` and
   the stall time stays at its last reported value. The path expires after 10 minutes. The clicked bot's panel also
   says how many move requests were counted. The path is sampled with the 2 s report, so a request made and replaced
   between reports is only counted. A dashed line and a ring show where the bot was asked to go if that request

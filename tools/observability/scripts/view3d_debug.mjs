@@ -439,7 +439,7 @@ assert.deepEqual(view.errors, []);
     delete ctx.fillText;
   }
   assert.match(boxText("v3d-facts"), /no progress for 12 s.*no news for 10 seconds/);
-  assert.ok(labels.includes("no news for 10 seconds"));
+  assert.ok(labels.length && labels.every((text) => !text.includes("no news")), "the age stays in the facts, not on the path");
   api.state.popoverUnitId = "";
   // Where it was asked to go: a mark there and a dashed line from the path's end; a refused move has no path at all.
   const short = unit({ id: "3", name: "Mage", x: 4, path: { st: "partial", n: 7, p: [[4, 0, 0], [8, 2, 0]], to: [30, 2, 0] } });

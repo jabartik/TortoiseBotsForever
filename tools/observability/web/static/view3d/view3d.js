@@ -7170,7 +7170,7 @@ function syncPaths(units) {
     // A destination with no path under it is a refused move.
     const warning = pathLabel(u) || (!path.p.length ? "refused" : "");
     if (!warning && String(u.id) !== String(state.popoverUnitId)) continue;
-    const label = [warning, Debug.pathAge(path)].filter(Boolean).join(" · ");
+    const label = warning;
     wanted.push([label, !!warning, path.p.slice(0, 32).map(spot), path.to ? spot(path.to) : null,
       path.p.length ? null : spot([u.x, u.y, u.z])]);
   }
