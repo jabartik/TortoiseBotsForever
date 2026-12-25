@@ -29,8 +29,8 @@ guide_blurb: "level 60, six parts, five bosses"
 with no deaths, no wipes, no pauses and no help. The lowest health in the run was 20 %. The run used a resting limit of
 120 seconds (see Settings).
 
-Dire Maul West is one wing of Dire Maul. The run has six parts, 464 steps and 89 pulls. It goes around most of the
-big ghost hall on purpose and leaves those creatures alive.
+Dire Maul West is one wing of Dire Maul. The run has six parts, 467 steps and 89 pulls (the proof ran the earlier
+464-step rows). It goes around most of the big ghost hall on purpose and leaves those creatures alive.
 
 ## Level and party
 
@@ -96,7 +96,9 @@ safe spot before they go on.
 
 ### The pylons
 
-The run waits for a pylon to switch off before it goes on. This can take a short while.
+The run waits for a pylon to switch off before it goes on. This can take a short while. Before the last pylon the
+party opens door 177211 right before crossing it; the door closes by itself, so the click row sits immediately before
+the crossing.
 
 ## What you should not do
 
