@@ -120,6 +120,45 @@ Facts DoorFacts(PartyMode mode, Holder holder)
     return f;
 }
 
+// gitlab/dev 30e0305c31 runtime/DungeonRunPolicy.h:13974-13998 (DoorQualified), copied so the table's player + 0
+// answers are computed by the old function itself. dev has no DoorBot/DoorPackOpener and its DoorKeyOpen (14078)
+// returns false without botKeysForPlayers, so no bot opens and no pack opener is chosen.
+bool DevDoorQualified(const Run& r, const Facts& f, const ai::PlanLegNeed& door)
+{
+    for (const auto& have : f.legNeedHolders)
+        if (have.first == door.item && !have.second.empty())
+        {
+            for (const PlayerFact& p : f.players)
+                if (p.name == have.second)
+                    return true;
+            break;
+        }
+    if (door.pick > 0 && f.doorNeedLockpick >= door.pick)
+        return true;
+    std::size_t first = r.plan->steps.size();
+    for (std::size_t i = 0; i < r.plan->steps.size(); ++i)
+        if (r.plan->steps[i].leg == door.leg)
+        {
+            first = i;
+            break;
+        }
+    for (std::size_t j = 0; j < first; ++j)
+    {
+        const PlanStep& m = r.plan->steps[j];
+        if ((m.kind == PlanStepKind::Loot || m.kind == PlanStepKind::UseItem) && m.item == door.item)
+            return true;
+    }
+    return false;
+}
+
+// dev DoorNeedHold (14032-14067) reaches PauseDoor with DoorFacts' closed, near door and live party when
+// DevDoorQualified is false (the hold guard only allows a real player's party; every other guard holds here).
+bool DevDoorHold(const Run& r, const Facts& f, const ai::PlanLegNeed& door)
+{
+    return !f.players.empty() && f.legNeedRead && !r.legNeedDecided.count(Current(r)->leg) &&
+        !DevDoorQualified(r, f, door) && f.doorNeedRead && f.doorNeedState != 1 && DoorNear(r, f);
+}
+
 struct Answer
 {
     std::string bot;
@@ -129,9 +168,10 @@ struct Answer
     bool hold;
 };
 
-// The player + 0 answers are the dev DoorQualified/DoorNeedHold answers on the same facts (named at the bottom of
-// this comment block): DoorQualified true decides the leg (no hold); a holder bot never opens the door.
-Answer Expected(PartyMode mode, Holder holder, bool earlierLoot)
+// The player + 0 answers are the dev DoorQualified/DoorNeedHold answers on the same facts: DevDoorQualified true
+// decides the leg (no hold); a bot never opens the door.
+Answer Expected(PartyMode mode, Holder holder, bool earlierLoot, const Run& devRun, const Facts& devFacts,
+    const ai::PlanLegNeed& door)
 {
     Answer a;
     a.bot.clear();
@@ -141,10 +181,8 @@ Answer Expected(PartyMode mode, Holder holder, bool earlierLoot)
     a.hold = false;
     if (mode == PartyMode::Player0)
     {
-        // dev DoorQualified: player holder, player Lockpicking, or an earlier plan row that makes the key.
-        a.qualified = holder == Holder::PlayerKey || earlierLoot;
-        // dev DoorNeedHold: hold when not qualified; DoorKeyOpen is gated off for a real player with the switch off.
-        a.hold = !a.qualified;
+        a.qualified = DevDoorQualified(devRun, devFacts, door);
+        a.hold = DevDoorHold(devRun, devFacts, door);
         return a;
     }
     if (mode == PartyMode::BotsOnly)
@@ -199,7 +237,7 @@ int main()
                 Run check = Start(&plan, earlierLoot ? 1 : 0);
                 Facts f = DoorFacts(mode, holder);
                 ai::PlanLegNeed const& door = plan.needs.front();
-                Answer const want = Expected(mode, holder, earlierLoot);
+                Answer const want = Expected(mode, holder, earlierLoot, check, f, door);
                 ++cases;
                 std::string const bot = DoorBot(f, door);
                 std::string packBot;
