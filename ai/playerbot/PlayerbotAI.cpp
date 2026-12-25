@@ -8154,6 +8154,14 @@ bool PlayerbotAI::PartyRaiseWalkPaused(Unit* target)
 
 bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
 {
+    // The first look after the revive, before a raise can take the bot elsewhere: it still stands where it came back.
+    if (partyReturnWait_ && !partyReturnSpotSet_ && bot && !bot->IsBeingTeleported())
+    {
+        partyReturnSpotSet_ = true;
+        partyReturnX_ = bot->GetPositionX();
+        partyReturnY_ = bot->GetPositionY();
+        partyReturnZ_ = bot->GetPositionZ();
+    }
     bool hold = PartyRaiseShouldSuppressFollow() || PartyReturnHoldsMovement();
     if (!hold && bot && bot->IsAlive() && InPlayerLedDungeon() && followTarget && followTarget->IsPlayer() &&
         !followTarget->IsAlive())
@@ -8202,14 +8210,6 @@ bool PlayerbotAI::PartyReturnHoldsMovement()
 {
     if (!PartyReturnMarkActive())
         return false;
-    // The first look after the revive: the bot still stands where it came back.
-    if (!partyReturnSpotSet_ && !bot->IsBeingTeleported())
-    {
-        partyReturnSpotSet_ = true;
-        partyReturnX_ = bot->GetPositionX();
-        partyReturnY_ = bot->GetPositionY();
-        partyReturnZ_ = bot->GetPositionZ();
-    }
     Player* const master = GetLiveMaster();
     if (!master || !master->IsAlive())
         return true;

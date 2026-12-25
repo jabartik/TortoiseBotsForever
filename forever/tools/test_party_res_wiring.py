@@ -201,9 +201,10 @@ class PartyRaiseWiring(unittest.TestCase):
 class PartyReturnWiring(unittest.TestCase):
     def test_the_wait_line_knows_whether_the_bot_left_the_entrance(self):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
+        follow = body(ai, "bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)", "bool PlayerbotAI::PartyReturnMarkActive()")
+        # the spot is read on the first look, before a raise (which short-circuits the wait) or a free way moves the bot
+        self.assertLess(follow.index("partyReturnSpotSet_ = true"), follow.index("PartyRaiseShouldSuppressFollow() ||"))
         hold = body(ai, "bool PlayerbotAI::PartyReturnHoldsMovement()", "void PlayerbotAI::SetPartyReturnWait()")
-        # the spot is read on the first look, before a free way lets the bot walk off
-        self.assertLess(hold.index("partyReturnSpotSet_ = true"), hold.index("PartyReturnWayWakes(master)"))
         self.assertIn("ReturnWaitLine(bot->GetExactDist(partyReturnX_, partyReturnY_, partyReturnZ_))", hold)
         mark = body(ai, "void PlayerbotAI::SetPartyReturnWait()", "void PlayerbotAI::NotePartyReturnOrder()")
         self.assertIn("partyReturnSpotSet_ = false", mark)
