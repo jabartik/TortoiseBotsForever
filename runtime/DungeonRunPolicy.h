@@ -14520,7 +14520,9 @@ constexpr std::uint32_t kDoorOpenWaitMs = 20000;
 constexpr std::uint32_t kDoorOpenTries = 3;
 constexpr std::uint32_t kDoorPackHoldMs = 60000; // enemies near a shut door: the party waits this long in all, then opens it
 constexpr float kDoorCrossedYd = 0.5f;           // the lead this far behind a shut door has walked through it
-constexpr float kDoorReopenYd = 5.0f;            // a door that shut again is opened with the lead this near its plane
+// A door that shut again is opened with the lead this near its plane. The run looks once a second (kTickMs) and the lead
+// walks about 7 yd in that time, so a smaller window lets him through the shut door between two looks.
+constexpr float kDoorReopenYd = 10.0f;
 constexpr std::uint32_t kDoorRearms = 3;         // ... this often in one step, then it is given up
 constexpr std::uint32_t kDoorOpenRefusalRetryMs = 5000; // a refused open order is tried again after a few seconds
 
@@ -14561,12 +14563,12 @@ TB_RUN_FN const ai::PlanLegNeed* LegDoorNeed(const Run& r)
         return nullptr;
     const ai::PlanLegNeed* first = nullptr;
     for (const ai::PlanLegNeed& need : r.plan->needs)
-        if (need.leg == s->leg && need.mode == ai::LegNeedMode::Door && !r.doorsPassed.count(need.object) &&
-            !DoorNeedOwnRowHandles(*r.plan, need))
+        if (need.leg == s->leg && need.mode == ai::LegNeedMode::Door && !DoorNeedOwnRowHandles(*r.plan, need))
         {
-            if (!r.doorFocus || need.object == r.doorFocus)
+            // The watched door, passed or not: its facts are read before it shuts.
+            if (r.doorFocus && need.object == r.doorFocus)
                 return &need;
-            if (!first)
+            if (!first && !r.doorsPassed.count(need.object))
                 first = &need;
         }
     return first;
@@ -14746,8 +14748,8 @@ inline bool DoorBehind(const Run& r, const Facts& f, const PlanStep& s, const Ru
 }
 
 // A leg with several doors: every one is watched all through the leg, not only the first. The shut one the way goes
-// through next is the present door (LegDoorNeed), also after it was read open before; one the way went through and
-// does not come back to is passed for good. Who opens it, and when, is the door rules' own. False: a leg with one door
+// through next is the present door (LegDoorNeed), also after it was read open before; with none shut the next one on the
+// way is, so that it is seen the moment it shuts. One the way went through and does not come back to is passed for good. Who opens it, and when, is the door rules' own. False: a leg with one door
 // (ReopenCrossedDoors).
 inline bool WatchLegDoors(Run& r, const Facts& f)
 {
@@ -14760,6 +14762,7 @@ inline bool WatchLegDoors(Run& r, const Facts& f)
     // A real player's party with the bot-key switch off decides a passed door once (dev).
     bool const mayReopen = f.players.empty() || f.botKeysForPlayers;
     std::uint32_t pick = 0;
+    bool pickShut = false;
     DoorCrossing best;
     for (std::uint32_t const object : LegWatchedDoors(r))
     {
@@ -14771,25 +14774,28 @@ inline bool WatchLegDoors(Run& r, const Facts& f)
             r.doorSpots[object] = Run::DoorSpot{read->x, read->y, read->z};
         if (read && read->open)
             r.doorsReadOpen.insert(object);
-        if (!read || read->open || r.doorsWalkedThrough.count(object))
+        if (!read || r.doorsWalkedThrough.count(object))
             continue;
         Run::DoorSpot const spot{read->x, read->y, read->z};
         DoorCrossing const next = NextDoorCrossing(r, f, *s, spot);
         if (!next.ahead)
         {
-            if (DoorBehind(r, f, *s, spot) && r.doorLetGo.object != object)
+            if (!read->open && DoorBehind(r, f, *s, spot) && r.doorLetGo.object != object)
                 r.doorsPassed.insert(object);
             continue;
         }
-        if (r.doorsPassed.count(object) && !mayReopen)
+        bool const shut = !read->open;
+        if (shut && r.doorsPassed.count(object) && !mayReopen)
             continue;
-        if (!pick || next.row < best.row || (next.row == best.row && next.along < best.along))
+        if (!pick || (shut && !pickShut) ||
+            (shut == pickShut && (next.row < best.row || (next.row == best.row && next.along < best.along))))
         {
             pick = object;
+            pickShut = shut;
             best = next;
         }
     }
-    if (pick && r.doorsPassed.erase(pick))
+    if (pickShut && r.doorsPassed.erase(pick))
     {
         r.legNeedDecided.erase(s->leg);
         r.doorBotOpenDecided.erase(s->leg);

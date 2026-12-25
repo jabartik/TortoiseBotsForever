@@ -401,6 +401,46 @@ void TestDoorShutsAfterTenSeconds()
     CHECK(r.doorWalkedThrough == 0 && r.state == State::Running);
 }
 
+// The lead walking 7 yd a tick (as far as he gets between two looks) toward a door that has just shut again: from any
+// start he is stopped and it is opened before he is through.
+void TestDoorShutAgainAtWalkingPace()
+{
+    for (float const from : {6.0f, 8.0f, 11.0f, 13.0f})
+    {
+        TwoDoors w({80.0f, 200.0f}, false);
+        w.openA = w.openB = true;
+        Run r = Start(&w.plan);
+        w.Ticks(r, 80.0f);
+        w.Ticks(r, 110.0f);
+        float lead = w.doorB - from;
+        w.Ticks(r, lead);
+        w.openB = false;
+        bool walking = true, opened = false, shutCrossed = false;
+        for (int i = 0; i < 10; ++i)
+        {
+            std::string const order = w.Tick(r, lead);
+            if (order.compare(0, 4, "stay") == 0)
+                walking = false;
+            else if (order.compare(0, 4, "move") == 0)
+                walking = true;
+            else if (order.compare(0, 17, "open entry:170570") == 0)
+            {
+                walking = false;
+                opened = true;
+                w.openB = true;
+            }
+            if (!walking)
+                continue;
+            if (lead < w.doorB && lead + 7.0f >= w.doorB && !w.openB)
+                shutCrossed = true;
+            lead += 7.0f;
+        }
+        CHECK(opened);
+        CHECK(!shutCrossed);
+        CHECK(lead > w.doorB);
+    }
+}
+
 // The row the lead has just begun starts right behind the first door, which shut as he came through it.
 void TestFirstDoorShutsBehind()
 {
@@ -610,7 +650,8 @@ int main()
     TestWaitedGateBeforeFocus();
     TestDoorThatKeepsShutting();
     TestDoorShutsAfterTenSeconds();
-    cases += 8;
+    TestDoorShutAgainAtWalkingPace();
+    cases += 9;
     CHECK(failures == 0);
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);
     return failures ? 1 : 0;
