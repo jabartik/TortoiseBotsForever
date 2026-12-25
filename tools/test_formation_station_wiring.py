@@ -1,0 +1,103 @@
+"""Wiring checks for the player-led formation place rule (#1265).
+
+The pure rule is tools/test_formation_station_policy.cpp. These pins keep the glue honest: the player-led scope
+(real player, five-man instance, outside a run and a fight), the station read after the turn, the follow stop
+(NoSpot beside a standing player inside station reach only), and the back spot (finalized point, ground z, exit
+and the leash's walk-wakes check).
+"""
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+POLICY = (ROOT / "ai/playerbot/FormationStationPolicy.h").read_text()
+REACH = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
+TRIGGERS = (ROOT / "ai/playerbot/strategy/triggers/RangeTriggers.h").read_text()
+FOLLOW = (ROOT / "ai/playerbot/strategy/actions/FollowActions.cpp").read_text()
+
+
+def body(text, start, end):
+    i = text.index(start)
+    return text[i:text.index(end, i + len(start))]
+
+
+class FormationStationWiringTest(unittest.TestCase):
+    def test_scope_is_player_led_five_man_outside_run_and_fight(self):
+        scope = body(POLICY, "inline bool FormationStationPlayerLedApplies(", "\n    }\n")
+        for key in ("realPlayerMaster", "masterInGroup", "inDungeon", "!inRaid", "!inBattleground", "!inLiveRun",
+                    "!stealthed", "!botFighting", "!playerFighting"):
+            self.assertIn(key, scope)
+        glue = body(REACH, "static bool FormationPlayerLedScope(PlayerbotAI* ai, Player* bot)", "\n}\n")
+        for key in ("ai->HasRealPlayerMaster()", "bot->GetGroup()", "master->GetGroup() == group",
+                    "map->IsRaid()", "group->isRaidGroup()", "bot->InBattleground()",
+                    "TortoiseBots::run::BotInLiveRun(bot)", "bot->HasStealthAura()",
+                    "ai->IsStateActive(BotState::BOT_STATE_COMBAT)", "master->IsInCombat()",
+                    "FormationStationPlayerLedApplies("):
+            self.assertIn(key, glue)
+
+    def test_the_station_read_runs_for_a_player_led_party_and_keeps_the_bot_led_read(self):
+        read = body(REACH, "void ai::FormationIdlePacksRead(", "\n}\n")
+        self.assertIn("TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed", read)
+        self.assertIn("FormationPlayerLedScope(ai, bot)", read)
+        self.assertIn("StandLeashIdlePacksOf(ai, bot, out)", read)
+
+    def test_follow_stops_only_for_nospot_beside_a_standing_player_in_reach(self):
+        stop = body(POLICY, "inline bool FormationStationStopsPlayerLedFollow(", "\n    }\n")
+        self.assertIn("read == FormationSlotRead::NoSpot", stop)
+        self.assertIn("leaderStands", stop)
+        self.assertIn("FormationStationInReach(botLeaderYd, slotLeaderYd)", stop)
+        helper = body(FOLLOW, "bool PlayerLedFormationStop(", "\n    }\n")
+        for key in ("station.slotRead", "station.formation", "station.leaderStands",
+                    "ai::FormationPlayerLedApplies(ai, bot)", "ai::FormationStationDistance(loc.x, loc.y",
+                    "sServerFacade.GetDistance2d(bot, followTarget)", "ai::FormationStationStopsPlayerLedFollow("):
+            self.assertIn(key, helper)
+        execute = body(FOLLOW, "bool FollowAction::Execute(Event& event)", "\n}\n")
+        at = execute.index("if (stationStop)")
+        block = execute[at:at + 300]
+        self.assertIn("FOLLOW_MOTION_TYPE", block)
+        self.assertIn("ai->StopMoving();", block)
+        self.assertIn("moved = true;", block)
+        self.assertIn('moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));', execute)
+        self.assertIn("memory.leaderStands = leaderStands;", POLICY)
+
+    def test_the_follow_stop_yields_to_meals_and_ends_a_running_follow_once(self):
+        holds = body(POLICY, "inline bool FormationStationStopHoldsFollow(", "\n    }\n")
+        self.assertIn("stopApplies && !followMotionRunning", holds)
+        stands = body(POLICY, "inline bool FormationStationStandsForFollow(", "\n    }\n")
+        self.assertIn("!stopApplies", stands)
+        useful = body(FOLLOW, "bool FollowAction::isUseful()", "\n}\n")
+        at = useful.index("FormationStationKeepsRefusedSpot(")
+        block = useful[at:at + 900]
+        self.assertIn("FormationStationStopHoldsFollow(", block)
+        self.assertIn("PlayerLedFormationStop(ai, bot, followTarget, formation)", block)
+        self.assertIn("FOLLOW_MOTION_TYPE", block)
+        execute = body(FOLLOW, "bool FollowAction::Execute(Event& event)", "\n}\n")
+        self.assertIn("bool const stationStop = PlayerLedFormationStop(ai, bot, followTarget, formation);", execute)
+        self.assertLess(execute.index("FormationStationStandsForFollow("),
+                        execute.index("SetStandState(UNIT_STAND_STATE_STAND)"))
+        self.assertIn("if (ai::FormationStationStandsForFollow(stationStop,", execute)
+
+    def test_back_spot_walks_to_the_finalized_ground_z_route_checked_point(self):
+        self.assertIn("kFormationStationBackMoveYd = 1.0f", POLICY)
+        back = body(POLICY, "inline bool FormationStationBackSpot(", "\n    }\n")
+        self.assertIn("pathClear(x, y, z)", back)
+        self.assertIn("FormationStationDistance(rawX, rawY, x, y) > kFormationStationBackMoveYd", back)
+        self.assertIn("FormationStationPointClear(x, y, z, &packs[p], 1)", back)
+        self.assertIn("sees(packs[p], x, y, z)", back)
+        self.assertIn("outZ = z;", back)
+        station = TRIGGERS[TRIGGERS.index("class FormationStationTrigger"):]
+        self.assertIn("FinalizeFollowSpot(bot, bot->GetMap(), leaderX, leaderY, leaderZ, fx, fy, fz)", station)
+        self.assertIn("ExitRefusesSpot(bot, bot->GetMap(), fx, fy, fz)", station)
+        self.assertIn("HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), fx, fy, fz), nullptr)", station)
+        self.assertIn("FormationStationBackSpot(leaderX, leaderY, leaderZ, memory.stableLeaderFacing", station)
+        self.assertIn("FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ", station)
+        self.assertIn("FormationSlotRead::NoSpot || !playerLed", station)
+
+    def test_the_removed_round_one_files_stay_gone(self):
+        self.assertFalse((ROOT / "ai/playerbot/FormationSlotClearPolicy.h").exists())
+        self.assertFalse((ROOT / "ai/playerbot/FormationSlotClearGlue.h").exists())
+        self.assertFalse((ROOT / "tools/test_formation_slot_clear_policy.cpp").exists())
+        self.assertFalse((ROOT / "tools/test_formation_slot_clear_wiring.py").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

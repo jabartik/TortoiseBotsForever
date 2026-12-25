@@ -983,12 +983,36 @@ bool ai::BuffTargetPassedOver(PlayerbotAI* ai, Unit* unit)
     return !(bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS) && bot->GetDistance(unit) <= ai->GetRange("spell"));
 }
 
-// #1265: the idle enemies a formation slot is read against (FormationStationSafeSlot), in a server-led dungeon run only: the
-// same units and waking ranges as the leash's read. Elsewhere nothing is read and every slot stands.
+// #1265: a real player leading this bot's party in a five-man instance outside a run and outside a fight.
+static bool FormationPlayerLedScope(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->GetMap() || !ai->GetAiObjectContext())
+        return false;
+    Map* const map = bot->GetMap();
+    Group* const group = bot->GetGroup();
+    Player* const master = ai->GetLiveMaster();
+    bool const masterInGroup = master && master != bot && master->IsInWorld() && master->GetMap() == map && group &&
+        master->GetGroup() == group;
+    bool const raid = map->IsRaid() || (group && group->isRaidGroup());
+    bool const botFighting = bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT);
+    return ai::FormationStationPlayerLedApplies(ai->HasRealPlayerMaster(), masterInGroup, map->IsDungeon(), raid,
+        bot->InBattleground(), TortoiseBots::run::BotInLiveRun(bot), bot->HasStealthAura(), botFighting,
+        master && master->IsInCombat());
+}
+
+bool ai::FormationPlayerLedApplies(PlayerbotAI* ai, Player* bot)
+{
+    return FormationPlayerLedScope(ai, bot);
+}
+
+// #1265: the idle enemies a formation slot is read against (FormationStationSafeSlot): in a server-led dungeon run and
+// for a real player's party in a five-man instance, the units and waking ranges of the leash's read. Elsewhere nothing is
+// read and every slot stands.
 void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<ai::StandPullIdlePack>& out)
 {
-    if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid() ||
-        TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+    if (!bot || !bot->IsInWorld() || !bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid())
+        return;
+    if (TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed && !FormationPlayerLedScope(ai, bot))
         return;
     StandLeashIdlePacksOf(ai, bot, out);
 }
