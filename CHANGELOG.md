@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Dire Maul North now waits for wandering Eyes before the warlocks and splits the first pull on the way to the final boss.
 - A route can mark a rest point for the party to walk to, even with rest walks turned off globally.
 - Removed the unused setting that promised to keep the run's fallback skull off boss-tactic targets.
 - Removed the unused setting that promised to reserve assigned enemies for their raid tanks.

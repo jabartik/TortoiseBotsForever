@@ -32,6 +32,7 @@ import os
 import re
 import shutil
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -39943,6 +39944,7 @@ def main():
                       ('scholomance route 1225 live rows and pins', test_scholomance_route_1225),
                       ('shadowfang_keep route 1225 live rows', test_shadowfang_keep_route_1225),
                       ('blackfathom_deeps route 1225 live rows', test_blackfathom_route_1225),
+                      ('dire_maul_north route 1225 live rows', test_dire_maul_north_route_1225),
                       ('dire_maul_west route 1225 live rows', test_dire_maul_west_route_1225),
                       ('dire_maul_west without the Eldreth hall 1265', test_dire_maul_west_no_eldreth_hall_1223),
                       ('dire_maul_west Illyanna first 1265', test_dire_maul_west_illyanna_first_1223),
@@ -42869,6 +42871,58 @@ def test_stratholme_live_middle_formations_1225():
     if any(not int(rows[(0, seq)]['flags']) & 1048576 for seq in (172, 175)):
         return ['both rests before the middle formations must be full rests']
     return []
+
+
+def test_dire_maul_north_route_1225():
+    """The patrol wait and rest before the warlocks, and the split first pull on the way to the final boss."""
+    plan = 'dire_maul_north'
+    name = '2026_12_25_17_tortoisebots_plan_dire_maul_north_route_1225.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    before, before_units = final_plan(plan, skip=name, upto=name)
+    rows, units = final_plan(plan, upto=name)
+    problems = []
+    counts = (len({leg for leg, _ in rows}), len(rows), sum(r['kind'] == 'pull' for r in rows.values()), len(units))
+    if counts != (5, 196, 75, 235):
+        problems.append(f'played route counts are {counts}')
+    if os.path.exists(path) and header_counts(path, plan) != counts:
+        problems.append('the route header does not match the replayed counts')
+
+    warlocks = [u['entry'] for u in units if (u['leg'], u['seq']) == (2, 17)]
+    if warlocks != [11448, 11448]:
+        problems.append(f'leg 2 seq 17 must hold only the two warlocks, found {warlocks}')
+    overrides = dict(patrol_wait_s=400, patrol_clear_yd=50, rest_hp_pct=95, rest_mana_pct=95)
+    expected = {(leg, seq + 1 if leg == 4 and seq >= 2 else seq):
+                dict(row, seq=seq + 1 if leg == 4 and seq >= 2 else seq)
+                for (leg, seq), row in before.items()}
+    expected[(2, 17)].update(overrides)
+    expected[(4, 1)]['entries'] = '11445'
+    expected[(4, 2)] = dict(expected[(4, 1)], seq=2, x=684.255, y=457.807, z=29.46, radius=20,
+                             patrol_wait_s=259, entries='13036', comment='wanderers-1225 own pull 13036')
+
+    def stored(table, row):
+        return tuple(struct.pack('<f', float(row[c])) if kind == 'f' and row.get(c) is not None else row.get(c)
+                     for c, kind, _ in route_guard.COLUMNS[table])
+
+    changed = sorted(key for key in expected.keys() | rows.keys()
+                     if stored('ai_dungeon_step', expected.get(key, {})) != stored('ai_dungeon_step', rows.get(key, {})))
+    if changed:
+        problems.append(f'steps differ from the played route at {changed}')
+
+    expected_units = []
+    first_pull = {0: (1, 0), 1: (1, 1), 2: (2, 0), 3: (2, 1), 4: (2, 2), 5: (1, 2)}
+    for unit in before_units:
+        leg, seq, idx = (unit[c] for c in ('leg', 'seq', 'idx'))
+        if leg == 4 and seq == 1:
+            if idx not in first_pull:
+                continue
+            seq, idx = first_pull[idx]
+        elif leg == 4 and seq >= 2:
+            seq += 1
+        expected_units.append(dict(unit, seq=seq, idx=idx))
+    if (sorted(stored('ai_dungeon_step_unit', u) for u in units)
+            != sorted(stored('ai_dungeon_step_unit', u) for u in expected_units)):
+        problems.append('the split pull or later steps have the wrong unit rows')
+    return problems
 
 
 DMW_ROUTE_1225_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_25_15_tortoisebots_plan_dire_maul_west_route_1225.sql')
