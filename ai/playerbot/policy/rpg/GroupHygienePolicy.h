@@ -57,9 +57,9 @@ namespace ai
 
     // A repop (the graveyard teleport after a long stuck, a fall or too many
     // deaths) takes a bot without a real player master out of its group, unless
-    // it belongs to a dungeon crew or a bot-led bot-only party.
-    inline bool RepopLeavesGroup(bool realPlayerMaster, bool dungeonCrew, bool botLedBotParty = false)
+    // it belongs to a dungeon crew or a bot-led bot-only party. A hire never does: leaving dismisses and deletes it.
+    inline bool RepopLeavesGroup(bool realPlayerMaster, bool dungeonCrew, bool botLedBotParty = false, bool hired = false)
     {
-        return !realPlayerMaster && !dungeonCrew && !botLedBotParty;
+        return !realPlayerMaster && !dungeonCrew && !botLedBotParty && !hired;
     }
 }

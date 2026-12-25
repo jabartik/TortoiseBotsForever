@@ -35,7 +35,8 @@ class HireInvitePlay(unittest.TestCase):
             self.assertEqual(ran.returncode, 0, ran.stdout[-3000:] + ran.stderr[-2000:])
 
     def test_only_the_hirer_sends_a_hire_away_by_word(self):
-        leave = definition(text("ai/playerbot/strategy/actions/LeaveGroupAction.cpp"), "Leave")
+        source = text("ai/playerbot/strategy/actions/LeaveGroupAction.cpp")
+        leave = source[source.index("bool LeaveGroupAction::Leave("):source.index("bool LeaveFarAwayAction::isUseful")]
         guard = leave.index("HireLifecycle::Instance().GetMaster(bot->GetGUID())")
         self.assertIn("HireLifecycle::Instance().IsHired(bot->GetGUID())", leave)
         self.assertLess(guard, leave.index("HandleLeaveGroupOpcode"))

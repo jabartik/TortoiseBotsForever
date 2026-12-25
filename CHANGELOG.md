@@ -7,7 +7,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 
 - Party chat: the healers of a party or raid now share the 60 s limit, so one of them says a drink, near-empty or ready line, not each of them.
-- Raising with a player costs fewer path searches, and a hire in another party is no longer told to type `.bot logout`, which would delete it.
+- Raising with a player costs fewer path searches. An invite no longer dismisses a hired bot who is in another group, and no answer tells you to `.bot logout` a hire.
 - With `TortoiseBots.Run.TankTakesReachEnemy` (off) a run's tank that may not walk to its target takes an attacker in melee range after 3 s, and goes back later.
 - `.tb master` with a party member who does not lead no longer dissolves the party: the bot takes its new master, the party stays as it is.
 - A bot's pet that is dismissed, mounted away or replaced while the bot holds it passive no longer stays passive: the same pet gets its old stance back when it returns.

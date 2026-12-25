@@ -827,6 +827,9 @@ std::string BotMgr::Ungroup(ObjectGuid botGuid)
         return "the bot is not in the world";
     if (!bot->GetGroup())
         return "the bot is not in a party";
+    // Nothing but a dismissal takes a hire out of a party: the hire hook reads a removal as one and deletes the character.
+    if (HireLifecycle::Instance().IsHired(botGuid))
+        return "a hired companion is dismissed if it leaves a party";
     bot->RemoveFromGroup();
     itr->second.master = ObjectGuid::Empty;
     itr->second.wantParty = false;

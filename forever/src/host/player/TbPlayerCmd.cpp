@@ -1036,9 +1036,18 @@ bool HandleInvite(Player* player, Caller const& caller, OwnerScope const& scope,
         Refuse(player, "invite", CodeOf(verdict), "you may not invite that bot");
         return true;
     }
+    bool const hired = HireLifecycle::Instance().IsHired(bot->GetGUID());
     if (player->GetGroup() && bot->GetGroup() == player->GetGroup())
     {
-        Say(player, "TortoiseBots: invite " + bot->GetName() + ": ok already in your party");
+        Say(player, "TortoiseBots: invite " + bot->GetName() + (hired ? ": ok " + bot->GetName() + " is already with you"
+            : std::string(": ok already in your party")));
+        return true;
+    }
+    // A hire taken out of a party is dismissed and its character deleted: refused before anything changes.
+    if (hired && bot->GetGroup())
+    {
+        Refuse(player, "invite", "hire-in-another-group", bot->GetName() + " is in another group and an invite would dismiss "
+            "this hire: join that group instead to have " + bot->GetName() + " with you");
         return true;
     }
     if (bot->GetGroup())
