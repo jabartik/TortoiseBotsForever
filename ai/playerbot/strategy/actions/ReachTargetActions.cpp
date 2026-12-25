@@ -1059,10 +1059,14 @@ void StandLeashScanIdlePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosi
         pack.floorYd = StandPullIdlePackFloorYd(bot, unit, floorOn);
         if (ai::StandPullSupportWalkPassesIdlePack(points.data(), points.size(), pack))
         {
+            if (crossers) // the raise walk asks for every unit that blocks
+            {
+                crosses = true;
+                crossers->push_back(guid);
+                continue;
+            }
             crosses = true;
-            if (!crossers)
-                return;
-            crossers->push_back(guid);
+            return;
         }
     }
 }
