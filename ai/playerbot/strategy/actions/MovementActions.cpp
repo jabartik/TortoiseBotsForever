@@ -2234,6 +2234,16 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
             dispatchMove.setPath(TravelPath());
             return false;
         }
+        if (sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", false))
+        {
+            std::vector<WorldPosition> singleRoute{ botPos, movePosition };
+            if (ai::OwnStepShutDoorVetoed(ai, bot, singleRoute, getName().c_str(), leashOrderedTarget))
+            {
+                dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
+                dispatchMove.setPath(TravelPath());
+                return false;
+            }
+        }
         // A guarded walk is no queued MovePoint: nothing says it launched, and the cast is cut only for a launched walk.
         if (!generatePath && launchGuard)
         {
@@ -2609,9 +2619,9 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         dispatchMove.setPath(TravelPath());
         return false;
     }
-    if (supportWalkRouteGuard)
+    std::vector<WorldPosition> walkedRoute;
+    if (supportWalkRouteGuard || sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", false))
     {
-        std::vector<WorldPosition> walkedRoute;
         walkedRoute.reserve(pointPath.size());
         walkedRoute.push_back(botPos);
         // MoveSplineInit::Launch corrects the first supplied vertex to the mover's position: the spline walks bot ->
@@ -2621,6 +2631,15 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
             G3D::Vector3 const& p = pointPath[i];
             walkedRoute.push_back(WorldPosition(bot->GetMapId(), p.x, p.y, p.z));
         }
+    }
+    if (walkedRoute.size() >= 2 && ai::OwnStepShutDoorVetoed(ai, bot, walkedRoute, getName().c_str(), leashOrderedTarget))
+    {
+        dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
+        dispatchMove.setPath(TravelPath());
+        return false;
+    }
+    if (supportWalkRouteGuard)
+    {
         if (leashFallbackLandingTarget && ai::StandPullWalkRouteEntersMineRing(bot, walkedRoute))
         {
             dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
@@ -2964,8 +2983,6 @@ static bool SwimHandoffLegClear(PlayerbotAI* ai, Unit* mover, bool ignoreEnemyTa
 static bool SwimHandoffSupportWalkVetoed(PlayerbotAI* ai, Player* bot, bool supportWalkRouteGuard,
     std::vector<WorldPosition> const& line, ai::StandLeashSource source)
 {
-    if (!supportWalkRouteGuard)
-        return false;
     // The core replaces the launched spline's first vertex with the swimmer's actual position, so the route read starts at that 3D
     // position and a first waypoint on the same ground spot is that vertex, not a second one: its own height (the swimmer can be
     // above or below it) is never what the first leg walks.
@@ -2976,6 +2993,10 @@ static bool SwimHandoffSupportWalkVetoed(PlayerbotAI* ai, Player* bot, bool supp
     for (size_t i = 0; i < line.size(); ++i)
         if (i > 0 || !ai::StandLeashHandoffFirstIsStart(botPos.getX(), botPos.getY(), line[i].getX(), line[i].getY()))
             walkedRoute.push_back(line[i]);
+    if (ai::OwnStepShutDoorVetoed(ai, bot, walkedRoute, "swim handoff", ObjectGuid()))
+        return true;
+    if (!supportWalkRouteGuard)
+        return false;
     return walkedRoute.size() < 2 || ai::StandLeashRouteVetoed(ai, bot, source, walkedRoute);
 }
 
@@ -3265,6 +3286,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     // rest of the fight; the spline the core launches is recorded below and supervised like any other.
     if (kind == ai::SwimHandoff::CoreLine && f.coreType != ai::kPathTypeNormal)
     {
+        // The core's own re-path hand-off (0x81/0x11 MovePoint) has no route list to ask the door veto on.
         if (supportWalkRouteGuard && ai::StandLeashRouteUnstated(ai, bot, leashSource))
         {
             lastMove.moveFailReason = MOVE_FAIL_SUPPORT_WALK_PACK;
@@ -4571,6 +4593,18 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
     // running is re-checked too.
     if (HoldFollowOutOfMagma(target, distance, angle))
         return true;
+
+    // TortoiseBots.Run.OwnStepsShutDoors: a core follow plans and re-plans its route itself, so judge the present path to its
+    // formation slot before the follow starts or goes on: a shut door on it = no follow, the bot stays and uses what reaches.
+    bool const alreadyFollowing = bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE &&
+        sServerFacade.GetChaseTarget(bot) == target;
+    if (!alreadyFollowing && target->IsInWorld() && target->GetMapId() == bot->GetMapId())
+    {
+        float doorSlotX = target->GetPositionX(), doorSlotY = target->GetPositionY(), doorSlotZ = target->GetPositionZ();
+        StandLeashFollowDestination(target, bot, distance, angle, doorSlotX, doorSlotY, doorSlotZ);
+        if (ai::OwnStepShutDoorPathVetoed(ai, bot, doorSlotX, doorSlotY, doorSlotZ, "follow", target->GetGUID()))
+            return false;
+    }
 
     // dmn-r11 (Codex r11 high 1, Opus F4): the native follow plans its own route like the core chase: under the stand pull's leash, with an
     // idle pack near its line to the target, no native follow starts or goes on: the guarded walk to the follow slot takes its place.
@@ -5926,6 +5960,16 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
 
     const float distanceToTarget = botPosition.distance(targetPosition);
 
+    // TortoiseBots.Run.OwnStepsShutDoors: the core chase plans and re-plans its own route, so judge the present path to the target
+    // before the chase starts: crosses a shut door = no chase, the bot stays and uses what reaches. A running chase is judged each
+    // second by StandLeashRouteSupervise.
+    bool const alreadyChasing = bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&
+        sServerFacade.GetChaseTarget(bot) == obj;
+    if (!alreadyChasing &&
+        ai::OwnStepShutDoorPathVetoed(ai, bot, targetPosition.getX(), targetPosition.getY(), targetPosition.getZ(), "chase",
+            obj->GetGUID()))
+        return true;
+
     // A target out of line of sight is approached the way a far one is: by path to the
     // target itself. The straight-line chase point below is snapped to the ground and
     // must be visible from the bot (IsValidPosition), so for a target inside a mine
@@ -7154,6 +7198,13 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
             ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
             ai->TellDebug(GetMaster(), "Staying on the ledge above " + std::string(target->GetName()) +
                 " - the step down crosses an idle pack", "debug move");
+            return false;
+        }
+        if (ai::OwnStepShutDoorVetoed(ai, bot, route, "step down", leashOrderedTarget))
+        {
+            ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
+            ai->TellDebug(GetMaster(), "Staying on the ledge above " + std::string(target->GetName()) +
+                " - the step down crosses a shut door", "debug move");
             return false;
         }
     }

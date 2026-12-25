@@ -252,6 +252,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Docs: the Blackrock Depths guide notes that the Emperor fight also kills Princess Moira (#1265)
 ### Dungeons
 
+- Dungeon runs, off by default: with `TortoiseBots.Run.OwnStepsShutDoors` a bot's own step, chase or follow never crosses a shut door or button; the run's own rows and a walk back from the far side are unchanged
 - Run: a bot stuck on terrain at a gathering point, which the walk and the summon did not move, is teleported to the lead bot once a step before the run pauses (#1265)
 - Bots in a fight: a creature that runs for help at low health is no longer sent home by the stale-combat rule, and no creature the rule sends home stays passive (#1265)
 - Offline auction-house buyer: the faults with buying listings, bids, money and items are closed (#1385). It needs ForeverCore 0.1.41 or newer and `CharacterDatabase.WorkerThreads` at 1. The old buyer table is renamed to `tortoise_bots_ahbot_buyout_old`; `SELECT * FROM tortoise_bots_ahbot_buyout_old WHERE tb_settled = 3;` lists any left for a game master

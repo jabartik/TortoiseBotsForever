@@ -299,6 +299,16 @@ ObjectGuid BotLedRunLead(Player* bot)
     return run::BotLedRunLead(bot);
 }
 
+std::vector<DoorWatch::NearDoor> const* RunNearShutDoors(Player* bot)
+{
+    return run::BotRunNearShutDoors(bot);
+}
+
+void NoteDoorVeto(Player* member, std::uint32_t door, std::string const& action)
+{
+    run::BotRunNoteDoorVeto(member, door, action);
+}
+
 // "Always true while no run exists" (runtime/CommandedGroupQuery.h): a chat order is never held back.
 bool NoteHumanChatOrder(Player* /*bot*/, Player& /*from*/, std::string const& /*text*/, bool /*whisper*/)
 {

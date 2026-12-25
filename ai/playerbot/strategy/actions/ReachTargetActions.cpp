@@ -18,7 +18,10 @@
 #include "playerbot/BossTacticsMgr.h"
 #include "runtime/PlayerbotAIStorage.h"
 #include "ObjectAccessor.h"
+#include "GameObjectModel.h"
+#include "ModelIgnoreFlags.h"
 #include "ClosedDoorShape.h"
+#include "runtime/OwnStepDoorVetoPolicy.h"
 #include "TbBotMgr.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
@@ -40,6 +43,7 @@
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "Config.h"
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <list>
@@ -1704,7 +1708,8 @@ static bool StandLeashSplineEnd(Player* bot, float& x, float& y, float& z)
 // Codex r18 (high): the route the core's point generator launched is read BEFORE it is trusted. A walk back is previewed on a separate
 // path query, and the generator may plan another route; the launched spline's remaining vertices are read against the live idle packs
 // here, at once, and a spline that fails it is stopped on the spot (the member holds in place). The recheck clock starts only after it passed.
-static bool StandLeashLaunchedSplineHeld(PlayerbotAI* ai, Player* bot, StandLeashSource source)
+static bool StandLeashLaunchedSplineHeld(PlayerbotAI* ai, Player* bot, StandLeashSource source,
+    char const* action, ObjectGuid const& target = ObjectGuid())
 {
     std::vector<WorldPosition> route;
     route.emplace_back(bot);
@@ -1714,7 +1719,11 @@ static bool StandLeashLaunchedSplineHeld(PlayerbotAI* ai, Player* bot, StandLeas
         G3D::Vector3 const& p = spline.getPoint(i);
         route.emplace_back(bot->GetMapId(), p.x, p.y, p.z);
     }
-    return route.size() >= 2 && StandLeashRouteVetoed(ai, bot, source, route);
+    if (route.size() < 2)
+        return false;
+    bool const doorHeld = OwnStepShutDoorVetoed(ai, bot, route, action, target);
+    bool const packHeld = StandLeashRouteVetoed(ai, bot, source, route);
+    return doorHeld || packHeld;
 }
 
 bool ai::StandLeashWalkBackRemember(PlayerbotAI* ai, Player* bot)
@@ -1722,7 +1731,8 @@ bool ai::StandLeashWalkBackRemember(PlayerbotAI* ai, Player* bot)
     if (!ai || !bot)
         return false;
     StandLeashRouteRemember(bot, StandLeashSource::LeashWalk);
-    if (bot->movespline->Finalized() || !StandLeashLaunchedSplineHeld(ai, bot, StandLeashSource::LeashWalk))
+    if (bot->movespline->Finalized() || !StandLeashLaunchedSplineHeld(ai, bot, StandLeashSource::LeashWalk,
+            "walk back", TortoiseBots::BotCommands::BotLedRunLead(bot)))
     {
         // Not yet inspected unless it passed: the record's clock starts now only for a spline that did.
         auto& routes = StandLeashRoutes();
@@ -1839,6 +1849,195 @@ bool ai::StandLeashRouteVetoed(PlayerbotAI* ai, Player* bot, StandLeashSource so
     f.routeStated = route.size() >= 2;
     StandLeashScanIdlePacks(ai, bot, &route, f.idlePackInRead, f.routeCrossesIdlePack, 0.0f, f.offLapPull);
     return StandLeashRouteHeld(leash, f);
+}
+
+namespace
+{
+namespace DoorWatch = TortoiseBots::DoorWatch;
+namespace DoorVeto = TortoiseBots::DoorVeto;
+
+bool OwnStepDoorHitAt(GameObject* door, PhaseShift const& phaseShift, WorldPosition const& from,
+    WorldPosition const& to, float heightYd)
+{
+    if (!door || !door->m_model)
+        return false;
+    float const ax = from.getX(), ay = from.getY(), az = from.getZ() + heightYd;
+    float const bx = to.getX(), by = to.getY(), bz = to.getZ() + heightYd;
+    float const dx = bx - ax, dy = by - ay, dz = bz - az;
+    float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (length < 0.01f)
+        return false;
+    G3D::Ray const ray(G3D::Vector3(ax, ay, az), G3D::Vector3(dx / length, dy / length, dz / length));
+    float dist = length;
+    return door->m_model->IntersectRay(ray, dist, true, phaseShift, VMAP::ModelIgnoreFlags::Nothing) && dist <= length;
+}
+
+bool OwnStepDoorCrossed(GameObject* door, PhaseShift const& phaseShift, WorldPosition const& from,
+    WorldPosition const& to)
+{
+    return DoorVeto::SightCrossesShutDoor(DoorVeto::Sighting{true,
+        OwnStepDoorHitAt(door, phaseShift, from, to, DoorWatch::kLowHeightYd),
+        OwnStepDoorHitAt(door, phaseShift, from, to, DoorWatch::kHighHeightYd), false});
+}
+
+std::uint64_t OwnStepEndpointKey(WorldPosition const& point)
+{
+    std::uint64_t const qx = static_cast<std::uint32_t>(static_cast<std::int64_t>(point.getX() * 2.0f));
+    std::uint64_t const qy = static_cast<std::uint32_t>(static_cast<std::int64_t>(point.getY() * 2.0f));
+    std::uint64_t const qz = static_cast<std::uint32_t>(static_cast<std::int64_t>(point.getZ() * 2.0f));
+    return (qx << 32) ^ (qy * 0x9e3779b97f4a7c15ULL) ^ (qz << 16) ^ (std::uint64_t(point.GetMapId()) << 48);
+}
+}
+
+// TortoiseBots.Run.OwnStepsShutDoors: a bot-led dungeon run's own step (not the run's own ordered move) does not cross a
+// shut DOOR/BUTTON whose collision model the segment hits at both heights of door-seen. The near shut doors are the door
+// watch's once-a-second list, read only inside kNearYd of this bot; no whole-tree line-of-sight question is asked.
+bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
+    char const* action, ObjectGuid const& target, bool runOwnOrder)
+{
+    if (!ai || !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->GetMap() || route.size() < 2)
+        return false;
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", false))
+        return false;
+    if (TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+        return false;
+    if (runOwnOrder)
+        return false;
+    std::vector<DoorWatch::NearDoor> const* near = TortoiseBots::BotCommands::RunNearShutDoors(bot);
+    if (!near || near->empty())
+        return false;
+
+    std::uint64_t const targetKey = target.IsEmpty() ? OwnStepEndpointKey(route.back())
+        : TortoiseBots::guid::Key(target);
+    std::uint32_t const nowMs = WorldTimer::getMSTime();
+    std::uint64_t const botKey = TortoiseBots::guid::Key(bot->GetGUID());
+    static thread_local std::unordered_map<std::uint64_t, DoorVeto::Ask> refusedAsk;
+    if (DoorVeto::RefusedBefore(refusedAsk[botKey], targetKey, nowMs))
+        return true;
+
+    std::uint32_t const botMap = bot->GetMapId(), botInstance = bot->GetInstanceId();
+    float const bx = bot->GetPositionX(), by = bot->GetPositionY(), bz = bot->GetPositionZ();
+    ObjectGuid const leadGuid = TortoiseBots::BotCommands::BotLedRunLead(bot);
+    Player* lead = leadGuid.IsEmpty() ? nullptr : ObjectAccessor::FindPlayer(leadGuid);
+    bool leadUsable = lead && lead->IsInWorld() && lead->IsAlive() && lead->GetMapId() == botMap &&
+        lead->GetInstanceId() == botInstance;
+    float const botToLead = leadUsable ? DoorWatch::Distance3d(bx, by, bz, lead->GetPositionX(), lead->GetPositionY(),
+        lead->GetPositionZ()) : 0.0f;
+    WorldPosition const& end = route.back();
+    float const endToLead = leadUsable ? DoorWatch::Distance3d(end.getX(), end.getY(), end.getZ(),
+        lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()) : 0.0f;
+
+    struct Hit
+    {
+        std::uint32_t entry = 0;
+        float yd = 0.0f;
+        bool farSideBack = false;
+    };
+    std::vector<Hit> hits;
+    PhaseShift const phase = bot->GetPhaseShift();
+    Map* const map = bot->GetMap();
+    for (DoorWatch::NearDoor const& door : *near)
+    {
+        if (door.map != botMap || door.instance != botInstance)
+            continue;
+        float const toBot = DoorWatch::Distance3d(bx, by, bz, door.x, door.y, door.z);
+        if (toBot > DoorWatch::kNearYd)
+            continue;
+        ObjectGuid guid;
+        guid.SetRawValue(door.guidHi, door.guidLo);
+        GameObject* go = map->GetGameObject(guid);
+        if (!go || !go->isSpawned() || !go->m_model || !go->m_model->IsCollisionEnabled() ||
+            go->GetGoState() != GO_STATE_READY)
+            continue;
+        GameobjectTypes const type = go->GetGoType();
+        if (type != GAMEOBJECT_TYPE_DOOR && type != GAMEOBJECT_TYPE_BUTTON)
+            continue;
+        bool crossed = false;
+        float doorYd = DoorWatch::kNearYd;
+        for (std::size_t i = 1; i < route.size() && !crossed; ++i)
+        {
+            crossed = OwnStepDoorCrossed(go, phase, route[i - 1], route[i]);
+            if (crossed)
+                doorYd = DoorWatch::PointSegmentDistance(door.x, door.y, door.z, route[i - 1].getX(),
+                    route[i - 1].getY(), route[i - 1].getZ(), route[i].getX(), route[i].getY(), route[i].getZ());
+        }
+        if (!crossed)
+            continue;
+        bool farSideBack = false;
+        if (leadUsable && lead != bot)
+        {
+            float const lx = lead->GetPositionX(), ly = lead->GetPositionY(), lz = lead->GetPositionZ();
+            float const abx = lx - bx, aby = ly - by, abz = lz - bz;
+            float const len2 = abx * abx + aby * aby + abz * abz;
+            float const t = len2 > 0.0f ? ((door.x - bx) * abx + (door.y - by) * aby + (door.z - bz) * abz) / len2 : 0.0f;
+            float const betweenYd = DoorWatch::PointSegmentDistance(door.x, door.y, door.z, bx, by, bz, lx, ly, lz);
+            bool const between = t > 0.02f && t < 0.98f && betweenYd <= DoorVeto::kBetweenYd;
+            farSideBack = DoorVeto::BackToPartyFromFarSide(between, botToLead, endToLead);
+        }
+        hits.push_back(Hit{door.entry, doorYd, farSideBack});
+    }
+    if (hits.empty())
+        return false;
+    std::vector<DoorVeto::Sighting> sightings;
+    sightings.reserve(hits.size());
+    for (Hit const& hit : hits)
+        sightings.push_back(DoorVeto::Sighting{true, true, true, hit.farSideBack});
+    DoorVeto::Gate const gate{true, true, false};
+    if (!DoorVeto::RouteVetoed(gate, sightings))
+        return false;
+
+    std::string const actionName = action && *action ? action : "move";
+    static thread_local std::map<std::uint64_t, std::uint32_t> lastLog;
+    for (Hit const& hit : hits)
+    {
+        if (hit.farSideBack)
+            continue;
+        std::uint64_t const logKey = botKey ^ (std::uint64_t(hit.entry) * 0x9e3779b97f4a7c15ULL);
+        if (DoorVeto::LogDue(lastLog, logKey, nowMs))
+            sLog.outString("TortoiseBots: %s's own step %s refused at shut door %u (%.1f yd)",
+                bot->GetName().c_str(), actionName.c_str(), hit.entry, hit.yd);
+        TortoiseBots::BotCommands::NoteDoorVeto(bot, hit.entry, actionName);
+    }
+    DoorVeto::NoteRefused(refusedAsk[botKey], targetKey, nowMs);
+    return true;
+}
+
+bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z, char const* action,
+    ObjectGuid const& target)
+{
+    if (!ai || !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->GetMap())
+        return false;
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", false))
+        return false;
+    if (TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+        return false;
+    std::vector<DoorWatch::NearDoor> const* near = TortoiseBots::BotCommands::RunNearShutDoors(bot);
+    if (!near || near->empty())
+        return false;
+    std::uint32_t const map = bot->GetMapId(), instance = bot->GetInstanceId();
+    float const bx = bot->GetPositionX(), by = bot->GetPositionY(), bz = bot->GetPositionZ();
+    bool any = false;
+    for (DoorWatch::NearDoor const& door : *near)
+    {
+        if (door.map != map || door.instance != instance)
+            continue;
+        if (DoorWatch::Distance3d(bx, by, bz, door.x, door.y, door.z) > DoorWatch::kNearYd)
+            continue;
+        any = true;
+        break;
+    }
+    if (!any)
+        return false;
+    WorldPosition const from(bot);
+    WorldPosition const to(bot->GetMapId(), x, y, z);
+    std::vector<WorldPosition> route = from.GetPathTo(to, bot);
+    if (route.size() < 2)
+    {
+        route.clear();
+        route.push_back(from);
+        route.push_back(to);
+    }
+    return OwnStepShutDoorVetoed(ai, bot, route, action, target);
 }
 
 ai::StandLeashChase ai::StandLeashFriendlyChase(PlayerbotAI* ai, Player* bot, Unit* target, float& x, float& y, float& z)
@@ -2105,6 +2304,56 @@ void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)
 {
     if (!ai || !bot)
         return;
+    // TortoiseBots.Run.OwnStepsShutDoors: a running chase or follow is judged again each second (a shut door on the route it walks
+    // now stops it; the bot stays and uses what reaches). Independent of the stand-pull leash.
+    {
+        MotionMaster& doorMm = *bot->GetMotionMaster();
+        auto const doorGenerator = doorMm.GetCurrentMovementGeneratorType();
+        if ((doorGenerator == CHASE_MOTION_TYPE || doorGenerator == FOLLOW_MOTION_TYPE) &&
+            sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", false) &&
+            TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
+        {
+            Unit* const chased = sServerFacade.GetChaseTarget(bot);
+            if (chased && chased->IsInWorld() && chased->GetMapId() == bot->GetMapId())
+            {
+                static thread_local std::unordered_map<uint64, uint32> doorCheckMs;
+                uint32 const nowMs = WorldTimer::getMSTime();
+                uint64 const key = TortoiseBots::guid::Key(bot->GetGUID());
+                auto const last = doorCheckMs.find(key);
+                if (last == doorCheckMs.end() || nowMs - last->second >= 1000)
+                {
+                    if (doorCheckMs.size() > 4096)
+                        doorCheckMs.clear();
+                    doorCheckMs[key] = nowMs;
+                    char const* const action = doorGenerator == FOLLOW_MOTION_TYPE ? "follow" : "chase";
+                    std::vector<WorldPosition> route;
+                    if (bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized())
+                    {
+                        route.emplace_back(bot);
+                        auto const& spline = bot->movespline->_Spline();
+                        for (int32 i = std::max(0, bot->movespline->_currentSplineIdx()) + 1; i <= spline.last() &&
+                                i < spline.getPointCount(); ++i)
+                        {
+                            G3D::Vector3 const& p = spline.getPoint(i);
+                            route.emplace_back(bot->GetMapId(), p.x, p.y, p.z);
+                        }
+                    }
+                    bool held = route.size() >= 2 && OwnStepShutDoorVetoed(ai, bot, route, action, chased->GetGUID());
+                    if (!held && route.size() < 2 &&
+                        OwnStepShutDoorPathVetoed(ai, bot, chased->GetPositionX(), chased->GetPositionY(),
+                            chased->GetPositionZ(), action, chased->GetGUID()))
+                        held = true;
+                    if (held)
+                    {
+                        doorMm.Clear();
+                        doorMm.Clear(MOTION_SLOT_DEFAULT);
+                        doorMm.MoveIdle();
+                        bot->StopMoving();
+                    }
+                }
+            }
+        }
+    }
     // The core chase and follow re-plan their own route after they start, so no start-time check covers them: while the leash holds the
     // member (an idle pack near the line to the target; a follow also when its target would take it past the stand's edge), a running
     // chase or follow generator (whoever started it) ends here, on every engine tick; only that generator ends.
@@ -2152,7 +2401,8 @@ void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)
                 // Codex r19: the route the generator walks is the spline it launched (a follow walks to its formation slot, a chase
                 // to its offset, and each re-plan launches a new one), never a path query to the target's own position.
                 held = StandLeashLaunchedSplineHeld(ai, bot,
-                    generator == FOLLOW_MOTION_TYPE ? StandLeashSource::Follow : StandLeashSource::HostileReach);
+                    generator == FOLLOW_MOTION_TYPE ? StandLeashSource::Follow : StandLeashSource::HostileReach,
+                    generator == FOLLOW_MOTION_TYPE ? "follow" : "chase", generated ? generated->GetGUID() : ObjectGuid());
             }
             if (chaseReads.size() > 4096)
                 chaseReads.clear();
@@ -2237,7 +2487,10 @@ void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)
         bool const hasEnd = StandLeashSplineEnd(bot, endX, endY, endZ);
         bool const destHeld = hasEnd &&
             StandLeashJudgeDestination(ai, bot, StandLeashSource::PointMove, endX, endY, endZ).move != StandLeashMove::Allow;
-        if (!destHeld && (liveRoute.size() < 2 || !StandLeashRouteVetoed(ai, bot, StandLeashSource::PointMove, liveRoute)))
+        bool const liveDoorHeld = ai::OwnStepShutDoorVetoed(ai, bot, liveRoute, "point walk", ObjectGuid());
+        bool const livePackHeld = liveRoute.size() >= 2 &&
+            StandLeashRouteVetoed(ai, bot, StandLeashSource::PointMove, liveRoute);
+        if (!destHeld && !liveDoorHeld && !livePackHeld)
         {
             StandLeashRouteRecord record;
             record.splineId = current;
@@ -2294,7 +2547,10 @@ void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)
         G3D::Vector3 const& p = spline.getPoint(i);
         route.emplace_back(bot->GetMapId(), p.x, p.y, p.z);
     }
-    if (route.size() < 2 || !StandLeashRouteVetoed(ai, bot, StandLeashSource::PointMove, route))
+    bool const replacementDoorHeld = ai::OwnStepShutDoorVetoed(ai, bot, route, "point walk", ObjectGuid());
+    bool const replacementPackHeld = route.size() >= 2 &&
+        StandLeashRouteVetoed(ai, bot, StandLeashSource::PointMove, route);
+    if (route.size() < 2 || (!replacementDoorHeld && !replacementPackHeld))
     {
         it->second.splineId = current; // it passes the same guard: it is the guarded route now
         it->second.checkedMs = WorldTimer::getMSTime();
@@ -2306,7 +2562,7 @@ void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)
     mm.MoveIdle();
     bot->StopMoving();
     routes.erase(it);
-    sLog.outString("TortoiseBots: a replaced route of %s's walk crosses an idle pack during the stand pull: the walk is stopped",
+    sLog.outString("TortoiseBots: a replaced route of %s's walk crosses an idle pack or shut door during the stand pull: the walk is stopped",
         bot->GetName().c_str());
 }
 

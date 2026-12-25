@@ -21,7 +21,7 @@
 #include "MapManager.h"
 #include "ModelIgnoreFlags.h"
 #include "ObjectAccessor.h"
-#include "PhaseShift.h"
+#include "Phasing/PhaseShift.h"
 #include "Player.h"
 #include "SharedDefines.h"
 
