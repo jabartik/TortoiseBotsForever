@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Charmed ally: a member possessed by Baroness Anastari's Possess is hit down to below 25 % health by the one attacker (no more stalling at 30 %), a frost mage's Frostbolt counts as direct damage, and the tank hits when no damage dealer is free
 - Hunters no longer lay an Explosive Trap where it would wake enemies the group is not fighting, also on the floor below.
+- Dungeon runs: with `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit = 1` the run's own skull stays the damage dealers' target while another living tank of the group holds it, and with `TortoiseBots.Run.TargetEvents = 1` the run events `target-change` and `order` show what moved a bot's target
 - Bots: a stealthed rogue or prowling cat druid now walks to its formation place beside a player who leads his own bots instead of standing still until he leaves the place's reach (a bot-led run is unchanged)
 - Player-tank guide: the end line counts a step walked past as passed even when it is killed later
 - Player-tank guide, run start and player-led runs: a step is named in plain words by kind (wait, move, talk, use, open, rest, ...), never the row's comment or internal kind name

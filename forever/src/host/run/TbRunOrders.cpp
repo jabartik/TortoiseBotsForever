@@ -30,6 +30,7 @@
 #include "host/run/TbRunSneak.h"
 #include "slice/SliceHybridPolicy.h"
 #include "host/run/TbRunTasks.h"
+#include "host/run/TbRunTuning.h"
 
 #include <algorithm>
 #include <cmath>
@@ -591,6 +592,14 @@ uint32 Commit(Party const& ctx, std::string const& order, uint32 nowMs, Batch& b
         queued.emplace_back(item.bot, seq);
         decisive.push_back(item.decisive);
         mustSucceed.push_back(item.mustSucceed);
+        if (ctx.fromRun && ctx.runRec && tuning::TargetEventsOn())
+        {
+            ObjectGuid const target = !item.spec.unit.IsEmpty() ? item.spec.unit : item.spec.who;
+            Unit* const unit = !target.IsEmpty() ? ObjectAccessor::GetUnit(*item.bot, target) : nullptr;
+            std::string const why = "verb=" + item.spec.verb + " bot=" + NameOf(item.bot) + " target=" +
+                (target.IsEmpty() ? std::string("none") : h3::GuidText(target));
+            NoteTaskEvent(*ctx.runRec, nowMs, "order", unit ? int32(unit->GetEntry()) : -1, why);
+        }
     }
     if (ctx.fromRun && !queued.empty())
         Track(ctx.leader, order, nowMs, queued, decisive, mustSucceed);
