@@ -4,6 +4,7 @@
 #include "TbBotMgr.h"
 #include "TbDashboard.h"
 #include "TbVersion.h"
+#include "host/TbCharRows.h"
 #include "host/TbCoreRulesPure.h"
 #include "host/TbDashboardLauncher.h"
 #include "dash/TbDashRuns.h"
@@ -133,6 +134,7 @@
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "World.h"
 #include "QuestDef.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
@@ -913,12 +915,24 @@ public:
     }
 #endif
 
-    // Any deletion path (a hire, a pool reset, a GM delete): the guid is recycled, so the new character must never
-    // inherit the old one's remembered gear mode.
+    // A player's new character has a number that may have been used before. The module's own creations (a bot session) clear
+    // theirs in the creation's transaction, and may have written fresh rows by the time this runs.
+    void OnCreate(Player* player) override
+    {
+        if (player && player->GetSession() && !player->GetSession()->IsBot())
+            TortoiseBots::charrows::Purge(player->GetGUID().GetCounter());
+    }
+
+    // The core calls this for a character deleted at the character screen (the module's own deletions clear their rows
+    // themselves): the number is handed out again, so the next character must find nothing of this one. With
+    // CharDelete.Method = 1 the character can be restored and keeps its saved rows.
     void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
     {
-        if (!guid.IsEmpty() && guid.IsPlayer())
-            TortoiseBots::gear::ForgetGearMode(uint32(guid.GetCounter()));
+        if (guid.IsEmpty() || !guid.IsPlayer())
+            return;
+        TortoiseBots::gear::ForgetGearMode(uint32(guid.GetCounter()));
+        if (sWorld->getIntConfig(CONFIG_CHARDELETE_METHOD) == CHAR_DELETE_REMOVE)
+            TortoiseBots::charrows::Purge(guid.GetCounter());
     }
 
     void OnCreatureKill(Player* killer, Creature* killed) override

@@ -177,7 +177,12 @@ void LoadAll(PlayerbotAI* ai, uint32_t guid, std::string const& preset)
         // No baseline is added first (unlike TB's years-old snapshots, every
         // row here was written by the current kit), so an explicitly removed
         // kit strategy stays removed and no foreign strategy is invented.
-        LoadPlan plan = BuildLoadPlan(rows);
+        // Rows naming another class's specialization are not this bot's: the kit's own strategies stay.
+        std::string const foreign = ForeignSpecStrategy(ai->GetBot()->GetClass(), rows);
+        if (!foreign.empty())
+            ai::slice::LogWarn("TortoiseBots: the stored strategies of character " + std::to_string(guid) + " name '" + foreign
+                + "', another class's specialization: not loaded, the default strategies stay");
+        LoadPlan plan = foreign.empty() ? BuildLoadPlan(rows) : LoadPlan();
         if (plan.clearCombat)
             ai->ClearStrategies(BotState::BOT_STATE_COMBAT);
         if (plan.clearNonCombat)
