@@ -257,6 +257,7 @@ void LoadConfig()
     tuning.restFightIdleMates = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestFightIdleMates", defaults.restFightIdleMates);
     tuning.reviveStandRead = sConfigMgr->GetBoolDefault("TortoiseBots.Run.ReviveStandRead", defaults.reviveStandRead);
     tuning.stealthPassedDeadClear = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StealthPassedDeadClear", defaults.stealthPassedDeadClear);
+    tuning.bossDeadNeedsRecord = sConfigMgr->GetBoolDefault("TortoiseBots.Run.BossDeadNeedsRecord", defaults.bossDeadNeedsRecord);
     tuning.heldLeadJoinsOwnRow = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HeldLeadJoinsOwnRow", defaults.heldLeadJoinsOwnRow);
     tuning.patrolGateDirection = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PatrolGateDirection", defaults.patrolGateDirection);
     tuning.patrolGateEndPull = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PatrolGateEndPull", defaults.patrolGateEndPull);

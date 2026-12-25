@@ -52,6 +52,7 @@ DEFAULTS = {
     "ReplanWalkToStand": "0",
     "RestWalksToPoint": "0",
     "StealthPassedDeadClear": "0",
+    "BossDeadNeedsRecord": "0",
     "AmmoForeverCrafted": "0",
     "AmmoFreeSlotReserve": "0",
     "StandPullWanderWaitSec": "20",
