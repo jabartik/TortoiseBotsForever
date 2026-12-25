@@ -149,6 +149,24 @@ namespace ai
         return !(unitInCombat && combatEngine);
     }
 
+    // Fortitude first: the priest's other upkeep buffs, which tie with or follow her Fortitude rows and took the mana
+    // it needed (class test priest-holy-fort-ooc).
+    inline bool BuffFollowsFortitude(std::string const& action)
+    {
+        return action == "shadow protection" || action == "shadow protection on party" ||
+            action == "prayer of shadow protection on party" || action == "divine spirit" ||
+            action == "divine spirit on party" || action == "prayer of spirit on party" || action == "inner fire";
+    }
+
+    // Out of combat, while somebody in reach lacks Fortitude: hold those buffs when Fortitude can be cast now, or when
+    // the priest is under the drink start line and drinks for it next. Otherwise nothing is held, so a Fortitude she
+    // cannot pay for never leaves her idle.
+    inline bool HoldBuffForFortitude(bool inCombat, bool missingInReach, bool castableNow, std::uint8_t manaPct,
+        std::uint8_t drinkStartPct)
+    {
+        return !inCombat && missingInReach && (castableNow || manaPct < drinkStartPct);
+    }
+
     // The floor holds for the mana LEFT after the cast, so a buff never takes
     // the bot below it (checked before the cast only, a 20% floor still let a
     // 240-340 mana party buff end the priest near 10%).

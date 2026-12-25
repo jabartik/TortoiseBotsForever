@@ -2,6 +2,9 @@
 #include "playerbot/playerbot.h"
 #include "PriestMultipliers.h"
 #include "PriestActions.h"
+#include "playerbot/GroupBuffPolicy.h"
+#include "playerbot/ServerFacade.h"
+#include "playerbot/policy/heal/HealerRestPolicy.h"
 #include "host/TbSpellChains.h"
 #include "host/TbSpellHelpers.h"
 
@@ -86,4 +89,36 @@ float PriestLesserHealMultiplier::GetValue(Action* action)
     if (actionName != "lesser heal" && actionName != "lesser heal on party")
         return 1.0f;
     return PriestShouldSuppressLesserHeal(ai) ? 0.0f : 1.0f;
+}
+
+float PriestFortitudeFirstMultiplier::GetValue(Action* action)
+{
+    if (!action || !BuffFollowsFortitude(action->getName()) || bot->IsInCombat() ||
+        !ai->HasSpell("power word: fortitude"))
+        return 1.0f;
+
+    auto lacks = [this](Unit* unit)
+    {
+        return !ai->HasAura("power word: fortitude", unit) && !ai->HasAura("prayer of fortitude", unit);
+    };
+    // The cast's own verdict: known, mana floor, another priest's claim, retry window.
+    auto castable = [this](char const* name)
+    {
+        Action* buff = context->GetAction(name);
+        return buff && buff->isUseful();
+    };
+
+    bool const selfLacks = lacks(bot);
+    Unit* member = AI_VALUE2(Unit*, "party member without aura", "power word: fortitude-0");
+    bool const memberLacks = member && lacks(member) &&
+        sServerFacade.GetDistance2d(bot, member) <= ai->GetRange("heal") &&
+        sServerFacade.IsWithinLOSInMap(bot, member);
+    bool const canCast = (selfLacks && castable("power word: fortitude")) ||
+        (memberLacks && (castable("power word: fortitude on party") ||
+            (ai->HasSpell("prayer of fortitude") &&
+                AI_VALUE2(uint32, "has reagents for", AI_VALUE2(uint32, "spell id", "prayer of fortitude")) &&
+                castable("prayer of fortitude on party"))));
+
+    return HoldBuffForFortitude(bot->IsInCombat(), selfLacks || memberLacks, canCast,
+        AI_VALUE2(uint8, "mana", "self target"), HealerRestStartManaPct) ? 0.0f : 1.0f;
 }

@@ -18,6 +18,7 @@ namespace ai
         bool inRange = false;
         bool hasInnervate = false;
         bool claimedByOther = false;
+        bool nearDeath = false;  // health under the critical line: the mana would die with the member
     };
 
     // Priority buckets (lower wins):
@@ -37,7 +38,7 @@ namespace ai
 
         for (InnervateCandidate const& c : candidates)
         {
-            if (c.id == 0 || !c.hasMana || !c.inRange || c.hasInnervate)
+            if (c.id == 0 || !c.hasMana || !c.inRange || c.hasInnervate || c.nearDeath)
                 continue;
             if (c.manaPct >= manaThresholdPct)
                 continue;

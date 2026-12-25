@@ -66,6 +66,10 @@ class ThreatHoldNeedsATank(unittest.TestCase):
         text = class_text((STRATEGY / "druid/DruidActions.h").read_text(encoding="utf-8"), "CastInnervateAction")
         self.assertIn("return ActionThreatType::ACTION_THREAT_NONE;", text)
 
+    def test_innervate_passes_over_a_dying_member(self):
+        helper = (STRATEGY / "druid/DruidInnervateHelper.h").read_text(encoding="utf-8")
+        self.assertIn("member->GetHealthPct() < sPlayerbotAIConfig.criticalHealth", helper)
+
 
 class JudgementLeavesAnotherTanksEnemy(unittest.TestCase):
     def test_the_plain_judgement_asks_who_holds_the_enemy(self):

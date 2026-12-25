@@ -20,4 +20,12 @@ namespace ai
         PriestLesserHealMultiplier(PlayerbotAI* ai) : Multiplier(ai, "lesser heal") {}
         float GetValue(Action* action) override;
     };
+
+    // Out of combat the other upkeep buffs wait for Fortitude on the group (HoldBuffForFortitude, GroupBuffPolicy.h).
+    class PriestFortitudeFirstMultiplier : public Multiplier
+    {
+    public:
+        PriestFortitudeFirstMultiplier(PlayerbotAI* ai) : Multiplier(ai, "fortitude first") {}
+        float GetValue(Action* action) override;
+    };
 }

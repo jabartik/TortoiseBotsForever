@@ -110,6 +110,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Shamans in Ghost Wolf and druids in Travel Form leave the form when a group member within 60 yd fights, and healers of them also when one needs a heal
 - Bots take several strong level-40 talents as soon as they can; balance druids follow the talent tree of 25 November
 - Damage dealers no longer hold damage for a tank far off an untouched enemy, Innervate is never held, and tank paladins' Judgement leaves another tank's enemy alone.
+- Priests buff *Power Word: Fortitude* on the group before their other buffs, and druids *Mark of the Wild* before *Thorns*.
+- A druid's *Innervate* passes over a member about to die (under `AiPlayerbot.CriticalHealth`).
 - Feral bears Bash casts when no party kick is ready, and keep rage for it while a caster attacks.
 
 ### World and economy
