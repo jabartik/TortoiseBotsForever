@@ -819,6 +819,55 @@ class WanderTests(unittest.TestCase):
         self.assertEqual(m['paths'], {900: (0, 1, 0.0)})
         self.assertEqual(m['delays'], {900: {2: 5000}})
 
+    WARNING = 'no movement data: C10 is not reliable, see --movement'
+
+    def cli(self, d, out, *extra):
+        dump = os.path.join(d, 'plan.sql')
+        with open(dump, 'w', encoding='utf-8') as f:
+            f.write("INSERT INTO `ai_dungeon_plan` (`plan`,`map`) VALUES\\n('fx',1);\\n"
+                    "INSERT INTO `ai_dungeon_step` (`plan`,`leg`,`seq`,`kind`,`entry`,`x`,`y`,`z`,`radius`,`flags`,"
+                    "`entries`,`patrol_wait_s`) VALUES\\n('fx',0,0,'pull',101,0,0,0,10,0,'101,102',NULL);\\n"
+                    "INSERT INTO `ai_dungeon_step_unit` (`plan`,`leg`,`seq`,`idx`,`entry`,`x`,`y`,`z`,`role`) VALUES\\n"
+                    "('fx',0,0,0,101,0,0,0,'pack');\\n")
+        with open(os.path.join(d, 'spawns-map1.tsv'), 'w', encoding='utf-8') as f:
+            f.write('1\\t101\\t0\\t0\\t0\\t0\\tcreature\\t0\\n9\\t102\\t0\\t5\\t0\\t2\\tcreature\\t900\\n')
+        with open(os.path.join(d, 'paths-map1.tsv'), 'w', encoding='utf-8') as f:
+            f.write(''.join(f'900\\t{i + 1}\\t{x}\\t{y}\\t0\\n' for i, (x, y) in enumerate(self.LAP)))
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            self.assertEqual(S.main(['--plan', 'fx', '--dump-plan', dump, '--tsv', d, '--out', out, *extra]), 0)
+        return printed.getvalue().splitlines()
+
+    @staticmethod
+    def read(*parts):
+        with open(os.path.join(*parts), encoding='utf-8') as f:
+            return f.read().splitlines()
+
+    def test_scout_without_movement_says_c10_is_not_reliable(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, 'out')
+            self.assertEqual(self.cli(d, out)[0], self.WARNING)
+            self.assertEqual(self.read(out, 'fx-scout.txt')[0], self.WARNING)
+            c10 = [line for line in self.read(out, 'fx-scout.tsv') if '\\tC10\\t' in line]
+            self.assertEqual(len(c10), 1)
+            self.assertIn('[no movement data]', c10[0])
+            self.assertEqual(self.cli(d, out, '--wanderers')[0], self.WARNING)
+            self.assertEqual(self.read(out, 'wanderers.md')[0], self.WARNING)
+            head, row = self.read(out, 'wanderers.tsv')
+            self.assertEqual(dict(zip(head.split('\\t'), row.split('\\t')))['movement'], 'none')
+
+    def test_scout_with_movement_has_no_warning(self):
+        with tempfile.TemporaryDirectory() as d:
+            out, movement = os.path.join(d, 'out'), os.path.join(d, 'movement.tsv')
+            with open(movement, 'w', encoding='utf-8') as f:
+                f.write('S\\t102\\t1\\t1.14286\\n')
+            printed = self.cli(d, out, '--movement', movement)
+            self.assertNotIn(self.WARNING, printed)
+            self.assertNotIn('[no movement data]', '\\n'.join(self.read(out, 'fx-scout.tsv')))
+            self.assertNotIn(self.WARNING, self.cli(d, out, '--movement', movement, '--wanderers'))
+            head, row = self.read(out, 'wanderers.tsv')
+            self.assertEqual(dict(zip(head.split('\\t'), row.split('\\t')))['movement'], 'yes')
+
     def test_cli_wanderers_writes_one_line_per_row_and_entry(self):
         with tempfile.TemporaryDirectory() as d:
             dump = os.path.join(d, 'plan.sql')
