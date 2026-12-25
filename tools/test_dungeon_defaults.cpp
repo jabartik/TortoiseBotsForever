@@ -30,7 +30,7 @@ int main()
     // Ship on since 1.0 (the proven runs used them).
     for (char const* key : {"TortoiseBots.Run.OwnStepsShutDoors", "TortoiseBots.Run.SideRoomGates",
              "TortoiseBots.Run.HoldClearOfIdle", "TortoiseBots.Run.IdlePackFloor", "TortoiseBots.Run.StandPullLeaveLaterRow",
-             "TortoiseBots.Run.RetryRefusedMove"})
+             "TortoiseBots.Run.RetryRefusedMove", "TortoiseBots.Run.BlinkMindsLanding"})
         CHECK(TestedValueFor(key) == "1");
     CHECK(TestedValueFor("TortoiseBots.Run.FollowShutDoorWaitSec") == "30");
     CHECK(IsDungeonFamilyKey("TortoiseBots.Run.LedgeHold"));

@@ -28,6 +28,7 @@ The live dashboard in this build uses the Go observability daemon (`tools/observ
 | Setting | Default | What it does |
 | :--- | :---: | :--- |
 | [`Logger.tortoisebots`](#loggertortoisebots) | `3,Console Server` | The core log category for module lines (login/logout, the engine). |
+| [`TortoiseBots.LogLevel`](#tortoisebotsloglevel) | `2` | Verbosity for run traces and other selected bot messages. |
 | [`AiPlayerbot.BotLogFile`](#aiplayerbotbotlogfile) | empty | Sends the engine's own log lines to a separate file instead of the server log. |
 | [`AiPlayerbot.AllowedLogFiles`](#aiplayerbotallowedlogfiles) | `bot_events.csv,deaths.csv` | Which CSV event logs the engine may write. |
 | [`AiPlayerbot.LogRetentionDays`](#aiplayerbotlogretentiondays) | `3` | Days to keep packed CSV history. |
@@ -61,6 +62,13 @@ This setting lives in `tortoisebots.conf` and names the logger for everything th
 At `3` (info) the server log shows module warnings, module information, the periodic `BOTPERF` line, the `BOTSLOW` line of a slow bot step and the watchdog's `BOTHANG` line (see [Performance](performance.md#naming-the-step-behind-a-stall)). Set `4` to keep the watchdog's warnings without the informational `BOTSLOW` lines, or `5` to keep only errors (and hide both). The appenders are the usual ones from `worldserver.conf` (`Console`, `Server`).
 
 </details>
+
+### `TortoiseBots.LogLevel`
+
+In builds with the bot engine, `tortoisebots.conf` sets the verbosity of selected module messages at startup and on
+`.reload config`. Level `0` silences those messages, `1` includes basic messages such as run trace start and end,
+`2` adds details such as why a move was refused, and `3` also allows messages tagged debug. The default is `2`.
+Errors and messages outside this filter keep their usual log settings.
 
 ### `AiPlayerbot.BotLogFile`
 Sends the bot engine's own log lines to a separate file.

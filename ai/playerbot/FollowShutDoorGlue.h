@@ -20,6 +20,8 @@ namespace ai
     // The periodic check (BeforeEngineTick; 250 ms per bot at most): ends waits and stops a running follow walk that would
     // cross a shut door.
     void FollowShutDoorWaitNet(PlayerbotAI* ai, Player* bot);
+    // After ordinary actions have had their turn, retry a round deferred by the idle generator's initialization.
+    void FollowShutDoorRetryRound(PlayerbotAI* ai, Player* bot);
 // Held over a follow: a point walk it starts, whatever its call, is a follow walk for the periodic check.
 struct FollowShutDoorWalkScope
 {
@@ -49,8 +51,10 @@ struct FollowShutDoorWalkScope
     // and the lead's recorded way goes round it; the periodic check then sends him along it (FollowDoorWait::VetoSendsRound).
     bool FollowShutDoorVetoRound(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot, std::uint32_t nowMs);
 
-    // The lead bot's recorded way gets to this member's side of that door without crossing it (MemberFact::doorWaitRound).
-    bool FollowShutDoorTrackRound(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot);
+    // The point of the lead bot's recorded way it may walk back to for this waiting member (MemberFact::doorWaitBack), only
+    // where that way went through the door (FollowDoorWait::LeadBackPoint).
+    bool FollowShutDoorLeadBack(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot, float maxYd, float& x, float& y,
+        float& z);
 
     // The run ended: every active wait of this member ends (`run ended`) and its state is cleared; one item per wait.
     struct FollowShutDoorEndedWait

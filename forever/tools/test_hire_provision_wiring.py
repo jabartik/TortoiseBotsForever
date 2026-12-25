@@ -49,7 +49,8 @@ class HireProvisionWiring(unittest.TestCase):
         self.assertIn("TortoiseBots::hire::Update(diff);", self.scripts)
         # The caps need the engine config, so they are advertised after LoadEngineConfig.
         self.assertIn("TortoiseBots::hire::AdvertiseAddonCaps();", self.scripts)
-        self.assertLess(self.scripts.index("LoadEngineConfig();"), self.scripts.index("TortoiseBots::hire::AdvertiseAddonCaps();"))
+        startup = self.scripts.split("void OnWorldInitialized() override", 1)[1]
+        self.assertLess(startup.index("LoadEngineConfig("), startup.index("TortoiseBots::hire::AdvertiseAddonCaps();"))
 
     def test_bot_hire_and_dismiss(self):
         self.assertIn('if (verb == "hire")', self.cmd)

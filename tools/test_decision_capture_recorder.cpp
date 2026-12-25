@@ -168,6 +168,54 @@ static void TestKeyframeEveryThree()
     CHECK(recorder.stats().records == 7);
 }
 
+static void TestChangingFactListsRoundTrip()
+{
+    MemSink sink;
+    Limits limits;
+    limits.keyframeEvery = 0;
+    Recorder recorder(Header(), limits, sink);
+    Run run;
+    MemberFact firstMember;
+    firstMember.x = 1.0f;
+    MemberFact secondMember;
+    secondMember.x = 2.0f;
+    UnitFact firstUnit;
+    firstUnit.guid = 1;
+    UnitFact secondUnit;
+    secondUnit.guid = 2;
+    UnitFact thirdUnit;
+    thirdUnit.guid = 3;
+
+    std::vector<Facts> originals(4);
+    originals[0].members = {firstMember};
+    originals[0].units = {firstUnit};
+    originals[1].members = {firstMember, secondMember};
+    originals[1].units = {firstUnit, secondUnit, thirdUnit};
+    originals[2].members = {secondMember, firstMember};
+    originals[2].units = {thirdUnit, firstUnit, secondUnit};
+    originals[3].units = {secondUnit};
+
+    for (std::size_t i = 0; i < originals.size(); ++i)
+        Tick(recorder, run, originals[i], 2000 + i);
+
+    CHECK(sink.lines.size() == originals.size() + 1);
+    FieldMap fields;
+    for (std::size_t i = 0; i < originals.size(); ++i)
+    {
+        MiniJson::Value const tick = ParseLine(sink.lines[i + 1]);
+        CHECK(Str(tick, "k") == "tick");
+        CHECK(Flag(tick, "key") == (i == 0));
+        const MiniJson::Value* facts = tick.Find("facts");
+        CHECK(facts && facts->kind == MiniJson::Value::Object);
+        ApplyDelta(fields, *facts);
+
+        Facts decoded;
+        std::string error;
+        CHECK(DecodeFields(ParseLine(FullObject(fields)), decoded, error));
+        CHECK(EncodeFields(decoded) == EncodeFields(originals[i]));
+    }
+}
+
 static void TestSegmentRotation()
 {
     MemSink sink;
@@ -685,6 +733,7 @@ int main()
 {
     TestHeaderThenKeyframe();
     TestKeyframeEveryThree();
+    TestChangingFactListsRoundTrip();
     TestSegmentRotation();
     TestStubThenKeyframe();
     TestOversizedKeyframeIsWritten();

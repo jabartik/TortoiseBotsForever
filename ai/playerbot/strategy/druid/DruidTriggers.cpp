@@ -9,9 +9,12 @@
 #include "playerbot/policy/class/BearRagePolicy.h"
 #include "playerbot/policy/class/DruidRootsKitePolicy.h"
 #include "playerbot/policy/class/DruidRotationPolicy.h"
+#include "PlayerbotAIStorage.h"
 #include "SpellAuraEffects.h"
 #include "DruidTriggers.h"
 #include "DruidActions.h"
+
+#include <initializer_list>
 
 using namespace ai;
 
@@ -128,20 +131,45 @@ bool FerociousBiteTimeTrigger::IsActive()
     return ShouldBiteWithoutRip(rip != nullptr);
 }
 
+namespace
+{
+bool KnowsNormalResurrection(Player* member, bool isRealPlayer)
+{
+    auto const knows = [member, isRealPlayer](char const* spell, std::initializer_list<uint32> ranks)
+    {
+        if (isRealPlayer)
+        {
+            for (uint32 rank : ranks)
+                if (member->HasSpell(rank))
+                    return true;
+            return false;
+        }
+        PlayerbotAI* memberAi = PlayerbotAIStorage::Instance().GetAI(member);
+        return memberAi && memberAi->HasSpell(spell);
+    };
+
+    // Spell ranks come from forever/data/spell-audit/class-spells.csv.
+    switch (member->GetClass())
+    {
+        case CLASS_PRIEST:
+            return knows("resurrection", {2006, 2010, 10880, 10881, 20770});
+        case CLASS_PALADIN:
+            return knows("redemption", {7328, 10322, 10324, 20772, 20773});
+        case CLASS_SHAMAN:
+            return knows("ancestral spirit", {2008, 20609, 20610, 20776, 20777});
+        default:
+            return false;
+    }
+}
+}
+
 bool OocRebirthTrigger::IsTargetValid(Unit* target)
 {
     if (!RebirthTrigger::IsTargetValid(target))
         return false;
-    // Explicit orders always win: a master-assigned revive target bypasses
-    // the living-resurrector gate below (otherwise an explicit order to rez
-    // is silently ignored while any priest is grouped).
+    // A nearby healer should never override an explicit revive order.
     if (!AI_VALUE(std::list<ObjectGuid>, "revive targets").empty())
         return true;
-    // Single decision source: OocRebirthPolicy::ShouldCastOocRebirth (unit
-    // tested in tools/test_ooc_rebirth_policy.cpp). livingResurrector
-    // counts only members that could actually rez: same map and within
-    // spell range of the corpse — a priest on another map or 500 yd away
-    // vetoes nothing (cf. PartyMemberValue::Check, ReleaseSpiritAction).
     OocRebirthState state{};
     state.partyMemberDead = true;
     state.botKnowsRebirth = ai->HasSpell("rebirth");
@@ -155,12 +183,11 @@ bool OocRebirthTrigger::IsTargetValid(Unit* target)
         {
             if (!member || member == bot || !sServerFacade.IsAlive(member))
                 continue;
-            uint8 cls = member->GetClass();
-            if (cls != CLASS_PRIEST && cls != CLASS_PALADIN && cls != CLASS_SHAMAN)
-                continue;
             if (member->GetMapId() != bot->GetMapId())
                 continue;
             if (sServerFacade.GetDistance2d(member, target) > sPlayerbotAIConfig.sightDistance)
+                continue;
+            if (!KnowsNormalResurrection(member, ai->IsRealPlayer(member)))
                 continue;
             state.livingResurrector = true;
             break;

@@ -72,10 +72,17 @@ Rules the manager enforces:
 - **The owner reclaims the character.** If the account's real session starts loading while a bot is in the world, the bot is asked to log out after a short guard window; its `Player` leaves and the human keeps the character.
 - **Master grace.** A bot whose master logs out waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs out. An owned (`.bot add`) bot does not wait: it logs out with its owner.
 - **Shutdown.** The world script saves and logs out every bot while the world is still up.
+- **Module verbosity.** With the bot engine built, the world script applies `TortoiseBots.LogLevel` at startup and on
+  config reload. The level gates `TB_LOG_BASIC`, `TB_LOG_DETAIL` and `TB_LOG_DEBUG` at their call sites.
 
 ## 4. Script hooks
 
 The module registers no core patch. `AddSC_tortoisebots` creates the scripts below.
+
+At world start the engine reads its settings. If hiring is enabled, the world script removes overlapping core hire brokers.
+The script removes their spawn records before quest travel indexes them and queues their deletion from the world database.
+If a config reload first enables hiring while overlapping brokers are present, the log calls for a restart because loaded
+creatures stay in the world when their spawn records are removed.
 
 | Script | Hook | Use |
 | :--- | :--- | :--- |
@@ -97,6 +104,9 @@ The module registers no core patch. `AddSC_tortoisebots` creates the scripts bel
 `WorldScript::OnBeforeMapsUpdate` calls `BotMgr::Update` first; that pass drains the chat arrivals queued since the last tick, confirms pending character creations and then updates the bots. After it the world script runs the pool reset and (slice build) passing buffs, the pool scheduler and character creation, the battleground service, the dashboard, and the slice-build run/feed/trace services.
 
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
+
+The shut-door check runs before the bot's actions. A walk round deferred by that check can retry after ordinary actions
+have run, so an order they send takes priority.
 
 Each visit of a bot in the world pass opens with `BotManager::CheckNewPetSpawn` (before the engine's throttled step, so not only when the AI runs): the first time a bot's current pet guid is seen, the pet's position and line of sight against the owner decide whether it is moved beside the bot once (thresholds in `runtime/policy/pet/PetSpawnPolicy.h`). The check runs before the maps update, so a pet a summon or Call Pet cast created inside the previous map update is moved before its own update can act on the bad spawn.
 
@@ -142,6 +152,8 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 | Runs/plans | `run/TbPlanCommands`, `TbRunCommands`, `TbRunHooks`, `TbPlanUnits`, `TbRunTasks`, `TbRunPlan` | Dungeon plans and the run controller. `TbRunPlan` is the engine-facing read of a bot's run: its plan (`PlanOfMember`, the plan's must-interrupt list), the current step's fight anchor (`FightAnchorOfMember`, the runner chase's leash centre), the live packs around a chased runner (`RunnerPacksOfMember`, the run's own flee read, cached per runner) and the `interrupt` event a rotation kick appends to the run ring. `TbRunHooks` answers the engine's few questions about a running run (`BotCommands::IsInRunningDungeonRun`, `IsRunKillFirst`, the armed area triggers, the plan map, and `RunEscortNpc`: the NPC an escort event protects, whose attackers the tank's taunt value takes off it). |
 | Dashboard/observability | `TbDashboard`, `dash/TbDashLink`, `dash/TbDashRuns`, `host/TbDashboardLauncher` | Dashboard state, UDP feed (including the plan row’s `x`, `y` and `z` for each reported run step), run summaries, and the one dashboard program the server starts and stops itself (its decisions are the core-free `host/TbDashboardAutostartPure.h`, the busy-port check is the core-free `host/TbDashboardProbe.h`, and `host/TbDashboardWorkerThread.h` joins the start worker on every exit path). |
 | Lua API | `TbLuaBots` | Provider for the ForeverLua bot API; compiled only with the engine and `BUILD_FOREVER_LUA`. |
+
+`TbOnyxiaGround` exposes the held pet's previous stance to the module's pet save and dismissal hooks.
 
 `host/TbHostRaidTactics.cpp` is one-shot world-thread code with no engine key and no new registry entry: `raid status` reads each bot's own strategy graph and the boss-tactic map tables, `raid tankface` refuses a tank that is feared, charmed, confused, stunned, possessed or rooted (the step would replace the core's own control movement at equal top priority), then picks a landing point from the live group's centroid, checks the route to it and walks that checked route once (no second pathing at launch or after an interrupt), and `raid douse` casts the table item's on-use spell on the nearest rune the owning instance script does not record as doused, counting only that record's move to done. It reads no database: the douse rows are checked against the object manager's item and game-object stores at startup, and a row the core does not know is logged and dropped; the rune record ids are only read in the instance script that owns them. The pure half (`host/TbRaidTacticsPure.h`) holds the geometry, the path rule, the pick, the rune-record test, the refusal text and the answer caps, and is tested standalone.
 

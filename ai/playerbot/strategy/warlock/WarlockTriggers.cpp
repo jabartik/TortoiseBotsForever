@@ -23,6 +23,7 @@
 #include "playerbot/strategy/values/AttackerWithoutAuraTargetValue.h"
 #include "../../../../runtime/policy/class/WarlockPartyStonesPolicy.h"
 #include "playerbot/ServerFacade.h"
+#include "Map.h"
 
 using namespace ai;
 
@@ -370,13 +371,17 @@ bool DrainSoulTrigger::IsActive()
 	// Raid rotation: trash only, and only below two shards (the row also
 	// moves below Shadowburn), so a boss execute is left to nukes.
 	bool const raidRotation = sPlayerbotAIConfig.warlockRaidRotation;
+	Group const* group = bot->GetGroup();
+	Map const* map = bot->GetMap();
+	bool const inRaid = (group && group->isRaidGroup()) || (map && map->IsRaid());
+	bool const packOnParty = !inRaid && ai->HasSpell("rain of fire") && AI_VALUE(uint8, "attackers count") >= 3;
 	return TortoiseBots::WarlockDrainSoulAllowed(
 		raidRotation,
 		raidRotation && warlock::WarlockBossTarget(ai, AI_VALUE(Unit*, "current target")),
 		bot->GetItemCount(6265),
 		AI_VALUE2(uint8, "health", "current target"),
 		AI_VALUE(uint8, "bag space") > 0,
-		ShardKeep(bot));
+		ShardKeep(bot), packOnParty);
 }
 
 bool CurseOfDoomTrigger::IsActive()

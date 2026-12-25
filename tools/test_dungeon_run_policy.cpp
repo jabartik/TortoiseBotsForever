@@ -128122,6 +128122,32 @@ static void TestRestWalkWalksToTheMeasuredScholomancePoint()
     CHECK(r.state == State::Running && CountEvents(r, "rest-walk-skipped") == 0);
 }
 
+static void TestRestWalkExactFlagWithKeyOff()
+{
+    RestWalkKeyGuard guard(false);
+    Facts f = RestWalkFacts(0.0f);
+
+    DungeonPlan plainPlan = RestWalkPlan(20.0f, 0.0f, 0.0f);
+    Run plain = Start(&plainPlan);
+    CHECK(Tick(plain, f) == "rest");
+    CHECK(plain.phase == Phase::Rest && plain.stepRested && !plain.restWalkOn);
+    CHECK(plain.restWalkWanted == static_cast<std::size_t>(-1));
+
+    DungeonPlan exactPlan = RestWalkPlan(20.0f, 0.0f, 0.0f, ai::kPlanFlagExact);
+    Run exact = Start(&exactPlan);
+    CHECK(Tick(exact, f).empty() && exact.restWalkOn && exact.restWalkWanted == 0);
+    CHECK(!exact.stepRested);
+    f.restWalkRead = true;
+    f.restWalkFor = 0;
+    f.restWalkPathOk = true;
+    CHECK(Tick(exact, f) == MoveOrder(20.0f, 0.0f, 0.0f, false));
+    CHECK(exact.phase == Phase::Walk && !exact.stepRested);
+    f.leadX = 18.0f;
+    CHECK(Tick(exact, f) == "rest");
+    CHECK(exact.phase == Phase::Rest && exact.stepRested && !exact.restWalkOn);
+    CHECK(CountEvents(exact, "rest-walk-skipped") == 0);
+}
+
 static void TestRestWalkWorksInARaid()
 {
     RestWalkKeyGuard guard(true);
@@ -131352,6 +131378,7 @@ int main()
     TestRunMoveEventsCountEverySkip();
     TestRunMoveEventsRescueAndWipeReturnAreNoSkips();
     TestRestWalkWalksToTheMeasuredScholomancePoint();
+    TestRestWalkExactFlagWithKeyOff();
     TestRestWalkWorksInARaid();
     TestRestWalkNoPathRestsWhereItStandsWithOneEvent();
     TestRestWalkNotArrivedPausesNever();

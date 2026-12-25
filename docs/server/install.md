@@ -63,7 +63,8 @@ cmake --install build
 
 ## Configuration files
 
-The install writes the module's templates and never overwrites a live file:
+ForeverCore installs the module's settings templates through its own configuration rules. Templates keep
+their `.dist` suffix.
 
 | File | Installed from | Read by |
 | :--- | :--- | :--- |
@@ -76,15 +77,30 @@ The install writes the module's templates and never overwrites a live file:
 
 ### Dashboard program and map art
 
-With `TORTOISEBOTS_DASHBOARD_DOWNLOAD` on (the default), the configure fetches the platform's dashboard program from this module's latest release into `build/tortoise-observability/`, compares it with the release's `tortoise-observability-sha256.txt`, and the install writes it next to `worldserver`. A `worldserver` started from the build folder finds the downloaded program as well. Without a network the configure warns once and continues: the install then leaves the dashboard out and the server runs without it.
+With `TORTOISEBOTS_DASHBOARD_DOWNLOAD` on (the default), CMake fetches the dashboard program from this module's
+latest release into `build/tortoise-observability/` and verifies it with `tortoise-observability-sha256.txt`.
+On Windows, choose the install prefix at configure time with `-DCMAKE_INSTALL_PREFIX=<folder>`.
+The server, dashboard and art stay in that folder even if you pass `cmake --install --prefix`.
+On Linux, the dashboard and art install beside `worldserver` in the prefix's `bin/` folder and follow
+`cmake --install --prefix`. With a multi-configuration build, use `--config` to pick the server build to
+install. The same dashboard program serves each configuration. A server started from the build folder can
+find the downloaded program there too.
 
-Zone map pictures and item icons come from the ForeverCore art set generated into `<parent of the core>/data/forever-art` (see [Map artwork](dashboard.md#map-artwork); `-DTORTOISEBOTS_DASHBOARD_ART_DIR=<folder>` names another folder). The install writes it as `forever-art` beside the program, where the dashboard looks first, so the Map tab and the item icons need no folder setting. `TortoiseBots.Dashboard.ArtDir` still points the auto-started dashboard at a different folder.
+If the download fails, CMake reports the URL and continues without installing the program. A new tag may
+still be waiting for its release files. If CMake could not fetch them, run configure again once the upload
+finishes. If the build already cached a program from an older release, use a fresh build folder to fetch again.
+
+Zone map pictures and item icons come from the art generated into `<parent of the core>/data/forever-art`.
+Set `-DTORTOISEBOTS_DASHBOARD_ART_DIR=<folder>` to use a different source folder.
+The install writes the art as `forever-art` beside the program, where the server and the Windows start script
+look for it. Set `TortoiseBots.Dashboard.ArtDir` to override the folder for automatic start.
+See [Map artwork](dashboard.md#map-artwork).
 
 To install the program yourself instead, configure with `-DTORTOISEBOTS_DASHBOARD_DOWNLOAD=OFF` and follow the manual build in [Observability dashboard](dashboard.md#manual-build-fallback). A mirror or pinned release goes through `-DTORTOISEBOTS_DASHBOARD_RELEASE_URL=<base URL>`; that folder must hold the platform's program and `tortoise-observability-sha256.txt`.
 
 ## Database
 
-The module ships SQL in three folders, all idempotent and all delivered by the core's updater or by hand:
+The module ships idempotent SQL in three source folders. Deliver it through the core's updater or apply it by hand.
 
 | Folder | Contents |
 | :--- | :--- |
@@ -264,6 +280,8 @@ The database commands read the user, password and host from your MySQL option fi
    )
    ```
    If you apply SQL by hand instead, do not run this block: run every new file in file-name order (see [Applying a file by hand](#applying-a-file-by-hand)).
+
+   If you changed dungeon plan rows yourself, read [Dungeon routes you changed](#dungeon-routes-you-changed).
 8. **Add new settings.** The install never overwrites `aiplayerbot.conf` or `tortoisebots.conf`. Compare them with the new `.dist` templates and copy the keys you want. A key you do not have uses its built-in default, which can switch on a new behaviour; a line you have keeps its value. See [How configuration works](configuration.md#install-and-update).
 
    At start the module logs one line naming every dungeon setting your files set to a value other than the tested default: `TortoiseBots: N dungeon settings in your file differ from the tested defaults: key, your value, tested value`. It never changes your files.
@@ -306,6 +324,28 @@ The database commands read the user, password and host from your MySQL option fi
     | `World initialized in ...` | The server is up. |
 
 11. **Check that it worked.** Go through [Checking the build](#checking-the-build), and run the command of step 9 again: it must now say that the updater would run no module SQL file. Then log in and check one character and one bot.
+
+### Dungeon routes you changed
+
+This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `ai_boss_tactic`).
+
+- **Newer route files keep your edit, and you get no more route fixes for that dungeon.** Such a file compares what is in the rows. When they differ from what it expects it changes nothing, and the later files for that dungeon skip too. The server says so at every start, one line per file: `dungeon <map>: rows differ from the shipped ones (your edit, or another core than the pinned one), so the update <file> was not applied`. The same list: `SELECT * FROM ai_route_skip WHERE skipped = 1;` in the world database.
+- **Older route files do not all look.** They can replace your rows, also when your edit left the number of rows the same (the Lower Blackrock Spire, Scholomance and Shadowfang Keep route files of 25 December 2026 can). No later update brings the edit back: take it from the backup of step 2 and enter it again.
+
+**Going back to the shipped rows.** This removes your edits in **every** dungeon, so copy the rows you want to keep first. With the server stopped and the names of [Updating](#updating) set, empty the plan tables and run the SQL files that fill them again, in name order:
+
+```bash
+( set -eu
+  cd "${SRC:?}/sql/tortoisebots/world"
+  for table in ai_dungeon_plan ai_dungeon_leg ai_dungeon_leg_need ai_dungeon_step ai_dungeon_step_unit ai_dungeon_boss ai_boss_stand ai_boss_tactic ai_route_skip; do
+    mysql "${WORLD_DB:?}" -e "DELETE FROM $table"
+  done
+  for file in $(grep -lE 'ai_(dungeon_|boss_stand|boss_tactic)' *.sql | LC_ALL=C sort); do
+    mysql "${WORLD_DB:?}" < "$file"
+  done
+  echo "The shipped routes are back"
+)
+```
 
 ### Going back
 

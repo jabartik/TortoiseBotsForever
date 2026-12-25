@@ -1675,12 +1675,13 @@ type BotPath struct {
 	To       *[3]float64  `json:"to,omitempty"` // where the newest request wanted to go, when that is known
 }
 
-// View3DPath is that record on a unit of the frame; StallS is the seconds without progress as of this answer.
+// View3DPath is that record on a unit of the frame, with the age of the last report in seconds.
 type View3DPath struct {
 	Points   [][3]float64 `json:"p"`
 	Reach    string       `json:"st,omitempty"`
 	Requests uint32       `json:"n"`
 	StallS   uint32       `json:"stall_s,omitempty"`
+	AgeS     uint32       `json:"age_s,omitempty"`
 	To       *[3]float64  `json:"to,omitempty"`
 }
 

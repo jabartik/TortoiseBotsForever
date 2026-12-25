@@ -117,6 +117,27 @@ func TestReplayRoutes(t *testing.T) {
 	}
 }
 
+func TestReplayKeepReportsNoRoom(t *testing.T) {
+	st := combat.NewStore(nil)
+	f := meterFight("a")
+	if !st.Add(1, f) {
+		t.Fatal("Add refused")
+	}
+	rs, err := replays.Open(t.TempDir(), replays.Limits{MaxFiles: 1}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rs.Save(replays.Record{Key: "kept", Kept: true}); err != nil {
+		t.Fatal(err)
+	}
+	mux := replayMux(rs, st, &fakeReplayTrack{})
+	key := combat.Key(f.Commander, 1, f.ID)
+	code, got := call(mux, "POST", "/api/v1/combat/replays?key="+url.QueryEscape(key))
+	if code != http.StatusInsufficientStorage || string(got["error"]) != `"kept fights leave no room to save this fight"` {
+		t.Fatalf("keep: %d %s", code, got)
+	}
+}
+
 type countingSink struct{ n int }
 
 func (c *countingSink) Enqueue(history.Item) bool { c.n++; return true }

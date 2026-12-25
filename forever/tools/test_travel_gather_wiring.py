@@ -429,7 +429,7 @@ class TravelGatherWiring(unittest.TestCase):
         start = scripts[scripts.index("void OnWorldInitialized() override"):]
         start = start[:start.index("TortoiseBots::hire::AdvertiseAddonCaps();")]
         self.assertIn("tbhost::travel::FillGatherSpawnAreasAtBoot();", start)
-        self.assertLess(start.index("LoadEngineConfig();"), start.index("FillGatherSpawnAreasAtBoot();"))
+        self.assertLess(start.index("LoadEngineConfig("), start.index("FillGatherSpawnAreasAtBoot();"))
         self.assertEqual(scripts.count("FillGatherSpawnAreasAtBoot()"), 1)   # never on a reload
         # Medium 2: the empty-spot memory judges the selected spawn, through its kept area.
         expire = MGR[MGR.index('"The target is expiring because its gather node is gone."'):]

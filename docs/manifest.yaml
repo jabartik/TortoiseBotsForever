@@ -192,7 +192,7 @@ nodes:
   - id: play-dungeons-dire-maul-west
     path: play/dungeons/dire-maul-west.md
     category: play
-    summary: 'How a party of bots plays Dire Maul West at level 60: how to start, how long it takes, the bosses in order, the hard spots and the known limits.'
+    summary: 'How a party of bots plays Dire Maul West at level 60: how to start, how long it takes, the bosses in order, the hard spots, the level-60 full run and the known limits.'
   - id: play-dungeons-dire-maul-north
     path: play/dungeons/dire-maul-north.md
     category: play
@@ -216,7 +216,7 @@ nodes:
   - id: play-dungeons-stratholme-live
     path: play/dungeons/stratholme-live.md
     category: play
-    summary: 'How a party of bots plays the living side of Stratholme at level 60: how to start, how long it takes, the bosses in order, the hard spots and the known limits.'
+    summary: The living-side route through Stratholme, with its doors, four boss steps and one full run at level 60.
   - id: play-dungeons-ragefire-chasm
     path: play/dungeons/ragefire-chasm.md
     category: play

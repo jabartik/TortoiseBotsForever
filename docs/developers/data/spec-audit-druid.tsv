@@ -231,16 +231,18 @@ balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strat
 balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:735
 balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:755
 balance	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
-balance	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
-balance	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
-balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
-balance	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:64
-balance	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:88
-balance	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:113
-balance	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:142
-balance	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:177
-balance	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:185
-balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:245
+balance	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:51
+balance	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:51
+balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:51
+balance	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:67
+balance	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:91
+balance	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:116
+balance	condition	HasSpell(rank)	unread	the regex cannot read rank	ai/playerbot/strategy/druid/DruidTriggers.cpp:138
+balance	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/druid/DruidTriggers.cpp:143
+balance	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:170
+balance	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:204
+balance	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:212
+balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:272
 balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:33
 balance	condition	HasAura("moonkin form", bot)	live	talent node is in the build	ai/playerbot/strategy/druid/DruidTriggers.h:294
 balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:301
@@ -262,16 +264,18 @@ bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy
 bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:735
 bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:755
 bear	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
-bear	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
-bear	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
-bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
-bear	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:64
-bear	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:88
-bear	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:113
-bear	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:142
-bear	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:177
-bear	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:185
-bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:245
+bear	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:51
+bear	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:51
+bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:51
+bear	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:67
+bear	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:91
+bear	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:116
+bear	condition	HasSpell(rank)	unread	the regex cannot read rank	ai/playerbot/strategy/druid/DruidTriggers.cpp:138
+bear	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/druid/DruidTriggers.cpp:143
+bear	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:170
+bear	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:204
+bear	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:212
+bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:272
 bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:33
 bear	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:294
 bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:301
@@ -293,16 +297,18 @@ feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strateg
 feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:735
 feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:755
 feral	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
-feral	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
-feral	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
-feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
-feral	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:64
-feral	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:88
-feral	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:113
-feral	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:142
-feral	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:177
-feral	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:185
-feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:245
+feral	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:51
+feral	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:51
+feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:51
+feral	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:67
+feral	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:91
+feral	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:116
+feral	condition	HasSpell(rank)	unread	the regex cannot read rank	ai/playerbot/strategy/druid/DruidTriggers.cpp:138
+feral	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/druid/DruidTriggers.cpp:143
+feral	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:170
+feral	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:204
+feral	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:212
+feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:272
 feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:33
 feral	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:294
 feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:301
@@ -324,16 +330,18 @@ restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/s
 restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:735
 restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:755
 restoration	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
-restoration	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
-restoration	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
-restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
-restoration	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:64
-restoration	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:88
-restoration	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:113
-restoration	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:142
-restoration	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:177
-restoration	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:185
-restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:245
+restoration	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:51
+restoration	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:51
+restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:51
+restoration	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:67
+restoration	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:91
+restoration	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:116
+restoration	condition	HasSpell(rank)	unread	the regex cannot read rank	ai/playerbot/strategy/druid/DruidTriggers.cpp:138
+restoration	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/druid/DruidTriggers.cpp:143
+restoration	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:170
+restoration	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:204
+restoration	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:212
+restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:272
 restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:33
 restoration	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:294
 restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:301

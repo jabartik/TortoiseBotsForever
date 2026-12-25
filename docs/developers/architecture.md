@@ -56,6 +56,10 @@ The build also refuses to configure with the core's own PlayerbotV2 module enabl
 
 `CMakeLists.txt` declares `BUILD_TORTOISEBOTS` (default off) and returns immediately when it is off. The module target is a static library built from `forever/src`; the slice build adds the engine files from `forever/SLICE-W4.txt`, the replaced factory/context sources, and the trace, decision-capture and combat-monitor runtime units.
 
+The world-start cleanup reads the module's hiring setting before the engine builds its quest travel table.
+If a config reload first enables hiring while overlapping brokers are present, the log calls for a restart.
+The database updater runs legacy migrations independently of these settings.
+
 ## 2. No bot AI in the core
 
 The core knows a session can have no socket and that a player can be driven by a module; it does not know what a bot decides. There is no `WorldSession::GetBot()`, no `Player::m_bot`, no `sPlayerBotMgr` and no `PlayerBotEntry` anywhere in the core source.
@@ -74,6 +78,8 @@ The `isBot` flag is read by generic mechanics that must treat a socketless actor
 `BotMgr::Login` refuses a second session on the same game account (owned bots of one Battle.net account may share a game account under the stated conditions). A bot is also logged out when the account's real session begins loading, so an owner reclaiming the character keeps it.
 
 ## 4. One world thread
+
+The engine checks for a deferred walk round a shut door after the bot's ordinary actions on the world thread.
 
 The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` and then the pool, battleground, dashboard and (in the slice build) run/feed/trace services. Bots with a master and owned bots are visited first and whole; the rest form a turn queue that the per-tick budget may cut. Bot sessions that are still loading, teleporting or logging out are never cut.
 
@@ -95,6 +101,9 @@ Player-facing entry points:
 
 ## Lifecycle and shutdown
 
+In builds with the bot engine, the world script loads the module's log level at startup and on config reload.
+Log call sites read the cached level, so logging during a bot tick needs no config lookup.
+
 `OnUnitDeath` runs before the core changes the dying unit's death state. It cancels a pending pet load on the bot's update thread, using only the dying bot and its attached pet. The pending database callback owns the pet object and disposes of it after cancellation.
 
 `BotMgr` owns every bot record and session. Logout paths drop the engine brain before the `Player` is deleted, because the legacy engine holds a `Player` pointer. At server shutdown the module saves and logs out every bot while the world is still up. A bot whose master logs out waits for the configured grace period, then logs out; an owned bot leaves with its owner instead of waiting. The dead-to-alive transition in `BotMgr::TrackLife` is also where the post-revive rescue runs (`relocate::PostRevive`, rules in `ai/playerbot/policy/death/RelocationPolicy.h`): it moves a masterless bot that keeps dying where it cannot survive, and sends a stranded sub-10 bot home.
@@ -106,6 +115,9 @@ Pure decision rules live in `*Policy.h` headers grouped by domain: `ai/playerbot
 ## Onyxia observer
 
 The opt-in Onyxia observer is a module host service (`forever/src/host/TbOnyxia`), not a core boss-script change. It exists only in the slice build and only while a GM starts it with `.tb onyxia`; observations and watches are cleared independently for each bot and instance. Its core-free phase policy is covered by `tools/test_forever_onyxia.cpp`.
+
+The ground hold supplies the saved pet stance to the module's save and dismissal hooks. The next ground tick resumes the
+hold on a pet still present after a save. A player's stance order takes priority over both the hold and its saved stance.
 
 ## Raid groups
 

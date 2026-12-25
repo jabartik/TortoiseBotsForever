@@ -204,9 +204,20 @@ class Glue(unittest.TestCase):
         track = world[world.index("LeadTrack() const"):world.index("bool Walkable(")]
         self.assertIn("BotCommands::RunLeadTrail(bot)", track)
         self.assertIn("lead == bot ||", track)
-        walk = function_body(reach, r"void FollowDoorWalkRound\(PlayerbotAI\* ai, Player\* bot, FollowDoorWait::Memory& door\)\s*\{")
-        self.assertIn("init.MovebyPath(points);", walk)
-        for body in (track, walk, world[world.index("bool Walkable("):world.index("bool WalkingBack() const")]):
+        walk = function_body(reach,
+                             r"void FollowDoorWalkRound\(PlayerbotAI\* ai, Player\* bot, FollowDoorWait::Memory& door\)")
+        spline = function_body(reach, r"void FollowDoorLaunchRound\(Player\* bot, FollowDoorWait::Memory& door\)")
+        self.assertIn("init.MovebyPath(points);", spline)
+        self.assertIn("init.Launch();", spline)
+        # No path through it stops a motion and launches in one call: the stop's idle init would end the walk.
+        launch = walk.index("FollowDoorLaunchRound(bot, door);")
+        stops = [m.end() for m in re.finditer(r"FollowDoorStop(?:IfFollowContext)?\(ai, bot\);", walk[:launch])]
+        self.assertTrue(stops)
+        for at in stops:
+            self.assertIn("return;", walk[at:launch])
+        self.assertIn("GameTime::GetGameTimeMS()", walk)
+        self.assertRegex(walk, r"if \(door\.roundStopMs == updateMs\)\s*\{[^}]*return;")
+        for body in (track, walk, spline, world[world.index("bool Walkable("):world.index("bool WalkingBack() const")]):
             self.assertNotIn("GetPathTo", body)
             self.assertNotIn("MOVE_PATHFINDING", body)
         box = world[world.index("float BoxYd("):world.index("std::size_t SafePoints(")]
@@ -220,7 +231,27 @@ class Glue(unittest.TestCase):
         run = read(RUN)
         self.assertIn("NoteLeadTrail(*rec);", run)
         self.assertIn("DungeonRun::GateTrailNote(rec.run,", run)
-        self.assertIn("m.doorWaitRound = ai::FollowShutDoorTrackRound(bot, spot);", read(FACTS))
+        self.assertIn("ai::FollowShutDoorLeadBack(bot, spot, DungeonRun::kGateWaitBackYd,", read(FACTS))
+
+    def test_a_cancelled_round_retries_once_after_ordinary_orders(self):
+        brain = read("forever/src/host/TbEngineBrain.cpp")
+        tick = function_body(brain, r"void Tick\(Brain\* brain, uint32 diff\)\s*\{")
+        self.assertIn("ai::FollowShutDoorRetryRound(", tick)
+        self.assertLess(tick.index("brain->ai->UpdateAI(diff, false);"), tick.index("ai::FollowShutDoorRetryRound("))
+        retry = function_body(read(REACH), r"void ai::FollowShutDoorRetryRound\(PlayerbotAI\* ai, Player\* bot\)")
+        for needle in ("IDLE_MOTION_TYPE", "bot->IsStopped()", "movespline->Finalized()", "movespline->GetId()",
+                       "FollowDoorInFight(bot)", "GetTransitionGeneration()", "GetMapId()", "GetInstanceId()",
+                       "ai->CanMove()", "IsNonMeleeSpellCast(", "FollowDoorWait::DecideRoundRetry(",
+                       "UNIT_STATE_ROOT", "UNIT_STATE_STUNNED", "UNIT_STATE_FLEEING", "UNIT_STATE_CONFUSED"):
+            self.assertIn(needle, retry)
+        self.assertNotIn("FollowDoorStop", retry)
+        self.assertNotIn("FollowDoorWalkRound(", retry)
+        self.assertIn("facts.newerMotion = splineId != door.roundStopSplineId;", retry)
+        self.assertIn("facts.sameTeleport = ai->GetTransitionGeneration() == door.roundTeleportGeneration;", retry)
+        self.assertLess(retry.index("door.roundLaunch = false;"), retry.index("FollowDoorLaunchRound("))
+        self.assertLess(retry.index("FollowDoorWait::RoundStartSafe("), retry.index("door.round.front() = facts.self;"))
+        self.assertLess(retry.index("door.round.front() = facts.self;"), retry.index("FollowDoorLaunchRound("))
+        self.assertIn("FollowDoorWait::ForgetRound(door);", retry)
 
     def test_run_facts_and_event(self):
         facts = read(FACTS)

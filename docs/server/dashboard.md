@@ -92,36 +92,56 @@ If the program is somewhere else, set `TortoiseBots.Dashboard.Bin` (an absolute 
 
 #### Manual build (fallback)
 
-Turn the download off with `-DTORTOISEBOTS_DASHBOARD_DOWNLOAD=OFF` at configure time, or use this path when the configure had no network. Build the program and put it next to `worldserver`:
+Use these steps if the release download was unavailable or you configured with
+`-DTORTOISEBOTS_DASHBOARD_DOWNLOAD=OFF`. On Linux, build the program and put it next to `worldserver`:
 
 ```bash
 cd tools/observability
-go build -o tortoise-observability ./cmd/server                     # Windows: -o tortoise-observability.exe
+go build -o tortoise-observability ./cmd/server
 cp tortoise-observability /path/to/the/folder/holding/worldserver/
 ```
 
-The configure warns once when the download fails and finishes the rest of the build; the server then runs without a dashboard until the program is in place. Generate the art set into `<parent of the core>/data/forever-art` as described under [Map artwork](#map-artwork), then rebuild and install, or copy it into `forever-art/` beside the program yourself.
+On Windows, run `go build -o tortoise-observability.exe ./cmd/server` from `tools/observability`, then copy the
+program next to `worldserver.exe`. Generate the art set into `<parent of the core>/data/forever-art` as described
+under [Map artwork](#map-artwork). Run the install again or copy the art into `forever-art/` beside the program.
 
 ### The Forever start script (by hand)
 
-`tools/observability/run-dashboard-forever.sh` starts the binary with ForeverCore's defaults and accepts extra flags:
+On Linux, `tools/observability/run-dashboard-forever.sh` starts a manually built binary and accepts extra flags.
 
 ```bash
 ./tools/observability/run-dashboard-forever.sh
 ```
 
-It expects `tools/observability/tortoise-observability`. Its environment variables and defaults:
+The Linux script expects `tools/observability/tortoise-observability`.
+
+On Windows, run the PowerShell script from the module checkout. Set `TBDASH_INSTALL_DIR` to the folder containing
+`worldserver.exe`. Choose this folder at CMake configure time with `-DCMAKE_INSTALL_PREFIX=<folder>`.
+
+```powershell
+$env:TBDASH_INSTALL_DIR = 'C:\Game Server'
+.\tools\observability\run-dashboard-forever.ps1 -http-port 8100
+```
+
+The script runs from that folder and looks for the installed `tortoise-observability-windows-amd64.exe` first,
+then the manually built `tortoise-observability.exe`. If you copy the script beside the program, you can leave
+`TBDASH_INSTALL_DIR` unset. Set `TBDASH_DATA_DIR` to the server's `LogsDir` if the data files are elsewhere.
+Set `TBDASH_ART_DIR` if the art is outside the installed `forever-art` folder. Extra dashboard flags override
+the script defaults.
+
+Both scripts read these environment variables.
 
 | Variable | Default |
 | :--- | :--- |
-| `DB_HOST`, `DB_PORT` | `127.0.0.1`, `3310` |
+| `DB_HOST`, `DB_PORT` | `127.0.0.1`, `3310` on Linux or `3306` on Windows |
 | `DB_USER`, `DB_PASSWORD` | `trinity`, `trinity` |
 | `DB_LOGIN`, `DB_CHAR`, `DB_WORLD` | `auth`, `characters`, `world` |
 | `HTTP_HOST`, `HTTP_PORT` | `127.0.0.1`, `8095` |
 | `UDP_HOST`, `UDP_PORT` | `127.0.0.1`, `9195` |
 | `MIN_GM_LEVEL` | `2` |
 
-Set the variables for your server, then open `http://localhost:8095` and sign in. If port 8095 is taken, the daemon says so; pass `-http-port` (or set `HTTP_PORT`) to move it.
+Set the variables for your server and open the address the dashboard prints. It starts at `http://localhost:8095`
+by default and tries the next nine ports if needed. Pass `-http-port` or set `HTTP_PORT` to choose a starting port.
 
 ### Manual start
 
@@ -253,8 +273,22 @@ The header's **3D fight view** button opens `/static/view3d/index.html` (same GM
 - **marks** on the map and in a list for each death, wipe, run pause or stop and stall (no step change and no movement for a minute out of combat), with the time of your computer; a click on a mark shows the reason when one was reported. Marks that lie on each other on the map open one by one, newest first, and the next click reaches the unit under them (one more starts over); a unit with a death mark on it shows no skull badge of its own. Marks cover only what the page saw since it opened and are not saved. A hidden tab reads the feed rarely: a row says from when to when it was not watching, and only deaths are compared across it: such a death or wipe reads `noticed at`, since the time is when the page saw it;
 - while a unit is clicked or under the pointer, a gold line to its target and a blue one to whom its spell is aimed at when that is somebody else; `STUN`, `ROOT`, `FEAR` or `CC` at the feet of a controlled unit; and a mark when a creature leaves a living tank for another party member (only for a member the feed names as tank);
 - a mark for a mob that **joins late**: one that starts on the party more than five seconds after the first mob of the pull, with whom it went for. A boss's summoned adds are marked too;
-- with `TortoiseBots.Dashboard.PathCapture = 1`, **where bots walk** (only in a dungeon run or a fight): the path the clicked bot is walking, and that of any bot whose path stops short (`partial`), found no path or has not moved on for 3 seconds while a path walks it or new move requests keep coming (`stalled`, with the seconds; a cast, a stop on purpose, or standing still with no new move requests is no stall, but a bot that casts in between and stays on one spot for 30 seconds while it keeps asking for a place more than 5 yards away is marked all the same). When the walk is over and nothing asks for another, after a teleport, or when the key or the feeds are switched off, the path goes away: the line, its farthest point and those words; the clicked bot's panel also says how many move requests were counted. It is read from the path the bot is already on, sampled with the 2 s report, so a request made and replaced between two reports is only counted, and where the bot **was asked to go** is drawn too, a dashed line and a ring, when the move that asked launched the walk the bot is on, or was refused (the word `refused` is shown when no path is drawn under it); for a walk started another way (a chase, a water hand-off) it is not known and not drawn;
-- while the run stands on a pull or boss step, the **expected pack**: a ring under each creature spawn the plan lists for that step (green once it has fought the party, amber in view but not fighting, grey at its spawn place when it is not in view), and in the Run box how many are expected, joined and missing, the missing ones by name and the mobs that joined late since the step began. A creature is matched by its spawn id only, never by its name; a summoned creature has none. It needs the dashboard's world database (the plan tables); without it, or for a step the plan lists no spawn for, nothing is shown;
+- with `TortoiseBots.Dashboard.PathCapture = 1`, **where bots walk** (only in a dungeon run or a fight): the path of the
+  clicked bot and of any bot whose path stops short (`partial`), found no path or has made no progress for 3 seconds
+  while following a path or making new move requests. A cast, a stop on purpose, or standing still with no new move
+  requests is no stall. A bot that casts in between is still marked if it stands in one spot for 30 seconds while
+  asking to move more than 5 yards away. The path goes away when a report takes it back, such as after a teleport or
+  when the walk ends and nothing asks for another. When updates stop for 5 seconds, the facts of the bot also say `no news for N seconds` and
+  the stall time stays at its last reported value. The path expires after 10 minutes. The clicked bot's panel also
+  says how many move requests were counted. The path is sampled with the 2 s report, so a request made and replaced
+  between reports is only counted. A dashed line and a ring show where the bot was asked to go if that request
+  launched the current walk or was refused. The label says `refused` when no path is drawn under a refused move.
+  Walks started another way, such as a chase or a water hand-off, have no requested destination to show.
+- while the run stands on a pull or boss step, the **expected pack**: green rings for creatures seen fighting the
+  party, amber for creatures in view that have yet to join, and grey at the spawn places of missing creatures.
+  Creatures seen dead have no ring. The Run box counts expected, joined, missing and dead creatures, names the
+  missing ones, and lists creatures that joined late since the step began. Creatures are matched by spawn ID.
+  Summoned creatures have no spawn ID. This needs the dashboard's world database and a step whose plan lists spawns.
 - on a phone held sideways the Run box comes first in the left column (showing one next step), the panel of a clicked unit takes the place of the meter and camera boxes until it is closed, and buttons and rows are tall enough to tap;
 - a short note under the Run box when the picture is partly a guess: no ground loaded for the map, creatures whose height is estimated, or missing model files;
 - the real shape of the place when the agent dashboard reads the server's vmaps (`GET /api/view3d/vmap`, forwarded like the ground): walls, floors, columns and stairs of the dungeon as an untextured model, cut above the party's floor; without them the navmesh is drawn;
@@ -348,7 +382,19 @@ Selected REST endpoints (login required, same GM rank):
 - `GET /api/v1/auctions`
 - `WS /api/v1/stream`
 
-**Saved replays.** The fight debugger (Commanders tab) saves every finished fight whose positions the dashboard still holds, so its replay also plays after a restart. While a replay runs or is scrubbed, a table lists what each bot was doing at that moment (action and verdict, target, why it holds back), and the Events panel lists each change as a `Decision` row. **Keep this fight** marks a fight so it is dropped for space only after the unmarked ones; **Saved replays** opens or deletes a saved fight. The files are in the folder `replays` beside the dashboard's activity state file (`-replay-dir` / `TBDASH_REPLAY_DIR`; empty turns saving off), at most 50 files, 200 MB and 14 days (`-replay-max-files`, `-replay-max-mb`, `-replay-max-days`), oldest dropped first. A fight still running shows no decisions.
+**Saved replays.** The fight debugger (Commanders tab) saves finished fights whose positions the dashboard still
+holds, so their replays also play after a restart. While a replay runs or is scrubbed, a table lists each bot's
+action, verdict, target and reason for holding back. The Events panel lists each change as a `Decision` row.
+A fight still running shows no decisions.
+
+**Keep this fight** protects a replay from being dropped for space. If kept fights leave no room, the save is
+refused and the dashboard says why. When space is needed, unkept fights without a boss go first, followed by
+unkept boss fights, oldest first within each group. All replays, including kept ones, expire after 14 days by
+default. The dashboard checks age on startup and when saving. **Saved replays** opens or deletes a replay.
+
+The files are in the folder `replays` beside the dashboard's activity state file (`-replay-dir` / `TBDASH_REPLAY_DIR`;
+empty turns saving off). The default limits are 50 files and 200 MB (`-replay-max-files`, `-replay-max-mb`).
+The age limit is set with `-replay-max-days`.
 
 For the fight debugger, map layers, agent maps and per-endpoint fields, see [`tools/observability/README.md`](../../tools/observability/README.md).
 

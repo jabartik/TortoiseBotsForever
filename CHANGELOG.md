@@ -247,6 +247,15 @@ All notable changes to TortoiseBotsForever are documented here.
 - Docs: the Blackrock Depths guide notes that the Emperor fight also kills Princess Moira (#1265)
 ### Dungeons
 
+- A route can mark a rest point for the party to walk to, even with rest walks turned off globally.
+- Removed the unused setting that promised to keep the run's fallback skull off boss-tactic targets.
+- Removed the unused setting that promised to reserve assigned enemies for their raid tanks.
+- Removed the unused setting for how far enemies call for help in the run's pull estimate.
+- The respawn-nest setting now says it has no effect in this version.
+- Dungeon-run ammo refills report no room only when a needed stack has no available slot.
+- When the core refuses an ammo stack for an empty slot, the dungeon-run refill logs the inventory error.
+- Dungeon runs around shut doors can retry a walk stopped at its start. The lead bot comes back for a waiting member
+  only when its own trail crossed that door.
 - When a run waits for a member who is out of the world, the note says the party leader can remove them.
 - Bots that waited out a shut door can still pass while within 10 yards of the door itself, even around large doors.
 - `TortoiseBots.Run.ChaseSlotFloor` (off): in a run, a chase whose spot beside the target lies on a floor far below is not started; the bot walks at the target's height and no longer sinks through a street
@@ -265,10 +274,13 @@ All notable changes to TortoiseBotsForever are documented here.
 - A pool bot in a party whose real player logged out now waits `TortoiseBots.Slice.MasterGraceSeconds` (300 s) before it leaves, in a dungeon or raid too; before, 90 s (#1319)
 - A healer that cannot reach your dead member stays with you instead of walking to and fro; it looks again when something has moved, else after 20 s.
 - Blackfathom Deeps: proven route (394 steps, no deaths, 25 December): walks round the pools and keeps clear of the shut portal (#1265)
+- Stratholme (living side) passed a 260-step run on 25 December, opening its gates and clearing Willey's riflemen (#1265).
 - With `TortoiseBots.Run.MemberFloorRescue` (off) a bot on a lift, in a jump or in a fall is no longer brought up; one under the floor still is after 3 s (#1319)
 - A refused `.bot follow` now gives its reason (`the way would wake enemies`) instead of `can't follow: follow`.
 - A dead bot in a dungeon you lead now waits only for the `stay` or `wait` of somebody who may order it, not of any party member.
-- The pet a bot holds back on Onyxia's ground phase gets its old stance back also after it was gone (dead, dismissed, stabled, unsummoned); your own passive order is kept.
+- Pets held back in the raid's ground phase keep their chosen stance when saved, dismissed or called back.
+- Hunters put free starter arrows, bullets and refills in their quiver or ammo pouch first when there is room.
+- Ghosts that offer `.bot revive all here` now say how many seconds remain on an active summon cooldown.
 - A player's own character that runs low says `I am low on arrows` (bow or crossbow) or `I am low on bullets` (gun), in a dungeon run too; with a thrown weapon it says nothing.
 - Raising with you: a bot with no way to the body says so instead of naming enemies, and one stopped after leaving the entrance no longer says it is at the entrance.
 - A `follow` order refused in a fight because the walk would wake enemies is now answered in words (`TortoiseBots.Run.HoldClearOfIdle`).
@@ -302,14 +314,15 @@ All notable changes to TortoiseBotsForever are documented here.
 - That enemy no longer holds the present step either when it stands in the step's own read: no wait, no pull, no `pack not cleared`.
 - A ledge row holds its pause back at most 180 s while a living member is over 100 yd from the stand. `TortoiseBots.Run.ReturnDropsFarCombat` (off) lets a wipe return end a far fight that holds it.
 - After a wipe, bot-led parties no longer walk through a gate a script keeps shut: they return past it, or the run pauses naming the gate (`TortoiseBots.Run.ReturnMindsGates`, off by default).
-- With `TortoiseBots.Run.BlinkMindsLanding = 1` (off) a run's mage does not Blink over a ledge line, into a sleeping pack, past a shut door or off a drop; it turns or stays.
+- `TortoiseBots.Run.BlinkMindsLanding` (now on, bot-led runs only): a run's mage does not Blink over a ledge line, into a sleeping pack, past a shut door or off a drop; it turns or stays.
+- Dungeon plans: Dire Maul West now has the two rows of its full run of 25 December: the patrolling Eldreth Spectre is pulled with the west hall pack, and two standing packs no longer wait for the loop Spectres. Its guide says proven again: 467 of 467 steps on core 0.1.44 with 0 deaths, 0 wipes, 0 pauses, 0 helps.
 - Dungeon plans: Lower Blackrock Spire now walks the proven 535-step route on foot to Overlord Wyrmthalak, with the pit camp and three drops; passed a full run on core 0.1.44 (0 deaths, 0 wipes, 0 pauses).
 - Dungeon plans: Scholomance now runs its proven 542-step route in the geographic order, opening its gates, the Viewing Room Door and passing the hatchery; passed a full run on core 0.1.44 (0 deaths, 0 wipes, 0 pauses, 0 helps, all 11 bosses).
 - Dungeon runs: a plain `move_direct` no longer waits for a member already across its landing with a short walk to it (not on drops or in raids): no order or teleport for him; a server refusal logs `direct-across-refused`.
 - Dungeon plans have updated routes and stands for Deadmines, Razorfen Kraul, Scarlet Library and Cathedral, Blackfathom Deeps, Alcaz Prison, Dire Maul West, Maraudon Orange, Zul'Farrak, Blackrock Depths, and Stratholme Live.
 - The Drowned City plan now skips the flooded quarter because creatures stand deep underwater on ForeverCore, leaving 159 steps and 60 pulls.
 - Dungeon guides show each proven plan's steps, pulls, bosses, deaths, wipes, pauses, and helps; the Blackrock Depths guide notes the Emperor fight also kills Princess Moira.
-- Dungeon guides: Blackrock Depths, Dire Maul North and West and Stratholme (live side) no longer claim a proof; their counted runs crossed a shut door and are to be repeated (#1265)
+- Dungeon guides: Blackrock Depths, Dire Maul North and Stratholme (live side) no longer claim a proof; their counted runs crossed a shut door and are to be repeated (#1265)
 - Starting a run mid-dungeon now resumes at the first live step instead of step 1, skipping cleared waits and walking up to 60 yd to the start (`TortoiseBots.Run.MidBindResume`, on by default).
 - Dungeon rests now last up to 120 seconds instead of 60 (`TortoiseBots.Run.RestCapSec = 120`) and settle until healers buff and recover mana, preventing false pauses on long buffs.
 - Recalled damage dealers walk back to the fight spot before casting again (`TortoiseBots.Run.RecallWalkFirst = 1`), and finish at most their current cast while healers keep healing allies below 60 % health.
@@ -366,7 +379,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with bots
 
-- Refused party invites from the game client now show the party leader a reason.
+- Refused party invites from the game client now show a player who leads the party a reason.
 - A melee bot walking up to an enemy on its own melee step now acts when it gets there, instead of waiting out the walk it first expected. This holds in every dungeon run, runs led by bots too. A walk ordered by another step (grinding, self-defence) is still waited out.
 - When an enemy goes for you, the tank in your party notices at once, in a dungeon run you lead too. Its `stay` and `passive` orders and how far it goes are unchanged. Runs led by bots notice as before.
 - In your party a bot under or over you no longer counts as arrived in its place and walks on to you. A run trace records where each follower is wanted. Runs led by bots are unchanged.
@@ -408,6 +421,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Classes
 
+- Out of combat, druids save Rebirth only for nearby allies who have learned a resurrection spell.
+- Outside raids, warlocks who know Rain of Fire save Drain Soul for when at most two enemies are still fighting.
+- Druids use Rebirth when nearby allies are too low-level or lack the spell to raise the dead.
 - Rogue bots now use Shank in the off-hand by default (`TortoiseBots.Run.RogueShank = 1`); one-dagger Assassination rogues build combo points with Sinister Strike, and rogues and feral druids no longer enter Stealth or Prowl mid-fight.
 - Assassination and Subtlety rogue bots receive daggers from hires, pool gear, autogear, and `.tb gearup` after `.tb spec`; specs no longer keep weapons they cannot strike with.
 - Warlock bots in parties now share Healthstones with party bots by default (`AiPlayerbot.PartyHealthstones = 1`), cast their top Curse of Agony rank, keep Bane of Agony up, and swap curses onto a second target when debuff slots are full.
@@ -451,6 +467,20 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Server owners
 
+- The bot engine build option names the source list it uses.
+- On Windows, the dashboard and its map art install beside the server in the folder chosen when you configure the build.
+- The Windows dashboard script finds the installed program and map art and accepts extra dashboard flags.
+- Dashboard download warnings show what failed and when to retry if a release is still being published.
+- The missing resist-gear table warning explains why swaps are skipped and lists the database files to apply.
+- Startup clears overlapping core hire brokers before bots can learn to travel to them, when bots and hiring are enabled.
+- If a config reload activates hiring with overlapping brokers still present, the log asks for a restart.
+- Removed two unused jump settings. Existing configuration files can keep those lines.
+- The fixed class and race counts setting now says it has no effect on the bot pool in this version.
+- Removed the unused fish-location generator setting. Existing settings files can still contain the line.
+- The module log level now applies at startup and on config reload in builds with the bot engine. The default is 2.
+- The missing resist-gear table warning explains why swaps are skipped and lists the database files to apply.
+- Startup only clears overlapping core hire brokers when bots and hiring are enabled.
+- Removed two unused jump settings. Existing configuration files can keep those lines.
 - Docs: corrected three statements: players start a run with `.bot run`, hired companions' pets train too, and the hire gear list is from the Turtle era
 - Update step 1 (config): check old config files for `= 0` on new dungeon defaults, `AiPlayerbot.DungeonRunAutoCc = 1`, or `AiPlayerbot.DungeonRunMaxMinutes = 180`, which keep old behaviour; delete them or set the new values.
 - Update step 2 (guide & preflight): follow [the update and rollback guide](docs/server/install.md#updating); `module_update_preflight.py --world stopped` checks SQL with `--source-dir` and returns `NOT CHECKED` (exit 3) otherwise.
@@ -461,7 +491,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - `.bot version` and `.tb version` show the module version, commit, and core commit.
 - Pool resets and purges abort safely on database errors, preserve kept bots' lineage history, log used `once:` tokens, and protect bots grouped with offline players or real masters.
 - `AiPlayerbot.ReactionMetrics` logs timings and `AiPlayerbot.SharedEnemyScan` shares enemy scans, both off by default.
-- The `AiPlayerbot.AsyncTravelPartitions` guide covers background candidate searches and the scoring time limit.
+- `AiPlayerbot.AsyncTravelPartitions` runs eligible travel searches in the background. It is off by default.
+- The slow turn sampler prints its final table when stopped with SIGTERM.
+- The slow turn sampler summarizes repeated thread evidence on screen and keeps the details in the capture.
+- The slow turn sampler warns about missing scheduler readings when it cannot read them.
+- The plan scout marks walkers from random spawn pools and excludes them from warnings about a definite wait.
 - `.tb spellcheck` tests bot spells on a boss dummy, `.tb arena <bot> dummy` counts crits and misses accurately without resetting dummies every 10 s, and dungeon bosses count on the dashboard again.
 - `.tb role` or `.tb spec` on a bot in a dungeon run no longer leaves it standing still after the run ends.
 - The first start after the update logs one line that names dungeon settings in your files that differ from the tested defaults; your files are not changed
@@ -469,6 +503,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - 3D fight view: `TortoiseBots.Dashboard.PathCapture` (off by default) draws the way a bot wants to walk and says when it is partial, missing or makes no progress ([#1274](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/issues/1274))
 - 3D fight view: creatures the plan expects at a pull are ringed, and a clicked bot says why it does not attack
 - Fight replays show each bot's decisions and are kept on disk over a dashboard restart (at most 50 files, 200 MB, 14 days), with keep, open and delete
+- Saved replays drop unkept small fights before bosses and refuse new saves when kept fights fill the folder.
+- Fights saved in the same second keep their save order after a dashboard restart.
+- The 3D fight view shows how long ago a path was reported and stops adding time to an old stall.
+- Enemies seen dead count as dead and lose their pull rings, even if they joined the fight.
 - `.tb trace` records up to four runs at once; a stop with a run id ends only that recording
 - Tortulua scripts can answer a `lua` step of a dungeon plan (run hooks); without the add-on such a step pauses the run with its reason, or is skipped when the plan says so
 

@@ -22,6 +22,7 @@
 #include "runtime/PlayerbotAIStorage.h"
 #include "ObjectAccessor.h"
 #include "CombatManager.h"
+#include "GameTime.h"
 #include "TemporarySummon.h"
 #include "playerbot/StandLeashSummonGlue.h"
 #include "GameObjectModel.h"
@@ -2461,6 +2462,11 @@ GameObject* FollowDoorObject(Player* bot, DoorWatch::NearDoor const& spot)
     return map->GetGameObject(guid);
 }
 
+bool FollowDoorInFight(Player* bot)
+{
+    return bot->IsInCombat() || !bot->getAttackers().empty();
+}
+
 // The policy's reads of the game (FollowShutDoorWaitPolicy.h, the follow side).
 struct FollowDoorWorld
 {
@@ -2650,10 +2656,24 @@ void FollowDoorStopIfFollowContext(PlayerbotAI* ai, Player* bot)
         FollowDoorStop(ai, bot);
 }
 
-// The walk round a shut door on the lead's track (Memory::round): one spline through its points, no path query. Its own
-// walk that already ends there goes on; an empty one means he is there.
+void FollowDoorLaunchRound(Player* bot, FollowDoorWait::Memory& door)
+{
+    door.roundStopMs.reset();
+    if (bot->IsSitState())
+        bot->SetStandState(UNIT_STAND_STATE_STAND);
+    std::vector<G3D::Vector3> points;
+    for (FollowDoorWait::Point const& p : door.round)
+        points.push_back(G3D::Vector3(p.x, p.y, p.z));
+    Movement::MoveSplineInit init(bot);
+    init.MovebyPath(points);
+    init.SetWalk(false);
+    init.Launch();
+    door.roundSplineId = bot->movespline->GetId();
+}
+
 void FollowDoorWalkRound(PlayerbotAI* ai, Player* bot, FollowDoorWait::Memory& door)
 {
+    door.roundLaunch = false;
     if (!ai || !bot || !bot->GetMotionMaster() || !bot->movespline)
         return;
     bool const own = door.roundSplineId != 0 && bot->movespline->Initialized() && !bot->movespline->Finalized() &&
@@ -2674,20 +2694,26 @@ void FollowDoorWalkRound(PlayerbotAI* ai, Player* bot, FollowDoorWait::Memory& d
         if (FollowDoorWait::Yd(door.round.back(), FollowDoorWait::Point{end.x, end.y, end.z}) <= 1.5f)
             return;
     }
-    FollowDoorStopIfFollowContext(ai, bot); // any other walk may lead through the door
     if (!ai->CanMove() || bot->IsNonMeleeSpellCast(false, false, true))
+    {
+        FollowDoorStopIfFollowContext(ai, bot); // any other walk may lead through the door
         return;
-    if (bot->IsSitState())
-        bot->SetStandState(UNIT_STAND_STATE_STAND);
-    std::vector<G3D::Vector3> points;
-    for (FollowDoorWait::Point const& p : door.round)
-        points.push_back(G3D::Vector3(p.x, p.y, p.z));
-    FollowDoorStop(ai, bot); // leaves the idle generator: a bare spline restores none
-    Movement::MoveSplineInit init(bot);
-    init.MovebyPath(points);
-    init.SetWalk(false);
-    init.Launch();
-    door.roundSplineId = bot->movespline->GetId();
+    }
+    std::uint32_t const updateMs = GameTime::GetGameTimeMS();
+    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != IDLE_MOTION_TYPE)
+    {
+        FollowDoorStop(ai, bot);
+        door.roundStopMs = updateMs;
+        door.roundStopSplineId = bot->movespline->Initialized() ? bot->movespline->GetId() : 0;
+    }
+    // The idle generator's pending initialization would stop a spline launched in this update.
+    if (door.roundStopMs == updateMs)
+    {
+        door.roundLaunch = true;
+        door.roundTeleportGeneration = ai->GetTransitionGeneration();
+        return;
+    }
+    FollowDoorLaunchRound(bot, door);
 }
 
 void FollowDoorNotes(Player* bot, std::vector<FollowDoorWait::Ending> const& ended)
@@ -2696,16 +2722,18 @@ void FollowDoorNotes(Player* bot, std::vector<FollowDoorWait::Ending> const& end
         TortoiseBots::run::NoteDoorWait(bot, e.door, e.waitedMs, FollowDoorWait::WhyText(e.why));
 }
 
-bool FollowDoorInFight(Player* bot)
-{
-    return bot->IsInCombat() || !bot->getAttackers().empty();
-}
-
 LastMovement* FollowDoorMemoryOf(PlayerbotAI* ai)
 {
     if (!ai || !ai->GetAiObjectContext())
         return nullptr;
     return &ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+}
+
+void FollowDoorDiscardStaleSend(PlayerbotAI* ai, Player* bot, FollowDoorWait::Memory& door)
+{
+    if (door.roundSend && (door.roundTeleportGeneration != ai->GetTransitionGeneration() ||
+        door.roundSpot.map != bot->GetMapId() || door.roundSpot.instance != bot->GetInstanceId()))
+        FollowDoorWait::ForgetRound(door);
 }
 }
 
@@ -2723,6 +2751,8 @@ bool ai::FollowShutDoorWaitBeforeFollow(PlayerbotAI* ai, Player* bot, float x, f
     FollowDoorWait::Action const action = FollowDoorWait::BeforeFollow(memory->followShutDoor, FollowDoorGateOf(bot, sec),
         bot->GetName(), FollowDoorInFight(bot), WorldTimer::getMSTime(), world, ended);
     FollowDoorNotes(bot, ended);
+    if (action != FollowDoorWait::Action::WalkRound && memory->followShutDoor.roundLaunch)
+        FollowDoorWait::ForgetRound(memory->followShutDoor);
     if (action == FollowDoorWait::Action::Follow)
         return false;
     if (action == FollowDoorWait::Action::Wait)
@@ -2778,6 +2808,7 @@ void ai::FollowShutDoorWaitNet(PlayerbotAI* ai, Player* bot)
         return;
     }
     FollowDoorWorld world{bot, *memory, ai->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get(), nullptr};
+    FollowDoorDiscardStaleSend(ai, bot, memory->followShutDoor);
     FollowDoorWait::Action action = FollowDoorWait::Net(memory->followShutDoor, gate, bot->GetName(),
         FollowDoorInFight(bot), nowMs, world, ended);
     FollowDoorNotes(bot, ended);
@@ -2802,9 +2833,52 @@ void ai::FollowShutDoorWaitNet(PlayerbotAI* ai, Player* bot)
     }
     if (action != FollowDoorWait::Action::Wait)
         return;
+    if (memory->followShutDoor.roundLaunch)
+        FollowDoorWait::ForgetRound(memory->followShutDoor);
     FollowDoorStop(ai, bot);
     if (back)
         ai::FightTetherWalkHeld(bot);
+}
+
+void ai::FollowShutDoorRetryRound(PlayerbotAI* ai, Player* bot)
+{
+    LastMovement* const memory = FollowDoorMemoryOf(ai);
+    if (!memory || !memory->followShutDoor.roundLaunch)
+        return;
+    FollowDoorWait::Memory& door = memory->followShutDoor;
+    std::int32_t const sec = TortoiseBots::run::tuning::FollowShutDoorWaitSec();
+    if (!FollowDoorWait::Eligible(FollowDoorGateOf(bot, sec)) || !bot->IsAlive() ||
+        !bot->GetMotionMaster() || !bot->movespline)
+    {
+        FollowDoorWait::ForgetRound(door);
+        return;
+    }
+    FollowDoorWorld world{bot, *memory, nullptr, nullptr};
+    FollowDoorWait::RoundRetryFacts facts;
+    facts.self = world.Self();
+    facts.nowMs = GameTime::GetGameTimeMS();
+    facts.fighting = FollowDoorInFight(bot);
+    facts.idle = bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE;
+    facts.moving = !bot->IsStopped() || (bot->movespline->Initialized() && !bot->movespline->Finalized());
+    std::uint32_t const splineId = bot->movespline->Initialized() ? bot->movespline->GetId() : 0;
+    facts.newerMotion = splineId != door.roundStopSplineId;
+    facts.canMove = ai->CanMove() &&
+        !bot->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED | UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED);
+    facts.casting = bot->IsNonMeleeSpellCast(false, false, true);
+    facts.sameMap = bot->GetMapId() == door.roundSpot.map && bot->GetInstanceId() == door.roundSpot.instance;
+    facts.sameTeleport = ai->GetTransitionGeneration() == door.roundTeleportGeneration;
+    FollowDoorWait::RoundRetry const retry = FollowDoorWait::DecideRoundRetry(door, facts);
+    if (retry == FollowDoorWait::RoundRetry::Wait)
+        return;
+    if (retry == FollowDoorWait::RoundRetry::Discard || !world.Shut(door.roundSpot) ||
+        !FollowDoorWait::RoundStartSafe(door, bot->GetName(), world))
+    {
+        FollowDoorWait::ForgetRound(door);
+        return;
+    }
+    door.roundLaunch = false;
+    door.round.front() = facts.self;
+    FollowDoorLaunchRound(bot, door);
 }
 
 bool ai::FollowShutDoorHoldsWalkBack(PlayerbotAI* ai, Player* bot, float x, float y, float z)
@@ -2817,6 +2891,7 @@ bool ai::FollowShutDoorHoldsWalkBack(PlayerbotAI* ai, Player* bot, float x, floa
     LastMovement* const memory = FollowDoorMemoryOf(ai);
     if (!memory || !bot || !bot->IsInWorld() || !bot->IsAlive())
         return false;
+    FollowDoorDiscardStaleSend(ai, bot, memory->followShutDoor);
     FollowDoorWait::Point const to{x, y, z};
     FollowDoorWorld world{bot, *memory, nullptr, &to};
     std::vector<FollowDoorWait::Ending> ended;
@@ -2836,18 +2911,22 @@ bool ai::FollowShutDoorVetoRound(Player* bot, TortoiseBots::DoorWatch::NearDoor 
     std::int32_t const sec = TortoiseBots::run::tuning::FollowShutDoorWaitSec();
     if (sec <= 0 || !bot || !bot->IsInWorld())
         return false;
-    LastMovement* const memory = FollowDoorMemoryOf(PlayerbotAIStorage::Instance().GetAI(bot));
+    PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    LastMovement* const memory = FollowDoorMemoryOf(ai);
     if (!memory)
         return false;
     FollowDoorWorld world{bot, *memory, nullptr, nullptr};
     std::vector<FollowDoorWait::Ending> ended;
     bool const sent = FollowDoorWait::VetoSendsRound(memory->followShutDoor, bot->GetName(), spot,
         std::uint32_t(sec) * 1000u, nowMs, FollowDoorInFight(bot), world, ended);
+    if (sent)
+        memory->followShutDoor.roundTeleportGeneration = ai->GetTransitionGeneration();
     FollowDoorNotes(bot, ended);
     return sent;
 }
 
-bool ai::FollowShutDoorTrackRound(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot)
+bool ai::FollowShutDoorLeadBack(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot, float maxYd, float& x,
+    float& y, float& z)
 {
     if (!bot || !bot->IsInWorld())
         return false;
@@ -2855,7 +2934,13 @@ bool ai::FollowShutDoorTrackRound(Player* bot, TortoiseBots::DoorWatch::NearDoor
     if (!memory)
         return false;
     FollowDoorWorld world{bot, *memory, nullptr, nullptr};
-    return FollowDoorWait::TrackGoesRound(world, spot);
+    FollowDoorWait::Point point;
+    if (!FollowDoorWait::LeadBackPoint(world, spot, maxYd, point))
+        return false;
+    x = point.x;
+    y = point.y;
+    z = point.z;
+    return true;
 }
 
 bool ai::FollowShutDoorWaitOf(Player* bot, TortoiseBots::DoorWatch::NearDoor* spot)

@@ -936,6 +936,13 @@ std::uint64_t SummonStampOf(Caller const& caller, std::uint64_t guid)
     return it == SummonStamps().end() ? 0 : it->second;
 }
 
+std::uint32_t SummonWaitLeft(Caller const& caller, Player const* bot, std::uint64_t nowMs)
+{
+    std::uint32_t left = 0;
+    SummonCooldownLeft(nowMs, SummonStampOf(caller, bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, left);
+    return left;
+}
+
 void StampSummon(Caller const& caller, std::uint64_t guid, std::uint64_t nowMs)
 {
     SummonStamps()[{ SummonStampCaller(caller), guid }] = nowMs;
@@ -1321,8 +1328,7 @@ bool HereDestinationRefused(Player* player, Player* bot, Caller const& caller, R
         text = "you ride a taxi; bring it over when you land";
         return true;
     }
-    std::uint32_t left = 0;
-    if (SummonCooldownLeft(nowMs, SummonStampOf(caller, bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, left))
+    if (std::uint32_t const left = SummonWaitLeft(caller, bot, nowMs))
     {
         code = "on-cooldown";
         text = "you summoned that bot moments ago; try again in " + std::to_string(left) + " s";
@@ -2322,6 +2328,18 @@ bool MayRevive(Player* requester, Player* bot)
         !sWorld->getBoolConfig(CONFIG_CLASSIC_HARDCORE);
 }
 
+std::uint32_t ReviveHereSummonWait(Player* requester, Player* bot)
+{
+    WorldSession* session = requester ? requester->GetSession() : nullptr;
+    if (!session || !bot)
+        return 0;
+    Caller caller;
+    caller.gm = session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
+    caller.account = session->GetBattlenetAccountId();
+    caller.guid = requester->GetGUID().GetCounter();
+    return SummonWaitLeft(caller, bot, NowMs());
+}
+
 void LoadConfig()
 {
     dungeontele::LoadConfig();
@@ -2671,6 +2689,7 @@ void UpdateSummonAsks() { }
 bool InviteAllowed(Player*, Player*) { return false; }
 bool MasterOwnsBotForChat(Player const&, Player const&) { return false; }
 bool MayRevive(Player*, Player*) { return false; }
+std::uint32_t ReviveHereSummonWait(Player*, Player*) { return 0; }
 void SetReplySink(std::vector<std::string>*) { }
 bool CaptureReply(std::string const&) { return false; }
 }

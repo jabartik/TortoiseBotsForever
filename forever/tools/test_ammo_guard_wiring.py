@@ -38,8 +38,9 @@ class AmmoGuardWiring(unittest.TestCase):
         self.assertNotIn("StoreNewItem(", src)
         self.assertNotIn("StoreNewItemInBestSlots(", src)
         self.assertNotIn("CreateItem(", src)
-        self.assertIn("GiveRunItem(bot, ammoId, kAmmoStackSize, 0, RunGivenItems::Kind::RunAmmo", src)
-        self.assertEqual(src.count("GiveRunItem(bot, ammoId, kAmmoStackSize, 0, RunGivenItems::Kind::RunAmmo"), 2)
+        self.assertEqual(src.count("GiveRunItem(bot, ammoId, kAmmoStackSize, 0, RunGivenItems::Kind::RunAmmo"), 1)
+        self.assertIn("GiveAmmoStack(bot, bagSlot, slot, ammoId);", src)
+        self.assertIn("if (!GiveAmmoStack(bot, bag, slot, ammoId))", src)
 
     def test_run_ammo_tops_up_only_guarded_stacks(self):
         src = code(RUN_AMMO)
@@ -47,7 +48,7 @@ class AmmoGuardWiring(unittest.TestCase):
         self.assertIn("IsFreeAmmoStack(item)", top)
         self.assertIn("item->SetCount(want);", top)
         self.assertNotIn("ITEM_CHANGED", top)
-        fill = block(src, "void FillAmmoBag(", "void TopUpStack(")
+        fill = block(src, "bool FillAmmoBag(", "void TopUpStack(")
         self.assertIn("IsFreeAmmoStack(item)", fill)
         self.assertNotIn("ITEM_CHANGED", fill)
         self.assertIn("freeammo::MayHoldGuardedAmmo(bot)", block(src, "void RefillBot(", "Item* ranged"))
@@ -73,6 +74,15 @@ class AmmoGuardWiring(unittest.TestCase):
         self.assertIn("freeammo::EnsureCheatThrown(bot)", cheat)
         for banned in ("SetCount(", "InitAmmo()", "InitThrown()", "GuardFreeAmmoStack", "StoreNewItem"):
             self.assertNotIn(banned, cheat)
+
+    def test_new_hunter_ammo_tries_the_matching_bag_before_the_backpack(self):
+        src = code(GIVE_CPP)
+        pick = block(src, "bool EmptySlotFor(", "uint64 GiveRunItem(")
+        grant = block(src, "uint64 GiveRunItem(", "Item::CreateItem(")
+        self.assertIn("RunGivenItems::Kind::StarterAmmo || kind == RunGivenItems::Kind::CheatAmmo", grant)
+        self.assertIn("ITEM_SUBCLASS_AMMO_POUCH : ITEM_SUBCLASS_QUIVER", grant)
+        self.assertIn("dest.front().count == count", pick)
+        self.assertLess(pick.index("GetSubClass() == ammoBagSubclass"), pick.index("slot = INVENTORY_SLOT_ITEM_START"))
 
     def test_the_cheat_thrown_weapon_and_maintenance_use_the_guard(self):
         pet = code(PET)

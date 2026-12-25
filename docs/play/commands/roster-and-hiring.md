@@ -168,8 +168,8 @@ Your own alts are never guild bots: they stay yours only.
 A bot takes part in a group the way a player does:
 
 - **A party invite from your client.** Invite the bot as you would invite a player. It answers at the next world tick: a world bot nobody owns accepts from anybody it may group with; an owned bot, a hire or a claimed guild bot accepts only from its owner, its hirer, a player who controls the guild bot, or a GameMaster, and declines otherwise. An alt set to play on its own is the exception: it may join another player's party and takes combat orders there, never its owner's orders (see `TortoiseBots.World.GroupQuests` for how free bots form their own quest parties). When a friend leads your party, your bot joins only while you lead: invite it first, or take the lead for a moment. On joining it takes the inviter as its master and follows.
-  The party leader sees the bot's reason for refusing. An invite can go unanswered if the leader leaves the world before
-  the bot answers or the bot has no active AI.
+  A player who leads the party sees the bot's reason for refusing. An invite can go unanswered if the leader leaves the
+  world before the bot answers or the bot has no active AI.
 - **Summon on the invite.** With `AiPlayerbot.OwnedBotSummonWhenGroup = 1`, a bot of your own (or a hire) that is on your map and farther than `AiPlayerbot.SightDistance` is summoned to you on the accept. The five condition switches above apply, plus `AiPlayerbot.OwnedBotSummonCooldown` as its own per-bot wait. Off by default.
 - **A summon request.** A warlock's Ritual of Summoning, or any spell that sends a summon request, brings the bot to the summon point: it accepts like a client would, and its live pet comes with it. A bot that is dead or in combat declines.
 - **A meeting stone or a summoning ritual you use.** Using a summoning object with a bot of yours selected (or, with nothing selected, a bot of your party) lets that bot answer: it comes to you; a meeting stone beside you also lets it come; a meeting stone beside the bot brings **you** to the bot (`Welcome!`). Both meeting-stone routes need the stone within `AiPlayerbot.SightDistance`. With `AiPlayerbot.SummonAtInnkeepersEnabled = 1` (default) an innkeeper beside one of you does the same, and the character that moves spends its hearthstone cooldown (`You have no hearthstone`, `My hearthstone is not ready`). `AiPlayerbot.NonGmFreeSummon = 1` gives a non-GameMaster the instant summon without a stone. When nothing applies the bot says `Not enough place to summon`.
@@ -188,6 +188,8 @@ A bot takes part in a group the way a player does:
 - The wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s, `0` = no wait, capped at 3600), with its own per-bot stamp: a raise does not spend that bot's summon wait and a summon does not spend its raise wait. A GameMaster is not held by it.
 - `all` raises every dead bot you may raise: your own bots and your hires (at most 40; a GameMaster's `all` is the bots bound to it). The first line is `ok <n> raised, <m> refused`, then one `TortoiseBots: revive-row <Name>: ...` line per bot; a refusal is counted, never fatal. With nothing dead it answers `no-dead-bots`; with nothing it could raise, `none-raised`.
 - `here` raises the bot and then brings it over through the [summon](#summon) path, after the summon rules (you must own it or have hired it, be alive, out of a battleground, not on a taxi or being teleported, and the summon wait must have run out). If that path refuses after the raise, the bot stays raised and the line says `raised with full health and mana; not brought: <code>: <text>`.
+- When ghosts offer `.bot revive all here` in party chat, they include the longest summon wait still active for an eligible
+  dead party member, in seconds.
 - A raised bot is marked `practice` in `.tb state` until its next combat ends (the same mark `.tb revive` sets), so test scoring knows the raise.
 - Test servers may set `TortoiseBots.Player.ReviveTestMode = 1`: a non-GameMaster caller may then raise while dead, in combat and without the per-bot wait. Ownership, the run, hardcore and battleground rules still apply. `TortoiseBots.Player.Revive = 0` leaves revive to GameMasters.
 - This is not `.bot cmd revive` (release and run back to the corpse) and not the whisper `revive` (the spirit healer, with resurrection sickness): it is the instant raise.
@@ -243,8 +245,9 @@ teleport path).
 - The bots of your group follow you. Once you have landed, the ones still more than 40 yards away that `.bot summon` would bring
   are summoned to you; the automatic catch-up's wait of 30 seconds does not stop this. A bot that is being teleported or still
   loading is waited for, up to 30 seconds. One line tells you how many were summoned and names the bots that did not come (up to
-  ten), with the reason (in combat, dead, in a battleground, not yours to summon, and so on). A bot that left your group, or that
-  a later dungeon order named, is left alone and not named. A landing on another map tells you your bots stay where they are.
+  ten), with the reason (in combat, dead, in a battleground, not yours to summon, and so on). A bot is left alone and omitted
+  from the report if it leaves the group or a later dungeon order names it and that caller may summon it.
+  A landing on another map tells you your bots stay where they are.
   A pending trip that has not landed after 60 seconds is dropped, and logging out drops yours.
 - Rules, each with its code in this order: `disabled` (the switch is off and you are not a GameMaster), `in-combat`, `dead`,
   `in-flight` (you ride a taxi), `teleporting` (you are being teleported or a dungeon trip of yours has not landed), `in-battleground`

@@ -4263,13 +4263,11 @@ class DungeonPlanSql(unittest.TestCase):
         self.assertEqual(run.stdout.strip().splitlines()[-1], "rows %d refused 0" % len(rows), run.stdout)
         self.assertEqual(run.returncode, 0, run.stdout)
 
-    def test_exact_flag_only_on_a_move_before_its_direct_step(self):
-        # flags 64 (kPlanFlagExact, DungeonPlanPolicy.h): the loader refuses it on any kind but move, and it marks the launch
-        # point of the move_direct right after it in the same leg (the run leader sends that hop only after the exact proof).
+    def test_exact_flag_on_rest_or_move_before_its_direct_step(self):
         for name, text in migrations():
             rows = list(self.step_rows(text))
             for i, row in enumerate(rows):
-                if int(row["flags"]) & 64 == 0:
+                if int(row["flags"]) & 64 == 0 or row["kind"] == "rest":
                     continue
                 self.assertEqual(row["kind"], "move", "%s: the exact flag on a %s row" % (name, row["kind"]))
                 self.assertLess(i + 1, len(rows), "%s: an exact move is the last row" % name)

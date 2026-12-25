@@ -127,7 +127,7 @@ bool tankTakesReachEnemy = false;     // TortoiseBots.Run.TankTakesReachEnemy; w
 int followShutDoorWaitSec = 30;    // TortoiseBots.Run.FollowShutDoorWaitSec; written at config load (0 = off)
 bool ownStepsShutDoors = true;     // TortoiseBots.Run.OwnStepsShutDoors; written at config load
 bool idlePackFloor = true;         // TortoiseBots.Run.IdlePackFloor; written at config load
-bool blinkMindsLanding = false;    // TortoiseBots.Run.BlinkMindsLanding; written at config load
+bool blinkMindsLanding = true;     // TortoiseBots.Run.BlinkMindsLanding; written at config load
 bool chaseSlotFloor = false;       // TortoiseBots.Run.ChaseSlotFloor; written at config load
 
 } // namespace
@@ -220,7 +220,7 @@ void LoadConfig()
     tankTakesReachEnemy = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TankTakesReachEnemy", false);
     ownStepsShutDoors = sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", true);
     idlePackFloor = sConfigMgr->GetBoolDefault("TortoiseBots.Run.IdlePackFloor", true);
-    blinkMindsLanding = sConfigMgr->GetBoolDefault("TortoiseBots.Run.BlinkMindsLanding", false);
+    blinkMindsLanding = sConfigMgr->GetBoolDefault("TortoiseBots.Run.BlinkMindsLanding", true);
     chaseSlotFloor = sConfigMgr->GetBoolDefault("TortoiseBots.Run.ChaseSlotFloor", false);
     RunTuning const defaults{};
     RunTuning tuning = defaults;

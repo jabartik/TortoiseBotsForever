@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring checks for TortoiseBots.Run.BlinkMindsLanding (off by default).
+"""Wiring checks for TortoiseBots.Run.BlinkMindsLanding (on by default).
 
 The rule is tested in C++ (tools/test_blink_landing_policy.cpp). This file pins that it sits in the real cast path: both Blink
 actions ask it before the cast and turn before it, the glue reads what walks read, and with the key off the base code runs.
@@ -26,7 +26,7 @@ class KeyAndScope(unittest.TestCase):
         """A bot outside a bot-led run asks no key at all; the key is never looked up by name per cast."""
         self.assertNotIn("sConfigMgr", self.on)
         self.assertLess(self.on.index("RunRoleOf(bot)"), self.on.index("tuning::BlinkMindsLandingOn()"))
-        self.assertIn(f'blinkMindsLanding = sConfigMgr->GetBoolDefault("{KEY}", false);',
+        self.assertIn(f'blinkMindsLanding = sConfigMgr->GetBoolDefault("{KEY}", true);',
                       text("forever/src/host/run/TbRunTuning.cpp"))
 
     def test_bot_led_dungeon_only_never_a_players_bot(self):
@@ -34,8 +34,8 @@ class KeyAndScope(unittest.TestCase):
             self.assertIn(needle, self.on)
 
     def test_conf_and_docs(self):
-        self.assertRegex(text("forever/conf/tortoisebots.conf.dist"), rf"(?m)^{KEY} = 0$")
-        self.assertIn(f"| `{KEY}` | `0` |", text("docs/server/configuration.md"))
+        self.assertRegex(text("forever/conf/tortoisebots.conf.dist"), rf"(?m)^{KEY} = 1$")
+        self.assertIn(f"| `{KEY}` | `1` |", text("docs/server/configuration.md"))
 
 
 class Glue(unittest.TestCase):
