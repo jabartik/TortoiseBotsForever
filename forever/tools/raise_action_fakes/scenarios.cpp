@@ -565,8 +565,46 @@ static void ABodyRaisedByAnotherIsJudgedAfreshWhenHeDiesAgain()
     CHECK(s.WalksWithin(4));
 }
 
+// A creature that wanders off the way and back every 4 s: she does not set out, stop and come back each time.
+static void AWanderingPackDoesNotSendHerOutAgainWithinTenSeconds()
+{
+    Stage s(300.0f);
+    g_world.packs.push_back(Pack{ 240.0f, 40.0f, 5.0f, 9 });
+    bool walking = false;
+    uint32 startedMs = 0;
+    int starts = 0;
+    for (int i = 0; i < 120; ++i) // a minute
+    {
+        g_world.packs[0].y = (i / 8) % 2 ? 0.0f : 40.0f;
+        s.Tick();
+        if (g_walk.checked && !walking)
+        {
+            if (starts++)
+                CHECK(g_now - startedMs >= 10000);
+            startedMs = g_now;
+        }
+        walking = g_walk.checked;
+    }
+    CHECK(starts >= 2);
+}
+
+// A walk stopped by a pack: the hold ends at once when that creature dies.
+static void ADeadBlockerEndsTheHoldAtOnce()
+{
+    Stage s(100.0f);
+    s.Tick();
+    CHECK(g_walk.checked);
+    g_world.packs.push_back(Pack{ 60.0f, 0.0f, 5.0f, 9 });
+    s.StandsStill(4);
+    CHECK(s.ai.saidEnemies == 1);
+    g_world.packs.clear();
+    CHECK(s.WalksWithin(4));
+}
+
 int main()
 {
+    AWanderingPackDoesNotSendHerOutAgainWithinTenSeconds();
+    ADeadBlockerEndsTheHoldAtOnce();
     AWallIsNotTriedAgainUntilSomethingMoves();
     APackThatWalksAwayFreesTheWayAtOnce();
     ABodyRaisedByAnotherIsJudgedAfreshWhenHeDiesAgain();
