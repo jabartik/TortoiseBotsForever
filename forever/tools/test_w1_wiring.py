@@ -108,9 +108,13 @@ class CorpseRunTeleports(unittest.TestCase):
     def test_the_corpse_run_keeps_its_three_teleports(self):
         # A body on another map is walked to its door on the ghost's map and stepped through; a run
         # that outlives five minutes revives at the entrance; a stopped ghost is hopped toward the
-        # body. Those are the corpse run's three teleports; the host's five-minute rescue is the
-        # fourth and nothing else teleports.
-        self.assertEqual(REVIVE.count("->TeleportTo("), 3)
+        # body. Those are the corpse run's three teleports. A ghost in a real player's group that
+        # waited five minutes goes to a graveyard free of enemies (the fourth here); the host's
+        # five-minute rescue covers bots without a player and nothing else teleports.
+        self.assertEqual(REVIVE.count("->TeleportTo("), 4)
+        ghost = func(REVIVE, "bool FindCorpseAction::PartyGhost(")
+        self.assertEqual(ghost.count("->TeleportTo("), 1)
+        self.assertLess(ghost.index(".hostiles == 0"), ghost.index("bot->TeleportTo("))
         corpse = func(REVIVE, "bool FindCorpseAction::Execute(")
         timeout = corpse.index("deadTime >= 5 * MINUTE")
         revive = corpse.index("bot->ResurrectPlayer(", timeout)
@@ -129,10 +133,13 @@ class CorpseRunTeleports(unittest.TestCase):
         self.assertEqual(COMPAT_F.count("HandleSpiritHealerActivate("), 1)
         self.assertEqual(COMPAT_F.count("HandleReclaimCorpse("), 1)
         # The engine now calls the core's handlers itself: one spirit-healer activation and one reclaim. The
-        # one direct ResurrectPlayer is the five-minute instance timeout, behind the map check above.
+        # direct ResurrectPlayer calls are the five-minute instance timeout, behind the map check above,
+        # and the party ghost's arrival at a graveyard after its wait, behind the enemy check.
         self.assertEqual(REVIVE.count("HandleSpiritHealerActivate("), 1)
         self.assertEqual(REVIVE.count("HandleReclaimCorpse("), 1)
-        self.assertEqual(REVIVE.count("ResurrectPlayer("), 1)
+        self.assertEqual(REVIVE.count("ResurrectPlayer("), 2)
+        ghost = func(REVIVE, "bool FindCorpseAction::PartyGhost(")
+        self.assertLess(ghost.index("if (PartyReviveSafeHere(bot))\n        {"), ghost.index("bot->ResurrectPlayer("))
         self.assertNotIn("SpiritHealerCoreHandlerCompat", REVIVE)
 
     def test_the_ghost_rescue_covers_an_order_bot(self):

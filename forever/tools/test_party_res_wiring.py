@@ -75,7 +75,9 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("RaiseStand(ai, bot, target, to, route)", leg)
         self.assertIn("if (!seen || bot->GetDistance(target) > stopYd)", act)
         unreachable = act[act.index("if (leg.unreachable)"):act.index("raiseLeg_ = leg;")]
-        self.assertIn("PartyRaiseSayEnemiesOnce(target)", unreachable)
+        # no way at all is not "enemies in between": its own line
+        self.assertIn("PartyRaiseSayNoWayOnce(target)", unreachable)
+        self.assertNotIn("PartyRaiseSayEnemiesOnce(target)", unreachable)
         self.assertIn("out.unreachable = true", leg)
         self.assertIn("stopYd", leg)
 
@@ -197,6 +199,15 @@ class PartyRaiseWiring(unittest.TestCase):
 
 
 class PartyReturnWiring(unittest.TestCase):
+    def test_the_wait_line_knows_whether_the_bot_left_the_entrance(self):
+        ai = text("ai/playerbot/PlayerbotAI.cpp")
+        hold = body(ai, "bool PlayerbotAI::PartyReturnHoldsMovement()", "void PlayerbotAI::SetPartyReturnWait()")
+        # the spot is read on the first look, before a free way lets the bot walk off
+        self.assertLess(hold.index("partyReturnSpotSet_ = true"), hold.index("PartyReturnWayWakes(master)"))
+        self.assertIn("ReturnWaitLine(bot->GetExactDist(partyReturnX_, partyReturnY_, partyReturnZ_))", hold)
+        mark = body(ai, "void PlayerbotAI::SetPartyReturnWait()", "void PlayerbotAI::NotePartyReturnOrder()")
+        self.assertIn("partyReturnSpotSet_ = false", mark)
+
     def test_entrance_mark_set_on_a_release_revive(self):
         src = text("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
         reloc = body(src, "void RelocateDungeonRevive(uint32 entranceId)", "// A dead, non-ghost player")
@@ -254,13 +265,11 @@ class PartyReturnWiring(unittest.TestCase):
         self.assertIn("MessageDue(now, partyReturnToldMs_)", holds)
         self.assertIn("EntranceLine()", holds)
 
-    def test_outdoor_revive_runs_the_enemy_check_after_60_s_and_not_the_spirit_healer(self):
+    def test_outdoor_revive_is_gated_by_the_enemy_check(self):
         src = text("ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp")
         block = body(src, "bool const freeReviveCheck =", "sLog.outDetail(\"[BOT CORPSE] %s: revive from corpse - RECLAIMING corpse now\"")
-        self.assertIn("InPlayerLedOutdoors()", block)
-        self.assertIn("if (TortoiseBots::partyreturn::OutdoorReviveWaitExpired(true, ai->safeReviveUnsafeSinceMs_, WorldTimer::getMSTime()))", block)
+        self.assertIn("partyghost::Applies(ai->PlayerPartyRaiseScope()) && !PartyReviveSafeHere(bot)", block)
         self.assertIn("GetUnitsAggro", block)
-        self.assertIn("!playerMasterOutdoor && decision == TortoiseBots::SafeReviveDecision::SpiritHealer", block)
 
     def test_wipe_wait_and_300_s_bound_are_wired_into_auto_release(self):
         hold = text("runtime/RunReleaseHold.h")

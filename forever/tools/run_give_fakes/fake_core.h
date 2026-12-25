@@ -983,6 +983,14 @@ struct Facts
     int doorNeedState = 0;
     float doorNeedX = 0.0f, doorNeedY = 0.0f, doorNeedZ = 0.0f;
     std::string doorNeedPicker;
+    struct LegDoor
+    {
+        uint32 object = 0;
+        bool open = false;
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+    };
+    bool legDoorsRead = false;
+    std::vector<LegDoor> legDoors;
 };
 inline constexpr float kDoorNearYd = 30.0f;
 // The real LockBot / LockPicker (runtime/DungeonRunApi.h), which the stubbed DungeonRunPolicy.h hides from this world.
@@ -1001,6 +1009,8 @@ inline std::string LockPicker(std::vector<LockBot> const& bots, std::uint32_t re
 }
 inline ai::PlanLegNeed const*& LegDoorNeedStore() { static ai::PlanLegNeed const* door = nullptr; return door; }
 inline ai::PlanLegNeed const* LegDoorNeed(Run const&) { return LegDoorNeedStore(); }
+inline std::vector<uint32>& LegWatchedDoorsStore() { static std::vector<uint32> doors; return doors; }
+inline std::vector<uint32> LegWatchedDoors(Run const&) { return LegWatchedDoorsStore(); }
 struct RunTuning
 {
     bool stockPotions = false;
@@ -1172,5 +1182,6 @@ inline void ResetWorld()
     ::PlayerbotAIStorage::Instance().ais.clear();
     TortoiseBots::run::gBotInLiveRun = false;
     TortoiseBots::DungeonRun::LegDoorNeedStore() = nullptr;
+    TortoiseBots::DungeonRun::LegWatchedDoorsStore().clear();
     TortoiseBots::RunItemNeed::LegNeedItemsStore().clear();
 }

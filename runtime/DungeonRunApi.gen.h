@@ -157,6 +157,8 @@ void PausePlayer(Run& r, const std::string& why);
 
 const ai::PlanLegNeed* LegDoorNeed(const Run& r);
 
+std::vector<std::uint32_t> LegWatchedDoors(const Run& r);
+
 std::string TakeSay(Run& r);
 
 bool DoorHoldEndsOpen(Run& r, const Facts& f);

@@ -892,6 +892,7 @@ public:
     bool PartyRaiseUnreachable(Unit* target);
     void PartyRaiseSayManaOnce(Unit* target);
     void PartyRaiseSayEnemiesOnce(Unit* target);
+    void PartyRaiseSayNoWayOnce(Unit* target);
     bool PartyRaiseShouldSuppressFollow();
     void NotePartyRaiseMemberState(Player* member);
     TortoiseBots::partyraise::RaiseTargetKey PartyRaiseDeathKey(Unit* target);
@@ -1276,6 +1277,8 @@ public:
     uint32 partyReturnMapId_ = 0;
     uint32 partyReturnInstanceId_ = 0;
     uint32 partyReturnToldMs_ = 0;
+    bool partyReturnSpotSet_ = false;       // where the bot came back, for the words of the wait
+    float partyReturnX_ = 0.0f, partyReturnY_ = 0.0f, partyReturnZ_ = 0.0f;
     // The spirit-healer graveyard chosen for the current death when the
     // ordinary pick sits in a hostile camp (SpiritHealerAction): the
     // world_safe_locs id to walk to (0 = keep the ordinary pick), the corpse

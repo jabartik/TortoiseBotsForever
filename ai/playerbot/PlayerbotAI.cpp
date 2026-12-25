@@ -8044,6 +8044,18 @@ void PlayerbotAI::PartyRaiseSayEnemiesOnce(Unit* target)
             PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 }
 
+void PlayerbotAI::PartyRaiseSayNoWayOnce(Unit* target)
+{
+    if (!target)
+        return;
+    TortoiseBots::partyraise::RaiseTargetKey const key = PartyRaiseDeathKey(target);
+    if (!TortoiseBots::partyraise::RaiseLineFresh(raiseLinesSaid_, key, TortoiseBots::partyraise::kRaiseNoWaySaid))
+        return;
+    if (Player* master = GetLiveMaster())
+        TellPlayer(master, TortoiseBots::partyraise::RaiseNoWayLine(target->GetName()),
+            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+}
+
 bool PlayerbotAI::PartyRaiseShouldSuppressFollow()
 {
     uint32 const now = WorldTimer::getMSTime();
@@ -8190,6 +8202,14 @@ bool PlayerbotAI::PartyReturnHoldsMovement()
 {
     if (!PartyReturnMarkActive())
         return false;
+    // The first look after the revive: the bot still stands where it came back.
+    if (!partyReturnSpotSet_ && !bot->IsBeingTeleported())
+    {
+        partyReturnSpotSet_ = true;
+        partyReturnX_ = bot->GetPositionX();
+        partyReturnY_ = bot->GetPositionY();
+        partyReturnZ_ = bot->GetPositionZ();
+    }
     Player* const master = GetLiveMaster();
     if (!master || !master->IsAlive())
         return true;
@@ -8200,7 +8220,9 @@ bool PlayerbotAI::PartyReturnHoldsMovement()
     if (TortoiseBots::partyreturn::MessageDue(now, partyReturnToldMs_))
     {
         partyReturnToldMs_ = now;
-        TellPlayer(master, TortoiseBots::partyreturn::EntranceLine(),
+        TellPlayer(master, partyReturnSpotSet_
+                ? TortoiseBots::partyreturn::ReturnWaitLine(bot->GetExactDist(partyReturnX_, partyReturnY_, partyReturnZ_))
+                : TortoiseBots::partyreturn::EntranceLine(),
             PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
     }
     return true;
@@ -8215,6 +8237,7 @@ void PlayerbotAI::SetPartyReturnWait()
     partyReturnMapId_ = bot->GetMapId();
     partyReturnInstanceId_ = bot->GetInstanceId();
     partyReturnToldMs_ = 0;
+    partyReturnSpotSet_ = false;
 }
 
 void PlayerbotAI::NotePartyReturnOrder()

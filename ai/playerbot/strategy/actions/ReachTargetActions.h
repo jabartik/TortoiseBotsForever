@@ -2179,7 +2179,7 @@ namespace ai
                     if (leg.unreachable)
                     {
                         ai->PartyRaiseNoteUnreachable(target);
-                        ai->PartyRaiseSayEnemiesOnce(target); // the "cannot reach" line, once a death
+                        ai->PartyRaiseSayNoWayOnce(target); // once a death, apart from the line about enemies
                         return false;
                     }
                     ai->PartyRaiseClearUnreachable(target);
