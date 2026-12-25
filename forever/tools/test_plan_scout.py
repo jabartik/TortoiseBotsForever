@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for plan_scout.py (checks C1..C11, fixtures and a stub console)."""
+"""Tests for plan_scout.py (checks C1..C12, fixtures and a stub console)."""
 import contextlib
 import io
 import json
@@ -140,6 +140,84 @@ class CleanAndFiringFixture(unittest.TestCase):
         findings, _ = run_scout(steps, [], spawns)
         c3 = by_check(findings, 'C3')
         self.assertEqual([f.severity for f in c3], ['pooled'])
+
+
+class C12Tests(unittest.TestCase):
+    def setUp(self):
+        self.steps = {(1, 4): step('move', 0, 0), (1, 5): step('boss', 60, 0, flags=STAND, entry=101)}
+        self.units = [unit(1, 5, 0, 101, 60, 0)]
+        self.boss = spawn(1, 101, 60, 0, 0)
+
+    def c12(self, *spawns, **kw):
+        findings, _ = run_scout(self.steps, self.units, [self.boss, *spawns], **kw)
+        return by_check(findings, 'C12')
+
+    def test_stand_hit_names_the_next_pull(self):
+        self.steps[(1, 6)] = step('pull', 12, 0, entry=102)
+        self.units.append(unit(1, 6, 0, 102, 12, 0))
+        f, = self.c12(spawn(2, 102, 12, 0, 0))
+        self.assertEqual((f.leg, f.seq, f.severity, f.value_yd), (1, 5, 'hit', 12.0))
+        for text in ('tank stand', '12.0 yd', 'spawn 2', 'entry 102', 'leg 1 seq 6'):
+            self.assertIn(text, f.detail)
+        self.steps[(1, 5)]['kind'] = 'pull'
+        self.assertEqual(self.c12(spawn(2, 102, 12, 0, 0)), [])
+
+    def test_row_point_warn_boundaries_and_other_storey(self):
+        self.steps[(1, 5)]['flags'] = 0
+        findings = self.c12(spawn(2, 102, 80, 0, 0), spawn(3, 103, 88, 0, 0),
+                            spawn(4, 104, 88.1, 0, 0), spawn(5, 105, 62, 0, 8.1))
+        self.assertEqual([(f.severity, f.value_yd) for f in findings], [('warn', 20.0), ('warn', 28.0)])
+        self.assertTrue(all('tank row point' in f.detail and 'never' in f.detail for f in findings))
+
+    def test_already_dead_and_own_formation_are_excluded(self):
+        self.steps[(1, 3)] = step('pull', 2, 0, entry=102)
+        self.units.append(unit(1, 3, 0, 102, 2, 0))
+        f, = self.c12(spawn(2, 102, 2, 0, 0), spawn(3, 103, 14, 0, 0),
+                      spawn(4, 104, -10, 0, 0, npcflag=1), spawn(5, 105, -12, 0, 0, pooled=True),
+                      formations=[(1, 3, 3)])
+        self.assertEqual((f.severity, f.spawns), ('pooled', '5:105@12.0'))
+
+    def test_next_pull_is_named_even_in_the_boss_home_assist_ring(self):
+        self.steps[(1, 5)]['flags'] = 0
+        self.steps[(1, 6)] = step('pull', 65, 0, entry=102)
+        self.units.append(unit(1, 6, 0, 102, 65, 0))
+        f, = self.c12(spawn(2, 102, 65, 0, 0))
+        self.assertIn('leg 1 seq 6', f.detail)
+
+    def test_cli_limits_and_summary(self):
+        args = S.make_parser().parse_args(['--fight-tank-yd', '9', '--fight-seat-yd', '7', '--fight-warn-yd', '3'])
+        thresholds = S.thresholds_from_args(args)
+        findings, meta = run_scout(self.steps, self.units, [self.boss, spawn(2, 102, 12, 0, 0)], **thresholds)
+        f, = by_check(findings, 'C12')
+        self.assertEqual(f.severity, 'warn')
+        summary = S.summary_text('fixture', findings, self.steps, meta)
+        self.assertIn('- C12: 1 (hit 0, info 0, warn 1,', summary)
+        self.assertIn('fight_seat_yd 7', summary)
+        self.assertIn('a wall may be between', S.make_parser().format_help())
+
+    def test_committed_seat_rows_and_raid_map(self):
+        seats = S.load_boss_seats()
+        self.assertEqual(len(seats[289, 10432]), 5)
+        self.assertNotIn((533, 15989), seats)
+        raid_seats = seats[533, 16011]
+        self.assertEqual({name.split()[0] for name, _ in raid_seats}, {'tank', 'melee', 'ranged', 'healer'})
+        self.assertGreater(len(raid_seats), 4)
+        tank = next(point for name, point in raid_seats if name.startswith('tank'))
+        steps = {(1, 5): step('boss', 2909, -3997.41, 274.188, entry=16011)}
+        units = [unit(1, 5, 0, 16011, 2909, -3997.41, 274.188)]
+        spawns = [spawn(1, 16011, 2909, -3997.41, 274.188), spawn(2, 102, *tank)]
+        t = dict(S.DEFAULTS, assist_radius=10.0)
+        findings, _ = S.scout('raid_fixture', 533, steps, units, spawns, {}, [], t)
+        f, = [f for f in by_check(findings, 'C12') if 'tank seat' in f.detail]
+        self.assertEqual((f.severity, f.value_yd), ('hit', 0.0))
+        findings, _ = S.scout('raid_fixture', 531, steps, units, spawns, {}, [], t)
+        self.assertEqual(by_check(findings, 'C12'), [])
+        spawns[1] = spawn(2, 102, tank[0] - 15.0, tank[1], tank[2])
+        for seat_limit, severity in ((15.0, 'warn'), (16.0, 'hit')):
+            with self.subTest(seat_limit=seat_limit):
+                findings, _ = S.scout('raid_fixture', 533, steps, units, spawns, {}, [], dict(t, fight_seat_yd=seat_limit))
+                f, = [f for f in by_check(findings, 'C12') if 'tank seat' in f.detail]
+                self.assertEqual((f.severity, f.value_yd), (severity, 15.0))
 
 
 class C1Tests(unittest.TestCase):

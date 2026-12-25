@@ -863,6 +863,13 @@ different encounter, so the hint stays unless the plan identifies the targets. S
 creatures appear only in a random group or during an event. Repeated hints list all affected sequences on one line
 and rank below other checks.
 
+C12 FIGHT PLACE checks living hostiles on the same storey near boss stands or row points, including on raid plans.
+It also checks configured tank, melee, ranged and healer seats from the shipped migrations.
+Hits are below 20 yd from the tank point or 15 yd from a seat, with warnings up to 8 yd farther.
+Use `--fight-tank-yd`, `--fight-seat-yd` and `--fight-warn-yd` to set those distances.
+Each finding gives the place, distance, spawn ID, creature entry and later kill row or “never”.
+A wall may be between the fight place and the hostile. Pooled spawns are marked as pooled when the input identifies them.
+
 Check the walking map with `python3 forever/tools/plan_mesh_holes.py --plan blackfathom_deeps --mmaps /path/to/mmaps`
 or pass `--dump-plan FILE` for a single plan in the plan scout's SQL format. The checker uses the core's 3 × 5 × 3 yd
 search box and its taller 3 × 50 × 3 yd fallback. It reports a partial route over 5 yd short when the straight line has
