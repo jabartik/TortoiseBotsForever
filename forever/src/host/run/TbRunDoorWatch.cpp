@@ -182,8 +182,7 @@ void CollectNearDoors(Player* bot, std::vector<DoorWatch::NearDoor>& out)
     }
 }
 
-// Every DOOR with a model near the bot, open ones too: the follow wait (FollowShutDoorWaitSec) reads each one's state
-// itself, so a door that shuts is known to it at once, not at the next list.
+// Include open doors so the follow wait and hazard walk can see a door shut before the next list refresh.
 void CollectNearGates(Player* bot, std::vector<DoorWatch::NearDoor>& out)
 {
     if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive() || !bot->GetMap())
@@ -222,7 +221,7 @@ void RefreshNearDoors(RunRec& rec, std::uint32_t nowMs)
     });
     state.nearDoors = std::move(doors);
     state.nearGates.clear();
-    if (tuning::FollowShutDoorWaitSec() > 0)
+    if (tuning::FollowShutDoorWaitSec() > 0 || DungeonRun::Tuning().hazardRest)
     {
         CollectNearGates(ObjectAccessor::FindPlayer(rec.leader), state.nearGates);
         for (auto const& entry : rec.bound)
