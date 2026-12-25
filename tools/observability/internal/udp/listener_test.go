@@ -628,3 +628,13 @@ func TestAppearanceDatagramJoinsTheView3DFrame(t *testing.T) {
 		t.Fatalf("garbage datagram replaced the look: %+v", got)
 	}
 }
+
+// A BOT_PATHS datagram, as runtime/PathCapturePolicy.h writes it (tools/test_path_capture_policy.cpp), reaches the store.
+func TestBotPathsDatagramReachesTheStore(t *testing.T) {
+	l, store, _ := newTestListener()
+	l.processPacket([]byte(`{"v":12,"fmt":1,"session":5,"seq":6,"ts":100,"ts_ms":7000,"type":"BOT_PATHS","commander":"Au","commander_guid":525,"paths":[{"g":808,"n":4,"st":"partial","stall_ms":5000,"p":[[1.2,-2.0,3.0]]}]}`))
+	got := store.BotPaths()
+	if p, ok := got[808]; !ok || p.Reach != "partial" || p.Requests != 4 || p.StallS != 5 || len(p.Points) != 1 || p.Points[0][1] != -2 {
+		t.Fatalf("paths: %+v", got)
+	}
+}

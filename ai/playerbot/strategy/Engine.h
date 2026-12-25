@@ -158,7 +158,7 @@ namespace ai
         // prerequisite/continuation chain runs on the next AI tick. This is
         // intentionally a thin queue entry, not a second movement/combat path.
         bool QueueAction(const std::string& name, float relevance, const Event& event);
-        bool CanExecuteAction(const std::string& name, bool isUseful = true, bool isPossible = true);
+        bool CanExecuteAction(const std::string& name, bool isUseful = true, bool isPossible = true, bool playerOrder = false);
 
     public:
         void AddActionExecutionListener(ActionExecutionListener* listener)

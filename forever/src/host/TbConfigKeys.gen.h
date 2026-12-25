@@ -61,6 +61,7 @@ inline constexpr char const* kConfigKeys[] = {
     "TortoiseBots.Dashboard.ItemsFile",
     "TortoiseBots.Dashboard.LiveHits",
     "TortoiseBots.Dashboard.NamesFile",
+    "TortoiseBots.Dashboard.PathCapture",
     "TortoiseBots.Dashboard.Port",
     "TortoiseBots.Dashboard.RunSummaryDir",
     "TortoiseBots.Dashboard.Runs",

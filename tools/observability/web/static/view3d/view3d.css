@@ -294,6 +294,7 @@ main:has(> .v3d-walls-dock:not([hidden])) .v3d-hud-left { max-height: calc(100% 
 .v3d-run-state { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--fg); }
 .v3d-facts { display: flex; flex-direction: column; gap: 2px; max-height: 190px; overflow-y: auto; overflow-wrap: anywhere; }
 .v3d-sel-hint { font-size: 10px; color: var(--muted); }
+.v3d-sel-why { font-size: 11px; font-weight: 600; }
 .v3d-marks-panel:has(> :nth-child(4)) { min-height: 96px; }
 .v3d-marks-panel { flex: 0 100 auto; min-height: 0; max-height: 170px; overflow-y: auto; font-size: 11px; color: var(--fg); overflow-wrap: anywhere; }
 .v3d-mark { cursor: pointer; padding: 2px 0 2px 6px; border-left: 2px solid #f5b041; margin-bottom: 2px; }
@@ -494,7 +495,7 @@ main:has(> .v3d-walls-dock:not([hidden])) .v3d-hud-left { max-height: calc(100% 
 }
 .v3d-sel-pop > * { flex-shrink: 0; }
 /* Upright phone or a narrow window: there is no middle column, so the panel lies over the left one. */
-@media (max-width: 620px) and (min-height: 501px) { .v3d-sel-pop { grid-column: 1 / -1; } }
+@media (max-width: 620px) and (min-height: 501px) { .v3d-sel-pop { grid-column: 1 / -1; } .v3d-run-panel .v3d-run-pack ~ .v3d-run-pack { display: none; } }
 .v3d-sel-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .v3d-sel-title { font-size: 13px; font-weight: 700; color: var(--fg); }
 .v3d-sel-sub { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -606,6 +607,7 @@ main:has(> .v3d-walls-dock:not([hidden])) .v3d-hud-left { max-height: calc(100% 
   .v3d-overlay { grid-template-columns: 220px minmax(0, 1fr) 276px; }
   .v3d-run-panel { order: -1; }
   .v3d-run-panel .v3d-run-next + .v3d-run-next { display: none; }
+  .v3d-run-panel .v3d-run-pack ~ .v3d-run-pack { display: none; }
   .v3d-party-panel, .v3d-marks-panel { flex: 0 0 auto; }
   .v3d-marks-panel { max-height: none; }
   .v3d-party-panel { max-height: 300px; } /* five fit; a raid scrolls here and the marks stay near */

@@ -3,6 +3,7 @@ package state
 import (
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"tortoise-observability/internal/model"
@@ -222,7 +223,22 @@ func view3DUnit(snap model.BotSnapshot, kind, faction string, race, gender uint8
 	if snap.Player {
 		role = ""
 	}
+	aiOff := ""
+	if snap.Engine == "off" {
+		if aiOff = snap.EngineState; aiOff == "" {
+			aiOff = "no engine"
+		}
+	}
+	var passive []string
+	if view3DHasStrategy(snap.Strategy, "passive") {
+		passive = append(passive, "co")
+	}
+	if view3DHasStrategy(snap.StrategiesNC, "passive") {
+		passive = append(passive, "nc")
+	}
 	return model.View3DUnit{
+		AIOff:      aiOff,
+		Passive:    strings.Join(passive, " "),
 		ID:         strconv.FormatUint(uint64(snap.GUID), 10),
 		Name:       name,
 		Kind:       kind,
@@ -247,6 +263,16 @@ func view3DUnit(snap model.BotSnapshot, kind, faction string, race, gender uint8
 		Dead:       snap.State == "dead",
 		Role:       role,
 	}
+}
+
+// view3DHasStrategy matches one whole name of a strategy list ("a, b, c").
+func view3DHasStrategy(list, name string) bool {
+	for _, part := range strings.Split(list, ",") {
+		if strings.TrimSpace(part) == name {
+			return true
+		}
+	}
+	return false
 }
 
 // appearanceForLocked builds the viewer's character spec: the module's

@@ -165,7 +165,7 @@ class StuckMeleeWiring(unittest.TestCase):
 
 class TraceAndDocs(unittest.TestCase):
     def test_the_same_fields_go_to_the_run_trace(self):
-        note = body(RUN_TRACE, "void RunTraceService::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName, std::string const& info1,", "\n}\n")
+        note = body(RUN_TRACE, "void RunTraceSession::NoteBotEvent(PlayerbotAI* ai, std::string const& eventName, std::string const& info1,", "\n}\n")
         self.assertIn('eventName == "StepOut"', note)
         self.assertIn('e.ev = "hunter_step_out"', note)
         self.assertIn("e.s = info1", note)
