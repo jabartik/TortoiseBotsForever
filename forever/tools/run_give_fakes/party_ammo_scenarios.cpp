@@ -235,6 +235,14 @@ static void LiveRunIsLeftAlone()
     TortoiseBots::run::gBotInLiveRun = true;
     partyammo::Tick(w.bot);
     EXPECT(w.bot->GetItemCount(kRoughArrow) == 0, "the party rule refilled inside a live run");
+
+    // The run refills the others; a player's own hunter gets nothing there and must still say it is low.
+    World own(false, false, true);
+    TortoiseBots::run::gBotInLiveRun = true;    // the new world reset it
+    partyammo::Tick(own.bot);
+    EXPECT(own.bot->GetItemCount(kRoughArrow) == 0, "an own character got free ammunition in a run");
+    EXPECT(own.ai.partyLines.size() == 1 && own.ai.partyLines[0] == kLowAmmoText, "the own character ran low in a run without a word");
+    TortoiseBots::run::gBotInLiveRun = false;
 }
 
 static void WarriorThrownForAPull()
@@ -326,6 +334,12 @@ static void PartyRuleServesOnlyWhenItCanRefill()
 {
     World w(false, true, false);
     EXPECT(partyammo::Serves(w.bot), "the party rule did not serve a pool hunter under a real player");
+    // Dead is not "not served": the item cheat would hand a dead bot a stack that stays.
+    w.bot->alive = false;
+    EXPECT(partyammo::Serves(w.bot), "a dead party bot was left to the item cheat");
+    partyammo::Tick(w.bot);
+    EXPECT(w.bot->GetItemCount(kRoughArrow) == 0, "a dead bot was refilled");
+    w.bot->alive = true;
     w.bot->inBattleground = true;
     EXPECT(!partyammo::Serves(w.bot), "the party rule claimed to serve in a battleground");
     w.bot->inBattleground = false;

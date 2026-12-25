@@ -105,10 +105,11 @@ namespace ai
     // Whether the way to a party member passes an idle pack, on a path kept for a second (PartyWayPolicy.h).
     bool PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal);
     // R1: one checked leg of the walk to a dead party member's stopping point (no step that wakes an idle pack).
-    // `pending`: stands around the body are still being tried, a few a call.
-    struct RaiseWalkLeg { bool blocked = false; bool unreachable = false; bool hasLeg = false; float x = 0.0f, y = 0.0f, z = 0.0f; bool pending = false; };
+    // `pending`: stands around the body are still being tried, a few a call. `deferred`: the tick had no search left.
+    struct RaiseWalkLeg { bool blocked = false; bool unreachable = false; bool hasLeg = false; float x = 0.0f, y = 0.0f, z = 0.0f; bool pending = false; bool deferred = false; };
     // `packs`: the creatures that blocked this way before, read again wherever they stand; on a blocked way, all that block it.
-    RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs = nullptr);
+    RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs = nullptr,
+        std::size_t keepSearches = 0);
 
     class ReachTargetAction : public MovementAction, public Qualified
     {
@@ -2134,8 +2135,8 @@ namespace ai
         virtual std::string GetTargetName() override { return "party member to resurrect"; }
 
         // R1: a player-led party's healer reads the whole way to a dead member before she walks it in short legs, so she
-        // never steps into an idle pack; a blocked way keeps her beside the player until it reads free (read at most every
-        // 10 s, without walking), and a raiser short of mana does not walk.
+        // never steps into an idle pack; a blocked way, or none at all, keeps her beside the player until the body, the player
+        // or that pack moves, or 20 s pass, and it reads free (a read, without walking); a raiser short of mana does not walk.
         virtual bool isUseful() override
         {
             Unit* const target = GetTarget();
@@ -2161,8 +2162,9 @@ namespace ai
                 float const stopYd = seen ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
                 if (!seen || bot->GetDistance(target) > stopYd)
                 {
-                    if (ai->PartyRaiseUnreachable(target))
-                        return false; // looked for a way (and every stand) a moment ago and found none
+                    // A leg for this body a moment ago: a refusal now stops a walk already begun.
+                    bool const walking = raiseLegTarget_ == target->GetGUID() &&
+                        static_cast<uint32>(WorldTimer::getMSTime() - raiseLegMs_) < 5000;
                     std::vector<ObjectGuid> packs;
                     RaiseWalkLeg const leg = RaiseWalkLegFor(ai, bot, target, stopYd, &packs);
                     if (leg.pending)
@@ -2170,7 +2172,7 @@ namespace ai
                     if (leg.blocked)
                     {
                         ai->PartyRaiseClearUnreachable(target);
-                        ai->PartyRaiseNoteBlocked(target, rangeYd, packs);
+                        ai->PartyRaiseNoteBlocked(target, rangeYd, packs, walking);
                         ai->PartyRaiseSayEnemiesOnce(target);
                         if (sServerFacade.isMoving(bot))
                             ai->StopMoving();
@@ -2178,8 +2180,12 @@ namespace ai
                     }
                     if (leg.unreachable)
                     {
+                        // Held like a blocked way, or she sets out for him again as soon as a read finds a first step.
+                        ai->PartyRaiseNoteBlocked(target, rangeYd, packs, walking);
                         ai->PartyRaiseNoteUnreachable(target);
                         ai->PartyRaiseSayNoWayOnce(target); // once a death, apart from the line about enemies
+                        if (sServerFacade.isMoving(bot))
+                            ai->StopMoving();
                         return false;
                     }
                     ai->PartyRaiseClearUnreachable(target);

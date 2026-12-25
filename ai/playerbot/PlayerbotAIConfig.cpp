@@ -1583,6 +1583,7 @@ bool PlayerbotAIConfig::Initialize()
     sapApproachAvoidPack = config.GetBoolDefault("AiPlayerbot.SapApproachAvoidPack", false);
     warriorGapCloser = config.GetBoolDefault("AiPlayerbot.WarriorGapCloser", false);
     announceSunderStacks = config.GetBoolDefault("AiPlayerbot.AnnounceSunderStacks", false);
+    warriorTankKeptRage = config.GetBoolDefault("AiPlayerbot.WarriorTankKeptRage", false);
     hunterViperOnLowMana = config.GetBoolDefault("AiPlayerbot.HunterViperOnLowMana", true);
     hunterCarveInReachOnly = config.GetBoolDefault("AiPlayerbot.HunterCarveInReachOnly", false);
     hunterSummonHawk = config.GetBoolDefault("AiPlayerbot.HunterSummonHawk", false);

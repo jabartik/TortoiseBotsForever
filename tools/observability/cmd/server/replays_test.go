@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -192,5 +195,44 @@ func TestReplayMutationsRequireSameOrigin(t *testing.T) {
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("same-origin DELETE: got %d", rec.Code)
+	}
+}
+
+// TestReplayDeleteSaysWhichFailure: a fight that is not there and one the disk would not give up are two answers, and
+// neither names a path.
+func TestReplayDeleteSaysWhichFailure(t *testing.T) {
+	dir := t.TempDir()
+	rs, err := replays.Open(dir, replays.Limits{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := rs.Save(replays.Record{Key: "k", Commander: "G"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A folder with something in it in the file's place cannot be removed, whoever runs the test.
+	path := filepath.Join(dir, e.ID+".json")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("DELETE /api/v1/combat/replays/{id}", replayDeleteHandler(rs))
+	for _, tc := range []struct {
+		id   string
+		code int
+		want string
+	}{
+		{"0000000000000000", http.StatusNotFound, "no such saved fight"},
+		{e.ID, http.StatusInternalServerError, "could not be deleted; see the dashboard log"},
+	} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("DELETE", "/api/v1/combat/replays/"+tc.id, nil))
+		body := rec.Body.String()
+		if rec.Code != tc.code || !strings.Contains(body, tc.want) || strings.Contains(body, dir) {
+			t.Errorf("delete %s: got %d %q, want %d with %q and no path", tc.id, rec.Code, body, tc.code, tc.want)
+		}
 	}
 }

@@ -7,11 +7,23 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 
 - Now on, bot-led runs only: `TortoiseBots.Run.OwnStepsShutDoors`, `SideRoomGates`, `HoldClearOfIdle`, `IdlePackFloor`, `StandPullLeaveLaterRow`, `RetryRefusedMove`, `FollowShutDoorWaitSec` = 30.
+- Dungeon runs: with `OwnStepsShutDoors` and `FollowShutDoorWaitSec` a healer is no longer walked through a shut gate to get sight of the fighting tank; he waits and goes when it opens
+- A healer that cannot reach your dead member stays with you instead of walking to and fro; it looks again when something has moved, else after 20 s.
+- Blackfathom Deeps: proven route (394 steps, no deaths, 25 December): walks round the pools and keeps clear of the shut portal (#1265)
+- With `TortoiseBots.Run.MemberFloorRescue` (off) a bot on a lift, in a jump or in a fall is no longer brought up; one under the floor still is after 3 s (#1319)
+- A refused `.bot follow` now gives its reason (`the way would wake enemies`) instead of `can't follow: follow`.
+- A dead bot in a dungeon you lead now waits only for the `stay` or `wait` of somebody who may order it, not of any party member.
+- A player's own character that runs low on arrows or thrown weapons in a dungeon run now says `I am low on arrows`; the run gives it none.
 - Raising with you: a bot with no way to the body says so instead of naming enemies, and one stopped after leaving the entrance no longer says it is at the entrance.
 - A `follow` order refused in a fight because the walk would wake enemies is now answered in words (`TortoiseBots.Run.HoldClearOfIdle`).
+- Dungeon runs: a leg with several locked doors now watches all of them, not only the first: the shut one next on the way is opened, also one that shut again ahead of the party.
+- Dungeon runs: with the lead bot dead and everybody who waits in the water, the dead are raised at the last dry clear point; in a player-led run no walk to a dead player goes out while the lead bot lies dead (#1319)
+- Damage-dealing warriors count the rage Tactical Mastery really keeps: Arms now swaps stance to Pummel. Tanks only with `AiPlayerbot.WarriorTankKeptRage` (off) (#210).
+- In a party an Arms warrior in Battle Stance now takes a listed cast and swaps to Pummel it when nobody can kick without a stance swap (#210).
 - With `AiPlayerbot.RangedChaseOwnSide` (off) a ranged bot or healer in range and sight no longer walks round its target when it turns, and walks into range on its own side.
 - Shadowfang Keep: proven route (309 steps, no deaths, 25 December): opens the Cell Door before Rethilgore and waits for Arugal's Lair after Nandos (#1265)
 - Party chat: the healers of a party or raid now share the 60 s limit, so one of them says a drink, near-empty or ready line, not each of them.
+- Party chat in a raid: of the healers who would say the same line at once, the one with the least mana says it.
 - Raising with a player costs fewer path searches. An invite no longer dismisses a hired bot who is in another group, and no answer tells you to `.bot logout` a hire.
 - With `TortoiseBots.Run.TankTakesReachEnemy` (off) a run's tank that may not walk to its target takes an attacker in melee range after 3 s, and goes back later.
 - `.tb master <bot> none` releases only the named bot: nobody leaves the party and the other bots keep their master. It is refused (`lead-held`) while bots are bound to that bot itself (a run).
@@ -96,6 +108,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with bots
 
+- In your party a bot under or over you no longer counts as arrived in its place and walks on to you. A run trace records where each follower is wanted. Runs led by bots are unchanged.
 - In a party you lead, a healer who cannot reach a dead member stays beside you instead of running to the enemies and back, and a body behind a thin wall no longer leaves her waiting there.
 - `.bot add` for a bot in another party names `.bot logout` instead of a GameMaster command, and a rest your dungeon run orders is no longer held back by your last order.
 - A new character (hired bot, pool bot or your own) no longer picks up the saved orders of a deleted character that had the same number, which could leave a bot doing nothing.
@@ -175,10 +188,11 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Server owners
 
+- Docs: corrected three statements: players start a run with `.bot run`, hired companions' pets train too, and the hire gear list is from the Turtle era
 - Update step 1 (config): check old config files for `= 0` on new dungeon defaults, `AiPlayerbot.DungeonRunAutoCc = 1`, or `AiPlayerbot.DungeonRunMaxMinutes = 180`, which keep old behaviour; delete them or set the new values.
 - Update step 2 (guide & preflight): follow [the update and rollback guide](docs/server/install.md#updating); `module_update_preflight.py --world stopped` checks SQL with `--source-dir` and returns `NOT CHECKED` (exit 3) otherwise.
 - Update step 3 (core & WorkerThreads): build against ForeverCore 0.1.44 (`forever/PINNED_CORE`, `a7675fb9b7`) and update core DB files together; keep `CharacterDatabase.WorkerThreads = 1` for the offline AH buyer (refuses `> 1`).
-- Update step 4 (buyout table): the AH buyer renames `tortoise_bots_ahbot_buyout` to `tortoise_bots_ahbot_buyout_old` (unread); inspect unfinished rows with `SELECT * FROM tortoise_bots_ahbot_buyout_old ORDER BY created_at;`.
+- Update step 4 (buyout table): the AH buyer renames `tortoise_bots_ahbot_buyout` to `tortoise_bots_ahbot_buyout_old`; unfinished rows are settled once at the server's start, unclear ones stay for a game master (`tb_settled = 3`).
 - Missing creature or object data no longer stops the server, and renamed Barrow Deeps and Hyjal Summit boss plans migrate automatically.
 - Server-wide freezes from bot jump-shortcut searches and cross-map portal checks are fixed; shortcut searches cap at 50 ms per turn and portal destinations cache at startup.
 - `.bot version` and `.tb version` show the module version, commit, and core commit.
@@ -198,6 +212,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Hazard timings (`AiPlayerbot.ReactionMetrics`) count a bot still in a cloud at a run's end once, and only its time inside the run.
 - Switching the 3D view's path capture off clears its paths at once, and bot pool recovery logs the pool accounts it leaves alone.
+- 3D view and fight debugger: the recording hint names `.tb trace`, a refused keep or delete says why, and a long fight's saved replay keeps early decisions.
 - A party bot outdoors no longer revives at its body among enemies: it takes a free spot or waits as a ghost, tells the party, and after 5 minutes revives at a free graveyard.
 - `AiPlayerbot.PlayerGraveyardRevive` (off): with you alive at the graveyard such a ghost with no free spot comes back at the spirit healer, at 25 % durability.
 - Reloading quests while the module is disabled no longer crashes the server when re-enabled (codeofthelich).

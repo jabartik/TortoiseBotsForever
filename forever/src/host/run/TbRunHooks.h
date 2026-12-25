@@ -66,6 +66,8 @@ ObjectGuid BotRunKillFirstBoss(Player* bot);
 ObjectGuid BotLedRunLead(Player* bot);                          // BotCommands::BotLedRunLead (empty: no bot-led run)
 // BotCommands::RunNearShutDoors: the door watch's cached shut DOOR list near the run (null: none).
 std::vector<DoorWatch::NearDoor> const* BotRunNearShutDoors(Player* bot);
+// BotCommands::RunNearGates: the same watch's list of every DOOR near the run, open or shut (null: none).
+std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot);
 // BotCommands::NoteDoorVeto: queues one `door-veto` event for the member's run (once per member, door and step).
 void BotRunNoteDoorVeto(Player* member, std::uint32_t door, std::string const& action);
 // BotCommands::NoteRunBotMoved: the run event of a teleport the bot AI did (nothing for a bot of no live run).

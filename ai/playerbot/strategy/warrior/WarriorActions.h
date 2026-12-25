@@ -52,9 +52,7 @@ namespace ai
             if (!CastBuffSpellAction::isUseful())
                 return false;
             uint32 whirlwind = AI_VALUE2(uint32, "spell id", "whirlwind");
-            unsigned tmRank = TacticalMasteryRank(bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_1),
-                bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_2), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_3),
-                bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_4), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_5));
+            unsigned tmRank = WarriorTacticalMasteryRank(ai, bot);
             Group* group = bot->GetGroup();
             return ShouldWhirlwindStanceDance(whirlwind && sServerFacade.IsSpellReady(bot, whirlwind),
                 ai->HasAura("berserker stance", bot),
@@ -78,9 +76,7 @@ namespace ai
                 return false;
             uint32 pummel = AI_VALUE2(uint32, "spell id", "pummel");
             Unit* target = AI_VALUE(Unit*, "interrupt target::pummel");
-            unsigned tmRank = TacticalMasteryRank(bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_1),
-                bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_2), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_3),
-                bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_4), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_5));
+            unsigned tmRank = WarriorTacticalMasteryRank(ai, bot);
             return ShouldPummelStanceDance(pummel && sServerFacade.IsSpellReady(bot, pummel),
                 ai->HasAura("berserker stance", bot),
                 AI_VALUE2(uint8, "rage", "self target"), tmRank,

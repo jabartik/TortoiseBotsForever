@@ -603,23 +603,31 @@ void RelaxTankForPull(Player* tank, PlayerbotAI* ai, bool fromRun)
 }
 
 // Role: the forced role of the AI, then a rebuild of the kit from it (the slice's AiFactory reads it), then the movement mode back as it was.
-void ApplyKit(PlayerbotAI* ai, uint8 role, bool setRole)
+void ApplyKit(PlayerbotAI* ai, uint8 role, bool setRole, bool adopting = false)
 {
     if (setRole)
         ai->SetForcedRole(role);
     // ResetStrategies drops the sight overlay and ends the pull window. Coalesce
     // rebuilds until the owner releases the hold, including any movement still owed.
-    ai->SetKitPending(ai->SightHoldActive() || ai->HasPullWindow());
+    // A queued rekit can arrive before the deferred bind gets its turn.
+    adopting = adopting || ai->KitAdoptionPending();
+    ai->SetKitPending(ai->SightHoldActive() || ai->HasPullWindow(), adopting);
     if (ai->KitPending())
         return;
 
-    bool const freeMove = ai->HasStrategy("free", BotState::BOT_STATE_NON_COMBAT);
+    bool const freeMove = !adopting && ai->HasStrategy("free", BotState::BOT_STATE_NON_COMBAT);
     bool const stay = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
     bool const guard = ai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
     // #1265: the run's stay stays the run's through the new kit; unmarked, the run's end takes it for the player's and the bot stands on.
     bool const runStay = stay && ai->RunHoldActive();
-    bool const wander = ai->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT);
-    bool const passive = ai->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT);
+    // Only a free bot is adopted, and its wander comes from its own free kit (RandomBotNonCombatStrategies): nobody
+    // ordered it, so the bot follows its new master.
+    bool const wander = !adopting && ai->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT);
+    // Passive is independent of movement. A hold covers combat and non-combat,
+    // while a strategy edit can address just one engine.
+    bool const passiveCombat = ai->HasStrategy("passive", BotState::BOT_STATE_COMBAT);
+    bool const passiveIdle = ai->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT);
+    bool const passiveReaction = ai->HasStrategy("passive", BotState::BOT_STATE_REACTION);
     // The saved position map predates the current orders. Keep the live map as a
     // whole, except for a leftover pull anchor with no window to release it.
     auto live = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
@@ -632,8 +640,14 @@ void ApplyKit(PlayerbotAI* ai, uint8 role, bool setRole)
     ai->ResetStrategies();
     ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get().swap(live);
     char const* mode = freeMove ? "free" : stay ? "stay" : guard ? "guard" :
-        wander ? "wander" : passive ? "passive" : "follow";
+        wander ? "wander" : "follow";
     ai->SetMovementStrategy(mode);
+    if (passiveCombat)
+        ai->ChangeStrategy("+passive", BotState::BOT_STATE_COMBAT);
+    if (passiveIdle)
+        ai->ChangeStrategy("+passive", BotState::BOT_STATE_NON_COMBAT);
+    if (passiveReaction)
+        ai->ChangeStrategy("+passive", BotState::BOT_STATE_REACTION);
     if (runStay)
         ai->SetRunHoldActive(true);
 }
@@ -1011,6 +1025,8 @@ bool SuperviseStandLeash(Player* bot, PlayerbotAI* ai)
     {
         if (!PartyWalkAllowed(ai, wx, wy, wz) || ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz))
             return false;
+        if (ai::FollowShutDoorHoldsWalkBack(ai, bot, wx, wy, wz))
+            return false;
         MovePointCompat(*bot->GetMotionMaster(), 0, wx, wy, wz, MOVE_PATHFINDING);
         if (!ai::StandLeashWalkBackRemember(ai, bot)) // Codex r18: the core's launched route is read first; a failing one is stopped (hold in place)
             return false;
@@ -1040,6 +1056,9 @@ bool SuperviseStandLeash(Player* bot, PlayerbotAI* ai)
     // Codex r15: the walk back takes the idle-pack route guard like every other walk of a member under the leash.
     if (ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz))
         return false;
+    // TortoiseBots.Run.OwnStepsShutDoors: not through a shut door the member waits at.
+    if (ai::FollowShutDoorHoldsWalkBack(ai, bot, wx, wy, wz))
+        return false;
     MovePointCompat(*bot->GetMotionMaster(), 0, wx, wy, wz, MOVE_PATHFINDING);
     if (!ai::StandLeashWalkBackRemember(ai, bot))
         return false;
@@ -1060,6 +1079,13 @@ void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)
         return;
     if (ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz)) // Codex r15: the same idle-pack route guard
         return;
+    // TortoiseBots.Run.OwnStepsShutDoors: a healer behind a shut door has no sight of the tank and is "outside" however
+    // near (Stratholme's trap gate): no walk through it while he waits there, and it is asked again soon.
+    if (ai::FollowShutDoorHoldsWalkBack(ai, bot, wx, wy, wz))
+    {
+        ai::FightTetherWalkHeld(bot);
+        return;
+    }
     MovePointCompat(*bot->GetMotionMaster(), ai::kFightTetherGuardMoveId, wx, wy, wz, MOVE_PATHFINDING);
     if (!ai::StandLeashWalkBackRemember(ai, bot))
         return;
@@ -1886,7 +1912,10 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
         if (ai::PullStrategy* standPull = ai::PullStrategy::Get(ai))
             if (standPull->IsCommandStationary())
                 standPull->CancelStationaryPull();
-        return act("follow chat shortcut", Event("tb order", std::string(), owner)) ? "ok" : "fail:follow";
+        ai->TakeFollowWalkRefused();     // a chat word's earlier refusal is not this order's
+        if (act("follow chat shortcut", Event("tb order", std::string(), owner)))
+            return "ok";
+        return ai->TakeFollowWalkRefused() ? "fail:follow-wakes" : "fail:follow";
     }
     if (o.verb == "stay")
     {
@@ -2769,6 +2798,11 @@ bool RoleHeldByFeature(Player* bot)
     ObjectGuid const guid = bot->GetGUID();
     return run::LiveRunMember(guid) || TortoiseBots::lfg::FillHoldsBot(guid) || TortoiseBots::groupfinder::ListingHoldsBot(guid) ||
         TortoiseBots::botlfg::IsCrewMember(guid);
+}
+
+void RebuildBoundKit(PlayerbotAI* ai)
+{
+    ApplyKit(ai, ai->GetForcedRole(), false, true);
 }
 
 bool QueueRekit(Player* bot, std::string& code, uint32* seq)

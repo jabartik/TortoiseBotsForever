@@ -125,6 +125,7 @@ bool rangedWalkForSight = false;      // TortoiseBots.Run.RangedWalkForSight; wr
 bool tankHoldsKillFirstBoss = false;  // TortoiseBots.Run.TankHoldsKillFirstBoss; written at config load
 bool tankTakesReachEnemy = false;     // TortoiseBots.Run.TankTakesReachEnemy; written at config load
 int followShutDoorWaitSec = 30;    // TortoiseBots.Run.FollowShutDoorWaitSec; written at config load (0 = off)
+bool ownStepsShutDoors = true;     // TortoiseBots.Run.OwnStepsShutDoors; written at config load
 
 } // namespace
 
@@ -182,6 +183,11 @@ int FollowShutDoorWaitSec()
     return followShutDoorWaitSec;
 }
 
+bool OwnStepsShutDoorsOn()
+{
+    return ownStepsShutDoors;
+}
+
 void LoadConfig()
 {
     corruptAbort = sConfigMgr->GetBoolDefault("TortoiseBots.Run.CorruptAbort", true);
@@ -194,6 +200,7 @@ void LoadConfig()
     rangedWalkForSight = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RangedWalkForSight", false);
     tankHoldsKillFirstBoss = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TankHoldsKillFirstBoss", false);
     tankTakesReachEnemy = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TankTakesReachEnemy", false);
+    ownStepsShutDoors = sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", true);
     RunTuning const defaults{};
     RunTuning tuning = defaults;
     std::string clamped;

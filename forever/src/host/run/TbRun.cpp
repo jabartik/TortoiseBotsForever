@@ -3139,6 +3139,15 @@ bool MemberWaitsForTransport(Player* member)
     return tbhost::ride::HoldsMovement(member);
 }
 
+// The member stands on a lift's deck, its passenger or not. The core moves a lift with its animation, so one that is away
+// is not found under it.
+bool StandsOnLiftDeck(Player const* member)
+{
+    GameObject const* const lift = member->FindNearestGameObjectOfType(GAMEOBJECT_TYPE_TRANSPORT, offlevel::kDeckSearchYd);
+    return lift && offlevel::OnDeck(member->GetPositionX() - lift->GetPositionX(),
+        member->GetPositionY() - lift->GetPositionY(), member->GetPositionZ() - lift->GetPositionZ());
+}
+
 // TortoiseBots.Run.MemberFloorRescue (default 0): a member on another floor than its party with no way to the lead bot is
 // teleported beside him, in a fight too unless an enemy can reach it (TbRunOffLevelPure.h). The far bring waits for the fight to end and the off-floor
 // rescue is the lead bot's alone. A bot-only party, a lead bot on safe floor.
@@ -3177,17 +3186,20 @@ void MemberFloorRescueTick(RunRec& rec, Player* lead, DungeonRun::Facts const& f
         off.onPurpose = parted || run.reviveBring.count(m.name) || run.farBringDue.count(m.name) ||
             run.routeReturn.count(m.name) || run.routeReturnResumeFromSummon.count(m.name);
         off.afloat = m.inWater || member->GetTransport() != nullptr;
+        off.onDeck = std::fabs(m.z - f.leadZ) > offlevel::kDzYd && StandsOnLiftDeck(member);
         off.waitTransport = MemberWaitsForTransport(member);
         off.liftRow = RowUsesLift(*run.plan, run.step, lead, member) || RowUsesLift(*run.plan, run.step + 1, lead, member);
         off.leadAfloat = f.leadInWater || f.leadOnTransport;
-        off.exempt = m.frozen || m.held || m.airborne || m.offPlanMap || m.otherCopy ||
+        off.falling = m.airborne || member->IsFalling();
+        off.exempt = m.frozen || m.held || member->HasUnitState(UNIT_STATE_JUMPING) || m.offPlanMap || m.otherCopy ||
             (m.staying && m.stayKnown && std::fabs(m.stayZ - m.z) <= offlevel::kDzYd);
         off.noWayToLead = (m.pathLeadKind == DungeonRun::NavWay::Truncated ||
             m.pathLeadKind == DungeonRun::NavWay::MemberOffMesh) && m.pathLeadAgeMs <= DungeonRun::kFellWayFreshMs;
+        off.wayUnread = m.pathLeadKind == DungeonRun::NavWay::NoQuery && m.pathLeadAgeMs <= DungeonRun::kFellWayFreshMs;
         off.reachable = EnemyCanReach(member);
         off.z = m.z;
         off.leadZ = f.leadZ;
-        if (!offlevel::Due(rec.offLevel[m.name], offlevel::Off(off, otherZ), nowMs, run.step))
+        if (!offlevel::Due(rec.offLevel[m.name], offlevel::Off(off, otherZ), m.z, nowMs, run.step, off.falling))
             continue;
         PlayerbotAI* const memberAi = PlayerbotAIStorage::Instance().GetAI(member);
         if (memberAi && ai::SideRoomCutOff(memberAi, member))
@@ -6105,6 +6117,14 @@ std::vector<DoorWatch::NearDoor> const* BotRunNearShutDoors(Player* bot)
     if (!rec || rec->run.state != State::Running || IsPlayerLed(*rec) || !rec->run.plan)
         return nullptr;
     return rec->doorWatch.nearDoors.empty() ? nullptr : &rec->doorWatch.nearDoors;
+}
+
+std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot)
+{
+    RunRec* rec = bot ? RunOfBot(bot) : nullptr;
+    if (!rec || rec->run.state != State::Running || IsPlayerLed(*rec) || !rec->run.plan)
+        return nullptr;
+    return rec->doorWatch.nearGates.empty() ? nullptr : &rec->doorWatch.nearGates;
 }
 
 void BotRunNoteDoorVeto(Player* member, std::uint32_t door, std::string const& action)

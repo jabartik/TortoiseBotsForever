@@ -147,8 +147,13 @@ class IdleClearWiring(unittest.TestCase):
                         shortcut.index("MoveTo(loc.mapId"))
         # A player's follow order refused for a sleeping pack is answered, not dropped in silence.
         refusedOrder = shortcut[shortcut.index("FormationWalkRefused(ai, bot, loc.x"):shortcut.index("MoveTo(loc.mapId")]
-        self.assertIn("if (announce)", refusedOrder)
+        # Only to a player who typed the word: a run's or the host's follow was no order of his.
+        self.assertIn('if (announce && event.GetOwner() && source != "tb order" && source != "host summon")', refusedOrder)
         self.assertIn("I cannot come yet, the way would wake enemies.", refusedOrder)
+        # `.bot follow` gets the same reason: the refusal is noted for the order queue.
+        self.assertIn("ai->NoteFollowWalkRefused();", refusedOrder)
+        follow = body(ORDERS, 'if (o.verb == "follow")')
+        self.assertIn('ai->TakeFollowWalkRefused() ? "fail:follow-wakes" : "fail:follow"', follow)
         # In a fight the station reads no replacement place: a waking place or way leaves the bot where it stands.
         trigger = text("ai/playerbot/strategy/triggers/RangeTriggers.h")
         self.assertIn("if (ai::FormationWalkGuardOn(ai, bot))", trigger)

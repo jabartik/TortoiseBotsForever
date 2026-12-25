@@ -49,6 +49,7 @@ namespace ai {
 struct StandPullIdlePack {};
 bool TankFaceAwayNeeded(PlayerbotAI*);
 bool ClearOfIdleStepsOn(Player*){return false;}
+bool doorShut=false;bool OwnStepShutDoorPathVetoed(PlayerbotAI*,Player*,float,float,float,char const*){return doorShut;}
 void CollisionIdlePacksRead(PlayerbotAI*,Player*,std::vector<StandPullIdlePack>&){}
 bool WalkWakesIdlePack(Player*,WorldPosition const&,WorldPosition const&,std::vector<StandPullIdlePack> const&){return false;}
 void IdleStepRefusedLog(Player*,char const*){}
@@ -74,8 +75,10 @@ int main(){
  unsigned beforeReads=reads,beforeRays=rays;
  current=&first;now=11999;assert(!action.Execute(event));
  assert(reads==beforeReads && rays==beforeRays); // backoff precedes host snapshot and LOS
- now=12000;assert(action.Execute(event));assert(rays>beforeRays);
- now=17000;
+ // A way through a shut door is no way to turn him.
+ now=12000;ai::doorShut=true;assert(!action.Execute(event));ai::doorShut=false;
+ now=15000;assert(action.Execute(event));assert(rays>beforeRays);
+ now=20000;
  // A run stand is authoritative even with no combat stay strategy.
  brain.runHold=true;assert(!TankFaceAwayNeeded(&brain));assert(!action.Execute(event));brain.runHold=false;
  sPlayerbotAIConfig.tankFaceAway=false;assert(!TankFaceAwayNeeded(&brain));assert(!action.Execute(event));
