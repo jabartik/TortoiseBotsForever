@@ -7,10 +7,12 @@ Run: python3 -m unittest forever/tools/test_hire_invite_play.py
 """
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
 
-from test_raise_action_play import definition, text
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from test_raise_action_play import definition, text  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCENARIOS = ROOT / "forever/tools/hire_invite_fakes/scenarios.cpp"
