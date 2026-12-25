@@ -1281,8 +1281,7 @@ std::string TwoTriggers::getName()
 static bool OffensiveBoostHeld(PlayerbotAI* ai, Player* bot, Unit* target)
 {
     constexpr BotState combat = BotState::BOT_STATE_COMBAT;
-    if (ai->HasStrategy("passive", combat) || ai->HasStrategy("hold position", combat) ||
-        WaitForAttackStrategy::ShouldWait(ai) || IsDpsHeld(ai, bot, target))
+    if (ai->HasStrategy("passive", combat) || WaitForAttackStrategy::ShouldWait(ai) || IsDpsHeld(ai, bot, target))
         return true;
 
     // These self-buffs carry no threat type, so the action multiplier cannot hold them for the tank.

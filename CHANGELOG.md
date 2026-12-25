@@ -4,8 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
-- Bots without a player master can use offensive cooldowns against world and dungeon-plan bosses above 60% health.
-  These casts wait through threat back-off, tank pull delays and player holds.
+- Bots without a player master can use offensive cooldowns against world and dungeon-plan bosses above 25% health.
+  These casts wait through threat back-off, tank pull delays and a passive order.
 - Fury warrior bots level 20 and up save more rage for Bloodthirst and Whirlwind before queuing Heroic Strike.
   They can also use Death Wish on melee elites above 60% health. Removed the inactive instant Slam row.
 - Bots: while its own Blizzard, Volley, Rain of Fire or Hurricane runs over 3 or more enemies, a bot no longer cuts it with its own damage spell or debuff; Disengage and other threat drops, kicks, enemy dispels, roots, stuns and sheep, shields and heals, a cast a player ordered and a bot under low health still break it, and so does a sheeped or sapped enemy in the area

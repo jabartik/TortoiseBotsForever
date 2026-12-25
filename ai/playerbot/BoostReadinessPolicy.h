@@ -16,7 +16,8 @@
 namespace ai
 {
     constexpr float kBoostBalanceLimit = 50.0f;
-    constexpr float kBoostTargetHealthFloor = 60.0f;
+    constexpr float kBoostTargetHealthFloor = 25.0f; // a boss below it is nearly dead
+    constexpr float kEliteBoostHealthFloor = 60.0f;  // an elite dies fast: only early in the fight
 
     inline bool BoostSituationReady(bool hasRealPlayerMaster, std::uint8_t balance,
                                     float balanceLimit = kBoostBalanceLimit, bool targetQualifies = false,

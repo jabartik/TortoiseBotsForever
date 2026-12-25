@@ -50,8 +50,8 @@ Without an override, role detection uses:
 
 ## Shared Bot Behaviors
 
-Bots without a real player as master can use offensive cooldowns on world bosses and dungeon-plan bosses above 60%
-health. These casts wait through tank pull delays, threat back-off, boss damage holds and player hold orders.
+Bots without a real player as master can use offensive cooldowns on world bosses and dungeon-plan bosses above 25%
+health. These casts wait through tank pull delays, threat back-off, boss damage holds and a passive order.
 This also applies to *Berserking* and *Blood Fury*. Each ability still has its usual opportunities in other fights.
 
 | Subsystem | Trigger | Bot Behavior |

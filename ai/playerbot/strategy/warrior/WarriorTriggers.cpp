@@ -234,5 +234,6 @@ bool FuryDeathWishTrigger::IsBonusTarget(Unit* target) const
 {
     Creature* creature = target->ToCreature();
     return BoostTrigger::IsBonusTarget(target) ||
-        (!ai->IsTank(bot) && creature && creature->IsElite() && bot->IsWithinMeleeRange(creature));
+        (!ai->IsTank(bot) && creature && creature->IsElite() && creature->GetHealthPct() > kEliteBoostHealthFloor &&
+            bot->IsWithinMeleeRange(creature));
 }
