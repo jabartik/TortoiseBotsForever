@@ -744,7 +744,7 @@ relates_to:
 | `AiPlayerbot.SapApproachAvoidPack` | `0` | bool | yes | `ai/playerbot/strategy/rogue/RogueActions.h` |
 | `AiPlayerbot.WarriorGapCloser` | `0` | bool | yes | `ai/playerbot/strategy/warrior/WarriorGapCloser.cpp` |
 | `AiPlayerbot.AnnounceSunderStacks` | `0` | bool | yes | `ai/playerbot/strategy/warrior/WarriorTriggers.cpp` |
-| `AiPlayerbot.WarriorTankKeptRage` | `0` | bool | yes | `ai/playerbot/strategy/warrior/WarriorGapCloser.cpp` |
+| `AiPlayerbot.WarriorTankKeptRage` | `0` | bool | yes | `ai/playerbot/strategy/values/InterruptTargetValue.cpp`, `ai/playerbot/strategy/warrior/WarriorGapCloser.cpp` |
 | `AiPlayerbot.HunterViperOnLowMana` | `1` | bool | yes | `ai/playerbot/strategy/hunter/HunterStrategy.cpp`, `ai/playerbot/strategy/hunter/HunterTriggers.cpp` |
 | `AiPlayerbot.HunterCarveInReachOnly` | `0` | bool | yes | `ai/playerbot/strategy/hunter/HunterTriggers.h` |
 | `AiPlayerbot.HunterSummonHawk` | `0` | bool | yes | `ai/playerbot/PlayerbotAISpells.cpp`, `ai/playerbot/strategy/actions/CastCustomSpellAction.cpp` |

@@ -38,6 +38,14 @@ int main()
     CHECK(!ShouldMockingBlow(true, true, false, true, true, RageAfterStanceSwap(false, 30, StanceSwapRank(1, 25, true, false))));
     CHECK(ShouldMockingBlow(true, true, false, true, true, RageAfterStanceSwap(false, 30, StanceSwapRank(1, 25, true, true))));
 
+    // Ready after a swap: Berserker Stance known and enough rage kept for Pummel; a tank only with the key.
+    CHECK(WarriorPummelsAfterSwap(true, false, false, 30, 2));
+    CHECK(!WarriorPummelsAfterSwap(false, false, false, 30, 2)); // no Berserker Stance
+    CHECK(!WarriorPummelsAfterSwap(true, false, false, 30, 1));  // 5 kept
+    CHECK(!WarriorPummelsAfterSwap(true, false, false, 9, 5));   // bar too thin
+    CHECK(!WarriorPummelsAfterSwap(true, true, false, 30, 5));
+    CHECK(WarriorPummelsAfterSwap(true, true, true, 30, 2));
+
     std::cout << "warrior tactical mastery policy: PASS\n";
     return 0;
 }

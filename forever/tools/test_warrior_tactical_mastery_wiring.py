@@ -36,6 +36,21 @@ class TacticalMasteryWiringTest(unittest.TestCase):
             expected = 1 if name == "WarriorGapCloser.cpp" else 0
             self.assertEqual(text.count("bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_1)"), expected, name)
 
+    def test_battle_stance_warrior_is_a_kicker_of_the_party(self):
+        # The core refuses Pummel in Battle Stance for the stance alone; the party rotation must still count him, or
+        # a listed cast is left alone by everybody when he is the only interrupter.
+        text = read("ai/playerbot/strategy/values/InterruptTargetValue.cpp")
+        start = text.index("bool PummelReadyAfterSwap(")
+        probe = text[start:text.index("\n    }\n", start)]
+        for part in ("InterruptRowActive(memberAi, spellName)", "SPELL_FAILED_ONLY_SHAPESHIFT",
+                     'memberAi->HasSpell("berserker stance")', "memberAi->IsTank(member)",
+                     "sPlayerbotAIConfig.warriorTankKeptRage", "WarriorTacticalMasteryRank(memberAi, member)"):
+            self.assertIn(part, probe)
+        self.assertIn("kicker.needsSwap = true;", text)
+        # The stun picks still wait only for a kick that is ready now.
+        self.assertIn("kicker.ready && !kicker.needsSwap && kicker.inRange", text)
+        self.assertIn("ClaimKick(groupKey, targetKey, listedSpell, selfKey, nowMs, selfSwaps)", text)
+
     def test_tank_key_is_off_by_default(self):
         self.assertIn('warriorTankKeptRage = config.GetBoolDefault("AiPlayerbot.WarriorTankKeptRage", false);',
                       read("ai/playerbot/PlayerbotAIConfig.cpp"))

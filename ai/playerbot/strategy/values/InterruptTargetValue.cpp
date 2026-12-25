@@ -10,6 +10,8 @@
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"
+#include "playerbot/strategy/warrior/WarriorGapCloser.h"
+#include "playerbot/WarriorWwStancePolicy.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "host/TbGuidKey.h"
 #include "host/run/TbRunPlan.h"
@@ -65,6 +67,23 @@ namespace
         return aboutToCount && (check == SPELL_FAILED_NOT_READY || check == SPELL_FAILED_SPELL_IN_PROGRESS);
     }
 
+    // A warrior whose Pummel the core refuses for the stance alone and who would swap for it (#210). Without him here
+    // nobody takes a listed cast when he is the only interrupter.
+    bool PummelReadyAfterSwap(PlayerbotAI* memberAi, Player* member, uint32 spellId, char const* spellName,
+        Unit* castUnit)
+    {
+        if (std::string(spellName) != "pummel" || !InterruptRowActive(memberAi, spellName))
+            return false;
+        SpellCastResult check = SPELL_CAST_OK;
+        if (memberAi->CanCastSpell(spellId, castUnit, 0, true, nullptr, true, false, false, &check) ||
+            check != SPELL_FAILED_ONLY_SHAPESHIFT)
+            return false;
+        return WarriorPummelsAfterSwap(memberAi->HasSpell("berserker stance"), memberAi->IsTank(member),
+            sPlayerbotAIConfig.warriorTankKeptRage,
+            memberAi->GetAiObjectContext()->GetValue<uint8>("rage", "self target")->Get(),
+            WarriorTacticalMasteryRank(memberAi, member));
+    }
+
     // One member's best interrupt at the moment the order is latched: the
     // widest reach of its interrupt spells, whether any of them is off
     // cooldown, and the distance to the cast the order is about.
@@ -90,6 +109,8 @@ namespace
         bool hasInterrupt = false;
         float reach = 0.0f;          // the widest interrupt the member knows
         float readyReach = 0.0f;     // the widest one that is off cooldown right now
+        bool swapReady = false;      // a kick that waits for a stance swap only
+        float swapReach = 0.0f;
         auto readSpell = [&](char const* name)
         {
             if (!name || !*name || !memberAi->HasSpell(name))
@@ -112,7 +133,14 @@ namespace
             if (!sServerFacade.IsSpellReady(member, id))
                 return;
             if (!InterruptKickerCanCast(memberAi, id, name, reference, mustStopCast))
+            {
+                if (PummelReadyAfterSwap(memberAi, member, id, name, reference))
+                {
+                    swapReady = true;
+                    swapReach = spellRange;
+                }
                 return;
+            }
             kicker.ready = true;
             if (spellRange > readyReach)
                 readyReach = spellRange;
@@ -123,6 +151,12 @@ namespace
             readSpell(name);
         if (!hasInterrupt)
             return InterruptKicker();
+        if (!kicker.ready && swapReady)
+        {
+            kicker.ready = true;
+            kicker.needsSwap = true;
+            readyReach = swapReach;
+        }
 
         kicker.distance = sServerFacade.GetDistance2d(member, reference);
         // In reach means the spell that is actually ready can hit the caster:
@@ -259,7 +293,7 @@ void PlayerbotAI::TickReactionKicks(reaction::Role role)
 bool ai::PartyKickReady(PlayerbotAI* ai, Unit* unit)
 {
     for (InterruptKicker const& kicker : BuildKickers(ai->GetBot(), "", unit, false, true))
-        if (kicker.ready && kicker.inRange)
+        if (kicker.ready && !kicker.needsSwap && kicker.inRange)
             return true;
     return false;
 }
@@ -468,13 +502,17 @@ Unit* InterruptTargetValue::Calculate()
         InterruptRotationRegistry::ObserveListedCast(groupKey, targetKey, listedSpell, listedStart, nowMs);
         uint64 const designated = InterruptRotationRegistry::PickKicker(groupKey, targetKey, listedSpell,
             inCombat, nowMs, kickers);
+        bool selfSwaps = false;
+        for (InterruptKicker const& kicker : kickers)
+            if (kicker.guid == selfKey)
+                selfSwaps = kicker.needsSwap;
         // The order needs a fight: out of combat the listed cast keeps the old
         // claim rule, as it did before the rotation.
         rotationHandled = inCombat;
         // The kick is recorded when the action's cast succeeds (the value is
         // recalculated many times per cast, most of them not a kick).
         if (designated == selfKey &&
-            InterruptRotationRegistry::ClaimKick(groupKey, targetKey, listedSpell, selfKey, nowMs))
+            InterruptRotationRegistry::ClaimKick(groupKey, targetKey, listedSpell, selfKey, nowMs, selfSwaps))
         {
             if (measured)
                 ai->NoteReactionKickPick(listed);
