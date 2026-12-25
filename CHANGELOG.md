@@ -7,6 +7,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 
 - Party chat: the healers of a party or raid now share the 60 s limit, so one of them says a drink, near-empty or ready line, not each of them.
+- Raising with a player costs fewer path searches, and a hire in another party is no longer told to type `.bot logout`, which would delete it.
 - With `TortoiseBots.Run.TankTakesReachEnemy` (off) a run's tank that may not walk to its target takes an attacker in melee range after 3 s, and goes back later.
 - A ledge row no longer pauses a run while a living member is over 100 yd from the stand. `TortoiseBots.Run.ReturnDropsFarCombat` (off) lets a wipe return end a far-off fight that holds it.
 - After a wipe, bot-led parties no longer walk through a gate a script keeps shut: they return past it, or the run pauses naming the gate (`TortoiseBots.Run.ReturnMindsGates`, off by default).
