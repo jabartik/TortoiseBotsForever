@@ -75,6 +75,15 @@ class AmmoGuardWiring(unittest.TestCase):
         for banned in ("SetCount(", "InitAmmo()", "InitThrown()", "GuardFreeAmmoStack", "StoreNewItem"):
             self.assertNotIn(banned, cheat)
 
+    def test_new_hunter_ammo_tries_the_matching_bag_before_the_backpack(self):
+        src = code(GIVE_CPP)
+        pick = block(src, "bool EmptySlotFor(", "uint64 GiveRunItem(")
+        grant = block(src, "uint64 GiveRunItem(", "Item::CreateItem(")
+        self.assertIn("RunGivenItems::Kind::StarterAmmo || kind == RunGivenItems::Kind::CheatAmmo", grant)
+        self.assertIn("ITEM_SUBCLASS_AMMO_POUCH : ITEM_SUBCLASS_QUIVER", grant)
+        self.assertIn("dest.front().count == count", pick)
+        self.assertLess(pick.index("GetSubClass() == ammoBagSubclass"), pick.index("slot = INVENTORY_SLOT_ITEM_START"))
+
     def test_the_cheat_thrown_weapon_and_maintenance_use_the_guard(self):
         pet = code(PET)
         init_thrown = block(pet, "void PlayerbotFactory::InitThrown()", "\n}")
