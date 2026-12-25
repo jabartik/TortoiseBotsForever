@@ -34425,7 +34425,8 @@ inline void ReturnGateLanded(Run& r, std::size_t landed, std::size_t present, Ga
     Run::EventNote note;
     note.name = "return-gate";
     note.why = "gate " + std::to_string(entry) + ": return point " + point(old) +
-        (landed == old ? std::string(", no point past the gate") : " -> " + point(landed));
+        (landed != old ? " -> " + point(landed)
+            : std::string(shut.entry ? ", no point past the gate" : ", open again at the landing"));
     r.runEvents.push_back(std::move(note));
     if (shut.entry)
         Pause(r, "gate " + std::to_string(shut.entry) + " is shut between the return point and step " +
