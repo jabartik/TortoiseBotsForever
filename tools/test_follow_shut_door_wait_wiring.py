@@ -114,7 +114,7 @@ class Glue(unittest.TestCase):
         self.assertIn("if (tuning::FollowShutDoorWaitSec() > 0)", watch)
         self.assertIn("movespline->_Spline()", reach)
         self.assertIn("RunRoleOf(bot) != ai::OwnerRunRole::BotLed", gate)
-        self.assertIn("BotLedRunLead(bot)", gate)
+        self.assertIn("BotLedRunLeadOfParty(bot)", gate)
         self.assertIn("lead == bot->GetGUID()", gate)
         self.assertIn("IsDungeon()", gate)
         self.assertIn("IsRaid()", gate)
@@ -161,6 +161,33 @@ class Glue(unittest.TestCase):
         net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
         self.assertIn("OwnStepsShutDoorsOn() && world.WalkingBack()", net)
         self.assertIn("FollowDoorWait::HoldsWalkBack(", net)
+
+    def test_the_own_step_veto_has_the_waits_end(self):
+        """TortoiseBots.Run.OwnStepsShutDoors: the refusal runs on the wait's clock; the net keeps it for the lead bot."""
+        reach = read(REACH)
+        veto = reach[reach.index("bool ai::OwnStepShutDoorVetoed("):reach.index("bool ai::OwnStepShutDoorPathVetoed(")]
+        self.assertLess(veto.index("FollowDoorWait::VetoHolds("), veto.index("NoteDoorVeto("))
+        self.assertIn("run::NoteDoorWait(bot, e.door,", veto)
+        self.assertIn("hit.fromBot))", veto)  # a free member at the door stays free
+        net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
+        self.assertIn("if (sec <= 0 && !steps)", net)
+        self.assertIn("FollowDoorWait::StandDown(", net)
+        self.assertNotIn("FollowDoorWait::EndAll(", net)
+
+    def test_the_station_walk_asks_the_wait_before_the_veto(self):
+        """A vetoed station walk must not skip the wait: the member would stand at the shut gate with no clock and no event."""
+        body = function_body(read("ai/playerbot/strategy/actions/FollowActions.cpp"),
+                             r"bool FormationStationAction::Execute\(Event& event\)\s*\{")
+        self.assertLess(body.index("ai::FollowShutDoorWaitBeforeFollow("), body.index("ai::OwnStepShutDoorPathVetoed("))
+
+    def test_a_player_leading_the_party_keeps_the_gate_wait(self):
+        """A bound player may lead the party of a bot-led run: the gate wait finds that run; a player-led run stays out."""
+        gate = function_body(read(REACH), r"FollowDoorWait::Gate FollowDoorGateOf\(Player\* bot, std::int32_t sec\)\s*\{")
+        self.assertIn("BotCommands::BotLedRunLeadOfParty(bot)", gate)
+        self.assertIn("return run::BotLedRunLeadOfParty(bot);", read("forever/src/host/TbHostOwnership.cpp"))
+        body = function_body(read("forever/src/host/run/TbRun.cpp"), r"ObjectGuid BotLedRunLeadOfParty\(Player\* bot\)\s*\{")
+        self.assertIn("RunOfGroupLeader(group->GetLeaderGUID())", body)
+        self.assertIn("!Ended(*rec) && !IsPlayerLed(*rec)", body)
 
     def test_run_facts_and_event(self):
         facts = read(FACTS)

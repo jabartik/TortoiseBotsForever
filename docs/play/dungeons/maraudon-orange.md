@@ -33,7 +33,7 @@ Landslide, Tinkerer Gizlock and Princess Theradras, with 0 deaths, 0 wipes, 0 pa
 tank never died. Rotgrip and the two lake-floor Thessala Hydras are left alone, not killed.
 
 - **Recommended level:** 52 (the plan's own band is 42-52). The proof ran a level-52 party.
-- **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a protection warrior tank
+- **Party:** one tank, one healer and three damage dealers, all host bots. The run of 14 December had a protection warrior tank
   with a holy priest, a frost mage, an assassination rogue and a beast-mastery hunter.
 - **Plan:** `maraudon_orange` (7 legs, 869 steps, 139 pulls).
 
@@ -88,7 +88,7 @@ switch to the listed unit when it joins a pull.
 | Princess Theradras (12201) | 6 | Pulled as a boss step after the eight upper-chamber packs. | Dust Field (21909) roots her and pulses damage and a knockback within 20 yards, Boulder (21832) knocks down a random member, Repulsive Gaze (21869) fears the area and Thrash (3391) adds attacks on the tank. On death she summons 12238, who is not fought. |
 
 A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names a waived boss, so do not read the
-end note as a kill. This proof killed all six boss steps.
+end note as a kill. The proof run killed all six boss steps.
 
 ## Known gaps
 
@@ -96,9 +96,9 @@ end note as a kill. This proof killed all six boss steps.
   (12222) of formation 20054587. They are pulled plain from the waiting point at the ramp crest, which keeps the fight
   on the cave floor where the party keeps sight of the tank; the earlier stand pull held on the crest, let the stand
   go at about 49 percent tank health and sent the tank down the ramp out of the healer's sight, which wiped earlier
-  level-50 runs. The level-52 proof cleared the pull, but the healer and the hunter died there, and the run revived
-  them and went on by itself with no pause and no wipe. A step that had deaths in earlier runs is why this run is
-  CLEARED and not CLEAN. **The proof had no crowd control on the dryad pair** (see Known limits).
+  level-50 runs. The level-52 run of 14 December cleared the pull, but the healer and the hunter died there, and the run revived
+  them and went on by itself with no pause and no wipe. A step that had deaths in earlier runs is why that run is
+  CLEARED and not CLEAN. **The run of 14 December had no crowd control on the dryad pair** (see Known limits).
 - **Rotgrip and the two lake-floor Thessala Hydras are left alone.** Rotgrip's spawn and path are under the surface,
   and the two hydras (12207) stand 10-12 yd below it; the walk onto the lake floor is refused as unreachable liquid.
   No gate, door or key needs them, so the plan stays on the shore and climbs to Princess Theradras on the dry upper
@@ -106,40 +106,40 @@ end note as a kill. This proof killed all six boss steps.
 
 ## Rows for core 0.1.44
 
-Maraudon orange: run steps 504 to 508 no longer wait for a patrol that stands still. Proven by one full run on core 0.1.44 at level 52: 869 of 869 steps, all six bosses, 0 deaths, 0 wipes and 0 pauses
-in 174 minutes.
+Run steps 504 to 508 no longer wait for a patrol that stands still. The full run of 23 December played these rows.
 
 ## Known limits
 
-- **Two deaths, no wipe.** The proof lost the healer and the hunter at step 286; the run revived them and carried on.
+- **Two deaths, no wipe, on 14 December.** The run lost the healer and the hunter at step 286; the run revived them and carried on.
   The tank stayed alive for the whole run. 0 wipes, 0 pauses, 0 helps, 0 ASSERT.
 - **No boss tactic rows for this map.** Interrupts, add control, dispels and movement come from the general class AI.
   No boss step carries a per-boss order from the boss-tactics tables.
 - **The kill-first list is the plan's own.** It runs in this order: entry 12217, then the Barbed Lasher (12219),
   then the Creeping Sludge (12222). It orders the focus inside a fight; it does not make a pack hit the party at once.
 - **No crowd control on the dryad pair.** The plan's `cc_priority` names the Celebrian Dryad (11793) and the Sister of
-  Celebrian (11794), but automatic crowd control was off in the proof (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line) and the plan has no crowd-control role row for either of them. The run code does not add one yet, so until
+  Celebrian (11794), but automatic crowd control was off in the run of 14 December (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line) and the plan has no crowd-control role row for either of them. The run code does not add one yet, so until
   that run-code fix lands the pair is fought with no crowd control.
 - **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
-  its proof value (`0`) changes nothing. The plan's own authored stand pulls are the only ones that happen.
+  its value in that run (`0`) changes nothing. The plan's own authored stand pulls are the only ones that happen.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
-  without motion and pauses a partial route as `stall:partial`. The proof had none.
-- **The sight pull was on in the proof** (`AiPlayerbot.DungeonRunLosPull = 1`, the default since 1.0): when a pack's
+  without motion and pauses a partial route as `stall:partial`. That run had none.
+- **The sight pull was on in the run of 14 December** (`AiPlayerbot.DungeonRunLosPull = 1`, the default since 1.0): when a pack's
   ranged units stand and shoot, the party steps out of their sight and holds until they come in.
-- **The proof set its own time cap** (`AiPlayerbot.DungeonRunMaxMinutes = 280`); the default is `720` since 1.0,
+- **The run of 14 December set its own time cap** (`AiPlayerbot.DungeonRunMaxMinutes = 280`); the default is `720` since 1.0,
   so there is nothing to raise.
   The run took about 187 minutes, so the default would not have fit.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends
-  the run. A pause is not a wipe: the proof had none.
+  the run. A pause is not a wipe: that run had none.
 
-## The proof run
+## The proof runs
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
+| Full run, 2026-12-23, ForeverCore 0.1.44 | level 52 | 869 of 869 steps in 174 minutes, 139 of 139 pulls, all six bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps. Rotgrip and the two lake-floor hydras left alone. |
 | Full run, 2026-12-14 | level 52 | CLEARED: plan done end to end: 869 of 869 steps, 139 of 139 pulls, Noxxion (13282), Razorlash (12258), Celebras the Cursed (12225), Landslide (12203), Tinkerer Gizlock (13601) and Princess Theradras (12201) dead, 0 wipes, 0 pauses, 0 helps, 0 ASSERT, 2 member deaths (the healer and the hunter at the Creeping Sludge pull, step 286), the tank alive throughout, 11205 seconds (about 3 hours 7 minutes). Not CLEAN: the two deaths at step 286. |
 
-## The keys the proof used
+## The keys of the 14 December run
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
@@ -147,7 +147,7 @@ in 174 minutes.
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `280` | The proof's time cap; the proof took about 187 minutes. The default is `720` since 1.0, so there is nothing to set. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `280` | That run's time cap; it took about 187 minutes. The default is `720` since 1.0, so there is nothing to set. |
 
 The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

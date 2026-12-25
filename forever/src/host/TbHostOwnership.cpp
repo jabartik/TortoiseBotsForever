@@ -299,6 +299,11 @@ ObjectGuid BotLedRunLead(Player* bot)
     return run::BotLedRunLead(bot);
 }
 
+ObjectGuid BotLedRunLeadOfParty(Player* bot)
+{
+    return run::BotLedRunLeadOfParty(bot);
+}
+
 std::vector<DoorWatch::NearDoor> const* RunNearShutDoors(Player* bot)
 {
     return run::BotRunNearShutDoors(bot);

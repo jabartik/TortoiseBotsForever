@@ -47,9 +47,9 @@ The plan's first step stands at -117.200 159.600 -77.400. It needs no key and no
 
 - Keep 12 free bag slots per member: a run refuses to start with fewer.
 
-**Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+**Run keys.** The run of 8 December set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 
-| Key | Proof value | Shipped default | Note |
+| Key | Value on 8 December | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
@@ -104,12 +104,13 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 - **The route walks the cave twice.** After Verdan the plan walks back out through the caverns (legs 13 to 25: moves only, no pulls) to the escort start, which is why it has 31 legs.
 - **The escort event is run by the plan.** Leg 26 waits (up to 60 s) until the four Fanglords are dead, then talks to the escort NPC (menu 202, option 1) to start the event. Legs 27 to 29 hold for each wave (up to 240 s) and for the ritual waves (up to 300 s); a dead Disciple stops the event at that stop.
-- **Hold events resolve themselves.** The proof logged 12 hold events (steps 16, 18, 21, 69, 75 and 116 among them), none a pause.
-- **The run ends when the escort NPC is gone.** The proof's last note was that the escort NPC despawned, the event ended and the run was done.
+- **Hold events resolve themselves.** The run of 8 December logged 12 hold events (steps 16, 18, 21, 69, 75 and 116 among them), none a pause.
+- **The run ends when the escort NPC is gone.** The last note of the run of 8 December was that the escort NPC despawned, the event ended and the run was done.
 
 ## Proof
 
-- **Proof run (2026-12-08, level 20):** 302 of 302 steps in 93.6 minutes, 87 of 87 pulls, all seven bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Proof run (2026-12-23, level 20, core 0.1.44):** 302 of 302 steps in 87 minutes, 87 of 87 pulls, all seven bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Earlier run (2026-12-08, level 20):** 302 of 302 steps in 93.6 minutes, 87 of 87 pulls, all seven bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
 
 ## Known limits
 

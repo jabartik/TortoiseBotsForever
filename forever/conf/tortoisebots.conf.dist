@@ -1383,7 +1383,7 @@ TortoiseBots.Run.RestChaseClear = 0
 #                     the 1.5 yd route margin), instead of the plain 3D distance: a pack on another floor no longer holds
 #                     the party. Creatures that can fly keep the plain 3D distance. Runs led by bots only; in a raid, a
 #                     player-led run or without a run the plain distance stays. 0 keeps the plain distance.
-#                     Read on use, so .reload config applies it.
+#                     Read at config load; .reload config applies it.
 #        Default:     1
 #
 
@@ -2144,6 +2144,11 @@ TortoiseBots.Run.BlinkMindsLanding = 0
 #                     fight tether, the stand-pull leash) is held for as long as that wait runs. A refused destination and
 #                     action is not asked again for 2 s. Runs led by bots only; not on a raid map. 0 keeps the
 #                     base.
+#                     A refusal ends: after FollowShutDoorWaitSec (30 s when that is 0), counted per member
+#                     and door on the wait's own clock, the lead bot too, the step is allowed until the door
+#                     is seen open. A clock the member has not asked about for 6 s (and is not waiting
+#                     on) starts anew; a door already free for him lapses only when he then asks from more
+#                     than 10 yd away.
 #        Default:     1
 #
 

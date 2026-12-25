@@ -13,7 +13,7 @@ relates_to:
 
 # Administrator & GM Commands
 
-Every command on this page is a **GameMaster or server-console** command. Players use `.bot` (see [What bots can do](../play/features.md)) and the player-level `.tb` subset (`order`, `role`, `lfg` self, `party` read-out, `master` for their own bots, `pet order`); admins use the rest of `.tb`.
+Every command on this page is a **GameMaster or server-console** command. Players use `.bot` (see [What bots can do](../play/features.md)) and the player-level `.tb` subset (`order`, `role`, `lfg` self, `party` read-out, `master` for their own bots, `pet order`, `los`); admins use the rest of `.tb`.
 
 All `.tb` commands are registered by the module and are available while it is enabled. Commands that need the bot engine refuse when the module was built with `TORTOISEBOTS_SLICE1=OFF`, naming the missing engine: the command-channel commands answer `error code=engine-not-built`, and a human-facing one says so in its own words (`.tb addonhint` answers `TortoiseBots: addonhint: the engine is not built in (this build has no add-on channel).`).
 
@@ -21,7 +21,7 @@ All `.tb` commands are registered by the module and are available while it is en
 
 | Commands | Who may run them |
 | :--- | :--- |
-| Most `.tb` commands | GameMaster, or the server console. A non-GM player may use the scoped subset: `.tb order`, `.tb role`, `.tb lfg` (self), `.tb party` (read-out), `.tb master` (own bots) and `.tb pet <bot> order`; other words answer one GameMaster-only line. |
+| Most `.tb` commands | GameMaster, or the server console. A non-GM player may use the scoped subset: `.tb order`, `.tb role`, `.tb lfg` (self), `.tb party` (read-out), `.tb master` (own bots), `.tb pet <bot> order` and `.tb los`; other words answer one GameMaster-only line. |
 | `.tb create`, `.tb pool create` | The account-create permission (the same right `.account create` needs). |
 | `.tb pool prune confirm` | The account-delete permission (the same right `.account delete` needs). `.tb pool prune` alone is a dry run and needs only GM. |
 | `.tb pool purge confirm` | The account-delete permission (the same right `.account delete` needs). `.tb pool purge` alone is a read-only preview and needs only GM. |
@@ -161,7 +161,7 @@ Decision capture is not a command: it starts with a run when `AiPlayerbot.Decisi
 
 ## Configuration reload
 
-`.reload config` re-reads the module's own `worldserver.conf.d/tortoisebots.conf` keys: enable, pool, battleground, dashboard, automation, player commands, commander bindings and their friends. It does **not** re-read `aiplayerbot.conf`: the engine reads that file when the engine configuration loads, so an engine setting needs a restart (or a failed load retried by the reload). `TortoiseBots.Pool.Reset` is read only at world startup; `.reload config` never starts a reset.
+`.reload config` re-reads the module's own `worldserver.conf.d/tortoisebots.conf` keys: enable, pool, battleground, dashboard, automation, player commands, commander bindings and their friends. From `aiplayerbot.conf` it re-reads only the dungeon-run keys and a few others (among them `DungeonSelfClear`, the `BotLfg*` keys and `ObservabilityRaids`); each setting's Restart note on the [settings pages](configuration.md#settings-index) says whether the reload is enough, and the server log then has a `config reload: run leader keys read again` line. Every other engine setting needs a restart (or a failed load retried by the reload). `TortoiseBots.Pool.Reset` is read only at world startup; `.reload config` never starts a reset.
 
 See [Configuration](configuration.md) for the files and their install rules.
 
