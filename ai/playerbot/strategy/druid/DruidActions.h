@@ -809,11 +809,15 @@ namespace ai
         virtual std::string getName() override { return "growl on attacker"; }
     };
 
+    // The rage the bear's spenders leave for Bash (BearRagePolicy.h): kBearBashRage while Bash is learned and ready,
+    // the "cc" strategy that casts it is on, and a mana user that is no boss is among the attackers. 0 otherwise.
+    uint32_t BearKeptBashRage(PlayerbotAI* ai);
+
     class CastMaulAction : public CastMeleeSpellAction
     {
     public:
         CastMaulAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "maul") {}
-        virtual bool isUseful() override { return CastMeleeSpellAction::isUseful() && ShouldQueueMaul(AI_VALUE2(uint8, "rage", "self target")); }
+        virtual bool isUseful() override { return CastMeleeSpellAction::isUseful() && ShouldQueueMaul(AI_VALUE2(uint8, "rage", "self target"), BearKeptBashRage(ai)); }
     };
 
     class CastSavageBiteAction : public CastMeleeSpellAction

@@ -49,6 +49,18 @@ int main()
     CHECK(kBearLacerateMaxStacks == 5);
     CHECK(kBearLacerateRefreshMs == 4000);
 
+    // While Bash is kept for a cast, the gated spenders leave its 10 rage behind.
+    CHECK(kBearBashRage == 10);
+    CHECK(!ShouldQueueMaul(24, kBearBashRage));
+    CHECK(ShouldQueueMaul(25, kBearBashRage));
+    CHECK(!ShouldPrimalBite(29, false, kBearBashRage));
+    CHECK(ShouldPrimalBite(30, false, kBearBashRage));
+    CHECK(ShouldPrimalBite(0, true, kBearBashRage));
+    CHECK(!ShouldLacerate(24, 0, 0, kBearBashRage));
+    CHECK(ShouldLacerate(25, 4, 0, kBearBashRage));
+    CHECK(ShouldLacerate(15, 5, 4000, kBearBashRage));
+    CHECK(!ShouldLacerate(14, 5, 4000, kBearBashRage));
+
     std::cout << "  [PASS] maul queued from 15 rage, savage bite gated on rage/clearcasting\n";
     std::cout << "All TortoiseBots bear rage policy tests passed.\n";
     return 0;

@@ -142,6 +142,24 @@ namespace ai
         return tankThreat > 0.0f || enemyHitsTank || distanceYd <= kThreatTankCanTakeYd;
     }
 
+    // One tank of the group as the claim reads him.
+    struct ThreatTankFacts
+    {
+        bool alive = false;
+        float threat = 0.0f;
+        bool enemyHitsHim = false;
+        float distanceYd = 0.0f;
+    };
+
+    // Any living one of the group's tanks. None, or only dead ones: no claim.
+    inline bool ThreatAnyTankClaims(std::vector<ThreatTankFacts> const& tanks)
+    {
+        for (ThreatTankFacts const& tank : tanks)
+            if (tank.alive && ThreatTankClaims(tank.threat, tank.enemyHitsHim, tank.distanceYd))
+                return true;
+        return false;
+    }
+
     // The percentage a damage dealer's threat reads against the reference tank's (ThreatValue::Calculate), saturated to
     // the uint8 the threat values carry. botThreat * 100 / maxThreat above 255 used to wrap (300 % read as 44 %), and
     // the cap then let the attack through exactly where the margin matters most. `maxThreat` <= 0 is the caller's "no

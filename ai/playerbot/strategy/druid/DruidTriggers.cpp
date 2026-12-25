@@ -182,7 +182,7 @@ bool PrimalBiteTrigger::IsActive()
     if (!SpellCanBeCastedTrigger::IsActive())
         return false;
 
-    return ShouldPrimalBite(AI_VALUE2(uint8, "rage", "self target"), ai->HasAura("clearcasting", bot));
+    return ShouldPrimalBite(AI_VALUE2(uint8, "rage", "self target"), ai->HasAura("clearcasting", bot), BearKeptBashRage(ai));
 }
 
 bool LacerateTrigger::IsActive()
@@ -205,7 +205,7 @@ bool LacerateTrigger::IsActive()
         int32 const duration = aura->GetDuration();
         remainingMs = duration > 0 ? uint32(duration) : 0u;
     }
-    return ShouldLacerate(AI_VALUE2(uint8, "rage", "self target"), stacks, remainingMs);
+    return ShouldLacerate(AI_VALUE2(uint8, "rage", "self target"), stacks, remainingMs, BearKeptBashRage(ai));
 }
 
 bool DemoralizingRoarOnEliteTrigger::IsActive()

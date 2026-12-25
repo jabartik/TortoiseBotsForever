@@ -5,6 +5,8 @@
 #include "DruidActions.h"
 #include "playerbot/policy/combat/InterruptTargetPolicy.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"
+#include "playerbot/DungeonPlanMgr.h"
+#include "playerbot/ServerFacade.h"
 
 using namespace ai;
 
@@ -69,6 +71,26 @@ bool CastRejuvenationSpreadAction::isUseful()
     if (!HealTopUpAllowedFor(ai, bot, target))
         return false;
     return CastHealingSpellAction::isUseful();
+}
+
+uint32_t ai::BearKeptBashRage(PlayerbotAI* ai)
+{
+    Player* const bot = ai->GetBot();
+    AiObjectContext* const context = ai->GetAiObjectContext();
+    if (!ai->HasStrategy("cc", BotState::BOT_STATE_COMBAT))
+        return 0;
+    uint32 const spellId = context->GetValue<uint32>("spell id", "bash")->Get();
+    if (!spellId || !sServerFacade.IsSpellReady(bot, spellId))
+        return 0;
+    for (ObjectGuid const& guid : context->GetValue<std::list<ObjectGuid>>("attackers")->Get())
+    {
+        Unit* const unit = ai->GetUnit(guid);
+        Creature* const mob = unit ? unit->ToCreature() : nullptr;
+        if (mob && mob->IsAlive() && mob->GetPowerType() == POWER_MANA && mob->GetMaxPower(POWER_MANA) > 0 &&
+            !mob->isWorldBoss() && !ai::DungeonPlanSnapshot()->IsBossEntry(mob->GetMapId(), mob->GetEntry()))
+            return kBearBashRage;
+    }
+    return 0;
 }
 
 bool CastBashOnCastingEnemyAction::Execute(Event& event)

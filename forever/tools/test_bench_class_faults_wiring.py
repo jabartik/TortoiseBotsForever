@@ -7,7 +7,8 @@
    threat), so the plain "judgement" leaves an enemy another tank holds alone, except by a player's order
    (trial tank-paladin-no-taunt-tank-player).
 3. A bear stops a cast with Bash whatever AiPlayerbot.InterruptAllowStun says (the key stays 0), by the paladin stun's own
-   pick: only when no kick of the party can stop the cast, never an unpulled enemy (trial tank-bear-bash-caster).
+   pick: only when no kick of the party can stop the cast, never an unpulled enemy (trial tank-bear-bash-caster). While a
+   mana user that is no boss attacks, Maul, Lacerate and Primal Bite leave Bash's rage behind.
 
     python3 forever/tools/test_bench_class_faults_wiring.py
 """
@@ -37,9 +38,9 @@ class ThreatHoldNeedsATank(unittest.TestCase):
         body = function((STRATEGY / "values/ThreatValues.cpp").read_text(encoding="utf-8"),
                         "bool ai::ThreatTankHasClaim(PlayerbotAI* ai, Unit* target)")
         self.assertIn("LiveGroupMembers(group)", body)
-        self.assertIn("!sServerFacade.IsAlive(member)", body)
+        self.assertIn("sServerFacade.IsAlive(member)", body)
         self.assertIn("!ai->IsTank(member)", body)
-        self.assertIn("ThreatTankClaims(", body)
+        self.assertIn("return ThreatAnyTankClaims(tanks);", body)
         self.assertIn("target->GetVictim() == member", body)
         self.assertIn("member->GetDistance(target)", body)
         # A friendly current target (a healer's) is read through to its victim, as the threat value does.
@@ -70,8 +71,8 @@ class JudgementLeavesAnotherTanksEnemy(unittest.TestCase):
     def test_the_plain_judgement_asks_who_holds_the_enemy(self):
         body = function((STRATEGY / "paladin/PaladinActions.cpp").read_text(encoding="utf-8"),
                         "bool CastJudgementAction::isUseful()")
-        self.assertIn('if (!playerOrder && ai->HasAura("seal of fury", bot) && TauntTargetHeldByOtherTank(bot, GetTarget()))',
-                      body)
+        self.assertIn('if (PlainJudgementStandsDown(playerOrder, ai->HasAura("seal of fury", bot),', body)
+        self.assertIn("[this] { return TauntTargetHeldByOtherTank(bot, GetTarget()); }))", body)
 
     def test_no_other_row_judges_under_fury(self):
         # Swift Judgement's own trigger lists the seals it unleashes; Fury is not one of them.
@@ -103,6 +104,26 @@ class BearBashesACast(unittest.TestCase):
         actions = (STRATEGY / "druid/DruidActions.cpp").read_text(encoding="utf-8")
         body = function(actions, "bool CastBashOnCastingEnemyAction::Execute(Event& event)")
         self.assertIn("BuffClaimRegistry::Claim(bot->GetGUID(), guid, InterruptClaimKey());", body)
+
+    def test_an_immune_boss_is_refused_and_a_ready_kick_goes_first(self):
+        kicks = read("ai/playerbot/strategy/values/InterruptTargetValue.cpp")
+        body = function(kicks, "Unit* ai::CastStunPick(PlayerbotAI* ai, char const* stunSpell)")
+        # stunCounts: the stun is judged as one with the key off, and the immune and every boss are refused there.
+        self.assertIn("if (!ai->IsInterruptableSpellCasting(unit, stunSpell, true, true))", body)
+        self.assertIn("!ai->CanCastSpell(spellId, unit, 0, true)", body)    # rage and reach
+        self.assertIn("return !PartyKickReady(ai, unit);", body)
+
+    def test_the_bear_keeps_bashs_rage(self):
+        actions = (STRATEGY / "druid/DruidActions.cpp").read_text(encoding="utf-8")
+        body = function(actions, "uint32_t ai::BearKeptBashRage(PlayerbotAI* ai)")
+        for need in ('ai->HasStrategy("cc", BotState::BOT_STATE_COMBAT)', "sServerFacade.IsSpellReady(bot, spellId)",
+                     "mob->GetPowerType() == POWER_MANA", "!mob->isWorldBoss()", "IsBossEntry(", "return kBearBashRage;"):
+            self.assertIn(need, body)
+        self.assertIn('ShouldQueueMaul(AI_VALUE2(uint8, "rage", "self target"), BearKeptBashRage(ai))',
+                      (STRATEGY / "druid/DruidActions.h").read_text(encoding="utf-8"))
+        triggers = (STRATEGY / "druid/DruidTriggers.cpp").read_text(encoding="utf-8")
+        for name in ("PrimalBiteTrigger", "LacerateTrigger"):
+            self.assertIn("BearKeptBashRage(ai)", function(triggers, "bool %s::IsActive()" % name), name)
 
     def test_a_bear_is_no_kick(self):
         # A bear waits for the party's kicks, so it must not be ranked as one: the rotation would hold a listed cast for it.

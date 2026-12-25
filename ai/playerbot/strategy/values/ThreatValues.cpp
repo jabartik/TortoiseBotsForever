@@ -435,13 +435,13 @@ bool ai::ThreatTankHasClaim(PlayerbotAI* ai, Unit* target)
     Group* const group = bot->GetGroup();
     if (!target || !group)
         return true;
+    std::vector<ThreatTankFacts> tanks;
     for (Player* member : LiveGroupMembers(group))
     {
-        if (!member || member == bot || !sServerFacade.IsAlive(member) || !ai->IsSafe(member) || !ai->IsTank(member))
+        if (!member || member == bot || !ai->IsSafe(member) || !ai->IsTank(member))
             continue;
-        if (ThreatTankClaims(sServerFacade.GetThreatManager(target).GetThreat(member), target->GetVictim() == member,
-                member->GetDistance(target)))
-            return true;
+        tanks.push_back({ sServerFacade.IsAlive(member), sServerFacade.GetThreatManager(target).GetThreat(member),
+            target->GetVictim() == member, member->GetDistance(target) });
     }
-    return false;
+    return ThreatAnyTankClaims(tanks);
 }

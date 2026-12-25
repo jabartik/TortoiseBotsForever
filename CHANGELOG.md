@@ -99,6 +99,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Hunters with Aimed Shot use Arcane Shot again down to 40 % mana; fire mages use free Arcane Missiles; cat druids keep Rip ahead of Ferocious Bite
 - Shamans leave Ghost Wolf and druids Travel Form when a fight starts
 - Bots take several strong level-40 talents as soon as they can; balance druids follow the talent tree of 25 November
+- Damage dealers no longer hold damage for a tank far off an untouched enemy, Innervate is never held, and tank paladins' Judgement leaves another tank's enemy alone.
+- Feral bears Bash casts when no party kick is ready, and keep rage for it while a caster attacks.
 
 ### World and economy
 
