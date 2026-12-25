@@ -48,17 +48,26 @@ int main()
     CHECK(held);
     CHECK(held->pathType == 0x08 && held->emptyRoute && !held->nodeRoute && held->routeFail == "startwalk");
     CHECK(mine.Find(start, goal, false, 60999));
-    CHECK(mine.Find({ 1, 111.0f, 201.0f, 16.0f }, goal, false, 2000)); // 10 yd on, 5 yd up
+    // Standing still is what is spared; a hop of 6 yd (the mesh hop onto the walking map) is searched at once.
+    CHECK(mine.Find({ 1, 102.9f, 201.0f, 12.9f }, goal, false, 2000));
+    CHECK(!mine.Find({ 1, 107.0f, 201.0f, 11.0f }, goal, false, 2000));
 
     // After 60 s it is searched again.
     CHECK(!mine.Find(start, goal, false, 61000));
 
     // From another place, for another goal, or by the other kind of search.
-    CHECK(!mine.Find({ 1, 111.5f, 201.0f, 11.0f }, goal, false, 2000));
-    CHECK(!mine.Find({ 1, 101.0f, 201.0f, 16.5f }, goal, false, 2000));
+    CHECK(!mine.Find({ 1, 103.5f, 201.0f, 11.0f }, goal, false, 2000));
+    CHECK(!mine.Find({ 1, 101.0f, 201.0f, 13.5f }, goal, false, 2000));
     CHECK(!mine.Find({ 0, 101.0f, 201.0f, 11.0f }, goal, false, 2000));
     CHECK(!mine.Find(start, { 1, 153.0f, 251.0f, 11.0f }, false, 2000));
     CHECK(!mine.Find(start, goal, true, 2000));
+
+    // A hop, teleport or rescue forgets: the very spot is searched again.
+    RefusedTravelGoals hopped;
+    hopped.Remember(Miss(start, goal), false, 1000);
+    CHECK(hopped.Find(start, goal, false, 1001));
+    hopped.Clear();
+    CHECK(!hopped.Find(start, goal, false, 1001));
 
     // Each bot's own: another bot on the very spot has its own table and searches.
     RefusedTravelGoals other;

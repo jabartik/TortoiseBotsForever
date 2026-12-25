@@ -44,8 +44,18 @@ class RefusedGoalWiring(unittest.TestCase):
         self.assertLess(execute.index("travelMemory = ai::TravelGoalMemoryApplies(ask) ? &refusedGoals : nullptr;"), walk)
         self.assertLess(walk, execute.index("travelMemory = nullptr;"))
         self.assertIn("refusedGoals.Remember(travelMiss, canMove, WorldTimer::getMSTime());", execute)
-        self.assertIn("ai::RefusedTravelGoals refusedGoals;", read("actions/MoveToTravelTargetAction.h"))
+        self.assertIn('ai::RefusedTravelGoals& refusedGoals = AI_VALUE(LastMovement&, "last movement").refusedGoals;', execute)
         self.assertNotRegex(MOVE, r"(?m)^\s*(static )?ai::RefusedTravelGoals \w+;")
+
+    def test_a_hop_teleport_or_rescue_forgets(self):
+        last = read("values/LastMovementValue.h")
+        self.assertIn("RefusedTravelGoals refusedGoals;", last)
+        clear = last[last.index("void ClearRoute()"):]
+        self.assertIn("refusedGoals.Clear();", clear[:clear.index("}")])
+        execute = body(TRAVEL, "bool MoveToTravelTargetAction::Execute(")
+        step = execute.index("if (!canMove && TryStepTowardTarget(location))")
+        self.assertLess(step, execute.index("refusedGoals.Clear();", step))
+        # Every acknowledged teleport (mesh hop, rescues) clears the route, pinned by test_teleport_route_invalidation.
 
 
 if __name__ == "__main__":

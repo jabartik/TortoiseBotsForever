@@ -481,7 +481,7 @@ TortoiseBots: BOTSLOW ms=1447 bot=Karg guid=1234 map=1 phase=engine step=pathfin
 
 `result` is `complete`, `incomplete`, `not-found`, `not-using-path`, `cut-off`, `shortcut` or `none`. A search outside the bot pass reads `bot=-`.
 
-A travel walk search that gives no walk at all (no route, or one that ends where it starts) is not run again for 60 seconds: the same bot, for the same point, from within 10 yards and 5 yards of height. The bot is handed the answer of that search, so the move fails, counts and recovers as it did; only the search is saved. A partial route that is walked is not remembered, and nothing is shared between bots. A bot following a real player, an ordered or pinned trip, a dungeon, raid or battleground, a swimming bot and a bot on a transport always search, and so does every search handed to the travel path workers.
+A travel walk search that gives no walk at all (no route, or one that ends where it starts) is not run again for 60 seconds: the same bot, for the same point, from within 2 yards and 2 yards of height, and not after a hop, teleport or rescue of that bot. The bot is handed the answer of that search, so the move fails, counts and recovers as it did; only the search is saved. A partial route that is walked is not remembered, and nothing is shared between bots. A bot following a real player, an ordered or pinned trip, a dungeon, raid or battleground, a swimming bot and a bot on a transport always search, and so does every search handed to the travel path workers.
 
 Both lines go to the `tortoisebots` log category (see [Logging](logging.md)). Keep them while investigating a stall, then set the keys to `0` to stop them. The map-entry lever `AiPlayerbot.FarTeleportAcksPerPass` is below.
 

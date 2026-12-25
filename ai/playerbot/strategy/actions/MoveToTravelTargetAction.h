@@ -37,9 +37,6 @@ namespace ai
         static void CountHandInNoProgress(PlayerbotAI* ai, uint32 questId, int32 takerEntry);
 
     private:
-        // Searches of this bot's travel walks that gave no walk (TravelRefusedGoalPolicy.h).
-        ai::RefusedTravelGoals refusedGoals;
-
         // A hand-in trip whose taker the bot cannot walk to is settled without
         // walking the last steps: one navmesh probe per bot, shared process-wide
         // (TakerReachabilityCache), or, when the probe says the taker is

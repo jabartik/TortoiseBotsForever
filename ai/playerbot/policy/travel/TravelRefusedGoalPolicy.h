@@ -13,8 +13,9 @@
 namespace ai
 {
     constexpr std::uint32_t kRefusedGoalMs = 60000;
-    constexpr float kRefusedGoalStartYd = 10.0f;     // this near the start that failed
-    constexpr float kRefusedGoalStartHeightYd = 5.0f;  // and on about the same level
+    // Only a bot still standing where the search failed is spared: one that moved on at all may well find a way now.
+    constexpr float kRefusedGoalStartYd = 2.0f;
+    constexpr float kRefusedGoalStartHeightYd = 2.0f;
     constexpr float kRefusedGoalSameYd = 1.0f;       // the same searched point
     constexpr float kRefusedGoalNoWalkYd = 1.0f;     // a route that ends this near its start is no walk
     constexpr std::size_t kRefusedGoalSlots = 4;
@@ -70,6 +71,9 @@ namespace ai
     class RefusedTravelGoals
     {
     public:
+        // After a hop, teleport or rescue: everything is searched again.
+        void Clear() { entries = {}; }
+
         // `dispatched`: the move walked after all (a kept route, the core's swim); then nothing is remembered.
         void Remember(TravelSearchMiss const& miss, bool dispatched, std::uint32_t nowMs)
         {

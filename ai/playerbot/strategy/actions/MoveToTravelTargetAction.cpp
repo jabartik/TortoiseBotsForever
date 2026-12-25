@@ -2011,6 +2011,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
     ask.inWater = bot->IsInWater();
     ask.onTransport = bot->GetTransport() != nullptr;
     travelMiss = ai::TravelSearchMiss();
+    ai::RefusedTravelGoals& refusedGoals = AI_VALUE(LastMovement&, "last movement").refusedGoals;
     travelMemory = ai::TravelGoalMemoryApplies(ask) ? &refusedGoals : nullptr;
     bool canMove = MoveTo(mapId, x, y, z, false, false, false, false, "move_travel");
     travelMemory = nullptr;
@@ -2166,6 +2167,7 @@ bool MoveToTravelTargetAction::Execute(Event& event)
         // drop. The odd count keeps the first-failure row from repeating.
         if (!canMove && TryStepTowardTarget(location))
         {
+            refusedGoals.Clear(); // the hop or step is taken to search again from where it lands
             target->SetRetry(true, 1);
             return true;
         }
