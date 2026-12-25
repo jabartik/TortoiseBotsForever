@@ -10,6 +10,7 @@
 #include "TbVersion.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+#include "host/TbAddonBehaviorService.h"
 #include "host/TbAddonChannel.h"
 #include "host/TbAddonInfo.h"
 #include "host/TbAddonOrders.h"
@@ -338,19 +339,17 @@ void HandleRoster(Player* requester, std::string_view /*args*/)
         addon::Send(requester, ClaimedLine(row));
     addon::Send(requester, "TBM:CLAIMED_END");
 
-    std::vector<BotStateLine> states;
+    std::vector<std::string> states;
     for (Player* bot : bots)
     {
         if (!InRequesterGroup(requester, bot))
             continue;
-        BotStateLine state;
-        state.name = bot->GetName();
-        state.fields = "move=" + MovementWord(bot, PlayerbotAIStorage::Instance().GetAI(bot));
-        states.push_back(state);
+        PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+        states.push_back(behsvc::BotStateLine(requester, bot, ai));
     }
     addon::Send(requester, BotStateBegin(states.size()));
-    for (BotStateLine const& state : states)
-        addon::Send(requester, BotStateText(state));
+    for (std::string const& state : states)
+        addon::Send(requester, state);
     addon::Send(requester, "TBM:BOTSTATE_END");
 
     SendTrailer(requester);

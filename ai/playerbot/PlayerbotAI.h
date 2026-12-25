@@ -8,6 +8,8 @@
 #include "PlayerbotTextMgr.h"
 #include "BotState.h"
 #include "PlayerTalentSpec.h"
+#include "host/TbBotGiftPure.h"
+#include <optional>
 #include <queue>
 #include <stack>
 #include <string_view>
@@ -983,6 +985,7 @@ public:
         ObjectGuid const guid = m ? m->GetGUID() : ObjectGuid();
         if (guid != masterGuid)
         {
+            addonBagState.recipient.Clear();
             orderedMs = 0;
             followDrinkHoldOrderOff = false;
             masterStillSeen = false;
@@ -995,6 +998,14 @@ public:
     // Clear only the raw pointer after a human logout. Keep masterGuid so the
     // module can rebind the same owned bot when that character reconnects.
     void ClearMasterPointer() { this->master = nullptr; }
+    struct AddonBagState
+    {
+        std::optional<uint32> freeSlots;
+        TortoiseBots::gift::Offer offer;
+        ObjectGuid recipient;
+        ObjectGuid item;
+    };
+    AddonBagState& GetAddonBagState() { return addonBagState; }
     AiObjectContext* GetAiObjectContext() { return aiObjectContext; }
     void SetAiObjectContext(AiObjectContext* aiObjectContext) { this->aiObjectContext = aiObjectContext; }
     ChatHelper* GetChatHelper() { return &chatHelper; }
@@ -1467,6 +1478,7 @@ protected:
 	// alive each tick without dereferencing it. Set in SetMaster().
 	// Used by RevalidateMasterPointer() at the top of UpdateAI.
 	ObjectGuid masterGuid;
+    AddonBagState addonBagState;
 	uint32 accountId;
     AiObjectContext* aiObjectContext;
     Engine* currentEngine;

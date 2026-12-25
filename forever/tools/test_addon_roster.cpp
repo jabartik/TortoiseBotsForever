@@ -104,7 +104,20 @@ int main()
             "TBM:CLAIMED|9|Pip|9|60|online|1|Orgrimmar|1|164:300;333:275|0|Warlock");
         CHECK(roster::ClaimedBegin(0) == "TBM:CLAIMED_BEGIN|0");
         CHECK(roster::BotStateBegin(1) == "TBM:BOTSTATE_BEGIN|1");
-        CHECK(roster::BotStateText({ "Pip", "move=follow" }) == "TBM:BOTSTATE|Pip|move=follow");
+        CHECK(roster::BotStateText("Bot", "move=follow") == "TBM:BOTSTATE|Bot|move=follow");
+    }
+
+    // case: botstate_whole_fields_at_wire_limit
+    {
+        std::string const head = "TBM:BOTSTATE|Bot|";
+        std::string const fields = "move=follow,loot=on,focus=skull,bags=0,gift=42:255:23";
+        std::string const specs = ",specs=";
+        std::size_t const room = 255 - head.size() - fields.size() - specs.size();
+        std::string const exact = fields + specs + std::string(room, 'a');
+        CHECK(roster::BotStateText("Bot", exact) == head + exact);
+        CHECK(roster::BotStateText("Bot", exact + "a") == head + fields);
+        CHECK(roster::BotStateText("Bot", "move=stay,focus=" + std::string(255, 'a') + ",bags=0") ==
+            head + "move=stay,bags=0");
     }
 
     // The claimed-row professions field is TB's ascending skillId:value list.

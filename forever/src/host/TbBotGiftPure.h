@@ -36,15 +36,16 @@ struct Offer
 };
 
 // Keeps the larger gain; the first offer wins a tie so the pick is stable between two panel refreshes.
-inline void Consider(Offer& best, std::uint32_t itemId, std::uint32_t bag, std::uint32_t slot,
+inline bool Consider(Offer& best, std::uint32_t itemId, std::uint32_t bag, std::uint32_t slot,
     std::uint32_t candidateWeight, std::uint32_t equippedWeight)
 {
     if (!itemId || !IsUpgrade(candidateWeight, equippedWeight))
-        return;
+        return false;
     std::uint32_t const gain = candidateWeight - equippedWeight;
     if (best.itemId && gain <= best.gain)
-        return;
+        return false;
     best = { itemId, bag, slot, gain };
+    return true;
 }
 
 // The BOTSTATE fields: `,bags=<free>` always, `,gift=<itemId>:<bag>:<slot>` only with an offer. Bag and slot are the

@@ -297,14 +297,13 @@ inline std::string RunListLine(std::vector<PlanEntry> const& plans)
     return line;
 }
 
-// TBM:RAID_LAYOUT|<bots>|<tanks>|<tankHealers>|<raidHealers>|<groups> (TB's
-// raid-bind shape). TBF keeps no raid bind and no roles, so everything but
-// the bot count reads "-".
+// The addon reads every name in the role fields as a raid member, including a dash.
 inline std::string RaidLayoutLine(std::string_view bots, std::string_view tanks, std::string_view tankHealers,
     std::string_view raidHealers, std::string_view groups)
 {
-    return "TBM:RAID_LAYOUT|" + addon::pure::Safe(bots) + "|" + addon::pure::Safe(tanks) + "|" +
-        addon::pure::Safe(tankHealers) + "|" + addon::pure::Safe(raidHealers) + "|" + addon::pure::Safe(groups);
+    auto roleField = [](std::string_view field) { return field.empty() ? std::string{} : addon::pure::Safe(field); };
+    return "TBM:RAID_LAYOUT|" + addon::pure::Safe(bots) + "|" + roleField(tanks) + "|" +
+        roleField(tankHealers) + "|" + roleField(raidHealers) + "|" + roleField(groups);
 }
 
 inline std::string RaidLayoutWarning(std::string_view text)

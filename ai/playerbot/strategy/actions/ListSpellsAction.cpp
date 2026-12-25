@@ -1,5 +1,6 @@
 
 #include "playerbot/playerbot.h"
+#include "host/TbAddonPure.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "ListSpellsAction.h"
 #include "DB2Stores.h"
@@ -7,6 +8,8 @@
 #include "playerbot/policy/class/SpellListNamePolicy.h"
 #include "playerbot/ServerFacade.h"
 #include "host/TbSpellHelpers.h"
+
+#include <utility>
 
 using namespace ai;
 
@@ -186,7 +189,11 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
 
         if (craftCount < 0) craftCount = 0;
 
+        std::string spellLink = chat->formatSpell(pSpellInfo);
+        if (spellLink.size() > TortoiseBots::addon::pure::kMaxLineBytes)
+            spellLink = "|cffffffff|Hspell:" + std::to_string(spellId) + "|h[Spell]|h|r";
         std::ostringstream out;
+        out << spellLink;
         bool filtered = false;
         if (skillLine)
         {
@@ -199,6 +206,7 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
                     ItemTemplate const* proto = sObjectMgr->GetItemTemplate(effects[i].ItemType);
                     if (proto)
                     {
+                        out << " ";
                         if (craftCount)
                             out << "|cffffff00(x" << craftCount << ")|r ";
                         out << chat->formatItem(proto);
@@ -219,9 +227,6 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
                 }
             }
         }
-
-        if (out.str().empty())
-            out << chat->formatSpell(pSpellInfo);
 
         if (filtered)
             continue;
@@ -250,10 +255,10 @@ std::list<std::pair<uint32, std::string> > ListSpellsAction::GetSpellList(std::s
             out << "|r";
         }
 
-        if (out.str().empty())
-            continue;
-
-        spells.push_back(std::pair<uint32, std::string>(spellId, out.str()));
+        std::string row = out.str();
+        if (row.size() > TortoiseBots::addon::pure::kMaxLineBytes)
+            row = std::move(spellLink);
+        spells.emplace_back(spellId, std::move(row));
         alreadySeenList += spellName;
         alreadySeenList += ",";
     }
@@ -274,17 +279,8 @@ bool ListSpellsAction::Execute(Event& event)
     ai->TellPlayer(requester, "=== Spells ===");
     spells.sort(CompareSpells);
 
-    int count = 0;
-    for (std::list<std::pair<uint32, std::string> >::iterator i = spells.begin(); i != spells.end(); ++i)
-    {
-        ai->TellPlayerNoFacing(requester, i->second);
-        if (++count >= 50)
-        {
-            std::ostringstream msg; msg << (spells.size() - 50) << " more...";
-            ai->TellPlayerNoFacing(requester, msg.str());
-            break;
-        }
-    }
+    for (auto const& spell : spells)
+        ai->TellPlayerNoFacing(requester, spell.second, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
 
     return true;
 }

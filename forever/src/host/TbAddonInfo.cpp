@@ -190,9 +190,7 @@ void HandleRunStatus(Player* requester)
         return;
     }
     addon::Send(requester, TortoiseBots::DungeonRun::StatusLine(rec->run));
-    // TBF keeps no raid bind and no roles: the count comes from the run's
-    // party (the bound members plus the lead), every role field reads "-".
-    addon::Send(requester, RaidLayoutLine(std::to_string(rec->bound.size() + 1), "-", "-", "-", "-"));
+    addon::Send(requester, RaidLayoutLine(std::to_string(rec->bound.size() + 1), "", "", "", ""));
     TortoiseBots::DungeonRun::StatusFields const fields = TortoiseBots::DungeonRun::StatusParts(rec->run);
     addon::Ack(requester, "run status", "party", std::uint32_t(fields.step), fields.plan);
 #else

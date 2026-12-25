@@ -83,7 +83,7 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 | `.bot stats [<bot>]` | One line about your fleet, or about one bot. | [Bot Panel](bot-panel.md) |
 | `.bot status <bot>` | Its lifecycle stage, whether an AI is attached, the movement word, its focus mark and its master. | [Bot Panel](bot-panel.md#bot-status) |
 | `.bot lease [status]` | The activity lease each online bot holds (Idle, Dungeon or PlayerMaster), counted for the world and listed for the bots you may see. | [Bot Panel](bot-panel.md#bot-lease) |
-| `.bot command <bot> <words>` | Hands the words to that bot through the same path as a whisper, so a macro can route an order without addressing the bot. | [Whisper Commands](whispers.md#the-bot-command-proxy) |
+| `.bot command <bot> <words>` | Routes a whisper order to the named bot. For `sendmail <recipient> <item link or money>`, the whisper rules apply and the reply reports whether the mail was sent, submitted for processing, or refused. | [Whisper Commands](whispers.md#the-bot-command-proxy) |
 | `.bot cc <mark> [bot]` / `.bot cc clear [bot]` | Puts a crowd-control mark on your target, through the named bot, your selected bot or the best-suited party bot; `clear` removes it. | [Party Actions](party-actions.md#direct-bot-verbs) |
 | `.bot ready <bot>` | That one bot runs its readiness check and answers it. | [Party Actions](party-actions.md#direct-bot-verbs) |
 | `.bot campfire [bot ...]` | With no fire within 15 yd, the party bot with the highest Cooking lights one next to you; then each bot within 30 yd (all, or the named ones) adds one camp feature the camp lacks. Sit by the fire and the party sits and rests with you. Needs bot camps on. | [Party Actions](party-actions.md#campfire) |
