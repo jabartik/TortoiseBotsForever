@@ -122501,6 +122501,233 @@ static void TestLedgeHoldV3CalmFightPausesAfterNinetySeconds()
     }
 }
 
+// Live Dire Maul West step 234 (25 Dec), real points: the party died at the stand (6, 540), the wipe return sent the
+// priest to (92, 531) and the other four waited at the entrance, the hunter in combat with a Spectre 182.8 yd from the
+// stand. No teleport went on and the ledge pause named the Spectre. With TortoiseBots.Run.ReturnDropsFarCombat the far
+// unit drops and the other four follow; with the key off no order goes out and nothing drops.
+// Fail-before: farOff was LeadFarFromPlan alone (no drop, the run paused "held: 11473 stays on the near side").
+static DungeonPlan DmwLedgePlan()
+{
+    DungeonPlan plan;
+    PlanStep pull = PullStep(6.0f, {11488, 14308});
+    pull.y = 540.0f;
+    pull.z = 28.6f;
+    pull.ledge = "3 580 3 500";
+    plan.steps = {Step(PlanStepKind::Move, -74.0f, 184.0f, -3.4f), Step(PlanStepKind::Move, 92.0f, 531.0f, 29.1f), pull};
+    return plan;
+}
+
+struct ReturnDropsFarTuningGuard
+{
+    explicit ReturnDropsFarTuningGuard(bool on)
+    {
+        RunTuning tuned = Tuning();
+        tuned.ledgeHold = true;
+        tuned.returnDropsFarCombat = on;
+        SetTuning(tuned);
+    }
+    ~ReturnDropsFarTuningGuard() { SetTuning(BeforeOnePointOh()); }
+};
+
+static void DireMaulWestSplitReturn(bool key)
+{
+    ReturnDropsFarTuningGuard guard(key);
+    DungeonPlan plan = DmwLedgePlan();
+    Run r = Start(&plan);
+    r.step = 2; // walked in from the plan's start: step 1 is the point the party reached
+    Facts dead = Party(6.0f);
+    dead.leadY = 540.0f;
+    dead.leadZ = 28.6f;
+    dead.dead = 5;
+    dead.alive = 0;
+    dead.leadAlive = false;
+    dead.deadNames = {"Tanky", "Healy", "Magey", "Stabby", "Hunty"};
+    Tick(r, dead);
+    for (int i = 0; i < 30; ++i)
+        Tick(r, dead);
+    Facts up = Party(-65.66f);
+    up.leadY = 159.56f;
+    up.leadZ = -3.46f;
+    up.members = {MemberAt("Tanky", -65.66f, 159.56f, -3.46f, 0.0f), MemberAt("Healy", -63.06f, 159.48f, -3.46f, 3.0f),
+        MemberAt("Magey", -64.81f, 157.08f, -2.96f, 3.0f), MemberAt("Stabby", -59.89f, 163.2f, -3.43f, 7.0f),
+        MemberAt("Hunty", -65.33f, 175.07f, -2.93f, 16.0f)};
+    up.maxMemberYd = 16.0f;
+    up.pointLiquid = [](float, float, float) { return false; };
+    up.pointFloorZ = [](float, float, float z) { return z; };
+    Tick(r, up);
+    CHECK(r.strandDue && r.strandWipe);
+    RescueReadClear(up, r);
+    std::string order;
+    for (int i = 0; i < 4 && order.empty(); ++i)
+        order = Tick(r, up);
+    CHECK(order.find("rescue Healy ") == 0);
+    // The priest has landed; the hunter is in combat with the Spectre, nothing hurts anybody.
+    up.members[1] = MemberAt("Healy", 92.0f, 531.0f, 29.1f, 405.0f);
+    up.maxMemberYd = 405.0f;
+    UnitFact spectre = Engaged(Unit(0xF130002CD1000001ull, 11473, 210.0f));
+    spectre.x = 6.0f;
+    spectre.y = 357.2f;
+    spectre.z = 28.6f;
+    spectre.hostile = true;
+    spectre.attackable = true;
+    up.anyInCombat = true;
+    up.engagedRead = true;
+    up.engagedUnits = {spectre};
+    for (MemberFact& m : up.members)
+        m.engagedRead = true;
+    up.members[4].inCombat = true;
+    up.members[4].engaged = {spectre};
+    std::uint32_t ticks = 0;
+    while (ticks < 2 * ai::kLedgeHoldCalmPauseMs / kTickMs && r.combatDrops.empty() && r.state == State::Running)
+    {
+        RescueReadClear(up, r);
+        CHECK(Tick(r, up).empty());
+        ++ticks;
+        if (!key && ticks == 60000 / kTickMs)
+        {
+            CHECK(r.state == State::Running && r.strandDue && r.combatDrops.empty() && r.combatDroppedAt.empty());
+            return;
+        }
+    }
+    CHECK(key && r.state == State::Running && (r.combatDrops == std::vector<std::string>{"Hunty"}));
+    CHECK(ticks == kFarReturnStillMs / kTickMs);
+    CHECK(DropKindOf(r, "Hunty") == Run::CombatDropKind::FarReturn && DropCombatNames(r, up) == r.combatDrops);
+    CHECK(r.note.find("Hunty dropped combat with entry 11473 (210.0 yd away)") != std::string::npos);
+    // The glue dropped it: the rest of the party follows, the lead bot last.
+    up.anyInCombat = false;
+    up.engagedUnits.clear();
+    up.members[4].inCombat = false;
+    up.members[4].engaged.clear();
+    std::vector<std::string> sent;
+    for (int i = 0; i < 12 && sent.size() < 4; ++i)
+    {
+        RescueReadClear(up, r);
+        std::string const o = Tick(r, up);
+        if (!o.empty())
+            sent.push_back(o);
+    }
+    CHECK(r.state == State::Running && sent.size() == 4);
+    CHECK(sent[0].find("rescue Magey ") == 0 && sent[1].find("rescue Stabby ") == 0 && sent[2].find("rescue Hunty ") == 0);
+    CHECK(sent[3].find("rescue from -65.7 159.6 -3.5 to 92.0 531.0 29.1") == 0);
+}
+
+static void TestDireMaulWestSplitReturnBringsEveryone()
+{
+    DireMaulWestSplitReturn(true);
+    DireMaulWestSplitReturn(false);
+}
+
+// The return's drop is only for a fight that stays away: a pack that chases on, however slowly, is never dropped; one
+// that came less than 2 yd nearer in 10 s is. Off with the key at 0, with no return pending, in a raid and with a player.
+static void TestReturnFarDropSparesAChase()
+{
+    DungeonPlan plan = DmwLedgePlan();
+    std::uint32_t const still = kFarReturnStillMs / kTickMs;
+    auto const facts = [](float yd)
+    {
+        Facts f = Party(-65.66f);
+        f.leadY = 159.56f;
+        UnitFact u = Engaged(Unit(0xF130002CD1000001ull, 11473, yd));
+        u.hostile = true;
+        u.attackable = true;
+        f.anyInCombat = true;
+        f.engagedRead = true;
+        f.engagedUnits = {u};
+        MemberFact m = Mem("Hunty", 16.0f);
+        m.inCombat = true;
+        m.engagedRead = true;
+        m.engaged = {u};
+        f.members = {m};
+        return f;
+    };
+    auto const pending = [&plan](bool wipe)
+    {
+        Run r = Start(&plan);
+        r.step = 2;
+        r.wipeReturnDue = wipe;
+        return r;
+    };
+    auto const dropped = [&](Run& r, Facts const& f, std::uint32_t ticks)
+    {
+        for (std::uint32_t i = 0; i < ticks; ++i)
+            CombatDropTick(r, f, kTickMs);
+        return r.combatDroppedAt.count("Hunty") != 0;
+    };
+    {
+        ReturnDropsFarTuningGuard guard(true);
+        // A slow chase: 3 yd in each 10 s, for two minutes.
+        Run chase = pending(true);
+        float yd = 210.0f;
+        for (std::uint32_t i = 0; i < 12 * still; ++i, yd -= 3.0f / still)
+            CombatDropTick(chase, facts(yd), kTickMs);
+        CHECK(chase.combatDroppedAt.empty() && yd > kFarHoldYd);
+        // A long way round: it goes farther off for 8 s, then comes back toward the party for 12 s.
+        Run round = pending(true);
+        yd = 180.0f;
+        for (std::uint32_t i = 0; i < 8 * still; ++i)
+        {
+            yd += (i % (2 * still) < still * 4 / 5) ? 3.0f : -3.0f;
+            CombatDropTick(round, facts(yd), kTickMs);
+        }
+        CHECK(round.combatDroppedAt.empty());
+        // 1.5 yd nearer in 10 s is not coming.
+        Run stalls = pending(true);
+        yd = 210.0f;
+        for (std::uint32_t i = 0; i + 1 < still; ++i, yd -= 1.5f / still)
+            CombatDropTick(stalls, facts(yd), kTickMs);
+        CHECK(stalls.combatDroppedAt.empty());
+        CHECK(dropped(stalls, facts(yd), 1));
+        Run noReturn = pending(false);
+        CHECK(!dropped(noReturn, facts(210.0f), 4 * still));
+        Facts raid = facts(210.0f);
+        raid.raid.on = true;
+        Facts player = facts(210.0f);
+        PlayerFact human;
+        human.name = "Human";
+        player.players.push_back(human);
+        Facts close = facts(kFarHoldYd);
+        for (const Facts* g : {&raid, &player, &close})
+        {
+            Run r = pending(true);
+            CHECK(!dropped(r, *g, 4 * still));
+        }
+    }
+    ReturnDropsFarTuningGuard off(false);
+    Run r = pending(true);
+    CHECK(!dropped(r, facts(210.0f), 4 * still));
+    CHECK(kFarReturnStillMs == 10000 && kFarReturnCloserYd == 2.0f);
+}
+
+// The ledge row's 90 s pause is a whole party's: not while a living member is more than 100 yd from the stand.
+// Fail-before: LedgeHoldCalmTick read no member's place.
+static void TestLedgeHoldSplitPartyNoPause()
+{
+    LedgeHoldTuningGuard guard(true);
+    DungeonPlan plan = LedgeV3Plan(true);
+    for (std::uint32_t size : {5u, 40u})
+    {
+        for (int mode = 0; mode < 3; ++mode) // 0 together, 1 one living member far, 2 that member dead
+        {
+            Run r = Start(&plan, 1);
+            r.step = 1;
+            Facts f = LedgeV3Fight(r, 100);
+            f.engagedUnits[0].x = -12232.0f;
+            f.members.clear();
+            for (std::uint32_t i = 0; i < size; ++i)
+                f.members.push_back(StandMember("Bot" + std::to_string(i), 0.0f));
+            f.raid.on = size > 5;
+            if (mode)
+                f.members.back().x = -12250.0f + 101.0f;
+            if (mode == 2)
+                f.deadNames = {f.members.back().name};
+            for (std::uint32_t t = 0; t < ai::kLedgeHoldCalmPauseMs + 8 * kTickMs; t += kTickMs)
+                LedgeHoldCalmTick(r, f, kTickMs);
+            // A raid keeps today's pause: one far member of forty does not switch it off.
+            CHECK(r.ledgeHoldPauseWhy.empty() == (size == 5 && mode == 1));
+        }
+    }
+}
+
 // #1265 the pet net: the fourth live try's numbers. Line 16 -577 -> 37 -592; the hunter held 5.0 yd on the near side at
 // (32.9, -582.9); his pet at (4.0, -581.8), 10.9 yd past the line, on a unit at (4.5, -581.6) across the pit, a floor read under it.
 // The members' rule leaves a mover 3 yd or more past the line alone; a pet on a unit past the line comes back to its owner.
@@ -130544,6 +130771,9 @@ int main()
     TestLedgeHoldV3NoReleaseOnALedgeRow();
     TestLedgeHoldV3KeyOffAndNoLineAreToday();
     TestLedgeHoldV3CalmFightPausesAfterNinetySeconds();
+    TestDireMaulWestSplitReturnBringsEveryone();
+    TestReturnFarDropSparesAChase();
+    TestLedgeHoldSplitPartyNoPause();
     TestLedgeHoldV3EventThrottleAndFloor();
     TestLedgeHoldV3RouteCrossesTheLine();
     TestLedgeHoldPetNetOverThePit();
