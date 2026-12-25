@@ -827,7 +827,7 @@ constexpr float kWipeReturnLandedYd = 10.0f;        // the party already this cl
 constexpr float kRaisedWalkMaxYd = 60.0f;            // a raise without a full wipe walks back at most this far ...
 constexpr std::uint32_t kRaisedWalkMs = 30000;        // ... and is teleported when the walk has not arrived by then
 constexpr std::uint32_t kRaisedWalkResendMs = 5000;   // ... the move sent again this often meanwhile
-constexpr float kRaisedKeepYd = 15.0f;                // a member this close to the teleport's landing is never moved
+constexpr float kRaisedKeepYd = 15.0f;                // open way, walk timed out: a member this close is not moved
 constexpr std::size_t kWipeReturnTrace = 6;         // candidate points a refused return names in its event (newest first)
 constexpr std::uint32_t kWipeGhostRunBackMs = 300000; // a released member of a full wipe runs back to its corpse on its
                                                     // own for this long after the wipe (its own resurrection, no pause);
@@ -6318,12 +6318,12 @@ struct Run
     };
     ReturnGate returnGate;
     // The return of a raise without a full wipe (RaisedWalkTick): the party walks to the return's point, and the teleport
-    // stays for no way or a walk that did not arrive. on: the armed rescue is such a return; walk: the walk is still its
-    // way (walking: the move went out, `order`); wanted: the point the host reads the way to next tick; ms: the read's,
-    // then the walk's out-of-combat clock; why: why the teleport took over; kept: members close to the landing, never moved.
+    // stays for no way or a walk that did not arrive. walk: the walk is still its way (walking: the move went out,
+    // `order`); wanted: the point the host reads the way to next tick; ms: the read's, then the walk's out-of-combat
+    // clock; why: why the teleport took over; keepNear: the way was open and the walk only did not arrive, so members
+    // close to the landing are not moved (kept). Any other reason says the way may not be walked: everybody moves.
     struct RaiseReturn
     {
-        bool on = false;
         bool walk = false;
         bool walking = false;
         std::size_t wanted = static_cast<std::size_t>(-1);
@@ -6332,6 +6332,7 @@ struct Run
         std::string order;
         std::string refused;
         std::string why;
+        bool keepNear = false;
         std::set<std::string> kept;
     };
     RaiseReturn raiseReturn;
@@ -35391,9 +35392,9 @@ inline bool WipeReturnRescue(Run& r, const Facts& f, bool* waits = nullptr)
     r.strandWipe = true;     // ... a wipe return: not counted, never a summon, a walk back when nothing has moved
     // A raise without a full wipe (a stand row's return with a member seen dead) walks there first (RaisedWalkTick).
     // A lead bot farther off (released to the entrance) has no walk: its teleport and the entrance fight as before.
-    r.raiseReturn.on = f.raisedWalkHost && r.wipeReturnStandRow && r.wipeDeadSeen;
-    r.raiseReturn.walk = r.raiseReturn.on && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.plan->steps[target].x,
-        r.plan->steps[target].y, r.plan->steps[target].z) <= kRaisedWalkMaxYd;
+    r.raiseReturn.walk = f.raisedWalkHost && r.wipeReturnStandRow && r.wipeDeadSeen &&
+        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.plan->steps[target].x, r.plan->steps[target].y,
+            r.plan->steps[target].z) <= kRaisedWalkMaxYd;
     // The fight-held landings are this return's own count: a return armed here (a second wipe at the same step) starts
     // its three retries again.
     r.strandCombatSettles = 0;
@@ -35710,7 +35711,10 @@ inline bool RaisedWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::string
     if (!w.refused.empty())
         why = "the walk was refused (" + w.refused + ")";
     else if (w.walking && w.ms >= kRaisedWalkMs)
+    {
         why = "the walk did not arrive in " + std::to_string(kRaisedWalkMs / 1000) + " s";
+        w.keepNear = read && RaisedWayWhy(f).empty();
+    }
     else if (yd > kRaisedWalkMaxYd)
         why = point + " is " + Num(yd) + " yd away";
     for (const MemberFact* m : SkipMemberList(f))
@@ -36910,8 +36914,8 @@ inline bool StrandedTeleportTick(Run& r, const Facts& all, std::uint32_t dt, std
     // The approach skip's point passed its read and guards: the skip is approved, and the members' teleports go first (SkipApprovedStep).
     if (r.strandApproach)
     {
-        // A raise's teleport moves nobody who already stands by the landing.
-        if (r.raiseReturn.on && r.skipMembersSent == 0)
+        // An open way's walk timed out: a member already by the landing stays, he can walk the rest.
+        if (r.raiseReturn.keepNear && r.skipMembersSent == 0)
             for (const MemberFact* m : SkipMemberList(f))
                 if (ai::PlanDistance(m->x, m->y, m->z, ordX, ordY, ordZ) <= kRaisedKeepYd &&
                     std::fabs(m->z - ordZ) <= kStragglerDzYd)

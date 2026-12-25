@@ -219,10 +219,10 @@ static void TestTheLiveCaseWalks()
     Run_(r, there, Way{}, 4, log);
     CHECK(log.rescues.empty() && r.state == State::Running);
     CHECK(r.step == 1 && !r.strandDue && !r.walkBack && !r.wipeReturnStandRow);
-    CHECK(!r.raiseReturn.on && r.raiseReturn.wanted == static_cast<std::size_t>(-1));
+    CHECK(!r.raiseReturn.walk && r.raiseReturn.wanted == static_cast<std::size_t>(-1));
 }
 
-// Every "no way" teleports, and says why. The members within 15 yd of the landing stay where they stand.
+// Every "no way" teleports all five, and says why: the ground a near member would have to walk is the refused one.
 static void Teleports(Way const& way, std::string const& why)
 {
     DungeonPlan const plan = Plan();
@@ -231,7 +231,7 @@ static void Teleports(Way const& way, std::string const& why)
     Log log;
     Run_(r, Party(kLeadX, kLeadY, kLeadZ), way, 60, log);
     CHECK(log.moves.empty());
-    CHECK(log.rescues.size() == 1 && log.rescues[0].compare(0, 12, "rescue from ") == 0);
+    CHECK(log.rescues.size() == 5);
     if (log.leadNote.find(why) == std::string::npos)
         std::cerr << "note: " << log.leadNote << "\n";
     CHECK(log.leadNote.find("raised without a full wipe: ") == 0 && log.leadNote.find(why) != std::string::npos);
@@ -260,17 +260,16 @@ static void TestNoWayTeleports()
     Teleports(silent, "the way was not read");
 }
 
-// A member farther than 15 yd from the landing is moved with the tank; the near ones are not.
+// A walk that was open and only did not arrive: a member farther than 15 yd from the landing is moved with the tank,
+// the near ones are not.
 static void TestOnlyTheFarMemberIsMoved()
 {
     DungeonPlan const plan = Plan();
     Run r = Begin(plan);
     std::vector<float> const yd = {9.1f, 3.4f, 15.5f, 12.0f};
     DieAndRaise(r, yd);
-    Way gap;
-    gap.path = false;
     Log log;
-    Run_(r, Party(kLeadX, kLeadY, kLeadZ, yd), gap, 60, log);
+    Run_(r, Party(kLeadX, kLeadY, kLeadZ, yd), Way{}, static_cast<int>(kRaisedWalkMs / kTickMs) + 20, log);
     CHECK(log.rescues.size() == 2);
     CHECK(log.rescues[0].compare(0, 10, "rescue Cy ") == 0 && log.rescues[1].compare(0, 12, "rescue from ") == 0);
 }
@@ -301,10 +300,10 @@ static void TestAWalkThatDoesNotArrive()
     OrderRefused(s, refused.moves.front(), "unreachable: no path", &f);
     CHECK(s.walkBackIdx == step && s.state == State::Running);
     Run_(s, f, Way{}, 20, refused);
-    CHECK(refused.rescues.size() == 1 && refused.leadNote.find("the walk was refused") != std::string::npos);
+    CHECK(refused.rescues.size() == 5 && refused.leadNote.find("the walk was refused") != std::string::npos);
 }
 
-// A pack that comes onto the way during the walk ends it.
+// A pack that comes onto the way during the walk, or a door that shuts on it, ends it: all five are teleported.
 static void TestAPatrolDuringTheWalk()
 {
     DungeonPlan const plan = Plan();
@@ -318,7 +317,42 @@ static void TestAPatrolDuringTheWalk()
     pack.blocked = true;
     pack.blockEntry = 14351;
     Run_(r, f, pack, 20, log);
-    CHECK(log.rescues.size() == 1 && log.leadNote.find("14351") != std::string::npos);
+    CHECK(log.rescues.size() == 5 && log.leadNote.find("14351") != std::string::npos);
+
+    Run s = Begin(plan);
+    DieAndRaise(s);
+    Log shut;
+    Run_(s, f, Way{}, 5, shut);
+    CHECK(shut.rescues.empty() && s.raiseReturn.walking);
+    Way door;
+    door.door = 179503;
+    Run_(s, f, door, 20, shut);
+    CHECK(shut.rescues.size() == 5 && shut.leadNote.find("door 179503 is shut") != std::string::npos);
+}
+
+// The 30 s run out while the way reads refused: nobody is left to walk it.
+static void TestATimedOutWalkWithARefusedWayMovesAll()
+{
+    Way pack;
+    pack.blocked = true;
+    pack.blockEntry = 14351;
+    Way door;
+    door.door = 179503;
+    for (Way const& way : {pack, door})
+    {
+        DungeonPlan const plan = Plan();
+        Run r = Begin(plan);
+        DieAndRaise(r);
+        Facts f = Party(kLeadX, kLeadY, kLeadZ);
+        Log log;
+        Run_(r, f, Way{}, 3, log);
+        // The way turns bad on the very tick the walk's time runs out.
+        for (int i = 0; i < 100 && r.raiseReturn.ms + kTickMs < kRaisedWalkMs; ++i)
+            Run_(r, f, Way{}, 1, log);
+        CHECK(log.rescues.empty() && r.raiseReturn.walking);
+        Run_(r, f, way, 20, log);
+        CHECK(log.rescues.size() == 5 && log.leadNote.find("did not arrive in 30 s") != std::string::npos);
+    }
 }
 
 // The tank dies again on the walk: the regroup raises him and the walk starts over with a new clock. No teleport.
@@ -360,7 +394,7 @@ static void TestAFullWipeIsUnchanged()
     Facts up = Party(kStandX, kStandY - 30.0f, kStandZ, {-30.0f, -31.0f, -29.0f, -32.0f});
     for (int i = 0; i < 10 && !r.strandDue; ++i)
         Tick(r, up);
-    CHECK(r.strandDue && r.strandWipe && !r.wipeReturnStandRow && !r.raiseReturn.on);
+    CHECK(r.strandDue && r.strandWipe && !r.wipeReturnStandRow && !r.raiseReturn.walk);
     Log log;
     Run_(r, up, Way{}, 60, log);
     CHECK(log.moves.empty() && log.events.empty() && log.rescues.size() == 5);
@@ -377,7 +411,7 @@ static void TestNoDeathIsUnchanged()
     Facts up = Party(kLeadX, kLeadY, kLeadZ);
     for (int i = 0; i < 10 && !r.strandDue; ++i)
         Tick(r, up);
-    CHECK(r.strandDue && r.wipeReturnStandRow && !r.raiseReturn.on);
+    CHECK(r.strandDue && r.wipeReturnStandRow && !r.raiseReturn.walk);
     Log log;
     Run_(r, up, Way{}, 60, log);
     CHECK(log.moves.empty() && log.rescues.size() == 5);
@@ -393,7 +427,7 @@ static void TestNoHostReadIsUnchanged()
     DieAndRaise(r, kLiveYd, kLeadX, kLeadY, false);
     Facts up = Party(kLeadX, kLeadY, kLeadZ);
     up.raisedWalkHost = false;
-    CHECK(!r.raiseReturn.on);
+    CHECK(!r.raiseReturn.walk);
     Log log;
     Run_(r, up, Way{}, 60, log);
     CHECK(log.moves.empty() && log.rescues.size() == 5);
@@ -406,7 +440,7 @@ static void TestAFarLeadIsTeleportedAtOnce()
     Run r = Begin(plan);
     // Still within kSeeYd of the pull row, so the stand's return is owed; over 60 yd from the point.
     DieAndRaise(r, {55.0f, 56.0f, 57.0f, 58.0f}, kStandX, kStandY + 61.0f);
-    CHECK(r.raiseReturn.on && !r.raiseReturn.walk);
+    CHECK(!r.raiseReturn.walk);
 }
 
 // The host's read of the way: its length, the first shut door on it, and no door reader is no way.
@@ -437,6 +471,7 @@ int main()
     TestOnlyTheFarMemberIsMoved();
     TestAWalkThatDoesNotArrive();
     TestAPatrolDuringTheWalk();
+    TestATimedOutWalkWithARefusedWayMovesAll();
     TestASecondDeathOnTheWalk();
     TestAFullWipeIsUnchanged();
     TestNoDeathIsUnchanged();
