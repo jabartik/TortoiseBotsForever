@@ -18,11 +18,14 @@
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/combat/TankFacingPolicy.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "playerbot/policy/combat/PetIdleHoldPolicy.h"
 #include "playerbot/policy/loot/LootApproachPolicy.h"
 #include <atomic>
 #include <functional>
 #include <cstdint>
 #include <set>
+
+class Pet;
 
 namespace ai
 {
@@ -98,6 +101,13 @@ namespace ai
         std::vector<StandPullIdlePack> const& packs);
     // The hold-clear-of-idle refusal line: one per bot per 5 s.
     void IdleStepRefusedLog(Player* bot, char const* action);
+    // TortoiseBots.Run.HoldClearOfIdle pet hold (PetIdleHoldPolicy.h): park passive and follow while the walk is refused,
+    // cover the core's own harmful-cast send before the shot, and supervise the release paths (AttackAction.cpp).
+    bool PetIdleHoldApply(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target, PetIdleHoldEvent event,
+        bool petAlreadyOnTarget = false, bool newTargetAllowed = false, bool playerOrdered = false);
+    bool PetIdleHoldOrderRefused(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target);
+    void PetIdleHoldOnHarmfulCast(PlayerbotAI* ai, Player* bot, Unit* target);
+    void PetIdleHoldSupervise(PlayerbotAI* ai, Player* bot);
     // The route rule: whether the move along `route` (the member first, the destination last, 3D) passes an idle pack's aggro range.
     bool StandLeashRouteVetoed(PlayerbotAI* ai, Player* bot, StandLeashSource source, std::vector<WorldPosition> const& route,
         ObjectGuid const& servedTarget = ObjectGuid());

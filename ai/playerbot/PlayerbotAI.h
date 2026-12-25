@@ -19,6 +19,7 @@
 #include "playerbot/CastKeepsRunningPolicy.h"
 #include "playerbot/JumpSearchPolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
+#include "playerbot/policy/combat/PetIdleHoldPolicy.h"
 #include "playerbot/GatherSpotPolicy.h"
 #include "playerbot/policy/heal/DispelTargetPolicy.h"
 #include "playerbot/policy/travel/OrderFocusPolicy.h"
@@ -1522,6 +1523,12 @@ protected:
     // hold's: a pet summoned again is never handed another pet's stance. kNoSavedStance = not parked by the leash.
     int standLeashPetStance_ = kNoSavedStance;
     ObjectGuid standLeashPetGuid_;
+    // TortoiseBots.Run.HoldClearOfIdle: a pet whose attack walk to an idle pack is refused is parked passive and called to
+    // follow; its former stance is saved per bot and comes back on the policy's release paths (PetIdleHoldPolicy.h).
+    ai::PetIdleHoldState idlePetHold_;
+    ObjectGuid idlePetHoldTarget_;
+    int idlePetHoldStance_ = kNoSavedStance;
+    ObjectGuid idlePetHoldGuid_;
     // The pet of the player's last explicit pet order (NotePlayerPetOrder); empty after a follow order.
     ObjectGuid playerPetOrderGuid_;
     // The player's explicit pet call request (SetPetAction "call"); cleared by any later pet order.
@@ -1541,6 +1548,19 @@ public:
     // stance back on the leash's exits (the supervise's release, logout). Never called at the pull window's end: the leash goes on.
     void ParkPetForStandLeash();
     void RestoreStandLeashPet();
+    // HoldClearOfIdle pet park: passive, stopped, called to follow; the saved stance is kept until ClearIdlePetHold restores it.
+    void ParkPetForIdleHold();
+    void RestoreIdlePetHold();
+    void YieldIdlePetHold();
+    void ReleaseIdlePetHoldStance();
+    void ClearIdlePetHold(bool restore);
+    bool IsIdlePetHoldParked() const { return idlePetHold_.held; }
+    bool IsStandLeashPetParkedByLeash() const { return standLeashPetStance_ != kNoSavedStance; }
+    ai::PetIdleHoldState& IdlePetHold() { return idlePetHold_; }
+    ai::PetIdleHoldState const& IdlePetHold() const { return idlePetHold_; }
+    ObjectGuid const& IdlePetHoldTarget() const { return idlePetHoldTarget_; }
+    void NoteIdlePetHoldTarget(ObjectGuid const& target) { idlePetHoldTarget_ = target; }
+    ObjectGuid const& IdlePetHoldPetGuid() const { return idlePetHoldGuid_; }
     // The stance a save or a death writes for the pet: the one the holds kept (leash, then charm, then pull), set on the pet while the
     // park stays on, so the supervise parks it again. keepLiveHold (the core's autosave): a live pull or charm hold keeps the pet passive
     // and nothing is written.
@@ -1551,13 +1571,14 @@ public:
     void FinishPetDismiss(int prevReact, bool dismissed);
     // A player's stance order on the pet supersedes every hold: the holds forget their saved stances and put nothing back.
     void YieldPetStanceHolds();
-    bool IsStandLeashPetParked() const { return standLeashPetStance_ != kNoSavedStance; }
+    bool IsStandLeashPetParked() const { return standLeashPetStance_ != kNoSavedStance || idlePetHold_.held; }
     // The pet the player last gave an explicit order (attack, stay or a stance); a follow order clears it (ObjectGuid()). The stand leash
     // yields that pet to the player, so neither its supervise nor the legacy recall replaces the order with FOLLOW.
     void NotePlayerPetOrder(ObjectGuid const& petGuid)
     {
         playerPetOrderGuid_ = petGuid;
         playerPetCallOrdered_ = false;
+        ClearIdlePetHold(true);
     }
     void NotePlayerPetCallOrder() { playerPetCallOrdered_ = true; }
     bool PlayerPetOrdered(ObjectGuid const& petGuid) const

@@ -40,6 +40,12 @@ namespace ai
         return false;
     }
 
+    // M1: whether the walk from `from` to `to` needs judging at all. A pet already at its hit spot has no walk.
+    inline bool MoveOutCollisionWalkNeeded(StandPullWalkPoint const& from, StandPullWalkPoint const& to)
+    {
+        return StandPullLeashDistance(from.x, from.y, from.z, to.x, to.y, to.z) > 0.01f;
+    }
+
     // Whether another search may run: not while a failed search is younger than kMoveOutCollisionRetryMs.
     inline bool MoveOutCollisionSearchDue(bool failed, std::uint32_t lastMs, std::uint32_t nowMs)
     {

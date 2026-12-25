@@ -1156,6 +1156,7 @@ static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::
 {
     if (!ai || !bot || !ai->GetAiObjectContext())
         return false;
+    bool const floorOn = StandPullIdlePackFloorOn();
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
     {
         float const radius = StandPullIdlePackRadius(ai, bot, guid);
@@ -1164,8 +1165,10 @@ static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::
         Unit* const unit = ai->GetUnit(guid);
         if (!unit || !unit->IsInWorld())
             continue;
-        out.push_back(ai::StandPullIdlePack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ(),
-            TortoiseBots::guid::Key(guid)});
+        ai::StandPullIdlePack pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ(),
+            TortoiseBots::guid::Key(guid)};
+        pack.floorYd = StandPullIdlePackFloorYd(bot, unit, floorOn);
+        out.push_back(pack);
     }
     return true;
 }
@@ -1317,9 +1320,9 @@ bool ai::ClearOfIdleStepsOn(Player* bot)
 // Whether the walk from `from` to `to` (the navmesh route, straight where none is found) enters an idle pack's waking range
 // plus kMoveOutCollisionWakeMarginYd. No pack: no wake.
 bool ai::WalkWakesIdlePack(Player* bot, WorldPosition const& from, WorldPosition const& to,
-    std::vector<StandPullIdlePack> const& packs)
+    std::vector<StandPullIdlePack> const& allPacks)
 {
-    if (!bot || packs.empty())
+    if (!bot || allPacks.empty())
         return false;
     std::vector<WorldPosition> const path = from.GetPathTo(to, bot);
     std::vector<StandPullWalkPoint> route;
@@ -1328,6 +1331,20 @@ bool ai::WalkWakesIdlePack(Player* bot, WorldPosition const& from, WorldPosition
     for (WorldPosition const& point : path)
         route.push_back(StandPullWalkPoint{point.getX(), point.getY(), point.getZ()});
     route.push_back(StandPullWalkPoint{to.getX(), to.getY(), to.getZ()});
+    // Only a pack that can see the walk (somewhere on its route) can wake; a wall hides it.
+    std::vector<StandPullIdlePack> packs;
+    packs.reserve(allPacks.size());
+    for (StandPullIdlePack const& pack : allPacks)
+    {
+        for (StandPullWalkPoint const& point : route)
+            if (ai::FormationPackSeen(bot, point.x, point.y, point.z, pack))
+            {
+                packs.push_back(pack);
+                break;
+            }
+    }
+    if (packs.empty())
+        return false;
     return MoveOutCollisionRouteRefused(route, packs.data(), packs.size());
 }
 

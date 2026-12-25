@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Wiring checks for the HoldClearOfIdle pet hold (TortoiseBots.Run.HoldClearOfIdle) and the shared idle-pack question.
+
+Pure rules: tools/test_pet_idle_hold_policy.cpp. This file pins what the policy cannot see: the bot's pet is set PASSIVE
+and called to follow on a refused walk, the core's own harmful-cast send is covered before the shot goes out, the pack
+read carries floorYd and sight, every release path restores or yields the saved stance, and the log says what is true.
+
+    python3 -m unittest tools/test_pet_idle_hold_wiring.py
+"""
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PLAYERBOT_H = (ROOT / "ai/playerbot/PlayerbotAI.h").read_text()
+PLAYERBOT_CPP = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
+ATTACK_CPP = (ROOT / "ai/playerbot/strategy/actions/AttackAction.cpp").read_text()
+GENERIC_CPP = (ROOT / "ai/playerbot/strategy/actions/GenericActions.cpp").read_text()
+REACH_CPP = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
+MOVEMENT_CPP = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
+MOVEMENT_H = (ROOT / "ai/playerbot/strategy/actions/MovementActions.h").read_text()
+TB_SCRIPTS = (ROOT / "forever/src/TbScripts.cpp").read_text()
+TB_ENGINE_H = (ROOT / "forever/src/host/TbEngineBrain.h").read_text()
+TB_ENGINE_CPP = (ROOT / "forever/src/host/TbEngineBrain.cpp").read_text()
+TB_ORDERS = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
+TB_BOTMGR = (ROOT / "forever/src/TbBotMgr.cpp").read_text()
+
+
+def body(text, sig):
+    start = text.index(sig)
+    open_at = text.index("{", start)
+    depth = 0
+    for i in range(open_at, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:i + 1]
+    raise AssertionError("unbalanced body of " + sig)
+
+
+class PetHoldWiring(unittest.TestCase):
+    def test_the_state_is_remembered_per_bot_and_asks_the_policy(self):
+        self.assertIn('#include "playerbot/policy/combat/PetIdleHoldPolicy.h"', PLAYERBOT_H)
+        self.assertIn("ai::PetIdleHoldState idlePetHold_;", PLAYERBOT_H)
+        self.assertIn("int idlePetHoldStance_ = kNoSavedStance;", PLAYERBOT_H)
+        self.assertIn("ObjectGuid idlePetHoldGuid_;", PLAYERBOT_H)
+        for needle in ("void ParkPetForIdleHold();", "void RestoreIdlePetHold();",
+                       "void YieldIdlePetHold();", "bool IsIdlePetHoldParked() const"):
+            self.assertIn(needle, PLAYERBOT_H)
+
+    def test_pet_attack_refuses_and_drives_the_hold(self):
+        can_pet = body(ATTACK_CPP, "bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)")
+        self.assertIn("PetIdleHoldOrderRefused(ai, bot, pet, target)", can_pet)
+        self.assertIn("PetAttackIdleStepWakes(ai, bot, pet, target)", ATTACK_CPP)
+        hold = body(ATTACK_CPP, "bool ai::PetIdleHoldOrderRefused(")
+        apply = body(ATTACK_CPP, "bool ai::PetIdleHoldApply(")
+        self.assertIn("ai::PetIdleHoldStep(", apply)
+        self.assertIn("ai->ParkPetForIdleHold()", apply)
+        self.assertIn("ai::PetIdleHoldApply(", hold)
+        self.assertIn('"pet held passive"', ATTACK_CPP)
+        self.assertIn('"pet released after 20 s"', ATTACK_CPP)
+
+    def test_the_hold_sets_passive_and_calls_follow(self):
+        park = body(PLAYERBOT_CPP, "void PlayerbotAI::ParkPetForIdleHold()")
+        self.assertIn("pet->SetReactState(REACT_PASSIVE);", park)
+        self.assertIn("pet->AttackStop();", park)
+        hold = body(ATTACK_CPP, "bool ai::PetIdleHoldApply(")
+        self.assertLess(hold.index("ai->ParkPetForIdleHold()"), hold.index("COMMAND_FOLLOW"))
+        self.assertIn("tbhost::pet::HandlePetAction(bot->GetSession(), pet->GetGUID(), command, ObjectGuid());", hold)
+
+    def test_the_core_own_send_is_covered_before_the_shot_goes_out(self):
+        on_cast = body(TB_SCRIPTS, "void OnSpellCast(Player* player, Spell* spell, bool /*skipCheck*/)")
+        self.assertIn("DmgClass != SPELL_DAMAGE_CLASS_NONE", on_cast)
+        self.assertIn("PetIdleHoldOnHarmfulCast(player, target)", on_cast)
+        self.assertIn("spell->m_targets.GetUnitTarget()", on_cast)
+        self.assertIn("void PetIdleHoldOnHarmfulCast(Player* bot, Unit* target);", TB_ENGINE_H)
+        hook = body(TB_ENGINE_CPP, "void PetIdleHoldOnHarmfulCast(Player* bot, Unit* target)")
+        self.assertIn("PetIdleHoldOnHarmfulCast", hook)
+        apply = body(ATTACK_CPP, "void ai::PetIdleHoldOnHarmfulCast(")
+        self.assertIn("PetAttackIdleStepWakes(ai, bot, pet, target)", apply)
+        self.assertIn("PetIdleHoldApply(", apply)
+
+    def test_pet_already_on_a_target_and_a_players_order_are_left_alone(self):
+        can_pet = body(ATTACK_CPP, "bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)")
+        self.assertIn("PlayerPetOrdered(pet->GetGUID())", can_pet)
+        self.assertIn("petAlreadyOnTarget", ATTACK_CPP)
+        hold = body(ATTACK_CPP, "bool ai::PetIdleHoldOrderRefused(")
+        self.assertIn("PlayerPetOrdered", hold)
+        self.assertIn("StandPullPlayerOrdered", hold)
+
+    def test_no_walk_when_the_pet_stands_at_its_hit_spot(self):
+        fetch = body(ATTACK_CPP, "bool PetAttackIdleStepWakes(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target)")
+        self.assertIn("MoveOutCollisionWalkNeeded(", fetch)
+        self.assertLess(fetch.index("StandPullMeleeHitSpot("), fetch.index("MoveOutCollisionWalkNeeded("))
+        self.assertLess(fetch.index("MoveOutCollisionWalkNeeded("), fetch.index("WalkWakesIdlePack("))
+
+    def test_floor_gap_and_sight_are_part_of_the_same_pack_question(self):
+        reader = body(REACH_CPP, "static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::StandPullIdlePack>& out)")
+        self.assertIn("StandPullIdlePackFloorYd(bot, unit, floorOn)", reader)
+        self.assertIn("StandPullIdlePackFloorOn()", reader)
+        walk = body(REACH_CPP, "bool ai::WalkWakesIdlePack(")
+        self.assertIn("FormationPackSeen(bot, ", walk)
+        self.assertIn("MoveOutCollisionRouteRefused(", walk)
+        # The crowd sidestep uses the one walk helper too, not a second route copy.
+        execute = body(MOVEMENT_CPP, "bool MoveOutOfCollisionAction::Execute(Event& event)")
+        self.assertIn("WalkWakesIdlePack(", execute)
+        self.assertNotIn("MoveOutCollisionRouteRefused(", execute)
+
+    def test_release_paths_are_wired(self):
+        supervise = body(ATTACK_CPP, "void ai::PetIdleHoldSupervise(PlayerbotAI* ai, Player* bot)")
+        for event in ("PetIdleHoldEvent::KeyOff", "PetIdleHoldEvent::RunEnd", "PetIdleHoldEvent::FightOver",
+                      "PetIdleHoldEvent::Tick", "PetIdleHoldEvent::TargetDead", "PetIdleHoldEvent::PlayerOrder"):
+            self.assertIn(event, supervise)
+        self.assertIn("PetIdleHoldSupervise(ai, bot);", TB_ORDERS)
+        self.assertIn("PetIdleHoldOnHarmfulCast", TB_ENGINE_H)
+        self.assertIn("RestoreIdlePetHold(player)", TB_SCRIPTS)
+        self.assertIn("RestoreIdlePetHold(brain->bot)", TB_ENGINE_CPP)
+        self.assertIn("RestoreIdlePetHold(bot.session->GetPlayer())", TB_BOTMGR)
+        finish = body(PLAYERBOT_CPP, "void PlayerbotAI::FinishPetDismiss(")
+        self.assertIn("RestoreIdlePetHold()", finish)
+        yield_holds = body(PLAYERBOT_CPP, "void PlayerbotAI::YieldPetStanceHolds()")
+        self.assertIn("ClearIdlePetHold(false)", yield_holds)
+        note = body(PLAYERBOT_H, "void NotePlayerPetOrder(ObjectGuid const& petGuid)")
+        self.assertIn("ClearIdlePetHold(true)", note)
+        persist = body(PLAYERBOT_CPP, "void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)")
+        self.assertIn("idleHeld", persist)
+
+
+if __name__ == "__main__":
+    unittest.main()

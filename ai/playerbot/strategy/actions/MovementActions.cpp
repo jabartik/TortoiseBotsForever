@@ -9231,14 +9231,7 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
             return false;
         WorldPosition const from(bot);
         WorldPosition spot(bot->GetMapId(), x, y, z);
-        std::vector<WorldPosition> const path = from.GetPathTo(spot, bot);
-        std::vector<ai::StandPullWalkPoint> route;
-        route.reserve(path.size() + 2);
-        route.push_back(ai::StandPullWalkPoint{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()});
-        for (WorldPosition const& point : path)
-            route.push_back(ai::StandPullWalkPoint{point.getX(), point.getY(), point.getZ()});
-        route.push_back(ai::StandPullWalkPoint{x, y, z});
-        return ai::MoveOutCollisionRouteRefused(route, idlePacks.data(), idlePacks.size());
+        return ai::WalkWakesIdlePack(bot, from, spot, idlePacks);
     };
     auto noMove = [&]()
     {

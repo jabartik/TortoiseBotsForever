@@ -2804,6 +2804,7 @@ void BotMgr::Update(uint32 diff)
             // A kick or core logout makes Tick log out in the same call: the stance the holds kept goes on the pet before it.
             engine::PersistStandLeashPetStance(bot.session->GetPlayer());
             engine::RestoreStandLeashPet(bot.session->GetPlayer());
+            engine::RestoreIdlePetHold(bot.session->GetPlayer());
         }
 
         if (!bot.session->Tick(diff))
