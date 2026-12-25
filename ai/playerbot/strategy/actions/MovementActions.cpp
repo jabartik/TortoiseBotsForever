@@ -1494,7 +1494,8 @@ bool MovementAction::WalkChecked(const WorldPosition& endPos, bool walk)
 }
 
 
-bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto const* veto, bool supportWalkRouteGuard)
+bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto const* veto, bool supportWalkRouteGuard,
+    char const* ownStep)
 {
     if (!target)
         return false;
@@ -1533,6 +1534,8 @@ bool MovementAction::MoveNear(WorldObject* target, float distance, IdleMobVeto c
             continue;
         // #947: the flee to a member lands only on a point that wakes no unpulled pack.
         if (veto && veto->Wakes(x, y))
+            continue;
+        if (ownStep && ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, ownStep))
             continue;
         bool moved = MoveTo(target->GetMapId(), x, y, z, false, false, false, false, nullptr, supportWalkRouteGuard);
         if (moved)
