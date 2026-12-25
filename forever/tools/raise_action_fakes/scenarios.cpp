@@ -760,7 +760,7 @@ static void TheReasonIsSaidInWords()
 // The player lies dead farther off than a bot: the target value picks him and the action walks to him.
 static void ADeadPlayerIsRaisedBeforeANearerBot()
 {
-    Stage s(50.0f);
+    Stage s(100.0f); // Tick measures the reach to the stage body, which lies where the player does
     Player nearer;
     nearer.guid.id = 5;
     nearer.x = 50.0f;
