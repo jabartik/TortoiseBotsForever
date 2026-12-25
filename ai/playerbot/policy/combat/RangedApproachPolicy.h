@@ -57,6 +57,24 @@ namespace ai
         return distance > 12.0f ? distance - 3.0f : distance * 0.75f;
     }
 
+    // AiPlayerbot.RangedChaseOwnSide: a reach's chase asks the core for a slot a fixed angle off the target's facing, so a
+    // ranged bot or healer walks round its target whenever it turns. With no angle the core leaves it where it is while in
+    // range and sight, and walks it in on its own side.
+    struct ChaseBearing
+    {
+        bool fixed = true;      // `relative` goes to the core as its chase angle
+        float relative = 0.0f;  // radians off the target's facing: the slot, or the own side the guards plan against
+    };
+
+    // `behind`: the caller's angle was replaced by the stay-behind rule, which keeps it. A distance of 0 (melee) has none.
+    inline ChaseBearing ChooseChaseBearing(bool rangedOrHealer, bool tank, bool behind, float distance, float asked,
+        float ownSide)
+    {
+        if (rangedOrHealer && !tank && !behind && distance > 0.0f)
+            return { false, ownSide };
+        return { true, asked };
+    }
+
     // A mob that is already running at someone in the bot's group comes into
     // range by itself; walking to meet it ends next to the tank. Only while
     // already in line of sight: waiting behind a wall or corner leaves the

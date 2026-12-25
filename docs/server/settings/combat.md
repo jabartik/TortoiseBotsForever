@@ -34,6 +34,7 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.SightDistance`](#aiplayerbotsightdistance) | `60.0` | How far a bot looks for enemies, and the leash of a `guard` bot. |
 | [`AiPlayerbot.SpellDistance`](#aiplayerbotspelldistance) | `26.0` | Maximum range in yards for starting a ranged spell attack. |
 | [`AiPlayerbot.HealerSightWalk`](#aiplayerbothealersightwalk) | `1` | On a dungeon run, a healer out of sight of a hurt friend walks until he sees him. |
+| [`AiPlayerbot.RangedChaseOwnSide`](#aiplayerbotrangedchaseownside) | `0` | A ranged bot or healer in range and sight stays put when its target turns. |
 | [`AiPlayerbot.ReactDistance`](#aiplayerbotreactdistance) | `150.0` | Distance in yards within which a bot answers the leader and combat calls. |
 | [`AiPlayerbot.LootDistance`](#aiplayerbotlootdistance) | `25.0` | How far from the master a corpse may be before bots skip it. |
 | [`AiPlayerbot.AoeRadius`](#aiplayerbotaoeradius) | `5.0` | Default yard radius for area damage and cluster checks. |
@@ -215,6 +216,17 @@ The walk and its end never come within the waking range of enemies nobody has pu
 He stays put while a stand pull's enemies are still on their way and while a sight pull holds the party out of the shooters' view. Once the enemies are at the stand, the walk may leave the stand's edge, and neither the stand nor the fight tether walks him back out of sight of the member who needs him.
 
 A tank out of sight below 40% health also goes before party members in view who are all above 60%. Damage dealers are not affected.
+
+</details>
+
+### `AiPlayerbot.RangedChaseOwnSide`
+A ranged bot or healer that already has range and line of sight stays where it is when its target turns or shifts inside that range; when it must walk, it walks in on its own side.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+At `0` the walk into range asks for a fixed place at an angle to the way the target faces, so the bot walks round its target whenever that turns. At `1` it asks only for the range. Melee bots, tanks, pets and a bot with the `behind` strategy move as before. Nothing moves a bot out of the front of an enemy that turns towards it; rules that do so for a boss are separate and unchanged.
 
 </details>
 

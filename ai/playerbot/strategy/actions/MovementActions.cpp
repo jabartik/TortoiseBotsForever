@@ -5928,10 +5928,22 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // The angle MoveChase is handed is final before the guards plan against
     // the chase goal: the behind strategy replaces the caller's angle, and
     // the core treats an angle above 20 (radians) as 0.
-    if (ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT))
+    bool const behind = ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT);
+    if (behind)
         angle = GetFollowAngle() / 3 + obj->GetOrientation() + M_PI;
     if (angle > 20)
         angle = 0;
+
+    // AiPlayerbot.RangedChaseOwnSide: a ranged bot or healer gives the core no chase angle (it would walk round its target
+    // whenever that turns); `angle` is then its own side, which the guards below plan against.
+    bool ownSide = false;
+    if (sPlayerbotAIConfig.rangedChaseOwnSide)
+    {
+        ai::ChaseBearing const bearing = ai::ChooseChaseBearing(ai->IsRanged(bot) || ai->IsHeal(bot), ai->IsTank(bot),
+            behind, distance, angle, obj->GetRelativeAngle(bot));
+        ownSide = !bearing.fixed;
+        angle = bearing.relative;
+    }
 
     // Creature aura keep-out: never chase into a listed creature's pulse.
     // Before every chase branch below (the far/out-of-sight walk, the hazard
@@ -6266,7 +6278,12 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         }
     }
 
-    if (distance <= 0.0f) mm.MoveChase((Unit*)obj); else mm.MoveChase((Unit*)obj, distance, angle);
+    if (distance <= 0.0f)
+        mm.MoveChase((Unit*)obj);
+    else if (ownSide)
+        mm.MoveChase((Unit*)obj, ChaseRange(distance));
+    else
+        mm.MoveChase((Unit*)obj, distance, angle);
     float dist = sServerFacade.GetDistance2d(bot, obj);
     float distDiff = dist > distance ? dist - distance : 0.f;
     sLog.outDetail("[BOT CHASE] %s -> %s: dist=%.1f target=%.1f wait=%.2f (MoveChase)",
