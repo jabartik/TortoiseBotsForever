@@ -119,6 +119,7 @@ bool FollowChatShortcutAction::Execute(Event& event)
             std::string const source = event.getSource();
             if (announce && event.GetOwner() && source != "tb order" && source != "host summon")
                 ai->TellPlayerNoFacing(requester, "I cannot come yet, the way would wake enemies.");
+            ai->NoteFollowWalkRefused();
             return false;
         }
 

@@ -313,8 +313,9 @@ class PartyReturnWiring(unittest.TestCase):
         self.assertIn('first == "wait"', handler)
         self.assertIn("NotePartyPlayerComingToRaise()", handler)
         self.assertIn('filtered.compare(0, 15, "wait for attack") != 0', handler)
-        # only the bot's own party: a passer-by's whisper must not keep it lying dead
-        self.assertIn("fromPlayer.GetGroup() == bot->GetGroup() && !bot->IsAlive()", handler)
+        # only somebody who may order this bot: another party member's word must not keep it lying dead
+        self.assertIn("TortoiseBots::player::CallerVerdict(&fromPlayer, bot, TortoiseBots::player::Tier::Tactical) ==", handler)
+        self.assertNotIn("fromPlayer.GetGroup() == bot->GetGroup()", handler)
         res = body(ai, "void PlayerbotAI::OnResurrected()", "void PlayerbotAI::HandleCommands()")
         self.assertIn("partyPlayerComingToRaise_ = false;", res)
         # Raised into a running fight: the combat engine takes over without the "resurrect" trigger, the update ends that death.

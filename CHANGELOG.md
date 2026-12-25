@@ -6,6 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- A refused `.bot follow` now gives its reason (`the way would wake enemies`) instead of `can't follow: follow`.
+- A dead bot in a dungeon you lead now waits only for the `stay` or `wait` of somebody who may order it, not of any party member.
 - A player's own character that runs low on arrows or thrown weapons in a dungeon run now says `I am low on arrows`; the run gives it none.
 - Raising with you: a bot with no way to the body says so instead of naming enemies, and one stopped after leaving the entrance no longer says it is at the entrance.
 - A `follow` order refused in a fight because the walk would wake enemies is now answered in words (`TortoiseBots.Run.HoldClearOfIdle`).

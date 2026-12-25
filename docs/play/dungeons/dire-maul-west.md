@@ -19,6 +19,7 @@ level: 60
 proof: "full run"
 proof_date: "2026-12-24"
 proof_note: "passed once on core 0.1.44: 464 of 464 steps, 89 of 89 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, with a 120 second rest limit"
+status: "To be repeated (the run crossed a shut door): full run, level 60, 2026-12-24 (passed once on core 0.1.44: 464 of 464 steps, 89 of 89 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, with a 120 second rest limit)"
 players_blurb: "Level 60, about three hours, five bosses, the pylons, the hard spots and the hall the run goes around."
 guide_blurb: "level 60, six parts, five bosses"
 ---
