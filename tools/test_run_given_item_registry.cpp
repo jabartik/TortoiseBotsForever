@@ -17,6 +17,8 @@
 using namespace TortoiseBots;
 using RunGivenItems::Kind;
 
+static Kind const& kindAmmo() { static Kind const kind = Kind::Ammo; return kind; }
+
 static bool Marked(std::uint64_t item) { return RunGivenItems::All().at(item).takeBack; }
 
 // A given instance is known by its own GUID only: another instance of the same entry (the bot's own copy) is not.
@@ -28,13 +30,23 @@ static void TestRegistryKnowsTheGivenInstanceOnly()
     CHECK(!RunGivenItems::Has(0));
     RunGivenItems::Add(0, 1, 7, Kind::Needed);
     CHECK(!RunGivenItems::Has(0));
-    RunGivenItems::All().erase(5001);
+    RunGivenItems::Remove(5001);
     CHECK(!RunGivenItems::Has(5001));
+
+    // M3: an existing entry keeps its kind and its take-back; a later give of another kind never overwrites it.
+    RunGivenItems::Add(5010, 1, 0, Kind::Ammo);
+    RunGivenItems::TakeBack(0, 1, &kindAmmo());
+    CHECK(Marked(5010));
+    CHECK(!RunGivenItems::Add(5010, 1, 0, Kind::CheatAmmo));
+    CHECK(RunGivenItems::All().at(5010).kind == Kind::Ammo && Marked(5010));
+    CHECK(RunGivenItems::GuidsOfBot(1).count(5010) == 1);
+    RunGivenItems::Remove(5010);
+    CHECK(RunGivenItems::GuidsOfBot(1).count(5010) == 0);
 }
 
 static void TestTakeBackMarksByRunBotAndKind()
 {
-    RunGivenItems::All().clear();
+    RunGivenItems::Clear();
     RunGivenItems::Add(10, 1, 7, Kind::Needed);
     RunGivenItems::Add(11, 1, 7, Kind::Potion);
     RunGivenItems::Add(12, 2, 7, Kind::Potion);
@@ -53,7 +65,7 @@ static void TestTakeBackMarksByRunBotAndKind()
 
 static void TestALoginForgetsThatCharacterOnly()
 {
-    RunGivenItems::All().clear();
+    RunGivenItems::Clear();
     RunGivenItems::Add(10, 1, 7, Kind::Needed);
     RunGivenItems::Add(11, 2, 7, Kind::Needed);
     RunGivenItems::ForgetBot(1);
@@ -63,7 +75,7 @@ static void TestALoginForgetsThatCharacterOnly()
 // The free food and water carry the mark, but no run owns them and they are never barred from their own bot.
 static void TestARationIsMarkedButNobodysLoan()
 {
-    RunGivenItems::All().clear();
+    RunGivenItems::Clear();
     RunGivenItems::Add(20, 1, 0, Kind::Ration);
     RunGivenItems::Add(21, 1, 7, Kind::Potion);
     CHECK(RunGivenItems::Has(20) && RunGivenItems::IsRation(20));

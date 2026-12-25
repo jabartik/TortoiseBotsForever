@@ -176,7 +176,6 @@ namespace ai
             formationStation = other.formationStation;
             formationPacks = other.formationPacks;
             formationStand = other.formationStand;
-            formationAway = other.formationAway;
             idleClear = other.idleClear;
             sideRoom = other.sideRoom;
             movementReasonLog = other.movementReasonLog;
@@ -425,8 +424,6 @@ namespace ai
         FormationPackRead formationPacks;
         // How long the real player who leads has stood (FormationPlayerStandTick); clear() leaves it alone.
         FormationPlayerStand formationStand;
-        // A refused member's last away-spot search beside a player (FormationAwaySpotKept); clear() leaves it alone.
-        FormationAwayMemory formationAway;
         // TortoiseBots.Run.HoldClearOfIdle: the released stand fight watched, its stall clock and the last engage look. clear() leaves it alone.
         ai::IdleClearMemory idleClear;
         // TortoiseBots.Run.SideRoomGates: the Gandling side-room fight scan, its cut-off answer and the two log clocks. clear() leaves it alone.

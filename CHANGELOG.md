@@ -51,6 +51,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Two hunter switches, off by default: `TortoiseBots.Run.HunterStepOutRealRange` and `TortoiseBots.Run.HunterStuckMelee`
 - `TortoiseBots.Run.HoldClearOfIdle` (off by default) now also keeps side steps and pets away from sleeping groups
 - `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit` (off by default): the run's skull stays while another living tank holds that enemy
+- A dungeon run that waits at a locked door goes on by itself once you have opened it, and `.bot run resume` works there too
 
 ### Playing with bots
 
@@ -75,6 +76,13 @@ All notable changes to TortoiseBotsForever are documented here.
 - A refused `.bot` order names the `.bot` command that helps
 - A newer order or a fight cancels a kept jump order
 - Party invites: an owned bot, a hire or a claimed guild bot joins only its owner's, its hirer's or its guild controller's party, as with `.bot invite`; world bots nobody owns, and an alt set to play on its own, join as before
+- A healer of your party below 60 % mana finishes her drink before she follows you, while you stay within 60 yd and nobody fights; your order (follow, attack, summon) makes her stand up at once, `.bot rest` lets her sit again
+- Once you stand still, bots take a clear place behind you: on their own ground, off walls and ledges, outside sleeping groups, and reachable without waking one
+- In a dungeon you lead, a healer bot walks to a dead member and says in party chat when mana or enemies are in the way; a bot that dies a second time waits for the raise again, and after 300 seconds a body releases
+- Bots of yours that come back at the entrance wait there and say so when enemies stand between you
+- A hired or pool bot in your party keeps the best ammunition for its level (refilled out of combat below 200); these free stacks cannot be sold, traded, mailed or banked and are taken back at the end
+- `.bot summon` never takes a bot out of a running boss fight; `.bot dungeon` reads your talents alone
+- `.bot summon` on a dead bot says in one sentence what helps; a released ghost far from you is brought to you and raised by the rules of `.bot revive`
 
 ### Classes
 

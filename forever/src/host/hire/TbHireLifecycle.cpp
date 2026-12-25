@@ -20,6 +20,7 @@
 
 #include "host/TbCharStore.h"
 #include "host/TbFieldKit.h"
+#include "host/TbPartyAmmo.h"
 #include "host/gear/TbGearMode.h"
 #include "host/TbSqlNames.h"
 #include "AsyncCallbackProcessor.h"
@@ -708,6 +709,7 @@ bool HireLifecycle::Dismiss(HiredRecord const& record, char const* reason, bool 
     // Erased first: the group removal below raises the group hooks, and this bot is no longer an active hire.
     m_hired.erase(botGuidLow);
     g_tracked.erase(botGuidLow);
+    partyammo::ReleaseHire(record.botGuid);
 
     if (Player* bot = ObjectAccessor::FindPlayer(record.botGuid))
         if (removeFromGroup && bot->GetGroup())

@@ -27,6 +27,7 @@
 #include "host/TbOrdersApi.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/player/TbPlayerAuthPure.h"
+#include "host/player/TbPlayerGmContext.h"
 #include "host/player/TbPlayerCmd.h"
 #include "host/run/TbRunFacts.h"
 #include "slice/SliceHybridPolicy.h"
@@ -184,6 +185,7 @@ BindAttempt ReadBindAttempt(Player* player, Caller const& caller, OwnerScope con
     facts.raidWord = raidWord;
     facts.nameCount = names.size();
     facts.callerInBg = InBattleground(player);
+    facts.callerGm = caller.gm;
     // The authoritative answer, not the order view: a release a group hook recorded (the lead changed, the lead left) is still a binding until
     // the tick runs it, and a bind taken in that window would drop the pending cleanup and carry the old bots along.
     facts.callerAlreadyBound = cmd::BindingBusy(player->GetGUID());
@@ -565,7 +567,8 @@ bool HandleCommander(Player* player, Caller const& caller, OwnerScope const& sco
     std::vector<std::string> const words = SplitWords(tail);
     if (HasToken(words))
     {
-        Emit(player, Refused("commander", "usage", "tokens are for .tb"));
+        Emit(player, Refused("commander", "usage", ::TortoiseBots::player::BotOrGmText(
+            ::TortoiseBots::player::CallerIsGameMaster(player), "tokens are for .tb", "tokens are not part of .bot commander")));
         return true;
     }
     std::string const verb = words.empty() ? std::string() : LowerWord(words.front());

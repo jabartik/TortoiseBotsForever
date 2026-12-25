@@ -47,6 +47,18 @@ class LockpickHostWiring(unittest.TestCase):
         self.assertIn("out.lockpickNeeded = tasks::LockpickingNeeded(lead, object);", body)
         self.assertIn("b.lockpicking = bot->GetSkillValue(SKILL_LOCKPICKING);", body)
 
+    def test_a_run_paused_at_a_door_goes_on_once_the_door_reads_open(self):
+        run = text("forever/src/host/run/TbRun.cpp")
+        paused = run[run.index("    if (run.state == State::Paused)\n    {"):run.index("    // ---- running ----")]
+        self.assertIn("if (run.doorPaused)", paused)
+        self.assertIn("ReadPausedDoor(rec, lead, door) == DungeonRun::DoorRead::Open && DungeonRun::DoorHoldEndsOpen(run, door)", paused)
+        resume = function_body(run, "StateOutcome ResumeRun(RunRec& rec, uint32 nowMs)")
+        self.assertIn("rec.run.doorPaused ? ReadPausedDoor(rec, lead, door) : DungeonRun::DoorRead::Closed", resume)
+        self.assertIn("DungeonRun::ResumeChecked(rec.run, spot, refusal, doorRead)", resume)
+        read = function_body(text("forever/src/host/run/TbRunGiveItems.cpp"), "DungeonRun::DoorRead ReadPausedDoor(RunRec& rec, Player* lead, DungeonRun::Facts& f)")
+        self.assertIn("ReadNeedFacts(rec, lead, f);", read)
+        self.assertIn("return f.doorNeedState == 1 ? DungeonRun::DoorRead::Open : DungeonRun::DoorRead::Closed;", read)
+
     def test_the_lock_row_need_is_the_lockpicking_requirement_only(self):
         tasks = text("forever/src/host/run/TbRunTasks.cpp")
         body = function_body(tasks, "std::uint32_t LockpickingNeeded(Player* bot, GameObject* go)")
