@@ -67,7 +67,8 @@ class GateWiring(unittest.TestCase):
         walk = body(REACH_CPP, "bool ai::WalkWakesIdlePack(")
         self.assertIn("packs.empty()", walk)
         self.assertIn("from.GetPathTo(to, bot)", walk)
-        self.assertIn("MoveOutCollisionRouteRefused(route, packs.data(), packs.size())", walk)
+        self.assertIn("ai::HunterStepOutPackAllowed(true, 0.0f, 0.0f, route, pack)", walk)  # the packs' real waking ranges
+        self.assertIn("ai::FormationPackSeen(bot, point.x, point.y, point.z, pack)", walk)
         self.assertGreaterEqual(walk.count("route.push_back"), 2)  # from first, to last
         self.assertIn('#include "playerbot/policy/combat/MoveOutCollisionPolicy.h"', REACH_CPP)
 
@@ -197,10 +198,7 @@ class SheepWiring(unittest.TestCase):
 
 class DocsWiring(unittest.TestCase):
     def test_changelog_line(self):
-        self.assertIn(
-            "- Dungeon runs, off by default: with `TortoiseBots.Run.HoldClearOfIdle` a tank or rogue no longer steps round "
-            "his enemy into a sleeping pack, a pet is not sent beside one, and nobody walks off the stand to a sheeped enemy.",
-            CHANGELOG)
+        self.assertRegex(CHANGELOG, r"(?m)^- `TortoiseBots\.Run\.HoldClearOfIdle` \(off by default\).*side steps and pets.*sleeping")
 
 
 if __name__ == "__main__":

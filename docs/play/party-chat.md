@@ -32,7 +32,7 @@ Read against the same raiser test the bots use: a living party member on the dea
 
 ## Quest and key items
 
-A bot leaves a quest-starting or quest-serving item, or a key item used in the dungeon, in a chest, barrel, object or corpse only when a real player of the party can really take **that item now**: he is alive, on the same map and instance, within 60 yards and in line of sight, has the loot right for the slot, has a free bag slot, and the item is on his quest or is a key item he may hold.
+With `TortoiseBots.PartyChat.LeaveQuestItems = 1` (off by default) a bot leaves a quest-starting or quest-serving item, or a key item used in the dungeon, in a chest, barrel, object or corpse only when a real player of the party can really take **that item now**: he is alive, on the same map and instance, within 60 yards and in line of sight, has the loot right for the slot, has a free bag slot, and the item is on his quest or is a key item he may hold.
 
 - An explicit loot order always wins: a player who told the bot to loot, a dungeon run's loot step or a plan row never leaves the ordered item.
 - A free-for-all quest item is one copy per player: the bot takes its own copy, which takes nothing from the player.
@@ -51,4 +51,4 @@ If no real player nearby can take it, the bot takes it and says `I took <item li
 
 The lines come from the world table `ai_playerbot_texts`, rows `party_chat_*` shipped by `forever/sql/world/2026_12_24_18_tortoisebots_party_chat_texts.sql`. A server owner can edit those rows to change the wording. The table is read when the bot engine loads its configuration; a restart applies a change.
 
-The switch is `TortoiseBots.PartyChat.Enable` in `tortoisebots.conf` (default `0`). With it at `0` none of these lines is sent (a hand-out and the release are told in the old plain words); `.reload config` applies it. The item-leaving rule is not a text: it follows the bots' usual loot behaviour switch (with the `loot` behaviour off, `.bot behavior <bot|party|raid> loot off`, the bots do not automatically loot or leave items). See [Party settings](../server/settings/party.md#party-chat-lines) for the server description.
+The switch is `TortoiseBots.PartyChat.Enable` in `tortoisebots.conf` (default `0`). With it at `0` none of these lines is sent (a hand-out and the release are told in the old plain words); `.reload config` applies it. The item-leaving rule has its own switch, `TortoiseBots.PartyChat.LeaveQuestItems` (default `0`: the bot takes the item at once), and also follows the bots' usual loot behaviour (with the `loot` behaviour off, `.bot behavior <bot|party|raid> loot off`, the bots do not automatically loot or leave items). See [Party settings](../server/settings/party.md#party-chat-lines) for the server description.

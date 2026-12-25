@@ -283,14 +283,20 @@ int main()
         CHECK(r.legNeedDecided.count(1) == 1 && !(r.state == State::Paused && r.doorPaused));
         ++cases;
     }
-    // Bots only, no opener: door-walked-through event, counter in status and end line.
+    // Bots only, no opener: the door is let go without an event; once the lead stands behind the shut door comes the
+    // door-walked-through event, the counter in status and end line. A second tick adds nothing.
     {
         DungeonPlan plan = DoorPlan(false);
         Run r = Start(&plan);
         Facts f = DoorFacts(PartyMode::BotsOnly, Holder::Nobody);
         Tick(r, f);
+        CHECK(TakeRunEvents(r).empty() && r.doorWalkedThrough == 0);
+        f.leadX = 57.0f;
+        Tick(r, f);
         std::vector<Run::EventNote> const events = TakeRunEvents(r);
         CHECK(events.size() == 1 && events[0].name == "door-walked-through");
+        Tick(r, f);
+        CHECK(TakeRunEvents(r).empty());
         CHECK(r.doorWalkedThrough == 1);
         CHECK(DoneNote(r) == "plan done (1 door walked through)");
         CHECK(StatusLine(r).find("|door-walked-through 1") != std::string::npos);

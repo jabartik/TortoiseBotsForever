@@ -29,6 +29,9 @@ namespace partychat
 // Reads TortoiseBots.PartyChat.Enable (off by default). Called on the config load and at world start.
 void LoadConfig();
 
+// TortoiseBots.PartyChat.LeaveQuestItems (off by default): a bot leaves a quest or key item to a real player for a while.
+bool LeavesQuestItems();
+
 // The world tick. Called once, from AddSC_tortoisebots.
 void AddScripts();
 

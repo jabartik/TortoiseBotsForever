@@ -15,7 +15,7 @@ The core cannot run without a server, so these pin the pieces in the source:
     a player's explicit order is read before the item loop (inside and after the 60 s window), clears that
     source's leave window, is scoped to one bot/object/order and dies with the object; the automatic won-roll
     pass has its own mark and never counts as an order
-  9 the text loader reads the table for this switch too; 0 turns off the texts only
+  9 the text loader reads the table for this switch too; 0 turns off the texts only; the loot rule has its own switch (LeaveQuestItems, off by default)
  10 the docs pages, manifest and changelog name the behaviour
 """
 import pathlib
@@ -170,6 +170,7 @@ class PartyChatWiring(unittest.TestCase):
         loot = read(LOOT)
         self.assertIn("host/TbHostPartyChat.h", loot)
         self.assertIn("DecideQuestLoot(", loot)
+        self.assertIn("bool const playerCanTake = TortoiseBots::partychat::LeavesQuestItems() && !lootFacts.explicitOrder &&", loot)
         self.assertIn("SayPartyLine(", loot)
         self.assertIn("kPlayerLootYd", loot)
         self.assertIn("GetStartQuest()", loot)
@@ -313,6 +314,10 @@ struct Group {};
 struct LogStub { template <class... A> void outDebug(const char*, A...) {} };
 static LogStub sLog;
 
+namespace TortoiseBots { namespace partychat {
+static bool g_leavesQuestItems = true;
+static bool LeavesQuestItems() { return g_leavesQuestItems; }
+} }
 static bool g_playerCanTake = true;
 static bool IsQuestOrDungeonKeyItem(Player*, PlayerbotAI*, ItemTemplate*, bool) { return true; }
 static bool RealPartyPlayerCanTakeItem(Player*, WorldObject*, Group*, Loot*, uint8_t, uint32, uint32)
@@ -683,6 +688,10 @@ struct Group {};
 struct LogStub { template <class... A> void outDebug(const char*, A...) {} };
 static LogStub sLog;
 
+namespace TortoiseBots { namespace partychat {
+static bool g_leavesQuestItems = true;
+static bool LeavesQuestItems() { return g_leavesQuestItems; }
+} }
 static bool g_playerCanTake = true;
 static bool g_isQuestOrKey = true;
 static bool IsQuestOrDungeonKeyItem(Player*, PlayerbotAI*, ItemTemplate*, bool) { return g_isQuestOrKey; }
@@ -1086,6 +1095,8 @@ int main()
         self.assertIn("GetModule(", h)
         self.assertIn("GetModule(", cpp)
         self.assertIn('GetBoolDefault("TortoiseBots.PartyChat.Enable", false)', cpp)
+        self.assertIn('s_leaveQuestItems = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.LeaveQuestItems", false);', cpp)
+        self.assertIn("std::atomic<bool> s_leaveQuestItems{false};", cpp)
 
     def test_docs_manifest_and_changelog(self):
         self.assertTrue(DOC_PARTY_CHAT.is_file(), "docs/play/party-chat.md is missing")
@@ -1097,7 +1108,10 @@ int main()
         self.assertNotIn("I will raise", page)
         self.assertNotIn("2026_12_24_14_tortoisebots_party_chat_texts.sql", read(DOC_SETTINGS))
         self.assertIn("2026_12_24_18_tortoisebots_party_chat_texts.sql", read(DOC_SETTINGS))
-        self.assertIn("`0` turns off the texts only", read(DOC_CONFIG))
+        # The loot rule has its own switch, off by default.
+        for page in (DOC_CONFIG, DOC_SETTINGS, DOC_PARTY_CHAT, CONF):
+            self.assertIn("TortoiseBots.PartyChat.LeaveQuestItems", read(page))
+        self.assertRegex(read(CONF), r"(?m)^TortoiseBots\.PartyChat\.LeaveQuestItems = 0$")
         self.assertIn("loot", read(CONF))
         self.assertIn("2026_12_24_18_tortoisebots_party_chat_texts.sql", read(CONF))
         self.assertIn("TortoiseBots.PartyChat.Enable", read(DOC_SETTINGS))
