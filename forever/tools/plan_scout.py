@@ -19,6 +19,7 @@ Checks:
   C11: info for pull unit rows with no fixed spawn and for targets with neither a fixed spawn nor a unit row that the
       pull could miss. A door or event condition alone gives no evidence that the target appears.
   C12 FIGHT PLACE: living hostiles near a boss fight's tank point or configured seats on the same storey (offline).
+      Boss rows only. Scripted groups are covered by a small list of known summons.
       No line of sight is checked, so a wall may be between the fight place and the hostile.
 
 Which checks earned their place (live stops of 2026-12-21/22) and which are noise:
@@ -1195,6 +1196,12 @@ def check_c6(plan, steps, units, spawns, formations, dead_before, matched_by_ste
 
 # ------------------------------------------------------------------------------------------------------------- C12
 
+# (map, boss entry): groups released after the fight, with approximate home positions and no spawn IDs.
+FIGHT_SUMMONS = {
+    (329, 10439): (dict(entry=10394, name='Black Guard Sentry', x=4033.0, y=-3396.0, z=116.6),),
+}
+
+
 def check_c12(plan, map_id, steps, spawns, formations, dead_before, kill_step, matched_by_step, step_index,
               order, t, ignore_entries):
     if not any(row.get('kind') == 'boss' for row in steps.values()):
@@ -1216,11 +1223,13 @@ def check_c12(plan, map_id, steps, spawns, formations, dead_before, kill_step, m
         point = stand if stand is not None else _spawn_xyz(row)
         tank_name = 'tank stand' if stand is not None else 'tank row point'
         places = [(tank_name, point, t['fight_tank_yd'])]
-        for name, seat in boss_seats.get((map_id, int(row.get('entry') or 0)), ()):
+        encounter = (map_id, int(row.get('entry') or 0))
+        for name, seat in boss_seats.get(encounter, ()):
             places.append((name, seat, t['fight_seat_yd']))
+        summons = [s for s in FIGHT_SUMMONS.get(encounter, ()) if is_hostile(s, ignore_entries)]
         dead = dead_before[key]
-        for s in hostiles:
-            guid = int(s['guid'])
+        for s in hostiles + summons:
+            guid = int(s['guid']) if 'guid' in s else None
             if guid in dead or guid in own:
                 continue
             home = _spawn_xyz(s)
@@ -1235,14 +1244,33 @@ def check_c12(plan, map_id, steps, spawns, formations, dead_before, kill_step, m
                 margin = (hit if severity == 'hit' else warn) - distance
                 if s.get('pooled'):
                     severity = 'pooled'
-                killed = kill_step.get(guid)
-                # The home assist ring may count this spawn dead here even when a later pull owns it.
-                later = killed[0] if killed and killed[0] > key else later_owners.get(guid)
-                kill_text = f'killed later at leg {later[0]} seq {later[1]}' if later else 'never killed later'
+                if guid is None:
+                    later = next((k for k in order[step_index[key] + 1:] if steps[k]['kind'] == 'pull'
+                                  and row_allowed(steps[k], t['faction']) and s['entry'] in listed_entries(steps[k])
+                                  and _dist(home, _spawn_xyz(steps[k])) <= float(steps[k].get('radius') or 0)), None)
+                    target = f"{s['name']} entry {s['entry']}"
+                    kill_text = 'summoned after this fight'
+                    kill_text += f', planned pull at leg {later[0]} seq {later[1]}' if later else ', no later pull found'
+                    spawn_text = ''
+                else:
+                    killed = kill_step.get(guid)
+                    # The home assist ring may count this spawn dead here even when a later pull owns it.
+                    later = killed[0] if killed and killed[0] > key else later_owners.get(guid)
+                    if later:
+                        kill_text = f'killed later at leg {later[0]} seq {later[1]}'
+                    elif killed and killed[0] == key:
+                        if severity != 'pooled':
+                            severity = 'info'
+                        estimate = 'kill' if t.get('radius_kills') else 'assist'
+                        kill_text = f'joins this fight by the {estimate} estimate'
+                    else:
+                        kill_text = 'never killed later'
+                    target = f"spawn {guid} entry {s['entry']}"
+                    spawn_text = _fmt_spawns([(s, distance)])
                 detail = (f"{name} ({point[0]:.1f},{point[1]:.1f},{point[2]:.1f}) "
-                          f"{distance:.1f} yd from spawn {guid} entry {s['entry']} ({kill_text})")
+                          f"{distance:.1f} yd from {target} ({kill_text})")
                 findings.append(Finding(plan, *key, step_index[key], kind, 'C12', severity, distance,
-                                        abs(point[2] - home[2]), detail, '', _fmt_spawns([(s, distance)]), margin))
+                                        abs(point[2] - home[2]), detail, '', spawn_text, margin))
     return findings
 
 
@@ -2187,7 +2215,8 @@ def thresholds_from_args(args):
 def make_parser():
     ap = argparse.ArgumentParser(
         description='TBF plan scout (checks C1..C12). C11 checks pulls with no fixed spawn.\n'
-                    'C12 FIGHT PLACE is offline, so a wall may be between the fight place and the hostile.',
+                    'C12 FIGHT PLACE checks boss rows only and covers only listed scripted summons.\n'
+                    'It is offline, so a wall may be between the fight place and the hostile.',
         epilog=(__doc__ or '').split('Which checks earned', 1)[-1],
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--plan', default='', help='the plan name (required, except with --wanderers or --export-movement)')
@@ -2225,7 +2254,7 @@ def make_parser():
     ap.add_argument('--fight-seat-yd', type=float, help='C12 hit below this distance from a configured seat (15)')
     ap.add_argument('--fight-warn-yd', type=float, help='C12 warning distance beyond either hit limit (8)')
     ap.add_argument('--faction', default='horde', choices=('horde', 'alliance'))
-    ap.add_argument('--ignore-entries', default='')
+    ap.add_argument('--ignore-entries', default='', help='skip creature entries, separated by commas (4075 skips rats)')
     return ap
 
 

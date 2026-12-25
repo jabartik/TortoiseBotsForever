@@ -182,7 +182,28 @@ class C12Tests(unittest.TestCase):
         self.steps[(1, 6)] = step('pull', 65, 0, entry=102)
         self.units.append(unit(1, 6, 0, 102, 65, 0))
         f, = self.c12(spawn(2, 102, 65, 0, 0))
+        self.assertEqual(f.severity, 'hit')
         self.assertIn('leg 1 seq 6', f.detail)
+
+    def test_same_fight_assist_is_info_without_a_later_pull(self):
+        self.steps[(1, 5)]['flags'] = 0
+        f, = self.c12(spawn(2, 102, 65, 0, 0))
+        self.assertEqual(f.severity, 'info')
+        self.assertIn('joins this fight by the assist estimate', f.detail)
+
+    def test_stratholme_undead_black_guard_sentries(self):
+        plan, map_id, steps, units = S.load_plan_migrations('stratholme_undead')
+        spawns = S.read_spawns_tsv(S.DATA, map_id)
+        self.assertFalse(any(s['entry'] == 10394 for s in spawns))
+        t = dict(S.DEFAULTS, assist_radius=10.0)
+        findings, _ = S.scout(plan, map_id, steps, units, spawns, {}, [], t)
+        guards = [f for f in by_check(findings, 'C12') if 'entry 10394' in f.detail]
+        self.assertEqual({(f.leg, f.seq) for f in guards}, {(4, 30)})
+        f, = [f for f in guards if 'tank row point' in f.detail]
+        self.assertEqual((f.severity, f.spawns), ('hit', ''))
+        self.assertAlmostEqual(f.value_yd, 8.4, places=1)
+        self.assertIn('summoned after this fight', f.detail)
+        self.assertIn('planned pull at leg 4 seq 32', f.detail)
 
     def test_cli_limits_and_summary(self):
         args = S.make_parser().parse_args(['--fight-tank-yd', '9', '--fight-seat-yd', '7', '--fight-warn-yd', '3'])
@@ -193,7 +214,10 @@ class C12Tests(unittest.TestCase):
         summary = S.summary_text('fixture', findings, self.steps, meta)
         self.assertIn('- C12: 1 (hit 0, info 0, warn 1,', summary)
         self.assertIn('fight_seat_yd 7', summary)
-        self.assertIn('a wall may be between', S.make_parser().format_help())
+        help_text = S.make_parser().format_help()
+        self.assertIn('a wall may be between', help_text)
+        self.assertIn('boss rows only', help_text)
+        self.assertIn('only listed scripted summons', help_text)
 
     def test_committed_seat_rows_and_raid_map(self):
         seats = S.load_boss_seats()

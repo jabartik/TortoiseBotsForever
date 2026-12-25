@@ -855,6 +855,17 @@ To check a plan offline, run `python3 forever/tools/plan_scout.py --plan <plan> 
 C10 checks patrols from spawn and movement data. Its wait estimate excludes time in the default pack-clear band.
 The run can try a pull or mop up a lone survivor before it pauses. Scripted movement, including escorts, is outside
 the scout's movement data.
+
+C12 FIGHT PLACE checks boss stands or row points on dungeon and raid plans.
+It also checks configured tank, melee, ranged and healer seats.
+It checks the same storey and uses straight-line distance, so a wall may be between a hostile and the fight place.
+Hits are below 20 yd from the tank point or 15 yd from a seat, with warnings up to 8 yd farther.
+Use `--fight-tank-yd`, `--fight-seat-yd` and `--fight-warn-yd` to set those distances.
+Spawn findings give the place, distance, spawn ID, creature entry and later kill row or “never”.
+Hostiles estimated to join the current fight appear as info when no later row owns them.
+Only listed scripted groups are checked, using approximate positions and showing their planned pull when one is found.
+Pooled spawns are marked when the input identifies them. Use `--ignore-entries 4075` to skip rats.
+
 C11 reports pull unit rows with no fixed spawn as hints. It also lists targets with neither a fixed spawn nor a
 unit row, including on pulls with other targets that have fixed spawns. Loot immediately before the pull can
 trigger the spawn. A units hold immediately after the pull can wait and fight if it covers those targets. The scout
@@ -862,13 +873,6 @@ looks back past movement and rest for a hold on the targets. A nearby door or ev
 different encounter, so the hint stays unless the plan identifies the targets. Spawn rows count even when their
 creatures appear only in a random group or during an event. Repeated hints list all affected sequences on one line
 and rank below other checks.
-
-C12 FIGHT PLACE checks living hostiles on the same storey near boss stands or row points, including on raid plans.
-It also checks configured tank, melee, ranged and healer seats from the shipped migrations.
-Hits are below 20 yd from the tank point or 15 yd from a seat, with warnings up to 8 yd farther.
-Use `--fight-tank-yd`, `--fight-seat-yd` and `--fight-warn-yd` to set those distances.
-Each finding gives the place, distance, spawn ID, creature entry and later kill row or “never”.
-A wall may be between the fight place and the hostile. Pooled spawns are marked as pooled when the input identifies them.
 
 Check the walking map with `python3 forever/tools/plan_mesh_holes.py --plan blackfathom_deeps --mmaps /path/to/mmaps`
 or pass `--dump-plan FILE` for a single plan in the plan scout's SQL format. The checker uses the core's 3 × 5 × 3 yd
