@@ -62,7 +62,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 
 ## Dead bots {#dead-bots}
 
-- A dead bot can be revived by a player, a healer or a spirit healer. `.bot summon` refuses a dead bot.
+- A dead bot can be revived by a player, a healer or a spirit healer. `.bot summon` on a dead bot says what helps; a released ghost farther than 60 yd (or a map) from you, with no enemy within 60 yd of you and not in a dungeon or raid, is brought to you and raised there by the same rules and wait as `.bot revive`.
 - A **commanded** bot whose body lies in a dungeon with nothing raising it releases after `TortoiseBots.Slice.DeadBackstopSeconds` (180 seconds) and comes back at the instance entrance. The same goes for a bot of yours in your own party, once nobody of the party is fighting and no boss encounter runs.
 - A GameMaster can raise a bot directly with `.tb revive`.
 - Free bots (not commanded by you) handle their own death: they release, run back as a ghost and reclaim their body.

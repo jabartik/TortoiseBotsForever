@@ -622,6 +622,8 @@ public:
         TortoiseBots::perfguard::PassScope perfPass;
         BotMgr::Instance().Update(diff);
 #ifdef TORTOISEBOTS_SLICE1
+        // A lone-fight summon minute ends when its bot leaves combat (host/player/TbPlayerCmd.cpp).
+        TortoiseBots::player::UpdateSummonAsks();
         // The hire ledger's grace, battleground boundary and one-per-tick deletion drain (host/hire/TbHireLifecycle.cpp).
         TortoiseBots::perfguard::Work("pass", "hire", "");
         TortoiseBots::HireLifecycle::Instance().Update(diff);
