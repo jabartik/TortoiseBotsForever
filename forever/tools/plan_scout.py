@@ -1530,12 +1530,16 @@ class Walks:
     def walker(self, s):
         """('path'|'follow'|'random', the spawn whose movement it is) or (None, None) when it stands."""
         lead = self.by_guid.get(self.leader.get(int(s['guid'])))
-        who, follow = (lead, True) if lead is not None else (s, False)
-        if int(who.get('move') or 0) == 2 and len(self.paths.get(int(who.get('path') or 0), ())) > 1:
-            return ('follow' if follow else 'path'), who
-        if int(who.get('move') or 0) == 1 and self.wander(who) > STILL_WANDER_YD:
-            return ('follow' if follow else 'random'), who
-        return None, None
+        if lead is not None and self._own(lead):
+            return 'follow', lead
+        return (self._own(s), s) if self._own(s) else (None, None)
+
+    def _own(self, s):
+        if int(s.get('move') or 0) == 2 and len(self.paths.get(int(s.get('path') or 0), ())) > 1:
+            return 'path'
+        if int(s.get('move') or 0) == 1 and self.wander(s) > STILL_WANDER_YD:
+            return 'random'
+        return None
 
     def pieces(self, who):
         """One round of a waypoint walker as [(point, yards, node_delay_s)] in 1 yd pieces."""
@@ -1999,6 +2003,8 @@ def main(argv=None):
     if not args.out:
         ap.error('the following arguments are required: --out')
     if args.wanderers:
+        if args.mysql:
+            ap.error('--wanderers reads the committed lists and --movement, not --mysql')
         return run_wanderers(args)
     if not args.plan:
         ap.error('the following arguments are required: --plan')
