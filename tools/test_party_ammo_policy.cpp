@@ -74,6 +74,9 @@ int main()
     f.ammoCount = 0;
     CHECK(Decide(f) == Action::Notice);
     CHECK(!MayHoldFreeAmmo(f));
+    f.inLiveRun = true;     // the run gives an own character nothing: it says so there too
+    CHECK(Decide(f) == Action::Notice);
+    f.inLiveRun = false;
     f.ammoCount = 200;
     CHECK(Decide(f) == Action::None);
     f.owned = false;
