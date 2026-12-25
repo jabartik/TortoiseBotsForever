@@ -641,7 +641,7 @@ def render_docs(entries, order, wired, readers):
             if len(where) > 3:
                 shown += " +%d more" % (len(where) - 3)
             if not shown:
-                shown = "the config accessor (`PlayerbotAIConfig.cpp:%d`)" % entry["line"]
+                shown = "`PlayerbotAIConfig.cpp:%d`" % entry["line"]
             status = "yes"
         elif key in REPLACED:
             shown = "**replaced** — " + REPLACED[key]

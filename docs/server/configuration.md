@@ -136,7 +136,8 @@ Off by default and meant for test servers: it writes every tick of a running run
 
 ## Removed and dead keys
 
-An old `aiplayerbot.conf` that still sets a key the Forever build does not read keeps loading, because the config reader ignores unknown keys. Nothing those keys appeared to control ever changes on this build; delete the lines. The [key census](config-keys.md) marks every such key.
+Old `aiplayerbot.conf` files can keep valid lines for removed settings. The reader accepts them, and unused keys
+have no effect on gameplay. The [key census](config-keys.md) marks settings that are still loaded but have no effect.
 
 Raid diagnostics stay opt-in through
 [`AiPlayerbot.RaidBossDiagnostics`](settings/logging.md#aiplayerbotraidbossdiagnostics)

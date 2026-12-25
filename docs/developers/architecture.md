@@ -56,6 +56,9 @@ The build also refuses to configure with the core's own PlayerbotV2 module enabl
 
 `CMakeLists.txt` declares `BUILD_TORTOISEBOTS` (default off) and returns immediately when it is off. The module target is a static library built from `forever/src`; the slice build adds the engine files from `forever/SLICE-W4.txt`, the replaced factory/context sources, and the trace, decision-capture and combat-monitor runtime units.
 
+The world-start cleanup of overlapping core hire brokers requires a loaded engine and enabled module hiring.
+The database updater runs legacy migrations independently of these settings.
+
 ## 2. No bot AI in the core
 
 The core knows a session can have no socket and that a player can be driven by a module; it does not know what a bot decides. There is no `WorldSession::GetBot()`, no `Player::m_bot`, no `sPlayerBotMgr` and no `PlayerBotEntry` anywhere in the core source.
@@ -120,6 +123,9 @@ The opt-in Onyxia observer is a module host service (`forever/src/host/TbOnyxia`
 A GM starts a watch with `.tb onyxia <bot> observe <boss-guid>` or `.tb onyxia <bot> ground <boss-guid> <tank>`.
 Observations and watches are cleared independently for each bot and instance. Its core-free phase policy is covered
 by `tools/test_forever_onyxia.cpp`.
+
+The ground hold supplies the saved pet stance to the module's save and dismissal hooks. The next ground tick resumes the
+hold on a pet still present after a save. A player's stance order takes priority over both the hold and its saved stance.
 
 ## Raid groups
 

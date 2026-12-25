@@ -92,7 +92,7 @@ void RestorePet(Player* bot,GroundState& state)
     {
         if (pet->GetReactState()==REACT_PASSIVE) pet->SetReactState(state.petReact);
     }
-    // Gone (dead, dismissed, stabled, unsummoned): the core keeps it passive, so it is paid when it appears again.
+    // Core removals that bypass the save hook can still leave a passive pet in the stable.
     else if (ai) ai->OweOutsidePetStance(state.petNumber,state.petReact);
 }
 bool Held(Player* bot, GroundState const& state)
@@ -298,6 +298,15 @@ std::string ConfigureGround(Player* bot,ObjectGuid boss,Player* tank)
     ai->ChangeStrategy("+onyxia ground",BotState::BOT_STATE_NON_COMBAT);
     return {};
 }
+int GroundPetStance(Player* bot, Pet* pet, PlayerbotAI const* ai)
+{
+    GroundState const* state = State(bot);
+    if (!state || !state->petHeld || ai->PetStanceOrderCount() != state->petOrders ||
+        PetNumber(pet) != state->petNumber)
+        return -1;
+    return static_cast<int>(state->petReact);
+}
+
 void GroundTick(Player* bot,PlayerbotAI* ai)
 {
     GroundState* state=State(bot);
@@ -341,9 +350,15 @@ void GroundTick(Player* bot,PlayerbotAI* ai)
         if (bot->GetVictim()==boss) bot->AttackStop();
         if (Pet* pet=bot->GetPet())
         {
-            if (state->petHeld && state->pet==pet->GetGUID() && pet->GetReactState()!=REACT_PASSIVE)
-            { ForgetGround(bot->GetGUID());return; }
+            if (!pet->IsAlive())
+            {
+                RestorePet(bot, *state);
+                return;
+            }
             uint32 const number=PetNumber(pet);
+            if (state->petHeld && (ai->PetStanceOrderCount()!=state->petOrders ||
+                (state->pet==pet->GetGUID() && pet->GetReactState()!=REACT_PASSIVE && !ai->WasPetStanceWritten(number))))
+            { ForgetGround(bot->GetGUID());return; }
             if (state->petHeld && state->petNumber!=number) RestorePet(bot,*state);
             if (!state->petHeld)
             { state->petNumber=number;state->petReact=pet->GetReactState();state->petOrders=ai->PetStanceOrderCount();state->petHeld=true; }
@@ -363,6 +378,7 @@ void InstallGround(PlayerbotAI*) { }
 std::string ConfigureGround(Player*,ObjectGuid,Player*) { return "engine-not-built"; }
 void ForgetGround(ObjectGuid) { }
 void GroundTick(Player*,PlayerbotAI*) { }
+int GroundPetStance(Player*, Pet*, PlayerbotAI const*) { return -1; }
 ObjectGuid GroundOwner(ObjectGuid) { return {}; }
 ObjectGuid GroundBoss(ObjectGuid) { return {}; }
 }

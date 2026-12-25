@@ -29,7 +29,8 @@ bool InWorldPlayer(Player* player)
 }
 
 // A slot of the backpack or a bag that stands empty and takes the whole stack: StoreItem then neither clones nor merges.
-bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest, uint16 wantedPos = 0)
+bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest, uint16 wantedPos,
+    uint32 ammoBagSubclass)
 {
     auto const fits = [&](uint8 bag, uint8 slot)
     {
@@ -37,18 +38,28 @@ bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest,
             return false;
         dest.clear();
         return bot->CanStoreNewItem(bag, slot, dest, item, count) == EQUIP_ERR_OK && dest.size() == 1 &&
-            dest.front().pos == uint16((bag << 8) | slot);
+            dest.front().pos == uint16((bag << 8) | slot) && dest.front().count == count;
     };
     if (wantedPos)
         return fits(uint8(wantedPos >> 8), uint8(wantedPos & 0xFF));
+    auto const fitsBag = [&](uint8 bagSlot, Bag* bag)
+    {
+        for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
+            if (fits(bagSlot, uint8(slot)))
+                return true;
+        return false;
+    };
+    if (ammoBagSubclass)
+        for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
+            if (Bag* bag = bot->GetBagByPos(bagSlot); bag && bag->GetTemplate()->GetClass() == ITEM_CLASS_QUIVER &&
+                bag->GetTemplate()->GetSubClass() == ammoBagSubclass && fitsBag(bagSlot, bag))
+                return true;
     for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < BackpackSlotEnd(bot); ++slot)
         if (fits(INVENTORY_SLOT_BAG_0, slot))
             return true;
     for (uint8 bagSlot = INVENTORY_SLOT_BAG_START; bagSlot < INVENTORY_SLOT_BAG_END; ++bagSlot)
-        if (Bag* bag = bot->GetBagByPos(bagSlot))
-            for (uint32 slot = 0; slot < bag->GetBagSize(); ++slot)
-                if (fits(bagSlot, uint8(slot)))
-                    return true;
+        if (Bag* bag = bot->GetBagByPos(bagSlot); bag && fitsBag(bagSlot, bag))
+            return true;
     return false;
 }
 }
@@ -63,8 +74,12 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
     if (!proto || proto->GetInventoryType() == INVTYPE_BAG || proto->GetClass() == ITEM_CLASS_CONTAINER ||
         proto->GetClass() == ITEM_CLASS_QUIVER || proto->HasFlag(ITEM_FLAG_HAS_LOOT) || count > proto->GetMaxStackSize())
         return 0;
+    uint32 ammoBagSubclass = 0;
+    if ((kind == RunGivenItems::Kind::StarterAmmo || kind == RunGivenItems::Kind::CheatAmmo) &&
+        bot->GetClass() == CLASS_HUNTER && proto->GetClass() == ITEM_CLASS_PROJECTILE)
+        ammoBagSubclass = proto->GetSubClass() == ITEM_SUBCLASS_BULLET ? ITEM_SUBCLASS_AMMO_POUCH : ITEM_SUBCLASS_QUIVER;
     ItemPosCountVec dest;
-    if (!EmptySlotFor(bot, item, count, dest, wantedPos))
+    if (!EmptySlotFor(bot, item, count, dest, wantedPos, ammoBagSubclass))
         return 0;
     Item* given = Item::CreateItem(item, count, ItemContext::NONE, bot);
     if (!given)

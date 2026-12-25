@@ -157,9 +157,14 @@ namespace
         }
         // `.bot revive all` is named when it works for any dead bot here, not only for the one that speaks.
         bool canRevive = TortoiseBots::player::MayRevive(master, bot);
+        std::uint32_t summonWait = canRevive ? TortoiseBots::player::ReviveHereSummonWait(master, bot) : 0;
         for (Player* member : LiveGroupMembers(group))
-            canRevive = canRevive || (member && !member->IsAlive() && TortoiseBots::player::MayRevive(master, member));
-        ai->SayToParty(TortoiseBots::partyghost::WaitLine(canRevive));
+            if (member != bot && !member->IsAlive() && TortoiseBots::player::MayRevive(master, member))
+            {
+                canRevive = true;
+                summonWait = std::max(summonWait, TortoiseBots::player::ReviveHereSummonWait(master, member));
+            }
+        ai->SayToParty(TortoiseBots::partyghost::WaitLine(canRevive, summonWait));
     }
 
     // Static spawn data answers for points no loaded grid holds. A spawn with

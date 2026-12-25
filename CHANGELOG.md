@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Dungeon-run ammo refills report no room only when a needed stack has no available slot.
 - When a run waits for a member who is out of the world, the note says the party leader can remove them.
 - Bots that waited out a shut door can still pass while within 10 yards of the door itself, even around large doors.
 - `TortoiseBots.Run.ChaseSlotFloor` (off): in a run, a chase whose spot beside the target lies on a floor far below is not started; the bot walks at the target's height and no longer sinks through a street
@@ -27,6 +28,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - A refused `.bot follow` now says `the way would wake enemies` when the sleeping-pack guard blocks it, including in combat.
 - A dead bot in a dungeon you lead now waits only for the `stay` or `wait` of somebody who may order it, not of any party member.
 - The pet a bot holds back on Onyxia's ground phase gets its old stance back also after it was gone (dead, dismissed, stabled, unsummoned); your own passive order is kept.
+- Pets held back in the raid's ground phase keep their chosen stance when saved, dismissed or called back.
+- Hunters put free starter arrows, bullets and refills in their quiver or ammo pouch first when there is room.
+- Ghosts that offer `.bot revive all here` now say how many seconds remain on an active summon cooldown.
+- A player's own character that runs low says `I am low on arrows` (bow or crossbow) or `I am low on bullets` (gun), in a dungeon run too; with a thrown weapon it says nothing.
 - Raising with you: a bot with no way to the body says so instead of naming enemies, and one stopped after leaving the entrance no longer says it is at the entrance.
 - Dungeon runs: a leg with several locked doors now watches all of them, not only the first: the shut one next on the way is opened, also one that shut again ahead of the party.
 - Dungeon runs: with the lead bot dead and everybody who waits in the water, the dead are raised at the last dry clear point; in a player-led run no walk to a dead player goes out while the lead bot lies dead (#1319)
@@ -187,6 +192,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Classes
 
+- Druids use Rebirth when nearby allies are too low-level or lack the spell to raise the dead.
 - Rogue bots now use Shank in the off-hand by default (`TortoiseBots.Run.RogueShank = 1`); one-dagger Assassination rogues build combo points with Sinister Strike, and rogues and feral druids no longer enter Stealth or Prowl mid-fight.
 - Assassination and Subtlety rogue bots receive daggers from hires, pool gear, autogear, and `.tb gearup` after `.tb spec`; specs no longer keep weapons they cannot strike with.
 - Warlock bots in parties now share Healthstones with party bots by default (`AiPlayerbot.PartyHealthstones = 1`), cast their top Curse of Agony rank, keep Bane of Agony up, and swap curses onto a second target when debuff slots are full.
@@ -248,6 +254,14 @@ All notable changes to TortoiseBotsForever are documented here.
   table exists and the new name is free.
   Startup checks unfinished rows even with the buyer off. Rows still unsettled can be retried at the next start.
   Rows left for a game master have `tb_settled = 3`.
+- The missing resist-gear table warning explains why swaps are skipped and lists the database files to apply.
+- Startup only clears overlapping core hire brokers when bots and hiring are enabled.
+- Removed two unused jump settings. Existing configuration files can keep those lines.
+- Docs: corrected three statements: players start a run with `.bot run`, hired companions' pets train too, and the hire gear list is from the Turtle era
+- Update step 1 (config): check old config files for `= 0` on new dungeon defaults, `AiPlayerbot.DungeonRunAutoCc = 1`, or `AiPlayerbot.DungeonRunMaxMinutes = 180`, which keep old behaviour; delete them or set the new values.
+- Update step 2 (guide & preflight): follow [the update and rollback guide](docs/server/install.md#updating); `module_update_preflight.py --world stopped` checks SQL with `--source-dir` and returns `NOT CHECKED` (exit 3) otherwise.
+- Update step 3 (core & WorkerThreads): build against ForeverCore 0.1.44 (`forever/PINNED_CORE`, `a7675fb9b7`) and update core DB files together; keep `CharacterDatabase.WorkerThreads = 1` for the offline AH buyer (refuses `> 1`).
+- Update step 4 (buyout table): the AH buyer renames `tortoise_bots_ahbot_buyout` to `tortoise_bots_ahbot_buyout_old`; unfinished rows are settled once at the server's start, unclear ones stay for a game master (`tb_settled = 3`).
 - Missing creature or object data no longer stops the server, and renamed Barrow Deeps and Hyjal Summit boss plans migrate automatically.
 - Bot jump-shortcut searches share a 50 ms budget per server turn, and cross-map portal destinations are cached at startup.
 - Startup now recovers verified pool bots before refill when both registry tables are empty

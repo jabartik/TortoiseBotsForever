@@ -203,6 +203,23 @@ class PetHoldWiring(unittest.TestCase):
         self.assertNotIn("state->pet!=pet->GetGUID()", tick)
         self.assertIn("ai->NoteOutsidePetPark(number);", tick)
 
+    def test_ground_hold_saves_its_stance_and_resumes_after_the_save(self):
+        persist = body(PLAYERBOT_CPP, "void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)")
+        self.assertIn("GroundPetStance(bot, pet, this)", persist)
+        self.assertIn("groundStance == kNoSavedStance && keepLiveHold", persist)
+        self.assertIn("stance = groundStance", persist)
+        interrupted = body(PLAYERBOT_CPP, "void PlayerbotAI::SpellInterrupted(uint32 spellid)")
+        self.assertIn("GroundPetStance(bot, pet, this)", interrupted)
+        saved = body(ONYXIA_CPP, "int GroundPetStance(")
+        self.assertIn("PetNumber(pet) != state->petNumber", saved)
+        self.assertIn("PetStanceOrderCount() != state->petOrders", saved)
+        tick = body(ONYXIA_CPP, "void GroundTick(Player* bot,PlayerbotAI* ai)")
+        self.assertIn("!ai->WasPetStanceWritten(number)", tick)
+        self.assertLess(tick.index("PetStanceOrderCount()!=state->petOrders"), tick.index("NoteOutsidePetPark"))
+        dead_pet = body(tick, "if (!pet->IsAlive())")
+        self.assertIn("RestorePet(bot, *state);", dead_pet)
+        self.assertIn("return;", dead_pet)
+
 
 if __name__ == "__main__":
     unittest.main()

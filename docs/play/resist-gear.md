@@ -67,8 +67,9 @@ The module remembers every piece it put on. While a set is held:
 
 Each held piece is one row of the characters table `tortoise_bots_resist_hold`, written **before** any piece moves — if that record cannot be written, no swap happens, because a resist piece on a bot with nothing recording it is a piece nothing puts back. The row also carries the hold's state (whether the set is simply on, or a release was asked for and did not finish) and the boss entry the set went on for. A logout puts back what it can; the rest is restored at the next login, and a crash or a restart is restored the same way.
 
-The table is applied from `forever/sql/characters/2026_11_24_11_tb_resist_hold.sql`, `2026_11_25_00_tb_resist_hold_state.sql` and `2026_11_25_10_tb_resist_hold_boss.sql`. The module also creates it when the database user may create tables.
-If the recovery record cannot be written, the bot logs a warning and leaves its gear in place.
+The module creates the table when the database user may create tables. If it is missing, the module skips resist-gear swaps.
+Apply `forever/sql/characters/2026_11_24_11_tb_resist_hold.sql`, `2026_11_25_00_tb_resist_hold_state.sql` and
+`2026_11_25_10_tb_resist_hold_boss.sql` from the same directory, then restart.
 
 ## Settings
 

@@ -128,10 +128,16 @@ namespace partyghost
     };
 
     // `.bot revive` is named only where it works for the player.
-    inline std::string WaitLine(bool canRevive)
+    inline std::string WaitLine(bool canRevive, std::uint32_t summonWait = 0)
     {
-        std::string const line = "Enemies stand at my body, so I wait as a ghost. Clear them";
-        return canRevive ? line + ", or type .bot revive all here when you are alive and out of a fight." : line + ".";
+        std::string line = "Enemies stand at my body, so I wait as a ghost. Clear them";
+        if (!canRevive)
+            return line + ".";
+        line += ", or type .bot revive all here when you are alive and out of a fight.";
+        if (summonWait)
+            line += " The summon cooldown has up to " + std::to_string(summonWait) +
+                (summonWait == 1 ? " second left." : " seconds left.");
+        return line;
     }
 
     struct GraveFacts

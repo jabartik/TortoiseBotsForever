@@ -79,6 +79,7 @@
 #include "host/hire/TbHireTiers.h"
 #include "host/hire/TbHire.h"
 #include "host/hire/TbHireProvision.h"
+#include "host/TbCoreHireBrokers.h"
 #include "host/TbHostProfession.h"
 #include "host/TbHostWorldPvp.h"
 #include "host/TbHostCosmetic.h"
@@ -103,7 +104,6 @@
 #include "host/TbHostBossPlanFight.h"
 #include "host/gear/TbGearMode.h"
 #include "host/TbBossPlanStore.h"
-#include "host/TbCoreHireBrokers.h"
 #include "host/TbSpellChains.h"
 #include "host/TbSpellHelpers.h"
 #include "AccountMgr.h"
@@ -466,15 +466,6 @@ public:
 #endif
         TortoiseBots::pool::LoadConfig();      // W0
         TortoiseBots::pool::PoolScheduler::LoadConfig();   // W0-B
-        // The core's hire brokers stand on our recruiters' spots (host/TbCoreHireBrokers.h). The database update ran
-        // before this hook, so the spawns go here, before the indexes below read the creature spawn store.
-        TortoiseBots::corecompat::HireBrokerCleanup const brokers = TortoiseBots::corecompat::RemoveCoreHireBrokers();
-        if (brokers.stored && brokers.submitted)
-            TC_LOG_INFO("tortoisebots", "TortoiseBots: removed {} core sellsword broker spawn(s) ({} off the loaded spawns) from the inns",
-                brokers.stored, brokers.loaded);
-        else if (brokers.loaded)
-            TC_LOG_WARN("tortoisebots", "TortoiseBots: {} core sellsword broker spawn(s) are off this run's loaded spawns, but the world table refused the delete; the next start tries again",
-                brokers.loaded);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::poolspawn::LoadConfig(); // the spawn kit key
 #endif
@@ -556,6 +547,17 @@ public:
             if (BotMgr::Instance().Enabled())
             {
                 LoadEngineConfig();
+                // The core brokers share our recruiters' spots. Wait for the hire setting before changing spawns.
+                if (TortoiseBots::engine::ConfigReady() && TortoiseBots::hire::Enabled())
+                {
+                    auto const brokers = TortoiseBots::corecompat::RemoveCoreHireBrokers();
+                    if (brokers.stored && brokers.submitted)
+                        TC_LOG_INFO("tortoisebots", "TortoiseBots: queued deletion of {} core hire broker spawn(s) "
+                            "and dropped {} from memory", brokers.stored, brokers.loaded);
+                    else if (brokers.loaded)
+                        TC_LOG_WARN("tortoisebots", "TortoiseBots: dropped {} core hire broker spawn(s) from memory "
+                            "but could not queue the database delete", brokers.loaded);
+                }
                 TortoiseBots::defaults::LogDungeonSettingsAtStartup();
                 // Old action log files: one bounded pass now, before any bot
                 // logs in, and never again this run (no timer, no thread,
