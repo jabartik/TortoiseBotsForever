@@ -19746,9 +19746,12 @@ inline bool NotLandedArrivalHeld(Run& r, const Facts& f, std::uint32_t dt, std::
     {
         if (m.name.empty() || m.name == f.carrier)
             continue;
-        // #1265: the hold is armed: a plain crossing counts only a strict landing (DirectMemberAcross arms it, never ends it).
+        // #1265: the hold is armed: a plain crossing counts a strict landing; on a steep drop (over 3 yd) a member who
+        // slipped near the landing floor on the way counts as across (B is narrow, 0.4 yd beside C's floor).
+        bool const steepPlain = !s.exactLaunch && start != static_cast<std::size_t>(-1) && hop.groundValid &&
+            std::fabs(r.plan->steps[start].z - hop.groundZ) > kLaunchSideDzYd;
         if (!s.exactLaunch && (m.offPlanMap || m.otherCopy || m.held || m.frozen || DirectMemberLanded(m, hop, s.radius) ||
-            (start != static_cast<std::size_t>(-1) && DirectMemberAcross(m, hop, r.plan->steps[start]))))
+            (steepPlain && DirectMemberAcross(m, hop, r.plan->steps[start]))))
             continue;
         HopSide side = HopSideOf(r, f, row, m, hop);
         if (plainFrom && !m.airborne)

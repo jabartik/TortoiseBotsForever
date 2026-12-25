@@ -42277,7 +42277,8 @@ static void TestLbrsRows103To107ThreeDropChain()
         f.members = {MemberAt("Tanky", lx, ly, lz, 0.0f), MemberAt("Vypri", lx, ly, lz, 0.0f),
             MemberAt("Vymag", vx, vy, vz, 9.6f)};
         f.maxMemberYd = 9.6f;
-        Tick(r, f); // the lead lands; Vymag is late above: Vypri landed stays held until the row ends
+        // The lead lands; Vymag is late above and gets only his own direct walk; Vypri stays held until the row ends.
+        CHECK(Tick(r, f) == WalkOrder("Vymag", lx, ly, lz) + " direct");
         CHECK(r.step == rowIdx && r.hopStayWho.count("Vypri") == 1 && r.hopStayWho.count("Vymag") == 1 &&
             r.hopStayLift.empty());
         f.members[2] = MemberAt("Vymag", lx, ly, lz, 0.0f);
@@ -42298,8 +42299,8 @@ static void TestLbrsRows103To107ThreeDropChain()
     CHECK(r.step == 4 && r.hopStayWho.empty() && r.hopStayLift.count("Vypri") == 1 && r.hopStayLift.count("Vymag") == 1);
 }
 
-// (e) A chain with a short hop (2.5 yd) behaves as dev: the marked drop's hold is lifted at its row end, and the short
-// hop holds nobody and sends the same direct order.
+// (e) A chain with a short hop (2.5 yd down) behaves as dev: the marked drop's hold is lifted at its row end, and the
+// short hop holds nobody and sends the same direct order.
 static void TestLbrsChainWithShortHopKeepsDevBehaviour()
 {
     DungeonPlan plan;
@@ -42386,11 +42387,18 @@ static void TestLbrsSlipOffEarlyCountsAcrossFor106()
     std::string const orderA = Tick(rA, f);
     CHECK(orderA.find("walk Vymag") == std::string::npos && orderA.find("walk Tanky") == std::string::npos);
     CHECK(rA.state == State::Running && rA.note.find("did not gather") == std::string::npos);
-    // Lead and Vypri land on C while Vymag is already near C's floor: no fell-below/neither-side hold, the row ends.
+    // The lead lands on C while Vypri is still on B (the landing hold is armed) and Vymag is already near C's floor:
+    // Vymag counts as across (never named missing, no fell-below/neither-side hold), Vypri gets his crossing, the row ends.
     f.leadX = 59.5f;
     f.leadY = -530.0f;
     f.leadZ = -3.7f;
-    f.members = {MemberAt("Tanky", 59.5f, -530.0f, -3.7f, 0.0f), MemberAt("Vypri", 59.5f, -530.0f, -3.7f, 0.0f), slip};
+    f.members = {MemberAt("Tanky", 59.5f, -530.0f, -3.7f, 0.0f), MemberAt("Vypri", 61.5f, -533.0f, 9.56f, 9.6f), slip};
+    f.maxMemberYd = 11.0f;
+    std::string const held = Tick(r, f);
+    CHECK(held == "walk Vypri 59.5 -530.0 -3.7 direct");
+    CHECK(r.step == 3 && r.state == State::Running);
+    CHECK(r.note.find("Vymag") == std::string::npos && r.note.find("not on either side") == std::string::npos);
+    f.members[1] = MemberAt("Vypri", 59.5f, -530.0f, -3.7f, 0.0f);
     Tick(r, f);
     CHECK(r.step == 4 && r.state == State::Running);
 }
