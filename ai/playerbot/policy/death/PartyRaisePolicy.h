@@ -247,6 +247,14 @@ namespace partyraise
         return "I need mana first, then I raise " + bodyName + ".";
     }
 
+    // No way at all (a wall, a ledge): its own words and its own bit, so a pack later is still named.
+    inline constexpr std::uint8_t kRaiseNoWaySaid = 4;
+
+    inline std::string RaiseNoWayLine(std::string const& bodyName)
+    {
+        return "I cannot reach " + bodyName + ", I find no way there.";
+    }
+
     inline bool RaiseLineFresh(std::map<RaiseTargetKey, std::uint8_t>& said, RaiseTargetKey const& key, std::uint8_t bit)
     {
         std::uint8_t& bits = said[key];

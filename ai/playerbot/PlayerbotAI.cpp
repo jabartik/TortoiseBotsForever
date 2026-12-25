@@ -8044,6 +8044,18 @@ void PlayerbotAI::PartyRaiseSayEnemiesOnce(Unit* target)
             PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 }
 
+void PlayerbotAI::PartyRaiseSayNoWayOnce(Unit* target)
+{
+    if (!target)
+        return;
+    TortoiseBots::partyraise::RaiseTargetKey const key = PartyRaiseDeathKey(target);
+    if (!TortoiseBots::partyraise::RaiseLineFresh(raiseLinesSaid_, key, TortoiseBots::partyraise::kRaiseNoWaySaid))
+        return;
+    if (Player* master = GetLiveMaster())
+        TellPlayer(master, TortoiseBots::partyraise::RaiseNoWayLine(target->GetName()),
+            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+}
+
 bool PlayerbotAI::PartyRaiseShouldSuppressFollow()
 {
     uint32 const now = WorldTimer::getMSTime();
