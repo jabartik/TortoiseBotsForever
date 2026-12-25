@@ -473,6 +473,16 @@ TortoiseBots: BOTSLOW bot=Karg step=teleport-hook map=369 instance=0 created=0 m
 
 `created=1` means the core had no map object under that map and instance before the acknowledgment: the world thread paid the core's own map and grid load, not module work. A same-map acknowledgment is marked `step=teleport-near`; `map-changed`, `reset` and `brain-build` name the other work that runs on landing. The line shares the one-per-bot-per-10-seconds rate limit with the other `BOTSLOW` lines.
 
+**Slow path searches.** While `AiPlayerbot.PerfSlowStepMs` is on, a bot path search that takes over 100 ms (tile loads included) writes one line of its own, at most 10 a minute:
+
+```text
+TortoiseBots: BOTSLOW ms=1447 bot=Karg guid=1234 map=1 phase=engine step=pathfind detail=move_to_travel_target queue=- checks=- from=100.0,200.0,30.0 to=140.0,230.0,31.0 dist=50.0 result=incomplete
+```
+
+`result` is `complete`, `incomplete`, `not-found`, `not-using-path`, `cut-off`, `shortcut` or `none`. A search outside the bot pass reads `bot=-`.
+
+A travel walk whose path does not get there is not searched again for 60 seconds from about the same place: by the same bot within 10 yards, and by any bot in the same 10 yard cell for a goal in the same 5 yard cell. The move fails as before (`goal-refused` in the move's reason), so the bot gives the goal up as it does any goal it cannot reach. A bot of your own, an ordered or pinned trip, a dungeon, raid or battleground, a swimming bot and a bot on a transport are always searched.
+
 Both lines go to the `tortoisebots` log category (see [Logging](logging.md)). Keep them while investigating a stall, then set the keys to `0` to stop them. The map-entry lever `AiPlayerbot.FarTeleportAcksPerPass` is below.
 
 ### `AiPlayerbot.PerfSlowStepMs`

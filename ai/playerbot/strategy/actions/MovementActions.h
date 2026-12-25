@@ -283,6 +283,19 @@ namespace ai
         void BeforeExecute() override;
     private:
         uint32 failNoteMark = 0; // LastMovement::moveTries before this Execute
+        // The refused-goal memory's answer before a new search (TravelRefusedGoalPolicy.h): true, none is run.
+        bool HoldTravelSearch(WorldPosition const& startPosition);
+        // What this turn's search answered: a goal the path does not reach is remembered.
+        void NoteTravelSearch(WorldPosition const& startPosition, WorldPosition const& searched,
+            TravelPath& found, uint32 pathType, bool navmesh);
+    protected:
+        // Set by MoveToTravelTargetAction for the length of its walk call: the travel goal the memory is kept for.
+        // Null for every other move, which is always searched.
+        WorldPosition const* travelGoal = nullptr;
+        bool travelGoalHeld = false;     // the memory answered this turn: no search ran
+        // What the path toward the goal answered when it does not get there, remembered or this turn's own
+        // navmesh search (0: neither): the failed move's row takes it instead of probing the same goal again.
+        uint32 travelGoalAnswer = 0;
     public:
 
         static bool MinimalMove(PlayerbotAI* ai);

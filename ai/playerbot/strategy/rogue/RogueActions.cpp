@@ -6,6 +6,7 @@
 #include "RogueActions.h"
 #include "RogueTriggers.h"
 #include "PathGenerator.h"
+#include "host/TbPerfGuard.h"
 
 using namespace ai;
 
@@ -74,7 +75,9 @@ bool ReachSapAction::ApproachAroundPack(Unit* target, float standDist)
         PathGenerator path(bot);
         WorldPosition::ExcludeSteepSlopes(path);
         G3D::Vector3 const to3(to.x, to.y, SapGroundZ(map, to.x, to.y, targetZ));
+        TortoiseBots::perfguard::PathSearchClock const searchClock;
         path.CalculatePath(from.x, from.y, fromZ, to3.x, to3.y, to3.z, false);
+        searchClock.Done(path, bot->GetMapId());
         if (path.GetPathType() & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE))
             return false;
         for (G3D::Vector3 const& p : path.GetPath())

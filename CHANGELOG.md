@@ -212,6 +212,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Fixes
 
+- A travel goal whose path does not get there is not searched again from about the same place for 60 s, by that bot or one beside it; the bot drops it as any goal it cannot reach. Your own bots, ordered trips, dungeons and swimming bots are not touched.
+- A bot path search over 100 ms now writes a `BOTSLOW` line with from, to, straight distance, result and time, at most 10 a minute (off with `AiPlayerbot.PerfSlowStepMs = 0`).
 - Hazard timings (`AiPlayerbot.ReactionMetrics`) count a bot still in a cloud at a run's end once, and only its time inside the run.
 - Switching the 3D view's path capture off clears its paths at once, and bot pool recovery logs the pool accounts it leaves alone.
 - 3D view and fight debugger: the recording hint names `.tb trace`, a refused keep or delete says why, and a long fight's saved replay keeps early decisions.

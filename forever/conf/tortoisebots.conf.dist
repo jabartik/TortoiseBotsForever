@@ -128,7 +128,8 @@ Logger.tortoisebots = 3,Console Server
 #                     travel, movement), the action or subsystem name, and that work's milliseconds. Work done inside
 #                     a step is timed as part of it (a path query inside an action), so a quick nested call cannot hide
 #                     a slow action; a step whose pieces each stayed under the threshold writes one line with
-#                     step=total instead. At most one line per bot per 10 s. 0 = no BOTSLOW lines.
+#                     step=total instead. At most one line per bot per 10 s. A bot path search over 100 ms writes its
+#                     own BOTSLOW line with from, to, dist and result, at most 10 a minute. 0 = no BOTSLOW lines.
 #        Default:     250
 #
 

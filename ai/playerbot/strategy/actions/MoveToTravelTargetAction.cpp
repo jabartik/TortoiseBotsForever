@@ -21,6 +21,8 @@
 #include "playerbot/RouteReplayPolicy.h"
 #include "playerbot/TravelLegChainPolicy.h"
 #include "playerbot/policy/travel/TravelRoutePolicy.h"
+#include "playerbot/policy/travel/TravelRefusedGoalPolicy.h"
+#include "host/TbPerfGuard.h"
 #include "playerbot/policy/travel/FlightErrandPolicy.h"
 #include "playerbot/policy/travel/BotPartyLeaderTravelPolicy.h"
 #include "playerbot/policy/travel/OrderFocusPolicy.h"
@@ -2002,7 +2004,25 @@ bool MoveToTravelTargetAction::Execute(Event& event)
     bool const wasMoving = bot->isMoving();
     int32 const remainBefore = (bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized())
         ? bot->movespline->timeRemaining() : -1;
+    // #1265: a goal whose search just failed from about here is not searched again for a minute. A staged walk
+    // (flight master, lift) has its own goal.
+    WorldPosition const goal = hasFlightPlan || liftStaged ? WorldPosition(uint32(mapId), x, y, z) : location;
+    ai::TravelGoalAsk ask;
+    ask.realPlayer = ai->HasRealPlayerMaster();
+    ask.ordered = target->IsForced() || target->IsTbPinned();
+    ask.instanced = bot->GetMap()->Instanceable();
+    ask.inWater = bot->IsInWater();
+    ask.onTransport = bot->GetTransport() != nullptr;
+    travelGoalHeld = false;
+    travelGoalAnswer = 0;
+    travelGoal = ai::TravelGoalMemoryApplies(ask) ? &goal : nullptr;
     bool canMove = MoveTo(mapId, x, y, z, false, false, false, false, "move_travel");
+    travelGoal = nullptr;
+    bool const goalHeld = travelGoalHeld;
+    travelGoalHeld = false;
+    // A part of the way that is still being walked is finished first; it counts once the bot stands.
+    if (!canMove && goalHeld && bot->isMoving())
+        return true;
     if (canMove)
     {
         // Record the travel destination itself (not this leg's staging point, e.g. a lift foot on the way): a
@@ -2083,11 +2103,15 @@ bool MoveToTravelTargetAction::Execute(Event& event)
             std::string pathTag;
             if (location.GetMapId() != bot->GetMapId())
                 pathTag = "crossmap";
+            else if (travelGoalAnswer) // the probe would ask the same goal again
+                pathTag = TravelMoveFailPathTag(travelGoalAnswer);
             else
             {
                 PathGenerator probe(bot);
                 WorldPosition::ExcludeSteepSlopes(probe);
+                TortoiseBots::perfguard::PathSearchClock const searchClock;
                 probe.CalculatePath(location.getX(), location.getY(), location.getZ(), false);
+                searchClock.Done(probe, bot->GetMapId());
                 pathTag = TravelMoveFailPathTag((uint32_t)static_cast<uint32>(probe.GetPathType()));
             }
             // A guild-order farm trip the mesh cannot reach says so about that
