@@ -42357,8 +42357,8 @@ static void TestLbrsSlipOffEarlyCountsAcrossFor106()
     Facts f = Party(0);
     f.pointFloorZ = [](float x, float, float z)
     {
-        if (x > 59.0f && z < 5.0f)
-            return -3.7f;
+        if (x > 59.0f && z < 5.0f) // the slope beside B\'s edge lies at -1.5, C\'s landing at -3.7 (measured)
+            return x > 60.5f ? -1.5f : -3.7f;
         return z < 0.0f ? -3.7f : (z < 15.0f ? 9.56f : (z < 26.0f ? 22.9f : 29.82f));
     };
     f.directJoinRead = true;
@@ -42415,8 +42415,8 @@ static void TestLbrsChainSlipAtCIsAcrossRow105()
     Facts f = Party(0);
     f.pointFloorZ = [](float x, float, float z)
     {
-        if (x > 59.0f && z < 5.0f)
-            return -3.7f;
+        if (x > 59.0f && z < 5.0f) // the slope beside B\'s edge lies at -1.5, C\'s landing at -3.7 (measured)
+            return x > 60.5f ? -1.5f : -3.7f;
         return z < 0.0f ? -3.7f : (z < 15.0f ? 9.56f : (z < 26.0f ? 22.9f : 29.82f));
     };
     f.directJoinRead = true;
@@ -42448,8 +42448,8 @@ static void TestLbrsChainResumeMemberAtAGoesOnFromA()
     Facts f = Party(0);
     f.pointFloorZ = [](float x, float, float z)
     {
-        if (x > 59.0f && z < 5.0f)
-            return -3.7f;
+        if (x > 59.0f && z < 5.0f) // the slope beside B\'s edge lies at -1.5, C\'s landing at -3.7 (measured)
+            return x > 60.5f ? -1.5f : -3.7f;
         return z < 0.0f ? -3.7f : (z < 15.0f ? 9.56f : (z < 26.0f ? 22.9f : 29.82f));
     };
     f.directJoinRead = true;
@@ -42467,6 +42467,40 @@ static void TestLbrsChainResumeMemberAtAGoesOnFromA()
     CHECK(Resume(r));
     CHECK(Tick(r, f) == WalkOrder("Late", 61.5f, -533.0f, 9.56f) + " direct");
     CHECK(r.state == State::Running);
+}
+
+// A resume keeps the place in the chain only while the lead stands on the row's edge or its landing: raised at the
+// entrance, or led back to the upper floor, the plan's way is walked again.
+static void TestLbrsChainResumeFarLeadWalksBack()
+{
+    DungeonPlan plan;
+    plan.name = "lbrs";
+    plan.steps = {Step(PlanStepKind::Move, 54.0f, -546.4f, 29.82f),
+        Step(PlanStepKind::MoveDirect, 55.0f, -547.0f, 22.9f),
+        Step(PlanStepKind::MoveDirect, 61.5f, -533.0f, 9.56f),
+        Step(PlanStepKind::MoveDirect, 59.5f, -530.0f, -3.7f),
+        Step(PlanStepKind::Move, 60.0f, -529.0f, -3.7f)};
+    auto const at = [&](float x, float y, float z)
+    {
+        Facts f = Party(0);
+        f.pointFloorZ = [](float, float, float pz) { return pz < 0.0f ? -3.7f : (pz < 15.0f ? 9.56f : (pz < 26.0f ? 22.9f : 29.82f)); };
+        f.directJoinRead = true;
+        f.directJoinSupported = true;
+        f.leadX = x;
+        f.leadY = y;
+        f.leadZ = z;
+        f.members = {MemberAt("Tanky", x, y, z, 0.0f), MemberAt("Vypri", x, y, z, 0.0f)};
+        f.maxMemberYd = 0.0f;
+        return f;
+    };
+    Run r = Start(&plan, 3);
+    CHECK(HopChainLeadInPlace(r, at(61.5f, -533.0f, 9.56f)));   // on the row's edge B
+    CHECK(HopChainLeadInPlace(r, at(59.5f, -530.0f, -3.7f)));   // on its landing C
+    CHECK(!HopChainLeadInPlace(r, at(54.0f, -546.4f, 29.82f))); // back on the upper floor
+    CHECK(!HopChainLeadInPlace(r, at(-20.0f, -480.0f, 29.0f))); // at the entrance
+    Pause(r, "paused at 106");
+    CHECK(Resume(r));
+    CHECK(Tick(r, at(-20.0f, -480.0f, 29.0f)) != "move 59.5 -530.0 -3.7 direct");
 }
 
 // The glue's withLead test for a chain row, computed by the real pure functions (ChooseDirectJoin and HopChainAcross),
@@ -42499,8 +42533,8 @@ static void TestLbrsChainTableFiveMembers()
         Facts f = Party(0);
         f.pointFloorZ = [](float x, float, float z)
         {
-            if (x > 59.0f && z < 5.0f)
-                return -3.7f;
+            if (x > 59.0f && z < 5.0f) // the slope beside B\'s edge lies at -1.5, C\'s landing at -3.7 (measured)
+                return x > 60.5f ? -1.5f : -3.7f;
             return z < 0.0f ? -3.7f : (z < 15.0f ? 9.56f : (z < 26.0f ? 22.9f : 29.82f));
         };
         f.directJoinRead = true;
@@ -42660,8 +42694,8 @@ static void TestLbrsChainNoGatherAtLaunch()
         Facts f = Party(0);
         f.pointFloorZ = [](float x, float, float z)
         {
-            if (x > 59.0f && z < 5.0f)
-                return -3.7f;
+            if (x > 59.0f && z < 5.0f) // the slope beside B\'s edge lies at -1.5, C\'s landing at -3.7 (measured)
+                return x > 60.5f ? -1.5f : -3.7f;
             return z < 0.0f ? -3.7f : (z < 15.0f ? 9.56f : (z < 26.0f ? 22.9f : 29.82f));
         };
         f.directJoinRead = true;
@@ -42679,6 +42713,36 @@ static void TestLbrsChainNoGatherAtLaunch()
     CHECK(!HopGatherApplies(r, plan.steps[2]));
     CHECK(Tick(r, f) == "move 61.5 -533.0 9.56 direct");
     CHECK(r.phase != Phase::Gather && r.note.find("gathering") == std::string::npos);
+    // The host's join test says no for him: the lead would be refused and he summoned. He walks to the edge on his floor.
+    {
+        Facts s = floors();
+        s.leadX = 55.0f;
+        s.leadY = -547.0f;
+        s.leadZ = 22.9f;
+        s.members = {MemberAt("Tanky", 55.0f, -547.0f, 22.9f, 0.0f), MemberAt("Vypri", 50.7f, -540.0f, 29.8f, 10.3f)};
+        s.members[1].withLead = false;
+        s.maxMemberYd = 10.3f;
+        Run w = Start(&plan, 2);
+        CHECK(Tick(w, s) == WalkOrder("Vypri", 54.0f, -546.4f, 29.82f));
+        CHECK(Tick(w, s).empty()); // asked again only after some seconds
+        // He is in the air between two landings: the lead waits, no order, no summon.
+        s.members[1] = MemberAt("Vypri", 57.0f, -541.0f, 15.0f, 10.0f);
+        s.members[1].withLead = false;
+        s.members[1].airborne = true;
+        CHECK(Tick(w, s).empty() && w.state == State::Running);
+        // Beside the lead: the drop goes on.
+        s.members[1] = MemberAt("Vypri", 55.0f, -547.0f, 22.9f, 0.5f);
+        s.maxMemberYd = 0.5f;
+        CHECK(Tick(w, s) == "move 61.5 -533.0 9.56 direct");
+        // One that never comes: a pause that names him, no endless wait.
+        Run p = Start(&plan, 2);
+        s.members[1] = MemberAt("Vypri", 50.7f, -540.0f, 29.8f, 10.3f);
+        s.members[1].withLead = false;
+        s.maxMemberYd = 10.3f;
+        for (int k = 0; k < 20 && p.state == State::Running; ++k)
+            Tick(p, s, 5000);
+        CHECK(p.state == State::Paused && p.note.find("Vypri") != std::string::npos);
+    }
     // Row 106 at B: the same; no move <B> gather.
     Facts g = floors();
     g.leadX = 61.5f;
@@ -123877,6 +123941,7 @@ int main()
     TestLbrsChainResumeMemberAtAGoesOnFromA();
     TestLbrsChainTableFiveMembers();
     TestLbrsChainNoGatherAtLaunch();
+    TestLbrsChainResumeFarLeadWalksBack();
     TestLbrsChainSeparateFloorNotAcross();
     TestLbrsPartyAtBSentOnAfterLeadCrosses();
     TestUldamanUpDirectRowDoesNotHoldFollowers();
