@@ -12,11 +12,11 @@ relates_to:
 
 # Dungeon & Raid Settings
 
-> These settings belong to the upcoming 1.0 release, which is not yet released.
+> These settings describe the 1.0 code and its shipped defaults.
 
-These settings shape how bots behave in dungeons and how the run leader paces a clear. They go in `aiplayerbot.conf`; see [How configuration works](../configuration.md). Commands are typed in game or in the server console with the `.tb` prefix, and the run leader's commands need Game Master rights.
+These settings shape how bots behave in dungeons and how the run leader paces a clear. They go in `aiplayerbot.conf`; see [How configuration works](../configuration.md). GameMasters can use `.tb` run commands in game or from the server console. Players can use `.bot run` with their own party.
 
-The dungeon-run keys (`DungeonRun*`, except `DungeonRunFightTetherYd` and `DungeonRunBetweenRunsVendor`), `DungeonSelfClear` and some others are read again by `.reload config`; the other values are read when the bot engine starts, so a change needs a server restart. A setting that this page does not list is not read by the ForeverCore build: writing it into the file changes nothing.
+The dungeon-run keys (`DungeonRun*`, except `DungeonRunFightTetherYd` and `DungeonRunBetweenRunsVendor`), `DungeonSelfClear` and some others are read again by `.reload config`; the other values are read when the bot engine starts, so a change needs a server restart. See the [key census](../config-keys.md) for keys outside this page.
 
 ## Summary
 
@@ -443,7 +443,7 @@ The run leader treats a "die together" group of boss units as one fight.
 
 With this on, the run leader reads the linked-death groups from the world database's boss-tactic rows. It reports the group's units together by health, records which of them fall and when, and never sends a straggler pull at one member alone: the group is fought together.
 
-The Forever SQL ships linked-death rows only for Naxxramas (Stalagg and Feugen), so in a five-man dungeon there is nothing to group on a stock database. Other boss-tactic rows still do nothing here; see [Not on ForeverCore yet](#not-on-forevercore-yet).
+The Forever SQL ships linked-death rows only for Naxxramas (Stalagg and Feugen), so in a five-man dungeon there is nothing to group on a stock database. See [ForeverCore limits](#further-settings-and-forevercore-limits) for the other boss-tactic settings.
 
 </details>
 
@@ -477,7 +477,8 @@ How many near wipes within the window pause a run once the fight is over.
 <details>
 <summary>How it works in detail</summary>
 
-A pause keeps the binding and the plan; `.tb run resume <leader>` goes on. This only happens in a party run with [`AiPlayerbot.DungeonRunNearWipeStopParty`](#aiplayerbotdungeonrunnearwipestopparty) on: on the ForeverCore build a raid run gets it whenever `AiPlayerbot.DungeonRunRaid` lets the raid start, and a party run only with that party key on.
+A pause keeps the binding and the plan; `.tb run resume <leader>` goes on. Raid runs use this threshold. Party runs use
+it only with [`AiPlayerbot.DungeonRunNearWipeStopParty`](#aiplayerbotdungeonrunnearwipestopparty) on.
 
 </details>
 
@@ -491,7 +492,7 @@ Only read while [`AiPlayerbot.DungeonRunNearWipeStop`](#aiplayerbotdungeonrunnea
 Whether a party run gets the near-wipe stop.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
-A run cannot be a raid on the ForeverCore build, so `0` means the near-wipe stop never happens.
+`0` disables the near-wipe stop for party runs. Raid runs still use `AiPlayerbot.DungeonRunNearWipeStop`.
 
 ### `AiPlayerbot.DungeonRunPackClearMarginYd`
 The extra band around a pull step's radius in which one of its living units still counts as left behind.
@@ -1023,9 +1024,9 @@ One `BossReachHover` row per bot per 5 seconds goes to `bot_events.csv` when tha
 
 </details>
 
-## Not on ForeverCore yet
+## Further settings and ForeverCore limits
 
-These settings exist in the configuration file but do nothing on the ForeverCore build:
+Some settings below work on ForeverCore and others belong to the Turtle build. Each entry says which rules are active.
 
 - **Boss tactics (general):** the shared rule kinds run from the rows of the `ai_boss_tactic` table: interrupt, kill first, stay behind, avoid cast, hold and gate holds, linked death, damage holds, freeze, flee, dispel ranking, tank swap and swap-hold, taunt-after, tank post (with `OwnsSubject`, `KeepsUnit`, `Taunts` and `Healers`), use object, seek aura, spread (with the protection potion), burn mana, ranged only, anchor, heal reserve, tank ignore and the threat-successor cap. `DungeonTactics`, `DungeonRunBossSpread`, `DungeonRunBossProtectionPotion`, `DungeonRunBurnMana`, `DungeonRunRangedOnly`, `DungeonRunHealReserve`, `DungeonRunGateHold`, `DungeonRunUseObject`, `DungeonRunTankSwap`, `DungeonRunTankPost` and the tank-post sub-keys above are read. `DungeonRunAvoidCastAll` is read for an avoid-cast row in mode `all`: with it off a tank the caster is on holds position, with it on every role steps out. `DungeonRunBossSpreadSlots` (ring slots), `DungeonRunAddCrew`, `DungeonRunPullGate`, `DungeonRunKillFirstGrid`, the tank-post `HoldSpot`, `Leash`, `OwnsUnit`, `Main`, `Walks` and `Waits` keys still do nothing. Naxxramas and Ahn'Qiraj ship raid rows; Molten Core, Blackwing Lair, Onyxia's Lair and Zul'Gurub have no boss rows yet. `DungeonRunAuraTactics` (on by default) acts in five-man dungeons; in raids it also needs `DungeonRunRaidAuraTactics` (off by default, unproven there). `DungeonRunTauntAfterSkipsMain` is **not on ForeverCore yet**.
 - **Boss tactics (seek and Hakkar):** the seek-aura cloud and gather rules run with `DungeonRunSeekAura`. Still absent: `DungeonRunSeekPullCycle`, `DungeonRunSeekSonMeet` (with `MeetTakeReach`, `MeetPrePlace`, `MeetPrePlaceLate`, `MeetPrePlaceHold`, `ShotWaitsReceiver`, `MeetNoHeal` and `TakenSonThreatCap`), `DungeonRunSeekTakeEdge`, `DungeonRunSeekNearestTake`, `DungeonRunSeekNearestTakeReach`, `DungeonRunSeekVictimRelief`, `DungeonRunSeekWalkoutFocus`, `DungeonRunSeekWalkoutHoldCombat`, `DungeonRunSeekWalkoutFaceCast`, `DungeonRunSeekWalkoutStandLog`, `DungeonRunSeekWalkoutStandSight`, `DungeonRunSeekSiphonClock`, `DungeonRunSeekCycleRoll`. The walk-out and meet half is not on ForeverCore yet.
@@ -1034,6 +1035,6 @@ These settings exist in the configuration file but do nothing on the ForeverCore
 - **Raid runs:** `DungeonRunRaidBossRules`, `DungeonRunRaidHealerGuard`, `RaidHealerSeatsByClass`. **Not on ForeverCore yet.**
 - **Raid runs, the start:** `DungeonRunRaid` is read on ForeverCore (`.tb run start` on a raid group, a raid map only, up to 40 members, the leader the one main tank): the run walks the plan and fights its trash, without the boss rules or the healer guard above.
 - **Bot LFG crews:** `BotLfgGroups` (default `0`), `BotLfgChat`, `BotLfgFillAfterMinutes`, `BotLfgGroupsPer100Bots`, `BotLfgMaxGroups`, `BotLfgOnlyWithPlayersOnline` are live: the server forms crews of four free bots from `ai_bot_lfg_plan`, leaves one role open for a player, advertises in LookingForGroup and releases the crew when it ends. They need `DungeonSelfClear = 1`. See [Dungeon & battleground queues](../../world/queues.md#bot-formed-lfg-crews) and [Queue settings](queues.md#aiplayerbotbotlfggroups).
-- **Run leader: aggro and pulls:** `DungeonSelfClear` is read. The keys `DungeonRunAggroEstimate`, `DungeonRunAggroCeiling`, `DungeonRunAggroWalkRing`, `DungeonRunStragglerPull`, `DungeonRunRespawnNest`, `DungeonRunPullStand`, `DungeonRunStandClearance`, `DungeonRunStandDiscipline`, `DungeonRunStandPullPlainFallback`, `DungeonRunAutoCc`, `DungeonRunAutoCcAbove`, `DungeonRunAutoCcRisky`, `DungeonRunLowKillFirstPct`, `DungeonRunPullHealerMana`, `DungeonRunPullHealerManaAfterDeath`, `DungeonRunPullHealerWaitSec` and `DungeonRunPullHealerFloor` are copied into the run's facts every tick, so a reload switches them mid-run (`DungeonRunStandPullPlainFallback`, default 0: a stand-pull row whose patroller never came into shot within two of its laps (a row's `timeout_s` still caps it) pauses the run naming it, and `.bot run resume` pulls it plain; 1 pulls it plain after one lap with no pause, as before, except on a plan row that forbids the fallback, which pauses after its two laps whatever the key says); the readers behind the straggler pull, the firing stand and the nest are not all ported yet, so those keys may pause where TortoiseBots walked (see the run knob table). Still absent: `DungeonRunAggroRingYd`, `DungeonRunTotemFocus`, `DungeonRunPackFocusSparesTacticUnits`, `DungeonRunStandPullPreCc`. **Not on ForeverCore yet.**
+- **Run leader: aggro and pulls:** `DungeonSelfClear` is read. The keys `DungeonRunAggroEstimate`, `DungeonRunAggroCeiling`, `DungeonRunAggroWalkRing`, `DungeonRunStragglerPull`, `DungeonRunRespawnNest`, `DungeonRunPullStand`, `DungeonRunStandClearance`, `DungeonRunStandDiscipline`, `DungeonRunStandPullPlainFallback`, `DungeonRunAutoCc`, `DungeonRunAutoCcAbove`, `DungeonRunAutoCcRisky`, `DungeonRunLowKillFirstPct`, `DungeonRunPullHealerMana`, `DungeonRunPullHealerManaAfterDeath`, `DungeonRunPullHealerWaitSec` and `DungeonRunPullHealerFloor` are copied into the run's facts every tick, so a reload switches them mid-run (`DungeonRunStandPullPlainFallback`, default 0: a stand-pull row whose patroller never came into shot within two of its laps (a row's `timeout_s` still caps it) pauses the run naming it, and `.bot run resume` pulls it plain; 1 pulls it plain after one lap with no pause, as before, except on a plan row that forbids the fallback, which pauses after its two laps whatever the key says); the ForeverCore run has its own straggler, firing stand and respawn checks. `DungeonRunTotemFocus` makes the AI check for a kill-first target every second, but the run leader does not use it. `DungeonRunAggroRingYd`, `DungeonRunPackFocusSparesTacticUnits` and `DungeonRunStandPullPreCc` have no effect on the run.
 - **Run leader: loot, death and recovery:** `DungeonRunGiveItems` and `DungeonRunBotKeysForPlayers` run the plan's item needs (the start check and the handed-out items) and the locked-door opener. `DungeonRunBotKeysForPlayers` is off by default: a real player's party behaves as before (no bot opens a locked leg door or an `open` row's lock: the player's own key or Lockpicking, else the door hold asks him or the open row waits for its item). With it on, or with bots alone, a living bot carrying the key opens a locked leg door or an `open` row's lock first, else a living rogue bot with enough Lockpicking picks the lock (or, with a real player, the player's own key or Lockpicking), else the hold asks the player; the order goes out only on a walk whose line crosses the door, with no live unpulled pack by the way or the door (a tank opens a door with the pack behind it in the next pull, never a cloth wearer; a refused order is retried, never paused; a walk already under way is stopped with a `stay` order before the open order); enemies at the door are no reason to walk through: the fight ends first and the door asked again. The party waits near the door for up to three `open` orders 20 s apart; still shut, or with no living opener or no live pack read, a bots-only run records one `door-walked-through` run event (door, row, reason), counts it in the status (`door_walked_through=`) and the done note, and goes on without pausing, and that event counts as a HELP in a proof run's result (an open door gets no order or wait; a fight goes first; a dead bot is never chosen, the next living opener is chosen if it dies; a door crossed twice in one leg reads again and is opened again if shut). A Door row handled by an `open` or `use_on` row of the same leg is skipped. `DungeonRunWalkBackRescue` runs the stranded lead bot's rescue scan and teleport. `DungeonRunRezHold` is always forced on in dungeon runs (the config key is ignored). `DungeonReviveHoldYd` is read by `PlayerbotAI::ReturnHeld`, while run facts force it to `0`. Still absent: `DungeonRunLootFfa`, `DungeonRunDryWalk`, `RunTeleportReturnYd`. **Not on ForeverCore yet.**
 - **Other combat extras:** `HazardEvasionDistance`, `ReactionHealCastGuardPct` and `AirborneWandYieldsToNukes` are wired and read from `aiplayerbot.conf`. Still absent: `HoverCastHoldsSpread`, `SpreadRangedMinRange`, `RaidEntryByCommander`. **Not on ForeverCore yet.**

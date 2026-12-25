@@ -13,9 +13,9 @@ relates_to:
 
 # Administrator & GM Commands
 
-Every command on this page is a **GameMaster or server-console** command. Players use `.bot` (see [What bots can do](../play/features.md)) and the player-level `.tb` subset (`order`, `role`, `lfg` self, `party` read-out, `master` for their own bots, `pet order`, `los`); admins use the rest of `.tb`.
+Most commands on this page are **GameMaster or server-console** commands. Players use `.bot` (see [What bots can do](../play/features.md)) and the player-level `.tb` subset (`order`, `role`, `lfg` self, `party` read-out, `master` for their own bots, `pet order`, `los`); admins use the rest of `.tb`.
 
-All `.tb` commands are registered by the module and are available while it is enabled. Commands that need the bot engine refuse when the module was built with `TORTOISEBOTS_SLICE1=OFF`, naming the missing engine: the command-channel commands answer `error code=engine-not-built`, and a human-facing one says so in its own words (`.tb addonhint` answers `TortoiseBots: addonhint: the engine is not built in (this build has no add-on channel).`).
+The module registers `.tb` commands, including `.tb status` and `.tb version`, which answer even when the module is disabled in the config. Commands that need the bot engine refuse when the module was built with `TORTOISEBOTS_SLICE1=OFF`, naming the missing engine: the command-channel commands answer `error code=engine-not-built`, and a human-facing one says so in its own words (`.tb addonhint` answers `TortoiseBots: addonhint: the engine is not built in (this build has no add-on channel).`).
 
 ## Permissions
 
@@ -69,7 +69,7 @@ The switch `AiPlayerbot.AhBot.Enabled = 0` stops new work: existing listings sta
 | Command | What it does |
 | :--- | :--- |
 | `.tb create <account> <name> <race id> <class id> [gender]` | Create a level 1 character on a pool account, or on an account named in `TortoiseBots.Create.TestAccounts`. A real player's account is refused. |
-| `.tb login <character> [master\|free]` | Log a character in as a bot. With no master it follows the caller; `free` makes it a masterless bot that plays on its own. |
+| `.tb login <character> [<master>\|free]` | Log a character in as a bot. With no master named it uses the in-game caller; `free` makes it a masterless bot that plays on its own. |
 | `.tb logout <character>` | Log a bot out. |
 | `.tb free <bot> on\|off` | Let a logged-in masterless bot play on its own, or make it stand still. |
 | `.tb group <bot> <leader>` / `.tb ungroup <bot>` | Put a bot in a group, or take it out. |
@@ -131,7 +131,7 @@ The order store needs the character-database table `tortoise_bots_guild_order`; 
 | `.tb plan <plan> info` | Show one plan's map, legs and steps. |
 | `.tb plan <plan> check <character>` | Check every unit of the plan against a fresh instance. |
 | `.tb plan reload` | Re-read the plan tables, also while a run is going: a run keeps its plan rows but reads the new unit rows, so change a running plan with `.tb run replan`. After `reload all` the plans are read again only when no run holds one. |
-| `.tb run start <leader> <plan> [from step <N>\|from leg <leg>] [lead=player]` | Start a bot-led run (or the opt-in player-led one). The start sets the named bot tank and any other automatic tank in the party dps; both come back when the run ends. The party must be bound. |
+| `.tb run start <leader> <plan> [from step <N>\|from leg <leg>] [until boss\|step <N>\|leg <leg>] [lead=player]` | Start a bot-led run or choose player-led mode with `lead=player` (allowed by default). The start sets the named bot tank and any other automatic tank in the party dps; both come back when the run ends. The party must be bound. |
 | `.tb run status <leader\|all>` / `.tb run pause\|resume\|stop <leader>` / `.tb run events <leader> [since=<seq>]` | Follow and control the run. |
 | `.tb trace start <run_id> [party [<leader>]\|bot <Name>] [driver=<...>]` / `stop [<run_id>]` / `status` | Record a run trace. Off until `AiPlayerbot.RunTrace.Enabled = 1`. |
 | `.tb why <bot>` | One bot's decision trace (why trace). |

@@ -155,7 +155,7 @@ The buyer computes `current gold × percent / 100` when it evaluates an offer an
 
 ### `AiPlayerbot.AuctionPriceRefreshInterval`
 Read into the settings object but no Forever build code uses it, so changing it does nothing.
-**Default:** `60` · **Values:** seconds (5..3600) · **Restart:** needed
+**Default:** `60` seconds (5..3600).
 
 <details>
 <summary>How it works in detail</summary>
@@ -370,6 +370,6 @@ Multiplier on the buyer's fair value.
 
 ### Unused economy keys
 
-`AiPlayerbot.AhMarketBuyValue` and `AiPlayerbot.AhMarketVariance` are read into the settings object and appear in the shipped template, but no code the Forever build compiles uses them: the organic buyer prices with the fixed three-times-unit-value ceiling above. Setting either changes nothing.
+`AiPlayerbot.AhMarketBuyValue` and `AiPlayerbot.AhMarketVariance` are read into the settings object and appear in the shipped template, but have no effect on ForeverCore. The organic buyer prices with the fixed three-times-unit-value ceiling above.
 
 Legacy synthetic-supply keys (`AiPlayerbot.AhMarketSyntheticSupply`, `AhMarketChanceSell`, `AhMarketMaxQuality`, `AhMarketMaxLevel`, `AhMarketDynamicLevel`, `AhMarketLevelRefresh`, `AhMarketBidMin`, `AhMarketBidMax`, `AhMarketTimeMin`, `AhMarketTimeMax`) are not read by any build here; the config reader ignores unknown keys, so old lines load cleanly and do nothing.
