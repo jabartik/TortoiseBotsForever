@@ -1624,6 +1624,15 @@ protected:
     ObjectGuid idlePetHoldSeenVictim_;
     int idlePetHoldStance_ = kNoSavedStance;
     ObjectGuid idlePetHoldGuid_;
+    // The stances owed to pets that went away while a hold parked them (PetIdleHoldPolicy.h PetOwedStance), and the pet number each
+    // hold's saved stance belongs to.
+    ai::PetOwedStance owedPetStance_;
+    std::uint32_t pullHoldPetNumber_ = 0;
+    std::uint32_t standLeashPetNumber_ = 0;
+    std::uint32_t idlePetHoldNumber_ = 0;
+    std::uint32_t charmHoldPetNumber_ = 0;
+    ObjectGuid settledPetGuid_;   // the last pet asked for the owed stance: only a newly appeared pet is
+    void SettlePetStance();
     // The pet of the player's last explicit pet order (NotePlayerPetOrder); empty after a follow order.
     ObjectGuid playerPetOrderGuid_;
     // The player's explicit pet call request (SetPetAction "call"); cleared by any later pet order.

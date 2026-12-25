@@ -328,6 +328,11 @@ void SyncFollowers(ObjectGuid commander, Meta& m, ObjectGuid previousLead)
 
 void SaveRow(ObjectGuid commander, Meta const& m)
 {
+    if (m.flags & L::FlagSideLead)
+    {
+        store::Erase(commander.GetCounter());   // a side bind is never stored, and an earlier row of this commander is replaced by it
+        return;
+    }
     L::Stored const row = RowOf(commander, m);
     if (row.members.empty() || !L::Valid(row))
         return;
@@ -972,7 +977,7 @@ void NoteGroupAdd(Group* group, ObjectGuid guid)
         bool const sameGroup = (m.groupId && Ctr(group->GetGUID()) == m.groupId) || (lead && lead->GetGroup() == group);
         if (!sameGroup || guid == commander || guid == m.lead || BotMgr::Instance().IsBot(guid))
             continue;
-        if (m.flags & L::FlagInParty)
+        if (m.flags & (L::FlagInParty | L::FlagSideLead))
             continue;
         DeferRelease(commander, L::End::PlayerJoined, Ctr(group->GetGUID()));
     }
@@ -1036,7 +1041,7 @@ void NoteGroupLeader(Group* group, ObjectGuid newLeader)
             continue;
         // The lead bot leading stands, and so does the commander of an IN-PARTY binding leading it; anyone else leading ends it.
         bool const commanderLeads = (m.flags & L::FlagInParty) && newLeader == commander;
-        if (newLeader != m.lead && !commanderLeads)
+        if (newLeader != m.lead && !commanderLeads && !(m.flags & L::FlagSideLead))
         {
             // Group::ChangeLeader fires this hook before it stores the new leader and then keeps using the group: the release waits for the tick.
             DeferRelease(commander, L::End::LeaderChanged, Ctr(group->GetGUID()));
@@ -1100,7 +1105,7 @@ void NoteLogin(Player* player)
         std::vector<ObjectGuid> releases;
         for (auto const& [commander, m] : s.metas)
         {
-            if (!m.restored || (m.flags & L::FlagInParty) || commander == player->GetGUID())
+            if (!m.restored || (m.flags & (L::FlagInParty | L::FlagSideLead)) || commander == player->GetGUID())
                 continue;
             Player* lead = InWorld(m.lead);
             Group* group = lead ? lead->GetGroup() : nullptr;
@@ -1524,6 +1529,8 @@ void NoteMaster(std::vector<Player*> const& bots, std::vector<L::Kind> const& ki
             Group* group = InWorld(m.lead) ? InWorld(m.lead)->GetGroup() : nullptr;
             bool const inParty = group && group->IsMember(commander->GetGUID());
             m.flags = L::FlagsOf(inParty, group && group->isRaidGroup(), inParty && group->IsLeader(commander->GetGUID()), false);
+            if (L::SideLead(group != nullptr, group && group->IsLeader(m.lead), inParty && group->IsLeader(commander->GetGUID())))
+                m.flags |= L::FlagSideLead;     // the bot takes its master, the party stays as it is
             m.groupId = GroupKey(group);
             m.restored = true;
             DropPending(commander->GetGUID());
