@@ -104,8 +104,8 @@ namespace ai
                 WorldPackets::Misc::RepopRequest packet{ WorldPacket(CMSG_REPOP_REQUEST) };
                 session->HandleRepopRequest(packet);
                 released = bot->IsAlive() || bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
-                if (script)
-                    RelocateDungeonRevive(script->GetEntranceLocation());
+                if (released)
+                    RelocateDungeonRevive(script ? script->GetEntranceLocation() : 0);
             }
             else
                 released = RepopAtHomebind(bot);
@@ -121,6 +121,9 @@ namespace ai
         // (the path `.tb tele` takes, which lands). The log line says which case it was.
         void RelocateDungeonRevive(uint32 entranceId)
         {
+            // R3: a bot revived by a release in a player-led five-man party waits at the entrance.
+            if (ai->InPlayerLedDungeon() && bot->IsAlive())
+                ai->SetPartyReturnWait();
             Map const* const map = bot->FindMap();
             if (!entranceId || !map || !map->IsDungeon() || !bot->IsAlive())
                 return;
@@ -184,7 +187,8 @@ namespace ai
     class AutoReleaseSpiritAction : public ReleaseSpiritAction
     {
     public:
-        // Any living group member on the bot's map whose class can resurrect?
+        // Any living group member on the bot's map whose class can resurrect (spell book only: a healer
+        // who must drink first still counts as a raiser; mana is asked only by the wipe clock)?
         bool DungeonCrewHasLivingResurrecter() const
         {
             Group* group = bot->GetGroup();
@@ -198,6 +202,29 @@ namespace ai
                 {
                     case CLASS_PRIEST: case CLASS_PALADIN: case CLASS_SHAMAN: case CLASS_DRUID:
                         if (TortoiseBots::h3::MemberKnowsOocResurrection(member))   // the host asks the member's spell book
+                            return true;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            return false;
+        }
+
+        // Any living group member on the bot's map who can pay for its raise now (a host bot needs the mana)?
+        bool DungeonCrewHasManaResurrecter() const
+        {
+            Group* group = bot->GetGroup();
+            if (!group)
+                return false;
+            for (Player* member : LiveGroupMembers(group))
+            {
+                if (member == bot || !member->IsAlive() || member->GetMapId() != bot->GetMapId())
+                    continue;
+                switch (member->GetClass())
+                {
+                    case CLASS_PRIEST: case CLASS_PALADIN: case CLASS_SHAMAN: case CLASS_DRUID:
+                        if (TortoiseBots::h3::MemberCanCastOocResurrection(member, bot))
                             return true;
                         break;
                     default:
@@ -271,9 +298,14 @@ namespace ai
         {
             if (!sServerFacade.UnitIsDead(bot))
             {
+                deadSinceMs_ = 0;
+                wipeClock_.Reset();
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 return false;
             }
+            uint32 const nowMs = WorldTimer::getMSTime();
+            if (!deadSinceMs_)
+                deadSinceMs_ = nowMs ? nowMs : 1;
 
             if (bot->GetCorpse())
             {
@@ -289,6 +321,8 @@ namespace ai
 
             if (bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
             {
+                deadSinceMs_ = 0;
+                wipeClock_.Reset();
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 return false;
             }
@@ -303,10 +337,49 @@ namespace ai
             // A hired bot bound to an active dungeon run waits at its body until the run's
             // regroup (or the player) releases it; once the run is over the stock rules
             // below decide again (runtime/RunReleaseHold.h).
+            bool const livingRezzer = DungeonCrewHasLivingResurrecter();
+            bool const crewCombat = DungeonCrewInCombat();
+            bool const playerLed = ai->InPlayerLedDungeon();
+            uint32 const deadMs = deadSinceMs_ ? static_cast<uint32>(nowMs - deadSinceMs_) : 0;
+            bool const raiserOnWay = playerLed && ai->PartyRaiserOnWay();
+            Player* const master = ai->GetLiveMaster();
+            bool const playerIsBody = playerLed && master && !master->IsAlive() &&
+                !master->HasPlayerFlag(static_cast<PlayerFlags>(PLAYER_FLAGS_GHOST));
+            bool const playerReleased = playerLed && master && (master->IsAlive() ||
+                master->HasPlayerFlag(static_cast<PlayerFlags>(PLAYER_FLAGS_GHOST)));
+            bool const crewCanCastNow = playerIsBody && livingRezzer && DungeonCrewHasManaResurrecter();
+            // A complete wipe is latched once every live member is dead at one moment;
+            // after it, no raised class at the entrance counts as a raiser for the dead.
+            // A dead player's body with no living member able to cast a raise now runs the
+            // same 60 s clock (a healer who knows the spell but has no mana still counts as a
+            // raiser for Decide and only runs this clock).
+            bool allGroupDead = false;
+            if (Group* const group = bot->GetGroup())
+            {
+                allGroupDead = true;
+                int seen = 0;
+                for (Player* member : LiveGroupMembers(group))
+                {
+                    if (!member)
+                        continue;
+                    ++seen;
+                    if (member->IsAlive())
+                    {
+                        allGroupDead = false;
+                        break;
+                    }
+                }
+                if (!seen)
+                    allGroupDead = false;
+            }
+            uint32 const wipeMs = wipeClock_.Tick(nowMs, allGroupDead, playerIsBody, crewCanCastNow, crewCombat);
+            bool const wipeComplete = wipeClock_.Complete();
+            bool const playerComing = playerLed && ai->PartyPlayerComingToRaise();
             TortoiseBots::RunReleaseHold::AutoRelease const verdict = TortoiseBots::RunReleaseHold::Decide(
                 TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter()),
-                TortoiseBots::RunReleaseHold::HeldByRun(bot), DungeonCrewHasLivingResurrecter(), DungeonCrewInCombat(),
-                bot->GetMap() && bot->GetMap()->Instanceable());
+                TortoiseBots::RunReleaseHold::HeldByRun(bot), livingRezzer, crewCombat,
+                bot->GetMap() && bot->GetMap()->Instanceable(), playerLed, deadMs, raiserOnWay, playerIsBody, wipeMs,
+                wipeComplete, playerReleased, playerComing);
             if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Wait)
                 return false;
             if (verdict == TortoiseBots::RunReleaseHold::AutoRelease::Release)
@@ -325,7 +398,7 @@ namespace ai
                 return !ShouldHoldFreeDeathRelease();
 
             if (ai->HasActivePlayerMaster() && ai->GetGroupMaster()->GetMapId() == bot->GetMapId() && (bot->GetMap()->IsRaid() || bot->GetMap()->IsDungeon()))
-                return TortoiseBots::RunReleaseHold::PlayerMasterInstanceRelease(DungeonCrewHasLivingResurrecter(), DungeonCrewInCombat()) ==
+                return TortoiseBots::RunReleaseHold::PlayerMasterInstanceRelease(livingRezzer, crewCombat, playerIsBody, wipeMs, playerComing) ==
                     TortoiseBots::RunReleaseHold::AutoRelease::Release;
 
             if(sServerFacade.UnitIsDead(ai->GetGroupMaster()))
@@ -347,6 +420,8 @@ namespace ai
         }
 
         mutable TortoiseBots::DeathReleasePauseState deathPause_;
+        uint32 deadSinceMs_ = 0;
+        TortoiseBots::RunReleaseHold::WipeClock wipeClock_;
     };
 
     // "corpse run" chat command: set the "corpse run" flag so FindCorpseAction ignores the

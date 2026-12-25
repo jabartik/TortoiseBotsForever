@@ -33,6 +33,7 @@
 #include "playerbot/CastEventPolicy.h"
 #include "playerbot/ReactionMetricsPolicy.h"
 #include "playerbot/SharedEnemyScanPolicy.h"
+#include "playerbot/policy/death/PartyRaisePolicy.h"
 #include "../../runtime/BotManager.h"
 
 class Player;
@@ -850,6 +851,7 @@ public:
     // between a null check and the deref. Revalidating here clears dangling
     // pointers before any GetSession()/deref.
     Player* GetLiveMaster();
+    Player* GetLiveMaster() const;
     //Bot has a master that is a player.
     bool HasRealPlayerMaster() { Player* m = GetLiveMaster(); return m && m->GetSession() && HasNetworkTransportCompat(m->GetSession()); }
     //Bot has a master that is actively playing.
@@ -866,6 +868,43 @@ public:
     uint64_t GetTransitionGeneration() const { return transitionGeneration; }
     //Get the group leader or the master of the bot.
     Player* GetGroupMaster();
+    // Player-led party scope (design 24 Dec): a real player master online and in the bot's group,
+    // five-man dungeon (or outdoors for the rules marked so), not a raid, battleground or live run.
+    TortoiseBots::partyraise::RaiseScope PlayerPartyRaiseScope() const;
+    bool InPlayerLedDungeon() const;
+    bool InPlayerLedOutdoors() const;
+    // R1: raise a dead party member far from the fight.
+    bool PartyRaiseCanRaise() const;
+    // Pure read: no key, no timer (the release side asks it for each dead body).
+    bool PartyRaiseManaShort(Unit* target) const;
+    // The raise path clears the hold once the healer has mana for the cast, so the next
+    // body's shortage gets its own 60 s instead of the rest of this one's.
+    void PartyRaiseManaHoldReset();
+    bool PartyRaiseManaHoldActive(Unit* target);
+    void PartyRaiseNoteBlocked(Unit* target);
+    bool PartyRaiseBlocked(Unit* target);
+    void PartyRaiseNoteUnreachable(Unit* target);
+    void PartyRaiseClearUnreachable(Unit* target);
+    bool PartyRaiseUnreachable(Unit* target);
+    void PartyRaiseSayManaOnce(Unit* target);
+    void PartyRaiseSayEnemiesOnce(Unit* target);
+    bool PartyRaiseShouldSuppressFollow();
+    void NotePartyRaiseMemberState(Player* member);
+    TortoiseBots::partyraise::RaiseTargetKey PartyRaiseDeathKey(Unit* target);
+    // R2: is a living BOT coming nearer or casting its raise on this dead body?
+    bool PartyRaiserOnWay();
+    bool PartyPlayerComingToRaise() const { return partyPlayerComingToRaise_; }
+    void NotePartyPlayerComingToRaise() { partyPlayerComingToRaise_ = true; }
+    // R3: come back together at the entrance.
+    bool PartyHoldFollow(Unit* followTarget);
+    bool PartyReturnMarkActive();
+    bool PartyReturnHoldsMovement();
+    bool PartyReturnWayWakes(Unit* target);
+    void SetPartyReturnWait();
+    bool PartyReturnWaitMarked() const { return partyReturnWait_; }
+    void NotePartyReturnOrder();
+    void ClearPartyReturnWait();
+    void EndPartyRaiseFollowHold();
 
     bool IsGroupLeader() { return bot->GetGroup() && bot->GetGroup()->GetLeaderGUID() == bot->GetGUID(); }
     ai::BotPartyFacts BuildBotPartyFacts();
@@ -1197,6 +1236,21 @@ public:
     uint32 safeReviveUnsafeSinceMs_ = 0;
     time_t safeReviveCorpseGhostTime_ = 0;
     bool safeReviveNoSafePoint_ = false;
+    // Player-led party death rules (design 24 Dec): R1 blocked bodies, mana hold and
+    // one-line-per-body notes; R3 the entrance return mark.
+    std::map<uint64, uint32> raiseBlockedUntilMs_;
+    std::map<uint64, uint32> raiseUnreachableUntilMs_;
+    TortoiseBots::partyraise::RaiseManaHold raiseManaHold_;
+    std::map<TortoiseBots::partyraise::RaiseTargetKey, uint8> raiseLinesSaid_;
+    std::map<uint64, uint32> partyMemberDeadSinceMs_;
+    TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;
+    std::map<uint64, float> raiserApproachYd_;
+    bool partyPlayerComingToRaise_ = false;
+    bool partyReturnWait_ = false;
+    bool partyReturnOrdered_ = false;
+    uint32 partyReturnMapId_ = 0;
+    uint32 partyReturnInstanceId_ = 0;
+    uint32 partyReturnToldMs_ = 0;
     // The spirit-healer graveyard chosen for the current death when the
     // ordinary pick sits in a hostile camp (SpiritHealerAction): the
     // world_safe_locs id to walk to (0 = keep the ordinary pick), the corpse

@@ -332,6 +332,11 @@ bool FollowAction::isUseful()
         return false;
     if (!ai->CanMove())
         return false;
+    // R1/R3: one shared hold for a raiser at its body, a bot returning at the
+    // entrance, and a living bot that would follow a dead player through a pack.
+    Unit* followTarget = AI_VALUE(Unit*, "follow target");
+    if (ai->PartyHoldFollow(followTarget))
+        return false;
     TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
     if (travelTarget && ai::TbTravelSuppressesGroupMovement(travelTarget->IsTbPinned()))
         return false;
@@ -346,7 +351,6 @@ bool FollowAction::isUseful()
     if (ai->OwnerStepsWalking())
         return true;
     float distance = 0;
-    Unit* followTarget = AI_VALUE(Unit*, "follow target");
     Formation* formation = AI_VALUE(Formation*, "formation");
 
     // The formation station owns a bot that stands off its slot: it walks to
@@ -1014,6 +1018,8 @@ bool FormationStationAction::isUseful()
     if (ai::FollowBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true)))
         return false;
     if (!ai->CanMove())
+        return false;
+    if (ai->PartyHoldFollow(AI_VALUE(Unit*, "follow target")))
         return false;
     TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
     if (travelTarget && ai::TbTravelSuppressesGroupMovement(travelTarget->IsTbPinned()))

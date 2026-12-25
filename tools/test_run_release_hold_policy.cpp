@@ -91,6 +91,151 @@ int main()
     CHECK(PlayerMasterInstanceRelease(true, true) == AutoRelease::Wait);
     CHECK(PlayerMasterInstanceRelease(false, false) == AutoRelease::Release);
 
+    // Player-led five-man party: the total time dead releases the body after 300 s,
+    // whatever fights, unless the raiser is on the way.
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 299999, false) == AutoRelease::Wait);
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 300000, false) == AutoRelease::Release);
+    CHECK(Decide(BotActivity::Dungeon, false, true, true, true, true, 300000, false) == AutoRelease::Release);
+    CHECK(Decide(BotActivity::Dungeon, false, true, true, true, true, 300000, true) == AutoRelease::Wait);
+    // Not a player-led party (bots alone, a raid or a run): unchanged, no bound.
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, false, 300000, false) == AutoRelease::Wait);
+    CHECK(Decide(BotActivity::PlayerMaster, false, true, false, true, true, 300000, false) == AutoRelease::Release);
+    // R2: with nobody able to raise and no fight, a dead player's body holds the crew 60 s
+    // so everyone releases together; at 60 s, or as soon as he releases or is alive, they release.
+    CHECK(PlayerMasterInstanceRelease(false, false, true, 0) == AutoRelease::Wait);
+    CHECK(PlayerMasterInstanceRelease(false, false, true, 59000) == AutoRelease::Wait);
+    CHECK(PlayerMasterInstanceRelease(false, false, true, 60000) == AutoRelease::Release);
+    CHECK(PlayerMasterInstanceRelease(false, false, false, 0) == AutoRelease::Release);
+    // A living member who knows the raise spell still counts as a raiser when the player is the
+    // body and the 60 s wipe clock ends (the healer had no mana for 60 s and did not get any).
+    CHECK(PlayerMasterInstanceRelease(true, false, true, 60000) == AutoRelease::Release);
+    CHECK(PlayerMasterInstanceRelease(true, false, true, 59000) == AutoRelease::Wait);
+    CHECK(PlayerMasterInstanceRelease(true, false, true, 60000, true) == AutoRelease::Wait); // the player said wait/stay
+    // The same wipe wait reaches a Dungeon-lease crew through Decide; releasing together at 60 s.
+    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, true, 59000, false, false, false) == AutoRelease::Wait);
+    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, true, 60000, false, false, false) == AutoRelease::Release);
+    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, false, 0, false, false, false) == AutoRelease::Release);
+
+    // HIGH 1: a living raiser is a living member who KNOWS the spell (mana is asked only by the
+    // wipe clock). Player alive, fight over, healer alive out of mana: each dead bot waits at its
+    // body, one body or two in a row, and stays waiting after the drink until raised.
+    for (int body = 0; body < 2; ++body)
+    {
+        WipeClock alive;
+        for (std::uint32_t t : { 1000u, 61000u, 299000u })
+        {
+            // The bot passes crewCanCastNow false with the player alive, and the clock stays off.
+            std::uint32_t const wipeMs = alive.Tick(t, false, false, false, false);
+            CHECK(wipeMs == 0);
+            CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, t - 1000, false,
+                false, wipeMs, alive.Complete(), false, false) == AutoRelease::Wait);
+            CHECK(PlayerMasterInstanceRelease(true, false, false, wipeMs) == AutoRelease::Wait);
+        }
+        // The healer drank and can cast now: still no release while the raise runs.
+        CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false,
+            false, 0, false, false, false) == AutoRelease::Wait);
+    }
+    // Player dead as the body, nobody fights, the only healer knows the spell but has no mana
+    // (cannot cast now): the wipe clock runs and the dead release at 60 s.
+    {
+        WipeClock clock;
+        std::uint32_t const startMs = 1000;
+        CHECK(clock.Tick(startMs, false, true, false, false) == 0);
+        CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, true, 0,
+            clock.Complete(), false, false) == AutoRelease::Wait);
+        CHECK(PlayerMasterInstanceRelease(true, false, true, 0) == AutoRelease::Wait);
+        std::uint32_t const wipeMs = clock.Tick(startMs + 60000, false, true, false, false);
+        CHECK(wipeMs == 60000);
+        CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 61000, false, true, wipeMs,
+            clock.Complete(), false, false) == AutoRelease::Release);
+        CHECK(PlayerMasterInstanceRelease(true, false, true, wipeMs) == AutoRelease::Release);
+        // The same healer with the mana keeps the player's body waiting past 60 s.
+        WipeClock full;
+        for (std::uint32_t t : { 1000u, 61000u, 299000u })
+        {
+            CHECK(full.Tick(t, false, true, true, false) == 0);
+            CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, t - 1000, false, true, 0,
+                full.Complete(), false, false) == AutoRelease::Wait);
+        }
+        // A fight during those 60 s keeps the clock at 0.
+        WipeClock fight;
+        CHECK(fight.Tick(1000, false, true, false, true) == 0);
+        CHECK(fight.Tick(61000, false, true, false, true) == 0);
+    }
+    // The only healer is dead: the player's body also ends at 60 s.
+    {
+        WipeClock clock;
+        CHECK(clock.Tick(1000, false, true, false, false) == 0);
+        CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, true, 0,
+            clock.Complete(), false, false) == AutoRelease::Wait);
+        std::uint32_t const wipeMs = clock.Tick(61000, false, true, false, false);
+        CHECK(wipeMs == 60000);
+        CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 61000, false, true, wipeMs,
+            clock.Complete(), false, false) == AutoRelease::Release);
+        CHECK(PlayerMasterInstanceRelease(false, false, true, wipeMs) == AutoRelease::Release);
+    }
+
+    // MEDIUM A: the player lies dead as the body and one living bot cannot raise (no complete wipe).
+    // The clock runs, so the dead release at 60 s, not the 300 s bound.
+    {
+        WipeClock clock;
+        std::uint32_t const startMs = 1000;
+        std::uint32_t wipeMs = clock.Tick(startMs, false, true, false, false);
+        CHECK(wipeMs == 0);
+        CHECK(!clock.Complete());
+        CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 60000, false, true, wipeMs,
+            clock.Complete(), false, false) == AutoRelease::Wait);
+        wipeMs = clock.Tick(startMs + 60000, false, true, false, false);
+        CHECK(wipeMs == 60000);
+        CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 60000, false, true, wipeMs,
+            clock.Complete(), false, false) == AutoRelease::Release);
+        CHECK(PlayerMasterInstanceRelease(false, false, true, wipeMs) == AutoRelease::Release);
+        // A living raiser or a fight clears the partial clock; only a complete wipe latches past them.
+        CHECK(clock.Tick(startMs + 61000, false, true, false, false) == 61000);
+        CHECK(clock.Tick(startMs + 62000, false, true, true, false) == 0);
+        CHECK(clock.Tick(startMs + 63000, false, true, false, true) == 0);
+    }
+    {
+        WipeClock wipe;
+        CHECK(wipe.Tick(1000, true, false, false, false) == 0);
+        CHECK(wipe.Complete());
+        CHECK(wipe.Tick(61000, true, false, false, false) == 60000);
+        CHECK(wipe.Tick(62000, false, false, true, false) == 61000); // a released raiser stands alive
+        CHECK(wipe.Complete());
+        wipe.Reset();
+        CHECK(!wipe.Complete());
+    }
+
+    // Complete wipe: nobody waits for a raiser any more. A priest player who released first
+    // stands alive at the entrance (livingRezzer true), but the wiped crew releases at once.
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, false, 1000,
+        true, true, false) == AutoRelease::Release);
+    // A priest bot who released first is the living raiser too: the rest wait for the player
+    // or the 60 s after the wipe, never for the released bot.
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, true, 59000,
+        true, false, false) == AutoRelease::Wait);
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, true, 60000,
+        true, false, false) == AutoRelease::Release);
+    // Druid, shaman and paladin players/bots are the same: a released raiser never holds a wiped crew.
+    for (char const* raiser : { "druid", "shaman", "paladin" })
+    {
+        (void)raiser;
+        CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, false, 1000,
+            true, true, false) == AutoRelease::Release);
+        CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, true, 60000,
+            true, false, false) == AutoRelease::Release);
+    }
+    // The player stays dead: the crew waits 60 s after the complete wipe, then releases.
+    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, true, 59999,
+        true, false, false) == AutoRelease::Wait);
+    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, true, 60000,
+        true, false, false) == AutoRelease::Release);
+    // Only a player who types that he is coming to raise them keeps the wait.
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, 1000, false, false, 1000,
+        true, true, true) == AutoRelease::Wait);
+    CHECK(Decide(BotActivity::Dungeon, false, false, false, true, true, 1000, false, true, 60000,
+        true, false, true) == AutoRelease::Wait);
+
     Register(nullptr);
     std::cout << "run release hold policy: ok\n";
     return 0;

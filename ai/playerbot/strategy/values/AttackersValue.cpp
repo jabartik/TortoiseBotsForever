@@ -6,6 +6,7 @@
 #include "WorldPvpSeekChecks.h"
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
 #include "playerbot/policy/combat/LeaderFightJoinPolicy.h"
+#include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "MoveSpline.h"
 #include "playerbot/policy/combat/RunnerFinishPolicy.h"
 #include "playerbot/policy/combat/TrainingDummyPolicy.h"
@@ -226,7 +227,8 @@ void AttackersValue::AddTargetsOf(Group* group, std::set<Unit*>& targets, std::s
     Player* const master = GetMaster();
     ObjectGuid const leaderGuid = group->GetLeaderGUID();
     bool const joinAllowed = ai::LeaderFightJoinAllowed(
-        ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState()));
+        ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState())) &&
+        TortoiseBots::partyreturn::JoinAllowed(ai->PartyReturnMarkActive());
     Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
     for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
     {
@@ -268,7 +270,8 @@ bool AttackersValue::IsValidForGroup(Unit* target)
         Player* const master = GetMaster();
         ObjectGuid const leaderGuid = group->GetLeaderGUID();
         bool const joinAllowed = ai::LeaderFightJoinAllowed(
-            ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState()));
+            ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState())) &&
+            TortoiseBots::partyreturn::JoinAllowed(ai->PartyReturnMarkActive());
         Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
         for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
         {

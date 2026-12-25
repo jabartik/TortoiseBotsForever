@@ -1,0 +1,267 @@
+#pragma once
+
+// A dead party member in a party led by a real player (design 24 Dec, R1).
+// Inside a five-man dungeon a healer goes to a body farther than SightDistance
+// when nobody on the map is fighting; outdoors the same rule stops at
+// ReactDistance. The player is raised before a nearer bot, a body whose way
+// wakes an idle pack is passed over for 10 s, and a raiser below the spell's
+// mana does not walk (its follow stands down for at most 60 s per body so
+// drinking can happen).
+//
+// Pure and core-free: forever/tools/test_party_res_policy.cpp includes it.
+// The glue owns the world reads (master, group, map, spells, packs).
+
+#include <algorithm>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace TortoiseBots
+{
+namespace partyraise
+{
+    enum class RaiseScope : std::uint8_t
+    {
+        None,
+        Dungeon,
+        Outdoors,
+    };
+
+    inline constexpr std::uint32_t kBlockedMs = 10000;
+    inline constexpr std::uint32_t kManaHoldMs = 60000;
+    // How long a reach action's "unreachable body" note is trusted by the follow hold.
+    inline constexpr std::uint32_t kUnreachableNoteMs = 5000;
+    inline constexpr std::uint32_t kDeadBoundMs = 300000;
+    // An unreachable body holds the healer's follow for at most this much in all,
+    // and after a hold ends (or a player says follow/summon) not again for this long.
+    inline constexpr std::uint32_t kFollowHoldMs = 30000;
+    inline constexpr std::uint32_t kFollowAgainMs = 60000;
+    // A creature wakes on a member from up to ~45-50 yd (attack distance cap plus both bodies' reaches).
+    inline constexpr float kMaxWakeYd = 52.0f;
+    inline constexpr float kMinLegYd = 5.0f;
+
+    inline RaiseScope RaiseScopeFor(bool realPlayerMaster, bool masterInGroup, bool inFiveManDungeon,
+        bool inRaid, bool inBattleground, bool inLiveRun)
+    {
+        if (!realPlayerMaster || !masterInGroup || inRaid || inBattleground || inLiveRun)
+            return RaiseScope::None;
+        return inFiveManDungeon ? RaiseScope::Dungeon : RaiseScope::Outdoors;
+    }
+
+    struct RaiseCandidate
+    {
+        std::uint64_t bodyKey = 0;
+        bool isPlayer = false;
+        float distanceYd = 0.0f;
+        bool deadUnreleased = false;
+        bool skipped = false;
+        bool sameInstanceCopy = false;
+    };
+
+    struct RaiseFacts
+    {
+        RaiseScope scope = RaiseScope::None;
+        bool botInCombat = false;
+        bool livingMemberFighting = false;
+        float sightYd = 60.0f;
+        float outdoorYd = 150.0f;
+    };
+
+    inline bool RaiseRuleActive(RaiseScope scope, bool botInCombat)
+    {
+        return scope != RaiseScope::None && !botInCombat;
+    }
+
+    inline float RaiseLimitYd(RaiseFacts const& f)
+    {
+        if (f.scope == RaiseScope::None || f.botInCombat || f.livingMemberFighting)
+            return f.sightYd;
+        if (f.scope == RaiseScope::Outdoors)
+            return f.outdoorYd;
+        return std::numeric_limits<float>::infinity();
+    }
+
+    // The player master first, then the nearest; 0 when no candidate is left.
+    inline std::uint64_t PickRaiseTarget(RaiseFacts const& f, std::vector<RaiseCandidate> const& candidates)
+    {
+        if (!RaiseRuleActive(f.scope, f.botInCombat))
+            return 0;
+        float const limit = RaiseLimitYd(f);
+        std::uint64_t player = 0, nearest = 0;
+        float playerDist = 0.0f, nearestDist = 0.0f;
+        for (RaiseCandidate const& c : candidates)
+        {
+            if (!c.bodyKey || !c.deadUnreleased || !c.sameInstanceCopy || c.skipped || c.distanceYd > limit)
+                continue;
+            if (c.isPlayer)
+            {
+                if (!player || c.distanceYd < playerDist)
+                {
+                    player = c.bodyKey;
+                    playerDist = c.distanceYd;
+                }
+            }
+            else if (!nearest || c.distanceYd < nearestDist)
+            {
+                nearest = c.bodyKey;
+                nearestDist = c.distanceYd;
+            }
+        }
+        return player ? player : nearest;
+    }
+
+    inline bool RaiseSkipActive(std::uint32_t nowMs, std::uint32_t untilMs)
+    {
+        return untilMs != 0 && static_cast<std::int32_t>(untilMs - nowMs) > 0;
+    }
+
+    inline bool RaiseManaShort(int mana, int cost)
+    {
+        return cost > 0 && mana < cost;
+    }
+
+    inline bool RaiseManaHoldActive(bool belowCost, std::uint32_t nowMs, bool latched, std::uint32_t sinceMs)
+    {
+        return belowCost && latched && static_cast<std::uint32_t>(nowMs - sinceMs) < kManaHoldMs;
+    }
+
+    // The healer's own mana hold: one start time while bodies wait, so a second body does
+    // not restart the 60 s; belowCost false (mana back, or no body waiting) resets it.
+    struct RaiseManaHold
+    {
+        std::uint32_t sinceMs = 0;
+
+        bool Active(bool belowCost, std::uint32_t nowMs)
+        {
+            if (!belowCost)
+            {
+                sinceMs = 0;
+                return false;
+            }
+            if (!sinceMs)
+                sinceMs = nowMs ? nowMs : 1;
+            return RaiseManaHoldActive(true, nowMs, true, sinceMs);
+        }
+
+        void Reset()
+        {
+            sinceMs = 0;
+        }
+    };
+
+    // A walk leg stays short enough that every pack the leg could wake is
+    // already inside the idle-pack scan's read (the scan radius is SightDistance).
+    inline float RaiseWalkLegYd(float scanRadiusYd)
+    {
+        float const leg = scanRadiusYd - kMaxWakeYd;
+        return leg < kMinLegYd ? kMinLegYd : leg;
+    }
+
+    inline std::string RaiseManaLine(std::string const& bodyName)
+    {
+        return "I need mana first, then I raise " + bodyName + ".";
+    }
+
+    // A party line is said once per death: the body and when it died make the key.
+    using RaiseTargetKey = std::pair<std::uint64_t, std::uint64_t>;
+
+    inline RaiseTargetKey RaiseKeyFor(std::uint64_t bodyGuid, std::uint64_t deathTime)
+    {
+        return { bodyGuid, deathTime };
+    }
+
+    inline bool RaiseLineFresh(std::map<RaiseTargetKey, std::uint8_t>& said, RaiseTargetKey const& key, std::uint8_t bit)
+    {
+        std::uint8_t& bits = said[key];
+        if (bits & bit)
+            return false;
+        bits |= bit;
+        return true;
+    }
+
+    // Per-body follow hold while a raise is wanted: at most kFollowHoldMs in
+    // all, and after it ends (a cap or a player order) not again for kFollowAgainMs.
+    struct RaiseFollowClock
+    {
+        RaiseTargetKey key{ 0, 0 };
+        std::uint32_t heldMs = 0;
+        std::uint32_t lastMs = 0;
+        std::uint32_t endedMs = 0;
+        bool active = false;
+    };
+
+    // The 30 s follow-hold cap is only for a walk to an unreachable body; a reachable
+    // walk and the 60 s mana wait keep the hold.
+    inline bool RaiseFollowCapped(bool manaShort, bool unreachable)
+    {
+        return !manaShort && unreachable;
+    }
+
+    inline bool RaiseFollowHold(RaiseFollowClock& clock, RaiseTargetKey const& key, std::uint32_t nowMs, bool want,
+        bool capped = true)
+    {
+        if (clock.key != key)
+        {
+            clock = RaiseFollowClock();
+            clock.key = key;
+        }
+        if (!want)
+        {
+            clock.active = false;
+            return false;
+        }
+        if (clock.endedMs && static_cast<std::uint32_t>(nowMs - clock.endedMs) < kFollowAgainMs)
+            return false;
+        if (!capped)
+        {
+            // A reachable walk or the mana wait does not spend the unreachable body's 30 s budget.
+            clock.active = false;
+            return true;
+        }
+        if (clock.heldMs >= kFollowHoldMs)
+            return false;
+        if (!clock.active)
+        {
+            clock.active = true;
+            clock.lastMs = nowMs;
+        }
+        else
+        {
+            std::uint32_t const dt = nowMs - clock.lastMs;
+            clock.lastMs = nowMs;
+            clock.heldMs = clock.heldMs + dt >= kFollowHoldMs ? kFollowHoldMs : clock.heldMs + dt;
+        }
+        if (clock.heldMs >= kFollowHoldMs)
+        {
+            clock.active = false;
+            clock.endedMs = nowMs ? nowMs : 1;
+            return false;
+        }
+        return true;
+    }
+
+    inline void RaiseFollowEnd(RaiseFollowClock& clock, std::uint32_t nowMs)
+    {
+        if (clock.key.first || clock.key.second)
+        {
+            clock.active = false;
+            clock.endedMs = nowMs ? nowMs : 1;
+        }
+    }
+
+    // A departing raiser cancels the dead body's 300 s bound only while it
+    // keeps coming nearer or is casting its raise.
+    inline bool RaiserApproaching(bool havePrevious, float previousYd, float nowYd, bool casting)
+    {
+        return casting || (havePrevious && nowYd + 0.25f < previousYd);
+    }
+
+    inline std::string RaiseEnemiesLine(std::string const& bodyName)
+    {
+        return "I cannot reach " + bodyName + ", there are enemies in between.";
+    }
+}
+}

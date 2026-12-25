@@ -455,7 +455,7 @@ namespace ai
         // target. Paced per action (LedgeStepDownClock); true only when that
         // move was launched. See LedgeStepDownPolicy.h.
         // clearOfSleepers: no step whose legs or landing pass an idle pack, with or without a stand leash.
-        bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false);
+        virtual bool StepDownOffLedge(Unit* target, bool clearOfSleepers = false);
         void ClearIdleState();
         void UpdateMovementState();
 
