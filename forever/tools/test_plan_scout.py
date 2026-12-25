@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Tests for plan_scout.py (checks C1..C7, fixtures and a stub console)."""
+"""Tests for plan_scout.py (checks C1..C10, fixtures and a stub console)."""
+import contextlib
+import io
 import json
 import os
 import stat
@@ -656,6 +658,244 @@ class RangeAndWalkTests(unittest.TestCase):
         t['c4'] = True
         findings, _ = S.scout('fixture', 1, steps, [], spawns, paths, [], t)
         self.assertGreaterEqual(len(by_check(findings, 'C4')), 1)
+
+class WanderTests(unittest.TestCase):
+    """C10: a pull row names a standing pack and also a creature that walks far (Dire Maul West, row 0/77)."""
+
+    SPEEDS = {'formations': [], 'wander': {}, 'speeds': {102: (1.0, 1.14286)}, 'paths': {}, 'delays': {}}
+
+    # a walk round the pack, 5-57 yd out: almost all of it outside the 10 yd radius, all inside the 70 yd the run reads
+    LAP = [(0.0, 5.0), (40.0, 5.0), (40.0, 40.0), (-40.0, 40.0), (-40.0, -40.0), (40.0, -40.0), (40.0, 5.0)]
+
+    def lap(self, **row):
+        steps, units, spawns, _ = self.plan(**row)
+        return steps, units, spawns, {900: [(i + 1, x, y, 0.0) for i, (x, y) in enumerate(self.LAP)]}
+
+    def plan(self, far=130.0, radius=10.0, home=(0.0, 5.0), **row):
+        steps = {(0, 0): dict(step('pull', 0, 0, entry=101, radius=radius), entries='101,102', **row)}
+        units = [unit(0, 0, 0, 101, 0, 0), unit(0, 0, 1, 101, 3, 0)]
+        spawns = [spawn(1, 101, 0, 0, 0), spawn(2, 101, 3, 0, 0),
+                  spawn(9, 102, home[0], home[1], 0, move=2, path=900)]
+        paths = {900: [(1, home[0], home[1], 0.0), (2, 0.0, far, 0.0)]}
+        return steps, units, spawns, paths
+
+    def c10(self, steps, units, spawns, paths, formations=None, movement=None, **kw):
+        findings, _ = run_scout(steps, units, spawns, paths, formations, c4=False,
+                                movement=movement or self.SPEEDS, **kw)
+        return by_check(findings, 'C10')
+
+    def test_standing_pack_and_far_wanderer_is_a_hit(self):
+        f = self.c10(*self.lap())
+        self.assertEqual([(x.severity, x.leg, x.seq) for x in f], [('hit', 0, 0)])
+        self.assertAlmostEqual(f[0].value_yd, 56.6, delta=0.2)      # farthest from the row point
+        self.assertIn('round=160s', f[0].detail)                     # 400 yd at 2.5 yd/s
+        self.assertIn('patrol_wait=none', f[0].detail)
+        self.assertIn('9:102', f[0].spawns)
+
+    def test_walker_who_leaves_the_read_band_at_once_cannot_pause_the_run(self):
+        # straight out to 130 yd and back: away 96 s, but only 24 s of it inside radius + 60, where the run still reads him
+        f = self.c10(*self.plan())
+        self.assertEqual([x.severity for x in f], ['warn'])
+        self.assertIn('away=96s', f[0].detail)
+        self.assertIn('read=24s', f[0].detail)
+
+    def test_one_wait_clock_for_all_walkers_of_the_row(self):
+        # each is read for 24 s only, but the step's wait adds up over all of them: three reach 72 s of the 60
+        steps, units, spawns, paths = self.plan()
+        spawns += [spawn(10, 102, 0, 5, 0, move=2, path=900), spawn(11, 102, 0, 5, 0, move=2, path=900)]
+        f = self.c10(steps, units, spawns, paths)
+        self.assertEqual([x.severity for x in f], ['hit', 'hit', 'hit'])
+        self.assertIn('row_read=72s', f[0].detail)
+
+    def test_wanderer_in_the_packs_formation_is_fine(self):
+        f = self.c10(*self.lap(), formations=[(1, 1, 3), (1, 9, 3)])
+        self.assertEqual([x.severity for x in f], ['info'])
+        self.assertIn('formation=yes', f[0].detail)
+
+    def test_row_with_patrol_wait_longer_than_the_absence_is_only_a_warn(self):
+        f = self.c10(*self.lap(patrol_wait_s=180))
+        self.assertEqual([x.severity for x in f], ['warn'])
+        self.assertIn('patrol_wait=180', f[0].detail)
+        f = self.c10(*self.lap(patrol_wait_s=30))
+        self.assertEqual([x.severity for x in f], ['hit'])
+
+    def test_wanderer_inside_the_radius_is_quiet(self):
+        # 30 yd from the pack's middle, but the row's 40 yd radius holds the whole walk
+        self.assertEqual(self.c10(*self.plan(far=30.0, radius=40.0)), [])
+
+    def test_short_walk_is_quiet(self):
+        self.assertEqual(self.c10(*self.plan(far=20.0)), [])
+
+    def test_wanderer_alone_has_no_standing_pack(self):
+        steps, _units, spawns, paths = self.plan()
+        steps[(0, 0)]['entries'] = '102'
+        steps[(0, 0)]['entry'] = 102
+        self.assertEqual(self.c10(steps, [], spawns[2:], paths), [])
+
+    def test_entry_only_walker_spawned_far_whose_loop_passes_by_is_a_warn(self):
+        steps, units, spawns, paths = self.plan(home=(0.0, 100.0))
+        paths = {900: [(1, 0.0, 100.0, 0.0), (2, 0.0, 30.0, 0.0)]}
+        f = self.c10(steps, units, spawns, paths)
+        self.assertEqual([x.severity for x in f], ['warn'])      # the run waits, then goes on without him
+        self.assertIn('named=entry', f[0].detail)
+        # a loop that never comes within radius + 30 is not read at all
+        paths = {900: [(1, 0.0, 100.0, 0.0), (2, 0.0, 60.0, 0.0)]}
+        self.assertEqual(self.c10(steps, units, spawns, paths), [])
+
+    def test_walker_from_elsewhere_is_read_only_30_yd_outside_the_radius(self):
+        # not spawned in the radius: a plain row reads him to radius + 30 = 40 yd (56 yd of walk), not radius + 60
+        steps, units, spawns, _ = self.plan(home=(0.0, 100.0))
+        paths = {900: [(1, 0.0, 100.0, 0.0), (2, 0.0, 12.0, 0.0)]}
+        f = self.c10(steps, units, spawns, paths)
+        self.assertIn('read=22s', f[0].detail)
+        steps[(0, 0)]['flags'] = STAND                           # a stand-pull row reads him to radius + 60
+        f = self.c10(steps, units, spawns, paths)
+        self.assertIn('read=46s', f[0].detail)
+
+    def test_unit_rows_bind_their_entry_to_their_spawns(self):
+        steps, units, spawns, paths = self.plan()
+        units.append(unit(0, 0, 2, 102, 6, 0))
+        spawns.append(spawn(8, 102, 6, 0, 0))      # the standing 102 the unit row names; the walker 9 is not the row's
+        self.assertEqual(self.c10(steps, units, spawns, paths), [])
+
+    def test_walker_killed_by_an_earlier_row_is_quiet(self):
+        steps, units, spawns, paths = self.plan()
+        steps[(0, 1)] = steps.pop((0, 0))
+        for u in units:
+            u['seq'] = 1
+        steps[(0, 0)] = step('pull', 0, 130, entry=102, radius=5)
+        units.append(unit(0, 0, 0, 102, 0, 5))     # an earlier row's own unit is the walker
+        self.assertEqual(self.c10(steps, units, spawns, paths), [])
+
+    def test_random_mover_needs_its_wander_distance(self):
+        steps, units, spawns, _ = self.plan()
+        spawns[2] = spawn(9, 102, 0, 5, 0, move=1)
+        self.assertEqual(self.c10(steps, units, spawns, {}), [])
+        movement = dict(self.SPEEDS, wander={9: 40.0})
+        f = self.c10(steps, units, spawns, {}, movement=movement)
+        self.assertEqual([x.severity for x in f], ['hit'])
+        self.assertAlmostEqual(f[0].value_yd, 45.0)
+
+    def test_follower_of_a_walking_leader_walks(self):
+        steps, units, spawns, paths = self.lap()
+        spawns[2] = spawn(9, 102, 0, 5, 0)                       # stands in the spawn list ...
+        spawns.append(spawn(30, 103, 0, 8, 0, move=2, path=900))  # ... but follows this leader (groupAI 515)
+        movement = dict(self.SPEEDS, formations=[(30, 30, 515), (30, 9, 515)])
+        f = self.c10(steps, units, spawns, paths, movement=movement)
+        self.assertEqual([x.severity for x in f], ['hit'])
+
+    def test_follower_of_a_standing_leader_keeps_its_own_path(self):
+        steps, units, spawns, paths = self.lap()
+        spawns.append(spawn(30, 103, 0, 8, 0))                   # its formation leader stands
+        movement = dict(self.SPEEDS, formations=[(30, 30, 515), (30, 9, 515)])
+        f = self.c10(steps, units, spawns, paths, movement=movement)
+        self.assertEqual([x.severity for x in f], ['hit'])
+
+    def test_cli_wanderers_refuses_mysql_it_would_not_read(self):
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(SystemExit):
+            S.main(['--wanderers', '--mysql', 'false', '--out', d])
+
+    def test_no_speeds_means_no_round_time(self):
+        movement = dict(self.SPEEDS, speeds={})
+        f = self.c10(*self.lap(), movement=movement)
+        self.assertEqual([x.severity for x in f], ['hit'])
+        self.assertIn('round=unknown', f[0].detail)
+
+    def test_movement_export_and_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            fake = os.path.join(d, 'fake_mysql')
+            with open(fake, 'w', encoding='utf-8') as f:
+                f.write('#!/usr/bin/env python3\nimport sys\nq = sys.argv[-1]\n'
+                        "rows = {'/*F*/': ['30\\t9\\t515'], '/*W*/': ['9\\t40'], '/*S*/': ['102\\t1\\t1.14286'],\n"
+                        "        '/*P*/': ['900\\t0\\t1\\t0'], '/*D*/': ['900\\t2\\t5000']}\n"
+                        'for tag, out in rows.items():\n'
+                        '    if tag in q:\n'
+                        "        print('\\n'.join(out))\n")
+            os.chmod(fake, os.stat(fake).st_mode | stat.S_IXUSR)
+            out = os.path.join(d, 'movement.tsv')
+            S.export_movement(fake, [1], [900], out)
+            m = S.read_movement_tsv(out)
+        self.assertEqual(m['formations'], [(30, 9, 515)])
+        self.assertEqual(m['wander'], {9: 40.0})
+        self.assertEqual(m['speeds'], {102: (1.0, 1.14286)})
+        self.assertEqual(m['paths'], {900: (0, 1, 0.0)})
+        self.assertEqual(m['delays'], {900: {2: 5000}})
+
+    WARNING = 'no movement data: C10 is not reliable, see --movement'
+
+    def cli(self, d, out, *extra):
+        dump = os.path.join(d, 'plan.sql')
+        with open(dump, 'w', encoding='utf-8') as f:
+            f.write("INSERT INTO `ai_dungeon_plan` (`plan`,`map`) VALUES\n('fx',1);\n"
+                    "INSERT INTO `ai_dungeon_step` (`plan`,`leg`,`seq`,`kind`,`entry`,`x`,`y`,`z`,`radius`,`flags`,"
+                    "`entries`,`patrol_wait_s`) VALUES\n('fx',0,0,'pull',101,0,0,0,10,0,'101,102',NULL);\n"
+                    "INSERT INTO `ai_dungeon_step_unit` (`plan`,`leg`,`seq`,`idx`,`entry`,`x`,`y`,`z`,`role`) VALUES\n"
+                    "('fx',0,0,0,101,0,0,0,'pack');\n")
+        with open(os.path.join(d, 'spawns-map1.tsv'), 'w', encoding='utf-8') as f:
+            f.write('1\t101\t0\t0\t0\t0\tcreature\t0\n9\t102\t0\t5\t0\t2\tcreature\t900\n')
+        with open(os.path.join(d, 'paths-map1.tsv'), 'w', encoding='utf-8') as f:
+            f.write(''.join(f'900\t{i + 1}\t{x}\t{y}\t0\n' for i, (x, y) in enumerate(self.LAP)))
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            self.assertEqual(S.main(['--plan', 'fx', '--dump-plan', dump, '--tsv', d, '--out', out, *extra]), 0)
+        return printed.getvalue().splitlines()
+
+    @staticmethod
+    def read(*parts):
+        with open(os.path.join(*parts), encoding='utf-8') as f:
+            return f.read().splitlines()
+
+    def test_scout_without_movement_says_c10_is_not_reliable(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, 'out')
+            self.assertEqual(self.cli(d, out)[0], self.WARNING)
+            self.assertEqual(self.read(out, 'fx-scout.txt')[0], self.WARNING)
+            c10 = [line for line in self.read(out, 'fx-scout.tsv') if '\tC10\t' in line]
+            self.assertEqual(len(c10), 1)
+            self.assertIn('[no movement data]', c10[0])
+            self.assertEqual(self.cli(d, out, '--wanderers')[0], self.WARNING)
+            self.assertEqual(self.read(out, 'wanderers.md')[0], self.WARNING)
+            head, row = self.read(out, 'wanderers.tsv')
+            self.assertEqual(dict(zip(head.split('\t'), row.split('\t')))['movement'], 'none')
+
+    def test_scout_with_movement_has_no_warning(self):
+        with tempfile.TemporaryDirectory() as d:
+            out, movement = os.path.join(d, 'out'), os.path.join(d, 'movement.tsv')
+            with open(movement, 'w', encoding='utf-8') as f:
+                f.write('S\t102\t1\t1.14286\n')
+            printed = self.cli(d, out, '--movement', movement)
+            self.assertNotIn(self.WARNING, printed)
+            self.assertNotIn('[no movement data]', '\n'.join(self.read(out, 'fx-scout.tsv')))
+            self.assertNotIn(self.WARNING, self.cli(d, out, '--movement', movement, '--wanderers'))
+            head, row = self.read(out, 'wanderers.tsv')
+            self.assertEqual(dict(zip(head.split('\t'), row.split('\t')))['movement'], 'yes')
+
+    def test_cli_wanderers_writes_one_line_per_row_and_entry(self):
+        with tempfile.TemporaryDirectory() as d:
+            dump = os.path.join(d, 'plan.sql')
+            with open(dump, 'w', encoding='utf-8') as f:
+                f.write("INSERT INTO `ai_dungeon_plan` (`plan`,`map`) VALUES\n('fx',1);\n"
+                        "INSERT INTO `ai_dungeon_step` (`plan`,`leg`,`seq`,`kind`,`entry`,`x`,`y`,`z`,`radius`,`flags`,"
+                        "`entries`,`patrol_wait_s`) VALUES\n('fx',0,0,'pull',101,0,0,0,10,0,'101,102',NULL);\n"
+                        "INSERT INTO `ai_dungeon_step_unit` (`plan`,`leg`,`seq`,`idx`,`entry`,`x`,`y`,`z`,`role`) VALUES\n"
+                        "('fx',0,0,0,101,0,0,0,'pack');\n")
+            with open(os.path.join(d, 'spawns-map1.tsv'), 'w', encoding='utf-8') as f:
+                f.write('1\t101\t0\t0\t0\t0\tcreature\t0\n'
+                        '9\t102\t0\t5\t0\t2\tcreature\t900\n'
+                        '10\t102\t0\t6\t0\t2\tcreature\t900\n')
+            with open(os.path.join(d, 'paths-map1.tsv'), 'w', encoding='utf-8') as f:
+                f.write(''.join(f'900\t{i + 1}\t{x}\t{y}\t0\n' for i, (x, y) in enumerate(self.LAP)))
+            out = os.path.join(d, 'out')
+            self.assertEqual(S.main(['--wanderers', '--plan', 'fx', '--dump-plan', dump, '--tsv', d, '--out', out]), 0)
+            with open(os.path.join(out, 'wanderers.tsv'), encoding='utf-8') as f:
+                lines = f.read().splitlines()
+            with open(os.path.join(out, 'wanderers.md'), encoding='utf-8') as f:
+                md = f.read()
+        self.assertEqual(len(lines), 2, lines)
+        row = dict(zip(lines[0].split('\t'), lines[1].split('\t')))
+        self.assertEqual((row['plan'], row['leg'], row['seq'], row['entry'], row['spawns'], row['severity']),
+                         ('fx', '0', '0', '102', '2', 'hit'))
+        self.assertIn('| fx | 0/0 |', md)
 
 
 if __name__ == '__main__':
