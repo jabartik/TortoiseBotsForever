@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace TortoiseBots
 {
@@ -62,28 +63,17 @@ bool HasAutoShotWeapon(Player* bot)
 
 // Puts a guarded thrown stack on and keeps its guard: the core refuses to equip a loot-marked item, so the mark is
 // cleared for the swap and restored at once. A stack that stays in the bags keeps (or gets back) its mark.
-void EquipGuardedThrown(Player* bot, std::uint64_t itemGuid)
+bool EquipGuardedThrown(Player* bot, std::uint64_t itemGuid)
 {
     if (!bot || !itemGuid)
-        return;
+        return false;
     ObjectGuid const guid = ObjectGuid::Create<HighGuid::Item>(itemGuid);
     Item* item = bot->GetItemByGuid(guid);
     if (!item)
-        return;
-    bool const guarded = RunGivenItems::Has(item->GetGUID().GetCounter());
-    if (!guarded)
-    {
-        if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
-        {
-            std::uint16_t dest = 0;
-            if (bot->CanEquipItem(NULL_SLOT, dest, item, true) == EQUIP_ERR_OK &&
-                (dest & 0xFF) == EQUIPMENT_SLOT_RANGED)
-                bot->SwapItem(item->GetPos(), dest);
-        }
-        return;
-    }
-    bool const targetMark = true;
-    item->m_lootGenerated = false;
+        return false;
+    bool const guarded = RunGivenItems::Has(itemGuid);
+    if (guarded)
+        item->m_lootGenerated = false;
     if (!bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
     {
         std::uint16_t dest = 0;
@@ -91,13 +81,33 @@ void EquipGuardedThrown(Player* bot, std::uint64_t itemGuid)
             (dest & 0xFF) == EQUIPMENT_SLOT_RANGED)
             bot->SwapItem(item->GetPos(), dest);
     }
-    if (Item* after = bot->GetItemByGuid(guid))
+    Item* after = bot->GetItemByGuid(guid);
+    if (guarded && after)
     {
-        if (targetMark)
-            after->m_lootGenerated = true;
-        if (guarded)
-            after->SetState(ITEM_UNCHANGED, bot);
+        after->m_lootGenerated = true;
+        after->SetState(ITEM_UNCHANGED, bot);
     }
+    return after && bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED) == after;
+}
+
+void NoteThrownEquipRefused(Player* bot)
+{
+    static std::unordered_set<std::uint64_t> logged;
+    std::uint64_t const guid = bot->GetGUID().GetCounter();
+    if (logged.insert(guid).second)
+        sLog.outString("[ammo] hire %llu could not equip a thrown weapon", static_cast<unsigned long long>(guid));
+}
+
+bool GiveBaggedStarterThrown(Player* bot, std::uint32_t itemId, char const* why)
+{
+    std::uint64_t const guid = run::GiveRunItem(bot, itemId, 1, 0, RunGivenItems::Kind::StarterAmmo, 0, false);
+    if (!guid)
+    {
+        NoteNoAmmoRoom(bot, why);
+        return false;
+    }
+    EquipGuardedThrown(bot, guid);
+    return true;
 }
 
 // The starter-rounds rule (login, gearup, hire upkeep, maintenance): a guarded own stack, never an existing stack.
@@ -296,16 +306,24 @@ bool GiveMaintenanceAmmo(Player* bot)
     return EnsureStarterAmmo(bot, true);
 }
 
-bool GiveStarterThrown(Player* bot, std::uint32_t itemId, char const* why)
+void EquipHireThrown(Player* bot, std::uint64_t itemGuid)
 {
-    std::uint64_t const guid = run::GiveRunItem(bot, itemId, 1, 0, RunGivenItems::Kind::StarterAmmo, 0, false);
-    if (!guid)
-    {
-        NoteNoAmmoRoom(bot, why);
+    if (bot && !EquipGuardedThrown(bot, itemGuid))
+        NoteThrownEquipRefused(bot);
+}
+
+bool GiveStarterThrown(Player* bot, std::uint32_t itemId)
+{
+    if (!bot)
         return false;
-    }
-    EquipGuardedThrown(bot, guid);
-    return true;
+    if (bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED))
+        return GiveBaggedStarterThrown(bot, itemId, "hire thrown");
+    std::uint16_t const rangedPos = (INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_RANGED;
+    InventoryResult result = EQUIP_ERR_OK;
+    bool const given = run::GiveRunItem(bot, itemId, 1, 0, RunGivenItems::Kind::StarterAmmo, rangedPos, true, &result) != 0;
+    if (!given && result != EQUIP_ERR_OK)
+        NoteThrownEquipRefused(bot);
+    return given;
 }
 
 bool GiveMaintenanceThrown(Player* bot)
@@ -322,7 +340,7 @@ bool GiveMaintenanceThrown(Player* bot)
         return false;
     if (bot->GetItemCount(entry) >= 1)
         return false;
-    return GiveStarterThrown(bot, entry, "maintenance thrown");
+    return GiveBaggedStarterThrown(bot, entry, "maintenance thrown");
 }
 }
 }
