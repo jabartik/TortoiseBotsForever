@@ -39,6 +39,8 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 
 ## Player commands (`.bot`)
 
+The `potions` behavior switch controls automatic mana potion and Dark Rune use in [combat](../../classes/overview.md#combat-mana-recovery).
+
 | Command | What it does | Documented in |
 | :--- | :--- | :--- |
 | `.bot help` | Prints this command list in chat. | [Bot Panel](bot-panel.md) |

@@ -137,7 +137,9 @@ Mana percentage where bots start pacing their expensive abilities.
 <details>
 <summary>How it works in detail</summary>
 
-Below this line the "medium mana" trigger fires. A mana potion (or a warlock's *Dark Rune*) may be used here rather than at low mana, and a healer whose own mana is under this line stops using its inefficient heals and saves the mana for the ones that matter. A mana-restore trinket arms below this line too. A trinket's on-use effect must be instant to be used automatically; a use effect with a cast time is never fired, since it would block the global cooldown and the cast bar. The spell the bot casts is that checked effect, never another effect of the same trinket.
+The "medium mana" trigger fires below this line. It enables
+[combat mana recovery](../../classes/overview.md#combat-mana-recovery) and mana-restoring trinkets. A healer below this
+line saves mana by using its more efficient heals. The bot only uses instant trinket effects and casts the one it checked.
 
 </details>
 

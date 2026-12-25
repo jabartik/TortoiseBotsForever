@@ -106,6 +106,14 @@ inline constexpr LevelItem kManaPotions[] = {
     { 49, 13444 },  // Major Mana Potion
 };
 
+inline bool IsStockedManaPotion(std::uint32_t itemId)
+{
+    for (LevelItem const& row : kManaPotions)
+        if (row.itemId == itemId)
+            return true;
+    return false;
+}
+
 // TortoiseBots' First Aid ladder (PlayerbotFactory::InitBandages): skill threshold and the vendored cloth bandage.
 struct BandageRow
 {

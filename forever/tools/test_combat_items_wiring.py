@@ -60,8 +60,57 @@ class TestCombatItemsWiring(unittest.TestCase):
         factory = read("forever/src/slice/SliceAiFactory.cpp")
         if MUTATE:
             factory = factory.replace('"potions"', '"no_potions"')
-        self.assertIn('"potions"', factory)
+        combat = factory.split("void AiFactory::AddDefaultCombatStrategies(", 1)[1]
+        self.assertIn('combatEngine->addStrategy("potions");', combat.split("switch (player->GetClass())", 1)[0])
+        self.assertIn('reactionEngine->addStrategies("react", "avoid aoe", "potions", NULL);', factory)
         self.assertIn('"poisons"', factory)
+
+    def test_potion_priorities_keep_emergency_healing_first(self):
+        strategy = read("ai/playerbot/strategy/generic/UsePotionsStrategy.cpp")
+        combat, reaction = strategy.split("void UsePotionsStrategy::InitReactionTriggers(", 1)
+        for trigger in ("critical health", "run tank potion"):
+            self.assertRegex(reaction, rf'"{trigger}",\s*NextAction::array\(0, '
+                                       r'new NextAction\("healing potion", ACTION_CRITICAL_HEAL \+ 0\.5f\)')
+        for action, offset in (("mana potion", r"0\.5f"), ("dark rune", "1")):
+            self.assertRegex(combat, rf'"medium mana",\s*NextAction::array\(0, '
+                                     rf'new NextAction\("{action}", ACTION_CRITICAL_HEAL - {offset}\)')
+        self.assertNotIn('"high mana"', strategy)
+
+    def test_reaction_triggers_do_not_queue_mana_recovery(self):
+        strategy = read("ai/playerbot/strategy/generic/UsePotionsStrategy.cpp")
+        reaction = strategy.split("void UsePotionsStrategy::InitReactionTriggers(", 1)[1].split("\n}", 1)[0]
+        for row in ('InitCombatTriggers(', '"mana potion"', '"dark rune"'):
+            self.assertNotIn(row, reaction)
+
+    def test_mana_recovery_checks_the_fight_even_on_class_fallbacks(self):
+        action = read("ai/playerbot/strategy/actions/UseItemAction.cpp")
+        useful = action.split("bool UseManaPotionAction::isUseful()", 1)[1].split("\n}", 1)[0]
+        self.assertIn("ManaRecoveryUseful(ai)", useful)
+        execute = action.split("bool UseManaPotionAction::Execute(Event& event)", 1)[1].split("\n}", 1)[0]
+        self.assertIn("isUseful() &&", execute)
+        triggers = read("ai/playerbot/strategy/triggers/HealthTriggers.cpp")
+        for gate in ("GetPvECombatRefs()", 'ai->HasStrategy("potions", BotState::BOT_STATE_REACTION)',
+                     "RunTankPotionTrigger(ai).IsActive()", "IsInstanceBoss(enemy->ToCreature())"):
+            self.assertIn(gate, triggers)
+
+    def test_automatic_rune_use_keeps_the_dark_rune_rules(self):
+        action = read("ai/playerbot/strategy/actions/UseItemAction.cpp")
+        useful = action.split("bool UseDarkRuneAction::isUseful()", 1)[1].split("\n}", 1)[0]
+        for gate in ('ai->HasStrategy("potions", BotState::BOT_STATE_REACTION)',
+                     "bot->GetLevel() >= 50 && bot->GetHealth() > 1000", "!HasItemCooldown(gemId)"):
+            self.assertIn(gate, useful)
+        item_id = action.split("uint32 UseDarkRuneAction::GetItemId()", 1)[1].split("\n}", 1)[0]
+        self.assertRegex(item_id, r"^\s*\{\s*return TortoiseBots::fieldkit::kDarkRuneItemId;\s*$")
+        visitor = read("ai/playerbot/strategy/ItemVisitors.h").split("class FindPotionVisitor", 1)[1]
+        self.assertIn("demonicRuneItemId = 12662;", visitor)
+        self.assertRegex(visitor, r"itemId == demonicRuneItemId \|\|\s*proto->HasFlag\(ITEM_FLAG_LEGACY\)\)\)\s*return false;")
+
+    def test_stocked_mana_potions_are_found_in_bags_and_ranked_together(self):
+        visitor = read("ai/playerbot/strategy/ItemVisitors.h").split("class FindPotionVisitor", 1)[1]
+        self.assertIn("TortoiseBots::fieldkit::IsStockedManaPotion(itemId)", visitor.split("class FindFoodVisitor", 1)[0])
+        action = read("ai/playerbot/strategy/actions/UseItemAction.h").split("class UsePotionAction", 1)[1]
+        self.assertRegex(action, r"if \(effect == SPELL_EFFECT_ENERGIZE\)\s*"
+                                 r"return items\.empty\(\) \? 0 : BestOffCooldownItemId\(items\);")
 
     def test_item_cast_seam_uses_core_cast(self):
         cast = read("forever/src/host/TbItemCast.h")

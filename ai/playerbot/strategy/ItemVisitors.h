@@ -4,6 +4,7 @@
 #include "../../runtime/PlayerbotAIStorage.h" // Headless storage, not Player::GetPlayerbotAI
 #include "values/ItemUsageValue.h"
 #include "host/TbHostGuildOrders.h"
+#include "runtime/policy/fieldkit/FieldKitPolicy.h"
 
 #include <algorithm>
 
@@ -347,30 +348,35 @@ namespace ai
 
         virtual bool Accept(ItemTemplate const* proto) override
         {
-            // Turtle 1.18.1 stores combat potions under subclass 0
-            // (ITEM_SUBCLASS_CONSUMABLE), not 1 (POTION): every mana/healing
-            // potion in the world DB (13444 Major Mana, 13446 Major Healing,
-            // ...) is class 0 / subclass 0. The donor's 1-or-3 filter matched
-            // nothing here, so "mana potion" never found a bag item and
-            // GetRandomPotion seeded nothing (live: 0 potion uses). Accept
-            // subclass 0 too; the spell-effect loop below still restricts to
-            // true heal/energize items, so food/scrolls cannot slip in.
-            if (proto->GetClass() == ITEM_CLASS_CONSUMABLE && (proto->GetSubClass() == ITEM_SUBCLASS_CONSUMABLE || proto->GetSubClass() == ITEM_SUBCLASS_POTION || proto->GetSubClass() == ITEM_SUBCLASS_FLASK))
+            bool const mana = effectId == SPELL_EFFECT_ENERGIZE;
+            uint32 const itemId = proto->GetId();
+            constexpr uint32 demonicRuneItemId = 12662;
+            if (mana && (itemId == TortoiseBots::fieldkit::kDarkRuneItemId || itemId == demonicRuneItemId ||
+                    proto->HasFlag(ITEM_FLAG_LEGACY)))
+                return false;
+
+            // Use the same ladder as stocking even if the spell's target layout varies with the item data.
+            bool const stockedManaPotion = mana && TortoiseBots::fieldkit::IsStockedManaPotion(itemId);
+            if (stockedManaPotion || (proto->GetClass() == ITEM_CLASS_CONSUMABLE &&
+                    (proto->GetSubClass() == ITEM_SUBCLASS_CONSUMABLE || proto->GetSubClass() == ITEM_SUBCLASS_POTION ||
+                        proto->GetSubClass() == ITEM_SUBCLASS_FLASK)))
             {
                 for (ItemEffectEntry const* effect : proto->Effects)
                 {
+                    if (mana && (!effect || effect->TriggerType != ITEM_SPELLTRIGGER_ON_USE))
+                        continue;
                     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(tbhost::GetItemEffectSpellId(effect), DIFFICULTY_NONE);
                     if (!spellInfo)
                         continue;
+                    if (stockedManaPotion)
+                        return !GuildOrderConsumesItem(bot, itemId);
 
                     for (size_t i = 0, n = std::min<size_t>(3, spellInfo->GetEffects().size()); i < n; ++i)
                     {
                         SpellEffectInfo const& eff = spellInfo->GetEffects()[i];
-                        // Only self mana counts as energize (see BuildPotionCache).
                         if (eff.Effect == effectId &&
-                            (effectId != SPELL_EFFECT_ENERGIZE ||
-                             (eff.MiscValue == POWER_MANA && eff.TargetA.GetTarget() == TARGET_UNIT_CASTER)))
-                            return !GuildOrderConsumesItem(bot, proto->GetId());
+                            (!mana || (eff.MiscValue == POWER_MANA && eff.TargetA.GetTarget() == TARGET_UNIT_CASTER)))
+                            return !GuildOrderConsumesItem(bot, itemId);
                     }
                 }
             }

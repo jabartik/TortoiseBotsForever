@@ -214,9 +214,12 @@ class TestBotSayWiring(unittest.TestCase):
         self.assertIsNotNone(pummel_match)
         pummel_prio = resolve_priority(pummel_match.group(1), priorities)
 
-        mana_match = re.search(r'new NextAction\("mana potion",\s*([A-Z0-9_.f]+)\)', read(POTIONS_STRATEGY))
+        mana_match = re.search(r'new NextAction\("mana potion",\s*(ACTION_\w+)(?:\s*([-+]\s*[\d.]+)f?)?\)',
+                               read(POTIONS_STRATEGY))
         self.assertIsNotNone(mana_match)
         mana_prio = resolve_priority(mana_match.group(1), priorities)
+        if mana_match.group(2):
+            mana_prio += float(mana_match.group(2).replace(" ", ""))
 
         for cond, prio in say_priorities.items():
             self.assertLess(prio, pummel_prio,
