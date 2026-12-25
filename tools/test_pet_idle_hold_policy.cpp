@@ -244,6 +244,25 @@ int main()
         CHECK(MoveOutCollisionRouteRefused(route, above.data(), above.size()));
     }
 
+    // A held pet that goes away (dismiss, death, logout, mount, a new pet) is kept passive by the core: the owner's next passive pet
+    // takes the old stance. 0 = passive, 1 = defensive, 2 = aggressive.
+    {
+        PetOwedStance owed;
+        CHECK(owed.Take(true, false) == -1);   // nothing owed
+        owed.Owe(1);
+        CHECK(owed.Take(false, false) == -1);  // a pet that is not passive keeps its stance, and the debt stays
+        CHECK(owed.Take(true, true) == -1);    // a pet a hold parks now: the hold puts its own stance back first
+        CHECK(owed.Take(true, false) == 1);
+        CHECK(owed.Take(true, false) == -1);   // paid once
+        owed.Owe(2);
+        owed.Owe(0);                           // a hold that saved passive owes nothing and takes no debt away
+        owed.Owe(-1);
+        CHECK(owed.Take(true, false) == 2);
+        owed.Owe(1);
+        owed.Forget();                         // the player ordered a stance
+        CHECK(owed.Take(true, false) == -1);
+    }
+
     std::cout << "pet idle-pack hold policy: PASS\n";
     return 0;
 }

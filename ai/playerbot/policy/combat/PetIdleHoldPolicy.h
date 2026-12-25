@@ -28,6 +28,24 @@ inline bool PetHoldKeepsOtherPark(bool pullHold, bool standLeashHold, bool idleH
     return pullHold || standLeashHold || idleHold;
 }
 
+// The stance a hold still owes: its pet went away while parked (dismiss, death, logout, mount, a new pet) and the core keeps a parked
+// pet passive. The owner's next passive pet takes it; a stance the player orders forgets it. Stances: 0 = passive, negative = none.
+struct PetOwedStance
+{
+    int stance = -1;
+    void Owe(int saved) { if (saved > 0) stance = saved; }
+    void Forget() { stance = -1; }
+    // The stance to set on this pet now, -1 = none.
+    int Take(bool petPassive, bool petHeld)
+    {
+        if (stance < 0 || !petPassive || petHeld)
+            return -1;
+        int const taken = stance;
+        stance = -1;
+        return taken;
+    }
+};
+
 struct PetIdleHoldState
 {
     bool held = false;

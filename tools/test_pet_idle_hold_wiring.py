@@ -158,6 +158,20 @@ class PetHoldWiring(unittest.TestCase):
         self.assertIn("PetHoldKeepsOtherPark(", charm)
         self.assertIn("idlePetHold_.held && idlePetHoldGuid_ == pet->GetGUID()", charm)
 
+    def test_a_held_pet_that_goes_away_leaves_its_stance_owed(self):
+        self.assertIn("ai::PetOwedStance owedPetStance_;", PLAYERBOT_H)
+        for sig in ("void PlayerbotAI::ReleaseIdlePetHoldStance()", "void PlayerbotAI::RestoreStandLeashPet()",
+                    "void PlayerbotAI::RestorePullHoldPet()", "void PlayerbotAI::UpdateCharmedAllyPetHold()"):
+            self.assertIn("owedPetStance_.Owe(", body(PLAYERBOT_CPP, sig), sig)
+        self.assertIn("owedPetStance_.Forget()", body(PLAYERBOT_CPP, "void PlayerbotAI::YieldPetStanceHolds()"))
+        settle = body(PLAYERBOT_CPP, "void PlayerbotAI::SettlePetStance()")
+        # A pet that was mounted away or replaced: every hold that names another pet ends here, and the next passive pet is paid.
+        for needle in ("bot->GetPetGUID()", "RestoreStandLeashPet()", "RestoreIdlePetHold()", "charmHoldPetGuid_ != petGuid",
+                       "owedPetStance_.Take(", "pet->GetGUID() == settledPetGuid_"):
+            self.assertIn(needle, settle)
+        update = body(PLAYERBOT_CPP, "void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)")
+        self.assertLess(update.index("SettlePetStance();"), update.index("UpdateCharmedAllyPetHold();"))
+
 
 if __name__ == "__main__":
     unittest.main()
