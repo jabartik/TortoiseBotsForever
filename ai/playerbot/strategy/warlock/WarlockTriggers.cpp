@@ -29,6 +29,8 @@ using namespace ai;
 
 namespace
 {
+constexpr uint8 AGONY_TARGET_HEALTH_FLOOR = 20;
+
 // AiPlayerbot.WarlockRaidRotation (runtime/WarlockRaidRotationPolicy.h).
 // Off: every helper passes, so the rows behave exactly as before the key.
 
@@ -177,7 +179,7 @@ bool CurseOfAgonyTrigger::IsActive()
     if (!ChoiceCurseRowActive(ai, "curse of agony",
             CurseManualRowActive(ai, "curse of agony")))
         return false;
-    if (AI_VALUE2(uint8, "health", "current target") <= 20)
+    if (AI_VALUE2(uint8, "health", "current target") <= AGONY_TARGET_HEALTH_FLOOR)
         return false;
     return DebuffTrigger::IsActive();
 }
@@ -420,6 +422,11 @@ bool NoCurseTrigger::IsActive()
 		// An ordered curse casts through its own row even on a clean
 		// target: `no curse` must not claim the slot first.
 		if (!ShouldNoCurseTriggerFire(OrderedCurseFor(ai)))
+			return false;
+		if (target->GetHealthPct() <= AGONY_TARGET_HEALTH_FLOOR &&
+			!bot->InBattleground() && !ai->HasStrategy("pvp", BotState::BOT_STATE_COMBAT) &&
+			!CurseManualRowActive(ai, "curse of agony") &&
+			!target->GetCharmerOrOwnerPlayerOrPlayerItself() && !warlock::WarlockBossTarget(ai, target))
 			return false;
 		if (!WarlockDotTargetAllowed(ai, target))
 			return false;
