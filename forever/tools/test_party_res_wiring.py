@@ -72,7 +72,7 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("to.isPathTo(route", leg)
         # behind a thin wall: the way must reach the body, else the next stand, else the "cannot reach" line
         self.assertIn("RaiseWayReaches(", leg)
-        self.assertIn("RaiseStand(bot, target, to, route)", leg)
+        self.assertIn("RaiseStand(ai, bot, target, to, route)", leg)
         self.assertIn("if (!seen || bot->GetDistance(target) > stopYd)", act)
         unreachable = act[act.index("if (leg.unreachable)"):act.index("raiseLeg_ = leg;")]
         self.assertIn("PartyRaiseSayEnemiesOnce(target)", unreachable)

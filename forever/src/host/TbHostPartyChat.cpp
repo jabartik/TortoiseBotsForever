@@ -70,6 +70,7 @@ struct GroupState
 {
     pure::ReadyState ready;
     pure::DeathTracker deaths;
+    pure::GroupLog said;
     std::int64_t touchedMs = 0;
 };
 
@@ -314,18 +315,32 @@ void ProcessGroup(Group* group, pure::GroupFacts const& groupFacts, std::int64_t
         if (verdict != pure::DrinkVerdict::None)
         {
             pure::LineKind const kind = pure::VerbalKind(verdict);
-            pure::Stamp(state.log, kind, nowMs);
-            std::map<std::string, std::string> args;
-            args["%mana"] = std::to_string(facts.manaPct) + "%";
-            if (kind == pure::LineKind::HealerDrink)
+            std::uint64_t const speaker = member->GetGUID().GetCounter();
+            if (!pure::GroupLineFree(groupState.said, kind, speaker, nowMs))
             {
-                if (SayPartyLine(member, kind, "party_chat_drink", "Drinking, %mana mana, wait for me please.", args))
-                    pure::NoteHealerSpoke(groupState.ready, member->GetGUID().GetCounter());
+                // Another healer has said it: stay quiet, but the group's "Ready." still waits for this one.
+                if (kind == pure::LineKind::HealerDrink)
+                    pure::NoteHealerSpoke(groupState.ready, speaker);
             }
-            else if (kind == pure::LineKind::HealerOutOfMana)
-                SayPartyLine(member, kind, "party_chat_healer_oom", "I am almost out of mana.");
-            else if (kind == pure::LineKind::OtherManaDrink)
-                SayPartyLine(member, kind, "party_chat_other_drink", "Drinking, %mana mana, wait for me please.", args);
+            else
+            {
+                pure::Stamp(state.log, kind, nowMs);
+                std::map<std::string, std::string> args;
+                args["%mana"] = std::to_string(facts.manaPct) + "%";
+                bool sent = false;
+                if (kind == pure::LineKind::HealerDrink)
+                {
+                    sent = SayPartyLine(member, kind, "party_chat_drink", "Drinking, %mana mana, wait for me please.", args);
+                    if (sent)
+                        pure::NoteHealerSpoke(groupState.ready, speaker);
+                }
+                else if (kind == pure::LineKind::HealerOutOfMana)
+                    sent = SayPartyLine(member, kind, "party_chat_healer_oom", "I am almost out of mana.");
+                else if (kind == pure::LineKind::OtherManaDrink)
+                    sent = SayPartyLine(member, kind, "party_chat_other_drink", "Drinking, %mana mana, wait for me please.", args);
+                if (sent)
+                    pure::NoteGroupLine(groupState.said, kind, speaker, nowMs);
+            }
         }
         state.wasDrinking = facts.drinkingNow;
     }
@@ -410,13 +425,13 @@ void ProcessGroup(Group* group, pure::GroupFacts const& groupFacts, std::int64_t
             reading.manaPct = reading.presentAlive ? ManaPct(member) : 0;
             readings.push_back(reading);
         }
-        std::uint64_t const speakerGuid = pure::ConsumeReady(groupState.ready, readings);
+        std::uint64_t const speakerGuid = pure::ConsumeReady(groupState.ready, readings, groupState.said, nowMs);
         if (speakerGuid != 0)
         {
             auto const it = byCounter.find(speakerGuid);
             Player* speaker = it == byCounter.end() ? nullptr : it->second;
-            if (speaker)
-                SayPartyLine(speaker, pure::LineKind::HealerReady, "party_chat_ready", "Ready.");
+            if (speaker && SayPartyLine(speaker, pure::LineKind::HealerReady, "party_chat_ready", "Ready."))
+                pure::NoteGroupLine(groupState.said, pure::LineKind::HealerReady, speakerGuid, nowMs);
         }
     }
 }

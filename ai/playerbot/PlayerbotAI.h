@@ -35,6 +35,7 @@
 #include "playerbot/ReactionMetricsPolicy.h"
 #include "playerbot/SharedEnemyScanPolicy.h"
 #include "playerbot/policy/death/PartyRaisePolicy.h"
+#include "playerbot/policy/death/PartyWayPolicy.h"
 #include "../../runtime/BotManager.h"
 
 class Player;
@@ -884,6 +885,7 @@ public:
     bool PartyRaiseManaHoldActive(Unit* target);
     void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs);
     void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); }
+    TortoiseBots::partyraise::Ways& PartyWays() { return partyWays_; }
     bool PartyRaiseBlocked(Unit* target);
     void PartyRaiseNoteUnreachable(Unit* target);
     void PartyRaiseClearUnreachable(Unit* target);
@@ -1261,6 +1263,7 @@ public:
     // Player-led party death rules (design 24 Dec): R1 blocked bodies, mana hold and
     // one-line-per-body notes; R3 the entrance return mark.
     TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
+    TortoiseBots::partyraise::Ways partyWays_;
     std::map<uint64, uint32> raiseUnreachableUntilMs_;
     TortoiseBots::partyraise::RaiseManaHold raiseManaHold_;
     std::map<TortoiseBots::partyraise::RaiseTargetKey, uint8> raiseLinesSaid_;
