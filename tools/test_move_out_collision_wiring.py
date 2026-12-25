@@ -65,7 +65,7 @@ class PolicyWiring(unittest.TestCase):
         self.assertIn("IsRaid()", self.execute)
         guard = self.execute.index("wakeGuard")
         self.assertIn("if (!wakeGuard || idlePacks.empty())", self.execute)
-        self.assertLess(guard, self.execute.index("MoveOutCollisionRouteRefused("))
+        self.assertLess(guard, self.execute.index("WalkWakesIdlePack("))
 
     def test_retry_is_throttled_to_two_seconds_after_a_failed_search(self):
         due = self.execute.index("MoveOutCollisionSearchDue(")

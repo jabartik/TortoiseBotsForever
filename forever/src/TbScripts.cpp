@@ -820,7 +820,10 @@ public:
             if (Player* owner = ObjectAccessor::FindPlayer(victim->GetOwnerGUID()))
             {
                 if (owner->GetPet() == victim && BotMgr::Instance().IsBot(owner->GetGUID()))
+                {
                     TortoiseBots::engine::PersistStandLeashPetStance(owner);
+                    TortoiseBots::engine::RestoreIdlePetHold(owner);
+                }
             }
         }
 #endif
@@ -831,7 +834,10 @@ public:
             // current stance. The parked stance goes back before that save (fu-pet-stays-at-stand-1215).
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
             if (BotMgr::Instance().IsBot(player->GetGUID()))
+            {
                 TortoiseBots::engine::PersistStandLeashPetStance(player);
+                TortoiseBots::engine::RestoreIdlePetHold(player);
+            }
 #endif
             if (dynamic_cast<TortoiseBots::BotSession*>(player->GetSession()))
                 tbhost::pet::CancelPetLoadBeforeDeath(player);
@@ -961,6 +967,12 @@ public:
             if (SpellInfo const* info = spell->GetSpellInfo(); info && info->IsAutoRepeatRangedSpell())
                 TortoiseBots::DungeonRun::RangedShotLedger::Instance().Record(player->GetGUID().GetCounter());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // HoldClearOfIdle: before the core's OwnerAttacked (Spell.cpp after OnPlayerSpellCast) sends a defensive pet, hold it
+            // passive when its walk to the spell target would wake an idle pack.
+            if (SpellInfo const* info = spell->GetSpellInfo();
+                info && info->DmgClass != SPELL_DAMAGE_CLASS_NONE && BotMgr::Instance().IsBot(player->GetGUID()))
+                if (Unit* target = spell->m_targets.GetUnitTarget())
+                    TortoiseBots::engine::PetIdleHoldOnHarmfulCast(player, target);
             // Hunter Dismiss Pet finishes a 5 s cast before EffectDismissPet invokes RemovePet: write the held stance back before that save.
             if (SpellInfo const* info = spell->GetSpellInfo();
                 info && info->HasEffect(SPELL_EFFECT_DISMISS_PET) && BotMgr::Instance().IsBot(player->GetGUID()))

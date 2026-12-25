@@ -40,6 +40,29 @@ namespace ai
         return false;
     }
 
+    // Where the core's chase puts an attacking pet (PetAI::DoAttack). A melee pet goes BEHIND its target (ChaseAngle(PI, PI/4)),
+    // unless the target chases the pet itself; a pet with a ranged spell, or one that is chased, stops on its own side. A pet
+    // that already stands right stays.
+    inline StandPullWalkPoint PetAttackStopPoint(StandPullWalkPoint const& pet, StandPullWalkPoint const& target, float targetO,
+        float stopYd, bool behind)
+    {
+        if (!behind)
+            return StandPullMeleeHitSpot(pet.x, pet.y, pet.z, target.x, target.y, target.z, stopYd);
+        // Behind = more than 135 degrees off the target's facing (cos 135 = -0.7071).
+        float const dx = pet.x - target.x, dy = pet.y - target.y;
+        float const flat = std::sqrt(dx * dx + dy * dy);
+        if (flat > 0.0f && StandPullLeashDistance(pet.x, pet.y, pet.z, target.x, target.y, target.z) <= stopYd &&
+            (dx * std::cos(targetO) + dy * std::sin(targetO)) / flat <= -0.7071f)
+            return pet;
+        return StandPullWalkPoint{target.x - std::cos(targetO) * stopYd, target.y - std::sin(targetO) * stopYd, target.z};
+    }
+
+    // M1: whether the walk from `from` to `to` needs judging at all. A pet already at its hit spot has no walk.
+    inline bool MoveOutCollisionWalkNeeded(StandPullWalkPoint const& from, StandPullWalkPoint const& to)
+    {
+        return StandPullLeashDistance(from.x, from.y, from.z, to.x, to.y, to.z) > 0.01f;
+    }
+
     // Whether another search may run: not while a failed search is younger than kMoveOutCollisionRetryMs.
     inline bool MoveOutCollisionSearchDue(bool failed, std::uint32_t lastMs, std::uint32_t nowMs)
     {

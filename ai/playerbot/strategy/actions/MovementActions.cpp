@@ -8908,9 +8908,23 @@ bool SetFacingTargetAction::isPossible()
 
 bool SetBehindTargetAction::Execute(Event& event)
 {
+    bool const idleSteps = ai::ClearOfIdleStepsOn(bot);
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (idleSteps && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs))
+        return false;
     Unit* target = AI_VALUE(Unit*, "current target");
     if (!target)
         return false;
+    std::vector<ai::StandPullIdlePack> idlePacks;
+    if (idleSteps)
+        ai::CollisionIdlePacksRead(ai, bot, idlePacks);
+    auto refuseWake = [&]()
+    {
+        wakeRetrySet = true;
+        wakeRetryMs = nowMs;
+        ai::IdleStepRefusedLog(bot, "set behind");
+        return false;
+    };
 
     float angle = GetFollowAngle() / 3 + target->GetOrientation() + M_PI / 2.0f;
 
@@ -8929,7 +8943,13 @@ bool SetBehindTargetAction::Execute(Event& event)
     const bool isLos = onFloor && target->IsWithinLOS(x, y, z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
     // Creature aura keep-out: never end behind a mob inside a listed
     // creature's ring (the hazard check only bends the path there).
-    bool moved = onFloor && !EndPointInCreatureAuraKeepout(x, y, z) && MoveTo(bot->GetMapId(), x, y, z);
+    bool moved = false;
+    if (onFloor && !EndPointInCreatureAuraKeepout(x, y, z))
+    {
+        if (idleSteps && ai::WalkWakesIdlePack(bot, WorldPosition(bot), WorldPosition(bot->GetMapId(), x, y, z), idlePacks))
+            return refuseWake();
+        moved = MoveTo(bot->GetMapId(), x, y, z);
+    }
     if (!moved && !isLos)
     {
         distance = sPlayerbotAIConfig.contactDistance;
@@ -8937,7 +8957,13 @@ bool SetBehindTargetAction::Execute(Event& event)
         y = target->GetPositionY() + sin(angle) * distance;
         z = target->GetPositionZ();
         if (SameLevelFloorHeight(target->GetMap(), x, y, target->GetPositionZ(), z))
-            moved = !EndPointInCreatureAuraKeepout(x, y, z) && MoveTo(bot->GetMapId(), x, y, z);
+        {
+            if (EndPointInCreatureAuraKeepout(x, y, z))
+                return false;
+            if (idleSteps && ai::WalkWakesIdlePack(bot, WorldPosition(bot), WorldPosition(bot->GetMapId(), x, y, z), idlePacks))
+                return refuseWake();
+            moved = MoveTo(bot->GetMapId(), x, y, z);
+        }
     }
 
     return moved;
@@ -9022,9 +9048,16 @@ bool RearFlankAction::isPossible()
 bool RearFlankAction::Execute(Event& event)
 {
     (void)event;
+    bool const idleSteps = ai::ClearOfIdleStepsOn(bot);
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (idleSteps && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs))
+        return false;
     Unit* target = AI_VALUE(Unit*, "current target");
     if (!target || !sServerFacade.IsAlive(target))
         return false;
+    std::vector<ai::StandPullIdlePack> idlePacks;
+    if (idleSteps)
+        ai::CollisionIdlePacksRead(ai, bot, idlePacks);
     // Donor shape: nearest of +-frand(90, 120)-degree polar offsets at
     // meleeRange x 0.5. The sidestep lands on a flank, never through the
     // frontal cone to the exact rear point.
@@ -9056,10 +9089,22 @@ bool RearFlankAction::Execute(Event& event)
     bool const rightOk = resolve(rightX, rightY, rightZ);
     // Creature aura keep-out: a flank inside a listed creature's ring is
     // refused; take the other flank, or stay put when both are ringed.
-    bool const leftBad = !leftOk || EndPointInCreatureAuraKeepout(leftX, leftY, leftZ);
-    bool const rightBad = !rightOk || EndPointInCreatureAuraKeepout(rightX, rightY, rightZ);
+    bool const leftWakes = idleSteps && leftOk &&
+        ai::WalkWakesIdlePack(bot, WorldPosition(bot), WorldPosition(bot->GetMapId(), leftX, leftY, leftZ), idlePacks);
+    bool const rightWakes = idleSteps && rightOk &&
+        ai::WalkWakesIdlePack(bot, WorldPosition(bot), WorldPosition(bot->GetMapId(), rightX, rightY, rightZ), idlePacks);
+    bool const leftBad = !leftOk || EndPointInCreatureAuraKeepout(leftX, leftY, leftZ) || leftWakes;
+    bool const rightBad = !rightOk || EndPointInCreatureAuraKeepout(rightX, rightY, rightZ) || rightWakes;
     if (leftBad && rightBad)
+    {
+        if (leftWakes || rightWakes)
+        {
+            wakeRetrySet = true;
+            wakeRetryMs = nowMs;
+            ai::IdleStepRefusedLog(bot, "rear flank");
+        }
         return false;
+    }
     if (leftBad || rightBad)
         leftFirst = !leftBad;
     float const destX = leftFirst ? leftX : rightX;
@@ -9141,6 +9186,7 @@ bool ai::TankFaceAwayNeeded(PlayerbotAI* ai)
 bool TankFaceAwayAction::Execute(Event& event)
 {
     (void)event;
+    bool const idleSteps = ai::ClearOfIdleStepsOn(bot);
     std::uint32_t const now = WorldTimer::getMSTime();
     if (!tankface::Ready(facingMemory, now))
         return false;
@@ -9150,6 +9196,10 @@ bool TankFaceAwayAction::Execute(Event& event)
     std::array<tankface::Choice, 3> choices;
     if (!tankface::Candidates(snapshot.facts, facingMemory, now, choices))
         return false;
+    std::vector<ai::StandPullIdlePack> idlePacks;
+    if (idleSteps)
+        ai::CollisionIdlePacksRead(ai, bot, idlePacks);
+    bool refused = false;
     for (tankface::Choice const& choice : choices)
     {
         float x = choice.point.x, y = choice.point.y, z = bot->GetPositionZ();
@@ -9166,6 +9216,11 @@ bool TankFaceAwayAction::Execute(Event& event)
             visible = visible && snapshot.units[i]->IsWithinLOS(x, y, z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS);
         if (!visible)
             continue;
+        if (idleSteps && ai::WalkWakesIdlePack(bot, WorldPosition(bot), WorldPosition(bot->GetMapId(), x, y, z), idlePacks))
+        {
+            refused = true;
+            continue;
+        }
         if (MoveTo(bot->GetMapId(), x, y, z))
         {
             // The sidestep walks the tank along the path; turn its final facing
@@ -9176,6 +9231,8 @@ bool TankFaceAwayAction::Execute(Event& event)
             return true;
         }
     }
+    if (refused)
+        ai::IdleStepRefusedLog(bot, "tank face away");
     tankface::Failed(facingMemory, now);
     return false;
 }
@@ -9197,14 +9254,7 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
             return false;
         WorldPosition const from(bot);
         WorldPosition spot(bot->GetMapId(), x, y, z);
-        std::vector<WorldPosition> const path = from.GetPathTo(spot, bot);
-        std::vector<ai::StandPullWalkPoint> route;
-        route.reserve(path.size() + 2);
-        route.push_back(ai::StandPullWalkPoint{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()});
-        for (WorldPosition const& point : path)
-            route.push_back(ai::StandPullWalkPoint{point.getX(), point.getY(), point.getZ()});
-        route.push_back(ai::StandPullWalkPoint{x, y, z});
-        return ai::MoveOutCollisionRouteRefused(route, idlePacks.data(), idlePacks.size());
+        return ai::WalkWakesIdlePack(bot, from, spot, idlePacks);
     };
     auto noMove = [&]()
     {

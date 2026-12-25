@@ -77,6 +77,8 @@
 #include "runtime/PoolBotIdentityPolicy.h"
 #include "TbBotMgr.h"
 
+namespace ai { void PetIdleHoldOnHarmfulCast(PlayerbotAI* ai, Player* bot, Unit* target); }
+
 namespace TortoiseBots
 {
 namespace engine
@@ -1272,6 +1274,22 @@ void PersistStandLeashPetStance(Player* bot, bool keepLiveHold)
         pai->PersistStandLeashPetStance(keepLiveHold);
 }
 
+void RestoreIdlePetHold(Player* bot)
+{
+    if (!bot)
+        return;
+    if (PlayerbotAI* pai = PlayerbotAIStorage::Instance().GetAI(bot))
+        pai->RestoreIdlePetHold();
+}
+
+void PetIdleHoldOnHarmfulCast(Player* bot, Unit* target)
+{
+    if (!bot || !target)
+        return;
+    if (PlayerbotAI* pai = PlayerbotAIStorage::Instance().GetAI(bot))
+        ai::PetIdleHoldOnHarmfulCast(pai, bot, target);
+}
+
 void Destroy(Brain* brain)
 {
     // The Player is still alive here (Destroy runs before it is deleted) and the core saves its pet with the stance it has: a parked
@@ -1281,6 +1299,7 @@ void Destroy(Brain* brain)
         // The save of the logout writes the stance the holds kept, even when a hold outlives the leash's release.
         PersistStandLeashPetStance(brain->bot);
         RestoreStandLeashPet(brain->bot);
+        RestoreIdlePetHold(brain->bot);
     }
     if (brain && brain->bot && brain->ai && brain->ai->GetAiObjectContext())
     {
@@ -1576,6 +1595,8 @@ void HandleTeleportAck(Brain*) {}
 void Destroy(Brain*) {}
 void RestoreStandLeashPet(Player*) {}
 void PersistStandLeashPetStance(Player*, bool) {}
+void RestoreIdlePetHold(Player*) {}
+void PetIdleHoldOnHarmfulCast(Player*, Unit*) {}
 void NoteThrown(Brain*, uint32, bool) {}
 void RunOnAfterJump(Brain*, Player*) {}
 bool NavFloorUnder(Player*, float&) { return false; }
