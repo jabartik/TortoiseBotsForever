@@ -1,0 +1,435 @@
+// The small world the real raise action is played in (forever/tools/test_raise_action_play.py cuts the module code into
+// the .inc files). The fakes: a flat floor, sight, a path search that is counted, and idle packs as circles.
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <list>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "playerbot/policy/death/PartyRaisePolicy.h"
+#include "playerbot/policy/death/PartyWayPolicy.h"
+
+using uint32 = std::uint32_t;
+using uint64 = std::uint64_t;
+
+static uint32 g_now = 1000;
+struct WorldTimer { static uint32 getMSTime() { return g_now; } };
+
+struct ObjectGuid
+{
+    uint64 id = 0;
+    uint64 GetCounter() const { return id; }
+    bool operator==(ObjectGuid const& o) const { return id == o.id; }
+    bool operator<(ObjectGuid const& o) const { return id < o.id; }
+};
+
+namespace G3D { struct Vector3 { float x, y, z; }; }
+namespace VMAP { enum class ModelIgnoreFlags { Nothing }; }
+enum { LINEOFSIGHT_ALL_CHECKS = 1 };
+
+struct Pack { float x, y, radius; uint64 id; };
+
+struct World
+{
+    std::vector<Pack> packs;
+    int searches = 0;
+    float shortOfBodyYd = 0.0f; // a path to the body itself stops this far short
+    int standsFromSeenSpot = 0; // the n-th stand asked (and every later ask of it) is the first that arrives; 0: none
+    float bodyX = 0.0f, bodyY = 0.0f;
+    bool sight = true;          // the bot sees the body from where it stands
+    std::vector<std::pair<float, float>> asked;
+} g_world;
+
+struct Unit;
+struct Player;
+
+struct WorldPosition
+{
+    uint32 map = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    WorldPosition() = default;
+    WorldPosition(uint32 m, float px, float py, float pz) : map(m), x(px), y(py), z(pz) {}
+    WorldPosition(Unit const* unit);
+    float getX() const { return x; }
+    float getY() const { return y; }
+    float getZ() const { return z; }
+    uint32 GetMapId() const { return map; }
+    float distance(WorldPosition const& o) const
+    {
+        return std::sqrt((x - o.x) * (x - o.x) + (y - o.y) * (y - o.y) + (z - o.z) * (z - o.z));
+    }
+    std::vector<WorldPosition> GetPathTo(WorldPosition end, Unit const*) const;
+    bool isPathTo(std::vector<WorldPosition> const& path, float within) const { return !path.empty() && distance(path.back()) <= within; }
+    float getPathLength(std::vector<WorldPosition> const& path) const
+    {
+        float length = 0.0f;
+        for (std::size_t i = 1; i < path.size(); ++i)
+            length += path[i - 1].distance(path[i]);
+        return length;
+    }
+    static bool ResolveSameLevelFloorHeight(void*, float, float, float z, float& out, float) { out = z; return true; }
+};
+
+struct Map
+{
+    bool isInLineOfSight(int, float, float, float, float, float, float, int, VMAP::ModelIgnoreFlags) const { return true; }
+};
+
+struct Unit
+{
+    ObjectGuid guid;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    bool alive = true;
+    ObjectGuid GetGUID() const { return guid; }
+    float GetPositionX() const { return x; }
+    float GetPositionY() const { return y; }
+    float GetPositionZ() const { return z; }
+    float GetCollisionHeight() const { return 2.0f; }
+    uint32 GetMapId() const { return 0; }
+    bool IsInWorld() const { return true; }
+    bool IsAlive() const { return alive; }
+    bool IsPlayer() const { return true; }
+    float GetDistance(Unit const* o) const { return WorldPosition(this).distance(WorldPosition(o)); }
+};
+
+struct Player : Unit
+{
+    Map map;
+    Map* GetMap() { return &map; }
+    int GetPhaseShift() const { return 0; }
+    bool IsInCombat() const { return false; }
+    bool IsWithinLOSInMap(Unit const*, int) const { return g_world.sight; }
+};
+
+WorldPosition::WorldPosition(Unit const* unit) : x(unit->x), y(unit->y), z(unit->z) {}
+
+std::vector<WorldPosition> WorldPosition::GetPathTo(WorldPosition end, Unit const*) const
+{
+    ++g_world.searches;
+    float const length = distance(end);
+    bool const toBody = std::fabs(end.x - g_world.bodyX) < 0.1f && std::fabs(end.y - g_world.bodyY) < 0.1f;
+    float reach = 1.0f;
+    if (toBody && g_world.shortOfBodyYd > 0.0f && length > 0.0f)
+        reach = std::max(0.0f, length - g_world.shortOfBodyYd) / length;
+    else if (!toBody && g_world.shortOfBodyYd > 0.0f && std::hypot(end.x - g_world.bodyX, end.y - g_world.bodyY) < 10.0f)
+    {
+        auto const spot = std::make_pair(end.x, end.y);
+        auto itr = std::find(g_world.asked.begin(), g_world.asked.end(), spot);
+        if (itr == g_world.asked.end())
+            itr = g_world.asked.insert(itr, spot);
+        if (int(itr - g_world.asked.begin()) + 1 != g_world.standsFromSeenSpot)
+            reach = 0.5f;
+    }
+    std::vector<WorldPosition> path;
+    int const steps = 8;
+    for (int i = 0; i <= steps; ++i)
+    {
+        float const t = reach * float(i) / float(steps);
+        path.emplace_back(map, x + (end.x - x) * t, y + (end.y - y) * t, z + (end.z - z) * t);
+    }
+    return path;
+}
+
+struct Config { float sightDistance = 60.0f; float contactDistance = 0.5f; } sPlayerbotAIConfig;
+struct Facade { bool isMoving(Player*) const { return false; } } sServerFacade;
+static float RangedApproachStopDistance(float range) { return range; }
+
+static bool Crosses(std::vector<WorldPosition> const& path, Pack const& pack)
+{
+    for (std::size_t i = 1; i < path.size(); ++i)
+    {
+        float const ax = path[i - 1].x, ay = path[i - 1].y, dx = path[i].x - ax, dy = path[i].y - ay;
+        float const length = dx * dx + dy * dy;
+        float const t = length > 0.0f ? std::clamp(((pack.x - ax) * dx + (pack.y - ay) * dy) / length, 0.0f, 1.0f) : 0.0f;
+        if (std::hypot(ax + dx * t - pack.x, ay + dy * t - pack.y) <= pack.radius)
+            return true;
+    }
+    return false;
+}
+
+class PlayerbotAI;
+
+static void StandLeashScanIdlePacks(PlayerbotAI*, Player*, std::vector<WorldPosition> const* route, bool& anyIdle, bool& crosses,
+    float = 0.0f, bool = false, std::vector<ObjectGuid>* crossers = nullptr)
+{
+    anyIdle = !g_world.packs.empty();
+    crosses = false;
+    if (!route)
+        return;
+    for (Pack const& pack : g_world.packs)
+        if (Crosses(*route, pack))
+        {
+            crosses = true;
+            if (crossers)
+                crossers->push_back(ObjectGuid{ pack.id });
+        }
+}
+
+static bool RaisePackStillOnWay(PlayerbotAI*, Player*, ObjectGuid const& guid, std::vector<WorldPosition> const& route)
+{
+    for (Pack const& pack : g_world.packs)
+        if (pack.id == guid.id)
+            return Crosses(route, pack);
+    return false;
+}
+
+namespace ai
+{
+#include "leg.inc"
+    bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched);
+    bool PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal);
+    RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs = nullptr);
+}
+
+class PlayerbotAI
+{
+public:
+    Player* bot = nullptr;
+    int saidEnemies = 0;
+    int stopped = 0;
+    int context = 0;
+    TortoiseBots::partyraise::Ways partyWays_;
+    TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
+    std::map<uint64, uint32> raiseUnreachableUntilMs_;
+
+    TortoiseBots::partyraise::Ways& PartyWays() { return partyWays_; }
+    int* GetAiObjectContext() { return &context; }
+    float GetRange(std::string const&) const { return 30.0f; }
+    TortoiseBots::partyraise::RaiseTargetKey PartyRaiseDeathKey(Unit* target) { return { target->guid.id, 1 }; }
+    bool PartyRaiseManaShort(Unit*) const { return false; }
+    void PartyRaiseSayManaOnce(Unit*) {}
+    void PartyRaiseSayEnemiesOnce(Unit*) { ++saidEnemies; }
+    void PartyRaiseManaHoldReset() {}
+    bool PartyRaiseWalkPaused(Unit*) { return false; }
+    bool InPlayerLedDungeon() const { return true; }
+    bool InPlayerLedOutdoors() const { return false; }
+    void StopMoving() { ++stopped; }
+    void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs);
+    bool PartyRaiseBlocked(Unit* target);
+    void PartyRaiseNoteUnreachable(Unit* target);
+    void PartyRaiseClearUnreachable(Unit* target);
+    bool PartyRaiseUnreachable(Unit* target);
+    bool PartyReturnWayWakes(Unit* target);
+};
+
+#include "walk.inc"
+#include "members.inc"
+
+struct Walk
+{
+    bool checked = false, unchecked = false;
+    float x = 0.0f, y = 0.0f;
+} g_walk;
+
+namespace ai
+{
+    class ReachTargetAction
+    {
+    public:
+        ReachTargetAction(PlayerbotAI* ai, std::string const&, float range) : ai(ai), bot(ai->bot), range(range) {}
+        virtual ~ReachTargetAction() = default;
+        virtual std::string GetTargetName() { return ""; }
+        virtual bool isUseful() { return true; }
+        virtual bool StepDownOffLedge(Unit*, bool = false) { return false; }
+        virtual bool MoveIntoRange(Unit*, float) { g_walk.unchecked = true; return true; }
+        template <class... Rest> bool MoveTo(uint32, float x, float y, float, Rest...)
+        {
+            g_walk.checked = true;
+            g_walk.x = x;
+            g_walk.y = y;
+            return true;
+        }
+        Unit* target = nullptr;
+        Unit* GetTarget() { return target; }
+    protected:
+        PlayerbotAI* ai;
+        Player* bot;
+        float range;
+    };
+#include "action.inc"
+}
+
+static int g_fail = 0;
+#define CHECK(cond) do { if (!(cond)) { ++g_fail; std::printf("FAIL line %d: %s\n", __LINE__, #cond); } } while (0)
+
+struct Stage
+{
+    Player bot;
+    Unit body;
+    PlayerbotAI ai;
+    ai::ReachPartyMemberToResurrectAction* action = nullptr;
+    int worstTick = 0;
+    Stage(float bodyX)
+    {
+        g_world = World();
+        g_walk = Walk();
+        g_now += 100000;
+        bot.guid.id = 1;
+        body.guid.id = 2;
+        body.alive = false;
+        body.x = g_world.bodyX = bodyX;
+        ai.bot = &bot;
+        action = new ai::ReachPartyMemberToResurrectAction(&ai);
+        action->target = &body;
+    }
+    ~Stage() { delete action; }
+    // One half-second of the bot's life: the action is asked, and a walk it takes moves the bot 3.5 yd.
+    void Tick()
+    {
+        g_now += 500;
+        int const before = g_world.searches;
+        g_walk = Walk();
+        if (action->isUseful() && bot.GetDistance(&body) > 30.0f - 0.5f)
+            action->MoveIntoRange(&body, 30.0f);
+        worstTick = std::max(worstTick, g_world.searches - before);
+        if (!g_walk.checked)
+            return;
+        float const dx = g_walk.x - bot.x, dy = g_walk.y - bot.y, length = std::hypot(dx, dy);
+        float const step = std::min(3.5f, length);
+        if (length > 0.0f)
+        {
+            bot.x += dx / length * step;
+            bot.y += dy / length * step;
+        }
+    }
+};
+
+static void WalksInLegsOneSearchASecond()
+{
+    Stage s(100.0f);
+    int ticks = 0;
+    while (s.bot.GetDistance(&s.body) > 30.0f && ticks < 100)
+    {
+        s.Tick();
+        ++ticks;
+        CHECK(!g_walk.unchecked);
+    }
+    CHECK(s.bot.GetDistance(&s.body) <= 30.0f);
+    CHECK(ticks < 30);
+    CHECK(g_world.searches <= ticks / 2 + 2); // two calls a second, one search a second
+}
+
+static void APackOnTheWayStopsItAtOnce()
+{
+    Stage s(100.0f);
+    s.Tick();
+    CHECK(g_walk.checked);
+    // A pack steps onto the way within the second the path is kept: the next look sees it, without a new search.
+    g_world.packs.push_back(Pack{ 60.0f, 0.0f, 5.0f, 9 });
+    g_now += 200;
+    int const before = g_world.searches;
+    CHECK(!s.action->isUseful());
+    CHECK(g_world.searches == before);
+    CHECK(s.ai.saidEnemies == 1);
+    g_world.packs.clear();
+    CHECK(!s.action->isUseful()); // a blocked way is read again after 10 s
+    g_now += 10000;
+    s.Tick();
+    CHECK(g_walk.checked);
+}
+
+static void AStandBehindAWallIsFoundAFewSearchesACall()
+{
+    Stage s(100.0f);
+    g_world.sight = false;
+    g_world.shortOfBodyYd = 15.0f;
+    g_world.standsFromSeenSpot = 10;
+    int ticks = 0;
+    while (!g_walk.checked && ticks < 20)
+    {
+        s.Tick();
+        ++ticks;
+        CHECK(!g_walk.unchecked); // while the stands are still being tried there is no walk at all
+    }
+    CHECK(g_walk.checked);
+    CHECK(ticks > 1);
+    CHECK(s.worstTick <= 4);
+    CHECK(s.ai.saidEnemies == 0);
+    CHECK(s.ai.raiseUnreachableUntilMs_.empty());
+    // The stand that was found is tried first: walking on costs no more than the path and that stand.
+    s.worstTick = 0;
+    for (int i = 0; i < 6; ++i)
+        s.Tick();
+    CHECK(s.worstTick <= 2);
+    CHECK(s.bot.x > 3.0f);
+}
+
+static void NoStandAtAllIsSaidAfterAllAreTried()
+{
+    Stage s(100.0f);
+    g_world.sight = false;
+    g_world.shortOfBodyYd = 15.0f;
+    for (int i = 0; i < 12 && !s.ai.saidEnemies; ++i)
+    {
+        s.Tick();
+        CHECK(!g_walk.unchecked);
+        CHECK(!g_walk.checked);
+    }
+    CHECK(s.ai.saidEnemies == 1);
+    CHECK(g_world.asked.size() == 16);
+    CHECK(s.worstTick <= 4);
+    CHECK(!s.ai.raiseUnreachableUntilMs_.empty());
+}
+
+// Follow and the formation station ask about the same player in the same tick.
+static void TheEntranceWaitSharesOneSearch()
+{
+    Stage s(100.0f);
+    Unit master;
+    master.guid.id = 3;
+    master.x = 40.0f;
+    CHECK(!s.ai.PartyReturnWayWakes(&master));
+    CHECK(g_world.searches == 0); // no idle pack: no path at all
+    g_world.packs.push_back(Pack{ 20.0f, 30.0f, 5.0f, 9 });
+    CHECK(!s.ai.PartyReturnWayWakes(&master));
+    CHECK(!s.ai.PartyReturnWayWakes(&master));
+    CHECK(g_world.searches == 1);
+    g_world.packs[0].y = 0.0f; // the pack walks onto the way: seen at once, without a search
+    g_now += 200;
+    CHECK(s.ai.PartyReturnWayWakes(&master));
+    CHECK(g_world.searches == 1);
+    master.x = 42.0f;
+    s.ai.PartyReturnWayWakes(&master);
+    CHECK(g_world.searches == 1);
+    master.x = 46.0f;
+    s.ai.PartyReturnWayWakes(&master);
+    CHECK(g_world.searches == 2);
+    g_now += 1000;
+    s.ai.PartyReturnWayWakes(&master);
+    CHECK(g_world.searches == 3);
+}
+
+// A kept path is cut to where the bot stands; a bot that is off it searches again.
+static void TheKeptPathFollowsTheBot()
+{
+    using namespace TortoiseBots::partyraise;
+    std::vector<WayPoint> path = { { 0, 0, 0 }, { 10, 0, 0 }, { 10, 10, 0 } };
+    CHECK(TrimWay(path, WayPoint{ 10, 4, 0 }));
+    CHECK(path.size() == 2);
+    CHECK(path.front().y == 4.0f && path.back().y == 10.0f);
+    CHECK(!TrimWay(path, WayPoint{ 20, 4, 0 }));
+    std::vector<WayPoint> floors = { { 0, 0, 0 }, { 10, 0, 0 } };
+    CHECK(!TrimWay(floors, WayPoint{ 5, 0, 8 }));
+}
+
+int main()
+{
+    WalksInLegsOneSearchASecond();
+    APackOnTheWayStopsItAtOnce();
+    AStandBehindAWallIsFoundAFewSearchesACall();
+    NoStandAtAllIsSaidAfterAllAreTried();
+    TheEntranceWaitSharesOneSearch();
+    TheKeptPathFollowsTheBot();
+    if (g_fail)
+    {
+        std::printf("raise action play: %d checks failed\n", g_fail);
+        return 1;
+    }
+    std::printf("raise action play: passed\n");
+    return 0;
+}
