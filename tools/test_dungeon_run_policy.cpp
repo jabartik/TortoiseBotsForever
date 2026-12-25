@@ -69249,6 +69249,111 @@ static void TestStandPullLeaveLaterRow()
     SetTuning(saved);
 }
 
+// #1319: the step's fight record holds 10485, left to the later row. Key on: he is no unit of the present fight while he
+// fights nobody (no re-pull, the row clears, the fight ends without him in a combat with a stray); fighting a member he
+// counts as before. Key off: today's wait, and the own fight still waits for him.
+// Fail-before: StepFightProtectedOwn kept him (own formation), "pullback 257" at the point in sight and no fight end.
+static void TestLeftToLaterRowIsNoUnitOfThePresentFight()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    RunTuning const saved = Tuning();
+    RunTuning on = saved;
+    on.standPullLeaveLaterRow = true;
+    OwnUnitFact left = Held(0x101, 10485, 100);
+    left.spawnId = 10485;
+    left.formation = 100;
+    left.formationRead = true;
+    left.x = -12230.0f;
+    left.y = -1497.5f;
+    left.z = kPatrolPullFloorZ;
+    Facts home = PatrolPullFacts(22.0f);
+    home.units.clear();
+    home.standPatrols.clear();
+    home.standPullOwnRead = {100};
+    home.standPullOwnAlive = {100};
+    PackSpawnFact dead;
+    dead.spawnId = 10481;
+    dead.entry = 10481;
+    dead.alive = false;
+    home.stepPackSpawns = {dead};
+    StandPullLaterRowFact row;
+    row.formation = 100;
+    row.spawnId = 10485;
+    row.entry = 10485;
+    row.leg = 4;
+    row.seq = 53;
+    home.standPullOwnLaterRow = {row};
+    home.packClearRepulls = 3;
+    home.stepFightRead = true;
+    home.stepFightUnits = {left};
+    auto const start = [&plan]()
+    {
+        Run r = Start(&plan, 1);
+        r.stepOwnFought.insert(0x101);
+        return r;
+    };
+    for (bool seen : {true, false})
+    {
+        SetTuning(on);
+        Run r = start();
+        Facts f = home;
+        f.seen = seen;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 2 && r.packRepulls == 0);
+        CHECK(r.note.find("pack cleared") != std::string::npos);
+    }
+    // In a fight with a stray only: the own fight ends without him. He fights a member: it does not, he still holds.
+    UnitFact stray = Engaged(Unit(0x900, 999, 30.0f));
+    stray.hostile = true;
+    Facts fight = home;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    fight.engagedUnits = {stray};
+    fight.ownFightRead = true;
+    fight.ownFightUnits = {left};
+    auto const fighting = [&start]()
+    {
+        Run r = start();
+        r.ownFightGuids.insert(0x101);
+        r.ownFightSeen = true;
+        r.ownFightCleared = true;
+        r.ownFightStep = 1;
+        return r;
+    };
+    {
+        Run r = fighting();
+        Tick(r, fight);
+        CHECK(r.state == State::Running && r.step == 2 && !r.ownFightGuids.count(0x101));
+    }
+    for (int way = 0; way < 2; ++way) // 0: in the engaged read, 1: on a member's own list
+    {
+        Run r = fighting();
+        Facts f = fight;
+        UnitFact him = Engaged(Unit(0x101, 10485, 20.0f));
+        him.hostile = true;
+        if (way == 0)
+            f.engagedUnits.push_back(him);
+        else
+        {
+            f.members = {Mem("Tanky", 0.0f)};
+            f.members.front().engaged = {him};
+        }
+        Tick(r, f);
+        CHECK(r.step == 1 && r.ownFightGuids.count(0x101));
+        CHECK(StepFightRecordHolds(r, f, left) && !StepFightLeftToLaterRow(f, left));
+    }
+    SetTuning(saved);
+    {
+        Run r = fighting();
+        Tick(r, fight);
+        CHECK(r.step == 1 && r.ownFightGuids.count(0x101));
+        Run quiet = start();
+        CHECK(Tick(quiet, home).empty());
+        CHECK(quiet.state == State::Running && quiet.step == 1);
+        CHECK(quiet.note.find("alive out of sight: waiting at the stand") != std::string::npos);
+    }
+}
+
 // Dire Maul West's gallery Spectres (Greater Invisibility 16380): the row's own formation is alive out of the read and
 // stealthed, so nothing of it can be pulled. The row is passed like a stealthed pack walked through (no 600 s wait, no
 // pause); it is passed from both places the away wait ran (the gate's out-of-sight hold with the point unseen, and the
@@ -122728,6 +122833,57 @@ static void TestLedgeHoldSplitPartyNoPause()
     }
 }
 
+// #1319: a split holds the ledge pause back for kLedgeSplitHoldMs in all, then the 90 s clock runs and the run pauses with
+// its reason. One member stays at the far end, so the walkers' allowance holds the fight ceiling off. A member who comes
+// back within the time ends the split: the 90 s clock starts then, and the next split has its full time again.
+// Fail-before: LedgeHoldCalmTick started its clock over on every tick of a split party, so nothing paused at 270 s.
+static void TestLedgeHoldSplitHoldIsBounded()
+{
+    LedgeHoldTuningGuard guard(true);
+    DungeonPlan plan = LedgeV3Plan(true);
+    std::uint32_t const hold = kLedgeSplitHoldMs / kTickMs;
+    std::uint32_t const calm = ai::kLedgeHoldCalmPauseMs / kTickMs;
+    for (bool back : {false, true})
+    {
+        Run r = LedgeV3Armed(&plan);
+        Facts split = LedgeV3Fight(r, 100);
+        split.engagedUnits[0].x = r.standLeashX + 60.0f;
+        split.engagedUnits[0].hitsParty = true; // it has the far member as its victim
+        split.members.push_back(StandMember("Hunty", -150.0f));
+        split.fightWalkerWaitMs = 600000;
+        for (MemberFact& m : split.members)
+            m.engagedRead = true;
+        // Live: the far member is the one in combat with the unit (else it is no fight of the party's).
+        split.members.back().inCombat = true;
+        split.members.back().engaged = split.engagedUnits;
+        std::uint32_t ticks = 0;
+        while (ticks < hold - 4 && r.state == State::Running)
+        {
+            Tick(r, split);
+            ++ticks;
+        }
+        CHECK(r.state == State::Running && r.ledgeHoldCalmMs == 0 && r.ledgeSplitHeldMs == ticks * kTickMs);
+        if (back)
+        {
+            Facts together = split;
+            together.members.back() = StandMember("Hunty", -3.0f);
+            together.members.back().engagedRead = true;
+            together.members.back().engaged = together.engagedUnits;
+            Tick(r, together);
+            CHECK(r.ledgeSplitHeldMs == 0 && r.ledgeHoldCalmMs == kTickMs);
+            // Split once more: the whole time again.
+            ticks = 0;
+        }
+        while (ticks < hold + calm + 8 && r.state == State::Running)
+        {
+            Tick(r, split);
+            ++ticks;
+        }
+        CHECK(r.state == State::Paused && ticks >= hold + calm - 2 && ticks <= hold + calm + 2);
+        CHECK(r.note == "held: 9098 stays beyond the ledge, 60.0 yd from the stand");
+    }
+}
+
 // #1265 the pet net: the fourth live try's numbers. Line 16 -577 -> 37 -592; the hunter held 5.0 yd on the near side at
 // (32.9, -582.9); his pet at (4.0, -581.8), 10.9 yd past the line, on a unit at (4.5, -581.6) across the pit, a floor read under it.
 // The members' rule leaves a mover 3 yd or more past the line alone; a pet on a unit past the line comes back to its owner.
@@ -129998,6 +130154,7 @@ int main()
     TestStandPullWaitsForItsFormationOutOfSight();
     TestStandPullAwayWaitPausesOnce();
     TestStandPullLeaveLaterRow();
+    TestLeftToLaterRowIsNoUnitOfThePresentFight();
     TestStandPullPassesAStealthedOwnFormation();
     TestStandPullHoldWalksMembersBack();
     TestStandPullPullWaitsForMembersOnTheStand();
@@ -130772,6 +130929,7 @@ int main()
     TestLedgeHoldV3KeyOffAndNoLineAreToday();
     TestLedgeHoldV3CalmFightPausesAfterNinetySeconds();
     TestDireMaulWestSplitReturnBringsEveryone();
+    TestLedgeHoldSplitHoldIsBounded();
     TestReturnFarDropSparesAChase();
     TestLedgeHoldSplitPartyNoPause();
     TestLedgeHoldV3EventThrottleAndFloor();
