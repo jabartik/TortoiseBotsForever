@@ -10,6 +10,7 @@
 //   five-man gate is off for a raid (its own key would be needed)
 #include "../ai/playerbot/policy/combat/FightTetherPolicy.h"
 #include "../runtime/FollowShutDoorWaitPolicy.h"
+#include "../runtime/OwnStepDoorVetoPolicy.h"
 #include <cstdio>
 #include <iostream>
 #include <string>
@@ -349,7 +350,7 @@ void TestTheWalkBackWaitsAtAShutGate()
 // door. The host's two parts every 50 ms: the net (the follow wait's for a member it holds, StandDown else) and the step,
 // asked again every 2 s. Returns when the step was first allowed (0: never).
 std::uint32_t StepAllowed(Memory& memory, Gate const& gate, TrapWorld& world, std::uint32_t openMs, std::uint32_t endMs,
-    std::vector<Ending>& out)
+    std::vector<Ending>& out, int waitSec = 30, bool keepClocks = true)
 {
     for (std::uint32_t now = 1000; now <= endMs; now += 50)
     {
@@ -357,8 +358,9 @@ std::uint32_t StepAllowed(Memory& memory, Gate const& gate, TrapWorld& world, st
         if (Eligible(gate))
             Net(memory, gate, "Member", true /* a fight */, now, world, out);
         else
-            StandDown(memory, "Member", true, true, now, world, out);
-        if (world.shut && (now - 1000) % 2000 == 0 && !VetoHolds(memory, "Member", ::Door(175351), VetoWaitMs(30), now, out))
+            StandDown(memory, "Member", true, keepClocks, now, world, out);
+        if (world.shut && (now - 1000) % 2000 == 0 &&
+            !VetoHolds(memory, "Member", ::Door(175351), VetoWaitMs(waitSec), now, out))
             return now;
         if (!world.shut)
             return now;
@@ -415,6 +417,27 @@ void TestTheVetoHasTheWaitsEnd()
     }
     // FollowShutDoorWaitSec 0: the veto still has an end.
     CHECK(VetoWaitMs(0) == 30000 && VetoWaitMs(20) == 20000);
+    for (int sec : {0, 20})
+    {
+        ++cases;
+        Memory memory;
+        TrapWorld world;
+        std::vector<Ending> out;
+        bool const keepClocks = TortoiseBots::DoorVeto::GateOpen({true, true, true, true});
+        CHECK(StepAllowed(memory, Gate{}, world, 1000000, 35000, out, sec, keepClocks) == 1000 + VetoWaitMs(sec));
+        CHECK(out.size() == 1 && out[0].why == Why::TimeUp && !Waiting(memory.state, "Member"));
+        EndAll(memory, "Member", Why::RunEnded, 35000, out);
+        CHECK(memory.state.entries.empty());
+    }
+    {
+        ++cases;
+        Memory memory;
+        std::vector<Ending> out;
+        for (std::uint32_t entry = 1; entry <= kMaxVetoClocks + 1; ++entry)
+            CHECK(VetoHolds(memory, "Member", ::Door(entry), VetoWaitMs(30), 1000 + entry, out));
+        CHECK(memory.state.entries.size() == kMaxVetoClocks);
+        CHECK(memory.state.entries.count({"Member", 1}) == 0);
+    }
     // Dead, or no bot-led run: every wait ends and the clocks go; the lead of a run keeps them and waits nowhere.
     {
         ++cases;

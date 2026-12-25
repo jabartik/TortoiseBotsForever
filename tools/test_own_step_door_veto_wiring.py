@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 KEY = "TortoiseBots.Run.OwnStepsShutDoors"
+RAID_KEY = KEY + "Raid"
 REACH = "ai/playerbot/strategy/actions/ReachTargetActions.cpp"
 REACH_H = "ai/playerbot/strategy/actions/ReachTargetActions.h"
 MOVES = "ai/playerbot/strategy/actions/MovementActions.cpp"
@@ -56,8 +57,6 @@ class KeyAndTable(unittest.TestCase):
         for asker in ("bool ai::OwnStepShutDoorVetoed(", "bool ai::OwnStepShutDoorPathVetoed("):
             body = reach[reach.index(asker):]
             self.assertLess(body.index(role), body.index("tuning::OwnStepsShutDoorsOn()"))
-        # Both askers stop on a raid map (release 1.0: raids are not prepared); the rule itself is DoorVeto::GateOpen.
-        self.assertEqual(reach.count("DoorVeto::GateOpen(DoorVeto::Gate{true, true, bot->GetMap()->IsRaid()})"), 2)
         self.assertNotIn("runOwnOrder", reach)
         self.assertNotIn("runOwnOrder", read(MOVES_H))
         conf = read("forever/conf/tortoisebots.conf.dist")
@@ -78,6 +77,36 @@ class KeyAndTable(unittest.TestCase):
             self.assertNotIn("shut door or button", text)
             self.assertNotIn("far side of a shut door", text)
 
+    def test_raid_key_is_opt_in_and_used_by_both_askers(self):
+        tuning = read("forever/src/host/run/TbRunTuning.cpp")
+        self.assertIn(f'sConfigMgr->GetBoolDefault("{RAID_KEY}", false)', tuning)
+        self.assertRegex(read("forever/conf/tortoisebots.conf.dist"), rf"(?m)^{re.escape(RAID_KEY)} = 0$")
+        self.assertIn(f"| `{RAID_KEY}` | `0` |", read("docs/server/configuration.md"))
+        self.assertIn("| `OwnStepsShutDoorsRaid` | `0` |", read("docs/play/dungeon-run-leader.md"))
+        reach = read(REACH)
+        gate = function_body(reach, r"bool OwnStepDoorGate\(")
+        self.assertIn("DoorVeto::GateOpen", gate)
+        self.assertIn("OwnStepsShutDoorsRaidOn()", gate)
+        self.assertEqual(reach.count("OwnStepDoorGate(true, bot->GetMap()->IsRaid())"), 2)
+        self.assertIn(r'\"ownStepsShutDoorsRaid\"', read("runtime/DecisionCaptureCodec.h"))
+        self.assertIn('"ownStepsShutDoorsRaid"', read("tools/DecisionReplay.h"))
+
+    def test_raid_keeps_veto_clocks_without_a_follow_wait(self):
+        reach = read(REACH)
+        net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(")
+        gate = function_body(reach, r"FollowDoorWait::Gate FollowDoorGateOf\(")
+        self.assertIn("bot->GetMap()->IsRaid()", gate)
+        self.assertIn("OwnStepDoorGate(steps, bot->GetMap()->IsRaid())", net)
+        self.assertIn("bot->IsAlive(), keep, nowMs, world, ended", net)
+        end = function_body(reach, r"std::vector<std::string> ai::FollowShutDoorEndRun\(")
+        self.assertIn("memory->ownStepDoorAsk = {};", end)
+        self.assertIn("FollowDoorWait::EndAll(", end)
+        finish = function_body(read(RUN), r"uint32 Finish\(RunRec& rec,[^\n]+\n?\{")
+        self.assertIn("endDoorWait(rec.leader);", finish)
+        self.assertIn("FindConnectedPlayer(guid)", finish)
+        self.assertIn("rec.doorVetoEvents.clear();", finish)
+        self.assertIn("discard(PendingDoorVetoNotes());", finish)
+
     def test_pure_header_and_table(self):
         policy = read(POLICY)
         for needle in ("kReaskMs = 2000", "kLogMs = 10000", "kSameDestinationYd = 2.0f", "RouteVetoed",
@@ -95,6 +124,18 @@ class KeyAndTable(unittest.TestCase):
 
 
 class QuestionAndHost(unittest.TestCase):
+    def test_raid_door_read_is_shared_by_instance(self):
+        door = read(DOOR)
+        refresh = function_body(door, r"void RefreshNearDoors\(")
+        self.assertIn("tuning::OwnStepsShutDoorsRaidOn()", refresh)
+        self.assertIn("for (auto const& [map, members] : raidMembers)", refresh)
+        self.assertIn("RaidShutDoors(", refresh)
+        self.assertIn("state.nearDoors = std::move(doors);", refresh)
+        raid = function_body(door, r"RaidShutDoors\(Map\*")
+        self.assertIn("map->GetInstanceId()", raid)
+        self.assertLess(raid.index("1000u"), raid.index("FindContainer<GameObject>()"))
+        self.assertIn("ShutWithModel(go)", raid)
+
     def test_one_function_next_to_the_stand_leash_rule_asks_models_only(self):
         reach = read(REACH)
         self.assertLess(reach.index("bool ai::StandLeashRouteVetoed("), reach.index("bool ai::OwnStepShutDoorVetoed("))
@@ -114,10 +155,10 @@ class QuestionAndHost(unittest.TestCase):
         self.assertNotIn("GAMEOBJECT_TYPE_BUTTON", path)
         self.assertIn("NoteDoorVeto(bot, hit.entry, actionName)", body)
         self.assertIn("bot->GetName().c_str(), actionName.c_str(), hit.entry, hit.yd", body)
-        self.assertIn("LogDue(lastLog", body)
+        self.assertIn("LogDue(movement.ownStepDoorLog", body)
         # B4: the destination memory is read before any path query.
-        self.assertIn("RefusedBefore(OwnStepDoorAsks()[botKey], botMap, end.getX(), end.getY(), end.getZ(), actionName, nowMs)", body)
-        self.assertIn("RefusedBefore(OwnStepDoorAsks()[botKey], mapId, x, y, z, actionName, nowMs)", path)
+        self.assertIn("RefusedBefore(movement.ownStepDoorAsk, botMap", body)
+        self.assertIn("RefusedBefore(ask, mapId, x, y, z, actionName, nowMs)", path)
         self.assertLess(path.index("RefusedBefore"), path.index("GetPathTo"))
 
     def test_host_cache_event_and_only_door(self):
