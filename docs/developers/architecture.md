@@ -104,6 +104,11 @@ Player-facing entry points:
 In builds with the bot engine, the world script loads the module's log level at startup and on config reload.
 Log call sites read the cached level, so logging during a bot tick needs no config lookup.
 
+The dungeon teleport order stores the resolved landing, the portal when known on the same map, and the dungeon map. It
+uses the same arrival area for the caller's position and pending teleport destination. The area extends around each point
+by their 3D separation plus 40 yards, or 40 yards around the landing alone when the portal is unknown. Inside the requested
+instance, normal portal follow gets the rest of the wait.
+
 `OnUnitDeath` runs before the core changes the dying unit's death state. It cancels a pending pet load on the bot's update thread, using only the dying bot and its attached pet. The pending database callback owns the pet object and disposes of it after cancellation.
 
 `BotMgr` owns every bot record and session. Logout paths drop the engine brain before the `Player` is deleted, because the legacy engine holds a `Player` pointer. At server shutdown the module saves and logs out every bot while the world is still up. A bot whose master logs out waits for the configured grace period, then logs out; an owned bot leaves with its owner instead of waiting. The dead-to-alive transition in `BotMgr::TrackLife` is also where the post-revive rescue runs (`relocate::PostRevive`, rules in `ai/playerbot/policy/death/RelocationPolicy.h`): it moves a masterless bot that keeps dying where it cannot survive, and sends a stranded sub-10 bot home.

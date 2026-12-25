@@ -31,6 +31,8 @@ This page is the index of the command surfaces the Forever build actually has. E
 
 When enabled, `say it` in whisper or party chat has a separate 10-second cooldown per bot. Repeats during that cooldown are rejected before selecting a chat reaction. See [Whisper Commands](whispers.md).
 
+Temporary bot kit items cannot be mailed, traded, banked or auctioned.
+
 ### `.bot action` and the addon's `action` verb
 
 `action <intent>` is one executor with two surfaces: the addon channel (the Fight, Camp and Party panels send it) and a typed `.bot action <intent>` in chat. Both answer with the same `TBM:ACTION_ACK|...` / `TBM:ACTION_ERR|...` line, which is what TB prints in chat for the typed form.
@@ -118,6 +120,7 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - The switch `TortoiseBots.Player.Commands` (default `1`) turns the player `.bot` verbs off; `TortoiseBots.Player.MaxBots` (default `4`, `0` to `39`, a higher value clamped to `39`) caps how many owned bots one account logs in.
 - `.bot revive` is on (`TortoiseBots.Player.Revive = 1`) and the per-bot wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s); `TortoiseBots.Player.ReviveTestMode = 1` is for test servers and lifts the alive, combat and wait rules for a non-GM caller.
 - By default, `.bot summon` requires you to be alive. In a dungeon, you can wait for a raise or release and come back in.
+- Late bots can still join you on the way from the meeting stone to the portal. If you leave the dungeon area while `.bot dungeon` is waiting, they stay put and you get one report.
 - `.bot dungeon` is on (`TortoiseBots.Player.DungeonTeleport = 1`; `0` leaves it to GameMasters); it needs a group of `TortoiseBots.Player.DungeonTeleportMinGroup` online members (default 5) and, with `TortoiseBots.Player.DungeonTeleportRequireRoles = 1`, at least 1 tank, 1 healer and 3 damage dealers, and a per-character `TortoiseBots.Player.DungeonTeleportCooldown` wait (default 60 s). GameMasters skip the switch, group and wait rules.
 
 ## GameMaster commands (`.tb`)

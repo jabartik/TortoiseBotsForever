@@ -3,9 +3,9 @@
 // One rule for every gear path that takes an item off a bot (fresh-seed
 // cleanup, level top-up, hire provisioning, `.tb gear`, `.bot autogear`,
 // `.bot regear`, `.autogear`): a piece a player is behind goes to the bags,
-// then to the bot's own mailbox (the core's 30-day expiry); it is never
-// silently destroyed. Only a masterless pool bot keeps the destroy behaviour,
-// so bulk re-seeding does not stuff bags with replaced starter gear.
+// then to the bot's own mailbox (the core's 30-day expiry). Temporary items
+// have no saved row and are discarded if the bags are full. A masterless pool
+// bot discards its replaced gear so bulk re-seeding does not stuff its bags.
 //
 // The decision is the pure policy in policy/provision/ReplacedGearPolicy.h;
 // this seam owns the bag/mail move and gathers the facts from the host
@@ -26,7 +26,7 @@ namespace TortoiseBots
 
 enum class ReplacedGearOutcome : uint8_t
 {
-    Destroyed, // masterless pool bot, throwaway gear of the running operation, or nothing to move
+    Destroyed, // temporary item with no bag space, throwaway gear, masterless pool bot, or nothing to move
     Stored,    // kept in the bags
     Mailed,    // bags full: the bot's own mailbox, the core's default 30-day expiry
 };
@@ -53,8 +53,7 @@ private:
 // it under the rule above. The caller must not touch the item afterwards.
 ReplacedGearOutcome ReleaseReplacedItem(Player* bot, Item* item);
 
-// The keep-only half of the same move: the bags, else the bot's own mailbox,
-// never a destroy. `.tb equip` uses it for an off hand its two-hander
+// Keeps saved gear in the bags or the bot's own mailbox. `.tb equip` uses it for an off hand its two-hander
 // displaces, because that command keeps what it moves and only an explicit
 // `replace`, after the swap, may destroy a displaced piece. The caller must
 // not touch the item afterwards.

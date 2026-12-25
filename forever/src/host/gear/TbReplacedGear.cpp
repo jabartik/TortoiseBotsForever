@@ -118,9 +118,9 @@ ReplacedGearOutcome StoreOrMail(Player* bot, Item* item)
         return ReplacedGearOutcome::Stored;
     }
 
-    // The direct mail below bypasses the core's loot-mark check.
+    // The direct mail below bypasses the core's loot-mark check and needs a saved item.
     auto const guid = item->GetGUID().GetCounter();
-    if (RunGivenItems::IsFreeAmmo(guid) && HireLifecycle::Instance().IsHired(bot->GetGUID()))
+    if (RunGivenItems::Has(guid))
     {
         RunGivenItems::Remove(guid);
         bot->DestroyItem(bag, slot, true);
