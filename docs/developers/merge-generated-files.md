@@ -73,7 +73,8 @@ must resolve them by regenerating the file yourself (the union rule for `CHANGEL
 ## After a merge
 
 When a merge changes a generated file on both sides, the driver keeps our copy, prints a reminder,
-records the path in `.git/tbf-regen-pending` (per worktree) and leaves the file unresolved, so git
+records the path in `tbf-regen-pending` inside the directory from `git rev-parse --absolute-git-dir`,
+and leaves the file unresolved, so git
 cannot commit the stale bytes. It runs with `set -eu`: a call without a path, a source file git cannot
 read or a git command it cannot complete exits non-zero and stops the merge instead of recording a
 half-written entry. Before committing the merge, run:
@@ -82,8 +83,10 @@ half-written entry. Before committing the merge, run:
 tools/regen-after-merge.sh
 ```
 
-The script runs every generator once (config, decision capture, docs lists, boss data and, when a core
-checkout at the pin is present, the instance tables), runs `python3 tools/boss_data.py check` after the boss
+The script runs every generator once (config, decision capture, docs lists, boss data and the instance tables when
+it can use a core checkout at the pin). Set `FOREVER_CORE` to the core checkout if it is elsewhere. If that checkout
+has the pinned commit locally, the script can use a temporary worktree at the pin. It runs
+`python3 tools/boss_data.py check` after the boss
 data build, then each generator's `--check` (and the run-knob table test), then
 `python3 tools/verify_config_usage.py --conf forever/conf/aiplayerbot.conf.dist`. Any failing
 step exits non-zero, including the config-usage check, so a config key nothing consumes stops the
@@ -137,10 +140,11 @@ git status --short
 git add forever/data/run-knobs-139.tsv docs/server/config-keys.md \
         forever/conf/aiplayerbot.conf.dist runtime/DecisionCaptureFields.gen.h \
         docs/README.md docs/manifest.yaml docs/play/dungeons-and-raids.md docs/play/dungeon-reference.md \
-        forever/data/forever-instances.csv forever/docs/FOREVER-INSTANCES.md \
         tools/observability/web/data/boss_abilities.json \
         tools/observability/web/data/trash_abilities.json \
         tools/observability/internal/bosstactics/raids.csv
+# Also stage the instance tables if the script regenerated them.
+# git add forever/data/forever-instances.csv forever/docs/FOREVER-INSTANCES.md
 git commit --no-edit
 ```
 

@@ -13,7 +13,7 @@ follow [`CONTRIBUTING.md`](CONTRIBUTING.md).
    request. In review you answer the questions, not the agent.
 2. **Test for real.** Compiling is not testing. Run it, and check the
    behaviour in game where it matters. Say what you did not test.
-3. **Say that an agent helped.** Tick the box in the pull request template.
+3. **Say that an agent helped.** Include that in the pull request description.
 4. **Write the issue and the description yourself.** Use the agent's draft as
    a start, then cut it down to what a reader needs. No pasted walls of
    generated text.
@@ -36,7 +36,7 @@ results than one long conversation.
    issue asks; nothing extra.
 4. **Self-review.** Before the pull request, a fresh session with a strong
    model reviews the whole diff against the issue. Fix what you agree with.
-5. **Pull request.** Fill in the template (see below), read the final diff
+5. **Pull request.** Fill in the fields below, read the final diff
    once more, then open it against `dev` or the feature branch.
 
 A feature that needs several rounds of this lives on its own feature branch

@@ -119,8 +119,13 @@ The hours clock is memory-only: it survives neither a restart nor a relog, like 
 
 ## Not in this build
 
-The Turtle order engine's own travel values (`guild order`, `has guild travel order`, `guild order farm item`) are not registered on this core: the host farm leg above owns the zone plan and the move. Sub-orders, the need list, keep/restock rounds, the order time limit and the relist ledger are all wired in the single host store above.
+The Turtle order engine's `guild order` and `guild order farm item` values are not registered on this core. The slice
+registers `has guild travel order` and `has guild order delivery` backed by the host order row. The host farm leg
+above owns the zone plan and the move. Sub-orders, the need list, keep/restock rounds, the order time limit and the
+relist ledger are all wired in the single host store above.
 
-The nearby-management errand (`guild manage nearby`) is not registered here either: the legacy action is outside the slice, so no bot promotes, demotes or invites members on its own. The owner's whispered roster words above are the only path, and the management gate refuses those in a mixed guild.
+The `guild manage nearby` action is registered and can invite nearby unguilded players automatically with
+`AiPlayerbot.RandomBotGuildNearby` on. It cannot promote or demote members. The management gate refuses the
+automatic invite and the owner's whispered roster changes in a mixed guild where bots hold the bot rank.
 
 The host also has no craft-leftover deposit pass: a bought reagent the craft did not consume, or a surplus whose relist was refused, stays in the bot's bags.

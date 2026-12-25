@@ -72,19 +72,21 @@ custom content. See [Known limitations](docs/play/known-limitations.md).
 
 ## 🛠️ Quick Build
 
-The module is its own repository and does not depend on a core branch: clone it into `src/modules/TortoiseBots` of any
-ForeverCore checkout that has the module system (`src/modules`), such as branch `forever`, and build.
+The module is its own repository: clone it into `src/modules/TortoiseBots` of the pinned ForeverCore checkout and
+build from the core root.
 
 The tested core is the commit in [`forever/PINNED_CORE`](forever/PINNED_CORE), a release commit of branch `forever`.
 The core author's `forever-bots` branch adds his own bot module (PlayerbotV2); this module does not need it, and the
 build stops with an error if both bot modules are switched on (`BUILD_PLAYERBOT_V2=0` is the default).
 
 ```bash
-# inside your Karrz1/ForeverCore checkout (branch forever, at the pinned commit)
+# Inside your ForeverCore checkout on Linux
 git clone https://gitlab.com/tortoisebots/TortoiseBotsForever.git src/modules/TortoiseBots
+git checkout --detach "$(cat src/modules/TortoiseBots/forever/PINNED_CORE)"
 
-cmake -S . -B build -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
-cmake --build build -j"$(nproc)"
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/install" \
+  -DBUILD_TORTOISEBOTS=1 -DTORTOISEBOTS_SLICE1=ON
+cmake --build build --parallel
 cmake --install build
 ```
 
@@ -99,7 +101,8 @@ cmake --install build
   applies them once their folder is listed in `updates_include`; [`forever/sql/README.md`](forever/sql/README.md) has the
   steps.
 
-See [Install](docs/server/install.md) and [Configuration & Tuning](docs/server/configuration.md) for the rest.
+See [Install](docs/server/install.md) for prerequisites and the Windows build, and
+[Configuration & Tuning](docs/server/configuration.md) for settings.
 
 ### For developers
 

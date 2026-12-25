@@ -45,32 +45,55 @@ A bot is a `TortoiseBots::BotSession`, a `WorldSession` subclass created with th
 | :--- | :--- |
 | Login | `BeginLogin(characterGuid)` builds the core's `LoginQueryHolder` and enters the world through the normal `HandlePlayerLogin` path, on the world thread. |
 | Transport | No socket. The core skips socket teardown and the account-level `online` write, and clears only the bot character's online flag. |
-| Inbound packets | Dropped, except `SMSG_SPELL_FAILURE`, `SMSG_CAST_FAILED` and `SMSG_SPELL_DELAYED` for the bot's own cast, which are copied into a bounded cast-result queue for the engine; `SMSG_READY_CHECK_STARTED`, whose fields the session keeps for the engine's `ready check` trigger (`host/TbReadyCheck.h`), the bot then answering through the core's own response handler; `SMSG_ROLE_POLL_INFORM`, kept as a pending role poll for the world tick that answers through the core's `CMSG_SET_ROLE` handler (`host/TbHostLfgRoles.h`); `SMSG_BUY_FAILED` and `SMSG_INVENTORY_CHANGE_FAILURE`, reduced to the result code for the failure queue below; `SMSG_SUMMON_REQUEST` and `SMSG_PARTY_INVITE`, kept as a pending flag for the world thread, which answers through `Player::SummonIfPossible` and the core's `PartyInviteResponse` handler (`host/TbHostSummonFlow.h`); the two quest-share offers (`SMSG_QUEST_GIVER_QUEST_DETAILS` with a sharing player, `SMSG_QUEST_CONFIRM_ACCEPT`), whose opcode the session keeps so the share poll can take a hand share with its sharer as the quest's giver and the game's party offer with no giver; and the guild offers: an owned alt's `SMSG_GUILD_INVITE` and `SMSG_PETITION_SHOW_SIGNATURES`, or any other bot's `SMSG_PETITION_SHOW_SIGNATURES`, copied into one host slot per bot and acted on by the world tick (`host/TbHostAltGuild`). The signature-list packet carries no sender, so the service also reads `CMSG_OFFER_PETITION` on the offering session (`ServerScript::OnPacketReceive`) and keeps that sender as a short-lived proof: an owned alt signs only an offer its own account made, a pool/free bot asks its own security check about that sender (`host/TbHostCharterSign`), and a request from anybody else never signs and never clears a stored proof. A queued client packet keeps its four opcode bytes at the front of the buffer and its read position at the payload (`WorldSocket::ReadDataHandler`), so the hook reads the offer from that position, never from byte 0. |
+| Server packets | The session reads the packets listed below. |
 | Cast-result queue | Thread-safe; any sending thread may push. The engine drains it on the world thread at the start of the bot's turn. A refusal the engine caused synchronously is counted instead of queued. |
 | Failure queue | The core's failed purchases and equipment changes (`SMSG_BUY_FAILED`, `SMSG_INVENTORY_CHANGE_FAILURE`), reduced to the opcode and the core's result code. Thread-safe; the engine's tell trigger takes one on the world thread and the notice is consumed when it is raised, so the same failure is never whispered twice (`host/TbFeedback.h`). |
 | Teleports | The session acknowledges pending teleports and calls the host's teleport hook so the engine sees the landing. |
 | Logout | `RequestLogout(reason)`; the next tick logs the character out. The engine brain is destroyed first. |
+
+The session drops other server packets. It copies `SMSG_SPELL_FAILURE`, `SMSG_CAST_FAILED` and
+`SMSG_SPELL_DELAYED` for the bot's own cast into the bounded cast-result queue. It keeps the fields of
+`SMSG_READY_CHECK_STARTED` for the engine's `ready check` trigger (`host/TbReadyCheck.h`). The bot replies through
+the core's response handler. `SMSG_PARTY_UPDATE` discards a pending ready check when the bot leaves its group.
+`SMSG_ROLE_POLL_INFORM` is kept for the world tick, which answers through the core's `CMSG_SET_ROLE` handler
+(`host/TbHostLfgRoles.h`). `SMSG_BUY_FAILED` and `SMSG_INVENTORY_CHANGE_FAILURE` feed the failure queue.
+
+The session keeps `SMSG_SUMMON_REQUEST` and `SMSG_PARTY_INVITE` pending for the world thread, which answers through
+`Player::SummonIfPossible` and the core's `PartyInviteResponse` handler (`host/TbHostSummonFlow.h`). It records the
+opcode of each quest-share offer. The share poll takes a hand share (`SMSG_QUEST_GIVER_QUEST_DETAILS`) with its
+sharer as the quest giver and the game's party offer (`SMSG_QUEST_CONFIRM_ACCEPT`) with no giver.
+
+The session copies an owned alt's `SMSG_GUILD_INVITE` and any bot's enabled `SMSG_PETITION_SHOW_SIGNATURES` into
+a host slot per bot for the world tick (`host/TbHostAltGuild`). The signature-list packet carries no sender.
+The service reads `CMSG_OFFER_PETITION` on the offering session (`ServerScript::OnPacketReceive`) and keeps
+a short-lived record of the sender. An owned alt signs only offers from its own account and a pool or free bot
+checks the sender's permissions (`host/TbHostCharterSign`). A request from anybody else can neither sign nor
+clear a stored record. A queued client packet keeps its four opcode bytes at the front of the buffer
+(`WorldSocket::ReadDataHandler`). The hook reads the offer from the packet's read position at the payload.
 
 ## 3. Lifecycle
 
 `BotMgr` is the only owner of bot records and sessions.
 
 ```text
-BotMgr::Login(characterGuid, master, free, pool, owned)
+BotMgr::Login(characterGuid, master, free, pool, owned, engine, allowRaid)
 BotMgr::Logout(characterGuid, reason)
 BotMgr::LogoutAll(reason)
-BotMgr::CreateCharacter(accountId, name, race, class, gender)
+BotMgr::CreateCharacter(accountId, name, race, class, gender, surname)
 BotMgr::Update(diff)            <- WorldScript::OnBeforeMapsUpdate
 ```
 
 Rules the manager enforces:
 
-- **One session per game account**, except owned bots of the same Battle.net account under the stated conditions. No caller can put two characters of an account into the world.
+- **One bot session per game account**, except when the game account belongs to the same Battle.net account as the
+  active owner and all bots already on it are that owner's alts.
 - **A new character gets a rolled look.** `CreateCharacter` picks one valid choice for every customisation group the race and gender have (from ForeverCore's own DB2 tables), checks the set with the core's appearance check and keeps the default look if the check refuses. Only creation rolls; an existing character keeps the look it loaded.
-- **A bot is always a free bot when it has no master** and the engine is wanted: it grinds, loots and corpse-runs on its own. A masterless bot without the engine stands still.
+- **Free mode requires a masterless bot and an engine.** A bot in free mode grinds, loots and corpse-runs on its own.
+  A masterless bot without the engine stands still.
 - **A masterless bot that keeps dying is moved out.** On the dead-to-alive transition `BotMgr::TrackLife` calls `relocate::PostRevive` (`host/TbHostRelocate.cpp`, rules in `ai/playerbot/policy/death/RelocationPolicy.h`): a pool or otherwise free bot, with no master and no real player in its group, standing where the validated area level exceeds its own by more than five (or in a guarded hostile town, an isolated start zone or a town death loop) after the deaths the rule needs, is teleported once to a validated level-fitting zone; a sub-10 bot woken outside its band is sent home instead. `AiPlayerbot.RelocateHopelessDeaths = 0` turns both off.
 - **The owner reclaims the character.** If the account's real session starts loading while a bot is in the world, the bot is asked to log out after a short guard window; its `Player` leaves and the human keeps the character.
-- **Master grace.** A bot whose master logs out waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs out. An owned (`.bot add`) bot does not wait: it logs out with its owner.
+- **Master grace.** A bot whose master logs out normally waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs
+  out. An owned (`.bot add`) bot leaves with its owner. A quest buddy returns to the pool without using master grace.
 - **Shutdown.** The world script saves and logs out every bot while the world is still up.
 
 ## 4. Script hooks
@@ -108,12 +131,15 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 
 | Entry | Path | Rules |
 | :--- | :--- | :--- |
-| `.tb …` | `forever/src/TbScripts.cpp` command table, handlers in `forever/src/host` | GM permission by default; the console may use most rows. `.tb create` needs the account-creation permission; `.tb pool prune` needs the GM permission and `confirm` for the destructive half. |
+| `.tb …` | `forever/src/TbScripts.cpp` and `host/player/TbTbPlayerCmd.cpp` | See the permission rules below. |
 | `.bot …` | `host/player/TbPlayerCmd.cpp` | Player words (help/version/features, who/roster/list, add, logout/remove, follow/stay/attack/flee, summon, revive, stats, maintenance, choice/service/totem/blessing/behavior, autogear, lfg). Inline on the world thread. |
 | TBM addon messages | `host/TbAddonChannel.cpp` plus the `TbAddon*` verb services | Prefix `TBM`; bounded queue; a separate world `OnUpdate` drain; Send/Ack/Err answers. |
 | Bot chat | `host/chat/TbChatIn.cpp` | `PlayerScript::OnChat` copies the line; the engine's `chat` strategy turns registered words into triggers/actions. |
 
-`.bot` and `.tb` are separate surfaces: `.tb` is the server operator's/test surface, `.bot` is the player's. Do not document one as the other.
+`.tb` provides the server operator's test and administration commands. The console may use most command table rows.
+`.tb create` needs the account-creation permission. `.tb pool prune` needs GM permission, and its `confirm` form also
+needs the account-deletion permission. Players can use `.tb los` and the scope-checked subset in
+`host/player/TbTbPlayerCmd.cpp`. `.bot` is the main player command.
 
 ## 7. Host services
 
@@ -176,7 +202,8 @@ The provider reads no database and keeps no `Player` pointer across ticks; `snap
 
 ## 8. Data helpers
 
-The module reads item and spell data through ForeverCore's own `ItemTemplate` and `SpellInfo`. Two small headers keep the classic values that the core does not expose directly:
+The module reads item and spell data through ForeverCore's own `ItemTemplate` and `SpellInfo`. Three headers keep
+the classic values and rank links the core does not expose directly:
 
 - `host/TbItemTemplateHelpers.h` — item facts the core keeps behind accessors or in another table (damage rows, required level, stack size, effect category/spell id, resistances).
 - `host/TbSpellHelpers.h` — classic spell values from the core's `classic_spell_value`/`classic_spell_cost` rows (effect base points, dice, mana), the school index of a school mask, the Classic name for a core-renamed spell, and the immunity/power questions.
@@ -201,7 +228,7 @@ never writes encounter state. `TbRunRitualPure.h` holds bounded transition rules
 | Bot AI, strategy graph, decisions | Module (engine brain, slice build) |
 | Bot commands and chat | Module |
 | Pool registry rows | Module (`forever/sql` tables) |
-| Durable module tables | Module migrations in `forever/sql/{world,characters}` |
+| Durable module tables | Module migrations in `forever/sql/{world,characters,hotfixes}` |
 | Module settings | `forever/conf/tortoisebots.conf.dist` |
 | Engine settings | `forever/conf/aiplayerbot.conf.dist` (generated from the code's reads) |
 
@@ -209,10 +236,11 @@ never writes encounter state. `TbRunRitualPure.h` holds bounded transition rules
 
 Before claiming a module/core pair works:
 
-- `forever/tools/slice_registry_check.py` — the generated registry matches the full build's keys and creators.
+- `python3 forever/tools/slice_registry_check.py --quiet` checks the generated keys and creators.
 - `python3 forever/tools/gen_aiplayerbot_conf.py --check` — the shipped engine config is current.
 - `python3 tools/verify_okf.py` — the docs graph and links resolve.
-- The module build with `TORTOISEBOTS_SLICE1` on, and the option-off build, both configure and compile.
+- Configure and compile with `BUILD_TORTOISEBOTS=1` and `TORTOISEBOTS_SLICE1` both `ON` and `OFF`.
+- Configure and compile the core with `BUILD_TORTOISEBOTS=0` to check the optional module boundary.
 
 [`UNPORTED.md`](../../forever/docs/UNPORTED.md) and the notes in `forever/docs/` record why a feature is out and what porting it needs.
 

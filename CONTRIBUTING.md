@@ -1,6 +1,6 @@
 # Contributing to TortoiseBots
 
-Thanks for helping make PlayerBots better for Tortoise WoW. Bug reports,
+Thanks for helping make PlayerBots better for WoW Forever. Bug reports,
 feature ideas, documentation improvements, testing, and code contributions are
 all welcome.
 
@@ -36,8 +36,8 @@ issue  ->  your branch  ->  PR into dev (owner approves)  ->  dev into main (own
    makes releases. Right after a release, raise the number in `VERSION.txt`
    in `dev` to the released one: releases are not merged back into `dev`, and
    a build from `dev` names the number in that file.
-5. **Big new features are opt-in.** A big new feature or system (a new mode,
-   a new way of controlling bots) ships behind a config key that is off by
+5. **Big new features have a switch.** A big new feature or system (a new mode,
+   a new way of controlling bots) ships behind a config key that is on by
    default. Fixes and smaller behaviour improvements do not need one.
 6. **Test it and say how.** Build, run, and check in game where it matters.
    Say clearly what you did not test.
@@ -52,9 +52,15 @@ Using an AI agent? Read [`AGENTIC_GUIDELINES.md`](AGENTIC_GUIDELINES.md).
 TortoiseBots targets the `forever` branch of
 [`Karrz1/ForeverCore`](https://github.com/Karrz1/ForeverCore) (the pin
 is in `forever/PINNED_CORE`). Build and test integration changes against it.
-The release build (a `dev` to `main` merge request) and the release itself use exactly that commit and name it in the
-job log, the release notes and the `core-commit.txt` release file. To try another core, set the CI variable
-`BUILD_CORE_REF` to its full 40-character commit id (a branch or tag name is refused).
+The release build (a `dev` to `main` merge request) and the release itself use that commit by default. The jobs name
+the selected commit in the build log, the release notes and the `core-commit.txt` release file. To try another core,
+set the CI variable `BUILD_CORE_REF` to its full 40-character lowercase hexadecimal commit id.
+
+Follow the [Linux and Windows build steps](docs/server/install.md#quick-build). For integration changes, build with
+`BUILD_TORTOISEBOTS=1` and `TORTOISEBOTS_SLICE1` both `ON` and `OFF`, and check the core with `BUILD_TORTOISEBOTS=0`.
+Use a separate CMake build directory for each configuration. Run `bash tools/verify_all.sh` from the module root on
+Linux for the repository checks. The docs checks need Python 3 and PyYAML. Some Python tests also compile C++ test
+programs. Run the relevant in-game check separately for changes that affect play.
 
 Pull requests for this repository target TortoiseBots' `dev` branch (or a
 feature branch, see above), never `main`.
@@ -62,8 +68,8 @@ feature branch, see above), never `main`.
 ## Project guidelines
 
 - Keep TortoiseBots optional: the core must still build without the module.
-- Prefer module-only changes. If a core change is necessary, explain the
-  generic host capability it provides and why an existing seam is insufficient.
+- Keep changes in the module. If it needs a core change, request the generic
+  host capability upstream and explain why an existing seam is insufficient.
 - Do not reintroduce direct bot coupling such as `WorldSession::GetBot()` or
   `m_bot` into normal core gameplay code.
 - Keep SQL migrations in the appropriate `forever/sql/world`,
@@ -83,7 +89,7 @@ feature branch, see above), never `main`.
 ## Pull requests
 
 The description is for a person who has not seen your code. Keep it short and
-plain, and fill in the template:
+plain, and include these fields:
 
 - **Issue:** the issue it belongs to (`Closes #123`) or the bug it fixes
   (`Fixes #123`). Required.

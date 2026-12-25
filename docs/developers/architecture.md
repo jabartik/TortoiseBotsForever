@@ -47,7 +47,7 @@ The module is built by this repository's root CMake (`BUILD_TORTOISEBOTS=1`). Th
 | :--- | :--- | :--- |
 | **1. Optional module** | The core compiles and runs with `BUILD_TORTOISEBOTS=0`. Bot AI, commands and host services never enter core source. | CMake returns early when the option is off; module sources live under `forever/src`. |
 | **2. No bot AI in the core** | The core owns sessions, maps, spells and packets; the module owns bot records, decisions and strategies. The core's bot-specific surface is the session `isBot` flag and the generic accommodations that read it. | Module-only sources; the core is unmodified apart from the public script and session API. |
-| **3. Module-owned bot sessions** | A bot is a `TortoiseBots::BotSession`, a `WorldSession` subclass constructed with the core's `isBot` flag. It logs in through the normal character load, has no socket, and drops everything the server sends except the cast-result packets the engine reads. | `BotSession` uses only public `WorldSession` members; the core writes `online` state per character for bot sessions. |
+| **3. Module-owned bot sessions** | `BotSession` owns the headless login. | See the session rules below. |
 | **4. One world thread** | Bot records, AI objects, strategy graphs and host services are touched on the world thread only. Hooks that can run elsewhere queue a copy and the world tick drains it. | `BotMgr::Update` runs from `WorldScript::OnBeforeMapsUpdate`; the addon channel has its own queue. |
 
 The build also refuses to configure with the core's own PlayerbotV2 module enabled: two bot systems would register two `.bot` command sets and two session drivers.
@@ -64,14 +64,19 @@ The `isBot` flag is read by generic mechanics that must treat a socketless actor
 
 ## 3. Module-owned bot sessions
 
-`BotSession` is a normal `WorldSession` created with the core's `isBot` flag. It:
+`TortoiseBots::BotSession` subclasses `WorldSession`, uses its public members and sets the core's `isBot` flag. It:
 
 - starts the ordinary character load (`LoginQueryHolder`) and enters the world through `HandlePlayerLogin`;
-- sends nothing and keeps nothing the server sends, except `SMSG_SPELL_FAILURE`, `SMSG_CAST_FAILED` and `SMSG_SPELL_DELAYED` for the bot's own cast, copied into a bounded queue for the engine, and the guild offers (`SMSG_GUILD_INVITE` for an owned alt, `SMSG_PETITION_SHOW_SIGNATURES` for any bot whose offer sink is on), copied into the host's slot for the world tick;
+- sends nothing over the network. It copies `SMSG_SPELL_FAILURE`, `SMSG_CAST_FAILED` and `SMSG_SPELL_DELAYED` for the
+  bot's own cast into a bounded queue for the engine. It copies guild offers into the host's slot for the world tick
+  (`SMSG_GUILD_INVITE` for an owned alt and `SMSG_PETITION_SHOW_SIGNATURES` for any bot whose offer sink is on).
+  See the [host contract](host-api.md#2-bot-sessions) for the other intercepted packets;
 - has no socket, so the core skips socket teardown and the account-level `online` write, and clears only that character's online flag;
 - is owned by the module's `BotMgr`, not by the core's session map.
 
-`BotMgr::Login` refuses a second session on the same game account (owned bots of one Battle.net account may share a game account under the stated conditions). A bot is also logged out when the account's real session begins loading, so an owner reclaiming the character keeps it.
+`BotMgr::Login` refuses a second bot session on the same game account unless the account belongs to the active
+owner's Battle.net account and every bot already on it is that owner's alt. A bot is also logged out when the game
+account's real session begins loading, so an owner reclaiming the character keeps it.
 
 ## 4. One world thread
 
@@ -97,7 +102,13 @@ Player-facing entry points:
 
 `OnUnitDeath` runs before the core changes the dying unit's death state. It cancels a pending pet load on the bot's update thread, using only the dying bot and its attached pet. The pending database callback owns the pet object and disposes of it after cancellation.
 
-`BotMgr` owns every bot record and session. Logout paths drop the engine brain before the `Player` is deleted, because the legacy engine holds a `Player` pointer. At server shutdown the module saves and logs out every bot while the world is still up. A bot whose master logs out waits for the configured grace period, then logs out; an owned bot leaves with its owner instead of waiting. The dead-to-alive transition in `BotMgr::TrackLife` is also where the post-revive rescue runs (`relocate::PostRevive`, rules in `ai/playerbot/policy/death/RelocationPolicy.h`): it moves a masterless bot that keeps dying where it cannot survive, and sends a stranded sub-10 bot home.
+`BotMgr` owns every bot record and session. Logout paths drop the engine brain before the `Player` is deleted,
+because the legacy engine holds a `Player` pointer. At server shutdown the module saves and logs out every bot while
+the world is still up. A bot whose master logs out normally waits for the configured grace period, then logs out. An
+owned bot leaves with its owner, and a quest buddy returns to the pool without using master grace. The dead-to-alive
+transition in `BotMgr::TrackLife` is also where the post-revive rescue runs (`relocate::PostRevive`, rules in
+`ai/playerbot/policy/death/RelocationPolicy.h`): it moves a masterless bot that keeps dying where it cannot survive,
+and sends a stranded sub-10 bot home.
 
 ## Policy headers by domain
 
@@ -105,7 +116,10 @@ Pure decision rules live in `*Policy.h` headers grouped by domain: `ai/playerbot
 
 ## Onyxia observer
 
-The opt-in Onyxia observer is a module host service (`forever/src/host/TbOnyxia`), not a core boss-script change. It exists only in the slice build and only while a GM starts it with `.tb onyxia`; observations and watches are cleared independently for each bot and instance. Its core-free phase policy is covered by `tools/test_forever_onyxia.cpp`.
+The opt-in Onyxia observer is a module host service (`forever/src/host/TbOnyxia`). It exists only in the slice build.
+A GM starts a watch with `.tb onyxia <bot> observe <boss-guid>` or `.tb onyxia <bot> ground <boss-guid> <tank>`.
+Observations and watches are cleared independently for each bot and instance. Its core-free phase policy is covered
+by `tools/test_forever_onyxia.cpp`.
 
 ## Raid groups
 
