@@ -4,7 +4,7 @@
 // Inside a five-man dungeon a healer goes to a body farther than SightDistance
 // when nobody on the map is fighting; outdoors the same rule stops at
 // ReactDistance. The player is raised before a nearer bot, a body whose way
-// wakes an idle pack is passed over for 10 s, and a raiser below the spell's
+// wakes an idle pack is passed over until something moves (RaiseBlocks), and a raiser below the spell's
 // mana does not walk (its follow stands down for at most 60 s per body so
 // drinking can happen).
 //
@@ -38,7 +38,14 @@ namespace partyraise
         Outdoors,
     };
 
-    inline constexpr std::uint32_t kBlockedMs = 10000;
+    // A refused way (a pack on it, or no way at all) is read again when the body, the player or one of those creatures
+    // has moved, and after kBlockedMs when nothing has; never sooner than kBlockedReadMs after the last read.
+    inline constexpr std::uint32_t kBlockedMs = 20000;
+    inline constexpr std::uint32_t kBlockedReadMs = 1000;
+    // A refusal that stopped a walk already begun holds this long, so a wandering creature does not send her out,
+    // stop her and send her out again; only the death of a creature on the way (or the player's order) ends it sooner.
+    inline constexpr std::uint32_t kStoppedWalkHoldMs = 10000;
+    inline constexpr float kRaiseMovedYd = 3.0f;
     inline constexpr std::uint32_t kPendingReadMs = 1000; // the next look when a read has not tried every stand yet
     inline constexpr std::uint32_t kManaHoldMs = 60000;
     // How long a reach action's "unreachable body" note is trusted by the follow hold.
@@ -184,23 +191,72 @@ namespace partyraise
         return seesFromEnd;
     }
 
-    // A way judged blocked stays judged: she stays beside the player. The whole way is read again at most every
-    // kBlockedMs, without a walk, and the body is open again when that read finds it free, when she already stands in
-    // reach of it, on the player's order, or with a new death. `packs` are the creatures that blocked it.
+    struct RaiseSpot
+    {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+    };
+
+    struct RaisePackSeen
+    {
+        RaiseSpot at;
+        bool alive = false;
+        bool fighting = false;
+    };
+
+    // What a refusal was judged on: where the body and the player were, and the creatures on the way (in Block's order).
+    struct RaiseScene
+    {
+        RaiseSpot body, player;
+        std::vector<RaisePackSeen> packs;
+    };
+
+    inline bool RaiseSpotMoved(RaiseSpot const& then, RaiseSpot const& now)
+    {
+        float const x = now.x - then.x, y = now.y - then.y, z = now.z - then.z;
+        return x * x + y * y + z * z > kRaiseMovedYd * kRaiseMovedYd;
+    }
+
+    inline bool RaiseSceneChanged(RaiseScene const& then, RaiseScene const& now)
+    {
+        if (RaiseSpotMoved(then.body, now.body) || RaiseSpotMoved(then.player, now.player) ||
+            then.packs.size() != now.packs.size())
+            return true;
+        for (std::size_t i = 0; i < then.packs.size(); ++i)
+            if (then.packs[i].alive != now.packs[i].alive || then.packs[i].fighting != now.packs[i].fighting ||
+                RaiseSpotMoved(then.packs[i].at, now.packs[i].at))
+                return true;
+        return false;
+    }
+
+    inline bool RaiseBlockerDied(RaiseScene const& then, RaiseScene const& now)
+    {
+        for (std::size_t i = 0; i < then.packs.size() && i < now.packs.size(); ++i)
+            if (then.packs[i].alive && !now.packs[i].alive)
+                return true;
+        return false;
+    }
+
+    // A way judged blocked stays judged: she stays beside the player. The whole way is read again only when the scene
+    // has changed or after kBlockedMs, without a walk, and the body is open again when that read finds it free, when
+    // she already stands in reach of it, on the player's order, or with a new death. `packs` are the creatures that
+    // blocked it.
     template <class Pack>
     class RaiseBlocks
     {
     public:
-        void Note(RaiseTargetKey const& key, std::uint32_t nowMs, float rangeYd, std::vector<Pack> packs)
+        void Note(RaiseTargetKey const& key, std::uint32_t nowMs, float rangeYd, std::vector<Pack> packs, RaiseScene scene,
+            bool stoppedWalk = false)
         {
             if (blocks_.size() > 64)
                 blocks_.clear();
-            blocks_[key.first] = Block{ key.second, nowMs, rangeYd, std::move(packs) };
+            blocks_[key.first] = Block{ key.second, nowMs, rangeYd, std::move(packs), std::move(scene), stoppedWalk, nowMs };
         }
 
-        // inReach(rangeYd): she sees the body from within reach. stillBlocked(rangeYd, packs): the whole way, read now.
-        template <class InReach, class StillBlocked>
-        bool Blocked(RaiseTargetKey const& key, std::uint32_t nowMs, InReach inReach, StillBlocked stillBlocked)
+        // inReach(rangeYd): she sees the body from within reach. sceneNow(packs): what the refusal is judged on, now.
+        // stillBlocked(rangeYd, packs): the whole way, read now.
+        template <class InReach, class SceneNow, class StillBlocked>
+        bool Blocked(RaiseTargetKey const& key, std::uint32_t nowMs, InReach inReach, SceneNow sceneNow,
+            StillBlocked stillBlocked)
         {
             auto const itr = blocks_.find(key.first);
             if (itr == blocks_.end())
@@ -208,11 +264,18 @@ namespace partyraise
             Block& block = itr->second;
             if (block.death == key.second && !inReach(block.rangeYd))
             {
-                if (static_cast<std::uint32_t>(nowMs - block.judgedMs) < kBlockedMs)
+                std::uint32_t const age = nowMs - block.judgedMs;
+                if (block.stoppedWalk && static_cast<std::uint32_t>(nowMs - block.refusedMs) < kStoppedWalkHoldMs &&
+                    !RaiseBlockerDied(block.scene, sceneNow(block.packs)))
+                    return true;
+                if (age < kBlockedReadMs || (age < kBlockedMs && !RaiseSceneChanged(block.scene, sceneNow(block.packs))))
                     return true;
                 block.judgedMs = nowMs;
                 if (stillBlocked(block.rangeYd, block.packs))
+                {
+                    block.scene = sceneNow(block.packs);
                     return true;
+                }
             }
             blocks_.erase(itr);
             return false;
@@ -238,6 +301,9 @@ namespace partyraise
             std::uint32_t judgedMs = 0;
             float rangeYd = 0.0f;
             std::vector<Pack> packs;
+            RaiseScene scene;
+            bool stoppedWalk = false;
+            std::uint32_t refusedMs = 0;
         };
         std::map<std::uint64_t, Block> blocks_;
     };

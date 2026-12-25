@@ -289,7 +289,9 @@ void ProcessGroup(Group* group, pure::GroupFacts const& groupFacts, std::int64_t
     groupState.touchedMs = nowMs;
 
     // Rule 1 and rule 2's tracker: the healer and other mana users drinking, and the combat low-mana line.
-    for (Player* member : members)
+    std::vector<Player*> asked = members;
+    pure::OrderByNeed(asked, groupFacts, [](Player* member) { return ManaPct(member); });
+    for (Player* member : asked)
     {
         if (!IsBotPlayer(member))
             continue;

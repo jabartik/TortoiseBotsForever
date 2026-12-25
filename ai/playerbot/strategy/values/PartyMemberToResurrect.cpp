@@ -61,7 +61,7 @@ Unit* PartyMemberToResurrect::Calculate()
 {
     // R1: in a party led by a real player (five-man dungeon, or outdoors) an out-of-combat
     // healer goes to a dead member beyond the 60 yd spell sight: the player first, then the
-    // nearest, skipping a body whose way woke a pack for 10 s.
+    // nearest, skipping a body whose way was refused.
     bool const inDungeon = ai->InPlayerLedDungeon();
     bool const outdoors = ai->InPlayerLedOutdoors();
     if ((inDungeon || outdoors) && !bot->IsInCombat() && bot->GetGroup())

@@ -1,4 +1,4 @@
-// Package dungeons indexes the run summaries the module's run trace recorder writes (`.bot trace`, runtime/RunTrace*,
+// Package dungeons indexes the run summaries the module's run trace recorder writes (`.tb trace`, runtime/RunTrace*,
 // docs/server/run-trace.md) and answers the Dungeon runs tab (GET /api/v1/dungeon-runs): success rate, clear times, boss kill times, wipe spots.
 //
 // It only reads files. It never touches a database and never writes. The summaries are read tolerantly: the recorder on
@@ -317,7 +317,7 @@ func furthestOf(r json.RawMessage) string {
 	return clip(rawString(r), 80)
 }
 
-// ParseDriver reads `driver`: a "model:effort:label" string (what `.bot trace start ... driver=` takes), "human", or an object.
+// ParseDriver reads `driver`: a "model:effort:label" string (what `.tb trace start ... driver=` takes), "human", or an object.
 func ParseDriver(r json.RawMessage) Driver {
 	d := Driver{}
 	if o := rawObj(r); o != nil {

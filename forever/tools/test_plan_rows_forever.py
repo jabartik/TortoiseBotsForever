@@ -39920,6 +39920,7 @@ def main():
                       ('scholomance geographic order 1222', test_scholomance_geographic_order_1222),
                       ('scholomance route 1225 live rows and pins', test_scholomance_route_1225),
                       ('shadowfang_keep route 1225 live rows', test_shadowfang_keep_route_1225),
+                      ('blackfathom_deeps route 1225 live rows', test_blackfathom_route_1225),
                       ('dire_maul_west without the Eldreth hall 1265', test_dire_maul_west_no_eldreth_hall_1223),
                       ('dire_maul_west Illyanna first 1265', test_dire_maul_west_illyanna_first_1223),
                       ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
@@ -42725,6 +42726,48 @@ def test_shadowfang_keep_route_1225():
     kept, kept_units = apply_migration(wrong, before_units, text, 'shadowfang_keep', source=name)
     if kept != wrong or sorted(map(repr, kept_units)) != sorted(map(repr, before_units)):
         problems.append('the guard does not hold: a plan whose boss row differs changed')
+    return problems
+
+
+BFD_ROUTE_1225_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_25_13_tortoisebots_plan_blackfathom_deeps_route_1225.sql')
+BFD_ROUTE_1225_DATA = os.path.join(HERE, 'testdata', 'blackfathom_deeps-1225-')
+
+
+def test_blackfathom_route_1225():
+    """The proven Blackfathom Deeps route (TBF #1265): the committed 384-step plan becomes the 394 rows of the TSVs (the
+    ten rows round the pools and the two approach rows before the shut portal); a second run changes nothing and a plan
+    in another state is left alone."""
+    name = os.path.basename(BFD_ROUTE_1225_MIG)
+    paths = [BFD_ROUTE_1225_MIG] + [BFD_ROUTE_1225_DATA + end for end in ('steps.tsv', 'units.tsv')]
+    problems = [f'{os.path.basename(path)} is missing' for path in paths if not os.path.exists(path)]
+    if problems:
+        return problems
+    text = open(BFD_ROUTE_1225_MIG, encoding='utf-8').read()
+    if header_counts(BFD_ROUTE_1225_MIG, 'blackfathom_deeps') != (7, 394, 142, 196):
+        problems.append(f'header counts are {header_counts(BFD_ROUTE_1225_MIG, "blackfathom_deeps")}')
+
+    before, before_units = final_plan('blackfathom_deeps', skip=name, upto=name)
+    if (len(before), len(before_units)) != (384, 196):
+        problems.append(f'the committed plan before the file is {len(before)}/{len(before_units)}, not 384/196')
+    got, got_units = final_plan('blackfathom_deeps', upto=name)
+    want_steps, want_units = _scholo_route_1225_expected(BFD_ROUTE_1225_DATA + 'steps.tsv',
+                                                         BFD_ROUTE_1225_DATA + 'units.tsv')
+    have_steps = {key: _scholo_route_1225_step_view(row) for key, row in got.items()}
+    have_units = {(int(u['leg']), int(u['seq']), int(u['idx'])):
+                  (int(u['entry']), float(u['x']), float(u['y']), float(u['z']), str(u['role'])) for u in got_units}
+    for label, have, want in (('step', have_steps, want_steps), ('unit', have_units, want_units)):
+        diff = sorted(k for k in set(have) | set(want) if have.get(k) != want.get(k))
+        if diff:
+            problems.append(f'{len(diff)} {label} rows differ from the live TSV: {diff[:3]}')
+
+    again, again_units = apply_migration(got, got_units, text, 'blackfathom_deeps', source=name)
+    if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    wrong = {k: dict(v) for k, v in before.items()}
+    wrong[(5, 32)]['y'] = 0
+    kept, kept_units = apply_migration(wrong, before_units, text, 'blackfathom_deeps', source=name)
+    if kept != wrong or sorted(map(repr, kept_units)) != sorted(map(repr, before_units)):
+        problems.append('the guard does not hold: a plan whose approach row differs changed')
     return problems
 
 

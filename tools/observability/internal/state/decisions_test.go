@@ -105,9 +105,11 @@ func TestDecisionsOldWindowAfterTrim(t *testing.T) {
 	if got := s.Decisions("c", 1000, 1050); len(got) != 0 {
 		t.Fatalf("evicted window returned %+v, want empty", got)
 	}
-	// A base row newer than the window's start (base ts 1020 > from 1010) must not be treated as standing at from.
-	if got := s.Decisions("c", 1010, 1120); len(got) != 0 {
-		t.Fatalf("base newer than from returned %+v, want empty", got)
+	// A change made inside the window (1020, after from 1010) whose frame was dropped is given with its own time, not as
+	// standing at from: without it the bot is blank until its next change.
+	got := s.Decisions("c", 1010, 1120)
+	if len(got) != 1 || got[0].Action != "shield slam" || got[0].T != 1020 {
+		t.Fatalf("change inside the window with its frame dropped: %+v, want shield slam at 1020", got)
 	}
 	// Once the window starts at or after the base row (1020 <= 1050) and the bot stands in the window's frames, it counts.
 	if got := s.Decisions("c", 1050, 1120); len(got) != 1 || got[0].Action != "shield slam" || got[0].T != 1020 {
