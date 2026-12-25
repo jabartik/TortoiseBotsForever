@@ -295,8 +295,8 @@ struct PetIdleStepNote
     bool wakes = false;
 };
 
-// TortoiseBots.Run.HoldClearOfIdle: whether the pet's walk to where the core lets it stop (touch, or its autocast spell's
-// range with sight) enters a sleeping pack's waking range. The same target is judged at most once a second; the answer is kept in between.
+// TortoiseBots.Run.HoldClearOfIdle: whether the pet's walk to where the core lets it stop (touch behind the target, or its
+// autocast spell's range with sight) enters a sleeping pack's waking range. The same target is judged at most once a second; the answer is kept in between.
 bool PetAttackIdleStepWakes(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target)
 {
     static thread_local std::map<std::pair<std::uint64_t, std::uint64_t>, PetIdleStepNote> notes;
@@ -307,9 +307,10 @@ bool PetAttackIdleStepWakes(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target
     float const chaseYd = pet->GetPetChaseDistance();
     float const stopYd = ai::PetAttackStopYd(sPlayerbotAIConfig.meleeDistance, pet->GetCombatReach(),
         target->GetCombatReach(), chaseYd, chaseYd > 0.0f && pet->IsWithinLOSInMap(target));
-    ai::StandPullWalkPoint const hit = ai::StandPullMeleeHitSpot(pet->GetPositionX(), pet->GetPositionY(),
-        pet->GetPositionZ(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), stopYd);
     ai::StandPullWalkPoint const at{pet->GetPositionX(), pet->GetPositionY(), pet->GetPositionZ()};
+    ai::StandPullWalkPoint const hit = ai::PetAttackStopPoint(at,
+        ai::StandPullWalkPoint{target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()},
+        target->GetOrientation(), stopYd, chaseYd <= 0.0f && target->GetVictim() != pet);
     bool wakes = false;
     if (ai::MoveOutCollisionWalkNeeded(at, hit))
     {
@@ -559,23 +560,6 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
     if (StandLeashPetHeld(ai, bot, target))
         return false;
 
-    // TortoiseBots.Run.HoldClearOfIdle: a pet not already on this target is not sent where its walk to the hit spot wakes an
-    // idle pack; while refused it is held passive and called to follow (a player's own order is exempt). The pet is left
-    // alone when it already has a target; the hold is let go when this order is allowed or its 20 s ran out.
-    if (ai::ClearOfIdleStepsOn(bot) && pet->GetVictim() != target && !ai::StandPullPlayerOrdered(ai, target) &&
-        !ai->PlayerPetOrdered(pet->GetGUID()) &&
-        (ai->IsIdlePetHoldParked() || PetAttackIdleStepWakes(ai, bot, pet, target)))
-    {
-        // A held pet is asked here too: an order whose walk is clear ends the hold, so the passive check below lets it go.
-        bool const refused = PetIdleHoldOrderRefused(ai, bot, pet, target);
-        if (refused)
-        {
-            if (!ai->IsIdlePetHoldParked())
-                ai::IdleStepRefusedLog(bot, "pet attack");
-            return false;
-        }
-    }
-
     // TortoiseBots.Run.RunnerGuard: no pet follows a runner into an idle pack.
     if (ai::RunnerGuardBeside(ai, bot, target))
         return false;
@@ -620,6 +604,24 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
     if (ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT) &&
         bot->GetDistance(target) >= ai->GetRange("spell"))
         return false;
+
+    // TortoiseBots.Run.HoldClearOfIdle: a pet not already on this target is not sent where its walk to the hit spot wakes an
+    // idle pack; while refused it is held passive and called to follow (a player's own order is exempt). The pet is left
+    // alone when it already has a target; the hold is let go when this order is allowed or its 20 s ran out.
+    if (ai::ClearOfIdleStepsOn(bot) && pet->GetVictim() != target && !ai::StandPullPlayerOrdered(ai, target) &&
+        !ai->PlayerPetOrdered(pet->GetGUID()) &&
+        (ai->IsIdlePetHoldParked() || PetAttackIdleStepWakes(ai, bot, pet, target)))
+    {
+        // Last of the refusals, so that a hold is never let go for an order that another rule then stops.
+        // A held pet is asked here too: an order whose walk is clear ends the hold, so the passive check below lets it go.
+        bool const refused = PetIdleHoldOrderRefused(ai, bot, pet, target);
+        if (refused)
+        {
+            if (!ai->IsIdlePetHoldParked())
+                ai::IdleStepRefusedLog(bot, "pet attack");
+            return false;
+        }
+    }
 
     // Don't send the pet to attack if set to passive
     if (pet->GetReactState() == REACT_PASSIVE)

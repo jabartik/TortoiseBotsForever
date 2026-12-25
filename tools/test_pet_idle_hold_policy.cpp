@@ -190,8 +190,32 @@ int main()
         CHECK(!walks(25.0f, PetAttackStopYd(1.5f, 0.5f, 1.5f, 30.0f, true)));     // the imp at 25 yd stands still
         CHECK(walks(25.0f, PetAttackStopYd(1.5f, 0.5f, 1.5f, 30.0f, false)));
         CHECK(walks(4.0f, 1.5f));
-        CHECK(!walks(4.0f, PetAttackStopYd(1.5f, 1.0f, 4.0f, 0.0f, false)));      // a wolf at 4 yd from a large enemy
+        CHECK(!walks(4.0f, PetAttackStopYd(1.5f, 1.0f, 4.0f, 0.0f, false)));      // chased by a large enemy at 4 yd
         CHECK(walks(12.0f, PetAttackStopYd(1.5f, 1.0f, 4.0f, 0.0f, false)));
+    }
+
+    // N3: a melee pet is sent BEHIND its target. The target at 0/0 looks at the party (east, orientation 0).
+    {
+        StandPullWalkPoint const target = P(0.0f, 0.0f);
+        StandPullWalkPoint const party = P(10.0f, 0.0f);
+        StandPullWalkPoint const back = PetAttackStopPoint(party, target, 0.0f, 5.0f, true);
+        CHECK(std::fabs(back.x + 5.0f) < 0.001f && std::fabs(back.y) < 0.001f);
+        StandPullWalkPoint const near = PetAttackStopPoint(party, target, 0.0f, 5.0f, false);
+        CHECK(std::fabs(near.x - 5.0f) < 0.001f && std::fabs(near.y) < 0.001f);
+        // Sleepers behind the target: the near side is clear, the real spot is not.
+        StandPullIdlePack sleeper;
+        sleeper.x = -16.0f;
+        sleeper.y = 0.0f;
+        sleeper.z = 0.0f;
+        sleeper.radius = 10.0f;
+        std::vector<StandPullIdlePack> const packs = {sleeper};
+        CHECK(MoveOutCollisionRouteRefused({party, back}, packs.data(), packs.size()));
+        CHECK(!MoveOutCollisionRouteRefused({party, near}, packs.data(), packs.size()));
+        // In reach but in front: it still walks round. Already behind, or chased by the target: it stays.
+        CHECK(MoveOutCollisionWalkNeeded(P(4.0f, 0.0f), PetAttackStopPoint(P(4.0f, 0.0f), target, 0.0f, 5.0f, true)));
+        CHECK(!MoveOutCollisionWalkNeeded(P(-4.0f, 0.5f), PetAttackStopPoint(P(-4.0f, 0.5f), target, 0.0f, 5.0f, true)));
+        CHECK(!MoveOutCollisionWalkNeeded(P(4.0f, 0.0f), PetAttackStopPoint(P(4.0f, 0.0f), target, 0.0f, 5.0f, false)));
+        CHECK(MoveOutCollisionWalkNeeded(P(0.0f, 4.0f), PetAttackStopPoint(P(0.0f, 4.0f), target, 0.0f, 5.0f, true)));   // beside
     }
 
     // N2: refused, then the bot's own next order is clear: the hold ends at once and the stance comes back.
