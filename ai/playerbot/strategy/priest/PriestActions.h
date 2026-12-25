@@ -66,18 +66,42 @@ namespace ai
             Unit* target = GetTarget();
             if (target && ai->HasAura(6788, target))
                 return false;
-            // A shield eats the hits a rage tank lives on (absorbed hits
-            // give no rage), so above the critical band the rows fall
-            // through to direct heals, in or out of combat; the critical
+            if (target && !ShieldAllowedOn(target))
+                return false;
+            return HealPartyMemberAction::isUseful();
+        }
+        // Judged again on the unit the shield is about to land on (class test priest-holy-pws-bear-bal: a shield
+        // landed on a bear at full health).
+        bool Execute(Event& event) override
+        {
+            Unit* target = GetTarget();
+            if (target && !ShieldAllowedOn(target))
+                return false;
+            return HealPartyMemberAction::Execute(event);
+        }
+
+    private:
+        bool InTankForm(Player* player)
+        {
+            return (player->GetClass() == CLASS_WARRIOR && ai->HasAura(71, player)) ||
+                (player->GetClass() == CLASS_DRUID && (ai->HasAura(5487, player) || ai->HasAura(9634, player)));
+        }
+
+        bool ShieldAllowedOn(Unit* target)
+        {
+            // Bear form or Defensive Stance with an enemy on it: a tank whatever role is recorded, bot or player.
+            if (target->IsPlayer() && !target->getAttackers().empty() && InTankForm((Player*)target))
+                return ShouldShieldEngagedRageTank(target->GetHealthPct(), target->GetHealth(),
+                    AI_VALUE2(uint32, "incoming damage", GetTargetName()));
+            // Nobody on it yet (before and between pulls): a shield eats the hits a rage tank lives on (absorbed
+            // hits give no rage), so above the critical band the rows fall through to direct heals; the critical
             // rows keep the shield.
-            if (target && !ShouldShieldTarget(TankForShield(target->IsPlayer() && ai->IsTank((Player*)target, false),
+            return ShouldShieldTarget(TankForShield(target->IsPlayer() && ai->IsTank((Player*)target, false),
                 target->IsPlayer() && PlayerbotAI::HasExplicitNonTankRole((Player*)target),
                 target->IsPlayer() && ((Player*)target)->GetClass() == CLASS_WARRIOR && ai->HasAura(71, target),
                 target->IsPlayer() && ((Player*)target)->GetClass() == CLASS_DRUID && (ai->HasAura(5487, target) || ai->HasAura(9634, target))),
                 target->GetPowerType() == POWER_RAGE,
-                target->GetHealthPct(), float(sPlayerbotAIConfig.criticalHealth)))
-                return false;
-            return HealPartyMemberAction::isUseful();
+                target->GetHealthPct(), float(sPlayerbotAIConfig.criticalHealth));
         }
     };
     BUFF_ACTION(CastInnerFireAction, "inner fire");
