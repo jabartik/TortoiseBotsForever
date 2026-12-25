@@ -303,7 +303,7 @@ bool PullRequestAction::Execute(Event& event)
     // pull carries the explicit target only when the friendly quest-giver rule would otherwise refuse it; every other
     // pull leaves the explicit target alone.
     bool const orderedTarget = AttackersValue::IsTrainingDummyUnit(target) ||
-        (playerOrdered && AttackersValue::FriendlyQuestGiverBlocksPull(target, bot));
+        (playerOrdered && AttackersValue::FriendlyQuestGiverBlocked(target, bot));
     ObjectGuid const previousExplicitAttackTarget =
         orderedTarget ? ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get() : ObjectGuid();
     if (orderedTarget)

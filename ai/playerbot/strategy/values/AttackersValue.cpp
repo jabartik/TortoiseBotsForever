@@ -502,6 +502,53 @@ bool RealPlayerAttacks(Player* player, Unit* target)
     return player && target && RealPlayerAttackCountsAsOrder(IsRealPlayer(player), player->GetVictim() == target);
 }
 
+bool GroupPartyMember(Player* candidate, Player* viewer)
+{
+    if (!candidate || !viewer)
+        return false;
+    if (candidate == viewer)
+        return true;
+    Group* group = viewer->GetGroup();
+    if (group && candidate->GetGroup() == group)
+        return true;
+    PlayerbotAI* viewerAi = PlayerbotAIStorage::Instance().GetAI(viewer);
+    return viewerAi && candidate == viewerAi->GetMaster();
+}
+
+// Rule (a): the quest giver's victim is a member of the group or a pet of one.
+bool QuestGiverVictimIsOurs(Unit* target, Player* viewer)
+{
+    Unit* victim = target ? target->GetVictim() : nullptr;
+    Player* owner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    return GroupPartyMember(owner, viewer);
+}
+
+// Rule (b): a member of the group who is the player or a tank really fights him (his own victim, never a mere
+// selection such as a human tank's GetTarget).
+bool PlayerOrTankFightsQuestGiver(Unit* target, Player* viewer)
+{
+    if (!target || !viewer)
+        return false;
+    auto memberFights = [target](Player* member)
+    {
+        return member && member->IsInWorld() && member->GetVictim() == target &&
+            (IsRealPlayer(member) || PlayerbotAI::IsTank(member));
+    };
+    if (memberFights(viewer))
+        return true;
+    if (Group* group = viewer->GetGroup())
+        for (Player* member : LiveGroupMembers(group))
+            if (member != viewer && memberFights(member))
+                return true;
+    if (PlayerbotAI* viewerAi = PlayerbotAIStorage::Instance().GetAI(viewer))
+    {
+        Player* master = viewerAi->GetMaster();
+        if (master && master != viewer && memberFights(master))
+            return true;
+    }
+    return false;
+}
+
 bool PlayerOrderedQuestGiver(Player* viewer, Unit* target, ObjectGuid const& guid, bool& runNamed)
 {
     bool playerOrdered = false;
@@ -553,13 +600,10 @@ FriendlyQuestGiverFacts FriendlyQuestGiverTargetFacts(Unit* target, Player* view
     facts.friendlyOrNeutral = target->GetReactionTo(reactionTo) >= REP_NEUTRAL;
     facts.playerVersusPlayer = target->IsPlayer() || target->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
     facts.trainingDummy = AttackersValue::IsTrainingDummyUnit(target);
+    facts.victimIsGroupMemberOrPet = QuestGiverVictimIsOurs(target, viewer);
+    facts.playerOrTankFightsHim = PlayerOrTankFightsQuestGiver(target, viewer);
     facts.playerOrdered = PlayerOrderedQuestGiver(viewer, target, target->GetGUID(), facts.runNamed);
     return facts;
-}
-
-bool FriendlyQuestGiverBlocked(Unit* target, Player* viewer)
-{
-    return FriendlyQuestGiverOffLimits(FriendlyQuestGiverTargetFacts(target, viewer));
 }
 
 std::mutex g_charmBreakRecoveryMutex;
@@ -676,16 +720,11 @@ bool RecoveryOpenLocked(Player* ally, std::uint32_t breakBelowPct, std::uint32_t
 }
 }
 
-bool AttackersValue::FriendlyQuestGiverBlocksPull(Unit* target, Player* player)
+bool AttackersValue::FriendlyQuestGiverBlocked(Unit* target, Player* viewer, bool orderNamesHim)
 {
-    return PlayerPullNeedsExplicitAttackTarget(true, FriendlyQuestGiverTargetFacts(target, player));
-}
-
-bool AttackersValue::FriendlyQuestGiverBlocksAssist(Unit* target, Player* bot, Player* tank)
-{
-    bool const tankFightsIt = tank && target &&
-        (tank->GetVictim() == target || target->GetVictim() == tank);
-    return TankAssistQuestGiverBlocked(FriendlyQuestGiverTargetFacts(target, bot), tankFightsIt);
+    FriendlyQuestGiverFacts facts = FriendlyQuestGiverTargetFacts(target, viewer);
+    facts.playerOrdered = facts.playerOrdered || orderNamesHim;
+    return FriendlyQuestGiverOffLimits(facts);
 }
 
 void AttackersValue::CharmedAllyNoteSpellCast(Unit* target, Player* attacker, uint32 spellId)
@@ -958,7 +997,8 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
 {
     Player* playerToCheckAgainst = owner != nullptr ? owner : player;
 
-    // A friendly or neutral quest giver is no bot's own pick, even in combat with the party.
+    // A friendly or neutral quest giver is no bot's own pick while the one rule blocks him (no group victim or
+    // pet, no player/tank fighting him, no order naming him).
     if (!ignoreFriendlyQuestGiver && FriendlyQuestGiverBlocked(target, playerToCheckAgainst))
         return false;
 

@@ -22,10 +22,30 @@ int main()
     // Shadowfang Keep step 5 fight beside Deathstalker Vincent (4444): the party kills the pack and leaves him be.
     FriendlyQuestGiverFacts vincent;
     vincent.questGiver = true;
-    // Vincent in combat with a bot as his victim: combat and victim do not matter.
+    // Nobody of ours is involved and nobody ordered him: blocked. This is also the human tank who only
+    // selects him (no member holds him as his own victim) and the target after the fight ends (evade).
     vincent.friendlyOrNeutral = true;
     CHECK(FriendlyQuestGiverOffLimits(vincent));
-    CHECK(FriendlyQuestGiverOffLimits(vincent)); // a pet uses AttackersValue::IsValid and the same facts
+
+    // (a) he hits the healer: his victim is a member of the group, so the tank and the damage dealers take him.
+    FriendlyQuestGiverFacts heHitsHealer = vincent;
+    heHitsHealer.victimIsGroupMemberOrPet = true;
+    CHECK(!FriendlyQuestGiverOffLimits(heHitsHealer));
+
+    // (a) he hits the player's pet: a pet of a group member, same.
+    FriendlyQuestGiverFacts heHitsPet = vincent;
+    heHitsPet.victimIsGroupMemberOrPet = true;
+    CHECK(!FriendlyQuestGiverOffLimits(heHitsPet));
+
+    // (b) the tank (or the player) really fights him: that member's own victim. The damage dealers take him
+    // and keep him over 20 ticks (the rule is stateless, so the assist cannot flap).
+    FriendlyQuestGiverFacts tankFights = vincent;
+    tankFights.playerOrTankFightsHim = true;
+    for (int tick = 0; tick < 20; ++tick)
+        CHECK(!FriendlyQuestGiverOffLimits(tankFights));
+
+    // The fight ends (evade): no group member is his victim and nobody of ours fights him -> nobody starts again.
+    CHECK(FriendlyQuestGiverOffLimits(vincent));
 
     // The faction decides: a hostile quest giver is an ordinary enemy.
     vincent.friendlyOrNeutral = false;
@@ -57,43 +77,14 @@ int main()
     CHECK(!RealPlayerAttackCountsAsOrder(true, false));  // threat from a heal or an AoE touch is no order
     CHECK(!RealPlayerAttackCountsAsOrder(false, true)); // a bot's victim is no real player's order
 
-    // N2: a player's pull names the target explicitly only when the friendly quest-giver rule would block it.
-    CHECK(PlayerPullNeedsExplicitAttackTarget(true, vincent));
+    // The one rule asked by every path (IsValid, InvalidTarget, DpsTarget/TankAssist, CheckPull, PullActions):
+    // a hostile quest giver is an ordinary enemy and a friendly or neutral non-quest-giver is untouched.
     FriendlyQuestGiverFacts mob = vincent;
     mob.questGiver = false;
-    CHECK(!PlayerPullNeedsExplicitAttackTarget(true, mob));
+    CHECK(!FriendlyQuestGiverOffLimits(mob));
     FriendlyQuestGiverFacts hostile = vincent;
     hostile.friendlyOrNeutral = false;
-    CHECK(!PlayerPullNeedsExplicitAttackTarget(true, hostile));
-    FriendlyQuestGiverFacts runNamed = vincent;
-    runNamed.runNamed = true;
-    CHECK(!PlayerPullNeedsExplicitAttackTarget(true, runNamed));
-    CHECK(!PlayerPullNeedsExplicitAttackTarget(false, vincent));
-
-    // M1: GetGroupTankTarget (AttackersValue::FriendlyQuestGiverBlocksAssist -> TankAssistQuestGiverBlocked): a
-    // human tank's mere selection of the neutral quest giver is no assist target; the tank really fighting him
-    // (his victim, or he is its victim) or an order naming him does bring the damage dealers in. Every other
-    // creature is as in dev.
-    CHECK(TankAssistQuestGiverBlocked(vincent, false));
-    CHECK(!TankAssistQuestGiverBlocked(vincent, true));
-    exempt = vincent;
-    exempt.playerOrdered = true;
-    CHECK(!TankAssistQuestGiverBlocked(exempt, false));
-    exempt = vincent;
-    exempt.runNamed = true;
-    CHECK(!TankAssistQuestGiverBlocked(exempt, false));
-    exempt = vincent;
-    exempt.questGiver = false;
-    CHECK(!TankAssistQuestGiverBlocked(exempt, false));
-
-    // M2: CheckPullUnit -> PullPreflightPassesQuestGiver: a player's explicit order (addon pull/pullback, .bot
-    // action pull, .bot cmd pull, .tb cmd pull) passes on a neutral quest giver when the rule is the only reason
-    // the attack check refused it; a run order and any other refusal do not.
-    CHECK(PullPreflightPassesQuestGiver(false, false, true));
-    CHECK(PullPreflightPassesQuestGiver(false, true, true));
-    CHECK(PullPreflightPassesQuestGiver(false, true, false));
-    CHECK(!PullPreflightPassesQuestGiver(true, false, true));
-    CHECK(!PullPreflightPassesQuestGiver(false, false, false));
+    CHECK(!FriendlyQuestGiverOffLimits(hostile));
 
     // H1: self-defence stays: the SelfDefenceTarget walk gate and the self-defence trigger still answer a
     // non-player attacker that holds the bot as victim (the quest-giver rule is not part of that path).

@@ -57,7 +57,6 @@
 #include "slice/SliceHybridPolicy.h"
 #include "slice/SliceSpecPolicy.h"
 #include "slice/SliceDbStore.h"
-#include "playerbot/policy/combat/OddTargetPolicy.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -3345,10 +3344,11 @@ bool CheckPullUnit(Player* bot, ObjectGuid guid, bool fromRun, std::string& code
         detail = "The target is too far from the tank to pull (more than " + std::to_string(uint32(maxPullDistance)) + " yd).";
         return false;
     }
-    bool const valid = ai::AttackersValue::IsValid(target, bot, nullptr, false);
-    bool const validIgnoringQuestGiver = valid ||
-        ai::AttackersValue::IsValid(target, bot, nullptr, false, true, true);
-    if (!ai::PullPreflightPassesQuestGiver(fromRun, valid, validIgnoringQuestGiver))
+    // Ask the one quest-giver rule with the order's provenance (the player's own pull names the target; a run's
+    // pull does not), and the ordinary attack check with that rule left out so the other refusals still apply.
+    bool const questGiverBlocked = ai::AttackersValue::FriendlyQuestGiverBlocked(target, bot, !fromRun);
+    bool const valid = ai::AttackersValue::IsValid(target, bot, nullptr, false, true, true);
+    if (questGiverBlocked || !valid)
     {
         code = "invalid-target";
         detail = "The tank cannot pull the target: it is not attackable, evading, out of the tank's sight, or a player.";

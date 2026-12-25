@@ -30,12 +30,10 @@ namespace ai
         // A training dummy (TrainingDummyPolicy.h): a listed entry, or a "Training/Target/Boss Dummy" name on a creature
         // that cannot move. IgnoreTarget passes over one unless it is the bot's explicit attack target.
         static bool IsTrainingDummyUnit(Unit* unit);
-        // Whether the friendly/neutral quest-giver rule would refuse a pull of this target unless the pull carries the
-        // player's explicit attack target.
-        static bool FriendlyQuestGiverBlocksPull(Unit* target, Player* player);
-        // Whether the friendly/neutral quest-giver rule refuses the tank-assist pick (GetGroupTankTarget) of this target
-        // when the group tank merely selects it: false once the tank really fights it (his victim, or he is its victim).
-        static bool FriendlyQuestGiverBlocksAssist(Unit* target, Player* bot, Player* tank);
+        // The one friendly/neutral quest-giver rule (OddTargetPolicy.h): true while this target is off limits to
+        // `viewer`. Asked by IsValid, InvalidTarget, GetGroupTankTarget, CheckPullUnit and PullRequestAction; a pull
+        // preflight passes orderNamesHim for the player's own (non-run) order.
+        static bool FriendlyQuestGiverBlocked(Unit* target, Player* viewer, bool orderNamesHim = false);
         // True while `bot` passes over `target` as a training dummy nobody ordered it onto. Asked by IgnoreTarget and by
         // PossibleAttackTargetsValue::IsValid, so the tank's victim (assist) cannot bring a dummy in either.
         static bool IgnoresTrainingDummy(Unit* target, Player* bot);

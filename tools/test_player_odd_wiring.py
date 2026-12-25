@@ -27,10 +27,21 @@ def check(cond, message):
 
 def main():
     policy = read("ai/playerbot/policy/combat/OddTargetPolicy.h")
-    for name in ("FriendlyQuestGiverFacts", "FriendlyQuestGiverOffLimits"):
+    for name in ("FriendlyQuestGiverFacts", "FriendlyQuestGiverOffLimits",
+                 "victimIsGroupMemberOrPet", "playerOrTankFightsHim"):
         check(name in policy, f"policy missing {name}")
     for old in ("OddTargetWatch", "kOddTargetNoHealthLossMs", "ProtectedUnitInArea", "NoteDamage"):
         check(old not in policy, f"old stateful rule still in policy: {old}")
+
+    # One rule, no second copy: the older variants are gone everywhere.
+    gone = ("PlayerPullNeedsExplicitAttackTarget", "TankAssistQuestGiverBlocked", "PullPreflightPassesQuestGiver",
+            "FriendlyQuestGiverBlocksPull", "FriendlyQuestGiverBlocksAssist")
+    for path in ("ai/playerbot/policy/combat/OddTargetPolicy.h", "ai/playerbot/strategy/values/AttackersValue.h",
+                 "ai/playerbot/strategy/values/AttackersValue.cpp", "ai/playerbot/strategy/values/DpsTargetValue.cpp",
+                 "ai/playerbot/strategy/actions/PullActions.cpp", "forever/src/host/TbOrders.cpp"):
+        text = read(path)
+        for old in gone:
+            check(old not in text, f"old rule variant {old} still in {path}")
 
     attackers = read("ai/playerbot/strategy/values/AttackersValue.cpp")
     valid = body(attackers, "bool AttackersValue::IsValid(", "bool AttackersValue::IsKeepoutSetAside(")
@@ -47,27 +58,49 @@ def main():
     check("RealPlayerAttackCountsAsOrder(IsRealPlayer(player), player->GetVictim() == target)" in real_player,
           "player's own victim is not the only real-player attack order")
     check("GetThreat" not in real_player, "a real player's threat still counts as an order")
-    pull_rule = body(attackers, "bool AttackersValue::FriendlyQuestGiverBlocksPull(", "\n}\n")
-    check("PlayerPullNeedsExplicitAttackTarget(true, FriendlyQuestGiverTargetFacts(target, player))" in pull_rule,
-          "pull quest-giver check does not use the pure rule")
-    assist_rule = body(attackers, "bool AttackersValue::FriendlyQuestGiverBlocksAssist(", "\n}\n")
-    check("TankAssistQuestGiverBlocked(FriendlyQuestGiverTargetFacts(target, bot), tankFightsIt)" in assist_rule,
-          "tank-assist check does not use the pure rule")
-    check("tank->GetVictim() == target || target->GetVictim() == tank" in assist_rule,
-          "tank-assist check does not test whether the tank really fights the quest giver")
+
+    # The facts glue: (a) his victim is a group member or a pet of one, (b) the player or a tank has him as
+    # their own victim (GetVictim, not a tank's mere GetTarget selection), (c) orders as before.
+    party = body(attackers, "bool GroupPartyMember(", "\n}\n")
+    check("candidate->GetGroup() == group" in party, "group membership is not checked")
+    victim = body(attackers, "bool QuestGiverVictimIsOurs(", "\n}\n")
+    check("target->GetVictim()" in victim and "GetCharmerOrOwnerPlayerOrPlayerItself()" in victim,
+          "healer/player/pet victim is not resolved to a group member")
+    fights = body(attackers, "bool PlayerOrTankFightsQuestGiver(", "\n}\n")
+    check("member->GetVictim() == target" in fights, "member's own victim is not checked")
+    check("PlayerbotAI::IsTank(member)" in fights and "IsRealPlayer(member)" in fights,
+          "the player-or-tank member restriction is missing")
+    check("GetTarget(" not in fights, "a tank's mere selection still counts as fighting him")
+    facts = body(attackers, "FriendlyQuestGiverFacts FriendlyQuestGiverTargetFacts(", "\n}\n")
+    check("facts.victimIsGroupMemberOrPet = QuestGiverVictimIsOurs(target, viewer)" in facts,
+          "victim fact not fed")
+    check("facts.playerOrTankFightsHim = PlayerOrTankFightsQuestGiver(target, viewer)" in facts,
+          "fight fact not fed")
+    rule = body(attackers, "bool AttackersValue::FriendlyQuestGiverBlocked(", "\n}\n")
+    check("FriendlyQuestGiverOffLimits(facts)" in rule, "AttackersValue glue does not ask the pure rule")
+    check("facts.playerOrdered = facts.playerOrdered || orderNamesHim" in rule, "pull order fact not fed")
+
+    invalid = read("ai/playerbot/strategy/values/InvalidTargetValue.cpp")
+    check("AttackersValue::FriendlyQuestGiverBlocked(target, bot)" in invalid,
+          "InvalidTargetValue does not ask the friendly quest-giver rule")
+    check(invalid.index("AttackersValue::FriendlyQuestGiverBlocked(target, bot)") <
+          invalid.index("PossibleAttackTargetsValue::IsValid(target, bot"),
+          "InvalidTargetValue checks the rule after the possible-target fallback")
 
     dps = read("ai/playerbot/strategy/values/DpsTargetValue.cpp")
     tank_assist = body(dps, "Unit* GetGroupTankTarget(PlayerbotAI* ai)", "\n    // Whether a live, unpulled pack")
-    check("AttackersValue::FriendlyQuestGiverBlocksAssist(target, bot, tank)" in tank_assist,
-          "GetGroupTankTarget does not ask the friendly quest-giver assist rule")
+    check("AttackersValue::FriendlyQuestGiverBlocked(target, bot)" in tank_assist,
+          "GetGroupTankTarget does not ask the friendly quest-giver rule")
 
     orders = read("forever/src/host/TbOrders.cpp")
     pull_unit = body(orders, "bool CheckPullUnit(Player* bot, ObjectGuid guid,", "\n}\n")
     check("bool fromRun" in pull_unit, "CheckPullUnit does not receive the order provenance")
-    check("ai::PullPreflightPassesQuestGiver(fromRun, valid, validIgnoringQuestGiver)" in pull_unit,
-          "CheckPullUnit does not use the pure pull-preflight rule")
-    check("IsValid(target, bot, nullptr, false, true, true)" in pull_unit,
-          "CheckPullUnit does not test the target with the quest-giver rule left out")
+    check("ai::AttackersValue::FriendlyQuestGiverBlocked(target, bot, !fromRun)" in pull_unit,
+          "CheckPullUnit does not ask the pure rule with the order provenance")
+    check("ai::AttackersValue::IsValid(target, bot, nullptr, false, true, true)" in pull_unit,
+          "CheckPullUnit does not keep the other attack refusals")
+    check("if (questGiverBlocked || !valid)" in pull_unit,
+          "CheckPullUnit does not combine the rule with the other refusals")
     check("CheckPullUnit(bot, spec.unit, spec.fromRun, code, detail)" in orders,
           "PreflightOrder does not pass spec.fromRun to CheckPullUnit")
 
@@ -98,7 +131,7 @@ def main():
     check(execute.index("bool const playerOrdered") < execute.index("AttackersValue::IsValid(target, bot, nullptr, false)"),
           "pull provenance must be known before validation")
     check("AttackersValue::IsTrainingDummyUnit(target)" in execute, "training dummy pull is not ordered")
-    check("playerOrdered && AttackersValue::FriendlyQuestGiverBlocksPull(target, bot)" in execute,
+    check("playerOrdered && AttackersValue::FriendlyQuestGiverBlocked(target, bot)" in execute,
           "player pull does not mark the target explicit only when the quest-giver rule blocks it")
     check(execute.count('GetValue<ObjectGuid>("explicit attack target")->Set(target->GetGUID())') == 1,
           "every player pull still sets the explicit attack target")

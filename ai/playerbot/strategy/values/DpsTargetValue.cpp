@@ -581,7 +581,10 @@ namespace
         Unit* target = useHumanMasterTarget
             ? ai->GetUnit(master->GetTarget())
             : tank->GetVictim();
-        if (AttackersValue::FriendlyQuestGiverBlocksAssist(target, bot, tank))
+        // The friendly quest-giver rule (the one every picker asks): the tank's mere selection of a neutral or
+        // friendly quest giver is no assist target; the facts keep him valid once he hits the group or the
+        // player/tank really fights him (that member's own victim).
+        if (AttackersValue::FriendlyQuestGiverBlocked(target, bot))
             return nullptr;
         if (!target || !sServerFacade.IsAlive(target) ||
             !PossibleAttackTargetsValue::IsValid(target, bot, sPlayerbotAIConfig.sightDistance, false, false) ||
