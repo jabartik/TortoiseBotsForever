@@ -18899,7 +18899,7 @@ static Facts BotsDoorFacts(bool closed)
 static std::string GlueDoorTick(Run& r, const Facts& f, std::uint32_t dt = kTickMs)
 {
     if (r.state == State::Paused && r.doorPaused)
-        DoorOpenWhilePaused(r, f);
+        DoorHoldEndsOpen(r, f);
     return Tick(r, f, dt);
 }
 

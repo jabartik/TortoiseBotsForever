@@ -29,6 +29,11 @@ bool InvalidTargetValue::Calculate()
     if (AttackersValue::CharmedAllyOffLimits(target, bot))
         return true;
 
+    // A neutral or friendly quest giver is dropped only while the one rule blocks him: his victim is no group
+    // member or pet, the player or a tank is not fighting him, and no order names him.
+    if (AttackersValue::FriendlyQuestGiverBlocked(target, bot))
+        return true;
+
     Unit* duelTarget = AI_VALUE(Unit*, "duel target");
     if (duelTarget && duelTarget == target)
     {

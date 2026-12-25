@@ -7,6 +7,7 @@
 #include "host/player/TbUpkeep.h"
 
 #include "host/TbFieldKit.h"
+#include "host/TbFreeAmmo.h"
 
 #include "Player.h"
 
@@ -36,9 +37,8 @@ bool Run(Player* bot, Summary& summary)
     summary.grantedItems += fieldkit::StockRations(bot);
     summary.grantedItems += fieldkit::StockConsumables(bot);
     summary.grantedItems += fieldkit::StockBandages(bot);
-    PlayerbotFactory factory(bot, bot->GetLevel());
-    factory.InitAmmo();
-    summary.grantedItems += fieldkit::StockThrown(bot);
+    freeammo::GiveMaintenanceAmmo(bot);
+    summary.grantedItems += freeammo::GiveMaintenanceThrown(bot) ? 1 : 0;
     bot->DurabilityRepairAll(false, 0.0f, false);
     summary.repaired = true;
     bot->SaveToDB();

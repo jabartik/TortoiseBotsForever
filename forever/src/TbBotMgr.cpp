@@ -8,6 +8,7 @@
 #include "host/TbTickBudgetPure.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbAutoFood.h"
+#include "host/TbPartyAmmo.h"
 #include "host/TbFieldKit.h"
 #include "host/TbPoolBags.h"
 #include "host/TbHostGroupQuestPure.h"
@@ -922,10 +923,29 @@ void BotMgr::DropBrain(Bot& bot)
     bot.brain.reset();
 }
 
+void BotMgr::NotePlayerOrder(Player* bot, std::string const& verb)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (PlayerbotAI* const ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
+        ai->NotePlayerOrder(verb);
+#else
+    (void)bot;
+    (void)verb;
+#endif
+}
+
 void BotMgr::NoteMovementOrder(Player* bot, std::string const& verb)
 {
     if (auto itr = bot ? _bots.find(bot->GetGUID()) : _bots.end(); itr != _bots.end())
         itr->second.move.Given(verb, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (PlayerbotAI* const ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
+    {
+        ai->NotePartyReturnOrder();
+        if (verb == "follow" || verb == "come" || verb == "summon" || verb == "landed")
+            ai->EndPartyRaiseFollowHold();
+    }
+#endif
 }
 
 // A new engine starts on the player's word, over what its saved settings say. In a bot-led run the run leads: a hold from before it waits.
@@ -3502,6 +3522,7 @@ void BotMgr::Think(Bot& bot, Player* me)
     // Every bot that eats on its own: pool bots, free bots and hired companions (TbAutoFood's gate). A hire has a
     // master and no pool record, so the free-bot path below never reached it.
     autofood::TickTopUp(me);
+    partyammo::Tick(me);
     // A pool or free bot never sees `.bot maintenance` or a hire's sweep: keep the named combat item its class kit fires
     // in its bags on the same hourly cadence (TbFieldKit gates and throttles).
     fieldkit::TickTopUp(me);

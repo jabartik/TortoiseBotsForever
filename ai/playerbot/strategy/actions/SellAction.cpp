@@ -481,10 +481,8 @@ bool SellAction::Sell(Player* requester, Item* item)
 bool SellAction::Sell(Player* requester, Item* item, Creature* vendor, uint32 maxCount)
 {
     bool didSell = false;
-    // A dungeon run's given item is never sold: the run takes it back.
-    if (item && TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
-        return false;
-    // A hire sells only what it received (#1314); one line of answer per order, not one per item.
+    // A guarded stack (a run's item or free ammunition) and a hire's kit item never leave; one line of answer per
+    // order, not one per item.
     if (item && !TortoiseBots::poolbags::HireItemMayLeave(ai->GetBot(), item))
     {
         if (!hireKitTold && requester && requester->GetSession() && !requester->GetSession()->IsBot())
