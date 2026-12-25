@@ -863,6 +863,14 @@ different encounter, so the hint stays unless the plan identifies the targets. S
 creatures appear only in a random group or during an event. Repeated hints list all affected sequences on one line
 and rank below other checks.
 
+Review rest points with `python3 forever/tools/plan_rest_points.py > rest-points.tsv 2> rest-points-summary.txt`.
+Add `--plan NAME` for one shipped plan or `--faction alliance` to use Alliance route rows. The default uses Horde rows.
+The TSV gives distances from the party's last estimated position and to the next row's point, in yards.
+It marks rest rows with flag 64 and lists the nearest surviving spawn at the point and along the way, with its later kill row if known.
+The report uses straight lines, spawn locations and the scout's simulated kills, with no line of sight checks.
+It uses the scout's 8 yd height threshold and its 20 yd aggro estimate plus the run's 8 yd margin.
+The summary says `ready to switch on` when no rest row is `far`, `pack-at-point` or `pack-on-way`.
+
 Check the walking map with `python3 forever/tools/plan_mesh_holes.py --plan blackfathom_deeps --mmaps /path/to/mmaps`
 or pass `--dump-plan FILE` for a single plan in the plan scout's SQL format. The checker uses the core's 3 × 5 × 3 yd
 search box and its taller 3 × 50 × 3 yd fallback. It reports a partial route over 5 yd short when the straight line has
