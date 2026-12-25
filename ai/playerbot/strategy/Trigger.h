@@ -4,6 +4,7 @@
 #include "Event.h"
 #include "Value.h"
 #include "AiObject.h"
+#include "../policy/combat/AreaCheckHoldPolicy.h"
 
 class Unit;
 
@@ -57,13 +58,11 @@ namespace ai
 		        return true;
 		    if (checkInterval < 2) return true;
 
-		    time_t now = time(0);
-			if (!lastCheckTime || now - lastCheckTime >= checkInterval) {
-			    lastCheckTime = now;
-				return true;
-			}
-			return false;
+		    return ai::TriggerCheckDue(lastCheckTime, time(0), checkInterval, HoldCheck());
 		}
+
+		// True while a due check must wait instead of being used up (the area damage triggers: the bot cannot cast).
+		virtual bool HoldCheck() { return false; }
 
 		// Donor parity: buff triggers opt into the force-rebuff per-tick
 		// bypass. Base says no; BuffTrigger overrides below. Non-virtual

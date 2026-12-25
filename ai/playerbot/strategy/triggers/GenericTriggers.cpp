@@ -1075,6 +1075,12 @@ bool NoThreatTrigger::IsActive()
     return true;
 }
 
+bool AoeTrigger::HoldCheck()
+{
+    // Two reads of the bot's own state: nothing is searched for here.
+    return ai::AreaCheckHeld(bot->IsNonMeleeSpellCast(false, false, true), ai->SpellGlobalCooldownRemainingMs());
+}
+
 bool AoeTrigger::IsActive()
 {
     // The count is for the spell the row casts (the trigger's qualifier): a unit immune to it or to its school does not

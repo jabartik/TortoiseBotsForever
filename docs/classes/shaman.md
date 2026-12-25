@@ -30,6 +30,7 @@ The shaman tank spec is Not on ForeverCore yet.
 - Casts *Chain Heal* when at least two hurt allies stand within the chain's 12.5-yard jump reach of the primary target; cast on a party member it only jumps to that party.
 - Opens the low and medium wound bands (20–50% and 50–70%, party and self) with an instant *Riptide* (heal plus HoT), then chooses the direct cast by damage pace: *Lesser Healing Wave* when incoming melee damage would drop the target out of its band before *Healing Wave* lands (while healer mana is comfortable, or when predicted to hit critical health), and downranked *Healing Wave* otherwise. Keeps *Riptide* on a wounded ally so its *Chain Heal* gets the bonus.
 - On a critically wounded ally, pops *Nature's Swiftness* and follows with an instant *Healing Wave*; when it is spent or on cooldown the fast *Lesser Healing Wave* lands before the slow *Healing Wave*.
+- Drops *Mana Tide Totem* when its own mana or a healer's is below the low-mana line. In a five-player dungeon or the open world it also drops it earlier in a fight that will last (a boss, or two or more enemies), when the healers within the totem's reach average under 60% mana (not in raids or battlegrounds). Manual totem mode, a manual water strategy or a `.bot totem water` order keeps this early drop off.
 - Out of combat, heals the party's low (20–50%) and medium (50–70%) bands with *Healing Wave* and nearly full members with *Lesser Healing Wave*; a low-mana shaman finishes its drink to the stop line before medium/almost-full top-ups (see [healer resting order](overview.md#healer-resting-order)).
 - Deals off-spec damage (*Flame Shock*, *Lightning Bolt*, *Chain Lightning* into packs) per [healer off-DPS rules](overview.md#shared-bot-behaviors) (the `offdps` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
 
@@ -38,7 +39,7 @@ The shaman tank spec is Not on ForeverCore yet.
 - Casts *Stormstrike* on cooldown to amplify nature burst.
 - With five *Maelstrom Weapon* charges, casts the instant *Lightning Bolt* before *Earth Shock*.
 - Saves *Rage of the Farseer* (talent) for bosses, enemy players and strong fights.
-- Cycles *Flame Shock* for periodic damage and *Earth Shock* for burst damage; *Earth Shock* stays off below 40% mana (interrupts are exempt), while *Flame Shock* and *Stormstrike* keep running.
+- Cycles *Flame Shock* for periodic damage and *Earth Shock* for burst damage; *Earth Shock* is cast only while the mana left after it still pays one *Flame Shock* (interrupts are exempt), while *Flame Shock* and *Stormstrike* keep running.
 - Off-heals allies at 20–50% health with *Healing Wave* per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
 
 ### Elemental (Ranged DPS)
@@ -59,6 +60,7 @@ Shamans maintain 4-element totem sets tailored to group composition:
 - **Water Totem:** Drops *Mana Spring Totem* if mana users are present; *Healing Stream Totem* otherwise. Reacts to poison and disease with cleansing totems.
 - **Air Totem:** Drops *Windfury Totem* for melee groups (an enhancement or tank shaman counts himself); drops *Grace of Air Totem* for casters. Reacts to incoming enemy spells with *Grounding Totem*.
 - A shaman with no groupmate within 100 yd counts as its own party, so it drops the totems its own spec can use (*Searing*, and for enhancement *Windfury*, *Strength of Earth* and *Mana Spring*) instead of standing every slot down. Only fire totems wait beside a sleeping hostile pack (within 20 yd; neutral creatures do not count); a `.bot totem` order and the addon's `drop` pass that guard and the fire mana floor.
+- **Totem items:** A shaman bot gets the totem item of each element as its level reaches it (4, 10, 20 and 30), at login and on a level change, so a freshly hired shaman can place totems at once.
 - **Out of Combat:** Totems drop in combat and in the pre-pull window (ready check / rebuff) only — never otherwise out of combat, so a following bot leaves no totems behind in town.
 - After the fight *Totemic Recall* refunds the standing set, and nothing re-drops it out of combat, so the refund sticks until the next fight.
 - `.bot totem` `mode manual` quiets the automatic rows.

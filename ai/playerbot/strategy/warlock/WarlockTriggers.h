@@ -255,10 +255,10 @@ namespace ai
         bool IsActive() override;
     };
 
-    class CurseOfTonguesOnAttackerTrigger : public DebuffOnAttackerTrigger
+    class CurseOfTonguesOnAttackerTrigger : public WarlockCurseOnAttackerTrigger
     {
     public:
-        CurseOfTonguesOnAttackerTrigger(PlayerbotAI* ai) : DebuffOnAttackerTrigger(ai, "curse of tongues") {}
+        CurseOfTonguesOnAttackerTrigger(PlayerbotAI* ai) : WarlockCurseOnAttackerTrigger(ai, "curse of tongues") {}
         bool IsActive() override;
     };
 

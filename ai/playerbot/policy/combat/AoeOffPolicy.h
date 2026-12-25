@@ -42,7 +42,7 @@ inline bool IsAreaSpellAction(const std::string& actionName)
         "chain lightning", "magma totem", "fire nova", "earthquake",
         // warrior
         "cleave", "whirlwind", "sweeping strikes", "thunder clap",
-        "thunder clap on snare target", "demoralizing shout",
+        "thunder clap on snare target", "thunder clap on pack", "demoralizing shout",
         "challenging shout", "intimidating shout", "piercing howl",
         // rogue
         "blade flurry",

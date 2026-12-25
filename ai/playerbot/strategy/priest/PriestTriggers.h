@@ -59,6 +59,19 @@ namespace ai
         PrayerOfMendingTrigger(PlayerbotAI* ai) : SpellCanBeCastedTrigger(ai, "prayer of mending") {}
         bool IsActive() override;
         std::string GetTargetName() override { return "main tank"; }
+
+    protected:
+        bool TankCanTakePrayer();
+        bool PrayerIsOut(Group* group);
+    };
+
+    // The same cast before the direct heals (PriestPrayerFirst). Five-man and open world only.
+    class PrayerOfMendingFirstTrigger : public PrayerOfMendingTrigger
+    {
+    public:
+        PrayerOfMendingFirstTrigger(PlayerbotAI* ai) : PrayerOfMendingTrigger(ai) {}
+        std::string getName() override { return "prayer of mending first"; }
+        bool IsActive() override;
     };
 
     class PartyMemberLowHealthLoosePackTrigger : public PartyMemberLowHealthTrigger

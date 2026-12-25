@@ -53,6 +53,59 @@ bool BerserkerStanceTrigger::IsActive()
     return !ai->IsTank(bot) && BuffTrigger::IsActive();
 }
 
+namespace
+{
+    bool InFiveManParty(Player* bot)
+    {
+        Group* const group = bot->GetGroup();
+        return group && !group->isRaidGroup() && !bot->InBattleground() && !(bot->GetMap() && bot->GetMap()->IsRaid());
+    }
+
+    bool HasOtherTank(PlayerbotAI* ai, Player* bot)
+    {
+        Group* const group = bot->GetGroup();
+        if (!group)
+            return false;
+        for (Player* member : LiveGroupMembers(group))
+        {
+            if (member && member != bot && member->IsAlive() && member->GetMapId() == bot->GetMapId() && ai->IsTank(member))
+                return true;
+        }
+        return false;
+    }
+}
+
+bool ThunderClapOnPackTrigger::IsActive()
+{
+    uint32 enemies = 0;
+    uint32 onMe = 0;
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+    {
+        Unit* const enemy = ai->GetUnit(guid);
+        if (enemy && enemy->IsAlive() && bot->GetDistance(enemy) <= WARRIOR_THUNDER_CLAP_RADIUS_YD)
+        {
+            ++enemies;
+            if (enemy->GetVictim() == bot)
+                ++onMe;
+        }
+    }
+    return ShouldThunderClapPack(enemies, onMe, InFiveManParty(bot), HasOtherTank(ai, bot)) &&
+        SpellCanBeCastedTrigger::IsActive();
+}
+
+bool UrgentShieldBlockTrigger::IsActive()
+{
+    uint32 meleeAttackers = 0;
+    for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "attackers"))
+    {
+        Unit* const enemy = ai->GetUnit(guid);
+        if (enemy && enemy->IsAlive() && enemy->GetVictim() == bot && bot->IsWithinMeleeRange(enemy))
+            ++meleeAttackers;
+    }
+    return ShouldShieldBlockFirst(meleeAttackers, AI_VALUE2(uint8, "health", "self target"), InFiveManParty(bot)) &&
+        BuffTrigger::IsActive();
+}
+
 bool ShieldBlockTrigger::IsActive()
 {
     Unit* target = AI_VALUE(Unit*, "current target");

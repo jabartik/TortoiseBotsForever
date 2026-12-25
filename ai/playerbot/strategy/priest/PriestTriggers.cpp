@@ -7,6 +7,9 @@
 #include "playerbot/strategy/values/HealerCoverage.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "../../../runtime/policy/class/PriestFadePolicy.h"
+#include "playerbot/policy/class/PriestHealLinePolicy.h"
+
+#include <algorithm>
 
 using namespace ai;
 
@@ -31,7 +34,7 @@ bool TankRenewTrigger::IsActive()
     return HealTopUpAllowedFor(ai, bot, tank) && !HealerRestDefersTopUp(ai);
 }
 
-bool PrayerOfMendingTrigger::IsActive()
+bool PrayerOfMendingTrigger::TankCanTakePrayer()
 {
     if (!SpellCanBeCastedTrigger::IsActive())
         return false;
@@ -51,15 +54,52 @@ bool PrayerOfMendingTrigger::IsActive()
             return false;
     }
 
-    Group* group = bot->GetGroup();
-    if (!group)
+    return true;
+}
+
+bool PrayerOfMendingTrigger::PrayerIsOut(Group* group)
+{
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member)
+            continue;
+        if (ai->HasMyAura("prayer of mending", member))
+            return true;
+        // The prayer jumps to pets too.
+        Pet* const pet = member->GetPet();
+        if (pet && pet->GetMapId() == bot->GetMapId() && ai->HasMyAura("prayer of mending", pet))
+            return true;
+    }
+
+    return false;
+}
+
+bool PrayerOfMendingTrigger::IsActive()
+{
+    if (!TankCanTakePrayer())
         return false;
 
-    for (Player* member : LiveGroupMembers(group))
-        if (member && ai->HasMyAura("prayer of mending", member))
-            return false;
+    Group* group = bot->GetGroup();
+    return group && !PrayerIsOut(group);
+}
 
-    return true;
+bool PrayerOfMendingFirstTrigger::IsActive()
+{
+    Group* const group = bot->GetGroup();
+    if (!group || group->isRaidGroup() || bot->InBattleground() || (bot->GetMap() && bot->GetMap()->IsRaid()))
+        return false;
+    if (!TankCanTakePrayer())
+        return false;
+
+    float lowest = 100.0f;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (member && sServerFacade.IsAlive(member) && member->GetMapId() == bot->GetMapId() &&
+            sServerFacade.GetDistance2d(bot, member) <= ai->GetRange("heal"))
+            lowest = std::min(lowest, member->GetHealthPct());
+    }
+
+    return PriestPrayerFirst(PrayerIsOut(group), lowest, AI_VALUE2(uint8, "mana", "self target"));
 }
 
 bool PrayerOfHealingPartyTrigger::IsActive()
