@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plays the real raise action (#1319): the class ReachPartyMemberToResurrectAction, the walk leg, the stand search, the
+"""Plays the real raise action (#1319): the target value's Calculate, the class ReachPartyMemberToResurrectAction, the walk leg, the stand search, the
 blocked and unreachable notes and the entrance wait's way read are cut out of the module sources and compiled against the
 small world of raise_action_fakes/scenarios.cpp. Calls g++: run on a build machine only.
 
@@ -16,6 +16,7 @@ SCENARIOS = ROOT / "forever/tools/raise_action_fakes/scenarios.cpp"
 ACTION_H = "ai/playerbot/strategy/actions/ReachTargetActions.h"
 ACTION_CPP = "ai/playerbot/strategy/actions/ReachTargetActions.cpp"
 AI_CPP = "ai/playerbot/PlayerbotAI.cpp"
+VALUE_CPP = "ai/playerbot/strategy/values/PartyMemberToResurrect.cpp"
 
 
 def text(rel):
@@ -49,6 +50,10 @@ class RaiseActionPlay(unittest.TestCase):
         header, cpp, ai = text(ACTION_H), text(ACTION_CPP), text(AI_CPP)
         leg = re.search(r"^ *struct RaiseWalkLeg \{.*\};$", header, re.M)
         self.assertIsNotNone(leg, "struct RaiseWalkLeg not found")
+        declared = re.search(r"^ *RaiseWalkLeg RaiseWalkLegFor\([^;]*;", header, re.M)
+        self.assertIsNotNone(declared, "the RaiseWalkLegFor declaration not found")
+        value = definition(text(VALUE_CPP), "Calculate")
+        self.assertTrue(value, "PartyMemberToResurrect::Calculate not found")
         action = header[header.index("    class ReachPartyMemberToResurrectAction"):
                         header.index("    class ReachPartyMemberForTotemAction")]
         walk = [definition(cpp, name) for name in
@@ -57,11 +62,13 @@ class RaiseActionPlay(unittest.TestCase):
             self.assertTrue(walk[index], f"walk function {index} not found")
         members = [definition(ai, name) for name in
                    ("PartyRaiseNoteBlocked", "PartyRaiseScene", "PartyRaiseBlocked", "PartyRaiseNoteUnreachable",
-                    "PartyRaiseClearUnreachable", "PartyRaiseUnreachable", "PartyReturnWayWakes")]
+                    "PartyRaiseClearUnreachable", "PartyRaiseUnreachable", "PartyReturnWayWakes", "PartyRaiseUnreadMs")]
         self.assertTrue(all(members), "a PlayerbotAI member was not found")
         with tempfile.TemporaryDirectory() as tmp:
             folder = pathlib.Path(tmp)
             (folder / "leg.inc").write_text(leg.group(0) + "\n")
+            (folder / "declared.inc").write_text(declared.group(0) + "\n")
+            (folder / "value.inc").write_text(value)
             (folder / "walk.inc").write_text("\n".join(walk))
             (folder / "members.inc").write_text("\n".join(members))
             (folder / "action.inc").write_text(action)
