@@ -16,7 +16,7 @@ Boss tactics are per-boss rows read once at startup, applied by a bot that has t
 combat. They run on the dungeons and raids in [the table below](#which-dungeons-have-rows). The raid rule engine is in the build too: a bot entering Molten Core,
 Blackwing Lair, Naxxramas, Ahn'Qiraj, Zul'Gurub or Onyxia's Lair arms that raid's strategy, and a boss-fight strategy
 starts and stops with each encounter. Naxxramas and Ahn'Qiraj ship raid rows; the other raids keep the fight switch and
-fire no rule until their rows land.
+have no shipped boss rows.
 
 ## What a party sees
 
@@ -153,7 +153,7 @@ seats leaves the extra bot unseated (it keeps the reactive dodge).
 Bots run boss tactics when all of these hold:
 
 - `AiPlayerbot.DungeonTactics` is on (default 1), or the bot is in a group a remote commander has bound.
-- The bot is on a five-man map with rows (a map without rows pays nothing).
+- The bot is on a dungeon or raid map with rows.
 - The bot has the `boss tactics` strategy in combat, which the dungeon strategy adds on that map.
 
 `.tb run start` tours also set it. `AiPlayerbot.BossStandWholeRaid` (default 0) widens "in the fight" to both sides

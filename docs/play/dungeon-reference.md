@@ -12,13 +12,13 @@ relates_to:
 
 # ForeverCore 5-Man Dungeon Reference
 
-Companion bots follow you through a dungeon; they do not explore or clear it on their own. The exception is the [dungeon run leader](dungeon-run-leader.md) (a player starts it with `.bot run start`, GameMasters also with `.tb run`; on by default but still work in progress): it walks a stored dungeon route by itself ([settings](../server/settings/dungeons-raids.md)).
+Companion bots follow you through a dungeon; they do not explore or clear it on their own. The exception is the [dungeon run leader](dungeon-run-leader.md) (a player starts it with `.bot run start`, GameMasters also with `.tb run`; on by default): it walks a stored dungeon route by itself ([settings](../server/settings/dungeons-raids.md)).
 
 - Every route is a plan in the world database; the table below lists the plans the Forever install ships.
 - Creature entries are Forever world-database entries, not Turtle WoW entries.
 - Boss order is the order of the plan's boss steps. An optional or event boss the plan does not mark as a step is not listed.
-- The plan rows' own `comment` column records their export state: `shadowfang_keep` is marked `live-checked`, `ragefire_chasm` and `wailing_caverns` are `mapped (not live-checked)`, and the rest are `draft`. Treat a draft plan as likely to get stuck.
-- The run status column also carries the proof state. `Proven` means a full self-driven run finished every step and killed every listed boss the run does not waive (a waived boss is named in the row), at the level and date shown; such a plan can still carry a `draft` comment until it is exported again.
+- The plan rows’ `comment` column records notes from when the plan was exported or edited. See the run status column for live proof.
+- The run status column also carries the proof state. `Proven` means a full self-driven run finished every step and killed every listed boss the run does not waive (a waived boss is named in the row), without passing through a shut door, at the level and date shown; such a plan can still carry a `draft` comment until it is exported again.
 - At load the module refuses a plan this world cannot run — a map, creature, object or item the world database does not have, or a unit row standing away from its creature's spawn — with one server-log line (`ai_dungeon_plan: plan '<name>' refused: ...`). The rest of the plans load normally.
 
 For general pulling, crowd control, and wipe recovery tactics, see the [Dungeon & Raid Tactics Guide](dungeons-and-raids.md).
@@ -68,7 +68,7 @@ A plan also carries its own walk points, pull groups, doors, loot, object use an
 
 ## Raid plans
 
-The same tables carry raid routes; a raid group runs one only with `AiPlayerbot.DungeonRunRaid = 1` (see the [run leader](dungeon-run-leader.md#raids)). Every raid plan is a draft and none is live-checked: the route loads and its steps are stored, while the boss fights are the bots' own combat AI.
+The same tables carry raid routes; a raid group runs one only with `AiPlayerbot.DungeonRunRaid = 1` (see the [run leader](dungeon-run-leader.md#raids)). Every raid plan is a draft and none is live-checked: the route loads and its steps are stored, while the bots fight with their own combat AI and any [boss tactics](boss-tactics.md#raids) available for that raid.
 
 <!-- BEGIN generated: raid-plans -->
 | Raid | Map | Plan | Bosses in plan order | Run status |

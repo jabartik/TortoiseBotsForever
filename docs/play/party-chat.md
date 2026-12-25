@@ -24,7 +24,10 @@ With `TortoiseBots.PartyChat.Enable = 1` (off by default; the server owner turns
 
 ## A party member dies
 
-Read against the same raiser test the bots use: a living party member on the dead member's map that knows an out-of-combat resurrection (priest Resurrection, paladin Redemption, shaman Ancestral Spirit, druid Revive), or carries an item that casts one. A real player's own class and spell book are checked; a warrior never counts as a raiser.
+For these messages, a raiser is a living party member on the same map and in the same instance as the dead member.
+They must know an out-of-combat resurrection (priest Resurrection, paladin Redemption, shaman Ancestral Spirit, druid
+Revive) or carry an item that casts one. A real player's class and spell book are checked. A warrior with a
+resurrection item can count as a raiser.
 
 - When a living bot can raise the dead member, a healer bot first says `<name> is down.` The line states the death only; the bot does not promise a raise.
 - When no living party member can raise them, one living bot says `<name> is down and nobody here can raise them.`

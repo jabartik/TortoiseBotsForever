@@ -61,7 +61,7 @@ These are `r.note` / `r.stragglerFail` texts from `runtime/DungeonRunPolicy.h`, 
 | `HealSkip` | `HealSkip,execute-refused,spell=<id> <state>` | no cause is available: the execute call returns a bool only |
 | `HealState` | `HealState,snapshot,...` | not a refusal (a state sample) |
 | `LongStuckFallback` | `LongStuckFallback,graveyard\|homebind,<master>` | not a refusal (the fallback moved the bot) |
-| `ReachGiveUp` | `ReachGiveUp,<target>,combat-stuck|entry=..|dist=..|los=..` | the `combat-stuck` prefix |
+| `ReachGiveUp` | `ReachGiveUp,<target>,combat-stuck\|entry=..\|dist=..\|los=..` | the `combat-stuck` prefix |
 | `UnstuckTrip` | `UnstuckTrip,<source>,<repeats>` | not a refusal (an episode starts) |
 | `BotUnstick` | `BotUnstick,<master>,reason=nopath_island secs=<n> master_yd=<n> result=teleported\|refused` | `reason=` |
 

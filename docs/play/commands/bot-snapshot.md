@@ -26,11 +26,11 @@ run on a live bot, in combat or not.
 .tb snapshot party [leader] [limit=<1-10>] [page=<n>] [#token]
 ```
 
-`party` with no leader follows the same rule as `.tb state`: the bots bound to the caller. A caller may snapshot a bot it
-owns or one in a party it leads; the console may read any bot. Another player's character is never a target — the command
-reads bots only — and the answer carries no name it was not allowed to read.
+This command requires GameMaster permission. `party` with no leader uses the caller’s bound bots, the only commander’s
+bots or the only bot-led party, in that order. In game, a bot controlled by another real player cannot be read.
+The command reads logged-in bots.
 
-A page holds at most ten bots: `limit=` (default five) and `page=` (from 1) walk a large party, and the end line says
+A page holds at most ten bots: `limit=` (default five) and `page=` (1 to 1000) walk a large party, and the end line says
 whether another page follows. A single bot answers on page 1. A reply is also bounded as a whole — at most 700 records in
 all, the `bot` lines included — so a bot whose talent config holds more can never flood the session: the reply then stops
 adding bots, `bots=` counts the ones it showed, the end line counts every record left out (`omitted=`) and says `trunc=yes`

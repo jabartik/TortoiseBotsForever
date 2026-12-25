@@ -18,7 +18,7 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 ## Before you go in
 
 - The server must be built with the bot engine (`TORTOISEBOTS_SLICE1=ON`) and the module enabled.
-- Your party is made of your own characters (`.bot add <Name>`, four by default; `TortoiseBots.Player.MaxBots` allows up to 39) and, if the server runs a pool, free bots that joined you.
+- Your party is made of your own characters (`.bot add <Name>`, four by default; `TortoiseBots.Player.MaxBots` allows up to 39), hired companions, and free bots that joined you if the server runs a pool.
 - Bring a tank and a healer. A bot picks its role from its talents; a protection warrior, a protection paladin or a bear druid tanks, a holy/restoration bot heals.
 - Everything in the instance, including the loot rules below, applies to bots in your group. A free bot that is not grouped with you is not yours to order.
 
@@ -27,7 +27,7 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 | You want | Order | What happens |
 | :--- | :--- | :--- |
 | Open a pull | `pull` (or `.bot attack <Name>` on your target) | The tank attacks. With `AiPlayerbot.RangedPull = 1` it opens with a ranged weapon before closing in. |
-| Start the fight without an order | *(automatic)* | A protection warrior, protection paladin or bear druid with no fight in progress opens a pull from range and walks the pack back to the group. |
+| Start the fight without an order | *(automatic)* | A tank bot can pull a nearby target when the party is alive, out of combat and its healer has enough mana. |
 | Pull around a corner | `pullback` (addon action) | The tank pulls from range and runs back to your spot; the party waits for it. |
 | Abandon a pull | `end pull` | The tank drops the pull and returns. |
 | Give the pull time | `pull 5`, `pull ranged`, `pull body` | Sets the opener or a wait in seconds (up to 60). |
@@ -97,11 +97,11 @@ The run leader walks a stored dungeon plan with your party. Players use it with 
 .bot run pause|resume|stop
 ```
 
-- `.bot run start` binds your party first when you command no group yet. The tank of a run must be a bot.
-- `.bot run start [<plan>] lead=player` lets you lead: you walk and the tank bot pulls near you. This mode is still experimental.
+- `.bot run start` binds your party first when you command no group yet. The tank is normally a bot. If the server enables the [player-tank guide](dungeon-run-leader.md#player-tank-guide), you can tank yourself while the run shows you the way.
+- `.bot run start [<plan>] lead=player` lets you lead: you walk and the tank bot pulls near you. The player-led mode is on by default (`AiPlayerbot.DungeonRunPlayerLed`).
 - GameMasters can also drive a bound bot party with `.tb run start <LeadBot> <plan>`; see [Commander](commands/commander.md#bot-led-dungeon-runs).
 - Plans live in the world database (`ai_dungeon_plan`, `ai_dungeon_step_unit`). `.tb plan <plan> check <character>` (GameMaster) checks that every unit of a plan can be found in a fresh instance.
-- The run pulls, fights, loots, opens doors and regroups. It is work in progress: expect a plan to get stuck at a step, and use `.bot run status` to see why.
+- The run pulls, fights, loots, opens doors and regroups. If a plan gets stuck at a step, use `.bot run status` to see why.
 
 See [Dungeon run leader](dungeon-run-leader.md) for the full command set and route fields.
 
@@ -112,7 +112,7 @@ No raid is proven by a live run; raid work comes after 1.0. Upper Blackrock Spir
 - Generic raid behaviour runs: assist, tank assignment, healing, dispels, hazard avoidance and loot.
 - **Universal raid survival is behind `AiPlayerbot.RaidReactions` (off by default).** With it on, every bot runs out with a bomb, flanks a dragon's breath, splits a stacked caster line, rotates off a Four Horsemen mark at three stacks and steps out of environmental hazards. Nothing is tied to one boss: a dragonkin target, a known bomb spell, the Four Horsemen marks and group distance are the data.
 - **The rule engine runs on five-man and raid maps; the rows decide what a fight does.** The shared kinds (interrupt, kill-first, hold and gate holds, linked death, damage holds, freeze, flee, dispel ranking, tank swap, taunt-after, tank post, stand seats, use object, seek, spread, burn mana, ranged-only, anchor, heal reserve, protection potion and threat caps) are in the build. Deadmines, Uldaman, Zul'Farrak, Scholomance, Stratholme, Ragefire Chasm and Wailing Caverns ship interrupt, kill-first, stay-behind, avoid-cast and stand-seat rows. Naxxramas and Ahn'Qiraj ship raid boss rows (`ai_boss_tactic`); Molten Core, Blackwing Lair, Onyxia's Lair and Zul'Gurub have no boss rows yet. See [Boss tactics](boss-tactics.md).
-- Two player orders do exist: `.bot raid tankface` steps the tank the boss is holding one pull away from the raid so the boss's front turns off it, and `.bot raid douse` uses the Eternal or Aqual Quintessence on a rune within 5 yards of the bot. `.bot raid status` reads back the raid work a bot runs. The automatic boss rules, the automatic rune walk and douse triggers remain absent; see [Party Actions](commands/party-actions.md#raid-tactics).
+- Two player orders do exist: `.bot raid tankface` steps the tank the boss is holding one pull away from the raid so the boss's front turns off it, and `.bot raid douse` uses the Eternal or Aqual Quintessence on a rune within 5 yards of the bot. `.bot raid status` reads back the raid work a bot runs. The automatic rune walk and douse triggers remain absent; see [Party Actions](commands/party-actions.md#raid-tactics).
 
 ## Dungeon guides
 
