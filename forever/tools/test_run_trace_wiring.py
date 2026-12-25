@@ -96,6 +96,23 @@ class RunTraceWiring(unittest.TestCase):
         self.assertIn('DecisionCaptureService::Instance().End(CaptureKey(rec.leader), why)', run)
         self.assertIn("std::uint64_t CaptureKey(ObjectGuid leader)", run)
 
+    def test_the_command_passes_the_callers_security_and_console_owner(self):
+        cpp = text("forever/src/host/cmd/TbCmdTrace.cpp")
+        self.assertIn("session->GetSecurity() >= SEC_GAMEMASTER", cpp)
+        self.assertIn("RunTrace::TraceViewer const viewer{", cpp)
+        self.assertNotIn("params.requesterIsGm = true;", cpp)
+        self.assertIn("params.requesterIsGm = callerIsGm;", cpp)
+        self.assertIn("params.requesterGuid = sender ? GuidKeyCompat(sender->GetGUID()) : 0;", cpp)
+        self.assertIn("requesterGuid_ == 0 || PlayerOfGuidKeyCompat(requesterGuid_) != nullptr",
+                      text("runtime/RunTrace.cpp"))
+
+    def test_status_lists_a_failed_trace_while_others_run(self):
+        cpp = text("runtime/RunTrace.cpp")
+        self.assertNotIn("if (!active.empty())", cpp)
+        self.assertIn("RunTrace::ComposeStatus(parts)", cpp)
+        self.assertIn("reply.acknowledged", cpp)
+        self.assertIn("inline StatusReply ComposeStatus(", text("runtime/RunTraceMulti.h"))
+
     def test_the_shipped_switches_are_off(self):
         conf = text("forever/conf/aiplayerbot.conf.dist")
         self.assertRegex(conf, r"(?m)^AiPlayerbot\.RunTrace\.Enabled = 0$")

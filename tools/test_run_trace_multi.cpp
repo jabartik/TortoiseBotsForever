@@ -174,6 +174,77 @@ static void TestStopWithoutNameTwoRunning()
     CHECK(reg.FindStopOwn(Viewer(0, true)).kind == StopKind::None);
 }
 
+// Stop without a name: a GM who owns exactly one of several stops his own
+// trace, while a GM (or the console, own guid 0) with none of them must name
+// the run id; the console's own trace is not matched by guid 0 either.
+static void TestStopOwnPrefersCallerTrace()
+{
+    MultiTraceRegistry reg;
+    reg.Begin(0, Slot("r1", {11}, 1));
+    reg.Begin(1, Slot("r2", {21}, 2));
+
+    StopChoice gmOwn = reg.FindStopOwn(Viewer(1, true));
+    CHECK(gmOwn.kind == StopKind::One);
+    CHECK_EQ(gmOwn.slot, 0u);
+
+    StopChoice gmNone = reg.FindStopOwn(Viewer(3, true));
+    CHECK(gmNone.kind == StopKind::Ambiguous);
+    CHECK(gmNone.runIds.size() == 2);
+    CHECK_EQ(gmNone.runIds[0], std::string("r1"));
+    CHECK_EQ(gmNone.runIds[1], std::string("r2"));
+
+    StopChoice console = reg.FindStopOwn(Viewer(0, true));
+    CHECK(console.kind == StopKind::Ambiguous);
+    CHECK(console.runIds.size() == 2);
+    CHECK_EQ(console.runIds[0], std::string("r1"));
+    CHECK_EQ(console.runIds[1], std::string("r2"));
+
+    MultiTraceRegistry regConsole;
+    regConsole.Begin(0, Slot("rc", {11}, 0));  // the console's trace keeps requesterGuid 0
+    regConsole.Begin(1, Slot("r2", {21}, 2));
+    StopChoice consoleOwn = regConsole.FindStopOwn(Viewer(0, true));
+    CHECK(consoleOwn.kind == StopKind::Ambiguous);
+    CHECK(consoleOwn.runIds.size() == 2);
+    CHECK_EQ(consoleOwn.runIds[0], std::string("rc"));
+    CHECK_EQ(consoleOwn.runIds[1], std::string("r2"));
+}
+
+// Status lists running traces first and then a trace that ended with a write
+// failure, also while others run; the failure is acknowledged (cleared) only
+// when the caller may see its name and reason.
+static void TestStatusListsFailedTraceUntilAcknowledged()
+{
+    StatusPart running;
+    running.running = true;
+    running.detail = true;
+    running.text = "Trace r1 running";
+    StatusPart failed;
+    failed.failed = true;
+    failed.detail = true;
+    failed.text = "Trace r2 failed: disk full";
+
+    StatusReply both = ComposeStatus({ running, failed });
+    CHECK_EQ(both.text, std::string("Trace r1 running | Trace r2 failed: disk full"));
+    CHECK(both.acknowledged.size() == 1);
+    CHECK_EQ(both.acknowledged[0], 1u);
+
+    StatusPart hidden = failed;
+    hidden.detail = false;
+    hidden.text = "The last trace failed.";
+    StatusReply unseen = ComposeStatus({ running, hidden });
+    CHECK(unseen.acknowledged.empty());
+    CHECK(unseen.text.find("The last trace failed.") != std::string::npos);
+
+    StatusReply empty = ComposeStatus({});
+    CHECK_EQ(empty.text, std::string("No trace is running."));
+    CHECK(empty.acknowledged.empty());
+
+    StatusPart runningHidden = running;
+    runningHidden.detail = false;
+    runningHidden.text = "A trace is running.";
+    CHECK_EQ(ComposeStatus({ runningHidden }).text, std::string("A trace is running."));
+}
+
 // Shutdown ends every running trace and clears every route.
 static void TestShutdownWithTwo()
 {
@@ -295,6 +366,8 @@ int main()
     TestStopByNameLeavesOtherRunning();
     TestStopWithoutNameTwoRunning();
     TestShutdownWithTwo();
+    TestStopOwnPrefersCallerTrace();
+    TestStatusListsFailedTraceUntilAcknowledged();
     TestFifthIsRefused();
     TestStatusDetailPerTrace();
     TestBotMoveBetweenTraces();

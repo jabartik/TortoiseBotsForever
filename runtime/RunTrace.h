@@ -208,8 +208,9 @@ public:
     bool Stop(std::string const& askedRunId, RunTrace::TraceViewer const& viewer, char const* reason,
         std::string& message);
     // Run id and scope are named per trace, only to a caller who may see it
-    // (RunTrace::MaySeeRunDetail).
-    std::string Status(RunTrace::TraceViewer const& viewer) const;
+    // (RunTrace::MaySeeRunDetail). A trace that ended with a write failure is
+    // listed (also while others run) until its owner or a GM asks once.
+    std::string Status(RunTrace::TraceViewer const& viewer);
 
     // World thread, every world tick.
     void Update(uint32_t diff);

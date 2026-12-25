@@ -577,48 +577,23 @@ std::string RunTraceSession::Status(bool detail) const
         std::to_string(ws.bytes / 1024) + " KiB written, " + std::to_string(ws.dropped) + " dropped.";
 }
 
-std::string RunTraceService::Status(RunTrace::TraceViewer const& viewer) const
+std::string RunTraceService::Status(RunTrace::TraceViewer const& viewer)
 {
-    std::vector<std::string> active;
-    std::vector<std::string> failed;
-    bool anyDetail = false;
+    std::vector<RunTrace::StatusPart> parts;
+    parts.reserve(sessions_.size());
     for (RunTraceSession const& session : sessions_)
     {
         RunTrace::RunPhase const phase = session.lifecycle_.Phase();
         bool const detail = RunTrace::MaySeeTrace(session.requesterGuid_, viewer);
         if (phase == RunTrace::RunPhase::Finishing || session.Active())
-        {
-            anyDetail = anyDetail || detail;
-            active.push_back(session.Status(detail));
-        }
+            parts.push_back(RunTrace::StatusPart{ true, false, detail, session.Status(detail) });
         else if (!session.lastFailure_.empty())
-            failed.push_back(session.Status(detail));
+            parts.push_back(RunTrace::StatusPart{ false, true, detail, session.Status(detail) });
     }
-    if (!active.empty())
-    {
-        if (!anyDetail)
-            return active.size() > 1 ? "Traces are running." : "A trace is running.";
-        std::string out;
-        for (std::string const& line : active)
-        {
-            if (!out.empty())
-                out += " | ";
-            out += line;
-        }
-        return out;
-    }
-    if (!failed.empty())
-    {
-        std::string out;
-        for (std::string const& line : failed)
-        {
-            if (!out.empty())
-                out += " | ";
-            out += line;
-        }
-        return out;
-    }
-    return "No trace is running.";
+    RunTrace::StatusReply const reply = RunTrace::ComposeStatus(parts);
+    for (size_t index : reply.acknowledged)
+        sessions_[index].lastFailure_.clear();
+    return reply.text;
 }
 
 void RunTraceService::Update(uint32_t diff)
@@ -942,7 +917,9 @@ void RunTraceSession::ResolveBots(std::vector<Player*>& bots)
 
     std::vector<RunTrace::ScopeCandidate> candidates;
     candidates.reserve(found.size());
-    bool const online = PlayerOfGuidKeyCompat(requesterGuid_) != nullptr;
+    // The console's trace has requester guid 0 (no character) and stays online;
+    // a player's trace ends once its requester leaves the world.
+    bool const online = requesterGuid_ == 0 || PlayerOfGuidKeyCompat(requesterGuid_) != nullptr;
     for (Player* member : found)
         candidates.push_back({ GuidKeyCompat(member->GetGUID()),
             online && mayRecord_ && mayRecord_(requesterGuid_, member) });

@@ -84,6 +84,75 @@ struct StopChoice
     std::vector<std::string> runIds;  // running traces, for a refusal message
 };
 
+// One trace's part in a status reply. `text` is that trace's own line
+// (RunTraceSession::Status); the service assembles the lines in order and
+// clears the end failures a caller who may see them was told about.
+struct StatusPart
+{
+    bool running = false;  // active or still finishing
+    bool failed = false;   // idle, ended with a write failure not yet acknowledged
+    bool detail = false;   // the line names the run id and scope to this caller
+    std::string text;
+};
+
+struct StatusReply
+{
+    std::string text;
+    std::vector<size_t> acknowledged;  // indices of failed parts this reply clears
+};
+
+// Running traces are listed first, then a trace that ended with a write failure,
+// also while others run. A failed trace is acknowledged (cleared) only when the
+// caller may see its detail (its owner or a GameMaster); a hidden one stays.
+inline StatusReply ComposeStatus(std::vector<StatusPart> const& parts)
+{
+    StatusReply reply;
+    std::string active;
+    std::string failed;
+    size_t running = 0;
+    size_t failedCount = 0;
+    bool anyRunningDetail = false;
+    for (size_t i = 0; i < parts.size(); ++i)
+    {
+        StatusPart const& part = parts[i];
+        if (part.running)
+        {
+            ++running;
+            anyRunningDetail = anyRunningDetail || part.detail;
+            if (!active.empty())
+                active += " | ";
+            active += part.text;
+        }
+        else if (part.failed)
+        {
+            ++failedCount;
+            if (!failed.empty())
+                failed += " | ";
+            failed += part.text;
+            if (part.detail)
+                reply.acknowledged.push_back(i);
+        }
+    }
+    if (running == 0 && failedCount == 0)
+    {
+        reply.text = "No trace is running.";
+        return reply;
+    }
+    if (running > 0 && failedCount == 0 && !anyRunningDetail)
+    {
+        reply.text = running > 1 ? "Traces are running." : "A trace is running.";
+        return reply;
+    }
+    reply.text = active;
+    if (!failed.empty())
+    {
+        if (!reply.text.empty())
+            reply.text += " | ";
+        reply.text += failed;
+    }
+    return reply;
+}
+
 class MultiTraceRegistry
 {
 public:
@@ -256,15 +325,19 @@ public:
         return choice;
     }
 
-    // World thread. Stop without a run id: the only running trace when the
-    // caller may stop it, or the caller's own trace; with more than one running
-    // and none or several matching, Ambiguous with the ids the caller sees.
+    // World thread. Stop without a run id: the caller's own trace when he owns
+    // exactly one (also when a GM may stop every trace), else the only running
+    // trace when the caller may stop it; with more than one running and none or
+    // several matching, Ambiguous with the ids the caller sees. A console (own
+    // guid 0) or a GM with none of his own names the run id.
     StopChoice FindStopOwn(TraceViewer const& viewer) const
     {
         StopChoice choice;
         size_t matches = 0;
         size_t matchSlot = kNoSlot;
         size_t running = 0;
+        size_t own = 0;
+        size_t ownSlot = kNoSlot;
         for (size_t i = 0; i < kMaxTraces; ++i)
         {
             if (!slots_[i].running)
@@ -275,10 +348,21 @@ public:
                 ++matches;
                 matchSlot = i;
             }
+            if (viewer.guid != 0 && slots_[i].info.requesterGuid == viewer.guid)
+            {
+                ++own;
+                ownSlot = i;
+            }
         }
         if (running == 0)
         {
             choice.kind = StopKind::None;
+            return choice;
+        }
+        if (own == 1)
+        {
+            choice.kind = StopKind::One;
+            choice.slot = ownSlot;
             return choice;
         }
         if (running == 1)
