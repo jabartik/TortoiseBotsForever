@@ -425,6 +425,16 @@ void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
     f.doorNeedPicker = DungeonRun::LockPicker(rogues, tasks::LockpickingNeeded(lead, best));
 }
 
+DungeonRun::DoorRead ReadPausedDoor(RunRec& rec, Player* lead, DungeonRun::Facts& f)
+{
+    if (!rec.run.doorPaused || !rec.run.plan || !InWorldPlayer(lead) || lead->GetMapId() != rec.run.plan->map)
+        return DungeonRun::DoorRead::Unread;
+    ReadNeedFacts(rec, lead, f);
+    if (!f.doorNeedRead)
+        return DungeonRun::DoorRead::Unread;
+    return f.doorNeedState == 1 ? DungeonRun::DoorRead::Open : DungeonRun::DoorRead::Closed;
+}
+
 void GiveNeeded(RunRec& rec, Player* lead, std::vector<RunItemNeed::GiveOrder> const& orders)
 {
     if (!InWorldPlayer(lead) || !lead->GetGroup())

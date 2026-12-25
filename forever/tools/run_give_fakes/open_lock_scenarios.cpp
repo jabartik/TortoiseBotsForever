@@ -123,9 +123,34 @@ static void TheNearestDoorsLockAndALivingRogueBotOnTheLeadsMapPicks()
     EXPECT(!absent.doorNeedRead && absent.doorNeedPicker.empty(), "a door that was not found still had a picker");
 }
 
+// A run paused at a door reads that door on: closed holds, open ends the pause, everything else is "unread".
+static void APausedRunReadsItsDoorOn()
+{
+    World w;
+    gPlan.map = 1;
+    DungeonRun::Facts f;
+    EXPECT(ReadPausedDoor(w.rec, w.lead, f) == DungeonRun::DoorRead::Unread && !f.doorNeedRead, "a run not paused at a door read one");
+    w.rec.run.doorPaused = true;
+    EXPECT(ReadPausedDoor(w.rec, w.lead, f) == DungeonRun::DoorRead::Closed, "the shut door did not read closed");
+    w.nearDoor.state = GO_STATE_ACTIVE;
+    DungeonRun::Facts open;
+    EXPECT(ReadPausedDoor(w.rec, w.lead, open) == DungeonRun::DoorRead::Open && open.doorNeedRead && open.doorNeedState == 1,
+        "the door somebody opened did not read open");
+    w.lead->mapId = 2;
+    DungeonRun::Facts away;
+    EXPECT(ReadPausedDoor(w.rec, w.lead, away) == DungeonRun::DoorRead::Unread, "a lead bot off the plan's map read a door");
+    w.lead->mapId = 1;
+    w.lead->objects = { &w.otherEntry };
+    DungeonRun::Facts far;
+    EXPECT(ReadPausedDoor(w.rec, w.lead, far) == DungeonRun::DoorRead::Unread, "a door out of reach was read");
+    DungeonRun::Facts none;
+    EXPECT(ReadPausedDoor(w.rec, nullptr, none) == DungeonRun::DoorRead::Unread, "no lead bot, but a door was read");
+}
+
 int main()
 {
     TheNearestDoorsLockAndALivingRogueBotOnTheLeadsMapPicks();
+    APausedRunReadsItsDoorOn();
     std::printf("%s\n", gFailed ? "RESULT: FAIL" : "RESULT: PASS");
     return gFailed ? 1 : 0;
 }

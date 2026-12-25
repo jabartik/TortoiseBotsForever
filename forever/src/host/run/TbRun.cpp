@@ -3557,6 +3557,13 @@ void TickRun(RunRec& rec, uint32 nowMs)
             Observe(rec, nowMs, nullptr);
             return;
         }
+        // The hold at a locked door ends by itself once somebody has opened it (the pause's own note promises it).
+        if (run.doorPaused)
+        {
+            DungeonRun::Facts door;
+            if (ReadPausedDoor(rec, lead, door) == DungeonRun::DoorRead::Open && DungeonRun::DoorOpenWhilePaused(run, door))
+                BaselineOrders(rec);
+        }
         // A pause whose one reason was a player too far off or offline ends by itself when he is back.
         if (run.playerHoldPaused && lead && lead->IsInWorld() && !lead->IsBeingTeleported() && lead->GetMapId() == plan->map)
         {
@@ -5724,7 +5731,9 @@ StateOutcome ResumeRun(RunRec& rec, uint32 nowMs)
         spot.z = lead->GetPositionZ();
     }
     std::string refusal;
-    if (!DungeonRun::ResumeChecked(rec.run, spot, refusal))
+    DungeonRun::Facts door;
+    DungeonRun::DoorRead const doorRead = rec.run.doorPaused ? ReadPausedDoor(rec, lead, door) : DungeonRun::DoorRead::Closed;
+    if (!DungeonRun::ResumeChecked(rec.run, spot, refusal, doorRead))
         return refuse("refused", refusal.empty() ? std::string("the run has no step to resume at") : refusal);
     stoppolicy::LeadWatchOnResume(rec.leadWatch);
     rec.pausedForPlayer = false;

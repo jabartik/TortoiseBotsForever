@@ -43,6 +43,8 @@ NeedStart CheckStartNeeds(Player* leader, ai::DungeonPlan const& plan, size_t fr
 // The run's item facts for the current step (the policy's door and leg gates): the party's bags read once for the leg's items, then
 // Runtime RunItemNeed::FillLegNeedFacts. `f.botKeysForPlayers` is set from the live key.
 void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f);
+// The door a paused run waits at (Run::doorPaused), read the same way into `f`. Unread: no lead bot on the plan's map, or no such door near him.
+DungeonRun::DoorRead ReadPausedDoor(RunRec& rec, Player* lead, DungeonRun::Facts& f);
 
 // The one give: `count` of `item` to `bot`, as a soulbound stack of its own in an empty slot that exists in memory only,
 // recorded for run `run`. `wantedPos` (bag << 8 | slot) pins the slot when given; otherwise the first empty slot is used.

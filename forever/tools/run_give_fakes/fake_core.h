@@ -424,6 +424,7 @@ public:
     }
     bool IsBeingTeleported() const { return teleporting; }
     int FindMap() const { return IsInWorld() ? mapId : 0; }
+    uint32 GetMapId() const { return uint32(mapId); }
     Group* GetGroup() const { return group; }
     uint8 GetLevel() const { return level; }
     uint32 GetMaxPower(Powers) const { return mana; }
@@ -972,8 +973,10 @@ struct Run
     ai::DungeonPlan const* plan = nullptr;
     std::size_t step = 0;
     std::string note;
+    bool doorPaused = false;
     struct { sneak::Phase phase = sneak::Phase::Off; } sneakState;
 };
+enum class DoorRead { Unread, Closed, Open };   // the real one: runtime/DungeonRunApi.h
 struct Facts
 {
     bool botKeysForPlayers = false;
