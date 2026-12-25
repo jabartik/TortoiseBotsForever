@@ -1740,15 +1740,6 @@ bool CastItemTargetAction::HasItemSpellCooldown(uint32 itemId)
     return false;
 }
 
-bool CurePartyMemberAction::Execute(Event& event)
-{
-    Unit* const target = GetTarget();
-    bool const executed = CastSpellAction::Execute(event);
-    if (executed && target)
-        ai->NoteDispelCast(target, dispelType);
-    return executed;
-}
-
 bool CurePartyMemberAction::isUseful()
 {
     if (!CastSpellAction::isUseful())

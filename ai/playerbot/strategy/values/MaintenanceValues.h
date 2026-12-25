@@ -325,9 +325,9 @@ namespace ai
             // chain-pulls OOM the same way a wounded bot chain-pulls dead.
             uint8 const manaPct = AI_VALUE2(uint8, "mana", "self target");
             bool const hold = ai->IsFollowDrinkHold();
-            uint32 const stopManaPct = hold ? ai::kDrinkHoldFinishManaPct :
-                (AI_VALUE(bool, "rest to full") ? 100 : DrinkStopManaPct(
-                    ai->HasCheat(BotCheatMask::item), sPlayerbotAIConfig.almostFullHealth));
+            uint32 const stopManaPct = FollowDrinkHoldStopManaPct(hold,
+                AI_VALUE(bool, "rest to full"),
+                DrinkStopManaPct(ai->HasCheat(BotCheatMask::item), sPlayerbotAIConfig.almostFullHealth));
             if (!ShouldDrinkAtManaPct(bot->GetPowerType() == POWER_MANA, manaPct, stopManaPct))
                 return false;
 

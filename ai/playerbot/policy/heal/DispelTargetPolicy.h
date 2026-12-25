@@ -345,25 +345,6 @@ namespace ai
         return false;
     }
 
-    // --- Cleanse echo (healer-mana-1224) ----------------------------------------------------------------
-    // A debuff on the same member that came back within 10 s of being removed
-    // is not dispelled again while the healer is below 50 % mana, unless it is
-    // on the existing dangerous list (IsDangerousDispelDebuff).
-    constexpr std::uint32_t kDispelEchoWindowMs = 10000;
-    constexpr std::uint8_t kDispelEchoLowManaPct = 50;
-
-    inline bool DispelRemovedWithinWindow(std::uint32_t nowMs, std::uint32_t removedMs,
-        std::uint32_t windowMs = kDispelEchoWindowMs)
-    {
-        return removedMs != 0 && (nowMs - removedMs) <= windowMs;
-    }
-
-    inline bool DispelEchoSkips(bool healer, std::uint8_t manaPct, bool isDangerous,
-        bool removedWithinWindow)
-    {
-        return healer && manaPct < kDispelEchoLowManaPct && removedWithinWindow && !isDangerous;
-    }
-
     struct DispelWorthInput
     {
         bool isFriendlyTarget = true;

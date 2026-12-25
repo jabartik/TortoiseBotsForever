@@ -1,17 +1,17 @@
-// Player-led drink hold (healer-mana-1224): outside combat, a healer below
-// 60% mana who is drinking finishes the drink (to 90% or the aura's end) while
-// the player stays within 60 yd on the same map, nobody in the party fights
-// and nobody is below 60% health; other mana users get the same rule below
-// 40%. A fight, a wounded member, the player walking past 60 yd or a new map
-// ends it at once; it never starts a drink. Bot-led runs and raids are
-// unchanged.
+// Player-led drink hold: outside combat, a healer below 60% mana who is
+// drinking finishes the drink (to 90% or the aura's end) while the player
+// stays within 60 yd on the same map, nobody in the party fights and nobody
+// is below 60% health; other mana users get the same rule below 40%. A fight,
+// a wounded member, the player walking past 60 yd or a new map ends it at
+// once; bot-led runs and raids are unchanged; rest-to-full is never cut; a
+// resumed drink within 5 s keeps the hold and a meal runs to its end beside a
+// standing player.
 //
 // Build and run:
 //   g++ -std=c++17 -Wall -Wextra tools/test_follow_drink_hold_policy.cpp -o /tmp/test_follow_drink_hold
 //   /tmp/test_follow_drink_hold
 
 #include "../ai/playerbot/FollowDrinkHoldPolicy.h"
-#include "../ai/playerbot/policy/heal/DispelTargetPolicy.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -60,7 +60,7 @@ static void TestMeasuredPatternOneDrink()
         CHECK(next);
         holding = next;
     }
-    // At 90% the hold lets go (the drink is finished / the bot runs after).
+    // At 90% the hold ends (the drink is finished / the bot runs after).
     in.manaPct = 90;
     CHECK(!FollowDrinkHoldNext(holding, in));
 }
@@ -72,11 +72,14 @@ static void TestPlayerBeyond60Ends()
     CHECK(holding);
     in.masterDistanceYd = 60.0f;
     CHECK(FollowDrinkHoldNext(holding, in));
+    CHECK(!FollowDrinkHoldBreaks(in));
     in.masterDistanceYd = 60.1f;
     CHECK(!FollowDrinkHoldNext(holding, in));
+    CHECK(FollowDrinkHoldBreaks(in));
     in = Ready();
     in.masterOnSameMap = false;
     CHECK(!FollowDrinkHoldNext(false, in));
+    CHECK(FollowDrinkHoldBreaks(in));
     in = Ready();
     in.masterDistanceYd = 0.0f;
     CHECK(FollowDrinkHoldNext(false, in));
@@ -86,12 +89,15 @@ static void TestFightOrWoundedEnds()
 {
     FollowDrinkHoldInput in = Ready();
     CHECK(FollowDrinkHoldNext(false, in));
+    CHECK(!FollowDrinkHoldBreaks(in));
     in.anyoneInCombat = true;
     CHECK(!FollowDrinkHoldNext(true, in));
+    CHECK(FollowDrinkHoldBreaks(in));
     in = Ready();
     CHECK(FollowDrinkHoldNext(false, in));
     in.anyoneBelowHealth = true;
     CHECK(!FollowDrinkHoldNext(true, in));
+    CHECK(FollowDrinkHoldBreaks(in));
 }
 
 // No new drink starts on a running one, and the hold itself never starts a
@@ -144,14 +150,121 @@ static void TestRoleThresholds()
 
 static void TestBotLedAndRaidUnchanged()
 {
+    // Bot-led with a commander who is the durable real-player master is dev:
+    // RunRoleOf == BotLed makes playerLed false even with a real master.
+    CHECK(!FollowDrinkHoldPlayerLed(true, true));
+    CHECK(FollowDrinkHoldPlayerLed(true, false));
+    CHECK(!FollowDrinkHoldPlayerLed(false, false));
+
     FollowDrinkHoldInput in = Ready();
-    in.playerLed = false; // bot-led run keeps its own rest rules
+    in.playerLed = FollowDrinkHoldPlayerLed(true, true);
+    CHECK(!in.playerLed);
     CHECK(!FollowDrinkHoldNext(false, in));
     CHECK(!FollowDrinkHoldNext(true, in));
+    CHECK(!FollowDrinkHoldBreaks(in));
+    CHECK(!FollowDrinkHoldStaysSeated(in.playerLed, in.raid, true, true, false));
+
     in = Ready();
     in.raid = true; // raids unchanged
     CHECK(!FollowDrinkHoldNext(false, in));
     CHECK(!FollowDrinkHoldNext(true, in));
+    CHECK(!FollowDrinkHoldStaysSeated(true, true, true, true, false));
+}
+
+// A rest-to-full order is never cut: the stop stays 100% and the hold runs to
+// full even through the 90% line.
+static void TestRestToFullUntouched()
+{
+    CHECK(FollowDrinkHoldFinishManaPct(false) == kDrinkHoldFinishManaPct);
+    CHECK(FollowDrinkHoldFinishManaPct(true) == kDrinkHoldFullManaPct);
+    CHECK(FollowDrinkHoldStopManaPct(true, true, 85) == 100);
+    CHECK(FollowDrinkHoldStopManaPct(false, true, 85) == 100);
+    CHECK(FollowDrinkHoldStopManaPct(true, false, 85) == 90);
+    CHECK(FollowDrinkHoldStopManaPct(false, false, 85) == 85);
+
+    FollowDrinkHoldInput in = Ready();
+    in.restToFull = true;
+    in.manaPct = 90;
+    CHECK(FollowDrinkHoldNext(false, in)); // rest starts/continues through 90
+    CHECK(FollowDrinkHoldNext(true, in));
+    in.manaPct = 99;
+    CHECK(FollowDrinkHoldNext(true, in));
+    CHECK(!FollowDrinkHoldBreaks(in));
+    CHECK(FollowDrinkHoldStaysSeated(true, false, true, true, false));
+    in.manaPct = 100;
+    CHECK(!FollowDrinkHoldNext(true, in));
+}
+
+// The meal sleep ran out at 70% while the drink aura still runs: he is asked
+// for the hold first and the meal goes on.
+static void TestMealSleepEndedAt70GoesOn()
+{
+    FollowDrinkHoldInput in = Ready();
+    in.manaPct = 70;
+    bool const holding = FollowDrinkHoldNext(true, in);
+    CHECK(holding);
+    CHECK(!FollowDrinkHoldBreaks(in));
+    CHECK(FollowDrinkHoldStaysSeated(in.playerLed, in.raid, true, holding,
+        FollowDrinkHoldBreaks(in)));
+    // A food-only meal in a player-led party also keeps its seat.
+    CHECK(FollowDrinkHoldStaysSeated(true, false, true, false, false));
+}
+
+// At 90% the hold ends, but the bot is not made to stand up beside a standing
+// player: drink and food run to their end.
+static void Test90StaysSeated()
+{
+    FollowDrinkHoldInput in = Ready();
+    in.manaPct = 90;
+    CHECK(!FollowDrinkHoldNext(true, in)); // hold ends
+    CHECK(!FollowDrinkHoldBreaks(in));     // not a break reason
+    CHECK(FollowDrinkHoldStaysSeated(true, false, true, false, false));
+    // Once the meal aura is gone, the normal stand is allowed again.
+    CHECK(!FollowDrinkHoldStaysSeated(true, false, false, false, false));
+}
+
+// A resumed drink at 65-89% within 5 s after the last one keeps the same hold.
+static void TestNewDrinkWithin5sKeepsHold()
+{
+    FollowDrinkHoldInput in = Ready();
+    in.drinkingNow = false;
+    in.msSinceDrinkAura = kDrinkHoldAuraGapMs;
+    in.manaPct = 70;
+    CHECK(FollowDrinkHoldNext(true, in)); // waiting for the resumed drink
+    CHECK(FollowDrinkHoldStaysSeated(true, false, false, true, false));
+    in.msSinceDrinkAura = kDrinkHoldAuraGapMs + 1;
+    CHECK(!FollowDrinkHoldNext(true, in));
+
+    in.drinkingNow = true;
+    in.msSinceDrinkAura = 0;
+    in.manaPct = 70;
+    CHECK(FollowDrinkHoldNext(true, in)); // same hold goes on at 65-89%
+    in.manaPct = 89;
+    CHECK(FollowDrinkHoldNext(true, in));
+    in.manaPct = 70;
+    CHECK(!FollowDrinkHoldNext(false, in)); // fresh hold does not start above 60%
+    in.manaPct = 90;
+    CHECK(!FollowDrinkHoldNext(true, in));
+}
+
+// The player walking past 60 yd (61 yd) stands the bot at once.
+static void TestPlayerWalks61YdUpAtOnce()
+{
+    FollowDrinkHoldInput in = Ready();
+    in.masterDistanceYd = 61.0f;
+    CHECK(!FollowDrinkHoldNext(true, in));
+    CHECK(FollowDrinkHoldBreaks(in));
+    CHECK(!FollowDrinkHoldStaysSeated(true, false, true, true, true));
+}
+
+// A fight stands the bot at once too.
+static void TestFightUpAtOnce()
+{
+    FollowDrinkHoldInput in = Ready();
+    in.anyoneInCombat = true;
+    CHECK(!FollowDrinkHoldNext(true, in));
+    CHECK(FollowDrinkHoldBreaks(in));
+    CHECK(!FollowDrinkHoldStaysSeated(true, false, true, true, true));
 }
 
 // Footer party-shape cases: 5 members with 1 tank and 1 healer, then 40 with
@@ -178,38 +291,6 @@ static void TestPartyShapes()
     CHECK(!FollowDrinkHoldNext(true, raid));
 }
 
-static void TestCleanseEcho()
-{
-    // A debuff that came back within 10 s is skipped by a healer below 50%
-    // mana; the dangerous list and a healer at/above 50% keep dispelling.
-    CHECK(DispelRemovedWithinWindow(10000, 1));       // 9999 ms
-    CHECK(DispelRemovedWithinWindow(10001, 1));       // 10000 ms, inclusive
-    CHECK(DispelRemovedWithinWindow(10000, 1, 9999));
-    CHECK(!DispelRemovedWithinWindow(10002, 1));      // 10001 ms
-    CHECK(!DispelRemovedWithinWindow(5000, 0));
-    CHECK(!DispelRemovedWithinWindow(10001, 1, 9999));
-
-    CHECK(DispelEchoSkips(true, 49, false, true));
-    CHECK(!DispelEchoSkips(true, 50, false, true));
-    CHECK(!DispelEchoSkips(true, 10, true, true));   // dangerous list
-    CHECK(!DispelEchoSkips(false, 10, false, true)); // not a healer
-    CHECK(!DispelEchoSkips(true, 10, false, false)); // not an echo
-
-    // Simulated re-apply: cast allowed, removed at 1 s, back at 3 s -> skipped
-    // at 30% mana; a dangerous debuff or a healer at 60% still dispels; after
-    // the 10 s window the same debuff is cured again.
-    std::uint32_t const removedAt = 1000;
-    auto wouldDispel = [&](std::uint32_t now, bool healer, std::uint8_t mana, bool dangerous) {
-        return !DispelEchoSkips(healer, mana, dangerous,
-            DispelRemovedWithinWindow(now, removedAt));
-    };
-    CHECK(!wouldDispel(3000, true, 30, false));
-    CHECK(wouldDispel(3000, true, 30, true));
-    CHECK(wouldDispel(3000, true, 60, false));
-    CHECK(wouldDispel(3000, false, 30, false));
-    CHECK(wouldDispel(12000, true, 30, false));
-}
-
 int main()
 {
     TestMeasuredPatternOneDrink();
@@ -218,8 +299,13 @@ int main()
     TestNoNewDrinkOnRunning();
     TestRoleThresholds();
     TestBotLedAndRaidUnchanged();
+    TestRestToFullUntouched();
+    TestMealSleepEndedAt70GoesOn();
+    Test90StaysSeated();
+    TestNewDrinkWithin5sKeepsHold();
+    TestPlayerWalks61YdUpAtOnce();
+    TestFightUpAtOnce();
     TestPartyShapes();
-    TestCleanseEcho();
     std::printf("ok %d checks\n", checks);
     return 0;
 }
