@@ -8384,7 +8384,7 @@ inline bool HoldStandsNow(const Run& r)
 
 inline void ClearHopLandingProgress(Run& r);
 inline void HopStaysLift(Run& r);
-inline std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row);
+TB_RUN_FN std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row);
 TB_RUN_FN bool HopMarkedDropRow(const Run& r, std::size_t row);
 inline bool HopChainResumeKeepsPlace(const Run& r);
 
@@ -17464,7 +17464,7 @@ inline bool ExactHopClassify(Run& r, const Facts& f, const PlanStep& s, const st
     return true;
 }
 
-inline std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row);
+TB_RUN_FN std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row);
 inline bool PlainHopGatherBlocked(const Run& r, const Facts& f, std::size_t row);
 
 // A crossing row marked as a drop over 3 yd: the launch-first landing hold and the pre-hop gather apply to it; a shorter
