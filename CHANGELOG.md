@@ -50,6 +50,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Auto CC: bots now hold one mob of a pack on their own. A mob on the tank counts too (three or more enemies), the party leaves the chosen mob alone before the cast lands, a caster that chains long casts no longer misses its chance, and a mob whose holds the party broke twice is killed instead (#1315)
 - Crowd control: Frost Nova, Thunder Clap, Arcane Explosion and other area spells around the caster no longer break a sheep, sap or shackle next to them; the guard read their radius as 0 (#1315)
 - With `TortoiseBots.Run.StandPullLeaveLaterRow = 1` (on by default in bot-led runs) an enemy left to a later row no longer counts in the present fight unless it fights a party member: no re-pull, no wait.
+- That enemy no longer holds the present step either when it stands in the step's own read: no wait, no pull, no `pack not cleared`.
+- Bot-led runs (`TortoiseBots.Run.PackMopUp`): a pack's walker far from a dead pack is left (`left: patrol`) instead of a `pack not cleared` pause.
 - A ledge row holds its pause back at most 180 s while a living member is over 100 yd from the stand. `TortoiseBots.Run.ReturnDropsFarCombat` (off) lets a wipe return end a far fight that holds it.
 - After a wipe, bot-led parties no longer walk through a gate a script keeps shut: they return past it, or the run pauses naming the gate (`TortoiseBots.Run.ReturnMindsGates`, off by default).
 - With `TortoiseBots.Run.BlinkMindsLanding = 1` (off) a run's mage does not Blink over a ledge line, into a sleeping pack, past a shut door or off a drop; it turns or stays.

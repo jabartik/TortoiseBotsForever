@@ -1944,6 +1944,8 @@ struct UnitFact
     std::uint64_t formation = 0;
     // ... and it walks a patrol (its own waypoints, or a formation follower of a living waypoint leader). Not read: false.
     bool patrols = false;
+    // The same two reads on every pull row's read units (units, packResidue, patrollers): PackPatrolLeftTick's walker.
+    bool waypointWalker = false;
     // A stand-pull row's unit: it moves on its own (waypoints, a follower of a waypoint or wandering leader, random movement),
     // so it may walk into the stand's sight (StandPullLosAheadOk). Not read: false, it stands.
     bool walks = false;
@@ -4005,6 +4007,14 @@ struct Run
     };
     std::vector<EventNote> runEvents;
 
+    // A pack walker the step leaves behind (PackPatrolLeftTick).
+    struct PatrolLeft
+    {
+        std::uint64_t formation = 0; // 0: not read
+        std::uint32_t entry = 0;
+        float yd = 0.0f;             // from the row's point when it was left
+    };
+
     std::uint32_t phaseMs = 0;
     // The exact hop gather's stood-still time and what it watches per member (HopGatherHoldClock).
     std::uint32_t hopDrinkWaitMs = 0, hopWalkWaitMs = 0, hopSeenMs = 0;
@@ -5561,6 +5571,7 @@ struct Run
         std::unordered_map<std::uint64_t, std::uint32_t> savedPullTries;
         std::unordered_set<std::uint64_t> savedPassed;
         std::unordered_set<std::uint64_t> savedRespawnPassed; // the guards RespawnedPackTick put into `passed` (a respawn), kept with it
+        std::map<std::uint64_t, PatrolLeft> savedPatrolLeft;
         std::unordered_map<std::uint32_t, std::uint32_t> savedDeadSpawns;
         std::uint64_t savedCapElapsedMs = 0;
         bool savedCapOn = false;
@@ -5592,6 +5603,7 @@ struct Run
     // The guids RespawnedPackTick put into `passed` for the step (a respawned guard of the row): out of every pull pick and hold,
     // taken back out when the guard fights the party.
     std::unordered_set<std::uint64_t> respawnPassed;
+    std::map<std::uint64_t, PatrolLeft> patrolLeft; // PackPatrolLeftTick's walkers (in `passed` while here)
     // The dead bodies of the step's fight record a ResetStep (a wipe, a resume, a skip) has already let go of: the record outlives
     // them, and RespawnedPackTick must not take their spawns as seen dead again.
     std::unordered_set<std::uint64_t> stepDeadIgnored;
@@ -8857,6 +8869,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.stepDeadSpawns.clear();
     r.respawnClearNoted.clear();
     r.respawnPassed.clear();
+    r.patrolLeft.clear();
     r.stepDeadSpawnsStep = static_cast<std::size_t>(-1);
     r.bodyPullStep = static_cast<std::size_t>(-1);
     r.bodyPullGuid = 0;
@@ -13753,6 +13766,37 @@ inline std::string StandPullRowUnit(const Run& r, const Facts& f, const PlanStep
     return entry ? std::to_string(entry) : std::string("the pack");
 }
 
+// A later step that is not a plain pull or move names one of `mine`: a hold's or a wait's units, a boss's adds or its
+// ai_boss_tactic subjects, a gossip, open, loot or use target.
+inline bool LaterStepNames(const Run& r, const PlanStep& n, const std::vector<std::uint32_t>& mine)
+{
+    PlanStepKind const k = n.kind;
+    if (k == PlanStepKind::Pull || k == PlanStepKind::Move || k == PlanStepKind::MoveDirect || k == PlanStepKind::Rest ||
+        k == PlanStepKind::UseItem)
+        return false;
+    auto named = [&](std::uint32_t e) { return e && std::find(mine.begin(), mine.end(), e) != mine.end(); };
+    if (named(n.entry))
+        return true;
+    for (std::uint32_t e : n.entries)
+        if (named(e))
+            return true;
+    for (std::uint32_t e : n.tacticEntries) // a later boss's ai_boss_tactic subjects (JoinBossTactics)
+        if (named(e))
+            return true;
+    if (k == PlanStepKind::Boss && r.liveTactics) // (Rows answers nothing before the seal)
+    {
+        // ... and the rows the server reads now, by JoinBossTactics' rule (the map, the boss and its adds).
+        std::vector<std::uint32_t> keys = n.entries;
+        keys.push_back(n.entry);
+        for (std::uint32_t boss : keys)
+            if (const std::vector<ai::BossTacticRow>* rows = boss ? r.liveTactics->Rows(r.plan->map, boss) : nullptr)
+                for (const ai::BossTacticRow& row : *rows)
+                    if (named(ai::TacticSubjectEntry(row)))
+                        return true;
+    }
+    return false;
+}
+
 // Whether the current step is a pull the run may defer when its pack is not reachable
 // from this floor (DeferUnreachablePack). All of: a pull (never a boss); no no_defer flag
 // on the step (kPlanFlagNoDefer); none of its entries killed first plan-wide or named by a
@@ -13770,7 +13814,6 @@ inline bool PullMayBeDeferred(const Run& r)
     std::vector<std::uint32_t> mine = s->entries;
     if (s->entry)
         mine.push_back(s->entry);
-    auto named = [&](std::uint32_t e) { return e && std::find(mine.begin(), mine.end(), e) != mine.end(); };
     for (std::uint32_t e : mine)
         if (r.plan->KillFirstRank(e) >= 0)
             return false;
@@ -13778,30 +13821,8 @@ inline bool PullMayBeDeferred(const Run& r)
     {
         const PlanStep& n = r.plan->steps[i];
         PlanStepKind const k = n.kind;
-        bool const plain = k == PlanStepKind::Pull || k == PlanStepKind::Move || k == PlanStepKind::MoveDirect ||
-            k == PlanStepKind::Rest || k == PlanStepKind::UseItem;
-        if (!plain)
-        {
-            if (named(n.entry))
-                return false;
-            for (std::uint32_t e : n.entries)
-                if (named(e))
-                    return false;
-            for (std::uint32_t e : n.tacticEntries) // a later boss's ai_boss_tactic subjects (JoinBossTactics)
-                if (named(e))
-                    return false;
-            if (k == PlanStepKind::Boss && r.liveTactics) // (Rows answers nothing before the seal)
-            {
-                // ... and the rows the server reads now, by JoinBossTactics' rule (the map, the boss and its adds).
-                std::vector<std::uint32_t> keys = n.entries;
-                keys.push_back(n.entry);
-                for (std::uint32_t boss : keys)
-                    if (const std::vector<ai::BossTacticRow>* rows = boss ? r.liveTactics->Rows(r.plan->map, boss) : nullptr)
-                        for (const ai::BossTacticRow& row : *rows)
-                            if (named(ai::TacticSubjectEntry(row)))
-                                return false;
-            }
-        }
+        if (LaterStepNames(r, n, mine))
+            return false;
         if (n.leg != s->leg)
             continue;
         bool const gate = k == PlanStepKind::Hold || k == PlanStepKind::WaitClear || k == PlanStepKind::WaitObject ||
@@ -16636,6 +16657,7 @@ inline void SaveDeferredCounters(Run& r, Run::DeferredOpen& d)
     d.savedPullTries = r.pullTries;
     d.savedPassed = r.passed;
     d.savedRespawnPassed = r.respawnPassed;
+    d.savedPatrolLeft = r.patrolLeft;
     d.savedDeadSpawns = r.stepDeadSpawnsStep == r.step ? r.stepDeadSpawns : std::unordered_map<std::uint32_t, std::uint32_t>();
     d.savedCapOn = r.pullCapStartMs != 0;
     d.savedCapElapsedMs = d.savedCapOn && r.runMs + 1 >= r.pullCapStartMs ? r.runMs + 1 - r.pullCapStartMs : 0;
@@ -16653,6 +16675,7 @@ inline void RestoreDeferredCounters(Run& r, const Run::DeferredOpen& d)
     r.pullTries = d.savedPullTries;
     r.passed = d.savedPassed;
     r.respawnPassed = d.savedRespawnPassed;
+    r.patrolLeft = d.savedPatrolLeft;
     r.stepDeadSpawns = d.savedDeadSpawns;
     r.stepDeadSpawnsStep = r.step;
     r.pullCapStartMs = d.savedCapOn ? r.runMs + 1 - std::min<std::uint64_t>(d.savedCapElapsedMs, r.runMs) : 0;
@@ -22741,6 +22764,29 @@ inline bool UnitInCombatWithParty(const Facts& f, const UnitFact& u)
     return false;
 }
 
+// In a fight with the party by any read this tick: the engaged units, the party's attackers or a member's own list.
+inline bool GuidInPartyFight(const Facts& f, std::uint64_t guid)
+{
+    auto const is = [guid](const UnitFact& e) { return e.guid == guid; };
+    return std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(), is) ||
+        std::any_of(f.partyAttackers.begin(), f.partyAttackers.end(), is) ||
+        std::any_of(f.members.begin(), f.members.end(), [&is](const MemberFact& m)
+            { return std::any_of(m.engaged.begin(), m.engaged.end(), is); });
+}
+
+// TortoiseBots.Run.StandPullLeaveLaterRow, the read lists (StepFightLeftToLaterRow is the fight record's half): a unit
+// whose spawn is left to a later row (Facts::standPullOwnLaterRow) and that fights no party member is not of the present
+// pack, so it is neither waited for, pulled nor counted as left.
+inline bool UnitLeftToLaterRow(const Facts& f, const UnitFact& u)
+{
+    if (!Tuning().standPullLeaveLaterRow || !u.spawnId || f.standPullOwnLaterRow.empty())
+        return false;
+    if (std::none_of(f.standPullOwnLaterRow.begin(), f.standPullOwnLaterRow.end(),
+            [&u](const StandPullLaterRowFact& row) { return row.spawnId == u.spawnId; }))
+        return false;
+    return !u.engaged && !u.hitsParty && !GuidInPartyFight(f, u.guid);
+}
+
 inline bool RespawnedSpawnProven(const Run& r, std::uint32_t spawnId, std::uint32_t respawnSec, std::uint32_t entry)
 {
     if (!Tuning().respawnedPackClears || !spawnId || respawnSec < 1 || respawnSec > kRespawnClearMaxSec)
@@ -22771,7 +22817,8 @@ inline std::size_t OpenUnits(const Run& r, const Facts& f)
     std::size_t n = 0;
     for (const UnitFact& u : f.units)
         if (u.hostile && (u.attackable || u.evading || boss || r.pullOwed.count(u.guid)) && !r.passed.count(u.guid) &&
-            !r.unreachable.count(u.guid) && !RunnerOutOfThisFightsReach(r, f, u) && !RespawnedUnitClears(r, f, u))
+            !r.unreachable.count(u.guid) && !RunnerOutOfThisFightsReach(r, f, u) && !RespawnedUnitClears(r, f, u) &&
+            !UnitLeftToLaterRow(f, u))
             ++n;
     return n;
 }
@@ -22926,7 +22973,7 @@ inline bool RunnerOutOfThisFightsReach(const Run& r, const Facts& f, const UnitF
 // Whether a unit may be pulled or crowd-controlled now (PickPull's rules).
 inline bool Pullable(const Run& r, const Facts& f, const UnitFact& u)
 {
-    return u.hostile && u.attackable && !u.evading && !u.stealthed && !r.passed.count(u.guid) &&
+    return u.hostile && u.attackable && !u.evading && !u.stealthed && !r.passed.count(u.guid) && !UnitLeftToLaterRow(f, u) &&
         !r.unreachable.count(u.guid) && !UnitRunnerBeyondLeash(r, f, u);
 }
 
@@ -38023,7 +38070,8 @@ TB_RUN_FN PullRead ClassifyPullRead(const PullReadIn& in, float radius, float ma
 inline bool PackResidueOpenUnit(const Run& r, const Facts& f, const UnitFact& u)
 {
     if (!u.hostile || !u.attackable || FightRecordIgnoresEntry(u.entry) || r.passed.count(u.guid) ||
-        r.unreachable.count(u.guid) || r.residueOutOfReach.count(u.guid) || UnitRunnerBeyondLeash(r, f, u))
+        r.unreachable.count(u.guid) || r.residueOutOfReach.count(u.guid) || UnitRunnerBeyondLeash(r, f, u) ||
+        UnitLeftToLaterRow(f, u))
         return false;
     if (!r.plan)
         return true;
@@ -38058,7 +38106,7 @@ inline std::string PassedResidueNote(const Run& r, const Facts& f, const PlanSte
     {
         auto const out = r.residueOutOfReach.find(u.guid);
         bool const left = out != r.residueOutOfReach.end();
-        if (!u.hostile || !(left || r.passed.count(u.guid) || r.unreachable.count(u.guid)))
+        if (!u.hostile || !(left || r.passed.count(u.guid) || r.unreachable.count(u.guid)) || r.patrolLeft.count(u.guid))
             continue;
         if (!u.spawnOwned && r.plan)
         {
@@ -38986,7 +39034,7 @@ inline StragglerVerdict StragglerPullTick(Run& r, const Facts& f, const UnitFact
 inline bool PatrollerToWaitFor(const Run& r, const Facts& f, const UnitFact& u)
 {
     if (!u.hostile || r.passed.count(u.guid) || r.unreachable.count(u.guid) || r.patrolGaveUp.count(u.guid) ||
-        r.spawnPatrolGaveUp.count(u.guid))
+        r.spawnPatrolGaveUp.count(u.guid) || UnitLeftToLaterRow(f, u))
         return false;
     if (f.packClearMarginYd > 0.0f && u.spawnOwned)
         return true; // it spawned in this step's radius: the step's wherever it walked, whatever a later step holds
@@ -39566,21 +39614,28 @@ inline bool StepFightLeftToLaterRow(const Facts& f, const OwnUnitFact& u)
 {
     if (!Tuning().standPullLeaveLaterRow || !u.spawnId || u.state != OwnUnitState::Alive)
         return false;
-    auto const is = [&u](const UnitFact& e) { return e.guid == u.guid; };
-    if (std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(), is) ||
-        std::any_of(f.partyAttackers.begin(), f.partyAttackers.end(), is) ||
-        std::any_of(f.members.begin(), f.members.end(), [&is](const MemberFact& m)
-            { return std::any_of(m.engaged.begin(), m.engaged.end(), is); }))
+    if (GuidInPartyFight(f, u.guid))
         return false;
     return std::any_of(f.standPullOwnLaterRow.begin(), f.standPullOwnLaterRow.end(),
         [&u](const StandPullLaterRowFact& row) { return row.spawnId == u.spawnId; });
+}
+
+// An own formation the row no longer waits for: left to a later row, or a patrol PackPatrolLeftTick left behind.
+inline bool StandPullOwnFormationLeft(const Run& r, const Facts& f, std::uint64_t formation)
+{
+    if (StandPullOwnLeftToLaterRow(f, formation))
+        return true;
+    for (auto const& left : r.patrolLeft)
+        if (formation && left.second.formation == formation)
+            return true;
+    return false;
 }
 
 // Whether an own formation is alive out of the read (an away formation StandPullAwayWait has something to wait for).
 inline bool StandPullHasAwayFormation(const Run& r, const Facts& f)
 {
     for (std::uint64_t formation : f.standPullOwnAlive)
-        if (formation && !StandPullOwnLeftToLaterRow(f, formation) && !StandPullFormationListedIn(r, f, formation))
+        if (formation && !StandPullOwnFormationLeft(r, f, formation) && !StandPullFormationListedIn(r, f, formation))
             return true;
     return false;
 }
@@ -39629,9 +39684,10 @@ inline StandPullAwayOutcome StandPullAwayWait(Run& r, const Facts& f, std::uint3
     {
         if (!formation)
             continue;
-        if (StandPullOwnLeftToLaterRow(f, formation))
+        if (StandPullOwnFormationLeft(r, f, formation))
         {
-            why += "; " + GuidArg(formation) + " left to a later row";
+            why += "; " + GuidArg(formation) +
+                (StandPullOwnLeftToLaterRow(f, formation) ? " left to a later row" : " left as a patrol");
             continue;
         }
         const char* listedIn = StandPullFormationListedIn(r, f, formation);
@@ -42606,7 +42662,7 @@ TB_RUN_FN bool SharedRowHasOpenUnits(const Run& r, const Facts& f)
     if (f.standPullOwnUnread)
         return true;
     for (std::uint64_t formation : f.standPullOwnAlive)
-        if (!StandPullOwnLeftToLaterRow(f, formation))
+        if (!StandPullOwnFormationLeft(r, f, formation))
             return true;
     return false;
 }
@@ -42633,7 +42689,7 @@ inline bool StandPullOwnSpawnsDead(const Run& r, const Facts& f, const PlanStep&
     if (f.standPullOwnUnread)
         return false;
     for (std::uint64_t formation : f.standPullOwnAlive)
-        if (!StandPullOwnLeftToLaterRow(f, formation))
+        if (!StandPullOwnFormationLeft(r, f, formation))
             return false;
     for (const OwnUnitFact& u : f.stepFightUnits)
     {
@@ -42838,7 +42894,7 @@ inline std::string FightRecordNote(Run const& r, Facts const& f)
             }
             continue;
         }
-        if (u.state != OwnUnitState::Alive || StepFightRecordHolds(r, f, u))
+        if (u.state != OwnUnitState::Alive || StepFightRecordHolds(r, f, u) || r.patrolLeft.count(u.guid))
             continue;
         std::string const why = StepFightUnitForeign(r, f, u) || StepFightReleasedForeign(r, f, u) ? "another pack's"
             : StepFightLetGo(r, f, u)
@@ -42959,7 +43015,7 @@ inline void CompletePullRowClear(Run& r, const Facts& f, const PlanStep& s, cons
     auto addAlive = [&](std::uint64_t guid, std::uint32_t entry, float distLead, bool hasPos, float x, float y,
         float z, bool spawnOfLaterRow, std::uint32_t spawnId)
     {
-        if (!guid || !r.passed.count(guid) || r.respawnPassed.count(guid))
+        if (!guid || !r.passed.count(guid) || r.respawnPassed.count(guid) || r.patrolLeft.count(guid))
             return;
         for (ReadAlive& a : readAlive)
             if (a.guid == guid)
@@ -43033,11 +43089,14 @@ inline void CompletePullRowClear(Run& r, const Facts& f, const PlanStep& s, cons
         if (!listed && r.passedLeftAlive.size() < kMaxPassedLeftAlive)
             r.passedLeftAlive.push_back(Run::PassedLeftAlive{a.guid, a.entry, clearedStep, r.runMs});
     }
+    std::string patrolNote;
+    for (auto const& left : r.patrolLeft)
+        patrolNote += "; left: patrol " + std::to_string(left.second.entry) + " (" + Num(left.second.yd) + " yd out)";
     ArmPostClearTether(r, f, s);
     bool const armPostClear = r.postClearOn;
     float const armX = r.postClearX, armY = r.postClearY, armZ = r.postClearZ, armYd = r.postClearYd;
     NextStep(r, (leftAlive.empty() ? std::string("pack cleared") : "pack skipped, not cleared: " + leftAlive + " left alive") +
-        timedOut + passedNote + nearestNote + spawnNote + recordNote +
+        patrolNote + timedOut + passedNote + nearestNote + spawnNote + recordNote +
         WaitSpawnDropNotes(r, f.stepPackSpawns));
     if (armPostClear)
     {
@@ -63499,6 +63558,146 @@ inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::
     return true;
 }
 
+// A pack unit farther than the row's radius plus this from the row's point is off the pack (PackPatrolLeftTick).
+constexpr float kPatrolLeftMarginYd = 15.0f;
+
+// Whether the plan needs `entry` dead, so PackPatrolLeftTick never leaves it: a boss, a kill-first or linked-death unit, a
+// loot source, a unit a later step names, or a row whose pack a gate, a hold or a wait_clear stands behind. The plan does
+// not name what opens a door, so any open, wait_object or use_on before the next pull or boss counts, and one later in
+// the leg within reach of the pack (PullMayBeDeferred's distance).
+inline bool PackUnitNeeded(const Run& r, const Facts& f, const PlanStep& s, std::uint32_t entry)
+{
+    if (!r.plan || !entry || (s.flags & (ai::kPlanFlagNoDefer | ai::kPlanFlagNoSkip)))
+        return true;
+    if (PlanBossEntry(r, entry) || KillFirstEntry(r, entry) || LinkedDeathMemberEntry(r, f, entry) ||
+        RequiredLootSourceItem(r, f, s, entry) != 0)
+        return true;
+    std::vector<std::uint32_t> const mine{entry};
+    bool next = true; // still before the next pull or boss row
+    for (std::size_t i = r.step + 1; i < r.plan->steps.size(); ++i)
+    {
+        const PlanStep& n = r.plan->steps[i];
+        PlanStepKind const k = n.kind;
+        if (LaterStepNames(r, n, mine))
+            return true;
+        if (k == PlanStepKind::Pull || k == PlanStepKind::Boss)
+            next = false;
+        if (!ai::PlanStepIsRouteGate(k) && k != PlanStepKind::Hold && k != PlanStepKind::WaitClear)
+            continue;
+        if (next || (n.leg == s.leg && ai::PlanDistance(n.x, n.y, n.z, s.x, s.y, s.z) <=
+                (n.radius > 0.0f ? n.radius : kDeferGateYd) + s.radius))
+            return true;
+    }
+    return false;
+}
+
+// TortoiseBots.Run.PackMopUp, runs led by bots only, not in a raid: a pack unit on waypoints, out of combat and farther
+// than the radius plus kPatrolLeftMarginYd from the row's point once the rest of the pack is dead does not hold the step.
+// It goes into `passed` for the step (no pull, no wait, no left-alive skip), one `left-patrol` event names it, and it
+// comes back the tick it fights a party member.
+inline void PackPatrolLeftTick(Run& r, const Facts& f)
+{
+    for (auto it = r.patrolLeft.begin(); it != r.patrolLeft.end();)
+        if (GuidInPartyFight(f, it->first))
+        {
+            r.passed.erase(it->first);
+            it = r.patrolLeft.erase(it);
+        }
+        else
+            ++it;
+    if (!Tuning().packMopUp || r.playerLed || f.raid.on || f.anyInCombat || r.state != State::Running || r.regroup ||
+        r.walkBack || f.standPullOwnUnread)
+        return;
+    const PlanStep* const s = Current(r);
+    if (!s || s->kind != PlanStepKind::Pull || FactStep(r) != s)
+        return;
+
+    auto const packSpawn = [&f](std::uint32_t spawnId)
+    {
+        return spawnId && std::any_of(f.stepPackSpawns.begin(), f.stepPackSpawns.end(),
+            [spawnId](const PackSpawnFact& p) { return p.spawnId == spawnId; });
+    };
+    struct Walker
+    {
+        std::uint64_t guid = 0;
+        std::uint32_t spawnId = 0;
+        Run::PatrolLeft left;
+    };
+    std::vector<Walker> walkers;
+    auto const isWalker = [&walkers](std::uint64_t guid)
+    {
+        return std::any_of(walkers.begin(), walkers.end(), [guid](const Walker& w) { return w.guid == guid; });
+    };
+    auto const consider = [&](std::uint64_t guid, std::uint32_t spawnId, std::uint32_t entry, float x, float y, float z,
+        std::uint64_t formation, bool busy)
+    {
+        float const yd = ai::PlanDistance(x, y, z, s->x, s->y, s->z);
+        if (!guid || busy || yd <= s->radius + kPatrolLeftMarginYd || isWalker(guid) || r.passed.count(guid) ||
+            r.pullOwed.count(guid) || r.stepFightFled.count(guid) || (r.phase == Phase::AwaitPull && r.pullGuid == guid) ||
+            GuidInPartyFight(f, guid) || PackUnitNeeded(r, f, *s, entry))
+            return;
+        for (const StandPullOwnBody& b : f.standPullOwnBodies)
+            if (!formation && b.guid == guid)
+                formation = b.formation;
+        walkers.push_back(Walker{guid, spawnId, Run::PatrolLeft{formation, entry, yd}});
+    };
+    for (const std::vector<UnitFact>* list : {&f.patrollers, &f.packResidue})
+        for (const UnitFact& u : *list)
+            if (u.hostile && u.waypointWalker && (u.spawnOwned || packSpawn(u.spawnId)))
+                consider(u.guid, u.spawnId, u.entry, u.x, u.y, u.z, u.formation,
+                    u.evading || u.fleeing || u.engaged || u.hitsParty);
+    for (const PackSpawnFact& p : f.stepPackSpawns)
+        if (p.alive && !p.unread && p.hostile && p.walksPath && p.posRead)
+            consider(p.guid, p.spawnId, p.entry, p.x, p.y, p.z, 0, p.evading || p.fleeing || p.engaged);
+    if (walkers.empty())
+        return;
+
+    // The rest of the pack is dead: at least one of it is proven dead and nothing else of it stands.
+    bool dead = false;
+    for (const PackSpawnFact& p : f.stepPackSpawns)
+    {
+        if (p.poolInactive || isWalker(p.guid))
+            continue;
+        if (p.unread || (p.alive && p.hostile && !r.passed.count(p.guid) && !r.unreachable.count(p.guid)))
+            return;
+        dead = dead || !p.alive;
+    }
+    for (auto const& kept : r.stepFightLast)
+        dead = dead || (kept.second.state == OwnUnitState::Dead && !isWalker(kept.first) &&
+            (kept.second.entry == s->entry ||
+                std::find(s->entries.begin(), s->entries.end(), kept.second.entry) != s->entries.end()));
+    if (!dead)
+        return;
+    for (const UnitFact& u : f.units)
+        if (u.hostile && !isWalker(u.guid) && !r.passed.count(u.guid) && !r.unreachable.count(u.guid) &&
+            !UnitLeftToLaterRow(f, u))
+            return;
+    for (const UnitFact& u : f.packResidue)
+        if (!isWalker(u.guid) && PackResidueOpenUnit(r, f, u))
+            return;
+    for (const UnitFact& u : f.patrollers)
+        if (!isWalker(u.guid) && (u.spawnOwned || packSpawn(u.spawnId)) && PatrollerToWaitFor(r, f, u))
+            return;
+    for (const OwnUnitFact& u : f.stepFightUnits)
+        if (!isWalker(u.guid) && StepFightRecordHolds(r, f, u))
+            return;
+    for (std::uint64_t formation : f.standPullOwnAlive)
+        if (!StandPullOwnFormationLeft(r, f, formation) && std::none_of(walkers.begin(), walkers.end(),
+                [formation](const Walker& w) { return w.left.formation == formation; }))
+            return;
+
+    for (const Walker& w : walkers)
+    {
+        r.passed.insert(w.guid);
+        r.patrolLeft[w.guid] = w.left;
+        Run::EventNote event;
+        event.name = "left-patrol";
+        event.why = "left: patrol " + std::to_string(w.left.entry) + " spawn " + std::to_string(w.spawnId) + " " +
+            GuidArg(w.guid) + ", " + Num(w.left.yd) + " yd from the point of step " + std::to_string(r.step + 1);
+        r.runEvents.push_back(event);
+    }
+}
+
 inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const RestLines& lines, bool combatForRounds)
 {
     std::string order;
@@ -64728,6 +64927,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             }
         }
     RespawnedPackTick(r, f);
+    PackPatrolLeftTick(r, f);
     // The step's fight record (Run::stepFoughtGuids, Run::stepOwnFought): every hostile unit the fight engaged, whichever
     // read listed it, COMPLETE OR NOT. A cut read (the glue's visit budget ran out, engagedRead false) still lists the
     // units it met, and a survivor first met there is the row's own all the same: Gnomeregan's wall (12-05) read 6234

@@ -69398,6 +69398,272 @@ static void TestLeftToLaterRowIsNoUnitOfThePresentFight()
     }
 }
 
+// StandPullLeaveLaterRow, the read lists (#1319): 10485, left to the later row, stands in the row's patrollers, residue or
+// units as a spawn of this row's ring. Key on and fighting nobody: the row clears without him. Key off: it waits.
+// Fail-before: PatrollerToWaitFor, PackResidueOpenUnit and OpenUnits counted him.
+static void TestLeftToLaterRowInTheReadLists()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    RunTuning const saved = Tuning();
+    RunTuning on = saved;
+    on.standPullLeaveLaterRow = true;
+    Facts home = PatrolPullFacts(22.0f);
+    home.units.clear();
+    home.standPatrols.clear();
+    home.standPullOwnRead = {100};
+    home.standPullOwnAlive = {100};
+    home.packClearMarginYd = 10.0f;
+    PackSpawnFact dead;
+    dead.spawnId = 10481;
+    dead.entry = 10481;
+    dead.alive = false;
+    home.stepPackSpawns = {dead};
+    StandPullLaterRowFact row;
+    row.formation = 100;
+    row.spawnId = 10485;
+    row.entry = 10485;
+    row.leg = 4;
+    row.seq = 53;
+    home.standPullOwnLaterRow = {row};
+    UnitFact him = PatrolUnit(0x101, 10485, 20.0f, 100);
+    him.spawnId = 10485;
+    him.spawnOwned = true;
+    him.x = -12259.0f;
+    him.y = -1487.0f;
+
+    for (int list = 0; list < 3; ++list)
+    {
+        Facts f = home;
+        (list == 0 ? f.patrollers : list == 1 ? f.packResidue : f.units) = {him};
+        SetTuning(on);
+        Run r = Start(&plan, 1);
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(r.note.find("pack cleared") != std::string::npos);
+        SetTuning(saved);
+        Run off = Start(&plan, 1);
+        Tick(off, f);
+        CHECK(off.step == 1);
+    }
+
+    SetTuning(on);
+    CHECK(UnitLeftToLaterRow(home, him));
+    UnitFact other = him;
+    other.spawnId = 10486;
+    CHECK(!UnitLeftToLaterRow(home, other));
+    UnitFact hitting = him;
+    hitting.engaged = true;
+    CHECK(!UnitLeftToLaterRow(home, hitting));
+    for (int way = 0; way < 3; ++way) // the engaged read, the party's attackers, a member's own list
+    {
+        Facts f = home;
+        if (way == 0)
+            f.engagedUnits = {him};
+        else if (way == 1)
+            f.partyAttackers = {him};
+        else
+        {
+            f.members = {Mem("Tanky", 0.0f)};
+            f.members.front().engaged = {him};
+        }
+        CHECK(!UnitLeftToLaterRow(f, him));
+    }
+    SetTuning(saved);
+}
+
+// PackMopUp, a pack walker (#1319; 47 yd out: "pack not cleared ... did not come within 60 s"): spawn 100 of the row is
+// dead, 101 walks waypoints past the radius plus 15 yd. He is left: the row clears, one `left-patrol` event, no skip.
+// Fail-before: WaitForPatroller waited for him (spawn-owned) and the step stayed.
+static void TestPackPatrolIsLeftWhenTheRestIsDead()
+{
+    DungeonPlan plan;
+    PlanStep pull = PullStep(0.0f, {100, 101});
+    plan.steps = {pull, Step(PlanStepKind::Move, 60)};
+    float const radius = plan.steps[0].radius;
+    RunTuning const saved = Tuning();
+    RunTuning on = saved;
+    on.packMopUp = true;
+
+    auto const facts = [](float walkerYd)
+    {
+        Facts f = Party(0);
+        f.packClearMarginYd = 10.0f;
+        UnitFact u = Unit(0x101, 101, walkerYd);
+        u.spawnId = 101;
+        u.x = walkerYd;
+        u.distSpot = walkerYd;
+        u.spawnOwned = true;
+        u.waypointWalker = true;
+        f.patrollers = {u};
+        PackSpawnFact dead = Spawn(100, 100, false);
+        dead.guid = 0;
+        PackSpawnFact walker = Spawn(0x101, 101);
+        walker.spawnId = 101;
+        walker.walksPath = true;
+        walker.posRead = true;
+        walker.x = walkerYd;
+        f.stepPackSpawns = {dead, walker};
+        return f;
+    };
+    auto const events = [](Run const& r)
+    {
+        std::vector<std::string> whys;
+        for (Run::EventNote const& e : r.runEvents)
+            if (e.name == "left-patrol")
+                whys.push_back(e.why);
+        return whys;
+    };
+    Facts const out = facts(47.0f);
+    SetTuning(on);
+    for (bool forty : {false, true}) // five members or forty without a raid binding: nothing counts them
+    {
+        Run r = Start(&plan, 0);
+        Facts f = out;
+        if (forty)
+            f.total = f.alive = 40;
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note.find("pack cleared; left: patrol 101 (47.0 yd out)") != std::string::npos);
+        CHECK(events(r).size() == 1 && events(r)[0].find("left: patrol 101 spawn 101 ") == 0);
+        CHECK(r.passedLeftAlive.empty() && SkipCount(r).empty() && !r.notCleared.count(0));
+    }
+
+    // The rule alone, row by row: true when the walker is left.
+    auto const left = [&plan](Facts const& f, bool playerLed = false)
+    {
+        Run r = Start(&plan, 0);
+        r.playerLed = playerLed;
+        PackPatrolLeftTick(r, f);
+        CHECK(r.passed.count(0x101) == r.patrolLeft.count(0x101));
+        return r.patrolLeft.count(0x101) != 0;
+    };
+    CHECK(left(out));
+    CHECK(left(facts(radius + 15.5f)));
+    CHECK(!left(facts(radius + 14.5f)));
+    CHECK(!left(out, true));
+    {
+        Facts f = out; // only the spawn read knows him (beyond the unit lists)
+        f.patrollers.clear();
+        CHECK(left(f));
+        f.stepPackSpawns[1].walksPath = false;
+        CHECK(!left(f));
+        f.patrollers = out.patrollers; // a follower of a waypoint leader: the unit read says it
+        CHECK(left(f));
+        f.patrollers[0].waypointWalker = false;
+        CHECK(!left(f));
+    }
+    {
+        Facts f = out;
+        f.raid.on = true;
+        CHECK(!left(f));
+        f = out;
+        f.anyInCombat = true;
+        CHECK(!left(f));
+        f = out;
+        f.engagedUnits = {out.patrollers[0]};
+        CHECK(!left(f));
+        f = out;
+        f.patrollers[0].evading = true;
+        f.stepPackSpawns[1].evading = true;
+        CHECK(!left(f));
+        f = out;
+        f.patrollers[0].fleeing = true;
+        f.stepPackSpawns[1].fleeing = true;
+        CHECK(!left(f));
+        f = out; // the rest of the pack still stands
+        f.stepPackSpawns[0] = Spawn(100, 100);
+        CHECK(!left(f));
+        f = out; // ... or is not read
+        f.stepPackSpawns[0].unread = true;
+        CHECK(!left(f));
+        f = out; // nothing of the pack has died: a patrol row waiting for its patrol
+        f.stepPackSpawns.erase(f.stepPackSpawns.begin());
+        CHECK(!left(f));
+        f = out; // another open unit in the radius
+        f.units = {Unit(0x200, 100, 5.0f)};
+        CHECK(!left(f));
+    }
+
+    // A unit the plan needs dead is never left.
+    DungeonPlan const base = plan;
+    auto const needed = [&](DungeonPlan const& changed)
+    {
+        plan = changed;
+        bool const kept = !left(out);
+        plan = base;
+        return kept;
+    };
+    {
+        DungeonPlan p = base;
+        p.killFirst = {101};
+        CHECK(needed(p));
+        p = base;
+        p.steps.push_back(BossStep(0, 101));
+        CHECK(needed(p));
+        p = base;
+        PlanStep hold = Step(PlanStepKind::Hold, 500);
+        hold.entries = {101};
+        p.steps.push_back(hold);
+        CHECK(needed(p));
+        for (PlanStepKind kind : {PlanStepKind::WaitObject, PlanStepKind::Open, PlanStepKind::UseOn, PlanStepKind::WaitClear})
+        {
+            p = base; // right behind the pack, wherever it stands
+            p.steps.insert(p.steps.begin() + 1, Step(kind, 500));
+            CHECK(needed(p));
+            p = base; // later in the leg and within reach of the pack
+            p.steps.push_back(PullStep(200.0f, {300}));
+            p.steps.push_back(Step(kind, 20));
+            CHECK(needed(p));
+            p.steps.back() = Step(kind, 500); // past the next pull and out of reach: not this pack's
+            CHECK(!needed(p));
+        }
+        p = base;
+        p.steps[0].flags |= ai::kPlanFlagNoDefer;
+        CHECK(needed(p));
+    }
+
+    // He fights the party again: out of `passed`, the step's to fight.
+    {
+        Run r = Start(&plan, 0);
+        PackPatrolLeftTick(r, out);
+        Facts f = out;
+        f.anyInCombat = true;
+        f.engagedUnits = {out.patrollers[0]};
+        PackPatrolLeftTick(r, f);
+        CHECK(!r.passed.count(0x101) && r.patrolLeft.empty());
+    }
+    SetTuning(saved);
+    CHECK(!left(out)); // key off: today's wait
+
+    // A stand-pull row: his formation is alive out of the unit read; left, it is not waited for.
+    {
+        DungeonPlan stand = PatrolPullPlan();
+        Facts f = PatrolPullFacts(22.0f);
+        f.units.clear();
+        f.standPatrols.clear();
+        f.standPullOwnRead = {100};
+        f.standPullOwnAlive = {100};
+        f.stepPackSpawns = facts(90.0f).stepPackSpawns;
+        f.stepPackSpawns[1].x = -12259.0f + 90.0f;
+        f.stepPackSpawns[1].y = -1487.0f;
+        f.stepPackSpawns[1].z = kPatrolPullFloorZ;
+        StandPullOwnBody body;
+        body.formation = 100;
+        body.guid = 0x101;
+        body.entry = 101;
+        f.standPullOwnBodies = {body};
+        SetTuning(on);
+        Run r = Start(&stand, 1);
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(r.note.find("left: patrol 101") != std::string::npos);
+        SetTuning(saved);
+        Run off = Start(&stand, 1);
+        Tick(off, f);
+        CHECK(off.step == 1);
+    }
+}
+
 // Dire Maul West's gallery Spectres (Greater Invisibility 16380): the row's own formation is alive out of the read and
 // stealthed, so nothing of it can be pulled. The row is passed like a stealthed pack walked through (no 600 s wait, no
 // pause); it is passed from both places the away wait ran (the gate's out-of-sight hold with the point unseen, and the
@@ -130343,6 +130609,8 @@ int main()
     TestStandPullWaitsForItsFormationOutOfSight();
     TestStandPullAwayWaitPausesOnce();
     TestStandPullLeaveLaterRow();
+    TestLeftToLaterRowInTheReadLists();
+    TestPackPatrolIsLeftWhenTheRestIsDead();
     TestLeftToLaterRowIsNoUnitOfThePresentFight();
     TestStandPullPassesAStealthedOwnFormation();
     TestStandPullHoldWalksMembersBack();
