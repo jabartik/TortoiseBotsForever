@@ -4315,8 +4315,8 @@ struct Run
     std::uint32_t pullEntry = 0;
     std::uint32_t pulls = 0;
     std::unordered_map<std::uint64_t, std::uint32_t> pullTries;
-    // Units a row no failed pull may skip (FailedPullPauses) pulled with no answer: still owed while they live, so an
-    // unattackable one keeps the row open until it dies, fights the party, or the row ends (ResetStep). A pause and
+    // Units a row no failed pull may skip (FailedPullPauses) has pulled (PullUnit): owed while they live, so one that
+    // cannot be attacked keeps the row open until it dies, fights the party, or the row ends (ResetStep). A pause and
     // resume keeps them (fresh tries come from ResetStep); an ordinary row's set stays empty.
     std::set<std::uint64_t> pullOwed;
     std::unordered_set<std::uint64_t> mopUpTried; // TortoiseBots.Run.PackMopUp: units a mop-up pull went out for this step
@@ -20445,7 +20445,7 @@ inline std::size_t OpenUnits(const Run& r, const Facts& f)
     return n;
 }
 
-// A unit a row no failed pull may skip (FailedPullPauses) pulled without an answer stays owed while it lives: it holds
+// A unit a row no failed pull may skip (FailedPullPauses) has pulled stays owed while it lives: it holds
 // the row even when it cannot be attacked, until it dies, fights the party, or the row ends (ResetStep). The glue
 // lists only living units; one the step's read no longer finds while the lead bot stands at the step is dead. A
 // regroup or walk back with the step unseen keeps it owed until the read returns. Ordinary rows never fill the set.
@@ -20453,6 +20453,8 @@ inline void PullOwedTick(Run& r, const Facts& f)
 {
     if (r.pullOwed.empty())
         return;
+    // Facts::seen and the unit lists belong to FactStep: on a walk back that is a replayed move point, not this row.
+    bool const rowRead = f.seen && !r.regroup && !r.walkBack && FactStep(r) == Current(r);
     for (auto it = r.pullOwed.begin(); it != r.pullOwed.end();)
     {
         std::uint64_t const guid = *it;
@@ -20485,7 +20487,7 @@ inline void PullOwedTick(Run& r, const Facts& f)
                     else if (u.state != OwnUnitState::Gone && u.hostile)
                         alive = true;
                 }
-        it = (fighting || death || (f.seen && !alive)) ? r.pullOwed.erase(it) : std::next(it);
+        it = (fighting || death || (rowRead && !alive)) ? r.pullOwed.erase(it) : std::next(it);
     }
 }
 
@@ -20522,7 +20524,7 @@ inline std::string PullOwedNote(const Run& r, const Facts& f)
         list += (list.empty() ? "" : ", ") + name;
     }
     return "owed pull: " + std::to_string(n) + (n == 1 ? " unit" : " units") +
-        " pulled without an answer, can no longer be attacked (" + list + ")";
+        " pulled and not yet fought (" + list + ")";
 }
 
 // A living unit's health as the policy's 0-100 read: a positive share below 1 % reads 1 %, never 0 (0 is "not read",
@@ -26854,6 +26856,11 @@ inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& ord
         ++(walkBack ? r.walkBackPulls : r.pulls);
     r.pullGuid = u.guid;
     r.pullEntry = u.entry;
+    // A row no failed pull may skip owes the unit from the moment its pull goes out, so every way a pull can end without
+    // a fight (no answer, the 25 s timeout, a dead-zone cancel, lost sight) keeps it: PullOwedTick alone takes it out.
+    if (!hop && !walkBack && !r.pullStationary)
+        if (const PlanStep* const row = Current(r); row && row->kind == PlanStepKind::Pull && FailedPullPauses(*row))
+            r.pullOwed.insert(u.guid);
     NotePullCapStart(r); // every pull order the step issues (pullback, stand, body, walk-back) starts the row's cap clock once
     // The pulled pack, recorded by guid now: a unit that dies, evades or leaves
     // the read is still pack, and the joiners are read against this set.
@@ -27045,7 +27052,6 @@ inline bool PullNoAnswerTick(Run& r, const Facts& f)
     // unit of the row remains. A hop pull is not the row's own unit (as DeadZonePullCancelTick): it goes to neverCame.
     if (!hop && FailedPullPauses(*s))
     {
-        r.pullOwed.insert(pulled);
         auto const tried = r.pullTries.find(pulled);
         EnterPhase(r, Phase::Begin);
         if (tried != r.pullTries.end() && tried->second < kPullTriesPerUnit)
@@ -27123,9 +27129,7 @@ inline void AwaitPull(Run& r, const Facts& f)
         const PlanStep* const pending = Current(r);
         if (r.pullGuid != 0 && !r.pullHop && pending && pending->kind == PlanStepKind::Pull && FailedPullPauses(*pending))
         {
-            std::uint64_t const pulled = r.pullGuid;
-            r.pullOwed.insert(pulled);
-            std::string const answer = PulledUnitText(f, pulled) + " drew no answer in " +
+            std::string const answer = PulledUnitText(f, r.pullGuid) + " drew no answer in " +
                 std::to_string(kPullNoFightMs / 1000) + " s: a swing at it started no fight";
             Run::EventNote event;
             event.name = "pull-no-answer";
@@ -27142,19 +27146,6 @@ inline void AwaitPull(Run& r, const Facts& f)
             EnterPhase(r, Phase::Begin);
             Pause(r, "pull: " + answer + ": this row may not be skipped: bring the party where it can be pulled, then "
                 ".bot run resume, or .bot run skip");
-            return;
-        }
-        // An ordinary row does not pass a unit that is evading now: a late evade would otherwise be passed by the 25 s
-        // timeout and read "pack cleared". Drop the swing as PullNoAnswerTick does and keep waiting for it to settle.
-        bool evadingNow = false;
-        for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
-            for (const UnitFact& u : *list)
-                if (u.guid == r.pullGuid && u.evading)
-                    evadingNow = true;
-        if (evadingNow)
-        {
-            r.pullSwung = false;
-            r.pullSwungMs = 0;
             return;
         }
         r.passed.insert(r.pullGuid);
@@ -40321,14 +40312,6 @@ inline bool StepFightHoldTick(Run& r, Facts const& f, std::uint32_t dt, std::str
                 " to come back, never cleared; the step's idle ceiling ends the wait";
             return true;
         }
-        // An owed spawn (pulled without an answer on a row no failed pull may skip) is no fight record unit: the
-        // unfought-spawn timeout never clears it, and the step's idle ceiling pauses naming it (PullOwedNote).
-        for (PackSpawnFact const& p : f.stepPackSpawns)
-            if (p.guid && r.pullOwed.count(p.guid) && StepPackSpawnHolds(r, p))
-            {
-                r.note = PullOwedNote(r, f);
-                return true;
-            }
         // A required loot source still needed whose own spawn is confirmed live out of the scan (no fight record
         // pick) is re-pulled like any survivor, within the pack-clear limits; at the cap the row pauses naming its
         // spawn id instead of expiring into a clear. Ordinary packs keep their bounded spawn hold below.
@@ -40384,6 +40367,14 @@ inline bool StepFightHoldTick(Run& r, Facts const& f, std::uint32_t dt, std::str
                 return true;
             }
         }
+        // An owed spawn (pulled without an answer on a row no failed pull may skip) is no fight record unit: the
+        // unfought-spawn timeout never clears it, and the step's idle ceiling pauses naming it (PullOwedNote).
+        for (PackSpawnFact const& p : f.stepPackSpawns)
+            if (p.guid && r.pullOwed.count(p.guid) && StepPackSpawnHolds(r, p))
+            {
+                r.note = PullOwedNote(r, f);
+                return true;
+            }
         r.note = StepFightHoldNote(r, f);
         r.spawnHoldMs += dt;
         if (r.spawnHoldMs < kSpawnHoldMs)
