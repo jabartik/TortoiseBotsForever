@@ -759,25 +759,42 @@ void TestGuideSafeOpens()
 
 void TestGuideEventResetsBeforeTheDoor()
 {
+    using P = gd::Progress;
     gd::State state;
     std::vector<gd::Sight> steps{ Door(), Door() };
-    auto const update = [&](gd::Progress progress, bool dead = false)
+    auto const update = [&](P progress, bool dead = false)
     {
         steps[0].progress = progress;
-        steps[0].done = progress == gd::Progress::Done;
+        steps[0].done = progress == P::Done;
         return gd::Update(state, steps, dead);
     };
-    CHECK(update(gd::Progress::Waiting).changed);
-    CHECK(!update(gd::Progress::Waiting).changed);
-    CHECK(update(gd::Progress::Ready).changed);
-    CHECK(!update(gd::Progress::Ready).changed);
-    CHECK(update(gd::Progress::Active).current == 0);
-    CHECK(!update(gd::Progress::Active).changed);
-    CHECK(update(gd::Progress::Ready, true).current == 0);
-    CHECK(state.recovering && state.progress == gd::Progress::Active);
-    auto const reset = update(gd::Progress::Ready);
-    CHECK(reset.current == 0 && !reset.changed && state.progress == gd::Progress::Ready);
-    CHECK(update(gd::Progress::Done).current == 1);
+    auto const chat = [&](gd::News const& news)
+    {
+        return gd::Name(state, news, [&](std::size_t)
+        {
+            return gd::PlayerLine(ai::PlanStepKind::Gossip, "Doom'rel", "", "3 yd E", "fight the Seven", state.progress);
+        });
+    };
+    std::string const starter = "TortoiseBots: when ready, talk to Doom'rel (3 yd E). Then fight the Seven.";
+    std::string const fight = "TortoiseBots: fight the Seven.";
+    CHECK(update(P::Waiting).changed);
+    CHECK(!update(P::Waiting).changed);
+    CHECK(chat(update(P::Ready)) == starter);
+    CHECK(chat(update(P::Ready)).empty());
+    CHECK(chat(update(P::Active)) == fight);
+    CHECK(chat(update(P::Active)).empty());
+    for (int tick = 0; tick < 2; ++tick)
+    {
+        auto const dead = update(P::Ready, true);
+        CHECK(dead.current == 0 && !dead.changed && state.recovering && state.progress == P::Active);
+    }
+    auto const reset = update(P::Ready);
+    CHECK(reset.current == 0 && !state.recovering && state.progress == P::Ready);
+    CHECK(chat(reset) == starter);
+    CHECK(chat(update(P::Ready)).empty());
+    CHECK(chat(update(P::Active)) == fight);
+    CHECK(chat(update(P::Active)).empty());
+    CHECK(update(P::Done).current == 1);
     gd::State reentered;
     CHECK(gd::Update(reentered, steps, false).current == 1);
 }

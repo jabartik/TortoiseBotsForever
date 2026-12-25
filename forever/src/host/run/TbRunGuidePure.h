@@ -417,6 +417,8 @@ inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
     s.recovering = anyDead;
     if (anyDead)
     {
+        if (s.current < s.announced.size())
+            s.announced[s.current].reset();
         n.current = s.current;
         return n;
     }

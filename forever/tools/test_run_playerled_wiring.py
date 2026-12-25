@@ -226,6 +226,11 @@ class GuideDeeds(unittest.TestCase):
         self.assertIn("s.progress = progress;", update)
         self.assertIn("s.line = build(n.current);", func(GUIDE, "std::string Name("))
 
+    def test_recovery_clears_only_the_current_steps_announcements(self):
+        update = func(GUIDE, "inline News Update(")
+        dead = update.split("if (anyDead)", 1)[1].split("return n;", 1)[0]
+        self.assertRegex(dead, r"if \(s.current < s.announced.size\(\)\)\s+s.announced\[s.current\].reset\(\);")
+
     def test_known_event_objects_stay_with_the_player_and_warn_what_follows(self):
         self.assertIn("inline char const* ObjectEvent(", GUIDE)
         events = func(GUIDE, "inline char const* ObjectEvent(")

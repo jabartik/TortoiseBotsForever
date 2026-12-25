@@ -118,7 +118,8 @@ A run's `ritual` step (summoning-ritual altars such as Uldaman's, #872) is a mod
 The player-tank guide gives the player the ritual and other event starters. It follows the plan's object and encounter
 reads and can send a bot to open an ordinary object. Its list of scripted opens keeps those interactions with the player
 and gives each a warning. The guide records which states of each step it has announced so crossing the search boundary
-does not repeat chat.
+does not repeat chat. While a party member is dead, it clears those records for the current step so the instructions
+can repeat when everyone is alive again.
 
 ## Related boundaries
 

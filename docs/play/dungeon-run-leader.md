@@ -760,8 +760,9 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   and which way (`.bot run status` reads from where you stand). A step is done when its units are dead, whoever pulled them.
   An unspawned pack closes by itself. Kill a later pack and the steps you walked past (within 30 yd, same floor)
   count as passed. Doors and keys are required steps. The guide names passed bosses and objects in chat.
-  A pack you never came near stays the next one. `.bot run skip` goes on by hand. While anybody of the party is dead
-  nothing moves. Only steps that ask something of you are named; a room that must be
+  A pack you never came near stays the next one. `.bot run skip` goes on by hand. The guide pauses while anyone in the
+  party is dead. Once everyone is alive again, chat can show each instruction for the current step once more.
+  Only steps that ask something of you are named; a room that must be
   clear is named by the nearest enemy left in it and closes by itself. You walk the route at your own pace.
 - **Doors, levers and chests:** a nearby free bot can open ordinary ones while the party is out of combat and the spot
   is safe. The guide gives directions to an object farther than 60 yards away. Within reach it tells you if the object
@@ -770,7 +771,7 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   Bots use objects with group loot or need before greed.
 - **Events are yours:** you talk to people, use altars and summoning items, and start anything that may bring on a fight.
   The guide tells you what to use and what follows. When the run can see that the event is already underway or done,
-  it stops asking you to start it. If the event resets after a wipe, `.bot run status` shows the starter again.
+  it stops asking you to start it. If the event resets after a wipe, the guide tells you in chat how to start it again.
   For a door that opens when an event ends, the guide tells you to wait for it. You pick up any items it asks you to loot.
   The guide warns you about the following objects even when the plan records them as ordinary opens.
 
