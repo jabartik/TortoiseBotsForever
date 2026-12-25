@@ -110,7 +110,6 @@ using ai::DungeonPlan;
 using ai::PlanStep;
 using ai::PlanStepKind;
 using RemoteCommander::kCrossedFellBelowYd;
-using RemoteCommander::kDirectAcrossYd;
 using RemoteCommander::kLandingWalkablePathYd;
 
 constexpr std::uint32_t kTickMs = 1000;           // the glue ticks every run this often
@@ -20380,6 +20379,18 @@ TB_RUN_FN std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row)
     return static_cast<std::size_t>(-1);
 }
 
+// #direct-gather: the rows on which a member already across counts: a plain move_direct (no exact launch) with a known
+// start row that is no marked drop (its start more than kLaunchSideDzYd above it: the drop rules own those rows, and a
+// drop chain is made of them). The run policy's gather and the order executor's judge both ask this.
+TB_RUN_FN bool DirectAcrossRow(const DungeonPlan* plan, std::size_t row)
+{
+    if (!plan || row >= plan->steps.size() || plan->steps[row].kind != PlanStepKind::MoveDirect ||
+        plan->steps[row].exactLaunch)
+        return false;
+    std::size_t const start = DirectStartRow(plan, row);
+    return start != static_cast<std::size_t>(-1) && plan->steps[start].z - plan->steps[row].z <= kLaunchSideDzYd;
+}
+
 // #1265: member `m` is across the plain crossing (no exact launch) from `from` to `hop`: not in the air, not below the
 // landing's floor (fallen) and no farther from the landing than from the start. A member the run cannot bring (another map
 // or copy, held, frozen) holds no row.
@@ -20407,13 +20418,13 @@ inline bool DirectMemberLanded(const MemberFact& m, const ExactHopLanding& hop, 
 // #direct-gather: member `m` is across a plain direct crossing from `from` to the landing `hop`, by the shared rule
 // RemoteCommander::DirectAcrossFollower (one rule for the policy and the order executor). A member off the map or in
 // another copy holds no crossing.
-inline bool DirectMemberAcrossLanded(const MemberFact& m, const ExactHopLanding& hop, const PlanStep& from)
+inline bool DirectMemberAcrossLanded(const Facts& f, const MemberFact& m, const ExactHopLanding& hop, const PlanStep& from)
 {
     if (m.offPlanMap || m.otherCopy || !hop.groundValid)
         return false;
-    bool const pathReaches = m.landPathRead && m.landPathReaches && m.landPathAgeMs <= kFellWayFreshMs &&
-        std::isfinite(m.landPathLenYd);
-    return RemoteCommander::DirectAcrossFollower(true, true, m.airborne, m.x, m.y, m.z, hop.x, hop.y, hop.z,
+    bool const joined = f.directJoinRead && m.withLead;
+    bool const pathReaches = m.landPathRead && m.landPathReaches && m.landPathAgeMs <= kFellWayFreshMs;
+    return RemoteCommander::DirectAcrossFollower(true, true, m.airborne, joined, m.x, m.y, m.z, hop.x, hop.y,
         hop.groundZ, from.x, from.y, pathReaches, m.landPathLenYd);
 }
 
@@ -20424,36 +20435,28 @@ inline bool DirectMemberWithLead(const Facts& f, const MemberFact& m)
     return m.yd <= kGatherYd && (!f.directJoinRead || m.withLead || m.frozen);
 }
 
-// #direct-gather: the row whose gather is waiting now when it is a plain move_direct (no exact launch) in a five-man party;
-// -1 for any other gather (a regroup, an exact hop, a raid) or when none has started.
+// #direct-gather: the row whose gather is waiting now when DirectAcrossRow takes it, in a five-man party; -1 for any
+// other gather (a regroup, an exact hop, a marked drop, a raid) or when none has started.
 inline std::size_t DirectPlainGatherRow(const Run& r, const Facts& f)
 {
     if (!r.plan || r.phase != Phase::Gather || r.regroup || f.raid.on)
         return static_cast<std::size_t>(-1);
     std::size_t const row = r.walkBack ? NextWalkBackIdx(r) : r.step;
-    if (row == static_cast<std::size_t>(-1) || row >= r.plan->steps.size())
-        return static_cast<std::size_t>(-1);
-    PlanStep const& s = r.plan->steps[row];
-    if (s.kind != PlanStepKind::MoveDirect || s.exactLaunch ||
-        DirectStartRow(r.plan, row) == static_cast<std::size_t>(-1))
+    if (row == static_cast<std::size_t>(-1) || !DirectAcrossRow(r.plan, row))
         return static_cast<std::size_t>(-1);
     return row;
 }
 
-// #direct-gather: member `m` is already across the plain direct crossing `row`: DirectMemberAcross from its start row and
-// DirectMemberLanded for its landing. False for any other row or an unverified landing floor.
+// #direct-gather: member `m` is already across the plain direct crossing `row` (DirectMemberAcrossLanded from its start
+// row). False for any other row or an unverified landing floor.
 inline bool DirectPlainMemberAcrossAt(const Run& r, const Facts& f, std::size_t row, const MemberFact& m)
 {
-    if (m.name.empty() || !r.plan || row >= r.plan->steps.size())
+    if (m.name.empty() || !r.plan || !DirectAcrossRow(r.plan, row))
         return false;
-    PlanStep const& s = r.plan->steps[row];
-    std::size_t const start = DirectStartRow(r.plan, row);
-    if (s.kind != PlanStepKind::MoveDirect || s.exactLaunch || start == static_cast<std::size_t>(-1))
-        return false;
-    ExactHopLanding const hop = ExactHopLandingOf(s, f);
+    ExactHopLanding const hop = ExactHopLandingOf(r.plan->steps[row], f);
     if (!hop.groundValid)
         return false;
-    return DirectMemberAcrossLanded(m, hop, r.plan->steps[start]);
+    return DirectMemberAcrossLanded(f, m, hop, r.plan->steps[DirectStartRow(r.plan, row)]);
 }
 
 // #direct-gather: member `m` is already across the plain five-man direct crossing whose gather is waiting now: no gather
@@ -20467,19 +20470,16 @@ inline bool DirectPlainGatherAcross(const Run& r, const Facts& f, const MemberFa
 }
 
 // #direct-gather: the gather before direct step `row` is complete: everybody with the lead as DirectGathered counts them,
-// or (a plain five-man move_direct only) every other living member is already across its landing. Raids and exact hops
-// keep the old gate alone.
+// or (a five-man party on a DirectAcrossRow only) every other living member is already across its landing. Raids,
+// exact hops and marked drops keep the old gate alone.
 inline bool DirectGatheredBefore(const Run& r, const Facts& f, std::size_t row)
 {
     if (DirectGathered(f))
         return true;
-    if (f.raid.on || !r.plan || row >= r.plan->steps.size())
+    if (f.raid.on || !r.plan || !DirectAcrossRow(r.plan, row))
         return false;
-    PlanStep const& s = r.plan->steps[row];
     std::size_t const start = DirectStartRow(r.plan, row);
-    if (s.kind != PlanStepKind::MoveDirect || s.exactLaunch || start == static_cast<std::size_t>(-1))
-        return false;
-    ExactHopLanding const hop = ExactHopLandingOf(s, f);
+    ExactHopLanding const hop = ExactHopLandingOf(r.plan->steps[row], f);
     if (!hop.groundValid || f.members.empty())
         return false;
     float acrossMaxYd = -1.0f;
@@ -20487,7 +20487,7 @@ inline bool DirectGatheredBefore(const Run& r, const Facts& f, std::size_t row)
     {
         if (m.name.empty() || m.name == f.carrier)
             continue;
-        if (DirectMemberAcrossLanded(m, hop, r.plan->steps[start]))
+        if (DirectMemberAcrossLanded(f, m, hop, r.plan->steps[start]))
         {
             acrossMaxYd = std::max(acrossMaxYd, m.yd);
             continue;
@@ -20695,7 +20695,7 @@ TB_RUN_FN bool HopLandingPathWanted(const Run& r, const std::string& name, float
     if (row >= r.plan->steps.size() || r.plan->steps[row].kind != PlanStepKind::MoveDirect)
         return false;
     bool const plain = !r.plan->steps[row].exactLaunch;
-    bool const plainGather = plain && r.phase == Phase::Gather && !r.regroup;
+    bool const plainGather = plain && r.phase == Phase::Gather && !r.regroup && DirectAcrossRow(r.plan, row);
     if (plain && r.notLandedRow != row && !plainGather)
         return false;
     const PlanStep& s = r.plan->steps[row];

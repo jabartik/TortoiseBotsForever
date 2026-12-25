@@ -210,6 +210,8 @@ bool MoveMaySwim(bool runIssued, bool liveStep, bool swimOn);
 
 std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row);
 
+bool DirectAcrossRow(const DungeonPlan* plan, std::size_t row);
+
 bool HopLandReadStale(float rx, float ry, float rz, float x, float y, float z);
 
 bool HopLandingPathWanted(const Run& r, const std::string& name, float botZ, float& x, float& y, float& z, bool& fresh);

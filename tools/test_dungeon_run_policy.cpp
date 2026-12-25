@@ -1682,6 +1682,82 @@ static void TestDirectSummonAfterADeathIsANewCase()
     CHECK(r.stepSummons.empty() && !r.directRefusedOn && r.directWaitFor.empty());
 }
 
+// #direct-gather: the member's read walking path to the landing point, of `yd` yards.
+static void DirectLandPath(MemberFact& m, float yd)
+{
+    m.landPathRead = true;
+    m.landPathReaches = true;
+    m.landPathAgeMs = 0;
+    m.landPathLenYd = yd;
+}
+
+// The orders of `ticks` ticks on a five-man plain direct step `plan` (its row 1) whose second member stands at `m`.
+static std::string DirectGatherLog(const DungeonPlan& plan, const MemberFact& m, bool raid, int ticks)
+{
+    Run r = Start(&plan, 1);
+    Facts f = Party(0);
+    f.leadX = plan.steps[0].x;
+    f.leadY = plan.steps[0].y;
+    f.leadZ = plan.steps[0].z;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.raid.on = raid;
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    f.members = {MemberAt("Tanky", f.leadX, f.leadY, f.leadZ, 0.0f), m};
+    f.maxMemberYd = m.yd;
+    std::string log;
+    for (int i = 0; i < ticks && r.state == State::Running; ++i)
+        log += Tick(r, f) + "|";
+    return log;
+}
+
+// #direct-gather: near the landing on its floor is not across without a short walking path to it: behind a pillar (the
+// way round is 14 yd) or a shut door (no complete path) the gather waits for him as before.
+static void TestDirectPlainAcrossNeedsAWalkingPath()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0, 1, 5), Step(PlanStepKind::MoveDirect, 14, 1, 5)};
+    MemberFact near = MemberAt("Nearby", 9.5f, 1.0f, 5.0f, 9.5f);
+    near.withLead = false;
+    CHECK(DirectGatherLog(plan, near, false, 5).find("direct") == std::string::npos); // shut door: no path read
+    DirectLandPath(near, 14.0f);
+    CHECK(DirectGatherLog(plan, near, false, 5).find("direct") == std::string::npos); // pillar: too long a way
+    DirectLandPath(near, 3.5f);
+    CHECK(DirectGatherLog(plan, near, false, 5).find("move 14.0 1.0 5.0 direct") != std::string::npos);
+    // With a join to the lead bot he is never across: the party waits for him and the direct order takes him along.
+    near.withLead = true;
+    CHECK(DirectGatherLog(plan, near, false, 5).find("direct") == std::string::npos);
+}
+
+// #direct-gather: marked drops (the start more than 3 yd above the landing), exact hops and raids keep the old gather:
+// the same orders whether or not a member below reads as across.
+static void TestDirectPlainAcrossSkipsDropsAndRaids()
+{
+    DungeonPlan drop;
+    drop.steps = {Step(PlanStepKind::Move, 0, 1, 10), Step(PlanStepKind::MoveDirect, 14, 1, 5)};
+    DungeonPlan level;
+    level.steps = {Step(PlanStepKind::Move, 0, 1, 5), Step(PlanStepKind::MoveDirect, 14, 1, 5)};
+    DungeonPlan up;
+    up.steps = {Step(PlanStepKind::Move, 0, 1, 1), Step(PlanStepKind::MoveDirect, 14, 1, 5)};
+    DungeonPlan exact = level;
+    exact.steps[1].exactLaunch = true;
+    CHECK(DirectAcrossRow(&level, 1) && DirectAcrossRow(&up, 1));
+    CHECK(!DirectAcrossRow(&drop, 1) && !DirectAcrossRow(&exact, 1) && !DirectAcrossRow(&level, 0) &&
+        !DirectAcrossRow(&level, 2) && !DirectAcrossRow(nullptr, 0));
+
+    MemberFact across = MemberAt("Across", 13.0f, 1.0f, 5.0f, 13.0f);
+    across.withLead = false;
+    MemberFact read = across;
+    DirectLandPath(read, 1.0f);
+    std::string const dropLog = DirectGatherLog(drop, read, false, 8);
+    CHECK(dropLog == DirectGatherLog(drop, across, false, 8));
+    CHECK(dropLog.find("direct") == std::string::npos);
+    std::string const raidLog = DirectGatherLog(level, read, true, 8);
+    CHECK(raidLog == DirectGatherLog(level, across, true, 8));
+    CHECK(raidLog.find("direct") == std::string::npos);
+    CHECK(DirectGatherLog(level, read, false, 8).find("move 14.0 1.0 5.0 direct") != std::string::npos);
+}
+
 // #direct-gather: Shadowfang Keep step 250 (leg 7 seq 12): the lead bot stands below a 1.5 yd navmesh break and the hunter is
 // already on the far floor with a walking route to the landing. The plain five-man move_direct's gather is complete with him
 // across; on the base the summon refused/his combat held the ceiling and it paused at 30 s.
@@ -1751,6 +1827,7 @@ static void TestDirectPlainAcrossCountsWhileTheLeadIsFarOff()
     f.pointFloorZ = [](float, float, float z) { return z; };
     MemberFact across = MemberAt("Across", 23.0f, 0.0f, 0.0f, 23.0f);
     across.withLead = false;
+    DirectLandPath(across, 1.0f);
     f.members = {MemberAt("Tanky", 0, 0, 0, 0), across};
     f.maxMemberYd = 23.0f;
     CHECK(Tick(r, f) == "move 24.0 0.0 0.0 direct");
@@ -1775,6 +1852,7 @@ static void TestDirectPlainAcrossGathersOnTheWalkBack()
     f.pointFloorZ = [](float, float, float z) { return z; };
     MemberFact across = MemberAt("Across", 13.0f, 1.0f, 5.0f, 13.0f);
     across.withLead = false;
+    DirectLandPath(across, 1.0f);
     f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 1.0f, 1.0f, 5.0f, 1.0f), across};
     f.maxMemberYd = 13.0f;
     std::string order;
@@ -126791,6 +126869,8 @@ int main()
     TestDirectPlainAcrossCountsWhileTheLeadIsFarOff();
     TestDirectPlainAcrossGathersOnTheWalkBack();
     TestDirectPlainGatheredAllWithLeadKeepsTodaysOrders();
+    TestDirectPlainAcrossNeedsAWalkingPath();
+    TestDirectPlainAcrossSkipsDropsAndRaids();
     TestDirectGateAsksTheGluesWithLeadTest();
     TestDirectGatherCeilingSummonsAgain();
     TestRefusedDirectStepSummonsAgainAndPausesLate();

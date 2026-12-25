@@ -885,15 +885,12 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                     bool const rowOrder = order == DungeonRun::MoveOrder(s.x, s.y, s.z, true) ||
                         (run.phase == DungeonRun::Phase::Walk && run.walkX == s.x && run.walkY == s.y && run.walkZ == s.z &&
                             order == DungeonRun::MoveOrder(s.x, s.y, run.walkGoalZ, true));
-                    if (s.kind == ai::PlanStepKind::MoveDirect && !s.exactLaunch && rowOrder)
+                    if (rowOrder && DungeonRun::DirectAcrossRow(run.plan, row))
                     {
                         std::size_t const start = DungeonRun::DirectStartRow(run.plan, row);
-                        if (start != static_cast<std::size_t>(-1))
-                        {
-                            plainAcross = true;
-                            acrossFromX = run.plan->steps[start].x;
-                            acrossFromY = run.plan->steps[start].y;
-                        }
+                        plainAcross = true;
+                        acrossFromX = run.plan->steps[start].x;
+                        acrossFromY = run.plan->steps[start].y;
                     }
                 }
             }
@@ -934,15 +931,13 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                     }
                     if (plainAcross)
                     {
-                        bool const joined = RemoteCommander::ChooseDirectJoin(f.horizontalToLead, f.verticalToLead, f.seesLead,
-                            f.pathComplete, f.pathLength, f.ownLine) != RemoteCommander::DirectJoin::None;
+                        bool const joined = od::DirectFollowerJoined(f);
                         float const bx = bot->GetPositionX(), by = bot->GetPositionY(), bz = bot->GetPositionZ();
                         DirectLandingPath path;
                         if (!joined)
                             path = ReadDirectLandingPath(bot, lead->GetMap(), p.x, p.y, p.z);
-                        f.across = RemoteCommander::DirectAcrossFollower(true, bot->FindMap() == lead->GetMap(),
-                            bot->IsFalling(), bx, by, bz, p.x, p.y, p.z, ground, acrossFromX, acrossFromY,
-                            joined ? false : path.reaches, joined ? -1.0f : path.lengthYd);
+                        f.acrossPlain = od::DirectFollowerAcross(f, bot->FindMap() == lead->GetMap(), bot->IsFalling(),
+                            bx, by, bz, p.x, p.y, ground, acrossFromX, acrossFromY, path.reaches, path.lengthYd);
                         if (!joined)
                         {
                             DirectAcrossPathInfo& info = acrossPaths[f.name];
@@ -950,7 +945,7 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                             info.y = by;
                             info.z = bz;
                             info.path = path;
-                            if (!f.across && f.horizontalToLead > acrossRefusedYd)
+                            if (!f.acrossPlain && f.horizontalToLead > acrossRefusedYd)
                             {
                                 acrossRefusedYd = f.horizontalToLead;
                                 acrossRefusedName = f.name;

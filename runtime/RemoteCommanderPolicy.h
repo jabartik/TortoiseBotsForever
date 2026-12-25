@@ -2065,7 +2065,6 @@ constexpr float kDirectMaxGatherPath = 40.0f;
 // order executor both call it: the run policy's plain gather and the server's `move ... direct` judge one rule.
 constexpr float kCrossedFellBelowYd = 3.0f;        // a member this far below the landing's floor is fallen, never across
 constexpr float kLandingWalkablePathYd = 12.0f;    // ... or, where the landing area slopes, with a fresh walkable path of at most this to the landing point
-constexpr float kDirectAcrossYd = 6.0f;            // ... within this of the landing point on its floor counts as across
 
 // How long a direct step's action sleeps for its straight walk: the whole
 // spline at the bot's run speed plus the reaction delay, capped at the lead's
@@ -2173,27 +2172,26 @@ inline bool DirectLandedOnGround(float fx, float fy, float fz, float x, float y,
 }
 
 // #direct-gather: a living follower is already across a plain five-man direct step's landing: on the same map copy,
-// not airborne, nearer the landing than the cross's start row (2D), on or above the landing floor, and either on the
-// landing's floor within kDirectAcrossYd of the point or with a fresh complete walkable path of at most
-// kLandingWalkablePathYd to it. One rule for the run policy's gather and the order executor's `move ... direct`.
-inline bool DirectAcrossFollower(bool alive, bool sameMapCopy, bool airborne,
-    float fx, float fy, float fz, float landingX, float landingY, float landingZ, float groundZ,
+// not airborne, with no join to the lead bot (`joined`: ChooseDirectJoin found one, so he crosses with the lead as
+// always), nearer the landing than the cross's start row (2D), on the landing's floor (at most kCrossedFellBelowYd
+// above or below it) and with a complete walking path of at most kLandingWalkablePathYd to the landing point. Being
+// near the landing without that path is never enough (a break, a pillar, a shut door). One rule for the run policy's
+// gather and the order executor's `move ... direct`; DungeonRun::DirectAcrossRow says on which rows it applies.
+inline bool DirectAcrossFollower(bool alive, bool sameMapCopy, bool airborne, bool joined,
+    float fx, float fy, float fz, float landingX, float landingY, float groundZ,
     float startX, float startY, bool pathReaches, float pathLengthYd)
 {
-    if (!alive || !sameMapCopy || airborne)
+    if (!alive || !sameMapCopy || airborne || joined)
         return false;
     if (!std::isfinite(fx) || !std::isfinite(fy) || !std::isfinite(fz) || !std::isfinite(landingX) ||
-        !std::isfinite(landingY) || !std::isfinite(landingZ) || !std::isfinite(groundZ) ||
-        !std::isfinite(startX) || !std::isfinite(startY))
+        !std::isfinite(landingY) || !std::isfinite(groundZ) || !std::isfinite(startX) || !std::isfinite(startY))
         return false;
-    if (fz < groundZ - kCrossedFellBelowYd)
+    if (std::fabs(fz - groundZ) > kCrossedFellBelowYd)
         return false;
     float const ldx = fx - landingX, ldy = fy - landingY;
     float const sdx = fx - startX, sdy = fy - startY;
     if (ldx * ldx + ldy * ldy > sdx * sdx + sdy * sdy)
         return false;
-    if (DirectLandedOnGround(fx, fy, fz, landingX, landingY, landingZ, kDirectAcrossYd, true, groundZ))
-        return true;
     return pathReaches && std::isfinite(pathLengthYd) && pathLengthYd >= 0.0f && pathLengthYd <= kLandingWalkablePathYd;
 }
 

@@ -946,23 +946,30 @@ static void TestArmedPlainCrossingJudgesTheFloorStrictly()
 // #direct-gather: a living follower already across a plain five-man direct step's landing is skipped by JudgeDirect and
 // gets no order at all (PlanDirectFollower). Shadowfang Keep step 250's coordinates: the hunter -135.2 2184.1 114.0,
 // landing -138.6 2182.4 111.6 (3.8 yd flat, 2.4 yd above the landing floor), start row -140.5 2183.0 110.4.
+// `od::DirectFollowerAcross` is what TbRunOrders.cpp fills `acrossPlain` with.
 static void TestDirectAcrossFollowerAtTheLanding()
 {
     float const lx = -138.6f, ly = 2182.4f, lz = 111.6f, ground = 111.6f;
     float const sx = -140.5f, sy = 2183.0f, sz = 110.4f;
     float const hx = -135.2f, hy = 2184.1f, hz = 114.0f;
-    // The shared rule: living, same map copy, not airborne, nearer the landing than the start, on or above the landing
-    // floor (the 3 yd lower limit), and on the landing's floor within 6 yd or a walkable path of at most 12 yd.
-    CHECK(RC::DirectAcrossFollower(true, true, false, hx, hy, hz, lx, ly, lz, ground, sx, sy, true, 4.0f));
-    CHECK(!RC::DirectAcrossFollower(true, true, false, hx, hy, hz, lx, ly, lz, ground, sx, sy, false, -1.0f)); // no floor, no path
-    CHECK(!RC::DirectAcrossFollower(true, true, false, hx, hy, hz, lx, ly, lz, ground, sx, sy, true, 13.0f)); // 13 yd path
-    CHECK(RC::DirectAcrossFollower(true, true, false, hx, hy, hz, lx, ly, lz, ground, sx, sy, true, 12.0f)); // 12 yd path
-    CHECK(!RC::DirectAcrossFollower(false, true, false, hx, hy, hz, lx, ly, lz, ground, sx, sy, true, 4.0f)); // dead
-    CHECK(!RC::DirectAcrossFollower(true, false, false, hx, hy, hz, lx, ly, lz, ground, sx, sy, true, 4.0f)); // other copy
-    CHECK(!RC::DirectAcrossFollower(true, true, true, hx, hy, hz, lx, ly, lz, ground, sx, sy, true, 4.0f)); // airborne
-    CHECK(!RC::DirectAcrossFollower(true, true, false, hx, hy, 108.0f, lx, ly, lz, ground, sx, sy, true, 4.0f)); // below the floor
-    CHECK(!RC::DirectAcrossFollower(true, true, false, sx - 1.0f, sy, 111.6f, lx, ly, lz, ground, sx, sy, true, 4.0f)); // farther than start
-    CHECK(RC::DirectAcrossFollower(true, true, false, -134.8f, 2182.4f, ground, lx, ly, lz, ground, sx, sy, false, -1.0f)); // on floor within 6 yd
+    // The shared rule: living, same map copy, not airborne, no join, nearer the landing than the start, on the landing's
+    // floor (3 yd) and a walkable path of at most 12 yd.
+    auto const rule = [&](bool alive, bool same, bool air, bool joined, float x, float y, float z, bool reaches, float len)
+    {
+        return RC::DirectAcrossFollower(alive, same, air, joined, x, y, z, lx, ly, ground, sx, sy, reaches, len);
+    };
+    CHECK(rule(true, true, false, false, hx, hy, hz, true, 4.0f));
+    CHECK(rule(true, true, false, false, hx, hy, hz, true, 12.0f));
+    CHECK(!rule(true, true, false, false, hx, hy, hz, true, 13.0f)); // 13 yd path
+    CHECK(!rule(true, true, false, false, hx, hy, hz, false, -1.0f)); // no path
+    CHECK(!rule(true, true, false, true, hx, hy, hz, true, 4.0f)); // joined to the lead bot
+    CHECK(!rule(false, true, false, false, hx, hy, hz, true, 4.0f)); // dead
+    CHECK(!rule(true, false, false, false, hx, hy, hz, true, 4.0f)); // other copy
+    CHECK(!rule(true, true, true, false, hx, hy, hz, true, 4.0f)); // airborne
+    CHECK(!rule(true, true, false, false, hx, hy, 108.0f, true, 4.0f)); // below the landing's floor
+    CHECK(!rule(true, true, false, false, hx, hy, 115.0f, true, 4.0f)); // above it
+    CHECK(!rule(true, true, false, false, sx - 1.0f, sy, ground, true, 4.0f)); // farther than the start
+    CHECK(!rule(true, true, false, false, -134.8f, 2182.4f, ground, false, -1.0f)); // near on the floor, no path
 
     float const leadH = std::sqrt((lx - sx) * (lx - sx) + (ly - sy) * (ly - sy));
     float const leadV = lz - sz;
@@ -976,18 +983,20 @@ static void TestDirectAcrossFollowerAtTheLanding()
     hunter.pathComplete = false;
     hunter.pathLength = -1.0f;
     hunter.ownLine = false;
-    CHECK(RC::ChooseDirectJoin(hunter.horizontalToLead, hunter.verticalToLead, hunter.seesLead, hunter.pathComplete,
-        hunter.pathLength, hunter.ownLine) == RC::DirectJoin::None);
-    hunter.across = RC::DirectAcrossFollower(true, true, false, hx, hy, hz, lx, ly, lz, ground, sx, sy, true, 4.0f);
-    CHECK(hunter.across);
+    CHECK(!od::DirectFollowerJoined(hunter));
+    hunter.acrossPlain = od::DirectFollowerAcross(hunter, true, false, hx, hy, hz, lx, ly, ground, sx, sy, true, 4.0f);
+    CHECK(hunter.acrossPlain);
+    od::DirectFollower landed = hunter;
+    landed.landed = true;
+    CHECK(!od::DirectFollowerAcross(landed, true, false, hx, hy, hz, lx, ly, ground, sx, sy, true, 4.0f));
     std::vector<od::DirectFollower> party = {hunter};
     CHECK(od::JudgeDirect("Mtank", leadH, leadV, true, ground, lz, true, party).ok);
     od::DirectFollowerPlan const plan = od::PlanDirectFollower(true, false, hunter, sx, sy, sz, lx, ly, lz);
     CHECK(plan.skip && !plan.hold && !plan.walk.ok && !plan.walk.launch && plan.join == RC::DirectJoin::None);
 
     // Without across the old refusal and plan stand: no join, refused too-far naming him, no order.
-    hunter.across = false;
-    party[0].across = false;
+    hunter.acrossPlain = false;
+    party[0].acrossPlain = false;
     od::Judged const refused = od::JudgeDirect("Mtank", leadH, leadV, true, ground, lz, true, party);
     CHECK(!refused.ok && refused.code == "too-far" && DR::DirectStragglerName(refused.text) == "Hunter");
     od::DirectFollowerPlan const oldPlan = od::PlanDirectFollower(true, false, hunter, sx, sy, sz, lx, ly, lz);
@@ -1000,8 +1009,8 @@ static void TestDirectAcrossFollowerAtTheLanding()
     under.landed = false;
     under.horizontalToLead = hunter.horizontalToLead;
     under.verticalToLead = 108.0f - sz;
-    under.across = RC::DirectAcrossFollower(true, true, false, hx, hy, 108.0f, lx, ly, lz, ground, sx, sy, true, 4.0f);
-    CHECK(!under.across);
+    under.acrossPlain = od::DirectFollowerAcross(under, true, false, hx, hy, 108.0f, lx, ly, ground, sx, sy, true, 4.0f);
+    CHECK(!under.acrossPlain);
     std::vector<od::DirectFollower> underParty = {under};
     od::Judged const underRefused = od::JudgeDirect("Mtank", leadH, leadV, true, ground, lz, true, underParty);
     CHECK(!underRefused.ok && underRefused.code == "too-far" && DR::DirectStragglerName(underRefused.text) == "Under");
@@ -1064,9 +1073,10 @@ static void TestDirectPlainAcrossTickThroughJudge()
     follower.pathComplete = false;
     follower.pathLength = -1.0f;
     follower.ownLine = false;
-    follower.across = RC::DirectAcrossFollower(true, true, false, -135.2f, 2184.1f, 114.0f, p.x, p.y, p.z,
-        p.z, start.x, start.y, true, 4.0f);
-    CHECK(follower.across);
+    CHECK(DR::DirectAcrossRow(&plan, 1));
+    follower.acrossPlain = od::DirectFollowerAcross(follower, true, false, -135.2f, 2184.1f, 114.0f, p.x, p.y, p.z,
+        start.x, start.y, true, 4.0f);
+    CHECK(follower.acrossPlain);
     float const leadH = std::sqrt((p.x - f.leadX) * (p.x - f.leadX) + (p.y - f.leadY) * (p.y - f.leadY));
     float const leadV = p.z - f.leadZ;
     std::vector<od::DirectFollower> party = {follower};
@@ -1077,6 +1087,37 @@ static void TestDirectPlainAcrossTickThroughJudge()
     CHECK(next.find("summon") == std::string::npos && next.find("bring") == std::string::npos &&
         next.find("rescue") == std::string::npos);
     CHECK(r.step == 2); // the direct row is done, the rest row is next
+}
+
+// #direct-gather: a level crossing, start 0 0 0, landing 10.5 0 0. A follower 5 yd short of the landing who has a way to
+// the lead bot crosses with him as always; one 3 yd from it without a short walking path (a pillar, a shut door) is not
+// counted across, and the step is refused for him by name.
+static void TestDirectAcrossNeedsNoJoinAndAPath()
+{
+    od::DirectFollower near;
+    near.name = "Near";
+    near.alive = true;
+    near.horizontalToLead = 5.5f;
+    near.seesLead = true;
+    near.pathComplete = true;
+    near.pathLength = 5.5f;
+    CHECK(od::DirectFollowerJoined(near));
+    near.acrossPlain = od::DirectFollowerAcross(near, true, false, 5.5f, 0, 0, 10.5f, 0, 0, 0, 0, true, 5.0f);
+    CHECK(!near.acrossPlain);
+    CHECK(od::JudgeDirect("Mtank", 10.5f, 0, true, 0, 0, true, {near}).ok);
+    od::DirectFollowerPlan const plan = od::PlanDirectFollower(true, false, near, 0, 0, 0, 10.5f, 0, 0);
+    CHECK(!plan.skip && !plan.hold && plan.walk.ok && plan.join == RC::DirectJoin::Path);
+
+    od::DirectFollower blocked;
+    blocked.name = "Blocked";
+    blocked.alive = true;
+    blocked.horizontalToLead = 7.5f;
+    CHECK(!od::DirectFollowerJoined(blocked));
+    // A pillar: the only way round is 14 yd. A shut door: no complete path at all.
+    CHECK(!od::DirectFollowerAcross(blocked, true, false, 7.5f, 0, 0, 10.5f, 0, 0, 0, 0, true, 14.0f));
+    CHECK(!od::DirectFollowerAcross(blocked, true, false, 7.5f, 0, 0, 10.5f, 0, 0, 0, 0, false, -1.0f));
+    od::Judged const refused = od::JudgeDirect("Mtank", 10.5f, 0, true, 0, 0, true, {blocked});
+    CHECK(!refused.ok && refused.code == "too-far" && DR::DirectStragglerName(refused.text) == "Blocked");
 }
 
 // Round 5 (review, findings 3 and 4): a body pull's outbound route is judged for packs only when complete, and no vertex may leave the
@@ -1198,6 +1239,7 @@ int main()
     TestOldJumpRefusalOfAnEarlierPassIsDropped();
     TestArmedPlainCrossingJudgesTheFloorStrictly();
     TestDirectAcrossFollowerAtTheLanding();
+    TestDirectAcrossNeedsNoJoinAndAPath();
     TestDirectPlainAcrossTickThroughJudge();
     TestWadeGate();
     TestBodyWalkRoute();
