@@ -58,6 +58,16 @@ int main()
         CHECK(!ar::IsFightContact(s));
     }
 
+    // A bot mid far teleport is not found in the world: on the way for at most 20 s, then gone. A bot that logged out, or that
+    // is off the world without a teleport, is gone at once.
+    CHECK(ar::kAwayTimeoutMs == 20000);
+    CHECK(ar::kAwayTimeoutMs < ar::kTravelTimeoutMs);
+    CHECK(ar::StillOnTheWay(true, true, 0));
+    CHECK(ar::StillOnTheWay(true, true, ar::kAwayTimeoutMs - 1));
+    CHECK(!ar::StillOnTheWay(true, true, ar::kAwayTimeoutMs));
+    CHECK(!ar::StillOnTheWay(false, false, 0));
+    CHECK(!ar::StillOnTheWay(true, false, 0));
+
     CHECK(std::strcmp(ar::OutcomeName(ar::Outcome::Won), "won") == 0);
     CHECK(std::strcmp(ar::OutcomeName(ar::Outcome::Broke), "broke") == 0);
     CHECK(std::strcmp(ar::OutcomeName(ar::Outcome::Gone), "gone") == 0);
@@ -139,6 +149,49 @@ int main()
         CHECK(centre);
         CHECK(inside);
         CHECK(ar::GridSpots(0.0f, 0.0f, 0.0f).empty());
+    }
+
+    // The login rule for a bot left on the training island: only our own free pool bot, standing within 260 yd of the centre on
+    // the arena's map, with no fight recorded for it and no master goes to its homebind. RED on the old code: SendHomeAtLogin
+    // took a stored record's presence and an "island map" flag; there was no island distance, master or player's-character case.
+    {
+        struct LoginCase
+        {
+            char const* name;
+            std::uint32_t mapId;
+            float x;
+            float y;
+            bool poolBot;
+            bool fightRunning;
+            bool hasMaster;
+            bool expected;
+        };
+        LoginCase const cases[] = {
+            { "on the island", 1, 16226.0f, 16257.0f, true, false, false, true },
+            { "island edge", 1, 16226.0f + 260.0f, 16257.0f, true, false, false, true },
+            { "elsewhere on the same map", 1, 0.0f, 0.0f, true, false, false, false },
+            { "other map at the island point", 0, 16226.0f, 16257.0f, true, false, false, false },
+            { "with a master", 1, 16226.0f, 16257.0f, true, false, true, false },
+            { "with a running fight", 1, 16226.0f, 16257.0f, true, true, false, false },
+            { "player's own character", 1, 16226.0f, 16257.0f, false, false, false, false },
+        };
+        for (LoginCase const& c : cases)
+        {
+            ar::LoginHomeFacts facts;
+            facts.poolBot = c.poolBot;
+            facts.mapId = c.mapId;
+            facts.x = c.x;
+            facts.y = c.y;
+            facts.fightRunning = c.fightRunning;
+            facts.hasMaster = c.hasMaster;
+            bool const got = ar::SendHomeAtLogin(facts);
+            if (got != c.expected)
+                std::printf("FAIL login case %s: got %d expected %d\n", c.name, got ? 1 : 0, c.expected ? 1 : 0);
+            CHECK(got == c.expected);
+        }
+        CHECK(ar::OnTrainingIsland(1, 16226.0f + 260.0f, 16257.0f));
+        CHECK(!ar::OnTrainingIsland(1, 16226.0f + 261.0f, 16257.0f));
+        CHECK(!ar::OnTrainingIsland(0, 16226.0f, 16257.0f));
     }
 
     std::printf("%s: %d checks, %d failed\n", g_fail ? "FAIL" : "PASS", g_checks, g_fail);

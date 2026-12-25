@@ -755,6 +755,7 @@ public:
         TortoiseBots::DecisionCaptureService::Instance().Shutdown();
 #endif
         TortoiseBots::pool::Reset::Shutdown();
+        TortoiseBots::arena::Shutdown();   // a running spell check gives its bot back before the bots log out
         // Save and remove every bot while the world is still up.
 #ifdef TORTOISEBOTS_SLICE1
         // From here the action log writes nothing new and leaves its open
@@ -787,7 +788,11 @@ public:
         TortoiseBots::Dashboard::OnDamage(attacker, victim, damage, spellInfo);
         TortoiseBots::arena::OnDamageSpell(attacker, victim, damage, spellInfo);
     }
-    void OnHealOutcome(Unit* healer, Unit* /*target*/, uint32 /*spellId*/, uint32 raw, uint32 effective) override { TortoiseBots::Dashboard::OnHealOutcome(healer, raw, effective); }
+    void OnHealOutcome(Unit* healer, Unit* target, uint32 spellId, uint32 raw, uint32 effective) override
+    {
+        TortoiseBots::Dashboard::OnHealOutcome(healer, raw, effective);
+        TortoiseBots::arena::OnHealOutcome(healer, target, spellId, raw, effective);
+    }
     // The bot AI's death handling reads the killer it recorded (the deaths-by-cause panel, deaths.csv, the lethal-killer
     // rule) and falls back to the last attacker when the death hook names no killer; the slice host feeds both, so a death
     // is classified from the blow that caused it.
@@ -1006,6 +1011,7 @@ public:
         if (BotMgr::Instance().IsBot(player->GetGUID()))
         {
             TC_LOG_INFO("tortoisebots", "bot {} entered the world on map {}", player->GetName(), player->GetMapId());
+            TortoiseBots::arena::OnBotLogin(player);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
             // Every flight path its team can use, learned once at login: the travel layer checks the taxi
             // mask directly, and a bot has no player to visit each master. Owned characters and alts keep
@@ -1352,6 +1358,7 @@ public:
             { "gear",   TortoiseBots::h3::HandleGear,   rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "gearup", TortoiseBots::h3::HandleGearup, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // a level-appropriate test set
             { "arena",  TortoiseBots::arena::HandleArena, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // the test arena: one bot against temporary creatures on GM Island
+            { "spellcheck", TortoiseBots::arena::HandleSpellCheck, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },   // #1277: a bot's damage spells against the server's spell data
             { "cmd",      TortoiseBots::cmd::HandleCmd,       rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "quest",     TortoiseBots::h3::HandleQuest,      rbac::RBAC_PERM_COMMAND_GM, Console::Yes },
             { "ignore", TortoiseBots::i13::HandleIgnore, rbac::RBAC_PERM_COMMAND_GM, Console::Yes },

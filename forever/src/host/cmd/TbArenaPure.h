@@ -33,6 +33,13 @@ constexpr std::uint32_t kTimeoutMs = 120000;
 constexpr std::uint32_t kBrokeMs = 10000;
 // The bot is given this long to reach its slot on GM Island before the fight is abandoned.
 constexpr std::uint32_t kTravelTimeoutMs = 30000;
+// A teleport to another map takes the bot off its map until the worldport is answered, so a world lookup misses it meanwhile. Such a
+// bot is on its way to the slot for at most this long, then gone.
+constexpr std::uint32_t kAwayTimeoutMs = 20000;
+inline bool StillOnTheWay(bool connected, bool beingTeleported, std::uint32_t travelMs)
+{
+    return connected && beingTeleported && travelMs < kAwayTimeoutMs;
+}
 // Between landing on the slot and the spawns: the client's own map load settles.
 constexpr std::uint32_t kReadyMs = 1000;
 constexpr int kMinCount = 1;
@@ -40,6 +47,21 @@ constexpr int kMaxCount = 5;
 // The fight slots: a square grid on GM Island, only the points inside the radius.
 constexpr float kSlotStepYd = 50.0f;
 constexpr float kSlotRadiusYd = 200.0f;
+// The training island (GM Island, map 1): the slot grid is centred here and reaches 200 yd; a spellcheck's leash is 60 yd.
+// A login is sent to its homebind when it stands within this reach of the centre; no stored record is needed.
+constexpr std::uint32_t kIslandMapId = 1;
+constexpr float kIslandX = 16226.0f;
+constexpr float kIslandY = 16257.0f;
+constexpr float kIslandLoginRadiusYd = 260.0f;
+
+inline bool OnTrainingIsland(std::uint32_t mapId, float x, float y)
+{
+    if (mapId != kIslandMapId)
+        return false;
+    float const dx = x - kIslandX;
+    float const dy = y - kIslandY;
+    return dx * dx + dy * dy <= kIslandLoginRadiusYd * kIslandLoginRadiusYd;
+}
 
 // One update of a running fight. mobsAlive counts the spawns still alive; noContactMs is how long no living spawn has had the bot
 // as its victim or been the bot's victim. A bot that left the world is handled by the caller (`Gone`).
@@ -320,6 +342,23 @@ inline std::vector<Spot> GridSpots(float centerX, float centerY, float stepYd = 
                 spots.push_back(Spot{ centerX + dx, centerY + dy });
         }
     return spots;
+}
+
+// The pure decision at a bot login: one of our own free pool bots (never a player's alt or owned character), standing on the
+// training island, no arena/spellcheck fight still recorded for it, and no master. A bot with a real player as master is never moved.
+struct LoginHomeFacts
+{
+    bool poolBot = false;
+    std::uint32_t mapId = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    bool fightRunning = false;
+    bool hasMaster = false;
+};
+
+inline bool SendHomeAtLogin(LoginHomeFacts const& facts)
+{
+    return facts.poolBot && OnTrainingIsland(facts.mapId, facts.x, facts.y) && !facts.fightRunning && !facts.hasMaster;
 }
 } // namespace arena
 } // namespace TortoiseBots

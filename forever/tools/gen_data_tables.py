@@ -52,6 +52,10 @@ RESIST_OUTPUT = ROOT / "forever/src/host/data/TbResistData.gen.h"
 DOUSE = ROOT / "forever/data/raid/douse.csv"
 DOUSE_OUTPUT = ROOT / "forever/src/host/data/TbDouseData.gen.h"
 
+# #1277: the rows `.tb spellcheck <bot> export` wrote, compiled in and read by TbSpellCheckPure.h (AddRow).
+REFERENCE = ROOT / "forever/data/spell-reference.tsv"
+REFERENCE_OUTPUT = ROOT / "forever/src/host/data/TbSpellReference.gen.h"
+
 # The core's class ids (SharedDefines.h: CLASS_*), the ones a class switch and the CSV's `class` column share.
 CLASSES = {
     "warrior": 1, "paladin": 2, "hunter": 3, "rogue": 4, "priest": 5,
@@ -729,6 +733,27 @@ def write_or_check(out, text, check):
     return 0
 
 
+def build_reference(path):
+    lines = pathlib.Path(path).read_text().splitlines()
+    seen = set()
+    for number, line in enumerate(lines, 1):
+        if line.startswith("#"):
+            continue
+        cells = line.split("\t")
+        if len(cells) != 11:
+            raise RowError(f"{path}:{number}: {len(cells)} columns, want 11")
+        if (cells[0], cells[1]) in seen:
+            raise RowError(f"{path}:{number}: spell {cells[0]} effect {cells[1]} twice")
+        seen.add((cells[0], cells[1]))
+    if any('"' in line or "\\" in line for line in lines):
+        raise RowError(f"{path}: a quote or backslash cannot go into the header")
+    rows_ = "".join('    "%s",\n' % line.replace("\t", "\\t") for line in lines)
+    return ("// GENERATED FILE: do not edit. Written by forever/tools/gen_data_tables.py from forever/data/spell-reference.tsv.\n"
+            "#pragma once\n\nnamespace TortoiseBots\n{\nnamespace spellcheck\n{\n"
+            "// One string a row: a single large literal is too long for MSVC.\n"
+            "inline constexpr char const* kReferenceRows[] = {\n" + rows_ + "};\n}\n}\n")
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail (exit 1) when a header differs instead of writing it")
@@ -742,6 +767,8 @@ def main(argv):
     parser.add_argument("--resist-out", default=str(RESIST_OUTPUT), help="the boss header to write (default %(default)s)")
     parser.add_argument("--douse", default=str(DOUSE), help="the douse table (default %(default)s)")
     parser.add_argument("--douse-out", default=str(DOUSE_OUTPUT), help="the douse header to write (default %(default)s)")
+    parser.add_argument("--reference", default=str(REFERENCE), help="the spell reference (default %(default)s)")
+    parser.add_argument("--reference-out", default=str(REFERENCE_OUTPUT), help="its header (default %(default)s)")
     args = parser.parse_args(argv)
 
     try:
@@ -749,6 +776,7 @@ def main(argv):
         consumables_text = build_consumables(args.consumables)
         resist_text = build_resist(args.resist)
         douse_text = build_douse(args.douse)
+        reference_text = build_reference(args.reference)
     except RowError as error:
         print(str(error), file=sys.stderr)
         return 2
@@ -760,6 +788,7 @@ def main(argv):
     stale += write_or_check(pathlib.Path(args.consumables_out), consumables_text, args.check)
     stale += write_or_check(pathlib.Path(args.resist_out), resist_text, args.check)
     stale += write_or_check(pathlib.Path(args.douse_out), douse_text, args.check)
+    stale += write_or_check(pathlib.Path(args.reference_out), reference_text, args.check)
     return 1 if stale else 0
 
 
