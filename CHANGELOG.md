@@ -7,6 +7,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 
 - A chat command that waits (a delayed one) is dropped when its sender has logged out in the meantime; the bot no longer keeps a pointer to him, which could crash the server.
+- Dungeon runs: a shut door beside the lead's way no longer holds a bot: he walks round it on the lead's own track, in a fight too, and is never let through it
 - Dungeon runs: the wait at a shut gate stays on when a player in the party of a bot-led run is its group leader
 - Dungeon runs: a bot walking to its formation station now waits at a shut gate like a follower, and is counted as waiting
 - Dungeon runs: a step refused at a shut door (`OwnStepsShutDoors`) is allowed after the wait's seconds, the lead bot too; a clock unasked for 6 s starts anew

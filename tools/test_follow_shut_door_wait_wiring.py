@@ -168,7 +168,7 @@ class Glue(unittest.TestCase):
         veto = reach[reach.index("bool ai::OwnStepShutDoorVetoed("):reach.index("bool ai::OwnStepShutDoorPathVetoed(")]
         self.assertLess(veto.index("FollowDoorWait::VetoHolds("), veto.index("NoteDoorVeto("))
         self.assertIn("run::NoteDoorWait(bot, e.door,", veto)
-        self.assertIn("hit.fromBot))", veto)  # a free member at the door stays free
+        self.assertIn("hit.fromBot, ai::FollowShutDoorRoundToLead(bot, hit.spot)))", veto)  # a free member at the door stays free; a way round never frees
         net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
         self.assertIn("if (sec <= 0 && !steps)", net)
         self.assertIn("FollowDoorWait::StandDown(", net)
@@ -188,6 +188,23 @@ class Glue(unittest.TestCase):
         body = function_body(read("forever/src/host/run/TbRun.cpp"), r"ObjectGuid BotLedRunLeadOfParty\(Player\* bot\)\s*\{")
         self.assertIn("RunOfGroupLeader(group->GetLeaderGUID())", body)
         self.assertIn("!Ended(*rec) && !IsPlayerLed(*rec)", body)
+
+    def test_the_walk_round_on_the_leads_track(self):
+        """The track is the run's own gate trail; the walk on it asks no path, and the lead bot has none for himself."""
+        reach = read(REACH)
+        world = reach[reach.index("struct FollowDoorWorld"):reach.index("void FollowDoorStop(")]
+        track = world[world.index("LeadTrack() const"):world.index("bool Walkable(")]
+        self.assertIn("BotCommands::RunLeadTrail(bot)", track)
+        self.assertIn("lead == bot ||", track)
+        walk = function_body(reach, r"void FollowDoorWalkRound\(PlayerbotAI\* ai, Player\* bot, FollowDoorWait::Memory& door\)\s*\{")
+        self.assertIn("init.MovebyPath(points);", walk)
+        for body in (track, walk, world[world.index("bool Walkable("):world.index("bool WalkingBack() const")]):
+            self.assertNotIn("GetPathTo", body)
+            self.assertNotIn("MOVE_PATHFINDING", body)
+        run = read(RUN)
+        self.assertIn("NoteLeadTrail(*rec);", run)
+        self.assertIn("DungeonRun::GateTrailNote(rec.run,", run)
+        self.assertIn("m.doorWaitRound = ai::FollowShutDoorTrackRound(bot, spot);", read(FACTS))
 
     def test_run_facts_and_event(self):
         facts = read(FACTS)

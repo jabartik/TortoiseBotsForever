@@ -314,6 +314,11 @@ std::vector<DoorWatch::NearDoor> const* RunNearGates(Player* bot)
     return run::BotRunNearGates(bot);
 }
 
+std::vector<ai::ApproachPoint> const* RunLeadTrail(Player* bot)
+{
+    return run::BotRunLeadTrail(bot);
+}
+
 void NoteDoorVeto(Player* member, std::uint32_t door, std::string const& action)
 {
     run::BotRunNoteDoorVeto(member, door, action);

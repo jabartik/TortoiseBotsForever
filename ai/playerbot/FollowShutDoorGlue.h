@@ -35,7 +35,8 @@ struct FollowShutDoorWalkScope
 
     // TortoiseBots.Run.OwnStepsShutDoors, the run's own walk back (the fight tether, the stand-pull leash): true when the
     // way to this point crosses a shut door the member still waits for; the caller sends nothing. Never with the key off or
-    // with FollowShutDoorWaitSec 0. False notes the walk, so the periodic check knows it.
+    // with FollowShutDoorWaitSec 0. False notes the walk, so the periodic check knows it. Where the lead's own track goes
+    // round the door it returns true too and sends the member along that track instead (in a fight as well).
     bool FollowShutDoorHoldsWalkBack(PlayerbotAI* ai, Player* bot, float x, float y, float z);
 
     // The fight tether's walk was not made or was stopped at a shut door: it is asked again soon.
@@ -43,6 +44,13 @@ struct FollowShutDoorWalkScope
 
     // True while this member waits at a shut door now (the door's cached spot in `spot` when given): the host facts glue.
     bool FollowShutDoorWaitOf(Player* bot, TortoiseBots::DoorWatch::NearDoor* spot = nullptr);
+
+    // This door stands between this member and the lead bot, and the lead's recorded way goes round it
+    // (FollowDoorWait::RoundToLead): the own step's veto then never frees it for him.
+    bool FollowShutDoorRoundToLead(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot);
+
+    // The lead bot's recorded way gets to this member's side of that door without crossing it (MemberFact::doorWaitRound).
+    bool FollowShutDoorTrackRound(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot);
 
     // The run ended: every active wait of this member ends (`run ended`) and its state is cleared; one item per wait.
     struct FollowShutDoorEndedWait
