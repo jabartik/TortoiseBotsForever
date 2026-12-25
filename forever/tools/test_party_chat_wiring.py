@@ -1095,8 +1095,9 @@ int main()
         self.assertIn("GetModule(", h)
         self.assertIn("GetModule(", cpp)
         self.assertIn('GetBoolDefault("TortoiseBots.PartyChat.Enable", false)', cpp)
-        self.assertIn('s_leaveQuestItems = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.LeaveQuestItems", false);', cpp)
-        self.assertIn("std::atomic<bool> s_leaveQuestItems{false};", cpp)
+        host = read(ROOT / "forever/src/host/TbHostPartyChat.cpp")
+        self.assertIn('s_leaveQuestItems = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.LeaveQuestItems", false);', host)
+        self.assertIn("std::atomic<bool> s_leaveQuestItems{false};", host)
 
     def test_docs_manifest_and_changelog(self):
         self.assertTrue(DOC_PARTY_CHAT.is_file(), "docs/play/party-chat.md is missing")

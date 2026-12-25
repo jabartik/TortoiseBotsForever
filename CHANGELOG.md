@@ -47,7 +47,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - The tank stays on a boss the party kills first and taunts other enemies only off the healer or a cloth wearer
 - A bot no longer walks back to a place left over from an earlier fight (#1265)
 - A player's own skull mark stays the player's
-- New, off by default, all under `TortoiseBots.Run.`: `RestWalksToPoint`, `IdlePackFloor`, `SideRoomGates`, `StandPullLeaveLaterRow`, `NoPathStepBack`, `TargetEvents`; for hunters `TortoiseBots.Run.HunterStepOutRealRange` and `TortoiseBots.Run.HunterStuckMelee`
+- New, off by default, all under `TortoiseBots.Run.`: `RestWalksToPoint`, `IdlePackFloor`, `SideRoomGates`, `StandPullLeaveLaterRow`, `NoPathStepBack`, `TargetEvents`
+- Two hunter switches, off by default: `TortoiseBots.Run.HunterStepOutRealRange` and `TortoiseBots.Run.HunterStuckMelee`
 - `TortoiseBots.Run.HoldClearOfIdle` (off by default) now also keeps side steps and pets away from sleeping groups
 - `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit` (off by default): the run's skull stays while another living tank holds that enemy
 
