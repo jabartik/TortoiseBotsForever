@@ -55,8 +55,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit` (off by default): the run's skull stays while another living tank holds that enemy
 - With `TortoiseBots.Run.SideRoomGates = 1` a healer no longer targets a member behind a shut side-room gate that it would have to walk to (unseen or out of heal range) while another hurt member can be healed
 - A pet's idle-pack hold keeps its passive stance when a charm hold ends; the old stance returns when the idle hold ends
-
-- Dungeon runs: a bot-led run reports each shut door a bot walks through (named in the plan or not) as a `door-walked-through` event, `door <entry> <member> step <n>: seen (shut, <distance> yd)`, once per member and door, counted once
 - `TortoiseBots.Run.RestChaseClear` (off by default): no bot runs from a rest into a sleeping group; a ranged bot is judged by where it will stand
 - `TortoiseBots.Run.HoldClearOfIdle`: flee, `blink back`, climbs to another floor and formation places also keep clear of sleeping groups
 - `TortoiseBots.Run.OwnStepsShutDoors` (off by default): a bot's own steps cross no shut door; the run's orders and returns stay free
