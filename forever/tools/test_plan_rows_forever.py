@@ -2653,54 +2653,60 @@ ZF_FIX_LEGS = (9, 11)          # the only legs the fix migration may write
 ZF_RETURN = [(1706.0, 1206.0, 9.15), (1690.667, 1199.733, 9.433)]
 
 
-def _split_sql_statements(text):
-    """Split SQL text into statements on ';' outside single quotes, backticks and comments."""
+def _split_sql_statements(text, with_lines=False):
+    """Split SQL outside quotes and comments, optionally returning (line, statement) pairs."""
     out, buf = [], []
     i, n = 0, len(text)
-    in_sq = in_bt = False
+    quote = None
+    start = None
+    line, previous = 1, 0
+
+    def finish():
+        nonlocal line, previous
+        if start is not None:
+            stmt = ''.join(buf).strip()
+            if with_lines:
+                line += text.count('\n', previous, start)
+                previous = start
+                out.append((line, stmt))
+            else:
+                out.append(stmt)
+
     while i < n:
         ch = text[i]
-        if in_sq:
+        if quote:
             buf.append(ch)
-            if ch == "'" and i + 1 < n and text[i + 1] == "'":
+            if ch == quote and i + 1 < n and text[i + 1] == quote:
                 buf.append(text[i + 1])
                 i += 2
                 continue
-            if ch == '\\' and i + 1 < n:
+            if ch == '\\' and quote != '`' and i + 1 < n:
                 buf.append(text[i + 1])
                 i += 2
                 continue
-            if ch == "'":
-                in_sq = False
-        elif in_bt:
-            buf.append(ch)
-            if ch == '`':
-                in_bt = False
-        elif ch == '-' and i + 1 < n and text[i + 1] == '-':
-            while i < n and text[i] != '\n':
-                i += 1
+            if ch == quote:
+                quote = None
+        elif ch == '#' or (text.startswith('--', i) and (i + 2 == n or text[i + 2].isspace())):
+            end = text.find('\n', i)
+            i = n if end == -1 else end
             continue
-        elif ch == '/' and i + 1 < n and text[i + 1] == '*':
+        elif ch == '/' and text.startswith('/*', i) and not text.startswith(('/*!', '/*M!'), i):
             end = text.find('*/', i + 2)
+            buf.append(' ')
             i = n if end == -1 else end + 2
             continue
-        elif ch == "'":
-            in_sq = True
-            buf.append(ch)
-        elif ch == '`':
-            in_bt = True
-            buf.append(ch)
         elif ch == ';':
-            stmt = ''.join(buf).strip()
-            if stmt:
-                out.append(stmt)
+            finish()
             buf = []
+            start = None
         else:
+            if start is None and not ch.isspace():
+                start = i
+            if ch in "'\"`":
+                quote = ch
             buf.append(ch)
         i += 1
-    stmt = ''.join(buf).strip()
-    if stmt:
-        out.append(stmt)
+    finish()
     return out
 
 
@@ -3685,13 +3691,14 @@ def _creature_state_for(map_id):
         return _CREATURE_STATE_CACHE[key]
     state = {}
     if sig is not None:
-        for line in open(path, encoding='utf-8'):
-            if line.startswith('#') or not line.strip():
-                continue
-            cols = line.rstrip('\n').split('\t')
-            if len(cols) >= 8 and cols[6] == 'creature':
-                state[int(cols[0])] = {'id': int(cols[1]), 'x': float(cols[2]), 'y': float(cols[3]),
-                                       'z': float(cols[4])}
+        with open(path, encoding='utf-8') as handle:
+            for line in handle:
+                if line.startswith('#') or not line.strip():
+                    continue
+                cols = line.rstrip('\n').split('\t')
+                if len(cols) >= 8 and cols[6] == 'creature':
+                    state[int(cols[0])] = {'id': int(cols[1]), 'x': float(cols[2]), 'y': float(cols[3]),
+                                           'z': float(cols[4])}
     _CREATURE_STATE_CACHE[key] = state
     return state
 
