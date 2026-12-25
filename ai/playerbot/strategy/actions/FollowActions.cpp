@@ -492,6 +492,9 @@ bool FollowAction::isUseful()
         // Not beside an instance exit: Follow() replaces it there (the radius covers the widest formation spot).
         if (ai::FollowNearExit(bot, followTarget, ai->GetRange("follow") + kExitFollowSlackYd))
             return true;
+        // #1319: nor on another floor than the player: Follow() judges its spot again.
+        if (ai::LeaderFloorApartYd(ai, bot, followTarget) > 0.0f)
+            return true;
         // A running core follow is trusted, except where it can stand still
         // for good: inside a dungeon (partial path, DungeonFollowStallPolicy.h)
         // or in the open world on a navmesh gap (OpenFollowStepPolicy.h).
@@ -565,7 +568,8 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         WorldPosition loc = formation->GetLocation();
         FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
         bool const refused = station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial();
-        if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
+        if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1 &&
+            !ai::LeaderFloorPlaceRefused(ai, bot, followTarget, loc.x, loc.y, loc.z))
             destination = WorldPosition(loc);
     }
     if (ai::FormationWalkRefused(ai, bot, destination.getX(), destination.getY(), destination.getZ()))
@@ -832,7 +836,8 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
         WorldPosition loc = formation->GetLocation();
         FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
         bool const refused = station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial();
-        if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
+        if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1 &&
+            !ai::LeaderFloorPlaceRefused(ai, bot, followTarget, loc.x, loc.y, loc.z))
             destination = WorldPosition(loc);
     }
     moved = MoveTo2(destination, false, false, false, false, &packHold, "move_follow");

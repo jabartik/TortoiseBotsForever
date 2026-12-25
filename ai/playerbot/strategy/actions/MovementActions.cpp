@@ -4653,6 +4653,20 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
     if (HoldFollowOutOfExit(target, distance, angle))
         return true;
 
+    // #1319: a follow spot off the player's floor, or one whose walk goes round, gives way to the walk to him. A running
+    // core follow keeps the spot it was started with, so it is ended first.
+    if (distance > 0.0f && target->IsInWorld() && target->GetMapId() == bot->GetMapId())
+    {
+        float spotX = 0.0f, spotY = 0.0f, spotZ = 0.0f;
+        StandLeashFollowDestination(target, bot, distance, angle, spotX, spotY, spotZ);
+        if (ai::LeaderFloorPlaceRefused(ai, bot, target, spotX, spotY, spotZ))
+        {
+            if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                ai->StopMoving();
+            return MoveTo2(WorldPosition(target), false, false, false, false, nullptr, "move_follow");
+        }
+    }
+
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
     {
         Unit* currentTarget = sServerFacade.GetChaseTarget(bot);

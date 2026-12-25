@@ -575,7 +575,7 @@ namespace ai
     inline void FormationStationTick(FormationStationMemory& memory, unsigned int formation,
         float botX, float botY, float leaderX, float leaderY, float leaderFacing,
         float slotX, float slotY, float slotZ, unsigned int slotMap,
-        bool botMoving, std::uint32_t nowMs, bool leaderMoving, Refuse&& refuse)
+        bool botMoving, std::uint32_t nowMs, bool leaderMoving, Refuse&& refuse, float apartYd = 0.0f)
     {
         if (memory.formation != formation)
         {
@@ -644,7 +644,10 @@ namespace ai
             return;
         }
 
-        float const distance = FormationStationDistance(botX, botY, slotX, slotY);
+        // #1319: `apartYd` is the walk to the leader when the bot is on another floor: it is that far off its slot,
+        // however close the two look from above.
+        float const flatYd = FormationStationDistance(botX, botY, slotX, slotY);
+        float const distance = apartYd > flatYd ? apartYd : flatYd;
         if (distance != distance) // NaN: no slot this tick
         {
             memory.walking = false;
@@ -687,7 +690,7 @@ namespace ai
         if (memory.gaveUp && leaderReArmed)
             memory.gaveUp = false;
         bool const armed = !memory.settled || leaderReArmed ||
-            (!memory.gaveUp && botMovedSinceSettle);
+            (!memory.gaveUp && (botMovedSinceSettle || apartYd > 0.0f));
 
         if (!memory.walking)
         {

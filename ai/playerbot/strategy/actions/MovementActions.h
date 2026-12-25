@@ -105,6 +105,10 @@ namespace ai
     // or way leaves the bot where it stands and asks again after 2 s.
     bool FormationWalkGuardOn(PlayerbotAI* ai, Player* bot);
     bool FormationWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z);
+    // #1319 (LeaderFloorPolicy.h), for a real player's party: the walk to `leader` when the bot is on another floor
+    // than he is (else 0), and whether a formation or follow place does not count (the bot then goes beside him).
+    float LeaderFloorApartYd(PlayerbotAI* ai, Player* bot, Unit* leader);
+    bool LeaderFloorPlaceRefused(PlayerbotAI* ai, Player* bot, Unit* leader, float x, float y, float z);
     // TortoiseBots.Run.HoldClearOfIdle pet hold (PetIdleHoldPolicy.h): park passive and follow while the walk is refused,
     // cover the core's own harmful-cast send before the shot, and supervise the release paths (AttackAction.cpp).
     bool PetIdleHoldApply(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target, PetIdleHoldEvent event,

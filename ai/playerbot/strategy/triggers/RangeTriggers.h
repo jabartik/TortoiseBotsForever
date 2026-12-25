@@ -29,6 +29,8 @@ namespace ai
     void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
     void FormationEndSlotMove(Player* bot, Unit* leader, FormationStationMemory const& station);
     bool FormationWalkGuardOn(PlayerbotAI* ai, Player* bot);
+    float LeaderFloorApartYd(PlayerbotAI* ai, Player* bot, Unit* leader);
+    bool LeaderFloorPlaceRefused(PlayerbotAI* ai, Player* bot, Unit* leader, float x, float y, float z);
     // Defined in ReachTargetActions.cpp: whether a walk to `spot` wakes an idle pack (the leash's own route scan).
     bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot,
         std::vector<G3D::Vector3> const* launched);
@@ -603,10 +605,12 @@ namespace ai
             bool const botStillSinceSettle =
                 FormationStationDistance(botX, botY, memory.settleBotX, memory.settleBotY) <=
                     kFormationStationExitYd;
+            // #1319: straight above or below the player is not his place.
+            float const apartYd = ai::LeaderFloorApartYd(ai, bot, followTarget);
             if (memory.formation == formation->GetSerial() && memory.settled && !memory.walking &&
                 memory.slotRead != FormationSlotRead::Waiting && // a read still out goes on
                 memory.slotRead != FormationSlotRead::NoSpot && // a slot passed over while he walked is looked at again
-                leaderStillSinceSettle && (memory.gaveUp || botStillSinceSettle))
+                leaderStillSinceSettle && (memory.gaveUp || (botStillSinceSettle && !(apartYd > 0.0f))))
                 return false;
 
             WorldPosition loc = formation->GetLocation();
@@ -641,6 +645,13 @@ namespace ai
                 if (FormationStationDropsSlot(before, memory.slotRead))
                     FormationEndSlotMove(bot, followTarget, memory);
                 return false;
+            }
+            // #1319: a place off the player's floor, or one whose walk goes round, gives way to the point beside him.
+            if (ai::LeaderFloorPlaceRefused(ai, bot, followTarget, loc.x, loc.y, loc.z))
+            {
+                loc.x = leaderX;
+                loc.y = leaderY;
+                loc.z = followTarget->GetPositionZ();
             }
             // #1265: a slot an idle enemy would wake at is refused (a server-led dungeon run and a real player's party:
             // nothing is read elsewhere).
@@ -683,7 +694,7 @@ namespace ai
                             idle.size(), taken.data(), taken.size(), sees, pathClear, x, y, z))
                         return FormationSlotRead::Replaced;
                     return read;
-                });
+                }, apartYd);
             bool const exitSlot = FormationStationDropExitSlot(memory, [&](float x, float y, float z) {
                 return ExitRefusesSpot(bot, bot->GetMap(), x, y, z); // the slot, and the walk to it
             });
