@@ -3164,6 +3164,7 @@ struct BagObs
 {
     DungeonRun::BagFact fact;
     bool hasStepItem = false;
+    std::uint32_t lockpicking = 0;       // open: its own Lockpicking skill (0 none)
     bool hasEntryItem = false;
     std::uint64_t stepItemGuid = 0;      // the step.item instance carried (0: none/unread)
     std::int32_t stepItemRemainSec = -1; // its remaining lifetime in seconds (-1: unread or no duration)
@@ -3187,6 +3188,7 @@ struct TaskView
 {
     std::vector<BagObs> bags;                       // every party bot, dead ones too (an unavailable one carries `fact.away`)
     std::vector<std::uint32_t> inputs;              // the step's input items
+    std::uint32_t lockpickNeeded = 0;               // open: the Lockpicking the object's lock row asks (0: none, or not found)
     std::uint64_t taskCarrierKey = 0;               // the task module's newest carrier (0 none)
     std::vector<std::uint64_t> busyKeys;            // bots a task runs for
     int reply = 0;                                  // the task module's answer since the order: 0 none, 1 ACK, 2 ERR
@@ -3271,12 +3273,39 @@ inline bool ReadTaskFacts(Facts& f, DungeonRun::Run const& run, ai::PlanStep con
         if (best && !best->fact.name.empty())
             name = best->fact.name;
     }
+    // No living bot carries the key (a key holder goes first): with bots alone or DungeonRunBotKeysForPlayers = 1 a
+    // living rogue bot whose own Lockpicking reaches the lock opens it; a real player's party with the switch off waits
+    // for the player's own key or Lockpicking, as before.
+    bool const botsOpen = f.players.empty() || f.botKeysForPlayers;
+    bool const picking = botsOpen && step.kind == ai::PlanStepKind::Open && step.item;
+    if (picking && !f.taskCarrierPinned)
+    {
+        std::vector<LockBot> rogues;
+        bool keyHeld = false;
+        for (BagObs const& b : v.bags)
+        {
+            bool const here = b.fact.away.empty();
+            keyHeld = keyHeld || (here && b.hasStepItem);
+            bool rest = true; // the step's other inputs
+            for (std::uint32_t item : v.inputs)
+                rest = rest && (!item || item == step.item || std::find(b.fact.held.begin(), b.fact.held.end(), item) != b.fact.held.end());
+            rogues.push_back({b.fact.name, here && b.hostBot && rest, b.lockpicking});
+        }
+        std::string const rogue = keyHeld ? std::string() : LockPicker(rogues, v.lockpickNeeded);
+        if (!rogue.empty())
+        {
+            name = rogue;
+            f.itemsSplit.clear(); // the key is not needed, wherever it is
+        }
+    }
     f.carrier = name;
     BagObs const* carrier = nullptr;
     for (BagObs const& b : v.bags)
         if (b.fact.name == name)
             carrier = &b;
     f.carrierHasItem = step.item && carrier && carrier->hasStepItem;
+    f.carrierPicks = picking && carrier && !carrier->hasStepItem &&
+        !LockPicker({{name, carrier->hostBot && carrier->fact.away.empty(), carrier->lockpicking}}, v.lockpickNeeded).empty();
     f.carrierHasEntryItem = step.kind == ai::PlanStepKind::UseItem && carrier && carrier->hasEntryItem;
     if (carrier)
     {

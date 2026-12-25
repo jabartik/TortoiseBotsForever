@@ -2788,6 +2788,11 @@ struct Facts
     // ... the first bot (the lead bot first) carrying that door's item: with
     // DungeonRunBotKeysForPlayers = 1 it opens the door for the party (DoorKeyOpen).
     std::string doorNeedCarrier;
+    std::string doorNeedPicker;       // a rogue bot whose own Lockpicking reaches the door's lock (LockPicker)
+    // The live, not evading enemies around the leg's door read this tick (ReadDoorPackFacts): a door order or hold needs
+    // a read proving no unpulled pack stands by the opener's way to the door or by the door itself.
+    std::vector<StandPackReach> doorReach;
+    bool doorReachRead = false;
     // ... the best real-player SKILL_LOCKPICKING of the party (0 none): a
     // rogue's Lockpicking that opens the door instead of the key.
     std::uint32_t doorNeedLockpick = 0;
@@ -3384,6 +3389,7 @@ struct Facts
     bool proofRead = false;
     bool proofUp = false;
     bool carrierHasItem = false;        // the step's `item` is in the carrier's bags
+    bool carrierPicks = false;          // open: the carrier has no key and picks the lock itself (LockPicker)
     bool carrierHasEntryItem = false;   // use_item: the item to use is in the bags
     bool carrierBusy = false;           // a commander task (loot/open/use) runs for the carrier
     // loot: read for the step's item, on the tick of an order and after a refusal.
@@ -4213,6 +4219,10 @@ struct Run
     // Legs whose item need was decided once this run (an optional leg's skip,
     // a key door opened, carried or held): ResetStep keeps them.
     std::set<std::uint8_t> legNeedDecided;
+    // Door objects of the run that are already handled (read open, or given up on by a bots-only party): a leg's
+    // Door rows are handled one at a time, in plan order (ResetStep keeps them).
+    std::unordered_set<std::uint32_t> doorsPassed;
+    std::uint8_t doorMarksLeg = 0xFF; // the leg those marks belong to (a leg change clears them)
     // Optional legs skipped this run, in skip order (ResetStep keeps them).
     std::vector<std::uint8_t> skippedLegs;
     // The door hold's pause (DoorNeedHold, DoorKeyOpen's last try): only the
@@ -4227,11 +4237,47 @@ struct Run
     std::string doorPausedAsk; // the hold's ask (what opens the door), for the resume's refusal
     std::string doorPausedNote; // the hold's own pause note, restored when the lead returns to a still-closed door
     std::string say;           // what the bots say on /s this tick (TakeSay); "" none
-    // DoorKeyOpen: the leg whose door a carrier bot is opening (-1 none), the
+    // DoorKeyOpen: the leg's door (and bot) being opened (-1 / 0 / "" none), the
     // open orders sent for it and the time since the last one.
     int doorOpenLeg = -1;
+    std::uint32_t doorOpenObject = 0;
+    std::string doorOpenBot;
     std::uint32_t doorOpenTries = 0;
     std::uint32_t doorOpenMs = 0;
+    bool doorOpenBotsOnly = false; // the open order went out to a bots-only party (refusals retry, never pause)
+    // The tick whose facts belong to a door just passed (the host read them for the old door): the door rules skip
+    // that read, so a second door of the leg waits for the next tick's read of its own object.
+    std::uint64_t doorReadSpentTick = 0;
+    // Shut doors a bots-only run walked through (no opener, three failed orders, a pack read that could not be had):
+    // one door-walked-through event each (a HELP in a proof run), shown in the status and the done note.
+    std::uint32_t doorWalkedThrough = 0;
+    // Where each door object was last read, so the same leg's later crossing of it reads its state again even after
+    // the door was passed (a shut door is opened again by the same rule).
+    struct DoorSpot
+    {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+    };
+    std::map<std::uint32_t, DoorSpot> doorSpots;
+    std::map<std::uint32_t, std::size_t> doorPassedStep;
+    // A shut door a bots-only party goes on without having opened (no opener, three failed orders): it counts as walked
+    // through only once the lead stands behind it while it still reads shut (DoorLetGoTick). object 0: none pending.
+    struct DoorLetGo
+    {
+        std::uint32_t object = 0;
+        std::uint8_t leg = 0;
+        std::size_t step = 0;
+        float x = 0.0f, y = 0.0f, z = 0.0f; // the door
+        float fromX = 0.0f, fromY = 0.0f;   // where the party came from
+        std::string why;
+    };
+    DoorLetGo doorLetGo;
+    std::set<std::uint32_t> doorsWalkedThrough; // each door counts once a run
+    // The wait for enemies near a shut door (kDoorPackHoldMs in all for one door), then it is opened anyway.
+    std::uint32_t doorPackHoldObject = 0;
+    std::uint32_t doorPackHoldMs = 0;
+    // Legs whose legNeedDecided was set by the bot-opens code (a door opened or given up by bots): ResetDoorMarks
+    // clears only these, so a real player's own hold/skip decision survives a regroup exactly as in dev.
+    std::set<std::uint8_t> doorBotOpenDecided;
     // Windhorn Canyon r26 slot 5b step 68: pull steps whose pack was judged not reachable
     // from the floor the party stood on (DeferUnreachablePack) were deferred, not paused:
     // each is tried once more at the end of its leg (StepAfter), from where the party is then.
@@ -8427,6 +8473,20 @@ TB_RUN_FN void ResetStep(Run& r)
     r.baitBankedMs = 0;
     r.baitNamed.clear();
     ++r.stepPass;
+    // A fresh step, a resume or a wipe starts the door's open attempts over; a door already handled stays handled.
+    if (const PlanStep* cur = Current(r))
+    {
+        if (r.doorMarksLeg != cur->leg)
+        {
+            r.doorsPassed.clear(); // a leg's door is looked at again in another leg (even the same object)
+            r.doorMarksLeg = cur->leg;
+        }
+    }
+    r.doorOpenLeg = -1;
+    r.doorOpenObject = 0;
+    r.doorOpenBot.clear();
+    r.doorOpenTries = 0;
+    r.doorOpenMs = 0;
     if (r.lootAhead.pending || r.lootAhead.active)
     {
         const PlanStep* cur = Current(r);
@@ -9255,6 +9315,9 @@ inline std::string WaivedBossList(const Run& r)
 inline std::string DoneNote(const Run& r)
 {
     std::string counts = WipeCounts(r);
+    if (r.doorWalkedThrough)
+        counts += (counts.empty() ? "" : ", ") + std::to_string(r.doorWalkedThrough) +
+            (r.doorWalkedThrough == 1 ? " door walked through" : " doors walked through");
     std::string const lead = LeadDeathCount(r);
     if (!lead.empty())
         counts += (counts.empty() ? "" : ", ") + lead;
@@ -12050,6 +12113,26 @@ inline void DropHopWaiver(Run& r)
     r.gatherWaived = false;
 }
 
+inline bool DoorNeedOwnRowHandles(const ai::DungeonPlan& plan, const ai::PlanLegNeed& need);
+
+// A wipe, a revive or a resume starts a door the party stands at over: its mark as given up is not kept. Only the
+// decisions the bot-opens code made are cleared; a real player's own hold/skip decision survives a regroup as in dev.
+inline void ResetDoorMarks(Run& r)
+{
+    r.doorOpenLeg = -1;
+    r.doorOpenObject = 0;
+    r.doorOpenBot.clear();
+    r.doorOpenTries = 0;
+    r.doorOpenMs = 0;
+    r.doorPackHoldObject = 0;
+    r.doorPackHoldMs = 0;
+    r.doorLetGo = Run::DoorLetGo{};
+    r.doorsPassed.clear();
+    for (std::uint8_t const leg : r.doorBotOpenDecided)
+        r.legNeedDecided.erase(leg);
+    r.doorBotOpenDecided.clear();
+}
+
 inline void BeginRegroup(Run& r)
 {
     // A death regroup starts before the pull gate runs (the death check returns first): the walk back to the firing
@@ -12058,6 +12141,7 @@ inline void BeginRegroup(Run& r)
     r.standReturnActive = false;
     r.standReturnOrder.clear();
     DropHopWaiver(r);
+    ResetDoorMarks(r);
     StealthBaitClear(r); // a wipe or a death regroup re-enters the bait from the stand with a fresh clock
     r.neverCame.clear(); // a resume or a wipe recovery judges the hop units afresh
     r.patrolGaveUp.clear(); // ... and the patrollers
@@ -12360,6 +12444,16 @@ TB_RUN_FN void EndRunEarly(Run& r, const std::string& note)
     r.heldPauseStep = static_cast<std::size_t>(-1);
     r.pullLosFailedGuid = 0;
     r.hpWatchLeg = 0xFF;
+    r.doorOpenLeg = -1;
+    r.doorOpenObject = 0;
+    r.doorOpenBot.clear();
+    r.doorOpenTries = 0;
+    r.doorOpenMs = 0;
+    r.doorsPassed.clear();
+    r.doorMarksLeg = 0xFF;
+    r.doorSpots.clear();
+    r.doorPassedStep.clear();
+    r.doorBotOpenDecided.clear();
     r.state = State::Done;
     r.corpseScanWanted = false; // the run is over: no read is asked for
     r.rezBodyHeld.clear(); // ... and no body is held by a run that is not active
@@ -13748,8 +13842,9 @@ TB_RUN_FN bool Skip(Run& r)
     r.heldPauseStep = static_cast<std::size_t>(-1);
     // A skip from the door hold walks the party past the still-closed door by
     // hand: the leg's door is decided (no hold on it again this run).
-    if (wasPaused && r.doorPaused)
-        r.legNeedDecided.insert(r.doorPausedLeg);
+    std::uint8_t const doorSkipLeg = wasPaused && r.doorPaused ? r.doorPausedLeg : static_cast<std::uint8_t>(0xFF);
+    if (doorSkipLeg != 0xFF)
+        r.legNeedDecided.insert(doorSkipLeg);
     r.doorPaused = false;
     if (r.pendingMissing)
         r.missing.insert(r.pendingMissing);
@@ -13792,6 +13887,8 @@ TB_RUN_FN bool Skip(Run& r)
     if ((wasPaused || fromBack) && r.state == State::Running)
     {
         BeginRegroup(r);
+        if (doorSkipLeg != 0xFF)
+            r.legNeedDecided.insert(doorSkipLeg); // a skip past the closed door stays decided
         if (fromBack)
             r.walkBackDue = true;
     }
@@ -14150,17 +14247,61 @@ inline std::string SkippedLegsReport(const Run& r)
 // DoorKeyOpen: the wait for the door to read open after an open order, and the orders before the hold takes over.
 constexpr std::uint32_t kDoorOpenWaitMs = 20000;
 constexpr std::uint32_t kDoorOpenTries = 3;
+constexpr std::uint32_t kDoorPackHoldMs = 60000; // enemies near a shut door: the party waits this long in all, then opens it
+constexpr float kDoorCrossedYd = 0.5f;           // the lead this far behind a shut door has walked through it
+constexpr std::uint32_t kDoorOpenRefusalRetryMs = 5000; // a refused open order is tried again after a few seconds
 
-// The current leg's first Door need row (nullptr none).
+inline bool FightPackPulled(const Run& r, const Facts& f, std::uint64_t guid);
+inline bool LiveHostileHoldsPoint(const StandPackReach& u, float x, float y, float z);
+inline bool PackOnTheWay(const Run& r, const Facts& f, const std::vector<StandPackReach>& reach, float fromX,
+    float fromY, float fromZ, float toX, float toY, float toZ);
+inline bool IsStepTarget(const PlanStep& s, std::uint32_t entry);
+inline bool WipeReturnInFlight(const Run& r);
+inline std::string DoorBot(const Facts& f, const ai::PlanLegNeed& door);
+
+// A Door leg-need row is skipped when an Open or UseOn row of the SAME leg already handles the same object (the
+// plan's own row is the only use, e.g. Blackrock Depths leg 5 Shadowforge Lock 161460 and its open row seq 18).
+inline bool DoorNeedOwnRowHandles(const ai::DungeonPlan& plan, const ai::PlanLegNeed& need)
+{
+    if (need.mode != ai::LegNeedMode::Door || !need.object)
+        return false;
+    for (const PlanStep& p : plan.steps)
+        if (p.leg == need.leg && p.entry == need.object &&
+            (p.kind == PlanStepKind::Open || p.kind == PlanStepKind::UseOn))
+            return true;
+    return false;
+}
+
+// The current leg's first Door need row not handled yet (nullptr none).
 TB_RUN_FN const ai::PlanLegNeed* LegDoorNeed(const Run& r)
 {
     const PlanStep* s = Current(r);
     if (!s || !r.plan)
         return nullptr;
     for (const ai::PlanLegNeed& need : r.plan->needs)
-        if (need.leg == s->leg && need.mode == ai::LegNeedMode::Door)
+        if (need.leg == s->leg && need.mode == ai::LegNeedMode::Door && !r.doorsPassed.count(need.object) &&
+            !DoorNeedOwnRowHandles(*r.plan, need))
             return &need;
     return nullptr;
+}
+
+// A leg's door is handled (read open, or given up on by bots alone): later ticks skip it; the leg is decided once
+// every Door row of the leg is handled.
+inline void MarkDoorPassed(Run& r, std::uint8_t leg, std::uint32_t object)
+{
+    if (object)
+    {
+        r.doorsPassed.insert(object);
+        r.doorPassedStep[object] = r.step;
+    }
+    r.doorReadSpentTick = r.tickNo;
+    if (!r.plan)
+        return;
+    for (const ai::PlanLegNeed& need : r.plan->needs)
+        if (need.leg == leg && need.mode == ai::LegNeedMode::Door && !r.doorsPassed.count(need.object) &&
+            !DoorNeedOwnRowHandles(*r.plan, need))
+            return;
+    r.legNeedDecided.insert(leg);
 }
 
 inline bool DoorNear(const Run& r, const Facts& f)
@@ -14168,13 +14309,264 @@ inline bool DoorNear(const Run& r, const Facts& f)
     const PlanStep* s = Current(r);
     if (!s || !f.doorNeedRead)
         return false;
-    return ai::PlanDistance(s->x, s->y, s->z, f.doorNeedX, f.doorNeedY, f.doorNeedZ) <= kDoorNearYd ||
-        ai::PlanDistance(f.leadX, f.leadY, f.leadZ, f.doorNeedX, f.doorNeedY, f.doorNeedZ) <= kDoorNearYd;
+    return ai::PlanDistance(f.leadX, f.leadY, f.leadZ, f.doorNeedX, f.doorNeedY, f.doorNeedZ) <= kDoorNearYd;
 }
 
-// A qualified opener in the party: a real player carries the key (FillLegNeedFacts names a player holder first), a
-// real player's Lockpicking reaches the lock's pick, or the run makes the key itself before the leg.
-inline bool DoorQualified(const Run& r, const Facts& f, const ai::PlanLegNeed& door)
+// The row due now is a walk (or a plain pull/boss approach walk to its point) whose line passes the point.
+inline bool DoorWalkCrosses(const Run& r, const Facts& f, const PlanStep& s, float dx, float dy, float dz)
+{
+    if (!r.plan)
+        return false;
+    bool const walk = s.kind == PlanStepKind::Move || s.kind == PlanStepKind::MoveDirect;
+    bool const pullWalk = (s.kind == PlanStepKind::Pull || s.kind == PlanStepKind::Boss) &&
+        !(s.flags & ai::kPlanFlagStandPull);
+    if (!walk && !pullWalk)
+        return false;
+    float sx = f.leadX, sy = f.leadY, sz = f.leadZ;
+    for (std::size_t i = r.step; i > 0; --i)
+    {
+        const PlanStep& p = r.plan->steps[i - 1];
+        if (p.x == 0.0f && p.y == 0.0f && p.z == 0.0f)
+            continue;
+        sx = p.x;
+        sy = p.y;
+        sz = p.z;
+        break;
+    }
+    return StandClearSegmentYd(sx, sy, sz, s.x, s.y, s.z, dx, dy, dz) <= kDoorPassYd;
+}
+
+// The row due now is a walk (or a plain pull/boss approach walk to its point) whose line passes the door.
+inline bool DoorDueWalkCrosses(const Run& r, const Facts& f, const PlanStep& s)
+{
+    return DoorWalkCrosses(r, f, s, f.doorNeedX, f.doorNeedY, f.doorNeedZ);
+}
+
+inline void RecordDoorSpot(Run& r, const ai::PlanLegNeed& door, const Facts& f)
+{
+    if (door.object && f.doorNeedRead)
+        r.doorSpots[door.object] = Run::DoorSpot{f.doorNeedX, f.doorNeedY, f.doorNeedZ};
+}
+
+// A door passed earlier in this leg that the row due now crosses again is read again: a shut door is opened again by
+// the same rule (Stratholme's 175357 shuts after its first use). Not with a real player and the switch off (dev decides
+// a leg once), and not for a door already counted as walked through.
+inline void ReopenCrossedDoors(Run& r, const Facts& f)
+{
+    if (!r.plan || r.doorsPassed.empty() || (!f.players.empty() && !f.botKeysForPlayers))
+        return;
+    const PlanStep* s = Current(r);
+    if (!s)
+        return;
+    for (const ai::PlanLegNeed& need : r.plan->needs)
+        if (need.leg == s->leg && need.mode == ai::LegNeedMode::Door && !DoorNeedOwnRowHandles(*r.plan, need) &&
+            r.doorsPassed.count(need.object) && !r.doorsWalkedThrough.count(need.object))
+        {
+            auto const it = r.doorSpots.find(need.object);
+            auto const passedAt = r.doorPassedStep.find(need.object);
+            if (it == r.doorSpots.end() || passedAt == r.doorPassedStep.end() || passedAt->second >= r.step ||
+                !DoorWalkCrosses(r, f, *s, it->second.x, it->second.y, it->second.z))
+                continue;
+            r.doorsPassed.erase(need.object);
+            r.legNeedDecided.erase(s->leg);
+            r.doorBotOpenDecided.erase(s->leg);
+        }
+}
+
+// The live packs read at the leg's door: the unpulled units within their waking range of the door itself, whether the
+// way is blocked, and whether those units are the plan's next pull (all of them, by entry and point).
+struct DoorPackCheck
+{
+    bool read = false;
+    std::vector<const StandPackReach*> atDoor;
+    bool wayBlocked = false;
+    const PlanStep* nextPull = nullptr;
+    bool nextPullKnown = false;
+};
+
+inline DoorPackCheck DoorPackCheckOf(const Run& r, const Facts& f, const PlanStep& s)
+{
+    DoorPackCheck c;
+    c.read = f.doorReachRead;
+    if (!c.read)
+        return c;
+    for (const StandPackReach& u : f.doorReach)
+    {
+        if (!u.guid || FightPackPulled(r, f, u.guid))
+            continue;
+        if (LiveHostileHoldsPoint(u, f.doorNeedX, f.doorNeedY, f.doorNeedZ))
+            c.atDoor.push_back(&u);
+    }
+    c.wayBlocked = !c.atDoor.empty() ||
+        PackOnTheWay(r, f, f.doorReach, f.leadX, f.leadY, f.leadZ, f.doorNeedX, f.doorNeedY, f.doorNeedZ);
+    if (r.plan)
+        for (std::size_t i = r.step; i < r.plan->steps.size(); ++i)
+        {
+            const PlanStep& q = r.plan->steps[i];
+            if (q.leg != s.leg)
+                break;
+            if ((q.kind == PlanStepKind::Pull || q.kind == PlanStepKind::Boss) && ai::StepForTeam(q, f.team))
+            {
+                c.nextPull = &q;
+                break;
+            }
+        }
+    c.nextPullKnown = c.nextPull && !c.atDoor.empty() &&
+        std::all_of(c.atDoor.begin(), c.atDoor.end(), [&](const StandPackReach* u)
+        {
+            return IsStepTarget(*c.nextPull, u->entry) &&
+                ai::PlanDistance(u->x, u->y, u->z, c.nextPull->x, c.nextPull->y, c.nextPull->z) <= kPullSkipOwnYd;
+        });
+    return c;
+}
+
+inline bool DoorMemberTank(const Facts& f, const std::string& name)
+{
+    for (const MemberFact& m : f.members)
+        if (m.name == name)
+            return m.tank;
+    return false;
+}
+
+inline bool DoorPartyTank(const Facts& f)
+{
+    for (const MemberFact& m : f.members)
+        if (m.tank)
+            return true;
+    return false;
+}
+
+// The opener when a pack stands behind the closed door and is the plan's next pull: the tank opens, never a cloth
+// wearer (a tank that cannot open leaves the cloth wearer out). True: bot/byKey set; false: no special opener.
+inline bool DoorPackOpener(const Facts& f, const ai::PlanLegNeed& door, std::string& bot, bool& byKey)
+{
+    bot.clear();
+    byKey = false;
+    if (!f.players.empty() && !f.botKeysForPlayers)
+        return false; // a real player's party with the switch off: no bot opens its door
+    if (!f.doorNeedCarrier.empty() && DoorMemberTank(f, f.doorNeedCarrier))
+    {
+        bot = f.doorNeedCarrier;
+        byKey = true;
+        return true;
+    }
+    if (!f.doorNeedPicker.empty() && DoorMemberTank(f, f.doorNeedPicker))
+    {
+        bot = f.doorNeedPicker;
+        byKey = false;
+        return true;
+    }
+    if (DoorPartyTank(f))
+        return false;
+    bot = DoorBot(f, door);
+    byKey = !f.doorNeedCarrier.empty() && bot == f.doorNeedCarrier;
+    return !bot.empty();
+}
+
+inline void ClearDoorOpen(Run& r)
+{
+    r.doorOpenLeg = -1;
+    r.doorOpenObject = 0;
+    r.doorOpenBot.clear();
+    r.doorOpenTries = 0;
+    r.doorOpenMs = 0;
+}
+
+// The bots-only run goes on although the door is shut (no opener, three failed orders). The door stays the leg's
+// current one, so it is still read: DoorLetGoTick decides whether the party really walked through it.
+inline void LetDoorGo(Run& r, const Facts& f, std::uint8_t leg, const ai::PlanLegNeed& door, const std::string& why)
+{
+    Run::DoorLetGo go;
+    go.object = door.object;
+    go.leg = leg;
+    go.step = r.step;
+    go.x = f.doorNeedX;
+    go.y = f.doorNeedY;
+    go.z = f.doorNeedZ;
+    go.fromX = f.leadX;
+    go.fromY = f.leadY;
+    // The lead right in the door gives no direction: the last row's point does.
+    if (r.plan && std::hypot(go.x - go.fromX, go.y - go.fromY) < 1.0f)
+        for (std::size_t i = r.step; i > 0; --i)
+        {
+            const PlanStep& p = r.plan->steps[i - 1];
+            if ((p.x == 0.0f && p.y == 0.0f && p.z == 0.0f) || std::hypot(go.x - p.x, go.y - p.y) < 1.0f)
+                continue;
+            go.fromX = p.x;
+            go.fromY = p.y;
+            break;
+        }
+    go.why = why;
+    r.note = "door " + std::to_string(door.object) + " stays shut: " + why;
+    r.doorLetGo = std::move(go);
+    ClearDoorOpen(r);
+}
+
+// A let-go door that reads open after all (a script, an event) is a passed door and no help. The lead behind it while it
+// reads shut: one `door-walked-through` event names the door, its row and the reason, the counter shows in the status
+// and the end line, and the event counts as a HELP in a proof run's result. Once for each door.
+inline void DoorLetGoTick(Run& r, const Facts& f)
+{
+    if (!r.doorLetGo.object)
+        return;
+    if (!f.players.empty())
+    {
+        r.doorLetGo = Run::DoorLetGo{};
+        return;
+    }
+    if (!f.leadAlive || r.doorReadSpentTick == r.tickNo)
+        return;
+    Run::DoorLetGo const go = r.doorLetGo;
+    const ai::PlanLegNeed* need = LegDoorNeed(r);
+    bool const current = need && need->object == go.object;
+    if (current && f.doorNeedRead && f.doorNeedState == 1)
+    {
+        MarkDoorPassed(r, go.leg, go.object);
+        r.doorBotOpenDecided.insert(go.leg);
+        r.doorLetGo = Run::DoorLetGo{};
+        return;
+    }
+    float const dx = go.x - go.fromX, dy = go.y - go.fromY;
+    float const len = std::hypot(dx, dy);
+    if (len < 0.1f)
+        return;
+    auto const behind = [&](float x, float y, float z)
+    {
+        return ai::PlanDistance(x, y, z, go.x, go.y, go.z) <= kDoorNearYd &&
+            ((x - go.x) * dx + (y - go.y) * dy) / len >= kDoorCrossedYd;
+    };
+    // The lead itself, or the point of a row it has finished since: a way that turns right behind the door can put it
+    // behind for less than a tick.
+    bool crossed = behind(f.leadX, f.leadY, f.leadZ);
+    if (r.plan)
+        for (std::size_t i = go.step; !crossed && i < r.step && i < r.plan->steps.size(); ++i)
+        {
+            const PlanStep& p = r.plan->steps[i];
+            crossed = !(p.x == 0.0f && p.y == 0.0f && p.z == 0.0f) && behind(p.x, p.y, p.z);
+        }
+    if (!crossed)
+        return;
+    if (r.doorsWalkedThrough.insert(go.object).second)
+    {
+        std::string const text = "door " + std::to_string(go.object) + " step " + std::to_string(go.step + 1) + ": " + go.why;
+        Run::EventNote event;
+        event.name = "door-walked-through";
+        event.why = text;
+        r.runEvents.push_back(std::move(event));
+        r.note = text;
+        ++r.doorWalkedThrough;
+    }
+    if (current)
+    {
+        MarkDoorPassed(r, go.leg, go.object);
+        r.doorBotOpenDecided.insert(go.leg);
+    }
+    r.doorLetGo = Run::DoorLetGo{};
+}
+
+// A real player's own opener: he carries the key (FillLegNeedFacts names a player holder first), or his Lockpicking
+// reaches the lock's pick.
+inline bool DoorPlayerQualified(const Facts& f, const ai::PlanLegNeed& door)
 {
     for (const auto& have : f.legNeedHolders)
         if (have.first == door.item && !have.second.empty())
@@ -14184,8 +14576,18 @@ inline bool DoorQualified(const Run& r, const Facts& f, const ai::PlanLegNeed& d
                     return true;
             break;
         }
-    if (door.pick > 0 && f.doorNeedLockpick >= door.pick)
+    return door.pick > 0 && f.doorNeedLockpick >= door.pick;
+}
+
+// A qualified opener in the party. With DungeonRunBotKeysForPlayers = 1 an earlier plan row that makes the key does
+// not qualify: the living bot that loots it carries it and opens the door. With a real player's party and the switch
+// off the dev rule stands: the run making the key itself before the leg decides the leg (the player opens it).
+inline bool DoorQualified(const Run& r, const Facts& f, const ai::PlanLegNeed& door)
+{
+    if (DoorPlayerQualified(f, door))
         return true;
+    if (f.botKeysForPlayers || f.players.empty() || !r.plan)
+        return false;
     std::size_t first = r.plan->steps.size();
     for (std::size_t i = 0; i < r.plan->steps.size(); ++i)
         if (r.plan->steps[i].leg == door.leg)
@@ -14210,6 +14612,22 @@ inline std::string DoorOpener(const ai::PlanLegNeed& door)
     return item + (door.pick > 0 ? " or Lockpicking " + std::to_string(door.pick) : std::string());
 }
 
+// The bot that opens the leg's door, when a bot may open it at all: bots alone, or a real player's party with
+// DungeonRunBotKeysForPlayers = 1. The living bot carrying the key goes first, else the living rogue bot that picks
+// the lock with its own skill, unless a real player opens it himself. With a real player and the switch off no bot
+// opens it (the dev rule). "" nobody.
+inline std::string DoorBot(const Facts& f, const ai::PlanLegNeed& door)
+{
+    bool const botsOnly = f.players.empty();
+    if (!botsOnly && !f.botKeysForPlayers)
+        return std::string();
+    if (!f.doorNeedCarrier.empty())
+        return f.doorNeedCarrier;
+    if (!botsOnly && DoorPlayerQualified(f, door))
+        return std::string();
+    return f.doorNeedPicker;
+}
+
 // The hold's pause: only the door read open ends it (DoorOpenWhilePaused).
 inline void PauseDoor(Run& r, std::uint8_t leg, const std::string& ask, const std::string& note)
 {
@@ -14229,35 +14647,73 @@ TB_RUN_FN std::string TakeSay(Run& r)
     return say;
 }
 
-// The hold (DungeonRunBotKeysForPlayers = 0, or no bot carries the key): a real player in the party, the leg's door
-// found closed and near, nobody qualified: the run pauses with the ask note; the bots stand before the door. True:
-// the run held at the door this tick.
+// The hold (no living bot opens it): a real player in the party, the leg's door found closed and near, nobody
+// qualified: the run pauses with the ask note; the bots stand before the door. True: the run held at the door this
+// tick.
 inline bool DoorNeedHold(Run& r, const Facts& f)
 {
     const PlanStep* s = Current(r);
     if (!s || !r.plan || f.anyInCombat || f.players.empty() || !f.legNeedRead)
         return false;
+    // A real player's party with the switch off keeps dev's guards and call place (before the wipe, regroup and
+    // walk-back rules): the hold fires whenever the player is near a closed, undecided door.
+    bool const devPlayer = !f.botKeysForPlayers;
+    if (!devPlayer && (f.dead > 0 || r.regroup || WipeReturnInFlight(r)))
+        return false;
+    if (r.doorReadSpentTick == r.tickNo)
+        return false; // the host's facts still belong to the previous door of the leg
     if (r.legNeedDecided.count(s->leg))
         return false;
     const ai::PlanLegNeed* door = LegDoorNeed(r);
     if (!door)
         return false;
+    RecordDoorSpot(r, *door, f);
     if (DoorQualified(r, f, *door))
     {
         r.legNeedDecided.insert(s->leg); // the player opens it himself
         return false;
     }
-    if (f.botKeysForPlayers && !f.doorNeedCarrier.empty())
-        return false; // a bot opens it (DoorKeyOpen)
     if (!f.doorNeedRead)
         return false; // not found near the lead bot: not known closed
     if (f.doorNeedState == 1)
     {
-        r.legNeedDecided.insert(s->leg);
+        MarkDoorPassed(r, s->leg, door->object);
         return false;
     }
     if (!DoorNear(r, f))
         return false;
+    if (f.botKeysForPlayers)
+    {
+        // A bot may open it: the order goes out only on the due crossing walk with a clear pack read.
+        if (!DoorDueWalkCrosses(r, f, *s))
+            return false;
+        DoorPackCheck const packs = DoorPackCheckOf(r, f, *s);
+        if (!packs.read)
+            return false;
+        if (r.doorPackHoldObject == door->object && r.doorPackHoldMs >= kDoorPackHoldMs)
+        {
+            // DoorKeyOpen waited for the enemies near it long enough: a bot opens it now, or the player is asked.
+            if (!DoorBot(f, *door).empty())
+                return false;
+        }
+        else if (!packs.atDoor.empty())
+        {
+            if (!packs.nextPullKnown)
+                return false; // enemies at the door: DoorKeyOpen waits for them first
+            std::string specialBot;
+            bool specialKey = false;
+            if (DoorPackOpener(f, *door, specialBot, specialKey))
+                return false; // a bot opener is due (DoorKeyOpen)
+            // No tank opener: the player is still asked to open it.
+        }
+        else
+        {
+            if (packs.wayBlocked)
+                return false;
+            if (!DoorBot(f, *door).empty())
+                return false; // a bot opens it (DoorKeyOpen)
+        }
+    }
     bool anyoneCarries = false;
     for (const auto& have : f.legNeedHolders)
         if (have.first == door->item && !have.second.empty())
@@ -14274,47 +14730,135 @@ inline bool DoorNeedHold(Run& r, const Facts& f)
     return true;
 }
 
-// DungeonRunBotKeysForPlayers = 1 with a real player (rule 5): the bot carrying the key opens the leg's door near it
-// with the `open` order (the lock's key in its bags), up to kDoorOpenTries orders kDoorOpenWaitMs apart; the door read
-// open decides the leg; the last try failing pauses as the hold does. The party stands meanwhile. True: this tick is
-// the door's (order holds the open order, or nothing while it waits).
+// The bot carrying the key, else a rogue bot whose own Lockpicking reaches the lock, opens the leg's door near it with
+// the `open` order: up to kDoorOpenTries orders kDoorOpenWaitMs apart. The door read open handles it; with a real player
+// in the party the last try failing pauses as the hold does, while a bots-only party walks on with one
+// `door-walked-through` run event and its counter once it is behind the shut door. The party stands meanwhile. True: this tick is the door's (order
+// holds the open order, or nothing while it waits).
 inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
     const PlanStep* s = Current(r);
-    if (!s || !r.plan || f.anyInCombat || f.players.empty() || !f.botKeysForPlayers || f.doorNeedCarrier.empty())
+    if (!s || !r.plan || f.anyInCombat)
+        return false;
+    bool const botsOnly = f.players.empty();
+    if (!botsOnly && !f.botKeysForPlayers)
+        return false; // a real player's party with the switch off: no bot opens its door
+    if (f.dead > 0 || r.regroup || WipeReturnInFlight(r))
         return false;
     if (r.legNeedDecided.count(s->leg))
+        return false;
+    if (r.doorReadSpentTick == r.tickNo)
         return false;
     const ai::PlanLegNeed* door = LegDoorNeed(r);
     if (!door || !f.doorNeedRead)
         return false;
+    RecordDoorSpot(r, *door, f);
     if (f.doorNeedState == 1)
     {
-        r.legNeedDecided.insert(s->leg);
-        r.doorOpenLeg = -1;
+        MarkDoorPassed(r, s->leg, door->object);
+        r.doorBotOpenDecided.insert(s->leg);
+        ClearDoorOpen(r);
         return false;
     }
+    if (r.doorLetGo.object == door->object)
+        return false; // the party goes on without it (DoorLetGoTick)
     if (!DoorNear(r, f))
         return false;
+    if (!DoorDueWalkCrosses(r, f, *s))
+        return false;
+    DoorPackCheck const packs = DoorPackCheckOf(r, f, *s);
+    if (!packs.read && !botsOnly)
+        return false; // no read: no order, the run goes on with its rows
+    std::string bot;
+    bool byKey = false;
+    bool const packOpener = !packs.atDoor.empty() && packs.nextPullKnown && DoorPackOpener(f, *door, bot, byKey);
+    bool const waited = r.doorPackHoldObject == door->object && r.doorPackHoldMs >= kDoorPackHoldMs;
+    if (!packOpener && !botsOnly && !packs.atDoor.empty() && packs.nextPullKnown &&
+        !(waited && !DoorBot(f, *door).empty()))
+        return false; // the player opens it himself or is asked by the hold
+    // Enemies near the door, or none could be read: the party stands clear of it, for kDoorPackHoldMs in all. A patrol is
+    // gone by then or the fight came; else the door is opened all the same. The party never walks through it for them.
+    if (!packOpener && (!packs.read || packs.wayBlocked))
+    {
+        if (r.doorPackHoldObject != door->object)
+        {
+            r.doorPackHoldObject = door->object;
+            r.doorPackHoldMs = 0;
+        }
+        if (r.doorPackHoldMs < kDoorPackHoldMs)
+        {
+            r.doorPackHoldMs += dt;
+            r.note = "door to leg " + NeedLegLabel(*r.plan, s->leg) + ": waiting for the enemies near it";
+            if (r.phase == Phase::Walk)
+            {
+                EnterPhase(r, Phase::Begin);
+                r.walkBot.clear();
+                order = "stay";
+            }
+            return true;
+        }
+    }
+    if (!packOpener)
+    {
+        bot = DoorBot(f, *door);
+        byKey = !f.doorNeedCarrier.empty() && bot == f.doorNeedCarrier;
+        if (bot.empty())
+        {
+            if (!botsOnly)
+                return false;
+            LetDoorGo(r, f, s->leg, *door, "no living bot can open it: no living bot carries " +
+                (door->name.empty() ? "item " + std::to_string(door->item) : door->name + " (item " +
+                    std::to_string(door->item) + ")") +
+                (door->pick > 0 ? " and no living rogue has Lockpicking " + std::to_string(door->pick) : std::string()));
+            return false;
+        }
+    }
+    // The party waits clear of the door: a walk already under way is stopped (the stay order stops every bot's
+    // spline) before the opener gets the open order.
+    if (r.phase == Phase::Walk)
+    {
+        r.note = "door to leg " + NeedLegLabel(*r.plan, s->leg) + ": stopping the party before the door";
+        EnterPhase(r, Phase::Begin);
+        r.walkBot.clear();
+        order = "stay";
+        return true;
+    }
     std::string const legText = NeedLegLabel(*r.plan, s->leg);
-    if (r.doorOpenLeg != static_cast<int>(s->leg))
+    r.doorOpenBotsOnly = botsOnly;
+    if (r.doorOpenLeg != static_cast<int>(s->leg) || r.doorOpenObject != door->object)
     {
         r.doorOpenLeg = s->leg;
+        r.doorOpenObject = door->object;
+        r.doorOpenBot = bot;
         r.doorOpenTries = 0;
         r.doorOpenMs = 0;
     }
     else
-        r.doorOpenMs += dt;
+    {
+        if (r.doorOpenBot != bot)
+        {
+            r.doorOpenBot = bot;
+            r.doorOpenMs = kDoorOpenWaitMs; // another opener: ask it at once
+        }
+        else
+            r.doorOpenMs += dt;
+    }
     if (r.doorOpenTries > 0 && r.doorOpenMs < kDoorOpenWaitMs)
     {
-        r.note = "door to leg " + legText + ": waiting for " + f.doorNeedCarrier + " to open it";
+        r.note = "door to leg " + legText + ": waiting for " + bot + " to open it";
         return true;
     }
     if (r.doorOpenTries >= kDoorOpenTries)
     {
+        if (botsOnly)
+        {
+            LetDoorGo(r, f, s->leg, *door, bot + " could not open it in " + std::to_string(kDoorOpenTries) +
+                " tries: open it with " + DoorOpener(*door));
+            return false;
+        }
         std::string const ask = "open it with " + DoorOpener(*door);
         PauseDoor(r, s->leg, ask,
-            "door to leg " + legText + ": " + f.doorNeedCarrier + " could not open it (object " +
+            "door to leg " + legText + ": " + bot + " could not open it (object " +
                 std::to_string(door->object) + ") in " + std::to_string(kDoorOpenTries) + " tries: " + ask +
                 "; the bots wait before it and go on by themselves once it reads open (.bot run resume does not "
                 "pass a closed door).");
@@ -14322,9 +14866,10 @@ inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& o
     }
     ++r.doorOpenTries;
     r.doorOpenMs = 0;
-    order = "open " + EntryArg(door->object, f.doorNeedX, f.doorNeedY, f.doorNeedZ) + " " + f.doorNeedCarrier;
-    r.note = "door to leg " + legText + ": " + f.doorNeedCarrier + " opens it with " +
-        (door->name.empty() ? "item " + std::to_string(door->item) : door->name) + " for the party (" +
+    order = "open " + EntryArg(door->object, f.doorNeedX, f.doorNeedY, f.doorNeedZ) + " " + bot;
+    r.note = "door to leg " + legText + ": " + bot + (byKey
+        ? " opens it with " + (door->name.empty() ? "item " + std::to_string(door->item) : door->name)
+        : std::string(" picks its lock")) + " for the party (" +
         std::to_string(r.doorOpenTries) + " of " + std::to_string(kDoorOpenTries) + ")";
     return true;
 }
@@ -14336,9 +14881,20 @@ inline bool DoorOpenWhilePaused(Run& r, const Facts& f, ResumeKind kind)
     if (r.state != State::Paused || !r.doorPaused || !f.doorNeedRead || f.doorNeedState != 1)
         return false;
     std::uint8_t const leg = r.doorPausedLeg;
-    r.legNeedDecided.insert(leg);
+    const ai::PlanLegNeed* door = LegDoorNeed(r);
     if (!Resume(r, kind))
         return false;
+    // The resume's regroup resets the door marks; this door read open, so it stays passed.
+    if (door)
+    {
+        RecordDoorSpot(r, *door, f);
+        MarkDoorPassed(r, leg, door->object);
+        if (f.botKeysForPlayers)
+            r.doorBotOpenDecided.insert(leg);
+    }
+    else
+        r.legNeedDecided.insert(leg);
+    r.doorReadSpentTick = r.tickNo + 1; // the next tick's facts were read for the door just passed
     r.note = "door to leg " + (r.plan ? NeedLegLabel(*r.plan, leg) : std::to_string(leg)) +
         " reads open: going on by itself (regrouping)";
     return true;
@@ -17026,6 +17582,15 @@ inline bool OrderStillOpen(const Run& r, std::uint32_t orderNo)
     return orderNo == 0 || (r.orderPass == r.stepPass && r.orderRow == CrossingRow(r) && orderNo >= r.orderFirstNo);
 }
 
+// An open order of DoorKeyOpen: the leg's current door object in an "open entry:<object>@x,y,z <bot>" order.
+inline bool IsDoorOpenOrder(const Run& r, const std::string& order)
+{
+    if (r.doorOpenLeg < 0 || !r.doorOpenObject)
+        return false;
+    std::string const prefix = "open entry:" + std::to_string(r.doorOpenObject) + "@";
+    return order.compare(0, prefix.size(), prefix) == 0;
+}
+
 // #1265: a refused walk back to a dead player (PlayerRaiseTick) is tried again after this.
 constexpr std::uint32_t kPlayerRaiseRetryMs = 20000;
 
@@ -17170,6 +17735,31 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
             r.runEvents.push_back(std::move(event));
             return;
         }
+    }
+    // A door open order: with bots alone every refusal is tried again after a few seconds (or the next opener), never a
+    // pause; with a real player a dead opener picks the next living bot and the other refusals keep their pause.
+    if (IsDoorOpenOrder(r, order))
+    {
+        bool const botsOnly = facts ? facts->players.empty() : r.doorOpenBotsOnly;
+        bool const dead = answer.find("is dead") != std::string::npos;
+        r.note = "door to leg " + (r.plan ? NeedLegLabel(*r.plan, static_cast<std::uint8_t>(r.doorOpenLeg))
+                                          : std::to_string(r.doorOpenLeg)) +
+            ": " + order + " refused: " + answer;
+        if (dead && !r.doorOpenBot.empty() && answer.find(r.doorOpenBot) != std::string::npos)
+        {
+            r.doorOpenBot.clear();
+            r.doorOpenMs = kDoorOpenWaitMs;
+            r.note += "; choosing the next opener";
+            return;
+        }
+        if (botsOnly)
+        {
+            r.doorOpenMs = kDoorOpenWaitMs > kDoorOpenRefusalRetryMs ? kDoorOpenWaitMs - kDoorOpenRefusalRetryMs : 0;
+            r.note += "; trying again in " + std::to_string(kDoorOpenRefusalRetryMs / 1000) + " s";
+            return;
+        }
+        if (dead)
+            return;
     }
     // TortoiseBots.Run.HazardWalkOutFirm: a second walk out of an effect the host refused: it is tried again, never a pause.
     if (r.hazardWalkFirm && !r.hazardWalkOrder.empty() && order == r.hazardWalkOrder)
@@ -46053,7 +46643,7 @@ inline void TaskStep(Run& r, const Facts& f, const PlanStep& s, std::string& ord
         return;
     bool const freshOpen = s.kind == PlanStepKind::Open && s.item && !r.orderSent && !TaskBagsUnclean(f, r);
     std::string openCarrier = f.carrier;
-    bool openHasItem = f.carrierHasItem;
+    bool openHasItem = f.carrierHasItem || f.carrierPicks; // a rogue that picks the lock needs no key
     if (freshOpen)
     {
         std::string chosen;
@@ -60820,9 +61410,11 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // on the leg's FIRST step, before any move of that leg is ordered.
     if (LegNeedGate(r, f))
         return order;
-    if (DoorNeedHold(r, f))
-        return order;
-    if (DoorKeyOpen(r, f, dt, order))
+    DoorLetGoTick(r, f);
+    ReopenCrossedDoors(r, f);
+    // A real player's party with the bot-key switch off holds at the door in dev's place: before the wipe, regroup
+    // and walk-back rules.
+    if (!f.players.empty() && !f.botKeysForPlayers && DoorNeedHold(r, f))
         return order;
     NoteWipes(r, f);
     // A wipe also ends the run's own fight below (the bots' all-dead: a dead player cannot be revived by the run).
@@ -63463,6 +64055,13 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     if (HealerLeashHold(r, f, dt, order))
         return order;
 
+    // The leg's door comes after the wipe, revive, regroup and rest rules: a walk whose line crosses the door opens it
+    // only on a read clear of live packs, or by the tank when the pack behind it is the next pull.
+    if (DoorKeyOpen(r, f, dt, order))
+        return order;
+    if ((f.players.empty() || f.botKeysForPlayers) && DoorNeedHold(r, f))
+        return order;
+
     // After a won fight: the next pack pulled from where the tank stands (FightForwardTick), else the step's rules.
     if (s->kind != PlanStepKind::Move)
         r.fightForwardDue = false;
@@ -63902,6 +64501,7 @@ TB_RUN_FN StatusFields StatusParts(const Run& r)
         if (c == '|' || c == '\n' || c == '\r')
             c = ' ';
     f.left = r.deferGivenUp.size() + r.deferredPulls.size() + (DeferRetryOn(r) ? 1 : 0);
+    f.doorWalkedThrough = r.doorWalkedThrough;
     f.speed = TrailLabel(r);
     f.waived = WaivedBossList(r);
     f.skips = SkipCount(r);
@@ -63914,6 +64514,7 @@ TB_RUN_FN std::string StatusLine(const Run& r)
         std::to_string(f.steps) + "|" + (f.leg.empty() ? "-" : f.leg) + "|" + (f.kind.empty() ? "-" : f.kind) +
         "|" + f.phase + "|" + (f.note.empty() ? "-" : f.note) +
         (f.left ? "|left " + std::to_string(f.left) : std::string()) +
+        (f.doorWalkedThrough ? "|door-walked-through " + std::to_string(f.doorWalkedThrough) : std::string()) +
         (f.speed.empty() ? std::string() : "|" + f.speed) +
         (f.waived.empty() ? std::string() : "|waived " + f.waived) +
         (f.skips.empty() ? std::string() : "|" + f.skips);

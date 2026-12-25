@@ -4847,6 +4847,23 @@ public:
             out.inputs.push_back(step.kind == ai::PlanStepKind::Open || step.kind == ai::PlanStepKind::UseOn ? step.item : step.entry);
             if (step.param) out.inputs.push_back(step.param);
         }
+        out.lockpickNeeded = 0;
+        if (step.kind == ai::PlanStepKind::Open && step.item)
+        {
+            // The open row's object, nearest to its point (the open order's own search): its lock row says what a rogue needs.
+            std::list<GameObject*> found;
+            lead->GetGameObjectListWithEntryInGrid(found, step.entry, lead->GetDistance(step.x, step.y, step.z) + tasks::kEntrySearchYd + 1.0f);
+            GameObject* object = nullptr;
+            float objectYd = tasks::kEntrySearchYd;
+            for (GameObject* go : found)
+                if (go && go->isSpawned() && DistanceTo(go, step.x, step.y, step.z) <= objectYd)
+                {
+                    object = go;
+                    objectYd = DistanceTo(go, step.x, step.y, step.z);
+                }
+            if (object)
+                out.lockpickNeeded = tasks::LockpickingNeeded(lead, object);
+        }
         std::vector<ObjectGuid> members{ lead->GetGUID() };
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
             if (slot.guid != lead->GetGUID())
@@ -4908,6 +4925,7 @@ public:
             }
             b.hasEntryItem = step.kind == ai::PlanStepKind::UseItem && bot->HasItemCount(step.entry);
             b.hostBot = h3::IsHostBot(bot);
+            b.lockpicking = bot->GetSkillValue(SKILL_LOCKPICKING);
             if (step.kind == ai::PlanStepKind::Quest)
             {
                 b.questStatus = uint32(bot->GetQuestStatus(step.item));
@@ -5331,6 +5349,33 @@ bool ReadRunnerPacks(Player* lead, ObjectGuid skip, float x, float y, float z, s
         out.push_back(fact);
     }
     return true;
+}
+
+void ReadDoorPackFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs)
+{
+    f.doorReach.clear();
+    f.doorReachRead = false;
+    if (!lead || !f.doorNeedRead || f.doorNeedState != 0)
+        return;
+    std::vector<RunnerPackObs> packs;
+    if (!ReadRunnerPacksImpl(lead, ObjectGuid(), f.doorNeedX, f.doorNeedY, f.doorNeedZ,
+            DungeonRun::kRescueScanYd, packs))
+        return;
+    ObjectGuid const leader = rec.leader;
+    for (RunnerPackObs const& p : packs)
+    {
+        if (p.inert || p.evading)
+            continue;
+        DungeonRun::StandPackReach reach;
+        reach.guid = HandleFor(leader, p.guid, nowMs);
+        reach.entry = p.entry;
+        reach.x = p.x;
+        reach.y = p.y;
+        reach.z = p.z;
+        reach.reachYd = p.reachYd;
+        f.doorReach.push_back(reach);
+    }
+    f.doorReachRead = true;
 }
 
 // TortoiseBots.Run.BodyPullFloorFilter: a direct line of sight from the scanned step-off point, or a navmesh route from

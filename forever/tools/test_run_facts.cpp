@@ -3625,6 +3625,63 @@ void TaskBagProbeChecks(std::vector<std::string>& failures)
         if (pf.carrier != "Tanky" || !pf.taskCarrierPinned || !pf.carrierHasItem)
             failures.push_back("task bag probe: a pinned Open order did not keep its carrier");
     }
+    // No key holder first: a living rogue bot whose Lockpicking reaches the lock opens it; a key holder goes first.
+    {
+        auto rogue = [&](std::uint32_t skill, const char* away = "")
+        {
+            fx::BagObs b = bag("Sneak", 12, false, 0, -1, away);
+            b.hostBot = true;
+            b.lockpicking = skill;
+            return b;
+        };
+        auto look = [&](std::vector<fx::BagObs> bags, Facts& f, int party = 0)
+        {
+            Run r = Start(&plan);
+            fx::TaskView v = view(true, 0, std::move(bags));
+            v.lockpickNeeded = 250;
+            if (party > 0)
+            {
+                PlayerFact p;
+                p.name = "Hypeer";
+                f.players.push_back(p);
+                f.botKeysForPlayers = party > 1;
+            }
+            fx::ReadTaskFacts(f, r, open, "Tanky", v);
+            std::string order;
+            TaskStep(r, f, open, order);
+            return r.orderSent ? order : std::string("no order: ") + r.note;
+        };
+        Facts both;
+        if (look({bag("Tanky", 10, false), rogue(300), bag("Rogue", 11, true, 0x77, 200)}, both) != expectOpen ||
+            both.carrier != "Rogue" || both.carrierPicks)
+            failures.push_back("lock pick probe: the key holder did not go before the rogue");
+        Facts alone;
+        std::string const picked = look({bag("Tanky", 10, false), rogue(300)}, alone);
+        if (alone.carrier != "Sneak" || !alone.carrierPicks || picked.rfind("open ", 0) != 0 ||
+            picked.size() < 5 || picked.compare(picked.size() - 5, 5, "Sneak") != 0)
+            failures.push_back("lock pick probe: the rogue with no key was not ordered to open: " + picked);
+        Facts keyDead;
+        look({bag("Tanky", 10, false), rogue(250), bag("Rogue", 11, true, 0x77, 200, "dead")}, keyDead);
+        if (keyDead.carrier != "Sneak" || !keyDead.carrierPicks || !keyDead.itemsSplit.empty())
+            failures.push_back("lock pick probe: a dead key holder kept the living rogue out");
+        Facts weak;
+        if (look({bag("Tanky", 10, false), rogue(249)}, weak).rfind("no order: ", 0) != 0 || weak.carrierPicks ||
+            weak.carrier != "Tanky")
+            failures.push_back("lock pick probe: a rogue with too little skill was ordered");
+        Facts dead;
+        if (look({bag("Tanky", 10, false), rogue(300, "dead")}, dead).rfind("no order: ", 0) != 0 || dead.carrierPicks ||
+            dead.carrier != "Tanky")
+            failures.push_back("lock pick probe: a dead rogue was ordered");
+        Facts playerOff;
+        std::string const playerHeld = look({bag("Tanky", 10, false), rogue(300)}, playerOff, 1);
+        if (playerHeld.rfind("no order: ", 0) != 0 || playerOff.carrierPicks || playerOff.carrier == "Sneak")
+            failures.push_back("lock pick probe: a rogue picked for a real player with BotKeysForPlayers off: " + playerHeld);
+        Facts playerOn;
+        std::string const playerPicked = look({bag("Tanky", 10, false), rogue(300)}, playerOn, 2);
+        if (playerOn.carrier != "Sneak" || !playerOn.carrierPicks || playerPicked.rfind("open ", 0) != 0 ||
+            playerPicked.size() < 5 || playerPicked.compare(playerPicked.size() - 5, 5, "Sneak") != 0)
+            failures.push_back("lock pick probe: the rogue with BotKeysForPlayers on was not ordered to open: " + playerPicked);
+    }
     if (failures.size() == before)
         std::printf("task bag probe (ReadTaskFacts -> TaskStep: completeness retry, dead holder, longest Open, pin): ok\n");
 }

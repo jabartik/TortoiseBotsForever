@@ -638,7 +638,8 @@ h3::Rec RunRecord(RunRec const& rec, uint32 nowMs)
     out.LP("boss", bosses);
     // One total under two names: `deaths` is what existing readers count, `member_deaths` says what it counts (every
     // member death edge, bots and real players included; the done note's wipe and lead-death counters are narrower).
-    out.N("deaths", rec.deaths).N("member_deaths", rec.deaths).N("wipes", rec.wipes).N("pauses", rec.pauses);
+    out.N("deaths", rec.deaths).N("member_deaths", rec.deaths).N("wipes", rec.wipes).N("pauses", rec.pauses)
+        .N("door_walked_through", rec.run.doorWalkedThrough);
     // The walks skipped by a teleport (DungeonRun::Run::moveSkips): no key for a run with none.
     if (rec.run.moveSkips)
         out.N("skips", rec.run.moveSkips);
@@ -3704,6 +3705,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     DungeonRun::ApplyPlayerFacts(facts);
     facts.luaHooksOn = luabots::RunHooksAvailable();   // a `lua` row raises its hook only while Tortulua is there with run hooks
     ReadNeedFacts(rec, lead, facts);        // item-leg skip: the current leg's door/optional holders
+    ReadDoorPackFacts(rec, lead, facts, nowMs); // the live packs by that door (no opener order into a sleeping pack)
     sneakrow::ReadFacts(rec, lead, facts);  // #1265: a sneak row's creatures near the line's start and each member's item, cooldown and aura
     if (!facts.anyInCombat)
         rec.pullAtKnown = false;
