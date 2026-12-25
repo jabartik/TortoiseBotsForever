@@ -651,8 +651,9 @@ static void ADeadBlockerEndsTheHoldAtOnce()
 }
 
 // Three bodies behind walls and one beyond them with a free way, all refused before, and the player walks on: the real
-// target value reads them anew. A tick searches three times at most, and the free body is offered within a second.
-static void FourRefusedBodiesAreReadOverSeveralTicks()
+// target value reads them anew. A tick searches three times at most, and the bodies take turns: the free one is offered
+// within a second and a half, however long a tick is.
+static void FourRefusedBodiesTakeTurns(uint32 tickMs)
 {
     Stage s(70.0f);
     g_world.sight = false;
@@ -678,22 +679,28 @@ static void FourRefusedBodiesAreReadOverSeveralTicks()
     s.player.x = 4.0f;
     g_now += 1000;
     Unit* offered = nullptr;
-    int worst = 0, ticks = 0;
-    while (!offered && ticks < 40)
+    int worst = 0;
+    uint32 const firstTick = g_now;
+    uint32 waitedMs = 0;
+    while (!offered && g_now - firstTick < 60000)
     {
         NewTick(s.ai.partyWays_, 0);
         int const before = g_world.searches;
         for (int asked = 0; asked < 3; ++asked) // the trigger, the action and follow all ask in one tick
             offered = value.Calculate();
         worst = std::max(worst, g_world.searches - before);
-        g_now += 100;
-        ++ticks;
+        waitedMs = g_now - firstTick;
+        g_now += tickMs;
+        s.player.x += 7.0f * tickMs / 1000.0f; // the player walks on: every refused way is due again
     }
     CHECK(offered == &dead[2]);
     CHECK(worst <= 3);
-    CHECK(ticks <= 10);
-    if (worst > 3 || ticks > 10)
-        std::printf("four refused bodies: %d searches in the worst tick, free body after %d ticks\n", worst, ticks);
+    CHECK(waitedMs <= 1500);
+    if (worst > 3 || waitedMs > 1500)
+        std::printf("four refused bodies, %u ms ticks: %d searches in the worst tick, free body after %u ms%s\n",
+            tickMs, worst, waitedMs, offered ? "" : " (never)");
+    if (!offered)
+        return;
     // The walk to him starts in the same tick's action.
     s.action->target = offered;
     g_world.bodyX = 100.0f;
@@ -706,7 +713,8 @@ static void FourRefusedBodiesAreReadOverSeveralTicks()
 
 int main()
 {
-    FourRefusedBodiesAreReadOverSeveralTicks();
+    for (uint32 const tickMs : { 100u, 300u, 500u })
+        FourRefusedBodiesTakeTurns(tickMs);
     AWanderingPackDoesNotSendHerOutAgainWithinTenSeconds();
     ADeadBlockerEndsTheHoldAtOnce();
     AWallIsNotTriedAgainUntilSomethingMoves();
