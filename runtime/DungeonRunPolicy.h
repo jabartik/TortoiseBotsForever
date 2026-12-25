@@ -4788,6 +4788,11 @@ struct Run
     // cleared by ResetStep (the same step across pauses) or a resume; a new run starts it over.
     std::set<std::uint32_t> bossFoughtEarly;
     std::set<std::size_t> bossStepsDown; // boss rows this run ended "boss down": a wipe or route return replays them
+    // TortoiseBots.Run.BossDeadNeedsRecord (BossFallTick): the boss row whose boss lies dead, for how long without a break,
+    // and the row that already said he stood up again.
+    std::size_t bossFallStep = static_cast<std::size_t>(-1);
+    std::uint32_t bossFallMs = 0;
+    std::size_t bossRoseStep = static_cast<std::size_t>(-1);
     bool replanStandWalked = false;      // TortoiseBots.Run.ReplanWalkToStand: a placed pull row has been at its stand row
     // A boss step past BossAwayWaitMs with the boss neither alive nor dead in sight asked the glue for the
     // instance-wide search (Facts::bossSearchRead, next tick); one per window (ResetStep clears it).
@@ -41930,6 +41935,24 @@ inline bool BossBodyCounts(const Run& r, const Facts& f, const PlanStep& s)
     return (!f.bossEncounterKnown || ownFight) && !BossReadLiving(s, f);
 }
 
+// TortoiseBots.Run.BossDeadNeedsRecord: a boss that is only down for a moment (two forms, a feigned death, a phase he is
+// gone in, a council of which one is left; Razorgore) is not dead. The instance's Done says dead at once; with no record of
+// him, kBossStaysDownMs of lying dead does; with a record that does not say done, no body does.
+constexpr std::uint32_t kBossStaysDownMs = 20000;
+constexpr std::uint32_t kBossRecordWaitMs = 120000; // ... and a body the record still denies after this pauses the row
+
+inline bool BossCountsDead(bool recordKnown, bool recordDone, std::uint32_t downMs)
+{
+    return recordDone || (!recordKnown && downMs >= kBossStaysDownMs);
+}
+
+// What the run itself sees of the current boss lying dead (BossBodyCounts says whether it may count at all).
+inline bool BossBodySeen(const Run& r, const Facts& f)
+{
+    return f.bossOwnDead || f.bossDeadNearSpot || (r.bossSeenAlive && f.bossDeadNearLead) ||
+        (!f.bossEncounterKnown && r.bossStepsDown.count(r.step));
+}
+
 // Whether the current boss row's boss is down, the one rule for every place that says so. The instance's Done is enough. Else a
 // body (BossBodyCounts): his corpse (near the step's spot, or near the lead bot once he was seen alive), his own spawn dead, or,
 // for a boss the instance does not know, the run's kill on this row. Nothing seen is kept between ticks, so such a one summoned
@@ -41941,8 +41964,81 @@ inline bool BossDownEvidence(const Run& r, const Facts& f)
     const PlanStep* const s = Current(r);
     if (!s || !BossBodyCounts(r, f, *s))
         return false;
-    return f.bossOwnDead || f.bossDeadNearSpot || (r.bossSeenAlive && f.bossDeadNearLead) ||
-        (!f.bossEncounterKnown && r.bossStepsDown.count(r.step));
+    bool const body = BossBodySeen(r, f);
+    if (!body || !Tuning().bossDeadNeedsRecord)
+        return body;
+    // A boss this run already ticked off (a replayed row) has had his wait.
+    std::uint32_t const downMs = r.bossStepsDown.count(r.step) ? kBossStaysDownMs
+        : r.bossFallStep == r.step ? r.bossFallMs : 0u;
+    return BossCountsDead(f.bossEncounterKnown, false, downMs);
+}
+
+// Every tick with TortoiseBots.Run.BossDeadNeedsRecord on: how long the current boss row's boss has lain dead without a
+// break, on this row's own facts and with nothing of the row left standing (a council member still up: not yet). Read alive
+// again: the wait starts over and a tick this run gave him earlier (a replayed row) is taken back, said once per row.
+inline void BossFallTick(Run& r, const Facts& f, std::uint32_t dt)
+{
+    if (!Tuning().bossDeadNeedsRecord)
+        return;
+    const PlanStep* const s = Current(r);
+    if (r.state != State::Running || !s || s->kind != PlanStepKind::Boss)
+    {
+        r.bossFallStep = static_cast<std::size_t>(-1);
+        return;
+    }
+    if (FactStep(r) != s)
+        return;
+    bool const fell = r.bossFallStep == r.step;
+    if (BossReadLiving(*s, f))
+    {
+        bool const ticked = r.bossStepsDown.erase(r.step) != 0;
+        if ((fell || ticked) && r.bossRoseStep != r.step)
+        {
+            r.bossRoseStep = r.step;
+            Run::EventNote event;
+            event.name = "boss-rose";
+            event.why = "boss " + std::to_string(s->entry) + " stood up again: not counted as dead, the fight goes on";
+            r.runEvents.push_back(event);
+        }
+    }
+    else if (BossBodyCounts(r, f, *s) && BossBodySeen(r, f) && OpenUnits(r, f) == 0)
+    {
+        r.bossFallMs = fell ? r.bossFallMs + dt : 0u;
+        r.bossFallStep = r.step;
+        return;
+    }
+    r.bossFallStep = static_cast<std::size_t>(-1);
+}
+
+// The instance's record of the current boss reads not done, and the key asks it: no body and no search ticks him.
+inline bool BossRecordDenies(const Facts& f)
+{
+    return Tuning().bossDeadNeedsRecord && f.bossEncounterKnown && !f.bossEncounterDone;
+}
+
+inline void PauseBossRecordDenies(Run& r, const PlanStep& s)
+{
+    Pause(r, "boss " + std::to_string(s.entry) + " reads dead but the instance's record does not say done "
+        "(TortoiseBots.Run.BossDeadNeedsRecord): .bot run skip if he is dead, or .bot run resume");
+}
+
+// The boss lies dead but is not counted yet: the party stays at the spot and no end of the row is taken.
+inline bool BossFallHold(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt)
+{
+    if (!Tuning().bossDeadNeedsRecord || s.kind != PlanStepKind::Boss || r.bossFallStep != r.step || !f.seen ||
+        ((s.flags & ai::kPlanFlagAmbush) && !r.walkedThrough) || BossDownEvidence(r, f))
+        return false;
+    if (f.bossEncounterKnown && r.bossFallMs >= kBossRecordWaitMs)
+    {
+        PauseBossRecordDenies(r, s);
+        return true;
+    }
+    r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt; // the wait is the step's work, not idling
+    r.note = "boss " + std::to_string(s.entry) + " is down: " +
+        (f.bossEncounterKnown ? std::string("waiting for the instance's record to say done (")
+                              : "waiting " + std::to_string(kBossStaysDownMs / 1000) + " s to see that he stays down (") +
+        std::to_string(r.bossFallMs / 1000) + " s so far)";
+    return true;
 }
 
 // The index of the row the next facts are read for (FactStep: a walk back replays an earlier one); -1: none.
@@ -43913,6 +44009,9 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         if (r.phase == Phase::AwaitPull && r.fruitlessFights < kFruitlessFightPause)
             return;
     }
+    // TortoiseBots.Run.BossDeadNeedsRecord: his body is there but not yet proof.
+    if (BossFallHold(r, f, s, dt))
+        return;
     // The last fight ended with its outcome still pending (the grace watches a low-health enemy or a runner): no new
     // pull goes out, the count's own re-pull included, until the grace settles it (a kill, or the round it holds).
     // A count already at the pause is no pending round: the row pauses.
@@ -44568,7 +44667,10 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         r.bossSearchWanted = false;
         if (f.bossSearchRead && f.bossSearchOwnDead && BossBodyCounts(r, f, s))
         {
-            BossSearchDown(r, f, s, awayMs);
+            if (BossRecordDenies(f))
+                PauseBossRecordDenies(r, s);
+            else
+                BossSearchDown(r, f, s, awayMs);
             return;
         }
         if (f.bossSearchRead && f.bossSearchAlive)
@@ -44598,7 +44700,10 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
         // may be him, alive. (The step's own spawn dead is judged above and needs no such thing.)
         if (f.bossSearchRead && f.bossSearchDead && !f.bossSearchUnloaded && BossBodyCounts(r, f, s))
         {
-            BossSearchDown(r, f, s, awayMs);
+            if (BossRecordDenies(f))
+                PauseBossRecordDenies(r, s);
+            else
+                BossSearchDown(r, f, s, awayMs);
             return;
         }
         // Seen neither alive nor dead, and every spawn of his belongs to a game event that is not active: he cannot be
@@ -54797,7 +54902,8 @@ inline void BossAliveTick(Run& r, const Facts& f)
     PlanStep const* const s = Current(r);
     if (!s || s->kind != PlanStepKind::Boss || FactStep(r) != s)
         return;
-    if (BossDownEvidence(r, f))
+    // A body not counted yet (TortoiseBots.Run.BossDeadNeedsRecord) is no living boss either: its skip goes forward.
+    if (BossDownEvidence(r, f) || (BossBodyCounts(r, f, *s) && BossBodySeen(r, f)))
         r.bossAliveRow = static_cast<std::size_t>(-1);
     else if (f.bossWakeRead)
     {
@@ -61141,6 +61247,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     else
         ClearLootAheadRespawnedGuids(r, raw);
     const Facts& base = *facts;
+    BossFallTick(r, base, dt);
     // A summoned creature can appear and die entirely during combat.
     // Capture proof before any combat, task-busy or regroup early return.
     PlanStep const* pointUse = Current(r);

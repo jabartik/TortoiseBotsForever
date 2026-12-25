@@ -122,6 +122,7 @@ struct RunTuning
     bool restWalksToPoint = false;                       // TortoiseBots.Run.RestWalksToPoint (off: a rest row rests where the party stands)
     bool reviveStandRead = false;                        // TortoiseBots.Run.ReviveStandRead (off: the old order; on: read the stand before an approach hop)
     bool stealthPassedDeadClear = false;                 // TortoiseBots.Run.StealthPassedDeadClear (off: a walked-past stealthed row stays unpulled after it dies)
+    bool bossDeadNeedsRecord = false;                    // TortoiseBots.Run.BossDeadNeedsRecord (off: a boss that reads dead is dead at once)
     bool heldLeadJoinsOwnRow = false;                    // TortoiseBots.Run.HeldLeadJoinsOwnRow (off: the held lead never enters the current pull or boss camp)
     bool patrolGateDirection = true;                     // TortoiseBots.Run.PatrolGateDirection (off: a patrol past the clearance is clear whatever way it walks)
     bool patrolGateEndPull = true;                       // TortoiseBots.Run.PatrolGateEndPull (off: a stand pull's patrol hold that ends pauses the row)
@@ -178,7 +179,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.noPathStepBack == b.noPathStepBack && a.retryRefusedMove == b.retryRefusedMove && a.restFightIdleMates == b.restFightIdleMates &&
         a.returnDropsFarCombat == b.returnDropsFarCombat &&
         a.restWalksToPoint == b.restWalksToPoint && a.reviveStandRead == b.reviveStandRead &&
-        a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
+        a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.bossDeadNeedsRecord == b.bossDeadNeedsRecord &&
+        a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
         a.patrolGateDirection == b.patrolGateDirection && a.patrolGateEndPull == b.patrolGateEndPull &&
         a.repullSharedSpawns == b.repullSharedSpawns &&
         a.patrollerShotGate == b.patrollerShotGate &&

@@ -279,6 +279,8 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
     tuning.standPullWanderWaitMs = TuneU32(tune, "standPullWanderWaitMs", tuning.standPullWanderWaitMs);
     if (const MiniJson::Value* found = tune.Find("stealthPassedDeadClear"); found && found->kind == MiniJson::Value::Bool)
         tuning.stealthPassedDeadClear = found->b;
+    if (const MiniJson::Value* found = tune.Find("bossDeadNeedsRecord"); found && found->kind == MiniJson::Value::Bool)
+        tuning.bossDeadNeedsRecord = found->b;
     if (const MiniJson::Value* found = tune.Find("patrollerShotGate"); found && found->kind == MiniJson::Value::Bool)
         tuning.patrollerShotGate = found->b;
     if (const MiniJson::Value* found = tune.Find("stallShortStepOff"); found && found->kind == MiniJson::Value::Bool)
