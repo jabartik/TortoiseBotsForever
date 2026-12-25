@@ -2,9 +2,8 @@
 //   1. the dead-lead raise (#1265) is never aimed beside a member below the surface: the next dry one is taken, and with
 //      everybody waiting in the pool the last point; only dry ground counts, so a member wading is passed over too;
 //   2. a pull row whose target stands deep under water: it is pulled from above, the fight it cannot join is let go and
-//      the row is skipped as not cleared, so the run goes on; a unit near the surface stays a fight.
-//
-//   3. who counts as swimming (MemberInWater), which the swimmer waits and brings ask.
+//      the row is skipped as not cleared, so the run goes on; a unit near the surface stays a fight;
+//   3. who counts as swimming (MemberInWater): the waits for swimmers and the order to fetch a member use it.
 //
 // With everybody who waits in the water, the dead are raised at the latest dry clear point; with none, the old wait.
 //
@@ -230,7 +229,7 @@ static void TestWhoCountsAsSwimming()
     CHECK(Swims(-6.0f, true, -20.0f));
     CHECK(!Swims(0.5f, false, -20.0f));              // above the surface
     CHECK(!Swims(-1.5f, false, -20.0f, false));      // no liquid at her spot: dry, whatever the surface above says
-    CHECK(!Swims(-1.0f, true, -1.0f));               // wading: her flag alone makes no swimmer of her
+    CHECK(!Swims(-1.0f, true, -1.0f));               // wading: the floor is 1 yd below the surface, whatever her flag says
 }
 
 int main()

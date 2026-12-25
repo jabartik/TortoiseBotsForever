@@ -3,7 +3,7 @@ real player.
 
 The rules are pure (ai/playerbot/policy/combat/ReachArrivalPolicy.h and TankPlayerPullPolicy.h) and
 tools/test_reach_arrival_policy.cpp / tools/test_tank_player_pull_policy.cpp exercise them standalone. These pins prove the
-live code reaches them.
+live code reaches them. The last four pin that a hold, a stand pull and a line-of-sight pull keep the tank in place.
 
 Run: python3 -m unittest forever/tools/test_tank_fast_wiring.py
 """
