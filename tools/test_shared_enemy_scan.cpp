@@ -234,6 +234,23 @@ int main()
         CHECK(PlanEnemyScan(wide, read, kShared) == EnemyScanPlan::ScanOwn, "1.5 s later: too old");
     }
 
+    // Neither a newer-scan refilter nor the same AI update takes a scan over to another map or instance copy.
+    {
+        EnemyScanStamp const wide{ 5000, 7, 1, 4, kShared };
+        for (bool refilter : { false, true })
+            for (bool fullRate : { false, true })
+            {
+                EnemyScanRead read{ 5002, 7, 1, 4, 500, 60.0f, fullRate };
+                read.refilter = refilter;
+                CHECK(PlanEnemyScan(wide, read, kShared) == EnemyScanPlan::UseStored, "same place: shared");
+                read.instanceId = 5;
+                CHECK(PlanEnemyScan(wide, read, kShared) == EnemyScanPlan::ScanStored, "another instance copy, same update: scan");
+                read.instanceId = 4;
+                read.mapId = 0;
+                CHECK(PlanEnemyScan(wide, read, kShared) == EnemyScanPlan::ScanStored, "another map, same update: scan");
+            }
+    }
+
     // A sight distance with a fraction: the whole-yard qualifier still counts as the wide scan.
     {
         EnemyScanStamp const none;
