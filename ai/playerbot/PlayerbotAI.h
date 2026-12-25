@@ -449,6 +449,9 @@ public:
     // rejoins after the fight. Used by the .bot tactical orders and the
     // whispered attack.
     void EndStayForOrder();
+    bool KitPending() const { return kitPending_; }
+    void SetKitPending(bool on) { kitPending_ = on; }
+
     // The run's own hold (`.tb run`'s stay, come and direct steps, and the
     // lead bot's stand between pulls) is marked on the bot it holds, so a
     // fight can lift it without touching a `stay` a player gave the bot. The
@@ -1488,6 +1491,7 @@ protected:
     ai::MageFightObserveGate mageFightObserveGate_;
     ai::MageFightClock mageFightClock_; // one area-spell clock per fight (MageFightClockPolicy.h)
     bool runHealOnly_ = false;      // see RunHealOnly
+    bool kitPending_ = false;
     bool runHoldActive_ = false;    // see RunHoldActive/LiftRunHold
     bool stayStopOnAdd_ = true;     // false while a sight pull's straggler hold writes "stay" (ChangeStrategyWithoutStayStop)
     enum class SightHoldState : uint8 { None, Installed, Owed };

@@ -601,18 +601,35 @@ void RelaxTankForPull(Player* tank, PlayerbotAI* ai, bool fromRun)
 // Role: the forced role of the AI, then a rebuild of the kit from it (the slice's AiFactory reads it), then the movement mode back as it was.
 void ApplyKit(PlayerbotAI* ai, uint8 role, bool setRole)
 {
+    if (setRole)
+        ai->SetForcedRole(role);
+    // ResetStrategies drops the sight overlay and ends the pull window. Coalesce
+    // rebuilds until the owner releases the hold, including any movement still owed.
+    ai->SetKitPending(ai->SightHoldActive() || ai->HasPullWindow());
+    if (ai->KitPending())
+        return;
+
     bool const freeMove = ai->HasStrategy("free", BotState::BOT_STATE_NON_COMBAT);
     bool const stay = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
     bool const guard = ai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
     // #1265: the run's stay stays the run's through the new kit; unmarked, the run's end takes it for the player's and the bot stands on.
     bool const runStay = stay && ai->RunHoldActive();
-    if (setRole)
-        ai->SetForcedRole(role);
+    bool const wander = ai->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT);
+    bool const passive = ai->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT);
+    // The saved position map predates the current orders. Keep the live map as a
+    // whole, except for a leftover pull anchor with no window to release it.
+    auto live = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+    auto const pull = live.find("pull hold");
+    if (pull != live.end() && pull->second.isSet())
+        live.erase("stay");
     // A new role or spec tab re-targets every gear pass; the usages cached
     // under the old one must not survive into the next equip or vendor pass.
     ai->ClearCachedItemUsage();
     ai->ResetStrategies();
-    ai->SetMovementStrategy(freeMove ? "free" : (stay ? "stay" : (guard ? "guard" : "follow")));
+    ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get().swap(live);
+    char const* mode = freeMove ? "free" : stay ? "stay" : guard ? "guard" :
+        wander ? "wander" : passive ? "passive" : "follow";
+    ai->SetMovementStrategy(mode);
     if (runStay)
         ai->SetRunHoldActive(true);
 }
@@ -2802,6 +2819,8 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
 
     // The sight hold's overlay never outlives what placed it (SuperviseSightHold): a missed release path leaves nothing parked.
     SuperviseSightHold(bot, ai);
+    if (ai->KitPending() && !ai->SightHoldActive() && !ai->HasPullWindow())
+        ApplyKit(ai, ai->GetForcedRole(), false);
 
     // M3 (D7): re-enforce the per-bot toggle settings every tick, so a ResetStrategies or a `co`/`nc` change of the same
     // strategy does not win over the host table.
@@ -3663,6 +3682,23 @@ bool ApplyLosStragglerHold(Player* bot, uint32 losSerial, std::string& why)
         return false;
     }
     return true;
+}
+
+// The core signals map entry even when the destination is another copy of the
+// same dungeon. Position entries alone cannot distinguish those copies.
+void ForgetMapAnchors(Player* player)
+{
+    PlayerbotAI* const ai = AiOf(player);
+    if (!ai || !ai->GetAiObjectContext())
+        return;
+    if (ai->SightHoldInstalled())
+        ai->ReleaseSightHold(true);
+    ai->ReleasePullHold();
+    auto& positions = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+    for (char const* key : { "stay", "guard", "return", "random", "pull hold" })
+        positions.erase(key);
+    if (ai->RunHoldActive())
+        ai->LiftRunHold(true);
 }
 
 // The ground watch of `.tb order` (TbOrdersApi.h): the one place the console and the script provider agree on when a queued order drops it.
