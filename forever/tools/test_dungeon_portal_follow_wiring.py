@@ -56,7 +56,7 @@ class PortalFollow(unittest.TestCase):
         self.assertIn("if (far && me->GetMap()->IsDungeon())\n        NoteBehind(bot, me, master);", think)
         body = MGR[MGR.index("void BotMgr::NoteBehind("):MGR.index("bool BotMgr::FollowThroughPortal(")]
         for needle in ("BotLedRunLead(me).IsEmpty()", "engine::FollowsNow(me)", "StaysOutside(",
-                       "WatchBehind(bot.behind,", "BehindLine(names, farthest)"):
+                       "WatchBehind(bot.behind,", "BehindLine(names, farthest, master->IsAlive())"):
             self.assertIn(needle, body)
         for never in ("MovePoint", "GetMotionMaster", "SetStandState", "TeleportTo"):
             self.assertNotIn(never, body)

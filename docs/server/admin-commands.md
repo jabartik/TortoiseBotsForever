@@ -140,6 +140,13 @@ Decision capture is not a command: it starts with a run when `AiPlayerbot.Decisi
 
 ## Diagnostics
 
+Administrators and the server console can run `.tb arena group <bot>[,<bot>...] dummy [seconds]` with 2 to 10 distinct,
+online, ungrouped free bots from pool or configured test accounts. Only one group bench can run at a time. The bots
+form a temporary party or raid at one passive boss dummy. They use their current roles and return to where they stood.
+The default is 60 seconds and the range is 10 to 600. The server log has `[BENCH] group start` and `[BENCH] group end`
+around the usual `[BENCH] result` and per-spell lines for each bot. If a bot cannot join, the refusal names it and
+gives the reason. The fight starts only after everyone arrives.
+
 | Command | What it does |
 | :--- | :--- |
 | `.tb status` | Module enabled state and the number of bot sessions. |
@@ -158,6 +165,12 @@ Decision capture is not a command: it starts with a run when `AiPlayerbot.Decisi
 | `.tb snapshot <bot\|party [leader]> [limit=<1-10>] [page=<n>]` | What a bot has, as data: class, spec, level, spent talents, and worn items with level, stats, enchant and source. Read-only; see [Bot Snapshot](../play/commands/bot-snapshot.md). |
 | `.tb camp add [name]`, `.tb camp show [range\|all]`, `.tb camp remove <id>`, `.tb camp check`, `.tb camp now <bot> [spotId\|join]`, `.tb camp status [bot]`, `.tb camp party <player>` | The bots' camp spots: save one where you stand (checked as a bot checks it: floor, outdoors, dry, level ground, not a capital, 50 yd from the next), list, delete, check every spot's ground now (loads its grid; bad ones are set aside until restart). `now` starts a camp at once without the chance roll or the bot's cooldown (a spot id teleports the bot there; `join` sits it at the nearest fire within 30 yd); `status` shows one bot's camp (with the features at its fire, the next feature it would place and its cooldown), or the fire kinds, the number of camp features bots can place and the active bot camps; `party` runs a player's `campfire` order for their group's bots (tests). |
 | `.tb raidchat status` | The party/raid mechanic calls: the master switch, each trigger switch, the bomb spell ids this core knows, the sent and dropped counters per event and per reason, and the groups being tracked. See [Party settings](settings/party.md#raid-and-party-chat-calls). |
+
+Administrators can use `.tb gearup` on player-owned bots they control. A Fury warrior who can dual wield gets one-handed
+weapons in both hands when suitable items are available. In each quality tier, Fury favors a slower main-hand weapon
+among weapons within five percent of the best score. When comparing weapons of different qualities for a worn slot,
+the role score decides, with higher item level breaking a tie.
+An Arms warrior who already has a two-hander keeps that weapon setup, and a tank takes a shield.
 
 ## Configuration reload
 

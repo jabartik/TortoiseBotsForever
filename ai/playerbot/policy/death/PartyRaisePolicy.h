@@ -176,6 +176,33 @@ namespace partyraise
         return leg < kMinLegYd ? kMinLegYd : leg;
     }
 
+    struct RaiseStallWatch
+    {
+        static constexpr float kProgressYd = 10.0f;
+        static constexpr std::uint32_t kStallMs = 30000;
+        // Combat can suspend reach checks without resetting the watch.
+        static constexpr std::uint32_t kMaxCheckGapMs = 10000;
+
+        RaiseTargetKey key{};
+        float bestYd = 0.0f;
+        std::uint32_t sinceMs = 0;
+        std::uint32_t lastMs = 0;
+
+        bool Watch(RaiseTargetKey const& body, float wayYd, std::uint32_t nowMs)
+        {
+            if (key != body || wayYd <= bestYd - kProgressYd || nowMs - lastMs > kMaxCheckGapMs)
+            {
+                key = body;
+                bestYd = wayYd;
+                sinceMs = nowMs;
+            }
+            lastMs = nowMs;
+            return nowMs - sinceMs >= kStallMs;
+        }
+
+        void Reset() { *this = {}; }
+    };
+
     // Whether a way that ends near a body lets her raise it. A path that stops short of it (the far side of a thin wall)
     // counts only when the body is in sight from there or from where she stands; a close body out of sight counts only
     // with a path that arrives on it and is short.
@@ -335,11 +362,16 @@ namespace partyraise
         return "I need mana first, then I raise " + bodyName + ".";
     }
 
-    // No way at all (a wall, a ledge): its own words and its own bit, so a pack later is still named.
+    // A stalled or missing route has its own bit, so enemies found later can still be reported.
     inline constexpr std::uint8_t kRaiseNoWaySaid = 4;
 
-    inline std::string RaiseNoWayLine(std::string const& bodyName)
+    inline constexpr char kRaiseReleaseAdvice[] = " You can wait, or release and come back in.";
+    inline constexpr char kRaiseStallAdvice[] = " You can wait while I keep trying.";
+
+    inline std::string RaiseNoWayLine(std::string const& bodyName, bool stalled)
     {
+        if (stalled)
+            return "I am not getting closer to " + bodyName + ".";
         return "I cannot reach " + bodyName + ", I find no way there.";
     }
 

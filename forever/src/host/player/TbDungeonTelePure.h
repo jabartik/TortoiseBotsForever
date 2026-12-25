@@ -14,6 +14,7 @@
 
 #include <cctype>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -321,6 +322,29 @@ inline constexpr std::uint32_t kCooldownCapS = 3600;
 // automatic catch-up puts on a bot is no part of this: the order summons it like the others.
 inline constexpr std::uint32_t kBotWaitMs = 30000;
 inline constexpr std::uint32_t kBotRetryMs = 500;
+inline constexpr float kNearbyYards = 40.0f;
+
+enum class CallerPlace { Entrance, Inside, Left };
+enum class CallerState { Ready, Dead, InFlight };
+
+struct PortalDistances
+{
+    float fromCaller;
+    float fromLanding;
+};
+
+inline CallerPlace PlaceOfCaller(std::uint32_t map, std::uint32_t entranceMap, std::uint32_t dungeonMap, float landingYd,
+    std::optional<PortalDistances> portal = std::nullopt)
+{
+    if (map == dungeonMap)
+        return CallerPlace::Inside;
+    if (map != entranceMap)
+        return CallerPlace::Left;
+    float const radius = portal ? portal->fromLanding + kNearbyYards : kNearbyYards;
+    if (landingYd <= radius || (portal && portal->fromCaller <= radius))
+        return CallerPlace::Entrance;
+    return CallerPlace::Left;
+}
 
 // One bot of the order, as it stands now.
 struct BotLook
@@ -396,10 +420,10 @@ inline std::string PlainReason(BotBring const& r)
 }
 
 // One pass over the bots still pending: `look(id)` reads a bot, `bring(id)` summons it to the caller. A bot that is finished
-// leaves `pending`, so its reason is recorded once. `callerLeft`: the caller is no longer on the landing map (nothing follows
-// him). `waitOver`: nothing is put off any more.
+// leaves `pending`, so its reason is recorded once. Inside, the normal portal follow gets the rest of the wait.
 template <typename Id, typename Look, typename Bring>
-void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, bool callerLeft, bool waitOver, Look look, Bring bring)
+void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, CallerPlace place, bool waitOver, CallerState state,
+    Look look, Bring bring)
 {
     for (auto it = pending.begin(); it != pending.end();)
     {
@@ -411,10 +435,30 @@ void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, bool callerLeft, 
             it = pending.erase(it);
             continue;
         }
-        if (callerLeft)
-            why = "you moved on before it was ready";
+        if (place == CallerPlace::Left)
+            why = "you left the dungeon entrance before it was ready";
+        else if (!away && bot.battleground)
+            why = "it is in a battleground";
+        else if (place == CallerPlace::Inside)
+        {
+            if (!waitOver)
+            {
+                ++it;
+                continue;
+            }
+            why = "it has not entered the dungeon";
+        }
         else if (bot.here && !bot.mayBring)
             why = bot.inRun ? "it is in a running dungeon run" : "it is not yours to summon";
+        else if (state != CallerState::Ready)
+        {
+            if (!waitOver)
+            {
+                ++it;
+                continue;
+            }
+            why = state == CallerState::Dead ? "you are dead" : "you are on a taxi";
+        }
         else if (away)
         {
             if (!waitOver)
@@ -424,8 +468,6 @@ void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, bool callerLeft, 
             }
             why = bot.here ? "it is still being teleported" : "it is not in the world";
         }
-        else if (bot.battleground)
-            why = "it is in a battleground";
         else
         {
             BotBring const result = bring(it->id);
@@ -442,7 +484,7 @@ void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, bool callerLeft, 
             }
             why = PlainReason(result);
         }
-        out.failed.push_back(it->name + " did not come: " + why);
+        out.failed.push_back(it->name + " was not summoned: " + why);
         it = pending.erase(it);
     }
 }
@@ -456,7 +498,7 @@ inline std::string OutcomeLine(std::string const& key, Outcome const& out)
     for (std::size_t i = 0; i < out.failed.size() && i < 10; ++i)    // a raid's line stays readable
         line += "; " + out.failed[i];
     if (out.failed.size() > 10)
-        line += "; and " + std::to_string(out.failed.size() - 10) + " more did not come";
+        line += "; and " + std::to_string(out.failed.size() - 10) + " more were not summoned";
     return line;
 }
 }

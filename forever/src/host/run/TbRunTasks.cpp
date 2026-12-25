@@ -376,7 +376,8 @@ void ReleaseOpenWalk(ObjectGuid owner, Task const& task)
         {
             // The follow forgets the run hold the walk left too (a fight's end would replay it). A bot it cannot reach now (dead, between
             // maps) takes the movement mode alone.
-            if (!bot->IsInWorld() || !h3::ReleaseHopStay(bot, ObjectAccessor::FindPlayer(owner)))
+            if (!bot->IsInWorld() ||
+                !h3::ReleaseHopStay(bot, ObjectAccessor::FindPlayer(rec && rec->pl.guide ? rec->commander : owner)))
                 if (PlayerbotAI* ai = AiOf(bot))
                     ai->SetMovementStrategy("follow");
         });
@@ -1500,6 +1501,32 @@ std::uint32_t LockpickingNeeded(Player* bot, GameObject* go)
 {
     RC::LockFacts const facts = GoLockFacts(bot, go);
     return facts.skillId == SKILL_LOCKPICKING ? facts.reqSkill : 0;
+}
+
+bool Locked(Player* bot, GameObject* go, std::uint32_t& keyItem, bool& opens)
+{
+    keyItem = 0;
+    opens = false;
+    if (!bot || !go)
+        return false;
+    RC::LockFacts const facts = GoLockFacts(bot, go);
+    keyItem = facts.keyItem;
+    opens = JudgeLock(facts).ok;
+    return facts.keyItem != 0 || facts.skillId != 0;
+}
+
+bool OrderedSince(ObjectGuid leader, std::string const& botName)
+{
+    auto const found = Table().find(leader);
+    if (found == Table().end())
+        return false;
+    for (auto const& entry : found->second.byBot)
+    {
+        Task const& task = entry.second;
+        if (StringEqualI(task.botName, botName))
+            return task.walkSeq != 0 && h3::LastCommandSeq(task.bot) > task.walkSeq;
+    }
+    return false;
 }
 
 // The nearest living creature of the entry around the bot (a run's own NPC, by what a client would see in range).

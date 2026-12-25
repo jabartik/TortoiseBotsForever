@@ -673,6 +673,7 @@ void AiFactory::AddDefaultCombatStrategies(Player* player, PlayerbotAI* const fa
     if (tbhost::botsay::Enabled())
         combatEngine->addStrategy("say");
     combatEngine->addStrategy("dungeon");
+    combatEngine->addStrategy("potions");
     combatEngine->addStrategy("racials");
     // The answer to a text emote aimed at the bot works in combat too (the emote strategy's combat half is only the two
     // receive rows; the ambient emote, talk and suggestion rows stay non-combat).

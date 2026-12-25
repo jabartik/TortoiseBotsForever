@@ -26,6 +26,16 @@
 
 namespace
 {
+    struct WalkPoint
+    {
+        float x;
+        std::uint32_t map;
+
+        std::uint32_t GetMapId() const { return map; }
+        float distance(WalkPoint const& other) const { return std::fabs(x - other.x); }
+        bool operator==(WalkPoint const& other) const { return x == other.x && map == other.map; }
+    };
+
     // Minimal faithful mirror of TravelNode + TravelNodeMap::removeLowNodes / removeNode to prove under ASan / _GLIBCXX_DEBUG
     // that overlapping directed reachability components (< 5 nodes) and link-only / path-only edges are pruned without a
     // use-after-free or double delete.
@@ -162,6 +172,30 @@ namespace
 
 int main()
 {
+    struct MapEntry
+    {
+        bool hasFiles;
+    };
+    MapEntry const withFiles{ true }, withoutFiles{ false };
+    struct MapCase
+    {
+        std::uint32_t id;
+        MapEntry const* entry;
+        bool accepted;
+    };
+    MapCase const maps[] = {
+        { 0, &withFiles, true },
+        { 2981, nullptr, false },
+        { 1, &withoutFiles, true },
+    };
+    ai::TravelGenSkippedMaps skipped;
+    for (MapCase const& map : maps)
+        CHECK(ai::TravelGenAcceptMap(map.id, map.entry, &skipped) == map.accepted);
+    CHECK(skipped.size() == 1);
+    CHECK(skipped.at(2981) == 1);
+    CHECK(!ai::TravelGenAcceptMap(2981, false, &skipped));
+    CHECK(skipped.at(2981) == 2);
+
     std::cout << "Starting TravelGraphGenPolicy tests...\n";
 
     // Constants match the sparse first-boot density rules.
@@ -185,6 +219,51 @@ int main()
     CHECK(ai::TravelGenIsTwoPointJump(2, 12.0f));
     CHECK(!ai::TravelGenIsTwoPointJump(2, 5.0f));
     CHECK(!ai::TravelGenIsTwoPointJump(3, 50.0f));
+
+    using WalkPath = std::vector<WalkPoint>;
+    WalkPath const empty;
+    WalkPath const failed{ { 0.0f, 0 } };
+    WalkPath const forward{ { 0.0f, 0 }, { 10.0f, 0 } };
+
+    struct JoinCase
+    {
+        WalkPath forward;
+        WalkPath back;
+        bool joins;
+    };
+
+    JoinCase const joins[] = {
+        { empty, empty, false },
+        { empty, forward, false },
+        { forward, empty, false },
+        { failed, failed, false },
+        { failed, { { 20.0f, 0 }, { 1.0f, 0 } }, false },
+        { forward, { { 10.0f, 0 } }, false },
+        { forward, { { 20.0f, 0 }, { 10.0f, 0 } }, true },
+        { forward, { { 20.0f, 0 }, { 14.9f, 0 } }, true },
+        { forward, { { 20.0f, 0 }, { 15.0f, 0 } }, false },
+        { forward, { { 20.0f, 0 }, { 16.0f, 0 } }, false },
+        { forward, { { 20.0f, 1 }, { 10.0f, 1 } }, false },
+        { forward, { { 20.0f, 0 }, { std::numeric_limits<float>::quiet_NaN(), 0 } }, false },
+    };
+    for (auto const& row : joins)
+        CHECK(ai::TravelGenCanJoinWalkPaths(row.forward, row.back) == row.joins);
+
+    struct SavedPathCase
+    {
+        WalkPath path;
+        bool singlePoint;
+    };
+
+    SavedPathCase const savedPaths[] = {
+        { empty, false },
+        { failed, true },
+        { { { 0.0f, 0 }, { 0.0f, 0 }, { 0.0f, 0 } }, true },
+        { forward, false },
+        { { { 0.0f, 0 }, { 10.0f, 0 }, { 0.0f, 0 } }, false },
+    };
+    for (auto const& row : savedPaths)
+        CHECK(ai::TravelGenIsSinglePointPath(row.path) == row.singlePoint);
 
     // Endpoint cliff step rejection: vertical > 10 yd with v/h > 2 is rejected.
     CHECK(ai::TravelGenEndpointStepTooSteep(12.0f, 4.0f));

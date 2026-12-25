@@ -670,7 +670,17 @@ one spare.
 The server logs `[run] ammo refill` when it adds ammunition. A refill that adds none reports no room only if a new stack
 was needed and had no available slot. If the inventory check refuses a stack for an empty slot, the log gives its error code.
 
-With `TortoiseBots.Run.StockPotions = 1` (default `1`), at run start every host bot of the party gets 5 healing potions of the best kind for its level, and every mana user that is not a tank 5 mana potions; at an out-of-combat rest or step boundary a bot with fewer than 2 of a kind left gets 5 more. A stack never takes one of the bot's last 4 free bag slots (the server log says when a bot got none). Each stack is soulbound, lies in its own slot and is drunk before the bot's own potions. When the run ends, when the bot leaves the party and when a real player joins, the run takes back what is left of it; a bot that is teleporting then is asked again when it has landed. Hired companions (they carry their own), a player's own bots and player characters get none, and a party with a real player gets none at all. A healer drinks a mana potion below 65 % mana as always; in a run the server leads the tank drinks a healing potion below 30 % health (otherwise `AiPlayerbot.CriticalHealth`, 20 %). Potions share one 2 minute cooldown.
+With `TortoiseBots.Run.StockPotions = 1` (default `1`), at run start each eligible host bot gets 5 healing potions of
+the best kind for its level if it has fewer than 5. Mana users outside the tank role also get 5 mana potions under the
+same rule. At an out-of-combat rest or step boundary, a bot with fewer than 2 of a kind left gets 5 more. A stack never
+takes one of the bot's last 4 free bag slots. Hired companions and a player's own bots use their own supplies. A party
+with a real player gets no run potions.
+
+Each run stack is soulbound and uses its own bag slot. On a healing-potion choice the bot uses the run's stock first.
+For mana, it uses the best ready potion and drinks the run's stack before its own of the same kind. When the run ends,
+the bot leaves, or a real player joins, the run takes back the rest, waiting for the bot to land if it is teleporting.
+The usual [combat mana rules](../classes/overview.md#combat-mana-recovery) apply. The tank in a bot-led run drinks a
+healing potion below 30% health. Healing and mana potions share a two-minute cooldown.
 
 What a run gives (the plan's keys and other items, the potions) lives in memory only: it is never saved, never joins a stack of the bot's own, and cannot be traded, mailed, sold or auctioned. After a crash, a restart or the bot's logout it is gone; looted copies of the same item stay with the bot. The run hands plan items out again only when no bot holds any item it gave for the plan (a used-up one still counts until the run takes it back), and then to every bot that lacks one. A bag upgrade leaves lent items where they are, and a bot's upkeep and crafting leave them alone. There is no table and nothing to clean up at a login or a start (an older version's ledger is renamed to `ai_run_given_item_old` and no longer read; the items it lists stay with their bots).
 With `AiPlayerbot.DungeonRunFightForward = 1` (default `1`), the next pack within 30 yd is pulled from where the tank stands.
@@ -790,14 +800,31 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   With you dead or more than 40 yd away they fight as usual. A wipe, or 5 s out of combat, starts your hits over.
 - **While you are away:** when you are dead or outside the dungeon, a bot that comes back in waits where it came in and follows
   you again when you are in.
-- **What you read:** one chat line per next step: what stands there now, how many, how far and which way (`.bot run status`
-  reads from where you stand). A step is done when its units are dead, whoever pulled them; one that is not spawned closes by
-  itself. Kill a later pack and the steps you walked past (within 30 yd, same floor) count as passed (a door or a key is never
-  passed); passed bosses and objects are named in chat. A pack you never came near stays the next one. `.bot run skip` goes on
-  by hand. While anybody of the party is dead nothing moves. Only steps that ask something of you are named; a room that must be
-  clear is named by the nearest enemy left in it and closes by itself, walks and waits close at once.
-- **Objects:** doors, levers, keys, talks and events are yours: do them (or order a bot), then `.bot run skip` if the run
-  still names the step.
+- **What you read:** each step's instruction appears once per state. It names what stands there now, how many, how far
+  and which way (`.bot run status` reads from where you stand). A step is done when its units are dead, whoever pulled them.
+  An unspawned pack closes by itself. Kill a later pack and the steps you walked past (within 30 yd, same floor)
+  count as passed. Doors and keys are required steps. The guide names passed bosses and objects in chat.
+  A pack you never came near stays the next one. `.bot run skip` goes on by hand. The guide pauses while anyone in the
+  party is dead. Once everyone is alive again, chat can show each instruction for the current step once more.
+  Only steps that ask something of you are named; a room that must be
+  clear is named by the nearest enemy left in it and closes by itself. You walk the route at your own pace.
+- **Doors, levers and chests:** a nearby free bot can open ordinary ones while the party is out of combat and the spot
+  is safe. The guide gives directions to an object farther than 60 yards away. Within reach it tells you if the object
+  still has to appear. You can open it yourself, and the bot turns back when the guide sees it open.
+  With `AiPlayerbot.DungeonRunBotKeysForPlayers = 0` (the default), you open locks yourself.
+  Bots use objects with group loot or need before greed.
+- **Events are yours:** you talk to people, use altars and summoning items, and start anything that may bring on a fight.
+  The guide tells you what to use and what follows. When the run can see that the event is already underway or done,
+  it stops asking you to start it. If the event resets after a wipe, the guide tells you in chat how to start it again.
+  For a door that opens when an event ends, the guide tells you to wait for it. You pick up any items it asks you to loot.
+  The guide warns you about the following objects even when the plan records them as ordinary opens.
+
+  - **Uldaman's keystone** opens the seal and wakes Ironaya.
+  - **The Defias Cannon** blasts the Iron Clad Door, exposing the Defias beyond it.
+  - **The Lyceum braziers** in Blackrock Depths open the way to Magmus once both are lit.
+  - **The shrine fires** in Blackfathom Deeps each summon a wave of enemies.
+  - **The Molten Core runes** must all be doused to bring out Majordomo Executus.
+
 - **Ends:** `.bot run stop`, the last step, your logout, somebody else leading, the party disbanded, the key switched off.
 
 ### Player-led runs
@@ -825,14 +852,16 @@ The `comment` column of a plan's `ai_dungeon_plan` row is a short note written w
 A plan whose map, creature, object or item this world's database does not have, or whose unit row stands away from its creature's spawn, is refused at load with one line per plan (`ai_dungeon_plan: plan '<name>' refused: <why>`), and the plan is not loaded; `.tb plan reload` refuses the whole reload while an old set is live, so a good plan set is never replaced by a partial one.
 
 To check a plan offline, run `python3 forever/tools/plan_scout.py --plan <plan> --out <directory>`.
-C10 checks patrols from spawn and movement data. It cannot see movement driven by scripts, including escorts.
-C11 reports pull unit rows with no fixed spawn as hints. It also hints when a pull has only targets with no fixed
-spawn, some have no unit rows, and the plan can move on before they appear. Loot immediately before the pull can
-trigger the spawn. A units hold immediately after the pull can wait and fight if it covers those targets. The
-scout also looks back past movement and rest for an object wait, proof of an object's use, or a hold for the
-targets or an event condition. A `wait_clear` can finish with an empty area. The spawn list cannot tell when a
-creature appears or which event summons it. Spawn rows count even when their creatures appear only in a random
-group or during an event. Repeated C11 hints list all affected sequences on one line and rank below other checks.
+C10 checks patrols from spawn and movement data. Its wait estimate excludes time in the default pack-clear band.
+The run can try a pull or mop up a lone survivor before it pauses. Scripted movement, including escorts, is outside
+the scout's movement data.
+C11 reports pull unit rows with no fixed spawn as hints. It also lists targets with neither a fixed spawn nor a
+unit row, including on pulls with other targets that have fixed spawns. Loot immediately before the pull can
+trigger the spawn. A units hold immediately after the pull can wait and fight if it covers those targets. The scout
+looks back past movement and rest for a hold on the targets. A nearby door or event condition can belong to a
+different encounter, so the hint stays unless the plan identifies the targets. Spawn rows count even when their
+creatures appear only in a random group or during an event. Repeated hints list all affected sequences on one line
+and rank below other checks.
 
 Check the walking map with `python3 forever/tools/plan_mesh_holes.py --plan blackfathom_deeps --mmaps /path/to/mmaps`
 or pass `--dump-plan FILE` for a single plan in the plan scout's SQL format. The checker uses the core's 3 × 5 × 3 yd

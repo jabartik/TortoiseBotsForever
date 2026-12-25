@@ -53,6 +53,14 @@ class PermissionGate(unittest.TestCase):
         for word in ("DirectExecute", "DirectCommitTransaction", "CharacterDatabase", "LoginDatabase", "WorldDatabase"):
             self.assertNotIn(word, self.text)
 
+    def test_owned_bot_can_receive_the_admin_gear_order(self):
+        command = self.text.partition("bool HandleGearup(")[2]
+        gear = self.text.partition("void GearUpTarget(")[2].partition("} // namespace")[0]
+        self.assertNotIn('"owned-bot"', command)
+        self.assertNotIn("IsOwnedBot(", command)
+        self.assertNotIn("IsOwnedBot(", gear)
+        self.assertIn("GearUpTarget(&reply, target, role", command)
+
 
 class EquipPath(unittest.TestCase):
     def setUp(self):
@@ -136,6 +144,43 @@ class EquipPath(unittest.TestCase):
 
     def test_a_two_hander_must_beat_the_worn_pair(self):
         self.assertIn("gearup::TwoHandBeatsPair(", self.text)
+
+    def test_fury_main_hand_uses_the_live_weapon_delay(self):
+        self.assertIn("gearup::PrefersSlowMainHand(context)", self.text)
+        self.assertIn("entry.mainHandDelay = proto->GetDelay()", self.text)
+        self.assertIn("worn.mainHandDelay = currentProto->GetDelay()", self.text)
+
+    def test_fury_speed_order_is_limited_by_the_score_band(self):
+        pure = read(PURE)
+        preferred = pure.partition("inline bool Preferred(")[2].partition("\n}")[0]
+        order = pure.partition("inline void OrderCandidates(")[2].partition("\n}")[0]
+        self.assertNotIn("mainHandDelay", preferred)
+        self.assertIn("WithinScoreBand(", order)
+
+    def test_fury_worn_weapon_uses_the_same_score_band(self):
+        pure = read(PURE)
+        replaces = pure.partition("inline bool Replaces(")[2].partition("\n}")[0]
+        self.assertIn("WithinScoreBand(", replaces)
+        self.assertLess(replaces.index("WithinScoreBand("), replaces.index("return candidate.mainHandDelay > worn.mainHandDelay"))
+
+    def test_fury_worn_weapon_uses_score_across_qualities(self):
+        pure = read(PURE)
+        replaces = pure.partition("inline bool Replaces(")[2].partition("\n}")[0]
+        self.assertIn("candidate.quality == worn.quality && candidate.mainHandDelay != worn.mainHandDelay", replaces)
+        self.assertNotIn("return candidate.quality", replaces)
+
+    def test_fury_worn_two_hander_gives_way_after_dual_wield_is_learned(self):
+        worn = self.text.partition("bool WornBlocks(")[2].partition("int32 ScoreItem(")[0]
+        self.assertIn("ai::WornWeaponBlocksSpec(", worn)
+        self.assertIn("target->CanDualWield()", worn)
+
+    def test_loot_upgrades_respect_the_warrior_weapon_setup(self):
+        usage = read(ROOT / "ai/playerbot/strategy/values/ItemUsageValue.cpp")
+        slots = usage.partition("uint8 ItemUsageValue::GetPreferredEquipSlot(")[2]
+        gate = "!ai::WarriorHandUpgradeFits("
+        self.assertIn(gate, slots)
+        self.assertLess(slots.index(gate), slots.index("if (!equipped)"))
+        self.assertIn("!TortoiseBots::BotMgr::Instance().IsOwnedBot(bot->GetGUID())", slots[:slots.index(gate)])
 
 
 class ReplacedPiece(unittest.TestCase):

@@ -25,6 +25,8 @@ RescueSpotVerdict RescueSpotJudge(bool floorFound, float floorZ, float z, bool w
 
 std::string MoveOrder(float x, float y, float z, bool direct);
 
+std::string EntryArg(std::uint32_t entry, float x, float y, float z);
+
 void EnterPhase(Run& r, Phase p);
 
 void ForgetLootAhead(Run& r);
@@ -450,6 +452,8 @@ std::size_t EventStartStep(const Run& r);
 std::size_t EventGossipStartStep(const Run& r);
 
 const PlanStep* CrewKeyHold(const Run& r);
+
+bool HoldDataReached(const PlanStep& s, long long data);
 
 bool HoldSweepNearDue(const Run& r);
 

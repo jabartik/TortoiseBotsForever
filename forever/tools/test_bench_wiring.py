@@ -24,6 +24,39 @@ def read(rel):
 
 
 class BenchWiringTest(unittest.TestCase):
+    def test_group_bench_preflights_the_whole_roster(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp")
+        self.assertIn("bool HandleGroupBench(", engine)
+        launch = engine[engine.index("bool HandleGroupBench("):engine.index("void StartNextAll(")]
+        self.assertLess(launch.index("SEC_ADMINISTRATOR"), launch.index("ResolveBot("))
+        self.assertLess(launch.index("GroupBenchState()"), launch.index("ResolveBot("))
+        check = engine[engine.index("char const* CheckGroupMember("):engine.index("Player* OpenBenchParty(")]
+        for token in ("CheckFight(", "IsFreePoolBot(", "CreateAccountAllowed(", "BotInLiveRun("):
+            self.assertIn(token, check)
+        self.assertLess(launch.index("CheckGroupMember("), launch.index("MoveToSlot("))
+        self.assertIn("ReturnCancelledMembers(group, 0)", launch)
+
+    def test_group_bench_waits_for_every_bot_and_spawns_once(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp")
+        self.assertIn("void TickGroupBench(", engine)
+        tick = engine[engine.index("void TickGroupBench("):engine.index("bool HandleGroupBench(")]
+        self.assertLess(tick.index("if (!allReady)"), tick.index("Spawn("))
+        self.assertEqual(tick.count("Spawn("), 1)
+        self.assertIn("BeginBench(", tick)
+        self.assertIn('"[BENCH] group start', engine)
+        self.assertIn('"[BENCH] group end', engine)
+        finish = engine[engine.index("void FinishGroupBench("):engine.index("void TickGroupBench(")]
+        self.assertIn("CloseBenchParty(group)", finish)
+        self.assertIn("Finish(fight,", finish)
+        self.assertIn("CloseGroupBench(group, reason)", finish)
+
+    def test_dummy_damage_is_attributed_to_each_owner(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp")
+        for hook in ("OnHitOutcome", "OnDamageSpell", "OnDamage"):
+            body = engine.split(f"void {hook}(", 1)[1].split("\nvoid ", 1)[0]
+            self.assertIn("FindAttackingBenchLocked(", body)
+        self.assertIn("FindDummyFightLocked(victim->GetGUID())", engine.split("void OnDamage(", 1)[1])
+
     def test_scripts_forward_damage_hooks_to_arena(self):
         scripts = read("forever/src/TbScripts.cpp")
         on_spell = scripts[scripts.index("void OnDamageSpell("):scripts.index("void OnHealOutcome(")]
@@ -45,7 +78,7 @@ class BenchWiringTest(unittest.TestCase):
         engine, stubs = arena_cpp.split("\n#else\n")
         body = engine[engine.index("void OnHitOutcome("):engine.index("void OnDamageSpell(")]
         self.assertLess(body.index("g_activeBenches.load("), body.index("FightsMutex()"))
-        for token in ("RecordCrit(", "RecordMiss(", "swingMiss.Roll(", "owner->GetGUID() != f->botGuid"):
+        for token in ("RecordCrit(", "RecordMiss(", "swingMiss.Roll(", "FindAttackingBenchLocked("):
             self.assertIn(token, body)
         self.assertNotIn("RecordDamage(", body)
         self.assertIn("swingMiss.Take(", engine[engine.index("void OnDamageSpell("):])
@@ -79,13 +112,14 @@ class BenchWiringTest(unittest.TestCase):
 
     def test_travel_waits_for_a_bot_in_far_teleport(self):
         arena_cpp = read("forever/src/host/cmd/TbArena.cpp")
-        tick = arena_cpp[arena_cpp.index("void TickFight("):arena_cpp.index("} // namespace\n\nbool HandleArena(")]
-        lost = tick[tick.index("if (!bot)"):tick.index("if (!fight.pet && HasLivingPet(bot))")]
-        # A far teleport hides the bot from FindPlayer: only the travel phase may wait, and it looks for the connected bot first.
-        for token in ("fight.phase == Phase::Travel", "ObjectAccessor::FindConnectedPlayer(fight.botGuid)",
+        lost = arena_cpp[arena_cpp.index("char const* TickArrival("):arena_cpp.index("void PrepareAtSlot(")]
+        for token in ("ObjectAccessor::FindConnectedPlayer(fight.botGuid)",
                       "->IsBeingTeleported()", "fight.travelMs += diff;", "StillOnTheWay("):
             self.assertIn(token, lost)
-        self.assertLess(lost.index("StillOnTheWay("), lost.index("EndGone(fight, "))
+        self.assertLess(lost.index("StillOnTheWay("), lost.index('"bot-not-in-world"'))
+        tick = arena_cpp[arena_cpp.index("void TickFight("):arena_cpp.index("char const* CheckFight(")]
+        self.assertLess(tick.index("fight.phase == Phase::Travel"), tick.index("TickArrival(bot, fight, diff)"))
+        self.assertLess(tick.index("TickArrival(bot, fight, diff)"), tick.index("EndGone(fight, reason)"))
 
     def test_catch_up_leaves_an_arena_bot_alone(self):
         mgr = read("forever/src/TbBotMgr.cpp")
@@ -103,7 +137,7 @@ class BenchWiringTest(unittest.TestCase):
         arena_cpp = read("forever/src/host/cmd/TbArena.cpp")
         tick = arena_cpp[arena_cpp.index("void TickFight("):arena_cpp.index("bool Launch(")]
         ready = tick[tick.index("if (fight.phase == Phase::Ready)"):tick.index("fight.phase = Phase::Fight;")]
-        self.assertIn("kSlotArriveYd", ready)
+        self.assertIn("!AtSlot(bot, fight)", ready)
         self.assertIn("fight.movedAway = true;", ready)
         self.assertLess(ready.index("bot-left-the-arena"), ready.index("SpawnAndEngage("))
 
@@ -113,8 +147,10 @@ class BenchWiringTest(unittest.TestCase):
         self.assertIn('"[ARENA] gone bot={} reason={}', helper)
         # The helper is the only way to end a fight as gone.
         self.assertEqual(arena_cpp.count("Finish(fight, Outcome::Gone"), 1)
-        for reason in ('"bot-not-in-world"', '"travel-timeout"', '"no-spawn"'):
+        for reason in ('"bot-not-in-world"', '"no-spawn"'):
             self.assertIn("EndGone(fight, " + reason, arena_cpp)
+        self.assertIn('return "travel-timeout"', arena_cpp)
+        self.assertIn("EndGone(fight, reason)", arena_cpp)
 
     def test_give_up_paths_exempt_ordered_training_dummy(self):
         for rel in (

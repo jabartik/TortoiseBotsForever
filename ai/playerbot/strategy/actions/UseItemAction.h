@@ -151,12 +151,14 @@ namespace ai
             std::list<Item*> items = AI_VALUE2(std::list<Item*>, "inventory items", getName());
             // A dungeon run's loan the bot may no longer use is not its item.
             items.remove_if([this](Item* item) { return TortoiseBots::RunGivenItems::Barred(item->GetGUID().GetCounter(), bot->GetGUID().GetCounter()); });
+            if (effect == SPELL_EFFECT_ENERGIZE)
+                return items.empty() ? 0 : BestOffCooldownItemId(items);
             if (items.empty())
             {
                 return sRandomItemMgr.GetRandomPotion(bot->GetLevel(), effect);
             }
 
-            // A dungeon run's potions are drunk before the bot's own.
+            // Healing potions from the run take priority over the bot's own.
             std::list<Item*> given;
             for (Item* item : items)
                 if (TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
@@ -215,6 +217,10 @@ namespace ai
     {
     public:
         UseManaPotionAction(PlayerbotAI* ai) : UsePotionAction(ai, "mana potion", SPELL_EFFECT_ENERGIZE) {}
+        bool isUseful() override;
+
+    protected:
+        bool Execute(Event& event) override;
     };
 
     class UseHearthStoneAction : public UseAction
@@ -655,31 +661,10 @@ namespace ai
     {
     public:
         UseDarkRuneAction(PlayerbotAI* ai) : UseItemIdAction(ai, "dark rune") {}
+        bool isUseful() override;
 
-        virtual bool isUseful() override
-        {
-            if(!UseItemIdAction::isUseful())
-                return false;
-
-            if (bot->GetClass() == CLASS_MAGE)
-            {
-                // Gem and rune share a cooldown line: prefer the free gem
-                // while one is held and ready; fall through to the rune
-                // once the gem is spent or on cooldown. Live H8: the old
-                // blanket mage block silenced the rune row for the whole
-                // fight, so mages burned the gem hourly-on-cooldown then
-                // wanded below 5% mana with the rune never firing.
-                static const uint32 gemIds[] = { 8008, 8007, 5513, 5514 };
-                for (uint32 gemId : gemIds)
-                    if (bot->HasItemCount(gemId, 1) && !HasItemCooldown(gemId))
-                        return false;
-            }
-
-            // Endgame drop (Scholomance, Stratholme) with no level requirement.
-            return bot->GetLevel() >= 50 && bot->GetHealth() > 1000;
-        }
-
-        virtual uint32 GetItemId() override { return 20520; }
+    protected:
+        uint32 GetItemId() override;
     };
 
     class UseFireProtectionPotionAction : public UseItemIdAction

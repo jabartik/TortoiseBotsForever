@@ -811,6 +811,31 @@ void TestInAFightTheTrackIsWalkedToo()
     CHECK(Free(other.state, "Heal", 161462));
 }
 
+void TestReachAndWalkBackRefusalsQueueARound()
+{
+    NearDoor const box = ::Door(161462, 723.1f, -105.9f);
+    for (bool reach : {false, true})
+    {
+        ++cases;
+        Memory memory;
+        BoxWorld w = MageBehindTheBox();
+        std::vector<Ending> out;
+        bool const held = reach ? VetoSendsRound(memory, "Healer", box, 30000, 1000, true, w, out)
+            : HoldsWalkBack(memory, On(30000), "Healer", w.lead, false, 1000, w, &out);
+        CHECK(held && memory.roundSend && CleanRound(memory, w));
+        memory.roundSend = false;
+        memory.roundLaunch = true;
+        RoundRetryFacts facts;
+        facts.nowMs = 1100;
+        facts.idle = facts.canMove = facts.sameMap = facts.sameTeleport = true;
+        facts.casting = true;
+        CHECK(DecideRoundRetry(memory, facts) == RoundRetry::Wait);
+        facts.casting = false;
+        CHECK(DecideRoundRetry(memory, facts) == RoundRetry::Launch);
+        CHECK(RejoinRound(memory, "Healer", w) && CleanRound(memory, w));
+    }
+}
+
 // The veto's question: only a door between him and the lead counts. One beside them (he has the lead in sight) keeps the
 // veto's end.
 void TestTheVetosWayRoundIsOnlyPastTheDoorBetween()
@@ -929,7 +954,7 @@ void TestARoundEndsWithoutProgress()
     }
 }
 
-// Sent round once and the track is lost: he waits what is left of the seconds, then today's end, in a fight too.
+// When the track is lost, what is left of the wait counts only outside combat.
 void TestTheLostTrackEnds()
 {
     for (bool fight : {false, true})
@@ -943,9 +968,17 @@ void TestTheLostTrackEnds()
         for (std::uint32_t now = 2500; now < 31000; now += 500)
             CHECK(BeforeFollow(memory, On(30000), "Mage", fight, now, w, out) == Action::Wait);
         CHECK(!Free(memory.state, "Mage", 161462));
-        CHECK(BeforeFollow(memory, On(30000), "Mage", fight, 31000, w, out) == Action::Follow);
+        std::uint32_t due = 31000;
+        if (fight)
+        {
+            CHECK(BeforeFollow(memory, On(30000), "Mage", true, 31000, w, out) == Action::Wait);
+            for (std::uint32_t now = 31500; now < 60000; now += 500)
+                CHECK(BeforeFollow(memory, On(30000), "Mage", false, now, w, out) == Action::Wait);
+            due = 60000;
+        }
+        CHECK(BeforeFollow(memory, On(30000), "Mage", false, due, w, out) == Action::Follow);
         CHECK(Free(memory.state, "Mage", 161462) && Count(out, Why::TimeUp) == 1);
-        CHECK(!HoldsWalkBack(memory, On(30000), "Mage", w.lead, false, 32000, w));
+        CHECK(!HoldsWalkBack(memory, On(30000), "Mage", w.lead, false, due + 1000, w));
     }
     // The run's walk back has the same end.
     {
@@ -1107,7 +1140,7 @@ void TestRoundRetry()
 {
     enum class Block
     {
-        None, SameUpdate, Fight, Follow, Chase, Moving, NewMotion, CannotMove, Cast, Map, Teleport, Away, End
+        None, SameUpdate, Follow, Chase, Moving, CannotMove, Cast, Map, Teleport
     };
     struct Case
     {
@@ -1115,24 +1148,19 @@ void TestRoundRetry()
         RoundRetry expected;
     };
     Case const table[] = {{Block::None, RoundRetry::Launch}, {Block::SameUpdate, RoundRetry::Wait},
-        {Block::Fight, RoundRetry::Discard}, {Block::Follow, RoundRetry::Discard}, {Block::Chase, RoundRetry::Discard},
-        {Block::Moving, RoundRetry::Discard}, {Block::NewMotion, RoundRetry::Discard},
-        {Block::CannotMove, RoundRetry::Discard}, {Block::Cast, RoundRetry::Discard}, {Block::Map, RoundRetry::Discard},
-        {Block::Teleport, RoundRetry::Discard}, {Block::Away, RoundRetry::Discard}, {Block::End, RoundRetry::Discard}};
+        {Block::Follow, RoundRetry::Wait}, {Block::Chase, RoundRetry::Wait},
+        {Block::Moving, RoundRetry::Wait}, {Block::CannotMove, RoundRetry::Wait}, {Block::Cast, RoundRetry::Wait},
+        {Block::Map, RoundRetry::Discard}, {Block::Teleport, RoundRetry::Discard}};
     for (Case const& test : table)
     {
         ++cases;
         Memory memory;
         memory.roundOn = memory.roundLaunch = true;
         memory.roundStopMs = 1000;
-        memory.round = {{0.0f, 0.0f}, {test.block == Block::End ? 2.0f : 5.0f, 0.0f}};
         RoundRetryFacts facts;
-        facts.self = {test.block == Block::Away ? 2.0f : 1.5f, 0.0f};
         facts.nowMs = test.block == Block::SameUpdate ? 1000 : 1250;
-        facts.fighting = test.block == Block::Fight;
         facts.idle = test.block != Block::Follow && test.block != Block::Chase;
         facts.moving = test.block == Block::Moving;
-        facts.newerMotion = test.block == Block::NewMotion;
         facts.canMove = test.block != Block::CannotMove;
         facts.casting = test.block == Block::Cast;
         facts.sameMap = test.block != Block::Map;
@@ -1141,8 +1169,10 @@ void TestRoundRetry()
         CHECK(retry == test.expected);
         memory.roundLaunch = retry == RoundRetry::Wait;
         facts.nowMs = 1500;
-        if (test.block == Block::SameUpdate)
+        if (retry == RoundRetry::Wait)
         {
+            facts.moving = facts.casting = false;
+            facts.idle = facts.canMove = true;
             CHECK(DecideRoundRetry(memory, facts) == RoundRetry::Launch);
             memory.roundLaunch = false;
         }
@@ -1177,6 +1207,43 @@ void TestRoundRetryChecksTheActualFirstLeg()
     world.walkable = true;
     world.safe = 1;
     CHECK(!RoundStartSafe(memory, "member", world));
+}
+
+void TestAStoppedSplineRetriesUnlessItReachedItsEnd()
+{
+    for (bool arrived : {false, true})
+    {
+        ++cases;
+        Memory memory;
+        memory.roundOn = true;
+        memory.roundSplineId = 1;
+        memory.roundEnd = {5.0f, 0.0f};
+        memory.round = {{0.0f, 0.0f}, {20.0f, 0.0f}};
+        Point const self = arrived ? memory.roundEnd : memory.round.front();
+        TrackRound(memory, "member", self, true, false, 1000, 30000);
+        CHECK(!memory.roundLaunch && memory.roundSplineId == 1);
+        TrackRound(memory, "member", self, false, false, 2000, 30000);
+        CHECK(memory.roundLaunch == !arrived && memory.roundSplineId == 0);
+    }
+}
+
+void TestARetryStillSeesTheLeafEdge()
+{
+    ++cases;
+    NearDoor gate = ::Door(18895);
+    gate.box.known = true;
+    gate.box.low[1] = -0.2f;
+    gate.box.high[0] = 3.49f;
+    gate.box.high[1] = 0.2f;
+    gate.box.high[2] = 4.0f;
+    BoxWorld world;
+    world.self = {gate.box.high[0], 1.0f};
+    world.lead = {gate.box.high[0], -1.0f};
+    world.trail = {{5.0f, 1.0f}, {5.0f, -1.0f}};
+    CHECK(!world.Crosses(gate, world.self, world.lead));
+    CHECK(RoundStillNeeded(gate, world));
+    world.self.y = -1.0f;
+    CHECK(!RoundStillNeeded(gate, world));
 }
 
 // The lead bot's way past Blackrock Depths object 161462, its origin a corner of the box, and the rogue beside it.
@@ -1225,6 +1292,8 @@ int main()
 {
     TestRoundRetry();
     TestRoundRetryChecksTheActualFirstLeg();
+    TestAStoppedSplineRetriesUnlessItReachedItsEnd();
+    TestARetryStillSeesTheLeafEdge();
     TestTheLeadComesBackOnlyThroughHisOwnDoor();
     TestKeyZeroAndGates();
     TestFirstMetOpenAgainAndSecondVisit();
@@ -1241,6 +1310,7 @@ int main()
     TestAWaitEndsWhenTheTrackGoesRound();
     TestTheRunningWalkGoesRound();
     TestInAFightTheTrackIsWalkedToo();
+    TestReachAndWalkBackRefusalsQueueARound();
     TestAFightingMeleeIsSentRound();
     TestARoundEndsWithoutProgress();
     TestTheLostTrackEnds();

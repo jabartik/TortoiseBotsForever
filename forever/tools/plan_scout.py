@@ -13,11 +13,11 @@ Checks:
   C9 WALK: the straight walk to a stand passes within 20 yd of a living pack that is not the row's (offline);
   C10 WANDER: a pull row whose standing pack also names a creature that walks far (waypoints, a follower of a walking
       leader, or random movement), outside the row's radius and more than 25 yd from the pack's middle or radius + 15 from
-      the row point. The run waits for him while he is away and can pause. hit: a walker of the row spawned in its radius
-      and the row's walkers together stay in the run's read band (from the radius out to radius + 60; radius + 30 for one
-      spawned elsewhere on a plain row) longer than its patrol wait; warn: the run waits, then goes on; info: he is in the pack's formation (fine).
-  C11: info for pull unit rows with no fixed spawn, or pulls that may pass empty because all targets have no fixed
-      spawn and there is no nearby event trigger or wait.
+      the row point. The run can try a pull or mop up a lone survivor before it pauses. Hit: a walker spawned in the
+      row's radius and the walkers together may exhaust the patrol wait. Warn: a long walk without that estimated risk.
+      Info: the walker is in the standing pack's formation. Time in the default pack-clear band is excluded from the wait.
+  C11: info for pull unit rows with no fixed spawn and for targets with neither a fixed spawn nor a unit row that the
+      pull could miss. A door or event condition alone gives no evidence that the target appears.
 
 Which checks earned their place (live stops of 2026-12-21/22) and which are noise:
   proven useful: C6, C1 (ranked first), C8 RANGE (BRD leg 1 seq 247: a unit 33-36 yd from its stand), C9 WALK
@@ -93,6 +93,8 @@ STILL_WANDER_YD = 10.0       # a random mover that strays no farther stands with
 PATROL_SEE_YD = 30.0         # a walker is read this far outside the radius
 STAND_PATROL_SEE_YD = 60.0   # ... on a stand-pull row this far
 SPAWN_PATROL_SEE_YD = 60.0   # ... and one that spawned inside the radius this far
+PACK_CLEAR_MARGIN_YD = 10.0  # Shipped AiPlayerbot.DungeonRunPackClearMarginYd
+PACK_RESIDUE_Z_YD = 10.0     # DungeonRunPolicy.h kPackResidueZYd
 SPAWN_OWN_TOL_YD = 1.0       # a spawn this close to the radius belongs to the row (its wait ends in a pause)
 PATROL_WAIT_S = 60.0         # TortoiseBots.Run.PatrolWaitSec default (a row's patrol_wait_s overrides it)
 WALK_YPS, RUN_YPS = 2.5, 7.0  # the core's base speeds, times creature_template speed_walk / speed_run
@@ -1606,14 +1608,18 @@ def _longest(times, flags):
 
 
 def _round_times(pieces, speed, centre, radius, see):
-    """(seconds of one round, longest stretch outside the radius, longest stretch of that the run still reads him in:
-    out to radius + `see`, beyond which he is Left and the row clears without him)."""
+    """Seconds per round, longest stretch outside the radius, and longest stretch in the patrol wait band."""
     if speed is None:
         return None, None, None
     times = [yards / speed + delay for _point, yards, delay in pieces]
     dists = [_dist(point, centre) for point, _yards, _delay in pieces]
-    return (sum(times), _longest(times, [d > radius for d in dists]),
-            _longest(times, [radius < d <= radius + see for d in dists]))
+    # The default patrol wait treats walkers in the pack-clear band as remaining pack members.
+    patrol = []
+    for ((x, y, z), _yards, _delay), dist in zip(pieces, dists):
+        near = math.hypot(x - centre[0], y - centre[1]) <= radius + PACK_CLEAR_MARGIN_YD
+        same_floor = abs(z - centre[2]) <= PACK_RESIDUE_Z_YD
+        patrol.append(radius < dist <= radius + see and not (near and same_floor))
+    return sum(times), _longest(times, [d > radius for d in dists]), _longest(times, patrol)
 
 
 def wander_hits(plan, steps, units, match_units, spawns, paths, formations, movement, faction='horde',
@@ -1833,15 +1839,10 @@ def units_hold_for(row, entries):
             and entries <= listed_entries(row))
 
 
-def waits_for_event(row, entries):
-    kind = row.get('kind')
-    if kind in ('wait_object', 'open_proof', 'use_item_at'):
-        return True
-    if kind != 'hold':
+def waits_for_targets(row, entries):
+    if row.get('kind') != 'hold':
         return False
     flags = int(row.get('flags') or 0)
-    if flags & (FLAG_DONE_DATA | FLAG_DONE_OBJECT):
-        return True
     if flags & FLAG_DONE_ATTACKABLE:
         return entries == {int(row.get('entry') or 0)}
     return units_hold_for(row, entries)
@@ -1872,12 +1873,14 @@ def check_c11(plan, steps, units, spawns_by_entry, step_index, order, faction):
                 findings.append(Finding(plan, leg, seq, step, kind, 'C11', 'info', '', '', detail,
                                         _fmt_units(unit_rows), '', 0.0))
             targets = (listed_entries(row) | {int(row.get('entry') or 0)}) - {0}
-            unbound = targets - unit_entries
-            if (unbound and not (targets & fixed_entries) and previous.get('kind') != 'loot'
-                    and not waits_for_event(previous_action, unbound)
+            unbound = targets - unit_entries - fixed_entries
+            if (unbound and previous.get('kind') != 'loot'
+                    and not waits_for_targets(previous_action, unbound)
                     and not units_hold_for(steps.get(next_key, {}), unbound)):
                 labels = ', '.join(map(str, sorted(unbound)))
-                detail = f'entries {labels} have no fixed spawn or unit rows. The pull may pass empty without a wait.'
+                outcome = ('The pull may finish before these targets appear.' if targets & fixed_entries
+                           else 'The pull may pass empty without a wait.')
+                detail = f'entries {labels} have no fixed spawn or unit rows. {outcome}'
                 findings.append(Finding(plan, leg, seq, step, kind, 'C11', 'info', '', '', detail, '', '', 0.0))
         if kind not in MOVE_KINDS + ('rest',):
             previous_action = row

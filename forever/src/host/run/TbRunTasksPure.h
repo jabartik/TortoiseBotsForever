@@ -880,7 +880,8 @@ inline void NoteActCast(TaskRec& r, uint32_t castMs)
 // the bot follows again, but only where the stay is still this walk's (`release` answers that: a newer order keeps its own). A bot-led run's lead bot
 // follows nobody and keeps its place. No walk (the bot stood in range): nothing to give back.
 template <class CancelQueued, class ReleaseStay, class Follow>
-inline void EndOpenWalk(Verb verb, uint32_t walkSeq, bool runLead, CancelQueued cancelQueued, ReleaseStay releaseStay, Follow follow)
+inline void EndOpenWalk(Verb verb, uint32_t walkSeq, bool runLead, CancelQueued cancelQueued,
+    ReleaseStay releaseStay, Follow follow)
 {
     if (verb != Verb::Open || !walkSeq || runLead)
         return;

@@ -74,12 +74,15 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("RaiseWayReaches(", leg)
         self.assertIn("RaiseStand(ai, bot, target, to, route, dry, keepSearches)", leg)
         self.assertIn("if (!seen || bot->GetDistance(target) > stopYd)", act)
-        unreachable = act[act.index("if (leg.unreachable)"):act.index("raiseLeg_ = leg;")]
+        unreachable = act[act.index("if (leg.unreachable)"):act.index("if (ai->PartyRaiseManaShort(target))")]
         # no way at all is not "enemies in between": its own line
         self.assertIn("PartyRaiseSayNoWayOnce(target)", unreachable)
         self.assertNotIn("PartyRaiseSayEnemiesOnce(target)", unreachable)
         self.assertIn("out.unreachable = true", leg)
         self.assertIn("stopYd", leg)
+        self.assertIn("out.wayYd", leg)
+        self.assertIn("raiseStall_.Watch(ai->PartyRaiseDeathKey(target), leg.wayYd,", act)
+        self.assertIn("ai->PartyRaiseSayNoWayOnce(target, true)", act)
 
     def test_a_blocked_way_is_held_and_read_again_without_walking(self):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
@@ -108,8 +111,12 @@ class PartyRaiseWiring(unittest.TestCase):
         short_at = act.index("if (ai->PartyRaiseManaShort(target))")
         short_end = act.index("return false;", short_at)
         reset_at = act.index("ai->PartyRaiseManaHoldReset();")
+        self.assertLess(act.index("RaiseWalkLegFor(ai, bot, target, stopYd, &packs)"), short_at)
+        self.assertLess(act.index("PartyRaiseSayEnemiesOnce(target)"), short_at)
+        self.assertLess(act.index("PartyRaiseSayNoWayOnce(target)"), short_at)
+        self.assertIn("raiseStall_.Reset();", act[short_at:short_end])
         self.assertLess(short_end, reset_at)
-        self.assertLess(reset_at, act.index("float const stopYd", short_at))
+        self.assertLess(reset_at, act.index("raiseLeg_ = leg;"))
 
     def test_follow_stands_down_while_raising_or_waiting_for_mana(self):
         src = text("ai/playerbot/strategy/actions/FollowActions.cpp")
@@ -178,9 +185,9 @@ class PartyRaiseWiring(unittest.TestCase):
 
     def test_lines_are_per_death_and_the_agreed_ones(self):
         src = text("ai/playerbot/policy/death/PartyRaisePolicy.h")
-        self.assertIn('"I need mana first, then I raise "', src)
-        self.assertIn('"I cannot reach "', src)
-        self.assertIn('", there are enemies in between."', src)
+        self.assertIn("I need mana first", src)
+        self.assertIn("there are enemies in between.", src)
+        self.assertIn("You can wait, or release and come back in.", src)
         self.assertIn("RaiseTargetKey = std::pair<std::uint64_t, std::uint64_t>", src)
         self.assertIn("RaiseLineFresh(", src)
         ai = text("ai/playerbot/PlayerbotAI.cpp")
@@ -188,6 +195,18 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("PartyRaiseDeathKey(target)", lines)
         self.assertIn("RaiseLineFresh(raiseLinesSaid_, key, 1)", lines)
         self.assertIn("RaiseLineFresh(raiseLinesSaid_, key, 2)", lines)
+        self.assertIn("RaiseManaLine(target->GetName())", lines)
+        self.assertIn("RaiseEnemiesLine(target->GetName())", lines)
+        self.assertIn("RaiseNoWayLine(target->GetName(), stalled)", lines)
+        self.assertEqual(lines.count("IsRealPlayer(target) ? target->ToPlayer() : nullptr"), 2)
+        self.assertEqual(lines.count("reader && InPlayerLedDungeon()"), 2)
+        self.assertEqual(lines.count("TellPlayer(reader ? reader : master"), 2)
+        chat = text("ai/playerbot/PlayerbotAIChat.cpp")
+        self.assertIn("SayToParty(text.c_str(), false, player, recipientSuffix)", chat)
+        self.assertIn("SayToRaid(text.c_str(), player, recipientSuffix)", chat)
+        for start, end in (("SayToParty(", "SayToRaid("), ("SayToRaid(", "Yell(")):
+            sender = body(chat, f"bool PlayerbotAI::{start}", f"bool PlayerbotAI::{end}")
+            self.assertIn("receiver == recipient && !personalText.empty() ? personalText : msg", sender)
         member = body(ai, "void PlayerbotAI::NotePartyRaiseMemberState", "void PlayerbotAI::PartyRaiseSayManaOnce")
         self.assertIn("partyMemberDeadSinceMs_.erase(key)", member)
         self.assertIn("partyMemberDeadSinceMs_[key] =", member)

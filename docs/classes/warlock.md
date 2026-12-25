@@ -24,6 +24,8 @@ Warlocks provide sustained Shadow and Fire DPS through curses, damage-over-time 
 
 ## What the bot does in combat
 
+Warlocks skip automatic *Curse of Agony* on their current target at 20% health or less in ordinary PvE fights.
+
 ### Affliction
 - Applies and maintains *Curse of Agony*, *Siphon Life*, and *Immolate* on primary targets. *Corruption* upkeep runs through the shared warlock rotation.
 - Adds *Curse of the Elements* beside *Curse of Agony* on a boss above 60 % health when the warlock is above 30 % mana and another party member deals magic damage (below level 30 only a mage counts), no warlock has cursed it with Elements yet and no curse was chosen with `.bot choice` or a curse row.

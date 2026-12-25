@@ -223,7 +223,7 @@ void HandleSendMailWhisper(Player* bot, Player* sender, std::string_view args)
 
     if (item && !poolbags::HireItemMayLeave(bot, item))
     {
-        bot->Whisper("That is part of my kit, I can't give it away.", LANG_UNIVERSAL, sender);
+        bot->Whisper(poolbags::kKitItemRefusal, LANG_UNIVERSAL, sender);
         return;
     }
 

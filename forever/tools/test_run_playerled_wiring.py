@@ -17,7 +17,10 @@ RUN = ROOT / "forever/src/host/run"
 RUN_CPP = (RUN / "TbRun.cpp").read_text()
 ORDERS = (RUN / "TbRunOrders.cpp").read_text()
 CMDS = (RUN / "TbRunCommands.cpp").read_text()
+TASKS = (RUN / "TbRunTasks.cpp").read_text()
 GLUE = (RUN / "TbRunPlayerLed.cpp").read_text()
+GUIDE = (RUN / "TbRunGuidePure.h").read_text()
+MIDBIND = (RUN / "TbRunMidBind.cpp").read_text()
 
 
 def func(text, signature):
@@ -130,14 +133,16 @@ class PlayerTankGuide(unittest.TestCase):
         for later in ("SyncBinding(", "TeleportStuckRevived(", "ReadFacts(", "Issue("):
             self.assertLess(branch, tick.index(later))
         guide = func(RUN_CPP, "void GuideRunTick(")
-        for never in ("Issue(", "Teleport", "StayParty", "DungeonRun::Tick", "PlayerLed::Tick", "SetTarget", "Attack"):
+        for never in ("Issue(", "Teleport", "StayParty", "DungeonRun::Tick", "PlayerLed::Tick", "SetTarget", "Attack("):
             self.assertNotIn(never, guide)
 
     def test_a_key_is_named_not_numbered(self):
         line = func(RUN_CPP, "std::string GuideLine(")
-        self.assertIn("sObjectMgr->GetItemTemplate(step.item)", line)
-        self.assertIn("GetName(LOCALE_enUS)", line)
-        self.assertIn("guide::Todo(PlayerLed::IsFight(step) || room, step.kind == ai::PlanStepKind::Loot, item)", line)
+        self.assertIn("GuideItemName(step.item)", line)
+        name = func(RUN_CPP, "std::string GuideItemName(")
+        self.assertIn("sObjectMgr->GetItemTemplate(item)", name)
+        self.assertIn("GetName(LOCALE_enUS)", name)
+        self.assertIn("guide::Todo(false, step.kind == K::Loot, GuideItemName(step.item)", line)
 
     def test_the_bots_do_not_see_the_run(self):
         self.assertIn("if (!rec || Ended(*rec) || rec->pl.guide)", func(RUN_CPP, "RunRec* RunOfBot(Player* bot)"))
@@ -162,6 +167,100 @@ class PlayerTankGuide(unittest.TestCase):
         self.assertIn("if (rec.pl.guide)\n        rec.endFight = false;", finish)
         drops = func(RUN_CPP, "void ApplyStopCombatDrops(")
         self.assertLess(drops.index("if (rec.pl.guide)"), drops.index("rec.endFight"))
+
+
+class GuideDeeds(unittest.TestCase):
+    """The guide delegates ordinary opens and reads the result of player interactions."""
+
+    def test_only_the_guide_tick_reaches_it(self):
+        # One call: GuideRunTick, which the switch ends (guide::EndReason) before anything else and which TickRun
+        # reaches only for a guide run. With the switch off nothing of it runs.
+        self.assertEqual(RUN_CPP.count("GuideStepAct("), 2)           # the definition and the one call
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertLess(tick.index("guide::EndReason(PlayerTankGuideOn()"), tick.index("GuideStepAct("))
+        self.assertIn("if (rec.pl.guide)\n    {\n        GuideRunTick(rec, nowMs);", RUN_CPP)
+
+    def test_only_safe_open_rows_reach_the_executor(self):
+        act = func(RUN_CPP, "void GuideStepAct(")
+        self.assertLess(act.index("if (!GuideBotOpens("), act.index("Issue(rec, order, nowMs)"))
+        for token in ('"open " +', "tasks::LandingHostileAt(", "PartyGroupInCombat(player)",
+                      "sPlayerbotAIConfig.dungeonRunBotKeysForPlayers", "guide::OwnsBot(",
+                      "MovementOrderOf(", "tasks::OrderedSince(", "guide::Close(g)"):
+            self.assertIn(token, act)
+        for token in ('"gossip "', '"ritual "', '"use "', 'Note(rec, nowMs, "hook"'):
+            self.assertNotIn(token, act)
+        policy = func(GUIDE, "inline bool BotOpens(")
+        for token in ("K::Open", "openProof", "K::Hold", "K::Boss"):
+            self.assertIn(token, policy)
+
+    def test_manual_progress_is_read_before_the_guide_names_a_step(self):
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertLess(tick.index("ReadGuideInteraction("), tick.index("guide::Update("))
+        read = func(MIDBIND, "guide::Progress ReadGuideInteraction(")
+        for token in ("kPlanFlagDeadNpcIsDone", "HoldDataReached(", "K::Boss", "P::Waiting"):
+            self.assertIn(token, read)
+        line = func(RUN_CPP, "std::string GuideLine(")
+        self.assertIn("guide::PlayerLine(", line)
+        self.assertIn("Progress::Active", func(GUIDE, "inline std::string PlayerLine("))
+
+    def test_missing_object_never_spends_a_try(self):
+        decide = func(GUIDE, "inline Act Decide(")
+        self.assertLess(decide.index("!o.present"), decide.index("a.failed = o.reply == 2"))
+        act = func(RUN_CPP, "void GuideStepAct(")
+        self.assertIn("o.present = object != nullptr", act)
+
+    def test_objects_outside_the_rows_search_range_get_directions(self):
+        read = func(MIDBIND, "guide::Progress ReadGuideInteraction(")
+        self.assertIn("object && player->GetDistance(step.x, step.y, step.z) <= guide::kActStopYd", read)
+        self.assertRegex(read, r"if \(object && !near\)\s+return P::Approach;")
+        self.assertIn("available ? P::Ready : P::Waiting", read)
+        line = func(RUN_CPP, "std::string GuideLine(")
+        self.assertLess(line.index("progress == guide::Progress::Approach"), line.index("GuideBotOpens("))
+        self.assertIn('guide::ApproachLine(GuideName(step, step.entry), where)', line)
+
+    def test_crossing_the_search_boundary_keeps_each_progress_line_once(self):
+        update = func(GUIDE, "inline News Update(")
+        self.assertIn("auto& announced = s.announced[n.current];", update)
+        self.assertIn("n.changed = !announced.test(state);", update)
+        self.assertIn("announced.set(state);", update)
+        self.assertIn("s.progress = progress;", update)
+        self.assertIn("s.line = build(n.current);", func(GUIDE, "std::string Name("))
+
+    def test_recovery_clears_only_the_current_steps_announcements(self):
+        update = func(GUIDE, "inline News Update(")
+        dead = update.split("if (anyDead)", 1)[1].split("return n;", 1)[0]
+        self.assertRegex(dead, r"if \(s.current < s.announced.size\(\)\)\s+s.announced\[s.current\].reset\(\);")
+
+    def test_known_event_objects_stay_with_the_player_and_warn_what_follows(self):
+        self.assertIn("inline char const* ObjectEvent(", GUIDE)
+        events = func(GUIDE, "inline char const* ObjectEvent(")
+        for entries, warning in (
+            ((124371,), "Ironaya"),
+            ((16398,), "Defias"),
+            ((174744, 174745), "Magmus"),
+            (range(21118, 21122), "shrine fire"),
+            (range(176951, 176958), "Majordomo Executus"),
+        ):
+            with self.subTest(warning=warning):
+                cases = r"\s*".join(f"case {entry}:" for entry in entries)
+                self.assertRegex(events, cases + r'\s*return "[^"]*' + warning)
+        policy = func(GUIDE, "inline bool BotOpens(")
+        self.assertIn("!ObjectEvent(step)", policy)
+        line = func(RUN_CPP, "std::string GuideLine(")
+        self.assertLess(line.index("guide::ObjectEvent(step)"), line.index("next->kind == K::WaitObject"))
+        self.assertIn("follows = event;", line)
+
+    def test_a_dead_or_absent_player_calls_the_bot_back(self):
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertEqual(tick.count("GuideActStop(rec);"), 2)         # not in the dungeon, somebody dead
+        stop = func(RUN_CPP, "void GuideActStop(")
+        self.assertIn("tasks::Cancel(rec.leader);", stop)
+
+    def test_the_opener_walk_is_given_back_to_the_player(self):
+        release = func(TASKS, "void ReleaseOpenWalk(")
+        self.assertIn("rec && rec->pl.guide ? rec->commander : owner", release)
+        ritual = func(TASKS, "void EndRitual(")
+        self.assertNotIn("rec->pl.guide", ritual)
 
 
 class PlayerLedTick(unittest.TestCase):

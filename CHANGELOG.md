@@ -247,16 +247,29 @@ All notable changes to TortoiseBotsForever are documented here.
 - Docs: the Blackrock Depths guide notes that the Emperor fight also kills Princess Moira (#1265)
 ### Dungeons
 
+- The plan scout excludes the default pack-clear band from estimated patrol waits.
+- The plan scout explains that a run can try a pull before it pauses for a patrol.
+- The plan scout still flags missing pull targets after a door or event that does not name those targets.
+- The plan scout flags targets that may be missed even when other targets in the pull have fixed spawns.
+- `.bot dungeon` reports which bots it could not summon. Bots may still follow you after you use the entrance portal.
+- `.bot dungeon` explains when a bot stays in a battleground, including pool bots you cannot summon.
+- Dire Maul North now waits for wandering Eyes before the warlocks and splits the first pull on the way to the final boss. Five level-60 bots passed one full run on 25 December, with a live pull correction and no deaths, wipes, pauses or outside help.
 - A route can mark a rest point for the party to walk to, even with rest walks turned off globally.
 - Removed the unused setting that promised to keep the run's fallback skull off boss-tactic targets.
 - Removed the unused setting that promised to reserve assigned enemies for their raid tanks.
 - Removed the unused setting for how far enemies call for help in the run's pull estimate.
 - The respawn-nest setting now says it has no effect in this version.
+- In your party, healers walk to raise before buffing at a distance and explain blocked or stalled approaches.
 - Dungeon-run ammo refills report no room only when a needed stack has no available slot.
 - When the core refuses an ammo stack for an empty slot, the dungeon-run refill logs the inventory error.
+- In bot-led dungeons, a member can resume a walk round a shut door during a fight for a target behind it. It fights
+  nearby enemies on its side first. Combat can extend the door timer by up to one wait, and a member looks for a safer
+  route if a patrol cuts off the walk.
 - Dungeon runs around shut doors can retry a walk stopped at its start. The lead bot comes back for a waiting member
   only when its own trail crossed that door.
 - When a run waits for a member who is out of the world, the note says the party leader can remove them.
+- With `TortoiseBots.Run.PlayerTankGuide` (off by default), bots open ordinary doors, levers and chests. You start fights
+  and events, and the guide tells you what to use and what follows (#1318).
 - Bots that waited out a shut door can still pass while within 10 yards of the door itself, even around large doors.
 - `TortoiseBots.Run.ChaseSlotFloor` (off): in a run, a chase whose spot beside the target lies on a floor far below is not started; the bot walks at the target's height and no longer sinks through a street
 - Dungeon runs: what a fighting enemy summons is no longer taken for a sleeping pack, so bots do not stand back from it (the Illusionary Tutor's projections in Scholomance held a rogue behind a doorway)
@@ -288,7 +301,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: with the lead bot dead and everybody who waits in the water, the dead are raised at the last dry clear point; in a player-led run no walk to a dead player goes out while the lead bot lies dead (#1319)
 - Damage-dealing warriors count the rage Tactical Mastery really keeps: Arms now swaps stance to Pummel. Tanks only with `AiPlayerbot.WarriorTankKeptRage` (off) (#210).
 - In a party an Arms warrior in Battle Stance now takes a listed cast and swaps to Pummel it when nobody can kick without a stance swap (#210).
-- With `AiPlayerbot.RangedChaseOwnSide` (off) a ranged bot or healer in range and sight no longer walks round its target when it turns, and walks into range on its own side.
+- With `AiPlayerbot.RangedChaseOwnSide` on, ranged bots and healers stop once they can cast and use fixed approach points.
 - Shadowfang Keep: proven route (309 steps, no deaths, 25 December): opens the Cell Door before Rethilgore and waits for Arugal's Lair after Nandos (#1265)
 - Party chat: the healers of a party or raid now share the 60 s limit, so one of them says a drink, near-empty or ready line, not each of them.
 - Party chat in a raid: of the healers who would say the same line at once, the one with the least mana says it.
@@ -322,7 +335,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon plans have updated routes and stands for Deadmines, Razorfen Kraul, Scarlet Library and Cathedral, Blackfathom Deeps, Alcaz Prison, Dire Maul West, Maraudon Orange, Zul'Farrak, Blackrock Depths, and Stratholme Live.
 - The Drowned City plan now skips the flooded quarter because creatures stand deep underwater on ForeverCore, leaving 159 steps and 60 pulls.
 - Dungeon guides show each proven plan's steps, pulls, bosses, deaths, wipes, pauses, and helps; the Blackrock Depths guide notes the Emperor fight also kills Princess Moira.
-- Dungeon guides: Blackrock Depths, Dire Maul North and Stratholme (live side) no longer claim a proof; their counted runs crossed a shut door and are to be repeated (#1265)
+- Dungeon guides: Blackrock Depths and Stratholme (live side) no longer claim a proof; their counted runs crossed a shut door and are to be repeated (#1265)
 - Starting a run mid-dungeon now resumes at the first live step instead of step 1, skipping cleared waits and walking up to 60 yd to the start (`TortoiseBots.Run.MidBindResume`, on by default).
 - Dungeon rests now last up to 120 seconds instead of 60 (`TortoiseBots.Run.RestCapSec = 120`) and settle until healers buff and recover mana, preventing false pauses on long buffs.
 - Recalled damage dealers walk back to the fight spot before casting again (`TortoiseBots.Run.RecallWalkFirst = 1`), and finish at most their current cast while healers keep healing allies below 60 % health.
@@ -421,8 +434,13 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Classes
 
+- Warlocks skip automatic Curse of Agony on their current target at 20% health or less in ordinary PvE fights.
+- `.tb gearup` gives Fury warriors two one-handed weapons when suitable weapons are available. It favors a slower main hand when weapons of the same quality score within five percent of the best. Across qualities, upgrades beat the worn weapon by score, then item level. Administrators can also gear player-owned bots they control.
+- Outside combat, priests can buff allies with Power Word: Fortitude when Prayer of Fortitude is unavailable.
+- Bots with too little mana for a dispel no longer walk into range to cast it.
 - Out of combat, druids save Rebirth only for nearby allies who have learned a resurrection spell.
 - Outside raids, warlocks who know Rain of Fire save Drain Soul for when at most two enemies are still fighting.
+- Healers and casters use mana potions in hard fights and put emergency healing first. Mana potions and Dark Runes wait for the current heal to finish.
 - Druids use Rebirth when nearby allies are too low-level or lack the spell to raise the dead.
 - Rogue bots now use Shank in the off-hand by default (`TortoiseBots.Run.RogueShank = 1`); one-dagger Assassination rogues build combo points with Sinister Strike, and rogues and feral druids no longer enter Stealth or Prowl mid-fight.
 - Assassination and Subtlety rogue bots receive daggers from hires, pool gear, autogear, and `.tb gearup` after `.tb spec`; specs no longer keep weapons they cannot strike with.
@@ -467,10 +485,12 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Server owners
 
+- Administrators can run a timed test with up to ten free test or pool bots fighting one training dummy together.
 - The bot engine build option names the source list it uses.
 - On Windows, the dashboard and its map art install beside the server in the folder chosen when you configure the build.
 - The Windows dashboard script finds the installed program and map art and accepts extra dashboard flags.
 - Dashboard download warnings show what failed and when to retry if a release is still being published.
+- Startup skips travel points missing from the client map data and reports the affected map numbers and counts once.
 - The missing resist-gear table warning explains why swaps are skipped and lists the database files to apply.
 - Startup clears overlapping core hire brokers before bots can learn to travel to them, when bots and hiring are enabled.
 - If a config reload activates hiring with overlapping brokers still present, the log asks for a restart.
@@ -512,6 +532,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Fixes
 
+- Bot travel maps stop joining failed walks and skip one-point walk links when loading saved maps.
+- If you hearth or leave during a dungeon summon, late bots stay where they are and you get one report.
+- Temporary weapons stay out of mail, trades, banks and auctions, even when replaced with full bags.
 - Hire: thrown weapons from the starting kit or hourly restock are temporary and cannot be sold, traded or mailed.
 - `.bot dungeon` now brings your bots also after a teleport to another continent and a bot that was still loading; one line names any that did not come, and why.
 - A travel search that gives no walk at all is not run again for 60 s while that bot stands where it was (within 2 yd) and has not hopped or teleported; the move fails and the bot recovers as before. Bots following a real player, ordered trips, dungeons and swimming bots always search.

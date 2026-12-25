@@ -183,6 +183,8 @@ void NoteSideRoom(Player* member, char const* why);
 // TortoiseBots.Run.FollowShutDoorWaitSec: one `gate-wait` event for a finished wait (member, gate, seconds waited and
 // why: open / through / fight / time is up / dead / run ended), queued from the bot's map thread and written to its run's ring next tick.
 void NoteDoorWait(Player* member, std::uint32_t door, std::uint32_t waitedMs, char const* why);
+// The same queue and event for a completed spline, with its movement details already formatted.
+void NoteGateWait(Player* member, std::string text);
 
 // AiPlayerbot.AvoidAoePackGuard (#1265): one step out of a ground effect (`why`: who, the effect, from, to, the branch and the
 // nearest idle hostile), queued for the run's next tick and written to the member's run ring as a `cloud-step` event. The

@@ -244,11 +244,17 @@ teleport path).
   exit outside the map, or a fixed outside point when it has neither).
 - The bots of your group follow you. Once you have landed, the ones still more than 40 yards away that `.bot summon` would bring
   are summoned to you; the automatic catch-up's wait of 30 seconds does not stop this. A bot that is being teleported or still
-  loading is waited for, up to 30 seconds. One line tells you how many were summoned and names the bots that did not come (up to
-  ten), with the reason (in combat, dead, in a battleground, not yours to summon, and so on). A bot is left alone and omitted
+  loading is waited for, up to 30 seconds. The summary counts summons started and names up to ten bots the order could not
+  summon. A bot already in a battleground or arena is reported as being in a battleground. If you move to another map while
+  the order is waiting, the summary says you left the dungeon entrance. Bots may still follow on their own. A bot is left alone and omitted
   from the report if it leaves the group or a later dungeon order names it and that caller may summon it.
-  A landing on another map tells you your bots stay where they are.
-  A pending trip that has not landed after 60 seconds is dropped, and logging out drops yours.
+  Walking or Blinking between the landing point and the portal
+  keeps the order active. On the arrival map, you leave the area when you are farther from both points than the distance
+  between them plus 40 yards. If the portal is unknown, the area is within 40 yards of the landing point. Late bots stay put
+  when you leave the area or go to another map, and the report says why. Entering the requested dungeon gives them the rest
+  of the wait to follow through its portal. While you are dead, a ghost, or on a flight path in the arrival area, the bots
+  wait to be summoned within the same deadline. A release to a distant graveyard or a taxi that flies out of the area ends
+  the order. A trip that has not landed after 60 seconds is dropped, and logging out drops yours.
 - Rules, each with its code in this order: `disabled` (the switch is off and you are not a GameMaster), `in-combat`, `dead`,
   `in-flight` (you ride a taxi), `teleporting` (you are being teleported or a dungeon trip of yours has not landed), `in-battleground`
   (you stand in a battleground or arena), `group-too-small` (fewer than `TortoiseBots.Player.DungeonTeleportMinGroup` online group

@@ -13,6 +13,7 @@
 #include "host/TbHostTown.h"
 #include "host/TbMountShop.h"
 #include "host/TbPetGrimoire.h"
+#include "host/TbPoolBags.h"
 #include "host/run/TbRunHooks.h"
 
 #include "Bag.h"
@@ -195,6 +196,8 @@ uint32_t CountBankableItems(Player* bot)
     uint32_t count = 0;
     ForEachBagItem(bot, [&](Item* item)
     {
+        if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+            return;
         ItemTemplate const* proto = item->GetTemplate();
         if (!proto)
             return;
@@ -298,6 +301,8 @@ bool DepositBankItems(Player* bot, Creature* banker)
     std::vector<Item*> toDeposit;
     ForEachBagItem(bot, [&](Item* item)
     {
+        if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+            return;
         ItemTemplate const* proto = item->GetTemplate();
         if (!proto)
             return;

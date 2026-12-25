@@ -8,9 +8,11 @@
 #include <list>
 #include <map>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "playerbot/policy/combat/BuffWalkPolicy.h"
 #include "playerbot/policy/death/PartyRaisePolicy.h"
 #include "playerbot/policy/death/PartyWayPolicy.h"
 
@@ -84,12 +86,14 @@ struct Map
 
 struct Unit
 {
+    virtual ~Unit() = default;
     ObjectGuid guid;
+    std::string name;
     float x = 0.0f, y = 0.0f, z = 0.0f;
     bool alive = true;
-    std::string name = "Anna";
-    std::string const& GetName() const { return name; }
     ObjectGuid GetGUID() const { return guid; }
+    std::string const& GetName() const { return name; }
+    Player* ToPlayer();
     float GetPositionX() const { return x; }
     float GetPositionY() const { return y; }
     float GetPositionZ() const { return z; }
@@ -111,6 +115,7 @@ static std::vector<Player*> const& LiveGroupMembers(Group* group) { return group
 struct Player : Unit
 {
     Group* group = nullptr;
+    bool realPlayer = false;
     Group* GetGroup() const { return group; }
     bool HasPlayerFlag(PlayerFlags) const { return false; }
     bool IsResurrectRequested() const { return false; }
@@ -121,6 +126,8 @@ struct Player : Unit
     bool IsInCombat() const { return false; }
     bool IsWithinLOSInMap(Unit const*, int) const { return g_world.sight; }
 };
+
+Player* Unit::ToPlayer() { return dynamic_cast<Player*>(this); }
 
 WorldPosition::WorldPosition(Unit const* unit) : x(unit->x), y(unit->y), z(unit->z) {}
 
@@ -222,6 +229,13 @@ template <class Ways> void NewTick(Ways&, long) {}
 
 enum class PlayerbotSecurityLevel { PLAYERBOT_SECURITY_ALLOW_ALL };
 
+struct RaiseContext
+{
+    Unit* target = nullptr;
+    template <class T> RaiseContext* GetValue(std::string const&) { return this; }
+    Unit* Get() const { return target; }
+};
+
 class PlayerbotAI
 {
 public:
@@ -231,7 +245,11 @@ public:
     std::vector<std::string> said; // the party lines, in words
     std::map<TortoiseBots::partyraise::RaiseTargetKey, std::uint8_t> raiseLinesSaid_;
     int stopped = 0;
-    int context = 0;
+    RaiseContext context;
+    RaiseContext* aiObjectContext = &context;
+    bool manaShort = false;
+    bool inPlayerLedDungeon = true;
+    bool walkPaused = false;
     TortoiseBots::partyraise::Ways partyWays_;
     TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
     std::map<uint64, uint32> raiseUnreachableUntilMs_;
@@ -240,6 +258,11 @@ public:
     std::map<uint64, Unit> packUnits;
 
     Player* GetLiveMaster() { return master; }
+    bool IsRealPlayer(Unit* unit) const
+    {
+        Player* const player = unit->ToPlayer();
+        return player && player->realPlayer;
+    }
     Unit* GetUnit(ObjectGuid const& guid)
     {
         for (Pack const& pack : g_world.packs)
@@ -255,22 +278,27 @@ public:
     }
 
     TortoiseBots::partyraise::Ways& PartyWays() { return partyWays_; }
-    int* GetAiObjectContext() { return &context; }
+    RaiseContext* GetAiObjectContext() { return aiObjectContext; }
     float GetRange(std::string const&) const { return 30.0f; }
     TortoiseBots::partyraise::RaiseTargetKey PartyRaiseDeathKey(Unit* target) { return { target->guid.id, deaths }; }
-    bool PartyRaiseManaShort(Unit*) const { return false; }
-    void PartyRaiseSayManaOnce(Unit*) {}
+    bool PartyRaiseManaShort(Unit*) const { return manaShort; }
+    bool PartyRaiseCanRaise() const { return true; }
+    bool PartyRaiseOwnsWalk();
+    void PartyRaiseSayManaOnce(Unit* target);
     void PartyRaiseSayEnemiesOnce(Unit* target);
-    void PartyRaiseSayNoWayOnce(Unit* target);
-    void TellPlayer(Player*, std::string const& line, PlayerbotSecurityLevel, bool)
+    void PartyRaiseSayNoWayOnce(Unit* target, bool stalled = false);
+    void TellPlayer(Player* recipient, std::string line, PlayerbotSecurityLevel, bool,
+        bool = false, std::string_view recipientSuffix = {})
     {
+        if (recipient == master)
+            line += recipientSuffix;
         said.push_back(line);
         saidEnemies += line.find("enemies") != std::string::npos;
-        saidNoWay += line.find("no way") != std::string::npos;
+        saidNoWay += line.find("I find no way there.") != std::string::npos;
     }
     void PartyRaiseManaHoldReset() {}
-    bool PartyRaiseWalkPaused(Unit*) { return false; }
-    bool InPlayerLedDungeon() const { return true; }
+    bool PartyRaiseWalkPaused(Unit*) { return walkPaused; }
+    bool InPlayerLedDungeon() const { return inPlayerLedDungeon; }
     bool InPlayerLedOutdoors() const { return false; }
     void StopMoving() { ++stopped; }
     void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs, bool stoppedWalk);
@@ -311,6 +339,21 @@ struct Walk
 
 namespace ai
 {
+    struct Qualified
+    {
+        static std::string const& getMultiQualifierStr(std::string const& qualifier, int, char const*) { return qualifier; }
+    };
+
+    static bool BuffWalkRefused(PlayerbotAI*, Player*, Unit*) { return false; }
+
+    static bool BuffWalkUseful(PlayerbotAI* ai, Player* bot, Unit* target, bool playerOrder)
+    {
+        bool const walks = true;
+        std::string const qualifier = "party member without aura";
+#include "buff_guard.inc"
+        return walks;
+    }
+
     class ReachTargetAction
     {
     public:
@@ -355,8 +398,11 @@ struct Stage
         g_now += 100000;
         bot.guid.id = 1;
         body.guid.id = 2;
+        body.name = "Abcdefghijkl";
         body.alive = false;
         body.x = g_world.bodyX = bodyX;
+        player.name = "Mnopqrstuvwx";
+        player.realPlayer = true;
         ai.bot = &bot;
         ai.master = &player;
         action = new ai::ReachPartyMemberToResurrectAction(&ai);
@@ -388,7 +434,7 @@ struct Stage
         g_now += 500;
         Act();
     }
-    void Act()
+    void Act(float stepYd = 3.5f)
     {
         NewTick(ai.partyWays_, 0);
         int const before = g_world.searches;
@@ -399,7 +445,7 @@ struct Stage
         if (!g_walk.checked)
             return;
         float const dx = g_walk.x - bot.x, dy = g_walk.y - bot.y, length = std::hypot(dx, dy);
-        float const step = std::min(3.5f, length);
+        float const step = std::min(stepYd, length);
         if (length > 0.0f)
         {
             bot.x += dx / length * step;
@@ -748,13 +794,87 @@ static void TheReasonIsSaidInWords()
         g_world.shortOfBodyYd = 15.0f;
         for (int i = 0; i < 60; ++i) // half a minute, so the refused way is read again
             s.Tick();
-        CHECK(s.ai.said == std::vector<std::string>{ "I cannot reach Anna, I find no way there." });
+        CHECK(s.ai.said == std::vector<std::string>{ "I cannot reach Abcdefghijkl, I find no way there." });
     }
     Stage s(100.0f);
     g_world.packs.push_back(Pack{ 60.0f, 0.0f, 5.0f, 9 });
     for (int i = 0; i < 60; ++i)
         s.Tick();
-    CHECK(s.ai.said == std::vector<std::string>{ "I cannot reach Anna, there are enemies in between." });
+    CHECK(s.ai.said == std::vector<std::string>{ "I cannot reach Abcdefghijkl, there are enemies in between." });
+}
+
+static void BuffWalkCannotPullTheHealerBack()
+{
+    Stage s(550.0f);
+    Player buffTarget;
+    s.ai.context.target = &s.body;
+    CHECK(ai::BuffWalkUseful(&s.ai, &s.bot, &buffTarget, true));
+    s.ai.inPlayerLedDungeon = false;
+    CHECK(ai::BuffWalkUseful(&s.ai, &s.bot, &buffTarget, false));
+    s.ai.inPlayerLedDungeon = true;
+    s.ai.walkPaused = true;
+    CHECK(ai::BuffWalkUseful(&s.ai, &s.bot, &buffTarget, false));
+    s.ai.walkPaused = false;
+    for (int leg = 1; leg <= 80 && s.bot.GetDistance(&s.body) > 30.0f; ++leg)
+    {
+        g_now += 3000;
+        s.Act(8.0f);
+        if (leg % 3 == 0 && ai::BuffWalkUseful(&s.ai, &s.bot, &buffTarget, false))
+            s.bot.x = buffTarget.x;
+    }
+    CHECK(s.bot.GetDistance(&s.body) <= 30.0f);
+    CHECK(s.ai.said.empty());
+    s.ai.context.target = nullptr;
+    CHECK(ai::BuffWalkUseful(&s.ai, &s.bot, &buffTarget, false));
+}
+
+static void AStalledHealerSpeaksOnceAndKeepsTrying()
+{
+    Stage s(550.0f);
+    s.player.x = s.body.x;
+    s.player.guid = s.body.guid;
+    s.player.alive = false;
+    s.action->target = &s.player;
+    for (int leg = 1; leg <= 20; ++leg)
+    {
+        g_now += 3000;
+        s.Act(8.0f);
+        CHECK(g_walk.checked);
+        if (leg % 3 == 0)
+            s.bot.x = 0.0f;
+        if (leg < 13)
+            CHECK(s.ai.said.empty());
+    }
+    CHECK(s.ai.said == std::vector<std::string>{
+        "I am not getting closer to Mnopqrstuvwx. You can wait, or release and come back in." });
+}
+
+static void TheWayIsCheckedBeforeMana()
+{
+    {
+        Stage s(100.0f);
+        s.player.x = s.body.x;
+        s.player.guid = s.body.guid;
+        s.player.alive = false;
+        s.action->target = &s.player;
+        s.ai.manaShort = true;
+        g_world.packs.push_back(Pack{ 60.0f, 0.0f, 5.0f, 9 });
+        s.StandsStill(1);
+        CHECK(s.ai.said == std::vector<std::string>{ "I cannot reach Mnopqrstuvwx, there are enemies in between. "
+            "You can wait, or release and come back in." });
+    }
+    for (float distance : { 20.0f, 100.0f })
+    {
+        Stage s(distance);
+        s.ai.manaShort = true;
+        s.StandsStill(62);
+        CHECK(s.ai.said == std::vector<std::string>{ "I need mana first, then I raise Abcdefghijkl." });
+        CHECK(g_world.searches > 0 || distance == 20.0f);
+        s.ai.manaShort = false;
+        s.Tick();
+        CHECK(g_walk.checked == (distance == 100.0f));
+        CHECK(s.ai.said.size() == 1);
+    }
 }
 
 // The player lies dead farther off than a bot: the target value picks him and the action walks to him.
@@ -852,6 +972,9 @@ int main()
     TwoHealersBothReachOneBody();
     AHealerNearRaisesWithoutAWalk();
     TheReasonIsSaidInWords();
+    BuffWalkCannotPullTheHealerBack();
+    AStalledHealerSpeaksOnceAndKeepsTrying();
+    TheWayIsCheckedBeforeMana();
     ADeadPlayerIsRaisedBeforeANearerBot();
     for (uint32 const tickMs : { 100u, 300u, 500u })
         FourRefusedBodiesTakeTurns(tickMs);

@@ -3,7 +3,10 @@
 #include "HealthTriggers.h"
 
 #include <algorithm>
+#include "CombatManager.h"
 #include "ObjectAccessor.h"
+#include "playerbot/InstanceBoss.h"
+#include "playerbot/policy/combat/ManaRecoveryPolicy.h"
 #include "playerbot/policy/heal/HealingCastPolicy.h"
 #include "playerbot/policy/heal/HealPacePolicy.h"
 #include "playerbot/policy/heal/GroupHealPolicy.h"
@@ -233,6 +236,61 @@ bool RunTankPotionTrigger::IsActive()
         return false;
     return TortoiseBots::RunPotions::TankPotionDue(TortoiseBots::DungeonRun::Tuning().stockPotions,
         TortoiseBots::BotCommands::IsInServerLedDungeonRun(bot), ai->IsTank(bot), health);
+}
+
+bool ai::ManaRecoveryUseful(PlayerbotAI* ai)
+{
+    Player* bot = ai->GetBot();
+    bool const hasManaPool = bot->GetMaxPower(POWER_MANA) > 0;
+    if (!bot->IsAlive() || !hasManaPool)
+        return false;
+
+    AiObjectContext* context = ai->GetAiObjectContext();
+    bool const potionsOn = ai->HasStrategy("potions", BotState::BOT_STATE_REACTION);
+    if (!ManaRecoveryDue(potionsOn, AI_VALUE2(bool, "combat", "self target"), hasManaPool,
+            ai->GetManaPercent(), sPlayerbotAIConfig.mediumMana))
+        return false;
+
+    uint8 const health = ai->GetHealthPct();
+    uint32 const criticalHealth = sPlayerbotAIConfig.criticalHealth;
+    // Combat can run between reaction passes. Reserve the shared cooldown when healing is due.
+    bool const runTankPotionDue = health < TortoiseBots::RunPotions::kTankPotionHealthPct &&
+        RunTankPotionTrigger(ai).IsActive();
+    if (!ManaPotionMaySpendCooldown(health, criticalHealth, runTankPotionDue))
+        return false;
+
+    // A healer may have no attack target. Read the nearby party's combat references as well as its own.
+    Unit const* firstEnemy = nullptr;
+    auto const worthRefill = [&](Unit* member, auto const& refs)
+    {
+        for (auto const& [guid, ref] : refs)
+        {
+            Unit const* enemy = ref ? ref->GetOther(member) : nullptr;
+            if (!enemy || !enemy->IsAlive() || enemy == firstEnemy)
+                continue;
+            if (ManaRecoveryFightWorthwhile(firstEnemy ? 2 : 1, enemy->GetHealthPct(), criticalHealth) ||
+                IsInstanceBoss(enemy->ToCreature()))
+                return true;
+            firstEnemy = enemy;
+        }
+        return false;
+    };
+    auto const memberFight = [&](Player* member)
+    {
+        auto const& combat = member->GetCombatManager();
+        return worthRefill(member, combat.GetPvECombatRefs()) || worthRefill(member, combat.GetPvPCombatRefs());
+    };
+    if (memberFight(bot))
+        return true;
+    if (Group* group = bot->GetGroup())
+    {
+        float const range = ai->GetRange("guard");
+        for (Player* member : LiveGroupMembers(group))
+            if (member != bot && member->IsAlive() && member->IsInWorld() && member->FindMap() == bot->FindMap() &&
+                sServerFacade.GetDistance2d(bot, member) <= range && memberFight(member))
+                return true;
+    }
+    return false;
 }
 
 // The medium and almost-full bands are top-ups, not danger heals: out of
