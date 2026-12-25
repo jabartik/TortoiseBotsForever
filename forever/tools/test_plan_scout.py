@@ -662,7 +662,7 @@ class WanderTests(unittest.TestCase):
 
     SPEEDS = {'formations': [], 'wander': {}, 'speeds': {102: (1.0, 1.14286)}, 'paths': {}, 'delays': {}}
 
-    # a walk round the pack at 5-57 yd: 330 of its 340 yd outside the 10 yd radius, all inside the 70 yd the run reads
+    # a walk round the pack, 5-57 yd out: almost all of it outside the 10 yd radius, all inside the 70 yd the run reads
     LAP = [(0.0, 5.0), (40.0, 5.0), (40.0, 40.0), (-40.0, 40.0), (-40.0, -40.0), (40.0, -40.0), (40.0, 5.0)]
 
     def lap(self, **row):
@@ -686,7 +686,7 @@ class WanderTests(unittest.TestCase):
         f = self.c10(*self.lap())
         self.assertEqual([(x.severity, x.leg, x.seq) for x in f], [('hit', 0, 0)])
         self.assertAlmostEqual(f[0].value_yd, 56.6, delta=0.2)      # farthest from the row point
-        self.assertIn('round=144s', f[0].detail)                     # 360 yd at 2.5 yd/s
+        self.assertIn('round=160s', f[0].detail)                     # 400 yd at 2.5 yd/s
         self.assertIn('patrol_wait=none', f[0].detail)
         self.assertIn('9:102', f[0].spawns)
 

@@ -13,8 +13,8 @@ Checks:
   C9 WALK: the straight walk to a stand passes within 20 yd of a living pack that is not the row's (offline);
   C10 WANDER: a pull row whose standing pack also names a creature that walks far (waypoints, a follower of a walking
       leader, or random movement), outside the row's radius and more than 25 yd from the pack's middle or radius + 15 from
-      the row point. The run waits for him while he is away and can pause. hit: he spawned in the radius and is away longer
-      than the row's patrol wait; warn: the run waits, then goes on; info: he is in the pack's formation (fine).
+      the row point. The run waits for him while he is away and can pause. hit: he spawned in the radius and stays in the
+      run's read band (radius to radius + 60) longer than the row's patrol wait; warn: the run waits, then goes on; info: he is in the pack's formation (fine).
 
 Which checks earned their place (live stops of 2026-12-21/22) and which are noise:
   proven useful: C6, C1 (ranked first), C8 RANGE (BRD leg 1 seq 247: a unit 33-36 yd from its stand), C9 WALK
@@ -84,6 +84,7 @@ WANDER_EDGE_YD = 15.0        # ... or than the row's radius + this from the row 
 STILL_WANDER_YD = 10.0       # a random mover that strays no farther stands with its pack
 PATROL_SEE_YD = 30.0         # a walker is read this far outside the radius
 STAND_PATROL_SEE_YD = 60.0   # ... on a stand-pull row this far
+SPAWN_PATROL_SEE_YD = 60.0   # ... and one that spawned inside the radius this far
 SPAWN_OWN_TOL_YD = 1.0       # a spawn this close to the radius belongs to the row (its wait ends in a pause)
 PATROL_WAIT_S = 60.0         # TortoiseBots.Run.PatrolWaitSec default (a row's patrol_wait_s overrides it)
 WALK_YPS, RUN_YPS = 2.5, 7.0  # the core's base speeds, times creature_template speed_walk / speed_run
@@ -1569,19 +1570,26 @@ class Walks:
         return yps if yps > 0 else None
 
 
-def _round_and_away(pieces, speed, centre, radius):
-    """(seconds of one round, longest unbroken stretch of it outside the radius)."""
-    if speed is None:
-        return None, None
-    times = [(yards / speed + delay, _dist(point, centre) > radius) for point, yards, delay in pieces]
-    total = sum(t for t, _ in times)
-    if all(outside for _, outside in times):
-        return total, total
+def _longest(times, flags):
+    """The longest unbroken stretch of a closed loop whose pieces are flagged."""
+    if all(flags):
+        return sum(times)
     longest = current = 0.0
-    for t, outside in times + times:      # twice round: a stretch may run over the loop's start
-        current = current + t if outside else 0.0
+    for t, flag in zip(times + times, flags + flags):      # twice round: a stretch may run over the loop's start
+        current = current + t if flag else 0.0
         longest = max(longest, current)
-    return total, longest
+    return longest
+
+
+def _round_times(pieces, speed, centre, radius):
+    """(seconds of one round, longest stretch outside the radius, longest stretch of that the run still reads him in:
+    out to radius + SPAWN_PATROL_SEE_YD, beyond which a spawn-owned walker is Left and the row clears without him)."""
+    if speed is None:
+        return None, None, None
+    times = [yards / speed + delay for _point, yards, delay in pieces]
+    dists = [_dist(point, centre) for point, _yards, _delay in pieces]
+    return (sum(times), _longest(times, [d > radius for d in dists]),
+            _longest(times, [radius < d <= radius + SPAWN_PATROL_SEE_YD for d in dists]))
 
 
 def wander_hits(plan, steps, units, match_units, spawns, paths, formations, movement, faction='horde',
@@ -1651,13 +1659,13 @@ def _row_hits(plan, key, index, row, named, walks, adj, centre, radius):
     out = []
     for g, (how, who) in sorted(movers.items()):
         spawn = walks.by_guid[g]
-        round_s = away_s = None
+        round_s = away_s = read_s = None
         if int(who.get('move') or 0) == 2:
             pieces = walks.pieces(who)
             points = [p for p, _y, _d in pieces] + [n[1:4] for n in walks.paths[int(who['path'])]]
             far_row = max(_dist(p, centre) for p in points)
             far_mid = max(_dist(p, mid) for p in points)
-            round_s, away_s = _round_and_away(pieces, walks.speed(who), centre, radius)
+            round_s, away_s, read_s = _round_times(pieces, walks.speed(who), centre, radius)
         else:
             stray = walks.wander(who)
             far_row = _dist(_spawn_xyz(who), centre) + stray
@@ -1666,11 +1674,12 @@ def _row_hits(plan, key, index, row, named, walks, adj, centre, radius):
             continue
         formation = bool(_group(g, adj) & set(still))
         can_pause = _dist(_spawn_xyz(spawn), centre) <= radius + SPAWN_OWN_TOL_YD
-        covered = away_s is not None and away_s <= (wait_s or PATROL_WAIT_S)
+        covered = read_s is not None and read_s <= (wait_s or PATROL_WAIT_S)
         severity = 'info' if formation else ('hit' if can_pause and not covered else 'warn')
         out.append(dict(plan=plan, leg=key[0], seq=key[1], step=index, entry=int(spawn['entry']), guid=g, how=how,
                         named=named[g], severity=severity, far_mid=far_mid, far_row=far_row, radius=radius,
-                        round_s=round_s, away_s=away_s, wait_s=wait_s, formation=formation, still=len(still),
+                        round_s=round_s, away_s=away_s, read_s=read_s, wait_s=wait_s, formation=formation, still=len(still),
+                        stand=bool(int(row.get('flags') or 0) & FLAG_STAND_PULL),
                         z_gap=abs(_spawn_xyz(spawn)[2] - centre[2])))
     return out
 
@@ -1685,7 +1694,8 @@ def check_c10(plan, steps, units, match_units, spawns, paths, formations, t, ign
                          t['faction'], ignore_entries):
         detail = (f"walker {h['guid']}:{h['entry']} ({h['how']}, named={h['named']}) goes {h['far_row']:.1f} yd from the "
                   f"row point (radius {h['radius']:g}), {h['far_mid']:.1f} from the standing pack; "
-                  f"round={_secs(h['round_s'])} away={_secs(h['away_s'])} patrol_wait={h['wait_s'] or 'none'} "
+                  f"round={_secs(h['round_s'])} away={_secs(h['away_s'])} read={_secs(h['read_s'])} "
+                  f"patrol_wait={h['wait_s'] or 'none'} "
                   f"formation={'yes' if h['formation'] else 'no'}")
         findings.append(Finding(plan, h['leg'], h['seq'], h['step'], 'pull', 'C10', h['severity'], h['far_row'],
                                 h['z_gap'], detail, f"{h['still']} standing", f"{h['guid']}:{h['entry']}",
@@ -1694,12 +1704,13 @@ def check_c10(plan, steps, units, match_units, spawns, paths, formations, t, ign
 
 
 def wander_table(hits):
-    """One entry per (plan, row, entry), worst first: hit before warn, then the longest absence, then the farthest."""
+    """One entry per (plan, row, entry), worst first: hit before warn, rows without a patrol wait first, then the
+    longest wait the run can spend on him (read), the longest absence, the farthest."""
     rank = {'hit': 0, 'warn': 1, 'info': 2}
 
     def order(h):
-        return (rank[h['severity']], h['wait_s'] is not None, -(h['away_s'] or 0.0), -h['far_mid'], h['plan'], h['step'],
-                h['entry'])
+        return (rank[h['severity']], h['wait_s'] is not None, -(h['read_s'] or 0.0), -(h['away_s'] or 0.0),
+                -h['far_mid'], h['plan'], h['step'], h['entry'])
 
     best = {}
     for h in sorted(hits, key=order):
@@ -1713,7 +1724,7 @@ def wander_table(hits):
 def write_wanderers(out, hits):
     table = wander_table(hits)
     cols = ['plan', 'leg', 'seq', 'step', 'entry', 'guid', 'spawns', 'severity', 'how', 'named', 'far_mid', 'far_row',
-            'radius', 'round_s', 'away_s', 'wait_s', 'formation']
+            'radius', 'round_s', 'away_s', 'read_s', 'wait_s', 'formation', 'stand']
 
     def text(value):
         if value is None:
@@ -1727,12 +1738,13 @@ def write_wanderers(out, hits):
         f.write('\t'.join(cols) + '\n')
         for h in table:
             f.write('\t'.join(text(h[c]) for c in cols) + '\n')
-    L = ['| # | dungeon | leg/seq | entry (spawns) | from pack / from row (radius) yd | round s | away s | patrol wait |'
-         ' formation | severity, named by |', '|---|---|---|---|---|---|---|---|---|---|']
+    L = ['| # | dungeon | leg/seq | entry (spawns) | from pack / from row (radius) yd | round s | away s | read s |'
+         ' patrol wait | formation | severity, named by |', '|---|---|---|---|---|---|---|---|---|---|---|']
     for n, h in enumerate(table, 1):
         L.append(f"| {n} | {h['plan']} | {h['leg']}/{h['seq']} | {h['entry']} ({h['spawns']}) | {h['far_mid']:.0f} / "
                  f"{h['far_row']:.0f} ({h['radius']:g}) | {text(h['round_s']) or '?'} | {text(h['away_s']) or '?'} | "
-                 f"{h['wait_s'] or 'none'} | {text(h['formation'])} | {h['severity']}, {h['named']} |")
+                 f"{text(h['read_s']) or '?'} | {h['wait_s'] or 'none'} | {text(h['formation'])} | {h['severity']}, "
+                 f"{h['named']}{', stand pull' if h['stand'] else ''} |")
     with open(os.path.join(out, 'wanderers.md'), 'w', encoding='utf-8') as f:
         f.write('\n'.join(L) + '\n')
     return table
