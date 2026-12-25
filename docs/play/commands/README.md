@@ -35,7 +35,7 @@ When enabled, `say it` in whisper or party chat has a separate 10-second cooldow
 
 `action <intent>` is one executor with two surfaces: the addon channel (the Fight, Camp and Party panels send it) and a typed `.bot action <intent>` in chat. Both answer with the same `TBM:ACTION_ACK|...` / `TBM:ACTION_ERR|...` line, which is what TB prints in chat for the typed form.
 
-The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc clear`, `ready`, `campfire`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, party CC picks and behaviour toggles are named there).
+The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc <mark> [bot]`, `cc clear [bot]`, `aoe`, `loot`, `auto cc`, `sap`, `corpse run`, `ready`, `campfire`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, for example).
 
 ## Player commands (`.bot`)
 

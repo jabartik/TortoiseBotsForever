@@ -89,7 +89,7 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 | `interrupt` picks a party member who can interrupt | Always | — | [Addon actions](commands/party-actions.md#addon-action-buttons) |
 | `focus skull` marks your target and sends the party at it | Always | — | [Addon actions](commands/party-actions.md#addon-action-buttons) |
 | `cc clear` clears a crowd-control mark | Always | — | [Crowd control](commands/party-actions.md#crowd-control) |
-| Assigning a party CC mark (`cc <mark>`) | No | — | [Known limitations](known-limitations.md) |
+| `cc <mark> [bot]` puts a crowd-control mark on your target | Always | — | [Crowd control](commands/party-actions.md#crowd-control) |
 | Behaviour toggles: `loot`, `aoe`, `autocc`, `savemana`, `boost`, `threat`, `potions`, `mimic`, `spread`, `hold`, `noblink`, `offheal`, `offdps` | Always | — | [`.bot behavior`](commands/bot-panel.md) |
 | A shaman's totem set, a paladin's blessing, an aura/aspect/poison/sting/pet choice | Always | — | [`.bot choice`](commands/bot-panel.md) |
 | `rest`, `drink`, `eat`, `repair`, `sell`, `learn`, `release` orders | Always | — | [Whisper commands](commands/whispers.md) |

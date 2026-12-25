@@ -84,7 +84,7 @@ The same tables carry raid routes; a raid group runs one only with `AiPlayerbot.
 
 ## Dungeons with no plan yet
 
-- Upper Blackrock Spire: its rows are a raid plan, not a dungeon plan.
+- Upper Blackrock Spire: no plan ships yet.
 
 A dungeon with no plan can still be cleared by a human leader with companion bots; only the self-driving run leader needs one.
 

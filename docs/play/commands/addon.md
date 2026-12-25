@@ -81,7 +81,7 @@ A verb the server cannot run answers one `TBM:ACTION_ERR|<verb>|<code>|<text>` l
 
 ### Update notice
 
-At server start the module asks GitHub once, in the background, for the newest release of the module and of the addon. The answer rides the handshake as `TBM:LATEST|<module>|<addon>`; the addon compares the two tags with what is installed and offers the newer download. The `TBM:CAPS` token `min-addon=1.1.0` names the oldest addon release that never falls back to a GameMaster-only `.tb` chat word for a non-GM player; an older addon must show an update notice instead of using that fallback. An offline server, a failed or rate-limited lookup and `AiPlayerbot.UpdateCheck = 0` all leave both fields as `-`, and the addon shows nothing. Nothing about the lookup blocks startup: it is one `curl` with a short timeout, off the world thread.
+At server start the module asks GitLab once, in the background, for the newest release of the module and of the addon. The answer rides the handshake as `TBM:LATEST|<module>|<addon>`; the addon compares the two tags with what is installed and offers the newer download. The `TBM:CAPS` token `min-addon=1.1.0` names the oldest addon release that never falls back to a GameMaster-only `.tb` chat word for a non-GM player; an older addon must show an update notice instead of using that fallback. An offline server, a failed or rate-limited lookup and `AiPlayerbot.UpdateCheck = 0` all leave both fields as `-`, and the addon shows nothing. Nothing about the lookup blocks startup: it is one `curl` with a short timeout, off the world thread.
 
 ### Capabilities
 
