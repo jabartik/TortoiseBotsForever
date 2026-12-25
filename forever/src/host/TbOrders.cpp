@@ -616,7 +616,9 @@ void ApplyKit(PlayerbotAI* ai, uint8 role, bool setRole, bool adopting = false)
     bool const guard = ai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
     // #1265: the run's stay stays the run's through the new kit; unmarked, the run's end takes it for the player's and the bot stands on.
     bool const runStay = stay && ai->RunHoldActive();
-    bool const wander = ai->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT);
+    // Only a free bot is adopted, and its wander comes from its own free kit (RandomBotNonCombatStrategies): nobody
+    // ordered it, so the bot follows its new master.
+    bool const wander = !adopting && ai->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT);
     // Passive is independent of movement. A hold covers combat and non-combat,
     // while a strategy edit can address just one engine.
     bool const passiveCombat = ai->HasStrategy("passive", BotState::BOT_STATE_COMBAT);

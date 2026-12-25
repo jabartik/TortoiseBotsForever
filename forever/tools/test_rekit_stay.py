@@ -136,19 +136,28 @@ int main(int argc, char** argv) {
     Player master{nullptr, 229, 1};
     Brain brain{&bot, nullptr};
     if (which == "adopt-free") {
-        bot.mode = "free";
-        BindMaster(&brain, &master);
-        assert(bot.mode == "follow");
-        bot.mode = "free";
-        bot.window = true;
-        BindMaster(&brain, &master);
-        ApplyKit(&bot, 0, false);
-        bot.window = false;
-        tick(&bot);
-        assert(bot.mode == "follow");
-        bot.mode = "free";
-        ApplyKit(&bot, 0, false);
-        assert(bot.mode == "free");
+        // A free bot's own movement, never an order: it follows the master, with its passive orders kept.
+        for (std::string own : {"free", "wander"}) {
+            for (int mask = 0; mask < 8; ++mask) {
+                bot.mode = own;
+                for (int i = 0; i < 3; ++i) bot.passive[i] = mask & (1 << i);
+                BindMaster(&brain, &master);
+                assert(bot.mode == "follow");
+                for (int i = 0; i < 3; ++i) assert(bot.passive[i] == bool(mask & (1 << i)));
+            }
+            for (bool& on : bot.passive) on = false;
+            bot.mode = own;
+            bot.window = true;
+            BindMaster(&brain, &master);
+            ApplyKit(&bot, 0, false);
+            bot.window = false;
+            tick(&bot);
+            assert(bot.mode == "follow");
+            // The same mode under the master is an order: a rekit keeps it.
+            bot.mode = own;
+            ApplyKit(&bot, 0, false);
+            assert(bot.mode == own);
+        }
         return 0;
     }
     if (which == "rekit" || which.find("bind-") == 0) {
@@ -308,7 +317,7 @@ int main(int argc, char** argv) {
             binary = Path(tmp) / "rekit"
             subprocess.run(["g++", "-std=c++17", "-UNDEBUG", "-x", "c++", "-", "-o", binary],
                            input=program, text=True, check=True)
-            for case in ("adopt-free", "bind-guard", "bind-wander", "bind-stay", "bind-follow", "rekit",
+            for case in ("adopt-free", "bind-guard", "bind-stay", "bind-follow", "rekit",
                          "stay", "sight", "guard", "instance", "sight-active", "run-transfer", "pull-transfer"):
                 with self.subTest(case=case):
                     subprocess.run([binary, case], cwd=tmp, check=True)
