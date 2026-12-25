@@ -19,6 +19,7 @@ level: 60
 proof: "full run"
 proof_date: "2026-12-23"
 proof_note: "passed once on core 0.1.44: 195 of 195 steps, 74 of 74 pulls, all four bosses, 1 death, 0 wipes, 0 pauses, 0 helps; Guard Slip'kik left out"
+status: "To be repeated (the run crossed a shut door): full run, level 60, 2026-12-23 (passed once on core 0.1.44: 195 of 195 steps, 74 of 74 pulls, all four bosses, 1 death, 0 wipes, 0 pauses, 0 helps; Guard Slip'kik left out)"
 players_blurb: "The route, its five legs, 74 pulls, four bosses, the Guard Fengus and ledge-edge stand pulls, and the level-60 run's pause fixed during the run and its limits."
 guide_blurb: "the five legs, 74 pulls and four bosses, run to the end at level 60 with the step-94 body pull"
 ---

@@ -19,6 +19,7 @@ level: 60
 proof: "full run"
 proof_date: "2026-12-24"
 proof_note: "passed once on core 0.1.44: 254 of 254 steps, 0 wipes, 0 pauses, 0 helps, 1 death; 2 more from Willey's riflemen after the plan ended"
+status: "To be repeated (the run crossed a shut door): full run, level 60, 2026-12-24 (passed once on core 0.1.44: 254 of 254 steps, 0 wipes, 0 pauses, 0 helps, 1 death; 2 more from Willey's riflemen after the plan ended)"
 players_blurb: "Level 60, about two hours, four bosses, the hard spots and what can happen after the last boss."
 guide_blurb: "level 60, three parts, four bosses"
 ---

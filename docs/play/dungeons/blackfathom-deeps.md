@@ -18,6 +18,7 @@ level: 26
 proof: "full run"
 proof_date: "2026-12-23"
 proof_note: "passed once on core 0.1.44: 384 of 384 steps, 142 of 142 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps; Old Serra'kis left alone"
+status: "To be repeated (the run crossed a shut door): full run, level 26, 2026-12-23 (passed once on core 0.1.44: 384 of 384 steps, 142 of 142 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps; Old Serra'kis left alone)"
 players_blurb: "The route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 run's known gaps and limits."
 guide_blurb: "the seven legs, 142 pulls, five bosses and the shrine event, run to the end at level 26"
 ---

@@ -18,6 +18,7 @@ level: 60
 proof: "full run"
 proof_date: "2026-12-24"
 proof_note: "passed once on core 0.1.44: 959 of 959 steps, 248 of 248 pulls, all eleven bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, with a 120 second rest limit"
+status: "To be repeated (the run crossed a shut door): full run, level 60, 2026-12-24 (passed once on core 0.1.44: 959 of 959 steps, 248 of 248 pulls, all eleven bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, with a 120 second rest limit)"
 players_blurb: "Level 60, about five hours, the bosses in order, the hard spots and the Princess Moira warning."
 guide_blurb: "level 60, ten parts, eleven boss steps"
 ---
