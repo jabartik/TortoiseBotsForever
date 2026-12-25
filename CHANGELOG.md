@@ -255,6 +255,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 
 - Dungeons: with `TortoiseBots.Run.HoldClearOfIdle` no bot starts a reach or charge up to an enemy on another floor for the first 8 s, and a formation place walk stays put when its place or way wakes a sleeping pack.
+- Dungeon runs, off by default: with `TortoiseBots.Run.OwnStepsShutDoors` a bot's own step, chase or follow never crosses a shut door or button; the run's own rows and a walk back from the far side are unchanged
 - Run: a bot stuck on terrain at a gathering point, which the walk and the summon did not move, is teleported to the lead bot once a step before the run pauses (#1265)
 - Bots in a fight: a creature that runs for help at low health is no longer sent home by the stale-combat rule, and no creature the rule sends home stays passive (#1265)
 - Offline auction-house buyer: the faults with buying listings, bids, money and items are closed (#1385). It needs ForeverCore 0.1.41 or newer and `CharacterDatabase.WorkerThreads` at 1. The old buyer table is renamed to `tortoise_bots_ahbot_buyout_old`; `SELECT * FROM tortoise_bots_ahbot_buyout_old WHERE tb_settled = 3;` lists any left for a game master
@@ -292,6 +293,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Additional optional run switches (default off): `TortoiseBots.Run.CrewSweepInsideRadius`, `GossipWaitCountsFight`, `QuestLootTooFarNext`, `TetherHoldAfterChecks`, `LeashLivePath`, `RestFightIdleMates`, `ReviveStandRead`, `HeldLeadJoinsOwnRow`.
 - Plan authors can now mark priority kill-first targets with step flag `32768`.
 - On ForeverCore 0.1.44, elite trash in dungeons hits much less hard than before, some bosses hit harder, and many caster spells deal less damage.
+
+- Dungeon runs: a bot-led run reports each shut door a bot walks through (named in the plan or not) as a `door-walked-through` event, `door <entry> <member> step <n>: seen (shut, <distance> yd)`, once per member and door, counted once
 
 ### Playing with bots
 

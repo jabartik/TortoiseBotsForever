@@ -2038,6 +2038,17 @@ TortoiseBots.Run.TetherHoldAfterChecks = 0
 TortoiseBots.Run.BlinkIdleGuard = 0
 
 #
+#    TortoiseBots.Run.OwnStepsShutDoors
+#        Description: In a bot-led dungeon run, a bot's own step (any walk, chase or follow that is not the run's own ordered move)
+#                     is refused when its route hits the collision model of a shut DOOR or BUTTON at both heights of door-seen
+#                     (0.5 and 1.5 yd); the shut doors near the party are read once a second by the door watch. The run's own
+#                     rows and a walk back from the far side of a shut door are not refused. Off by default.
+#        Default:     0
+#
+
+TortoiseBots.Run.OwnStepsShutDoors = 0
+
+#
 #    TortoiseBots.Run.LeashLivePath
 #        Description: When a stand-pull leash holds a dungeon run member whose point move is already running (launched before the
 #                     leash took hold, so it has no guarded-route record), the supervision reads that move's live spline before it

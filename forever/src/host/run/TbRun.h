@@ -19,6 +19,8 @@
 #include "ai/playerbot/policy/dungeon/TankStillPolicy.h"
 #include "ai/playerbot/policy/dungeon/ReviveWaterPolicy.h"
 #include "runtime/DungeonRunTypes.h"
+#include "runtime/RunDoorWatchPolicy.h"
+#include "runtime/OwnStepDoorVetoPolicy.h"
 #include "runtime/PlayerLedTypes.h"
 
 #include "ObjectGuid.h"
@@ -153,6 +155,9 @@ struct RunRec
     std::map<ObjectGuid, uint32> orderSeen;     // member (and the leader) -> the `.tb order` seq the run last saw: a newer seq is an order from outside
     uint32 lastTickMs = 0;                       // GameTime::GetGameTimeMS() of the last tick (the dt the policy is given)
     uint32 ticks = 0;
+    // The door watch (TbRunDoorWatch): the last watched spot of each member and the shut doors they walked through.
+    DoorWatch::State doorWatch;
+    std::set<DoorVeto::VetoEventKey> doorVetoEvents; // `door-veto` events written: once per member, door and step
     bool releasePending = false;                 // #805: the run has ended in a fight, its party release (stay, hold, roles, bindings, cleanup) waits for the fight to end
     bool endFight = false;                        // the run ended while something attacked the party: the pending release is that end's
     uint32 endQuietSinceMs = 0;                  // ... and since when nothing has (stoppolicy::DecideEndRelease)

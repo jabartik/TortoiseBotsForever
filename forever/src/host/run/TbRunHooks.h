@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "runtime/RunDoorWatchPolicy.h"
+
 #include "ObjectGuid.h"
 
 class Player;
@@ -59,6 +61,10 @@ ObjectGuid BotRunEscortNpc(Player* bot);
 // The living kill-first boss of the bot's running run's row, in the fight (BotCommands::RunKillFirstBoss). Empty: none.
 ObjectGuid BotRunKillFirstBoss(Player* bot);
 ObjectGuid BotLedRunLead(Player* bot);                          // BotCommands::BotLedRunLead (empty: no bot-led run)
+// BotCommands::RunNearShutDoors: the door watch's cached shut DOOR/BUTTON list near the run (null: none).
+std::vector<DoorWatch::NearDoor> const* BotRunNearShutDoors(Player* bot);
+// BotCommands::NoteDoorVeto: queues one `door-veto` event for the member's run (once per member, door and step).
+void BotRunNoteDoorVeto(Player* member, std::uint32_t door, std::string const& action);
 // BotCommands::NoteRunBotMoved: the run event of a teleport the bot AI did (nothing for a bot of no live run).
 void BotRunNoteMoved(Player* bot, char const* kind, float fromX, float fromY, float fromZ, float toX, float toY, float toZ,
     char const* why);

@@ -8,6 +8,7 @@
 // thread only); the AI includes this header instead of the command layer.
 
 #include "ObjectGuid.h"
+#include "RunDoorWatchPolicy.h"
 
 #include <cstdint>
 #include <list>
@@ -56,6 +57,12 @@ ObjectGuid RunKillFirstBoss(Player* bot);
 // player-led. Its party follows this bot, and the lead itself follows nobody: the binding's commander is never the
 // crew's movement target (host/run/TbRunFollowPure.h). One lookup, world thread.
 ObjectGuid BotLedRunLead(Player* bot);
+// The shut DOOR/BUTTON game objects with a collision model near a member of the bot's running bot-led run, as the
+// door watch cached them once a second (null: none, not a bot-led running run). World thread only.
+std::vector<DoorWatch::NearDoor> const* RunNearShutDoors(Player* bot);
+// A bot's own step was vetoed at a shut door: the run's next tick writes one `door-veto` event per member, door and step.
+// Safe from a map thread; nothing in no run.
+void NoteDoorVeto(Player* member, std::uint32_t door, std::string const& action);
 // A bot fired an area trigger: the run that armed it disarms it for good.
 void NoteRunAreaTriggerFired(Player* bot, uint32_t id);
 // The bot AI teleported a bot (kind: place-unstick | ride-place | catch-up): a bot of a live run gets a run event of that

@@ -55,6 +55,7 @@
 //     follower of the lead bot); the party stays where it is and fights them
 //     once it has arrived. Never during an event.
 
+#include "RunDoorWatchPolicy.h"
 #include "../ai/playerbot/CombatSpreadPolicy.h"
 #include "../ai/playerbot/DungeonPlanPolicy.h"
 #include "../ai/playerbot/GuardGracePolicy.h"
@@ -4275,6 +4276,8 @@ struct Run
     };
     DoorLetGo doorLetGo;
     std::set<std::uint32_t> doorsWalkedThrough; // each door counts once a run
+    // Shut doors the door watch reported walked through (its own set: ReopenCrossedDoors reads only doorsWalkedThrough).
+    std::set<std::uint32_t> doorsSeenShut;
     // The wait for enemies near a shut door (kDoorPackHoldMs in all for one door), then it is opened anyway.
     std::uint32_t doorPackHoldObject = 0;
     std::uint32_t doorPackHoldMs = 0;
@@ -14549,7 +14552,9 @@ inline void DoorLetGoTick(Run& r, const Facts& f)
         }
     if (!crossed)
         return;
-    if (r.doorsWalkedThrough.insert(go.object).second)
+    TortoiseBots::DoorWatch::LetGoCount const count =
+        TortoiseBots::DoorWatch::LetGoNoteDoor(r.doorsWalkedThrough, r.doorsSeenShut, go.object);
+    if (count != TortoiseBots::DoorWatch::LetGoCount::None)
     {
         std::string const text = "door " + std::to_string(go.object) + " step " + std::to_string(go.step + 1) + ": " + go.why;
         Run::EventNote event;
@@ -14557,7 +14562,8 @@ inline void DoorLetGoTick(Run& r, const Facts& f)
         event.why = text;
         r.runEvents.push_back(std::move(event));
         r.note = text;
-        ++r.doorWalkedThrough;
+        if (count == TortoiseBots::DoorWatch::LetGoCount::Count)
+            ++r.doorWalkedThrough;
     }
     if (current)
     {

@@ -45,6 +45,7 @@
 #include "host/run/TbRunRestJunk.h"
 #include "host/run/TbRunGiveItems.h"
 #include "host/run/TbRunHurtLog.h"
+#include "host/run/TbRunDoorWatch.h"
 #include "host/run/TbRunGhostRescuePure.h"
 #include "host/run/TbRunPotions.h"
 #include "host/run/TbRunOrders.h"
@@ -226,6 +227,21 @@ struct PendingSideRoomNote
 std::vector<PendingSideRoomNote>& PendingSideRoomNotes()
 {
     static std::vector<PendingSideRoomNote> notes;
+    return notes;
+}
+
+// The shut-door veto lines (NoteDoorVeto): same queue and mutex, drained into the member's run ring as `door-veto`.
+struct PendingDoorVetoNote
+{
+    ObjectGuid member;
+    std::string memberName;
+    std::uint32_t door = 0;
+    std::string action;
+};
+
+std::vector<PendingDoorVetoNote>& PendingDoorVetoNotes()
+{
+    static std::vector<PendingDoorVetoNote> notes;
     return notes;
 }
 
@@ -4524,6 +4540,34 @@ void DrainLedgeHoldNotes()
     }
 }
 
+// The world-tick half of NoteDoorVeto: one `door-veto` event per member, door and step.
+void DrainDoorVetoNotes()
+{
+    std::vector<PendingDoorVetoNote> notes;
+    {
+        std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+        notes.swap(PendingDoorVetoNotes());
+    }
+    if (notes.empty())
+        return;
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    for (PendingDoorVetoNote const& note : notes)
+    {
+        for (auto const& entry : Table())
+        {
+            RunRec* rec = entry.second.get();
+            if (!rec || rec->endedMs || (rec->leader != note.member && !rec->bound.count(note.member)))
+                continue;
+            DoorWatch::MemberId const id{note.member.GetRawValue(1), note.member.GetRawValue(0)};
+            if (!DoorVeto::VetoEventDue(rec->doorVetoEvents, id, note.door, rec->run.step))
+                continue;
+            std::string const text = DoorVeto::VetoEventText(note.door, note.memberName, rec->run.step + 1, note.action);
+            Note(*rec, nowMs, "door-veto", int32(rec->run.step), text);
+            break;
+        }
+    }
+}
+
 // The world-tick half of NoteSideRoom, the `side-room` event.
 void DrainSideRoomNotes()
 {
@@ -4642,6 +4686,7 @@ void Update(uint32 diffMs)
         DrainInterruptNotes();
         DrainLedgeHoldNotes();
         DrainSideRoomNotes();
+        DrainDoorVetoNotes();
         DrainCloudStepNotes();
         DrainStandPullHoldNotes();
         DrainTargetChangeNotes();
@@ -4667,6 +4712,19 @@ void Update(uint32 diffMs)
     {
         perfguard::ScopedWork perfTasks("pass", "run", "tasks");
         tasks::Update(diffMs);
+    }
+    // The door watch (TbRunDoorWatch): each live bot-led run, at most every 250 ms.
+    static uint32 doorWatchMs = 0;
+    doorWatchMs += diffMs;
+    bool const doorWatchTick = doorWatchMs >= TortoiseBots::DoorWatch::kSampleMs;
+    if (doorWatchTick)
+        doorWatchMs = 0;
+    if (doorWatchTick && !Table().empty())
+    {
+        uint32 const doorNowMs = GameTime::GetGameTimeMS();
+        for (auto const& entry : Table())
+            if (RunRec* rec = entry.second.get(); rec && !Ended(*rec))
+                DoorWatchTick(*rec, doorNowMs);
     }
     if (Table().empty())
         return;
@@ -5938,6 +5996,24 @@ ObjectGuid BotLedRunLead(Player* bot)
     Group* group = bot ? bot->GetGroup() : nullptr;
     RunRec* rec = group ? Find(group->GetLeaderGUID()) : nullptr;
     return rec && !Ended(*rec) && !IsPlayerLed(*rec) ? rec->leader : ObjectGuid::Empty;
+}
+
+std::vector<DoorWatch::NearDoor> const* BotRunNearShutDoors(Player* bot)
+{
+    RunRec* rec = bot ? RunOfBot(bot) : nullptr;
+    if (!rec || rec->run.state != State::Running || IsPlayerLed(*rec) || !rec->run.plan)
+        return nullptr;
+    return rec->doorWatch.nearDoors.empty() ? nullptr : &rec->doorWatch.nearDoors;
+}
+
+void BotRunNoteDoorVeto(Player* member, std::uint32_t door, std::string const& action)
+{
+    if (!member || !door || action.empty())
+        return;
+    std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+    std::vector<PendingDoorVetoNote>& notes = PendingDoorVetoNotes();
+    if (notes.size() < 512)
+        notes.push_back(PendingDoorVetoNote{member->GetGUID(), member->GetName(), door, action});
 }
 
 std::string LootMethodWord(Group const* group)
