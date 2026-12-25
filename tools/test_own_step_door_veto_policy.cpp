@@ -49,6 +49,7 @@ void TestRouteTable()
     Gate const on{true, true};
     Gate const off{false, true};
     Gate const playerLed{true, false};
+    Gate const raid{true, true, true};
     struct Row
     {
         const char* name;
@@ -67,6 +68,7 @@ void TestRouteTable()
         {"two doors, both shut", on, {Shut(true, true), Shut(true, true)}, true},
         {"key 0 is exactly the base", off, {Shut(true, true)}, false},
         {"not a bot-led run", playerLed, {Shut(true, true)}, false},
+        {"a raid map", raid, {Shut(true, true)}, false},
     };
     for (Row const& row : rows)
     {

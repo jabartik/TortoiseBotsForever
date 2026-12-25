@@ -893,6 +893,7 @@ public:
     void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); }
     TortoiseBots::partyraise::Ways& PartyWays() { return partyWays_; }
     bool PartyRaiseBlocked(Unit* target);
+    std::uint32_t PartyRaiseUnreadMs(Unit* target); // since its refused way was last read; never judged: the largest
     void PartyRaiseNoteUnreachable(Unit* target);
     void PartyRaiseClearUnreachable(Unit* target);
     bool PartyRaiseUnreachable(Unit* target);

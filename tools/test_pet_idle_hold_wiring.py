@@ -117,7 +117,13 @@ class PetHoldWiring(unittest.TestCase):
     def test_floor_gap_and_sight_are_part_of_the_same_pack_question(self):
         reader = body(REACH_CPP, "static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::StandPullIdlePack>& out)")
         self.assertIn("StandPullIdlePackFloorYd(bot, unit, floorOn)", reader)
-        self.assertIn("StandPullIdlePackFloorOn()", reader)
+        self.assertIn("StandPullIdlePackFloorOn(bot)", reader)
+        # TortoiseBots.Run.IdlePackFloor acts only for a bot-led run outside raids; a player's group keeps the plain distance.
+        gate = body(REACH_CPP, "static bool StandPullIdlePackFloorOn(Player* bot)")
+        self.assertIn("if (!tbhost::livekeys::Get().idlePackFloor)", gate)
+        self.assertIn('flag("TortoiseBots.Run.IdlePackFloor", true)', (ROOT / "forever/src/host/TbLiveKeys.cpp").read_text())
+        self.assertIn("ai::StandPullIdlePackFloorAllowed(true,", gate)
+        self.assertIn("TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed, bot->GetMap()->IsRaid()", gate)
         walk = body(REACH_CPP, "bool ai::WalkWakesIdlePack(")
         self.assertIn("FormationPackSeen(bot, ", walk)
         self.assertIn("ai::HunterStepOutPackAllowed(true, 0.0f, 0.0f, route, pack)", walk)

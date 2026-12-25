@@ -249,7 +249,7 @@ namespace partyraise
         {
             if (blocks_.size() > 64)
                 blocks_.clear();
-            blocks_[key.first] = Block{ key.second, nowMs, rangeYd, std::move(packs), std::move(scene), stoppedWalk, nowMs };
+            blocks_[key.first] = Block{ key.second, nowMs, rangeYd, std::move(packs), std::move(scene), stoppedWalk, nowMs, nowMs };
         }
 
         // inReach(rangeYd): she sees the body from within reach. sceneNow(packs): what the refusal is judged on, now.
@@ -281,12 +281,33 @@ namespace partyraise
             return false;
         }
 
-        // The read just made has more stands to try: read again soon, not after kBlockedMs.
-        void ReadAgainSoon(RaiseTargetKey const& key, std::uint32_t nowMs)
+        // The read just made is not done: read again after inMs, not after kBlockedMs. 0: the tick had no search left
+        // for it, so the next one goes on, past a broken-off walk's hold that had already ended.
+        void ReadAgainSoon(RaiseTargetKey const& key, std::uint32_t nowMs, std::uint32_t inMs = kPendingReadMs)
+        {
+            auto const itr = blocks_.find(key.first);
+            if (itr == blocks_.end())
+                return;
+            itr->second.judgedMs = nowMs - (kBlockedMs - inMs);
+            if (!inMs)
+                itr->second.stoppedWalk = false;
+        }
+
+        // The body's way had its turn of the tick's path searches.
+        void MarkRead(RaiseTargetKey const& key, std::uint32_t nowMs)
         {
             auto const itr = blocks_.find(key.first);
             if (itr != blocks_.end())
-                itr->second.judgedMs = nowMs - (kBlockedMs - kPendingReadMs);
+                itr->second.readMs = nowMs;
+        }
+
+        // How long ago that was; the largest number when the way was never judged, for this death.
+        std::uint32_t UnreadMs(RaiseTargetKey const& key, std::uint32_t nowMs) const
+        {
+            auto const itr = blocks_.find(key.first);
+            if (itr == blocks_.end() || itr->second.death != key.second)
+                return UINT32_MAX;
+            return nowMs - itr->second.readMs;
         }
 
         void Clear()
@@ -304,6 +325,7 @@ namespace partyraise
             RaiseScene scene;
             bool stoppedWalk = false;
             std::uint32_t refusedMs = 0;
+            std::uint32_t readMs = 0;
         };
         std::map<std::uint64_t, Block> blocks_;
     };

@@ -35,7 +35,7 @@ struct Keys
     bool hunterLoneWolf = false;            // TortoiseBots.Run.HunterLoneWolf
     bool hunterStepOutRealRange = false;    // TortoiseBots.Run.HunterStepOutRealRange
     bool hunterStuckMelee = false;          // TortoiseBots.Run.HunterStuckMelee
-    bool idlePackFloor = false;             // TortoiseBots.Run.IdlePackFloor
+    bool idlePackFloor = true;              // TortoiseBots.Run.IdlePackFloor
     bool playerTankGuide = false;           // TortoiseBots.Run.PlayerTankGuide
     bool rogueShank = true;                 // TortoiseBots.Run.RogueShank
     bool recallWalkFirst = true;            // TortoiseBots.Run.RecallWalkFirst
@@ -43,7 +43,7 @@ struct Keys
     bool memberFloorRescue = false;         // TortoiseBots.Run.MemberFloorRescue
     bool thrownFloorNet = true;             // TortoiseBots.Run.ThrownFloorNet
     bool blinkMindsLanding = false;         // TortoiseBots.Run.BlinkMindsLanding
-    bool ownStepsShutDoors = false;         // TortoiseBots.Run.OwnStepsShutDoors
+    bool ownStepsShutDoors = true;          // TortoiseBots.Run.OwnStepsShutDoors
     // The bots' world and orders.
     bool engineByDefault = false;           // TortoiseBots.Slice.EngineByDefault, as written (the dashboard shows it)
     std::int32_t restHealthPct = 90;        // TortoiseBots.Slice.RestHealthPct, 0..100

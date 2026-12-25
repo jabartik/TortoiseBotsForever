@@ -48,7 +48,7 @@ void LoadConfig()
     k.hunterLoneWolf = flag("TortoiseBots.Run.HunterLoneWolf", false);
     k.hunterStepOutRealRange = flag("TortoiseBots.Run.HunterStepOutRealRange", false);
     k.hunterStuckMelee = flag("TortoiseBots.Run.HunterStuckMelee", false);
-    k.idlePackFloor = flag("TortoiseBots.Run.IdlePackFloor", false);
+    k.idlePackFloor = flag("TortoiseBots.Run.IdlePackFloor", true);
     k.playerTankGuide = flag("TortoiseBots.Run.PlayerTankGuide", false);
     k.rogueShank = flag("TortoiseBots.Run.RogueShank", true);
     k.recallWalkFirst = flag("TortoiseBots.Run.RecallWalkFirst", true);
@@ -56,7 +56,7 @@ void LoadConfig()
     k.memberFloorRescue = flag("TortoiseBots.Run.MemberFloorRescue", false);
     k.thrownFloorNet = flag("TortoiseBots.Run.ThrownFloorNet", true);
     k.blinkMindsLanding = flag("TortoiseBots.Run.BlinkMindsLanding", false);
-    k.ownStepsShutDoors = flag("TortoiseBots.Run.OwnStepsShutDoors", false);
+    k.ownStepsShutDoors = flag("TortoiseBots.Run.OwnStepsShutDoors", true);
     k.engineByDefault = flag("TortoiseBots.Slice.EngineByDefault", false);
     k.restHealthPct = std::clamp(number("TortoiseBots.Slice.RestHealthPct", 90), 0, 100);
     k.restManaPct = std::clamp(number("TortoiseBots.Slice.RestManaPct", 80), 0, 100);

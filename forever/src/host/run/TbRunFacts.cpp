@@ -3595,7 +3595,8 @@ public:
         };
         // TortoiseBots.Run.StandPullLeaveLaterRow: the spawns a matched unit row of a later step assigns (fx::LaterRowAssignsSpawn),
         // and each formation member's raw read; FillStandPullOwn applies the rule. Nothing is read with the key off.
-        bool const leaveLater = DungeonRun::Tuning().standPullLeaveLaterRow;
+        bool const leaveLater = fx::LeaveLaterRowOn(DungeonRun::Tuning().standPullLeaveLaterRow, run.playerLed,
+            _c.map && _c.map->IsRaid());
         std::unordered_map<std::uint32_t, std::pair<std::uint8_t, std::uint16_t>> laterRowOf;
         if (leaveLater && run.plan && _c.map && _c.map->GetId() == run.plan->map)
             if (std::shared_ptr<PlanCheck const> held = CheckPlanOnMap(run.plan->name, _c.map, false))
@@ -4034,6 +4035,7 @@ public:
         if (!fx::RestWalkPathOk(path, x, y, z))
             return true;
         out.pathOk = true;
+        out.points = path.points;
         // The route scan must cover every waking reach plus the clearance margin and the sampling half-gap. The core's
         // Creature::GetAttackDistance is capped at 45 * Rate.Creature.Aggro before the rate is applied again (max
         // 45 * rate^2); m_CombatDistance plus both combat reaches is bounded at 60 yd for the supported dungeon
@@ -5876,6 +5878,10 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     // TortoiseBots.Run.ReturnMindsGates: a bot-led run's wipe return tests its way for shut gates.
     if (DungeonRun::Tuning().returnMindsGates && !IsPlayerLed(rec))
         SetReturnGateReader(c.lead, f);
+    // A raise's walk back reads its way for shut doors too (Run::raiseReturn).
+    else if (rec.run.raiseReturn.wanted != static_cast<std::size_t>(-1))
+        SetReturnGateReader(c.lead, f);
+    f.raisedWalkHost = !IsPlayerLed(rec);
     ReadStep(c, f);
     // The units a pull row passed over and left alive: their guids read back every tick, report only (Run::passedLeftAlive).
     ReadPassedLeftAliveUnits(c, f.passedLeftAliveUnits);

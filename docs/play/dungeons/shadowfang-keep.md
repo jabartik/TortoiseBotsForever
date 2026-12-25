@@ -58,8 +58,8 @@ The plan's first step stands at -231.683 2111.820 76.994. It needs no key and no
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. It only acts once a walk has stalled and names the reason. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `720` | The run took 56 min, inside the shipped cap. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | `1` | The sight pull. |
-| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `0` | A bot's own steps cross no shut door. |
-| `TortoiseBots.Run.RetryRefusedMove` | `1` | `0` | A refused move is tried again. |
+| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `1` | A bot's own steps cross no shut door. |
+| `TortoiseBots.Run.RetryRefusedMove` | `1` | `1` | A refused move is tried again. |
 | `TortoiseBots.Run.DeferredOpenAnyStep` | `1` | `1` | Shipped at this value. |
 
 `AiPlayerbot.DungeonRunAutoCc` needs no line: a five-man run goes without automatic crowd control, as every recorded run did. Keep `AiPlayerbot.DungeonSelfClear` on.

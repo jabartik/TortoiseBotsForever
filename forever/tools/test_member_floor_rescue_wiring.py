@@ -34,7 +34,7 @@ class MemberFloorRescueWiring(unittest.TestCase):
     def test_rows_that_part_the_party_and_members_placed_there_are_left(self):
         tick = body(RUN_CPP, "void MemberFloorRescueTick(")
         for part in ("PlanStepKind::MoveDirect", "PlanStepKind::Sneak", "PlanStepKind::Portal", "DungeonRun::InEvent(run)",
-                     "m.frozen || m.held || m.airborne", "member->HasUnitState(UNIT_STATE_JUMPING)", "m.staying && m.stayKnown", "run.routeReturn.count"):
+                     "m.frozen || m.held ||", "off.falling = m.airborne || member->IsFalling();", "member->HasUnitState(UNIT_STATE_JUMPING)", "m.staying && m.stayKnown", "run.routeReturn.count"):
             self.assertIn(part, tick)
 
     def test_nobody_swimming_or_aboard_is_judged(self):
@@ -55,7 +55,8 @@ class MemberFloorRescueWiring(unittest.TestCase):
     def test_a_member_on_a_lift_deck_is_left_and_its_height_is_watched(self):
         tick = body(RUN_CPP, "void MemberFloorRescueTick(")
         self.assertIn("off.onDeck = std::fabs(m.z - f.leadZ) > offlevel::kDzYd && StandsOnLiftDeck(member);", tick)
-        self.assertIn("offlevel::Off(off, otherZ), m.z, nowMs, run.step", tick)
+        self.assertIn("offlevel::Off(off, otherZ), m.z, nowMs, run.step, off.falling", tick)
+        self.assertIn("off.wayUnread = m.pathLeadKind == DungeonRun::NavWay::NoQuery", tick)
         deck = body(RUN_CPP, "bool StandsOnLiftDeck(Player const* member)")
         self.assertIn("FindNearestGameObjectOfType(GAMEOBJECT_TYPE_TRANSPORT", deck)
         self.assertIn("offlevel::OnDeck(", deck)

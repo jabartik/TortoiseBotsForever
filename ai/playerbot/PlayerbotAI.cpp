@@ -3416,6 +3416,7 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     SC_PHASE("UpdateAIInternal.entry", bot ? bot->GetName().c_str() : "(null)");
     if (bot->IsBeingTeleported() || !bot->IsInWorld())
         return;
+    partyWays_.NewTick(); // the path searches of a party walk are capped per tick
 
     // A creature that charms the bot (Hakkar's Cause Insanity 24327, or Anastari's Possess 17244) is driving it:
     // the core calls SetControlledBy and keeps this AI installed, so anything this AI decided would fight the charmer's
@@ -8013,11 +8014,21 @@ bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
         {
             // Read only, no walk: the same way the reach action would walk.
             float const stopYd = seen() ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
-            ai::RaiseWalkLeg const way = ai::RaiseWalkLegFor(this, bot, target, stopYd, &packs);
-            if (way.pending)
-                raiseBlocks_.ReadAgainSoon(PartyRaiseDeathKey(target), WorldTimer::getMSTime());
+            std::size_t const searches = partyWays_.Left();
+            ai::RaiseWalkLeg const way = ai::RaiseWalkLegFor(this, bot, target, stopYd, &packs,
+                TortoiseBots::partyraise::kSearchesKeptForWalk);
+            if (way.pending) // out of searches this tick: the next tick goes on; else a second later
+                raiseBlocks_.ReadAgainSoon(PartyRaiseDeathKey(target), WorldTimer::getMSTime(),
+                    way.deferred ? 0 : TortoiseBots::partyraise::kPendingReadMs);
+            if (!way.deferred || partyWays_.Left() < searches)
+                raiseBlocks_.MarkRead(PartyRaiseDeathKey(target), WorldTimer::getMSTime());
             return way.blocked || way.unreachable || way.pending;
         });
+}
+
+std::uint32_t PlayerbotAI::PartyRaiseUnreadMs(Unit* target)
+{
+    return target ? raiseBlocks_.UnreadMs(PartyRaiseDeathKey(target), WorldTimer::getMSTime()) : 0;
 }
 
 void PlayerbotAI::PartyRaiseNoteUnreachable(Unit* target)
