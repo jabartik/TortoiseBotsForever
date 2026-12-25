@@ -192,6 +192,7 @@ inline std::string TuningJson(const DungeonRun::RunTuning& tuning)
     out += ",\"wadeDepthYd\":" + EncodeFloating(tuning.wadeDepthYd);
     out += ",\"standPullWanderWaitMs\":" + std::to_string(tuning.standPullWanderWaitMs);
     out += ",\"stealthPassedDeadClear\":" + std::string(tuning.stealthPassedDeadClear ? "true" : "false");
+    out += ",\"bossDeadNeedsRecord\":" + std::string(tuning.bossDeadNeedsRecord ? "true" : "false");
     out += ",\"patrollerShotGate\":" + std::string(tuning.patrollerShotGate ? "true" : "false");
     out += ",\"stallShortStepOff\":" + std::string(tuning.stallShortStepOff ? "true" : "false");
     out += ",\"ignoreUnattackable\":";
@@ -213,6 +214,7 @@ inline std::string TuningJson(const DungeonRun::RunTuning& tuning)
     out += ",\"stockPotions\":" + std::string(tuning.stockPotions ? "true" : "false");
     out += ",\"pullShotStop\":" + std::string(tuning.pullShotStop ? "true" : "false");
     out += ",\"packMopUp\":" + std::string(tuning.packMopUp ? "true" : "false");
+    out += ",\"fightBackPassIdle\":" + std::string(tuning.fightBackPassIdle ? "true" : "false");
     out += "}";
     return out;
 }

@@ -122,6 +122,7 @@ struct RunTuning
     bool restWalksToPoint = false;                       // TortoiseBots.Run.RestWalksToPoint (off: a rest row rests where the party stands)
     bool reviveStandRead = false;                        // TortoiseBots.Run.ReviveStandRead (off: the old order; on: read the stand before an approach hop)
     bool stealthPassedDeadClear = false;                 // TortoiseBots.Run.StealthPassedDeadClear (off: a walked-past stealthed row stays unpulled after it dies)
+    bool bossDeadNeedsRecord = false;                    // TortoiseBots.Run.BossDeadNeedsRecord (off: a boss that reads dead is dead at once)
     bool heldLeadJoinsOwnRow = false;                    // TortoiseBots.Run.HeldLeadJoinsOwnRow (off: the held lead never enters the current pull or boss camp)
     bool patrolGateDirection = true;                     // TortoiseBots.Run.PatrolGateDirection (off: a patrol past the clearance is clear whatever way it walks)
     bool patrolGateEndPull = true;                       // TortoiseBots.Run.PatrolGateEndPull (off: a stand pull's patrol hold that ends pauses the row)
@@ -157,6 +158,7 @@ struct RunTuning
     bool runnerGuard = false;                            // TortoiseBots.Run.RunnerGuard (off: a runner is finished and chased as before)
     bool holdClearOfIdle = true;                         // TortoiseBots.Run.HoldClearOfIdle (off: after a stand hold's release the fight walks into idle packs)
     bool sideRoomGates = true;                           // TortoiseBots.Run.SideRoomGates (off: no side-room gate rule)
+    bool fightBackPassIdle = false;                      // TortoiseBots.Run.FightBackPassIdle (off: an idle enemy by the firing stand holds the fight-back return)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -177,7 +179,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.noPathStepBack == b.noPathStepBack && a.retryRefusedMove == b.retryRefusedMove && a.restFightIdleMates == b.restFightIdleMates &&
         a.returnDropsFarCombat == b.returnDropsFarCombat &&
         a.restWalksToPoint == b.restWalksToPoint && a.reviveStandRead == b.reviveStandRead &&
-        a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
+        a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.bossDeadNeedsRecord == b.bossDeadNeedsRecord &&
+        a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
         a.patrolGateDirection == b.patrolGateDirection && a.patrolGateEndPull == b.patrolGateEndPull &&
         a.repullSharedSpawns == b.repullSharedSpawns &&
         a.patrollerShotGate == b.patrollerShotGate &&
@@ -196,7 +199,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.fleeFinishJoinerPct == b.fleeFinishJoinerPct &&
         a.rescueArrivalCancel == b.rescueArrivalCancel &&
         a.replanWalkToStand == b.replanWalkToStand && a.runnerGuard == b.runnerGuard && a.holdClearOfIdle == b.holdClearOfIdle &&
-        a.sideRoomGates == b.sideRoomGates;
+        a.sideRoomGates == b.sideRoomGates && a.fightBackPassIdle == b.fightBackPassIdle;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

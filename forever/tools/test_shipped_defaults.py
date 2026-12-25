@@ -333,6 +333,7 @@ PROVEN = {
     'TortoiseBots.Run.SelfAdjustMaxPerRun': '6',
     'TortoiseBots.Run.SelfRecover': '1',
     'TortoiseBots.Run.SideRoomGates': '1',
+    'TortoiseBots.Run.FightBackPassIdle': '0',
     'TortoiseBots.Run.StallShortStepOff': '0',
     'TortoiseBots.Run.StandHoldOwnsTank': '1',
     'TortoiseBots.Run.StandHoldRangedHitKeep': '0',
@@ -346,6 +347,7 @@ PROVEN = {
     'TortoiseBots.Run.StandPullShotLosAhead': '0',
     'TortoiseBots.Run.StandPullWanderWaitSec': '20',
     'TortoiseBots.Run.StealthPassedDeadClear': '0',
+    'TortoiseBots.Run.BossDeadNeedsRecord': '0',
     'TortoiseBots.Run.StockPotions': '1',
     'TortoiseBots.Run.TankHoldsKillFirstBoss': '0',
     'TortoiseBots.Run.TargetEvents': '0',
@@ -443,7 +445,8 @@ UNPROVEN = (
     'TortoiseBots.Run.ReviveStandRead', 'TortoiseBots.Run.RunnerGuard',
     'TortoiseBots.Run.StallShortStepOff', 'TortoiseBots.Run.StandHoldWalkFirst',
     'TortoiseBots.Run.StandPullAwayLocate', 'TortoiseBots.Run.StandPullShotAbortYd',
-    'TortoiseBots.Run.StealthPassedDeadClear', 'TortoiseBots.Run.TankHoldsKillFirstBoss',
+    'TortoiseBots.Run.StealthPassedDeadClear', 'TortoiseBots.Run.BossDeadNeedsRecord',
+    'TortoiseBots.Run.TankHoldsKillFirstBoss',
     'TortoiseBots.Run.TetherHoldAfterChecks', 'TortoiseBots.Run.TwoLapRowTimeout',
     'TortoiseBots.Run.WipeReturnOwnStand',
     'TortoiseBots.Run.HunterStepOutRealRange',
@@ -453,6 +456,7 @@ UNPROVEN = (
     'TortoiseBots.Run.ReturnMindsGates',
     'TortoiseBots.Run.RestChaseClear',
     'TortoiseBots.Run.RestWalksToPoint',
+    'TortoiseBots.Run.FightBackPassIdle',
     'AiPlayerbot.DungeonRunSkullStaysOnHeldUnit',
 )
 
