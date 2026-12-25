@@ -576,10 +576,11 @@ bool ChooseTravelTargetAction::Execute(Event& event)
     }
 
     bool const hasResumable = futureDestinations->hasResumable();
-    // A spread search is dropped when the bot died or left its map/instance since the request.
+    // A spread search is dropped when the bot died or left the map it asked from. The search centre is no measure: it is the
+    // master's place, so an alt outside keeps its search while its player is in a dungeon.
     bool const resumableFresh = hasResumable &&
         futureDestinations->generation() == TravelDestinationGeneration() &&
-        bot->IsAlive() && futureDestinations->resumable()->CenterMapId() == bot->GetMapId();
+        bot->IsAlive() && futureDestinations->resumable()->RequestMapId() == bot->GetMapId();
     if (!resuming && !futureDestinations->valid() && !resumableFresh)
     {
         if (hasResumable)

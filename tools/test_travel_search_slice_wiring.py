@@ -62,9 +62,11 @@ class PickSearchSlice(unittest.TestCase):
         body = CHOOSER[CHOOSER.index("bool ChooseTravelTargetAction::Execute(Event& event)"):]
         body = body[:body.index("bool ChooseTravelTargetAction::isUseful()")]
         self.assertIn("bot->IsAlive()", body)
-        self.assertIn("CenterMapId() == bot->GetMapId()", body)
-        self.assertIn("std::uint32_t CenterMapId() const;", MGR_H)
-        self.assertIn("CenterMapId()", MGR)
+        self.assertIn("resumable()->RequestMapId() == bot->GetMapId()", body)
+        self.assertIn("std::uint32_t RequestMapId() const;", MGR_H)
+        # The map of the bot's own snapshot, never the search centre's: that is the master's place, which can be another map.
+        self.assertIn("RequestMapId() const { return info_.getPosition().GetMapId(); }", MGR)
+        self.assertNotIn("CenterMapId", MGR + MGR_H + CHOOSER)
         ai = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text(encoding="utf-8")
         self.assertIn("void ClearResumableTravelSearch(AiObjectContext* context)", ai)
         self.assertIn("destinations->ClearResumable();", ai)

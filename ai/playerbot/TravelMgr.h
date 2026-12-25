@@ -557,7 +557,7 @@ namespace ai
 		Status Step(std::chrono::steady_clock::time_point visitStart, std::uint64_t budgetUs);
 		PartitionedTravelList TakeResult();
 		std::uint64_t generation() const { return generation_; }
-		std::uint32_t CenterMapId() const;
+		std::uint32_t RequestMapId() const; // the map the bot stood on when it asked (the centre can be its master's map)
 
 	private:
 		class Impl;
