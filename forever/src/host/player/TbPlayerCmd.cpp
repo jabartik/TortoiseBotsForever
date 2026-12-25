@@ -2464,7 +2464,7 @@ bool InviteAllowed(Player* inviter, Player* bot)
     caller.gm = session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
     caller.account = scope.bnet;
     caller.guid = inviter->GetGUID().GetCounter();
-    return MayTakeInvite(caller, FactsOf(inviter, bot, scope), altbots::IsAutonomous(bot->GetGUID()));
+    return MayTakeInvite(caller, FactsOf(inviter, bot, scope), tbhost::altbots::IsAutonomous(bot->GetGUID()));
 }
 
 bool MasterOwnsBotForChat(Player const& sender, Player const& bot)

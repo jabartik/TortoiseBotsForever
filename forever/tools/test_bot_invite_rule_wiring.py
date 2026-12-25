@@ -41,7 +41,7 @@ class BotInviteRule(unittest.TestCase):
         self.assertIn("facts.owned = BotOwned(guid);", body(cmd, "BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope)\n{"))
         invite = body(cmd, "bool InviteAllowed(Player* inviter, Player* bot)")
         self.assertIn("ScopeOf(inviter, false)", invite)  # no login database query on the world thread
-        self.assertIn("MayTakeInvite(caller, FactsOf(inviter, bot, scope), altbots::IsAutonomous(bot->GetGUID()))", invite)
+        self.assertIn("MayTakeInvite(caller, FactsOf(inviter, bot, scope), tbhost::altbots::IsAutonomous(bot->GetGUID()))", invite)
 
 
 if __name__ == "__main__":
