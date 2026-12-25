@@ -66,13 +66,18 @@ class LockpickHostWiring(unittest.TestCase):
         self.assertIn("member->GetSkillValue(SKILL_LOCKPICKING)", body)
         self.assertIn("BotMgr::Instance().IsBot(slot.guid) && member->IsAlive() && member->FindMap() == lead->FindMap()", body)
         self.assertIn("f.doorNeedPicker = DungeonRun::LockPicker(rogues, tasks::LockpickingNeeded(lead, best));", body)
-        # The picker is read for every party; BotKeysForPlayers only chooses the key carrier in the policy (DoorBot).
+        # The picker is read for every party; the policy gates whether a bot may open a door with it.
         picker_at = body.index("f.doorNeedPicker =")
         self.assertNotIn("botKeysForPlayers", body[picker_at - 200:picker_at])
         policy = text("runtime/DungeonRunPolicy.h")
+        self.assertIn("if (!botsOnly && !f.botKeysForPlayers)", policy)
+        self.assertIn("if (!f.players.empty() && !f.botKeysForPlayers)", policy)
+        self.assertIn("if (f.botKeysForPlayers || f.players.empty() || !r.plan)", policy)
         self.assertIn("if (!f.doorNeedCarrier.empty())", policy)
-        self.assertIn("if (!botsOnly && DoorQualified(f, door))", policy)
+        self.assertIn("if (!botsOnly && DoorPlayerQualified(f, door))", policy)
         self.assertIn("return f.doorNeedPicker;", policy)
+        self.assertIn("bool const botsOpen = f.players.empty() || f.botKeysForPlayers;",
+            text("forever/src/host/run/TbRunFactsPure.h"))
         self.assertIn('event.name = "door-not-opened";', policy)
         self.assertIn("if (required && b.able && b.lockpicking >= required)", text("runtime/DungeonRunApi.h"))
         self.assertIn("f.carrierPicks = picking && carrier && !carrier->hasStepItem &&", text("forever/src/host/run/TbRunFactsPure.h"))

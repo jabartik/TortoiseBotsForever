@@ -107,11 +107,11 @@ TEMPLATE_NOTES = {
         "enough Lockpicking, only on a walk that crosses the door with no live pack near it; a pack behind the door that is the next pull is "
         "opened by the tank: up to three open orders 20 s apart, then one door-not-opened run event and the run goes on",
     "AiPlayerbot.DungeonRunBotKeysForPlayers":
-        "only about handing out the plan's key items when a real player is in the party (and letting a player's tactical .bot order reach a bot of "
-        "a running run, which then pauses): 0 still lets a living rogue bot with enough Lockpicking open a locked door or an open row with no key. "
-        "A living bot carrying the key opens a locked leg door first (a real player's party too: the switch only hands keys out), else the player's "
-        "own key or Lockpicking or the hold asks the player; a dead bot is never chosen as opener, and when a pack stands behind the door and is "
-        "the next pull a tank opens it rather than a cloth wearer",
+        "with a real player in the party, 1 lets the bots open a locked leg door and an open row's lock with a living key carrier or a living rogue "
+        "whose own Lockpicking reaches it, hands the plan's key items to the bots and lets a player's tactical .bot order reach a bot of a running "
+        "run (which then pauses); 0 leaves a locked leg door to the player's own key or Lockpicking or the hold that asks him, waits at an open row "
+        "for its item, and hands out no key items. Bots alone open a locked leg door and an open row without this switch. A dead bot is never chosen "
+        "as opener, and when a pack stands behind the door and is the next pull a tank opens it rather than a cloth wearer",
     "AiPlayerbot.HunterSummonHawk":
         "off until the core checks that the hawk's target is still in the world; it can stop the server",
     "AiPlayerbot.HireBagsByLevel":

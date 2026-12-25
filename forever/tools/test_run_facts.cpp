@@ -3499,11 +3499,18 @@ void TaskBagProbeChecks(std::vector<std::string>& failures)
             b.lockpicking = skill;
             return b;
         };
-        auto look = [&](std::vector<fx::BagObs> bags, Facts& f)
+        auto look = [&](std::vector<fx::BagObs> bags, Facts& f, int party = 0)
         {
             Run r = Start(&plan);
             fx::TaskView v = view(true, 0, std::move(bags));
             v.lockpickNeeded = 250;
+            if (party > 0)
+            {
+                PlayerFact p;
+                p.name = "Hypeer";
+                f.players.push_back(p);
+                f.botKeysForPlayers = party > 1;
+            }
             fx::ReadTaskFacts(f, r, open, "Tanky", v);
             std::string order;
             TaskStep(r, f, open, order);
@@ -3530,6 +3537,15 @@ void TaskBagProbeChecks(std::vector<std::string>& failures)
         if (look({bag("Tanky", 10, false), rogue(300, "dead")}, dead).rfind("no order: ", 0) != 0 || dead.carrierPicks ||
             dead.carrier != "Tanky")
             failures.push_back("lock pick probe: a dead rogue was ordered");
+        Facts playerOff;
+        std::string const playerHeld = look({bag("Tanky", 10, false), rogue(300)}, playerOff, 1);
+        if (playerHeld.rfind("no order: ", 0) != 0 || playerOff.carrierPicks || playerOff.carrier == "Sneak")
+            failures.push_back("lock pick probe: a rogue picked for a real player with BotKeysForPlayers off: " + playerHeld);
+        Facts playerOn;
+        std::string const playerPicked = look({bag("Tanky", 10, false), rogue(300)}, playerOn, 2);
+        if (playerOn.carrier != "Sneak" || !playerOn.carrierPicks || playerPicked.rfind("open ", 0) != 0 ||
+            playerPicked.size() < 5 || playerPicked.compare(playerPicked.size() - 5, 5, "Sneak") != 0)
+            failures.push_back("lock pick probe: the rogue with BotKeysForPlayers on was not ordered to open: " + playerPicked);
     }
     if (failures.size() == before)
         std::printf("task bag probe (ReadTaskFacts -> TaskStep: completeness retry, dead holder, longest Open, pin): ok\n");

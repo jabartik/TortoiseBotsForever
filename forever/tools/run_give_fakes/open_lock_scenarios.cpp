@@ -95,7 +95,7 @@ static void TheNearestDoorsLockAndALivingRogueBotOnTheLeadsMapPicks()
     EXPECT(!f.botKeysForPlayers, "BotKeysForPlayers was not copied from the config");
     EXPECT(f.doorNeedPicker == "Strong", "the living rogue bot on the lead's map was not the picker");
 
-    // The setting only hands out key items: the rogue picker is read the same when it is on.
+    // The host reads the picker for every party; the policy gates whether a bot may open the door with it.
     sPlayerbotAIConfig.dungeonRunBotKeysForPlayers = true;
     DungeonRun::Facts on = w.Read();
     EXPECT(on.botKeysForPlayers && on.doorNeedPicker == "Strong", "the picker depended on BotKeysForPlayers");

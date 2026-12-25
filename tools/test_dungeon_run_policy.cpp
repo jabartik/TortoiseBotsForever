@@ -19011,9 +19011,10 @@ static void TestDoorHoldOnlyNearTheDoor()
     f.doorNeedX = 500.0f; // found, closed, far from the step's point and the lead bot
     CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
     CHECK(r.state == State::Running && r.legNeedDecided.count(1) == 0);
-    f.leadX = 480.0f; // the lead bot beside it, but the due walk (to 50) does not pass it
+    f.leadX = 480.0f; // the lead bot beside it: the dev hold asks the player even when the due walk does not cross it
     CHECK(!DoorDueWalkCrosses(r, f, plan.steps[0]));
-    CHECK(r.state == State::Running && !r.doorPaused && r.legNeedDecided.count(1) == 0);
+    Tick(r, f);
+    CHECK(r.state == State::Paused && r.doorPaused && r.legNeedDecided.count(1) == 0);
 }
 
 // Spec C2c/F10d + review round 2 Opus 6: flag on with a player and a bot carrying the key: the carrier bot opens the
@@ -19070,10 +19071,10 @@ static void TestDoorHoldFlagOffHolds()
     DungeonPlan plan = DoorPlan();
     Run r = Start(&plan);
     Facts f = DoorFacts("Hypeer", true, false);
-    f.doorNeedCarrier = "Tanky"; // a living bot carries the key: it opens it, the switch only hands keys out
-    CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
-    CHECK(r.state == State::Running && !r.doorPaused);
-    CHECK(r.note.find("Tanky opens it with Shadowforge Key for the party (1 of 3)") != std::string::npos);
+    f.doorNeedCarrier = "Tanky"; // a living bot carries the key, the switch is off: no bot opens a real player's door
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.doorPaused && r.legNeedDecided.count(1) == 0);
+    CHECK(r.note.find("door to leg arena") != std::string::npos);
     Run none = Start(&plan);
     Facts nf = DoorFacts("Hypeer", true, false);
     CHECK(Tick(none, nf).empty());
@@ -19081,28 +19082,32 @@ static void TestDoorHoldFlagOffHolds()
     CHECK(none.note.find("door to leg arena") != std::string::npos);
 }
 
-// No key in a bot's bags: the rogue bot that picks the lock opens the door (its own skill: no bot-key switch holds it
-// back). A bot with the key goes first; a player who has the key opens it himself.
+// No key in a bot's bags: with the switch on the rogue bot that picks the lock opens the door; with a real player
+// and the switch off no bot picks it (dev rule) and the hold asks the player. A bot with the key goes first; a
+// player who has the key opens it himself.
 static void TestDoorRoguePicks()
 {
     DungeonPlan plan = DoorPlan();
-    for (bool flag : { false, true })
-    {
-        Run r = Start(&plan);
-        Facts f = DoorFacts("Hypeer", true, flag);
-        f.doorNeedPicker = "Sneak";
-        CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Sneak");
-        CHECK(r.state == State::Running && !r.doorPaused);
-        CHECK(r.note.find("Sneak picks its lock for the party (1 of 3)") != std::string::npos);
-    }
+    Run off = Start(&plan);
+    Facts of = DoorFacts("Hypeer", true, false);
+    of.doorNeedPicker = "Sneak";
+    CHECK(Tick(off, of).empty());
+    CHECK(off.state == State::Paused && off.doorPaused);
+    Run on = Start(&plan);
+    Facts onf = DoorFacts("Hypeer", true, true);
+    onf.doorNeedPicker = "Sneak";
+    CHECK(Tick(on, onf) == "open entry:170560@55.0,0.0,0.0 Sneak");
+    CHECK(on.state == State::Running && !on.doorPaused);
+    CHECK(on.note.find("Sneak picks its lock for the party (1 of 3)") != std::string::npos);
     Run both = Start(&plan);
     Facts f = DoorFacts("Hypeer", true, true);
     f.doorNeedCarrier = "Tanky";
     f.doorNeedPicker = "Sneak";
     CHECK(Tick(both, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
-    Run keyOff = Start(&plan); // a bot carries the key, the flag is off: the living carrier opens with it
+    Run keyOff = Start(&plan); // a bot carries the key, the switch is off: no bot opens a real player's door
     f.botKeysForPlayers = false;
-    CHECK(Tick(keyOff, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+    CHECK(Tick(keyOff, f).empty());
+    CHECK(keyOff.state == State::Paused && keyOff.doorPaused);
     Run owner = Start(&plan); // the player carries the key: no bot order, no pause
     Facts held = DoorFacts("Hypeer", true, false);
     held.doorNeedPicker = "Sneak";
@@ -19499,10 +19504,11 @@ static void TestDoorRowSkipsObjectOfOwnOpenRow()
     }
 }
 
-// Review L1 (fu/dungeon-defaults-1224): an earlier plan row that loots the door's key does not make the player the
-// opener: a living bot carrying the key opens first (with the handout switch on or off), and only when no living bot
-// carries it does the player's own key or Lockpicking decide, else the hold asks the player. A bot carrying the key
-// also goes before a player who carries it or a rogue picker.
+// Review L1 (fu/dungeon-defaults-1224): with DungeonRunBotKeysForPlayers = 1 an earlier plan row that loots the
+// door's key does not make the player the opener: a living bot carrying the key opens first, a bot carrying the key
+// also goes before a player who carries it or a rogue picker; only when no bot opens does the player's own key or
+// Lockpicking decide, else the hold asks the player. With a real player and the switch off the dev rule stands:
+// the earlier loot row qualifies the leg (the player opens it), and no bot opens the door.
 static void TestDoorEarlierLootBotKeyOpensFirst()
 {
     auto withEarlierLoot = []()
@@ -19518,42 +19524,71 @@ static void TestDoorEarlierLootBotKeyOpensFirst()
         plan.steps.insert(plan.steps.begin(), loot);
         return plan;
     };
-    for (bool flag : { false, true })
+    // Switch on: a living bot carrying the looted key opens first (no wait for the player).
     {
         DungeonPlan plan = withEarlierLoot();
         Run r = Start(&plan, 1); // the earlier loot row is done; the leg 1 walk is due
-        Facts f = DoorFacts("Hypeer", true, flag);
+        Facts f = DoorFacts("Hypeer", true, true);
         f.doorNeedCarrier = "Tanky";
         f.legNeedHolders = {{11000, "Tanky"}};
         CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
         CHECK(r.state == State::Running && !r.doorPaused);
         CHECK(r.note.find("Tanky opens it with Shadowforge Key for the party (1 of 3)") != std::string::npos);
     }
-    // No living bot carries the looted key and the player has neither the key nor Lockpicking: the hold asks the player
-    // (the earlier loot row alone is not "the player opens it himself").
+    // Switch off with a real player: the dev rule makes the earlier loot row qualify the leg (the player opens it).
     {
         DungeonPlan plan = withEarlierLoot();
         Run r = Start(&plan, 1);
         Facts f = DoorFacts("Hypeer", true, false);
+        f.doorNeedCarrier = "Tanky";
+        f.legNeedHolders = {{11000, "Tanky"}};
+        CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
+        CHECK(r.state == State::Running && !r.doorPaused && r.legNeedDecided.count(1) == 1);
+    }
+    // Switch on, no living bot carries the looted key and the player has neither the key nor Lockpicking: the earlier
+    // loot row alone is not "the player opens it himself", so the hold asks the player.
+    {
+        DungeonPlan plan = withEarlierLoot();
+        Run r = Start(&plan, 1);
+        Facts f = DoorFacts("Hypeer", true, true);
         CHECK(Tick(r, f).empty());
         CHECK(r.state == State::Paused && r.doorPaused);
         CHECK(r.legNeedDecided.count(1) == 0);
     }
-    // A bot carrying the key opens even when the player carries one too (the bot goes first).
+    // Switch off, nobody carries the key and the player has neither the key nor Lockpicking: the dev earlier loot
+    // rule still decides the leg (no hold, no bot order).
+    {
+        DungeonPlan plan = withEarlierLoot();
+        Run r = Start(&plan, 1);
+        Facts f = DoorFacts("Hypeer", true, false);
+        CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
+        CHECK(r.state == State::Running && !r.doorPaused && r.legNeedDecided.count(1) == 1);
+    }
+    // Switch on, a bot carrying the key opens even when the player carries one too (the bot goes first).
+    {
+        DungeonPlan plan = withEarlierLoot();
+        Run r = Start(&plan, 1);
+        Facts f = DoorFacts("Hypeer", true, true);
+        f.doorNeedCarrier = "Tanky";
+        f.legNeedHolders = {{11000, "Hypeer"}};
+        CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+        CHECK(r.state == State::Running && !r.doorPaused);
+    }
+    // Switch off, a bot carrying the key and the player carrying one too: the dev rule decides the leg, no bot opens.
     {
         DungeonPlan plan = withEarlierLoot();
         Run r = Start(&plan, 1);
         Facts f = DoorFacts("Hypeer", true, false);
         f.doorNeedCarrier = "Tanky";
         f.legNeedHolders = {{11000, "Hypeer"}};
-        CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
-        CHECK(r.state == State::Running && !r.doorPaused);
+        CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
+        CHECK(r.state == State::Running && !r.doorPaused && r.legNeedDecided.count(1) == 1);
     }
     // No bot carries the key and the player does: the player opens it himself, no hold and no bot order.
     {
         DungeonPlan plan = withEarlierLoot();
         Run r = Start(&plan, 1);
-        Facts f = DoorFacts("Hypeer", true, false);
+        Facts f = DoorFacts("Hypeer", true, true);
         f.legNeedHolders = {{11000, "Hypeer"}};
         CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
         CHECK(r.state == State::Running && !r.doorPaused && r.legNeedDecided.count(1) == 1);

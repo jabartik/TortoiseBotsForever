@@ -3162,8 +3162,11 @@ inline bool ReadTaskFacts(Facts& f, DungeonRun::Run const& run, ai::PlanStep con
         if (best && !best->fact.name.empty())
             name = best->fact.name;
     }
-    // No living bot carries the key (a key holder goes first): a rogue bot whose own Lockpicking reaches the lock opens it.
-    bool const picking = step.kind == ai::PlanStepKind::Open && step.item;
+    // No living bot carries the key (a key holder goes first): with bots alone or DungeonRunBotKeysForPlayers = 1 a
+    // living rogue bot whose own Lockpicking reaches the lock opens it; a real player's party with the switch off waits
+    // for the player's own key or Lockpicking, as before.
+    bool const botsOpen = f.players.empty() || f.botKeysForPlayers;
+    bool const picking = botsOpen && step.kind == ai::PlanStepKind::Open && step.item;
     if (picking && !f.taskCarrierPinned)
     {
         std::vector<LockBot> rogues;
