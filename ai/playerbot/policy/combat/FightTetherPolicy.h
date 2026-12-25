@@ -38,6 +38,7 @@ namespace ai
     constexpr unsigned kFightTetherNoHeadwayWalks = 6;
     constexpr float kFightTetherHeadwayYd = 2.0f;             // a walk back that did not bring the member this much closer made no headway
     constexpr std::uint32_t kFightTetherWalkBackMs = 2000; // one walk back per member this often (the run's tick is 1 s)
+    constexpr std::uint32_t kFightTetherHeldRetryMs = 500; // a walk a shut door held is asked again after this
     constexpr float kGuardedWalkDestYd = 0.5f;            // the running point move is still the walk the leash or tether sent
     constexpr std::uint32_t kGuardedWalkRecheckMs = 500;  // how often a walk under way is checked again
     constexpr float kFightTetherIdleSlackYd = 2.0f;       // a walk back's end point and route stay this far outside an idle pack's wake range
@@ -445,6 +446,16 @@ namespace ai
         s.walkedOn = true;
         s.lastWalkMs = now;
         return true;
+    }
+
+    // A walk that was not made or was stopped because a shut door holds the member: no headway is counted for it, and it is
+    // asked again in kFightTetherHeldRetryMs, so he goes as soon as the door opens.
+    inline void FightTetherWalkNotMade(FightTetherWalkState& s, std::uint32_t now)
+    {
+        s.noHeadway = 0;
+        s.lastDist = 0.0f;
+        s.walkedOn = true;
+        s.lastWalkMs = now - kFightTetherWalkBackMs + kFightTetherHeldRetryMs;
     }
 
     // The unit the member fights or was just walked back from: no pick and no reach toward it for kFightTetherTargetHoldMs.

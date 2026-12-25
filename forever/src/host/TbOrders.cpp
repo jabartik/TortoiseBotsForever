@@ -1025,6 +1025,8 @@ bool SuperviseStandLeash(Player* bot, PlayerbotAI* ai)
     {
         if (!PartyWalkAllowed(ai, wx, wy, wz) || ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz))
             return false;
+        if (ai::FollowShutDoorHoldsWalkBack(ai, bot, wx, wy, wz))
+            return false;
         MovePointCompat(*bot->GetMotionMaster(), 0, wx, wy, wz, MOVE_PATHFINDING);
         if (!ai::StandLeashWalkBackRemember(ai, bot)) // Codex r18: the core's launched route is read first; a failing one is stopped (hold in place)
             return false;
@@ -1054,6 +1056,9 @@ bool SuperviseStandLeash(Player* bot, PlayerbotAI* ai)
     // Codex r15: the walk back takes the idle-pack route guard like every other walk of a member under the leash.
     if (ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz))
         return false;
+    // TortoiseBots.Run.OwnStepsShutDoors: not through a shut door the member waits at.
+    if (ai::FollowShutDoorHoldsWalkBack(ai, bot, wx, wy, wz))
+        return false;
     MovePointCompat(*bot->GetMotionMaster(), 0, wx, wy, wz, MOVE_PATHFINDING);
     if (!ai::StandLeashWalkBackRemember(ai, bot))
         return false;
@@ -1074,6 +1079,13 @@ void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)
         return;
     if (ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz)) // Codex r15: the same idle-pack route guard
         return;
+    // TortoiseBots.Run.OwnStepsShutDoors: a healer behind a shut door has no sight of the tank and is "outside" however
+    // near (Stratholme's trap gate): no walk through it while he waits there, and it is asked again soon.
+    if (ai::FollowShutDoorHoldsWalkBack(ai, bot, wx, wy, wz))
+    {
+        ai::FightTetherWalkHeld(bot);
+        return;
+    }
     MovePointCompat(*bot->GetMotionMaster(), ai::kFightTetherGuardMoveId, wx, wy, wz, MOVE_PATHFINDING);
     if (!ai::StandLeashWalkBackRemember(ai, bot))
         return;

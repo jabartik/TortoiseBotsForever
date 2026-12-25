@@ -2427,7 +2427,18 @@ struct FollowDoorWorld
             way = {Self(), end};
         return way;
     }
-    // The rest of a running follow walk along the live spline points; empty for any other motion.
+    // The run's own walk back is under way (FollowShutDoorHoldsWalkBack noted where it ends).
+    bool WalkingBack() const
+    {
+        MotionMaster* const mm = bot->GetMotionMaster();
+        FollowDoorWait::Memory const& door = memory.followShutDoor;
+        if (!door.walkBack || !mm || mm->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE || !bot->movespline ||
+            !bot->movespline->Initialized() || bot->movespline->Finalized())
+            return false;
+        G3D::Vector3 const end = bot->movespline->FinalDestination();
+        return FollowDoorWait::Yd(door.walkBackTo, FollowDoorWait::Point{end.x, end.y, end.z}) <= 1.5f;
+    }
+    // The rest of a running follow walk or walk back along the live spline points; empty for any other motion.
     std::vector<FollowDoorWait::Point> Running() const
     {
         std::vector<FollowDoorWait::Point> way;
@@ -2442,7 +2453,7 @@ struct FollowDoorWorld
             FollowDoorWait::Yd(door.stop, FollowDoorWait::Point{end.x, end.y, end.z}) <= 1.5f;
         bool const followMotion = type == FOLLOW_MOTION_TYPE || (type == POINT_MOTION_TYPE &&
             (shortWalk || (door.pointSplineId != 0 && bot->movespline->GetId() == door.pointSplineId)));
-        if (!followMotion)
+        if (!followMotion && !WalkingBack())
             return way;
         way.push_back(Self());
         auto const& spline = bot->movespline->_Spline();
@@ -2555,11 +2566,35 @@ void ai::FollowShutDoorWaitNet(PlayerbotAI* ai, Player* bot)
         return;
     }
     FollowDoorWorld world{bot, *memory, ai->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get(), nullptr};
-    FollowDoorWait::Action const action = FollowDoorWait::Net(memory->followShutDoor, gate, bot->GetName(),
+    FollowDoorWait::Action action = FollowDoorWait::Net(memory->followShutDoor, gate, bot->GetName(),
         FollowDoorInFight(bot), nowMs, world, ended);
     FollowDoorNotes(bot, ended);
-    if (action == FollowDoorWait::Action::Wait)
-        FollowDoorStop(ai, bot);
+    // A walk back under way is checked in a fight too: the net above leaves a fighting member alone.
+    bool const back = TortoiseBots::run::tuning::OwnStepsShutDoorsOn() && world.WalkingBack();
+    if (back && action != FollowDoorWait::Action::Wait && FollowDoorWait::HoldsWalkBack(memory->followShutDoor, gate,
+            bot->GetName(), memory->followShutDoor.walkBackTo, true, nowMs, world))
+        action = FollowDoorWait::Action::Wait;
+    if (action != FollowDoorWait::Action::Wait)
+        return;
+    FollowDoorStop(ai, bot);
+    if (back)
+        ai::FightTetherWalkHeld(bot);
+}
+
+bool ai::FollowShutDoorHoldsWalkBack(PlayerbotAI* ai, Player* bot, float x, float y, float z)
+{
+    if (!TortoiseBots::run::tuning::OwnStepsShutDoorsOn())
+        return false;
+    std::int32_t const sec = TortoiseBots::run::tuning::FollowShutDoorWaitSec();
+    if (sec <= 0)
+        return false;
+    LastMovement* const memory = FollowDoorMemoryOf(ai);
+    if (!memory || !bot || !bot->IsInWorld() || !bot->IsAlive())
+        return false;
+    FollowDoorWait::Point const to{x, y, z};
+    FollowDoorWorld world{bot, *memory, nullptr, &to};
+    return FollowDoorWait::HoldsWalkBack(memory->followShutDoor, FollowDoorGateOf(bot, sec), bot->GetName(), to, false,
+        WorldTimer::getMSTime(), world);
 }
 
 bool ai::FollowShutDoorWaitOf(Player* bot, TortoiseBots::DoorWatch::NearDoor* spot)
@@ -4474,6 +4509,16 @@ static bool FightTetherWalkWakesIdle(Player* bot, float x, float y, float z, std
     if (route.size() < 2 || !to.IsPathTo(route))
         return true;
     return FightTetherRouteWakesIdle(route, packs);
+}
+
+void ai::FightTetherWalkHeld(Player* bot)
+{
+    if (!bot)
+        return;
+    auto& table = FightTetherWalkStateTable();
+    auto const it = table.find(TortoiseBots::guid::Key(bot->GetGUID()));
+    if (it != table.end())
+        FightTetherWalkNotMade(it->second, WorldTimer::getMSTime());
 }
 
 bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz)

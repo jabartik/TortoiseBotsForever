@@ -127,6 +127,34 @@ class Glue(unittest.TestCase):
         orders = read(ORDERS)
         self.assertLess(orders.index("ai::SideRoomNet(ai, bot)"), orders.index("ai::FollowShutDoorWaitNet(ai, bot)"))
 
+    def test_the_runs_own_walks_back_ask_before_they_move(self):
+        """TortoiseBots.Run.OwnStepsShutDoors: the fight tether and the stand-pull leash, not through a shut door."""
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", false)', read(TUNING))
+        orders = read(ORDERS)
+        ask = "ai::FollowShutDoorHoldsWalkBack(ai, bot, wx, wy, wz)"
+        for signature in (r"bool SuperviseStandLeash\(Player\* bot, PlayerbotAI\* ai\)\s*\{",
+                          r"void SuperviseFightTether\(Player\* bot, PlayerbotAI\* ai, bool leashWalked\)\s*\{"):
+            body = function_body(orders, signature)
+            moves = [m.start() for m in re.finditer(r"MovePointCompat\(", body)]
+            asks = [m.start() for m in re.finditer(re.escape(ask), body)]
+            self.assertTrue(moves)
+            self.assertEqual(len(moves), len(asks))
+            previous = 0
+            for a, m in zip(asks, moves):
+                self.assertTrue(previous < a < m)
+                previous = m
+        self.assertIn("ai::FightTetherWalkHeld(bot);", function_body(orders,
+            r"void SuperviseFightTether\(Player\* bot, PlayerbotAI\* ai, bool leashWalked\)\s*\{"))
+        reach = read(REACH)
+        holds = function_body(reach, r"bool ai::FollowShutDoorHoldsWalkBack\(PlayerbotAI\* ai, Player\* bot, float x, float y, float z\)\s*\{")
+        self.assertLess(holds.index("OwnStepsShutDoorsOn()"), holds.index("FollowDoorMemoryOf"))
+        # The periodic check knows the walk back, in a fight too.
+        world = reach[reach.index("struct FollowDoorWorld"):reach.index("void FollowDoorStop(")]
+        self.assertIn("if (!followMotion && !WalkingBack())", world)
+        net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
+        self.assertIn("OwnStepsShutDoorsOn() && world.WalkingBack()", net)
+        self.assertIn("FollowDoorWait::HoldsWalkBack(", net)
+
     def test_run_facts_and_event(self):
         facts = read(FACTS)
         self.assertIn("!bot->IsInCombat() && bot->getAttackers().empty()", facts)

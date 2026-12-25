@@ -2110,7 +2110,9 @@ TortoiseBots.Run.BlinkMindsLanding = 0
 #                     cloud and hazard exits, reach melee, reach spell, charge, formation station, loot walk, buff walk)
 #                     is refused when its route hits the collision model of a shut DOOR at both heights of door-seen
 #                     (0.5 and 1.5 yd); the shut doors near the party are read once a second by the door watch. Every run
-#                     order and every way back to the party is free. A refused destination and action is not asked again
+#                     order and every way back to the party is free, but not through a shut door while the
+#                     member waits for it: with FollowShutDoorWaitSec above 0 the run's own walk back (the
+#                     fight tether, the stand-pull leash) is held for as long as that wait runs. A refused destination and action is not asked again
 #                     for 2 s. Off by default.
 #        Default:     0
 #

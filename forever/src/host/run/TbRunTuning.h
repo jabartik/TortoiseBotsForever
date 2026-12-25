@@ -34,6 +34,8 @@ bool TankTakesReachEnemyOn();
 bool JunkAtRestsOn();
 // TortoiseBots.Run.FollowShutDoorWaitSec (default 0, read by LoadConfig): a bot-led five-man dungeon run's member waits in front of a shut DOOR up to this many seconds before that door is free for him.
 int FollowShutDoorWaitSec();
+// TortoiseBots.Run.OwnStepsShutDoors (default off, read by LoadConfig), for the run's own walks back.
+bool OwnStepsShutDoorsOn();
 } // namespace tuning
 } // namespace run
 } // namespace TortoiseBots

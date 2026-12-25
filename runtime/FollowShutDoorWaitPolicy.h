@@ -374,6 +374,8 @@ struct Memory
     bool shortWalk = false;          // the last route verdict: walk to `stop`, short of a shut door
     Point stop;
     std::uint32_t pointSplineId = 0; // the live spline a "move_follow" point walk launched
+    bool walkBack = false;           // the run's own walk back was sent (OwnStepsShutDoors), to `walkBackTo`
+    Point walkBackTo;
 };
 
 enum class Action : std::uint8_t
@@ -603,6 +605,41 @@ Action Net(Memory& memory, Gate const& gate, std::string const& member, bool inF
     DoorWatch::NearDoor const* door = nullptr;
     float const along = FirstCrossing(world, running, doors, kAheadYd, &door);
     return HoldAtCrossing(memory, gate, member, door, along, nowMs);
+}
+
+// TortoiseBots.Run.OwnStepsShutDoors: the run's own walk back (the fight tether, the stand-pull leash) does not cross a
+// shut door while the member's wait for that door runs: the one wait, same clock and same end. It is not a follow's wait:
+// it holds no follow and writes no event, and a fight does not end it. `to` is where the walk ends; `underWay`: the walk
+// runs already and World::Running() is read, else World::Way() is asked (only with a shut door near). True: no walk.
+template <class World>
+bool HoldsWalkBack(Memory& memory, Gate const& gate, std::string const& member, Point const& to, bool underWay,
+    std::uint32_t nowMs, World& world)
+{
+    if (!Eligible(gate))
+        return false;
+    std::vector<DoorWatch::NearDoor> const doors = DoorsWithin(memory, member, world, kNearCheckYd);
+    DoorWatch::NearDoor const* door = nullptr;
+    float const along = doors.empty() ? -1.0f
+        : FirstCrossing(world, underWay ? world.Running() : world.Way(), doors, 100000.0f, &door);
+    if (door && along >= kGoOnYd) // less to go: he is in the doorway
+    {
+        Key const key{member, door->entry};
+        auto it = memory.state.entries.find(key);
+        if (it == memory.state.entries.end())
+        {
+            Entry e;
+            e.startMs = nowMs;
+            it = memory.state.entries.emplace(key, e).first;
+        }
+        it->second.spot = *door;
+        if (ElapsedMs(it->second.startMs, nowMs) < gate.waitMs)
+            return true;
+        it->second.free = true; // the full time: free for him until the door is seen open
+        it->second.waiting = false;
+    }
+    memory.walkBack = true;
+    memory.walkBackTo = to;
+    return false;
 }
 
 // Death or the run's end: every active wait ends with `why`, and this bot's memory goes.

@@ -8,6 +8,7 @@
 // - the status phrase is "N waits at the shut gate <entry>"
 // - five-member and 40-member group shapes: the policy loops every member and hard-codes no roles; the host's
 //   five-man gate is off for a raid (its own key would be needed)
+#include "../ai/playerbot/policy/combat/FightTetherPolicy.h"
 #include "../runtime/FollowShutDoorWaitPolicy.h"
 #include <cstdio>
 #include <iostream>
@@ -225,6 +226,119 @@ void TestFiveAndFortyMemberShapes()
 }
 }
 
+// TortoiseBots.Run.OwnStepsShutDoors, the run's own walk back. A gate on the line y = 0 (|x| < 6); the healer 2.3 yd
+// before it, the tank 9 yd behind it in a fight, so without sight of him while it is shut.
+struct TrapWorld
+{
+    Point self{0.0f, -2.3f, 0.0f};
+    Point to{0.0f, 4.0f, 0.0f}; // 5 yd short of the tank
+    bool shut = true;
+    bool door = true;
+    std::vector<Point> running;
+    Point Self() const { return self; }
+    std::vector<NearDoor> Doors() const { return door ? std::vector<NearDoor>{::Door(175351)} : std::vector<NearDoor>{}; }
+    bool Shut(NearDoor const&) const { return shut; }
+    bool Crosses(NearDoor const&, Point const& a, Point const& b) const
+    {
+        if ((a.y > 0.0f) == (b.y > 0.0f))
+            return false;
+        float const t = a.y / (a.y - b.y);
+        return std::fabs(a.x + (b.x - a.x) * t) < 6.0f;
+    }
+    std::vector<Point> Way() const { return {self, to}; }
+    std::vector<Point> Running() const { return running; }
+};
+
+// The run's fight tether as the host drives it, every 50 ms: its own gate, the walk point, the door question, the walk.
+// Returns when the walk was first sent (0: never).
+std::uint32_t TetherSends(Memory& memory, Gate const& gate, TrapWorld& world, std::uint32_t openMs, std::uint32_t endMs)
+{
+    ai::FightTether tether;
+    tether.on = true;
+    tether.tankAlive = true;
+    tether.tx = 0.0f;
+    tether.ty = 9.0f;
+    ai::FightTetherWalkState walked;
+    for (std::uint32_t now = 1000; now <= endMs; now += 50)
+    {
+        world.shut = world.door && now < openMs;
+        ai::FightTetherMember m;
+        m.role = ai::FightTetherRole::Healer;
+        m.x = world.self.x;
+        m.y = world.self.y;
+        m.seesTank = false; // the gate, and once open its frame: the tether's own condition all along
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        if (ai::FightTetherSuperviseGate(walked, ai::FightTetherOutside(tether, m), now) != ai::FightTetherGate::Go)
+            continue;
+        if (!ai::FightTetherWalkBack(tether, m, x, y, z, ai::FightTetherWalkDirect(walked)) ||
+            !ai::FightTetherNoteWalkHeadway(walked, ai::FightTetherHeadwayDist(tether, m), now))
+            continue;
+        if (HoldsWalkBack(memory, gate, "Healer", Point{x, y, z}, false, now, world))
+        {
+            ai::FightTetherWalkNotMade(walked, now);
+            continue;
+        }
+        return now;
+    }
+    return 0;
+}
+
+void TestTheWalkBackWaitsAtAShutGate()
+{
+    // The gate opens 19 s after the fight began: no walk while it is shut, a walk within 1 s after it opens.
+    {
+        ++cases;
+        Memory memory;
+        TrapWorld world;
+        std::uint32_t const sent = TetherSends(memory, On(), world, 20000, 30000);
+        CHECK(sent >= 20000 && sent <= 21000);
+        CHECK(!Waiting(memory.state, "Healer")); // no follow is held and no wait event is written
+    }
+    // Without the wait (and with no door) the tether walks at once, as before.
+    for (int with = 0; with < 2; ++with)
+    {
+        ++cases;
+        Memory memory;
+        TrapWorld world;
+        world.door = with != 0;
+        Gate gate = On();
+        if (with)
+            gate.keyOn = false;
+        CHECK(TetherSends(memory, gate, world, 20000, 30000) == 1000);
+    }
+    // A door that never opens: the wait has its own end, the walk goes then and the door stays free for him.
+    {
+        ++cases;
+        Memory memory;
+        TrapWorld world;
+        std::uint32_t const sent = TetherSends(memory, On(), world, 1000000, 40000);
+        CHECK(sent >= 21000 && sent <= 22000);
+        CHECK(Free(memory.state, "Healer", 175351));
+        CHECK(!HoldsWalkBack(memory, On(), "Healer", world.to, false, sent + 5000, world));
+    }
+    // A wait the follow began is the same wait: one clock, no second 20 s.
+    {
+        ++cases;
+        Memory memory;
+        TrapWorld world;
+        CHECK(MeetShut(memory.state, On(), "Healer", ::Door(175351), 1000).wait);
+        CHECK(HoldsWalkBack(memory, On(), "Healer", world.to, false, 20999, world));
+        CHECK(!HoldsWalkBack(memory, On(), "Healer", world.to, false, 21000, world));
+        CHECK(memory.walkBack && memory.walkBackTo.y == world.to.y);
+    }
+    // A walk back under way meets a door that shuts: held by what is left of it; in the doorway he goes on.
+    {
+        ++cases;
+        Memory memory;
+        TrapWorld world;
+        world.running = {world.self, world.to};
+        CHECK(HoldsWalkBack(memory, On(), "Healer", world.to, true, 1000, world));
+        world.self.y = -0.3f;
+        world.running = {world.self, world.to};
+        CHECK(!HoldsWalkBack(memory, On(), "Healer", world.to, true, 1050, world));
+    }
+}
+
 int main()
 {
     TestKeyZeroAndGates();
@@ -232,6 +346,7 @@ int main()
     TestTwoMembersAndTwoDoors();
     TestDeadAndRunEnded();
     TestFiveAndFortyMemberShapes();
+    TestTheWalkBackWaitsAtAShutGate();
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);
     return failures ? 1 : 0;
 }
