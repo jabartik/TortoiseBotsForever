@@ -16,24 +16,18 @@ reference_name: "Dire Maul (West)"
 order: 13
 reference_order: 27
 level: 60
-proof: "full run"
-proof_date: "2026-12-24"
-proof_note: "passed once on core 0.1.44: 464 of 464 steps, 89 of 89 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, with a 120 second rest limit"
-status: "To be repeated (the run crossed a shut door): full run, level 60, 2026-12-24 (passed once on core 0.1.44: 464 of 464 steps, 89 of 89 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, with a 120 second rest limit)"
+status: "Not proven yet: the full run of 2026-12-24 at level 60 does not count (the bots crossed a shut door); to be repeated"
 players_blurb: "Level 60, about three hours, five bosses, the pylons, the hard spots and the hall the run goes around."
 guide_blurb: "level 60, six parts, five bosses"
 ---
 
 # Dire Maul West Guide
 
-**PROOF:** passed once, on 24 December 2026, at level 60 on core 0.1.44: all 464 steps, all 89 pulls and all five bosses,
-with no deaths, no wipes, no pauses and no help. The lowest health in the run was 20 %. The run used a resting limit of
-120 seconds (see Settings).
+**Not proven yet.** A full run on 24 December 2026, at level 60 on core 0.1.44, reached the end of the plan of that day
+(464 steps, 89 pulls, all five bosses). It does not count: the bots crossed a door that was shut. The run is to be
+repeated. It used a resting limit of 120 seconds (see Settings), and the lowest health in it was 20 %.
 
-**To be repeated:** in this run the bots crossed a door that was shut, so it does not count as a clean run until
-a new one has passed.
-
-Dire Maul West is one wing of Dire Maul. The run has six parts, 467 steps and 89 pulls (the proof ran the earlier
+Dire Maul West is one wing of Dire Maul. The run has six parts, 467 steps and 89 pulls (the 24 December run played the earlier
 464-step rows). It goes around most of the big ghost hall on purpose and leaves those creatures alive.
 
 ## Level and party

@@ -28,6 +28,8 @@ protected:
 
 protected:
 	uint32 aiInternalUpdateDelay;
+    // Counts the sleeps set, so one booked sleep is told from any later one.
+    uint32 sleepSerial = 0;
 
     // E2E green: use void* to avoid incomplete type at PCH time
     void* totalPmo = nullptr;

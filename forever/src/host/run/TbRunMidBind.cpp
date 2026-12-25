@@ -322,7 +322,8 @@ std::vector<midbind::StepObs> ReadAll(Map* map, ai::DungeonPlan const& plan, Pla
                         }
                     }
                 if (step.kind == PlanStepKind::Boss)
-                    o.state = midbind::BossStepState(bossDead && !bossAlive, BossRecordOf(map, step.entry));
+                    o.state = midbind::BossStepState(bossDead && !bossAlive, BossRecordOf(map, step.entry),
+                        DungeonRun::Tuning().bossDeadNeedsRecord);
                 else
                     o.state = midbind::PackState(anyAlive, anyDead, anyUnseen);
                 o.reached = anyDead || o.state == midbind::StepState::Done;

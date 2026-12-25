@@ -15,6 +15,7 @@
 #include "playerbot/ReactionCastGuardPolicy.h"
 #include "playerbot/policy/combat/AutoCcPolicy.h"
 #include "playerbot/policy/combat/MealSleepPolicy.h"
+#include "playerbot/policy/combat/ReachArrivalPolicy.h"
 #include "playerbot/policy/combat/MealGatePolicy.h"
 #include "playerbot/policy/dungeon/ReturnHoldPolicy.h"
 #include "playerbot/playerbot.h"
@@ -886,6 +887,30 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
             channelWaitSpellId = 0;
             if (aiInternalUpdateDelay > sPlayerbotAIConfig.reactDelay)
                 aiInternalUpdateDelay = sPlayerbotAIConfig.reactDelay;
+        }
+    }
+
+    // A melee reach sleeps the walk it measured at its start, and the enemy comes to meet the bot.
+    if (!arrivalTarget_.IsEmpty())
+    {
+        if (!aiInternalUpdateDelay || arrivalSleepSerial_ != sleepSerial)
+            arrivalTarget_.Clear();
+        else if (aiInternalUpdateDelay > sPlayerbotAIConfig.reactDelay)
+        {
+            Unit* const enemy = GetUnit(arrivalTarget_);
+            ai::ReachArrivalFacts facts;
+            facts.sameSleep = true;
+            facts.hostileAlive = enemy && sServerFacade.IsAlive(enemy) && !sServerFacade.IsFriendlyTo(bot, enemy);
+            facts.inMelee = facts.hostileAlive && bot->IsWithinMeleeRange(enemy) &&
+                bot->IsWithinLOSInMap(enemy, LINEOFSIGHT_ALL_CHECKS);
+            facts.waiting = isWaiting;
+            facts.casting = bot->IsNonMeleeSpellCast(true);
+            uint32 const delay = ai::DelayAfterArrival(facts, aiInternalUpdateDelay, sPlayerbotAIConfig.reactDelay);
+            if (delay != aiInternalUpdateDelay)
+            {
+                aiInternalUpdateDelay = delay;
+                arrivalTarget_.Clear();
+            }
         }
     }
 
@@ -1769,6 +1794,8 @@ void PlayerbotAI::SetActionDuration(const Action* action)
         else
         {
             SetAIInternalUpdateDelay(action->GetDuration());
+            arrivalTarget_ = action->ArrivalTarget();
+            arrivalSleepSerial_ = sleepSerial;
         }
     }
 }
@@ -6932,6 +6959,7 @@ void PlayerbotAI::FinishPetDismiss(int prevReact, bool dismissed)
 
 void PlayerbotAI::YieldPetStanceHolds()
 {
+    ++petStanceOrders_;
     standLeashPetStance_ = kNoSavedStance;
     standLeashPetGuid_.Clear();
     pullHoldPetStance_ = kNoSavedStance;

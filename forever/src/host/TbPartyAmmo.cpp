@@ -541,7 +541,7 @@ void Tick(Player* bot)
         if (!DueFor(NoticeStamps(), bot->GetGUID(), nowMs, kNoticeCooldownMs))
             return;
         PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
-        if (ai && ai->SayToParty(kLowAmmoText))
+        if (ai && ai->SayToParty(NoticeText(choice.kind)))
             RecordStamp(NoticeStamps(), bot->GetGUID(), nowMs, kNoticeCooldownMs);
     }
 }

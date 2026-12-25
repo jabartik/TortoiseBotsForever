@@ -8,6 +8,11 @@ namespace ai
     public:
         CombatStartTrigger(PlayerbotAI* ai) : Trigger(ai, "combat start") {}
         virtual bool IsActive() override;
+
+    private:
+        // A tank drops its cached attacker lists once for a new enemy on a real player (TankPlayerPullPolicy.h).
+        void NoticePlayerPull();
+        ObjectGuid noticedPlayerAttacker;
     };
 
     class CombatEndTrigger : public Trigger

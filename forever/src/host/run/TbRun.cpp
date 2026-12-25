@@ -17,6 +17,7 @@
 #include "playerbot/policy/dungeon/ReturnPositionPolicy.h"
 #include "ai/playerbot/policy/move/FloorLevelPolicy.h"
 #include "ai/playerbot/policy/travel/MesaLiftPolicy.h"
+#include "ai/playerbot/policy/combat/RangedApproachPolicy.h" // ChaseSlotEventDue
 #include "ai/playerbot/SurvivePolicy.h"
 #include "host/TbBackpackSlots.h"
 #include "host/TbCc.h"
@@ -66,6 +67,7 @@
 #include "host/run/TbRunWipeNotePure.h"
 #include "playerbot/strategy/actions/MoveToTravelTargetAction.h"
 #include "playerbot/SideRoomGlue.h"
+#include "playerbot/StandLeashSummonGlue.h"
 #include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "runtime/DecisionCapture.h"
@@ -261,6 +263,28 @@ std::vector<PendingDoorVetoNote>& PendingDoorVetoNotes()
 {
     static std::vector<PendingDoorVetoNote> notes;
     return notes;
+}
+
+// The chases ChaseSlotFloor did not start (BotRunNoteChaseFloor): same queue and mutex, drained into the member's run ring as `chase-floor`.
+struct PendingChaseFloorNote
+{
+    ObjectGuid member;
+    std::string memberName;
+    uint32 targetEntry = 0;
+    float slotZ = 0.0f, targetZ = 0.0f;
+};
+
+std::vector<PendingChaseFloorNote>& PendingChaseFloorNotes()
+{
+    static std::vector<PendingChaseFloorNote> notes;
+    return notes;
+}
+
+// When the rule last fired per member and target ("<member counter>:<target counter>" -> game time ms), under LedgeHoldNoteMutex.
+std::unordered_map<std::string, uint32>& ChaseFloorNoteLast()
+{
+    static std::unordered_map<std::string, uint32> last;
+    return last;
 }
 
 // The target pick changes (NoteTargetChange): queued like the ledge notes under the same mutex, and at most one per
@@ -3023,7 +3047,8 @@ bool StandPullBlockerStill(Player* tank, ObjectGuid const& blockerGuid, Unit* ta
         return false;
     bool const qualifies = tank->IsHostileTo(creature) && creature->HasReactState(REACT_AGGRESSIVE) &&
         !creature->IsNeutralToAll() &&
-        ai::StandLeashUnitIsIdle(creature->GetVictim() != nullptr, creature->IsInCombat(), false, creature->IsInEvadeMode());
+        ai::StandLeashUnitIsIdle(creature->GetVictim() != nullptr, creature->IsInCombat(), false, creature->IsInEvadeMode()) &&
+        !ai::StandLeashSummonInFight(tank, creature);
     float const wake = ai::AggroWakeRangeYd(creature->GetAttackDistance(tank), creature->m_CombatDistance,
         creature->GetCombatReach(), tank->GetCombatReach());
     float const fromBlocker = ai::StandPullLeashDistance(target->GetPositionX(), target->GetPositionY(),
@@ -4634,6 +4659,33 @@ void DrainDoorVetoNotes()
     }
 }
 
+// The world-tick half of BotRunNoteChaseFloor, the `chase-floor` event. The event's unit is the target's entry.
+void DrainChaseFloorNotes()
+{
+    std::vector<PendingChaseFloorNote> notes;
+    {
+        std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+        notes.swap(PendingChaseFloorNotes());
+    }
+    if (notes.empty())
+        return;
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    for (PendingChaseFloorNote const& note : notes)
+    {
+        for (auto const& entry : Table())
+        {
+            RunRec* rec = entry.second.get();
+            if (!rec || rec->endedMs || (rec->leader != note.member && !rec->bound.count(note.member)))
+                continue;
+            char heights[64];
+            std::snprintf(heights, sizeof(heights), " slotZ=%.1f targetZ=%.1f", note.slotZ, note.targetZ);
+            NoteWithUnit(*rec, nowMs, "chase-floor", int32(rec->run.step), int32(note.targetEntry),
+                "member=" + note.memberName + " target=" + std::to_string(note.targetEntry) + heights);
+            break;
+        }
+    }
+}
+
 // The world-tick half of NoteSideRoom, the `side-room` event.
 void DrainSideRoomNotes()
 {
@@ -4779,6 +4831,7 @@ void Update(uint32 diffMs)
         DrainSideRoomNotes();
         DrainDoorWaitNotes();
         DrainDoorVetoNotes();
+        DrainChaseFloorNotes();
         DrainCloudStepNotes();
         DrainStandPullHoldNotes();
         DrainTargetChangeNotes();
@@ -6133,6 +6186,24 @@ std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot)
     if (!rec || rec->run.state != State::Running || IsPlayerLed(*rec) || !rec->run.plan)
         return nullptr;
     return rec->doorWatch.nearGates.empty() ? nullptr : &rec->doorWatch.nearGates;
+}
+
+void BotRunNoteChaseFloor(Player* member, Unit const* target, float slotZ)
+{
+    if (!member || !target)
+        return;
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    std::string const key = std::to_string(member->GetGUID().GetCounter()) + ":" + std::to_string(target->GetGUID().GetCounter());
+    std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+    std::unordered_map<std::string, uint32>& last = ChaseFloorNoteLast();
+    auto const seen = last.find(key);
+    bool const due = ai::ChaseSlotEventDue(seen != last.end(), seen != last.end() ? seen->second : 0u, nowMs);
+    if (last.size() > 4096)
+        last.clear();
+    last[key] = nowMs; // every firing: one event while the fight keeps asking
+    std::vector<PendingChaseFloorNote>& notes = PendingChaseFloorNotes();
+    if (due && notes.size() < 512)
+        notes.push_back(PendingChaseFloorNote{member->GetGUID(), member->GetName(), target->GetEntry(), slotZ, target->GetPositionZ()});
 }
 
 void BotRunNoteDoorVeto(Player* member, std::uint32_t door, std::string const& action)

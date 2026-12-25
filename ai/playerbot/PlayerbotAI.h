@@ -1488,6 +1488,9 @@ protected:
     // #1296: the channel WaitForSpellCast put the AI to sleep for (0: no channel wait). The sleep is the channel's full
     // duration; once the channel slot is empty (the target died, the channel was broken or cancelled) the AI wakes.
     uint32 channelWaitSpellId = 0;
+    // The melee reach's sleep, ended on arrival (ReachArrivalPolicy.h): its enemy, and sleepSerial as it was booked.
+    ObjectGuid arrivalTarget_;
+    uint32 arrivalSleepSerial_ = 0;
     // #1296 point 9 (StaleCombatMobPolicy.h): the creatures in combat with this bot that have no victim, since when
     // (getMSTime), and the countdown to the next look.
     std::unordered_map<ObjectGuid, ai::StaleCombatLook> staleCombatNoVictimSince;
@@ -1636,6 +1639,7 @@ protected:
     // The stances owed to pets that went away while a hold parked them (PetIdleHoldPolicy.h PetOwedStance), and the pet number each
     // hold's saved stance belongs to.
     ai::PetOwedStance owedPetStance_;
+    std::uint32_t petStanceOrders_ = 0;
     std::uint32_t pullHoldPetNumber_ = 0;
     std::uint32_t standLeashPetNumber_ = 0;
     std::uint32_t idlePetHoldNumber_ = 0;
@@ -1686,6 +1690,11 @@ public:
     void FinishPetDismiss(int prevReact, bool dismissed);
     // A player's stance order on the pet supersedes every hold: the holds forget their saved stances and put nothing back.
     void YieldPetStanceHolds();
+    // For a pet hold kept outside this class (the Onyxia ground hold): it says when it parks a pet number, what it owes a pet it
+    // could not give its stance back, and it puts nothing back after a player's pet stance order (the count moves).
+    void NoteOutsidePetPark(std::uint32_t petNumber) { owedPetStance_.Parked(petNumber); }
+    void OweOutsidePetStance(std::uint32_t petNumber, int stance) { owedPetStance_.Owe(petNumber, stance); }
+    std::uint32_t PetStanceOrderCount() const { return petStanceOrders_; }
     bool IsStandLeashPetParked() const { return standLeashPetStance_ != kNoSavedStance || idlePetHold_.held; }
     // The pet the player last gave an explicit order (attack, stay or a stance); a follow order clears it (ObjectGuid()). The stand leash
     // yields that pet to the player, so neither its supervise nor the legacy recall replaces the order with FOLLOW.
