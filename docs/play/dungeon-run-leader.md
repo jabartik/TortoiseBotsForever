@@ -610,7 +610,7 @@ A pull or move step whose fight has no `kill_first` unit of the pack focuses the
 A boss step's fight does the same for its adds: never the boss itself, never an add the boss-tactics `kill_first` or `linked_death` rows name, and no fallback skull once only the boss is left. An event and a rest fight keep their own rule.
 A `pull` or `boss` row with flag `32768` (kill order) sets the order of the skull for that fight: a `pull` row by its own `entries` list, a `boss` row by the open boss-tactic `kill_first` priorities (see the flag table).
 On a `boss` row whose boss is first in that order, the tank keeps the boss as his target while it is in the fight and can be fought. He taunts an add only when it is on a healer under half health and his taunt reaches it from where he stands, and he does not charge away from the boss; area threat is not held back. With two or more tanks only the one the boss is on is bound. An attack order on another unit, a latched tank post or a `tank_hold` row for an add of the fight leaves the tank as without the flag.
-No boss-tactic rows are shipped on ForeverCore, so the fallback skull never has a tactic unit to spare (`DungeonRunPackFocusSparesTacticUnits` is not read).
+The fallback skull does not spare the units that boss-tactic rows own on such a pack: `DungeonRunPackFocusSparesTacticUnits` is not read on ForeverCore.
 A skull a player moves onto a living hostile of the fight becomes the focus ahead of the run's own pick, `kill_first` included: every bot is sent to that unit by GUID and the player's mark stays where they put it; while the target lives, the run picks nothing else. The run knows its own skull only while the marked mob is still alive in that fight and the mark is still the one it set.
 With `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit = 1` (default `0`), the run's own skull does not yield to the group tank's target while another living tank of the group holds the marked unit (the marked unit has that tank as its victim). The damage dealers stay on the skull as in the cases above otherwise: a player's skull, a group with one tank and the ordinary `#846` yield when no other living tank holds it.
 
@@ -786,7 +786,7 @@ The install ships a route for Molten Core, Blackwing Lair, Onyxia's Lair, Naxxra
 
 ### Plans on the server
 
-The plan rows' own `comment` column records their state: `shadowfang_keep` is marked `live-checked`; `ragefire_chasm` and `wailing_caverns` are `mapped (not live-checked)`; the rest are `draft`, including `deadmines`, the Scarlet plans, Uldaman, Sunken Temple, Dire Maul West, the undead side of Stratholme, Zul'Farrak and every raid plan (`molten_core`, `blackwing_lair`, `onyxias_lair`, `naxxramas`, `ruins_of_ahnqiraj`, `temple_of_ahnqiraj`, `zul_gurub`). `.tb plan list` shows what the server loaded.
+The `comment` column of a plan's `ai_dungeon_plan` row is a short note written when the plan was added and is not kept up to date, so it does not say how well a dungeon is proven. For that, see the [dungeon guides](dungeons-and-raids.md#dungeon-guides). `.tb plan list` shows what the server loaded.
 
 A plan whose map, creature, object or item this world's database does not have, or whose unit row stands away from its creature's spawn, is refused at load with one line per plan (`ai_dungeon_plan: plan '<name>' refused: <why>`), and the plan is not loaded; `.tb plan reload` refuses the whole reload while an old set is live, so a good plan set is never replaced by a partial one.
 
@@ -799,7 +799,7 @@ Not supported:
 
 - Avoid boxes are unknown.
 - `gm_cross` steps are unsupported.
-- Open-water moves are unsupported.
+- Open-water moves are unsupported without `AiPlayerbot.DungeonRunSwim = 1` or a deep-water row (flag `524288`) in the map's plan. With either, move, pull and boss points in deep water are swum; lava, dark water and damaging liquid are still refused.
 - Plan `skip` is unsupported.
 - Per-leg `rest` is unsupported.
 - `companions_loot` is unsupported.

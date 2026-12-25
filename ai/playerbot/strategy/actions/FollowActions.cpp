@@ -1083,17 +1083,18 @@ bool FormationStationAction::Execute(Event& event)
             ai->StopMoving();
         return false;
     }
-    if (memory.slotMap == bot->GetMapId() &&
-        ai::OwnStepShutDoorPathVetoed(ai, bot, memory.slotX, memory.slotY, memory.slotZ, "formation station"))
-        return false;
     // TortoiseBots.Run.FollowShutDoorWaitSec: the station walk of a bot-led run obeys the follow's wait, whatever
-    // OwnStepsShutDoors says.
+    // OwnStepsShutDoors says. Asked before the veto: a refused walk alone would leave him at the gate with no clock, no
+    // event and the lead not told.
     if (memory.slotMap == bot->GetMapId() &&
         ai::FollowShutDoorWaitBeforeFollow(ai, bot, memory.slotX, memory.slotY, memory.slotZ))
     {
         memory.wantWalk = false;
         return false;
     }
+    if (memory.slotMap == bot->GetMapId() &&
+        ai::OwnStepShutDoorPathVetoed(ai, bot, memory.slotX, memory.slotY, memory.slotZ, "formation station"))
+        return false;
 
     bool const moved = MoveTo(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ,
         true, false, false, false, "move_follow");

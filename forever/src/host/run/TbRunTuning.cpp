@@ -126,6 +126,8 @@ bool tankHoldsKillFirstBoss = false;  // TortoiseBots.Run.TankHoldsKillFirstBoss
 bool tankTakesReachEnemy = false;     // TortoiseBots.Run.TankTakesReachEnemy; written at config load
 int followShutDoorWaitSec = 30;    // TortoiseBots.Run.FollowShutDoorWaitSec; written at config load (0 = off)
 bool ownStepsShutDoors = true;     // TortoiseBots.Run.OwnStepsShutDoors; written at config load
+bool idlePackFloor = true;         // TortoiseBots.Run.IdlePackFloor; written at config load
+bool blinkMindsLanding = false;    // TortoiseBots.Run.BlinkMindsLanding; written at config load
 
 } // namespace
 
@@ -188,6 +190,16 @@ bool OwnStepsShutDoorsOn()
     return ownStepsShutDoors;
 }
 
+bool IdlePackFloorOn()
+{
+    return idlePackFloor;
+}
+
+bool BlinkMindsLandingOn()
+{
+    return blinkMindsLanding;
+}
+
 void LoadConfig()
 {
     corruptAbort = sConfigMgr->GetBoolDefault("TortoiseBots.Run.CorruptAbort", true);
@@ -201,6 +213,8 @@ void LoadConfig()
     tankHoldsKillFirstBoss = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TankHoldsKillFirstBoss", false);
     tankTakesReachEnemy = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TankTakesReachEnemy", false);
     ownStepsShutDoors = sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", true);
+    idlePackFloor = sConfigMgr->GetBoolDefault("TortoiseBots.Run.IdlePackFloor", true);
+    blinkMindsLanding = sConfigMgr->GetBoolDefault("TortoiseBots.Run.BlinkMindsLanding", false);
     RunTuning const defaults{};
     RunTuning tuning = defaults;
     std::string clamped;

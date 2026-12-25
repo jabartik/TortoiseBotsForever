@@ -3353,6 +3353,11 @@ void PlayerbotAI::OnResurrected()
     }
 }
 
+ChatCommandHolder::ChatCommandHolder(std::string command, Player* owner, uint32 type, time_t time)
+    : command(command), ownerGuid(owner ? owner->GetGUID() : ObjectGuid::Empty), type(type), time(time)
+{
+}
+
 void PlayerbotAI::HandleCommands()
 {
     ExternalEventHelper helper(aiObjectContext);
@@ -3369,7 +3374,15 @@ void PlayerbotAI::HandleCommands()
         }
 
         std::string command = holder.GetCommand();
-        Player* owner = holder.GetOwner();
+        // The sender is looked up now. One who has logged out since takes his command with him.
+        ObjectGuid const ownerGuid = holder.GetOwnerGuid();
+        Player* owner = ownerGuid.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(ownerGuid);
+        if (!ownerGuid.IsEmpty() && !owner)
+        {
+            chatCommands.pop();
+            continue;
+        }
+
         if (!helper.ParseChatCommand(command, owner) && holder.GetType() == CHAT_MSG_WHISPER)
         {
             // A real player's unrecognized whisper answers; bot-to-bot orders and

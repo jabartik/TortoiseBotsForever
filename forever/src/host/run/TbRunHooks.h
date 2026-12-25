@@ -64,6 +64,7 @@ ObjectGuid BotRunEscortNpc(Player* bot);
 // The living kill-first boss of the bot's running run's row, in the fight (BotCommands::RunKillFirstBoss). Empty: none.
 ObjectGuid BotRunKillFirstBoss(Player* bot);
 ObjectGuid BotLedRunLead(Player* bot);                          // BotCommands::BotLedRunLead (empty: no bot-led run)
+ObjectGuid BotLedRunLeadOfParty(Player* bot);                   // BotCommands::BotLedRunLeadOfParty
 // BotCommands::RunNearShutDoors: the door watch's cached shut DOOR list near the run (null: none).
 std::vector<DoorWatch::NearDoor> const* BotRunNearShutDoors(Player* bot);
 // BotCommands::RunNearGates: the same watch's list of every DOOR near the run, open or shut (null: none).

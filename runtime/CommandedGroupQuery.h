@@ -57,6 +57,8 @@ ObjectGuid RunKillFirstBoss(Player* bot);
 // player-led. Its party follows this bot, and the lead itself follows nobody: the binding's commander is never the
 // crew's movement target (host/run/TbRunFollowPure.h). One lookup, world thread.
 ObjectGuid BotLedRunLead(Player* bot);
+// The same, also when a bound player leads the party (the follow's wait at a shut gate).
+ObjectGuid BotLedRunLeadOfParty(Player* bot);
 // The shut DOOR game objects with a collision model near a member of the bot's running bot-led run, as the
 // door watch cached them once a second (null: none, not a bot-led running run). World thread only.
 std::vector<DoorWatch::NearDoor> const* RunNearShutDoors(Player* bot);

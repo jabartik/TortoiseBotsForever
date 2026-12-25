@@ -85,6 +85,7 @@ All three live in `worldserver.conf.d/tortoisebots.conf` (`TortoiseBots.*`), are
 
 ## What this build does not do yet
 
+- No raid is proven by a live run yet; raid work comes after 1.0.
 - Nothing is bought, created or chosen: the swap only moves pieces the bot already carries, and a bot with no resistance piece in its bags stays as it is.
 - The boss's school comes from the table in `forever/data/raid/boss-resist.csv`; a boss that is not on it never arms a set.
 - A keep/equip order is respected in full (a pinned worn piece stays), but a bot's stat weights and talents are not consulted: this is a swap between sets the bot owns, not a gear choice.
