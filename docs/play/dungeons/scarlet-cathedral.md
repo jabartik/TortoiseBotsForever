@@ -16,8 +16,8 @@ order: 26
 reference_order: 29
 level: 40
 proof: "full run"
-proof_date: "2026-12-23"
-proof_note: "passed once on core 0.1.44: 99 of 99 steps, 53 of 53 pulls, the Mograine and Whitemane event done, 0 deaths, 0 wipes, 0 pauses, 0 helps; High Inquisitor Fairbanks waived"
+proof_date: "2026-12-25"
+proof_note: "passed once on core 0.1.44: 99 of 99 steps, 53 of 53 pulls, the Mograine and Whitemane event done, 0 deaths, 0 wipes, 0 pauses, 0 helps, the locked Chapel Door open at each crossing; High Inquisitor Fairbanks waived"
 reference_bosses: "High Inquisitor Fairbanks (4542) cannot be attacked in this world (his spawn flags hold him) and is waived; Mograine and Whitemane are the plan's event hold; the nave's packs that leg 0's route passes are pulled on the way in, one pack at a time"
 players_blurb: "The route, two legs, 53 pulls, the event hold, the run keys, the weak spots and the level-40 run."
 guide_blurb: "the two legs, 53 pulls and the event hold, run to the end at level 40"
@@ -25,15 +25,16 @@ guide_blurb: "the two legs, 53 pulls and the event hold, run to the end at level
 
 # Scarlet Monastery: Cathedral Guide
 
-**PROOF:** passed once, on 23 December 2026, at level 40 on core 0.1.44: all 99 steps, all 53 pulls and the Mograine and
-Whitemane event, with no deaths, no wipes, no pauses and no help, in 42 minutes. High Inquisitor Fairbanks was waived.
+**PROOF:** passed once, on 25 December 2026, at level 40 on core 0.1.44: all 99 steps, all 53 pulls and the Mograine and
+Whitemane event, with no deaths, no wipes, no pauses and no help, in 38 minutes. The Chapel Door was open each time a bot
+crossed it. High Inquisitor Fairbanks was waived.
 
 The Cathedral is the last Scarlet Monastery wing, on map 189. The `scarlet_cathedral` plan has no boss step: High Inquisitor Fairbanks cannot be attacked in this world and is waived, and the plan ends with a hold on the Mograine and Whitemane event. It has been run end to end at level 40.
 
 - **Recommended level:** 40 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `scarlet_cathedral` (2 legs, 99 steps, 53 pulls, an event hold).
-- **Time:** about 42 min in the run on ForeverCore 0.1.44.
+- **Time:** about 38 min in the run on ForeverCore 0.1.44.
 
 ## Before you start
 
@@ -44,18 +45,23 @@ The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the 
 .tb run start <LeadBot> scarlet_cathedral
 ```
 
-The plan's first step stands at 876.701 1322.550 18.089. It needs no key and no player hand.
+The plan's first step stands at 876.701 1322.550 18.089. The Chapel Door (object 104591) is locked and needs The Scarlet Key (item 7146). With the shipped setting `AiPlayerbot.DungeonRunGiveItems = 1` the run hands the key to bots that do not have it; in the proof run the tank carried it. A party with a real player needs the player's own key or Lockpicking at that door. The start needs no other player hand.
 
 - Keep 12 free bag slots per member: a run refuses to start with fewer.
 
-**Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+**Run keys.** The run set these in `aiplayerbot.conf` and `tortoisebots.conf`. The other version 1.0 settings stayed at their shipped values.
 
 | Key | Proof value | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. It only acts once a walk has stalled and names the reason. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | not changed | `720` | The run took 43 min, inside the shipped cap. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | not changed | `720` | The run took 38 min, inside the shipped cap. |
+| `TortoiseBots.Run.HoldClearOfIdle` | `1` | `0` | In `tortoisebots.conf`. |
+| `TortoiseBots.Run.IdlePackFloor` | `1` | `0` | In `tortoisebots.conf`. |
+| `TortoiseBots.Run.StandPullLeaveLaterRow` | `1` | `0` | In `tortoisebots.conf`. |
+| `TortoiseBots.Run.SideRoomGates` | `1` | `0` | In `tortoisebots.conf`. |
+| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `0` | In `tortoisebots.conf`. No bot takes a step of its own through a shut door. |
 
 `AiPlayerbot.DungeonRunAutoCc` needs no line: a five-man run goes without automatic crowd control, as every recorded run did. Keep `AiPlayerbot.DungeonSelfClear` on.
 
@@ -75,25 +81,20 @@ The plan has no boss step. Its two legs are `high_inquisitor_fairbanks` (66 step
 | Encounter | Leg / seq | What the plan does |
 | :--- | :---: | :--- |
 | High Inquisitor Fairbanks (4542) | none | Not attacked: his spawn flags hold him, so the plan walks past him. |
-| Scarlet Commander Mograine and High Priestess Whitemane (3976, 3977) | 1 / 32 | A hold with a 600 s timeout: the party fights the event's mobs on the spot until the instance data reads the event as done. The proof's hold lasted from about 2,384 s to 2,598 s and ended by itself. |
+| Scarlet Commander Mograine and High Priestess Whitemane (3976, 3977) | 1 / 32 | A hold with a 600 s timeout: the party fights the event's mobs on the spot until the instance data reads the event as done. The hold ends by itself. |
 
 The plan's own target lists are in its data rows; automatic crowd control stays off with the recommended setting.
 
 ## Known weak spots
 
-- **Nave packs first.** Leg 0 pulls the nave packs one at a time on the way in (steps 2 to 6 and 12 to 33). The Myrmidon pull at step 4 and the nave stands at steps 5 and 6 passed at level 40 without a back-off.
-- **Fleeing units.** The proof logged 16 'victim fled' fight ends (Centurion 4301, Wizard 4300, Monk 4540 and Champion 4302 fled repeatedly) but none dragged a pack into a wipe; the lowest party health was 53%.
-- **One death.** The mage died at step 34 to a Scarlet Centurion (4301); there was no wipe.
-- **A newer plan failed once.** The progress notes record a later run on a 76-step version of this plan that failed at step 22 on 2026-12-08. The plan on dev has 73 steps, the one run here; re-check before relying on it.
+- **Nave packs first.** Leg 0 pulls the nave packs one at a time on the way in, from stands with full rests, so that one pack comes at a time.
+- **Fleeing units.** In older runs Centurion 4301, Wizard 4300, Monk 4540 and Champion 4302 fled often, but none dragged a pack into a wipe.
+- **Low health.** In the proof run of 25 December the lowest party health was 53%, at step 98.
 
 ## Proof
 
-- **Proof run (2026-12-07, level 40):** 73 of 73 steps in about 43 minutes, the Mograine and Whitemane event finished by itself, 1 death, 0 wipes, 0 pauses and 0 helps.
-
-## Rows for core 0.1.44
-
-The nave, the door and the last packs are now pulled from stands and fought back, with rests, so one pack comes at a time. The plan has 99 steps with them; step numbers in the runs described on this page are those of the earlier
-rows. Proof: one full run on core 0.1.44 at level 40: 99 of 99 steps, 0 deaths, 0 wipes, 0 pauses, in 41.7 minutes. One of the new pulls (leg 0 seq 38/39) did not fire, because its pack came with an earlier pull.
+- **Proof run (2026-12-25, level 40):** 99 of 99 steps in about 38 minutes, all 53 pulls, the Mograine and Whitemane event done, 0 deaths, 0 wipes, 0 pauses and 0 helps. The run opened the Chapel Door (104591) and it read open at every crossing. An earlier run of 23 December does not count, because the bots went through the locked door.
+- **One pull.** One of the pulls (leg 0 seq 38/39) did not fire in the run of 23 December, because its pack came with an earlier pull.
 
 ## Known limits
 
