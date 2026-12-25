@@ -17,6 +17,9 @@ ACTION = (ROOT / "ai/playerbot/strategy/Action.h").read_text()
 REACH = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.h").read_text()
 TRIGGER = (ROOT / "ai/playerbot/strategy/triggers/BotStateTriggers.cpp").read_text()
 
+ORDERS = (ROOT / "forever/src/host/TbOrders.cpp").read_text()
+DECIDE = (ROOT / "ai/playerbot/strategy/Engine.cpp").read_text()
+
 NOTICE = TRIGGER[TRIGGER.find("void CombatStartTrigger::NoticePlayerPull()"):]
 NOTICE = NOTICE[:NOTICE.find("\nnamespace\n")]
 
@@ -77,6 +80,35 @@ class HeldTankStays(unittest.TestCase):
         # A tank held at a stand is on "stay": no reach is useful, so no walk is booked and the notice is off.
         base = REACH[REACH.find("class ReachTargetAction : public"):REACH.find("class ReachMeleeAction")]
         self.assertIn('// Do not move if stay strategy is set\n            if (!ai->HasStrategy("stay", ai->GetState()))', base)
+
+    def test_a_hold_is_a_stay_in_every_state_it_is_asked_in(self):
+        # The notice asks the combat and non-combat states, the reach the state the bot is in.
+        stay = ENGINE[ENGINE.index('else if (movement == "stay")'):ENGINE.index('else if (movement == "guard")')]
+        for state in ("BOT_STATE_REACTION", "BOT_STATE_NON_COMBAT", "BOT_STATE_COMBAT"):
+            self.assertIn(f'ChangeStrategy("+stay,-follow,-wander,-passive", BotState::{state});', stay)
+        held = ORDERS[ORDERS.index("if (ShouldHoldLead(following,"):]
+        self.assertIn('ai->SetMovementStrategy("stay");', held[:held.index("\n        }\n")])
+
+    def test_a_reach_run_directly_is_refused_too(self):
+        # "attack my target" runs the reach by name: the engine asks isUseful there, and melee's ends in the stay check.
+        run = DECIDE[DECIDE.index("ActionResult Engine::ExecuteAction("):]
+        self.assertLess(run.index("action->isUseful()"), run.index("ListenAndExecute(action, event)"))
+        melee = REACH[REACH.index("class ReachMeleeAction"):REACH.index("class ReachSpellAction")]
+        useful = melee[melee.index("bool isUseful() override"):]
+        self.assertIn("return ReachTargetAction::isUseful();", useful)
+
+    def test_every_melee_hold_comes_before_the_walk_up(self):
+        melee = REACH[REACH.index("class ReachMeleeAction"):REACH.index("class ReachSpellAction")]
+        walk = melee.index("ReachTargetAction::Execute(event)")
+        for hold in ("BossOwnerHoldsMeleeReach(", "LedgeHoldReachHeld(", "StandPullLeashVerdict("):
+            self.assertLess(melee.index(hold), walk)
+
+    def test_the_arrival_wake_only_shortens_the_sleep(self):
+        # It gives no order: a tank held at a stand or behind a corner is moved by nothing here.
+        wake = ENGINE[ENGINE.index("if (!arrivalTarget_.IsEmpty())"):ENGINE.index("UpdateStaleCombatMobs(elapsed);")]
+        self.assertIn("ai::DelayAfterArrival(", wake)
+        for order in ("Move", "Chase", "Attack(", "DoSpecificAction", "ChangeStrategy", "Teleport", "Follow"):
+            self.assertNotIn(order, wake)
 
 
 if __name__ == "__main__":
