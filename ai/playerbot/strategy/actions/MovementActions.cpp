@@ -4412,6 +4412,10 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
     // top): ride the lift to him. The core's follow path otherwise walks down the shaft.
     if (target && !bot->GetTransport() && MoveToTravelTargetAction::FollowViaLift(ai, target))
         return true;
+    // SideRoomGates: no native follow through a shut side-room gate, before the follow starts and before the already-following keep.
+    if (target && target->IsInWorld() && target->GetMapId() == bot->GetMapId() &&
+        ai::SideRoomWalkRefused(ai, bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()))
+        return false;
     if (!ai->IsSafe(target))
         return MoveTo2(target, false, false, false, false, nullptr, "move_follow");
 

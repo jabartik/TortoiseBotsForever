@@ -171,6 +171,14 @@ class CallSites(unittest.TestCase):
             self.assertIn("MOVE_FAIL_STAND_LEASH", dispatch[at:at + 500])
             self.assertIn("return false;", dispatch[at:at + 500])
         self.assertIn('#include "playerbot/SideRoomGlue.h"', self.moves)
+        follow = function_body(self.moves, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
+        follow_hook = "ai::SideRoomWalkRefused(ai, bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ())"
+        self.assertIn(follow_hook, follow)
+        follow_at = follow.index(follow_hook)
+        self.assertIn("return false;", follow[follow_at:follow_at + 200])
+        self.assertLess(follow_at, follow.index("FOLLOW_MOTION_TYPE"))
+        self.assertLess(follow_at, follow.index("HoldFollowOutOfMagma("))
+        self.assertLess(follow_at, follow.index("mm.MoveFollow("))
         chase = function_body(self.moves, "bool MovementAction::ChaseTo(")
         target_hook = chase.index("ai::SideRoomWalkRefused(ai, bot, obj->getPositionX()") if "obj->getPositionX()" in chase else chase.index("ai::SideRoomWalkRefused(ai, bot, obj->GetPositionX()")
         order_if = chase.index("if (!playerOrdered)")
@@ -216,6 +224,8 @@ class CallSites(unittest.TestCase):
         self.assertIn("SideRoomRefusesTarget(ai, bot, unit)", pick)
         tank = function_body(slice, "bool TankIgnoresTarget(")
         self.assertIn("SideRoomTankIgnoreInRange(SideRoomFight(bot), target->GetDistance(unit), kBossTacticsEngageRange)", tank)
+        self.assertIn("if (SideRoomCutOff(ai, bot)) return false;", tank)
+        self.assertLess(tank.index("SideRoomCutOff(ai, bot)"), tank.index("SideRoomTankIgnoreInRange("))
         predicate = function_body(self.impl, "bool ai::SideRoomRefusesTarget(")
         for needle in ("SideRoomFight(bot, &roomAdd)", "SideRoomCutOff(ai, bot)", "unit->GetEntry() == roomAdd",
                        "IsWithinLOSInMap", "GetVictim()", "SideRoomTargetAllowed("):

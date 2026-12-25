@@ -97,6 +97,8 @@ int main()
         CHECK(!SideRoomTargetAllowed(true, false, true, false, false));   // free, unseen guardian
         CHECK(SideRoomTargetAllowed(true, false, true, false, true));     // free, guardian that hits me
         CHECK(SideRoomTargetAllowed(true, false, false, false, false));   // free, unseen Gandling
+        CHECK(SideRoomTargetAllowed(true, true, true, false, true));      // cut-off tank, guardian on him
+        CHECK(!SideRoomTargetAllowed(true, true, true, false, false));    // cut-off tank, unseen guardian not hitting
         CHECK(SideRoomTargetAllowed(false, true, true, false, false));    // key off: all allowed
         CHECK(SideRoomTargetAllowed(false, true, false, false, false));
     }

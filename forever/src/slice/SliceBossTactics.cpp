@@ -773,6 +773,8 @@ bool IsRangedOnlyHeld(PlayerbotAI* ai,Player* bot,Unit* unit,float* gapYdOut)
 bool TankIgnoresTarget(PlayerbotAI* ai,Player* bot,Unit* target)
 {
     if (!ai || !bot || !target || !PlayerbotAI::IsTank(bot)) return false;
+    // A tank cut off from the boss by a shut side-room gate ignores no guardian: he may only fight what he sees or what hits him.
+    if (SideRoomCutOff(ai, bot)) return false;
     std::vector<std::uint32_t> const& bosses=GetBossTactics().TankIgnoreBosses(bot->GetMapId(),target->GetEntry());
     if (bosses.empty()) return false;
     BossTacticsFight const fight=ScanBossTactics(ai,bot);
