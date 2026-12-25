@@ -346,6 +346,8 @@ Selected REST endpoints (login required, same GM rank):
 - `GET /api/v1/auctions`
 - `WS /api/v1/stream`
 
+**Saved replays.** The fight debugger (Commanders tab) saves every finished fight whose positions the dashboard still holds, so its replay also plays after a restart. While a replay runs or is scrubbed, a table lists what each bot was doing at that moment (action and verdict, target, why it holds back), and the Events panel lists each change as a `Decision` row. **Keep this fight** marks a fight so it is dropped for space only after the unmarked ones; **Saved replays** opens or deletes a saved fight. The files are in the folder `replays` beside the dashboard's activity state file (`-replay-dir` / `TBDASH_REPLAY_DIR`; empty turns saving off), at most 50 files, 200 MB and 14 days (`-replay-max-files`, `-replay-max-mb`, `-replay-max-days`), oldest dropped first. A fight still running shows no decisions.
+
 For the fight debugger, map layers, agent maps and per-endpoint fields, see [`tools/observability/README.md`](../../tools/observability/README.md).
 
 ## Pool KPI report

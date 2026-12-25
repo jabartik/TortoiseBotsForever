@@ -10596,7 +10596,7 @@
           </div>
           <section class="fd-meters" data-fd-panel="meters" aria-label="Meters" hidden><h3 class="cmd-h">Meters <span class="fd-mtnote"></span></h3><div class="fd-mtbody"></div></section>
           <section class="fd-checks" data-fd-panel="checks" aria-label="Checks" hidden><div class="fd-head"><h3 class="cmd-h fd-title" aria-live="polite"></h3><span class="fd-whole" hidden title="not filtered by the range">whole fight</span><div class="fd-chips"></div></div><p class="fd-checkfor" hidden></p><ol class="fd-checklist"></ol><section class="fd-pack" aria-label="Same pack across runs" hidden></section></section>
-          <section class="fd-timeline" data-fd-panel="timeline" aria-label="Timeline and death recap" hidden><h3 class="cmd-h">Timeline</h3><div class="fd-livebar" aria-live="off" hidden><span class="fd-livetitle"></span><span class="fd-livemech cell-muted"></span><label class="fd-livewin">Window <select data-fd-livewin aria-label="Live window">${FdLive.WINDOWS.map(w => `<option value="${w}">${fdLiveWinLabel(w)}</option>`).join('')}</select></label></div><div class="fd-rangebar"></div><div class="fd-play" role="group" aria-label="Fight replay"></div><div class="fd-tl" data-fd-seekbar></div><div class="fd-lanes" data-fd-seekbar aria-label="Who each enemy targeted"></div><div class="fd-recap"></div></section>
+          <section class="fd-timeline" data-fd-panel="timeline" aria-label="Timeline and death recap" hidden><h3 class="cmd-h">Timeline</h3><div class="fd-livebar" aria-live="off" hidden><span class="fd-livetitle"></span><span class="fd-livemech cell-muted"></span><label class="fd-livewin">Window <select data-fd-livewin aria-label="Live window">${FdLive.WINDOWS.map(w => `<option value="${w}">${fdLiveWinLabel(w)}</option>`).join('')}</select></label></div><div class="fd-rangebar"></div><div class="fd-play" role="group" aria-label="Fight replay"></div><div class="fd-decnow" hidden></div><div class="fd-saved" hidden></div><div class="fd-tl" data-fd-seekbar></div><div class="fd-lanes" data-fd-seekbar aria-label="Who each enemy targeted"></div><div class="fd-recap"></div></section>
           <section class="fd-auras" data-fd-panel="auras" aria-label="Aura uptime" hidden><h3 class="cmd-h">Auras</h3><div class="fd-aubody"></div></section>
           <section class="fd-events" data-fd-panel="events" aria-label="Events" hidden><h3 class="cmd-h">Events <span class="fd-evcount"></span></h3><div class="fd-evfilter"></div><div class="fd-evlist"></div></section>
         </div>
@@ -10821,6 +10821,14 @@
       if (!fd || !card.classList.contains('fd-on')) return;
       if (Date.now() - fd.dragEnd < 300) return; // the click that ends a drag is not a seek
       if (e.target.closest && e.target.closest('[data-fd-copylink]')) { fdCopyLink(key, fd); return; }
+      const sbtn = e.target.closest && e.target.closest('[data-fd-keep], [data-fd-saved-open], [data-fd-saved-del]');
+      if (sbtn) {
+        const id = sbtn.dataset.fdSavedDel;
+        if (sbtn.dataset.fdSavedOpen) fdSavedOpen(card, key, sbtn.dataset.fdSavedOpen);
+        else if (id) { if (window.confirm('Delete this saved replay?')) fdSavedChange(card, key, 'DELETE', '/api/v1/combat/replays/' + encodeURIComponent(id), 'Deleted.'); }
+        else if (fd.sel && fd.sel !== 'live') fdSavedChange(card, key, 'POST', '/api/v1/combat/replays?key=' + encodeURIComponent(fd.sel), 'Saved.');
+        return;
+      }
       const rbtn = e.target.closest && e.target.closest('[data-fd-range-clear], [data-fd-range-zoom], [data-fd-follow], [data-fd-range-set]');
       if (rbtn) {
         if (rbtn.dataset.fdRangeZoom != null) {
@@ -11208,7 +11216,7 @@
   }
 
   function fdState(key) {
-    if (!cmdFd[key]) cmdFd[key] = { mode: 'live', sel: null, userSel: false, liveWin: FdLive.DEFAULT_WINDOW, liveKey: null, liveRange: null, view: FdView.create(null), dragEnd: 0, drag: null, au: { key: null, sid: null, marker: null, userSid: false, userMark: false }, filter: FdFilter.empty(), evShown: FD_EV_PAGE, evWhy: '', evFor: null, evCtx: null, evKeep: null, evTimer: 0, evPending: null, evPaintedT: -1, bot: null, focus: null, death: null, readyOpen: false, details: {}, failed: {}, loading: false, loadingKey: null, list: [], day: '', days: [], daysAt: 0, hist: {}, histPending: {}, packs: {}, packPending: {}, packAll: false, tracks: {}, trackAt: {}, rp: { on: false, t: 0, playing: false, speed: 1, timer: 0, key: null }, run: { on: false, t: null, playing: false, timer: 0, model: null, track: undefined, loading: false, key: null } };
+    if (!cmdFd[key]) cmdFd[key] = { mode: 'live', sel: null, userSel: false, liveWin: FdLive.DEFAULT_WINDOW, liveKey: null, liveRange: null, view: FdView.create(null), dragEnd: 0, drag: null, au: { key: null, sid: null, marker: null, userSid: false, userMark: false }, filter: FdFilter.empty(), evShown: FD_EV_PAGE, evWhy: '', evFor: null, evCtx: null, evKeep: null, evTimer: 0, evPending: null, evPaintedT: -1, bot: null, focus: null, death: null, readyOpen: false, details: {}, failed: {}, saved: null, savedAt: 0, savedBusy: false, savedOpening: false, savedTried: {}, loading: false, loadingKey: null, list: [], day: '', days: [], daysAt: 0, hist: {}, histPending: {}, packs: {}, packPending: {}, packAll: false, tracks: {}, trackAt: {}, rp: { on: false, t: 0, playing: false, speed: 1, timer: 0, key: null }, run: { on: false, t: null, playing: false, timer: 0, model: null, track: undefined, loading: false, key: null } };
     return cmdFd[key];
   }
 
@@ -11693,6 +11701,7 @@
         fd.loading = false;
         fd.loadingKey = null;
         delete fd.failed[row.key];
+        res.fight.decisions = res.decisions || [];
         fd.details[row.key] = res;
         // A history card that opened on a filed fight with no night in its link shows the night that holds the fight.
         if (bind.history && !fd.day && fd.userSel && fd.sel === row.key && typeof FightHistory !== 'undefined' && res.fight.start > 0) {
@@ -11783,6 +11792,8 @@
   // A selected fight has no kept positions: its night is past, its detail came from the history file (hist: true), or the
   // fight belongs to another commander's binding (the card's track is not that fight's).
   function fdFightHist(selRow, det, fight, bind) {
+    // A saved replay brought its own positions, so an earlier night's fight plays like a fresh one.
+    if (det && det.saved && det.saved.track) return !!(fight && fight.commander && fight.commander !== (bind && bind.commander));
     return !!(selRow && selRow.hist) || !!(det && det.hist)
       || !!(fight && fight.commander && fight.commander !== (bind && bind.commander));
   }
@@ -11797,6 +11808,7 @@
     fdSyncSel(fd, bind, list, details, layout);
     if (fd.rp.key !== fd.sel) {
       fdReplayStop(fd);
+      fd.savedTried = {};
       fd.rp = { on: false, t: 0, playing: false, speed: fd.rp.speed, timer: 0, key: fd.sel };
     }
     const live = FightDebug.liveSummary(bind);
@@ -11832,6 +11844,13 @@
     // positions and no lanes; the pack table carries the stored non-tank seconds instead.
     const selRow = !selLive && fd.sel ? list.find(r => r && r.key === fd.sel) || null : null;
     const hist = fdFightHist(selRow, det, fight, bind);
+    // The saved replays; a picked fight whose positions left memory (or that is of an earlier night) is read from its saved one.
+    fdSavedLoad(card, bind.commander);
+    fdSavedSync(card, fd);
+    fdDecisionsSync(card, fd, fight);
+    const gone = hist || !!(fight && fd.tracks[fd.sel] && fd.tracks[fd.sel] !== 'loading' && !FightReplay.window(fd.tracks[fd.sel].prep, fight).ok);
+    const savedRow = det && !det.saved && gone && fd.saved ? fd.saved.list.find(r => r.key === fd.sel && r.track) : null;
+    if (savedRow && !fd.savedTried[savedRow.id]) fdSavedOpen(card, bind.commander, savedRow.id);
     if (fd.death != null && fight && !(fight.deaths || [])[fd.death]) fd.death = null;
     const recaps = fight ? FightDebug.deathRecaps(fight) : [];
     // No fight yet: one line where the fight panels would be, and none of their empty boxes (the run strip, checks, timeline
@@ -13934,8 +13953,107 @@
     const track = fight ? fd.tracks[fd.sel] : null;
     fdPlaySync(card, fd, fight, track && track !== 'loading' ? track : null, fdHasMeters(det));
     fdCursorSync(card, fd);
+    fdDecisionsSync(card, fd, fight);
     if (fight) fdMetersSync(card, fdMetersInputs(fd, null, null)); // the meters follow the play head (their body only, no card render)
     drawCmdMap(key);
+  }
+
+  // The verdict of a bot's newest action, as the module sends it.
+  const FD_DEC_RESULT = { O: 'ok', F: 'failed', I: 'impossible', U: 'useless', P: 'waiting', V: 'vetoed' };
+
+  // What each bot was doing at a moment of the fight: its newest decision change at or before tMs, by name.
+  function fdDecisionsAt(decisions, tMs) {
+    const last = new Map();
+    (Array.isArray(decisions) ? decisions : []).forEach(d => { if (d && d.t <= tMs) last.set(d.g, d); });
+    return Array.from(last.values()).sort((a, b) => String(a.n || '').localeCompare(String(b.n || '')));
+  }
+
+  function fdDecisionsHtml(decisions, tMs) {
+    const rows = fdDecisionsAt(decisions, tMs);
+    if (!rows.length) return '';
+    return `<table class="data-table fd-dectable"><caption>Decisions at ${esc(fdEvTime(tMs))}</caption><thead><tr><th>Bot</th><th>Action</th><th>Target</th><th>Why it holds back</th></tr></thead><tbody>`
+      + rows.map(d => `<tr><td>${esc(d.n || '')}</td><td>${esc((d.a || 'nothing') + (FD_DEC_RESULT[d.r] ? ' (' + FD_DEC_RESULT[d.r] + ')' : ''))}</td><td>${esc(d.tg || '')}</td><td>${esc(d.why || '')}</td></tr>`).join('')
+      + '</tbody></table>';
+  }
+
+  // The block follows the replay; hidden while there is none, or the fight carries no decisions.
+  function fdDecisionsSync(card, fd, fight) {
+    const node = card && card.querySelector('.fd-decnow');
+    if (!node) return;
+    const html = fd.rp.on && fight ? fdDecisionsHtml(fight.decisions, fd.rp.t) : '';
+    node.hidden = !html;
+    fdSet(node, html);
+  }
+
+  // Saved replays: the button for the picked fight and the list; '' while the dashboard saves none.
+  function fdSavedHtml(saved, sel) {
+    if (!saved || !saved.enabled) return '';
+    const list = Array.isArray(saved.list) ? saved.list : [];
+    const mine = list.find(r => r.key === sel);
+    const kept = !!(mine && mine.kept);
+    const rows = list.map(r => {
+      const when = new Date((r.start || 0) * 1000).toLocaleString();
+      const label = [r.boss || 'trash', when, fdEvTime(r.dur_ms)].concat(r.kept ? ['kept'] : [], r.track ? [] : ['no positions']).join(' · ');
+      return `<li><span>${esc(label)}</span> <button type="button" class="fd-evbtn" data-fd-saved-open="${esc(r.id)}">Open</button> <button type="button" class="fd-evbtn" data-fd-saved-del="${esc(r.id)}">Delete</button></li>`;
+    }).join('');
+    return `<button type="button" class="fd-evbtn" data-fd-keep${!sel || sel === 'live' || kept ? ' disabled' : ''}>${kept ? 'Kept' : 'Keep this fight'}</button>`
+      + (saved.note ? ` <span class="empty-hint" role="status">${esc(saved.note)}</span>` : '')
+      + `<details class="fd-savedlist"${saved.open ? ' open' : ''}><summary>Saved replays (${list.length})</summary><ul>${rows || '<li class="empty-hint">None yet.</li>'}</ul>`
+      + (saved.damaged ? `<p class="empty-hint">${esc(saved.damaged)} damaged file(s) skipped; see the dashboard log.</p>` : '')
+      + '</details>';
+  }
+
+  function fdSavedSync(card, fd) {
+    const node = card && card.querySelector('.fd-saved');
+    if (!node) return;
+    if (node.querySelector('.fd-savedlist') && fd.saved) fd.saved.open = node.querySelector('.fd-savedlist').open;
+    const html = fdSavedHtml(fd.saved, fd.sel);
+    node.hidden = !html;
+    fdSet(node, html);
+  }
+
+  const FD_SAVED_EVERY_MS = 30000;
+
+  // The list of a commander's saved replays, asked for at most every 30 s (and after a change).
+  function fdSavedLoad(card, commander, force) {
+    const fd = cmdFd[commander];
+    if (!fd || fd.savedBusy || (!force && fd.savedAt && Date.now() - fd.savedAt < FD_SAVED_EVERY_MS)) return;
+    fd.savedBusy = true;
+    fetch('/api/v1/combat/replays?commander=' + encodeURIComponent(commander), { credentials: 'same-origin' }).then(jsonOrThrow)
+      .then(res => { fd.saved = { enabled: !!res.enabled, list: res.replays || [], damaged: res.damaged || 0, open: !!(fd.saved && fd.saved.open), note: fd.saved && fd.saved.note }; })
+      .catch(() => {})
+      .then(() => { fd.savedBusy = false; fd.savedAt = Date.now(); fdSavedSync(card, fd); });
+  }
+
+  // Puts a saved fight on screen: its detail and its positions, so the replay plays it like a fight still in memory.
+  function fdSavedOpen(card, commander, id) {
+    const fd = cmdFd[commander];
+    if (!fd || fd.savedOpening) return;
+    fd.savedOpening = true;
+    fd.savedTried[id] = true;
+    fetch('/api/v1/combat/replays/' + encodeURIComponent(id), { credentials: 'same-origin' }).then(jsonOrThrow)
+      .then(res => {
+        const entry = ((fd.saved && fd.saved.list) || []).find(r => r.id === id);
+        if (!res || !res.fight || !entry) return;
+        res.fight.decisions = res.decisions || [];
+        fd.details[entry.key] = res;
+        if (res.track) fd.tracks[entry.key] = { raw: res.track, prep: FightReplay.prep(res.track) };
+        fd.sel = entry.key;
+        fd.userSel = true;
+      })
+      .catch(() => { fd.saved.note = 'That saved fight could not be opened.'; })
+      .then(() => { fd.savedOpening = false; renderFightDebug(card, cmdFindBind(commander)); });
+  }
+
+  // Keep and delete, then the list again.
+  function fdSavedChange(card, commander, method, url, done) {
+    const fd = cmdFd[commander];
+    if (!fd) return;
+    fetch(url, { method, credentials: 'same-origin' })
+      .then(r => { if (!r.ok) throw new Error('http ' + r.status); })
+      .then(() => { if (fd.saved) fd.saved.note = done; })
+      .catch(() => { if (fd.saved) fd.saved.note = 'That did not work; see the dashboard log.'; })
+      .then(() => { fd.savedAt = 0; fdSavedLoad(card, commander, true); });
   }
 
   function fdReplayStop(fd) {

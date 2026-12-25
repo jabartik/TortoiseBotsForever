@@ -16,7 +16,9 @@
     { k: "aura_off", label: "Aura removed" },
     { k: "target", label: "Target change" },
     { k: "hit", label: "Hit before death" },
+    { k: "decision", label: "Decision" },
   ];
+  const DEC_RESULT = { F: "failed", I: "impossible", U: "useless", P: "waiting", V: "vetoed" };
 
   // The filter fields (fdfilter.js) and the event property each reads.
   const FIELD_PROP = { kind: "k", ability: "ab", source: "src", target: "tgt", srcRole: "srcRole", tgtRole: "tgtRole", amount: "amt" };
@@ -90,6 +92,15 @@
         if (!h || typeof h !== "object" || !isNum(h.t_ms) || !isNum(h.d)) return;
         push(mk(h.t_ms, "hit", { src: str(h.a), srcRole: roleOf(null, str(h.a)), tgt: nm, tgtG: g != null ? g : null, tgtRole: roleOf(g, nm), ab: str(h.s), amt: h.d }));
       });
+    });
+
+    // The bots' decision changes (what the daemon's track recorded): the action with its verdict and why the bot holds back.
+    (Array.isArray(f.decisions) ? f.decisions : []).forEach((d) => {
+      if (!d || typeof d !== "object" || !isNum(d.t)) return;
+      const nm = str(d.n);
+      const note = [DEC_RESULT[d.r], str(d.why)].filter(Boolean).join(": ");
+      push(mk(d.t, "decision", { src: nm, srcG: d.g != null ? d.g : null, srcRole: roleOf(d.g, nm), tgt: str(d.tg),
+        tgtRole: roleOf(null, str(d.tg)), ab: (str(d.a) || "nothing") + (note ? " (" + note + ")" : "") }));
     });
 
     // Stable: equal times keep the order the sources were read in.
