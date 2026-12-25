@@ -4007,7 +4007,7 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     // R2 wipe override: a dead bot waits for the player only when he types a
     // stay or wait word saying that he is coming to raise them.
     if (&fromPlayer != bot && fromPlayer.GetSession() && !fromPlayer.GetSession()->IsBot() &&
-        bot && !bot->IsAlive() && InPlayerLedDungeon())
+        bot && bot->GetGroup() && fromPlayer.GetGroup() == bot->GetGroup() && !bot->IsAlive() && InPlayerLedDungeon())
     {
         std::string first = filtered.substr(0, filtered.find(' '));
         for (char& c : first)
@@ -8154,6 +8154,14 @@ bool PlayerbotAI::PartyRaiseWalkPaused(Unit* target)
 
 bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
 {
+    // The first look after the revive, before a raise can take the bot elsewhere: it still stands where it came back.
+    if (partyReturnWait_ && !partyReturnSpotSet_ && bot && !bot->IsBeingTeleported())
+    {
+        partyReturnSpotSet_ = true;
+        partyReturnX_ = bot->GetPositionX();
+        partyReturnY_ = bot->GetPositionY();
+        partyReturnZ_ = bot->GetPositionZ();
+    }
     bool hold = PartyRaiseShouldSuppressFollow() || PartyReturnHoldsMovement();
     if (!hold && bot && bot->IsAlive() && InPlayerLedDungeon() && followTarget && followTarget->IsPlayer() &&
         !followTarget->IsAlive())
@@ -8202,14 +8210,6 @@ bool PlayerbotAI::PartyReturnHoldsMovement()
 {
     if (!PartyReturnMarkActive())
         return false;
-    // The first look after the revive: the bot still stands where it came back.
-    if (!partyReturnSpotSet_ && !bot->IsBeingTeleported())
-    {
-        partyReturnSpotSet_ = true;
-        partyReturnX_ = bot->GetPositionX();
-        partyReturnY_ = bot->GetPositionY();
-        partyReturnZ_ = bot->GetPositionZ();
-    }
     Player* const master = GetLiveMaster();
     if (!master || !master->IsAlive())
         return true;

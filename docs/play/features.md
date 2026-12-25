@@ -47,7 +47,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | You set how the bots play a boss: kill order, area spells, fear, other crowd control, the tank's position (the addon's Boss plans view, or `.bot tactics`) | Yes | `TortoiseBots.Player.BossPlans = 1` | [Boss plans](boss-tactics.md#boss-plans) |
 | `.bot follow`, `stay`, `attack`, `flee` give a bot one order | Always | — | [Whisper commands](commands/whispers.md) |
 | A quest you share with your party is taken by your own bots; a hired companion turns it down, so the next share reaches it | Always | — | — |
-| An own bot low on arrows, bullets or a thrown weapon says `I am low on arrows` in party chat once per 10 minutes; it never gets free ammunition | Always | — | [Party ammo](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunammorefill) |
+| An own bot low on arrows, bullets or a thrown weapon says `I am low on arrows` in party chat once per 10 minutes; this refill never gives it free ammunition | Always | — | [Party ammo](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunammorefill) |
 | `.bot maintenance <bot>` refills the kit and repairs | No | `AiPlayerbot.OwnedBotMaintenanceEnabled = 0` | [Maintenance](commands/roster-and-hiring.md#maintenance) |
 | `.bot autogear <bot>` dresses an owned bot in fitting gear | No | `AiPlayerbot.OwnedBotAutogearEnabled = 0` | [Autogear](commands/roster-and-hiring.md#gearing) |
 | `.autogear` for your own player character | GM only | `AiPlayerbot.PlayerAutogearForAll = 0` | [Autogear](commands/roster-and-hiring.md#autogear) |

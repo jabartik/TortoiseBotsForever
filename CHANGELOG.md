@@ -6,9 +6,11 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- A player's own character that runs low on arrows or thrown weapons in a dungeon run now says `I am low on arrows`; the run gives it none.
 - Raising with you: a bot with no way to the body says so instead of naming enemies, and one stopped after leaving the entrance no longer says it is at the entrance.
 - A `follow` order refused in a fight because the walk would wake enemies is now answered in words (`TortoiseBots.Run.HoldClearOfIdle`).
 - Dungeon runs: a leg with several locked doors now watches all of them, not only the first: the shut one next on the way is opened, also one that shut again ahead of the party.
+- Dungeon runs: with the lead bot dead and everybody who waits in the water, the dead are raised at the last dry clear point; in a player-led run no walk to a dead player goes out while the lead bot lies dead (#1319)
 - With `AiPlayerbot.RangedChaseOwnSide` (off) a ranged bot or healer in range and sight no longer walks round its target when it turns, and walks into range on its own side.
 - Shadowfang Keep: proven route (309 steps, no deaths, 25 December): opens the Cell Door before Rethilgore and waits for Arugal's Lair after Nandos (#1265)
 - Party chat: the healers of a party or raid now share the 60 s limit, so one of them says a drink, near-empty or ready line, not each of them.
@@ -179,7 +181,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Update step 1 (config): check old config files for `= 0` on new dungeon defaults, `AiPlayerbot.DungeonRunAutoCc = 1`, or `AiPlayerbot.DungeonRunMaxMinutes = 180`, which keep old behaviour; delete them or set the new values.
 - Update step 2 (guide & preflight): follow [the update and rollback guide](docs/server/install.md#updating); `module_update_preflight.py --world stopped` checks SQL with `--source-dir` and returns `NOT CHECKED` (exit 3) otherwise.
 - Update step 3 (core & WorkerThreads): build against ForeverCore 0.1.44 (`forever/PINNED_CORE`, `a7675fb9b7`) and update core DB files together; keep `CharacterDatabase.WorkerThreads = 1` for the offline AH buyer (refuses `> 1`).
-- Update step 4 (buyout table): the AH buyer renames `tortoise_bots_ahbot_buyout` to `tortoise_bots_ahbot_buyout_old` (unread); inspect unfinished rows with `SELECT * FROM tortoise_bots_ahbot_buyout_old ORDER BY created_at;`.
+- Update step 4 (buyout table): the AH buyer renames `tortoise_bots_ahbot_buyout` to `tortoise_bots_ahbot_buyout_old`; unfinished rows are settled once at the server's start, unclear ones stay for a game master (`tb_settled = 3`).
 - Missing creature or object data no longer stops the server, and renamed Barrow Deeps and Hyjal Summit boss plans migrate automatically.
 - Server-wide freezes from bot jump-shortcut searches and cross-map portal checks are fixed; shortcut searches cap at 50 ms per turn and portal destinations cache at startup.
 - `.bot version` and `.tb version` show the module version, commit, and core commit.

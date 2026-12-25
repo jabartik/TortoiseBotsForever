@@ -201,9 +201,10 @@ class PartyRaiseWiring(unittest.TestCase):
 class PartyReturnWiring(unittest.TestCase):
     def test_the_wait_line_knows_whether_the_bot_left_the_entrance(self):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
+        follow = body(ai, "bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)", "bool PlayerbotAI::PartyReturnMarkActive()")
+        # the spot is read on the first look, before a raise (which short-circuits the wait) or a free way moves the bot
+        self.assertLess(follow.index("partyReturnSpotSet_ = true"), follow.index("PartyRaiseShouldSuppressFollow() ||"))
         hold = body(ai, "bool PlayerbotAI::PartyReturnHoldsMovement()", "void PlayerbotAI::SetPartyReturnWait()")
-        # the spot is read on the first look, before a free way lets the bot walk off
-        self.assertLess(hold.index("partyReturnSpotSet_ = true"), hold.index("PartyReturnWayWakes(master)"))
         self.assertIn("ReturnWaitLine(bot->GetExactDist(partyReturnX_, partyReturnY_, partyReturnZ_))", hold)
         mark = body(ai, "void PlayerbotAI::SetPartyReturnWait()", "void PlayerbotAI::NotePartyReturnOrder()")
         self.assertIn("partyReturnSpotSet_ = false", mark)
@@ -312,6 +313,8 @@ class PartyReturnWiring(unittest.TestCase):
         self.assertIn('first == "wait"', handler)
         self.assertIn("NotePartyPlayerComingToRaise()", handler)
         self.assertIn('filtered.compare(0, 15, "wait for attack") != 0', handler)
+        # only the bot's own party: a passer-by's whisper must not keep it lying dead
+        self.assertIn("fromPlayer.GetGroup() == bot->GetGroup() && !bot->IsAlive()", handler)
         res = body(ai, "void PlayerbotAI::OnResurrected()", "void PlayerbotAI::HandleCommands()")
         self.assertIn("partyPlayerComingToRaise_ = false;", res)
         # Raised into a running fight: the combat engine takes over without the "resurrect" trigger, the update ends that death.

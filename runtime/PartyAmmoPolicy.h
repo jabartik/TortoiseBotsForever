@@ -145,7 +145,10 @@ inline Action Decide(BotFacts const& f)
 {
     if (!f.bot || !f.alive || !f.inWorld)
         return Action::None;
-    if (f.inLiveRun || f.inBattleground || !UnderRealPlayer(f))
+    if (f.inBattleground || !UnderRealPlayer(f))
+        return Action::None;
+    // A run refills its own party; a player's own character gets nothing there, so it still says it is low.
+    if (f.inLiveRun && !f.owned)
         return Action::None;
     if (!BelowThreshold(f.kind, f.ammoCount))
         return Action::None;
