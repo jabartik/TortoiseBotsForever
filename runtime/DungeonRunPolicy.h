@@ -1666,7 +1666,7 @@ static_assert(RunTuning{}.standPullAdoptArrival == true, "TortoiseBots.Run.Stand
 static_assert(RunTuning{}.questLootTooFarNext == false, "TortoiseBots.Run.QuestLootTooFarNext default is off");
 static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.RefusedTeleportRetry default is off");
 static_assert(RunTuning{}.noPathStepBack == false, "TortoiseBots.Run.NoPathStepBack default is off");
-static_assert(RunTuning{}.retryRefusedMove == false, "TortoiseBots.Run.RetryRefusedMove default is off");
+static_assert(RunTuning{}.retryRefusedMove == true, "TortoiseBots.Run.RetryRefusedMove default is on");
 static_assert(RunTuning{}.returnDropsFarCombat == false, "TortoiseBots.Run.ReturnDropsFarCombat default is off");
 static_assert(RunTuning{}.fleeFinishJoinerPct == 0, "TortoiseBots.Run.FleeFinishJoinerPct default is 0");
 static_assert(RunTuning{}.rescueArrivalCancel == false, "TortoiseBots.Run.RescueArrivalCancel default is off");

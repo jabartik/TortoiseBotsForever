@@ -3594,7 +3594,8 @@ public:
         };
         // TortoiseBots.Run.StandPullLeaveLaterRow: the spawns a matched unit row of a later step assigns (fx::LaterRowAssignsSpawn),
         // and each formation member's raw read; FillStandPullOwn applies the rule. Nothing is read with the key off.
-        bool const leaveLater = DungeonRun::Tuning().standPullLeaveLaterRow;
+        bool const leaveLater = fx::LeaveLaterRowOn(DungeonRun::Tuning().standPullLeaveLaterRow, run.playerLed,
+            _c.map && _c.map->IsRaid());
         std::unordered_map<std::uint32_t, std::pair<std::uint8_t, std::uint16_t>> laterRowOf;
         if (leaveLater && run.plan && _c.map && _c.map->GetId() == run.plan->map)
             if (std::shared_ptr<PlanCheck const> held = CheckPlanOnMap(run.plan->name, _c.map, false))

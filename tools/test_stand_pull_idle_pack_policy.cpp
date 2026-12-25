@@ -355,6 +355,13 @@ int main()
         CHECK(RouteEnters(drop, origin, 0.0f));
     }
 
+    // The height rule is on by default for a bot-led five-man run only: a player's group and a raid keep the plain
+    // distance, as with the key off.
+    CHECK(ai::StandPullIdlePackFloorAllowed(true, true, false));
+    CHECK(!ai::StandPullIdlePackFloorAllowed(true, false, false)); // a player-led run, or no run at all
+    CHECK(!ai::StandPullIdlePackFloorAllowed(true, true, true));   // a raid
+    CHECK(!ai::StandPullIdlePackFloorAllowed(false, true, false));
+
     // The target-spot read skips a pack beyond the height gap.
     {
         ai::StandPullIdlePack const below = Pack(256.015f, 136.885f, 95.922f);

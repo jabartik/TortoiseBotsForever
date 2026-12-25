@@ -1352,12 +1352,12 @@ TortoiseBots.Run.MemberFloorRescue = 0
 #                     neither attacking the party nor the tank's target for the stand leash. A pet whose walk would wake a
 #                     pack is held passive and called to follow; its stance returns when the order is allowed, the target
 #                     dies or changes and the new one is allowed, the fight ends, 20 s pass, or on logout, dismiss, death,
-#                     key off, run end and the player's own pet order. Off in raids. 0 keeps today's
-#                     behaviour. Read at load and on .reload config.
-#        Default:     0
+#                     key off, run end and the player's own pet order. Runs led by bots only; off in raids and
+#                     player-led runs. 0 turns the rule off. Read at load and on .reload config.
+#        Default:     1
 #
 
-TortoiseBots.Run.HoldClearOfIdle = 0
+TortoiseBots.Run.HoldClearOfIdle = 1
 
 #
 #    TortoiseBots.Run.RestChaseClear
@@ -1379,12 +1379,13 @@ TortoiseBots.Run.RestChaseClear = 0
 #        Description: With 1, the idle-pack guards (stand pull, side steps, tank face away, pet attack) only count the part of a walk inside the height gap across
 #                     which the core lets a non-flying creature wake (3 yd + its combat distance + both combat reaches +
 #                     the 1.5 yd route margin), instead of the plain 3D distance: a pack on another floor no longer holds
-#                     the party. Creatures that can fly keep the plain 3D distance. 0 keeps today's behaviour. Read on use,
-#                     so .reload config applies it.
-#        Default:     0
+#                     the party. Creatures that can fly keep the plain 3D distance. Runs led by bots only; in a raid, a
+#                     player-led run or without a run the plain distance stays. 0 keeps the plain distance.
+#                     Read on use, so .reload config applies it.
+#        Default:     1
 #
 
-TortoiseBots.Run.IdlePackFloor = 0
+TortoiseBots.Run.IdlePackFloor = 1
 
 #
 #    TortoiseBots.Run.SideRoomGates
@@ -1393,10 +1394,10 @@ TortoiseBots.Run.IdlePackFloor = 0
 #                     what it can see (a unit attacking it or its pet always), a healer included, and walks back when the
 #                     gate opens; the tank ignores the Risen Guardians at any distance. With 0 every rule is as before. The
 #                     boss-tactic rows of the fight run with or without this key. Read at load and on .reload config.
-#        Default:     0
+#        Default:     1
 #
 
-TortoiseBots.Run.SideRoomGates = 0
+TortoiseBots.Run.SideRoomGates = 1
 
 #
 #    TortoiseBots.Run.TargetEvents
@@ -1679,11 +1680,11 @@ TortoiseBots.Run.NoPathStepBack = 0
 #                     unreachable is ordered again up to 3 times, 2 s apart, at the plan row's own height, with everybody
 #                     living and nobody fighting, before the run pauses with the same text. Any other refusal pauses at
 #                     once. No teleport. Not in a raid or a player-led run. Re-read by .reload config; a running run uses
-#                     the new value on its next tick.
-#        Default:     0
+#                     the new value on its next tick. 0 pauses at once.
+#        Default:     1
 #
 
-TortoiseBots.Run.RetryRefusedMove = 0
+TortoiseBots.Run.RetryRefusedMove = 1
 
 #
 #    TortoiseBots.Run.ReturnDropsFarCombat
@@ -2110,11 +2111,11 @@ TortoiseBots.Run.BlinkMindsLanding = 0
 #                     is refused when its route hits the collision model of a shut DOOR at both heights of door-seen
 #                     (0.5 and 1.5 yd); the shut doors near the party are read once a second by the door watch. Every run
 #                     order and every way back to the party is free. A refused destination and action is not asked again
-#                     for 2 s. Off by default.
-#        Default:     0
+#                     for 2 s. Runs led by bots only; not on a raid map. 0 keeps the base.
+#        Default:     1
 #
 
-TortoiseBots.Run.OwnStepsShutDoors = 0
+TortoiseBots.Run.OwnStepsShutDoors = 1
 
 #
 #    TortoiseBots.Run.ReturnMindsGates
@@ -2399,12 +2400,12 @@ TortoiseBots.Run.StandPullAwayLocate = 0
 #                     skip it and the row's ordinary clear rules decide, instead of waiting for the later row's unit.
 #                     A member not loaded or not read keeps the wait. A run event `leave-later` names the spawn and the
 #                     later row once per row. A unit so left is no unit of the present fight either (no hold, no
-#                     re-pull, the run does not wait for its death) unless it fights a party member. Off keeps today's
-#                     wait. Re-read on .reload config; a running run uses the new value on its next tick.
-#        Default:     0
+#                     re-pull, the run does not wait for its death) unless it fights a party member. Runs led by bots only;
+#                     not on a raid map. 0 keeps the wait. Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     1
 #
 
-TortoiseBots.Run.StandPullLeaveLaterRow = 0
+TortoiseBots.Run.StandPullLeaveLaterRow = 1
 
 #
 #    TortoiseBots.Run.BodyPullFloorFilter

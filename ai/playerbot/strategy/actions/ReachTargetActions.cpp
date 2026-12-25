@@ -150,11 +150,15 @@ static float StandPullIdlePackRadius(PlayerbotAI* ai, Player* bot, ObjectGuid co
 // TortoiseBots.Run.IdlePackFloor: 0 off (the plain 3D distance), else the height gap across which the core's CanStartAttack
 // lets this non-flying creature wake (CREATURE_Z_ATTACK_RANGE + its combat distance + both combat reaches) plus the route margin.
 // Read once per scan (the key's config lookup is not per idle unit). A flyer has no floor: 0 (any height).
-static bool StandPullIdlePackFloorOn()
+// Only a member of a bot-led run outside raids (StandPullIdlePackFloorAllowed): everyone else keeps the plain distance.
+static bool StandPullIdlePackFloorOn(Player* bot)
 {
     static std::atomic<bool> quiet{false};
     bool const quietRead = quiet.exchange(true, std::memory_order_relaxed);
-    return sConfigMgr->GetBoolDefault("TortoiseBots.Run.IdlePackFloor", false, quietRead);
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.IdlePackFloor", true, quietRead))
+        return false;
+    return bot && bot->IsInWorld() && ai::StandPullIdlePackFloorAllowed(true,
+        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed, bot->GetMap()->IsRaid());
 }
 
 static float StandPullIdlePackFloorYd(Player* bot, Unit* unit, bool floorOn)
@@ -178,7 +182,7 @@ bool StandPullTargetNearIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
         *packGuid = ObjectGuid();
     if (!ai || !ai->GetAiObjectContext() || !target || !target->IsInWorld())
         return false;
-    bool const floorOn = StandPullIdlePackFloorOn();
+    bool const floorOn = StandPullIdlePackFloorOn(bot);
     float const tx = target->GetPositionX(), ty = target->GetPositionY(), tz = target->GetPositionZ();
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
     {
@@ -215,7 +219,7 @@ bool StandPullWalkEntersIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
         *packGuid = ObjectGuid();
     if (!ai || !ai->GetAiObjectContext() || !bot || !target || !target->IsInWorld() || !bot->GetMap())
         return false;
-    bool const floorOn = StandPullIdlePackFloorOn();
+    bool const floorOn = StandPullIdlePackFloorOn(bot);
     std::vector<ai::StandPullIdlePack> packs;
     std::vector<ObjectGuid> guids;
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
@@ -1037,7 +1041,7 @@ void StandLeashScanIdlePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosi
 {
     anyIdle = false;
     crosses = false;
-    bool const floorOn = StandPullIdlePackFloorOn();
+    bool const floorOn = StandPullIdlePackFloorOn(bot);
     std::vector<ai::StandPullWalkPoint> points;
     if (route && route->size() >= 2)
     {
@@ -1092,7 +1096,7 @@ bool RaisePackStillOnWay(PlayerbotAI* ai, Player* bot, ObjectGuid const& guid, s
     for (WorldPosition const& point : route)
         points.push_back(ai::StandPullWalkPoint{point.getX(), point.getY(), point.getZ()});
     ai::StandPullIdlePack pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()};
-    pack.floorYd = StandPullIdlePackFloorYd(bot, unit, StandPullIdlePackFloorOn());
+    pack.floorYd = StandPullIdlePackFloorYd(bot, unit, StandPullIdlePackFloorOn(bot));
     return points.size() >= 2 && ai::StandPullSupportWalkPassesIdlePack(points.data(), points.size(), pack);
 }
 
@@ -1203,7 +1207,7 @@ static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::
 {
     if (!ai || !bot || !ai->GetAiObjectContext())
         return false;
-    bool const floorOn = StandPullIdlePackFloorOn();
+    bool const floorOn = StandPullIdlePackFloorOn(bot);
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
     {
         float const radius = StandPullIdlePackRadius(ai, bot, guid);
@@ -2210,9 +2214,11 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
 {
     if (!ai || !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->GetMap() || route.size() < 2)
         return false;
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", false))
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", true))
         return false;
     if (TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+        return false;
+    if (!DoorVeto::GateOpen(DoorVeto::Gate{true, true, bot->GetMap()->IsRaid()}))
         return false;
 
     std::uint32_t const botMap = bot->GetMapId(), botInstance = bot->GetInstanceId();
@@ -2291,9 +2297,11 @@ bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float 
 {
     if (!ai || !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->GetMap())
         return false;
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", false))
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", true))
         return false;
     if (TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+        return false;
+    if (!DoorVeto::GateOpen(DoorVeto::Gate{true, true, bot->GetMap()->IsRaid()}))
         return false;
     std::string const actionName = action && *action ? action : "move";
     std::uint32_t const nowMs = WorldTimer::getMSTime();

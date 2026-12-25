@@ -57,11 +57,11 @@ The plan's first step stands at 1630.460 -333.896 18.091. Herod's Door (object 1
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. It only acts once a walk has stalled and names the reason. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | not changed | `720` | The run took 23 min, inside the shipped cap. |
-| `TortoiseBots.Run.HoldClearOfIdle` | `1` | `0` | In `tortoisebots.conf`. |
-| `TortoiseBots.Run.IdlePackFloor` | `1` | `0` | In `tortoisebots.conf`. |
-| `TortoiseBots.Run.StandPullLeaveLaterRow` | `1` | `0` | In `tortoisebots.conf`. |
-| `TortoiseBots.Run.SideRoomGates` | `1` | `0` | In `tortoisebots.conf`. |
-| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `0` | In `tortoisebots.conf`. No bot takes a step of its own through a shut door. |
+| `TortoiseBots.Run.HoldClearOfIdle` | `1` | `1` | In `tortoisebots.conf`. |
+| `TortoiseBots.Run.IdlePackFloor` | `1` | `1` | In `tortoisebots.conf`. |
+| `TortoiseBots.Run.StandPullLeaveLaterRow` | `1` | `1` | In `tortoisebots.conf`. |
+| `TortoiseBots.Run.SideRoomGates` | `1` | `1` | In `tortoisebots.conf`. |
+| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `1` | In `tortoisebots.conf`. No bot takes a step of its own through a shut door. |
 
 `AiPlayerbot.DungeonRunAutoCc` needs no line: a five-man run goes without automatic crowd control, as every recorded run did. Keep `AiPlayerbot.DungeonSelfClear` on.
 

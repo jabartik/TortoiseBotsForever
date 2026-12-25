@@ -2537,6 +2537,13 @@ inline bool LaterRowAssignsSpawn(ai::PlanStep const& current, ai::PlanStep const
 }
 
 
+// TortoiseBots.Run.StandPullLeaveLaterRow (on by default): only for a run led by bots, never on a raid map. Off, no
+// later-row spawn is read, so no formation is left to a later row.
+inline bool LeaveLaterRowOn(bool keyOn, bool playerLed, bool raidMap)
+{
+    return keyOn && !playerLed && !raidMap;
+}
+
 // The spawn ids that are a stand-pull pull row's own (#942 r8), the read's authored-spawn rule (ClassifyPullRead):
 // - its exactly matched spawns (`matched`, MatchedSpawnsOfStep), always;
 // - a spawn of an entry the step's unit rows name (`authoredEntries`): only as one of those matched spawns. Another spawn

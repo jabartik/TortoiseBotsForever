@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring pins for TortoiseBots.Run.OwnStepsShutDoors (default off): only a fixed list of own steps asks.
+"""Wiring pins for TortoiseBots.Run.OwnStepsShutDoors (default on): only a fixed list of own steps asks.
 
 Pure rules: tools/test_own_step_door_veto_policy.cpp; the door watch rules: tools/test_run_door_watch_policy.cpp.
 These pins prove the key is read on use in bot-led runs only, the question asks each near shut DOOR's own collision
@@ -48,18 +48,20 @@ def function_body(source, signature_regex):
 class KeyAndTable(unittest.TestCase):
     def test_key_on_use_botled_only_and_docs(self):
         reach = read(REACH)
-        self.assertIn(f'sConfigMgr->GetBoolDefault("{KEY}", false)', reach)
+        self.assertIn(f'sConfigMgr->GetBoolDefault("{KEY}", true)', reach)
         self.assertIn("TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed", reach)
+        # Both askers stop on a raid map (release 1.0: raids are not prepared); the rule itself is DoorVeto::GateOpen.
+        self.assertEqual(reach.count("DoorVeto::GateOpen(DoorVeto::Gate{true, true, bot->GetMap()->IsRaid()})"), 2)
         self.assertNotIn("runOwnOrder", reach)
         self.assertNotIn("runOwnOrder", read(MOVES_H))
         conf = read("forever/conf/tortoisebots.conf.dist")
-        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 0$")
+        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 1$")
         self.assertIn(f"#    {KEY}", conf)
         docs = read("docs/server/configuration.md")
-        self.assertIn(f"| `{KEY}` | `0` |", docs)
+        self.assertIn(f"| `{KEY}` | `1` |", docs)
         defaults = read("forever/tools/test_shipped_defaults.py")
-        self.assertIn(f"'{KEY}': '0'", defaults)
-        self.assertIn(f"'{KEY}'", defaults[defaults.index("UNPROVEN = ("):])
+        self.assertIn(f"'{KEY}': '1'", defaults)
+        self.assertNotIn(f"'{KEY}'", defaults[defaults.index("UNPROVEN = ("):defaults.index("NEEDED_OFF = {")])
         changelog = read("CHANGELOG.md")
         section = changelog[changelog.index("### Dungeons"):changelog.index("### Playing with bots")]
         line = next((l for l in section.splitlines() if KEY in l), None)

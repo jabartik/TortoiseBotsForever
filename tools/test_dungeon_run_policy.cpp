@@ -65,6 +65,10 @@ static RunTuning BeforeOnePointOh()
     tuning.standHoldOwnsTank = false;
     tuning.restSettleMs = 0;
     tuning.restWalksToPoint = false;
+    tuning.retryRefusedMove = false;
+    tuning.standPullLeaveLaterRow = false;
+    tuning.holdClearOfIdle = false;
+    tuning.sideRoomGates = false;
     return tuning;
 }
 namespace RemoteCommander = TortoiseBots::RemoteCommander;
@@ -111174,6 +111178,8 @@ static void TestRunTuningDefaults()
         tuning.postClearTetherYd == 12.0f);
     // Off by default: the shipped plans were proven without the rest walk.
     CHECK(!tuning.restWalksToPoint);
+    // On since 1.0: the proven runs used them.
+    CHECK(tuning.retryRefusedMove && tuning.standPullLeaveLaterRow && tuning.holdClearOfIdle && tuning.sideRoomGates);
     TuningGuard guard;
     RunTuning floorFilter = tuning;
     floorFilter.bodyPullFloorFilter = false;
