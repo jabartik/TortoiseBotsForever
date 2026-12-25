@@ -9,6 +9,7 @@
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "host/run/TbRunPlan.h"   // StandLeashOfMember, RunClockOfMember
 #include "runtime/BossPlanQuery.h"   // IsRunMark
+#include "playerbot/BossPlanTarget.h"   // DamageDealerRefusal
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "PossibleAttackTargetsValue.h"
@@ -566,6 +567,54 @@ Unit* TankTargetValue::ReachStandIn(Unit* picked)
         if (enemies[i].guid == standIn)
             return units[i];
     return nullptr;
+}
+
+bool TankTargetValue::StandInIs(Unit* unit) const
+{
+    return unit && reach.standIn == TortoiseBots::guid::Key(unit->GetGUID());
+}
+
+Unit* TankTargetValue::FollowReachEnemy(Unit* focus)
+{
+    // The key first, as above; the same runs as the tank's rule. A player's order stays.
+    Map* const map = bot ? bot->GetMap() : nullptr;
+    Group* const group = bot ? bot->GetGroup() : nullptr;
+    if (!TortoiseBots::run::tuning::TankTakesReachEnemyOn() || !focus || !map || !map->IsNonRaidDungeon() || !group ||
+        !bot->IsInCombat() || TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty() ||
+        ai->IsTank(bot) || PlayerbotAI::IsHeal(bot) || ai->IsRanged(bot) || ai::StandPullPlayerOrdered(ai, focus))
+    {
+        follow = TankReachFollowState();
+        return nullptr;
+    }
+
+    // The enemy any tank of the group is on instead of its own pick, if this dealer may fight it.
+    Unit* enemy = nullptr;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsAlive() || member->GetMap() != map || !ai->IsTank(member))
+            continue;
+        PlayerbotAI* const memberAi = PlayerbotAIStorage::Instance().GetAI(member);
+        TankTargetValue* const value = memberAi && memberAi->GetAiObjectContext()
+            ? dynamic_cast<TankTargetValue*>(memberAi->GetAiObjectContext()->GetValue<Unit*>("tank target")) : nullptr;
+        Unit* const victim = member->GetVictim();
+        if (!value || !value->StandInIs(victim))
+            continue;
+        ::ai::BeginDamageDealerPick();
+        if (!::ai::DamageDealerRefusal(ai, bot, victim))
+        {
+            enemy = victim;
+            break;
+        }
+    }
+
+    TankReachFollowFacts facts;
+    facts.focus = TortoiseBots::guid::Key(focus->GetGUID());
+    facts.enemy = enemy ? TortoiseBots::guid::Key(enemy->GetGUID()) : 0;
+    TortoiseBots::run::RunClockOfMember(bot, facts.fight);
+    facts.meleeDealer = true;
+    facts.focusInMelee = bot->IsWithinMeleeRange(focus);
+    facts.walkRefused = !facts.focusInMelee && ReachWalkRefused(focus);
+    return TankReachFollows(follow, facts, WorldTimer::getMSTime()) ? enemy : nullptr;
 }
 
 bool TankTargetValue::ReachSwitches(Unit* current, Unit* tankTarget)

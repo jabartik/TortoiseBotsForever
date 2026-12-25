@@ -31,6 +31,10 @@ namespace ai
         Unit* Calculate() override;
         // TortoiseBots.Run.TankTakesReachEnemy: whether the assist changes from `current` to `tankTarget` for that rule.
         bool ReachSwitches(Unit* current, Unit* tankTarget);
+        // ... and for a melee damage dealer's own value: the enemy he takes instead of the run's `focus` order, or null.
+        Unit* FollowReachEnemy(Unit* focus);
+        // This tank took `unit` instead of its pick.
+        bool StandInIs(Unit* unit) const;
 
     private:
         // The enemy in melee range taken instead of `picked`, whose walk is refused; null: `picked`.
@@ -40,5 +44,6 @@ namespace ai
 
         TargetPickNote lastTargetPick;
         TankReachState reach;
+        TankReachFollowState follow;
     };
 }

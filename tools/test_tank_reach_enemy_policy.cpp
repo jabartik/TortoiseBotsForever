@@ -157,6 +157,64 @@ int main()
         CHECK(ai::MeleeTakesTankTarget(rogue));
     }
 
+    // The live case under the run's focus order: the Adept is every bot's order, the tank is on a Tutor instead. The rogue
+    // follows after 3 s of his own refused walk, the mage keeps the focus; back once it is reachable or the tank is back.
+    {
+        ai::TankReachState tank;
+        std::uint64_t const onTutor = Run(tank, Stuck(), tutors, 2, 10000, 13000);
+        CHECK(onTutor == kTutor);
+
+        ai::TankReachFollowFacts f;
+        f.focus = kAdept;
+        f.enemy = onTutor;
+        f.fight = 88;
+        f.meleeDealer = true;
+        f.walkRefused = true;
+        ai::TankReachFollowFacts mage = f;
+        mage.meleeDealer = false;
+
+        ai::TankReachFollowState rogue, caster;
+        for (std::uint32_t t = 10000; t < 13000; t += 2000)
+        {
+            CHECK(!ai::TankReachFollows(rogue, f, t));
+            CHECK(!ai::TankReachFollows(caster, mage, t));
+        }
+        CHECK(ai::TankReachFollows(rogue, f, 14000));
+        CHECK(ai::TankReachFollows(rogue, f, 16000));
+        CHECK(!ai::TankReachFollows(caster, mage, 14000));
+        CHECK(!ai::TankReachFollows(caster, mage, 30000));
+
+        // The tank is back: so is the rogue. The clock ran on, so a tank that leaves again is followed at once.
+        ai::TankReachFollowFacts tankBack = f;
+        tankBack.enemy = 0;
+        CHECK(!ai::TankReachFollows(rogue, tankBack, 18000));
+        CHECK(ai::TankReachFollows(rogue, f, 20000));
+
+        // The focus is reachable (in range, or the walk free): back, and 3 s again before the next follow.
+        ai::TankReachFollowFacts inRange = f;
+        inRange.focusInMelee = true;
+        ai::TankReachFollowFacts walkFree = f;
+        walkFree.walkRefused = false;
+        CHECK(!ai::TankReachFollows(rogue, inRange, 22000));
+        CHECK(!ai::TankReachFollows(rogue, f, 22500));
+        CHECK(ai::TankReachFollows(rogue, f, 25500));
+        CHECK(!ai::TankReachFollows(rogue, walkFree, 26000));
+        CHECK(!ai::TankReachFollows(rogue, f, 26500));
+
+        // Another focus, another step or a long gap starts anew; a tank on the focus itself is no other target.
+        ai::TankReachFollowFacts other = f;
+        other.focus = kOtherTutor;
+        CHECK(ai::TankReachFollows(rogue, f, 29500));
+        CHECK(!ai::TankReachFollows(rogue, other, 30000));
+        ai::TankReachFollowFacts next = f;
+        next.fight = 89;
+        CHECK(!ai::TankReachFollows(rogue, next, 33500));
+        CHECK(!ai::TankReachFollows(rogue, next, 40000));
+        ai::TankReachFollowFacts same = next;
+        same.enemy = same.focus;
+        CHECK(!ai::TankReachFollows(rogue, same, 43000));
+    }
+
     if (failures)
         return 1;
     std::printf("PASS\n");

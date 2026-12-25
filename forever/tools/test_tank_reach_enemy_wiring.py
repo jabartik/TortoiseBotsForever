@@ -57,6 +57,20 @@ class TankReachEnemyWiringTest(unittest.TestCase):
         self.assertLess(assist.index("BoundKillFirstBoss(ai, bot)"), assist.index("ReachSwitches("))
         self.assertLess(assist.index("ReachSwitches("), assist.index("TankPeelsToLooseAdd("))
 
+    def test_under_the_focus_order_only_melee_dealers_follow(self):
+        glue = body(TANK, "Unit* TankTargetValue::FollowReachEnemy(")
+        self.assertLess(glue.index("TankTakesReachEnemyOn()"), glue.index("LiveGroupMembers(group)"))
+        self.assertIn("ai->IsTank(bot) || PlayerbotAI::IsHeal(bot) || ai->IsRanged(bot) || ai::StandPullPlayerOrdered(ai, focus)",
+                      glue)
+        self.assertIn("value->StandInIs(victim)", glue)
+        self.assertIn("DamageDealerRefusal(ai, bot, victim)", glue)
+        self.assertIn("ReachWalkRefused(focus)", glue)
+        # Both dealer picks ask it before they answer the order, so neither assist pulls him back.
+        for calc in ("Unit* DpsTargetValue::Calculate()", "Unit* DpsAoeTargetValue::Calculate()"):
+            picked = body(DPS, calc)
+            self.assertLess(picked.index("GetExplicitAttackTarget()"),
+                            picked.index("TankReachFollowEnemy(context, explicitTarget)"))
+
     def test_the_melee_dealers_follow_the_tanks_victim(self):
         tank_read = body(DPS, "Unit* GetGroupTankTarget(PlayerbotAI* ai, Player** tankOut = nullptr)", "\n    }")
         self.assertIn("tank->GetVictim()", tank_read)

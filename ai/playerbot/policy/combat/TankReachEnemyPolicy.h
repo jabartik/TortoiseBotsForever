@@ -121,6 +121,51 @@ namespace ai
         return s.standIn;
     }
 
+    // A melee damage dealer under the run's focus order, whose walk to the focus is refused too, fights the enemy a tank
+    // took instead; he is back on the focus once it is reachable or the tank is off that enemy.
+    constexpr std::uint32_t kTankReachFollowGapMs = 5000;   // his assist pick is asked less often than the tank's
+
+    struct TankReachFollowFacts
+    {
+        std::uint64_t focus = 0;       // the dealer's ordered target
+        std::uint64_t enemy = 0;       // the enemy a tank is on instead of its pick, if the dealer may fight it; 0: none
+        std::uint64_t fight = 0;
+        bool meleeDealer = false;      // neither tank, healer nor ranged
+        bool focusInMelee = false;
+        bool walkRefused = false;      // the dealer's own walk to the focus is refused
+    };
+
+    struct TankReachFollowState
+    {
+        std::uint64_t focus = 0;
+        std::uint64_t fight = 0;
+        std::uint32_t refusedMs = 0;
+        std::uint32_t seenMs = 0;
+        bool refused = false;
+    };
+
+    inline bool TankReachFollows(TankReachFollowState& s, TankReachFollowFacts const& f, std::uint32_t nowMs)
+    {
+        if (f.focus != s.focus || f.fight != s.fight)
+        {
+            s.focus = f.focus;
+            s.fight = f.fight;
+            s.refused = false;
+        }
+        if (!f.meleeDealer || f.focusInMelee || !f.walkRefused)
+        {
+            s.refused = false;
+            return false;
+        }
+        if (!s.refused || nowMs - s.seenMs > kTankReachFollowGapMs)
+        {
+            s.refused = true;
+            s.refusedMs = nowMs;
+        }
+        s.seenMs = nowMs;
+        return f.enemy && f.enemy != f.focus && nowMs - s.refusedMs >= kTankReachRefusedMs;
+    }
+
     // Whether the tank changes target from `current` to its tank target because of this rule, holding `current` or not.
     inline bool TankReachSwitches(TankReachState& s, std::uint64_t current, std::uint64_t tankTarget)
     {
