@@ -4912,6 +4912,8 @@ struct Run
     std::map<std::string, std::uint32_t> ledgeHoldMemberPct;
     bool ledgeHoldPlayers = false;
     std::string ledgeHoldPauseWhy;
+    // #1319: how long this split (LedgePartySplit) has held the ledge pause back; 0 once a ledge fight is seen together or over.
+    std::uint32_t ledgeSplitHeldMs = 0;
     // The marked row whose fight is still on: the pets' hold stays on it after the row (ai::LedgeHoldFightStepNext).
     std::size_t ledgeHoldFightStep = ai::kNoLedgeFightStep;
     bool standLeashArrived = false;       // dmn-r10: a unit of the pulled pack came within ai::kStandPullChaseYd of the stand (StandLeashAwayTick); ends the leash's pull window
@@ -24660,8 +24662,10 @@ inline const PlanStep* LedgeHoldCalmRow(const Run& r, float& ax, float& ay, floa
 
 // A split party's fight is no stalled fight of the row (live Dire Maul West 234: the wipe return had moved one member, four
 // stood at the entrance with a far unit on one, and the calm pause named it). Off in a raid: one straggler of forty may
-// not switch the pause off.
+// not switch the pause off. #1319: at most kLedgeSplitHoldMs for one split, then the pause's clock runs as for a party
+// together (else only the fight ceiling and the walkers' allowance end it, about 13 minutes).
 constexpr float kLedgeSplitYd = 100.0f;
+constexpr std::uint32_t kLedgeSplitHoldMs = 180000;
 
 inline bool LedgePartySplit(const Facts& f, float ax, float ay, float az)
 {
@@ -24716,8 +24720,10 @@ inline void LedgeHoldCalmTick(Run& r, const Facts& f, std::uint32_t dt)
     const PlanStep* row = nullptr;
     if (Tuning().ledgeHold && !r.playerLed && !r.ledgeHoldPlayers && f.players.empty() && (r.standLeashOn || f.anyInCombat))
         row = LedgeHoldCalmRow(r, anchorX, anchorY, anchorZ);
+    bool const split = row && LedgePartySplit(f, anchorX, anchorY, anchorZ);
+    r.ledgeSplitHeldMs = split ? std::min(r.ledgeSplitHeldMs + dt, kLedgeSplitHoldMs) : 0;
     ai::LedgeHold line;
-    if (!row || !anyHostile || hurt || LedgePartySplit(f, anchorX, anchorY, anchorZ) ||
+    if (!row || !anyHostile || hurt || (split && r.ledgeSplitHeldMs < kLedgeSplitHoldMs) ||
         !ai::LedgeHoldFromText(row->ledge, line))
     {
         r.ledgeHoldCalmMs = 0;
@@ -39112,6 +39118,22 @@ inline bool StandPullOwnLeftToLaterRow(const Facts& f, std::uint64_t formation)
     return false;
 }
 
+// #1319, the same key: a record unit whose spawn is left to a later row and that fights no party member is no unit of the
+// present fight (no hold, no re-pull, not waited for at the fight's end). Once he fights a member he counts again.
+inline bool StepFightLeftToLaterRow(const Facts& f, const OwnUnitFact& u)
+{
+    if (!Tuning().standPullLeaveLaterRow || !u.spawnId || u.state != OwnUnitState::Alive)
+        return false;
+    auto const is = [&u](const UnitFact& e) { return e.guid == u.guid; };
+    if (std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(), is) ||
+        std::any_of(f.partyAttackers.begin(), f.partyAttackers.end(), is) ||
+        std::any_of(f.members.begin(), f.members.end(), [&is](const MemberFact& m)
+            { return std::any_of(m.engaged.begin(), m.engaged.end(), is); }))
+        return false;
+    return std::any_of(f.standPullOwnLaterRow.begin(), f.standPullOwnLaterRow.end(),
+        [&u](const StandPullLaterRowFact& row) { return row.spawnId == u.spawnId; });
+}
+
 // Whether an own formation is alive out of the read (an away formation StandPullAwayWait has something to wait for).
 inline bool StandPullHasAwayFormation(const Run& r, const Facts& f)
 {
@@ -41733,7 +41755,12 @@ inline bool StepFightProtectedOwn(Run const& r, Facts const& f, OwnUnitFact cons
 // radius-owned ones) needs a read home, and the unit's own home must be read, else nothing is released.
 inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact const& u)
 {
-    if (!u.guid || u.state != OwnUnitState::Alive || f.anyInCombat)
+    if (!u.guid || u.state != OwnUnitState::Alive)
+        return false;
+    // Before the combat test and the own-formation protection: he is of the row's formation by definition.
+    if (StepFightLeftToLaterRow(f, u))
+        return true;
+    if (f.anyInCombat)
         return false;
     PlanStep const* const s = Current(r);
     if (!s || s->kind != PlanStepKind::Pull)
@@ -63987,6 +64014,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 else if (StepFightProtectedOwn(r, f, u))
                     r.stepFightReleased.erase(u.guid);
             }
+            // ... nor does the run's own fight wait for his death (ownFightGuids); engaged again, he is taken back below.
+            if (StepFightLeftToLaterRow(f, u))
+                r.ownFightGuids.erase(u.guid);
             if (u.state == OwnUnitState::Dead ||
                 (u.state == OwnUnitState::Gone && !StepFightUnreadHolds(r, u) && !r.fledPaused.count(u.guid)))
             {

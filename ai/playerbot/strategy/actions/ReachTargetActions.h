@@ -102,8 +102,11 @@ namespace ai
     SightWalkFence SightWalkFenceOf(PlayerbotAI* ai, Player* bot);
     // HealSightWalkPolicy.h: the facts of this member's walk into sight of `target`, a friendly unit, within `range`.
     HealSightFacts HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range);
+    // Whether the way to a party member passes an idle pack, on a path kept for a second (PartyWayPolicy.h).
+    bool PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal);
     // R1: one checked leg of the walk to a dead party member's stopping point (no step that wakes an idle pack).
-    struct RaiseWalkLeg { bool blocked = false; bool unreachable = false; bool hasLeg = false; float x = 0.0f, y = 0.0f, z = 0.0f; };
+    // `pending`: stands around the body are still being tried, a few a call.
+    struct RaiseWalkLeg { bool blocked = false; bool unreachable = false; bool hasLeg = false; float x = 0.0f, y = 0.0f, z = 0.0f; bool pending = false; };
     // `packs`: the creatures that blocked this way before, read again wherever they stand; on a blocked way, all that block it.
     RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs = nullptr);
 
@@ -2162,6 +2165,8 @@ namespace ai
                         return false; // looked for a way (and every stand) a moment ago and found none
                     std::vector<ObjectGuid> packs;
                     RaiseWalkLeg const leg = RaiseWalkLegFor(ai, bot, target, stopYd, &packs);
+                    if (leg.pending)
+                        return false; // no way known yet: no walk until a stand is found or all are tried
                     if (leg.blocked)
                     {
                         ai->PartyRaiseClearUnreachable(target);

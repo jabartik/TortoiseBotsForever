@@ -7,6 +7,7 @@
 #include "playerbot/strategy/Action.h"
 #include "runtime/BotActivityLease.h"
 #include "runtime/BotManager.h"
+#include "runtime/HireLifecycle.h"
 #include "runtime/RunReleaseHold.h"
 #include "Group.h"
 #include "MovementActions.h"
@@ -512,7 +513,8 @@ namespace ai
             if (ai::RepopLeavesGroup(ai->HasRealPlayerMaster(),
                     TortoiseBots::BotActivityLeaseManager::Instance().GetActivity(bot->GetGUID().GetCounter()) ==
                         TortoiseBots::BotActivity::Dungeon,
-                    ai->IsInBotLedBotParty()))
+                    ai->IsInBotLedBotParty(),
+                    TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID())))
             {
                 if (Group* group = bot->GetGroup())
                 {

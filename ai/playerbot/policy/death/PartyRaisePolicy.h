@@ -39,6 +39,7 @@ namespace partyraise
     };
 
     inline constexpr std::uint32_t kBlockedMs = 10000;
+    inline constexpr std::uint32_t kPendingReadMs = 1000; // the next look when a read has not tried every stand yet
     inline constexpr std::uint32_t kManaHoldMs = 60000;
     // How long a reach action's "unreachable body" note is trusted by the follow hold.
     inline constexpr std::uint32_t kUnreachableNoteMs = 5000;
@@ -215,6 +216,14 @@ namespace partyraise
             }
             blocks_.erase(itr);
             return false;
+        }
+
+        // The read just made has more stands to try: read again soon, not after kBlockedMs.
+        void ReadAgainSoon(RaiseTargetKey const& key, std::uint32_t nowMs)
+        {
+            auto const itr = blocks_.find(key.first);
+            if (itr != blocks_.end())
+                itr->second.judgedMs = nowMs - (kBlockedMs - kPendingReadMs);
         }
 
         void Clear()

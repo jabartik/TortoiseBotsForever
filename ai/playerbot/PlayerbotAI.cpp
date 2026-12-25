@@ -7946,7 +7946,9 @@ bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
             // Read only, no walk: the same way the reach action would walk.
             float const stopYd = seen() ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
             ai::RaiseWalkLeg const way = ai::RaiseWalkLegFor(this, bot, target, stopYd, &packs);
-            return way.blocked || way.unreachable;
+            if (way.pending)
+                raiseBlocks_.ReadAgainSoon(PartyRaiseDeathKey(target), WorldTimer::getMSTime());
+            return way.blocked || way.unreachable || way.pending;
         });
 }
 
@@ -8181,7 +8183,7 @@ bool PlayerbotAI::PartyReturnWayWakes(Unit* target)
 {
     if (!bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
         return false;
-    return ai::HealSightWalkWakes(this, bot, WorldPosition(target), nullptr);
+    return ai::PartyWayWakes(this, bot, target);
 }
 
 bool PlayerbotAI::PartyReturnHoldsMovement()

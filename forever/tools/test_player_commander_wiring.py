@@ -298,7 +298,8 @@ class Wiring(unittest.TestCase):
         # hired is neither: the hire lifecycle reads a removed hire as a dismissal (the character is deleted), and the hirer is the
         # master the hire follows.
         party = function_body(self.binding, r"void ApplyPartyAction\(ObjectGuid commander, Meta const& m, L::End end, Group\* group\)\s*\{")
-        self.assertIn("L::ReleaseTakes(BotMgr::Instance().IsBot(slot.guid), HiredByCommander(slot.guid, commander))", party)
+        # nobody's hire leaves the party here: a removed hire is dismissed, another player's too
+        self.assertIn("L::ReleaseTakes(BotMgr::Instance().IsBot(slot.guid), HireLifecycle::Instance().IsHired(slot.guid))", party)
         release = function_body(self.binding,
             r"void ReleaseCommander\(ObjectGuid commander, L::End end(?:, Group\* partyGroup = nullptr, bool partyKnown = false)?\)\s*\{")
         self.assertIn("if (L::ReleaseTakes(BotMgr::Instance().IsBot(bot), HiredByCommander(bot, commander)))", release)
