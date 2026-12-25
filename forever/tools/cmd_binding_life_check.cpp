@@ -743,11 +743,17 @@ void TestHandOver()
     CHECK(L::Successor(Cmd, others, { { Heal, Cmd, false } }) == Heal);
     CHECK(L::Successor(Cmd, others, { { Heal, 999, true } }) == 0);    // another commander's now
     CHECK(L::Successor(Cmd, others, { { 500, Cmd, true } }) == 0);     // a party bot that is no member (a hired one) never takes over
-    // Refused only when others stay bound and none of them can take over.
-    CHECK(L::MayReleaseLead(Cmd, {}, {}));
-    CHECK(L::MayReleaseLead(Cmd, others, { { Dps, Cmd, true } }));
-    CHECK(!L::MayReleaseLead(Cmd, others, {}));
-    CHECK(!L::MayReleaseLead(Cmd, others, { { 500, Cmd, true } }));
+    // Which members stay bound after the release: not the named bot, not one of another commander or of a match, and not one that can never come
+    // back (a dismissed hire, a deleted character).
+    CHECK((L::Staying(Cmd, { { Tank, Cmd }, { Heal, Cmd }, { Dps, Cmd } }, { Tank }) == std::vector<uint64_t>{ Heal, Dps }));
+    CHECK(L::Staying(Cmd, { { Tank, Cmd }, { Heal, Cmd, true } }, { Tank }).empty());          // a dismissed hire holds nothing
+    CHECK(L::Staying(Cmd, { { Tank, Cmd }, { Heal, 999 } }, { Tank }).empty());
+    CHECK(L::Staying(Cmd, { { Tank, Cmd }, { Heal, Cmd, false, true } }, { Tank }).empty());
+    // An offline member and one out of the party stay bound; neither is in the party, so neither takes over, and neither refuses the release.
+    auto const away = L::Staying(Cmd, { { Tank, Cmd }, { Heal, Cmd } }, { Tank });
+    CHECK((away == std::vector<uint64_t>{ Heal }));
+    CHECK(L::Successor(Cmd, away, { { Tank, Cmd, true } }) == 0);
+    CHECK(!L::BoundThrough(Tank, { Tank }, { { Tank, Cmd, true } }));
 
     // Bots bound to the named bot (a run's party) reach the commander through it: releasing it alone would cut them off.
     CHECK(L::BoundThrough(Tank, { Tank }, { { Tank, Cmd, true }, { Heal, Tank, true } }));
