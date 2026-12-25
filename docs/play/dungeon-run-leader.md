@@ -852,6 +852,16 @@ The `comment` column of a plan's `ai_dungeon_plan` row is a short note written w
 A plan whose map, creature, object or item this world's database does not have, or whose unit row stands away from its creature's spawn, is refused at load with one line per plan (`ai_dungeon_plan: plan '<name>' refused: <why>`), and the plan is not loaded; `.tb plan reload` refuses the whole reload while an old set is live, so a good plan set is never replaced by a partial one.
 
 To check a plan offline, run `python3 forever/tools/plan_scout.py --plan <plan> --out <directory>`.
+
+- Run `python3 forever/tools/plan_scout_all.py --out <directory>` to check all shipped plans using committed data.
+- Repeat `--plan NAME` to select plans, or use `--raids` or `--dungeons` to select a group.
+- Each plan shows its step count and hits and warnings per check, or says `not checked: no spawn list`.
+- The sorted `scout-all.tsv` contains every finding. Use `--times` to print the time per plan to standard error.
+- The tool compares hits with `forever/data/plans/scout-known.tsv` and counts warnings in the table.
+- New hits are listed first and give exit code 1. Gone hits alone give exit code 0 and a hint to refresh the file.
+- Hits from a check the file does not know are listed as `new check, not compared`.
+- Use `--write-known` to refresh checked plans. Run it without filters to add a new check to the file.
+
 C10 checks patrols from spawn and movement data. Its wait estimate excludes time in the default pack-clear band.
 The run can try a pull or mop up a lone survivor before it pauses. Scripted movement, including escorts, is outside
 the scout's movement data.
