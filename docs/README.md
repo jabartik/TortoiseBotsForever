@@ -131,7 +131,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Ruins of Lordaeron guide](play/dungeons/ruins-of-lordaeron.md) | The route, five legs, 141 pulls, 4 boss steps, the run keys, the weak spots and the level-60 run. |
 | [Blackmaw Hold guide](play/dungeons/blackmaw-hold.md) | The route, eight legs, 55 pulls, 8 boss steps, the run keys, the weak spots and the level-60 run. |
 | [Blackrock Depths guide](play/dungeons/blackrock-depths.md) | Level 60, about five hours, the bosses in order, the hard spots and the Princess Moira warning. |
-| [Lower Blackrock Spire guide](play/dungeons/lower-blackrock-spire.md) | The draft route, eight legs, 112 pulls and 8 boss steps, the run keys and the open stops; not finished. |
+| [Lower Blackrock Spire guide](play/dungeons/lower-blackrock-spire.md) | Level 60, about two and a half hours, eight parts, 123 pulls and eight bosses, the walked route, the three drops and the hard spots. |
 | [Scholomance guide](play/dungeons/scholomance.md) | The draft route, eleven legs, 132 pulls and 11 boss steps, the run keys and the open stops; not finished. |
 | [Run leader](play/dungeon-run-leader.md) | `.tb run` and the plan tables, for server admins. |
 | [Boss tactics](play/boss-tactics.md) | The five-man per-boss rows and stand seats, and what of the raid rules still does not run. |

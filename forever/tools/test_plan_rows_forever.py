@@ -26,6 +26,7 @@ import glob
 import csv
 import hashlib
 import io
+import json
 import math
 import os
 import re
@@ -2782,11 +2783,12 @@ OPTIONAL_STEP_COLUMNS = {'ledge'}
 _NULL_GUARD = object()
 UNIT_COLUMNS = {'plan': NO_DEFAULT, 'leg': NO_DEFAULT, 'seq': NO_DEFAULT, 'idx': NO_DEFAULT, 'entry': NO_DEFAULT,
                 'x': NO_DEFAULT, 'y': NO_DEFAULT, 'z': NO_DEFAULT, 'role': 'pack', 'comment': ''}
-# The eight nullable ai_dungeon_step columns (2026_12_12_99_tortoisebots_step_pull_overrides.sql). Every other step and
-# unit column is NOT NULL in the shipped schema, so the replay refuses NULL there as strict SQL does.
+# The nullable ai_dungeon_step columns (2026_12_12_99_tortoisebots_step_pull_overrides.sql,
+# 2026_12_18_00_tortoisebots_step_ledge.sql). Every other step and unit column is NOT NULL in the shipped schema, so the
+# replay refuses NULL there as strict SQL does.
 NULLABLE_STEP_COLUMNS = frozenset({
     'stand_leash_yd', 'step_off_yd', 'patrol_wait_s', 'patrol_clear_yd', 'pull_no_healer', 'rest_hp_pct',
-    'rest_mana_pct', 'hook'})
+    'rest_mana_pct', 'hook', 'ledge'})
 NULLABLE_COLUMNS = {'ai_dungeon_step': NULLABLE_STEP_COLUMNS, 'ai_dungeon_step_unit': frozenset()}
 # The same schema's unsigned columns: MySQL evaluates `col - n` as a bigint unsigned, so a subtrahend above the row's value aborts
 # the statement with error 1690 (BIGINT UNSIGNED value is out of range) instead of matching no row.
@@ -39935,6 +39937,7 @@ def main():
                       ('lbrs lbrsscout0 step 2 plain pull 1222', test_lbrs_lbrsscout0_s2_plain_pull_1222),
                       ('lbrs lbrsscout0 step 55/58 ledge design 1222', test_lbrs_lbrsscout0_s55_58_ledge_design_1222),
                       ('lbrs ledge line v3 steps 53-58 design 1222', test_lbrs_ledge_line_v3_1265),
+                      ('lbrs route 1225 live rows and pins', test_lbrs_route_1225),
                       ('lbrs lbrsscout0 step 58 9098 entries 1222', test_lbrs_lbrsscout0_s58_9098_entries_1222)):
         problems = fn()
         print(label + ':', 'PASS' if not problems else 'FAIL')
@@ -41592,6 +41595,142 @@ def test_lbrs_scout_389_halycon_rest_adds_1265():
             if key[0] == leg and got.get(key) != row:
                 problems.append(f'leg {leg} changed')
                 break
+    return problems
+
+
+LBRS_ROUTE_1225_MIG = os.path.join(
+    ROOT, 'sql', 'world', '2026_12_25_10_tortoisebots_plan_lower_blackrock_spire_route_1225.sql')
+LBRS_ROUTE_1225_STEPS = os.path.join(HERE, 'testdata', 'lower_blackrock_spire-1225-steps.tsv')
+LBRS_ROUTE_1225_UNITS = os.path.join(HERE, 'testdata', 'lower_blackrock_spire-1225-units.tsv')
+LBRS_ROUTE_1225_PINS = os.path.join(ROOT, 'data', 'plans', 'lower-blackrock-spire-clearance-pins.tsv')
+LBRS_ROUTE_1225_EXTRA = ('entries', 'vendor', 'vendor_item', 'vendor_count', 'object_state', 'ledge',
+                         'stand_leash_yd', 'step_off_yd', 'patrol_wait_s', 'patrol_clear_yd', 'pull_no_healer',
+                         'rest_hp_pct', 'rest_mana_pct', 'hook', 'timeout_s')
+LBRS_ROUTE_1225_BANNED = re.compile(
+    r'\b(?:UNPROVEN|DESIGN|LIVE|live|lead|party|scout|Karrz|Waterys|ff2|fk2|session|segb|lbrs|TBF|wipe|proof|'
+    r'proved|attempt|tries|try|old row|was|dead)\b', re.I)
+
+
+def _lbrs_route_1225_step_view(row):
+    """The compared step fields of one final_plan row (comments are neutral prose, not the live TSV text)."""
+    extra = {c: row.get(c) for c in LBRS_ROUTE_1225_EXTRA}
+    return (str(row['kind']), int(row['entry']), float(row['x']), float(row['y']), float(row['z']),
+            int(row['flags']), float(row['radius']), int(row['param']), int(row['door']), int(row['item']), extra)
+
+
+def _lbrs_route_1225_expected():
+    steps, units = {}, {}
+    with open(LBRS_ROUTE_1225_STEPS, encoding='utf-8') as handle:
+        if handle.readline().rstrip('\n').split('\t') != [
+                'key', 'kind', 'entry', 'x', 'y', 'z', 'flags', 'radius', 'param', 'door', 'item', 'data']:
+            raise ValueError('unexpected steps fixture header')
+        for line in handle:
+            cols = line.rstrip('\n').split('\t')
+            leg, seq = (int(x) for x in cols[0].split(':'))
+            steps[(leg, seq)] = (cols[1], int(cols[2]), float(cols[3]), float(cols[4]), float(cols[5]),
+                                 int(cols[6]), float(cols[7]), int(cols[8]), int(cols[9]), int(cols[10]),
+                                 json.loads(cols[11]))
+    with open(LBRS_ROUTE_1225_UNITS, encoding='utf-8') as handle:
+        if handle.readline().rstrip('\n').split('\t') != ['key', 'idx', 'entry', 'x', 'y', 'z', 'role']:
+            raise ValueError('unexpected units fixture header')
+        for line in handle:
+            cols = line.rstrip('\n').split('\t')
+            leg, seq = (int(x) for x in cols[0].split(':'))
+            units[(leg, seq, int(cols[1]))] = (int(cols[2]), float(cols[3]), float(cols[4]), float(cols[5]), cols[6])
+    return steps, units
+
+
+def test_lbrs_route_1225():
+    """The proven Lower Blackrock Spire route (TBF #1265): the committed 422-step plan becomes the 535 live rows of the
+    TSVs (1 plan row, 8 legs, 535 steps, 123 pulls, 348 unit rows, 8 bosses), every changed field equals the TSV fixture,
+    comments are neutral, the clearance pins cover every living pack, joiner and lane within reach, a second run changes
+    nothing and a changed old row leaves the plan alone."""
+    name = os.path.basename(LBRS_ROUTE_1225_MIG)
+    problems = []
+    for path in (LBRS_ROUTE_1225_MIG, LBRS_ROUTE_1225_STEPS, LBRS_ROUTE_1225_UNITS, LBRS_ROUTE_1225_PINS):
+        if not os.path.exists(path):
+            problems.append(f'{os.path.basename(path)} is missing')
+    if problems:
+        return problems
+    text = open(LBRS_ROUTE_1225_MIG, encoding='utf-8').read()
+    if header_counts(LBRS_ROUTE_1225_MIG, 'lower_blackrock_spire') != (8, 535, 123, 348):
+        problems.append(f'header counts are {header_counts(LBRS_ROUTE_1225_MIG, "lower_blackrock_spire")}, '
+                        'not (8, 535, 123, 348)')
+    if 'no gate of map 229 lies within 36 yd of the way' not in text:
+        problems.append('the header does not say that no gate of map 229 lies within 36 yd of the way')
+    for table in ('ai_dungeon_plan', 'ai_dungeon_leg', 'ai_dungeon_boss', 'ai_dungeon_leg_need'):
+        if re.search(rf'\b(?:INSERT\s+INTO|DELETE\s+FROM|UPDATE)\s+`{table}`', text, re.I):
+            problems.append(f'the migration writes {table} rows, not only this plan\'s step and unit rows')
+    if 'START TRANSACTION;' not in text or 'COMMIT;' not in text:
+        problems.append('the migration is not one transaction')
+
+    before, before_units = final_plan('lower_blackrock_spire', skip=name, upto=name)
+    if (len(before), len(before_units)) != (422, 335):
+        problems.append(f'the committed plan before the file is {len(before)}/{len(before_units)}, not 422/335')
+    got, got_units = final_plan('lower_blackrock_spire')
+    applied, applied_units = apply_migration(before, before_units, text, 'lower_blackrock_spire', source=name)
+    if applied != got or sorted(map(repr, applied_units)) != sorted(map(repr, got_units)):
+        problems.append('applying the migration to the committed rows does not give final_plan')
+    counts = (len({k[0] for k in got}), len(got), sum(1 for r in got.values() if r['kind'] == 'pull'), len(got_units))
+    if counts != (8, 535, 123, 348):
+        problems.append(f'the plan after the file is {counts}, not (8, 535, 123, 348)')
+    leg_counts = {leg: sum(1 for k in got if k[0] == leg) for leg in range(8)}
+    if leg_counts != {0: 107, 1: 153, 2: 103, 3: 40, 4: 47, 5: 63, 6: 12, 7: 10}:
+        problems.append(f'leg step counts are {leg_counts}')
+    bosses = sorted((k, int(r['entry'])) for k, r in got.items() if r['kind'] == 'boss')
+    if bosses != [((0, 91), 9196), ((1, 152), 9236), ((2, 102), 9237), ((3, 39), 10596),
+                  ((4, 46), 9736), ((5, 62), 10220), ((6, 0), 10268), ((7, 9), 9568)]:
+        problems.append(f'boss steps are {bosses}')
+
+    want_steps, want_units = _lbrs_route_1225_expected()
+    if set(got) != set(want_steps):
+        problems.append(f'the steps have {len(got)} keys, the fixture {len(want_steps)}; missing {sorted(set(want_steps) - set(got))[:3]}, '
+                        f'extra {sorted(set(got) - set(want_steps))[:3]}')
+    for key in sorted(set(got) & set(want_steps)):
+        have = _lbrs_route_1225_step_view(got[key])
+        if have != want_steps[key]:
+            problems.append(f'leg {key[0]} seq {key[1]} differs from the live TSV: {have[0]} {have[2:10]} data {have[10]}')
+            break
+    got_unit_view = {(int(u['leg']), int(u['seq']), int(u['idx'])): (int(u['entry']), float(u['x']), float(u['y']),
+                                                                    float(u['z']), str(u['role'])) for u in got_units}
+    if got_unit_view != want_units:
+        missing = sorted(set(want_units) - set(got_unit_view))
+        extra = sorted(set(got_unit_view) - set(want_units))
+        diff = sorted(k for k in set(got_unit_view) & set(want_units) if got_unit_view[k] != want_units[k])
+        problems.append(f'unit rows differ from the live TSV: missing {missing[:3]}, extra {extra[:3]}, changed {diff[:3]}')
+    for key, row in sorted(got.items()):
+        comment = str(row.get('comment', ''))
+        if LBRS_ROUTE_1225_BANNED.search(comment) or len(comment) > 120:
+            problems.append(f'leg {key[0]} seq {key[1]} comment is not neutral and short: {comment!r}')
+            break
+    if any(str(u.get('comment', '')) for u in got_units):
+        problems.append('a unit row carries a comment')
+
+    # clearance pins: every living pack, joiner and lane within reach holds at its recorded floor, none is stale
+    pins = PC.load_pins(LBRS_ROUTE_1225_PINS)
+    used = set()
+    errors, _warnings = PC.clearance(got, got_units, 229, waive=pins, used_pins=used)
+    if errors:
+        problems.append(f'plan_clearance on the live rows has unwaived errors: {errors[:3]}')
+    stale = sorted(set(pins) - used)
+    if stale:
+        problems.append(f'stale lower_blackrock_spire clearance pins: {stale[:3]}')
+    if not pins:
+        problems.append('the clearance pins file holds no pins')
+
+    again, again_units = apply_migration(got, got_units, text, 'lower_blackrock_spire', source=name)
+    if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    wrong = {k: dict(v) for k, v in before.items()}
+    wrong[(0, 93)]['x'] = 0.0
+    kept, kept_units = apply_migration(wrong, before_units, text, 'lower_blackrock_spire', source=name)
+    if kept != wrong or sorted(map(repr, kept_units)) != sorted(map(repr, before_units)):
+        problems.append('the guard does not hold: a plan whose leg 0 seq 93 differs changed')
+    edited = {k: dict(v) for k, v in got.items()}
+    edited[(0, 0)]['x'] = 1.0
+    kept, _ = apply_migration(edited, got_units, text, 'lower_blackrock_spire', source=name)
+    if kept != edited:
+        problems.append('a hand edit after the migration is reset by a second run')
     return problems
 
 

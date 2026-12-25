@@ -146,7 +146,7 @@ The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has 
 - [Ruins of Lordaeron](dungeons/ruins-of-lordaeron.md): the five legs, 141 pulls and 4 boss steps, run to the end at level 60.
 - [Blackmaw Hold](dungeons/blackmaw-hold.md): the eight legs, 55 pulls and 8 boss steps, run to the end at level 60.
 - [Blackrock Depths](dungeons/blackrock-depths.md): level 60, ten parts, eleven boss steps.
-- [Lower Blackrock Spire](dungeons/lower-blackrock-spire.md): the eight legs, 112 pulls and 8 boss steps, a draft with open stops.
+- [Lower Blackrock Spire](dungeons/lower-blackrock-spire.md): level 60, eight parts, 123 pulls and eight bosses, the three drops.
 - [Scholomance](dungeons/scholomance.md): the eleven legs, 132 pulls and 11 boss steps, a draft with open stops.
 <!-- END generated: dungeon-guides -->
 
