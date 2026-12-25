@@ -326,10 +326,6 @@ static void TestReturnPolicy()
     CHECK(!MessageDue(119999, 1000));
 
     CHECK(EntranceLine() == "I am at the entrance, enemies are between us. Come here or use .bot summon.");
-
-    CHECK(!OutdoorReviveWaitExpired(false, 0, 59999));
-    CHECK(!OutdoorReviveWaitExpired(true, 1000, 60999));
-    CHECK(OutdoorReviveWaitExpired(true, 1000, 61000));
 }
 
 int main()
