@@ -71,6 +71,7 @@ DEFAULTS = {
     "StallShortStepOff": "0",
     "IgnoreUnattackable": "0",
     "StandPullAwayLocate": "0",
+    "StandPullLeaveLaterRow": "0",
     "BodyPullFloorFilter": "1",
     "StandPullBodyAfterLap": "1",
     "PackMopUp": "1",

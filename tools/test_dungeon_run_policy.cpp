@@ -66464,6 +66464,126 @@ static void TestStandPullAwayWaitPausesOnce()
     CHECK(inSight.state == State::Running && inSight.shotStandFor == 9 && inSight.note.find("patrol pull") == std::string::npos);
 }
 
+// TortoiseBots.Run.StandPullLeaveLaterRow (Scholomance step 110): the row's own spawn 10481 died while the living 10485
+// belongs to the later row 115. On: the away wait skips the formation and the ordinary clear rules clear the row.
+// Off: it waits and pauses as today. A living member evading or in combat, on no later row, a living own spawn or an
+// unread member keeps the wait.
+static void TestStandPullLeaveLaterRow()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    RunTuning const saved = Tuning();
+    RunTuning on = saved;
+    on.standPullLeaveLaterRow = true;
+    auto later = []()
+    {
+        StandPullLaterRowFact row;
+        row.formation = 100;
+        row.spawnId = 10485;
+        row.entry = 10485;
+        row.leg = 4;
+        row.seq = 53;
+        return row;
+    };
+    auto facts = [&](bool ownAlive, bool unread)
+    {
+        Facts f = PatrolPullFacts(22.0f);
+        f.seen = false; // the pack's point is out of the stand's sight
+        f.units.clear();
+        f.standPatrols.clear();
+        f.standPullOwnRead = {100};
+        f.standPullOwnAlive = {100};
+        f.standPullOwnUnread = unread;
+        PackSpawnFact dead;
+        dead.spawnId = 10481;
+        dead.entry = 10481;
+        dead.alive = ownAlive;
+        f.stepPackSpawns = {dead};
+        return f;
+    };
+    // 1. 10481 dead, 10485 home on the later row: clears at once, no wait, one leave-later event naming them.
+    SetTuning(on);
+    {
+        Run r = Start(&plan, 1);
+        Facts f = facts(false, false);
+        f.standPullOwnLaterRow = {later()};
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(r.standPullMs == 0);
+        CHECK(r.note.find("pack cleared") != std::string::npos);
+        auto leaveLater = [](Run const& run)
+        {
+            std::vector<std::string> whys;
+            for (Run::EventNote const& e : run.runEvents)
+                if (e.name == "leave-later")
+                    whys.push_back(e.why);
+            return whys;
+        };
+        CHECK(leaveLater(r).size() == 1);
+        CHECK(leaveLater(r)[0].find("spawn 10485 (10485) left to later row 4:53") != std::string::npos);
+        // ... once per row while another formation keeps the wait.
+        Run waiting = Start(&plan, 1);
+        Facts two = facts(false, false);
+        two.standPullOwnAlive = {100, 200};
+        two.standPullOwnLaterRow = {later()};
+        Tick(waiting, two);
+        Tick(waiting, two);
+        CHECK(waiting.state == State::Running && waiting.step == 1);
+        CHECK(leaveLater(waiting).size() == 1);
+    }
+    // 2. Key 0: the same facts wait and stall-pause as today.
+    {
+        SetTuning(saved);
+        Run r = Start(&plan, 1);
+        Facts f = facts(false, false);
+        f.standPullOwnLaterRow = {later()};
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note.find("alive out of sight: waiting at the stand") != std::string::npos);
+        for (std::uint32_t i = 1; i < kStandPullWaitMs / kTickMs && r.state == State::Running; ++i)
+            Tick(r, f);
+        CHECK(r.state == State::Paused && r.step == 1);
+        for (Run::EventNote const& e : r.runEvents)
+            CHECK(e.name != "leave-later");
+        SetTuning(on);
+    }
+    // 3. 10485 evading or in combat: not listed, the row waits; once home (listed) it clears.
+    {
+        Run r = Start(&plan, 1);
+        Facts f = facts(false, false);
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note.find("alive out of sight: waiting at the stand") != std::string::npos);
+        f.standPullOwnLaterRow = {later()};
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 2);
+    }
+    // 4. A survivor on no later row: not listed, waits.
+    {
+        Run r = Start(&plan, 1);
+        Facts f = facts(false, false);
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note.find("alive out of sight: waiting at the stand") != std::string::npos);
+    }
+    // 5. The row's own spawn 10481 alive: the row stays open.
+    {
+        Run r = Start(&plan, 1);
+        Facts f = facts(true, false);
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(f.standPullOwnLaterRow.empty());
+    }
+    // 6. A member not loaded or not read: the formation is not listed, waits.
+    {
+        Run r = Start(&plan, 1);
+        Facts f = facts(false, true);
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(r.note.find("alive out of sight: waiting at the stand") != std::string::npos);
+    }
+    SetTuning(saved);
+}
+
 // Dire Maul West's gallery Spectres (Greater Invisibility 16380): the row's own formation is alive out of the read and
 // stealthed, so nothing of it can be pulled. The row is passed like a stealthed pack walked through (no 600 s wait, no
 // pause); it is passed from both places the away wait ran (the gate's out-of-sight hold with the point unseen, and the
@@ -125297,6 +125417,7 @@ int main()
     TestScopeStandPullFactsKeepsThePacksFormations();
     TestStandPullWaitsForItsFormationOutOfSight();
     TestStandPullAwayWaitPausesOnce();
+    TestStandPullLeaveLaterRow();
     TestStandPullPassesAStealthedOwnFormation();
     TestStandPullHoldWalksMembersBack();
     TestStandPullPullWaitsForMembersOnTheStand();
