@@ -6,6 +6,7 @@
 #include "playerbot/BossStandReaderPolicy.h"
 #include "playerbot/BossTacticsFiveManPolicy.h"
 #include "playerbot/SideRoomGlue.h"
+#include "playerbot/policy/combat/SideRoomPolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
@@ -775,7 +776,7 @@ bool TankIgnoresTarget(PlayerbotAI* ai,Player* bot,Unit* target)
     std::vector<std::uint32_t> const& bosses=GetBossTactics().TankIgnoreBosses(bot->GetMapId(),target->GetEntry());
     if (bosses.empty()) return false;
     BossTacticsFight const fight=ScanBossTactics(ai,bot);
-    auto const engaged=[&fight,&target](std::uint32_t entry)
+    auto const engaged=[&fight,&target,&bot](std::uint32_t entry)
     {
         for (Unit* unit:fight.units)
         {

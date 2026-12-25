@@ -72,21 +72,17 @@ after its registered guardians are dead/gone. Guardian entry 11598 is in
 `sql/custom/world/2026_10_16_11_world_classic_gandling_shadow_portal.sql:5–14`.
 No stand row is added: a fixed stand can conflict with the forced room teleport.
 
-The fight tether walks a teleported member back when its straight way back has no
-floor (a wall), and only for a five-man dungeon whose living tank has a live
-attacker with a `tank_ignore` row on that map: it reads the row's target entry
-(11598) and walks the member to its reference's own spot (the tank's spot for a
-healer, else the anchor), flooring that point there. Everywhere else, raids
-included, the tether is unchanged, and there is no new setting for that walk.
-
 `TortoiseBots.Run.SideRoomGates` (default 0, off by default and not yet proven
 live) adds the gate rule for the same fight: a bot of a bot-led dungeon run whose
 party is all bots never walks through a shut side-room gate. A member cut off
 from Gandling by a shut gate fights only what it can see (a unit hitting it or its
 pet is always answered), a healer included, and walks back when the gate opens;
-the tank ignores the Risen Guardians at any distance; an existing walk whose live
-spline or route crosses a shut gate is refused or stopped. With the key off every
-rule is as before, and the plan test pins these three rows, requires
+the tank ignores the Risen Guardians at any distance; a teleported member whose
+straight way back has no floor (a wall) walks to its reference's own spot (the
+tank's spot for a healer, else the anchor) instead of standing in the side room,
+flooring that point there; an existing walk whose live spline or route crosses a
+shut gate is refused or stopped. With the key off every rule is as before (the
+boss-tactic rows alone run), and the plan test pins these three rows, requires
 `KNOWN_GAPS == {}`, and checks that no other five-man map in `forever/sql/world`
 carries a `tank_ignore` row. A live run is still required to prove the room
 teleport, the gate rule and the walk back end to end.

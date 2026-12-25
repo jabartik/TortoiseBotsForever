@@ -211,6 +211,7 @@ class CallSites(unittest.TestCase):
         self.assertLess(tank_ignore, valid.index("SideRoomRefusesTarget(botAi, player, target)"))
         slice = text("forever/src/slice/SliceBossTactics.cpp")
         self.assertIn('#include "playerbot/SideRoomGlue.h"', slice)
+        self.assertIn('#include "playerbot/policy/combat/SideRoomPolicy.h"', slice)
         pick = function_body(slice, "Unit* FindBossKillFirst(")
         self.assertIn("SideRoomRefusesTarget(ai, bot, unit)", pick)
         tank = function_body(slice, "bool TankIgnoresTarget(")
