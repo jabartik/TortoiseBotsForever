@@ -3190,7 +3190,7 @@ void MemberFloorRescueTick(RunRec& rec, Player* lead, DungeonRun::Facts const& f
         off.waitTransport = MemberWaitsForTransport(member);
         off.liftRow = RowUsesLift(*run.plan, run.step, lead, member) || RowUsesLift(*run.plan, run.step + 1, lead, member);
         off.leadAfloat = f.leadInWater || f.leadOnTransport;
-        off.exempt = m.frozen || m.held || m.airborne || m.offPlanMap || m.otherCopy ||
+        off.exempt = m.frozen || m.held || m.airborne || member->HasUnitState(UNIT_STATE_JUMPING) || m.offPlanMap || m.otherCopy ||
             (m.staying && m.stayKnown && std::fabs(m.stayZ - m.z) <= offlevel::kDzYd);
         off.noWayToLead = (m.pathLeadKind == DungeonRun::NavWay::Truncated ||
             m.pathLeadKind == DungeonRun::NavWay::MemberOffMesh) && m.pathLeadAgeMs <= DungeonRun::kFellWayFreshMs;

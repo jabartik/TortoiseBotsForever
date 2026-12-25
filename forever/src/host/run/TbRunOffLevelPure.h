@@ -1,7 +1,7 @@
 // TortoiseBots.Run.MemberFloorRescue (default off): a dungeon run's member on another floor than its party with no way to
 // the lead bot (Lower Blackrock Spire step 507: the healer walked through a hole in the walk mesh and stood 20 yd below) is
-// brought to the lead bot, in a fight too unless an enemy can reach it. A member on a moving platform, or one whose height
-// still changes (a lift, a jump, a fall), is not under the floor. Core-free: tools/test_run_off_level_policy.cpp.
+// brought to the lead bot, in a fight too unless an enemy can reach it. A member on a moving platform, or one that is
+// falling or rising, is not under the floor yet. Core-free: tools/test_run_off_level_policy.cpp.
 #pragma once
 
 #include <cmath>
@@ -20,9 +20,8 @@ constexpr float kDzYd = 12.0f;              // farther above or below than this 
 constexpr std::uint32_t kForMs = 3000;      // this long in a row before it is brought
 constexpr std::uint32_t kAgainMs = 10000;   // between two brings of one member
 constexpr std::uint32_t kPerStep = 2;       // brings of one member on one plan row
-constexpr float kStandYd = 1.0f;            // its height within this of where the count began: it stands at one height
-constexpr std::uint32_t kStandMs = 5000;    // it stands so before the kForMs clock starts
-constexpr std::uint32_t kGapMs = 5000;      // not looked at for longer: what it did meanwhile is unknown, the count starts over
+constexpr float kMovedYd = 3.0f;            // its height changed by more since the last look: it falls or rises
+constexpr std::uint32_t kLookMs = 1500;     // a look older than this says nothing about that (the run looks once a second)
 constexpr float kDeckYd = 10.0f;            // flat distance from a lift's origin that is still its deck
 constexpr float kDeckDzYd = 3.0f;           // and this far above or below it
 constexpr float kDeckSearchYd = 15.0f;      // the host's search for that lift
@@ -63,40 +62,32 @@ inline bool Off(Facts const& f, std::vector<float> const& otherZ)
 
 struct Watch
 {
-    std::uint32_t sinceMs = 0; // off and standing since (0: not yet)
+    std::uint32_t sinceMs = 0; // off since (0: not off)
     std::uint32_t sentMs = 0;  // the last bring
     std::size_t step = static_cast<std::size_t>(-1);
     std::uint32_t sent = 0;    // brings on this row
-    std::uint32_t stoodSinceMs = 0; // off and at the height stoodZ since (0: not off)
-    std::uint32_t seenMs = 0;       // the last look at it while off
-    float stoodZ = 0.0f;
+    std::uint32_t seenMs = 0;  // the last look at it, off or not
+    float seenZ = 0.0f;        // and its height then
 };
 
-// True on the tick the member is brought: off its party, at one height for kStandMs, then off for kForMs more. `z` is its
-// height now: a lift, a jump and a fall change it and start the count over.
+// True on the tick the member is brought. `z` is its height now: the clock does not run while it falls or rises (a fall, a
+// lift that carries it). Walking up and down uneven ground is neither.
 inline bool Due(Watch& w, bool off, float z, std::uint32_t nowMs, std::size_t step)
 {
+    bool const moved = w.seenMs && nowMs - w.seenMs <= kLookMs && std::fabs(z - w.seenZ) > kMovedYd;
+    w.seenMs = nowMs ? nowMs : 1;
+    w.seenZ = z;
     if (w.step != step)
     {
         w.step = step;
         w.sent = 0;
         w.sinceMs = 0;
     }
-    if (!off)
+    if (!off || moved)
     {
         w.sinceMs = 0;
-        w.stoodSinceMs = 0;
         return false;
     }
-    if (!w.stoodSinceMs || nowMs - w.seenMs > kGapMs || std::fabs(z - w.stoodZ) > kStandYd)
-    {
-        w.stoodZ = z;
-        w.stoodSinceMs = nowMs ? nowMs : 1;
-        w.sinceMs = 0;
-    }
-    w.seenMs = nowMs;
-    if (nowMs - w.stoodSinceMs < kStandMs)
-        return false;
     if (!w.sinceMs)
         w.sinceMs = nowMs ? nowMs : 1;
     if (nowMs - w.sinceMs < kForMs || w.sent >= kPerStep || (w.sentMs && nowMs - w.sentMs < kAgainMs))
@@ -104,7 +95,6 @@ inline bool Due(Watch& w, bool off, float z, std::uint32_t nowMs, std::size_t st
     ++w.sent;
     w.sentMs = nowMs ? nowMs : 1;
     w.sinceMs = 0;
-    w.stoodSinceMs = 0; // it is moved: the count starts over where it lands, or where a refused teleport left it
     return true;
 }
 

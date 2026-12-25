@@ -84,58 +84,56 @@ int main()
         return brought;
     };
 
-    // He stands 5 s at one height with no way, then the 3 s clock runs: not before 8 s, at 8 s. A true fall is still rescued.
+    // No way and 12 yd off: brought after 3 s, on a real floor underfoot too (Lower Blackrock Spire step 507).
     offlevel::Watch w;
-    CHECK(!ticks(w, fell, 59.7f, 0.0f, 1000, 8000));
-    CHECK(ticks(w, fell, 59.7f, 0.0f, 9000, 9000));
+    CHECK(!ticks(w, fell, 59.7f, 0.0f, 1000, 3000));
+    CHECK(ticks(w, fell, 59.7f, 0.0f, 4000, 4000));
 
-    // A lift between two floors: it goes up and down with the platform, however long the ride lasts.
+    // He paces on uneven ground under the floor, up and down: the clock runs on.
+    offlevel::Watch pacing;
+    float const heights[] = { 59.7f, 61.9f, 59.4f, 62.0f };
+    for (std::uint32_t i = 0; i < 4; ++i)
+    {
+        bool const brought = ticks(pacing, fell, heights[i], 0.0f, 1000 + i * 1000, 1000 + i * 1000);
+        CHECK(brought == (i == 3));
+    }
+
+    // A fall of 2 s (no falling flag): the clock starts where it ends. The look before it was on the party's floor.
+    offlevel::Watch falling;
+    offlevel::Facts beside = fell;
+    beside.noWayToLead = false;
+    CHECK(!ticks(falling, beside, 80.0f, 0.0f, 1000, 1000));
+    CHECK(!ticks(falling, fell, 66.0f, -14.0f, 2000, 3000)); // 66, then 52
+    CHECK(!ticks(falling, fell, 52.0f, 0.0f, 4000, 6000));
+    CHECK(ticks(falling, fell, 52.0f, 0.0f, 7000, 7000));
+
+    // A lift that carries it without a passenger: never while it moves, 3 s after it has stopped.
     offlevel::Watch riding;
-    CHECK(!ticks(riding, fell, 30.0f, 2.0f, 1000, 16000));
-    CHECK(!ticks(riding, fell, 60.0f, -2.0f, 17000, 30000));
+    CHECK(!ticks(riding, beside, 30.0f, 0.0f, 1000, 1000));
+    CHECK(!ticks(riding, fell, 34.0f, 4.0f, 2000, 9000)); // 34 up to 62
+    CHECK(!ticks(riding, fell, 62.0f, 0.0f, 10000, 12000));
+    CHECK(ticks(riding, fell, 62.0f, 0.0f, 13000, 13000));
 
-    // In the shaft while the lift is away: no deck under him. Hanging still with no way he is judged like any fallen member.
-    offlevel::Watch shaft;
-    CHECK(!ticks(shaft, fell, 40.0f, 0.0f, 1000, 8000));
-    CHECK(ticks(shaft, fell, 40.0f, 0.0f, 9000, 9000));
-
-    // In water under a bridge: never while he swims, and the 5 s start over once he is out.
+    // Swimming, or falling or jumping by the core's word (the host leaves it out): the clock starts over afterwards.
     offlevel::Watch swim;
     offlevel::Facts water = fell;
     water.afloat = true;
     CHECK(!ticks(swim, water, 59.7f, 0.0f, 1000, 20000));
-    CHECK(!ticks(swim, fell, 59.7f, 0.0f, 21000, 28000));
-    CHECK(ticks(swim, fell, 59.7f, 0.0f, 29000, 29000));
+    CHECK(!ticks(swim, fell, 59.7f, 0.0f, 21000, 23000));
+    CHECK(ticks(swim, fell, 59.7f, 0.0f, 24000, 24000));
 
-    // In the middle of a jump or a fall (no falling flag): never while his height changes, 8 s after he landed.
-    offlevel::Watch falling;
-    CHECK(!ticks(falling, fell, 66.0f, -1.5f, 1000, 5000)); // 66 down to 60
-    CHECK(!ticks(falling, fell, 60.0f, 0.0f, 6000, 12000));
-    CHECK(ticks(falling, fell, 60.0f, 0.0f, 13000, 13000));
-
-    // On a lower floor with an upper floor above him: with a way (stairs) never; small height steps still count as standing.
+    // With a way (stairs) never.
     offlevel::Watch lower;
-    offlevel::Facts stairs = fell;
-    stairs.noWayToLead = false;
-    CHECK(!ticks(lower, stairs, 59.7f, 0.0f, 1000, 30000));
-    CHECK(!ticks(lower, fell, 59.7f, 0.0f, 31000, 32000));
-    CHECK(!ticks(lower, fell, 60.2f, 0.0f, 33000, 38000));
-    CHECK(ticks(lower, fell, 59.9f, 0.0f, 39000, 39000));
+    CHECK(!ticks(lower, beside, 59.7f, 0.0f, 1000, 30000));
 
-    // Ticks the run did not make (a pause, a fight of the lead, a player): nobody saw him stand, so the 5 s start over.
-    offlevel::Watch gap;
-    CHECK(!ticks(gap, fell, 59.7f, 0.0f, 1000, 6000));
-    CHECK(!ticks(gap, fell, 59.7f, 0.0f, 60000, 67000));
-    CHECK(ticks(gap, fell, 59.7f, 0.0f, 68000, 68000));
-
-    // Twice a row, 10 s apart; a new row starts the 3 s over, not the standing.
+    // Twice a row, 10 s apart; a new row starts over.
     offlevel::Watch capped;
     auto const at = [&capped, &fell](std::uint32_t t, std::size_t step) { return offlevel::Due(capped, true, fell.z, t, step); };
     std::vector<std::uint32_t> sent;
     for (std::uint32_t t = 1000; t <= 60000; t += 1000)
         if (at(t, 7))
             sent.push_back(t);
-    CHECK((sent == std::vector<std::uint32_t>{ 9000, 19000 }));
+    CHECK((sent == std::vector<std::uint32_t>{ 4000, 14000 }));
     sent.clear();
     for (std::uint32_t t = 61000; t <= 70000; t += 1000)
         if (at(t, 8))

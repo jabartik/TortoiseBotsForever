@@ -34,7 +34,7 @@ class MemberFloorRescueWiring(unittest.TestCase):
     def test_rows_that_part_the_party_and_members_placed_there_are_left(self):
         tick = body(RUN_CPP, "void MemberFloorRescueTick(")
         for part in ("PlanStepKind::MoveDirect", "PlanStepKind::Sneak", "PlanStepKind::Portal", "DungeonRun::InEvent(run)",
-                     "m.frozen || m.held || m.airborne", "m.staying && m.stayKnown", "run.routeReturn.count"):
+                     "m.frozen || m.held || m.airborne", "member->HasUnitState(UNIT_STATE_JUMPING)", "m.staying && m.stayKnown", "run.routeReturn.count"):
             self.assertIn(part, tick)
 
     def test_nobody_swimming_or_aboard_is_judged(self):
