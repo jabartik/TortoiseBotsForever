@@ -14583,6 +14583,41 @@ static void TestDeadLeadWithAWaitingMemberIsRaisedBesideHim()
     }
 }
 
+// #1319: the second member dies while the lead bot already lies dead. The clock does not start over and one raise takes
+// both; with that teleport only half done (the lead bot up, the other still down) the living lead bot's rules have him.
+static void TestDeadLeadRaiseTakesASecondDeadMember()
+{
+    DungeonPlan const plan = DeadLeadPlan();
+    Run r = DeadLeadRun(plan, {"Ann"});
+    Facts f = DeadLeadFacts();
+    f.dead = 1;
+    f.alive = 4;
+    f.deadNames = {"Tanky"};
+    f.members.push_back(MemberAt("Cy", 83.0f, 0.0f, 0.0f, 83.0f));
+    for (std::uint32_t ms = 0; ms < 10000; ms += kTickMs)
+    {
+        RaiseTick(r, f, RaiseClear);
+        CHECK(r.ghostRescues.empty());
+    }
+    Facts both = DeadLeadFacts(); // Cy is down too
+    std::uint32_t const at = 10000 + UntilRaise(r, both, RaiseClear, 60000);
+    CHECK(at >= kDeadLeadRaiseMs && at <= kDeadLeadRaiseMs + 3 * kTickMs);
+    CHECK((r.ghostRescues == std::vector<std::string>{"Tanky", "Cy"}));
+
+    Facts half = DeadLeadFacts();
+    half.leadAlive = true;
+    half.dead = 1;
+    half.alive = 4;
+    half.deadNames = {"Cy"};
+    bool brought = false;
+    for (int i = 0; i < 60 && r.state == State::Running; ++i)
+    {
+        brought = RaiseTick(r, half, RaiseClear) == "bring Ann" || brought;
+        CHECK(r.ghostRescues.empty() && r.raiseSpots.empty());
+    }
+    CHECK(r.state == State::Running && brought);
+}
+
 static void TestDeadLeadRaiseLandsOnlyOnAClearSpot()
 {
     DungeonPlan const plan = DeadLeadPlan();
@@ -127654,6 +127689,7 @@ int main()
     TestDeadLeadPausesOnTheRegroupsRevive();
     TestResumeOwedTakesTheEntranceWay();
     TestDeadLeadWithAWaitingMemberIsRaisedBesideHim();
+    TestDeadLeadRaiseTakesASecondDeadMember();
     TestDeadLeadRaiseLandsOnlyOnAClearSpot();
     TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone();
     TestDeadLeadIsRaisedDuringAStandRowReturn();
