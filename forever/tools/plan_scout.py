@@ -10,7 +10,11 @@ Checks:
   C6 a pull/boss target within the assist radius of another uncleared pack;
   C7 floor changes between consecutive points (path detour or no path);
   C8 RANGE: stand-pull stand to every listed unit home (hit over 28.5 yd, warn over 27; offline);
-  C9 WALK: the straight walk to a stand passes within 20 yd of a living pack that is not the row's (offline).
+  C9 WALK: the straight walk to a stand passes within 20 yd of a living pack that is not the row's (offline);
+  C10 WANDER: a pull row whose standing pack also names a creature that walks far (waypoints, a follower of a walking
+      leader, or random movement), outside the row's radius and more than 25 yd from the pack's middle or radius + 15 from
+      the row point. The run waits for him while he is away and can pause. hit: he spawned in the radius and is away longer
+      than the row's patrol wait; warn: the run waits, then goes on; info: he is in the pack's formation (fine).
 
 Which checks earned their place (live stops of 2026-12-21/22) and which are noise:
   proven useful: C6, C1 (ranked first), C8 RANGE (BRD leg 1 seq 247: a unit 33-36 yd from its stand), C9 WALK
@@ -22,6 +26,10 @@ Inputs: the box's world DB via `--mysql`, or the committed
 forever/data/plans/{spawns,paths,formations}-mapN.tsv (`--tsv DIR` overrides),
 and plan rows from the migrations (replayed with test_plan_rows_forever.final_plan)
 or from `--mysql` / `--dump-plan`.
+
+C10 also reads a movement file (`--movement FILE`): creature formations, wander distances, walk speeds, path move types
+and node delays, which the committed lists do not carry. `--export-movement FILE --mysql CMD` writes it from a world DB
+(SELECT only). `--wanderers` runs C10 alone, over every shipped plan (or `--plan`), into DIR/wanderers.{tsv,md}.
 
 Output per plan: DIR/<plan>-scout.tsv and DIR/<plan>-scout.txt (summary).
 Thresholds are flags; assist defaults to CreatureFamilyAssistanceRadius from
@@ -67,7 +75,21 @@ STAND_POINT_KINDS = ('rest', 'hold')
 POINT_KINDS = MOVE_KINDS + STAND_POINT_KINDS + ('portal',)
 
 # Output ranking: C6 and C1 first, then the mesh checks and the rest.
-CHECK_RANK = {'C6': 0, 'C1': 1, 'C8': 2, 'C9': 3, 'C2': 4, 'C5': 5, 'C7': 6, 'C3': 7, 'C4': 8}
+CHECK_RANK = {'C6': 0, 'C1': 1, 'C10': 2, 'C8': 3, 'C9': 4, 'C2': 5, 'C5': 6, 'C7': 7, 'C3': 8, 'C4': 9}
+
+# C10: the run's own reads (runtime/DungeonRunPolicy.h kPatrolSeeYd, kSpawnPatrolSeeYd, kStandPullSeeYd, kSpawnOwnTolYd,
+# kPatrolWaitMs) and the report's own limits.
+WANDER_PACK_YD = 25.0        # farther than this from the standing pack's middle ...
+WANDER_EDGE_YD = 15.0        # ... or than the row's radius + this from the row point
+STILL_WANDER_YD = 10.0       # a random mover that strays no farther stands with its pack
+PATROL_SEE_YD = 30.0         # a walker is read this far outside the radius
+STAND_PATROL_SEE_YD = 60.0   # ... on a stand-pull row this far
+SPAWN_OWN_TOL_YD = 1.0       # a spawn this close to the radius belongs to the row (its wait ends in a pause)
+PATROL_WAIT_S = 60.0         # TortoiseBots.Run.PatrolWaitSec default (a row's patrol_wait_s overrides it)
+WALK_YPS, RUN_YPS = 2.5, 7.0  # the core's base speeds, times creature_template speed_walk / speed_run
+# GroupAIFlags (CreatureGroups.h): members assist (1), leader assists (2), idle in formation (0x200: members follow)
+FORMATION_LINK = 0x1 | 0x2 | 0x200
+FORMATION_FOLLOW = 0x200
 SEVERITIES = ('hit', 'info', 'warn', 'unproved', 'pooled')
 
 # Default thresholds (spec): the brief's flags.
@@ -209,7 +231,8 @@ def load_plan_mysql(command, plan):
     def q(cols, table, order):
         sql = f"SELECT {', '.join('`%s`' % c for c in cols)} FROM `{table}` WHERE `plan` = '{plan}' ORDER BY {order}"
         return [dict(zip(cols, row)) for row in _mysql_query(command, sql)]
-    step_rows = q(step_cols, 'ai_dungeon_step', 'leg, seq')
+    optional = [c for c in ('entries', 'patrol_wait_s') if c in have_step]
+    step_rows = q(step_cols + optional, 'ai_dungeon_step', 'leg, seq')
     unit_rows = q(unit_cols, 'ai_dungeon_step_unit', 'leg, seq, idx')
     map_rows = _mysql_query(command, f"SELECT `map` FROM `ai_dungeon_plan` WHERE `plan` = '{plan}'")
     map_id = parse_int(map_rows[0][0], 0) if map_rows else 0
@@ -1419,6 +1442,338 @@ def check_c7(plan, steps, step_index, order, t):
     return findings
 
 
+# ------------------------------------------------------------------------------------------------------------- C10
+
+def read_movement_tsv(path):
+    """The movement file export_movement writes: what the committed spawn and path lists do not carry."""
+    m = dict(formations=[], wander={}, speeds={}, paths={}, delays={})
+    if not path:
+        return m
+    try:
+        f = open(path, encoding='utf-8')
+    except OSError:
+        raise SystemExit(f'cannot read movement file: {os.path.basename(path)}')
+    with f:
+        for line in f:
+            c = line.rstrip('\n').split('\t')
+            if c[0] == 'F' and len(c) >= 4:
+                m['formations'].append((parse_int(c[1]), parse_int(c[2]), parse_int(c[3])))
+            elif c[0] == 'W' and len(c) >= 3:
+                m['wander'][parse_int(c[1])] = parse_float(c[2])
+            elif c[0] == 'S' and len(c) >= 4:
+                m['speeds'][parse_int(c[1])] = (parse_float(c[2], 1.0), parse_float(c[3], 8.0 / RUN_YPS))
+            elif c[0] == 'P' and len(c) >= 5:
+                m['paths'][parse_int(c[1])] = (parse_int(c[2]), parse_int(c[3]), parse_float(c[4]))
+            elif c[0] == 'D' and len(c) >= 4:
+                m['delays'].setdefault(parse_int(c[1]), {})[parse_int(c[2])] = parse_int(c[3])
+    return m
+
+
+def export_movement(command, maps, path_ids, out):
+    """Write the movement file from a world DB (SELECT only). `command` is the box's mysql command and world db."""
+    map_list = ','.join(str(int(x)) for x in sorted(set(maps)))
+    path_list = ','.join(str(int(x)) for x in sorted(set(path_ids))) or '0'
+    queries = (
+        ('F', 'SELECT /*F*/ f.leaderGUID, f.memberGUID, f.groupAI FROM `creature_formations` f '
+              f'JOIN `creature` c ON c.guid = f.memberGUID WHERE c.map IN ({map_list}) ORDER BY 1, 2'),
+        ('W', 'SELECT /*W*/ guid, wander_distance FROM `creature` '
+              f'WHERE map IN ({map_list}) AND MovementType = 1 AND wander_distance > 0 ORDER BY guid'),
+        ('S', 'SELECT /*S*/ entry, speed_walk, speed_run FROM `creature_template` '
+              f'WHERE entry IN (SELECT id FROM `creature` WHERE map IN ({map_list})) ORDER BY entry'),
+        ('P', 'SELECT /*P*/ PathId, MoveType, Flags, COALESCE(Velocity, 0) FROM `waypoint_path` '
+              f'WHERE PathId IN ({path_list}) ORDER BY PathId'),
+        ('D', 'SELECT /*D*/ PathId, NodeId, Delay FROM `waypoint_path_node` '
+              f'WHERE PathId IN ({path_list}) AND Delay > 0 ORDER BY PathId, NodeId'),
+    )
+    lines = ['# creature movement of the plan maps (plan_scout --export-movement; SELECT only). F leader member groupAI;',
+             '# W guid wander_distance; S entry speed_walk speed_run; P path MoveType Flags Velocity; D path node delay_ms']
+    for tag, query in queries:
+        lines += ['\t'.join([tag] + row) for row in _mysql_query(command, query)]
+    with open(out, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(lines) + '\n')
+
+
+def _links(formations):
+    """{guid: set(guids)} of creatures that fight or walk together."""
+    adj = collections.defaultdict(set)
+    for leader, member, group_ai in formations:
+        if leader != member and group_ai & FORMATION_LINK:
+            adj[leader].add(member)
+            adj[member].add(leader)
+    return adj
+
+
+def _group(guid, adj):
+    out, queue = {guid}, [guid]
+    while queue:
+        for nxt in adj.get(queue.pop(), ()):
+            if nxt not in out:
+                out.add(nxt)
+                queue.append(nxt)
+    return out
+
+
+class Walks:
+    """How each spawn of a map moves: its own waypoint path, its walking leader's, random movement, or not at all."""
+
+    def __init__(self, spawns, paths, formations, movement):
+        self.paths = paths
+        self.movement = movement
+        self.by_guid = {int(s['guid']): s for s in spawns}
+        self.leader = {member: leader for leader, member, group_ai in formations
+                       if leader != member and group_ai & FORMATION_FOLLOW}
+
+    def wander(self, s):
+        return float(self.movement['wander'].get(int(s['guid']), s.get('wander') or 0.0))
+
+    def walker(self, s):
+        """('path'|'follow'|'random', the spawn whose movement it is) or (None, None) when it stands."""
+        lead = self.by_guid.get(self.leader.get(int(s['guid'])))
+        who, follow = (lead, True) if lead is not None else (s, False)
+        if int(who.get('move') or 0) == 2 and len(self.paths.get(int(who.get('path') or 0), ())) > 1:
+            return ('follow' if follow else 'path'), who
+        if int(who.get('move') or 0) == 1 and self.wander(who) > STILL_WANDER_YD:
+            return ('follow' if follow else 'random'), who
+        return None, None
+
+    def pieces(self, who):
+        """One round of a waypoint walker as [(point, yards, node_delay_s)] in 1 yd pieces."""
+        pid = int(who.get('path') or 0)
+        nodes = self.paths[pid]
+        flags = self.movement['paths'].get(pid, (0, 0, 0.0))[1]
+        delays = self.movement['delays'].get(pid, {})
+        order = list(nodes)
+        order += list(reversed(nodes[1:-1])) if flags & 1 else []   # walks back the same way
+        out = []
+        for i, a in enumerate(order):
+            b = order[(i + 1) % len(order)]
+            pa, pb = a[1:4], b[1:4]
+            if delays.get(a[0]):
+                out.append((pa, 0.0, delays[a[0]] / 1000.0))
+            length = _dist(pa, pb)
+            n = max(1, int(math.ceil(length)))
+            for k in range(n):
+                u = (k + 0.5) / n
+                out.append((tuple(pa[j] + (pb[j] - pa[j]) * u for j in range(3)), length / n, 0.0))
+        return out
+
+    def speed(self, who):
+        """yd/s of its path, or None when the movement file has no speed for it."""
+        move_type, _flags, velocity = self.movement['paths'].get(int(who.get('path') or 0), (0, 0, 0.0))
+        if velocity > 0:
+            return velocity
+        rates = self.movement['speeds'].get(int(who['entry']))
+        if rates is None:
+            return None
+        yps = RUN_YPS * rates[1] if move_type == 1 else WALK_YPS * rates[0]
+        return yps if yps > 0 else None
+
+
+def _round_and_away(pieces, speed, centre, radius):
+    """(seconds of one round, longest unbroken stretch of it outside the radius)."""
+    if speed is None:
+        return None, None
+    times = [(yards / speed + delay, _dist(point, centre) > radius) for point, yards, delay in pieces]
+    total = sum(t for t, _ in times)
+    if all(outside for _, outside in times):
+        return total, total
+    longest = current = 0.0
+    for t, outside in times + times:      # twice round: a stretch may run over the loop's start
+        current = current + t if outside else 0.0
+        longest = max(longest, current)
+    return total, longest
+
+
+def wander_hits(plan, steps, units, match_units, spawns, paths, formations, movement, faction='horde',
+                ignore_entries=frozenset()):
+    """Every (pull row, far walker spawn) pair; dicts, in step order."""
+    movement = movement or read_movement_tsv('')
+    formations = sorted(set(formations) | set(movement['formations']))
+    walks = Walks(spawns, paths, formations, movement)
+    adj = _links(formations)
+    by_entry = collections.defaultdict(list)
+    for s in spawns:
+        by_entry[int(s['entry'])].append(s)
+    matched = collections.defaultdict(set)
+    unit_entries = collections.defaultdict(set)
+    for u in match_units:
+        unit_entries[(u['leg'], u['seq'])].add(u['entry'])
+        if u['result'] != 'missing' and u['spawn_id'] is not None:
+            matched[(u['leg'], u['seq'])].add(u['spawn_id'])
+
+    dead, hits = set(), []
+    for index, key in enumerate(sorted(steps)):
+        row = steps[key]
+        kind = row.get('kind')
+        if kind not in ('pull', 'boss') or not row_allowed(row, faction):
+            continue
+        centre = (float(row['x']), float(row['y']), float(row['z']))
+        radius = float(row.get('radius') or 0.0)
+        see = STAND_PATROL_SEE_YD if int(row.get('flags') or 0) & FLAG_STAND_PULL else PATROL_SEE_YD
+        entries = {parse_int(e) for e in str(row.get('entries') or '').split(',') if e.strip()}
+        entries.add(int(row.get('entry') or 0))
+        entries.discard(0)
+        named = {g: 'unit' for g in matched.get(key, ()) if g not in dead}
+        home_bound = set()
+        # an entry with unit rows is bound to their spawns; an entry without is any spawn the run reads at this row
+        for entry in sorted(entries - unit_entries.get(key, set())):
+            for s in by_entry.get(entry, ()):
+                g = int(s['guid'])
+                if g in dead or g in named or not is_hostile(s, ignore_entries):
+                    continue
+                if _dist(_spawn_xyz(s), centre) <= radius + SPAWN_OWN_TOL_YD:
+                    named[g] = 'spawn'
+                    home_bound.add(g)
+                    continue
+                how, who = walks.walker(s)
+                if how in ('path', 'follow') and int(who.get('move') or 0) == 2 and \
+                        min(_dist(p, centre) for p, _y, _d in walks.pieces(who)) <= radius + see:
+                    named[g] = 'entry'
+        if kind == 'pull':
+            hits += _row_hits(plan, key, index, row, named, walks, adj, centre, radius)
+        for g in set(matched.get(key, ())) | home_bound:
+            dead |= _group(g, adj)
+    return hits
+
+
+def _row_hits(plan, key, index, row, named, walks, adj, centre, radius):
+    movers, still = {}, []
+    for g in sorted(named):
+        how, who = walks.walker(walks.by_guid[g])
+        if how is None:
+            still.append(g)
+        else:
+            movers[g] = (how, who)
+    if not still or not movers:
+        return []
+    mid = tuple(sum(_spawn_xyz(walks.by_guid[g])[i] for g in still) / len(still) for i in range(3))
+    wait_s = parse_int(row.get('patrol_wait_s'), 0) or None
+    out = []
+    for g, (how, who) in sorted(movers.items()):
+        spawn = walks.by_guid[g]
+        round_s = away_s = None
+        if int(who.get('move') or 0) == 2:
+            pieces = walks.pieces(who)
+            points = [p for p, _y, _d in pieces] + [n[1:4] for n in walks.paths[int(who['path'])]]
+            far_row = max(_dist(p, centre) for p in points)
+            far_mid = max(_dist(p, mid) for p in points)
+            round_s, away_s = _round_and_away(pieces, walks.speed(who), centre, radius)
+        else:
+            stray = walks.wander(who)
+            far_row = _dist(_spawn_xyz(who), centre) + stray
+            far_mid = _dist(_spawn_xyz(who), mid) + stray
+        if far_row <= radius or not (far_mid > WANDER_PACK_YD or far_row > radius + WANDER_EDGE_YD):
+            continue
+        formation = bool(_group(g, adj) & set(still))
+        can_pause = _dist(_spawn_xyz(spawn), centre) <= radius + SPAWN_OWN_TOL_YD
+        covered = away_s is not None and away_s <= (wait_s or PATROL_WAIT_S)
+        severity = 'info' if formation else ('hit' if can_pause and not covered else 'warn')
+        out.append(dict(plan=plan, leg=key[0], seq=key[1], step=index, entry=int(spawn['entry']), guid=g, how=how,
+                        named=named[g], severity=severity, far_mid=far_mid, far_row=far_row, radius=radius,
+                        round_s=round_s, away_s=away_s, wait_s=wait_s, formation=formation, still=len(still),
+                        z_gap=abs(_spawn_xyz(spawn)[2] - centre[2])))
+    return out
+
+
+def _secs(value):
+    return 'unknown' if value is None else f'{value:.0f}s'
+
+
+def check_c10(plan, steps, units, match_units, spawns, paths, formations, t, ignore_entries):
+    findings = []
+    for h in wander_hits(plan, steps, units, match_units, spawns, paths, formations, t.get('movement'),
+                         t['faction'], ignore_entries):
+        detail = (f"walker {h['guid']}:{h['entry']} ({h['how']}, named={h['named']}) goes {h['far_row']:.1f} yd from the "
+                  f"row point (radius {h['radius']:g}), {h['far_mid']:.1f} from the standing pack; "
+                  f"round={_secs(h['round_s'])} away={_secs(h['away_s'])} patrol_wait={h['wait_s'] or 'none'} "
+                  f"formation={'yes' if h['formation'] else 'no'}")
+        findings.append(Finding(plan, h['leg'], h['seq'], h['step'], 'pull', 'C10', h['severity'], h['far_row'],
+                                h['z_gap'], detail, f"{h['still']} standing", f"{h['guid']}:{h['entry']}",
+                                -h['far_row']))
+    return findings
+
+
+def wander_table(hits):
+    """One entry per (plan, row, entry), worst first: hit before warn, then the longest absence, then the farthest."""
+    rank = {'hit': 0, 'warn': 1, 'info': 2}
+
+    def order(h):
+        return (rank[h['severity']], h['wait_s'] is not None, -(h['away_s'] or 0.0), -h['far_mid'], h['plan'], h['step'],
+                h['entry'])
+
+    best = {}
+    for h in sorted(hits, key=order):
+        k = (h['plan'], h['leg'], h['seq'], h['entry'])
+        if k not in best:
+            best[k] = dict(h, spawns=0)
+        best[k]['spawns'] += 1
+    return sorted(best.values(), key=order)
+
+
+def write_wanderers(out, hits):
+    table = wander_table(hits)
+    cols = ['plan', 'leg', 'seq', 'step', 'entry', 'guid', 'spawns', 'severity', 'how', 'named', 'far_mid', 'far_row',
+            'radius', 'round_s', 'away_s', 'wait_s', 'formation']
+
+    def text(value):
+        if value is None:
+            return ''
+        if isinstance(value, bool):
+            return 'yes' if value else 'no'
+        return f'{value:.0f}' if isinstance(value, float) else str(value)
+
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, 'wanderers.tsv'), 'w', encoding='utf-8') as f:
+        f.write('\t'.join(cols) + '\n')
+        for h in table:
+            f.write('\t'.join(text(h[c]) for c in cols) + '\n')
+    L = ['| # | dungeon | leg/seq | entry (spawns) | from pack / from row (radius) yd | round s | away s | patrol wait |'
+         ' formation | severity, named by |', '|---|---|---|---|---|---|---|---|---|---|']
+    for n, h in enumerate(table, 1):
+        L.append(f"| {n} | {h['plan']} | {h['leg']}/{h['seq']} | {h['entry']} ({h['spawns']}) | {h['far_mid']:.0f} / "
+                 f"{h['far_row']:.0f} ({h['radius']:g}) | {text(h['round_s']) or '?'} | {text(h['away_s']) or '?'} | "
+                 f"{h['wait_s'] or 'none'} | {text(h['formation'])} | {h['severity']}, {h['named']} |")
+    with open(os.path.join(out, 'wanderers.md'), 'w', encoding='utf-8') as f:
+        f.write('\n'.join(L) + '\n')
+    return table
+
+
+def run_wanderers(args):
+    """--wanderers: C10 alone over one plan or every shipped plan."""
+    if args.plan and args.dump_plan:
+        loaded = [load_plan_dump(args.dump_plan, args.plan)]
+    else:
+        import test_plan_rows_forever as T
+        loaded = [load_plan_migrations(p) for p in ([args.plan] if args.plan else sorted(T.shipped()))]
+    movement = read_movement_tsv(args.movement)
+    hits, maps = [], {}
+    for plan, map_id, steps, units in loaded:
+        if map_id not in maps:
+            spawns = read_spawns_tsv(args.tsv, map_id)
+            by_entry = collections.defaultdict(list)
+            for s in spawns:
+                by_entry[s['entry']].append(s)
+            maps[map_id] = (spawns, by_entry, read_paths_tsv(args.tsv, map_id), read_formations_tsv(args.tsv, map_id))
+        spawns, by_entry, paths, formations = maps[map_id]
+        match_units, _tally = match_plan_units(units, by_entry)
+        hits += wander_hits(plan, steps, units, match_units, spawns, paths, formations, movement,
+                            (args.faction or 'horde').lower())
+    table = write_wanderers(args.out, hits)
+    counts = collections.Counter(h['severity'] for h in table)
+    print(f"plans {len(loaded)}; rows with a far walker: hit {counts['hit']}, warn {counts['warn']}, "
+          f"formation (fine) {counts['info']}")
+    return 0
+
+
+def run_export_movement(args):
+    import test_plan_rows_forever as T
+    maps = sorted({m for _path, m in T.shipped().values()})
+    path_ids = [pid for mp in maps for pid in read_paths_tsv(args.tsv, mp)]
+    export_movement(args.mysql, maps, path_ids, args.export_movement)
+    print(f'wrote {args.export_movement}')
+    return 0
+
+
 # ------------------------------------------------------------------------------------------------------------- run
 
 def scout(plan, map_id, steps, units, spawns, paths, formations, thresholds):
@@ -1445,6 +1800,7 @@ def scout(plan, map_id, steps, units, spawns, paths, formations, thresholds):
         findings += check_c4(plan, steps, units, spawns, paths, formations, dead_before, kill_step,
                              step_index, order, t, ignore)
     findings += check_c8(plan, steps, units, match_units, spawn_by_guid, step_index, t)
+    findings += check_c10(plan, steps, units, match_units, spawns, paths, formations, t, ignore)
     findings += check_c9(plan, steps, units, spawns, formations, dead_before, matched_by_step, step_index,
                          order, t, ignore)
     findings += check_c5(plan, steps, units, match_units, spawn_by_guid, step_index, t)
@@ -1472,7 +1828,7 @@ def write_tsv(path, findings):
 
 
 def summary_text(plan, findings, steps, thresholds, meta=None):
-    checks = ['C6', 'C1', 'C8', 'C9', 'C2', 'C5', 'C7', 'C3', 'C4']
+    checks = ['C6', 'C1', 'C10', 'C8', 'C9', 'C2', 'C5', 'C7', 'C3', 'C4']
     by_check = collections.defaultdict(collections.Counter)
     for f in findings:
         by_check[f.check][f.severity] += 1
@@ -1576,8 +1932,11 @@ def thresholds_from_args(args):
 
 
 def make_parser():
-    ap = argparse.ArgumentParser(description='TBF plan scout (checks C1..C9)', epilog=(__doc__ or '').split('Which checks earned', 1)[-1], formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--plan', required=True)
+    ap = argparse.ArgumentParser(description='TBF plan scout (checks C1..C10)', epilog=(__doc__ or '').split('Which checks earned', 1)[-1], formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--plan', default='', help='the plan name (required, except with --wanderers or --export-movement)')
+    ap.add_argument('--movement', default='', help='C10: the movement file (--export-movement)')
+    ap.add_argument('--wanderers', action='store_true', help='C10 alone, over every shipped plan or --plan')
+    ap.add_argument('--export-movement', default='', help='write the movement file from --mysql (SELECT only)')
     ap.add_argument('--mysql', default='', help='the box normal mysql command and world db (run with -B -N -e)')
     ap.add_argument('--dump-plan', default='', help='offline plan SQL dump (ai_dungeon_step / _unit)')
     ap.add_argument('--tsv', default=DATA, help='directory of spawns/paths/formations-mapN.tsv (offline input)')
@@ -1587,7 +1946,7 @@ def make_parser():
     ap.add_argument('--query-interval', type=float, default=0.25,
                     help='seconds between console queries (default 0.25, under the 5/s bucket)')
     ap.add_argument('--difficulty', type=int, default=1, help='creature spawnDifficulties filter for --mysql (default 1)')
-    ap.add_argument('--out', required=True)
+    ap.add_argument('--out', default='', help='output directory (required, except with --export-movement)')
     ap.add_argument('--assist-radius', type=float, default=None)
     ap.add_argument('--shot-yd', type=float, default=None)
     ap.add_argument('--aggro-yd', type=float, default=None)
@@ -1613,7 +1972,18 @@ def make_parser():
 def main(argv=None):
     ap = make_parser()
     args = ap.parse_args(argv)
+    if args.export_movement:
+        if not args.mysql:
+            ap.error('--export-movement needs --mysql')
+        return run_export_movement(args)
+    if not args.out:
+        ap.error('the following arguments are required: --out')
+    if args.wanderers:
+        return run_wanderers(args)
+    if not args.plan:
+        ap.error('the following arguments are required: --plan')
     thresholds = thresholds_from_args(args)
+    thresholds['movement'] = read_movement_tsv(args.movement)
     if args.mysql:
         plan, map_id, steps, units = load_plan_mysql(args.mysql, args.plan)
     elif args.dump_plan:
