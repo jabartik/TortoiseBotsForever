@@ -49,9 +49,9 @@ class IdleInFightWiring(unittest.TestCase):
         self.assertIn("if (facts.idlePackWalkEnters || !facts.targetNearIdlePack)", tank)
         self.assertIn("facts.reachYd = sPlayerbotAIConfig.meleeDistance;", tank)
         member = body(reach, "int ai::StandPullLeashVerdict(", "\n}\n")
-        self.assertLess(member.index("facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack)"),
+        self.assertLess(member.index("facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack, &packGuid)"),
                         member.index("StandPullReachOnFloor(bot, leash, facts, wx, wy, wz)"))
-        self.assertIn("ai::StandPullReach const tankVerdict = StandPullTankHeld(ai, bot, target, leash, facts, wx, wy, wz);", member)
+        self.assertIn("ai::StandPullReach const tankVerdict = StandPullTankHeld(ai, bot, target, leash, facts, wx, wy, wz, &tankPack);", member)
         self.assertIn("if (tankVerdict == ai::StandPullReach::Hold)", member)
         holds = body(reach, "bool ai::StandPullLeashHoldsTarget(", "\n}\n")
         self.assertIn("facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, sPlayerbotAIConfig.meleeDistance,", holds)
@@ -118,7 +118,7 @@ class IdleInFightWiring(unittest.TestCase):
                     "LinkedDeathHoldsMember(linkedScan.param, linkedScan.members"):
             self.assertIn(flt, allowed)
         self.assertNotIn("return tankEnemy;", fallback[:fallback.index("fallback.tankTargetAllowed =")])
-        self.assertIn("if (ai::MeleeTakesTankTarget(fallback))\n            return tankEnemy;", fallback)
+        self.assertIn("if (ai::MeleeTakesTankTarget(fallback))\n            return pick(tankEnemy, targetchange::TargetPick::Tank);", fallback)
         self.assertIn("f.tankTargetAllowed &&", policy)
         # Player control first: the boss plan, explicit order and raid icon return before the fallback, so a player's mark
         # or kill order is never overridden by the tank's enemy; and the normal filtered tank pick is kept right below.

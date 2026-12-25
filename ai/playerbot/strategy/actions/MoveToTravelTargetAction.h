@@ -15,6 +15,8 @@ namespace ai
     public:
         // True while this bot stands on a lift car (the ride owns the bot until it steps off).
         bool IsRidingLift() const { return rideLift != nullptr; }
+        // True while this bot waits at a lift shaft for its car (the wait is refreshed while the lift is staged).
+        bool IsWaitingForLift() const;
         static bool RidingLift(PlayerbotAI* ai);
         // A follower on another level of a lift place than its leader rides there: walks to the
         // stop, waits, boards. True when the lift handled this tick.
@@ -122,6 +124,7 @@ namespace ai
         uint32 rideLostMs = 0;
         // The lift and car this bot waits for at its level.
         ai::MesaLift const* waitLift = nullptr;
+        uint32 waitLiftMs = 0;
         bool waitFromTop = false;
         int waitCar = 0;
         // A player waits near the shaft rather than on one tile: the offset of this wait, picked once.

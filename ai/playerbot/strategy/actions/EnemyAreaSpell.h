@@ -149,11 +149,12 @@ namespace ai
         if (!EnemyAreaOf(spellInfo, atTarget, dataRadius) || dataRadius <= 0.0f)
         {
             // A known ground area whose effects the data does not describe as an enemy area (Blizzard and Volley carry
-            // their damage in a script) is still a ground blast of its known radius.
+            // their damage in a script, Explosive Trap only summons the trap object) is still a blast of its known radius.
+            // A trap lies at the hunter's feet, so its area stands around the caster, not at a destination.
             float const known = ai::AreaGuardRadius(spellInfo->Id, 0.0f);
             if (known <= 0.0f)
                 return false;
-            atTarget = true;
+            atTarget = ai::TrapAreaYd(spellInfo->Id) <= 0.0f;
             dataRadius = known;
         }
         radius = ai::AreaGuardRadius(spellInfo->Id, dataRadius);

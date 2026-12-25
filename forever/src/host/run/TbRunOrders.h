@@ -77,6 +77,10 @@ OrderAnswer Issue(Party const& party, std::string const& order, uint32 nowMs, bo
 // hold it places is matched by that number after the fight (DungeonRun::LosPullHoldIs), never by its coordinates.
 OrderAnswer Issue(RunRec& rec, std::string const& order, uint32 nowMs, bool gather = false, uint32 losSerial = 0);
 
+// TortoiseBots.Run.NoPathStepBack: call after DungeonRun::OrderRefused. A run that now waits for the spot of its one step
+// back (NoPathBack::StepPhase::Read) gets it at once, or none and pauses; any other run is left alone.
+void AnswerNoPathStepBack(RunRec& rec);
+
 // Orders accepted earlier whose queued work FAILED when the bot's engine ran it (or never ran within 20 s). Each is reported once, with the order text the
 // policy sent and an answer text in the refusal shape ("failed: ..."): the caller passes both to DungeonRun::OrderRefused(run, order, text). Call once
 // per run tick, before Issue.

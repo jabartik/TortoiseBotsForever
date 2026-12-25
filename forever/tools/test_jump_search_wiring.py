@@ -85,6 +85,13 @@ class JumpSearchBudgetWiringTest(unittest.TestCase):
         self.assert_order(ai, "keptJumpOrder.armed && !IsJumping()", "keptJumpOrder.Due(", "FindPlayer(keptJumpOwner)",
                           'DoSpecificAction("jump", ai::Event("jump order", keptJumpAsked, owner), true);')
 
+    def test_a_players_newer_order_or_a_fight_drops_the_kept_one(self):
+        ai = (ROOT / "ai/playerbot/PlayerbotAI.cpp").read_text()
+        self.assert_order(ai, "keptJumpOrder.armed && !IsJumping()", "keptJumpOrder.Due(WorldTimer::getMSTime(), bot->IsInCombat())")
+        self.assert_order(ai, "NoteHumanChatOrder(bot, fromPlayer,", "HearJumpOrder(true, false);",
+                          "PLAYERBOT_SECURITY_ALLOW_ALL")
+        self.assert_order(EXECUTE, "ai->NoteJumpOrder(", "WorldTimer::getMSTime(), bot->IsInCombat());")
+
     def test_no_other_search_of_the_jump_start_goes_round_the_budget(self):
         self.assertEqual(len(re.findall(r"\bCanWalkTo\(", CAN_JUMP + ALONG_PATH + IN_RANGE)), 2)
         self.assertEqual(len(re.findall(r"GetPathStepFrom\(", CAN_JUMP + ALONG_PATH + IN_RANGE)), 1)

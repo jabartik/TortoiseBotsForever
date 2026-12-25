@@ -43,6 +43,15 @@ class MemberFloorRescueWiring(unittest.TestCase):
         self.assertIn("off.leadAfloat = f.leadInWater || f.leadOnTransport;", tick)
         self.assertIn("off.afloat = m.inWater || member->GetTransport() != nullptr;", tick)
 
+    def test_lift_rows_and_transport_waits_are_left_alone(self):
+        tick = body(RUN_CPP, "void MemberFloorRescueTick(")
+        self.assertIn("off.waitTransport = MemberWaitsForTransport(member);", tick)
+        self.assertIn("off.liftRow = RowUsesLift(*run.plan, run.step, lead, member) || RowUsesLift(*run.plan, run.step + 1, lead, member);", tick)
+        self.assertIn("MesaLiftFor(", RUN_CPP)
+        self.assertIn("MesaLiftDir::None", RUN_CPP)
+        self.assertIn("IsRidingLift() || lift->IsWaitingForLift()", RUN_CPP)
+        self.assertIn("lastTransportEntry != 0", RUN_CPP)
+
     def test_the_teleport_goes_in_a_fight_too(self):
         tick = body(RUN_CPP, "void MemberFloorRescueTick(")
         self.assertIn("h4::TeleportBotNextTo(member, lead, false, answer, nullptr, true, false, true)", tick)

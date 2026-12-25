@@ -54,6 +54,7 @@
 #include "host/TbHostGuild.h"
 #include "host/TbHostAddonHint.h"
 #include "host/TbHostRaidChat.h"
+#include "host/TbHostPartyChat.h"
 #include "host/TbHostAhBot.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildOrderDisenchant.h"
@@ -70,6 +71,7 @@
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunLiquid.h"
 #include "host/run/TbRunTuning.h"
+#include "host/TbDungeonDefaults.h"
 #include "host/gear/TbGearGen.h"
 #include "host/TbSpecEnchant.h"
 #include "host/gear/TbGearSourceTier.h"
@@ -381,6 +383,7 @@ public:
         tbhost::botchat::LoadConfig();             // the suggestion and role-play switches (both off by default), cached the same way
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::raidchat::LoadConfig();      // the raid chat switch, its triggers and its limits (off by default)
+        TortoiseBots::partychat::LoadConfig();     // the party chat lines (off by default)
         tbhost::altlevelzone::LoadConfig();        // TortoiseBots.AltBots.LevelZone
 #endif
         TortoiseBots::raidcons::LoadConfig();      // #22: the raid-consumable keys (off by default)
@@ -505,6 +508,7 @@ public:
         // The bomb ids resolve against the core's spell store, which is loaded by now. The cold start's config load
         // ran before it, so this second read is what makes the calls work without a `.reload config`.
         TortoiseBots::raidchat::LoadConfig();
+        TortoiseBots::partychat::LoadConfig();
 #endif
         // #22: the raid-consumable table, every row checked against the core's item and spell data.
         TortoiseBots::raidcons::LoadConfig();
@@ -550,6 +554,7 @@ public:
             if (BotMgr::Instance().Enabled())
             {
                 LoadEngineConfig();
+                TortoiseBots::defaults::LogDungeonSettingsAtStartup();
                 // Old action log files: one bounded pass now, before any bot
                 // logs in, and never again this run (no timer, no thread,
                 // nothing at shutdown).
@@ -612,6 +617,7 @@ public:
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         // The one release lookup behind TBM:LATEST (AiPlayerbot.UpdateCheck); off means no thread and no curl.
         TortoiseBots::updatecheck::Start();
+        tbhost::ahbot::SettleOldPurchases();   // the buyer's journal of an older version, before anyone can log in
 #endif
     }
 
@@ -819,7 +825,10 @@ public:
             if (Player* owner = ObjectAccessor::FindPlayer(victim->GetOwnerGUID()))
             {
                 if (owner->GetPet() == victim && BotMgr::Instance().IsBot(owner->GetGUID()))
+                {
                     TortoiseBots::engine::PersistStandLeashPetStance(owner);
+                    TortoiseBots::engine::RestoreIdlePetHold(owner);
+                }
             }
         }
 #endif
@@ -830,7 +839,10 @@ public:
             // current stance. The parked stance goes back before that save (fu-pet-stays-at-stand-1215).
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
             if (BotMgr::Instance().IsBot(player->GetGUID()))
+            {
                 TortoiseBots::engine::PersistStandLeashPetStance(player);
+                TortoiseBots::engine::RestoreIdlePetHold(player);
+            }
 #endif
             if (dynamic_cast<TortoiseBots::BotSession*>(player->GetSession()))
                 tbhost::pet::CancelPetLoadBeforeDeath(player);
@@ -960,6 +972,12 @@ public:
             if (SpellInfo const* info = spell->GetSpellInfo(); info && info->IsAutoRepeatRangedSpell())
                 TortoiseBots::DungeonRun::RangedShotLedger::Instance().Record(player->GetGUID().GetCounter());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // HoldClearOfIdle: before the core's OwnerAttacked (Spell.cpp after OnPlayerSpellCast) sends a defensive pet, hold it
+            // passive when its walk to the spell target would wake an idle pack.
+            if (SpellInfo const* info = spell->GetSpellInfo();
+                info && info->DmgClass != SPELL_DAMAGE_CLASS_NONE && BotMgr::Instance().IsBot(player->GetGUID()))
+                if (Unit* target = spell->m_targets.GetUnitTarget())
+                    TortoiseBots::engine::PetIdleHoldOnHarmfulCast(player, target);
             // Hunter Dismiss Pet finishes a 5 s cast before EffectDismissPet invokes RemovePet: write the held stance back before that save.
             if (SpellInfo const* info = spell->GetSpellInfo();
                 info && info->HasEffect(SPELL_EFFECT_DISMISS_PET) && BotMgr::Instance().IsBot(player->GetGUID()))
@@ -2917,6 +2935,7 @@ void AddSC_tortoisebots()
     TortoiseBots::hire::RegisterRecruiterScripts();   // #298 P3: the <Mercenary Hire> NPC gossip (host/hire/TbHireRecruiter.cpp)
     tbhost::ahbot::RegisterScripts();         // #1385: the auction-house buyer sees what `.reload auctions` loads
     TortoiseBots::raidchat::AddScripts();             // the party/raid chat calls (inert while their switch is off)
+    TortoiseBots::partychat::AddScripts();            // the party chat lines (off by default)
     tbhost::abandoned::AddScripts();                  // PlayerScript::OnMapChanged -> owned bots follow their player out of an instance
     tbhost::mimic::RegisterScripts();                 // the master's item use -> the mimic consumable row
 #endif

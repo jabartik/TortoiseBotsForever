@@ -1,4 +1,5 @@
 #pragma once
+#include <ctime>
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/LootObjectStack.h"
 #include "MovementActions.h"
@@ -38,6 +39,9 @@ namespace ai
         StoreLootAction(PlayerbotAI* ai) : Action(ai, "store loot") {}
         virtual bool Execute(Event& event) override;
         static bool IsLootAllowed(ItemQualifier& itemQualifier, PlayerbotAI *ai);
+
+    private:
+        std::time_t lastLootLineAt = -1;
     };
 
     class ReleaseLootAction : public MovementAction

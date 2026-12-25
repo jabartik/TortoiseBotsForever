@@ -1,0 +1,108 @@
+"""Wiring checks for the crowd-sidestep wake guard (MoveOutOfCollisionAction).
+
+The rules are pure in ai/playerbot/policy/combat/MoveOutCollisionPolicy.h and tested in C++ by
+tools/test_move_out_collision_policy.cpp. This file pins what the policy cannot see: in dungeons and raids (bot-led or
+player-led) the idle pack list is read once per Execute, both ways through Execute (the 9 random tries and the old style
+one) refuse a step that wakes a pack, a failed search throttles the next scan to once per 2 s, and the open world path is
+unchanged (no read, no throttle, no new config key).
+
+Run: python3 -m unittest tools/test_move_out_collision_wiring.py
+"""
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+MOVEMENT_CPP = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
+MOVEMENT_H = (ROOT / "ai/playerbot/strategy/actions/MovementActions.h").read_text()
+REACH_CPP = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
+POLICY = (ROOT / "ai/playerbot/policy/combat/MoveOutCollisionPolicy.h").read_text()
+CHANGELOG = (ROOT / "CHANGELOG.md").read_text()
+
+EXECUTE_SIG = "bool MoveOutOfCollisionAction::Execute(Event& event)"
+
+
+def braces(text, sig):
+    start = text.index(sig)
+    open_at = text.index("{", start)
+    depth = 0
+    for i in range(open_at, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:i + 1]
+    raise AssertionError("unbalanced body of " + sig)
+
+
+class PolicyWiring(unittest.TestCase):
+    def setUp(self):
+        self.execute = braces(MOVEMENT_CPP, EXECUTE_SIG)
+
+    def test_policy_is_included_and_built_on_the_existing_pack_check(self):
+        self.assertIn('#include "playerbot/policy/combat/MoveOutCollisionPolicy.h"', MOVEMENT_CPP)
+        self.assertIn("StandPullSupportWalkPassesIdlePack(", POLICY)
+        self.assertIn("StandPullIdlePack", POLICY)
+        self.assertIn("kMoveOutCollisionWakeMarginYd = 2.0f", POLICY)
+        self.assertIn("kMoveOutCollisionRetryMs = 2000", POLICY)
+
+    def test_idle_packs_are_read_once_per_execute_not_per_point(self):
+        self.assertEqual(self.execute.count("CollisionIdlePacksRead("), 1)
+        self.assertIn("std::vector<ai::StandPullIdlePack> idlePacks;", self.execute)
+        read = self.execute.index("CollisionIdlePacksRead(")
+        loop = self.execute.index("GetReachableRandomPointOnGround(")
+        self.assertLess(read, loop)
+
+    def test_reader_is_the_existing_leash_read(self):
+        self.assertIn("void CollisionIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);",
+                      MOVEMENT_H)
+        reader = braces(REACH_CPP, "void ai::CollisionIdlePacksRead(")
+        self.assertIn("StandLeashIdlePacksOf(ai, bot, out)", reader)
+        self.assertNotIn("possible targets no los", reader)
+
+    def test_scope_is_dungeon_or_raid_only(self):
+        self.assertIn("IsDungeon()", self.execute)
+        self.assertIn("IsRaid()", self.execute)
+        guard = self.execute.index("wakeGuard")
+        self.assertIn("if (!wakeGuard || idlePacks.empty())", self.execute)
+        self.assertLess(guard, self.execute.index("WalkWakesIdlePack("))
+
+    def test_retry_is_throttled_to_two_seconds_after_a_failed_search(self):
+        due = self.execute.index("MoveOutCollisionSearchDue(")
+        read = self.execute.index("CollisionIdlePacksRead(")
+        self.assertLess(due, read)
+        self.assertIn("wakeRetryMs = nowMs;", self.execute)
+        self.assertIn("wakeRetrySet = true;", self.execute)
+        self.assertIn("wakeRetrySet = false;", self.execute)
+
+    def test_both_ways_through_execute_check_the_idle_packs(self):
+        # The 9 random tries (first MoveTo) and the old-style one (second MoveTo) both ask wakesPack first.
+        self.assertEqual(self.execute.count("MoveTo(bot->GetMapId("), 2)
+        self.assertEqual(self.execute.count("wakesPack("), 2)
+        first_move = self.execute.index("MoveTo(bot->GetMapId(")
+        second_move = self.execute.index("MoveTo(bot->GetMapId(", first_move + 1)
+        first_check = self.execute.index("wakesPack(")
+        second_check = self.execute.index("wakesPack(", first_check + 1)
+        self.assertLess(first_check, first_move)
+        self.assertLess(second_check, second_move)
+        self.assertIn("GetReachableRandomPointOnGround(", self.execute[:first_move])
+
+    def test_iteration_also_asks_the_existing_force_keepout_and_exit_triggers(self):
+        for guard in ("EndPointInCreatureAuraKeepout(", "SpotInExitTrigger("):
+            self.assertGreaterEqual(self.execute.count(guard), 2)
+
+    def test_no_new_config_key(self):
+        self.assertNotIn("GetBoolDefault", self.execute)
+        self.assertNotIn("sConfigMgr", self.execute)
+        self.assertNotIn("GetBoolDefault", POLICY)
+
+
+class Changelog(unittest.TestCase):
+    def test_one_line_entry(self):
+        self.assertIn("crowd", CHANGELOG)
+        self.assertIn("idle", CHANGELOG)
+        self.assertRegex(CHANGELOG, r"(?m)^- .*crowd.*(?:wakes|wake|waking).*idle")
+
+
+if __name__ == "__main__":
+    unittest.main()
