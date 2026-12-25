@@ -662,6 +662,13 @@ class WanderTests(unittest.TestCase):
 
     SPEEDS = {'formations': [], 'wander': {}, 'speeds': {102: (1.0, 1.14286)}, 'paths': {}, 'delays': {}}
 
+    # a walk round the pack at 5-57 yd: 330 of its 340 yd outside the 10 yd radius, all inside the 70 yd the run reads
+    LAP = [(0.0, 5.0), (40.0, 5.0), (40.0, 40.0), (-40.0, 40.0), (-40.0, -40.0), (40.0, -40.0), (40.0, 5.0)]
+
+    def lap(self, **row):
+        steps, units, spawns, _ = self.plan(**row)
+        return steps, units, spawns, {900: [(i + 1, x, y, 0.0) for i, (x, y) in enumerate(self.LAP)]}
+
     def plan(self, far=130.0, radius=10.0, home=(0.0, 5.0), **row):
         steps = {(0, 0): dict(step('pull', 0, 0, entry=101, radius=radius), entries='101,102', **row)}
         units = [unit(0, 0, 0, 101, 0, 0), unit(0, 0, 1, 101, 3, 0)]
@@ -676,25 +683,30 @@ class WanderTests(unittest.TestCase):
         return by_check(findings, 'C10')
 
     def test_standing_pack_and_far_wanderer_is_a_hit(self):
-        f = self.c10(*self.plan())
+        f = self.c10(*self.lap())
         self.assertEqual([(x.severity, x.leg, x.seq) for x in f], [('hit', 0, 0)])
-        self.assertAlmostEqual(f[0].value_yd, 130.0, delta=0.2)      # farthest from the row point
-        # 125 yd out and back at 2.5 yd/s = 100 s a round, 240 of the 250 yd outside the 10 yd radius
-        self.assertIn('round=100s', f[0].detail)
-        self.assertIn('away=96s', f[0].detail)
+        self.assertAlmostEqual(f[0].value_yd, 56.6, delta=0.2)      # farthest from the row point
+        self.assertIn('round=144s', f[0].detail)                     # 360 yd at 2.5 yd/s
         self.assertIn('patrol_wait=none', f[0].detail)
         self.assertIn('9:102', f[0].spawns)
 
+    def test_walker_who_leaves_the_read_band_at_once_cannot_pause_the_run(self):
+        # straight out to 130 yd and back: away 96 s, but only 24 s of it inside radius + 60, where the run still reads him
+        f = self.c10(*self.plan())
+        self.assertEqual([x.severity for x in f], ['warn'])
+        self.assertIn('away=96s', f[0].detail)
+        self.assertIn('read=24s', f[0].detail)
+
     def test_wanderer_in_the_packs_formation_is_fine(self):
-        f = self.c10(*self.plan(), formations=[(1, 1, 3), (1, 9, 3)])
+        f = self.c10(*self.lap(), formations=[(1, 1, 3), (1, 9, 3)])
         self.assertEqual([x.severity for x in f], ['info'])
         self.assertIn('formation=yes', f[0].detail)
 
     def test_row_with_patrol_wait_longer_than_the_absence_is_only_a_warn(self):
-        f = self.c10(*self.plan(patrol_wait_s=180))
+        f = self.c10(*self.lap(patrol_wait_s=180))
         self.assertEqual([x.severity for x in f], ['warn'])
         self.assertIn('patrol_wait=180', f[0].detail)
-        f = self.c10(*self.plan(patrol_wait_s=30))
+        f = self.c10(*self.lap(patrol_wait_s=30))
         self.assertEqual([x.severity for x in f], ['hit'])
 
     def test_wanderer_inside_the_radius_is_quiet(self):
@@ -745,7 +757,7 @@ class WanderTests(unittest.TestCase):
         self.assertAlmostEqual(f[0].value_yd, 45.0)
 
     def test_follower_of_a_walking_leader_walks(self):
-        steps, units, spawns, paths = self.plan()
+        steps, units, spawns, paths = self.lap()
         spawns[2] = spawn(9, 102, 0, 5, 0)                       # stands in the spawn list ...
         spawns.append(spawn(30, 103, 0, 8, 0, move=2, path=900))  # ... but follows this leader (groupAI 515)
         movement = dict(self.SPEEDS, formations=[(30, 30, 515), (30, 9, 515)])
@@ -754,7 +766,7 @@ class WanderTests(unittest.TestCase):
 
     def test_no_speeds_means_no_round_time(self):
         movement = dict(self.SPEEDS, speeds={})
-        f = self.c10(*self.plan(), movement=movement)
+        f = self.c10(*self.lap(), movement=movement)
         self.assertEqual([x.severity for x in f], ['hit'])
         self.assertIn('round=unknown', f[0].detail)
 
@@ -792,7 +804,7 @@ class WanderTests(unittest.TestCase):
                         '9\t102\t0\t5\t0\t2\tcreature\t900\n'
                         '10\t102\t0\t6\t0\t2\tcreature\t900\n')
             with open(os.path.join(d, 'paths-map1.tsv'), 'w', encoding='utf-8') as f:
-                f.write('900\t1\t0\t5\t0\n900\t2\t0\t130\t0\n')
+                f.write(''.join(f'900\t{i + 1}\t{x}\t{y}\t0\n' for i, (x, y) in enumerate(self.LAP)))
             out = os.path.join(d, 'out')
             self.assertEqual(S.main(['--wanderers', '--plan', 'fx', '--dump-plan', dump, '--tsv', d, '--out', out]), 0)
             with open(os.path.join(out, 'wanderers.tsv'), encoding='utf-8') as f:
