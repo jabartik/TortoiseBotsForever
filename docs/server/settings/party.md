@@ -439,7 +439,7 @@ Bots tell the real players of their party what they are doing, in party chat. Of
 <details>
 <summary>What is said, when, and the limits</summary>
 
-Only a party with a real player in the world hears anything; a bots-only group is silent, a battleground or arena gets nothing, and a raid with more than five members hears only the healers' lines. The lines go to the real players of the party as party chat.
+Only a party with a real player in the world hears anything; a bots-only group is silent, a battleground or arena gets nothing, and a raid with more than five members hears only the healers' lines. The lines go to the real players of the party as party chat. The healers of a party or raid share the 60 s limit of each healer line; in a raid, of those who would say it at the same moment, the one with the least mana speaks.
 
 | Rule | Line (English) | Limits |
 | :--- | :--- | :--- |

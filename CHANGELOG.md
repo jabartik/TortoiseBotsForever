@@ -16,6 +16,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - With `AiPlayerbot.RangedChaseOwnSide` (off) a ranged bot or healer in range and sight no longer walks round its target when it turns, and walks into range on its own side.
 - Shadowfang Keep: proven route (309 steps, no deaths, 25 December): opens the Cell Door before Rethilgore and waits for Arugal's Lair after Nandos (#1265)
 - Party chat: the healers of a party or raid now share the 60 s limit, so one of them says a drink, near-empty or ready line, not each of them.
+- Party chat in a raid: of the healers who would say the same line at once, the one with the least mana says it.
 - Raising with a player costs fewer path searches. An invite no longer dismisses a hired bot who is in another group, and no answer tells you to `.bot logout` a hire.
 - With `TortoiseBots.Run.TankTakesReachEnemy` (off) a run's tank that may not walk to its target takes an attacker in melee range after 3 s, and goes back later.
 - `.tb master <bot> none` releases only the named bot: nobody leaves the party and the other bots keep their master. It is refused (`lead-held`) while bots are bound to that bot itself (a run).
@@ -204,6 +205,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Hazard timings (`AiPlayerbot.ReactionMetrics`) count a bot still in a cloud at a run's end once, and only its time inside the run.
 - Switching the 3D view's path capture off clears its paths at once, and bot pool recovery logs the pool accounts it leaves alone.
+- 3D view and fight debugger: the recording hint names `.tb trace`, a refused keep or delete says why, and a long fight's saved replay keeps early decisions.
 - A party bot outdoors no longer revives at its body among enemies: it takes a free spot or waits as a ghost, tells the party, and after 5 minutes revives at a free graveyard.
 - `AiPlayerbot.PlayerGraveyardRevive` (off): with you alive at the graveyard such a ghost with no free spot comes back at the spirit healer, at 25 % durability.
 - Reloading quests while the module is disabled no longer crashes the server when re-enabled (codeofthelich).
