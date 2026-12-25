@@ -1,8 +1,8 @@
 #pragma once
 
 // An own area channel (Blizzard, Volley, Rain of Fire, Hurricane) is not cut by the bot's own harmful spell while
-// enough enemies stand in its area. What still ends it: saving the bot's own life, an interrupt or enemy dispel, a
-// root, stun, fear or sheep, a player's order, a unit under breakable crowd control in the area, or too few enemies
+// enough enemies stand in its area. What still ends it: saving the bot's own life, a threat drop, an interrupt or
+// enemy dispel, a root, stun, fear or sheep, a player's order, a unit under breakable crowd control in the area, or too few enemies
 // left. Std-only: the
 // callers translate game state into these facts. One bot's own rule, so group size does not matter.
 
@@ -17,6 +17,7 @@ namespace ai
         bool harmful = false;        // not positive, aimed at an enemy or an enemy area
         bool interrupt = false;      // or a dispel on the enemy (Tranquilizing Shot, Purge)
         bool control = false;        // roots, stuns, fears or sheeps
+        bool threatDrop = false;     // sheds the bot's own threat on its target (Disengage)
         bool playerOrder = false;
         bool lowHealth = false;
         bool ccInArea = false;       // a unit under breakable crowd control is in the area's reach
@@ -29,7 +30,7 @@ namespace ai
     {
         if (!facts.areaChannel || !facts.breaksChannel || !facts.harmful)
             return false;
-        if (facts.interrupt || facts.control || facts.playerOrder || facts.lowHealth || facts.ccInArea)
+        if (facts.interrupt || facts.control || facts.threatDrop || facts.playerOrder || facts.lowHealth || facts.ccInArea)
             return false;
         return facts.orderedChannel || facts.enemiesInside >= kAreaChannelKeepEnemies;
     }

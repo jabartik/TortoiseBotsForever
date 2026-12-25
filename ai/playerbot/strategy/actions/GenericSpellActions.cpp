@@ -690,6 +690,7 @@ bool CastSpellAction::HoldsForOwnAreaChannel(bool ordered)
     facts.control = FindNonCcTargetStrategy::IsCcSpell(info) || info->HasAura(SPELL_AURA_MOD_ROOT) ||
         info->HasAura(SPELL_AURA_MOD_ROOT_2) || info->HasAura(SPELL_AURA_MOD_STUN) ||
         info->HasAura(SPELL_AURA_MOD_FEAR) || info->HasAura(SPELL_AURA_MOD_CONFUSE);
+    facts.threatDrop = DropsThreat();
     facts.lowHealth = bot->GetHealthPct() < float(sPlayerbotAIConfig.lowHealth);
     facts.orderedChannel = ai->OrderedChannelSpared(channel);
 

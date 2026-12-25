@@ -46,6 +46,8 @@ int main()
         { "a sheep inside the area", [](AreaChannelCastFacts& f) { f.ccInArea = true; }, false },
         { "low health", [](AreaChannelCastFacts& f) { f.lowHealth = true; }, false },
         { "a player's order", [](AreaChannelCastFacts& f) { f.playerOrder = true; }, false },
+        // A hunter's Volley over four enemies, his target turns on him: Disengage goes.
+        { "a threat drop", [](AreaChannelCastFacts& f) { f.enemiesInside = 4; f.threatDrop = true; }, false },
         { "an interrupt", [](AreaChannelCastFacts& f) { f.interrupt = true; }, false },
         { "a root or a sheep cast", [](AreaChannelCastFacts& f) { f.control = true; }, false },
         { "a shield or a heal", [](AreaChannelCastFacts& f) { f.harmful = false; }, false },

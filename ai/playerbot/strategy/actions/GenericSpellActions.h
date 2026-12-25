@@ -74,6 +74,9 @@ namespace ai
 		virtual bool isUseful() override;
         // An own harmful spell waits while the bot's area channel runs over enough enemies (AreaChannelKeepPolicy.h).
         bool HoldsForOwnAreaChannel(bool ordered) override;
+        // A spell aimed at an enemy that only sheds threat: it cuts an own channel like any escape. Self-cast escapes
+        // (Feign Death, Fade, Ice Block) are no harmful spells and pass without it.
+        virtual bool DropsThreat() const { return false; }
 
         // Used when this action is executed as a reaction
         bool ShouldReactionInterruptCast() const override { return true; }

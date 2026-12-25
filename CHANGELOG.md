@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
-- Bots: while its own Blizzard, Volley, Rain of Fire or Hurricane runs over 3 or more enemies, a bot no longer cuts it with its own damage spell or debuff; kicks, enemy dispels, roots, stuns and sheep, shields and heals, a player's order and a bot under low health still break it, and so does a sheeped or sapped enemy in the area
+- Bots: while its own Blizzard, Volley, Rain of Fire or Hurricane runs over 3 or more enemies, a bot no longer cuts it with its own damage spell or debuff; Disengage and other threat drops, kicks, enemy dispels, roots, stuns and sheep, shields and heals, a cast a player ordered and a bot under low health still break it, and so does a sheeped or sapped enemy in the area
 - Bots: an area damage spell (Blizzard, Flamestrike, Volley, Rain of Fire and the others) that comes due while the bot is casting or on the global cooldown is now asked again as soon as the bot can cast, instead of being passed over for the next single-target spell
 - Holy priest bots now cast Prayer of Mending before their direct heals when no copy of it is out on a party member or a member's pet, nobody is under 45 % health and they have 40 % mana or more (five-player and open world)
 - Restoration shaman bots now drop Mana Tide Totem in a boss fight or a fight with 2 or more enemies once the party's healers average under 60 % mana (five-player and open world; manual totem mode or an ordered water totem keeps it off)
