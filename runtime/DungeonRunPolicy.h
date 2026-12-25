@@ -4228,7 +4228,7 @@ struct Run
     std::uint32_t landingLeadMs = 0;
     std::uint64_t landingLeadWalkMs = 0;
     std::set<std::string> hopStayWho;
-    bool hopHoldCarry = false; // the hold outlives its row (next row is a drop or a launch walk) until the lead crosses the next drop
+    bool hopHoldCarry = false; // the hold outlives its row into the next marked drop of a chain; its end or the row's own move lifts it
     bool hopFreshDue = false; // everybody is noted across but a deciding way read is not of this tick: the glue reads them anew
     std::size_t hopFloorRow = static_cast<std::size_t>(-1); // the row hopFloorZ was read for
     float hopFloorZ = 0.0f;                                  // the landing's real floor, the height the pass test uses
@@ -19544,7 +19544,7 @@ inline void HopCrossingTick(Run& r, const Facts& f)
     r.hopFreshDue = false;
     r.hopRaidSeen = f.raid.on;
     // A wipe lifts the stays it left at once; the end of a row (NextStep) lifts or carries them.
-    if (!r.hopStayWho.empty() && !f.leadAlive)
+    if ((!r.hopStayWho.empty() || r.hopHoldCarry) && !f.leadAlive)
         HopStaysLift(r);
     if (!r.plan || f.raid.on)
         return;
