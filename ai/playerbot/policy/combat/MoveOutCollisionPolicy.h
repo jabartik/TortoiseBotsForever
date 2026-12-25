@@ -5,9 +5,10 @@
 
 #include "StandPullLeashPolicy.h"
 
-// Pure policy for MoveOutOfCollisionAction in dungeons and raids: a crowd sidestep must not land in, or walk through, the
-// waking range (plus 2 yd) of a hostile nobody has pulled. A bot already inside such a range may step only farther from
-// that enemy; no clear point means no move. The caller reads the idle-pack list once per Execute and passes it in.
+// Pure policy for the crowd sidestep and the bot's own loot walk in dungeons and raids: neither must land in, or walk
+// through, the waking range (plus 2 yd) of a hostile nobody has pulled. A bot already inside such a range may step only
+// farther from that enemy; no clear point means no move. The caller reads the idle-pack list once per Execute and passes
+// it in. An ordered loot (a player's or commander's loot order, the run's own loot rows) and the open world are not judged.
 namespace ai
 {
     constexpr float kMoveOutCollisionWakeMarginYd = 2.0f;    // outside an idle enemy's waking range, plus this slack
@@ -44,5 +45,21 @@ namespace ai
     inline bool MoveOutCollisionSearchDue(bool failed, std::uint32_t lastMs, std::uint32_t nowMs)
     {
         return !failed || nowMs - lastMs >= kMoveOutCollisionRetryMs;
+    }
+
+    constexpr std::uint32_t kLootWalkWakeRecheckMs = 1000; // a loot walk under way is asked again at most this often
+
+    // Whether the bot's own loot walk is judged for waking an idle pack: dungeons and raids, and not an order. The caller
+    // sets ordered for a player's or commander's loot order and the run's own loot rows; the open world keeps its walk.
+    inline bool LootWalkWakeGuardApplies(bool inDungeonOrRaid, bool ordered)
+    {
+        return inDungeonOrRaid && !ordered;
+    }
+
+    // Whether the loot walk's idle-pack question is asked now: a new target, a first ask, or kLootWalkWakeRecheckMs since
+    // the last ask (a walk under way is asked at most once a second).
+    inline bool LootWalkWakeQuestionDue(bool sameTarget, bool asked, std::uint32_t lastMs, std::uint32_t nowMs)
+    {
+        return !sameTarget || !asked || nowMs - lastMs >= kLootWalkWakeRecheckMs;
     }
 }

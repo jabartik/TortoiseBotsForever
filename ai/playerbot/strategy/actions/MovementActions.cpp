@@ -20,6 +20,7 @@
 #include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "../../../../runtime/RunTrace.h"
 #include "playerbot/LootObjectStack.h"
+#include "../../../../runtime/RemoteCommanderTasks.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/ServerFacade.h"
@@ -8765,6 +8766,69 @@ bool MoveToLootAction::Execute(Event& event)
         return false;
     }
 
+    // A bot's own walk to loot in a dungeon or raid is judged like the crowd sidestep: the idle enemies the walk would wake
+    // (the leash's read, once per question) against the real route to the loot (GetPathTo). Refused: no walk; the loot is
+    // abandoned on the same stack and failure memory as an unreachable corpse and its target cleared, so the next corpse is
+    // picked at once and nothing waits for him. A player's or commander's loot order, the run's own loot rows and the open
+    // world keep the old walk. A walk already under way is asked again at most once a second (kLootWalkWakeRecheckMs): a
+    // pack that wandered into the way stops the bot and drops the loot. No line in chat.
+    uint32 orderedItem = 0;
+    bool const orderedLoot = loot.playerOrder ||
+        TortoiseBots::RemoteCommander::LootOrders().Watching(tbhost::GuidKey(bot->GetGUID()),
+            tbhost::GuidKey(loot.guid), orderedItem);
+    bool const wakeGuard = ai::LootWalkWakeGuardApplies(
+        bot->GetMap() && (bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()), orderedLoot);
+    if (wakeGuard)
+    {
+        uint32 const nowMs = WorldTimer::getMSTime();
+        bool const sameLoot = wakeLootGuid == loot.guid;
+        if (ai::LootWalkWakeQuestionDue(sameLoot, wakeAsked, wakeAskMs, nowMs))
+        {
+            std::vector<ai::StandPullIdlePack> idlePacks;
+            ai::CollisionIdlePacksRead(ai, bot, idlePacks);
+            bool refused = false;
+            if (!idlePacks.empty())
+            {
+                WorldPosition const from(bot);
+                WorldPosition const to(wo);
+                std::vector<WorldPosition> const path = from.GetPathTo(to, bot);
+                std::vector<ai::StandPullWalkPoint> route;
+                route.reserve(path.size() + 2);
+                route.push_back(ai::StandPullWalkPoint{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()});
+                for (WorldPosition const& point : path)
+                    route.push_back(ai::StandPullWalkPoint{point.getX(), point.getY(), point.getZ()});
+                route.push_back(ai::StandPullWalkPoint{to.getX(), to.getY(), to.getZ()});
+                refused = ai::MoveOutCollisionRouteRefused(route, idlePacks.data(), idlePacks.size());
+            }
+            wakeLootGuid = loot.guid;
+            wakeAskMs = nowMs;
+            wakeAsked = true;
+            if (refused)
+            {
+                bool const walking = bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized();
+                if (sameLoot && wakeWalkLaunched && walking)
+                    ai->StopMoving();
+                if (LootObjectStack* lootStack = AI_VALUE(LootObjectStack*, "available loot"))
+                    lootStack->Abandon(loot.guid);
+                context->GetValue<LootObject>("loot target")->Set(LootObject());
+                wakeLootGuid = ObjectGuid();
+                wakeAskMs = 0;
+                wakeAsked = false;
+                wakeWalkLaunched = false;
+                sLog.outDebug("[BOT LOOT] %s: dropping loot guid=%llu whose walk wakes an idle pack",
+                    (bot->GetName().c_str()), (unsigned long long)tbhost::GuidKey(loot.guid));
+                return false;
+            }
+        }
+    }
+    else
+    {
+        wakeLootGuid = ObjectGuid();
+        wakeAskMs = 0;
+        wakeAsked = false;
+        wakeWalkLaunched = false;
+    }
+
     if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT) || ai->HasStrategy("debug loot", BotState::BOT_STATE_NON_COMBAT))
     {
         std::ostringstream out;
@@ -8776,6 +8840,8 @@ bool MoveToLootAction::Execute(Event& event)
     float dist = sServerFacade.GetDistance2d(bot, wo);
     bool const sameFloorLos = los && absDz <= INTERACTION_DISTANCE;
     bool moved = sameFloorLos ? MoveNear(wo, sPlayerbotAIConfig.contactDistance) : MoveTo(WorldPosition(wo));
+    if (wakeGuard)
+        wakeWalkLaunched = wakeLootGuid == loot.guid && moved;
 
     // Bounded give-up: a corpse or object the bot cannot path to must not pin the loot
     // chain (and with it the next pull) indefinitely. Count failed approaches

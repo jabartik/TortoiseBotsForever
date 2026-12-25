@@ -736,6 +736,13 @@ namespace ai
         // incomplete path below another floor), so the bounded give-up uses a 3D-progress watchdog.
         bool StuckOnApproach(ObjectGuid guid, float dist3d);
 
+        // MoveOutCollisionPolicy.h: the loot whose walk the idle-pack wake guard last judged and when, so a walk under
+        // way is asked again at most once a second; wakeWalkLaunched marks that walk as this action's own.
+        ObjectGuid wakeLootGuid;
+        uint32 wakeAskMs = 0;
+        bool wakeAsked = false;
+        bool wakeWalkLaunched = false;
+
         ai::LootApproachWatchdog approachWatchdog;
     };
 
