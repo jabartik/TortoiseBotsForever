@@ -45,7 +45,7 @@ All notable changes to TortoiseBotsForever are documented here.
   waits for the member. The door can be passed after 30 s without progress by default. The run logs one `gate-wait` per wait.
 - Dungeons: with `TortoiseBots.Run.HoldClearOfIdle` no bot starts a reach or charge up to an enemy on another floor for the first 8 s, and a formation place walk stays put when its place or way wakes a sleeping pack.
 - In bot-led runs, `TortoiseBots.Run.OwnStepsShutDoors` checks a bot's own steps for shut doors. The door wait
-  also covers the run's walk back after a raise.
+  also covers the run's own walk back to the party's side (the fight tether and the stand-pull leash).
 - Dungeon runs: a pull row that passes over a living enemy ends `pack skipped, not cleared` with a `pull-skipped` event; the skip counts at the run's end only while that unit reads alive (a replan carries it)
 - Run: a bot stuck on terrain at a gathering point, which the walk and the summon did not move, is teleported to the lead bot once a step before the run pauses (#1265)
 - Bots in a fight: a creature that runs for help at low health is no longer sent home by the stale-combat rule, and no creature the rule sends home stays passive (#1265)
