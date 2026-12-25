@@ -230,6 +230,7 @@ struct TwoDoors
     float doorA = 120.0f, doorB = 150.0f;
     bool openA = false, openB = false;
     std::uint32_t itemA = 11000, itemB = 11000;
+    bool waitsAtA = false; // a member left behind waits at the first door (TortoiseBots.Run.FollowShutDoorWaitSec)
 
     TwoDoors(std::vector<float> const& rows, bool bFirst, std::uint32_t needB = 11000) : itemB(needB)
     {
@@ -275,6 +276,18 @@ struct TwoDoors
             f.doorNeedX = x;
             if (need->item == 11000)
                 f.doorNeedCarrier = "Tanky";
+        }
+        if (waitsAtA)
+        {
+            f.gateWaitOn = true;
+            f.gateReachRead = true;
+            MemberFact m;
+            m.name = "Heals";
+            m.x = doorA - 10.0f;
+            m.doorWait = true;
+            m.doorWaitDoor = A;
+            m.doorWaitX = doorA;
+            f.members.push_back(m);
         }
         return TortoiseBots::DungeonRun::Tick(r, f);
     }
@@ -363,6 +376,24 @@ void TestDoorNobodyOpensThenNext()
     CHECK(!Sent(orders, "open entry:170560"));
     CHECK(TakeRunEvents(r).size() == 1);
     CHECK(r.doorWalkedThrough == 1);
+}
+
+// The door watch is on the second door when a member left behind waits at the first, shut again: the waited gate gets
+// the open order.
+void TestWaitedGateBeforeFocus()
+{
+    TwoDoors w({80.0f, 200.0f}, false);
+    w.openA = true;
+    Run r = Start(&w.plan);
+    w.Ticks(r, 80.0f);
+    w.Ticks(r, 110.0f);
+    CHECK(Sent(w.Ticks(r, 130.0f), "open entry:170570@150.0,0.0,0.0 Tanky"));
+    CHECK(r.doorFocus == TwoDoors::B);
+    w.openA = false;
+    w.waitsAtA = true;
+    std::vector<std::string> const orders = w.Ticks(r, 130.0f);
+    CHECK(Sent(orders, "stay Tanky"));
+    CHECK(Sent(orders, "open entry:170560@120.0,0.0,0.0 Tanky"));
 }
 
 // Doors all open: the orders are those of a leg with one door.
@@ -506,7 +537,8 @@ int main()
     TestNextCrossingOpensFirst();
     TestDoorNobodyOpensThenNext();
     TestOpenDoorsCostNothing();
-    cases += 5;
+    TestWaitedGateBeforeFocus();
+    cases += 6;
     CHECK(failures == 0);
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);
     return failures ? 1 : 0;
