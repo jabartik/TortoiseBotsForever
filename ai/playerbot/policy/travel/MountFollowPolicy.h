@@ -21,6 +21,8 @@ namespace ai
     struct MountFollowFacts
     {
         bool botMounted = false;
+        // The active "mount" is a shapeshift travel form (Ghost Wolf, Travel Form), not a real mount.
+        bool botTravelForm = false;
         bool botCastingNonMelee = false;
         bool onTransportOrFlightOrTeleport = false;
         bool indoorsOrRestricted = false;
@@ -56,12 +58,28 @@ namespace ai
         return botMounted ? MountActionVerdict::Dismount : MountActionVerdict::None;
     }
 
+    // A shapeshift travel form (Ghost Wolf, Travel Form) left for a fight is not entered again for this long: the
+    // party's attackers count for the bot too, so without it the mount action can flip the form on and off.
+    constexpr std::uint32_t kTravelFormFightBlockMs = 10000;
+    inline bool TravelFormBlockedAfterFight(bool inCombat, bool hasAttackers, bool leftForFight, std::uint32_t sinceLeftMs)
+    {
+        if (inCombat || hasAttackers)
+            return true;
+        return leftForFight && sinceLeftMs < kTravelFormFightBlockMs;
+    }
+
     // Pure mount/dismount decision outside battlegrounds.
     // Every dismount branch stops immediately (returning Dismount when mounted or
     // None when already on foot) rather than falling through to mount rules.
     inline MountActionVerdict DecideMountState(MountFollowFacts const& f)
     {
         if (f.onTransportOrFlightOrTeleport || f.indoorsOrRestricted)
+            return MountResult(f.botMounted, false, f.botCastingNonMelee);
+
+        // A shapeshift travel form (Ghost Wolf, Travel Form) is not a real mount: the core
+        // refuses every spell instead of stripping the form, so any fight must drop it even
+        // where a real mount would be kept.
+        if (f.botTravelForm && f.botMounted && (f.botInCombat || f.hasAttackers))
             return MountResult(f.botMounted, false, f.botCastingNonMelee);
 
         if (f.canAttackTarget)

@@ -356,7 +356,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("ownedBotMaintenanceEnabled", upkeep)
         self.assertIn("DurabilityRepairAll", upkeep)
         self.assertIn("SaveToDB", upkeep)
-        self.assertIn("InitAmmo", upkeep)
+        self.assertIn("freeammo::GiveMaintenanceAmmo(bot);", upkeep)   # the free stacks, marked as such
         self.assertIn("pool", pure)
         self.assertIn("disabled", pure)
     # ---- R3: summon, stats, the run refusal on every verb, the cooldown ----

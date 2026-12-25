@@ -103,6 +103,15 @@ static void TestTheReplanKeepsTheRunsUntilLimit()
     CHECK(rp::RowOf({{0, 1}, {0, 2}}, {1, 1}) == 2);                // ... a row that is gone gives the list's size
 }
 
+// A replan restarts the same run on reloaded plan rows, so the walks it skipped stay counted on the new record.
+static void TestTheReplanKeepsTheSkippedWalkCount()
+{
+    CHECK(rp::KeptMoveSkips(0, 0) == 0);
+    CHECK(rp::KeptMoveSkips(2, 0) == 2);
+    CHECK(rp::KeptMoveSkips(1, 1) == 2);
+    CHECK(rp::KeptMoveSkips(3, 4) == 7);
+}
+
 int main()
 {
     TestARunOutOfAFightMayReplan();
@@ -114,6 +123,7 @@ int main()
     TestNoRunWinsOverEveryFlag();
     TestARowInsertedBeforeTheCurrentStepRefusesTheDefault();
     TestTheReplanKeepsTheRunsUntilLimit();
+    TestTheReplanKeepsTheSkippedWalkCount();
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

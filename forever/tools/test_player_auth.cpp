@@ -60,6 +60,44 @@ int main()
         CHECK(std::string_view(p::CodeOf(v)) == "not-yours");
     }
 
+    // The game's own party invite: somebody's bot goes with its owner, its hirer, its guild bot controller or a GM only.
+    // case: party_invite_and_master_binding
+    {
+        p::BotFacts alt = OtherBot();
+        alt.account = 0;                  // FactsOf: 0 when it is not the caller's
+        alt.owned = true;
+        CHECK(!p::MayTakeInvite(Stranger, alt, false));
+        CHECK(p::MayTakeInvite(GameMaster, alt, false));
+        CHECK(p::MayTakeInvite(Stranger, alt, true));   // it plays on its own: strangers may take it along (#872)
+        p::BotFacts own = OwnerBot();
+        own.owned = true;
+        CHECK(p::MayTakeInvite(Owner, own, false));
+        p::BotFacts hire = OtherBot();
+        hire.account = 0;
+        hire.owned = true;
+        hire.hirer = 100;
+        CHECK(p::MayTakeInvite(Owner, hire, false));
+        CHECK(!p::MayTakeInvite(Stranger, hire, false));
+        p::BotFacts guild = alt;
+        guild.guildControl = true;
+        CHECK(p::MayTakeInvite(Stranger, guild, false));
+        p::BotFacts pool;
+        pool.isBot = true;
+        CHECK(p::MayTakeInvite(Stranger, pool, false)); // a world bot nobody owns goes with anybody
+
+        // The master binding: an owner's word only for a bot nobody owns and for a hire's hirer.
+        pool.master = 200;
+        CHECK(p::MasterCountsAsOwner(Stranger, pool));
+        CHECK(!p::MasterCountsAsOwner(Owner, pool));
+        alt.master = 200;
+        CHECK(!p::MasterCountsAsOwner(Stranger, alt));
+        hire.master = 200;
+        CHECK(!p::MasterCountsAsOwner(Stranger, hire));
+        hire.master = 100;
+        CHECK(p::MasterCountsAsOwner(Owner, hire));
+        CHECK(!p::MasterCountsAsOwner(p::Caller{false, 0, 0}, p::BotFacts{})); // guid 0 is nobody
+    }
+
     // A master that is not on the bot's Battle.net account may use the tactical verbs, never the owner verbs (logout).
     // case: master_logout_refused
     {
@@ -462,6 +500,16 @@ int main()
         CHECK(p::EncDecode("%7e%7E") == "~~");
         CHECK(p::EncDecode("bad%zz%") == "bad%zz%");     // not two hex digits: left as typed
         CHECK(p::EncDecode("cut%2") == "cut%2");         // a trailing, unfinished escape too
+    }
+
+    // One helper for a `.bot` refusal that names a GameMaster `.tb` command: a GameMaster keeps the GM words, a player
+    // gets the `.bot` sentence instead.
+    // case: bot_or_gm_refusal_text
+    {
+        CHECK(p::BotOrGmText(true, "not-bound (`.tb master <bot|party> <commander>`)", "bind with .bot commander bind party") ==
+            "not-bound (`.tb master <bot|party> <commander>`)");
+        CHECK(p::BotOrGmText(false, "not-bound (`.tb master <bot|party> <commander>`)", "bind with .bot commander bind party") ==
+            "bind with .bot commander bind party");
     }
 
     // case: refused_order_says_why -- an order refused because a run walks the bot names what works instead.

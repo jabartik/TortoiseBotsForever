@@ -85,18 +85,11 @@ bool SellItem(Player* bot, Creature* vendor, Item* item, uint32_t count, std::st
         return false;
     }
 
+    // A guarded stack (a run's item or free ammunition) and a hire's kit item never leave.
     if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
     {
         if (failReason)
             *failReason = "kit-item";
-        return false;
-    }
-
-    // A dungeon run's given item is never sold: a buyback would make it a saved item.
-    if (TortoiseBots::RunGivenItems::Has(item->GetGUID().GetCounter()))
-    {
-        if (failReason)
-            *failReason = "run-item";
         return false;
     }
 

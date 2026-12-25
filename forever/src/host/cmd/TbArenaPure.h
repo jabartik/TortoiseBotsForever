@@ -33,6 +33,13 @@ constexpr std::uint32_t kTimeoutMs = 120000;
 constexpr std::uint32_t kBrokeMs = 10000;
 // The bot is given this long to reach its slot on GM Island before the fight is abandoned.
 constexpr std::uint32_t kTravelTimeoutMs = 30000;
+// A teleport to another map takes the bot off its map until the worldport is answered, so a world lookup misses it meanwhile. Such a
+// bot is on its way to the slot for at most this long, then gone.
+constexpr std::uint32_t kAwayTimeoutMs = 20000;
+inline bool StillOnTheWay(bool connected, bool beingTeleported, std::uint32_t travelMs)
+{
+    return connected && beingTeleported && travelMs < kAwayTimeoutMs;
+}
 // Between landing on the slot and the spawns: the client's own map load settles.
 constexpr std::uint32_t kReadyMs = 1000;
 constexpr int kMinCount = 1;

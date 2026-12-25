@@ -33,6 +33,11 @@ void NoteDamager(Unit* victim, Unit* attacker)
         for (Unit* const unit : { attacker, victim })
             if (unit && unit->IsCreature())
                 ::ai::StaleHits().Note(unit->GetInstanceId(), TortoiseBots::guid::Key(unit->GetGUID()));
+    // The player-tank guide's bots wait for its player's own hit on each creature (no lock while no guide runs).
+    if (std::uint32_t const nowMs = GameTime::GetGameTimeMS();
+        TortoiseBots::run::hurtlog::PlayersWatched(nowMs) && attacker && victim && victim->IsCreature())
+        if (Player* const player = attacker->GetCharmerOrOwnerPlayerOrPlayerItself())
+            TortoiseBots::run::hurtlog::NotePlayerHit(GuidKeyCompat(player->GetGUID()), GuidKeyCompat(victim->GetGUID()), nowMs);
     // The run's hurt log (the engaged read counts a unit that hurt the party in the last few seconds as reaching its target, UnitFact::
     // reachesTarget): melee, ranged, spell or instant cast alike, as the core fires this hook after a spell's own. Nothing runs, no lock
     // is taken, unless a dungeon run is watching the victim's instance (HurtNoteWanted).

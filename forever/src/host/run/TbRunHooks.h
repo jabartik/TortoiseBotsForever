@@ -43,10 +43,14 @@ void Update(uint32_t diffMs);
 // not running.
 bool BotInRunningRun(Player* bot);                              // BotCommands::IsInRunningDungeonRun
 bool BotInLiveRun(Player* bot);                                 // a run that has not ended, paused included (the ranged swap judgement)
+// The owner a bot had before a live run bound it to its tank: a run's binding is not a change of owner (the party ammo
+// rule's owner check). Without a live binding it is BotMgr::MasterOf(bot).
+ObjectGuid OwnerBeforeRun(ObjectGuid bot);
 // The run's active walk covers this member (a party move/follow or a walk/summon naming it): BotCommands::IsInRunWalk.
 bool BotInRunWalk(Player* bot);
 bool BotRunTankInInstance(Player* bot);                         // BotCommands::IsRunTankInInstance (the run's IsTankMember, on the plan's map, in the run's instance)
 bool BotRunKillFirst(Player* bot, uint32_t entry);              // BotCommands::IsRunKillFirst (the plan's kill_first list)
+bool BotRunNoDrink(Player* bot, uint32_t manaPct);              // DungeonRun::GatherNoDrink for the bot's run
 bool BotRunPullShotStop(Player* bot);                           // the running run's current row is a `pull` with kPlanFlagPullShotStop
 std::vector<uint32_t> const* BotRunArmedTriggers(Player* bot);  // BotCommands::RunArmedAreaTriggers (null: none armed)
 void BotRunNoteTriggerFired(Player* bot, uint32_t id);          // BotCommands::NoteRunAreaTriggerFired (the run disarms it for good)
@@ -55,7 +59,12 @@ uint32_t BotRunPlanMap(Player* bot);                            // BotCommands::
 // party's tank takes its attackers off (BotCommands::RunEscortNpc; the tank's own taunt value reads it). Empty: no run,
 // no escort event, or a dead or gone NPC. World thread only.
 ObjectGuid BotRunEscortNpc(Player* bot);
+// The living kill-first boss of the bot's running run's row, in the fight (BotCommands::RunKillFirstBoss). Empty: none.
+ObjectGuid BotRunKillFirstBoss(Player* bot);
 ObjectGuid BotLedRunLead(Player* bot);                          // BotCommands::BotLedRunLead (empty: no bot-led run)
+// BotCommands::NoteRunBotMoved: the run event of a teleport the bot AI did (nothing for a bot of no live run).
+void BotRunNoteMoved(Player* bot, char const* kind, float fromX, float fromY, float fromZ, float toX, float toY, float toZ,
+    char const* why);
 
 // TBF-B1 review finding 7: a bot that leaves the world (BotMgr::OnPlayerLogout) takes its ENDED run record with it: the record otherwise
 // stays in the table until the same leader starts a new run, so a pool character's churn grew the table and the provider's cursors for

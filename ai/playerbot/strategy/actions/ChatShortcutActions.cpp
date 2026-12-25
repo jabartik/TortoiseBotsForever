@@ -42,7 +42,10 @@ static void NotePlayerMove(Player* bot, Player* requester, Event& event, char co
 {
     std::string const source = event.getSource();
     if (source != "tb order" && source != "host summon" && !TortoiseBots::BotMgr::Instance().IsBot(requester->GetGUID()))
+    {
         TortoiseBots::BotMgr::Instance().NoteMovementOrder(bot, word);
+        TortoiseBots::BotMgr::Instance().NotePlayerOrder(bot, word);
+    }
 }
 
 bool FollowChatShortcutAction::Execute(Event& event)
@@ -149,6 +152,10 @@ bool StayChatShortcutAction::Execute(Event& event)
 
     SetPosition(bot);
     SetPosition(bot, "stay");
+    // The run's end stay clears the return position the stay just wrote: the release clears it after the stay, never
+    // before (ReturnPositionPolicy.h). A player's own stay keeps its return position.
+    if (event.GetParam() == "release")
+        ResetPosition();
     // An explicit order is a fresh stay walk (StayWalkOrdered).
     TortoiseBots::StayWalkOrdered(AI_VALUE(LastMovement&, "last movement").stayWalk);
     MEM_AI_VALUE(WorldPosition, "master position")->Reset();
@@ -285,6 +292,7 @@ bool TankAttackChatShortcutAction::Execute(Event& event)
     if (!ai->IsTank(bot))
         return false;
 
+    NotePlayerMove(bot, requester, event, "tank attack");
     ai->Reset();
     ai->ChangeStrategy("-passive", BotState::BOT_STATE_NON_COMBAT);
     ai->ChangeStrategy("-passive", BotState::BOT_STATE_COMBAT);

@@ -4,6 +4,8 @@
 // PlayerScript logout hook).
 #pragma once
 
+#include "host/TbEngineMapPure.h"
+
 #include "ObjectGuid.h"
 #include "ai/playerbot/FollowTrailPolicy.h"   // shared with the Turtle build, no core includes
 #include "runtime/AdaptiveBudget.h"          // the tick-budget controller, shared with the Turtle build
@@ -115,6 +117,9 @@ public:
     MovementOrder MovementOrderOf(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() ? itr->second.move : MovementOrder(); }
     void SetMovementOrder(ObjectGuid characterGuid, MovementOrder const& order) { if (auto itr = _bots.find(characterGuid); itr != _bots.end()) itr->second.move = order; }
     void NoteMovementOrder(Player* bot, std::string const& verb);
+    // The real player's explicit order for the player-led drink hold: follow, come, summon, attack and tank attack stamp the
+    // 20 s meal hold-off; rest, drink, eat and stay take it away (FollowDrinkHoldPolicy.h). Not an engine-less operation.
+    void NotePlayerOrder(Player* bot, std::string const& verb);
     // D-3: an owner's alt (`.bot add`). #24 never applies to one (BotFacts::owned), and once it plays on its own it is free
     // mode without being a pool bot (IsFreePoolBot).
     bool IsOwnedBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.owned; }
@@ -344,6 +349,7 @@ private:
         float sourceO = 0.0f;
         bool direct = false;
         bool portal = false;           // the player's walk through a portal took it along (FollowThroughPortal): he reads a failure
+        uint32 loadingMs = 0;          // a portal walk: time waited for its player to finish loading
         bool teleporting = false;      // the handler (or the direct teleport) started a teleport: wait for the landing
         uint32 ageMs = 0;
         uint32 stepMs = 0;
@@ -390,6 +396,7 @@ private:
         uint32 portalTriedInstance = 0; // the player's dungeon copy this bot already tried to walk into (FollowThroughPortal)
         uint32 outOfSightMs = 0;       // N2: how long the master has been over 100 yd away and out of line of sight
         uint32 catchUpCooldownMs = 0;  // N2: no second catch-up teleport before this has run out
+        BehindWatch behind;          // NoteBehind: far from its player and no nearer
         std::string followBlockedWhy;
         // The master left the instance this bot is still in: the next catch-up may cross out of it. Cleared when it lands, when the
         // master is in an instance again, or when the master binding changes.
@@ -441,6 +448,8 @@ private:
     };
 
     // The player went through a dungeon portal the bot stands by: start its entry job there. True when it started.
+    void NoteBehind(Bot& bot, Player* me, Player* master);
+    std::map<ObjectGuid, uint32> _behindTold;   // per player: when he was last told his bots are behind
     bool FollowThroughPortal(Bot& bot, Player* me, Player* master);
     void Think(Bot& bot, Player* me);
 public:

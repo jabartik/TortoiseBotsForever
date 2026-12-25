@@ -55,6 +55,8 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
 
     # --- #1385: no code reads or writes anything about an earlier purchase. ---
     for rel, text in sources.items():
+        if rel.startswith("forever/src/host/TbHostAhBotOld."):
+            continue  # settles an older version's journal once; test_ahbot_old_buyouts.py
         for forbidden in ("ahbot_buyout", "BuyoutRecord", "BuyoutJournal", "RecoverBuyouts", "ProcessSettlements"):
             if forbidden in code(text):
                 raise AssertionError(f"{rel} must keep nothing about a purchase: it still has {forbidden}")

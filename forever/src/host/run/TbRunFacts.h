@@ -20,6 +20,8 @@
 class Player;
 class Unit;
 
+class Map;
+
 namespace ai
 {
 struct DungeonPlan;
@@ -30,9 +32,14 @@ namespace TortoiseBots
 namespace DungeonRun
 {
 struct Facts;
+struct StandPackReach;
 }
 namespace run
 {
+namespace guide
+{
+struct Unit;
+}
 struct RunRec;
 ItemPointProof ReadItemPointProof(Player* lead, RunRec const& rec);
 
@@ -57,6 +64,10 @@ struct FactsReport
 // Reads the facts of `rec`'s run into `out` (reset first). `nowMs` is the run tick's clock (GameTime::GetGameTimeMS). Returns false when the leader is
 // not a player in the world: `out` is then `Facts()` with leadAlive=false and the caller pauses the run (spec: "Lead off map").
 bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& out, FactsReport* report = nullptr);
+
+// The live, not evading hostile packs around the run's leg door (Facts::doorReach/doorReachRead), read from the lead
+// within kRescueScanYd of the door when the door is found closed near it. Maps to run handles (HandleFor).
+void ReadDoorPackFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs);
 
 // The lead bot's live floor read for the paused off-floor check: its z, the floor under it, the off-floor judgement and
 // whether the floor could be read. `inWorld` false when the lead is not a player in the world (nothing to judge).
@@ -101,6 +112,10 @@ struct FactsTotals
     uint64 unreadable = 0;          // reads where the lead was not in the world
 };
 FactsTotals const& Totals();
+
+// The player-tank guide's read of one pack or boss step of `plan` (TbRunGuideUnitPure.h): one entry per unit row that
+// resolves to a spawn.
+std::vector<guide::Unit> ReadGuideUnits(Map* map, std::string const& plan, std::uint8_t leg, std::uint16_t seq);
 
 // A member's run-tank read. `PlayerbotAI::IsTank` answers from the forced role bit first, so a bit left on a class whose kit cannot tank
 // (a restoration shaman: slice/SliceHybridPolicy.h) must not make it a tank: every run and party read of a member's tank-ness uses this.

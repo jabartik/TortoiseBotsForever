@@ -825,8 +825,382 @@ static void TestNeighboursRaysAreTheirOwn()
     CHECK(rays >= 2);
 }
 
+// #1265 player-led scope: one helper for both bundles. A real player leading a dungeon party (5 members, 1 tank, 1 healer)
+// or a raid (40 members, 4 tanks, 10 healers; O's case) or the open world (O's case; its level and leader filters are
+// FormationPlayerPack's) outside a bot-led run and a fight (a player-led run counts as his party). Battlegrounds, stealthed bots and fights are unchanged;
+// a bot-led run is kept out by the glue (RunRoleOf), as its own read stays the old one.
+static void TestPlayerLedScope()
+{
+    CHECK(FormationStationPlayerLedApplies(true, true, true, false, false, false, false, false, false)); // 5: 1 tank, 1 healer
+    CHECK(FormationStationPlayerLedApplies(true, true, true, true, false, false, false, false, false));  // 40: 4 tanks, 10 healers (O: player-led raid)
+    CHECK(FormationStationPlayerLedApplies(true, true, false, false, false, false, false, false, false)); // open world (O: PlayerLedWorld)
+    CHECK(!FormationStationPlayerLedApplies(false, true, true, false, false, false, false, false, false)); // no real player
+    CHECK(!FormationStationPlayerLedApplies(true, false, true, false, false, false, false, false, false)); // master not grouped
+    CHECK(!FormationStationPlayerLedApplies(true, true, true, false, true, false, false, false, false));  // battleground
+    CHECK(!FormationStationPlayerLedApplies(true, true, true, false, false, true, false, false, false));  // bot-led run
+    CHECK(!FormationStationPlayerLedApplies(true, true, true, false, false, false, true, false, false));  // stealthed bot
+    CHECK(!FormationStationPlayerLedApplies(true, true, true, false, false, false, false, true, false));  // bot in combat
+    CHECK(!FormationStationPlayerLedApplies(true, true, true, false, false, false, false, false, true));  // player in combat
+}
+
+// #1265 decision A: the follow stops only for NoSpot beside a standing player with the bot inside station reach. A walking
+// player past sleepers never stops the follow; a healer 30 yd back beside a standing player follows too, unless the spot
+// behind the player is in a pack's reach (FormationFallbackClear).
+static void TestPlayerLedFollowStop()
+{
+    StandPullIdlePack const rear{0.0f, -20.0f, 20.0f, 0.0f, 1};
+    auto const seen = [](StandPullIdlePack const&, float, float, float) { return true; };
+    auto const hidden = [](StandPullIdlePack const&, float, float, float) { return false; };
+    CHECK(!FormationFallbackClear(0.0f, -5.0f, 0.0f, &rear, 1, seen));  // 15 yd from a 20 yd wake: refused
+    CHECK(FormationFallbackClear(0.0f, 5.0f, 0.0f, &rear, 1, seen));    // 25 yd: clear
+    CHECK(FormationFallbackClear(0.0f, -5.0f, 0.0f, &rear, 1, hidden)); // behind a wall: no wake
+    FormationPackRead read;
+    CHECK(!FormationPackReadLive(read, 1000, 1, 2));
+    read.read = true; read.readMs = 1000; read.mapId = 1; read.instanceId = 2;
+    CHECK(FormationPackReadLive(read, 3999, 1, 2));
+    CHECK(!FormationPackReadLive(read, 4000, 1, 2)); // an old read tells nothing
+    CHECK(!FormationPackReadLive(read, 1000, 1, 3)); // another instance
+    CHECK(FormationStationStopsPlayerLedFollow(FormationSlotRead::NoSpot, 3, 3, true, true, 4.0f, 1.5f));
+    CHECK(!FormationStationStopsPlayerLedFollow(FormationSlotRead::NoSpot, 3, 3, true, false, 4.0f, 1.5f)); // player walks
+    CHECK(!FormationStationStopsPlayerLedFollow(FormationSlotRead::NoSpot, 3, 3, true, true, 30.0f, 1.5f)); // 30 yd back
+    CHECK(!FormationStationStopsPlayerLedFollow(FormationSlotRead::Waiting, 3, 3, true, true, 4.0f, 1.5f));
+    CHECK(!FormationStationStopsPlayerLedFollow(FormationSlotRead::Replaced, 3, 3, true, true, 4.0f, 1.5f));
+    CHECK(!FormationStationStopsPlayerLedFollow(FormationSlotRead::Clear, 3, 3, true, true, 4.0f, 1.5f));
+    CHECK(!FormationStationStopsPlayerLedFollow(FormationSlotRead::NoSpot, 3, 3, false, true, 4.0f, 1.5f)); // bot-led run
+    CHECK(!FormationStationStopsPlayerLedFollow(FormationSlotRead::NoSpot, 3, 4, true, true, 4.0f, 1.5f)); // another formation
+}
+
+// #1265 review (MEDIUM 1): the stop yields the follow while no core follow is running, so a drinking bot beside a
+// standing player neither runs the action nor is stood up; a walking player keeps the follow useful at once, a running
+// core follow is ended once, and a far bot is unchanged.
+static void TestPlayerLedStopLeavesMeal()
+{
+    auto const stopApplies = [](bool leaderStands, float botLeaderYd) {
+        return FormationStationStopsPlayerLedFollow(FormationSlotRead::NoSpot, 3, 3, true, leaderStands, botLeaderYd,
+            1.5f);
+    };
+
+    // NoSpot + standing player + drinking bot (seated, no core follow): no action, the drink goes on.
+    bool const stop = stopApplies(true, 4.0f);
+    CHECK(stop);
+    CHECK(FormationStationStopHoldsFollow(stop, false));
+    CHECK(!FormationStationStandsForFollow(stop, true, false, false));
+
+    // The player walks: the follow is useful at once.
+    bool const walking = stopApplies(false, 4.0f);
+    CHECK(!walking);
+    CHECK(!FormationStationStopHoldsFollow(walking, false));
+
+    // A follow motion still runs: the action runs to stop it once, then yields.
+    CHECK(!FormationStationStopHoldsFollow(stop, true));
+    CHECK(FormationStationStopHoldsFollow(stop, false));
+
+    // Far bot: unchanged, the follow stays useful; an already standing bot is not stood again.
+    bool const far = stopApplies(true, 30.0f);
+    CHECK(!far);
+    CHECK(!FormationStationStopHoldsFollow(far, false));
+    CHECK(!FormationStationStandsForFollow(stop, true, false, true));
+}
+
+// #1265: 2 yd behind, spread 1.5 yd, never more than 10 yd back; the walk goes to the finalized point on its ground z,
+// a candidate finalizing moved more than 1 yd is refused, and the sleeper is judged at that ground z, never the player's.
+// O's cases (was FormationFallbackClear / FormationAwaySpot): the plain back spot and the side away from the pack ask
+// the same idle-pack check (range plus margin, and sight from the point judged).
+static void TestBackSpot()
+{
+    auto const sees = [](StandPullIdlePack const&, float, float, float) { return true; };
+    auto const freePath = [](float&, float&, float&) { return true; };
+    float x = 0.0f, y = 0.0f, z = 99.0f;
+
+    CHECK(FormationStationBackSpot(10.0f, 20.0f, 1.0f, 0.0f, nullptr, 0, nullptr, 0, sees, freePath, x, y, z));
+    CHECK(Near(x, 8.0f) && Near(y, 20.0f) && Near(z, 1.0f));
+
+    // Spread: a spot another member took (1.5 yd apart) is skipped.
+    FormationStationSpot const taken{8.0f, 20.0f};
+    CHECK(FormationStationBackSpot(10.0f, 20.0f, 1.0f, 0.0f, nullptr, 0, &taken, 1, sees, freePath, x, y, z));
+    CHECK(Near(FormationStationDistance(x, y, taken.x, taken.y), kFormationStationApartYd, 0.01f));
+    CHECK(Near(x, 6.5f) && Near(y, 20.0f));
+
+    // Never further than 10 yd behind: the last candidate is 9.5 yd and no candidate is past 10 yd.
+    float maxYd = 0.0f;
+    auto const farOnly = [&](float& px, float& py, float& pz) {
+        pz = 2.0f;
+        float const d = FormationStationDistance(10.0f, 20.0f, px, py);
+        maxYd = maxYd > d ? maxYd : d;
+        return d > 9.4f;
+    };
+    CHECK(FormationStationBackSpot(10.0f, 20.0f, 1.0f, 0.0f, nullptr, 0, nullptr, 0, sees, farOnly, x, y, z));
+    CHECK(Near(FormationStationDistance(10.0f, 20.0f, x, y), 9.5f, 0.01f) && maxYd <= 10.0f + 1e-3f && Near(z, 2.0f));
+
+    // No route the path check accepts: no back spot at all (the follow stays as it was).
+    auto const refusedPath = [](float&, float&, float&) { return false; };
+    CHECK(!FormationStationBackSpot(10.0f, 20.0f, 1.0f, 0.0f, nullptr, 0, nullptr, 0, sees, refusedPath, x, y, z));
+
+    // The path check finalizes the point: a wall clip that moved it more than 1 yd is refused, 1 yd is kept.
+    auto const shift1_2 = [](float& px, float&, float&) { px += 1.2f; return true; };
+    CHECK(!FormationStationBackSpot(10.0f, 0.0f, 0.0f, 0.0f, nullptr, 0, nullptr, 0, sees, shift1_2, x, y, z));
+    auto const shift1_0 = [](float& px, float&, float&) { px += 1.0f; return true; };
+    CHECK(FormationStationBackSpot(10.0f, 0.0f, 0.0f, 0.0f, nullptr, 0, nullptr, 0, sees, shift1_0, x, y, z));
+    CHECK(Near(x, 9.0f));
+
+    // A pack at (-1.6, 0, 5.0), waking at 0.5 (plus the 3 yd margin), covers the finalized ground z 3.0 (2 yd away) but
+    // not the player's z 0 (5 yd away); the first clear finalized place is 4.6 yd behind.
+    StandPullIdlePack const pack{-1.6f, 0.0f, 0.5f, 5.0f};
+    auto const clipGround = [](float& px, float&, float& pz) {
+        px += 0.4f;
+        pz = 3.0f;
+        return true;
+    };
+    int seen = 0;
+    auto const seesGround = [&](StandPullIdlePack const&, float, float, float sz) {
+        ++seen;
+        CHECK(Near(sz, 3.0f));
+        return true;
+    };
+    CHECK(FormationStationBackSpot(0.0f, 0.0f, 0.0f, 0.0f, &pack, 1, nullptr, 0, seesGround, clipGround, x, y, z));
+    CHECK(Near(x, -4.6f, 0.01f) && Near(y, 0.0f) && Near(z, 3.0f));
+    CHECK(seen == 2);
+
+    // A sleeper on another floor is outside the 3D waking range and is not asked.
+    StandPullIdlePack const upper{-2.0f, 0.0f, 5.0f, 12.0f};
+    bool askedUpper = false;
+    auto const seesUpper = [&](StandPullIdlePack const&, float, float, float) { askedUpper = true; return true; };
+    auto const groundOnly = [](float&, float&, float& pz) { pz = 3.0f; return true; };
+    CHECK(FormationStationBackSpot(0.0f, 0.0f, 0.0f, 0.0f, &upper, 1, nullptr, 0, seesUpper, groundOnly, x, y, z));
+    CHECK(!askedUpper && Near(x, -2.0f) && Near(z, 3.0f));
+
+    // The bot's own route is judged: near candidates whose routes are refused are skipped, 5 yd is taken.
+    auto const routeFar = [](float& px, float& py, float& pz) {
+        pz = 3.0f;
+        return FormationStationDistance(0.0f, 0.0f, px, py) > 4.9f;
+    };
+    CHECK(FormationStationBackSpot(0.0f, 0.0f, 0.0f, 0.0f, nullptr, 0, nullptr, 0, sees, routeFar, x, y, z));
+    CHECK(Near(x, -5.0f, 0.01f) && Near(z, 3.0f));
+
+    // O's cases: the plain back spot asks the pack check; a pack covering the whole line behind leaves no back spot.
+    {
+        float bx = 0.0f, by = 0.0f, bz = 0.0f;
+        StandPullIdlePack const rear{-20.0f, 0.0f, 20.0f, 0.0f, 1};
+        CHECK(!FormationStationBackSpot(0.0f, 0.0f, 0.0f, 0.0f, &rear, 1, nullptr, 0, sees, freePath, bx, by, bz));
+        StandPullIdlePack const far{-30.0f, 0.0f, 20.0f, 0.0f, 1};
+        CHECK(FormationStationBackSpot(0.0f, 0.0f, 0.0f, 0.0f, &far, 1, nullptr, 0, sees, freePath, bx, by, bz));
+        CHECK(Near(bx, -2.0f));
+        StandPullIdlePack const ahead{14.0f, 0.0f, 12.0f, 0.0f, 2};
+        CHECK(FormationStationBackSpot(0.0f, 0.0f, 0.0f, 0.0f, &ahead, 1, nullptr, 0, sees, freePath, bx, by, bz));
+        CHECK(Near(bx, -2.0f) && Near(by, 0.0f));
+        // A pack behind blocks the line; the helper takes the side away from it (here in front of the player).
+        StandPullIdlePack const behind{-14.0f, 0.0f, 12.0f, 0.0f, 3};
+        CHECK(FormationStationBackSpot(0.0f, 0.0f, 0.0f, 0.0f, &behind, 1, nullptr, 0, sees, freePath, bx, by, bz));
+        CHECK(Near(bx, 2.0f) && Near(by, 0.0f));
+        // Packs in front and behind: the line behind is refused and the away side is toward the front pack.
+        StandPullIdlePack const both[] = {{20.0f, 0.0f, 20.0f, 0.0f, 4}, rear};
+        CHECK(!FormationStationBackSpot(0.0f, 0.0f, 0.0f, 0.0f, both, 2, nullptr, 0, sees, freePath, bx, by, bz));
+        // Packs on every side: no place beside the player.
+        StandPullIdlePack const around[] = {{14.0f, 0.0f, 12.0f, 0.0f, 5}, {-14.0f, 0.0f, 12.0f, 0.0f, 6},
+            {0.0f, 14.0f, 12.0f, 0.0f, 7}, {0.0f, -14.0f, 12.0f, 0.0f, 8}};
+        CHECK(!FormationStationBackSpot(0.0f, 0.0f, 0.0f, 0.0f, around, 4, nullptr, 0, sees, freePath, bx, by, bz));
+        // A pack behind a wall counts for nothing; the visible pack ahead leaves the back spot clear.
+        StandPullIdlePack const packs[] = {{-6.0f, 0.0f, 12.0f, 0.0f, 9}, {14.0f, 0.0f, 12.0f, 0.0f, 10}};
+        auto const wall = [](StandPullIdlePack const& p, float, float, float) { return p.id != 9; };
+        CHECK(FormationStationBackSpot(0.0f, 0.0f, 0.0f, 0.0f, packs, 2, nullptr, 0, wall, freePath, bx, by, bz));
+        CHECK(Near(bx, -2.0f));
+    }
+}
+
+// #1265 item 3: a group behind a wall or on another floor does not count (the existing 3D range and sight test).
+static void TestWallAndFloor()
+{
+    StandPullIdlePack const wall{6.0f, 0.0f, 20.0f, 0.0f}; // same floor, in range, no sight
+    float x = 5.0f, y = 0.0f, z = 0.0f;
+    FormationSightMemory sight;
+    int asked = 0;
+    auto const hidden = [&](StandPullIdlePack const&, float, float, float) { ++asked; return false; };
+    CHECK(FormationStationSafeSlot(x, y, z, 0.0f, 0.0f, 0.0f, &wall, 1, nullptr, 0, sight, 1000, hidden) ==
+        FormationSlotRead::Clear);
+    CHECK(asked == 1 && Near(x, 5.0f) && Near(z, 0.0f));
+    StandPullIdlePack const upper{6.0f, 0.0f, 5.0f, 12.0f}; // another floor: outside the 3D range
+    asked = 0;
+    CHECK(FormationStationSafeSlot(x, y, z, 0.0f, 0.0f, 0.0f, &upper, 1, nullptr, 0, sight, 2000, hidden) ==
+        FormationSlotRead::Clear);
+    CHECK(asked == 0 && Near(x, 5.0f));
+}
+
+// #1265 item 2: the place is judged after the turn (the tick rotates the slot back to the station's facing first) and at
+// once: a refused slot is never walked to.
+static void TestJudgeAfterTurn()
+{
+    float const degree = 3.14159265f / 180.0f;
+    FormationStationMemory memory;
+    FormationStationTick(memory, 3, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f, 5.0f, 0.0f, 0.0f, 0, false, 1000, false,
+        [](float&, float&, float&, bool) { return FormationSlotRead::Clear; });
+    float seenX = 0.0f, seenY = 0.0f;
+    bool once = false;
+    float const liveX = 5.0f * std::cos(30.0f * degree), liveY = 5.0f * std::sin(30.0f * degree);
+    FormationStationTick(memory, 3, 5.0f, 0.0f, 0.0f, 0.0f, 30.0f * degree, liveX, liveY, 0.0f, 0, false, 1200, true,
+        [&](float& x, float& y, float&, bool) {
+            seenX = x;
+            seenY = y;
+            once = true;
+            return FormationSlotRead::NoSpot;
+        });
+    CHECK(once && Near(seenX, 5.0f, 0.01f) && Near(seenY, 0.0f, 0.01f));
+    CHECK(memory.slotRead == FormationSlotRead::NoSpot && !memory.wantWalk);
+}
+
+// #1265 item 5: a turning player keeps one back spot until a turn past ~45 deg; a camping player keeps the spot it settled
+// on; a walking player (walking backwards included) is refused at once, searched for no back spot and never stops the follow.
+static void TestCampingTurningWalkingBackwards()
+{
+    float const degree = 3.14159265f / 180.0f;
+    FormationStationMemory turn;
+    auto const clear = [](float&, float&, float&, bool) { return FormationSlotRead::Clear; };
+    FormationStationTick(turn, 3, 5.0f, 0.0f, 0.0f, 0.0f, 0.0f, 5.0f, 0.0f, 0.0f, 0, false, 1000, false, clear);
+    CHECK(Near(turn.stableLeaderFacing, 0.0f));
+    FormationStationTick(turn, 3, 5.0f, 0.0f, 0.0f, 0.0f, 20.0f * degree, 5.0f, 0.0f, 0.0f, 0, false, 1200, false, clear);
+    CHECK(Near(turn.stableLeaderFacing, 0.0f));
+    FormationStationTick(turn, 3, 5.0f, 0.0f, 0.0f, 0.0f, 90.0f * degree, 5.0f, 0.0f, 0.0f, 0, false, 1400, false, clear);
+    CHECK(Near(turn.stableLeaderFacing, 90.0f * degree));
+
+    StandPullIdlePack const pack{21.5f, 0.0f, 20.0f, 0.0f}; // wakes at (1.5, 0) but not at (-2, 0)
+    auto const sees = [](StandPullIdlePack const&, float, float, float) { return true; };
+    auto const freePath = [](float&, float&, float&) { return true; };
+    FormationStationMemory camp;
+    auto const refuseBack = [&](float& x, float& y, float& z, bool leaderStands) {
+        if (!leaderStands)
+            return FormationStationMovingRead(x, y, z, &pack, 1, sees);
+        FormationSightMemory sight;
+        FormationSlotRead const read =
+            FormationStationSafeSlot(x, y, z, 0.0f, 0.0f, 0.0f, &pack, 1, nullptr, 0, sight, 1000, sees);
+        if (read == FormationSlotRead::NoSpot)
+        {
+            float bx = x, by = y, bz = z;
+            if (FormationStationBackSpot(0.0f, 0.0f, 0.0f, camp.stableLeaderFacing, &pack, 1, nullptr, 0, sees,
+                    freePath, bx, by, bz))
+            {
+                x = bx;
+                y = by;
+                z = bz;
+                return FormationSlotRead::Replaced;
+            }
+        }
+        return read;
+    };
+    FormationStationTick(camp, 3, 10.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.5f, 0.0f, 0.0f, 0, false, 1000, false, refuseBack);
+    CHECK(camp.slotRead == FormationSlotRead::Replaced && camp.wantWalk);
+    CHECK(Near(camp.slotX, -2.0f) && Near(camp.slotY, 0.0f));
+    FormationStationAimed(camp, 10.0f, 0.0f, 1000, true);
+    FormationStationTick(camp, 3, -2.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.5f, 0.0f, 0.0f, 0, false, 2600, false, refuseBack);
+    CHECK(camp.slotRead == FormationSlotRead::Replaced && !camp.wantWalk && !camp.walking && camp.settled);
+    CHECK(FormationStationKeepsRefusedSpot(camp, 3, 0, -2.0f, 0.0f, 0.0f, 0.0f, 0.0f));
+
+    // Walking player (walking backwards included): MovingRead refuses at once, no back spot, no walk.
+    FormationStationMemory moving;
+    FormationStationTick(moving, 3, 10.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.5f, 0.0f, 0.0f, 0, false, 1000, true,
+        [&](float& x, float& y, float& z, bool leaderStands) {
+            CHECK(!leaderStands);
+            return FormationStationMovingRead(x, y, z, &pack, 1, sees);
+        });
+    CHECK(moving.slotRead == FormationSlotRead::NoSpot && !moving.wantWalk && !moving.leaderStands);
+    CHECK(!FormationStationStopsPlayerLedFollow(moving.slotRead, 3, 3, true, moving.leaderStands, 6.0f, 1.5f));
+}
+
+static void TestPackReadOnceASecond()
+{
+    FormationPackRead read;
+    CHECK(FormationPackReadDue(read, 5000, 329, 7));
+    read = FormationPackRead{true, 5000, 329, 7, {}};
+    CHECK(!FormationPackReadDue(read, 5999, 329, 7));
+    CHECK(FormationPackReadDue(read, 6000, 329, 7));
+    CHECK(FormationPackReadDue(read, 5001, 0, 0));    // another map
+    CHECK(FormationPackReadDue(read, 5001, 329, 8));  // another instance
+    read.readMs = 0xFFFFFF00u;                        // the millisecond clock wraps
+    CHECK(!FormationPackReadDue(read, 0x00000010u, 329, 7));
+    CHECK(kFormationPackLookCap == 40);
+}
+
+// A full room: the nearest pack is read whatever its place in the unit list.
+static void TestPackReadTakesTheNearest()
+{
+    std::vector<std::pair<float, int>> units;
+    for (int i = 0; i < 45; ++i)
+        units.push_back({30.0f + 0.1f * i, i});
+    units.push_back({12.0f, 100}); // the 46th listed, the nearest
+    units.push_back({56.0f, 101}); // too far to matter
+    FormationPackNearest(units);
+    CHECK(units.size() == kFormationPackLookCap);
+    CHECK(units.front().second == 100);
+    for (auto const& unit : units)
+        CHECK(unit.first <= kFormationPackReadYd);
+}
+
+static void TestPlayerLedPackRadius()
+{
+    // A pack at (20, 0) with a wake range of 13 yd: a player's party's slot is refused inside 15 yd, not past it.
+    StandPullIdlePack pack{20.0f, 0.0f, 13.0f, 0.0f, 1};
+    CHECK(FormationPlayerPack(false, 60, 60, 0.0f, 0.0f, 0.0f, pack));
+    CHECK(!FormationStationPointClear(5.2f, 0.0f, 0.0f, &pack, 1));   // 14.8 yd from it
+    CHECK(FormationStationPointClear(4.8f, 0.0f, 0.0f, &pack, 1));    // 15.2 yd
+    // In an instance the levels and the leader's own place say nothing.
+    StandPullIdlePack low{2.0f, 0.0f, 13.0f, 0.0f, 2};
+    CHECK(FormationPlayerPack(false, 1, 60, 0.0f, 0.0f, 0.0f, low));
+    // ... and one on another floor is not kept at all.
+    StandPullIdlePack above{10.0f, 0.0f, 13.0f, 8.0f, 3};
+    CHECK(!FormationPlayerPack(false, 60, 60, 0.0f, 0.0f, 0.0f, above));
+    StandPullIdlePack step{10.0f, 0.0f, 13.0f, 4.0f, 4};
+    CHECK(FormationPlayerPack(false, 60, 60, 0.0f, 0.0f, 0.0f, step));
+}
+
+static void TestPlayerLedPackInTheWorld()
+{
+    StandPullIdlePack const at{20.0f, 0.0f, 13.0f, 0.0f, 1};
+    StandPullIdlePack pack = at;
+    CHECK(FormationPlayerPack(true, 55, 60, 0.0f, 0.0f, 0.0f, pack)); // five below: it counts
+    pack = at;
+    CHECK(!FormationPlayerPack(true, 54, 60, 0.0f, 0.0f, 0.0f, pack)); // six below: it does not
+    pack = at;
+    CHECK(FormationPlayerPack(true, 63, 60, 0.0f, 0.0f, 0.0f, pack));
+    pack = at; // the leader stands inside its wake range: he is there on purpose
+    CHECK(!FormationPlayerPack(true, 60, 60, 8.0f, 0.0f, 0.0f, pack));
+    pack = at; // just outside it
+    CHECK(FormationPlayerPack(true, 60, 60, 6.8f, 0.0f, 0.0f, pack));
+}
+
+// The check counts only for a player who stands: walking past a pack it never comes due.
+static void TestPlayerWalkingPastAPack()
+{
+    FormationPlayerStand stand;
+    for (std::uint32_t t = 0; t < 5000; t += 200)
+        CHECK(!FormationPlayerStandTick(stand, t * 0.007f, 0.0f, true, 1000 + t) && !stand.stands);
+    // A client whose moving flag never arrives: his place alone says so.
+    for (std::uint32_t t = 0; t < 5000; t += 200)
+        CHECK(!FormationPlayerStandTick(stand, 100.0f + t * 0.007f, 0.0f, false, 10000 + t) && !stand.stands);
+}
+
+static void TestPlayerStandingBesideAPack()
+{
+    FormationPlayerStand stand;
+    CHECK(!FormationPlayerStandTick(stand, 5.0f, 5.0f, false, 1000) && !stand.stands);
+    CHECK(!FormationPlayerStandTick(stand, 5.0f, 5.0f, false, 1900) && !stand.stands);
+    CHECK(FormationPlayerStandTick(stand, 5.1f, 5.0f, false, 2000) && stand.stands); // due once
+    CHECK(!FormationPlayerStandTick(stand, 5.1f, 5.0f, false, 3000) && stand.stands);
+    CHECK(!FormationPlayerStandTick(stand, 5.1f, 5.0f, true, 3100) && !stand.stands); // he walks on
+}
+
 int main()
 {
+    TestPlayerLedScope();
+    TestPlayerLedFollowStop();
+    TestPlayerLedStopLeavesMeal();
+    TestBackSpot();
+    TestWallAndFloor();
+    TestJudgeAfterTurn();
+    TestCampingTurningWalkingBackwards();
+    TestPackReadTakesTheNearest();
+    TestPlayerLedPackRadius();
+    TestPlayerLedPackInTheWorld();
+    TestPackReadOnceASecond();
+    TestPlayerWalkingPastAPack();
+    TestPlayerStandingBesideAPack();
     TestNeighboursRaysAreTheirOwn();
     TestLeaderWalksPastPacks();
     TestEighthSpotOnTheSecondTick();

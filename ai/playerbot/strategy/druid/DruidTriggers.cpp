@@ -115,11 +115,11 @@ bool FerociousBiteTimeTrigger::IsActive()
     if (AI_VALUE2(uint8, "combo", "current target") < 5)
         return false;
 
-    // At 5 CP bite when Rip is absent, or has 4 s or more left and the energy
-    // is there: the points are back before Rip needs them again. Rip lasts
-    // 12 s, so a longer wait meant the bite practically never came.
+    // At 5 CP bite only when Rip is absent (bleed-immune). With Rip up, five
+    // points arrive as a 12 s Rip expires, and when Rip is missing and
+    // castable Rip is the better finisher and outranks the bite.
     Aura* rip = ai->GetAura("rip", target, true);
-    return ShouldTimedBite(rip != nullptr, rip ? rip->GetDuration() : 0, AI_VALUE2(uint8, "energy", "self target"));
+    return ShouldBiteWithoutRip(rip != nullptr);
 }
 
 bool OocRebirthTrigger::IsTargetValid(Unit* target)

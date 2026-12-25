@@ -26,11 +26,12 @@ class HunterRaidFdWiringTest(unittest.TestCase):
         self.assertIn('"threat"', fn)
 
     def test_dungeon_path_unchanged(self):
-        # The old rule still decides outside raid groups (called by the
-        # raid gate for non-raid groups).
+        # Outside raid groups the raid gate adds nothing to the one safety check.
         policy = POLICY.read_text()
         start = policy.index("inline bool HunterFeignDeathRaidAllowed")
         fn = policy[start:policy.index("\n}\n", start)]
-        self.assertIn("HunterFeignDeathAllowed(othersPerAttacker)", fn)
+        self.assertIn("return !inRaidGroup ||", fn)
+
+
 if __name__ == "__main__":
     unittest.main()

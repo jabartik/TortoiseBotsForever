@@ -8,13 +8,19 @@
 #include "PossibleAttackTargetsValue.h"
 #include "AttackersValue.h"
 #include "playerbot/ServerFacade.h"
+#include "playerbot/CharmYieldPolicy.h"
 #include "playerbot/FourHorsemenRotationPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/MainTankPolicy.h"
 #include "host/TbGuidKey.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "playerbot/DungeonPlanMgr.h"
+#include "host/run/TbRunTuning.h"   // TankHoldsKillFirstBossOn
+#include "TargetChangeNote.h"
+#include "Map.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "../../../../runtime/PlayerbotAIStorage.h"
+#include "../../../../runtime/CommandedGroupQuery.h"
 
 using namespace ai;
 
@@ -165,6 +171,65 @@ namespace
     }
 } // namespace
 
+Unit* ai::HeldKillFirstBoss(PlayerbotAI* ai, Player* bot)
+{
+    // TortoiseBots.Run.TankHoldsKillFirstBoss: asked first, so that off nothing here is read.
+    if (!TortoiseBots::run::tuning::TankHoldsKillFirstBossOn())
+        return nullptr;
+    // Five-man dungeon runs: a raid's tank orders are its own.
+    Map* const map = bot ? bot->GetMap() : nullptr;
+    if (!ai || !map || !map->IsNonRaidDungeon() || !ai->IsTank(bot) ||
+        TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty())
+        return nullptr;
+
+    auto const plans = DungeonPlanSnapshot();
+    for (Unit* unit : bot->getAttackers())
+    {
+        // A boss immune to all damage is not held: its helpers are the fight then.
+        if (!unit || !unit->IsAlive() || unit->GetVictim() != bot || unit->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL))
+            continue;
+        // Only an encounter boss of the plans' boss table: trash has such rows too (Gordok Warlock, Druid of the Fang).
+        if (!plans->IsBossEntry(unit->GetMapId(), unit->GetEntry()))
+            continue;
+        const std::vector<BossTacticRow>* rows = GetBossTactics().Rows(unit->GetMapId(), unit->GetEntry());
+        if (!rows)
+            continue;
+        int first = 256;
+        int own = 256;
+        for (const BossTacticRow& row : *rows)
+        {
+            if (row.kind != BossTacticKind::KillFirst || !RowGateOpen(row, sPlayerbotAIConfig.dungeonRunAuraTactics,
+                    int(unit->GetHealthPct()), row.botAura && bot->HasAura(row.botAura)))
+                continue;
+            first = std::min(first, int(row.priority));
+            if (TacticSubjectEntry(row) == unit->GetEntry())
+                own = std::min(own, int(row.priority));
+        }
+        if (HeldBossIsFirst(own, first))
+            return unit;
+    }
+    return nullptr;
+}
+
+bool ai::HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe)
+{
+    if (!boss || !foe)
+        return true;
+
+    HeldBossFoeFacts facts;
+    facts.bossOnTank = true;
+    facts.isBoss = foe == boss;
+    facts.tankHoldRow = MarkHasTankHoldRow(foe);
+    Unit* const victim = foe->GetVictim();
+    Player* const member = victim ? victim->ToPlayer() : nullptr;
+    facts.victimMember = member && (member == bot || (bot->GetGroup() && member->GetGroup() == bot->GetGroup()));
+    if (facts.victimMember)
+    {
+        facts.inVictimMelee = foe->IsWithinMeleeRange(member);
+    }
+    return HeldBossTankMayTake(facts);
+}
+
 // mod-playerbots FindTankTargetSmartStrategy (a63c6b67, refined by 0a76fc1d):
 // bucket attackers by GetIntervalLevel instead of a flat lowest-threat
 // tournament. Loose mobs (nothing held) come first so adds get picked up;
@@ -173,7 +238,8 @@ namespace
 class FindTankTargetSmartStrategy : public FindNonCcTargetStrategy
 {
 public:
-    FindTankTargetSmartStrategy(PlayerbotAI* ai) : FindNonCcTargetStrategy(ai) {}
+    FindTankTargetSmartStrategy(PlayerbotAI* ai, Unit* heldBoss = nullptr) : FindNonCcTargetStrategy(ai),
+        heldBoss(heldBoss) {}
 
 public:
     virtual void CheckAttacker(Unit* attacker, ThreatManager* /*threatManager*/) override
@@ -190,6 +256,9 @@ public:
             return;
 
         if (IsCcTarget(attacker) || SkipsCrowdControlledTarget(ai, attacker)) return;
+
+        // With a kill-first boss on him the tank takes only what HeldBossLetsTankTake lets him.
+        if (heldBoss && !::ai::HeldBossLetsTankTake(ai, bot, heldBoss, attacker)) return;
 
         // #947 (liquid r3): a runner the reach action would stop at a damaging liquid's edge is no pick (ai::RunnerNotPicked): the tank
         // would attack, stop, drop and pick it again every tick, and build no threat on its other mobs meanwhile.
@@ -316,32 +385,96 @@ public:
         return false;
     }
 
+private:
+    Unit* const heldBoss;
 };
 
 
+Unit* ai::BoundKillFirstBoss(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai->IsTank(bot))
+        return nullptr;
+    ObjectGuid const guid = TortoiseBots::BotCommands::RunKillFirstBoss(bot);
+    if (guid.IsEmpty())
+        return nullptr;
+    Unit* const boss = ai->GetUnit(guid);
+    // The same vetoes as the smart tournament's candidates below (tank_ignore and the immune units are not listed).
+    if (!boss || !boss->IsAlive() || AttackersValue::CharmedAllyDamageBreakCharmed(boss, bot) ||
+        IsRangedOnlyHeld(ai, bot, boss) || ::ai::RunnerNotPicked(ai, bot, boss))
+        return nullptr;
+    std::list<ObjectGuid> const attackers =
+        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+    if (std::find(attackers.begin(), attackers.end(), guid) == attackers.end())
+        return nullptr;
+
+    ObjectGuid const ordered = ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get();
+    Player* const victim = boss->GetVictim() ? boss->GetVictim()->ToPlayer() : nullptr;
+    bool const orderedElsewhere = !ordered.IsEmpty() && ordered != guid && ai->GetUnit(ordered) &&
+        ai->GetUnit(ordered)->IsAlive();
+    bool const postLatched =
+        sPlayerbotAIConfig.dungeonRunTankPostKeepsUnit && ::ai::TankPostLatchedUnit(bot) != 0;
+    return TankBoundToKillFirstBoss(true, orderedElsewhere, victim && victim != bot && ai->IsTank(victim), postLatched)
+        ? boss : nullptr;
+}
+
 Unit* TankTargetValue::Calculate()
 {
+    auto const pick = [&](Unit* unit, targetchange::TargetPick rule) -> Unit*
+    {
+        if (unit)
+            NoteTargetPick(ai, lastTargetPick, unit, rule);
+        return unit;
+    };
+    auto const pickMark = [&](Unit* unit) -> Unit*
+    {
+        Group* const group = bot->GetGroup();
+        bool const skull = group && group->GetTargetIcon(7) == unit->GetGUID();
+        return pick(unit, skull ? targetchange::TargetPick::Skull : targetchange::TargetPick::Focus);
+    };
     if (Unit* explicitTarget = GetExplicitAttackTarget())
-        return explicitTarget;
+        return pick(explicitTarget, targetchange::TargetPick::Explicit);
+
+    // A possessed party member is still the party's job while nothing hurtable is on the tank (the invisible,
+    // damage-immune boss of the Possess does not count; a real add, or the boss once touchable again, does).
+    if (Unit* charmed = AttackersValue::CharmedAllyDamageBreakTarget(ai, bot))
+    {
+        bool hurtableCreature = false;
+        for (Unit* attacker : bot->getAttackers())
+        {
+            if (attacker && attacker->IsAlive() && attacker->GetTypeId() == TYPEID_UNIT &&
+                bot->IsValidAttackTarget(attacker) && !attacker->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL))
+            {
+                hurtableCreature = true;
+                break;
+            }
+        }
+        if (ai::CharmedAllyTankTakesMember(true, hurtableCreature))
+            return charmed;
+    }
 
     // Assigned Fankriss boss tanks keep threat during their off-tank turn
     // instead of joining the loose-add pick; a spare Fankriss tank takes the
     // raid's Spawns. Other attack and mark orders still win (both return
     // nothing while the tank is ordered elsewhere).
     if (Unit* boss = GetAssignedFankrissTankTarget(ai))
-        return boss;
+        return pick(boss, targetchange::TargetPick::TankFankriss);
     if (Unit* spawn = GetAssignedFankrissSpawnTankTarget(ai))
-        return spawn;
+        return pick(spawn, targetchange::TargetPick::TankFankriss);
     // An assigned Patchwerk main or soaker stays on Patchwerk (nothing while
     // it is ordered elsewhere).
     if (Unit* patchwerk = GetAssignedPatchwerkTankTarget(ai))
-        return patchwerk;
+        return pick(patchwerk, targetchange::TargetPick::TankPatchwerk);
 
     // A Four Horsemen mark carrier fights the horseman at its new corner:
     // the rotation outranks raid marks here, or the mark walks the tank
     // back into the mark it just left (DpsTargetValue keeps the same order).
     if (Unit* horseman = FourHorsemenRotationTarget(ai, bot))
-        return horseman;
+        return pick(horseman, targetchange::TargetPick::Horsemen);
+
+    // A living kill-first boss of the run's row stays the tank's target: the tournament below would leave it for a loose
+    // add as soon as the skull is on the tank (Cannon Master Willey's riflemen).
+    if (Unit* boss = BoundKillFirstBoss(ai, bot))
+        return pick(boss, targetchange::TargetPick::TankBoss);
 
     // mod-playerbots conditional tank RTI (LD-5, TankTargetValue.cpp:110-131):
     // take the marked target only when its victim is a non-tank (peel for
@@ -353,6 +486,10 @@ Unit* TankTargetValue::Calculate()
     Unit* rti = RtiTargetValue::CalculateFocus();
     if (rti && (AttackersValue::IsKeepoutSetAside(rti, bot) || AttackersValue::IgnoresTrainingDummy(rti, bot) ||
             PossibleAttackTargetsValue::LeftAsImmune(rti, bot)))   // nor a marked dummy, or an immune unit, without an order
+        rti = nullptr;
+    // A kill-first boss on this tank keeps him: a mark on another enemy does not walk him off it.
+    Unit* const heldBoss = HeldKillFirstBoss(ai, bot);
+    if (rti && !HeldBossLetsTankTake(ai, bot, heldBoss, rti))
         rti = nullptr;
     // A ranged_only subject is out of the melee tanks' reach: they take the adds and the boss's threat stays with the
     // ranged until it lands.
@@ -394,24 +531,24 @@ Unit* TankTargetValue::Calculate()
             if (Player* victimPlayer = dynamic_cast<Player*>(victim))
             {
                 if (!ai->IsTank(victimPlayer))
-                    return rti;
+                    return pickMark(rti);
                 PlayerbotAI* victimAi = PlayerbotAIStorage::Instance().GetAI(victimPlayer);
                 // The mark this tank is on, which is Skull after the focus
                 // fallback even when its own setting names another mark.
                 std::string myRti = MarkOn(rti);
                 if (!victimAi || victimAi->GetAiObjectContext()->GetValue<std::string>("rti")->Get() != myRti)
-                    return rti;
+                    return pickMark(rti);
             }
             else
-                return rti;
+                return pickMark(rti);
         }
         else if (!victim)
-            return rti;
+            return pickMark(rti);
     }
 
-    FindTankTargetSmartStrategy strategy(ai);
+    FindTankTargetSmartStrategy strategy(ai, heldBoss);
     if (Unit* target = FindTarget(&strategy))
-        return target;
+        return pick(target, targetchange::TargetPick::TankPick);
     // Only CC-marked mobs left: pick the last one up instead of idling.
-    return FindLastCcTarget();
+    return pick(FindLastCcTarget(), targetchange::TargetPick::LastCc);
 }

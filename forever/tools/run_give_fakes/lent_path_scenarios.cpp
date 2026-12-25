@@ -7,7 +7,9 @@
 #include "runtime/RunGivenItemRegistry.h"
 #include "ai/playerbot/policy/loot/RunRestJunkPolicy.h"
 #include "ai/playerbot/policy/profession/EnchantUpkeepPolicy.h"
+#include "host/TbPartyChatPure.h"
 
+#include <ctime>
 #include <sstream>
 #include <unordered_map>
 
@@ -31,11 +33,18 @@ namespace TortoiseBots
 {
 namespace poolbags
 {
-static bool HireItemMayLeave(Player*, Item const*) { return true; }
+static bool HireItemMayLeave(Player*, Item const* item)
+{
+    return !item || (!RunGivenItems::Has(item->guid.GetCounter()) && !item->m_lootGenerated);
+}
 static bool HireMoneyMayLeave(Player*, uint64) { return true; }
 }
 namespace hiretrade { static char const* const kHireMoneyRefusal = "no"; }
 namespace PlayerGivenItems { static bool Has(uint32, uint32, uint32) { return false; } }
+namespace partychat
+{
+static std::string Text(char const*, char const*, std::map<std::string, std::string> const& = {}) { return std::string(); }
+}
 }
 namespace tbhost::quest { static int32 RewardOrRequiredMoney(Quest const*) { return 0; } }
 #define TC_LOG_INFO(...) (void)0
@@ -55,6 +64,7 @@ struct GiveSource
 {
     std::list<Item*> offered;
     std::list<Item*> InventoryParseItems(std::string const&, IterateItemsMask) { return offered; }
+    template <typename... A> void TellPlayerNoFacing(A const&...) {}
 };
 struct GiveReceiver
 {
@@ -69,6 +79,7 @@ static bool GiveStacks(Player* bot, Player* receiver, GiveSource* ai)
     GiveReceiver* receiverAi = &theirAi;
     ChatHelper helper;
     ChatHelper* chat = &helper;
+    time_t lastHandoutAt = -1;
 #include "give_loop.inc"
     return moved;
 }

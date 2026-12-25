@@ -599,6 +599,9 @@ public:
     float GetValue(Action* action) override
     {
         // Only allow stealth actions
+        // "reach leader", "return to pull position" and the boss tactic walks stay refused: a bot-led run orders none of
+        // them to a stealthed member. Its orders walk a member by "come"/"walk", "return to pull position" runs only under
+        // "pull back" (the run orders pulls to its tank alone), and the other two are the bot's own walks, not orders.
         const std::string& actionName = action->GetName();
         if ((actionName == "unstealth") ||
             (actionName == "check stealth") ||
@@ -619,10 +622,12 @@ public:
             // A run's `come` and `walk` (its moves, gathers, walk-outs and recalls) are walked by this action; a walk casts nothing
             // and takes nobody out of stealth.
             (actionName == "return to stay position") ||
-            // The follow's walk to a formation slot: "follow" steps aside for it, so a veto leaves the bot standing. In a
-            // bot-led dungeon run only: elsewhere a slot is read against no idle pack (FormationIdlePacksRead).
-            ((actionName == "formation station") && TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed &&
-                bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid()) ||
+            // The follow's walk to a formation slot: "follow" steps aside for it, so a veto leaves the bot standing.
+            // Outside a bot-led run (a player leads his own bots) the slot is read against sleeping packs too, so the
+            // bot walks to its place stealthed. A bot-led run keeps its dungeon-only check.
+            ((actionName == "formation station") &&
+                (TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed ||
+                    (bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid()))) ||
             (actionName == "release pull hold") ||
             (actionName == "reach melee") ||
             (actionName == "reach sap") ||

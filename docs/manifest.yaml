@@ -88,6 +88,10 @@ nodes:
     path: play/features.md
     category: play
     summary: Catalog of what the ForeverCore build does, with its player commands, engine, pool, guild orders, market, queues, switches and defaults.
+  - id: play-party-chat
+    path: play/party-chat.md
+    category: play
+    summary: What the bots say in party chat when they drink, are ready, see a party member die, or take a quest or key item, and the limits of those lines; the item-leaving loot rule is not a text.
   - id: play-commands
     path: play/commands/README.md
     category: play
@@ -228,7 +232,7 @@ nodes:
   - id: play-dungeons-shadowfang-keep
     path: play/dungeons/shadowfang-keep.md
     category: play
-    summary: The Shadowfang Keep route for the run leader on map 33, with its level-24 party, ten legs, 319 steps, 64 pulls, eight boss steps, the run keys, the weak spots and the run.
+    summary: The Shadowfang Keep route for the run leader on map 33, with its level-24 party, ten legs, 305 steps, 64 pulls, eight boss steps, the run keys, the weak spots and the run.
   - id: play-dungeons-the-stockade
     path: play/dungeons/the-stockade.md
     category: play

@@ -3,6 +3,7 @@
 #include "CreatureData.h"
 #include "Player.h"
 #include "playerbot/HunterSwitchPolicy.h"
+#include "playerbot/policy/class/HunterArcaneShotPolicy.h"
 #include "playerbot/strategy/hunter/HunterValues.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 
@@ -18,6 +19,14 @@ namespace ai
     // "yes" for an item-cheat bot with no ranged weapon at all, and the melee
     // fallback has to stay available for that hunter.
     bool HunterHasLoadedRangedWeapon(PlayerbotAI* ai);
+
+    // TortoiseBots.Run.HunterStepOutRealRange / HunterStuckMelee: on only in a
+    // bot-led dungeon run (never a raid). Read on use so `.reload config` applies.
+    bool HunterStepOutRealRangeEnabled(Player* bot);
+    bool HunterStuckMeleeEnabled(Player* bot);
+    // The stuck-melee row: the mob is held by the tank/party, in melee reach,
+    // the dead-zone step is Stuck, and the key and its run gate are on.
+    bool HunterStuckMeleeActive(PlayerbotAI* ai, Unit* target);
 
     // [Turtle] Steady Shot weave gate: true when a Steady Shot started now
     // ends early enough that the next Auto Shot is not delayed. Shared by the
@@ -38,12 +47,46 @@ namespace ai
     {
     public:
         HunterStepOutAction(PlayerbotAI* ai, std::string name = "hunter step out",
-            std::string targetName = "current target")
-            : MovementAction(ai, std::move(name)), targetName(std::move(targetName)) {}
+            std::string targetName = "current target", bool waitsAfterFailedStep = true)
+            : MovementAction(ai, std::move(name)), targetName(std::move(targetName)),
+              waitsAfterFailedStep(waitsAfterFailedStep) {}
         bool Execute(Event& event) override;
 
     private:
         std::string targetName;
+        // False for the kite row: its trigger does not know the 1 s failure wait.
+        bool waitsAfterFailedStep;
+    };
+
+    // Trades no kit and walks nowhere: when the hunter is stuck in the shot's
+    // dead zone with no safe step left, faces the tank-held mob in melee reach
+    // and arms the auto-attack swing (the pet is never ordered). Only in a
+    // bot-led dungeon run, key TortoiseBots.Run.HunterStuckMelee.
+    class HunterStuckMeleeAction : public Action
+    {
+    public:
+        HunterStuckMeleeAction(PlayerbotAI* ai) : Action(ai, "hunter stuck melee", 1) {}
+        bool isUseful() override
+        {
+            Unit* target = AI_VALUE(Unit*, "current target");
+            if (!ai::HunterStuckMeleeActive(ai, target))
+                return false;
+            return !(bot->GetVictim() == target && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) &&
+                sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT));
+        }
+        bool Execute(Event& event) override
+        {
+            (void)event;
+            Unit* target = AI_VALUE(Unit*, "current target");
+            if (!ai::HunterStuckMeleeActive(ai, target))
+                return false;
+            if (!sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT))
+                sServerFacade.SetFacingTo(bot, target);
+            if (bot->GetVictim() == target && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+                return true;
+            bot->Attack(target, true);
+            return bot->GetVictim() == target && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING);
+        }
     };
 
     class CastAutoShotAction : public CastSpellAction
@@ -66,7 +109,13 @@ public:
     END_SPELL_ACTION()
 
     BEGIN_RANGED_SPELL_ACTION(CastArcaneShotAction, "arcane shot")
-        virtual bool isUseful() override { return HunterHasRangedAmmo(ai) && CastSpellAction::isUseful(); }
+        virtual bool isUseful() override
+        {
+            // Also gates Aimed Shot's fallback path, which bypasses ArcaneShotTrigger.
+            return HunterHasRangedAmmo(ai) &&
+                HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target")) &&
+                CastSpellAction::isUseful();
+        }
     END_SPELL_ACTION()
 
     // Forever's Beast Mastery dive-bomb, a shot on Arcane Shot's cooldown.
@@ -292,8 +341,8 @@ public:
     {
     public:
         CastFeignDeathAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "feign death") {}
-        // Not while a mob on the hunter has only the hunter on its threat list:
-        // it would evade (a scripted event resets). runtime/HunterFeignDeathPolicy.h
+        // Not while an enemy has nobody of the hunter's side left on its threat
+        // list without him: it would evade. forever/src/host/TbFeignDeath.h
         bool isUseful() override;
     };
 
@@ -316,6 +365,12 @@ public:
     {
     public:
         HunterMeleeRowAction(PlayerbotAI* ai, std::string spell) : CastMeleeSpellAction(ai, spell) {}
+
+        // The stuck-melee row is already in reach: never queue a reach walk.
+        std::string GetReachActionName() override
+        {
+            return ai::HunterStuckMeleeActive(ai, GetTarget()) ? std::string() : CastMeleeSpellAction::GetReachActionName();
+        }
 
         ActionThreatType getThreatType() override
         {
@@ -380,7 +435,8 @@ public:
         virtual bool isUseful()
         {
             Unit* target = GetTarget();
-            return CastMeleeSpellAction::isUseful() && (ai->HasStrategy("close", BotState::BOT_STATE_COMBAT) || bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING));
+            return CastMeleeSpellAction::isUseful() && (ai->HasStrategy("close", BotState::BOT_STATE_COMBAT) ||
+                bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) || ai::HunterStuckMeleeActive(ai, target));
         }
     };
 
@@ -508,11 +564,9 @@ public:
     class TrapOnTargetAction : public CastSpellAction
     {
     public:
-        // For vanilla, bots need to feign death before dropping the trap
-        TrapOnTargetAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, "feign death"), trapSpell(spell)
-        {
-            trapSpellID = AI_VALUE2(uint32, "spell id", trapSpell);
-        }
+        // The trap itself is cast, in combat too: no Feign Death first. All four
+        // traps share one cooldown; the rows' relevance says which one wins.
+        TrapOnTargetAction(PlayerbotAI* ai, std::string spell) : CastSpellAction(ai, spell) {}
 
     protected:
         // Traps don't really have target for the spell
@@ -522,7 +576,7 @@ public:
         virtual std::string GetTrapTargetName() { return "current target"; }
 
         // The trap spell that will be used
-        std::string GetTrapSpellName() const { return trapSpell; }
+        std::string GetTrapSpellName() const { return GetSpellName(); }
 
         std::string GetReachActionName() override { return "reach melee"; }
         std::string GetTargetQualifier() override { return GetTrapSpellName(); }
@@ -530,20 +584,13 @@ public:
 
         // Only the CC trap still walks to its target first (a freezing trap
         // is laid where the CC target will be). The damage/slow traps are
-        // laid at the hunter's feet only when the target is already in melee
-        // reach (HunterTrapTargetInReach): the walk took group hunters into
-        // the tank's mob and the trap was never cast (#1018).
+        // laid at the hunter's feet only where they catch the target: the walk
+        // took group hunters into the tank's mob and the trap was never cast
+        // (#1018).
         virtual bool WalksToTrapTarget() const { return false; }
 
-        bool isUseful() override
-        {
-            if (!CastSpellAction::isUseful())
-                return false;
-            if (WalksToTrapTarget())
-                return true;
-            Unit* trapTarget = AI_VALUE(Unit*, GetTrapTargetName());
-            return trapTarget && (trapTarget == bot || HunterTrapTargetInReach(bot->GetDistance(trapTarget)));
-        }
+        bool isUseful() override;
+        bool isPossible() override;
 
         NextAction** getPrerequisites() override
         {
@@ -555,25 +602,29 @@ public:
             const std::string targetName = GetTrapTargetName();
 
             // Generate the reach action with qualifiers
-            std::vector<std::string> qualifiers = { spellName, targetName, trapSpell };
+            std::vector<std::string> qualifiers = { spellName, targetName, GetTrapSpellName() };
             const std::string qualifiersStr = Qualified::MultiQualify(qualifiers, "::");
-            return NextAction::merge(NextAction::array(0, new NextAction(reachAction + "::" + qualifiersStr), NULL), Action::getPrerequisites());
+            // Melee reach ends short of the trap's radius: the step closes the rest.
+            return NextAction::merge(NextAction::array(0, new NextAction(reachAction + "::" + qualifiersStr),
+                new NextAction("freeze trap step"), NULL), Action::getPrerequisites());
         }
 
-        bool isPossible() override
-        {
-            // If the trap spell and feign death are not on cooldown
-            return sServerFacade.IsSpellReady(bot, trapSpellID) && sServerFacade.IsSpellReady(bot, 5384);
-        }
+    private:
+        // A trap laid where the hunter stands catches this enemy.
+        bool Catches(Unit* enemy);
+        // The party is hitting it (or it is bleeding): a freeze would break at once.
+        bool PartyHits(Unit* enemy);
+        // A trap laid now catches its target, and a freezing one nothing the party hits.
+        bool HasCatch();
+    };
 
-        NextAction** getContinuers() override
-        {
-            return NextAction::merge(NextAction::array(0, new NextAction(trapSpell, ACTION_PASSTROUGH), NULL), CastSpellAction::getContinuers());
-        }
-
-private:
-        std::string trapSpell;
-        uint32 trapSpellID;
+    // The walk of the freezing trap on a CC target, past melee reach onto the trap's radius.
+    class HunterFreezeTrapStepAction : public MovementAction
+    {
+    public:
+        HunterFreezeTrapStepAction(PlayerbotAI* ai) : MovementAction(ai, "freeze trap step") {}
+        bool isUseful() override;
+        bool Execute(Event& event) override;
     };
 
     class TrapOnCcTargetAction : public TrapOnTargetAction
@@ -603,7 +654,7 @@ private:
 
         bool Execute(Event& event) override
         {
-            // The trap could come just after feign death, so better remove it
+            // A feigning hunter stands up to lay it
             ai->RemoveAura("feign death");
             return CastSpellAction::Execute(event);
         }

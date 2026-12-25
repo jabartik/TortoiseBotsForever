@@ -42,7 +42,7 @@ Druids fulfill Tank, Healer, Melee DPS, or Ranged Caster roles using flexible sh
 - Builds combo points using *Claw*, *Rake*, and *Shred*, spending points on *Rip* and *Ferocious Bite*; fires *Tiger's Fury* as a damage buff.
 - On Forever, a Feral cat with the talent casts *Shifting Power* when its energy is 50 or less and it still has mana: the conversion refills the energy bar, ranked below *Innervate* for a thirsty healer and above the *Faerie Fire* refresh. The row exists only in the Forever build. No trainer on this core teaches the spell and the automated `.tb train` pass did not apply it, so a pooled bot needs `.tb learn` before the row can fire.
 - Drops threat with *Cower* at medium threat (60% or more) in party and raid encounters.
-- Fires *Ferocious Bite* early on targets below 25% health with 1 or more combo points (against targets under 4000 health — bosses stay on Rip). The early execute bite ignores *Rip* and outranks it; the timed 5-combo-point bite fires on a missing *Rip*, or with 4 seconds or more left on it and 60 energy.
+- Fires *Ferocious Bite* early on targets below 25% health with 1 or more combo points (against targets under 4000 health — bosses stay on Rip). The early execute bite ignores *Rip* and outranks it; the timed 5-combo-point bite fires only when *Rip* is absent (a bleed-immune target), because when *Rip* is missing and castable *Rip* is the better finisher and outranks it.
 - Out of combat or in battlegrounds, prowling cats keep normal objective movement and routines.
 - A prowling druid still ends a pull's join window on time.
 - Off-heals wounded allies (*Regrowth*, *Healing Touch* by wound band) per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
@@ -116,10 +116,12 @@ The presets follow the level-60 picks of Forever druids on aotc.gg (read 2026-11
 
 | Spec Name | Role | 60 Points (Balance / Feral / Restoration) | Key Talents |
 | :--- | :--- | :--- | :--- |
-| **Balance** | Ranged DPS | `38 / 0 / 13` | Moonkin Form, Eclipse, Moonfury, Vengeance, Insect Swarm. |
+| **Balance** | Ranged DPS | `38 / 0 / 13` | Moonkin Form (level 40), Eclipse, Vengeance, Insect Swarm, Genesis, Dreamstate, Improved Starfire. |
 | **Feral (Cat)** | Melee DPS | `9 / 32 / 10` | Predatory Discipline, Shifting Power, Blood Frenzy 2/2, Feral Instinct, Leader of the Pack, Lacerate, Primal Bite, Rend and Tear, Heart of the Wild. |
 | **Feral (Bear)** | Tank | `9 / 32 / 10` | Thick Hide, Feral Instinct, Blood Frenzy 1/2, Leader of the Pack, Lacerate, Primal Bite, Rend and Tear, Heart of the Wild; none of the cat's Predatory Discipline or Shifting Power. |
-| **Restoration** | Healer | `13 / 0 / 38` | Swiftmend, Nature's Swiftness, Wild Growth, Bloom, Gift of Nature. |
+| **Restoration** | Healer | `13 / 0 / 38` | Swiftmend (level 29), Wild Growth (level 40), Nature's Swiftness, Bloom, Gift of Nature. |
+
+The client rework of 25 November 2026 changed the Balance tree: *Improved Starfire* has 2 ranks and *Dreamstate* stands where *Moonfury* was. The Balance build keeps its other picks and puts the 3 points that freed into *Genesis*; this has not been measured on a training dummy yet.
 
 The bear build is Wowhead's Forever dungeon and raid "Mono Bear" (guide by L0uki, updated 2026-12-02): the census above has no separate bear spec, and its feral picks are mostly cats. The bear spends its points in that guide's levelling order with the bear's talents in place of the cat's, so a level 22 bear already has Thick Hide.
 

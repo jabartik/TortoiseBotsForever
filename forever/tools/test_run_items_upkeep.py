@@ -82,7 +82,6 @@ class NothingTakesALentStackByEntry(unittest.TestCase):
     def test_the_stacks_a_cleanup_picks_skip_lent_ones(self):
         for path, pick in ((ACTIONS / "DestroyItemAction.cpp", "bot->DestroyItem("),
                            (ROOT / "ai" / "playerbot" / "PlayerbotAI.cpp", "bot->DestroyItem(foodItem"),
-                           (HOST / "TbHostPetFactory.cpp", "bot->DestroyItem(spare"),
                            (HOST / "TbPoolBags.cpp", "bot->DestroyItem(slot, std::uint8_t(k)")):
             text = path.read_text()
             since = 0

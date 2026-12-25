@@ -44,14 +44,6 @@ void WorldPacketHandlerStrategy::InitNonCombatTriggers(std::list<TriggerNode*> &
         NextAction::array(0, new NextAction("tell cannot equip", relevance), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "activate taxi",
-        NextAction::array(0, new NextAction("remember taxi", relevance), new NextAction("taxi", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
-        "taxi done",
-        NextAction::array(0, new NextAction("taxi", relevance), NULL)));
-
-    triggers.push_back(new TriggerNode(
         "loot response",
         NextAction::array(0, new NextAction("store loot", relevance), NULL)));
 

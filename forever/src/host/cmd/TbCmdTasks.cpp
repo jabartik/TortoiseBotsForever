@@ -17,6 +17,8 @@
 #include "ObjectAccessor.h"
 #include "Player.h"
 
+#include "host/player/TbPlayerAuthPure.h"
+#include "host/player/TbPlayerGmContext.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/TbAddonChannel.h"
 #include "host/run/TbRunTasks.h"
@@ -96,10 +98,14 @@ bool ResolveCommanderParty(ChatHandler* handler, std::string const& botHint, Obj
                 commander = ObjectAccessor::FindPlayer(cg);
         }
     }
+    bool const gm = sender ? TortoiseBots::player::CallerIsGameMaster(sender) : true;
     if (!commander)
     {
         code = sender ? "not-bound" : "needs-player-sender";
-        detail = sender ? "you have no bound bots (`.tb master <bot|party> <commander>`)" : "from the console, name a bound bot or run as a GM character";
+        detail = sender ? TortoiseBots::player::BotOrGmText(gm,
+            "you have no bound bots (`.tb master <bot|party> <commander>`)",
+            "you command no bots yet: bind your own with .bot commander bind party (or .bot commander bind <LeadBot> [<Bot> ...] [inparty])")
+            : "from the console, name a bound bot or run as a GM character";
         return false;
     }
 
@@ -109,7 +115,9 @@ bool ResolveCommanderParty(ChatHandler* handler, std::string const& botHint, Obj
     if (!ResolveBinding(commanderGuid, leadGuid, memberGuids))
     {
         code = "not-bound";
-        detail = "you have no bound bots (`.tb master <bot|party> <commander>`)";
+        detail = TortoiseBots::player::BotOrGmText(gm,
+            "you have no bound bots (`.tb master <bot|party> <commander>`)",
+            "you command no bots yet: bind your own with .bot commander bind party (or .bot commander bind <LeadBot> [<Bot> ...] [inparty])");
         return false;
     }
 
@@ -126,7 +134,9 @@ bool ResolveCommanderParty(ChatHandler* handler, std::string const& botHint, Obj
     if (bots.empty())
     {
         code = "not-bound";
-        detail = "you command no bound bots in the world (use `.tb master`)";
+        detail = TortoiseBots::player::BotOrGmText(gm,
+            "you command no bound bots in the world (use `.tb master`)",
+            "your bound bots are not in the world; wait for them or bind your own with .bot commander bind party");
         return false;
     }
 
@@ -334,7 +344,10 @@ bool ResolveCmdTarget(Player* anchor, Player* sender, run::tasks::Verb verb, std
 bool HandleLootOpenUse(ChatHandler* handler, h3::Words const& args, std::string const& verb, size_t argStart)
 {
     if (argStart >= args.w.size())
-        return h3::Fail(handler, args, "cmd", "invalid", "usage: .tb cmd " + verb + " <my|guid|entry:<id>> [bot]" + (verb == "loot" ? " [itemId]" : ""));
+        return h3::Fail(handler, args, "cmd", "invalid", TortoiseBots::player::BotOrGmText(
+            TortoiseBots::player::CallerIsGameMaster(h3::SenderPlayer(handler)),
+            "usage: .tb cmd " + verb + " <my|guid|entry:<id>> [bot]" + (verb == "loot" ? " [itemId]" : ""),
+            "usage: .bot cmd " + verb + " <my|guid|entry:<id>> [bot]" + (verb == "loot" ? " [itemId]" : "")));
 
     std::string const& targetArg = args.w[argStart];
     if (verb == "use" && (AllDigits(targetArg) || h3::Lower(targetArg).rfind("item:", 0) == 0))
@@ -402,7 +415,10 @@ bool HandleLootOpenUse(ChatHandler* handler, h3::Words const& args, std::string 
 bool HandleGossip(ChatHandler* handler, h3::Words const& args, size_t argStart)
 {
     if (argStart >= args.w.size())
-        return h3::Fail(handler, args, "cmd", "invalid", "usage: .tb cmd gossip <my|guid|entry:<id>> [bot] [optionIndex|\"option text\"|text]");
+        return h3::Fail(handler, args, "cmd", "invalid", TortoiseBots::player::BotOrGmText(
+            TortoiseBots::player::CallerIsGameMaster(h3::SenderPlayer(handler)),
+            "usage: .tb cmd gossip <my|guid|entry:<id>> [bot] [optionIndex|\"option text\"|text]",
+            "usage: .bot cmd gossip <my|guid|entry:<id>> [bot] [optionIndex|\"option text\"|text]"));
 
     std::string const& targetArg = args.w[argStart];
     std::string maybeBot = (argStart + 1 < args.w.size()) ? args.w[argStart + 1] : std::string();

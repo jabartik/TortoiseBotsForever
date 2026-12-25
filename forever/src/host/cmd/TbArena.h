@@ -6,6 +6,7 @@
 
 #include "ChatCommand.h"
 #include "Define.h"
+#include "ObjectGuid.h"
 
 class ChatHandler;
 class Player;
@@ -17,8 +18,13 @@ namespace TortoiseBots
 namespace arena
 {
 bool HandleArena(ChatHandler* handler, Trinity::ChatCommands::Tail args);
+// `.tb spellcheck` (TbSpellCheck.h): the dummy bench's slot and boss dummy, with the bot's AI held while it casts.
+bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail args);
+bool HoldsAi(Player* bot);
 // The fights' own clock, run from the world tick (TbScripts.cpp OnBeforeMapsUpdate).
 void Update(uint32 diff);
+// A fight or dummy bench has this bot, from the teleport to the island until the fight ends: the master catch-up leaves it there.
+bool Holds(ObjectGuid bot);
 // A non-triggered cast of a player; only a bot that is in an arena fight or dummy bench is counted.
 void OnSpellCast(Player* player, SpellInfo const* spellInfo);
 // Damage hooks for the dummy parity bench (UnitScript::OnHitOutcome, OnDamageSpell and OnDamage in TbScripts.cpp).

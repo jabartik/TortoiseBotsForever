@@ -103,7 +103,7 @@ One JSON object per line, version 1. `seq` counts ticks of the capture from 1 an
  "run":{<run fields written between ticks, or all when key>},
  "out":{"order":"...","state":0,"phase":4,"step":322,"note":"...","say":""},
  "post":{<run fields this tick changed>},
- "tune":{"restLines":{...},"lightRestLines":{...},"walkFloorHealthPct":50,"restCapMs":60000,"patrolWaitMs":60000,
+ "tune":{"restLines":{...},"lightRestLines":{...},"walkFloorHealthPct":50,"restCapMs":120000,"patrolWaitMs":60000,
          "patrolPullCycleMs":90000,"patrolLapMaxWaitMs":1800000,"pullStallMs":180000,"idleStallMs":90000,
          "walkMovingCapMs":120000,"deepUnitYd":5,"wadeDepthYd":2.03128},
  "capUs":412}

@@ -13,6 +13,8 @@
 
 class Player;
 
+namespace ai { enum class ReturnPositionEvent; }
+
 namespace TortoiseBots
 {
 namespace h3
@@ -230,5 +232,13 @@ void HoldRunLead(ObjectGuid bot, bool on);
 // `owner` again (the run leader when the run is bot-led) and the hold remembered for it is forgotten, so a fight's end never replays it. A sight pull's own
 // hold is left alone. False with no engine or no follow taken.
 bool ReleaseHopStay(Player* bot, Player* owner);
+
+// The stored "return" position (PositionMap["return"]) is the run's to replace or clear (ReturnPositionPolicy.h): a run order that gives a bot a newer place
+// replaces it with that place; a step change, wipe, release, run end or the arrival after its fight clears it. `inRun` false (a player's own bot outside a
+// run) leaves it alone. World thread only.
+void ApplyReturnPositionEvent(Player* bot, bool inRun, ai::ReturnPositionEvent event, float x = 0.0f, float y = 0.0f,
+    float z = 0.0f, uint32 map = 0);
+// Replace the bot's return position with the stay point the run just set (a stay or stand order or hold).
+void SyncRunReturnToStay(Player* bot);
 }
 }

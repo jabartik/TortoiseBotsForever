@@ -13,8 +13,10 @@
 #include "TbBotMgr.h"
 #include "host/TbH3.h"
 #include "host/TbSpellHelpers.h"
+#include "host/run/TbRunHooks.h"
 #include "host/cmd/TbArenaPure.h"
 #include "host/cmd/TbBenchPure.h"
+#include "host/cmd/TbSpellCheck.h"
 
 #include "ai/playerbot/PlayerbotAI.h"
 #include "PlayerbotAIStorage.h"
@@ -45,6 +47,7 @@
 #include <cstddef>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -66,6 +69,8 @@ constexpr float kSlotArriveYd = 5.0f;
 constexpr float kSpawnDistanceYd = 20.0f;
 constexpr uint32 kSpawnDespawnMs = 150000;
 constexpr uint32 kHostileFaction = 14;
+constexpr uint32 kSpellCheckMaxMs = 30 * 60 * 1000;
+constexpr float kSpellCheckLeashYd = 60.0f;     // GM Island is on a continent map: a bot this far from the dummy has been moved
 
 struct Slot
 {
@@ -128,9 +133,13 @@ struct Fight
     bench::BenchTally bench;
     PendingSpellDmg pendingSpellDmg;
     bench::SwingMiss<ObjectGuid> swingMiss;
+    std::shared_ptr<spellcheck::Session> check;   // `.tb spellcheck`: the dummy is measured spell by spell
+    char const* checkEnded = "gone";
+    bool movedAway = false;     // something else moved the bot or runs it: leave it where it is
 };
 
 std::atomic<uint32> g_activeBenches{ 0 };
+std::atomic<uint32> g_activeChecks{ 0 };
 
 std::mutex& FightsMutex()
 {
@@ -455,9 +464,10 @@ bool SpawnAndEngage(Player* bot, Fight& fight)
             g_activeBenches.fetch_add(1, std::memory_order_relaxed);
         }
         fight.bench.BeginMana(uint32(bot->GetPower(POWER_MANA)));
-        if (Creature* dummy = SpawnCreature(bot, fight.spawns.front()))
+        if (Creature* dummy = SpawnCreature(bot, fight.spawns.front()); dummy && !fight.check)
             OrderAttackDummy(bot, dummy);
-        TC_LOG_INFO("tortoisebots", "[BENCH] start bot={} class={} level={} entry={} mob={} moblevel={} armor={} secs={} fightback={}",
+        if (!fight.check)
+            TC_LOG_INFO("tortoisebots", "[BENCH] start bot={} class={} level={} entry={} mob={} moblevel={} armor={} secs={} fightback={}",
             fight.botName, fight.classId, fight.level, fight.entry, fight.mobName, fight.mobLevel, fight.mobArmor,
             fight.durationMs / 1000, fight.fightBack ? 1 : 0);
     }
@@ -484,7 +494,14 @@ void Finish(Fight& fight, Outcome arenaOutcome, bench::Outcome benchOutcome = be
         fight.dummyActive = false;
         g_activeBenches.fetch_sub(1, std::memory_order_relaxed);
     }
-    if (fight.dummy)
+    if (fight.check)
+    {
+        g_activeChecks.fetch_sub(1, std::memory_order_relaxed);
+        spellcheck::Close(*fight.check, fight.checkEnded);
+        if (!fight.movedAway)
+            ClearDummyOrder(bot);
+    }
+    else if (fight.dummy)
     {
         if (bot)
             fight.bench.SampleMana(uint32(bot->GetPower(POWER_MANA)));
@@ -539,7 +556,7 @@ void Finish(Fight& fight, Outcome arenaOutcome, bench::Outcome benchOutcome = be
         if (Creature* creature = SpawnCreature(bot, guid); creature && creature->IsAlive())
             creature->DespawnOrUnsummon();
 
-    if (bot)
+    if (bot && !fight.movedAway)
     {
         if (!bot->IsAlive())
         {
@@ -556,13 +573,31 @@ void Finish(Fight& fight, Outcome arenaOutcome, bench::Outcome benchOutcome = be
     FreeSlot(fight.slot);
 }
 
+// Every `gone` end says why: the result line alone does not tell the causes apart.
+void EndGone(Fight& fight, char const* reason)
+{
+    Player* const bot = ObjectAccessor::FindConnectedPlayer(fight.botGuid);
+    TC_LOG_INFO("tortoisebots", "[ARENA] gone bot={} reason={} phase={} travel_ms={} connected={} inworld={} teleporting={} map={} slot={}",
+        fight.botName, reason, uint32(fight.phase), fight.travelMs, bot ? 1 : 0, bot && bot->IsInWorld() ? 1 : 0,
+        bot && bot->IsBeingTeleported() ? 1 : 0, bot ? int32(bot->GetMapId()) : -1, fight.slot);
+    Finish(fight, Outcome::Gone, bench::Outcome::Gone);
+}
+
 void TickFight(Fight& fight, uint32 diff, bool& done)
 {
     done = false;
     Player* bot = ObjectAccessor::FindPlayer(fight.botGuid);
     if (!bot)
     {
-        Finish(fight, Outcome::Gone, bench::Outcome::Gone);
+        // The teleport to another map hides the bot from FindPlayer until its worldport is answered: not gone yet.
+        if (fight.phase == Phase::Travel)
+        {
+            Player* const away = ObjectAccessor::FindConnectedPlayer(fight.botGuid);
+            fight.travelMs += diff;
+            if (StillOnTheWay(away != nullptr, away && away->IsBeingTeleported(), fight.travelMs))
+                return;
+        }
+        EndGone(fight, "bot-not-in-world");
         done = true;
         return;
     }
@@ -575,7 +610,7 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
         fight.travelMs += diff;
         if (fight.travelMs >= kTravelTimeoutMs)
         {
-            Finish(fight, Outcome::Gone, bench::Outcome::Gone);
+            EndGone(fight, "travel-timeout");
             done = true;
             return;
         }
@@ -602,9 +637,22 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
         fight.phaseMs += diff;
         if (fight.phaseMs < kReadyMs)
             return;
+        // Somebody moved the bot off its island slot in the last second: no dummy is spawned at its new place, and the
+        // bot is not sent back (movedAway).
+        Slot const& slot = Slots()[std::size_t(fight.slot)];
+        float const dx = bot->GetPositionX() - slot.x;
+        float const dy = bot->GetPositionY() - slot.y;
+        float const dz = bot->GetPositionZ() - slot.z;
+        if (bot->IsBeingTeleported() || bot->GetMapId() != kIslandMapId || dx * dx + dy * dy + dz * dz > kSlotArriveYd * kSlotArriveYd)
+        {
+            fight.movedAway = true;
+            EndGone(fight, "bot-left-the-arena");
+            done = true;
+            return;
+        }
         if (!SpawnAndEngage(bot, fight))
         {
-            Finish(fight, Outcome::Gone, bench::Outcome::Gone);
+            EndGone(fight, "no-spawn");
             done = true;
             return;
         }
@@ -615,6 +663,29 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
     }
 
     fight.fightMs += diff;
+    if (fight.check)
+    {
+        Creature* dummy = SpawnCreature(bot, fight.spawns.front());
+        if (dummy && dummy->IsAlive() && dummy->GetVictim())
+            dummy->AttackStop();
+        // Before any coordinate or attack: the bot is still here, beside the dummy, and nothing else runs it.
+        char const* ended = !dummy || !dummy->IsAlive() ? "dummy-gone"
+            : bot->IsBeingTeleported() || bot->GetMap() != dummy->GetMap() || !bot->IsWithinDist(dummy, kSpellCheckLeashYd)
+                ? "bot-left-the-arena"
+            : run::BotInLiveRun(bot) ? "in-a-run"
+            : !bot->IsAlive() ? "bot-died"
+            : fight.fightMs >= fight.durationMs ? "time-limit" : nullptr;
+        fight.movedAway = ended && (std::string(ended) == "bot-left-the-arena" || std::string(ended) == "in-a-run");
+        if (!ended && spellcheck::Step(*fight.check, bot, dummy, diff))
+            ended = "finished";
+        if (ended)
+        {
+            fight.checkEnded = ended;
+            Finish(fight, Outcome::Timeout);
+            done = true;
+        }
+        return;
+    }
     if (fight.dummy)
     {
         fight.bench.SampleMana(uint32(bot->GetPower(POWER_MANA)));
@@ -691,6 +762,55 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
         done = true;
     }
 }
+
+// The checks every fight needs, a slot, and the way there. False when it refused (and said so).
+bool Launch(ChatHandler* handler, Player* bot, Fight&& fight, int& slot)
+{
+    if (!bot->IsAlive())
+        return !Refuse(handler, bot->GetName(), "dead");
+    if (bot->IsInCombat())
+        return !Refuse(handler, bot->GetName(), "in-combat");
+
+    Map* map = bot->FindMap();
+    if (!map || map->IsDungeon() || map->IsBattlegroundOrArena() || bot->InBattleground())
+        return !Refuse(handler, bot->GetName(), "instance");
+
+    uint64 const key = bot->GetGUID().GetCounter();
+    {
+        std::lock_guard<std::mutex> lock(FightsMutex());
+        if (Fights().count(key))
+            return !Refuse(handler, bot->GetName(), "busy");
+    }
+    if (bot->IsBeingTeleported() || bot->IsInFlight())
+        return !Refuse(handler, bot->GetName(), "busy");
+
+    slot = FreeSlot();
+    if (slot < 0)
+        return !Refuse(handler, bot->GetName(), "no-slot");
+    Slot& spot = Slots()[std::size_t(slot)];
+
+    fight.botGuid = bot->GetGUID();
+    if (handler && handler->GetSession() && handler->GetSession()->GetPlayer())
+        fight.requesterGuid = handler->GetSession()->GetPlayer()->GetGUID();
+    fight.botName = bot->GetName();
+    fight.classId = bot->GetClass();
+    fight.level = bot->GetLevel();
+    fight.slot = slot;
+    fight.kit = CombatStrategies(bot);
+    fight.pet = HasLivingPet(bot);
+    fight.home = Home{ bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation() };
+
+    if (!bot->TeleportTo(WorldLocation(kIslandMapId, spot.x, spot.y, spot.z, bot->GetOrientation()), TELE_TO_NOT_UNSUMMON_PET))
+        return !Refuse(handler, bot->GetName(), "busy");
+    spot.taken = true;
+    if (fight.check)
+        g_activeChecks.fetch_add(1, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lock(FightsMutex());
+        Fights().emplace(key, std::move(fight));
+    }
+    return true;
+}
 } // namespace
 
 bool HandleArena(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
@@ -713,36 +833,7 @@ bool HandleArena(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 
     if (!tmpl)
         return Refuse(handler, bot->GetName(), "no-creature");
-    if (!bot->IsAlive())
-        return Refuse(handler, bot->GetName(), "dead");
-    if (bot->IsInCombat())
-        return Refuse(handler, bot->GetName(), "in-combat");
-
-    Map* map = bot->FindMap();
-    if (!map || map->IsDungeon() || map->IsBattlegroundOrArena() || bot->InBattleground())
-        return Refuse(handler, bot->GetName(), "instance");
-
-    uint64 const key = bot->GetGUID().GetCounter();
-    {
-        std::lock_guard<std::mutex> lock(FightsMutex());
-        if (Fights().count(key))
-            return Refuse(handler, bot->GetName(), "busy");
-    }
-    if (bot->IsBeingTeleported() || bot->IsInFlight())
-        return Refuse(handler, bot->GetName(), "busy");
-
-    int const slot = FreeSlot();
-    if (slot < 0)
-        return Refuse(handler, bot->GetName(), "no-slot");
-    Slot& spot = Slots()[std::size_t(slot)];
-
     Fight fight;
-    fight.botGuid = bot->GetGUID();
-    if (handler && handler->GetSession() && handler->GetSession()->GetPlayer())
-        fight.requesterGuid = handler->GetSession()->GetPlayer()->GetGUID();
-    fight.botName = bot->GetName();
-    fight.classId = bot->GetClass();
-    fight.level = bot->GetLevel();
     fight.entry = entry;
     fight.mobName = NameWithUnderscores(tmpl->Name);
     fight.count = parsed.count;
@@ -750,22 +841,61 @@ bool HandleArena(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     fight.dummy = parsed.dummy;
     fight.fightBack = parsed.fightBack;
     fight.durationMs = parsed.seconds * 1000u;
-    fight.slot = slot;
-    fight.kit = CombatStrategies(bot);
-    fight.pet = HasLivingPet(bot);
-    fight.home = Home{ bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation() };
-
-    if (!bot->TeleportTo(WorldLocation(kIslandMapId, spot.x, spot.y, spot.z, bot->GetOrientation()), TELE_TO_NOT_UNSUMMON_PET))
-        return Refuse(handler, bot->GetName(), "busy");
-    spot.taken = true;
-    {
-        std::lock_guard<std::mutex> lock(FightsMutex());
-        Fights().emplace(key, std::move(fight));
-    }
+    int slot = -1;
+    if (!Launch(handler, bot, std::move(fight), slot))
+        return true;
     if (parsed.dummy)
         return Say(handler, "started bot=" + bot->GetName() + " mode=dummy seconds=" + std::to_string(parsed.seconds) +
             " level=" + std::to_string(parsed.level) + " slot=" + std::to_string(slot));
     return Say(handler, "started bot=" + bot->GetName() + " slot=" + std::to_string(slot));
+}
+
+bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
+{
+    Words const words = Split(tail);
+    spellcheck::Args const args = spellcheck::ParseArgs(words.w);
+    if (!args.ok)
+        return Say(handler, "usage: .tb spellcheck <bot> [spell] [casts=5] | .tb spellcheck <bot> export [spell]");
+
+    Player* bot = ResolveBot(args.bot);
+    if (!bot)
+        return Refuse(handler, args.bot, "unknown-bot");
+    if (args.exportData)
+        return Say(handler, spellcheck::Export(bot, args));         // reads spell data only: the bot stays where it is
+    if (run::BotInLiveRun(bot))
+        return Refuse(handler, bot->GetName(), "in-a-run");
+    ObjectGuid requester;
+    if (handler->GetSession() && handler->GetSession()->GetPlayer())
+        requester = handler->GetSession()->GetPlayer()->GetGUID();
+    // A bot that plays with somebody else is never taken.
+    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (ai->HasRealPlayerMaster() && ai->GetLiveMaster()->GetGUID() != requester)
+        return Refuse(handler, bot->GetName(), "player-bot");
+
+    Fight fight;
+    CreatureTemplate const* tmpl = nullptr;
+    if (!FindDummyTemplate(fight.entry, tmpl))
+        return Refuse(handler, bot->GetName(), "no-creature");
+    fight.check = spellcheck::Open(bot, args, requester);
+    if (!fight.check)
+        return Refuse(handler, bot->GetName(), "no-spell");
+    fight.mobName = NameWithUnderscores(tmpl->Name);
+    fight.levelWanted = bench::kDefaultLevel;
+    fight.dummy = true;
+    fight.durationMs = kSpellCheckMaxMs;
+    int slot = -1;
+    if (Launch(handler, bot, std::move(fight), slot))
+        Say(handler, "spellcheck started bot=" + bot->GetName() + " slot=" + std::to_string(slot));
+    return true;
+}
+
+bool HoldsAi(Player* bot)
+{
+    if (g_activeChecks.load(std::memory_order_relaxed) == 0 || !bot)
+        return false;
+    std::lock_guard<std::mutex> lock(FightsMutex());
+    auto const it = Fights().find(bot->GetGUID().GetCounter());
+    return it != Fights().end() && it->second.check;
 }
 
 void Update(uint32 diff)
@@ -794,6 +924,12 @@ void Update(uint32 diff)
         else
             ++it;
     }
+}
+
+bool Holds(ObjectGuid bot)
+{
+    std::lock_guard<std::mutex> lock(FightsMutex());
+    return Fights().count(bot.GetCounter()) != 0;
 }
 
 void OnSpellCast(Player* player, SpellInfo const* spellInfo)
@@ -839,6 +975,12 @@ void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId, uint8 outcome)
     if (!owner || owner->GetGUID() != f->botGuid)
         return;
     bool const isPet = attacker != owner;
+    if (f->check)
+    {
+        if (!isPet)
+            spellcheck::OnHit(*f->check, spellId, outcome);
+        return;
+    }
     bool const crit = outcome == HIT_OUTCOME_CRIT;
     bool const miss = outcome == HIT_OUTCOME_MISS || outcome == HIT_OUTCOME_DODGE || outcome == HIT_OUTCOME_PARRY ||
         outcome == HIT_OUTCOME_RESIST;
@@ -869,6 +1011,8 @@ void OnDamageSpell(Unit* attacker, Unit* victim, uint32 damage, SpellInfo const*
     bool const isPet = attacker != owner;
     uint32 const spellId = spellInfo ? spellInfo->Id : 0;
     char const* name = spellInfo ? TbSpellHelpers::SpellName(spellInfo) : (isPet ? "pet_melee" : "melee");
+    if (f->check && !isPet)
+        spellcheck::OnDamage(*f->check, spellId, damage);
     // A missed swing arrives here with 0 damage and is no hit. It is still marked as seen below, so OnDamage does not count it either.
     if (spellInfo || !f->swingMiss.Take(attacker->GetGUID(), damage))
         f->bench.RecordDamage(spellId, name, damage, isPet, false);
@@ -931,7 +1075,16 @@ bool HandleArena(ChatHandler* handler, Trinity::ChatCommands::Tail args)
     return h3::NotBuilt(handler, args, "arena");
 }
 
+bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail args)
+{
+    return h3::NotBuilt(handler, args, "spellcheck");
+}
+
+bool HoldsAi(Player* /*bot*/) { return false; }
+
 void Update(uint32 /*diff*/) { }
+
+bool Holds(ObjectGuid /*bot*/) { return false; }
 
 void OnSpellCast(Player* /*player*/, SpellInfo const* /*spellInfo*/) { }
 
