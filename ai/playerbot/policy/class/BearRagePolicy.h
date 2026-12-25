@@ -10,7 +10,10 @@ namespace ai
     // Maul costs 15 rage (DB 9881): queued every swing from 15, keeping
     // the swing-slot spender live while threat ramps.
     constexpr uint32_t kBearMaulMinRage = 15;
-    inline bool ShouldQueueMaul(uint32_t rage) { return rage >= kBearMaulMinRage; }
+    // Bash costs 10 rage. While it is kept for a cast (BearKeptBashRage) the spenders gated here (Maul, a Lacerate
+    // stack being built, Primal Bite) leave that much behind: `keptRage`.
+    constexpr uint32_t kBearBashRage = 10;
+    inline bool ShouldQueueMaul(uint32_t rage, uint32_t keptRage = 0) { return rage >= kBearMaulMinRage + keptRage; }
 
     // Savage Bite (45736, Bear/Dire Bear only, 30 rage, 6 s cooldown, "high
     // threat", trained at 58): the 1.12 bear rage dump behind Maul, or free
@@ -24,9 +27,9 @@ namespace ai
     // Primal Bite (407995, 20 rage, 6 s cooldown, high threat) is the same
     // rage dump on the Forever data.
     constexpr uint32_t kBearPrimalBiteRage = 20;
-    inline bool ShouldPrimalBite(uint32_t rage, bool clearcasting)
+    inline bool ShouldPrimalBite(uint32_t rage, bool clearcasting, uint32_t keptRage = 0)
     {
-        return clearcasting || rage >= kBearPrimalBiteRage;
+        return clearcasting || rage >= kBearPrimalBiteRage + keptRage;
     }
 
     // Lacerate (1328617, 15 rage, 15 s bleed, stacks to five): build the
@@ -35,12 +38,13 @@ namespace ai
     constexpr uint32_t kBearLacerateMinRage = 15;
     constexpr uint8_t kBearLacerateMaxStacks = 5;
     constexpr uint32_t kBearLacerateRefreshMs = 4000;
-    inline bool ShouldLacerate(uint32_t rage, uint8_t stacks, uint32_t remainingMs)
+    inline bool ShouldLacerate(uint32_t rage, uint8_t stacks, uint32_t remainingMs, uint32_t keptRage = 0)
     {
         if (rage < kBearLacerateMinRage)
             return false;
+        // A full stack about to fall off is refreshed whatever is kept: rebuilding it costs five casts.
         if (stacks >= kBearLacerateMaxStacks)
             return remainingMs <= kBearLacerateRefreshMs;
-        return true;
+        return rage >= kBearLacerateMinRage + keptRage;
     }
 } // namespace ai

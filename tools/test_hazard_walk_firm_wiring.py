@@ -62,7 +62,7 @@ class HazardWalkFirmWiring(unittest.TestCase):
         step = step[:step.index("bool FleeWithPetAction::Execute(")]
         self.assertLess(step.index("ai::AoeRingSearch("), step.index("AoeLineExitPick(spots"))
         self.assertLess(step.index("AoeLineExitPick(spots"), step.index("*outcome = AoeStepOutcome::LedgeHeld;"))
-        self.assertIn("spot.free = spot.free && !wakesPack(wayTo(route));", step)
+        self.assertIn("spot.free = spot.free && !wakesPack(wayTo(route)) && !doorVetoed(x, y, z);", step)
         self.assertIn("if (!packGuard)\n            readSleepers();", step)
 
     def test_no_meal_drink_or_bandage_inside_a_cloud(self):

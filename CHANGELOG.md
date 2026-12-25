@@ -7,7 +7,9 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 
 - After a wipe, bot-led parties no longer walk through a gate a script keeps shut: they return past it, or the run pauses naming the gate (`TortoiseBots.Run.ReturnMindsGates`, off by default).
+- With `TortoiseBots.Run.BlinkMindsLanding = 1` (off) a run's mage does not Blink over a ledge line, into a sleeping pack, past a shut door or off a drop; it turns or stays.
 - Dungeon plans: Lower Blackrock Spire now walks the proven 535-step route on foot to Overlord Wyrmthalak, with the pit camp and three drops; passed a full run on core 0.1.44 (0 deaths, 0 wipes, 0 pauses).
+- Dungeon plans: Scholomance now runs its proven 542-step route in the geographic order, opening its gates, the Viewing Room Door and passing the hatchery; passed a full run on core 0.1.44 (0 deaths, 0 wipes, 0 pauses, 0 helps, all 11 bosses).
 - Dungeon plans have updated routes and stands for Deadmines, Razorfen Kraul, Scarlet Library and Cathedral, Blackfathom Deeps, Alcaz Prison, Dire Maul West, Maraudon Orange, Zul'Farrak, Blackrock Depths, and Stratholme Live.
 - The Drowned City plan now skips the flooded quarter because creatures stand deep underwater on ForeverCore, leaving 159 steps and 60 pulls.
 - Dungeon guides show each proven plan's steps, pulls, bosses, deaths, wipes, pauses, and helps; the Blackrock Depths guide notes the Emperor fight also kills Princess Moira.
@@ -35,6 +37,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - More optional run switches (default off): `TortoiseBots.Run.BlinkIdleGuard`, `StandPullShotLosAhead`, `PatrollerShotGate`, `PullShotStop`, `JunkAtRests`, `ReplanWalkToStand`, `RescueArrivalCancel`, `FleeFinishJoinerPct`, `StallShortStepOff`.
 - Additional optional run switches (default off): `TortoiseBots.Run.CrewSweepInsideRadius`, `GossipWaitCountsFight`, `QuestLootTooFarNext`, `TetherHoldAfterChecks`, `LeashLivePath`, `RestFightIdleMates`, `ReviveStandRead`, `HeldLeadJoinsOwnRow`.
 - Plan authors can now mark priority kill-first targets with step flag `32768`.
+- Kill-order boss fights: the tank stays on the kill-first boss, taunts an add only off a healer under half health and without walking; with two tanks only the one holding the boss is bound.
 - On ForeverCore 0.1.44, elite trash in dungeons hits much less hard than before, some bosses hit harder, and many caster spells deal less damage.
 - Bots alone open locked doors: with the key, or with a rogue who can pick the lock. With enemies near the door the party waits up to 60 seconds first (#1265)
 - A party with a real player is held at locked doors in five more dungeons (Dire Maul North and West, Scarlet Armory and Cathedral, Stratholme living) and told what opens them (#1265)
@@ -42,6 +45,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Plans of Blackrock Depths, Shadowfang Keep, Blackfathom Deeps, Gnomeregan and Dire Maul West open their doors before the party crosses them (#1265)
 - The status and the end line count the walks a run skipped and the shut doors it walked through, so such a run no longer reads as a clean one (#1265)
 - A run can drop up to 14 yards, and several drops in a row are played as one: the lead waits for late bots, and a bot that slips down early waits below (#1265)
+- A lead bot who slips down early on a chain of drops walks to the landing alone; each bot crosses from its own edge instead of being summoned (#1265)
 - Before a sneak row far members walk to the lead bot, and drinking ones are waited for
 - Bots walking to loot, out of a crowd or out of a cloud no longer pick a way or a spot that wakes an idle pack
 - A member possessed by Baroness Anastari is fought down until the charm breaks
@@ -53,6 +57,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Two hunter switches, off by default: `TortoiseBots.Run.HunterStepOutRealRange` and `TortoiseBots.Run.HunterStuckMelee`
 - `TortoiseBots.Run.HoldClearOfIdle` (off by default) now also keeps side steps and pets away from sleeping groups
 - `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit` (off by default): the run's skull stays while another living tank holds that enemy
+- With `TortoiseBots.Run.SideRoomGates = 1` a healer no longer targets a member behind a shut side-room gate that it would have to walk to (unseen or out of heal range) while another hurt member can be healed
+- A pet's idle-pack hold keeps its passive stance when a charm hold ends; the old stance returns when the idle hold ends
 - `TortoiseBots.Run.RestChaseClear` (off by default): no bot runs from a rest into a sleeping group; a ranged bot is judged by where it will stand
 - `TortoiseBots.Run.HoldClearOfIdle`: flee, `blink back`, climbs to another floor and formation places also keep clear of sleeping groups
 - `TortoiseBots.Run.OwnStepsShutDoors` (off by default): a bot's own steps cross no shut door; the run's orders and returns stay free
@@ -81,6 +87,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A refused `.bot` order names the `.bot` command that helps
 - A newer order or a fight cancels a kept jump order
 - Party invites: an owned bot, a hire or a claimed guild bot joins only its owner's, its hirer's or its guild controller's party, as with `.bot invite`; world bots nobody owns, and an alt set to play on its own, join as before
+- A won-roll loot fetch stays marked for the full 180 s a corpse is queued, so the last 60 s are no longer treated as nobody's
 
 ### Classes
 
@@ -99,12 +106,16 @@ All notable changes to TortoiseBotsForever are documented here.
 - Shadow priest bots finish dying targets with Shadow Word: Death above half health; healers low on mana downrank Renew, Rejuvenation, and Power Word: Shield by one rank instead of idling.
 - Bots at level 60 now cast their highest learned book and trainer spell ranks, keep trainer-taught spells like Victory Rush, and ranged bots outside runs stop as soon as they gain line of sight.
 - Auto CC (`AiPlayerbot.DungeonRunAutoCc`, unset: off in five-man runs, on elsewhere) holds pack mobs cleanly; area spells avoid nearby CC and unpulled enemies by default.
+- Hunter Frost Trap, shaman Magma Totem and Fire Nova are now held back like other area spells near sleeping packs and crowd-controlled enemies; a tank is judged for crowd control only.
 - Optional AoE switches (default 0): `AiPlayerbot.AoeIgnoresLooseTrash` ignores loose non-elites on non-tanks under threat caps; `AiPlayerbot.AvoidAoePackGuard` keeps hazard step-outs clear of unpulled packs.
 - Player-ordered area channels (Blizzard, Volley, Rain of Fire, Hurricane) are no longer cancelled in the first 3 seconds for low target counts, and `AiPlayerbot.InterruptKeepForListed` (off) reserves one kick for dangerous listed casts.
 - Hunters lay traps in combat without Feign Death, never beside enemies the group is not fighting, and no longer end a fight with Feign Death
 - Hunters with Aimed Shot use Arcane Shot again down to 40 % mana; fire mages use free Arcane Missiles; cat druids keep Rip ahead of Ferocious Bite
 - Shamans leave Ghost Wolf and druids Travel Form when a fight starts
+- Shamans in Ghost Wolf and druids in Travel Form leave the form when a group member within 60 yd fights, and healers of them also when one needs a heal
 - Bots take several strong level-40 talents as soon as they can; balance druids follow the talent tree of 25 November
+- Damage dealers no longer hold damage for a tank far off an untouched enemy, Innervate is never held, and tank paladins' Judgement leaves another tank's enemy alone.
+- Feral bears Bash casts when no party kick is ready, and keep rage for it while a caster attacks.
 
 ### World and economy
 

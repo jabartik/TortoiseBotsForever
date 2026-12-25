@@ -30,13 +30,13 @@ int main()
     // The health line itself is not below it.
     CHECK(!PaladinEmergencyStun(50, 60, 50));
 
-    // Every paladin: his own target. A tank: also another enemy casting at a party member.
-    CHECK(PaladinStunConsiders(true, false, false, true));
-    CHECK(PaladinStunConsiders(false, true, true, true));
-    CHECK(!PaladinStunConsiders(false, false, true, true));
-    CHECK(!PaladinStunConsiders(false, true, false, true));
+    // Every stunner (paladin, bear): its own target. A tank: also another enemy casting at a party member.
+    CHECK(CastStunConsiders(true, false, false, true));
+    CHECK(CastStunConsiders(false, true, true, true));
+    CHECK(!CastStunConsiders(false, false, true, true));
+    CHECK(!CastStunConsiders(false, true, false, true));
     // His target is an unpulled mob with an ambient channel: a stun would open the pull.
-    CHECK(!PaladinStunConsiders(true, true, false, false));
+    CHECK(!CastStunConsiders(true, true, false, false));
 
     std::printf("All %d paladin stun checks PASSED!\n", checks);
     return 0;

@@ -272,7 +272,7 @@ nodes:
   - id: play-dungeons-scholomance
     path: play/dungeons/scholomance.md
     category: play
-    summary: Draft Scholomance route for the run leader on map 289, with its eleven legs, 639 steps, 132 pulls, 11 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished.
+    summary: 'How a party of bots plays Scholomance at level 60: the eleven parts, 542 steps, 129 pulls and eleven bosses, the doors and gates, the hatchery sneak, the Gandling side rooms, the hard spots and the known limits.'
   # END generated: dungeon-guides
   - id: play-dungeon-run-leader
     path: play/dungeon-run-leader.md

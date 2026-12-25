@@ -998,6 +998,11 @@ struct Run
   notLandedSeenTick: std::uint64_t
   landingLeadMs: std::uint32_t
   landingLeadWalkMs: std::uint64_t
+  chainLeadX: float
+  chainLeadY: float
+  chainLeadZ: float
+  chainLeadSeenTick: std::uint64_t
+  chainLeadStillTicks: std::uint32_t
   hopStayWho: std::set<std::string>
   chainStrayRow: std::size_t
   chainStrayMs: std::uint32_t
