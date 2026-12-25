@@ -45,7 +45,17 @@ int main()
     CHECK(std::string(RuleName(TargetPick::Healer)) == "healer");
     std::cout << "  [PASS] every pick path has its rule name\n";
 
-    // The event is bounded at one per bot per second.
+    // Damage, tank and heal picks are counted apart: a hybrid's heal pick never uses up its damage pick's second.
+    CHECK(std::string(PickKind(TargetPick::FankrissDps)) == "dps");
+    CHECK(std::string(PickKind(TargetPick::SkullYields)) == "dps");
+    CHECK(std::string(PickKind(TargetPick::LastCc)) == "dps");
+    CHECK(std::string(PickKind(TargetPick::TankFankriss)) == "tank");
+    CHECK(std::string(PickKind(TargetPick::TankPick)) == "tank");
+    CHECK(std::string(PickKind(TargetPick::HealPatchwerk)) == "heal");
+    CHECK(std::string(PickKind(TargetPick::Healer)) == "heal");
+    std::cout << "  [PASS] every pick has its kind\n";
+
+    // The event is bounded at one per bot, kind and second.
     CHECK(EventDue(false, 0, 5000));
     CHECK(!EventDue(true, 5000, 5499));
     CHECK(EventDue(true, 5000, 6000));

@@ -71,7 +71,7 @@ namespace
 
 void ai::NoteTargetPick(PlayerbotAI* ai, TargetPickNote& last, Unit* target, targetchange::TargetPick pick)
 {
-    if (!ai || !target)
+    if (!ai || !target || !TortoiseBots::run::TargetEventsWanted())
         return;
     ObjectGuid const guid = target->GetGUID();
     if (guid == last.guid)
@@ -89,7 +89,9 @@ void ai::NoteTargetPick(PlayerbotAI* ai, TargetPickNote& last, Unit* target, tar
             targetchange::RuleName(pick) + " skull=" + TargetGuidHex(skullGuid) + " tank=" +
             (tank ? std::string(tank->GetName()) + ":" + TargetGuidHex(tank->GetGUID()) : std::string("none")) +
             " explicit=" + TargetGuidHex(explicitGuid);
-        TortoiseBots::run::NoteTargetChange(bot, target->GetEntry(), why);
+        // Not written (its second is not over): `last` stays, so the next look writes the change from the same old target.
+        if (!TortoiseBots::run::NoteTargetChange(bot, targetchange::PickKind(pick), target->GetEntry(), why))
+            return;
     }
     last.guid = guid;
     last.label = newLabel;

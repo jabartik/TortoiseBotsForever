@@ -5,7 +5,7 @@
 // target-change: why a bot's own target pick changed. The rule is named at
 // the branch that decided it (DpsTargetValue, TankTargetValue, the healer's
 // choice), never reconstructed from the target afterwards. The run ring gets
-// one `target-change` event per change, at most one per bot a second.
+// one `target-change` event per change, at most one per bot, kind of pick and second (TortoiseBots.Run.TargetEvents, off).
 namespace ai
 {
 namespace targetchange
@@ -41,6 +41,12 @@ enum class TargetPick : std::uint8_t
     HealTankPost,
     Healer
 };
+
+// The value a pick belongs to: each has its own event a second.
+inline char const* PickKind(TargetPick pick)
+{
+    return pick >= TargetPick::HealPatchwerk ? "heal" : pick >= TargetPick::TankFankriss ? "tank" : "dps";
+}
 
 inline char const* RuleName(TargetPick pick)
 {

@@ -6626,24 +6626,31 @@ void NoteCloudStep(Player* member, char const* why)
         notes.emplace_back(member->GetGUID(), why);
 }
 
-void NoteTargetChange(Player* member, uint32 targetEntry, std::string const& why)
+bool TargetEventsWanted()
 {
-    if (!member || why.empty() || !BotInLiveRun(member))
-        return;
+    return tuning::TargetEventsOn();
+}
+
+bool NoteTargetChange(Player* member, char const* kind, uint32 targetEntry, std::string const& why)
+{
+    if (!member || !kind || why.empty() || !tuning::TargetEventsOn() || !BotInLiveRun(member))
+        return false;
     uint32 const nowMs = GameTime::GetGameTimeMS();
-    std::string const key = std::to_string(member->GetGUID().GetCounter());
+    // Each kind of pick (damage, tank, heal) has its own second: a healer's pick never hides a hybrid's damage pick.
+    std::string const key = std::to_string(member->GetGUID().GetCounter()) + ":" + kind;
     std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
     std::unordered_map<std::string, uint32>& last = TargetChangeNoteLast();
     auto const seen = last.find(key);
     if (!ai::targetchange::EventDue(seen != last.end(), seen != last.end() ? seen->second : 0u, nowMs))
-        return;
+        return false;
     std::vector<PendingTargetChangeNote>& notes = PendingTargetChangeNotes();
     if (notes.size() >= 512)
-        return;
+        return false;
     if (last.size() > 4096)
         last.clear();
     last[key] = nowMs;
     notes.push_back(PendingTargetChangeNote{ member->GetGUID(), targetEntry, why });
+    return true;
 }
 
 void NoteLedgeHold(Player* member, char const* source, uint32 targetEntry, float x, float y, float z)

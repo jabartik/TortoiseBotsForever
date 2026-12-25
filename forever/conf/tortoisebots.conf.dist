@@ -1341,6 +1341,17 @@ TortoiseBots.Run.MemberFloorRescue = 0
 TortoiseBots.Run.HoldClearOfIdle = 0
 
 #
+#    TortoiseBots.Run.TargetEvents
+#        Description: For finding faults: a dungeon run also writes an event for every order it gives to a bot (order) and for
+#                     every change of a bot's target with the rule that chose it (target-change, at most one per second for
+#                     each bot and kind of pick). With many bots these lines push the older events of the run out of its list
+#                     of 1024. Read at load and on .reload config.
+#        Default:     0
+#
+
+TortoiseBots.Run.TargetEvents = 0
+
+#
 #    TortoiseBots.Run.CorruptAbort
 #        Description: The run leader checks its run record's three death containers (a bounded walk, no allocation) at fixed points of
 #                     a run: the start, the start of each second's tick, just before the policy decides, the end of the tick, and around

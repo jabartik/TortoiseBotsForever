@@ -268,9 +268,18 @@ class TheSkullDefersToTheTanksFight(unittest.TestCase):
         note = block(tv, "void ai::NoteTargetPick(", "\n}\n")
         self.assertIn("TortoiseBots::run::BotInLiveRun(bot)", note)
         self.assertIn("targetchange::RuleName(pick)", note)
-        self.assertIn("TortoiseBots::run::NoteTargetChange(bot, target->GetEntry(), why)", note)
+        self.assertIn("!TortoiseBots::run::TargetEventsWanted()", note[:note.index("target->GetGUID()")])
+        # A change that is not written (its second is not over) stays open: `last` moves only after it.
+        written = note.index("if (!TortoiseBots::run::NoteTargetChange(bot, targetchange::PickKind(pick), target->GetEntry(), why))")
+        self.assertLess(written, note.index("last.guid = guid;"))
+        self.assertIn("return;", note[written:note.index("last.guid = guid;")])
         run = text("host/run/TbRun.cpp")
-        queue = block(run, "void NoteTargetChange(", "\n}\n")
+        queue = block(run, "bool NoteTargetChange(", "\n}\n")
+        self.assertIn('":" + kind', queue)
+        self.assertLess(queue.index("!tuning::TargetEventsOn()"), queue.index("LedgeHoldNoteMutex"))
+        orders = text("host/run/TbRunOrders.cpp")
+        self.assertIn("ctx.fromRun && ctx.runRec && tuning::TargetEventsOn()", orders)
+        self.assertIn('GetBoolDefault("TortoiseBots.Run.TargetEvents", false)', text("host/run/TbRunTuning.cpp"))
         self.assertIn("BotInLiveRun(member)", queue)
         self.assertIn("ai::targetchange::EventDue(", queue)
         self.assertIn("notes.size() >= 512", queue)
@@ -278,7 +287,7 @@ class TheSkullDefersToTheTanksFight(unittest.TestCase):
         self.assertIn('NoteWithUnit(*rec, nowMs, "target-change"', drain)
         self.assertIn("DrainTargetChangeNotes();", run)
         plan = text("host/run/TbRunPlan.h")
-        self.assertIn("void NoteTargetChange(Player* member, std::uint32_t targetEntry, std::string const& why);", plan)
+        self.assertIn("bool NoteTargetChange(Player* member, char const* kind, std::uint32_t targetEntry, std::string const& why);", plan)
 
 
 
