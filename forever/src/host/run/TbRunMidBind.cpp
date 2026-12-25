@@ -647,6 +647,8 @@ guide::Progress ReadGuideInteraction(Player* player, ai::DungeonPlan const& plan
         if (wasActive && !recovering)
             return P::Active;
     }
+    if (object && !near)
+        return P::Approach;
     return deadNpc ? P::Done : available ? P::Ready : P::Waiting;
 }
 

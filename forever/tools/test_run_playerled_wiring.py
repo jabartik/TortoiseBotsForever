@@ -209,6 +209,42 @@ class GuideDeeds(unittest.TestCase):
         act = func(RUN_CPP, "void GuideStepAct(")
         self.assertIn("o.present = object != nullptr", act)
 
+    def test_objects_outside_the_rows_search_range_get_directions(self):
+        read = func(MIDBIND, "guide::Progress ReadGuideInteraction(")
+        self.assertIn("object && player->GetDistance(step.x, step.y, step.z) <= guide::kActStopYd", read)
+        self.assertRegex(read, r"if \(object && !near\)\s+return P::Approach;")
+        self.assertIn("available ? P::Ready : P::Waiting", read)
+        line = func(RUN_CPP, "std::string GuideLine(")
+        self.assertLess(line.index("progress == guide::Progress::Approach"), line.index("GuideBotOpens("))
+        self.assertIn('guide::ApproachLine(GuideName(step, step.entry), where)', line)
+
+    def test_crossing_the_search_boundary_keeps_each_progress_line_once(self):
+        update = func(GUIDE, "inline News Update(")
+        self.assertIn("auto& announced = s.announced[n.current];", update)
+        self.assertIn("n.changed = !announced.test(state);", update)
+        self.assertIn("announced.set(state);", update)
+        self.assertIn("s.progress = progress;", update)
+        self.assertIn("s.line = build(n.current);", func(GUIDE, "std::string Name("))
+
+    def test_known_event_objects_stay_with_the_player_and_warn_what_follows(self):
+        self.assertIn("inline char const* ObjectEvent(", GUIDE)
+        events = func(GUIDE, "inline char const* ObjectEvent(")
+        for entries, warning in (
+            ((124371,), "Ironaya"),
+            ((16398,), "Defias"),
+            ((174744, 174745), "Magmus"),
+            (range(21118, 21122), "shrine fire"),
+            (range(176951, 176958), "Majordomo Executus"),
+        ):
+            with self.subTest(warning=warning):
+                cases = r"\s*".join(f"case {entry}:" for entry in entries)
+                self.assertRegex(events, cases + r'\s*return "[^"]*' + warning)
+        policy = func(GUIDE, "inline bool BotOpens(")
+        self.assertIn("!ObjectEvent(step)", policy)
+        line = func(RUN_CPP, "std::string GuideLine(")
+        self.assertLess(line.index("guide::ObjectEvent(step)"), line.index("next->kind == K::WaitObject"))
+        self.assertIn("follows = event;", line)
+
     def test_a_dead_or_absent_player_calls_the_bot_back(self):
         tick = func(RUN_CPP, "void GuideRunTick(")
         self.assertEqual(tick.count("GuideActStop(rec);"), 2)         # not in the dungeon, somebody dead

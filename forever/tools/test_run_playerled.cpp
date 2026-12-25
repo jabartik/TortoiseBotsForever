@@ -741,6 +741,12 @@ void TestGuideSafeOpens()
     CHECK(!gd::BotOpens(step, false, K::Pull));
     for (K next : { K::Boss, K::Hold, K::Lua, K::WaitClear })
         CHECK(!gd::BotOpens(step, true, next));
+    step.entry = 124371;
+    CHECK(!gd::BotOpens(step, true, K::WaitObject));
+    char const* const warning = gd::ObjectEvent(step);
+    CHECK(warning && std::string(warning).find("Ironaya") != std::string::npos);
+    step.entry = 124372;
+    CHECK(gd::BotOpens(step, true, K::Pull));
     step.openProof = true;
     CHECK(!gd::BotOpens(step, true, K::Pull));
     step.openProof = false;
@@ -770,10 +776,39 @@ void TestGuideEventResetsBeforeTheDoor()
     CHECK(update(gd::Progress::Ready, true).current == 0);
     CHECK(state.recovering && state.progress == gd::Progress::Active);
     auto const reset = update(gd::Progress::Ready);
-    CHECK(reset.current == 0 && reset.changed);
+    CHECK(reset.current == 0 && !reset.changed && state.progress == gd::Progress::Ready);
     CHECK(update(gd::Progress::Done).current == 1);
     gd::State reentered;
     CHECK(gd::Update(reentered, steps, false).current == 1);
+}
+
+void TestGuideCrossesObjectSearchRange()
+{
+    using P = gd::Progress;
+    gd::State state;
+    std::vector<gd::Sight> steps{ Door(), Door() };
+    auto const update = [&](std::size_t row, P progress)
+    {
+        steps[row].progress = progress;
+        return gd::Update(state, steps, false).changed;
+    };
+    CHECK(update(0, P::Approach));
+    CHECK(update(0, P::Waiting));
+    CHECK(!update(0, P::Approach));
+    CHECK(state.progress == P::Approach);
+    CHECK(!update(0, P::Waiting));
+    CHECK(state.progress == P::Waiting);
+    CHECK(update(0, P::Ready));
+    CHECK(!update(0, P::Ready));
+    steps[0].absent = true;
+    CHECK(update(1, P::Approach));
+    steps[0].absent = false;
+    CHECK(!update(0, P::Ready));
+    CHECK(state.current == 0);
+    steps[0].done = true;
+    CHECK(!update(1, P::Approach));
+    CHECK(update(1, P::Waiting));
+    CHECK(gd::ApproachLine("Altar", "95 yd N") == "TortoiseBots: go to Altar (95 yd N).");
 }
 
 void TestGuideWaitsForLateObject()
@@ -869,7 +904,7 @@ void TestGuideActLines()
     CHECK(gd::PlayerLine(K::Gossip, "Keeper", "", "3 yd E", "fight the next wave", P::Ready) ==
         "TortoiseBots: when ready, talk to Keeper (3 yd E). Then fight the next wave.");
     CHECK(gd::PlayerLine(K::Ritual, "Altar", "", "3 yd E", "fight the boss", P::Waiting) ==
-        "TortoiseBots: waiting for Altar (3 yd E).");
+        "TortoiseBots: waiting for Altar to appear (3 yd E).");
     CHECK(gd::PlayerLine(K::Ritual, "Altar", "", "3 yd E", "fight the boss", P::Active) ==
         "TortoiseBots: fight the boss.");
     CHECK(gd::PlayerLine(K::UseOn, "Gong", "Mallet", "3 yd E", "fight the boss", P::Ready) ==
@@ -957,6 +992,7 @@ int main()
     TestGuideLine();
     TestGuideSafeOpens();
     TestGuideEventResetsBeforeTheDoor();
+    TestGuideCrossesObjectSearchRange();
     TestGuideWaitsForLateObject();
     TestGuideActStartsOnceAndCloses();
     TestGuideActStops();

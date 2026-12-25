@@ -5,6 +5,7 @@
 
 #include "../../../../ai/playerbot/DungeonPlanPolicy.h"
 
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -32,7 +33,7 @@ inline bool Wanted(bool keyOn, bool leadsParty, bool ownBinding, bool namesSelf,
     return namesSelf || (!ownBinding && !botCanTank && playerIsTank);
 }
 
-enum class Progress : std::uint8_t { Ready, Waiting, Active, Done };
+enum class Progress : std::uint8_t { Ready, Approach, Waiting, Active, Done };
 
 // One plan step as the world reads this tick.
 struct Sight
@@ -247,11 +248,32 @@ inline std::size_t NextAction(ai::DungeonPlan const& plan, std::size_t i, std::u
     return kNone;
 }
 
+inline char const* ObjectEvent(ai::PlanStep const& step)
+{
+    if (step.kind != ai::PlanStepKind::Open)
+        return nullptr;
+    switch (step.entry)
+    {
+        case 124371: return "fight Ironaya when the seal opens";
+        case 16398: return "be ready for the Defias behind the blasted door";
+        case 174744: case 174745: return "be ready for Magmus once both braziers are lit";
+        case 21118: case 21119: case 21120: case 21121: return "fight the wave from the shrine fire";
+        case 176951: case 176952: case 176953: case 176954: case 176955: case 176956: case 176957:
+            return "be ready for Majordomo Executus once all seven runes are doused";
+        default: return nullptr;
+    }
+}
+
 inline bool BotOpens(ai::PlanStep const& step, bool ordinaryObject, ai::PlanStepKind next)
 {
     using K = ai::PlanStepKind;
-    return step.kind == K::Open && ordinaryObject && !step.openProof && next != K::Hold && next != K::Boss &&
-        next != K::Lua && next != K::WaitClear;
+    return step.kind == K::Open && ordinaryObject && !step.openProof && !ObjectEvent(step) &&
+        next != K::Hold && next != K::Boss && next != K::Lua && next != K::WaitClear;
+}
+
+inline std::string ApproachLine(std::string const& name, std::string const& where)
+{
+    return "TortoiseBots: go to " + (name.empty() ? "the object" : name) + " (" + where + ").";
 }
 
 inline std::string PlayerLine(ai::PlanStepKind kind, std::string const& name, std::string const& item,
@@ -271,7 +293,7 @@ inline std::string PlayerLine(ai::PlanStepKind kind, std::string const& name, st
     else if (kind == K::Lua)
         click = "start the event";
     if (progress == Progress::Waiting)
-        return "TortoiseBots: waiting for " + target + " (" + where + ").";
+        return "TortoiseBots: waiting for " + target + " to appear (" + where + ").";
     return "TortoiseBots: when ready, " + click + " (" + where + "). Then " + follows + ".";
 }
 
@@ -354,6 +376,7 @@ struct State
 {
     std::vector<Mark> mark;
     std::vector<bool> been;      // he has stood near the step
+    std::vector<std::bitset<static_cast<std::size_t>(Progress::Done) + 1>> announced;
     std::size_t current = kNone;
     bool read = false;
     Progress progress = Progress::Ready;
@@ -368,7 +391,7 @@ struct State
 struct News
 {
     std::size_t current = kNone; // the first open step
-    bool changed = false;        // ... it is not the one of the last read
+    bool changed = false;        // a new line for the current step's progress
     std::size_t passed = 0;      // steps this read closed because he killed past them
     std::vector<std::size_t> named; // ... of them, the bosses and objects
     bool finished = false;
@@ -386,6 +409,7 @@ inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
         s = State();
         s.mark.assign(steps.size(), Mark::Open);
         s.been.assign(steps.size(), false);
+        s.announced.resize(steps.size());
     }
     for (std::size_t i = 0; i < steps.size(); ++i)
         if (steps[i].beside)
@@ -429,7 +453,14 @@ inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
                 n.current = i;
         }
     Progress const progress = n.current == kNone ? Progress::Ready : steps[n.current].progress;
-    n.changed = !s.read || n.current != s.current || progress != s.progress;
+    n.changed = !s.read || n.current != s.current;
+    if (n.current != kNone)
+    {
+        auto& announced = s.announced[n.current];
+        std::size_t const state = static_cast<std::size_t>(progress);
+        n.changed = !announced.test(state);
+        announced.set(state);
+    }
     s.progress = progress;
     n.finished = n.current == kNone;
     s.current = n.current;

@@ -3340,6 +3340,8 @@ std::string GuideLine(RunRec const& rec, Player* player, std::size_t i, ai::Plan
     using K = ai::PlanStepKind;
     ai::PlanStep const& step = rec.run.plan->steps[i];
     std::string const where = GuideWhere(player, step);
+    if (progress == guide::Progress::Approach)
+        return guide::ApproachLine(GuideName(step, step.entry), where);
     if (step.kind == K::WaitObject || step.kind == K::Hold)
     {
         std::string const name = step.kind == K::WaitObject ? GuideName(step, step.entry) : std::string();
@@ -3348,7 +3350,9 @@ std::string GuideLine(RunRec const& rec, Player* player, std::size_t i, ai::Plan
     if (guide::Interaction(step.kind) && !GuideBotOpens(step, afterOpens))
     {
         std::string follows = "watch for enemies";
-        if (next && next->kind == K::Boss)
+        if (char const* const event = guide::ObjectEvent(step))
+            follows = event;
+        else if (next && next->kind == K::Boss)
         {
             std::string const name = GuideName(*next, next->entry);
             follows = "fight " + (name.empty() ? "the boss" : name);

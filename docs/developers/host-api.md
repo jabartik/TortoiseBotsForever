@@ -193,8 +193,9 @@ event start, not packet delivery. Ritual facts read this reply and the same even
 id. Core interaction remains the typed `GameObjUse` session handler; the module
 never writes encounter state. `TbRunRitualPure.h` holds bounded transition rules.
 
-The player-tank guide reads encounter and object progress from the player's instance. Its bot task is an ordinary open,
-and the task releases its own walk back to the player.
+The player-tank guide reads encounter and object progress from the player's instance. It uses the player's distance to
+the plan step's point to distinguish an object beyond the 60-yard search range from one the player needs to wait for.
+Its bot task is an ordinary open, and the task releases its own walk back to the player.
 
 | Responsibility | Owner |
 | :--- | :--- |
