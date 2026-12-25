@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Route tests replay a full run with 5, 20 and 40 bots and cover late arrivals, deaths and low healer mana.
 - The plan scout excludes the default pack-clear band from estimated patrol waits.
 - The plan scout explains that a run can try a pull before it pauses for a patrol.
 - The plan scout still flags missing pull targets after a door or event that does not name those targets.
