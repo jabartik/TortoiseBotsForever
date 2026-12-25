@@ -540,6 +540,7 @@ struct DirectFollower
     std::string name;
     bool alive = true;
     bool landed = false;                // already on the direct step's landing (within kArriveYd of its point): never crossed
+    bool across = false;                // already across the landing (the gather's rule): no crossing join and no order at all
     float horizontalToLead = 0.0f;      // 2D, the follower to the lead's spot
     float verticalToLead = 0.0f;
     bool seesLead = false;              // line of sight to the lead bot (both ends raised kDirectLosHeight)
@@ -622,6 +623,7 @@ inline bool DirectFollowerPlacesHold(DirectFollowerExec exec)
 struct DirectFollowerPlan
 {
     bool hold = false;                  // already on the landing: stay there, no move-direct order
+    bool skip = false;                  // already across the landing: no order at all, his normal follow takes him to it
     RemoteCommander::DirectJoin join = RemoteCommander::DirectJoin::None;
     DirectWalk walk;
 };
@@ -632,6 +634,11 @@ inline DirectFollowerPlan PlanDirectFollower(bool alive, bool landed, DirectFoll
     DirectFollowerPlan plan;
     if (!alive)
         return plan;
+    if (f.across)
+    {
+        plan.skip = true;
+        return plan;
+    }
     if (landed)
     {
         plan.hold = true;
@@ -678,6 +685,8 @@ inline Judged JudgeDirect(std::string const& leadName, float horizontal, float v
         }
         if (f.landed)
             continue; // already on the landing: it takes no crossing join (a denied join there never refuses the step)
+        if (f.across)
+            continue; // already across the landing: it takes no crossing join either
         RemoteCommander::DirectJoin const join = RemoteCommander::ChooseDirectJoin(f.horizontalToLead, f.verticalToLead, f.seesLead,
             f.pathComplete, f.pathLength, f.ownLine);
         if (join != RemoteCommander::DirectJoin::None)

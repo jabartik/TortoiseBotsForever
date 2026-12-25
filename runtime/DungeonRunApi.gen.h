@@ -179,6 +179,8 @@ bool WipeSkip(const Run& r);
 
 void ClearPlayerLedWalkCover(Run& r);
 
+std::size_t CrossingRow(const Run& r);
+
 bool GatherNoDrink(const Run& r, std::uint32_t manaPct);
 
 bool IsLiquidExitOrder(const Run& r, const std::string& order);
@@ -205,6 +207,8 @@ bool OffFloorTeleportAuthorized(const OffFloorFacts& s);
 bool MoveMayWade(bool runIssued, bool liveStep);
 
 bool MoveMaySwim(bool runIssued, bool liveStep, bool swimOn);
+
+std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row);
 
 bool HopLandReadStale(float rx, float ry, float rz, float x, float y, float z);
 

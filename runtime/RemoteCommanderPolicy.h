@@ -2061,6 +2061,11 @@ constexpr float kDirectNearLeadVertical = 1.0f;
 constexpr uint32_t kDirectMaxSleepMs = 4000;
 constexpr uint32_t kDirectFollowerMaxSleepMs = 10000;
 constexpr float kDirectMaxGatherPath = 40.0f;
+// #direct-gather: the shared direct-step across-landing rule (DirectAcrossFollower). The plan policy and the
+// order executor both call it: the run policy's plain gather and the server's `move ... direct` judge one rule.
+constexpr float kCrossedFellBelowYd = 3.0f;        // a member this far below the landing's floor is fallen, never across
+constexpr float kLandingWalkablePathYd = 12.0f;    // ... or, where the landing area slopes, with a fresh walkable path of at most this to the landing point
+constexpr float kDirectAcrossYd = 6.0f;            // ... within this of the landing point on its floor counts as across
 
 // How long a direct step's action sleeps for its straight walk: the whole
 // spline at the bot's run speed plus the reaction delay, capped at the lead's
@@ -2165,6 +2170,31 @@ inline bool DirectLandedOnGround(float fx, float fy, float fz, float x, float y,
         return false;
     float const dx = fx - x, dy = fy - y, dz = fz - groundZ;
     return dx * dx + dy * dy <= arriveYd * arriveYd && std::fabs(dz) <= kDirectLandingFloorYd;
+}
+
+// #direct-gather: a living follower is already across a plain five-man direct step's landing: on the same map copy,
+// not airborne, nearer the landing than the cross's start row (2D), on or above the landing floor, and either on the
+// landing's floor within kDirectAcrossYd of the point or with a fresh complete walkable path of at most
+// kLandingWalkablePathYd to it. One rule for the run policy's gather and the order executor's `move ... direct`.
+inline bool DirectAcrossFollower(bool alive, bool sameMapCopy, bool airborne,
+    float fx, float fy, float fz, float landingX, float landingY, float landingZ, float groundZ,
+    float startX, float startY, bool pathReaches, float pathLengthYd)
+{
+    if (!alive || !sameMapCopy || airborne)
+        return false;
+    if (!std::isfinite(fx) || !std::isfinite(fy) || !std::isfinite(fz) || !std::isfinite(landingX) ||
+        !std::isfinite(landingY) || !std::isfinite(landingZ) || !std::isfinite(groundZ) ||
+        !std::isfinite(startX) || !std::isfinite(startY))
+        return false;
+    if (fz < groundZ - kCrossedFellBelowYd)
+        return false;
+    float const ldx = fx - landingX, ldy = fy - landingY;
+    float const sdx = fx - startX, sdy = fy - startY;
+    if (ldx * ldx + ldy * ldy > sdx * sdx + sdy * sdy)
+        return false;
+    if (DirectLandedOnGround(fx, fy, fz, landingX, landingY, landingZ, kDirectAcrossYd, true, groundZ))
+        return true;
+    return pathReaches && std::isfinite(pathLengthYd) && pathLengthYd >= 0.0f && pathLengthYd <= kLandingWalkablePathYd;
 }
 
 // The map height under the point (Map::GetHeight, searched down from just above

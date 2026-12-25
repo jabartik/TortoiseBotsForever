@@ -109,6 +109,9 @@ namespace DungeonRun {
 using ai::DungeonPlan;
 using ai::PlanStep;
 using ai::PlanStepKind;
+using RemoteCommander::kCrossedFellBelowYd;
+using RemoteCommander::kDirectAcrossYd;
+using RemoteCommander::kLandingWalkablePathYd;
 
 constexpr std::uint32_t kTickMs = 1000;           // the glue ticks every run this often
 // TortoiseBots.Run.HazardRest: a member within kHazardRestEdgeYd of a hostile ground effect's edge counts as in it; its walk-out point is
@@ -226,10 +229,7 @@ constexpr float kCrossedWalkablePathYd = 25.0f;        // a member not yet noted
 constexpr float kLandReadKeepDzYd = 1.0f;              // the glue keeps a way read to the landing only while the bot is within this of the height it was read at
 constexpr float kLandReadKeepYd = 1.5f;                // ... and this of the place, in the plane
 constexpr float kNotedHeightYd = 1.2f;                 // a noted member standing more than this off the landing's height needs a fresh walkable path to it to stay noted
-constexpr float kCrossedFellBelowYd = 3.0f;            // a noted crossing ends when he stands this far below the landing's floor (he fell)
 constexpr float kCrossedTeleportedYd = 40.0f;          // ... or this far from the landing point (he was teleported)
-constexpr float kLandingWalkablePathYd = 12.0f;        // ... or, where the landing area slopes, with a fresh walkable path of at most this to the landing point
-constexpr float kDirectAcrossYd = 6.0f;                // a plain direct crossing's gather counts a member already across the landing within this of it on its floor (or by a walkable path of at most kLandingWalkablePathYd to it)
 constexpr float kGroundedAboveFloorYd = 1.0f;          // ... grounded: at most this above (or below) the floor read under him, and not falling
 constexpr float kHopGatherRangeYd = 1.0f;              // ... walks until it stands this close
 constexpr std::uint32_t kLandingResendFirstMs = 4000;  // an exact hop's landing hold sends a member still on the launch side again at 4 s
@@ -17313,7 +17313,7 @@ inline bool TorchChainGoneHandled(Run& r, Facts const& f, PlanStep const& s, con
 
 // Review r7: a direct crossing belongs to ONE plan row: the current step's, or the replayed row during a walk back.
 // The launch, landing, party check, resend, refusal and arrival of a crossing all read this row.
-inline std::size_t CrossingRow(const Run& r)
+TB_RUN_FN std::size_t CrossingRow(const Run& r)
 {
     return r.walkBack && r.plan && r.walkBackIdx < r.plan->steps.size() ? r.walkBackIdx : r.step;
 }
@@ -20369,7 +20369,7 @@ inline HopSide HopSideOf(const Run& r, const Facts& f, std::size_t row, const Me
 
 // #1265: the row a direct crossing `row` starts from: its exact launch, else the last move row before it in its leg.
 // -1: none is known.
-inline std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row)
+TB_RUN_FN std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row)
 {
     std::size_t const launch = ExactLaunch(plan, row);
     if (launch != static_cast<std::size_t>(-1) || !plan || row >= plan->steps.size())
@@ -20404,12 +20404,17 @@ inline bool DirectMemberLanded(const MemberFact& m, const ExactHopLanding& hop, 
             HopLandPathOk(m, kLandingWalkablePathYd));
 }
 
-// #direct-gather: member `m` is across a plain direct crossing from `from` to the landing `hop`: DirectMemberAcross and
-// DirectMemberLanded for the row's landing (within kDirectAcrossYd of it on its floor, or a walkable route of at most
-// kLandingWalkablePathYd to it). A member off the map or in another copy holds no crossing.
+// #direct-gather: member `m` is across a plain direct crossing from `from` to the landing `hop`, by the shared rule
+// RemoteCommander::DirectAcrossFollower (one rule for the policy and the order executor). A member off the map or in
+// another copy holds no crossing.
 inline bool DirectMemberAcrossLanded(const MemberFact& m, const ExactHopLanding& hop, const PlanStep& from)
 {
-    return !m.offPlanMap && !m.otherCopy && DirectMemberAcross(m, hop, from) && DirectMemberLanded(m, hop, kDirectAcrossYd);
+    if (m.offPlanMap || m.otherCopy || !hop.groundValid)
+        return false;
+    bool const pathReaches = m.landPathRead && m.landPathReaches && m.landPathAgeMs <= kFellWayFreshMs &&
+        std::isfinite(m.landPathLenYd);
+    return RemoteCommander::DirectAcrossFollower(true, true, m.airborne, m.x, m.y, m.z, hop.x, hop.y, hop.z,
+        hop.groundZ, from.x, from.y, pathReaches, m.landPathLenYd);
 }
 
 // #direct-gather: whether member `m` is with the lead bot as the gather before a direct step counts him: within kGatherYd
