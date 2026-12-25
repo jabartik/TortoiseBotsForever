@@ -146,6 +146,12 @@ public:
             st.stalled = false;
             return shown && Fill(guid, st, out);
         }
+        // A bot held on purpose or casting is not stuck: the stall clock starts again when that ends.
+        if (!first && (s.held || s.casting))
+        {
+            st.progressMs = nowMs;
+            st.asks = 0;
+        }
         // The movement memory can be cleared (its count starts again): what it shows now is what was asked since.
         uint32_t const added = first ? 0 : s.tries >= st.tries ? s.tries - st.tries : s.tries;
         bool const asked = added && !s.arrived && !s.held;

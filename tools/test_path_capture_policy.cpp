@@ -272,6 +272,36 @@ int main()
     checkHeld10s("stunned", kFailCantMove);
     checkHeld10s("run hold", 0);
 
+    // The stall clock starts again when a hold or a cast ends: the time held is not time stuck.
+    Tracker freed;
+    Sample walking = At(0, 70, Line(100));
+    walking.tries = 1;
+    Check(freed.Observe(1, 1000, walking, r), "freed: the walk is sent");
+    walking.held = true;
+    freed.Observe(1, 3000, walking, r);
+    freed.Observe(1, 9000, walking, r);
+    walking.held = false;
+    Check(!freed.Observe(1, 11000, walking, r), "freed: the first report after a hold is no stall");
+    Check(freed.Observe(1, 13000, walking, r) && r.stalled && r.progressMs == 9000, "freed: still standing after it is one");
+    Tracker spoke;
+    Sample asking = At(0, 70, Line(100));
+    asking.tries = 1;
+    Check(spoke.Observe(1, 1000, asking, r), "cast end: the walk is sent");
+    Sample cast = At(0, 0, {});
+    cast.finished = true;
+    cast.casting = true;
+    cast.tries = 2;
+    spoke.Observe(1, 3000, cast, r);
+    cast.tries = 3;
+    spoke.Observe(1, 5000, cast, r);
+    cast.tries = 4;
+    spoke.Observe(1, 9000, cast, r);
+    cast.casting = false;
+    cast.tries = 5;
+    Check(!spoke.Observe(1, 11000, cast, r), "cast end: the first refused request after it is no stall");
+    cast.tries = 6;
+    Check(spoke.Observe(1, 13000, cast, r) && r.stalled, "cast end: requests that keep failing after it are one");
+
     tracker.Keep({1});
     Check(tracker.Size() == 1, "bots no longer watched are forgotten");
 
