@@ -39,9 +39,6 @@ struct Facts
   doorNeedPicker: std::string
   doorReach: std::vector<StandPackReach>
   doorReachRead: bool
-  gateWaitOn: bool
-  gateReach: std::vector<StandPackReach>
-  gateReachRead: bool
   doorNeedLockpick: std::uint32_t
   botKeysForPlayers: bool
   luaHooksOn: bool
@@ -559,11 +556,6 @@ struct MemberFact
   inCombat: bool
   pullHeld: bool
   spirit: bool
-  doorWait: bool
-  doorWaitDoor: std::uint32_t
-  doorWaitX: float
-  doorWaitY: float
-  doorWaitZ: float
   staying: bool
   stayKnown: bool
   stayX: float
@@ -959,13 +951,6 @@ struct Run
   doorOpenBotsOnly: bool
   doorReadSpentTick: std::uint64_t
   doorWalkedThrough: std::uint32_t
-  doorWaitStatus: std::string
-  gateTrail: std::vector<ApproachPoint>
-  gateHeld: bool
-  gateBackSent: bool
-  gateOpenTried: std::uint32_t
-  gateBackOrder: std::string
-  gateOpenOrder: std::string
   doorSpots: std::map<std::uint32_t, Run::DoorSpot>
   doorPassedStep: std::map<std::uint32_t, std::size_t>
   doorLetGo: Run::DoorLetGo

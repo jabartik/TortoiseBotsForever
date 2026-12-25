@@ -133,7 +133,7 @@ class Glue(unittest.TestCase):
         self.assertNotIn('"door-wait"', run)
         policy = read(POLICY)
         self.assertIn("r.doorWaitStatus = DoorWaitStatusText(raw)", policy)
-        self.assertIn("if (GateHoldTick(r, f, order))", policy)
+        self.assertIn("if (GateHoldTick(r, f, order, dt))", policy)
 
 
 if __name__ == "__main__":

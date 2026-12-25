@@ -402,11 +402,12 @@ void DruidBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "mark of the wild on party",
-        NextAction::array(0, new NextAction("mark of the wild on party", ACTION_NORMAL + 2), NULL)));
+        NextAction::array(0, new NextAction("mark of the wild on party", ACTION_NORMAL + 3.5f), NULL)));
 
     // mod-playerbots parity (DRU-7): Thorns lands on the tank first
-    // (above the party blanket), so the tank never waits for the blanket
-    // rotation to reach them.
+    // (above the Thorns on the party), so the tank never waits for that
+    // rotation to reach them. Both Mark rows rank above every Thorns row:
+    // the mana goes to the more useful buff first.
     triggers.push_back(new TriggerNode(
         "thorns on tank",
         NextAction::array(0, new NextAction("thorns on tank", ACTION_NORMAL + 3), NULL)));
@@ -423,7 +424,7 @@ void DruidBuffStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
 
     triggers.push_back(new TriggerNode(
         "mark of the wild",
-        NextAction::array(0, new NextAction("mark of the wild", ACTION_NORMAL + 1), NULL)));
+        NextAction::array(0, new NextAction("mark of the wild", ACTION_NORMAL + 3.25f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "thorns",

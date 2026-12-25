@@ -1667,6 +1667,7 @@ static_assert(RunTuning{}.questLootTooFarNext == false, "TortoiseBots.Run.QuestL
 static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.RefusedTeleportRetry default is off");
 static_assert(RunTuning{}.noPathStepBack == false, "TortoiseBots.Run.NoPathStepBack default is off");
 static_assert(RunTuning{}.retryRefusedMove == false, "TortoiseBots.Run.RetryRefusedMove default is off");
+static_assert(RunTuning{}.returnDropsFarCombat == false, "TortoiseBots.Run.ReturnDropsFarCombat default is off");
 static_assert(RunTuning{}.fleeFinishJoinerPct == 0, "TortoiseBots.Run.FleeFinishJoinerPct default is 0");
 static_assert(RunTuning{}.rescueArrivalCancel == false, "TortoiseBots.Run.RescueArrivalCancel default is off");
 static_assert(RunTuning{}.replanWalkToStand == false, "TortoiseBots.Run.ReplanWalkToStand default is off");
@@ -6714,13 +6715,16 @@ struct Run
         Unattackable,
         FarHeld,
         Wedged,
-        Unengaged
+        Unengaged,
+        FarReturn // FarHeld's shape, for a pending wipe return (TortoiseBots.Run.ReturnDropsFarCombat)
     };
     struct CombatDropState
     {
         std::vector<std::uint64_t> set;
         CombatDropKind kind = CombatDropKind::Unattackable;
         std::uint32_t ms = 0;
+        // FarReturn: per holding unit, its farthest distance from the lead bot since it last came closer.
+        std::unordered_map<std::uint64_t, float> farYd;
     };
     std::unordered_map<std::string, CombatDropState> combatDrop;
     std::unordered_map<std::string, std::uint64_t> combatDroppedAt;
@@ -24654,6 +24658,20 @@ inline const PlanStep* LedgeHoldCalmRow(const Run& r, float& ax, float& ay, floa
     return nullptr;
 }
 
+// A split party's fight is no stalled fight of the row (live Dire Maul West 234: the wipe return had moved one member, four
+// stood at the entrance with a far unit on one, and the calm pause named it). Off in a raid: one straggler of forty may
+// not switch the pause off.
+constexpr float kLedgeSplitYd = 100.0f;
+
+inline bool LedgePartySplit(const Facts& f, float ax, float ay, float az)
+{
+    return !f.raid.on && std::any_of(f.members.begin(), f.members.end(), [&](const MemberFact& m)
+    {
+        return std::find(f.deadNames.begin(), f.deadNames.end(), m.name) == f.deadNames.end() &&
+            ai::PlanDistance(m.x, m.y, m.z, ax, ay, az) > kLedgeSplitYd;
+    });
+}
+
 inline void LedgeHoldCalmTick(Run& r, const Facts& f, std::uint32_t dt)
 {
     if (!Tuning().ledgeHold)
@@ -24699,7 +24717,8 @@ inline void LedgeHoldCalmTick(Run& r, const Facts& f, std::uint32_t dt)
     if (Tuning().ledgeHold && !r.playerLed && !r.ledgeHoldPlayers && f.players.empty() && (r.standLeashOn || f.anyInCombat))
         row = LedgeHoldCalmRow(r, anchorX, anchorY, anchorZ);
     ai::LedgeHold line;
-    if (!row || !anyHostile || hurt || !ai::LedgeHoldFromText(row->ledge, line))
+    if (!row || !anyHostile || hurt || LedgePartySplit(f, anchorX, anchorY, anchorZ) ||
+        !ai::LedgeHoldFromText(row->ledge, line))
     {
         r.ledgeHoldCalmMs = 0;
         return;
@@ -57407,6 +57426,28 @@ TB_RUN_FN void FinalizePlayerLedWalkCover(Run& r, const Facts& f, const std::str
 // the group cannot attack does (CombatDropTick, the glue's DropUnattackableCombat).
 constexpr float kFarHoldYd = 100.0f;
 constexpr std::uint32_t kFarHoldGraceMs = 15000;
+// The wipe return's drop (FarReturn): no holding unit may have come kFarReturnCloserYd nearer for kFarReturnStillMs.
+constexpr std::uint32_t kFarReturnStillMs = 10000;
+constexpr float kFarReturnCloserYd = 2.0f;
+
+// True when one of the bot's holding units stands kFarReturnCloserYd nearer than the farthest it was read since it last
+// did; that unit's mark starts again where it stands. A unit's first read only sets its mark.
+inline bool FarUnitCameCloser(Run::CombatDropState& st, const MemberFact& m)
+{
+    bool closer = false;
+    for (const UnitFact& u : m.engaged)
+    {
+        auto const mark = st.farYd.try_emplace(u.guid, u.distLead).first;
+        if (u.distLead <= mark->second - kFarReturnCloserYd)
+        {
+            closer = true;
+            mark->second = u.distLead;
+        }
+        else
+            mark->second = std::max(mark->second, u.distLead);
+    }
+    return closer;
+}
 
 inline bool LeadFarFromPlan(const Run& r, const Facts& f)
 {
@@ -57596,7 +57637,13 @@ inline std::string CombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
         note += (note.empty() ? "" : "; ") + r.combatDrops[i] +
             " dropped a combat flag that fought nothing for " + std::to_string(kDeadFightDropMs / 1000) + " s";
     bool const letGo = r.state == State::Running && UnattackableLetGoStep(r);
-    bool const farOff = r.state == State::Running && LeadFarFromPlan(r, f);
+    bool const farLead = r.state == State::Running && LeadFarFromPlan(r, f);
+    // A wipe return waits for any fight: one held only by far units would hold it for good (live Dire Maul West 234: up at
+    // the entrance, one teleport sent, the next waited on a unit some 200 yd away). Ending that fight is more than a
+    // player could do, so only with the key; bots only, no raid (WipeReturnApplies).
+    bool const farReturn = !farLead && r.state == State::Running && Tuning().returnDropsFarCombat &&
+        WipeReturnInFlight(r) && WipeReturnApplies(f);
+    bool const farOff = farLead || farReturn;
     // The latch is set by the tick before this call (UnengagedFightTick), so a fight the run has already stopped
     // reading is dropped on the same tick.
     bool const unengaged = r.state == State::Running && r.unengagedFight;
@@ -57659,7 +57706,7 @@ inline std::string CombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
         std::sort(set.begin(), set.end());
         Run::CombatDropState st;
         Run::CombatDropKind kind = wedged      ? Run::CombatDropKind::Wedged
-            : farHeld                          ? Run::CombatDropKind::FarHeld
+            : farHeld                          ? (farReturn ? Run::CombatDropKind::FarReturn : Run::CombatDropKind::FarHeld)
             : unfought                         ? Run::CombatDropKind::Unengaged
                                                : Run::CombatDropKind::Unattackable;
         // A rescue due on the tick a dead-fight clock ran out takes the same member as its left-over flag, whose
@@ -57676,12 +57723,16 @@ inline std::string CombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
             st.set = std::move(set);
             st.kind = kind;
         }
+        // A unit that comes closer is a chase, never dropped for a return: its clock starts over (FarUnitCameCloser).
+        if (kind == Run::CombatDropKind::FarReturn && FarUnitCameCloser(st, m))
+            st.ms = 0;
         st.ms += dt;
         auto const last = r.combatDroppedAt.find(m.name);
         bool const spaced = last == r.combatDroppedAt.end() || r.runMs >= last->second + kCombatDropRepeatMs;
         bool const due = leftOver ? true
             : wedged          ? stillMs >= kWedgedMs
             : unfought        ? true
+            : kind == Run::CombatDropKind::FarReturn ? st.ms >= kFarReturnStillMs
                               : st.ms >= (farHeld ? kFarHoldGraceMs : kUnattackableGraceMs);
         if (due && spaced)
         {
@@ -57776,6 +57827,7 @@ TB_RUN_FN std::vector<std::string> DropCombatNames(const Run& r, const Facts& f)
                 held = member->inCombat && member->engagedRead && member->engaged.empty();
                 break;
             case Run::CombatDropKind::FarHeld:
+            case Run::CombatDropKind::FarReturn:
                 held = HeldByFarUnitsOnly(*member);
                 break;
             case Run::CombatDropKind::Unattackable:

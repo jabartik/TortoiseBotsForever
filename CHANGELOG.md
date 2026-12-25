@@ -19,6 +19,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Hire: sending a hire away with `.bot logout` or `.bot remove`, or kicking it, no longer deletes the other hire of the party; a friend in the group stays too (the deleted character was taken out of its party twice); a hire row left over from a crash can no longer end a new hire that got the same character number (#1314)
 - Auto CC: bots now hold one mob of a pack on their own. A mob on the tank counts too (three or more enemies), the party leaves the chosen mob alone before the cast lands, a caster that chains long casts no longer misses its chance, and a mob whose holds the party broke twice is killed instead (#1315)
 - Crowd control: Frost Nova, Thunder Clap, Arcane Explosion and other area spells around the caster no longer break a sheep, sap or shackle next to them; the guard read their radius as 0 (#1315)
+- A ledge row no longer pauses a run while a living member is over 100 yd from the stand. `TortoiseBots.Run.ReturnDropsFarCombat` (off) lets a wipe return end a far-off fight that holds it.
 - After a wipe, bot-led parties no longer walk through a gate a script keeps shut: they return past it, or the run pauses naming the gate (`TortoiseBots.Run.ReturnMindsGates`, off by default).
 - With `TortoiseBots.Run.BlinkMindsLanding = 1` (off) a run's mage does not Blink over a ledge line, into a sleeping pack, past a shut door or off a drop; it turns or stays.
 - Dungeon plans: Lower Blackrock Spire now walks the proven 535-step route on foot to Overlord Wyrmthalak, with the pit camp and three drops; passed a full run on core 0.1.44 (0 deaths, 0 wipes, 0 pauses).
@@ -153,6 +154,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Shamans in Ghost Wolf and druids in Travel Form leave the form when a group member within 60 yd fights, and healers of them also when one needs a heal
 - Bots take several strong level-40 talents as soon as they can; balance druids follow the talent tree of 25 November
 - Damage dealers no longer hold damage for a tank far off an untouched enemy, Innervate is never held, and tank paladins' Judgement leaves another tank's enemy alone.
+- Priests buff *Fortitude* on the group first and shield an attacked bear or *Defensive Stance* tank only under 35 % health; druids buff *Mark of the Wild* before *Thorns*.
+- A druid's *Innervate* passes over a member about to die (under `AiPlayerbot.CriticalHealth`).
 - Feral bears Bash casts when no party kick is ready, and keep rage for it while a caster attacks.
 
 ### World and economy

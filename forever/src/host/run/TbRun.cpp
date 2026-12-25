@@ -2657,6 +2657,11 @@ void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
             continue;
         dropped = true;
         stopped.push_back(name);
+        // TortoiseBots.Run.ReturnDropsFarCombat ended a fight a player could not: its own event, for every bot.
+        if (DungeonRun::DropKindOf(run, name) == DungeonRun::Run::CombatDropKind::FarReturn)
+            Note(rec, nowMs, "far-combat-dropped",
+                run.step < (run.plan ? run.plan->steps.size() : 0) ? int32(run.step) : -1,
+                name + "'s combat with far units is dropped for the wipe return");
     }
     // The whole-party drop stops only the bots in the fight (HeldCombatSweepNames), and never one this tick's per-bot
     // drop already stopped.
@@ -2696,7 +2701,8 @@ void ApplyCombatDrops(RunRec& rec, DungeonRun::Facts const& facts, uint32 nowMs)
         // A named bot whose unit this tick's read no longer lists (the glue re-checked it) still names its drop, but a
         // fight nothing fights (Unengaged) is no held unit: the event is for a held or unattackable unit only.
         for (std::string const& name : run.combatDrops)
-            if (DungeonRun::DropKindOf(run, name) != DungeonRun::Run::CombatDropKind::Unengaged)
+            if (DungeonRun::DropKindOf(run, name) != DungeonRun::Run::CombatDropKind::Unengaged &&
+                DungeonRun::DropKindOf(run, name) != DungeonRun::Run::CombatDropKind::FarReturn)
                 held = true;
         if (!held)
             return;
