@@ -20,8 +20,9 @@ namespace ai
     // The periodic check (BeforeEngineTick; 250 ms per bot at most): ends waits and stops a running follow walk that would
     // cross a shut door.
     void FollowShutDoorWaitNet(PlayerbotAI* ai, Player* bot);
-    // After ordinary actions have had their turn, retry a round deferred by the idle generator's initialization.
+    // After ordinary actions, retry a round that could not launch or was interrupted.
     void FollowShutDoorRetryRound(PlayerbotAI* ai, Player* bot);
+    bool FollowShutDoorKeepsFacing(Player* bot);
 // Held over a follow: a point walk it starts, whatever its call, is a follow walk for the periodic check.
 struct FollowShutDoorWalkScope
 {
@@ -38,7 +39,7 @@ struct FollowShutDoorWalkScope
     // TortoiseBots.Run.OwnStepsShutDoors, the run's own walk back (the fight tether, the stand-pull leash): true when the
     // way to this point crosses a shut door the member still waits for; the caller sends nothing. Never with the key off or
     // with FollowShutDoorWaitSec 0. False notes the walk, so the periodic check knows it. Where the lead's own track goes
-    // round the door it returns true too and sends the member along that track instead (in a fight as well).
+    // round the door it returns true too and queues that route until the member can walk it.
     bool FollowShutDoorHoldsWalkBack(PlayerbotAI* ai, Player* bot, float x, float y, float z);
 
     // The fight tether's walk was not made or was stopped at a shut door: it is asked again soon.
@@ -48,7 +49,7 @@ struct FollowShutDoorWalkScope
     bool FollowShutDoorWaitOf(Player* bot, TortoiseBots::DoorWatch::NearDoor* spot = nullptr);
 
     // A reach of this member was refused at this door in a fight: true when the door stands between him and the lead bot
-    // and the lead's recorded way goes round it; the periodic check then sends him along it (FollowDoorWait::VetoSendsRound).
+    // and the lead's recorded way goes round it. The periodic check hands it to the retry (FollowDoorWait::VetoSendsRound).
     bool FollowShutDoorVetoRound(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot, std::uint32_t nowMs);
 
     // The point of the lead bot's recorded way it may walk back to for this waiting member (MemberFact::doorWaitBack), only

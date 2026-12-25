@@ -10,8 +10,8 @@
 //
 // The way round: the lead's recorded track may reach him without crossing the door (he went round it, or it stands
 // beside the passage). Then the member walks the track, with no wait, and that door never becomes free for him. A track
-// that crosses the door (the lead went through before it shut), no track, or a walk longer than kRoundMaxYd: the wait
-// above, unchanged.
+// that crosses the door (the lead went through before it shut), no track, or a walk longer than kRoundMaxYd: the member
+// waits. A chosen round pauses the clock in a fight and while waiting to launch.
 //
 // The whole follow side is here (BeforeFollow, Net); the host's World only reads the game
 // (ai/playerbot/FollowShutDoorGlue.h, ReachTargetActions.cpp). Tables: tools/test_follow_shut_door_wait_policy.cpp; the
@@ -143,6 +143,7 @@ struct Entry
     bool round = false;        // sent round on the lead's track; startMs is then the last progress on it
     float best = 0.0f;         // the walk's length to the lead at that progress
     Point mark;                // the lead's place then: his walking on is not this member's progress
+    std::optional<std::uint32_t> pausedMs;
 };
 
 struct State
@@ -165,6 +166,23 @@ inline std::uint32_t ElapsedMs(std::uint32_t sinceMs, std::uint32_t nowMs)
     return nowMs - sinceMs; // unsigned: right across the clock's 49.7-day wrap
 }
 
+inline std::uint32_t WaitedMs(Entry const& e, std::uint32_t nowMs)
+{
+    return ElapsedMs(e.startMs, e.pausedMs.value_or(nowMs));
+}
+
+inline void PauseClock(Entry& e, std::uint32_t nowMs, bool pause)
+{
+    if (pause && !e.pausedMs)
+        e.pausedMs = nowMs;
+    if (!pause && e.pausedMs)
+    {
+        // Keep the time spent before the pause, including when the timer wraps.
+        e.startMs += ElapsedMs(*e.pausedMs, nowMs);
+        e.pausedMs.reset();
+    }
+}
+
 // A clock nobody has asked about for this long (more than a refused step's 2 s re-ask) is not this visit's.
 inline constexpr std::uint32_t kAskLapseMs = 6000;
 
@@ -176,7 +194,7 @@ inline constexpr float kFreeKeptYd = 10.0f;
 // only when he asks from farther than kFreeKeptYd (a door seen open is forgotten elsewhere).
 inline void Asked(Entry& e, std::uint32_t nowMs, float fromDoorYd = 0.0f)
 {
-    if (!e.waiting && ElapsedMs(e.askMs, nowMs) > kAskLapseMs && (!e.free || fromDoorYd > kFreeKeptYd))
+    if (!e.waiting && !e.pausedMs && ElapsedMs(e.askMs, nowMs) > kAskLapseMs && (!e.free || fromDoorYd > kFreeKeptYd))
     {
         e.startMs = nowMs;
         e.free = false;
@@ -204,8 +222,8 @@ inline Decision Expire(State& state, Gate const& gate, std::string const& member
     }
     if (!e.waiting)
         return out;
-    std::uint32_t const waited = ElapsedMs(e.startMs, nowMs);
-    if (waited < gate.waitMs)
+    std::uint32_t const waited = WaitedMs(e, nowMs);
+    if (e.pausedMs || waited < gate.waitMs)
     {
         out.wait = true;
         return out;
@@ -245,7 +263,7 @@ inline Decision MeetShut(State& state, Gate const& gate, std::string const& memb
         if (!it->second.waiting)
         {
             // Ended before (through, a fight) and met again: the first clock goes on, so one door never costs more than one wait.
-            if (ElapsedMs(it->second.startMs, nowMs) >= gate.waitMs)
+            if (!it->second.pausedMs && WaitedMs(it->second, nowMs) >= gate.waitMs)
             {
                 it->second.free = true;
                 out.free = true;
@@ -287,7 +305,7 @@ inline Decision SeenOpen(State& state, Gate const& gate, std::string const& memb
         return out;
     out.ended = true;
     out.why = Why::Open;
-    out.waitedMs = ElapsedMs(e.startMs, nowMs);
+    out.waitedMs = WaitedMs(e, nowMs);
     return out;
 }
 
@@ -309,7 +327,7 @@ inline std::vector<Decision> MemberDied(State& state, Gate const& gate, std::str
             Decision d;
             d.ended = true;
             d.why = Why::Dead;
-            d.waitedMs = ElapsedMs(it->second.startMs, nowMs);
+            d.waitedMs = WaitedMs(it->second, nowMs);
             out.push_back(d);
         }
         it = state.entries.erase(it);
@@ -330,7 +348,7 @@ inline std::vector<Decision> RunEnded(State& state, Gate const& gate, std::uint3
         Decision d;
         d.ended = true;
         d.why = Why::RunEnded;
-        d.waitedMs = ElapsedMs(entry.second.startMs, nowMs);
+        d.waitedMs = WaitedMs(entry.second, nowMs);
         out.push_back(d);
     }
     state.entries.clear();
@@ -436,11 +454,10 @@ struct Memory
     std::vector<Point> round;        // the walk round on the lead's track, from himself (empty: already there)
     bool roundSend = false;          // `round` was decided by a walk back's question: the host sends it
     std::uint32_t roundSplineId = 0; // the live spline the walk round launched (the host's)
-    // The host stopped another motion for the walk round: it launches on a later update (the stop's own idle init would
-    // end a walk launched in the same one). `roundStopMs`: that update's stamp.
-    bool roundLaunch = false;
+    Point roundEnd;                  // the end of that spline, even if a later question reads a different route
+    bool roundLaunch = false;        // chosen or interrupted, waiting to launch after ordinary actions
+    // The stop's idle generator would end a spline launched in the same update.
     std::optional<std::uint32_t> roundStopMs;
-    std::uint32_t roundStopSplineId = 0;
     std::uint64_t roundTeleportGeneration = 0;
 };
 
@@ -460,12 +477,10 @@ inline float Yd(Point const& a, Point const& b)
 
 struct RoundRetryFacts
 {
-    Point self;
     std::uint32_t nowMs = 0;
     bool fighting = false;
     bool idle = false;
     bool moving = false;
-    bool newerMotion = false;
     bool canMove = false;
     bool casting = false;
     bool sameMap = false;
@@ -476,18 +491,48 @@ enum class RoundRetry { Discard, Wait, Launch };
 
 inline RoundRetry DecideRoundRetry(Memory const& memory, RoundRetryFacts const& facts)
 {
-    if (!memory.roundLaunch || !memory.roundOn || memory.round.size() < 2 || facts.fighting || !facts.idle ||
-        facts.moving || facts.newerMotion || !facts.canMove || facts.casting || !facts.sameMap || !facts.sameTeleport ||
-        !(Yd(facts.self, memory.round.front()) <= kRoundStartYd) || Yd(facts.self, memory.round.back()) <= kRoundStartYd)
+    if (!memory.roundLaunch || !memory.roundOn || !facts.sameMap || !facts.sameTeleport)
         return RoundRetry::Discard;
-    return memory.roundStopMs == facts.nowMs ? RoundRetry::Wait : RoundRetry::Launch;
+    if (facts.fighting || !facts.idle || facts.moving || !facts.canMove || facts.casting ||
+        memory.roundStopMs == facts.nowMs)
+        return RoundRetry::Wait;
+    return RoundRetry::Launch;
 }
 
-inline void ForgetRound(Memory& memory)
+inline bool RoundPending(Memory const& memory)
 {
+    return memory.roundLaunch || (memory.roundSend && !memory.round.empty());
+}
+
+inline void RoundClock(Memory& memory, std::string const& member, std::uint32_t nowMs, bool pause)
+{
+    auto const it = memory.state.entries.find(Key{member, memory.roundSpot.entry});
+    if (it == memory.state.entries.end())
+        return;
+    Entry& e = it->second;
+    PauseClock(e, nowMs, pause && !e.free);
+    e.askMs = nowMs;
+}
+
+inline void TrackRound(Memory& memory, std::string const& member, Point const& self, bool running, bool fighting,
+    std::uint32_t nowMs)
+{
+    if (!running && memory.roundSplineId)
+    {
+        memory.roundSplineId = 0;
+        memory.roundLaunch = Yd(self, memory.roundEnd) > kRoundStartYd;
+    }
+    RoundClock(memory, member, nowMs, RoundPending(memory) || fighting);
+}
+
+inline void ForgetRound(Memory& memory, std::string const& member, std::uint32_t nowMs)
+{
+    RoundClock(memory, member, nowMs, false);
     memory.roundLaunch = false;
     memory.roundOn = false;
     memory.roundSend = false;
+    memory.roundSplineId = 0;
+    memory.roundStopMs.reset();
     memory.round.clear();
     memory.routeMs = 0;
 }
@@ -611,7 +656,9 @@ void Reconcile(Memory& memory, Gate const& gate, std::string const& member, bool
         }
         std::uint32_t const door = it->first.door;
         Entry& e = it->second;
-        std::uint32_t const waited = ElapsedMs(e.startMs, nowMs);
+        if (e.round && !e.free)
+            PauseClock(e, nowMs, inFight || (door == memory.roundSpot.entry && RoundPending(memory)));
+        std::uint32_t const waited = WaitedMs(e, nowMs);
         if (!world.Shut(e.spot))
         {
             if (e.waiting)
@@ -662,6 +709,12 @@ std::vector<DoorWatch::NearDoor> ShutRoundDoors(Memory const& memory, std::strin
     for (DoorWatch::NearDoor const& door : world.Doors())
         if (!Free(memory.state, member, door.entry) && world.Shut(door))
             shut.push_back(door);
+    DoorWatch::NearDoor const& round = memory.roundSpot;
+    if (memory.roundLaunch && world.Shut(round) &&
+        std::none_of(shut.begin(), shut.end(), [&](DoorWatch::NearDoor const& door) {
+            return door.guidHi == round.guidHi && door.guidLo == round.guidLo;
+        }))
+        shut.push_back(round);
     return shut;
 }
 
@@ -755,6 +808,33 @@ bool RoundToLead(Memory const& memory, std::string const& member, DoorWatch::Nea
     return !track.empty() && world.Crosses(door, world.Self(), track.back()) && WayRound(memory, member, world, way);
 }
 
+template <class World>
+bool RoundStillNeeded(DoorWatch::NearDoor const& door, World& world)
+{
+    std::vector<Point> const track = world.LeadTrack();
+    if (track.empty())
+        return true;
+    Point const self = world.Self(), lead = track.back();
+    if (world.Crosses(door, self, lead))
+        return true;
+    DoorWatch::Spot const from{door.map, door.instance, self.x, self.y, self.z, true};
+    DoorWatch::Spot const to{door.map, door.instance, lead.x, lead.y, lead.z, true};
+    if (DoorWatch::PlaneUsable(door.box) &&
+        DoorWatch::PlaneCrossed(door.box, from, to))
+        return true;
+    std::vector<Point> const way = world.WayToLead();
+    return way.size() < 2 || FirstCrossing(world, way, {door}, kRoundMaxYd, nullptr) >= 0.0f;
+}
+
+template <class World>
+bool RejoinRound(Memory& memory, std::string const& member, World& world)
+{
+    if (!WayRound(memory, member, world, memory.round) || memory.round.empty())
+        return false;
+    memory.round.resize(std::min(memory.round.size(), world.SafePoints(memory.round)));
+    return RoundStartSafe(memory, member, world);
+}
+
 // The run's question for its lead bot's walk back to a member waiting at `door`: only to a door he went through himself.
 // From the newest point of his track: the first one within `maxYd` of the door's origin whose straight line from him does
 // not cross the door, and only with an older piece of the track that does. Never behind that piece; a jump ends the search.
@@ -789,6 +869,13 @@ template <class World>
 bool WalkRoundAt(Memory& memory, std::string const& member, DoorWatch::NearDoor const& door, std::uint32_t waitMs,
     std::uint32_t nowMs, World& world, std::vector<Ending>& out, bool follow = false)
 {
+    if (memory.roundLaunch || memory.roundSend || memory.roundSplineId)
+    {
+        if (memory.roundSpot.entry != door.entry)
+            return false;
+        if (memory.roundLaunch)
+            return true;
+    }
     std::vector<Point> way;
     float length = 0.0f;
     if (!WayRound(memory, member, world, way, &length))
@@ -800,24 +887,32 @@ bool WalkRoundAt(Memory& memory, std::string const& member, DoorWatch::NearDoor 
     Asked(e, nowMs);
     Point const lead = world.LeadTrack().back();
     bool const waiting = e.waiting;
-    std::uint32_t const waited = waiting ? ElapsedMs(e.startMs, nowMs) : 0;
+    std::uint32_t const waited = waiting ? WaitedMs(e, nowMs) : 0;
     Point const self = world.Self();
     bool const arrived = follow && (length <= kRoundArrivedYd ||
         (Yd(self, lead) <= kRoundArrivedYd && !world.Crosses(door, self, lead)));
+    if (!way.empty())
+        way.resize(std::min(way.size(), world.SafePoints(way)));
+    if (way.size() < 2)
+    {
+        way.clear();
+        if (waiting && !arrived)
+            return false;
+    }
     if (arrived)
     {
-        e.startMs = nowMs;
+        e.startMs = e.pausedMs.value_or(nowMs);
         e.best = kRoundMaxYd + kRoundProgressYd; // whatever way comes next starts its own count
         e.mark = lead;
         way.clear();
     }
     else if (!e.round || length - Yd(e.mark, lead) <= e.best - kRoundProgressYd)
     {
-        e.startMs = nowMs;
+        e.startMs = e.pausedMs.value_or(nowMs);
         e.best = length;
         e.mark = lead;
     }
-    else if (ElapsedMs(e.startMs, nowMs) >= waitMs)
+    else if (!e.pausedMs && WaitedMs(e, nowMs) >= waitMs)
         return false;
     if (!e.round || waiting)
         out.push_back(Ending{door.entry, waited, Why::Round});
@@ -825,15 +920,8 @@ bool WalkRoundAt(Memory& memory, std::string const& member, DoorWatch::NearDoor 
     e.waiting = false;
     e.free = false;
     e.spot = door;
-    if (!way.empty())
-    {
-        way.resize(std::min(way.size(), world.SafePoints(way)));
-        if (way.size() < 2)
-            way.clear();
-    }
     memory.roundOn = true;
     memory.roundSpot = door;
-    memory.roundLaunch = false;
     memory.round = std::move(way);
     return true;
 }
@@ -856,6 +944,8 @@ template <class World>
 Action GoRound(Memory& memory, Gate const& gate, std::string const& member, DoorWatch::NearDoor const& door,
     bool inFight, std::uint32_t nowMs, World& world, std::vector<Ending>& out)
 {
+    if ((memory.roundLaunch || memory.roundSend || memory.roundSplineId) && memory.roundSpot.entry != door.entry)
+        return Action::Follow;
     if (WalkRoundAt(memory, member, door, gate.waitMs, nowMs, world, out, true))
         return Action::WalkRound;
     auto const it = memory.state.entries.find(Key{member, door.entry});
@@ -865,9 +955,9 @@ Action GoRound(Memory& memory, Gate const& gate, std::string const& member, Door
     Asked(e, nowMs); // an old round nobody asked about is over
     if (!e.round)
         return Action::Follow;
-    std::uint32_t const waited = ElapsedMs(e.startMs, nowMs);
+    std::uint32_t const waited = WaitedMs(e, nowMs);
     memory.roundSpot = door;
-    memory.roundOn = waited < gate.waitMs;
+    memory.roundOn = e.pausedMs || waited < gate.waitMs;
     if (memory.roundOn)
     {
         if (!inFight)
@@ -885,23 +975,24 @@ Action GoRound(Memory& memory, Gate const& gate, std::string const& member, Door
 // A started wait judged again, once a second: does his way to the one he follows still cross that door? A formation
 // station on his own side proves nothing.
 template <class World>
-void JudgeWay(Memory& memory, Gate const& gate, std::string const& member, std::uint32_t nowMs, World& world,
+bool JudgeWay(Memory& memory, Gate const& gate, std::string const& member, std::uint32_t nowMs, World& world,
     std::vector<Ending>& out)
 {
     std::uint32_t door = 0;
     DoorWatch::NearDoor spot;
-    std::uint32_t startMs = 0;
-    if (!Waiting(memory.state, member, &door, &spot, &startMs) ||
+    if (!Waiting(memory.state, member, &door, &spot) ||
         (memory.routeMs != 0 && ElapsedMs(memory.routeMs, nowMs) < kRouteEveryMs))
-        return;
+        return false;
     memory.routeMs = nowMs ? nowMs : 1;
     if (WalkRoundAt(memory, member, spot, gate.waitMs, nowMs, world, out, true))
-        return;
+        return true;
     std::vector<Point> const way = world.WayToLead();
     if (way.size() < 2 || FirstCrossing(world, way, {spot}, 100000.0f, nullptr) >= 0.0f)
-        return; // no way read: the wait stands, the seconds still bound it
-    memory.state.entries[Key{member, door}].waiting = false;
-    out.push_back(Ending{door, ElapsedMs(startMs, nowMs), Why::Through});
+        return false; // no way read: the wait stands, the seconds still bound it
+    Entry& e = memory.state.entries[Key{member, door}];
+    e.waiting = false;
+    out.push_back(Ending{door, WaitedMs(e, nowMs), Why::Through});
+    return false;
 }
 
 // Before a follow starts.
@@ -912,7 +1003,10 @@ Action BeforeFollow(Memory& memory, Gate const& gate, std::string const& member,
     if (!Eligible(gate))
         return Action::Follow;
     Reconcile(memory, gate, member, inFight, nowMs, world, out);
-    JudgeWay(memory, gate, member, nowMs, world, out);
+    if ((memory.roundLaunch || memory.roundSplineId) && world.Shut(memory.roundSpot))
+        return inFight ? Action::Follow : Action::WalkRound;
+    if (JudgeWay(memory, gate, member, nowMs, world, out))
+        return Action::WalkRound;
     if (Waiting(memory.state, member))
         return Action::Wait;
     std::vector<DoorWatch::NearDoor> const doors = inFight && !memory.roundOn
@@ -977,7 +1071,7 @@ Action Net(Memory& memory, Gate const& gate, std::string const& member, bool inF
 {
     if (!Eligible(gate))
         return Action::Follow;
-    if (!inFight || memory.roundOn)
+    if (!inFight || (memory.roundOn && !memory.roundLaunch))
     {
         std::vector<DoorWatch::NearDoor> const close = DoorsWithin(memory, member, world, kReachYd, nowMs, true);
         if (!close.empty())
@@ -993,11 +1087,18 @@ Action Net(Memory& memory, Gate const& gate, std::string const& member, bool inF
         return Action::Follow;
     memory.netMs = nowMs ? nowMs : 1;
     Reconcile(memory, gate, member, inFight, nowMs, world, out);
-    JudgeWay(memory, gate, member, nowMs, world, out);
+    if (!inFight && memory.roundSplineId && world.Shut(memory.roundSpot) &&
+        (memory.routeMs == 0 || ElapsedMs(memory.routeMs, nowMs) >= kRouteEveryMs))
+    {
+        memory.routeMs = nowMs ? nowMs : 1;
+        return GoRound(memory, gate, member, memory.roundSpot, false, nowMs, world, out);
+    }
+    if (JudgeWay(memory, gate, member, nowMs, world, out))
+        return Action::WalkRound;
     std::uint32_t waitDoor = 0;
     DoorWatch::NearDoor spot;
     bool const waiting = Waiting(memory.state, member, &waitDoor, &spot);
-    if (inFight && !memory.roundOn)
+    if (inFight && (!memory.roundOn || memory.roundLaunch))
         return Action::Follow;
     std::vector<Point> const running = world.Running();
     if (running.size() < 2)
@@ -1016,8 +1117,7 @@ Action Net(Memory& memory, Gate const& gate, std::string const& member, bool inF
 // shut door while the member's wait for that door runs: the one wait, same clock and same end. It is not a follow's wait:
 // it holds no follow and writes no event, and a fight does not end it. `to` is where the walk ends; `underWay`: the walk
 // runs already and World::Running() is read, else World::Way() is asked (only with a shut door near). True: no walk.
-// With a way round on the lead's track (a fight too) no walk either, and Memory::roundSend asks the host to send it;
-// without progress on it the same seconds end it.
+// With a way round on the lead's track no walk either, and Memory::roundSend asks the host to send it when he can walk.
 template <class World>
 bool HoldsWalkBack(Memory& memory, Gate const& gate, std::string const& member, Point const& to, bool underWay,
     std::uint32_t nowMs, World& world, std::vector<Ending>* out = nullptr)
@@ -1049,7 +1149,7 @@ bool HoldsWalkBack(Memory& memory, Gate const& gate, std::string const& member, 
         }
         it->second.spot = *door;
         Asked(it->second, nowMs);
-        if (ElapsedMs(it->second.startMs, nowMs) < gate.waitMs)
+        if (it->second.pausedMs || WaitedMs(it->second, nowMs) < gate.waitMs)
             return true;
         it->second.round = false;
         it->second.free = true; // the full time: free for him until the door is seen open
@@ -1065,7 +1165,7 @@ inline void EndAll(Memory& memory, std::string const& member, Why why, std::uint
 {
     for (auto const& entry : memory.state.entries)
         if (entry.first.member == member && entry.second.waiting)
-            out.push_back(Ending{entry.first.door, ElapsedMs(entry.second.startMs, nowMs), why});
+            out.push_back(Ending{entry.first.door, WaitedMs(entry.second, nowMs), why});
     memory = Memory{};
 }
 
@@ -1097,8 +1197,8 @@ inline bool VetoHolds(Memory& memory, std::string const& member, DoorWatch::Near
     Asked(e, nowMs, fromDoorYd);
     if (e.free)
         return false;
-    std::uint32_t const waited = ElapsedMs(e.startMs, nowMs);
-    if (waited < waitMs)
+    std::uint32_t const waited = WaitedMs(e, nowMs);
+    if (e.pausedMs || waited < waitMs)
         return true;
     e.free = true;
     e.waiting = false;
@@ -1113,8 +1213,7 @@ template <class World>
 void StandDown(Memory& memory, std::string const& member, bool alive, bool keepClocks, std::uint32_t nowMs,
     World& world, std::vector<Ending>& out)
 {
-    if (memory.roundLaunch)
-        ForgetRound(memory);
+    ForgetRound(memory, member, nowMs);
     if (!alive || !keepClocks)
     {
         EndAll(memory, member, alive ? Why::RunEnded : Why::Dead, nowMs, out);
@@ -1129,8 +1228,8 @@ void StandDown(Memory& memory, std::string const& member, bool alive, bool keepC
         }
         bool const open = !world.Shut(it->second.spot);
         if (it->second.waiting)
-            out.push_back(Ending{it->first.door, ElapsedMs(it->second.startMs, nowMs),
-                open ? Why::Open : Why::RunEnded});
+            out.push_back(Ending{it->first.door, WaitedMs(it->second, nowMs), open ? Why::Open : Why::RunEnded});
+        PauseClock(it->second, nowMs, false);
         it->second.waiting = false;
         if (open)
             it = memory.state.entries.erase(it);

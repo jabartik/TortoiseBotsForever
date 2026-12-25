@@ -326,6 +326,96 @@ void TestTheWaitRunsOut()
     CHECK(Pulls(log) > 0);
 }
 
+void TestAnInterruptedRoundAtTheShutDoor()
+{
+    constexpr std::uint32_t chosen = 304000, interrupted = 309000, oldTimeout = 336000, fightOver = 342000;
+    Door::Point const lead{0.0f, -10.0f};
+    for (bool trailLost : {false, true})
+    {
+        ++cases;
+        Follower member = Lagging("member", 0.0f, 6.0f);
+        Door::Memory& memory = member.memory;
+        World& world = member.world;
+        world.track = {{0.0f, 6.0f}, {8.0f, 6.0f}, {8.0f, -2.0f}, {7.0f, -8.0f}, lead};
+        CHECK(Follow(member, 30, false, chosen, lead) == Door::Action::WalkRound);
+        CHECK(member.ended.size() == 1 && member.ended.front().why == Door::Why::Round);
+        if (memory.round.size() < 2)
+            continue;
+        memory.roundSplineId = 1;
+        memory.roundEnd = memory.round.back();
+
+        world.self.x = 3.0f;
+        Door::TrackRound(memory, member.name, world.self, false, true, interrupted);
+        CHECK(memory.roundLaunch && !memory.roundSplineId);
+        CHECK(Door::VetoHolds(memory, member.name, Spot(), 30000, interrupted, member.ended));
+        if (trailLost)
+            world.track.clear();
+        Door::Net(memory, Key(30), member.name, true, oldTimeout, world, member.ended);
+        CHECK(Door::VetoHolds(memory, member.name, Spot(), 30000, oldTimeout, member.ended));
+        CHECK(!Door::Free(memory.state, member.name, kGate) && member.ended.size() == 1);
+
+        Door::RoundRetryFacts facts;
+        facts.idle = facts.canMove = facts.sameMap = facts.sameTeleport = true;
+        facts.nowMs = oldTimeout;
+        facts.fighting = true;
+        CHECK(Door::DecideRoundRetry(memory, facts) == Door::RoundRetry::Wait);
+        facts.nowMs = fightOver;
+        facts.fighting = false;
+        CHECK(Door::DecideRoundRetry(memory, facts) == Door::RoundRetry::Launch);
+        CHECK(Door::RoundStillNeeded(Spot(), world));
+        CHECK(Door::RejoinRound(memory, member.name, world) == !trailLost);
+
+        if (trailLost)
+        {
+            Door::ForgetRound(memory, member.name, fightOver);
+            CHECK(Door::MeetShut(memory.state, Key(30), member.name, Spot(), fightOver).wait);
+            std::uint32_t const due = fightOver + 30000 - (interrupted - chosen);
+            Door::Net(memory, Key(30), member.name, false, due - Door::kSampleMs, world, member.ended);
+            CHECK(!Door::Free(memory.state, member.name, kGate));
+            Door::Net(memory, Key(30), member.name, false, due, world, member.ended);
+            CHECK(Door::Free(memory.state, member.name, kGate));
+            CHECK(member.ended.size() == 2 && member.ended.back().why == Door::Why::TimeUp);
+            CHECK(member.ended.back().waitedMs == 30000);
+            continue;
+        }
+
+        CHECK(Door::Yd(world.self, memory.round.front()) == 0.0f);
+        CHECK(Door::FirstCrossing(world, memory.round, {Spot()}, Door::kRoundMaxYd, nullptr) < 0.0f);
+        memory.roundLaunch = false;
+        memory.roundSplineId = 2;
+        memory.roundEnd = memory.round.back();
+        Door::RoundClock(memory, member.name, fightOver, false);
+        world.self = memory.roundEnd;
+        Door::TrackRound(memory, member.name, world.self, false, false, fightOver + 1000);
+        CHECK(!memory.roundLaunch && !Door::RoundStillNeeded(Spot(), world));
+        CHECK(!Door::Free(memory.state, member.name, kGate));
+    }
+}
+
+void TestTheRunTimeLimitClearsADeferredRound()
+{
+    ++cases;
+    DungeonPlan plan = PullPlan();
+    Run run = Start(&plan);
+    Follower member = Lagging("member", 0.0f, 6.0f);
+    Door::Point const lead{0.0f, -10.0f};
+    member.world.track = {{0.0f, 6.0f}, {8.0f, 6.0f}, {8.0f, -2.0f}, {7.0f, -8.0f}, lead};
+    CHECK(Follow(member, 30, false, 1000, lead) == Door::Action::WalkRound);
+    member.memory.roundLaunch = true;
+    Door::RoundClock(member.memory, member.name, 1000, true);
+    std::uint32_t const limit = kRunMaxMinutesDefault * 60000u;
+    Door::Net(member.memory, Key(30), member.name, false, limit - 1, member.world, member.ended);
+    CHECK(!RunTimeLimitReached(limit - 1, kRunMaxMinutesDefault));
+    CHECK(member.memory.roundLaunch && !Door::Free(member.memory.state, member.name, kGate));
+    if (RunTimeLimitReached(limit, kRunMaxMinutesDefault))
+    {
+        EndRunEarly(run, RunTimeLimitNote(kRunMaxMinutesDefault));
+        Door::EndAll(member.memory, member.name, Door::Why::RunEnded, limit, member.ended);
+    }
+    CHECK(run.state == State::Done);
+    CHECK(!member.memory.roundLaunch && member.memory.state.entries.empty());
+}
+
 void TestTheLeadComesBack()
 {
     std::vector<Follower> party{Lagging("Mage", 0.0f, 7.0f)};
@@ -824,6 +914,8 @@ int main()
     TestLaggingMageWaitsAndTheRunGoesOn();
     TestFourWaitingFollowers();
     TestTheWaitRunsOut();
+    TestAnInterruptedRoundAtTheShutDoor();
+    TestTheRunTimeLimitClearsADeferredRound();
     TestTheLeadComesBack();
     TestAStationOnHisSideKeepsTheWait();
     TestAFightBegins();
