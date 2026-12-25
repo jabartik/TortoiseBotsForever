@@ -217,10 +217,12 @@ static void TestStatusListsFailedTraceUntilAcknowledged()
     StatusPart running;
     running.running = true;
     running.detail = true;
+    running.slot = 0;
     running.text = "Trace r1 running";
     StatusPart failed;
     failed.failed = true;
     failed.detail = true;
+    failed.slot = 1;
     failed.text = "Trace r2 failed: disk full";
 
     StatusReply both = ComposeStatus({ running, failed });
@@ -243,6 +245,47 @@ static void TestStatusListsFailedTraceUntilAcknowledged()
     runningHidden.detail = false;
     runningHidden.text = "A trace is running.";
     CHECK_EQ(ComposeStatus({ runningHidden }).text, std::string("A trace is running."));
+}
+
+// A failed trace in slot 2 is acknowledged by its slot number, not by its
+// position in the parts list: slot 1 is idle and clean and produces no part,
+// so the reply must clear slot 2 only and leave the other slots alone.
+static void TestFailedSlotAcknowledgedBySlot()
+{
+    StatusPart failedSlot2;
+    failedSlot2.failed = true;
+    failedSlot2.detail = true;
+    failedSlot2.slot = 2;
+    failedSlot2.text = "Trace r3 failed: disk full";
+
+    std::vector<std::string> failures(4, "other slot failure");
+    StatusReply reply = ComposeStatus({ failedSlot2 });
+    CHECK_EQ(reply.text, std::string("Trace r3 failed: disk full"));
+    CHECK(reply.acknowledged.size() == 1);
+    CHECK_EQ(reply.acknowledged[0], 2u);
+    for (size_t slot : reply.acknowledged)
+        failures[slot].clear();
+    CHECK(failures[2].empty());
+    CHECK_EQ(failures[0], std::string("other slot failure"));
+    CHECK_EQ(failures[1], std::string("other slot failure"));
+    CHECK_EQ(failures[3], std::string("other slot failure"));
+
+    // With a hidden failure before a visible one, only the visible one's slot
+    // comes back for clearing.
+    StatusPart running;
+    running.running = true;
+    running.detail = true;
+    running.slot = 0;
+    running.text = "Trace r1 running";
+    StatusPart hiddenSlot2 = failedSlot2;
+    hiddenSlot2.detail = false;
+    hiddenSlot2.text = "The last trace failed.";
+    StatusPart failedSlot3 = failedSlot2;
+    failedSlot3.slot = 3;
+    failedSlot3.text = "Trace r4 failed: disk full";
+    StatusReply mixed = ComposeStatus({ running, hiddenSlot2, failedSlot3 });
+    CHECK(mixed.acknowledged.size() == 1);
+    CHECK_EQ(mixed.acknowledged[0], 3u);
 }
 
 // Shutdown ends every running trace and clears every route.
@@ -368,6 +411,7 @@ int main()
     TestShutdownWithTwo();
     TestStopOwnPrefersCallerTrace();
     TestStatusListsFailedTraceUntilAcknowledged();
+    TestFailedSlotAcknowledgedBySlot();
     TestFifthIsRefused();
     TestStatusDetailPerTrace();
     TestBotMoveBetweenTraces();

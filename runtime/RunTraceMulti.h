@@ -92,13 +92,14 @@ struct StatusPart
     bool running = false;  // active or still finishing
     bool failed = false;   // idle, ended with a write failure not yet acknowledged
     bool detail = false;   // the line names the run id and scope to this caller
+    size_t slot = 0;       // the session slot this part describes
     std::string text;
 };
 
 struct StatusReply
 {
     std::string text;
-    std::vector<size_t> acknowledged;  // indices of failed parts this reply clears
+    std::vector<size_t> acknowledged;  // session slots of failed traces this reply clears
 };
 
 // Running traces are listed first, then a trace that ended with a write failure,
@@ -130,7 +131,7 @@ inline StatusReply ComposeStatus(std::vector<StatusPart> const& parts)
                 failed += " | ";
             failed += part.text;
             if (part.detail)
-                reply.acknowledged.push_back(i);
+                reply.acknowledged.push_back(part.slot);
         }
     }
     if (running == 0 && failedCount == 0)

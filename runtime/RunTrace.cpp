@@ -581,18 +581,19 @@ std::string RunTraceService::Status(RunTrace::TraceViewer const& viewer)
 {
     std::vector<RunTrace::StatusPart> parts;
     parts.reserve(sessions_.size());
-    for (RunTraceSession const& session : sessions_)
+    for (size_t slot = 0; slot < sessions_.size(); ++slot)
     {
+        RunTraceSession const& session = sessions_[slot];
         RunTrace::RunPhase const phase = session.lifecycle_.Phase();
         bool const detail = RunTrace::MaySeeTrace(session.requesterGuid_, viewer);
         if (phase == RunTrace::RunPhase::Finishing || session.Active())
-            parts.push_back(RunTrace::StatusPart{ true, false, detail, session.Status(detail) });
+            parts.push_back(RunTrace::StatusPart{ true, false, detail, slot, session.Status(detail) });
         else if (!session.lastFailure_.empty())
-            parts.push_back(RunTrace::StatusPart{ false, true, detail, session.Status(detail) });
+            parts.push_back(RunTrace::StatusPart{ false, true, detail, slot, session.Status(detail) });
     }
     RunTrace::StatusReply const reply = RunTrace::ComposeStatus(parts);
-    for (size_t index : reply.acknowledged)
-        sessions_[index].lastFailure_.clear();
+    for (size_t slot : reply.acknowledged)
+        sessions_[slot].lastFailure_.clear();
     return reply.text;
 }
 
