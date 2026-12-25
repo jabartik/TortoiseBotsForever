@@ -314,5 +314,125 @@ inline Point InFrontOf(float x, float y, float cosO, float sinO, float yards)
 inline constexpr std::uint32_t kLandingTimeoutMs = 60000;
 // The cap of TortoiseBots.Player.DungeonTeleportCooldown.
 inline constexpr std::uint32_t kCooldownCapS = 3600;
+
+// The landed trip is the caller's order, and it stands until every bot of it has arrived or has a reason: a bot between two
+// places at that moment (the automatic catch-up just moved it, it still loads) is looked at again, not dropped. The wait the
+// automatic catch-up puts on a bot is no part of this: the order summons it like the others.
+inline constexpr std::uint32_t kBotWaitMs = 30000;
+inline constexpr std::uint32_t kBotRetryMs = 500;
+
+// One bot of the order, as it stands now.
+struct BotLook
+{
+    bool here = false;          // in the world
+    bool teleporting = false;
+    bool beside = false;        // on the caller's map and copy, close by
+    bool mayBring = false;      // `.bot summon`'s own right
+    bool inRun = false;         // in a running dungeon run
+};
+
+// What the summon of one bot answered.
+struct BotBring
+{
+    bool started = false;
+    std::string code;
+    std::string text;
+    bool botInCombat = false;
+    bool botDead = false;
+};
+
+template <typename Id>
+struct Pending
+{
+    Id id;
+    std::string name;
+};
+
+// What the caller is told, once, when nothing of the order is left to wait for.
+struct Outcome
+{
+    std::uint32_t summoned = 0;
+    std::vector<std::string> failed;
+};
+
+inline std::string PlainReason(BotBring const& r)
+{
+    if (r.code == "in-combat")
+        return r.botInCombat ? "it is in combat" : "you are in combat";
+    if (r.code == "dead")
+        return r.botDead ? "it is dead" : "you are dead";
+    if (r.code == "in-flight")
+        return "it or you are on a taxi";
+    if (r.code == "dest-aboard")
+        return "you are on a moving platform";
+    if (r.code == "teleporting")
+        return "it is still being teleported";
+    if (r.code == "pet-loading")
+        return "its pet is still loading";
+    if (r.code == "teleport-refused")
+        return "the server refused the teleport";
+    return r.text.empty() ? r.code : r.text;
+}
+
+// One pass over the bots still pending: `look(id)` reads a bot, `bring(id)` summons it to the caller. A bot that is finished
+// leaves `pending`, so its reason is recorded once. `callerLeft`: the caller is no longer on the landing map (nothing follows
+// him). `waitOver`: nothing is put off any more.
+template <typename Id, typename Look, typename Bring>
+void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, bool callerLeft, bool waitOver, Look look, Bring bring)
+{
+    for (auto it = pending.begin(); it != pending.end();)
+    {
+        BotLook const bot = look(it->id);
+        bool const away = !bot.here || bot.teleporting;
+        std::string why;
+        if (!away && bot.beside)
+        {
+            it = pending.erase(it);
+            continue;
+        }
+        if (callerLeft)
+            why = "you moved on before it was ready";
+        else if (away)
+        {
+            if (!waitOver)
+            {
+                ++it;
+                continue;
+            }
+            why = bot.here ? "it is still being teleported" : "it is not in the world";
+        }
+        else if (!bot.mayBring)
+            why = bot.inRun ? "it is in a running dungeon run" : "it is not yours to summon";
+        else
+        {
+            BotBring const result = bring(it->id);
+            if (result.started)
+            {
+                ++out.summoned;
+                it = pending.erase(it);
+                continue;
+            }
+            if (!waitOver && (result.code == "teleporting" || result.code == "pet-loading"))
+            {
+                ++it;
+                continue;
+            }
+            why = PlainReason(result);
+        }
+        out.failed.push_back(it->name + " did not come: " + why);
+        it = pending.erase(it);
+    }
+}
+
+// The one chat line of a finished order; empty when there is nothing to say (every bot was already there).
+inline std::string OutcomeLine(std::string const& key, Outcome const& out)
+{
+    if (!out.summoned && out.failed.empty())
+        return std::string();
+    std::string line = "TortoiseBots: dungeon " + key + ": " + std::to_string(out.summoned) + " bot(s) summoned";
+    for (std::string const& failed : out.failed)
+        line += "; " + failed;
+    return line;
+}
 }
 }

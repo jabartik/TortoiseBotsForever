@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace d = TortoiseBots::dtele;
 
@@ -23,6 +24,31 @@ d::Dungeon const* Row(std::string_view key)
             return &row;
     return nullptr;
 }
+
+// One trip's order, played pass by pass: what each bot looks like, and what the summon answers when it is asked.
+struct Play
+{
+    std::unordered_map<int, d::BotLook> looks;
+    std::unordered_map<int, d::BotBring> answers;
+    std::unordered_map<int, int> asked;
+    std::vector<d::Pending<int>> pending;
+    d::Outcome out;
+
+    void Add(int id, char const* name, d::BotLook look, d::BotBring answer = { true, "", "", false, false })
+    {
+        pending.push_back({ id, name });
+        looks[id] = look;
+        answers[id] = answer;
+    }
+    void Pass(bool callerLeft = false, bool waitOver = false)
+    {
+        d::TripPass(pending, out, callerLeft, waitOver, [this](int id) { return looks[id]; },
+            [this](int id) { ++asked[id]; return answers[id]; });
+    }
+};
+
+d::BotLook Far() { return d::BotLook{ true, false, false, true, false }; }
+d::BotLook Loading() { return d::BotLook{ true, true, false, true, false }; }
 
 // A caller on an enabled server with a full, well-composed group and no wait.
 d::Facts Ready()
@@ -294,6 +320,102 @@ int main()
         CHECK(d::TextOf(d::Refusal::OnCooldown, f).find("7 s") != std::string::npos);
         CHECK(std::string_view(d::CodeOf(d::Refusal::None)) == "ok");
         CHECK(d::TextOf(d::Refusal::None, f).empty());
+    }
+
+    // The player's order meets a bot the automatic catch-up has just moved (its 30 s wait runs, the bot is still loading): the
+    // order stands until the bot can be read, then brings it like the others. The order never asks about that wait.
+    // case: order_waits_for_a_bot_between_two_places
+    {
+        Play play;
+        play.Add(1, "Tank", Far());
+        play.Add(2, "Hunter", Loading());
+        play.Add(3, "Rogue", d::BotLook{});          // not in the world
+        play.Pass();
+        CHECK(play.out.summoned == 1);
+        CHECK(play.pending.size() == 2);
+        CHECK(play.asked[2] == 0 && play.asked[3] == 0);
+        CHECK(play.out.failed.empty());
+        play.looks[2] = Far();
+        play.looks[3] = Far();
+        play.Pass();
+        play.Pass();
+        CHECK(play.out.summoned == 3);
+        CHECK(play.asked[2] == 1 && play.asked[3] == 1);
+        CHECK(play.pending.empty());
+        CHECK(d::OutcomeLine("zf", play.out) == "TortoiseBots: dungeon zf: 3 bot(s) summoned");
+    }
+
+    // A bot still not there when the wait is over is named once.
+    // case: order_names_a_bot_that_never_became_ready
+    {
+        Play play;
+        play.Add(2, "Hunter", Loading());
+        play.Add(3, "Rogue", d::BotLook{});
+        play.Pass(false, true);
+        play.Pass(false, true);
+        CHECK(play.pending.empty());
+        CHECK(play.out.failed.size() == 2);
+        CHECK(d::OutcomeLine("zf", play.out) == "TortoiseBots: dungeon zf: 0 bot(s) summoned; Hunter did not come: it is still being teleported; "
+                                                "Rogue did not come: it is not in the world");
+    }
+
+    // A refusal that only says "not yet" is asked again; any other is final, in plain words, and said once.
+    // case: order_refusals_are_said_once_in_plain_words
+    {
+        Play play;
+        play.Add(1, "Mage", Far(), d::BotBring{ false, "in-combat", "one of the two is in combat", true, false });
+        play.Add(2, "Hunter", Far(), d::BotBring{ false, "pet-loading", "Hunter's pet is still loading: try again in a moment", false, false });
+        for (int i = 0; i < 5; ++i)
+            play.Pass();
+        CHECK(play.asked[1] == 1);
+        CHECK(play.asked[2] == 5);
+        CHECK(play.out.failed.size() == 1);
+        CHECK(play.out.failed[0] == "Mage did not come: it is in combat");
+        play.answers[2] = d::BotBring{ true, "", "", false, false };
+        play.Pass();
+        CHECK(play.pending.empty());
+        CHECK(play.out.summoned == 1);
+        CHECK(d::PlainReason({ false, "in-combat", "x", false, false }) == "you are in combat");
+        CHECK(d::PlainReason({ false, "dead", "x", false, true }) == "it is dead");
+        CHECK(d::PlainReason({ false, "dead", "x", false, false }) == "you are dead");
+        CHECK(d::PlainReason({ false, "in-flight", "x", false, false }) == "it or you are on a taxi");
+        CHECK(d::PlainReason({ false, "dest-aboard", "x", false, false }) == "you are on a moving platform");
+        CHECK(d::PlainReason({ false, "teleport-refused", "x", false, false }) == "the server refused the teleport");
+        CHECK(d::PlainReason({ false, "not-in-group", "the core would refuse it", false, false }) == "the core would refuse it");
+    }
+
+    // The summon right is `.bot summon`'s own: a stranger's order moves nothing.
+    // case: order_gives_no_new_right
+    {
+        Play play;
+        d::BotLook stranger = Far();
+        stranger.mayBring = false;
+        d::BotLook running = stranger;
+        running.inRun = true;
+        play.Add(1, "Other", stranger);
+        play.Add(2, "Runner", running);
+        play.Pass();
+        CHECK(play.asked[1] == 0 && play.asked[2] == 0);
+        CHECK(play.out.failed.size() == 2);
+        CHECK(play.out.failed[0] == "Other did not come: it is not yours to summon");
+        CHECK(play.out.failed[1] == "Runner did not come: it is in a running dungeon run");
+    }
+
+    // A bot already beside the caller says nothing; a caller who has left the landing map is followed by no summon.
+    // case: order_beside_and_caller_left
+    {
+        Play play;
+        d::BotLook beside = Far();
+        beside.beside = true;
+        play.Add(1, "Tank", beside);
+        play.Pass();
+        CHECK(play.pending.empty() && play.asked[1] == 0);
+        CHECK(d::OutcomeLine("zf", play.out).empty());
+        play.Add(2, "Hunter", Far());
+        play.Pass(true);
+        CHECK(play.asked[2] == 0);
+        CHECK(play.out.failed.size() == 1 && play.out.failed[0] == "Hunter did not come: you moved on before it was ready");
+        CHECK(d::kBotWaitMs == 30000);
     }
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
