@@ -34278,13 +34278,13 @@ inline bool ReturnGatesMinded(const Run& r, const Facts& f)
         r.step < r.plan->steps.size();
 }
 
-// The gate entries the plan itself opens before the present step: the object of an earlier open or use_on row, the door
-// an earlier row names (gossip, quest) and the door of a leg need of the present leg or an earlier one. A script's own
-// gate is in none of these.
+// The gate entries the plan itself opens up to the present step: the object of an open or use_on row, the door a row
+// names (gossip, quest), of an earlier row or the present one, and the door of a leg need of the present leg or an
+// earlier one. A script's own gate is in none of these.
 inline std::set<std::uint32_t> PlanOpenedGates(const Run& r)
 {
     std::set<std::uint32_t> out;
-    for (std::size_t i = 0; i < r.step && i < r.plan->steps.size(); ++i)
+    for (std::size_t i = 0; i <= r.step && i < r.plan->steps.size(); ++i)
     {
         const PlanStep& s = r.plan->steps[i];
         if ((s.kind == PlanStepKind::Open || s.kind == PlanStepKind::UseOn) && s.entry)
@@ -34337,17 +34337,18 @@ inline GateOnWayHit GateOnWay(const Run& r, const Facts& f, std::size_t from)
     return hit;
 }
 
-// The next way round a shut gate: a move row of the present step's leg past the gate, up to the present step, the
-// nearest to the return's own point first. It passes what that point had to pass: dry, on its floor, clear of every
-// living pack (WipeReturnFallbackClear; the send reads it live again), no uncrossed direct step, and no further shut
-// gate. npos: none. A guarded bring's landing is the only point its return goes to.
+// The next way round a shut gate: a move row of the present step's leg past the gate and before the present step (the
+// present row is only being walked to), the nearest to the return's own point first. It passes what that point had to
+// pass: dry, on its floor, clear of every living pack (WipeReturnFallbackClear; the send reads it live again), no
+// uncrossed direct step, and no further shut gate. npos: none. A guarded bring's landing is the only point its return
+// goes to.
 inline std::size_t ReturnGateNext(Run& r, const Facts& f)
 {
     std::size_t const none = static_cast<std::size_t>(-1);
     if (GuardedLandingCheckpoint(r, r.returnGate.from))
         return none;
     const PlanStep* const ownPack = WipeOwnPack(r);
-    for (std::size_t c = r.returnGate.next; c <= r.step; ++c)
+    for (std::size_t c = r.returnGate.next; c < r.step; ++c)
     {
         const PlanStep& p = r.plan->steps[c];
         if (p.kind != PlanStepKind::Move || p.leg != r.plan->steps[r.step].leg || InSkippedLegAt(r, c) ||

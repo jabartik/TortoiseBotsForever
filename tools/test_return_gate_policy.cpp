@@ -107,6 +107,7 @@ struct Case
     bool openBeforeReturn = false;      // the gate opens before the return is chosen
     bool openAfterSend = false;         // the gate opens after the teleports went out
     bool gatherOnPoint = false;         // the revived party already stands on the return's point
+    std::size_t present = kWait;        // the step the party wiped on
 };
 
 // A full wipe at the wait row after the fights (as the live near-wipe), the revive, the gather at the entrance, the return's teleports and its landing.
@@ -119,7 +120,7 @@ static Result Play(Run& r, const DungeonPlan& plan, std::shared_ptr<Doors> doors
     tuning.returnMindsGates = c.key;
     SetTuning(tuning);
 
-    r = Start(&plan, kWait);
+    r = Start(&plan, c.present);
     r.startStep = 0;
     r.routeKnown = true;
     r.checkpoint = kReturn; // the newest point the live return chose
@@ -137,9 +138,9 @@ static Result Play(Run& r, const DungeonPlan& plan, std::shared_ptr<Doors> doors
     };
 
     Facts dead = Party();
-    dead.leadX = plan.steps[kWait].x;
-    dead.leadY = plan.steps[kWait].y;
-    dead.leadZ = plan.steps[kWait].z;
+    dead.leadX = plan.steps[c.present].x;
+    dead.leadY = plan.steps[c.present].y;
+    dead.leadZ = plan.steps[c.present].z;
     dead.dead = 5;
     dead.alive = 0;
     dead.leadAlive = false;
@@ -343,6 +344,40 @@ static void TestAPlanOpenedGateIsNoObstacle()
     CHECK((PlanOpenedGates(Start(&need, kWait)).count(kGate) == 1));
 }
 
+// The present step is not reached yet: a move row just past the gate is no way round, or the party would be put
+// through a gate it never passed. The return goes as before and the run pauses.
+static void TestThePresentStepIsNeverAWayRound()
+{
+    DungeonPlan const plan = LivePlan();
+    Case c;
+    c.present = kPast;
+    c.heldFirst = {kRow11, kRow12, kPast};
+    Run r;
+    Result const res = Play(r, plan, std::make_shared<Doors>(), c);
+    CHECK(SentTo(res, plan, kReturn) && r.step == kReturn);
+    CHECK(r.state == State::Paused && r.note == "gate 175374 is shut between the return point and step 6");
+}
+
+// The door the present step is about to open (its object, or the door it names) is the plan's own, no script gate:
+// the open row stands on the door, so the way to it ends inside it.
+static void TestTheDoorThePresentStepOpensIsNoObstacle()
+{
+    DungeonPlan plan = LivePlan();
+    plan.steps[kPast] = At(PlanStepKind::Open, kGateX - 4.0f, kGateY + 0.3f, 122.0f);
+    plan.steps[kPast].entry = kGate;
+    Case c;
+    c.present = kPast;
+    c.heldFirst.clear();
+    Run r;
+    Result const res = Play(r, plan, std::make_shared<Doors>(), c);
+    CHECK(SentTo(res, plan, kRow12) && r.step == kRow12 && r.state == State::Running && res.events.empty());
+
+    DungeonPlan named = LivePlan();
+    named.steps[kPast].door = kGate;
+    CHECK(PlanOpenedGates(Start(&named, kPast)).count(kGate) == 1);
+    CHECK(PlanOpenedGates(Start(&named, kRow12)).count(kGate) == 0); // a later row's door is not open yet
+}
+
 // The bound: a gate farther than kReturnGateWayYd (100 yd) along the rows is not judged.
 static void TestOnlyTheFirstHundredYardsAreTested()
 {
@@ -370,6 +405,8 @@ int main()
     TestAGateThatOpensMeanwhile();
     TestAPlanOpenedGateIsNoObstacle();
     TestOnlyTheFirstHundredYardsAreTested();
+    TestThePresentStepIsNeverAWayRound();
+    TestTheDoorThePresentStepOpensIsNoObstacle();
     std::cout << "return gate policy: all tests passed\n";
     return 0;
 }
