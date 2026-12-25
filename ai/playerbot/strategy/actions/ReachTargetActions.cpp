@@ -2344,10 +2344,10 @@ struct FollowDoorWorld
     std::vector<DoorWatch::NearDoor> Doors() const
     {
         std::vector<DoorWatch::NearDoor> out;
-        std::vector<DoorWatch::NearDoor> const* const near = TortoiseBots::BotCommands::RunNearShutDoors(bot);
-        if (!near)
+        std::vector<DoorWatch::NearDoor> const* const nearDoors = TortoiseBots::BotCommands::RunNearShutDoors(bot);
+        if (!nearDoors)
             return out;
-        for (DoorWatch::NearDoor const& spot : *near)
+        for (DoorWatch::NearDoor const& spot : *nearDoors)
             if (spot.map == bot->GetMapId() && spot.instance == bot->GetInstanceId() && Shut(spot))
                 out.push_back(spot);
         return out;
