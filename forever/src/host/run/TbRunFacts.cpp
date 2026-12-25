@@ -1763,6 +1763,7 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
     // reads it before such a step. The lead bot reads it for every living member, so a follower that may not take the lead bot's line never passes the gate.
     float joinX = 0.0f, joinY = 0.0f, joinZ = 0.0f, joinGround = 0.0f;
     bool const joinWanted = DungeonRun::DirectJoinWanted(c.rec->run, joinX, joinY, joinZ) && lead->IsAlive() && lead->FindMap();
+    std::size_t const joinRow = joinWanted ? DungeonRun::DirectJoinRow(c.rec->run) : static_cast<std::size_t>(-1);
     if (joinWanted)
     {
         float const ground = directjoin::StepGround(lead, joinX, joinY, joinZ);
@@ -2026,8 +2027,11 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
             directjoin::FollowerRead const join = directjoin::ReadFollower(bot, lead, c.map, joinX, joinY, joinZ, joinGround);
             c.R().pathQueries += join.pathQueries;
             c.R().losQueries += join.losQueries;
-            m.withLead = RemoteCommander::ChooseDirectJoin(join.horizontalToLead, join.verticalToLead, join.seesLead, join.pathComplete,
-                join.pathLength, join.ownLine) != RemoteCommander::DirectJoin::None;
+            bool const across = joinRow != static_cast<std::size_t>(-1) && !m.offPlanMap && !m.otherCopy &&
+                DungeonRun::HopChainAcross(c.rec->run.plan, joinRow, f.pointFloorZ, bot->GetPositionX(), bot->GetPositionY(),
+                    bot->GetPositionZ(), bot->IsFalling());
+            m.withLead = across || RemoteCommander::ChooseDirectJoin(join.horizontalToLead, join.verticalToLead, join.seesLead,
+                join.pathComplete, join.pathLength, join.ownLine) != RemoteCommander::DirectJoin::None;
         }
         // The count answers one question the policy asks (`attackers == 0`, `> 0`), and kMaxListed is far past that: a dense raid pull costs a member a
         // bounded pass over its attacker set (and its pet's), not the whole pack.
@@ -2832,6 +2836,43 @@ fx::LeadGround ReadLeadGroundOf(Player* lead, Map* map, float leadZ)
     return g;
 }
 
+void SetTerrainReaders(Player* lead, Facts& f)
+{
+    // Terrain read: any point in or under liquid is refused; a map or terrain that cannot be found refuses the point too (do less).
+    uint32 const mapId = lead->GetMapId();
+    uint32 const instanceId = lead->GetInstanceId();
+    f.pointLiquid = [mapId, instanceId](float x, float y, float z)
+    {
+        // R6 (review item 2): the core's own bits rule plus the level rule, at the asked z (TbRunLiquid.h). The old test compared the status for equality, which
+        // missed a bot on the floor of a lava pool (OCEAN_FLOOR ORed in). No map = refused.
+        Map* const m = sMapMgr->FindMap(mapId, instanceId);
+        return !m || run::liquid::PointRefusedOnMap(m, x, y, z);
+    };
+    // The swim mode's own read (Facts::pointSwimWater): the point's liquid is one a run move may swim (TbRunLiquid.h
+    // SwimWaterOf). The skip landings and the approach stand ask it, and only with AiPlayerbot.DungeonRunSwim on.
+    f.pointSwimWater = [mapId, instanceId](float x, float y, float z)
+    {
+        Map* const m = sMapMgr->FindMap(mapId, instanceId);
+        return m && run::liquid::SwimPointOnMap(m, x, y, z) == run::liquid::SwimWay::Swim;
+    };
+    // The liquid surface at a point (Facts::pointLiquidSurfaceZ): the core's level where the point is in or under liquid, NaN otherwise.
+    f.pointLiquidSurfaceZ = [mapId, instanceId](float x, float y, float z)
+    {
+        Map* const m = sMapMgr->FindMap(mapId, instanceId);
+        run::liquid::LiquidProbe const probe = m ? run::liquid::ProbeOnMap(m, x, y, z) : run::liquid::LiquidProbe();
+        return probe.known && probe.status != 0 ? probe.level : std::numeric_limits<float>::quiet_NaN();
+    };
+    // The approach skip's floor read (DungeonRunPolicy: PointOnFloor): the floor under the point as GetHeightCompat reads it (the
+    // search starts just above the point and goes down; past 4 yd it goes to any floor, which PointOnFloor's band refuses). NaN: no
+    // floor, or no map. Also the chain rule's floor under a member (DungeonRun::HopChainAcross).
+    f.pointFloorZ = [mapId, instanceId](float x, float y, float z)
+    {
+        Map* const m = sMapMgr->FindMap(mapId, instanceId);
+        float const h = m ? GetHeightCompat(m, x, y, z, true, 4.0f) : INVALID_HEIGHT;
+        return h > INVALID_HEIGHT ? h : std::numeric_limits<float>::quiet_NaN();
+    };
+}
+
 void ReadLead(Ctx& c, Facts& f)
 {
     perfguard::ScopedWork perfLead("pass", "run", "lead");
@@ -2925,39 +2966,6 @@ void ReadLead(Ctx& c, Facts& f)
             lead->IsWithinMeleeRange(unit) && lead->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS))
             f.pullSwung = lead->GetVictim() == unit || !lead->IsValidAttackTarget(unit);
     }
-    // Terrain read: any point in or under liquid is refused; a map or terrain that cannot be found refuses the point too (do less).
-    uint32 const mapId = lead->GetMapId();
-    uint32 const instanceId = lead->GetInstanceId();
-    f.pointLiquid = [mapId, instanceId](float x, float y, float z)
-    {
-        // R6 (review item 2): the core's own bits rule plus the level rule, at the asked z (TbRunLiquid.h). The old test compared the status for equality, which
-        // missed a bot on the floor of a lava pool (OCEAN_FLOOR ORed in). No map = refused.
-        Map* const m = sMapMgr->FindMap(mapId, instanceId);
-        return !m || run::liquid::PointRefusedOnMap(m, x, y, z);
-    };
-    // The swim mode's own read (Facts::pointSwimWater): the point's liquid is one a run move may swim (TbRunLiquid.h
-    // SwimWaterOf). The skip landings and the approach stand ask it, and only with AiPlayerbot.DungeonRunSwim on.
-    f.pointSwimWater = [mapId, instanceId](float x, float y, float z)
-    {
-        Map* const m = sMapMgr->FindMap(mapId, instanceId);
-        return m && run::liquid::SwimPointOnMap(m, x, y, z) == run::liquid::SwimWay::Swim;
-    };
-    // The liquid surface at a point (Facts::pointLiquidSurfaceZ): the core's level where the point is in or under liquid, NaN otherwise.
-    f.pointLiquidSurfaceZ = [mapId, instanceId](float x, float y, float z)
-    {
-        Map* const m = sMapMgr->FindMap(mapId, instanceId);
-        run::liquid::LiquidProbe const probe = m ? run::liquid::ProbeOnMap(m, x, y, z) : run::liquid::LiquidProbe();
-        return probe.known && probe.status != 0 ? probe.level : std::numeric_limits<float>::quiet_NaN();
-    };
-    // The approach skip's floor read (DungeonRunPolicy: PointOnFloor): the floor under the point as GetHeightCompat reads it (the
-    // search starts just above the point and goes down; past 4 yd it goes to any floor, which PointOnFloor's band refuses). NaN: no
-    // floor, or no map.
-    f.pointFloorZ = [mapId, instanceId](float x, float y, float z)
-    {
-        Map* const m = sMapMgr->FindMap(mapId, instanceId);
-        float const h = m ? GetHeightCompat(m, x, y, z, true, 4.0f) : INVALID_HEIGHT;
-        return h > INVALID_HEIGHT ? h : std::numeric_limits<float>::quiet_NaN();
-    };
 }
 
 void FillLootAheadPackRows(Ctx& c, float x, float y, float z, Facts& f)
@@ -5724,6 +5732,7 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     }
     c.map = c.lead->GetMap();
     c.autoCc = f.autoCc;
+    SetTerrainReaders(c.lead, f);
     // A run reads this instance: the damage hook notes hits there from now on (UnitFact::reachesTarget, TbRunHurtLog.h).
     run::hurtlog::Watch(c.lead->GetInstanceId(), nowMs);
     bool playerInGroup = false;

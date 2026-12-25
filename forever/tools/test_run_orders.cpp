@@ -943,6 +943,233 @@ static void TestArmedPlainCrossingJudgesTheFloorStrictly()
     CHECK(r.step == 2);
 }
 
+// A plain `move_direct` drop from the launch row (no exact launch) to a lower (or higher) landing floor.
+static ai::DungeonPlan PlainDropPlan(float launchZ, float landZ)
+{
+    ai::DungeonPlan plan;
+    plan.name = "plain-drop";
+    ai::PlanStep launch;
+    launch.kind = ai::PlanStepKind::Move;
+    launch.x = 0.0f; launch.y = 1.0f; launch.z = launchZ;
+    ai::NormalizePlanStep(launch);
+    ai::PlanStep drop;
+    drop.kind = ai::PlanStepKind::MoveDirect;
+    drop.x = 3.0f; drop.y = 1.0f; drop.z = landZ;
+    ai::NormalizePlanStep(drop);
+    ai::PlanStep rest;
+    rest.kind = ai::PlanStepKind::Rest;
+    ai::NormalizePlanStep(rest);
+    plan.steps = {launch, drop, rest};
+    return plan;
+}
+
+// Review MEDIUM 1: a steep hop (launch and landing floors more than 3 yd apart) tells its sides by height, not the plane
+// distance. Launch (0,1,5), landing 3 yd across and 4 or 12.2 yd down; a member at (1.8,1,5) is nearer the landing in the
+// plane but standing on the launch floor: he is launch-side and sent his own crossing at 4 s, not paused as neither side.
+// A member down on the landing floor but horizontally nearer the launch is landing-side. The climb up is mirrored.
+static void TestSteepHopSidesByHeight()
+{
+    for (float drop : {4.0f, 12.2f})
+    {
+        ai::DungeonPlan const plan = HopPlan(3.0f, 1.0f, 5.0f - drop);
+        DR::Facts f;
+        DR::Run r = ProvedAtHop(plan, f);
+        f.members = {HopMember("Tanky", 0, 1, 5, 0), HopMember("Roguey", 1.8f, 1, 5, 1.8f)};
+        f.maxMemberYd = 1.8f;
+        CHECK(DR::Tick(r, f) == DR::MoveOrder(3.0f, 1.0f, 5.0f - drop, true));
+        f.leadX = 3.0f;
+        f.leadY = 1.0f;
+        f.leadZ = 5.0f - drop;
+        f.members = {HopMember("Tanky", 3.0f, 1, 5.0f - drop, 0), HopMember("Roguey", 1.8f, 1, 5, 1.8f)};
+        // 1.8 yd off the launch: first walks to the launch point (within 1 yd), then crosses.
+        std::string back;
+        for (int i = 0; i < 8 && back.empty(); ++i)
+            back = DR::Tick(r, f);
+        CHECK(back == DR::WalkOrder("Roguey", 0.0f, 1.0f, 5.0f) + " range 1.00");
+        f.members[1] = HopMember("Roguey", 0.5f, 1, 5, 0.5f);
+        std::string const jump = TickToJump(r, f);
+        CHECK(jump == DR::WalkOrder("Roguey", 3.0f, 1.0f, 5.0f - drop) + " direct");
+        CHECK(r.state == DR::State::Running && r.step == 1);
+        f.members[1] = HopMember("Roguey", 3.0f, 1, 5.0f - drop, 0.0f);
+        DR::Tick(r, f);
+        CHECK(r.state == DR::State::Running && r.step == 2);
+    }
+    {
+        // A member down on the landing floor but horizontally nearer the launch is on the landing side.
+        ai::DungeonPlan const plan = HopPlan(3.0f, 1.0f, -7.2f);
+        DR::Facts f;
+        DR::Run r = ProvedAtHop(plan, f);
+        f.members = {HopMember("Tanky", 0, 1, 5, 0), HopMember("Roguey", 0.5f, 1, 5, 0.5f)};
+        f.maxMemberYd = 0.5f;
+        CHECK(DR::Tick(r, f) == DR::MoveOrder(3.0f, 1.0f, -7.2f, true));
+        f.leadX = 3.0f;
+        f.leadY = 1.0f;
+        f.leadZ = -7.2f;
+        f.pointFloorZ = [](float, float, float z) { return z; };
+        f.members = {HopMember("Tanky", 3.0f, 1, -7.2f, 0), HopMember("Roguey", -2.0f, 1, -7.2f, 5.0f)};
+        f.maxMemberYd = 5.0f;
+        DR::Tick(r, f);
+        CHECK(r.state == DR::State::Running && r.step == 2);
+    }
+    {
+        // Mirrored: a 4 yd climb (launch 5, landing 9) with the member nearer the landing in the plane, on the launch floor.
+        ai::DungeonPlan const plan = HopPlan(3.0f, 1.0f, 9.0f);
+        DR::Facts f;
+        DR::Run r = ProvedAtHop(plan, f);
+        f.members = {HopMember("Tanky", 0, 1, 5, 0), HopMember("Roguey", 1.8f, 1, 5, 1.8f)};
+        f.maxMemberYd = 1.8f;
+        CHECK(DR::Tick(r, f) == DR::MoveOrder(3.0f, 1.0f, 9.0f, true));
+        f.leadX = 3.0f;
+        f.leadY = 1.0f;
+        f.leadZ = 9.0f;
+        f.members = {HopMember("Tanky", 3.0f, 1, 9.0f, 0), HopMember("Roguey", 1.8f, 1, 5, 1.8f)};
+        std::string const jump = TickToJump(r, f);
+        CHECK(jump == DR::WalkOrder("Roguey", 3.0f, 1.0f, 9.0f) + " direct");
+        CHECK(r.state == DR::State::Running && r.step == 1);
+        f.members[1] = HopMember("Roguey", 3.0f, 1, 9.0f, 0.0f);
+        DR::Tick(r, f);
+        CHECK(r.state == DR::State::Running && r.step == 2);
+    }
+}
+
+// DirectMemberAcross's own test: plain crossings keep the plane rule; the steep height exception is gone from it (marked
+// drops use HopChainAcross, the floor of the landing or a later landing of the chain, marked drops and drops only).
+static void TestDirectMemberAcrossSteepByHeight()
+{
+    ai::DungeonPlan const down = PlainDropPlan(5.0f, -7.2f);
+    ai::PlanStep const& fromDown = down.steps[0];
+    DR::ExactHopLanding hop;
+    hop.x = 3.0f; hop.y = 1.0f; hop.z = -7.2f; hop.groundZ = -7.2f; hop.groundValid = true;
+    CHECK(!DR::DirectMemberAcross(HopMember("Down", 0.0f, 1, -7.2f, 3.0f), hop, fromDown));
+    CHECK(DR::DirectMemberAcross(HopMember("Far", 60.0f, 1, -7.2f, 3.0f), hop, fromDown));
+    CHECK(!DR::DirectMemberAcross(HopMember("Up", 1.8f, 1, 5.0f, 1.8f), hop, fromDown));
+    DR::MemberFact air = HopMember("Air", 0.0f, 1, -7.2f, 3.0f);
+    air.airborne = true;
+    CHECK(!DR::DirectMemberAcross(air, hop, fromDown));
+    ai::DungeonPlan const up = PlainDropPlan(5.0f, 12.2f);
+    ai::PlanStep const& fromUp = up.steps[0];
+    DR::ExactHopLanding hopUp = hop;
+    hopUp.z = 12.2f;
+    hopUp.groundZ = 12.2f;
+    CHECK(DR::DirectMemberAcross(HopMember("Down", 0.0f, 1, 5.0f, 3.0f), hopUp, fromUp) == false);
+    CHECK(DR::DirectMemberAcross(HopMember("Up", 1.8f, 1, 12.2f, 1.8f), hopUp, fromUp));
+    // A height difference just over 3 yd: a member still beside the start must not read as near the landing height.
+    // Uldaman leg 5 seq 2 climbs 3.2 yd; he stands 0.25 yd above the start, 2.95 yd below the landing: not across.
+    ai::DungeonPlan const climb = PlainDropPlan(0.0f, 3.2f);
+    ai::PlanStep const& fromClimb = climb.steps[0];
+    DR::ExactHopLanding hopClimb;
+    hopClimb.x = 3.0f; hopClimb.y = 1.0f; hopClimb.z = 3.2f; hopClimb.groundZ = 3.2f; hopClimb.groundValid = true;
+    CHECK(!DR::DirectMemberAcross(HopMember("Beside", 0.5f, 1, 0.25f, 0.5f), hopClimb, fromClimb));
+    CHECK(DR::DirectMemberAcross(HopMember("Landed", 1.8f, 1, 3.0f, 1.8f), hopClimb, fromClimb));
+    // Mirror: a 3.2 yd drop, a member 0.25 yd below the start is not across; one 0.2 yd above the landing is.
+    ai::DungeonPlan const drop32 = PlainDropPlan(0.0f, -3.2f);
+    ai::PlanStep const& fromDrop32 = drop32.steps[0];
+    DR::ExactHopLanding hopDrop32;
+    hopDrop32.x = 3.0f; hopDrop32.y = 1.0f; hopDrop32.z = -3.2f; hopDrop32.groundZ = -3.2f; hopDrop32.groundValid = true;
+    CHECK(!DR::DirectMemberAcross(HopMember("Beside", 0.5f, 1, -0.25f, 0.5f), hopDrop32, fromDrop32));
+    CHECK(DR::DirectMemberAcross(HopMember("Landed", 1.8f, 1, -3.0f, 1.8f), hopDrop32, fromDrop32));
+    ai::DungeonPlan const flat = PlainDropPlan(5.0f, 2.0f);
+    ai::PlanStep const& fromFlat = flat.steps[0];
+    DR::ExactHopLanding hopFlat = hop;
+    hopFlat.z = 2.0f;
+    hopFlat.groundZ = 2.0f;
+    CHECK(DR::DirectMemberAcross(HopMember("NearLanding", 1.8f, 1, 5.0f, 1.8f), hopFlat, fromFlat));
+    CHECK(!DR::DirectMemberAcross(HopMember("NearLaunch", 0.5f, 1, 5.0f, 0.5f), hopFlat, fromFlat));
+    // The chain rule: floor of the landing within 5 yd; the floor is the map read under the member, not his height.
+    auto const floorAt = [](float, float, float z) { return z; };
+    DR::MemberFact downFloor = HopMember("Down", 0.0f, 1, -7.2f, 3.0f);
+    CHECK(DR::HopChainAcross(&down, 1, floorAt, downFloor.x, downFloor.y, downFloor.z, downFloor.airborne));
+    DR::MemberFact far = HopMember("Far", 60.0f, 1, -7.2f, 3.0f);
+    CHECK(!DR::HopChainAcross(&down, 1, floorAt, far.x, far.y, far.z, far.airborne));
+    DR::MemberFact upFloor = HopMember("Up", 1.8f, 1, 5.0f, 1.8f);
+    CHECK(!DR::HopChainAcross(&down, 1, floorAt, upFloor.x, upFloor.y, upFloor.z, upFloor.airborne));
+    DR::MemberFact airDown = HopMember("Air", 0.0f, 1, -7.2f, 3.0f);
+    airDown.airborne = true;
+    CHECK(!DR::HopChainAcross(&down, 1, floorAt, airDown.x, airDown.y, airDown.z, airDown.airborne));
+    // A row that goes up never counts by the chain floor rule.
+    CHECK(!DR::HopChainAcross(&up, 1, floorAt, 3.0f, 1.0f, 12.2f, false));
+    CHECK(DR::HopSameDropChain(&down, 1, 1));
+    CHECK(!DR::HopSameDropChain(&down, 1, 2));
+}
+
+// Existing plain move_direct rows with a drop over 3 yd arm the landing hold: a member down on the landing floor is across
+// at once by height (even horizontally nearer the launch); one up on the launch floor is launch-side and resent at 4 s; a
+// dead member (absent from the facts) and one far away on the landing floor hold nothing. Tested for a 4 yd and a 7.5 yd drop.
+static void TestPlainDropLeafMemberStates()
+{
+    for (float drop : {4.0f, 7.5f})
+    {
+        float const landZ = 5.0f - drop;
+        for (int state = 0; state < 5; ++state)
+        {
+            ai::DungeonPlan const plan = PlainDropPlan(5.0f, landZ);
+            DR::Facts f = PartyAtHop();
+            f.leadX = 0.0f;
+            f.leadY = 1.0f;
+            f.leadZ = 5.0f;
+            f.directJoinRead = true;
+            f.directJoinSupported = true;
+            DR::MemberFact roguey = state == 1 ? HopMember("Roguey", 1.8f, 1, 5.0f, 1.8f)   // up on the launch floor
+                                 : state == 4 ? HopMember("Roguey", 60.0f, 1, landZ, 3.0f) // far away on the landing floor
+                                              : HopMember("Roguey", -2.0f, 1, landZ, 5.0f); // down, horizontally nearer the launch
+            if (state == 2)
+            {
+                f.members = {HopMember("Tanky", 0, 1, 5, 0)}; // the rogue is dead: not in the facts at all
+                f.maxMemberYd = 0.0f;
+            }
+            else
+            {
+                f.members = {HopMember("Tanky", 0, 1, 5, 0), roguey};
+                f.maxMemberYd = state == 1 ? 1.8f : state == 4 ? 3.0f : 5.0f;
+            }
+            f.pointFloorZ = [](float, float, float z) { return z; };
+            DR::Run r = DR::Start(&plan, 1);
+            std::string order;
+            for (int i = 0; i < 8 && order.empty() && r.state == DR::State::Running; ++i)
+                order = DR::Tick(r, f);
+            if (state == 4)
+            {
+                // 60 yd off on the same floor is outside the chain's 5 yd: not across, the row gathers on the launch.
+                CHECK(order == DR::MoveOrder(0.0f, 1.0f, 5.0f, false));
+                continue;
+            }
+            CHECK(order == DR::MoveOrder(3.0f, 1.0f, landZ, true));
+            f.leadX = 3.0f;
+            f.leadY = 1.0f;
+            f.leadZ = landZ;
+            if (state == 2)
+                f.members = {HopMember("Tanky", 3.0f, 1, landZ, 0)};
+            else if (state == 1)
+                f.members = {HopMember("Tanky", 3.0f, 1, landZ, 0), HopMember("Roguey", 1.8f, 1, 5.0f, 1.8f)};
+            else if (state == 4)
+                f.members = {HopMember("Tanky", 3.0f, 1, landZ, 0), HopMember("Roguey", 60.0f, 1, landZ, 57.0f)};
+            else
+                f.members = {HopMember("Tanky", 3.0f, 1, landZ, 0), HopMember("Roguey", -2.0f, 1, landZ, 5.0f)};
+            if (state == 1)
+            {
+                // Rule 1: up on the launch floor is the launch side: he walks first to the launch point (within 1 yd), then crosses.
+                std::string back;
+                for (int i = 0; i < 8 && back.empty(); ++i)
+                    back = DR::Tick(r, f);
+                CHECK(back == DR::WalkOrder("Roguey", 0.0f, 1.0f, 5.0f) + " range 1.00");
+                f.members[1] = HopMember("Roguey", 0.5f, 1, 5, 0.5f);
+                std::string const jump = TickToJump(r, f);
+                CHECK(jump == DR::WalkOrder("Roguey", 3.0f, 1.0f, landZ) + " direct");
+                CHECK(r.state == DR::State::Running && r.step == 1);
+                f.members[1] = HopMember("Roguey", 3.0f, 1, landZ, 0.0f);
+                DR::Tick(r, f);
+                CHECK(r.state == DR::State::Running && r.step == 2);
+            }
+            else
+            {
+                // Down on the landing floor is across at once; dead is gone: the plain row ends without a hold.
+                DR::Tick(r, f);
+                CHECK(r.state == DR::State::Running && r.step == 2);
+            }
+        }
+    }
+}
+
 // Round 5 (review, findings 3 and 4): a body pull's outbound route is judged for packs only when complete, and no vertex may leave the
 // tank's roam bound of the firing stand. Body-walk arrival tolerance: DungeonRun::kStandPullStepOffArriveYd (1 yd, round 6); roam bound: ai::kStandPullTankRoamYd.
 static void TestBodyWalkRoute()
@@ -1048,6 +1275,47 @@ static void TestBodyPullStepOffMesh()
     CHECK(od::BodyWalkUnreadTail(0, 0.0f, 0.0f, 0.0f, 1.0f, 2.0f, 3.0f) == " (the way has no points).");
 }
 
+// A plan's own direct rows (move_direct, move_hop_exact) may drop up to 14 yd (below the core's 14.57 yd fall damage start);
+// up stays 8 yd and the plane 25 yd. A person's `.tb cmd move ... direct` keeps 8 yd up or down, and a member's own
+// direct crossing (DoWalkDirect) gets the plan row's limits. A drop lands only on a floor within 1.5 yd of the row's z.
+static void TestRunPlanDrop()
+{
+    CHECK(od::DirectStepPrecheck(10.0f, -8.08f, true, true).ok);
+    CHECK(od::DirectStepPrecheck(10.0f, -12.2f, true, true).ok);
+    CHECK(od::DirectStepPrecheck(10.0f, -14.0f, true, true).ok);
+    CHECK(od::DirectStepPrecheck(10.0f, -14.6f, true, true).code == "too-far");
+    CHECK(od::DirectStepPrecheck(10.0f, 8.1f, true, true).code == "too-far");
+    CHECK(od::DirectStepPrecheck(10.0f, 8.0f, true, true).ok);
+    CHECK(od::DirectStepPrecheck(25.1f, -12.2f, true, true).code == "too-far");
+    // A person's command keeps 8 yd down (and up).
+    CHECK(od::DirectStepPrecheck(10.0f, -8.1f, true, false).code == "too-far");
+    CHECK(od::DirectStepPrecheck(10.0f, -8.0f, true, false).ok);
+    CHECK(od::DirectStepPrecheck(10.0f, 8.1f, true, false).code == "too-far");
+    // A member's own direct crossing (DoWalkDirect) is judged from where HE stands: his own vertical to the point, his own
+    // drop to the floor under it (the same 14.5 yd cap), and a member already on the landing is held, not sent again.
+    CHECK(od::DirectStepPrecheck(10.0f, -13.0f, true, true).ok); // 13 yd from the member
+    CHECK(od::DirectStepPrecheck(10.0f, -14.6f, true, true).code == "too-far");
+    CHECK(RC::CheckDirectDropLanding(-13.0f, -48.3f, -46.8f) == RC::DirectVerdict::Ok); // 14.5 yd actual fall
+    CHECK(RC::CheckDirectDropLanding(-13.1f, -48.3f, -46.8f) == RC::DirectVerdict::NoGround); // 14.6 yd
+    CHECK(od::DirectFollowerLanded(14.0f, 1.0f, -46.8f, 14.0f, 1.0f, -46.8f, DR::kArriveYd, -46.8f));
+
+    std::vector<od::DirectFollower> party;
+    // The drop's floor is within 1.5 yd of the row's z; farther below is refused no-ground.
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -12.2f, true, 22.9f, 22.9f, true, party, true).ok);
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -12.2f, true, 21.4f, 22.9f, true, party, true).ok);
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -12.2f, true, 21.3f, 22.9f, true, party, true).code == "no-ground");
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -12.2f, false, 0.0f, 22.9f, true, party, true).code == "no-ground");
+    // The actual fall from the lead bot to the landing floor stays below 14.5 yd (the core's damage starts at 14.57).
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -14.0f, true, 21.4f, 22.9f, true, party, true).code == "no-ground"); // 15.5 yd
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -13.1f, true, 21.4f, 22.9f, true, party, true).code == "no-ground"); // 14.6 yd
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -14.0f, true, 22.4f, 22.9f, true, party, true).ok); // 14.5 yd on the limit
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -14.6f, true, 22.9f, 22.9f, true, party, true).code == "too-far");
+    CHECK(od::JudgeDirect("Mtank", 10.0f, 8.1f, true, 22.9f, 22.9f, true, party, true).code == "too-far");
+    // A person's command still takes the old floor band and height limit.
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -8.1f, true, 22.9f, 22.9f, true, party, false).code == "too-far");
+    CHECK(od::JudgeDirect("Mtank", 10.0f, -7.0f, true, 19.9f, 22.9f, true, party, false).ok);
+}
+
 int main()
 {
     TestParse();
@@ -1061,6 +1329,10 @@ int main()
     TestPlainCrossingDoesNotEndWithAFollowerBehind();
     TestOldJumpRefusalOfAnEarlierPassIsDropped();
     TestArmedPlainCrossingJudgesTheFloorStrictly();
+    TestSteepHopSidesByHeight();
+    TestDirectMemberAcrossSteepByHeight();
+    TestPlainDropLeafMemberStates();
+    TestRunPlanDrop();
     TestWadeGate();
     TestBodyWalkRoute();
     TestBodyPullStepOffMesh();
