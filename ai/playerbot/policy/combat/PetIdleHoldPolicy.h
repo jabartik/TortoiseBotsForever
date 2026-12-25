@@ -12,6 +12,15 @@ namespace ai
 {
 constexpr std::uint32_t kPetIdleHoldMs = 20000;
 
+// How far from its target (centre to centre) the core lets an attacking pet stop: the touch of both bodies, and for a pet
+// with a ranged spell on autocast (chaseYd > 0, Creature::GetPetChaseDistance) that spell's range on top while it has sight.
+// Never less than the bot's own melee distance. A pet that stands inside it does not walk at all.
+inline float PetAttackStopYd(float meleeYd, float petReachYd, float targetReachYd, float chaseYd, bool sight)
+{
+    float const stop = petReachYd + targetReachYd + (sight && chaseYd > 0.0f ? chaseYd : 0.0f);
+    return stop > meleeYd ? stop : meleeYd;
+}
+
 struct PetIdleHoldState
 {
     bool held = false;

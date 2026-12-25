@@ -152,7 +152,8 @@ class ActionWiring(unittest.TestCase):
         self.assertIn("ai::CollisionIdlePacksRead(ai, bot, packs)", fetch)
         self.assertIn("pack.id == targetKey", fetch)  # without the target itself
         self.assertIn("TortoiseBots::guid::Key(target->GetGUID())", fetch)
-        self.assertIn("ai::StandPullMeleeHitSpot(pet->GetPositionX(), pet->GetPositionY(),", fetch)
+        self.assertIn("at{pet->GetPositionX(), pet->GetPositionY(), pet->GetPositionZ()};", fetch)
+        self.assertIn("hit = ai::PetAttackStopPoint(at,", fetch)
         self.assertIn("pet->GetPositionZ()", fetch)
         self.assertIn("sPlayerbotAIConfig.meleeDistance", fetch)
         self.assertIn("WorldPosition const from(pet);", fetch)
