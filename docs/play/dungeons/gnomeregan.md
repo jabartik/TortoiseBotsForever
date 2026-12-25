@@ -83,16 +83,16 @@ listed trash unit when it joins a pull.
 
 - **No boss scripts for this map.** Interrupts, add control, dispels and movement come from the general class AI.
   The two Gnomeregan trash interrupt rows (the Irradiated Pillager's Radiation Bolt and the Holdout Medic's Heal) need
-  `AiPlayerbot.DungeonRunInterruptOrder = 1`; it was off in the proof (on by default since 1.0), so a kick is then only
+  `AiPlayerbot.DungeonRunInterruptOrder = 1`; it was off in the run of 10 December (on by default since 1.0), so a kick is then only
   the class AI's own.
 - **The land mines are the real hazard.** A Dark Iron Agent summons a Dark Iron Land Mine (8035) at its feet; it arms
   for about 11 seconds, then blows up on anyone within 10 yards. Every bot but a tank in combat steps out of its
   ring; the tank waits until the walk out fits in the arming time left (about 2.5 seconds at normal run speed), then
   steps out before the mine can fire, dragging its target with it.
-- **A fleeing straggler can pull the tank off the stand.** The proof's tank death at step 155 came after an Agent
+- **A fleeing straggler can pull the tank off the stand.** The tank death of the run of 10 December at step 155 came after an Agent
   fled at 6 percent health. If a low-health enemy runs, finish it before the next pull; a stand pull does not pause
   the run for it.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`). The run placed no automatic
+- **Automatic crowd control was off on 10 December** (`AiPlayerbot.DungeonRunAutoCc = 0`). The run placed no automatic
   mark, so the plan's crowd-control priority list was not used.
 - **The stand-before-pull search was off** (`AiPlayerbot.DungeonRunStandPullPreCc = 0`). The approach row of a stand
   pull walks to the plan's point instead of holding outside the pack's reach for pre-pull crowd control.
@@ -101,18 +101,19 @@ listed trash unit when it joins a pull.
   on its own, with no death and no pause; the run on ForeverCore 0.1.44 is the first full run with the change.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk that is
   re-sent without motion and pauses a partial route as `stall:partial`.
-- **Three deaths are not a wipe.** The proof lost the tank and the mage in one fight after a fleeing Agent and the
+- **Three deaths are not a wipe.** The run of 10 December lost the tank and the mage in one fight after a fleeing Agent and the
   rogue later to a Mechanized Guardian; the priest revived each, and the run carried on by itself.
 - **If the run pauses,** read `.tb run status <leader>` for the step, fix the situation, or move past the step with
-  `.tb run skip <leader>`. A pause is not a wipe: the proof had none.
+  `.tb run skip <leader>`. A pause is not a wipe: the run of 10 December had none.
 
-## The proof run
+## The proof runs
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
+| Full run, 2026-12-23, ForeverCore 0.1.44 | level 34 | 180 of 180 steps in 64 minutes, 79 of 79 pulls, all four bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps. |
 | Full run, 2026-12-10 | level 34 | Plan done end to end: 180 of 180 steps (last step 179), 79 of 79 pulls, 0 wipes, 0 pauses, 0 helps, no ASSERT, 4177 seconds (about 70 minutes); three member deaths, all revived by the priest. |
 
-## The keys the proof used
+## The keys of the 10 December run
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |

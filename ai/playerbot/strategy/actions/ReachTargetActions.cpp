@@ -153,12 +153,9 @@ static float StandPullIdlePackRadius(PlayerbotAI* ai, Player* bot, ObjectGuid co
 // Only a member of a bot-led run outside raids (StandPullIdlePackFloorAllowed): everyone else keeps the plain distance.
 static bool StandPullIdlePackFloorOn(Player* bot)
 {
-    static std::atomic<bool> quiet{false};
-    bool const quietRead = quiet.exchange(true, std::memory_order_relaxed);
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.IdlePackFloor", true, quietRead))
-        return false;
     return bot && bot->IsInWorld() && ai::StandPullIdlePackFloorAllowed(true,
-        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed, bot->GetMap()->IsRaid());
+        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed, bot->GetMap()->IsRaid()) &&
+        TortoiseBots::run::tuning::IdlePackFloorOn();
 }
 
 static float StandPullIdlePackFloorYd(Player* bot, Unit* unit, bool floorOn)
@@ -2224,9 +2221,9 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
 {
     if (!ai || !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->GetMap() || route.size() < 2)
         return false;
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", true))
-        return false;
     if (TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+        return false;
+    if (!TortoiseBots::run::tuning::OwnStepsShutDoorsOn())
         return false;
     if (!DoorVeto::GateOpen(DoorVeto::Gate{true, true, bot->GetMap()->IsRaid()}))
         return false;
@@ -2248,6 +2245,7 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
     {
         std::uint32_t entry = 0;
         float yd = 0.0f;
+        DoorWatch::NearDoor spot;
     };
     std::vector<Hit> hits;
     PhaseShift const phase = bot->GetPhaseShift();
@@ -2278,10 +2276,28 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
         }
         if (!crossed)
             continue;
-        hits.push_back(Hit{door.entry, doorYd});
+        hits.push_back(Hit{door.entry, doorYd, door});
     }
     if (hits.empty())
         return false;
+    // The refusal ends: the follow wait's clock of this member and door, the lead bot's too (VetoHolds). After its seconds
+    // the step is allowed.
+    {
+        TortoiseBots::FollowDoorWait::Memory& waits =
+            ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().followShutDoor;
+        std::uint32_t const waitMs =
+            TortoiseBots::FollowDoorWait::VetoWaitMs(TortoiseBots::run::tuning::FollowShutDoorWaitSec());
+        std::vector<TortoiseBots::FollowDoorWait::Ending> ended;
+        std::vector<Hit> held;
+        for (Hit const& hit : hits)
+            if (TortoiseBots::FollowDoorWait::VetoHolds(waits, bot->GetName(), hit.spot, waitMs, nowMs, ended))
+                held.push_back(hit);
+        for (TortoiseBots::FollowDoorWait::Ending const& e : ended)
+            TortoiseBots::run::NoteDoorWait(bot, e.door, e.waitedMs, TortoiseBots::FollowDoorWait::WhyText(e.why));
+        hits.swap(held);
+        if (hits.empty())
+            return false;
+    }
     std::vector<DoorVeto::Sighting> sightings;
     sightings.reserve(hits.size());
     for (Hit const& hit : hits)
@@ -2307,9 +2323,9 @@ bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float 
 {
     if (!ai || !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->GetMap())
         return false;
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", true))
-        return false;
     if (TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+        return false;
+    if (!TortoiseBots::run::tuning::OwnStepsShutDoorsOn())
         return false;
     if (!DoorVeto::GateOpen(DoorVeto::Gate{true, true, bot->GetMap()->IsRaid()}))
         return false;
@@ -2369,7 +2385,7 @@ FollowDoorWait::Gate FollowDoorGateOf(Player* bot, std::int32_t sec)
         return gate;
     if (!bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid())
         return gate;
-    ObjectGuid const lead = TortoiseBots::BotCommands::BotLedRunLead(bot);
+    ObjectGuid const lead = TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot); // a player may lead the party
     if (lead.IsEmpty() || lead == bot->GetGUID())
         return gate; // the lead bot never asks
     if (Group* const group = bot->GetGroup(); group && group->isRaidGroup())
@@ -2568,7 +2584,8 @@ bool ai::FollowShutDoorWaitBeforeFollow(PlayerbotAI* ai, Player* bot, float x, f
 void ai::FollowShutDoorWaitNet(PlayerbotAI* ai, Player* bot)
 {
     std::int32_t const sec = TortoiseBots::run::tuning::FollowShutDoorWaitSec();
-    if (sec <= 0)
+    bool const steps = TortoiseBots::run::tuning::OwnStepsShutDoorsOn();
+    if (sec <= 0 && !steps)
         return;
     LastMovement* const memory = FollowDoorMemoryOf(ai);
     if (!memory || !bot || !bot->IsInWorld())
@@ -2578,8 +2595,12 @@ void ai::FollowShutDoorWaitNet(PlayerbotAI* ai, Player* bot)
     std::vector<FollowDoorWait::Ending> ended;
     if (!bot->IsAlive() || !FollowDoorWait::Eligible(gate))
     {
-        FollowDoorWait::EndAll(memory->followShutDoor, bot->GetName(),
-            bot->IsAlive() ? FollowDoorWait::Why::RunEnded : FollowDoorWait::Why::Dead, nowMs, ended);
+        // The own-step veto's clocks stay with a member of a bot-led run, the lead bot too (no wait holds him).
+        bool const keep = steps && bot->IsAlive() && !bot->IsBeingTeleported() && bot->GetMap() &&
+            bot->GetMap()->IsDungeon() && !bot->GetMap()->IsRaid() &&
+            TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
+        FollowDoorWorld world{bot, *memory, nullptr, nullptr};
+        FollowDoorWait::StandDown(memory->followShutDoor, bot->GetName(), bot->IsAlive(), keep, nowMs, world, ended);
         FollowDoorNotes(bot, ended);
         return;
     }
@@ -2733,17 +2754,17 @@ bool ai::BlinkIdleGuardHeld(PlayerbotAI* ai, Player* bot, float heading, float j
     return !ai::BlinkIdleLandingClear(x, y, z, packs.empty() ? nullptr : packs.data(), packs.size());
 }
 
-// TortoiseBots.Run.BlinkMindsLanding (BlinkLandingPolicy.h): the key, read on use, then a bot-led dungeon run that is no raid and
-// a mage that is no real player's bot.
+// TortoiseBots.Run.BlinkMindsLanding (BlinkLandingPolicy.h): a bot-led dungeon run that is no raid, the key (read at config
+// load), and a mage that is no real player's bot.
 bool ai::BlinkLandingRuleOn(PlayerbotAI* ai, Player* bot)
 {
     if (!ai || !bot || !bot->IsInWorld() || !bot->GetMap())
         return false;
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.BlinkMindsLanding", false))
+    bool const botLed = TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
+    if (!botLed || !TortoiseBots::run::tuning::BlinkMindsLandingOn())
         return false;
     Map* const map = bot->GetMap();
-    return ai::BlinkLandingRuleApplies(true, map->IsDungeon(), map->IsRaid(),
-        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed, ai->HasRealPlayerMaster());
+    return ai::BlinkLandingRuleApplies(true, map->IsDungeon(), map->IsRaid(), botLed, ai->HasRealPlayerMaster());
 }
 
 // Where the Blink would put the mage for each heading, judged by what her walks are refused for: the ledge row's line, the

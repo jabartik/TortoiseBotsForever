@@ -36,6 +36,10 @@ bool JunkAtRestsOn();
 int FollowShutDoorWaitSec();
 // TortoiseBots.Run.OwnStepsShutDoors (default on, read by LoadConfig), for the run's own walks back; the follow wait's gate keeps them to bot-led runs outside raids.
 bool OwnStepsShutDoorsOn();
+// TortoiseBots.Run.IdlePackFloor (default on) and BlinkMindsLanding (default off), read by LoadConfig; the callers check the
+// bot's role themselves.
+bool IdlePackFloorOn();
+bool BlinkMindsLandingOn();
 } // namespace tuning
 } // namespace run
 } // namespace TortoiseBots
