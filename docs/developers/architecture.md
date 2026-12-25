@@ -134,6 +134,12 @@ Forever raid groups are module-only: the host converts and seats through the cor
 
 A run's `ritual` step (summoning-ritual altars such as Uldaman's, #872) is a module host task in the slice build (`forever/src/host/run/TbRunTasks.cpp`, rules in `TbRunRitualPure.h`, covered by `forever/tools/test_run_tasks.cpp`). Between world ticks it keeps only GUIDs, run/step identity and plain observations. Participant reservations exclude player autofill while allowing approach movement; the AI hold starts only at the altar. A token identifies the reservation, so cancellation cannot release a newer owner's hold. Every tick rechecks roster ownership, instance and explicit-order sequence. Pause, stop or step change releases the task's reservations and its own movement/casts, and a newer explicit order wins. The task starts only from an encounter at rest (NOT_STARTED, or a FAIL the script keeps), and only the instance event starting counts as success. No core changes or background world access are involved.
 
+The player-tank guide gives the player the ritual and other event starters. It follows the plan's object and encounter
+reads and can send a bot to open an ordinary object. Its list of scripted opens keeps those interactions with the player
+and gives each a warning. The guide records which states of each step it has announced so crossing the search boundary
+does not repeat chat. While a party member is dead, it clears those records for the current step so the instructions
+can repeat when everyone is alive again.
+
 ## Related boundaries
 
 Player-facing boundaries, gameplay quirks and project non-goals are catalogued in [Known Limitations & Quirks](../play/known-limitations.md).

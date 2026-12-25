@@ -800,14 +800,31 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   With you dead or more than 40 yd away they fight as usual. A wipe, or 5 s out of combat, starts your hits over.
 - **While you are away:** when you are dead or outside the dungeon, a bot that comes back in waits where it came in and follows
   you again when you are in.
-- **What you read:** one chat line per next step: what stands there now, how many, how far and which way (`.bot run status`
-  reads from where you stand). A step is done when its units are dead, whoever pulled them; one that is not spawned closes by
-  itself. Kill a later pack and the steps you walked past (within 30 yd, same floor) count as passed (a door or a key is never
-  passed); passed bosses and objects are named in chat. A pack you never came near stays the next one. `.bot run skip` goes on
-  by hand. While anybody of the party is dead nothing moves. Only steps that ask something of you are named; a room that must be
-  clear is named by the nearest enemy left in it and closes by itself, walks and waits close at once.
-- **Objects:** doors, levers, keys, talks and events are yours: do them (or order a bot), then `.bot run skip` if the run
-  still names the step.
+- **What you read:** each step's instruction appears once per state. It names what stands there now, how many, how far
+  and which way (`.bot run status` reads from where you stand). A step is done when its units are dead, whoever pulled them.
+  An unspawned pack closes by itself. Kill a later pack and the steps you walked past (within 30 yd, same floor)
+  count as passed. Doors and keys are required steps. The guide names passed bosses and objects in chat.
+  A pack you never came near stays the next one. `.bot run skip` goes on by hand. The guide pauses while anyone in the
+  party is dead. Once everyone is alive again, chat can show each instruction for the current step once more.
+  Only steps that ask something of you are named; a room that must be
+  clear is named by the nearest enemy left in it and closes by itself. You walk the route at your own pace.
+- **Doors, levers and chests:** a nearby free bot can open ordinary ones while the party is out of combat and the spot
+  is safe. The guide gives directions to an object farther than 60 yards away. Within reach it tells you if the object
+  still has to appear. You can open it yourself, and the bot turns back when the guide sees it open.
+  With `AiPlayerbot.DungeonRunBotKeysForPlayers = 0` (the default), you open locks yourself.
+  Bots use objects with group loot or need before greed.
+- **Events are yours:** you talk to people, use altars and summoning items, and start anything that may bring on a fight.
+  The guide tells you what to use and what follows. When the run can see that the event is already underway or done,
+  it stops asking you to start it. If the event resets after a wipe, the guide tells you in chat how to start it again.
+  For a door that opens when an event ends, the guide tells you to wait for it. You pick up any items it asks you to loot.
+  The guide warns you about the following objects even when the plan records them as ordinary opens.
+
+  - **Uldaman's keystone** opens the seal and wakes Ironaya.
+  - **The Defias Cannon** blasts the Iron Clad Door, exposing the Defias beyond it.
+  - **The Lyceum braziers** in Blackrock Depths open the way to Magmus once both are lit.
+  - **The shrine fires** in Blackfathom Deeps each summon a wave of enemies.
+  - **The Molten Core runes** must all be doused to bring out Majordomo Executus.
+
 - **Ends:** `.bot run stop`, the last step, your logout, somebody else leading, the party disbanded, the key switched off.
 
 ### Player-led runs

@@ -6,6 +6,8 @@
 #include "host/run/TbPlanMatch.h"
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRunGuidePure.h"
+#include "host/run/TbRunFactsPure.h"
+#include "runtime/GossipOrderPolicy.h"
 #include "host/run/TbRunTasksPure.h"
 
 #include "CellImpl.h"
@@ -501,6 +503,159 @@ std::vector<midbind::StepObs> ReadMidBindSteps(Map* map, ai::DungeonPlan const& 
         obs = ReadAll(map, plan, lead, group, team, skipped, rows, check.get());
     return obs;
 }
+
+guide::Progress ReadGuideInteraction(Player* player, ai::DungeonPlan const& plan, std::size_t i, std::size_t next,
+    std::vector<midbind::StepObs> const& obs, bool wasActive, bool recovering)
+{
+    using K = PlanStepKind;
+    using P = guide::Progress;
+    PlanStep const& step = plan.steps[i];
+    PlanStep const* const after = next < obs.size() && obs[next].state != midbind::StepState::Ignored
+        ? &plan.steps[next] : nullptr;
+    PlanStep const* const hold = step.kind == K::Hold ? &step : after && after->kind == K::Hold ? after : nullptr;
+    bool const bossNext = after && after->kind == K::Boss;
+    Map* const map = player->GetMap();
+    InstanceMap* const instance = map->ToInstanceMap();
+    InstanceScript* const script = instance ? instance->GetInstanceScript() : nullptr;
+    bool const changed = obs[i].state == midbind::StepState::Done;
+    if (changed && (step.door || (!step.openProof && !hold && !bossNext)))
+        return P::Done;
+    if (after && (bossNext || (after->kind == K::WaitObject && after->param != 0)) &&
+            obs[next].state == midbind::StepState::Done)
+        return P::Done;
+    if (step.door)
+        for (std::size_t j = i + 1; j < obs.size(); ++j)
+        {
+            PlanStep const& wait = plan.steps[j];
+            if (wait.kind == K::WaitObject && wait.entry == step.door && obs[j].state == midbind::StepState::Done &&
+                    (step.kind != K::Quest || wait.param == step.objectState))
+                return P::Done;
+        }
+    if (hold && (hold->flags & ai::kPlanFlagDoneData) && script)
+    {
+        long long const data = script->GetData(hold->entry);
+        if (DungeonRun::HoldDataReached(*hold, data))
+            return P::Done;
+        if ((hold->flags & ai::kPlanFlagEncounter) && data != ai::kPlanEncounterNotStarted &&
+                data != ai::kPlanEncounterFail)
+            return P::Active;
+    }
+    if (hold && (hold->flags & ai::kPlanFlagDoneObject))
+        if (GameObject const* const go = PlanObjectNear(map, *hold); go && ObjectState(go) == static_cast<int>(hold->param))
+            return P::Done;
+
+    auto const at = [player](std::uint32_t entry, PlanStep const& point, float radius)
+    {
+        std::list<Creature*> found;
+        float const distance = player->GetDistance(point.x, point.y, point.z);
+        if (distance <= DungeonRun::kUseOnSummonYd)
+            player->GetCreatureListWithEntryInGrid(found, entry, std::min(distance + radius, DungeonRun::kUseOnSummonYd));
+        found.remove_if([&](Creature const* c) { return !c || c->GetDistance(point.x, point.y, point.z) > radius; });
+        return found;
+    };
+
+    if (bossNext && (step.kind == K::UseOn || step.kind == K::UseItem || step.kind == K::Ritual))
+    {
+        bool dead = false;
+        for (Creature* boss : at(after->entry, *after, DungeonRun::kUseOnSummonYd))
+        {
+            if (boss->IsAlive())
+                return P::Active;
+            dead = true;
+        }
+        if (dead && midbind::BossStepState(true, BossRecordOf(map, after->entry),
+                DungeonRun::Tuning().bossDeadNeedsRecord) == midbind::StepState::Done)
+            return P::Done;
+        if (changed || (wasActive && !recovering))
+            return P::Active;
+    }
+    if (step.openProof && !step.entries.empty() && !hold)
+    {
+        std::uint32_t const proof = step.entries.front();
+        if (step.flags & ai::kPlanFlagProofCreature)
+        {
+            for (Creature* c : at(proof, step, step.radius))
+                if (c->IsAlive())
+                    return P::Done;
+        }
+        else if (ObjectNear(map, proof, step.x, step.y, step.z, step.radius) ||
+                facts::ProofDoneByInstance(plan.map, proof, script != nullptr,
+                    script ? script->GetData(facts::kSecretCircleData) : 0))
+            return P::Done;
+    }
+
+    bool const talk = step.kind == K::Gossip || step.kind == K::Quest;
+    bool available = step.kind == K::UseItem || step.kind == K::Lua;
+    bool deadNpc = false;
+    if (talk)
+    {
+        bool aliveNpc = false;
+        for (Creature* npc : at(step.entry, step, GossipOrder::kSearchYards))
+        {
+            aliveNpc |= npc->IsAlive();
+            deadNpc |= !npc->IsAlive();
+            available |= npc->IsAlive() && !npc->IsHostileTo(player) &&
+                npc->HasNpcFlag(step.kind == K::Gossip ? UNIT_NPC_FLAG_GOSSIP : UNIT_NPC_FLAG_QUESTGIVER);
+        }
+        if (!aliveNpc && (step.flags & ai::kPlanFlagDeadNpcIsDone))
+        {
+            ObjectGuid const guid = script ? script->GetGuidData(step.entry) : ObjectGuid::Empty;
+            Creature* const npc = guid.IsCreature() ? ObjectAccessor::GetCreature(*player, guid) : nullptr;
+            deadNpc |= npc && npc->GetEntry() == step.entry && !npc->IsAlive();
+        }
+        else
+            deadNpc = false;
+    }
+
+    bool const object = step.kind == K::Open || step.kind == K::UseOn || step.kind == K::Ritual;
+    bool const near = object && player->GetDistance(step.x, step.y, step.z) <= guide::kActStopYd;
+    if (GameObject* const go = near ? PlanObjectNear(map, step) : nullptr)
+    {
+        bool const chestOpen = tasks::ChestReadsOpen(go->GetGoType() == GAMEOBJECT_TYPE_CHEST, go->isSpawned(),
+            static_cast<std::uint32_t>(go->getLootState()), go->HasFlag(GO_FLAG_IN_USE), go->GetGoState() == GO_STATE_READY);
+        if (!hold && (chestOpen || (changed && go->GetGoType() == GAMEOBJECT_TYPE_DOOR)))
+            return P::Done;
+        available = go->getLootState() != GO_NOT_READY && !go->HasFlag(GO_FLAG_NOT_SELECTABLE);
+    }
+
+
+    if (hold && !(hold->flags & ai::kPlanFlagEncounter))
+    {
+        if (hold->flags & ai::kPlanFlagDoneAttackable)
+        {
+            if (BossRecordOf(map, hold->entry) == midbind::BossRecord::Done)
+                return P::Done;
+            for (Creature* c : at(hold->entry, *hold, hold->radius))
+                if (c->IsAlive() && c->IsHostileTo(player) && !c->IsInEvadeMode() && player->IsValidAttackTarget(c) &&
+                        !c->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) && (!hold->param || !c->HasAura(hold->param)))
+                    return P::Done;
+        }
+        bool alive = false, dead = false;
+        for (std::uint32_t entry : hold->entries)
+            for (Creature* c : at(entry, *hold, DungeonRun::HoldReadRadius(*hold)))
+            {
+                if (c->IsAlive() && c->IsHostileTo(player))
+                    return P::Active;
+                alive |= c->IsAlive();
+                dead |= !c->IsAlive();
+            }
+        bool const waitsForUnits = !(hold->flags &
+            (ai::kPlanFlagDoneData | ai::kPlanFlagDoneObject | ai::kPlanFlagDoneAttackable));
+        if (waitsForUnits && ((deadNpc && (hold->flags & ai::kPlanFlagDeadGossipOk)) || (!alive && dead)))
+            return P::Done;
+        // A gap between waves does not ask the player to use the starter again.
+        if (wasActive && !recovering)
+            return P::Active;
+    }
+    if (object && !near)
+        return P::Approach;
+    return deadNpc ? P::Done : available ? P::Ready : P::Waiting;
+}
+
+GameObject* PlanObjectNear(Map* map, ai::PlanStep const& step)
+{
+    return ObjectNear(map, step.entry, step.x, step.y, step.z, tasks::kEntrySearchYd);
+}
 }
 }
 
@@ -518,6 +673,11 @@ midbind::BossRecord BossRecordOf(Map*, std::uint32_t)
 std::vector<midbind::StepObs> ReadMidBindSteps(Map*, ai::DungeonPlan const&, Player*, Group*)
 {
     return {};
+}
+
+GameObject* PlanObjectNear(Map*, ai::PlanStep const&)
+{
+    return nullptr;
 }
 
 std::string MidBindStepName(ai::PlanStep const&)
