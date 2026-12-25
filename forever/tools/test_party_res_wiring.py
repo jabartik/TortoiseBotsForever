@@ -289,6 +289,13 @@ class PartyReturnWiring(unittest.TestCase):
         self.assertIn('filtered.compare(0, 15, "wait for attack") != 0', handler)
         res = body(ai, "void PlayerbotAI::OnResurrected()", "void PlayerbotAI::HandleCommands()")
         self.assertIn("partyPlayerComingToRaise_ = false;", res)
+        # Raised into a running fight: the combat engine takes over without the "resurrect" trigger, the update ends that death.
+        alive = res[:res.index("if (IsStateActive(BotState::BOT_STATE_DEAD) && sServerFacade.IsAlive(bot))")]
+        self.assertIn("deathHandled_ = false;", alive)
+        self.assertIn('GetValue<bool>("corpse run")->Set(false);', alive)
+        update = ai[ai.index("UpdateEvadeProbe();\n    TickCastEvents();"):]
+        self.assertLess(update.index("if (deathHandled_ && sServerFacade.IsAlive(bot) && !IsStateActive(BotState::BOT_STATE_DEAD))\n        OnResurrected();"),
+                        update.index("if (sServerFacade.IsAlive(bot) && IsStateActive(BotState::BOT_STATE_DEAD))"))
 
     def test_entrance_line_is_the_agreed_one(self):
         src = text("ai/playerbot/policy/death/PartyReturnPolicy.h")

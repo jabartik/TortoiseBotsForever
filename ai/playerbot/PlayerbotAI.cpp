@@ -3313,6 +3313,10 @@ void PlayerbotAI::OnResurrected()
     {
         deathHandled_ = false; // alive again: the next death is a new one
         partyPlayerComingToRaise_ = false;
+        // The corpse run is over whichever path revived the bot: a "corpse run" left set would make the next death skip the
+        // wait-for-master gate via the manual override.
+        if (aiObjectContext)
+            aiObjectContext->GetValue<bool>("corpse run")->Set(false);
         // 60 s full-rate scan grace after revive (spawn-camp guard): the revive
         // lands at 50% HP on the death spot and re-dies fast live, so the first
         // minute runs the full scan. Teleport grace stays 15 s (HandleTeleportAck).
@@ -3329,12 +3333,6 @@ void PlayerbotAI::OnResurrected()
         }
 
         ClearLastKiller();
-        // The corpse run is over whichever path revived the bot: without this,
-        // a revive that bypasses ReviveFromCorpseAction (combat res, GM command)
-        // leaves "corpse run" set and the next death skips the wait-for-master
-        // gate via the manual override.
-        if (aiObjectContext)
-            aiObjectContext->GetValue<bool>("corpse run")->Set(false);
         ChangeEngine(BotState::BOT_STATE_NON_COMBAT);
     }
 }
@@ -3393,6 +3391,11 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     // Observation only (see BotDiagnostics.h): no action, value or movement is touched.
     UpdateEvadeProbe();
     TickCastEvents();
+    // A bot raised into a running fight goes from the dead engine straight to the combat one (OnCombatStarted) and never passes
+    // the "resurrect" trigger: its death stayed marked as handled, and the next one was not logged, counted or given a clock of
+    // its own (it released at once). Alive with the dead engine left behind = that death is over.
+    if (deathHandled_ && sServerFacade.IsAlive(bot) && !IsStateActive(BotState::BOT_STATE_DEAD))
+        OnResurrected();
     // Self-heal for the "alive but engine DEAD" mismatch: a bot the core reports
     // alive while the engine still sits in DEAD runs only the dead strategy, so it
     // never travels, never grinds, and reads dead on the dashboard for minutes.
