@@ -14060,14 +14060,20 @@
   }
 
   // Keep and delete, then the list again.
+  // Why a keep or delete was refused. A login or an origin refusal writes nothing to the dashboard's log, so it is said here.
+  function fdSavedRefused(status, reason) {
+    if (status === 401) return 'Your login ran out: log in again.';
+    if (status === 403) return "Refused: the request's origin is not the dashboard's address (a proxy must pass the Host header on).";
+    return 'That did not work: ' + (reason || 'HTTP ' + status + ', see the dashboard log') + '.';
+  }
+
   function fdSavedChange(card, commander, method, url, done) {
     const fd = cmdFd[commander];
     if (!fd) return;
     fetch(url, { method, credentials: 'same-origin' })
-      .then(r => { if (!r.ok) throw new Error('http ' + r.status); })
-      .then(() => { if (fd.saved) fd.saved.note = done; })
-      .catch(() => { if (fd.saved) fd.saved.note = 'That did not work; see the dashboard log.'; })
-      .then(() => { fd.savedAt = 0; fdSavedLoad(card, commander, true); });
+      .then(r => r.ok ? done : r.json().catch(() => null).then(j => fdSavedRefused(r.status, j && j.error)))
+      .catch(() => 'That did not work: the dashboard did not answer.')
+      .then(note => { if (fd.saved) fd.saved.note = note; fd.savedAt = 0; fdSavedLoad(card, commander, true); });
   }
 
   function fdReplayStop(fd) {
