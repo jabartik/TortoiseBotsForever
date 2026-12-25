@@ -14,7 +14,8 @@ Checks:
   C10 WANDER: a pull row whose standing pack also names a creature that walks far (waypoints, a follower of a walking
       leader, or random movement), outside the row's radius and more than 25 yd from the pack's middle or radius + 15 from
       the row point. The run waits for him while he is away and can pause. hit: a walker of the row spawned in its radius
-      and the row's walkers together stay in the run's read band (radius to radius + 60) longer than its patrol wait; warn: the run waits, then goes on; info: he is in the pack's formation (fine).
+      and the row's walkers together stay in the run's read band (from the radius out to radius + 60; radius + 30 for one
+      spawned elsewhere on a plain row) longer than its patrol wait; warn: the run waits, then goes on; info: he is in the pack's formation (fine).
 
 Which checks earned their place (live stops of 2026-12-21/22) and which are noise:
   proven useful: C6, C1 (ranked first), C8 RANGE (BRD leg 1 seq 247: a unit 33-36 yd from its stand), C9 WALK
@@ -1585,15 +1586,15 @@ def _longest(times, flags):
     return longest
 
 
-def _round_times(pieces, speed, centre, radius):
+def _round_times(pieces, speed, centre, radius, see):
     """(seconds of one round, longest stretch outside the radius, longest stretch of that the run still reads him in:
-    out to radius + SPAWN_PATROL_SEE_YD, beyond which a spawn-owned walker is Left and the row clears without him)."""
+    out to radius + `see`, beyond which he is Left and the row clears without him)."""
     if speed is None:
         return None, None, None
     times = [yards / speed + delay for _point, yards, delay in pieces]
     dists = [_dist(point, centre) for point, _yards, _delay in pieces]
     return (sum(times), _longest(times, [d > radius for d in dists]),
-            _longest(times, [radius < d <= radius + SPAWN_PATROL_SEE_YD for d in dists]))
+            _longest(times, [radius < d <= radius + see for d in dists]))
 
 
 def wander_hits(plan, steps, units, match_units, spawns, paths, formations, movement, faction='horde',
@@ -1642,13 +1643,13 @@ def wander_hits(plan, steps, units, match_units, spawns, paths, formations, move
                         min(_dist(p, centre) for p, _y, _d in walks.pieces(who)) <= radius + see:
                     named[g] = 'entry'
         if kind == 'pull':
-            hits += _row_hits(plan, key, index, row, named, walks, adj, centre, radius)
+            hits += _row_hits(plan, key, index, row, named, walks, adj, centre, radius, see)
         for g in set(matched.get(key, ())) | home_bound:
             dead |= _group(g, adj)
     return hits
 
 
-def _row_hits(plan, key, index, row, named, walks, adj, centre, radius):
+def _row_hits(plan, key, index, row, named, walks, adj, centre, radius, see):
     movers, still = {}, []
     for g in sorted(named):
         how, who = walks.walker(walks.by_guid[g])
@@ -1664,12 +1665,14 @@ def _row_hits(plan, key, index, row, named, walks, adj, centre, radius):
     for g, (how, who) in sorted(movers.items()):
         spawn = walks.by_guid[g]
         round_s = away_s = read_s = None
+        can_pause = _dist(_spawn_xyz(spawn), centre) <= radius + SPAWN_OWN_TOL_YD      # spawned in the radius
         if int(who.get('move') or 0) == 2:
             pieces = walks.pieces(who)
             points = [p for p, _y, _d in pieces] + [n[1:4] for n in walks.paths[int(who['path'])]]
             far_row = max(_dist(p, centre) for p in points)
             far_mid = max(_dist(p, mid) for p in points)
-            round_s, away_s, read_s = _round_times(pieces, walks.speed(who), centre, radius)
+            round_s, away_s, read_s = _round_times(pieces, walks.speed(who), centre, radius,
+                                                   SPAWN_PATROL_SEE_YD if can_pause else see)
         else:
             stray = walks.wander(who)
             far_row = _dist(_spawn_xyz(who), centre) + stray
@@ -1677,7 +1680,6 @@ def _row_hits(plan, key, index, row, named, walks, adj, centre, radius):
         if far_row <= radius or not (far_mid > WANDER_PACK_YD or far_row > radius + WANDER_EDGE_YD):
             continue
         formation = bool(_group(g, adj) & set(still))
-        can_pause = _dist(_spawn_xyz(spawn), centre) <= radius + SPAWN_OWN_TOL_YD
         pausable = pausable or (can_pause and not formation)
         out.append(dict(plan=plan, leg=key[0], seq=key[1], step=index, entry=int(spawn['entry']), guid=g, how=how,
                         named=named[g], severity='info' if formation else 'warn', far_mid=far_mid, far_row=far_row, radius=radius,
