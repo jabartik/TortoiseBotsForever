@@ -831,6 +831,11 @@ constexpr std::uint32_t kRaisedWalkMs = 30000;
 constexpr std::uint32_t kRaisedWalkMaxMs = 60000;
 constexpr std::uint32_t kRaisedWalkBaseMs = 15000;
 constexpr float kRaisedWalkYdPerSec = 5.0f;
+// Before that walk the party heals where it stands (no rest order; drinking comes at the landing): until the tank is at
+// kRaisedHealTankPct and everybody at kRaisedHealPct, at most kRaisedHealMaxMs.
+constexpr std::uint32_t kRaisedHealTankPct = 70;
+constexpr std::uint32_t kRaisedHealPct = 50;
+constexpr std::uint32_t kRaisedHealMaxMs = 30000;
 constexpr std::uint32_t kRaisedWalkResendMs = 5000;   // ... the move sent again this often meanwhile
 constexpr float kRaisedKeepYd = 15.0f;                // open way, walk timed out: a member this close is not moved
 constexpr std::size_t kWipeReturnTrace = 6;         // candidate points a refused return names in its event (newest first)
@@ -6333,9 +6338,10 @@ struct Run
     ReturnGate returnGate;
     // The return of a raise without a full wipe (RaisedWalkTick): the party walks to the return's point, and the teleport
     // stays for no way or a walk that did not arrive. walk: the walk is still its way (walking: the move went out,
-    // `order`); wanted: the point the host reads the way to next tick; ms: the read's, then the walk's out-of-combat
-    // clock; limitMs: the walk's time, from the path read when it started; why: why the teleport took over; keepNear: the way was open and the walk only did not arrive, so members
-    // close to the landing are not moved (kept). Any other reason says the way may not be walked: everybody moves.
+    // `order`, or the stop that ended it); wanted: the point the host reads the way to next tick; ms: the read's, then
+    // the walk's out-of-combat clock; limitMs: the walk's time, from the path read when it started; healMs: the heal
+    // wait before it; why: why the teleport took over; keepNear: the way was open and the walk only did not arrive, so
+    // members close to the landing are not moved (kept). Any other reason says the way may not be walked: all move.
     struct RaiseReturn
     {
         bool walk = false;
@@ -6343,6 +6349,7 @@ struct Run
         std::size_t wanted = static_cast<std::size_t>(-1);
         std::uint32_t ms = 0;
         std::uint32_t limitMs = 0;
+        std::uint32_t healMs = 0;
         std::uint32_t sentMs = 0;
         std::string order;
         std::string refused;
@@ -18488,10 +18495,10 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
     // range (the hold's own token compares the sent text).
     std::string const order = sent.compare(0, 5, "move ") == 0 ? WithoutStayRange(sent) : sent;
     // A raise's walk back refused, never a passed point: no path there means its teleport on the next tick
-    // (RaisedWalkTick); a passing refusal is left to the walk's next send and its own time limit.
-    if (r.raiseReturn.walking && order == r.raiseReturn.order)
+    // (RaisedWalkTick); a passing refusal is left to the walk's next send and its own time limit. Nor is the walk's stop.
+    if (!r.raiseReturn.order.empty() && order == r.raiseReturn.order)
     {
-        if (IsPathRefusal(answer))
+        if (r.raiseReturn.walking && IsPathRefusal(answer))
             r.raiseReturn.refused = answer;
         return;
     }
@@ -35741,6 +35748,9 @@ inline bool RaisedWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::string
         why = "the way was not read";
     if (!why.empty())
     {
+        // The tank stops before the first teleport: else it walks on alone, into what turned the way bad.
+        if (w.walking)
+            order = w.order = "stay";
         w.walk = w.walking = false;
         w.wanted = static_cast<std::size_t>(-1);
         w.why = why;
@@ -35755,6 +35765,19 @@ inline bool RaisedWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::string
         if (!read)
         {
             r.note = "raised without a full wipe: reading the way back to " + point;
+            return true;
+        }
+        // The way reads clear, so nothing hostile is in pull range of where they stand: they heal there first.
+        std::uint32_t tankPct = 100;
+        for (const MemberFact& m : f.members)
+            if (!f.carrier.empty() && m.name == f.carrier)
+                tankPct = m.healthPct;
+        if ((tankPct < kRaisedHealTankPct || f.minHealthPct < kRaisedHealPct) && w.healMs < kRaisedHealMaxMs)
+        {
+            w.healMs += dt;
+            w.ms = 0; // the read's clock: it answers
+            r.note = "raised without a full wipe: healing before the walk back to " + point + " (the tank at " +
+                std::to_string(tankPct) + " %, the lowest at " + std::to_string(f.minHealthPct) + " %)";
             return true;
         }
         w.walking = true;

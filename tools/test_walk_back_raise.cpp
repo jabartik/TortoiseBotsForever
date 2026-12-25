@@ -6,6 +6,7 @@
 #include "../runtime/DungeonRunPolicy.h"
 #include "../forever/src/host/run/TbRunFactsPure.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -173,6 +174,7 @@ struct Log
     std::vector<std::string> rescues;
     std::vector<std::string> moves;
     std::vector<std::string> events;
+    std::vector<std::string> orders; // every order, in turn
     std::string leadNote;
 };
 
@@ -183,6 +185,8 @@ static void Run_(Run& r, Facts f, Way const& way, int ticks, Log& log)
     {
         Read(f, r, way);
         std::string const o = Tick(r, f);
+        if (!o.empty())
+            log.orders.push_back(o);
         if (o.compare(0, 7, "rescue ") == 0)
         {
             log.rescues.push_back(o);
@@ -353,6 +357,99 @@ static void TestATimedOutWalkWithARefusedWayMovesAll()
         Run_(r, f, way, 20, log);
         CHECK(log.rescues.size() == 5 && log.leadNote.find("did not arrive in 30 s") != std::string::npos);
     }
+}
+
+// A way that turns bad under a walking tank: the stop goes to all on that very tick, before the first teleport.
+static void TestAWayTurnedBadStopsTheWalkFirst()
+{
+    Way pack;
+    pack.blocked = true;
+    pack.blockEntry = 14351;
+    DungeonPlan const plan = Plan();
+    Run r = Begin(plan);
+    DieAndRaise(r);
+    Facts f = Party(kLeadX, kLeadY, kLeadZ);
+    Log walk;
+    Run_(r, f, Way{}, 5, walk);
+    CHECK(r.raiseReturn.walking && walk.rescues.empty());
+    Log log;
+    Run_(r, f, pack, 20, log);
+    CHECK(!log.orders.empty() && log.orders.front() == "stay");
+    CHECK(log.rescues.size() == 5);
+    CHECK(std::count(log.orders.begin(), log.orders.end(), std::string("stay")) == 1);
+
+    // The time run out stops him too; a refused stop is no pause.
+    Run s = Begin(plan);
+    DieAndRaise(s);
+    Log late;
+    Run_(s, f, Way{}, static_cast<int>(kRaisedWalkMs / kTickMs) - 2, late);
+    CHECK(s.raiseReturn.walking && late.rescues.empty());
+    for (int i = 0; i < 6 && s.raiseReturn.walking; ++i)
+        Run_(s, f, Way{}, 1, late);
+    CHECK(late.orders.back() == "stay" && late.rescues.empty());
+    OrderRefused(s, "stay", "fail:busy", &f);
+    CHECK(s.state == State::Running);
+    Run_(s, f, Way{}, 20, late);
+    CHECK(late.rescues.size() == 1); // the way was open: the members by the landing stay
+}
+
+// The party as raised: the tank (the carrier) and the lowest of the party at these health percentages.
+static Facts Hurt(std::uint32_t tankPct, std::uint32_t otherPct)
+{
+    Facts f = Party(kLeadX, kLeadY, kLeadZ);
+    MemberFact tank;
+    tank.name = f.carrier;
+    tank.x = kLeadX;
+    tank.y = kLeadY;
+    tank.z = kLeadZ;
+    tank.healthPct = tankPct;
+    f.members.push_back(tank);
+    f.members.front().healthPct = otherPct;
+    f.minHealthPct = std::min(tankPct, otherPct);
+    return f;
+}
+
+// Before the walk the party heals where it stands: the tank to 70 %, everybody to 50 %, at most 30 s.
+static void TestTheWalkWaitsForHealth()
+{
+    DungeonPlan const plan = Plan();
+    Run r = Begin(plan);
+    DieAndRaise(r);
+    Log log;
+    Run_(r, Hurt(30, 100), Way{}, 8, log);
+    CHECK(log.orders.empty() && !r.raiseReturn.walking);
+    CHECK(r.note.find("heal") != std::string::npos);
+    Run_(r, Hurt(69, 100), Way{}, 3, log);
+    Run_(r, Hurt(70, 49), Way{}, 3, log);
+    CHECK(log.orders.empty());
+    Run_(r, Hurt(70, 50), Way{}, 3, log);
+    CHECK(!log.moves.empty() && log.moves.front() == kMove && r.raiseReturn.walking);
+
+    // Nobody heals him: after 30 s he walks as he is, and the walk's own time starts there.
+    Run s = Begin(plan);
+    DieAndRaise(s);
+    Log slow;
+    int waited = 0;
+    for (int i = 0; i < 60 && slow.moves.empty(); ++i)
+    {
+        Run_(s, Hurt(30, 30), Way{}, 1, slow);
+        if (slow.moves.empty())
+            ++waited;
+    }
+    int const perSecond = static_cast<int>(1000 / kTickMs);
+    CHECK(!slow.moves.empty() && waited >= 30 * perSecond - 1 && waited <= 32 * perSecond);
+    Run_(s, Hurt(30, 30), Way{}, 10, slow);
+    CHECK(slow.rescues.empty() && s.raiseReturn.walking);
+
+    // A pack by where they stand: the way reads refused, so nothing waits.
+    Way pack;
+    pack.blocked = true;
+    pack.blockEntry = 11450;
+    Run t = Begin(plan);
+    DieAndRaise(t);
+    Log now;
+    Run_(t, Hurt(30, 30), pack, 12, now);
+    CHECK(now.rescues.size() == 5 && now.moves.empty());
 }
 
 // The tank dies again on the walk: the regroup raises him and the walk starts over with a new clock. No teleport.
@@ -575,6 +672,8 @@ int main()
     TestAPatrolDuringTheWalk();
     TestATimedOutWalkWithARefusedWayMovesAll();
     TestASecondDeathOnTheWalk();
+    TestAWayTurnedBadStopsTheWalkFirst();
+    TestTheWalkWaitsForHealth();
     TestAFullWipeIsUnchanged();
     TestNoDeathIsUnchanged();
     TestNoHostReadIsUnchanged();
