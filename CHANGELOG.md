@@ -13,6 +13,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - The respawn-nest setting now says it has no effect in this version.
 - Dungeon-run ammo refills report no room only when a needed stack has no available slot.
 - When the core refuses an ammo stack for an empty slot, the dungeon-run refill logs the inventory error.
+- Dungeon runs around shut doors can retry a walk stopped at its start. The lead bot comes back for a waiting member
+  only when its own trail crossed that door.
 - When a run waits for a member who is out of the world, the note says the party leader can remove them.
 - Bots that waited out a shut door can still pass while within 10 yards of the door itself, even around large doors.
 - `TortoiseBots.Run.ChaseSlotFloor` (off): in a run, a chase whose spot beside the target lies on a floor far below is not started; the bot walks at the target's height and no longer sinks through a street

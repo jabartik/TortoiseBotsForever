@@ -1736,12 +1736,12 @@ TortoiseBots.Run.FleeFinishJoinerPct = 0
 #                     that door; after that the door is free for him until it is seen open again. The wait begins with
 #                     the door within 8 yd along his way (a walk from farther out ends 3 yd short of it) and ends at once
 #                     when the door is open, his way no longer crosses it, or a fight has him. While he waits out of a
-#                     fight he is not gathered: the lead bot stands (or comes back to within 15 yd of the door on its
-#                     side, with no unpulled pack within 25 yd) and the run starts no pull and no walk on. A key
-#                     door of the leg with the lead bot at it and no pack by it gets one open order and one retry
-#                     10 s later. One `gate-wait` run event per wait. The way round comes first: where the lead bot's own
-#                     recent way reaches him without crossing the door, the member walks along it (at most 60 yd,
-#                     in a fight too) with no wait; the walk stops short of a sleeping group or a side room, and
+#                     fight he is not gathered: the lead bot stands (or, where its own way went through the door, comes back
+#                     to within 15 yd of it on its side, with no unpulled pack within 25 yd) and the run starts no pull and
+#                     no walk on. A key door of the leg with the lead bot at it and no pack by it gets one open order and
+#                     one retry 10 s later. One `gate-wait` run event per wait. The way round comes first. Where the lead
+#                     bot's own recent way reaches him without crossing the door, the member walks along it (at most 60 yd,
+#                     in a fight too) with no wait. The walk stops short of a sleeping group or a side room, and
 #                     after these seconds without progress on it the door is free for him (not once he has arrived
 #                     beside the lead: he stays there). A way that crosses the
 #                     door (the lead went through before it shut) or none: the wait. Runs led by bots only; off in

@@ -53,6 +53,7 @@
 #include "playerbot/BotActionLog.h"
 #include "playerbot/BotDiagnostics.h"
 #include "playerbot/CastCancelLog.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/BotState.h"
 #include "playerbot/MagePortalPolicy.h"
 #include "playerbot/strategy/actions/RpgCampAction.h"
@@ -1039,6 +1040,7 @@ void Tick(Brain* brain, uint32 diff)
         // `.tb spellcheck` casts for the bot: the engine would add its own debuffs, moves and spells to the measurement.
         if (!TortoiseBots::arena::HoldsAi(brain->bot) && (!tbhost::ride::HoldsMovement(brain->bot) || brain->bot->IsInCombat()))
             brain->ai->UpdateAI(diff, false);
+        ai::FollowShutDoorRetryRound(brain->ai, brain->bot);
         NoteCastStart(brain);
         if (ai::Value<ai::TravelTarget*>* tv = brain->ai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target"))
         {
