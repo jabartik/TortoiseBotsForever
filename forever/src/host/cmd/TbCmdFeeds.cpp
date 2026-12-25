@@ -1150,7 +1150,8 @@ void SendPaths(CT::BindingInfo const& binding, bool watched)
         // The destination asked for, only when it is this walk's (the newest request launched it) or that request was refused.
         bool const launched = move.requestedSplineId && move.requestedSplineId == sample.splineId;
         bool const refused = move.requestedTry && move.requestedTry == move.moveTries && move.moveFailReason != ai::MOVE_FAIL_NONE && !sample.arrived;
-        if ((launched || refused) && move.requestedEnd.GetMapId() == bot->GetMapId())
+        // A refused walk can carry a broken destination (NaN): it would spoil the JSON of every bot in this datagram.
+        if ((launched || refused) && move.requestedEnd.isValid() && move.requestedEnd.GetMapId() == bot->GetMapId())
         {
             sample.wanted = true;
             sample.to = { move.requestedEnd.getX(), move.requestedEnd.getY(), move.requestedEnd.getZ() };

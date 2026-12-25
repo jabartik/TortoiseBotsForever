@@ -55,6 +55,8 @@ check(move_to.count(LAUNCHED) == 1 and move_to.index(LAUNCHED) > move_to.index("
 left = MOVE.replace(ASKED, "").replace(LAUNCHED, "")
 for word in ("requestedEnd", "requestedTry", "requestedSplineId", "noteRequests"):
     check(word not in left, f"MovementActions.cpp uses {word} outside the two writes")
+FEEDS = (ROOT / "forever/src/host/cmd/TbCmdFeeds.cpp").read_text(encoding="utf-8")
+check("(launched || refused) && move.requestedEnd.isValid() &&" in FEEDS, "a broken destination (NaN) is never sent: it would spoil the JSON")
 MEMORY = "ai/playerbot/strategy/values/LastMovementValue.h"
 for path in (ROOT / "ai/playerbot").rglob("*"):
     if path.suffix not in (".cpp", ".h") or path.name == "MovementActions.cpp":
