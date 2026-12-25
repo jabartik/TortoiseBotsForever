@@ -3448,7 +3448,7 @@ void GuideStepAct(RunRec& rec, Player* player, Group* group, ai::PlanStepKind ne
     GameObject* const object = PlanObjectNear(player->GetMap(), step);
     guide::ActObs o;
     o.present = object != nullptr && object->getLootState() != GO_NOT_READY;
-    o.near = g.progress == guide::Progress::Ready &&
+    o.closeBy = g.progress == guide::Progress::Ready &&
         std::fabs(player->GetPositionZ() - step.z) < PlayerLed::kFloorWordDz &&
         player->GetDistance2d(step.x, step.y) <= guide::kWalkedPastYd;
     o.left = player->GetDistance(step.x, step.y, step.z) > guide::kActStopYd;
@@ -3466,7 +3466,7 @@ void GuideStepAct(RunRec& rec, Player* player, Group* group, ai::PlanStepKind ne
     bool keyed = keyItem != 0;
     Player* opener = nullptr;
     std::vector<Player*> bots;
-    if (!a.running && o.near && o.present && !o.fight)
+    if (!a.running && o.closeBy && o.present && !o.fight)
     {
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
         {

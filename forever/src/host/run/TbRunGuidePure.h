@@ -304,7 +304,7 @@ enum class Act : std::uint8_t { Wait, Start, Stop, Done, Ask };
 struct ActObs
 {
     bool present = false;
-    bool near = false;
+    bool closeBy = false;
     bool left = false;
     bool fight = false;
     bool ordered = false;
@@ -355,7 +355,7 @@ inline Act Decide(ActState& a, ActObs const& o)
         }
         return Act::Wait;
     }
-    if (!o.near || o.fight || !o.present)
+    if (!o.closeBy || o.fight || !o.present)
         return Act::Wait;
     if (a.failed || o.locked || !o.able || o.enemies)
     {
