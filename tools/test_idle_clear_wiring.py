@@ -119,6 +119,9 @@ class IdleClearWiring(unittest.TestCase):
         guard = body(REACH, "bool ai::FormationWalkGuardOn(")
         self.assertIn("ClearOfIdleStepsOn(bot)", guard)
         self.assertIn("bot->IsInCombat()", guard)
+        # The party's fight counts, not only his own: a caster without a target yet walks while the tank fights.
+        self.assertIn("for (Player* member : LiveGroupMembers(group))", guard)
+        self.assertIn("member->IsInCombat())", guard)
         refused = body(REACH, "bool ai::FormationWalkRefused(")
         self.assertLess(refused.index("FormationWalkGuardOn(ai, bot)"), refused.index("CollisionIdlePacksRead("))
         for needle in ("CollisionIdlePacksRead(ai, bot, packs)", "WalkWakesIdlePack(bot, WorldPosition(bot),",
@@ -137,7 +140,8 @@ class IdleClearWiring(unittest.TestCase):
         rescues = body("ai/playerbot/strategy/actions/FollowActions.cpp", "bool FollowAction::RescueStalledDungeonFollow(")
         self.assertIn("FormationWalkRefused(ai, bot, destination.getX()", rescues)
         holds = body("ai/playerbot/strategy/actions/FollowActions.cpp", "bool FollowAction::FollowHoldingBeforePacks(")
-        self.assertIn("FormationWalkRefused(ai, bot, destination.getX()", holds)
+        # This walk stops before packs by itself; a refusal here would park a healer far behind.
+        self.assertNotIn("FormationWalkRefused(", holds)
         shortcut = body("ai/playerbot/strategy/actions/ChatShortcutActions.cpp", "bool FollowChatShortcutAction::Execute(")
         self.assertLess(shortcut.index("FormationWalkRefused(ai, bot, loc.x"),
                         shortcut.index("MoveTo(loc.mapId"))

@@ -1385,11 +1385,20 @@ void ai::IdleStepRefusedLog(Player* bot, char const* action)
 }
 
 // TortoiseBots.Run.HoldClearOfIdle: in a fight of a bot-led dungeon run, walks to a formation place ask the sleeping
-// packs first, as the side steps do.
+// packs first, as the side steps do. The fight is the party's: a caster without a target of its own yet walks to its place
+// while the tank fights already.
 bool ai::FormationWalkGuardOn(PlayerbotAI* ai, Player* bot)
 {
-    return ai && bot && ai::ClearOfIdleStepsOn(bot) &&
-        (bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT));
+    if (!ai || !bot || !ai::ClearOfIdleStepsOn(bot))
+        return false;
+    if (bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT))
+        return true;
+    if (Group* const group = bot->GetGroup())
+        for (Player* member : LiveGroupMembers(group))
+            if (member && member != bot && member->IsInWorld() && member->IsAlive() && member->GetMap() == bot->GetMap() &&
+                member->IsInCombat())
+                return true;
+    return false;
 }
 
 // Whether the walk to (x, y, z) is refused because its place or way wakes an idle pack: the bot stays where it stands
