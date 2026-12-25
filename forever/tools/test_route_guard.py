@@ -5,8 +5,8 @@ Accepted:
   * a DELETE or UPDATE conditioned on a content guard of forever/tools/route_guard.py that covers its rows;
   * a DELETE or UPDATE of one step (plan, leg, seq) whose guard compares every column of a row of that step;
   * an UPDATE that compares the old value of every column it sets.
-A file with a guard variable is one transaction and every INSERT of plan rows in it takes `WHERE @var = 1`; a file
-with a content guard records its skip in ai_route_skip. A new file's guards must hold on the rows the earlier files
+A file with a guard variable is one transaction, has only that one guard, takes `WHERE @var = 1` on every INSERT of
+plan rows and records its skip in ai_route_skip. A new file's guards must hold on the rows the earlier files
 leave (replayed in sqlite).
 REPLACE, ON DUPLICATE KEY UPDATE (other than `col` = `col`), TRUNCATE and DROP TABLE of plan tables are refused. SQL built in a string for
 PREPARE is not read. The files merged before this rule are listed by name in route_guard_exceptions.txt.
@@ -195,11 +195,11 @@ def problems(text, name=None):
             if not _takes_the_guard(masked, guarded.get(table, guards)):
                 found.append(f'INSERT without the guard of its file (`... WHERE @var = 1`): {" ".join(s.split())[:110]}')
         found += _one_transaction(statements)
-    hashed = sorted(v for v in content if content[v])
-    if len(hashed) > 1:
-        found.append(f'a file has one guard with every scope in it, not {hashed}')
-    elif hashed:
-        found += _skip_record(hashed[0], records, assigned_at[hashed[0]], name)
+    if len(guards) > 1:
+        found.append(f'a file has one guard with every scope in it, not {sorted(guards)}')
+    elif guards:
+        var = next(iter(guards))
+        found += _skip_record(var, records, assigned_at[var], name)
     return found
 
 
@@ -553,8 +553,10 @@ class Rule(unittest.TestCase):
                              for c, k, _n in G.COLUMNS['ai_dungeon_step'])
         guard = f'SET @g := (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE {where});\n'
         delete = "DELETE FROM `ai_dungeon_step` WHERE `plan` = 'probe' AND `leg` = 0 AND `seq` = %d AND @g = 1;"
-        self.assertAccepted(guard + delete % 0)
-        self.assertRefused(guard + delete % 1, 'comparing')
+        record = G.record_sql('g', NAME, 33) + '\n'
+        self.assertAccepted(guard + record + delete % 0)
+        self.assertRefused(guard + record + delete % 1, 'comparing')
+        self.assertRefused(guard + delete % 0, 'ai_route_skip')   # this skip would be silent too
 
     def test_the_replay_declares_the_columns_as_the_migrations_do(self):
         replay = Replay()
