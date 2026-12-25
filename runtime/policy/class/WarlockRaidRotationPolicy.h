@@ -96,9 +96,9 @@ inline Iterator WarlockFirstAllowed(Iterator begin, Iterator end, Allowed allowe
 // shards instead of fewer than the keep band (five, more for a party's Healthstones).
 inline bool WarlockDrainSoulAllowed(bool raidRotation, bool boss, std::uint32_t shards,
                                     std::uint8_t targetHealthPct, bool hasBagSpace,
-                                    std::uint32_t keep = 5)
+                                    std::uint32_t keep = 5, bool packOnParty = false)
 {
-    if (!hasBagSpace || targetHealthPct > 20)
+    if (packOnParty || !hasBagSpace || targetHealthPct > 20)
         return false;
     if (!raidRotation)
         return shards < keep;
