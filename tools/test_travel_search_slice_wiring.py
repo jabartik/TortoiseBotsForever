@@ -96,6 +96,12 @@ class PickSearchSlice(unittest.TestCase):
         self.assertLess(gate, walk.index('MoveTo(mapId, x, y, z, false, false, false, false, "move_travel")'))
         self.assertNotIn("refusedGoals", MGR + CHOOSER)
 
+    def test_a_search_that_ended_moved_is_asked_again_soon(self):
+        chooser = function(CHOOSER, "bool ChooseTravelTargetAction::Execute(Event& event)")
+        self.assertIn('ai::TravelEmptyPickParkSeconds(questErrand && !beginnerRepark, lastRejectReasons == "moved")',
+                      chooser)
+        self.assertIn('lastRejectReasons = "moved";', CHOOSER)
+
     def test_spread_search_runs_on_the_world_thread_not_a_worker(self):
         task = MGR[MGR.index("class TravelPartitionTask::Impl"):MGR.index("PartitionedTravelList TravelMgr::GetOrderZonePartitions")]
         self.assertNotIn("std::async", task)

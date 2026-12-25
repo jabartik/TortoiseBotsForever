@@ -791,8 +791,9 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         else
         {
             SET_AI_VALUE2(bool, "no active travel destinations", purposeKey, true);
+            // "moved": the centre walked on while the search ran over several turns, so ask again soon.
             SET_AI_VALUE2(time_t, "manual time", "no travel purpose until::" + purposeKey,
-                time(0) + ((questErrand && !beginnerRepark) ? 10 * MINUTE : MINUTE));
+                time(0) + ai::TravelEmptyPickParkSeconds(questErrand && !beginnerRepark, lastRejectReasons == "moved"));
         }
         ai->TellDebug(ai->GetMaster(), "No target set", "debug travel");
         // A workshop with no reachable destination fails the order; an
