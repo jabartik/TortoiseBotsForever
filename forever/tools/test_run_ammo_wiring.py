@@ -100,7 +100,7 @@ class RunAmmoWiring(unittest.TestCase):
         give = (AMMO_CPP.parent / "TbRunGiveItems.cpp").read_text()
         slot = function_body(give, r"bool EmptySlotFor\(")
         self.assertRegex(slot, r"result = bot->CanStoreNewItem\([^;]+;\s*if \(storeResult\)\s*\*storeResult = result;")
-        self.assertIn("EmptySlotFor(bot, item, count, dest, wantedPos, storeResult)", give)
+        self.assertIn("EmptySlotFor(bot, item, count, dest, wantedPos, ammoBagSubclass, storeResult)", give)
         stack = function_body(self.cpp, r"bool GiveAmmoStack\(")
         self.assertIn("wantedPos, true, &result", stack)
         self.assertRegex(stack, r'if \(!given && result != EQUIP_ERR_OK\)\s*sLog\.outString')
