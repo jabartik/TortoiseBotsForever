@@ -35,6 +35,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - More optional run switches (default off): `TortoiseBots.Run.BlinkIdleGuard`, `StandPullShotLosAhead`, `PatrollerShotGate`, `PullShotStop`, `JunkAtRests`, `ReplanWalkToStand`, `RescueArrivalCancel`, `FleeFinishJoinerPct`, `StallShortStepOff`.
 - Additional optional run switches (default off): `TortoiseBots.Run.CrewSweepInsideRadius`, `GossipWaitCountsFight`, `QuestLootTooFarNext`, `TetherHoldAfterChecks`, `LeashLivePath`, `RestFightIdleMates`, `ReviveStandRead`, `HeldLeadJoinsOwnRow`.
 - Plan authors can now mark priority kill-first targets with step flag `32768`.
+- Kill-order boss fights: the tank stays on the kill-first boss, taunts an add only off a healer under half health and without walking; with two tanks only the one holding the boss is bound.
 - On ForeverCore 0.1.44, elite trash in dungeons hits much less hard than before, some bosses hit harder, and many caster spells deal less damage.
 - Bots alone open locked doors: with the key, or with a rogue who can pick the lock. With enemies near the door the party waits up to 60 seconds first (#1265)
 - A party with a real player is held at locked doors in five more dungeons (Dire Maul North and West, Scarlet Armory and Cathedral, Stratholme living) and told what opens them (#1265)

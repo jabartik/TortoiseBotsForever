@@ -6,6 +6,7 @@
 #include "playerbot/policy/combat/StealthOpenerPolicy.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/values/TankTargetValue.h"   // BoundTankLeavesTaunt
 #include "playerbot/strategy/druid/DruidInnervateHelper.h"
 
 namespace ai
@@ -792,7 +793,8 @@ namespace ai
         virtual bool isUseful() override
         {
             return CastSpellAction::isUseful() && !TauntRefusedByGate(ai, bot, GetTarget(), "growl") &&
-                !TauntTargetHeldByOtherTank(bot, GetTarget());
+                !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
     };
 
