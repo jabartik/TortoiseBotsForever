@@ -147,11 +147,13 @@ class classic_instance_testmap : public InstanceMapScript {
                f['seq_from'] in (50, 51) and f['seq_to'] == f['seq_from'] + 1]
         self.assertTrue(hit, [(f['leg'], f['seq_from'], f['seq_to']) for f in found])
         self.assertEqual(hit[0]['verdict'], 'KEY NEEDED')
-        # current dev plan (after later migrations) still crosses it, at leg 2 seq 31->32
+        # the current plan opens it with the Viewing Room Key 13873 looted from Rattlegore
         rows, units = T.final_plan('scholomance')
         box = {413: (-0.266954, -0.465986, 0.0, 0.266972, 3.49338, 5.05367)}
         found2 = PD.evaluate_plan('scholomance', 289, rows, [d], units=units, boxes=box, locks=locks)
-        self.assertTrue(any(f['door_entry'] == 175167 and f['verdict'] == 'KEY NEEDED' for f in found2))
+        self.assertFalse(any(f['door_entry'] == 175167 for f in found2))
+        self.assertTrue(any(r['kind'] == 'open' and int(r['entry']) == 175167 and int(r['item']) == 13873
+                            for r in rows.values()))
 
 
 if __name__ == '__main__':

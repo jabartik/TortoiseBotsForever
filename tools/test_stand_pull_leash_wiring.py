@@ -920,7 +920,8 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         self.assertIn("StandLeashFollowDestination(target, bot, distance, angle, slotX, slotY, slotZ)", follow)
         self.assertLess(follow.index("StandLeashFollowDestination("), gate)
         self.assertLess(gate, follow.index("mm.MoveFollow(target, distance, ChaseAngle(angle));"))
-        self.assertLess(gate, follow.index("GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE"))   # a running follow ends too
+        # a running follow ends too (the formation guard above has a stop of its own, before the gate)
+        self.assertIn("GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE", follow[gate:])
         sup = body(REACH, "void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)")
         self.assertIn("generator == FOLLOW_MOTION_TYPE && generated", sup)
         self.assertIn("StandLeashJudgeDestination(ai, bot, StandLeashSource::Follow", sup)    # a follow out of the edge ends too
