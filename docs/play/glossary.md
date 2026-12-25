@@ -21,13 +21,13 @@ Short explanations of the abbreviations and project terms used in these docs. Ea
 | **Pool bot** | A free bot created by the server's bot pool (`TortoiseBots.Pool.Enable`). Its account is one the module made; the pool logs it in for a rolled session. See [Bot pool](../server/bot-pool.md). |
 | **Own alt** | One of your own characters logged in as a bot with `.bot add`. It follows you and takes your orders. |
 | **Master** | The player an own alt follows and takes orders from. |
-| **Commander binding** | A server-side link between a player (the commander) and a bot party, made with `.tb master`. A GameMaster uses it to give party orders and to start a run. See [Run leader](dungeon-run-leader.md). |
+| **Commander binding** | A server-side link between a player (the commander) and a bot party, made with `.tb master`, or by a player for their own bots with `.bot commander bind`. A GameMaster uses it to give party orders and to start a run. See [Run leader](dungeon-run-leader.md). |
 | **Run leader** | The bot that walks a stored dungeon plan with a bound party. A player starts it with `.bot run start`, a GameMaster also with `.tb run`. |
 | **Group Finder fill** | The module's bot fill for the Classic Group Finder: it fills a posted listing after its timer with free bots of your faction, and a search shows bot-led groups you can apply to. `.bot lfg join <dungeon id> <role>` starts the same fill manually. With `AiPlayerbot.BotLfgGroups = 1`, a server-formed crew also advertises in LookingForGroup and takes you into its open role. See [Queues](../world/queues.md). |
 | **Setting / feature flag** | A line in `tortoisebots.conf` (`TortoiseBots.*`) or `aiplayerbot.conf` (`AiPlayerbot.*`) that turns a feature on or off. See [How configuration works](../server/configuration.md). |
 | **TBM** | The TortoiseBotsForeverManager addon, opened with `/tbfm` (aliases `/tb`, `/tbot`, `/tortoise`). It talks to the server with `TBM:` addon messages. See [Addon](commands/addon.md). |
 | **Pullback** | A pull where the tank tags a pack and runs back around a corner, so the mobs come to the group out of line of sight. See the addon's `pullback` action in [Party actions](commands/party-actions.md#addon-action-buttons). |
-| **`.tb`** | The GameMaster and server-console command family. A player can use only `.tb order`, `.tb role`, `.tb lfg`, `.tb party` (read-out), `.tb master` and `.tb pet <bot> order`, for their own bots. See [Admin commands](../server/admin-commands.md). |
+| **`.tb`** | The GameMaster and server-console command family. A player can use only `.tb order`, `.tb role`, `.tb lfg`, `.tb party` (read-out), `.tb master`, `.tb pet <bot> order` and `.tb los`, for themselves and their own bots. See [Admin commands](../server/admin-commands.md). |
 
 ## Abbreviations
 
