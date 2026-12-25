@@ -375,7 +375,7 @@ enum class Mark : std::uint8_t { Open, Done, Passed, Skipped };
 struct State
 {
     std::vector<Mark> mark;
-    std::vector<bool> been;      // he has stood closeBy the step
+    std::vector<bool> been;      // he has stood near the step
     std::vector<std::bitset<static_cast<std::size_t>(Progress::Done) + 1>> announced;
     std::size_t current = kNone;
     bool read = false;
@@ -440,7 +440,7 @@ inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
                     continue;
                 }
                 if (!s.been[i])
-                    continue;        // never closeBy it: a kill further on closes only its own row
+                    continue;        // never near it: a kill further on closes only its own row
                 s.mark[i] = Mark::Passed;
                 ++n.passed;
                 if (steps[i].named)

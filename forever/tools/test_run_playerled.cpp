@@ -716,7 +716,7 @@ gd::ActObs AtStep()
 {
     gd::ActObs o;
     o.present = true;
-    o.near = true;
+    o.closeBy = true;
     o.able = true;
     o.ready = true;
     return o;
@@ -852,9 +852,9 @@ void TestGuideActStartsOnceAndCloses()
     gd::Update(s, steps, false);
     gd::Retarget(s.act, s.current);
     auto obs = AtStep();
-    obs.near = false;
+    obs.closeBy = false;
     CHECK(gd::Decide(s.act, obs) == gd::Act::Wait);
-    obs.near = obs.fight = true;
+    obs.closeBy = obs.fight = true;
     CHECK(gd::Decide(s.act, obs) == gd::Act::Wait);
     obs.fight = obs.ready = false;
     CHECK(gd::Decide(s.act, obs) == gd::Act::Wait);

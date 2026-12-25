@@ -608,8 +608,8 @@ guide::Progress ReadGuideInteraction(Player* player, ai::DungeonPlan const& plan
     }
 
     bool const object = step.kind == K::Open || step.kind == K::UseOn || step.kind == K::Ritual;
-    bool const near = object && player->GetDistance(step.x, step.y, step.z) <= guide::kActStopYd;
-    if (GameObject* const go = near ? PlanObjectNear(map, step) : nullptr)
+    bool const closeBy = object && player->GetDistance(step.x, step.y, step.z) <= guide::kActStopYd;
+    if (GameObject* const go = closeBy ? PlanObjectNear(map, step) : nullptr)
     {
         bool const chestOpen = tasks::ChestReadsOpen(go->GetGoType() == GAMEOBJECT_TYPE_CHEST, go->isSpawned(),
             static_cast<std::uint32_t>(go->getLootState()), go->HasFlag(GO_FLAG_IN_USE), go->GetGoState() == GO_STATE_READY);
@@ -647,7 +647,7 @@ guide::Progress ReadGuideInteraction(Player* player, ai::DungeonPlan const& plan
         if (wasActive && !recovering)
             return P::Active;
     }
-    if (object && !near)
+    if (object && !closeBy)
         return P::Approach;
     return deadNpc ? P::Done : available ? P::Ready : P::Waiting;
 }
