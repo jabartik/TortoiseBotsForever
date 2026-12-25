@@ -3,6 +3,7 @@
 #include "playerbot/playerbot.h"
 #include "Object.h"
 #include "MageActions.h"
+#include "playerbot/BotActionLog.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/policy/combat/BlinkIdleGuardPolicy.h"
 #include "playerbot/policy/combat/FleeClearIdlePolicy.h"
@@ -20,6 +21,12 @@ bool CastBlinkAction::isUseful()
     Unit* const threat = dynamic_cast<CastBlinkBackAction*>(this) ? AI_VALUE(Unit*, "current target") : nullptr;
     if (threat && threat->IsAlive())
         heading = bot->GetAbsoluteAngle(threat) + M_PI_F;
+    // TortoiseBots.Run.BlinkMindsLanding: the landing point decides, for every heading she could cast along; off, as below.
+    if (ai::BlinkLandingRuleOn(ai, bot))
+    {
+        float picked = heading;
+        return CastBuffSpellAction::isUseful() && LandingHeading(heading, picked);
+    }
     {
         float const landX = bot->GetPositionX() + std::cos(heading) * 20.0f;
         float const landY = bot->GetPositionY() + std::sin(heading) * 20.0f;
@@ -35,10 +42,45 @@ bool CastBlinkAction::isUseful()
     return CastBuffSpellAction::isUseful();
 }
 
+bool CastBlinkAction::LandingHeading(float facing, float& heading)
+{
+    if (ai::BlinkLandingPickHeading(ai, bot, GetSpellID(), facing, getName().c_str(), heading))
+        return true;
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (!landingRefusedLogMs || uint32(nowMs - landingRefusedLogMs) >= 5000)
+    {
+        landingRefusedLogMs = nowMs ? nowMs : 1;
+        botdiag::BotActionLog::Write(ai, "CAST_GATE", "spell=%u reason=blink-landing", GetSpellID());
+    }
+    return false;
+}
+
+bool CastBlinkAction::Execute(Event& event)
+{
+    if (ai::BlinkLandingRuleOn(ai, bot))
+    {
+        float const facing = bot->GetOrientation();
+        float heading = facing;
+        if (!LandingHeading(facing, heading))
+            return false;
+        if (heading != facing)
+        {
+            // Turned at once, before the cast reads the facing (the core takes the landing from it).
+            ai->StopMoving();
+            bot->SetOrientation(heading);
+            sServerFacade.SetFacingTo(bot, heading, true);
+        }
+    }
+    return CastBuffSpellAction::Execute(event);
+}
+
 bool CastBlinkBackAction::isUseful()
 {
     if (!CastBlinkAction::isUseful() || ai->HasStrategy("hold position", BotState::BOT_STATE_COMBAT))
         return false;
+    // The landing rule has judged the heading (maybe a turned one): the straight-way question below is not asked on top.
+    if (ai::BlinkLandingRuleOn(ai, bot))
+        return true;
     if (!ai::ClearOfIdleStepsOn(bot))
         return true;
 
@@ -89,6 +131,14 @@ bool CastBlinkBackAction::Execute(Event& event)
     float away = bot->GetAbsoluteAngle(threat) + M_PI_F;
     if (away >= 2.0f * M_PI_F)
         away -= 2.0f * M_PI_F;
+    if (ai::BlinkLandingRuleOn(ai, bot))
+    {
+        float heading = away;
+        if (!LandingHeading(away, heading))
+            return false;
+        away = heading;
+        bot->SetOrientation(away);
+    }
     sServerFacade.SetFacingTo(bot, away, true);
 
     return CastBuffSpellAction::Execute(event);
