@@ -943,6 +943,10 @@ public:
     // pet/guardian is. Group state only, no grid scan, so it is cheap enough
     // for the per-tick resting wake.
     bool IsGroupMemberNearInCombat();
+    // Player-led drink hold (FollowDrinkHoldPolicy.h): the sleeping healer or
+    // other mana user finishes its running drink while the real player stays
+    // near; follow stands down until this clears.
+    bool IsFollowDrinkHold() const { return followDrinkHold; }
 
     // Cache master's GUID alongside the raw pointer so we can revalidate
     // the pointer each tick against ObjectAccessor — if the master Player
@@ -1293,6 +1297,10 @@ public:
     uint32 mealSleepUntilMs = 0;
     // Seated on a drink (true) or a food (false) aura.
     bool HasSeatedMeal(bool drink) const;
+    // Player-led drink hold state (FollowDrinkHoldPolicy.h).
+    bool followDrinkHold = false;
+    bool followDrinkHoldSeat = false;
+    uint32 followDrinkHoldDrinkSeenMs = 0;
 
     const Action* GetLastExecutedAction(BotState state) const;
     // Trigger source of that engine's last successful action; pairs with GetLastExecutedAction (dashboard).

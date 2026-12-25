@@ -88,6 +88,7 @@
 #include "playerbot/CastKeepsRunningPolicy.h"
     // Follow-first (owner report 2026-11-01): seated bots stand when the
     // master pulls away, instead of finishing the meal.
+#include "playerbot/FollowDrinkHoldPolicy.h"
 #include "playerbot/FollowUrgencyPolicy.h"
 #include "playerbot/WandPolicy.h"
 #include "playerbot/PortalFollowPolicy.h"
@@ -709,6 +710,93 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
     // Issue #846: after the master check, so the gate sees the live master.
     PublishChatGate();
+    // Player-led drink hold (FollowDrinkHoldPolicy.h): a healer (below 60 %
+    // mana) or another mana user (below 40 %) who is drinking finishes the
+    // drink to 90 % while the real player stays within 60 yd on the same map,
+    // nobody in the party fights and nobody is below 60 % health. A fight, a
+    // wound, the player walking past 60 yd or a new map stands the bot at
+    // once; reaching 90 % or the drink's end only releases the hold and the
+    // meal runs to its end. Bot-led runs and raids keep their old rules.
+    {
+        bool const seatedMeal = bot && bot->IsInWorld() && bot->IsSitState() &&
+            (HasSeatedMeal(true) || HasSeatedMeal(false));
+        bool newHold = false;
+        bool breakHold = false;
+        bool seatKeep = false;
+        bool const validMaster = master && master != bot;
+        if (bot && bot->IsInWorld() && (followDrinkHold || seatedMeal))
+        {
+            bool const playerLed = validMaster && ai::FollowDrinkHoldPlayerLed(HasRealPlayerMaster(),
+                TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed);
+            if (playerLed)
+            {
+                Group* const group = bot->GetGroup();
+                Map* const map = bot->FindMap();
+                bool const raid = (group && group->isRaidGroup()) || (map && map->IsRaid());
+                if (!raid)
+                {
+                    bool const drinkingNow = bot->IsSitState() && HasSeatedMeal(true);
+                    uint32 const nowMs = WorldTimer::getMSTime();
+                    if (drinkingNow)
+                        followDrinkHoldDrinkSeenMs = nowMs ? nowMs : 1;
+                    ai::FollowDrinkHoldInput in;
+                    in.playerLed = playerLed;
+                    in.raid = raid;
+                    in.usesMana = bot->GetMaxPower(POWER_MANA) > 0;
+                    in.drinkingNow = drinkingNow;
+                    in.msSinceDrinkAura = drinkingNow ? 0 :
+                        (bot->IsSitState() && followDrinkHoldDrinkSeenMs ?
+                            nowMs - followDrinkHoldDrinkSeenMs : ai::kDrinkHoldAuraGapMs + 1);
+                    in.healer = ContainsStrategy(STRATEGY_TYPE_HEAL);
+                    in.restToFull = context && AI_VALUE(bool, "rest to full");
+                    in.manaPct = GetManaPercent();
+                    bool fighting = sServerFacade.IsInCombat(bot) || IsGroupMemberNearInCombat();
+                    if (!fighting && group)
+                        for (Player* member : LiveGroupMembers(group))
+                        {
+                            if (member && member != bot && member->IsInWorld() && member->IsAlive() &&
+                                member->GetMapId() == bot->GetMapId() && sServerFacade.IsInCombat(member) &&
+                                (member->GetVictim() || !member->getAttackers().empty()))
+                            {
+                                fighting = true;
+                                break;
+                            }
+                        }
+                    in.anyoneInCombat = fighting;
+                    bool wounded = bot->GetHealthPct() < ai::kDrinkHoldMemberHealthPct;
+                    if (!wounded && group)
+                        for (Player* member : LiveGroupMembers(group))
+                        {
+                            if (member && member != bot && member->IsInWorld() && member->IsAlive() &&
+                                member->GetMapId() == bot->GetMapId() &&
+                                member->GetHealthPct() < ai::kDrinkHoldMemberHealthPct)
+                            {
+                                wounded = true;
+                                break;
+                            }
+                        }
+                    in.anyoneBelowHealth = wounded;
+                    in.masterOnSameMap = master->IsInWorld() && master->IsAlive() &&
+                        master->GetMap() == bot->GetMap();
+                    in.masterDistanceYd = in.masterOnSameMap ? sServerFacade.GetDistance2d(bot, master) : 0.0f;
+                    newHold = ai::FollowDrinkHoldNext(followDrinkHold, in);
+                    breakHold = ai::FollowDrinkHoldBreaks(in);
+                    seatKeep = ai::FollowDrinkHoldStaysSeated(in.playerLed, in.raid, seatedMeal,
+                        newHold, breakHold);
+                }
+            }
+            else if (followDrinkHold && (!validMaster || !master->IsInWorld() || !master->IsAlive()))
+                breakHold = true;
+        }
+        if (followDrinkHold && breakHold && bot && bot->IsSitState() &&
+            (HasSeatedMeal(true) || HasSeatedMeal(false)))
+        {
+            bot->SetStandState(UNIT_STAND_STATE_STAND);
+            ResetAIInternalUpdateDelay();
+        }
+        followDrinkHold = newHold;
+        followDrinkHoldSeat = seatKeep;
+    }
 
     // Sample the leader's path on every AI tick, because the follow action is
     // not called while the core follow runs: a straggler needs the points from
@@ -856,6 +944,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
             HasSeatedAura(bot) && master && master->IsInWorld() && master->isMoving() &&
             (HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) ||
                 HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT)) &&
+            !followDrinkHold &&
             ai::FollowOverridesDowntime(sServerFacade.GetDistance2d(bot, master), GetRange("follow")))
         {
             bot->SetStandState(UNIT_STAND_STATE_STAND);
@@ -4579,7 +4668,8 @@ void PlayerbotAI::DoNextAction(bool min, bool forceActivity)
                         session->UpdateCampfireRest(UNIT_STAND_STATE_SIT);
             }
         }
-        else if (aiInternalUpdateDelay < 1000 && m_campState.phase != CampPhase::Camping)
+        else if (aiInternalUpdateDelay < 1000 && m_campState.phase != CampPhase::Camping &&
+            !followDrinkHoldSeat)
         {
             bot->SetStandState(UNIT_STAND_STATE_STAND);
             if (bot->HasAura(TortoiseBots::CAMP_SPELL_REST))

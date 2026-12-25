@@ -455,6 +455,8 @@ namespace ai
         {
             if (!NotNearMasterTrigger::IsActive())
                 return false;
+            if (ai->IsFollowDrinkHold())
+                return false;
 
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
 
@@ -863,6 +865,8 @@ namespace ai
 
         virtual bool IsActive() override
         {
+            if (ai->IsFollowDrinkHold())
+                return false;
             return !AI_VALUE(bool, "can free move");
         };
     };

@@ -126,6 +126,8 @@ Healing bots pick the lowest spell rank that covers the target's missing health 
 
 Out of combat, when nobody is in combat and nobody is below the low-health line, a healing bot whose mana is under the drink start line (`HighMana` 65% default) sits down to drink to the stop line (`AlmostFullHealth` 90% with the item cheat, 85% otherwise) before topping up a member in the medium or almost-full band. While the bot is drinking or resuming a cut-short drink below that stop line, those top-ups and the priest's *Renew* top-up wait instead of standing the bot up; a danger heal (critical or low health) always fires immediately. A healer with no usable drink, or whose follow/meal gate refuses the drink, falls through to its heals instead of idling.
 
+In a party led by a real player, a healer below 60% mana who is drinking finishes that drink (to 90% or the aura's end) while the player stays within 60 yd on the same map, nobody in the party fights and nobody is below 60% health; another mana user gets the same hold below 40% mana. A fight, a wounded member, the player walking past 60 yd or a new map ends the hold at once and the bot runs after the group; a rest-to-full order always runs to full, and a resumed drink within 5 seconds keeps the hold. The hold never starts a new drink on top of a running one. At 90% the hold ends without standing the bot up, so drink and food run to their end beside a standing player. Bot-led runs and raids keep their own rest rules unchanged.
+
 ### Healer Positioning
 
 When a party member is out of heal range or line of sight:
