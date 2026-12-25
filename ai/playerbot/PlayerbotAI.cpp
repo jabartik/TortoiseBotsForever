@@ -6959,6 +6959,7 @@ void PlayerbotAI::FinishPetDismiss(int prevReact, bool dismissed)
 
 void PlayerbotAI::YieldPetStanceHolds()
 {
+    ++petStanceOrders_;
     standLeashPetStance_ = kNoSavedStance;
     standLeashPetGuid_.Clear();
     pullHoldPetStance_ = kNoSavedStance;

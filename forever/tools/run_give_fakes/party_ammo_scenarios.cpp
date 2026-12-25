@@ -164,7 +164,25 @@ static void OwnCharacterOnlySpeaks()
     World w(false, false, true);
     partyammo::Tick(w.bot);
     EXPECT(w.bot->GetItemCount(kRoughArrow) == 0, "an own character got free ammunition");
-    EXPECT(w.ai.partyLines.size() == 1 && w.ai.partyLines[0] == kLowAmmoText, "the own character did not say the low-ammo line");
+    EXPECT(w.ai.partyLines.size() == 1 && w.ai.partyLines[0] == "I am low on arrows", "the own character did not say the low-arrows line");
+}
+
+static void OwnGunSaysBullets()
+{
+    World w(false, false, true);
+    w.bot->slots.erase(At(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED));
+    Put(w.bot, INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED, kGun, 1);
+    partyammo::Tick(w.bot);
+    EXPECT(w.ai.partyLines.size() == 1 && w.ai.partyLines[0] == "I am low on bullets", "an own gun did not ask for bullets");
+}
+
+static void OwnThrownSaysNothing()
+{
+    World w(false, false, true);
+    w.bot->klass = CLASS_WARRIOR;
+    w.bot->slots.erase(At(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED));
+    partyammo::Tick(w.bot);
+    EXPECT(w.ai.partyLines.empty(), "an own warrior with no thrown weapon spoke of ammunition");
 }
 
 static void BagFullDoesNothing()
@@ -241,7 +259,7 @@ static void LiveRunIsLeftAlone()
     TortoiseBots::run::gBotInLiveRun = true;    // the new world reset it
     partyammo::Tick(own.bot);
     EXPECT(own.bot->GetItemCount(kRoughArrow) == 0, "an own character got free ammunition in a run");
-    EXPECT(own.ai.partyLines.size() == 1 && own.ai.partyLines[0] == kLowAmmoText, "the own character ran low in a run without a word");
+    EXPECT(own.ai.partyLines.size() == 1 && own.ai.partyLines[0] == "I am low on arrows", "the own character ran low in a run without a word");
     TortoiseBots::run::gBotInLiveRun = false;
 }
 
@@ -419,6 +437,8 @@ int main()
     LimitIsTwoHundred();
     NotInCombat();
     OwnCharacterOnlySpeaks();
+    OwnGunSaysBullets();
+    OwnThrownSaysNothing();
     BagFullDoesNothing();
     GunUsesBulletsForTheLevel();
     QuiverSlotsAreFilled();

@@ -56,9 +56,12 @@ class PartyAmmoWiring(unittest.TestCase):
     def test_own_character_gets_the_one_party_chat_line(self):
         src = code(HOST_CPP)
         policy = code(POLICY)
-        self.assertIn("SayToParty(kLowAmmoText)", src)
-        self.assertEqual(policy.count("I am low on arrows"), 1)
-        self.assertIn('kLowAmmoText = "I am low on arrows"', policy)
+        # The host says the sentence of the weapon's own kind; the policy sends a thrown weapon no notice at all.
+        self.assertIn("SayToParty(NoticeText(choice.kind))", src)
+        self.assertNotIn("I am low on", src)
+        self.assertEqual(policy.count('"I am low on arrows"'), 1)
+        self.assertEqual(policy.count('"I am low on bullets"'), 1)
+        self.assertIn("return NoticeText(f.kind) ? Action::Notice : Action::None;", policy)
         self.assertIn("kNoticeCooldownMs = 10 * 60 * 1000", policy)
 
     def test_every_bot_think_tick_refills(self):
