@@ -46,7 +46,7 @@ class TankReachEnemyWiringTest(unittest.TestCase):
     def test_what_stays_stronger(self):
         stronger = body(TANK, "bool TankTargetValue::ReachPickStronger(")
         for ask in ("StandPullPlayerOrdered(", "MarkHasTankHoldRow(picked)", "BossTacticKind::KillFirst",
-                    "IsRunMark(", "TankPostLatchedUnit("):
+                    "IsRunMark(", "TankPostLatchedUnit(", "RunKillFirstBoss(bot)"):
             self.assertIn(ask, stronger)
         glue = body(TANK, "Unit* TankTargetValue::ReachStandIn(")
         self.assertIn("enemy.crowdControlled = probe.Waits(unit);", glue)

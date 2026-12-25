@@ -467,7 +467,8 @@ bool TankTargetValue::ReachWalkRefused(Unit* target)
 // What stays stronger than an enemy in reach: a player's order or mark, a kill_first or tank_hold row, a latched post.
 bool TankTargetValue::ReachPickStronger(Unit* picked, std::list<ObjectGuid> const& targets)
 {
-    if (picked->IsPlayer() || ai::StandPullPlayerOrdered(ai, picked) || MarkHasTankHoldRow(picked))
+    if (picked->IsPlayer() || ai::StandPullPlayerOrdered(ai, picked) || MarkHasTankHoldRow(picked) ||
+        TortoiseBots::BotCommands::RunKillFirstBoss(bot) == picked->GetGUID())
         return true;
     if (sPlayerbotAIConfig.dungeonRunTankPostKeepsUnit &&
         ::ai::TankPostLatchedUnit(bot) == TortoiseBots::guid::Key(picked->GetGUID()))
