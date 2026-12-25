@@ -18,6 +18,7 @@
 #include "playerbot/TankAddPickupPolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/policy/combat/LoseAggroPolicy.h"
+#include "playerbot/SideRoomGlue.h"
 #include "playerbot/policy/combat/MeleeFacingPolicy.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/travel/MountFollowPolicy.h"
@@ -291,8 +292,9 @@ bool HealerShouldAttackTrigger::IsActive()
         return false;
 
     // Donor escape (mod-playerbots GenericTriggers.cpp:348): nobody of the
-    // group near, the healer fights like a solo bot.
-    if (NoGroupMemberNear(bot))
+    // group near, the healer fights like a solo bot. A member cut off from
+    // Gandling by a shut side-room gate also fights what it can see.
+    if (NoGroupMemberNear(bot) || SideRoomCutOff(ai, bot))
         return true;
 
     // The run leader's healer heals and casts no damage spell (Holy Fire,

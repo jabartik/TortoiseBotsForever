@@ -19,6 +19,8 @@ bool CorruptAbortOn();
 // TortoiseBots.Run.LedgeHold (on by default, read by LoadConfig): plan rows' ledge lines bound the party during that row's fight.
 bool LedgeHoldOn();
 bool HoldClearOfIdleOn();
+// TortoiseBots.Run.SideRoomGates (default off, read by LoadConfig): bots never walk through a shut Gandling side-room gate.
+bool SideRoomGatesOn();
 // TortoiseBots.Run.RangedWalkForSight and TortoiseBots.Run.TankHoldsKillFirstBoss (both default off, read by LoadConfig).
 bool RangedWalkForSightOn();
 bool TankHoldsKillFirstBossOn();

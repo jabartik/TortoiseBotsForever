@@ -118,6 +118,7 @@ bool corruptAbort = true;       // TortoiseBots.Run.CorruptAbort; world thread o
 bool ledgeHold = true;          // TortoiseBots.Run.LedgeHold; world thread only (read at config load, checked before any run scan)
 bool junkAtRests = false;       // TortoiseBots.Run.JunkAtRests; world thread only (read at config load, checked on each rest tick)
 bool holdClearOfIdle = false;   // TortoiseBots.Run.HoldClearOfIdle; world thread writes at config load, checked before any run read
+bool sideRoomGates = false;     // TortoiseBots.Run.SideRoomGates; world thread writes at config load, checked before any side-room read
 bool rangedWalkForSight = false;      // TortoiseBots.Run.RangedWalkForSight; written at config load
 bool tankHoldsKillFirstBoss = false;  // TortoiseBots.Run.TankHoldsKillFirstBoss; written at config load
 
@@ -143,6 +144,11 @@ bool HoldClearOfIdleOn()
     return holdClearOfIdle;
 }
 
+bool SideRoomGatesOn()
+{
+    return sideRoomGates;
+}
+
 bool RangedWalkForSightOn()
 {
     return rangedWalkForSight;
@@ -159,6 +165,7 @@ void LoadConfig()
     ledgeHold = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LedgeHold", true);
     junkAtRests = sConfigMgr->GetBoolDefault("TortoiseBots.Run.JunkAtRests", false);
     holdClearOfIdle = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HoldClearOfIdle", false);
+    sideRoomGates = sConfigMgr->GetBoolDefault("TortoiseBots.Run.SideRoomGates", false);
     rangedWalkForSight = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RangedWalkForSight", false);
     tankHoldsKillFirstBoss = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TankHoldsKillFirstBoss", false);
     RunTuning const defaults{};
@@ -195,6 +202,7 @@ void LoadConfig()
         clamped);
     tuning.ledgeHold = ledgeHold; // #1265 ledge hold v3: the policy's LedgeRow reads it (the key is read once, above)
     tuning.holdClearOfIdle = holdClearOfIdle;
+    tuning.sideRoomGates = sideRoomGates;
     tuning.pullShotStop = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PullShotStop", defaults.pullShotStop);
     tuning.standHoldOwnsTank = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldOwnsTank", defaults.standHoldOwnsTank);
     tuning.restSettleMs = std::uint32_t(Bounded<std::int32_t>("TortoiseBots.Run.RestSettleMs",

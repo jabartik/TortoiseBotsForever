@@ -60,6 +60,7 @@ namespace ai
         bool idleGuard = false;                         // TortoiseBots.Run.TetherIdleGuard: a walk back that wakes an idle pack is refused or moved
         bool holdAfterChecks = false;                   // TortoiseBots.Run.TetherHoldAfterChecks: the target hold waits for the host's walk checks
         bool postClear = false;                         // #1265: the stand's post-clear tether holds melee on any target, not only a runner
+        bool sideRoomReturn = false;                    // SideRoomGates: this member's side-room gate is open: melee walks back too
     };
 
     // The post-clear tether of a stand-pull row's clear (DungeonRun::PostClearTetherFor): anchored on the cleared row's
@@ -155,12 +156,13 @@ namespace ai
             (FightTetherDist(m.x, m.y, m.z, t.tx, t.ty, t.tz) > FightTetherHealYd(t, m) || !m.seesTank);
     }
 
-    // Whether the tether holds this member at all: ranged and healers always, melee only on a runner.
+    // Whether the tether holds this member at all: ranged and healers always, melee only on a runner (or with the side-room
+    // gate open, where the member walks back to the party).
     inline bool FightTetherApplies(FightTether const& t, FightTetherMember const& m)
     {
         if (!t.on || t.limitYd <= 0.0f)
             return false;
-        return m.role != FightTetherRole::Melee || m.targetFleeing || t.postClear;
+        return m.role != FightTetherRole::Melee || m.targetFleeing || t.postClear || t.sideRoomReturn;
     }
 
     // The member is past the bound: from the anchor; a healer with a living tank is held to the tank instead (its heal range of it and
@@ -583,13 +585,6 @@ namespace ai
     inline bool FightTetherIdleGuardWanted(FightTether const& t, bool walkWakesIdle)
     {
         return FightTetherIdleGuardActive(t) && walkWakesIdle;
-    }
-
-    // Gandling (map 289) on a five-man map: the tank's tank_ignore row names the room's Risen Guardians 11598. That entry is
-    // the room's idle guard, not an idle pack the walk back must stay clear of (portedAdd = 0 elsewhere: every entry counts).
-    inline bool FightTetherIdleCounts(std::uint32_t portedAdd, std::uint32_t entry)
-    {
-        return !(portedAdd != 0 && entry == portedAdd);
     }
 
     // A teleported member whose straight way back has no floor (a wall): with a five-man tank_ignore row the walk goes to the

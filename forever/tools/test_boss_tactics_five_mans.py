@@ -412,11 +412,16 @@ class FiveManRows(unittest.TestCase):
         ])
 
     def test_no_other_five_man_map_has_a_tank_ignore_row(self):
+        policy = (ROOT / "ai/playerbot/BossTacticsFiveManPolicy.h").read_text()
+        source = policy[policy.index("inline bool FiveManMap(uint32_t map)"):]
+        source = source[:source.index("\n}\n")]
+        five_man_maps = {int(v) for v in re.findall(r"case\s+(\d+)\s*:", source)}
+        self.assertEqual(len(five_man_maps), 19)
         rows = [(path.name, row) for path in sorted(SQL_DIR.glob("*.sql"))
                 for row in named_rows(path.read_text(), "ai_boss_tactic")
                 if row.get("kind") == "tank_ignore"]
         five_man = [(name, int(row["map"]), int(row["boss_entry"]), int(row["target_entry"]))
-                    for name, row in rows if int(row["map"]) in MAPS]
+                    for name, row in rows if int(row["map"]) in five_man_maps]
         self.assertEqual(five_man, [(GANDLING_SQL.name, 289, 1853, 11598)])
 
     def test_row_spells_are_forever_casts(self):

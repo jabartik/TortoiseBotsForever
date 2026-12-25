@@ -86,7 +86,7 @@ The plan on dev is eleven legs, and the run plays them in order.
 
 ## The bosses
 
-The shipped boss-tactic SQL carries rows for Instructor Malicia, The Ravenian, Lorekeeper Polkelt, Lady Illucia Barov, Rattlegore, Vectus, Ras Frostwhisper, Lord Alexei Barov and Darkmaster Gandling (the tank leaves his Risen Guardians to the damage dealers, who kill a guardian on the healer first; a member teleported into a side room walks back to the tank); Jandice Barov and Doctor Theolen Krastinov have none.
+The shipped boss-tactic SQL carries rows for Instructor Malicia, The Ravenian, Lorekeeper Polkelt, Lady Illucia Barov, Rattlegore, Vectus, Ras Frostwhisper, Lord Alexei Barov and Darkmaster Gandling; Jandice Barov and Doctor Theolen Krastinov have none. For Darkmaster Gandling the rows always keep the tank on him and send the damage dealers at his Risen Guardians, a guardian on the healer first; they also walk a teleported member whose way back has no floor to the tank's spot instead of standing in the side room. With `TortoiseBots.Run.SideRoomGates = 1` (default off, not yet proven live) a bot never walks through a shut side-room gate during the fight: a member cut off from Gandling fights only what it can see, a healer included, and walks back when the gate opens, and the tank ignores the guardians at any distance.
 
 | Boss | Leg / step | What the group does |
 | :--- | :---: | :--- |

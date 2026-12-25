@@ -41,7 +41,7 @@ bool SameTether(FightTether const& a, FightTether const& b)
     return a.on == b.on && a.limitYd == b.limitYd && a.ax == b.ax && a.ay == b.ay && a.az == b.az &&
         a.anchorIsStand == b.anchorIsStand && a.healerToAnchor == b.healerToAnchor && a.tankAlive == b.tankAlive &&
         a.tx == b.tx && a.ty == b.ty && a.tz == b.tz && a.idleGuard == b.idleGuard &&
-        a.holdAfterChecks == b.holdAfterChecks && a.postClear == b.postClear;
+        a.holdAfterChecks == b.holdAfterChecks && a.postClear == b.postClear && a.sideRoomReturn == b.sideRoomReturn;
 }
 }
 
@@ -594,15 +594,21 @@ int main()
         CHECK(!FightTetherIdleGuardActive(t));
     }
 
-    // Gandling's room teleport (scholomance, map 289): the tank's tank_ignore row names the room's Risen Guardians 11598. A
-    // teleported member's straight way back can lie in a wall (no floor), and the room's guardians are no idle pack to keep off.
+    // Gandling's side rooms (scholomance, map 289): a member teleported into a side room whose straight way back lies in a wall
+    // walks to the reference's own spot; the fight tether also walks a melee member back while its room's gate is open.
     {
-        CHECK(FightTetherIdleCounts(0, 11598));            // no five-man tank_ignore row: every idle unit counts
-        CHECK(!FightTetherIdleCounts(11598, 11598));       // the room's Risen Guardians do not
-        CHECK(FightTetherIdleCounts(11598, 10489));        // any other idle unit still does
         CHECK(FightTetherWalksToReference(11598, false));  // no floor on the way: walk to the reference's own spot
         CHECK(!FightTetherWalksToReference(11598, true));  // a floored point stays as it is
         CHECK(!FightTetherWalksToReference(0, false));     // no row: unchanged
+    }
+    {
+        FightTether t = TankTether();
+        FightTetherMember melee = At(FightTetherRole::Melee, 55.0f);
+        CHECK(!FightTetherOutside(t, melee));              // melee is tethered only on a runner
+        t.sideRoomReturn = true;
+        CHECK(FightTetherOutside(t, melee));               // the side room's gate is open: walk back
+        float wx = 0.0f, wy = 0.0f, wz = 0.0f;
+        CHECK(FightTetherWalkBack(t, melee, wx, wy, wz));
     }
 
     // TetherIdleGuard follow-up (12-17): the tether walk's point generator carries its own id; another point move (an explicit

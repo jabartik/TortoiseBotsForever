@@ -64,6 +64,7 @@
 #include "host/run/TbRunTasks.h"
 #include "host/run/TbRunWipeNotePure.h"
 #include "playerbot/strategy/actions/MoveToTravelTargetAction.h"
+#include "playerbot/SideRoomGlue.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "runtime/DecisionCapture.h"
 #include "runtime/BossPlanQuery.h"
@@ -210,6 +211,19 @@ std::vector<PendingLedgeHoldNote>& PendingLedgeHoldNotes()
 std::vector<std::pair<ObjectGuid, std::string>>& PendingCloudStepNotes()
 {
     static std::vector<std::pair<ObjectGuid, std::string>> notes;
+    return notes;
+}
+
+// The side-room gate lines (NoteSideRoom): same queue and mutex, drained into the member's run ring as `side-room`.
+struct PendingSideRoomNote
+{
+    ObjectGuid member;
+    std::string why;
+};
+
+std::vector<PendingSideRoomNote>& PendingSideRoomNotes()
+{
+    static std::vector<PendingSideRoomNote> notes;
     return notes;
 }
 
@@ -3046,6 +3060,9 @@ void MemberFloorRescueTick(RunRec& rec, Player* lead, DungeonRun::Facts const& f
         off.leadZ = f.leadZ;
         if (!offlevel::Due(rec.offLevel[m.name], offlevel::Off(off, otherZ), nowMs, run.step))
             continue;
+        PlayerbotAI* const memberAi = PlayerbotAIStorage::Instance().GetAI(member);
+        if (memberAi && ai::SideRoomCutOff(memberAi, member))
+            continue;
         h3::Rec answer("tele");
         h4::TeleportResult const result = h4::TeleportBotNextTo(member, lead, false, answer, nullptr, true, false, true);
         if (result.started)
@@ -4433,6 +4450,30 @@ void DrainLedgeHoldNotes()
     }
 }
 
+// The world-tick half of NoteSideRoom, the `side-room` event.
+void DrainSideRoomNotes()
+{
+    std::vector<PendingSideRoomNote> notes;
+    {
+        std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+        notes.swap(PendingSideRoomNotes());
+    }
+    if (notes.empty())
+        return;
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    for (PendingSideRoomNote const& note : notes)
+    {
+        for (auto const& entry : Table())
+        {
+            RunRec* rec = entry.second.get();
+            if (!rec || rec->endedMs || (rec->leader != note.member && !rec->bound.count(note.member)))
+                continue;
+            Note(*rec, nowMs, "side-room", int32(rec->run.step), note.why);
+            break;
+        }
+    }
+}
+
 // The world-tick half of NoteCloudStep, the `cloud-step` event.
 void DrainCloudStepNotes()
 {
@@ -4499,6 +4540,7 @@ void Update(uint32 diffMs)
         perfguard::ScopedWork perfDrainNotes("pass", "run", "drain-notes");
         DrainInterruptNotes();
         DrainLedgeHoldNotes();
+        DrainSideRoomNotes();
         DrainCloudStepNotes();
         DrainStandPullHoldNotes();
     }
@@ -6574,6 +6616,16 @@ void NoteCloudStep(Player* member, char const* why)
     std::vector<std::pair<ObjectGuid, std::string>>& notes = PendingCloudStepNotes();
     if (notes.size() < 512) // a stalled world tick: a diagnostic lost, nothing else
         notes.emplace_back(member->GetGUID(), why);
+}
+
+void NoteSideRoom(Player* member, char const* why)
+{
+    if (!member || !why)
+        return;
+    std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+    std::vector<PendingSideRoomNote>& notes = PendingSideRoomNotes();
+    if (notes.size() < 512) // a stalled world tick: a diagnostic lost, nothing else
+        notes.push_back(PendingSideRoomNote{member->GetGUID(), why});
 }
 
 void NoteLedgeHold(Player* member, char const* source, uint32 targetEntry, float x, float y, float z)

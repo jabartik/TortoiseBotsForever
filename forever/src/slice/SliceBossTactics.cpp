@@ -5,6 +5,7 @@
 #include "playerbot/BossStandMgr.h"
 #include "playerbot/BossStandReaderPolicy.h"
 #include "playerbot/BossTacticsFiveManPolicy.h"
+#include "playerbot/SideRoomGlue.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
@@ -405,6 +406,7 @@ Unit* FindBossKillFirst(PlayerbotAI* ai,Player* bot,BossTacticsFight const& figh
     {
         Unit* unit=fight.units[i];
         if (unit->HasBreakableByDamageCrowdControlAura()) continue;
+        if (SideRoomRefusesTarget(ai, bot, unit)) continue;
         int priority=256;
         for (auto* row:fight.rows)
             if (row->kind==BossTacticKind::KillFirst && TacticSubjectEntry(*row)==unit->GetEntry() &&
@@ -780,7 +782,7 @@ bool TankIgnoresTarget(PlayerbotAI* ai,Player* bot,Unit* target)
             if (unit->GetEntry()!=entry || !unit->IsAlive() || !unit->IsInCombat()) continue;
             Creature* creature=unit->ToCreature();
             if (creature && creature->IsInEvadeMode()) continue;
-            if (target->GetDistance(unit)<=kBossTacticsEngageRange) return true;
+            if (SideRoomTankIgnoreInRange(SideRoomFight(bot), target->GetDistance(unit), kBossTacticsEngageRange)) return true;
         }
         return false;
     };
