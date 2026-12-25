@@ -162,6 +162,17 @@ class Glue(unittest.TestCase):
         self.assertIn("OwnStepsShutDoorsOn() && world.WalkingBack()", net)
         self.assertIn("FollowDoorWait::HoldsWalkBack(", net)
 
+    def test_the_own_step_veto_has_the_waits_end(self):
+        """TortoiseBots.Run.OwnStepsShutDoors: the refusal runs on the wait's clock; the net keeps it for the lead bot."""
+        reach = read(REACH)
+        veto = reach[reach.index("bool ai::OwnStepShutDoorVetoed("):reach.index("bool ai::OwnStepShutDoorPathVetoed(")]
+        self.assertLess(veto.index("FollowDoorWait::VetoHolds("), veto.index("NoteDoorVeto("))
+        self.assertIn("run::NoteDoorWait(bot, e.door,", veto)
+        net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
+        self.assertIn("if (sec <= 0 && !steps)", net)
+        self.assertIn("FollowDoorWait::StandDown(", net)
+        self.assertNotIn("FollowDoorWait::EndAll(", net)
+
     def test_run_facts_and_event(self):
         facts = read(FACTS)
         self.assertIn("!bot->IsInCombat() && bot->getAttackers().empty()", facts)

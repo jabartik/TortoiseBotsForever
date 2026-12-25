@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Dungeon runs: a step refused at a shut door (`OwnStepsShutDoors`) is allowed after the wait's seconds, per member and door, the lead bot too
 - `TortoiseBots.Run.FightBackPassIdle` (off): an enemy that only stands no longer pauses a fight-back return; after 10 s without a fight the run goes on (#1265)
 - Now on, bot-led runs only: `TortoiseBots.Run.OwnStepsShutDoors`, `SideRoomGates`, `HoldClearOfIdle`, `IdlePackFloor`, `StandPullLeaveLaterRow`, `RetryRefusedMove`, `FollowShutDoorWaitSec` = 30.
 - Dungeon runs: with `OwnStepsShutDoors` and `FollowShutDoorWaitSec` a healer is no longer walked through a shut gate to get sight of the fighting tank; he waits and goes when it opens

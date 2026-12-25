@@ -48,8 +48,14 @@ def function_body(source, signature_regex):
 class KeyAndTable(unittest.TestCase):
     def test_key_on_use_botled_only_and_docs(self):
         reach = read(REACH)
-        self.assertIn(f'sConfigMgr->GetBoolDefault("{KEY}", true)', reach)
-        self.assertIn("TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed", reach)
+        # Read once at config load: never by name per step, and the role is asked before the key.
+        self.assertNotIn(f'"{KEY}"', reach)
+        self.assertIn(f'ownStepsShutDoors = sConfigMgr->GetBoolDefault("{KEY}", true);',
+                      read("forever/src/host/run/TbRunTuning.cpp"))
+        role = "TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed"
+        for asker in ("bool ai::OwnStepShutDoorVetoed(", "bool ai::OwnStepShutDoorPathVetoed("):
+            body = reach[reach.index(asker):]
+            self.assertLess(body.index(role), body.index("tuning::OwnStepsShutDoorsOn()"))
         # Both askers stop on a raid map (release 1.0: raids are not prepared); the rule itself is DoorVeto::GateOpen.
         self.assertEqual(reach.count("DoorVeto::GateOpen(DoorVeto::Gate{true, true, bot->GetMap()->IsRaid()})"), 2)
         self.assertNotIn("runOwnOrder", reach)

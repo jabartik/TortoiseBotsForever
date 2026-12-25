@@ -246,6 +246,7 @@ struct TrapWorld
         return std::fabs(a.x + (b.x - a.x) * t) < 6.0f;
     }
     std::vector<Point> Way() const { return {self, to}; }
+    std::vector<Point> WayToLead() const { return {self, to}; }
     std::vector<Point> Running() const { return running; }
 };
 
@@ -339,6 +340,96 @@ void TestTheWalkBackWaitsAtAShutGate()
     }
 }
 
+// TortoiseBots.Run.OwnStepsShutDoors, the veto of an own step (reach, charge, side step): the same clock of member and
+// door. The host's two parts every 50 ms: the net (the follow wait's for a member it holds, StandDown else) and the step,
+// asked again every 2 s. Returns when the step was first allowed (0: never).
+std::uint32_t StepAllowed(Memory& memory, Gate const& gate, TrapWorld& world, std::uint32_t openMs, std::uint32_t endMs,
+    std::vector<Ending>& out)
+{
+    for (std::uint32_t now = 1000; now <= endMs; now += 50)
+    {
+        world.shut = now < openMs;
+        if (Eligible(gate))
+            Net(memory, gate, "Member", true /* a fight */, now, world, out);
+        else
+            StandDown(memory, "Member", true, true, now, world, out);
+        if (world.shut && (now - 1000) % 2000 == 0 && !VetoHolds(memory, "Member", ::Door(175351), VetoWaitMs(30), now, out))
+            return now;
+        if (!world.shut)
+            return now;
+    }
+    return 0;
+}
+
+void TestTheVetoHasTheWaitsEnd()
+{
+    // A door that never opens: the damage dealer for a whole fight, and the lead bot, which no wait holds.
+    for (bool lead : {false, true})
+    {
+        ++cases;
+        Memory memory;
+        TrapWorld world;
+        std::vector<Ending> out;
+        std::uint32_t const at = StepAllowed(memory, lead ? Gate{} : On(30000), world, 1000000, 120000, out);
+        CHECK(at >= 31000 && at <= 33000);
+        CHECK(Free(memory.state, "Member", 175351));
+        CHECK(out.size() == 1 && out[0].why == Why::TimeUp && out[0].door == 175351);
+        // Free until the door is seen open, then a new full wait.
+        CHECK(!VetoHolds(memory, "Member", ::Door(175351), 30000, at + 5000, out));
+        world.shut = false;
+        if (lead)
+            StandDown(memory, "Member", true, true, at + 6000, world, out);
+        else
+            Net(memory, On(30000), "Member", true, at + 6000, world, out);
+        CHECK(memory.state.entries.empty());
+        CHECK(VetoHolds(memory, "Member", ::Door(175351), 30000, at + 7000, out));
+    }
+    // The trap gate, 20 s: nobody is free too early, and the next shut starts a new clock.
+    for (bool lead : {false, true})
+    {
+        ++cases;
+        Memory memory;
+        TrapWorld world;
+        std::vector<Ending> out;
+        CHECK(StepAllowed(memory, lead ? Gate{} : On(30000), world, 21000, 120000, out) == 21000);
+        CHECK(!Free(memory.state, "Member", 175351) && out.empty());
+    }
+    // One clock: the follow wait's and the veto's.
+    {
+        ++cases;
+        Memory memory;
+        std::vector<Ending> out;
+        CHECK(MeetShut(memory.state, On(30000), "Member", ::Door(175351), 1000).wait);
+        CHECK(VetoHolds(memory, "Member", ::Door(175351), 30000, 30999, out));
+        CHECK(!VetoHolds(memory, "Member", ::Door(175351), 30000, 31000, out));
+        Memory other;
+        CHECK(VetoHolds(other, "Member", ::Door(175351), 30000, 1000, out));
+        Decision const follow = MeetShut(other.state, On(30000), "Member", ::Door(175351), 31000);
+        CHECK(follow.free && !follow.wait);
+    }
+    // FollowShutDoorWaitSec 0: the veto still has an end.
+    CHECK(VetoWaitMs(0) == 30000 && VetoWaitMs(20) == 20000);
+    // Dead, or no bot-led run: every wait ends and the clocks go; the lead of a run keeps them and waits nowhere.
+    {
+        ++cases;
+        TrapWorld world;
+        for (bool alive : {false, true})
+        {
+            Memory memory;
+            std::vector<Ending> out;
+            CHECK(MeetShut(memory.state, On(), "Member", ::Door(175351), 1000).wait);
+            StandDown(memory, "Member", alive, false, 3000, world, out);
+            CHECK(memory.state.entries.empty() && out.size() == 1);
+            CHECK(out[0].why == (alive ? Why::RunEnded : Why::Dead));
+        }
+        Memory memory;
+        std::vector<Ending> out;
+        CHECK(MeetShut(memory.state, On(), "Member", ::Door(175351), 1000).wait);
+        StandDown(memory, "Member", true, true, 3000, world, out);
+        CHECK(!Waiting(memory.state, "Member") && memory.state.entries.size() == 1 && out.size() == 1);
+    }
+}
+
 int main()
 {
     TestKeyZeroAndGates();
@@ -347,6 +438,7 @@ int main()
     TestDeadAndRunEnded();
     TestFiveAndFortyMemberShapes();
     TestTheWalkBackWaitsAtAShutGate();
+    TestTheVetoHasTheWaitsEnd();
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);
     return failures ? 1 : 0;
 }

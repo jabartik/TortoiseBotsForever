@@ -650,5 +650,71 @@ inline void EndAll(Memory& memory, std::string const& member, Why why, std::uint
             out.push_back(Ending{entry.first.door, ElapsedMs(entry.second.startMs, nowMs), why});
     memory = Memory{};
 }
+
+// TortoiseBots.Run.OwnStepsShutDoors: the veto of an own step has the wait's end. One clock per member and door: the
+// follow wait's, or started here by the first refusal (the lead bot and a fight have no wait). With the wait's key 0 the
+// refusal ends too, after kVetoWaitMs.
+inline constexpr std::uint32_t kVetoWaitMs = 30000;
+
+inline std::uint32_t VetoWaitMs(int sec)
+{
+    return sec > 0 ? std::uint32_t(sec) * 1000u : kVetoWaitMs;
+}
+
+// True: still refused. False: the seconds are up (`time is up`, once); the door is free for him until seen open.
+inline bool VetoHolds(Memory& memory, std::string const& member, DoorWatch::NearDoor const& door, std::uint32_t waitMs,
+    std::uint32_t nowMs, std::vector<Ending>& out)
+{
+    Key const key{member, door.entry};
+    auto it = memory.state.entries.find(key);
+    if (it == memory.state.entries.end())
+    {
+        Entry e;
+        e.startMs = nowMs;
+        it = memory.state.entries.emplace(key, e).first;
+    }
+    Entry& e = it->second;
+    e.spot = door;
+    if (e.free)
+        return false;
+    std::uint32_t const waited = ElapsedMs(e.startMs, nowMs);
+    if (waited < waitMs)
+        return true;
+    e.free = true;
+    e.waiting = false;
+    out.push_back(Ending{door.entry, waited, Why::TimeUp});
+    return false;
+}
+
+// The net for a member no follow wait can hold (dead, no bot-led run, the lead bot): every wait ends and the memory goes.
+// `keepClocks` (OwnStepsShutDoors, a member of a bot-led run outside raids, the lead too): a living member keeps the
+// veto's clocks; a door seen open is forgotten and he waits nowhere.
+template <class World>
+void StandDown(Memory& memory, std::string const& member, bool alive, bool keepClocks, std::uint32_t nowMs,
+    World& world, std::vector<Ending>& out)
+{
+    if (!alive || !keepClocks)
+    {
+        EndAll(memory, member, alive ? Why::RunEnded : Why::Dead, nowMs, out);
+        return;
+    }
+    for (auto it = memory.state.entries.begin(); it != memory.state.entries.end();)
+    {
+        if (it->first.member != member)
+        {
+            ++it;
+            continue;
+        }
+        bool const open = !world.Shut(it->second.spot);
+        if (it->second.waiting)
+            out.push_back(Ending{it->first.door, ElapsedMs(it->second.startMs, nowMs),
+                open ? Why::Open : Why::RunEnded});
+        it->second.waiting = false;
+        if (open)
+            it = memory.state.entries.erase(it);
+        else
+            ++it;
+    }
+}
 }
 }
