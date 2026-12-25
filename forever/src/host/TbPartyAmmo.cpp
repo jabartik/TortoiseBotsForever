@@ -425,7 +425,8 @@ std::uint32_t FillThrown(Player* bot, std::uint32_t itemId)
 
 bool Serves(Player* bot)
 {
-    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive())
+    // Dead or alive: a dead party bot left to the item cheat would get a stack that stays.
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
         return false;
     if (!sPlayerbotAIConfig.dungeonRunAmmoRefill)
         return false;
