@@ -1945,8 +1945,8 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
     if (DoorVeto::RefusedBefore(OwnStepDoorAsks()[botKey], botMap, end.getX(), end.getY(), end.getZ(), actionName, nowMs))
         return true;
 
-    std::vector<DoorWatch::NearDoor> const* near = TortoiseBots::BotCommands::RunNearShutDoors(bot);
-    if (!near || near->empty())
+    std::vector<DoorWatch::NearDoor> const* nearDoors = TortoiseBots::BotCommands::RunNearShutDoors(bot);
+    if (!nearDoors || nearDoors->empty())
         return false;
 
     float const bx = bot->GetPositionX(), by = bot->GetPositionY(), bz = bot->GetPositionZ();
@@ -1958,7 +1958,7 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
     std::vector<Hit> hits;
     PhaseShift const phase = bot->GetPhaseShift();
     Map* const map = bot->GetMap();
-    for (DoorWatch::NearDoor const& door : *near)
+    for (DoorWatch::NearDoor const& door : *nearDoors)
     {
         if (door.map != botMap || door.instance != botInstance)
             continue;
@@ -2025,13 +2025,13 @@ bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float 
     if (DoorVeto::RefusedBefore(OwnStepDoorAsks()[botKey], mapId, x, y, z, actionName, nowMs))
         return true;
 
-    std::vector<DoorWatch::NearDoor> const* near = TortoiseBots::BotCommands::RunNearShutDoors(bot);
-    if (!near || near->empty())
+    std::vector<DoorWatch::NearDoor> const* nearDoors = TortoiseBots::BotCommands::RunNearShutDoors(bot);
+    if (!nearDoors || nearDoors->empty())
         return false;
     std::uint32_t const instance = bot->GetInstanceId();
     float const bx = bot->GetPositionX(), by = bot->GetPositionY(), bz = bot->GetPositionZ();
     bool any = false;
-    for (DoorWatch::NearDoor const& door : *near)
+    for (DoorWatch::NearDoor const& door : *nearDoors)
     {
         if (door.map != mapId || door.instance != instance)
             continue;
