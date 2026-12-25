@@ -176,6 +176,19 @@ class PoolBagWiring(unittest.TestCase):
             self.assertIn("HireItemMayLeave(bot, item)", text, start)
             self.assertLess(text.index("HireItemMayLeave(bot, item)"), text.index(post), start)
 
+    def test_mixed_trade_and_auction_report_success_and_refusal(self):
+        trade = body((ROOT / "ai/playerbot/strategy/actions/TradeAction.cpp").read_text(),
+                     "bool TradeAction::Execute(", "bool TradeAction::TradeItem(")
+        self.assertLess(trade.index("HireItemMayLeave(bot, item)"), trade.index("traded > 0 && traded >= count"))
+        self.assertIn('if (!kit || tradeChanged)\n        answer = "Trade window is ready";', trade)
+        self.assertIn("answer += TortoiseBots::poolbags::kKitItemRefusal;", trade)
+
+        auction = body((ROOT / "ai/playerbot/strategy/actions/AhAction.cpp").read_text(),
+                       "bool AhAction::ExecuteCommand(", "bool AhAction::PostItem(")
+        self.assertLess(auction.index("HireItemMayLeave(bot, item)"), auction.index("if (isExplicitSell && postedAny)"))
+        self.assertIn('postedAny ? "Auction posted. " : ""', auction)
+        self.assertIn("answer += TortoiseBots::poolbags::kKitItemRefusal;", auction)
+
     def test_received_items_are_noted_at_loot_and_trade(self):
         self.assertIn("NoteHireReceived(player, item)", (ROOT / "forever/src/TbScripts.cpp").read_text())
         trade = (ROOT / "forever/src/host/TbAddonTrade.cpp").read_text()

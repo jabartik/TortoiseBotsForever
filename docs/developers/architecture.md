@@ -99,8 +99,10 @@ Player-facing entry points:
 
 ## Lifecycle and shutdown
 
-The dungeon teleport order stores the resolved entrance and dungeon map. It can summon late bots while the caller stays
-near the entrance. Once the caller enters the instance, the order gives the normal portal follow the rest of its wait.
+The dungeon teleport order stores the resolved landing, the portal when known on the same map, and the dungeon map. It
+uses the same arrival area for the caller's position and pending teleport destination. The area extends around each point
+by their 3D separation plus 40 yards, or 40 yards around the landing alone when the portal is unknown. Inside the requested
+instance, normal portal follow gets the rest of the wait.
 
 `OnUnitDeath` runs before the core changes the dying unit's death state. It cancels a pending pet load on the bot's update thread, using only the dying bot and its attached pet. The pending database callback owns the pet object and disposes of it after cancellation.
 

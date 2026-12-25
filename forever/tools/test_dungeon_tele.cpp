@@ -40,9 +40,10 @@ struct Play
         looks[id] = look;
         answers[id] = answer;
     }
-    void Pass(d::CallerPlace place = d::CallerPlace::Entrance, bool waitOver = false)
+    void Pass(d::CallerPlace place = d::CallerPlace::Entrance, bool waitOver = false,
+        d::CallerState state = d::CallerState::Ready)
     {
-        d::TripPass(pending, out, place, waitOver, [this](int id) { return looks[id]; },
+        d::TripPass(pending, out, place, waitOver, state, [this](int id) { return looks[id]; },
             [this](int id) { ++asked[id]; return answers[id]; });
     }
 };
@@ -412,10 +413,73 @@ int main()
         CHECK(play.pending.empty() && play.asked[1] == 0);
         CHECK(d::OutcomeLine("zf", play.out).empty());
         play.Add(2, "Hunter", Far());
+        play.Add(3, "Healer", beside);
         play.Pass(d::CallerPlace::Left);
-        CHECK(play.asked[2] == 0);
+        CHECK(play.asked[2] == 0 && play.asked[3] == 0 && play.pending.empty());
         CHECK(play.out.failed.size() == 1);
+        CHECK(d::OutcomeLine("zf", play.out).find("Healer") == std::string::npos);
         CHECK(d::kBotWaitMs == 30000);
+    }
+
+    // case: caller_location_table
+    {
+        using Place = d::CallerPlace;
+        constexpr std::uint32_t outside = 0;
+        constexpr std::uint32_t dungeon = 36;
+        struct LocationCase
+        {
+            char const* name;
+            std::uint32_t map;
+            float landingYd;
+            std::optional<d::PortalDistances> portal;
+            Place expected;
+        };
+        LocationCase const cases[] = {
+            { "stone",             outside,    0, d::PortalDistances{ 160, 160 }, Place::Entrance },
+            { "on the way",        outside,   80, d::PortalDistances{  80, 160 }, Place::Entrance },
+            { "Blink destination", outside,   60, d::PortalDistances{ 100, 160 }, Place::Entrance },
+            { "portal",            outside,  160, d::PortalDistances{   0, 160 }, Place::Entrance },
+            { "within portal cap",  outside,  360, d::PortalDistances{ 200, 160 }, Place::Entrance },
+            { "beyond both caps",   outside,  361, d::PortalDistances{ 201, 160 }, Place::Left },
+            { "inside",            dungeon,  900, d::PortalDistances{ 900, 160 }, Place::Inside },
+            { "same-map inn",      outside, 1200, d::PortalDistances{1040, 160 }, Place::Left },
+            { "another map",             1,    0, d::PortalDistances{ 160, 160 }, Place::Left },
+            { "dead at stone",     outside,    0, d::PortalDistances{ 160, 160 }, Place::Entrance },
+            { "ghost at graveyard",outside,  900, d::PortalDistances{ 740, 160 }, Place::Left },
+            { "no portal, nearby", outside,   40, std::nullopt, Place::Entrance },
+            { "no portal, away",   outside,   41, std::nullopt, Place::Left },
+        };
+        for (LocationCase const& row : cases)
+        {
+            Place const place = d::PlaceOfCaller(row.map, outside, dungeon, row.landingYd, row.portal);
+            if (place != row.expected)
+                std::printf("Unexpected caller place for %s\n", row.name);
+            CHECK(place == row.expected);
+        }
+    }
+
+    // case: dead_and_flying_callers_wait_while_nearby
+    {
+        for (auto const state : { d::CallerState::Dead, d::CallerState::InFlight })
+        {
+            Play play;
+            play.Add(1, "Bot", Far());
+            play.Pass(d::CallerPlace::Entrance, false, state);
+            CHECK(play.asked[1] == 0 && play.pending.size() == 1);
+            play.Pass(d::CallerPlace::Entrance, true, state);
+            CHECK(play.asked[1] == 0 && play.pending.empty());
+            CHECK(play.out.failed.size() == 1);
+            CHECK(d::OutcomeLine("zf", play.out).find(state == d::CallerState::Dead ? "you are dead" : "you are on a taxi") != std::string::npos);
+        }
+        Play play;
+        play.Add(1, "Bot", Far());
+        play.Pass(d::CallerPlace::Entrance, false, d::CallerState::Dead);
+        play.Pass(d::CallerPlace::Entrance);
+        CHECK(play.asked[1] == 1 && play.out.summoned == 1);
+        play.Add(2, "Late", Far());
+        play.Pass(d::CallerPlace::Left, false, d::CallerState::Dead);
+        CHECK(play.asked[2] == 0 && play.pending.empty());
+        CHECK(d::OutcomeLine("zf", play.out).find("you left the dungeon entrance") != std::string::npos);
     }
 
     // case: same_map_hearth_ends_the_order
@@ -427,7 +491,6 @@ int main()
         play.Pass(d::PlaceOfCaller(outdoorMap, outdoorMap, dungeonMap, d::kNearbyYards / 2));
         CHECK(play.pending.size() == 1);
         play.looks[1] = Far();
-        play.looks[1].beside = true;
         d::CallerPlace const hearth = d::PlaceOfCaller(outdoorMap, outdoorMap, dungeonMap, d::kNearbyYards * 2);
         play.Pass(hearth);
         play.Pass(hearth);

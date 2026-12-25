@@ -58,7 +58,9 @@ constexpr float kStoneYards = 3.0f;
 
 struct Trip
 {
-    WorldLocation entrance;
+    WorldLocation landing;
+    std::optional<WorldLocation> portal;
+    float portalFromLanding = 0.0f;
     std::uint32_t dungeonMap = 0;
     std::uint64_t startMs = 0;
     std::string key;
@@ -184,6 +186,33 @@ std::optional<Destination> Resolve(Dungeon const& d)
     return dest;
 }
 
+std::optional<WorldLocation> ResolvePortal(Dungeon const& d, std::uint32_t landingMap)
+{
+    if (d.safeLoc)
+        if (WorldSafeLocsEntry const* loc = sObjectMgr->GetWorldSafeLoc(d.safeLoc); loc && loc->Loc.GetMapId() == landingMap)
+            return loc->Loc;
+    if (AreaTriggerTeleport const* exit = sObjectMgr->GetGoBackTrigger(d.mapId); exit && exit->Loc.GetMapId() == landingMap)
+        return exit->Loc;
+    return std::nullopt;
+}
+
+dtele::CallerPlace PlaceAt(Trip const& trip, WorldLocation const& where)
+{
+    std::uint32_t const map = where.GetMapId();
+    std::uint32_t const landingMap = trip.landing.GetMapId();
+    float landingYd = 0.0f;
+    std::optional<dtele::PortalDistances> portal;
+    if (map == landingMap)
+    {
+        landingYd = where.GetExactDist(trip.landing.GetPositionX(), trip.landing.GetPositionY(), trip.landing.GetPositionZ());
+        if (trip.portal)
+            portal = dtele::PortalDistances{
+                where.GetExactDist(trip.portal->GetPositionX(), trip.portal->GetPositionY(), trip.portal->GetPositionZ()),
+                trip.portalFromLanding };
+    }
+    return dtele::PlaceOfCaller(map, landingMap, trip.dungeonMap, landingYd, portal);
+}
+
 bool InBattleground(Player* player)
 {
     return player->InBattleground() || (player->GetMap() && player->GetMap()->IsBattlegroundOrArena());
@@ -306,7 +335,9 @@ void SummonBots(Player* player, Trip& trip, dtele::CallerPlace place, bool waitO
         answer.text = result.text;
         return answer;
     };
-    dtele::TripPass(trip.bots, trip.outcome, place, waitOver, look, bring);
+    dtele::CallerState const state = player->IsInFlight() ? dtele::CallerState::InFlight :
+        !player->IsAlive() ? dtele::CallerState::Dead : dtele::CallerState::Ready;
+    dtele::TripPass(trip.bots, trip.outcome, place, waitOver, state, look, bring);
 }
 } // namespace
 
@@ -376,7 +407,11 @@ bool Handle(Player* player, bool gm, std::string_view tail)
     }
     s_lastUseMs[me] = nowMs;
     Trip trip;
-    trip.entrance = dest->loc;
+    trip.landing = dest->loc;
+    trip.portal = ResolvePortal(*d, trip.landing.GetMapId());
+    if (trip.portal)
+        trip.portalFromLanding = trip.landing.GetExactDist(trip.portal->GetPositionX(), trip.portal->GetPositionY(),
+            trip.portal->GetPositionZ());
     trip.dungeonMap = d->mapId;
     trip.startMs = nowMs;
     trip.key = d->key;
@@ -413,7 +448,7 @@ void Tick()
         bool const teleporting = player->IsBeingTeleported();
         if (!player->IsInWorld() || teleporting)
         {
-            if (trip.landed && teleporting && player->GetTeleportDest().Location.GetMapId() != trip.dungeonMap)
+            if (trip.landed && teleporting && PlaceAt(trip, player->GetTeleportDest().Location) == dtele::CallerPlace::Left)
                 trip.callerLeft = true;
             if (nowMs - (trip.landed ? trip.landedMs : trip.startMs) > dtele::kLandingTimeoutMs)
                 it = s_trips.erase(it);
@@ -421,11 +456,9 @@ void Tick()
                 ++it;
             continue;
         }
-        WorldLocation const& entrance = trip.entrance;
-        float const distance =
-            player->GetExactDist(entrance.GetPositionX(), entrance.GetPositionY(), entrance.GetPositionZ());
         dtele::CallerPlace const place = trip.callerLeft ? dtele::CallerPlace::Left :
-            dtele::PlaceOfCaller(player->GetMapId(), entrance.GetMapId(), trip.dungeonMap, distance);
+            PlaceAt(trip, WorldLocation(player->GetMapId(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(),
+                player->GetOrientation()));
         if (!trip.landed)
         {
             if (place == dtele::CallerPlace::Left)

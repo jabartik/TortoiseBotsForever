@@ -168,16 +168,33 @@ class Wiring(unittest.TestCase):
 
     def test_retries_use_the_ordered_entrance_and_dungeon(self):
         handle = function_body(self.dungeon_cpp, r"bool Handle\(Player\* player, bool gm, std::string_view tail\)")
-        self.assertIn("trip.entrance = dest->loc;", handle)
+        self.assertIn("trip.landing = dest->loc;", handle)
         self.assertIn("trip.dungeonMap = d->mapId;", handle)
+        self.assertIn("trip.portal = ResolvePortal(*d, trip.landing.GetMapId());", handle)
+        portal = function_body(self.dungeon_cpp, r"ResolvePortal\(Dungeon const& d,")
+        self.assertIn("GetGoBackTrigger(d.mapId)", portal)
+        self.assertIn("GetWorldSafeLoc(d.safeLoc)", portal)
         tick = function_body(self.dungeon_cpp, r"void Tick\(\)")
-        self.assertIn("player->GetTeleportDest().Location.GetMapId() != trip.dungeonMap", tick)
+        self.assertIn("PlaceAt(trip, player->GetTeleportDest().Location)", tick)
+        self.assertIn("== dtele::CallerPlace::Left", tick)
         self.assertIn("trip.callerLeft = true;", tick)
-        self.assertIn("GetExactDist(entrance.GetPositionX(), entrance.GetPositionY(), entrance.GetPositionZ())", tick)
-        self.assertIn("dtele::PlaceOfCaller(player->GetMapId(), entrance.GetMapId(), trip.dungeonMap, distance)", tick)
+        self.assertIn("PlaceAt(trip, WorldLocation(player->GetMapId(),", tick)
+        summon = function_body(self.dungeon_cpp, r"void SummonBots\(")
+        self.assertIn("player->IsInFlight()", summon)
+        self.assertIn("!player->IsAlive()", summon)
         outcome = tick.index("dtele::OutcomeLine(")
         self.assertLess(tick.index("SummonBots(player, trip, place,"), outcome)
         self.assertLess(tick.index("it = s_trips.erase(it);", outcome), tick.index("Say(player, line)"))
+
+    def test_departure_requires_leaving_both_anchors_and_keeps_arrivals(self):
+        place = function_body(self.pure, r"inline CallerPlace PlaceOfCaller\(")
+        self.assertIn("portal->fromLanding + kNearbyYards", place)
+        self.assertIn("landingYd <= radius || (portal && portal->fromCaller <= radius)", place)
+        trip = function_body(self.pure, r"void TripPass\(")
+        beside = trip.index("!away && bot.beside")
+        left = trip.index("if (place == CallerPlace::Left)")
+        self.assertLess(beside, left)
+        self.assertNotIn("place != CallerPlace::Left", trip[:left])
 
     def test_the_automatic_catch_up_keeps_its_wait(self):
         think = function_body(read(SRC / "TbBotMgr.cpp"), r"void BotMgr::Think\(Bot& bot, Player\* me\)\s*\{")
@@ -203,6 +220,8 @@ class Wiring(unittest.TestCase):
                      "order_refusals_are_said_once_in_plain_words",
                      "order_gives_no_new_right",
                      "order_beside_and_caller_left",
+                     "caller_location_table",
+                     "dead_and_flying_callers_wait_while_nearby",
                      "same_map_hearth_ends_the_order",
                      "entering_the_dungeon_waits_for_portal_follow",
                      "order_drops_a_kicked_bot_silently",

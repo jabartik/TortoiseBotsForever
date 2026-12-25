@@ -120,6 +120,9 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 
 `.bot` and `.tb` are separate surfaces: `.tb` is the server operator's/test surface, `.bot` is the player's. Do not document one as the other.
 
+The `.bot dungeon` order takes its landing and same-map outside portal from the meeting stone, safe location and exit data.
+It reads the caller's destination during a teleport and rechecks party membership while late bots are pending.
+
 ## 7. Host services
 
 `forever/src/host` holds the server-side features the engine and the commands ask about. The main groups:

@@ -14,6 +14,7 @@
 
 #include <cctype>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -324,12 +325,23 @@ inline constexpr std::uint32_t kBotRetryMs = 500;
 inline constexpr float kNearbyYards = 40.0f;
 
 enum class CallerPlace { Entrance, Inside, Left };
+enum class CallerState { Ready, Dead, InFlight };
 
-inline CallerPlace PlaceOfCaller(std::uint32_t map, std::uint32_t entranceMap, std::uint32_t dungeonMap, float distance)
+struct PortalDistances
+{
+    float fromCaller;
+    float fromLanding;
+};
+
+inline CallerPlace PlaceOfCaller(std::uint32_t map, std::uint32_t entranceMap, std::uint32_t dungeonMap, float landingYd,
+    std::optional<PortalDistances> portal = std::nullopt)
 {
     if (map == dungeonMap)
         return CallerPlace::Inside;
-    if (map == entranceMap && distance < kNearbyYards)
+    if (map != entranceMap)
+        return CallerPlace::Left;
+    float const radius = portal ? portal->fromLanding + kNearbyYards : kNearbyYards;
+    if (landingYd <= radius || (portal && portal->fromCaller <= radius))
         return CallerPlace::Entrance;
     return CallerPlace::Left;
 }
@@ -410,14 +422,15 @@ inline std::string PlainReason(BotBring const& r)
 // One pass over the bots still pending: `look(id)` reads a bot, `bring(id)` summons it to the caller. A bot that is finished
 // leaves `pending`, so its reason is recorded once. Inside, the normal portal follow gets the rest of the wait.
 template <typename Id, typename Look, typename Bring>
-void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, CallerPlace place, bool waitOver, Look look, Bring bring)
+void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, CallerPlace place, bool waitOver, CallerState state,
+    Look look, Bring bring)
 {
     for (auto it = pending.begin(); it != pending.end();)
     {
         BotLook const bot = look(it->id);
         bool const away = !bot.here || bot.teleporting;
         std::string why;
-        if (bot.gone || (place != CallerPlace::Left && !away && bot.beside))
+        if (bot.gone || (!away && bot.beside))
         {
             it = pending.erase(it);
             continue;
@@ -435,6 +448,15 @@ void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, CallerPlace place
         }
         else if (bot.here && !bot.mayBring)
             why = bot.inRun ? "it is in a running dungeon run" : "it is not yours to summon";
+        else if (state != CallerState::Ready)
+        {
+            if (!waitOver)
+            {
+                ++it;
+                continue;
+            }
+            why = state == CallerState::Dead ? "you are dead" : "you are on a taxi";
+        }
         else if (away)
         {
             if (!waitOver)
