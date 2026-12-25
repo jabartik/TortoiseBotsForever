@@ -147,7 +147,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | :--- | :--- |
 | [Living world](world/living-world.md) | Questing, grinding, gear upkeep, professions and travel. |
 | [Social](world/social.md) | Invites, guild participation, greetings and trading. |
-| [Queues and matchmaking](world/queues.md) | The dungeon fill and WSG/AB battlegrounds. |
+| [Queues and matchmaking](world/queues.md) | Group Finder, dungeon fill, Warsong Gulch, Arathi Basin and Alterac Valley. |
 | [Economy](world/economy.md) | Vendors, repairs, the auction market and gold flow. |
 
 ## Server Admins
@@ -171,7 +171,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Queue settings](server/settings/queues.md) | Dungeon-fill intervals and battleground parameters. |
 | [Performance settings](server/settings/performance.md) | Tick budgets, activity and core tuning. |
 | [Logging settings](server/settings/logging.md) | Module log level, action logs, traces and telemetry. |
-| [Hire gear sets](reference/hire-gear.md) | Generated level-60 hire sets from the Turtle-era generator, with Turtle item links; for hiring on Forever see [Hiring](server/settings/hiring.md). |
+| [Hire gear sets](reference/hire-gear.md) | Turtle level-60 sets. See [Forever hiring](server/settings/hiring.md). |
 
 ## Developers
 

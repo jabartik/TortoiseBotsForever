@@ -20,7 +20,7 @@ Shamans provide unmatched group utility through versatile totem sets, elemental 
 | **Enhancement** | Melee DPS | Front-line melee damage, Windfury burst, Stormstrike, and totem utility. |
 | **Elemental** | Ranged DPS | High-damage Lightning Bolt and Chain Lightning spells with instant crits. |
 
-The shaman tank spec is Not on ForeverCore yet.
+ForeverCore has no dedicated shaman tank specialization.
 
 ---
 
@@ -75,7 +75,7 @@ Shamans maintain 4-element totem sets tailored to group composition:
 - **Riptide:** instant heal plus a HoT on a 12 s cooldown; the restoration ladder opens the low and medium bands with it.
 - **Fire Nova:** bursts fire damage around the active fire totem (10 yd, 10 s cooldown). It needs a totem standing; no totem, no burst.
 - **Totemic Recall:** refunds the standing totem set after a fight. The class line teaches it on Forever, so the row runs there.
-- **Earth Shield:** Not on ForeverCore yet; no class line teaches it there (the client's 379 has no skill-line row), so no bot can learn it and there is no row.
+- **Earth Shield:** The bot has an action for it but no automatic rotation row.
 - **Earthquake:** Not on ForeverCore yet; no class can learn it there, so the kit has no row.
 - **Lightning Strike:** Not on ForeverCore yet; no class can learn it there, so the Enhancement and tank kits have no row.
 - **Elemental Mastery:** Not on ForeverCore yet; no shaman ability carries the name, so the kit has no row.
@@ -101,7 +101,7 @@ Shamans maintain 4-element totem sets tailored to group composition:
 
 Bots spend one talent point per level from 10 to 60 along a preset build. The server checks each point against the class trait tree before it is spent.
 
-The presets follow the level-60 picks of Forever shaman on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out, because a bot cannot respec. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
+The presets follow the level-60 picks of Forever shaman on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out. Automatic levelling keeps the points already spent. Use `.bot talents <bot> reset` to re-spend a build. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
 
 | Spec Name | Role | 60 Points (Elemental / Enhancement / Restoration) | Key Talents |
 | :--- | :--- | :--- | :--- |
@@ -113,4 +113,4 @@ The presets follow the level-60 picks of Forever shaman on aotc.gg (read 2026-11
 
 ## Class settings
 
-The shaman tank spec is Not on ForeverCore yet; there is no tank talent build on this server. An Enhancement shaman can still be put in the tank role, where it uses its melee kit, but it has no taunt.
+The bot role commands refuse tank orders for shamans. An Enhancement shaman uses its melee kit and has no taunt.

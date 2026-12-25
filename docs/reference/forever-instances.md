@@ -2,7 +2,7 @@
 id: reference-forever-instances
 title: WoW Forever Instances (Generated)
 category: reference
-summary: Generated table of the Forever instances the bots can enter, with their bosses, spawns, entrance kind and verdict.
+summary: Generated table of Forever instances, with their bosses, spawns, entrance support and run verdict.
 tags: [instances, dungeons, generated, bosses]
 ---
 
@@ -19,8 +19,8 @@ The table itself is generated and lives with the data it describes:
 ## How it is made
 
 `forever/tools/forever_instances.py` reads the core checkout pinned in `forever/PINNED_CORE`: the instance scripts
-under `src/server/scripts/Custom/Classic/instances`, and the SQL under `sql/custom/world`. The core's own text decides
-every value, so the table is regenerated, never edited:
+under `src/server/scripts/Custom/Classic/instances`, and the SQL under `sql/custom/world`. The generator also
+reads local boss, path-data, plan and live-run records. Regenerate the table with:
 
 ```sh
 python3 forever/tools/forever_instances.py --core <core checkout> \

@@ -26,8 +26,8 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 
 ### Beast Mastery & Marksmanship (Ranged DPS)
 - Opens with *Hunter's Mark* and *Auto Shot*. With a living tank in the group the mark goes only on the mob the tank is fighting.
-- *Auto Shot* needs a bow, gun or crossbow in the ranged slot and matching arrows or bullets in the bags. Bots keep a level-fitting ammo stack topped up on login, on level-up and while playing, and a hunter below level 5 whose ranged slot is empty gets the starter bow back. A hunter with no ranged weapon logs one line on login and fights in melee until it gets one.
-- A bot takes a weapon of the other ammunition kind by itself only when it can feed it: where the server refills its ammunition (the `item` cheat, outside a dungeon run, with a bag slot free for the new stack) it swaps freely; a hunter without that cheat, or in a run, stays with his kind of ammunition until he has 100 rounds of the other (or his worn weapon cannot shoot).
+- *Auto Shot* needs a bow, gun or crossbow in the ranged slot and matching arrows or bullets in the bags. Eligible pool and hired bots can get matching ammunition from the module; the item cheat tops it up while playing. Your own character gets no automatic ammunition. A hunter below level 5 whose ranged slot is empty can get the starter bow back. A hunter with no ranged weapon logs one line on login and fights in melee until it gets one.
+- When weighing a weapon that takes a different kind of ammunition, the bot looks for 100 matching rounds or room for a refill with the `item` cheat outside a dungeon run. The swap check assumes a refill even for your own character, so an automatic upgrade can leave it without ammunition. The bot may also swap if its worn weapon cannot shoot.
 - Fires *Aimed Shot* (once trained, within range) and *Arcane Shot* on their own cooldowns. With *Aimed Shot* known, *Arcane Shot* stops below 40% mana, leaving the rest of the pool for *Aimed Shot*.
 - On Forever, with `AiPlayerbot.HunterSummonHawk = 1` (off by default, because a fault in the server core can stop the server), a Beast Mastery hunter casts *Summon Hawk* on cooldown: a dive-bomb at range that shares *Arcane Shot*'s cooldown, so it takes that slot and never fires into a mob under the party's crowd control. A Marksmanship hunter adds *Sniper Shot* below *Aimed Shot* and *Arcane Shot*: a 4-second cast on its own 15-second cooldown, so it fires only while both are cooling down (or *Arcane Shot* is held back for mana). Both rows exist only in the Forever build.
 - Uses *Steady Shot* as a filler when it is trained.
@@ -81,7 +81,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 
 ## Custom abilities
 
-- **Aspect of the Beast:** manual only (`.bot choice aspect beast`); on ForeverCore the class-line autotrain teaches it (13161).
+- **Aspect of the Beast:** manual only (`.bot choice <bot> aspect beast`); on ForeverCore the class-line autotrain teaches it (13161).
 - **Aspect of the Viper:** a hunter aspect that trades damage for mana regeneration; the bot switches to it when mana is low and back to *Aspect of the Hawk* once mana recovers. On ForeverCore no trainer row, preset or class-line pass grants the client's Viper (415423), so a pooled hunter never switches; a GM can teach it with `.tb learn <bot> 415423`, and only a hunter that knows it reaches the low-mana row.
 - **Aspect of the Wolf:** Not on ForeverCore yet.
 - **Lacerate:** the client's Lacerate on ForeverCore is a pet ability (Survival-line ranks); the hunter's own `lacerate` action has no trigger, so the bot never casts it itself.
@@ -106,7 +106,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 
 Bots spend one talent point per level from 10 to 60 along a preset build. The server checks each point against the class trait tree before it is spent.
 
-The presets follow the level-60 picks of Forever hunters on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out, because a bot cannot respec. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
+The presets follow the level-60 picks of Forever hunters on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out. Automatic levelling keeps the points already spent. Use `.bot talents <bot> reset` to re-spend a build. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
 
 | Spec Name | Role | 60 Points (Beast Mastery / Marksmanship / Survival) | Key Talents |
 | :--- | :--- | :--- | :--- |
@@ -118,5 +118,5 @@ The presets follow the level-60 picks of Forever hunters on aotc.gg (read 2026-1
 
 ## Class settings
 
-- [`AiPlayerbot.HunterCarveInReachOnly`](../server/settings/class-behaviour.md#aiplayerbothuntercarveinreachonly): When the hunter has Carve, only uses it on a target already in melee reach.
-- [`AiPlayerbot.HunterViperOnLowMana`](../server/settings/class-behaviour.md#aiplayerbothunterviperonlowmana): Controls whether hunters swap to Aspect of the Viper when low on mana. On ForeverCore no trainer teaches the spell (415423), so a pooled hunter stays on Hawk until a GameMaster grants it with `.tb learn`.
+- [`AiPlayerbot.HunterCarveInReachOnly`](../server/settings/class-behaviour.md#aiplayerbothuntercarveinreachonly): When the hunter has Carve, only uses it on a target already in melee reach. Off by default.
+- [`AiPlayerbot.HunterViperOnLowMana`](../server/settings/class-behaviour.md#aiplayerbothunterviperonlowmana): Lets hunters swap to Aspect of the Viper when low on mana. On by default. On ForeverCore no trainer teaches the spell (415423), so a pooled hunter stays on Hawk until a GameMaster grants it with `.tb learn`.
