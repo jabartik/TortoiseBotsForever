@@ -33,6 +33,7 @@
 #include "playerbot/strategy/values/MountValues.h"
 #include "playerbot/MountDismountPolicy.h"
 #include "strategy/actions/BossTacticsActions.h"
+#include "strategy/generic/ThreatStrategy.h"
 #include "playerbot/policy/combat/CcPermissionPolicy.h"
 #include "forever/src/host/TbSpellTargetingPure.h"
 #include "playerbot/strategy/actions/EnemyAreaSpell.h"
@@ -652,6 +653,13 @@ bool PlayerbotAI::CanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, b
 
 bool PlayerbotAI::CheckCanCastSpell(uint32 spellid, Unit* target, uint8 effectMask, bool checkHasSpell, Item* itemTarget, bool ignoreRange, bool ignoreInCombat, bool ignoreMount, SpellCastResult* checkResult)
 {
+    if (ai::ThreatWipeReservesTaunt(bot, target, spellid))
+    {
+        if (checkResult)
+            *checkResult = SPELL_FAILED_NOT_READY;
+        return false;
+    }
+
     // A dungeon run's lent item is not spent by a bot's own casting.
     if (TortoiseBots::SpendsLentItem(bot, spellid, itemTarget))
     {
@@ -1362,6 +1370,9 @@ bool PlayerbotAI::CastSpell(std::string name, Unit* target, Item* itemTarget, bo
 
 bool PlayerbotAI::CastSpell(uint32 spellId, Unit* target, Item* itemTarget, bool waitForSpell, uint32* outSpellDuration)
 {
+    if (ai::ThreatWipeReservesTaunt(bot, target, spellId))
+        return false;
+
     if (TortoiseBots::SpendsLentItem(bot, spellId, itemTarget))
         return false;
 

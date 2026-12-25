@@ -82,6 +82,7 @@ The dungeon-run keys (`DungeonRun*`, except `DungeonRunFightTetherYd` and `Dunge
 | [`AiPlayerbot.RaidReactions`](#aiplayerbotraidreactions) | `0` | Every bot reacts to raid hazards: traps, bombs, dragon breath, spread and Four Horsemen marks. |
 | [`AiPlayerbot.RaidTankHealerAssist`](#aiplayerbotraidtankhealerassist) | `0` | A second healer on a tank helps injured raid members while the tank is safe. |
 | [`AiPlayerbot.RangedReachHoverTarget`](#aiplayerbotrangedreachhovertarget) | `0` | A ranged damage dealer closes under a hovering boss inside a dungeon. |
+| `AiPlayerbot.ThreatWipeHold` | `0` | If the tank loses at least 80% of their threat within 2 seconds in a dungeon or raid, damage dealers above 70% of the highest living tank's threat stop damaging that boss. They resume when a tank leads in threat and has held the boss for 1.5 seconds, or after 6 seconds. The tank tries to taunt and saves the taunt while holding the boss after a wipe. Changes take effect on restart (not yet tested live). |
 
 ## Settings
 
