@@ -32,6 +32,7 @@ int main()
              "TortoiseBots.Run.HoldClearOfIdle", "TortoiseBots.Run.IdlePackFloor", "TortoiseBots.Run.StandPullLeaveLaterRow",
              "TortoiseBots.Run.RetryRefusedMove"})
         CHECK(TestedValueFor(key) == "1");
+    CHECK(TestedValueFor("TortoiseBots.Run.FollowShutDoorWaitSec") == "30");
     CHECK(IsDungeonFamilyKey("TortoiseBots.Run.LedgeHold"));
     CHECK(IsDungeonFamilyKey("AiPlayerbot.DungeonRunLosPull"));
     CHECK(IsDungeonFamilyKey("AiPlayerbot.DungeonSelfClear"));

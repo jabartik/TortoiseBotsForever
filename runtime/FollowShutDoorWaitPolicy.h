@@ -1,7 +1,7 @@
 #pragma once
 // runtime/FollowShutDoorWaitPolicy.h
 //
-// The pure rules of TortoiseBots.Run.FollowShutDoorWaitSec (default 0 = off = the base): in a bot-led five-man
+// The pure rules of TortoiseBots.Run.FollowShutDoorWaitSec (default 30 s; 0 = off = the base): in a bot-led five-man
 // dungeon run a member (never the lead bot) whose follow walks toward a shut DOOR waits for it. The wait begins only
 // with the door within 8 yd along his way; a walk begun farther out ends 3 yd short of the door. A started wait is judged
 // again once a second and ends at once when the door is open, his way no longer crosses it, or a fight has him. The
@@ -39,8 +39,8 @@ inline constexpr float kNearCheckYd = 40.0f;
 inline constexpr std::uint32_t kRouteEveryMs = 1000;
 // The way is probed for the door in pieces of this length.
 inline constexpr float kProbeYd = 1.0f;
-// The shipped default of TortoiseBots.Run.FollowShutDoorWaitSec: off, exactly the base.
-inline constexpr std::int32_t kDefaultWaitSec = 0;
+// The shipped default of TortoiseBots.Run.FollowShutDoorWaitSec: longer than the 20 s a Stratholme trap gate stays shut.
+inline constexpr std::int32_t kDefaultWaitSec = 30;
 
 // Why a wait ended, for the one `door-wait` event.
 enum class Why : std::uint8_t

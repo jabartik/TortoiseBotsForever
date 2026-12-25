@@ -1,5 +1,5 @@
 #pragma once
-// The follow-shut-door wait glue (TortoiseBots.Run.FollowShutDoorWaitSec, default 0): defined in
+// The follow-shut-door wait glue (TortoiseBots.Run.FollowShutDoorWaitSec, default 30): defined in
 // strategy/actions/ReachTargetActions.cpp. The rules are runtime/FollowShutDoorWaitPolicy.h; here the game is read and the
 // bot is stopped or walked. Each wait is one `gate-wait` run event at its end.
 #include "../../runtime/RunDoorWatchPolicy.h"

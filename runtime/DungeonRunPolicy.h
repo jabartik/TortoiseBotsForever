@@ -60467,8 +60467,8 @@ inline std::string HopStayFollow(Run& r, const Facts& f, std::string out)
     return out;
 }
 
-// TortoiseBots.Run.FollowShutDoorWaitSec (default 0: no member ever reads doorWait and gateWaitOn is false, so nothing here
-// runs): how near the gate the lead bot waits, and the room a walk back to it keeps from an unpulled pack.
+// TortoiseBots.Run.FollowShutDoorWaitSec (0, a raid or a player-led run: no member ever reads doorWait and gateWaitOn is false, so
+// nothing here runs): how near the gate the lead bot waits, and the room a walk back to it keeps from an unpulled pack.
 constexpr float kGateWaitBackYd = 15.0f;
 constexpr float kGateWaitPackYd = 25.0f;
 constexpr float kGateTrailStepYd = 3.0f;

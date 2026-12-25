@@ -72,6 +72,7 @@ inline constexpr Entry kTestedDefaults[] = {
     {"TortoiseBots.Run.DeepUnitYd", "5.0"},
     {"TortoiseBots.Run.DeferredOpenAnyStep", "1"},
     {"TortoiseBots.Run.FightBackRangedFollow", "1"},
+    {"TortoiseBots.Run.FollowShutDoorWaitSec", "30"},
     {"TortoiseBots.Run.GmObserver", "1"},
     {"TortoiseBots.Run.HazardRest", "1"},
     {"TortoiseBots.Run.HazardWalkOutFirm", "1"},

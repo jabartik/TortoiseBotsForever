@@ -19,6 +19,7 @@
 #include "playerbot/DungeonFollowStallPolicy.h"
 #include "playerbot/policy/travel/MountFollowPolicy.h"
 #include "playerbot/FollowShutDoorGlue.h"
+#include "host/run/TbRunPlan.h"      // RunRoleOf
 #include "host/run/TbRunTuning.h"
 #include "ObjectAccessor.h"
 #include "Map.h"
@@ -129,7 +130,8 @@ bool FollowAction::Execute(Event& event)
         {
             LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
             // TortoiseBots.Run.FollowShutDoorWaitSec: a follow walk, so the periodic shut-door check sees it.
-            if (TortoiseBots::run::tuning::FollowShutDoorWaitSec() > 0)
+            if (TortoiseBots::run::tuning::FollowShutDoorWaitSec() > 0 && !bot->GetMap()->IsRaid() &&
+                TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
                 return MoveTo(bot->GetMapId(), leashVerdict.x, leashVerdict.y, leashVerdict.z, false, false, false, false,
                     "move_follow");
             return MoveTo(bot->GetMapId(), leashVerdict.x, leashVerdict.y, leashVerdict.z);
