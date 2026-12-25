@@ -181,6 +181,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Classes
 
+- Warlocks skip automatic Curse of Agony on their current target at 20% health or less in ordinary PvE fights.
 - Out of combat, druids save Rebirth only for nearby allies who have learned a resurrection spell.
 - Outside raids, warlocks who know Rain of Fire save Drain Soul for when at most two enemies are still fighting.
 - Healers and casters use mana potions in hard fights and put emergency healing first. Mana potions and Dark Runes wait for the current heal to finish.

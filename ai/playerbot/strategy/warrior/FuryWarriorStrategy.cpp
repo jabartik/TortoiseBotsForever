@@ -74,7 +74,6 @@ void FuryWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "instant slam",
         NextAction::array(0, new NextAction("slam", ACTION_HIGH + 2), NULL)));
 
-    // Turtle-only spell: no Forever class can learn it (no SkillLineAbility row on 70959).
     triggers.push_back(new TriggerNode(
         "whirlwind",
         NextAction::array(0, new NextAction("whirlwind", ACTION_NORMAL + 2), NULL)));
