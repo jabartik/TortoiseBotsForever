@@ -25,6 +25,7 @@ USAGE_SPEC = importlib.util.spec_from_file_location(
 USAGE = importlib.util.module_from_spec(USAGE_SPEC)
 USAGE_SPEC.loader.exec_module(USAGE)
 CONF = ROOT / "forever" / "conf" / "aiplayerbot.conf.dist"
+MODULE_CONF = CONF.with_name("tortoisebots.conf.dist")
 
 
 class CompiledFileList(unittest.TestCase):
@@ -104,7 +105,7 @@ class Render(unittest.TestCase):
                          {"AiPlayerbot.On": True, "AiPlayerbot.Off": False})
         self.assertIn("AiPlayerbot.On = 1", out)
         self.assertNotIn("AiPlayerbot.Off = 0", out)
-        self.assertIn("1 key(s) the loader reads are consumed by no compiled file", out)
+        self.assertIn("The loader reads 1 additional settings", out)
 
     def test_docs_mark_both_states(self):
         entries = {
@@ -141,6 +142,27 @@ class ShippedConfigScope(unittest.TestCase):
 
 
 class LiveRepository(unittest.TestCase):
+    def test_reload_notes_follow_the_engine_reload(self):
+        text = CONF.read_text()
+        reloaded = {"DungeonRunTotemFocus", "ObservabilityRaids"}
+        for key in ("DungeonRunTotemFocus", "ObservabilityRaids", "DungeonRunFightTetherYd", "IsolatedStartZones"):
+            with self.subTest(key=key):
+                entry = text.split(f"# AiPlayerbot.{key}  (", 1)[1].split("\n\n", 1)[0]
+                self.assertEqual("Re-read on .reload config." in entry, key in reloaded)
+
+    def test_summon_cooldown_comments_explain_the_separate_reads(self):
+        key = "AiPlayerbot.OwnedBotSummonCooldown"
+        engine = CONF.read_text().split(f"# {key}  (", 1)[1].split("\n\n", 1)[0]
+        module = MODULE_CONF.read_text().split(f"#    {key}", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("tortoisebots.conf sets the separate wait", engine)
+        self.assertIn("`.bot revive`; .reload config applies it", module)
+        self.assertIn("from aiplayerbot.conf and needs a restart", module)
+
+    def test_corpse_path_cache_comment_requires_both_positions_to_match(self):
+        text = MODULE_CONF.read_text()
+        entry = text.split("#    TortoiseBots.Run.CorpseLootPathCache", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("neither the member nor the corpse has moved", entry)
+
     def test_the_generator_check_passes_on_the_shipped_files(self):
         old_argv = sys.argv
         sys.argv = ["gen_aiplayerbot_conf.py", "--check"]
