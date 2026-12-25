@@ -16,7 +16,7 @@ relates_to:
 
 These settings shape how bots behave in dungeons and how the run leader paces a clear. They go in `aiplayerbot.conf`; see [How configuration works](../configuration.md). Commands are typed in game or in the server console with the `.tb` prefix, and the run leader's commands need Game Master rights.
 
-Every value is read when the bot engine starts, so a change needs a server restart. A setting that this page does not list is not read by the ForeverCore build: writing it into the file changes nothing.
+The dungeon-run keys (`DungeonRun*`, `DungeonSelfClear`) and some others are read again by `.reload config`; the other values are read when the bot engine starts, so a change needs a server restart. A setting that this page does not list is not read by the ForeverCore build: writing it into the file changes nothing.
 
 ## Summary
 
@@ -256,7 +256,7 @@ Past a cap the oldest row is dropped. The watched spells are the rows of the wor
 ### `AiPlayerbot.DungeonRunAmmoRefill`
 Keeps a dungeon run's hunters supplied with the matching ammo bag full of the best ammunition for their level.
 
-**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -276,7 +276,7 @@ The same switch also covers a party led by a real player outside dungeon runs an
 ### `AiPlayerbot.DungeonRunAuraGatedTargets`
 Leaves a unit that a boss-table row gates behind an aura to the bots that carry that aura.
 
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -294,7 +294,7 @@ Off: bots target it like any other creature and their damage is wasted.
 
 ### `AiPlayerbot.DungeonRunAutoCc`
 The run leader marks crowd control on a pack from the spells the party really has.
-**Default:** unset · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** unset · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 Without a line in the config file it is off in a five-man dungeon run, as the 1.0 proof runs were, and on everywhere else:
 raid runs, raids, battlegrounds, a player's own party and bot-only groups outside a run behave as before. A line with `0`
@@ -315,7 +315,7 @@ Off: the run uses only the plan's own crowd-control rows, and no automatic mark 
 
 ### `AiPlayerbot.DungeonRunAutoCcAbove`
 How many bodies a pull may bring before the automatic crowd control starts.
-**Default:** `2` · **Values:** `2` to `40` (`2` marks a pack of 3 or more) · **Restart:** needed
+**Default:** `2` · **Values:** `2` to `40` (`2` marks a pack of 3 or more) · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -326,7 +326,7 @@ Crowd control starts above this number, counting only the bodies that are not tr
 
 ### `AiPlayerbot.DungeonRunAutoCcRisky`
 The automatic crowd control may also use the fear families.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -338,7 +338,7 @@ The fear families (Fear, Scare Beast) send the mob running. They are used only w
 ### `AiPlayerbot.DungeonRunCarrierHold`
 A bot cursed by Delusions of Jin'do keeps fighting its own Shade of Jin'do instead of following the raid's focus target.
 
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -350,7 +350,7 @@ While the bot carries the aura and the Shade it is on needs that aura, the "dps 
 ### `AiPlayerbot.DungeonRunCharmYield`
 A bot a creature charms stops playing, and the party leaves a charmed member alone; a damage-break possess is fought with direct damage, one attacker below 40 % down to 25 % health, and the tank helps when no damage dealer is free.
 
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -377,7 +377,7 @@ Off: the general charm hold is off, except the damage-break Possess 17244 rule a
 
 ### `AiPlayerbot.DungeonRunCureIgnoresThreat`
 Party cures and dispels are not held back by the damage threat limit.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -388,7 +388,7 @@ Heals are never held by the damage threat limit. With this on, a cure or a dispe
 
 ### `AiPlayerbot.DungeonRunFightForward`
 After a won fight the run pulls the next pack close by from where the tank stands.
-**Default:** `1` · **Values:** `0` the plan's moves as written, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` the plan's moves as written, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -406,7 +406,7 @@ Off: each pull starts from its own stand in the plan.
 
 ### `AiPlayerbot.DungeonRunFightWalkerWaitSec`
 The fight's progress ceiling waits for a member that is still walking back from the graveyard.
-**Default:** `600` · **Values:** `0` off (the ceiling counts that time as before), otherwise seconds · **Restart:** needed
+**Default:** `600` · **Values:** `0` off (the ceiling counts that time as before), otherwise seconds · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -425,7 +425,7 @@ at the wipe level (three dead), a raid and a run with a real player get none.
 
 ### `AiPlayerbot.DungeonRunLightRest`
 Before a small pull the party rests to the light lines only.
-**Default:** `1` · **Values:** `0` the full lines everywhere, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` the full lines everywhere, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -436,21 +436,21 @@ The light lines are 60% health, 50% healer mana and 25% mana before a pull (35% 
 
 ### `AiPlayerbot.DungeonRunLinkedDeath`
 The run leader treats a "die together" group of boss units as one fight.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
 
 With this on, the run leader reads the linked-death groups from the world database's boss-tactic rows. It reports the group's units together by health, records which of them fall and when, and never sends a straggler pull at one member alone: the group is fought together.
 
-The Forever SQL creates the boss-tactic table but ships no rows for it, so on a stock database there is nothing to group. Other boss-tactic rows still do nothing here; see [Not on ForeverCore yet](#not-on-forevercore-yet).
+The Forever SQL ships linked-death rows only for Naxxramas (Stalagg and Feugen), so in a five-man dungeon there is nothing to group on a stock database. Other boss-tactic rows still do nothing here; see [Not on ForeverCore yet](#not-on-forevercore-yet).
 
 </details>
 
 ### `AiPlayerbot.DungeonRunLowKillFirstPct`
 Health percent at or under which an engaged `kill_first` unit is focused ahead of every `kill_first` rank.
 (A plan's own `pull` or `boss` row can also set the kill order for one fight: flag `32768`, see the dungeon run leader guide.)
-**Default:** `35` · **Values:** `0` off, `1`–`60` % (clamped `0..60`; `35` used in the Scholomance hall) · **Restart:** needed
+**Default:** `35` · **Values:** `0` off, `1`–`60` % (clamped `0..60`; `35` used in the Scholomance hall) · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -461,7 +461,7 @@ When above `0`, an engaged `kill_first` unit whose health is at or under this pe
 
 ### `AiPlayerbot.DungeonRunMaxMinutes`
 How long a run may last before it ends by itself.
-**Default:** `720` · **Values:** minutes; `0` = no limit · **Restart:** needed
+**Default:** `720` · **Values:** minutes; `0` = no limit · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -472,7 +472,7 @@ The limit ends the run like a stop, so a fight in progress is not cut off. The e
 
 ### `AiPlayerbot.DungeonRunNearWipeStop`
 How many near wipes within the window pause a run once the fight is over.
-**Default:** `2` · **Values:** `0` off, `1`-`10` events · **Restart:** needed
+**Default:** `2` · **Values:** `0` off, `1`-`10` events · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -483,19 +483,19 @@ A pause keeps the binding and the plan; `.tb run resume <leader>` goes on. This 
 
 ### `AiPlayerbot.DungeonRunNearWipeStopMinutes`
 The near-wipe stop's window, in minutes of running time.
-**Default:** `10` · **Values:** `1`-`60` minutes · **Restart:** needed
+**Default:** `10` · **Values:** `1`-`60` minutes · **Restart:** not needed (`.reload config`)
 
 Only read while [`AiPlayerbot.DungeonRunNearWipeStop`](#aiplayerbotdungeonrunnearwipestop) is not `0`.
 
 ### `AiPlayerbot.DungeonRunNearWipeStopParty`
 Whether a party run gets the near-wipe stop.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 A run cannot be a raid on the ForeverCore build, so `0` means the near-wipe stop never happens.
 
 ### `AiPlayerbot.DungeonRunPackClearMarginYd`
 The extra band around a pull step's radius in which one of its living units still counts as left behind.
-**Default:** `10` · **Values:** `0` no extra band, any number of yards up to `30` · **Restart:** needed
+**Default:** `10` · **Values:** `0` no extra band, any number of yards up to `30` · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -506,13 +506,13 @@ A pull step is done only when none of its creatures stands within the step's rad
 
 ### `AiPlayerbot.DungeonRunPackClearRepulls`
 How many residue pulls a pull step may send before it pauses for a human.
-**Default:** `3` · **Values:** `1`-`10` pulls · **Restart:** needed
+**Default:** `3` · **Values:** `1`-`10` pulls · **Restart:** not needed (`.reload config`)
 
 Read on every pull step: the row's own 40 yd rule holds with [`AiPlayerbot.DungeonRunPackClearMarginYd`](#aiplayerbotdungeonrunpackclearmarginyd) at `0` too. The same budget covers a survivor of the step's own fight that the pull read no longer lists (one that leashed home): each re-pull goes to it where it stands, and at the cap the run pauses naming its entry, handle and health. A re-pull of it refused as unreachable is a residue pull refused: the unit is left for the step (named in the clear note), the pull is given back, and the row clears as it would without the hold.
 
 ### `AiPlayerbot.DungeonRunPlaceUnstick`
 Puts a bot whose path is cut off beside its master instead of leaving it stuck.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -523,7 +523,7 @@ In a dungeon run (a run started with `.tb run start`), a bot whose moves have fa
 
 ### `AiPlayerbot.DungeonRunPlayerLed`
 Lets a player who leads his own party start a player-led run.
-**Default:** `1` · **Values:** `0` refused, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` refused, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -536,13 +536,13 @@ The start is `.bot run start [<plan>] lead=player`, typed by the player who lead
 
 ### `AiPlayerbot.DungeonRunPlayerLedAwayMinutes`
 How long the leading player of a player-led run may be off the plan's dungeon, or dead, before the run stops.
-**Default:** `10` · **Values:** `1`-`60` minutes · **Restart:** needed
+**Default:** `10` · **Values:** `1`-`60` minutes · **Restart:** not needed (`.reload config`)
 
 Only read while [`AiPlayerbot.DungeonRunPlayerLed`](#aiplayerbotdungeonrunplayerled) is `1`.
 
 ### `AiPlayerbot.DungeonRunPlayerLedPullYd`
 How close the leading player of a player-led run stands to a plan pack or boss for the run to pull it.
-**Default:** `40` · **Values:** `5`-`100` yards · **Restart:** needed
+**Default:** `40` · **Values:** `5`-`100` yards · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -553,7 +553,7 @@ The pick is the nearest open pack or boss step within this distance, on the same
 
 ### `AiPlayerbot.DungeonRunPullHoldHealer`
 At a pull the run keeps each healer where it stands.
-**Default:** `1` · **Values:** `0` the healer follows as before, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` the healer follows as before, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -566,7 +566,7 @@ healer is never left standing beyond heal range of the fight. Without this the h
 
 ### `AiPlayerbot.DungeonRunPullHealerMana`
 A pull waits while the party's lowest living healer is under this mana percent.
-**Default:** `40` · **Values:** `0`-`100` percent (`0` = off) · **Restart:** needed
+**Default:** `40` · **Values:** `0`-`100` percent (`0` = off) · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -590,7 +590,7 @@ A raid run keeps its own healer rules and is never held by this gate; a body pul
 
 ### `AiPlayerbot.DungeonRunPullHealerManaAfterDeath`
 The healer mana line the next pull uses after a party member died.
-**Default:** `70` · **Values:** `0`-`100` percent (`0` = off) · **Restart:** needed
+**Default:** `70` · **Values:** `0`-`100` percent (`0` = off) · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -604,7 +604,7 @@ current pull go out below the line; a resume after any other pause keeps it.
 
 ### `AiPlayerbot.DungeonRunPullHealerWaitSec`
 How long the pull's healer mana hold may rest the party before it decides.
-**Default:** `90` · **Values:** `0`-`600` seconds (`0` = decide at once) · **Restart:** needed
+**Default:** `90` · **Values:** `0`-`600` seconds (`0` = decide at once) · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -618,7 +618,7 @@ the floor the run stops and names the healer instead, since a pull on that littl
 
 ### `AiPlayerbot.DungeonRunPullHealerFloor`
 The mana percent under which the spent pull hold stops the run instead of pulling.
-**Default:** `20` · **Values:** `0`-`100` percent · **Restart:** needed
+**Default:** `20` · **Values:** `0`-`100` percent · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -641,7 +641,7 @@ Every member except the tank is held to this distance of the tank while the tank
 
 ### `AiPlayerbot.DungeonRunReturnWalkBackYd`
 After a member died at a step, a party this far from the last reached point is walked back to it.
-**Default:** `60` · **Values:** yards, `0` off · **Restart:** needed
+**Default:** `60` · **Values:** yards, `0` off · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -659,7 +659,7 @@ at one step the run pauses with `walk-back failed: <yd> yd from step <n>`; only 
 
 ### `AiPlayerbot.DungeonRunReturnWalkBackIdleSec`
 How long nobody in the party moves before the walk back starts.
-**Default:** `30` · **Values:** `5`-`600` seconds · **Restart:** needed
+**Default:** `30` · **Values:** `5`-`600` seconds · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -670,7 +670,7 @@ Every living member must have stood still (within 2 yd) this long. See [`AiPlaye
 
 ### `AiPlayerbot.DungeonRunReturnWalkBackTries`
 Walk backs a step before the run pauses `walk-back failed`.
-**Default:** `3` · **Values:** `0` off, up to `20` · **Restart:** needed
+**Default:** `3` · **Values:** `0` off, up to `20` · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -682,7 +682,7 @@ See [`AiPlayerbot.DungeonRunReturnWalkBackYd`](#aiplayerbotdungeonrunreturnwalkb
 
 ### `AiPlayerbot.DungeonRunReviveRouteReturn`
 A member revived away from the party walks to the lead bot.
-**Default:** `1` · **Values:** `0` the old follow, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` the old follow, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -704,7 +704,7 @@ player-led run never uses it (the bots follow the player). With `0` the revived 
 
 ### `AiPlayerbot.DungeonRunRouteReturnStallSec`
 How long a route-returning member may make no progress toward the lead bot before the run brings it there by teleport.
-**Default:** `60` · **Values:** `5`-`600` seconds · **Restart:** needed
+**Default:** `60` · **Values:** `5`-`600` seconds · **Restart:** not needed (`.reload config`)
 
 Only read while [`AiPlayerbot.DungeonRunReviveRouteReturn`](#aiplayerbotdungeonrunreviveroutereturn) is `1`. A member that did not get 5 yd closer to the
 lead bot for this long is teleported to it, and the run notes it (the teleport is refused while either side is in combat: the walk keeps going and the next
@@ -716,7 +716,7 @@ party fights does not count either.
 
 ### `AiPlayerbot.DungeonRunRouteReturnFightCeilingSec`
 How long a route-returning member may fight on its own before the run pauses.
-**Default:** `120` · **Values:** `10`-`900` seconds · **Restart:** needed
+**Default:** `120` · **Values:** `10`-`900` seconds · **Restart:** not needed (`.reload config`)
 
 Only read while [`AiPlayerbot.DungeonRunReviveRouteReturn`](#aiplayerbotdungeonrunreviveroutereturn) is `1`. A member walking the route back that meets
 live trash and fights it alone (the lead bot not in combat) is no reason to stop the run: the walk is held, the tank is sent at the enemy the member
@@ -726,7 +726,7 @@ losing. A drop in the enemy's health starts the ceiling over, so a fight the mem
 
 ### `AiPlayerbot.DungeonRunRouteReturnFarYd`
 How far from the lead bot a revived member must be, or at the instance entrance, for the walk to the lead bot to start.
-**Default:** `30` · **Values:** `25`-`500` yards · **Restart:** needed
+**Default:** `30` · **Values:** `25`-`500` yards · **Restart:** not needed (`.reload config`)
 
 Only read while [`AiPlayerbot.DungeonRunReviveRouteReturn`](#aiplayerbotdungeonrunreviveroutereturn) is `1`. A member closer than this just follows. A member
 at least this far away, or within 40 yd of the plan's first point (the entrance a release comes back at), is walked to the lead bot.
@@ -837,7 +837,7 @@ tank), nor is a hop or body pull, or a row without the stand-pull flag.
 
 ### `AiPlayerbot.DungeonRunStallGuards`
 A walk the party never moves on, or a partial route it keeps looping, is given up with a pause once the walk's own retries, stand-in search and rescues have failed.
-**Default:** `1` · **Values:** `0` off (the walk keeps its own retry rule), `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` off (the walk keeps its own retry rule), `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -856,7 +856,7 @@ the instance, naming what it is waiting for; with the key off that line is writt
 
 ### `AiPlayerbot.DungeonRunLosPull`
 When a pull's ranged units stand back and shoot, the party steps out of their sight and holds until they come in.
-**Default:** `1` · **Values:** `0` off (nothing changes), `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` off (nothing changes), `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -876,7 +876,7 @@ The design follows the idea of the sight pull in Karrz's playerbots (stepping th
 
 ### `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit`
 The run's own skull stays the damage dealers' target while another living tank of the group holds it.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -887,7 +887,7 @@ With this on, when the run's own skull (its `kill_first` focus) is held by anoth
 
 ### `AiPlayerbot.DungeonRunResumeLiveGate`
 The first move after a `.tb run resume` or a wipe return does not walk the party into a live pack: the run pauses and names the pack and the point.
-**Default:** `1` (a safety fix, on by default) · **Values:** `0` off (the old walk: the move goes out with no check), `1` on · **Restart:** needed
+**Default:** `1` (a safety fix, on by default) · **Values:** `0` off (the old walk: the move goes out with no check), `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -911,7 +911,7 @@ never an empty one), and counts a creature running home in evade mode at its hom
 
 ### `AiPlayerbot.DungeonRunRetreatAt2Dead`
 With two dead in a losing fight, the living pull back to the run's last stand once.
-**Default:** `0` · **Values:** `0` the party fights on, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` the party fights on, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -922,7 +922,7 @@ The retreat happens in a five-player party with exactly two members dead, the le
 
 ### `AiPlayerbot.DungeonRunTauntGate`
 A tank's taunt skips a unit it must not hold.
-**Default:** `0` · **Values:** `0` off (every taunt goes out as before), `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off (every taunt goes out as before), `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -933,7 +933,7 @@ A unit that a boss-table row says needs an aura (Jin'do's Shade of Jin'do needs 
 
 ### `AiPlayerbot.DungeonRunThreatSuccessorKeepsAway`
 A tank cursed by Delusions of Jin'do still counts as fighting the boss for the threat line.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -944,7 +944,7 @@ On a boss whose boss-table row asks for a threat successor (Hakkar, Jin'do), the
 
 ### `AiPlayerbot.DungeonRunThreatSuccessorNotHolder`
 On a boss with a threat-successor row, the damage dealers' threat line is drawn against the tank the boss is not hitting.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -957,7 +957,7 @@ Off: the reference is the highest-threat tank that is on the boss, with the off-
 
 ### `AiPlayerbot.DungeonRunThreatSuccessorStrict`
 On a boss whose threat-successor row carries the word `strict`, the white-damage stop holds.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -968,7 +968,7 @@ A bot whose auto-attack, Shoot or Auto Shot was stopped on the threat line does 
 
 ### `AiPlayerbot.DungeonRunWalkBackAfterWonFight`
 Whether the run walks the party back to the guard's stand point after every guarded fight.
-**Default:** `0` · **Values:** `0` no walk back once the step's pack is cleared, `1` the old walk back · **Restart:** needed
+**Default:** `0` · **Values:** `0` no walk back once the step's pack is cleared, `1` the old walk back · **Restart:** not needed (`.reload config`)
 
 ### `AiPlayerbot.MagmaChaseRouteGuard`
 Whether a melee bot reads its route to the target before it chases and stops in front of a long stretch of magma.
@@ -1001,7 +1001,7 @@ Off: the engine has no reaction rows, as before.
 
 ### `AiPlayerbot.RaidTankHealerAssist`
 Lets a second healer on a tank help the raid while that tank is safe.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -1012,7 +1012,7 @@ A bound raid's layout can put two or more healers on one tank. Only the tank's f
 
 ### `AiPlayerbot.RangedReachHoverTarget`
 A ranged damage dealer closing on a hovering boss inside a dungeon walks under it instead of standing still out of range.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>

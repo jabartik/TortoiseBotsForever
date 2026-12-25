@@ -34,7 +34,7 @@ Most settings load once at startup and need a full server restart. `.reload conf
 
 - Every `TortoiseBots.*` key read at config load: `TortoiseBots.Enable`, the pool keys, the world services, the automatic training/tools/food keys, the dashboard, the command bindings, the `/say`, suggestion and role-play switches.
 - Keys read straight from the core config on use, such as `TortoiseBots.World.Auction` and `TortoiseBots.World.GuildOrderBotRank`.
-- **Not** the keys in `aiplayerbot.conf`: the engine reads that file once and keeps it. Change one and restart.
+- From `aiplayerbot.conf`, only some keys: the dungeon-run keys (`AiPlayerbot.DungeonRun*`, `AiPlayerbot.DungeonSelfClear`) and the others the loader reads with them (the settings pages say which). The engine keeps its other values from start, so change one of those and restart.
 
 `.reload config` never starts a pool reset; `TortoiseBots.Pool.Reset` is read at startup only.
 
