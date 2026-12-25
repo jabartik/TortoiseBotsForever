@@ -6506,10 +6506,6 @@ bool MovementAction::Flee(Unit *target)
     fleeIdleSteps = ai::ClearOfIdleStepsOn(bot);
     if (fleeIdleSteps && ai::FleeClearBackedOff(fleeIdleRefusedMs, nowMs))
         return false;
-    fleeIdleRefused = false;
-    fleeIdlePacks.clear();
-    if (fleeIdleSteps)
-        ai::CollisionIdlePacksRead(ai, bot, fleeIdlePacks);
     auto const fleeStop = [&]() -> bool
     {
         if (fleeIdleSteps && fleeIdleRefused)
@@ -6555,6 +6551,11 @@ bool MovementAction::Flee(Unit *target)
             return true;
         }
     }
+
+    fleeIdleRefused = false;
+    fleeIdlePacks.clear();
+    if (fleeIdleSteps)
+        ai::CollisionIdlePacksRead(ai, bot, fleeIdlePacks);
 
     const bool isHealer = ai->IsHeal(bot);
     const bool isTank = ai->IsTank(bot);
@@ -6671,12 +6672,12 @@ bool MovementAction::Flee(Unit *target)
         }
         if (fleeIdleSteps)
         {
-            // Try another member (or the master) when the walk to the chosen one would wake a sleeping pack.
+            // Try another member (then the master) when the walk to the chosen one would wake a sleeping pack.
             std::vector<Unit*> candidates = possibleTargets;
-            if (masterAllowed())
-                candidates.push_back(master);
             for (std::size_t i = candidates.size(); i > 1; --i)
                 std::swap(candidates[i - 1], candidates[urand(0, static_cast<uint32>(i - 1))]);
+            if (masterAllowed())
+                candidates.push_back(master);
             fleeTarget = nullptr;
             for (Unit* const candidate : candidates)
             {
@@ -6895,6 +6896,8 @@ bool MovementAction::FleeAlongLeadTrail(Unit* target, float distance, IdleMobVet
             continue;
         if (idleMobs.Wakes(point.x, point.y) || FleeCrossesCloud(ai, bot, point.x, point.y))
             continue;
+        if (!target->IsWithinLOS(point.x, point.y, point.z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS))
+            continue;
         if (fleeIdleSteps && !fleeIdlePacks.empty() &&
             ai::WalkWakesIdlePack(bot, botPos, WorldPosition(bot->GetMapId(), point.x, point.y, point.z), fleeIdlePacks))
         {
@@ -6902,8 +6905,6 @@ bool MovementAction::FleeAlongLeadTrail(Unit* target, float distance, IdleMobVet
             ai::IdleStepRefusedLog(bot, "flee");
             continue;
         }
-        if (!target->IsWithinLOS(point.x, point.y, point.z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS))
-            continue;
         if (!MoveTo(bot->GetMapId(), point.x, point.y, point.z))
             continue;
         NoteFleeDispatch(target, heading, startDistance, nowMs);
@@ -7000,6 +7001,8 @@ bool MovementAction::FleeStepAway(Unit* target, float distance)
 
         if (idleMobs.Wakes(cand.getX(), cand.getY()) || FleeCrossesCloud(ai, bot, cand.getX(), cand.getY()))
             continue;
+        if (!bot->IsWithinLOS(cand.getX(), cand.getY(), cand.getZ() + bot->GetCollisionHeight()))
+            continue;
         if (fleeIdleSteps && !fleeIdlePacks.empty() &&
             ai::WalkWakesIdlePack(bot, botPos, cand, fleeIdlePacks))
         {
@@ -7007,9 +7010,6 @@ bool MovementAction::FleeStepAway(Unit* target, float distance)
             ai::IdleStepRefusedLog(bot, "flee");
             continue;
         }
-
-        if (!bot->IsWithinLOS(cand.getX(), cand.getY(), cand.getZ() + bot->GetCollisionHeight()))
-            continue;
         if (!botPos.canPathTo(cand, bot))
             continue;
         // #1049: a flee lands inside the fight tether's bound of the tank, like the lead-trail flee's leash.

@@ -93,53 +93,76 @@ class BlinkBackWiringTest(unittest.TestCase):
     def setUp(self):
         self.mage = text("ai/playerbot/strategy/mage/MageActions.cpp")
         self.header = text("ai/playerbot/strategy/mage/MageActions.h")
+        self.useful = function_body(self.mage, "bool CastBlinkBackAction::isUseful()")
         self.execute = function_body(self.mage, "bool CastBlinkBackAction::Execute(Event& event)")
         self.policy = text("ai/playerbot/policy/combat/FleeClearIdlePolicy.h")
 
     def test_key_gate_and_packs_read_once(self):
-        self.assertIn("if (ai::ClearOfIdleStepsOn(bot))", self.execute)
-        self.assertEqual(self.execute.count("ai::CollisionIdlePacksRead("), 1)
-        self.assertIn("ai::CollisionIdlePacksRead(ai, bot, idlePacks);", self.execute)
+        self.assertIn("bool isUseful() override;", self.header)
+        self.assertLess(self.useful.index("CastBlinkAction::isUseful()"),
+                        self.useful.index("ai::ClearOfIdleStepsOn(bot)"))
+        self.assertRegex(self.useful, r"if \(!ai::ClearOfIdleStepsOn\(bot\)\)\s*return true;")
+        self.assertEqual(self.useful.count("ai::CollisionIdlePacksRead("), 1)
+        self.assertIn("ai::CollisionIdlePacksRead(ai, bot, idlePacks);", self.useful)
+        self.assertIn("uint32 blinkIdleRefusedMs = 0;", self.header)
 
-    def test_four_directions_and_no_blink_when_all_refused(self):
-        for needle in (
-            "ai::BlinkBackDirectionOffsets(offsets)",
-            "ai::BlinkBackAwayEnough(",
-            "ai::BlinkBackLineWakes(",
-            "ai::IdleClearFirstAllowed(refused, ai::kBlinkBackDirectionCount)",
-            'ai::IdleStepRefusedLog(bot, "blink back")',
-            "return false;",
-        ):
-            self.assertIn(needle, self.execute)
-        self.assertIn("ai::BlinkIdleLandingPoint(", self.execute)
-        self.assertIn("GetHeight()", self.execute)
-        self.assertLess(self.execute.index("ai::BlinkIdleLandingPoint("), self.execute.index("ai::BlinkBackLineWakes("))
-        # The chosen direction is faced before the buff cast.
-        chosen = self.execute.index("ai::IdleClearFirstAllowed(")
-        self.assertLess(chosen, self.execute.index("sServerFacade.SetFacingTo(bot, away, true)"))
+    def test_refusal_leaves_the_running_flee_walk_alone(self):
+        # The question is asked in isUseful, before Execute stops or turns the mage; Execute keeps the base path.
+        self.assertIn("ai::BlinkBackLineWakes(", self.useful)
+        self.assertIn("return false;", self.useful)
+        self.assertNotIn("ai->StopMoving()", self.useful)
+        for needle in ("ai::ClearOfIdleStepsOn(", "ai::CollisionIdlePacksRead(", "ai::BlinkBackLineWakes(",
+                       "ai::IdleStepRefusedLog(", "ai::FleeClearBackedOff(", "blinkIdleRefusedMs"):
+            self.assertNotIn(needle, self.execute)
+        self.assertIn("ai->StopMoving()", self.execute)
+        self.assertLess(self.execute.index("ai->StopMoving()"),
+                        self.execute.index("sServerFacade.SetFacingTo(bot, away, true)"))
         self.assertLess(self.execute.index("sServerFacade.SetFacingTo(bot, away, true)"),
                         self.execute.index("CastBuffSpellAction::Execute(event)"))
+
+    def test_refused_twice_within_two_seconds_asks_once(self):
+        gate = self.useful.index("ai::FleeClearBackedOff(blinkIdleRefusedMs, nowMs)")
+        self.assertLess(gate, self.useful.index('AI_VALUE(Unit*, "current target")'))
+        self.assertLess(gate, self.useful.index("ai::CollisionIdlePacksRead("))
+        self.assertLess(gate, self.useful.index("ai::BlinkIdleLandingPoint("))
+        self.assertRegex(self.useful, r"if \(ai::FleeClearBackedOff\(blinkIdleRefusedMs, nowMs\)\)\s*return false;")
+        self.assertIn("blinkIdleRefusedMs = nowMs ? nowMs : 1;", self.useful)
+        refusal = self.useful.index("ai::BlinkBackLineWakes(")
+        self.assertIn('ai::IdleStepRefusedLog(bot, "blink back")', self.useful[refusal:])
+        self.assertIn("kFleeClearRetryMs = 2000", self.policy)
+        self.assertIn("FleeClearBackedOff", self.policy)
+
+    def test_landing_uses_the_existing_blink_landing_function(self):
+        self.assertIn("ai::BlinkIdleLandingPoint(", self.useful)
+        self.assertIn("GetHeight()", self.useful)
+        self.assertLess(self.useful.index("ai::BlinkIdleLandingPoint("), self.useful.index("ai::BlinkBackLineWakes("))
+
+    def test_turned_directions_removed(self):
+        sources = (self.policy, self.mage, text("tools/test_flee_clear_idle_policy.cpp"))
+        for needle in ("BlinkBackDirectionOffsets", "kBlinkBackDirectionCount", "BlinkBackAwayEnough",
+                       "kBlinkBackAwayGainYd", "IdleClearFirstAllowed"):
+            for source in sources:
+                self.assertNotIn(needle, source)
 
     def test_plain_blink_stays_as_it_is(self):
         self.assertNotIn("CastBlinkAction::Execute", self.mage)
         self.assertNotIn("CastBlinkAction::Execute", self.header)
-        self.assertIn("bool isUseful() override;", self.header)
 
     def test_policy_and_docs_present(self):
-        for name in ("FleeClearBackedOff", "IdleClearFirstAllowed", "BlinkBackDirectionOffsets",
-                     "BlinkBackAwayEnough", "BlinkBackLineWakes", "kBlinkBackDirectionCount"):
+        for name in ("FleeClearBackedOff", "BlinkBackLineWakes"):
             self.assertRegex(self.policy, rf"inline [^\n]*\b{name}\b|\b{name} =")
         tests = text("tools/test_flee_clear_idle_policy.cpp")
-        for name in ("IdleClearFirstAllowed", "FleeClearBackedOff", "BlinkBackDirectionOffsets",
-                     "BlinkBackAwayEnough", "BlinkBackLineWakes"):
+        for name in ("FleeClearBackedOff", "BlinkBackLineWakes"):
             self.assertIn(name, tests)
         docs = text("docs/server/configuration.md")
         row = next(line for line in docs.splitlines() if line.startswith(f"| `{KEY}` |"))
         self.assertIn("blink back", row)
         self.assertIn("flee", row)
+        self.assertNotIn("45, -45", row)
         changelog = text("CHANGELOG.md")
         lines = [line for line in changelog.splitlines() if KEY in line and "blink back" in line]
         self.assertTrue(lines)
+        self.assertNotIn("45°", lines[0])
         self.assertLessEqual(len(lines[0]), 250)
 
 

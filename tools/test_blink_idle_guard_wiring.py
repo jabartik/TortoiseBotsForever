@@ -100,8 +100,12 @@ class ActionWiring(unittest.TestCase):
         self.assertIn("StandLeashBlinkHeld(ai, bot, heading, 20.0f)", mage)
 
     def test_blink_back_shares_the_guarded_useful_check(self):
+        mage = text("ai/playerbot/strategy/mage/MageActions.cpp")
+        useful = function_body(mage, "bool CastBlinkBackAction::isUseful()")
+        self.assertIn("CastBlinkAction::isUseful()", useful)
+        self.assertIn('ai->HasStrategy("hold position", BotState::BOT_STATE_COMBAT)', useful)
         header = text("ai/playerbot/strategy/mage/MageActions.h")
-        self.assertIn("return CastBlinkAction::isUseful() && !ai->HasStrategy(\"hold position\"", header)
+        self.assertIn("bool isUseful() override;", header)
 
     def test_guard_is_declared_for_the_action(self):
         header = text("ai/playerbot/strategy/actions/MovementActions.h")
