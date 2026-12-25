@@ -105,6 +105,8 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 
+The `.bot dungeon` summary reports summons started by the order. Bots can also follow on their own.
+
 After waiting out the door, bots stay free to pass while within 10 yards of its collision box.
 
 ### Ownership and tiers

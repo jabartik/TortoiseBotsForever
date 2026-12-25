@@ -6,6 +6,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- `.bot dungeon` reports which bots it could not summon. Bots may still follow you after you use the entrance portal.
+- `.bot dungeon` explains when a bot stays in a battleground, including pool bots you cannot summon.
 - A route can mark a rest point for the party to walk to, even with rest walks turned off globally.
 - Removed the unused setting that promised to keep the run's fallback skull off boss-tactic targets.
 - Removed the unused setting that promised to reserve assigned enemies for their raid tanks.

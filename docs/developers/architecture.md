@@ -99,6 +99,8 @@ Player-facing entry points:
 | `.tb` console/GM command | `CommandScript` table in `forever/src/TbScripts.cpp`; each handler validates the caller and reads live state through the public API. |
 | Cast result | `BotSession::SendPacket` may be called from any sending thread; it only touches the cast-result queue's mutex and counters. The engine drains it on the world thread. |
 
+The `.bot dungeon` trip checks pending summons on the world thread. Automatic portal following runs independently.
+
 ## Lifecycle and shutdown
 
 In builds with the bot engine, the world script loads the module's log level at startup and on config reload.
