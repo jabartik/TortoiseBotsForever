@@ -166,11 +166,13 @@ bool OpenLootAction::Execute(Event& event)
 
     // An object the bot cannot loot (IsLootPossible named why) is dropped like a finished open, but the action reports the
     // refusal: it used to answer true with no cast and no window, and an ordered chest read that as an open under way (#874).
+    // The open step only dequeues: the "loot response" arrives later (a corpse window from the core's event, a chest or
+    // skin window after the cast), and StoreLootAction must still see the order/won-loot mark it reads.
     ai::OpenLootEnd const end = ai::DecideOpenLootEnd(result, refusal != nullptr);
     if (end.dropTarget)
     {
         if (lootStack)
-            lootStack->Remove(lootGuid);
+            lootStack->Dequeue(lootGuid);
         context->GetValue<LootObject>("loot target")->Set(LootObject());
         return end.answer;
     }

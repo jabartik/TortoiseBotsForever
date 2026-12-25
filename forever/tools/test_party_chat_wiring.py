@@ -215,8 +215,10 @@ class PartyChatWiring(unittest.TestCase):
             ("bool", "LeftItemForPlayerDue", "(ObjectGuid guid, uint32 itemId)"),
             ("void", "NotePlayerOrder", "(ObjectGuid guid)"),
             ("bool", "TakePlayerOrder", "(ObjectGuid guid)"),
-            ("void", "Remove", "(ObjectGuid guid)"),
         ]
+        if "LootObjectStack::Dequeue" in source:
+            methods.append(("void", "Dequeue", "(ObjectGuid guid)"))
+        methods.append(("void", "Remove", "(ObjectGuid guid)"))
         if has_won_mark:
             methods += [
                 ("void", "NoteWonLootFetch", "(ObjectGuid guid)"),
@@ -523,6 +525,553 @@ int main()
         self.assertIn("lootStack->NoteWonLootFetch(itr->lootGuid);", block)
         self.assertLess(block.index("if (explicitPlayerOrder)"), block.index("NotePlayerOrder"))
         self.assertLess(block.index("NotePlayerOrder"), block.index("NoteWonLootFetch"))
+
+    def test_loot_order_survives_open_full_path(self):
+        # D5: one full path with the real functions: order -> queue -> open succeeds -> loot
+        # response -> item in the bot's bag, for a corpse and a chest, inside and after the
+        # 60 s leave window; the automatic won-roll fetch beside a quest item leaves it for the
+        # player; an empty ordered/won-roll window is no 120 s ban; a second bot without an
+        # order leaves the item. Core calls faked: OpenWindow/cast (the extracted open step of
+        # OpenLootAction::Execute is run, which performs the stack operation), ReadWindow,
+        # SlotFacts, WonLootSlot, RealPartyPlayerCanTakeItem, IsQuestOrDungeonKeyItem and
+        # Autostore (the fake puts the taken item in the bot's bag).
+        loot = read(LOOT)
+        loot_stack = read(LOOT_STACK)
+        stack_header = read(ROOT / "ai/playerbot/LootObjectStack.h")
+        store = function_body(loot, "StoreLootAction::Execute")
+        open_exec = function_body(loot, "OpenLootAction::Execute")
+
+        has_dequeue = "LootObjectStack::Dequeue" in loot_stack
+        methods = [
+            ("bool", "IsAbandoned", "(ObjectGuid guid)"),
+            ("void", "ForgetFailures", "(ObjectGuid guid)"),
+            ("void", "Abandon", "(ObjectGuid guid)"),
+            ("void", "LeftItemForPlayer", "(ObjectGuid guid, uint32 itemId)"),
+            ("bool", "LeftItemForPlayerDue", "(ObjectGuid guid, uint32 itemId)"),
+            ("void", "ClearLeftItemForPlayer", "(ObjectGuid guid, uint32 itemId)"),
+            ("void", "NotePlayerOrder", "(ObjectGuid guid)"),
+            ("bool", "TakePlayerOrder", "(ObjectGuid guid)"),
+            ("void", "NoteWonLootFetch", "(ObjectGuid guid)"),
+            ("bool", "TakeWonLootFetch", "(ObjectGuid guid)"),
+            ("bool", "Add", "(ObjectGuid guid, bool playerOrder)"),
+            ("void", "Remove", "(ObjectGuid guid)"),
+            ("void", "Clear", "()"),
+        ]
+        if has_dequeue:
+            methods.insert(-1, ("void", "Dequeue", "(ObjectGuid guid)"))
+        members = "\n\n".join(
+            f"    {ret} {name}{params} {function_body(loot_stack, name)}" for ret, name, params in methods)
+
+        loop_at = store.index("for (uint8 i = 0; i < items; ++i)")
+        early = re.findall(
+            r"^\s*(bool const playerOrdered = lootStack->TakePlayerOrder\(guid\);|bool const wonLootFetch = lootStack->TakeWonLootFetch\(guid\);)\s*$",
+            store[:loop_at], re.M)
+        early_code = "\n        ".join(line.strip() for line in early)
+
+        decision_begin = store.index("if (IsQuestOrDungeonKeyItem(bot, ai, proto, dungeonMap))")
+        decision_end = store.index("Player* master = ai->GetMaster();", decision_begin)
+        decision = store[decision_begin:decision_end].rstrip()
+
+        end_begin = store.index("if (leftAnyForPlayer)")
+        end_marker = "lootStack->Remove(guid);"
+        end_end = store.index(end_marker, end_begin) + len(end_marker)
+        end_block = store[end_begin:end_end].rstrip()
+
+        open_begin = open_exec.index("ai::OpenLootEnd const end = ")
+        open_marker = "return end.answer;"
+        open_end = open_exec.index("}", open_exec.index(open_marker, open_begin)) + 1
+        open_block = open_exec[open_begin:open_end]
+
+        cpp = """
+#include <cstdint>
+#include <cstdio>
+#include <ctime>
+#include <map>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+#include "forever/src/host/TbPartyChatPure.h"
+#include "ai/playerbot/policy/loot/LootWindowPolicy.h"
+
+using uint32 = uint32_t;
+using namespace ai;
+
+struct ObjectGuid {
+    uint64_t raw = 0;
+    bool gameObject = false;
+    bool IsEmpty() const { return raw == 0; }
+    bool operator<(ObjectGuid const& other) const { return raw < other.raw; }
+};
+
+static time_t g_now = 1000;
+static time_t FakeTime() { return g_now; }
+#define time(x) FakeTime()
+
+struct Player {
+    std::vector<uint32> bag;
+    ObjectGuid GetGUID() const { return ObjectGuid(); }
+    std::string GetName() const { return "bot"; }
+};
+
+struct LootTarget {
+    ObjectGuid guid;
+    time_t asOfTime;
+    bool playerOrder;
+    LootTarget(ObjectGuid g, bool order = false) : guid(g), asOfTime(FakeTime()), playerOrder(order) {}
+    bool operator<(LootTarget const& other) const { return guid < other.guid; }
+};
+struct LootTargetList : std::set<LootTarget> {};
+struct LootObject { ObjectGuid guid; bool IsEmpty() const { return guid.IsEmpty(); } };
+
+namespace TortoiseBots {
+inline bool HireMayLoot(bool, bool) { return true; }
+struct HireLifecycle {
+    static HireLifecycle& Instance() { static HireLifecycle lifecycle; return lifecycle; }
+    bool IsHired(ObjectGuid) { return false; }
+};
+}
+namespace tbhost {
+inline unsigned long long GuidKey(ObjectGuid const&) { return 0; }
+}
+struct ConfigStub { bool hireLoot = true; } sPlayerbotAIConfig;
+static const uint32 MAX_LOOT_OBJECT_COUNT = 10;
+
+struct StubStack
+{
+    static constexpr uint32 MAX_APPROACH_FAILURES = 3;
+    static constexpr time_t APPROACH_FAILURE_TTL = 120;
+    Player* bot = nullptr;
+    LootTargetList availableLoot;
+    std::map<ObjectGuid, std::pair<uint32, time_t> > approachFailures;
+    std::map<ObjectGuid, time_t> playerOrders;
+    std::map<ObjectGuid, time_t> wonLootFetches;
+    std::map<ObjectGuid, std::map<uint32, time_t> > playerLeaves;
+
+    bool Contains(ObjectGuid guid) const { return availableLoot.find(LootTarget(guid)) != availableLoot.end(); }
+    std::vector<LootObject> OrderByDistance(float = 0) { return {}; }
+
+""" + members + """
+};
+
+struct LootTargetSlot { LootObject value; void Set(LootObject const& v) { value = v; } };
+struct ContextStub {
+    LootTargetSlot slot;
+    template <class T> LootTargetSlot* GetValue(char const*) { return &slot; }
+};
+
+static bool RunOpenStep(StubStack* lootStack, ObjectGuid lootGuid, bool result, bool refused, ContextStub* context)
+{
+    const char* refusal = refused ? "refused" : nullptr;
+    (void)refusal;
+""" + open_block + """
+    return false;
+}
+
+struct PlayerbotAI {};
+struct ItemTemplate {};
+struct Loot {};
+struct WorldObject {};
+struct Group {};
+struct LogStub { template <class... A> void outDebug(const char*, A...) {} };
+static LogStub sLog;
+
+static bool g_playerCanTake = true;
+static bool g_isQuestOrKey = true;
+static bool IsQuestOrDungeonKeyItem(Player*, PlayerbotAI*, ItemTemplate*, bool) { return g_isQuestOrKey; }
+static bool RealPartyPlayerCanTakeItem(Player*, WorldObject*, Group*, Loot*, uint8_t, uint32, uint32)
+{
+    return g_playerCanTake;
+}
+
+struct ItemRow { uint32 itemid; bool isWonItem; bool isQuestOrKey; bool playerCanTake; };
+struct WindowResult { std::vector<uint32> taken; bool announced = false; };
+
+static WindowResult RunWindow(StubStack* lootStack, ObjectGuid guid, std::vector<ItemRow> const& rows,
+    uint32 gold, Player* bot)
+{
+    PlayerbotAI* ai = nullptr;
+    ItemTemplate* proto = nullptr;
+    bool dungeonMap = false;
+    TortoiseBots::partychat::pure::GroupFacts lootGroupFacts;
+    lootGroupFacts.hasRealPlayer = true;
+    lootGroupFacts.members = 5;
+    WorldObject* lootSource = nullptr;
+    Group* lootGroup = nullptr;
+    Loot* loot = nullptr;
+    bool commanderOrder = false;
+    bool slotIsFfa = false;
+    bool leftAnyForPlayer = false;
+    uint32 itemsTaken = 0;
+        """ + early_code + """
+    WindowResult out;
+    for (uint8_t i = 0; i < rows.size(); ++i)
+    {
+        uint32 itemid = rows[i].itemid;
+        uint32 itemcount = 1;
+        uint8_t itemindex = i;
+        bool const isWonItem = rows[i].isWonItem;
+        bool announceQuestItem = false;
+        g_isQuestOrKey = rows[i].isQuestOrKey;
+        g_playerCanTake = rows[i].playerCanTake;
+        """ + decision + """
+        // Core take faked: HandleAutostoreLootItemOpcode puts the item in the bag.
+        out.taken.push_back(itemid);
+        bot->bag.push_back(itemid);
+        ++itemsTaken;
+        if (lootStack)
+            lootStack->ClearLeftItemForPlayer(guid, itemid);
+        if (announceQuestItem)
+            out.announced = true;
+    }
+    """ + end_block + """
+    return out;
+}
+
+static bool BagHas(Player const& bot, uint32 itemid)
+{
+    for (uint32 id : bot.bag)
+        if (id == itemid)
+            return true;
+    return false;
+}
+
+int main()
+{
+    {
+        // Corpse, player order inside the 60 s leave window.
+        StubStack stack;
+        Player bot;
+        stack.bot = &bot;
+        ObjectGuid guid;
+        guid.raw = 11;
+        g_now = 1000;
+        stack.LeftItemForPlayer(guid, 5001);
+        g_now = 1010;
+        if (!stack.IsAbandoned(guid))
+        {
+            std::printf("FAIL setup: the corpse leave window is not active\\n");
+            return 1;
+        }
+        stack.NotePlayerOrder(guid);
+        bool const added = stack.Add(guid, true);
+        if (!added || !stack.Contains(guid))
+        {
+            std::printf("FAIL setup: the ordered corpse did not enter the queue\\n");
+            return 1;
+        }
+        ContextStub context;
+        if (!RunOpenStep(&stack, guid, true, false, &context))
+        {
+            std::printf("FAIL: the corpse open step failed\\n");
+            return 1;
+        }
+        RunWindow(&stack, guid, {{5001, false, true, true}}, 0, &bot);
+        if (!BagHas(bot, 5001))
+        {
+            std::printf("FAIL: an ordered quest item on a corpse inside the 60 s window stayed on the corpse\\n");
+            return 1;
+        }
+        if (stack.IsAbandoned(guid) || stack.LeftItemForPlayerDue(guid, 5001))
+        {
+            std::printf("FAIL: the ordered corpse item was left for the player\\n");
+            return 1;
+        }
+        if (stack.TakePlayerOrder(guid))
+        {
+            std::printf("FAIL: the order mark survived its handled window\\n");
+            return 1;
+        }
+    }
+    {
+        // Corpse, player order after the 60 s leave window.
+        StubStack stack;
+        Player bot;
+        stack.bot = &bot;
+        ObjectGuid guid;
+        guid.raw = 12;
+        g_now = 1000;
+        stack.LeftItemForPlayer(guid, 5002);
+        g_now = 1060;
+        if (!stack.LeftItemForPlayerDue(guid, 5002))
+        {
+            std::printf("FAIL setup: the corpse leave window is not over\\n");
+            return 1;
+        }
+        stack.NotePlayerOrder(guid);
+        if (!stack.Add(guid, true))
+        {
+            std::printf("FAIL setup: the ordered corpse did not enter the queue\\n");
+            return 1;
+        }
+        ContextStub context;
+        RunOpenStep(&stack, guid, true, false, &context);
+        RunWindow(&stack, guid, {{5002, false, true, true}}, 0, &bot);
+        if (!BagHas(bot, 5002))
+        {
+            std::printf("FAIL: an ordered quest item on a corpse after the 60 s window stayed on the corpse\\n");
+            return 1;
+        }
+        if (stack.IsAbandoned(guid))
+        {
+            std::printf("FAIL: the ordered corpse window ended abandoned\\n");
+            return 1;
+        }
+    }
+    {
+        // Chest, player order inside the 60 s leave window.
+        StubStack stack;
+        Player bot;
+        stack.bot = &bot;
+        ObjectGuid guid;
+        guid.raw = 13;
+        guid.gameObject = true;
+        g_now = 1000;
+        stack.LeftItemForPlayer(guid, 5003);
+        g_now = 1010;
+        stack.NotePlayerOrder(guid);
+        if (!stack.Add(guid, true))
+        {
+            std::printf("FAIL setup: the ordered chest did not enter the queue\\n");
+            return 1;
+        }
+        ContextStub context;
+        RunOpenStep(&stack, guid, true, false, &context);
+        RunWindow(&stack, guid, {{5003, false, true, true}}, 0, &bot);
+        if (!BagHas(bot, 5003))
+        {
+            std::printf("FAIL: an ordered quest item on a chest inside the 60 s window stayed on the chest\\n");
+            return 1;
+        }
+    }
+    {
+        // Chest, player order after the 60 s leave window.
+        StubStack stack;
+        Player bot;
+        stack.bot = &bot;
+        ObjectGuid guid;
+        guid.raw = 14;
+        guid.gameObject = true;
+        g_now = 1000;
+        stack.LeftItemForPlayer(guid, 5004);
+        g_now = 1060;
+        if (!stack.LeftItemForPlayerDue(guid, 5004))
+        {
+            std::printf("FAIL setup: the chest leave window is not over\\n");
+            return 1;
+        }
+        stack.NotePlayerOrder(guid);
+        if (!stack.Add(guid, true))
+        {
+            std::printf("FAIL setup: the ordered chest did not enter the queue\\n");
+            return 1;
+        }
+        ContextStub context;
+        RunOpenStep(&stack, guid, true, false, &context);
+        RunWindow(&stack, guid, {{5004, false, true, true}}, 0, &bot);
+        if (!BagHas(bot, 5004))
+        {
+            std::printf("FAIL: an ordered quest item on a chest after the 60 s window stayed on the chest\\n");
+            return 1;
+        }
+    }
+    {
+        // Automatic won-roll fetch beside a quest item: the won item is taken, the quest item stays.
+        StubStack stack;
+        Player bot;
+        stack.bot = &bot;
+        ObjectGuid guid;
+        guid.raw = 15;
+        g_now = 2000;
+        stack.NoteWonLootFetch(guid);
+        if (!stack.Add(guid, true))
+        {
+            std::printf("FAIL setup: the won-roll source did not enter the queue\\n");
+            return 1;
+        }
+        ContextStub context;
+        RunOpenStep(&stack, guid, true, false, &context);
+        RunWindow(&stack, guid, {{5010, true, false, true}, {5005, false, true, true}}, 0, &bot);
+        if (!BagHas(bot, 5010) || BagHas(bot, 5005))
+        {
+            std::printf("FAIL: the automatic won-roll fetch left its win or took the player's quest item\\n");
+            return 1;
+        }
+        if (!stack.IsAbandoned(guid))
+        {
+            std::printf("FAIL: the quest item beside the won roll was not left for the player\\n");
+            return 1;
+        }
+        if (stack.TakeWonLootFetch(guid))
+        {
+            std::printf("FAIL: the won-roll mark survived its handled window\\n");
+            return 1;
+        }
+    }
+    {
+        // Empty window of an ordered object: unqueued, no 120 s ban.
+        StubStack stack;
+        Player bot;
+        stack.bot = &bot;
+        ObjectGuid guid;
+        guid.raw = 16;
+        g_now = 3000;
+        stack.NotePlayerOrder(guid);
+        if (!stack.Add(guid, true))
+        {
+            std::printf("FAIL setup: the ordered empty source did not enter the queue\\n");
+            return 1;
+        }
+        ContextStub context;
+        RunOpenStep(&stack, guid, true, false, &context);
+        RunWindow(&stack, guid, {}, 0, &bot);
+        if (stack.IsAbandoned(guid))
+        {
+            std::printf("FAIL: an empty ordered window was abandoned for 120 s\\n");
+            return 1;
+        }
+        if (stack.TakePlayerOrder(guid))
+        {
+            std::printf("FAIL: the order mark survived its empty window\\n");
+            return 1;
+        }
+    }
+    {
+        // Empty window of a won-roll fetch: unqueued, no 120 s ban.
+        StubStack stack;
+        Player bot;
+        stack.bot = &bot;
+        ObjectGuid guid;
+        guid.raw = 17;
+        g_now = 3100;
+        stack.NoteWonLootFetch(guid);
+        if (!stack.Add(guid, true))
+        {
+            std::printf("FAIL setup: the won-roll empty source did not enter the queue\\n");
+            return 1;
+        }
+        ContextStub context;
+        RunOpenStep(&stack, guid, true, false, &context);
+        RunWindow(&stack, guid, {}, 0, &bot);
+        if (stack.IsAbandoned(guid))
+        {
+            std::printf("FAIL: an empty won-roll fetch window was abandoned for 120 s\\n");
+            return 1;
+        }
+        if (stack.TakeWonLootFetch(guid))
+        {
+            std::printf("FAIL: the won-roll mark survived its empty window\\n");
+            return 1;
+        }
+    }
+    {
+        // A plain empty window is still abandoned (the 120 s ban remains for no order).
+        StubStack stack;
+        Player bot;
+        stack.bot = &bot;
+        ObjectGuid guid;
+        guid.raw = 18;
+        g_now = 3200;
+        stack.Add(guid, false);
+        ContextStub context;
+        RunOpenStep(&stack, guid, true, false, &context);
+        RunWindow(&stack, guid, {}, 0, &bot);
+        if (!stack.IsAbandoned(guid))
+        {
+            std::printf("FAIL: a plain empty window is no longer abandoned\\n");
+            return 1;
+        }
+    }
+    {
+        // Two bots: only the bot with the order takes the item; the other leaves it.
+        StubStack ordered;
+        StubStack plain;
+        Player orderedBot;
+        Player plainBot;
+        ordered.bot = &orderedBot;
+        plain.bot = &plainBot;
+        ObjectGuid guid;
+        guid.raw = 19;
+        g_now = 4000;
+        ordered.NotePlayerOrder(guid);
+        if (!ordered.Add(guid, true) || !plain.Add(guid, false))
+        {
+            std::printf("FAIL setup: the two-bot queue failed\\n");
+            return 1;
+        }
+        ContextStub first;
+        ContextStub second;
+        RunOpenStep(&ordered, guid, true, false, &first);
+        RunOpenStep(&plain, guid, true, false, &second);
+        RunWindow(&ordered, guid, {{5006, false, true, true}}, 0, &orderedBot);
+        RunWindow(&plain, guid, {{5006, false, true, true}}, 0, &plainBot);
+        if (!BagHas(orderedBot, 5006))
+        {
+            std::printf("FAIL: the ordered bot left the quest item\\n");
+            return 1;
+        }
+        if (BagHas(plainBot, 5006) || !plain.IsAbandoned(guid))
+        {
+            std::printf("FAIL: a bot without an order took the quest item or failed to leave it\\n");
+            return 1;
+        }
+    }
+    {
+        // The mark dies with a removed (despawned/given up) object.
+        StubStack stack;
+        Player bot;
+        stack.bot = &bot;
+        ObjectGuid guid;
+        guid.raw = 20;
+        g_now = 5000;
+        stack.NotePlayerOrder(guid);
+        if (!stack.Add(guid, true))
+        {
+            std::printf("FAIL setup: the ordered object did not enter the queue\\n");
+            return 1;
+        }
+        stack.Remove(guid);
+        RunWindow(&stack, guid, {{5007, false, true, true}}, 0, &bot);
+        if (BagHas(bot, 5007) || stack.TakePlayerOrder(guid))
+        {
+            std::printf("FAIL: an order mark outlived its removed object\\n");
+            return 1;
+        }
+    }
+    std::printf("OK\\n");
+    return 0;
+}
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".cpp", delete=False) as f:
+            f.write(cpp)
+            src_path = f.name
+        exe_path = src_path[:-4]
+        try:
+            with subprocess.Popen(["g++", "-std=c++17", "-O1", "-Wall", "-Wextra", "-I", str(ROOT),
+                                   src_path, "-o", exe_path],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as build:
+                out = build.communicate(timeout=60)[0]
+                self.assertEqual(build.returncode, 0, out)
+            with subprocess.Popen([exe_path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as run:
+                out = run.communicate(timeout=60)[0]
+                self.assertEqual(run.returncode, 0, out)
+                self.assertIn("OK", out)
+        finally:
+            pathlib.Path(src_path).unlink(missing_ok=True)
+            pathlib.Path(exe_path).unlink(missing_ok=True)
+
+        # The open step dequeues and keeps both marks until the window is handled; Remove erases them.
+        self.assertIn("lootStack->Dequeue(lootGuid);", open_block)
+        self.assertNotIn("lootStack->Remove(lootGuid);", open_block,
+                         "the open step must keep the marks until the window is handled")
+        self.assertIn("void Dequeue(ObjectGuid guid);", stack_header)
+        dequeue_body = function_body(loot_stack, "Dequeue")
+        self.assertIn("availableLoot.erase", dequeue_body)
+        self.assertNotIn("playerOrders", dequeue_body)
+        self.assertNotIn("wonLootFetches", dequeue_body)
+        remove_body = function_body(loot_stack, "Remove")
+        self.assertIn("playerOrders.erase(guid);", remove_body)
+        self.assertIn("wonLootFetches.erase(guid);", remove_body)
 
     def test_text_loader_extension(self):
         h = read(BOT_TEXTS_H)

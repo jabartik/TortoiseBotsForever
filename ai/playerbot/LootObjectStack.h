@@ -85,6 +85,11 @@ namespace ai
     public:
         bool Add(ObjectGuid guid, bool playerOrder = false);
         bool Contains(ObjectGuid guid) const { return availableLoot.find(LootTarget(guid)) != availableLoot.end(); }
+        // The open step: takes the object out of the queue and keeps the order/won-loot marks
+        // for the window it is about to open (corpses and chests raise "loot response" later).
+        void Dequeue(ObjectGuid guid);
+        // Done or given up: unqueues the object and erases its marks so they cannot pass to a
+        // later window on the same guid.
         void Remove(ObjectGuid guid);
         void Clear();
         bool CanLoot(float maxDistance);
@@ -114,7 +119,7 @@ namespace ai
         // left-for-player window on this source so an earlier abandon or leave cannot silently
         // veto the order, and marks the object so the window it opens takes its quest/key items
         // and does not record a new abandon (StoreLootAction consumes the mark before the item
-        // loop; Remove/Abandon/Clear also drop it).
+        // loop; the open step Dequeue keeps it, Remove/Abandon/Clear drop it).
         void NotePlayerOrder(ObjectGuid guid);
         bool TakePlayerOrder(ObjectGuid guid);
         // The automatic won-roll pass queuing a source for a roll this bot won: it clears the

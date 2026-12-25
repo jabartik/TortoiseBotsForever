@@ -913,11 +913,16 @@ bool LootObjectStack::Add(ObjectGuid guid, bool playerOrder)
     return !known;
 }
 
-void LootObjectStack::Remove(ObjectGuid guid)
+void LootObjectStack::Dequeue(ObjectGuid guid)
 {
     LootTargetList::iterator i = availableLoot.find(guid);
     if (i != availableLoot.end())
         availableLoot.erase(i);
+}
+
+void LootObjectStack::Remove(ObjectGuid guid)
+{
+    Dequeue(guid);
 
     // A mark belongs to one bot, one object and one order: a removed or finished object
     // never passes its order (or won-loot fetch) on to a later window on the same guid.
