@@ -59,6 +59,7 @@
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/PoolFleePolicy.h"
+#include "playerbot/strategy/generic/FleeStrategy.h"   // #1317: the solo pack reader
 #include <optional>
 #include "playerbot/CastKeepsRunningPolicy.h"
 #include "playerbot/JumpPolicy.h"
@@ -7142,6 +7143,10 @@ void MovementAction::NoteFleeDispatch(Unit* target, float heading, float startDi
     lm.fleeFailures.BeginAttempt(tbhost::GuidKey(target->GetGUID()),
         target->GetMapId(), heading, startDistance, nowMs, bot->movespline->GetId());
     lm.lastSpreadStepMs = WorldTimer::getMSTime();
+    // #1317: a solo bot's run from a pack is timed (SoloPackPolicy.h).
+    SoloPackFight fight;
+    if (ai::ReadSoloPackFight(ai, fight))
+        SoloFleeNoteStep(lm.soloFlee, nowMs);
     fleeIdleRefusedMs = 0;
 }
 

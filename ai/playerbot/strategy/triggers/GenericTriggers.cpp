@@ -30,6 +30,8 @@
 #include "playerbot/FollowDrinkHoldPolicy.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "GenericTriggers.h"
+#include "playerbot/strategy/generic/FleeStrategy.h"   // #1317: the solo pack reader
+#include "playerbot/strategy/values/LastMovementValue.h"
 #include "host/run/TbRunPlan.h"   // #1265: the run's member recall
 #include "playerbot/policy/combat/RunRecallPolicy.h"
 #include "Group.h"
@@ -530,6 +532,39 @@ bool CriticalHealthNoMasterTrigger::IsActive()
     if (TortoiseBots::BotCommands::IsRunTankInInstance(bot))
         return false;
     return !ai->IsInPvp();
+}
+
+bool SoloPackTrigger::IsActive()
+{
+    return SoloPackHoldsAdd(ai);
+}
+
+bool SoloPackFearTrigger::IsActive()
+{
+    SoloPackFight fight;
+    int const health = static_cast<int>(bot->GetHealthPct());
+    if (!ReadSoloPackFight(ai, fight) || !SoloPackFleeDue(fight, health))
+        return false;
+    bool inReach = false;
+    for (Unit* attacker : bot->getAttackers())
+        inReach = inReach || (attacker && attacker->IsAlive() && bot->IsWithinDist(attacker, kSoloPackFearReachYd));
+    if (!inReach)
+        return false;
+    std::vector<StandPullIdlePack> packs;
+    ai::CollisionIdlePacksRead(ai, bot, packs);
+    return SoloPackFearDue(fight, health,
+        SoloPackSleeperNear(bot->GetPositionX(), bot->GetPositionY(), packs.data(), packs.size()), inReach);
+}
+
+bool SoloPackEscapeTrigger::IsActive()
+{
+    SoloPackFight fight;
+    if (!ReadSoloPackFight(ai, fight) || !SoloPackFleeDue(fight, static_cast<int>(bot->GetHealthPct())))
+        return false;
+    if (SoloPackHoldsAsHealer(bot->GetClass(), AI_VALUE2(bool, "has mana", "self target"),
+            AI_VALUE2(uint8, "mana", "self target"), sPlayerbotAIConfig.lowMana))
+        return false;
+    return !SoloFleeTimeSpent(AI_VALUE(LastMovement&, "last movement").soloFlee, WorldTimer::getMSTime());
 }
 
 bool OutNumberedTrigger::IsActive()
