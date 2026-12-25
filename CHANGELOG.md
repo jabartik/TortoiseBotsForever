@@ -151,6 +151,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with bots
 
+- Ammo battle calls name bullets for guns and arrows for bows and crossbows. Thrown weapons get no ammo call.
 - Refused party invites from the game client now show a player who leads the party a reason.
 - A melee bot walking up to an enemy on its own melee step now acts when it gets there, instead of waiting out the walk it first expected. This holds in every dungeon run, runs led by bots too. A walk ordered by another step (grinding, self-defence) is still waited out.
 - When an enemy goes for you, the tank in your party notices at once, in a dungeon run you lead too. Its `stay` and `passive` orders and how far it goes are unchanged. Runs led by bots notice as before.

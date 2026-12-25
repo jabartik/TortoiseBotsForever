@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ai/playerbot/RangedUpgradePolicy.h"
+
 // Core-free rules of the bot /say lines (TBF #335): the say rows the strategy may fire, the catalog keys each row picks
 // from, and the repeat window. The host part (host/TbBotSay.cpp) turns the key into text and the engine action sends it.
 // Tested standalone by forever/tools/test_bot_say_pure.cpp.
@@ -78,7 +80,8 @@ struct KindLines
 };
 
 inline constexpr KindLines kKinds[] = {
-    { SayKind::CriticalHealth, "critical health", kCriticalHealthLines, sizeof(kCriticalHealthLines) / sizeof(kCriticalHealthLines[0]) },
+    { SayKind::CriticalHealth, "critical health", kCriticalHealthLines,
+        sizeof(kCriticalHealthLines) / sizeof(kCriticalHealthLines[0]) },
     { SayKind::LowHealth, "low health", kLowHealthLines, sizeof(kLowHealthLines) / sizeof(kLowHealthLines[0]) },
     { SayKind::LowMana, "low mana", kLowManaLines, sizeof(kLowManaLines) / sizeof(kLowManaLines[0]) },
     { SayKind::Aoe, "aoe", kAoeLines, sizeof(kAoeLines) / sizeof(kAoeLines[0]) },
@@ -102,6 +105,20 @@ inline char const* PickLine(KindLines const& row, std::uint32_t pick)
     if (!row.lines || row.count == 0)
         return "";
     return row.lines[pick % row.count];
+}
+
+inline bool IsAmmoCall(SayKind kind)
+{
+    return kind == SayKind::LowAmmo || kind == SayKind::NoAmmo;
+}
+
+inline char const* AmmoWord(std::uint32_t weaponSubclass)
+{
+    if (ai::RangedSubUsesArrows(weaponSubclass))
+        return "arrows";
+    if (ai::RangedSubUsesBullets(weaponSubclass))
+        return "bullets";
+    return nullptr;
 }
 
 // `lastSaid` is when the bot last spoke any say row, not when it may next speak. A negative stamp means never.
