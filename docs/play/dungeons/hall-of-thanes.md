@@ -15,24 +15,26 @@ dungeon: The Hall of Thanes
 order: 10
 reference_order: 12
 level: 16
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 16: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 78 of 78 steps, 59 of 59 pulls, all four bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and north-room ramp walk, and the level-16 run's limits."
 guide_blurb: "the five legs, 59 pulls, four bosses and the Magmatus Summoner stands, run to the end at level 16"
 ---
 
 # Hall of Thanes Guide
 
+**PROOF:** passed once, on 23 December 2026, at level 16 on core 0.1.44: all 78 steps, all 59 pulls and all four bosses,
+with no deaths, no wipes, no pauses and no help, in 31 minutes.
+
 The Hall of Thanes is a Forever custom five-man on map 3065. The `hall_of_thanes` plan has been run end to end: a full
 self-driven run at level 16 finished all 78 steps and all 59 pulls, killed Faldrim Anvilmar, Magmatus, Plunder and
-Durgen Dirgehammer, with 0 deaths, 0 wipes, 0 pauses, 0 helps and no assertion, in 2024 seconds (about 34 minutes).
-The tank never died.
+Durgen Dirgehammer, with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 31 minutes. The tank never died.
 
 - **Recommended level:** 16, the dungeon's top level (trash is 13-16). The proof ran a level-16 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank with a priest,
   a mage, a rogue and a hunter.
 - **Plan:** `hall_of_thanes` (5 legs, 78 steps, 59 pulls, 117 unit rows, 4 bosses).
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 16): a full run of all 78 steps in 31 minutes, all four bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 

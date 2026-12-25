@@ -15,8 +15,9 @@ dungeon: Krol'dok Stronghold
 order: 8
 reference_order: 11
 level: 45
-proof: full run
-proof_date: 2026-12-14
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 134 of 134 steps, 63 of 63 pulls, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The proven route, six legs, 63 pulls, six bosses and the level-45 proof's limits."
 guide_blurb: "the six legs, 63 pulls and six bosses, proven at level 45"
 reference_bosses: "Slavecrusher Grox (258966), Twilight Commander Zarmok (258972), Nar'gurk (258964), War Handler Ashka (259281, with Snarlfang 259283 and Terrorhowl 259285 as first adds), Bossman Toof (264773), Overlord Mugg (258968)"
@@ -24,10 +25,13 @@ reference_bosses: "Slavecrusher Grox (258966), Twilight Commander Zarmok (258972
 
 # Krol'dok Stronghold Guide
 
+**PROOF:** passed once, on 23 December 2026, at level 45 on core 0.1.44: all 134 steps, all 63 pulls and all six bosses,
+with no deaths, no wipes, no pauses and no help, in about 64 minutes.
+
 Krol'dok Stronghold is a Forever custom five-man on map 3039. The `kroldok_stronghold` plan is proven end to end: a
 full self-driven run at level 45 finished all 134 steps and all 63 pulls, killed Slavecrusher Grox, Twilight Commander
-Zarmok, Nar'gurk, War Handler Ashka, Bossman Toof and Overlord Mugg, with 0 deaths, 0 wipes, 0 pauses, 0 helps and no
-assertion, in about 67 minutes.
+Zarmok, Nar'gurk, War Handler Ashka, Bossman Toof and Overlord Mugg, with 0 deaths, 0 wipes, 0 pauses and 0 helps,
+in about 64 minutes.
 
 - **Recommended level:** 45, the level of the proof run.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a protection warrior tank

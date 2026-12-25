@@ -32,6 +32,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Hunter bots no longer end a fight with Feign Death: they hold it back while an enemy has nobody else of the party and no pet of it on its threat list, so a training dummy or a boss does not reset
 - Hunter bots lay their traps straight in combat, without Feign Death, so hunters below level 30 use traps too; a trap is laid only where an enemy sets it off or walks over it, and a freezing trap never on a mob the party is hitting
 - Shaman bots in Ghost Wolf (and druid bots in Travel Form) leave the travel form when a fight starts and do not enter it again for 10 s, so they cast their spells again instead of standing in the form in melee
+- Player guides: every dungeon plan that passed a full run on ForeverCore 0.1.44 now shows its run's steps, pulls, bosses, deaths, wipes, pauses and helps (#1265)
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - When your bots are left far behind in a dungeon and stop coming, you are now told who and how far (`.bot summon` brings them)
 - Bots that come to you inside a dungeon with several wings now take the entrance of your wing, and are summoned next to you when the way is over 150 yd and nobody is fighting; a run that starts with members far away says who it waits for
@@ -105,6 +106,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - New key `AiPlayerbot.InterruptKeepForListed` (default off): while an enemy with a listed dangerous cast is in the fight, one kick is kept for it (#1265)
 - Dungeon runs with a real player: when you die and nobody fights, your bots go back to your body to raise you; when they cannot, your chat says why and what to do (#1265)
 - Dungeon plans on ForeverCore 0.1.44: Blackrock Depths: better stands and pulls in four parts of the dungeon; proven by a full run (#1265)
+- Dungeon plans on ForeverCore 0.1.44: Blackrock Depths: after Fineous Darkvire the party opens the Shadowforge Lock and crosses the stone bridge to General Angerforge and Golem Lord Argelmach, instead of being moved over a locked gate; proven by a full run (#1265)
 - Dungeons: bots find their player's copy of the dungeon also when the party was formed inside it.
 - Mage bots no longer start Evocation while an enemy attacks them; they try a mana potion first (tortoisebots/TortoiseBots#1747)
 - Dungeon plans on ForeverCore 0.1.44: Zul'Farrak: steps 118 and 120-127 keep away from the pool's edge; proven by a full run (#1265)

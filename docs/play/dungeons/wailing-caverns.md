@@ -15,12 +15,17 @@ dungeon: "Wailing Caverns"
 order: 20
 reference_order: 2
 level: 20
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 20: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 302 of 302 steps, 87 of 87 pulls, all seven bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, 31 legs, 87 pulls, 7 boss steps, the run keys, the weak spots and the level-20 run."
 guide_blurb: "the 31 legs, 87 pulls and 7 boss steps, run to the end at level 20"
 ---
 
 # Wailing Caverns Guide
+
+**PROOF:** passed once, on 23 December 2026, at level 20 on core 0.1.44: all 302 steps, all 87 pulls and all seven bosses,
+with no deaths, no wipes, no pauses and no help, in 87 minutes.
 
 Wailing Caverns is the level-20 cave dungeon on map 43. The `wailing_caverns` plan has been run end to end at level 20, including the Naralex escort event and Mutanus the Devourer.
 
@@ -28,8 +33,6 @@ Wailing Caverns is the level-20 cave dungeon on map 43. The `wailing_caverns` pl
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `wailing_caverns` (31 legs, 302 steps, 87 pulls, 7 boss steps).
 - **Time:** about 87 min in the run on ForeverCore 0.1.44 (93.6 min in the earlier run).
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 20): a full run of all 302 steps in 87 minutes, all seven bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
