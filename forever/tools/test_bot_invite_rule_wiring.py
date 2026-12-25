@@ -24,6 +24,21 @@ class BotInviteRule(unittest.TestCase):
         self.assertLess(gate, take.index("SetMaster(bot->GetGUID(), inviter->GetGUID())"))
         self.assertIn("AnswerInvite(bot, false, invite);", take[gate:take.index("PLAYERBOT_SECURITY_INVITE")])
 
+    def test_a_client_invite_refusal_explains_why_once(self):
+        flow = read("forever/src/host/TbHostSummonFlow.cpp")
+        take = body(flow, "void TakeInvite(Player* bot)")
+        ownership = take.split("if (!TortoiseBots::player::InviteAllowed", 1)[1].split("return;", 1)[0]
+        self.assertIn('TellInviteRefusal(inviter, bot, "you do not control this bot");', ownership)
+        eligibility = take[take.index("DenyReason reason"):take.index("randomBotGroupNearby")]
+        self.assertIn("LevelFor(inviter, &reason)", eligibility)
+        self.assertEqual(eligibility.count("TellInviteRefusal("), 1)
+        self.assertIn("TellInviteRefusal(inviter, bot, InviteSecurityReason(reason));", eligibility)
+        after_accept = take.split("AnswerInvite(bot, true, invite);", 1)[1].split("SetMaster(", 1)[0]
+        self.assertEqual(after_accept.count("TellInviteRefusal("), 1)
+        tell = body(flow, "void TellInviteRefusal(")
+        self.assertIn("session && !session->IsBot()", tell)
+        self.assertEqual(tell.count("SendSysMessage("), 1)
+
     def test_the_master_binding_alone_is_no_ownership(self):
         mail = body(read("forever/src/host/TbHostMail.cpp"), "bool ChatOwnerOrGm(Player* bot, Player* sender)")
         self.assertIn("player::MasterOwnsBotForChat(*sender, *bot))", mail)

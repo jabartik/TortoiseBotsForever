@@ -152,6 +152,14 @@ class QuestSearchesStayOffWorkers(unittest.TestCase):
 
     CHOOSER = (ROOT / "ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp").read_text(encoding="utf-8")
 
+    def test_performance_docs_distinguish_candidate_collection_from_the_sliced_pick(self):
+        docs = (ROOT / "docs/server/settings/performance.md").read_text(encoding="utf-8")
+        setting = docs.split("### `AiPlayerbot.AsyncTravelPartitions`", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("eligible searches can collect candidates on a worker thread", setting)
+        self.assertIn("Searches for quest givers, objectives and takers", setting)
+        self.assertIn("stay on the world thread", setting)
+        self.assertIn("`TravelPickBudgetUs` limits the split searches on the world thread", setting)
+
     def test_the_quest_request_is_never_launched_on_a_worker(self):
         start = self.CHOOSER.index("bool RequestQuestTravelTargetAction::Execute(")
         quest = self.CHOOSER[start:self.CHOOSER.index("bool RequestQuestTravelTargetAction::isAllowed()", start)]

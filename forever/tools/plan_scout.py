@@ -16,6 +16,8 @@ Checks:
       the row point. The run waits for him while he is away and can pause. hit: a walker of the row spawned in its radius
       and the row's walkers together stay in the run's read band (from the radius out to radius + 60; radius + 30 for one
       spawned elsewhere on a plain row) longer than its patrol wait; warn: the run waits, then goes on; info: he is in the pack's formation (fine).
+  C11: info for pull unit rows with no fixed spawn, or pulls that may pass empty because all targets have no fixed
+      spawn and there is no nearby event trigger or wait.
 
 Which checks earned their place (live stops of 2026-12-21/22) and which are noise:
   proven useful: C6, C1 (ranked first), C8 RANGE (BRD leg 1 seq 247: a unit 33-36 yd from its stand), C9 WALK
@@ -63,9 +65,13 @@ NEAR_YD = 15.0
 # DungeonPlanPolicy.h flags
 FLAG_ALLIANCE = 2
 FLAG_HORDE = 4
+FLAG_DONE_DATA = 8
+FLAG_DONE_OBJECT = 16
 FLAG_STAND_PULL = 8192
+FLAG_DEAD_GOSSIP_OK = 32768
 FLAG_WADE = 131072
 FLAG_SWIM = 524288
+FLAG_DONE_ATTACKABLE = 1073741824
 
 # Unit flags from the core (Unit.h)
 UNIT_FLAG_IMMUNE_TO_PC = 0x00000100
@@ -76,7 +82,7 @@ STAND_POINT_KINDS = ('rest', 'hold')
 POINT_KINDS = MOVE_KINDS + STAND_POINT_KINDS + ('portal',)
 
 # Output ranking: C6 and C1 first, then the mesh checks and the rest.
-CHECK_RANK = {'C6': 0, 'C1': 1, 'C10': 2, 'C8': 3, 'C9': 4, 'C2': 5, 'C5': 6, 'C7': 7, 'C3': 8, 'C4': 9}
+CHECK_RANK = {'C6': 0, 'C1': 1, 'C10': 2, 'C8': 3, 'C9': 4, 'C2': 5, 'C5': 6, 'C7': 7, 'C3': 8, 'C4': 9, 'C11': 10}
 
 # C10: the run's own reads (runtime/DungeonRunPolicy.h kPatrolSeeYd, kSpawnPatrolSeeYd, kStandPullSeeYd, kSpawnOwnTolYd,
 # kPatrolWaitMs) and the report's own limits.
@@ -736,6 +742,10 @@ def row_allowed(row, faction):
     if flags & FLAG_HORDE and faction != 'horde':
         return False
     return True
+
+
+def listed_entries(row):
+    return {parse_int(e) for e in str(row.get('entries') or '').split(',')} - {0}
 
 
 def simulate_plan(steps, spawns, formations, match_units, assist_eff, faction,
@@ -1631,7 +1641,7 @@ def wander_hits(plan, steps, units, match_units, spawns, paths, formations, move
         centre = (float(row['x']), float(row['y']), float(row['z']))
         radius = float(row.get('radius') or 0.0)
         see = STAND_PATROL_SEE_YD if int(row.get('flags') or 0) & FLAG_STAND_PULL else PATROL_SEE_YD
-        entries = {parse_int(e) for e in str(row.get('entries') or '').split(',') if e.strip()}
+        entries = listed_entries(row)
         entries.add(int(row.get('entry') or 0))
         entries.discard(0)
         named = {g: 'unit' for g in matched.get(key, ()) if g not in dead}
@@ -1813,6 +1823,87 @@ def run_export_movement(args):
     return 0
 
 
+# ------------------------------------------------------------------------------------------------------------- C11
+
+def units_hold_for(row, entries):
+    other_done = FLAG_DONE_DATA | FLAG_DONE_OBJECT | FLAG_DONE_ATTACKABLE | FLAG_DEAD_GOSSIP_OK
+    return (row.get('kind') == 'hold' and not (int(row.get('flags') or 0) & other_done)
+            and entries <= listed_entries(row))
+
+
+def waits_for_event(row, entries):
+    kind = row.get('kind')
+    if kind in ('wait_object', 'open_proof', 'use_item_at'):
+        return True
+    if kind != 'hold':
+        return False
+    flags = int(row.get('flags') or 0)
+    if flags & (FLAG_DONE_DATA | FLAG_DONE_OBJECT):
+        return True
+    if flags & FLAG_DONE_ATTACKABLE:
+        return entries == {int(row.get('entry') or 0)}
+    return units_hold_for(row, entries)
+
+
+def check_c11(plan, steps, units, spawns_by_entry, step_index, order, faction):
+    findings = []
+    fixed_entries = {entry for entry, spawns in spawns_by_entry.items() if spawns}
+    by_step_units = collections.defaultdict(list)
+    for u in units:
+        by_step_units[(int(u['leg']), int(u['seq']))].append(u)
+
+    previous = {}
+    previous_action = {}
+    active_order = [key for key in order if row_allowed(steps[key], faction)]
+    for key, next_key in zip(active_order, active_order[1:] + [None]):
+        row = steps[key]
+        kind = row['kind']
+        leg, seq = key
+        step = step_index[key]
+        if kind == 'pull':
+            unit_rows = by_step_units.get(key, [])
+            unit_entries = {int(u['entry']) for u in unit_rows}
+            missing = unit_entries - fixed_entries
+            if missing:
+                labels = ', '.join(map(str, sorted(missing)))
+                detail = f'unit rows for entries {labels} have no fixed spawn to match on this map'
+                findings.append(Finding(plan, leg, seq, step, kind, 'C11', 'info', '', '', detail,
+                                        _fmt_units(unit_rows), '', 0.0))
+            targets = (listed_entries(row) | {int(row.get('entry') or 0)}) - {0}
+            unbound = targets - unit_entries
+            if (unbound and not (targets & fixed_entries) and previous.get('kind') != 'loot'
+                    and not waits_for_event(previous_action, unbound)
+                    and not units_hold_for(steps.get(next_key, {}), unbound)):
+                labels = ', '.join(map(str, sorted(unbound)))
+                detail = f'entries {labels} have no fixed spawn or unit rows. The pull may pass empty without a wait.'
+                findings.append(Finding(plan, leg, seq, step, kind, 'C11', 'info', '', '', detail, '', '', 0.0))
+        if kind not in MOVE_KINDS + ('rest',):
+            previous_action = row
+        previous = row
+    return findings
+
+
+def group_c11_findings(findings):
+    findings = list(findings)
+    by_finding = collections.defaultdict(list)
+    for f in findings:
+        if f.check == 'C11':
+            by_finding[(f.plan, f.detail)].append(f)
+    for f in findings:
+        if f.check != 'C11':
+            yield f
+            continue
+        group = by_finding.pop((f.plan, f.detail), ())
+        if len(group) == 1:
+            yield f
+        elif group:
+            by_leg = collections.defaultdict(list)
+            for member in group:
+                by_leg[member.leg].append(str(member.seq))
+            locations = '; '.join(f"leg {leg} seq {', '.join(seqs)}" for leg, seqs in by_leg.items())
+            yield f._replace(detail=f'{f.detail} ({locations})')
+
+
 # ------------------------------------------------------------------------------------------------------------- run
 
 def scout(plan, map_id, steps, units, spawns, paths, formations, thresholds):
@@ -1830,6 +1921,7 @@ def scout(plan, map_id, steps, units, spawns, paths, formations, thresholds):
     match_units, tally = match_plan_units(units, by_entry)
     findings = []
     findings += check_c1(plan, steps, units, match_units, by_entry, spawn_by_guid, step_index)
+    findings += check_c11(plan, steps, units, by_entry, step_index, order, t['faction'])
     dead_before, kill_step, matched_by_step, step_index, order = simulate_plan(
         steps, spawns, formations, match_units, t['assist_eff'], t['faction'],
         radius_kills=bool(t.get('radius_kills')), ignore_entries=ignore)
@@ -1846,7 +1938,7 @@ def scout(plan, map_id, steps, units, spawns, paths, formations, thresholds):
     findings += check_c6(plan, steps, units, spawns, formations, dead_before, matched_by_step,
                          step_index, t, ignore)
     findings += check_c7(plan, steps, step_index, order, t)
-    findings.sort(key=lambda f: (CHECK_RANK.get(f.check, 9), f.step, f.check, f.seq, f.severity,
+    findings.sort(key=lambda f: (CHECK_RANK.get(f.check, len(CHECK_RANK)), f.step, f.check, f.seq, f.severity,
                                  f.value_yd if isinstance(f.value_yd, (int, float)) and f.value_yd != '' else 0))
     t['console_present'] = t.get('console') is not None
     return findings, dict(t, matched=tally['matched'], near=tally['near'], missing=tally['missing'],
@@ -1858,7 +1950,7 @@ def write_tsv(path, findings):
             'detail', 'units', 'spawns']
     with open(path, 'w', encoding='utf-8') as f:
         f.write('\t'.join(cols) + '\n')
-        for x in findings:
+        for x in group_c11_findings(findings):
             val = f'{x.value_yd:.1f}' if isinstance(x.value_yd, (int, float)) and x.value_yd != '' else ''
             zg = f'{x.z_gap_yd:.1f}' if isinstance(x.z_gap_yd, (int, float)) and x.z_gap_yd != '' else ''
             row = [x.plan, str(x.leg), str(x.seq), str(x.step), str(x.kind), x.check, x.severity,
@@ -1867,9 +1959,9 @@ def write_tsv(path, findings):
 
 
 def summary_text(plan, findings, steps, thresholds, meta=None):
-    checks = ['C6', 'C1', 'C10', 'C8', 'C9', 'C2', 'C5', 'C7', 'C3', 'C4']
+    reported = list(group_c11_findings(findings))
     by_check = collections.defaultdict(collections.Counter)
-    for f in findings:
+    for f in reported:
         by_check[f.check][f.severity] += 1
     console_present = bool(thresholds.get('console_present',
                                           thresholds.get('console') is not None))
@@ -1883,7 +1975,7 @@ def summary_text(plan, findings, steps, thresholds, meta=None):
         L.append('')
     L.append('## Findings per check')
     warn_total = 0
-    for c in checks:
+    for c in CHECK_RANK:
         sev = by_check.get(c, collections.Counter())
         total = sum(sev.values())
         warn_total += sev.get('warn', 0)
@@ -1914,7 +2006,7 @@ def summary_text(plan, findings, steps, thresholds, meta=None):
              f"eye_z {thresholds['eye_z']:g}, character {thresholds.get('character', '') or '(none)'}")
     L.append('')
     L.append('## 20 findings ranked (C6 and C1 first, then smallest margin)')
-    ranked = sorted(findings, key=lambda f: (CHECK_RANK.get(f.check, 9), f.margin, f.step, f.check, f.seq))
+    ranked = sorted(reported, key=lambda f: (CHECK_RANK.get(f.check, len(CHECK_RANK)), f.margin, f.step, f.check, f.seq))
     if not ranked:
         L.append('(none)')
     for f in ranked[:20]:
@@ -1972,7 +2064,10 @@ def thresholds_from_args(args):
 
 
 def make_parser():
-    ap = argparse.ArgumentParser(description='TBF plan scout (checks C1..C10)', epilog=(__doc__ or '').split('Which checks earned', 1)[-1], formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description='TBF plan scout (checks C1..C11). C11 checks pulls with no fixed spawn.',
+        epilog=(__doc__ or '').split('Which checks earned', 1)[-1],
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--plan', default='', help='the plan name (required, except with --wanderers or --export-movement)')
     ap.add_argument('--movement', default='', help='C10: the movement file (--export-movement)')
     ap.add_argument('--wanderers', action='store_true', help='C10 alone, over every shipped plan or --plan')
