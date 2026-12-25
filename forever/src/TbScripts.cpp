@@ -67,6 +67,7 @@
 #include "runtime/DecisionCapture.h"
 #include "runtime/RunTrace.h"
 #include "runtime/WhyTrace.h"
+#include "host/ModuleLog.h"
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRunGiveItems.h"
 #include "host/run/TbRunHooks.h"
@@ -331,6 +332,9 @@ public:
 
     void OnConfigLoad(bool reload) override
     {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        TortoiseBots::ModuleLog::Instance().ApplyConfig();
+#endif
         BotMgr::Instance().LoadConfig();
         TortoiseBots::perfguard::LoadConfig();   // the slow-step and watchdog thresholds (0 = off)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
@@ -454,6 +458,9 @@ public:
 
     void OnWorldInitialized() override
     {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        TortoiseBots::ModuleLog::Instance().ApplyConfig();
+#endif
         BotMgr::Instance().LoadConfig();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
         TortoiseBots::luabots::SetEnabled(BotMgr::Instance().Enabled());   // TBF-B1 finding 8 (see OnConfigLoad)

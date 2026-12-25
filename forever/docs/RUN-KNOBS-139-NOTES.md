@@ -117,3 +117,110 @@ refusal or the commander rule; `Pick` never picking a step (the boss is never re
 ## Live check
 
 `LIVE-QUEUE.md` row (READY, forever-test2): a player-led RFC start with a GM leading, the bots follow to the first pull.
+
+## Setting audit and restoration notes
+
+The shipped engine template is generated from `PlayerbotAIConfig.cpp` and a scan of the compiled source.
+A loader assignment or clamp can fool the scan. A read elsewhere in the loader can too, as can copying a flag
+into facts that lack the rest of their inputs. The run knob table adds notes to the template. The older CSV and
+its generated template under `forever/data/waterys/` are reference data. `TbDungeonDefaults.h` is a separate table
+that compares explicit values for a startup warning. It makes no gameplay decisions.
+`TbIniConfig.cpp` accepts and stores arbitrary valid INI keys. The removed lines can remain in an old file.
+The startup comparison skips the three retired run keys. An explicit config inspection can still list them.
+
+The history below comes from `git log -S` on settings, readers and fact writes. The legacy run supplies the four
+run rules in `860deffd38^:commands/Commander.cpp`. `860deffd38` deletes that file and its readers as part of the
+explicit removal of the legacy build. No merge drops a working Forever run reader for any of these four settings.
+
+### `AiPlayerbot.DungeonRunPackFocusSparesTacticUnits`
+
+- `db58f90e48` added the legacy reader. `Commander.cpp:11730` supplies the flag that `PickPackFocus` and
+  `PackFocusSparesEntry` use in `runtime/DungeonRunPolicy.h:27935,28151`. The fallback skull skips enemies with
+  their own live tactics, or named by a tactic for this fight. The commit describes live fights with the rule.
+- `cb1734888e` deliberately forces the fact false in `TbRunFactsPure.h:363`. The port notes in `f6b69d8225`
+  explicitly defer it. The Forever config read ended at the assignment, and the generator counted its value as
+  wired. The pure selector and its decision-capture fields remain available to policy tests and replay.
+- When an add runs in early, a fallback skull can send every bot after it even when a boss tactic needs it alive
+  for another job. The usual boss-step exceptions still apply.
+
+### `AiPlayerbot.DungeonRunGuardLeavesAssignedTank`
+
+- `20009b69da` added the legacy reader at `Commander.cpp:11896`. The raid fact gates the assignment grace clock
+  and `RaidGuardTick` in `runtime/DungeonRunPolicy.h:53610,52283`. After the grace period a loose enemy may still
+  be picked up. The rule is runnable in the legacy path and covered by policy tests.
+- `e4a11f3701` explicitly turns off raid boss sub-rules when adding raid-size runs. `RollUpRaid` still forces
+  the fact false at `TbRunFactsPure.h:658`. The Forever config had only the assignment. The generator counted
+  that assignment, while the run knob table called the flag hard-coded. Capture and replay list the pure fact.
+- A five-player run misses nothing. A raid run has no guard rule that reserves a loose enemy for its assigned tank.
+
+### `AiPlayerbot.DungeonRunAggroRingYd`
+
+- `6cd690921e` added the radius. `789426620b` added a look-ahead read. In the legacy run,
+  `Commander.cpp:10287,11280` passes the radius into `EstimateAggroRing`, which estimates help calls along
+  the pull and approach. The policy reads the resulting joiner and look-ahead facts at
+  `runtime/DungeonRunPolicy.h:29360,44445,45591`; the radius itself never belongs to the policy facts.
+- `cb1734888e` and `f6b69d8225` deliberately omit that geometry read. `5b240bc0fe` later copies the estimate,
+  ceiling and ring switches via `ReadConfig` and `ApplyConfig` but still supplies no joiner or look-ahead estimate.
+  Before removal, the Forever radius reached only the 5–40 yd clamp, plus the separate startup default comparison.
+- Before walking up to a pack, the run cannot warn or rest based on how far help calls would wake nearby groups.
+
+### `AiPlayerbot.DungeonRunRespawnNest`
+
+- `245e691c11` and `7d64025812` supply the legacy nest behavior and its switch. `Commander.cpp:8626,8638,8657`
+  reads static-spawn delays, distance from home and nearby nests. `860deffd38` removes those suppliers. The first
+  Forever host forced the feature off. `5b240bc0fe` copied the setting in and recorded the missing reads as follow-up.
+  Forever has never supplied the full set of inputs. The incomplete port was already present before the cleanup.
+- `LoadDungeonRunKeys` reads the INI at startup and on reload. `TbRunFacts.cpp:830,5798` copies the flag through
+  `ApplyConfig` in `TbRunFactsPure.h:342`. The policy uses the flag in `NestLeavable` for `NestOnlyCombat` and
+  in `GatherAnchorInNest` for `SendGather`. Those decisions require `UnitFact::respawnSec` and `homeYd`, plus
+  `Facts::nestUnits` for gathering. The generated decision-capture fields can record or replay those values.
+  They supply no observations to a live run. `6b9100f7dd` added the separate `spawnRespawnSec` for clearing a
+  respawned pack. The copies at `TbRunFactsPure.h:1100,3654,3905` write that field. `AddEngaged` reads home
+  distance only when the stand-pull wander wait is on, and `EngagedFact` has no nest delay to copy.
+- If fast-respawning enemies near their spawn keep party members flagged in combat without attacking them, the run
+  can still wait for a fight that keeps coming back. It can also gather the party next to those enemies.
+- To restore it, add a static-spawn delay to `EngagedObs` and copy it to `UnitFact::respawnSec` in
+  `TbRunFactsPure.h:2950,2957`. In `TbRunFacts.cpp:1586,2223`, read that delay and home distance for nest-enabled
+  combat observations, including each member's list. Preserve the current wander and respawned-pack reads.
+  Before policy dispatch in the same file, read nearby living hostiles within `kNestGatherYd + kNestYd` only
+  when the policy is about to gather, with the same search margin as the legacy host. Fill `nestUnits` and set
+  `nestUnitsRead` on a complete read. Reuse the
+  bounded local creature visit. Keep the policy's static-spawn, party-hit and plan-objective checks. About
+  60–100 lines plus tests. Risk is medium because an incomplete or over-broad read can dismiss real combat or
+  move the gather to a different point. Test an objective, a temporary summon and a nest enemy hitting the party.
+
+### `AiPlayerbot.ClassRace.UseFixedClassRaceCounts`
+
+- The inherited loader and legacy `RandomPlayerbotFactory.cpp:880,908,982` created from the fixed counts.
+  `RandomPlayerbotMgr.cpp:1184,1366,1391` used them for the allowed online mix and shortage reporting. The
+  historical code paths were live. `956a7efef2` deletes both files in a cleanup. The merge `f3bd675ec2` inherits
+  those deletions. The commit text says cleanup and gives no decision on dropping fixed-count population control.
+- `PlayerbotAIConfig.cpp:1338,1403,1437` still parses `ClassRaceProb.<class>.<race>` into `fixedClassRaceCounts`
+  and can issue validation messages. The generated census saw the loader's own branch. No pool code reads the map.
+  `TbPoolCreate.cpp:424–453` uses the host's census or rotating composition and the allowed class and race pairs.
+- A live fight misses nothing. A new pool cannot use exact race and class headcounts to stock the parties.
+- To restore it, branch the normal creation path at `TbPoolCreate.cpp:424–453` on the loaded flag. Count matching
+  existing and pending pool records by pair once per create job, then choose a valid pair with a positive remaining
+  quota. Debit only after a creation is accepted, stop at the quota, and keep lineage creation on its own path.
+  For parity with the old online mix, account for the quotas when planning logins in `TbPoolScheduler.cpp:736–844`.
+  Rebuild the parsed map on a full config load. About 100–160 lines plus tests. Risk is medium to high because a
+  scarce role, a retired race, failed asynchronous creation or concurrent refill can skew or stall the pool.
+
+### `AiPlayerbot.GenerateFishLocations`
+
+- `480dfae928` made the legacy rebuild opt-in. `e633774241` deliberately forced it off because the pinned core
+  lacks the needed area query. `76f3406052` removed the last downstream switch readers and the unreachable engine
+  generator. `14b689b03a` deleted the remaining stubs and points an empty fish store to the named-location migration.
+- The remaining config read only logged an error on true and reset the flag. The generator counted that branch as
+  wired. `TravelMgr.cpp:3141` reads persisted fish locations and uses local fishing if the store is empty.
+  Nothing changes during a dungeon run. Missing fishing destinations cannot be rebuilt from the old switch.
+
+### `TortoiseBots.LogLevel`
+
+- `8093cdc817` says the first shipped key had no reader and adds working legacy startup and config reload calls.
+  `860deffd38` removes both calls with `host/BotHostAdapter.cpp` in the legacy cleanup. The commit text gives no
+  decision to drop module verbosity, and there was no separate merge loss. The Forever reader had no caller.
+- `host/ModuleLog.cpp` reads the module config, clamps the level to 0–3 and stores it in an atomic. The
+  `TB_LOG_*` macros in `host/ModuleLog.h` gate existing call sites, including run traces and movement details.
+  An explicit lower level could not quiet those lines. Both Forever world hooks now call the reader in engine
+  builds. Level 2 remains the fallback and the initial level. The existing debug gate has no live callers.

@@ -28,7 +28,6 @@ struct Entry
 inline constexpr Entry kTestedDefaults[] = {
     {"AiPlayerbot.AvoidAoeKeepLanding", "1"},
     {"AiPlayerbot.DungeonRunAggroCeiling", "6"},
-    {"AiPlayerbot.DungeonRunAggroRingYd", "20.0"},
     {"AiPlayerbot.DungeonRunAmmoRefill", "1"},
     {"AiPlayerbot.DungeonRunAuraTactics", "1"},
     {"AiPlayerbot.DungeonRunAutoCc", "0"},
@@ -151,6 +150,10 @@ inline std::string Trim(std::string_view text)
 inline bool IsDungeonFamilyKey(std::string_view key)
 {
     std::string const lower = Lower(key);
+    // Older configs can still name these settings. They no longer have tested defaults to compare.
+    if (lower == "aiplayerbot.dungeonrunaggroringyd" || lower == "aiplayerbot.dungeonrunguardleavesassignedtank" ||
+        lower == "aiplayerbot.dungeonrunpackfocussparestacticunits")
+        return false;
     return lower.rfind("tortoisebots.run.", 0) == 0 || lower.rfind("aiplayerbot.dungeonrun", 0) == 0 ||
         lower.rfind("aiplayerbot.dungeonselfclear", 0) == 0 || lower.rfind("aiplayerbot.avoidaoe", 0) == 0;
 }

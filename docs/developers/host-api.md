@@ -72,6 +72,8 @@ Rules the manager enforces:
 - **The owner reclaims the character.** If the account's real session starts loading while a bot is in the world, the bot is asked to log out after a short guard window; its `Player` leaves and the human keeps the character.
 - **Master grace.** A bot whose master logs out waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs out. An owned (`.bot add`) bot does not wait: it logs out with its owner.
 - **Shutdown.** The world script saves and logs out every bot while the world is still up.
+- **Module verbosity.** With the bot engine built, the world script applies `TortoiseBots.LogLevel` at startup and on
+  config reload. The level gates `TB_LOG_BASIC`, `TB_LOG_DETAIL` and `TB_LOG_DEBUG` at their call sites.
 
 ## 4. Script hooks
 

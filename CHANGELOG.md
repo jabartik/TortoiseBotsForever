@@ -6,6 +6,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Removed the unused setting that promised to keep the run's fallback skull off boss-tactic targets.
+- Removed the unused setting that promised to reserve assigned enemies for their raid tanks.
+- Removed the unused setting for how far enemies call for help in the run's pull estimate.
+- The respawn-nest setting now says it has no effect in this version.
 - Dungeon-run ammo refills report no room only when a needed stack has no available slot.
 - When a run waits for a member who is out of the world, the note says the party leader can remove them.
 - Bots that waited out a shut door can still pass while within 10 yards of the door itself, even around large doors.
@@ -214,6 +218,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Server owners
 
+- The fixed class and race counts setting now says it has no effect on the bot pool in this version.
+- Removed the unused fish-location generator setting. Existing settings files can still contain the line.
+- The module log level now applies at startup and on config reload in builds with the bot engine. The default is 2.
 - The missing resist-gear table warning explains why swaps are skipped and lists the database files to apply.
 - Startup only clears overlapping core hire brokers when bots and hiring are enabled.
 - Removed two unused jump settings. Existing configuration files can keep those lines.
