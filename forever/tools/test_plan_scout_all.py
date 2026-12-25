@@ -118,15 +118,15 @@ class ScoutAllTests(unittest.TestCase):
 
         def scout_with_new_check(*args):
             findings, meta = scout(*args)
-            hit = findings[0]._replace(check='C12')
+            hit = findings[0]._replace(check='C-test')
             return findings + [hit, hit._replace(severity='warn')], meta
 
         with patch.object(A.S, 'scout', side_effect=scout_with_new_check):
             code, output, _ = self.run_all('--plan', 'dungeon')
         self.assertEqual(code, 0)
-        self.assertIn('new check, not compared\tdungeon\t0\t1\tC12\tspawn:42\t1', output)
+        self.assertIn('new check, not compared\tdungeon\t0\t1\tC-test\tspawn:42\t1', output)
         header, table_row = output.splitlines()[-2:]
-        self.assertEqual(dict(zip(header.split('\t'), table_row.split('\t')))['C12 hit/warn'], '1/1')
+        self.assertEqual(dict(zip(header.split('\t'), table_row.split('\t')))['C-test hit/warn'], '1/1')
         self.assertEqual([row['severity'] for row in self.read_findings()], ['hit', 'warn', 'hit'])
         self.assertEqual(self.known.read_bytes(), known)
         with patch.object(A.S, 'scout', side_effect=scout_with_new_check):
