@@ -114,6 +114,21 @@ static void ARationIsThrownOutAndTheBagIsSwapped()
     EXPECT(!gItemInNoSlot, "the save found an item in no slot");
 }
 
+static void AGuardedAmmoStackIsDroppedAndMadeAgain()
+{
+    Player* bot = Bot(4);
+    uint64 const guarded = GiveRunItem(bot, kPotion, 5, 0, RunGivenItems::Kind::CheatAmmo);
+    Item* own = bot->Loot(kOwn, 1);
+    bool reached = false, carried = false;
+    Step(bot, bot->GetBagByPos(kOld), kOld, NewBag(0), reached, carried);
+    EXPECT(reached, "a bag holding guarded ammunition held the swap back");
+    EXPECT(!bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(guarded)) && !RunGivenItems::Has(guarded),
+        "the guarded ammunition stayed in the bag");
+    EXPECT(own->GetBagSlot() == kOther && bot->GetItemCount(kOwn) == 1, "the bot's own item did not move as before");
+    bot->Save();
+    EXPECT(!gItemInNoSlot, "the save found an item in no slot");
+}
+
 static void WithoutALentItemTheBagEmptiesAsBefore()
 {
     Player* bot = Bot(4);
@@ -137,6 +152,45 @@ static void ABiggerBagCarriesOwnItemsWithTheSwap()
     EXPECT(reached && carried && bot->GetItemByPos(kOld, 0) == own, "the content is not left for the swap to carry");
 }
 
+static void ARefusedCombatSwapKeepsTheGuardedAmmo()
+{
+    Player* bot = Bot(4);
+    uint64 const guarded = GiveRunItem(bot, kPotion, 5, 0, RunGivenItems::Kind::CheatAmmo);
+    bot->unequipResult = EQUIP_ERR_INV_FULL;
+    bool reached = false, carried = false;
+    Step(bot, bot->GetBagByPos(kOld), kOld, NewBag(16), reached, carried);
+    EXPECT(!reached && bot->equipErrors == 1, "the refused combat swap was not refused");
+    EXPECT(bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(guarded)) && RunGivenItems::Has(guarded),
+        "a refused swap destroyed the guarded ammunition");
+}
+
+static void ANoRoomRefusalKeepsTheGuardedAmmo()
+{
+    Player* bot = Bot(0);
+    Item* own = bot->Loot(kOwn, 1);
+    uint64 const guarded = GiveRunItem(bot, kPotion, 5, 0, RunGivenItems::Kind::CheatAmmo);
+    bool reached = false, carried = false;
+    Step(bot, bot->GetBagByPos(kOld), kOld, NewBag(0), reached, carried);
+    EXPECT(!reached, "a swap with no room was allowed");
+    EXPECT(bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(guarded)) && RunGivenItems::Has(guarded),
+        "a refused no-room swap destroyed the guarded ammunition");
+    EXPECT(bot->GetItemByPos(kOld, 0) == own, "an own item moved on a refused swap");
+}
+
+static void ALentItemBehindTheAmmoKeepsBoth()
+{
+    Player* bot = Bot(4);
+    uint64 const guarded = GiveRunItem(bot, kPotion, 5, 0, RunGivenItems::Kind::CheatAmmo);
+    uint64 const lent = GiveRunItem(bot, kPotion, 5, 1, RunGivenItems::Kind::Potion);
+    bool reached = false, carried = false;
+    Step(bot, bot->GetBagByPos(kOld), kOld, NewBag(16), reached, carried);
+    EXPECT(!reached, "a bag with a lent item behind the ammo was swapped");
+    EXPECT(bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(guarded)) && RunGivenItems::Has(guarded),
+        "the guarded ammunition was destroyed before the lent item refused");
+    EXPECT(bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(lent)) && RunGivenItems::Has(lent),
+        "the lent item is gone");
+}
+
 static void WithNoRoomNothingIsTakenOut()
 {
     Player* bot = Bot(0);
@@ -154,9 +208,13 @@ int main()
 {
     ALentStackStaysAndTheBagIsLeftWhole();
     ARationIsThrownOutAndTheBagIsSwapped();
+    AGuardedAmmoStackIsDroppedAndMadeAgain();
     WithoutALentItemTheBagEmptiesAsBefore();
     ABiggerBagCarriesOwnItemsWithTheSwap();
     WithNoRoomNothingIsTakenOut();
+    ARefusedCombatSwapKeepsTheGuardedAmmo();
+    ANoRoomRefusalKeepsTheGuardedAmmo();
+    ALentItemBehindTheAmmoKeepsBoth();
     std::printf("%d check(s) failed\n", gFailed);
     return gFailed ? 1 : 0;
 }

@@ -23,7 +23,9 @@ class PlayerSlotWiringTest(unittest.TestCase):
 
     def test_the_rule_picks_the_read(self):
         read = read_body()
-        self.assertIn("ai::FormationPackRuleFor(", read)
+        # One scope helper for both bundles: Q's FormationStationPlayerLedApplies through its glue.
+        self.assertIn("FormationPlayerLedScope(ai, bot)", read)
+        self.assertIn("FormationStationPlayerLedApplies(", REACH)
         self.assertIn("TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed", read)
         self.assertIn("FormationPlayerLead(ai, bot, leader)", read)
         # the bot-led read is the old one, whole and every tick
@@ -36,23 +38,30 @@ class PlayerSlotWiringTest(unittest.TestCase):
         self.assertIn("ai::FormationPlayerPack(", due)
         self.assertIn("formationPacks = other.formationPacks;", LAST_MOVE)
 
-    def test_a_players_refused_bot_takes_the_side_away_from_the_pack(self):
+    def test_a_players_refused_bot_takes_the_side_away_or_stops_keeps_its_meal(self):
+        # One spot helper (Q's back spot) carries O's away-side cases: nearest pack that sees the player, 45 or 90 off.
+        policy = (ROOT / "ai/playerbot/FormationStationPolicy.h").read_text()
+        back = policy[policy.index("inline bool FormationStationBackSpot("):]
+        back = back[:back.index("\n    }\n")]
+        self.assertIn("std::atan2(leaderY - packs[nearest].y, leaderX - packs[nearest].x)", back)
+        self.assertIn("sees(packs[p], leaderX, leaderY, leaderZ)", back)
+        self.assertIn("std::cos(away + turn)", back)
+        # FollowAction stops once for NoSpot, holds the meal through isUseful, and looks again soon.
         follow = (ROOT / "ai/playerbot/strategy/actions/FollowActions.cpp").read_text()
-        at = follow.index("if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())")
-        refused = follow[at:follow.index("formation->getOffset()", at)]
-        self.assertIn("ai::FormationPackReadLive(", follow[at - 900:at])
-        self.assertIn("ai::FormationAwaySpotKept(kept.formationAway, kept.formationStation.sight,", refused)
-        self.assertIn("ai::FormationPackSeen(bot, px, py, pz, pack)", refused)
-        # The plain back fallback asks the same pack check: no free place stands where he is and looks again soon.
-        self.assertIn("ai::FormationFallbackClear(", refused)
-        self.assertIn("followTarget->GetNearPoint(", refused)
-        self.assertIn("StopMoving", refused)
-        self.assertIn("SetDuration(ai->GetAIInternalUpdateDelay());", refused)
+        at = follow.index("if (stationStop)")
+        stopped = follow[at:follow.index("else if (station.slotRead", at)]
+        self.assertIn("StopMoving", stopped)
+        self.assertIn("SetDuration(ai->GetAIInternalUpdateDelay());", stopped)
+        self.assertIn("moved = true;", stopped)
+        refused = follow[follow.index("if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())"):]
+        refused = refused[:refused.index("formation->getOffset()")]
         self.assertIn('moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));', refused)
-        whole = follow[at:follow.index("moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());", at)
-                       + 600]
-        self.assertIn("sServerFacade.isMoving(followTarget)", follow[at - 900:at] + whole)
-        self.assertIn("ai->IsStateActive(BotState::BOT_STATE_COMBAT)", follow[at - 900:at] + whole)
+        self.assertIn("FormationStationStopHoldsFollow(PlayerLedFormationStop(ai, bot, followTarget, formation),", follow)
+        self.assertNotIn("FormationAwaySpotKept", follow)
+        # The spot behind the player asks the pack check too, also from far behind him; a walking player is followed.
+        self.assertLess(refused.index("FormationPackReadLive(read,"), refused.index("backClear = ai::FormationFallbackClear("))
+        self.assertIn("!sServerFacade.isMoving(followTarget)", refused)
+        self.assertLess(refused.index("if (backClear)"), refused.index("moved = Follow(followTarget,"))
 
     def test_the_check_counts_only_for_a_player_who_stands(self):
         station = TRIGGERS[TRIGGERS.index("class FormationStationTrigger"):]
@@ -63,7 +72,6 @@ class PlayerSlotWiringTest(unittest.TestCase):
         read = read_body()
         self.assertLess(read.index("formationStand.stands"), read.index("FormationPackReadDue("))
         self.assertIn("formationStand = other.formationStand;", LAST_MOVE)
-        self.assertIn("formationAway = other.formationAway;", LAST_MOVE)
 
 
 if __name__ == "__main__":

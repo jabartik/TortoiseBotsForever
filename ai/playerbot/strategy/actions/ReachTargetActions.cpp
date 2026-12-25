@@ -39,6 +39,7 @@
 #include "PathGenerator.h"
 #include "PointMovementGenerator.h"
 #include "host/run/TbRunHooks.h"       // BotInLiveRun
+#include "playerbot/policy/death/PartyRaisePolicy.h"
 #include "host/run/TbRunPlan.h"
 #include "host/run/TbRunTuning.h"     // RangedWalkForSightOn
 #include "../../../../runtime/CommandedGroupQuery.h"
@@ -1236,6 +1237,30 @@ bool ai::BuffTargetPassedOver(PlayerbotAI* ai, Unit* unit)
     return !(bot->IsWithinLOSInMap(unit, LINEOFSIGHT_ALL_CHECKS) && bot->GetDistance(unit) <= ai->GetRange("spell"));
 }
 
+// #1265: a real player leading this bot's party in a dungeon, raid or open world outside a bot-led run and outside a fight.
+static bool FormationPlayerLedScope(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->GetMap() || !ai->GetAiObjectContext())
+        return false;
+    if (TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
+        return false; // a bot-led run keeps its own rule
+    Map* const map = bot->GetMap();
+    Group* const group = bot->GetGroup();
+    Player* const master = ai->GetLiveMaster();
+    bool const masterInGroup = master && master != bot && master->IsInWorld() && master->GetMap() == map && group &&
+        master->GetGroup() == group;
+    bool const raid = map->IsRaid() || (group && group->isRaidGroup());
+    bool const botFighting = bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT);
+    return ai::FormationStationPlayerLedApplies(ai->HasRealPlayerMaster(), masterInGroup, map->IsDungeon(), raid,
+        bot->InBattleground(), false, bot->HasStealthAura(), botFighting, // not in a bot-led run: asked above
+        master && master->IsInCombat());
+}
+
+bool ai::FormationPlayerLedApplies(PlayerbotAI* ai, Player* bot)
+{
+    return FormationPlayerLedScope(ai, bot);
+}
+
 // The real player who leads the member: the one it follows, else its master (a line formation follows the bot before it).
 static Player* FormationPlayerLead(PlayerbotAI* ai, Player* bot, Unit* leader)
 {
@@ -1263,23 +1288,29 @@ bool ai::FormationPlayerStandDue(PlayerbotAI* ai, Player* bot, Unit* leader)
 }
 
 // #1265: the idle enemies a formation slot is read against (FormationStationSafeSlot): the same units and waking ranges as
-// the leash's read, in a server-led dungeon run and for a real player's party (FormationPackRuleFor). Elsewhere nothing is
-// read and every slot stands.
+// the leash's read, in a server-led dungeon run and for a real player's party (FormationStationPlayerLedApplies). Elsewhere
+// nothing is read and every slot stands. A player's party keeps the read for kFormationPackReadMs: the nearest
+// kFormationPackLookCap packs within kFormationPackReadYd, once the player has stood still for kFormationPlayerStillMs.
 void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, Unit* leader, std::vector<ai::StandPullIdlePack>& out)
 {
     if (!ai || !bot || !bot->IsInWorld() || !ai->GetAiObjectContext())
         return;
     Map* const map = bot->GetMap();
     bool const botLed = TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
-    Player* const player = botLed ? nullptr : FormationPlayerLead(ai, bot, leader);
-    ai::FormationPackRule const rule = ai::FormationPackRuleFor(map->IsDungeon(), map->IsRaid(), bot->InBattleground(),
-        botLed, player != nullptr);
     ai::FormationPackRead& read = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().formationPacks;
-    if (rule == ai::FormationPackRule::None || rule == ai::FormationPackRule::BotLedRun)
+    if (botLed)
+    {
+        read = ai::FormationPackRead(); // a bot-led run keeps the old read, every tick
+        if (map->IsDungeon() && !map->IsRaid())
+            StandLeashIdlePacksOf(ai, bot, out);
+        return;
+    }
+    Player* const player = FormationPlayerLead(ai, bot, leader);
+    bool const playerLed = player && TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed &&
+        FormationPlayerLedScope(ai, bot);
+    if (!playerLed)
     {
         read = ai::FormationPackRead(); // no player's party: the follow keeps its own way with a refused place
-        if (rule == ai::FormationPackRule::BotLedRun)
-            StandLeashIdlePacksOf(ai, bot, out);
         return;
     }
     if (!ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().formationStand.stands)
@@ -1287,6 +1318,7 @@ void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, Unit* leader, std:
         read = ai::FormationPackRead(); // he walks: his party follows him as ever
         return;
     }
+    bool const world = !map->IsDungeon();
     std::uint32_t const nowMs = WorldTimer::getMSTime();
     if (ai::FormationPackReadDue(read, nowMs, bot->GetMapId(), bot->GetInstanceId()))
     {
@@ -1310,7 +1342,7 @@ void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, Unit* leader, std:
                 continue;
             ai::StandPullIdlePack pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ(),
                 TortoiseBots::guid::Key(guid)};
-            if (ai::FormationPlayerPack(rule, unit->GetLevel(), bot->GetLevel(), player->GetPositionX(),
+            if (ai::FormationPlayerPack(world, unit->GetLevel(), bot->GetLevel(), player->GetPositionX(),
                     player->GetPositionY(), player->GetPositionZ(), pack))
                 read.packs.push_back(pack);
         }
@@ -1872,6 +1904,110 @@ bool ai::HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& s
     }
     StandLeashScanIdlePacks(ai, bot, &route, anyIdle, crosses);
     return crosses;
+}
+
+// R1: one leg of the walk to a dead party member, checked against the idle packs in the read. The route is cut at the
+// reach's stopping point (not at the body) and into short legs so every pack a leg could wake is already in the read.
+ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd)
+{
+    RaiseWalkLeg out;
+    if (!ai || !bot || !target || !ai->GetAiObjectContext())
+        return out;
+    WorldPosition const from(bot);
+    WorldPosition const to(target);
+    std::vector<WorldPosition> route = from.GetPathTo(to, bot);
+    if (route.empty() || !to.isPathTo(route, std::max(5.0f, stopYd + 2.0f)))
+    {
+        out.unreachable = true;
+        return out;
+    }
+    if (route.front().distance(from) > 2.0f)
+        route.insert(route.begin(), from);
+    if (route.back().distance(to) > 0.5f)
+        route.push_back(to);
+
+    // Cut the path stopYd before the target: the reach walks no closer than that.
+    std::vector<WorldPosition> prefix;
+    WorldPosition stopPoint = route.back();
+    int cut = int(route.size()) - 1;
+    float remain = stopYd > 0.0f ? stopYd : 0.0f;
+    if (remain > 0.0f)
+    {
+        for (int i = int(route.size()) - 2; i >= 0; --i)
+        {
+            float const seg = route[i].distance(route[i + 1]);
+            if (seg <= 0.001f)
+            {
+                cut = i;
+                stopPoint = route[i];
+                continue;
+            }
+            if (seg >= remain)
+            {
+                float const t = remain / seg;
+                stopPoint = WorldPosition(route[i].GetMapId(),
+                    route[i + 1].getX() + (route[i].getX() - route[i + 1].getX()) * t,
+                    route[i + 1].getY() + (route[i].getY() - route[i + 1].getY()) * t,
+                    route[i + 1].getZ() + (route[i].getZ() - route[i + 1].getZ()) * t);
+                cut = i;
+                break;
+            }
+            remain -= seg;
+            cut = i;
+            stopPoint = route[i];
+        }
+    }
+    for (int i = 0; i <= cut && i < int(route.size()); ++i)
+        prefix.push_back(route[i]);
+    if (prefix.empty())
+        prefix.push_back(from);
+    if (prefix.back().distance(stopPoint) > 0.5f)
+        prefix.push_back(stopPoint);
+
+    // One leg at most kRaiseWalkLegYd long; a shorter way is walked whole.
+    float const legYd = TortoiseBots::partyraise::RaiseWalkLegYd(sPlayerbotAIConfig.sightDistance);
+    std::vector<WorldPosition> legRoute;
+    legRoute.push_back(prefix[0]);
+    WorldPosition legEnd = prefix[0];
+    float acc = 0.0f;
+    bool gotLeg = false;
+    for (size_t i = 1; i < prefix.size(); ++i)
+    {
+        float const seg = prefix[i - 1].distance(prefix[i]);
+        if (seg <= 0.001f)
+            continue;
+        if (acc + seg >= legYd)
+        {
+            float const t = (legYd - acc) / seg;
+            legEnd = WorldPosition(prefix[i - 1].GetMapId(),
+                prefix[i - 1].getX() + (prefix[i].getX() - prefix[i - 1].getX()) * t,
+                prefix[i - 1].getY() + (prefix[i].getY() - prefix[i - 1].getY()) * t,
+                prefix[i - 1].getZ() + (prefix[i].getZ() - prefix[i - 1].getZ()) * t);
+            legRoute.push_back(legEnd);
+            gotLeg = true;
+            break;
+        }
+        acc += seg;
+        legEnd = prefix[i];
+        legRoute.push_back(prefix[i]);
+    }
+    if (!gotLeg)
+        legRoute = prefix;
+    if (legEnd.distance(prefix[0]) < 0.5f)
+        return out;
+
+    bool anyIdle = false, crosses = false;
+    StandLeashScanIdlePacks(ai, bot, &legRoute, anyIdle, crosses);
+    if (crosses)
+    {
+        out.blocked = true;
+        return out;
+    }
+    out.hasLeg = true;
+    out.x = legEnd.getX();
+    out.y = legEnd.getY();
+    out.z = legEnd.getZ();
+    return out;
 }
 
 // Every segment of the route the move would take is checked, not only its end point: around a wall or a ramp the straight line to the

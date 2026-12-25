@@ -159,6 +159,8 @@ const ai::PlanLegNeed* LegDoorNeed(const Run& r);
 
 std::string TakeSay(Run& r);
 
+bool DoorHoldEndsOpen(Run& r, const Facts& f);
+
 bool LeadOnIsland(bool pathNoPath, bool pathIncomplete, float endFromLeadYd, float toPointYd);
 
 bool LeadPathGood(bool pathNoPath, bool pathIncomplete, float endFromLeadYd);

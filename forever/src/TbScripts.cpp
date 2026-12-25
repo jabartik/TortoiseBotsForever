@@ -628,6 +628,8 @@ public:
         TortoiseBots::perfguard::PassScope perfPass;
         BotMgr::Instance().Update(diff);
 #ifdef TORTOISEBOTS_SLICE1
+        // A lone-fight summon minute ends when its bot leaves combat (host/player/TbPlayerCmd.cpp).
+        TortoiseBots::player::UpdateSummonAsks();
         // The hire ledger's grace, battleground boundary and one-per-tick deletion drain (host/hire/TbHireLifecycle.cpp).
         TortoiseBots::perfguard::Work("pass", "hire", "");
         TortoiseBots::HireLifecycle::Instance().Update(diff);
@@ -1039,6 +1041,9 @@ public:
             // P11 (G8): a bot has no client to choose its ammo, so the core's pick prefers a stack that is drawn with a model (Player.h:1531).
             player->SetPreferDrawableAmmo(true);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // What a run gave this character's earlier Player object is gone with it (memory only): forget the old
+            // records before any login give registers new ones.
+            TortoiseBots::run::ForgetGivenItems(player->GetGUID());
             TortoiseBots::p11::EnsureHunterStarterAmmo(player);
             if (!TortoiseBots::p11::EnsureHunterStarterWeapon(player) && player->GetClass() == CLASS_HUNTER)
                 TC_LOG_INFO("tortoisebots", "TortoiseBots: hunter {} (level {}) has no ranged weapon; Auto Shot stays off until it gets a bow, gun or crossbow",
@@ -1056,8 +1061,6 @@ public:
             // #20: a resist set left on by a crash or a logout that could not put every piece back goes back first.
             TortoiseBots::resistgear::RecoverLogin(player);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-            // What a run gave this character's earlier Player object is gone with it (memory only).
-            TortoiseBots::run::ForgetGivenItems(player->GetGUID());
             // #815: a bot that logged out of a bot-led run's party goes back into it (once, at this login).
             TortoiseBots::run::RestoreRelogOnLogin(player);
 #endif

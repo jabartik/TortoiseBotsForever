@@ -20,14 +20,18 @@
 
 namespace ai
 {
-    // Defined in ReachTargetActions.cpp: what a formation slot is read against (the idle enemies, server-led dungeon run
-    // only; the sight of one; the spots other members took).
+    // Defined in ReachTargetActions.cpp: what a formation slot is read against (the idle enemies of a run or a player's
+    // party; the sight of one; the spots other members took), whether the player-led rule applies and the player's stand.
     void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, Unit* leader, std::vector<StandPullIdlePack>& out);
+    bool FormationPlayerLedApplies(PlayerbotAI* ai, Player* bot);
     bool FormationPlayerStandDue(PlayerbotAI* ai, Player* bot, Unit* leader);
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
     void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
     void FormationEndSlotMove(Player* bot, Unit* leader, FormationStationMemory const& station);
     bool FormationWalkGuardOn(PlayerbotAI* ai, Player* bot);
+    // Defined in ReachTargetActions.cpp: whether a walk to `spot` wakes an idle pack (the leash's own route scan).
+    bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot,
+        std::vector<G3D::Vector3> const* launched);
 }
 
 namespace ai
@@ -453,6 +457,8 @@ namespace ai
         {
             if (!NotNearMasterTrigger::IsActive())
                 return false;
+            if (ai->IsFollowDrinkHold())
+                return false;
 
             Unit* followTarget = AI_VALUE(Unit*, "follow target");
 
@@ -636,13 +642,14 @@ namespace ai
                     FormationEndSlotMove(bot, followTarget, memory);
                 return false;
             }
-            // #1265: a slot an idle enemy would wake at is refused (a server-led dungeon run, or a real player's party:
-            // FormationPackRuleFor).
+            // #1265: a slot an idle enemy would wake at is refused (a server-led dungeon run and a real player's party:
+            // nothing is read elsewhere).
             std::vector<StandPullIdlePack> idle;
             FormationIdlePacksRead(ai, bot, followTarget, idle);
             std::vector<FormationStationSpot> taken;
             if (!idle.empty())
                 FormationTakenSpotsRead(bot, taken);
+            bool const playerLed = !idle.empty() && ai::FormationPlayerLedApplies(ai, bot);
             float const leaderZ = followTarget->GetPositionZ();
             FormationStationTick(memory, formation->GetSerial(), botX, botY, leaderX, leaderY,
                 followTarget->GetOrientation(), loc.x, loc.y, loc.z, loc.mapId,
@@ -655,8 +662,27 @@ namespace ai
                     };
                     if (!leaderStands)
                         return FormationStationMovingRead(x, y, z, idle.data(), idle.size(), sees);
-                    return FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),
+                    FormationSlotRead const read = FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),
                         taken.data(), taken.size(), memory.sight, WorldTimer::getMSTime(), sees);
+                    if (read != FormationSlotRead::NoSpot || !playerLed)
+                        return read;
+                    auto const pathClear = [&](float& px, float& py, float& pz) {
+                        float fx = px, fy = py, fz = pz;
+                        if (!FinalizeFollowSpot(bot, bot->GetMap(), leaderX, leaderY, leaderZ, fx, fy, fz))
+                            return false;
+                        if (ExitRefusesSpot(bot, bot->GetMap(), fx, fy, fz))
+                            return false;
+                        if (HealSightWalkWakes(ai, bot, WorldPosition(bot->GetMapId(), fx, fy, fz), nullptr))
+                            return false;
+                        px = fx;
+                        py = fy;
+                        pz = fz;
+                        return true;
+                    };
+                    if (FormationStationBackSpot(leaderX, leaderY, leaderZ, memory.stableLeaderFacing, idle.data(),
+                            idle.size(), taken.data(), taken.size(), sees, pathClear, x, y, z))
+                        return FormationSlotRead::Replaced;
+                    return read;
                 });
             bool const exitSlot = FormationStationDropExitSlot(memory, [&](float x, float y, float z) {
                 return ExitRefusesSpot(bot, bot->GetMap(), x, y, z); // the slot, and the walk to it
@@ -848,6 +874,8 @@ namespace ai
 
         virtual bool IsActive() override
         {
+            if (ai->IsFollowDrinkHold())
+                return false;
             return !AI_VALUE(bool, "can free move");
         };
     };

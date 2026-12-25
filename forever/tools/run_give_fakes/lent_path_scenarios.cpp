@@ -33,7 +33,10 @@ namespace TortoiseBots
 {
 namespace poolbags
 {
-static bool HireItemMayLeave(Player*, Item const*) { return true; }
+static bool HireItemMayLeave(Player*, Item const* item)
+{
+    return !item || (!RunGivenItems::Has(item->guid.GetCounter()) && !item->m_lootGenerated);
+}
 static bool HireMoneyMayLeave(Player*, uint64) { return true; }
 }
 namespace hiretrade { static char const* const kHireMoneyRefusal = "no"; }

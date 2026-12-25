@@ -502,6 +502,16 @@ int main()
         CHECK(p::EncDecode("cut%2") == "cut%2");         // a trailing, unfinished escape too
     }
 
+    // One helper for a `.bot` refusal that names a GameMaster `.tb` command: a GameMaster keeps the GM words, a player
+    // gets the `.bot` sentence instead.
+    // case: bot_or_gm_refusal_text
+    {
+        CHECK(p::BotOrGmText(true, "not-bound (`.tb master <bot|party> <commander>`)", "bind with .bot commander bind party") ==
+            "not-bound (`.tb master <bot|party> <commander>`)");
+        CHECK(p::BotOrGmText(false, "not-bound (`.tb master <bot|party> <commander>`)", "bind with .bot commander bind party") ==
+            "bind with .bot commander bind party");
+    }
+
     // case: refused_order_says_why -- an order refused because a run walks the bot names what works instead.
     {
         std::string const run = p::OrderRefusalText(p::Verdict::InRun, "Flpwar");

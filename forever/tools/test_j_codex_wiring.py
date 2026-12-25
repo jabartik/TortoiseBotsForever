@@ -19,7 +19,7 @@ class Review(unittest.TestCase):
 
     def test_a_resume_by_hand_restarts_the_death_watch(self):
         run = text("forever/src/host/run/TbRun.cpp")
-        at = run.index("if (!DungeonRun::ResumeChecked(rec.run, spot, refusal))")
+        at = run.index("if (!DungeonRun::ResumeChecked(rec.run, spot, refusal, doorRead))")
         self.assertIn("stoppolicy::LeadWatchOnResume(rec.leadWatch);", run[at:at + 300])
 
     def test_a_raid_run_keeps_its_kill_order(self):

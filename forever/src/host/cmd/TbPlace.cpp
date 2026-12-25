@@ -25,6 +25,8 @@
 #include "host/TbUnitHelpers.h"
 #include "host/TbH3.h"
 #include "host/TbOrdersApi.h"
+#include "host/player/TbPlayerAuthPure.h"
+#include "host/player/TbPlayerGmContext.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRun.h"
 #include "host/run/TbRunLiquid.h"
@@ -477,7 +479,10 @@ bool PickBots(Player* commander, Binding const& binding, std::vector<WhoToken> c
         {
             Rec rec("cmd");
             rec.S("bot", bot->GetName()).S("verb", verb).S("status", "refused")
-                .S("code", "not-in-group").T("msg", "the bot does not answer to this commander any more (.tb master)");
+                .S("code", "not-in-group").T("msg", ::TortoiseBots::player::BotOrGmText(
+                    ::TortoiseBots::player::CallerIsGameMaster(commander),
+                    "the bot does not answer to this commander any more (.tb master)",
+                    "the bot no longer follows you; bind it again with .bot commander bind party"));
             refusedNames.push_back(Lower(bot->GetName()));
             picked.refused.push_back(std::move(rec));
             continue;
@@ -858,7 +863,7 @@ bool HandleFallback(ChatHandler* handler, h3::Words const& args, Player* command
     Vec2 const storedPoint = storedRally ? Vec2{ storedRally->x, storedRally->y } : Vec2{ facts.player.x, facts.player.y };
     float const storedZ = storedRally ? storedRally->z : facts.z;
     FallbackChoice const choice = ChooseFallback(command.fallbackTo, storedRally != nullptr, storedPoint, storedZ,
-        facts.player, facts.z, point, pointZ);
+        facts.player, facts.z, point, pointZ, ::TortoiseBots::player::CallerIsGameMaster(commander));
     if (!choice.ok)
         return FailRefusal(handler, args, refusal, choice.code, choice.detail);
     Vec2 const centre = choice.centre;
@@ -1002,7 +1007,10 @@ bool HandleResume(ChatHandler* handler, h3::Words const& args, Player* commander
         // The row is historical: before it turns into an order, the bot must still answer to this commander.
         if (!bot || !bot->IsInWorld() || h3::CommanderGuid(bot->GetGUID()) != commander->GetGUID() || !cmd::IsCommandedBy(commander, bot))
         {
-            rec.S("status", "refused").S("code", "not-in-group").T("msg", "the bot does not answer to this commander any more (.tb master)");
+            rec.S("status", "refused").S("code", "not-in-group").T("msg", ::TortoiseBots::player::BotOrGmText(
+                ::TortoiseBots::player::CallerIsGameMaster(commander),
+                "the bot does not answer to this commander any more (.tb master)",
+                "the bot no longer follows you; bind it again with .bot commander bind party"));
             reply.Line(rec);
             ++refused;
             stale.push_back(row.bot);
@@ -1116,7 +1124,10 @@ bool Handle(ChatHandler* handler, h3::Words const& args, Refusal* refusal)
 
     Binding binding;
     if (!ReadBinding(commander->GetGUID(), binding))
-        return FailRefusal(handler, args, refusal, "not-bound", "you have no bound bots (`.tb master <bot|party> <commander>`)");
+        return FailRefusal(handler, args, refusal, "not-bound", ::TortoiseBots::player::BotOrGmText(
+            ::TortoiseBots::player::CallerIsGameMaster(commander),
+            "you have no bound bots (`.tb master <bot|party> <commander>`)",
+            "you command no bots yet: bind your own with .bot commander bind party (or .bot commander bind <LeadBot> [<Bot> ...] [inparty])"));
     {
         std::string accessCode, accessDetail;
         if (!CheckAccess(handler, binding, accessCode, accessDetail))

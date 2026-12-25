@@ -15093,6 +15093,12 @@ inline bool DoorOpenWhilePaused(Run& r, const Facts& f, ResumeKind kind)
     return true;
 }
 
+// The glue's call for a run paused at a door (TickDungeonRun's paused branch): `f` holds the door read of this tick.
+TB_RUN_FN bool DoorHoldEndsOpen(Run& r, const Facts& f)
+{
+    return DoorOpenWhilePaused(r, f, ResumeKind::Automatic);
+}
+
 // Any order from a player to the party.
 inline bool PauseForPlayer(Run& r, const std::string& order)
 {

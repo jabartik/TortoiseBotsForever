@@ -3575,6 +3575,13 @@ void TickRun(RunRec& rec, uint32 nowMs)
             Observe(rec, nowMs, nullptr);
             return;
         }
+        // The hold at a locked door ends by itself once somebody has opened it (the pause's own note promises it).
+        if (run.doorPaused)
+        {
+            DungeonRun::Facts door;
+            if (ReadPausedDoor(rec, lead, door) == DungeonRun::DoorRead::Open && DungeonRun::DoorHoldEndsOpen(run, door))
+                BaselineOrders(rec);
+        }
         // A pause whose one reason was a player too far off or offline ends by itself when he is back.
         if (run.playerHoldPaused && lead && lead->IsInWorld() && !lead->IsBeingTeleported() && lead->GetMapId() == plan->map)
         {
@@ -5720,7 +5727,8 @@ StateOutcome PauseRun(RunRec& rec, uint32 nowMs)
     StateOutcome out;
     // His own pause while the run waits for him to come back: it must not end by itself then. No PauseWith here: the run was paused
     // already, and Observe clears the code only at a state change.
-    if (!Ended(rec) && rec.run.state == State::Paused && rec.run.playerHoldPaused)
+    // The same for the hold at a locked door, which ends by itself once the door is open.
+    if (!Ended(rec) && rec.run.state == State::Paused && (rec.run.playerHoldPaused || rec.run.doorPaused))
     {
         DungeonRun::PausePlayer(rec.run, "paused by .tb run pause");
         return out;
@@ -5784,7 +5792,9 @@ StateOutcome ResumeRun(RunRec& rec, uint32 nowMs)
         spot.z = lead->GetPositionZ();
     }
     std::string refusal;
-    if (!DungeonRun::ResumeChecked(rec.run, spot, refusal))
+    DungeonRun::Facts door;
+    DungeonRun::DoorRead const doorRead = rec.run.doorPaused ? ReadPausedDoor(rec, lead, door) : DungeonRun::DoorRead::Closed;
+    if (!DungeonRun::ResumeChecked(rec.run, spot, refusal, doorRead))
         return refuse("refused", refusal.empty() ? std::string("the run has no step to resume at") : refusal);
     stoppolicy::LeadWatchOnResume(rec.leadWatch);
     rec.pausedForPlayer = false;
@@ -5898,6 +5908,24 @@ bool BotInRunningRun(Player* bot)
 bool BotInLiveRun(Player* bot)
 {
     return RunOfBot(bot) != nullptr;
+}
+
+ObjectGuid OwnerBeforeRun(ObjectGuid bot)
+{
+    ObjectGuid const master = BotMgr::Instance().MasterOf(bot);
+    for (RunRec* rec : All())
+    {
+        if (!rec || Ended(*rec))
+            continue;
+        auto const it = rec->bound.find(bot);
+        if (it == rec->bound.end())
+            continue;
+        if (it->second.master == master)
+            return master;      // a player-led run leaves the player its owner
+        if (rec->leader == master)
+            return it->second.master;   // the run's own binding to its tank
+    }
+    return master;
 }
 
 bool BotInRunWalk(Player* bot)

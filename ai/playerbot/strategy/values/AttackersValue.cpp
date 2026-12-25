@@ -8,9 +8,12 @@
 #include "WorldPvpSeekChecks.h"
 #include "playerbot/policy/combat/AttackersAoeDensityPolicy.h"
 #include "playerbot/policy/combat/LeaderFightJoinPolicy.h"
+#include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "MoveSpline.h"
 #include "playerbot/policy/combat/RunnerFinishPolicy.h"
 #include "playerbot/policy/combat/TrainingDummyPolicy.h"
+#include "playerbot/policy/combat/OddTargetPolicy.h"
+#include "runtime/BossPlanQuery.h"
 #include "playerbot/CharmYieldPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/hunter/HunterActions.h"
@@ -228,7 +231,8 @@ void AttackersValue::AddTargetsOf(Group* group, std::set<Unit*>& targets, std::s
     Player* const master = GetMaster();
     ObjectGuid const leaderGuid = group->GetLeaderGUID();
     bool const joinAllowed = ai::LeaderFightJoinAllowed(
-        ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState()));
+        ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState())) &&
+        TortoiseBots::partyreturn::JoinAllowed(ai->PartyReturnMarkActive());
     Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
     for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
     {
@@ -270,7 +274,8 @@ bool AttackersValue::IsValidForGroup(Unit* target)
         Player* const master = GetMaster();
         ObjectGuid const leaderGuid = group->GetLeaderGUID();
         bool const joinAllowed = ai::LeaderFightJoinAllowed(
-            ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState()));
+            ai->HasStrategy("stay", ai->GetState()), ai->HasStrategy("passive", ai->GetState())) &&
+            TortoiseBots::partyreturn::JoinAllowed(ai->PartyReturnMarkActive());
         Group::MemberSlotList const& groupSlot = group->GetMemberSlots();
         for (Group::member_citerator itr = groupSlot.begin(); itr != groupSlot.end(); itr++)
         {
@@ -475,6 +480,137 @@ bool WieldsWand(Player* member)
     return ranged && ranged->GetTemplate() && ranged->GetTemplate()->GetSubClass() == ITEM_SUBCLASS_WEAPON_WAND;
 }
 
+bool IsRealPlayer(Player* player)
+{
+    return player && player->GetSession() && !player->GetSession()->IsBot();
+}
+
+Player* PartyRealPlayer(Player* viewer)
+{
+    if (!viewer)
+        return nullptr;
+    if (IsRealPlayer(viewer))
+        return viewer;
+    if (PlayerbotAI* viewerAi = PlayerbotAIStorage::Instance().GetAI(viewer))
+        if (Player* master = viewerAi->GetMaster(); IsRealPlayer(master))
+            return master;
+    if (Group* group = viewer->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* member = ObjectAccessor::FindPlayer(slot.guid))
+                if (IsRealPlayer(member) && member->IsInWorld())
+                    return member;
+    return nullptr;
+}
+
+bool RealPlayerAttacks(Player* player, Unit* target)
+{
+    return player && target && RealPlayerAttackCountsAsOrder(IsRealPlayer(player), player->GetVictim() == target);
+}
+
+bool GroupPartyMember(Player* candidate, Player* viewer)
+{
+    if (!candidate || !viewer)
+        return false;
+    if (candidate == viewer)
+        return true;
+    Group* group = viewer->GetGroup();
+    if (group && candidate->GetGroup() == group)
+        return true;
+    PlayerbotAI* viewerAi = PlayerbotAIStorage::Instance().GetAI(viewer);
+    return viewerAi && candidate == viewerAi->GetMaster();
+}
+
+// Rule (a): the quest giver's victim is a member of the group or a pet of one.
+bool QuestGiverVictimIsOurs(Unit* target, Player* viewer)
+{
+    Unit* victim = target ? target->GetVictim() : nullptr;
+    Player* owner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    return GroupPartyMember(owner, viewer);
+}
+
+// Rule (b): a member of the group who is the player or a tank really fights him (his own victim, never a mere
+// selection such as a human tank's GetTarget).
+bool PlayerOrTankFightsQuestGiver(Unit* target, Player* viewer)
+{
+    if (!target || !viewer)
+        return false;
+    auto memberFights = [target](Player* member)
+    {
+        return member && member->IsInWorld() && member->GetVictim() == target &&
+            (IsRealPlayer(member) || PlayerbotAI::IsTank(member));
+    };
+    if (memberFights(viewer))
+        return true;
+    if (Group* group = viewer->GetGroup())
+        for (Player* member : LiveGroupMembers(group))
+            if (member != viewer && memberFights(member))
+                return true;
+    if (PlayerbotAI* viewerAi = PlayerbotAIStorage::Instance().GetAI(viewer))
+    {
+        Player* master = viewerAi->GetMaster();
+        if (master && master != viewer && memberFights(master))
+            return true;
+    }
+    return false;
+}
+
+bool PlayerOrderedQuestGiver(Player* viewer, Unit* target, ObjectGuid const& guid, bool& runNamed)
+{
+    bool playerOrdered = false;
+    PlayerbotAI* viewerAi = viewer ? PlayerbotAIStorage::Instance().GetAI(viewer) : nullptr;
+    if (viewerAi && viewerAi->GetAiObjectContext())
+    {
+        AiObjectContext* context = viewerAi->GetAiObjectContext();
+        ObjectGuid const explicitGuid = context->GetValue<ObjectGuid>("explicit attack target")->Get();
+        ObjectGuid const automatedGuid = context->GetValue<ObjectGuid>("automated attack target")->Get();
+        if (explicitGuid == guid && automatedGuid != guid)
+            playerOrdered = true;
+        if (automatedGuid == guid)
+            runNamed = true;
+    }
+    if (Group* group = viewer ? viewer->GetGroup() : nullptr)
+        for (uint8 icon = 0; icon < 8; ++icon)
+            if (group->GetTargetIcon(icon) == guid)
+            {
+                if (TortoiseBots::bossplan::IsRunMark(group, guid))
+                    runNamed = true;
+                else
+                    playerOrdered = true;
+            }
+    if (RealPlayerAttacks(PartyRealPlayer(viewer), target))
+        playerOrdered = true;
+    if (!playerOrdered && viewer)
+    {
+        if (PlayerbotAI* viewerAi = PlayerbotAIStorage::Instance().GetAI(viewer))
+            if (RealPlayerAttacks(viewerAi->GetMaster(), target))
+                playerOrdered = true;
+        if (Group* group = viewer->GetGroup())
+            for (Group::MemberSlot const& slot : group->GetMemberSlots())
+                if (Player* member = ObjectAccessor::FindPlayer(slot.guid))
+                    if (RealPlayerAttacks(member, target))
+                        playerOrdered = true;
+    }
+    return playerOrdered;
+}
+
+FriendlyQuestGiverFacts FriendlyQuestGiverTargetFacts(Unit* target, Player* viewer)
+{
+    FriendlyQuestGiverFacts facts;
+    if (!target || !viewer || !target->IsCreature() || !target->IsInWorld() || !target->IsQuestGiver())
+        return facts;
+    Player* reactionTo = PartyRealPlayer(viewer);
+    if (!reactionTo)
+        reactionTo = viewer;
+    facts.questGiver = true;
+    facts.friendlyOrNeutral = target->GetReactionTo(reactionTo) >= REP_NEUTRAL;
+    facts.playerVersusPlayer = target->IsPlayer() || target->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr;
+    facts.trainingDummy = AttackersValue::IsTrainingDummyUnit(target);
+    facts.victimIsGroupMemberOrPet = QuestGiverVictimIsOurs(target, viewer);
+    facts.playerOrTankFightsHim = PlayerOrTankFightsQuestGiver(target, viewer);
+    facts.playerOrdered = PlayerOrderedQuestGiver(viewer, target, target->GetGUID(), facts.runNamed);
+    return facts;
+}
+
 std::mutex g_charmBreakMutex;
 std::unordered_map<std::uint64_t, ai::CharmBreakSoleTrackerState> g_charmBreakSoleTracker;
 std::unordered_map<std::uint64_t, ai::CharmBreakPendingHitsState> g_charmBreakPendingHits;
@@ -583,6 +719,13 @@ bool AttackersValue::CharmBreakAttackerRole(Player* player, Player* ally)
     if (!group || !ally || ally->GetGroup() != group)
         return false;
     return ai::CharmBreakTankHelps(PlayerbotAI::IsTank(player), CountFreeDamageDealers(group, ally));
+}
+
+bool AttackersValue::FriendlyQuestGiverBlocked(Unit* target, Player* viewer, bool orderNamesHim)
+{
+    FriendlyQuestGiverFacts facts = FriendlyQuestGiverTargetFacts(target, viewer);
+    facts.playerOrdered = facts.playerOrdered || orderNamesHim;
+    return FriendlyQuestGiverOffLimits(facts);
 }
 
 void AttackersValue::CharmedAllyNoteSpellCast(Unit* target, Player* attacker, uint32 spellId)
@@ -837,9 +980,15 @@ bool AttackersValue::CharmedAllyForbidsHarmful(Unit* target, Player* player)
         charmer.IsPlayer(), CharmerAuraBreakBelowPct(ally));
 }
 
-bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool checkInCombat, bool validatePossibleTarget)
+bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool checkInCombat, bool validatePossibleTarget,
+    bool ignoreFriendlyQuestGiver)
 {
     Player* playerToCheckAgainst = owner != nullptr ? owner : player;
+
+    // A friendly or neutral quest giver is no bot's own pick while the one rule blocks him (no group victim or
+    // pet, no player/tank fighting him, no order naming him).
+    if (!ignoreFriendlyQuestGiver && FriendlyQuestGiverBlocked(target, playerToCheckAgainst))
+        return false;
 
     // AiPlayerbot.DungeonRunCharmYield: a group member a creature is charming is nobody's target, an explicit attack
     // order included (the order itself is refused on the attack path), except a damage-break charm above its line.
