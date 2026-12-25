@@ -4044,6 +4044,9 @@ struct Run
     std::vector<std::size_t> unreachableSkips;
     bool fighting = false;
     std::uint32_t fightMs = 0;
+    // TortoiseBots.Run.RestChaseClear: the rest/gather fight the rule's stall clock belongs to. Incremented when a fight opens;
+    // the phase stays Rest (or Gather) through a fight that began in the rest, so no separate hold or clock is needed.
+    std::uint32_t restChaseFightGen = 0;
     std::uint32_t staleMs = 0;          // all the time in this fight the combat flag stood with nothing hostile engaged (Facts::staleCombat)
     std::uint32_t staleRunMs = 0;       // ... and the time it has stood so without a break
     // The guids of the run's own units seen in this fight (StepOwnEngagedUnit, LaterStepOwnsEngagedUnit, and the
@@ -61214,6 +61217,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 r.fightReentry = false;
             else
             {
+                if (++r.restChaseFightGen == 0 || (r.restChaseFightGen & kFightBackFollowTokenBit) != 0)
+                    r.restChaseFightGen = 1;
                 // The kill grace of the fight before this one is over: its round settles now if no kill came in.
                 EndFightKillGrace(r, true);
                 r.fightEngagedGuids.clear();

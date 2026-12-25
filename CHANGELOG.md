@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Dungeon runs, off by default: with `TortoiseBots.Run.RestChaseClear` no bot, ranged or healer, runs from the rest into a sleeping pack.
 - Dungeon runs, off by default: with `TortoiseBots.Run.HoldClearOfIdle` a tank or rogue no longer steps round his enemy into a sleeping pack, a pet is not sent beside one, and nobody walks off the stand to a sheeped enemy.
 - Dungeon runs: with `TortoiseBots.Run.HoldClearOfIdle` a pet whose attack walk would wake a sleeping pack is held passive and called to follow; its former stance returns when the order is allowed, the target dies or changes and the new one is allowed, the fight ends, 20 s pass, or on logout, dismiss, death, key off, run end and the player's own pet order. Side steps, tank face away and the pet rule also honour `IdlePackFloor` and line of sight.
 - Dungeon runs: a melee dealer or the tank is released from an idle-pack hold only when its own walk to its hit spot stays outside every sleeping pack's waking range (plus 1.5 yd); the tank's walk is measured at the 1.5 yd hit spot, and a hold from the route alone pauses the run like the target-spot hold. Otherwise the hold stays with no time limit. A melee dealer whose own target cannot be reached or seen for 5 s takes the enemy the tank fights only when it passes every filter (the idle-pack hold included)

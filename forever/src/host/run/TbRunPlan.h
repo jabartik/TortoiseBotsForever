@@ -86,9 +86,11 @@ bool StandLeashLeadOfMember(Player* member);
 bool RunRecallOf(Player* member);
 // The running run keeps this lead bot on its stand hold's walk back (TortoiseBots.Run.StandHoldWalkFirst).
 bool StandHoldWalkOfLead(Player* bot);
-// TortoiseBots.Run.HoldClearOfIdle: whether this member's run fights a released stand hold now (DungeonRun::StandIdleClearNow);
-// `fight` names that fight, `lead` is its lead bot. False at once with the key off. Same lock-free read as StandLeashOfMember.
-bool IdleClearOfMember(Player* member, uint64_t& fight, Player*& lead);
+// TortoiseBots.Run.HoldClearOfIdle / RestChaseClear: whether this member's run holds its chases clear of idle packs now:
+// the released stand fight (DungeonRun::StandIdleClearNow) or, in Phase::Rest / Gather outside a hold or event, the rest rule
+// (`restRule`). `fight` names that fight, `lead` is its lead bot. False at once with both keys off. Same lock-free read as
+// StandLeashOfMember.
+bool IdleClearOfMember(Player* member, uint64_t& fight, Player*& lead, bool& restRule);
 
 // TortoiseBots.Run.StandPullAwayLocate: whether `member` is the lead bot of a running run whose off-lap locate pull is in
 // flight (Run::standPullAwayPullGuid): the lead's own walk is route-guarded then, even when the stand leash is off. Same

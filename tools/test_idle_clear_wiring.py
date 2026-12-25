@@ -59,7 +59,7 @@ class IdleClearWiring(unittest.TestCase):
         self.assertLess(actions.index("IdleClearReachHeld(ai, bot, target, chaseDist)"),
                         actions.index("MoveIntoRange(target, chaseDist)"))
         rule = body(REACH, "bool ai::IdleClearReachHeld(")
-        for needle in ("IdleClearHolds(", "ai::IdleClearWalkEnd(", "ai::IdleClearEndHeld(end, packs",
+        for needle in ("IdleClearRoleHeld(", "ai::IdleClearWalkEnd(", "ai::IdleClearEndHeld(end, packs",
                        "IdleClearHurtsHealer(bot, target)", "StandPullPlayerOrdered(ai, target)",
                        "ai::FormationPackSeen(bot, end.x, end.y, end.z, pack)"):
             self.assertIn(needle, rule)

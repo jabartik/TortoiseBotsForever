@@ -379,6 +379,8 @@ namespace ai
         {
             if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept"))
                 return false;
+            if (IdleClearReachHeld(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, true))
+                return false;
             return CastSpellOnEnemyHealerAction::isUseful() &&
                 !(sPlayerbotAIConfig.avoidCreatureAuras && PossibleTriggersValue::GapCloserIntoKeepout(ai, GetSpellName(), GetTarget()));
         }
@@ -408,6 +410,8 @@ namespace ai
         {
             Unit* target = nullptr;
             if (DecideWarriorGapCloser(ai, &target) != kind || !target)
+                return false;
+            if (IdleClearReachHeld(ai, bot, target, sPlayerbotAIConfig.meleeDistance, true))
                 return false;
             if (sPlayerbotAIConfig.avoidCreatureAuras && PossibleTriggersValue::GapCloserIntoKeepout(ai, GetSpellName(), target))
                 return false;
@@ -478,6 +482,8 @@ namespace ai
         bool isUseful() override
         {
             if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept"))
+                return false;
+            if (IdleClearReachHeld(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, true))
                 return false;
             return CastSnareSpellAction::isUseful() &&
                 !(sPlayerbotAIConfig.avoidCreatureAuras && PossibleTriggersValue::GapCloserIntoKeepout(ai, GetSpellName(), GetTarget()));

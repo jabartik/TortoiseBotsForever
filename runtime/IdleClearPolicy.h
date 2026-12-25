@@ -1,8 +1,10 @@
 #pragma once
 
-// TortoiseBots.Run.HoldClearOfIdle (default off): after a stand pull's hold lets the tank go, a melee member or the tank does
-// not start a chase that ends inside the waking range of a pack nobody has pulled. Scholomance step 223: released, the tank and
-// the priest ended 13.7 yd from the next pack, which woke and killed the tank. Pure; tools/test_idle_clear_policy.cpp.
+// TortoiseBots.Run.HoldClearOfIdle and TortoiseBots.Run.RestChaseClear (both default off): no start of a chase that ends inside
+// the waking range of a pack nobody has pulled. HoldClearOfIdle: after a stand pull's hold lets the tank go, the tank and the
+// melee members (Scholomance step 223: released, the tank and the priest ended 13.7 yd from the next pack, which woke and killed
+// the tank). RestChaseClear: while the run rests or gathers, every member, ranged and healers included (Scholomance 103/125: the
+// party ran from its rest spot into a sleeping pack). Pure; tools/test_idle_clear_policy.cpp, tools/test_rest_chase_clear_policy.cpp.
 
 #include "../ai/playerbot/policy/combat/StandPullLeashPolicy.h"
 
@@ -19,6 +21,39 @@ constexpr std::uint32_t kIdleClearGapMs = 2000;     // no walk held for this lon
 inline bool IdleClearHolds(bool tank, bool ranged, bool healer)
 {
     return tank || (!ranged && !healer);
+}
+
+// The live rule a member is asked about: the released stand fight (HoldClearOfIdle: tank and melee only, never a raid) or the
+// rest/gather rule (RestChaseClear: every role, raids included, only in Phase::Rest or Phase::Gather and outside a hold or
+// event). False: no rule applies, and the chase goes as before.
+struct IdleClearRuleFacts
+{
+    bool holdClearKey = false;  // TortoiseBots.Run.HoldClearOfIdle
+    bool restChaseKey = false;  // TortoiseBots.Run.RestChaseClear
+    bool playerLed = false;     // a player-led run: neither rule
+    bool raid = false;          // the stand rule is off in raids; the rest rule runs there too
+    bool phaseRest = false;
+    bool phaseGather = false;
+    bool holdOrEvent = false;   // a hold or a scripted event: the rest rule is off
+    bool standReleased = false; // the stand hold is released for this fight (StandIdleClearNow)
+};
+
+inline bool IdleClearRuleActive(IdleClearRuleFacts const& f, bool& restRule)
+{
+    restRule = false;
+    if (f.playerLed)
+        return false;
+    if (f.restChaseKey && !f.holdOrEvent && (f.phaseRest || f.phaseGather))
+    {
+        restRule = true;
+        return true;
+    }
+    return f.holdClearKey && f.standReleased && !f.raid;
+}
+
+inline bool IdleClearRoleHeld(bool restRule, bool tank, bool ranged, bool healer)
+{
+    return restRule || IdleClearHolds(tank, ranged, healer);
 }
 
 inline bool IdleClearInside(StandPullWalkPoint const& p, StandPullIdlePack const& pack)

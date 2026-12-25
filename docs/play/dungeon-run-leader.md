@@ -665,6 +665,8 @@ A stand-pull row's body pull arms after one lap of the no-sight wait has passed,
 
 With `TortoiseBots.Run.HoldClearOfIdle = 1` (default off, not in raids) a tank or melee bot does not start a chase into a pack nobody has pulled once the row's stand hold has let the tank go, until the fight ends; in every fight of that bot-led dungeon run tank and rogue side steps (`tank face away`, `rear flank`, `set behind`) and a pet's attack walk also stay out of a sleeping pack's waking range (plus 2 yards), and a crowd-controlled enemy counts as neither attacking the party nor the tank's target for the stand leash. A pet whose walk would wake a pack is held passive and called to follow; its former stance returns when the order is allowed, the target dies or changes and the new one is allowed, the fight ends, 20 s pass, or on logout, dismiss, death, key off, run end and the player's own pet order; see [the settings](../server/configuration.md).
 
+With `TortoiseBots.Run.RestChaseClear = 1` (default off, raids included) while the run rests or gathers, no bot, ranged and healers included, starts a hostile chase whose end lies inside the waking range (plus 2 yards) of a sleeping pack that has line of sight to that place; Charge, Intercept, Feral Charge and a pet's attack ask the same rule. A player-led run, a player's order, a target that hits a healer, a pull, a stand-pull fight and a clear place are unchanged. When no member has an attacker in reach for 6 s while the party takes damage, the rule is off for that fight.
+
 ### Totem focus
 
 **Not on ForeverCore yet.** The run does not focus a totem first (`AiPlayerbot.DungeonRunTotemFocus` is not read).

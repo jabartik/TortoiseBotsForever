@@ -6032,20 +6032,32 @@ bool StandHoldWalkOfLead(Player* bot)
         DungeonRun::StandHoldOwnsTankNow(rec->run) && rec->run.standHoldWalked; // before that his stay point is the firing stand
 }
 
-bool IdleClearOfMember(Player* member, uint64_t& fight, Player*& lead)
+bool IdleClearOfMember(Player* member, uint64_t& fight, Player*& lead, bool& restRule)
 {
-    if (!tuning::HoldClearOfIdleOn() || !member || !member->IsInWorld())
+    restRule = false;
+    if ((!tuning::HoldClearOfIdleOn() && !tuning::RestChaseClearOn()) || !member || !member->IsInWorld())
         return false;
     RunRec const* const rec = RunOfBot(member);
     // Paused too, as the ledge hold: the stall pause must not end the rule in the middle of the fight.
     if (!rec || IsPlayerLed(*rec) || (rec->run.state != State::Running && rec->run.state != State::Paused) || !rec->run.plan ||
-        !ai::InRunInstance(member->GetMapId(), member->GetInstanceId(), rec->run.plan->map, rec->instanceId) ||
-        !DungeonRun::StandIdleClearNow(rec->run))
+        !ai::InRunInstance(member->GetMapId(), member->GetInstanceId(), rec->run.plan->map, rec->instanceId))
+        return false;
+    ai::IdleClearRuleFacts rule;
+    rule.holdClearKey = tuning::HoldClearOfIdleOn();
+    rule.restChaseKey = tuning::RestChaseClearOn();
+    rule.phaseRest = rec->run.phase == DungeonRun::Phase::Rest;
+    rule.phaseGather = rec->run.phase == DungeonRun::Phase::Gather;
+    if (rule.restChaseKey && (rule.phaseRest || rule.phaseGather))
+        rule.holdOrEvent = DungeonRun::InEvent(rec->run);
+    if (rule.holdClearKey)
+        rule.standReleased = DungeonRun::StandIdleClearNow(rec->run);
+    if (!ai::IdleClearRuleActive(rule, restRule))
         return false;
     lead = ObjectAccessor::GetPlayer(*member, rec->leader);
     if (!lead || (!member->IsInCombat() && !lead->IsInCombat()))
         return false;
-    fight = (std::uint64_t(rec->runId) << 32) | std::uint64_t(rec->run.standHoldGen);
+    std::uint32_t const gen = restRule ? (rec->run.restChaseFightGen | DungeonRun::kFightBackFollowTokenBit) : rec->run.standHoldGen;
+    fight = (std::uint64_t(rec->runId) << 32) | std::uint64_t(gen);
     return true;
 }
 

@@ -1596,6 +1596,9 @@ namespace ai
 		{
             if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "reach-spell"))
                 return false;
+            // TortoiseBots.Run.RestChaseClear: at rest or gather, no gap closer lands inside a seen sleeping pack's range.
+            if (IdleClearReachHeld(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, true))
+                return false;
 
             // Do not move if stay strategy is set
             if (ai->HasStrategy("stay", ai->GetState()))

@@ -572,6 +572,12 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
         }
     }
 
+    // TortoiseBots.Run.RestChaseClear: at rest or gather, a pet is not sent where its attack chase ends inside a seen
+    // sleeping pack's range (the same helper as the bot reach, rest rule only; a player's own pet order is exempt).
+    if (pet->GetVictim() != target && !ai->PlayerPetOrdered(pet->GetGUID()) &&
+        ai::IdleClearReachHeld(ai, bot, target, sPlayerbotAIConfig.meleeDistance, true))
+        return false;
+
     // TortoiseBots.Run.RunnerGuard: no pet follows a runner into an idle pack.
     if (ai::RunnerGuardBeside(ai, bot, target))
         return false;

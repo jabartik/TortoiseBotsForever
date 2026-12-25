@@ -1346,6 +1346,20 @@ TortoiseBots.Run.MemberFloorRescue = 0
 TortoiseBots.Run.HoldClearOfIdle = 0
 
 #
+#    TortoiseBots.Run.RestChaseClear
+#        Description: While the run rests or gathers (Rest or Gather phase, no hold or event), no bot, ranged and healers
+#                     included, starts a hostile chase whose end lies in the waking range (plus 2 yards) of a sleeping pack
+#                     nobody has pulled that has line of sight to that place; the enemy comes to the party. Raids
+#                     included. Unchanged: a player-led run, a player's order, a target that hits a healer, a pull, a
+#                     stand-pull fight and a clear place. When no member has an attacker in reach for 6 s while the party
+#                     takes damage, the rule is off for that fight (one log line). 0 keeps today's behaviour. Read at
+#                     load and on .reload config.
+#        Default:     0
+#
+
+TortoiseBots.Run.RestChaseClear = 0
+
+#
 #    TortoiseBots.Run.IdlePackFloor
 #        Description: With 1, the idle-pack guards (stand pull, side steps, tank face away, pet attack) only count the part of a walk inside the height gap across
 #                     which the core lets a non-flying creature wake (3 yd + its combat distance + both combat reaches +

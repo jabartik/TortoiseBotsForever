@@ -2613,12 +2613,14 @@ bool IdleClearPartyInReach(PlayerbotAI* ai, Player* bot, std::uint64_t& health)
 }
 }
 
-bool ai::IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd)
+bool ai::IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd, bool restOnly)
 {
     std::uint64_t fight = 0;
     Player* lead = nullptr;
-    if (!TortoiseBots::run::IdleClearOfMember(bot, fight, lead) || !target || !target->IsInWorld() ||
-        !IdleClearHolds(PlayerbotAI::IsTank(bot, true), ai->IsRanged(bot), PlayerbotAI::IsHeal(bot, true)))
+    bool restRule = false;
+    if (!TortoiseBots::run::IdleClearOfMember(bot, fight, lead, restRule) || !target || !target->IsInWorld() ||
+        (restOnly && !restRule) ||
+        !IdleClearRoleHeld(restRule, PlayerbotAI::IsTank(bot, true), ai->IsRanged(bot), PlayerbotAI::IsHeal(bot, true)))
         return false;
     PlayerbotAI* const leadAi = PlayerbotAIStorage::Instance().GetAI(lead);
     if (!leadAi || !leadAi->GetAiObjectContext())
@@ -2652,7 +2654,8 @@ bool ai::IdleClearEngageDue(PlayerbotAI* ai, Player* bot)
     // The key and the run first (IdleClearOfMember): with the key off no target value is computed.
     std::uint64_t fight = 0;
     Player* lead = nullptr;
-    if (!ai || !bot || !bot->IsAlive() || !TortoiseBots::run::IdleClearOfMember(bot, fight, lead) ||
+    bool restRule = false;
+    if (!ai || !bot || !bot->IsAlive() || !TortoiseBots::run::IdleClearOfMember(bot, fight, lead, restRule) ||
         !PlayerbotAI::IsTank(bot, true))
         return false;
     Unit* target = bot->GetVictim();
