@@ -403,6 +403,7 @@ bool RunTraceSession::Start(RunTraceStartParams const& params, std::string& mess
     context_ = params.context;
     tracks_.clear();
     seenMobs_.clear();
+    followPlaceMs_.clear();
     scopeGuids_.Clear();
     wholeParty_ = params.wholeParty;
     anchorGuid_ = params.anchorGuid;
@@ -755,6 +756,24 @@ void RunTraceSession::NoteReactionStep(PlayerbotAI* ai, std::string const& actio
     EmitEvent(e);
 }
 
+void RunTraceSession::NoteFollowPlace(Player* bot, Unit* leader, float x, float y, float z, char const* why)
+{
+    if (!Active() || !worldMark_.IsCurrent() || !bot || !leader || !why)
+        return;
+    uint64_t const guid = GuidKeyCompat(bot->GetGUID());
+    if (!scopeGuids_.Contains(guid))
+        return;
+    auto const added = followPlaceMs_.emplace(RunTrace::GuidHex(guid) + why, elapsedMs_);
+    if (!added.second)
+    {
+        if (elapsedMs_ - added.first->second < RunTrace::kFollowPlaceEveryMs)
+            return;
+        added.first->second = elapsedMs_;
+    }
+    EmitEvent(RunTrace::FollowPlaceEvent(guid, why, x, y, z, leader->GetPositionX(), leader->GetPositionY(),
+        leader->GetPositionZ()));
+}
+
 void RunTraceSession::NoteSpellInterrupted(PlayerbotAI* ai, uint32_t spellId)
 {
     if (!Active() || !worldMark_.IsCurrent() || !ai || !ai->GetBot())
@@ -806,6 +825,14 @@ void RunTraceService::NoteReactionStep(PlayerbotAI* ai, std::string const& actio
     uint64_t const guid = GuidKeyCompat(ai->GetBot()->GetGUID());
     if (RunTraceSession* session = SessionForBot(guid))
         session->NoteReactionStep(ai, action, detail);
+}
+
+void RunTraceService::NoteFollowPlace(Player* bot, Unit* leader, float x, float y, float z, char const* why)
+{
+    if (!Active() || !worldMark_.IsCurrent() || !bot)
+        return;
+    if (RunTraceSession* session = SessionForBot(GuidKeyCompat(bot->GetGUID())))
+        session->NoteFollowPlace(bot, leader, x, y, z, why);
 }
 
 void RunTraceService::NoteSpellInterrupted(PlayerbotAI* ai, uint32_t spellId)
@@ -1215,6 +1242,7 @@ void RunTraceSession::Finish(char const* reason, char const* status)
     scopeGuids_.Clear();
     tracks_.clear();
     seenMobs_.clear();
+    followPlaceMs_.clear();
     bossGuids_.clear();
     builder_.reset();
 }

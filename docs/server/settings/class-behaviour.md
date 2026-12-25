@@ -35,6 +35,7 @@ These settings configure class-specific artificial intelligence behaviors, abili
 | [`AiPlayerbot.WarlockPetBySpec`](#aiplayerbotwarlockpetbyspec) | `1` | Selects warlock demon summons based on active talent specialization. |
 | [`AiPlayerbot.WarlockRaidRotation`](#aiplayerbotwarlockraidrotation) | `0` | Stops warlock DoTs, curses and Drain Soul from wasting casts on targets that are about to die. |
 | [`AiPlayerbot.WarriorGapCloser`](#aiplayerbotwarriorgapcloser) | `0` | Warriors Charge to open a fight and tanks Intercept to rescue a party member, swapping stance for it. |
+| [`AiPlayerbot.WarriorTankKeptRage`](#aiplayerbotwarriortankkeptrage) | `0` | A warrior tank counts all the rage Tactical Mastery keeps, so it swaps stance for Mocking Blow and Intercept. |
 
 ## Settings
 
@@ -236,10 +237,24 @@ Lets warriors close distance with *Charge* and *Intercept*, swapping stance for 
 
 - Out of combat, with its target 8-25 yards away (the spell's own range, measured edge to edge like the server does) and in line of sight, a warrior of any spec swaps to Battle Stance if needed and casts *Charge*. A tank swaps back to Defensive Stance as soon as the fight starts; Fury goes back to Berserker Stance.
 - A tank picks a mob that is already hitting a party member first (a pack a rogue or a healer pulled), then its own target. A crowd-controlled mob (a Sap, a Polymorph) or a held crowd-control mark is never charged.
-- In combat a tank uses *Intercept* (Berserker Stance, 10 rage) on a mob hitting the healer or another non-tank member 8-25 yards away, but only when the rage left after the stance swap pays for it (Tactical Mastery keeps 5 rage per rank across a swap). It then swaps back to Defensive Stance and taunts. With too little rage it runs in.
+- In combat a tank uses *Intercept* (Berserker Stance, 10 rage) on a mob hitting the healer or another non-tank member 8-25 yards away, but only when the rage left after the stance swap pays for it (see [`AiPlayerbot.WarriorTankKeptRage`](#aiplayerbotwarriortankkeptrage)). It then swaps back to Defensive Stance and taunts. With too little rage it runs in.
 - Inside a dungeon or raid an unengaged mob is charged only when it is the target of a melee pull order or an attack order; the run's own pulls open from range and stay that way.
 - A bot told to stay, or held by a pull's wait, does not charge.
 
 When set to `0`, warriors only Charge from the stance they are already in as the walk in closes (Arms), and tanks never leave Defensive Stance to close a gap.
+
+</details>
+
+### `AiPlayerbot.WarriorTankKeptRage`
+A warrior tank counts the rage Tactical Mastery really keeps across a stance swap: 10 from level 14, plus 5, 10 or 15 from *Improved Tactical Mastery*.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+- *Mocking Blow* and *Intercept* cost 10 rage and are paid after a swap, so the bot only swaps when the kept rage covers them.
+- With `0` a tank counts at most 5 kept rage: it does not leave Defensive Stance for *Mocking Blow* when *Taunt* is on cooldown, and does not *Intercept* from Defensive Stance.
+- With `1` it does both. A swap drops the rage above the kept amount, so it can cost threat; this has not been measured.
+- Damage-dealing warriors always count the real amount (Arms swaps for *Pummel*), whatever this setting says.
 
 </details>

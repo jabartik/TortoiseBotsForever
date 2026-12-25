@@ -404,7 +404,7 @@ TortoiseBots.Dashboard.LiveHits = 1
 #        Description: Send where the bots of a dungeon run, or of a fight, are walking, for the 3D fight view: the path one is on (up to 32 points),
 #                     whether the last move request's path reached, stopped short (partial) or found none, a count of move
 #                     requests, since when it has made no progress while a path walks it or new move requests keep coming
-#                     (a stuck bot that asks for no move is not marked; a cast or a stop on purpose is no stall), and where
+#                     (a stuck bot that asks for no move is not marked; a short cast or a stop on purpose is no stall), and where
 #                     the newest move asked to go. No path query is made for it and no movement changes; while on, the
 #                     movement code also keeps that destination. Sent only when a bot's record changes. Engine build only.
 #        Default:     0
@@ -1328,12 +1328,14 @@ TortoiseBots.Run.StandHoldWalkFirst = 0
 #
 #    TortoiseBots.Run.MemberFloorRescue
 #        Description: With 1, a bot of a dungeon run that stands more than 12 yd above or below the lead bot and its
-#                     party, is not falling or swimming and has had no path to the lead bot for 3 s is teleported beside
-#                     the lead bot, in a fight too. Left alone: a bot an enemy attacks and can reach, rows that part the
-#                     party on purpose (a direct step, a sneak walk, a portal, an event) or take a lift, bots standing on
-#                     or waiting for a transport, held bots, bots staying at a point on their own floor, and a party with
-#                     a real player. At most twice a bot on one row. 0 keeps today's behaviour. Read on use, so .reload
-#                     config applies it on the next check.
+#                     party, and has had no path to the lead bot for 3 s, is teleported beside the lead bot, in a fight
+#                     too. Left alone: a bot an enemy attacks and can reach, rows that part the party on purpose (a direct
+#                     step, a sneak walk, a portal, an event) or take a lift, bots swimming, falling or jumping, bots on
+#                     or waiting for a transport or a lift's platform, held bots, bots staying at a point on their own
+#                     floor, and a party with a real player. The 3 s start over while the bot's height changes by more
+#                     than 3 yd a second. The core's falling state alone counts for 5 s (a teleport can
+#                     leave it set). At most twice a bot on one row. 0 keeps today's behaviour. Read on use, so
+#                     .reload config applies it on the next check.
 #        Default:     0
 #
 

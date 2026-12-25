@@ -3388,6 +3388,7 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     SC_PHASE("UpdateAIInternal.entry", bot ? bot->GetName().c_str() : "(null)");
     if (bot->IsBeingTeleported() || !bot->IsInWorld())
         return;
+    partyWays_.NewTick(); // the path searches of a party walk are capped per tick
 
     // A creature that charms the bot (Hakkar's Cause Insanity 24327, or Anastari's Possess 17244) is driving it:
     // the core calls SetControlledBy and keeps this AI installed, so anything this AI decided would fight the charmer's
@@ -4007,7 +4008,9 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     // R2 wipe override: a dead bot waits for the player only when he types a
     // stay or wait word saying that he is coming to raise them.
     if (&fromPlayer != bot && fromPlayer.GetSession() && !fromPlayer.GetSession()->IsBot() &&
-        bot && bot->GetGroup() && fromPlayer.GetGroup() == bot->GetGroup() && !bot->IsAlive() && InPlayerLedDungeon())
+        bot && !bot->IsAlive() && InPlayerLedDungeon() &&
+        TortoiseBots::player::CallerVerdict(&fromPlayer, bot, TortoiseBots::player::Tier::Tactical) ==
+            TortoiseBots::player::Verdict::Allowed)
     {
         std::string first = filtered.substr(0, filtered.find(' '));
         for (char& c : first)
@@ -7928,10 +7931,28 @@ void PlayerbotAI::PartyRaiseManaHoldReset()
     raiseManaHold_.Reset();
 }
 
-void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs)
+void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs,
+    bool stoppedWalk)
 {
     if (target)
-        raiseBlocks_.Note(PartyRaiseDeathKey(target), WorldTimer::getMSTime(), rangeYd, packs);
+        raiseBlocks_.Note(PartyRaiseDeathKey(target), WorldTimer::getMSTime(), rangeYd, packs,
+            PartyRaiseScene(target, packs), stoppedWalk);
+}
+
+TortoiseBots::partyraise::RaiseScene PlayerbotAI::PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs)
+{
+    TortoiseBots::partyraise::RaiseScene scene;
+    scene.body = { target->GetPositionX(), target->GetPositionY(), target->GetPositionZ() };
+    if (Player* const master = GetLiveMaster())
+        scene.player = { master->GetPositionX(), master->GetPositionY(), master->GetPositionZ() };
+    for (ObjectGuid const& guid : packs)
+    {
+        TortoiseBots::partyraise::RaisePackSeen seen;
+        if (Unit* const unit = GetUnit(guid))
+            seen = { { unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ() }, unit->IsAlive(), unit->IsInCombat() };
+        scene.packs.push_back(seen);
+    }
+    return scene;
 }
 
 bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
@@ -7941,15 +7962,26 @@ bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
     auto seen = [this, target]() { return bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS); };
     return raiseBlocks_.Blocked(PartyRaiseDeathKey(target), WorldTimer::getMSTime(),
         [&](float rangeYd) { return bot->GetDistance(target) <= rangeYd && seen(); },
+        [&](std::vector<ObjectGuid> const& packs) { return PartyRaiseScene(target, packs); },
         [&](float rangeYd, std::vector<ObjectGuid>& packs)
         {
             // Read only, no walk: the same way the reach action would walk.
             float const stopYd = seen() ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
-            ai::RaiseWalkLeg const way = ai::RaiseWalkLegFor(this, bot, target, stopYd, &packs);
-            if (way.pending)
-                raiseBlocks_.ReadAgainSoon(PartyRaiseDeathKey(target), WorldTimer::getMSTime());
+            std::size_t const searches = partyWays_.Left();
+            ai::RaiseWalkLeg const way = ai::RaiseWalkLegFor(this, bot, target, stopYd, &packs,
+                TortoiseBots::partyraise::kSearchesKeptForWalk);
+            if (way.pending) // out of searches this tick: the next tick goes on; else a second later
+                raiseBlocks_.ReadAgainSoon(PartyRaiseDeathKey(target), WorldTimer::getMSTime(),
+                    way.deferred ? 0 : TortoiseBots::partyraise::kPendingReadMs);
+            if (!way.deferred || partyWays_.Left() < searches)
+                raiseBlocks_.MarkRead(PartyRaiseDeathKey(target), WorldTimer::getMSTime());
             return way.blocked || way.unreachable || way.pending;
         });
+}
+
+std::uint32_t PlayerbotAI::PartyRaiseUnreadMs(Unit* target)
+{
+    return target ? raiseBlocks_.UnreadMs(PartyRaiseDeathKey(target), WorldTimer::getMSTime()) : 0;
 }
 
 void PlayerbotAI::PartyRaiseNoteUnreachable(Unit* target)

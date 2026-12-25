@@ -11,6 +11,7 @@
 #include "playerbot/MovementReasonLogPolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
 #include "playerbot/policy/move/LeadRoutePolicy.h"
+#include "playerbot/policy/move/LeaderFloorPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"   // RangedSightClock
@@ -180,6 +181,7 @@ namespace ai
             formationStation = other.formationStation;
             formationPacks = other.formationPacks;
             formationStand = other.formationStand;
+            leaderFloor = other.leaderFloor;
             idleClear = other.idleClear;
             sideRoom = other.sideRoom;
             followShutDoor = other.followShutDoor;
@@ -441,6 +443,8 @@ namespace ai
         FormationPackRead formationPacks;
         // How long the real player who leads has stood (FormationPlayerStandTick); clear() leaves it alone.
         FormationPlayerStand formationStand;
+        // #1319: the kept answer of the player-floor rule (LeaderFloorPolicy.h); clear() leaves it alone.
+        LeaderFloorVerdict leaderFloor;
         // TortoiseBots.Run.HoldClearOfIdle: the released stand fight watched, its stall clock and the last engage look. clear() leaves it alone.
         ai::IdleClearMemory idleClear;
         // TortoiseBots.Run.SideRoomGates: the Gandling side-room fight scan, its cut-off answer and the two log clocks. clear() leaves it alone.

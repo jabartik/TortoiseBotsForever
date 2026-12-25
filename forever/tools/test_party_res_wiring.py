@@ -52,7 +52,7 @@ class PartyRaiseWiring(unittest.TestCase):
         act = body(hdr, "class ReachPartyMemberToResurrectAction", "class ReachPartyMemberForTotemAction")
         self.assertIn("PartyRaiseManaShort(target)", act)
         self.assertIn("PartyRaiseSayManaOnce(target)", act)
-        self.assertIn("PartyRaiseNoteBlocked(target, rangeYd, packs)", act)
+        self.assertIn("PartyRaiseNoteBlocked(target, rangeYd, packs, walking)", act)
         self.assertIn("PartyRaiseSayEnemiesOnce(target)", act)
         self.assertIn("RaiseWalkLegFor(ai, bot, target, stopYd, &packs)", act)
         # A body near by but out of sight is walked to (and its way checked) up to the body; after "follow" no walk back.
@@ -72,7 +72,7 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("to.isPathTo(route", leg)
         # behind a thin wall: the way must reach the body, else the next stand, else the "cannot reach" line
         self.assertIn("RaiseWayReaches(", leg)
-        self.assertIn("RaiseStand(ai, bot, target, to, route)", leg)
+        self.assertIn("RaiseStand(ai, bot, target, to, route, dry, keepSearches)", leg)
         self.assertIn("if (!seen || bot->GetDistance(target) > stopYd)", act)
         unreachable = act[act.index("if (leg.unreachable)"):act.index("raiseLeg_ = leg;")]
         # no way at all is not "enemies in between": its own line
@@ -85,10 +85,16 @@ class PartyRaiseWiring(unittest.TestCase):
         ai = text("ai/playerbot/PlayerbotAI.cpp")
         blocked = body(ai, "bool PlayerbotAI::PartyRaiseBlocked(Unit* target)", "void PlayerbotAI::PartyRaiseNoteUnreachable")
         self.assertIn("raiseBlocks_.Blocked(PartyRaiseDeathKey(target)", blocked)
-        self.assertIn("RaiseWalkLegFor(this, bot, target, stopYd, &packs)", blocked)
+        self.assertIn("RaiseWalkLegFor(this, bot, target, stopYd, &packs,", blocked)
         self.assertNotIn("MoveTo", blocked)
         note = body(text("forever/src/TbBotMgr.cpp"), "void BotMgr::NoteMovementOrder", "// A new engine starts")
         self.assertIn("ForgetPartyRaiseBlocks()", note)
+
+    def test_each_tick_of_the_bot_has_its_own_few_path_searches(self):
+        src = text("ai/playerbot/PlayerbotAI.cpp")
+        tick = body(src, "void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)", "A creature that charms the bot")
+        self.assertIn("partyWays_.NewTick();", tick)
+        self.assertIn("TortoiseBots::partyraise::kSearchesKeptForWalk", src)
 
     def test_raise_path_clears_the_mana_hold_when_mana_is_enough(self):
         hdr = text("ai/playerbot/PlayerbotAI.h")
@@ -313,8 +319,9 @@ class PartyReturnWiring(unittest.TestCase):
         self.assertIn('first == "wait"', handler)
         self.assertIn("NotePartyPlayerComingToRaise()", handler)
         self.assertIn('filtered.compare(0, 15, "wait for attack") != 0', handler)
-        # only the bot's own party: a passer-by's whisper must not keep it lying dead
-        self.assertIn("fromPlayer.GetGroup() == bot->GetGroup() && !bot->IsAlive()", handler)
+        # only somebody who may order this bot: another party member's word must not keep it lying dead
+        self.assertIn("TortoiseBots::player::CallerVerdict(&fromPlayer, bot, TortoiseBots::player::Tier::Tactical) ==", handler)
+        self.assertNotIn("fromPlayer.GetGroup() == bot->GetGroup()", handler)
         res = body(ai, "void PlayerbotAI::OnResurrected()", "void PlayerbotAI::HandleCommands()")
         self.assertIn("partyPlayerComingToRaise_ = false;", res)
         # Raised into a running fight: the combat engine takes over without the "resurrect" trigger, the update ends that death.

@@ -9,6 +9,7 @@
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/BossTacticsStand.h"
 #include "playerbot/LedgeHoldGlue.h"
+#include "SpellAuraEffects.h"
 
 #include <algorithm>
 #include <vector>
@@ -62,6 +63,18 @@ namespace
     }
 }
 
+unsigned ai::WarriorTacticalMasteryRank(PlayerbotAI* ai, Player* bot)
+{
+    unsigned const bookRank = TacticalMasteryRank(bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_1),
+        bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_2), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_3),
+        bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_4), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_5));
+    // The auras the core's stance script reads; their amounts carry the trait rank.
+    AuraEffect const* baseline = bot->GetAuraEffect(WARRIOR_TACTICAL_MASTERY_BASELINE, EFFECT_0);
+    AuraEffect const* talent = bot->GetAuraEffect(WARRIOR_TACTICAL_MASTERY_RANK_1, EFFECT_0);
+    int const kept = (baseline ? baseline->GetAmountAsInt() : 0) + (talent ? talent->GetAmountAsInt() : 0);
+    return StanceSwapRank(bookRank, kept, ai->IsTank(bot), sPlayerbotAIConfig.warriorTankKeptRage);
+}
+
 WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
 {
     if (chosen)
@@ -87,9 +100,7 @@ WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
 
     uint32 const chargeId = AI_VALUE2(uint32, "spell id", "charge");
     uint32 const interceptId = AI_VALUE2(uint32, "spell id", "intercept");
-    unsigned const tmRank = TacticalMasteryRank(bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_1),
-        bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_2), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_3),
-        bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_4), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_5));
+    unsigned const tmRank = WarriorTacticalMasteryRank(ai, bot);
     // Only a tank rescue in combat reads it; computed once, after the cheap exits.
     bool const tankHoldsBoss = inCombat && isTank && rescueTarget && TankHoldsBoss(ai, bot);
     // A bound tank charges at nothing but the kill-first boss.

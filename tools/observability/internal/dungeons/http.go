@@ -7,7 +7,7 @@ import (
 )
 
 // TraceHint is what the page tells an operator whose folder is empty.
-const TraceHint = "Set AiPlayerbot.RunTrace.Enabled = 1, then a GM starts a run with `.bot trace start <run_id>` and ends it with `.bot trace stop`."
+const TraceHint = "Set AiPlayerbot.RunTrace.Enabled = 1, then a GM starts a run with `.tb trace start <run_id>` and ends it with `.tb trace stop`."
 
 // ListView is the answer of GET /api/v1/dungeon-runs.
 type ListView struct {

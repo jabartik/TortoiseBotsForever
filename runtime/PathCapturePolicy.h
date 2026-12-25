@@ -21,6 +21,11 @@ inline constexpr size_t kMaxRecords = 40;      // one datagram: the largest raid
 inline constexpr uint64_t kStallAfterMs = 3000;
 inline constexpr float kProgressYd = 1.0f;
 inline constexpr float kArrivedYd = 3.0f;
+// The long clock, for a bot whose casts keep starting the short one again: this long on one spot, still asking
+// (a request no older than kStuckAskMs) for a place farther than kStuckAwayYd.
+inline constexpr uint64_t kStuckAfterMs = 30000;
+inline constexpr uint64_t kStuckAskMs = 10000;
+inline constexpr float kStuckAwayYd = 5.0f;
 inline constexpr float kOnPathYd = 8.0f;       // farther from a finished path than this: it was not walked here (a teleport)
 // The core's PathType bits (MoveTo2 keeps its own route's type in the movement memory).
 inline constexpr uint32_t kTypeIncomplete = 0x04;
@@ -144,7 +149,14 @@ public:
             st.progressMs = nowMs;
             st.asks = 0;
             st.stalled = false;
+            st.StartSpot(s.pos, nowMs);
             return shown && Fill(guid, st, out);
+        }
+        // A bot held on purpose or casting is not stuck: the stall clock starts again when that ends.
+        if (!first && (s.held || s.casting))
+        {
+            st.progressMs = nowMs;
+            st.asks = 0;
         }
         // The movement memory can be cleared (its count starts again): what it shows now is what was asked since.
         uint32_t const added = first ? 0 : s.tries >= st.tries ? s.tries - st.tries : s.tries;
@@ -158,8 +170,21 @@ public:
         if (!newSpline && s.splineId && !running)
             st.splineId = s.splineId;
         std::string const reach = ReachOf(s);
+        // Since when the bot is on this spot, casting or not; a hold, death, being there or moving on starts it again.
+        if (first || s.held || !s.alive || s.arrived || Distance2d(s.pos, st.spot) > kProgressYd * kProgressYd)
+            st.StartSpot(s.pos, nowMs);
+        if (s.wanted)
+        {
+            st.spotWanted = true;
+            st.spotTo = s.to;
+        }
+        if (asked)
+            st.spotAskMs = nowMs;
+        bool const stuck = st.spotWanted && st.spotAskMs && nowMs - st.spotAskMs <= kStuckAskMs &&
+            nowMs - st.spotMs >= kStuckAfterMs && Distance2d(s.pos, st.spotTo) > kStuckAwayYd * kStuckAwayYd;
         // A destination stands while its walk runs, or while the request for it is still being made.
-        bool const wanted = s.wanted && (running || (asked && !s.casting));
+        bool const wanted = stuck || (s.wanted && (running || (asked && !s.casting)));
+        Point const to = stuck ? st.spotTo : s.to;
         // A request that found nothing launches no spline.
         bool const nothing = !newSpline && asked && reach == "none";
         bool const wasShown = st.Shown();
@@ -233,11 +258,18 @@ public:
                     changed = st.stalled = true;
             }
         }
-        if (wanted != st.hasTo || (wanted && Distance2d(s.to, st.to) > kProgressYd * kProgressYd))
+        // Stuck outranks the casts in between: marked, with the time it has stood.
+        if (stuck)
+        {
+            changed = changed || !st.stalled;
+            st.stalled = true;
+            st.progressMs = st.spotMs;
+        }
+        if (wanted != st.hasTo || (wanted && Distance2d(to, st.to) > kProgressYd * kProgressYd))
         {
             st.hasTo = wanted;
             if (wanted)
-                st.to = s.to;
+                st.to = to;
             changed = true;
         }
         return changed && Fill(guid, st, out);
@@ -268,6 +300,13 @@ private:
     struct State
     {
         bool Shown() const { return !points.empty() || !reach.empty() || hasTo || stalled; }
+        void StartSpot(Point const& at, uint64_t nowMs)
+        {
+            spot = at;
+            spotMs = nowMs;
+            spotAskMs = 0;
+            spotWanted = false;
+        }
 
         uint32_t tries = 0;
         uint32_t requests = 0;
@@ -282,6 +321,11 @@ private:
         bool sent = false;
         bool hasTo = false;
         Point to;
+        Point spot;            // the long clock: where, since when, and what was last asked for from there
+        uint64_t spotMs = 0;
+        uint64_t spotAskMs = 0;
+        bool spotWanted = false;
+        Point spotTo;
     };
     // Copies the record out; one with no points and no verdict takes the bot's record back.
     static bool Fill(uint64_t guid, State& st, Record& out)

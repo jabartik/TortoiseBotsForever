@@ -98,5 +98,22 @@ assert.strictEqual(run("fdFightHist(null, { saved: { track: true } }, f, { comma
   await settle();
   assert.deepStrictEqual(drawn, [fd.lastBind, fd.lastBind], "the positions arrived: drawn again");
   assert.ok(fd.tracks.k1 && fd.sel === undefined, "filled in without picking the fight");
+
+  // ---- a refused keep or delete says why
+  ctx.fdSavedLoad = () => {};
+  vm.runInContext(grab("fdSavedRefused") + grab("fdSavedChange"), ctx);
+  const noteOf = async (status, body) => {
+    ctx.fetch = () => Promise.resolve({ ok: status < 300, status, json: () => (body ? Promise.resolve(body) : Promise.reject(new Error("not JSON"))) });
+    fd.saved.note = "";
+    run("fdSavedChange(card, 'Lead', 'POST', '/x', 'Saved.')");
+    await settle();
+    await settle();
+    return fd.saved.note;
+  };
+  assert.strictEqual(await noteOf(200, {}), "Saved.");
+  assert.match(await noteOf(404, { error: "no finished fight with that key" }), /did not work: no finished fight with that key/);
+  assert.match(await noteOf(403), /proxy.*Host/, "a refused origin writes nothing to the log: say what it is");
+  assert.match(await noteOf(401, { error: "Unauthorized: GM session required" }), /log in again/i);
+  assert.match(await noteOf(500), /HTTP 500.*dashboard log/);
   console.log("fdreplays_check ok");
 })().catch((err) => { console.error(err); process.exit(1); });

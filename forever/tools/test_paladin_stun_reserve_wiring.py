@@ -101,7 +101,7 @@ class PaladinStunsACast(unittest.TestCase):
         start = KICKS.index("bool ai::PartyKickReady(PlayerbotAI* ai, Unit* unit)")
         body = KICKS[start:KICKS.index("\n}\n", start)]
         self.assertIn('BuildKickers(ai->GetBot(), "", unit, false, true)', body)
-        self.assertIn("kicker.ready && kicker.inRange", body)
+        self.assertIn("kicker.ready && !kicker.needsSwap && kicker.inRange", body)
         self.assertIn('if (mustStopCast && !memberAi->IsInterruptableSpellCasting(reference, name, true))', KICKS)
 
     def test_a_kick_about_to_fire_counts_and_a_kept_one_does_not(self):

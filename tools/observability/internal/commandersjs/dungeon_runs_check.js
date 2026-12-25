@@ -32,14 +32,14 @@ assert.notStrictEqual(Dg.runColor(0), Dg.runColor(1));
 // ---- empty states: say why, and how to turn tracing on
 const noDir = Dg.emptyState({ meta: { dir_found: false, dir: "/srv/logs/traces" }, dungeons: [] }, false);
 assert.strictEqual(noDir.title, "No runs recorded yet");
-assert.ok(noDir.lines.join(" ").includes(".bot trace start"), "tracing hint with the command");
+assert.ok(noDir.lines.join(" ").includes(".tb trace start") && !noDir.lines.join(" ").includes(".bot trace"), "tracing hint with the command");
 assert.ok(noDir.lines.join(" ").includes("/srv/logs/traces") && noDir.lines.join(" ").includes("TBDASH_TRACE_DIR"));
 const emptyDir = Dg.emptyState({ meta: { dir_found: true, dir: "/t", files: 0 } }, false);
 assert.strictEqual(emptyDir.title, "No runs recorded yet");
-assert.ok(emptyDir.lines.join(" ").includes("empty") && emptyDir.lines.join(" ").includes(".bot trace"));
+assert.ok(emptyDir.lines.join(" ").includes("empty") && emptyDir.lines.join(" ").includes(".tb trace"));
 assert.ok(Dg.emptyState({ meta: { dir_found: true, files: 3, corrupt: 1 } }, false).lines.join(" ").includes("unreadable"));
 assert.strictEqual(Dg.emptyState(list, true).title, "No runs match these filters");
-assert.ok(Dg.emptyState(null, false).lines.join(" ").includes(".bot trace"), "a missing answer still explains");
+assert.ok(Dg.emptyState(null, false).lines.join(" ").includes(".tb trace"), "a missing answer still explains");
 const emptyTab = Dg.tabHtml({ list: { meta: { dir_found: false, dir: EVIL }, dungeons: [], facets: {} }, filter: {} });
 assert.ok(emptyTab.includes("No runs recorded yet") && !emptyTab.includes(EVIL), "the folder name is escaped");
 assert.ok(Dg.tabHtml({ list: null }).includes("Loading"));

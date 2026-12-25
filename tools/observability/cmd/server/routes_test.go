@@ -35,6 +35,23 @@ func TestTrackRouteWired(t *testing.T) {
 	}
 }
 
+// TestReplayRoutesWired guards the two routes that change the saved replays: both need the GM session and the page's
+// own origin. The handler tests wrap the handlers themselves, so only the source shows what main() registers.
+func TestReplayRoutesWired(t *testing.T) {
+	src, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"POST /api/v1/combat/replays", requireAuth(requireSameOrigin(replayKeepHandler(`,
+		`"DELETE /api/v1/combat/replays/{id}", requireAuth(requireSameOrigin(replayDeleteHandler(`,
+	} {
+		if !strings.Contains(string(src), want) {
+			t.Errorf("main.go does not contain %q", want)
+		}
+	}
+}
+
 // TestBossTacticsRouteWired guards the fight map's tactic route: it must stay behind
 // the GM session and read the world database the plans already opened.
 func TestBossTacticsRouteWired(t *testing.T) {

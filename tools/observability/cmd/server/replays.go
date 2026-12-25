@@ -168,7 +168,13 @@ func replayOpenHandler(rs *replays.Store, combatStore *combat.Store) http.Handle
 // replayDeleteHandler serves DELETE /api/v1/combat/replays/{id}.
 func replayDeleteHandler(rs *replays.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if rs == nil || !rs.Delete(r.PathValue("id")) {
+		id := r.PathValue("id")
+		if rs == nil || !rs.Delete(id) {
+			// A file the disk would not give up is still listed: that is not the same answer as one that is not there.
+			if rs != nil && rs.Has(id) {
+				replayError(w, http.StatusInternalServerError, "the saved fight could not be deleted; see the dashboard log")
+				return
+			}
 			replayError(w, http.StatusNotFound, "no such saved fight")
 			return
 		}
