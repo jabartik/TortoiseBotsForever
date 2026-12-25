@@ -19,8 +19,22 @@ All notable changes to TortoiseBotsForever are documented here.
 - Hire: sending a hire away with `.bot logout` or `.bot remove`, or kicking it, no longer deletes the other hire of the party; a friend in the group stays too (the deleted character was taken out of its party twice); a hire row left over from a crash can no longer end a new hire that got the same character number (#1314)
 - Auto CC: bots now hold one mob of a pack on their own. A mob on the tank counts too (three or more enemies), the party leaves the chosen mob alone before the cast lands, a caster that chains long casts no longer misses its chance, and a mob whose holds the party broke twice is killed instead (#1315)
 - Crowd control: Frost Nova, Thunder Clap, Arcane Explosion and other area spells around the caster no longer break a sheep, sap or shackle next to them; the guard read their radius as 0 (#1315)
+- With `TortoiseBots.Run.BlinkMindsLanding = 1` (off) a run's mage does not Blink over a ledge line, into a sleeping pack, past a shut door or off a drop; it turns or stays.
 - Dungeon plans: Lower Blackrock Spire now walks the proven 535-step route on foot to Overlord Wyrmthalak, with the pit camp and three drops; passed a full run on core 0.1.44 (0 deaths, 0 wipes, 0 pauses).
 - Dungeon plans: Scholomance now runs its proven 542-step route in the geographic order, opening its gates, the Viewing Room Door and passing the hatchery; passed a full run on core 0.1.44 (0 deaths, 0 wipes, 0 pauses, 0 helps, all 11 bosses).
+- Dungeon runs: a plain `move_direct` no longer waits for a member already across its landing with a short walk to it (not on drops or in raids): no order or teleport for him; a server refusal logs `direct-across-refused`.
+- Dungeons: with `TortoiseBots.Run.HoldClearOfIdle` no bot starts a reach or charge up to an enemy on another floor for the first 8 s, and a formation place walk stays put when its place or way wakes a sleeping pack.
+- Dungeon runs, off by default: with `TortoiseBots.Run.OwnStepsShutDoors` a bot's own steps (set behind, side steps, flee, blink back, cloud/hazard exits, reaches, charge, formation, loot, buff) cross no shut door; run orders and returns are free
+- Dungeon runs: a pull row that passes over a living enemy ends `pack skipped, not cleared` with a `pull-skipped` event; the skip counts at the run's end only while that unit reads alive (a replan carries it)
+- Run: a bot stuck on terrain at a gathering point, which the walk and the summon did not move, is teleported to the lead bot once a step before the run pauses (#1265)
+- Bots in a fight: a creature that runs for help at low health is no longer sent home by the stale-combat rule, and no creature the rule sends home stays passive (#1265)
+- Offline auction-house buyer: the faults with buying listings, bids, money and items are closed (#1385). It needs ForeverCore 0.1.41 or newer and `CharacterDatabase.WorkerThreads` at 1. The old buyer table is renamed to `tortoise_bots_ahbot_buyout_old`; `SELECT * FROM tortoise_bots_ahbot_buyout_old WHERE tb_settled = 3;` lists any left for a game master
+- Run: the faults with the items a dungeon run gives its bots (lost or left behind after a crash or a logout, or after a bag upgrade) are closed (#1385). The old `ai_run_given_item` table is renamed to `ai_run_given_item_old` (characters migration `2026_12_23_20`)
+- Run: the party's own host bots get healing and mana potions for the run and give them back at its end, and the run's tank drinks a healing potion below 30 % health, behind `TortoiseBots.Run.StockPotions` (on by default since 1.0; #1265)
+- Dungeon plans: The Drowned City leaves the flooded quarter out. On ForeverCore 0.1.43 its creatures stand deep under water; the plan now has 159 steps and 60 pulls (#1265)
+- Hire: sending a hire away with `.bot logout` or `.bot remove`, or kicking it, no longer deletes the other hire of the party; a friend in the group stays too (the deleted character was taken out of its party twice); a hire row left over from a crash can no longer end a new hire that got the same character number (#1314)
+- Auto CC: bots now hold one mob of a pack on their own. A mob on the tank counts too (three or more enemies), the party leaves the chosen mob alone before the cast lands, a caster that chains long casts no longer misses its chance, and a mob whose holds the party broke twice is killed instead (#1315)
+- Crowd control: Frost Nova, Thunder Clap, Arcane Explosion and other area spells around the caster no longer break a sheep, sap or shackle next to them; the guard read their radius as 0 (#1315)
 - Dungeon plans have updated routes and stands for Deadmines, Razorfen Kraul, Scarlet Library and Cathedral, Blackfathom Deeps, Alcaz Prison, Dire Maul West, Maraudon Orange, Zul'Farrak, Blackrock Depths, and Stratholme Live.
 - The Drowned City plan now skips the flooded quarter because creatures stand deep underwater on ForeverCore, leaving 159 steps and 60 pulls.
 - Dungeon guides show each proven plan's steps, pulls, bosses, deaths, wipes, pauses, and helps; the Blackrock Depths guide notes the Emperor fight also kills Princess Moira.
@@ -48,6 +62,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - More optional run switches (default off): `TortoiseBots.Run.BlinkIdleGuard`, `StandPullShotLosAhead`, `PatrollerShotGate`, `PullShotStop`, `JunkAtRests`, `ReplanWalkToStand`, `RescueArrivalCancel`, `FleeFinishJoinerPct`, `StallShortStepOff`.
 - Additional optional run switches (default off): `TortoiseBots.Run.CrewSweepInsideRadius`, `GossipWaitCountsFight`, `QuestLootTooFarNext`, `TetherHoldAfterChecks`, `LeashLivePath`, `RestFightIdleMates`, `ReviveStandRead`, `HeldLeadJoinsOwnRow`.
 - Plan authors can now mark priority kill-first targets with step flag `32768`.
+- Kill-order boss fights: the tank stays on the kill-first boss, taunts an add only off a healer under half health and without walking; with two tanks only the one holding the boss is bound.
 - On ForeverCore 0.1.44, elite trash in dungeons hits much less hard than before, some bosses hit harder, and many caster spells deal less damage.
 - Bots alone open locked doors: with the key, or with a rogue who can pick the lock. With enemies near the door the party waits up to 60 seconds first (#1265)
 - A party with a real player is held at locked doors in five more dungeons (Dire Maul North and West, Scarlet Armory and Cathedral, Stratholme living) and told what opens them (#1265)
@@ -55,6 +70,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Plans of Blackrock Depths, Shadowfang Keep, Blackfathom Deeps, Gnomeregan and Dire Maul West open their doors before the party crosses them (#1265)
 - The status and the end line count the walks a run skipped and the shut doors it walked through, so such a run no longer reads as a clean one (#1265)
 - A run can drop up to 14 yards, and several drops in a row are played as one: the lead waits for late bots, and a bot that slips down early waits below (#1265)
+- A lead bot who slips down early on a chain of drops walks to the landing alone; each bot crosses from its own edge instead of being summoned (#1265)
 - Before a sneak row far members walk to the lead bot, and drinking ones are waited for
 - Bots walking to loot, out of a crowd or out of a cloud no longer pick a way or a spot that wakes an idle pack
 - A member possessed by Baroness Anastari is fought down until the charm breaks
@@ -72,6 +88,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - `TortoiseBots.Run.HoldClearOfIdle`: flee, `blink back`, climbs to another floor and formation places also keep clear of sleeping groups
 - `TortoiseBots.Run.OwnStepsShutDoors` (off by default): a bot's own steps cross no shut door; the run's orders and returns stay free
 - A run reports each shut door a bot walked through (`door-walked-through`), and an enemy it passed alive (`pull-skipped`) instead of calling the group cleared
+- New `TortoiseBots.Run.RetryRefusedMove` (off by default): a bot-led five-man run orders a move refused as unreachable again up to 3 times, 2 s apart, before it pauses.
 
 ### Playing with bots
 
@@ -115,6 +132,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Shadow priest bots finish dying targets with Shadow Word: Death above half health; healers low on mana downrank Renew, Rejuvenation, and Power Word: Shield by one rank instead of idling.
 - Bots at level 60 now cast their highest learned book and trainer spell ranks, keep trainer-taught spells like Victory Rush, and ranged bots outside runs stop as soon as they gain line of sight.
 - Auto CC (`AiPlayerbot.DungeonRunAutoCc`, unset: off in five-man runs, on elsewhere) holds pack mobs cleanly; area spells avoid nearby CC and unpulled enemies by default.
+- Hunter Frost Trap, shaman Magma Totem and Fire Nova are now held back like other area spells near sleeping packs and crowd-controlled enemies; a tank is judged for crowd control only.
 - Optional AoE switches (default 0): `AiPlayerbot.AoeIgnoresLooseTrash` ignores loose non-elites on non-tanks under threat caps; `AiPlayerbot.AvoidAoePackGuard` keeps hazard step-outs clear of unpulled packs.
 - Player-ordered area channels (Blizzard, Volley, Rain of Fire, Hurricane) are no longer cancelled in the first 3 seconds for low target counts, and `AiPlayerbot.InterruptKeepForListed` (off) reserves one kick for dangerous listed casts.
 - Hunters lay traps in combat without Feign Death, never beside enemies the group is not fighting, and no longer end a fight with Feign Death

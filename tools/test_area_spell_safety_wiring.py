@@ -80,16 +80,24 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         # Flare does no damage: neither guard judges it.
         self.assertIn("ai::AreaSpellHarmless(spellInfo->Id)", body(ENEMY_AREA, "inline bool GuardedAreaOf(", "\n    }\n"))
 
-    def test_explosive_trap_is_judged_at_the_hunters_feet(self):
-        # The trap cast spells only summon an object: the trap area is known so GuardedAreaOf judges it, around the caster
-        # (the hunter's feet), with the wider uninvolved reach; the crowd-control guard keeps the normal reach.
+    def test_traps_and_fire_totem_blasts_are_judged_by_the_caster(self):
+        # The trap and totem cast spells only summon (Fire Nova is a dummy): the area is known so GuardedAreaOf judges it,
+        # around the caster; a trap with the wider uninvolved reach, the crowd-control guard with the normal one.
         guarded = body(ENEMY_AREA, "inline bool GuardedAreaOf(", "\n    }\n")
-        self.assertIn("atTarget = ai::TrapAreaYd(spellInfo->Id) <= 0.0f;", guarded)
+        self.assertIn("atTarget = !ai::AreaStandsByCaster(spellInfo->Id);", guarded)
         veto = body(GENERIC, "bool UninvolvedEnemyInArea(")
         self.assertIn("ai::UninvolvedReach(info->Id, radius, reach)", veto)
         self.assertIn("inline float UninvolvedReach(std::uint32_t spellId", POLICY)
         cc = body(GENERIC, "bool BreaksCcInArea(")
         self.assertNotIn("UninvolvedReach", cc)
+
+    def test_fire_nova_is_judged_at_the_fire_totem(self):
+        centre = body(GENERIC, "WorldObject* OwnAreaCentre(")
+        self.assertIn("ai::FiresFromFireTotem(info->Id)", centre)
+        self.assertIn("bot->m_SummonSlot[SUMMON_SLOT_TOTEM]", centre)
+        for guard in ("bool BreaksCcInArea(", "bool UninvolvedEnemyInArea("):
+            self.assertIn("atTarget ? static_cast<WorldObject*>(spellTarget) : OwnAreaCentre(bot, info);",
+                          body(GENERIC, guard), guard)
 
     def test_a_players_order_reaches_the_veto(self):
         # `do blizzard`: PlayerbotAI chat -> DoSpecificAction -> Engine::ExecuteAction -> isUseful

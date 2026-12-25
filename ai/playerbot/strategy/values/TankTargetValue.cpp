@@ -19,6 +19,7 @@
 #include "TargetChangeNote.h"
 #include "Map.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/actions/GenericSpellActions.h"   // SpellInCastReach
 #include "../../../../runtime/PlayerbotAIStorage.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
 
@@ -407,14 +408,34 @@ Unit* ai::BoundKillFirstBoss(PlayerbotAI* ai, Player* bot)
     if (std::find(attackers.begin(), attackers.end(), guid) == attackers.end())
         return nullptr;
 
+    // A tank_hold row hands the tank an add of this fight: the fight is not bound.
+    for (ObjectGuid const& other : attackers)
+    {
+        Unit* const add = ai->GetUnit(other);
+        if (add && add != boss && add->IsAlive() && MarkHasTankHoldRow(add))
+            return nullptr;
+    }
+
     ObjectGuid const ordered = ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get();
     Player* const victim = boss->GetVictim() ? boss->GetVictim()->ToPlayer() : nullptr;
     bool const orderedElsewhere = !ordered.IsEmpty() && ordered != guid && ai->GetUnit(ordered) &&
         ai->GetUnit(ordered)->IsAlive();
     bool const postLatched =
         sPlayerbotAIConfig.dungeonRunTankPostKeepsUnit && ::ai::TankPostLatchedUnit(bot) != 0;
-    return TankBoundToKillFirstBoss(true, orderedElsewhere, victim && victim != bot && ai->IsTank(victim), postLatched)
+    return TankBoundToKillFirstBoss(true, orderedElsewhere, victim == bot, GroupTankCount(ai, bot) > 1, postLatched)
         ? boss : nullptr;
+}
+
+bool ai::BoundTankLeavesTaunt(PlayerbotAI* ai, Player* bot, Unit* target, std::string const& spell, float range,
+    std::uint32_t spellId)
+{
+    Unit* const boss = target ? BoundKillFirstBoss(ai, bot) : nullptr;
+    if (!boss || target == boss)
+        return false;
+    Player* const victim = target->GetVictim() ? target->GetVictim()->ToPlayer() : nullptr;
+    // Out of the taunt's reach the reach prerequisite would walk the tank off the boss.
+    return !victim || !BoundTankMayTaunt(PlayerbotAI::IsHeal(victim), victim->GetHealthPct()) ||
+        !SpellInCastReach(ai, bot, target, spell, range, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE));
 }
 
 Unit* TankTargetValue::Calculate()

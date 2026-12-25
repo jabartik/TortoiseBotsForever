@@ -13,7 +13,7 @@
 #include "WarriorGapCloser.h"
 #include "playerbot/policy/combat/RaidSnarePolicy.h"
 #include "playerbot/LedgeHoldGlue.h"
-#include "playerbot/strategy/values/TankTargetValue.h"   // HeldBossLetsTankTake
+#include "playerbot/strategy/values/TankTargetValue.h"   // HeldBossLetsTankTake, BoundTankLeavesTaunt
 
 namespace ai
 {
@@ -281,7 +281,8 @@ namespace ai
         virtual bool isUseful() override
         {
             return CastMeleeSpellAction::isUseful() && !TauntRefusedByGate(ai, bot, GetTarget(), "mocking blow") &&
-                !TauntTargetHeldByOtherTank(bot, GetTarget());
+                !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
     };
     class CastRetaliationAction : public CastBuffSpellAction
@@ -661,7 +662,8 @@ namespace ai
         virtual bool isUseful() override
         {
             return GetTarget() && GetTarget()->GetVictim() && GetTarget()->GetVictim() != bot &&
-                !TauntRefusedByGate(ai, bot, GetTarget(), "taunt") && !TauntTargetHeldByOtherTank(bot, GetTarget());
+                !TauntRefusedByGate(ai, bot, GetTarget(), "taunt") && !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
     };
     // The snare-target taunt: the same gate as the taunt row. Stands down at cast time when the mob is already on another tank (TauntHeldTargetPolicy.h).
@@ -674,7 +676,8 @@ namespace ai
         {
             return CastSnareSpellAction::isUseful() && !TauntRefusedByGate(ai, bot, GetTarget(), "taunt") &&
                 !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
-                HeldBossLetsTankTake(ai, bot, HeldKillFirstBoss(ai, bot), GetTarget());
+                HeldBossLetsTankTake(ai, bot, HeldKillFirstBoss(ai, bot), GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
     };
 
@@ -690,7 +693,8 @@ namespace ai
         virtual bool isUseful() override
         {
             return CastSnareSpellAction::isUseful() && !TauntRefusedByGate(ai, bot, GetTarget(), "taunt") &&
-                !TauntTargetHeldByOtherTank(bot, GetTarget());
+                !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
 
     protected:
