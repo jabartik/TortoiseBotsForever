@@ -75,7 +75,7 @@ retribution	spell	hammer of justice	yes	trainer level 8	ai/playerbot/strategy/pa
 retribution	spell	hammer of wrath	yes	trainer level 44	ai/playerbot/strategy/paladin/PaladinStrategy.cpp:553
 retribution	spell	holy light	yes	trainer level 1	ai/playerbot/strategy/paladin/PaladinStrategy.cpp:491
 retribution	spell	holy shock	no-talent	talent node the build does not take	ai/playerbot/strategy/paladin/PaladinStrategy.cpp:554
-retribution	spell	holy strike	yes	trainer level 6	ai/playerbot/strategy/paladin/RetributionPaladinStrategy.cpp:92
+retribution	spell	holy strike	yes	trainer level 6	ai/playerbot/strategy/paladin/RetributionPaladinStrategy.cpp:98
 retribution	spell	judgement	yes	trainer level 0	ai/playerbot/strategy/paladin/PaladinStrategy.cpp:112
 retribution	spell	lay on hands	yes	trainer level 10	ai/playerbot/strategy/paladin/PaladinStrategy.cpp:88
 retribution	spell	paladin aura	allow	allow.csv: pseudo-action: its Execute picks the ordered or best spell; the name itself is never cast (audited PSEUDO before #1066)	ai/playerbot/strategy/paladin/PaladinStrategy.cpp:625
@@ -86,8 +86,8 @@ retribution	spell	pvp greater blessing on party	allow	allow.csv: pseudo-action: 
 retribution	spell	raid greater blessing	allow	allow.csv: pseudo-action: its Execute picks the ordered or best spell; the name itself is never cast (audited PSEUDO before #1066)	ai/playerbot/strategy/paladin/PaladinStrategy.cpp:782
 retribution	spell	raid greater blessing on party	allow	allow.csv: pseudo-action: its Execute picks the ordered or best spell; the name itself is never cast (audited PSEUDO before #1066)	ai/playerbot/strategy/paladin/PaladinStrategy.cpp:774
 retribution	spell	redemption	yes	trainer level 24	ai/playerbot/strategy/paladin/PaladinStrategy.cpp:122
-retribution	spell	repentance	yes-talent	talent node is in the build	ai/playerbot/strategy/paladin/RetributionPaladinStrategy.cpp:360
-retribution	spell	retribution aura	yes	trainer level 16	ai/playerbot/strategy/paladin/RetributionPaladinStrategy.cpp:471
+retribution	spell	repentance	yes-talent	talent node is in the build	ai/playerbot/strategy/paladin/RetributionPaladinStrategy.cpp:366
+retribution	spell	retribution aura	yes	trainer level 16	ai/playerbot/strategy/paladin/RetributionPaladinStrategy.cpp:477
 retribution	spell	seal of command	yes-talent	talent node is in the build	ai/playerbot/strategy/paladin/RetributionPaladinStrategy.cpp:84
 retribution	spell	seal of light	yes	trainer level 30	ai/playerbot/strategy/paladin/PaladinStrategy.cpp:109
 retribution	spell	seal of wisdom	yes	trainer level 38	ai/playerbot/strategy/paladin/PaladinStrategy.cpp:106
@@ -175,17 +175,17 @@ retribution	build	1463 Improved Seals	forever-only	aotc 60: 95.9% (usual 5/5)	fo
 retribution	build	105704 Holy Conduit	forever-only	aotc 60: 82.6% (usual 2/2); trait node id	forever/data/waterys/talent-builds.csv:112
 retribution	build	1630 Precision	forever-only	aotc 60: 87.2% (usual 3/3)	forever/data/waterys/talent-builds.csv:114
 holy	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.cpp:23
-holy	condition	HasSpell("swift judgement")	dead	talent node the build does not take	ai/playerbot/strategy/paladin/PaladinActions.cpp:33
-holy	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.cpp:40
-holy	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:52
-holy	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:64
-holy	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:72
-holy	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:80
-holy	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/paladin/PaladinActions.cpp:143
-holy	condition	HasAura(aura, bot)	unread	the regex cannot read aura	ai/playerbot/strategy/paladin/PaladinActions.cpp:173
-holy	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:257
-holy	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:302
-holy	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.h:43
+holy	condition	HasSpell("swift judgement")	dead	talent node the build does not take	ai/playerbot/strategy/paladin/PaladinActions.cpp:34
+holy	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.cpp:41
+holy	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:53
+holy	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:65
+holy	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:73
+holy	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:81
+holy	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/paladin/PaladinActions.cpp:144
+holy	condition	HasAura(aura, bot)	unread	the regex cannot read aura	ai/playerbot/strategy/paladin/PaladinActions.cpp:174
+holy	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:258
+holy	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:303
+holy	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.h:91
 holy	condition	HasSpell("seal of fury")	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinPullStrategy.cpp:19
 holy	condition	HasAura("seal of fury", botAI->GetBot())	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinPullStrategy.cpp:20
 holy	condition	HasSpell("seal of wisdom")	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:53
@@ -196,29 +196,31 @@ holy	condition	HasAura("seal of righteousness", bot)	live	trainer level 10	ai/pl
 holy	condition	HasSpell("seal of wisdom")	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:102
 holy	condition	HasSpell("seal of light")	live	trainer level 30	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:102
 holy	condition	HasSpell("judgement")	live	trainer level 0	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:102
-holy	condition	HasSpell("seal of wisdom")	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:160
-holy	condition	HasSpell("seal of light")	live	trainer level 30	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:161
-holy	condition	HasAura(wisdom ? "seal of wisdom" : "seal of light", bot)	unread	the regex cannot read wisdom ? "seal of wisdom" : "seal of light"	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:178
-holy	condition	HasAura(aura, bot)	unread	the regex cannot read aura	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:454
-holy	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:467
-holy	condition	HasSpell("consecration")	live	trainer level 20	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:534
-holy	condition	HasAura("the art of war", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:553
-holy	condition	HasSpell("hammer of the righteous")	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:625
-holy	condition	HasSpell("holy shock")	live	talent node is in the build	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:646
+holy	condition	HasSpell("seal of wisdom")	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:167
+holy	condition	HasSpell("seal of light")	live	trainer level 30	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:168
+holy	condition	HasAura(wisdom ? "seal of wisdom" : "seal of light", bot)	unread	the regex cannot read wisdom ? "seal of wisdom" : "seal of light"	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:191
+holy	condition	HasAura("seal of wisdom", bot)	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:218
+holy	condition	HasAura("seal of light", bot)	live	trainer level 30	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:219
+holy	condition	HasAura(aura, bot)	unread	the regex cannot read aura	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:480
+holy	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:493
+holy	condition	HasSpell("consecration")	live	trainer level 20	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:560
+holy	condition	HasAura("the art of war", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:579
+holy	condition	HasSpell("hammer of the righteous")	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:651
+holy	condition	HasSpell("holy shock")	live	talent node is in the build	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:672
 holy	condition	HasSpell("holy shield")	dead	talent node the build does not take	ai/playerbot/strategy/paladin/PaladinTriggers.h:38
-holy	condition	HasSpell("divine favor")	live	talent node is in the build	ai/playerbot/strategy/paladin/PaladinTriggers.h:624
+holy	condition	HasSpell("divine favor")	live	talent node is in the build	ai/playerbot/strategy/paladin/PaladinTriggers.h:633
 protection	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.cpp:23
-protection	condition	HasSpell("swift judgement")	live	talent node is in the build	ai/playerbot/strategy/paladin/PaladinActions.cpp:33
-protection	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.cpp:40
-protection	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:52
-protection	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:64
-protection	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:72
-protection	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:80
-protection	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/paladin/PaladinActions.cpp:143
-protection	condition	HasAura(aura, bot)	unread	the regex cannot read aura	ai/playerbot/strategy/paladin/PaladinActions.cpp:173
-protection	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:257
-protection	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:302
-protection	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.h:43
+protection	condition	HasSpell("swift judgement")	live	talent node is in the build	ai/playerbot/strategy/paladin/PaladinActions.cpp:34
+protection	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.cpp:41
+protection	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:53
+protection	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:65
+protection	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:73
+protection	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:81
+protection	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/paladin/PaladinActions.cpp:144
+protection	condition	HasAura(aura, bot)	unread	the regex cannot read aura	ai/playerbot/strategy/paladin/PaladinActions.cpp:174
+protection	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:258
+protection	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:303
+protection	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.h:91
 protection	condition	HasSpell("seal of fury")	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinPullStrategy.cpp:19
 protection	condition	HasAura("seal of fury", botAI->GetBot())	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinPullStrategy.cpp:20
 protection	condition	HasSpell("seal of wisdom")	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:53
@@ -229,29 +231,31 @@ protection	condition	HasAura("seal of righteousness", bot)	live	trainer level 10
 protection	condition	HasSpell("seal of wisdom")	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:102
 protection	condition	HasSpell("seal of light")	live	trainer level 30	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:102
 protection	condition	HasSpell("judgement")	live	trainer level 0	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:102
-protection	condition	HasSpell("seal of wisdom")	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:160
-protection	condition	HasSpell("seal of light")	live	trainer level 30	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:161
-protection	condition	HasAura(wisdom ? "seal of wisdom" : "seal of light", bot)	unread	the regex cannot read wisdom ? "seal of wisdom" : "seal of light"	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:178
-protection	condition	HasAura(aura, bot)	unread	the regex cannot read aura	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:454
-protection	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:467
-protection	condition	HasSpell("consecration")	live	trainer level 20	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:534
-protection	condition	HasAura("the art of war", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:553
-protection	condition	HasSpell("hammer of the righteous")	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:625
-protection	condition	HasSpell("holy shock")	dead	talent node the build does not take	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:646
+protection	condition	HasSpell("seal of wisdom")	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:167
+protection	condition	HasSpell("seal of light")	live	trainer level 30	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:168
+protection	condition	HasAura(wisdom ? "seal of wisdom" : "seal of light", bot)	unread	the regex cannot read wisdom ? "seal of wisdom" : "seal of light"	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:191
+protection	condition	HasAura("seal of wisdom", bot)	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:218
+protection	condition	HasAura("seal of light", bot)	live	trainer level 30	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:219
+protection	condition	HasAura(aura, bot)	unread	the regex cannot read aura	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:480
+protection	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:493
+protection	condition	HasSpell("consecration")	live	trainer level 20	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:560
+protection	condition	HasAura("the art of war", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:579
+protection	condition	HasSpell("hammer of the righteous")	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:651
+protection	condition	HasSpell("holy shock")	dead	talent node the build does not take	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:672
 protection	condition	HasSpell("holy shield")	live	talent node is in the build	ai/playerbot/strategy/paladin/PaladinTriggers.h:38
-protection	condition	HasSpell("divine favor")	dead	talent node the build does not take	ai/playerbot/strategy/paladin/PaladinTriggers.h:624
+protection	condition	HasSpell("divine favor")	dead	talent node the build does not take	ai/playerbot/strategy/paladin/PaladinTriggers.h:633
 retribution	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.cpp:23
-retribution	condition	HasSpell("swift judgement")	dead	talent node the build does not take	ai/playerbot/strategy/paladin/PaladinActions.cpp:33
-retribution	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.cpp:40
-retribution	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:52
-retribution	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:64
-retribution	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:72
-retribution	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:80
-retribution	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/paladin/PaladinActions.cpp:143
-retribution	condition	HasAura(aura, bot)	unread	the regex cannot read aura	ai/playerbot/strategy/paladin/PaladinActions.cpp:173
-retribution	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:257
-retribution	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:302
-retribution	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.h:43
+retribution	condition	HasSpell("swift judgement")	dead	talent node the build does not take	ai/playerbot/strategy/paladin/PaladinActions.cpp:34
+retribution	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.cpp:41
+retribution	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:53
+retribution	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:65
+retribution	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:73
+retribution	condition	HasAura("forbearance", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinActions.cpp:81
+retribution	condition	HasAura(ordered, bot)	unread	the regex cannot read ordered	ai/playerbot/strategy/paladin/PaladinActions.cpp:144
+retribution	condition	HasAura(aura, bot)	unread	the regex cannot read aura	ai/playerbot/strategy/paladin/PaladinActions.cpp:174
+retribution	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:258
+retribution	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/paladin/PaladinActions.cpp:303
+retribution	condition	HasAura("seal of fury", bot)	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinActions.h:91
 retribution	condition	HasSpell("seal of fury")	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinPullStrategy.cpp:19
 retribution	condition	HasAura("seal of fury", botAI->GetBot())	live	trainer level 10	ai/playerbot/strategy/paladin/PaladinPullStrategy.cpp:20
 retribution	condition	HasSpell("seal of wisdom")	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:53
@@ -262,17 +266,19 @@ retribution	condition	HasAura("seal of righteousness", bot)	live	trainer level 1
 retribution	condition	HasSpell("seal of wisdom")	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:102
 retribution	condition	HasSpell("seal of light")	live	trainer level 30	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:102
 retribution	condition	HasSpell("judgement")	live	trainer level 0	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:102
-retribution	condition	HasSpell("seal of wisdom")	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:160
-retribution	condition	HasSpell("seal of light")	live	trainer level 30	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:161
-retribution	condition	HasAura(wisdom ? "seal of wisdom" : "seal of light", bot)	unread	the regex cannot read wisdom ? "seal of wisdom" : "seal of light"	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:178
-retribution	condition	HasAura(aura, bot)	unread	the regex cannot read aura	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:454
-retribution	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:467
-retribution	condition	HasSpell("consecration")	live	trainer level 20	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:534
-retribution	condition	HasAura("the art of war", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:553
-retribution	condition	HasSpell("hammer of the righteous")	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:625
-retribution	condition	HasSpell("holy shock")	dead	talent node the build does not take	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:646
+retribution	condition	HasSpell("seal of wisdom")	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:167
+retribution	condition	HasSpell("seal of light")	live	trainer level 30	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:168
+retribution	condition	HasAura(wisdom ? "seal of wisdom" : "seal of light", bot)	unread	the regex cannot read wisdom ? "seal of wisdom" : "seal of light"	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:191
+retribution	condition	HasAura("seal of wisdom", bot)	live	trainer level 38	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:218
+retribution	condition	HasAura("seal of light", bot)	live	trainer level 30	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:219
+retribution	condition	HasAura(aura, bot)	unread	the regex cannot read aura	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:480
+retribution	condition	HasSpell(ordered)	unread	the regex cannot read ordered	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:493
+retribution	condition	HasSpell("consecration")	live	trainer level 20	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:560
+retribution	condition	HasAura("the art of war", bot)	dead-all	not in class-spells for paladin (no paladin spec knows it)	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:579
+retribution	condition	HasSpell("hammer of the righteous")	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:651
+retribution	condition	HasSpell("holy shock")	dead	talent node the build does not take	ai/playerbot/strategy/paladin/PaladinTriggers.cpp:672
 retribution	condition	HasSpell("holy shield")	dead	talent node the build does not take	ai/playerbot/strategy/paladin/PaladinTriggers.h:38
-retribution	condition	HasSpell("divine favor")	dead	talent node the build does not take	ai/playerbot/strategy/paladin/PaladinTriggers.h:624
+retribution	condition	HasSpell("divine favor")	dead	talent node the build does not take	ai/playerbot/strategy/paladin/PaladinTriggers.h:633
 -	forever-only	anticipation	not-cast	sources line,talent; ids 20096;20097;20098;20099;20100	forever/data/spell-audit/class-spells.csv:526
 -	forever-only	avenging wrath	not-cast	sources line; ids 407788	forever/data/spell-audit/class-spells.csv:527
 -	forever-only	benediction	not-cast	sources line,talent; ids 20101;20102;20103;20104;20105	forever/data/spell-audit/class-spells.csv:528
