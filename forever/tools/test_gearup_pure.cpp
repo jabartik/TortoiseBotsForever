@@ -162,6 +162,38 @@ void TestWeaponChoice()
     }
 }
 
+void TestFuryWeaponChoice()
+{
+    g::Candidate slow = Make(1200, g::kQualityRare, 60, 55, kInvOneHand, kWeapon, kSword, 50);
+    g::Candidate fast = Make(1201, g::kQualityRare, 60, 55, kInvOneHand, kWeapon, kSword, 100);
+    slow.mainHandDelay = 2600;
+    fast.mainHandDelay = 1500;
+    g::Candidate const twoHander = Make(1202, g::kQualityRare, 60, 55, kInvTwoHand, kWeapon, 8, 200);
+    g::Candidate const shield = Make(1203, g::kQualityRare, 60, 55, kInvShield, kArmor, kShield, 300);
+    g::Context const main = Slot(1, g::Role::Melee, 60, kMainHand, true, true, 1);
+    g::Context const off = Slot(1, g::Role::Melee, 60, kOffhand, true, false, 1);
+
+    CHECK(g::PrefersSlowMainHand(main));
+    CHECK(!g::PrefersSlowMainHand(off));
+    CHECK(g::ChooseBest({fast, slow, twoHander}, main) == slow.itemId);
+    CHECK(!g::Replaces(fast, slow));
+    CHECK(!g::Eligible(shield, off, true));
+    CHECK(ai::WornWeaponBlocksSpec(1, "fury", kMainHand, kInvTwoHand, kWeapon, 8, true));
+    CHECK(ai::WornWeaponBlocksSpec(1, "fury", kOffhand, kInvShield, kArmor, kShield, true));
+    CHECK(!ai::WornWeaponBlocksSpec(1, "fury", kMainHand, kInvTwoHand, kWeapon, 8, false));
+    CHECK(!ai::WarriorHandUpgradeFits("fury", kOffhand, kInvShield, kArmor, true, false));
+    CHECK(ai::WarriorHandUpgradeFits("fury", kOffhand, kInvOneHand, kWeapon, true, false));
+}
+
+void TestArmsKeepsTwoHander()
+{
+    g::Candidate const twoHander = Make(1202, g::kQualityRare, 60, 55, kInvTwoHand, kWeapon, 8, 10);
+    g::Candidate const oneHander = Make(1200, g::kQualityRare, 60, 55, kInvOneHand, kWeapon, kSword, 100);
+    g::Context const arms = Slot(1, g::Role::Melee, 60, kMainHand, true, true, 0);
+    CHECK(g::ChooseBest({oneHander, twoHander}, arms, &twoHander) == 0);
+    CHECK(!ai::WarriorHandUpgradeFits("arms", kMainHand, kInvOneHand, kWeapon, true, true));
+}
+
 // Assassination and Subtlety need a dagger in each hand (Mutilate, Backstab, Ambush); a higher-scoring fist or sword is not a candidate
 // for them. Combat keeps the one-handers its proficiency allows.
 void TestRogueDaggerSpecs()
@@ -821,6 +853,8 @@ int main()
     TestRoleWeights();
     TestQualityAndDeterminism();
     TestWeaponChoice();
+    TestFuryWeaponChoice();
+    TestArmsKeepsTwoHander();
     TestRogueDaggerSpecs();
     TestOffhandRoom();
     TestSlotReservation();

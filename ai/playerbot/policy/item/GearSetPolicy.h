@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -224,12 +225,20 @@ inline bool IsTankShieldSpec(uint8_t playerClass, std::string_view specName)
            (playerClass == 7 && specName == "shamantank");
 }
 
-// The one spec whose off hand is a second weapon rather than a shield or a
-// frill: fury. Only once Dual Wield is learned; before that the core refuses
-// every off-hand weapon and the spec levels on a two-hander.
+// Fury requires a second weapon once Dual Wield is learned, so a two-hander is a stand-in until then.
 inline bool IsDualWieldSpec(uint8_t playerClass, std::string_view specName)
 {
     return playerClass == 1 && specName == "fury";
+}
+
+inline bool WarriorHandUpgradeFits(std::string_view spec, uint8_t slot, uint8_t inventoryType,
+    uint8_t itemClass, bool canDualWield, bool mainHandIsTwoHanded)
+{
+    if (slot == 15 && spec == "arms" && mainHandIsTwoHanded)
+        return inventoryType == 17; // keep the two-hander once Arms has one
+    if (slot == 16 && spec == "fury" && canDualWield)
+        return itemClass == 2; // nothing but a weapon replaces the second blade
+    return true;
 }
 
 inline bool ClassCanWearArmorSubClass(uint8_t playerClass, std::string_view specName, uint32_t level, uint8_t slot, uint8_t subClass)
@@ -349,13 +358,17 @@ inline bool ClassCanWearWeaponForSlot(uint8_t playerClass, std::string_view spec
     }
 }
 
-// A worn weapon that takes the spec's own abilities away does not keep its slot by score: a dagger spec's other weapon in
-// either hand (Mutilate, Backstab), a shield spec's two-hander (no shield fits beside it). Slots 15/16 are the two hands.
-inline bool WornWeaponBlocksSpec(uint8_t playerClass, std::string_view rawSpec, uint8_t slot, uint8_t invType, uint8_t itemClass, uint8_t subClass)
+// A worn item that blocks the spec's weapon setup does not keep its slot by score.
+inline bool WornWeaponBlocksSpec(uint8_t playerClass, std::string_view rawSpec, uint8_t slot, uint8_t invType,
+    uint8_t itemClass, uint8_t subClass, bool canDualWield = false)
 {
-    if (itemClass != 2 /* weapon */ || (slot != 15 && slot != 16))
+    if (slot != 15 && slot != 16)
         return false;
     std::string const spec = CanonicalSpecName(playerClass, rawSpec);
+    if (canDualWield && IsDualWieldSpec(playerClass, spec))
+        return slot == 15 ? invType == 17 : itemClass == 4;
+    if (itemClass != 2 /* weapon */)
+        return false;
     if (playerClass == 4 && RogueSpecWantsDaggers(spec))
         return subClass != 15; // dagger
     return slot == 15 && invType == 17 && IsTankShieldSpec(playerClass, spec);

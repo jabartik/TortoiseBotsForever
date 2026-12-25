@@ -53,6 +53,14 @@ class PermissionGate(unittest.TestCase):
         for word in ("DirectExecute", "DirectCommitTransaction", "CharacterDatabase", "LoginDatabase", "WorldDatabase"):
             self.assertNotIn(word, self.text)
 
+    def test_owned_bot_is_refused_before_gearing(self):
+        command = self.text.partition("bool HandleGearup(")[2]
+        refusal = 'return Fail(handler, args, "gearup", "owned-bot"'
+        self.assertIn(refusal, command)
+        self.assertLess(command.index(refusal), command.index("GearUpTarget(&reply"))
+        gear = self.text.partition("void GearUpTarget(")[2].partition("bool HandleGearup(")[0]
+        self.assertIn("if (BotMgr::Instance().IsOwnedBot(target->GetGUID()))\n        return;", gear)
+
 
 class EquipPath(unittest.TestCase):
     def setUp(self):
@@ -136,6 +144,24 @@ class EquipPath(unittest.TestCase):
 
     def test_a_two_hander_must_beat_the_worn_pair(self):
         self.assertIn("gearup::TwoHandBeatsPair(", self.text)
+
+    def test_fury_main_hand_uses_the_live_weapon_delay(self):
+        self.assertIn("gearup::PrefersSlowMainHand(context)", self.text)
+        self.assertIn("entry.mainHandDelay = proto->GetDelay()", self.text)
+        self.assertIn("worn.mainHandDelay = currentProto->GetDelay()", self.text)
+
+    def test_fury_worn_two_hander_gives_way_after_dual_wield_is_learned(self):
+        worn = self.text.partition("bool WornBlocks(")[2].partition("int32 ScoreItem(")[0]
+        self.assertIn("ai::WornWeaponBlocksSpec(", worn)
+        self.assertIn("target->CanDualWield()", worn)
+
+    def test_loot_upgrades_respect_the_warrior_weapon_setup(self):
+        usage = read(ROOT / "ai/playerbot/strategy/values/ItemUsageValue.cpp")
+        slots = usage.partition("uint8 ItemUsageValue::GetPreferredEquipSlot(")[2]
+        gate = "!ai::WarriorHandUpgradeFits("
+        self.assertIn(gate, slots)
+        self.assertLess(slots.index(gate), slots.index("if (!equipped)"))
+        self.assertIn("!TortoiseBots::BotMgr::Instance().IsOwnedBot(bot->GetGUID())", slots[:slots.index(gate)])
 
 
 class ReplacedPiece(unittest.TestCase):

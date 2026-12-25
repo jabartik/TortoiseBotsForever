@@ -161,7 +161,7 @@ bool WornBlocks(Player* target, gearup::Role role, int specTab, uint8 slot)
     Item* const item = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
     ItemTemplate const* const proto = item ? item->GetTemplate() : nullptr;
     return proto && ai::WornWeaponBlocksSpec(target->GetClass(), gearup::SpecForRole(target->GetClass(), role, specTab), slot,
-        uint8(proto->GetInventoryType()), uint8(proto->GetClass()), uint8(proto->GetSubClass()));
+        uint8(proto->GetInventoryType()), uint8(proto->GetClass()), uint8(proto->GetSubClass()), target->CanDualWield());
 }
 
 int32 ScoreItem(uint32 itemId, gearup::Role role, Player* target, int specTab)
@@ -432,6 +432,9 @@ struct Tally
 void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level, bool replace, Player* sender, Tally& tally,
     uint32 slotMask = 0xFFFFFFFFu)
 {
+    if (BotMgr::Instance().IsOwnedBot(target->GetGUID()))
+        return;
+
     int const specTab = SpecTabFor(target);
     bool const canDualWield = target->CanDualWield();
     bool mainHandIsTwoHanded = false;
@@ -459,6 +462,10 @@ void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level,
         bool const gateTwoHand = !replace && slot == EQUIPMENT_SLOT_MAINHAND && wornOffhand != nullptr;
         int32 const wornMainScore = current ? ScoreItem(wornEntry, role, target, specTab) : 0;
         int32 const wornOffhandScore = wornOffhand ? ScoreItem(wornOffhand->GetEntry(), role, target, specTab) : 0;
+
+        gearup::Context const context{uint8(target->GetClass()), role, specTab, level, slot, canDualWield,
+            mainHandIsTwoHanded};
+        bool const slowMainHand = gearup::PrefersSlowMainHand(context);
 
         std::vector<gearup::Candidate> pool;
         for (ai::GearItemCandidate const& candidate : gear::SlotCandidates(slot))
@@ -508,17 +515,11 @@ void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level,
             entry.subClass = candidate.subClass;
             entry.score = candidateScore;
             entry.armourRank = gearup::ArmourRank(entry.itemClass, entry.subClass, uint8(target->GetClass()), level);
+            if (slowMainHand)
+                if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(candidate.itemId))
+                    entry.mainHandDelay = proto->GetDelay();
             pool.push_back(entry);
         }
-
-        gearup::Context context;
-        context.playerClass = target->GetClass();
-        context.role = role;
-        context.specTab = specTab;
-        context.level = level;
-        context.slot = slot;
-        context.canDualWield = canDualWield;
-        context.mainHandIsTwoHanded = mainHandIsTwoHanded;
 
         // A worn piece restricts the attempts to real improvements, in both modes: with `replace` the pool is ranked whole, so the
         // worn piece and every weaker piece are in the list, and a lesser fallback must not be equipped over a better worn one.
@@ -530,6 +531,8 @@ void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level,
             worn.itemLevel = static_cast<uint16>(currentProto->GetBaseItemLevel());
             worn.quality = static_cast<uint8>(currentProto->GetQuality());
             worn.score = ScoreItem(wornEntry, role, target, specTab);
+            if (slowMainHand)
+                worn.mainHandDelay = currentProto->GetDelay();
             worn.armourRank = gearup::ArmourRank(uint8(currentProto->GetClass()), uint8(currentProto->GetSubClass()),
                 uint8(target->GetClass()), level);
         }
@@ -710,6 +713,8 @@ bool HandleGearup(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     // it, and a piece placed anyway would carry no stats until it was worn again), and a level above the character cannot be worn.
     for (Player* target : who.bots)
     {
+        if (BotMgr::Instance().IsOwnedBot(target->GetGUID()))
+            return Fail(handler, args, "gearup", "owned-bot", "This command cannot change a player's bot gear.");
         if (target->IsInCombat())
             return Fail(handler, args, "gearup", "in-combat", target->GetName() + " is in combat");
         if (!target->IsAlive())

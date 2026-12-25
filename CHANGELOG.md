@@ -171,6 +171,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Classes
 
+- `.tb gearup` gives Fury warriors two one-handed weapons with a slow main hand when suitable weapons are available.
 - Out of combat, druids save Rebirth only for nearby allies who have learned a resurrection spell.
 - Rogue bots now use Shank in the off-hand by default (`TortoiseBots.Run.RogueShank = 1`); one-dagger Assassination rogues build combo points with Sinister Strike, and rogues and feral druids no longer enter Stealth or Prowl mid-fight.
 - Assassination and Subtlety rogue bots receive daggers from hires, pool gear, autogear, and `.tb gearup` after `.tb spec`; specs no longer keep weapons they cannot strike with.

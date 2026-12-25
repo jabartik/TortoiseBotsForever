@@ -246,7 +246,8 @@ inline std::string_view SpecForRole(uint8_t playerClass, Role role, int specTab 
     switch (playerClass)
     {
     case 1: // Warrior
-        return role == Role::Tank ? "prot" : "arms";
+        if (role == Role::Tank) return "prot";
+        return specTab == 1 ? "fury" : "arms";
     case 2: // Paladin
         if (role == Role::Tank) return "prot";
         if (role == Role::Healer || role == Role::Caster) return "holy";
@@ -489,6 +490,7 @@ struct Candidate
     uint8_t subClass = 0;
     uint8_t armourRank = 0;   // ArmourRank: 1 for the class's preferred armour type
     int32_t score = 0;
+    uint32_t mainHandDelay = 0;
 };
 
 struct Context
@@ -501,6 +503,12 @@ struct Context
     bool canDualWield = false;
     bool mainHandIsTwoHanded = false;
 };
+
+inline bool PrefersSlowMainHand(Context const& context)
+{
+    return context.slot == 15 && context.canDualWield &&
+        ai::IsDualWieldSpec(context.playerClass, SpecForRole(context.playerClass, context.role, context.specTab));
+}
 
 inline bool LevelAllows(Candidate const& candidate, uint32_t level)
 {
@@ -561,7 +569,8 @@ inline bool ArmorFallbackFits(Candidate const& candidate, Context const& context
 {
     if (candidate.itemClass != 4) // ITEM_CLASS_ARMOR
         return false;
-    if (context.slot == 16 && context.mainHandIsTwoHanded)
+    std::string_view const spec = SpecForRole(context.playerClass, context.role, context.specTab);
+    if (context.slot == 16 && (context.mainHandIsTwoHanded || ai::IsDualWieldSpec(context.playerClass, spec)))
         return false;
     if (!ai::IsClassicItemCandidate(candidate.itemId, candidate.requiredExpansion, candidate.quality, candidate.randomBonusListTemplateId))
         return false;
@@ -576,8 +585,7 @@ inline bool ArmorFallbackFits(Candidate const& candidate, Context const& context
         return false;
     if (!ai::InventoryTypeFitsSlot(candidate.inventoryType, context.slot))
         return false;
-    return ClassCanWearAnyArmorSubClass(context.playerClass, SpecForRole(context.playerClass, context.role, context.specTab),
-        context.level, context.slot, candidate.subClass);
+    return ClassCanWearAnyArmorSubClass(context.playerClass, spec, context.level, context.slot, candidate.subClass);
 }
 
 // Assassination and Subtlety need a dagger: Mutilate wants one in each hand, and Backstab/Ambush refuse any other main hand. The random
@@ -613,6 +621,9 @@ inline bool Eligible(Candidate const& candidate, Context const& context, bool ar
     policy.score = candidate.score;
 
     std::string_view const specName = SpecForRole(context.playerClass, context.role, context.specTab);
+    if (context.playerClass == 1 && !ai::WarriorHandUpgradeFits(specName, context.slot, candidate.inventoryType,
+        candidate.itemClass, context.canDualWield, context.mainHandIsTwoHanded))
+        return false;
     if (!RogueWeaponFitsSpec(candidate, context, specName))
         return false;
     if (ai::CandidateFitsSlotPolicy(policy, context.playerClass, specName,
@@ -621,12 +632,13 @@ inline bool Eligible(Candidate const& candidate, Context const& context, bool ar
     return armorFallback && ArmorFallbackFits(candidate, context);
 }
 
-// The base order: blue before green, then the role score, then the higher item level, then the lower item id (deterministic). The armour
-// type is not in it (see OrderCandidates), so this stays a strict weak order for std::sort.
+// Blue before green, then Fury main-hand delay, role score, item level and item ID. Armour type is handled separately.
 inline bool Preferred(Candidate const& candidate, Candidate const& other)
 {
     if (candidate.quality != other.quality)
         return candidate.quality > other.quality;
+    if (candidate.mainHandDelay != other.mainHandDelay)
+        return candidate.mainHandDelay > other.mainHandDelay;
     if (candidate.score != other.score)
         return candidate.score > other.score;
     if (candidate.itemLevel != other.itemLevel)
@@ -707,10 +719,14 @@ inline bool DuplicatesPairedSlot(uint32_t candidateId, uint32_t wornHereId, uint
 
 // Whether a worn piece gives way: the same role score, then the higher item level. An equal piece stays, which is the "only empty or
 // worse slots" rule (the id tie-break is for choosing between candidates, not for churning equal gear). Quality is deliberately not
-// a gate: a high-level green is not swapped for a low-level blue. Within the five percent band of OrderCandidates the preferred armour type
-// decides instead of the score (so a piece the command ordered first replaces the worn one, and the worn one does not replace it back).
+// a gate for ordinary slots. Within the five percent band of OrderCandidates, the preferred armour type decides.
 inline bool Replaces(Candidate const& candidate, Candidate const& worn)
 {
+    // Use the same quality and speed order for the Fury main hand on a repeated gearup.
+    if ((candidate.mainHandDelay || worn.mainHandDelay) && candidate.quality != worn.quality)
+        return candidate.quality > worn.quality;
+    if (candidate.mainHandDelay != worn.mainHandDelay)
+        return candidate.mainHandDelay > worn.mainHandDelay;
     if (candidate.armourRank != worn.armourRank && WithinArmourBand(candidate.score, worn.score))
         return candidate.armourRank > worn.armourRank;
     if (candidate.score != worn.score)
