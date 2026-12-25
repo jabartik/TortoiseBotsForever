@@ -158,10 +158,11 @@ class Wiring(unittest.TestCase):
 
     def test_each_summon_asks_again_whether_the_bot_is_still_ordered_and_free(self):
         summon = function_body(self.dungeon_cpp, r"void SummonBots\(Player\* player, Trip& trip, bool callerLeft, bool waitOver\)\s*\{")
-        self.assertIn("dtele::StillOrdered(group && group->IsMember(guid), trip.serial, s_newestOrder[guid.GetCounter()])", summon)
+        self.assertIn("dtele::StillOrdered(group && group->IsMember(guid), trip.serial, s_newestOrder[guid])", summon)
         self.assertIn("seen.battleground = SummonBarredByBattleground(player, bot);", summon)
         handle = function_body(self.dungeon_cpp, r"bool Handle\(Player\* player, bool gm, std::string_view tail\)\s*\{")
-        self.assertIn("s_newestOrder[bot.id.GetCounter()] = trip.serial;", handle)
+        self.assertIn("dtele::Claim(s_newestOrder, trip.serial, bots,", handle)
+        self.assertIn("MaySummonFromParty(player, ObjectAccessor::FindConnectedPlayer(guid))", handle)
         # the one bar `.bot summon` uses
         self.assertEqual(self.cpp.count("SummonBarredByBattleground(player, bot)"), 1)
 
@@ -193,7 +194,8 @@ class Wiring(unittest.TestCase):
                      "order_ends_silently_when_the_caller_left_the_group",
                      "order_gives_way_to_a_newer_order",
                      "order_leaves_a_bot_in_a_battleground",
-                     "order_names_at_most_ten_bots"):
+                     "order_names_at_most_ten_bots",
+                     "order_of_a_second_player_leaves_the_first_players_own_bot"):
             self.assertIn(f"case: {case}", self.unit, f"missing case {case}")
 
     def test_pure_rule_compiles_and_passes(self):

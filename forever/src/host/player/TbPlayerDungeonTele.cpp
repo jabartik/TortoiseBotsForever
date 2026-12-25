@@ -71,7 +71,7 @@ struct Trip
 
 std::unordered_map<ObjectGuid::LowType, Trip> s_trips;
 std::unordered_map<ObjectGuid::LowType, std::uint64_t> s_lastUseMs;
-std::unordered_map<ObjectGuid::LowType, std::uint64_t> s_newestOrder;   // bot -> the serial of the last trip that named it
+std::unordered_map<ObjectGuid, std::uint64_t> s_newestOrder;   // bot -> the serial of the last trip that claimed it (dtele::Claim)
 std::uint64_t s_serial = 0;
 
 std::uint64_t NowMs()
@@ -273,7 +273,7 @@ void SummonBots(Player* player, Trip& trip, bool callerLeft, bool waitOver)
         dtele::BotLook seen;
         // The group's member slots, not bot->GetGroup(): they also hold a bot that is between two maps or in a battleground.
         Group* const group = player->GetGroup();
-        seen.gone = !dtele::StillOrdered(group && group->IsMember(guid), trip.serial, s_newestOrder[guid.GetCounter()]);
+        seen.gone = !dtele::StillOrdered(group && group->IsMember(guid), trip.serial, s_newestOrder[guid]);
         Player* bot = ObjectAccessor::FindPlayer(guid);
         if (!bot || !bot->IsInWorld())
             return seen;
@@ -378,8 +378,10 @@ bool Handle(Player* player, bool gm, std::string_view tail)
     trip.key = d->key;
     trip.bots = bots;
     trip.serial = ++s_serial;
-    for (dtele::Pending<ObjectGuid> const& bot : bots)
-        s_newestOrder[bot.id.GetCounter()] = trip.serial;
+    dtele::Claim(s_newestOrder, trip.serial, bots, [player](ObjectGuid const& guid)
+    {
+        return MaySummonFromParty(player, ObjectAccessor::FindConnectedPlayer(guid));
+    });
     s_trips[me] = std::move(trip);
     TC_LOG_INFO("tortoisebots", "TortoiseBots: dungeon {}: {} teleported to {} ({} {:.1f} {:.1f} {:.1f}), {} bot(s) to follow", d->key,
         player->GetName(), dest->stone ? "the meeting stone" : "the entrance", dest->loc.GetMapId(), dest->loc.GetPositionX(),

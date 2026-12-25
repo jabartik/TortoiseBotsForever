@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace TortoiseBots
@@ -334,10 +335,11 @@ struct BotLook
 };
 
 // Asked again at every pass, so a summon after the wait obeys what the order obeyed: the bot is still in the caller's group,
-// and no later dungeon order (the caller's or another player's) has named it.
+// and no later dungeon order (the caller's or another player's) has claimed it (Claim). A bot this trip never claimed keeps
+// an older serial or none, and is answered by the summon right.
 inline bool StillOrdered(bool inCallersGroup, std::uint64_t trip, std::uint64_t newest)
 {
-    return inCallersGroup && trip == newest;
+    return inCallersGroup && newest <= trip;
 }
 
 // What the summon of one bot answered.
@@ -356,6 +358,16 @@ struct Pending
     Id id;
     std::string name;
 };
+
+// Which order a bot belongs to: `serial` is recorded as the newest one only for the bots its caller may summon, so another
+// player's order leaves an order over that player's own bots standing.
+template <typename Id, typename May>
+void Claim(std::unordered_map<Id, std::uint64_t>& newest, std::uint64_t serial, std::vector<Pending<Id>> const& bots, May may)
+{
+    for (Pending<Id> const& bot : bots)
+        if (may(bot.id))
+            newest[bot.id] = serial;
+}
 
 // What the caller is told, once, when nothing of the order is left to wait for.
 struct Outcome

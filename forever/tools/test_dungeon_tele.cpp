@@ -454,6 +454,7 @@ int main()
         CHECK(d::StillOrdered(true, 7, 7));
         CHECK(!d::StillOrdered(true, 7, 8));
         CHECK(!d::StillOrdered(false, 7, 7));
+        CHECK(d::StillOrdered(true, 7, 3) && d::StillOrdered(true, 7, 0));    // never claimed by this trip
         Play play;
         d::BotLook taken = Far();
         taken.gone = !d::StillOrdered(true, 7, 8);
@@ -461,6 +462,32 @@ int main()
         play.Pass();
         CHECK(play.asked[2] == 0 && play.pending.empty());
         CHECK(d::OutcomeLine("zf", play.out).empty());
+    }
+
+    // Two players in one group, one own bot each, order one after the other: neither order takes the other's own bot, so both come.
+    // case: order_of_a_second_player_leaves_the_first_players_own_bot
+    {
+        std::unordered_map<int, std::uint64_t> newest;
+        Play a, b;
+        for (Play* play : { &a, &b })
+        {
+            play->Add(1, "Abot", Far());
+            play->Add(2, "Bbot", Far());
+        }
+        a.looks[2].mayBring = false;
+        b.looks[1].mayBring = false;
+        d::Claim(newest, 1, a.pending, [&a](int id) { return a.looks[id].mayBring; });
+        d::Claim(newest, 2, b.pending, [&b](int id) { return b.looks[id].mayBring; });
+        for (int id : { 1, 2 })
+        {
+            a.looks[id].gone = !d::StillOrdered(true, 1, newest[id]);
+            b.looks[id].gone = !d::StillOrdered(true, 2, newest[id]);
+        }
+        a.Pass();
+        b.Pass();
+        CHECK(a.asked[1] == 1 && a.asked[2] == 0);
+        CHECK(b.asked[2] == 1 && b.asked[1] == 0);
+        CHECK(a.out.summoned == 1 && b.out.summoned == 1);
     }
 
     // No summon out of a battleground or arena, as `.bot summon`; the line says why.
