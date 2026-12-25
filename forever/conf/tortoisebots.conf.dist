@@ -1808,6 +1808,33 @@ TortoiseBots.Run.QuestSteps = 1
 TortoiseBots.Run.LootAheadOnDeath = 1
 
 #
+#    TortoiseBots.Run.HunterStepOutRealRange
+#        Description: With 1, a hunter's dead-zone step-out (`hunter step out`) names why each candidate point was
+#                     refused (idle pack, sight, path, tether, floor, too near) in its log line and the run trace,
+#                     and judges unpulled sleepers by their real waking range in 3D, their floor height and line of
+#                     sight along the whole walk instead of a flat 22 yd. A step that did not move waits 1 s before
+#                     the next attempt. Only in a dungeon, never a raid, in a run led by bots; solo hunters, parties
+#                     with a real player and raids stay as they are. Read on use, so `.reload config` applies it.
+#        Default:     0
+#
+
+TortoiseBots.Run.HunterStepOutRealRange = 0
+
+#
+#    TortoiseBots.Run.HunterStuckMelee
+#        Description: With 1, a hunter stuck in Auto Shot's minimum range with no dead-zone step left swings at a mob
+#                     in melee reach already held by the tank or another party member: he faces it and auto-attacks,
+#                     casts Raptor Strike and Mongoose Bite (and Wing Clip on a mob that hits him) without the reach
+#                     prerequisite and without switching kit, and goes back to shooting as soon as he can. Never
+#                     pulls a mob that is not in the fight, never leaves his stand or tether for it, and never
+#                     touches his pet. Only in a dungeon, never a raid, in a run led by bots; solo hunters, parties
+#                     with a real player and raids stay as they are. Read on use, so `.reload config` applies it.
+#        Default:     0
+#
+
+TortoiseBots.Run.HunterStuckMelee = 0
+
+#
 #    TortoiseBots.Run.HunterLoneWolf
 #        Description: A hunter bot that knows Lone Wolf (415370) dismisses its pet out of combat and does not call,
 #                     revive or initialize one, nor receive an automatic starter pet on login or level-up, so the

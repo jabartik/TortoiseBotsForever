@@ -167,6 +167,15 @@ void HunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
                              new NextAction("mongoose bite", ACTION_NORMAL + 0.5f),
                              new NextAction("wing clip", ACTION_NORMAL), NULL)));
 
+    // Stuck in the shot's dead zone with no step out left: face the tank-held mob in melee reach and swing
+    // without a kit switch or reach walk; Wing Clip a mob that hits the hunter. Off unless HunterStuckMelee.
+    triggers.push_back(new TriggerNode(
+        "hunter stuck melee",
+        NextAction::array(0, new NextAction("hunter stuck melee", ACTION_NORMAL + 1.5f),
+                             new NextAction("raptor strike", ACTION_NORMAL + 1.2f),
+                             new NextAction("mongoose bite", ACTION_NORMAL + 0.7f),
+                             new NextAction("wing clip on attacker", ACTION_NORMAL + 0.2f), NULL)));
+
     // PET-5: last resort below the HunterPetStrategy "call pet" node — the
     // engine falls through to this only when Call Pet is impossible
     // (unknown, on cooldown). Instant call strictly dominates the 20s tame.

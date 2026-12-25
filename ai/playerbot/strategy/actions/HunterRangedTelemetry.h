@@ -74,7 +74,8 @@ namespace ai
         return buf;
     }
 
-    inline void LogHunterRangedEvent(PlayerbotAI* ai, const std::string& event, const std::string& extra = "")
+    inline void LogHunterRangedEvent(PlayerbotAI* ai, const std::string& event, const std::string& extra = "",
+        time_t throttleSeconds = 5)
     {
         Player* bot = ai ? ai->GetBot() : nullptr;
         if (!bot || bot->GetClass() != CLASS_HUNTER)
@@ -93,7 +94,7 @@ namespace ai
             return;
 
         time_t const now = time(nullptr);
-        if (last->Get() && now - last->Get() < 5)
+        if (last->Get() && now - last->Get() < throttleSeconds)
             return;
         last->Set(now);
 

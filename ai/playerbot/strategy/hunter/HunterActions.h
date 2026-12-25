@@ -19,6 +19,14 @@ namespace ai
     // fallback has to stay available for that hunter.
     bool HunterHasLoadedRangedWeapon(PlayerbotAI* ai);
 
+    // TortoiseBots.Run.HunterStepOutRealRange / HunterStuckMelee: on only in a
+    // bot-led dungeon run (never a raid). Read on use so `.reload config` applies.
+    bool HunterStepOutRealRangeEnabled(Player* bot);
+    bool HunterStuckMeleeEnabled(Player* bot);
+    // The stuck-melee row: the mob is held by the tank/party, in melee reach,
+    // the dead-zone step is Stuck, and the key and its run gate are on.
+    bool HunterStuckMeleeActive(PlayerbotAI* ai, Unit* target);
+
     // [Turtle] Steady Shot weave gate: true when a Steady Shot started now
     // ends early enough that the next Auto Shot is not delayed. Shared by the
     // trigger and the action, because a queued basket can outlive the window.
@@ -44,6 +52,37 @@ namespace ai
 
     private:
         std::string targetName;
+    };
+
+    // Trades no kit and walks nowhere: when the hunter is stuck in the shot's
+    // dead zone with no safe step left, faces the tank-held mob in melee reach
+    // and arms the auto-attack swing (the pet is never ordered). Only in a
+    // bot-led dungeon run, key TortoiseBots.Run.HunterStuckMelee.
+    class HunterStuckMeleeAction : public Action
+    {
+    public:
+        HunterStuckMeleeAction(PlayerbotAI* ai) : Action(ai, "hunter stuck melee", 1) {}
+        bool isUseful() override
+        {
+            Unit* target = AI_VALUE(Unit*, "current target");
+            if (!ai::HunterStuckMeleeActive(ai, target))
+                return false;
+            return !(bot->GetVictim() == target && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) &&
+                sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT));
+        }
+        bool Execute(Event& event) override
+        {
+            (void)event;
+            Unit* target = AI_VALUE(Unit*, "current target");
+            if (!ai::HunterStuckMeleeActive(ai, target))
+                return false;
+            if (!sServerFacade.isInFront(bot, target, sPlayerbotAIConfig.sightDistance, CAST_ANGLE_IN_FRONT))
+                sServerFacade.SetFacingTo(bot, target);
+            if (bot->GetVictim() == target && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+                return true;
+            bot->Attack(target, true);
+            return bot->GetVictim() == target && bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING);
+        }
     };
 
     class CastAutoShotAction : public CastSpellAction
@@ -317,6 +356,12 @@ public:
     public:
         HunterMeleeRowAction(PlayerbotAI* ai, std::string spell) : CastMeleeSpellAction(ai, spell) {}
 
+        // The stuck-melee row is already in reach: never queue a reach walk.
+        std::string GetReachActionName() override
+        {
+            return ai::HunterStuckMeleeActive(ai, GetTarget()) ? std::string() : CastMeleeSpellAction::GetReachActionName();
+        }
+
         ActionThreatType getThreatType() override
         {
             Unit* target = GetTarget();
@@ -380,7 +425,8 @@ public:
         virtual bool isUseful()
         {
             Unit* target = GetTarget();
-            return CastMeleeSpellAction::isUseful() && (ai->HasStrategy("close", BotState::BOT_STATE_COMBAT) || bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING));
+            return CastMeleeSpellAction::isUseful() && (ai->HasStrategy("close", BotState::BOT_STATE_COMBAT) ||
+                bot->HasUnitState(UNIT_STATE_MELEE_ATTACKING) || ai::HunterStuckMeleeActive(ai, target));
         }
     };
 
