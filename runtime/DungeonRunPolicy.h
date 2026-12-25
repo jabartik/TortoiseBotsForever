@@ -1665,6 +1665,7 @@ static_assert(RunTuning{}.standPullAdoptArrival == true, "TortoiseBots.Run.Stand
 static_assert(RunTuning{}.questLootTooFarNext == false, "TortoiseBots.Run.QuestLootTooFarNext default is off");
 static_assert(RunTuning{}.refusedTeleportRetry == false, "TortoiseBots.Run.RefusedTeleportRetry default is off");
 static_assert(RunTuning{}.noPathStepBack == false, "TortoiseBots.Run.NoPathStepBack default is off");
+static_assert(RunTuning{}.retryRefusedMove == false, "TortoiseBots.Run.RetryRefusedMove default is off");
 static_assert(RunTuning{}.fleeFinishJoinerPct == 0, "TortoiseBots.Run.FleeFinishJoinerPct default is 0");
 static_assert(RunTuning{}.rescueArrivalCancel == false, "TortoiseBots.Run.RescueArrivalCancel default is off");
 static_assert(RunTuning{}.replanWalkToStand == false, "TortoiseBots.Run.ReplanWalkToStand default is off");
@@ -3945,7 +3946,7 @@ struct Run
     // names each of its steps so a live run is never silent about it (#904).
     struct EventNote
     {
-        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-ahead-blocked | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | pull-cancelled | pull-no-answer | pull-skipped | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped | hook | hazard-rest | hazard-rest-end | kill-order | late-answer-dropped | leave-later
+        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-ahead-blocked | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | pull-cancelled | pull-no-answer | pull-skipped | move-retry | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped | hook | hazard-rest | hazard-rest-end | kill-order | late-answer-dropped | leave-later
         std::string why;  // the line the glue writes
     };
     std::vector<EventNote> runEvents;
@@ -5762,6 +5763,7 @@ struct Run
     bool leadSeen = false;
     float leadLastX = 0.0f, leadLastY = 0.0f, leadLastZ = 0.0f; // the living lead bot's last spot
     NoPathBack::Memory noPathBack;      // TortoiseBots.Run.NoPathStepBack: the one short step before a NOPATH pause
+    RetryMove::MoveRetryState moveRetry; // TortoiseBots.Run.RetryRefusedMove: a refused walk of the lead bot, ordered again
     bool leadDied = false;
     // The owner's rule of 2026-10-17, "Party should wait if a party member
     // dies until it is back": every bot seen dead since the party was last
@@ -8274,6 +8276,8 @@ inline void AskAdjust(Run& r, AdjustKind kind, std::uint64_t guid = 0, std::uint
     r.adjustAsk = AdjustAsk{kind, guid, entry, r.step};
 }
 
+inline void MoveRetryEnd(Run& r, const std::string& how); // defined with MoveRetryTick below
+
 TB_RUN_FN void Pause(Run& r, const std::string& why)
 {
     // A rest row's walk to its point is bounded by a move row's own limit, but its failure rests the party where it
@@ -8285,6 +8289,7 @@ TB_RUN_FN void Pause(Run& r, const std::string& why)
     }
     r.adjustAsk = AdjustAsk{};
     r.noPathBack.phase = NoPathBack::StepPhase::Idle; // a resume sends its own orders (the step's one try stays spent)
+    MoveRetryEnd(r, "the run paused"); // TortoiseBots.Run.RetryRefusedMove: a wait does not outlive a pause
     r.gateHold = 0; // #1265: any pause starts the count over; a gate's own pause sets it after
     r.sneakState.Reset(); // #1265: a paused `sneak` row starts over at the resume; the host gives quiet and pets back (CancelRunWork)
     RescueLifeDisarm(r); // a paused run owes no rescue read: a resume arms its own
@@ -12682,6 +12687,8 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
     r.unreachableSkips.clear(); // a step done (MoveRefusedUnreachable puts its own skips back)
     r.noPathBack.phase = NoPathBack::StepPhase::Idle;
     r.noPathBack.step = static_cast<std::size_t>(-1); // ... and the next step has its own step back
+    MoveRetryEnd(r, "the step is over");
+    r.moveRetry = RetryMove::MoveRetryState(); // ... and its own retries
     r.unreachableMovePauses = 0; // a step done: a later return to it (a wipe go-back) starts its count over
     r.unreachableMovePaused = false;
     ClearApproachStand(r);
@@ -13703,6 +13710,7 @@ TB_RUN_FN bool Resume(Run& r, ResumeKind kind = ResumeKind::Player)
         r.unreachableMovePaused = false;
         r.unreachableMovePauses = 0;
     }
+    r.moveRetry = RetryMove::MoveRetryState(); // TortoiseBots.Run.RetryRefusedMove: a resume has its retries again
     bool const backOff = r.backOffPaused;
     r.heldPauseStep = static_cast<std::size_t>(-1); // a resumed step that pauses again for another reason names no skip
     r.state = State::Running;
@@ -18025,6 +18033,104 @@ inline bool NoPathStepBackTick(Run& r, const Facts& f, std::uint32_t dt, std::st
     return true;
 }
 
+// TortoiseBots.Run.RetryRefusedMove (runtime/NoPathStepBackPolicy.h, namespace RetryMove).
+// The end of one run of retries: its one run event. The tries spent on the step stay spent.
+inline void MoveRetryEnd(Run& r, const std::string& how)
+{
+    RetryMove::MoveRetryState& m = r.moveRetry;
+    if (!m.waiting && !m.sent)
+        return;
+    m.waiting = m.sent = false;
+    Run::EventNote event;
+    event.name = "move-retry";
+    event.why = "move-retry: " + std::to_string(m.tries) + " of " + std::to_string(RetryMove::kTries) + " retries of cmd " +
+        WithoutStayRange(m.first) + ", " + how;
+    r.runEvents.push_back(std::move(event));
+}
+
+// Everybody living and nobody fighting.
+inline bool MoveRetryQuiet(const Run& r, const Facts& f)
+{
+    return f.leadAlive && f.dead == 0 && !f.anyInCombat && !f.leadInCombat && !r.fighting;
+}
+
+// A refusal that would pause the run is answered by a wait and the order again instead. True: taken. `order`: the walk's
+// own plain move (a plan move, an approach hop, a pull's walk), refused `unreachable`; or the retry just sent.
+inline bool MoveRetryRefused(Run& r, const std::string& order, const std::string& answer, const Facts* facts)
+{
+    RetryMove::MoveRetryState& m = r.moveRetry;
+    bool const own = m.step == r.step && !m.order.empty() && order == m.order;
+    bool const walk = r.phase == Phase::Walk && order == MoveOrder(r.walkX, r.walkY, r.walkGoalZ, false);
+    if (!own && !walk)
+        return false;
+    bool const noWay = answer.compare(0, 11, "unreachable") == 0;
+    bool const allowed = Tuning().retryRefusedMove && !r.playerLed && facts && !facts->raid.on && r.state == State::Running &&
+        Current(r);
+    if (!noWay || !allowed || !MoveRetryQuiet(r, *facts))
+    {
+        MoveRetryEnd(r, !noWay ? "refused for another reason (" + FirstSentence(answer) + ")" : "no more retries now");
+        return false;
+    }
+    bool const same = own || (m.step == r.step && m.x == r.walkX && m.y == r.walkY && m.z == r.walkZ);
+    if (!same)
+    {
+        m = RetryMove::MoveRetryState();
+        m.step = r.step;
+        m.x = r.walkX;
+        m.y = r.walkY;
+        m.z = r.walkZ;
+    }
+    if (!m.waiting && !m.sent)
+    {
+        m.first = order;
+        m.answer = answer;
+    }
+    m.sent = false;
+    if (m.tries >= RetryMove::kTries)
+    {
+        m.waiting = true; // for the event alone
+        MoveRetryEnd(r, "refused again: paused");
+        PauseRefusedOrder(r, WithoutStayRange(m.first), m.answer);
+        return true;
+    }
+    m.waiting = true;
+    m.ms = 0;
+    r.note = "cmd " + order + " refused: " + answer + ": ordering it again in " + std::to_string(RetryMove::kGapMs / 1000) +
+        " s (retry " + std::to_string(m.tries + 1) + " of " + std::to_string(RetryMove::kTries) + ")";
+    return true;
+}
+
+// One tick of the wait. True: it holds the tick (`order`: the retry, when due). A fight or a death drops it and the run's
+// own rules take the tick; a tick after a retry with no refusal says it was taken.
+inline bool MoveRetryTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
+{
+    RetryMove::MoveRetryState& m = r.moveRetry;
+    if ((!m.waiting && !m.sent) || r.state != State::Running)
+        return false;
+    if (m.sent)
+    {
+        MoveRetryEnd(r, "the order was taken");
+        return false;
+    }
+    if (m.step != r.step || !MoveRetryQuiet(r, f))
+    {
+        MoveRetryEnd(r, "dropped: a fight, a death or another step");
+        EnterPhase(r, Phase::Begin); // the walk goes out again by the run's own rules
+        return false;
+    }
+    m.ms += dt;
+    if (m.ms < RetryMove::kGapMs)
+        return true;
+    ++m.tries;
+    m.waiting = false;
+    m.sent = true;
+    order = MoveOrder(m.x, m.y, m.z, false); // the row's own height, not the swim height read for a walk over deep water
+    m.order = order;
+    r.walkStillMs = 0;
+    r.note = "a refused move: retry " + std::to_string(m.tries) + " of " + std::to_string(RetryMove::kTries) + ", cmd " + order;
+    return true;
+}
+
 TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr,
     std::uint32_t orderNo = 0)
 {
@@ -18039,6 +18145,9 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         PauseRefusedOrder(r, WithoutStayRange(r.noPathBack.order), r.noPathBack.answer);
         return;
     }
+    // TortoiseBots.Run.RetryRefusedMove: the retry's own order refused: the next retry, or the pause it stands in for.
+    if (r.moveRetry.sent && order == r.moveRetry.order && MoveRetryRefused(r, order, answer, facts))
+        return;
     // #1265: the walk back to the dead player refused: no step's move, the run's line says it.
     if (!r.playerRaiseOrder.empty() && order == r.playerRaiseOrder)
     {
@@ -19214,6 +19323,9 @@ TB_RUN_FN void OrderRefused(Run& r, const std::string& sent, const std::string& 
         r.note = "cmd " + order + " refused: " + answer + ": looking for a spot one step away";
         return;
     }
+    // TortoiseBots.Run.RetryRefusedMove: the walk ordered again a few times, before the pause.
+    if (MoveRetryRefused(r, order, answer, facts))
+        return;
     PauseRefusedOrder(r, order, answer);
 }
 
@@ -60100,6 +60212,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
         if (!r.hold.empty())
         {
             r.noPathBack.phase = NoPathBack::StepPhase::Idle; // its spot and packs were read before the hold: dropped
+            MoveRetryEnd(r, "dropped: the run holds");
             if (!SummonHeldToLead(r, f, order))
             {
                 // A held summon still in flight: the step must not run on a
@@ -60124,7 +60237,7 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     }
     if (!held)
     {
-        if (NoPathStepBackTick(r, f, dt, order))
+        if (NoPathStepBackTick(r, f, dt, order) || MoveRetryTick(r, f, dt, order))
             r.runMs += dt; // the run's clock goes on while the step holds the tick
         else
             order = TickBodyGuarded(r, f, dt, lines, combatForRounds);
