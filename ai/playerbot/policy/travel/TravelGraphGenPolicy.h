@@ -10,11 +10,23 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <vector>
 
 namespace ai
 {
+    using TravelGenSkippedMaps = std::map<std::uint32_t, std::uint32_t>;
+
+    inline bool TravelGenAcceptMap(std::uint32_t mapId, bool hasMapEntry, TravelGenSkippedMaps* skipped)
+    {
+        if (hasMapEntry)
+            return true;
+        if (skipped)
+            ++(*skipped)[mapId];
+        return false;
+    }
+
     // First-boot density limits: each node links to at most 8 nearest neighbours within 400 yd, and skips a Detour query
     // when an existing graph route is already within 1.5x of the direct distance.
     constexpr std::uint32_t kTravelGenMaxLinksPerNode = 8;

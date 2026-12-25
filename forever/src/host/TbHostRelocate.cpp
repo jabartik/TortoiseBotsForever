@@ -399,6 +399,8 @@ void LoadStartZones()
             if (!info)
                 continue;
             WorldLocation const& loc = info->createPosition.Loc;
+            if (!sMapStore.LookupEntry(loc.GetMapId()))
+                continue;
             uint32 zoneId = 0;
             uint32 areaId = 0;
             sTerrainMgr.GetZoneAndAreaId(phaseShift, zoneId, areaId, loc.GetMapId(), loc.GetPositionX(),

@@ -216,6 +216,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Server owners
 
+- Startup skips travel points missing from the client map data and reports the affected map numbers and counts once.
 - The missing resist-gear table warning explains why swaps are skipped and lists the database files to apply.
 - Startup clears overlapping core hire brokers before bots can learn to travel to them, when bots and hiring are enabled.
 - If a config reload activates hiring with overlapping brokers still present, the log asks for a restart.

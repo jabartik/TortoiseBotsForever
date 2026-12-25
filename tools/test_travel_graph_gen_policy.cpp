@@ -162,6 +162,30 @@ namespace
 
 int main()
 {
+    struct MapEntry
+    {
+        bool hasFiles;
+    };
+    MapEntry const withFiles{ true }, withoutFiles{ false };
+    struct MapCase
+    {
+        std::uint32_t id;
+        MapEntry const* entry;
+        bool accepted;
+    };
+    MapCase const maps[] = {
+        { 0, &withFiles, true },
+        { 2981, nullptr, false },
+        { 1, &withoutFiles, true },
+    };
+    ai::TravelGenSkippedMaps skipped;
+    for (MapCase const& map : maps)
+        CHECK(ai::TravelGenAcceptMap(map.id, map.entry, &skipped) == map.accepted);
+    CHECK(skipped.size() == 1);
+    CHECK(skipped.at(2981) == 1);
+    CHECK(!ai::TravelGenAcceptMap(2981, false, &skipped));
+    CHECK(skipped.at(2981) == 2);
+
     std::cout << "Starting TravelGraphGenPolicy tests...\n";
 
     // Constants match the sparse first-boot density rules.

@@ -25,6 +25,9 @@ For what the settings mean, see [How configuration works](configuration.md).
 
 A working build environment for the pinned ForeverCore checkout (CMake, a C++ compiler, MySQL client libraries). Build the server itself first; the module is one more static library in that build.
 
+If the extracted client data (`Map.db2`) lacks a map, startup logs the map number and skipped point count, and bots will
+not travel there.
+
 ## Quick build
 
 From the root of the ForeverCore checkout:
