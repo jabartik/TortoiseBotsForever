@@ -47,6 +47,21 @@ constexpr int kMaxCount = 5;
 // The fight slots: a square grid on GM Island, only the points inside the radius.
 constexpr float kSlotStepYd = 50.0f;
 constexpr float kSlotRadiusYd = 200.0f;
+// The training island (GM Island, map 1): the slot grid is centred here and reaches 200 yd; a spellcheck's leash is 60 yd.
+// A login is sent to its homebind when it stands within this reach of the centre; no stored record is needed.
+constexpr std::uint32_t kIslandMapId = 1;
+constexpr float kIslandX = 16226.0f;
+constexpr float kIslandY = 16257.0f;
+constexpr float kIslandLoginRadiusYd = 260.0f;
+
+inline bool OnTrainingIsland(std::uint32_t mapId, float x, float y)
+{
+    if (mapId != kIslandMapId)
+        return false;
+    float const dx = x - kIslandX;
+    float const dy = y - kIslandY;
+    return dx * dx + dy * dy <= kIslandLoginRadiusYd * kIslandLoginRadiusYd;
+}
 
 // One update of a running fight. mobsAlive counts the spawns still alive; noContactMs is how long no living spawn has had the bot
 // as its victim or been the bot's victim. A bot that left the world is handled by the caller (`Gone`).
@@ -329,10 +344,21 @@ inline std::vector<Spot> GridSpots(float centerX, float centerY, float stepYd = 
     return spots;
 }
 
-// A bot that logs in standing on the arena's map is sent to its saved way home only when a record exists and no arena run holds it.
-inline bool SendHomeAtLogin(bool hasRecord, bool onArenaMap, bool arenaRunsForIt)
+// The pure decision at a bot login: one of our own free pool bots (never a player's alt or owned character), standing on the
+// training island, no arena/spellcheck fight still recorded for it, and no master. A bot with a real player as master is never moved.
+struct LoginHomeFacts
 {
-    return hasRecord && onArenaMap && !arenaRunsForIt;
+    bool poolBot = false;
+    std::uint32_t mapId = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    bool fightRunning = false;
+    bool hasMaster = false;
+};
+
+inline bool SendHomeAtLogin(LoginHomeFacts const& facts)
+{
+    return facts.poolBot && OnTrainingIsland(facts.mapId, facts.x, facts.y) && !facts.fightRunning && !facts.hasMaster;
 }
 } // namespace arena
 } // namespace TortoiseBots

@@ -146,17 +146,28 @@ class BenchWiringTest(unittest.TestCase):
         self.assertIn("spellcheck::TakenLine(", finish)
         self.assertIn("taken-by-player", finish + tick)
 
-    def test_spell_check_way_home_survives_a_stop(self):
+    def test_spell_check_login_home_is_a_rule_not_a_table(self):
         engine = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")[0]
-        launch = engine[engine.index("bool LaunchFight("):engine.index("bool Launch(")]
-        # RED on the old code: the way home lived in memory only; the record is written before the teleport to the island.
-        self.assertLess(launch.index("SaveHome("), launch.index("TeleportTo(WorldLocation(kIslandMapId"))
-        self.assertIn("ForgetHome(", engine[engine.index("void Finish("):engine.index("void TickFight(")])
+        # RED on the old code: the table stored a way home and OnBotLogin read it for every bot on map 1.
+        self.assertNotIn("tb_arena_home", engine)
+        for gone in ("SaveHome(", "ForgetHome(", "LoadSavedHomes(", "HomeStoreReady(", "no-home-record"):
+            self.assertNotIn(gone, engine)
+        self.assertFalse((ROOT / "forever/sql/characters/2026_12_25_00_tb_arena_home.sql").exists())
+        self.assertNotIn("tb_arena_home", read("forever/sql/README.md"))
+        # Only our own free pool bot, on the island with no master and no fight running, goes to its homebind at login.
         login = engine[engine.index("void OnBotLogin("):engine.index("bool HoldsAi(")]
-        self.assertLess(login.index("kIslandMapId"), login.index("LoadSavedHomes("))
+        self.assertIn("IsFreePoolBot(", login)
+        self.assertIn("MasterOf(", login)
+        self.assertIn("Fights().count(", login)
         self.assertIn("SendHomeAtLogin(", login)
+        self.assertLess(login.index("OnTrainingIsland("), login.index("SendHomeAtLogin("))
+        self.assertIn("TeleportTo(bot->m_homebind", login)
+        self.assertLess(login.index("SendHomeAtLogin("), login.index("TeleportTo(bot->m_homebind"))
         self.assertIn("TortoiseBots::arena::OnBotLogin(player);", read("forever/src/TbScripts.cpp"))
-        self.assertIn("tb_arena_home", read("forever/sql/characters/2026_12_25_00_tb_arena_home.sql"))
+        for rel in ("docs/server/admin-commands.md", "forever/docs/TB-COMMANDS.md"):
+            self.assertNotIn("stored when the check starts", read(rel), rel)
+            self.assertNotIn("saved on GM Island", read(rel), rel)
+            self.assertIn("homebind", read(rel), rel)
 
     def test_spell_check_heal_expectation_comes_from_data_only(self):
         cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")

@@ -11,7 +11,6 @@
 
 
 #include "TbBotMgr.h"
-#include "host/TbCharStore.h"
 #include "host/TbH3.h"
 #include "host/TbSpellHelpers.h"
 #include "host/run/TbRunHooks.h"
@@ -63,9 +62,6 @@ using namespace h3;
 
 namespace
 {
-constexpr uint32 kIslandMapId = 1;
-constexpr float kIslandX = 16226.0f;
-constexpr float kIslandY = 16257.0f;
 constexpr float kIslandZ = 13.0f;
 constexpr float kSlotArriveYd = 5.0f;
 constexpr float kSpawnDistanceYd = 20.0f;
@@ -514,63 +510,6 @@ std::map<uint64, uint32>& Returning()
     return returning;
 }
 
-// The way home outlives the process: a bot saved on the island after a server stop or a logout is sent home at its next login.
-constexpr char const* kHomeTable = "tb_arena_home";
-
-std::map<uint64, Home>& SavedHomes()
-{
-    static std::map<uint64, Home> homes;
-    return homes;
-}
-
-bool HomeStoreReady()
-{
-    static bool created = false;
-    if (!created)
-    {
-        created = true;
-        TbCharStore::Execute("CREATE TABLE IF NOT EXISTS `tb_arena_home` (`guid` int unsigned NOT NULL, `map` int unsigned NOT NULL, "
-            "`x` float NOT NULL, `y` float NOT NULL, `z` float NOT NULL, `o` float NOT NULL, PRIMARY KEY (`guid`)) ENGINE=InnoDB DEFAULT CHARSET=utf8");
-    }
-    return TbCharStore::HasColumns(kHomeTable, { "guid", "map", "x", "y", "z", "o" });
-}
-
-void LoadSavedHomes()
-{
-    static bool loaded = false;
-    if (loaded)
-        return;
-    loaded = true;
-    if (!TbCharStore::HasColumns(kHomeTable, { "guid", "map", "x", "y", "z", "o" }))
-        return;
-    if (QueryResult rows = TbCharStore::Query("SELECT `guid`, `map`, `x`, `y`, `z`, `o` FROM `tb_arena_home`"))
-        do
-        {
-            Field* f = rows->Fetch();
-            SavedHomes()[f[0].GetUInt32()] = Home{ f[1].GetUInt32(), f[2].GetFloat(), f[3].GetFloat(), f[4].GetFloat(), f[5].GetFloat() };
-        } while (rows->NextRow());
-}
-
-bool SaveHome(ObjectGuid guid, Home const& home)
-{
-    LoadSavedHomes();
-    if (!HomeStoreReady())
-        return false;
-    TbCharStore::Execute("REPLACE INTO `tb_arena_home` (`guid`, `map`, `x`, `y`, `z`, `o`) VALUES (" + std::to_string(guid.GetCounter()) +
-        ", " + std::to_string(home.mapId) + ", " + std::to_string(home.x) + ", " + std::to_string(home.y) + ", " +
-        std::to_string(home.z) + ", " + std::to_string(home.o) + ")");
-    SavedHomes()[guid.GetCounter()] = home;
-    return true;
-}
-
-void ForgetHome(ObjectGuid guid)
-{
-    LoadSavedHomes();
-    if (!SavedHomes().erase(guid.GetCounter()))
-        return;
-    TbCharStore::Execute("DELETE FROM `tb_arena_home` WHERE `guid` = " + std::to_string(guid.GetCounter()));
-}
-
 // A player other than the requester has the bot: a master (also one that is not in the world right now) or a group mate.
 bool TakenByOtherPlayer(Player* bot, ObjectGuid requester)
 {
@@ -691,13 +630,8 @@ void Finish(Fight& fight, Outcome arenaOutcome, bench::Outcome benchOutcome = be
         if (!bot->IsBeingTeleported())
             if (bot->TeleportTo(WorldLocation(fight.home.mapId, fight.home.x, fight.home.y, fight.home.z, fight.home.o),
                 TELE_TO_NOT_UNSUMMON_PET))
-            {
                 Returning()[fight.botGuid.GetCounter()] = 0;
-                ForgetHome(fight.botGuid);
-            }
     }
-    else if (bot)
-        ForgetHome(fight.botGuid);
     FreeSlot(fight.slot);
 }
 
@@ -926,15 +860,9 @@ bool LaunchFight(Player* bot, Fight&& fight, int& slot, char const*& why)
     fight.kit = CombatStrategies(bot);
     fight.pet = HasLivingPet(bot);
     fight.home = Home{ bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation() };
-    if (!SaveHome(bot->GetGUID(), fight.home))
-    {
-        why = "no-home-record";
-        return false;
-    }
 
     if (!bot->TeleportTo(WorldLocation(kIslandMapId, spot.x, spot.y, spot.z, bot->GetOrientation()), TELE_TO_NOT_UNSUMMON_PET))
     {
-        ForgetHome(bot->GetGUID());
         why = "busy";
         return false;
     }
@@ -1156,22 +1084,28 @@ bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
 
 void OnBotLogin(Player* bot)
 {
-    if (!bot || bot->GetMapId() != kIslandMapId)
+    if (!bot)
         return;
-    LoadSavedHomes();
-    auto const saved = SavedHomes().find(bot->GetGUID().GetCounter());
-    bool running = false;
+    BotMgr const& mgr = BotMgr::Instance();
+    ObjectGuid const guid = bot->GetGUID();
+    LoginHomeFacts facts;
+    facts.poolBot = mgr.IsFreePoolBot(guid);
+    facts.mapId = bot->GetMapId();
+    facts.x = bot->GetPositionX();
+    facts.y = bot->GetPositionY();
+    facts.hasMaster = !mgr.MasterOf(guid).IsEmpty();
+    if (facts.poolBot && OnTrainingIsland(facts.mapId, facts.x, facts.y) && !facts.hasMaster)
     {
         std::lock_guard<std::mutex> lock(FightsMutex());
-        running = Fights().count(bot->GetGUID().GetCounter()) != 0;
+        facts.fightRunning = Fights().count(guid.GetCounter()) != 0;
     }
-    if (!SendHomeAtLogin(saved != SavedHomes().end(), true, running))
+    if (!SendHomeAtLogin(facts))
         return;
-    Home const home = saved->second;
-    if (bot->TeleportTo(WorldLocation(home.mapId, home.x, home.y, home.z, home.o), TELE_TO_NOT_UNSUMMON_PET))
+    if (bot->TeleportTo(bot->m_homebind, TELE_TO_NOT_UNSUMMON_PET))
     {
-        Returning()[bot->GetGUID().GetCounter()] = 0;
-        ForgetHome(bot->GetGUID());
+        Returning()[guid.GetCounter()] = 0;
+        TC_LOG_INFO("tortoisebots", "[ARENA] login home bot={} to map={} x={:.1f} y={:.1f}",
+            bot->GetName(), bot->m_homebind.GetMapId(), bot->m_homebind.GetPositionX(), bot->m_homebind.GetPositionY());
     }
 }
 
