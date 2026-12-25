@@ -74,13 +74,13 @@ void FuryWarriorStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "instant slam",
         NextAction::array(0, new NextAction("slam", ACTION_HIGH + 2), NULL)));
 
-    // Turtle-only spell: no Forever class can learn it (no SkillLineAbility row on 70959).
+    // The single-target row uses the same splash safety checks as the pack row.
     triggers.push_back(new TriggerNode(
         "whirlwind",
         NextAction::array(0, new NextAction("whirlwind", ACTION_NORMAL + 2), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "heroic strike",
+        "fury heroic strike",
         NextAction::array(0, new NextAction("heroic strike", ACTION_NORMAL + 1), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -307,7 +307,7 @@ void FuryWarriorBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
     WarriorBoostStrategy::InitCombatTriggers(triggers);
 
     triggers.push_back(new TriggerNode(
-        "death wish",
+        "fury death wish",
         NextAction::array(0, new NextAction("death wish", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
@@ -315,7 +315,7 @@ void FuryWarriorBoostStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
         NextAction::array(0, new NextAction("retaliation", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "recklessness",
+        "fury recklessness",
         NextAction::array(0, new NextAction("recklessness", ACTION_HIGH), NULL)));
 }
 

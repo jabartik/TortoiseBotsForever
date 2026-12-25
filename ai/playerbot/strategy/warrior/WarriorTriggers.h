@@ -320,4 +320,20 @@ namespace ai
             return bot->GetWeaponForAttack(BASE_ATTACK, true) != nullptr;
         }
     };
+
+    class FuryHeroicStrikeTrigger : public HeroicStrikeTrigger
+    {
+    public:
+        FuryHeroicStrikeTrigger(PlayerbotAI* ai) : HeroicStrikeTrigger(ai) {}
+        std::string getName() override { return "fury heroic strike"; }
+        bool IsActive() override;
+    };
+
+    class FuryDamageCooldownTrigger : public BoostTrigger
+    {
+    public:
+        FuryDamageCooldownTrigger(PlayerbotAI* ai, std::string spell) : BoostTrigger(ai, spell) {}
+        std::string getName() override { return "fury " + spell; }
+        bool IsActive() override;
+    };
 }

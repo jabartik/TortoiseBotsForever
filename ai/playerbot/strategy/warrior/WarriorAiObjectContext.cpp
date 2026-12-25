@@ -130,6 +130,9 @@ namespace ai
                 creators["sweeping strikes near cc"] = [](PlayerbotAI* ai) { return new SweepingStrikesNearCcTrigger(ai); };
                 creators["hamstring"] = [](PlayerbotAI* ai) { return new HamstringTrigger(ai); };
                 creators["death wish"] = [](PlayerbotAI* ai) { return new DeathWishTrigger(ai); };
+                creators["fury death wish"] = [](PlayerbotAI* ai) {
+                    return new FuryDamageCooldownTrigger(ai, "death wish");
+                };
                 creators["battle shout"] = [](PlayerbotAI* ai) { return new BattleShoutTrigger(ai); };
                 creators["rend"] = [](PlayerbotAI* ai) { return new RendDebuffTrigger(ai); };
                 creators["rend on attacker"] = [](PlayerbotAI* ai) { return new RendDebuffOnAttackerTrigger(ai); };
@@ -157,6 +160,7 @@ namespace ai
                 creators["bloodthirst"] = [](PlayerbotAI* ai) { return new BloodthirstTrigger(ai); };
                 creators["whirlwind"] = [](PlayerbotAI* ai) { return new WhirlwindTrigger(ai); };
                 creators["heroic strike"] = [](PlayerbotAI* ai) { return new HeroicStrikeTrigger(ai); };
+                creators["fury heroic strike"] = [](PlayerbotAI* ai) { return new FuryHeroicStrikeTrigger(ai); };
                 creators["spearing strike"] = [](PlayerbotAI* ai) { return new SpearingStrikeTrigger(ai); };
                 creators["victory rush"] = [](PlayerbotAI* ai) { return new VictoryRushTrigger(ai); };
                 creators["berserker rage"] = [](PlayerbotAI* ai) { return new BerserkerRageBuffTrigger(ai); };
@@ -177,6 +181,9 @@ namespace ai
                 creators["intercept and far enemy"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "enemy is out of melee", "intercept can cast"); };
                 creators["intercept and rage"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "intercept and far enemy", "light rage available"); };
                 creators["recklessness"] = [](PlayerbotAI* ai) { return new RecklessnessTrigger(ai); };
+                creators["fury recklessness"] = [](PlayerbotAI* ai) {
+                    return new FuryDamageCooldownTrigger(ai, "recklessness");
+                };
                 creators["master strike"] = [](PlayerbotAI* ai) { return new MasterStrikeTrigger(ai); };
                 creators["slam"] = [](PlayerbotAI* ai) { return new SlamTrigger(ai); };
             }

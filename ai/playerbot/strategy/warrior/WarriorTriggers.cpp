@@ -217,3 +217,20 @@ bool VictoryRushTrigger::IsActive()
     Unit* target = GetTarget();
     return target && bot->IsWithinMeleeRange(target);
 }
+
+bool FuryHeroicStrikeTrigger::IsActive()
+{
+    return (ai->IsTank(bot) || AI_VALUE2(uint8, "rage", "self target") > (bot->GetLevel() < 40 ? 30 : 50))
+        && HeroicStrikeTrigger::IsActive();
+}
+
+bool FuryDamageCooldownTrigger::IsActive()
+{
+    if (ai->IsTank(bot))
+        return BoostTrigger::IsActive();
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    return ai->IsStateActive(BotState::BOT_STATE_COMBAT) && target && target->IsAlive() &&
+        target->HealthAbovePct(60) && bot->IsWithinMeleeRange(target) &&
+        BuffTrigger::IsActive() && ai->CanCastSpell(spell, bot);
+}
