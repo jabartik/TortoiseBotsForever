@@ -131,7 +131,7 @@ namespace ai
         // clear the leave window (TakeWonLootFetch consumes the mark).
         void NoteWonLootFetch(ObjectGuid guid);
         bool TakeWonLootFetch(ObjectGuid guid);
-        // Read-only peek at the won-loot fetch mark (same 120 s TTL): the fetch is the bot's own walk.
+        // Read-only peek at the won-loot fetch mark (the won-loot pending window, 180 s): the fetch is the bot's own walk.
         bool HasWonLootFetch(ObjectGuid guid) const;
         // A won-roll fetch refused by the idle-pack walk guard: the source stays queued and is
         // held out of the stack for kWonLootPackHoldSec (20 s), then offered again while the

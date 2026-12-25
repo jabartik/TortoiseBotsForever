@@ -133,7 +133,7 @@ class InterruptOrder(unittest.TestCase):
         self.assertNotIn("kInterruptBackupDelayMs", ROTATION)
         self.assertNotIn("InterruptBackupDue", ROTATION)
         self.assertIn("InterruptRotationPick(", ROTATION)
-        self.assertIn("if (k.guid == guid && k.ready && k.inRange)", ROTATION)
+        self.assertIn("if (k.guid == guid && k.ready && k.inRange && k.needsSwap == swap)", ROTATION)
         # The cast clock and the claim are per cast instance.
         self.assertIn("kInterruptCastStartToleranceMs", ROTATION)
         self.assertIn("kInterruptClaimHoldMs", ROTATION)
@@ -147,7 +147,7 @@ class InterruptOrder(unittest.TestCase):
         self.assertIn("std::set<std::uint64_t> passedOver;", ROTATION)
         self.assertIn("cast->passedOver.insert(cast->kicker);", ROTATION)
         self.assertIn("fight.order.push_back(k.guid);", ROTATION)
-        self.assertIn("nowMs - cast->claimMs >= kInterruptClaimHoldMs", ROTATION)
+        self.assertIn("nowMs - cast->claimMs >= cast->holdMs", ROTATION)
         # A kicker the order never had writes no rank, not a fake rank 0.
         note = brace_body(ROTATION, "static int NoteKick(")
         self.assertIn("return kInterruptNoRank;", note)

@@ -688,6 +688,89 @@ void TestHoldAfterRelease()
     CHECK(L::MayHoldAfterRelease(true, true));
 }
 
+// `.tb master <bot> <member who does not lead>`: the bot takes its master and the party stays. Before, the first tick read the lead as a leader
+// change, released the binding, and a commander with no client took every bot out of the party.
+void TestSideLead()
+{
+    CHECK(L::SideLead(true, false, false));
+    CHECK(!L::SideLead(true, true, false));     // the bot leads its party
+    CHECK(!L::SideLead(true, false, true));     // the commander leads it (player-led)
+    CHECK(!L::SideLead(false, false, false));   // no party
+    for (uint32_t const kind : { uint32_t(L::FlagInParty), 0u })
+    {
+        L::Stored side = Party();
+        side.flags = kind | L::FlagSideLead;
+        L::Facts facts = Healthy();
+        facts.leadIsLeader = false;
+        facts.commanderInGroup = kind != 0;
+        facts.realPlayerInGroup = true;
+        CHECK(L::Decide(side, facts) == L::End::None);
+        // It still ends with its lead, and its release touches no party.
+        facts.leadInWorld = false;
+        CHECK(L::Decide(side, facts) == L::End::LeadLeft);
+        CHECK(!L::ReleaseReachesParty(L::Kind::Normal, side.flags));
+        CHECK(!L::Valid(side));                 // never a stored row
+    }
+}
+
+// `.tb master <lead> none`: only the named bot loses its master. Before, another bot took the record over with the old flags while the named bot still
+// led the party: the next tick read a leader change and released everybody (a bot commander then took every bot out of the party).
+void TestHandOver()
+{
+    for (uint32_t const kind : { uint32_t(L::FlagInParty), 0u })   // a commander in the party (bot or player) and one outside it
+    {
+        L::Stored rest = Party();
+        rest.flags = kind;
+        rest.lead = Heal;
+        rest.members = { Heal, Dps };
+        L::Facts facts = Healthy();
+        facts.leadIsLeader = false;             // the released Tank still leads the party
+        facts.leaderGuid = Tank;
+        facts.commanderInGroup = kind != 0;
+        CHECK(L::Decide(rest, facts) == L::End::LeaderChanged);    // what the old flags earn
+        rest.flags = L::HandOverFlags(rest.flags, true, false, false);
+        CHECK(L::Decide(rest, facts) == L::End::None);
+        CHECK(!L::ReleaseReachesParty(L::Kind::Normal, rest.flags));   // no later end takes a bot, hired or not, out of the party
+    }
+    // The commander holds the party's lead himself, or the new lead bot does: nothing to add, the row stays stored.
+    CHECK(L::HandOverFlags(L::FlagInParty | L::FlagPlayerLed, true, false, true) == (L::FlagInParty | L::FlagPlayerLed));
+    CHECK(L::HandOverFlags(L::FlagInParty, true, true, false) == L::FlagInParty);
+
+    // Who takes over: a bot of the lead's party that is still this commander's, a living one first, then the record's order.
+    std::vector<uint64_t> const others = { Heal, Dps };
+    CHECK(L::Successor(Cmd, others, { { Dps, Cmd, true }, { Heal, Cmd, true } }) == Heal);
+    CHECK(L::Successor(Cmd, others, { { Heal, Cmd, false }, { Dps, Cmd, true } }) == Dps);
+    CHECK(L::Successor(Cmd, others, { { Heal, Cmd, false } }) == Heal);
+    CHECK(L::Successor(Cmd, others, { { Heal, 999, true } }) == 0);    // another commander's now
+    CHECK(L::Successor(Cmd, others, { { 500, Cmd, true } }) == 0);     // a party bot that is no member (a hired one) never takes over
+    // Which members stay bound after the release: not the named bot, not one of another commander or of a match, and not one that can never come
+    // back (a dismissed hire, a deleted character).
+    CHECK((L::Staying(Cmd, { { Tank, Cmd }, { Heal, Cmd }, { Dps, Cmd } }, { Tank }) == std::vector<uint64_t>{ Heal, Dps }));
+    CHECK(L::Staying(Cmd, { { Tank, Cmd }, { Heal, Cmd, true } }, { Tank }).empty());          // a dismissed hire holds nothing
+    CHECK(L::Staying(Cmd, { { Tank, Cmd }, { Heal, 999 } }, { Tank }).empty());
+    CHECK(L::Staying(Cmd, { { Tank, Cmd }, { Heal, Cmd, false, true } }, { Tank }).empty());
+    // An offline member and one out of the party stay bound; neither is in the party, so neither takes over, and neither refuses the release.
+    auto const away = L::Staying(Cmd, { { Tank, Cmd }, { Heal, Cmd } }, { Tank });
+    CHECK((away == std::vector<uint64_t>{ Heal }));
+    CHECK(L::Successor(Cmd, away, { { Tank, Cmd, true } }) == 0);
+    CHECK(!L::BoundThrough(Tank, { Tank }, { { Tank, Cmd, true } }));
+
+    // Bots bound to the named bot (a run's party) reach the commander through it: releasing it alone would cut them off.
+    CHECK(L::BoundThrough(Tank, { Tank }, { { Tank, Cmd, true }, { Heal, Tank, true } }));
+    CHECK(!L::BoundThrough(Tank, { Tank, Heal }, { { Tank, Cmd, true }, { Heal, Tank, true } }));
+    CHECK(!L::BoundThrough(Tank, { Tank }, { { Tank, Cmd, true }, { Heal, Cmd, true } }));
+
+    // A raid of forty: any bot of the party takes over, not only one of the first five.
+    std::vector<uint64_t> raid;
+    std::vector<L::PartyBot> party;
+    for (uint64_t bot = 1000; bot < 1039; ++bot)
+    {
+        raid.push_back(bot);
+        party.push_back({ bot, Cmd, bot == 1038 });
+    }
+    CHECK(L::Successor(Cmd, raid, party) == 1038);
+}
+
 void TestBindReleaseTakes()
 {
     // The end of a commander's binding takes every host bot of the party, and clears every released bot's master - except a companion the
@@ -919,6 +1002,8 @@ int main()
     TestReleaseSet();
     TestReleaseEntries();
     TestHoldAfterRelease();
+    TestSideLead();
+    TestHandOver();
     TestBindReleaseTakes();
     TestBgCommandGate();
     TestPickLead();

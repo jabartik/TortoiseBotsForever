@@ -174,6 +174,13 @@ namespace ai
         return wonAtSec <= 0 || (nowSec - wonAtSec) >= kWonLootPendingTimeoutSec;
     }
 
+    // The won-roll fetch mark lives the same 180 s as the pending entry and the queued corpse
+    // (LootObjectStack: HasWonLootFetch / TakeWonLootFetch / NoteWonLootFetch pruning).
+    inline bool WonLootFetchMarkFresh(std::int64_t markedAtSec, std::int64_t nowSec)
+    {
+        return nowSec - markedAtSec <= kWonLootPendingTimeoutSec;
+    }
+
     // One bag slot a room-making pass may throw out. The call site fills it
     // with the facts that make an item untouchable (quest, tool, ammo, a
     // reagent a spell uses, key, hearthstone, a bag, the guild's order stock).

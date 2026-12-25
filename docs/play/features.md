@@ -47,7 +47,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | You set how the bots play a boss: kill order, area spells, fear, other crowd control, the tank's position (the addon's Boss plans view, or `.bot tactics`) | Yes | `TortoiseBots.Player.BossPlans = 1` | [Boss plans](boss-tactics.md#boss-plans) |
 | `.bot follow`, `stay`, `attack`, `flee` give a bot one order | Always | — | [Whisper commands](commands/whispers.md) |
 | A quest you share with your party is taken by your own bots; a hired companion turns it down, so the next share reaches it | Always | — | — |
-| An own bot low on arrows, bullets or a thrown weapon says `I am low on arrows` in party chat once per 10 minutes; it never gets free ammunition | Always | — | [Party ammo](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunammorefill) |
+| An own bot low on arrows, bullets or a thrown weapon says `I am low on arrows` in party chat once per 10 minutes; this refill never gives it free ammunition | Always | — | [Party ammo](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunammorefill) |
 | `.bot maintenance <bot>` refills the kit and repairs | No | `AiPlayerbot.OwnedBotMaintenanceEnabled = 0` | [Maintenance](commands/roster-and-hiring.md#maintenance) |
 | `.bot autogear <bot>` dresses an owned bot in fitting gear | No | `AiPlayerbot.OwnedBotAutogearEnabled = 0` | [Autogear](commands/roster-and-hiring.md#gearing) |
 | `.autogear` for your own player character | GM only | `AiPlayerbot.PlayerAutogearForAll = 0` | [Autogear](commands/roster-and-hiring.md#autogear) |
@@ -89,7 +89,7 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 | `interrupt` picks a party member who can interrupt | Always | — | [Addon actions](commands/party-actions.md#addon-action-buttons) |
 | `focus skull` marks your target and sends the party at it | Always | — | [Addon actions](commands/party-actions.md#addon-action-buttons) |
 | `cc clear` clears a crowd-control mark | Always | — | [Crowd control](commands/party-actions.md#crowd-control) |
-| Assigning a party CC mark (`cc <mark>`) | No | — | [Known limitations](known-limitations.md) |
+| `cc <mark> [bot]` puts a crowd-control mark on your target | Always | — | [Crowd control](commands/party-actions.md#crowd-control) |
 | Behaviour toggles: `loot`, `aoe`, `autocc`, `savemana`, `boost`, `threat`, `potions`, `mimic`, `spread`, `hold`, `noblink`, `offheal`, `offdps` | Always | — | [`.bot behavior`](commands/bot-panel.md) |
 | A shaman's totem set, a paladin's blessing, an aura/aspect/poison/sting/pet choice | Always | — | [`.bot choice`](commands/bot-panel.md) |
 | `rest`, `drink`, `eat`, `repair`, `sell`, `learn`, `release` orders | Always | — | [Whisper commands](commands/whispers.md) |
@@ -123,9 +123,9 @@ Bots do not start a fight with a neutral or friendly quest giver on their own; t
 | A commanded bot's body in a dungeon releases and returns after the backstop | Yes | `TortoiseBots.Slice.DeadBackstopSeconds = 180` | [Wipes](dungeons-and-raids.md#dead-bots) |
 | In a party led by you, a healer walks to dead members and after a wipe the bots come back together | Always | — | [Dead bots](dungeons-and-raids.md#dead-bots) |
 | A bot far behind holds before a skipped pack | No | `AiPlayerbot.DungeonFollowHoldBeforePacks = 0` | [Following](dungeons-and-raids.md#following-and-catching-up) |
-| Run leader walks a stored dungeon plan (a server-admin command) | Yes | `AiPlayerbot.DungeonSelfClear = 1` | [Run leader](dungeon-run-leader.md) |
+| Run leader walks a stored dungeon plan (`.bot run`; a GameMaster can also use `.tb run`) | Yes | `AiPlayerbot.DungeonSelfClear = 1` | [Run leader](dungeon-run-leader.md) |
 | Raid consumables: raid bots keep up their role's flask and elixirs, a food buff and a weapon stone or oil from their bags, or as a free cast; a levelling bot eats Well Fed food in the open world too | No | `TortoiseBots.RaidConsumables = 0` | [Configuration](../server/configuration.md) |
-| Boss rules in raids (rows ship for Naxxramas and Ahn'Qiraj) | Yes | `AiPlayerbot.DungeonTactics = 1` (some rule kinds have their own keys) | [Boss tactics](boss-tactics.md#raids) |
+| Boss rules in raids (rows ship for Naxxramas and Ahn'Qiraj; no raid is proven by a live run yet) | Yes | `AiPlayerbot.DungeonTactics = 1` (some rule kinds have their own keys) | [Boss tactics](boss-tactics.md#raids) |
 | Bots join the multi-user objects you use (the Uldaman altars, the UBRS Blackrock Altar, a summoning ritual) | No | `TortoiseBots.RitualFill.Enable = 0` | [Whispers](commands/whispers.md#multi-user-objects-and-summons) |
 | A warlock bot summons a group member (`ritual <name>`) or stones one (`soulstone [name]`); `use <object>` sends one bot | No | `TortoiseBots.ObjectUse.Commands = 0` | [Whispers](commands/whispers.md#multi-user-objects-and-summons) |
 | Resistance gear swapped before a raid boss's school | No | `TortoiseBots.RaidResistGear.Enable = 0` | [Resist gear](resist-gear.md) |
@@ -193,8 +193,8 @@ Bots do not start a fight with a neutral or friendly quest giver on their own; t
 
 | Feature | On? | Where | More |
 | :--- | :---: | :--- | :--- |
-| Send a bot in your guild to farm, buy or craft an item for the guild bank | Yes | `.tb guildorder create <bot> <item> <amount> [farm\|craft\|buy]` | [Guild orders](guild-orders.md) |
-| A dedicated crafting order with a status board | Yes | `.tb craftorder create <bot> <item> <amount>` | [Guild orders](guild-orders.md) |
+| Send a bot in your guild to farm or craft an item for the guild bank (Buy orders are off by default) | Yes | The addon's Guild tab; `.tb guildorder` is GameMaster-only; Buy: `AiPlayerbot.GuildOrderPlayerBuy = 0` | [Guild orders](guild-orders.md) |
+| A dedicated crafting order command with a status board | GM only | `.tb craftorder create <bot> <item> <amount>` | [Guild orders](guild-orders.md) |
 | Mail an item to a guild enchanter with the subject `disenchant` and get the materials back | Yes | `TortoiseBots.World.GuildMail = 1` | [Guild orders](guild-orders.md) |
 | Give the guild's bots one shared rank so they can open a bank tab | Yes | `TortoiseBots.World.GuildOrderBotRank = 1` | [Guild orders](guild-orders.md) |
 | Invite a wandering pool bot into your guild to make it a guild bot: you and your guild's officers command, invite, trade and equip it, it keeps its gear and the pool logs it in first and never resets it | Always | — | [Guild bots](commands/roster-and-hiring.md#guild-bots) |

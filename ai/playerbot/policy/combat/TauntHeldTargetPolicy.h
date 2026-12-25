@@ -38,6 +38,15 @@ namespace ai
         return petHoldsMob || (victimIsPlayer && !victimIsSelf && victimIsTank);
     }
 
+    // The paladin's plain "judgement" (CastJudgementAction) under Seal of Fury is Judgement of Fury, a taunt: the
+    // rotation leaves an enemy alone that another tank holds, a player's order does not. `heldByOtherTank` is asked only
+    // then (its pet-hold read keeps state).
+    template <class HeldByOtherTank>
+    inline bool PlainJudgementStandsDown(bool playerOrder, bool furySealUp, HeldByOtherTank heldByOtherTank)
+    {
+        return !playerOrder && furySealUp && heldByOtherTank();
+    }
+
     inline bool TauntStandsDownForTank(TauntHeldInputs const& in)
     {
         return TauntStandsDownForTank(in.victimIsPlayer, in.victimIsSelf, in.victimIsTank,

@@ -612,6 +612,12 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
         bot->GetDistance(target) >= ai->GetRange("spell"))
         return false;
 
+    // TortoiseBots.Run.RestChaseClear: at rest or gather, a pet is not sent where its attack chase ends inside a seen
+    // sleeping pack's range (the same helper as the bot reach, rest rule only; a player's own pet order is exempt).
+    if (pet->GetVictim() != target && !ai->PlayerPetOrdered(pet->GetGUID()) &&
+        ai::IdleClearReachHeld(ai, bot, target, sPlayerbotAIConfig.meleeDistance, true))
+        return false;
+
     // TortoiseBots.Run.HoldClearOfIdle: a pet not already on this target is not sent where its walk to the hit spot wakes an
     // idle pack; while refused it is held passive and called to follow (a player's own order is exempt). The pet is left
     // alone when it already has a target; the hold is let go when this order is allowed or its 20 s ran out.

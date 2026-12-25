@@ -58,7 +58,7 @@
   // What the tab says when there is nothing to list. filtered: a build / driver / mode filter is set.
   function emptyState(list, filtered) {
     const meta = (list && list.meta) || {};
-    const hint = (list && list.hint) || "Run tracing is switched on in the server config (AiPlayerbot.RunTrace.Enabled = 1); a GM then starts a run with .bot trace start <run_id> and ends it with .bot trace stop.";
+    const hint = (list && list.hint) || "Run tracing is switched on in the server config (AiPlayerbot.RunTrace.Enabled = 1); a GM then starts a run with .tb trace start <run_id> and ends it with .tb trace stop.";
     const lines = [];
     let title;
     if (filtered) {

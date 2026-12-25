@@ -249,35 +249,42 @@ int main()
     CHECK(!ai::HeldBossIsFirst(256, 1));
     CHECK(!ai::HeldBossIsFirst(256, 256));
 
-    // A living kill-first boss binds the tank (bossBound on every unit but the boss): an add is taunted only off a healer
-    // or a cloth wearer, the boss itself off anybody.
+    // A living kill-first boss binds the tank (bossBound on every unit but the boss): the one add still taunted is on a
+    // healer under half health. The boss itself is taunted off anybody.
     {
-        AttackerOfNonTankCandidate onLeather = Mob(5.0f, false);
-        onLeather.bossBound = true;
-        AttackerOfNonTankCandidate onCloth = Mob(20.0f, false);
-        onCloth.bossBound = true;
-        onCloth.victimIsCloth = true;
-        AttackerOfNonTankCandidate onHealer = Mob(30.0f, true);
-        onHealer.bossBound = true;
+        AttackerOfNonTankCandidate onDps = Mob(5.0f, false);
+        onDps.bossBound = true;
+        onDps.victimUnderHalf = true;
+        AttackerOfNonTankCandidate onHealthyHealer = Mob(10.0f, true);
+        onHealthyHealer.bossBound = true;
+        AttackerOfNonTankCandidate onHurtHealer = Mob(30.0f, true);
+        onHurtHealer.bossBound = true;
+        onHurtHealer.victimUnderHalf = true;
         AttackerOfNonTankCandidate boss = Mob(25.0f, false);
-        CHECK(!AttackerOfNonTankUsable(onLeather));
-        CHECK(AttackerOfNonTankUsable(onCloth));
-        CHECK(AttackerOfNonTankUsable(onHealer));
+        CHECK(!AttackerOfNonTankUsable(onDps));
+        CHECK(!AttackerOfNonTankUsable(onHealthyHealer));
+        CHECK(AttackerOfNonTankUsable(onHurtHealer));
         CHECK(AttackerOfNonTankUsable(boss));
-        std::vector<AttackerOfNonTankCandidate> candidates = { onLeather, boss, onCloth };
-        CHECK(AttackerOfNonTankPick(candidates) == 2);
-        candidates = { onLeather };
+        std::vector<AttackerOfNonTankCandidate> candidates = { onDps, boss, onHealthyHealer, onHurtHealer };
+        CHECK(AttackerOfNonTankPick(candidates) == 3);
+        candidates = { onDps, onHealthyHealer };
         CHECK(AttackerOfNonTankPick(candidates) == candidates.size());
-        onLeather.bossBound = false;
-        CHECK(AttackerOfNonTankUsable(onLeather)); // no kill order: as before
+        onDps.bossBound = false;
+        CHECK(AttackerOfNonTankUsable(onDps)); // no kill order: as before
     }
-    // Who is bound: an explicit order elsewhere, another tank holding the boss or a latched tank post win.
+    CHECK(BoundTankMayTaunt(true, 49.9f));
+    CHECK(!BoundTankMayTaunt(true, 50.0f));
+    CHECK(!BoundTankMayTaunt(false, 5.0f));
+    // Who is bound: a single tank also takes the boss back off anybody; beside other tanks only the one the boss is on.
+    // An explicit order elsewhere and a latched tank post win.
     {
-        CHECK(TankBoundToKillFirstBoss(true, false, false, false));
-        CHECK(!TankBoundToKillFirstBoss(false, false, false, false));
-        CHECK(!TankBoundToKillFirstBoss(true, true, false, false));
-        CHECK(!TankBoundToKillFirstBoss(true, false, true, false));
-        CHECK(!TankBoundToKillFirstBoss(true, false, false, true));
+        CHECK(TankBoundToKillFirstBoss(true, false, true, false, false));
+        CHECK(TankBoundToKillFirstBoss(true, false, false, false, false));
+        CHECK(TankBoundToKillFirstBoss(true, false, true, true, false));
+        CHECK(!TankBoundToKillFirstBoss(true, false, false, true, false));
+        CHECK(!TankBoundToKillFirstBoss(false, false, true, false, false));
+        CHECK(!TankBoundToKillFirstBoss(true, true, true, false, false));
+        CHECK(!TankBoundToKillFirstBoss(true, false, true, false, true));
     }
 
     // Empty scan / nothing fighting: no pick.

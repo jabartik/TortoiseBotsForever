@@ -87,9 +87,11 @@ bool StandLeashLeadOfMember(Player* member);
 bool RunRecallOf(Player* member);
 // The running run keeps this lead bot on its stand hold's walk back (TortoiseBots.Run.StandHoldWalkFirst).
 bool StandHoldWalkOfLead(Player* bot);
-// TortoiseBots.Run.HoldClearOfIdle: whether this member's run fights a released stand hold now (DungeonRun::StandIdleClearNow);
-// `fight` names that fight, `lead` is its lead bot. False at once with the key off. Same lock-free read as StandLeashOfMember.
-bool IdleClearOfMember(Player* member, uint64_t& fight, Player*& lead);
+// TortoiseBots.Run.HoldClearOfIdle / RestChaseClear: whether this member's run holds its chases clear of idle packs now:
+// the released stand fight (DungeonRun::StandIdleClearNow) or, in Phase::Rest / Gather outside a hold or event, the rest rule
+// (`restRule`). `fight` names that fight, `lead` is its lead bot. False at once with both keys off. Same lock-free read as
+// StandLeashOfMember.
+bool IdleClearOfMember(Player* member, uint64_t& fight, Player*& lead, bool& restRule);
 
 // TortoiseBots.Run.StandPullAwayLocate: whether `member` is the lead bot of a running run whose off-lap locate pull is in
 // flight (Run::standPullAwayPullGuid): the lead's own walk is route-guarded then, even when the stand leash is off. Same
@@ -177,6 +179,10 @@ void NoteLedgeHold(Player* member, char const* source, std::uint32_t targetEntry
 // SideRoomGates: one change line for the live proof (`cut off`, `free again`, `stopped at a shut gate`), queued for the
 // run's next tick and written to the member's run ring as a `side-room` event. Safe from a map thread; nothing in no run.
 void NoteSideRoom(Player* member, char const* why);
+
+// TortoiseBots.Run.FollowShutDoorWaitSec: one `gate-wait` event for a finished wait (member, gate, seconds waited and
+// why: open / through / fight / time is up / dead / run ended), queued from the bot's map thread and written to its run's ring next tick.
+void NoteDoorWait(Player* member, std::uint32_t door, std::uint32_t waitedMs, char const* why);
 
 // AiPlayerbot.AvoidAoePackGuard (#1265): one step out of a ground effect (`why`: who, the effect, from, to, the branch and the
 // nearest idle hostile), queued for the run's next tick and written to the member's run ring as a `cloud-step` event. The

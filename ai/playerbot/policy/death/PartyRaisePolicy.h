@@ -4,7 +4,7 @@
 // Inside a five-man dungeon a healer goes to a body farther than SightDistance
 // when nobody on the map is fighting; outdoors the same rule stops at
 // ReactDistance. The player is raised before a nearer bot, a body whose way
-// wakes an idle pack is passed over for 10 s, and a raiser below the spell's
+// wakes an idle pack is passed over until something moves (RaiseBlocks), and a raiser below the spell's
 // mana does not walk (its follow stands down for at most 60 s per body so
 // drinking can happen).
 //
@@ -23,6 +23,14 @@ namespace TortoiseBots
 {
 namespace partyraise
 {
+    // A party line is said and a blocked way held once per death: the body and when it died make the key.
+    using RaiseTargetKey = std::pair<std::uint64_t, std::uint64_t>;
+
+    inline RaiseTargetKey RaiseKeyFor(std::uint64_t bodyGuid, std::uint64_t deathTime)
+    {
+        return { bodyGuid, deathTime };
+    }
+
     enum class RaiseScope : std::uint8_t
     {
         None,
@@ -30,7 +38,15 @@ namespace partyraise
         Outdoors,
     };
 
-    inline constexpr std::uint32_t kBlockedMs = 10000;
+    // A refused way (a pack on it, or no way at all) is read again when the body, the player or one of those creatures
+    // has moved, and after kBlockedMs when nothing has; never sooner than kBlockedReadMs after the last read.
+    inline constexpr std::uint32_t kBlockedMs = 20000;
+    inline constexpr std::uint32_t kBlockedReadMs = 1000;
+    // A refusal that stopped a walk already begun holds this long, so a wandering creature does not send her out,
+    // stop her and send her out again; only the death of a creature on the way (or the player's order) ends it sooner.
+    inline constexpr std::uint32_t kStoppedWalkHoldMs = 10000;
+    inline constexpr float kRaiseMovedYd = 3.0f;
+    inline constexpr std::uint32_t kPendingReadMs = 1000; // the next look when a read has not tried every stand yet
     inline constexpr std::uint32_t kManaHoldMs = 60000;
     // How long a reach action's "unreachable body" note is trusted by the follow hold.
     inline constexpr std::uint32_t kUnreachableNoteMs = 5000;
@@ -160,17 +176,171 @@ namespace partyraise
         return leg < kMinLegYd ? kMinLegYd : leg;
     }
 
+    // Whether a way that ends near a body lets her raise it. A path that stops short of it (the far side of a thin wall)
+    // counts only when the body is in sight from there or from where she stands; a close body out of sight counts only
+    // with a path that arrives on it and is short.
+    inline constexpr float kBlindNearYd = 5.0f;
+    inline constexpr float kBlindWayYd = 12.0f;
+
+    inline bool RaiseWayReaches(bool seesNow, bool arrives, bool seesFromEnd, float straightYd, float wayYd)
+    {
+        if (seesNow)
+            return true;
+        if (arrives)
+            return straightYd > kBlindNearYd || wayYd <= kBlindWayYd;
+        return seesFromEnd;
+    }
+
+    struct RaiseSpot
+    {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+    };
+
+    struct RaisePackSeen
+    {
+        RaiseSpot at;
+        bool alive = false;
+        bool fighting = false;
+    };
+
+    // What a refusal was judged on: where the body and the player were, and the creatures on the way (in Block's order).
+    struct RaiseScene
+    {
+        RaiseSpot body, player;
+        std::vector<RaisePackSeen> packs;
+    };
+
+    inline bool RaiseSpotMoved(RaiseSpot const& then, RaiseSpot const& now)
+    {
+        float const x = now.x - then.x, y = now.y - then.y, z = now.z - then.z;
+        return x * x + y * y + z * z > kRaiseMovedYd * kRaiseMovedYd;
+    }
+
+    inline bool RaiseSceneChanged(RaiseScene const& then, RaiseScene const& now)
+    {
+        if (RaiseSpotMoved(then.body, now.body) || RaiseSpotMoved(then.player, now.player) ||
+            then.packs.size() != now.packs.size())
+            return true;
+        for (std::size_t i = 0; i < then.packs.size(); ++i)
+            if (then.packs[i].alive != now.packs[i].alive || then.packs[i].fighting != now.packs[i].fighting ||
+                RaiseSpotMoved(then.packs[i].at, now.packs[i].at))
+                return true;
+        return false;
+    }
+
+    inline bool RaiseBlockerDied(RaiseScene const& then, RaiseScene const& now)
+    {
+        for (std::size_t i = 0; i < then.packs.size() && i < now.packs.size(); ++i)
+            if (then.packs[i].alive && !now.packs[i].alive)
+                return true;
+        return false;
+    }
+
+    // A way judged blocked stays judged: she stays beside the player. The whole way is read again only when the scene
+    // has changed or after kBlockedMs, without a walk, and the body is open again when that read finds it free, when
+    // she already stands in reach of it, on the player's order, or with a new death. `packs` are the creatures that
+    // blocked it.
+    template <class Pack>
+    class RaiseBlocks
+    {
+    public:
+        void Note(RaiseTargetKey const& key, std::uint32_t nowMs, float rangeYd, std::vector<Pack> packs, RaiseScene scene,
+            bool stoppedWalk = false)
+        {
+            if (blocks_.size() > 64)
+                blocks_.clear();
+            blocks_[key.first] = Block{ key.second, nowMs, rangeYd, std::move(packs), std::move(scene), stoppedWalk, nowMs, nowMs };
+        }
+
+        // inReach(rangeYd): she sees the body from within reach. sceneNow(packs): what the refusal is judged on, now.
+        // stillBlocked(rangeYd, packs): the whole way, read now.
+        template <class InReach, class SceneNow, class StillBlocked>
+        bool Blocked(RaiseTargetKey const& key, std::uint32_t nowMs, InReach inReach, SceneNow sceneNow,
+            StillBlocked stillBlocked)
+        {
+            auto const itr = blocks_.find(key.first);
+            if (itr == blocks_.end())
+                return false;
+            Block& block = itr->second;
+            if (block.death == key.second && !inReach(block.rangeYd))
+            {
+                std::uint32_t const age = nowMs - block.judgedMs;
+                if (block.stoppedWalk && static_cast<std::uint32_t>(nowMs - block.refusedMs) < kStoppedWalkHoldMs &&
+                    !RaiseBlockerDied(block.scene, sceneNow(block.packs)))
+                    return true;
+                if (age < kBlockedReadMs || (age < kBlockedMs && !RaiseSceneChanged(block.scene, sceneNow(block.packs))))
+                    return true;
+                block.judgedMs = nowMs;
+                if (stillBlocked(block.rangeYd, block.packs))
+                {
+                    block.scene = sceneNow(block.packs);
+                    return true;
+                }
+            }
+            blocks_.erase(itr);
+            return false;
+        }
+
+        // The read just made is not done: read again after inMs, not after kBlockedMs. 0: the tick had no search left
+        // for it, so the next one goes on, past a broken-off walk's hold that had already ended.
+        void ReadAgainSoon(RaiseTargetKey const& key, std::uint32_t nowMs, std::uint32_t inMs = kPendingReadMs)
+        {
+            auto const itr = blocks_.find(key.first);
+            if (itr == blocks_.end())
+                return;
+            itr->second.judgedMs = nowMs - (kBlockedMs - inMs);
+            if (!inMs)
+                itr->second.stoppedWalk = false;
+        }
+
+        // The body's way had its turn of the tick's path searches.
+        void MarkRead(RaiseTargetKey const& key, std::uint32_t nowMs)
+        {
+            auto const itr = blocks_.find(key.first);
+            if (itr != blocks_.end())
+                itr->second.readMs = nowMs;
+        }
+
+        // How long ago that was; the largest number when the way was never judged, for this death.
+        std::uint32_t UnreadMs(RaiseTargetKey const& key, std::uint32_t nowMs) const
+        {
+            auto const itr = blocks_.find(key.first);
+            if (itr == blocks_.end() || itr->second.death != key.second)
+                return UINT32_MAX;
+            return nowMs - itr->second.readMs;
+        }
+
+        void Clear()
+        {
+            blocks_.clear();
+        }
+
+    private:
+        struct Block
+        {
+            std::uint64_t death = 0;
+            std::uint32_t judgedMs = 0;
+            float rangeYd = 0.0f;
+            std::vector<Pack> packs;
+            RaiseScene scene;
+            bool stoppedWalk = false;
+            std::uint32_t refusedMs = 0;
+            std::uint32_t readMs = 0;
+        };
+        std::map<std::uint64_t, Block> blocks_;
+    };
+
     inline std::string RaiseManaLine(std::string const& bodyName)
     {
         return "I need mana first, then I raise " + bodyName + ".";
     }
 
-    // A party line is said once per death: the body and when it died make the key.
-    using RaiseTargetKey = std::pair<std::uint64_t, std::uint64_t>;
+    // No way at all (a wall, a ledge): its own words and its own bit, so a pack later is still named.
+    inline constexpr std::uint8_t kRaiseNoWaySaid = 4;
 
-    inline RaiseTargetKey RaiseKeyFor(std::uint64_t bodyGuid, std::uint64_t deathTime)
+    inline std::string RaiseNoWayLine(std::string const& bodyName)
     {
-        return { bodyGuid, deathTime };
+        return "I cannot reach " + bodyName + ", I find no way there.";
     }
 
     inline bool RaiseLineFresh(std::map<RaiseTargetKey, std::uint8_t>& said, RaiseTargetKey const& key, std::uint8_t bit)

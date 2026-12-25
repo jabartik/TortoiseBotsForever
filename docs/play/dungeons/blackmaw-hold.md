@@ -16,7 +16,7 @@ order: 29
 reference_order: 6
 level: 60
 proof: "full run"
-proof_date: "2026-12-24"
+proof_date: "2026-12-23"
 proof_note: "passed once on core 0.1.44: 378 of 378 steps, 55 of 55 pulls, all eight bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 reference_bosses: "Impaan (247206), Tunnelweb Matriarch (250034), Withermaw (247195), Bonesnout (247198), Unbound Spirit (247231), Elder Shaman Bloodmane (247209), Blackmaw Behemoth with Clawbert (247207, 247996), Varrox (247234)"
 players_blurb: "The route, eight legs, 55 pulls, 8 boss steps, the run keys, the weak spots and the level-60 run."
@@ -25,7 +25,7 @@ guide_blurb: "the eight legs, 55 pulls and 8 boss steps, run to the end at level
 
 # Blackmaw Hold Guide
 
-**PROOF:** passed once, on 24 December 2026, at level 60 on core 0.1.44: all 378 steps, all 55 pulls and all eight bosses,
+**PROOF:** passed once, on 23 December 2026, at level 60 on core 0.1.44: all 378 steps, all 55 pulls and all eight bosses,
 with no deaths, no wipes, no pauses and no help, in 79 minutes.
 
 Blackmaw Hold is a Forever-only dungeon on map 2974 (the level range of its mobs is 57 to 60). The `blackmaw_hold` plan has been run end to end at level 60.
@@ -54,14 +54,14 @@ The plan's first step stands at 3372.760 3810.514 308.379. It needs no key and n
 - **The commander stays upstairs.** The commander stood outside the party for the whole run and did not go down with it.
 - Keep 12 free bag slots per member: a run refuses to start with fewer.
 
-**Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+**Run keys.** The run of 16 December set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 
-| Key | Proof value | Shipped default | Note |
+| Key | Value on 16 December | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. It only acts once a walk has stalled and names the reason. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `230` | `720` | The cap the proof used; the run took 79 min. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `230` | `720` | The cap that run used. The run of 23 December took 79 min. |
 
 `AiPlayerbot.DungeonRunAutoCc` needs no line: a five-man run goes without automatic crowd control, as every recorded run did. Keep `AiPlayerbot.DungeonSelfClear` on.
 
@@ -99,14 +99,15 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known weak spots
 
-- **The Unbound Spirit event starts by itself.** In the proof it began while the lead was still walking to its step; Elder Bramblesnap stands nearby and a living player within 15 yd is needed. The run fought Ethereal Spiders (10 kills, party minimum 63%), the encounter completed, and the plan moved on.
-- **Withermaw's skull is newer than the full run.** On the newer core the party could spend the fight on the maggots, so the plan now marks Withermaw. That stretch was tried twice on its own, with no death; no full run has used the change.
+- **The Unbound Spirit event starts by itself.** In the run of 16 December it began while the lead was still walking to its step; Elder Bramblesnap stands nearby and a living player within 15 yd is needed. The run fought Ethereal Spiders (10 kills, party minimum 63%), the encounter completed, and the plan moved on.
+- **Withermaw's skull is newer than the run of 16 December.** On the newer core the party could spend the fight on the maggots, so the plan now marks Withermaw. That stretch was tried twice on its own, with no death.
 - **The bring after the Behemoth.** The plan's portal step brings the whole living party to the cave and checks every landing. All five arrived; the commander stayed upstairs. No player crossing is provided.
-- **Not tested.** The proof run did not force a Varrox wipe or a refused bring.
+- **Not tested.** The run of 16 December did not force a Varrox wipe or a refused bring.
 
 ## Proof
 
-- **Earlier proof run (2026-12-16, level 60):** 378 of 378 steps in 82 minutes, all 55 pulls, all eight bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps; the tank never died.
+- **Proof run (2026-12-23, level 60, core 0.1.44):** 378 of 378 steps in 79 minutes, 55 of 55 pulls, all eight bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Earlier run (2026-12-16, level 60):** 378 of 378 steps in 82 minutes, all 55 pulls, all eight bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps; the tank never died.
 
 ## Known limits
 

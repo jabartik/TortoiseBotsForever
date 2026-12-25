@@ -1,5 +1,5 @@
 #pragma once
-// The Gandling side-room gate glue (SideRoomPolicy.h; TortoiseBots.Run.SideRoomGates, default off): defined in
+// The Gandling side-room gate glue (SideRoomPolicy.h; TortoiseBots.Run.SideRoomGates, default on): defined in
 // strategy/actions/ReachTargetActions.cpp. Declarations only, so the engine, target and trigger files do not pull the
 // reach actions in.
 #include <cstdint>

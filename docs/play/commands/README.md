@@ -27,7 +27,7 @@ This page is the index of the command surfaces the Forever build actually has. E
 | **`.bot` chat** | Typed in chat or bound to a macro | Ownership, movement, the party toggles and the panel verbs listed below. Handled by the module's player entry. |
 | **Whisper or party chat** | `/w <BotName> <words>`, or the same words in the bot's party | The bot's own command list (loot, vendors, quests, strategies, training), the automatic fill of an object you use, the bank words (`bank`, `gbank`/`gb`), and, on a server that enables them, the multi-user object words (`use <object>`, `ritual <name>`, `soulstone [name]`) and a guildless player's request to join a bot-run guild. See [Whisper Commands](whispers.md). |
 | **Addon (TBM channel)** | The TortoiseBotsForeverManager addon | Party-wide orders (`action`), roster, inventory, behaviour, blessing, choice, totem, service, loot history, guild orders and run status. See [Addon](addon.md). |
-| **`.tb` console** | A GameMaster in chat, or the server console | Host commands: bot login and group, pool, plans and runs, orders, gear, talents, traces and test helpers. A player may also use `.tb order`, `.tb role`, `.tb lfg`, `.tb party` (read-out), `.tb master` and `.tb pet <bot> order` for their own bots; other `.tb` words answer GameMaster-only. |
+| **`.tb` console** | A GameMaster in chat, or the server console | Host commands: bot login and group, pool, plans and runs, orders, gear, talents, traces and test helpers. A player may also use `.tb order`, `.tb role`, `.tb lfg`, `.tb party` (read-out), `.tb master` and `.tb pet <bot> order` for their own bots, and `.tb los`; other `.tb` words answer GameMaster-only. |
 
 When enabled, `say it` in whisper or party chat has a separate 10-second cooldown per bot. Repeats during that cooldown are rejected before selecting a chat reaction. See [Whisper Commands](whispers.md).
 
@@ -35,7 +35,7 @@ When enabled, `say it` in whisper or party chat has a separate 10-second cooldow
 
 `action <intent>` is one executor with two surfaces: the addon channel (the Fight, Camp and Party panels send it) and a typed `.bot action <intent>` in chat. Both answer with the same `TBM:ACTION_ACK|...` / `TBM:ACTION_ERR|...` line, which is what TB prints in chat for the typed form.
 
-The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc clear`, `ready`, `campfire`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, party CC picks and behaviour toggles are named there).
+The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc <mark> [bot]`, `cc clear [bot]`, `aoe`, `loot`, `auto cc`, `sap`, `corpse run`, `ready`, `campfire`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, for example).
 
 ## Player commands (`.bot`)
 
@@ -117,7 +117,7 @@ A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 
 ## GameMaster commands (`.tb`)
 
-`.tb` is the module's host command table, and every row needs the GameMaster permission (some rows ask for more, such as `.tb create` or `.tb pool create`, which ask what `.account create` asks). A non-GM player's `.tb` line is claimed before the table: `.tb order`, `.tb role`, `.tb lfg` (self), `.tb party` (read-out), `.tb master` and `.tb pet <bot> order` work for bots in their party or bots they master/command (pool bots nobody owns and other players' bots are refused with a clear code), and any other `.tb` word answers one GameMaster-only line instead of a self-whisper. The GameMaster rows and groups:
+`.tb` is the module's host command table, and every row needs the GameMaster permission (some rows ask for more, such as `.tb create` or `.tb pool create`, which ask what `.account create` asks). A non-GM player's `.tb` line is claimed before the table: `.tb order`, `.tb role`, `.tb lfg` (self), `.tb party` (read-out), `.tb master` and `.tb pet <bot> order` work for bots in their party or bots they master/command (pool bots nobody owns and other players' bots are refused with a clear code), `.tb los` works too (with the limits on the [Line of Sight Query](los-query.md) page), and any other `.tb` word answers one GameMaster-only line instead of a self-whisper. The GameMaster rows and groups:
 
 | Group | Examples |
 | :--- | :--- |

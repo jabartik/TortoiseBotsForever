@@ -13,7 +13,7 @@
 #include "WarriorGapCloser.h"
 #include "playerbot/policy/combat/RaidSnarePolicy.h"
 #include "playerbot/LedgeHoldGlue.h"
-#include "playerbot/strategy/values/TankTargetValue.h"   // HeldBossLetsTankTake
+#include "playerbot/strategy/values/TankTargetValue.h"   // HeldBossLetsTankTake, BoundTankLeavesTaunt
 
 namespace ai
 {
@@ -52,9 +52,7 @@ namespace ai
             if (!CastBuffSpellAction::isUseful())
                 return false;
             uint32 whirlwind = AI_VALUE2(uint32, "spell id", "whirlwind");
-            unsigned tmRank = TacticalMasteryRank(bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_1),
-                bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_2), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_3),
-                bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_4), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_5));
+            unsigned tmRank = WarriorTacticalMasteryRank(ai, bot);
             Group* group = bot->GetGroup();
             return ShouldWhirlwindStanceDance(whirlwind && sServerFacade.IsSpellReady(bot, whirlwind),
                 ai->HasAura("berserker stance", bot),
@@ -78,9 +76,7 @@ namespace ai
                 return false;
             uint32 pummel = AI_VALUE2(uint32, "spell id", "pummel");
             Unit* target = AI_VALUE(Unit*, "interrupt target::pummel");
-            unsigned tmRank = TacticalMasteryRank(bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_1),
-                bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_2), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_3),
-                bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_4), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_5));
+            unsigned tmRank = WarriorTacticalMasteryRank(ai, bot);
             return ShouldPummelStanceDance(pummel && sServerFacade.IsSpellReady(bot, pummel),
                 ai->HasAura("berserker stance", bot),
                 AI_VALUE2(uint8, "rage", "self target"), tmRank,
@@ -281,7 +277,8 @@ namespace ai
         virtual bool isUseful() override
         {
             return CastMeleeSpellAction::isUseful() && !TauntRefusedByGate(ai, bot, GetTarget(), "mocking blow") &&
-                !TauntTargetHeldByOtherTank(bot, GetTarget());
+                !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
     };
     class CastRetaliationAction : public CastBuffSpellAction
@@ -379,6 +376,8 @@ namespace ai
         {
             if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept"))
                 return false;
+            if (IdleClearReachHeld(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, true))
+                return false;
             return CastSpellOnEnemyHealerAction::isUseful() &&
                 !(sPlayerbotAIConfig.avoidCreatureAuras && PossibleTriggersValue::GapCloserIntoKeepout(ai, GetSpellName(), GetTarget()));
         }
@@ -408,6 +407,8 @@ namespace ai
         {
             Unit* target = nullptr;
             if (DecideWarriorGapCloser(ai, &target) != kind || !target)
+                return false;
+            if (IdleClearReachHeld(ai, bot, target, sPlayerbotAIConfig.meleeDistance, true))
                 return false;
             if (sPlayerbotAIConfig.avoidCreatureAuras && PossibleTriggersValue::GapCloserIntoKeepout(ai, GetSpellName(), target))
                 return false;
@@ -478,6 +479,8 @@ namespace ai
         bool isUseful() override
         {
             if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "intercept"))
+                return false;
+            if (IdleClearReachHeld(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, true))
                 return false;
             return CastSnareSpellAction::isUseful() &&
                 !(sPlayerbotAIConfig.avoidCreatureAuras && PossibleTriggersValue::GapCloserIntoKeepout(ai, GetSpellName(), GetTarget()));
@@ -655,7 +658,8 @@ namespace ai
         virtual bool isUseful() override
         {
             return GetTarget() && GetTarget()->GetVictim() && GetTarget()->GetVictim() != bot &&
-                !TauntRefusedByGate(ai, bot, GetTarget(), "taunt") && !TauntTargetHeldByOtherTank(bot, GetTarget());
+                !TauntRefusedByGate(ai, bot, GetTarget(), "taunt") && !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
     };
     // The snare-target taunt: the same gate as the taunt row. Stands down at cast time when the mob is already on another tank (TauntHeldTargetPolicy.h).
@@ -668,7 +672,8 @@ namespace ai
         {
             return CastSnareSpellAction::isUseful() && !TauntRefusedByGate(ai, bot, GetTarget(), "taunt") &&
                 !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
-                HeldBossLetsTankTake(ai, bot, HeldKillFirstBoss(ai, bot), GetTarget());
+                HeldBossLetsTankTake(ai, bot, HeldKillFirstBoss(ai, bot), GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
     };
 
@@ -684,7 +689,8 @@ namespace ai
         virtual bool isUseful() override
         {
             return CastSnareSpellAction::isUseful() && !TauntRefusedByGate(ai, bot, GetTarget(), "taunt") &&
-                !TauntTargetHeldByOtherTank(bot, GetTarget());
+                !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
 
     protected:

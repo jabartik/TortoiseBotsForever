@@ -71,6 +71,7 @@
 #include "host/TbEngineMapPure.h"
 #include "host/run/TbRunFollowPure.h"
 #include "host/TbLuaBotsPure.h"   // TBF-B1 finding 1: KeepInSnapshot, the provider's retention rule, also read here (game-free)
+#include "host/TbCharRows.h"      // the rows a reused guid must not inherit
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "runtime/HireLifecycle.h" // #1314: OnCharacterGuidAllocated (a reused guid)
 #include "host/TbH3.h"            // h3::LastOrder: a bot told to stay does not follow through a portal
@@ -826,6 +827,11 @@ std::string BotMgr::Ungroup(ObjectGuid botGuid)
         return "the bot is not in the world";
     if (!bot->GetGroup())
         return "the bot is not in a party";
+    // Nothing but a dismissal takes a hire out of a party: the hire hook reads a removal as one and deletes the character.
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (HireLifecycle::Instance().IsHired(botGuid))
+        return "a hired companion is dismissed if it leaves a party";
+#endif
     bot->RemoveFromGroup();
     itr->second.master = ObjectGuid::Empty;
     itr->second.wantParty = false;
@@ -942,6 +948,7 @@ void BotMgr::NoteMovementOrder(Player* bot, std::string const& verb)
     if (PlayerbotAI* const ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
     {
         ai->NotePartyReturnOrder();
+        ai->ForgetPartyRaiseBlocks(); // a player's order: a way judged blocked is judged anew
         if (verb == "follow" || verb == "come" || verb == "summon" || verb == "landed")
             ai->EndPartyRaiseFollowHold();
     }
@@ -1283,6 +1290,11 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     if (newGuid <= std::numeric_limits<uint32_t>::max())
         HireLifecycle::Instance().OnCharacterGuidAllocated(static_cast<uint32_t>(newGuid));
 #endif
+    // A new character by definition: whatever the module stored under this number (saved orders above all) was a gone character's.
+    // The deletes go in the creation's own transaction.
+    std::vector<std::string> oldRows;
+    if (!charrows::Statements(newGuid, oldRows))
+        return "the characters database did not say which module tables hold rows of its number";
     if (!player->Create(newGuid, &info))
         return "the core refused to create it";
 
@@ -1291,6 +1303,9 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
 
     LoginDatabaseTransaction loginTransaction = LoginDatabase.BeginTransaction();
     CharacterDatabaseTransaction characterTransaction = CharacterDatabase.BeginTransaction();
+    for (std::string const& statement : oldRows)
+        characterTransaction->Append(statement.c_str());
+    gear::ForgetGearMode(static_cast<uint32>(newGuid));
     player->SaveToDB(loginTransaction, characterTransaction, true);
     std::string const effectiveSurname = CharacterCache::AreSurnamesEnabled() ? surname : std::string();
     if (!effectiveSurname.empty())

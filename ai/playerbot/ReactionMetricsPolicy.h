@@ -359,7 +359,7 @@ public:
     bool AnyOpen() const
     {
         for (Open const& open : open_)
-            if (open.used)
+            if (open.used && !open.over)
                 return true;
         return false;
     }
@@ -396,13 +396,30 @@ public:
         hasOrder_ = true;
     }
 
-    // The run ended: every stay under way ends here.
+    // A run starts: a stay under way counts from here, what was before the run is not its own.
+    void OnRunStart(std::uint32_t nowMs)
+    {
+        for (Open& open : open_)
+        {
+            if (open.over)
+                open = Open{};
+            if (!open.used)
+                continue;
+            open.cameMs = nowMs;
+            open.stay.insideMs = 0;
+            open.stay.stillMs = 0;
+            open.stay.damage = 0;
+        }
+    }
+
+    // The run ended: every stay under way ends here. Its slot is held until the aura is off him, so the same standing
+    // is not counted as a second stay.
     std::vector<HazardStay> CloseAll(std::uint32_t nowMs)
     {
         std::vector<HazardStay> ended;
         for (Open& open : open_)
         {
-            if (!open.used)
+            if (!open.used || open.over)
                 continue;
             Claim(open, open.cx, open.cy);
             if (open.exitOpen)
@@ -415,7 +432,7 @@ public:
             open.stay.end = StayEnd::RunOver;
             open.stay.tankStayed = StayedByOrder(open);
             ended.push_back(open.stay);
-            open = Open{};
+            open.over = true;
         }
         return ended;
     }
@@ -432,7 +449,7 @@ public:
     {
         for (Open& open : open_)
         {
-            if (!open.used)
+            if (!open.used || open.over)
                 continue;
             Claim(open, open.cx, open.cy);
             if (open.exitOpen)
@@ -448,7 +465,7 @@ public:
     void OnDamage(std::uint32_t spellId, std::uint32_t damage)
     {
         for (Open& open : open_)
-            if (open.used && (open.stay.spellId == spellId || open.tickSpellId == spellId))
+            if (open.used && !open.over && (open.stay.spellId == spellId || open.tickSpellId == spellId))
             {
                 open.stay.damage += damage;
                 return;
@@ -469,9 +486,17 @@ public:
         {
             if (!open.used)
                 continue;
+            if (open.over)
+            {
+                bool const still = alive && std::any_of(auras.begin(), auras.end(),
+                    [&](HazardAura<Id> const& a) { return a.spellId == open.stay.spellId; });
+                if (!still)
+                    open = Open{};
+                continue;
+            }
             open.stay.insideMs = nowMs - open.cameMs;
             if (stood)
-                open.stay.stillMs += since;
+                open.stay.stillMs += std::min(since, open.stay.insideMs);
             ClaimAtLook(open, x, y, auras, combatReach);
             HazardAura<Id> const* aura = nullptr;
             for (HazardAura<Id> const& a : auras)
@@ -543,6 +568,7 @@ private:
     struct Open
     {
         bool used = false;
+        bool over = false; // the run's end counted this standing
         bool toldToStay = false;
         Id effect{};
         Id lastEffect{}; // the cloud whose aura he had last: its end or his way out ends the stay

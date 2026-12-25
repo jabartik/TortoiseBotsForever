@@ -72,8 +72,8 @@ after its registered guardians are dead/gone. Guardian entry 11598 is in
 `sql/custom/world/2026_10_16_11_world_classic_gandling_shadow_portal.sql:5–14`.
 No stand row is added: a fixed stand can conflict with the forced room teleport.
 
-`TortoiseBots.Run.SideRoomGates` (default 0, off by default and not yet proven
-live) adds the gate rule for the same fight: a bot of a bot-led dungeon run whose
+`TortoiseBots.Run.SideRoomGates` (default 1, on in runs led by bots; not in raids
+or player-led runs) adds the gate rule for the same fight: a bot of a bot-led dungeon run whose
 party is all bots never walks through a shut side-room gate. A member cut off
 from Gandling by a shut gate fights only what it can see (a unit hitting it or its
 pet is always answered), a healer included, and walks back when the gate opens;

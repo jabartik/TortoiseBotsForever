@@ -28,6 +28,9 @@ namespace ai
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
     void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
     void FormationEndSlotMove(Player* bot, Unit* leader, FormationStationMemory const& station);
+    bool FormationWalkGuardOn(PlayerbotAI* ai, Player* bot);
+    float LeaderFloorApartYd(PlayerbotAI* ai, Player* bot, Unit* leader);
+    void NoteFollowPlace(Player* bot, Unit* leader, float x, float y, float z, char const* why);
     // Defined in ReachTargetActions.cpp: whether a walk to `spot` wakes an idle pack (the leash's own route scan).
     bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot,
         std::vector<G3D::Vector3> const* launched);
@@ -602,11 +605,27 @@ namespace ai
             bool const botStillSinceSettle =
                 FormationStationDistance(botX, botY, memory.settleBotX, memory.settleBotY) <=
                     kFormationStationExitYd;
+            // #1319: straight above or below the player is not his place.
+            float const apartYd = ai::LeaderFloorApartYd(ai, bot, followTarget);
             if (memory.formation == formation->GetSerial() && memory.settled && !memory.walking &&
                 memory.slotRead != FormationSlotRead::Waiting && // a read still out goes on
                 memory.slotRead != FormationSlotRead::NoSpot && // a slot passed over while he walked is looked at again
-                leaderStillSinceSettle && (memory.gaveUp || botStillSinceSettle))
+                leaderStillSinceSettle && !(apartYd > 0.0f) && (memory.gaveUp || botStillSinceSettle))
                 return false;
+
+            // #1319: the slot failed from another floor: the walk goes to the player's own point.
+            if (leaderStillSinceSettle && FormationStationWalksToLeader(memory, formation->GetSerial(), apartYd,
+                    sServerFacade.isMoving(bot), WorldTimer::getMSTime()))
+            {
+                memory.slotX = leaderX;
+                memory.slotY = leaderY;
+                memory.slotZ = followTarget->GetPositionZ();
+                memory.slotMap = bot->GetMapId();
+                memory.slotFresh = true;
+                memory.wantWalk = true;
+                ai::NoteFollowPlace(bot, followTarget, memory.slotX, memory.slotY, memory.slotZ, "walk-to-player");
+                return true;
+            }
 
             WorldPosition loc = formation->GetLocation();
             if (Formation::IsNullLocation(loc) || loc.mapId == -1 || bot->GetMapId() != loc.mapId)
@@ -632,10 +651,11 @@ namespace ai
                 }
                 std::vector<StandPullIdlePack> idle;
                 FormationIdlePacksRead(ai, bot, followTarget, idle);
-                memory.slotRead = FormationStationMovingRead(loc.x, loc.y, loc.z, idle.data(), idle.size(),
-                    [&](StandPullIdlePack const& pack, float px, float py, float pz) {
-                        return FormationPackSeen(bot, px, py, pz, pack);
-                    });
+                memory.slotRead = ai::FormationWalkGuardOn(ai, bot) ? FormationSlotRead::Clear
+                    : FormationStationMovingRead(loc.x, loc.y, loc.z, idle.data(), idle.size(),
+                        [&](StandPullIdlePack const& pack, float px, float py, float pz) {
+                            return FormationPackSeen(bot, px, py, pz, pack);
+                        });
                 if (FormationStationDropsSlot(before, memory.slotRead))
                     FormationEndSlotMove(bot, followTarget, memory);
                 return false;
@@ -653,6 +673,8 @@ namespace ai
                 followTarget->GetOrientation(), loc.x, loc.y, loc.z, loc.mapId,
                 sServerFacade.isMoving(bot), WorldTimer::getMSTime(), sServerFacade.isMoving(followTarget),
                 [&](float& x, float& y, float& z, bool leaderStands) {
+                    if (ai::FormationWalkGuardOn(ai, bot))
+                        return FormationSlotRead::Clear;
                     auto const sees = [&](StandPullIdlePack const& pack, float px, float py, float pz) {
                         return FormationPackSeen(bot, px, py, pz, pack); // sight from the point judged
                     };
@@ -679,7 +701,9 @@ namespace ai
                             idle.size(), taken.data(), taken.size(), sees, pathClear, x, y, z))
                         return FormationSlotRead::Replaced;
                     return read;
-                });
+                }, apartYd);
+            ai::NoteFollowPlace(bot, followTarget, memory.slotX, memory.slotY, memory.slotZ,
+                ai::FormationStationPlaceWhy(memory));
             bool const exitSlot = FormationStationDropExitSlot(memory, [&](float x, float y, float z) {
                 return ExitRefusesSpot(bot, bot->GetMap(), x, y, z); // the slot, and the walk to it
             });

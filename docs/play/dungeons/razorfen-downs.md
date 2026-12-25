@@ -78,29 +78,29 @@ him until he is down.
 
 ## The Glutton floor on core 0.1.43
 
-The proof run above is older than ForeverCore 0.1.43. On that core a move row before pull group 20 ended inside the
+An earlier full run was older than ForeverCore 0.1.43. On that core a move row before pull group 20 ended inside the
 pack while Glutton was on his lap, and the party wiped. The rows now pull group 19 and Glutton together on their lane
 first (run step 122), then walk to a stand and pull group 20 (step 124), resting before both. Run steps 113 to 131
 were played 3 times of 3 at level 40 with these rows: 0 deaths, 0 wipes, 0 pauses. In two of the three tries Glutton
 walked into the party before step 122 and died there; the lowest health was 41 %. That was a segment proof; the run on
-ForeverCore 0.1.44 is the first full run with these rows.
+ForeverCore 0.1.44 on 23 December is the first full run with these rows.
 
 ## Known limits
 
 - **No boss scripts for this map.** The boss steps give the party a target and nothing else: interrupts, add control,
   stand seats and movement rules come from the general class AI, not from a Razorfen Downs row.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`). The run placed no automatic
+- **Automatic crowd control was off in the earlier run** (`AiPlayerbot.DungeonRunAutoCc = 0`). The run placed no automatic
   mark; the plan's crowd-control lists were not used.
 - **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read on
-  ForeverCore, so its proof value (`0`) changes nothing.
+  ForeverCore, so its value in that run (`0`) changes nothing.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk that is
   re-sent without motion and pauses a partial route as `stall:partial`.
 - **A boss that is out of reach is waived, not killed.** `.tb run status <leader>` names a waived boss; do not read
   the end note as a kill.
 - **If the run pauses,** read `.tb run status <leader>` for the step, fix the situation, or move past the step with
-  `.tb run skip <leader>`. A pause is not a wipe: the proof had none.
+  `.tb run skip <leader>`. A pause is not a wipe: the proof run of 23 December had none.
 
-## The keys the proof used
+## The keys of the earlier run
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |

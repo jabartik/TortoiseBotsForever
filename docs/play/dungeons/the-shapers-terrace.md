@@ -33,7 +33,7 @@ The `the_shapers_terrace` plan has been run end to end: a full self-driven run o
 and all 172 pulls, killed all six plan bosses, and ended with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 155 minutes.
 
 - **Recommended level:** 60. The full run and the segment both ran a level-60 party, trained, specced and geared for 60.
-- **Party:** one tank, one healer and three damage dealers, all host bots, plus a GM commander. The proof ran a
+- **Party:** one tank, one healer and three damage dealers, all host bots, plus a GM commander. The run of 19 December had a
   protection warrior tank, a holy priest, a frost mage, an assassination rogue and a beast-mastery hunter.
 - **Plan:** `the_shapers_terrace` (6 legs, 197 steps, 172 pulls, 6 boss steps, 341 unit rows).
 
@@ -47,7 +47,7 @@ and 19 moves, so the run needs no key and no player hand. What it does need is t
    `.tb tele party <LeadBot> 3001 -5914.0 -977.2 64.9`. Teleport the commander too, and check it is in the same instance
    as the party (`.tb instance <LeadBot> info` should show one instance, map 3001, difficulty 1).
 2. **Ready the party.** Level 60, trained, specced, geared (`gearup 60`), full health and mana, out of combat. Give a
-   hunter a bow and ammunition (the proof used 3200 arrows in a quiver), and give mana users water.
+   hunter a bow and ammunition (the run of 19 December used 3200 arrows in a quiver), and give mana users water.
 3. **Free bag slots.** A run refuses to start when a member has fewer than 12 free bag slots (it names the member).
 4. **Bind and start:**
 
@@ -92,7 +92,7 @@ picks each boss up and the party fights with its ordinary class AI.
 | Direhorn Matriarch (262127) | 4 / seq 4 | Puncture on the tank, Tail Lash (stun around her) and Trihorn Charge at someone else; timers from the 1 Dec 2026 live capture. |
 | Nanaya (261809) | 5 / seq 22 | Roots herself every 17 s from 18 s and energizes from the next crystal (blue, red, green, yellow), then casts that crystal's ability (Blizzard, Blast Wave, an aura, Chain Lightning) 6 s later, plus Powerful Slam and Sonic Screech. Green and yellow timers are inferred. |
 
-A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names it. The full run killed Tor'Rel
+A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names it. The run of 19 December killed Tor'Rel
 (dead by step 82) and, in its last segment, Nanaya, Thunderhoof, Venomridge, King Op and the Direhorn Matriarch, with 0
 deaths.
 
@@ -112,7 +112,7 @@ Do not move these points back toward the pool: the clearance check and the navme
 
 ## Known stops and their fixes
 
-The full run paused three times. Each is quoted from the run notes.
+The run of 19 December paused three times. Each is quoted from the run notes.
 
 | Step | Pause | Fix |
 | :---: | :--- | :--- |
@@ -137,11 +137,11 @@ full run on core 0.1.44 passed all 197 steps with the default settings.
   yellow phases come from the instance script, not a capture.
 - **Only the 6 boss steps are fought.** Titanosaur and the four event bosses have no plan row.
 - **The plan row still reads draft.** The generated `ai_dungeon_plan` comment says `plan v1, draft (not live-checked)`;
-  the proof above supersedes it, but the text is exporter output and is not hand-edited.
+  the proof run above supersedes it, but the text is exporter output and is not hand-edited.
 - **The segment proof is partial.** It covered steps 94-100 on the committed plan; the 262027 packs were engaged during
   the step-96 approach, so the step-98 pull found them dead instead of walking a pull.
-- **The run is long.** The full run's last segment alone took 5487 s; `AiPlayerbot.DungeonRunMaxMinutes` was raised to
-  290 for the proof; the default is 720 since 1.0, so there is nothing to raise.
+- **The run is long.** The last segment of the run of 19 December alone took 5487 s; `AiPlayerbot.DungeonRunMaxMinutes` was raised to
+  290 for the run of 19 December; the default is 720 since 1.0, so there is nothing to raise.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out, `.tb run replan <leader> from step <n>`
   restarts the walk at a step after a plan change, and `.tb run stop <leader>` ends the run.
@@ -150,18 +150,19 @@ full run on core 0.1.44 passed all 197 steps with the default settings.
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
+| Full run, 2026-12-23, ForeverCore 0.1.44 | level 60 | 197 of 197 steps in 155 minutes, 172 of 172 pulls, all six bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps. |
 | Full run, 2026-12-19 | level 60 | Steps 0-192 done (plan done at step 193): 0 deaths, 0 wipes, 3 live fixes, 0 helps. Steps 83-92 (the dry points) passed with no pause. |
 | Segment, 2026-12-20, steps 94-100 on the committed plan | level 60 | 0 pauses, 0 deaths, 0 wipes, no fix file, no help. The step-95 and step-96 moves ended without a liquid refusal; the run stopped at step 100 by design after 127 s. |
 
-## The keys the proof used
+## The keys of the 19 December run
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `290` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
-| `TortoiseBots.Run.StandPullShotLosAhead` | `0` | The shipped default; the proof ran with `1`, but the full run on core 0.1.44 passed with `0`, so there is nothing to set. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `290` | That run's time cap. The default is `720` since 1.0, so there is nothing to set. |
+| `TortoiseBots.Run.StandPullShotLosAhead` | `0` | The shipped default; the run of 19 December ran with `1`, but the full run on core 0.1.44 passed with `0`, so there is nothing to set. |
 
 The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

@@ -34,7 +34,7 @@ member death at step 113. The tank never died. Rotgrip and the two lake-floor Th
 
 - **Recommended level:** 50 (Maraudon's own band is 45-55). The plan's migration notes recommend 50: at 48 the
   sludge formations can wipe a party. The proof ran a level-50 party.
-- **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank with a
+- **Party:** one tank, one healer and three damage dealers, all host bots. The run of 18 December had a warrior tank with a
   priest, a mage, a rogue and a hunter.
 - **Plan:** `maraudon_purple` (6 legs, 1514 steps, 135 pulls).
 
@@ -96,13 +96,13 @@ entry 12220, then entry 12217.
 | Princess Theradras (12201) | 5 | Pulled as a boss step after 10 pulls. | Dust Field (21909) roots her and pulses damage and a knockback within 20 yards, Boulder (21832) knocks down a random member, Repulsive Gaze (21869) fears the area and Thrash (3391) adds attacks on the tank. On death she summons 12238, who is not fought. |
 
 A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names a waived boss, so do not read the
-end note as a kill. This proof killed all five boss steps.
+end note as a kill. The proof runs killed all five boss steps.
 
 ## Known gaps
 
-- **The sludge pull at step 193 is the proof's one death.** Step 193 (leg 0) is the four Creeping Sludges (12222) of
-  the approach, pulled as a stand pull from 777.81 -140.79 (radius 6.8). The full run finished the pull, but one member
-  died there; the run went on to finish all 1513 steps with no wipe, no pause and no help, and the tank stayed alive.
+- **A death at the sludge pull, step 193.** Step 193 (leg 0) is the four Creeping Sludges (12222) of
+  the approach, pulled as a stand pull from 777.81 -140.79 (radius 6.8). The run of 18 December finished the pull, but one member
+  died there; it went on to finish all 1513 steps with no wipe, no pause and no help, and the tank stayed alive.
 - **Rotgrip and the two lake-floor Thessala Hydras are left alone.** Rotgrip's row is not in the plan and he gates no
   door: his lane lies below every walk and no stand within 25 yd exists. The two hydras (12207) stand under the lake
   surface; the old leg 3 and leg 4 detours into the lake are now shore points. The route climbs to Princess Theradras
@@ -110,27 +110,27 @@ end note as a kill. This proof killed all five boss steps.
 
 ## The Diemetradon stand on core 0.1.43
 
-The first full run is older than ForeverCore 0.1.43. The rows now stop at a new stand in leg 3 and shoot pull group 9, the
+The run of 18 December is older than ForeverCore 0.1.43. The rows now stop at a new stand in leg 3 and shoot pull group 9, the
 four Diemetradons, from it after a rest to 95 %, before the route walks through them. Run steps 990 to 1003 were played
-3 times of 3 at level 50 with these rows: 0 deaths, 0 wipes, 0 pauses. The full run on 0.1.44 then played these rows.
+3 times of 3 at level 50 with these rows: 0 deaths, 0 wipes, 0 pauses. The full run of 23 December on 0.1.44 then played these rows.
 
 ## Known limits
 
-- **One member death in each proof.** The earlier run lost one member at step 193, the run on 0.1.44 one at step 113;
-  neither had a wipe or a pause, and the tank stayed alive.
+- **Deaths in the proof runs.** The run of 18 December lost the healer three times (step 68 and steps 152 and 193), the
+  run of 23 December one member at step 113; neither had a wipe or a pause, and the tank stayed alive.
 - **No boss tactic rows for this map.** Interrupts, add control, dispels and movement come from the general class AI.
   No boss step carries a per-boss order from the boss-tactics tables.
 - **The kill-first list is the plan's own.** It runs in this order: entry 12224, then the Deeprot Tangler (13142),
   then entry 12220, then entry 12217. It orders the focus inside a fight; it does not make a pack hit the party at once.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The plan's
+- **Automatic crowd control was off on 18 December** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The plan's
   `cc_priority` names the Celebrian Dryad (11793) and the Sister of Celebrian (11794); the run placed no automatic mark.
 - **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
-  its proof value (`0`) changes nothing. The plan's own authored stand pulls are the only ones that happen.
+  its value in that run (`0`) changes nothing. The plan's own authored stand pulls are the only ones that happen.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
-  without motion and pauses a partial route as `stall:partial`. The proof had none.
-- **The sight pull was on in the proof** (`AiPlayerbot.DungeonRunLosPull = 1`, the default since 1.0): when a pack's
+  without motion and pauses a partial route as `stall:partial`. The proof runs had none.
+- **The sight pull was on in the run of 18 December** (`AiPlayerbot.DungeonRunLosPull = 1`, the default since 1.0): when a pack's
   ranged units stand and shoot, the party steps out of their sight and holds until they come in.
-- **The proof set its own time cap** (`AiPlayerbot.DungeonRunMaxMinutes = 410`); the default is `720` since 1.0,
+- **The run of 18 December set its own time cap** (`AiPlayerbot.DungeonRunMaxMinutes = 410`); the default is `720` since 1.0,
   so there is nothing to raise.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends
@@ -143,7 +143,7 @@ four Diemetradons, from it after a rest to 95 %, before the route walks through 
 | Full run, 2026-12-23, ForeverCore 0.1.44 | level 50 | 1514 of 1514 steps in 221 minutes, all five bosses dead, 0 wipes, 0 pauses, 0 helps, one death (step 113). |
 | Full run, 2026-12-18 (started 2026-12-17) | level 50 | Plan done end to end: 1513 of 1513 steps, 135 of 135 pulls, Lord Vyletongue (12236), Celebras the Cursed (12225), Landslide (12203), Tinkerer Gizlock (13601) and Princess Theradras (12201) dead, 0 wipes, 0 pauses, 0 helps, 3 member deaths, all the healer (step 68, and the sludge pulls at steps 152 and 193), the tank alive throughout. Rotgrip (13596) left alone. |
 
-## The keys the proof used
+## The keys of the 18 December run
 
 The table is of the 2026-12-18 run. Nothing needs to be set today: these are the defaults, or are not read.
 
@@ -153,7 +153,7 @@ The table is of the 2026-12-18 run. Nothing needs to be set today: these are the
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `410` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `410` | That run's time cap. The default is `720` since 1.0, so there is nothing to set. |
 
 The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

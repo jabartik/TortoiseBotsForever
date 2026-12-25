@@ -102,9 +102,14 @@ namespace ai
     SightWalkFence SightWalkFenceOf(PlayerbotAI* ai, Player* bot);
     // HealSightWalkPolicy.h: the facts of this member's walk into sight of `target`, a friendly unit, within `range`.
     HealSightFacts HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range);
+    // Whether the way to a party member passes an idle pack, on a path kept for a second (PartyWayPolicy.h).
+    bool PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal);
     // R1: one checked leg of the walk to a dead party member's stopping point (no step that wakes an idle pack).
-    struct RaiseWalkLeg { bool blocked = false; bool unreachable = false; bool hasLeg = false; float x = 0.0f, y = 0.0f, z = 0.0f; };
-    RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd);
+    // `pending`: stands around the body are still being tried, a few a call. `deferred`: the tick had no search left.
+    struct RaiseWalkLeg { bool blocked = false; bool unreachable = false; bool hasLeg = false; float x = 0.0f, y = 0.0f, z = 0.0f; bool pending = false; bool deferred = false; };
+    // `packs`: the creatures that blocked this way before, read again wherever they stand; on a blocked way, all that block it.
+    RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs = nullptr,
+        std::size_t keepSearches = 0);
 
     class ReachTargetAction : public MovementAction, public Qualified
     {
@@ -227,8 +232,11 @@ namespace ai
                 // movement (a step-down, a near point, a path walk or a chase) is dispatched; a friendly reach stays.
                 if (!isFriend && LedgeHoldReachHeld(ai, bot, target))
                     return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
-                // TortoiseBots.Run.HoldClearOfIdle: nor is a chase started that ends inside a seen idle pack's range.
-                if (!isFriend && IdleClearReachHeld(ai, bot, target, chaseDist))
+                // TortoiseBots.Run.HoldClearOfIdle / RestChaseClear: judge where this reach will really end: the stop band
+                // it walks to with sight, near the target when a hostile target is out of sight (its walk goes on to get
+                // sight). Inside the band with sight it stays put and casts.
+                if (!isFriend && IdleClearReachHeld(ai, bot, target,
+                        ai::IdleClearReachStopYd(range, inLos, sPlayerbotAIConfig.contactDistance)))
                     return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
                 // dmn-r10: the moves below are a support walk (a friendly target) or a hostile reach, whatever they call: the stand-leash
                 // policy's row for them. A hostile reach's destination is StandPullLeashReach's; its route is the policy's.
@@ -556,6 +564,13 @@ namespace ai
                 // so the stand-pull leash lets the walk and chase through while the party's own reaches keep it.
                 ObjectGuid const orderedTarget = !isFriend && StandPullPlayerOrdered(ai, target->GetGUID()) ? target->GetGUID() : ObjectGuid();
                 LeashOrderScope const leashOrderScope(*this, orderedTarget);
+
+                // TortoiseBots.Run.OwnStepsShutDoors: a buff's walk is one of the fixed own steps; a shut DOOR on the way
+                // refuses the walk (returns false: the next action gets its turn).
+                if (IsBuffWalkTarget() && target->IsInWorld() && target->GetMapId() == bot->GetMapId() &&
+                    ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(),
+                        target->GetPositionZ(), "buff walk"))
+                    return false;
 
                 // Inside a dungeon a bot on a navmesh island (a raised dais the
                 // mesh does not link to the floor) has only a partial path that
@@ -1557,6 +1572,12 @@ namespace ai
 
         virtual std::string GetTargetName() override { return "current target"; }
         std::string GetSpellName() const { return spellName; }
+        // A buff's walk (BuffWalkPolicy.h): the party, tank and greater buffs, a totem and the soulstone.
+        bool IsBuffWalkTarget() const
+        {
+            return !qualifier.empty() &&
+                IsBuffReachTarget(Qualified::getMultiQualifierStr(qualifier, 1, "::"));
+        }
 
         // The distance from the target at which the walk stops: Execute's own
         // chase distance (75% of the range less the contact distance; 0 for
@@ -1601,6 +1622,9 @@ namespace ai
 		{
             if (LedgeHoldBeyondFor(ai, bot, GetTarget(), "reach-spell"))
                 return false;
+            // TortoiseBots.Run.RestChaseClear: at rest or gather, no gap closer lands inside a seen sleeping pack's range.
+            if (IdleClearReachHeld(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, true))
+                return false;
 
             // Do not move if stay strategy is set
             if (ai->HasStrategy("stay", ai->GetState()))
@@ -1609,6 +1633,13 @@ namespace ai
 			if (!sServerFacade.IsDistanceGreaterThan(AI_VALUE2(float, "distance", "current target"), (distance + sPlayerbotAIConfig.contactDistance)))
                 return false;
 
+            // TortoiseBots.Run.OwnStepsShutDoors: a charge (charge, intercept, feral charge) is an own step; a shut DOOR
+            // between the bot and its landing refuses it.
+            Unit* target = GetTarget();
+            if (target && target->IsInWorld() && target->GetMapId() == bot->GetMapId() &&
+                ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(),
+                    target->GetPositionZ(), GetSpellName().c_str()))
+                return false;
             return !(sPlayerbotAIConfig.avoidCreatureAuras && GapCloserIntoKeepout());
 		}
 
@@ -1643,6 +1674,13 @@ namespace ai
             // #1265: a chase of a unit beyond the current row's ledge line is not taken (before any leash walk).
             if (LedgeHoldReachHeld(ai, bot, GetTarget()))
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
+            // TortoiseBots.Run.OwnStepsShutDoors: reach melee is an own step (its walk or chase); a shut DOOR on the way
+            // refuses it and returns false.
+            if (Unit* const doorTarget = GetTarget())
+                if (doorTarget->IsInWorld() && doorTarget->GetMapId() == bot->GetMapId() &&
+                    ai::OwnStepShutDoorPathVetoed(ai, bot, doorTarget->GetPositionX(), doorTarget->GetPositionY(),
+                        doorTarget->GetPositionZ(), "reach melee"))
+                    return false;
             float wx = 0.0f, wy = 0.0f, wz = 0.0f;
             switch (StandPullLeashVerdict(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, wx, wy, wz))
             {
@@ -1708,6 +1746,14 @@ namespace ai
             // #1265: a chase of a unit beyond the current row's ledge line is not taken (before any leash walk).
             if (LedgeHoldReachHeld(ai, bot, GetTarget()))
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
+            // TortoiseBots.Run.OwnStepsShutDoors: reach spell is an own step (its walk or chase); a shut DOOR on the way
+            // refuses it and returns false. A buff's walk asks at its own place (ReachTargetAction::Execute).
+            if (!IsBuffWalkTarget())
+                if (Unit* const doorTarget = GetTarget())
+                    if (doorTarget->IsInWorld() && doorTarget->GetMapId() == bot->GetMapId() &&
+                        ai::OwnStepShutDoorPathVetoed(ai, bot, doorTarget->GetPositionX(), doorTarget->GetPositionY(),
+                            doorTarget->GetPositionZ(), "reach spell"))
+                        return false;
             float wx = 0.0f, wy = 0.0f, wz = 0.0f;
             switch (StandPullLeashVerdict(ai, bot, GetTarget(), range, wx, wy, wz))
             {
@@ -2088,9 +2134,9 @@ namespace ai
             : ReachTargetAction(ai, "reach party member to resurrect", ai->GetRange("spell")) {}
         virtual std::string GetTargetName() override { return "party member to resurrect"; }
 
-        // R1: the walk to a dead member in a player-led party checks the way in short legs
-        // so it never steps into an idle pack; a blocked body is skipped for 10 s and a
-        // raiser short of mana does not walk.
+        // R1: a player-led party's healer reads the whole way to a dead member before she walks it in short legs, so she
+        // never steps into an idle pack; a blocked way, or none at all, keeps her beside the player until the body, the player
+        // or that pack moves, or 20 s pass, and it reads free (a read, without walking); a raiser short of mana does not walk.
         virtual bool isUseful() override
         {
             Unit* const target = GetTarget();
@@ -2114,13 +2160,19 @@ namespace ai
                 // A body near by but out of sight (behind a wall) needs a walk too, up to the body: its way is checked the same.
                 bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
                 float const stopYd = seen ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
-                if (bot->GetDistance(target) > stopYd)
+                if (!seen || bot->GetDistance(target) > stopYd)
                 {
-                    RaiseWalkLeg const leg = RaiseWalkLegFor(ai, bot, target, stopYd);
+                    // A leg for this body a moment ago: a refusal now stops a walk already begun.
+                    bool const walking = raiseLegTarget_ == target->GetGUID() &&
+                        static_cast<uint32>(WorldTimer::getMSTime() - raiseLegMs_) < 5000;
+                    std::vector<ObjectGuid> packs;
+                    RaiseWalkLeg const leg = RaiseWalkLegFor(ai, bot, target, stopYd, &packs);
+                    if (leg.pending)
+                        return false; // no way known yet: no walk until a stand is found or all are tried
                     if (leg.blocked)
                     {
                         ai->PartyRaiseClearUnreachable(target);
-                        ai->PartyRaiseNoteBlocked(target);
+                        ai->PartyRaiseNoteBlocked(target, rangeYd, packs, walking);
                         ai->PartyRaiseSayEnemiesOnce(target);
                         if (sServerFacade.isMoving(bot))
                             ai->StopMoving();
@@ -2128,7 +2180,12 @@ namespace ai
                     }
                     if (leg.unreachable)
                     {
+                        // Held like a blocked way, or she sets out for him again as soon as a read finds a first step.
+                        ai->PartyRaiseNoteBlocked(target, rangeYd, packs, walking);
                         ai->PartyRaiseNoteUnreachable(target);
+                        ai->PartyRaiseSayNoWayOnce(target); // once a death, apart from the line about enemies
+                        if (sServerFacade.isMoving(bot))
+                            ai->StopMoving();
                         return false;
                     }
                     ai->PartyRaiseClearUnreachable(target);

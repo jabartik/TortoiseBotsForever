@@ -9,6 +9,8 @@ doorNeedState	1582	no	skipped	3	not read by an RFC run (doors, objects, loot, it
 doorNeedX	1583	no	skipped	3	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorNeedY	1583	no	skipped	3	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorNeedZ	1583	no	skipped	3	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
+legDoorsRead	2818	no	skipped	1	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
+legDoors	2819	no	skipped	1	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorNeedCarrier	1586	no	skipped	6	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorNeedPicker	0	no	skipped	1	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorReach	2763	no	skipped	1	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
@@ -101,6 +103,14 @@ restWalkBlockEntry	3070	no	skipped	2	the host's rest walk read only (TbRunFacts.
 restWalkBlockGuid	3071	no	skipped	2	the host's rest walk read only (TbRunFacts.cpp RestWalkRoute, TortoiseBots.Run.RestWalksToPoint default off; the RFC plan has no rest rows): the Facts() default stands
 restWalkBlockYd	3072	no	skipped	1	the host's rest walk read only (TbRunFacts.cpp RestWalkRoute, TortoiseBots.Run.RestWalksToPoint default off; the RFC plan has no rest rows): the Facts() default stands
 restWalkBlockReachYd	3073	no	skipped	1	the host's rest walk read only (TbRunFacts.cpp RestWalkRoute, TortoiseBots.Run.RestWalksToPoint default off; the RFC plan has no rest rows): the Facts() default stands
+raisedWalkHost	3142	no	skipped	1	the glue's own flag that it answers a raise's walk back (TbRunFacts.cpp, a bot-led run); ReadStepFacts sets none: the Facts() default stands
+raisedWalkRead	3144	no	skipped	1	the host's read of a raise's walk back only (TbRunFactsPure.h NoteRaisedWalk, asked while Run::raiseReturn.wanted is set after a raise without a full wipe; the RFC run has none): the Facts() default stands
+raisedWalkFor	3145	no	skipped	1	the host's read of a raise's walk back only (TbRunFactsPure.h NoteRaisedWalk, asked while Run::raiseReturn.wanted is set after a raise without a full wipe; the RFC run has none): the Facts() default stands
+raisedWalkPathOk	3146	no	skipped	1	the host's read of a raise's walk back only (TbRunFactsPure.h NoteRaisedWalk, asked while Run::raiseReturn.wanted is set after a raise without a full wipe; the RFC run has none): the Facts() default stands
+raisedWalkYd	3147	no	skipped	1	the host's read of a raise's walk back only (TbRunFactsPure.h NoteRaisedWalk, asked while Run::raiseReturn.wanted is set after a raise without a full wipe; the RFC run has none): the Facts() default stands
+raisedWalkDoor	3148	no	skipped	1	the host's read of a raise's walk back only (TbRunFactsPure.h NoteRaisedWalk, asked while Run::raiseReturn.wanted is set after a raise without a full wipe; the RFC run has none): the Facts() default stands
+raisedWalkBlocked	3149	no	skipped	1	the host's read of a raise's walk back only (TbRunFactsPure.h NoteRaisedWalk, asked while Run::raiseReturn.wanted is set after a raise without a full wipe; the RFC run has none): the Facts() default stands
+raisedWalkBlockEntry	3150	no	skipped	1	the host's read of a raise's walk back only (TbRunFactsPure.h NoteRaisedWalk, asked while Run::raiseReturn.wanted is set after a raise without a full wipe; the RFC run has none): the Facts() default stands
 pullHealerMana	1900	A	config	2	PlayerbotAIConfig DungeonRunPullHealerMana (default 40), copied once per read
 pullHealerManaAfterDeath	1901	A	config	2	PlayerbotAIConfig DungeonRunPullHealerManaAfterDeath (default 70), copied once per read
 pullHealerWaitMs	1904	A	config	2	PlayerbotAIConfig DungeonRunPullHealerWaitSec (default 90), copied once per read
@@ -424,3 +434,7 @@ hazardClouds	2603	A	filled	4	ReadMemberHazard (TortoiseBots.Run.HazardRest): the
 sneakRead	3136	no	skipped	3	not read by an RFC run (no sneak rows; the host glue fills it on a sneak row from TbRunSneak.cpp ReadSneakFacts after the read): the Facts() default stands
 sneakNear	3137	no	skipped	3	not read by an RFC run (no sneak rows; the host glue fills it on a sneak row from TbRunSneak.cpp ReadSneakFacts after the read): the Facts() default stands
 sneakAuraMaxMs	3139	no	skipped	3	not read by an RFC run (no sneak rows; the host glue fills it on a sneak row from TbRunSneak.cpp ReadSneakFacts after the read): the Facts() default stands
+gateWaitOn	2820	no	skipped	1	TortoiseBots.Run.FollowShutDoorWaitSec is on for a bot-led run outside a raid (default 30): false with the key at 0
+gateReach	2821	no	skipped	1	the live packs around the lead bot (its walk back to the gate), read only while a member waits before a shut gate: empty with the default
+gateReachRead	2822	no	skipped	1	whether gateReach was read this tick: false with the default, and while no member waits
+passedLeftAliveUnits	2895	no	skipped	1	the units a pull row passed over and left alive (Run::passedLeftAlive), read back by guid every tick, report only: empty unless a row left one

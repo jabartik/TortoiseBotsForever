@@ -35,6 +35,7 @@
 #include "playerbot/ReactionMetricsPolicy.h"
 #include "playerbot/SharedEnemyScanPolicy.h"
 #include "playerbot/policy/death/PartyRaisePolicy.h"
+#include "playerbot/policy/death/PartyWayPolicy.h"
 #include "../../runtime/BotManager.h"
 
 class Player;
@@ -335,24 +336,18 @@ private:
 class ChatCommandHolder
 {
 public:
-    ChatCommandHolder(std::string command, Player* owner = NULL, uint32 type = CHAT_MSG_WHISPER, time_t time = 0) : command(command), owner(owner), type(type), time(time) {}
-    ChatCommandHolder(ChatCommandHolder const& other)
-    {
-        this->command = other.command;
-        this->owner = other.owner;
-        this->type = other.type;
-        this->time = other.time;
-    }
+    // Keeps the sender's GUID, never the Player: a command can wait (a delayed one for many seconds) while he logs out.
+    ChatCommandHolder(std::string command, Player* owner = NULL, uint32 type = CHAT_MSG_WHISPER, time_t time = 0);
 
 public:
     std::string GetCommand() { return command; }
-    Player* GetOwner() { return owner; }
+    ObjectGuid GetOwnerGuid() { return ownerGuid; }
     uint32 GetType() { return type; }
     time_t GetTime() { return time; }
 
 private:
     std::string command;
-    Player* owner;
+    ObjectGuid ownerGuid;
     uint32 type;
     time_t time;
 };
@@ -887,13 +882,18 @@ public:
     // body's shortage gets its own 60 s instead of the rest of this one's.
     void PartyRaiseManaHoldReset();
     bool PartyRaiseManaHoldActive(Unit* target);
-    void PartyRaiseNoteBlocked(Unit* target);
+    void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs, bool stoppedWalk);
+    TortoiseBots::partyraise::RaiseScene PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs);
+    void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); }
+    TortoiseBots::partyraise::Ways& PartyWays() { return partyWays_; }
     bool PartyRaiseBlocked(Unit* target);
+    std::uint32_t PartyRaiseUnreadMs(Unit* target); // since its refused way was last read; never judged: the largest
     void PartyRaiseNoteUnreachable(Unit* target);
     void PartyRaiseClearUnreachable(Unit* target);
     bool PartyRaiseUnreachable(Unit* target);
     void PartyRaiseSayManaOnce(Unit* target);
     void PartyRaiseSayEnemiesOnce(Unit* target);
+    void PartyRaiseSayNoWayOnce(Unit* target);
     bool PartyRaiseShouldSuppressFollow();
     void NotePartyRaiseMemberState(Player* member);
     TortoiseBots::partyraise::RaiseTargetKey PartyRaiseDeathKey(Unit* target);
@@ -901,6 +901,9 @@ public:
     bool PartyRaiserOnWay();
     bool PartyPlayerComingToRaise() const { return partyPlayerComingToRaise_; }
     void NotePartyPlayerComingToRaise() { partyPlayerComingToRaise_ = true; }
+    // A follow order whose walk was refused because it would wake enemies: the order queue reads it for its reason.
+    void NoteFollowWalkRefused() { followWalkRefused_ = true; }
+    bool TakeFollowWalkRefused() { bool const refused = followWalkRefused_; followWalkRefused_ = false; return refused; }
     // R3: come back together at the entrance.
     bool PartyHoldFollow(Unit* followTarget);
     // The player said follow (or the hold's cap ran out) for this body less than a minute ago: no walk back to it.
@@ -1264,7 +1267,8 @@ public:
     bool safeReviveNoSafePoint_ = false;
     // Player-led party death rules (design 24 Dec): R1 blocked bodies, mana hold and
     // one-line-per-body notes; R3 the entrance return mark.
-    std::map<uint64, uint32> raiseBlockedUntilMs_;
+    TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
+    TortoiseBots::partyraise::Ways partyWays_;
     std::map<uint64, uint32> raiseUnreachableUntilMs_;
     TortoiseBots::partyraise::RaiseManaHold raiseManaHold_;
     std::map<TortoiseBots::partyraise::RaiseTargetKey, uint8> raiseLinesSaid_;
@@ -1272,11 +1276,14 @@ public:
     TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;
     std::map<uint64, float> raiserApproachYd_;
     bool partyPlayerComingToRaise_ = false;
+    bool followWalkRefused_ = false;
     bool partyReturnWait_ = false;
     bool partyReturnOrdered_ = false;
     uint32 partyReturnMapId_ = 0;
     uint32 partyReturnInstanceId_ = 0;
     uint32 partyReturnToldMs_ = 0;
+    bool partyReturnSpotSet_ = false;       // where the bot came back, for the words of the wait
+    float partyReturnX_ = 0.0f, partyReturnY_ = 0.0f, partyReturnZ_ = 0.0f;
     // The spirit-healer graveyard chosen for the current death when the
     // ordinary pick sits in a hostile camp (SpiritHealerAction): the
     // world_safe_locs id to walk to (0 = keep the ordinary pick), the corpse
@@ -1626,6 +1633,15 @@ protected:
     ObjectGuid idlePetHoldSeenVictim_;
     int idlePetHoldStance_ = kNoSavedStance;
     ObjectGuid idlePetHoldGuid_;
+    // The stances owed to pets that went away while a hold parked them (PetIdleHoldPolicy.h PetOwedStance), and the pet number each
+    // hold's saved stance belongs to.
+    ai::PetOwedStance owedPetStance_;
+    std::uint32_t pullHoldPetNumber_ = 0;
+    std::uint32_t standLeashPetNumber_ = 0;
+    std::uint32_t idlePetHoldNumber_ = 0;
+    std::uint32_t charmHoldPetNumber_ = 0;
+    ObjectGuid settledPetGuid_;   // the last pet asked for the owed stance: only a newly appeared pet is
+    void SettlePetStance();
     // The pet of the player's last explicit pet order (NotePlayerPetOrder); empty after a follow order.
     ObjectGuid playerPetOrderGuid_;
     // The player's explicit pet call request (SetPetAction "call"); cleared by any later pet order.
@@ -1733,6 +1749,8 @@ public:
     void NoteReactionHazardOrder();
     void NoteReactionHazardOrder(float cloudX, float cloudY);
     void CloseReactionHazard();
+    // A dungeon run starts: a stay under way counts from now.
+    void StartReactionHazardRun();
     void NoteReactionHazardTeleport();
     void NoteReactionHazardDamage(uint32 spellId, uint32 damage) { m_reactionHazard.OnDamage(spellId, damage); }
 

@@ -218,6 +218,7 @@ void PlayerbotAIConfig::LoadDungeonRunKeys()
     bossTacticsKeepsEngagedBoss = config.GetBoolDefault("AiPlayerbot.BossTacticsKeepsEngagedBoss", false);
     dungeonRunRangedOnly = config.GetBoolDefault("AiPlayerbot.DungeonRunRangedOnly", false);
     rangedReachHoverTarget = config.GetBoolDefault("AiPlayerbot.RangedReachHoverTarget", false);
+    rangedChaseOwnSide = config.GetBoolDefault("AiPlayerbot.RangedChaseOwnSide", false);
     // On a dungeon run a healer whose hurt friend is in spell range but out of sight walks until he sees him.
     healerSightWalk = config.GetBoolDefault("AiPlayerbot.HealerSightWalk", true);
     airborneWandYieldsToNukes = config.GetBoolDefault("AiPlayerbot.AirborneWandYieldsToNukes", false);
@@ -1067,6 +1068,7 @@ bool PlayerbotAIConfig::Initialize()
     huntRares = config.GetBoolDefault("AiPlayerbot.HuntRares", true);
     abandonedInstanceGraceSec = static_cast<uint32>(std::max(0, config.GetIntDefault("AiPlayerbot.AbandonedInstanceGraceSec", 90)));
     repopAtGraveyard = config.GetBoolDefault("AiPlayerbot.RepopAtGraveyard", true);
+    playerGraveyardRevive = config.GetBoolDefault("AiPlayerbot.PlayerGraveyardRevive", false);
     levelUpMounts = config.GetBoolDefault("AiPlayerbot.LevelUpMounts", true);
     randomBotShopMounts = config.GetBoolDefault("AiPlayerbot.RandomBotShopMounts", false);
     poolGearTopUpOnLevel = config.GetBoolDefault("AiPlayerbot.PoolGearTopUpOnLevel", false);
@@ -1581,6 +1583,7 @@ bool PlayerbotAIConfig::Initialize()
     sapApproachAvoidPack = config.GetBoolDefault("AiPlayerbot.SapApproachAvoidPack", false);
     warriorGapCloser = config.GetBoolDefault("AiPlayerbot.WarriorGapCloser", false);
     announceSunderStacks = config.GetBoolDefault("AiPlayerbot.AnnounceSunderStacks", false);
+    warriorTankKeptRage = config.GetBoolDefault("AiPlayerbot.WarriorTankKeptRage", false);
     hunterViperOnLowMana = config.GetBoolDefault("AiPlayerbot.HunterViperOnLowMana", true);
     hunterCarveInReachOnly = config.GetBoolDefault("AiPlayerbot.HunterCarveInReachOnly", false);
     hunterSummonHawk = config.GetBoolDefault("AiPlayerbot.HunterSummonHawk", false);

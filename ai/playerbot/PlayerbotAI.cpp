@@ -106,6 +106,7 @@
 #include "PlayerbotSecurity.h"
 #include "Group.h"
 #include "Pet.h"
+#include "CharmInfo.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
 #include "PlayerbotDbStore.h"
@@ -167,6 +168,16 @@
 #include "host/TbChatLinkPure.h"
 
 using namespace ai;
+
+namespace
+{
+// The number a pet keeps over a dismiss and a new summon (its guid is new each time); 0 = none.
+std::uint32_t PetNumberOf(Pet* pet)
+{
+    CharmInfo const* const charm = pet ? pet->GetCharmInfo() : nullptr;
+    return charm ? charm->GetPetNumber() : 0;
+}
+}
 
 std::vector<std::string>& split(const std::string &s, char delim, std::vector<std::string> &elems);
 std::vector<std::string> split(const std::string &s, char delim);
@@ -613,6 +624,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
 
     // Before every engine and before any early return: a pet that reacted to the charmed member on its own, or kept
     // an attack from before the charm, is stood down even while this bot's AI is throttled or yielding.
+    SettlePetStance();
     UpdateCharmedAllyPetHold();
     UpdateCharmedAllyAttackHold();
     ai::GuideStopHeld(this);
@@ -3337,6 +3349,11 @@ void PlayerbotAI::OnResurrected()
     }
 }
 
+ChatCommandHolder::ChatCommandHolder(std::string command, Player* owner, uint32 type, time_t time)
+    : command(command), ownerGuid(owner ? owner->GetGUID() : ObjectGuid::Empty), type(type), time(time)
+{
+}
+
 void PlayerbotAI::HandleCommands()
 {
     ExternalEventHelper helper(aiObjectContext);
@@ -3353,7 +3370,15 @@ void PlayerbotAI::HandleCommands()
         }
 
         std::string command = holder.GetCommand();
-        Player* owner = holder.GetOwner();
+        // The sender is looked up now. One who has logged out since takes his command with him.
+        ObjectGuid const ownerGuid = holder.GetOwnerGuid();
+        Player* owner = ownerGuid.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(ownerGuid);
+        if (!ownerGuid.IsEmpty() && !owner)
+        {
+            chatCommands.pop();
+            continue;
+        }
+
         if (!helper.ParseChatCommand(command, owner) && holder.GetType() == CHAT_MSG_WHISPER)
         {
             // A real player's unrecognized whisper answers; bot-to-bot orders and
@@ -3376,6 +3401,7 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     SC_PHASE("UpdateAIInternal.entry", bot ? bot->GetName().c_str() : "(null)");
     if (bot->IsBeingTeleported() || !bot->IsInWorld())
         return;
+    partyWays_.NewTick(); // the path searches of a party walk are capped per tick
 
     // A creature that charms the bot (Hakkar's Cause Insanity 24327, or Anastari's Possess 17244) is driving it:
     // the core calls SetControlledBy and keeps this AI installed, so anything this AI decided would fight the charmer's
@@ -3995,7 +4021,9 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     // R2 wipe override: a dead bot waits for the player only when he types a
     // stay or wait word saying that he is coming to raise them.
     if (&fromPlayer != bot && fromPlayer.GetSession() && !fromPlayer.GetSession()->IsBot() &&
-        bot && !bot->IsAlive() && InPlayerLedDungeon())
+        bot && !bot->IsAlive() && InPlayerLedDungeon() &&
+        TortoiseBots::player::CallerVerdict(&fromPlayer, bot, TortoiseBots::player::Tier::Tactical) ==
+            TortoiseBots::player::Verdict::Allowed)
     {
         std::string first = filtered.substr(0, filtered.find(' '));
         for (char& c : first)
@@ -4200,6 +4228,7 @@ void PlayerbotAI::SpellInterrupted(uint32 spellid)
                 pullHoldPetStance_ != kNoSavedStance ||
                 (charmHoldActive_ && charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid))
             {
+                owedPetStance_.Parked(PetNumberOf(pet));
                 pet->SetReactState(REACT_PASSIVE);
             }
         }
@@ -6648,10 +6677,19 @@ void PlayerbotAI::ParkPetForPullHold()
     Pet* pet = bot->GetPet();
     if (!pet)
         return;
+    std::uint32_t const number = PetNumberOf(pet);
+    owedPetStance_.Parked(number);
+    // Another pet than the one saved: that one is owed, this one is saved afresh.
+    if (pullHoldPetStance_ != kNoSavedStance && pullHoldPetNumber_ != number)
+    {
+        owedPetStance_.Owe(pullHoldPetNumber_, pullHoldPetStance_);
+        pullHoldPetStance_ = kNoSavedStance;
+    }
     // Save once: a re-hold while already parked must not overwrite the
     // pre-hold stance with REACT_PASSIVE.
     if (pullHoldPetStance_ == kNoSavedStance)
     {
+        pullHoldPetNumber_ = number;
         // The stand leash or idle hold parked this pet first: its saved stance is the pre-hold one. That hold keeps its park.
         if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == pet->GetGUID())
             pullHoldPetStance_ = standLeashPetStance_;
@@ -6682,7 +6720,9 @@ void PlayerbotAI::ParkPetForStandLeash()
         standLeashPetStance_ = ai::StandLeashSavedStanceToKeep(static_cast<int>(pet->GetReactState()),
             pet->GetReactState() == REACT_PASSIVE, pullSaved, charmSaved, kNoSavedStance);
         standLeashPetGuid_ = guid;
+        standLeashPetNumber_ = PetNumberOf(pet);
     }
+    owedPetStance_.Parked(PetNumberOf(pet));
     pet->SetReactState(REACT_PASSIVE);
     // The stance keeps the core's PetAI from re-acquiring a unit after this update; the stop takes the attack already under way.
     pet->AttackStop();
@@ -6700,7 +6740,10 @@ void PlayerbotAI::RestoreStandLeashPet()
         return;
     Pet* pet = bot->GetPet();
     if (!pet || pet->GetGUID() != guid)
+    {
+        owedPetStance_.Owe(standLeashPetNumber_, stance);
         return;
+    }
     // Only undo our own park: a stance the player set meanwhile is theirs.
     if (pet->GetReactState() != REACT_PASSIVE)
         return;
@@ -6715,6 +6758,7 @@ void PlayerbotAI::RestoreStandLeashPet()
         {
             charmHoldPetStance_ = stance;
             charmHoldPetGuid_ = guid;
+            charmHoldPetNumber_ = standLeashPetNumber_;
         }
         return;
     }
@@ -6739,7 +6783,9 @@ void PlayerbotAI::ParkPetForIdleHold()
         idlePetHoldStance_ = ai::StandLeashSavedStanceToKeep(static_cast<int>(pet->GetReactState()),
             pet->GetReactState() == REACT_PASSIVE, pullSaved, charmSaved, kNoSavedStance);
         idlePetHoldGuid_ = guid;
+        idlePetHoldNumber_ = PetNumberOf(pet);
     }
+    owedPetStance_.Parked(PetNumberOf(pet));
     pet->SetReactState(REACT_PASSIVE);
     pet->AttackStop();
 }
@@ -6754,7 +6800,10 @@ void PlayerbotAI::ReleaseIdlePetHoldStance()
         return;
     Pet* pet = bot->GetPet();
     if (!pet || pet->GetGUID() != guid)
+    {
+        owedPetStance_.Owe(idlePetHoldNumber_, stance);
         return;
+    }
     // Only undo our own park: a stance the player (or another hold) set meanwhile is theirs.
     if (pet->GetReactState() != REACT_PASSIVE)
         return;
@@ -6799,8 +6848,11 @@ void PlayerbotAI::RestorePullHoldPet()
     if (!bot)
         return;
     Pet* pet = bot->GetPet();
-    if (!pet)
+    if (!pet || PetNumberOf(pet) != pullHoldPetNumber_)
+    {
+        owedPetStance_.Owe(pullHoldPetNumber_, static_cast<int>(stance));
         return;
+    }
     // The stand leash or idle hold still parks this pet and holds the saved stance: it puts it back on its own release.
     if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == pet->GetGUID())
         return;
@@ -6818,8 +6870,13 @@ void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)
     if (!bot)
         return;
     Pet* pet = bot->GetPet();
-    if (!pet || pet->GetReactState() != REACT_PASSIVE)
+    if (!pet)
         return;
+    if (pet->GetReactState() != REACT_PASSIVE)
+    {
+        owedPetStance_.Wrote(PetNumberOf(pet));   // the save that follows takes a stance that is nobody's park
+        return;
+    }
     ObjectGuid const guid = pet->GetGUID();
     // An autosave must not release a pull or charm hold's passive pet (the core saves the live stance, so no other stance can be written
     // without releasing it): the save keeps the passive stance, and the hold puts its stance back at its own end.
@@ -6839,7 +6896,10 @@ void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)
     else if (idleHeld)
         stance = idlePetHoldStance_;
     if (stance != kNoSavedStance)
+    {
         pet->SetReactState(static_cast<ReactStates>(stance));
+        owedPetStance_.Wrote(PetNumberOf(pet));
+    }
 }
 
 int PlayerbotAI::PreparePetStanceForDismiss()
@@ -6864,7 +6924,10 @@ void PlayerbotAI::FinishPetDismiss(int prevReact, bool dismissed)
         return;
     Pet* pet = bot->GetPet();
     if (pet && static_cast<int>(pet->GetReactState()) != prevReact)
+    {
+        owedPetStance_.Parked(PetNumberOf(pet));
         pet->SetReactState(static_cast<ReactStates>(prevReact));
+    }
 }
 
 void PlayerbotAI::YieldPetStanceHolds()
@@ -6875,6 +6938,39 @@ void PlayerbotAI::YieldPetStanceHolds()
     charmHoldPetStance_ = kNoSavedStance;
     charmHoldPetGuid_.Clear();
     ClearIdlePetHold(false);
+    owedPetStance_.Forget(PetNumberOf(bot ? bot->GetPet() : nullptr));   // the ordered pet; another pet's debt stays
+}
+
+// A hold whose pet is not the owner's pet any more (dismissed, dead, mounted away, another pet) ends here and owes that pet its stance,
+// paid when it appears again passive (a pet something parks later is left alone). Runs before the holds, so a new park saves the paid
+// stance.
+void PlayerbotAI::SettlePetStance()
+{
+    if (!bot || !bot->IsInWorld())
+        return;
+    ObjectGuid const petGuid = bot->GetPetGUID();
+    if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ != petGuid)
+        RestoreStandLeashPet();
+    if (idlePetHoldStance_ != kNoSavedStance && idlePetHoldGuid_ != petGuid)
+        RestoreIdlePetHold();
+    if (charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ != petGuid)
+    {
+        owedPetStance_.Owe(charmHoldPetNumber_, charmHoldPetStance_);
+        charmHoldPetStance_ = kNoSavedStance;
+        charmHoldPetGuid_.Clear();
+    }
+    Pet* pet = bot->GetPet();
+    if (!pet || !pet->IsInWorld())
+        return;
+    bool const held = (pullHoldPetStance_ != kNoSavedStance && pullHoldPetNumber_ == PetNumberOf(pet)) ||
+        standLeashPetStance_ != kNoSavedStance ||
+        idlePetHoldStance_ != kNoSavedStance || charmHoldPetStance_ != kNoSavedStance;
+    if (held || pet->GetGUID() == settledPetGuid_)
+        return;
+    settledPetGuid_ = pet->GetGUID();
+    int const stance = owedPetStance_.Take(PetNumberOf(pet), pet->GetReactState() == REACT_PASSIVE);
+    if (stance >= 0)
+        pet->SetReactState(static_cast<ReactStates>(stance));
 }
 
 void PlayerbotAI::UpdateCharmedAllyPetHold()
@@ -6914,8 +7010,12 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
         {
             Pet* pet = bot->GetPet();
             if (pet && pet->GetGUID() == charmHoldPetGuid_ && pet->GetReactState() == REACT_PASSIVE &&
-                pullHoldPetStance_ == kNoSavedStance && standLeashPetStance_ == kNoSavedStance)
+                !ai::PetHoldKeepsOtherPark(pullHoldPetStance_ != kNoSavedStance,
+                    standLeashPetStance_ != kNoSavedStance,
+                    idlePetHold_.held && idlePetHoldGuid_ == pet->GetGUID()))
                 pet->SetReactState(static_cast<ReactStates>(charmHoldPetStance_));
+            if (!pet || pet->GetGUID() != charmHoldPetGuid_)
+                owedPetStance_.Owe(charmHoldPetNumber_, charmHoldPetStance_);
             charmHoldPetStance_ = kNoSavedStance;
             charmHoldPetGuid_.Clear();
         }
@@ -6968,6 +7068,9 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
             charmHoldPetStance_ = static_cast<int>(pet->GetReactState());
             charmHoldPetGuid_ = guid;
         }
+        if (charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid)
+            charmHoldPetNumber_ = PetNumberOf(pet);
+        owedPetStance_.Parked(PetNumberOf(pet));
         pet->SetReactState(REACT_PASSIVE);
         // The stance keeps the core's PetAI from re-acquiring the member after this update; the stop takes the
         // attack already under way now. Both are needed: AttackStop does not reset the strike timer.
@@ -7841,30 +7944,57 @@ void PlayerbotAI::PartyRaiseManaHoldReset()
     raiseManaHold_.Reset();
 }
 
-void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target)
+void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs,
+    bool stoppedWalk)
 {
-    if (!target)
-        return;
-    if (raiseBlockedUntilMs_.size() > 64)
-        raiseBlockedUntilMs_.clear();
-    raiseBlockedUntilMs_[uint64(target->GetGUID().GetCounter())] =
-        WorldTimer::getMSTime() + TortoiseBots::partyraise::kBlockedMs;
+    if (target)
+        raiseBlocks_.Note(PartyRaiseDeathKey(target), WorldTimer::getMSTime(), rangeYd, packs,
+            PartyRaiseScene(target, packs), stoppedWalk);
+}
+
+TortoiseBots::partyraise::RaiseScene PlayerbotAI::PartyRaiseScene(Unit* target, std::vector<ObjectGuid> const& packs)
+{
+    TortoiseBots::partyraise::RaiseScene scene;
+    scene.body = { target->GetPositionX(), target->GetPositionY(), target->GetPositionZ() };
+    if (Player* const master = GetLiveMaster())
+        scene.player = { master->GetPositionX(), master->GetPositionY(), master->GetPositionZ() };
+    for (ObjectGuid const& guid : packs)
+    {
+        TortoiseBots::partyraise::RaisePackSeen seen;
+        if (Unit* const unit = GetUnit(guid))
+            seen = { { unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ() }, unit->IsAlive(), unit->IsInCombat() };
+        scene.packs.push_back(seen);
+    }
+    return scene;
 }
 
 bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
 {
-    if (!target)
+    if (!target || !bot)
         return false;
-    uint64 const key = uint64(target->GetGUID().GetCounter());
-    auto itr = raiseBlockedUntilMs_.find(key);
-    if (itr == raiseBlockedUntilMs_.end())
-        return false;
-    if (!TortoiseBots::partyraise::RaiseSkipActive(WorldTimer::getMSTime(), itr->second))
-    {
-        raiseBlockedUntilMs_.erase(itr);
-        return false;
-    }
-    return true;
+    auto seen = [this, target]() { return bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS); };
+    return raiseBlocks_.Blocked(PartyRaiseDeathKey(target), WorldTimer::getMSTime(),
+        [&](float rangeYd) { return bot->GetDistance(target) <= rangeYd && seen(); },
+        [&](std::vector<ObjectGuid> const& packs) { return PartyRaiseScene(target, packs); },
+        [&](float rangeYd, std::vector<ObjectGuid>& packs)
+        {
+            // Read only, no walk: the same way the reach action would walk.
+            float const stopYd = seen() ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
+            std::size_t const searches = partyWays_.Left();
+            ai::RaiseWalkLeg const way = ai::RaiseWalkLegFor(this, bot, target, stopYd, &packs,
+                TortoiseBots::partyraise::kSearchesKeptForWalk);
+            if (way.pending) // out of searches this tick: the next tick goes on; else a second later
+                raiseBlocks_.ReadAgainSoon(PartyRaiseDeathKey(target), WorldTimer::getMSTime(),
+                    way.deferred ? 0 : TortoiseBots::partyraise::kPendingReadMs);
+            if (!way.deferred || partyWays_.Left() < searches)
+                raiseBlocks_.MarkRead(PartyRaiseDeathKey(target), WorldTimer::getMSTime());
+            return way.blocked || way.unreachable || way.pending;
+        });
+}
+
+std::uint32_t PlayerbotAI::PartyRaiseUnreadMs(Unit* target)
+{
+    return target ? raiseBlocks_.UnreadMs(PartyRaiseDeathKey(target), WorldTimer::getMSTime()) : 0;
 }
 
 void PlayerbotAI::PartyRaiseNoteUnreachable(Unit* target)
@@ -7956,6 +8086,18 @@ void PlayerbotAI::PartyRaiseSayEnemiesOnce(Unit* target)
         return;
     if (Player* master = GetLiveMaster())
         TellPlayer(master, TortoiseBots::partyraise::RaiseEnemiesLine(target->GetName()),
+            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+}
+
+void PlayerbotAI::PartyRaiseSayNoWayOnce(Unit* target)
+{
+    if (!target)
+        return;
+    TortoiseBots::partyraise::RaiseTargetKey const key = PartyRaiseDeathKey(target);
+    if (!TortoiseBots::partyraise::RaiseLineFresh(raiseLinesSaid_, key, TortoiseBots::partyraise::kRaiseNoWaySaid))
+        return;
+    if (Player* master = GetLiveMaster())
+        TellPlayer(master, TortoiseBots::partyraise::RaiseNoWayLine(target->GetName()),
             PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 }
 
@@ -8057,6 +8199,14 @@ bool PlayerbotAI::PartyRaiseWalkPaused(Unit* target)
 
 bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
 {
+    // The first look after the revive, before a raise can take the bot elsewhere: it still stands where it came back.
+    if (partyReturnWait_ && !partyReturnSpotSet_ && bot && !bot->IsBeingTeleported())
+    {
+        partyReturnSpotSet_ = true;
+        partyReturnX_ = bot->GetPositionX();
+        partyReturnY_ = bot->GetPositionY();
+        partyReturnZ_ = bot->GetPositionZ();
+    }
     bool hold = PartyRaiseShouldSuppressFollow() || PartyReturnHoldsMovement();
     if (!hold && bot && bot->IsAlive() && InPlayerLedDungeon() && followTarget && followTarget->IsPlayer() &&
         !followTarget->IsAlive())
@@ -8098,7 +8248,7 @@ bool PlayerbotAI::PartyReturnWayWakes(Unit* target)
 {
     if (!bot || !target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
         return false;
-    return ai::HealSightWalkWakes(this, bot, WorldPosition(target), nullptr);
+    return ai::PartyWayWakes(this, bot, target);
 }
 
 bool PlayerbotAI::PartyReturnHoldsMovement()
@@ -8115,7 +8265,9 @@ bool PlayerbotAI::PartyReturnHoldsMovement()
     if (TortoiseBots::partyreturn::MessageDue(now, partyReturnToldMs_))
     {
         partyReturnToldMs_ = now;
-        TellPlayer(master, TortoiseBots::partyreturn::EntranceLine(),
+        TellPlayer(master, partyReturnSpotSet_
+                ? TortoiseBots::partyreturn::ReturnWaitLine(bot->GetExactDist(partyReturnX_, partyReturnY_, partyReturnZ_))
+                : TortoiseBots::partyreturn::EntranceLine(),
             PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
     }
     return true;
@@ -8130,6 +8282,7 @@ void PlayerbotAI::SetPartyReturnWait()
     partyReturnMapId_ = bot->GetMapId();
     partyReturnInstanceId_ = bot->GetInstanceId();
     partyReturnToldMs_ = 0;
+    partyReturnSpotSet_ = false;
 }
 
 void PlayerbotAI::NotePartyReturnOrder()

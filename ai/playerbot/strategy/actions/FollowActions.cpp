@@ -18,6 +18,9 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/DungeonFollowStallPolicy.h"
 #include "playerbot/policy/travel/MountFollowPolicy.h"
+#include "playerbot/FollowShutDoorGlue.h"
+#include "host/run/TbRunPlan.h"      // RunRoleOf
+#include "host/run/TbRunTuning.h"
 #include "ObjectAccessor.h"
 #include "Map.h"
 #include "Phasing/PhasingHandler.h"
@@ -90,6 +93,22 @@ bool FollowAction::Execute(Event& event)
     Formation* formation = AI_VALUE(Formation*, "formation");
     // #1265: the NoSpot stop, read once for the stand-up and the follow step below.
     bool const stationStop = PlayerLedFormationStop(ai, bot, followTarget, formation);
+    if (followTarget && followTarget != bot && followTarget->IsInWorld() && followTarget->GetMapId() == bot->GetMapId())
+    {
+        float destX = followTarget->GetPositionX(), destY = followTarget->GetPositionY(), destZ = followTarget->GetPositionZ();
+        if (formation)
+        {
+            WorldPosition const loc = formation->GetLocation();
+            if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
+            {
+                destX = loc.x;
+                destY = loc.y;
+                destZ = loc.z;
+            }
+        }
+        if (ai::FollowShutDoorWaitBeforeFollow(ai, bot, destX, destY, destZ))
+            return true;
+    }
     // Follow-first: a catch-up follow breaks downtime at once (drink/food
     // auras drop on standing, casts stop below). Follow() stands the bot up
     // and interrupts itself, but only after the rescue/safety branches; do
@@ -110,6 +129,11 @@ bool FollowAction::Execute(Event& event)
         if (leashVerdict.move == StandLeashMove::ToEdge)
         {
             LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
+            // TortoiseBots.Run.FollowShutDoorWaitSec: a follow walk, so the periodic shut-door check sees it.
+            if (TortoiseBots::run::tuning::FollowShutDoorWaitSec() > 0 && !bot->GetMap()->IsRaid() &&
+                TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)
+                return MoveTo(bot->GetMapId(), leashVerdict.x, leashVerdict.y, leashVerdict.z, false, false, false, false,
+                    "move_follow");
             return MoveTo(bot->GetMapId(), leashVerdict.x, leashVerdict.y, leashVerdict.z);
         }
     }
@@ -326,6 +350,7 @@ bool FollowAction::WalkLeadTrail(Unit* followTarget, bool& moved)
         return false;
 
     ai::FollowTrailPoint const& point = trail[static_cast<std::size_t>(index)];
+    ai::NoteFollowPlace(bot, followTarget, point.x, point.y, point.z, "follow-trail");
     moved = MoveTo2(WorldPosition(bot->GetMapId(), point.x, point.y, point.z), false, false, false, false,
         nullptr, "move_follow");
     return moved;
@@ -546,6 +571,14 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
+    if (ai::FormationWalkRefused(ai, bot, destination.getX(), destination.getY(), destination.getZ()))
+    {
+        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+            ai->StopMoving();
+        moved = false;
+        return true;
+    }
+    ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-rescue");
     moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow");
     followStallWatch.Walked(nowMs, moved);
     if (moved)
@@ -806,6 +839,7 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
         if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
+    ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-hold");
     moved = MoveTo2(destination, false, false, false, false, &packHold, "move_follow");
 
     // MoveTo2 can return without launching a move (path collapsed, no route, a
@@ -1040,6 +1074,26 @@ bool FormationStationAction::Execute(Event& event)
     // only sends it (one formation location per tick).
     FormationStationMemory& memory = AI_VALUE(LastMovement&, "last movement").formationStation;
     if (memory.formation != formation->GetSerial() || !memory.slotFresh || !memory.wantWalk)
+        return false;
+    if (ai::FormationWalkRefused(ai, bot, memory.slotX, memory.slotY, memory.slotZ))
+    {
+        memory.walking = false;
+        memory.wantWalk = false;
+        if (!bot->IsStopped())
+            ai->StopMoving();
+        return false;
+    }
+    // TortoiseBots.Run.FollowShutDoorWaitSec: the station walk of a bot-led run obeys the follow's wait, whatever
+    // OwnStepsShutDoors says. Asked before the veto: a refused walk alone would leave him at the gate with no clock, no
+    // event and the lead not told.
+    if (memory.slotMap == bot->GetMapId() &&
+        ai::FollowShutDoorWaitBeforeFollow(ai, bot, memory.slotX, memory.slotY, memory.slotZ))
+    {
+        memory.wantWalk = false;
+        return false;
+    }
+    if (memory.slotMap == bot->GetMapId() &&
+        ai::OwnStepShutDoorPathVetoed(ai, bot, memory.slotX, memory.slotY, memory.slotZ, "formation station"))
         return false;
 
     bool const moved = MoveTo(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ,

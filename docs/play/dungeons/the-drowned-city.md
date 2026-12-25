@@ -35,7 +35,7 @@ reached the plan's end with every plan boss dead and 0 wipes. A later segment fr
 - **Recommended level:** the dungeon's own band, 37-40. The core sets the bosses at levels 37-40
   (`sql/custom/world/2026_11_19_67_world_forever_the_drowned_city_live.sql`, lines 88-93). Run it at 40, the top of the
   band; level 60 is also tested.
-- **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The proofs ran
+- **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The earlier runs had
   a protection warrior tank with a priest, a mage, a rogue and a hunter.
 - **Plan:** `the_drowned_city` (5 legs, 159 steps: 95 moves, 59 pulls and 5 boss steps; 209 unit rows).
 - **Tank needs a ranged opener.** Step 133, the group 13 stand pull at the shaft bottom, is the one stand pull where the
@@ -55,12 +55,12 @@ The run leader is a GameMaster tool. Bind the party to its tank first, then star
 (`.tb tele party <LeadBot> 2970 -13282.3 2243.9 -49.5`). The plan has no door, object, loot or event rows and needs no
 player key.
 
-**Run keys.** Nothing to set. The proof runs had `AiPlayerbot.DungeonRunStallGuards = 1` and
+**Run keys.** Nothing to set. The earlier runs had `AiPlayerbot.DungeonRunStallGuards = 1` and
 `AiPlayerbot.DungeonRunAutoCc = 0` (both what a five-man run does without a line since 1.0), `AiPlayerbot.DungeonRunStandPullPreCc = 0` and
 `AiPlayerbot.DungeonRunMaxMinutes = 240` (the default is `720` now). `AiPlayerbot.DungeonSelfClear` must be on
 (default `1`).
 
-**Supplies.** The proofs gave the casters and the hunter drink (Moonberry Juice at level 40, water at level 60) and the
+**Supplies.** The earlier runs gave the casters and the hunter drink (Moonberry Juice at level 40, water at level 60) and the
 tank and the hunter 200 arrows or more. Keep 12 free bag slots per member: a run refuses to start with fewer.
 
 ## The route
@@ -114,7 +114,7 @@ named.
 - **Step 132, group 13 at the shaft.** The pack of 263229 (two units) stood where a straight slope from the ledge
   stalled at -13328.2 2925.3. The plan now keeps the party on the lower floor: a stand at the shaft bottom (leg 3 seq
   22, -13331.5 2901.0 -31.818) and a no-walk stand pull shot from it (seq 23); the party never climbs the shaft:
-  `2026_12_20_15_tortoisebots_plan_the_drowned_city_leg3_lower_stand.sql`. The proof run passed this step with no pause.
+  `2026_12_20_15_tortoisebots_plan_the_drowned_city_leg3_lower_stand.sql`. The run of 20 December passed this step with no pause.
 - **Tank needs a bow or gun in slot 17.** Step 133 (leg 3 seq 23, group 13) is the one stand pull on the route, and the
   tank shoots it, so it needs a bow or gun in slot 17 and ammunition. In earlier runs the bot swapped the bow for a weapon
   with no ammunition; it no longer does that by itself, and the run puts a weapon he can shoot back on from his bags
@@ -132,13 +132,16 @@ and attack by itself. These rows need ForeverCore 0.1.44 and were played live on
 
 ## Proof
 
-The runs below played the plan with the flooded quarter still in it, and their step numbers are that plan's.
+- **Proof run (2026-12-23, level 40, core 0.1.44):** 159 of 159 steps in 75 minutes, 59 of 59 pulls, all five bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps. The flooded quarter is left out.
+
+The full runs 3 and 4 and the segment of 20 December below played the plan with the flooded quarter still in it, and their
+step numbers are that plan's.
 
 - **Segment on core 0.1.43 (2026-12-23, level 40):** steps 50 to 66 of the plan as it is now, four tries (two with
   group 30 first, lowest party health 62 and 66 %): no death, wipe, pause or help. Var'Taka's pack joined early in every
   try.
 - **Full run 3 (level 40):** reached the plan's end with 0 deaths and 0 wipes.
-- **Full run 4 (2026-12-20, level 60, the proof):** level 60 with gearup 60 for all five. The run used the
+- **Full run 4 (2026-12-20, level 60):** level 60 with gearup 60 for all five. The run used the
   committed plan with no live edits, reached the plan's end with all five plan bosses dead,
   and had 0 wipes, 1 pause (step 140, no ranged opener) and one member death (a setup drowning, not a fight). It needed two small GameMaster helps: step 4, where a member was moved off the instance
   map at the start, and step 140, where autogear had swapped the tank's bow out (see the known stops).

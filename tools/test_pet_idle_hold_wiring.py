@@ -117,7 +117,14 @@ class PetHoldWiring(unittest.TestCase):
     def test_floor_gap_and_sight_are_part_of_the_same_pack_question(self):
         reader = body(REACH_CPP, "static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::StandPullIdlePack>& out)")
         self.assertIn("StandPullIdlePackFloorYd(bot, unit, floorOn)", reader)
-        self.assertIn("StandPullIdlePackFloorOn()", reader)
+        self.assertIn("StandPullIdlePackFloorOn(bot)", reader)
+        # TortoiseBots.Run.IdlePackFloor acts only for a bot-led run outside raids; a player's group keeps the plain distance.
+        gate = body(REACH_CPP, "static bool StandPullIdlePackFloorOn(Player* bot)")
+        self.assertIn("TortoiseBots::run::tuning::IdlePackFloorOn()", gate)  # read at config load, not per scan
+        self.assertIn('GetBoolDefault("TortoiseBots.Run.IdlePackFloor", true)',
+                      (ROOT / "forever/src/host/run/TbRunTuning.cpp").read_text())
+        self.assertIn("ai::StandPullIdlePackFloorAllowed(true,", gate)
+        self.assertIn("TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed, bot->GetMap()->IsRaid()", gate)
         walk = body(REACH_CPP, "bool ai::WalkWakesIdlePack(")
         self.assertIn("FormationPackSeen(bot, ", walk)
         self.assertIn("ai::HunterStepOutPackAllowed(true, 0.0f, 0.0f, route, pack)", walk)
@@ -152,6 +159,32 @@ class PetHoldWiring(unittest.TestCase):
         self.assertIn("ClearIdlePetHold(true)", note)
         persist = body(PLAYERBOT_CPP, "void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)")
         self.assertIn("idleHeld", persist)
+
+    def test_charm_end_does_not_restore_under_the_idle_hold(self):
+        charm = body(PLAYERBOT_CPP, "void PlayerbotAI::UpdateCharmedAllyPetHold()")
+        self.assertIn("PetHoldKeepsOtherPark(", charm)
+        self.assertIn("idlePetHold_.held && idlePetHoldGuid_ == pet->GetGUID()", charm)
+
+    def test_a_held_pet_that_goes_away_is_owed_its_own_stance(self):
+        self.assertIn("ai::PetOwedStance owedPetStance_;", PLAYERBOT_H)
+        for sig in ("void PlayerbotAI::ReleaseIdlePetHoldStance()", "void PlayerbotAI::RestoreStandLeashPet()",
+                    "void PlayerbotAI::RestorePullHoldPet()", "void PlayerbotAI::UpdateCharmedAllyPetHold()",
+                    "void PlayerbotAI::ParkPetForPullHold()"):
+            self.assertIn("owedPetStance_.Owe(", body(PLAYERBOT_CPP, sig), sig)
+        # Every park of a pet says so, or an earlier save's stance would be taken as still written on it.
+        for sig in ("void PlayerbotAI::ParkPetForPullHold()", "void PlayerbotAI::ParkPetForStandLeash()",
+                    "void PlayerbotAI::ParkPetForIdleHold()", "void PlayerbotAI::UpdateCharmedAllyPetHold()",
+                    "void PlayerbotAI::SpellInterrupted(uint32 spellid)", "void PlayerbotAI::FinishPetDismiss("):
+            self.assertIn("owedPetStance_.Parked(", body(PLAYERBOT_CPP, sig), sig)
+        persist = body(PLAYERBOT_CPP, "void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)")
+        self.assertEqual(persist.count("owedPetStance_.Wrote("), 2)
+        self.assertIn("owedPetStance_.Forget(PetNumberOf(", body(PLAYERBOT_CPP, "void PlayerbotAI::YieldPetStanceHolds()"))
+        settle = body(PLAYERBOT_CPP, "void PlayerbotAI::SettlePetStance()")
+        for needle in ("bot->GetPetGUID()", "RestoreStandLeashPet()", "RestoreIdlePetHold()", "charmHoldPetGuid_ != petGuid",
+                       "owedPetStance_.Take(PetNumberOf(pet)", "pet->GetGUID() == settledPetGuid_"):
+            self.assertIn(needle, settle)
+        update = body(PLAYERBOT_CPP, "void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)")
+        self.assertLess(update.index("SettlePetStance();"), update.index("UpdateCharmedAllyPetHold();"))
 
 
 if __name__ == "__main__":

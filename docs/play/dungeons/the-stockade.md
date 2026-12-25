@@ -47,9 +47,9 @@ The plan's first step stands at 76.229 0.302 -25.523. It needs no key and no pla
 
 - Keep 12 free bag slots per member: a run refuses to start with fewer.
 
-**Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+**Run keys.** The run of 8 December set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 
-| Key | Proof value | Shipped default | Note |
+| Key | Value on 8 December | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
@@ -86,12 +86,13 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known weak spots
 
-- **No weak spot was recorded.** The proof run had no death, wipe or pause.
+- **No weak spot was recorded.** The proof run of 23 December had no death, wipe or pause.
 - **Crowd control lists.** The plan names 1711, 1715 and 1706 as crowd-control targets and 1711 as always-crowd-control, and 1717 as the kill-first unit; automatic run crowd control stays off with the recommended setting.
 
 ## Proof
 
-- **Proof run (2026-12-08, level 28):** 96 of 96 steps in about 31 minutes, all five bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Proof run (2026-12-23, level 28, core 0.1.44):** 96 of 96 steps in 26 minutes, 34 of 34 pulls, all five bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Earlier run (2026-12-08, level 28):** 96 of 96 steps in about 31 minutes, all five bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
 
 ## Known limits
 

@@ -414,7 +414,7 @@ void TankFeralDruidCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& trigg
 
     triggers.push_back(new TriggerNode(
         "bash",
-        NextAction::array(0, new NextAction("bash", ACTION_INTERRUPT), NULL)));
+        NextAction::array(0, new NextAction("bash on casting enemy", ACTION_INTERRUPT), NULL)));
 
     triggers.push_back(new TriggerNode(
         "bash on enemy healer",

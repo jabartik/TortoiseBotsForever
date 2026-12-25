@@ -136,6 +136,104 @@ static void TestRaisePick()
 
     CHECK(RaiseManaLine("Plchun") == "I need mana first, then I raise Plchun.");
     CHECK(RaiseEnemiesLine("Plchun") == "I cannot reach Plchun, there are enemies in between.");
+    // A wall or a ledge is not a pack: its own words, and they leave the pack line unsaid for later.
+    CHECK(RaiseNoWayLine("Plchun") == "I cannot reach Plchun, I find no way there.");
+    std::map<RaiseTargetKey, std::uint8_t> said;
+    RaiseTargetKey const death = RaiseKeyFor(7, 1000);
+    CHECK(RaiseLineFresh(said, death, kRaiseNoWaySaid));
+    CHECK(!RaiseLineFresh(said, death, kRaiseNoWaySaid));
+    CHECK(RaiseLineFresh(said, death, 2));
+    CHECK(RaiseLineFresh(said, death, 1));
+}
+
+// A way judged blocked keeps the healer beside the player: the body is not offered again until a read of the whole way
+// (no walk: when something in the scene moved, else after 20 s) finds it free.
+static void TestRaiseBlockedWay()
+{
+    using namespace partyraise;
+
+    RaiseBlocks<int> blocks;
+    RaiseTargetKey const body = RaiseKeyFor(7, 1000);
+    int reads = 0;
+    bool stillBlocked = true, inReach = false;
+    RaiseScene scene;
+    scene.packs.resize(2);
+    scene.packs[0].alive = scene.packs[1].alive = true;
+    auto blocked = [&](RaiseTargetKey const& key, std::uint32_t nowMs)
+    {
+        return blocks.Blocked(key, nowMs, [&](float rangeYd) { CHECK(rangeYd == 28.0f); return inReach; },
+            [&](std::vector<int> const&) { return scene; },
+            [&](float, std::vector<int>& packs) { ++reads; CHECK(packs.size() == 2); return stillBlocked; });
+    };
+
+    CHECK(!blocked(body, 1000)); // never judged
+    blocks.Note(body, 1000, 28.0f, { 11, 12 }, scene);
+    CHECK(blocked(body, 1000));
+    CHECK(blocked(body, 20999));
+    CHECK(reads == 0);
+    // Nothing moved: one read each 20 s, not walked, however long it lasts.
+    CHECK(blocked(body, 21000));
+    CHECK(blocked(body, 21001));
+    CHECK(blocked(body, 40999));
+    CHECK(reads == 1);
+    CHECK(blocked(body, 600000));
+    CHECK(reads == 2);
+    // The player, the body or a creature on the way moved, or one of them died or entered a fight: read within a second.
+    scene.player.x = 2.0f; // less than 3 yd
+    CHECK(blocked(body, 602000));
+    CHECK(reads == 2);
+    scene.player.x = 4.0f;
+    CHECK(blocked(body, 603000));
+    CHECK(reads == 3);
+    CHECK(blocked(body, 604000)); // judged on the new scene: no further read
+    CHECK(reads == 3);
+    scene.body.y = 5.0f;
+    CHECK(blocked(body, 605000));
+    scene.packs[1].at.z = 4.0f;
+    CHECK(blocked(body, 606000));
+    scene.packs[0].fighting = true;
+    CHECK(blocked(body, 607000));
+    CHECK(reads == 6);
+    scene.packs[0].alive = false;
+    stillBlocked = false; // the pack is dead
+    CHECK(blocked(body, 607999)); // not sooner than a second after the last read
+    CHECK(!blocked(body, 608000));
+    CHECK(!blocked(body, 608001));
+
+    // In reach of the body (the player led her there) there is nothing to walk.
+    stillBlocked = true;
+    blocks.Note(body, 700000, 28.0f, { 11, 12 }, scene);
+    inReach = true;
+    CHECK(!blocked(body, 700001));
+    inReach = false;
+    CHECK(!blocked(body, 700002));
+
+    // A new death of the same body is judged afresh, and a player's order drops the verdict.
+    blocks.Note(body, 800000, 28.0f, { 11, 12 }, scene);
+    CHECK(!blocked(RaiseKeyFor(7, 2000), 800001));
+    blocks.Note(body, 900000, 28.0f, { 11, 12 }, scene);
+    blocks.Clear();
+    CHECK(!blocked(body, 900001));
+}
+
+// A body close behind a thin wall is not reached by a path that ends on the far side of it.
+static void TestRaiseWayReaches()
+{
+    using namespace partyraise;
+
+    // In sight from where she stands: whatever the path says.
+    CHECK(RaiseWayReaches(true, false, false, 4.0f, 30.0f));
+    // A path that stops short, the body not seen from its end (the wall): not reached, near or far.
+    CHECK(!RaiseWayReaches(false, false, false, 4.0f, 0.0f));
+    CHECK(!RaiseWayReaches(false, false, false, 40.0f, 36.0f));
+    // It stops short but sees the body from its end (a ledge): she casts from there.
+    CHECK(RaiseWayReaches(false, false, true, 4.0f, 8.0f));
+    // A close unseen body: the path must arrive on it and be at most 12 yd.
+    CHECK(RaiseWayReaches(false, true, false, 4.0f, 12.0f));
+    CHECK(!RaiseWayReaches(false, true, false, 4.0f, 12.1f));
+    CHECK(!RaiseWayReaches(false, true, true, 5.0f, 40.0f));
+    // A far unseen body whose path arrives (round corners) is walked to however long it is.
+    CHECK(RaiseWayReaches(false, true, false, 40.0f, 75.0f));
 }
 
 static void TestRaisePerDeathAndFollowHold()
@@ -257,10 +355,16 @@ static void TestReturnPolicy()
     CHECK(!MessageDue(119999, 1000));
 
     CHECK(EntranceLine() == "I am at the entrance, enemies are between us. Come here or use .bot summon.");
+}
 
-    CHECK(!OutdoorReviveWaitExpired(false, 0, 59999));
-    CHECK(!OutdoorReviveWaitExpired(true, 1000, 60999));
-    CHECK(OutdoorReviveWaitExpired(true, 1000, 61000));
+// The waiting bot says where it stands: at the entrance, or stopped on the way once it has walked off.
+static void TestReturnWaitLine()
+{
+    using namespace partyreturn;
+    CHECK(ReturnWaitLine(0.0f) == EntranceLine());
+    CHECK(ReturnWaitLine(kLeftEntranceYd) == EntranceLine());
+    CHECK(ReturnWaitLine(kLeftEntranceYd + 1.0f) ==
+        "I stopped on the way, enemies are between us. Come here or use .bot summon.");
 }
 
 int main()
@@ -268,7 +372,10 @@ int main()
     TestRaiseScope();
     TestRaisePick();
     TestRaisePerDeathAndFollowHold();
+    TestRaiseBlockedWay();
+    TestRaiseWayReaches();
     TestReturnPolicy();
+    TestReturnWaitLine();
     std::cout << "party res policy: ok\n";
     return 0;
 }

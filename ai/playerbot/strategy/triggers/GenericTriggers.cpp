@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/strategy/values/DpsTargetValue.h"
+#include "playerbot/strategy/values/TankTargetValue.h"   // BoundKillFirstBoss
 #include "../../../../runtime/WhyTrace.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/CastCancelLog.h"
@@ -921,6 +922,11 @@ bool HighThreatTrigger::IsActive()
 
     if (relativeThreat >= kThreatHighLinePct)
     {
+        // The back-off protects a tank's hold: an enemy no tank has or could take soon reads 100 % all the same, and
+        // holding damage on it only leaves it on whoever it hits.
+        if (!ThreatTankHasClaim(ai, target))
+            return false;
+
         // AiPlayerbot.DungeonRunThreatSuccessorStrict: on a boss whose `threat_successor` row carries `strict` the 5 s
         // projection escape is off, so the 80 % line binds (ThreatCapPolicy.h HighThreatProjectionEscapes). A successor
         // row without the opt-in keeps the escape. The row is read only with the key on.
@@ -1487,7 +1493,15 @@ bool TankAssistTrigger::IsActive()
         return currentTarget != enemy;
     }
 
+    // A bound tank goes back to the kill-first boss, whether or not he holds the add he is on.
+    if (Unit* boss = BoundKillFirstBoss(ai, bot))
+        return currentTarget != boss;
+
     Unit* tankTarget = AI_VALUE(Unit*, "tank target");
+    // TortoiseBots.Run.TankTakesReachEnemy: onto the enemy in reach and back off it, held or not.
+    if (TankTargetValue* const value = dynamic_cast<TankTargetValue*>(context->GetValue<Unit*>("tank target")))
+        if (value->ReachSwitches(currentTarget, tankTarget))
+            return true;
     if (!tankTarget || currentTarget == tankTarget)
         return false;
 

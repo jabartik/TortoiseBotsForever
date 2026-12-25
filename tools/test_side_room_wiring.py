@@ -38,9 +38,9 @@ def function_body(source, signature):
 
 
 class KeyAndConf(unittest.TestCase):
-    def test_key_is_read_only_at_load_default_false(self):
+    def test_key_is_read_only_at_load_default_true(self):
         tuning = text("forever/src/host/run/TbRunTuning.cpp")
-        self.assertIn(f'sideRoomGates = sConfigMgr->GetBoolDefault("{KEY}", false);', tuning)
+        self.assertIn(f'sideRoomGates = sConfigMgr->GetBoolDefault("{KEY}", true);', tuning)
         self.assertIn("bool SideRoomGatesOn()", tuning)
         self.assertIn("bool SideRoomGatesOn();", text("forever/src/host/run/TbRunTuning.h"))
         for base in ("ai", "forever/src", "runtime"):
@@ -48,14 +48,14 @@ class KeyAndConf(unittest.TestCase):
                 if path.suffix in (".h", ".cpp") and path.relative_to(ROOT).as_posix() != "forever/src/host/run/TbRunTuning.cpp":
                     self.assertNotIn(f'GetBoolDefault("{KEY}"', path.read_text(errors="replace"), str(path))
         run_tuning = text("runtime/DungeonRunTuning.h")
-        self.assertIn("bool sideRoomGates = false;", run_tuning)
+        self.assertIn("bool sideRoomGates = true;", run_tuning)
         self.assertIn("a.sideRoomGates == b.sideRoomGates", run_tuning)
         self.assertIn("tuning.sideRoomGates = sideRoomGates;", tuning)
         conf = text("forever/conf/tortoisebots.conf.dist")
-        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 0$")
+        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 1$")
         self.assertIn(f"#    {KEY}", conf)
         docs = text("docs/server/configuration.md")
-        self.assertIn(f"| `{KEY}` | `0` |", docs)
+        self.assertIn(f"| `{KEY}` | `1` |", docs)
 
 
 class PolicyAndGlue(unittest.TestCase):
@@ -230,6 +230,15 @@ class CallSites(unittest.TestCase):
         for needle in ("SideRoomFight(bot, &roomAdd)", "SideRoomCutOff(ai, bot)", "unit->GetEntry() == roomAdd",
                        "IsWithinLOSInMap", "GetVictim()", "SideRoomTargetAllowed("):
             self.assertIn(needle, predicate)
+
+    def test_healer_skips_a_member_behind_a_shut_gate_when_another_can_be_healed(self):
+        heal = text("ai/playerbot/strategy/values/PartyMemberToHeal.cpp")
+        self.assertIn('#include "playerbot/SideRoomGlue.h"', heal)
+        self.assertIn("HealNeedsWalk(candidate.inLos, bot->GetDistance(target), HealReachLimit(ai)) &&", heal)
+        # The route is only computed for a member that is a heal candidate.
+        self.assertLess(heal.index("if (!NeedsPartyHealing(candidate, bands))"),
+                        heal.index("SideRoomWalkRefused(ai, bot, target->GetPositionX(),"))
+        self.assertIn("DropSideRoomBlockedCandidates(candidates);", heal)
 
     def test_healer_trigger_and_run_bring(self):
         triggers = text("ai/playerbot/strategy/triggers/GenericTriggers.cpp")

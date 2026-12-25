@@ -471,6 +471,11 @@ void PlayerbotAI::NoteReactionHazardOrder(float cloudX, float cloudY)
     m_reactionHazard.OnOrder(WorldTimer::getMSTime(), cloudX, cloudY);
 }
 
+void PlayerbotAI::StartReactionHazardRun()
+{
+    m_reactionHazard.OnRunStart(WorldTimer::getMSTime());
+}
+
 void PlayerbotAI::CloseReactionHazard()
 {
     std::vector<ai::reaction::HazardStay> const ended = m_reactionHazard.CloseAll(WorldTimer::getMSTime());

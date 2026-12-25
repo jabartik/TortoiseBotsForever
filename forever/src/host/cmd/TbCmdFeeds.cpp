@@ -1051,8 +1051,6 @@ void LoadFeeds()
     s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Commander.Feeds", true);
     s.pathCapture = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.PathCapture", false);
     PC::noteRequests.store(s.pathCapture, std::memory_order_relaxed);
-    if (!s.pathCapture)
-        s.paths.Clear();
     s.mobRange = FD::ClampRange(float(sConfigMgr->GetIntDefault("TortoiseBots.Commander.MobRange", int32(FD::kDefaultMobRange))),
         FD::kDefaultMobRange);
     s.objectRange = FD::ClampRange(float(sConfigMgr->GetIntDefault("TortoiseBots.Commander.ObjectRange", int32(FD::kDefaultObjectRange))),
@@ -1182,6 +1180,9 @@ void FillFeeds(std::vector<CT::BindingInfo>& out)
     if (!FeedsActive())
     {
         // Feeds off (or the bots off): nothing stays watched or ready, so a later re-enable starts from nothing instead of sending stale bots.
+        // What the fight view was sent is taken back, or the dashboard would show it until it ages out.
+        for (CT::BindingInfo const& binding : out)
+            SendPaths(binding, false);
         s.watched.clear();
         s.ready.clear();
         s.paths.Clear();
@@ -1211,8 +1212,9 @@ void FillFeeds(std::vector<CT::BindingInfo>& out)
         watch.commander = binding.commander;
         watch.combat = false;
         FillBinding(lead, binding, nowMs, watch);
-        if (s.pathCapture)
-            SendPaths(binding, binding.run.present || watch.combat);
+        // Also after the key went off, until every record that was sent is taken back.
+        if (s.pathCapture || s.paths.Size())
+            SendPaths(binding, s.pathCapture && (binding.run.present || watch.combat));
         watch.leadGuid = Ctr(lead->GetGUID());
         standing.insert(binding.commanderGuid);
     }

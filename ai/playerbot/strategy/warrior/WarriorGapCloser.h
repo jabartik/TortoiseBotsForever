@@ -2,6 +2,7 @@
 
 #include "playerbot/WarriorGapCloserPolicy.h"
 
+class Player;
 class Unit;
 class PlayerbotAI;
 
@@ -12,4 +13,8 @@ namespace ai
     // a non-tank group member first, then at its own target; a dps warrior
     // only at its own target, and only out of combat.
     WarriorGapCloser DecideWarriorGapCloser(PlayerbotAI* ai, Unit** target = nullptr);
+
+    // The Tactical Mastery rank every stance swap row counts with
+    // (WarriorRageGatePolicy.h StanceSwapRank).
+    unsigned WarriorTacticalMasteryRank(PlayerbotAI* ai, Player* bot);
 }

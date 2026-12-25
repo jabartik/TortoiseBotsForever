@@ -5,6 +5,7 @@
 
 #include "playerbot/playerbot.h"
 #include "DpsTargetValue.h"
+#include "TankTargetValue.h"   // FollowReachEnemy
 #include "FankrissSpawnTarget.h"
 #include "../actions/FankrissFocusActions.h"
 #include "playerbot/strategy/actions/ViscidusActions.h"
@@ -608,6 +609,13 @@ namespace
             runMark, heldByOther, sPlayerbotAIConfig.dungeonRunSkullStaysOnHeldUnit);
     }
 
+    // The bot's own "tank target" value answers whether he takes a tank's reach enemy instead of `focus`.
+    Unit* TankReachFollowEnemy(AiObjectContext* context, Unit* focus)
+    {
+        TankTargetValue* const own = dynamic_cast<TankTargetValue*>(context->GetValue<Unit*>("tank target"));
+        return own ? own->FollowReachEnemy(focus) : nullptr;
+    }
+
     // Whether a live, unpulled pack stands by this runner's way (the run's own flee guard, ai::RunnerBesidePack): a
     // run member does not chase it there, whatever its own leash says. The glue's read is the run's own flee scan
     // (TbRunPlan.h RunnerPacksOfMember); the units of this bot's fight are not another pack's.
@@ -973,7 +981,12 @@ Unit* DpsTargetValue::Calculate()
     // leader's chase of a runner past its leash falls through too, to the picks below.
     if (Unit* explicitTarget = GetExplicitAttackTarget())
         if (!OrderedOneAtATimeNonPick(ai, bot, explicitTarget) && !RunChaseLetGo(ai, bot, explicitTarget))
+        {
+            // TortoiseBots.Run.TankTakesReachEnemy: a melee dealer who may not walk to the run's focus follows the tank.
+            if (Unit* const enemy = TankReachFollowEnemy(context, explicitTarget))
+                return pick(enemy, targetchange::TargetPick::Tank);
             return pick(explicitTarget, targetchange::TargetPick::Explicit);
+        }
 
     // The player-tank guide: an enemy the bot may not harm yet is nobody's pick (his own order is above).
     if (Player* const guide = TortoiseBots::run::GuidePlayerOf(bot))
@@ -1219,7 +1232,10 @@ Unit* DpsAoeTargetValue::Calculate()
     // (No recursion: the non-pick falls through to the picks below, which never read the explicit target.)
     if (Unit* explicitTarget = GetExplicitAttackTarget())
         if (!OrderedOneAtATimeNonPick(ai, bot, explicitTarget))
-            return explicitTarget;
+        {
+            Unit* const enemy = TankReachFollowEnemy(context, explicitTarget);
+            return enemy ? enemy : explicitTarget;
+        }
 
     if (Player* const guide = TortoiseBots::run::GuidePlayerOf(bot))
         return ai::GuidePick(ai, bot, guide);

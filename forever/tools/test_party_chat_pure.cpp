@@ -341,6 +341,122 @@ static void RaiseClassRule()
     CHECK(pure::RaiseSpellForClass(0) == nullptr);
 }
 
+// One limit for all healers of a party or raid: a kind of line said by one healer is not said again by another one
+// within the single-bot window; the kinds do not block each other; the same healer is bound only by his own window.
+static void SharedHealerLimit()
+{
+    // 40 members with 10 healers, all sitting down to drink in the same tick: one line.
+    pure::GroupLog raid;
+    pure::GroupFacts const facts = Raid40();
+    int said = 0;
+    for (std::uint64_t healer = 1; healer <= 10; ++healer)
+    {
+        pure::BotLog own;
+        pure::DrinkFacts f = Healer();
+        f.drinkingNow = true;
+        if (pure::DecideDrink(f, facts, own, 1000) != pure::DrinkVerdict::HealerDrink)
+            continue;
+        if (!pure::GroupLineFree(raid, pure::LineKind::HealerDrink, healer, 1000))
+            continue;
+        pure::NoteGroupLine(raid, pure::LineKind::HealerDrink, healer, 1000);
+        ++said;
+    }
+    CHECK(said == 1);
+    CHECK(!pure::GroupLineFree(raid, pure::LineKind::HealerDrink, 2, 1000 + pure::kBotCooldownMs - 1));
+    CHECK(pure::GroupLineFree(raid, pure::LineKind::HealerDrink, 2, 1000 + pure::kBotCooldownMs));
+    CHECK(pure::GroupLineFree(raid, pure::LineKind::HealerOutOfMana, 2, 2000));
+    CHECK(pure::GroupLineFree(raid, pure::LineKind::HealerReady, 2, 2000));
+    // The same healer is not held by the shared limit (his own window is BotLog's).
+    CHECK(pure::GroupLineFree(raid, pure::LineKind::HealerDrink, 1, 2000));
+    // The other lines have their own rules.
+    pure::NoteGroupLine(raid, pure::LineKind::DeathDown, 1, 1000);
+    CHECK(pure::GroupLineFree(raid, pure::LineKind::DeathDown, 2, 1000));
+
+    // A held "Ready." is kept, not lost: it is said when the window of the other healer's line ends.
+    pure::GroupLog said5;
+    pure::NoteGroupLine(said5, pure::LineKind::HealerReady, 51, 5000);
+    pure::ReadyState state;
+    pure::NoteHealerSpoke(state, 52);
+    std::vector<pure::ReadyReading> const full = { { 52, true, 95 } };
+    CHECK(pure::ConsumeReady(state, full, said5, 6000) == 0);
+    CHECK(state.spoken.size() == 1);
+    CHECK(pure::ConsumeReady(state, full, said5, 5000 + pure::kBotCooldownMs) == 52);
+    CHECK(state.spoken.empty());
+
+    // Five members, one healer: his second "Ready." inside 60 s is said as before.
+    pure::GroupLog one;
+    pure::NoteGroupLine(one, pure::LineKind::HealerReady, 61, 5000);
+    pure::ReadyState again;
+    pure::NoteHealerSpoke(again, 61);
+    std::vector<pure::ReadyReading> const own = { { 61, true, 95 } };
+    CHECK(pure::ConsumeReady(again, own, one, 6000) == 61);
+}
+
+struct RaidHealer
+{
+    std::uint64_t guid;
+    std::uint8_t mana;
+};
+
+// One world tick over the healers as the host runs it: asked in OrderByNeed's order, the shared limit after each line.
+static std::vector<std::uint64_t> HealerTick(pure::GroupFacts const& facts, std::vector<RaidHealer> healers,
+    bool inCombat, pure::GroupLog& said, std::int64_t now)
+{
+    pure::OrderByNeed(healers, facts, [](RaidHealer const& healer) { return healer.mana; });
+    std::vector<std::uint64_t> speakers;
+    for (RaidHealer const& healer : healers)
+    {
+        pure::BotLog own;
+        pure::DrinkFacts f = Healer(inCombat);
+        f.drinkingNow = !inCombat;
+        f.manaPct = healer.mana;
+        pure::DrinkVerdict const verdict = pure::DecideDrink(f, facts, own, now);
+        if (verdict == pure::DrinkVerdict::None)
+            continue;
+        pure::LineKind const kind = pure::VerbalKind(verdict);
+        if (!pure::GroupLineFree(said, kind, healer.guid, now))
+            continue;
+        pure::NoteGroupLine(said, kind, healer.guid, now);
+        speakers.push_back(healer.guid);
+    }
+    return speakers;
+}
+
+static void NeediestHealerSpeaks()
+{
+    pure::GroupFacts party = Party();
+    pure::GroupFacts const raid = Raid40();
+    struct Row
+    {
+        char const* name;
+        pure::GroupFacts facts;
+        bool inCombat;
+        std::vector<RaidHealer> healers; // member order
+        std::uint64_t speaker;
+    };
+    std::vector<Row> const rows = {
+        { "raid of 40, 8 healers out of mana in a fight", raid, true,
+            { {1, 9}, {2, 8}, {3, 7}, {4, 6}, {5, 1}, {6, 5}, {7, 4}, {8, 3} }, 5 },
+        { "raid of 40, 8 healers sitting down to drink", raid, false,
+            { {1, 29}, {2, 25}, {3, 20}, {4, 15}, {5, 28}, {6, 22}, {7, 18}, {8, 4} }, 8 },
+        { "raid: equal mana keeps the member order", raid, true,
+            { {1, 9}, {2, 3}, {3, 3}, {4, 9}, {5, 9}, {6, 9}, {7, 9}, {8, 9} }, 2 },
+        { "raid: a healer who has enough mana is not asked to speak", raid, true,
+            { {1, 90}, {2, 80}, {3, 70}, {4, 60}, {5, 50}, {6, 40}, {7, 9}, {8, 30} }, 7 },
+        { "party of five: the first in member order, as before", party, true, { {1, 9}, {2, 1} }, 1 },
+    };
+    for (Row const& row : rows)
+    {
+        pure::GroupLog said;
+        std::vector<std::uint64_t> const speakers = HealerTick(row.facts, row.healers, row.inCombat, said, 1000);
+        bool const ok = speakers.size() == 1 && speakers.front() == row.speaker;
+        if (!ok)
+            std::printf("row failed: %s (speaker %llu)\n", row.name,
+                static_cast<unsigned long long>(speakers.empty() ? 0 : speakers.front()));
+        CHECK(ok);
+    }
+}
+
 int main()
 {
     GroupGate();
@@ -352,6 +468,8 @@ int main()
     LootRule();
     HandoutRule();
     RaiseClassRule();
+    SharedHealerLimit();
+    NeediestHealerSpeaks();
 
     if (g_fail)
     {

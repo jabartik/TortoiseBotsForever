@@ -11,11 +11,13 @@
 #include "playerbot/MovementReasonLogPolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
 #include "playerbot/policy/move/LeadRoutePolicy.h"
+#include "playerbot/policy/move/LeaderFloorPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"   // RangedSightClock
 #include "../../../../runtime/StayArrivalPolicy.h"
 #include "../../../../runtime/IdleClearPolicy.h"
+#include "../../../../runtime/FollowShutDoorWaitPolicy.h"
 
 namespace ai
 {
@@ -179,8 +181,10 @@ namespace ai
             formationStation = other.formationStation;
             formationPacks = other.formationPacks;
             formationStand = other.formationStand;
+            leaderFloor = other.leaderFloor;
             idleClear = other.idleClear;
             sideRoom = other.sideRoom;
+            followShutDoor = other.followShutDoor;
             movementReasonLog = other.movementReasonLog;
             rangedLosSearch = other.rangedLosSearch;
             reachWalkSplineId = other.reachWalkSplineId;
@@ -189,6 +193,8 @@ namespace ai
             reachWalkSight = other.reachWalkSight;
             reachWalkHealPick = other.reachWalkHealPick;
             reachWalkHostile = other.reachWalkHostile;
+            ownSideChaseTarget = other.ownSideChaseTarget;
+            ownSideChaseRange = other.ownSideChaseRange;
             sightClock = other.sightClock;
             healSightRefused = other.healSightRefused;
             healSightRefusedMs = other.healSightRefusedMs;
@@ -227,6 +233,7 @@ namespace ai
             movePathType = 0;
             splineId = 0;
             reachWalkSplineId = 0;
+            ownSideChaseTarget = ObjectGuid();
             sightClock = RangedSightClock();
             splineTravel = false;
             splineWalk = false;
@@ -329,6 +336,9 @@ namespace ai
         uint32 reachWalkSplineId = 0;
         float reachWalkRange = 0.0f;
         ObjectGuid reachWalkTarget;
+        // AiPlayerbot.RangedChaseOwnSide: the core chase under way to a slot on the bot's own side, and its distance.
+        ObjectGuid ownSideChaseTarget;
+        float ownSideChaseRange = 0.0f;
         // True when it is a healer's walk into sight of a friend (HealSightWalkPolicy.h); its end point.
         bool reachWalkSight = false;
         bool reachWalkHealPick = false; // the walk is to the heal pick: it ends when the pick moves on
@@ -433,10 +443,15 @@ namespace ai
         FormationPackRead formationPacks;
         // How long the real player who leads has stood (FormationPlayerStandTick); clear() leaves it alone.
         FormationPlayerStand formationStand;
+        // #1319: the kept answer of the player-floor rule (LeaderFloorPolicy.h); clear() leaves it alone.
+        LeaderFloorVerdict leaderFloor;
         // TortoiseBots.Run.HoldClearOfIdle: the released stand fight watched, its stall clock and the last engage look. clear() leaves it alone.
         ai::IdleClearMemory idleClear;
         // TortoiseBots.Run.SideRoomGates: the Gandling side-room fight scan, its cut-off answer and the two log clocks. clear() leaves it alone.
         ai::SideRoomMemory sideRoom;
+        // TortoiseBots.Run.FollowShutDoorWaitSec: this bot's follow wait clocks per door and its check memos
+        // (FollowDoorWait::Memory). clear() leaves it alone (a move's clear must not stop a wait).
+        TortoiseBots::FollowDoorWait::Memory followShutDoor;
         // The movement reason log's rate limit (MovementReasonLogPolicy.h).
         // clear() leaves it alone so a move's clear cannot reset the throttle.
         MovementReasonLogState movementReasonLog;

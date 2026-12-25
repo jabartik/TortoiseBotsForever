@@ -561,7 +561,7 @@ bool HandleAdd(Player* player, Caller const& caller, OwnerScope const& scope, st
         std::string const error = tbhost::altbots::TakeBack(player, online, caller.gm);
         if (!error.empty())
         {
-            Refuse(player, "add", "takeback-refused", error);
+            Refuse(player, "add", "takeback-refused", caller.gm ? error : playercmd::PlayerJoinWords(error, entry->Name, HireLifecycle::Instance().IsHired(guid)));
             return true;
         }
         Say(player, "TortoiseBots: add " + entry->Name + ": ok taken back into your party");
@@ -584,7 +584,7 @@ bool HandleAdd(Player* player, Caller const& caller, OwnerScope const& scope, st
     std::string const error = BotMgr::Instance().Login(guid, player->GetGUID(), false, false, true, false, allowRaid);
     if (!error.empty())
     {
-        Refuse(player, "add", "login-refused", error);
+        Refuse(player, "add", "login-refused", caller.gm ? error : playercmd::PlayerJoinWords(error, entry->Name, HireLifecycle::Instance().IsHired(guid)));
         return true;
     }
     Say(player, "TortoiseBots: add " + entry->Name + ": ok queued for login; it joins your party");
@@ -1036,9 +1036,18 @@ bool HandleInvite(Player* player, Caller const& caller, OwnerScope const& scope,
         Refuse(player, "invite", CodeOf(verdict), "you may not invite that bot");
         return true;
     }
+    bool const hired = HireLifecycle::Instance().IsHired(bot->GetGUID());
     if (player->GetGroup() && bot->GetGroup() == player->GetGroup())
     {
-        Say(player, "TortoiseBots: invite " + bot->GetName() + ": ok already in your party");
+        Say(player, "TortoiseBots: invite " + bot->GetName() + (hired ? ": ok " + bot->GetName() + " is already with you"
+            : std::string(": ok already in your party")));
+        return true;
+    }
+    // A hire taken out of a party is dismissed and its character deleted: refused before anything changes.
+    if (hired && bot->GetGroup())
+    {
+        Refuse(player, "invite", "hire-in-another-group", bot->GetName() + " is in another group and an invite would dismiss "
+            "this hire: join that group instead to have " + bot->GetName() + " with you");
         return true;
     }
     if (bot->GetGroup())
@@ -1046,7 +1055,7 @@ bool HandleInvite(Player* player, Caller const& caller, OwnerScope const& scope,
     std::string const error = BotMgr::Instance().GroupWith(bot->GetGUID(), player->GetGUID(), BotMgr::Instance().RaidsEnabled());
     if (!error.empty())
     {
-        Refuse(player, "invite", "refused", error);
+        Refuse(player, "invite", "refused", caller.gm ? error : playercmd::PlayerJoinWords(error, bot->GetName(), HireLifecycle::Instance().IsHired(bot->GetGUID())));
         return true;
     }
     Say(player, "TortoiseBots: invite " + bot->GetName() + ": ok joined your party");
@@ -1234,6 +1243,8 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
     if (!outcome.started)
     {
         std::string text = outcome.text.empty() ? std::string("the summon did not start") : outcome.text;
+        if (!caller.gm)
+            text = playercmd::PlayerJoinWords(text, bot->GetName(), HireLifecycle::Instance().IsHired(bot->GetGUID()));
         if (bringDead)
             text = "the bot was raised where he stood, not brought: " + text;
         Refuse(player, "summon", outcome.code.c_str(), text);
@@ -1247,6 +1258,8 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
     {
         std::string refusal, text;
         TeleportRefusal(rec, refusal, text);
+        if (!caller.gm)
+            text = playercmd::PlayerJoinWords(text, bot->GetName(), HireLifecycle::Instance().IsHired(bot->GetGUID()));
         if (bringDead)
             text = "the bot was raised where he stood, not brought: " + text;
         Refuse(player, "summon", refusal.c_str(), text);
@@ -2290,6 +2303,20 @@ bool MaySummonFromParty(Player* requester, Player* bot)
     return DecideSummon(caller, FactsOf(requester, bot, scope), sameGroup).verdict == Verdict::Allowed;
 }
 
+bool MayRevive(Player* requester, Player* bot)
+{
+    WorldSession* session = requester ? requester->GetSession() : nullptr;
+    if (!session || !bot)
+        return false;
+    OwnerScope const scope = ScopeOf(requester, false);
+    Caller caller;
+    caller.gm = session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
+    caller.account = scope.bnet;
+    caller.guid = requester->GetGUID().GetCounter();
+    return DecideOwnerOrHirer(caller, FactsOf(requester, bot, scope)) == Verdict::Allowed && (caller.gm || s_revive) &&
+        !sWorld->getBoolConfig(CONFIG_CLASSIC_HARDCORE);
+}
+
 void LoadConfig()
 {
     dungeontele::LoadConfig();
@@ -2638,6 +2665,7 @@ bool CallerOwnsBotForChat(Player const&, Player const&) { return false; }
 void UpdateSummonAsks() { }
 bool InviteAllowed(Player*, Player*) { return false; }
 bool MasterOwnsBotForChat(Player const&, Player const&) { return false; }
+bool MayRevive(Player*, Player*) { return false; }
 void SetReplySink(std::vector<std::string>*) { }
 bool CaptureReply(std::string const&) { return false; }
 }

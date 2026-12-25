@@ -101,6 +101,15 @@ namespace ai
         std::vector<StandPullIdlePack> const& packs);
     // The hold-clear-of-idle refusal line: one per bot per 5 s.
     void IdleStepRefusedLog(Player* bot, char const* action);
+    // TortoiseBots.Run.HoldClearOfIdle: a formation-place walk in a fight asks WalkWakesIdlePack first; a waking place
+    // or way leaves the bot where it stands and asks again after 2 s.
+    bool FormationWalkGuardOn(PlayerbotAI* ai, Player* bot);
+    bool FormationWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z);
+    // #1319 (LeaderFloorPolicy.h), for a real player's party: the walk to `leader` when the bot is on another floor
+    // than he is, else 0.
+    float LeaderFloorApartYd(PlayerbotAI* ai, Player* bot, Unit* leader);
+    // Run trace only (`follow_place`): the place a station or follow walk wants. Costs one flag test without a trace.
+    void NoteFollowPlace(Player* bot, Unit* leader, float x, float y, float z, char const* why);
     // TortoiseBots.Run.HoldClearOfIdle pet hold (PetIdleHoldPolicy.h): park passive and follow while the walk is refused,
     // cover the core's own harmful-cast send before the shot, and supervise the release paths (AttackAction.cpp).
     bool PetIdleHoldApply(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target, PetIdleHoldEvent event,
@@ -111,6 +120,15 @@ namespace ai
     // The route rule: whether the move along `route` (the member first, the destination last, 3D) passes an idle pack's aggro range.
     bool StandLeashRouteVetoed(PlayerbotAI* ai, Player* bot, StandLeashSource source, std::vector<WorldPosition> const& route,
         ObjectGuid const& servedTarget = ObjectGuid());
+    // TortoiseBots.Run.OwnStepsShutDoors: whether one of the named own steps of a bot-led dungeon run crosses a shut
+    // door's collision model (each near DOOR's own model at the two heights of door-seen). Only the own-step places ask;
+    // a refused step logs once per member and door in 10 s with the action's name and queues one `door-veto` event per
+    // member, door and step. The destination memory is read before any path query.
+    bool OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
+        char const* action);
+    // The path form: the route from the bot to (x, y, z) is read only when the key is on, the bot is in a bot-led run and a
+    // shut door with a model stands within kNearYd of it.
+    bool OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z, char const* action);
     // A move that cannot state its route (the core chase) with an idle unit in the read: no walk.
     bool StandLeashRouteUnstated(PlayerbotAI* ai, Player* bot, StandLeashSource source);
     // A friendly reach's chase under the leash: Free (no leash: the core chase as before), Held, or Point (a point move to x y z, the
@@ -124,6 +142,10 @@ namespace ai
     bool StandLeashBlinkHeld(PlayerbotAI* ai, Player* bot, float heading, float jumpYd);
     // The mage's Blink in a dungeon run (TortoiseBots.Run.BlinkIdleGuard): held when its landing point is inside an idle pack's range.
     bool BlinkIdleGuardHeld(PlayerbotAI* ai, Player* bot, float heading, float jumpYd);
+    // TortoiseBots.Run.BlinkMindsLanding (BlinkLandingPolicy.h): whether the landing rule judges this mage's Blink, and the
+    // heading to cast it along (the facing, else turned); false: no Blink.
+    bool BlinkLandingRuleOn(PlayerbotAI* ai, Player* bot);
+    bool BlinkLandingPickHeading(PlayerbotAI* ai, Player* bot, uint32 spellId, float facing, char const* action, float& heading);
     // The one guarded route object: a guarded launch's spline id is recorded; the per-tick supervision (the host's engine tick) judges
     // any other spline that replaces it with the same guard and stops one that fails it.
     void StandLeashRouteRemember(Player* bot, StandLeashSource source);
@@ -506,6 +528,12 @@ namespace ai
             MovementGeneratorType nativeType, Unit* first = nullptr, bool tankChase = false);
 
         LedgeStepDownClock ledgeStepDown;
+        // TortoiseBots.Run.HoldClearOfIdle: the sleeping packs read once at the start of Flee, for every way it can end; a
+        // walk refused by them is not ordered again for 2 s (FleeClearIdlePolicy.h).
+        bool fleeIdleSteps = false;
+        bool fleeIdleRefused = false;
+        std::uint32_t fleeIdleRefusedMs = 0;
+        std::vector<StandPullIdlePack> fleeIdlePacks;
         // The keep-out creature the last follow decision held, approached or
         // backed off from (empty when it followed normally): goal hysteresis.
         ObjectGuid keepoutFollowEngaged;

@@ -17,6 +17,7 @@
 #include "ai/playerbot/DungeonPlanMgr.h"
 #include "playerbot/policy/combat/AutoCcPolicy.h"
 #include "host/run/TbRunDirectJoin.h"
+#include "host/run/TbRunDoorWatch.h"
 #include "host/run/TbRunFactsPure.h"
 #include "host/run/TbRunGuideUnitPure.h"
 #include "host/run/TbRunMidBindPure.h"
@@ -26,8 +27,10 @@
 #include "host/run/TbRunNavProbe.h"
 #include "host/run/TbRunWipeNotePure.h"
 #include "playerbot/policy/move/BotSwimPolicy.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "slice/SliceHybridPolicy.h"
 #include "host/run/TbRunTasks.h"
+#include "host/run/TbRunTuning.h"
 
 #include <chrono>
 #include <algorithm>
@@ -1945,6 +1948,20 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         // A meal or drink holds it seated too: the revive bring waits for it to stand up before the teleport (#898).
         m.resting = e.eating || bot->GetStandState() != UNIT_STAND_STATE_STAND;
         m.casting = bot->IsNonMeleeSpellCast(false, false, /*skipAutorepeat=*/true);
+        // TortoiseBots.Run.FollowShutDoorWaitSec: this member's follow waits at a shut door (never the lead bot; the
+        // follow glue answers false first when the key is 0). A member a fight has is none: his wait is over.
+        if (sameMap && !e.isLead && !bot->IsInCombat() && bot->getAttackers().empty())
+        {
+            DoorWatch::NearDoor spot;
+            if (ai::FollowShutDoorWaitOf(bot, &spot) && spot.entry)
+            {
+                m.doorWait = true;
+                m.doorWaitDoor = spot.entry;
+                m.doorWaitX = spot.x;
+                m.doorWaitY = spot.y;
+                m.doorWaitZ = spot.z;
+            }
+        }
         m.yd = bot == lead ? 0.0f : sameMap ? bot->GetDistance(lead) : 1000.0f;
         m.dz = sameMap ? bot->GetPositionZ() - lead->GetPositionZ() : 0.0f;
         // A member this far below the lead bot may have fallen through the floor: read its own walk back (once per 5 s)
@@ -2374,6 +2391,38 @@ bool ReadOwnFightUnits(Ctx& c, std::vector<DungeonRun::OwnUnitFact>& ownFight)
         for (auto const& shapeUnit : c.rec->run.fightShape.units)
             if (shapeUnit.guid)
                 resolve(shapeUnit.guid);
+    return true;
+}
+
+// The units a pull row passed over and left alive (Run::passedLeftAlive), each resolved by the glue by its guid on the
+// run's map every tick (one object lookup each, at most kMaxPassedLeftAlive): Alive, Dead or Gone, or Unknown when the
+// handle does not resolve. Report only: the policy counts one skip at the end only while it reads Alive (or its last
+// alive read is fresh) and takes the unit off on Dead, Gone, Unknown or no read again.
+bool ReadPassedLeftAliveUnits(Ctx& c, std::vector<DungeonRun::OwnUnitFact>& out)
+{
+    DungeonRun::Run const& run = c.rec->run;
+    if (!c.map || !run.plan || c.map->GetId() != run.plan->map)
+        return false;
+    for (DungeonRun::Run::PassedLeftAlive const& listed : run.passedLeftAlive)
+    {
+        if (out.size() >= DungeonRun::kMaxPassedLeftAlive)
+            break;
+        if (!listed.guid)
+            continue;
+        DungeonRun::OwnUnitFact fact;
+        fact.guid = listed.guid;
+        ObjectGuid guid;
+        if (c.state->handles.Resolve(listed.guid, guid))
+        {
+            c.H(guid);   // seen: a full handle table drops the ones nobody asked for in ten minutes
+            Unit* unit = ObjectAccessor::GetUnit(*c.lead, guid);
+            fact.state = !unit ? DungeonRun::OwnUnitState::Gone
+                : !unit->IsAlive() ? DungeonRun::OwnUnitState::Dead : DungeonRun::OwnUnitState::Alive;
+            if (unit)
+                fact.entry = unit->GetEntry();
+        }
+        out.push_back(fact);
+    }
     return true;
 }
 
@@ -3545,7 +3594,8 @@ public:
         };
         // TortoiseBots.Run.StandPullLeaveLaterRow: the spawns a matched unit row of a later step assigns (fx::LaterRowAssignsSpawn),
         // and each formation member's raw read; FillStandPullOwn applies the rule. Nothing is read with the key off.
-        bool const leaveLater = DungeonRun::Tuning().standPullLeaveLaterRow;
+        bool const leaveLater = fx::LeaveLaterRowOn(DungeonRun::Tuning().standPullLeaveLaterRow, run.playerLed,
+            _c.map && _c.map->IsRaid());
         std::unordered_map<std::uint32_t, std::pair<std::uint8_t, std::uint16_t>> laterRowOf;
         if (leaveLater && run.plan && _c.map && _c.map->GetId() == run.plan->map)
             if (std::shared_ptr<PlanCheck const> held = CheckPlanOnMap(run.plan->name, _c.map, false))
@@ -3984,6 +4034,7 @@ public:
         if (!fx::RestWalkPathOk(path, x, y, z))
             return true;
         out.pathOk = true;
+        out.points = path.points;
         // The route scan must cover every waking reach plus the clearance margin and the sampling half-gap. The core's
         // Creature::GetAttackDistance is capped at 45 * Rate.Creature.Aggro before the rate is applied again (max
         // 45 * rate^2); m_CombatDistance plus both combat reaches is bounded at 60 yd for the supported dungeon
@@ -5386,6 +5437,39 @@ void ReadDoorPackFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 n
     f.doorReachRead = true;
 }
 
+// TortoiseBots.Run.FollowShutDoorWaitSec: the gate hold's facts. The key on for a bot-led run outside a raid, and, only
+// while a member waits, the live packs around the lead bot (its walk back to the gate). Unread: the lead bot stands.
+void ReadGateWaitFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs)
+{
+    f.gateWaitOn = false;
+    f.gateReach.clear();
+    f.gateReachRead = false;
+    if (tuning::FollowShutDoorWaitSec() <= 0 || rec.run.playerLed || !lead || !lead->GetMap() || lead->GetMap()->IsRaid())
+        return;
+    f.gateWaitOn = true;
+    if (std::none_of(f.members.begin(), f.members.end(), [](DungeonRun::MemberFact const& m) { return m.doorWait; }))
+        return;
+    std::vector<RunnerPackObs> packs;
+    if (!ReadRunnerPacksImpl(lead, ObjectGuid(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(),
+            DungeonRun::kRescueScanYd, packs))
+        return;
+    ObjectGuid const leader = rec.leader;
+    for (RunnerPackObs const& p : packs)
+    {
+        if (p.inert || p.evading)
+            continue;
+        DungeonRun::StandPackReach reach;
+        reach.guid = HandleFor(leader, p.guid, nowMs);
+        reach.entry = p.entry;
+        reach.x = p.x;
+        reach.y = p.y;
+        reach.z = p.z;
+        reach.reachYd = p.reachYd;
+        f.gateReach.push_back(reach);
+    }
+    f.gateReachRead = true;
+}
+
 // TortoiseBots.Run.BodyPullFloorFilter: a direct line of sight from the scanned step-off point, or a navmesh route from
 // the lead bot to the unit. No map or no lead in the world: not reached (the filter never drops a unit unread).
 bool BodyPullPackReachable(Player* lead, float scanX, float scanY, float scanZ, float x, float y, float z)
@@ -5790,7 +5874,16 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     }
     if (f.leadAlive)
         f.doors = InstanceDoors(rec.run.plan->map);
+    // TortoiseBots.Run.ReturnMindsGates: a bot-led run's wipe return tests its way for shut gates.
+    if (DungeonRun::Tuning().returnMindsGates && !IsPlayerLed(rec))
+        SetReturnGateReader(c.lead, f);
+    // A raise's walk back reads its way for shut doors too (Run::raiseReturn).
+    else if (rec.run.raiseReturn.wanted != static_cast<std::size_t>(-1))
+        SetReturnGateReader(c.lead, f);
+    f.raisedWalkHost = !IsPlayerLed(rec);
     ReadStep(c, f);
+    // The units a pull row passed over and left alive: their guids read back every tick, report only (Run::passedLeftAlive).
+    ReadPassedLeftAliveUnits(c, f.passedLeftAliveUnits);
     // The current row's own creatures by spawn id (the chase veto's exemption, Run::standChaseOwnSpawns): the read resolved
     // them for the run's current pull or boss row.
     DungeonRun::KeepChaseOwnSpawns(rec.run, f);

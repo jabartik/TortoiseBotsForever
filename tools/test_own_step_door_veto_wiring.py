@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Wiring pins for TortoiseBots.Run.OwnStepsShutDoors (default on): only a fixed list of own steps asks.
+
+Pure rules: tools/test_own_step_door_veto_policy.cpp; the door watch rules: tools/test_run_door_watch_policy.cpp.
+These pins prove the key is read on use in bot-led runs only, the question asks each near shut DOOR's own collision
+model (never a whole-tree line of sight and never a BUTTON), the destination memory is read before any path query, only
+the named own-step places ask, every common walk (DispatchMovement, MoveTo, chase/follow, follow, come, heal, run rows)
+is not asked, a refusal returns false, and a cloud/hazard exit tries its next candidate point.
+"""
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+KEY = "TortoiseBots.Run.OwnStepsShutDoors"
+REACH = "ai/playerbot/strategy/actions/ReachTargetActions.cpp"
+REACH_H = "ai/playerbot/strategy/actions/ReachTargetActions.h"
+MOVES = "ai/playerbot/strategy/actions/MovementActions.cpp"
+MOVES_H = "ai/playerbot/strategy/actions/MovementActions.h"
+FOLLOW = "ai/playerbot/strategy/actions/FollowActions.cpp"
+MAGE = "ai/playerbot/strategy/mage/MageActions.cpp"
+RAID = "forever/src/host/TbRaidReactions.cpp"
+RUN = "forever/src/host/run/TbRun.cpp"
+DOOR = "forever/src/host/run/TbRunDoorWatch.cpp"
+POLICY = "runtime/OwnStepDoorVetoPolicy.h"
+WATCH_POLICY = "runtime/RunDoorWatchPolicy.h"
+
+
+def read(rel):
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+def function_body(source, signature_regex):
+    m = re.search(signature_regex, source)
+    assert m, "function not found: %s" % signature_regex
+    start = source.index("{", m.end() - 1 if source[m.end() - 1] == "{" else m.end())
+    depth = 0
+    for i in range(start, len(source)):
+        if source[i] == "{":
+            depth += 1
+        elif source[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[start:i + 1]
+    raise AssertionError("unbalanced braces")
+
+
+class KeyAndTable(unittest.TestCase):
+    def test_key_on_use_botled_only_and_docs(self):
+        reach = read(REACH)
+        # Read once at config load: never by name per step, and the role is asked before the key.
+        self.assertNotIn(f'"{KEY}"', reach)
+        self.assertIn(f'ownStepsShutDoors = sConfigMgr->GetBoolDefault("{KEY}", true);',
+                      read("forever/src/host/run/TbRunTuning.cpp"))
+        role = "TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed"
+        for asker in ("bool ai::OwnStepShutDoorVetoed(", "bool ai::OwnStepShutDoorPathVetoed("):
+            body = reach[reach.index(asker):]
+            self.assertLess(body.index(role), body.index("tuning::OwnStepsShutDoorsOn()"))
+        # Both askers stop on a raid map (release 1.0: raids are not prepared); the rule itself is DoorVeto::GateOpen.
+        self.assertEqual(reach.count("DoorVeto::GateOpen(DoorVeto::Gate{true, true, bot->GetMap()->IsRaid()})"), 2)
+        self.assertNotIn("runOwnOrder", reach)
+        self.assertNotIn("runOwnOrder", read(MOVES_H))
+        conf = read("forever/conf/tortoisebots.conf.dist")
+        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 1$")
+        self.assertIn(f"#    {KEY}", conf)
+        docs = read("docs/server/configuration.md")
+        self.assertIn(f"| `{KEY}` | `1` |", docs)
+        defaults = read("forever/tools/test_shipped_defaults.py")
+        self.assertIn(f"'{KEY}': '1'", defaults)
+        self.assertNotIn(f"'{KEY}'", defaults[defaults.index("UNPROVEN = ("):defaults.index("NEEDED_OFF = {")])
+        changelog = read("CHANGELOG.md")
+        section = changelog[changelog.index("### Dungeons"):changelog.index("### Playing with bots")]
+        line = next((l for l in section.splitlines() if KEY in l), None)
+        self.assertIsNotNone(line)
+        self.assertLessEqual(len(line), 250)
+        for text in (conf, docs, changelog):
+            self.assertNotIn("DOOR or BUTTON", text)
+            self.assertNotIn("shut door or button", text)
+            self.assertNotIn("far side of a shut door", text)
+
+    def test_pure_header_and_table(self):
+        policy = read(POLICY)
+        for needle in ("kReaskMs = 2000", "kLogMs = 10000", "kSameDestinationYd = 2.0f", "RouteVetoed",
+                       "RefusedBefore", "NoteRefused", "LogDue", "VetoEventDue", "VetoEventText"):
+            self.assertIn(needle, policy)
+        self.assertNotIn("runOwnOrder", policy)
+        self.assertNotIn("BackToPartyFromFarSide", policy)
+        self.assertNotIn("farSideBack", policy)
+        test = read("tools/test_own_step_door_veto_policy.cpp")
+        self.assertIn('#include "../runtime/OwnStepDoorVetoPolicy.h"', test)
+        for name in ("route through a shut door", "open door", "wall only", "two doors", "key 0",
+                     "another destination", "another action", "second cloud exit"):
+            self.assertIn(name, test.lower())
+        self.assertIn("RESULT: PASS", test)
+
+
+class QuestionAndHost(unittest.TestCase):
+    def test_one_function_next_to_the_stand_leash_rule_asks_models_only(self):
+        reach = read(REACH)
+        self.assertLess(reach.index("bool ai::StandLeashRouteVetoed("), reach.index("bool ai::OwnStepShutDoorVetoed("))
+        body = function_body(reach, r"bool ai::OwnStepShutDoorVetoed\(PlayerbotAI\* ai, Player\* bot, std::vector<WorldPosition> const& route,\s*char const\* action\)\s*\{")
+        path = function_body(reach, r"bool ai::OwnStepShutDoorPathVetoed\(PlayerbotAI\* ai, Player\* bot, float x, float y, float z, char const\* action\)\s*\{")
+        self.assertIn("RunNearShutDoors(bot)", body)
+        self.assertIn("DoorWatch::kNearYd", body)
+        self.assertIn("SightCrossesShutDoor", reach[reach.index("bool OwnStepDoorHitAt"):])
+        self.assertIn("IntersectRay(ray, dist, true, phaseShift, VMAP::ModelIgnoreFlags::Nothing)", reach)
+        self.assertIn("DoorWatch::kLowHeightYd", reach)
+        self.assertIn("DoorWatch::kHighHeightYd", reach)
+        self.assertNotIn("isInLineOfSight", body)
+        self.assertNotIn("LINEOFSIGHT", body)
+        # Only DOOR counts for the reader and the veto; BUTTON is out.
+        self.assertIn("DoorWatch::DoorTypeCounts", body)
+        self.assertNotIn("GAMEOBJECT_TYPE_BUTTON", body)
+        self.assertNotIn("GAMEOBJECT_TYPE_BUTTON", path)
+        self.assertIn("NoteDoorVeto(bot, hit.entry, actionName)", body)
+        self.assertIn("bot->GetName().c_str(), actionName.c_str(), hit.entry, hit.yd", body)
+        self.assertIn("LogDue(lastLog", body)
+        # B4: the destination memory is read before any path query.
+        self.assertIn("RefusedBefore(OwnStepDoorAsks()[botKey], botMap, end.getX(), end.getY(), end.getZ(), actionName, nowMs)", body)
+        self.assertIn("RefusedBefore(OwnStepDoorAsks()[botKey], mapId, x, y, z, actionName, nowMs)", path)
+        self.assertLess(path.index("RefusedBefore"), path.index("GetPathTo"))
+
+    def test_host_cache_event_and_only_door(self):
+        self.assertIn("DoorWatch::NearDoor", read("runtime/CommandedGroupQuery.h"))
+        self.assertIn("RunNearShutDoors(Player* bot)", read("runtime/CommandedGroupQuery.h"))
+        self.assertIn("NoteDoorVeto(Player* member, std::uint32_t door, std::string const& action)", read("runtime/CommandedGroupQuery.h"))
+        hooks = read("forever/src/host/run/TbRunHooks.h")
+        self.assertIn("BotRunNearShutDoors(Player* bot)", hooks)
+        self.assertIn("BotRunNoteDoorVeto(Player* member, std::uint32_t door, std::string const& action)", hooks)
+        owner = read("forever/src/host/TbHostOwnership.cpp")
+        self.assertIn("run::BotRunNearShutDoors(bot)", owner)
+        self.assertIn("run::BotRunNoteDoorVeto(member, door, action)", owner)
+        run = read(RUN)
+        self.assertIn("PendingDoorVetoNote", run)
+        self.assertIn("DrainDoorVetoNotes()", run)
+        self.assertIn('Note(*rec, nowMs, "door-veto", int32(rec->run.step), text)', run)
+        self.assertIn("VetoEventDue(rec->doorVetoEvents", run)
+        self.assertIn("rec->doorWatch.nearDoors", run)
+        self.assertIn("doorVetoEvents", read("forever/src/host/run/TbRun.h"))
+        door = read(DOOR)
+        refresh = function_body(door, r"void RefreshNearDoors\(RunRec& rec, std::uint32_t nowMs\)\s*\{")
+        self.assertIn("kNearYd", door[door.index("void CollectNearDoors"):])
+        self.assertIn("GAMEOBJECT_TYPE_DOOR", door[door.index("void CollectNearDoors"):])
+        self.assertNotIn("GAMEOBJECT_TYPE_BUTTON", door)
+        self.assertIn("1000u", refresh)
+        # A1: a kept spot older than the door's shut-since time is not judged; the spot is taken anew.
+        self.assertIn("lastTakenMs", read(WATCH_POLICY))
+        self.assertIn("SpotTakenSinceShut", read(WATCH_POLICY))
+        self.assertIn("spotTakenMs", door)
+        self.assertIn("SpotTakenSinceShut(spotTakenMs, candidate.shutSinceMs)", door)
+        self.assertIn("candidate.shutSinceMs", door)
+        self.assertIn("DoorTypeCounts", read(WATCH_POLICY))
+        test = read("tools/test_run_door_watch_policy.cpp")
+        self.assertIn("kept spot taken before the door shut", test)
+        self.assertIn("BUTTON (1) is out", test)
+
+
+class CommonPathsAreFree(unittest.TestCase):
+    def setUp(self):
+        self.moves = read(MOVES)
+        self.reach = read(REACH)
+        self.reach_h = read(REACH_H)
+
+    def test_no_ask_in_dispatch_move_or_common_walks(self):
+        for name, source, sig in (
+            ("DispatchMovement", self.moves, r"bool MovementAction::DispatchMovement\("),
+            ("Follow", self.moves, r"bool MovementAction::Follow\(Unit\* target, float distance, float angle\)\s*\{"),
+            ("ChaseTo", self.moves, r"bool MovementAction::ChaseTo\("),
+            ("StepDownOffLedge", self.moves, r"bool MovementAction::StepDownOffLedge\("),
+            ("SwimHandoffSupportWalkVetoed", self.moves, r"static bool SwimHandoffSupportWalkVetoed\("),
+            ("StandLeashRouteVetoed", self.reach, r"bool ai::StandLeashRouteVetoed\("),
+            ("StandLeashRouteSupervise", self.reach, r"void ai::StandLeashRouteSupervise\("),
+            ("StandLeashWalkBackRemember", self.reach, r"bool ai::StandLeashWalkBackRemember\("),
+        ):
+            body = function_body(source, sig)
+            self.assertNotIn("OwnStepShutDoor", body, name)
+        self.assertNotIn("OwnStepShutDoorVetoed(ai, bot, walkedRoute", self.moves)
+        self.assertNotIn("OwnStepShutDoorVetoed(ai, bot, singleRoute", self.moves)
+        self.assertNotIn("OwnStepShutDoorVetoed(ai, bot, liveRoute", self.reach)
+        self.assertNotIn("OwnStepShutDoorVetoed(ai, bot, route, \"point walk\"", self.reach)
+        self.assertNotIn("OwnStepShutDoorPathVetoed(ai, bot, doorSlotX", self.moves)
+        self.assertNotIn("OwnStepShutDoorPathVetoed(ai, bot, targetPosition.getX()", self.moves)
+
+
+class OwnStepsAsk(unittest.TestCase):
+    def setUp(self):
+        self.moves = read(MOVES)
+        self.reach = read(REACH)
+        self.reach_h = read(REACH_H)
+
+    def test_behind_and_side_steps(self):
+        behind = function_body(self.moves, r"bool SetBehindTargetAction::Execute\(")
+        self.assertGreaterEqual(behind.count('OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "set behind")'), 2)
+        self.assertIn('"set behind"))\n            return false;', behind)
+        flank = function_body(self.moves, r"bool RearFlankAction::Execute\(")
+        self.assertIn('ai::OwnStepShutDoorPathVetoed(ai, bot, destX, destY, destZ, "rear flank")', flank)
+        self.assertIn('"rear flank"))\n        return false;', flank)
+        collision = function_body(self.moves, r"bool MoveOutOfCollisionAction::Execute\(")
+        self.assertIn('"move out of collision"', collision)
+        self.assertIn('if (ai::OwnStepShutDoorPathVetoed(ai, bot, oldX, oldY, oldZ, "move out of collision"))\n        return noMove();', collision)
+        tank = function_body(self.moves, r"bool TankFaceAwayAction::Execute\(")
+        self.assertIn('ai::OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "tank face away")', tank)
+        self.assertIn('"tank face away"))\n            continue;', tank)
+        contact = function_body(self.moves, r"bool MoveOutOfEnemyContactAction::Execute\(")
+        self.assertIn('"move out of enemy contact"', contact)
+        m = re.search(r"class RaidSpreadAction(.*?)class ActionContext", read(RAID), re.S)
+        assert m, "RaidSpreadAction not found"
+        spread = m.group(1)
+        self.assertIn('ai::OwnStepShutDoorPathVetoed(ai, bot, out.getX(), out.getY(), out.getZ(), "raid spread")', spread)
+        self.assertIn('"raid spread"))\n                continue;', spread)
+
+    def test_flee_and_blink_back(self):
+        flee = function_body(self.moves, r"bool MovementAction::Flee\(Unit \*target\)")
+        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, fleeTarget->GetPositionX()', flee)
+        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, rx, ry, rz, "flee")', flee)
+        self.assertIn('"flee"))\n            return fleeStop();', flee)
+        trail = function_body(self.moves, r"bool MovementAction::FleeAlongLeadTrail\(")
+        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, point.x, point.y, point.z, "flee")', trail)
+        self.assertIn('"flee"))\n            continue;', trail)
+        step = function_body(self.moves, r"bool MovementAction::FleeStepAway\(")
+        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, cand.getX(), cand.getY(), cand.getZ(), "flee")', step)
+        blink = function_body(read(MAGE), r"bool CastBlinkAction::isUseful\(\)")
+        self.assertIn("OwnStepShutDoorVetoed(ai, bot, route, getName().c_str())", blink)
+        self.assertIn('getName().c_str()))\n            return false;', blink)
+
+    def test_cloud_and_hazard_exits_try_next_candidate(self):
+        strafe = function_body(self.moves, r"bool AvoidAoeAction::StrafeToSafety\(")
+        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "avoid aoe")', strafe)
+        self.assertIn('"avoid aoe"', strafe)
+        self.assertIn('if (doorVetoed(out.x, out.y, out.z))\n                {\n                    spots[static_cast<std::size_t>(pick)].free = false;\n                    continue;\n                }', strafe)
+        self.assertIn('if (doorVetoed(out.getX(), out.getY(), out.getZ()))\n                continue;', strafe)
+        self.assertIn('if (doorVetoed(out.x, out.y, out.z))\n                return ai::AoeDispatch::NotLaunched;', strafe)
+        self.assertIn('if (doorVetoed(x, y, z))\n                    return false;', strafe)
+        magma = function_body(self.moves, r"bool LeaveMagmaAction::Execute\(Event& event\)")
+        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, x, y, z, "leave magma")', magma)
+        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, exitX, exitY, exitZ, "leave magma")', magma)
+        self.assertIn('"leave magma"))\n    {\n        leaveRejects.Add(exitX, exitY);', magma)
+
+    def test_reaches_charge_formation_loot_buff(self):
+        melee = self.reach_h[self.reach_h.index("class ReachMeleeAction"):self.reach_h.index("class ReachSpellAction")]
+        self.assertIn('"reach melee"))\n                    return false;', melee)
+        spell = self.reach_h[self.reach_h.index("class ReachSpellAction"):self.reach_h.index("class RangedSightWalkAction")]
+        self.assertIn('!IsBuffWalkTarget()', spell)
+        self.assertIn('"reach spell"))\n                        return false;', spell)
+        charge = self.reach_h[self.reach_h.index("class CastReachTargetSpellAction"):self.reach_h.index("class ReachMeleeAction")]
+        self.assertIn("OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(),", charge)
+        self.assertIn('GetSpellName().c_str()))\n                return false;', charge)
+        base = self.reach_h[self.reach_h.index("class ReachTargetAction"):self.reach_h.index("class CastReachTargetSpellAction")]
+        self.assertIn('"buff walk"))\n                    return false;', base)
+        self.assertIn("IsBuffWalkTarget()", base)
+        formation = function_body(read(FOLLOW), r"bool FormationStationAction::Execute\(")
+        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, memory.slotX, memory.slotY, memory.slotZ, "formation station")', formation)
+        self.assertIn('"formation station"))\n        return false;', formation)
+        loot = function_body(self.moves, r"bool MoveToLootAction::Execute\(")
+        self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, wo->GetPositionX(), wo->GetPositionY(),', loot)
+        self.assertIn('"loot walk"))\n        return false;', loot)
+
+
+if __name__ == "__main__":
+    unittest.main()

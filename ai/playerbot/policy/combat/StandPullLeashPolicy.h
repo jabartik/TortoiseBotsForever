@@ -53,6 +53,13 @@ namespace ai
     constexpr float kStandPullIdlePackMarginYd = 1.0f;    // the floor of the idle-pack margin: the bot's own reach widens it (StandPullTargetNearIdlePack)
     constexpr float kStandPullIdlePackRouteMarginYd = 1.5f; // the idle-pack waking range plus this for the bot's own walk to its hit spot
 
+    // TortoiseBots.Run.IdlePackFloor (on by default): the height rule is a bot-led run's, never a raid's and never a
+    // player's group.
+    inline bool StandPullIdlePackFloorAllowed(bool keyOn, bool botLedRun, bool raid)
+    {
+        return keyOn && botLedRun && !raid;
+    }
+
     // The leash a run member's own AI reads (TortoiseBots::run::StandLeashOfMember). on: the member's run is in the fight
     // a stand-pull row's pullback from the stand opened; fightMs: how long that fight has run.
     struct StandPullLeash

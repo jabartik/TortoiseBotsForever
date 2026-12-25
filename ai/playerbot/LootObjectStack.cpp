@@ -34,8 +34,9 @@ using namespace ai;
 // has to outlast the reason the bot could not get to the corpse yet. That reason is a fight - the
 // loot chain is non-combat only - while the corpse itself stays for Corpse.Decay.NORMAL (300s).
 // The old 30s window dropped the corpse of the kill that started a fight before the bot was out of
-// combat again, so those kills were never looted at all.
-#define LOOT_OBJECT_TTL_SECONDS 180
+// combat again, so those kills were never looted at all. One time for both the queued corpse and the
+// won-loot fetch mark: the pending window in LootRollPolicy.h.
+static constexpr time_t LOOT_OBJECT_TTL_SECONDS = static_cast<time_t>(ai::kWonLootPendingTimeoutSec);
 
 LootTarget::LootTarget(ObjectGuid guid, bool playerOrder) : guid(guid), asOfTime(time(0)), playerOrder(playerOrder)
 {
@@ -874,7 +875,7 @@ void LootObjectStack::NoteWonLootFetch(ObjectGuid guid)
     // Drop aged-out marks (a handful of entries at most, only on a won-loot fetch).
     for (std::map<ObjectGuid, time_t>::iterator i = wonLootFetches.begin(); i != wonLootFetches.end();)
     {
-        if (now - i->second > APPROACH_FAILURE_TTL)
+        if (!ai::WonLootFetchMarkFresh(i->second, now))
             i = wonLootFetches.erase(i);
         else
             ++i;
@@ -894,7 +895,7 @@ bool LootObjectStack::HasPlayerOrder(ObjectGuid guid) const
 bool LootObjectStack::HasWonLootFetch(ObjectGuid guid) const
 {
     std::map<ObjectGuid, time_t>::const_iterator i = wonLootFetches.find(guid);
-    return i != wonLootFetches.end() && time(0) - i->second <= APPROACH_FAILURE_TTL;
+    return i != wonLootFetches.end() && ai::WonLootFetchMarkFresh(i->second, time(0));
 }
 
 void LootObjectStack::HoldWonLootFetch(ObjectGuid guid)
@@ -910,7 +911,7 @@ bool LootObjectStack::TakeWonLootFetch(ObjectGuid guid)
     if (i == wonLootFetches.end())
         return false;
 
-    bool const fresh = time(0) - i->second <= APPROACH_FAILURE_TTL;
+    bool const fresh = ai::WonLootFetchMarkFresh(i->second, time(0));
     wonLootFetches.erase(i);
     return fresh;
 }

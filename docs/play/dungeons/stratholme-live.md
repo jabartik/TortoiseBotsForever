@@ -19,6 +19,7 @@ level: 60
 proof: "full run"
 proof_date: "2026-12-24"
 proof_note: "passed once on core 0.1.44: 254 of 254 steps, 0 wipes, 0 pauses, 0 helps, 1 death; 2 more from Willey's riflemen after the plan ended"
+status: "To be repeated (the run crossed a shut door): full run, level 60, 2026-12-24 (passed once on core 0.1.44: 254 of 254 steps, 0 wipes, 0 pauses, 0 helps, 1 death; 2 more from Willey's riflemen after the plan ended)"
 players_blurb: "Level 60, about two hours, four bosses, the hard spots and what can happen after the last boss."
 guide_blurb: "level 60, three parts, four bosses"
 ---
@@ -29,6 +30,9 @@ guide_blurb: "level 60, three parts, four bosses"
 wipes, no pauses and no help. One bot died during the run. Tight places: step 76, and Willey's riflemen keep coming
 after the plan ends. Two more bots, the tank and the mage, died to them. The stand at step 36 was improved after the
 run and passed 5 of 5 tries.
+
+**To be repeated:** in this run the bots crossed a door that was shut, so it does not count as a clean run until
+a new one has passed.
 
 This guide covers the living side of Stratholme, the half held by the Scarlet Crusade. The run has three parts,
 254 steps and 56 pulls.

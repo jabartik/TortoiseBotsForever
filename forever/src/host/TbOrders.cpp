@@ -22,6 +22,7 @@
 #include "playerbot/FollowDrinkHoldPolicy.h"
 #include "playerbot/MovementModePolicy.h"   // kMovementModeStrategies: the movement mode a sight pull's straggler hold replaces
 #include "playerbot/SideRoomGlue.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/policy/combat/MealSleepPolicy.h"
 #include "playerbot/policy/profession/ProfessionPickPolicy.h"
 #include "host/TbOnyxiaGround.h"
@@ -1024,6 +1025,8 @@ bool SuperviseStandLeash(Player* bot, PlayerbotAI* ai)
     {
         if (!PartyWalkAllowed(ai, wx, wy, wz) || ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz))
             return false;
+        if (ai::FollowShutDoorHoldsWalkBack(ai, bot, wx, wy, wz))
+            return false;
         MovePointCompat(*bot->GetMotionMaster(), 0, wx, wy, wz, MOVE_PATHFINDING);
         if (!ai::StandLeashWalkBackRemember(ai, bot)) // Codex r18: the core's launched route is read first; a failing one is stopped (hold in place)
             return false;
@@ -1053,6 +1056,9 @@ bool SuperviseStandLeash(Player* bot, PlayerbotAI* ai)
     // Codex r15: the walk back takes the idle-pack route guard like every other walk of a member under the leash.
     if (ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz))
         return false;
+    // TortoiseBots.Run.OwnStepsShutDoors: not through a shut door the member waits at.
+    if (ai::FollowShutDoorHoldsWalkBack(ai, bot, wx, wy, wz))
+        return false;
     MovePointCompat(*bot->GetMotionMaster(), 0, wx, wy, wz, MOVE_PATHFINDING);
     if (!ai::StandLeashWalkBackRemember(ai, bot))
         return false;
@@ -1073,6 +1079,13 @@ void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)
         return;
     if (ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz)) // Codex r15: the same idle-pack route guard
         return;
+    // TortoiseBots.Run.OwnStepsShutDoors: a healer behind a shut door has no sight of the tank and is "outside" however
+    // near (Stratholme's trap gate): no walk through it while he waits there, and it is asked again soon.
+    if (ai::FollowShutDoorHoldsWalkBack(ai, bot, wx, wy, wz))
+    {
+        ai::FightTetherWalkHeld(bot);
+        return;
+    }
     MovePointCompat(*bot->GetMotionMaster(), ai::kFightTetherGuardMoveId, wx, wy, wz, MOVE_PATHFINDING);
     if (!ai::StandLeashWalkBackRemember(ai, bot))
         return;
@@ -1899,7 +1912,10 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
         if (ai::PullStrategy* standPull = ai::PullStrategy::Get(ai))
             if (standPull->IsCommandStationary())
                 standPull->CancelStationaryPull();
-        return act("follow chat shortcut", Event("tb order", std::string(), owner)) ? "ok" : "fail:follow";
+        ai->TakeFollowWalkRefused();     // a chat word's earlier refusal is not this order's
+        if (act("follow chat shortcut", Event("tb order", std::string(), owner)))
+            return "ok";
+        return ai->TakeFollowWalkRefused() ? "fail:follow-wakes" : "fail:follow";
     }
     if (o.verb == "stay")
     {
@@ -2691,8 +2707,9 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         ai->SetRunHoldActive(false);
         RunHolds().erase(bot->GetGUID());
     }
-    // A rest the player asks for takes back his last order's "no meals now" before it runs: the meal is judged inside the verb.
-    if (!o.fromRun && !o.placed && !o.disengage && !o.placeMaintenance && ai::FollowDrinkHoldClearsOrder(o.verb))
+    // A rest the player or the run asks for takes back the player's last order's "no meals now" before it runs: the meal is
+    // judged inside the verb.
+    if (!o.placed && !o.disengage && !o.placeMaintenance && ai::FollowDrinkHoldOrderClears(o.fromRun, o.verb))
         BotMgr::Instance().NotePlayerOrder(bot, o.verb);
     std::string const result = RunOrderDispatch(o.verb,
         [&](uint32& directSleepMs) { return RunVerb(bot, ai, o, directSleepMs); },
@@ -2968,6 +2985,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     // #1265 round 4: the net over the real motion of the member and his pet (the spline each really has), at the AI tick's rate.
     ai::LedgeHoldNet(ai, bot);
     ai::SideRoomNet(ai, bot);
+    ai::FollowShutDoorWaitNet(ai, bot);
     SuperviseIdleClear(bot, ai);
 
     // H4: a dead bot with a pending resurrection from its own party answers it ("accept resurrect", the legacy action, with the offerer's guid as the event's
@@ -4706,6 +4724,12 @@ bool HandleMaster(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     for (Player* bot : who.bots)
         if (bot == commander)
             return Fail(handler, args, "master", "self-master", "a bot cannot command itself");
+    if (release)
+    {
+        std::string const why = cmd::ReleaseRefusal(who.bots);
+        if (!why.empty())
+            return Fail(handler, args, "master", "lead-held", why);
+    }
 
     // One row per addressed bot; the BG verdict of the plain refusal is the caller's own pre-refusal, and h3::ApplyMaster
     // (the body `.bot commander bind` shares) does the writes, the kit rebuild and the card note.

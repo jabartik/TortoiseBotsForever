@@ -1569,9 +1569,13 @@ std::string TakeHazardRunLine(std::vector<ObjectGuid> const& bots, bool runEnds)
     for (ObjectGuid const& guid : bots)
     {
         keys.push_back(guid.GetCounter());
-        if (runEnds)
-            if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(guid))
+        if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(guid))
+        {
+            if (runEnds)
                 ai->CloseReactionHazard();
+            else
+                ai->StartReactionHazardRun();
+        }
     }
     return ai::reaction::FormatHazardRunLine(ai::reaction::GlobalReactionAggregator().TakeHazardLongest(keys));
 }
