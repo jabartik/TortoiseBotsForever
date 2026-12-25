@@ -60,6 +60,7 @@ Shamans maintain 4-element totem sets tailored to group composition:
 - **Water Totem:** Drops *Mana Spring Totem* if mana users are present; *Healing Stream Totem* otherwise. Reacts to poison and disease with cleansing totems.
 - **Air Totem:** Drops *Windfury Totem* for melee groups (an enhancement or tank shaman counts himself); drops *Grace of Air Totem* for casters. Reacts to incoming enemy spells with *Grounding Totem*.
 - A shaman with no groupmate within 100 yd counts as its own party, so it drops the totems its own spec can use (*Searing*, and for enhancement *Windfury*, *Strength of Earth* and *Mana Spring*) instead of standing every slot down. Only fire totems wait beside a sleeping hostile pack (within 20 yd; neutral creatures do not count); a `.bot totem` order and the addon's `drop` pass that guard and the fire mana floor.
+- **Totem items:** A shaman bot gets the totem item of each element as its level reaches it (4, 10, 20 and 30), at login and on a level change, so a freshly hired shaman can place totems at once.
 - **Out of Combat:** Totems drop in combat and in the pre-pull window (ready check / rebuff) only — never otherwise out of combat, so a following bot leaves no totems behind in town.
 - After the fight *Totemic Recall* refunds the standing set, and nothing re-drops it out of combat, so the refund sticks until the next fight.
 - `.bot totem` `mode manual` quiets the automatic rows.

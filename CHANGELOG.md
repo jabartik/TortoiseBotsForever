@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Shaman bots that were hired or leveled up now get their totem items at once and place totems (before, they had none until their next login, so a freshly hired shaman never dropped a totem)
 - Hunter bots that know Aimed Shot fire Arcane Shot only above 80 % mana while standing (on the move as before, down to 40 %), so the mana goes to shots that give more damage for it
 - Retribution paladin bots judge Wisdom only while a group member gains mana from it, and go back to Seal of Command right after (they stayed on Seal of Wisdom at full mana)
 - Holy priest bots now cast Prayer of Mending before their direct heals when no copy of it is out on a party member or a member's pet, nobody is under 45 % health and they have 40 % mana or more (five-player and open world)

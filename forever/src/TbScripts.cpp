@@ -1184,6 +1184,10 @@ public:
             TortoiseBots::questspells::Sync(player, "level");
             if (!TalentsKeptForOwner(player))
                 TortoiseBots::talents::Sync(player, "level");
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // A totem cast needs its item. A hire is leveled after its login, so the login grant alone leaves it without.
+            TortoiseBots::p11::EnsureShamanStarterTotems(player);
+#endif
             TortoiseBots::autoprofs::Sync(player, "level");
             TortoiseBots::autotools::Sync(player, "level");
             TortoiseBots::autohunterpet::Sync(player, "level");
