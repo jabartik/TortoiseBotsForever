@@ -9,6 +9,7 @@
 #include "playerbot/policy/combat/FightTetherPolicy.h"
 #include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "playerbot/policy/combat/BlinkIdleGuardPolicy.h"
+#include "playerbot/policy/combat/BlinkLandingPolicy.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"   // #1088 r3: the keep-out ring read of a leash point
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/FormationStationPolicy.h"
@@ -2132,6 +2133,74 @@ bool ai::BlinkIdleGuardHeld(PlayerbotAI* ai, Player* bot, float heading, float j
         return true; // no floor to judge the landing by: stay on the ground
     z = groundZ;
     return !ai::BlinkIdleLandingClear(x, y, z, packs.empty() ? nullptr : packs.data(), packs.size());
+}
+
+// TortoiseBots.Run.BlinkMindsLanding (BlinkLandingPolicy.h): the key, read on use, then a bot-led dungeon run that is no raid and
+// a mage that is no real player's bot.
+bool ai::BlinkLandingRuleOn(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || !bot->IsInWorld() || !bot->GetMap())
+        return false;
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.BlinkMindsLanding", false))
+        return false;
+    Map* const map = bot->GetMap();
+    return ai::BlinkLandingRuleApplies(true, map->IsDungeon(), map->IsRaid(),
+        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed, ai->HasRealPlayerMaster());
+}
+
+// Where the Blink would put the mage for each heading, judged by what her walks are refused for: the ledge row's line, the
+// idle packs of the walk's read, the shut doors, and a floor near her own height. The landing is the core's own
+// (Spell::SelectImplicitCasterDestTargets): the spell's radius, stopped by walls.
+bool ai::BlinkLandingPickHeading(PlayerbotAI* ai, Player* bot, uint32 spellId, float facing, char const* action, float& heading)
+{
+    SpellInfo const* const info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
+    float radius = 0.0f;
+    if (info)
+        for (SpellEffectInfo const& effect : info->GetEffects())
+            if (effect.Effect == SPELL_EFFECT_LEAP)
+            {
+                SpellTargetIndex const index = effect.TargetB.GetTarget() == TARGET_DEST_CASTER_FRONT_LEAP
+                    ? SpellTargetIndex::TargetB : SpellTargetIndex::TargetA;
+                radius = effect.CalcRadius(bot, index).Max;
+                break;
+            }
+    if (radius <= 0.0f)
+        radius = ai::kBlinkIdleJumpYd;
+
+    std::vector<ai::StandPullIdlePack> packs;
+    ai::CollisionIdlePacksRead(ai, bot, packs);
+    ai::LedgeHold ledge;
+    bool const onLedgeRow = TortoiseBots::run::LedgeHoldRowOfMember(bot, ledge) &&
+        !ai::LedgeHoldMemberInPit(ledge, bot->GetPositionZ());
+    bool const desperate = ai::BlinkLandingDesperate(
+        bot->HasAuraType(SPELL_AURA_MOD_ROOT) || bot->HasAuraType(SPELL_AURA_MOD_STUN), bot->GetHealthPct());
+
+    auto allowed = [&](float candidate) -> bool
+    {
+        if (StandLeashBlinkHeld(ai, bot, candidate, radius))
+            return false;
+        Position land = bot->GetPosition();
+        float const turn = candidate - bot->GetOrientation();
+        if (info && info->HasAttribute(SPELL_ATTR9_FORCE_DEST_LOCATION))
+            bot->MovePosition(land, radius, turn);
+        else
+            bot->MovePositionToFirstCollision(land, radius, turn);
+        float const x = land.GetPositionX(), y = land.GetPositionY(), z = land.GetPositionZ();
+        ai::BlinkLandingFacts facts;
+        facts.beyondLedge = onLedgeRow && ai::LedgeHoldBeyond(ledge, x, y);
+        facts.wakesPack = ai::BlinkLandingWakesPack(x, y, z, packs.data(), packs.size());
+        if (!desperate && !facts.beyondLedge && !facts.wakesPack)
+        {
+            float const floorZ = GetHeightCompat(bot->GetMap(), x, y, z);
+            facts.noFloor = ai::BlinkLandingNoFloor(floorZ > INVALID_HEIGHT, bot->GetPositionZ(), floorZ);
+            std::vector<WorldPosition> const way{ WorldPosition(bot), WorldPosition(bot->GetMapId(), x, y, z) };
+            facts.behindDoor = ai::OwnStepShutDoorVetoed(ai, bot, way, action) ||
+                ai::SideRoomRouteRefused(ai, bot, { G3D::Vector3(x, y, z) });
+        }
+        return ai::BlinkLandingAllowed(facts, desperate);
+    };
+    // A stunned mage cannot turn: only the way she stands is asked.
+    return ai::BlinkLandingPick(facing, !bot->HasUnitState(UNIT_STATE_STUNNED), allowed, heading);
 }
 
 // The guarded route object: the spline a guarded move launched is the route that was checked, and it is dispatched unchanged. Its id is

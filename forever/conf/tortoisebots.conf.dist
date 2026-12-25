@@ -2038,6 +2038,18 @@ TortoiseBots.Run.TetherHoldAfterChecks = 0
 TortoiseBots.Run.BlinkIdleGuard = 0
 
 #
+#    TortoiseBots.Run.BlinkMindsLanding
+#        Description: In a bot-led dungeon run (not a raid) a mage's Blink is cast only where its landing point (along the facing,
+#                     the spell's range, stopped by walls) is on the near side of the step's ledge line, outside the walk's
+#                     clearance of every pack nobody has pulled, not behind a shut door and over a floor within 5 yd of her
+#                     height. She may turn a quarter either way or around first; else she does not Blink. Rooted or stunned
+#                     under 35 % health only the ledge and the packs refuse it. Players' bots are not touched.
+#        Default:     0
+#
+
+TortoiseBots.Run.BlinkMindsLanding = 0
+
+#
 #    TortoiseBots.Run.OwnStepsShutDoors
 #        Description: In a bot-led dungeon run, a fixed list of a bot's own steps (set behind, side steps, flee, blink back,
 #                     cloud and hazard exits, reach melee, reach spell, charge, formation station, loot walk, buff walk)
