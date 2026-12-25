@@ -71739,7 +71739,7 @@ static void TestPullNoDeferOwedUnattackableUnitHoldsRow()
     CHECK(r.pullTries[9] == 1 && r.pullOwed.count(9) == 1 && !r.passed.count(9) && !r.notCleared.count(1));
     Tick(r, stuck); // t7: the retry cannot pull an unattackable unit; the owed unit keeps the row open
     CHECK(r.state == State::Running && r.step == 1 && !r.notCleared.count(1));
-    CHECK(Has(r.note, "owed pull: 1 unit pulled without an answer, can no longer be attacked (14750 0x0000000000000009)"));
+    CHECK(Has(r.note, "owed pull: 1 unit pulled and not yet fought (14750 0x0000000000000009)"));
     CHECK(!Has(r.note, "pack cleared"));
 
     // Both open-unit reads count the owed unit while it cannot be attacked.
@@ -71771,7 +71771,7 @@ static void TestPullNoDeferOwedUnattackableUnitHoldsRow()
         Tick(r, withSpawn);
     CHECK(r.state == State::Paused && r.step == 1 && !r.notCleared.count(1));
     CHECK(Has(r.note, "took more than 300 s out of combat"));
-    CHECK(Has(r.note, "owed pull: 1 unit pulled without an answer, can no longer be attacked (14750 0x0000000000000009)"));
+    CHECK(Has(r.note, "owed pull: 1 unit pulled and not yet fought (14750 0x0000000000000009)"));
     CHECK(!Has(r.note, "pack cleared"));
 
     // The resume keeps the unit owed with fresh tries; attackable again, the fresh try pulls it.
@@ -71815,43 +71815,80 @@ static void TestPullNoDeferOwedUnitDeathEndsRow()
     CHECK(r.state == State::Running && r.step == 2 && r.pullOwed.empty() && !r.notCleared.count(1));
 }
 
-// MEDIUM (Waterys review): on an ordinary pull row the second pull's 25 s timeout passes the unit; when the unit is
-// evading now (late evade: swing at t48, evade at t49) it is not passed at t50, the swing is dropped and the settle
-// wait goes on. An ordinary row never enters pullOwed.
-static void TestOrdinaryPullLateEvadeIsNotPassedAtTimeout()
+// Final review of bundle O, HIGH 1: the tank never gets a swing at the unit of a no-defer row and the unit turns
+// unattackable, without evading, at t10. The first 25 s timeout drops the pull; the row still owes the unit, so it is not
+// cleared with the unit alive: it waits out its idle ceiling and pauses naming it. A dead-zone cancel keeps it as well,
+// and an ordinary row owes nothing.
+static void TestPullNoDeferFirstTimeoutKeepsTheUnitOwed()
 {
     DungeonPlan plan = PatrolPullPlan();
-    plan.steps[1].flags = 0; // a plain pull row
+    plan.steps[1].flags = ai::kPlanFlagNoDefer;
     Facts walking = PatrolPullFacts(3.0f);
-    Facts swung = walking;
-    swung.pullSwung = true;
-    Run r = Start(&plan, 1);
-    Tick(r, walking); // t0: the first pull goes out
-    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.pullTries[9] == 1);
-    // No swing and no answer to the 25 s no-fight clock: the pull is sent again (t25), the unit is not passed yet.
-    for (int i = 0; i < 40 && r.pullTries[9] < 2 && r.state == State::Running; ++i)
-        Tick(r, walking);
-    CHECK(r.state == State::Running && r.step == 1 && r.phase == Phase::AwaitPull && r.pullGuid == 9);
-    CHECK(r.pullTries[9] == 2 && !r.passed.count(9));
-    for (int i = 0; i < 22; ++i)
-        Tick(r, walking); // t26..t47: late in the second wait
-    Tick(r, swung); // t48: the swing
-    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && !r.passed.count(9));
-    Facts evading = swung;
-    evading.units[0].evading = true;
-    Tick(r, evading); // t49: the unit evades
-    CHECK(r.state == State::Running && r.step == 1 && r.phase == Phase::AwaitPull && r.pullGuid == 9);
-    CHECK(!r.passed.count(9) && !r.notCleared.count(1));
-    Tick(r, evading); // t50: the 25 s timeout does not pass an evading unit
-    CHECK(r.state == State::Running && r.step == 1 && r.phase == Phase::AwaitPull && r.pullGuid == 9);
-    CHECK(!r.passed.count(9) && !r.notCleared.count(1) && r.pullOwed.empty());
-    CHECK(!Has(r.note, "pack cleared"));
-    // It keeps evading: the timeout never passes it while it runs home.
-    for (int i = 0; i < 5; ++i)
+    Facts stuck = walking;
+    stuck.units[0].attackable = false;
     {
-        Tick(r, evading);
-        CHECK(r.state == State::Running && r.step == 1 && !r.passed.count(9));
+        Run r = Start(&plan, 1);
+        Tick(r, walking); // t0: the pull goes out, and the row owes the unit from here
+        CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.pullTries[9] == 1 && r.pullOwed.count(9) == 1);
+        for (int i = 1; i < 10; ++i)
+            Tick(r, walking);
+        for (int i = 10; i < 40; ++i)
+            Tick(r, stuck); // t10..t39: over the 25 s timeout
+        CHECK(r.state == State::Running && r.step == 1 && r.pullGuid == 0 && r.pullOwed.count(9) == 1);
+        CHECK(OpenUnits(r, stuck) == 1 && !r.passed.count(9) && !r.notCleared.count(1) && !Has(r.note, "pack cleared"));
+        for (std::uint32_t ms = 0; ms < 305000 && r.state == State::Running; ms += kTickMs)
+            Tick(r, stuck);
+        CHECK(r.state == State::Paused && r.step == 1 && Has(r.note, "owed pull: 1 unit pulled and not yet fought ("));
     }
+    {
+        Run r = Start(&plan, 1);
+        Tick(r, walking);
+        Facts cancelled = stuck;
+        cancelled.pullDeadZoneCancelled = true;
+        Tick(r, cancelled);
+        CHECK(r.pullGuid == 0 && r.pullOwed.count(9) == 1 && r.step == 1);
+        Tick(r, stuck);
+        CHECK(r.state == State::Running && r.step == 1 && OpenUnits(r, stuck) == 1);
+    }
+    {
+        plan.steps[1].flags = 0;
+        Run r = Start(&plan, 1);
+        Tick(r, walking);
+        CHECK(r.pullGuid == 9 && r.pullOwed.empty());
+    }
+}
+
+// Final review of bundle O, HIGH 2: Facts::seen and the unit lists belong to the replayed move point on a walk back, so
+// a unit missing there is not dead. It leaves the set only when the row's own read no longer has it, or when it fights.
+static void TestOwedUnitSurvivesTheWalkBacksReads()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = ai::kPlanFlagNoDefer;
+    Facts walking = PatrolPullFacts(3.0f);
+    Run r = Start(&plan, 1);
+    Tick(r, walking);
+    CHECK(r.pullOwed.count(9) == 1);
+    Facts elsewhere = walking;
+    elsewhere.units.clear();
+    elsewhere.seen = true;
+    r.walkBack = true;
+    r.walkBackIdx = 0;
+    CHECK(FactStep(r) != Current(r));
+    PullOwedTick(r, elsewhere);
+    CHECK(r.pullOwed.count(9) == 1);
+    r.walkBack = false;
+    r.regroup = true;
+    PullOwedTick(r, elsewhere);
+    CHECK(r.pullOwed.count(9) == 1);
+    r.regroup = false;
+    Facts unseen = elsewhere;
+    unseen.seen = false;
+    PullOwedTick(r, unseen);
+    CHECK(r.pullOwed.count(9) == 1);
+    PullOwedTick(r, walking);
+    CHECK(r.pullOwed.count(9) == 1);
+    PullOwedTick(r, elsewhere); // the row's own read, and the unit is gone: dead
+    CHECK(r.pullOwed.empty());
 }
 
 // Cancelled pulls end a row as every failed pull does: a no-walk stand-pull row pauses (a skipped pack would leave the
@@ -126157,7 +126194,8 @@ int main()
     TestPullNoAnswerDropsSwingSeenBeforeEvade();
     TestPullNoDeferOwedUnattackableUnitHoldsRow();
     TestPullNoDeferOwedUnitDeathEndsRow();
-    TestOrdinaryPullLateEvadeIsNotPassedAtTimeout();
+    TestPullNoDeferFirstTimeoutKeepsTheUnitOwed();
+    TestOwedUnitSurvivesTheWalkBacksReads();
     TestDeadZonePullCancelledPausesWhereAFailedPullPauses();
     TestBringGatherWalksAMemberWhoStandsOutside();
     TestHopGatherWaitsForADrinkAndTheWalkIn();
