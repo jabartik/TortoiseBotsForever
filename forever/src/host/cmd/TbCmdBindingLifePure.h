@@ -71,6 +71,49 @@ inline bool SideLead(bool inGroup, bool leadLeads, bool commanderLeads)
     return inGroup && !leadLeads && !commanderLeads;
 }
 
+// ---- `.tb master <bot> none`: only the named bot loses its master ----
+
+// One host bot of the released bot's party, as h3 binds it now.
+struct PartyBot
+{
+    uint64_t bot = 0;
+    uint64_t commander = 0;             // h3's commander of this bot (0 = none)
+    bool alive = true;
+};
+
+// A binding is found through its lead, so a release that takes the lead leaves it to another bot: one of `others` (the record's members that stay)
+// that is still `commander`'s and stands in the released lead's party, a living one first, then the record's order. 0 = none can.
+inline uint64_t Successor(uint64_t commander, std::vector<uint64_t> const& others, std::vector<PartyBot> const& party)
+{
+    uint64_t dead = 0;
+    for (uint64_t member : others)
+        for (PartyBot const& candidate : party)
+            if (candidate.bot == member && candidate.commander == commander)
+            {
+                if (candidate.alive)
+                    return member;
+                if (!dead)
+                    dead = member;
+            }
+    return dead;
+}
+
+// May the release take the lead? Not when others stay and none of them can take it over: the record would end for them too.
+inline bool MayReleaseLead(uint64_t commander, std::vector<uint64_t> const& others, std::vector<PartyBot> const& party)
+{
+    return others.empty() || Successor(commander, others, party) != 0;
+}
+
+// Is a bot that stays bound to `bot` (a run binds the party to its tank; the access check resolves that one hop to the tank's commander)? Releasing
+// `bot` alone would cut its commander off from that one.
+inline bool BoundThrough(uint64_t bot, std::vector<uint64_t> const& released, std::vector<PartyBot> const& party)
+{
+    for (PartyBot const& other : party)
+        if (other.commander == bot && std::find(released.begin(), released.end(), other.bot) == released.end())
+            return true;
+    return false;
+}
+
 // May a commander's order use this bot right now? Only while the binding stands, no group hook has recorded its release (the hook's
 // event is drained on the next tick, and the change it recorded - a player joined, the lead left - is already true), the bot is still
 // bound to this commander, and it is still a member of the lead's live party. A bot that left the party is refused before the tick.
@@ -514,6 +557,12 @@ struct Facts
     int64_t commanderGraceMs = 0;
     bool commanderInGroup = false;      // an in-party binding needs him there
 };
+
+// The record's flags after another bot took the lead over. The released bot keeps the party's lead, so the SideLead rule applies, as at the bind.
+inline uint32_t HandOverFlags(uint32_t flags, bool inGroup, bool leadLeads, bool commanderLeads)
+{
+    return SideLead(inGroup, leadLeads, commanderLeads) ? flags | FlagSideLead : flags;
+}
 
 // The most specific verdict; None while the binding stands. A classic binding (the commander outside the party) ends on a lead, group, leadership,
 // party-size or joined-player change; an in-party or player-led one also when the commander is gone from the party. The two timers end last, so a

@@ -4690,6 +4690,12 @@ bool HandleMaster(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     for (Player* bot : who.bots)
         if (bot == commander)
             return Fail(handler, args, "master", "self-master", "a bot cannot command itself");
+    if (release)
+    {
+        std::string const why = cmd::ReleaseRefusal(who.bots);
+        if (!why.empty())
+            return Fail(handler, args, "master", "lead-held", why);
+    }
 
     // One row per addressed bot; the BG verdict of the plain refusal is the caller's own pre-refusal, and h3::ApplyMaster
     // (the body `.bot commander bind` shares) does the writes, the kit rebuild and the card note.
