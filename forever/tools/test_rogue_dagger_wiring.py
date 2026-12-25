@@ -46,7 +46,7 @@ class GearupReadsTheSpecBeingGiven(unittest.TestCase):
         gear = body(self.text, "void GearUpTarget(")
         self.assertIn("WornBlocks(target, role, specTab, slot)", gear)
         self.assertIn("ai::WornWeaponBlocksSpec(", body(self.text, "bool WornBlocks("))
-        self.assertIn("gearup::GrantableAttempts(std::move(attempts), &worn, wornBlocksSpec)", gear)
+        self.assertIn("gearup::GrantableAttempts(std::move(attempts), hasWorn ? &worn : nullptr, wornBlocksSpec)", gear)
 
     def test_a_spec_given_after_gearup_is_judged_once(self):
         after = body(self.text, "void RejudgeWeaponsWhenFree(")

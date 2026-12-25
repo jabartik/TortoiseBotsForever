@@ -159,8 +159,9 @@ Decision capture is not a command: it starts with a run when `AiPlayerbot.Decisi
 | `.tb camp add [name]`, `.tb camp show [range\|all]`, `.tb camp remove <id>`, `.tb camp check`, `.tb camp now <bot> [spotId\|join]`, `.tb camp status [bot]`, `.tb camp party <player>` | The bots' camp spots: save one where you stand (checked as a bot checks it: floor, outdoors, dry, level ground, not a capital, 50 yd from the next), list, delete, check every spot's ground now (loads its grid; bad ones are set aside until restart). `now` starts a camp at once without the chance roll or the bot's cooldown (a spot id teleports the bot there; `join` sits it at the nearest fire within 30 yd); `status` shows one bot's camp (with the features at its fire, the next feature it would place and its cooldown), or the fire kinds, the number of camp features bots can place and the active bot camps; `party` runs a player's `campfire` order for their group's bots (tests). |
 | `.tb raidchat status` | The party/raid mechanic calls: the master switch, each trigger switch, the bomb spell ids this core knows, the sent and dropped counters per event and per reason, and the groups being tracked. See [Party settings](settings/party.md#raid-and-party-chat-calls). |
 
-`.tb gearup` refuses a player's own bot before changing any gear. A Fury warrior who can dual wield gets one-handed
-weapons in both hands when suitable items are available. Within a quality tier, the main hand favors a slower weapon.
+Administrators can name player-owned bots in `.tb gearup`. A Fury warrior who can dual wield gets one-handed
+weapons in both hands when suitable items are available. In each quality tier, Fury favors a slower main-hand weapon
+among weapons within five percent of the best score. The same band applies when comparing with the worn weapon.
 An Arms warrior who already has a two-hander keeps that weapon setup, and a tank takes a shield.
 
 ## Configuration reload

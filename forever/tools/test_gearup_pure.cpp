@@ -175,8 +175,41 @@ void TestFuryWeaponChoice()
 
     CHECK(g::PrefersSlowMainHand(main));
     CHECK(!g::PrefersSlowMainHand(off));
-    CHECK(g::ChooseBest({fast, slow, twoHander}, main) == slow.itemId);
+    CHECK(g::ChooseBest({fast, slow, twoHander}, main) == fast.itemId);
+    CHECK(g::Replaces(fast, slow));
+    CHECK(!g::Replaces(slow, fast));
+    CHECK(g::ChooseBest({fast, slow}, main, &fast) == 0);
+
+    slow.score = 94;
+    CHECK(g::ChooseBest({slow, fast}, main) == fast.itemId);
+    CHECK(!g::Replaces(slow, fast));
+    slow.score = 95;
+    CHECK(g::ChooseBest({fast, slow}, main) == slow.itemId);
+    CHECK(g::Replaces(slow, fast));
     CHECK(!g::Replaces(fast, slow));
+
+    g::Candidate slower = slow;
+    slower.itemId = 1204;
+    slower.score = 92;
+    slower.mainHandDelay = 2800;
+    std::vector<g::Candidate> attempts{slower, fast, slow};
+    g::OrderCandidates(attempts);
+    CHECK(attempts[0].itemId == slow.itemId);
+    CHECK(attempts[1].itemId == fast.itemId);
+    CHECK(attempts[2].itemId == slower.itemId);
+    CHECK(g::GrantableAttempts(attempts, &slow).empty());
+    CHECK(g::ChooseBest(attempts, main, &slow) == 0);
+    attempts[1].canGrant = false;
+    CHECK(g::GrantableAttempts(attempts, &slow).empty());
+    CHECK(g::ChooseBest({attempts[1]}, main) == 0);
+
+    g::Candidate green = slow;
+    green.itemId = 1205;
+    green.quality = g::kQualityUncommon;
+    green.score = 200;
+    CHECK(g::ChooseBest({green, fast}, main) == fast.itemId);
+    CHECK(!g::Replaces(green, fast));
+
     CHECK(!g::Eligible(shield, off, true));
     CHECK(ai::WornWeaponBlocksSpec(1, "fury", kMainHand, kInvTwoHand, kWeapon, 8, true));
     CHECK(ai::WornWeaponBlocksSpec(1, "fury", kOffhand, kInvShield, kArmor, kShield, true));

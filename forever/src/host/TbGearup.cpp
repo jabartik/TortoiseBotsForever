@@ -432,9 +432,6 @@ struct Tally
 void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level, bool replace, Player* sender, Tally& tally,
     uint32 slotMask = 0xFFFFFFFFu)
 {
-    if (BotMgr::Instance().IsOwnedBot(target->GetGUID()))
-        return;
-
     int const specTab = SpecTabFor(target);
     bool const canDualWield = target->CanDualWield();
     bool mainHandIsTwoHanded = false;
@@ -485,9 +482,8 @@ void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level,
             // for no gain (two slots holding one entry is not an upgrade).
             if (gearup::DuplicatesPairedSlot(candidate.itemId, wornEntry, pairedEntry))
                 continue;
-            // A unique piece the character already owns cannot be granted again. The one it is already wearing counts as owned, and
-            // the attempt filter never grants a worn piece anyway (it cannot beat itself).
-            if (candidate.unique && target->HasItemCount(candidate.itemId, 1, true))
+            bool canGrant = !candidate.unique || !target->HasItemCount(candidate.itemId, 1, true);
+            if (!canGrant && !slowMainHand)
                 continue;
             if (std::find(picked.begin(), picked.end(), candidate.itemId) != picked.end())
                 continue;
@@ -495,10 +491,23 @@ void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level,
             // unique-equip and level, the two-hand and off-hand state). A candidate it would refuse is not a candidate: dropping it
             // here means the slot does not spend one of its attempts on a piece the character can never wear (four untrained weapon
             // skills must not hide a usable fifth piece).
-            if (candidate.itemId != wornEntry)
+            if (canGrant && candidate.itemId != wornEntry)
             {
                 uint16 probe = 0;
-                if (target->CanEquipNewItem(slot, probe, candidate.itemId, true) != EQUIP_ERR_OK)
+                auto const result = target->CanEquipNewItem(slot, probe, candidate.itemId, true);
+                if (slowMainHand && result == EQUIP_ERR_ITEM_UNIQUE_EQUIPPABLE &&
+                    wornOffhand && candidate.itemId == wornOffhand->GetEntry())
+                    canGrant = false;
+                else if (result != EQUIP_ERR_OK)
+                    continue;
+            }
+            // A unique weapon in the off hand or bags can still anchor the speed band. Otherwise moving it there would
+            // lower the best score on the next run and could displace the main hand again.
+            if (!canGrant && candidate.itemId != wornEntry)
+            {
+                Item* const owned = wornOffhand && wornOffhand->GetEntry() == candidate.itemId ? wornOffhand :
+                    target->GetItemByEntry(candidate.itemId, ItemSearchLocation::Inventory);
+                if (!owned || target->CanUseItem(owned) != EQUIP_ERR_OK)
                     continue;
             }
 
@@ -514,6 +523,7 @@ void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level,
             entry.itemClass = candidate.itemClass;
             entry.subClass = candidate.subClass;
             entry.score = candidateScore;
+            entry.canGrant = canGrant;
             entry.armourRank = gearup::ArmourRank(entry.itemClass, entry.subClass, uint8(target->GetClass()), level);
             if (slowMainHand)
                 if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(candidate.itemId))
@@ -572,8 +582,7 @@ void GearUpTarget(Reply* reply, Player* target, gearup::Role role, uint32 level,
             attempts.insert(attempts.end(), part.begin(), part.end());
         }
         bool const wornBlocksSpec = WornBlocks(target, role, specTab, slot);
-        if (hasWorn)
-            attempts = gearup::GrantableAttempts(std::move(attempts), &worn, wornBlocksSpec);
+        attempts = gearup::GrantableAttempts(std::move(attempts), hasWorn ? &worn : nullptr, wornBlocksSpec);
 
         if (attempts.empty())
         {
@@ -663,11 +672,11 @@ bool HandleGearup(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         return Fail(handler, args, "gearup", "missing-target",
             ".tb gearup <character> [level] [role] [replace] | .tb gearup party");
 
+    bool const isParty = Lower(args.w[0]) == "party";
     size_t pos = 0;
-    Address const who = ResolveAddress(args, pos, SenderPlayer(handler), false, true);
+    Address const who = ResolveAddress(args, pos, SenderPlayer(handler), false, true, isParty);
     if (!who.ok())
         return Fail(handler, args, "gearup", who.code, who.detail);
-    bool const isParty = Lower(args.w[0]) == "party";
 
     uint32 requestedLevel = 0;
     gearup::Role requestedRole = gearup::Role::None;
@@ -713,8 +722,6 @@ bool HandleGearup(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     // it, and a piece placed anyway would carry no stats until it was worn again), and a level above the character cannot be worn.
     for (Player* target : who.bots)
     {
-        if (BotMgr::Instance().IsOwnedBot(target->GetGUID()))
-            return Fail(handler, args, "gearup", "owned-bot", "This command cannot change a player's bot gear.");
         if (target->IsInCombat())
             return Fail(handler, args, "gearup", "in-combat", target->GetName() + " is in combat");
         if (!target->IsAlive())

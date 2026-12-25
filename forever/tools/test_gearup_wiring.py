@@ -44,7 +44,7 @@ class PermissionGate(unittest.TestCase):
 
     def test_engine_and_test_target_gate(self):
         self.assertIn('RequireBuilt(handler, args, "gearup")', self.text)
-        self.assertIn("ResolveAddress(args, pos, SenderPlayer(handler), false, true)", self.text)
+        self.assertIn("ResolveAddress(args, pos, SenderPlayer(handler), false, true, isParty)", self.text)
         # The target rule is the test kit's: a host bot or the sender's own character, never another real player.
         self.assertNotIn("ObjectAccessor::FindPlayer", self.text)
         self.assertNotIn("sWorld", self.text)
@@ -53,13 +53,13 @@ class PermissionGate(unittest.TestCase):
         for word in ("DirectExecute", "DirectCommitTransaction", "CharacterDatabase", "LoginDatabase", "WorldDatabase"):
             self.assertNotIn(word, self.text)
 
-    def test_owned_bot_is_refused_before_gearing(self):
+    def test_owned_bot_can_receive_the_admin_gear_order(self):
         command = self.text.partition("bool HandleGearup(")[2]
-        refusal = 'return Fail(handler, args, "gearup", "owned-bot"'
-        self.assertIn(refusal, command)
-        self.assertLess(command.index(refusal), command.index("GearUpTarget(&reply"))
-        gear = self.text.partition("void GearUpTarget(")[2].partition("bool HandleGearup(")[0]
-        self.assertIn("if (BotMgr::Instance().IsOwnedBot(target->GetGUID()))\n        return;", gear)
+        gear = self.text.partition("void GearUpTarget(")[2].partition("} // namespace")[0]
+        self.assertNotIn('"owned-bot"', command)
+        self.assertNotIn("IsOwnedBot(", command)
+        self.assertNotIn("IsOwnedBot(", gear)
+        self.assertIn("GearUpTarget(&reply, target, role", command)
 
 
 class EquipPath(unittest.TestCase):
@@ -149,6 +149,19 @@ class EquipPath(unittest.TestCase):
         self.assertIn("gearup::PrefersSlowMainHand(context)", self.text)
         self.assertIn("entry.mainHandDelay = proto->GetDelay()", self.text)
         self.assertIn("worn.mainHandDelay = currentProto->GetDelay()", self.text)
+
+    def test_fury_speed_order_is_limited_by_the_score_band(self):
+        pure = read(PURE)
+        preferred = pure.partition("inline bool Preferred(")[2].partition("\n}")[0]
+        order = pure.partition("inline void OrderCandidates(")[2].partition("\n}")[0]
+        self.assertNotIn("mainHandDelay", preferred)
+        self.assertIn("WithinScoreBand(", order)
+
+    def test_fury_worn_weapon_uses_the_same_score_band(self):
+        pure = read(PURE)
+        replaces = pure.partition("inline bool Replaces(")[2].partition("\n}")[0]
+        self.assertIn("WithinScoreBand(", replaces)
+        self.assertLess(replaces.index("WithinScoreBand("), replaces.index("return candidate.mainHandDelay > worn.mainHandDelay"))
 
     def test_fury_worn_two_hander_gives_way_after_dual_wield_is_learned(self):
         worn = self.text.partition("bool WornBlocks(")[2].partition("int32 ScoreItem(")[0]
