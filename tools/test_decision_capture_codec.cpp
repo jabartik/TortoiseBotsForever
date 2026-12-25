@@ -266,6 +266,40 @@ static void TestDeltas()
     CHECK(DeltaObject(next, next) == "{}");
 }
 
+static void TestFactRowEncoding()
+{
+    std::vector<MemberFact> members(2);
+    members[1].engaged.resize(1);
+    members[1].engaged[0].loop.resize(1);
+    RowEncoding<MemberFact> cache;
+    std::size_t encodes = 0;
+    auto encodeRow = [&](const MemberFact& member)
+    {
+        ++encodes;
+        return EncodeValue(member);
+    };
+
+    CHECK(cache.Encode(members, encodeRow) == EncodeValue(members));
+    CHECK(encodes == 2);
+    CHECK(cache.Encode(members, encodeRow) == EncodeValue(members));
+    CHECK(encodes == 2);
+
+    members[0].yd = -0.0f;
+    CHECK(cache.Encode(members, encodeRow) == EncodeValue(members));
+    CHECK(encodes == 3);
+
+    members[1].engaged[0].loop[0].x = 1.0f;
+    CHECK(cache.Encode(members, encodeRow) == EncodeValue(members));
+    CHECK(encodes == 4);
+
+    members.resize(1);
+    CHECK(cache.Encode(members, encodeRow) == EncodeValue(members));
+    CHECK(encodes == 4);
+    members.resize(2);
+    CHECK(cache.Encode(members, encodeRow) == EncodeValue(members));
+    CHECK(encodes == 5);
+}
+
 // -- 7. schema -----------------------------------------------------------
 
 static void TestSchema()
@@ -482,7 +516,7 @@ static void TestRecorderTickTime()
     Recorder recorder(header, limits, sink);
 
     int const ticks = 1000;
-    auto const start = ThreadCpuUs();
+    std::uint64_t tickUs = 0;
     std::uint64_t minCapUs = std::numeric_limits<std::uint64_t>::max();
     std::vector<std::uint64_t> hashSamples;
     std::vector<std::uint64_t> planPointerSamples;
@@ -509,13 +543,15 @@ static void TestRecorderTickTime()
                 hashBytes += EncodePlanPointer(&plan).size();
             planPointerSamples.push_back(ThreadCpuUs() - pointerStart);
         }
+        auto const tickStart = ThreadCpuUs();
         recorder.BeforeTick(run, facts, 1000, 2000 + static_cast<std::uint64_t>(i));
         recorder.AfterTick(run, "move 40,0 0,0");
+        tickUs += ThreadCpuUs() - tickStart;
         minCapUs = std::min(minCapUs, static_cast<std::uint64_t>(recorder.stats().lastCapUs));
     }
     // The budget is a CPU budget: a wall clock here would also count the build machine's other load
     // (and a VM's steal time).
-    double const perTick = static_cast<double>(ThreadCpuUs() - start) / ticks;
+    double const perTick = static_cast<double>(tickUs) / ticks;
     std::sort(hashSamples.begin(), hashSamples.end());
     std::sort(planPointerSamples.begin(), planPointerSamples.end());
     double const medianHashUs = hashSamples[hashSamples.size() / 2] / 10.0;
@@ -824,6 +860,7 @@ int main()
     TestStrings();
     TestContainerOrder();
     TestDeltas();
+    TestFactRowEncoding();
     TestSchema();
     TestRealisticSizes();
     TestRecorderTickTime();

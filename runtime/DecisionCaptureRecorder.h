@@ -28,7 +28,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
+#include <type_traits>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -98,7 +102,7 @@ public:
         ++tickSeq_;
         capUs_ = 0;
         auto clock = std::chrono::steady_clock::now();
-        pendingFacts_ = EncodeFields(facts);
+        pendingFacts_ = EncodeFacts(facts);
         AddEncodeMicros(clock);
         clock = std::chrono::steady_clock::now();
         pendingRun_ = EncodeFields(run);
@@ -185,13 +189,13 @@ public:
         line += ",\"dt\":";
         line += std::to_string(pendingDt_);
         line += key ? ",\"key\":true,\"facts\":" : ",\"key\":false,\"facts\":";
-        line += key ? FullObject(pendingFacts_) : DeltaObject(baseFacts_, pendingFacts_);
+        line += key ? FullObject(pendingFacts_) : SnapshotDeltaObject(baseFacts_, pendingFacts_);
         line += ",\"run\":";
-        line += key ? FullObject(pendingRun_) : DeltaObject(baseRun_, pendingRun_);
+        line += key ? FullObject(pendingRun_) : SnapshotDeltaObject(baseRun_, pendingRun_);
         line += ",\"out\":";
         line += OutObject(run, order);
         line += ",\"post\":";
-        line += DeltaObject(pendingRun_, postRun);
+        line += SnapshotDeltaObject(pendingRun_, postRun);
         line += ",\"tune\":";
         line += TuningJson(pendingTune_);
         line += ",\"capUs\":";
@@ -296,6 +300,22 @@ public:
     }
 
 private:
+    FieldMap EncodeFacts(const DungeonRun::Facts& facts)
+    {
+        FieldMap out;
+        StructFields<DungeonRun::Facts>::Each(facts, [&](const char* name, const auto& field)
+        {
+            using Field = std::decay_t<decltype(field)>;
+            if constexpr (std::is_same_v<Field, std::vector<DungeonRun::UnitFact>>)
+                out.emplace_back(name, unitRows_[name].Encode(field, EncodeValue<DungeonRun::UnitFact>));
+            else if constexpr (std::is_same_v<Field, std::vector<DungeonRun::MemberFact>>)
+                out.emplace_back(name, memberRows_[name].Encode(field, EncodeValue<DungeonRun::MemberFact>));
+            else
+                out.emplace_back(name, EncodeValue(field));
+        });
+        return out;
+    }
+
     // The header's settings are a JSON object; anything else would corrupt
     // every line of the file, so a bad value degrades to `{}`.
     static std::string CheckedSettings(std::string text)
@@ -509,6 +529,8 @@ private:
 
     FieldMap pendingFacts_;
     FieldMap pendingRun_;
+    std::unordered_map<std::string_view, RowEncoding<DungeonRun::UnitFact>> unitRows_;
+    std::unordered_map<std::string_view, RowEncoding<DungeonRun::MemberFact>> memberRows_;
     std::uint32_t pendingDt_ = 0;
     std::uint64_t pendingNow_ = 0;
     DungeonRun::RunTuning pendingTune_;
