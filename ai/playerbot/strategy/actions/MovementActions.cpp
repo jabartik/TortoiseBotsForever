@@ -1734,15 +1734,23 @@ bool MovementAction::WaitForTransport()
 
 void MovementAction::BeforeExecute()
 {
-    failNoteMark = AI_VALUE(LastMovement&, "last movement").moveTries;
+    LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
+    failNoteMark = lastMove.moveTries;
+    lastMove.heldReason = 0;
+    lastMove.heldEntry = 0;
 }
 
 std::string MovementAction::GetFailNote()
 {
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
     bool const tried = lastMove.moveTries != failNoteMark;
-    return MoveFailNote(MoveFailNoteReason(failNoteMark, lastMove.moveTries, MoveFailReasonName(lastMove.moveFailReason)),
+    char const* const held = !tried && lastMove.heldReason ? MoveFailReasonName(lastMove.heldReason) : nullptr;
+    std::string note = MoveFailNote(MoveFailNoteReason(failNoteMark, lastMove.moveTries,
+        MoveFailReasonName(lastMove.moveFailReason), held),
         bot->IsInWater(), bot->IsUnderWater(), bot->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING), tried ? lastMove.movePathType : 0);
+    if (!tried && lastMove.heldEntry)
+        note += " by=" + std::to_string(lastMove.heldEntry);
+    return note;
 }
 
 std::atomic<uint32_t> MovementAction::routeReuseCount{ 0 };

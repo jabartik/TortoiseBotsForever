@@ -83,9 +83,9 @@ class StandPullLeashWiringTest(unittest.TestCase):
         fn = body(REACH, "int ai::StandPullLeashVerdict(")
         # The direction: held (true) is the hook's 1, free is 0. Flipping either end would hold nothing / everything.
         # fu-holdleash: the stand hold answers first, then a sweeping hold's own leash (HoldTankHeld) in the same direction.
-        self.assertIn("ai::StandPullReach const tankVerdict = StandPullTankHeld(ai, bot, target, leash, facts, wx, wy, wz);", fn)
-        self.assertIn("return HoldTankHeld(bot, target) ? 1 : 0;", fn)
-        self.assertLess(fn.index("StandPullTankHeld("), fn.index("return HoldTankHeld(bot, target) ? 1 : 0;"))
+        self.assertIn("ai::StandPullReach const tankVerdict = StandPullTankHeld(ai, bot, target, leash, facts, wx, wy, wz, &tankPack);", fn)
+        self.assertIn("if (HoldTankHeld(bot, target))", fn)
+        self.assertLess(fn.index("StandPullTankHeld("), fn.index("if (HoldTankHeld(bot, target))"))
         self.assertLess(fn.index("StandLeashOfMember("), fn.index("StandPullTankHeld("))
         helper = body(REACH, "ai::StandPullReach StandPullTankHeld(", "\n}\n")
         self.assertRegex(helper, r"ai::StandPullReach const verdict = ai::StandPullTankReach\(leash, facts, wx, wy, wz\);\s*if \(verdict == ai::StandPullReach::Free\)\s*return verdict;")
@@ -131,18 +131,18 @@ class StandPullLeashWiringTest(unittest.TestCase):
         self.assertIn("facts.targetNearIdlePack = StandPullTargetNearIdlePackRead(ai, bot, target, meleeRange, &blocker);",
                       helper[blk:blk + 420])
         member = body(REACH, "int ai::StandPullLeashVerdict(", "\n}\n")
-        read = member.index("facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack)")
+        read = member.index("facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack, &packGuid)")
         self.assertLess(member.index("if (facts.melee)"), read)
         self.assertLess(read, member.index("StandPullReachOnFloor(bot, leash, facts, wx, wy, wz)"))
         # The tank asks it at every distance: a target inside the chase edge is no safe approach by itself, the idle unit
         # can stand just outside the edge and the walk's first yards are already in its waking range.
         self.assertIn("if (leash.on)\n    {\n        ObjectGuid routeBlocker;\n        facts.targetNearIdlePack = StandPullTargetNearIdlePackRead(ai, bot, target, meleeRange, &blocker);\n"
                       "        facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, sPlayerbotAIConfig.meleeDistance, nullptr,\n"
-                      "            &routeBlocker);\n        if (facts.idlePackWalkEnters || !facts.targetNearIdlePack)\n"
+                      "            &routeBlocker);\n        if (routePack)\n            *routePack = facts.idlePackWalkEnters ? routeBlocker : ObjectGuid();\n        if (facts.idlePackWalkEnters || !facts.targetNearIdlePack)\n"
                       "            blocker = routeBlocker; // a route hold names the unit the walk enters\n    }", helper)
         self.assertNotIn("kStandPullChaseYd", helper)
         # ... and so does a melee member: the same own walk, the same waking range.
-        self.assertIn("if (facts.melee)\n        facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack);",
+        self.assertIn("if (facts.melee)\n        facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack, &packGuid);",
                       member)
         self.assertNotIn("kStandPullChaseYd", member[member.index("if (facts.melee)"):read])
         # The give-up release holds it with a tank the pack still holds: the policy's suspended branch says so.
@@ -201,7 +201,7 @@ class StandPullLeashWiringTest(unittest.TestCase):
         self.assertIn("facts.tankReaches = bot->IsWithinMeleeRange(target);", tank)
         self.assertIn("facts.reachYd = sPlayerbotAIConfig.meleeDistance;", tank)
         member = body(REACH, "int ai::StandPullLeashVerdict(", "\n}\n")
-        self.assertIn("StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack)", member)
+        self.assertIn("StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack, &packGuid)", member)
         # The route helper itself: the hit spot and the margin travel together, so both reaches ask the same rule.
         helper = body(REACH, "bool StandPullWalkEntersIdlePackRead(", "\n}\n")
         self.assertIn("ai::StandPullMeleeHitSpot(", helper)
@@ -402,7 +402,7 @@ class ProximityMineWiringTest(unittest.TestCase):
         stamp = fn.index("lastMove[key] = now;")
         ring = fn.index("StandPullWalkEntersMineRing(bot, wx, wy, wz)")
         self.assertLess(stamp, ring)
-        self.assertIn("return 1;", fn[ring:ring + 120])  # held: no walk this window
+        self.assertIn("return 1;", fn[ring:ring + 200])  # held: no walk this window
         self.assertLess(ring, fn.index("return 2;"))
 
     def test_ring_helper_reads_live_hostile_mines_of_the_listed_entries_only(self):
