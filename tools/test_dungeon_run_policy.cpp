@@ -122848,10 +122848,14 @@ static void TestLedgeHoldSplitHoldIsBounded()
         Run r = LedgeV3Armed(&plan);
         Facts split = LedgeV3Fight(r, 100);
         split.engagedUnits[0].x = r.standLeashX + 60.0f;
+        split.engagedUnits[0].hitsParty = true; // it has the far member as its victim
         split.members.push_back(StandMember("Hunty", -150.0f));
         split.fightWalkerWaitMs = 600000;
         for (MemberFact& m : split.members)
             m.engagedRead = true;
+        // Live: the far member is the one in combat with the unit (else it is no fight of the party's).
+        split.members.back().inCombat = true;
+        split.members.back().engaged = split.engagedUnits;
         std::uint32_t ticks = 0;
         while (ticks < hold - 4 && r.state == State::Running)
         {
@@ -122864,6 +122868,7 @@ static void TestLedgeHoldSplitHoldIsBounded()
             Facts together = split;
             together.members.back() = StandMember("Hunty", -3.0f);
             together.members.back().engagedRead = true;
+            together.members.back().engaged = together.engagedUnits;
             Tick(r, together);
             CHECK(r.ledgeSplitHeldMs == 0 && r.ledgeHoldCalmMs == kTickMs);
             // Split once more: the whole time again.
