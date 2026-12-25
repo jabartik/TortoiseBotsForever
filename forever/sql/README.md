@@ -328,6 +328,7 @@ The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was remove
 | `world/2026_12_23_52_tortoisebots_plan_zulfarrak_pool_edge.sql` | Zul'Farrak: steps 118 and 120-127 keep away from the pool's edge (TBF #1265); no step added; proven by a full run. |
 | `world/2026_12_23_53_tortoisebots_plan_maraudon_orange_step504_508.sql` | Maraudon orange: run steps 504 to 508 no longer wait for a patrol that stands still (TBF #1265); no step added; proven by a full run. |
 | `world/2026_12_23_54_tortoisebots_plan_scarlet_library_core0144.sql` | Scarlet Library: the court is fought through its door from inside the corridor, the last packs in smaller pulls (TBF #1265); 83 -> 91 steps; proven by a full run. |
+| `world/2026_12_24_18_tortoisebots_party_chat_texts.sql` | the party chat lines the bots say to the real players of their party (player-led findings, 24 Dec): nine English rows of `ai_playerbot_texts` (the drink and low-mana lines, Ready, the death lines, the quest/key item take line with the real `.bot use` command, the dungeon entrance release line and the handout line), inserted only when the row name is absent, so a second run adds nothing and a server keeps its own edited wording | 9 rows |
 
 ## Applying one file BY HAND on the build VM's test server (a server without the `updates_include` row) (`$HOME/forever-run`, the database container)
 

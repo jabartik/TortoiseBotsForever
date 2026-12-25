@@ -2,6 +2,7 @@
 #include "playerbot/strategy/ItemVisitors.h"
 #include "playerbot/playerbot.h"
 #include "GiveItemAction.h"
+#include "host/TbHostPartyChat.h"
 #include "host/TbMeleeHelpers.h"
 
 #include "playerbot/strategy/values/ItemCountValue.h"
@@ -28,6 +29,7 @@ bool GiveItemAction::Execute(Event& event)
         return true;
 
     bool moved = false;
+    std::string movedLink;
     std::list<Item*> items = ai->InventoryParseItems(item, IterateItemsMask::ITERATE_ITEMS_IN_BAGS);
     for (std::list<Item*>::iterator j = items.begin(); j != items.end(); j++)
     {
@@ -56,16 +58,28 @@ bool GiveItemAction::Execute(Event& event)
             // character_inventory row, so the receiver's save updates it instead of inserting a second one.
             receiver->MoveItemToInventory(dest, item, true, true);
             moved = true;
-
-            std::ostringstream out;
-            out << "Got " << link << " from " << bot->GetName();
-            receiverAi->TellPlayerNoFacing(requester, out.str(), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+            if (movedLink.empty())
+                movedLink = link;
         }
         else
         {
             std::ostringstream out;
             out << "Cannot get " << chat->formatItem(item, item->GetCount()) << " from " << bot->GetName() << "- my bags are full";
             receiverAi->TellPlayerNoFacing(requester, out.str());
+        }
+    }
+
+    if (moved)
+    {
+        time_t const now = time(0);
+        if (TortoiseBots::partychat::pure::HandoutLineDue(lastHandoutAt, now))
+        {
+            lastHandoutAt = now;
+            std::map<std::string, std::string> args;
+            args["%item"] = movedLink;
+            std::string const line = TortoiseBots::partychat::Text("party_chat_handout", "Handing out %item.", args);
+            if (!line.empty())
+                ai->TellPlayerNoFacing(requester, line, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         }
     }
 
