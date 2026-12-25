@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for plan_scout.py (checks C1..C10, fixtures and a stub console)."""
+"""Tests for plan_scout.py (checks C1..C11, fixtures and a stub console)."""
 import contextlib
 import io
 import json
@@ -896,6 +896,74 @@ class WanderTests(unittest.TestCase):
         self.assertEqual((row['plan'], row['leg'], row['seq'], row['entry'], row['spawns'], row['severity']),
                          ('fx', '0', '0', '102', '2', 'hit'))
         self.assertIn('| fx | 0/0 |', md)
+
+
+class C11Tests(unittest.TestCase):
+    def setUp(self):
+        self.steps = {(1, 4): dict(step('pull', 10, 0, radius=10), entries='101')}
+
+    def c11(self, units=(), spawns=()):
+        findings, _ = run_scout(self.steps, units, spawns)
+        return by_check(findings, 'C11')
+
+    def test_unit_row_with_no_fixed_spawn(self):
+        units = [unit(1, 4, 0, 101, 10, 0), unit(1, 4, 1, 101, 11, 0)]
+        findings = self.c11(units=units)
+        self.assertEqual(len(findings), 1)
+        f = findings[0]
+        self.assertEqual((f.leg, f.seq, f.severity), (1, 4, 'info'))
+        self.assertIn('unit rows', f.detail)
+        self.assertIn('101', f.detail)
+        self.assertIn('no fixed spawn', f.detail)
+        self.steps[(1, 4)]['entries'] = '101,102'
+        mixed = self.c11(units=units, spawns=[spawn(1, 102, 10, 0, 0)])
+        self.assertEqual([g.severity for g in mixed], ['info'])
+
+    def test_pull_can_pass_empty_before_targets_arrive(self):
+        self.steps[(1, 3)] = step('wait_clear', 10, 0, radius=10)
+        self.steps[(1, 2)] = step('wait_object', 10, 0, entry=900)
+        findings = self.c11()
+        self.assertEqual(len(findings), 1)
+        f = findings[0]
+        self.assertEqual((f.leg, f.seq, f.severity), (1, 4, 'info'))
+        self.assertIn('no fixed spawn', f.detail)
+        self.assertIn('may pass empty', f.detail)
+
+    def test_boss_refuses_pull_only_stand_flags(self):
+        self.steps[(1, 3)] = step('move', 10, 0)
+        for flag in (128, 1048576, 16777216, 67108864, 536870912, 2147483648):
+            with self.subTest(flag=flag):
+                self.steps[(1, 4)] = step('boss', 15, 0, flags=STAND | flag, entry=101)
+                findings = self.c11()
+                self.assertEqual(len(findings), 1)
+                f = findings[0]
+                self.assertEqual((f.leg, f.seq, f.kind, f.severity), (1, 4, 'boss', 'hit'))
+                self.assertIn('stand-pull', f.detail)
+        self.steps[(1, 4)]['flags'] = STAND
+        self.assertEqual(self.c11(), [])
+
+    def test_fixed_spawn_keeps_pull_quiet(self):
+        self.assertEqual(self.c11(spawns=[spawn(1, 101, 10, 0, 0)]), [])
+        self.steps[(1, 4)]['entries'] = '101,102'
+        self.assertEqual(self.c11(spawns=[spawn(1, 101, 10, 0, 0)]), [])
+        self.assertEqual(len(self.c11()), 1)
+
+    def test_wait_before_pull_keeps_it_quiet(self):
+        self.steps[(1, 3)] = step('move', 10, 0)
+        waits = [dict(step('hold', 10, 0), entries='101'), step('hold', 10, 0, flags=8),
+                 step('hold', 10, 0, flags=16, entry=900), step('wait_object', 10, 0, entry=900),
+                 dict(step('open_proof', 10, 0, entry=900), entries='901')]
+        for wait in waits:
+            with self.subTest(wait=wait):
+                self.steps[(1, 2)] = wait
+                self.assertEqual(self.c11(), [])
+        self.steps[(1, 2)] = step('wait_object', 10, 0, flags=ALLIANCE, entry=900)
+        self.assertEqual(len(self.c11()), 1)
+
+    def test_spawn_group_keeps_pull_quiet(self):
+        units = [unit(1, 4, 0, 101, 10, 0)]
+        self.assertEqual(self.c11(units=units, spawns=[spawn(1, 101, 10, 0, 0, pooled=True)]), [])
+        self.assertEqual(len(self.c11(units=units)), 1)
 
 
 if __name__ == '__main__':

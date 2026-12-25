@@ -790,6 +790,14 @@ The `comment` column of a plan's `ai_dungeon_plan` row is a short note written w
 
 A plan whose map, creature, object or item this world's database does not have, or whose unit row stands away from its creature's spawn, is refused at load with one line per plan (`ai_dungeon_plan: plan '<name>' refused: <why>`), and the plan is not loaded; `.tb plan reload` refuses the whole reload while an old set is live, so a good plan set is never replaced by a partial one.
 
+To check a plan offline, run `python3 forever/tools/plan_scout.py --plan <plan> --out <directory>`.
+C11 reports pull unit rows with no fixed spawn as hints. It also hints when a pull has only targets with no fixed
+spawn, some have no unit rows, and there is no preceding event wait. It looks past movement and rest rows for an
+object wait, a proof of an object's use, or a hold for the targets or an event condition. A `wait_clear` can finish
+with an empty area. The spawn list cannot tell when a creature appears during a run. Spawn rows count even when
+their creatures appear only in a random group or during an event. A boss row with pull-only stand-pull flags is a
+hit because the loader refuses it. The basic stand-pull flag is valid on a boss row.
+
 ### Cost
 
 A running run ticks once per second with at most one local grid search near the lead bot, within 60 yd (a `wait_clear` row's own scan reaches past its radius, up to 120 yd, so a standing guard that walked off is still found by its spawn point).
