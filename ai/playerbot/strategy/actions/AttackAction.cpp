@@ -234,7 +234,8 @@ namespace
 Unit* UsablePetAttackTarget(PlayerbotAI* ai, Player* bot, Unit* unit)
 {
     if (!ai || !bot || !unit || !unit->IsInWorld() || unit->GetMap()!=bot->GetMap() || !unit->IsAlive() ||
-        unit==bot || !bot->IsValidAttackTarget(unit) || sServerFacade.IsFriendlyTo(bot,unit))
+        unit==bot || !bot->IsValidAttackTarget(unit) || sServerFacade.IsFriendlyTo(bot,unit) ||
+        !AttackersValue::IsValid(unit, bot, nullptr, false, false))
         return nullptr;
     return unit;
 }
@@ -288,6 +289,9 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
 
     Player* bot = ai->GetBot();
     if (!bot || !bot->IsValidAttackTarget(target))
+        return false;
+
+    if (!AttackersValue::IsValid(target, bot, nullptr, false, false))
         return false;
 
     // A needs_aura entry (a Shade of Jin'do) takes damage only from a carrier's own direct hit: a pet's damage is

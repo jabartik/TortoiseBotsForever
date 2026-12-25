@@ -6,6 +6,8 @@
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
+#include "host/player/TbPlayerAuthPure.h"
+#include "host/player/TbPlayerGmContext.h"
 #include "host/cmd/TbCmdBinding.h"
 #include "host/cmd/TbCmdFeeds.h"
 #include "host/cmd/TbCmdTactics.h"
@@ -40,7 +42,10 @@ bool HandleCmd(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     ObjectGuid lead;
     std::vector<ObjectGuid> members;
     if (!ResolveBinding(sender->GetGUID(), lead, members) || lead.IsEmpty())
-        return h3::Fail(handler, args, "cmd", "not-bound", "you have no bound bots (`.tb master <bot|party> <commander>`)");
+        return h3::Fail(handler, args, "cmd", "not-bound", TortoiseBots::player::BotOrGmText(
+            TortoiseBots::player::CallerIsGameMaster(sender),
+            "you have no bound bots (`.tb master <bot|party> <commander>`)",
+            "you command no bots yet: bind your own with .bot commander bind party (or .bot commander bind <LeadBot> [<Bot> ...] [inparty])"));
 
     {
         std::string code, detail;

@@ -18,6 +18,12 @@ namespace TortoiseBots
 {
 namespace player
 {
+// One refusal of a `.bot` word that names a GameMaster `.tb` command in its old text: a GameMaster keeps the GM words,
+// a player gets the plain sentence that names the `.bot` command that actually helps him.
+inline std::string BotOrGmText(bool gm, std::string_view gmText, std::string_view playerText)
+{
+    return std::string(gm ? gmText : playerText);
+}
 // D-4: what a verb costs. `help` names no bot; the owner tier holds every later verb that moves items, money or account state,
 // and every work nobody pinned lower (unknown words fail closed).
 enum class Tier
