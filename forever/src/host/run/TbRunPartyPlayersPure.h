@@ -132,8 +132,8 @@ inline std::string WaitNote(LeadCommander const& commander, PartyVerdict const& 
     if (!PlayerBound(commander))
         return name + " is in the group: the run waits until the group is bots only again";
     if (party.member.presence != Presence::InWorld)
-        return name + " is in the group and not in the world (a player who is not the binding's, or a bot left offline by an old group: `.tb ungroup " +
-            name + "` it once it is online): the run waits until the group holds only its bots and its binding player";
+        return name + " is in the group and not in the world (a player who is not the binding's, or a bot left offline by an old group: `/uninvite " +
+            name + "`): the run waits until the group holds only its bots and its binding player";
     return name + " is in the group and is not the player whose binding leads this run: the run waits until he leaves the group";
 }
 

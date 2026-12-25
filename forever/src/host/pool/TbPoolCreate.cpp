@@ -19,6 +19,7 @@
 #ifdef TORTOISEBOTS_SLICE1
 
 #include "host/pool/TbPoolRegistry.h"
+#include "host/TbCharRows.h"
 #include "host/TbPoolAuth.h"
 #include "runtime/ClaimLifecycle.h"
 #include "host/pool/TbPoolReset.h"
@@ -1307,6 +1308,9 @@ PruneReport Prune(bool confirm)
                 report.lines.push_back(line + Trinity::StringFormat(": AccountMgr::DeleteAccount answered {}", std::uint32_t(result)));
                 continue;
             }
+            for (OwnedCharacter const& character : characters)
+                if (!charrows::Purge(character.guid))
+                    TC_LOG_ERROR("tortoisebots", "TortoiseBots: pool prune: the module rows of character {} were not deleted: the database did not say which tables are there", character.guid);
             for (Character const& character : rows.characters)
                 if (character.accountId == accountId)
                     DeleteCharacterRow(character.name);

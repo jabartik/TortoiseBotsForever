@@ -99,15 +99,12 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 - **The plan opens its own doors.** It waits for the Factory Door (object 13965), clicks and waits for the Heavy Doors (17153 and 17154), the Mast Room Door (16400) and the Foundry Door (16399). A door that does not open pauses the run at its step.
 - **Gunpowder and cannon.** Leg 8 loots the Defias Gunpowder (item 5397), waits up to 90 s until no hostile is left (the loot summons a pirate group), then uses the cannon (object 16398) and waits for the iron door (16397).
-- **Lead deaths happened in the proof.** The tank died at step 29 (a Defias Miner), the tank and the healer at step 91 on the way to Gilnid (goblin craftsman and engineer), and the mage, tank and healer at step 173 before Captain Greenskin (a Squallshaper and Defias Pirates). The run revives the party and goes on; it counted this as 1 near wipe and 3 lead deaths, 0 wipes.
+- **Deaths in an older run.** In the run of 8 December the tank died at step 29 (a Defias Miner), the tank and the healer at step 91 on the way to Gilnid (goblin craftsman and engineer), and the mage, tank and healer at step 173 before Captain Greenskin (a Squallshaper and Defias Pirates). The run revived the party and went on. The proof run of 24 December had no deaths; its lowest party health at the end of a fight was 67%, at step 145.
 
 ## Proof
 
-- **Proof run (2026-12-08, level 22):** 184 of 184 steps in 57.9 minutes, 122 of 122 pulls, six bosses dead, 0 pauses, 0 helps and 0 counted wipes, with 6 member deaths (the run's own words: 1 near wipe, 3 lead deaths).
-
-## Rows for core 0.1.44
-
-Deadmines: the stand before step 167 moves off the lip of the ship's stair. Proven by one full run on core 0.1.44: 184 of 184 steps, 122 of 122 pulls, 0 deaths, 0 wipes and 0 pauses in 47 minutes.
+- **Proof run (2026-12-24, level 22):** 184 of 184 steps in 46.9 minutes, 122 of 122 pulls, all six bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps. The healer and the damage dealers with mana drank mana potions during the run.
+- **The stand before step 167** moved off the lip of the ship's stair for this run. An earlier try with the old stand stopped at step 168.
 
 ## Known limits
 

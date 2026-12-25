@@ -23,10 +23,9 @@
 #include "Phasing/PhasingHandler.h"
 namespace ai
 {
-    // ReachTargetActions.cpp.
-    bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
+    // Defined in ReachTargetActions.cpp.
+    bool FormationPlayerLedApplies(PlayerbotAI* ai, Player* bot);
 }
-
 using namespace ai;
 
 namespace
@@ -49,6 +48,26 @@ namespace
         return map->isInLineOfSight(PhasingHandler::GetEmptyPhaseShift(), x1, y1, z1, x2, y2, z2,
             LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
     }
+
+    // #1265: the NoSpot stop for a player-led member: the formation slot was refused with no place to replace it, the
+    // player stands and the bot is inside station reach. False for bot-led runs, a walking player, another formation, a
+    // far bot and a fight (FormationStationStopsPlayerLedFollow).
+    bool PlayerLedFormationStop(PlayerbotAI* ai, Player* bot, Unit* followTarget, Formation* formation)
+    {
+        if (!ai || !bot || !formation || !followTarget || !ai->IsSafe(followTarget))
+            return false;
+        FormationStationMemory const& station =
+            ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().formationStation;
+        if (station.slotRead != FormationSlotRead::NoSpot || station.formation != formation->GetSerial())
+            return false;
+        WorldPosition const loc = formation->GetLocation();
+        if (Formation::IsNullLocation(loc) || loc.mapId == -1)
+            return false;
+        return ai::FormationStationStopsPlayerLedFollow(station.slotRead, station.formation,
+            formation->GetSerial(), ai::FormationPlayerLedApplies(ai, bot), station.leaderStands,
+            sServerFacade.GetDistance2d(bot, followTarget),
+            ai::FormationStationDistance(loc.x, loc.y, followTarget->GetPositionX(), followTarget->GetPositionY()));
+    }
 }
 
 bool FollowAction::Execute(Event& event)
@@ -64,15 +83,20 @@ bool FollowAction::Execute(Event& event)
             bot->movespline ? bot->movespline->GetId() : 0,
             lastMove.directFollowerSplineId))
         return true;
+    if (ai->IsFollowDrinkHold() && bot->IsSitState() && ai->HasSeatedMeal(true))
+        return false;
     bool moved = false;
     Unit* followTarget = AI_VALUE(Unit*, "follow target");
     Formation* formation = AI_VALUE(Formation*, "formation");
+    // #1265: the NoSpot stop, read once for the stand-up and the follow step below.
+    bool const stationStop = PlayerLedFormationStop(ai, bot, followTarget, formation);
     // Follow-first: a catch-up follow breaks downtime at once (drink/food
     // auras drop on standing, casts stop below). Follow() stands the bot up
     // and interrupts itself, but only after the rescue/safety branches; do
-    // it here so every follow path starts moving this tick.
-    if (followTarget && followTarget != bot && !bot->IsInCombat() &&
-        bot->GetStandState() != UNIT_STAND_STATE_STAND)
+    // it here so every follow path starts moving this tick. The NoSpot stop
+    // moves nothing, so it does not stand a drinking or eating bot up.
+    if (ai::FormationStationStandsForFollow(stationStop, followTarget && followTarget != bot, bot->IsInCombat(),
+            bot->GetStandState() == UNIT_STAND_STATE_STAND))
         bot->SetStandState(UNIT_STAND_STATE_STAND);
 
     // dmn-r10: the follow family (the core follow, the trail walk, both stall rescues) is the stand-leash policy's Follow source: a
@@ -131,55 +155,46 @@ bool FollowAction::Execute(Event& event)
             WorldPosition loc = formation->GetLocation();
             if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
             {
-                // #1265: a slot the station refused (an idle enemy would wake at it) is no follow spot either: in a bot-led run
-                // behind the leader (angle pi; 0 is in front of him, toward the next pack) at the ordinary follow distance.
+                // #1265: a slot the station refused (an idle enemy would wake at it) is no follow spot either: beside a
+                // standing player with the bot in station reach a player-led bot stops and looks again soon; otherwise
+                // it follows behind the leader (angle pi; 0 is in front of him, toward the next pack) at the ordinary
+                // follow distance.
                 FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
-                // A real player's party (its kept read holds a pack) minds a pack only while he stands and nobody fights:
-                // else it follows him as ever.
-                ai::FormationPackRead const& read = AI_VALUE(LastMovement&, "last movement").formationPacks;
-                bool const byPack = ai::FormationPackReadLive(read, bot->GetMapId(), bot->GetInstanceId()) && !read.packs.empty();
-                if (byPack && (sServerFacade.isMoving(followTarget) || ai->IsStateActive(BotState::BOT_STATE_COMBAT)))
-                    moved = Follow(followTarget, formation->getOffset(), formation->GetAngle());
+                if (stationStop)
+                {
+                    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                        ai->StopMoving();
+                    moved = true;
+                    SetDuration(ai->GetAIInternalUpdateDelay());
+                }
                 else if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())
                 {
-                    // He need not face the next pack: his party takes the side of him away from it, else the old place
-                    // behind him. With no free place by the packs he stays where he is (also far behind the player)
-                    // until the player moves or fights.
-                    auto const sees = [&](ai::StandPullIdlePack const& pack, float px, float py, float pz) {
-                        return ai::FormationPackSeen(bot, px, py, pz, pack);
-                    };
-                    float x = 0.0f, y = 0.0f;
-                    LastMovement& kept = AI_VALUE(LastMovement&, "last movement");
-                    if (byPack && ai::FormationAwaySpotKept(kept.formationAway, kept.formationStation.sight,
-                            WorldTimer::getMSTime(), followTarget->GetPositionX(), followTarget->GetPositionY(),
-                            followTarget->GetPositionZ(), ai->GetRange("follow"), read.packs.data(), read.packs.size(), x, y,
-                            sees))
-                        moved = MoveTo(bot->GetMapId(), x, y, followTarget->GetPositionZ(), false, false, false, false,
-                            "move_follow");
+                    // The spot behind a standing player asks the same pack check, also from far behind him: with no free
+                    // place the bot stands where it is and looks again soon. A walking or fighting player is followed.
+                    ai::FormationPackRead const& read = AI_VALUE(LastMovement&, "last movement").formationPacks;
+                    bool backClear = true;
+                    if (!read.packs.empty() && !sServerFacade.isMoving(followTarget) &&
+                        !ai->IsStateActive(BotState::BOT_STATE_COMBAT) &&
+                        ai::FormationPackReadLive(read, WorldTimer::getMSTime(), bot->GetMapId(), bot->GetInstanceId()))
+                    {
+                        float bx = followTarget->GetPositionX();
+                        float by = followTarget->GetPositionY();
+                        float bz = followTarget->GetPositionZ();
+                        followTarget->GetNearPoint(bot, bx, by, bz, ai->GetRange("follow"),
+                            followTarget->ToAbsoluteAngle(static_cast<float>(M_PI)));
+                        backClear = ai::FormationFallbackClear(bx, by, bz, read.packs.data(), read.packs.size(),
+                            [&](ai::StandPullIdlePack const& pack, float px, float py, float pz) {
+                                return ai::FormationPackSeen(bot, px, py, pz, pack);
+                            });
+                    }
+                    if (backClear)
+                        moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));
                     else
                     {
-                        // The plain follow spot behind the player asks the same pack check: with no free place the
-                        // bot stands where he is and looks again soon; the moving or fighting branch above follows
-                        // him at once then.
-                        bool backClear = true;
-                        if (byPack)
-                        {
-                            float bx = followTarget->GetPositionX();
-                            float by = followTarget->GetPositionY();
-                            float bz = followTarget->GetPositionZ();
-                            followTarget->GetNearPoint(bot, bx, by, bz, ai->GetRange("follow"),
-                                followTarget->ToAbsoluteAngle(static_cast<float>(M_PI)));
-                            backClear = ai::FormationFallbackClear(bx, by, bz, read.packs.data(), read.packs.size(), sees);
-                        }
-                        if (!backClear)
-                        {
-                            if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
-                                ai->StopMoving();
-                            SetDuration(ai->GetAIInternalUpdateDelay());
-                            moved = true;
-                        }
-                        else
-                            moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));
+                        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                            ai->StopMoving();
+                        moved = true;
+                        SetDuration(ai->GetAIInternalUpdateDelay());
                     }
                 }
                 else
@@ -340,6 +355,10 @@ bool FollowAction::isUseful()
     // A stay order always wins: the follow must never walk a staying bot away.
     if (ai->HasStrategy("stay", ai->GetState()))
         return false;
+    // Player-led drink hold: a drinking healer/other mana user finishes its
+    // drink while the real player stays near (FollowDrinkHoldPolicy.h).
+    if (ai->IsFollowDrinkHold() && bot->IsSitState() && ai->HasSeatedMeal(true))
+        return false;
     // A follow step breaks the Mining / Herb Gathering cast, and even a no-op
     // Follow() stops the cast before checking whether the bot needs to move.
     // Station-keeping ("update follow") fired every idle tick beside a node
@@ -348,6 +367,11 @@ bool FollowAction::isUseful()
     if (ai::FollowBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true)))
         return false;
     if (!ai->CanMove())
+        return false;
+    // R1/R3: one shared hold for a raiser at its body, a bot returning at the
+    // entrance, and a living bot that would follow a dead player through a pack.
+    Unit* followTarget = AI_VALUE(Unit*, "follow target");
+    if (ai->PartyHoldFollow(followTarget))
         return false;
     TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
     if (travelTarget && ai::TbTravelSuppressesGroupMovement(travelTarget->IsTbPinned()))
@@ -363,7 +387,6 @@ bool FollowAction::isUseful()
     if (ai->OwnerStepsWalking())
         return true;
     float distance = 0;
-    Unit* followTarget = AI_VALUE(Unit*, "follow target");
     Formation* formation = AI_VALUE(Formation*, "formation");
 
     // The formation station owns a bot that stands off its slot: it walks to
@@ -377,6 +400,12 @@ bool FollowAction::isUseful()
         FormationStationKeepsRefusedSpot(AI_VALUE(LastMovement&, "last movement").formationStation, formation->GetSerial(),
             bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), followTarget->GetPositionX(),
             followTarget->GetPositionY(), followTarget->GetOrientation()))
+        return false;
+    // #1265 review (MEDIUM 1): the NoSpot stop yields the follow while no core follow is still running, so a drinking
+    // or eating bot keeps its meal and buffs at lower priority run; a running core follow is still ended once.
+    if (formation && followTarget && !ai->IsStateActive(BotState::BOT_STATE_COMBAT) &&
+        ai::FormationStationStopHoldsFollow(PlayerLedFormationStop(ai, bot, followTarget, formation),
+            bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE))
         return false;
 
     if (followTarget && followTarget->IsPlayer())
@@ -1043,6 +1072,11 @@ bool FormationStationAction::isUseful()
     if (ai::FollowBlockedByCast(bot->IsNonMeleeSpellCast(false, true, true)))
         return false;
     if (!ai->CanMove())
+        return false;
+    // A held drinker keeps his seat: the slot walk would stand him and end the drink (FollowDrinkHoldPolicy.h).
+    if (ai->IsFollowDrinkHold())
+        return false;
+    if (ai->PartyHoldFollow(AI_VALUE(Unit*, "follow target")))
         return false;
     TravelTarget* travelTarget = AI_VALUE(TravelTarget*, "travel target");
     if (travelTarget && ai::TbTravelSuppressesGroupMovement(travelTarget->IsTbPinned()))

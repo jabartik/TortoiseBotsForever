@@ -72,8 +72,10 @@ def main():
     check("void ForgetGearMode(" in store, "the store forgets a mode synchronously")
 
     check("gear::LoadGearModes();" in scripts, "world start loads the remembered modes")
-    check("gear::ForgetGearMode(guidLow);" in lifecycle, "deleting a hire drops its gear mode")
-    check("gear::ForgetGearMode(static_cast<std::uint32_t>(guid));" in reset, "a pool reset drops its gear mode")
+    rows = read("forever/src/host/TbCharRows.h")
+    check("gear::ForgetGearMode(static_cast<std::uint32_t>(guid));" in rows, "the shared row delete drops the gear mode")
+    check("charrows::Purge(guidLow)" in lifecycle, "deleting a hire drops its gear mode")
+    check("charrows::Delete(target.guid, moduleRows);" in reset, "a pool reset drops its gear mode")
     check("gear::RememberGearMode(" in provision, "provisioning a hire records its tier")
     check("TierKitPoolFillMask(bot, pending.gearTier, pending.specIndex, 0)" in provision,
           "the pool pass before a hire kit fills only unclaimed slots")

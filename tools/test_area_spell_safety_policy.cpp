@@ -439,6 +439,9 @@ int main()
         CHECK(trapReach == 15.0f);
         CHECK(ai::UninvolvedReach(14316, 10.0f, 12.0f) == 15.0f);
         CHECK(ai::UninvolvedReach(14317, 10.0f, 12.0f) == 15.0f);
+        CHECK(ai::UninvolvedReach(13809, 10.0f, 12.0f) == 15.0f);   // Frost Trap lies like the Explosive one
+        CHECK(ai::UninvolvedReach(8190, 8.0f, 10.0f) == 10.0f);     // a fire totem keeps the plain reach
+        CHECK(ai::UninvolvedReach(408341, 10.0f, 12.0f) == 12.0f);
         CHECK(ai::UninvolvedReach(kBlizzard, radius, Reach()) == Reach());
 
         // The skeletons one floor below: 5 yd aside and 9.8 yd down are inside the cylinder, so the cast is vetoed.

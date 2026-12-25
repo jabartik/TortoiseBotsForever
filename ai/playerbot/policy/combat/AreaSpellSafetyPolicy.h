@@ -108,7 +108,7 @@ namespace ai
 
     // The reach around the aim point inside which an uninvolved enemy vetoes the cast: the guard reach (radius + 2 yd),
     // except for a trap: it lies up to 60 s and idle enemies wander, so it reaches radius + kAreaWanderMarginYd (15 yd for
-    // the 10 yd Explosive Trap). Every other spell keeps `reach` (AreaGuardReach).
+    // the 10 yd Explosive and Frost Trap). Every other spell keeps `reach` (AreaGuardReach).
     inline float UninvolvedReach(std::uint32_t spellId, float radius, float reach)
     {
         return TrapAreaYd(spellId) > 0.0f ? radius + kAreaWanderMarginYd : reach;

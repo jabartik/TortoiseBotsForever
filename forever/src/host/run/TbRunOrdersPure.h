@@ -550,6 +550,7 @@ struct DirectFollower
     bool alive = true;
     bool landed = false;                // already on the direct step's landing (within kArriveYd of its point): never crossed
     bool across = false;                // already past this drop by the chain rule: no crossing, does not refuse the step
+    bool acrossPlain = false;           // already across a plain direct landing (DirectFollowerAcross): no crossing join, no order at all
     float horizontalToLead = 0.0f;      // 2D, the follower to the lead's spot
     float verticalToLead = 0.0f;
     bool seesLead = false;              // line of sight to the lead bot (both ends raised kDirectLosHeight)
@@ -628,10 +629,27 @@ inline bool DirectFollowerPlacesHold(DirectFollowerExec exec)
     return exec == DirectFollowerExec::Hold || exec == DirectFollowerExec::AlreadyLanded;
 }
 
+// #direct-gather: whether this follower has a join to the lead bot, as JudgeDirect and PlanDirectFollower judge it.
+inline bool DirectFollowerJoined(DirectFollower const& f)
+{
+    return RemoteCommander::ChooseDirectJoin(f.horizontalToLead, f.verticalToLead, f.seesLead, f.pathComplete,
+        f.pathLength, f.ownLine) != RemoteCommander::DirectJoin::None;
+}
+
+// The server's `acrossPlain` of one follower of a run's plain direct step: the shared rule
+// (RemoteCommander::DirectAcrossFollower), never for a landed or a joined one.
+inline bool DirectFollowerAcross(DirectFollower const& f, bool sameMapCopy, bool airborne, float fx, float fy, float fz,
+    float landingX, float landingY, float groundZ, float startX, float startY, bool pathReaches, float pathLengthYd)
+{
+    return !f.landed && RemoteCommander::DirectAcrossFollower(f.alive, sameMapCopy, airborne, DirectFollowerJoined(f),
+        fx, fy, fz, landingX, landingY, groundZ, startX, startY, pathReaches, pathLengthYd);
+}
+
 // What a living follower of a direct step does: a landed one holds (a stay, no crossing route); every other takes its join.
 struct DirectFollowerPlan
 {
     bool hold = false;                  // already on the landing: stay there, no move-direct order
+    bool skip = false;                  // already across the landing: no order at all, his normal follow takes him to it
     RemoteCommander::DirectJoin join = RemoteCommander::DirectJoin::None;
     DirectWalk walk;
 };
@@ -642,6 +660,11 @@ inline DirectFollowerPlan PlanDirectFollower(bool alive, bool landed, DirectFoll
     DirectFollowerPlan plan;
     if (!alive)
         return plan;
+    if (f.acrossPlain)
+    {
+        plan.skip = true;
+        return plan;
+    }
     if (landed)
     {
         plan.hold = true;
@@ -690,7 +713,7 @@ inline Judged JudgeDirect(std::string const& leadName, float horizontal, float v
             }
             continue;
         }
-        if (f.landed || f.across)
+        if (f.landed || f.across || f.acrossPlain)
             continue; // already on the landing or a later landing of the chain: no crossing join (never refuses the step)
         RemoteCommander::DirectJoin const join = RemoteCommander::ChooseDirectJoin(f.horizontalToLead, f.verticalToLead, f.seesLead,
             f.pathComplete, f.pathLength, f.ownLine);

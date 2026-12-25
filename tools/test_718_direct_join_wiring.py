@@ -77,7 +77,7 @@ class DirectFollowJoinWiringTest(unittest.TestCase):
         self.assertIn("inline bool DirectFollowerLanded(", pure)
         self.assertIn("inline DirectFollowerPlan PlanDirectFollower(", pure)
         judge = body(pure, "inline Judged JudgeDirect(", "\n}\n")
-        self.assertIn("if (f.landed || f.across)", judge)
+        self.assertIn("if (f.landed || f.across || f.acrossPlain)", judge)
         self.assertIn("plan.hold = true;", pure)
         self.assertIn("RemoteCommander::DirectLandedOnGround(fx, fy, fz, x, y, z, arriveYd, true, groundZ)", pure)
         rcp = (ROOT / "runtime/RemoteCommanderPolicy.h").read_text()

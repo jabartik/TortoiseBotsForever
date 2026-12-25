@@ -16,6 +16,10 @@ namespace ai
     // The living kill-first boss of the run's row that binds this tank bot (TankBoundToKillFirstBoss), or null: what the
     // tank's target and its taunt pick read, so both keep the same rule.
     Unit* BoundKillFirstBoss(PlayerbotAI* ai, Player* bot);
+    // Whether that binding refuses a single-target taunt at `target`: any unit but the boss, unless it beats a healer
+    // under half health (BoundTankMayTaunt) and `spell` reaches it from where the tank stands.
+    bool BoundTankLeavesTaunt(PlayerbotAI* ai, Player* bot, Unit* target, std::string const& spell, float range,
+        std::uint32_t spellId);
 
     class TankTargetValue : public RtiTargetValue
 	{

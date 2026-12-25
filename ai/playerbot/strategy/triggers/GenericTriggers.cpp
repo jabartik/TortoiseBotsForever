@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/strategy/values/DpsTargetValue.h"
+#include "playerbot/strategy/values/TankTargetValue.h"   // BoundKillFirstBoss
 #include "../../../../runtime/WhyTrace.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/CastCancelLog.h"
@@ -25,6 +26,7 @@
 #include "playerbot/policy/travel/PointDangerPolicy.h"
 #include "playerbot/ReadyRebuffPolicy.h"
 #include "playerbot/SurvivePolicy.h"
+#include "playerbot/FollowDrinkHoldPolicy.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "GenericTriggers.h"
 #include "host/run/TbRunPlan.h"   // #1265: the run's member recall
@@ -142,8 +144,9 @@ bool ResumeDrinkTrigger::IsActive()
 {
     if (!AI_VALUE(bool, "drink unfinished"))
         return false;
-    uint32 const stop = AI_VALUE(bool, "rest to full") ? 100 :
-        DrinkStopManaPct(ai->HasCheat(BotCheatMask::item), sPlayerbotAIConfig.almostFullHealth);
+    uint32 const stop = FollowDrinkHoldStopManaPct(ai->IsFollowDrinkHold(),
+        AI_VALUE(bool, "rest to full"),
+        DrinkStopManaPct(ai->HasCheat(BotCheatMask::item), sPlayerbotAIConfig.almostFullHealth));
     uint8 const mana = AI_VALUE2(uint8, "mana", "self target");
     if (!ShouldDrinkAtManaPct(HasManaPool(bot), mana, stop))
     {
@@ -1489,6 +1492,10 @@ bool TankAssistTrigger::IsActive()
     {
         return currentTarget != enemy;
     }
+
+    // A bound tank goes back to the kill-first boss, whether or not he holds the add he is on.
+    if (Unit* boss = BoundKillFirstBoss(ai, bot))
+        return currentTarget != boss;
 
     Unit* tankTarget = AI_VALUE(Unit*, "tank target");
     if (!tankTarget || currentTarget == tankTarget)

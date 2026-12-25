@@ -10,6 +10,7 @@
 #include "playerbot/strategy/values/TargetValue.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "../../policy/class/ShamanTankPolicy.h"
+#include "playerbot/policy/death/PartyReturnPolicy.h"
 #include "host/TbGuidKey.h"
 #include "ObjectAccessor.h"
 
@@ -115,6 +116,17 @@ bool ShouldPullTrigger::IsActive()
     Group* group = bot->GetGroup();
     if (!group)
         return false;
+
+    // R3: never pull while a bot waits at the entrance, while the player is dead, or while he is on another map.
+    if (ai->InPlayerLedDungeon())
+    {
+        bool const marked = ai->PartyReturnMarkActive();
+        Player* const master = ai->GetLiveMaster();
+        bool const sameMap = master && master->GetMapId() == bot->GetMapId() &&
+            master->GetInstanceId() == bot->GetInstanceId();
+        if (!TortoiseBots::partyreturn::PullAllowed(marked, master && master->IsAlive(), sameMap))
+            return false;
+    }
 
     for (Player* member : LiveGroupMembers(group))
     {

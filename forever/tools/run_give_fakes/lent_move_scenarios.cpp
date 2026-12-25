@@ -79,6 +79,22 @@ static void ThePoolBagUpkeepLeavesABagWithALentStackAlone()
     EXPECT(kit.OwnAfterAReload() == 1, "lent potions became the bot's own");
 }
 
+static void GuardedAmmoIsDroppedAndOwnItemMoves()
+{
+    ResetWorld();
+    RunGivenItems::All().clear();
+    Player* bot = AddPlayer(1);
+    bot->backpack = 0;
+    bot->bags[kOld].size = 4;
+    bot->bags[kOther].size = 4;
+    uint64 const guarded = GiveRunItem(bot, kPotion, 5, 0, RunGivenItems::Kind::CheatAmmo);
+    Item* own = bot->Loot(kOwn, 1);
+    EXPECT(EvacuateBag(bot, kOld, { kOld }), "a bag holding guarded ammunition counts as emptied");
+    EXPECT(!bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(guarded)) && !RunGivenItems::Has(guarded),
+        "the guarded ammunition stayed");
+    EXPECT(own->GetBagSlot() == kOther, "the bot's own item did not move");
+}
+
 static void ThePoolBagUpkeepEmptiesAnOwnBagAsBefore()
 {
     ResetWorld();
@@ -132,6 +148,7 @@ static void ADrunkUpStackIsNotReported()
 int main()
 {
     ThePoolBagUpkeepLeavesABagWithALentStackAlone();
+    GuardedAmmoIsDroppedAndOwnItemMoves();
     ThePoolBagUpkeepEmptiesAnOwnBagAsBefore();
     TheUnequipCommandLeavesALentStackAlone();
     ALentStackGoneButNotDrunkIsOnlyReported();
