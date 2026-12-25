@@ -311,7 +311,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Two hunter switches, off by default: `TortoiseBots.Run.HunterStepOutRealRange` and `TortoiseBots.Run.HunterStuckMelee`
 - `TortoiseBots.Run.HoldClearOfIdle` (off by default) now also keeps side steps and pets away from sleeping groups
 - `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit` (off by default): the run's skull stays while another living tank holds that enemy
-- With `TortoiseBots.Run.SideRoomGates = 1` a healer no longer targets a member it cannot see behind a shut side-room gate while another hurt member can be healed
+- With `TortoiseBots.Run.SideRoomGates = 1` a healer no longer targets a member behind a shut side-room gate that it would have to walk to (unseen or out of heal range) while another hurt member can be healed
 - A pet's idle-pack hold keeps its passive stance when a charm hold ends; the old stance returns when the idle hold ends
 
 - Dungeon runs: a bot-led run reports each shut door a bot walks through (named in the plan or not) as a `door-walked-through` event, `door <entry> <member> step <n>: seen (shut, <distance> yd)`, once per member and door, counted once
@@ -364,7 +364,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - Hunters with Aimed Shot use Arcane Shot again down to 40 % mana; fire mages use free Arcane Missiles; cat druids keep Rip ahead of Ferocious Bite
 - Shamans leave Ghost Wolf and druids Travel Form when a fight starts
 - Shamans in Ghost Wolf and druids in Travel Form leave the form when a group member within 60 yd fights, and healers of them also when one needs a heal
-- A hunter no longer walks to a rooted or stunned crowd-control target to lay a freezing trap
 - Bots take several strong level-40 talents as soon as they can; balance druids follow the talent tree of 25 November
 
 ### World and economy

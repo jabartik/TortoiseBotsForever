@@ -615,11 +615,7 @@ bool TrapOnTargetAction::isUseful()
     if (!WalksToTrapTarget())
         return HasCatch();
     Unit* const target = AI_VALUE2(Unit*, GetTrapTargetName(), GetTrapSpellName());
-    if (!target || (GetTrapSpellName() == "freezing trap" && PartyHits(target)))
-        return false;
-    bool const controlled = target->HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED);
-    bool const firesAtOnce = ai::HunterTrapGoesOff(bot->GetExactDist(target), target->GetCombatReach());
-    return ai::HunterTrapLaidOnControlledTarget(controlled, firesAtOnce);
+    return target && !(GetTrapSpellName() == "freezing trap" && PartyHits(target));
 }
 
 bool TrapOnTargetAction::isPossible()

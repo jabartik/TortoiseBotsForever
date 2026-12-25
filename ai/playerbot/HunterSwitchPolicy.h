@@ -332,13 +332,6 @@ namespace ai
         return HunterTrapGoesOff(centerDistYd, enemyReachYd) || (comingAtHunter && HunterTrapTargetInReach(edgeDistYd));
     }
 
-    // A controlled (rooted or stunned) target does not walk onto a trap: it is only trapped where a
-    // trap already fires at once (the target inside the trap radius), never after walking to it first.
-    inline constexpr bool HunterTrapLaidOnControlledTarget(bool controlled, bool firesAtOnce)
-    {
-        return !controlled || firesAtOnce;
-    }
-
     // Raptor Strike / Mongoose Bite / Wing Clip against a mob that is already
     // on the hunter: the party threat back-off (ThreatMultiplier) has nothing
     // to protect there, and applying it vetoed all three while the mob held

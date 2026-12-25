@@ -152,6 +152,10 @@ int main()
         std::vector<HealingCandidate> open{blocked, reachable};
         DropSideRoomBlockedCandidates(open);
         CHECK(open.size() == 2);
+        // Seen and in reach needs no walk; seen but beyond the reach, or unseen, does.
+        CHECK(!HealNeedsWalk(true, 28.0f, 28.5f));
+        CHECK(HealNeedsWalk(true, 29.0f, 28.5f));
+        CHECK(HealNeedsWalk(false, 5.0f, 28.5f));
     }
     std::cout << "healing triage policy: OK\n";
 }

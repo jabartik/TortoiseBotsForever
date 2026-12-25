@@ -34,7 +34,7 @@ namespace ai
         bool boostCapped = false;
         // A healer's walk into sight of this member was just refused (HealSightWalkPolicy.h HealSightStillRefused).
         bool walkRefused = false;
-        // Out of sight, and the way from this healer to the member crosses a shut side-room gate (SideRoomGates).
+        // The healer has to walk to the member, and that way crosses a shut side-room gate (SideRoomGates).
         bool sideRoomBlocked = false;
     };
 
@@ -117,6 +117,12 @@ namespace ai
                     std::uint64_t(candidate.health) * 100 < std::uint64_t(candidate.maxHealth) * 40;
                 return !candidate.inLos && (!canReach || (visible && !focused && !urgentTank));
             }), candidates.end());
+    }
+
+    // A heal needs a walk when the member is out of sight or beyond the heal reach; only then does a shut gate matter.
+    inline bool HealNeedsWalk(bool inLos, float distanceYd, float reachYd)
+    {
+        return !inLos || distanceYd > reachYd;
     }
 
     // A member behind a shut side-room gate is no heal target while another living member
