@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Dungeon runs: with the lead bot dead and everybody who waits in the water, the dead are raised at the last dry clear point; in a player-led run no walk to a dead player goes out while the lead bot lies dead (#1319)
 - With `AiPlayerbot.RangedChaseOwnSide` (off) a ranged bot or healer in range and sight no longer walks round its target when it turns, and walks into range on its own side.
 - Party chat: the healers of a party or raid now share the 60 s limit, so one of them says a drink, near-empty or ready line, not each of them.
 - Raising with a player costs fewer path searches. An invite no longer dismisses a hired bot who is in another group, and no answer tells you to `.bot logout` a hire.
