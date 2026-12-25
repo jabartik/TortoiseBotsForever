@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Wiring pins for TortoiseBots.Run.FollowShutDoorWaitSec (default 0 = off = the base).
 
-Pure rules: tools/test_follow_shut_door_wait_policy.cpp; Tick point 5: tools/test_follow_shut_door_wait_tick.cpp.
-The key is read first (key 0 returns before any lookup), only a bot-led five-man run asks and the lead bot never does,
-before a follow starts (with its route) and once per 250 ms at most on the next 8 yd of a running follow walk
-(spline points, no path query); a cross calls StopMoving and waits. The run does not count him lost and writes one
-`door-wait` event per wait.
+Pure rules: tools/test_follow_shut_door_wait_policy.cpp; the follow path with the run, executed:
+tools/test_follow_shut_door_wait_tick.cpp. Pinned here: what only the host can do. The key is read first, only a
+bot-led five-man run asks and the lead bot never does; the follow, the leader-follow and the formation station walk
+ask before they move; the periodic check never queries a path itself; the run reads the wait into its facts and writes
+one `gate-wait` event per wait.
 """
 import re
 import unittest
@@ -70,23 +70,16 @@ class KeyAndDocs(unittest.TestCase):
 
 
 class PureAndTests(unittest.TestCase):
-    def test_header_and_table(self):
+    def test_header_and_tests(self):
         policy = read(PURE)
-        for needle in ("kSampleMs = 250", "kReachYd = 12.0f", "kAheadYd = 8.0f", "MeetShut", "SeenOpen",
-                       "Expire", "TickMember", "MemberDied", "RunEnded", "Waiting", "Free", "StatusText", "EventText"):
+        for needle in ("kSampleMs = 250", "kReachYd = 12.0f", "kAheadYd = 8.0f", "kStopShortYd = 3.0f",
+                       "kNearCheckYd = 40.0f", "kRouteEveryMs = 1000"):
             self.assertIn(needle, policy)
         table = read("tools/test_follow_shut_door_wait_policy.cpp")
         self.assertIn('#include "../runtime/FollowShutDoorWaitPolicy.h"', table)
-        for needle in ("first met", "open again", "time is up", "second visit", "two members", "two doors", "key 0",
-                       "forty", "five"):
-            self.assertIn(needle, table.lower())
-        self.assertIn("RESULT: PASS", table)
         tick = read("tools/test_follow_shut_door_wait_tick.cpp")
-        self.assertIn('#include "../runtime/DungeonRunPolicy.h"', tick)
-        self.assertIn("Tick(", tick)
-        self.assertIn("waits at the shut gate", tick)
-        self.assertIn("FarBringTick", tick)
-        self.assertIn("PartyFightsAtLead", tick)
+        for needle in ("Door::BeforeFollow(", "Door::Net(", "Tick(r, f)"):
+            self.assertIn(needle, tick)
 
 
 class Glue(unittest.TestCase):
@@ -94,77 +87,53 @@ class Glue(unittest.TestCase):
         reach = read(REACH)
         before = function_body(reach, r"bool ai::FollowShutDoorWaitBeforeFollow\(PlayerbotAI\* ai, Player\* bot, float x, float y, float z\)\s*\{")
         net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
-        wait_of = function_body(reach, r"bool ai::FollowShutDoorWaitOf\(Player\* bot, std::uint32_t\* door\)\s*\{")
-        gate = function_body(reach, r"FollowDoorWait::Gate FollowDoorGateOf\(PlayerbotAI\* ai, Player\* bot, bool& eligible\)\s*\{")
-        for body in (before, net):
+        wait_of = function_body(reach, r"bool ai::FollowShutDoorWaitOf\(Player\* bot, TortoiseBots::DoorWatch::NearDoor\* spot\)\s*\{")
+        gate = function_body(reach, r"FollowDoorWait::Gate FollowDoorGateOf\(Player\* bot, std::int32_t sec\)\s*\{")
+        for body in (before, net, wait_of):
             key = body.index("FollowShutDoorWaitSec()")
-            state = body.index("FollowDoorStateOf")
+            state = body.index("FollowDoorMemoryOf")
             self.assertLess(key, state)
-            self.assertIn("<= 0", body[key:state])
             self.assertIn("return", body[key:state])
-        key = wait_of.index("FollowShutDoorWaitSec()")
-        lookup = wait_of.index("PlayerbotAIStorage::Instance")
-        self.assertLess(key, lookup)
-        self.assertIn("<= 0", wait_of[key:lookup])
-        self.assertIn("return false", wait_of[key:lookup])
-        # The route query is only in the before-follow helper; the periodic check reads the live spline.
-        self.assertIn("from.GetPathTo(to, bot)", before)
-        self.assertNotIn("GetPathTo", net)
-        self.assertIn("movespline->_Spline()", net)
-        self.assertIn("kReachYd", net)
-        self.assertIn("kAheadYd", net)
-        self.assertIn("kSampleMs", net)
-        self.assertIn("FollowDoorStop(ai, bot)", net)
-        self.assertIn("StopMoving()", reach[reach.index("void FollowDoorStop("):reach.index("void FollowDoorNoteWait(")])
+        self.assertIn("FollowDoorWait::BeforeFollow(", before)
+        self.assertIn("FollowDoorWait::Net(", net)
+        self.assertNotIn("GetPathTo", before + net)
+        self.assertIn("movespline->_Spline()", reach)
         self.assertIn("RunRoleOf(bot) != ai::OwnerRunRole::BotLed", gate)
         self.assertIn("BotLedRunLead(bot)", gate)
         self.assertIn("lead == bot->GetGUID()", gate)
-        self.assertIn("gate.lead = false", gate)
         self.assertIn("IsDungeon()", gate)
         self.assertIn("IsRaid()", gate)
         self.assertIn("isRaidGroup()", gate)
 
-    def test_before_follow_and_periodic_hooks(self):
-        reach = read(REACH)
-        moves = read(MOVES)
-        self.assertIn("bool ai::FollowShutDoorWaitBeforeFollow(", reach)
-        self.assertIn("void ai::FollowShutDoorWaitNet(", reach)
-        self.assertIn("bool ai::FollowShutDoorWaitOf(", reach)
-        self.assertIn('std::strcmp(castCancelSite, "move_follow") == 0', moves)
-        self.assertIn("followShutDoorPointSplineId = bot->movespline->GetId()", moves)
-        self.assertIn("followShutDoorPointSplineId", reach)
+    def test_hooks(self):
         follow = read(FOLLOW)
-        self.assertLess(follow.index('#include "playerbot/FollowShutDoorGlue.h"'), follow.index("FollowAction::Execute"))
+        moves = read(MOVES)
         self.assertIn("ai::FollowShutDoorWaitBeforeFollow(ai, bot, destX, destY, destZ)", follow)
-        self.assertIn('#include "playerbot/FollowShutDoorGlue.h"', moves)
         self.assertIn("ai::FollowShutDoorWaitBeforeFollow(ai, bot, destX, destY, destZ)", moves)
+        station = function_body(follow, r"bool FormationStationAction::Execute\(Event& event\)\s*\{")
+        ask = station.index("ai::FollowShutDoorWaitBeforeFollow(ai, bot, memory.slotX, memory.slotY, memory.slotZ)")
+        self.assertLess(ask, station.index("MoveTo(memory.slotMap"))
+        self.assertIn('std::strcmp(castCancelSite, "move_follow") == 0', moves)
+        self.assertIn("followShutDoor.pointSplineId = bot->movespline->GetId()", moves)
         orders = read(ORDERS)
         self.assertLess(orders.index("ai::SideRoomNet(ai, bot)"), orders.index("ai::FollowShutDoorWaitNet(ai, bot)"))
 
-    def test_run_status_event_and_lost_exclusions(self):
-        reach = read(REACH)
-        policy = read(POLICY)
-        for needle in ("doorWait", "doorWaitDoor", "doorWaitStatus", "DoorWaitStatusText", "StatusLine"):
-            self.assertIn(needle, policy)
-        self.assertIn('" waits at the shut gate "', read(PURE))
-        self.assertIn("r.doorWaitStatus = DoorWaitStatusText(raw)", policy)
-        self.assertIn("m.doorWait ||", policy)  # lost clocks leave the waiting member out
-        self.assertIn("!m->doorWait", policy)   # far-bring clocks do not run
+    def test_run_facts_and_event(self):
         facts = read(FACTS)
-        self.assertIn('#include "playerbot/FollowShutDoorGlue.h"', facts)
-        self.assertIn("FollowShutDoorWaitOf(bot, &waitDoor)", facts)
-        self.assertIn("m.doorWait = true", facts)
-        self.assertIn("m.doorWaitDoor = waitDoor", facts)
+        self.assertIn("!bot->IsInCombat() && bot->getAttackers().empty()", facts)
+        self.assertIn("ai::FollowShutDoorWaitOf(bot, &spot)", facts)
+        for needle in ("m.doorWait = true", "m.doorWaitDoor = spot.entry", "f.gateWaitOn = true",
+                       "f.gateReachRead = true"):
+            self.assertIn(needle, facts)
         run = read(RUN)
-        self.assertIn('#include "runtime/FollowShutDoorWaitPolicy.h"', run)
-        self.assertIn("PendingDoorWaitNote", run)
+        self.assertIn("ReadGateWaitFacts(rec, lead, facts, nowMs)", run)
+        self.assertIn('Note(*rec, nowMs, "gate-wait", int32(rec->run.step), text)', run)
         self.assertIn("DrainDoorWaitNotes()", run)
-        self.assertIn('Note(*rec, nowMs, "door-wait", int32(rec->run.step), text)', run)
-        self.assertIn("NoteDoorWait(Player* member, std::uint32_t door, std::uint32_t waitedMs, char const* why)", read("forever/src/host/run/TbRunPlan.h"))
-        self.assertIn("void NoteDoorWait(Player* member, std::uint32_t door, std::uint32_t waitedMs, char const* why)", run)
         self.assertIn("FollowShutDoorEndRun(bot, nowMs)", run)
-        self.assertIn("ai::FollowShutDoorEndedWait", run)
-        self.assertIn("FollowShutDoorEndRun(Player* bot, std::uint32_t nowMs)", reach)
+        self.assertNotIn('"door-wait"', run)
+        policy = read(POLICY)
+        self.assertIn("r.doorWaitStatus = DoorWaitStatusText(raw)", policy)
+        self.assertIn("if (GateHoldTick(r, f, order))", policy)
 
 
 if __name__ == "__main__":

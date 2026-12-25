@@ -19,6 +19,7 @@
 #include "playerbot/DungeonFollowStallPolicy.h"
 #include "playerbot/policy/travel/MountFollowPolicy.h"
 #include "playerbot/FollowShutDoorGlue.h"
+#include "host/run/TbRunTuning.h"
 #include "ObjectAccessor.h"
 #include "Map.h"
 #include "Phasing/PhasingHandler.h"
@@ -104,7 +105,7 @@ bool FollowAction::Execute(Event& event)
         {
             LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
             return MoveTo(bot->GetMapId(), leashVerdict.x, leashVerdict.y, leashVerdict.z, false, false, false, false,
-                "move_follow");
+                TortoiseBots::run::tuning::FollowShutDoorWaitSec() > 0 ? "move_follow" : nullptr);
         }
     }
 
@@ -1048,6 +1049,14 @@ bool FormationStationAction::Execute(Event& event)
     if (memory.slotMap == bot->GetMapId() &&
         ai::OwnStepShutDoorPathVetoed(ai, bot, memory.slotX, memory.slotY, memory.slotZ, "formation station"))
         return false;
+    // TortoiseBots.Run.FollowShutDoorWaitSec: the station walk of a bot-led run obeys the follow's wait, whatever
+    // OwnStepsShutDoors says.
+    if (memory.slotMap == bot->GetMapId() &&
+        ai::FollowShutDoorWaitBeforeFollow(ai, bot, memory.slotX, memory.slotY, memory.slotZ))
+    {
+        memory.wantWalk = false;
+        return false;
+    }
 
     bool const moved = MoveTo(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ,
         true, false, false, false, "move_follow");

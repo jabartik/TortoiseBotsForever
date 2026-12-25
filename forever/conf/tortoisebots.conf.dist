@@ -1672,13 +1672,16 @@ TortoiseBots.Run.FleeFinishJoinerPct = 0
 
 #
 #    TortoiseBots.Run.FollowShutDoorWaitSec
-#        Description: In a bot-led five-man dungeon run (never a raid), a member (never the lead bot) whose follow would
-#                     cross a shut DOOR waits in front of it up to this many seconds for that member and that door; a
-#                     door that never opens costs one wait and is then free for him until it is seen open again. The
-#                     route before a follow starts and the next 8 yd of a running follow walk are tested; the run does
-#                     not count him lost while he waits, nor send a rescue teleport, and one `door-wait` run event
-#                     says why the wait ended. 0 keeps the base. Range 0-600. Not yet proven live.
-#                     Re-read by .reload config; a running run uses the new value on its next tick.
+#        Description: In a bot-led five-man dungeon run (never a raid), a member (never the lead bot) whose follow or
+#                     formation walk would cross a shut DOOR waits for it up to this many seconds for that member and
+#                     that door; after that the door is free for him until it is seen open again. The wait begins with
+#                     the door within 8 yd along his way (a walk from farther out ends 3 yd short of it) and ends at once
+#                     when the door is open, his way no longer crosses it, or a fight has him. While he waits out of a
+#                     fight he is not gathered: the lead bot stands (or comes back to within 15 yd of the door on its
+#                     side, with no unpulled pack within 25 yd) and the run starts no pull and no walk on. A key door of
+#                     the leg with the lead bot at it gets one open order. One `gate-wait` run event per wait. 0 keeps
+#                     the base. Range 0-600. Not yet proven live. Re-read by .reload config; a running run uses the new
+#                     value on its next tick.
 #        Default:     0
 #
 

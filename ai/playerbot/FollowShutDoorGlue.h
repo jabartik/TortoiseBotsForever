@@ -1,9 +1,9 @@
 #pragma once
-// The follow-shut-door wait glue (runtime/FollowShutDoorWaitPolicy.h; TortoiseBots.Run.FollowShutDoorWaitSec, default 0):
-// defined in strategy/actions/ReachTargetActions.cpp. A bot-led five-man dungeon run's member (never its lead bot) whose
-// follow would cross a shut DOOR from the door watch's cache stops in front of it and waits up to the key's seconds.
-// The periodic check reads the next 8 yd of the running way's spline and never queries a path; the before-follow check
-// asks the route once. Waits are reported to the run through the host facts and one `door-wait` event at their end.
+// The follow-shut-door wait glue (TortoiseBots.Run.FollowShutDoorWaitSec, default 0): defined in
+// strategy/actions/ReachTargetActions.cpp. The rules are runtime/FollowShutDoorWaitPolicy.h; here the game is read and the
+// bot is stopped or walked. Each wait is one `gate-wait` run event at its end.
+#include "../../runtime/RunDoorWatchPolicy.h"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -13,18 +13,16 @@ class PlayerbotAI;
 
 namespace ai
 {
-    // Before a follow starts (FollowAction / Follow()): with the route it would take, true when the member must wait at
-    // a shut door (the caller stops the follow); false otherwise. Key 0 returns false first.
+    // Before a follow or a formation station walk toward this point: true when the caller sends nothing (the member waits
+    // at a shut door, or was sent to the point short of it). Key 0 returns false first.
     bool FollowShutDoorWaitBeforeFollow(PlayerbotAI* ai, Player* bot, float x, float y, float z);
 
-    // The periodic check (BeforeEngineTick, once per AI tick; 250 ms per bot at most): while a core follow or a follow
-    // walk runs, a shut door from the cache within 12 yd, whose next 8 yd of the running spline it crosses, stops the
-    // walk and waits. Also ends a wait whose door opened, whose seconds ran out, or because the member died or the run
-    // ended. No path query.
+    // The periodic check (BeforeEngineTick; 250 ms per bot at most): ends waits and stops a running follow walk that would
+    // cross a shut door.
     void FollowShutDoorWaitNet(PlayerbotAI* ai, Player* bot);
 
-    // True while this member waits at a shut door now (and its entry in door when given): read by the host facts glue.
-    bool FollowShutDoorWaitOf(Player* bot, std::uint32_t* door = nullptr);
+    // True while this member waits at a shut door now (the door's cached spot in `spot` when given): the host facts glue.
+    bool FollowShutDoorWaitOf(Player* bot, TortoiseBots::DoorWatch::NearDoor* spot = nullptr);
 
     // The run ended: every active wait of this member ends (`run ended`) and its state is cleared; one item per wait.
     struct FollowShutDoorEndedWait

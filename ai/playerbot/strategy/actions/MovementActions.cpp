@@ -3374,7 +3374,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
 {
     LastMovement& lastMove = AI_VALUE(LastMovement&, "last movement");
     // TortoiseBots.Run.FollowShutDoorWaitSec: only a "move_follow" point walk is a follow walk for the periodic check.
-    lastMove.followShutDoorPointSplineId = 0;
+    lastMove.followShutDoor.pointSplineId = 0;
     lastMove.plannedRouteEndSet = false;
     lastMove.plannedRouteEndFull = false;
     lastMove.plannedRouteSplineId = 0;
@@ -3947,7 +3947,7 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     LogMovementReason(ai, bot, getName().c_str(), "MoveTo", endPos.GetMapId(),
         endPos.getX(), endPos.getY(), endPos.getZ());
     if (castCancelSite && std::strcmp(castCancelSite, "move_follow") == 0 && bot == mover && bot->movespline)
-        lastMove.followShutDoorPointSplineId = bot->movespline->GetId();
+        lastMove.followShutDoor.pointSplineId = bot->movespline->GetId();
     return true;
 }
 

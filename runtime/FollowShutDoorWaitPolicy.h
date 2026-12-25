@@ -2,16 +2,18 @@
 // runtime/FollowShutDoorWaitPolicy.h
 //
 // The pure rules of TortoiseBots.Run.FollowShutDoorWaitSec (default 0 = off = the base): in a bot-led five-man
-// dungeon run a member (never the lead bot) whose follow walks toward a shut DOOR stops in front of it and waits,
-// at most N seconds for that member and door entry since it was first met shut; afterwards that door is free for
-// him until it has been seen open again. The clock is per member and door entry: a door that never opens costs one
-// wait and strands nobody. One run event (`door-wait`) is written per wait at its end with the member, door,
-// seconds waited and why it ended (open / time is up / dead / run ended).
+// dungeon run a member (never the lead bot) whose follow walks toward a shut DOOR waits for it. The wait begins only
+// with the door within 8 yd along his way; a walk begun farther out ends 3 yd short of the door. A started wait is judged
+// again once a second and ends at once when the door is open, his way no longer crosses it, or a fight has him. The
+// clock is per member and door entry and runs from the first shut meeting: at most N seconds, then that door is free
+// for him until it has been seen open again. One run event (`gate-wait`) is written per wait at its end.
 //
-// The geometry and host reads live in ai/playerbot/FollowShutDoorGlue.h (ReachTargetActions.cpp); this header is
-// plain data and arithmetic only (no core types). tools/test_follow_shut_door_wait_policy.cpp runs the table test.
+// The whole follow side is here (BeforeFollow, Net); the host's World only reads the game
+// (ai/playerbot/FollowShutDoorGlue.h, ReachTargetActions.cpp). Tables: tools/test_follow_shut_door_wait_policy.cpp; the
+// follow path with the run: tools/test_follow_shut_door_wait_tick.cpp.
 #include "RunDoorWatchPolicy.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -27,8 +29,16 @@ namespace FollowDoorWait
 inline constexpr std::uint32_t kSampleMs = 250;
 // Only a shut door from the cache within this distance of the bot is tested on a running follow.
 inline constexpr float kReachYd = 12.0f;
-// The next stretch of the running way that is tested on a spline.
+// The next stretch of the running way that is tested on a spline; the wait begins only this near the door along the way.
 inline constexpr float kAheadYd = 8.0f;
+// A follow walk begun farther from the door than that ends this far short of it.
+inline constexpr float kStopShortYd = 3.0f;
+// No shut door this near the bot: no path query.
+inline constexpr float kNearCheckYd = 40.0f;
+// A path query at most this often per bot; a started wait is judged again as often.
+inline constexpr std::uint32_t kRouteEveryMs = 1000;
+// The way is probed for the door in pieces of this length.
+inline constexpr float kProbeYd = 1.0f;
 // The shipped default of TortoiseBots.Run.FollowShutDoorWaitSec: off, exactly the base.
 inline constexpr std::int32_t kDefaultWaitSec = 0;
 
@@ -40,6 +50,8 @@ enum class Why : std::uint8_t
     TimeUp,
     Dead,
     RunEnded,
+    Through, // his way no longer crosses the door
+    Fight,
 };
 
 inline char const* WhyText(Why why)
@@ -50,6 +62,8 @@ inline char const* WhyText(Why why)
         case Why::TimeUp: return "time is up";
         case Why::Dead: return "dead";
         case Why::RunEnded: return "run ended";
+        case Why::Through: return "through";
+        case Why::Fight: return "fight";
         default: return "none";
     }
 }
@@ -167,6 +181,20 @@ inline Decision MeetShut(State& state, Gate const& gate, std::string const& memb
         if (it->second.free)
         {
             out.free = true;
+            return out;
+        }
+        if (!it->second.waiting)
+        {
+            // Ended before (through, a fight) and met again: the first clock goes on, so one door never costs more than one wait.
+            if (ElapsedMs(it->second.startMs, nowMs) >= gate.waitMs)
+            {
+                it->second.free = true;
+                out.free = true;
+                return out;
+            }
+            it->second.waiting = true;
+            out.wait = true;
+            out.started = true;
             return out;
         }
         out = Expire(state, gate, member, spot.entry, nowMs);
@@ -292,18 +320,18 @@ inline Decision TickMember(State& state, Gate const& gate, std::string const& me
     return out;
 }
 
-// The exact `door-wait` event text for one wait at its end.
+// The exact `gate-wait` event text for one wait at its end.
 inline std::string EventText(std::string const& member, std::uint32_t door, std::uint32_t waitedMs,
     Why why)
 {
-    return "door " + std::to_string(door) + " " + member + ": waited " + std::to_string(waitedMs / 1000) +
+    return "gate " + std::to_string(door) + " " + member + ": waited " + std::to_string(waitedMs / 1000) +
         " s (" + WhyText(why) + ")";
 }
 
 inline std::string EventText(std::string const& member, std::uint32_t door, std::uint32_t waitedMs,
     std::string const& why)
 {
-    return "door " + std::to_string(door) + " " + member + ": waited " + std::to_string(waitedMs / 1000) +
+    return "gate " + std::to_string(door) + " " + member + ": waited " + std::to_string(waitedMs / 1000) +
         " s (" + why + ")";
 }
 
@@ -311,6 +339,247 @@ inline std::string EventText(std::string const& member, std::uint32_t door, std:
 inline std::string StatusText(std::uint32_t count, std::uint32_t door)
 {
     return std::to_string(count) + " waits at the shut gate " + std::to_string(door);
+}
+
+// ---- the follow side ------------------------------------------------------------------------------------------------
+// World, implemented by the host and by the tick test:
+//   Point Self()                               where the bot stands
+//   std::vector<DoorWatch::NearDoor> Doors()   the cached doors of his map that read shut now
+//   bool Shut(NearDoor const&)                 that door reads shut now
+//   bool Crosses(NearDoor const&, Point, Point) the piece of way passes through it
+//   std::vector<Point> Way()                   the path to where he follows (a path query)
+//   std::vector<Point> Running()               the rest of his running follow walk, from himself (empty: none)
+struct Point
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+
+struct Ending
+{
+    std::uint32_t door = 0;
+    std::uint32_t waitedMs = 0;
+    Why why = Why::None;
+};
+
+struct Memory
+{
+    State state;
+    std::uint32_t netMs = 0;         // the periodic check's clock
+    std::uint32_t routeMs = 0;       // the last path query
+    bool shortWalk = false;          // the last route verdict: walk to `stop`, short of a shut door
+    Point stop;
+    std::uint32_t pointSplineId = 0; // the live spline a "move_follow" point walk launched
+};
+
+enum class Action : std::uint8_t
+{
+    Follow,    // the follow as always
+    WalkShort, // walk to Memory::stop instead
+    Wait,      // stand
+};
+
+inline float Yd(Point const& a, Point const& b)
+{
+    float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+inline Point Between(Point const& a, Point const& b, float t)
+{
+    return Point{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+}
+
+// The point `yd` along the way (its start below 0, its end past its length).
+inline Point PointAlong(std::vector<Point> const& way, float yd)
+{
+    if (way.empty())
+        return Point{};
+    for (std::size_t i = 1; i < way.size(); ++i)
+    {
+        float const seg = Yd(way[i - 1], way[i]);
+        if (yd <= seg && seg > 0.0f)
+            return Between(way[i - 1], way[i], yd <= 0.0f ? 0.0f : yd / seg);
+        yd -= seg;
+    }
+    return way.back();
+}
+
+// How far along the way the first of `doors` is crossed (the probe piece that crosses, halved down to the door), within
+// `maxYd`; -1: none.
+template <class World>
+float FirstCrossing(World& world, std::vector<Point> const& way, std::vector<DoorWatch::NearDoor> const& doors,
+    float maxYd, DoorWatch::NearDoor const** out)
+{
+    float along = 0.0f;
+    for (std::size_t i = 1; i < way.size() && along < maxYd; ++i)
+    {
+        float const seg = Yd(way[i - 1], way[i]);
+        std::size_t const pieces = std::size_t(std::ceil(seg / kProbeYd));
+        for (std::size_t k = 0; k < pieces; ++k)
+        {
+            float const t0 = float(k) / float(pieces), t1 = float(k + 1) / float(pieces);
+            if (along + seg * t0 >= maxYd)
+                return -1.0f;
+            Point const a = Between(way[i - 1], way[i], t0), b = Between(way[i - 1], way[i], t1);
+            for (DoorWatch::NearDoor const& door : doors)
+                if (world.Crosses(door, a, b))
+                {
+                    float lo = t0, hi = t1;
+                    for (int n = 0; n < 4; ++n)
+                    {
+                        float const mid = 0.5f * (lo + hi);
+                        if (world.Crosses(door, a, Between(way[i - 1], way[i], mid)))
+                            hi = mid;
+                        else
+                            lo = mid;
+                    }
+                    float const at = along + seg * hi;
+                    if (at > maxYd)
+                        return -1.0f;
+                    if (out)
+                        *out = &door;
+                    return at;
+                }
+        }
+        along += seg;
+    }
+    return -1.0f;
+}
+
+// The shut doors within `yd` that are not free for this member.
+template <class World>
+std::vector<DoorWatch::NearDoor> DoorsWithin(Memory const& memory, std::string const& member, World& world, float yd)
+{
+    std::vector<DoorWatch::NearDoor> out;
+    Point const self = world.Self();
+    for (DoorWatch::NearDoor const& door : world.Doors())
+        if (!Free(memory.state, member, door.entry) && Yd(self, Point{door.x, door.y, door.z}) <= yd)
+            out.push_back(door);
+    return out;
+}
+
+// What ends without a path query: the door seen open (the entry is forgotten), a fight, the seconds up.
+template <class World>
+void Reconcile(Memory& memory, Gate const& gate, std::string const& member, bool inFight, std::uint32_t nowMs,
+    World& world, std::vector<Ending>& out)
+{
+    for (auto it = memory.state.entries.begin(); it != memory.state.entries.end();)
+    {
+        if (it->first.member != member)
+        {
+            ++it;
+            continue;
+        }
+        std::uint32_t const door = it->first.door;
+        Entry& e = it->second;
+        std::uint32_t const waited = ElapsedMs(e.startMs, nowMs);
+        if (!world.Shut(e.spot))
+        {
+            if (e.waiting)
+                out.push_back(Ending{door, waited, Why::Open});
+            it = memory.state.entries.erase(it);
+            continue;
+        }
+        if (e.waiting && inFight)
+        {
+            e.waiting = false;
+            out.push_back(Ending{door, waited, Why::Fight});
+        }
+        else if (e.waiting && Expire(memory.state, gate, member, door, nowMs).ended)
+            out.push_back(Ending{door, waited, Why::TimeUp});
+        ++it;
+    }
+}
+
+// A started wait judged again, once a second: does his way still cross that door?
+template <class World>
+void JudgeWay(Memory& memory, std::string const& member, std::uint32_t nowMs, World& world, std::vector<Ending>& out)
+{
+    std::uint32_t door = 0;
+    DoorWatch::NearDoor spot;
+    std::uint32_t startMs = 0;
+    if (!Waiting(memory.state, member, &door, &spot, &startMs) ||
+        (memory.routeMs != 0 && ElapsedMs(memory.routeMs, nowMs) < kRouteEveryMs))
+        return;
+    memory.routeMs = nowMs ? nowMs : 1;
+    std::vector<Point> const way = world.Way();
+    if (way.size() < 2 || FirstCrossing(world, way, {spot}, 100000.0f, nullptr) >= 0.0f)
+        return; // no way read: the wait stands, the seconds still bound it
+    memory.state.entries[Key{member, door}].waiting = false;
+    out.push_back(Ending{door, ElapsedMs(startMs, nowMs), Why::Through});
+}
+
+// Before a follow starts.
+template <class World>
+Action BeforeFollow(Memory& memory, Gate const& gate, std::string const& member, bool inFight, std::uint32_t nowMs,
+    World& world, std::vector<Ending>& out)
+{
+    if (!Eligible(gate))
+        return Action::Follow;
+    Reconcile(memory, gate, member, inFight, nowMs, world, out);
+    JudgeWay(memory, member, nowMs, world, out);
+    if (Waiting(memory.state, member))
+        return Action::Wait;
+    std::vector<DoorWatch::NearDoor> const doors =
+        inFight ? std::vector<DoorWatch::NearDoor>{} : DoorsWithin(memory, member, world, kNearCheckYd);
+    if (doors.empty())
+    {
+        memory.shortWalk = false;
+        return Action::Follow;
+    }
+    if (memory.routeMs != 0 && ElapsedMs(memory.routeMs, nowMs) < kRouteEveryMs)
+        return memory.shortWalk ? Action::WalkShort : Action::Follow;
+    memory.routeMs = nowMs ? nowMs : 1;
+    memory.shortWalk = false;
+    std::vector<Point> const way = world.Way();
+    DoorWatch::NearDoor const* door = nullptr;
+    float const along = FirstCrossing(world, way, doors, 100000.0f, &door);
+    if (along < 0.0f)
+        return Action::Follow;
+    if (along <= kAheadYd)
+        return MeetShut(memory.state, gate, member, *door, nowMs).wait ? Action::Wait : Action::Follow;
+    memory.shortWalk = true;
+    memory.stop = PointAlong(way, along - kStopShortYd);
+    return Action::WalkShort;
+}
+
+// The periodic check (every kSampleMs): the clocks, and a running walk (a follow, a station walk) about to cross a shut
+// door within 8 yd. No path query but the once-a-second judgement of a started wait. Wait: stop the walk and stand;
+// Follow: leave him as he is.
+template <class World>
+Action Net(Memory& memory, Gate const& gate, std::string const& member, bool inFight, std::uint32_t nowMs,
+    World& world, std::vector<Ending>& out)
+{
+    if (!Eligible(gate) || (memory.netMs != 0 && ElapsedMs(memory.netMs, nowMs) < kSampleMs))
+        return Action::Follow;
+    memory.netMs = nowMs ? nowMs : 1;
+    Reconcile(memory, gate, member, inFight, nowMs, world, out);
+    JudgeWay(memory, member, nowMs, world, out);
+    std::uint32_t waitDoor = 0;
+    DoorWatch::NearDoor spot;
+    bool const waiting = Waiting(memory.state, member, &waitDoor, &spot);
+    if (inFight)
+        return Action::Follow;
+    std::vector<Point> const running = world.Running();
+    if (running.size() < 2)
+        return Action::Follow;
+    std::vector<DoorWatch::NearDoor> const doors =
+        waiting ? std::vector<DoorWatch::NearDoor>{spot} : DoorsWithin(memory, member, world, kReachYd);
+    DoorWatch::NearDoor const* door = nullptr;
+    if (doors.empty() || FirstCrossing(world, running, doors, kAheadYd, &door) < 0.0f)
+        return Action::Follow;
+    if (waiting)
+        return Action::Wait; // another walk would take the waiting member through
+    return MeetShut(memory.state, gate, member, *door, nowMs).wait ? Action::Wait : Action::Follow;
+}
+
+// Death or the run's end: every active wait ends with `why`, and this bot's memory goes.
+inline void EndAll(Memory& memory, std::string const& member, Why why, std::uint32_t nowMs, std::vector<Ending>& out)
+{
+    for (auto const& entry : memory.state.entries)
+        if (entry.first.member == member && entry.second.waiting)
+            out.push_back(Ending{entry.first.door, ElapsedMs(entry.second.startMs, nowMs), why});
+    memory = Memory{};
 }
 }
 }

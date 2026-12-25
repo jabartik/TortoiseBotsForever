@@ -232,7 +232,7 @@ std::vector<PendingSideRoomNote>& PendingSideRoomNotes()
     return notes;
 }
 
-// The follow shut-door wait lines (NoteDoorWait): same queue and mutex, drained into the member's run ring as `door-wait`.
+// The follow shut-door wait lines (NoteDoorWait): same queue and mutex, drained into the member's run ring as `gate-wait`.
 struct PendingDoorWaitNote
 {
     ObjectGuid member;
@@ -2333,14 +2333,14 @@ std::vector<ObjectGuid> HazardKeys(RunRec const& rec)
 // end (the time limit, a dead lead, the plan done, a skip past its last step) lets go of those fights exactly as a stop does.
 uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, bool deferRelease = false)
 {
-    // TortoiseBots.Run.FollowShutDoorWaitSec: a wait still active at the run's end writes its `door-wait` event now,
+    // TortoiseBots.Run.FollowShutDoorWaitSec: a wait still active at the run's end writes its `gate-wait` event now,
     // before the party binding goes back and the record's own end gates the note queues.
     for (auto const& entry : rec.bound)
     {
         if (Player* bot = ObjectAccessor::FindPlayer(entry.first))
         {
             for (ai::FollowShutDoorEndedWait const& ended : ai::FollowShutDoorEndRun(bot, nowMs))
-                Note(rec, nowMs, "door-wait", int32(rec.run.step),
+                Note(rec, nowMs, "gate-wait", int32(rec.run.step),
                     TortoiseBots::FollowDoorWait::EventText(bot->GetName(), ended.door, ended.waitedMs, ended.why));
         }
     }
@@ -2895,8 +2895,7 @@ void HoldGatherForReviveTeleport(RunRec& rec, DungeonRun::Facts& facts, uint32 n
     // RollUpParty's own rule for the farthest member: the living members' distances, 1000 yd for one out of the world.
     float farthest = 0.0f;
     for (DungeonRun::MemberFact const& m : facts.members)
-        if (!m.doorWait)
-            farthest = std::max(farthest, m.yd);
+        farthest = std::max(farthest, m.yd);
     facts.maxMemberYd = facts.absentNames.empty() ? farthest : std::max(farthest, 1000.0f);
     if (gather::HoldNoteDue(nowMs, rec.reviveHoldNoteMs))
         Note(rec, nowMs, "gather-wait", rec.run.step < (rec.run.plan ? rec.run.plan->steps.size() : 0) ? int32(rec.run.step) : -1,
@@ -3170,7 +3169,7 @@ void MemberFloorRescueTick(RunRec& rec, Player* lead, DungeonRun::Facts const& f
         off.waitTransport = MemberWaitsForTransport(member);
         off.liftRow = RowUsesLift(*run.plan, run.step, lead, member) || RowUsesLift(*run.plan, run.step + 1, lead, member);
         off.leadAfloat = f.leadInWater || f.leadOnTransport;
-        off.exempt = m.frozen || m.held || m.airborne || m.offPlanMap || m.otherCopy || m.doorWait ||
+        off.exempt = m.frozen || m.held || m.airborne || m.offPlanMap || m.otherCopy ||
             (m.staying && m.stayKnown && std::fabs(m.stayZ - m.z) <= offlevel::kDzYd);
         off.noWayToLead = (m.pathLeadKind == DungeonRun::NavWay::Truncated ||
             m.pathLeadKind == DungeonRun::NavWay::MemberOffMesh) && m.pathLeadAgeMs <= DungeonRun::kFellWayFreshMs;
@@ -3754,6 +3753,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
     facts.luaHooksOn = luabots::RunHooksAvailable();   // a `lua` row raises its hook only while Tortulua is there with run hooks
     ReadNeedFacts(rec, lead, facts);        // item-leg skip: the current leg's door/optional holders
     ReadDoorPackFacts(rec, lead, facts, nowMs); // the live packs by that door (no opener order into a sleeping pack)
+    ReadGateWaitFacts(rec, lead, facts, nowMs); // FollowShutDoorWaitSec: the gate hold's key and packs
     sneakrow::ReadFacts(rec, lead, facts);  // #1265: a sneak row's creatures near the line's start and each member's item, cooldown and aura
     if (!facts.anyInCombat)
         rec.pullAtKnown = false;
@@ -4624,7 +4624,7 @@ void DrainSideRoomNotes()
     }
 }
 
-// The world-tick half of NoteDoorWait, the `door-wait` event (one per wait).
+// The world-tick half of NoteDoorWait, the `gate-wait` event (one per wait).
 void DrainDoorWaitNotes()
 {
     std::vector<PendingDoorWaitNote> notes;
@@ -4643,7 +4643,7 @@ void DrainDoorWaitNotes()
             if (!rec || rec->endedMs || (rec->leader != note.member && !rec->bound.count(note.member)))
                 continue;
             std::string const text = FollowDoorWait::EventText(note.memberName, note.door, note.waitedMs, note.why);
-            Note(*rec, nowMs, "door-wait", int32(rec->run.step), text);
+            Note(*rec, nowMs, "gate-wait", int32(rec->run.step), text);
             break;
         }
     }

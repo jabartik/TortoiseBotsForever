@@ -107,7 +107,7 @@ void TestFirstMetOpenAgainAndSecondVisit()
     CHECK(d.ended && d.why == Why::Open && d.waitedMs == 8000);
     CHECK(!Waiting(s, "Heal") && !Free(s, "Heal", 7));
     CHECK(EventText("Heal", 7, d.waitedMs, d.why).find("Heal") != std::string::npos);
-    CHECK(EventText("Heal", 7, d.waitedMs, d.why).find("door 7") != std::string::npos);
+    CHECK(EventText("Heal", 7, d.waitedMs, d.why).find("gate 7") != std::string::npos);
     // Second visit after the door was seen open: a fresh wait and a fresh clock.
     d = MeetShut(s, g, "Heal", Door(7), 12000);
     CHECK(d.wait && d.started && !d.ended);
@@ -174,6 +174,8 @@ void TestDeadAndRunEnded()
     CHECK(std::string(WhyText(Why::TimeUp)) == "time is up");
     CHECK(std::string(WhyText(Why::Dead)) == "dead");
     CHECK(std::string(WhyText(Why::RunEnded)) == "run ended");
+    CHECK(std::string(WhyText(Why::Through)) == "through");
+    CHECK(std::string(WhyText(Why::Fight)) == "fight");
 }
 
 void TestFiveAndFortyMemberShapes()
