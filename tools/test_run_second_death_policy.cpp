@@ -5,6 +5,8 @@
 //   2. the member the dead were to be raised beside dies: both bodies are raised beside the next one;
 //   3. later deaths take the party to its wipe level: the regroup under way is judged again as a wipe;
 //   4. a player-led run: the tank and then the healer die: the revive goes out, nothing is raised by teleport.
+//   5. a second healer dies during the hold: the priest raises the healer before the lead bot, and the longer budget of two
+//      bodies keeps the revive back; a later damage dealer never goes before the lead bot (also in a raid of 40).
 // A real player who dies after the tank: no walk to him while the tank lies, and it goes out once the tank is up.
 //
 //   g++ -std=c++17 -I. -Iruntime tools/test_run_second_death_policy.cpp -o /tmp/t && /tmp/t
@@ -200,6 +202,70 @@ static void TestLaterDeathsMakeItAWipe()
     CHECK(r.state == State::Running);
 }
 
+// Who raises whom while the lead bot lies dead, and how long the run waits for it.
+static void TestSecondDeathOrderAndWait()
+{
+    DungeonPlan const plan = Plan();
+    Run r = Start(&plan);
+    Facts f = Base();
+    Bots bots;
+    bots.dead = {"Tank"};
+    auto read = [&]()
+    {
+        bots.Read(f, 3.0f);
+        for (RH::Member& m : f.rezMembers)
+            if (m.name == "Mage")
+                m.healer = true; // a second healer, without a resurrection
+    };
+    read();
+    std::uint32_t ms = 0;
+    for (; ms < 30000; ms += kTickMs)
+        CHECK(Tick(r, f) != "revive party");
+    CHECK(r.note.find("Priest for Tank") != std::string::npos);
+    bots.dead = {"Tank", "Mage"};
+    read();
+    // Two bodies and one resurrector: the revive stays back past the one-body budget.
+    for (; ms < RH::kHoldMs + RH::kPerExtraCorpseMs - 2 * kTickMs; ms += kTickMs)
+        CHECK(Tick(r, f) != "revive party");
+    CHECK(r.note.find("Priest for Mage") != std::string::npos);
+    CHECK(Sends(r, f, "revive party", 5)); // and it does not wait for ever
+    CHECK(r.state == State::Running);
+}
+
+// The same choice from the roster alone, for five and for a raid of 40 (4 tanks, 10 healers).
+static void TestWhoIsRaisedFirst()
+{
+    for (std::size_t size : {std::size_t(5), std::size_t(40)})
+    {
+        std::size_t const tanks = size == 5 ? 1 : 4, healers = size == 5 ? 2 : 10;
+        std::size_t const lead = 1; // a damage dealer stands before him in group order
+        std::vector<RH::Member> party(size);
+        for (std::size_t i = 0; i < size; ++i)
+        {
+            party[i].tank = i >= lead && i < lead + tanks;
+            if (i >= size - healers)
+            {
+                party[i].healer = true;
+                party[i].rez = RH::RezClass::Priest;
+                party[i].mana = 500;
+                party[i].rezCost = 160;
+            }
+        }
+        party[lead].dead = true;
+        party[0].dead = true; // the second death: a damage dealer
+        RH::Result v = RH::Decide(RH::Inputs(), party);
+        CHECK(v.verdict == RH::Verdict::Hold);
+        CHECK(v.targetIdx == static_cast<int>(lead));
+        CHECK(party[static_cast<std::size_t>(v.rezzerIdx)].healer);
+        std::size_t const fallen = size - healers; // then a healer: it goes before the lead bot
+        party[fallen].dead = true;
+        v = RH::Decide(RH::Inputs(), party);
+        CHECK(v.verdict == RH::Verdict::Hold);
+        CHECK(v.targetIdx == static_cast<int>(fallen));
+        CHECK(v.rezzerIdx == static_cast<int>(fallen + 1)); // the next living healer
+    }
+}
+
 // ---- a player leads: the tank is the lead bot, the player in Facts::players ----
 
 static PL::Anchor Player(float x)
@@ -313,6 +379,8 @@ int main()
     TestLaterDeathsMakeItAWipe();
     TestPlayerLedTankThenHealer();
     TestPlayerDiesAfterTheTank();
+    TestSecondDeathOrderAndWait();
+    TestWhoIsRaisedFirst();
     std::cout << "run second death: PASS\n";
     return 0;
 }
