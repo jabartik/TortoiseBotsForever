@@ -49,6 +49,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon plans: in Stratholme (living side) a knockback at the step 36 pull no longer throws the party into the next group (#1265)
 - `cast bane of agony` and `cast bane of doom` find the spell again: the new Forever names and the Classic ones both work (#210)
 - A warlock you ordered to keep a curse up now swaps it onto a second enemy too when that enemy is full of debuffs (#210)
+- The same now holds for an ordered Curse of Tongues, which was still held back on a second enemy full of debuffs (#210)
 - Mage bots no longer hold back an area spell because a marked enemy stands on another floor (#210)
 - Warrior bots no longer use Hamstring on a runner their Piercing Howl already slows (#210)
 - Paladin bots now stop an enemy's cast with Hammer of Justice when no party bot has a kick ready for it; a protection paladin keeps the stun for that when a mana user is among the attackers, instead of spending it on the walk to the pull (at low health it still stuns at once)
