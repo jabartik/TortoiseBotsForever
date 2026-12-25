@@ -170,13 +170,26 @@ static void TestPlayerWarn()
     StartVerdict const rogue = CheckStart(plan, 0, { Bot("tank", {5533}), Player("lead", {}, 100) }, false);
     CHECK(rogue.warn.find("Gate Key") == std::string::npos);
     // Rule 5 (DungeonRunBotKeysForPlayers = 1): the bot-only branch runs for a party with a player, so giveOn hands items out
-    // and nothing warns.
-    StartVerdict const rule5 = CheckStart(plan, 0, { Bot("tank", {}), Player("lead", {}) }, true, true);
+    // to each bot that lacks them and nothing warns; the player gets no give order and a bot already carrying an item gets none.
+    StartVerdict const rule5 = CheckStart(plan, 0, { Bot("tank", {}), Bot("healer", {5533}), Player("lead", {}) }, true, true);
     CHECK(!rule5.refuse);
     CHECK(rule5.warn.empty());
-    CHECK(!rule5.give.empty());
+    CHECK(rule5.give.size() == 5);
+    int tank = 0, healer = 0;
     for (GiveOrder const& order : rule5.give)
-        CHECK(order.bot == "tank");
+    {
+        CHECK(order.bot != "lead");
+        if (order.bot == "tank")
+            ++tank;
+        else if (order.bot == "healer")
+        {
+            ++healer;
+            CHECK(order.item != 5533);
+        }
+        else
+            CHECK(false);
+    }
+    CHECK(tank == 3 && healer == 2);
 }
 
 static void TestGiveTick()
@@ -203,6 +216,15 @@ static void TestGiveTick()
     in.botKeys = true;
     plan = DecideGiveTick(in);
     CHECK(!plan.takeAll && plan.takeBots.empty());
+    // With the key on, a bot that leaves still loses its item; the run's end takes back every item.
+    in.groupBots = {1, 3};
+    plan = DecideGiveTick(in);
+    CHECK(plan.takeBots == std::vector<std::uint64_t>{2} && !plan.takeAll);
+    in.groupBots = {1, 2, 3};
+    in.done = true;
+    plan = DecideGiveTick(in);
+    CHECK(plan.takeAll && plan.takeBots.empty());
+    in.done = false;
     // The run ends: everything goes back.
     in.done = true;
     plan = DecideGiveTick(in);

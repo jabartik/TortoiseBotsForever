@@ -265,6 +265,27 @@ The database commands read the user, password and host from your MySQL option fi
    ```
    If you apply SQL by hand instead, do not run this block: run every new file in file-name order (see [Applying a file by hand](#applying-a-file-by-hand)).
 8. **Add new settings.** The install never overwrites `aiplayerbot.conf` or `tortoisebots.conf`. Compare them with the new `.dist` templates and copy the keys you want. A key you do not have uses its built-in default, which can switch on a new behaviour; a line you have keeps its value. See [How configuration works](configuration.md#install-and-update).
+
+   At start the module logs one line naming every dungeon setting your files set to a value other than the tested default: `TortoiseBots: N dungeon settings in your file differ from the tested defaults: key, your value, tested value`. It never changes your files.
+
+   ### Defaults that changed since the last release
+
+   These dungeon settings had another default in 0.4.1. A line in your old file keeps the old value; delete it (or copy the new value) to get the tested default:
+
+   | Setting | 0.4.1 | 1.0 | What the new default does |
+   | :--- | :---: | :---: | :--- |
+   | `AiPlayerbot.DungeonRunAutoCc` | `0` | no line | Off in a five-man dungeon run, on in a raid; the old `0` line keeps it off everywhere. |
+   | `AiPlayerbot.DungeonRunAuraTactics` | `0` | `1` | Bots act on a boss's aura rules (five-man dungeons). |
+   | `AiPlayerbot.DungeonRunInterruptOrder` | `0` | `1` | Bots share out interrupts. |
+   | `AiPlayerbot.DungeonRunLosPull` | `0` | `1` | The tank pulls casters around a corner when it can. |
+   | `AiPlayerbot.DungeonRunMaxMinutes` | `180` | `720` | Long runs are no longer stopped after three hours. |
+   | `AiPlayerbot.DungeonRunStallGuards` | `0` | `1` | A walk that cannot go on is named instead of hanging. |
+   | `AiPlayerbot.DungeonRunBotKeysForPlayers` | `0` | `1` | With a real player, bots carry the plan's needed items and open locked doors when the player has neither the key nor enough Lockpicking. |
+   | `TortoiseBots.Run.RestCapSec` | `60` | `120` | A rest may last 120 seconds. |
+   | `TortoiseBots.Run.RecallWalkFirst` | `0` | `1` | A member recalled to the fight point walks there before its next cast. |
+   | `TortoiseBots.Run.RogueShank` | `0` | `1` | Rogue bots use Shank. |
+
+   Dungeon settings added in 1.0 are new keys: a file without them gets the tested default automatically.
 9. **See what the first start will run.** It needs the `pymysql` package and access to the database: your `~/.my.cnf`, or `--db-host`, `--db-port`, `--db-user` and the password in `UPDATE_PREFLIGHT_DB_PASS`. Without them it says `NOT CHECKED`.
    ```bash
    python3 "${CORE:?}/src/modules/TortoiseBots/tools/module_update_preflight.py" --world stopped \
@@ -282,6 +303,7 @@ The database commands read the user, password and host from your MySQL option fi
     | `>> Reapplying update "..."` | The core runs a changed file again. Normal if the start goes on. |
     | `Missing name ... in config file ...` | A setting your file does not have; the built-in default is used. Expect about 200 such lines. They name `worldserver.conf` also for keys that belong in `tortoisebots.conf`. |
     | `Applying of file '...' to database '...' failed` or `Could not update the ... database` | **The update failed** and the server stops. Keep the log and go back (below). |
+    | `TortoiseBots: N dungeon settings in your file differ from the tested defaults: ...` | Old dungeon lines in your config files differ from the tested defaults; see [Defaults that changed since the last release](#defaults-that-changed-since-the-last-release). Nothing was changed. |
     | `World initialized in ...` | The server is up. |
 
 11. **Check that it worked.** Go through [Checking the build](#checking-the-build), and run the command of step 9 again: it must now say that the updater would run no module SQL file. Then log in and check one character and one bot.

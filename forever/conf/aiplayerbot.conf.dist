@@ -336,7 +336,7 @@ AiPlayerbot.DungeonRunPlayerLedAwayMinutes = 10
 AiPlayerbot.DungeonRunGiveItems = 1
 
 # AiPlayerbot.DungeonRunBotKeysForPlayers  (bool, PlayerbotAIConfig.cpp:309)
-AiPlayerbot.DungeonRunBotKeysForPlayers = 0
+AiPlayerbot.DungeonRunBotKeysForPlayers = 1
 
 # AiPlayerbot.BotLfgGroups  (bool, PlayerbotAIConfig.cpp:310)
 AiPlayerbot.BotLfgGroups = 0
