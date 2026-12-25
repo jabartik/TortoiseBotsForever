@@ -2767,6 +2767,8 @@ struct Facts
     // was built with run-hook support (host/TbLuaBots.h RunHooksAvailable). False in a test or without Tortulua: the
     // step pauses (or skips with kPlanFlagSkipUnreachable) instead of raising an event nobody can hear.
     bool luaHooksOn = false;
+    // Lua error reported by Tortulua for the active `lua` step (empty = none): ends the row with a clear note, not the run.
+    std::string luaHookError;
     // The party (the commander's bound bots, the lead bot included).
     std::uint32_t total = 0, alive = 0, dead = 0;
     RaidFacts raid;                       // set on a raid binding with AiPlayerbot.DungeonRunRaid (off: every rule below as before)
@@ -3932,6 +3934,9 @@ struct Run
     bool leadWalkReset = false;
     bool stepRested = false; // a `rest` step has had its gate
     bool orderSent = false;  // task steps: the order went out
+    std::size_t luaHookStep = static_cast<std::size_t>(-1); // the lua row whose hook was raised in this visit
+    std::uint32_t luaSettleMs = 0; // the lua row's settle wait already spent (kept across a same-step pause/resume)
+    std::string luaHookError;      // captured Lua error for the active lua step (survives combat/rest ticks until LuaStep runs)
     // A click can complete during a pause. ResetStep must keep its original
     // roster and clock until the landing is resolved or the row changes.
     std::vector<std::uint64_t> portalMembers;
@@ -8312,6 +8317,12 @@ TB_RUN_FN void ResetStep(Run& r)
     r.baitBankedMs = 0;
     r.baitNamed.clear();
     ++r.stepPass;
+    if (r.luaHookStep != r.step)
+    {
+        r.luaHookStep = static_cast<std::size_t>(-1);
+        r.luaSettleMs = 0;
+        r.luaHookError.clear();
+    }
     if (r.lootAhead.pending || r.lootAhead.active)
     {
         const PlanStep* cur = Current(r);
@@ -13065,7 +13076,7 @@ inline bool NeverSkipMove(const Run& r)
     {
         PlanStepKind const k = r.plan->steps[i].kind;
         if (k == PlanStepKind::Rest || k == PlanStepKind::WaitObject || k == PlanStepKind::WaitClear ||
-            k == PlanStepKind::UseItem)
+            k == PlanStepKind::UseItem || k == PlanStepKind::Lua)
             continue;
         return k == PlanStepKind::MoveDirect || k == PlanStepKind::Pull || k == PlanStepKind::Boss ||
             k == PlanStepKind::Hold;
@@ -13314,6 +13325,11 @@ TB_RUN_FN bool Resume(Run& r, ResumeKind kind = ResumeKind::Player)
     bool const plainArmedKept = kind == ResumeKind::Automatic && r.standPullPlainArmed;
     std::size_t const keptFightBackStandStep = r.standFightBackStandStep;
     ResetStep(r);
+    if (r.luaHookStep == r.step)
+    {
+        r.orderSent = true;
+        EnterPhase(r, Phase::AwaitTask);
+    }
     r.standPullShotGuid = 0; // a resume never keeps a stale in-shot authorization
     if (kind == ResumeKind::Player)
         r.standPullPlainArmed = false;
@@ -46538,6 +46554,9 @@ inline void EventFailedAt(Run& r, std::size_t start, const std::string& why)
     if (start != static_cast<std::size_t>(-1))
     {
         r.step = start;
+        r.luaHookStep = static_cast<std::size_t>(-1);
+        r.luaSettleMs = 0;
+        r.luaHookError.clear();
         r.autoRegroups = 0;
         ResetStep(r);
         ForgetMoveRefusals(r);
@@ -46815,6 +46834,9 @@ inline bool RearmEventOnWipe(Run& r, const Facts& f)
         return false;
     r.eventRearmed.insert(start);
     r.step = start;
+    r.luaHookStep = static_cast<std::size_t>(-1);
+    r.luaSettleMs = 0;
+    r.luaHookError.clear();
     ForgetMoveRefusals(r);
     ForgetRewoundRoute(r);
     r.eventRetry = true;
@@ -57189,31 +57211,49 @@ inline void SneakStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t d
 // `lua` rows: one named Tortulua hook event through the run event ring, then `param` seconds of settle wait. The
 // tick's common gates keep it out of combat and with the party gathered; it sends no bot order and never moves the
 // party. Without Tortulua (or an engine with run hooks) the row pauses, or skips when flagged (kPlanFlagSkipUnreachable).
-inline void LuaStep(Run& r, const Facts& f, const PlanStep& s)
+// A Lua error in the hook ends the row immediately with a clear note, not the run.
+inline void LuaStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt)
 {
     std::string const hook = "lua hook " + s.hook;
-    if (!f.luaHooksOn)
+    if (r.luaHookStep != r.step)
     {
-        std::string const why = hook + ": Tortulua is not running (or has no run hooks)";
-        if (s.flags & ai::kPlanFlagSkipUnreachable)
-            NextStep(r, why);
-        else
-            Pause(r, why);
-        return;
-    }
-    if (!r.orderSent)
-    {
+        if (!f.luaHooksOn)
+        {
+            std::string const why = hook + ": Tortulua is not running (or has no run hooks)";
+            if (s.flags & ai::kPlanFlagSkipUnreachable)
+                NextStep(r, why);
+            else
+                Pause(r, why);
+            return;
+        }
+        if (!PartyGathered(f))
+        {
+            r.note = hook + ": waiting for the party to gather";
+            return;
+        }
+        r.luaHookStep = r.step;
+        r.luaSettleMs = 0;
         r.orderSent = true;
         EnterPhase(r, Phase::AwaitTask);
         r.runEvents.push_back(Run::EventNote{"hook", s.hook});
         r.note = hook;
         return;
     }
+    r.orderSent = true;
+    std::string const& hookErr = !f.luaHookError.empty() ? f.luaHookError : r.luaHookError;
+    if (!hookErr.empty())
+    {
+        std::string const msg = hookErr;
+        r.luaHookError.clear();
+        NextStep(r, hook + " error: " + msg);
+        return;
+    }
+    r.luaSettleMs += dt;
     std::uint32_t const settleMs = static_cast<std::uint32_t>(s.param) * 1000u;
-    if (r.phaseMs >= settleMs)
+    if (r.luaSettleMs >= settleMs)
         NextStep(r, hook + " done");
     else
-        r.note = hook + ": settling " + std::to_string((settleMs - r.phaseMs) / 1000) + " s";
+        r.note = hook + ": settling " + std::to_string((settleMs - r.luaSettleMs) / 1000) + " s";
 }
 
 // Issue #1265 round 3: the walks to an exact hop's launch leave stays on the bots they went to (Run::hopStayWho). They end with
@@ -59407,6 +59447,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // GossipStep); GossipStep leaves its own tick to this one while the key is on.
     if (Tuning().gossipWaitCountsFight && s->kind == PlanStepKind::Gossip)
         GossipNoNpcClockTick(r, f, *s, dt);
+    if (s->kind == PlanStepKind::Lua && r.luaHookStep == r.step && !f.luaHookError.empty())
+        r.luaHookError = f.luaHookError;
     if (s->kind == PlanStepKind::Loot &&
         (r.corpses.count(s->entry) ||
             (r.lootStepCorpse.step == r.step && r.lootStepCorpse.entry == s->entry && r.lootStepCorpse.guid) ||
@@ -62677,7 +62719,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
             UseOnStep(r, f, *s, order);
             break;
         case PlanStepKind::Lua:
-            LuaStep(r, f, *s);
+            LuaStep(r, f, *s, dt);
             break;
         case PlanStepKind::Sneak:
             SneakStep(r, f, *s, dt, order);
