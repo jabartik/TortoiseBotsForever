@@ -84,6 +84,7 @@ DEFAULTS = {
     "QuestLootTooFarNext": "0",
     "RangedWalkForSight": "0",
     "TankHoldsKillFirstBoss": "0",
+    "TankTakesReachEnemy": "0",
 }
 
 

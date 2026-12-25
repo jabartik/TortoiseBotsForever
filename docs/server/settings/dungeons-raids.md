@@ -808,6 +808,8 @@ With `TortoiseBots.Run.HazardWalkOutFirm` on (default `1`), a member inside an e
 With `TortoiseBots.Run.RangedWalkForSight` on (default `0`), in a bot-led dungeon run a ranged damage dealer whose target is in range but out of sight for more than 2 seconds walks until he sees it: at most 25 yd, never near a sleeping pack, over a ledge, through a closed door or a ground cloud. He never does from a "stay", a sight pull, a ledge row or on a stand-pull row, and only goes to a spot that sees where the tank's fight began. He keeps his target either way.
 
 With `TortoiseBots.Run.TankHoldsKillFirstBoss` on (default `0`), in a bot-led five-man dungeon run a tank that has a plan's encounter boss on him stays on it, when that boss is first in its own `kill_first` rows. He does not taunt or walk to an enemy that is out of melee reach of the member it is on; one in melee, the healer's above all, is picked up as before.
+
+With `TortoiseBots.Run.TankTakesReachEnemy` on (default `0`), in a bot-led dungeon run (not raids) a tank that has been refused the walk to its target for 3 seconds (a hold, a sleeping pack, a ledge line, a shut door) takes an enemy in its melee range that attacks the party, a healer's attacker first, and the melee damage dealers follow. It goes back when the first target is in range or the walk is free, never before 3 seconds on the new one. A player's order or mark, `kill_first` and `tank_hold` rows and crowd control stay stronger.
 </details>
 
 ### `AiPlayerbot.DungeonRunStandPullLosPause`

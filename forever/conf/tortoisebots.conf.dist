@@ -2467,6 +2467,19 @@ TortoiseBots.Run.RangedWalkForSight = 0
 TortoiseBots.Run.TankHoldsKillFirstBoss = 0
 
 #
+#    TortoiseBots.Run.TankTakesReachEnemy
+#        Description: Bot-led dungeon runs, not raids: when a tank has been refused the walk to its target for 3 s
+#                     (stand pull hold, sleeping pack, ledge line, shut door, "stay") while an enemy attacking the
+#                     party stands in its melee range, it takes that enemy, a healer's attacker first. It goes back
+#                     when the first target is in range or the walk is free, never before 3 s on the new one. A
+#                     player's order or mark, kill_first and tank_hold rows and crowd control stay stronger. Re-read
+#                     by .reload config: a running run uses it on its next tick.
+#        Default:     0 (the tank keeps the target it may not reach)
+#
+
+TortoiseBots.Run.TankTakesReachEnemy = 0
+
+#
 #    TortoiseBots.Run.CrewSweepInsideRadius
 #        Description: On a crew-guard hold's 120 s first sweep tier, a unit is pulled only inside the hold's
 #                     radius (the same idle pull as any unit inside it), not out to radius + 8 yd: a

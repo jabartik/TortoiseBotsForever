@@ -5,6 +5,7 @@
 #include "TargetValue.h"
 #include "RtiTargetValue.h"
 #include "TargetChangeNote.h"
+#include "playerbot/policy/combat/TankReachEnemyPolicy.h"
 
 namespace ai
 {
@@ -28,8 +29,16 @@ namespace ai
 
     public:
         Unit* Calculate() override;
+        // TortoiseBots.Run.TankTakesReachEnemy: whether the assist changes from `current` to `tankTarget` for that rule.
+        bool ReachSwitches(Unit* current, Unit* tankTarget);
 
     private:
+        // The enemy in melee range taken instead of `picked`, whose walk is refused; null: `picked`.
+        Unit* ReachStandIn(Unit* picked);
+        bool ReachWalkRefused(Unit* target);
+        bool ReachPickStronger(Unit* picked, std::list<ObjectGuid> const& targets);
+
         TargetPickNote lastTargetPick;
+        TankReachState reach;
     };
 }

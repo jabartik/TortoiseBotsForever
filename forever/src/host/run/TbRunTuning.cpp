@@ -123,6 +123,7 @@ bool restChaseClear = false;    // TortoiseBots.Run.RestChaseClear; world thread
 bool sideRoomGates = false;     // TortoiseBots.Run.SideRoomGates; world thread writes at config load, checked before any side-room read
 bool rangedWalkForSight = false;      // TortoiseBots.Run.RangedWalkForSight; written at config load
 bool tankHoldsKillFirstBoss = false;  // TortoiseBots.Run.TankHoldsKillFirstBoss; written at config load
+bool tankTakesReachEnemy = false;     // TortoiseBots.Run.TankTakesReachEnemy; written at config load
 
 } // namespace
 
@@ -170,6 +171,11 @@ bool TankHoldsKillFirstBossOn()
     return tankHoldsKillFirstBoss;
 }
 
+bool TankTakesReachEnemyOn()
+{
+    return tankTakesReachEnemy;
+}
+
 void LoadConfig()
 {
     corruptAbort = sConfigMgr->GetBoolDefault("TortoiseBots.Run.CorruptAbort", true);
@@ -181,6 +187,7 @@ void LoadConfig()
     targetEvents = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TargetEvents", false);
     rangedWalkForSight = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RangedWalkForSight", false);
     tankHoldsKillFirstBoss = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TankHoldsKillFirstBoss", false);
+    tankTakesReachEnemy = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TankTakesReachEnemy", false);
     RunTuning const defaults{};
     RunTuning tuning = defaults;
     std::string clamped;

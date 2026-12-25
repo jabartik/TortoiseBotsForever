@@ -27,6 +27,9 @@ bool TargetEventsOn();
 // TortoiseBots.Run.RangedWalkForSight and TortoiseBots.Run.TankHoldsKillFirstBoss (both default off, read by LoadConfig).
 bool RangedWalkForSightOn();
 bool TankHoldsKillFirstBossOn();
+// TortoiseBots.Run.TankTakesReachEnemy (default off, read by LoadConfig): a tank whose walk to its target is refused takes an
+// enemy in melee range.
+bool TankTakesReachEnemyOn();
 // TortoiseBots.Run.JunkAtRests (default off, read by LoadConfig): a resting run's bots with fewer than 8 free bag slots throw out grey junk.
 bool JunkAtRestsOn();
 } // namespace tuning

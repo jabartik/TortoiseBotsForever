@@ -3,6 +3,12 @@
 #include "TankTargetValue.h"
 #include "playerbot/strategy/actions/FankrissTankActions.h"
 #include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/strategy/actions/ReachTargetActions.h"
+#include "playerbot/FightTetherGlue.h"
+#include "playerbot/LedgeHoldGlue.h"
+#include "playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "host/run/TbRunPlan.h"   // StandLeashOfMember, RunClockOfMember
+#include "runtime/BossPlanQuery.h"   // IsRunMark
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "PossibleAttackTargetsValue.h"
@@ -388,6 +394,10 @@ public:
 
 private:
     Unit* const heldBoss;
+
+public:
+    // An enemy the tank leaves alone: a protected CC mark, or one crowd-controlled now.
+    bool Waits(Unit* unit) { return IsCcTarget(unit) || IsCrowdControlled(ai, unit); }
 };
 
 
@@ -438,10 +448,140 @@ bool ai::BoundTankLeavesTaunt(PlayerbotAI* ai, Player* bot, Unit* target, std::s
         !SpellInCastReach(ai, bot, target, spell, range, sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE));
 }
 
+// The questions the tank's reach asks before it walks (ReachMeleeAction::Execute), and a combat "stay".
+bool TankTargetValue::ReachWalkRefused(Unit* target)
+{
+    float const reachYd = sPlayerbotAIConfig.meleeDistance;
+    ai::StandPullLeash leash;
+    bool tankFighting = false;
+    std::uint64_t tankTarget = 0;
+    bool const standLeash = TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTarget);
+    return ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT) ||
+        ai::StandPullLeashHoldsTarget(ai, bot, target, reachYd, standLeash, leash, tankFighting, tankTarget) ||
+        ai::LedgeHoldBeyondFor(ai, bot, target) || ai::FightTetherHoldsTarget(ai, bot, target, reachYd) ||
+        ai::IdleClearReachHeld(ai, bot, target, reachYd) ||
+        ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
+            "reach melee");
+}
+
+// What stays stronger than an enemy in reach: a player's order or mark, a kill_first or tank_hold row, a latched post.
+bool TankTargetValue::ReachPickStronger(Unit* picked, std::list<ObjectGuid> const& targets)
+{
+    if (picked->IsPlayer() || ai::StandPullPlayerOrdered(ai, picked) || MarkHasTankHoldRow(picked))
+        return true;
+    if (sPlayerbotAIConfig.dungeonRunTankPostKeepsUnit &&
+        ::ai::TankPostLatchedUnit(bot) == TortoiseBots::guid::Key(picked->GetGUID()))
+        return true;
+
+    if (Group* const group = bot->GetGroup())
+    {
+        bool player = false;
+        for (Player* member : LiveGroupMembers(group))
+            player = player || (member && !PlayerbotAIStorage::Instance().GetAI(member));
+        for (uint8 icon = 0; player && icon < 8; ++icon)
+            if (group->GetTargetIcon(icon) == picked->GetGUID() &&
+                !TortoiseBots::bossplan::IsRunMark(group, picked->GetGUID()))
+                return true;
+    }
+
+    auto const namesPicked = [&](Unit* unit) -> bool
+    {
+        std::vector<BossTacticRow> const* rows = unit ? GetBossTactics().Rows(unit->GetMapId(), unit->GetEntry()) : nullptr;
+        if (!rows)
+            return false;
+        for (BossTacticRow const& row : *rows)
+            if (row.kind == BossTacticKind::KillFirst && TacticSubjectEntry(row) == picked->GetEntry() &&
+                RowGateOpen(row, sPlayerbotAIConfig.dungeonRunAuraTactics, int(unit->GetHealthPct()),
+                    row.botAura && bot->HasAura(row.botAura)))
+                return true;
+        return false;
+    };
+    if (namesPicked(picked))
+        return true;
+    for (ObjectGuid const& guid : targets)
+    {
+        Unit* const unit = ai->GetUnit(guid);
+        if (unit && unit->IsAlive() && namesPicked(unit))
+            return true;
+    }
+    return false;
+}
+
+Unit* TankTargetValue::ReachStandIn(Unit* picked)
+{
+    // TortoiseBots.Run.TankTakesReachEnemy: asked first, so that off nothing here is read.
+    // Bot-led runs outside raids (a raid's tank orders are its own; not looked at); every tank there is.
+    Map* const map = bot ? bot->GetMap() : nullptr;
+    if (!TortoiseBots::run::tuning::TankTakesReachEnemyOn() || !picked || !map || !map->IsNonRaidDungeon() ||
+        !bot->IsInCombat() || !ai->IsTank(bot) || TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty())
+    {
+        reach = TankReachState();
+        return nullptr;
+    }
+
+    std::list<ObjectGuid> const targets =
+        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+    Unit* const heldBoss = HeldKillFirstBoss(ai, bot);
+    FindTankTargetSmartStrategy probe(ai, heldBoss);
+    std::vector<TankReachEnemy> enemies;
+    std::vector<Unit*> units;
+    bool inReach = false;
+    for (ObjectGuid const& guid : targets)
+    {
+        Unit* const unit = ai->GetUnit(guid);
+        if (!unit || !unit->IsAlive())
+            continue;
+        Unit* const victim = unit->GetVictim();
+        Player* const owner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        TankReachEnemy enemy;
+        enemy.guid = TortoiseBots::guid::Key(unit->GetGUID());
+        enemy.attacksParty = owner && (owner == bot || (bot->GetGroup() && owner->GetGroup() == bot->GetGroup()));
+        enemy.inMelee = bot->IsWithinMeleeRange(unit);
+        enemy.distance = bot->GetDistance(unit);
+        enemy.rank = (IsTankHoldPickup(ai, unit) ? 10 : 0) + LooseAddVictimRank(ai, bot, unit);
+        enemy.crowdControlled = probe.Waits(unit);
+        enemy.allowed = bot->IsValidAttackTarget(unit) && !AttackersValue::CharmedAllyDamageBreakCharmed(unit, bot) &&
+            !IsRangedOnlyHeld(ai, bot, unit) && !::ai::RunnerNotPicked(ai, bot, unit) &&
+            !AttackersValue::IsKeepoutSetAside(unit, bot) && !PossibleAttackTargetsValue::LeftAsImmune(unit, bot) &&
+            (!heldBoss || ::ai::HeldBossLetsTankTake(ai, bot, heldBoss, unit));
+        inReach = inReach || (enemy.inMelee && TankReachEligible(enemy));
+        enemies.push_back(enemy);
+        units.push_back(unit);
+    }
+
+    TankReachFacts facts;
+    facts.pick = TortoiseBots::guid::Key(picked->GetGUID());
+    TortoiseBots::run::RunClockOfMember(bot, facts.fight);
+    facts.pickInMelee = bot->IsWithinMeleeRange(picked);
+    // The walk and the stronger rows are read only where they can change the answer.
+    if (inReach || reach.standIn)
+    {
+        facts.pickStronger = ReachPickStronger(picked, targets);
+        facts.walkRefused = !facts.pickStronger && !facts.pickInMelee && ReachWalkRefused(picked);
+    }
+
+    std::uint64_t const standIn = TankReachStandIn(reach, facts, enemies.data(), enemies.size(), WorldTimer::getMSTime());
+    for (std::size_t i = 0; standIn && i < units.size(); ++i)
+        if (enemies[i].guid == standIn)
+            return units[i];
+    return nullptr;
+}
+
+bool TankTargetValue::ReachSwitches(Unit* current, Unit* tankTarget)
+{
+    return TankReachSwitches(reach, current ? TortoiseBots::guid::Key(current->GetGUID()) : 0,
+        tankTarget ? TortoiseBots::guid::Key(tankTarget->GetGUID()) : 0);
+}
+
 Unit* TankTargetValue::Calculate()
 {
     auto const pick = [&](Unit* unit, targetchange::TargetPick rule) -> Unit*
     {
+        if (Unit* const standIn = ReachStandIn(unit))
+        {
+            unit = standIn;
+            rule = targetchange::TargetPick::TankPick;
+        }
         if (unit)
             NoteTargetPick(ai, lastTargetPick, unit, rule);
         return unit;
