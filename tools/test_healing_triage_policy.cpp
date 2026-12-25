@@ -137,5 +137,25 @@ int main()
         // Three-way with a tank: a total order, no cycle (tank 40, hunted 44, dps 26).
         CHECK((order({tank40, hunted44, dps26}) == std::vector<std::uint64_t>{25, 22, 21}));
     }
+    // SideRoomGates: a member behind a shut gate is dropped while a reachable hurt member exists.
+    {
+        HealingCandidate blocked{30, 3000, 10000, 0, true, false, false};
+        blocked.sideRoomBlocked = true;
+        HealingCandidate reachable{31, 4000, 10000, 0, false, false, false};
+        std::vector<HealingCandidate> alone{blocked};
+        DropSideRoomBlockedCandidates(alone);
+        CHECK(alone.size() == 1 && alone[0].guid == 30);
+        std::vector<HealingCandidate> pair{blocked, reachable};
+        DropSideRoomBlockedCandidates(pair);
+        CHECK(pair.size() == 1 && pair[0].guid == 31);
+        blocked.sideRoomBlocked = false;
+        std::vector<HealingCandidate> open{blocked, reachable};
+        DropSideRoomBlockedCandidates(open);
+        CHECK(open.size() == 2);
+        // Seen and in reach needs no walk; seen but beyond the reach, or unseen, does.
+        CHECK(!HealNeedsWalk(true, 28.0f, 28.5f));
+        CHECK(HealNeedsWalk(true, 29.0f, 28.5f));
+        CHECK(HealNeedsWalk(false, 5.0f, 28.5f));
+    }
     std::cout << "healing triage policy: OK\n";
 }

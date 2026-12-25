@@ -30,6 +30,29 @@ int main()
     CHECK(ThreatCapReference({}, false) == -1.0f);
     CHECK(!ThreatCapPickReference({{1000.0f, false}, {600.0f, true, true}}, false).offTank);
 
+    // ThreatTankClaims: the back-off protects a tank's hold. A tank has the enemy (threat on it, or the enemy hits it) or
+    // could take it soon (within kThreatTankCanTakeYd); a tank farther off with no threat on it claims nothing.
+    CHECK(kThreatTankCanTakeYd == 30.0f);
+    CHECK(ThreatTankClaims(1.0f, false, 90.0f));
+    CHECK(ThreatTankClaims(0.0f, true, 90.0f));
+    CHECK(ThreatTankClaims(0.0f, false, 0.0f));
+    CHECK(ThreatTankClaims(0.0f, false, 30.0f));
+    CHECK(!ThreatTankClaims(0.0f, false, 30.1f));
+
+    // ThreatAnyTankClaims: no tank in the group, or only a dead one, holds no damage back; a living one with a claim does.
+    CHECK(!ThreatAnyTankClaims({}));
+    CHECK(!ThreatAnyTankClaims({{false, 500.0f, true, 0.0f}}));
+    CHECK(!ThreatAnyTankClaims({{true, 0.0f, false, 80.0f}}));
+    CHECK(ThreatAnyTankClaims({{true, 0.0f, false, 20.0f}}));
+    CHECK(ThreatAnyTankClaims({{false, 500.0f, true, 0.0f}, {true, 1.0f, false, 80.0f}}));
+    // Five with one tank, and a raid's four tanks: one claiming tank is enough, four idle or dead ones are none.
+    std::vector<ThreatTankFacts> raidTanks(4, ThreatTankFacts{true, 0.0f, false, 80.0f});
+    CHECK(!ThreatAnyTankClaims(raidTanks));
+    raidTanks[3].threat = 10.0f;
+    CHECK(ThreatAnyTankClaims(raidTanks));
+    raidTanks[3].alive = false;
+    CHECK(!ThreatAnyTankClaims(raidTanks));
+
     // ThreatCapsAtTheAssignedOffTank: on a target whose boss data asks for a successor (Hakkar) the damage dealers stay
     // below the assigned off-tank so a Cause Insanity threat reset hands the boss to it. Main 1000, off-tank 600: 600.
     CHECK(ThreatCapReference({{1000.0f, false}, {600.0f, true, true}}, true) == 600.0f);

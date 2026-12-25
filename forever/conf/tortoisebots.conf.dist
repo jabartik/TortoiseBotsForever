@@ -1661,6 +1661,18 @@ TortoiseBots.Run.RefusedTeleportRetry = 0
 TortoiseBots.Run.NoPathStepBack = 0
 
 #
+#    TortoiseBots.Run.RetryRefusedMove
+#        Description: In a bot-led five-man run, a plain move of the lead bot (also an approach to a pull) refused as
+#                     unreachable is ordered again up to 3 times, 2 s apart, at the plan row's own height, with everybody
+#                     living and nobody fighting, before the run pauses with the same text. Any other refusal pauses at
+#                     once. No teleport. Not in a raid or a player-led run. Re-read by .reload config; a running run uses
+#                     the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.RetryRefusedMove = 0
+
+#
 #    TortoiseBots.Run.FleeFinishJoinerPct
 #        Description: An enemy of another pack that joined a pull or boss row's fight and flees is finished at this health
 #                     percent or less, inside the same leash and pack checks as the row's own. 0 keeps 10. Range 0-30.
@@ -2036,6 +2048,18 @@ TortoiseBots.Run.TetherHoldAfterChecks = 0
 #
 
 TortoiseBots.Run.BlinkIdleGuard = 0
+
+#
+#    TortoiseBots.Run.BlinkMindsLanding
+#        Description: In a bot-led dungeon run (not a raid) a mage's Blink is cast only where its landing point (along the facing,
+#                     the spell's range, stopped by walls) is on the near side of the step's ledge line, outside the walk's
+#                     clearance of every pack nobody has pulled, not behind a shut door and over a floor within 5 yd of her
+#                     height. She may turn a quarter either way or around first; else she does not Blink. Rooted or stunned
+#                     under 35 % health only the ledge and the packs refuse it. Players' bots are not touched.
+#        Default:     0
+#
+
+TortoiseBots.Run.BlinkMindsLanding = 0
 
 #
 #    TortoiseBots.Run.OwnStepsShutDoors

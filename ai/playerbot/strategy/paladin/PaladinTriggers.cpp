@@ -491,56 +491,7 @@ bool StunKeptForCast(PlayerbotAI* ai)
 
 Unit* PaladinStunTargetValue::Calculate()
 {
-    uint32 const spellId = AI_VALUE2(uint32, "spell id", "hammer of justice");
-    if (!spellId || !sServerFacade.IsSpellReady(bot, spellId))
-        return nullptr;
-
-    Unit* const current = AI_VALUE(Unit*, "current target");
-    bool const isTank = ai->IsTank(bot);
-    Group* const group = bot->GetGroup();
-    auto castsAtMember = [&](Unit* unit)
-    {
-        Spell* cast = unit->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        if (!cast)
-            cast = unit->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
-        if (!cast)
-            return false;
-        ObjectGuid const victim = cast->m_targets.GetUnitTargetGUID();
-        return victim == bot->GetGUID() || (group && group->IsMember(victim));
-    };
-
-    CcGuard ccGuard(ai);
-    auto takes = [&](Unit* unit)
-    {
-        if (!unit || !unit->IsAlive() || !TortoiseBots::PaladinStunConsiders(unit == current, isTank,
-                castsAtMember(unit), !unit->IsCreature() || unit->IsInCombat()))
-            return false;
-        // A stun counts here whatever AiPlayerbot.InterruptAllowStun says; the immune and every boss are refused.
-        if (!ai->IsInterruptableSpellCasting(unit, "hammer of justice", true, true))
-            return false;
-        if (!CcEnemyHealerPickAllowed(ccGuard.IsHeldCcMark(unit)) ||
-            AttackersValue::CharmedAllyForbidsHarmful(unit, bot) || !ai->CanCastSpell(spellId, unit, 0, true))
-            return false;
-        // One stopper a cast, and the party's kicks go first.
-        if (group && BuffClaimRegistry::IsClaimedByOther(bot->GetGUID(), unit->GetGUID(), InterruptClaimKey()))
-            return false;
-        return !PartyKickReady(ai, unit);
-    };
-
-    Unit* picked = takes(current) ? current : nullptr;
-    if (!picked && isTank)
-    {
-        for (ObjectGuid const& guid : AI_VALUE(std::list<ObjectGuid>, "possible attack targets"))
-        {
-            Unit* unit = ai->GetUnit(guid);
-            if (unit != current && takes(unit))
-            {
-                picked = unit;
-                break;
-            }
-        }
-    }
-    return picked;
+    return CastStunPick(ai, "hammer of justice");
 }
 
 bool HammerOfJusticeSnareTrigger::IsActive()

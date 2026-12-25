@@ -137,6 +137,10 @@ namespace ai
     bool StandLeashBlinkHeld(PlayerbotAI* ai, Player* bot, float heading, float jumpYd);
     // The mage's Blink in a dungeon run (TortoiseBots.Run.BlinkIdleGuard): held when its landing point is inside an idle pack's range.
     bool BlinkIdleGuardHeld(PlayerbotAI* ai, Player* bot, float heading, float jumpYd);
+    // TortoiseBots.Run.BlinkMindsLanding (BlinkLandingPolicy.h): whether the landing rule judges this mage's Blink, and the
+    // heading to cast it along (the facing, else turned); false: no Blink.
+    bool BlinkLandingRuleOn(PlayerbotAI* ai, Player* bot);
+    bool BlinkLandingPickHeading(PlayerbotAI* ai, Player* bot, uint32 spellId, float facing, char const* action, float& heading);
     // The one guarded route object: a guarded launch's spline id is recorded; the per-tick supervision (the host's engine tick) judges
     // any other spline that replaces it with the same guard and stops one that fails it.
     void StandLeashRouteRemember(Player* bot, StandLeashSource source);

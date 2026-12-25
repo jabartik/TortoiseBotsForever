@@ -218,6 +218,14 @@ int main()
         CHECK(MoveOutCollisionWalkNeeded(P(0.0f, 4.0f), PetAttackStopPoint(P(0.0f, 4.0f), target, 0.0f, 5.0f, true)));   // beside
     }
 
+    // Charm end while the idle-pack hold still stands: the hold keeps the pet passive and restores the old stance.
+    {
+        CHECK(!PetHoldKeepsOtherPark(false, false, false));
+        CHECK(PetHoldKeepsOtherPark(false, false, true));
+        CHECK(PetHoldKeepsOtherPark(true, false, false));
+        CHECK(PetHoldKeepsOtherPark(false, true, false));
+    }
+
     // N2: refused, then the bot's own next order is clear: the hold ends at once and the stance comes back.
     {
         PetIdleHoldState s;

@@ -145,8 +145,10 @@ class BlinkBackWiringTest(unittest.TestCase):
                 self.assertNotIn(needle, source)
 
     def test_plain_blink_stays_as_it_is(self):
-        self.assertNotIn("CastBlinkAction::Execute", self.mage)
-        self.assertNotIn("CastBlinkAction::Execute", self.header)
+        # The plain Blink's Execute is BlinkMindsLanding's alone (tools/test_blink_landing_wiring.py): nothing of this key.
+        execute = function_body(self.mage, "bool CastBlinkAction::Execute(Event& event)")
+        for needle in ("ClearOfIdle", "IdlePacks", "BlinkBackLineWakes", "blinkIdleRefusedMs"):
+            self.assertNotIn(needle, execute)
 
     def test_policy_and_docs_present(self):
         for name in ("FleeClearBackedOff", "BlinkBackLineWakes"):

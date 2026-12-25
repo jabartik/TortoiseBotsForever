@@ -231,6 +231,15 @@ class CallSites(unittest.TestCase):
                        "IsWithinLOSInMap", "GetVictim()", "SideRoomTargetAllowed("):
             self.assertIn(needle, predicate)
 
+    def test_healer_skips_a_member_behind_a_shut_gate_when_another_can_be_healed(self):
+        heal = text("ai/playerbot/strategy/values/PartyMemberToHeal.cpp")
+        self.assertIn('#include "playerbot/SideRoomGlue.h"', heal)
+        self.assertIn("HealNeedsWalk(candidate.inLos, bot->GetDistance(target), HealReachLimit(ai)) &&", heal)
+        # The route is only computed for a member that is a heal candidate.
+        self.assertLess(heal.index("if (!NeedsPartyHealing(candidate, bands))"),
+                        heal.index("SideRoomWalkRefused(ai, bot, target->GetPositionX(),"))
+        self.assertIn("DropSideRoomBlockedCandidates(candidates);", heal)
+
     def test_healer_trigger_and_run_bring(self):
         triggers = text("ai/playerbot/strategy/triggers/GenericTriggers.cpp")
         self.assertIn('#include "playerbot/SideRoomGlue.h"', triggers)

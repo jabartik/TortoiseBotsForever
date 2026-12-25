@@ -153,6 +153,11 @@ class PetHoldWiring(unittest.TestCase):
         persist = body(PLAYERBOT_CPP, "void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)")
         self.assertIn("idleHeld", persist)
 
+    def test_charm_end_does_not_restore_under_the_idle_hold(self):
+        charm = body(PLAYERBOT_CPP, "void PlayerbotAI::UpdateCharmedAllyPetHold()")
+        self.assertIn("PetHoldKeepsOtherPark(", charm)
+        self.assertIn("idlePetHold_.held && idlePetHoldGuid_ == pet->GetGUID()", charm)
+
 
 if __name__ == "__main__":
     unittest.main()

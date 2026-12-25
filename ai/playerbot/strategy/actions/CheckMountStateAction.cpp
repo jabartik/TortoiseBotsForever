@@ -16,6 +16,51 @@
 
 using namespace ai;
 
+namespace
+{
+// A living member on the bot's map, near enough to serve (MountFollowPolicy.h).
+bool CountsForTravelForm(Player* bot, Player* member, bool inTravelForm)
+{
+    return member && member->IsAlive() && member->IsInWorld() &&
+        member->GetMapId() == bot->GetMapId() && member->GetInstanceId() == bot->GetInstanceId() &&
+        ai::TravelFormGroupMemberCounts(bot->GetDistance(member), sPlayerbotAIConfig.sightDistance, inTravelForm);
+}
+
+// Somebody of the group is below the heal line and this bot can heal: a restoration shaman
+// leaves Ghost Wolf (the core refuses spells in a shapeshift form instead of stripping it).
+bool GroupMemberNeedsHeal(Player* bot, bool inTravelForm)
+{
+    if (!bot || !bot->GetGroup() || !PlayerbotAI::IsHeal(bot))
+        return false;
+    if (bot->GetClass() != CLASS_SHAMAN && bot->GetClass() != CLASS_DRUID)
+        return false;
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+    {
+        if (!CountsForTravelForm(bot, member, inTravelForm))
+            continue;
+        if (member->GetHealthPct() < sPlayerbotAIConfig.almostFullHealth)
+            return true;
+    }
+    return false;
+}
+
+bool GroupInFight(Player* bot, bool inTravelForm)
+{
+    if (!bot || !bot->GetGroup())
+        return false;
+    if (bot->GetClass() != CLASS_SHAMAN && bot->GetClass() != CLASS_DRUID)
+        return false;
+    for (Player* member : LiveGroupMembers(bot->GetGroup()))
+    {
+        if (!CountsForTravelForm(bot, member, inTravelForm))
+            continue;
+        if (member->IsInCombat() || !member->getAttackers().empty())
+            return true;
+    }
+    return false;
+}
+}
+
 uint64 extractGuid(WorldPacket& packet);
 
 bool CheckMountStateAction::Execute(Event& event)
@@ -144,8 +189,12 @@ bool CheckMountStateAction::Decide(Player* requester)
     facts.farFromLeader = farFromMaster;
     facts.botInCombat = bot->IsInCombat();
     facts.hasAttackers = hasAttackers;
+    facts.groupFights = GroupInFight(bot, travelForm);
+    facts.groupNeedsHeal = GroupMemberNeedsHeal(bot, travelForm);
     facts.hasEnemy = hasEnemy;
     facts.inCombatState = ai->IsStateActive(BotState::BOT_STATE_COMBAT);
+    groupFightsForTravelForm = facts.groupFights;
+    groupNeedsHealForTravelForm = facts.groupNeedsHeal;
 
     if (ai->HasStrategy("guard", ai->GetState()))
     {
@@ -437,7 +486,8 @@ bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
                 return pi > pj;
             return ai::StableMountTieBreak(sortGuid, i.GetSpellId()) < ai::StableMountTieBreak(sortGuid, j.GetSpellId());
         });
-    bool const travelFormBlocked = ai::TravelFormBlockedAfterFight(bot->IsInCombat(), AI_VALUE(bool, "has attackers"),
+    bool const travelFormBlocked = ai::TravelFormBlockedForGroup(bot->IsInCombat(),
+        AI_VALUE(bool, "has attackers"), groupFightsForTravelForm, groupNeedsHealForTravelForm,
         travelFormLeftForFight, WorldTimer::getMSTimeDiff(travelFormLeftAtMs, WorldTimer::getMSTime()));
     for (auto& mount : mountList)
     {
@@ -581,7 +631,7 @@ bool CheckMountStateAction::UnMount()
     bool const travelForm = !bot->IsMounted() && bot->GetShapeshiftForm() != FORM_NONE;
     if (travelForm)
     {
-        travelFormLeftForFight = bot->IsInCombat() || AI_VALUE(bool, "has attackers");
+        travelFormLeftForFight = bot->IsInCombat() || AI_VALUE(bool, "has attackers") || GroupInFight(bot, true) || GroupMemberNeedsHeal(bot, true);
         travelFormLeftAtMs = travelFormLeftForFight ? WorldTimer::getMSTime() : 0;
     }
 

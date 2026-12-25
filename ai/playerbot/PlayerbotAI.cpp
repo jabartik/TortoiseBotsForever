@@ -6808,7 +6808,9 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
         {
             Pet* pet = bot->GetPet();
             if (pet && pet->GetGUID() == charmHoldPetGuid_ && pet->GetReactState() == REACT_PASSIVE &&
-                pullHoldPetStance_ == kNoSavedStance && standLeashPetStance_ == kNoSavedStance)
+                !ai::PetHoldKeepsOtherPark(pullHoldPetStance_ != kNoSavedStance,
+                    standLeashPetStance_ != kNoSavedStance,
+                    idlePetHold_.held && idlePetHoldGuid_ == pet->GetGUID()))
                 pet->SetReactState(static_cast<ReactStates>(charmHoldPetStance_));
             charmHoldPetStance_ = kNoSavedStance;
             charmHoldPetGuid_.Clear();

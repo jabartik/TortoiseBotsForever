@@ -27,7 +27,7 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
     float const scanRadius = ai->GetRange("spell");
     Player* const master = ai->GetMaster();
 
-    // A living kill-first boss binds the tank: an add is a pick only off a healer or a cloth wearer.
+    // A living kill-first boss binds the tank: an add is a pick only off a healer under half health.
     Unit* const boundBoss = BoundKillFirstBoss(ai, bot);
 
     std::vector<AttackerOfNonTankCandidate> candidates;
@@ -76,8 +76,7 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
             continue;
 
         candidate.bossBound = boundBoss && unit != boundBoss;
-        candidate.victimIsCloth = victimPlayer->GetClass() == CLASS_MAGE || victimPlayer->GetClass() == CLASS_PRIEST ||
-            victimPlayer->GetClass() == CLASS_WARLOCK;
+        candidate.victimUnderHalf = victimPlayer->GetHealthPct() < 50.0f;
         candidate.heldCcMark = ccGuard.IsHeldCcMark(unit);
         if (candidate.heldCcMark)
             candidate.heldMarkTauntAllowed = CcHeldMarkTauntAllowed(tankTaunt,

@@ -20,6 +20,7 @@
 #include "playerbot/RaidTankRolePolicy.h"
 #include "playerbot/policy/class/BopTargetPolicy.h"
 #include "playerbot/strategy/actions/VictimEscapeActions.h"
+#include "playerbot/SideRoomGlue.h"
 #include "../../../runtime/CommandedGroupQuery.h"
 #include "ObjectAccessor.h"
 #include <algorithm>
@@ -353,6 +354,9 @@ Unit* PartyMemberToHeal::Calculate()
         // reserve classifies the candidate on the same effective health triage does, never on raw health.
         if (HealReserveRefusesTopUp(ai, bot, target, PredictedHealHealth(candidate)))
             return;
+        // One the healer sees within reach needs no walk and is never dropped for a shut gate.
+        candidate.sideRoomBlocked = HealNeedsWalk(candidate.inLos, bot->GetDistance(target), HealReachLimit(ai)) &&
+            SideRoomWalkRefused(ai, bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
         if (targets.emplace(candidate.guid, target).second)
             candidates.push_back(candidate);
     };
@@ -388,6 +392,10 @@ Unit* PartyMemberToHeal::Calculate()
                     player->GetHealthPct()))
                 addTarget(player, ai->IsTank(player), false);
     }
+
+    // SideRoomGates: a member behind a shut gate is no target while another living
+    // member below the heal line can still be reached.
+    DropSideRoomBlockedCandidates(candidates);
 
     // An out-of-LOS candidate is only a fallback: a visible one at the same
     // urgency wins, and with nobody visible the healer may walk into LOS only

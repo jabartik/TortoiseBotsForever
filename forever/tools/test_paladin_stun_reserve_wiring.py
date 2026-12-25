@@ -72,14 +72,15 @@ class PaladinStunsACast(unittest.TestCase):
             self.assertIn('"paladin stun target"', body[:body.index("\n    };")], klass)
 
     def test_the_pick(self):
-        body = function("Unit* PaladinStunTargetValue::Calculate()")
+        start = KICKS.index("Unit* ai::CastStunPick(PlayerbotAI* ai, char const* stunSpell)")
+        body = KICKS[start:KICKS.index("\n}\n", start)]
         # A stun counts whatever AiPlayerbot.InterruptAllowStun says; the probe refuses the immune and the bosses.
-        self.assertIn('ai->IsInterruptableSpellCasting(unit, "hammer of justice", true, true)', body)
+        self.assertIn("ai->IsInterruptableSpellCasting(unit, stunSpell, true, true)", body)
         # An unpulled mob is left alone: a stun would open the pull.
         self.assertIn("!unit->IsCreature() || unit->IsInCombat()", body)
         # No mana floor of its own: the stun costs less than the threat spell it could displace.
         self.assertNotIn("lowMana", body)
-        self.assertIn("TortoiseBots::PaladinStunConsiders(", body)
+        self.assertIn("TortoiseBots::CastStunConsiders(", body)
         self.assertIn("ai->IsTank(bot)", body)
         self.assertIn("AttackersValue::CharmedAllyForbidsHarmful(unit, bot)", body)
         self.assertIn("ai->CanCastSpell(spellId, unit, 0, true)", body)
