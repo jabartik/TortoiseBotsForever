@@ -105,11 +105,6 @@ bool SegmentSwimRefusedOnMap(Map* map, float ax, float ay, float az, float bx, f
         state);
 }
 
-bool OneWaterLineOnMap(Map* map, float ax, float ay, float az, float bx, float by, float bz, float maxYd)
-{
-    return OneWaterLine(ax, ay, az, bx, by, bz, maxYd, [map](float x, float y, float z) { return ProbeOnMap(map, x, y, z); });
-}
-
 bool SegmentWadeTraceOnMap(Map* map, float ax, float ay, float az, float bx, float by, float bz, WadeSample& out)
 {
     TerrainInfo const* terrain = map ? map->GetTerrain() : nullptr;

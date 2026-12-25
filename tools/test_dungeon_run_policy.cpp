@@ -127180,7 +127180,6 @@ static std::vector<std::string> RetryEvents(Run const& r)
 
 static std::string const kRowOrder = "move -524.2 164.2 -75.2";
 static std::string const kSwimOrder = "move -524.2 164.2 -57.2";
-static std::string const kStraightSwim = "move -524.2 164.2 -57.2 direct";
 
 static void TestRetryRefusedMoveKeyOffPausesAtOnce()
 {
@@ -127207,7 +127206,6 @@ static void TestRetryRefusedMoveGoesOnAtTheRowsHeight()
     std::uint32_t waited = 0;
     CHECK(NextOrder(r, f, waited) == kRowOrder);
     CHECK(waited >= 2000 && waited <= 2000 + 2 * kTickMs);
-    CHECK(!IsRetrySwimOrder(r, kRowOrder));
     CHECK(Tick(r, f).empty()); // taken: the walk goes on, nothing is sent again
     CHECK(RetryEvents(r).size() == 1 && Has(RetryEvents(r)[0], "1 of 3") && Has(RetryEvents(r)[0], "taken"));
     f.leadX = -524.2f;
@@ -127222,51 +127220,29 @@ static void TestRetryRefusedMoveThatStaysPausesWithTheSameText()
 {
     RetryRefusedMoveKey const key(true);
     DungeonPlan const plan = FloodedPit();
-    Facts f = AtTheSurface();
-    std::vector<std::string> log;
-    Run r = RefusedInThePit(plan, f, log);
-    std::uint32_t waited = 0, total = 0;
-    std::vector<std::string> sent;
-    for (char const* answer : {"unreachable: The lead bot has no walkable path to that point.",
-             "no-ground: The straight swim to the point is not in one body of water within 25 yd.",
-             "unreachable: The lead bot has no walkable path to that point."})
+    for (bool swimming : {true, false})
     {
-        sent.push_back(NextOrder(r, f, waited));
-        total += waited;
-        CHECK(r.state == State::Running);
-        CHECK(IsRetrySwimOrder(r, sent.back()) == (sent.size() == 2));
-        CHECK(!StallDirectRefused(r, sent.back(), answer));
-        OrderRefused(r, sent.back(), answer, &f);
-    }
-    CHECK((sent == std::vector<std::string>{kRowOrder, kStraightSwim, kSwimOrder}));
-    CHECK(total >= 6000 && total <= 6000 + 6 * kTickMs);
-    CHECK(r.state == State::Paused && r.note.find("cmd " + kSwimOrder + " refused: " + kSwimRefusal) == 0);
-    CHECK(r.unreachableMovePauses <= 1);
-    CHECK(RetryEvents(r).size() == 1 && Has(RetryEvents(r)[0], "3 of 3") && Has(RetryEvents(r)[0], "paused"));
-    // A resume has its retries again.
-    CHECK(Resume(r, ResumeKind::Player) && r.moveRetry.tries == 0);
-}
-
-static void TestRetryRefusedMoveLongLineOrDryLead()
-{
-    RetryRefusedMoveKey const key(true);
-    DungeonPlan const plan = FloodedPit();
-    for (int which = 0; which < 2; ++which)
-    {
-        Facts f = AtTheSurface(which == 0 ? -495.0f : -515.0f); // 29 yd from the point: the line is too long
-        f.leadInWater = which == 0;
+        Facts f = AtTheSurface();
+        f.leadInWater = swimming;
         std::vector<std::string> log;
         Run r = RefusedInThePit(plan, f, log);
+        std::uint32_t waited = 0, total = 0;
         std::vector<std::string> sent;
-        std::uint32_t waited = 0;
         for (int i = 0; i < 3; ++i)
         {
             sent.push_back(NextOrder(r, f, waited));
-            CHECK(!IsRetrySwimOrder(r, sent.back()));
+            total += waited;
+            CHECK(r.state == State::Running);
             OrderRefused(r, sent.back(), kSwimRefusal, &f);
         }
-        CHECK((sent == std::vector<std::string>{which == 0 ? kRowOrder : kSwimOrder, kSwimOrder, kSwimOrder}));
-        CHECK(r.state == State::Paused);
+        // Every retry at the row's own height, never a straight move.
+        CHECK((sent == std::vector<std::string>{kRowOrder, kRowOrder, kRowOrder}));
+        CHECK(total >= 6000 && total <= 6000 + 6 * kTickMs);
+        CHECK(r.state == State::Paused && r.note.find("cmd " + kSwimOrder + " refused: " + kSwimRefusal) == 0);
+        CHECK(r.unreachableMovePauses <= 1);
+        CHECK(RetryEvents(r).size() == 1 && Has(RetryEvents(r)[0], "3 of 3") && Has(RetryEvents(r)[0], "paused"));
+        // A resume has its retries again.
+        CHECK(Resume(r, ResumeKind::Player) && r.moveRetry.tries == 0);
     }
 }
 
@@ -127276,7 +127252,8 @@ static void TestRetryRefusedMoveOtherRefusalsAndRunsPauseAtOnce()
     DungeonPlan const plan = FloodedPit();
     // Another reason, at the first refusal and at a retry's.
     for (char const* answer : {"lead-unavailable: The lead bot is dead, on a taxi or teleporting.",
-             "off-mesh: The point is not on walkable ground.", "failed: the bot's engine could not carry the order out (fail:wrong-map)"})
+             "off-mesh: The point is not on walkable ground.", "no-ground: The point has no ground within 3 yd below it.",
+             "failed: the bot's engine could not carry the order out (fail:wrong-map)"})
     {
         for (bool atRetry : {false, true})
         {
@@ -127335,7 +127312,7 @@ static void TestRetryRefusedMoveFightAndPlayerPauseDuringTheWait()
         for (int i = 0; i < 6; ++i)
         {
             std::string const order = Tick(r, f);
-            CHECK(order != kRowOrder && order != kStraightSwim);
+            CHECK(order != kRowOrder);
         }
         CHECK(r.state == State::Running && !r.moveRetry.waiting && !r.moveRetry.sent);
         CHECK(RetryEvents(r).size() == 1 && Has(RetryEvents(r)[0], "0 of 3") && Has(RetryEvents(r)[0], "dropped"));
@@ -127356,7 +127333,6 @@ static void RetryRefusedMoveCases()
     TestRetryRefusedMoveKeyOffPausesAtOnce();
     TestRetryRefusedMoveGoesOnAtTheRowsHeight();
     TestRetryRefusedMoveThatStaysPausesWithTheSameText();
-    TestRetryRefusedMoveLongLineOrDryLead();
     TestRetryRefusedMoveOtherRefusalsAndRunsPauseAtOnce();
     TestRetryRefusedMoveFightAndPlayerPauseDuringTheWait();
 }

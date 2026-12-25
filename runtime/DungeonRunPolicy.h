@@ -17998,13 +17998,7 @@ inline bool NoPathStepBackTick(Run& r, const Facts& f, std::uint32_t dt, std::st
     return true;
 }
 
-// TortoiseBots.Run.RetryRefusedMove (runtime/NoPathStepBackPolicy.h, namespace RetryMove). Whether the straight move in
-// `order` is the retry's swim: the glue sends it to the lead bot alone, and only down one body of water.
-TB_RUN_FN bool IsRetrySwimOrder(const Run& r, const std::string& order)
-{
-    return r.moveRetry.sent && r.moveRetry.swim && order == r.moveRetry.order;
-}
-
+// TortoiseBots.Run.RetryRefusedMove (runtime/NoPathStepBackPolicy.h, namespace RetryMove).
 // The end of one run of retries: its one run event. The tries spent on the step stay spent.
 inline void MoveRetryEnd(Run& r, const std::string& how)
 {
@@ -18034,9 +18028,7 @@ inline bool MoveRetryRefused(Run& r, const std::string& order, const std::string
     bool const walk = r.phase == Phase::Walk && order == MoveOrder(r.walkX, r.walkY, r.walkGoalZ, false);
     if (!own && !walk)
         return false;
-    // The retry's own swim may be refused for any want of a way (no ground, no sight): that is the retry failing.
-    bool const noWay = own && m.swim ? IsPathRefusal(answer) || answer.compare(0, 4, "fail") == 0
-        : answer.compare(0, 11, "unreachable") == 0;
+    bool const noWay = answer.compare(0, 11, "unreachable") == 0;
     bool const allowed = Tuning().retryRefusedMove && !r.playerLed && facts && !facts->raid.on && r.state == State::Running &&
         Current(r);
     if (!noWay || !allowed || !MoveRetryQuiet(r, *facts))
@@ -18058,7 +18050,6 @@ inline bool MoveRetryRefused(Run& r, const std::string& order, const std::string
         m.first = order;
         m.answer = answer;
     }
-    m.goalZ = own ? m.goalZ : r.walkGoalZ;
     m.sent = false;
     if (m.tries >= RetryMove::kTries)
     {
@@ -18098,12 +18089,8 @@ inline bool MoveRetryTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
     ++m.tries;
     m.waiting = false;
     m.sent = true;
-    // Swimming: the first retry at the row's own height, the second straight down the water when it is short enough.
-    m.swim = f.leadInWater && m.tries == 2 && ai::PlanDistance(f.leadX, f.leadY, f.leadZ, m.x, m.y, m.goalZ) <= RetryMove::kSwimMaxYd;
-    order = m.swim ? MoveOrder(m.x, m.y, m.goalZ, true)
-        : f.leadInWater && m.tries == 1 ? MoveOrder(m.x, m.y, m.z, false)
-        : m.first;
-    m.order = WithoutStayRange(order);
+    order = MoveOrder(m.x, m.y, m.z, false); // the row's own height, not the swim height read for a walk over deep water
+    m.order = order;
     r.walkStillMs = 0;
     r.note = "a refused move: retry " + std::to_string(m.tries) + " of " + std::to_string(RetryMove::kTries) + ", cmd " + order;
     return true;
@@ -44864,7 +44851,7 @@ TB_RUN_FN bool StallStandIn(Run& r, bool found, float dx, float dy, float dz)
 // or the walk's own retries. True: it was that order.
 TB_RUN_FN bool StallDirectRefused(Run& r, const std::string& order, const std::string& answer)
 {
-    if (r.state != State::Running || r.phase != Phase::Walk || r.stallFallback != 1 || IsRetrySwimOrder(r, order) ||
+    if (r.state != State::Running || r.phase != Phase::Walk || r.stallFallback != 1 ||
         order != MoveOrder(r.walkX, r.walkY, r.walkGoalZ, true))
         return false;
     r.walkStillMs = kWalkRetryMs;

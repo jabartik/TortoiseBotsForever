@@ -198,18 +198,15 @@ namespace RetryMove {
 
 constexpr std::uint32_t kTries = 3;     // retries a step and walk point
 constexpr std::uint32_t kGapMs = 2000;  // the wait before each
-constexpr float kSwimMaxYd = 25.0f;     // the straight swim of the second retry, at most
 
 struct MoveRetryState
 {
     std::size_t step = static_cast<std::size_t>(-1); // the plan step the tries were spent on ...
     float x = 0.0f, y = 0.0f, z = 0.0f;              // ... and the walk's point (Run::walkX/Y/Z)
-    float goalZ = 0.0f;                              // Run::walkGoalZ: over deep water the surface
     std::uint32_t tries = 0;                         // retries sent
     std::uint32_t ms = 0;                            // the wait's clock
     bool waiting = false;                            // a retry is due
     bool sent = false;                               // a retry went out and no refusal has come back
-    bool swim = false;                               // that retry is the straight swim
     std::string order;                               // the retry order sent: its refusal goes on with the tries
     std::string first, answer;                       // the first refused order and its answer: the pause's own text
 };

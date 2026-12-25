@@ -596,32 +596,6 @@ int main()
     { Scene s; s.voidZ = 57.9f; CHECK(look(s, 58.4f) == L::WadeWay::Shallow && s.floorAsked == 0); }
     { Scene s; s.status = 0; CHECK(look(s, 58.4f) == L::WadeWay::Dry && s.floorAsked == 0); }
 
-    // ---- TortoiseBots.Run.RetryRefusedMove: the straight swim goes only down one body of water, 25 yd at most ----
-    {
-        // A pool with its surface at -56.6 everywhere for x < 0, another at -50 from x = 0 on.
-        auto pool = [](float x, float, float z)
-        {
-            L::LiquidProbe p;
-            p.known = true;
-            p.level = x < 0.0f ? -56.6f : -50.0f;
-            p.depthLevel = -75.2f;
-            p.typeFlags = L::kWadeTypeWater;
-            p.status = z > p.level + 2.0f ? 0x0u : z > p.level ? 0x2u : 0x8u;
-            return p;
-        };
-        CHECK(L::OneWaterLine(-20.0f, 0.0f, -56.6f, -10.4f, 0.0f, -57.2f, 25.0f, pool));    // along the surface
-        CHECK(L::OneWaterLine(-20.0f, 0.0f, -56.6f, -10.4f, 0.0f, -75.0f, 25.0f, pool));    // down in the same water
-        CHECK(!L::OneWaterLine(-40.0f, 0.0f, -56.6f, -10.4f, 0.0f, -57.2f, 25.0f, pool));   // 29.6 yd: too long
-        CHECK(!L::OneWaterLine(-10.0f, 0.0f, -56.6f, 5.0f, 0.0f, -57.2f, 25.0f, pool));     // into another water
-        CHECK(!L::OneWaterLine(-20.0f, 0.0f, -40.0f, -10.4f, 0.0f, -57.2f, 25.0f, pool));   // starts in the air
-        CHECK(!L::OneWaterLine(-20.0f, 0.0f, -56.6f, -10.4f, 0.0f, -54.0f, 25.0f, pool));   // ends above the surface
-        for (std::uint32_t const flags : { L::kWadeTypeMagma, L::kWadeTypeDarkWater })
-            CHECK(!L::OneWaterLine(-20.0f, 0.0f, -56.6f, -10.4f, 0.0f, -57.2f, 25.0f,
-                [&](float x, float y, float z) { L::LiquidProbe p = pool(x, y, z); p.typeFlags = flags; return p; }));
-        CHECK(!L::OneWaterLine(-20.0f, 0.0f, -56.6f, -10.4f, 0.0f, -57.2f, 25.0f,
-            [](float, float, float) { return L::LiquidProbe(); }));                          // nothing read
-    }
-
     if (failures)
         return 1;
     std::printf("RESULT: PASS (test_run_liquid)\n");

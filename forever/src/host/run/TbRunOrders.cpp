@@ -794,38 +794,6 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         return Refuse("lead-unavailable", "The lead bot is dead, on a taxi or teleporting.");
     if (!AiOf(lead))
         return Refuse("no-ai", "The lead bot has no AI.");
-    // TortoiseBots.Run.RetryRefusedMove: the second retry of a refused walk is a straight swim of the lead bot alone. No
-    // navmesh and no ground under it, so only down one body of water, in sight and short; the followers follow as ever.
-    if (p.direct && ctx.fromRun && ctx.runRec && DungeonRun::IsRetrySwimOrder(ctx.runRec->run, order))
-    {
-        Map* const map = lead->GetMap();
-        float const x = lead->GetPositionX(), y = lead->GetPositionY(), z = lead->GetPositionZ();
-        float const h = RemoteCommander::kDirectLosHeight;
-        float goalZ = p.z;
-        liquid::LiquidProbe const probe = liquid::ProbeOnMap(map, p.x, p.y, p.z);
-        float const collisionHeight = lead->GetCollisionHeight();
-        if (probe.known && liquid::SwimDeepPointOf(probe.status, probe.level, probe.depthLevel, probe.typeFlags, collisionHeight,
-                probe.damageSpell))
-            goalZ = ai::BotSwimPolicy::SwimGoalZ(p.z, probe.level, probe.depthLevel, collisionHeight, z, false);
-        if (!SwimOrder(ctx) || !Trinity::IsValidMapCoord(p.x, p.y, goalZ) ||
-            !liquid::OneWaterLineOnMap(map, x, y, z, p.x, p.y, goalZ, RetryMove::kSwimMaxYd))
-            return Refuse("no-ground", "The straight swim to the point is not in one body of water within 25 yd.");
-        if (!IsInLineOfSightCompat(map, x, y, z + h, p.x, p.y, goalZ + h))
-            return Refuse("no-los", "The lead bot has no line of sight to the point.");
-        Batch swimBatch(ctx.fromRun);
-        swimBatch.Add(lead, "move-direct", true, true);
-        swimBatch.Back().x = p.x;
-        swimBatch.Back().y = p.y;
-        swimBatch.Back().z = goalZ;
-        swimBatch.Back().map = lead->GetMapId();
-        swimBatch.Back().instance = lead->GetInstanceId();
-        swimBatch.Back().swimLine = true;
-        OrderAnswer refusal, swum;
-        if (!PreflightBatch(swimBatch, refusal))
-            return refusal;
-        Commit(ctx, order, nowMs, swimBatch, swum);
-        return Accept(swum, "lead", swum.bots);
-    }
     MovePoint wanted;
     wanted.x = p.x;
     wanted.y = p.y;

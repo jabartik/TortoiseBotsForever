@@ -1663,11 +1663,10 @@ TortoiseBots.Run.NoPathStepBack = 0
 #
 #    TortoiseBots.Run.RetryRefusedMove
 #        Description: In a bot-led five-man run, a plain move of the lead bot (also an approach to a pull) refused as
-#                     unreachable is ordered again up to 3 times, 2 s apart, with everybody living and nobody fighting,
-#                     before the run pauses with the same text. With the lead bot swimming the first retry takes the plan
-#                     row's own height and the second swims him straight to the point, only when the whole line is one
-#                     body of water of at most 25 yd. Any other refusal pauses at once. No teleport. Not in a raid or a
-#                     player-led run. Re-read by .reload config; a running run uses the new value on its next tick.
+#                     unreachable is ordered again up to 3 times, 2 s apart, at the plan row's own height, with everybody
+#                     living and nobody fighting, before the run pauses with the same text. Any other refusal pauses at
+#                     once. No teleport. Not in a raid or a player-led run. Re-read by .reload config; a running run uses
+#                     the new value on its next tick.
 #        Default:     0
 #
 
