@@ -296,7 +296,7 @@ def shipped():
 
 def _unguarded(stmt):
     """(the VALUES form, the guard text) of a guarded one-row insert (_GUARDED_INSERT), else (stmt, None)."""
-    m = _GUARDED_INSERT.match(stmt)
+    m = _GUARDED_INSERT.match(stmt) or _GUARDED_NEED_INSERT.match(stmt)
     return (f"{m.group(1)} VALUES ({m.group(2)})", m.group(3)) if m else (stmt, None)
 
 
@@ -3017,6 +3017,11 @@ def _parse_creature_guard(inner, source, stmt):
 _GUARDED_INSERT = re.compile(
     r"^(INSERT(?:\s+IGNORE)?\s+INTO\s+`?\w+`?\s*\([^)]*\))\s*SELECT\s+(.+?)\s+FROM\s+DUAL\s+WHERE\s+"
     r"(@\w+\s*=\s*\d+(?:\s+OR\s+@\w+\s*=\s*\d+)*)$", re.I | re.S)
+
+# A leg need only when the leg has none for that item yet: `@g = 1 AND NOT EXISTS (SELECT 1 FROM ai_dungeon_leg_need WHERE ...)`.
+_GUARDED_NEED_INSERT = re.compile(
+    r"^(INSERT\s+INTO\s+`?ai_dungeon_leg_need`?\s*\([^)]*\))\s*SELECT\s+(.+?)\s+FROM\s+DUAL\s+WHERE\s+"
+    r"(@\w+\s*=\s*\d+)\s+AND\s+NOT\s+EXISTS\s*\(SELECT\s+1\s+FROM\s+`?ai_dungeon_leg_need`?\s+WHERE\s+[^()]+\)$", re.I | re.S)
 
 
 def apply_migration(rows, units, text, name, source='<migration>', creatures=None):
