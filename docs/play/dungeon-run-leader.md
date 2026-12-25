@@ -812,6 +812,25 @@ targets or an event condition. A `wait_clear` can finish with an empty area. The
 creature appears or which event summons it. Spawn rows count even when their creatures appear only in a random
 group or during an event. Repeated C11 hints list all affected sequences on one line and rank below other checks.
 
+Check the walking map with `python3 forever/tools/plan_mesh_holes.py --plan blackfathom_deeps --mmaps /path/to/mmaps`
+or pass `--dump-plan FILE` for a single plan in the plan scout's SQL format. The checker uses the core's 3 × 5 × 3 yd
+search box and its taller 3 × 50 × 3 yd fallback. It reports a partial route over 5 yd short when the straight line has
+at least 8 yd without a walking polygon. It also reports ends outside both boxes, or outside the smaller box with a bare
+stretch of at least 8 yd. Missing map tiles go to standard error. Findings exit zero and a complete detour stays quiet.
+The checker uses consecutive row points, including variants. The `forever/data/plans/known-mesh-holes.tsv` file marks
+findings as `known` when the rows and coordinates match a passed run. Use `--known FILE` to read a different list.
+Build the optional checker with Detour from the pinned core checkout. Use the same command with `test_plan_mesh_holes`
+in place of `plan_mesh_holes` to build the synthetic map test, then run `./test_plan_mesh_holes`. The usual test run
+needs no Detour build.
+
+```sh
+CORE=/path/to/ForeverCore
+DETOUR=$(dirname "$(find "$CORE/dep" -name DetourNavMesh.h -print -quit)")
+MAP_HEADERS=$(dirname "$(find "$CORE/src" -name MapDefines.h -print -quit)")
+c++ -std=c++17 -O2 -I"$DETOUR" -I"$MAP_HEADERS" -I"$CORE/src/common" \
+    forever/tools/plan_mesh_holes.cpp "$DETOUR"/../Source/*.cpp -o plan_mesh_holes
+```
+
 ### Cost
 
 A running run ticks once per second with at most one local grid search near the lead bot, within 60 yd (a `wait_clear` row's own scan reaches past its radius, up to 120 yd, so a standing guard that walked off is still found by its spawn point).
