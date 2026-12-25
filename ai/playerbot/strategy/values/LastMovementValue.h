@@ -191,6 +191,8 @@ namespace ai
             reachWalkSight = other.reachWalkSight;
             reachWalkHealPick = other.reachWalkHealPick;
             reachWalkHostile = other.reachWalkHostile;
+            ownSideChaseTarget = other.ownSideChaseTarget;
+            ownSideChaseRange = other.ownSideChaseRange;
             sightClock = other.sightClock;
             healSightRefused = other.healSightRefused;
             healSightRefusedMs = other.healSightRefusedMs;
@@ -229,6 +231,7 @@ namespace ai
             movePathType = 0;
             splineId = 0;
             reachWalkSplineId = 0;
+            ownSideChaseTarget = ObjectGuid();
             sightClock = RangedSightClock();
             splineTravel = false;
             splineWalk = false;
@@ -331,6 +334,9 @@ namespace ai
         uint32 reachWalkSplineId = 0;
         float reachWalkRange = 0.0f;
         ObjectGuid reachWalkTarget;
+        // AiPlayerbot.RangedChaseOwnSide: the core chase under way to a slot on the bot's own side, and its distance.
+        ObjectGuid ownSideChaseTarget;
+        float ownSideChaseRange = 0.0f;
         // True when it is a healer's walk into sight of a friend (HealSightWalkPolicy.h); its end point.
         bool reachWalkSight = false;
         bool reachWalkHealPick = false; // the walk is to the heal pick: it ends when the pick moves on
