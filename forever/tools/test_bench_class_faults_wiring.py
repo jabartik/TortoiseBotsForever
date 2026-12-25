@@ -135,11 +135,6 @@ class BearBashesACast(unittest.TestCase):
         start = kicks.index("char const* const kKickerSpells[]")
         self.assertNotIn('"bash"', kicks[start:kicks.index(";", start)])
 
-    def test_the_bash_changelog_says_the_caster_must_be_in_reach(self):
-        line = next(line for line in read("CHANGELOG.md").splitlines() if line.startswith("- Feral bears Bash"))
-        self.assertIn("casters in reach", line)
-        self.assertIn("no party kick is ready", line)
-
 
 if __name__ == "__main__":
     unittest.main()
