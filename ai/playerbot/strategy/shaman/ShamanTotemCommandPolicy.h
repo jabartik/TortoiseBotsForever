@@ -266,6 +266,31 @@ inline bool TotemBlockedBySlotOrder(std::string const& totem, std::string const 
     return false;
 }
 
+// A saved slot order names the totem when that slot's order picks it.
+inline bool SavedOrderNamesTotem(std::string const& totem, std::string const storedOrders[4])
+{
+    for (int slot = 0; slot < 4; ++slot)
+        if (OrderedTotemForSlot(slot, storedOrders[slot]) == totem)
+            return true;
+    return false;
+}
+
+// A player's order passes the pack guard and the upkeep mana floor: either
+// the action runs as a player order (drop, ordered slot) or a saved slot
+// order names this totem.
+inline bool TotemOrderPassesGuards(bool playerOrdered, std::string const& totem, std::string const storedOrders[4])
+{
+    return playerOrdered || SavedOrderNamesTotem(totem, storedOrders);
+}
+
+// One slot of an explicit `drop`: queued only when its totem is chosen,
+// trained, not standing and accepted by the action; the command ACKs only
+// when at least one slot queued.
+inline bool TotemDropQueuesSlot(bool chosen, bool trained, bool standing, bool accepted)
+{
+    return chosen && trained && !standing && accepted;
+}
+
 // Should the automatic (non-manual, non-drop) rows fire right now?
 // auto (default) and prepull share one rule: combat, or the pre-pull window
 // while a fight is imminent (ready-check anchor / force-rebuff window).

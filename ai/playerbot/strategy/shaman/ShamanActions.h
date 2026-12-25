@@ -172,7 +172,12 @@ namespace ai
     {
     public:
         CastOrderedTotemAction(PlayerbotAI* ai, int slot, std::string const& name) : Action(ai, name), slot(slot) {}
-        bool Execute(Event& event) override { return ai->DoSpecificAction(Ordered(), event, true); }
+        bool Execute(Event& event) override
+        {
+            Player* const owner = event.getOwner() ? event.getOwner() : ai->GetMaster();
+            Event order("totem order", event.getParam(), owner);
+            return ai->DoSpecificAction(Ordered(), order, true);
+        }
         bool isUseful() override { return !Ordered().empty(); }
 
     private:
@@ -195,7 +200,7 @@ namespace ai
             {
                 time_t now = time(0);
                 SET_AI_VALUE2(time_t, "manual time", "last totem cast time", now);
-                if (IsAirTotem(name))
+                if (TotemNameIsAir(name))
                     SET_AI_VALUE2(time_t, "manual time", "last air totem cast time", now);
             }
             return ok;
@@ -219,9 +224,10 @@ namespace ai
                 if (!bot->IsInCombat() || !target || bot->GetDistance(target) > 10.0f)
                     return false;
             }
-            if ((IsAirTotem(name) || IsFireTotem(name)) && !playerOrder &&
+            bool const ordered = TotemOrderedByPlayer();
+            if (TotemNeedsWakeGuard(name, ordered) &&
                 CcGuard(ai).UninvolvedEnemyNear(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
-                    kTotemWakeGuardRangeYd))
+                    kTotemWakeGuardRangeYd, nullptr, true))
                 return false;
             if (!CastBuffSpellAction::isUseful())
                 return false;
@@ -229,7 +235,7 @@ namespace ai
             if (AI_VALUE2(bool, "has totem", name))
                 return false;
 
-            if (IsAirTotem(name))
+            if (TotemNameIsAir(name))
             {
                 time_t lastAir = AI_VALUE2(time_t, "manual time", "last air totem cast time");
                 if (lastAir && time(0) - lastAir < 4)
@@ -297,23 +303,15 @@ namespace ai
                 CastBuffSpellAction::getPrerequisites());
         }
 
-        static bool IsAirTotem(std::string const& totemName)
+        // True when the action was ordered by a player (drop, ordered slot)
+        // or a saved slot order names this totem: those pass the wake guard
+        // and the upkeep mana floor.
+        bool TotemOrderedByPlayer()
         {
-            return totemName == "windfury totem" ||
-                   totemName == "grace of air totem" ||
-                   totemName == "grounding totem" ||
-                   totemName == "nature resistance totem" ||
-                   totemName == "windwall totem" ||
-                   totemName == "sentry totem";
-        }
-
-        static bool IsFireTotem(std::string const& totemName)
-        {
-            return totemName == "searing totem" ||
-                   totemName == "magma totem" ||
-                   totemName == "flametongue totem" ||
-                   totemName == "fire resistance totem" ||
-                   totemName == "frost resistance totem";
+            std::string stored[4];
+            for (int slot = 0; slot < 4; ++slot)
+                stored[slot] = ai->GetAiObjectContext()->GetValue<std::string>("manual saved string", TotemOrderKey(slot))->Get();
+            return TotemOrderPassesGuards(playerOrder, name, stored);
         }
 
         bool HasAnyAirTotem()
@@ -512,7 +510,7 @@ namespace ai
         virtual bool isUseful() override
         {
             return ShamanTotemSlotWants(ai, bot, 1, name) && !AI_VALUE2(bool, "has totem", "flametongue totem") &&
-                HasManaForBuff() && CastTotemAction::isUseful();
+                (TotemOrderedByPlayer() || HasManaForBuff()) && CastTotemAction::isUseful();
         }
     };
 

@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
-- Shaman bots drop and keep their own totems when nobody else in the group is within totem reach, instead of refusing every totem slot as useless: enhancement shamans now place Searing, Windfury, Strength of Earth and Mana Spring for themselves in that case (the dummy traces refused Searing, Windfury/Grace and Mana Spring 33-35 times per fight); fire and air totems wait when a sleeping pack is within 20 yd, and the fire totem keeps the buff mana floor
+- Shaman bots drop and keep their own totems when nobody else in the group is within 100 yd, instead of refusing every totem slot as useless: enhancement shamans now place Searing, Windfury, Strength of Earth and Mana Spring for themselves in that case (the dummy traces refused totem rows 34 to 46 times per fight); only fire totems wait beside a sleeping hostile pack (within 20 yd; neutral creatures do not count), air, water and earth totems may stand beside idle creatures, and player totem orders pass the guard and the fire mana floor; an enhancement or tank shaman counts himself as a melee fighter, so Windfury and Strength of Earth stay for him beside casters
 - Enhancement shamans cast Earth Shock only above 40 % mana, except to interrupt a cast; Flame Shock and Stormstrike keep going below it (the dummy traces were under 10 % mana for 19 % of the fight)
 - Bots: a stealthed rogue or prowling cat druid now walks to its formation place beside a player who leads his own bots instead of standing still until he leaves the place's reach (a bot-led run is unchanged)
 - Player-tank guide: the end line counts a step walked past as passed even when it is killed later

@@ -8,8 +8,9 @@
 namespace ai
 {
     // Totems landing at the shaman's feet can wake a sleeping pack: fire
-    // totems attack and air totems stand within the same 20 yd totem reach. A
-    // sleeping enemy inside that reach vetoes the drop, as an area spell does.
+    // totems attack, so a hostile idle enemy inside 20 yd vetoes the drop, as
+    // an area spell does. Air, water and earth totems may stand beside idle
+    // creatures; neutral creatures never count.
     inline constexpr float kTotemWakeGuardRangeYd = 20.0f;
 
     // One walk of our own subgroup for the totem selection rule: melee vs
@@ -17,9 +18,9 @@ namespace ai
     // SameSubGroup gate (the ImbueAction pattern): totems only reach our
     // own party, so a far-away raid subgroup must not pick our totems.
     // Map + range gate: a same-subgroup mate on another map is not buffed.
-    // When nobody else is in reach the shaman counts as its own party, so a
-    // lone enhancement shaman still picks Windfury, Strength of Earth and
-    // Mana Spring for itself instead of the caster/empty defaults.
+    // A melee or tank shaman counts himself as a melee beneficiary even
+    // beside a caster party, so he keeps Windfury and Strength of Earth for
+    // his own swings; with nobody else in reach he is his own party.
     inline TotemSubgroupCensus ReadTotemSubgroup(PlayerbotAI* ai, Player* bot,
         bool* healerLowMana = nullptr, bool* casterLowMana = nullptr)
     {
@@ -64,16 +65,17 @@ namespace ai
             *healerLowMana = healerLow;
         if (casterLowMana)
             *casterLowMana = casterLow;
-        return AddSoloSelfToCensus(CountTotemSubgroup(members, count),
-            ai->IsMelee(bot), bot->GetMaxPower(POWER_MANA) > 0);
+        bool const selfMelee = ai->IsMelee(bot) || ai->IsTank(bot);
+        return AddShamanSelfToCensus(CountTotemSubgroup(members, count),
+            selfMelee, bot->GetMaxPower(POWER_MANA) > 0);
     }
 
-    // The totem one slot should hold right now for an auto row: a manual slot
-    // strategy wins, then an explicit saved order, then the subgroup census.
-    // Auto rows share one slot trigger, so without this the higher-priority
-    // wrong row (Windfury in a caster group, Mana Spring for a melee-only
-    // group) could win the tick before the chosen row lands.
-    inline bool ShamanTotemSlotWants(PlayerbotAI* ai, Player* bot, int slot, std::string const& totem)
+    // The totem one slot should hold right now: a manual slot strategy wins,
+    // then an explicit saved order, then the subgroup auto pick. Auto rows
+    // share one slot trigger, so the wrong row (Windfury in a caster group,
+    // Mana Spring for a melee-only group) is refused before it wins the tick;
+    // the addon's `drop` command asks the same function for its slot totem.
+    inline std::string ShamanTotemChoiceForSlot(PlayerbotAI* ai, Player* bot, int slot)
     {
         struct ManualRow { char const* strategy; char const* action; };
         static ManualRow const earth[] = {
@@ -111,28 +113,29 @@ namespace ai
         case 1: manual = fire; manualCount = 4; break;
         case 2: manual = water; manualCount = 5; break;
         case 3: manual = air; manualCount = 5; break;
-        default: return true;
+        default: return "";
         }
         for (int i = 0; i < manualCount; ++i)
             if (ai->HasStrategy(manual[i].strategy, BotState::BOT_STATE_COMBAT))
-                return totem == manual[i].action;
+                return manual[i].action;
 
         std::string const stored = NormalizeSavedTotemOrder(slot,
             ai->GetAiObjectContext()->GetValue<std::string>("manual saved string", TotemOrderKey(slot))->Get());
         std::string const ordered = OrderedTotemForSlot(slot, stored);
         if (!ordered.empty())
-            return totem == ordered;
+            return ordered;
         if (!stored.empty() && stored != "auto")
-            return false;
+            return "";
 
         TotemSubgroupCensus const census = ReadTotemSubgroup(ai, bot);
-        switch (slot)
-        {
-        case 0: return totem == BestEarthTotemForSubgroup(census, ai->HasSpell("strength of earth totem"));
-        case 1: return totem == "searing totem";
-        case 2: return totem == BestWaterTotemForSubgroup(census, ai->HasSpell("mana spring totem"), ai->HasSpell("healing stream totem"));
-        case 3: return totem == BestAirTotemForSubgroup(census, ai->HasSpell("windfury totem"), ai->HasSpell("grace of air totem"));
-        default: return true;
-        }
+        return TotemAutoChoiceForSlot(census, slot,
+            ai->HasSpell("strength of earth totem"),
+            ai->HasSpell("mana spring totem"), ai->HasSpell("healing stream totem"),
+            ai->HasSpell("windfury totem"), ai->HasSpell("grace of air totem"));
+    }
+
+    inline bool ShamanTotemSlotWants(PlayerbotAI* ai, Player* bot, int slot, std::string const& totem)
+    {
+        return ShamanTotemChoiceForSlot(ai, bot, slot) == totem;
     }
 }

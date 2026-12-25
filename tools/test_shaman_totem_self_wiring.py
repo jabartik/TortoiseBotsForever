@@ -28,7 +28,7 @@ class ShamanTotemSelfWiring(unittest.TestCase):
         actions = (SHAMAN / "ShamanActions.h").read_text()
         self.assertIn('#include "ShamanTotemSubgroup.h"', triggers)
         self.assertIn("inline TotemSubgroupCensus ReadTotemSubgroup", subgroup)
-        self.assertIn("AddSoloSelfToCensus(", subgroup)
+        self.assertIn("AddShamanSelfToCensus(", subgroup)
         self.assertIn('ai->IsMelee(bot)', subgroup)
         totem_body = class_body(actions, "CastTotemAction")
         self.assertIn("TotemDropForNearbyGroup(", totem_body)

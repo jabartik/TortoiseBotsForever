@@ -22,6 +22,16 @@
 
 namespace
 {
+    bool PlayerOrderedEvent(PlayerbotAI* ai, ai::Event& event)
+    {
+        if (!ai)
+            return false;
+        Player* const requester = event.getOwner();
+        return ai::IsPlayerOrder(requester != nullptr, requester == ai->GetBot(),
+            requester && (!requester->GetSession() || requester->GetSession()->IsBot()),
+            event.getSource() == "tb run order");
+    }
+
     bool SpellActionOnCooldown(Player* bot, ai::Action* action)
     {
         ai::CastSpellAction* const cast = dynamic_cast<ai::CastSpellAction*>(action);
@@ -493,12 +503,14 @@ bool Engine::DoNextAction(Unit* unit, int depth, bool minimal, bool isStunned)
             {
                 bool isUseful = false;
                 ai->ClearLastCastCheckFail();
+                action->SetPlayerOrder(PlayerOrderedEvent(ai, event));
                 if (!isStunned || action->isUsefulWhenStunned())
                 {
                     // E2E green: PerformanceMonitor stub
                     isUseful = action->isUseful();
 // E2E green: pmo stub
                 }
+                action->SetPlayerOrder(false);
 
                 if (isUseful)
                 {
@@ -932,10 +944,7 @@ ActionResult Engine::ExecuteAction(const std::string& name, Event& event)
             ClearActionFailures(action, event);
             // E2E green: PerformanceMonitor stub
             // A player's own order (`do blizzard`) is carried out: isUseful knows it is one.
-            Player* const requester = event.getOwner();
-            bool const ordered = ai::IsPlayerOrder(requester != nullptr, requester == ai->GetBot(),
-                requester && (!requester->GetSession() || requester->GetSession()->IsBot()),
-                event.getSource() == "tb run order");
+            bool const ordered = PlayerOrderedEvent(ai, event);
             action->SetPlayerOrder(ordered);
             bool isUseful = action->isUseful();
             action->SetPlayerOrder(false);
@@ -995,7 +1004,7 @@ bool Engine::QueueAction(const std::string& name, float relevance, const Event& 
     return true;
 }
 
-bool Engine::CanExecuteAction(const std::string& name, bool isUseful, bool isPossible)
+bool Engine::CanExecuteAction(const std::string& name, bool isUseful, bool isPossible, bool playerOrder)
 {
     bool result = true;
     ActionNode* actionNode = CreateActionNode(name);
@@ -1004,6 +1013,7 @@ bool Engine::CanExecuteAction(const std::string& name, bool isUseful, bool isPos
         Action* action = InitializeAction(actionNode);
         if (action)
         {
+            action->SetPlayerOrder(playerOrder);
             if (isUseful)
             {
                 result &= action->isUseful();
@@ -1013,6 +1023,7 @@ bool Engine::CanExecuteAction(const std::string& name, bool isUseful, bool isPos
             {
                 result &= action->isPossible();
             }
+            action->SetPlayerOrder(false);
         }
 
         delete actionNode;

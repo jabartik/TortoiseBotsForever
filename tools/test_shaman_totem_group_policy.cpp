@@ -1,4 +1,5 @@
 #include "../ai/playerbot/strategy/shaman/ShamanTotemGroupPolicy.h"
+#include "../ai/playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -10,14 +11,18 @@
     } \
 } while (0)
 
-using ai::AddSoloSelfToCensus;
+using ai::AddShamanSelfToCensus;
 using ai::BestAirTotemForSubgroup;
 using ai::BestEarthTotemForSubgroup;
 using ai::BestWaterTotemForSubgroup;
 using ai::CountTotemSubgroup;
 using ai::ManaTideShouldFire;
+using ai::TotemAutoChoiceForSlot;
 using ai::TotemDropForNearbyGroup;
 using ai::TotemGroupMember;
+using ai::TotemNameIsAir;
+using ai::TotemNameIsFire;
+using ai::TotemNeedsWakeGuard;
 using ai::TotemSubgroupCensus;
 
 static TotemSubgroupCensus CasterGroup()
@@ -77,20 +82,59 @@ int main()
     std::puts("  [PASS] earth picks strength for melee, empty for casters");
 
     // Solo shaman: nobody else in totem reach means the shaman is its own party.
-    TotemSubgroupCensus soloMelee = AddSoloSelfToCensus(solo, true, true);
+    TotemSubgroupCensus soloMelee = AddShamanSelfToCensus(solo, true, true);
     CHECK(soloMelee.members == 1 && soloMelee.meleeAttackers == 1 && soloMelee.manaUsers == 1);
     CHECK(BestAirTotemForSubgroup(soloMelee, true, true) == "windfury totem");
     CHECK(BestEarthTotemForSubgroup(soloMelee, true) == "strength of earth totem");
     CHECK(BestWaterTotemForSubgroup(soloMelee, true, true) == "mana spring totem");
-    TotemSubgroupCensus soloCaster = AddSoloSelfToCensus(solo, false, true);
+    TotemSubgroupCensus soloCaster = AddShamanSelfToCensus(solo, false, true);
     CHECK(soloCaster.members == 1 && soloCaster.meleeAttackers == 0 && soloCaster.manaUsers == 1);
     CHECK(BestAirTotemForSubgroup(soloCaster, true, true) == "grace of air totem");
     CHECK(BestEarthTotemForSubgroup(soloCaster, true) == "");
     CHECK(BestWaterTotemForSubgroup(soloCaster, true, true) == "mana spring totem");
-    // A real party census keeps the shaman out of its own beneficiary counts.
-    TotemSubgroupCensus party = AddSoloSelfToCensus(caster, true, true);
-    CHECK(party.members == caster.members && party.meleeAttackers == 0 && party.manaUsers == caster.manaUsers);
-    std::puts("  [PASS] solo shaman counts itself, party census stays party-only");
+    std::puts("  [PASS] solo shaman counts itself");
+    // M4/M5: a melee shaman (enhancement, tank) counts himself as a melee
+    // beneficiary even beside a caster party: Windfury and Strength of Earth
+    // stay for his own swings.
+    TotemSubgroupCensus partyMelee = AddShamanSelfToCensus(caster, true, true);
+    CHECK(partyMelee.members == caster.members && partyMelee.meleeAttackers == 1 && partyMelee.manaUsers == caster.manaUsers);
+    CHECK(BestAirTotemForSubgroup(partyMelee, true, true) == "windfury totem");
+    CHECK(BestEarthTotemForSubgroup(partyMelee, true) == "strength of earth totem");
+    CHECK(BestWaterTotemForSubgroup(partyMelee, true, true) == "mana spring totem");
+    // Restoration/elemental shamans (not melee) keep the caster picks.
+    TotemSubgroupCensus partyCaster = AddShamanSelfToCensus(caster, false, true);
+    CHECK(partyCaster.members == caster.members && partyCaster.meleeAttackers == 0 && partyCaster.manaUsers == caster.manaUsers);
+    CHECK(BestAirTotemForSubgroup(partyCaster, true, true) == "grace of air totem");
+    CHECK(BestEarthTotemForSubgroup(partyCaster, true) == "");
+    std::puts("  [PASS] melee shaman counts himself in a party, casters unchanged");
+    // M3: one auto choice function for the action rows and the drop command.
+    CHECK(TotemAutoChoiceForSlot(partyMelee, 0, true, true, true, true, true) == "strength of earth totem");
+    CHECK(TotemAutoChoiceForSlot(partyMelee, 1, true, true, true, true, true) == "searing totem");
+    CHECK(TotemAutoChoiceForSlot(partyMelee, 2, true, true, true, true, true) == "mana spring totem");
+    CHECK(TotemAutoChoiceForSlot(partyMelee, 3, true, true, true, true, true) == "windfury totem");
+    CHECK(TotemAutoChoiceForSlot(partyCaster, 3, true, true, true, true, true) == "grace of air totem");
+    CHECK(TotemAutoChoiceForSlot(partyCaster, 0, true, true, true, true, true) == "");
+    std::puts("  [PASS] slot auto choice is one function");
+    // M1: only fire totems wait beside an idle creature; orders pass; neutral
+    // creatures never count.
+    CHECK(TotemNameIsFire("searing totem") && TotemNameIsFire("magma totem"));
+    CHECK(TotemNameIsAir("windfury totem") && TotemNameIsAir("grace of air totem"));
+    CHECK(TotemNeedsWakeGuard("searing totem", false));
+    CHECK(TotemNeedsWakeGuard("magma totem", false));
+    CHECK(!TotemNeedsWakeGuard("searing totem", true));
+    CHECK(!TotemNeedsWakeGuard("windfury totem", false));
+    CHECK(!TotemNeedsWakeGuard("grace of air totem", false));
+    CHECK(!TotemNeedsWakeGuard("mana spring totem", false));
+    CHECK(!TotemNeedsWakeGuard("healing stream totem", false));
+    CHECK(!TotemNeedsWakeGuard("strength of earth totem", false));
+    ai::AreaEnemyFacts neutral;
+    neutral.horizontalDistance = 5.0f;
+    neutral.combatReach = 0.0f;
+    neutral.attackable = true;
+    neutral.neutral = true;
+    CHECK(!ai::UninvolvedEnemyInReach(neutral, 20.0f, true));
+    CHECK(ai::UninvolvedEnemyInReach(neutral, 20.0f, false));
+    std::puts("  [PASS] only fire totems wait beside an idle hostile, neutral never counts");
 
     // Group totem drop rule: alone in reach still drops for self; covered members stop it.
     CHECK(TotemDropForNearbyGroup(false, false));

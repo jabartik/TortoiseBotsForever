@@ -52,13 +52,13 @@ The shaman tank spec is Not on ForeverCore yet.
 <summary>Totem orchestration details</summary>
 
 Shamans maintain 4-element totem sets tailored to group composition:
-- **Earth Totem:** Drops *Strength of Earth Totem* if melee allies are present and the spell is known; otherwise the slot stays empty.
+- **Earth Totem:** Drops *Strength of Earth Totem* if a melee fighter is in the party or the shaman fights in melee (enhancement, tank) and the spell is known; otherwise the slot stays empty.
 - Reacts to fears with *Tremor Totem* and to runners with *Earthbind Totem*.
 - **Fire Totem:** Drops *Searing Totem* on single targets and *Magma Totem* on packs.
 - **Fire Nova:** a burst around whichever fire totem is standing (10 yd, 10 s cooldown), fired on packs. It leaves the totem up, so a tank can drop *Magma Totem* and burst from it.
 - **Water Totem:** Drops *Mana Spring Totem* if mana users are present; *Healing Stream Totem* otherwise. Reacts to poison and disease with cleansing totems.
-- **Air Totem:** Drops *Windfury Totem* for melee groups; drops *Grace of Air Totem* for casters. Reacts to incoming enemy spells with *Grounding Totem*.
-- A shaman with nobody else in the group within totem reach counts as its own party, so it drops the totems its own spec can use (*Searing*, and for enhancement *Windfury*, *Strength of Earth* and *Mana Spring*) instead of standing every slot down. Fire and air totems are not dropped beside a sleeping pack.
+- **Air Totem:** Drops *Windfury Totem* for melee groups (an enhancement or tank shaman counts himself); drops *Grace of Air Totem* for casters. Reacts to incoming enemy spells with *Grounding Totem*.
+- A shaman with no groupmate within 100 yd counts as its own party, so it drops the totems its own spec can use (*Searing*, and for enhancement *Windfury*, *Strength of Earth* and *Mana Spring*) instead of standing every slot down. Only fire totems wait beside a sleeping hostile pack (within 20 yd; neutral creatures do not count); a `.bot totem` order and the addon's `drop` pass that guard and the fire mana floor.
 - **Out of Combat:** Totems drop in combat and in the pre-pull window (ready check / rebuff) only — never otherwise out of combat, so a following bot leaves no totems behind in town.
 - After the fight *Totemic Recall* refunds the standing set, and nothing re-drops it out of combat, so the refund sticks until the next fight.
 - `.bot totem` `mode manual` quiets the automatic rows.

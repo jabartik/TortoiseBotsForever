@@ -17,6 +17,9 @@ using ai::NormalizeTotemOrder;
 using ai::OrderedTotemForSlot;
 using ai::ParseTotemDropMode;
 using ai::ParseTotemSetList;
+using ai::SavedOrderNamesTotem;
+using ai::TotemDropQueuesSlot;
+using ai::TotemOrderPassesGuards;
 using ai::TotemAutoRowsFire;
 using ai::TotemicRecallShouldFire;
 using ai::TotemDropMode;
@@ -159,6 +162,23 @@ int main()
     CHECK(!TotemDropWantsSlot(true, "mana spring totem"));
     CHECK(!TotemDropWantsSlot(false, ""));
     std::puts("  [PASS] drop queues free slots only");
+
+    // M2: a saved slot order names its totem and passes the guards; a drop
+    // slot counts only when the action accepts it.
+    std::string const noOrders[4] = {"", "auto", "", ""};
+    std::string const savedAir[4] = {"", "auto", "", "windfury totem"};
+    CHECK(SavedOrderNamesTotem("windfury totem", savedAir));
+    CHECK(!SavedOrderNamesTotem("grace of air totem", savedAir));
+    CHECK(TotemOrderPassesGuards(false, "windfury totem", savedAir));
+    CHECK(!TotemOrderPassesGuards(false, "grace of air totem", savedAir));
+    CHECK(TotemOrderPassesGuards(true, "searing totem", noOrders));
+    CHECK(!TotemOrderPassesGuards(false, "searing totem", noOrders));
+    CHECK(TotemDropQueuesSlot(true, true, false, true));
+    CHECK(!TotemDropQueuesSlot(true, true, false, false));
+    CHECK(!TotemDropQueuesSlot(false, true, false, true));
+    CHECK(!TotemDropQueuesSlot(true, false, false, true));
+    CHECK(!TotemDropQueuesSlot(true, true, true, true));
+    std::puts("  [PASS] saved orders and player orders pass, drop counts only accepted slots");
 
     // `set` takes exactly four comma-separated words, each valid for its slot.
     {

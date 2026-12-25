@@ -20,7 +20,7 @@
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/run/TbRunHooks.h"
 #include "playerbot/strategy/shaman/ShamanTotemCommandPolicy.h"
-#include "playerbot/strategy/shaman/ShamanTotemGroupPolicy.h"
+#include "playerbot/strategy/shaman/ShamanTotemSubgroup.h"
 #include "TbBotMgr.h"
 
 
@@ -163,68 +163,6 @@ void SendTotemLine(Player* requester, Player* bot, PlayerbotAI* ai)
         DisplayMode(StoredMode(ai)), JoinKnown(trained)));
 }
 
-// Subgroup census for one bot (TB Totem.cpp TotemDropCensus, the trigger's
-// ReadTotemSubgroup shape): own-subgroup live mates on the same map within
-// 100 yd. Hunters count as melee (pet swings), warriors/rogues always, feral
-// druids and melee-flagged shamans too.
-ai::TotemSubgroupCensus TotemDropCensus(PlayerbotAI* ai, Player* bot)
-{
-    ai::TotemGroupMember members[6];
-    std::uint8_t count = 0;
-    Group* group = bot ? bot->GetGroup() : nullptr;
-    if (group && bot)
-    {
-        for (Group::MemberSlot const& slot : group->GetMemberSlots())
-        {
-            Player* member = ObjectAccessor::FindPlayer(slot.guid);
-            if (!member || member == bot || !member->IsInWorld())
-                continue;
-            if (!group->SameSubGroup(bot, member))
-                continue;
-            if (member->GetMapId() != bot->GetMapId() || bot->GetDistance(member) > 100.0f)
-                continue;
-            if (!member->IsAlive())
-                continue;
-            uint8 cls = member->GetClass();
-            bool melee = cls == CLASS_WARRIOR || cls == CLASS_ROGUE || cls == CLASS_HUNTER ||
-                (cls == CLASS_DRUID && ai->IsTank(member)) || (cls == CLASS_SHAMAN && ai->IsMelee(member));
-            bool mana = member->GetMaxPower(POWER_MANA) > 0;
-            if (count < 6)
-                members[count++] = ai::TotemGroupMember{false, melee, mana};
-        }
-    }
-    return ai::CountTotemSubgroup(members, count);
-}
-
-std::string TotemWantForBot(PlayerbotAI* ai, Player* bot, int slot)
-{
-    if (!ai)
-        return std::string();
-    std::string const stored = ai::NormalizeSavedTotemOrder(slot, StoredOrder(ai, slot));
-    std::string const ordered = ai::OrderedTotemForSlot(slot, stored);
-    if (!ordered.empty())
-        return ordered;
-    // Explicit "none" ("") holds the slot empty; auto/unset resolves the
-    // subgroup pick at drop time (drop never forces a totem the subgroup
-    // would not want — caster groups keep earth empty the same way).
-    if (!stored.empty() && stored != "auto")
-        return std::string();
-    ai::TotemSubgroupCensus census = TotemDropCensus(ai, bot);
-    switch (slot)
-    {
-    case 0:
-        return ai::BestEarthTotemForSubgroup(census, ai->HasSpell("strength of earth totem"));
-    case 2:
-        return ai::BestWaterTotemForSubgroup(census,
-            ai->HasSpell("mana spring totem"), ai->HasSpell("healing stream totem"));
-    case 3:
-        return ai::BestAirTotemForSubgroup(census,
-            ai->HasSpell("windfury totem"), ai->HasSpell("grace of air totem"));
-    default:
-        return std::string();
-    }
-}
-
 bool IsShamanBot(Player* bot)
 {
     return bot && bot->GetClass() == CLASS_SHAMAN;
@@ -245,6 +183,14 @@ bool QueueTotem(PlayerbotAI* ai, Player* bot, std::string const& want, Player* r
         return false;
     ai::Event dropEvent("totem drop", std::string(), requester);
     return engine->QueueAction(want, ai::ACTION_PASSTROUGH, dropEvent);
+}
+
+// The action itself must accept the totem as a player order before `drop`
+// counts it: ACK only for a totem that will actually be placed.
+bool TotemCanBeQueued(PlayerbotAI* ai, std::string const& want)
+{
+    ai::Engine* engine = ai ? ai->GetCurrentEngine() : nullptr;
+    return engine && engine->CanExecuteAction(want, true, false, true);
 }
 
 bool HasTotemUp(PlayerbotAI* ai, std::string const& want)
@@ -367,10 +313,12 @@ void HandleTotemVerb(Player* requester, std::string_view args)
             std::uint32_t placed = 0;
             for (int slot = 0; slot < 4; ++slot)
             {
-                std::string const want = TotemWantForBot(ai, bot, slot);
-                if (want.empty() || !ai->HasSpell(want))
-                    continue;
-                if (HasTotemUp(ai, want))
+                std::string const want = ai::ShamanTotemChoiceForSlot(ai, bot, slot);
+                bool const chosen = !want.empty();
+                bool const trained = chosen && ai->HasSpell(want);
+                bool const standing = trained && HasTotemUp(ai, want);
+                bool const accepted = trained && !standing && TotemCanBeQueued(ai, want);
+                if (!ai::TotemDropQueuesSlot(chosen, trained, standing, accepted))
                     continue;
                 if (QueueTotem(ai, bot, want, requester))
                     ++placed;
