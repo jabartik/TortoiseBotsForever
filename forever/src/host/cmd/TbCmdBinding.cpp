@@ -1390,15 +1390,66 @@ void ShrinkToNormal(ObjectGuid commander, Meta& m)
 
 // ---- `.tb master ... none` (TbCmdBindingLifePure.h Successor) ----
 
-// The record's members that keep their bind when the command releases `released`.
+bool MemberEnded(ObjectGuid member)
+{
+    return CharacterGone(member) || HireLifecycle::Instance().HireEnded(member);
+}
+
+// The record's members that keep their bind when the command releases `released` (L::Staying).
 std::vector<uint64_t> OthersOf(ObjectGuid commander, Meta const& m, std::vector<ObjectGuid> const& released)
 {
-    std::vector<uint64_t> others;
+    std::vector<L::RecordMember> members;
     for (ObjectGuid member : m.members)
-        if (std::find(released.begin(), released.end(), member) == released.end() && h3::StoredCommander(member) == commander &&
-            !L::FindBg(Get().bg, member.GetCounter()))
-            others.push_back(member.GetCounter());
-    return others;
+        members.push_back({ member.GetCounter(), h3::StoredCommander(member).GetCounter(), MemberEnded(member),
+            L::FindBg(Get().bg, member.GetCounter()) != nullptr });
+    std::vector<uint64_t> counters;
+    for (ObjectGuid bot : released)
+        counters.push_back(bot.GetCounter());
+    return L::Staying(commander.GetCounter(), members, counters);
+}
+
+// A member that can never come back leaves the record with its table entry: it holds nothing.
+void DropEndedMembers(ObjectGuid commander, Meta& m)
+{
+    m.members.erase(std::remove_if(m.members.begin(), m.members.end(), [&](ObjectGuid member) {
+        if (!MemberEnded(member))
+            return false;
+        if (h3::StoredCommander(member) == commander)
+            h3::SetCommander(member, ObjectGuid::Empty);
+        return true;
+    }), m.members.end());
+}
+
+// The lead is released and no other member stands in its party: the record and its row go, and nothing else. Every other bot keeps its own entry
+// and its master; an offline one is bound again when it logs in under that commander.
+void EndRecordKeepBinds(ObjectGuid commander)
+{
+    State& s = Get();
+    auto const it = s.metas.find(commander);
+    if (it == s.metas.end())
+        return;
+    for (Follower const& follower : it->second.followers)
+        RestoreFollower(follower, it->second.lead);
+    DropPending(commander);
+    s.metas.erase(it);
+    store::Erase(commander.GetCounter());
+    s.log.Retain(StandingKeys());
+    sLog.outString("TortoiseBots: the commander binding of %s ended with the release of its lead: no other bound bot is in that party, they keep their commander",
+        NameOf(commander).c_str());
+}
+
+// After a hand-over: a bot that is not in the new lead's party gets its own follow target back (as when it left). Left as followers, they alone
+// would end the binding on the next tick.
+void DropDepartedFollowers(Meta& m, Group* group)
+{
+    for (auto it = m.followers.begin(); it != m.followers.end();)
+        if (group->IsMember(it->guid))
+            ++it;
+        else
+        {
+            RestoreFollower(*it, m.lead);
+            it = m.followers.erase(it);
+        }
 }
 
 std::vector<L::PartyBot> PartyBinds(Group* group)
@@ -1415,30 +1466,18 @@ std::vector<L::PartyBot> PartyBinds(Group* group)
 
 std::string ReleaseRefusal(std::vector<Player*> const& bots)
 {
-    State const& s = Get();
-    std::vector<ObjectGuid> released;
     std::vector<uint64_t> counters;
     for (Player* bot : bots)
         if (bot)
-        {
-            released.push_back(bot->GetGUID());
             counters.push_back(bot->GetGUID().GetCounter());
-        }
     for (Player* bot : bots)
     {
         if (!bot || !bot->GetGroup())
             continue;
-        ObjectGuid const commander = h3::CommanderGuid(bot->GetGUID());
-        if (commander.IsEmpty())
+        if (h3::CommanderGuid(bot->GetGUID()).IsEmpty())
             continue;
-        std::vector<L::PartyBot> const party = PartyBinds(bot->GetGroup());
-        if (L::BoundThrough(bot->GetGUID().GetCounter(), counters, party))
+        if (L::BoundThrough(bot->GetGUID().GetCounter(), counters, PartyBinds(bot->GetGroup())))
             return std::string(bot->GetName()) + " passes its commander's orders on to other bots of its party (a dungeon run, or a bind to it): stop the run or release those bots first.";
-        auto const it = s.metas.find(commander);
-        if (it == s.metas.end() || !it->second.restored || it->second.lead != bot->GetGUID())
-            continue;
-        if (!L::MayReleaseLead(commander.GetCounter(), OthersOf(commander, it->second, released), party))
-            return std::string(bot->GetName()) + " holds this binding and none of its other bots in the party can take it over: release those by name first (an offline one has to log in), or bring one into the party.";
     }
     return std::string();
 }
@@ -1480,6 +1519,8 @@ void NoteMaster(std::vector<Player*> const& bots, std::vector<L::Kind> const& ki
                     return std::find(addressed.begin(), addressed.end(), member) != addressed.end() && h3::CommanderGuid(member) != cmd;
                 }), m.members.end());
             bool const leadReleased = std::find(addressed.begin(), addressed.end(), m.lead) != addressed.end() && h3::CommanderGuid(m.lead) != cmd;
+            if (leadReleased && m.restored)
+                DropEndedMembers(cmd, m);
             std::vector<uint64_t> const others = OthersOf(cmd, m, addressed);
             if (m.members.empty() || (leadReleased && others.empty()))
             {
@@ -1492,6 +1533,12 @@ void NoteMaster(std::vector<Player*> const& bots, std::vector<L::Kind> const& ki
             ObjectGuid const previousLead = m.lead;
             Player* const released = leadReleased && m.restored ? InWorld(m.lead) : nullptr;
             uint64_t const successor = released && released->GetGroup() ? L::Successor(cmd.GetCounter(), others, PartyBinds(released->GetGroup())) : 0;
+            if (leadReleased && m.restored && !successor)
+            {
+                // None of the others stands in the released lead's party (offline, or elsewhere): no record can be held through them.
+                EndRecordKeepBinds(cmd);
+                continue;
+            }
             if (successor)
             {
                 m.lead = PlayerGuid(successor);
@@ -1505,6 +1552,8 @@ void NoteMaster(std::vector<Player*> const& bots, std::vector<L::Kind> const& ki
                 m.lead = NormalBoundTo(cmd).empty() ? m.members.front() : NormalBoundTo(cmd).front();
             if (m.lead != previousLead)
                 SyncFollowers(cmd, m, previousLead);       // the followers pointed at the released lead get their own targets back
+            if (successor)
+                DropDepartedFollowers(m, released->GetGroup());
             if (m.members.size() != before || m.lead != previousLead)
                 SaveRow(cmd, m);
         }

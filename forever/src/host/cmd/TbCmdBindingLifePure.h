@@ -81,6 +81,26 @@ struct PartyBot
     bool alive = true;
 };
 
+// One member of the record, as the server knows it now.
+struct RecordMember
+{
+    uint64_t bot = 0;
+    uint64_t commander = 0;             // h3's stored entry (kept while the bot is offline)
+    bool ended = false;                 // it can never come back: a deleted character or an ended hire
+    bool bg = false;                    // bound inside a match: no member of the record
+};
+
+// The record's members that stay bound to `commander` when the command releases `released`: offline and departed ones too, ended ones never.
+inline std::vector<uint64_t> Staying(uint64_t commander, std::vector<RecordMember> const& members, std::vector<uint64_t> const& released)
+{
+    std::vector<uint64_t> staying;
+    for (RecordMember const& member : members)
+        if (member.commander == commander && !member.ended && !member.bg &&
+            std::find(released.begin(), released.end(), member.bot) == released.end())
+            staying.push_back(member.bot);
+    return staying;
+}
+
 // A binding is found through its lead, so a release that takes the lead leaves it to another bot: one of `others` (the record's members that stay)
 // that is still `commander`'s and stands in the released lead's party, a living one first, then the record's order. 0 = none can.
 inline uint64_t Successor(uint64_t commander, std::vector<uint64_t> const& others, std::vector<PartyBot> const& party)
@@ -96,12 +116,6 @@ inline uint64_t Successor(uint64_t commander, std::vector<uint64_t> const& other
                     dead = member;
             }
     return dead;
-}
-
-// May the release take the lead? Not when others stay and none of them can take it over: the record would end for them too.
-inline bool MayReleaseLead(uint64_t commander, std::vector<uint64_t> const& others, std::vector<PartyBot> const& party)
-{
-    return others.empty() || Successor(commander, others, party) != 0;
 }
 
 // Is a bot that stays bound to `bot` (a run binds the party to its tank; the access check resolves that one hop to the tank's commander)? Releasing

@@ -9,7 +9,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Party chat: the healers of a party or raid now share the 60 s limit, so one of them says a drink, near-empty or ready line, not each of them.
 - Raising with a player costs fewer path searches. An invite no longer dismisses a hired bot who is in another group, and no answer tells you to `.bot logout` a hire.
 - With `TortoiseBots.Run.TankTakesReachEnemy` (off) a run's tank that may not walk to its target takes an attacker in melee range after 3 s, and goes back later.
-- `.tb master <bot> none` releases only the named bot: the party and the other bots' binding stay, or the command is refused (`lead-held`). Nobody is removed from the party.
+- `.tb master <bot> none` releases only the named bot: nobody leaves the party and the other bots keep their master. It is refused (`lead-held`) while bots are bound to that bot itself (a run).
 - `.tb master` with a party member who does not lead no longer dissolves the party: the bot takes its new master, the party stays as it is.
 - A bot's pet that is dismissed, mounted away or replaced while the bot holds it passive no longer stays passive: the same pet gets its old stance back when it returns.
 - Dungeon runs, off by default: with `TortoiseBots.Run.FollowShutDoorWaitSec = N` a five-man bot-led run member waits up to N s at a shut door instead of following through it, and the lead bot waits for him; one `gate-wait` event per wait
