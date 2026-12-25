@@ -827,7 +827,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                     in.anyoneBelowHealth = wounded;
                     in.masterOnSameMap = master->IsInWorld() && master->IsAlive() &&
                         master->GetMap() == bot->GetMap();
-                    in.masterDistanceYd = in.masterOnSameMap ? sServerFacade.GetDistance2d(bot, master) : 0.0f;
+                    in.masterDistanceYd = in.masterOnSameMap ? bot->GetDistance(master) : 0.0f;
                     in.msSincePlayerOrder = orderedMs ? nowMs - orderedMs : ai::kDrinkHoldOrderGapMs + 1;
                     in.msPlayerStill = masterStillSeen ? nowMs - masterStillSinceMs : 0;
                     newHold = ai::FollowDrinkHoldNext(followDrinkHold, in);
