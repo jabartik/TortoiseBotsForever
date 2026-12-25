@@ -128574,11 +128574,11 @@ static void RetryRefusedMoveCases()
 
 int main()
 {
+    SetTuning(BeforeOnePointOh());
     TestNoPathStepBackPlaysOneStepAndReaches();
     TestNoPathStepBackPausesAsBefore();
     TestNoPathStepBackIsBounded();
     TestNoPathStepBackSpots();
-    SetTuning(BeforeOnePointOh());
     TestShippedTuningScenarios();
     TestIdleFishHoldsNoRowAndIsNotPulled();
     TestBitingFishIsFoughtAsBefore();
