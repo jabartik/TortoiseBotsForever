@@ -135,6 +135,23 @@ enum class StayEnd : std::uint8_t
     RunOver,     // still in it when the dungeon run ended
 };
 
+// The ticket's interval: from the tick of the decision to leave to the first look outside the effect. Death, the effect's
+// end, a teleport or the run's end before that are counted apart, not in the mean.
+enum class HazardExitEnd : std::uint8_t
+{
+    Landed,
+    Dead,
+    EffectEnded,
+    Teleport,
+    RunOver,
+};
+
+struct HazardExitEvent
+{
+    std::uint32_t ms = 0; // landed: decision tick to the first look outside the effect
+    HazardExitEnd end = HazardExitEnd::Landed;
+};
+
 // Which of a bot's ground effect auras count: a harmful one whose effect is still in the world, laid by no player or pet, and one the
 // step-out would take (DynObjIsHostileHazard).
 inline bool HazardAuraCounts(bool positive, bool effectInWorld, bool casterPlayerControlled, bool casterFriendly, float radius)
@@ -151,6 +168,7 @@ struct HazardAura
     std::uint32_t tickSpellId = 0;
     Id effect{};
     float cx = 0.0f, cy = 0.0f;
+    float radius = 0.0f; // the effect's own radius
     bool soughtUnknown = false; // a boss rule of the map has bots stand in this spell's cloud; whether this one does was not asked
 };
 
@@ -287,6 +305,48 @@ inline std::string FormatHazardRunLine(HazardLongest const& longest)
     return std::string("longest in a harmful effect: ") + RoleName(longest.role) + " " + seconds;
 }
 
+// Hazard-exit line: the interrupt line's shape over landed exits, the apart endings beside it.
+struct HazardExitCounts
+{
+    BucketCounts landed;
+    std::uint64_t dead = 0, ended = 0, teleport = 0, runOver = 0;
+
+    bool Empty() const { return !landed.n && !dead && !ended && !teleport && !runOver; }
+};
+
+inline std::string FormatHazardExitLine(Role role, HazardExitCounts const& c)
+{
+    char meanBuf[32];
+    std::snprintf(meanBuf, sizeof(meanBuf), "%.1f", c.landed.MeanMs());
+    return std::string("[REACTION] hazard-exit") +
+        " role=" + RoleName(role) +
+        " n=" + std::to_string(c.landed.n) +
+        " mean=" + meanBuf +
+        " max=" + std::to_string(c.landed.maxMs) +
+        " b50=" + std::to_string(c.landed.b50) +
+        " b100=" + std::to_string(c.landed.b100) +
+        " b150=" + std::to_string(c.landed.b150) +
+        " b250=" + std::to_string(c.landed.b250) +
+        " b500=" + std::to_string(c.landed.b500) +
+        " gt500=" + std::to_string(c.landed.gt500) +
+        " dead=" + std::to_string(c.dead) +
+        " ended=" + std::to_string(c.ended) +
+        " teleport=" + std::to_string(c.teleport) +
+        " run_over=" + std::to_string(c.runOver);
+}
+
+inline std::vector<std::string> FormatHazardExitWindowLines(std::array<HazardExitCounts, 3> const& snap)
+{
+    std::vector<std::string> out;
+    for (Role role : { Role::Tank, Role::Healer, Role::Dps })
+    {
+        HazardExitCounts const& c = snap[std::size_t(role)];
+        if (!c.Empty())
+            out.push_back(FormatHazardExitLine(role, c));
+    }
+    return out;
+}
+
 // Per-bot state: the stays under way, one for each harmful spell on the bot (overlapping clouds of one spell are one stay).
 template <class Id>
 class BotHazardState
@@ -332,6 +392,12 @@ public:
             if (!open.used)
                 continue;
             Claim(open, open.cx, open.cy);
+            if (open.exitOpen)
+            {
+                exits_.push_back(HazardExitEvent{ 0, HazardExitEnd::RunOver });
+                open.exitOpen = false;
+                open.exitDone = true;
+            }
             open.stay.insideMs = nowMs - open.cameMs;
             open.stay.end = StayEnd::RunOver;
             open.stay.tankStayed = StayedByOrder(open);
@@ -339,6 +405,25 @@ public:
             open = Open{};
         }
         return ended;
+    }
+
+    std::vector<HazardExitEvent> TakeExitEvents()
+    {
+        std::vector<HazardExitEvent> out;
+        out.swap(exits_);
+        return out;
+    }
+
+    // A teleport breaks off every stay under way; an exit waiting for its landing counts apart as teleport.
+    std::vector<HazardExitEvent> OnTeleport()
+    {
+        for (Open const& open : open_)
+            if (open.used && open.exitOpen)
+                exits_.push_back(HazardExitEvent{ 0, HazardExitEnd::Teleport });
+        std::vector<HazardExitEvent> out;
+        out.swap(exits_);
+        Reset();
+        return out;
     }
 
     // Damage the bot took by `spellId`.
@@ -386,12 +471,22 @@ public:
                 }
                 open.cx = aura->cx;
                 open.cy = aura->cy;
+                open.radius = aura->radius;
                 open.toldToStay = open.toldToStay && toldToStay; // told to stay for all of it, or he counts like anybody
                 open.stay.soughtUnknown = open.stay.soughtUnknown || aura->soughtUnknown;
+                CheckExit(open, alive, x, y, nowMs);
                 Watch(open, x, y, nowMs);
                 continue;
             }
+            CheckExit(open, alive, x, y, nowMs);
             open.stay.end = !alive ? StayEnd::Dead : effectAlive(open.effect) ? StayEnd::Out : StayEnd::EffectEnded;
+            if (open.exitOpen)
+            {
+                exits_.push_back(HazardExitEvent{ 0, open.stay.end == StayEnd::Dead ? HazardExitEnd::Dead
+                    : HazardExitEnd::EffectEnded });
+                open.exitOpen = false;
+                open.exitDone = true;
+            }
             if (open.stay.end == StayEnd::Out)
                 Watch(open, x, y, nowMs); // the step that took him out may be his first one away
             // A death under a stay order is no healed tank: it counts like any other.
@@ -420,9 +515,32 @@ private:
         std::uint32_t tickSpellId = 0;
         std::uint32_t cameMs = 0;
         float cx = 0.0f, cy = 0.0f;
+        float radius = 0.0f;
         float nearestYd = 0.0f; // the closest he has been to the centre in this stay
+        std::uint32_t exitStartMs = 0;
+        bool exitOpen = false;
+        bool exitDone = false;
         HazardStay stay;
     };
+
+    void CheckExit(Open& open, bool alive, float x, float y, std::uint32_t nowMs)
+    {
+        if (!open.exitOpen)
+            return;
+        if (!alive)
+        {
+            exits_.push_back(HazardExitEvent{ 0, HazardExitEnd::Dead });
+            open.exitOpen = false;
+            open.exitDone = true;
+            return;
+        }
+        if (open.radius > 0.0f && Distance(x, y, open.cx, open.cy) > open.radius)
+        {
+            exits_.push_back(HazardExitEvent{ nowMs - open.exitStartMs, HazardExitEnd::Landed });
+            open.exitOpen = false;
+            open.exitDone = true;
+        }
+    }
 
     static float Distance(float ax, float ay, float bx, float by)
     {
@@ -450,6 +568,11 @@ private:
         std::uint32_t const reaction = after > 0 ? std::uint32_t(after) : 0u;
         if (open.stay.reactionMs == kHazardNoTime || reaction < open.stay.reactionMs)
             open.stay.reactionMs = reaction;
+        if (!open.exitOpen && !open.exitDone)
+        {
+            open.exitOpen = true;
+            open.exitStartMs = orderMs_;
+        }
     }
 
     static void Watch(Open& open, float x, float y, std::uint32_t nowMs)
@@ -480,6 +603,7 @@ private:
         free->cameMs = nowMs;
         free->cx = aura.cx;
         free->cy = aura.cy;
+        free->radius = aura.radius;
         free->nearestYd = Distance(x, y, aura.cx, aura.cy);
         free->stay.spellId = aura.spellId;
         free->stay.soughtUnknown = aura.soughtUnknown;
@@ -487,6 +611,7 @@ private:
     }
 
     std::array<Open, kMaxOpen> open_{};
+    std::vector<HazardExitEvent> exits_;
     std::uint32_t lastLookMs_ = 0;
     std::uint32_t orderMs_ = 0;
     float orderX_ = 0.0f, orderY_ = 0.0f;
@@ -542,6 +667,20 @@ public:
         kicks_[Index(role)].seenSumMs += sinceStartMs;
     }
 
+    void RecordHazardExit(Role role, HazardExitEvent const& exit)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        HazardExitCounts& c = hazardExits_[Index(role)];
+        switch (exit.end)
+        {
+            case HazardExitEnd::Landed:      c.landed.AddSample(exit.ms); break;
+            case HazardExitEnd::Dead:        ++c.dead; break;
+            case HazardExitEnd::EffectEnded: ++c.ended; break;
+            case HazardExitEnd::Teleport:    ++c.teleport; break;
+            case HazardExitEnd::RunOver:     ++c.runOver; break;
+        }
+    }
+
     std::array<KickCounts, 3> TakeKickSnapshot()
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -584,6 +723,14 @@ public:
         return copy;
     }
 
+    std::array<HazardExitCounts, 3> TakeHazardExitSnapshot()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::array<HazardExitCounts, 3> copy = hazardExits_;
+        hazardExits_ = {};
+        return copy;
+    }
+
     // The longest stay of any of these bots since each was last asked (a run asks at its start and at its end).
     HazardLongest TakeHazardLongest(std::vector<std::uint64_t> const& botKeys)
     {
@@ -615,6 +762,7 @@ public:
         roles_ = {};
         kicks_ = {};
         hazards_ = {};
+        hazardExits_ = {};
         lines_.clear();
         longest_.clear();
     }
@@ -636,6 +784,7 @@ private:
     std::array<BucketCounts, 3> roles_{};
     std::array<KickCounts, 3> kicks_{};
     std::array<HazardCounts, 3> hazards_{};
+    std::array<HazardExitCounts, 3> hazardExits_{};
     std::vector<std::string> lines_;
     std::map<std::uint64_t, HazardLongest> longest_;
 };
@@ -649,6 +798,12 @@ inline void RecordHazardStays(std::vector<HazardStay> const& ended, std::uint64_
         agg.RecordHazardStay(botKey, bot, role, stay);
         fight.Add(stay);
     }
+}
+
+inline void RecordHazardExits(std::vector<HazardExitEvent> const& exits, Role role, ReactionAggregator& agg)
+{
+    for (HazardExitEvent const& exit : exits)
+        agg.RecordHazardExit(role, exit);
 }
 
 // What one look reads of the bot.
@@ -671,11 +826,13 @@ void HazardLook(BotHazardState<Id>& state, HazardCounts& fight, ReactionAggregat
 {
     std::vector<HazardStay> const ended =
         state.OnLook(bot.nowMs, bot.alive, bot.toldToStay, bot.x, bot.y, auras, effectAlive);
+    std::vector<HazardExitEvent> const exits = state.TakeExitEvents();
     bool const over = !bot.inCombat && !state.AnyOpen();
-    if (ended.empty() && (!over || fight.Empty()))
+    if (ended.empty() && exits.empty() && (!over || fight.Empty()))
         return;
     Role const role = roleOf();
     RecordHazardStays(ended, bot.key, bot.name, role, fight, agg);
+    RecordHazardExits(exits, role, agg);
     if (over && !fight.Empty())
     {
         agg.QueueHazardLine(FormatHazardFightLine(bot.name, role, fight));

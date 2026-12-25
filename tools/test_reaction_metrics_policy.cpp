@@ -417,6 +417,111 @@ int main()
         CHECK(rx::FormatHazardRunLine(agg.TakeHazardLongest({ 9 })) == "longest in a harmful effect: dps 60.0");
     }
 
+    // #1281 hazard exit: from the tick the bot is ordered out to the first look outside the effect.
+    {
+        rx::ReactionAggregator agg;
+        using Aura = rx::HazardAura<int>;
+        std::vector<Aura> const cloud{ Aura{ 17742, 17742, 1, 100.0f, 100.0f, 6.0f } };
+        std::vector<Aura> const none;
+        auto const alive = [](int) { return true; };
+        auto const gone = [](int) { return false; };
+
+        // Ordered at 1000 ms; outside (distance > 6 yd) at 1750 ms: one 750 ms sample.
+        rx::BotHazardState<int> bot;
+        bot.OnLook(0, true, false, 101.0f, 100.0f, cloud, alive);
+        bot.OnOrder(1000, 100.0f, 100.0f);
+        bot.OnLook(1250, true, false, 102.0f, 100.0f, cloud, alive);
+        bot.OnLook(1500, true, false, 104.0f, 100.0f, cloud, alive);
+        bot.OnLook(1750, true, false, 107.0f, 100.0f, cloud, alive);
+        auto exits = bot.TakeExitEvents();
+        CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Landed && exits[0].ms == 750);
+        rx::RecordHazardExits(exits, rx::Role::Dps, agg);
+        // A second order in the same stay is not a second sample.
+        bot.OnOrder(2000, 100.0f, 100.0f);
+        bot.OnLook(2250, true, false, 107.0f, 100.0f, cloud, alive);
+        CHECK(bot.TakeExitEvents().empty());
+        auto const out = bot.OnLook(4000, true, false, 107.0f, 100.0f, none, alive);
+        CHECK(out.size() == 1 && out[0].end == rx::StayEnd::Out);
+        CHECK(bot.TakeExitEvents().empty());
+
+        // An early order is the decision tick, even when the aura lands later.
+        rx::BotHazardState<int> early;
+        early.OnOrder(1000, 100.0f, 100.0f);
+        early.OnLook(1250, true, false, 101.0f, 100.0f, cloud, alive);
+        early.OnLook(1500, true, false, 103.0f, 100.0f, cloud, alive);
+        early.OnLook(2000, true, false, 107.0f, 100.0f, cloud, alive);
+        exits = early.TakeExitEvents();
+        CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Landed && exits[0].ms == 1000);
+
+        // Death, effect end and teleport before he is outside: counted apart, not in the mean.
+        rx::BotHazardState<int> dead;
+        dead.OnLook(0, true, false, 101.0f, 100.0f, cloud, alive);
+        dead.OnOrder(500, 100.0f, 100.0f);
+        dead.OnLook(1000, false, false, 102.0f, 100.0f, cloud, alive);
+        exits = dead.TakeExitEvents();
+        CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Dead);
+        rx::RecordHazardExits(exits, rx::Role::Tank, agg);
+
+        rx::BotHazardState<int> ended;
+        ended.OnLook(0, true, false, 101.0f, 100.0f, cloud, alive);
+        ended.OnOrder(500, 100.0f, 100.0f);
+        ended.OnLook(1000, true, false, 102.0f, 100.0f, none, gone);
+        exits = ended.TakeExitEvents();
+        CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::EffectEnded);
+        rx::RecordHazardExits(exits, rx::Role::Healer, agg);
+
+        rx::BotHazardState<int> tp;
+        tp.OnLook(0, true, false, 101.0f, 100.0f, cloud, alive);
+        tp.OnOrder(500, 100.0f, 100.0f);
+        tp.OnLook(750, true, false, 102.0f, 100.0f, cloud, alive);
+        exits = tp.OnTeleport();
+        CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Teleport);
+        rx::RecordHazardExits(exits, rx::Role::Dps, agg);
+
+        // A run that ends while he walks out counts apart too; a bot who leaves with no order is not measured.
+        rx::BotHazardState<int> run;
+        run.OnLook(0, true, false, 101.0f, 100.0f, cloud, alive);
+        run.OnOrder(500, 100.0f, 100.0f);
+        run.OnLook(750, true, false, 102.0f, 100.0f, cloud, alive);
+        auto const closed = run.CloseAll(1000);
+        CHECK(closed.size() == 1 && closed[0].end == rx::StayEnd::RunOver);
+        exits = run.TakeExitEvents();
+        CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::RunOver);
+        rx::RecordHazardExits(exits, rx::Role::Dps, agg);
+
+        rx::BotHazardState<int> walker;
+        walker.OnLook(0, true, false, 101.0f, 100.0f, cloud, alive);
+        walker.OnLook(500, true, false, 108.0f, 100.0f, cloud, alive);
+        walker.OnLook(1000, true, false, 108.0f, 100.0f, none, alive);
+        CHECK(walker.TakeExitEvents().empty());
+
+        // The line has the interrupt line's shape over landed exits; apart counts beside it.
+        auto const snap = agg.TakeHazardExitSnapshot();
+        auto const& dps = snap[std::size_t(rx::Role::Dps)];
+        CHECK(dps.landed.n == 1 && dps.landed.MeanMs() == 750.0);
+        CHECK(dps.landed.maxMs == 750 && dps.landed.b500 == 0 && dps.landed.gt500 == 1);
+        CHECK(dps.dead == 0 && dps.ended == 0 && dps.teleport == 1 && dps.runOver == 1);
+        auto const lines = rx::FormatHazardExitWindowLines(snap);
+        CHECK(lines.size() == 3);
+        CHECK(lines.size() == 3 && lines[2] ==
+            "[REACTION] hazard-exit role=dps n=1 mean=750.0 max=750 b50=0 b100=0 b150=0 b250=0 b500=0 gt500=1 dead=0 ended=0 teleport=1 run_over=1");
+        CHECK(rx::FormatHazardExitWindowLines(agg.TakeHazardExitSnapshot()).empty());
+
+        // HazardLook drives it from looks: the look outside ends the exit; the stay line still follows.
+        rx::BotHazardState<int> state;
+        rx::HazardCounts fight;
+        auto const role = [] { return rx::Role::Healer; };
+        rx::HazardBotLook look{ 0, true, true, false, 101.0f, 100.0f, 21, "Vztheal" };
+        rx::HazardLook(state, fight, agg, look, cloud, alive, role);
+        state.OnOrder(500, 100.0f, 100.0f);
+        look.nowMs = 750; look.x = 102.0f;
+        rx::HazardLook(state, fight, agg, look, cloud, alive, role);
+        look.nowMs = 1000; look.x = 108.0f; look.inCombat = false;
+        rx::HazardLook(state, fight, agg, look, std::vector<Aura>{}, alive, role);
+        auto const heal = agg.TakeHazardExitSnapshot();
+        CHECK(heal[std::size_t(rx::Role::Healer)].landed.n == 1 && heal[std::size_t(rx::Role::Healer)].landed.sumMs == 500);
+    }
+
     std::printf("%s: %d checks, %d failed\n", g_fail ? "FAIL" : "PASS", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

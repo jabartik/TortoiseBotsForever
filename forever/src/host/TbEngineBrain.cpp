@@ -1516,6 +1516,8 @@ std::vector<std::string> TakeReactionMetricLines()
         lines.push_back(std::move(line));
     for (std::string& line : ai::reaction::FormatHazardWindowLines(agg.TakeHazardSnapshot()))
         lines.push_back(std::move(line));
+    for (std::string& line : ai::reaction::FormatHazardExitWindowLines(agg.TakeHazardExitSnapshot()))
+        lines.push_back(std::move(line));
     return lines;
 }
 

@@ -474,12 +474,24 @@ void PlayerbotAI::NoteReactionHazardOrder(float cloudX, float cloudY)
 void PlayerbotAI::CloseReactionHazard()
 {
     std::vector<ai::reaction::HazardStay> const ended = m_reactionHazard.CloseAll(WorldTimer::getMSTime());
-    if (ended.empty())
+    std::vector<ai::reaction::HazardExitEvent> const exits = m_reactionHazard.TakeExitEvents();
+    if (ended.empty() && exits.empty())
         return;
     ai::reaction::Role const role = IsTank(bot) ? ai::reaction::Role::Tank
         : (IsHeal(bot) ? ai::reaction::Role::Healer : ai::reaction::Role::Dps);
     ai::reaction::RecordHazardStays(ended, bot->GetGUID().GetCounter(), bot->GetName(), role, m_reactionHazardFight,
         ai::reaction::GlobalReactionAggregator());
+    ai::reaction::RecordHazardExits(exits, role, ai::reaction::GlobalReactionAggregator());
+}
+
+void PlayerbotAI::NoteReactionHazardTeleport()
+{
+    std::vector<ai::reaction::HazardExitEvent> const exits = m_reactionHazard.OnTeleport();
+    if (exits.empty())
+        return;
+    ai::reaction::Role const role = IsTank(bot) ? ai::reaction::Role::Tank
+        : (IsHeal(bot) ? ai::reaction::Role::Healer : ai::reaction::Role::Dps);
+    ai::reaction::RecordHazardExits(exits, role, ai::reaction::GlobalReactionAggregator());
 }
 
 // AiPlayerbot.ReactionMetrics (#1281): one look at the harmful ground auras on the bot. The aura is the truth. It only observes:
@@ -491,7 +503,10 @@ void PlayerbotAI::TickReactionHazard()
         return;
     if (!bot->IsInWorld() || bot->IsBeingTeleported())
     {
-        m_reactionHazard.Reset();
+        if (bot->IsBeingTeleported())
+            NoteReactionHazardTeleport();
+        else
+            m_reactionHazard.Reset();
         return;
     }
 
@@ -510,7 +525,8 @@ void PlayerbotAI::TickReactionHazard()
                 caster && caster->GetCharmerOrOwnerPlayerOrPlayerItself() != nullptr,
                 caster && sServerFacade.IsFriendlyTo(caster, bot), dyn->GetRadius()))
             continue;
-        ai::reaction::HazardAura<ObjectGuid> seen{ aura->GetId(), aura->GetId(), dyn->GetGUID(), dyn->GetPositionX(), dyn->GetPositionY() };
+        ai::reaction::HazardAura<ObjectGuid> seen{ aura->GetId(), aura->GetId(), dyn->GetGUID(), dyn->GetPositionX(),
+            dyn->GetPositionY(), dyn->GetRadius() };
         for (SpellEffectInfo const& effect : aura->GetSpellInfo()->GetEffects())
             if (effect.TriggerSpell)
             {

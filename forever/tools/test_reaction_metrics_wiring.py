@@ -122,6 +122,9 @@ class ReactionMetricsWiringTest(unittest.TestCase):
         self.assertIn("engine::TakeHazardStayLines()", read("forever/src/TbBotMgr.cpp"))
         brain = read("forever/src/host/TbEngineBrain.cpp")
         self.assertIn("FormatHazardWindowLines(agg.TakeHazardSnapshot())", brain)
+        self.assertIn("FormatHazardExitWindowLines(agg.TakeHazardExitSnapshot())", brain)
+        self.assertIn("NoteReactionHazardTeleport();", ai_cpp)
+        self.assertIn("void PlayerbotAI::NoteReactionHazardTeleport()", values)
         for name in ("NoteHazardDamage(", "TakeHazardStayLines()", "TakeHazardRunLine("):
             self.assertIn(name, brain[brain.index("#else   // not built with the slice"):], name)
         run = read("forever/src/host/run/TbRun.cpp")
@@ -132,6 +135,7 @@ class ReactionMetricsWiringTest(unittest.TestCase):
                         finish.index('Note(rec, nowMs, stopped ? "stop" : "done", current, why);'))
         for doc in ("docs/server/settings/logging.md", "forever/docs/TB-COMMANDS.md"):
             self.assertIn("[REACTION] hazard", read(doc), doc)
+            self.assertIn("[REACTION] hazard-exit", read(doc), doc)
             self.assertIn("longest in a harmful effect", read(doc), doc)
 
     def test_docs_mention_reaction_metrics(self):
