@@ -141,6 +141,21 @@ static void TestLineFits()
     CHECK(line.find("water=mana spring totem") != std::string::npos);
     CHECK(line.find("mode=manual") != std::string::npos);
 }
+
+static void TestDropRefusalsFit()
+{
+    CHECK(totem::JoinDropRefusals("nothing", {}) == "No totems could be queued.");
+    std::vector<std::string> many;
+    for (int i = 0; i < 6; ++i)
+        many.push_back("Shaman" + std::to_string(i) + " does not have enough mana for windfury totem.");
+    std::string const joined = totem::JoinDropRefusals("no-mana", many);
+    std::string const errLine = TortoiseBots::addon::pure::ErrLine("totem drop", "no-mana", joined);
+    CHECK(errLine.size() <= TortoiseBots::addon::pure::kMaxLineBytes);
+    CHECK(joined.find("more)") != std::string::npos);
+    std::vector<std::string> one = {"Garr is dead."};
+    CHECK(totem::JoinDropRefusals("dead", one) == "Garr is dead.");
+}
+
 int main()
 {
     TestParseSlot();
@@ -149,6 +164,7 @@ int main()
     TestParseModeDropStatus();
     TestLineFormat();
     TestLineFits();
+    TestDropRefusalsFit();
     if (g_fail)
         std::printf("FAIL %d/%d\n", g_fail, g_checks);
     else

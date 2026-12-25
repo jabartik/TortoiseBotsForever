@@ -71,6 +71,61 @@ inline std::string BestEarthTotemForSubgroup(TotemSubgroupCensus const& census,
     return strengthKnown ? "strength of earth totem" : "";
 }
 
+// A melee shaman (enhancement, tank) counts himself as a melee beneficiary
+// even beside a party of casters, so Windfury and Strength of Earth keep
+// buffing his own swings. With no mate in reach he is his own party and
+// counts as a mana beneficiary too.
+inline TotemSubgroupCensus AddShamanSelfToCensus(TotemSubgroupCensus census,
+    bool selfMelee, bool selfHasMana)
+{
+    if (census.members == 0)
+    {
+        TotemGroupMember lone{false, selfMelee, selfHasMana};
+        return CountTotemSubgroup(&lone, 1);
+    }
+    if (selfMelee)
+        ++census.meleeAttackers;
+    return census;
+}
+
+// A group totem is still worth dropping when nobody else is in totem reach
+// (the shaman is alone in reach and drops for itself) or a nearby member
+// still lacks its aura. All nearby members covered: wait for it to fade.
+inline bool TotemDropForNearbyGroup(bool nearbyOtherMember, bool nearbyMemberMissingAura)
+{
+    return !nearbyOtherMember || nearbyMemberMissingAura;
+}
+
+// Totem elements by spell name: the air timer and the wake guard read the
+// same lists the actions use.
+inline bool TotemNameIsAir(std::string const& totemName)
+{
+    return totemName == "windfury totem" ||
+           totemName == "grace of air totem" ||
+           totemName == "grounding totem" ||
+           totemName == "nature resistance totem" ||
+           totemName == "windwall totem" ||
+           totemName == "sentry totem";
+}
+
+inline bool TotemNameIsFire(std::string const& totemName)
+{
+    return totemName == "searing totem" ||
+           totemName == "magma totem" ||
+           totemName == "flametongue totem" ||
+           totemName == "fire resistance totem" ||
+           totemName == "frost resistance totem";
+}
+
+// Fire totems attack enemies on their own, so an idle hostile pack within
+// 20 yd vetoes them; air, water and upkeep earth totems may stand beside idle
+// creatures (Stoneclaw and Earthbind are reactive combat-only rows). A
+// player's order passes the guard.
+inline bool TotemNeedsWakeGuard(std::string const& totemName, bool playerOrdered)
+{
+    return !playerOrdered && TotemNameIsFire(totemName);
+}
+
 // Air slot: Windfury when the subgroup has melee to buff, otherwise the
 // agility for casters/healers (Grace of Air when trained, else no air totem).
 // Manual `totem air ...` orders always win (caller checks HasStrategy).
@@ -91,6 +146,22 @@ inline std::string BestWaterTotemForSubgroup(TotemSubgroupCensus const& census,
     if (census.manaUsers > 0)
         return manaSpringKnown ? "mana spring totem" : (healingStreamKnown ? "healing stream totem" : "");
     return healingStreamKnown ? "healing stream totem" : "";
+}
+
+// The totem the slot should hold from the subgroup census alone: one choice
+// shared by the action rows and the addon's `drop` command.
+inline std::string TotemAutoChoiceForSlot(TotemSubgroupCensus const& census, int slot,
+    bool strengthKnown, bool manaSpringKnown, bool healingStreamKnown,
+    bool windfuryKnown, bool graceKnown)
+{
+    switch (slot)
+    {
+    case 0: return BestEarthTotemForSubgroup(census, strengthKnown);
+    case 1: return "searing totem";
+    case 2: return BestWaterTotemForSubgroup(census, manaSpringKnown, healingStreamKnown);
+    case 3: return BestAirTotemForSubgroup(census, windfuryKnown, graceKnown);
+    default: return "";
+    }
 }
 
 // Mana Tide fires for the subgroup's mana, not just the shaman's own bar:

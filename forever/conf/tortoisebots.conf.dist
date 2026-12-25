@@ -400,6 +400,19 @@ TortoiseBots.Dashboard.Runs = 1
 TortoiseBots.Dashboard.LiveHits = 1
 
 #
+#    TortoiseBots.Dashboard.PathCapture
+#        Description: Send where the bots of a dungeon run, or of a fight, are walking, for the 3D fight view: the path one is on (up to 32 points),
+#                     whether the last move request's path reached, stopped short (partial) or found none, a count of move
+#                     requests, since when it has made no progress while a path walks it or new move requests keep coming
+#                     (a stuck bot that asks for no move is not marked; a cast or a stop on purpose is no stall), and where
+#                     the newest move asked to go. No path query is made for it and no movement changes; while on, the
+#                     movement code also keeps that destination. Sent only when a bot's record changes. Engine build only.
+#        Default:     0
+#
+
+TortoiseBots.Dashboard.PathCapture = 0
+
+#
 #    TortoiseBots.Dashboard.RunSummaryDir
 #        Description: The folder where a finished run writes its `<run>.summary.json` for the dashboard's Dungeon runs tab. Point the dashboard's
 #                     -trace-dir (TBDASH_TRACE_DIR) at the same folder; created when missing. Empty = no summary files.
