@@ -18,7 +18,10 @@ The player who hired a companion may trade with it (his own trade request, or `.
 
 The fast path, `.bot hire`, works anywhere only when `AiPlayerbot.HireAnywhere = 1`; by default the chat command points the player at a recruiter. See [Roster and character commands](../../play/commands/roster-and-hiring.md#hiring-a-companion) for the words.
 
-The recruiter is the only hire NPC at an inn: where the core's own sellsword brokers stand on the same spot, the server removes those broker spawns, so a player is never offered two hire windows at one inn. The removal also covers a server that upgraded to a core which spawns the brokers after the module's own cleanup file was already recorded: it runs at every world start, before the creatures of the map are placed.
+At startup, the module clears core hire brokers that share a spot with its recruiters. This requires the module,
+bot AI, and hiring to be enabled. The cleanup removes the loaded spawns and queues their deletion from the world
+database. If either cleanup or the older SQL migration deleted the rows, they must be restored to bring back the
+brokers. The older migration can still delete the rows on its first run, regardless of the module settings.
 
 ## Settings
 

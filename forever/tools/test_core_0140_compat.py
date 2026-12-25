@@ -235,6 +235,20 @@ class UpgradeOrder(unittest.TestCase):
         self.assertIn("cleanup.submitted = TbSqlNames::ExecuteIfSchema(", read(BROKER_START_PASS),
                       "the guarded write's answer is kept, so the log never claims a delete it did not queue")
 
+    def test_broker_cleanup_requires_enabled_hiring_and_loaded_config(self):
+        scripts = read(SCRIPTS)
+        startup = scripts.split("void OnWorldInitialized() override", 1)[1].split("\n    }", 1)[0]
+        provision = read(ROOT / "forever/src/host/hire/TbHireProvision.cpp")
+        self.assertIn("return BotMgr::Instance().Enabled() && sPlayerbotAIConfig.hireEnabled;", provision)
+        self.assertEqual(scripts.count("corecompat::RemoveCoreHireBrokers()"), 1)
+        guard = re.search(
+            r"LoadEngineConfig\(\);\s+(?://[^\n]*\n\s+)*"
+            r"if \(TortoiseBots::engine::ConfigReady\(\) && TortoiseBots::hire::Enabled\(\)\)\s*\{\s*"
+            r"auto const brokers = TortoiseBots::corecompat::RemoveCoreHireBrokers\(\);",
+            startup,
+        )
+        self.assertIsNotNone(guard, "broker cleanup must wait for a successful engine config load and enabled hiring")
+
 
 class LootViewPrune(unittest.TestCase):
     @classmethod

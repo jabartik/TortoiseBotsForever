@@ -1045,8 +1045,6 @@ AiPlayerbot.AhSellBlacklist,18256,CARRY_OVER,"18256 (Imbued Vial) exists on Fore
 AiPlayerbot.JumpNoCombatChance,0.50,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
 AiPlayerbot.JumpMeleeInCombatChance,0.50,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
 AiPlayerbot.JumpRandomChance,0.20,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
-AiPlayerbot.JumpInPlaceChance,0.50,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
-AiPlayerbot.JumpBackwardChance,0.10,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
 AiPlayerbot.JumpHeightLimit,60,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
 AiPlayerbot.TeleportLandingFall,0,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,
 AiPlayerbot.JumpWithPlayer,0,CARRY_OVER,generic bot behaviour/timing/threshold; ports unchanged,

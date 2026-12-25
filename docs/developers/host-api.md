@@ -77,6 +77,9 @@ Rules the manager enforces:
 
 The module registers no core patch. `AddSC_tortoisebots` creates the scripts below.
 
+After loading the engine config at world start, the world script checks whether hiring is enabled before removing
+overlapping core hire brokers from the spawn store and queuing their deletion from the world database.
+
 | Script | Hook | Use |
 | :--- | :--- | :--- |
 | `tortoisebots_world` | `OnConfigLoad`, `OnWorldInitialized`, `OnBeforeMapsUpdate`, `OnAfterReload`, `OnShutdown` | Load module and engine config, run the bot pass and host services, save/exit on shutdown. |
