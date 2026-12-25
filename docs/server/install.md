@@ -63,7 +63,8 @@ cmake --install build
 
 ## Configuration files
 
-The install writes the module's templates and never overwrites a live file:
+ForeverCore installs the module's settings templates through its own configuration rules. Templates keep
+their `.dist` suffix.
 
 | File | Installed from | Read by |
 | :--- | :--- | :--- |
@@ -76,15 +77,30 @@ The install writes the module's templates and never overwrites a live file:
 
 ### Dashboard program and map art
 
-With `TORTOISEBOTS_DASHBOARD_DOWNLOAD` on (the default), the configure fetches the platform's dashboard program from this module's latest release into `build/tortoise-observability/`, compares it with the release's `tortoise-observability-sha256.txt`, and the install writes it next to `worldserver`. A `worldserver` started from the build folder finds the downloaded program as well. Without a network the configure warns once and continues: the install then leaves the dashboard out and the server runs without it.
+With `TORTOISEBOTS_DASHBOARD_DOWNLOAD` on (the default), CMake fetches the dashboard program from this module's
+latest release into `build/tortoise-observability/` and verifies it with `tortoise-observability-sha256.txt`.
+On Windows, choose the install prefix at configure time with `-DCMAKE_INSTALL_PREFIX=<folder>`.
+The server, dashboard and art stay in that folder even if you pass `cmake --install --prefix`.
+On Linux, the dashboard and art install beside `worldserver` in the prefix's `bin/` folder and follow
+`cmake --install --prefix`. With a multi-configuration build, use `--config` to pick the server build to
+install. The same dashboard program serves each configuration. A server started from the build folder can
+find the downloaded program there too.
 
-Zone map pictures and item icons come from the ForeverCore art set generated into `<parent of the core>/data/forever-art` (see [Map artwork](dashboard.md#map-artwork); `-DTORTOISEBOTS_DASHBOARD_ART_DIR=<folder>` names another folder). The install writes it as `forever-art` beside the program, where the dashboard looks first, so the Map tab and the item icons need no folder setting. `TortoiseBots.Dashboard.ArtDir` still points the auto-started dashboard at a different folder.
+If the download fails, CMake reports the URL and continues without installing the program. A new tag may
+still be waiting for its release files. If CMake could not fetch them, run configure again once the upload
+finishes. If the build already cached a program from an older release, use a fresh build folder to fetch again.
+
+Zone map pictures and item icons come from the art generated into `<parent of the core>/data/forever-art`.
+Set `-DTORTOISEBOTS_DASHBOARD_ART_DIR=<folder>` to use a different source folder.
+The install writes the art as `forever-art` beside the program, where the server and the Windows start script
+look for it. Set `TortoiseBots.Dashboard.ArtDir` to override the folder for automatic start.
+See [Map artwork](dashboard.md#map-artwork).
 
 To install the program yourself instead, configure with `-DTORTOISEBOTS_DASHBOARD_DOWNLOAD=OFF` and follow the manual build in [Observability dashboard](dashboard.md#manual-build-fallback). A mirror or pinned release goes through `-DTORTOISEBOTS_DASHBOARD_RELEASE_URL=<base URL>`; that folder must hold the platform's program and `tortoise-observability-sha256.txt`.
 
 ## Database
 
-The module ships SQL in three folders, all idempotent and all delivered by the core's updater or by hand:
+The module ships idempotent SQL in three source folders. Deliver it through the core's updater or apply it by hand.
 
 | Folder | Contents |
 | :--- | :--- |

@@ -285,14 +285,10 @@ Boss panel phase cycles: a phase re-entered after another records its new entry 
 
 No host Go toolchain is assumed: `docker run --rm -v "$PWD/tools/observability:/src" -w /src golang:1.22-alpine sh -c 'go vet ./... && go test ./...'`. Live check: the server logs `Observability telemetry active`, and `/metrics` (default port 8095) shows `mangos_server_online 1` and a rising `tortoisebots_snapshots_total`.
 
-Operators without Go use the prebuilt binaries instead of building: every
-release carries
-`tortoise-observability-linux-amd64` and
-`tortoise-observability-windows-amd64.exe`, built by the GitLab release job
-(`.gitlab-ci.yml`: `go vet` + `go test` +
-`CGO_ENABLED=0` static builds). The
-daemon is ForeverCore-only: it reads `auth`, `characters` and `world`, and
-starts with `run-dashboard-forever.sh` / `run-dashboard-forever.ps1` — see the
-operator guide above.
+The GitLab release job builds `tortoise-observability-linux-amd64` and `tortoise-observability-windows-amd64.exe`
+after running `go vet` and `go test`. It publishes both programs with `tortoise-observability-sha256.txt`.
+CMake verifies the checksum before installing the program beside `worldserver`.
+The daemon uses the ForeverCore `auth`, `characters` and `world` databases. Use `run-dashboard-forever.sh` on Linux
+or `run-dashboard-forever.ps1` on Windows to start it by hand.
 
 Player/operator guide: [`docs/server/dashboard.md`](../../docs/server/dashboard.md).
