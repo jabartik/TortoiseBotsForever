@@ -128,6 +128,7 @@ int followShutDoorWaitSec = 30;    // TortoiseBots.Run.FollowShutDoorWaitSec; wr
 bool ownStepsShutDoors = true;     // TortoiseBots.Run.OwnStepsShutDoors; written at config load
 bool idlePackFloor = true;         // TortoiseBots.Run.IdlePackFloor; written at config load
 bool blinkMindsLanding = false;    // TortoiseBots.Run.BlinkMindsLanding; written at config load
+bool chaseSlotFloor = false;       // TortoiseBots.Run.ChaseSlotFloor; written at config load
 
 } // namespace
 
@@ -200,6 +201,11 @@ bool BlinkMindsLandingOn()
     return blinkMindsLanding;
 }
 
+bool ChaseSlotFloorOn()
+{
+    return chaseSlotFloor;
+}
+
 void LoadConfig()
 {
     corruptAbort = sConfigMgr->GetBoolDefault("TortoiseBots.Run.CorruptAbort", true);
@@ -215,6 +221,7 @@ void LoadConfig()
     ownStepsShutDoors = sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", true);
     idlePackFloor = sConfigMgr->GetBoolDefault("TortoiseBots.Run.IdlePackFloor", true);
     blinkMindsLanding = sConfigMgr->GetBoolDefault("TortoiseBots.Run.BlinkMindsLanding", false);
+    chaseSlotFloor = sConfigMgr->GetBoolDefault("TortoiseBots.Run.ChaseSlotFloor", false);
     RunTuning const defaults{};
     RunTuning tuning = defaults;
     std::string clamped;

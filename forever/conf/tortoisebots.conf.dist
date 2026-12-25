@@ -2136,6 +2136,20 @@ TortoiseBots.Run.BlinkIdleGuard = 0
 TortoiseBots.Run.BlinkMindsLanding = 0
 
 #
+#    TortoiseBots.Run.ChaseSlotFloor
+#        Description: In a dungeon or raid run, a bot that would start a chase to a spot at a distance from its target first
+#                     reads the floor of that spot and of eight directions round the target. If one lies more than 4 yd below
+#                     the target, no chase is started: the bot walks to the spot at the target's height (to the target itself
+#                     where there is no such floor). This keeps a bot from sinking through a street over lower ground.
+#                     Melee chases, swimming or flying, player-ordered attacks and players' own characters are not touched,
+#                     and a chase already running is not read again. The run records one `chase-floor` event per bot,
+#                     target and fight when the rule fires.
+#        Default:     0
+#
+
+TortoiseBots.Run.ChaseSlotFloor = 0
+
+#
 #    TortoiseBots.Run.OwnStepsShutDoors
 #        Description: In a bot-led dungeon run, a fixed list of a bot's own steps (set behind, side steps, flee, blink back,
 #                     cloud and hazard exits, reach melee, reach spell, charge, formation station, loot walk, buff walk)
