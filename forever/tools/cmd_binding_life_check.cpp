@@ -688,6 +688,31 @@ void TestHoldAfterRelease()
     CHECK(L::MayHoldAfterRelease(true, true));
 }
 
+// `.tb master <bot> <member who does not lead>`: the bot takes its master and the party stays. Before, the first tick read the lead as a leader
+// change, released the binding, and a commander with no client took every bot out of the party.
+void TestSideLead()
+{
+    CHECK(L::SideLead(true, false, false));
+    CHECK(!L::SideLead(true, true, false));     // the bot leads its party
+    CHECK(!L::SideLead(true, false, true));     // the commander leads it (player-led)
+    CHECK(!L::SideLead(false, false, false));   // no party
+    for (uint32_t const kind : { uint32_t(L::FlagInParty), 0u })
+    {
+        L::Stored side = Party();
+        side.flags = kind | L::FlagSideLead;
+        L::Facts facts = Healthy();
+        facts.leadIsLeader = false;
+        facts.commanderInGroup = kind != 0;
+        facts.realPlayerInGroup = true;
+        CHECK(L::Decide(side, facts) == L::End::None);
+        // It still ends with its lead, and its release touches no party.
+        facts.leadInWorld = false;
+        CHECK(L::Decide(side, facts) == L::End::LeadLeft);
+        CHECK(!L::ReleaseReachesParty(L::Kind::Normal, side.flags));
+        CHECK(!L::Valid(side));                 // never a stored row
+    }
+}
+
 void TestBindReleaseTakes()
 {
     // The end of a commander's binding takes every host bot of the party, and clears every released bot's master - except a companion the
@@ -919,6 +944,7 @@ int main()
     TestReleaseSet();
     TestReleaseEntries();
     TestHoldAfterRelease();
+    TestSideLead();
     TestBindReleaseTakes();
     TestBgCommandGate();
     TestPickLead();
