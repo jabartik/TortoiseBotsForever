@@ -268,7 +268,7 @@ nodes:
   - id: play-dungeons-lower-blackrock-spire
     path: play/dungeons/lower-blackrock-spire.md
     category: play
-    summary: Draft Lower Blackrock Spire route for the run leader on map 229, with its eight legs, 438 steps, 112 pulls, 8 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished.
+    summary: 'How a party of bots plays Lower Blackrock Spire at level 60: the eight parts, 535 steps, 123 pulls and eight bosses, the walked route, what is special, the three drops, the hard spots and the known limits.'
   - id: play-dungeons-scholomance
     path: play/dungeons/scholomance.md
     category: play
