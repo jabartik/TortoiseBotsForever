@@ -203,6 +203,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Fixes
 
+- Hazard timings (`AiPlayerbot.ReactionMetrics`) count a bot still in a cloud at a run's end once, and only its time inside the run.
+- Switching the 3D view's path capture off clears its paths at once, and bot pool recovery logs the pool accounts it leaves alone.
 - Reloading quests while the module is disabled no longer crashes the server when re-enabled (codeofthelich).
 - Scripted passive creatures like Blackmaw Hold's ritual NPCs no longer reset mid-event, and fleeing mobs calling for help are not sent home as stale combat.
 - Bots in combat refuse gear swaps with the correct in-combat message instead of claiming not to be in combat.

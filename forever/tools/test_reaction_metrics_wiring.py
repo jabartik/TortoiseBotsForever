@@ -128,6 +128,9 @@ class ReactionMetricsWiringTest(unittest.TestCase):
         close_body = values[values.index("void PlayerbotAI::CloseReactionHazard()"):values.index("void PlayerbotAI::NoteReactionHazardTeleport()")]
         self.assertIn("m_reactionHazard.TakeExitEvents()", close_body)
         self.assertIn("RecordHazardExits(", close_body)
+        take = brain[brain.index("std::string TakeHazardRunLine("):brain.index("#else   // not built with the slice")]
+        self.assertIn("ai->StartReactionHazardRun();", take)  # a run's start clips stays under way
+        self.assertIn("m_reactionHazard.OnRunStart(", values)
         for name in ("NoteHazardDamage(", "TakeHazardStayLines()", "TakeHazardRunLine("):
             self.assertIn(name, brain[brain.index("#else   // not built with the slice"):], name)
         run = read("forever/src/host/run/TbRun.cpp")
