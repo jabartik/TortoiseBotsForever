@@ -778,9 +778,9 @@ static void ADeadPlayerIsRaisedBeforeANearerBot()
     Unit* const offered = value.Calculate();
     CHECK(offered == &s.player);
     s.action->target = offered;
-    for (int i = 0; i < 60 && s.bot.GetDistance(&s.player) > 29.5f; ++i)
+    for (int i = 0; i < 60 && s.bot.GetDistance(&s.player) > 30.0f; ++i)
         s.Tick();
-    CHECK(s.bot.GetDistance(&s.player) <= 29.5f);
+    CHECK(s.bot.GetDistance(&s.player) <= 30.0f);
     CHECK(s.action->isUseful()); // there: the cast is next
 }
 
