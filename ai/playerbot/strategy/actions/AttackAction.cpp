@@ -29,6 +29,10 @@
 
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 
+#include <algorithm>
+#include <map>
+#include <utility>
+
 using namespace ai;
 
 namespace
@@ -280,6 +284,43 @@ Unit* ai::PetAttackTarget(PlayerbotAI* ai)
     return nullptr;
 }
 
+namespace
+{
+struct PetIdleStepNote
+{
+    std::uint32_t atMs = 0;
+    bool wakes = false;
+};
+
+// TortoiseBots.Run.HoldClearOfIdle: whether the pet's walk to its hit spot enters a sleeping pack's waking range. The same
+// target is judged at most once a second; the answer is kept in between.
+bool PetAttackIdleStepWakes(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target)
+{
+    static thread_local std::map<std::pair<std::uint64_t, std::uint64_t>, PetIdleStepNote> notes;
+    std::uint64_t const petKey = TortoiseBots::guid::Key(pet->GetGUID());
+    std::uint64_t const targetKey = TortoiseBots::guid::Key(target->GetGUID());
+    auto const key = std::make_pair(petKey, targetKey);
+    std::uint32_t const now = WorldTimer::getMSTime();
+    auto const it = notes.find(key);
+    if (it != notes.end() && now - it->second.atMs < 1000)
+        return it->second.wakes;
+    std::vector<ai::StandPullIdlePack> packs;
+    ai::CollisionIdlePacksRead(ai, bot, packs);
+    packs.erase(std::remove_if(packs.begin(), packs.end(),
+        [&](ai::StandPullIdlePack const& pack) { return pack.id == targetKey; }), packs.end());
+    ai::StandPullWalkPoint const hit = ai::StandPullMeleeHitSpot(pet->GetPositionX(), pet->GetPositionY(),
+        pet->GetPositionZ(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
+        sPlayerbotAIConfig.meleeDistance);
+    WorldPosition const from(pet);
+    WorldPosition const to(pet->GetMapId(), hit.x, hit.y, hit.z);
+    bool const wakes = ai::WalkWakesIdlePack(bot, from, to, packs);
+    if (notes.size() > 4096)
+        notes.clear();
+    notes[key] = PetIdleStepNote{now, wakes};
+    return wakes;
+}
+}
+
 bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
 {
     if (!ai || !pet || !pet->IsAlive())
@@ -307,6 +348,15 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
     // stand after it (the hunter's pet at Maraudon orange step 286 ran into the pack and became the healer's first out-of-range patient).
     if (StandLeashPetHeld(ai, bot, target))
         return false;
+
+    // TortoiseBots.Run.HoldClearOfIdle: a pet not already on this target is not sent where its walk to the hit spot wakes an
+    // idle pack; a player's own order is exempt.
+    if (ai::ClearOfIdleStepsOn(bot) && pet->GetVictim() != target && !ai::StandPullPlayerOrdered(ai, target) &&
+        PetAttackIdleStepWakes(ai, bot, pet, target))
+    {
+        ai::IdleStepRefusedLog(bot, "pet attack");
+        return false;
+    }
 
     // TortoiseBots.Run.RunnerGuard: no pet follows a runner into an idle pack.
     if (ai::RunnerGuardBeside(ai, bot, target))

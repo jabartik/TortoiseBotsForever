@@ -3,6 +3,7 @@
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/Engine.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "playerbot/policy/combat/MoveOutCollisionPolicy.h"
 #include "playerbot/policy/combat/WaitStepPolicy.h"
 #include "playerbot/policy/combat/FightTetherPolicy.h"
 #include "playerbot/policy/combat/LedgeHoldPolicy.h"
@@ -249,6 +250,12 @@ bool StandPullWalkEntersIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
     return false;
 }
 
+// TortoiseBots.Run.HoldClearOfIdle: a crowd-controlled enemy is no attacker of the party and no tank target for the leash.
+static bool StandPullUnitWaits(PlayerbotAI* ai, Player* bot, Unit* unit)
+{
+    return ai::ClearOfIdleStepsOn(bot) && ai::FindNonCcTargetStrategy::IsCrowdControlled(ai, unit);
+}
+
 // The tank's reach toward `target` under the leash (StandPullTankReach: a unit past the chase edge that is on nobody else, for
 // the whole fight, is held; one on another member past kStandPullTankPickupYd too, and one standing inside an idle pack's waking
 // range whatever else): true when held, and then a chase of THIS target under way ends (the tank stands where it is; a dodge, a
@@ -269,7 +276,7 @@ ai::StandPullReach StandPullTankHeld(PlayerbotAI* ai, Player* bot, Unit* target,
     Unit* const victim = target->GetVictim();
     Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
     // Another member of the party: a unit on the tank itself is where the tank stands.
-    facts.targetHitsParty = victimOwner && victimOwner != bot && bot->IsInSameRaidWith(victimOwner);
+    facts.targetHitsParty = victimOwner && victimOwner != bot && bot->IsInSameRaidWith(victimOwner) && !StandPullUnitWaits(ai, bot, target);
     facts.fleeing = TortoiseBots::run::UnitIsFleeing(target); // a runner is the tank's to go after
     // The tank's walk ends at the core's walk spacing (AiPlayerbot.MeleeDistance, 1.5 yd), the hit spot its move stops at; the
     // core's melee range counts both bodies' reaches (never below 5 yd) and is kept for tankReaches and the stall report only.
@@ -634,10 +641,10 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
     if (facts.melee)
         facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack, &packGuid);
     facts.reachYd = reachYd;
-    facts.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(target->GetGUID());
+    facts.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(target->GetGUID()) && !StandPullUnitWaits(ai, bot, target);
     Unit* const victim = target->GetVictim();
     Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-    facts.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
+    facts.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner)) && !StandPullUnitWaits(ai, bot, target);
     StandPullReach verdict = StandPullReachOnFloor(bot, leash, facts, wx, wy, wz);
     if (verdict == StandPullReach::Free)
         return 0;
@@ -742,7 +749,7 @@ bool ai::StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, f
         facts.reachYd = sPlayerbotAIConfig.meleeDistance;
         Unit* const victim = target->GetVictim();
         Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-        facts.targetHitsParty = victimOwner && victimOwner != bot && bot->IsInSameRaidWith(victimOwner);
+        facts.targetHitsParty = victimOwner && victimOwner != bot && bot->IsInSameRaidWith(victimOwner) && !StandPullUnitWaits(ai, bot, target);
         facts.fleeing = TortoiseBots::run::UnitIsFleeing(target);
         facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, sPlayerbotAIConfig.meleeDistance,
             &facts.targetNearIdlePack);
@@ -764,10 +771,10 @@ bool ai::StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, f
     facts.ty = target->GetPositionY();
     facts.tz = target->GetPositionZ();
     facts.reachYd = reachYd;
-    facts.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(target->GetGUID());
+    facts.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(target->GetGUID()) && !StandPullUnitWaits(ai, bot, target);
     Unit* const victim = target->GetVictim();
     Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-    facts.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
+    facts.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner)) && !StandPullUnitWaits(ai, bot, target);
     if (facts.melee)
         facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack);
     float wx = 0.0f, wy = 0.0f, wz = 0.0f;
@@ -857,10 +864,10 @@ bool ai::StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float&
         reach.ty = target->GetPositionY();
         reach.tz = target->GetPositionZ();
         reach.reachYd = reach.melee ? sPlayerbotAIConfig.meleeDistance : ai->GetRange("spell");
-        reach.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(target->GetGUID());
+        reach.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(target->GetGUID()) && !StandPullUnitWaits(ai, bot, target);
         Unit* const victim = target->GetVictim();
         Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-        reach.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
+        reach.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner)) && !StandPullUnitWaits(ai, bot, target);
     }
     // A chase under way is the same walk a new reach would hold: during a release a melee member whose chased unit stands inside
     // an idle pack's waking range ends that chase here. Its reach is not asked again once it stands in the unit's range, so the
@@ -1295,6 +1302,52 @@ void ai::CollisionIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandP
     StandLeashIdlePacksOf(ai, bot, out);
 }
 
+// TortoiseBots.Run.HoldClearOfIdle: whether a bot-led dungeon run (never a raid) holds its side steps, pet orders and
+// stand-leash facts clear of sleeping packs. The key is asked first: off, no map or run is read.
+bool ai::ClearOfIdleStepsOn(Player* bot)
+{
+    if (!TortoiseBots::run::tuning::HoldClearOfIdleOn())
+        return false;
+    if (!bot || !bot->IsInWorld() || !bot->GetMap())
+        return false;
+    Map* const map = bot->GetMap();
+    return map->IsDungeon() && !map->IsRaid() && TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
+}
+
+// Whether the walk from `from` to `to` (the navmesh route, straight where none is found) enters an idle pack's waking range
+// plus kMoveOutCollisionWakeMarginYd. No pack: no wake.
+bool ai::WalkWakesIdlePack(Player* bot, WorldPosition const& from, WorldPosition const& to,
+    std::vector<StandPullIdlePack> const& packs)
+{
+    if (!bot || packs.empty())
+        return false;
+    std::vector<WorldPosition> const path = from.GetPathTo(to, bot);
+    std::vector<StandPullWalkPoint> route;
+    route.reserve(path.size() + 2);
+    route.push_back(StandPullWalkPoint{from.getX(), from.getY(), from.getZ()});
+    for (WorldPosition const& point : path)
+        route.push_back(StandPullWalkPoint{point.getX(), point.getY(), point.getZ()});
+    route.push_back(StandPullWalkPoint{to.getX(), to.getY(), to.getZ()});
+    return MoveOutCollisionRouteRefused(route, packs.data(), packs.size());
+}
+
+// The hold-clear-of-idle refusal line: one per bot per 5 s.
+void ai::IdleStepRefusedLog(Player* bot, char const* action)
+{
+    if (!bot)
+        return;
+    thread_local std::unordered_map<uint64, uint32> lastLog;
+    uint32 const now = WorldTimer::getMSTime();
+    uint64 const key = TortoiseBots::guid::Key(bot->GetGUID());
+    auto const last = lastLog.find(key);
+    if (last != lastLog.end() && now - last->second < 5000)
+        return;
+    if (lastLog.size() > 4096)
+        lastLog.clear();
+    lastLog[key] = now;
+    sLog.outString("TortoiseBots: hold-clear-of-idle: %s keeps its place (%s)", (bot->GetName()).c_str(), action);
+}
+
 // Whether the point (x, y, z) has sight of the enemy: one behind a wall does not wake there.
 bool ai::FormationPackSeen(Player* bot, float x, float y, float z, ai::StandPullIdlePack const& pack)
 {
@@ -1543,10 +1596,10 @@ bool ai::StandLeashFallbackLandingAllowed(PlayerbotAI* ai, Player* bot, WorldObj
     rf.tz = unit->GetPositionZ();
     rf.reachYd = StandLeashFallbackReachYd(reachYd, melee, sPlayerbotAIConfig.meleeDistance, ai->GetRange("spell"));
     rf.tankFighting = tankFighting;
-    rf.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(unit->GetGUID());
+    rf.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(unit->GetGUID()) && !StandPullUnitWaits(ai, bot, unit);
     Unit* const victim = unit->GetVictim();
     Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-    rf.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
+    rf.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner)) && !StandPullUnitWaits(ai, bot, unit);
     bool const defence = rf.targetHitsParty || (rf.melee && rf.tanksTarget);
     float const targetDist = StandPullLeashDistance(rf.tx, rf.ty, rf.tz, leash.x, leash.y, leash.z);
     float const limit = defence && rf.melee ? kStandPullChaseYd : StandPullLeashLimitYd(leash, rf.melee);

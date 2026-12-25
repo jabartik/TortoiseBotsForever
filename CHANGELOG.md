@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Dungeon runs, off by default: with `TortoiseBots.Run.HoldClearOfIdle` a tank or rogue no longer steps round his enemy into a sleeping pack, a pet is not sent beside one, and nobody walks off the stand to a sheeped enemy.
 - Dungeon runs: a melee dealer or the tank is released from an idle-pack hold only when its own walk to its hit spot stays outside every sleeping pack's waking range (plus 1.5 yd); the tank's walk is measured at the 1.5 yd hit spot, and a hold from the route alone pauses the run like the target-spot hold. Otherwise the hold stays with no time limit. A melee dealer whose own target cannot be reached or seen for 5 s takes the enemy the tank fights only when it passes every filter (the idle-pack hold included)
 - Dungeon runs: a recalled damage dealer walks back after at most the cast it was running (remembered by cast id); a healer's heal or resurrect chain is never cut while somebody is under 60 %
 - Dungeon runs: one rest may now last 120 s instead of 60 (`TortoiseBots.Run.RestCapSec`), so a healer who renews long buffs during a rest no longer makes the run pause (#1265)

@@ -90,6 +90,14 @@ namespace ai
     // MoveOutCollisionPolicy.h: the idle enemies a crowd sidestep is refused toward (ReachTargetActions.cpp), the leash's own
     // read, once per action tick.
     void CollisionIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
+    // TortoiseBots.Run.HoldClearOfIdle: whether a bot-led dungeon run (never a raid) holds its side steps, pet orders and
+    // stand-leash facts clear of sleeping packs (the key first).
+    bool ClearOfIdleStepsOn(Player* bot);
+    // Whether the walk from `from` to `to` (the navmesh route, straight where none) enters an idle pack's waking range plus 2 yd.
+    bool WalkWakesIdlePack(Player* bot, WorldPosition const& from, WorldPosition const& to,
+        std::vector<StandPullIdlePack> const& packs);
+    // The hold-clear-of-idle refusal line: one per bot per 5 s.
+    void IdleStepRefusedLog(Player* bot, char const* action);
     // The route rule: whether the move along `route` (the member first, the destination last, 3D) passes an idle pack's aggro range.
     bool StandLeashRouteVetoed(PlayerbotAI* ai, Player* bot, StandLeashSource source, std::vector<WorldPosition> const& route,
         ObjectGuid const& servedTarget = ObjectGuid());
@@ -770,6 +778,8 @@ namespace ai
     private:
         // Per-target give-up (issue #911): see SetBehindPolicy.h.
         SetBehindStreak streak;
+        bool wakeRetrySet = false;  // a side step woke an idle pack: retry once per kMoveOutCollisionRetryMs
+        uint32 wakeRetryMs = 0;
     };
 
     // Generic rear-flank (mod-playerbots RearFlankAction shape): a melee
@@ -784,6 +794,9 @@ namespace ai
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
         virtual bool isPossible() override;
+    private:
+        bool wakeRetrySet = false;  // a flank woke an idle pack: retry once per kMoveOutCollisionRetryMs
+        uint32 wakeRetryMs = 0;
     };
 
     // Party tank-face uses the nearby held pack, independently of selection.
