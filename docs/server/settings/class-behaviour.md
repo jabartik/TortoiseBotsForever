@@ -204,8 +204,8 @@ Directs warlocks to summon the demon best matching their talent specialization r
 
 In PvE situations (open world and dungeons, excluding raids and PvP), warlocks summon demons tailored to their active talent spec:
 - Affliction warlocks and ungrouped Demonology warlocks prefer the Felhunter.
-- Demonology damage dealers with a party tank prefer the Succubus if learned and they have a Soul Shard. They summon the
-  Imp before learning the Succubus or when petless without a shard. Known enemy casters keep the Felhunter first.
+- Demonology damage dealers with a party tank summon the Succubus if learned and they have a Soul Shard, or the Imp
+  otherwise. They keep either demon once it is out.
 - Destruction warlocks summon the Imp.
 
 The Felhunter preference falls through to Succubus, Voidwalker, then Imp as summons become available. A party without a

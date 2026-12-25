@@ -24,8 +24,8 @@
 // demon the warlock has learned, in the donor's summon order Felhunter ->
 // Succubus -> Voidwalker -> Imp, so a warlock below the Voidwalker trainer
 // tier (10) summons the Imp it learned at level 1 instead of standing
-// petless. A demon past the Imp needs a Soul Shard: without one a petless
-// warlock falls down the chain to the Imp and a live demon is never swapped.
+// petless. A demon past the Imp needs a Soul Shard, so a petless warlock
+// without one falls down the chain to the Imp.
 // Player orders (a "pet <demon>" strategy, `.bot choice pet`) and the spec
 // pet rows own the choice while they are set.
 
@@ -79,8 +79,8 @@ inline WarlockSoloPetDecision DecideWarlockSoloPet(WarlockSoloPetInputs const& i
 // Spec-fitting pet (AiPlayerbot.WarlockPetBySpec). With no player Felguard,
 // Affliction and Demonology fall through Felhunter -> Succubus -> Voidwalker
 // -> Imp. Destruction prefers the Imp. A group without a tank uses Voidwalker
-// for that role. With a tank, Demonology can use a damage demon when the
-// Felhunter's interrupt and dispel are not needed against enemy casters.
+// for that role. Demonology damage dealers in a PvE group with a tank
+// summon a Succubus or Imp and keep either one while it is out.
 
 enum class WarlockSpec
 {
@@ -138,9 +138,21 @@ struct WarlockSpecPetInputs
     bool preferDamagePet = false;
 };
 
-inline WarlockPetKind WarlockDamagePetPreference(bool knowsSuccubus)
+inline WarlockPetKind WarlockDamagePetPreference(bool knowsSuccubus, bool knowsImp = true)
 {
-    return knowsSuccubus ? WarlockPetKind::Succubus : WarlockPetKind::Imp;
+    if (knowsSuccubus)
+        return WarlockPetKind::Succubus;
+    return knowsImp ? WarlockPetKind::Imp : WarlockPetKind::None;
+}
+
+inline bool IsWarlockDamagePet(uint32_t entry)
+{
+    return entry == WARLOCK_IMP_PET_ENTRY || entry == WARLOCK_SUCCUBUS_PET_ENTRY;
+}
+
+inline bool WarlockSpecPrefersDamagePet(WarlockSpecPetInputs const& in)
+{
+    return in.spec == WarlockSpec::Demonology && in.preferDamagePet && !in.petIsGroupTank;
 }
 
 // The demon the spec wants given what the warlock has learned (donor chain
@@ -183,13 +195,14 @@ enum class WarlockSpecPetDecision
 // a swap needs the shard.
 inline WarlockPetKind WarlockSpecPetWanted(WarlockSpecPetInputs const& in)
 {
+    bool const preferDamagePet = WarlockSpecPrefersDamagePet(in);
     WarlockPetKind want = WarlockSpecPetPreference(in.spec, in.knowsVoidwalker, in.knowsSuccubus, in.knowsFelhunter);
     if (want == WarlockPetKind::None)
         return WarlockPetKind::None; // spec unknown: the existing rows decide
     // The pet is the group's tank: Voidwalker, as before the toggle.
     if (in.petIsGroupTank && in.knowsVoidwalker)
         want = WarlockPetKind::Voidwalker;
-    else if (in.spec == WarlockSpec::Demonology && in.preferDamagePet)
+    else if (preferDamagePet)
         want = WarlockDamagePetPreference(in.knowsSuccubus);
 
     if (in.hasPet)
@@ -204,7 +217,7 @@ inline WarlockPetKind WarlockSpecPetWanted(WarlockSpecPetInputs const& in)
             return WarlockPetKind::None;
         if (WarlockPetKindFromEntry(in.currentPetEntry) == WarlockPetKind::None)
             return WarlockPetKind::None;
-        if (WarlockPetEntry(want) == in.currentPetEntry)
+        if (WarlockPetEntry(want) == in.currentPetEntry || (preferDamagePet && IsWarlockDamagePet(in.currentPetEntry)))
             return WarlockPetKind::None;
     }
     return want;
@@ -217,11 +230,11 @@ inline WarlockSpecPetDecision DecideWarlockSpecPet(WarlockSpecPetInputs const& i
         return WarlockSpecPetDecision::LeaveAlone;
 
     // Every demon but the Imp consumes a shard. A petless warlock still
-    // summons: the chain passes down to the Imp it knows from level 1, so a
-    // shardless bot does not stand petless until the throttled "no pet" row.
+    // summons the Imp. A group damage dealer also falls back to the Imp
+    // when replacing a demon outside its damage pair.
     if (want != WarlockPetKind::Imp && !in.hasSoulShard)
     {
-        if (in.hasPet)
+        if (in.hasPet && !WarlockSpecPrefersDamagePet(in))
             return WarlockSpecPetDecision::LeaveAlone;
         want = WarlockPetKind::Imp;
     }
@@ -287,8 +300,8 @@ inline WarlockPetKind WarlockAutoPetWanted(WarlockAutoPetInputs const& in)
 {
     if (in.choiceOwned)
         return WarlockPetKind::None;
-    WarlockPetKind const want = in.preferDamagePet && (in.knowsSuccubus || in.knowsImp)
-        ? WarlockDamagePetPreference(in.knowsSuccubus)
+    WarlockPetKind const want = in.preferDamagePet
+        ? WarlockDamagePetPreference(in.knowsSuccubus, in.knowsImp)
         : WarlockBestKnownPet(in.knowsImp, in.knowsVoidwalker, in.knowsSuccubus, in.knowsFelhunter);
     if (want == WarlockPetKind::None)
         return WarlockPetKind::None;
@@ -296,7 +309,7 @@ inline WarlockPetKind WarlockAutoPetWanted(WarlockAutoPetInputs const& in)
     {
         if (WarlockPetKindFromEntry(in.currentPetEntry) == WarlockPetKind::None)
             return WarlockPetKind::None;
-        if (WarlockPetEntry(want) == in.currentPetEntry)
+        if (WarlockPetEntry(want) == in.currentPetEntry || (in.preferDamagePet && IsWarlockDamagePet(in.currentPetEntry)))
             return WarlockPetKind::None;
         if (in.hasRealPlayerMaster)
             return WarlockPetKind::None;
@@ -311,11 +324,10 @@ inline WarlockAutoPetDecision DecideWarlockAutoPet(WarlockAutoPetInputs const& i
         return WarlockAutoPetDecision::LeaveAlone;
 
     // A demon past the Imp needs a shard. A petless warlock still summons:
-    // the chain passes down to the Imp. A live demon is never swapped for
-    // want of a shard.
+    // the chain passes down to the Imp, also the damage-pet fallback.
     if (want != WarlockPetKind::Imp && !in.hasSoulShard)
     {
-        if (in.hasPet || !in.knowsImp)
+        if ((in.hasPet && !in.preferDamagePet) || !in.knowsImp)
             return WarlockAutoPetDecision::LeaveAlone;
         want = WarlockPetKind::Imp;
     }

@@ -56,6 +56,11 @@ class WarlockSingleTarget(unittest.TestCase):
         self.assertIn('target->GetCharmerOrOwnerPlayerOrPlayerItself()', gate)
         self.assertIn('|| ai->IsInPvp()', gate)
 
+    def test_enemy_mana_does_not_affect_demonology_pet_choice(self):
+        gate = body("WarlockTriggers.cpp", "bool PreferDemonologyDamagePet(")
+        self.assertIn('!WarlockPvpCombat(ai, target)', gate)
+        self.assertNotRegex(gate, r'Get(?:Max)?Power|POWER_MANA|attackers|knowsFelhunter')
+
 
 if __name__ == "__main__":
     unittest.main()

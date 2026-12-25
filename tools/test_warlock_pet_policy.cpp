@@ -187,6 +187,16 @@ static void TestSpecDemonologyDamagePet()
     CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::LeaveAlone);
     in.inCombat = false;
     in.hasSoulShard = false;
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::SummonImp);
+
+    in.currentPetEntry = WARLOCK_IMP_PET_ENTRY;
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::LeaveAlone);
+    in.hasSoulShard = true;
+    CHECK(WarlockSpecPetWanted(in) == WarlockPetKind::None);
+    CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::LeaveAlone);
+
+    in.currentPetEntry = WARLOCK_SUCCUBUS_PET_ENTRY;
+    in.knowsSuccubus = false;
     CHECK(DecideWarlockSpecPet(in) == WarlockSpecPetDecision::LeaveAlone);
 }
 
@@ -407,8 +417,33 @@ static void TestAutoDemonologyDamagePet()
     CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::SummonFelhunter);
     in.preferDamagePet = true;
     CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::SummonSuccubus);
+    in.hasSoulShard = false;
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::SummonImp);
+    in.hasSoulShard = true;
     in.knowsSuccubus = false;
     CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::SummonImp);
+    in.knowsImp = false;
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::LeaveAlone);
+
+    in.knowsImp = true;
+    in.knowsSuccubus = true;
+    in.hasPet = true;
+    in.currentPetEntry = WARLOCK_FELHUNTER_PET_ENTRY;
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::SummonSuccubus);
+    in.hasSoulShard = false;
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::SummonImp);
+
+    in.currentPetEntry = WARLOCK_IMP_PET_ENTRY;
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::LeaveAlone);
+    in.hasSoulShard = true;
+    CHECK(WarlockAutoPetWanted(in) == WarlockPetKind::None);
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::LeaveAlone);
+
+    in.currentPetEntry = WARLOCK_SUCCUBUS_PET_ENTRY;
+    in.knowsSuccubus = false;
+    CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::LeaveAlone);
+
+    in.currentPetEntry = WARLOCK_FELHUNTER_PET_ENTRY;
     in.knowsSuccubus = true;
     in.choiceOwned = true;
     CHECK(DecideWarlockAutoPet(in) == WarlockAutoPetDecision::LeaveAlone);

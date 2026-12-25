@@ -743,7 +743,7 @@ TortoiseBots::WarlockSpec WarlockSpecOf(PlayerbotAI* ai)
     return TortoiseBots::WarlockSpec::Unknown;
 }
 
-bool PreferDemonologyDamagePet(PlayerbotAI* ai, Player* bot, bool knowsFelhunter)
+bool PreferDemonologyDamagePet(PlayerbotAI* ai, Player* bot)
 {
     Group* group = bot->GetGroup();
     if (!group || group->GetMembersCount() <= 1 || PlayerbotAI::IsTank(bot))
@@ -754,26 +754,7 @@ bool PreferDemonologyDamagePet(PlayerbotAI* ai, Player* bot, bool knowsFelhunter
         return false;
     Unit* target = context->GetValue<Unit*>("current target")->Get();
     Unit* pull = context->GetValue<Unit*>("pull target")->Get();
-    if ((pull && pull->GetCharmerOrOwnerPlayerOrPlayerItself()) || WarlockPvpCombat(ai, target))
-        return false;
-    if (!knowsFelhunter)
-        return true;
-
-    auto isEnemyCaster = [bot](Unit* unit)
-    {
-        return unit && unit->IsCreature() && unit->IsAlive() && unit->GetPowerType() == POWER_MANA &&
-            unit->GetMaxPower(POWER_MANA) > 0 && bot->IsValidAttackTarget(unit);
-    };
-    if (isEnemyCaster(target) || isEnemyCaster(pull))
-        return false;
-
-    // Use the known pack so summon upkeep never starts an attacker scan.
-    auto* attackers = dynamic_cast<ObjectGuidListCalculatedValue*>(context->GetUntypedValue("attackers"));
-    if (attackers && attackers->HasCachedValue() && !attackers->Expired())
-        for (ObjectGuid const& guid : attackers->LazyGet())
-            if (isEnemyCaster(ai->GetUnit(guid)))
-                return false;
-    return true;
+    return !(pull && pull->GetCharmerOrOwnerPlayerOrPlayerItself()) && !WarlockPvpCombat(ai, target);
 }
 
 // One spec-pet decision for the four SpecPetTrigger rows. Cheap exits first;
@@ -816,7 +797,7 @@ TortoiseBots::WarlockSpecPetDecision DecideSpecPet(PlayerbotAI* ai, Player* bot)
     // The tank rule needs a group; a solo bot is its own tank and never walks one.
     inputs.petIsGroupTank = bot->GetGroup() && ai->GetAiObjectContext()->GetValue<bool>("spec pet tank")->Get();
     inputs.preferDamagePet = inputs.spec == TortoiseBots::WarlockSpec::Demonology && !inputs.petIsGroupTank &&
-        PreferDemonologyDamagePet(ai, bot, inputs.knowsFelhunter);
+        PreferDemonologyDamagePet(ai, bot);
     // The live pet already is the choice (or may not be swapped): stop before the bag read.
     if (TortoiseBots::WarlockSpecPetWanted(inputs) == TortoiseBots::WarlockPetKind::None)
         return WarlockSpecPetDecision::LeaveAlone;
@@ -869,7 +850,7 @@ TortoiseBots::WarlockAutoPetDecision DecideAutoPet(PlayerbotAI* ai, Player* bot)
         return WarlockAutoPetDecision::LeaveAlone;
     inputs.preferDamagePet = sPlayerbotAIConfig.warlockPetBySpec &&
         WarlockSpecOf(ai) == TortoiseBots::WarlockSpec::Demonology &&
-        PreferDemonologyDamagePet(ai, bot, inputs.knowsFelhunter);
+        PreferDemonologyDamagePet(ai, bot);
     // The demon already out (or no demon to want): stop before the bag read.
     if (TortoiseBots::WarlockAutoPetWanted(inputs) == TortoiseBots::WarlockPetKind::None)
         return WarlockAutoPetDecision::LeaveAlone;
