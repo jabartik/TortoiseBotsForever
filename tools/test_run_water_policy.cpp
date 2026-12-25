@@ -4,7 +4,7 @@
 //   2. a pull row whose target stands deep under water: it is pulled from above, the fight it cannot join is let go and
 //      the row is skipped as not cleared, so the run goes on; a unit near the surface stays a fight.
 //
-// Plus one known fault (kPointWithNoDrySpotFixed below).
+// With everybody who waits in the water, the dead are raised at the latest dry clear point; with none, the old wait.
 //
 //   g++ -std=c++17 -I. -Iruntime tools/test_run_water_policy.cpp -o /tmp/t && /tmp/t
 #include "../runtime/DungeonRunPolicy.h"
@@ -27,11 +27,6 @@ using namespace TortoiseBots::DungeonRun;
 using ai::DungeonPlan;
 using ai::PlanStep;
 using ai::PlanStepKind;
-
-// KNOWN FAULT: DeadLeadRaiseTick (runtime/DungeonRunPolicy.h) gives up while no waiting member stands on dry ground,
-// before it adds the last clear point its comment promises as the fallback. With everybody waiting in a pool nothing is
-// raised, and no reason is named. Set this to true with the fix; the case below then runs.
-static constexpr bool kPointWithNoDrySpotFixed = false;
 
 static PlanStep At(PlanStepKind kind, float x, float y = 0.0f, std::vector<std::uint32_t> entries = {})
 {
@@ -69,7 +64,7 @@ static void Pool(Facts& f, float floor, float northEdge)
 }
 
 // The lead bot dead 82 yd from the living, Ann and Bo waiting for their bring. Ticks until a raise is named.
-static RaiseSpot Raise(float annZ, bool annFlag, float floor, float northEdge = 10.0f)
+static Run Raise(float annZ, bool annFlag, float floor, float northEdge = 10.0f, float wetFromX = 1000.0f)
 {
     DungeonPlan plan;
     plan.steps = {At(PlanStepKind::Move, 10), At(PlanStepKind::Move, 50), At(PlanStepKind::Move, 60),
@@ -92,9 +87,14 @@ static RaiseSpot Raise(float annZ, bool annFlag, float floor, float northEdge = 
     f.leadAlive = false;
     MemberFact ann = Mem("Ann", 82.0f, 0.0f, annZ);
     ann.inWater = annFlag;
-    // Bo stands 30 yd north of her, out of the pool unless it reaches that far.
-    f.members = {ann, Mem("Bo", 84.0f, 30.0f, northEdge > 30.0f ? annZ : 0.0f), Mem("Di", 85.0f, 0.0f, annZ)};
+    // Bo stands 30 yd north of her, out of the pool unless it reaches that far (then in the water as she is).
+    MemberFact bo = Mem("Bo", 84.0f, 30.0f, northEdge > 30.0f ? annZ : 0.0f);
+    bo.inWater = northEdge > 30.0f && annFlag;
+    f.members = {ann, bo, Mem("Di", 85.0f, 0.0f, annZ)};
     Pool(f, floor, northEdge);
+    // The plan's points from x `wetFromX` to 70 stand in liquid.
+    auto const pool = f.pointLiquid;
+    f.pointLiquid = [pool, wetFromX](float x, float y, float z) { return (x >= wetFromX && x <= 70.0f) || pool(x, y, z); };
     for (std::uint32_t ms = 0; ms < 60000 && r.ghostRescues.empty(); ms += kTickMs)
     {
         f.raiseLandings.clear(); // the glue reads every spot the run asked for: all clear
@@ -102,6 +102,11 @@ static RaiseSpot Raise(float annZ, bool annFlag, float floor, float northEdge = 
             f.raiseLandings.push_back({s.anchor, s.x, s.y, s.z, std::string()});
         Tick(r, f);
     }
+    return r;
+}
+
+static RaiseSpot Spot(const Run& r)
+{
     CHECK((r.ghostRescues == std::vector<std::string>{"Tank", "Cy"}));
     return r.ghostRescueAt;
 }
@@ -109,24 +114,33 @@ static RaiseSpot Raise(float annZ, bool annFlag, float floor, float northEdge = 
 static void TestRaiseNeverBesideAMemberBelowTheSurface()
 {
     // Deep water, her own flag unread: her z under the surface counts.
-    RaiseSpot s = Raise(-1.5f, false, -20.0f);
+    RaiseSpot s = Spot(Raise(-1.5f, false, -20.0f));
     CHECK(s.anchor == "Bo" && !s.atPoint);
     // Deep water, deeper than the swim band: her own flag counts.
-    s = Raise(-6.0f, true, -20.0f);
+    s = Spot(Raise(-6.0f, true, -20.0f));
     CHECK(s.anchor == "Bo" && !s.atPoint);
     // Wading (the floor a yard under the surface) is no swimming, but her flag says she is not on dry ground.
-    s = Raise(-1.0f, true, -1.0f);
+    s = Spot(Raise(-1.0f, true, -1.0f));
     CHECK(s.anchor == "Bo" && !s.atPoint);
     // The control: on the bank just above the same pool she is the spot.
-    s = Raise(0.5f, false, -20.0f);
+    s = Spot(Raise(0.5f, false, -20.0f));
     CHECK(s.anchor == "Ann" && !s.atPoint);
 }
 
-// The known fault above: both waiting members swim, so the raise belongs at the last clear point.
+// Both waiting members in the water, swimming or wading: the raise goes to the latest dry clear point. A wet point is
+// passed over; with every point wet nothing is raised and the pause can name why.
 static void TestRaiseAtThePointWhenEverybodySwims()
 {
-    RaiseSpot const s = Raise(-1.5f, true, -20.0f, 100.0f);
+    RaiseSpot s = Spot(Raise(-1.5f, true, -20.0f, 100.0f));
     CHECK(s.atPoint && s.x == 60.0f);
+    s = Spot(Raise(-1.0f, true, -1.0f, 100.0f));
+    CHECK(s.atPoint && s.x == 60.0f);
+    s = Spot(Raise(-1.5f, true, -20.0f, 100.0f, 55.0f));
+    CHECK(s.atPoint && s.x == 50.0f);
+    Run const none = Raise(-1.5f, true, -20.0f, 100.0f, 5.0f);
+    CHECK(none.ghostRescues.empty() && none.raiseSpots.empty());
+    CHECK(none.raiseWhy == "no raise, there is no clear landing");
+    CHECK(none.state == State::Running);
 }
 
 // ---- 2. the pull target ----
@@ -197,10 +211,7 @@ int main()
 {
     TestRaiseNeverBesideAMemberBelowTheSurface();
     TestPullTargetUnderWater();
-    if (kPointWithNoDrySpotFixed)
-        TestRaiseAtThePointWhenEverybodySwims();
-    else
-        std::cout << "KNOWN FAULT, not checked: nothing is raised while every waiting member swims\n";
+    TestRaiseAtThePointWhenEverybodySwims();
     std::cout << "run water: PASS\n";
     return 0;
 }

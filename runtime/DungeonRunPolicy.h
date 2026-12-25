@@ -54201,7 +54201,9 @@ inline void DeadLeadClockReset(Run& r, const Facts& f)
 // raise-and-teleport (Run::ghostRescues, Run::ghostRescueAt), with its tries and spacing. The landing is read by the
 // party landing's own check (Run::raiseSpots, Facts::raiseLandings): the first waiting member that stands clear, else
 // the last clear point; neither: no raise, and the 240 s pause names why (Run::raiseWhy). Bot-only, never a raid. A real
-// player is never teleported.
+// player is never teleported. A member in the water is no spot to raise beside; with everybody who waits swimming or
+// wading the clock runs all the same and the raise goes to the last clear point (dry: SafePointAtOrBefore takes no point
+// in liquid), one of them standing for its read and its teleport.
 // A full wipe's return owns its own dead, but only for kOwedReturnRaiseMs out of combat (the real night: the party up
 // again where it fell, the tank and hunter dead once more, the priest held for a bring, and the return, which needs
 // everybody alive, never able to start). After that any living member is a spot to raise beside, bring owed or not. The
@@ -54221,11 +54223,16 @@ inline void DeadLeadRaiseTick(Run& r, const Facts& f, std::uint32_t dt)
     // The members a raise can land beside: alive, in the lead bot's copy, on dry ground. Those waiting for their bring
     // first; with a wipe's return owed, every other living member too.
     std::vector<RaiseSpot> spots;
+    std::string swimmer; // the first of them that only the water rules out
     auto beside = [&](std::string const& name)
     {
         const MemberFact* m = MemberNamed(f, name);
-        if (m && !m->offPlanMap && !m->otherCopy && !m->airborne && !m->frozen && !m->inWater && !MemberInWater(f, *m))
+        if (!m || m->offPlanMap || m->otherCopy || m->airborne || m->frozen)
+            return;
+        if (!m->inWater && !MemberInWater(f, *m))
             spots.push_back({name, false, m->x, m->y, m->z});
+        else if (swimmer.empty())
+            swimmer = name;
     };
     if (quiet)
     {
@@ -54236,7 +54243,7 @@ inline void DeadLeadRaiseTick(Run& r, const Facts& f, std::uint32_t dt)
                 if (!r.reviveBring.count(m.name))
                     beside(m.name);
     }
-    if (spots.empty())
+    if (spots.empty() && swimmer.empty())
     {
         r.deadLeadMs = 0;
         r.raiseAskAtMs = 0;
@@ -54264,7 +54271,7 @@ inline void DeadLeadRaiseTick(Run& r, const Facts& f, std::uint32_t dt)
         if (std::size_t const safe = SafePointAtOrBefore(r, f.team, last, &f); safe < r.plan->steps.size())
         {
             const PlanStep& p = r.plan->steps[safe];
-            spots.push_back({spots.front().anchor, true, p.x, p.y, p.z, safe});
+            spots.push_back({spots.empty() ? swimmer : spots.front().anchor, true, p.x, p.y, p.z, safe});
         }
     auto where = [](RaiseSpot const& s)
     {
