@@ -66,6 +66,7 @@ inline constexpr Entry kTestedDefaults[] = {
     {"AiPlayerbot.DungeonRunStandPullLeash", "1"},
     {"AiPlayerbot.DungeonRunWalkBackRescue", "1"},
     {"AiPlayerbot.DungeonSelfClear", "1"},
+    {"TortoiseBots.Run.BlinkMindsLanding", "1"},
     {"TortoiseBots.Run.BodyPullFloorFilter", "1"},
     {"TortoiseBots.Run.ChasePathCache", "1"},
     {"TortoiseBots.Run.CorruptAbort", "1"},
