@@ -681,6 +681,13 @@ bool AttackersValue::FriendlyQuestGiverBlocksPull(Unit* target, Player* player)
     return PlayerPullNeedsExplicitAttackTarget(true, FriendlyQuestGiverTargetFacts(target, player));
 }
 
+bool AttackersValue::FriendlyQuestGiverBlocksAssist(Unit* target, Player* bot, Player* tank)
+{
+    bool const tankFightsIt = tank && target &&
+        (tank->GetVictim() == target || target->GetVictim() == tank);
+    return TankAssistQuestGiverBlocked(FriendlyQuestGiverTargetFacts(target, bot), tankFightsIt);
+}
+
 void AttackersValue::CharmedAllyNoteSpellCast(Unit* target, Player* attacker, uint32 spellId)
 {
     (void)spellId;
@@ -946,12 +953,13 @@ bool AttackersValue::CharmedAllyForbidsHarmful(Unit* target, Player* player)
         charmer.IsPlayer(), CharmerAuraBreakBelowPct(ally));
 }
 
-bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool checkInCombat, bool validatePossibleTarget)
+bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool checkInCombat, bool validatePossibleTarget,
+    bool ignoreFriendlyQuestGiver)
 {
     Player* playerToCheckAgainst = owner != nullptr ? owner : player;
 
     // A friendly or neutral quest giver is no bot's own pick, even in combat with the party.
-    if (FriendlyQuestGiverBlocked(target, playerToCheckAgainst))
+    if (!ignoreFriendlyQuestGiver && FriendlyQuestGiverBlocked(target, playerToCheckAgainst))
         return false;
 
     // AiPlayerbot.DungeonRunCharmYield: a group member a creature is charming is nobody's target, an explicit attack

@@ -93,7 +93,7 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 
 These are the party orders both the `.tb order` command and the addon's `action` verb accept. Chat users get the four movement/combat orders (`.bot follow`, `stay`, `attack`, `flee`), and a player may also use `.tb order` for the bots of their own party or the bots they master or command; GameMaster-only `.tb` words answer a clear GM-only line.
 
-Bots do not pick a friendly or neutral quest giver on their own, even while it fights the party; they may still wait behind when the core keeps them in combat with one, and a neutral quest giver that hits a bot is neither fought back against nor fled from. Your `attack` or `pull` order, a target the dungeon run names, PvP and training dummies are unaffected.
+Bots do not start a fight with a neutral or friendly quest giver on their own; they fight back when he attacks the group, and they attack when you attack him or order it. They may still wait behind when the core keeps them in combat with one. A target the dungeon run names, PvP and training dummies are unaffected.
 
 ## Combat & Classes
 

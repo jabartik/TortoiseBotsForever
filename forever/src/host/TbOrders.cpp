@@ -57,6 +57,7 @@
 #include "slice/SliceHybridPolicy.h"
 #include "slice/SliceSpecPolicy.h"
 #include "slice/SliceDbStore.h"
+#include "playerbot/policy/combat/OddTargetPolicy.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -3316,7 +3317,7 @@ namespace
 {
 // The refusals PullRequestAction::Execute would make later (PullActions.cpp:200-224), asked now (commands/Party.cpp:528 CheckPullTarget, same codes and
 // texts): a refused pull must change no bot's state, and the run leader's pause rules read the code.
-bool CheckPullUnit(Player* bot, ObjectGuid guid, std::string& code, std::string& detail)
+bool CheckPullUnit(Player* bot, ObjectGuid guid, bool fromRun, std::string& code, std::string& detail)
 {
     Unit* target = ObjectAccessor::GetUnit(*bot, guid);
     if (!target || !target->IsInWorld() || target->GetMapId() != bot->GetMapId())
@@ -3344,7 +3345,10 @@ bool CheckPullUnit(Player* bot, ObjectGuid guid, std::string& code, std::string&
         detail = "The target is too far from the tank to pull (more than " + std::to_string(uint32(maxPullDistance)) + " yd).";
         return false;
     }
-    if (!ai::AttackersValue::IsValid(target, bot, nullptr, false))
+    bool const valid = ai::AttackersValue::IsValid(target, bot, nullptr, false);
+    bool const validIgnoringQuestGiver = valid ||
+        ai::AttackersValue::IsValid(target, bot, nullptr, false, true, true);
+    if (!ai::PullPreflightPassesQuestGiver(fromRun, valid, validIgnoringQuestGiver))
     {
         code = "invalid-target";
         detail = "The tank cannot pull the target: it is not attackable, evading, out of the tank's sight, or a player.";
@@ -3452,7 +3456,7 @@ bool PreflightOrder(Player* bot, OrderSpec const& spec, std::string& code, std::
                 detail = "the bot has no `pull` combat strategy or is not a tank (give it the tank role)";
                 return false;
             }
-            return CheckPullUnit(bot, spec.unit, code, detail);
+            return CheckPullUnit(bot, spec.unit, spec.fromRun, code, detail);
         }
         Unit* unit = ObjectAccessor::GetUnit(*bot, spec.unit);
         if (!unit)

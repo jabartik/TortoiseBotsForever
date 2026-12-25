@@ -581,6 +581,8 @@ namespace
         Unit* target = useHumanMasterTarget
             ? ai->GetUnit(master->GetTarget())
             : tank->GetVictim();
+        if (AttackersValue::FriendlyQuestGiverBlocksAssist(target, bot, tank))
+            return nullptr;
         if (!target || !sServerFacade.IsAlive(target) ||
             !PossibleAttackTargetsValue::IsValid(target, bot, sPlayerbotAIConfig.sightDistance, false, false) ||
             !bot->IsWithinLOSInMap(target) ||

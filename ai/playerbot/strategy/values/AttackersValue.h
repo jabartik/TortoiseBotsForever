@@ -24,7 +24,8 @@ namespace ai
         AttackersValue(PlayerbotAI* ai, std::string name = "attackers", int interval = 2) : ObjectGuidListCalculatedValue(ai, name, interval), Qualified() { this->keepLegacyRefresh = true; }
         virtual std::list<ObjectGuid> Calculate() override;
 
-        static bool IsValid(Unit* target, Player* player, Player* owner = nullptr, bool checkInCombat = true, bool validatePossibleTarget = true);
+        static bool IsValid(Unit* target, Player* player, Player* owner = nullptr, bool checkInCombat = true, bool validatePossibleTarget = true,
+            bool ignoreFriendlyQuestGiver = false);
         static bool IgnoreTarget(Unit* target, Player* playerToCheckAgainst);
         // A training dummy (TrainingDummyPolicy.h): a listed entry, or a "Training/Target/Boss Dummy" name on a creature
         // that cannot move. IgnoreTarget passes over one unless it is the bot's explicit attack target.
@@ -32,6 +33,9 @@ namespace ai
         // Whether the friendly/neutral quest-giver rule would refuse a pull of this target unless the pull carries the
         // player's explicit attack target.
         static bool FriendlyQuestGiverBlocksPull(Unit* target, Player* player);
+        // Whether the friendly/neutral quest-giver rule refuses the tank-assist pick (GetGroupTankTarget) of this target
+        // when the group tank merely selects it: false once the tank really fights it (his victim, or he is its victim).
+        static bool FriendlyQuestGiverBlocksAssist(Unit* target, Player* bot, Player* tank);
         // True while `bot` passes over `target` as a training dummy nobody ordered it onto. Asked by IgnoreTarget and by
         // PossibleAttackTargetsValue::IsValid, so the tank's victim (assist) cannot bring a dummy in either.
         static bool IgnoresTrainingDummy(Unit* target, Player* bot);

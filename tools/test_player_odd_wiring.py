@@ -50,6 +50,40 @@ def main():
     pull_rule = body(attackers, "bool AttackersValue::FriendlyQuestGiverBlocksPull(", "\n}\n")
     check("PlayerPullNeedsExplicitAttackTarget(true, FriendlyQuestGiverTargetFacts(target, player))" in pull_rule,
           "pull quest-giver check does not use the pure rule")
+    assist_rule = body(attackers, "bool AttackersValue::FriendlyQuestGiverBlocksAssist(", "\n}\n")
+    check("TankAssistQuestGiverBlocked(FriendlyQuestGiverTargetFacts(target, bot), tankFightsIt)" in assist_rule,
+          "tank-assist check does not use the pure rule")
+    check("tank->GetVictim() == target || target->GetVictim() == tank" in assist_rule,
+          "tank-assist check does not test whether the tank really fights the quest giver")
+
+    dps = read("ai/playerbot/strategy/values/DpsTargetValue.cpp")
+    tank_assist = body(dps, "Unit* GetGroupTankTarget(PlayerbotAI* ai)", "\n    // Whether a live, unpulled pack")
+    check("AttackersValue::FriendlyQuestGiverBlocksAssist(target, bot, tank)" in tank_assist,
+          "GetGroupTankTarget does not ask the friendly quest-giver assist rule")
+
+    orders = read("forever/src/host/TbOrders.cpp")
+    pull_unit = body(orders, "bool CheckPullUnit(Player* bot, ObjectGuid guid,", "\n}\n")
+    check("bool fromRun" in pull_unit, "CheckPullUnit does not receive the order provenance")
+    check("ai::PullPreflightPassesQuestGiver(fromRun, valid, validIgnoringQuestGiver)" in pull_unit,
+          "CheckPullUnit does not use the pure pull-preflight rule")
+    check("IsValid(target, bot, nullptr, false, true, true)" in pull_unit,
+          "CheckPullUnit does not test the target with the quest-giver rule left out")
+    check("CheckPullUnit(bot, spec.unit, spec.fromRun, code, detail)" in orders,
+          "PreflightOrder does not pass spec.fromRun to CheckPullUnit")
+
+    ai_cpp = read("ai/playerbot/PlayerbotAI.cpp")
+    for name in ("SelfDefenceTarget", "RecentHostileDamager"):
+        block = body(ai_cpp, "Unit* PlayerbotAI::" + name + "()", "\n}\n")
+        check("FriendlyQuestGiver" not in block and "AttackersValue::IsValid" not in block,
+              f"{name} asks the quest-giver rule; self-defence must stay")
+    choices = read("ai/playerbot/strategy/actions/ChooseTargetActions.cpp")
+    defend = body(choices, "Unit* DefendSelfAction::GetTarget()", "\n}\n")
+    check("ai->SelfDefenceTarget()" in defend and "FriendlyQuestGiver" not in defend,
+          "DefendSelfAction no longer takes SelfDefenceTarget directly")
+    attack_actions = read("ai/playerbot/strategy/actions/AttackAction.cpp")
+    valid_target = body(attack_actions, "bool AttackAction::IsTargetValid(", "\n}\n")
+    check("FriendlyQuestGiver" not in valid_target and "AttackersValue::IsValid" not in valid_target,
+          "AttackAction::IsTargetValid asks the quest-giver rule; self-defence would stop")
 
     attack = read("ai/playerbot/strategy/actions/AttackAction.cpp")
     usable_pet = body(attack, "Unit* UsablePetAttackTarget(", "\n}\n")

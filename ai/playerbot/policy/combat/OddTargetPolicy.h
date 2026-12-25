@@ -38,4 +38,19 @@ namespace ai
         f.playerOrdered = false;
         return FriendlyQuestGiverOffLimits(f);
     }
+
+    // The tank-assist pick (DpsTargetValue GetGroupTankTarget): a friendly or neutral quest giver the rule blocks is
+    // no target from the tank's mere selection. The party assists once the tank really fights him (his victim, or he
+    // is its victim); orders and the rule's other exemptions leave him unblocked already.
+    inline bool TankAssistQuestGiverBlocked(FriendlyQuestGiverFacts const& f, bool tankFightsIt)
+    {
+        return FriendlyQuestGiverOffLimits(f) && !tankFightsIt;
+    }
+
+    // The pull preflight (TbOrders.cpp CheckPullUnit): a non-run order (the player's own) on a friendly or neutral
+    // quest giver passes when the friendly quest-giver rule is the only reason the attack check refused it.
+    inline bool PullPreflightPassesQuestGiver(bool fromRun, bool attackersValid, bool attackersValidIgnoringQuestGiver)
+    {
+        return attackersValid || (!fromRun && attackersValidIgnoringQuestGiver);
+    }
 }

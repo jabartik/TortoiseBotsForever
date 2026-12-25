@@ -1,4 +1,5 @@
 #include "../ai/playerbot/policy/combat/OddTargetPolicy.h"
+#include "../ai/playerbot/SurvivePolicy.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -68,6 +69,36 @@ int main()
     runNamed.runNamed = true;
     CHECK(!PlayerPullNeedsExplicitAttackTarget(true, runNamed));
     CHECK(!PlayerPullNeedsExplicitAttackTarget(false, vincent));
+
+    // M1: GetGroupTankTarget (AttackersValue::FriendlyQuestGiverBlocksAssist -> TankAssistQuestGiverBlocked): a
+    // human tank's mere selection of the neutral quest giver is no assist target; the tank really fighting him
+    // (his victim, or he is its victim) or an order naming him does bring the damage dealers in. Every other
+    // creature is as in dev.
+    CHECK(TankAssistQuestGiverBlocked(vincent, false));
+    CHECK(!TankAssistQuestGiverBlocked(vincent, true));
+    exempt = vincent;
+    exempt.playerOrdered = true;
+    CHECK(!TankAssistQuestGiverBlocked(exempt, false));
+    exempt = vincent;
+    exempt.runNamed = true;
+    CHECK(!TankAssistQuestGiverBlocked(exempt, false));
+    exempt = vincent;
+    exempt.questGiver = false;
+    CHECK(!TankAssistQuestGiverBlocked(exempt, false));
+
+    // M2: CheckPullUnit -> PullPreflightPassesQuestGiver: a player's explicit order (addon pull/pullback, .bot
+    // action pull, .bot cmd pull, .tb cmd pull) passes on a neutral quest giver when the rule is the only reason
+    // the attack check refused it; a run order and any other refusal do not.
+    CHECK(PullPreflightPassesQuestGiver(false, false, true));
+    CHECK(PullPreflightPassesQuestGiver(false, true, true));
+    CHECK(PullPreflightPassesQuestGiver(false, true, false));
+    CHECK(!PullPreflightPassesQuestGiver(true, false, true));
+    CHECK(!PullPreflightPassesQuestGiver(false, false, false));
+
+    // H1: self-defence stays: the SelfDefenceTarget walk gate and the self-defence trigger still answer a
+    // non-player attacker that holds the bot as victim (the quest-giver rule is not part of that path).
+    CHECK(ai::SelfDefenceTargetAllowed(true, true, true));
+    CHECK(ai::SelfDefenceOrderDue(true, false, false, false));
 
     std::printf("%s: %d friendly quest-giver checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
     return failures ? 1 : 0;
