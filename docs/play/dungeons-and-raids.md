@@ -116,7 +116,7 @@ No raid is proven by a live run; raid work comes after 1.0. Upper Blackrock Spir
 
 ## Dungeon guides
 
-The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has a full-run proof also has a guide:
+The [dungeon reference](dungeon-reference.md) lists every plan; a plan that has had a full run to its end also has a guide, which says whether that run counts as a proof:
 
 <!-- BEGIN generated: dungeon-guides -->
 - [Gnomeregan](dungeons/gnomeregan.md): the five legs, 79 pulls and four bosses, proven at level 34.
