@@ -149,7 +149,7 @@ end note as a kill. This proof killed all five boss steps.
 
 | Key | Value | Default | What it does in the run |
 | :--- | :---: | :---: | :--- |
-| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `0` | A bot's own steps cross no shut door. |
+| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `1` | A bot's own steps cross no shut door. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | `1` | A pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
