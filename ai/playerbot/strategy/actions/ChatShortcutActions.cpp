@@ -115,8 +115,9 @@ bool FollowChatShortcutAction::Execute(Event& event)
             return false;
         if (ai::FormationWalkRefused(ai, bot, loc.x, loc.y, loc.z))
         {
-            // The follow order stands; only this walk is not made, and the player hears why.
-            if (announce)
+            // Only a player who typed the word hears why the walk is not made: a run's or the host's follow is not his order.
+            std::string const source = event.getSource();
+            if (announce && event.GetOwner() && source != "tb order" && source != "host summon")
                 ai->TellPlayerNoFacing(requester, "I cannot come yet, the way would wake enemies.");
             return false;
         }

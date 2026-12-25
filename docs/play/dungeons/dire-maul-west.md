@@ -29,6 +29,9 @@ guide_blurb: "level 60, six parts, five bosses"
 with no deaths, no wipes, no pauses and no help. The lowest health in the run was 20 %. The run used a resting limit of
 120 seconds (see Settings).
 
+**To be repeated:** in this run the bots crossed a door that was shut, so it does not count as a clean run until
+a new one has passed.
+
 Dire Maul West is one wing of Dire Maul. The run has six parts, 467 steps and 89 pulls (the proof ran the earlier
 464-step rows). It goes around most of the big ghost hall on purpose and leaves those creatures alive.
 

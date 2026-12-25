@@ -28,6 +28,9 @@ guide_blurb: "level 60, ten parts, eleven boss steps"
 bosses, with no deaths, no wipes, no pauses and no help, in 4 hours and 23 minutes. The lowest health in the run was 33 %.
 The run used a resting limit of 120 seconds. Steps 41 to 44 were improved on the same day and played separately.
 
+**To be repeated:** in this run the bots crossed a door that was shut, so it does not count as a clean run until
+a new one has passed.
+
 Blackrock Depths is a very long prison and city dungeon inside Blackrock Mountain. The run has ten parts, 965 steps
 and 248 pulls. The 24 December proof ran the earlier 959-step rows.
 
