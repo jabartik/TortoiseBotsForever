@@ -3658,6 +3658,9 @@ struct Facts
     // The glue's liquid surface read at a point (the core's liquid level at the point's x, y: LiquidProbe::level): the surface z where the point
     // is in or under liquid, NaN on dry ground and when unread. UnitDeepUnderWater measures a creature's depth from it.
     std::function<float(float, float, float)> pointLiquidSurfaceZ;
+    // TortoiseBots.Run.ReturnMindsGates: the entries of the doors shut NOW that the straight piece from (ax ay az) to
+    // (bx by bz) crosses (the door watch's reader, host/run/TbRunDoorWatch). Unset (no callback): no gate is judged.
+    std::function<std::vector<std::uint32_t>(float, float, float, float, float, float)> shutDoorsOnPiece;
     // Unlike members (live bots), these are the group slots before filtering dead or offline members.
     std::vector<std::uint64_t> checkpointRoster;
     // Group member slots with no in-world player object (a human loading or offline, a bot gone): the skip is never taken
@@ -6233,6 +6236,17 @@ struct Run
     std::vector<std::size_t> wipeReturnTried;
     // #968 r4: the next held candidate whose live read the wipe's return asks for (WipeReturnWhy), one a tick in turn.
     std::uint32_t wipeReturnReadTurn = 0;
+    // TortoiseBots.Run.ReturnMindsGates (ReturnGateRetargets): the shut gate found between the return's own point
+    // (`from`) and the present step, the first row past it, and the next row the search for a way round looks at.
+    // entry 0: none. A new rescue (RescueDue) starts over.
+    struct ReturnGate
+    {
+        std::uint32_t entry = 0;
+        std::size_t from = 0;
+        std::size_t past = 0;
+        std::size_t next = 0;
+    };
+    ReturnGate returnGate;
     // The fight the revived party walks into at the entrance (WipeGraveyardFight): seen with every member up, or, when
     // a fight outlived the party, while a member was still down (that one is not a post-revive fight).
     bool wipeFightAfterUp = false;
@@ -19989,6 +20003,7 @@ inline void RescueDue(Run& r, const Facts& f, std::size_t target, bool offFloor)
     r.strandDue = true;
     r.strandApproach = false; // ApproachHop's skip sets it again after this
     r.strandWipe = false;     // WipeReturnRescue sets it again after this
+    r.returnGate = Run::ReturnGate{};
     r.strandPartial = false;  // PartialStallMoveSkip sets it again after this
     r.strandStand = false;    // ... and with it a pull skip's own landing (TryPullSkip)
     r.moveSkipCounted = false;
@@ -34248,6 +34263,175 @@ inline bool WipeReturnDirectUncrossed(const Run& r, std::size_t target)
     return false;
 }
 
+// TortoiseBots.Run.ReturnMindsGates (default 0: the base): a bot-led dungeon run's wipe return never leaves the party to
+// walk through a gate a script keeps shut (live Stratholme: the party came back south of the slaughter gate 175374 and
+// walked north through it; the navmesh ignores doors). The way from the return's point along the plan rows up to the
+// present step is tested as straight pieces, at most kReturnGateWayYd in all, against the doors shut now
+// (Facts::shutDoorsOnPiece). A gate the plan itself opens is no obstacle: told apart by its entry (PlanOpenedGates).
+// The key is Tuning().returnMindsGates; the host gives the door reader to a bot-led run only. A raid and a party with a
+// real player are left alone.
+constexpr float kReturnGateWayYd = 100.0f;
+
+inline bool ReturnGatesMinded(const Run& r, const Facts& f)
+{
+    return Tuning().returnMindsGates && f.shutDoorsOnPiece && f.players.empty() && !f.raid.on && r.plan &&
+        r.step < r.plan->steps.size();
+}
+
+// The gate entries the plan itself opens before the present step: the object of an earlier open or use_on row, the door
+// an earlier row names (gossip, quest) and the door of a leg need of the present leg or an earlier one. A script's own
+// gate is in none of these.
+inline std::set<std::uint32_t> PlanOpenedGates(const Run& r)
+{
+    std::set<std::uint32_t> out;
+    for (std::size_t i = 0; i < r.step && i < r.plan->steps.size(); ++i)
+    {
+        const PlanStep& s = r.plan->steps[i];
+        if ((s.kind == PlanStepKind::Open || s.kind == PlanStepKind::UseOn) && s.entry)
+            out.insert(s.entry);
+        if (s.door)
+            out.insert(s.door);
+    }
+    for (const ai::PlanLegNeed& need : r.plan->needs)
+        if (need.mode == ai::LegNeedMode::Door && need.object && need.leg <= r.plan->steps[r.step].leg)
+            out.insert(need.object);
+    return out;
+}
+
+// The first shut gate on the way from plan point `from` along the rows up to the present step, and the row the crossing
+// piece ends at. A row of a skipped leg, of the other team or with no point is no part of the way. entry 0: none.
+struct GateOnWayHit
+{
+    std::uint32_t entry = 0;
+    std::size_t row = 0;
+};
+
+inline GateOnWayHit GateOnWay(const Run& r, const Facts& f, std::size_t from)
+{
+    GateOnWayHit hit;
+    if (!ReturnGatesMinded(r, f) || from >= r.step)
+        return hit;
+    std::set<std::uint32_t> const opened = PlanOpenedGates(r);
+    const PlanStep* a = &r.plan->steps[from];
+    float left = kReturnGateWayYd;
+    for (std::size_t i = from + 1; i <= r.step && left > 0.0f; ++i)
+    {
+        const PlanStep& b = r.plan->steps[i];
+        if (InSkippedLegAt(r, i) || !ai::StepForTeam(b, f.team) || (b.x == 0.0f && b.y == 0.0f && b.z == 0.0f))
+            continue;
+        float const length = ai::PlanDistance(a->x, a->y, a->z, b.x, b.y, b.z);
+        if (length <= 0.0f)
+            continue;
+        float const part = length > left ? left / length : 1.0f; // the last piece is cut at the bound
+        for (std::uint32_t const entry : f.shutDoorsOnPiece(a->x, a->y, a->z, a->x + (b.x - a->x) * part,
+                 a->y + (b.y - a->y) * part, a->z + (b.z - a->z) * part))
+            if (!opened.count(entry))
+            {
+                hit.entry = entry;
+                hit.row = i;
+                return hit;
+            }
+        left -= length;
+        a = &b;
+    }
+    return hit;
+}
+
+// The next way round a shut gate: a move row of the present step's leg past the gate, up to the present step, the
+// nearest to the return's own point first. It passes what that point had to pass: dry, on its floor, clear of every
+// living pack (WipeReturnFallbackClear; the send reads it live again), no uncrossed direct step, and no further shut
+// gate. npos: none. A guarded bring's landing is the only point its return goes to.
+inline std::size_t ReturnGateNext(Run& r, const Facts& f)
+{
+    std::size_t const none = static_cast<std::size_t>(-1);
+    if (GuardedLandingCheckpoint(r, r.returnGate.from))
+        return none;
+    const PlanStep* const ownPack = WipeOwnPack(r);
+    for (std::size_t c = r.returnGate.next; c <= r.step; ++c)
+    {
+        const PlanStep& p = r.plan->steps[c];
+        if (p.kind != PlanStepKind::Move || p.leg != r.plan->steps[r.step].leg || InSkippedLegAt(r, c) ||
+            !ai::StepForTeam(p, f.team))
+            continue;
+        if (!WipeReturnFallbackClear(r, f, c, nullptr, c >= r.startStep ? ownPack : nullptr) ||
+            !SkipLandingOk(f, OrderedCoord(p.x), OrderedCoord(p.y), OrderedCoord(p.z)) ||
+            WipeReturnDirectUncrossed(r, c) || GateOnWay(r, f, c).entry)
+            continue;
+        r.returnGate.next = c + 1;
+        return c;
+    }
+    r.returnGate.next = r.step + 1;
+    return none;
+}
+
+// Puts the armed return on plan point `to`; its live read comes next tick, as any return point's.
+inline void ReturnGateMove(Run& r, std::size_t to)
+{
+    r.strandIdx = to;
+    r.walkBackIdx = r.walkBackStart = to;
+    r.rescueBackIdx = r.rescueBackFrom = static_cast<std::size_t>(-1);
+    r.rescueBackReads = 0;
+    r.rescueScanMs = 0;
+    r.rescuePointRead = false;
+    r.rescueScanWanted = false;
+    RequestRescueScan(r, to);
+    r.note = "wipe return: gate " + std::to_string(r.returnGate.entry) + " is shut on the way: reading the point of step " +
+        std::to_string(to + 1);
+}
+
+// Asked before the return's first teleport. True: the return was put on another point, which the next tick reads and
+// judges. A candidate that turns out held or gated goes on to the next one, and with none left back to the return's own
+// point: the return goes as before and its landing pauses the run (ReturnGateLanded).
+inline bool ReturnGateRetargets(Run& r, const Facts& f)
+{
+    if (!ReturnGatesMinded(r, f))
+        return false;
+    GateOnWayHit const hit = GateOnWay(r, f, r.strandIdx);
+    if (!hit.entry)
+        return false;
+    if (!r.returnGate.entry)
+    {
+        r.returnGate.entry = hit.entry;
+        r.returnGate.from = r.strandIdx;
+        r.returnGate.past = r.returnGate.next = hit.row;
+        std::size_t const to = ReturnGateNext(r, f);
+        if (to == static_cast<std::size_t>(-1))
+            return false;
+        ReturnGateMove(r, to);
+        return true;
+    }
+    if (r.strandIdx < r.returnGate.past) // a point behind the gate (the return's own, or an earlier one): sent as it is
+        return false;
+    std::size_t const to = ReturnGateNext(r, f);
+    ReturnGateMove(r, to == static_cast<std::size_t>(-1) ? r.returnGate.from : to);
+    return true;
+}
+
+// The return has landed (WipeReturnLanded, the run on `landed`): one `return-gate` event for a return a gate touched,
+// and the named pause when the gate is still shut between the landed point and the step `present` the run was on.
+// `shut` is GateOnWay read before the run was moved.
+inline void ReturnGateLanded(Run& r, std::size_t landed, std::size_t present, GateOnWayHit const& shut)
+{
+    std::uint32_t const entry = shut.entry ? shut.entry : r.returnGate.entry;
+    if (!entry)
+        return;
+    std::size_t const old = r.returnGate.entry ? r.returnGate.from : landed;
+    r.returnGate = Run::ReturnGate{};
+    auto const point = [&r](std::size_t i)
+    {
+        const PlanStep& p = r.plan->steps[i];
+        return "step " + std::to_string(i + 1) + " (" + Num(p.x) + " " + Num(p.y) + " " + Num(p.z) + ")";
+    };
+    Run::EventNote note;
+    note.name = "return-gate";
+    note.why = "gate " + std::to_string(entry) + ": return point " + point(old) +
+        (landed == old ? std::string(", no point past the gate") : " -> " + point(landed));
+    r.runEvents.push_back(std::move(note));
+    if (shut.entry)
+        Pause(r, "gate " + std::to_string(shut.entry) + " is shut between the return point and step " +
+            std::to_string(present + 1));
+}
+
 // Why the full wipe's return cannot go now, and whether a wait can clear it: every early return of
 // WipeReturnRescue is one of these, so a live run names the cause in its events.
 inline WipeReturnCheck WipeReturnWhy(Run& r, const Facts& f)
@@ -34370,7 +34554,9 @@ inline WipeReturnCheck WipeReturnWhy(Run& r, const Facts& f)
     bool const atTarget = (landStand != static_cast<std::size_t>(-1) && out.target == landStand)
         ? StandReturnArrived(r, p, f.leadX, f.leadY, f.leadZ, landedYd)
         : ai::PlanDistance(f.leadX, f.leadY, f.leadZ, p.x, p.y, p.z) <= landedYd;
-    if (atTarget && (r.wipeReturnStandRow || PartyGathered(f))) // #1265: members still away are teleported too
+    // #1265: members still away are teleported too. A point with a shut gate ahead of it is no landing: the rescue
+    // looks for a way round (ReturnGateRetargets).
+    if (atTarget && (r.wipeReturnStandRow || PartyGathered(f)) && !GateOnWay(r, f, out.target).entry)
     {
         const std::vector<StandPackReach>* const read = RescueLiveReach(f, p.x, p.y, p.z);
         if (read && !LiveHostileNearPoint(*read, p.x, p.y, p.z))
@@ -34920,11 +35106,14 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
             ClearStrandSwimWait(r);
             // The party stands on the point the return chose: the run goes on from that step's plan position, and a
             // pull or boss between it and the wipe's step runs as a step after the rest (never the walk back's moves).
+            std::size_t const present = r.step, landedOn = r.strandIdx;
+            GateOnWayHit const shut = GateOnWay(r, f, landedOn); // before the run is moved
             WipeReturnLanded(r, r.strandIdx,
                 std::string(r.wipeReturnStandRow ? "the return to the stand: the party landed at the point of step "
                                                  : "the full wipe's return: the party landed at the point of step ") +
                 std::to_string(r.strandIdx + 1) + " and the run goes on from there");
             r.strandStep = r.step;
+            ReturnGateLanded(r, landedOn, present, shut);
         }
         return true;
     }
@@ -35784,6 +35973,13 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
         // pack that holds them (a stand-row return before any bot moved walks back to the stand instead, #1104).
         if (WipeSkip(r))
         {
+            // A way round a shut gate that is held: the next one, or the return's own point (ReturnGateMove).
+            if (r.returnGate.entry && !r.strandRetryLanding && r.strandIdx >= r.returnGate.past)
+            {
+                std::size_t const to = ReturnGateNext(r, f);
+                ReturnGateMove(r, to == static_cast<std::size_t>(-1) ? r.returnGate.from : to);
+                return true;
+            }
             // A retry's landing was approved by its whole-party send and the members stand beside it (Run::strandRetryLanding):
             // stepping back to an earlier point would move the lead bot alone, so a held landing stops the return here.
             if (!r.strandRetryLanding && r.rescueBackReads < kWipeReturnBackReads)
@@ -35898,6 +36094,10 @@ inline bool StrandedTeleportTick(Run& r, const Facts& f, std::uint32_t dt, std::
     // the settle like any other.
     r.strandSentInGraveyardFight = WipeSkip(r) && !r.strandParty && WipeGraveyardFight(r, f);
     r.strandSeen = Run::StrandSeen::Unseen;
+    // TortoiseBots.Run.ReturnMindsGates: a wipe return's point with a shut gate ahead of it is changed before anybody
+    // moves.
+    if (WipeSkip(r) && !r.skipApproved && r.skipMembersSent == 0 && !r.strandRetryLanding && ReturnGateRetargets(r, f))
+        return true;
     // The approach skip's point passed its read and guards: the skip is approved, and the members' teleports go first (SkipApprovedStep).
     if (r.strandApproach)
     {
