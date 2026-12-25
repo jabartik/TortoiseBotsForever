@@ -302,6 +302,49 @@ int main()
     cast.tries = 6;
     Check(spoke.Observe(1, 13000, cast, r) && r.stalled, "cast end: requests that keep failing after it are one");
 
+    // A stuck bot that casts in every second report never lets the short clock run out: after 30 s on one spot with a
+    // wanted place farther than 5 yd it is marked anyway.
+    auto const castEverySecond = [&](float wantedX, bool keepsAsking, uint64_t& firstStall, bool& unmarked, Tracker& tr,
+        Sample& s) {
+        s = At(0, 0, {});
+        s.finished = true;
+        s.wanted = true;
+        s.to = {wantedX, 0.0f, 0.0f};
+        s.tries = 1;
+        firstStall = 0;
+        unmarked = false;
+        for (int step = 0; step <= 20; ++step)
+        {
+            uint64_t const ts = uint64_t(1000 + step * 2000);
+            s.casting = step % 2 == 1;
+            if (keepsAsking && step)
+                ++s.tries;
+            if (!tr.Observe(1, ts, s, r))
+                continue;
+            if (r.stalled && !firstStall)
+                firstStall = ts;
+            else if (!r.stalled && firstStall)
+                unmarked = true;
+        }
+    };
+    uint64_t firstStall = 0;
+    bool unmarked = false;
+    Sample caster;
+    Tracker far40;
+    castEverySecond(40.0f, true, firstStall, unmarked, far40, caster);
+    Check(firstStall == 31000 && !unmarked, "caster: stuck and casting every second report is marked after 30 s and stays");
+    Check(r.hasTo && r.to.x == 40.0f && r.progressMs == 1000, "caster: the wanted place and the time stood are sent");
+    caster.pos.x = 3.0f;
+    caster.casting = false;
+    ++caster.tries;
+    Check(far40.Observe(1, 43000, caster, r) && !r.stalled, "caster: moving on takes the mark back");
+    Tracker near4;
+    castEverySecond(4.0f, true, firstStall, unmarked, near4, caster);
+    Check(!firstStall, "caster: a wanted place within 5 yd is no stall");
+    Tracker healer;
+    castEverySecond(40.0f, false, firstStall, unmarked, healer, caster);
+    Check(!firstStall, "caster: no new request while it casts is no stall");
+
     tracker.Keep({1});
     Check(tracker.Size() == 1, "bots no longer watched are forgotten");
 
