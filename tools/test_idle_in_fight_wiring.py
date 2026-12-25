@@ -49,9 +49,9 @@ class IdleInFightWiring(unittest.TestCase):
         self.assertIn("if (facts.idlePackWalkEnters || !facts.targetNearIdlePack)", tank)
         self.assertIn("facts.reachYd = sPlayerbotAIConfig.meleeDistance;", tank)
         member = body(reach, "int ai::StandPullLeashVerdict(", "\n}\n")
-        self.assertLess(member.index("facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack)"),
+        self.assertLess(member.index("facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack, &packGuid)"),
                         member.index("StandPullReachOnFloor(bot, leash, facts, wx, wy, wz)"))
-        self.assertIn("ai::StandPullReach const tankVerdict = StandPullTankHeld(ai, bot, target, leash, facts, wx, wy, wz);", member)
+        self.assertIn("ai::StandPullReach const tankVerdict = StandPullTankHeld(ai, bot, target, leash, facts, wx, wy, wz, &tankPack);", member)
         self.assertIn("if (tankVerdict == ai::StandPullReach::Hold)", member)
         holds = body(reach, "bool ai::StandPullLeashHoldsTarget(", "\n}\n")
         self.assertIn("facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, sPlayerbotAIConfig.meleeDistance,", holds)

@@ -52,6 +52,13 @@ namespace ai
     // leash's edge, toward the target or back from past the edge (at most once per kStandPullWalkBackMs a member; held
     // in between).
     int StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd, float& wx, float& wy, float& wz);
+    // Mark the last movement's held reason (MoveFailNotePolicy.h) at a reach gate that issues no walk, and answer false.
+    inline bool NoteReachHeld(PlayerbotAI* ai, MoveFailReason reason)
+    {
+        if (ai && ai->GetAiObjectContext())
+            ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().heldReason = reason;
+        return false;
+    }
     // The same hold decision as StandPullLeashVerdict for callers that only rank targets: true when the active stand-pull
     // or sweeping-hold leash holds this bot's reach toward `target` at `reachYd`; it ends no chase, logs nothing and takes
     // no walk throttle. `standLeash` is StandLeashOfMember's answer for the bot.
@@ -214,10 +221,10 @@ namespace ai
                 // #1265: a chase of a hostile unit beyond the current row's ledge line is not taken, before any
                 // movement (a step-down, a near point, a path walk or a chase) is dispatched; a friendly reach stays.
                 if (!isFriend && LedgeHoldReachHeld(ai, bot, target))
-                    return false;
+                    return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
                 // TortoiseBots.Run.HoldClearOfIdle: nor is a chase started that ends inside a seen idle pack's range.
                 if (!isFriend && IdleClearReachHeld(ai, bot, target, chaseDist))
-                    return false;
+                    return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
                 // dmn-r10: the moves below are a support walk (a friendly target) or a hostile reach, whatever they call: the stand-leash
                 // policy's row for them. A hostile reach's destination is StandPullLeashReach's; its route is the policy's.
                 LeashSourceScope const leashScope(*this, isFriend ? StandLeashSource::SupportWalk : StandLeashSource::HostileReach);
@@ -622,9 +629,9 @@ namespace ai
             if (!sServerFacade.IsFriendlyTo(bot, target))
             {
                 if (LedgeHoldReachHeld(ai, bot, target))
-                    return false;
+                    return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
                 if (FightTetherReachHeld(ai, bot, target, range))
-                    return false;
+                    return NoteReachHeld(ai, MOVE_FAIL_HELD_TETHER);
                 // A far or out-of-sight unit is handed to a walk to its own spot inside ChaseTo, so that spot is the walk's end: one
                 // the bound does not hold back is no chase, or the member walks out of the bound and is walked back from there. The
                 // measure is the one ChaseTo takes (centre to centre), not Unit::GetDistance's edge-to-edge. The bound is asked first
@@ -1627,10 +1634,10 @@ namespace ai
         {
             LeashReachScope const leashReachScope(*this, sPlayerbotAIConfig.meleeDistance);
             if (BossOwnerHoldsMeleeReach(ai, bot, GetTarget()))
-                return false;
+                return NoteReachHeld(ai, MOVE_FAIL_HELD_BOSS_OWNER);
             // #1265: a chase of a unit beyond the current row's ledge line is not taken (before any leash walk).
             if (LedgeHoldReachHeld(ai, bot, GetTarget()))
-                return false;
+                return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
             float wx = 0.0f, wy = 0.0f, wz = 0.0f;
             switch (StandPullLeashVerdict(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, wx, wy, wz))
             {
@@ -1644,7 +1651,7 @@ namespace ai
             }
             // #1049: a runner past the fight tether's bound is not chased (a melee member is tethered only then).
             if (FightTetherReachHeld(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance))
-                return false;
+                return NoteReachHeld(ai, MOVE_FAIL_HELD_TETHER);
             return ReachTargetAction::Execute(event);
         }
 
@@ -1692,10 +1699,10 @@ namespace ai
         {
             LeashReachScope const leashReachScope(*this, range);
             if (BossOwnerHoldsCasterReach(ai, bot, GetTarget()))
-                return false;
+                return NoteReachHeld(ai, MOVE_FAIL_HELD_BOSS_OWNER);
             // #1265: a chase of a unit beyond the current row's ledge line is not taken (before any leash walk).
             if (LedgeHoldReachHeld(ai, bot, GetTarget()))
-                return false;
+                return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
             float wx = 0.0f, wy = 0.0f, wz = 0.0f;
             switch (StandPullLeashVerdict(ai, bot, GetTarget(), range, wx, wy, wz))
             {
@@ -1709,7 +1716,7 @@ namespace ai
             }
             // #1049: no walk to a unit the member would have to leave the fight tether's bound for.
             if (FightTetherReachHeld(ai, bot, GetTarget(), range))
-                return false;
+                return NoteReachHeld(ai, MOVE_FAIL_HELD_TETHER);
             return ReachTargetAction::Execute(event);
         }
 

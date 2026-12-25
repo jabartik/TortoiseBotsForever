@@ -46,6 +46,12 @@ namespace ai
         MOVE_FAIL_STAND_LEASH = 17,   // MoveTo2: the stand-leash policy holds this move (StandLeashJudgeMove)
         MOVE_FAIL_EXIT_LATCH = 18,    // MoveTo2/DispatchMovement: the way out of a damaging liquid is under way and is not replaced (ExitLatch)
         MOVE_FAIL_LEAD_UNREACHABLE = 19, // MoveTo2: the route to the fighting run lead stops short and leads away (LeadRoutePolicy.h)
+        MOVE_FAIL_HELD_IDLE_PACK = 20, // ReachMelee/ReachSpell: a stand-pull reach held by an idle pack's waking range (StandPullLeashVerdict)
+        MOVE_FAIL_HELD_STAND = 21,    // ReachMelee/ReachSpell: a stand-pull reach held by the leash's stand rule
+        MOVE_FAIL_HELD_TETHER = 22,   // ReachMelee/ReachSpell: a reach held by the fight tether (FightTetherReachHeld)
+        MOVE_FAIL_HELD_LEDGE = 23,    // Reach: a reach held by the ledge hold policy
+        MOVE_FAIL_HELD_CLEAR_IDLE = 24, // ReachTargetAction: a chase held clear of an idle pack
+        MOVE_FAIL_HELD_BOSS_OWNER = 25, // ReachMelee/ReachSpell: a reach held by the boss movement owner
     };
 
     inline const char* MoveFailReasonName(uint32 reason)
@@ -71,6 +77,12 @@ namespace ai
             case MOVE_FAIL_STAND_LEASH: return "stand-leash";
             case MOVE_FAIL_EXIT_LATCH: return "exit-latch";
             case MOVE_FAIL_LEAD_UNREACHABLE: return "lead-unreachable";
+            case MOVE_FAIL_HELD_IDLE_PACK: return "held-idle-pack";
+            case MOVE_FAIL_HELD_STAND: return "held-stand";
+            case MOVE_FAIL_HELD_TETHER: return "held-tether";
+            case MOVE_FAIL_HELD_LEDGE: return "held-ledge";
+            case MOVE_FAIL_HELD_CLEAR_IDLE: return "held-clear-idle";
+            case MOVE_FAIL_HELD_BOSS_OWNER: return "held-boss-owner";
             default: return "none";
         }
     }
@@ -123,6 +135,8 @@ namespace ai
             positionMoveFailMs = other.positionMoveFailMs;
             routePending = other.routePending;
             moveTries = other.moveTries;
+            heldReason = other.heldReason;
+            heldEntry = other.heldEntry;
             magmaLogAt = other.magmaLogAt;
             playerOrderMs = other.playerOrderMs;
             exitLatch = other.exitLatch;
@@ -329,6 +343,9 @@ namespace ai
         // first); the FAILED line's note shows a reason only when a try happened during
         // that Execute (MoveFailNoteReason). clear() leaves it alone.
         uint32 moveTries = 0;
+        // Why a reach was held before any move was tried (MoveFailReason 20-25), and the entry of the idle unit the hold
+        // named. MovementAction::BeforeExecute zeroes both.
+        uint32 heldReason = 0, heldEntry = 0;
         // Wall-clock of the last "move refused: magma" log line (one per bot
         // per 10 s, MovementActions.cpp); clear() leaves it alone.
         time_t magmaLogAt = 0;
