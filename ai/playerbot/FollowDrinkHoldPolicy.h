@@ -15,7 +15,7 @@
 // at once and stands the bot, and for the next 20 s no drink or food starts and
 // no hold latches unless the bot has arrived within 10 yd, the player has
 // stood still for 5 s and nobody fights; rest, drink, eat and stay take that
-// stamp away. Bot-led runs and raids keep their own rest rules unchanged.
+// stamp away, and so does a rest a dungeon run orders. Bot-led runs and raids keep their own rest rules unchanged.
 //
 // No core includes: callers translate game state into these plain inputs, so
 // the rules stay testable in tools/test_follow_drink_hold_policy.cpp without
@@ -62,6 +62,13 @@ namespace ai
     inline bool FollowDrinkHoldClearsOrder(std::string const& verb)
     {
         return verb == "rest" || verb == "drink" || verb == "eat" || verb == "stay";
+    }
+
+    // Whether an order takes the hold-off away before it runs: the player's own meal and stay words, and of a run's
+    // orders only its rest (the run's stay places the party, it asks for no meal).
+    inline bool FollowDrinkHoldOrderClears(bool fromRun, std::string const& verb)
+    {
+        return (!fromRun || verb == "rest") && FollowDrinkHoldClearsOrder(verb);
     }
 
     // An explicit order of the real player who leads holds meals off for 20 s

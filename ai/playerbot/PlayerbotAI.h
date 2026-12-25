@@ -882,7 +882,8 @@ public:
     // body's shortage gets its own 60 s instead of the rest of this one's.
     void PartyRaiseManaHoldReset();
     bool PartyRaiseManaHoldActive(Unit* target);
-    void PartyRaiseNoteBlocked(Unit* target);
+    void PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs);
+    void ForgetPartyRaiseBlocks() { raiseBlocks_.Clear(); }
     bool PartyRaiseBlocked(Unit* target);
     void PartyRaiseNoteUnreachable(Unit* target);
     void PartyRaiseClearUnreachable(Unit* target);
@@ -1259,7 +1260,7 @@ public:
     bool safeReviveNoSafePoint_ = false;
     // Player-led party death rules (design 24 Dec): R1 blocked bodies, mana hold and
     // one-line-per-body notes; R3 the entrance return mark.
-    std::map<uint64, uint32> raiseBlockedUntilMs_;
+    TortoiseBots::partyraise::RaiseBlocks<ObjectGuid> raiseBlocks_;
     std::map<uint64, uint32> raiseUnreachableUntilMs_;
     TortoiseBots::partyraise::RaiseManaHold raiseManaHold_;
     std::map<TortoiseBots::partyraise::RaiseTargetKey, uint8> raiseLinesSaid_;

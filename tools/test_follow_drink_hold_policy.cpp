@@ -355,6 +355,13 @@ static void TestRestOrderClears()
     CHECK(!FollowDrinkHoldStampsOrder("rest"));
     CHECK(!FollowDrinkHoldClearsOrder("follow"));
     CHECK(!FollowDrinkHoldClearsOrder("come"));
+    // A dungeon run's rest clears it as the player's does; the run's stay, and any other order of a run, does not.
+    CHECK(FollowDrinkHoldOrderClears(true, "rest"));
+    CHECK(!FollowDrinkHoldOrderClears(true, "stay"));
+    CHECK(!FollowDrinkHoldOrderClears(true, "follow"));
+    for (char const* word : { "rest", "drink", "eat", "stay" })
+        CHECK(FollowDrinkHoldOrderClears(false, word));
+    CHECK(!FollowDrinkHoldOrderClears(false, "follow"));
 
     FollowDrinkHoldInput in = Ready();
     in.masterDistanceYd = 30.0f;

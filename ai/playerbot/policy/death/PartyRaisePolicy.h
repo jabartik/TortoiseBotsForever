@@ -23,6 +23,14 @@ namespace TortoiseBots
 {
 namespace partyraise
 {
+    // A party line is said and a blocked way held once per death: the body and when it died make the key.
+    using RaiseTargetKey = std::pair<std::uint64_t, std::uint64_t>;
+
+    inline RaiseTargetKey RaiseKeyFor(std::uint64_t bodyGuid, std::uint64_t deathTime)
+    {
+        return { bodyGuid, deathTime };
+    }
+
     enum class RaiseScope : std::uint8_t
     {
         None,
@@ -160,17 +168,74 @@ namespace partyraise
         return leg < kMinLegYd ? kMinLegYd : leg;
     }
 
+    // Whether a way that ends near a body lets her raise it. A path that stops short of it (the far side of a thin wall)
+    // counts only when the body is in sight from there or from where she stands; a close body out of sight counts only
+    // with a path that arrives on it and is short.
+    inline constexpr float kBlindNearYd = 5.0f;
+    inline constexpr float kBlindWayYd = 12.0f;
+
+    inline bool RaiseWayReaches(bool seesNow, bool arrives, bool seesFromEnd, float straightYd, float wayYd)
+    {
+        if (seesNow)
+            return true;
+        if (arrives)
+            return straightYd > kBlindNearYd || wayYd <= kBlindWayYd;
+        return seesFromEnd;
+    }
+
+    // A way judged blocked stays judged: she stays beside the player. The whole way is read again at most every
+    // kBlockedMs, without a walk, and the body is open again when that read finds it free, when she already stands in
+    // reach of it, on the player's order, or with a new death. `packs` are the creatures that blocked it.
+    template <class Pack>
+    class RaiseBlocks
+    {
+    public:
+        void Note(RaiseTargetKey const& key, std::uint32_t nowMs, float rangeYd, std::vector<Pack> packs)
+        {
+            if (blocks_.size() > 64)
+                blocks_.clear();
+            blocks_[key.first] = Block{ key.second, nowMs, rangeYd, std::move(packs) };
+        }
+
+        // inReach(rangeYd): she sees the body from within reach. stillBlocked(rangeYd, packs): the whole way, read now.
+        template <class InReach, class StillBlocked>
+        bool Blocked(RaiseTargetKey const& key, std::uint32_t nowMs, InReach inReach, StillBlocked stillBlocked)
+        {
+            auto const itr = blocks_.find(key.first);
+            if (itr == blocks_.end())
+                return false;
+            Block& block = itr->second;
+            if (block.death == key.second && !inReach(block.rangeYd))
+            {
+                if (static_cast<std::uint32_t>(nowMs - block.judgedMs) < kBlockedMs)
+                    return true;
+                block.judgedMs = nowMs;
+                if (stillBlocked(block.rangeYd, block.packs))
+                    return true;
+            }
+            blocks_.erase(itr);
+            return false;
+        }
+
+        void Clear()
+        {
+            blocks_.clear();
+        }
+
+    private:
+        struct Block
+        {
+            std::uint64_t death = 0;
+            std::uint32_t judgedMs = 0;
+            float rangeYd = 0.0f;
+            std::vector<Pack> packs;
+        };
+        std::map<std::uint64_t, Block> blocks_;
+    };
+
     inline std::string RaiseManaLine(std::string const& bodyName)
     {
         return "I need mana first, then I raise " + bodyName + ".";
-    }
-
-    // A party line is said once per death: the body and when it died make the key.
-    using RaiseTargetKey = std::pair<std::uint64_t, std::uint64_t>;
-
-    inline RaiseTargetKey RaiseKeyFor(std::uint64_t bodyGuid, std::uint64_t deathTime)
-    {
-        return { bodyGuid, deathTime };
     }
 
     inline bool RaiseLineFresh(std::map<RaiseTargetKey, std::uint8_t>& said, RaiseTargetKey const& key, std::uint8_t bit)

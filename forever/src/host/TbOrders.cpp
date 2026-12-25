@@ -2677,8 +2677,9 @@ std::string Run(Player* bot, PlayerbotAI* ai, Order const& o)
         ai->SetRunHoldActive(false);
         RunHolds().erase(bot->GetGUID());
     }
-    // A rest the player asks for takes back his last order's "no meals now" before it runs: the meal is judged inside the verb.
-    if (!o.fromRun && !o.placed && !o.disengage && !o.placeMaintenance && ai::FollowDrinkHoldClearsOrder(o.verb))
+    // A rest the player or the run asks for takes back the player's last order's "no meals now" before it runs: the meal is
+    // judged inside the verb.
+    if (!o.placed && !o.disengage && !o.placeMaintenance && ai::FollowDrinkHoldOrderClears(o.fromRun, o.verb))
         BotMgr::Instance().NotePlayerOrder(bot, o.verb);
     std::string const result = RunOrderDispatch(o.verb,
         [&](uint32& directSleepMs) { return RunVerb(bot, ai, o, directSleepMs); },

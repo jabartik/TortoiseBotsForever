@@ -104,7 +104,8 @@ namespace ai
     HealSightFacts HealSightFactsOf(PlayerbotAI* ai, Player* bot, Unit* target, float range);
     // R1: one checked leg of the walk to a dead party member's stopping point (no step that wakes an idle pack).
     struct RaiseWalkLeg { bool blocked = false; bool unreachable = false; bool hasLeg = false; float x = 0.0f, y = 0.0f, z = 0.0f; };
-    RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd);
+    // `packs`: the creatures that blocked this way before, read again wherever they stand; on a blocked way, all that block it.
+    RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs = nullptr);
 
     class ReachTargetAction : public MovementAction, public Qualified
     {
@@ -2129,9 +2130,9 @@ namespace ai
             : ReachTargetAction(ai, "reach party member to resurrect", ai->GetRange("spell")) {}
         virtual std::string GetTargetName() override { return "party member to resurrect"; }
 
-        // R1: the walk to a dead member in a player-led party checks the way in short legs
-        // so it never steps into an idle pack; a blocked body is skipped for 10 s and a
-        // raiser short of mana does not walk.
+        // R1: a player-led party's healer reads the whole way to a dead member before she walks it in short legs, so she
+        // never steps into an idle pack; a blocked way keeps her beside the player until it reads free (read at most every
+        // 10 s, without walking), and a raiser short of mana does not walk.
         virtual bool isUseful() override
         {
             Unit* const target = GetTarget();
@@ -2155,13 +2156,16 @@ namespace ai
                 // A body near by but out of sight (behind a wall) needs a walk too, up to the body: its way is checked the same.
                 bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
                 float const stopYd = seen ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
-                if (bot->GetDistance(target) > stopYd)
+                if (!seen || bot->GetDistance(target) > stopYd)
                 {
-                    RaiseWalkLeg const leg = RaiseWalkLegFor(ai, bot, target, stopYd);
+                    if (ai->PartyRaiseUnreachable(target))
+                        return false; // looked for a way (and every stand) a moment ago and found none
+                    std::vector<ObjectGuid> packs;
+                    RaiseWalkLeg const leg = RaiseWalkLegFor(ai, bot, target, stopYd, &packs);
                     if (leg.blocked)
                     {
                         ai->PartyRaiseClearUnreachable(target);
-                        ai->PartyRaiseNoteBlocked(target);
+                        ai->PartyRaiseNoteBlocked(target, rangeYd, packs);
                         ai->PartyRaiseSayEnemiesOnce(target);
                         if (sServerFacade.isMoving(bot))
                             ai->StopMoving();
@@ -2170,6 +2174,7 @@ namespace ai
                     if (leg.unreachable)
                     {
                         ai->PartyRaiseNoteUnreachable(target);
+                        ai->PartyRaiseSayEnemiesOnce(target); // the "cannot reach" line, once a death
                         return false;
                     }
                     ai->PartyRaiseClearUnreachable(target);

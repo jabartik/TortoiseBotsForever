@@ -942,6 +942,7 @@ void BotMgr::NoteMovementOrder(Player* bot, std::string const& verb)
     if (PlayerbotAI* const ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
     {
         ai->NotePartyReturnOrder();
+        ai->ForgetPartyRaiseBlocks(); // a player's order: a way judged blocked is judged anew
         if (verb == "follow" || verb == "come" || verb == "summon" || verb == "landed")
             ai->EndPartyRaiseFollowHold();
     }

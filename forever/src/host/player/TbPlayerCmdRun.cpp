@@ -3,6 +3,7 @@
 // through the same engine entry points `.tb run` uses (PreflightStart/StartRun/StartPlayerLedRun, PreflightRunControl and
 // StopRun/PauseRun/ResumeRun). Who may touch the run is the shared ownership rule (CheckRunObserverAccess on the lead bot), so a
 // player reaches only its own bots, and a GameMaster's own run stays theirs.
+#include "host/player/TbLogoutHireReplyPure.h"
 #include "host/player/TbPlayerCommander.h"
 #include "host/player/TbPlayerGmContext.h"
 #include "host/player/TbPlayerCmd.h"
@@ -74,7 +75,7 @@ std::string PlayerWords(std::string text)
     std::string const to = ".bot run";
     for (std::size_t pos = text.find(from); pos != std::string::npos; pos = text.find(from, pos + to.size()))
         text.replace(pos, from.size(), to);
-    return text;
+    return TortoiseBots::playercmd::PlayerUngroupWords(std::move(text));
 }
 
 void RefuseRun(Player* player, std::string const& intent, std::string code, std::string text)

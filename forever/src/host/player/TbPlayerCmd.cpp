@@ -561,7 +561,7 @@ bool HandleAdd(Player* player, Caller const& caller, OwnerScope const& scope, st
         std::string const error = tbhost::altbots::TakeBack(player, online, caller.gm);
         if (!error.empty())
         {
-            Refuse(player, "add", "takeback-refused", error);
+            Refuse(player, "add", "takeback-refused", caller.gm ? error : playercmd::PlayerJoinWords(error, entry->Name));
             return true;
         }
         Say(player, "TortoiseBots: add " + entry->Name + ": ok taken back into your party");
@@ -584,7 +584,7 @@ bool HandleAdd(Player* player, Caller const& caller, OwnerScope const& scope, st
     std::string const error = BotMgr::Instance().Login(guid, player->GetGUID(), false, false, true, false, allowRaid);
     if (!error.empty())
     {
-        Refuse(player, "add", "login-refused", error);
+        Refuse(player, "add", "login-refused", caller.gm ? error : playercmd::PlayerJoinWords(error, entry->Name));
         return true;
     }
     Say(player, "TortoiseBots: add " + entry->Name + ": ok queued for login; it joins your party");
@@ -1046,7 +1046,7 @@ bool HandleInvite(Player* player, Caller const& caller, OwnerScope const& scope,
     std::string const error = BotMgr::Instance().GroupWith(bot->GetGUID(), player->GetGUID(), BotMgr::Instance().RaidsEnabled());
     if (!error.empty())
     {
-        Refuse(player, "invite", "refused", error);
+        Refuse(player, "invite", "refused", caller.gm ? error : playercmd::PlayerJoinWords(error, bot->GetName()));
         return true;
     }
     Say(player, "TortoiseBots: invite " + bot->GetName() + ": ok joined your party");
@@ -1234,6 +1234,8 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
     if (!outcome.started)
     {
         std::string text = outcome.text.empty() ? std::string("the summon did not start") : outcome.text;
+        if (!caller.gm)
+            text = playercmd::PlayerJoinWords(text, bot->GetName());
         if (bringDead)
             text = "the bot was raised where he stood, not brought: " + text;
         Refuse(player, "summon", outcome.code.c_str(), text);
@@ -1247,6 +1249,8 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
     {
         std::string refusal, text;
         TeleportRefusal(rec, refusal, text);
+        if (!caller.gm)
+            text = playercmd::PlayerJoinWords(text, bot->GetName());
         if (bringDead)
             text = "the bot was raised where he stood, not brought: " + text;
         Refuse(player, "summon", refusal.c_str(), text);

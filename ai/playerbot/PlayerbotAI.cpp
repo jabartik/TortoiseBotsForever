@@ -7843,30 +7843,26 @@ void PlayerbotAI::PartyRaiseManaHoldReset()
     raiseManaHold_.Reset();
 }
 
-void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target)
+void PlayerbotAI::PartyRaiseNoteBlocked(Unit* target, float rangeYd, std::vector<ObjectGuid> const& packs)
 {
-    if (!target)
-        return;
-    if (raiseBlockedUntilMs_.size() > 64)
-        raiseBlockedUntilMs_.clear();
-    raiseBlockedUntilMs_[uint64(target->GetGUID().GetCounter())] =
-        WorldTimer::getMSTime() + TortoiseBots::partyraise::kBlockedMs;
+    if (target)
+        raiseBlocks_.Note(PartyRaiseDeathKey(target), WorldTimer::getMSTime(), rangeYd, packs);
 }
 
 bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
 {
-    if (!target)
+    if (!target || !bot)
         return false;
-    uint64 const key = uint64(target->GetGUID().GetCounter());
-    auto itr = raiseBlockedUntilMs_.find(key);
-    if (itr == raiseBlockedUntilMs_.end())
-        return false;
-    if (!TortoiseBots::partyraise::RaiseSkipActive(WorldTimer::getMSTime(), itr->second))
-    {
-        raiseBlockedUntilMs_.erase(itr);
-        return false;
-    }
-    return true;
+    auto seen = [this, target]() { return bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS); };
+    return raiseBlocks_.Blocked(PartyRaiseDeathKey(target), WorldTimer::getMSTime(),
+        [&](float rangeYd) { return bot->GetDistance(target) <= rangeYd && seen(); },
+        [&](float rangeYd, std::vector<ObjectGuid>& packs)
+        {
+            // Read only, no walk: the same way the reach action would walk.
+            float const stopYd = seen() ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
+            ai::RaiseWalkLeg const way = ai::RaiseWalkLegFor(this, bot, target, stopYd, &packs);
+            return way.blocked || way.unreachable;
+        });
 }
 
 void PlayerbotAI::PartyRaiseNoteUnreachable(Unit* target)
