@@ -13,6 +13,7 @@
 
 #include "Config.h"
 #include "Log.h"
+#include "PathGenerator.h"
 
 namespace TortoiseBots
 {
@@ -216,6 +217,36 @@ void WatchdogLoop()
     }
 }
 } // namespace
+
+PathSearchClock::PathSearchClock()
+{
+    if (g_slowStepMs.load(std::memory_order_relaxed))
+        _startMs = NowMs();
+}
+
+void PathSearchClock::Done(PathGenerator const& path, std::uint32_t mapId) const
+{
+    if (!_startMs)
+        return;
+    std::int64_t const now = NowMs();
+    std::uint32_t const ms = static_cast<std::uint32_t>(std::clamp<std::int64_t>(now - _startMs, 0, 600000));
+    if (ms <= kSlowPathMs)
+        return;
+    {
+        // Searches also run off the world thread (travel path workers, map threads).
+        static std::mutex ruleMutex;
+        static SlowPathRule rule;
+        std::lock_guard<std::mutex> lock(ruleMutex);
+        if (!rule.ShouldLog(ms, now))
+            return;
+    }
+    G3D::Vector3 const& start = path.GetStartPosition();
+    G3D::Vector3 const& end = path.GetEndPosition();
+    float const from[3] = { start.x, start.y, start.z };
+    float const to[3] = { end.x, end.y, end.z };
+    TC_LOG_INFO("tortoisebots", "{}", PathLine(t_inPass ? g_mark : Mark(), mapId, from, to,
+        static_cast<std::uint32_t>(path.GetPathType()), ms));
+}
 
 void LoadConfig()
 {

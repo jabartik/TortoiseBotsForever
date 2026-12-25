@@ -8,6 +8,7 @@
 #include "PullActions.h"
 #include "host/run/TbRunPlan.h"   // WaitWalkerStillVetted: the walker pull's isolation, re-read before its opener
 #include "host/run/TbRunHooks.h"  // BotRunPullShotStop: the run's pull row asks for the shot stop
+#include "host/TbPerfGuard.h"
 #include "runtime/DungeonRunTuning.h"  // TortoiseBots.Run.PullShotStop
 #include "PatchwerkSoakerActions.h"
 #include "playerbot/strategy/values/PositionValue.h"
@@ -210,7 +211,9 @@ bool ai::FindPullHealerStand(Player* lead, Unit* target, Player* healer, float& 
         WorldPosition::ExcludeSteepSlopes(path);
         // The route must be calculated before it is read: a fresh PathGenerator's end is (0, 0, 0), so the distance check rejected EVERY stand and the
         // healer never took its pull spot (the chat path's bug, found 2026-11-13).
+        TortoiseBots::perfguard::PathSearchClock const searchClock;
         path.CalculatePath(px, py, ground, false);
+        searchClock.Done(path, healer->GetMapId());
         if (path.GetPathType() & PATHFIND_NOPATH)
             continue;
         G3D::Vector3 const end = path.GetActualEndPosition();
