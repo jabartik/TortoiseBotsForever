@@ -27,6 +27,9 @@ guide_blurb: "the seven legs, 142 pulls, five bosses and the shrine event, run t
 **PROOF:** passed once, on 23 December 2026, at level 26 on core 0.1.44: all 384 steps, all 142 pulls and all five bosses,
 with no deaths, no wipes, no pauses and no help, in 106 minutes. Old Serra'kis was left alone.
 
+**To be repeated:** in this run the bots crossed a door that was shut, so it does not count as a clean run until
+a new one has passed.
+
 Blackfathom Deeps is map 48. The `blackfathom_deeps` plan reached its end in a full self-driven run on core 0.1.44: it
 finished all 384 steps and all 142 pulls, killed Ghamoo-ra, Lady Sarevess, Gelihast, Twilight Lord Kelris and Aku'mai,
 with 0 deaths, 0 wipes, 0 pauses and 0 helps. Old Serra'kis is left alone, not killed. The run needs the

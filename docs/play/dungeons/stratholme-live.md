@@ -30,6 +30,9 @@ wipes, no pauses and no help. One bot died during the run. Tight places: step 76
 after the plan ends. Two more bots, the tank and the mage, died to them. The stand at step 36 was improved after the
 run and passed 5 of 5 tries.
 
+**To be repeated:** in this run the bots crossed a door that was shut, so it does not count as a clean run until
+a new one has passed.
+
 This guide covers the living side of Stratholme, the half held by the Scarlet Crusade. The run has three parts,
 254 steps and 56 pulls.
 

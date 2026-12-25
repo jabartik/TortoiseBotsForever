@@ -28,6 +28,9 @@ guide_blurb: "the five legs, 74 pulls and four bosses, run to the end at level 6
 **PROOF:** passed once, on 23 December 2026, at level 60 on core 0.1.44: all 195 steps, all 74 pulls and all four bosses,
 with one death (the mage at Kromcrush), no wipes, no pauses and no help, in 106 minutes. Guard Slip'kik was left out.
 
+**To be repeated:** in this run the bots crossed a door that was shut, so it does not count as a clean run until
+a new one has passed.
+
 Dire Maul North is a five-man wing of map 429. The `dire_maul_north` plan has been run end to end at level 60: a full
 self-driven run reached the end of the 195-step plan (195 of 195 steps, 74 pulls), killed Guard Mol'dar, Guard Fengus,
 Captain Kromcrush and King Gordok (with Cho'Rush the Observer), with 106 minutes, one death (the mage at Kromcrush),
