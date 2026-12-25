@@ -52,6 +52,7 @@ enum Flags : uint32_t
     FlagRaid = 2,
     FlagPlayerLed = 4,                  // the commander himself holds the party's lead (a live fact, refreshed with the group)
     FlagSystem = 8,
+    FlagSideLead = 16,                  // the lead did not lead its party at the bind, nor did the commander: never stored
 };
 
 inline bool HasFlag(Stored const& stored, uint32_t flag) { return (stored.flags & flag) != 0; }
@@ -60,6 +61,14 @@ inline bool HasFlag(Stored const& stored, uint32_t flag) { return (stored.flags 
 inline uint32_t FlagsOf(bool inParty, bool raid, bool playerLed, bool system)
 {
     return (inParty ? FlagInParty : 0u) | (raid ? FlagRaid : 0u) | (playerLed ? FlagPlayerLed : 0u) | (system ? FlagSystem : 0u);
+}
+
+// A bind made on a bot that does not lead its party, by a commander who does not lead it either (`.tb master <bot> <member>`). It gives the bot
+// its master and nothing else: no party rule ends it (the lead never led) and its release never touches the party (ReleaseReachesParty). It lives
+// in memory only: a restore would have to re-form a party around a bot that does not lead it.
+inline bool SideLead(bool inGroup, bool leadLeads, bool commanderLeads)
+{
+    return inGroup && !leadLeads && !commanderLeads;
 }
 
 // May a commander's order use this bot right now? Only while the binding stands, no group hook has recorded its release (the hook's
@@ -472,7 +481,7 @@ inline std::vector<BgVerdict> CheckBg(BgBook const& book, std::vector<BgLive> co
 // A bg member never does: the battleground raid's leader is the match's, not the binding's.
 inline bool ReleaseReachesParty(Kind kind, uint32_t flags)
 {
-    return kind == Kind::Normal && (flags & FlagInParty) != 0;
+    return kind == Kind::Normal && (flags & FlagInParty) != 0 && !(flags & FlagSideLead);
 }
 
 // May the end of a commander's binding take this bot out of the party, and clear its master? Every host bot of it, except a companion the
@@ -526,10 +535,11 @@ inline End Decide(Stored const& stored, Facts const& facts)
     // the party keeps its old rule: its commander joining the lead's party and taking the lead is a leader change, not a reason to stand.
     bool const commanderLeads = HasFlag(stored, FlagInParty) && facts.leaderGuid == stored.commander;
     if (!facts.leadIsLeader && !commanderLeads)
-        return End::LeaderChanged;
+        if (!HasFlag(stored, FlagSideLead))   // its lead never led: somebody else's lead is no change
+            return End::LeaderChanged;
     if (facts.groupIsRaidOrBg && (!HasFlag(stored, FlagRaid) || facts.groupIsBg))
         return End::GroupRaid;
-    if (facts.realPlayerInGroup && !HasFlag(stored, FlagInParty) && !HasFlag(stored, FlagSystem))
+    if (facts.realPlayerInGroup && !HasFlag(stored, FlagInParty) && !HasFlag(stored, FlagSystem) && !HasFlag(stored, FlagSideLead))
         return End::PlayerJoined;
     if (facts.memberCount > (HasFlag(stored, FlagRaid) ? RC::kMaxRaidBindSize : RC::kMaxGroupSize))
         return End::GroupTooLarge;
