@@ -18,6 +18,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: a tank a step or two off an exact point now walks onto it instead of standing until the run pauses
 - Dungeon runs: a stand pull no longer pauses with 'cannot be shot from the stand' while the tank is not yet back on it after a fight; he walks back first and the shot is judged from the stand
 - Dungeon runs: a fight with an enemy that heals itself and is taken down again is no longer paused as stalled. An enemy that really stands untouched still pauses the run; one that heals for ever pauses at the 30 minute limit
+- Dungeons and raids: a bot stepping out of a crowd no longer picks a spot that wakes an idle pack; if no spot is clear it stands still and tries again two seconds later
 - Player guides: every dungeon plan that passed a full run on ForeverCore 0.1.44 now shows its run's steps, pulls, bosses, deaths, wipes, pauses and helps (#1265)
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - When your bots are left far behind in a dungeon and stop coming, you are now told who and how far (`.bot summon` brings them)

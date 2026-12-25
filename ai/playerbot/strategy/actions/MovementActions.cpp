@@ -93,6 +93,7 @@
 #include "PetPackets.h"
 #include "playerbot/policy/travel/PointDangerPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
+#include "playerbot/policy/combat/MoveOutCollisionPolicy.h"
 #include "playerbot/policy/move/FloorLevelPolicy.h"
 
 #include <algorithm>
@@ -9150,6 +9151,40 @@ bool TankFaceAwayAction::Execute(Event& event)
 
 bool MoveOutOfCollisionAction::Execute(Event& event)
 {
+    // Dungeons and raids (bot-led and player-led): a crowd sidestep must not wake an idle pack. The open world and an empty
+    // read keep the old step. The idle list is read once for all candidate points, then each candidate's route is judged.
+    bool const wakeGuard = bot->GetMap() && (bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid());
+    uint32 const nowMs = WorldTimer::getMSTime();
+    if (wakeGuard && !ai::MoveOutCollisionSearchDue(wakeRetrySet, wakeRetryMs, nowMs))
+        return false;
+    std::vector<ai::StandPullIdlePack> idlePacks;
+    if (wakeGuard)
+        ai::CollisionIdlePacksRead(ai, bot, idlePacks);
+    auto wakesPack = [&](float x, float y, float z)
+    {
+        if (!wakeGuard || idlePacks.empty())
+            return false;
+        WorldPosition const from(bot);
+        WorldPosition spot(bot->GetMapId(), x, y, z);
+        std::vector<WorldPosition> const path = from.GetPathTo(spot, bot);
+        std::vector<ai::StandPullWalkPoint> route;
+        route.reserve(path.size() + 2);
+        route.push_back(ai::StandPullWalkPoint{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()});
+        for (WorldPosition const& point : path)
+            route.push_back(ai::StandPullWalkPoint{point.getX(), point.getY(), point.getZ()});
+        route.push_back(ai::StandPullWalkPoint{x, y, z});
+        return ai::MoveOutCollisionRouteRefused(route, idlePacks.data(), idlePacks.size());
+    };
+    auto noMove = [&]()
+    {
+        if (wakeGuard)
+        {
+            wakeRetrySet = true;
+            wakeRetryMs = nowMs;
+        }
+        return false;
+    };
+
     WorldPosition botPos(bot);
     float gx, gy, gz;
     gx = botPos.getX();
@@ -9169,7 +9204,15 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
             // A step aside never ends in an instance exit: the bot would leave.
             if (ai::SpotInExitTrigger(bot, bot->GetMap(), randomPoint.getX(), randomPoint.getY(), randomPoint.getZ()))
                 continue;
-            return MoveTo(bot->GetMapId(), randomPoint.getX(), randomPoint.getY(), randomPoint.getZ());
+            // No idle pack woke at the point or on the way there: being stacked is harmless, waking a pack is not.
+            if (wakesPack(randomPoint.getX(), randomPoint.getY(), randomPoint.getZ()))
+                continue;
+            if (MoveTo(bot->GetMapId(), randomPoint.getX(), randomPoint.getY(), randomPoint.getZ()))
+            {
+                wakeRetrySet = false;
+                return true;
+            }
+            return noMove();
         }
     }
 
@@ -9180,10 +9223,17 @@ bool MoveOutOfCollisionAction::Execute(Event& event)
     float const oldY = bot->GetPositionY() + sin(angle) * distance;
     float oldZ = bot->GetPositionZ();
     if (!SameLevelFloorHeight(bot->GetMap(), oldX, oldY, bot->GetPositionZ(), oldZ))
-        return false;
+        return noMove();
     if (EndPointInCreatureAuraKeepout(oldX, oldY, oldZ) || ai::SpotInExitTrigger(bot, bot->GetMap(), oldX, oldY, oldZ))
-        return false;
-    return MoveTo(bot->GetMapId(), oldX, oldY, oldZ);
+        return noMove();
+    if (wakesPack(oldX, oldY, oldZ))
+        return noMove();
+    if (MoveTo(bot->GetMapId(), oldX, oldY, oldZ))
+    {
+        wakeRetrySet = false;
+        return true;
+    }
+    return noMove();
 }
 
 bool MoveOutOfCollisionAction::isUseful()
