@@ -31,6 +31,7 @@ class BotInviteRule(unittest.TestCase):
         self.assertRegex(engine, re.compile(r"record->masterGuid == fromPlayer\.GetGUID\(\) &&.*?MasterOwnsBotForChat\(fromPlayer, \*bot\)\)", re.S))
         guild = read("forever/src/host/TbHostGuildJoin.cpp")
         self.assertIn("master == sender->GetGUID() && SpeaksForBot(sender, bot);", body(guild, "bool HandleWhisper("))
+        self.assertIn("ClaimLifecycle::Instance().MayControl(", body(guild, "bool SpeaksForBot("))  # a claimed guild bot's controller
         self.assertRegex(guild, r"inviterIsMaster = [^;]*SpeaksForBot\(inviter, bot\);")
 
     def test_somebodys_bot_is_read_from_every_record(self):

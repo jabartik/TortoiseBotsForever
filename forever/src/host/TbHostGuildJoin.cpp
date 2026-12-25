@@ -103,11 +103,13 @@ ObjectGuid OwnerOf(Player* bot, bool& isHire)
                   : TortoiseBots::BotMgr::Instance().MasterOf(bot->GetGUID());
 }
 
-// Whether `player` may speak for the bot in guild matters: its owner's account, or its recorded master when the bot is
+// Whether `player` may speak for the bot in guild matters: its owner's account, a controller of the claimed guild bot, or its recorded master when the bot is
 // nobody's (or he is a hire's hirer). A player whose party the bot only joined is not that (MasterCountsAsOwner).
 bool SpeaksForBot(Player* player, Player* bot)
 {
-    return player && bot && (TortoiseBots::player::MasterOwnsBotForChat(*player, *bot) ||
+    return player && bot && (TortoiseBots::ClaimLifecycle::Instance().MayControl(
+            static_cast<uint32_t>(bot->GetGUID().GetCounter()), player) ||
+        TortoiseBots::player::MasterOwnsBotForChat(*player, *bot) ||
         TortoiseBots::player::CallerOwnsBotForChat(*player, *bot));
 }
 
