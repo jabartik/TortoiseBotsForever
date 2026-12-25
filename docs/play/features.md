@@ -78,6 +78,7 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 | A companion arrives with its class reagents, one potion stack, food, drink, bandages and (rogues and warriors) a thrown weapon; the kit is topped up hourly | Yes | — | [Hiring settings](../server/settings/hiring.md) |
 | A hired companion or pool bot in your party keeps the best arrows, bullets or thrown weapon for its level out of combat; the free stacks cannot be sold (also by order), traded or mailed and are taken back after the fight when the hire or the party ends (a player briefly loading or gone still counts for 120 s) | Yes | `AiPlayerbot.DungeonRunAmmoRefill = 1` | [Party ammo](../server/settings/dungeons-raids.md#aiplayerbotdungeonrunammorefill) |
 | Gear-tier contracts; `HireGearAllQuestsAvailable` offers every tier contract at once | Yes | `AiPlayerbot.HireGearTiersEnabled = 1`, `AiPlayerbot.HireGearAllQuestsAvailable = 0` | [Hiring settings](../server/settings/hiring.md) |
+| Hired companions receive level-fitting bags once on hire into empty bag slots | Yes | `AiPlayerbot.HireBagsByLevel = 1` | [Hiring settings](../server/settings/hiring.md) |
 
 ## Party Controls
 
@@ -110,6 +111,7 @@ Bots do not start a fight with a neutral or friendly quest giver on their own; t
 | Paladin: keeps Judgements up | Yes | `AiPlayerbot.PaladinJudgementUpkeep` | [Paladin](../classes/paladin.md) |
 | Rogue: Feint and Vanish to drop threat in dungeons | Yes | `AiPlayerbot.RogueDungeonThreatDrops` | [Rogue](../classes/rogue.md) |
 | Warlock: demon picked by spec | Yes | `AiPlayerbot.WarlockPetBySpec` | [Warlock](../classes/warlock.md) |
+| Warlock: hands out Healthstones to party bots out of combat | Yes | `AiPlayerbot.PartyHealthstones = 1` | [Warlock](../classes/warlock.md) |
 | Named combat items: a rogue's Thistle Tea, an engineer's Sapper Charge, a tank's Stoneshield Potion, and a Free Action Potion | Always (the field kit stocks small counts) | — | [Field kits](../world/living-world.md#field-kits--equipment-upkeep) |
 
 ## Dungeons & Raids
@@ -137,7 +139,8 @@ Bots do not start a fight with a neutral or friendly quest giver on their own; t
 | New pool characters follow the live game's class, race, gender and spec shares | Yes | `TortoiseBots.Pool.CensusComposition = 1`, `TortoiseBots.Pool.CensusSpec = 1` | [Bot pool](../server/bot-pool.md#what-a-new-character-looks-like) |
 | A level 60 pool bot rolls a level 1 successor of a class its line lacks | Yes | `AiPlayerbot.RandomBotLineage = 1` (+ `LineageLowBandReserve`, `LineagePerHour`, `LineagePoolCeiling`) | [Population settings](../server/settings/world-population.md) |
 | Free bots quest, grind, loot, vendor, repair and train | Always | — | [Living world](../world/living-world.md) |
-| Free bots run capital errands (mail, bank, trainer, auctioneer) and duel at the gates | Yes | `TortoiseBots.World.CapitalErrands = 1` | [Living world](../world/living-world.md) |
+| Free bots run capital errands (mail, bank, trainer, auctioneer) | Yes | `TortoiseBots.World.CapitalErrands = 1` | [Living world](../world/living-world.md) |
+| Free bots duel each other anywhere dueling is allowed; owned, hired and claimed bots refuse stranger duels | Yes | `TortoiseBots.World.DuelPercent = 25` | [Living world](../world/living-world.md) |
 | Free bots fish at a nearby hole | Yes | `TortoiseBots.World.Fishing = 1` | [Professions](../world/living-world.md) |
 | Free bots disenchant junk and enchant their own gear; at level 60 the enchant follows the common Forever choice for their spec and slot | Yes | `TortoiseBots.World.Disenchant = 1`, `TortoiseBots.World.EnchantGear = 1` | [Professions](../world/living-world.md) |
 | Free bots and commanded bots gather the herbs and ore they pass | Yes | `TortoiseBots.World.Professions = 1` | [Professions](../world/living-world.md) |
@@ -166,7 +169,7 @@ Bots do not start a fight with a neutral or friendly quest giver on their own; t
 | Free bots travel to a guild meeting announced in the guild message of the day | Yes | — | [Living world](../world/living-world.md) |
 | Free bots travel to their own race's mount vendor when they want a mount | Yes | — (arises with `AiPlayerbot.LevelUpMounts = 0`) | [Living world](../world/living-world.md) |
 | Autonomous alt-bots (your alt keeps playing after it leaves your group) | No | `AiPlayerbot.AltBots = 0`; `TortoiseBots.AltBots.LevelZone = 1` starts it in a zone that fits its level | [Settings](../server/settings/party.md#alt-bots) |
-| Free bots light WoW Forever campfires at camp spots and sit at the campfires they pass, getting the camp's rest buffs; a bot at a fire adds the camp feature its professions make (higher tiers from rank 140/300); the party `campfire` order lights a fire next to the player and the party adds its features | Yes | `AiPlayerbot.CampEnabled = 0` | [Settings](../server/settings/world-population.md#camps-aiplayerbotconf) |
+| Free bots light WoW Forever campfires at camp spots and sit at the campfires they pass, getting the camp's rest buffs; a bot at a fire adds the camp feature its professions make (higher tiers from rank 140/300); the party `campfire` order lights a fire next to the player and the party adds its features | Yes | `AiPlayerbot.CampEnabled = 1` | [Settings](../server/settings/world-population.md#camps-aiplayerbotconf) |
 
 ## Levelling, Spells and Gear
 
