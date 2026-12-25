@@ -984,9 +984,8 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         u.spawnZ = c.spawnZ;
         u.homeYd = c.homeYd;
         u.randomMoves = c.randomMoves;
-        u.waypointWalker = c.ownWaypoint || c.followsWaypointLeader;
         if (standPull && Tuning().patrollerShotGate)
-            u.patrols = u.waypointWalker;
+            u.patrols = c.ownWaypoint || c.followsWaypointLeader;
         f.patrollers.push_back(u);
     };
     for (CreatureObs const& c : creatures)
@@ -1110,7 +1109,6 @@ inline void ReadStepCreatures(Facts& f, DungeonRun::Run const& run, ai::PlanStep
         u.spawnZ = c.spawnZ;
         u.homeYd = c.homeYd;
         u.randomMoves = c.randomMoves;
-        u.waypointWalker = c.ownWaypoint || c.followsWaypointLeader;
         u.hostile = c.hostile;
         u.stealthed = c.stealthed;
         u.evading = c.evading;

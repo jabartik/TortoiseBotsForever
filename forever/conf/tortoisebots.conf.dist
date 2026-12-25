@@ -2479,13 +2479,7 @@ TortoiseBots.Run.StandPullBodyAfterLap = 1
 #                     wait, is pulled once by the tank (note "mop-up <entry> <guid> <yards>") before the run pauses
 #                     with "pack not cleared". At most one mop-up pull per unit per step; a boss, a flier and a unit
 #                     farther out keep the pause. Re-read by .reload config; a running run uses the new value on its
-#                     next tick. Runs led by bots, outside raids, also: ONE pack unit on waypoints, out of combat and more
-#                     than the step's radius plus 15 yd from its point, is left at once when this pass pulled the row, a
-#                     unit of the pack died since, the lead bot is inside the radius and nothing else of the pack stands
-#                     (event "left-patrol", no skip, "left behind" in the end report; back inside that distance it is the
-#                     step's again), unless the plan needs it dead (a boss, a kill_first or linked_death
-#                     unit, a needed loot source, a unit a later step names, a row with no_defer or no_skip, or an open,
-#                     wait_object, use_on, hold or wait_clear row behind the pack). 0 keeps the wait and the pause.
+#                     next tick.
 #        Default:     1
 #
 

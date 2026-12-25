@@ -3390,33 +3390,6 @@ void LaterRowSpawnChecks(std::vector<std::string>& failures)
     check(fx::LaterRowAssignsSpawn(current, nullptr, true, spawn, ai::kPlanFlagAlliance), false, "no step for the row");
 }
 
-// UnitFact::waypointWalker (PackPatrolLeftTick's walker): every pull row's read units say it for their own waypoints and
-// for a waypoint leader's follower, on a plain row too (UnitFact::patrols stays a stand pull's).
-void WaypointWalkerChecks(std::vector<std::string>& failures)
-{
-    DungeonRun::Run run;
-    ai::PlanStep step;
-    step.kind = ai::PlanStepKind::Pull;
-    step.radius = 15.0f;
-    std::vector<fx::CreatureObs> creatures;
-    for (int k = 0; k < 3; ++k)
-    {
-        fx::CreatureObs c;
-        c.handle = 100 + k;
-        c.entry = 7;
-        c.x = 5.0f + k;
-        c.alive = c.hostile = c.attackable = true;
-        c.ownWaypoint = k == 0;
-        c.followsWaypointLeader = k == 1;
-        creatures.push_back(c);
-    }
-    DungeonRun::Facts f;
-    fx::ReadStepCreatures(f, run, step, 0.0f, creatures, fx::OwnBossObs{}, [](fx::CreatureObs const&, float&) { return false; });
-    if (f.units.size() != 3 || !f.units[0].waypointWalker || !f.units[1].waypointWalker || f.units[2].waypointWalker ||
-        f.units[0].patrols)
-        failures.push_back("a pull row's read units mark waypoint walkers");
-}
-
 // TortoiseBots.Run.StandPullLeaveLaterRow: FillStandPullOwn lists a formation only when every own spawn of the row is
 // read dead, every configured member is read, every living member is on a matched unit row of a later step, out of
 // combat and not evading; one record per living member. Any gap (own alive/unread, living member not later, in combat
@@ -3830,7 +3803,6 @@ int main(int argc, char** argv)
         LootCorpseChecks(bad);
         TaskBagProbeChecks(bad);
         LaterRowSpawnChecks(bad);
-        WaypointWalkerChecks(bad);
         for (std::string const& b : bad)
             fail(b);
         std::printf("direct checks (forward, shortcut, anchor, unreadable path, boss search x10, lead floor, roll-up): %s\n", bad.empty() ? "ok" : "FAILED");
