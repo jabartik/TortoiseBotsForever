@@ -48,7 +48,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: with the lead bot dead and everybody who waits in the water, the dead are raised at the last dry clear point; in a player-led run no walk to a dead player goes out while the lead bot lies dead (#1319)
 - Damage-dealing warriors count the rage Tactical Mastery really keeps: Arms now swaps stance to Pummel. Tanks only with `AiPlayerbot.WarriorTankKeptRage` (off) (#210).
 - In a party an Arms warrior in Battle Stance now takes a listed cast and swaps to Pummel it when nobody can kick without a stance swap (#210).
-- With `AiPlayerbot.RangedChaseOwnSide` (off) a ranged bot or healer in range and sight no longer walks round its target when it turns, and walks into range on its own side.
+- With `AiPlayerbot.RangedChaseOwnSide` on, ranged bots and healers stop once they can cast and use fixed approach points.
 - Shadowfang Keep: proven route (309 steps, no deaths, 25 December): opens the Cell Door before Rethilgore and waits for Arugal's Lair after Nandos (#1265)
 - Party chat: the healers of a party or raid now share the 60 s limit, so one of them says a drink, near-empty or ready line, not each of them.
 - Party chat in a raid: of the healers who would say the same line at once, the one with the least mana says it.

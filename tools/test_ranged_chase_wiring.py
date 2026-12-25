@@ -1,4 +1,4 @@
-"""The ranged chase without a fixed angle (AiPlayerbot.RangedChaseOwnSide): the glue in ChaseTo.
+"""Ranged reaches with AiPlayerbot.RangedChaseOwnSide and the legacy chase slot floor check.
 
     python3 tools/test_ranged_chase_wiring.py
 """
@@ -14,45 +14,68 @@ def read(path):
 
 MOVES = read("ai/playerbot/strategy/actions/MovementActions.cpp")
 CHASE = MOVES[MOVES.index("bool MovementAction::ChaseTo("):MOVES.index("float MovementAction::MoveDelay(")]
+REACH_H = read("ai/playerbot/strategy/actions/ReachTargetActions.h")
+REACH_CPP = read("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
 
 
 class RangedChaseWiring(unittest.TestCase):
+    def test_turn_and_walk_cannot_move_a_checked_slot_into_lava(self):
+        self.assertIn("bool const ownSide = UsesOwnSideReach(distance);", CHASE)
+        start = CHASE.index("if (ownSide)")
+        walk = CHASE[start:CHASE.index("// dmn-r10", start)]
+        self.assertIn("obj->GetAbsoluteAngle(bot)", walk)
+        self.assertNotIn("GetOrientation()", walk)
+        self.assertIn('return MoveTo(obj->GetMapId(), x, y, z, false, false, false, false, "move_reach");', walk)
+        self.assertNotIn("MoveChase", walk)
+        point = MOVES[MOVES.index(" bool MovementAction::MoveTo2("):MOVES.index("bool MovementAction::MoveTo(uint32")]
+        checked = point[point.index("RouteEntersMagma(bot, startPos, movePath, magmaAt)"):
+                        point.index("if (!DispatchMovement(")]
+        self.assertIn('RefuseMagmaMove(bot, lastMove, endPos, magmaAt, &startPos, "route");\n        return false;', checked)
+        self.assertIn("SideRoomWalkRefused(ai, bot,", walk)
+        self.assertIn("LedgeHoldWalkRefused(ai, bot,", walk)
+        self.assertIn("FightTetherAllowsPoint(ai, bot, x, y, z)", walk)
+
+    def test_castable_reach_does_not_walk_to_the_inner_stop_band(self):
+        self.assertIn("ownSide ? IsWithinReach(target)", REACH_H)
+        self.assertIn("UsesOwnSideReach(range) ? !IsWithinReach(target)", REACH_H)
+
     def test_key_off_by_default(self):
         self.assertIn('rangedChaseOwnSide = config.GetBoolDefault("AiPlayerbot.RangedChaseOwnSide", false);',
                       read("ai/playerbot/PlayerbotAIConfig.cpp"))
         self.assertIn("bool rangedChaseOwnSide = false;", read("ai/playerbot/PlayerbotAIConfig.h"))
         self.assertIn("AiPlayerbot.RangedChaseOwnSide = 0", read("forever/conf/aiplayerbot.conf.dist"))
 
-    def test_only_the_key_changes_the_angle(self):
-        ask = CHASE.index("if (sPlayerbotAIConfig.rangedChaseOwnSide)")
-        self.assertIn("ai::ChooseChaseBearing(ai->IsRanged(bot) || ai->IsHeal(bot), ai->IsTank(bot),", CHASE[ask:])
-        self.assertIn("behind, distance, angle, obj->GetRelativeAngle(bot));", CHASE[ask:])
-        # The stay-behind rule is settled first, and the guards plan against the angle chosen here.
-        self.assertLess(CHASE.index("angle = GetFollowAngle() / 3 + obj->GetOrientation() + M_PI;"), ask)
-        self.assertLess(ask, CHASE.index("HoldChaseOutsideKeepout(obj, distance)"))
-        self.assertLess(ask, CHASE.index("obj->ToAbsoluteAngle(angle)"))
+    def test_scope(self):
+        scope = MOVES[MOVES.index("bool MovementAction::UsesOwnSideReach("):MOVES.index("bool MovementAction::ChaseTo(")]
+        self.assertIn("sPlayerbotAIConfig.rangedChaseOwnSide && distance > 0.0f", scope)
+        self.assertIn("(ai->IsRanged(bot) || ai->IsHeal(bot)) && !ai->IsTank(bot)", scope)
+        self.assertIn('!ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT)', scope)
+        self.assertLess(CHASE.index("HoldChaseOutsideKeepout(obj, distance)"), CHASE.index("if (ownSide)"))
 
     def test_core_walks_to_the_slot_the_guards_judged(self):
         # One `angle` for the leash gate, the magma guard and the core chase: no launch without it at a distance.
         self.assertNotIn("ChaseRange(", CHASE)
         self.assertIn("if (distance <= 0.0f) mm.MoveChase((Unit*)obj); else mm.MoveChase((Unit*)obj, distance, angle);", CHASE)
-        self.assertEqual(CHASE.count("angle = bearing.relative;"), 1)
+        self.assertIn("angle = GetFollowAngle() / 3 + obj->GetOrientation() + M_PI;", CHASE)
 
-    def test_no_walk_starts_in_range(self):
-        stay = CHASE.index("ai::ChooseChaseLaunch(ownSide, bot->GetDistance(obj), distance, true) == ai::ChaseLaunch::Stay")
-        self.assertLess(stay, CHASE.index("mm.MoveChase((Unit*)obj, distance, angle);"))
-        # Before the sinking-floor walk too, which would step out to the slot.
-        self.assertLess(stay, CHASE.index("clampedTargetZ"))
+    def test_old_chase_is_cleared_before_an_own_side_walk(self):
+        start = CHASE.index("if (ownSide && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE")
+        stop = CHASE.index("ai->StopMoving();", start)
+        far = CHASE.index("return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);")
+        self.assertLess(stop, far)
+        self.assertLess(far, CHASE.index("if (ownSide)"))
 
     def test_walk_ends_on_arrival(self):
-        reach = read("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
-        start = reach.index("void ai::RangedReachWalkSupervise(")
-        watch = reach[start:reach.index("if (!lm.reachWalkSplineId)", start)]
-        self.assertIn("ai::ChooseChaseLaunch(true, bot->GetDistance(chased), lm.ownSideChaseRange, true)", watch)
-        self.assertIn("sServerFacade.GetChaseTarget(bot) != chased", watch)
-        self.assertIn("ai->StopMoving();", watch)
+        start = REACH_CPP.index("void ai::RangedReachWalkSupervise(")
+        watch = REACH_CPP[start:REACH_CPP.index("\n}", start)]
+        own = watch.index("if (lm.reachWalkOwnSide)")
+        self.assertIn("lm.reachWalkOwnSide = ownSideWalk;", REACH_H)
+        self.assertLess(watch.index("bot->movespline->GetId() != lm.reachWalkSplineId"), own)
+        self.assertIn("ReachTargetInRange(ai, bot, target, lm.reachWalkSpell, lm.reachWalkRange)", watch[own:])
+        self.assertIn("dist < shotMin", watch[own:])
+        self.assertIn("!bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)", watch[own:])
+        self.assertIn("ai->StopMoving();", watch[own:])
         self.assertNotIn("MoveChase", watch)
-        self.assertIn("chaseState.ownSideChaseTarget = ownSide ? obj->GetGUID() : ObjectGuid();", CHASE)
 
     def test_out_of_sight_walk_reads_no_angle(self):
         start = CHASE.index("if (distanceToTarget > sPlayerbotAIConfig.sightDistance ||")
@@ -70,7 +93,7 @@ class ChaseSlotFloorWiring(unittest.TestCase):
         start = CHASE.index("ai::ChaseSlotFacts facts;")
         self.start = start
         self.launch = CHASE.index("if (distance <= 0.0f) mm.MoveChase((Unit*)obj);")
-        self.block = CHASE[start:CHASE.index("chaseState.ownSideChaseTarget = ownSide ?", start)]
+        self.block = CHASE[start:self.launch]
 
     def test_key_off_by_default_and_read_at_config_load(self):
         tuning = read("forever/src/host/run/TbRunTuning.cpp")

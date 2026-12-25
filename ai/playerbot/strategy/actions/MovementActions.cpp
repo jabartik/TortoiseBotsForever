@@ -5986,6 +5986,13 @@ bool MovementAction::StandLeashGuardedFollow(float slotX, float slotY, float slo
     return true; // the slot is this member's goal: a refused route holds it here
 }
 
+bool MovementAction::UsesOwnSideReach(float distance) const
+{
+    return sPlayerbotAIConfig.rangedChaseOwnSide && distance > 0.0f &&
+        (ai->IsRanged(bot) || ai->IsHeal(bot)) && !ai->IsTank(bot) &&
+        !ai->HasStrategy("behind", BotState::BOT_STATE_COMBAT);
+}
+
 bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
 {
     // Player control first: a chase of the bot's player-issued attack target carries that target identity into its moves and is
@@ -6024,17 +6031,6 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     if (angle > 20)
         angle = 0;
 
-    // AiPlayerbot.RangedChaseOwnSide: a ranged bot or healer walks to the slot on its own side, not to the caller's angle;
-    // the guards below plan against that slot and the core walks to it. The walk ends where he has range and sight.
-    bool ownSide = false;
-    if (sPlayerbotAIConfig.rangedChaseOwnSide)
-    {
-        ai::ChaseBearing const bearing = ai::ChooseChaseBearing(ai->IsRanged(bot) || ai->IsHeal(bot), ai->IsTank(bot),
-            behind, distance, angle, obj->GetRelativeAngle(bot));
-        ownSide = !bearing.fixed;
-        angle = bearing.relative;
-    }
-
     // Creature aura keep-out: never chase into a listed creature's pulse.
     // Before every chase branch below (the far/out-of-sight walk, the hazard
     // end-point shift and the core chase fallback, which ends in melee
@@ -6072,6 +6068,11 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
 
     const float distanceToTarget = botPosition.distance(targetPosition);
 
+    bool const ownSide = UsesOwnSideReach(distance);
+    if (ownSide && bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE &&
+        sServerFacade.GetChaseTarget(bot) == obj)
+        ai->StopMoving();
+
     // A target out of line of sight is approached the way a far one is: by path to the
     // target itself. The straight-line chase point below is snapped to the ground and
     // must be visible from the bot (IsValidPosition), so for a target inside a mine
@@ -6088,6 +6089,29 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         if (!(distance > 0.0f) && chased && HoldMeleeChaseRoute(chased))
             return true;
         return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);
+    }
+
+    if (ownSide)
+    {
+        if (bot->GetDistance(obj) <= distance)
+            return true;
+        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE && !bot->IsStopped())
+            return false;
+        if (ai::SideRoomWalkRefused(ai, bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()) ||
+            (!playerOrdered &&
+                ai::LedgeHoldWalkRefused(ai, bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ())))
+            return false;
+
+        // A core chase can rotate a dry slot into magma between checks. Book a fixed world point through MoveTo's guards.
+        float x = obj->GetPositionX(), y = obj->GetPositionY(), z = obj->GetPositionZ();
+        obj->GetNearPoint(bot, x, y, z, distance, obj->GetAbsoluteAngle(bot));
+        if (anchored && !ClampMoveToBossAnchor(ai, bot, x, y, z))
+            return false;
+        if (chased && bot->IsHostileTo(chased) && !ai::FightTetherAllowsPoint(ai, bot, x, y, z))
+            return false;
+        if (IsHazardNearPosition(WorldPosition(obj->GetMapId(), x, y, z)))
+            return false;
+        return MoveTo(obj->GetMapId(), x, y, z, false, false, false, false, "move_reach");
     }
 
     // dmn-r10 (Codex r10): THE gate of the core chase under a stand pull's leash. Every branch below that starts or keeps a chase
@@ -6309,16 +6333,6 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     bot->SetSelection(obj->GetGUID()); //Needed to keep chase going in combat.
     bot->Attack((Unit*)obj, false); //Needed to keep chase going in combat.
 
-    // An own-side walk is only for a member out of range (sight is settled above): otherwise he stays where he is. A walk
-    // that starts is watched and ended on arrival (RangedReachWalkSupervise).
-    LastMovement& chaseState = AI_VALUE(LastMovement&, "last movement");
-    chaseState.ownSideChaseTarget = ObjectGuid();
-    if (ai::ChooseChaseLaunch(ownSide, bot->GetDistance(obj), distance, true) == ai::ChaseLaunch::Stay)
-    {
-        ai->StopMoving();
-        return true;
-    }
-
     // #1265 ledge hold v3: the walk to the target is tested as the dispatch tests a route, before the sinking-floor MoveTo and the core
     // chase below (the chase is no dispatch, so the route test never sees it), in and out of combat. A refusal RETURNS: a refused
     // MoveTo must not fall through to the core chase.
@@ -6427,8 +6441,6 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         }
     }
 
-    chaseState.ownSideChaseTarget = ownSide ? obj->GetGUID() : ObjectGuid();
-    chaseState.ownSideChaseRange = distance;
     if (distance <= 0.0f) mm.MoveChase((Unit*)obj); else mm.MoveChase((Unit*)obj, distance, angle);
     float dist = sServerFacade.GetDistance2d(bot, obj);
     float distDiff = dist > distance ? dist - distance : 0.f;

@@ -121,6 +121,19 @@ namespace ai
     RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs = nullptr,
         std::size_t keepSearches = 0);
 
+    inline bool ReachTargetInRange(PlayerbotAI* ai, Player* bot, Unit* target, std::string const& spellName,
+        float range, bool meleeFallback = false)
+    {
+        if (!spellName.empty())
+        {
+            uint32 const spellId = ai->GetAiObjectContext()->GetValue<uint32>("spell id", spellName)->Get();
+            SpellInfo const* info = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+            if (info)
+                return SpellInCastReach(ai, bot, target, spellName, range, info);
+        }
+        return meleeFallback ? bot->IsWithinMeleeRange(target) : bot->GetDistance(target) <= range;
+    }
+
     class ReachTargetAction : public MovementAction, public Qualified
     {
     public:
@@ -220,28 +233,32 @@ namespace ai
             {
                 UpdateMovementState();
 
+                const float distanceToTarget = bot->GetDistance(target);
+                const bool inLos = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+                const bool isFriend = sServerFacade.IsFriendlyTo(bot, target);
+                bool const rangedReach = range > ATTACK_DISTANCE && !RequiresAttackableTarget();
+                bool const ownSide = rangedReach && UsesOwnSideReach(range);
+
                 // A ranged reach that is still walking its approach stops the
                 // moment the target is in casting range and in sight: the
                 // booked walk runs past the stop band whenever the target
                 // closes the gap on its own, and the next tick would
                 // re-book it while the cast is already possible.
-                if (range > ATTACK_DISTANCE && !RequiresAttackableTarget())
+                if (rangedReach)
                 {
-                    float const stopDist = bot->GetDistance(target);
-                    if (RangedApproachInPosition(stopDist, range, bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS)) &&
+                    bool const inRange = ownSide ? IsWithinReach(target) :
+                        RangedApproachInPosition(distanceToTarget, range, true);
+                    if (inLos && inRange &&
                         !TortoiseBots::bg::BgObjectiveWalkHolds(bot))
                     {
-                        if (!bot->IsStopped())
+                        if (!ownSide && !bot->IsStopped())
                             ai->StopMoving();
                         return true;
                     }
                 }
 
                 // Ignore movement if too far
-                const float distanceToTarget = bot->GetDistance(target);
                 float chaseDist = range;
-                const bool inLos = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
-                const bool isFriend = sServerFacade.IsFriendlyTo(bot, target);
                 // #1265: a chase of a hostile unit beyond the current row's ledge line is not taken, before any
                 // movement (a step-down, a near point, a path walk or a chase) is dispatched; a friendly reach stays.
                 if (!isFriend && LedgeHoldReachHeld(ai, bot, target))
@@ -613,14 +630,23 @@ namespace ai
                     if (moved && !isFriend)
                         arrivalTarget = target->GetGUID();
                     // Asked after the move: a hunter's walk may have fallen back to melee inside it, and that walk is not ours.
-                    if (watch && bot->movespline->GetId() != splineBefore && ai->IsRanged(bot) &&
+                    if (bot->movespline->GetId() != splineBefore &&
                         (bot->GetClass() != CLASS_HUNTER || ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT)))
                     {
-                        LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
-                        lm.reachWalkSplineId = bot->movespline->GetId();
-                        lm.reachWalkRange = range;
-                        lm.reachWalkTarget = target->GetGUID();
-                        lm.reachWalkSight = false;
+                        bool const ownSideWalk = ownSide && moved && UsesOwnSideReach(range);
+                        if (ownSideWalk || (watch && ai->IsRanged(bot)))
+                        {
+                            LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
+                            // WalkIntoSight already records this spline with its own stopping rule.
+                            if (ownSideWalk && lm.reachWalkSight && lm.reachWalkSplineId == bot->movespline->GetId())
+                                return moved;
+                            lm.reachWalkSplineId = bot->movespline->GetId();
+                            lm.reachWalkRange = range;
+                            lm.reachWalkTarget = target->GetGUID();
+                            lm.reachWalkSight = false;
+                            lm.reachWalkOwnSide = ownSideWalk;
+                            lm.reachWalkSpell = ownSideWalk ? spellName : std::string();
+                        }
                     }
                     return moved;
                 }
@@ -1498,16 +1524,7 @@ namespace ai
             // so the reach asks it too. The old exact-centre test against Spell::CalcMinMaxRange said "out of reach" to a
             // point-blank spell the cast could already start (the two disagreed by one body radius), and the reach, pushed
             // above its own cast, won every tick while the cast behind it never ran (2026-12-03: 39 minutes, three attackers).
-            if (!spellName.empty())
-            {
-                uint32 const spellId = AI_VALUE2(uint32, "spell id", spellName);
-                SpellInfo const* info = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
-                if (info)
-                    return ai::SpellInCastReach(ai, bot, target, spellName, range, info);
-            }
-            if (range <= 0.0f && RequiresAttackableTarget())
-                return bot->IsWithinMeleeRange(target);
-            return bot->GetDistance(target) <= range;
+            return ReachTargetInRange(ai, bot, target, spellName, range, range <= 0.0f && RequiresAttackableTarget());
         }
 
         virtual bool isUseful() override
@@ -1568,7 +1585,8 @@ namespace ai
                             // the range envelope, not at the rim or the
                             // target: a bot there casts instead of moving.
                             if (range > ATTACK_DISTANCE && !RequiresAttackableTarget())
-                                walks = !RangedApproachInPosition(bot->GetDistance(target), range, true);
+                                walks = UsesOwnSideReach(range) ? !IsWithinReach(target)
+                                    : !RangedApproachInPosition(bot->GetDistance(target), range, true);
                             // Check if the bot is already on the range required
                             else
                                 walks = !IsWithinReach(target);
