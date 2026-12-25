@@ -333,7 +333,6 @@ public:
     uint8 level = 60;
     uint32 mana = 1000;
     bool tank = false;
-    bool alive = true;
     bool combat = false;
     uint8 klass = CLASS_HUNTER;
     uint32 ammoId = 0;
