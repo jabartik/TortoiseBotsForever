@@ -333,6 +333,7 @@ PROVEN = {
     'TortoiseBots.Run.SelfAdjustMaxPerRun': '6',
     'TortoiseBots.Run.SelfRecover': '1',
     'TortoiseBots.Run.SideRoomGates': '0',
+    'TortoiseBots.Run.FightBackPassIdle': '0',
     'TortoiseBots.Run.StallShortStepOff': '0',
     'TortoiseBots.Run.StandHoldOwnsTank': '1',
     'TortoiseBots.Run.StandHoldRangedHitKeep': '0',
@@ -457,6 +458,7 @@ UNPROVEN = (
     'TortoiseBots.Run.RestChaseClear',
     'TortoiseBots.Run.RestWalksToPoint',
     'TortoiseBots.Run.SideRoomGates',
+    'TortoiseBots.Run.FightBackPassIdle',
     'TortoiseBots.Run.StandPullLeaveLaterRow',
     'AiPlayerbot.DungeonRunSkullStaysOnHeldUnit',
 )

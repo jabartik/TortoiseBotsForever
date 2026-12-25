@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- `TortoiseBots.Run.FightBackPassIdle` (off): an enemy that only stands no longer pauses a fight-back return; after 10 s without a fight the run goes on (#1265)
 - A healer that cannot reach your dead member stays with you instead of walking to and fro; it looks again when something has moved, else after 20 s.
 - Blackfathom Deeps: proven route (394 steps, no deaths, 25 December): walks round the pools and keeps clear of the shut portal (#1265)
 - A refused `.bot follow` now gives its reason (`the way would wake enemies`) instead of `can't follow: follow`.

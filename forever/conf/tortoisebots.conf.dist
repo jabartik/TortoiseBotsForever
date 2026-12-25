@@ -1399,6 +1399,18 @@ TortoiseBots.Run.IdlePackFloor = 0
 TortoiseBots.Run.SideRoomGates = 0
 
 #
+#    TortoiseBots.Run.FightBackPassIdle
+#        Description: On the return to the firing stand of a fight-back stand pull. With 1, an enemy that only stands, is
+#                     none of the pull row's units and no boss or event unit of the plan stops holding the return once the
+#                     party has fought nothing for 10 s; the run logs the unit and its distance and goes on. Walking on may
+#                     wake that enemy. With 0 it holds the return and the run pauses. Read at load and on .reload config;
+#                     a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.FightBackPassIdle = 0
+
+#
 #    TortoiseBots.Run.TargetEvents
 #        Description: For finding faults: a dungeon run also writes an event for every order it gives to a bot (order) and for
 #                     every change of a bot's target with the rule that chose it (target-change, at most one per second for

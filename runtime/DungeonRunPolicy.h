@@ -4998,6 +4998,10 @@ struct Run
     // kPlanFlagStandPullFightBack: recovery stopped at the fight point before the firing stand, so the firing stand still
     // owes a fresh live hostile check before moving onto it (cleared on a clear read or step change).
     std::size_t standFightBackStandStep = static_cast<std::size_t>(-1);
+    // TortoiseBots.Run.FightBackPassIdle: Run::runMs since which the firing stand's gate saw no fight, and the last tick it
+    // ran (a tick without it starts the wait over).
+    std::uint64_t fightBackQuietSinceMs = 0;
+    std::uint64_t fightBackQuietSeenMs = 0;
     // kPlanFlagStandPullFightBack: the firing-stand return move currently in flight (monotone token + order text), so a
     // patrol appearing before arrival invalidates queued return orders and replaces the active move at the fight point.
     std::uint32_t standReturnSerial = 0;
@@ -44927,6 +44931,43 @@ inline bool OwnPackOnlyInMargin(const Facts& f, const PlanStep& pull, const Plan
         !UnitHoldsLeadWay(f, stand, u, kStandingUnitClearYd); // the walk bends, the party goes beside the lead
 }
 
+// TortoiseBots.Run.FightBackPassIdle: how long the party has to be out of every fight before an idle bystander stops
+// holding the fight-back return.
+constexpr std::uint32_t kFightBackIdleWaitMs = 10000;
+
+inline bool PlanBossOrHoldEntry(const Run& r, std::uint32_t entry);
+
+// TortoiseBots.Run.FightBackPassIdle: nobody of the party fights anything (no combat flag, no engaged unit of a member or
+// a pet) and nobody is dead. A caster shooting from afar and a fleeing enemy keep the party in combat.
+inline bool FightBackPartyQuiet(const Facts& f)
+{
+    if (f.anyInCombat || f.leadInCombat || !f.engagedUnits.empty() || PartyDeadNow(f) > 0)
+        return false;
+    for (const MemberFact& m : f.members)
+        if (!m.engaged.empty())
+            return false;
+    return true;
+}
+
+// An idle bystander of the fight-back return: it only stands (StandPackReach::standing) and is neither one of the pull
+// row's own units nor a boss or event unit of the plan, nor in one formation with such a unit of the read `full`.
+inline bool FightBackBystander(const Run& r, const Facts& f, const PlanStep& pull, const std::vector<StandPackReach>& full,
+    const StandPackReach& u)
+{
+    auto const planned = [&](const StandPackReach& v)
+    {
+        bool const ownFormation = v.formation && r.standPullOwnStep == r.standFightBackStandStep &&
+            r.standPullOwn.count(v.formation);
+        return ownFormation || IsStepTarget(pull, v.entry) || OwnPullUnit(f, pull, v) || PlanBossOrHoldEntry(r, v.entry);
+    };
+    if (!u.standing || planned(u))
+        return false;
+    for (const StandPackReach& mate : full)
+        if (u.formation && mate.formation == u.formation && planned(mate))
+            return false;
+    return true;
+}
+
 // kPlanFlagStandPullFightBack: when recovery (including a wipe rescue to a Rest or Move row before the stand) preserved
 // `standFightBackStandStep`, the firing-stand Move row right before it must still read clear on the stand and its
 // approach before walking forward onto it.
@@ -44952,6 +44993,13 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
     {
         r.standFightBackStandStep = static_cast<std::size_t>(-1);
         return false;
+    }
+    // TortoiseBots.Run.FightBackPassIdle: since when the gate has run on every tick with the party out of any fight.
+    if (Tuning().fightBackPassIdle)
+    {
+        if (!FightBackPartyQuiet(f) || r.runMs > r.fightBackQuietSeenMs + dt)
+            r.fightBackQuietSinceMs = r.runMs;
+        r.fightBackQuietSeenMs = r.runMs;
     }
     if (PointInLiquid(&f, s.x, s.y, s.z))
     {
@@ -45001,6 +45049,36 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
     float returnPathYd = -1.0f;
     bool returnNearPath = false;
     bool const exempt = WipeOwnStandExempt(r, f, r.standFightBackStandStep);
+    // TortoiseBots.Run.FightBackPassIdle: while the party fights nobody, an idle bystander that holds the stand or the way
+    // is waited for kFightBackIdleWaitMs and then left out; whatever else holds them is judged as before.
+    std::string idlePassed;
+    if (Tuning().fightBackPassIdle && FightBackPartyQuiet(f))
+    {
+        std::vector<StandPackReach> kept;
+        for (const StandPackReach& u : counted)
+        {
+            std::vector<StandPackReach> const one{ u };
+            if (!FightBackBystander(r, f, pull, *full, u) || (!LiveHostileNearPoint(one, s.x, s.y, s.z) &&
+                    !PackOnTheWay(r, f, one, f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z)))
+                kept.push_back(u);
+            else if (idlePassed.empty())
+                idlePassed = "entry " + std::to_string(u.entry) + " (handle " + GuidArg(u.guid) + ") only stands " +
+                    Num(ai::PlanDistance(s.x, s.y, s.z, u.x, u.y, u.z)) + " yd from the firing stand of step " +
+                    std::to_string(r.step + 1);
+        }
+        if (!idlePassed.empty())
+        {
+            if (r.runMs - r.fightBackQuietSinceMs < kFightBackIdleWaitMs)
+            {
+                r.rescueScanMs = 0;
+                RequestRescueScan(r, r.step);
+                r.note = "fight-back move clear: waiting " + std::to_string(kFightBackIdleWaitMs / 1000) + " s: " +
+                    idlePassed;
+                return true;
+            }
+            counted = std::move(kept);
+        }
+    }
     std::vector<StandPackReach> standOthers;
     if (exempt)
         for (const StandPackReach& u : *read)
@@ -45100,6 +45178,9 @@ inline bool StandFightBackMoveClearGate(Run& r, const Facts& f, const PlanStep& 
             ") only stands " + Num(ai::PlanDistance(s.x, s.y, s.z, leftOut->x, leftOut->y, leftOut->z)) +
             " yd from the firing stand of step " + std::to_string(r.step + 1) + " (reach " + Num(leftOut->reachYd) + " + " +
             Num(kStandingUnitClearYd) + " yd): it is not counted";
+    if (!idlePassed.empty())
+        r.note = "fight-back move clear: " + idlePassed + " and fought nobody for " +
+            std::to_string(kFightBackIdleWaitMs / 1000) + " s: the party goes on";
     r.standFightBackStandStep = static_cast<std::size_t>(-1);
     if (r.resumeGateOn)
     {

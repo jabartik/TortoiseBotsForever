@@ -157,6 +157,7 @@ struct RunTuning
     bool runnerGuard = false;                            // TortoiseBots.Run.RunnerGuard (off: a runner is finished and chased as before)
     bool holdClearOfIdle = false;                        // TortoiseBots.Run.HoldClearOfIdle (off: after a stand hold's release the fight walks into idle packs)
     bool sideRoomGates = false;                          // TortoiseBots.Run.SideRoomGates (off: no side-room gate rule)
+    bool fightBackPassIdle = false;                      // TortoiseBots.Run.FightBackPassIdle (off: an idle enemy by the firing stand holds the fight-back return)
 };
 
 constexpr bool operator==(RunTuning const& a, RunTuning const& b)
@@ -196,7 +197,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.fleeFinishJoinerPct == b.fleeFinishJoinerPct &&
         a.rescueArrivalCancel == b.rescueArrivalCancel &&
         a.replanWalkToStand == b.replanWalkToStand && a.runnerGuard == b.runnerGuard && a.holdClearOfIdle == b.holdClearOfIdle &&
-        a.sideRoomGates == b.sideRoomGates;
+        a.sideRoomGates == b.sideRoomGates && a.fightBackPassIdle == b.fightBackPassIdle;
 }
 
 constexpr bool operator!=(RunTuning const& a, RunTuning const& b)

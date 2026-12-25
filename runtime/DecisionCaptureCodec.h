@@ -210,6 +210,7 @@ inline std::string TuningJson(const DungeonRun::RunTuning& tuning)
     out += ",\"stockPotions\":" + std::string(tuning.stockPotions ? "true" : "false");
     out += ",\"pullShotStop\":" + std::string(tuning.pullShotStop ? "true" : "false");
     out += ",\"packMopUp\":" + std::string(tuning.packMopUp ? "true" : "false");
+    out += ",\"fightBackPassIdle\":" + std::string(tuning.fightBackPassIdle ? "true" : "false");
     out += "}";
     return out;
 }
