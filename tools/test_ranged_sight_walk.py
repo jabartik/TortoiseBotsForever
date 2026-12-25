@@ -235,6 +235,7 @@ static bool InsideAoeEffect(AoeHazardCircle const&, float, float, float) { retur
 static bool InsideAoeHazard(AoeHazardCircle const&, float, float, float) { return false; }
 static bool IsHazardNearPosition(WorldPosition const&) { return false; }
 static float AggroWakeRangeYd(float a, float, float, float) { return a; }
+static bool StandLeashSummonInFight(Player*, Creature const*) { return false; }
 static bool FightTetherAllowsPoint(PlayerbotAI*, Player*, float, float, float) { return true; }
 static bool MoveBlockedByCast(bool casting, bool) { return casting; }
 static bool BossSeatVetoesReach(PlayerbotAI*, Player*) { return false; }
