@@ -151,13 +151,13 @@ class Wiring(unittest.TestCase):
         tick = function_body(self.dungeon_cpp, r"void Tick\(\)\s*\{")
         self.assertIn("ObjectAccessor::FindConnectedPlayer(", tick)
         self.assertNotIn("ObjectAccessor::FindPlayer(", tick)
-        summon = function_body(self.dungeon_cpp, r"void SummonBots\(Player\* player, Trip& trip, bool callerLeft, bool waitOver\)\s*\{")
+        summon = function_body(self.dungeon_cpp, r"void SummonBots\(")
         self.assertIn("dtele::TripPass(", summon)
         self.assertIn("MaySummonFromParty(player, bot)", summon)
         self.assertNotIn("catchUp", strip_comments(self.dungeon_cpp))
 
     def test_each_summon_asks_again_whether_the_bot_is_still_ordered_and_free(self):
-        summon = function_body(self.dungeon_cpp, r"void SummonBots\(Player\* player, Trip& trip, bool callerLeft, bool waitOver\)\s*\{")
+        summon = function_body(self.dungeon_cpp, r"void SummonBots\(")
         self.assertIn("dtele::StillOrdered(group && group->IsMember(guid), trip.serial, s_newestOrder[guid])", summon)
         self.assertIn("seen.battleground = SummonBarredByBattleground(player, bot);", summon)
         handle = function_body(self.dungeon_cpp, r"bool Handle\(Player\* player, bool gm, std::string_view tail\)\s*\{")
@@ -165,6 +165,19 @@ class Wiring(unittest.TestCase):
         self.assertIn("MaySummonFromParty(player, ObjectAccessor::FindConnectedPlayer(guid))", handle)
         # the one bar `.bot summon` uses
         self.assertEqual(self.cpp.count("SummonBarredByBattleground(player, bot)"), 1)
+
+    def test_retries_use_the_ordered_entrance_and_dungeon(self):
+        handle = function_body(self.dungeon_cpp, r"bool Handle\(Player\* player, bool gm, std::string_view tail\)")
+        self.assertIn("trip.entrance = dest->loc;", handle)
+        self.assertIn("trip.dungeonMap = d->mapId;", handle)
+        tick = function_body(self.dungeon_cpp, r"void Tick\(\)")
+        self.assertIn("player->GetTeleportDest().Location.GetMapId() != trip.dungeonMap", tick)
+        self.assertIn("trip.callerLeft = true;", tick)
+        self.assertIn("GetExactDist(entrance.GetPositionX(), entrance.GetPositionY(), entrance.GetPositionZ())", tick)
+        self.assertIn("dtele::PlaceOfCaller(player->GetMapId(), entrance.GetMapId(), trip.dungeonMap, distance)", tick)
+        outcome = tick.index("dtele::OutcomeLine(")
+        self.assertLess(tick.index("SummonBots(player, trip, place,"), outcome)
+        self.assertLess(tick.index("it = s_trips.erase(it);", outcome), tick.index("Say(player, line)"))
 
     def test_the_automatic_catch_up_keeps_its_wait(self):
         think = function_body(read(SRC / "TbBotMgr.cpp"), r"void BotMgr::Think\(Bot& bot, Player\* me\)\s*\{")
@@ -190,6 +203,8 @@ class Wiring(unittest.TestCase):
                      "order_refusals_are_said_once_in_plain_words",
                      "order_gives_no_new_right",
                      "order_beside_and_caller_left",
+                     "same_map_hearth_ends_the_order",
+                     "entering_the_dungeon_waits_for_portal_follow",
                      "order_drops_a_kicked_bot_silently",
                      "order_ends_silently_when_the_caller_left_the_group",
                      "order_gives_way_to_a_newer_order",

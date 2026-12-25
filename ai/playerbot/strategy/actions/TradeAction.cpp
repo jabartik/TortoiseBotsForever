@@ -82,9 +82,16 @@ bool TradeAction::Execute(Event& event)
     }
 
     int traded = 0;
+    bool kit = false;
     for (std::list<Item*>::iterator i = found.begin(); i != found.end(); i++)
     {
         Item* item = *i;
+
+        if (!TortoiseBots::poolbags::HireItemMayLeave(bot, item))
+        {
+            kit = true;
+            continue;
+        }
 
         // Never trade away order stock.
         if (bot->GetGuildId() && GuildOrderConsumesItem(bot, item->GetEntry()))
@@ -98,7 +105,8 @@ bool TradeAction::Execute(Event& event)
             break;
     }
 
-    ai->TellPlayer(requester, "Trade window is ready", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+    ai->TellPlayer(requester, kit ? TortoiseBots::poolbags::kKitItemRefusal : "Trade window is ready",
+        PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
     return true;
 }
 
@@ -110,9 +118,6 @@ bool TradeAction::TradeItem(const Item& item, int8 slot)
     TradeData* pTrade = bot->GetTradeData();
     if (!pTrade)
         return false;
-    if (!TortoiseBots::poolbags::HireItemMayLeave(bot, itemPtr))   // a hire gives away only what it received (#1314)
-        return false;
-
     if ((slot >= 0 && slot < TRADE_SLOT_COUNT) && pTrade->GetItem(TradeSlots(slot)) == NULL)
         tradeSlot = slot;
 

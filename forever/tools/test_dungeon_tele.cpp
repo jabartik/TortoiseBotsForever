@@ -40,9 +40,9 @@ struct Play
         looks[id] = look;
         answers[id] = answer;
     }
-    void Pass(bool callerLeft = false, bool waitOver = false)
+    void Pass(d::CallerPlace place = d::CallerPlace::Entrance, bool waitOver = false)
     {
-        d::TripPass(pending, out, callerLeft, waitOver, [this](int id) { return looks[id]; },
+        d::TripPass(pending, out, place, waitOver, [this](int id) { return looks[id]; },
             [this](int id) { ++asked[id]; return answers[id]; });
     }
 };
@@ -351,8 +351,8 @@ int main()
         Play play;
         play.Add(2, "Hunter", Loading());
         play.Add(3, "Rogue", d::BotLook{});
-        play.Pass(false, true);
-        play.Pass(false, true);
+        play.Pass(d::CallerPlace::Entrance, true);
+        play.Pass(d::CallerPlace::Entrance, true);
         CHECK(play.pending.empty());
         CHECK(play.out.failed.size() == 2);
         CHECK(d::OutcomeLine("zf", play.out) == "TortoiseBots: dungeon zf: 0 bot(s) summoned; Hunter did not come: it is still being teleported; "
@@ -412,10 +412,43 @@ int main()
         CHECK(play.pending.empty() && play.asked[1] == 0);
         CHECK(d::OutcomeLine("zf", play.out).empty());
         play.Add(2, "Hunter", Far());
-        play.Pass(true);
+        play.Pass(d::CallerPlace::Left);
         CHECK(play.asked[2] == 0);
-        CHECK(play.out.failed.size() == 1 && play.out.failed[0] == "Hunter did not come: you moved on before it was ready");
+        CHECK(play.out.failed.size() == 1);
         CHECK(d::kBotWaitMs == 30000);
+    }
+
+    // case: same_map_hearth_ends_the_order
+    {
+        constexpr std::uint32_t outdoorMap = 1;
+        std::uint32_t const dungeonMap = Row("zf")->mapId;
+        Play play;
+        play.Add(1, "Bot", Loading());
+        play.Pass(d::PlaceOfCaller(outdoorMap, outdoorMap, dungeonMap, d::kNearbyYards / 2));
+        CHECK(play.pending.size() == 1);
+        play.looks[1] = Far();
+        play.looks[1].beside = true;
+        d::CallerPlace const hearth = d::PlaceOfCaller(outdoorMap, outdoorMap, dungeonMap, d::kNearbyYards * 2);
+        play.Pass(hearth);
+        play.Pass(hearth);
+        CHECK(play.asked[1] == 0 && play.pending.empty());
+        CHECK(play.out.failed.size() == 1);
+        CHECK(d::OutcomeLine("zf", play.out).find("you left the dungeon entrance") != std::string::npos);
+    }
+
+    // case: entering_the_dungeon_waits_for_portal_follow
+    {
+        constexpr std::uint32_t outdoorMap = 1;
+        std::uint32_t const dungeonMap = Row("zf")->mapId;
+        Play play;
+        play.Add(1, "Bot", Far());
+        d::CallerPlace const inside = d::PlaceOfCaller(dungeonMap, outdoorMap, dungeonMap, d::kNearbyYards * 2);
+        play.Pass(inside);
+        CHECK(play.asked[1] == 0 && play.pending.size() == 1 && play.out.failed.empty());
+        play.looks[1].beside = true;
+        play.Pass(inside);
+        CHECK(play.asked[1] == 0 && play.pending.empty());
+        CHECK(d::OutcomeLine("zf", play.out).empty());
     }
 
     // A bot kicked while it was waited for is not brought, and nothing is said about it.
@@ -443,7 +476,7 @@ int main()
         away.gone = true;
         play.Add(2, "Hunter", loading);
         play.Add(3, "Rogue", away);
-        play.Pass(false, true);
+        play.Pass(d::CallerPlace::Entrance, true);
         CHECK(play.pending.empty() && play.asked[2] == 0 && play.asked[3] == 0);
         CHECK(d::OutcomeLine("zf", play.out).empty());
     }

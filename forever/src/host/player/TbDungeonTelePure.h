@@ -321,6 +321,18 @@ inline constexpr std::uint32_t kCooldownCapS = 3600;
 // automatic catch-up puts on a bot is no part of this: the order summons it like the others.
 inline constexpr std::uint32_t kBotWaitMs = 30000;
 inline constexpr std::uint32_t kBotRetryMs = 500;
+inline constexpr float kNearbyYards = 40.0f;
+
+enum class CallerPlace { Entrance, Inside, Left };
+
+inline CallerPlace PlaceOfCaller(std::uint32_t map, std::uint32_t entranceMap, std::uint32_t dungeonMap, float distance)
+{
+    if (map == dungeonMap)
+        return CallerPlace::Inside;
+    if (map == entranceMap && distance < kNearbyYards)
+        return CallerPlace::Entrance;
+    return CallerPlace::Left;
+}
 
 // One bot of the order, as it stands now.
 struct BotLook
@@ -396,23 +408,31 @@ inline std::string PlainReason(BotBring const& r)
 }
 
 // One pass over the bots still pending: `look(id)` reads a bot, `bring(id)` summons it to the caller. A bot that is finished
-// leaves `pending`, so its reason is recorded once. `callerLeft`: the caller is no longer on the landing map (nothing follows
-// him). `waitOver`: nothing is put off any more.
+// leaves `pending`, so its reason is recorded once. Inside, the normal portal follow gets the rest of the wait.
 template <typename Id, typename Look, typename Bring>
-void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, bool callerLeft, bool waitOver, Look look, Bring bring)
+void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, CallerPlace place, bool waitOver, Look look, Bring bring)
 {
     for (auto it = pending.begin(); it != pending.end();)
     {
         BotLook const bot = look(it->id);
         bool const away = !bot.here || bot.teleporting;
         std::string why;
-        if (bot.gone || (!away && bot.beside))
+        if (bot.gone || (place != CallerPlace::Left && !away && bot.beside))
         {
             it = pending.erase(it);
             continue;
         }
-        if (callerLeft)
-            why = "you moved on before it was ready";
+        if (place == CallerPlace::Left)
+            why = "you left the dungeon entrance before it was ready";
+        else if (place == CallerPlace::Inside)
+        {
+            if (!waitOver)
+            {
+                ++it;
+                continue;
+            }
+            why = "it has not entered the dungeon";
+        }
         else if (bot.here && !bot.mayBring)
             why = bot.inRun ? "it is in a running dungeon run" : "it is not yours to summon";
         else if (away)

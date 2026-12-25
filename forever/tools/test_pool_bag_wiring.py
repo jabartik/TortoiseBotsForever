@@ -138,11 +138,12 @@ class PoolBagWiring(unittest.TestCase):
         # Every way an item leaves a hire asks HireItemMayLeave; the answer is default deny (policy).
         for path, needle in (("forever/src/host/TbHostTown.cpp", "HireItemMayLeave(bot, item)"),
                              ("ai/playerbot/strategy/actions/SellAction.cpp", "HireItemMayLeave(ai->GetBot(), item)"),
-                             ("ai/playerbot/strategy/actions/TradeAction.cpp", "HireItemMayLeave(bot, itemPtr)"),
+                             ("ai/playerbot/strategy/actions/TradeAction.cpp", "HireItemMayLeave(bot, item)"),
                              ("forever/src/host/TbHostMail.cpp", "HireItemMayLeave(bot, attachment)"),
                              ("forever/src/host/TbHostMail.cpp", "HireItemMayLeave(bot, item)"),
                              ("forever/src/host/TbHostAuction.cpp", "HireItemMayLeave(bot, item)"),
                              ("forever/src/host/TbHostBank.cpp", "HireItemMayLeave(bot, item)"),
+                             ("forever/src/host/TbHostCapitalErrands.cpp", "HireItemMayLeave(bot, item)"),
                              ("forever/src/host/TbHostGuild.cpp", "HireItemMayLeave(bot, item)"),
                              ("forever/src/host/TbHostGuild.cpp", "HireItemMayLeave(sender, sender->GetItemByGuid(attachment))"),
                              ("forever/src/host/TbAddonInv.cpp", "HireItemMayLeave(bot, item)"),
@@ -151,6 +152,20 @@ class PoolBagWiring(unittest.TestCase):
         self.assertIn("received && !stockEntry", HIRE_POLICY)
         sell = body(SELL, "bool SellAction::Sell(Player* requester, Item* item, Creature* vendor", "if (!vendor)")
         self.assertIn("hireKitTold", sell)          # one line per order, not one per item
+
+    def test_players_get_one_kit_refusal_for_all_four_transfers(self):
+        surfaces = (
+            ("forever/src/host/TbHostMail.cpp", "void HandleSendMailWhisper(", "void HandleTradeGoldWhisper("),
+            ("forever/src/host/TbHostBank.cpp", "void DepositItems(", "void WithdrawItems("),
+            ("ai/playerbot/strategy/actions/TradeAction.cpp", "bool TradeAction::Execute(", "bool TradeAction::TradeItem("),
+            ("ai/playerbot/strategy/actions/AhAction.cpp", "bool AhAction::ExecuteCommand(", "bool AhAction::PostItem("),
+            ("forever/src/host/TbAddonTrade.cpp", "bool PlaceItemInOpenTrade(", "} // namespace trade"),
+        )
+        for path, start, end in surfaces:
+            with self.subTest(path=path):
+                command = body((ROOT / path).read_text(), start, end)
+                self.assertEqual(command.count("poolbags::kKitItemRefusal"), 1)
+                self.assertLess(command.index("HireItemMayLeave(bot, item)"), command.index("kKitItemRefusal"))
 
     def test_both_auction_posts_ask_before_they_post(self):
         # Single items and stacks have their own post function: each asks by itself, before the packet goes out.

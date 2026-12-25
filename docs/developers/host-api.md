@@ -124,6 +124,9 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 
 `forever/src/host` holds the server-side features the engine and the commands ask about. The main groups:
 
+Mail, trade, bank and auction paths use the hire kit guard for items registered as temporary. Replaced gear can use
+direct mail when the bags are full, so that path checks the temporary item registry before creating an attachment.
+
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |
 | Pool | `pool/TbPoolCreate`, `TbPoolRegistry`, `TbPoolReset`, `TbPoolScheduler`, `TbPoolDayRhythm` | Pool accounts/characters, the registry, reset, the login/logout scheduler, and the day rhythm: the world clock, the real-player snapshot, the busy fact, the walking departures and the stored logout points. |

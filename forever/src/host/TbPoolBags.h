@@ -42,6 +42,7 @@ void BindHireInventory(Player* bot);
 // only what it RECEIVED (NoteHireReceived: a player's trade, its own loot), never what we stock for it. See
 // HireBagPolicy.h.
 bool HireItemMayLeave(Player* bot, Item* item);
+inline constexpr char kKitItemRefusal[] = "That item is part of my kit and must stay with me.";
 void NoteHireReceived(Player* bot, Item* item);
 // The same question for money, asked by the trade and by every purchase: a hire hands over or buys with only what is above
 // the purse it began with (HireTradePolicy.h). Always yes for a bot that is not a hire.

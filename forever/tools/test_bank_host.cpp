@@ -335,7 +335,7 @@ void TestUnknownItemAndFullBank()
     // A hired bot's own kit stays with him: one clear answer, nothing moves.
     PutInBackpack(2592, 1, 35);
     g_itemMayLeave = false;
-    CHECK_LINE(Ask(g_owner, "bank 2592").Joined(), "That is part of my kit, I can't give it away.");
+    CHECK_LINE(Ask(g_owner, "bank 2592").Joined(), "That item is part of my kit and must stay with me.");
     g_itemMayLeave = true;
     CHECK(g_bot.backpack.count(35) == 1);
     CHECK(g_bot.bankTabs[0].contents[0] == nullptr);
