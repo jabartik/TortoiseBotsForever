@@ -35,6 +35,8 @@ Verdict CallerVerdict(Player* requester, Player* bot, Tier tier);
 // Whether `.bot summon` would bring this bot of the caller's group (owner, hirer, GM, or a world pool bot nobody owns that is in
 // the caller's group and not another player's companion), read fresh.
 bool MaySummonFromParty(Player* requester, Player* bot);
+// `.bot summon`'s battleground bar: no summon to or from a battleground or arena. `.bot dungeon`'s summons ask it too.
+bool SummonBarredByBattleground(Player* requester, Player* bot);
 // Whether `.bot revive` answers this player for this bot: owner, hirer or GM, the revive switch on, death not permanent.
 bool MayRevive(Player* requester, Player* bot);
 void Say(Player* player, std::string const& line);

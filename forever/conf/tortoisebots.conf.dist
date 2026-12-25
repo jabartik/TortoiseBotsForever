@@ -87,6 +87,7 @@ TortoiseBots.Raid.Enable = 0
 #        Description: How long a bot waits when its master logs out. The bot stays in the world and in its party, stops acting, and follows
 #                     again when the master is back in the world within this time; after it the bot logs out. 0 = the bots log out with
 #                     their master at once. Capped at 3600. The owner's own `.bot add` characters never wait: they log out with him.
+#                     A pool bot in a party of a logged-out player also waits this long (at least AbandonedInstanceGraceSec).
 #        Default:     300 (the hire lifecycle's own default: AiPlayerbot.HireDisconnectGracePeriod)
 #
 
@@ -1805,7 +1806,8 @@ TortoiseBots.Run.StealthPassedDeadClear = 0
 #                     in, a council of which one is left) is not counted: the instance's record saying done counts at
 #                     once; a boss the instance has no record of counts after lying dead for 20 s with nothing of his row
 #                     standing; a boss with a record that does not say done is not counted, and the run pauses after
-#                     120 s. Off, as before.
+#                     120 s. A start inside the dungeon (after a server restart too) reads a boss with such a record
+#                     as cleared only when it says done, and so does the player tank's guide. Off, as before.
 #                     Re-read by .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #
@@ -2135,6 +2137,20 @@ TortoiseBots.Run.BlinkIdleGuard = 0
 #
 
 TortoiseBots.Run.BlinkMindsLanding = 0
+
+#
+#    TortoiseBots.Run.ChaseSlotFloor
+#        Description: In a dungeon or raid run, a bot that would start a chase to a spot at a distance from its target first
+#                     reads the floor of that spot and of eight directions round the target. If one lies more than 4 yd below
+#                     the target, no chase is started: the bot walks to the spot at the target's height (to the target itself
+#                     where there is no such floor). This keeps a bot from sinking through a street over lower ground.
+#                     Melee chases, swimming or flying, player-ordered attacks and players' own characters are not touched,
+#                     and a chase already running is not read again. The run records one `chase-floor` event per bot,
+#                     target and fight when the rule fires.
+#        Default:     0
+#
+
+TortoiseBots.Run.ChaseSlotFloor = 0
 
 #
 #    TortoiseBots.Run.OwnStepsShutDoors

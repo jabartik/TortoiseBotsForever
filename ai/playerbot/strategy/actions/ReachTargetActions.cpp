@@ -21,6 +21,9 @@
 #include "playerbot/BossTacticsMgr.h"
 #include "runtime/PlayerbotAIStorage.h"
 #include "ObjectAccessor.h"
+#include "CombatManager.h"
+#include "TemporarySummon.h"
+#include "playerbot/StandLeashSummonGlue.h"
 #include "GameObjectModel.h"
 #include "ModelIgnoreFlags.h"
 #include "ClosedDoorShape.h"
@@ -142,6 +145,9 @@ static float StandPullIdlePackRadius(PlayerbotAI* ai, Player* bot, ObjectGuid co
     // evading. The cheap reads come first; the aura lookups of the crowd-control read only for a unit that passed them.
     if (!ai::StandLeashUnitIsIdle(unit->GetVictim() != nullptr, unit->IsInCombat(), false, creature->IsInEvadeMode()) ||
         !ai::StandLeashUnitIsIdle(false, false, ai::FindNonCcTargetStrategy::IsCrowdControlled(ai, unit), false))
+        return 0.0f;
+    // What a fighting enemy summoned is part of this fight, not a pack that a walk would wake.
+    if (ai::StandLeashSummonInFight(bot, creature))
         return 0.0f;
     // The core's own waking range against this member, never GetAttackDistance alone: CanStartAttack measures edge to edge
     // (PullAggroEstimatePolicy.h AggroWakeRangeYd), so a guard that stops at the attack distance approves a walk the pack wakes on.
@@ -429,6 +435,37 @@ bool ai::DeadZoneStepClear(PlayerbotAI* ai, Player* bot, Unit* target, float x, 
             return false;
     }
     return true;
+}
+
+bool ai::StandLeashSummonInFight(Player* member, Creature const* creature)
+{
+    if (!member || !creature)
+        return false;
+    TempSummon const* const summon = creature->ToTempSummon();
+    ObjectGuid const summonerGuid = summon ? summon->GetSummonerGUID() : ObjectGuid();
+    ObjectGuid const creatorGuid = creature->GetCreatorGUID();
+    if (summonerGuid.IsEmpty() && creatorGuid.IsEmpty())
+        return false;
+    Unit* const summoner = summonerGuid.IsEmpty() ? nullptr : ObjectAccessor::GetUnit(*creature, summonerGuid);
+    Unit* const creator = creatorGuid.IsEmpty() || creatorGuid == summonerGuid ? nullptr :
+        ObjectAccessor::GetUnit(*creature, creatorGuid);
+    // By the maker's combat references, not its victim: a caster stunned or hidden by its own summon spell has none. A
+    // member's pet or totem counts for the member.
+    return ai::StandLeashMakerInFight<Unit>({summoner, creator}, [creature](Unit* maker)
+    {
+        return ai::StandPullLeashDistance(creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(),
+            maker->GetPositionX(), maker->GetPositionY(), maker->GetPositionZ());
+    }, [member](Unit* maker)
+    {
+        for (auto const& [guid, ref] : maker->GetCombatManager().GetPvECombatRefs())
+        {
+            Unit* const other = ref->GetOther(maker);
+            Player* const player = other ? other->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+            if (player && (player == member || player->IsInSameRaidWith(member)))
+                return true;
+        }
+        return false;
+    });
 }
 
 // Whether this bot's explicit attack target is the unit and the order was no run's own: a player's or GM's command always executes

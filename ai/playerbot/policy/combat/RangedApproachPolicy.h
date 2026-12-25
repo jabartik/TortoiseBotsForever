@@ -662,4 +662,67 @@ namespace ai
         }
         return "not_hover";
     }
+
+    // TortoiseBots.Run.ChaseSlotFloor: the core's chase takes the floor of its slot beside the target from only 0.5 yd above
+    // the target's height. Where the ground at the slot is a little higher than that, it finds the next floor far below and
+    // the chaser sinks to it (a street over terrain). The slot, and eight bearings round the target at the same radius (a
+    // running chase takes a new slot when the target moves or turns, and nothing reads that one), are read as the core reads
+    // them; if one lies more than `maxDrop` under the target, the chase is not started and the bot walks at the target's
+    // height. A read that finds no floor keeps the target's height: nothing to sink to.
+    constexpr std::size_t kChaseRingBearings = 8;
+
+    struct ChaseSlotFacts
+    {
+        bool keyOn = false;
+        bool dungeon = false;       // dungeon or raid map
+        bool floorExempt = false;   // the bot or the target flies, swims or rides a transport
+        bool liveRun = false;       // the bot is in a run that has not ended
+        bool playerOrdered = false; // a player ordered this attack
+        bool realPlayer = false;    // a player's own character
+        float distance = 0.0f;      // the chase distance; a melee chase (0) paths to the target itself
+    };
+
+    inline bool ChaseSlotRuleApplies(ChaseSlotFacts const& f)
+    {
+        return f.keyOn && f.dungeon && !f.floorExempt && f.liveRun && !f.playerOrdered && !f.realPlayer && f.distance > 0.0f;
+    }
+
+    // `ringZ(bearing)` is the height the core reads at that absolute bearing round the target.
+    template <class RingZ>
+    inline bool ChaseSlotSinks(float targetZ, float slotZ, float maxDrop, RingZ&& ringZ)
+    {
+        if (targetZ - slotZ > maxDrop)
+            return true;
+        for (std::size_t i = 0; i < kChaseRingBearings; ++i)
+            if (targetZ - ringZ(static_cast<float>(i) * (6.2831853f / kChaseRingBearings)) > maxDrop)
+                return true;
+        return false;
+    }
+
+    // The walk that replaces the chase: the slot on the floor at the target's height; with no floor there (an edge, a pier),
+    // the target's own place.
+    inline ApproachPoint ChaseSlotWalkGoal(ApproachPoint const& slot, bool levelFound, float levelZ, ApproachPoint const& target)
+    {
+        if (!levelFound)
+            return target;
+        return ApproachPoint{slot.x, slot.y, levelZ};
+    }
+
+    // The walk under way (ending at `end`) is kept while it still ends within `reachYd` (chase distance and both combat
+    // reaches, plus 1 yd) of the target, on its level. A new call would take the side from where the bot stands now.
+    inline bool ChaseSlotKeepWalk(ApproachPoint const& end, ApproachPoint const& target, float reachYd, float maxDrop)
+    {
+        float const dx = end.x - target.x;
+        float const dy = end.y - target.y;
+        float const limit = reachYd + 1.0f;
+        return std::fabs(end.z - target.z) <= maxDrop && dx * dx + dy * dy <= limit * limit;
+    }
+
+    // The `chase-floor` run event, once per bot and target and fight: a firing this long after the last one is a new fight.
+    constexpr std::uint32_t kChaseSlotEventQuietMs = 60000;
+    inline bool ChaseSlotEventDue(bool seen, std::uint32_t lastMs, std::uint32_t nowMs)
+    {
+        return !seen || nowMs - lastMs >= kChaseSlotEventQuietMs;
+    }
+
 }

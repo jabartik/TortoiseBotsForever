@@ -1488,6 +1488,9 @@ protected:
     // #1296: the channel WaitForSpellCast put the AI to sleep for (0: no channel wait). The sleep is the channel's full
     // duration; once the channel slot is empty (the target died, the channel was broken or cancelled) the AI wakes.
     uint32 channelWaitSpellId = 0;
+    // The melee reach's sleep, ended on arrival (ReachArrivalPolicy.h): its enemy, and sleepSerial as it was booked.
+    ObjectGuid arrivalTarget_;
+    uint32 arrivalSleepSerial_ = 0;
     // #1296 point 9 (StaleCombatMobPolicy.h): the creatures in combat with this bot that have no victim, since when
     // (getMSTime), and the countdown to the next look.
     std::unordered_map<ObjectGuid, ai::StaleCombatLook> staleCombatNoVictimSince;

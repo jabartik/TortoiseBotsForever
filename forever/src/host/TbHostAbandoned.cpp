@@ -232,7 +232,9 @@ void SweepAbandonedInstances(std::uint32_t diff)
             state.instanceSince.emplace(guid, now);
             continue;
         }
-        if (!GraceElapsed(it->second, now, graceSec))
+        // A player who lost his connection finds his party again: the orphaned-party sweep's wait, here too.
+        if (!GraceElapsed(it->second, now,
+                OrphanGraceSec(GroupHasAnyRealPlayer(bot->GetGroup()), graceSec, manager.MasterGraceSeconds())))
             continue;
         state.instanceSince.erase(it);
         Evacuate(bot, bot->GetMapId());
@@ -293,7 +295,10 @@ void SweepOrphanedBotGroups(std::uint32_t diff)
             state.groupSince.emplace(guid, now);
             continue;
         }
-        if (!GraceElapsed(it->second, now, graceSec))
+        // No real player of this party is in the world here: a member who is no running bot is taken as one who logged out.
+        std::uint32_t const waitSec =
+            OrphanGraceSec(GroupHasAnyRealPlayer(bot->GetGroup()), graceSec, manager.MasterGraceSeconds());
+        if (!GraceElapsed(it->second, now, waitSec))
             continue;
         state.groupSince.erase(it);
         bot->RemoveFromGroup();

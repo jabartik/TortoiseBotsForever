@@ -18,6 +18,7 @@
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/LedgeHoldGlue.h"
 #include "playerbot/SideRoomGlue.h"
+#include "playerbot/StandLeashSummonGlue.h"
 #include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "../../../../runtime/RunTrace.h"
@@ -46,6 +47,8 @@
 #include "host/TbAreaTriggerUse.h"
 #include "host/TbPerfGuard.h"
 #include "host/run/TbRunLiquid.h"
+#include "host/run/TbRunHooks.h"      // BotInLiveRun
+#include "host/run/TbRunTuning.h"     // ChaseSlotFloorOn
 #include "host/bg/TbBgObjective.h"
 #include "playerbot/GrindSpotPolicy.h"
 #include "playerbot/TravelRepickPolicy.h"
@@ -6311,6 +6314,55 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             if (!playerOrdered && ai::LedgeHoldWalkRefused(ai, bot, destX, destY, destZ))
                 return false;
         }
+        else
+        {
+            // TortoiseBots.Run.ChaseSlotFloor (RangedApproachPolicy.h): the target's own spot is fine, the slot the core would walk
+            // to may not be. Read once when a chase starts (a running chase returned above). A sinking read is a walk, and its
+            // answer is returned: a refused walk keeps the target and the order, and no chase is started or left behind.
+            ai::ChaseSlotFacts facts;
+            facts.keyOn = TortoiseBots::run::tuning::ChaseSlotFloorOn();
+            facts.dungeon = bot->GetMap()->IsDungeon();
+            facts.floorExempt = chaseFloorExempt;
+            facts.liveRun = facts.keyOn && TortoiseBots::run::BotInLiveRun(bot);
+            facts.playerOrdered = playerOrdered;
+            facts.realPlayer = ai->IsRealPlayer();
+            facts.distance = distance;
+            if (ai::ChaseSlotRuleApplies(facts))
+            {
+                ai::ApproachPoint const target{obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()};
+                ai::ApproachPoint slot = target;
+                obj->GetNearPoint(bot, slot.x, slot.y, slot.z, distance, obj->ToAbsoluteAngle(angle));
+                auto const ringZ = [&](float bearing)
+                {
+                    float x = target.x, y = target.y, z = target.z;
+                    obj->GetNearPoint(bot, x, y, z, distance, bearing);
+                    return z;
+                };
+                if (ai::ChaseSlotSinks(target.z, slot.z, kMaxWaypointDrop, ringZ))
+                {
+                    TortoiseBots::run::BotRunNoteChaseFloor(bot, targetUnit, slot.z);
+                    // A walk that still ends in reach of the target is kept: the side comes from where the bot stands now.
+                    if (!bot->IsStopped() && !bot->movespline->Finalized() &&
+                        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE)
+                    {
+                        G3D::Vector3 const end = bot->movespline->FinalDestination();
+                        float const reach = distance + bot->GetCombatReach() + (targetUnit ? targetUnit->GetCombatReach() : 0.0f);
+                        if (ai::ChaseSlotKeepWalk({end.x, end.y, end.z}, target, reach, kMaxWaypointDrop))
+                            return true;
+                    }
+                    float levelZ = target.z;
+                    bool const levelFound = SameLevelFloorHeight(bot->GetMap(), slot.x, slot.y, target.z, levelZ);
+                    ai::ApproachPoint const goal = ai::ChaseSlotWalkGoal(slot, levelFound, levelZ, target);
+                    if (MoveTo(obj->GetMapId(), goal.x, goal.y, goal.z))
+                        return true;
+                    // An older chase left idle would take a new slot by itself when the target moves or turns, and sink after
+                    // all: it ends here. The target and the order stay.
+                    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+                        ai->StopMoving();
+                    return false;
+                }
+            }
+        }
     }
 
     chaseState.ownSideChaseTarget = ownSide ? obj->GetGUID() : ObjectGuid();
@@ -7658,7 +7710,8 @@ void AvoidAoeAction::PackSleepers(std::vector<AoeSleeper>& sleepers, std::vector
         if (!creature || !sServerFacade.IsAlive(creature) || creature->IsInCombat() || creature->GetVictim() ||
             creature->IsTotem() || creature->HasReactState(REACT_PASSIVE) || creature->IsTrigger() ||
             creature->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE) || creature->HasUnitFlag(UNIT_FLAG_UNINTERACTIBLE) ||
-            creature->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) || FindProximityMine(creature->GetMapId(), creature->GetEntry()))
+            creature->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) || FindProximityMine(creature->GetMapId(), creature->GetEntry()) ||
+            StandLeashSummonInFight(bot, creature))
             continue;
         float const wakeYd = AggroWakeRangeYd(creature->GetAttackDistance(bot), creature->m_CombatDistance,
             creature->GetCombatReach(), bot->GetCombatReach());

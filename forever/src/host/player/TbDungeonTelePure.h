@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace TortoiseBots
@@ -314,5 +315,149 @@ inline Point InFrontOf(float x, float y, float cosO, float sinO, float yards)
 inline constexpr std::uint32_t kLandingTimeoutMs = 60000;
 // The cap of TortoiseBots.Player.DungeonTeleportCooldown.
 inline constexpr std::uint32_t kCooldownCapS = 3600;
+
+// The landed trip is the caller's order, and it stands until every bot of it has arrived or has a reason: a bot between two
+// places at that moment (the automatic catch-up just moved it, it still loads) is looked at again, not dropped. The wait the
+// automatic catch-up puts on a bot is no part of this: the order summons it like the others.
+inline constexpr std::uint32_t kBotWaitMs = 30000;
+inline constexpr std::uint32_t kBotRetryMs = 500;
+
+// One bot of the order, as it stands now.
+struct BotLook
+{
+    bool here = false;          // in the world
+    bool teleporting = false;
+    bool beside = false;        // on the caller's map and copy, close by
+    bool mayBring = false;      // `.bot summon`'s own right
+    bool inRun = false;         // in a running dungeon run
+    bool gone = false;          // no longer part of the order (StillOrdered)
+    bool battleground = false;  // `.bot summon`'s battleground and arena bar
+};
+
+// Asked again at every pass, so a summon after the wait obeys what the order obeyed: the bot is still in the caller's group,
+// and no later dungeon order (the caller's or another player's) has claimed it (Claim). A bot this trip never claimed keeps
+// an older serial or none, and is answered by the summon right.
+inline bool StillOrdered(bool inCallersGroup, std::uint64_t trip, std::uint64_t newest)
+{
+    return inCallersGroup && newest <= trip;
+}
+
+// What the summon of one bot answered.
+struct BotBring
+{
+    bool started = false;
+    std::string code;
+    std::string text;
+    bool botInCombat = false;
+    bool botDead = false;
+};
+
+template <typename Id>
+struct Pending
+{
+    Id id;
+    std::string name;
+};
+
+// Which order a bot belongs to: `serial` is recorded as the newest one only for the bots its caller may summon, so another
+// player's order leaves an order over that player's own bots standing.
+template <typename Id, typename May>
+void Claim(std::unordered_map<Id, std::uint64_t>& newest, std::uint64_t serial, std::vector<Pending<Id>> const& bots, May may)
+{
+    for (Pending<Id> const& bot : bots)
+        if (may(bot.id))
+            newest[bot.id] = serial;
+}
+
+// What the caller is told, once, when nothing of the order is left to wait for.
+struct Outcome
+{
+    std::uint32_t summoned = 0;
+    std::vector<std::string> failed;
+};
+
+inline std::string PlainReason(BotBring const& r)
+{
+    if (r.code == "in-combat")
+        return r.botInCombat ? "it is in combat" : "you are in combat";
+    if (r.code == "dead")
+        return r.botDead ? "it is dead" : "you are dead";
+    if (r.code == "in-flight")
+        return "it or you are on a taxi";
+    if (r.code == "dest-aboard")
+        return "you are on a moving platform";
+    if (r.code == "teleporting")
+        return "it is still being teleported";
+    if (r.code == "pet-loading")
+        return "its pet is still loading";
+    if (r.code == "teleport-refused")
+        return "the server refused the teleport";
+    return r.text.empty() ? r.code : r.text;
+}
+
+// One pass over the bots still pending: `look(id)` reads a bot, `bring(id)` summons it to the caller. A bot that is finished
+// leaves `pending`, so its reason is recorded once. `callerLeft`: the caller is no longer on the landing map (nothing follows
+// him). `waitOver`: nothing is put off any more.
+template <typename Id, typename Look, typename Bring>
+void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, bool callerLeft, bool waitOver, Look look, Bring bring)
+{
+    for (auto it = pending.begin(); it != pending.end();)
+    {
+        BotLook const bot = look(it->id);
+        bool const away = !bot.here || bot.teleporting;
+        std::string why;
+        if (bot.gone || (!away && bot.beside))
+        {
+            it = pending.erase(it);
+            continue;
+        }
+        if (callerLeft)
+            why = "you moved on before it was ready";
+        else if (bot.here && !bot.mayBring)
+            why = bot.inRun ? "it is in a running dungeon run" : "it is not yours to summon";
+        else if (away)
+        {
+            if (!waitOver)
+            {
+                ++it;
+                continue;
+            }
+            why = bot.here ? "it is still being teleported" : "it is not in the world";
+        }
+        else if (bot.battleground)
+            why = "it is in a battleground";
+        else
+        {
+            BotBring const result = bring(it->id);
+            if (result.started)
+            {
+                ++out.summoned;
+                it = pending.erase(it);
+                continue;
+            }
+            if (!waitOver && (result.code == "teleporting" || result.code == "pet-loading"))
+            {
+                ++it;
+                continue;
+            }
+            why = PlainReason(result);
+        }
+        out.failed.push_back(it->name + " did not come: " + why);
+        it = pending.erase(it);
+    }
+}
+
+// The one chat line of a finished order; empty when there is nothing to say (every bot was already there).
+inline std::string OutcomeLine(std::string const& key, Outcome const& out)
+{
+    if (!out.summoned && out.failed.empty())
+        return std::string();
+    std::string line = "TortoiseBots: dungeon " + key + ": " + std::to_string(out.summoned) + " bot(s) summoned";
+    for (std::size_t i = 0; i < out.failed.size() && i < 10; ++i)    // a raid's line stays readable
+        line += "; " + out.failed[i];
+    if (out.failed.size() > 10)
+        line += "; and " + std::to_string(out.failed.size() - 10) + " more did not come";
+    return line;
+}
 }
 }

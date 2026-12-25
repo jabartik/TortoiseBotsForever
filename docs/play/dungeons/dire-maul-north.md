@@ -16,21 +16,16 @@ reference_name: Dire Maul (North)
 order: 14
 reference_order: 9
 level: 60
-proof: "full run"
-proof_date: "2026-12-23"
-proof_note: "passed once on core 0.1.44: 195 of 195 steps, 74 of 74 pulls, all four bosses, 1 death, 0 wipes, 0 pauses, 0 helps; Guard Slip'kik left out"
-status: "To be repeated (the run crossed a shut door): full run, level 60, 2026-12-23 (passed once on core 0.1.44: 195 of 195 steps, 74 of 74 pulls, all four bosses, 1 death, 0 wipes, 0 pauses, 0 helps; Guard Slip'kik left out)"
+status: "Not proven yet: the full run of 2026-12-23 at level 60 does not count (the bots crossed a shut door); to be repeated"
 players_blurb: "The route, its five legs, 74 pulls, four bosses, the Guard Fengus and ledge-edge stand pulls, and the level-60 run's pause fixed during the run and its limits."
 guide_blurb: "the five legs, 74 pulls and four bosses, run to the end at level 60 with the step-94 body pull"
 ---
 
 # Dire Maul North Guide
 
-**PROOF:** passed once, on 23 December 2026, at level 60 on core 0.1.44: all 195 steps, all 74 pulls and all four bosses,
-with one death (the mage at Kromcrush), no wipes, no pauses and no help, in 106 minutes. Guard Slip'kik was left out.
-
-**To be repeated:** in this run the bots crossed a door that was shut, so it does not count as a clean run until
-a new one has passed.
+**Not proven yet.** A full run on 23 December 2026, at level 60 on core 0.1.44, reached the end of the 195-step plan (74
+pulls, all four bosses) in 106 minutes, with Guard Slip'kik left out. It does not count: the bots crossed a door that was
+shut. The run is to be repeated.
 
 Dire Maul North is a five-man wing of map 429. The `dire_maul_north` plan has been run end to end at level 60: a full
 self-driven run reached the end of the 195-step plan (195 of 195 steps, 74 pulls), killed Guard Mol'dar, Guard Fengus,
@@ -39,7 +34,7 @@ Captain Kromcrush and King Gordok (with Cho'Rush the Observer), with 106 minutes
 him needs him dead.
 
 - **Recommended level:** 60.
-- **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a five-bot party.
+- **Party:** one tank, one healer and three damage dealers, all host bots. The runs below had a five-bot party.
 - **Plan:** `dire_maul_north` (5 legs, 195 steps, 74 pulls, 236 unit rows).
 
 ## Before you start
@@ -137,39 +132,39 @@ This is a segment proof; no full run has been played with these rows.
 - **Tactic rows cover three encounters on the map.** Only Captain Kromcrush (14325), the Gordok Mage-Lord (11444) and
   the Gordok Warlock (11448) have map 429 `ai_boss_tactic` rows. Guard Mol'dar, Guard Fengus, Cho'Rush and King
   Gordok use the general class AI.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The run
+- **Automatic crowd control was off in the runs** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The run
   placed no automatic mark. `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build; the plan's authored
   stand pulls are the rows that happen.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
   without motion and pauses a partial route as `stall:partial`. It is on by default since 1.0.
-- **The sight pull needs no change.** The level-60 proof below had `AiPlayerbot.DungeonRunLosPull = 0`. A later full run
-  on core 0.1.44 passed with `1`, the default since 1.0.
-- **The interrupt and aura orders were on in the proof** (`AiPlayerbot.DungeonRunInterruptOrder = 1` and
+- **The sight pull needs no change.** The level-60 run of 18 December below had `AiPlayerbot.DungeonRunLosPull = 0`. A later full run
+  on core 0.1.44 reached the end with `1`, the default since 1.0.
+- **The interrupt and aura orders were on in the runs** (`AiPlayerbot.DungeonRunInterruptOrder = 1` and
   `AiPlayerbot.DungeonRunAuraTactics = 1`, both on by default since 1.0), so the Mage-Lord's Polymorph and Flamestrike are
   interrupted and its Polymorph is dispelled.
-- **Two more keys need no change.** The level-60 proof set `TortoiseBots.Run.StandHoldRangedHitKeep = 1` and
-  `TortoiseBots.Run.StandPullAdoptArrival = 1`. The full run on core 0.1.44 passed with the defaults (`0` and `1`).
+- **Two more keys need no change.** The level-60 run of 18 December set `TortoiseBots.Run.StandHoldRangedHitKeep = 1` and
+  `TortoiseBots.Run.StandPullAdoptArrival = 1`. The full run on core 0.1.44 reached the end with the defaults (`0` and `1`).
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends
   the run.
 
-## The proof run
+## The run of 18 December
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
 | Full run 3, 2026-12-18 | level 60 | Plan done end to end after one pause: the run paused once at step 94 (a stand pull that could not be shot), the row was fixed live and the run went on from step 94 to the end (one help: the replan). 194 of 194 steps, 74 of 74 pulls, Guard Mol'dar (14326), Guard Fengus (14321), Captain Kromcrush (14325) and King Gordok (11501) dead, 0 wipes and 0 member deaths (Guard Slip'kik 14323 left alone). The one live fix (step 94) was proved on segment 88-100 with 0 wipes, 0 pauses and 0 deaths. |
 
-## The keys the proof used
+## The keys that run used
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunLosPull` | `0` | Off in this proof. The later full run on core 0.1.44 passed with `1`, the default since 1.0, so there is nothing to set. |
+| `AiPlayerbot.DungeonRunLosPull` | `0` | Off in that run. The later full run on core 0.1.44 reached the end with `1`, the default since 1.0, so there is nothing to set. |
 | `AiPlayerbot.DungeonRunInterruptOrder` | `1` | On (the default since 1.0): the interrupt order ranks the Mage-Lord's Polymorph and Flamestrike casts. |
 | `AiPlayerbot.DungeonRunAuraTactics` | `1` | On (the default since 1.0): the map 429 dispel rows act on the Mage-Lord's Polymorph. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `280` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `280` | That run's time cap. The default is `720` since 1.0, so there is nothing to set. |
 
 The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole
 command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

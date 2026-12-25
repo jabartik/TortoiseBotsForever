@@ -64,8 +64,12 @@ inline StepState PackState(bool anyAlive, bool anyDead, bool anyUnseen)
 
 // A boss step goes by the boss alone, never its adds. Its own spawn proven dead is done whatever the instance reads (a
 // save older than the boss states reads not done); else a done encounter is done; anything else is living.
-inline StepState BossStepState(bool bossDead, BossRecord record)
+// The exception is TortoiseBots.Run.BossDeadNeedsRecord (`needsRecord`): where the instance has a record of him, only
+// its Done counts.
+inline StepState BossStepState(bool bossDead, BossRecord record, bool needsRecord)
 {
+    if (needsRecord && record == BossRecord::NotDone)
+        return StepState::Live;
     return bossDead || record == BossRecord::Done ? StepState::Done : StepState::Live;
 }
 

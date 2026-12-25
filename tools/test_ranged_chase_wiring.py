@@ -61,5 +61,74 @@ class RangedChaseWiring(unittest.TestCase):
         self.assertNotIn("ownSide", far)
 
 
+class ChaseSlotFloorWiring(unittest.TestCase):
+    """TortoiseBots.Run.ChaseSlotFloor: the slot and ring are read before MoveChase, and a sinking read returns a walk."""
+
+    KEY = "TortoiseBots.Run.ChaseSlotFloor"
+
+    def setUp(self):
+        start = CHASE.index("ai::ChaseSlotFacts facts;")
+        self.start = start
+        self.launch = CHASE.index("if (distance <= 0.0f) mm.MoveChase((Unit*)obj);")
+        self.block = CHASE[start:CHASE.index("chaseState.ownSideChaseTarget = ownSide ?", start)]
+
+    def test_key_off_by_default_and_read_at_config_load(self):
+        tuning = read("forever/src/host/run/TbRunTuning.cpp")
+        self.assertIn('chaseSlotFloor = sConfigMgr->GetBoolDefault("%s", false);' % self.KEY, tuning)
+        self.assertIn("bool chaseSlotFloor = false;", tuning)
+        self.assertIn("bool ChaseSlotFloorOn();", read("forever/src/host/run/TbRunTuning.h"))
+        self.assertIn("\n%s = 0\n" % self.KEY, read("forever/conf/tortoisebots.conf.dist"))
+        self.assertIn("| `%s` | `0` |" % self.KEY, read("docs/server/configuration.md"))
+
+    def test_the_read_is_before_the_core_chase_and_after_a_running_one(self):
+        running = CHASE.index("sServerFacade.GetChaseTarget(bot) == obj")
+        self.assertLess(running, self.start)
+        self.assertLess(self.start, self.launch)
+
+    def test_scope(self):
+        for fact in ("tuning::ChaseSlotFloorOn()", "bot->GetMap()->IsDungeon()", "chaseFloorExempt",
+                     "run::BotInLiveRun(bot)", "playerOrdered", "ai->IsRealPlayer()", "distance"):
+            self.assertIn(fact, self.block)
+
+    def test_slot_and_ring_are_the_cores_own_near_points(self):
+        self.assertIn("obj->GetNearPoint(bot, slot.x, slot.y, slot.z, distance, obj->ToAbsoluteAngle(angle));", self.block)
+        self.assertIn("obj->GetNearPoint(bot, x, y, z, distance, bearing);", self.block)
+        self.assertIn("ai::ChaseSlotSinks(target.z, slot.z, kMaxWaypointDrop,", self.block)
+
+    def test_a_sinking_read_walks_and_returns(self):
+        level = self.block.index("SameLevelFloorHeight(bot->GetMap(), slot.x, slot.y, target.z, levelZ)")
+        walk = self.block.index("if (MoveTo(obj->GetMapId(), goal.x, goal.y, goal.z))")
+        self.assertLess(level, walk)
+        for word in ("MoveChase", "unreachable", "TeleportTo", "NearTeleportTo", "DropAttackTarget"):
+            self.assertNotIn(word, self.block)
+
+    def test_a_refused_walk_ends_an_older_chase(self):
+        # An idle chase left alive takes a new slot by itself when the target moves or turns, and sinks after all.
+        walk = self.block.index("if (MoveTo(obj->GetMapId(), goal.x, goal.y, goal.z))")
+        refused = self.block[walk:]
+        ask = refused.index("if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)")
+        stop = refused.index("ai->StopMoving();")
+        self.assertLess(ask, stop)
+        self.assertLess(stop, refused.index("return false;"))
+
+    def test_a_good_walk_under_way_is_kept(self):
+        keep = self.block.index("ai::ChaseSlotKeepWalk(")
+        self.assertLess(self.block.index("ai::ChaseSlotSinks("), keep)
+        self.assertLess(keep, self.block.index("MoveTo(obj->GetMapId()"))
+        self.assertIn("GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE", self.block)
+
+    def test_the_rule_writes_one_run_event(self):
+        note = self.block.index("TortoiseBots::run::BotRunNoteChaseFloor(bot, targetUnit, slot.z);")
+        self.assertLess(self.block.index("ai::ChaseSlotSinks("), note)
+        self.assertIn("void BotRunNoteChaseFloor(Player* member, Unit const* target, float slotZ);",
+                      read("forever/src/host/run/TbRunHooks.h"))
+        run = read("forever/src/host/run/TbRun.cpp")
+        queue = run[run.index("void BotRunNoteChaseFloor(Player* member"):]
+        self.assertIn("ai::ChaseSlotEventDue(", queue[:queue.index("push_back")])
+        self.assertIn('"chase-floor"', run[run.index("void DrainChaseFloorNotes()"):])
+        self.assertIn("        DrainChaseFloorNotes();\n", run)
+        self.assertIn("`chase-floor`", read("docs/server/configuration.md"))
+
+
 if __name__ == "__main__":
     unittest.main()
