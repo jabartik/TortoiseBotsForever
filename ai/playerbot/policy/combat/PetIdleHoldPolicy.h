@@ -21,6 +21,13 @@ inline float PetAttackStopYd(float meleeYd, float petReachYd, float targetReachY
     return stop > meleeYd ? stop : meleeYd;
 }
 
+// Another hold that still parks the pet keeps its passive stance: an ending hold (the charm
+// hold) gives nothing back while one stands, and the hold restores the old stance itself.
+inline bool PetHoldKeepsOtherPark(bool pullHold, bool standLeashHold, bool idleHold)
+{
+    return pullHold || standLeashHold || idleHold;
+}
+
 struct PetIdleHoldState
 {
     bool held = false;

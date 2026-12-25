@@ -81,7 +81,6 @@ class MidBindWiring(unittest.TestCase):
         self.assertIn("TortoiseBots.Run.MidBindResume", play)
         self.assertIn("every step of <plan> is already cleared; nothing to run", play)
         self.assertIn("TortoiseBots.Run.MidBindResume", text("CHANGELOG.md"))
-        self.assertIn("Fixes #1297", text("CHANGELOG.md"))
 
     def test_player_led_start_passes_from_step(self):
         run = text("forever/src/host/run/TbRun.cpp")

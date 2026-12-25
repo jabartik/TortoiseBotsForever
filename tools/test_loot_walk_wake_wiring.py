@@ -582,7 +582,7 @@ class LootWalkBehaviour(unittest.TestCase):
 
 class DocsAndChangelog(unittest.TestCase):
     def test_changelog_one_line(self):
-        hits = re.findall(r"(?m)^- .*own walk to loot.*idle pack.*$", CHANGELOG)
+        hits = re.findall(r"(?m)^- .*walking to loot.*idle pack.*$", CHANGELOG)
         self.assertEqual(len(hits), 1)
 
     def test_dungeon_guide_one_line(self):

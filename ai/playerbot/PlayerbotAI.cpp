@@ -3795,7 +3795,8 @@ bool PlayerbotAI::IsBotOwnerOrGm(Player& fromPlayer) const
         // Issue #872: a stranger's group binds them as the alt-bot's master
         // (AcceptInvitationAction), but only the owner's account owns it.
         if (!record->masterGuid.IsEmpty() && record->masterGuid == fromPlayer.GetGUID() &&
-            !TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
+            !TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()) &&
+            TortoiseBots::player::MasterOwnsBotForChat(fromPlayer, *bot))
             return true;
     }
     TortoiseBots::OwnedCharacter owned;
@@ -6807,7 +6808,9 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
         {
             Pet* pet = bot->GetPet();
             if (pet && pet->GetGUID() == charmHoldPetGuid_ && pet->GetReactState() == REACT_PASSIVE &&
-                pullHoldPetStance_ == kNoSavedStance && standLeashPetStance_ == kNoSavedStance)
+                !ai::PetHoldKeepsOtherPark(pullHoldPetStance_ != kNoSavedStance,
+                    standLeashPetStance_ != kNoSavedStance,
+                    idlePetHold_.held && idlePetHoldGuid_ == pet->GetGUID()))
                 pet->SetReactState(static_cast<ReactStates>(charmHoldPetStance_));
             charmHoldPetStance_ = kNoSavedStance;
             charmHoldPetGuid_.Clear();

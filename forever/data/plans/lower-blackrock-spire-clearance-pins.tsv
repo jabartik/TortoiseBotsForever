@@ -1,0 +1,464 @@
+# lower_blackrock_spire clearance pins (forever/tools/plan_clearance.py load_pins): every error on the 535-step route
+# rows is a living pack, joiner or patrol lane within 10/15/25/16.5 yd of the route; the route passed live on core
+# 0.1.44 with 535 of 535 steps, 0 deaths, 0 wipes, 0 pauses and 0 helps (lowest party health 37 % at step 534).
+# A pin holds only while the distance stays at floor_yd or more; a pin no finding needs fails the plan test.
+# Columns: leg seq kind id floor_yd class reason.
+leg	seq	kind	id	floor_yd	class	reason
+0	2	join	20300420	15.2	live	pull on this row: living unit 20300420 is 15.2 yd or more from the pull's own unit; live proof passed
+0	2	join	20300433	13.7	live	pull on this row: living unit 20300433 is 13.7 yd or more from the pull's own unit; live proof passed
+0	3	join	20300436	12.0	live	pull on this row: living unit 20300436 is 12.0 yd or more from the pull's own unit; live proof passed
+0	3	join	20300438	0.0	live	pull on this row: living unit 20300438 is 0.0 yd or more from the pull's own unit; live proof passed
+0	5	join	20300438	12.0	live	pull on this row: living unit 20300438 is 12.0 yd or more from the pull's own unit; live proof passed
+0	6	pack	20300438	3.2	live	walk on this row: living pack unit 20300438 is 3.2 yd or more from the route; live proof passed
+0	16	pack	20300448	6.6	live	walk on this row: living pack unit 20300448 is 6.6 yd or more from the route; live proof passed
+0	16	pack	20300449	8.6	live	walk on this row: living pack unit 20300449 is 8.6 yd or more from the route; live proof passed
+0	17	pack	20300448	5.5	live	walk on this row: living pack unit 20300448 is 5.5 yd or more from the route; live proof passed
+0	17	pack	20300449	7.4	live	walk on this row: living pack unit 20300449 is 7.4 yd or more from the route; live proof passed
+0	18	pack	20300448	5.5	live	walk on this row: living pack unit 20300448 is 5.5 yd or more from the route; live proof passed
+0	18	pack	20300449	7.4	live	walk on this row: living pack unit 20300449 is 7.4 yd or more from the route; live proof passed
+0	19	pack	20300448	6.4	live	walk into pull on this row: living pack unit 20300448 is 6.4 yd or more from the route; live proof passed
+0	19	pack	20300449	8.2	live	walk into pull on this row: living pack unit 20300449 is 8.2 yd or more from the route; live proof passed
+0	21	pack	20300422	8.2	live	walk on this row: living pack unit 20300422 is 8.2 yd or more from the route; live proof passed
+0	22	pack	20300422	4.5	live	walk on this row: living pack unit 20300422 is 4.5 yd or more from the route; live proof passed
+0	22	pack	20300423	8.0	live	walk on this row: living pack unit 20300423 is 8.0 yd or more from the route; live proof passed
+0	24	join	20300421	16.0	live	pull on this row: living unit 20300421 is 16.0 yd or more from the pull's own unit; live proof passed
+0	24	pack	20300421	1.6	live	walk into pull on this row: living pack unit 20300421 is 1.6 yd or more from the route; live proof passed
+0	26	pack	20300421	4.7	live	walk on this row: living pack unit 20300421 is 4.7 yd or more from the route; live proof passed
+0	27	pack	20300422	4.5	live	walk on this row: living pack unit 20300422 is 4.5 yd or more from the route; live proof passed
+0	27	pack	20300423	8.0	live	walk on this row: living pack unit 20300423 is 8.0 yd or more from the route; live proof passed
+0	28	pack	20300422	8.2	live	walk on this row: living pack unit 20300422 is 8.2 yd or more from the route; live proof passed
+0	34	pack	20300448	6.6	live	walk on this row: living pack unit 20300448 is 6.6 yd or more from the route; live proof passed
+0	34	pack	20300449	8.6	live	walk on this row: living pack unit 20300449 is 8.6 yd or more from the route; live proof passed
+0	35	pack	20300448	2.2	live	walk on this row: living pack unit 20300448 is 2.2 yd or more from the route; live proof passed
+0	35	pack	20300449	4.7	live	walk on this row: living pack unit 20300449 is 4.7 yd or more from the route; live proof passed
+0	35	pack	20300452	9.0	live	walk on this row: living pack unit 20300452 is 9.0 yd or more from the route; live proof passed
+0	35	pack	20300453	2.0	live	walk on this row: living pack unit 20300453 is 2.0 yd or more from the route; live proof passed
+0	35	pack	20300454	3.9	live	walk on this row: living pack unit 20300454 is 3.9 yd or more from the route; live proof passed
+0	36	pack	20300453	4.5	live	walk on this row: living pack unit 20300453 is 4.5 yd or more from the route; live proof passed
+0	36	pack	20300454	4.9	live	walk on this row: living pack unit 20300454 is 4.9 yd or more from the route; live proof passed
+0	37	join	20300452	4.9	live	pull on this row: living unit 20300452 is 4.9 yd or more from the pull's own unit; live proof passed
+0	37	join	20300453	16.3	live	pull on this row: living unit 20300453 is 16.3 yd or more from the pull's own unit; live proof passed
+0	37	pack	20300452	2.8	live	walk into pull on this row: living pack unit 20300452 is 2.8 yd or more from the route; live proof passed
+0	37	pack	20300453	5.6	live	walk into pull on this row: living pack unit 20300453 is 5.6 yd or more from the route; live proof passed
+0	37	pack	20300454	5.7	live	walk into pull on this row: living pack unit 20300454 is 5.7 yd or more from the route; live proof passed
+0	38	pack	20300452	3.8	live	walk on this row: living pack unit 20300452 is 3.8 yd or more from the route; live proof passed
+0	38	pack	20300453	9.2	live	walk on this row: living pack unit 20300453 is 9.2 yd or more from the route; live proof passed
+0	38	pack	20300454	9.7	live	walk on this row: living pack unit 20300454 is 9.7 yd or more from the route; live proof passed
+0	39	pack	20300454	9.8	live	walk on this row: living pack unit 20300454 is 9.8 yd or more from the route; live proof passed
+0	42	pack	20043457	2.0	live	walk on this row: living pack unit 20043457 is 2.0 yd or more from the route; live proof passed
+0	42	pack	20043458	1.3	live	walk on this row: living pack unit 20043458 is 1.3 yd or more from the route; live proof passed
+0	42	pack	20043459	5.7	live	walk on this row: living pack unit 20043459 is 5.7 yd or more from the route; live proof passed
+0	42	pack	20043460	6.4	live	walk on this row: living pack unit 20043460 is 6.4 yd or more from the route; live proof passed
+0	43	pack	20042888	5.4	live	walk on this row: living pack unit 20042888 is 5.4 yd or more from the route; live proof passed
+0	43	pack	20042889	3.9	live	walk on this row: living pack unit 20042889 is 3.9 yd or more from the route; live proof passed
+0	43	pack	20043456	8.7	live	walk on this row: living pack unit 20043456 is 8.7 yd or more from the route; live proof passed
+0	43	pack	20043457	2.8	live	walk on this row: living pack unit 20043457 is 2.8 yd or more from the route; live proof passed
+0	43	pack	20043458	7.9	live	walk on this row: living pack unit 20043458 is 7.9 yd or more from the route; live proof passed
+0	43	pack	20043459	9.9	live	walk on this row: living pack unit 20043459 is 9.9 yd or more from the route; live proof passed
+0	43	pack	20043460	6.8	live	walk on this row: living pack unit 20043460 is 6.8 yd or more from the route; live proof passed
+0	44	pack	20042888	1.1	live	walk on this row: living pack unit 20042888 is 1.1 yd or more from the route; live proof passed
+0	44	pack	20042889	1.7	live	walk on this row: living pack unit 20042889 is 1.7 yd or more from the route; live proof passed
+0	44	pack	20043456	2.8	live	walk on this row: living pack unit 20043456 is 2.8 yd or more from the route; live proof passed
+0	49	pack	20043467	7.9	live	walk on this row: living pack unit 20043467 is 7.9 yd or more from the route; live proof passed
+0	49	pack	20043471	8.7	live	walk on this row: living pack unit 20043471 is 8.7 yd or more from the route; live proof passed
+0	50	pack	20043467	9.3	live	walk on this row: living pack unit 20043467 is 9.3 yd or more from the route; live proof passed
+0	51	pack	20043467	9.9	live	walk on this row: living pack unit 20043467 is 9.9 yd or more from the route; live proof passed
+0	55	join	20043475	5.3	live	pull on this row: living unit 20043475 is 5.3 yd or more from the pull's own unit; live proof passed
+0	55	join	20043481	7.8	live	pull on this row: living unit 20043481 is 7.8 yd or more from the pull's own unit; live proof passed
+0	55	join	20043486	12.4	live	pull on this row: living unit 20043486 is 12.4 yd or more from the pull's own unit; live proof passed
+0	55	pack	20043475	5.3	live	walk into pull on this row: living pack unit 20043475 is 5.3 yd or more from the route; live proof passed
+0	55	pack	20043481	7.8	live	walk into pull on this row: living pack unit 20043481 is 7.8 yd or more from the route; live proof passed
+0	57	pack	20043475	5.3	live	walk on this row: living pack unit 20043475 is 5.3 yd or more from the route; live proof passed
+0	57	pack	20043481	7.8	live	walk on this row: living pack unit 20043481 is 7.8 yd or more from the route; live proof passed
+0	58	join	20043475	5.1	live	pull on this row: living unit 20043475 is 5.1 yd or more from the pull's own unit; live proof passed
+0	58	join	20043486	5.4	live	pull on this row: living unit 20043486 is 5.4 yd or more from the pull's own unit; live proof passed
+0	58	pack	20043475	3.7	live	walk into pull on this row: living pack unit 20043475 is 3.7 yd or more from the route; live proof passed
+0	58	pack	20043486	4.1	live	walk into pull on this row: living pack unit 20043486 is 4.1 yd or more from the route; live proof passed
+0	59	pack	20043475	3.3	live	walk on this row: living pack unit 20043475 is 3.3 yd or more from the route; live proof passed
+0	59	pack	20043486	4.1	live	walk on this row: living pack unit 20043486 is 4.1 yd or more from the route; live proof passed
+0	62	pack	20043475	9.6	live	walk on this row: living pack unit 20043475 is 9.6 yd or more from the route; live proof passed
+0	62	pack	20043486	8.4	live	walk on this row: living pack unit 20043486 is 8.4 yd or more from the route; live proof passed
+0	63	pack	20043475	8.0	live	stand+walk on this row: living pack unit 20043475 is 8.0 yd or more from the route; live proof passed
+0	63	pack	20043484	21.0	live	stand on this row: living pack unit 20043484 is 21.0 yd or more from the route; live proof passed
+0	63	pack	20043485	16.0	live	stand on this row: living pack unit 20043485 is 16.0 yd or more from the route; live proof passed
+0	63	pack	20043486	0.7	live	stand+walk on this row: living pack unit 20043486 is 0.7 yd or more from the route; live proof passed
+0	64	join	20043490	11.9	live	pull on this row: living unit 20043490 is 11.9 yd or more from the pull's own unit; live proof passed
+0	64	join	20043491	12.8	live	pull on this row: living unit 20043491 is 12.8 yd or more from the pull's own unit; live proof passed
+0	64	join	20043492	13.7	live	pull on this row: living unit 20043492 is 13.7 yd or more from the pull's own unit; live proof passed
+0	64	join	20043556	15.9	live	pull on this row: living unit 20043556 is 15.9 yd or more from the pull's own unit; live proof passed
+0	64	join	20043558	15.4	live	pull on this row: living unit 20043558 is 15.4 yd or more from the pull's own unit; live proof passed
+0	65	join	20043476	11.7	live	pull on this row: living unit 20043476 is 11.7 yd or more from the pull's own unit; live proof passed
+0	65	join	20043488	15.5	live	pull on this row: living unit 20043488 is 15.5 yd or more from the pull's own unit; live proof passed
+0	67	join	20043494	15.4	live	pull on this row: living unit 20043494 is 15.4 yd or more from the pull's own unit; live proof passed
+0	67	join	20043557	13.8	live	pull on this row: living unit 20043557 is 13.8 yd or more from the pull's own unit; live proof passed
+0	68	join	20043496	13.9	live	pull on this row: living unit 20043496 is 13.9 yd or more from the pull's own unit; live proof passed
+0	72	lane	800435230	0.2	live	walk on this row: patrol lane 800435230 passes 0.2 yd or more from the route; live proof passed
+0	72	pack	20043504	11.9	live	stand on this row: living pack unit 20043504 is 11.9 yd or more from the route; live proof passed
+0	72	pack	20043505	5.8	live	stand+walk on this row: living pack unit 20043505 is 5.8 yd or more from the route; live proof passed
+0	73	join	20043504	11.9	live	pull on this row: living unit 20043504 is 11.9 yd or more from the pull's own unit; live proof passed
+0	73	join	20043505	12.5	live	pull on this row: living unit 20043505 is 12.5 yd or more from the pull's own unit; live proof passed
+0	78	pack	20043506	5.6	live	walk on this row: living pack unit 20043506 is 5.6 yd or more from the route; live proof passed
+0	78	pack	20043520	7.7	live	walk on this row: living pack unit 20043520 is 7.7 yd or more from the route; live proof passed
+0	79	pack	20043506	8.2	live	walk on this row: living pack unit 20043506 is 8.2 yd or more from the route; live proof passed
+0	90	join	20043518	5.8	live	pull on this row: living unit 20043518 is 5.8 yd or more from the pull's own unit; live proof passed
+0	90	pack	20043518	4.5	live	walk into pull on this row: living pack unit 20043518 is 4.5 yd or more from the route; live proof passed
+0	93	pack	20043506	3.9	live	walk on this row: living pack unit 20043506 is 3.9 yd or more from the route; live proof passed
+0	93	pack	20043520	9.4	live	walk on this row: living pack unit 20043520 is 9.4 yd or more from the route; live proof passed
+0	95	pack	20043475	9.6	live	walk on this row: living pack unit 20043475 is 9.6 yd or more from the route; live proof passed
+0	95	pack	20043486	8.4	live	walk on this row: living pack unit 20043486 is 8.4 yd or more from the route; live proof passed
+0	95	pack	20043504	7.8	live	walk on this row: living pack unit 20043504 is 7.8 yd or more from the route; live proof passed
+0	95	pack	20043505	0.0	live	walk on this row: living pack unit 20043505 is 0.0 yd or more from the route; live proof passed
+0	96	pack	20043475	9.6	live	walk on this row: living pack unit 20043475 is 9.6 yd or more from the route; live proof passed
+0	96	pack	20043486	8.4	live	walk on this row: living pack unit 20043486 is 8.4 yd or more from the route; live proof passed
+1	7	join	20044270	14.2	live	pull on this row: living unit 20044270 is 14.2 yd or more from the pull's own unit; live proof passed
+1	7	join	800443180	6.9	live	pull on this row: living unit 800443180 is 6.9 yd or more from the pull's own unit; live proof passed
+1	7	join	800443390	6.6	live	pull on this row: living unit 800443390 is 6.6 yd or more from the pull's own unit; live proof passed
+1	7	lane	800443180	6.9	live	walk into pull on this row: patrol lane 800443180 passes 6.9 yd or more from the route; live proof passed
+1	7	lane	800443390	6.6	live	walk into pull on this row: patrol lane 800443390 passes 6.6 yd or more from the route; live proof passed
+1	8	lane	800443180	6.9	live	walk on this row: patrol lane 800443180 passes 6.9 yd or more from the route; live proof passed
+1	8	lane	800443390	6.6	live	walk on this row: patrol lane 800443390 passes 6.6 yd or more from the route; live proof passed
+1	10	lane	800443180	9.3	live	stand+walk on this row: patrol lane 800443180 passes 9.3 yd or more from the route; live proof passed
+1	10	lane	800443390	9.0	live	stand+walk on this row: patrol lane 800443390 passes 9.0 yd or more from the route; live proof passed
+1	10	pack	20043566	23.6	live	stand on this row: living pack unit 20043566 is 23.6 yd or more from the route; live proof passed
+1	11	join	800443180	10.3	live	pull on this row: living unit 800443180 is 10.3 yd or more from the pull's own unit; live proof passed
+1	11	join	800443390	10.4	live	pull on this row: living unit 800443390 is 10.4 yd or more from the pull's own unit; live proof passed
+1	11	lane	800443180	0.1	live	walk into pull on this row: patrol lane 800443180 passes 0.1 yd or more from the route; live proof passed
+1	11	lane	800443390	0.0	live	walk into pull on this row: patrol lane 800443390 passes 0.0 yd or more from the route; live proof passed
+1	12	lane	800443180	1.7	live	walk on this row: patrol lane 800443180 passes 1.7 yd or more from the route; live proof passed
+1	12	lane	800443390	1.4	live	walk on this row: patrol lane 800443390 passes 1.4 yd or more from the route; live proof passed
+1	13	lane	800443180	9.9	live	rest on this row: patrol lane 800443180 passes 9.9 yd or more from the route; live proof passed
+1	13	lane	800443390	9.6	live	rest on this row: patrol lane 800443390 passes 9.6 yd or more from the route; live proof passed
+1	14	lane	800443180	0.0	live	stand+walk on this row: patrol lane 800443180 passes 0.0 yd or more from the route; live proof passed
+1	14	lane	800443390	0.0	live	stand+walk on this row: patrol lane 800443390 passes 0.0 yd or more from the route; live proof passed
+1	15	join	800443180	5.2	live	pull on this row: living unit 800443180 is 5.2 yd or more from the pull's own unit; live proof passed
+1	15	join	800443390	5.3	live	pull on this row: living unit 800443390 is 5.3 yd or more from the pull's own unit; live proof passed
+1	15	lane	800443180	0.6	live	walk into pull on this row: patrol lane 800443180 passes 0.6 yd or more from the route; live proof passed
+1	15	lane	800443390	0.6	live	walk into pull on this row: patrol lane 800443390 passes 0.6 yd or more from the route; live proof passed
+1	16	lane	800443180	0.6	live	walk on this row: patrol lane 800443180 passes 0.6 yd or more from the route; live proof passed
+1	16	lane	800443390	0.6	live	walk on this row: patrol lane 800443390 passes 0.6 yd or more from the route; live proof passed
+1	17	lane	800443180	3.6	live	rest on this row: patrol lane 800443180 passes 3.6 yd or more from the route; live proof passed
+1	17	lane	800443390	3.7	live	rest on this row: patrol lane 800443390 passes 3.7 yd or more from the route; live proof passed
+1	18	pack	20043566	24.8	live	stand on this row: living pack unit 20043566 is 24.8 yd or more from the route; live proof passed
+1	19	join	20044321	5.1	live	pull on this row: living unit 20044321 is 5.1 yd or more from the pull's own unit; live proof passed
+1	19	join	20044322	14.1	live	pull on this row: living unit 20044322 is 14.1 yd or more from the pull's own unit; live proof passed
+1	19	join	20044324	4.6	live	pull on this row: living unit 20044324 is 4.6 yd or more from the pull's own unit; live proof passed
+1	19	join	20044325	8.4	live	pull on this row: living unit 20044325 is 8.4 yd or more from the pull's own unit; live proof passed
+1	19	join	20044326	15.3	live	pull on this row: living unit 20044326 is 15.3 yd or more from the pull's own unit; live proof passed
+1	23	pack	20043567	22.9	live	stand on this row: living pack unit 20043567 is 22.9 yd or more from the route; live proof passed
+1	28	join	20043767	8.3	live	pull on this row: living unit 20043767 is 8.3 yd or more from the pull's own unit; live proof passed
+1	28	join	20044078	15.4	live	pull on this row: living unit 20044078 is 15.4 yd or more from the pull's own unit; live proof passed
+1	28	join	20044151	15.0	live	pull on this row: living unit 20044151 is 15.0 yd or more from the pull's own unit; live proof passed
+1	28	pack	20043767	8.3	live	walk into pull on this row: living pack unit 20043767 is 8.3 yd or more from the route; live proof passed
+1	29	pack	20043767	8.3	live	walk on this row: living pack unit 20043767 is 8.3 yd or more from the route; live proof passed
+1	32	join	20043767	16.1	live	pull on this row: living unit 20043767 is 16.1 yd or more from the pull's own unit; live proof passed
+1	32	join	20044008	11.3	live	pull on this row: living unit 20044008 is 11.3 yd or more from the pull's own unit; live proof passed
+1	36	join	20044008	15.9	live	pull on this row: living unit 20044008 is 15.9 yd or more from the pull's own unit; live proof passed
+1	36	join	20044149	3.7	live	pull on this row: living unit 20044149 is 3.7 yd or more from the pull's own unit; live proof passed
+1	36	join	20044338	11.5	live	pull on this row: living unit 20044338 is 11.5 yd or more from the pull's own unit; live proof passed
+1	36	pack	20044149	5.7	live	walk into pull on this row: living pack unit 20044149 is 5.7 yd or more from the route; live proof passed
+1	37	pack	20044149	5.7	live	walk on this row: living pack unit 20044149 is 5.7 yd or more from the route; live proof passed
+1	39	pack	20044149	21.2	live	stand on this row: living pack unit 20044149 is 21.2 yd or more from the route; live proof passed
+1	40	join	20044009	12.5	live	pull on this row: living unit 20044009 is 12.5 yd or more from the pull's own unit; live proof passed
+1	40	join	20044149	12.3	live	pull on this row: living unit 20044149 is 12.3 yd or more from the pull's own unit; live proof passed
+1	43	pack	20044149	16.8	live	stand on this row: living pack unit 20044149 is 16.8 yd or more from the route; live proof passed
+1	44	join	20044020	11.8	live	pull on this row: living unit 20044020 is 11.8 yd or more from the pull's own unit; live proof passed
+1	44	join	20044150	6.3	live	pull on this row: living unit 20044150 is 6.3 yd or more from the pull's own unit; live proof passed
+1	44	pack	20044150	6.2	live	walk into pull on this row: living pack unit 20044150 is 6.2 yd or more from the route; live proof passed
+1	45	pack	20044149	7.3	live	walk on this row: living pack unit 20044149 is 7.3 yd or more from the route; live proof passed
+1	45	pack	20044150	6.2	live	walk on this row: living pack unit 20044150 is 6.2 yd or more from the route; live proof passed
+1	47	pack	20044149	3.7	live	stand+walk on this row: living pack unit 20044149 is 3.7 yd or more from the route; live proof passed
+1	47	pack	20044150	22.0	live	stand on this row: living pack unit 20044150 is 22.0 yd or more from the route; live proof passed
+1	47	pack	20044337	23.0	live	stand on this row: living pack unit 20044337 is 23.0 yd or more from the route; live proof passed
+1	48	join	20044149	13.4	live	pull on this row: living unit 20044149 is 13.4 yd or more from the pull's own unit; live proof passed
+1	48	join	20044337	4.9	live	pull on this row: living unit 20044337 is 4.9 yd or more from the pull's own unit; live proof passed
+1	48	pack	20044149	0.6	live	walk into pull on this row: living pack unit 20044149 is 0.6 yd or more from the route; live proof passed
+1	48	pack	20044337	4.6	live	walk into pull on this row: living pack unit 20044337 is 4.6 yd or more from the route; live proof passed
+1	49	pack	20044149	0.6	live	walk on this row: living pack unit 20044149 is 0.6 yd or more from the route; live proof passed
+1	49	pack	20044337	4.6	live	walk on this row: living pack unit 20044337 is 4.6 yd or more from the route; live proof passed
+1	50	pack	20044149	3.7	live	rest on this row: living pack unit 20044149 is 3.7 yd or more from the route; live proof passed
+1	51	pack	20044149	1.7	live	stand+walk on this row: living pack unit 20044149 is 1.7 yd or more from the route; live proof passed
+1	51	pack	20044150	12.8	live	stand on this row: living pack unit 20044150 is 12.8 yd or more from the route; live proof passed
+1	51	pack	20044337	11.2	live	stand on this row: living pack unit 20044337 is 11.2 yd or more from the route; live proof passed
+1	52	join	20044150	13.6	live	pull on this row: living unit 20044150 is 13.6 yd or more from the pull's own unit; live proof passed
+1	52	pack	20044149	8.8	live	walk into pull on this row: living pack unit 20044149 is 8.8 yd or more from the route; live proof passed
+1	52	pack	20044150	1.5	live	walk into pull on this row: living pack unit 20044150 is 1.5 yd or more from the route; live proof passed
+1	52	pack	20044337	9.8	live	walk into pull on this row: living pack unit 20044337 is 9.8 yd or more from the route; live proof passed
+1	53	pack	20044337	3.1	live	rest on this row: living pack unit 20044337 is 3.1 yd or more from the route; live proof passed
+1	54	pack	20043572	22.7	live	stand on this row: living pack unit 20043572 is 22.7 yd or more from the route; live proof passed
+1	54	pack	20044149	8.8	live	stand+walk on this row: living pack unit 20044149 is 8.8 yd or more from the route; live proof passed
+1	54	pack	20044150	8.6	live	stand+walk on this row: living pack unit 20044150 is 8.6 yd or more from the route; live proof passed
+1	54	pack	20044337	1.1	live	stand+walk on this row: living pack unit 20044337 is 1.1 yd or more from the route; live proof passed
+1	54	pack	20300464	24.6	live	stand on this row: living pack unit 20300464 is 24.6 yd or more from the route; live proof passed
+1	55	join	20044311	11.2	live	pull on this row: living unit 20044311 is 11.2 yd or more from the pull's own unit; live proof passed
+1	55	join	20044312	11.3	live	pull on this row: living unit 20044312 is 11.3 yd or more from the pull's own unit; live proof passed
+1	55	pack	20044337	3.1	live	walk into pull on this row: living pack unit 20044337 is 3.1 yd or more from the route; live proof passed
+1	56	pack	20044337	3.1	live	rest on this row: living pack unit 20044337 is 3.1 yd or more from the route; live proof passed
+1	57	pack	20044150	17.6	live	stand on this row: living pack unit 20044150 is 17.6 yd or more from the route; live proof passed
+1	57	pack	20044307	24.4	live	stand on this row: living pack unit 20044307 is 24.4 yd or more from the route; live proof passed
+1	57	pack	20044337	3.1	live	stand+walk on this row: living pack unit 20044337 is 3.1 yd or more from the route; live proof passed
+1	59	pack	20044337	3.7	live	rest on this row: living pack unit 20044337 is 3.7 yd or more from the route; live proof passed
+1	60	pack	20044150	17.5	live	stand on this row: living pack unit 20044150 is 17.5 yd or more from the route; live proof passed
+1	60	pack	20044337	13.2	live	stand on this row: living pack unit 20044337 is 13.2 yd or more from the route; live proof passed
+1	61	join	20043572	16.3	live	pull on this row: living unit 20043572 is 16.3 yd or more from the pull's own unit; live proof passed
+1	61	join	20300460	15.2	live	pull on this row: living unit 20300460 is 15.2 yd or more from the pull's own unit; live proof passed
+1	68	lane	800443490	6.0	live	walk on this row: patrol lane 800443490 passes 6.0 yd or more from the route; live proof passed
+1	68	pack	20044341	3.1	live	walk on this row: living pack unit 20044341 is 3.1 yd or more from the route; live proof passed
+1	68	pack	20044343	9.8	live	walk on this row: living pack unit 20044343 is 9.8 yd or more from the route; live proof passed
+1	68	pack	20044353	4.3	live	walk on this row: living pack unit 20044353 is 4.3 yd or more from the route; live proof passed
+1	69	pack	20044341	0.4	live	walk on this row: living pack unit 20044341 is 0.4 yd or more from the route; live proof passed
+1	69	pack	20044343	7.6	live	walk on this row: living pack unit 20044343 is 7.6 yd or more from the route; live proof passed
+1	69	pack	20044353	2.8	live	walk on this row: living pack unit 20044353 is 2.8 yd or more from the route; live proof passed
+1	71	join	20044348	5.4	live	pull on this row: living unit 20044348 is 5.4 yd or more from the pull's own unit; live proof passed
+1	71	join	20044355	7.4	live	pull on this row: living unit 20044355 is 7.4 yd or more from the pull's own unit; live proof passed
+1	71	join	20044376	10.5	live	pull on this row: living unit 20044376 is 10.5 yd or more from the pull's own unit; live proof passed
+1	71	join	20044422	10.5	live	pull on this row: living unit 20044422 is 10.5 yd or more from the pull's own unit; live proof passed
+1	71	pack	20044348	9.6	live	walk into pull on this row: living pack unit 20044348 is 9.6 yd or more from the route; live proof passed
+1	71	pack	20044355	9.8	live	walk into pull on this row: living pack unit 20044355 is 9.8 yd or more from the route; live proof passed
+1	72	join	20043550	16.1	live	pull on this row: living unit 20043550 is 16.1 yd or more from the pull's own unit; live proof passed
+1	74	pack	20044415	8.9	live	walk on this row: living pack unit 20044415 is 8.9 yd or more from the route; live proof passed
+1	75	pack	20044353	8.0	live	walk on this row: living pack unit 20044353 is 8.0 yd or more from the route; live proof passed
+1	75	pack	20044415	8.0	live	walk on this row: living pack unit 20044415 is 8.0 yd or more from the route; live proof passed
+1	76	pack	20044353	7.4	live	walk on this row: living pack unit 20044353 is 7.4 yd or more from the route; live proof passed
+1	77	pack	20044341	1.8	live	walk on this row: living pack unit 20044341 is 1.8 yd or more from the route; live proof passed
+1	77	pack	20044343	8.8	live	walk on this row: living pack unit 20044343 is 8.8 yd or more from the route; live proof passed
+1	77	pack	20044353	3.8	live	walk on this row: living pack unit 20044353 is 3.8 yd or more from the route; live proof passed
+1	81	pack	20044337	5.9	live	walk on this row: living pack unit 20044337 is 5.9 yd or more from the route; live proof passed
+1	82	pack	20044337	4.6	live	walk on this row: living pack unit 20044337 is 4.6 yd or more from the route; live proof passed
+1	83	pack	20044337	3.5	live	walk on this row: living pack unit 20044337 is 3.5 yd or more from the route; live proof passed
+1	84	pack	20044337	2.3	live	walk on this row: living pack unit 20044337 is 2.3 yd or more from the route; live proof passed
+1	85	pack	20044337	1.5	live	walk on this row: living pack unit 20044337 is 1.5 yd or more from the route; live proof passed
+1	86	pack	20044149	9.3	live	walk on this row: living pack unit 20044149 is 9.3 yd or more from the route; live proof passed
+1	100	join	20300468	12.1	live	pull on this row: living unit 20300468 is 12.1 yd or more from the pull's own unit; live proof passed
+1	100	join	20300469	14.1	live	pull on this row: living unit 20300469 is 14.1 yd or more from the pull's own unit; live proof passed
+1	101	pack	20300468	7.9	live	walk on this row: living pack unit 20300468 is 7.9 yd or more from the route; live proof passed
+1	101	pack	20300469	8.8	live	walk on this row: living pack unit 20300469 is 8.8 yd or more from the route; live proof passed
+1	102	pack	20300468	7.9	live	rest on this row: living pack unit 20300468 is 7.9 yd or more from the route; live proof passed
+1	102	pack	20300469	8.8	live	rest on this row: living pack unit 20300469 is 8.8 yd or more from the route; live proof passed
+1	103	pack	20300468	7.9	live	stand+walk on this row: living pack unit 20300468 is 7.9 yd or more from the route; live proof passed
+1	103	pack	20300469	7.7	live	stand+walk on this row: living pack unit 20300469 is 7.7 yd or more from the route; live proof passed
+1	104	join	20043564	13.1	live	pull on this row: living unit 20043564 is 13.1 yd or more from the pull's own unit; live proof passed
+1	107	pack	20300468	22.9	live	stand on this row: living pack unit 20300468 is 22.9 yd or more from the route; live proof passed
+1	107	pack	20300469	18.9	live	stand on this row: living pack unit 20300469 is 18.9 yd or more from the route; live proof passed
+1	120	join	20043560	6.2	live	pull on this row: living unit 20043560 is 6.2 yd or more from the pull's own unit; live proof passed
+1	120	join	20043561	8.5	live	pull on this row: living unit 20043561 is 8.5 yd or more from the pull's own unit; live proof passed
+1	120	pack	20043560	6.2	live	walk into pull on this row: living pack unit 20043560 is 6.2 yd or more from the route; live proof passed
+1	120	pack	20043561	8.5	live	walk into pull on this row: living pack unit 20043561 is 8.5 yd or more from the route; live proof passed
+1	121	pack	20043560	5.0	live	walk on this row: living pack unit 20043560 is 5.0 yd or more from the route; live proof passed
+1	121	pack	20043561	8.5	live	walk on this row: living pack unit 20043561 is 8.5 yd or more from the route; live proof passed
+1	122	pack	20043560	6.3	live	rest on this row: living pack unit 20043560 is 6.3 yd or more from the route; live proof passed
+1	123	pack	20043552	24.1	live	stand on this row: living pack unit 20043552 is 24.1 yd or more from the route; live proof passed
+1	123	pack	20043560	6.1	live	stand+walk on this row: living pack unit 20043560 is 6.1 yd or more from the route; live proof passed
+1	123	pack	20043561	18.2	live	stand on this row: living pack unit 20043561 is 18.2 yd or more from the route; live proof passed
+1	124	join	20043552	9.1	live	pull on this row: living unit 20043552 is 9.1 yd or more from the pull's own unit; live proof passed
+1	124	join	20043555	9.5	live	pull on this row: living unit 20043555 is 9.5 yd or more from the pull's own unit; live proof passed
+1	127	pack	20040154	21.9	live	stand on this row: living pack unit 20040154 is 21.9 yd or more from the route; live proof passed
+1	127	pack	20043539	24.8	live	stand on this row: living pack unit 20043539 is 24.8 yd or more from the route; live proof passed
+1	127	pack	20043541	19.0	live	stand on this row: living pack unit 20043541 is 19.0 yd or more from the route; live proof passed
+1	127	pack	20043542	23.1	live	stand on this row: living pack unit 20043542 is 23.1 yd or more from the route; live proof passed
+1	127	pack	20043543	24.0	live	stand on this row: living pack unit 20043543 is 24.0 yd or more from the route; live proof passed
+1	127	pack	20043552	9.2	live	walk on this row: living pack unit 20043552 is 9.2 yd or more from the route; live proof passed
+1	128	join	20043541	3.1	live	pull on this row: living unit 20043541 is 3.1 yd or more from the pull's own unit; live proof passed
+1	128	join	20043542	4.6	live	pull on this row: living unit 20043542 is 4.6 yd or more from the pull's own unit; live proof passed
+1	128	join	20043543	4.1	live	pull on this row: living unit 20043543 is 4.1 yd or more from the pull's own unit; live proof passed
+1	128	pack	20043541	2.8	live	walk into pull on this row: living pack unit 20043541 is 2.8 yd or more from the route; live proof passed
+1	128	pack	20043542	4.6	live	walk into pull on this row: living pack unit 20043542 is 4.6 yd or more from the route; live proof passed
+1	128	pack	20043543	4.1	live	walk into pull on this row: living pack unit 20043543 is 4.1 yd or more from the route; live proof passed
+1	129	pack	20043541	0.7	live	walk on this row: living pack unit 20043541 is 0.7 yd or more from the route; live proof passed
+1	129	pack	20043542	4.4	live	walk on this row: living pack unit 20043542 is 4.4 yd or more from the route; live proof passed
+1	129	pack	20043543	4.1	live	walk on this row: living pack unit 20043543 is 4.1 yd or more from the route; live proof passed
+1	129	pack	20043552	9.2	live	walk on this row: living pack unit 20043552 is 9.2 yd or more from the route; live proof passed
+1	131	pack	20040154	20.7	live	stand on this row: living pack unit 20040154 is 20.7 yd or more from the route; live proof passed
+1	140	join	20043546	10.7	live	pull on this row: living unit 20043546 is 10.7 yd or more from the pull's own unit; live proof passed
+1	140	join	20043547	13.6	live	pull on this row: living unit 20043547 is 13.6 yd or more from the pull's own unit; live proof passed
+1	140	join	20043548	11.8	live	pull on this row: living unit 20043548 is 11.8 yd or more from the pull's own unit; live proof passed
+1	140	join	20043549	8.8	live	pull on this row: living unit 20043549 is 8.8 yd or more from the pull's own unit; live proof passed
+1	143	pack	20043546	22.5	live	stand on this row: living pack unit 20043546 is 22.5 yd or more from the route; live proof passed
+1	152	join	20043550	10.2	live	boss on this row: living unit 20043550 is 10.2 yd or more from the pull's own unit; live proof passed
+2	6	pack	20043552	9.5	live	walk on this row: living pack unit 20043552 is 9.5 yd or more from the route; live proof passed
+2	7	pack	20043560	9.9	live	walk on this row: living pack unit 20043560 is 9.9 yd or more from the route; live proof passed
+2	8	pack	20043560	6.1	live	walk on this row: living pack unit 20043560 is 6.1 yd or more from the route; live proof passed
+2	8	pack	20043561	7.9	live	walk on this row: living pack unit 20043561 is 7.9 yd or more from the route; live proof passed
+2	9	pack	20043560	6.1	live	walk on this row: living pack unit 20043560 is 6.1 yd or more from the route; live proof passed
+2	9	pack	20043561	7.9	live	walk on this row: living pack unit 20043561 is 7.9 yd or more from the route; live proof passed
+2	9	pack	20043563	8.4	live	walk on this row: living pack unit 20043563 is 8.4 yd or more from the route; live proof passed
+2	10	join	20043563	15.4	live	pull on this row: living unit 20043563 is 15.4 yd or more from the pull's own unit; live proof passed
+2	12	join	20043560	13.9	live	pull on this row: living unit 20043560 is 13.9 yd or more from the pull's own unit; live proof passed
+2	17	pack	20043560	6.3	live	walk on this row: living pack unit 20043560 is 6.3 yd or more from the route; live proof passed
+2	18	pack	20043560	6.3	live	walk into pull on this row: living pack unit 20043560 is 6.3 yd or more from the route; live proof passed
+2	23	pack	20043560	6.3	live	walk on this row: living pack unit 20043560 is 6.3 yd or more from the route; live proof passed
+2	24	pack	20043560	6.3	live	walk on this row: living pack unit 20043560 is 6.3 yd or more from the route; live proof passed
+2	54	pack	20300463	22.0	live	stand on this row: living pack unit 20300463 is 22.0 yd or more from the route; live proof passed
+2	55	join	20300464	12.8	live	pull on this row: living unit 20300464 is 12.8 yd or more from the pull's own unit; live proof passed
+2	59	join	20044337	13.4	live	pull on this row: living unit 20044337 is 13.4 yd or more from the pull's own unit; live proof passed
+2	63	pack	20043560	6.1	live	walk on this row: living pack unit 20043560 is 6.1 yd or more from the route; live proof passed
+2	63	pack	20043561	7.9	live	walk on this row: living pack unit 20043561 is 7.9 yd or more from the route; live proof passed
+2	64	pack	20043560	6.1	live	walk on this row: living pack unit 20043560 is 6.1 yd or more from the route; live proof passed
+2	64	pack	20043561	7.9	live	walk on this row: living pack unit 20043561 is 7.9 yd or more from the route; live proof passed
+2	65	pack	20043560	9.9	live	walk on this row: living pack unit 20043560 is 9.9 yd or more from the route; live proof passed
+2	84	pack	20043560	6.3	live	walk on this row: living pack unit 20043560 is 6.3 yd or more from the route; live proof passed
+2	85	pack	20043560	6.3	live	walk on this row: living pack unit 20043560 is 6.3 yd or more from the route; live proof passed
+2	102	join	20045841	4.2	live	boss on this row: living unit 20045841 is 4.2 yd or more from the pull's own unit; live proof passed
+2	102	pack	20045841	4.1	live	walk into boss on this row: living pack unit 20045841 is 4.1 yd or more from the route; live proof passed
+3	0	pack	20045841	3.7	live	walk on this row: living pack unit 20045841 is 3.7 yd or more from the route; live proof passed
+4	12	pack	20300478	23.4	live	stand on this row: living pack unit 20300478 is 23.4 yd or more from the route; live proof passed
+4	12	pack	20300480	23.3	live	stand on this row: living pack unit 20300480 is 23.3 yd or more from the route; live proof passed
+4	15	lane	803007780	6.6	live	walk on this row: patrol lane 803007780 passes 6.6 yd or more from the route; live proof passed
+4	15	pack	20300779	5.1	live	walk on this row: living pack unit 20300779 is 5.1 yd or more from the route; live proof passed
+4	15	pack	20300780	3.0	live	walk on this row: living pack unit 20300780 is 3.0 yd or more from the route; live proof passed
+4	16	lane	800454900	3.3	live	walk on this row: patrol lane 800454900 passes 3.3 yd or more from the route; live proof passed
+4	16	lane	803007780	1.0	live	walk on this row: patrol lane 803007780 passes 1.0 yd or more from the route; live proof passed
+4	16	pack	20300779	3.8	live	walk on this row: living pack unit 20300779 is 3.8 yd or more from the route; live proof passed
+4	16	pack	20300780	0.6	live	walk on this row: living pack unit 20300780 is 0.6 yd or more from the route; live proof passed
+4	17	lane	800454900	1.1	live	walk on this row: patrol lane 800454900 passes 1.1 yd or more from the route; live proof passed
+4	17	lane	800454910	8.1	live	walk on this row: patrol lane 800454910 passes 8.1 yd or more from the route; live proof passed
+4	17	lane	803007780	1.0	live	walk on this row: patrol lane 803007780 passes 1.0 yd or more from the route; live proof passed
+4	17	pack	20300779	9.0	live	walk on this row: living pack unit 20300779 is 9.0 yd or more from the route; live proof passed
+4	17	pack	20300780	8.5	live	walk on this row: living pack unit 20300780 is 8.5 yd or more from the route; live proof passed
+4	18	lane	800454900	5.0	live	rest on this row: patrol lane 800454900 passes 5.0 yd or more from the route; live proof passed
+4	18	lane	800454910	6.5	live	rest on this row: patrol lane 800454910 passes 6.5 yd or more from the route; live proof passed
+4	18	lane	803007780	5.0	live	rest on this row: patrol lane 803007780 passes 5.0 yd or more from the route; live proof passed
+4	19	lane	800454900	3.5	live	walk on this row: patrol lane 800454900 passes 3.5 yd or more from the route; live proof passed
+4	19	lane	800454910	4.5	live	walk on this row: patrol lane 800454910 passes 4.5 yd or more from the route; live proof passed
+4	19	lane	803007780	3.4	live	walk on this row: patrol lane 803007780 passes 3.4 yd or more from the route; live proof passed
+4	20	join	800454900	1.5	live	pull on this row: living unit 800454900 is 1.5 yd or more from the pull's own unit; live proof passed
+4	20	join	800454910	1.5	live	pull on this row: living unit 800454910 is 1.5 yd or more from the pull's own unit; live proof passed
+4	20	lane	800454900	0.0	live	walk into pull on this row: patrol lane 800454900 passes 0.0 yd or more from the route; live proof passed
+4	20	lane	800454910	0.0	live	walk into pull on this row: patrol lane 800454910 passes 0.0 yd or more from the route; live proof passed
+4	21	lane	800454900	1.0	live	rest on this row: patrol lane 800454900 passes 1.0 yd or more from the route; live proof passed
+4	21	lane	800454910	1.0	live	rest on this row: patrol lane 800454910 passes 1.0 yd or more from the route; live proof passed
+4	22	join	800454900	5.2	live	pull on this row: living unit 800454900 is 5.2 yd or more from the pull's own unit; live proof passed
+4	22	join	800454910	5.4	live	pull on this row: living unit 800454910 is 5.4 yd or more from the pull's own unit; live proof passed
+4	22	lane	800454900	0.0	live	walk into pull on this row: patrol lane 800454900 passes 0.0 yd or more from the route; live proof passed
+4	22	lane	800454910	0.0	live	walk into pull on this row: patrol lane 800454910 passes 0.0 yd or more from the route; live proof passed
+4	23	lane	800454900	6.0	live	walk on this row: patrol lane 800454900 passes 6.0 yd or more from the route; live proof passed
+4	23	lane	800454910	6.3	live	walk on this row: patrol lane 800454910 passes 6.3 yd or more from the route; live proof passed
+4	24	join	20300779	11.9	live	pull on this row: living unit 20300779 is 11.9 yd or more from the pull's own unit; live proof passed
+4	24	join	20300780	11.8	live	pull on this row: living unit 20300780 is 11.8 yd or more from the pull's own unit; live proof passed
+4	24	join	20300782	9.7	live	pull on this row: living unit 20300782 is 9.7 yd or more from the pull's own unit; live proof passed
+4	24	join	20300783	9.6	live	pull on this row: living unit 20300783 is 9.6 yd or more from the pull's own unit; live proof passed
+4	24	join	803007780	0.2	live	pull on this row: living unit 803007780 is 0.2 yd or more from the pull's own unit; live proof passed
+4	24	join	803007810	0.1	live	pull on this row: living unit 803007810 is 0.1 yd or more from the pull's own unit; live proof passed
+4	28	lane	800457490	22.8	live	stand on this row: patrol lane 800457490 passes 22.8 yd or more from the route; live proof passed
+4	29	join	20045753	13.5	live	pull on this row: living unit 20045753 is 13.5 yd or more from the pull's own unit; live proof passed
+4	29	join	800457490	3.6	live	pull on this row: living unit 800457490 is 3.6 yd or more from the pull's own unit; live proof passed
+4	29	lane	800457490	1.3	live	walk into pull on this row: patrol lane 800457490 passes 1.3 yd or more from the route; live proof passed
+4	30	lane	800457490	3.5	live	walk on this row: patrol lane 800457490 passes 3.5 yd or more from the route; live proof passed
+4	32	lane	800457490	16.2	live	stand on this row: patrol lane 800457490 passes 16.2 yd or more from the route; live proof passed
+4	33	join	20045753	3.7	live	pull on this row: living unit 20045753 is 3.7 yd or more from the pull's own unit; live proof passed
+4	33	join	20045754	4.0	live	pull on this row: living unit 20045754 is 4.0 yd or more from the pull's own unit; live proof passed
+4	33	join	800457490	4.1	live	pull on this row: living unit 800457490 is 4.1 yd or more from the pull's own unit; live proof passed
+4	33	lane	800457490	0.0	live	walk into pull on this row: patrol lane 800457490 passes 0.0 yd or more from the route; live proof passed
+4	33	pack	20045753	3.7	live	walk into pull on this row: living pack unit 20045753 is 3.7 yd or more from the route; live proof passed
+4	33	pack	20045754	4.0	live	walk into pull on this row: living pack unit 20045754 is 4.0 yd or more from the route; live proof passed
+4	34	lane	800457490	0.0	live	walk on this row: patrol lane 800457490 passes 0.0 yd or more from the route; live proof passed
+4	34	pack	20045753	3.6	live	walk on this row: living pack unit 20045753 is 3.6 yd or more from the route; live proof passed
+4	34	pack	20045754	4.0	live	walk on this row: living pack unit 20045754 is 4.0 yd or more from the route; live proof passed
+5	4	lane	803007780	5.0	live	walk on this row: patrol lane 803007780 passes 5.0 yd or more from the route; live proof passed
+5	5	lane	803007780	3.4	live	walk on this row: patrol lane 803007780 passes 3.4 yd or more from the route; live proof passed
+5	6	lane	803007780	0.2	live	walk on this row: patrol lane 803007780 passes 0.2 yd or more from the route; live proof passed
+5	7	join	20300779	11.9	live	pull on this row: living unit 20300779 is 11.9 yd or more from the pull's own unit; live proof passed
+5	7	join	20300780	11.8	live	pull on this row: living unit 20300780 is 11.8 yd or more from the pull's own unit; live proof passed
+5	7	join	803007780	0.2	live	pull on this row: living unit 803007780 is 0.2 yd or more from the pull's own unit; live proof passed
+5	9	join	20045762	14.2	live	pull on this row: living unit 20045762 is 14.2 yd or more from the pull's own unit; live proof passed
+5	9	join	20045768	13.6	live	pull on this row: living unit 20045768 is 13.6 yd or more from the pull's own unit; live proof passed
+5	9	join	20300483	5.4	live	pull on this row: living unit 20300483 is 5.4 yd or more from the pull's own unit; live proof passed
+5	9	join	20300485	4.8	live	pull on this row: living unit 20300485 is 4.8 yd or more from the pull's own unit; live proof passed
+5	9	join	20300486	10.6	live	pull on this row: living unit 20300486 is 10.6 yd or more from the pull's own unit; live proof passed
+5	9	join	20300487	11.4	live	pull on this row: living unit 20300487 is 11.4 yd or more from the pull's own unit; live proof passed
+5	9	join	20300488	16.0	live	pull on this row: living unit 20300488 is 16.0 yd or more from the pull's own unit; live proof passed
+5	9	join	20300490	4.2	live	pull on this row: living unit 20300490 is 4.2 yd or more from the pull's own unit; live proof passed
+5	9	join	20300491	5.0	live	pull on this row: living unit 20300491 is 5.0 yd or more from the pull's own unit; live proof passed
+5	9	join	20300493	6.9	live	pull on this row: living unit 20300493 is 6.9 yd or more from the pull's own unit; live proof passed
+5	9	join	20300785	14.9	live	pull on this row: living unit 20300785 is 14.9 yd or more from the pull's own unit; live proof passed
+5	9	pack	20300483	6.6	live	walk into pull on this row: living pack unit 20300483 is 6.6 yd or more from the route; live proof passed
+5	9	pack	20300485	7.8	live	walk into pull on this row: living pack unit 20300485 is 7.8 yd or more from the route; live proof passed
+5	9	pack	20300490	6.5	live	walk into pull on this row: living pack unit 20300490 is 6.5 yd or more from the route; live proof passed
+5	9	pack	20300491	6.5	live	walk into pull on this row: living pack unit 20300491 is 6.5 yd or more from the route; live proof passed
+5	9	pack	20300493	9.2	live	walk into pull on this row: living pack unit 20300493 is 9.2 yd or more from the route; live proof passed
+5	10	join	20045762	13.9	live	pull on this row: living unit 20045762 is 13.9 yd or more from the pull's own unit; live proof passed
+5	10	join	20045768	12.5	live	pull on this row: living unit 20045768 is 12.5 yd or more from the pull's own unit; live proof passed
+5	10	join	20300486	6.8	live	pull on this row: living unit 20300486 is 6.8 yd or more from the pull's own unit; live proof passed
+5	10	join	20300487	8.0	live	pull on this row: living unit 20300487 is 8.0 yd or more from the pull's own unit; live proof passed
+5	10	join	20300488	12.6	live	pull on this row: living unit 20300488 is 12.6 yd or more from the pull's own unit; live proof passed
+5	10	join	20300785	15.6	live	pull on this row: living unit 20300785 is 15.6 yd or more from the pull's own unit; live proof passed
+5	10	pack	20300487	9.8	live	walk into pull on this row: living pack unit 20300487 is 9.8 yd or more from the route; live proof passed
+5	11	join	20045768	15.8	live	pull on this row: living unit 20045768 is 15.8 yd or more from the pull's own unit; live proof passed
+5	11	join	20045777	12.1	live	pull on this row: living unit 20045777 is 12.1 yd or more from the pull's own unit; live proof passed
+5	11	join	20045786	10.2	live	pull on this row: living unit 20045786 is 10.2 yd or more from the pull's own unit; live proof passed
+5	11	join	20045803	12.1	live	pull on this row: living unit 20045803 is 12.1 yd or more from the pull's own unit; live proof passed
+5	19	lane	803007810	9.9	live	walk on this row: patrol lane 803007810 passes 9.9 yd or more from the route; live proof passed
+5	20	lane	803007810	4.5	live	walk on this row: patrol lane 803007810 passes 4.5 yd or more from the route; live proof passed
+5	21	lane	803007810	3.0	live	walk on this row: patrol lane 803007810 passes 3.0 yd or more from the route; live proof passed
+5	22	lane	803007810	0.0	live	walk on this row: patrol lane 803007810 passes 0.0 yd or more from the route; live proof passed
+5	22	pack	20300782	3.2	live	walk on this row: living pack unit 20300782 is 3.2 yd or more from the route; live proof passed
+5	22	pack	20300783	5.5	live	walk on this row: living pack unit 20300783 is 5.5 yd or more from the route; live proof passed
+5	23	lane	803007810	2.5	live	walk into pull on this row: patrol lane 803007810 passes 2.5 yd or more from the route; live proof passed
+5	23	pack	20300782	1.5	live	walk into pull on this row: living pack unit 20300782 is 1.5 yd or more from the route; live proof passed
+5	23	pack	20300783	5.4	live	walk into pull on this row: living pack unit 20300783 is 5.4 yd or more from the route; live proof passed
+5	24	join	803007810	13.9	live	pull on this row: living unit 803007810 is 13.9 yd or more from the pull's own unit; live proof passed
+5	27	join	20040169	4.3	live	pull on this row: living unit 20040169 is 4.3 yd or more from the pull's own unit; live proof passed
+5	27	join	20040245	4.4	live	pull on this row: living unit 20040245 is 4.4 yd or more from the pull's own unit; live proof passed
+5	27	join	20040246	7.8	live	pull on this row: living unit 20040246 is 7.8 yd or more from the pull's own unit; live proof passed
+5	27	join	20040247	12.1	live	pull on this row: living unit 20040247 is 12.1 yd or more from the pull's own unit; live proof passed
+5	27	join	20040248	4.1	live	pull on this row: living unit 20040248 is 4.1 yd or more from the pull's own unit; live proof passed
+5	27	join	20040249	8.0	live	pull on this row: living unit 20040249 is 8.0 yd or more from the pull's own unit; live proof passed
+5	27	join	20040250	9.7	live	pull on this row: living unit 20040250 is 9.7 yd or more from the pull's own unit; live proof passed
+5	27	join	20045839	13.0	live	pull on this row: living unit 20045839 is 13.0 yd or more from the pull's own unit; live proof passed
+5	27	pack	20040169	8.1	live	walk into pull on this row: living pack unit 20040169 is 8.1 yd or more from the route; live proof passed
+5	27	pack	20040245	5.8	live	walk into pull on this row: living pack unit 20040245 is 5.8 yd or more from the route; live proof passed
+5	27	pack	20040248	9.7	live	walk into pull on this row: living pack unit 20040248 is 9.7 yd or more from the route; live proof passed
+5	28	join	20040245	12.4	live	pull on this row: living unit 20040245 is 12.4 yd or more from the pull's own unit; live proof passed
+5	28	join	20040247	9.0	live	pull on this row: living unit 20040247 is 9.0 yd or more from the pull's own unit; live proof passed
+5	28	join	20040249	4.7	live	pull on this row: living unit 20040249 is 4.7 yd or more from the pull's own unit; live proof passed
+5	28	join	20040250	3.7	live	pull on this row: living unit 20040250 is 3.7 yd or more from the pull's own unit; live proof passed
+5	28	join	20045839	8.6	live	pull on this row: living unit 20045839 is 8.6 yd or more from the pull's own unit; live proof passed
+5	28	pack	20040245	5.8	live	walk into pull on this row: living pack unit 20040245 is 5.8 yd or more from the route; live proof passed
+5	28	pack	20040249	6.6	live	walk into pull on this row: living pack unit 20040249 is 6.6 yd or more from the route; live proof passed
+5	28	pack	20040250	5.5	live	walk into pull on this row: living pack unit 20040250 is 5.5 yd or more from the route; live proof passed
+5	28	pack	20045839	9.9	live	walk into pull on this row: living pack unit 20045839 is 9.9 yd or more from the route; live proof passed
+5	31	pack	20045767	8.1	live	walk on this row: living pack unit 20045767 is 8.1 yd or more from the route; live proof passed
+5	34	join	20045785	16.1	live	pull on this row: living unit 20045785 is 16.1 yd or more from the pull's own unit; live proof passed
+5	38	join	20045779	14.3	live	pull on this row: living unit 20045779 is 14.3 yd or more from the pull's own unit; live proof passed
+5	38	join	20045780	8.8	live	pull on this row: living unit 20045780 is 8.8 yd or more from the pull's own unit; live proof passed
+5	38	join	20045790	12.7	live	pull on this row: living unit 20045790 is 12.7 yd or more from the pull's own unit; live proof passed
+5	42	join	20045778	12.6	live	pull on this row: living unit 20045778 is 12.6 yd or more from the pull's own unit; live proof passed
+5	42	join	20045792	16.0	live	pull on this row: living unit 20045792 is 16.0 yd or more from the pull's own unit; live proof passed
+5	46	join	20045765	15.7	live	pull on this row: living unit 20045765 is 15.7 yd or more from the pull's own unit; live proof passed
+5	46	join	20045773	14.4	live	pull on this row: living unit 20045773 is 14.4 yd or more from the pull's own unit; live proof passed
+5	48	pack	20045763	24.0	live	stand on this row: living pack unit 20045763 is 24.0 yd or more from the route; live proof passed
+5	48	pack	20045765	23.5	live	stand on this row: living pack unit 20045765 is 23.5 yd or more from the route; live proof passed
+5	48	pack	20300742	24.0	live	stand on this row: living pack unit 20300742 is 24.0 yd or more from the route; live proof passed
+5	49	join	20045763	3.1	live	pull on this row: living unit 20045763 is 3.1 yd or more from the pull's own unit; live proof passed
+5	49	join	20045765	4.1	live	pull on this row: living unit 20045765 is 4.1 yd or more from the pull's own unit; live proof passed
+5	49	join	20045766	3.1	live	pull on this row: living unit 20045766 is 3.1 yd or more from the pull's own unit; live proof passed
+5	49	join	20300742	3.1	live	pull on this row: living unit 20300742 is 3.1 yd or more from the pull's own unit; live proof passed
+5	49	pack	20045763	2.4	live	walk into pull on this row: living pack unit 20045763 is 2.4 yd or more from the route; live proof passed
+5	49	pack	20045765	5.3	live	walk into pull on this row: living pack unit 20045765 is 5.3 yd or more from the route; live proof passed
+5	49	pack	20045766	4.6	live	walk into pull on this row: living pack unit 20045766 is 4.6 yd or more from the route; live proof passed
+5	49	pack	20300742	2.4	live	walk into pull on this row: living pack unit 20300742 is 2.4 yd or more from the route; live proof passed
+5	51	pack	20045763	2.4	live	stand+walk on this row: living pack unit 20045763 is 2.4 yd or more from the route; live proof passed
+5	51	pack	20045765	5.3	live	walk on this row: living pack unit 20045765 is 5.3 yd or more from the route; live proof passed
+5	51	pack	20045766	4.6	live	walk on this row: living pack unit 20045766 is 4.6 yd or more from the route; live proof passed
+5	51	pack	20300742	2.4	live	stand+walk on this row: living pack unit 20300742 is 2.4 yd or more from the route; live proof passed
+5	52	join	20045763	3.5	live	pull on this row: living unit 20045763 is 3.5 yd or more from the pull's own unit; live proof passed
+5	52	join	20300742	3.5	live	pull on this row: living unit 20300742 is 3.5 yd or more from the pull's own unit; live proof passed
+5	52	pack	20045763	0.5	live	walk into pull on this row: living pack unit 20045763 is 0.5 yd or more from the route; live proof passed
+5	52	pack	20300742	0.5	live	walk into pull on this row: living pack unit 20300742 is 0.5 yd or more from the route; live proof passed
+5	54	pack	20045763	0.5	live	walk on this row: living pack unit 20045763 is 0.5 yd or more from the route; live proof passed
+5	54	pack	20300742	0.5	live	walk on this row: living pack unit 20300742 is 0.5 yd or more from the route; live proof passed
+5	56	join	20300401	15.6	live	pull on this row: living unit 20300401 is 15.6 yd or more from the pull's own unit; live proof passed
+5	56	join	20300402	13.2	live	pull on this row: living unit 20300402 is 13.2 yd or more from the pull's own unit; live proof passed
+5	56	join	20300403	12.5	live	pull on this row: living unit 20300403 is 12.5 yd or more from the pull's own unit; live proof passed
+5	56	join	20300404	12.5	live	pull on this row: living unit 20300404 is 12.5 yd or more from the pull's own unit; live proof passed
+5	56	join	20300405	14.1	live	pull on this row: living unit 20300405 is 14.1 yd or more from the pull's own unit; live proof passed
+5	56	join	20300406	15.5	live	pull on this row: living unit 20300406 is 15.5 yd or more from the pull's own unit; live proof passed
+5	56	join	20300415	13.4	live	pull on this row: living unit 20300415 is 13.4 yd or more from the pull's own unit; live proof passed
+5	60	join	20040245	4.4	live	pull on this row: living unit 20040245 is 4.4 yd or more from the pull's own unit; live proof passed
+5	60	pack	20040245	5.8	live	walk into pull on this row: living pack unit 20040245 is 5.8 yd or more from the route; live proof passed
+6	4	join	20045796	15.0	live	pull on this row: living unit 20045796 is 15.0 yd or more from the pull's own unit; live proof passed
+6	8	pack	20045796	24.9	live	stand on this row: living pack unit 20045796 is 24.9 yd or more from the route; live proof passed
+6	10	pack	20046665	24.8	live	stand on this row: living pack unit 20046665 is 24.8 yd or more from the route; live proof passed
+6	11	join	20046665	0.0	live	pull on this row: living unit 20046665 is 0.0 yd or more from the pull's own unit; live proof passed
+6	11	pack	20046665	1.4	live	walk into pull on this row: living pack unit 20046665 is 1.4 yd or more from the route; live proof passed
+7	0	pack	20046665	0.0	live	walk on this row: living pack unit 20046665 is 0.0 yd or more from the route; live proof passed
+7	1	pack	20046665	4.0	live	walk on this row: living pack unit 20046665 is 4.0 yd or more from the route; live proof passed

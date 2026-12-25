@@ -3,6 +3,7 @@
 #include "Player.h"
 #include "PaladinActions.h"
 #include "playerbot/policy/combat/InterruptTargetPolicy.h"
+#include "playerbot/policy/combat/TauntHeldTargetPolicy.h"
 #include "playerbot/strategy/actions/GenericSpellActions.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/GroupMembers.h"
@@ -14,6 +15,12 @@ using namespace ai;
 bool CastJudgementAction::isUseful()
 {
     if (!ai->HasAnyAuraOf(bot, "seal of justice", "seal of command", "seal of righteousness", "seal of light", "seal of wisdom", "seal of fury", NULL))
+        return false;
+
+    // With Seal of Fury up this is Judgement of Fury (20183, 20411-20414, 1311650, 1311655): a taunt, the top threat matched
+    // and more on top. The rotation never takes an enemy off another tank with it (a player or a bot); a player's order does.
+    if (PlainJudgementStandsDown(playerOrder, ai->HasAura("seal of fury", bot),
+            [this] { return TauntTargetHeldByOtherTank(bot, GetTarget()); }))
         return false;
 
     return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.mediumMana;

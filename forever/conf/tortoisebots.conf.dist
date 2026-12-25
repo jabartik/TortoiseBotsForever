@@ -3049,6 +3049,16 @@ TortoiseBots.BotTexts.Enable = 0
 TortoiseBots.PartyChat.Enable = 0
 
 #
+#    TortoiseBots.PartyChat.LeaveQuestItems
+#        Description: A bot in a real player's party leaves a quest or dungeon-key item it finds for up to 60 seconds to a player
+#                     within 60 yd who can take it, then takes it itself. Off by default: the bot takes it at once. Read at
+#                     load and on `.reload config`.
+#        Default:     0
+#
+
+TortoiseBots.PartyChat.LeaveQuestItems = 0
+
+#
 #    --- Raid chat ---
 #
 #    TortoiseBots.RaidChat.Enable

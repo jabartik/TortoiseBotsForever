@@ -9590,6 +9590,8 @@ bool MoveOutOfCollisionAction::isUseful()
 {
     if(!MovementAction::isUseful())
         return false;
+    if (ai->RunHoldActive())
+        return false; // a run hold keeps the bot on its landing, even in a crowd
 
     // Stepping out of a crowd is not a hazard escape, and a move mid-cast cancels the bar: a long cast
     // (a party portal at 9.9 s, a conjure at 3 s) never finished when the bot was stacked beside a player.

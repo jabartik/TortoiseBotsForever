@@ -267,7 +267,9 @@ class StandPullTankHoldWiringTest(unittest.TestCase):
         self.assertIn("else if (baitRow && o.alive && group)", FACTS)
         self.assertIn("formationMembers(std::uint32_t(group->GetLeaderSpawnId()))", FACTS)
         # Host: an own spawn not read sets the unread flag the bait reads (no formation is dead on it).
-        self.assertIn("f.standPullOwnUnread = f.standPullOwnUnread || anyUnread;", FACTS_PURE)
+        # Only an unread spawn whose whole formation is read and left to a later row is resolved.
+        self.assertIn("f.standPullOwnUnread = f.standPullOwnUnread || unresolved;", FACTS_PURE)
+        self.assertIn("if (!resolved)\n                unresolved = true;", FACTS_PURE)
         # Policy: the flag is a Facts field, the death and the clock need a complete read, the engaged test joins by guid.
         self.assertIn("bool standPullOwnUnread = false;", POLICY)
         self.assertIn("if (!anyAlive && !f.standPullOwnUnread)", POLICY)

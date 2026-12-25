@@ -101,7 +101,7 @@ class Changelog(unittest.TestCase):
     def test_one_line_entry(self):
         self.assertIn("crowd", CHANGELOG)
         self.assertIn("idle", CHANGELOG)
-        self.assertRegex(CHANGELOG, r"(?m)^- .*crowd.*(?:wake|waking).*idle")
+        self.assertRegex(CHANGELOG, r"(?m)^- .*crowd.*(?:wakes|wake|waking).*idle")
 
 
 if __name__ == "__main__":

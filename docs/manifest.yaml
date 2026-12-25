@@ -232,7 +232,7 @@ nodes:
   - id: play-dungeons-shadowfang-keep
     path: play/dungeons/shadowfang-keep.md
     category: play
-    summary: The Shadowfang Keep route for the run leader on map 33, with its level-24 party, ten legs, 319 steps, 64 pulls, eight boss steps, the run keys, the weak spots and the run.
+    summary: The Shadowfang Keep route for the run leader on map 33, with its level-24 party, ten legs, 305 steps, 64 pulls, eight boss steps, the run keys, the weak spots and the run.
   - id: play-dungeons-the-stockade
     path: play/dungeons/the-stockade.md
     category: play
@@ -268,11 +268,11 @@ nodes:
   - id: play-dungeons-lower-blackrock-spire
     path: play/dungeons/lower-blackrock-spire.md
     category: play
-    summary: Draft Lower Blackrock Spire route for the run leader on map 229, with its eight legs, 438 steps, 112 pulls, 8 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished.
+    summary: 'How a party of bots plays Lower Blackrock Spire at level 60: the eight parts, 535 steps, 123 pulls and eight bosses, the walked route, what is special, the three drops, the hard spots and the known limits.'
   - id: play-dungeons-scholomance
     path: play/dungeons/scholomance.md
     category: play
-    summary: Draft Scholomance route for the run leader on map 289, with its eleven legs, 639 steps, 132 pulls, 11 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished.
+    summary: 'How a party of bots plays Scholomance at level 60: the eleven parts, 542 steps, 129 pulls and eleven bosses, the doors and gates, the hatchery sneak, the Gandling side rooms, the hard spots and the known limits.'
   # END generated: dungeon-guides
   - id: play-dungeon-run-leader
     path: play/dungeon-run-leader.md

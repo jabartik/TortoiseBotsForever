@@ -74,6 +74,20 @@ int main()
     CHECK(TauntStandsDownForTank(true, false, true, false));
     CHECK(!TauntStandsDownForTank(true, true, true, false));
 
+    // The paladin's plain "judgement" under Seal of Fury (a taunt): another tank's enemy is left alone.
+    int asked = 0;
+    auto held = [&](TauntHeldInputs const& in) { return [&asked, in] { ++asked; return TauntStandsDownForTank(in); }; };
+    CHECK(PlainJudgementStandsDown(false, true, held(Inputs(true, false, true))));
+    // A tank paladin still judges his own target, and an enemy on the healer or on nobody.
+    CHECK(!PlainJudgementStandsDown(false, true, held(Inputs(true, true, true))));
+    CHECK(!PlainJudgementStandsDown(false, true, held(Inputs(true, false, false))));
+    CHECK(!PlainJudgementStandsDown(false, true, held(Inputs(false, false, false))));
+    CHECK(asked == 4);
+    // A player's order judges, and without Seal of Fury it is no taunt: who holds the enemy is not even asked.
+    CHECK(!PlainJudgementStandsDown(true, true, held(Inputs(true, false, true))));
+    CHECK(!PlainJudgementStandsDown(false, false, held(Inputs(true, false, true))));
+    CHECK(asked == 4);
+
     std::printf("OK test_taunt_held_target_policy (%d checks)\n", checks);
     return 0;
 }

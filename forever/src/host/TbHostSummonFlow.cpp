@@ -4,6 +4,7 @@
 #include "host/TbHostSummonFlow.h"
 #include "host/TbH3.h"
 #include "host/TbH4.h"
+#include "host/player/TbPlayerCmd.h"
 #include "TbBotMgr.h"
 #include "TbBotSession.h"
 
@@ -141,6 +142,14 @@ void TakeInvite(Player* bot)
     {
         if (who)
             AnswerInvite(bot, false, invite);
+        return;
+    }
+
+    // Somebody's bot goes only with whom `.bot invite` would let; then the engine's own rules (level, faction, queues).
+    if (!TortoiseBots::player::InviteAllowed(inviter, bot))
+    {
+        TC_LOG_DEBUG("tortoisebots", "bot {} declines the party invite of {} (not its owner)", bot->GetName(), inviter->GetName());
+        AnswerInvite(bot, false, invite);
         return;
     }
 

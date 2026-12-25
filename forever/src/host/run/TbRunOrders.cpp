@@ -36,6 +36,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <unordered_set>
 #include "StringConvert.h"
@@ -812,26 +813,37 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         leadSpec.fromRun = ctx.fromRun;
         std::string preCode, preDetail;
         bool const leadQueueReady = h3::PreflightOrder(lead, leadSpec, preCode, preDetail);
-        od::Judged const pre = od::DirectStepPrecheck(horizontal, vertical, leadQueueReady);
+        od::Judged const pre = od::DirectStepPrecheck(horizontal, vertical, leadQueueReady, ctx.fromRun);
         if (!pre.ok)
         {
             if (!leadQueueReady && pre.code == "queue-full")
                 return Refuse(preCode.empty() ? pre.code : preCode, NameOf(lead) + ": " + preDetail);
-            return Refuse(od::JudgeDirect(NameOf(lead), horizontal, vertical, true, p.z, p.z, true, {}));
+            return Refuse(od::JudgeDirect(NameOf(lead), horizontal, vertical, true, p.z, p.z, true, {}, ctx.fromRun));
         }
 
         float ground = INVALID_HEIGHT;
         if (Trinity::IsValidMapCoord(p.x, p.y, p.z))
             ground = GetHeightCompat(lead->GetMap(), p.x, p.y, p.z, true, RemoteCommander::kDirectGroundTolerance + 2.0f);
-        if (ground <= INVALID_HEIGHT || RemoteCommander::CheckDirectGround(ground, p.z) != RemoteCommander::DirectVerdict::Ok)
-            return Refuse(od::JudgeDirect(NameOf(lead), horizontal, vertical, ground > INVALID_HEIGHT, ground, p.z, false, {}));
+        bool const runDrop = ctx.fromRun && vertical < -RemoteCommander::kDirectMaxVertical;
+        if (ground <= INVALID_HEIGHT || RemoteCommander::CheckDirectGround(ground, p.z) != RemoteCommander::DirectVerdict::Ok ||
+            (runDrop && RemoteCommander::CheckDirectDropLanding(vertical, ground, p.z) != RemoteCommander::DirectVerdict::Ok))
+            return Refuse(od::JudgeDirect(NameOf(lead), horizontal, vertical, ground > INVALID_HEIGHT, ground, p.z, false, {}, ctx.fromRun));
 
         float const h = RemoteCommander::kDirectLosHeight;
         bool const leadSees = Trinity::IsValidMapCoord(lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()) &&
             IsInLineOfSightCompat(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ() + h, p.x, p.y, ground + h);
         if (RemoteCommander::CheckDirectLos(leadSees) != RemoteCommander::DirectVerdict::Ok)
-            return Refuse(od::JudgeDirect(NameOf(lead), horizontal, vertical, true, ground, p.z, leadSees, {}));
+            return Refuse(od::JudgeDirect(NameOf(lead), horizontal, vertical, true, ground, p.z, leadSees, {}, ctx.fromRun));
 
+        std::size_t const dropRow = ctx.fromRun && ctx.runRec ? DungeonRun::CrossingRow(ctx.runRec->run) : static_cast<std::size_t>(-1);
+        Map* const floorMap = lead->GetMap();
+        auto const placeFloor = [floorMap](float x, float y, float z) -> float
+        {
+            if (!floorMap)
+                return std::numeric_limits<float>::quiet_NaN();
+            float const h = GetHeightCompat(floorMap, x, y, z, true, 4.0f);
+            return h > INVALID_HEIGHT ? h : std::numeric_limits<float>::quiet_NaN();
+        };
         std::vector<od::DirectFollower> followers;
         for (Player* bot : party.bots)
         {
@@ -846,7 +858,11 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                     return Refuse("not-bound", NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`): it would not follow.");
                 f.landed = bot->FindMap() == lead->GetMap() &&
                     od::DirectFollowerLanded(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z, DungeonRun::kArriveYd, ground);
-                if (!f.landed)
+                f.across = !f.landed && dropRow != static_cast<std::size_t>(-1) && ctx.runRec->run.plan &&
+                    bot->FindMap() == lead->GetMap() &&
+                    DungeonRun::HopChainAcross(ctx.runRec->run.plan, dropRow, placeFloor, bot->GetPositionX(), bot->GetPositionY(),
+                        bot->GetPositionZ(), bot->IsFalling());
+                if (!f.landed && !f.across)
                 {
                     h3::OrderSpec followSpec;
                     followSpec.verb = "follow";
@@ -866,7 +882,7 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
             }
             followers.push_back(f);
         }
-        od::Judged const judged = od::JudgeDirect(NameOf(lead), horizontal, vertical, true, ground, p.z, leadSees, followers);
+        od::Judged const judged = od::JudgeDirect(NameOf(lead), horizontal, vertical, true, ground, p.z, leadSees, followers, ctx.fromRun);
         if (!judged.ok)
             return Refuse(judged);
         // R6 (review item 7): a direct step walks the straight line, so the whole line is read, not its end: any liquid on it (lava, water: TbRunLiquid.h rule,
@@ -935,6 +951,17 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                 for (od::DirectFollower const& f : followers)
                     if (f.name == NameOf(bot))
                         follower = &f;
+                if (follower && follower->across)
+                {
+                    batch.Add(bot, "stay", false, true, true);
+                    batch.Back().directHold = false;
+                    batch.Back().x = bot->GetPositionX();
+                    batch.Back().y = bot->GetPositionY();
+                    batch.Back().z = bot->GetPositionZ();
+                    batch.Back().map = lead->GetMapId();
+                    batch.Back().instance = lead->GetInstanceId();
+                    continue;
+                }
                 od::DirectFollowerPlan const plan = od::PlanDirectFollower(true, follower && follower->landed,
                     follower ? *follower : od::DirectFollower(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground);
                 if (plan.hold)
@@ -1127,11 +1154,15 @@ OrderAnswer DoWalkDirect(Party const& ctx, ResolvedParty const& party, od::Parse
         return Refuse("unavailable", NameOf(bot) + " is dead, on a taxi, teleporting or not on the lead bot's map.");
     if (h3::CommanderGuid(bot->GetGUID()) != party.expectedCommander)
         return Refuse("not-bound", NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`): it would not follow.");
+    float const dz = p.z - bot->GetPositionZ();
     float ground = INVALID_HEIGHT;
     if (Trinity::IsValidMapCoord(p.x, p.y, p.z))
         ground = GetHeightCompat(lead->GetMap(), p.x, p.y, p.z, true, RemoteCommander::kDirectGroundTolerance + 2.0f);
-    if (ground <= INVALID_HEIGHT || RemoteCommander::CheckDirectGround(ground, p.z) != RemoteCommander::DirectVerdict::Ok)
-        return Refuse("no-ground", "The point has no ground within 3 yd below it (or 0.5 yd above it).");
+    bool const runDrop = ctx.fromRun && dz < -RemoteCommander::kDirectMaxVertical;
+    if (ground <= INVALID_HEIGHT || RemoteCommander::CheckDirectGround(ground, p.z) != RemoteCommander::DirectVerdict::Ok ||
+        (runDrop && RemoteCommander::CheckDirectDropLanding(dz, ground, p.z) != RemoteCommander::DirectVerdict::Ok))
+        return Refuse("no-ground", runDrop ? "The point has no landing ground within 1.5 yd below it (or 0.5 yd above it), or the floor lies more than 14.5 yd down."
+                                           : "The point has no ground within 3 yd below it (or 0.5 yd above it).");
     Batch batch(ctx.fromRun);
     if (od::DirectFollowerLanded(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z, DungeonRun::kArriveYd, ground))
     {
@@ -1146,7 +1177,7 @@ OrderAnswer DoWalkDirect(Party const& ctx, ResolvedParty const& party, od::Parse
         moveSpec.fromRun = ctx.fromRun;
         std::string preCode, preDetail;
         bool const queueReady = h3::PreflightOrder(bot, moveSpec, preCode, preDetail);
-        od::Judged const pre = od::DirectStepPrecheck(std::sqrt(dx * dx + dy * dy), p.z - bot->GetPositionZ(), queueReady);
+        od::Judged const pre = od::DirectStepPrecheck(std::sqrt(dx * dx + dy * dy), dz, queueReady, ctx.fromRun);
         if (!pre.ok)
             return !queueReady && pre.code == "queue-full" ? Refuse(preCode.empty() ? pre.code : preCode, NameOf(bot) + ": " + preDetail) : Refuse(pre);
         float const h = RemoteCommander::kDirectLosHeight;

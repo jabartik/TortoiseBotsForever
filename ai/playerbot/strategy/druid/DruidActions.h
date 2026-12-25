@@ -301,6 +301,8 @@ namespace ai
     {
     public:
         CastInnervateAction(PlayerbotAI* ai) : CastSpellTargetAction(ai, "innervate", "boost targets", true, true) {}
+        // A mana gift on a friend: no threat rule holds it back (the back-off used to veto it with the damage spells).
+        ActionThreatType getThreatType() override { return ActionThreatType::ACTION_THREAT_NONE; }
         std::string GetTargetName() override { return "self target"; }
         std::string GetReachActionName() override { return "reach party member to heal"; }
 
@@ -807,11 +809,15 @@ namespace ai
         virtual std::string getName() override { return "growl on attacker"; }
     };
 
+    // The rage the bear's spenders leave for Bash (BearRagePolicy.h): kBearBashRage while Bash is learned and ready,
+    // the "cc" strategy that casts it is on, and a mana user that is no boss is among the attackers. 0 otherwise.
+    uint32_t BearKeptBashRage(PlayerbotAI* ai);
+
     class CastMaulAction : public CastMeleeSpellAction
     {
     public:
         CastMaulAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "maul") {}
-        virtual bool isUseful() override { return CastMeleeSpellAction::isUseful() && ShouldQueueMaul(AI_VALUE2(uint8, "rage", "self target")); }
+        virtual bool isUseful() override { return CastMeleeSpellAction::isUseful() && ShouldQueueMaul(AI_VALUE2(uint8, "rage", "self target"), BearKeptBashRage(ai)); }
     };
 
     class CastSavageBiteAction : public CastMeleeSpellAction
@@ -836,6 +842,19 @@ namespace ai
     {
     public:
         CastBashAction(PlayerbotAI* ai) : CastMeleeInterruptSpellAction(ai, "bash") {}
+    };
+
+    // The interrupt row's cast, on the picked enemy. No walk: the pick is within Bash's reach already.
+    class CastBashOnCastingEnemyAction : public CastSpellAction
+    {
+    public:
+        CastBashOnCastingEnemyAction(PlayerbotAI* ai) : CastSpellAction(ai, "bash") {}
+        bool Execute(Event& event) override;
+
+    protected:
+        std::string GetTargetName() override { return "bear stun target"; }
+        std::string GetReachActionName() override { return ""; }
+        std::string getName() override { return "bash on casting enemy"; }
     };
 
     class CastSwipeAction : public CastMeleeSpellAction

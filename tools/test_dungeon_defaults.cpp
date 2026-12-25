@@ -21,7 +21,8 @@ static int checks = 0;
 
 int main()
 {
-    CHECK(TestedValueFor("AiPlayerbot.DungeonRunBotKeysForPlayers") == "1");
+    // Ships off (a choice of the server owner): a file that says 0 is no difference.
+    CHECK(TestedValueFor("AiPlayerbot.DungeonRunBotKeysForPlayers") == "0");
     CHECK(TestedValueFor("AiPlayerbot.AvoidAoeKeepLanding") == "1");
     CHECK(TestedValueFor("AiPlayerbot.DungeonRunAutoCc") == "0");
     CHECK(TestedValueFor("AiPlayerbot.DungeonRunSwim") == "0");

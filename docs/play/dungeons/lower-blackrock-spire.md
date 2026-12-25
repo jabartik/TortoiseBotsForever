@@ -1,115 +1,203 @@
 ---
-id: play-dungeons-lower-blackrock-spire
+id: "play-dungeons-lower-blackrock-spire"
 title: "Lower Blackrock Spire Guide"
-category: play
-summary: "Draft Lower Blackrock Spire route for the run leader on map 229, with its eight legs, 438 steps, 112 pulls, 8 boss steps, the run keys, the weak spots and the open stops; the dungeon is not finished."
+category: "play"
+summary: "How a party of bots plays Lower Blackrock Spire at level 60: the eight parts, 535 steps, 123 pulls and eight bosses, the walked route, what is special, the three drops, the hard spots and the known limits."
 tags: [guide, dungeon, lower-blackrock-spire, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
   - play-dungeons-and-raids
   - play-dungeon-run-leader
   - play-known-limitations
-plan: lower_blackrock_spire
+plan: "lower_blackrock_spire"
 map: 229
 dungeon: "Lower Blackrock Spire"
 order: 31
 reference_order: 13
 level: 60
-status: "Not finished. Segment from step 85 to the end on 2026-12-22: 1 wipe, 5 deaths, stops at steps 100, 101, 409 and 417, two fixes during the run, Gizrul skipped"
-players_blurb: "The draft route, eight legs, 112 pulls and 8 boss steps, the run keys and the open stops; not finished."
-guide_blurb: "the eight legs, 112 pulls and 8 boss steps, a draft with open stops"
+proof: "full run"
+proof_date: "2026-12-25"
+proof_note: "passed once on core 0.1.44: 535 of 535 steps, 123 of 123 pulls, all eight bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, in 9464 seconds; lowest party health 37 % at step 534"
+players_blurb: "Level 60, about two and a half hours, eight parts, 123 pulls and eight bosses, the walked route, the three drops and the hard spots."
+guide_blurb: "level 60, eight parts, 123 pulls and eight bosses, the three drops"
 ---
 
 # Lower Blackrock Spire Guide
 
-**Draft. This dungeon is not finished.** No run has played the whole plan without wipes, pauses or helps. Lower Blackrock Spire is the level-60 dungeon on map 229. One segment that started at step 85 reached the end of the live plan with seven of its eight bosses killed.
+**PROOF:** passed once, on 25 December 2026, at level 60 on core 0.1.44: all 535 steps, all 123 pulls and all eight
+bosses, with no deaths, no wipes, no pauses and no help, in 2 hours 37 minutes 44 seconds (9464 s). The lowest health
+in the run was 37 %, at step 534.
 
-- **Run level:** 60. Every recorded run used a level-60 party.
-- **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The recorded runs used a protection warrior, a priest, a mage, a rogue and a hunter.
-- **Plan on dev:** `lower_blackrock_spire` (8 legs, 438 steps, 112 pulls, 8 boss steps).
-- **Live plan:** The plan on dev has 438 steps. The recorded runs used a longer live plan of 428 steps that carries fixes not yet on dev, so every step number below is a step of the live plan, not of the dev plan.
+Lower Blackrock Spire is a tall orc, troll and spider fortress inside Blackrock Mountain, on map 229. The
+`lower_blackrock_spire` plan has eight legs, 535 steps, 123 pull groups, eight boss steps and 348 unit rows.
+
+- **Level:** 60.
+- **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The proof ran a
+  protection warrior, a priest, a mage, a rogue and a hunter.
+- **Time:** 2 hours 38 minutes in the proof. Expect between two and a half and three hours.
+- **Plan:** `lower_blackrock_spire` (8 legs, 535 steps: 335 moves, 123 pulls, 59 rests, 8 boss steps, 6 exact hops,
+  2 direct moves and 2 patrol waits; 348 unit rows).
+- **Doors:** the route crosses no gate. No gate of map 229 lies within 36 yd of the way, so the plan needs no door row,
+  no key and no player hand.
 
 ## Before you start
 
-The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the tank); `<Commander>` is your GameMaster character, which gives the run its orders. Bring the party into the instance, wait for it to land, bind it, then start the plan:
+The run leader is a GameMaster tool. `<LeadBot>` is the party's tank bot, which leads the party. `<Commander>` is your
+GameMaster character, which gives the orders.
+
+1. Make a party of five bots and get them ready: repaired, fed, with ammunition for the hunter.
+2. Check that every bot has at least 12 free bag slots. The run will not start with fewer.
+3. Stand your commander on the first step's point (leg 0 seq 0, 80 -230 50.82), bring the party there and start at once:
+   a free party attacks on sight, and a party that waits in the hall can pull Omokk's guards before the run begins.
+4. Let the bots finish their buffs, then type:
 
 ```text
 .tb master party <LeadBot> <Commander>
 .tb run start <LeadBot> lower_blackrock_spire
 ```
 
-The plan's first step stands at 65.783 -259.308 60.706.
+To see where the run is, type `.tb run status <LeadBot>`.
 
-- **Starting the party takes care.** In the recorded setups a free party (no run started) attacks on sight and walks back to the commander, and pulled Highlord Omokk's group before the run began. What worked: put the GameMaster commander on the start point first, then the party, and start the run at once.
-- **The first 85 steps have no full run.** The recorded segment started at step 85 with the party placed there; the entrance and bridge crossing before it have not been played to the end in one run. The progress notes of 2026-12-21 say the 59 to 63 crossing needs a run-code fix and that a live proof got four of five members across.
-- Keep 12 free bag slots per member: a run refuses to start with fewer.
+## What is special
 
-**Run keys.** The recorded runs set these. Keys not listed stay at their shipped values.
+- **The whole way is walked.** The plan has no portal, teleport, open or gossip row. It walks from the entrance ramp to
+  Overlord Wyrmthalak and back down to the pit after Omokk on foot.
+- **The bridge and the plank bridge use exact hops.** A `move_hop_exact` row crosses a break in the walk map, and the run
+  sends it only after the exact move right before it. The bridge over the scorpid pit (leg 0 seq 61) is a 13.5 yd hop;
+  the plank bridge to the east island (leg 6 seq 7) is a 15 yd hop; the corridor lane (leg 0 seq 76) and the way back
+  (leg 0 seq 94 and 97) have their own exact hops.
+- **Ledge holds.** Ten rows carry a ledge line: the six bridge-fight rows at leg 0 seq 53-58 and four rows at the plank
+  bridge at leg 6 seq 2-5. `TortoiseBots.Run.LedgeHold` is on as shipped; keep it on.
+- **Patrol waits.** At leg 1 seq 20 the party waits until both 9260 patrols are dead (up to 480 s; a round takes about
+  215 s). At leg 4 seq 25 it waits until both 9583 patrols are dead (up to 300 s).
+- **Mana rests.** Ten pull rows are set to rest to 90 % mana before the fight, including the pack of six before the last
+  boss and the Halycon and Gizrul packs.
+- **Gizrul is summoned.** Halycon's death summons Gizrul the Slavener; he has no spawn row. The boss step at leg 6 seq 0
+  waits up to 300 s within 75 yd and pauses if no body is left. A missing summon pauses the run; a skip is not a kill.
 
-| Key | Recorded value | Shipped default | Note |
-| :--- | :---: | :---: | :--- |
-| `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
-| `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
-| `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `720` | The cap the runs used. |
-| `AiPlayerbot.DungeonRunStandPullLeash` | `1` | `1` | Same as shipped. |
-| `AiPlayerbot.DungeonRunFightTetherYd` | `30` | `30` | Same as shipped. |
-| `TortoiseBots.Run.LedgeHold` | `1` | `1` | Turned on for the ledge and bridge fights. |
+## The drops
 
-`AiPlayerbot.DungeonRunAutoCc` needs no line: a five-man run goes without automatic crowd control, as every recorded run did. Keep `AiPlayerbot.DungeonSelfClear` on.
+After Highlord Omokk the party goes back over the cleared lane and down two decks to the Scarshield camp beside the pit
+stairs. The route then takes **three drops in a row** on foot:
+
+| Leg / seq | Row | Drop |
+| :---: | :--- | :--- |
+| 0 / 103 | move at 54 -546.4 29.82 | Edge above the pit stairs, exact launch. |
+| 0 / 104 | `move_hop_exact` | Marked drop 1 of 2: 8 yd down. |
+| 0 / 105 | `move_direct` at 61.5 -533 9.56 | Down the slope, exact launch. |
+| 0 / 106 | `move_direct` at 59.5 -530 -3.7 | Marked drop 2 of 2: 12 yd onto the pit stairs. |
+
+There is no fall damage below 14.5 yd, so the party walks all three drops unhurt. The run does not summon, teleport or
+portal the party at the drop; it uses the chained-drop run code that ships with this release. Do not walk ahead or
+follow the party down yourself while it fights the Scarshield camp; the camp comes before the first drop.
 
 ## The route
 
-The plan on dev is eight legs, and the run plays them in order.
+The plan is eight legs, and the run plays them in order. Steps and pulls are the plan's own rows.
 
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
-| 0 | `highlord_omokk` | 126 | 22 | 22 pulls, boss step Highlord Omokk (9196) at seq 125. |
-| 1 | `shadow_hunter_vosh` | 88 | 23 | 23 pulls, boss step Shadow Hunter Vosh'gajin (9236) at seq 87. |
-| 2 | `war_master_voone` | 98 | 32 | 32 pulls, boss step War Master Voone (9237) at seq 97. |
-| 3 | `mother_smolderweb` | 40 | 5 | 5 pulls, boss step Mother Smolderweb (10596) at seq 39. |
-| 4 | `quartermaster_zigris` | 34 | 4 | 4 pulls, boss step Quartermaster Zigris (9736) at seq 33. |
-| 5 | `halycon` | 41 | 22 | 22 pulls, boss step Halycon (10220) at seq 40. |
-| 6 | `gizrul` | 1 | 0 | boss step Gizrul the Slavener (10268) at seq 0. |
-| 7 | `overlord_wyrmthalak` | 10 | 4 | 4 pulls, boss step Overlord Wyrmthalak (9568) at seq 9. |
+| 0 | `highlord_omokk` | 107 | 24 | The entrance ramp, the corridor and bridge fights with ledge holds, the exact hop to the west deck, the lane patrol 9219, the two Omokk adds and Highlord Omokk at seq 91, then the lane and the three drops to the pit stairs. |
+| 1 | `shadow_hunter_vosh'gajin` | 153 | 35 | Seven pit camps and the Scarshield camp, the wait for both 9260 patrols, the wall and shelf pulls, and Shadow Hunter Vosh'gajin at seq 152. |
+| 2 | `war_master_voone` | 103 | 23 | The halls and ramp, the west and east packs, the north room, and War Master Voone at seq 102. |
+| 3 | `mother_smolderweb` | 40 | 5 | The spider passages and Mother Smolderweb at seq 39. |
+| 4 | `quartermaster_zigris` | 47 | 7 | The stairs, the wait for both 9583 patrols, the stair-top and upper pulls, and Quartermaster Zigris at seq 46. |
+| 5 | `halycon` | 63 | 23 | The west packs, the Halycon adds stand and pull at seq 59-60, and Halycon at seq 62. |
+| 6 | `gizrul` | 12 | 3 | Summoned Gizrul at seq 0, back to the west platform, the three at the east end of the plank, the exact hop over the plank bridge at seq 7, two before the ramp, and the two beside the north doorway. |
+| 7 | `overlord_wyrmthalak` | 10 | 3 | The north room pack at seq 2, the west pack at seq 3, the east six at seq 6, round the floor hole, and Overlord Wyrmthalak at seq 9. |
 
-## The bosses
+The long legs are leg 1 (the pit and the wall) and leg 2 (the halls up to Voone). Leg 0's bridge fight is the one that
+uses the ledge line; leg 6's plank bridge is the other.
 
-The shipped boss-tactic SQL carries no row for the bosses of this map: a boss step gives the party its target and the fight is ordinary class AI.
+## The bosses, in order
 
-| Boss | Leg / step | What the group does |
+| Boss | Leg / step | Good to know |
 | :--- | :---: | :--- |
-| Highlord Omokk (9196) | 0 / 125 | Boss step. |
-| Shadow Hunter Vosh'gajin (9236) | 1 / 87 | Boss step with add 9240. |
-| War Master Voone (9237) | 2 / 97 | Boss step. |
-| Mother Smolderweb (10596) | 3 / 39 | Boss step. |
-| Quartermaster Zigris (9736) | 4 / 33 | Boss step. The recorded segment wiped once at the pull before him (live step 353). |
-| Halycon (10220) | 5 / 40 | Boss step. |
-| Gizrul the Slavener (10268) | 6 / 0 | A summoned boss with no spawn row; the plan waits up to 300 s for him within 75 yd and pauses if he is not found, and the comment says a missing summon must pause, never be waived. |
-| Overlord Wyrmthalak (9568) | 7 / 9 | Last boss step; the plan ends here. |
+| Highlord Omokk (9196) | 0 / 91 | The two adds 9198 and 9201 are pulled from the stand at seq 89; Omokk joins the fight. |
+| Shadow Hunter Vosh'gajin (9236) | 1 / 152 | His add 9240 joins him. |
+| War Master Voone (9237) | 2 / 102 | Last boss of the hall route. |
+| Mother Smolderweb (10596) | 3 / 39 | The big spider at the end of the short spider leg. |
+| Quartermaster Zigris (9736) | 4 / 46 | The crowded staircase before him is the hardest pull of the lower halls. |
+| Halycon (10220) | 5 / 62 | The pups around her are pulled first from a stand at seq 59-60; up to a dozen enemies can fight at once. |
+| Gizrul the Slavener (10268) | 6 / 0 | Summoned when Halycon dies; no spawn row; the step waits up to 300 s and pauses if he is missing. |
+| Overlord Wyrmthalak (9568) | 7 / 9 | Last boss. He throws the tank into the air; the tank can land one floor below. |
 
-## Weak spots and open stops
+The plan carries no `ai_boss_tactic` rows for map 229; the tank picks each boss up and the party fights it with its
+ordinary class AI. Automatic crowd control stays off in a five-man run by default.
 
-These are the places the recorded runs stopped or lost members. Step numbers are live-plan steps. They do not show that the rest of the plan is safe.
+## Hard spots
 
-- **Way down from Omokk's hall (live step 100).** After Omokk the party stood on the upper floor, about 51 yd above the point where leg 1 begins, and the skip teleport was refused because the point was held by hostiles. A live fix moved the leg 1 start; it is not yet on dev. The step-101 rest then paused once on low mana and resumed.
-- **Way down, the shipped row (not proven live):** the plan now brings the bot party from the hall past Omokk to the pit stairs with a `portal` row (see [the run guide](../dungeon-run-leader.md)); no path leads there. A real player in the party pauses the run. The pit pulls after it are not in the plan yet, so watch the party from the stairs on.
-- **Zigris (live step 353).** One wipe: all five members died at the Zigris pull (a Bloodaxe Veteran, Warmonger and Zigris himself). The run returned to step 344 and killed him at step 364.
-- **Halycon platform (live step 409).** The packs on the separate island over the scorpid pit caused a back-off pause (8 member deaths in 5 minutes). A live fix turned those rows into a rest and moves and dropped seven trash units; it is not yet on dev.
-- **Gizrul (live step 417).** The run paused for 300 s because he was not at his spot, and `.tb run skip` went past him. The status listed him dead but no kill is logged; he may have been summoned earlier when Halycon died. This is unconfirmed, so a skipped Gizrul is not a kill.
+### Right at the start
 
-## Recorded runs
+The bots attack on sight before the run has begun. Stand your GameMaster on the first spot, bring the party and start
+the run at once.
 
-**No full run.** No run has played the whole plan with 0 wipes, 0 pauses and 0 helps.
+### The bridge at leg 0 seq 53-58
 
-- **Segment from step 85 (2026-12-22):** reached 428 of 428 live steps with Omokk, Vosh'gajin, Voone, Smolderweb, Zigris, Halycon and Wyrmthalak dead. Not a pass: 1 wipe (step 353), stops at steps 100, 101 and 409, 2 live fixes, 2 resumes and 1 skipped boss. The last restart (from step 409) took 1,038 s with 0 deaths and 0 wipes.
-- **Entrance check (2026-12-22):** a check of steps 0 to 58 was started; no result is recorded in the notes I read.
+The party fights on the sag and the east deck with a ledge line held. The pull groups 19 and 18 are fought from stands;
+the exact hop at seq 61 crosses the walk-map break to the west deck. Stay back from the edges and do not run ahead over
+the bridge.
+
+### The way down after Omokk
+
+The party walks back over the clear lane and takes the two decks, the Scarshield camp at the stairs, and the three drops
+described above. No player can follow a portal row, and the plan uses none.
+
+### Patrols and long waits
+
+The 9260 patrols at leg 1 seq 20 and the 9583 patrols at leg 4 seq 25 can take a while to both come round. The run waits
+where it is. Do not pull them for the bots.
+
+### The stairs near Zigris
+
+A walking group and Zigris can join the same fight. This is the place where a wipe happens most easily.
+
+### Halycon and the pups
+
+Up to a dozen enemies can fight at once. The bots rest first and pull the pups before Halycon. If the party is low on
+mana after the fight, the rest rows wait for it.
+
+### The way to the last boss
+
+After Gizrul the party goes back to the west platform and over the plank bridge to the east island. It meets three
+enemies at the east end of the plank (no one crosses while they are shot), two before the ramp, and two beside the north
+doorway. Then the north room pack, the west pack and the east six. Stay off the east island while the party fights the
+three there: the Bloodaxe Summoner there pulls a player to himself.
+
+### Overlord Wyrmthalak
+
+He knocks the tank into the air and follows with Blast Wave. The tank can land one floor below and lose a lot of health.
+The bots rest before this fight and fight from the north room; keep out of the doorway during the pack fights so his
+adds do not join early.
+
+## What you should not do
+
+- Do not pull or attack anything yourself. The bots decide when to pull.
+- Do not give the bots other orders while the run goes on. It can break the plan.
+- Do not join the party yourself with a normal character.
+- Do not walk down the drops ahead of the party.
+
+## Settings
+
+You do not need to change any setting. The standard settings of version 1.0 are enough. `AiPlayerbot.DungeonSelfClear`
+must stay on (it is on as shipped), `TortoiseBots.Run.LedgeHold` is on as shipped, and the run uses the default
+120-second rest cap.
 
 ## Known limits
 
-- **Draft plan and fixes off dev.** The two live fixes (leg 1 start, Halycon platform) and the scout rows are on a branch, not on dev, so the dev plan will stop where those runs stopped.
-- **No full run from the entrance.** The entrance and bridge crossing have not been run to the end.
-- **Gizrul is a summoned boss.** The reference table lists him; the run needs his summon to happen first.
-- **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends the run. A pause is not a wipe.
+- **One full run.** This is one clean run; a different party, a slower machine or an unlucky patrol can go worse.
+- **Gizrul can be missing.** He is summoned by Halycon and has no spawn row. If the run says he was not found, he may
+  already be dead; check `.tb run status <LeadBot>`, then resume. A skipped boss is not a kill.
+- **Falls from walkways and balconies can happen.** The last fight can be close, and the tank may drop low on health.
+- **Only the lower part of the spire is covered.** Upper Blackrock Spire is a separate instance.
 
-See the [run leader](../dungeon-run-leader.md) for the whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.
+## If the run stops
+
+The run pauses when it cannot go on safely. A pause is not a wipe. `.tb run status <LeadBot>` tells you the step and
+the reason.
+
+- `.tb run resume <LeadBot>` tries the same step again. This is the first thing to do.
+- `.tb run skip <LeadBot>` leaves the step out.
+- `.tb run stop <LeadBot>` ends the run.
+
+The [run leader](../dungeon-run-leader.md) page lists all commands.
