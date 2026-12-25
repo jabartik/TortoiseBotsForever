@@ -4,9 +4,10 @@
 //
 // Threading: world thread only, from run::Update in WorldScript::OnBeforeMapsUpdate, when every map is idle
 // (the same place the run tick and ReadFacts run: no map thread changes the bots' positions or the dynamic
-// tree meanwhile). Each shut DOOR's own collision model is asked through GameObjectModel::IntersectRay
-// at the two heights of door-seen (0.5 and 1.5 yd): the whole dynamic tree is never asked, so a chest, brazier or
-// cage beside a door never counts, and a door flagged Not LOS Blocking is still seen.
+// tree meanwhile). A door leaf is judged by its own plane: the box of its collision model, in the model's own frame.
+// A thick, square, tilted or lying object is asked through GameObjectModel::IntersectRay at the two heights of
+// door-seen (0.5 and 1.5 yd). The whole dynamic tree is never asked, so a chest, brazier or cage beside a door
+// never counts, and a door flagged Not LOS Blocking is still seen.
 #include "host/TbCoreGlue.h"
 #include "host/run/TbRunDoorWatch.h"
 
@@ -29,6 +30,7 @@
 #include "Phasing/PhaseShift.h"
 #include "Player.h"
 #include "SharedDefines.h"
+#include "WorldModel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -107,6 +109,40 @@ struct ShutDoorNear
     }
 };
 
+// The door's own frame and the box of the geometry its collision model is made of (the same the rays meet).
+DoorWatch::DoorBox ReadDoorBox(GameObjectModel const& model)
+{
+    DoorWatch::DoorBox box;
+    std::shared_ptr<VMAP::WorldModel const> const world = model.GetWorldModel();
+    if (!world)
+        return box;
+    G3D::AABox bounds = G3D::AABox::empty();
+    bool any = false;
+    for (VMAP::GroupModel const& group : world->getGroupModels())
+        if (!group.GetTriangles().empty())
+        {
+            bounds.merge(group.GetMeshTreeBound());
+            any = true;
+        }
+    if (!any)
+        return box;
+    G3D::Matrix3 const& invRot = model.GetInvRot();
+    G3D::Vector3 const& pos = model.GetPosition();
+    float const scale = model.GetScale();
+    box.x = pos.x;
+    box.y = pos.y;
+    box.z = pos.z;
+    for (int row = 0; row < 3; ++row)
+    {
+        for (int column = 0; column < 3; ++column)
+            box.toLocal[row * 3 + column] = invRot[row][column];
+        box.low[row] = bounds.low()[row] * scale;
+        box.high[row] = bounds.high()[row] * scale;
+    }
+    box.known = true;
+    return box;
+}
+
 void AddNearDoor(std::vector<DoorWatch::NearDoor>& out, GameObject* go, std::uint32_t map, std::uint32_t instance)
 {
     ObjectGuid const guid = go->GetGUID();
@@ -123,6 +159,8 @@ void AddNearDoor(std::vector<DoorWatch::NearDoor>& out, GameObject* go, std::uin
     door.x = go->GetPositionX();
     door.y = go->GetPositionY();
     door.z = go->GetPositionZ();
+    if (go->m_model)
+        door.box = ReadDoorBox(*go->m_model);
     out.push_back(door);
 }
 
@@ -309,28 +347,26 @@ void DoorWatchTick(RunRec& rec, uint32 nowMs)
         now.y = bot->GetPositionY();
         now.z = bot->GetPositionZ();
         now.valid = true;
-        DoorWatch::Track& track = state.last[id];
-        std::uint32_t const spotTakenMs = track.lastTakenMs;
-        DoorWatch::Spot from, to;
-        if (DoorWatch::SampleStep(track, now, nowMs, from, to) != DoorWatch::MoveKind::Judge)
+        DoorWatch::Steps const steps = DoorWatch::TakeSample(state.last[id], now, nowMs);
+        if (!steps.raw && !steps.walked)
             continue;
         PhaseShift const phase = bot->GetPhaseShift();
         for (Candidate const& candidate : candidates)
         {
-            if (!candidate.shutNow || !candidate.shutPrev || !candidate.go)
+            if (!candidate.go)
                 continue;
             if (candidate.spot.map != now.map || candidate.spot.instance != now.instance)
                 continue;
-            // The door must have been shut at the previous sample too (a first sight or a door shutting between
-            // samples says nothing about which moment the member passed), and the kept spot must have been taken
-            // after the door shut: a spot from before the shut could have crossed while the door was open.
-            if (!DoorWatch::SteadyShut(candidate.shutNow, candidate.shutPrev))
-                continue;
-            if (!DoorWatch::SpotTakenSinceShut(spotTakenMs, candidate.shutSinceMs))
-                continue;
-            if (!DoorCrossedBySegment(candidate.go, phase, from, to))
-                continue;
             DoorWatch::NearDoor const& spot = candidate.spot;
+            DoorWatch::Spot from;
+            auto const rays = [&candidate, &phase](DoorWatch::Spot const& a, DoorWatch::Spot const& b)
+            {
+                return DoorCrossedBySegment(candidate.go, phase, a, b);
+            };
+            if (!DoorWatch::CrossedShutDoor(spot.box, candidate.shutNow, candidate.shutPrev, candidate.shutSinceMs,
+                steps, rays, from))
+                continue;
+            DoorWatch::Spot const& to = steps.now;
             float const doorYd = DoorWatch::PointSegmentDistance(spot.x, spot.y, spot.z, from.x, from.y, from.z,
                 to.x, to.y, to.z);
             if (!DoorWatch::ReportDue(state, spot.entry, spot.guidHi, spot.guidLo, now.map, now.instance, id, nowMs))

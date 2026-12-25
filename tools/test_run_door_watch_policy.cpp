@@ -1,7 +1,10 @@
 // The door-watch table for runtime/RunDoorWatchPolicy.h:
 //   - moved enough: more than 0.3 yd and less than 12 yd, on the same map and instance; more is a teleport
 //   - a small step keeps the old spot; a gap over 3 s clears it
-//   - both heights hit the same shut door's own model = crossed; a door must have been shut at the previous sample too
+//   - a door leaf is crossed when a member changes the side of its plane inside its width and height (raw previous sample);
+//     19 real run events: 14 crossings stay, 5 stops before a shut gate report nothing
+//   - a thick, square, tilted or unknown box keeps the two rays: both heights hit the same shut door's own model
+//   - either way the door must have been shut at the previous sample too
 //   - only game objects of type DOOR (0) count; BUTTON (1) is out
 //   - a kept last spot is used only when it was taken after the door shut; else the spot is taken anew and nothing is reported
 //   - the watch's own set keeps the reopen decision unchanged and the counter counts a door once across both sets
@@ -9,11 +12,13 @@
 //   - one report for each member and door until the door has been open or 60 s passed
 #include "../runtime/RunDoorWatchPolicy.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <iostream>
 #include <set>
 #include <string>
+#include <vector>
 
 using namespace TortoiseBots::DoorWatch;
 
@@ -211,6 +216,279 @@ void TestSegmentDistanceTable()
     }
 }
 
+// A door upright on the map, turned by `yaw`, with the model box low..high in its own frame.
+DoorBox Door(float x, float y, float z, float yaw, float lx, float ly, float lz, float hx, float hy, float hz)
+{
+    DoorBox box;
+    box.known = true;
+    box.x = x;
+    box.y = y;
+    box.z = z;
+    float const c = std::cos(yaw), sn = std::sin(yaw);
+    float const toLocal[9] = {c, sn, 0.0f, -sn, c, 0.0f, 0.0f, 0.0f, 1.0f};
+    for (int i = 0; i < 9; ++i)
+        box.toLocal[i] = toLocal[i];
+    box.low[0] = lx;
+    box.low[1] = ly;
+    box.low[2] = lz;
+    box.high[0] = hx;
+    box.high[1] = hy;
+    box.high[2] = hz;
+    return box;
+}
+
+// The Stratholme gates of the events (display 3614): 2.7 yd thick, 20.8 yd wide.
+DoorBox Gate(float x, float y, float z, float yaw)
+{
+    return Door(x, y, z, yaw, -1.342f, -10.379f, -2.042f, 1.344f, 10.373f, 16.405f);
+}
+
+// The spot `along` yards off the door's plane and `side` yards beside its position.
+Spot Off(DoorBox const& box, float along, float side, float up = 0.0f)
+{
+    return At(box.x + box.toLocal[0] * along + box.toLocal[3] * side,
+        box.y + box.toLocal[1] * along + box.toLocal[4] * side, box.z + up);
+}
+
+// Stands for the host's two rays: a segment that touches the model box, its near face too.
+bool RayTouches(DoorBox const& box, Spot const& from, Spot const& to)
+{
+    float enter = 0.0f, leave = 1.0f;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        float const* row = box.toLocal + axis * 3;
+        float const a = row[0] * (from.x - box.x) + row[1] * (from.y - box.y) + row[2] * (from.z + 0.5f - box.z);
+        float const b = row[0] * (to.x - box.x) + row[1] * (to.y - box.y) + row[2] * (to.z + 0.5f - box.z);
+        if (std::fabs(b - a) < 0.0001f)
+        {
+            if (a < box.low[axis] || a > box.high[axis])
+                return false;
+            continue;
+        }
+        float t0 = (box.low[axis] - a) / (b - a), t1 = (box.high[axis] - a) / (b - a);
+        if (t0 > t1)
+            std::swap(t0, t1);
+        enter = std::max(enter, t0);
+        leave = std::min(leave, t1);
+    }
+    return enter <= leave;
+}
+
+struct Sample
+{
+    Spot at;
+    bool shut;
+};
+
+// The host's loop for one member and one door: how many samples report a crossing. `model` is what the rays meet,
+// `judged` the box the rule is given (unknown = the two rays, as before the plane test).
+int Replay(DoorBox const& judged, DoorBox const& model, std::vector<Sample> const& samples, std::uint32_t stepMs = 500)
+{
+    Track track;
+    bool shutPrevious = false;
+    std::uint32_t shutSince = 0, nowMs = 1000;
+    int reports = 0;
+    auto const rays = [&model](Spot const& a, Spot const& b) { return RayTouches(model, a, b); };
+    for (Sample const& sample : samples)
+    {
+        Steps const steps = TakeSample(track, sample.at, nowMs);
+        std::uint32_t const since = sample.shut ? (shutPrevious ? shutSince : nowMs) : 0;
+        Spot from;
+        if (CrossedShutDoor(judged, sample.shut, shutPrevious, since, steps, rays, from))
+            ++reports;
+        shutPrevious = sample.shut;
+        shutSince = since;
+        nowMs += stepMs;
+    }
+    return reports;
+}
+
+int Replay(DoorBox const& box, std::vector<Sample> const& samples)
+{
+    return Replay(box, box, samples);
+}
+
+// The shut samples of one event. The door is shut before the walk starts: one sample a little above the first spot, so
+// that spot itself is taken after the door was read shut, as in the runs.
+std::vector<Sample> Shut(std::vector<Spot> const& walk)
+{
+    Spot before = walk.front();
+    before.z += 0.4f;
+    std::vector<Sample> out{{before, true}};
+    for (Spot const& spot : walk)
+        out.push_back({spot, true});
+    out.push_back({walk.back(), true}); // and stands there
+    return out;
+}
+
+// The events of bot-led Stratholme runs, 25 December, positions from their traces (bs3: from its distances to the gate).
+void TestRealEventsTable()
+{
+    DoorBox const g175351 = Gate(3603.04f, -3335.24f, 125.354f, 3.14159f);
+    DoorBox const g175353 = Gate(3555.83f, -3434.89f, 136.357f, 2.31256f);
+    DoorBox const g175355 = Gate(3908.55f, -3545.29f, 135.908f, 2.94961f);
+    DoorBox const g175368 = Gate(3624.91f, -3642.16f, 138.445f, -2.68781f);
+    auto const P = [](float x, float y, float z) { return At(x, y, z); };
+    struct Row { const char* name; DoorBox gate; std::vector<Spot> walk; int want; };
+    Row const rows[] = {
+        {"tr2-3 tank", g175351, {P(3601.70f, -3335.30f, 125.70f), P(3605.10f, -3335.30f, 125.10f)}, 1},
+        {"hf1 priest", g175351, {P(3601.10f, -3339.80f, 126.40f), P(3604.50f, -3339.00f, 125.60f)}, 1},
+        {"tr1-1 priest", g175351, {P(3601.10f, -3338.80f, 126.10f), P(3604.60f, -3338.60f, 125.60f)}, 1},
+        {"tr1-2 priest", g175351, {P(3600.40f, -3340.00f, 126.60f), P(3603.90f, -3340.00f, 126.20f)}, 1},
+        {"tr1-3 priest", g175351, {P(3600.10f, -3340.10f, 126.70f), P(3603.60f, -3340.00f, 126.20f)}, 1},
+        {"tr1-4 priest", g175351, {P(3599.80f, -3339.70f, 126.50f), P(3603.30f, -3339.80f, 126.20f)}, 1},
+        {"tr1-5 priest", g175351, {P(3600.10f, -3340.10f, 126.70f), P(3603.60f, -3340.10f, 126.20f)}, 1},
+        {"tr1-6 priest", g175351, {P(3601.00f, -3338.40f, 126.10f), P(3604.30f, -3338.90f, 125.70f)}, 1},
+        {"f1 priest", g175351, {P(3602.70f, -3337.00f, 125.70f), P(3606.00f, -3338.10f, 125.30f)}, 1},
+        {"f1 mage", g175368, {P(3623.50f, -3638.20f, 138.50f), P(3620.40f, -3639.80f, 138.50f)}, 1},
+        {"f1 hunter", g175368, {P(3623.70f, -3637.70f, 138.60f), P(3620.50f, -3639.20f, 138.60f)}, 1},
+        {"f1 rogue", g175368, {P(3624.30f, -3637.70f, 139.00f), P(3621.10f, -3639.20f, 139.20f)}, 1},
+        {"f1 warrior", g175368, {P(3622.00f, -3639.50f, 138.50f), P(3625.20f, -3637.90f, 138.60f)}, 1},
+        {"f1 priest 175368", g175368, {P(3620.40f, -3639.40f, 140.00f), P(3623.40f, -3638.10f, 139.00f)}, 1},
+        {"hf1 warrior stops 1.3 yd short", g175353,
+            {P(3549.30f, -3430.10f, 135.90f), P(3549.70f, -3430.30f, 135.90f), P(3552.70f, -3432.00f, 135.80f),
+                P(3555.50f, -3433.40f, 136.10f)}, 0},
+        {"bs3 hunter stops 0.8 yd short", g175355,
+            {Off(g175355, -8.2f, 2.0f), Off(g175355, -5.8f, 2.0f), Off(g175355, -1.4f, 2.0f),
+                Off(g175355, -0.8f, 2.0f)}, 0},
+        {"tr2-1 priest stops short", g175351,
+            {P(3598.20f, -3335.50f, 126.00f), P(3601.70f, -3335.40f, 125.70f), P(3602.50f, -3335.40f, 125.60f)}, 0},
+        {"tr2-2 priest stops short", g175351,
+            {P(3599.90f, -3335.70f, 125.90f), P(3601.20f, -3335.70f, 125.80f), P(3602.60f, -3335.60f, 125.60f)}, 0},
+        {"tr2-3 priest stops short", g175351,
+            {P(3600.00f, -3335.00f, 125.90f), P(3600.70f, -3335.00f, 125.80f), P(3602.60f, -3335.10f, 125.50f)}, 0},
+    };
+    int kept = 0, gone = 0;
+    for (Row const& row : rows)
+    {
+        ++cases;
+        std::vector<Sample> const samples = Shut(row.walk);
+        int const got = Replay(row.gate, samples);
+        if (got != row.want)
+        {
+            std::printf("FAIL event %s: %d reports, want %d\n", row.name, got, row.want);
+            ++failures;
+        }
+        // The two rays alone, on the same samples, report every one of them: the fault. (The host writes one event for
+        // a member and door however many samples hit.)
+        if (Replay(DoorBox{}, row.gate, samples) < 1)
+        {
+            std::printf("FAIL event %s: the rays alone do not report it\n", row.name);
+            ++failures;
+        }
+        kept += got == 1 && row.want == 1;
+        gone += got == 0 && row.want == 0;
+    }
+    CHECK(kept == 14 && gone == 5);
+}
+
+void TestPlaneSampleTable()
+{
+    DoorBox const gate = Gate(3603.04f, -3335.24f, 125.354f, 3.14159f);
+    auto const off = [&gate](float along, float side = 0.0f, float up = 0.0f) { return Off(gate, along, side, up); };
+
+    // In the gate when it shuts: stands 1 yd before the plane while it shuts, then walks through. The rays' kept spot
+    // is older than the shut, so they lost this one.
+    std::vector<Sample> const caught{{off(4.0f), false}, {off(1.0f), false}, {off(1.0f), true}, {off(1.0f), true},
+        {off(1.0f), true}, {off(-2.0f), true}};
+    ++cases;
+    CHECK(Replay(gate, caught) == 1);
+    CHECK(Replay(DoorBox{}, gate, caught) == 0);
+    // Small steps over the plane, none of them 0.3 yd.
+    ++cases;
+    CHECK(Replay(gate, {{off(0.2f), true}, {off(0.1f), true}, {off(-0.1f), true}}) == 1);
+    ++cases;
+    CHECK(Replay(gate, {{off(0.3f), true}, {off(0.1f), true}, {off(0.1f), true}}) == 0);
+
+    // Not on foot: 12 yd or more over the door, another instance, a gap of 3 s.
+    ++cases;
+    CHECK(Replay(gate, {{off(5.0f), true}, {off(5.0f), true}, {off(-7.0f), true}}) == 0);
+    Spot elsewhere = off(-2.0f);
+    elsewhere.instance = 2;
+    ++cases;
+    CHECK(Replay(gate, {{off(2.0f), true}, {off(2.0f), true}, {elsewhere, true}}) == 0);
+    ++cases;
+    CHECK(Replay(gate, gate, {{off(2.0f), true}, {off(2.0f), true}, {off(-2.0f), true}}, kStaleMs) == 0);
+
+    // The door opens, or shuts, between the two samples of the crossing.
+    ++cases;
+    CHECK(Replay(gate, {{off(2.0f), true}, {off(2.0f), true}, {off(-2.0f), false}}) == 0);
+    ++cases;
+    CHECK(Replay(gate, {{off(2.0f), false}, {off(2.0f), false}, {off(-2.0f), true}}) == 0);
+    ++cases;
+    CHECK(Replay(gate, {{off(2.0f), true}, {off(2.0f), true}, {off(-2.0f), true}, {off(-3.0f), true}}) == 1);
+
+    // Beside the width, above and below the height.
+    ++cases;
+    CHECK(PlaneCrossed(gate, off(1.0f, 10.8f), off(-1.0f, 10.8f)));
+    CHECK(!PlaneCrossed(gate, off(1.0f, 11.0f), off(-1.0f, 11.0f)));
+    CHECK(!PlaneCrossed(gate, off(1.0f, -11.0f), off(-1.0f, -11.0f)));
+    CHECK(PlaneCrossed(gate, off(1.0f, 0.0f, -4.0f), off(-1.0f, 0.0f, -4.0f)));
+    CHECK(!PlaneCrossed(gate, off(1.0f, 0.0f, -4.2f), off(-1.0f, 0.0f, -4.2f)));
+    CHECK(!PlaneCrossed(gate, off(1.0f, 0.0f, 19.0f), off(-1.0f, 0.0f, 19.0f)));
+    // The meeting point decides, not either end: a slanted step that passes the plane beside the door.
+    CHECK(!PlaneCrossed(gate, off(1.0f, 10.0f), off(-1.0f, 13.0f)));
+}
+
+void TestSideBySideAndBoxShapes()
+{
+    DoorBox const left = Door(0.0f, 0.0f, 0.0f, 0.0f, -0.5f, -3.0f, 0.0f, 0.5f, 3.0f, 6.0f);
+    DoorBox const right = Door(0.0f, 6.5f, 0.0f, 0.0f, -0.5f, -3.0f, 0.0f, 0.5f, 3.0f, 6.0f);
+    struct Row { float y; bool leftWant; bool rightWant; };
+    Row const rows[] = {{0.0f, true, false}, {6.5f, false, true}, {10.1f, false, false}};
+    for (Row const& row : rows)
+    {
+        ++cases;
+        CHECK(PlaneCrossed(left, At(-2.0f, row.y, 0.0f), At(2.0f, row.y, 0.0f)) == row.leftWant);
+        CHECK(PlaneCrossed(right, At(-2.0f, row.y, 0.0f), At(2.0f, row.y, 0.0f)) == row.rightWant);
+    }
+
+    // The thin side may be the model's Y (a portcullis, a Naxxramas door).
+    DoorBox const sideways = Door(0.0f, 0.0f, 0.0f, 0.0f, -3.5f, -0.76f, -0.7f, 3.5f, 0.76f, 8.66f);
+    ++cases;
+    CHECK(PlaneUsable(sideways) && ThinAxis(sideways) == 1);
+    CHECK(PlaneCrossed(sideways, At(0.0f, -1.0f, 0.0f), At(0.0f, 1.0f, 0.0f)));
+    CHECK(!PlaneCrossed(sideways, At(-1.0f, 0.5f, 0.0f), At(1.0f, 0.5f, 0.0f)));
+
+    // A position outside the box on the thin side: the plane is the box's middle.
+    DoorBox const offset = Door(0.0f, 0.0f, 0.0f, 0.0f, 2.0f, -3.0f, 0.0f, 3.0f, 3.0f, 6.0f);
+    ++cases;
+    CHECK(PlaneCrossed(offset, At(2.4f, 0.0f, 0.0f), At(2.6f, 0.0f, 0.0f)));
+    CHECK(!PlaneCrossed(offset, At(-0.5f, 0.0f, 0.0f), At(0.5f, 0.0f, 0.0f)));
+
+    // Blackrock Depths' Giant Door Fake Collision: 18 x 21 yd, its position at a corner. The rays stay.
+    DoorBox const solid = Door(723.114f, -105.856f, -71.4763f, 2.35619f, -0.191f, 1.05f, 0.034f, 18.192f, 22.337f,
+        25.248f);
+    DoorBox tilted = left;
+    tilted.toLocal[8] = 0.9f;
+    DoorBox const square = Door(0.0f, 0.0f, 0.0f, 0.0f, -1.0f, -1.03f, 0.0f, 1.03f, 1.02f, 1.5f);
+    DoorBox const lying = Door(0.0f, 0.0f, 0.0f, 0.0f, -1.0f, -4.0f, 0.0f, 1.0f, 4.0f, 0.3f);
+    struct Shape { const char* name; DoorBox box; bool plane; };
+    Shape const shapes[] = {
+        {"a leaf", left, true},
+        {"no box", DoorBox{}, false},
+        {"thick object 161462", solid, false},
+        {"4 yd thick", Door(0, 0, 0, 0, -2.0f, -8.0f, 0.0f, 2.0f, 8.0f, 9.0f), true},
+        {"over 4 yd thick", Door(0, 0, 0, 0, -2.0f, -8.0f, 0.0f, 2.01f, 8.0f, 9.0f), false},
+        {"tilted", tilted, false},
+        {"no clear thin side", square, false},
+        {"lying flat", lying, false},
+    };
+    for (Shape const& shape : shapes)
+    {
+        ++cases;
+        if (PlaneUsable(shape.box) != shape.plane)
+        {
+            std::printf("FAIL box %s: plane %d want %d\n", shape.name, int(!shape.plane), int(shape.plane));
+            ++failures;
+        }
+    }
+    // The thick object is judged by the rays: a walk into it, on one side of its middle, is reported as before.
+    Spot const out = Off(solid, -2.0f, 10.0f, 1.0f), in = Off(solid, 1.0f, 10.0f, 1.0f);
+    ++cases;
+    CHECK(Replay(solid, Shut({out, in})) == 1);
+}
+
 void TestOncePerMemberAndDoor()
 {
     State st;
@@ -250,6 +528,9 @@ int main()
     TestWatchSetAndReopenTable();
     TestSegmentDistanceTable();
     TestOncePerMemberAndDoor();
+    TestRealEventsTable();
+    TestPlaneSampleTable();
+    TestSideBySideAndBoxShapes();
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);
     return failures ? 1 : 0;
 }
