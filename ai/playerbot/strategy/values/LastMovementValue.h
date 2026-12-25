@@ -14,6 +14,7 @@
 #include "playerbot/policy/move/LeaderFloorPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
+#include "playerbot/policy/travel/TravelRefusedGoalPolicy.h"
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"   // RangedSightClock
 #include "../../../../runtime/StayArrivalPolicy.h"
 #include "../../../../runtime/IdleClearPolicy.h"
@@ -130,6 +131,7 @@ namespace ai
             plannedRouteSplineEndSet = other.plannedRouteSplineEndSet;
             directFollowerSplineId = other.directFollowerSplineId;
             routeCache = other.routeCache;
+            refusedGoals = other.refusedGoals;
             lastMoveShort = other.lastMoveShort;
             nextTeleport = other.nextTeleport;
             fleeCount = other.fleeCount;
@@ -267,6 +269,7 @@ namespace ai
         // movement memory (flee failures, timers, follow, the transport leg) is not stale and stays.
         void ClearRoute()
         {
+            refusedGoals.Clear();
             lastPath.clear();
             routeCache = TravelRouteCacheEntry();
             cachedMovePathType = 0;
@@ -318,6 +321,8 @@ namespace ai
         // lets ResolveMovePath keep a partial route for a few seconds instead of rebuilding
         // it every turn. One entry per bot; cleared with the rest of the movement state.
         TravelRouteCacheEntry routeCache;
+        // Travel searches from here that gave no walk (TravelRefusedGoalPolicy.h); a teleport drops them with the route.
+        RefusedTravelGoals refusedGoals;
         WorldPosition lastMoveShort;
         time_t nextTeleport;
         // MoveFailReason above: which return-false site fired last (0 = none

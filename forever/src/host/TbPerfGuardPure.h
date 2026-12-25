@@ -5,6 +5,8 @@
 // stores, the watchdog reads them.
 #pragma once
 
+#include <cstdio>
+#include <cmath>
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
@@ -509,6 +511,65 @@ inline std::string Line(char const* tag, Mark const& mark, std::uint32_t ms)
     out += " checks=";
     out += mark.checks >= 0 ? std::to_string(mark.checks) : "-";
     return out;
+}
+
+// One path search of a bot over kSlowPathMs writes a BOTSLOW line of its own while AiPlayerbot.PerfSlowStepMs is
+// on: where from, where to and what the core answered, which the step line cannot say.
+constexpr std::uint32_t kSlowPathMs = 100;
+
+// At most kLines such lines in any minute.
+struct SlowPathRule
+{
+    static constexpr std::size_t kLines = 10;
+    static constexpr std::int64_t kWindowMs = 60000;
+
+    std::int64_t stampsMs[kLines] = {};
+    std::size_t next = 0;
+    std::size_t count = 0;
+
+    bool ShouldLog(std::uint32_t ms, std::int64_t nowMs)
+    {
+        if (ms <= kSlowPathMs)
+            return false;
+        if (count == kLines && nowMs - stampsMs[next] < kWindowMs)
+            return false;
+        stampsMs[next] = nowMs;
+        next = (next + 1) % kLines;
+        if (count < kLines)
+            ++count;
+        return true;
+    }
+};
+
+// The core's PathType bits, the worst first.
+inline char const* PathResultName(std::uint32_t type)
+{
+    if (type & 0x08)
+        return "not-found";
+    if (type & 0x10)
+        return "not-using-path";
+    if (type & 0x04)
+        return "incomplete";
+    if (type & 0x20)
+        return "cut-off";
+    if (type & 0x02)
+        return "shortcut";
+    return (type & 0x01) ? "complete" : "none";
+}
+
+// The BOTSLOW line of one search: the mark's fields, then from, to, the straight distance and the result. A search
+// outside the bot pass has no mark: its bot reads `-`, its map is still written.
+inline std::string PathLine(Mark mark, std::uint32_t mapId, float const (&from)[3], float const (&to)[3],
+    std::uint32_t type, std::uint32_t ms)
+{
+    if (!mark.bot[0])
+        CopyField(mark.bot, kBotLen, "-");
+    mark.mapId = mapId;
+    float const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
+    char tail[192];
+    std::snprintf(tail, sizeof(tail), " from=%.1f,%.1f,%.1f to=%.1f,%.1f,%.1f dist=%.1f result=%s",
+        from[0], from[1], from[2], to[0], to[1], to[2], std::sqrt(dx * dx + dy * dy + dz * dz), PathResultName(type));
+    return Line("BOTSLOW", mark, ms) + tail;
 }
 } // namespace perfguard
 } // namespace TortoiseBots

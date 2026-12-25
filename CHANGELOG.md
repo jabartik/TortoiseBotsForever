@@ -225,6 +225,8 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Fixes
 
 - `.bot dungeon` now brings your bots also after a teleport to another continent and a bot that was still loading; one line names any that did not come, and why.
+- A travel search that gives no walk at all is not run again for 60 s while that bot stands where it was (within 2 yd) and has not hopped or teleported; the move fails and the bot recovers as before. Bots following a real player, ordered trips, dungeons and swimming bots always search.
+- A bot path search over 100 ms now writes a `BOTSLOW` line with from, to, straight distance, result and time, at most 10 a minute (off with `AiPlayerbot.PerfSlowStepMs = 0`).
 - Hazard timings (`AiPlayerbot.ReactionMetrics`) count a bot still in a cloud at a run's end once, and only its time inside the run.
 - Switching the 3D view's path capture off clears its paths at once, and bot pool recovery logs the pool accounts it leaves alone.
 - 3D view and fight debugger: the recording hint names `.tb trace`, a refused keep or delete says why, and a long fight's saved replay keeps early decisions.

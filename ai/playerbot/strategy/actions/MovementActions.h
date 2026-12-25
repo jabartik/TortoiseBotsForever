@@ -19,6 +19,7 @@
 #include "playerbot/policy/combat/TankFacingPolicy.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "playerbot/policy/combat/PetIdleHoldPolicy.h"
+#include "playerbot/policy/travel/TravelRefusedGoalPolicy.h"
 #include "playerbot/policy/loot/LootApproachPolicy.h"
 #include <atomic>
 #include <functional>
@@ -283,6 +284,17 @@ namespace ai
         void BeforeExecute() override;
     private:
         uint32 failNoteMark = 0; // LastMovement::moveTries before this Execute
+        // What the same search answered within the last minute, or null: search (TravelRefusedGoalPolicy.h).
+        ai::TravelSearchAnswer const* HeldTravelSearch(WorldPosition const& startPosition, WorldPosition const& searched,
+            bool nodeRoute) const;
+        // This turn's own search: one that gave no walk is noted for the caller.
+        void NoteTravelSearch(WorldPosition const& startPosition, WorldPosition const& searched, TravelPath& found,
+            bool nodeRoute);
+    protected:
+        // Set by MoveToTravelTargetAction for the length of its walk call: that bot's memory. Null for every other
+        // move, which is always searched.
+        ai::RefusedTravelGoals const* travelMemory = nullptr;
+        ai::TravelSearchMiss travelMiss;
     public:
 
         static bool MinimalMove(PlayerbotAI* ai);
