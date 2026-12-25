@@ -293,7 +293,10 @@ void SweepOrphanedBotGroups(std::uint32_t diff)
             state.groupSince.emplace(guid, now);
             continue;
         }
-        if (!GraceElapsed(it->second, now, graceSec))
+        // No real player of this party is in the world here: a member who is no running bot is taken as one who logged out.
+        std::uint32_t const waitSec =
+            OrphanGraceSec(GroupHasAnyRealPlayer(bot->GetGroup()), graceSec, manager.MasterGraceSeconds());
+        if (!GraceElapsed(it->second, now, waitSec))
             continue;
         state.groupSince.erase(it);
         bot->RemoveFromGroup();

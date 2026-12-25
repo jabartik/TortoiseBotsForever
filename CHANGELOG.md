@@ -11,6 +11,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: with `OwnStepsShutDoors` and `FollowShutDoorWaitSec` a healer is no longer walked through a shut gate to get sight of the fighting tank; he waits and goes when it opens
 - Dungeon runs: a party raised without a full wipe walks back to the last point when the way is 200 yd or less; before, all five were teleported.
 - With `TortoiseBots.Run.BossDeadNeedsRecord` (off) a dungeon run does not tick off a boss that only falls for a moment: it needs the instance's record, or 20 s dead (#1319)
+- With `TortoiseBots.Run.BossDeadNeedsRecord` (off) a start inside a dungeon, after a server restart too, does not take a dead boss body as cleared when the instance record says not done (#1319)
+- A bot with no master no longer leaves a party 90 s after its real player logged out: it waits `TortoiseBots.Slice.MasterGraceSeconds` (300 s) (#1319)
 - A healer that cannot reach your dead member stays with you instead of walking to and fro; it looks again when something has moved, else after 20 s.
 - Blackfathom Deeps: proven route (394 steps, no deaths, 25 December): walks round the pools and keeps clear of the shut portal (#1265)
 - With `TortoiseBots.Run.MemberFloorRescue` (off) a bot on a lift, in a jump or in a fall is no longer brought up; one under the floor still is after 3 s (#1319)
