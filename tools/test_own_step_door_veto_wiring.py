@@ -205,7 +205,7 @@ class OwnStepsAsk(unittest.TestCase):
         flee = function_body(self.moves, r"bool MovementAction::Flee\(Unit \*target\)")
         self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, fleeTarget->GetPositionX()', flee)
         self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, rx, ry, rz, "flee")', flee)
-        self.assertIn('"flee"))\n            return false;', flee)
+        self.assertIn('"flee"))\n            return fleeStop();', flee)
         trail = function_body(self.moves, r"bool MovementAction::FleeAlongLeadTrail\(")
         self.assertIn('OwnStepShutDoorPathVetoed(ai, bot, point.x, point.y, point.z, "flee")', trail)
         self.assertIn('"flee"))\n            continue;', trail)

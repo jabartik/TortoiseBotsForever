@@ -442,6 +442,7 @@ UNPROVEN = (
     'TortoiseBots.Run.IdlePackFloor',
     'TortoiseBots.Run.NoPathStepBack',
     'TortoiseBots.Run.OwnStepsShutDoors',
+    'TortoiseBots.Run.RestChaseClear',
     'TortoiseBots.Run.RestWalksToPoint',
     'TortoiseBots.Run.SideRoomGates',
     'TortoiseBots.Run.StandPullLeaveLaterRow',
