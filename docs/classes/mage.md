@@ -39,7 +39,7 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 - Against a target that takes extra damage from another school it still casts *Frostbolt*: the Frostbolt combat row fires whenever the spell can be cast and outranks the situational filler, so a frost mage rarely switches school — only a target immune to frost lets the filler cast another school's nuke.
 
 ### Fire Mage
-- Casts *Fireball* as primary filler and weaves *Scorch* to maintain Fire Vulnerability debuffs (refreshing before the 7-second expiry).
+- Casts *Fireball* as primary filler and weaves *Scorch* to maintain Fire Vulnerability when it has the Improved Scorch talent (refreshing when 7 seconds or less remain).
 - On Forever, critical strikes with *Fireball*, *Frostfire Bolt*, *Fire Blast* and *Scorch* stack *Heating Up* on the mage (up to the client's 3 stacks, 20 seconds). Each stack shortens the next *Pyroblast*'s cast time; the bot spends the proc at the last stack, and also spends a partial stack in the last 3 seconds before the aura expires rather than let it go unused. The Turtle *Hot Streak* row is not on Forever: its proc ids are absent from the client.
 - Consumes a *Missile Barrage* proc (talent) with a free, faster *Arcane Missiles* channel before the next *Fireball*, and waits only for the shortened channel.
 - Consumes *Presence of Mind* with instant *Pyroblast*.
@@ -47,8 +47,8 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 - Uses *Fire Blast* as an instant finishing blow below 20% target health.
 - Uses *Blast Wave* on enemies that reach it inside 10 yards, but holds it while a sheeped or sapped mob, a mob marked for crowd control (whichever party member was ordered to control it, even before its pack is pulled and it joins the fight, hostile or still neutral), or a mob ordered ignored with `.tb ignore` stands inside the same 10-yard burst, so the pack's crowd control is not shattered and the ignored mob is left alone.
 - Casts *Arcane Explosion* when 3 or more enemies cluster inside 10 yards and none of them is loose on the party.
-- Automatically falls back to *Frostbolt* when facing fire-immune enemies with the [spell-school switch](../../forever/docs/TB-COMMANDS.md#the-cast-48) on: the Fireball row cannot land, so the filler casts the switch's pick (*Frostbolt*) in its own turn. With the key at its default 0 the template-immunity gate only vetoes *Fireball*, and the bot waits.
-- Against a target that takes extra damage from *Frostbolt* it alternates *Fireball* (the debuff row, while the burn is missing) and *Frostbolt* (the filler, while the burn ticks), so a live vulnerability is used whenever the burn does not need refreshing.
+- Automatically falls back to *Frostbolt* when facing fire-immune enemies with the [spell-school switch](../../forever/docs/TB-COMMANDS.md#spell-school-switch-read-out-48) on: the Fireball row cannot land, so the filler casts the switch's pick (*Frostbolt*) in its own turn. With the key at its default 0 the template-immunity gate only vetoes *Fireball*, and the bot waits.
+- With the spell-school switch on, against a target that takes enough extra damage from *Frostbolt* it alternates *Fireball* (the debuff row, while the burn is missing) and *Frostbolt* (the filler, while the burn ticks), so a live vulnerability is used whenever the burn does not need refreshing.
 
 ### Arcane Mage
 - Casts *Arcane Blast* as the primary filler (short cast, 15% base mana, and its cost climbs with each stack of its own buff); falls back to *Arcane Missiles* while the blast is not learned yet or out of mana reach.
@@ -57,7 +57,7 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 - Casts *Arcane Barrage* when the build has the talent. The current Arcane preset does not buy it, so the row stays quiet until it does; the spell is instant and can trigger *Missile Barrage*.
 - Spends *Arcane Wrath* whenever its 6-second cooldown is ready; the nuke scales with maximum mana.
 - Uses *Presence of Mind* for instant burst spells.
-- Casts *Arcane Explosion* at point-blank range when enemies close in (no density or crowd-control gate, unlike Frost and Fire).
+- Casts *Arcane Explosion* at point-blank range when enemies close in. The shared area-spell safety rules still apply.
 
 <details>
 <summary>Wand and mana recovery details</summary>
@@ -99,16 +99,16 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 
 Bots spend one talent point per level from 10 to 60 along a preset build. The server checks each point against the class trait tree before it is spent.
 
-The presets follow the level-60 picks of Forever mages on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out, because a bot cannot respec. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
+The presets follow the level-60 picks of Forever mages on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out. Automatic levelling keeps the points already spent. Use `.bot talents <bot> reset` to re-spend a build. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
 
 | Spec Name | Role | 60 Points (Arcane / Fire / Frost) | Key Talents |
 | :--- | :--- | :--- | :--- |
 | **Arcane** | Ranged DPS | `32 / 16 / 3` | Arcane Power, Presence of Mind, Arcane Blast, Missile Barrage, Arcane Instability. |
-| **Fire** | Ranged DPS | `16 / 32 / 3` | Combustion, Pyroblast, Ignite, Fire Power, Critical Mass. |
+| **Fire** | Ranged DPS | `15 / 33 / 3` | Combustion, Pyroblast, Ignite, Fire Power, Critical Mass. |
 | **Frost** | Ranged DPS | `10 / 0 / 41` | Ice Barrier, Ice Block, Shatter, Cold Snap, Winter's Chill. |
 
 ---
 
 ## Class settings
 
-There are no class-specific configuration flags for Mages. General combat and mana thresholds are configured in [Combat settings](../server/settings/combat.md).
+The dungeon-run *Blink* settings above are in [Dungeon and raid settings](../server/settings/dungeons-raids.md). General combat and mana thresholds are in [Combat settings](../server/settings/combat.md).

@@ -84,7 +84,7 @@ The bot verifies that the target does not have the *Weakened Soul* debuff before
 
 Bots spend one talent point per level from 10 to 60 along a preset build. The server checks each point against the class trait tree before it is spent.
 
-The presets follow the level-60 picks of Forever priests on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out, because a bot cannot respec. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
+The presets follow the level-60 picks of Forever priests on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out. Automatic levelling keeps the points already spent. Use `.bot talents <bot> reset` to re-spend a build. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
 
 | Spec Name | Role | 60 Points (Discipline / Holy / Shadow) | Key Talents |
 | :--- | :--- | :--- | :--- |
@@ -96,4 +96,4 @@ The presets follow the level-60 picks of Forever priests on aotc.gg (read 2026-1
 
 ## Class settings
 
-There are no class-specific configuration flags for Priests. General healing thresholds, mana reserves, and reaction times are configured in [Combat settings](../server/settings/combat.md).
+General healing thresholds, mana reserves (including the healer wand reserve), and reaction times are configured in [Combat settings](../server/settings/combat.md).

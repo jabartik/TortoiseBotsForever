@@ -18,7 +18,7 @@ relates_to:
 
 # Class AI & Roles Overview
 
-Bots cover all nine Vanilla classes. Each bot is assigned a spec for its class and spends its talent points along that spec's preset build, then fights in that spec's style. The presets are built from the level-60 picks of Forever players for each spec (aotc.gg, read 2026-11-24).
+Bots cover all nine Vanilla classes. Bots with automatic talents spend their points along their assigned spec's preset build. Bots with existing talents can fight in the spec those talents indicate. The presets are built from the level-60 picks of Forever players for each spec (aotc.gg, read 2026-11-24).
 
 ## Supported Roles & Classes
 
@@ -28,7 +28,7 @@ Bots cover all nine Vanilla classes. Each bot is assigned a spec for its class a
 | **[Paladin](paladin.md)** | Prot | Holy | Retribution | - | Hammer of Justice, Repentance | Hammer of Justice, Repentance |
 | **[Hunter](hunter.md)** | - | - | - | BM, MM, Survival | Freezing Trap, Scare Beast | None |
 | **[Rogue](rogue.md)** | - | - | All Specs | - | Sap, Blind, Gouge | Kick |
-| **[Priest](priest.md)** | - | Holy, Disc | - | Shadow | Shackle Undead, Psychic Scream (PvP and close range only) | Silence (Shadow) |
+| **[Priest](priest.md)** | - | Holy, Disc | - | Shadow | Shackle Undead, Psychic Scream | Silence (Shadow), Chastise |
 | **[Shaman](shaman.md)** | - | Resto | Enhancement | Elemental | None | Earth Shock |
 | **[Mage](mage.md)** | - | - | - | All Specs | Polymorph | Counterspell |
 | **[Warlock](warlock.md)** | - | - | - | All Specs | Fear, Banish | Spell Lock (Felhunter) |
@@ -40,11 +40,11 @@ Bots cover all nine Vanilla classes. Each bot is assigned a spec for its class a
 
 The bot counts spent talent points in each of its three class trees. The tree with the most points picks the combat strategy. Hybrid classes also read stance, form, and gear to confirm the role.
 
-A player can override the result with `.bot role <self|bot> <tank|healer|dps|clear|spec>`, and with `.tb role <bot> <tank|healer|dps|none>` for their own party or commanded bots; a GameMaster has the same write in `.tb role <bot> <tank|healer|dps|none>` and `.tb spec <bot> <tab|spec|none>`. The forced role also picks the tree the bot's gear is scored against, so a role change re-targets stat weights and upgrade scoring without a respec; a class-spec word (or a forced spec tab) sets the tab itself and wins when set.
+A player can override the result with `.bot role <self|bot> <tank|healer|dps|clear|spec>`, and with `.tb role <bot> <tank|healer|dps|none>` for their own party or commanded bots; a GameMaster has the same write in `.tb role <bot> <tank|healer|dps|none>` and `.tb spec <bot> <tab|spec|none>`. The forced role also picks the tree the bot's gear is scored against, so a role change re-targets stat weights and upgrade scoring without a respec. A class-spec word or forced spec tab sets the tree itself; a later role order can supersede it.
 Without an override, role detection uses:
 - Party composition, stance or form, and tanking gear. A warrior's stance is the tank read from level 10 (Defensive Stance); a shield alone is the starter read below that level, so a shield left from a cleared tank order does not keep a warrior a tank.
 - A feral druid plays Bear only when given the tank role; otherwise it plays Cat.
-- The shaman tank spec is Not on ForeverCore yet, so no shaman is detected as a tank from its build.
+- ForeverCore has no dedicated shaman tank specialization. The bot role commands accept tank orders for warriors, paladins and druids.
 
 ---
 
@@ -56,7 +56,7 @@ Without an override, role detection uses:
 | **Buffs & Imbues** | Buff missing on self or party member. | Recasts class buffs, seals, auras, and weapon poisons out of combat. |
 | **Targeting & Assist** | Tank or party leader engages. | Assists the leader's target and leaves crowd-controlled mobs alone. |
 | **Finishing Runners** | Enemy mob flees below 30% health. | Ranged DPS finish within spell range; eligible melee close distance. See details below. |
-| **Threat Back-Off** | AoE threat at 50% of the tank's, single-target threat climbing past the tank's. | Pauses high-threat spells until threat stabilizes. Controlled by the `threat` strategy. |
+| **Threat Back-Off** | AoE threat at 50% of the tank's, single-target threat at 80% of the tank's and rising. | Pauses high-threat spells until threat stabilizes. Controlled by the `threat` strategy. |
 | **Healer Off-DPS** | Party stable (heal target at or above 90%), own mana above the fight reserve, and the mob already fighting the group. | Contributes damage; healing always wins. Controlled by the `offdps` strategy. |
 | **DPS Off-Healing** | An ally drops into a wound band (see below). | Casts emergency heals instead of attacking. Controlled by the `offheal` strategy. |
 | **Spell Downranking** | Friendly target wounded but not in critical danger. | Casts the lowest rank that covers the missing health. |
@@ -79,7 +79,7 @@ When an enemy mob flees below 30% health (fleeing or fleeing for help, still in 
 
 ### Party Threat Back-Off
 
-In groups with the `threat` strategy active, damage dealers watch their threat against the tank. AoE threat at 50% of the tank's pauses area spells (*Volley*, *Multi-Shot*, *Blizzard*, *Flamestrike*, *Rain of Fire*, *Chain Lightning*) until threat stabilizes. Single-target threat pauses nukes only once it is climbing to pass the tank (at or above 80% with a rising trend), not on a flat 80% reading. The back-off protects a tank's hold, so it applies only to an enemy a tank has (threat on it, or the enemy hits the tank) or could take soon (a living tank within 30 yards of it). An enemy no tank claims, such as one on the caster himself with every tank far off, is fought as usual. *Innervate* is never held by the back-off. Boss-specific threat-successor rows (`ai_boss_tactic` kind `threat_successor`) are **Not on ForeverCore yet**; without one, a taunt-immune boss keeps the highest tank as the reference, so the raid still has a working cap. On a taunt-immune target, with or without the row, the back-off also holds in a commanded group while the mob hits a member; elsewhere it still yields.
+In groups with the `threat` strategy active, damage dealers watch their threat against the tank. AoE threat at 50% of the tank's pauses area spells (*Volley*, *Multi-Shot*, *Blizzard*, *Flamestrike*, *Rain of Fire*, *Chain Lightning*) until threat stabilizes. Single-target threat pauses nukes only once it is climbing to pass the tank (at or above 80% with a rising trend), not on a flat 80% reading. The back-off protects a tank's hold, so it applies only to an enemy a tank has (threat on it, or the enemy hits the tank) or could take soon (a living tank within 30 yards of it). An enemy no tank claims, such as one on the caster himself with every tank far off, is fought as usual. *Innervate* is never held by the back-off. Boss-specific threat-successor rows (`ai_boss_tactic` kind `threat_successor`) use the raid's tank assignments, as on Patchwerk. Other bosses use the highest tank threat as the reference, including those immune to taunts. On a taunt-immune target, with or without the row, the back-off also holds in a commanded group while the mob hits a member; elsewhere it still yields.
 
 Enemy-area spells (*Blizzard*, *Volley*, *Rain of Fire*, *Hurricane*, *Flamestrike* and the like) are not cast while an enemy the group is not fighting yet (hostile or neutral, awake; not a critter, totem or pet) stands inside the blast plus 2 yards. For an area around the caster (*Arcane Explosion*, *Whirlwind*, *Holy Nova*, *Blade Flurry*, *Sweeping Strikes*) this holds only for bots that are not the tank: a tank keeps *Thunder Clap*, *Demoralizing Shout*, *Consecration* and *Swipe*. They are also not cast while a crowd-controlled mob stands there (plus 5 yards for a wandering sheep). A running area channel is looked at every half second with the same reach and stops when crowd control comes inside it or when no enemy that fights the group has stood in the blast for 1 second. Enemy players and their pets never hold a spell back. A cone (*Cone of Cold*) only counts what stands in its angle, and a mage or priest hit in melee still uses *Frost Nova* or *Psychic Scream* beside a neutral creature. A running channel stops for crowd control only 2 yards deeper inside than where the cast would be refused. Enemies immune to the spell or its school do not count towards the "3 or more enemies" rows. A player's direct order (`do blizzard` or `cast`) is carried out, and for the first 3 seconds of the channel it started, too few targets do not stop it (an idle pack has not been pulled yet); crowd control in the blast still does.
 
@@ -106,7 +106,7 @@ Damage specs of hybrid classes get `offheal` by default (Shadow priests, Element
 | Paladin (Ret) | *Lay on Hands* | *Holy Light* | - |
 | Druid (Cat/Balance) | *Regrowth*, then *Healing Touch* | *Regrowth* | - |
 
-Retribution's *Blessing of Protection* on an attacked ally sits in the same off-heal kit at critical priority.
+*Blessing of Protection* on an attacked ally sits in every paladin's class kit at critical priority.
 Off-heals outbid damage, so they fire the moment an ally enters a band; outside the bands the bot keeps its normal rotation. Out of combat only the low band (20–50%) heals. Off-heals use the same care as real heals (downranking, no wasteful casts at high health), and are never held back at or below 50% ally health (the `LowHealth` default). A Shadow priest in *Shadowform* skips the medium-band *Renew* while another healer covers the ally; at or below 50% it always heals.
 
 ### Switching off-spec behavior on and off
@@ -124,7 +124,7 @@ Healing bots pick the lowest spell rank that covers the target's missing health 
 
 ### Healer Resting Order
 
-Out of combat, when nobody is in combat and nobody is below the low-health line, a healing bot whose mana is under the drink start line (`HighMana` 65% default) sits down to drink to the stop line (`AlmostFullHealth` 90% with the item cheat, 85% otherwise) before topping up a member in the medium or almost-full band. While the bot is drinking or resuming a cut-short drink below that stop line, those top-ups and the priest's *Renew* top-up wait instead of standing the bot up; a danger heal (critical or low health) always fires immediately. A healer with no usable drink, or whose follow/meal gate refuses the drink, falls through to its heals instead of idling.
+Out of combat, when nobody is in combat and nobody is below the low-health line, a healing bot whose mana is under the drink start line (65%) sits down to drink to the stop line (`AlmostFullHealth` 90% with the item cheat, 85% otherwise) before topping up a member in the medium or almost-full band. While the bot is drinking or resuming a cut-short drink below that stop line, those top-ups and the priest's *Renew* top-up wait instead of standing the bot up; a danger heal (critical or low health) always fires immediately. A healer with no usable drink, or whose follow/meal gate refuses the drink, falls through to its heals instead of idling.
 
 In a party led by a real player, a healer below 60% mana who is drinking finishes that drink (to 90% or the aura's end) while the player stays within 60 yd on the same map, nobody in the party fights and nobody is below 60% health; another mana user gets the same hold below 40% mana. A fight, a wounded member, the player walking past 60 yd or a new map ends the hold at once and the bot runs after the group; a rest-to-full order always runs to full, and a resumed drink within 5 seconds keeps the hold. The hold never starts a new drink on top of a running one. At 90% the hold ends without standing the bot up, so drink and food run to their end beside a standing player. An explicit follow, come, summon, attack or tank attack order from the player breaks the hold at once and holds off every drink and food for the next 20 seconds unless the bot has arrived within 10 yd, the player has stood still for 5 seconds and nobody fights; rest, drink, eat or stay clears that order at once. Bot-led runs and raids keep their own rest rules unchanged.
 

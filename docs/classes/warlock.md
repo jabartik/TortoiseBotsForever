@@ -41,14 +41,14 @@ Warlocks provide sustained Shadow and Fire DPS through curses, damage-over-time 
 ### Destruction
 - Defaults to *Curse of the Elements* once trained, *Curse of Agony* before that (gated by the spellbook, no level check in the bot). The curse outranks *Immolate*, so the curse — not Immolate — lands first.
 - Delivers burst damage using *Conflagrate* (only while Immolate ticks with 7 seconds or less left) and *Shadowburn*.
-- Casts *Bane of Havoc* on the healthiest second mob by health percentage when two or more are in spell range, the current target has at least 30% health and that mob at least 40%, carries no crowd control and no Agony or Doom of this warlock; it never recasts while a Bane is already out. Curses share one slot, so the *Curse of Agony* spread leaves a Bane in place.
+- Casts *Bane of Havoc* on the healthiest second mob by health percentage when two or more are in spell range, the current target has at least 30% health and that mob at least 40%, carries no crowd control and no Agony or Doom of this warlock; it never recasts while a Bane is already out. Banes share a slot, so the *Curse of Agony* spread leaves a Bane in place. A Curse such as *Curse of the Elements* can run beside it.
 - Casts *Incinerate* as the primary nuke (extra damage while Immolate ticks) and *Shadow Bolt* before Incinerate is learned and against fire-immune enemies. Channels *Rain of Fire* on packs of 3 or more clustered enemies. *Shadowburn* fires through the shared warlock rotation on dying targets.
 - Cancels *Rain of Fire* channels if fewer than 2 enemies (not counting immune ones) remain in the target area, a mob under the party's crowd control stands in it (8 yards plus 2, or plus 5 for a sheep), or no enemy that fights the group has stood in it for 1 second; the channel is looked at every half second. *Rain of Fire* is not started while an enemy the group is not fighting yet stands inside the blast plus 2 yards.
 
 <details>
 <summary>Soul Shard harvest and Life Tap safety</summary>
 
-- **Shard Harvest:** Warlocks harvest Soul Shards organically with *Drain Soul* when targets drop to at or below 20% health. Bots keep up to 5 shards, destroying excess shards out of combat.
+- **Shard Harvest:** Warlocks harvest Soul Shards organically with *Drain Soul* when targets drop to at or below 20% health. Bots keep up to 5 shards when solo or 8 in a party, destroying excess shards out of combat.
 - **Life Tap Safety:** *Life Tap* requires personal health above the low-health line (50% default). The urgent tap fires at or below medium mana (40% default) in combat, while top-up tapping occurs only out of combat between pulls to avoid pausing spell damage. Top-up tapping stops at 85% mana.
 - **Wand threshold and finish:** Below `AiPlayerbot.LowMana` (default 15 %) the wand is the main damage and mana is kept for emergencies (*Fear*, *Banish*, life-saving casts); solo, a mob within three wand hits is finished with the wand instead of another nuke. Dedicated triggers stop active wanding when spells become affordable (not for intentional raid or low-mana wands) or crowd control is needed.
 
@@ -89,7 +89,7 @@ Warlocks provide sustained Shadow and Fire DPS through curses, damage-over-time 
 
 Bots spend one talent point per level from 10 to 60 along a preset build. The server checks each point against the class trait tree before it is spent.
 
-The presets follow the level-60 picks of Forever warlocks on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out, because a bot cannot respec. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
+The presets follow the level-60 picks of Forever warlocks on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out. Automatic levelling keeps the points already spent. Use `.bot talents <bot> reset` to re-spend a build. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
 
 | Spec Name | Role | 60 Points (Affliction / Demonology / Destruction) | Key Talents |
 | :--- | :--- | :--- | :--- |
@@ -101,5 +101,5 @@ The presets follow the level-60 picks of Forever warlocks on aotc.gg (read 2026-
 
 ## Class settings
 
-- [`AiPlayerbot.WarlockPetBySpec`](../server/settings/class-behaviour.md#aiplayerbotwarlockpetbyspec): Configures warlocks to summon the demon tailored to their active talent spec in PvE content (Affliction/Demonology toward Felhunter, Destruction toward Imp, tankless parties toward Voidwalker).
+- [`AiPlayerbot.WarlockPetBySpec`](../server/settings/class-behaviour.md#aiplayerbotwarlockpetbyspec): Configures warlocks to summon the demon tailored to their active talent spec in PvE content (Affliction/Demonology toward Felhunter, Destruction toward Imp, tankless parties toward Voidwalker). On by default.
 - [`AiPlayerbot.WarlockRaidRotation`](../server/settings/class-behaviour.md#aiplayerbotwarlockraidrotation): Opt-in raid rotation that keeps DoTs, curses and *Drain Soul* off targets that are about to die (bosses and the raid-utility curses are exempt), caps each raid DoT spread row at two extra targets, and taps for mana only when two *Shadow Bolts* cannot be paid for.

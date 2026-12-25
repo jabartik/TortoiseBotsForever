@@ -26,7 +26,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
 
 ### Protection (Tank)
 - **Pull & Engagement:** With [`AiPlayerbot.WarriorGapCloser`](../server/settings/class-behaviour.md#aiplayerbotwarriorgapcloser) on (off by default), out of combat, with a target 8-25 yards away, swaps to Battle Stance and opens with *Charge*, then swaps back to Defensive Stance. A mob already hitting a party member (a pack a rogue or healer pulled) is charged first; a crowd-controlled mob never is. In a dungeon an unengaged pack is only charged on a melee pull or attack order. Ranged pulls using bows, guns, or thrown weapons fire when line of sight or distance requires it ([`AiPlayerbot.WarriorGapCloser`](../server/settings/class-behaviour.md#aiplayerbotwarriorgapcloser)).
-- **Automatic pull-back:** In a dungeon, when the tank starts a pull on its own, it opens from range and then walks the pack back to the group, so the fight happens at the party instead of at the pack. A `pullback` order uses the same return; it ends when the tank reaches the anchor or after `AiPlayerbot.PullBackMaxReturnTime` (15 seconds).
+- **Automatic pull-back:** With the default `pull back` strategy, when the tank starts a dungeon pull from range it walks the pack back to the group, so the fight happens at the party instead of at the pack. A `pullback` order uses the same return; it ends when the tank reaches the anchor or after `AiPlayerbot.PullBackMaxReturnTime` (15 seconds).
 - **Healer Rescue:** In combat, a mob hitting the healer or another non-tank member 8-25 yards away gets *Intercept* (a Berserker Stance swap and back) when the rage left after the swap pays for it; otherwise the tank runs in and taunts.
 - **Threat Generation:**
   - Maintains *Shield Block* on cooldown, which opens up *Revenge*.
@@ -60,7 +60,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - Rests in Berserker Stance between fights, so there is no Battle/Berserker swap per pull.
 - **Feared:** breaks the fear with *Berserker Rage*, falling back to *Death Wish* when *Berserker Rage* cannot be cast (on cooldown, or not learned). Protection reads the same fear row.
 - **Snaring:** *Piercing Howl* is cast on the runner the snare pick names and only lands on a mob inside its own 10-yard radius (in a raid, only a runner beside the warrior, whatever the current target); a refused Howl falls back to *Hamstring* on that tick in a dungeon, and in a raid no Hamstring chase follows, not even when the Howl itself fails after it was picked.
-- **Execute Phase:** When targets drop below 20% health, *Execute* becomes top priority, consuming all available rage.
+- **Execute Phase:** When targets drop below 20% health, *Execute* joins the rotation. A hit spends all available rage. A miss, dodge or parry costs only the base rage.
 - **Finishing Runners:** Warriors charge and run after fleeing enemies within 25 yards per [shared runner rules](overview.md#shared-bot-behaviors); *Intercept* closes the last stretch when it is ready.
 
 ---
@@ -88,7 +88,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
 
 Bots spend one talent point per level from 10 to 60 along a preset build. The server checks each point against the class trait tree before it is spent.
 
-The presets follow the level-60 picks of Forever warriors on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out, because a bot cannot respec. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
+The presets follow the level-60 picks of Forever warriors on aotc.gg (read 2026-11-24): a talent that about 60% of that spec's level-60 players take is spent at their usual rank, while talents players take while levelling and drop by 60 are left out. Automatic levelling keeps the points already spent. Use `.bot talents <bot> reset` to re-spend a build. Points go in the preset's own order, so a levelling bot holds the final build's talents as its level allows.
 
 | Spec Name | Role | 60 Points (Arms / Fury / Protection) | Key Talents |
 | :--- | :--- | :--- | :--- |

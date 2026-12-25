@@ -307,7 +307,7 @@ nodes:
   - id: world-queues
     path: world/queues.md
     category: world
-    summary: How pool bots fill a player's dungeon party through the module's own queue and play Warsong Gulch, Arathi Basin and Alterac Valley.
+    summary: Group Finder, dungeon party fill, LookingForGroup crews and battlegrounds with pool bots.
   - id: world-economy
     path: world/economy.md
     category: world
@@ -445,8 +445,8 @@ nodes:
   - id: reference-hire-gear
     path: reference/hire-gear.md
     category: reference
-    summary: Static level-60 hire sets per class/spec/tier from the offline generator.
+    summary: Archived Turtle level-60 hire sets per class, spec and tier.
   - id: reference-forever-instances
     path: reference/forever-instances.md
     category: reference
-    summary: Generated table of the Forever instances the bots can enter, with their bosses, spawns, entrance kind and verdict.
+    summary: Generated table of Forever instances, with their bosses, spawns, entrance support and run verdict.
