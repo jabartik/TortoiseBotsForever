@@ -14059,7 +14059,6 @@
       .then(() => { fd.savedOpening = false; fdSavedRender(card, commander); });
   }
 
-  // Keep and delete, then the list again.
   // Why a keep or delete was refused. A login or an origin refusal writes nothing to the dashboard's log, so it is said here.
   function fdSavedRefused(status, reason) {
     if (status === 401) return 'Your login ran out: log in again.';
@@ -14067,6 +14066,7 @@
     return 'That did not work: ' + (reason || 'HTTP ' + status + ', see the dashboard log') + '.';
   }
 
+  // Keep and delete, then the list again.
   function fdSavedChange(card, commander, method, url, done) {
     const fd = cmdFd[commander];
     if (!fd) return;
