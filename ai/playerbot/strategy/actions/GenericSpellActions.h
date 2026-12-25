@@ -17,8 +17,10 @@ namespace ai
     // tick and the cast behind it never ran (2026-12-03: a priest stood on three attackers for 39 minutes, full mana).
     // range is the spell's max range (PlayerbotAI::GetSpellRange: the caster's combat reach for the combat index).
     inline bool SpellInCastReach(PlayerbotAI* ai, Player* bot, Unit* target, std::string const& spellName, float range,
-        SpellInfo const* info)
+        SpellInfo const* info, bool* belowMinRange = nullptr)
     {
+        if (belowMinRange)
+            *belowMinRange = false;
         if (!ai || !bot || !target || target == bot)
             return true;
         if (range == ATTACK_DISTANCE)
@@ -35,7 +37,11 @@ namespace ai
         {
             float maxRange, minRange;
             if (ai->GetSpellRange(spellName, &maxRange, &minRange))
+            {
                 canReach = distance < maxRange && distance >= minRange;
+                if (belowMinRange)
+                    *belowMinRange = distance < minRange;
+            }
         }
         return canReach;
     }

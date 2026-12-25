@@ -3301,6 +3301,7 @@ void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)
     if (lm.reachWalkOwnSide)
     {
         if ((bot->IsHostileTo(target) && dist < shotMin) ||
+            !RangedApproachInPosition(dist, lm.reachWalkRange, true) ||
             !ReachTargetInRange(ai, bot, target, lm.reachWalkSpell, lm.reachWalkRange) ||
             !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS) ||
             ExitLatchBlocks(ai, bot) || TortoiseBots::bg::BgObjectiveWalkHolds(bot))

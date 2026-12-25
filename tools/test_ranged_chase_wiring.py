@@ -16,28 +16,69 @@ MOVES = read("ai/playerbot/strategy/actions/MovementActions.cpp")
 CHASE = MOVES[MOVES.index("bool MovementAction::ChaseTo("):MOVES.index("float MovementAction::MoveDelay(")]
 REACH_H = read("ai/playerbot/strategy/actions/ReachTargetActions.h")
 REACH_CPP = read("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+SPELL_H = read("ai/playerbot/strategy/actions/GenericSpellActions.h")
+
+
+class OwnSideReviewRegressions(unittest.TestCase):
+    def test_01_dead_zone_defers_to_the_dead_zone_actions(self):
+        self.assertIn("*belowMinRange = distance < minRange;", SPELL_H)
+        self.assertIn("SpellInCastReach(ai, bot, target, spellName, range, info, belowMinRange)", REACH_H)
+        self.assertIn("ownSide ? IsWithinReach(target, &belowMinRange)", REACH_H)
+        self.assertIn("if (belowMinRange)\n                        return false;", REACH_H)
+        self.assertIn("walks = !belowMinRange && (!inLos || !inRange);", REACH_H)
+
+    def test_02_walk_stops_inside_the_casting_range(self):
+        own_watch = REACH_CPP.split("if (lm.reachWalkOwnSide)", 1)[1].split("\n    else", 1)[0]
+        self.assertIn("RangedApproachInPosition(dist, lm.reachWalkRange, true)", own_watch)
+        self.assertIn("ReachTargetInRange(", own_watch)
+
+    def test_03_hazard_dodge_runs_before_the_fixed_walk(self):
+        dodge = CHASE.index("HazardPosition hazardPosition;")
+        fixed_walk = CHASE.index('false, false, false, false, "move_reach");')
+        self.assertLess(dodge, fixed_walk)
+        block = CHASE[dodge:fixed_walk]
+        self.assertIn("endPoint.x == hazardPoint.x && endPoint.y == hazardPoint.y ? botPoint : endPoint", block)
+        self.assertLess(block.index("hazardRangeOffset, true"), block.index("hazardRangeOffset, false"))
+        self.assertIn("if (rightOnFloor && (!ownSide || IsValidPosition(", block)
+        self.assertIn("if (!endValid || !endPosition.isValid())\n            return false;", block)
+
+    def test_04_floor_rule_reads_the_fixed_slot_before_walking(self):
+        start = CHASE.index("ai::MagmaPoint const radial")
+        pick = CHASE[start:CHASE.index("WorldPosition endPosition", start)]
+        self.assertIn("ai::ApproachPoint slot{endPoint.x, endPoint.y, endPoint.z};", pick)
+        self.assertIn("if (targetChaseFloorSinks() || chaseSlotSinks(target, slot))", pick)
+        self.assertIn("chaseFloorWalkGoal(slot, target)", pick)
+        self.assertEqual(CHASE.count("ai::ChaseSlotSinks(target.z, slot.z, kMaxWaypointDrop,"), 1)
+
+    def test_05_outdoor_magma_hold_runs_before_the_fixed_walk(self):
+        self.assertIn("if (ownSide && !bot->GetMap()->IsDungeon() && HoldChaseOutOfMagma(obj, distance, angle))", CHASE)
+        self.assertLess(CHASE.index("if (ownSide && !bot->GetMap()->IsDungeon()"),
+                        CHASE.index("return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);"))
 
 
 class RangedChaseWiring(unittest.TestCase):
     def test_turn_and_walk_cannot_move_a_checked_slot_into_lava(self):
         self.assertIn("bool const ownSide = UsesOwnSideReach(distance);", CHASE)
-        start = CHASE.index("if (ownSide)")
-        walk = CHASE[start:CHASE.index("// dmn-r10", start)]
-        self.assertIn("obj->GetAbsoluteAngle(bot)", walk)
-        self.assertNotIn("GetOrientation()", walk)
+        start = CHASE.index("ai::MagmaPoint const radial")
+        bearing = CHASE[start:CHASE.index("endPoint =", start)]
+        self.assertIn("obj->GetAbsoluteAngle(bot)", bearing)
+        self.assertNotIn("GetOrientation()", bearing)
+        walk = CHASE[CHASE.rindex("if (ownSide)"):CHASE.index("MotionMaster& mm")]
         self.assertIn('return MoveTo(obj->GetMapId(), x, y, z, false, false, false, false, "move_reach");', walk)
-        self.assertNotIn("MoveChase", walk)
         point = MOVES[MOVES.index(" bool MovementAction::MoveTo2("):MOVES.index("bool MovementAction::MoveTo(uint32")]
         checked = point[point.index("RouteEntersMagma(bot, startPos, movePath, magmaAt)"):
                         point.index("if (!DispatchMovement(")]
         self.assertIn('RefuseMagmaMove(bot, lastMove, endPos, magmaAt, &startPos, "route");\n        return false;', checked)
-        self.assertIn("SideRoomWalkRefused(ai, bot,", walk)
-        self.assertIn("LedgeHoldWalkRefused(ai, bot,", walk)
+        start = CHASE.index("if (ownSide)")
+        guards = CHASE[start:CHASE.index("// dmn-r10", start)]
+        self.assertIn("SideRoomWalkRefused(ai, bot,", guards)
+        self.assertIn("LedgeHoldWalkRefused(ai, bot,", guards)
         self.assertIn("FightTetherAllowsPoint(ai, bot, x, y, z)", walk)
 
     def test_castable_reach_does_not_walk_to_the_inner_stop_band(self):
-        self.assertIn("ownSide ? IsWithinReach(target)", REACH_H)
-        self.assertIn("UsesOwnSideReach(range) ? !IsWithinReach(target)", REACH_H)
+        self.assertIn("if (rangedReach && UsesOwnSideReach(range))", REACH_H)
+        self.assertIn("bool const inRange = IsWithinReach(target, &belowMinRange);", REACH_H)
+        self.assertIn("walks = !belowMinRange && (!inLos || !inRange);", REACH_H)
 
     def test_key_off_by_default(self):
         self.assertIn('rangedChaseOwnSide = config.GetBoolDefault("AiPlayerbot.RangedChaseOwnSide", false);',
@@ -90,10 +131,11 @@ class ChaseSlotFloorWiring(unittest.TestCase):
     KEY = "TortoiseBots.Run.ChaseSlotFloor"
 
     def setUp(self):
-        start = CHASE.index("ai::ChaseSlotFacts facts;")
-        self.start = start
+        self.start = CHASE.index("if (chaseSlotSinks(target, slot))")
         self.launch = CHASE.index("if (distance <= 0.0f) mm.MoveChase((Unit*)obj);")
-        self.block = CHASE[start:self.launch]
+        self.block = CHASE[self.start:self.launch]
+        start = CHASE.index("auto const chaseSlotSinks")
+        self.rule = CHASE[start:CHASE.index("const G3D::Vector3 directionToTarget", start)]
 
     def test_key_off_by_default_and_read_at_config_load(self):
         tuning = read("forever/src/host/run/TbRunTuning.cpp")
@@ -111,15 +153,16 @@ class ChaseSlotFloorWiring(unittest.TestCase):
     def test_scope(self):
         for fact in ("tuning::ChaseSlotFloorOn()", "bot->GetMap()->IsDungeon()", "chaseFloorExempt",
                      "run::BotInLiveRun(bot)", "playerOrdered", "ai->IsRealPlayer()", "distance"):
-            self.assertIn(fact, self.block)
+            self.assertIn(fact, self.rule)
 
     def test_slot_and_ring_are_the_cores_own_near_points(self):
-        self.assertIn("obj->GetNearPoint(bot, slot.x, slot.y, slot.z, distance, obj->ToAbsoluteAngle(angle));", self.block)
-        self.assertIn("obj->GetNearPoint(bot, x, y, z, distance, bearing);", self.block)
-        self.assertIn("ai::ChaseSlotSinks(target.z, slot.z, kMaxWaypointDrop,", self.block)
+        self.assertIn("obj->GetNearPoint(bot, slot.x, slot.y, slot.z, distance, obj->ToAbsoluteAngle(angle));", self.rule)
+        self.assertIn("obj->GetNearPoint(bot, x, y, z, distance, bearing);", self.rule)
+        self.assertIn("ai::ChaseSlotSinks(target.z, slot.z, kMaxWaypointDrop,", self.rule)
 
     def test_a_sinking_read_walks_and_returns(self):
-        level = self.block.index("SameLevelFloorHeight(bot->GetMap(), slot.x, slot.y, target.z, levelZ)")
+        self.assertIn("SameLevelFloorHeight(bot->GetMap(), slot.x, slot.y, fallback.z, levelZ)", self.rule)
+        level = self.block.index("chaseFloorWalkGoal(slot, target)")
         walk = self.block.index("if (MoveTo(obj->GetMapId(), goal.x, goal.y, goal.z))")
         self.assertLess(level, walk)
         for word in ("MoveChase", "unreachable", "TeleportTo", "NearTeleportTo", "DropAttackTarget"):
@@ -136,13 +179,13 @@ class ChaseSlotFloorWiring(unittest.TestCase):
 
     def test_a_good_walk_under_way_is_kept(self):
         keep = self.block.index("ai::ChaseSlotKeepWalk(")
-        self.assertLess(self.block.index("ai::ChaseSlotSinks("), keep)
+        self.assertLess(self.block.index("chaseSlotSinks(target, slot)"), keep)
         self.assertLess(keep, self.block.index("MoveTo(obj->GetMapId()"))
         self.assertIn("GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE", self.block)
 
     def test_the_rule_writes_one_run_event(self):
-        note = self.block.index("TortoiseBots::run::BotRunNoteChaseFloor(bot, targetUnit, slot.z);")
-        self.assertLess(self.block.index("ai::ChaseSlotSinks("), note)
+        note = self.rule.index("TortoiseBots::run::BotRunNoteChaseFloor(bot, targetUnit, slot.z);")
+        self.assertLess(self.rule.index("ai::ChaseSlotSinks("), note)
         self.assertIn("void BotRunNoteChaseFloor(Player* member, Unit const* target, float slotZ);",
                       read("forever/src/host/run/TbRunHooks.h"))
         run = read("forever/src/host/run/TbRun.cpp")

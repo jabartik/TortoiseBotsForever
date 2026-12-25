@@ -6073,6 +6073,10 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         sServerFacade.GetChaseTarget(bot) == obj)
         ai->StopMoving();
 
+    // MoveTo checks the destination and route in instances. The chase's outdoor retry hold also applies to point walks.
+    if (ownSide && !bot->GetMap()->IsDungeon() && HoldChaseOutOfMagma(obj, distance, angle))
+        return true;
+
     // A target out of line of sight is approached the way a far one is: by path to the
     // target itself. The straight-line chase point below is snapped to the ground and
     // must be visible from the bot (IsValidPosition), so for a target inside a mine
@@ -6101,17 +6105,6 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             (!playerOrdered &&
                 ai::LedgeHoldWalkRefused(ai, bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ())))
             return false;
-
-        // A core chase can rotate a dry slot into magma between checks. Book a fixed world point through MoveTo's guards.
-        float x = obj->GetPositionX(), y = obj->GetPositionY(), z = obj->GetPositionZ();
-        obj->GetNearPoint(bot, x, y, z, distance, obj->GetAbsoluteAngle(bot));
-        if (anchored && !ClampMoveToBossAnchor(ai, bot, x, y, z))
-            return false;
-        if (chased && bot->IsHostileTo(chased) && !ai::FightTetherAllowsPoint(ai, bot, x, y, z))
-            return false;
-        if (IsHazardNearPosition(WorldPosition(obj->GetMapId(), x, y, z)))
-            return false;
-        return MoveTo(obj->GetMapId(), x, y, z, false, false, false, false, "move_reach");
     }
 
     // dmn-r10 (Codex r10): THE gate of the core chase under a stand pull's leash. Every branch below that starts or keeps a chase
@@ -6121,7 +6114,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // same MoveTo2 judge and route object as the hostile reach), and StandLeashRouteSupervise ends any chase started elsewhere.
     // Codex r19: the route checked is the one the generator walks: its offset near point (distance at the final angle), not the
     // target's own position.
-    if (ai::StandLeashHoldsMember(ai, bot))
+    if (!ownSide && ai::StandLeashHoldsMember(ai, bot))
     {
         float chaseX = obj->GetPositionX(), chaseY = obj->GetPositionY(), chaseZ = obj->GetPositionZ();
         if (distance > 0.0f)
@@ -6136,7 +6129,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // hand-off above (a MoveTo to the target itself, guarded by MoveTo) and
     // before the point move and core chase below; `angle` is the final one
     // MoveChase gets, so the guard plans against the slot the core walks to.
-    if (HoldChaseOutOfMagma(obj, distance, angle))
+    if (!ownSide && HoldChaseOutOfMagma(obj, distance, angle))
         return true;
 
     Unit const* targetUnit = obj->ToUnit();
@@ -6148,12 +6141,73 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             targetUnit->HasUnitMovementFlag(MOVEMENTFLAG_SWIMMING) ||
             sServerFacade.IsUnderwater(const_cast<Unit*>(targetUnit))));
 
+    auto const targetChaseFloorSinks = [&]()
+    {
+        float clampedTargetZ = obj->GetPositionZ();
+        bot->UpdateAllowedPositionZ(obj->GetPositionX(), obj->GetPositionY(), clampedTargetZ);
+        return obj->GetPositionZ() - clampedTargetZ > kMaxWaypointDrop;
+    };
+    auto const chaseSlotSinks = [&](ai::ApproachPoint const& target, ai::ApproachPoint& slot)
+    {
+        ai::ChaseSlotFacts facts;
+        facts.keyOn = TortoiseBots::run::tuning::ChaseSlotFloorOn();
+        facts.dungeon = bot->GetMap()->IsDungeon();
+        facts.floorExempt = chaseFloorExempt;
+        facts.liveRun = facts.keyOn && TortoiseBots::run::BotInLiveRun(bot);
+        facts.playerOrdered = playerOrdered;
+        facts.realPlayer = ai->IsRealPlayer();
+        facts.distance = distance;
+        if (!ai::ChaseSlotRuleApplies(facts))
+            return false;
+
+        if (!ownSide)
+            obj->GetNearPoint(bot, slot.x, slot.y, slot.z, distance, obj->ToAbsoluteAngle(angle));
+        auto const ringZ = [&](float bearing)
+        {
+            float x = target.x, y = target.y, z = target.z;
+            obj->GetNearPoint(bot, x, y, z, distance, bearing);
+            return z;
+        };
+        if (!ai::ChaseSlotSinks(target.z, slot.z, kMaxWaypointDrop, ringZ))
+            return false;
+
+        TortoiseBots::run::BotRunNoteChaseFloor(bot, targetUnit, slot.z);
+        return true;
+    };
+    auto const chaseFloorWalkGoal = [&](ai::ApproachPoint const& slot, ai::ApproachPoint const& fallback)
+    {
+        float levelZ = fallback.z;
+        bool const levelFound = SameLevelFloorHeight(bot->GetMap(), slot.x, slot.y, fallback.z, levelZ);
+        return ai::ChaseSlotWalkGoal(slot, levelFound, levelZ, fallback);
+    };
+
     const G3D::Vector3 directionToTarget = (targetPoint - botPoint).directionOrZero();
     G3D::Vector3 endPoint = botPoint + (directionToTarget * std::min(distance, distanceToTarget));
+    if (ownSide)
+    {
+        // GetNearPoint can try other bearings for sight. A checked walk needs a point independent of the target's facing.
+        ai::ApproachPoint const target{obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()};
+        float const slotDistance = distance + BoundingRadius(obj) + BoundingRadius(bot);
+        ai::MagmaPoint const radial = ai::ChaseGoalPoint(target.x, target.y, 0.0f, slotDistance, obj->GetAbsoluteAngle(bot));
+        endPoint = G3D::Vector3(radial.x, radial.y, target.z);
+        if (!chaseFloorExempt)
+        {
+            bot->UpdateAllowedPositionZ(endPoint.x, endPoint.y, endPoint.z);
+            if (bot->GetMap() && bot->GetMap()->IsDungeon())
+            {
+                ai::ApproachPoint slot{endPoint.x, endPoint.y, endPoint.z};
+                if (targetChaseFloorSinks() || chaseSlotSinks(target, slot))
+                {
+                    ai::ApproachPoint const goal = chaseFloorWalkGoal(slot, target);
+                    endPoint = G3D::Vector3(goal.x, goal.y, goal.z);
+                }
+            }
+        }
+    }
     WorldPosition endPosition(obj->GetMapId(), endPoint.x, endPoint.y, endPoint.z);
     bool endValid = endPosition.isValid();
     bool holdForHazard = false;
-    if (!chaseFloorExempt)
+    if (!ownSide && !chaseFloorExempt)
     {
         float floorZ = endPoint.z;
         if (SameLevelFloorHeight(bot->GetMap(), endPoint.x, endPoint.y, endPoint.z, floorZ))
@@ -6179,14 +6233,16 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         // Try to generate a nearby position outside the hazard
         const G3D::Vector3 hazardPoint = hazardPosition.first.GetVector3();
         const float hazardRangeOffset = hazardPosition.second * 1.5f;
+        // A hazard centred on the fixed slot supplies no bearing for a sideways step.
+        G3D::Vector3 const dodgeFrom = ownSide && endPoint.x == hazardPoint.x && endPoint.y == hazardPoint.y ? botPoint : endPoint;
 
         if (anchored)
         {
             // A live boss anchor: both dodges, left then right, are clamped onto the circle and must clear the hazard,
             // stand on the platform floor and pass the hazard and navigation checks; the first that passes is taken,
             // and with neither the chase is held this tick.
-            const G3D::Vector3 left = CalculatePerpendicularPoint(endPoint, hazardPoint, hazardRangeOffset, true).GetVector3();
-            const G3D::Vector3 right = CalculatePerpendicularPoint(endPoint, hazardPoint, hazardRangeOffset, false).GetVector3();
+            const G3D::Vector3 left = CalculatePerpendicularPoint(dodgeFrom, hazardPoint, hazardRangeOffset, true).GetVector3();
+            const G3D::Vector3 right = CalculatePerpendicularPoint(dodgeFrom, hazardPoint, hazardRangeOffset, false).GetVector3();
             const float dodgeXs[2] = {left.x, right.x};
             const float dodgeYs[2] = {left.y, right.y};
             float dodgeX = 0.0f;
@@ -6211,12 +6267,12 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         }
         else
         {
-            // The original dodge, unchanged without an anchor.
+            float const floorReferenceZ = ownSide ? endPoint.z : botPoint.z;
             // Generate point translated to the left
-            G3D::Vector3 possibleEndPoint = CalculatePerpendicularPoint(endPoint, hazardPoint, hazardRangeOffset, true).GetVector3();
+            G3D::Vector3 possibleEndPoint = CalculatePerpendicularPoint(dodgeFrom, hazardPoint, hazardRangeOffset, true).GetVector3();
             float leftFloorZ = possibleEndPoint.z;
             bool const leftOnFloor = chaseFloorExempt ||
-                SameLevelFloorHeight(bot->GetMap(), possibleEndPoint.x, possibleEndPoint.y, botPoint.z, leftFloorZ);
+                SameLevelFloorHeight(bot->GetMap(), possibleEndPoint.x, possibleEndPoint.y, floorReferenceZ, leftFloorZ);
 
             // Check if point is valid
             WorldPosition possibleEndPosition(bot->GetMapId(), possibleEndPoint.x, possibleEndPoint.y, leftFloorZ);
@@ -6229,11 +6285,12 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             else
             {
                 // Generate point translated to the right
-                possibleEndPoint = CalculatePerpendicularPoint(endPoint, hazardPoint, hazardRangeOffset, false).GetVector3();
+                possibleEndPoint = CalculatePerpendicularPoint(dodgeFrom, hazardPoint, hazardRangeOffset, false).GetVector3();
                 float rightFloorZ = possibleEndPoint.z;
                 bool const rightOnFloor = chaseFloorExempt ||
-                    SameLevelFloorHeight(bot->GetMap(), possibleEndPoint.x, possibleEndPoint.y, botPoint.z, rightFloorZ);
-                if (rightOnFloor)
+                    SameLevelFloorHeight(bot->GetMap(), possibleEndPoint.x, possibleEndPoint.y, floorReferenceZ, rightFloorZ);
+                if (rightOnFloor && (!ownSide || IsValidPosition(
+                    WorldPosition(bot->GetMapId(), possibleEndPoint.x, possibleEndPoint.y, rightFloorZ), botPosition)))
                 {
                     endPosition.x = possibleEndPoint.x;
                     endPosition.y = possibleEndPoint.y;
@@ -6246,6 +6303,16 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
                 }
             }
         }
+    }
+
+    if (ownSide)
+    {
+        if (!endValid || !endPosition.isValid())
+            return false;
+        float const x = endPosition.getX(), y = endPosition.getY(), z = endPosition.getZ();
+        if (chased && bot->IsHostileTo(chased) && !ai::FightTetherAllowsPoint(ai, bot, x, y, z))
+            return false;
+        return MoveTo(obj->GetMapId(), x, y, z, false, false, false, false, "move_reach");
     }
 
     MotionMaster& mm = *bot->GetMotionMaster();
@@ -6366,9 +6433,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // floor. Preserve distance/angle and route via MoveTo (KeepStairNavmeshZ) instead.
     if (bot->GetMap() && bot->GetMap()->IsDungeon() && !chaseFloorExempt)
     {
-        float clampedTargetZ = obj->GetPositionZ();
-        bot->UpdateAllowedPositionZ(obj->GetPositionX(), obj->GetPositionY(), clampedTargetZ);
-        if (obj->GetPositionZ() - clampedTargetZ > kMaxWaypointDrop)
+        if (targetChaseFloorSinks())
         {
             float destX = obj->GetPositionX();
             float destY = obj->GetPositionY();
@@ -6376,11 +6441,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             if (distance > 0.0f)
             {
                 obj->GetNearPoint(bot, destX, destY, destZ, distance, obj->ToAbsoluteAngle(angle));
-                float slotFloorZ = obj->GetPositionZ();
-                if (SameLevelFloorHeight(bot->GetMap(), destX, destY, obj->GetPositionZ(), slotFloorZ))
-                    destZ = slotFloorZ;
-                else
-                    destZ = obj->GetPositionZ();
+                destZ = chaseFloorWalkGoal({destX, destY, destZ}, {destX, destY, obj->GetPositionZ()}).z;
             }
             if (MoveTo(obj->GetMapId(), destX, destY, destZ))
                 return true;
@@ -6395,48 +6456,27 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             // TortoiseBots.Run.ChaseSlotFloor (RangedApproachPolicy.h): the target's own spot is fine, the slot the core would walk
             // to may not be. Read once when a chase starts (a running chase returned above). A sinking read is a walk, and its
             // answer is returned: a refused walk keeps the target and the order, and no chase is started or left behind.
-            ai::ChaseSlotFacts facts;
-            facts.keyOn = TortoiseBots::run::tuning::ChaseSlotFloorOn();
-            facts.dungeon = bot->GetMap()->IsDungeon();
-            facts.floorExempt = chaseFloorExempt;
-            facts.liveRun = facts.keyOn && TortoiseBots::run::BotInLiveRun(bot);
-            facts.playerOrdered = playerOrdered;
-            facts.realPlayer = ai->IsRealPlayer();
-            facts.distance = distance;
-            if (ai::ChaseSlotRuleApplies(facts))
+            ai::ApproachPoint const target{obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()};
+            ai::ApproachPoint slot = target;
+            if (chaseSlotSinks(target, slot))
             {
-                ai::ApproachPoint const target{obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()};
-                ai::ApproachPoint slot = target;
-                obj->GetNearPoint(bot, slot.x, slot.y, slot.z, distance, obj->ToAbsoluteAngle(angle));
-                auto const ringZ = [&](float bearing)
+                // A walk that still ends in reach of the target is kept: the side comes from where the bot stands now.
+                if (!bot->IsStopped() && !bot->movespline->Finalized() &&
+                    bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE)
                 {
-                    float x = target.x, y = target.y, z = target.z;
-                    obj->GetNearPoint(bot, x, y, z, distance, bearing);
-                    return z;
-                };
-                if (ai::ChaseSlotSinks(target.z, slot.z, kMaxWaypointDrop, ringZ))
-                {
-                    TortoiseBots::run::BotRunNoteChaseFloor(bot, targetUnit, slot.z);
-                    // A walk that still ends in reach of the target is kept: the side comes from where the bot stands now.
-                    if (!bot->IsStopped() && !bot->movespline->Finalized() &&
-                        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE)
-                    {
-                        G3D::Vector3 const end = bot->movespline->FinalDestination();
-                        float const reach = distance + bot->GetCombatReach() + (targetUnit ? targetUnit->GetCombatReach() : 0.0f);
-                        if (ai::ChaseSlotKeepWalk({end.x, end.y, end.z}, target, reach, kMaxWaypointDrop))
-                            return true;
-                    }
-                    float levelZ = target.z;
-                    bool const levelFound = SameLevelFloorHeight(bot->GetMap(), slot.x, slot.y, target.z, levelZ);
-                    ai::ApproachPoint const goal = ai::ChaseSlotWalkGoal(slot, levelFound, levelZ, target);
-                    if (MoveTo(obj->GetMapId(), goal.x, goal.y, goal.z))
+                    G3D::Vector3 const end = bot->movespline->FinalDestination();
+                    float const reach = distance + bot->GetCombatReach() + (targetUnit ? targetUnit->GetCombatReach() : 0.0f);
+                    if (ai::ChaseSlotKeepWalk({end.x, end.y, end.z}, target, reach, kMaxWaypointDrop))
                         return true;
-                    // An older chase left idle would take a new slot by itself when the target moves or turns, and sink after
-                    // all: it ends here. The target and the order stay.
-                    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
-                        ai->StopMoving();
-                    return false;
                 }
+                ai::ApproachPoint const goal = chaseFloorWalkGoal(slot, target);
+                if (MoveTo(obj->GetMapId(), goal.x, goal.y, goal.z))
+                    return true;
+                // An older chase left idle would take a new slot by itself when the target moves or turns, and sink after
+                // all: it ends here. The target and the order stay.
+                if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+                    ai->StopMoving();
+                return false;
             }
         }
     }

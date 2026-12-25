@@ -122,15 +122,17 @@ namespace ai
         std::size_t keepSearches = 0);
 
     inline bool ReachTargetInRange(PlayerbotAI* ai, Player* bot, Unit* target, std::string const& spellName,
-        float range, bool meleeFallback = false)
+        float range, bool meleeFallback = false, bool* belowMinRange = nullptr)
     {
         if (!spellName.empty())
         {
             uint32 const spellId = ai->GetAiObjectContext()->GetValue<uint32>("spell id", spellName)->Get();
             SpellInfo const* info = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
             if (info)
-                return SpellInCastReach(ai, bot, target, spellName, range, info);
+                return SpellInCastReach(ai, bot, target, spellName, range, info, belowMinRange);
         }
+        if (belowMinRange)
+            *belowMinRange = false;
         return meleeFallback ? bot->IsWithinMeleeRange(target) : bot->GetDistance(target) <= range;
     }
 
@@ -239,15 +241,14 @@ namespace ai
                 bool const rangedReach = range > ATTACK_DISTANCE && !RequiresAttackableTarget();
                 bool const ownSide = rangedReach && UsesOwnSideReach(range);
 
-                // A ranged reach that is still walking its approach stops the
-                // moment the target is in casting range and in sight: the
-                // booked walk runs past the stop band whenever the target
-                // closes the gap on its own, and the next tick would
-                // re-book it while the cast is already possible.
                 if (rangedReach)
                 {
-                    bool const inRange = ownSide ? IsWithinReach(target) :
+                    bool belowMinRange = false;
+                    bool const inRange = ownSide ? IsWithinReach(target, &belowMinRange) :
                         RangedApproachInPosition(distanceToTarget, range, true);
+                    // A reach closes a gap. The hunter's dead-zone actions decide whether to back out or switch weapons.
+                    if (belowMinRange)
+                        return false;
                     if (inLos && inRange &&
                         !TortoiseBots::bg::BgObjectiveWalkHolds(bot))
                     {
@@ -1516,7 +1517,7 @@ namespace ai
         // distance on friendly targets (e.g. Blessing of Protection/Freedom).
         virtual bool RequiresAttackableTarget() const { return false; }
 
-        bool IsWithinReach(Unit* target)
+        bool IsWithinReach(Unit* target, bool* belowMinRange = nullptr)
         {
             if (!target)
                 return false;
@@ -1524,7 +1525,7 @@ namespace ai
             // so the reach asks it too. The old exact-centre test against Spell::CalcMinMaxRange said "out of reach" to a
             // point-blank spell the cast could already start (the two disagreed by one body radius), and the reach, pushed
             // above its own cast, won every tick while the cast behind it never ran (2026-12-03: 39 minutes, three attackers).
-            return ReachTargetInRange(ai, bot, target, spellName, range, range <= 0.0f && RequiresAttackableTarget());
+            return ReachTargetInRange(ai, bot, target, spellName, range, range <= 0.0f && RequiresAttackableTarget(), belowMinRange);
         }
 
         virtual bool isUseful() override
@@ -1577,20 +1578,18 @@ namespace ai
                             return false;
                         }
 
-                        // Force move if not in los
+                        bool const rangedReach = range > ATTACK_DISTANCE && !RequiresAttackableTarget();
+                        bool const inLos = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
                         bool walks = true;
-                        if (bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+                        if (rangedReach && UsesOwnSideReach(range))
                         {
-                            // A ranged reach stands at the stop band inside
-                            // the range envelope, not at the rim or the
-                            // target: a bot there casts instead of moving.
-                            if (range > ATTACK_DISTANCE && !RequiresAttackableTarget())
-                                walks = UsesOwnSideReach(range) ? !IsWithinReach(target)
-                                    : !RangedApproachInPosition(bot->GetDistance(target), range, true);
-                            // Check if the bot is already on the range required
-                            else
-                                walks = !IsWithinReach(target);
+                            bool belowMinRange = false;
+                            bool const inRange = IsWithinReach(target, &belowMinRange);
+                            walks = !belowMinRange && (!inLos || !inRange);
                         }
+                        else if (inLos)
+                            walks = rangedReach ? !RangedApproachInPosition(bot->GetDistance(target), range, true)
+                                                : !IsWithinReach(target);
 
                         // Every buff's walk passes here (BuffWalkPolicy.h): the reach of the party, tank and greater buffs,
                         // the totem's and the soulstone's. A player's own order of this walk is carried out.
