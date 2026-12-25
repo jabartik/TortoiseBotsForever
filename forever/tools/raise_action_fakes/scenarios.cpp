@@ -8,6 +8,7 @@
 #include <list>
 #include <map>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -85,10 +86,14 @@ struct Map
 
 struct Unit
 {
+    virtual ~Unit() = default;
     ObjectGuid guid;
+    std::string name;
     float x = 0.0f, y = 0.0f, z = 0.0f;
     bool alive = true;
     ObjectGuid GetGUID() const { return guid; }
+    std::string const& GetName() const { return name; }
+    Player* ToPlayer();
     float GetPositionX() const { return x; }
     float GetPositionY() const { return y; }
     float GetPositionZ() const { return z; }
@@ -110,6 +115,7 @@ static std::vector<Player*> const& LiveGroupMembers(Group* group) { return group
 struct Player : Unit
 {
     Group* group = nullptr;
+    bool realPlayer = false;
     Group* GetGroup() const { return group; }
     bool HasPlayerFlag(PlayerFlags) const { return false; }
     bool IsResurrectRequested() const { return false; }
@@ -120,6 +126,8 @@ struct Player : Unit
     bool IsInCombat() const { return false; }
     bool IsWithinLOSInMap(Unit const*, int) const { return g_world.sight; }
 };
+
+Player* Unit::ToPlayer() { return dynamic_cast<Player*>(this); }
 
 WorldPosition::WorldPosition(Unit const* unit) : x(unit->x), y(unit->y), z(unit->z) {}
 
@@ -250,6 +258,11 @@ public:
     std::map<uint64, Unit> packUnits;
 
     Player* GetLiveMaster() { return master; }
+    bool IsRealPlayer(Unit* unit) const
+    {
+        Player* const player = unit->ToPlayer();
+        return player && player->realPlayer;
+    }
     Unit* GetUnit(ObjectGuid const& guid)
     {
         for (Pack const& pack : g_world.packs)
@@ -274,11 +287,14 @@ public:
     void PartyRaiseSayManaOnce(Unit* target);
     void PartyRaiseSayEnemiesOnce(Unit* target);
     void PartyRaiseSayNoWayOnce(Unit* target, bool stalled = false);
-    void TellPlayer(Player*, std::string const& line, PlayerbotSecurityLevel, bool)
+    void TellPlayer(Player* recipient, std::string line, PlayerbotSecurityLevel, bool,
+        bool = false, std::string_view recipientSuffix = {})
     {
+        if (recipient == master)
+            line += recipientSuffix;
         said.push_back(line);
         saidEnemies += line.find("enemies") != std::string::npos;
-        saidNoWay += line.find("cannot find a way") != std::string::npos;
+        saidNoWay += line.find("I find no way there.") != std::string::npos;
     }
     void PartyRaiseManaHoldReset() {}
     bool PartyRaiseWalkPaused(Unit*) { return walkPaused; }
@@ -382,8 +398,11 @@ struct Stage
         g_now += 100000;
         bot.guid.id = 1;
         body.guid.id = 2;
+        body.name = "Abcdefghijkl";
         body.alive = false;
         body.x = g_world.bodyX = bodyX;
+        player.name = "Mnopqrstuvwx";
+        player.realPlayer = true;
         ai.bot = &bot;
         ai.master = &player;
         action = new ai::ReachPartyMemberToResurrectAction(&ai);
@@ -775,13 +794,13 @@ static void TheReasonIsSaidInWords()
         g_world.shortOfBodyYd = 15.0f;
         for (int i = 0; i < 60; ++i) // half a minute, so the refused way is read again
             s.Tick();
-        CHECK(s.ai.said == std::vector<std::string>{ "I cannot find a way to the body." });
+        CHECK(s.ai.said == std::vector<std::string>{ "I cannot reach Abcdefghijkl, I find no way there." });
     }
     Stage s(100.0f);
     g_world.packs.push_back(Pack{ 60.0f, 0.0f, 5.0f, 9 });
     for (int i = 0; i < 60; ++i)
         s.Tick();
-    CHECK(s.ai.said == std::vector<std::string>{ "I cannot reach the body because there are enemies in between." });
+    CHECK(s.ai.said == std::vector<std::string>{ "I cannot reach Abcdefghijkl, there are enemies in between." });
 }
 
 static void BuffWalkCannotPullTheHealerBack()
@@ -827,7 +846,7 @@ static void AStalledHealerSpeaksOnceAndKeepsTrying()
             CHECK(s.ai.said.empty());
     }
     CHECK(s.ai.said == std::vector<std::string>{
-        "I am not getting closer to you. You can wait, or release and come back in." });
+        "I am not getting closer to Mnopqrstuvwx. You can wait, or release and come back in." });
 }
 
 static void TheWayIsCheckedBeforeMana()
@@ -841,7 +860,7 @@ static void TheWayIsCheckedBeforeMana()
         s.ai.manaShort = true;
         g_world.packs.push_back(Pack{ 60.0f, 0.0f, 5.0f, 9 });
         s.StandsStill(1);
-        CHECK(s.ai.said == std::vector<std::string>{ "I cannot reach you because there are enemies in between. "
+        CHECK(s.ai.said == std::vector<std::string>{ "I cannot reach Mnopqrstuvwx, there are enemies in between. "
             "You can wait, or release and come back in." });
     }
     for (float distance : { 20.0f, 100.0f })
@@ -849,7 +868,7 @@ static void TheWayIsCheckedBeforeMana()
         Stage s(distance);
         s.ai.manaShort = true;
         s.StandsStill(62);
-        CHECK(s.ai.said == std::vector<std::string>{ "I need mana first before I can raise a party member." });
+        CHECK(s.ai.said == std::vector<std::string>{ "I need mana first, then I raise Abcdefghijkl." });
         CHECK(g_world.searches > 0 || distance == 20.0f);
         s.ai.manaShort = false;
         s.Tick();

@@ -134,14 +134,16 @@ static void TestRaisePick()
     CHECK(RaiseWalkLegYd(60.0f) == 8.0f);
     CHECK(RaiseWalkLegYd(45.0f) == 5.0f);
 
-    CHECK(RaiseManaLine() == "I need mana first before I can raise a party member.");
-    CHECK(RaiseEnemiesLine(false) == "I cannot reach the body because there are enemies in between.");
-    CHECK(RaiseEnemiesLine(true) == "I cannot reach you because there are enemies in between. "
-        "You can wait, or release and come back in.");
-    CHECK(RaiseNoWayLine(false, false) == "I cannot find a way to the body.");
-    CHECK(RaiseNoWayLine(true, false) == "I cannot find a way to you. You can wait, or release and come back in.");
-    CHECK(RaiseNoWayLine(false, true) == "I am not getting closer to the body. You can wait while I keep trying.");
-    CHECK(RaiseNoWayLine(true, true) == "I am not getting closer to you. You can wait, or release and come back in.");
+    std::string const bodyName = "Abcdefghijkl";
+    CHECK(RaiseManaLine(bodyName) == "I need mana first, then I raise Abcdefghijkl.");
+    CHECK(RaiseEnemiesLine(bodyName) == "I cannot reach Abcdefghijkl, there are enemies in between.");
+    CHECK(RaiseNoWayLine(bodyName, false) == "I cannot reach Abcdefghijkl, I find no way there.");
+    CHECK(RaiseNoWayLine(bodyName, true) == "I am not getting closer to Abcdefghijkl.");
+    CHECK(RaiseManaLine(bodyName).size() < 255);
+    CHECK((RaiseEnemiesLine(bodyName) + kRaiseReleaseAdvice).size() < 255);
+    CHECK((RaiseNoWayLine(bodyName, false) + kRaiseReleaseAdvice).size() < 255);
+    CHECK((RaiseNoWayLine(bodyName, true) + kRaiseReleaseAdvice).size() < 255);
+    CHECK((RaiseNoWayLine(bodyName, true) + kRaiseStallAdvice).size() < 255);
     std::map<RaiseTargetKey, std::uint8_t> said;
     RaiseTargetKey const death = RaiseKeyFor(7, 1000);
     CHECK(RaiseLineFresh(said, death, kRaiseNoWaySaid));
@@ -165,13 +167,20 @@ static void TestRaiseStall()
     }
     CHECK(watch.Watch(death, 550.0f, 37000));
     CHECK(!watch.Watch(death, 524.0f, 38000));
+    CHECK(!watch.Watch(death, 524.0f, 48000));
+    CHECK(!watch.Watch(death, 524.0f, 58000));
     CHECK(watch.Watch(death, 524.0f, 68000));
-    CHECK(!watch.Watch(RaiseKeyFor(7, 2000), 524.0f, 70000));
-    CHECK(watch.Watch(RaiseKeyFor(7, 2000), 524.0f, 100000));
+    RaiseTargetKey const newDeath = RaiseKeyFor(7, 2000);
+    CHECK(!watch.Watch(newDeath, 524.0f, 70000));
+    CHECK(!watch.Watch(newDeath, 524.0f, 80000));
+    CHECK(!watch.Watch(newDeath, 524.0f, 120000));
+    CHECK(!watch.Watch(newDeath, 524.0f, 130000));
+    CHECK(!watch.Watch(newDeath, 524.0f, 140000));
+    CHECK(watch.Watch(newDeath, 524.0f, 150000));
     watch.Reset();
-    CHECK(!watch.Watch(death, 550.0f, 130000));
+    CHECK(!watch.Watch(death, 550.0f, 160000));
     for (std::uint32_t second = 1; second <= 150; ++second)
-        CHECK(!watch.Watch(death, 550.0f - 2.7f * second, 130000 + second * 1000));
+        CHECK(!watch.Watch(death, 550.0f - 2.7f * second, 160000 + second * 1000));
 }
 
 // A way judged blocked keeps the healer beside the player: the body is not offered again until a read of the whole way
