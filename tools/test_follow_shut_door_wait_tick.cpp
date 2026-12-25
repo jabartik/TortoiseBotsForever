@@ -71,6 +71,11 @@ struct World
         return {self, target};
     }
     std::vector<Door::Point> Running() const { return running; }
+    std::vector<Door::Point> track; // the lead's recorded way, his position last (empty: none)
+    std::vector<Door::Point> LeadTrack() const { return track; }
+    bool Walkable(Door::Point const&, Door::Point const&) const { return true; }
+    std::size_t SafePoints(std::vector<Door::Point> const& route) const { return route.size(); }
+    float BoxYd(TortoiseBots::DoorWatch::NearDoor const&) const { return 0.0f; }
 };
 
 struct Follower
@@ -518,6 +523,35 @@ void TestTheLeadWalksBackToTheGate()
     }
 }
 
+// The same, but the lead bot's own track goes round the door (FollowDoorWait::TrackGoesRound): he is past it and stays on
+// his side. Without that fact the walk back above goes out.
+void TestTheLeadPastTheObjectStays()
+{
+    DungeonPlan plan = PullPlan();
+    std::vector<Follower> party{Lagging("Mage", 0.0f, 6.0f)};
+    Follow(party[0], 25, false, 1000, Door::Point{0.0f, -40.0f, 0.0f});
+    ++cases;
+    Run r = Start(&plan);
+    std::vector<Follower> const none{};
+    for (float y : {-5.0f, -10.0f, -14.0f, -22.0f, -30.0f})
+    {
+        Facts f = FactsFor(Door::Point{0.0f, y, 0.0f}, none, 25);
+        AddPack(f);
+        Tick(r, f);
+    }
+    int walks = 0;
+    for (int i = 0; i < 6; ++i)
+    {
+        Facts f = FactsFor(Door::Point{0.0f, -40.0f, 0.0f}, party, 25);
+        for (MemberFact& m : f.members)
+            m.doorWaitRound = m.doorWait;
+        AddPack(f);
+        std::string const order = Tick(r, f);
+        walks += order.compare(0, 5, "walk ") == 0 ? 1 : 0;
+    }
+    CHECK(walks == 0);
+}
+
 // A key door of the leg with the lead bot within reach: one open order, one retry 10 s later while still shut, no more.
 // No such row: none.
 void TestOneOpenOrderForALegDoor()
@@ -710,6 +744,7 @@ int main()
     TestTheRunningWalkIsStopped();
     TestAGateThatShutsUnderAWalk();
     TestTheLeadWalksBackToTheGate();
+    TestTheLeadPastTheObjectStays();
     TestOneOpenOrderForALegDoor();
     TestTheWaitedGateGoesBeforeAnEarlierDoor();
     TestNoOpenOrderWithAPackBesideTheLever();

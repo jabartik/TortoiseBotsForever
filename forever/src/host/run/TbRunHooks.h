@@ -15,7 +15,7 @@ class Player;
 class Group;
 class Unit;
 
-namespace ai { struct DungeonPlan; }
+namespace ai { struct DungeonPlan; struct ApproachPoint; }
 
 namespace TortoiseBots
 {
@@ -70,6 +70,8 @@ ObjectGuid BotLedRunLeadOfParty(Player* bot);                   // BotCommands::
 std::vector<DoorWatch::NearDoor> const* BotRunNearShutDoors(Player* bot);
 // BotCommands::RunNearGates: the same watch's list of every DOOR near the run, open or shut (null: none).
 std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot);
+// BotCommands::RunLeadTrail: the run's recorded way of its lead bot (null: none).
+std::vector<ai::ApproachPoint> const* BotRunLeadTrail(Player* bot);
 // BotCommands::NoteDoorVeto: queues one `door-veto` event for the member's run (once per member, door and step).
 void BotRunNoteDoorVeto(Player* member, std::uint32_t door, std::string const& action);
 // TortoiseBots.Run.ChaseSlotFloor fired: queues one `chase-floor` event for the member's run (once per member, target and fight).

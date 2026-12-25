@@ -2318,6 +2318,8 @@ struct MemberFact
     bool doorWait = false;
     std::uint32_t doorWaitDoor = 0;
     float doorWaitX = 0.0f, doorWaitY = 0.0f, doorWaitZ = 0.0f;
+    // ... and the lead bot's own track gets to this member's side without crossing it: he went round, no walk back.
+    bool doorWaitRound = false;
     bool staying = false;   // the bot holds non-combat "stay" without "follow" (confirmed parked before a body-pull walk)
     // Round 5: where that stay point is (the bot's own "stay" position on its map; stayKnown false: none read, or on another map).
     // A stay is a proof of the fight point only at a point the fight-point arrival rule accepts (StandFightBackStayAtFightPoint).
@@ -61105,6 +61107,18 @@ inline const MemberFact* GateWaiter(const Facts& f)
     return nullptr;
 }
 
+// The lead bot's own way, a point every kGateTrailStepYd: the walk back below, and the way round a member is sent on
+// (FollowDoorWait, World::LeadTrack). Noted on every run tick and, between ticks, by the host.
+TB_RUN_FN void GateTrailNote(Run& r, float x, float y, float z)
+{
+    if (!r.gateTrail.empty() &&
+        ai::PlanDistance(x, y, z, r.gateTrail.back().x, r.gateTrail.back().y, r.gateTrail.back().z) < kGateTrailStepYd)
+        return;
+    if (r.gateTrail.size() >= kGateTrailCap)
+        r.gateTrail.erase(r.gateTrail.begin());
+    r.gateTrail.push_back(ai::ApproachPoint{x, y, z});
+}
+
 // The open order for the waited gate (LegDoorNeed names it during the hold), and one retry kGateOpenRetryMs later while it
 // is still shut: the leg's own door watch does not run while the run holds. Only with the host's read of this very gate,
 // the lead bot within reach and, as for every door order, a pack read that shows nothing by the way or the door.
@@ -61145,18 +61159,13 @@ inline void GateDoorRelease(Run& r)
 
 // A living member waits at a shut gate: out of a fight the run starts no pull, no walk away and no row that needs the party.
 // The lead bot stands (whatever it was doing ends with its own `stay`), or comes back to the last point of its own way on
-// its side within kGateWaitBackYd of the gate, only with a read that shows no unpulled pack within kGateWaitPackYd. A fight
+// its side within kGateWaitBackYd of the gate, only with a read that shows no unpulled pack within kGateWaitPackYd. Where
+// its own track went round the gate (MemberFact::doorWaitRound) it stays: the gate's side is no longer a side. A fight
 // goes on; the dead, a wipe's return and a lead in water or in the air keep their own rules. Ends when nobody waits.
 inline bool GateHoldTick(Run& r, const Facts& f, std::string& order, std::uint32_t dt)
 {
-    if (f.gateWaitOn && f.leadAlive &&
-        (r.gateTrail.empty() || ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.gateTrail.back().x, r.gateTrail.back().y,
-            r.gateTrail.back().z) >= kGateTrailStepYd))
-    {
-        if (r.gateTrail.size() >= kGateTrailCap)
-            r.gateTrail.erase(r.gateTrail.begin());
-        r.gateTrail.push_back(ai::ApproachPoint{f.leadX, f.leadY, f.leadZ});
-    }
+    if (f.gateWaitOn && f.leadAlive)
+        GateTrailNote(r, f.leadX, f.leadY, f.leadZ);
     const MemberFact* const waiter = GateWaiter(f);
     if (!waiter)
     {
@@ -61203,7 +61212,7 @@ inline bool GateHoldTick(Run& r, const Facts& f, std::string& order, std::uint32
     if (GateOpenTick(r, f, *waiter, order, dt))
         return true;
     float const gx = waiter->doorWaitX, gy = waiter->doorWaitY, gz = waiter->doorWaitZ;
-    if (r.gateBackSent || f.carrier.empty() || !f.gateReachRead ||
+    if (r.gateBackSent || waiter->doorWaitRound || f.carrier.empty() || !f.gateReachRead ||
         ai::PlanDistance(f.leadX, f.leadY, f.leadZ, gx, gy, gz) <= kGateWaitBackYd)
         return true;
     for (auto it = r.gateTrail.rbegin(); it != r.gateTrail.rend(); ++it)

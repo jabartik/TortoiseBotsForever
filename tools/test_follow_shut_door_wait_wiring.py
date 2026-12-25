@@ -169,6 +169,9 @@ class Glue(unittest.TestCase):
         self.assertLess(veto.index("FollowDoorWait::VetoHolds("), veto.index("NoteDoorVeto("))
         self.assertIn("run::NoteDoorWait(bot, e.door,", veto)
         self.assertIn("hit.fromBot))", veto)  # a free member at the door stays free
+        # A refused reach (not the Blink read) sends a fighting member round on the lead's track.
+        self.assertIn('bool const reach = actionName.compare(0, 5, "reach") == 0;', veto)
+        self.assertIn("(reach && ai::FollowShutDoorVetoRound(bot, hit.spot, nowMs))", veto)
         net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
         self.assertIn("if (sec <= 0 && !steps)", net)
         self.assertIn("FollowDoorWait::StandDown(", net)
@@ -188,6 +191,31 @@ class Glue(unittest.TestCase):
         body = function_body(read("forever/src/host/run/TbRun.cpp"), r"ObjectGuid BotLedRunLeadOfParty\(Player\* bot\)\s*\{")
         self.assertIn("RunOfGroupLeader(group->GetLeaderGUID())", body)
         self.assertIn("!Ended(*rec) && !IsPlayerLed(*rec)", body)
+
+    def test_the_walk_round_on_the_leads_track(self):
+        """The track is the run's own gate trail; the walk on it asks no path, and the lead bot has none for himself."""
+        reach = read(REACH)
+        world = reach[reach.index("struct FollowDoorWorld"):reach.index("void FollowDoorStop(")]
+        track = world[world.index("LeadTrack() const"):world.index("bool Walkable(")]
+        self.assertIn("BotCommands::RunLeadTrail(bot)", track)
+        self.assertIn("lead == bot ||", track)
+        walk = function_body(reach, r"void FollowDoorWalkRound\(PlayerbotAI\* ai, Player\* bot, FollowDoorWait::Memory& door\)\s*\{")
+        self.assertIn("init.MovebyPath(points);", walk)
+        for body in (track, walk, world[world.index("bool Walkable("):world.index("bool WalkingBack() const")]):
+            self.assertNotIn("GetPathTo", body)
+            self.assertNotIn("MOVE_PATHFINDING", body)
+        box = world[world.index("float BoxYd("):world.index("std::size_t SafePoints(")]
+        self.assertIn("go->m_model->getBounds()", box)
+        self.assertIn("cache.find(key)", box)
+        safe = world[world.index("std::size_t SafePoints("):world.index("bool WalkingBack() const")]
+        for needle in ("ai::ClearOfIdleStepsOn(bot)", "ai::CollisionIdlePacksRead(botAi, bot, packs)",
+                       "ai::HunterStepOutPackAllowed(", "ai::FormationPackSeen(",
+                       "ai::SideRoomRouteRefused(botAi, bot, path)"):
+            self.assertIn(needle, safe)
+        run = read(RUN)
+        self.assertIn("NoteLeadTrail(*rec);", run)
+        self.assertIn("DungeonRun::GateTrailNote(rec.run,", run)
+        self.assertIn("m.doorWaitRound = ai::FollowShutDoorTrackRound(bot, spot);", read(FACTS))
 
     def test_run_facts_and_event(self):
         facts = read(FACTS)

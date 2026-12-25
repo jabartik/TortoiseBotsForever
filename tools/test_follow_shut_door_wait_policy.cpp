@@ -248,6 +248,11 @@ struct TrapWorld
     std::vector<Point> Way() const { return {self, to}; }
     std::vector<Point> WayToLead() const { return {self, to}; }
     std::vector<Point> Running() const { return running; }
+    std::vector<Point> track; // the lead's recorded way, his position last (empty: none)
+    std::vector<Point> LeadTrack() const { return track; }
+    bool Walkable(Point const&, Point const&) const { return true; }
+    std::size_t SafePoints(std::vector<Point> const& route) const { return route.size(); }
+    float BoxYd(NearDoor const&) const { return 0.0f; }
 };
 
 // The run's fight tether as the host drives it, every 50 ms: its own gate, the walk point, the door question, the walk.
@@ -521,6 +526,542 @@ void TestAClockNobodyAsksAboutStartsAnew()
     }
 }
 
+// The lead's own track (Blackrock Depths object 161462: a closed box in a passage, its origin beside it, not in it).
+struct BoxWorld
+{
+    Point self, lead, slot;
+    std::vector<Point> trail; // recorded, without the lead's position now
+    std::vector<Point> running;
+    bool shut = true;
+    bool walkable = true;
+    std::size_t safe = 1000; // leading points of a walk that wake no pack and enter no side room
+    mutable int pathQueries = 0;
+    Point Self() const { return self; }
+    std::vector<NearDoor> Doors() const { return {::Door(161462, 723.1f, -105.9f)}; }
+    bool Shut(NearDoor const&) const { return shut; }
+    bool Crosses(NearDoor const&, Point const& a, Point const& b) const
+    {
+        if (!shut)
+            return false;
+        static Point const c[4] = {{704.4f, -117.3f}, {710.3f, -118.8f}, {715.4f, -99.7f}, {709.6f, -98.1f}};
+        auto side = [](Point const& p, Point const& q, Point const& r) {
+            return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+        };
+        bool inside = true;
+        for (int i = 0; i < 4; ++i)
+        {
+            Point const& p = c[i];
+            Point const& q = c[(i + 1) % 4];
+            if (side(p, q, a) * side(p, q, b) < 0.0f && side(a, b, p) * side(a, b, q) < 0.0f)
+                return true;
+            inside = inside && side(p, q, a) > 0.0f;
+        }
+        return inside;
+    }
+    std::vector<Point> Way() const { ++pathQueries; return {self, slot}; }
+    std::vector<Point> WayToLead() const { ++pathQueries; return {self, lead}; }
+    std::vector<Point> Running() const { return running; }
+    std::vector<Point> LeadTrack() const
+    {
+        if (trail.empty())
+            return {};
+        std::vector<Point> track = trail;
+        track.push_back(lead);
+        return track;
+    }
+    bool Walkable(Point const& a, Point const& b) const { return walkable && std::fabs(a.z - b.z) <= 2.5f; }
+    float boxYd = 21.9f; // the object's farthest floor corner from its origin
+    float BoxYd(NearDoor const&) const { return boxYd; }
+    std::size_t SafePoints(std::vector<Point> const& route) const { return route.size() < safe ? route.size() : safe; }
+};
+
+// The traced case: the tank went past the box on its east and north and came back into the passage; the mage is behind.
+BoxWorld MageBehindTheBox()
+{
+    BoxWorld w;
+    w.self = {707.0f, -98.0f};
+    w.lead = {718.7f, -101.9f};
+    w.slot = w.lead;
+    w.trail = {{718.7f, -101.9f}, {714.7f, -97.0f}, {711.4f, -93.2f}, {714.7f, -97.0f}};
+    return w;
+}
+
+// The walk round crosses nothing, ends at most kRoundStopYd short of the lead and is no longer than kRoundMaxYd.
+bool CleanRound(Memory const& memory, BoxWorld const& w)
+{
+    float length = 0.0f;
+    for (std::size_t i = 1; i < memory.round.size(); ++i)
+    {
+        if (w.Crosses(::Door(161462), memory.round[i - 1], memory.round[i]))
+            return false;
+        length += Yd(memory.round[i - 1], memory.round[i]);
+    }
+    return memory.round.size() >= 2 && length <= kRoundMaxYd && Yd(memory.round.back(), w.lead) <= kRoundStopYd + 0.1f;
+}
+
+int Count(std::vector<Ending> const& out, Why why)
+{
+    int n = 0;
+    for (Ending const& e : out)
+        n += e.why == why ? 1 : 0;
+    return n;
+}
+
+void TestTheTrackGoesRound()
+{
+    // The mage (straight line to the lead blocked) and the rogue (only his slot lies behind the box), then forty members.
+    for (int who = 0; who < 40; ++who)
+    {
+        ++cases;
+        Memory memory;
+        BoxWorld w = MageBehindTheBox();
+        if (who == 1)
+        {
+            w.self = {718.5f, -105.5f};
+            w.lead = {714.6f, -95.6f};
+            w.slot = {711.9f, -96.8f};
+            w.trail = {{720.0f, -108.0f}, {719.0f, -101.0f}, {716.0f, -97.0f}};
+        }
+        std::string const name = "bot" + std::to_string(who);
+        std::vector<Ending> out;
+        for (std::uint32_t now = 1000; now <= 5000u; now += 500)
+        {
+            CHECK(BeforeFollow(memory, On(30000), name, false, now, w, out) == Action::WalkRound);
+            CHECK(!Waiting(memory.state, name) && !Free(memory.state, name, 161462));
+        }
+        CHECK(CleanRound(memory, w));
+        // He walked it and stands at its end, his slot behind the object: two minutes, never free, no walk.
+        w.self = memory.round.back();
+        w.slot = {709.0f, -104.0f};
+        for (std::uint32_t now = 5500; now <= (who < 2 ? 121000u : 10000u); now += 500)
+        {
+            CHECK(BeforeFollow(memory, On(30000), name, false, now, w, out) == Action::WalkRound);
+            CHECK(!Waiting(memory.state, name) && !Free(memory.state, name, 161462));
+        }
+        CHECK(memory.round.empty());
+        CHECK(out.size() == 1 && out[0].why == Why::Round && out[0].waitedMs == 0);
+    }
+    // At most one path query per judged second, as before.
+    {
+        ++cases;
+        Memory memory;
+        BoxWorld w = MageBehindTheBox();
+        std::vector<Ending> out;
+        for (std::uint32_t now = 1000; now < 3000; now += 100)
+            BeforeFollow(memory, On(30000), "Mage", false, now, w, out);
+        CHECK(w.pathQueries <= 2);
+    }
+}
+
+void TestTheDoorOpensOnTheWayRound()
+{
+    ++cases;
+    Memory memory;
+    BoxWorld w = MageBehindTheBox();
+    std::vector<Ending> out;
+    CHECK(BeforeFollow(memory, On(30000), "Mage", false, 1000, w, out) == Action::WalkRound);
+    w.shut = false;
+    CHECK(BeforeFollow(memory, On(30000), "Mage", false, 2500, w, out) == Action::Follow);
+    CHECK(memory.state.entries.empty());
+}
+
+// The base stays: the lead's track crosses the object (he went through a door that has shut since), there is no track,
+// the walk round is longer than 60 yd, or the first leg may not be walked.
+void TestNoWayRoundIsAsBefore()
+{
+    for (int with = 0; with < 4; ++with)
+    {
+        ++cases;
+        Memory memory;
+        BoxWorld w = MageBehindTheBox();
+        if (with == 0) // straight through the box
+            w.trail = {{705.0f, -100.0f}, {712.0f, -102.0f}, {716.0f, -102.0f}};
+        if (with == 1)
+            w.trail.clear();
+        if (with == 2) // the lead went on far south, east of the object: the walk on his track is longer than 60 yd
+        {
+            w.trail = {{714.7f, -97.0f}};
+            for (float y = -101.0f; y >= -155.0f; y -= 9.0f)
+                w.trail.push_back({719.0f, y});
+            w.lead = {719.0f, -163.0f};
+            w.slot = w.lead;
+        }
+        if (with == 3)
+            w.walkable = false;
+        std::vector<Ending> out;
+        for (std::uint32_t now = 1000; now <= 30000; now += 500)
+            CHECK(BeforeFollow(memory, On(30000), "Mage", false, now, w, out) == Action::Wait);
+        CHECK(out.empty() && Waiting(memory.state, "Mage"));
+        BeforeFollow(memory, On(30000), "Mage", false, 31000, w, out);
+        CHECK(Free(memory.state, "Mage", 161462));
+        CHECK(out.size() == 1 && out[0].why == Why::TimeUp);
+    }
+    // A trap gate shut for 20 s behind the lead: the whole time waited, then on; never free.
+    {
+        ++cases;
+        Memory memory;
+        BoxWorld w = MageBehindTheBox();
+        w.trail = {{705.0f, -100.0f}, {712.0f, -102.0f}, {716.0f, -102.0f}};
+        std::vector<Ending> out;
+        for (std::uint32_t now = 1000; now < 21000; now += 500)
+            CHECK(BeforeFollow(memory, On(30000), "Mage", false, now, w, out) == Action::Wait);
+        w.shut = false;
+        CHECK(BeforeFollow(memory, On(30000), "Mage", false, 21000, w, out) == Action::Follow);
+        CHECK(out.size() == 1 && out[0].why == Why::Open && memory.state.entries.empty());
+    }
+    // Off (a raid, the lead bot, a player-led run): nothing is asked.
+    {
+        ++cases;
+        Memory memory;
+        BoxWorld w = MageBehindTheBox();
+        std::vector<Ending> out;
+        CHECK(BeforeFollow(memory, Gate{}, "Mage", false, 1000, w, out) == Action::Follow);
+        CHECK(memory.state.entries.empty() && w.pathQueries == 0);
+    }
+}
+
+void TestAWaitEndsWhenTheTrackGoesRound()
+{
+    ++cases;
+    Memory memory;
+    BoxWorld w = MageBehindTheBox();
+    w.trail.clear();
+    std::vector<Ending> out;
+    CHECK(BeforeFollow(memory, On(30000), "Mage", false, 1000, w, out) == Action::Wait);
+    w.trail = MageBehindTheBox().trail; // the lead has walked round
+    CHECK(BeforeFollow(memory, On(30000), "Mage", false, 3000, w, out) == Action::WalkRound);
+    CHECK(!Waiting(memory.state, "Mage") && CleanRound(memory, w));
+    CHECK(out.size() == 1 && out[0].why == Why::Round && out[0].waitedMs == 2000);
+}
+
+void TestTheRunningWalkGoesRound()
+{
+    ++cases;
+    Memory memory;
+    BoxWorld w = MageBehindTheBox();
+    w.self = {718.5f, -105.5f}; // near enough to the object's origin for the net
+    w.lead = {714.6f, -95.6f};
+    w.trail = {{720.0f, -108.0f}, {719.0f, -101.0f}, {716.0f, -97.0f}};
+    w.running = {w.self, {711.9f, -96.8f}};
+    std::vector<Ending> out;
+    CHECK(Net(memory, On(30000), "Mage", false, 1000, w, out) == Action::WalkRound);
+    CHECK(!Waiting(memory.state, "Mage") && CleanRound(memory, w));
+}
+
+// A healer cut off in a fight: the run's walk back would cross the box; he walks the track instead.
+void TestInAFightTheTrackIsWalkedToo()
+{
+    ++cases;
+    Memory memory;
+    BoxWorld w = MageBehindTheBox();
+    std::vector<Ending> out;
+    CHECK(HoldsWalkBack(memory, On(30000), "Heal", w.lead, false, 1000, w));
+    CHECK(memory.roundSend && CleanRound(memory, w));
+    CHECK(!Waiting(memory.state, "Heal"));
+    // The follow of this fight is judged too, and long after the seconds he is still not free.
+    memory.roundSend = false;
+    CHECK(BeforeFollow(memory, On(30000), "Heal", true, 20000, w, out) == Action::WalkRound);
+    CHECK(HoldsWalkBack(memory, On(30000), "Heal", w.lead, false, 21000, w));
+    CHECK(VetoHolds(memory, "Heal", ::Door(161462, 723.1f, -105.9f), 30000, 22000, out));
+    CHECK(!Free(memory.state, "Heal", 161462));
+    // No track: today's rule, held for the seconds and then walked.
+    ++cases;
+    Memory other;
+    w.trail.clear();
+    for (std::uint32_t now = 1000; now < 31000; now += 1000)
+        CHECK(HoldsWalkBack(other, On(30000), "Heal", w.lead, false, now, w));
+    CHECK(!other.roundSend);
+    CHECK(!HoldsWalkBack(other, On(30000), "Heal", w.lead, false, 31000, w));
+    CHECK(Free(other.state, "Heal", 161462));
+}
+
+// The veto's question: only a door between him and the lead counts. One beside them (he has the lead in sight) keeps the
+// veto's end.
+void TestTheVetosWayRoundIsOnlyPastTheDoorBetween()
+{
+    ++cases;
+    Memory memory;
+    BoxWorld w = MageBehindTheBox();
+    NearDoor const box = ::Door(161462, 723.1f, -105.9f);
+    CHECK(RoundToLead(memory, "Mage", box, w));
+    w.self = {716.0f, -97.0f}; // beside the lead, the box not between them
+    CHECK(!RoundToLead(memory, "Mage", box, w));
+    w = MageBehindTheBox();
+    w.trail.clear();
+    CHECK(!RoundToLead(memory, "Mage", box, w));
+}
+
+// The door in his way opens while another stays shut: the walk round ends at once.
+void TestARoundEndsWhenItsDoorOpens()
+{
+    ++cases;
+    Memory memory;
+    BoxWorld w = MageBehindTheBox();
+    std::vector<Ending> out;
+    CHECK(BeforeFollow(memory, On(30000), "Mage", false, 1000, w, out) == Action::WalkRound);
+    w.shut = false;
+    CHECK(BeforeFollow(memory, On(30000), "Mage", false, 1200, w, out) == Action::Follow);
+}
+
+// A fighting melee member behind the object: the refused reach sends him round, for as long as he gets on.
+void TestAFightingMeleeIsSentRound()
+{
+    NearDoor const box = ::Door(161462, 723.1f, -105.9f);
+    {
+        ++cases;
+        Memory memory;
+        BoxWorld w = MageBehindTheBox();
+        std::vector<Ending> out;
+        CHECK(VetoSendsRound(memory, "Rogue", box, 30000, 1000, true, w, out));
+        CHECK(memory.roundSend && memory.roundOn && CleanRound(memory, w));
+        CHECK(out.size() == 1 && out[0].why == Why::Round);
+        // He does not get on: the round ends after the seconds, and the veto's end follows.
+        for (std::uint32_t now = 3000; now < 31000; now += 2000)
+            CHECK(VetoSendsRound(memory, "Rogue", box, 30000, now, true, w, out));
+        CHECK(!VetoSendsRound(memory, "Rogue", box, 30000, 31000, true, w, out));
+        CHECK(!VetoHolds(memory, "Rogue", box, 30000, 31000, out));
+        CHECK(Free(memory.state, "Rogue", 161462) && Count(out, Why::TimeUp) == 1);
+        CHECK(!VetoSendsRound(memory, "Rogue", box, 30000, 33000, true, w, out));
+        CHECK(Free(memory.state, "Rogue", 161462));
+    }
+    // Not out of a fight (the follow does it), not with the lead on his side, not without a track.
+    for (int with = 0; with < 3; ++with)
+    {
+        ++cases;
+        Memory memory;
+        BoxWorld w = MageBehindTheBox();
+        if (with == 1)
+            w.self = {716.0f, -97.0f};
+        if (with == 2)
+            w.trail.clear();
+        std::vector<Ending> out;
+        CHECK(!VetoSendsRound(memory, "Rogue", box, 30000, 1000, with != 0, w, out));
+        CHECK(!memory.roundSend && memory.state.entries.empty());
+    }
+}
+
+// The round goes on while he gets on 5 yd along the track in the seconds; standing while the lead walks off is no progress.
+void TestARoundEndsWithoutProgress()
+{
+    {
+        ++cases;
+        Memory memory;
+        BoxWorld w = MageBehindTheBox();
+        std::vector<Ending> out;
+        for (std::uint32_t now = 1000; now < 31000; now += 1000)
+            CHECK(BeforeFollow(memory, On(30000), "Mage", false, now, w, out) == Action::WalkRound);
+        CHECK(BeforeFollow(memory, On(30000), "Mage", false, 31000, w, out) == Action::Follow);
+        CHECK(Free(memory.state, "Mage", 161462) && Count(out, Why::TimeUp) == 1);
+        CHECK(BeforeFollow(memory, On(30000), "Mage", false, 32500, w, out) == Action::Follow);
+    }
+    // Twenty seconds for every 6 yd: still walking after two minutes.
+    {
+        ++cases;
+        Memory memory;
+        BoxWorld w = MageBehindTheBox();
+        std::vector<Ending> out;
+        Point const way[] = {{700.0f, -108.0f}, {698.0f, -99.0f}, {705.0f, -92.0f}}; // 39, 31 and 25 yd from the lead
+        w.lead = {718.7f, -108.0f};
+        w.slot = w.lead;
+        w.trail = {{700.0f, -108.0f}, {700.0f, -96.0f}, {705.0f, -92.0f}, {712.0f, -92.0f}, {718.0f, -97.0f}};
+        std::uint32_t now = 1000;
+        for (int leg = 0; leg < 3; ++leg)
+        {
+            w.self = way[leg];
+            for (int i = 0; i < 20; ++i, now += 1000)
+                CHECK(BeforeFollow(memory, On(30000), "Mage", false, now, w, out) == Action::WalkRound);
+        }
+        CHECK(!Free(memory.state, "Mage", 161462));
+    }
+    // The lead walks on, the member does not move.
+    {
+        ++cases;
+        Memory memory;
+        BoxWorld w = MageBehindTheBox();
+        std::vector<Ending> out;
+        for (std::uint32_t now = 1000; now < 31000; now += 1000)
+        {
+            if (now % 6000 == 0)
+            {
+                w.trail.push_back(w.lead);
+                w.lead.y -= 3.0f;
+            }
+            CHECK(BeforeFollow(memory, On(30000), "Mage", false, now, w, out) == Action::WalkRound);
+        }
+        CHECK(BeforeFollow(memory, On(30000), "Mage", false, 31000, w, out) == Action::Follow);
+        CHECK(Free(memory.state, "Mage", 161462));
+    }
+}
+
+// Sent round once and the track is lost: he waits what is left of the seconds, then today's end, in a fight too.
+void TestTheLostTrackEnds()
+{
+    for (bool fight : {false, true})
+    {
+        ++cases;
+        Memory memory;
+        BoxWorld w = MageBehindTheBox();
+        std::vector<Ending> out;
+        CHECK(BeforeFollow(memory, On(30000), "Mage", false, 1000, w, out) == Action::WalkRound);
+        w.trail.clear();
+        for (std::uint32_t now = 2500; now < 31000; now += 500)
+            CHECK(BeforeFollow(memory, On(30000), "Mage", fight, now, w, out) == Action::Wait);
+        CHECK(!Free(memory.state, "Mage", 161462));
+        CHECK(BeforeFollow(memory, On(30000), "Mage", fight, 31000, w, out) == Action::Follow);
+        CHECK(Free(memory.state, "Mage", 161462) && Count(out, Why::TimeUp) == 1);
+        CHECK(!HoldsWalkBack(memory, On(30000), "Mage", w.lead, false, 32000, w));
+    }
+    // The run's walk back has the same end.
+    {
+        ++cases;
+        Memory memory;
+        BoxWorld w = MageBehindTheBox();
+        CHECK(HoldsWalkBack(memory, On(30000), "Heal", w.lead, false, 1000, w));
+        w.trail.clear();
+        memory.roundSend = false;
+        for (std::uint32_t now = 2000; now < 31000; now += 1000)
+            CHECK(HoldsWalkBack(memory, On(30000), "Heal", w.lead, false, now, w));
+        CHECK(!memory.roundSend);
+        CHECK(!HoldsWalkBack(memory, On(30000), "Heal", w.lead, false, 31000, w));
+    }
+}
+
+// A round long over and not asked about: a track lost later is a new wait, not an old one run out.
+void TestAnOldRoundDoesNotFree()
+{
+    ++cases;
+    Memory memory;
+    BoxWorld w = MageBehindTheBox();
+    std::vector<Ending> out;
+    CHECK(BeforeFollow(memory, On(30000), "Mage", false, 1000, w, out) == Action::WalkRound);
+    w.trail.clear();
+    for (std::uint32_t now = 100000; now < 130000; now += 500)
+        CHECK(BeforeFollow(memory, On(30000), "Mage", false, now, w, out) == Action::Wait);
+    CHECK(!Free(memory.state, "Mage", 161462));
+}
+
+// Beside the lead the seconds do not count. They run again on the way, and the run's walk back does not restart them.
+void TestAnArrivedMemberStays()
+{
+    ++cases;
+    Memory memory;
+    BoxWorld w = MageBehindTheBox();
+    std::vector<Ending> out;
+    CHECK(BeforeFollow(memory, On(30000), "Mage", true, 1000, w, out) == Action::Follow);
+    CHECK(BeforeFollow(memory, On(30000), "Mage", false, 2000, w, out) == Action::WalkRound);
+    w.self = {718.7f, -97.5f}; // 4.4 yd from the lead
+    w.slot = {709.0f, -104.0f};
+    for (std::uint32_t now = 3000; now <= 100000; now += 1000)
+        CHECK(BeforeFollow(memory, On(30000), "Mage", false, now, w, out) == Action::WalkRound);
+    CHECK(memory.round.empty() && !Free(memory.state, "Mage", 161462));
+    // Behind the object again and not getting on: a full wait from the last time beside him.
+    w.self = {707.0f, -98.0f};
+    w.slot = w.lead;
+    for (std::uint32_t now = 101000; now < 130000; now += 1000)
+        CHECK(BeforeFollow(memory, On(30000), "Mage", false, now, w, out) == Action::WalkRound);
+    CHECK(!Free(memory.state, "Mage", 161462));
+    // Only the walk back asks, beside him: it ends.
+    ++cases;
+    Memory other;
+    w = MageBehindTheBox();
+    w.self = {718.7f, -97.5f};
+    w.slot = {709.0f, -104.0f};
+    for (std::uint32_t now = 1000; now < 31000; now += 1000)
+        CHECK(HoldsWalkBack(other, On(30000), "Heal", w.slot, false, now, w));
+    CHECK(!HoldsWalkBack(other, On(30000), "Heal", w.slot, false, 31000, w));
+}
+
+// The net over a running walk reaches as far as the object's own box: its west face lies beyond 12 yd of its origin.
+void TestTheNetReachesTheObjectsBox()
+{
+    for (int with = 0; with < 3; ++with)
+    {
+        ++cases;
+        Memory memory;
+        BoxWorld w = MageBehindTheBox(); // 17.9 yd from the origin
+        w.running = {w.self, w.lead};
+        if (with == 1)
+            w.boxYd = 0.0f; // a small door: 12 yd as before
+        if (with == 2)
+            w.boxYd = 13.0f; // 13 + 3 does not reach him
+        std::vector<Ending> out;
+        CHECK(Net(memory, On(30000), "Mage", false, 1000, w, out) == (with == 0 ? Action::WalkRound : Action::Follow));
+    }
+}
+
+// The walk round wakes nothing: it stops at the last safe point; with none he stands. The seconds run.
+void TestTheWalkRoundStopsBeforeAPack()
+{
+    ++cases;
+    Memory memory;
+    BoxWorld w = MageBehindTheBox();
+    w.safe = 2;
+    std::vector<Ending> out;
+    CHECK(BeforeFollow(memory, On(30000), "Mage", false, 1000, w, out) == Action::WalkRound);
+    CHECK(memory.round.size() == 2 && Yd(memory.round.back(), w.lead) > kRoundStopYd + 0.5f);
+    for (std::size_t safe : {std::size_t(1), std::size_t(0)})
+    {
+        ++cases;
+        Memory other;
+        w.safe = safe;
+        for (std::uint32_t now = 1000; now < 31000; now += 1000)
+        {
+            CHECK(HoldsWalkBack(other, On(30000), "Heal", w.lead, false, now, w));
+            CHECK(other.roundSend && other.round.empty());
+            other.roundSend = false;
+        }
+        CHECK(!HoldsWalkBack(other, On(30000), "Heal", w.lead, false, 31000, w));
+        CHECK(Free(other.state, "Heal", 161462));
+    }
+}
+
+// The lead's Charge is up to 30 yd in one note: walked when its ends see each other over a floor. A longer jump (a
+// teleport) and a fall are no walk.
+void TestAChargeIsNoGapAndAFallIsNoWalk()
+{
+    NearDoor const box = ::Door(161462, 723.1f, -105.9f);
+    BoxWorld w = MageBehindTheBox();
+    w.trail = {{709.0f, -93.0f}, {735.0f, -93.0f}};
+    w.lead = {735.0f, -96.0f};
+    ++cases;
+    CHECK(TrackGoesRound(w, box));
+    ++cases;
+    w.walkable = false;
+    CHECK(!TrackGoesRound(w, box));
+    ++cases;
+    w.walkable = true;
+    w.trail = {{709.0f, -93.0f}, {741.0f, -93.0f}}; // 32 yd
+    w.lead = {741.0f, -96.0f};
+    CHECK(!TrackGoesRound(w, box));
+    ++cases;
+    w = MageBehindTheBox();
+    w.trail = {{711.4f, -93.2f, 0.0f}, {712.4f, -93.2f, -6.0f}};
+    w.lead = {714.0f, -94.0f, -6.0f};
+    CHECK(!TrackGoesRound(w, box));
+}
+
+// The run's side of it: does the lead's track get to the waiting member's side without crossing?
+void TestWhetherTheTrackWentRound()
+{
+    ++cases;
+    BoxWorld w = MageBehindTheBox();
+    CHECK(TrackGoesRound(w, ::Door(161462)));
+    w.trail = {{705.0f, -100.0f}, {712.0f, -102.0f}, {716.0f, -102.0f}};
+    CHECK(!TrackGoesRound(w, ::Door(161462)));
+    w.trail.clear();
+    CHECK(!TrackGoesRound(w, ::Door(161462)));
+    // The member walks no more than kRoundMaxYd of it: 50 yd of track goes round, 70 yd does not.
+    for (float north : {45.0f, 65.0f})
+    {
+        ++cases;
+        w.trail.clear();
+        for (float y = 0.0f; y + 9.0f <= north; y += 9.0f)
+            w.trail.push_back({709.0f, -93.0f + y});
+        w.lead = {709.0f, -93.0f + north};
+        CHECK(TrackGoesRound(w, ::Door(161462)) == (north < 60.0f));
+    }
+}
+
 int main()
 {
     TestKeyZeroAndGates();
@@ -532,6 +1073,23 @@ int main()
     TestTheVetoHasTheWaitsEnd();
     TestTheClockWraps();
     TestAClockNobodyAsksAboutStartsAnew();
+    TestTheTrackGoesRound();
+    TestTheDoorOpensOnTheWayRound();
+    TestNoWayRoundIsAsBefore();
+    TestAWaitEndsWhenTheTrackGoesRound();
+    TestTheRunningWalkGoesRound();
+    TestInAFightTheTrackIsWalkedToo();
+    TestAFightingMeleeIsSentRound();
+    TestARoundEndsWithoutProgress();
+    TestTheLostTrackEnds();
+    TestAnOldRoundDoesNotFree();
+    TestAnArrivedMemberStays();
+    TestTheNetReachesTheObjectsBox();
+    TestTheWalkRoundStopsBeforeAPack();
+    TestAChargeIsNoGapAndAFallIsNoWalk();
+    TestARoundEndsWhenItsDoorOpens();
+    TestTheVetosWayRoundIsOnlyPastTheDoorBetween();
+    TestWhetherTheTrackWentRound();
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);
     return failures ? 1 : 0;
 }

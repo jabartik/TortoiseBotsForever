@@ -1960,6 +1960,7 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
                 m.doorWaitX = spot.x;
                 m.doorWaitY = spot.y;
                 m.doorWaitZ = spot.z;
+                m.doorWaitRound = ai::FollowShutDoorTrackRound(bot, spot);
             }
         }
         m.yd = bot == lead ? 0.0f : sameMap ? bot->GetDistance(lead) : 1000.0f;

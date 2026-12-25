@@ -4820,6 +4820,19 @@ void DrainStandPullHoldNotes()
     }
 }
 
+// TortoiseBots.Run.FollowShutDoorWaitSec: the lead bot's way between the run's one-second ticks, so the walk round a shut
+// door has his corners (GateTrailNote; a bot-led five-man run only).
+static void NoteLeadTrail(RunRec& rec)
+{
+    if (tuning::FollowShutDoorWaitSec() <= 0 || rec.run.playerLed)
+        return;
+    Player* const lead = ObjectAccessor::FindPlayer(rec.leader);
+    if (!lead || !lead->IsInWorld() || !lead->IsAlive() || lead->IsBeingTeleported() || !lead->GetMap() ||
+        !lead->GetMap()->IsDungeon() || lead->GetMap()->IsRaid())
+        return;
+    DungeonRun::GateTrailNote(rec.run, lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ());
+}
+
 void Update(uint32 diffMs)
 {
     // Before the empty-table return: a queue left by a run that ended still
@@ -4869,7 +4882,10 @@ void Update(uint32 diffMs)
         uint32 const doorNowMs = GameTime::GetGameTimeMS();
         for (auto const& entry : Table())
             if (RunRec* rec = entry.second.get(); rec && !Ended(*rec))
+            {
                 DoorWatchTick(*rec, doorNowMs);
+                NoteLeadTrail(*rec);
+            }
     }
     if (Table().empty())
         return;
@@ -6186,6 +6202,14 @@ std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot)
     if (!rec || rec->run.state != State::Running || IsPlayerLed(*rec) || !rec->run.plan)
         return nullptr;
     return rec->doorWatch.nearGates.empty() ? nullptr : &rec->doorWatch.nearGates;
+}
+
+std::vector<ai::ApproachPoint> const* BotRunLeadTrail(Player* bot)
+{
+    RunRec* rec = bot ? RunOfBot(bot) : nullptr;
+    if (!rec || rec->run.state != State::Running || IsPlayerLed(*rec) || !rec->run.plan)
+        return nullptr;
+    return rec->run.gateTrail.empty() ? nullptr : &rec->run.gateTrail;
 }
 
 void BotRunNoteChaseFloor(Player* member, Unit const* target, float slotZ)
