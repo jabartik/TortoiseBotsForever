@@ -136,11 +136,15 @@ inline std::uint32_t ElapsedMs(std::uint32_t sinceMs, std::uint32_t nowMs)
 // A clock nobody has asked about for this long (more than a refused step's 2 s re-ask) is not this visit's.
 inline constexpr std::uint32_t kAskLapseMs = 6000;
 
-// One ask of this member at this door. Not asked for too long and not standing there: the clock starts anew and a free
-// mark lapses, so one old refused step does not let him through later without any wait.
-inline void Asked(Entry& e, std::uint32_t nowMs)
+// A free member asked from no farther than this is still at the door (standing or fighting in it): he stays free.
+inline constexpr float kFreeKeptYd = 10.0f;
+
+// One ask of this member at this door, `fromDoorYd` away from it. Not asked for too long and not standing there: the
+// clock starts anew, so one old refused step does not let him through later without any wait. A free mark lapses then
+// only when he asks from farther than kFreeKeptYd (a door seen open is forgotten elsewhere).
+inline void Asked(Entry& e, std::uint32_t nowMs, float fromDoorYd = 0.0f)
 {
-    if (!e.waiting && ElapsedMs(e.askMs, nowMs) > kAskLapseMs)
+    if (!e.waiting && ElapsedMs(e.askMs, nowMs) > kAskLapseMs && (!e.free || fromDoorYd > kFreeKeptYd))
     {
         e.startMs = nowMs;
         e.free = false;
@@ -482,12 +486,13 @@ std::vector<DoorWatch::NearDoor> DoorsWithin(Memory& memory, std::string const& 
     Point const self = world.Self();
     for (DoorWatch::NearDoor const& door : world.Doors())
     {
-        if (Yd(self, Point{door.x, door.y, door.z}) > yd)
+        float const fromDoor = Yd(self, Point{door.x, door.y, door.z});
+        if (fromDoor > yd)
             continue;
         auto const it = memory.state.entries.find(Key{member, door.entry});
         if (it != memory.state.entries.end() && it->second.free)
         {
-            if (ElapsedMs(it->second.askMs, nowMs) <= kAskLapseMs)
+            if (ElapsedMs(it->second.askMs, nowMs) <= kAskLapseMs || fromDoor <= kFreeKeptYd)
             {
                 it->second.askMs = nowMs; // he is here: free and on his way through
                 continue;
@@ -701,7 +706,7 @@ inline std::uint32_t VetoWaitMs(int sec)
 
 // True: still refused. False: the seconds are up (`time is up`, once); the door is free for him until seen open.
 inline bool VetoHolds(Memory& memory, std::string const& member, DoorWatch::NearDoor const& door, std::uint32_t waitMs,
-    std::uint32_t nowMs, std::vector<Ending>& out)
+    std::uint32_t nowMs, std::vector<Ending>& out, float fromDoorYd = 0.0f)
 {
     Key const key{member, door.entry};
     auto it = memory.state.entries.find(key);
@@ -714,7 +719,7 @@ inline bool VetoHolds(Memory& memory, std::string const& member, DoorWatch::Near
     }
     Entry& e = it->second;
     e.spot = door;
-    Asked(e, nowMs);
+    Asked(e, nowMs, fromDoorYd);
     if (e.free)
         return false;
     std::uint32_t const waited = ElapsedMs(e.startMs, nowMs);
