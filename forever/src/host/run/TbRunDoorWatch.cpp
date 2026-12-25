@@ -1,0 +1,364 @@
+// The door watch of a bot-led dungeon run: a run reports every shut door a member walked through, named in
+// the plan or not. The rules (moved enough, teleport, steady shut, both heights on the same door's model, once per
+// member and door) are pure and table-tested in runtime/RunDoorWatchPolicy.h; this file reads the world and reports.
+//
+// Threading: world thread only, from run::Update in WorldScript::OnBeforeMapsUpdate, when every map is idle
+// (the same place the run tick and ReadFacts run: no map thread changes the bots' positions or the dynamic
+// tree meanwhile). Each shut DOOR's own collision model is asked through GameObjectModel::IntersectRay
+// at the two heights of door-seen (0.5 and 1.5 yd): the whole dynamic tree is never asked, so a chest, brazier or
+// cage beside a door never counts, and a door flagged Not LOS Blocking is still seen.
+#include "host/TbCoreGlue.h"
+#include "host/run/TbRunDoorWatch.h"
+
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+
+#include "host/run/TbRun.h"
+#include "host/run/TbRunTuning.h"
+#include "runtime/RunDoorWatchPolicy.h"
+
+#include "Cell.h"
+#include "CellImpl.h"
+#include "GameObject.h"
+#include "GameObjectModel.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "Map.h"
+#include "MapManager.h"
+#include "ModelIgnoreFlags.h"
+#include "ObjectAccessor.h"
+#include "Phasing/PhaseShift.h"
+#include "Player.h"
+#include "SharedDefines.h"
+
+#include <algorithm>
+#include <cmath>
+#include <list>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace TortoiseBots
+{
+namespace run
+{
+namespace
+{
+bool WatchDoorType(GameObject const* go)
+{
+    return go && DoorWatch::DoorTypeCounts(static_cast<std::uint32_t>(go->GetGoType()));
+}
+
+bool ShutWithModel(GameObject const* go)
+{
+    return go && go->isSpawned() && WatchDoorType(go) && go->GetGoState() == GO_STATE_READY && go->m_model &&
+        go->m_model->IsCollisionEnabled();
+}
+
+// A tracked door is open (or gone): its members may be reported again at the next crossing.
+void ClearOpenDoors(DoorWatch::State& state)
+{
+    for (auto it = state.doors.begin(); it != state.doors.end();)
+    {
+        Map* map = sMapMgr->FindMap(it->second.map, it->second.instance);
+        ObjectGuid guid;
+        guid.SetRawValue(it->second.guidHi, it->second.guidLo);
+        GameObject* go = map ? map->GetGameObject(guid) : nullptr;
+        if (!ShutWithModel(go))
+            it = state.doors.erase(it);
+        else
+            ++it;
+    }
+}
+
+bool DoorHitAt(GameObject* door, PhaseShift const& phaseShift, DoorWatch::Spot const& from, DoorWatch::Spot const& to,
+    float heightYd)
+{
+    if (!door || !door->m_model)
+        return false;
+    float const ax = from.x, ay = from.y, az = from.z + heightYd;
+    float const bx = to.x, by = to.y, bz = to.z + heightYd;
+    float const dx = bx - ax, dy = by - ay, dz = bz - az;
+    float const length = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (length < 0.01f)
+        return false;
+    G3D::Ray const ray(G3D::Vector3(ax, ay, az), G3D::Vector3(dx / length, dy / length, dz / length));
+    float dist = length;
+    return door->m_model->IntersectRay(ray, dist, true, phaseShift, VMAP::ModelIgnoreFlags::Nothing) && dist <= length;
+}
+
+// Both rays at the two heights must hit the SAME door's own model.
+bool DoorCrossedBySegment(GameObject* door, PhaseShift const& phaseShift, DoorWatch::Spot const& from,
+    DoorWatch::Spot const& to)
+{
+    return DoorWatch::DoorCrossed(DoorHitAt(door, phaseShift, from, to, DoorWatch::kLowHeightYd),
+        DoorHitAt(door, phaseShift, from, to, DoorWatch::kHighHeightYd));
+}
+
+// A door's origin may lie this far beside the piece that crosses its model.
+constexpr float kDoorBesideYd = 30.0f;
+
+struct ShutDoorNear
+{
+    float x = 0.0f, y = 0.0f, range = 0.0f;
+    bool operator()(GameObject* go) const
+    {
+        return ShutWithModel(go) && go->GetExactDist2d(x, y) <= range;
+    }
+};
+
+void AddNearDoor(std::vector<DoorWatch::NearDoor>& out, GameObject* go, std::uint32_t map, std::uint32_t instance)
+{
+    ObjectGuid const guid = go->GetGUID();
+    std::uint64_t const hi = guid.GetRawValue(1), lo = guid.GetRawValue(0);
+    for (DoorWatch::NearDoor const& door : out)
+        if (door.guidHi == hi && door.guidLo == lo)
+            return;
+    DoorWatch::NearDoor door;
+    door.entry = go->GetEntry();
+    door.guidHi = hi;
+    door.guidLo = lo;
+    door.map = map;
+    door.instance = instance;
+    door.x = go->GetPositionX();
+    door.y = go->GetPositionY();
+    door.z = go->GetPositionZ();
+    out.push_back(door);
+}
+
+void CollectNearDoors(Player* bot, std::vector<DoorWatch::NearDoor>& out)
+{
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive() || !bot->GetMap())
+        return;
+    std::uint32_t const map = bot->GetMapId(), instance = bot->GetInstanceId();
+    std::list<GameObject*> nearby;
+    FindGameObjectOptions options;
+    options.GameObjectType = GAMEOBJECT_TYPE_DOOR;
+    options.IsSpawned = true;
+    bot->GetGameObjectListWithOptionsInGrid(nearby, DoorWatch::kNearYd, options);
+    for (GameObject* go : nearby)
+    {
+        if (!ShutWithModel(go) || go->GetMapId() != map || go->GetInstanceId() != instance)
+            continue;
+        AddNearDoor(out, go, map, instance);
+    }
+}
+
+// Every DOOR with a model near the bot, open ones too: the follow wait (FollowShutDoorWaitSec) reads each one's state
+// itself, so a door that shuts is known to it at once, not at the next list.
+void CollectNearGates(Player* bot, std::vector<DoorWatch::NearDoor>& out)
+{
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive() || !bot->GetMap())
+        return;
+    std::uint32_t const map = bot->GetMapId(), instance = bot->GetInstanceId();
+    std::list<GameObject*> nearby;
+    FindGameObjectOptions options;
+    options.GameObjectType = GAMEOBJECT_TYPE_DOOR;
+    options.IsSpawned = true;
+    bot->GetGameObjectListWithOptionsInGrid(nearby, DoorWatch::kNearYd, options);
+    for (GameObject* go : nearby)
+        if (WatchDoorType(go) && go->m_model && go->GetMapId() == map && go->GetInstanceId() == instance)
+            AddNearDoor(out, go, map, instance);
+}
+
+// The shut DOOR game objects with a collision model within kNearYd of a living member: read once a second per run.
+void RefreshNearDoors(RunRec& rec, std::uint32_t nowMs)
+{
+    DoorWatch::State& state = rec.doorWatch;
+    if (state.nearDoorsMs && nowMs >= state.nearDoorsMs && nowMs - state.nearDoorsMs < 1000u)
+        return;
+    state.nearDoorsMs = nowMs ? nowMs : 1u;
+    std::vector<DoorWatch::NearDoor> doors;
+    CollectNearDoors(ObjectAccessor::FindPlayer(rec.leader), doors);
+    for (auto const& entry : rec.bound)
+        CollectNearDoors(ObjectAccessor::FindPlayer(entry.first), doors);
+    std::sort(doors.begin(), doors.end(), [](DoorWatch::NearDoor const& a, DoorWatch::NearDoor const& b)
+    {
+        if (a.map != b.map)
+            return a.map < b.map;
+        if (a.instance != b.instance)
+            return a.instance < b.instance;
+        if (a.guidHi != b.guidHi)
+            return a.guidHi < b.guidHi;
+        return a.guidLo < b.guidLo;
+    });
+    state.nearDoors = std::move(doors);
+    state.nearGates.clear();
+    if (tuning::FollowShutDoorWaitSec() > 0)
+    {
+        CollectNearGates(ObjectAccessor::FindPlayer(rec.leader), state.nearGates);
+        for (auto const& entry : rec.bound)
+            CollectNearGates(ObjectAccessor::FindPlayer(entry.first), state.nearGates);
+    }
+    for (auto it = state.shutSince.begin(); it != state.shutSince.end();)
+    {
+        bool still = false;
+        for (DoorWatch::NearDoor const& door : state.nearDoors)
+            if (door.guidHi == it->first.hi && door.guidLo == it->first.lo)
+            {
+                still = true;
+                break;
+            }
+        if (!still)
+            it = state.shutSince.erase(it);
+        else
+            ++it;
+    }
+}
+}
+
+void SetReturnGateReader(Player* lead, DungeonRun::Facts& f)
+{
+    if (!lead || !lead->IsInWorld())
+        return;
+    uint32 const mapId = lead->GetMapId(), instanceId = lead->GetInstanceId();
+    PhaseShift const phase = lead->GetPhaseShift();
+    f.shutDoorsOnPiece = [mapId, instanceId, phase](float ax, float ay, float az, float bx, float by, float bz)
+    {
+        std::vector<std::uint32_t> out;
+        Map* const map = sMapMgr->FindMap(mapId, instanceId);
+        if (!map)
+            return out;
+        float const dx = bx - ax, dy = by - ay;
+        ShutDoorNear check{ax + dx * 0.5f, ay + dy * 0.5f, std::sqrt(dx * dx + dy * dy) * 0.5f + kDoorBesideYd};
+        // The party may be far away (revived at the entrance): the gate's grid is loaded for the read.
+        map->LoadGridsInRange(check.x, check.y, check.range);
+        std::list<GameObject*> found;
+        Trinity::GameObjectListSearcher<ShutDoorNear> searcher(phase, found, check);
+        Cell::VisitAllObjects(check.x, check.y, map, searcher, check.range);
+        DoorWatch::Spot from, to;
+        from.x = ax;
+        from.y = ay;
+        from.z = az;
+        to.x = bx;
+        to.y = by;
+        to.z = bz;
+        for (GameObject* go : found)
+            if (DoorCrossedBySegment(go, phase, from, to))
+                out.push_back(go->GetEntry());
+        return out;
+    };
+}
+
+void DoorWatchTick(RunRec& rec, uint32 nowMs)
+{
+    DoorWatch::State& state = rec.doorWatch;
+    if (rec.endedMs)
+        return;
+    // Bot-led runs only (no event in a player-led group), running only: a paused run's walks are not judged.
+    if (IsPlayerLed(rec) || rec.run.state != DungeonRun::State::Running || !rec.run.plan)
+    {
+        state.last.clear();
+        state.shutSince.clear();
+        state.nearDoors.clear();
+        state.nearGates.clear();
+        return;
+    }
+    RefreshNearDoors(rec, nowMs);
+    ClearOpenDoors(state);
+
+    struct Candidate
+    {
+        GameObject* go = nullptr;
+        bool shutNow = false;
+        bool shutPrev = false;
+        std::uint32_t shutSinceMs = 0;
+        DoorWatch::NearDoor spot;
+    };
+    std::vector<Candidate> candidates;
+    candidates.reserve(state.nearDoors.size());
+    for (DoorWatch::NearDoor const& spot : state.nearDoors)
+    {
+        Map* map = sMapMgr->FindMap(spot.map, spot.instance);
+        ObjectGuid guid;
+        guid.SetRawValue(spot.guidHi, spot.guidLo);
+        GameObject* go = map ? map->GetGameObject(guid) : nullptr;
+        bool const shut = ShutWithModel(go);
+        DoorWatch::DoorKey const key{spot.guidHi, spot.guidLo};
+        auto const prev = state.shutSince.find(key);
+        bool const prevShut = prev != state.shutSince.end();
+        std::uint32_t const shutSince = shut ? (prevShut ? prev->second : nowMs) : 0;
+        candidates.push_back(Candidate{shut ? go : nullptr, shut, prevShut, shutSince, spot});
+    }
+
+    std::vector<ObjectGuid> members;
+    members.push_back(rec.leader);
+    for (auto const& entry : rec.bound)
+        members.push_back(entry.first);
+    std::set<DoorWatch::MemberId> present;
+    for (ObjectGuid const guid : members)
+    {
+        DoorWatch::MemberId const id{guid.GetRawValue(1), guid.GetRawValue(0)};
+        present.insert(id);
+        Player* bot = ObjectAccessor::FindPlayer(guid);
+        if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive())
+        {
+            state.last.erase(id);
+            continue;
+        }
+        Map* map = bot->GetMap();
+        if (!map)
+        {
+            state.last.erase(id);
+            continue;
+        }
+        DoorWatch::Spot now;
+        now.map = bot->GetMapId();
+        now.instance = bot->GetInstanceId();
+        now.x = bot->GetPositionX();
+        now.y = bot->GetPositionY();
+        now.z = bot->GetPositionZ();
+        now.valid = true;
+        DoorWatch::Track& track = state.last[id];
+        std::uint32_t const spotTakenMs = track.lastTakenMs;
+        DoorWatch::Spot from, to;
+        if (DoorWatch::SampleStep(track, now, nowMs, from, to) != DoorWatch::MoveKind::Judge)
+            continue;
+        PhaseShift const phase = bot->GetPhaseShift();
+        for (Candidate const& candidate : candidates)
+        {
+            if (!candidate.shutNow || !candidate.shutPrev || !candidate.go)
+                continue;
+            if (candidate.spot.map != now.map || candidate.spot.instance != now.instance)
+                continue;
+            // The door must have been shut at the previous sample too (a first sight or a door shutting between
+            // samples says nothing about which moment the member passed), and the kept spot must have been taken
+            // after the door shut: a spot from before the shut could have crossed while the door was open.
+            if (!DoorWatch::SteadyShut(candidate.shutNow, candidate.shutPrev))
+                continue;
+            if (!DoorWatch::SpotTakenSinceShut(spotTakenMs, candidate.shutSinceMs))
+                continue;
+            if (!DoorCrossedBySegment(candidate.go, phase, from, to))
+                continue;
+            DoorWatch::NearDoor const& spot = candidate.spot;
+            float const doorYd = DoorWatch::PointSegmentDistance(spot.x, spot.y, spot.z, from.x, from.y, from.z,
+                to.x, to.y, to.z);
+            if (!DoorWatch::ReportDue(state, spot.entry, spot.guidHi, spot.guidLo, now.map, now.instance, id, nowMs))
+                continue;
+            std::string const text = DoorWatch::EventText(spot.entry, bot->GetName(), rec.run.step + 1, doorYd);
+            NoteTaskEvent(rec, nowMs, "door-walked-through", -1, text);
+            // The watch writes only its own set; ReopenCrossedDoors still reads doorsWalkedThrough. The counter
+            // counts each door once across both sets.
+            if (DoorWatch::WatchNoteDoor(rec.run.doorsSeenShut, rec.run.doorsWalkedThrough, spot.entry))
+                ++rec.run.doorWalkedThrough;
+        }
+    }
+    for (Candidate const& candidate : candidates)
+    {
+        DoorWatch::DoorKey const key{candidate.spot.guidHi, candidate.spot.guidLo};
+        if (candidate.shutNow)
+            state.shutSince[key] = candidate.shutSinceMs;
+        else
+            state.shutSince.erase(key);
+    }
+    // A member no longer in the run (or its last spot) starts fresh if it comes back.
+    for (auto it = state.last.begin(); it != state.last.end();)
+        if (!present.count(it->first))
+            it = state.last.erase(it);
+        else
+            ++it;
+}
+}
+}
+
+#endif

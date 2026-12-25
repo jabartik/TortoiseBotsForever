@@ -481,6 +481,9 @@ public:
     // Repop brings a random masterless bot back at the nearest graveyard instead of its
     // racial starting area, so evacuations stop draining bots into the starting zones.
     bool repopAtGraveyard = true;
+    // A player's party outdoors: a ghost with no spot free of enemies at its body comes back at the spirit healer once
+    // the player is alive at the graveyard (PartyGhostPolicy.h).
+    bool playerGraveyardRevive = false;
     // Login/level-up mount grant: a free pool bot at 40 or above is set to
     // riding 75 and learns one of its race's normal mounts, and at 60 to riding
     // 150 and one of its epic mounts. Runs on login and on the level change;
@@ -841,6 +844,7 @@ public:
     bool sapApproachAvoidPack;
     bool warriorGapCloser;
     bool announceSunderStacks;
+    bool warriorTankKeptRage;
     // Hunter swaps to Aspect of the Viper on low mana and back to Hawk once mana recovers (opt-in).
     bool hunterViperOnLowMana;
     // Hunters cast Carve only on a target already in melee reach, never walking in for it.
@@ -915,6 +919,9 @@ public:
     // below the row's param % and burn them together once all are there (BossTacticsPolicy.h; its own key on top of
     // the tactics gate, default off).
     bool dungeonRunLinkedDeath = false;
+    // The run's own skull stays on its held unit while another living tank of the group holds it (its victim), instead
+    // of yielding to the group tank's target (#846); player skulls and a group with one tank keep the old rule. Default off.
+    bool dungeonRunSkullStaysOnHeldUnit = false;
     // The aura tactic kinds and their row gates (dps_hold_after, dispel_priority, flee_on_aura, freeze_on_aura,
     // taunt_after_cast, swap_on_aura, and a row's hp_min/hp_max/bot_aura gate): on, the fight scan keeps them (its own
     // key on top of the tactics gate). Off, the six kinds are ignored and a gated row is closed, so the table behaves
@@ -1174,6 +1181,9 @@ public:
     // walks to the floor under it and stops at the trigger's own combat-reach distance instead of giving up under the
     // body (default off, recommended on).
     bool rangedReachHoverTarget = false;
+    // A ranged bot's or healer's chase has no fixed angle off the target's facing: it does not walk round a target that
+    // turns, and walks into range on its own side (default off).
+    bool rangedChaseOwnSide = false;
     // On a dungeon run a healer whose hurt friend is in spell range but out of sight walks until he sees him
     // (HealSightWalkPolicy.h). Outside a run nothing changes.
     bool healerSightWalk = true;

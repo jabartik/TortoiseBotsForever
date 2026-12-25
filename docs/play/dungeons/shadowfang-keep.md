@@ -2,7 +2,7 @@
 id: play-dungeons-shadowfang-keep
 title: "Shadowfang Keep Guide"
 category: play
-summary: "The Shadowfang Keep route for the run leader on map 33, with its level-24 party, ten legs, 319 steps, 64 pulls, eight boss steps, the run keys, the weak spots and the run."
+summary: "The Shadowfang Keep route for the run leader on map 33, with its level-24 party, ten legs, 309 steps, 64 pulls, eight boss steps, the run keys, the weak spots and the run."
 tags: [guide, dungeon, shadowfang-keep, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -16,23 +16,23 @@ order: 22
 reference_order: 24
 level: 24
 proof: "full run"
-proof_date: "2026-12-23"
-proof_note: "passed once on core 0.1.44: 319 of 319 steps, 64 of 64 pulls, all eight bosses, 1 death, 0 wipes, 0 pauses, 0 helps"
+proof_date: "2026-12-25"
+proof_note: "passed once on core 0.1.44: 309 of 309 steps, all eight bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, ten legs, 64 pulls, 8 boss steps, the run keys, the weak spots and the level-24 full-run proof."
 guide_blurb: "the ten legs, 64 pulls and 8 boss steps, proven at level 24"
 ---
 
 # Shadowfang Keep Guide
 
-**PROOF:** passed once, on 23 December 2026, at level 24 on core 0.1.44: all 319 steps, all 64 pulls and all eight bosses,
-with one death, no wipes, no pauses and no help, in 63 minutes.
+**PROOF:** passed once, on 25 December 2026, at level 24 on core 0.1.44: all 309 steps and all eight bosses, with no
+deaths, no wipes, no pauses and no help, in 56 minutes.
 
 Shadowfang Keep is the Silverpine dungeon on map 33. The `shadowfang_keep` plan has been run to the end at level 24 with all eight bosses dead and 0 wipes. An earlier run at level 22 was much rougher; see the weak spots.
 
 - **Recommended level:** 24 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
-- **Plan:** `shadowfang_keep` (10 legs, 319 steps, 64 pulls, 8 boss steps).
-- **Time:** about 63 min in the run on ForeverCore 0.1.44.
+- **Plan:** `shadowfang_keep` (10 legs, 309 steps, 64 pulls, 8 boss steps).
+- **Time:** about 56 min in the run on ForeverCore 0.1.44.
 
 ## Before you start
 
@@ -46,7 +46,7 @@ The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the 
 The plan's first step stands at -231.683 2111.820 76.994. It needs no key and no player hand.
 
 
-- **Faction matters at the courtyard door.** Leg 4 talks to Sorcerer Ashcrombe for an Alliance party (menu 301, line 1) or to Deathstalker Adamant for a Horde party, then waits up to 60 s for the Courtyard Door (object 18895).
+- **Courtyard Door.** Leg 4 clicks lever 101812 on the near side; it opens the Courtyard Door (object 18895) for the later crossings on the way up the keep. Before Rethilgore, leg 0 clicks lever 101811 and waits for Cell Door 18935, the way into his corridor; Cell Door 18934 stays shut. After Fenrus the party waits for the Sorcerer's Gate (object 18972) before pulling the pack behind it. After Wolf Master Nandos it waits for Arugal's Lair (object 18971), which opens when he dies.
 - Keep 12 free bag slots per member: a run refuses to start with fewer.
 
 **Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
@@ -56,7 +56,11 @@ The plan's first step stands at -231.683 2111.820 76.994. It needs no key and no
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. It only acts once a walk has stalled and names the reason. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | not changed | `720` | The run took 97.5 min, inside the shipped cap. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `720` | `720` | The run took 56 min, inside the shipped cap. |
+| `AiPlayerbot.DungeonRunLosPull` | `1` | `1` | The sight pull. |
+| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `1` | A bot's own steps cross no shut door. |
+| `TortoiseBots.Run.RetryRefusedMove` | `1` | `1` | A refused move is tried again. |
+| `TortoiseBots.Run.DeferredOpenAnyStep` | `1` | `1` | Shipped at this value. |
 
 `AiPlayerbot.DungeonRunAutoCc` needs no line: a five-man run goes without automatic crowd control, as every recorded run did. Keep `AiPlayerbot.DungeonSelfClear` on.
 
@@ -66,16 +70,16 @@ The plan is ten legs, and the run plays them in order. Steps and pulls are the p
 
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
-| 0 | `rethilgore` | 7 | 5 | 5 pulls, boss step Rethilgore (3914) at seq 6. |
+| 0 | `rethilgore` | 10 | 5 | 5 pulls, lever 101811 and the Cell Door 18935 wait at seq 7-8, boss step Rethilgore (3914) at seq 9. |
 | 1 | `razorclaw_the_butcher` | 32 | 16 | 16 pulls, boss step Razorclaw the Butcher (3886) at seq 31. |
 | 2 | `baron_silverlaine` | 17 | 9 | 9 pulls, boss step Baron Silverlaine (3887) at seq 16. |
 | 3 | `commander_springvale` | 16 | 4 | 4 pulls, boss step Commander Springvale (4278) at seq 15. |
-| 4 | `courtyard_door` | 28 | 0 | a gossip step at seq 25, a gossip step at seq 26. |
-| 5 | `odo_the_blindwatcher_yard` | 89 | 8 | 8 pulls. |
+| 4 | `courtyard_door` | 24 | 0 | lever 101812 and its Courtyard Door wait at seq 22-23. |
+| 5 | `odo_the_blindwatcher_yard` | 79 | 8 | 8 pulls, no cell detour. |
 | 6 | `odo_the_blindwatcher` | 63 | 4 | 4 pulls, boss step Odo the Blindwatcher (4279) at seq 62. |
-| 7 | `fenrus_the_devourer` | 45 | 13 | 13 pulls up the stair, boss step Fenrus the Devourer (4274) at seq 42. |
-| 8 | `wolf_master_nandos` | 18 | 3 | 3 pulls, boss step Wolf Master Nandos (3927) at seq 17. |
-| 9 | `archmage_arugal` | 4 | 2 | 2 pulls, boss step Archmage Arugal (4275) at seq 3. |
+| 7 | `fenrus_the_devourer` | 45 | 13 | 13 pulls up the stair, boss step Fenrus the Devourer (4274) at seq 35, the Sorcerer's Gate wait at seq 37 and the pack behind the gate at seq 38-44. |
+| 8 | `wolf_master_nandos` | 14 | 2 | 2 pulls, boss step Wolf Master Nandos (3927) at seq 13. |
+| 9 | `archmage_arugal` | 9 | 3 | the Arugal's Lair (18971) wait at seq 0, 3 pulls, boss step Archmage Arugal (4275) at seq 8. |
 
 ## The bosses
 
@@ -83,14 +87,14 @@ The plan carries eight boss steps. The shipped boss-tactic SQL carries a row for
 
 | Boss | Leg / step | What the group does |
 | :--- | :---: | :--- |
-| Rethilgore (3914) | 0 / 6 | Boss step with adds 3861 and 3851, right after the first five pulls. |
+| Rethilgore (3914) | 0 / 9 | Boss step with adds 3861 and 3851, after the first five pulls and the Cell Door lever. |
 | Razorclaw the Butcher (3886) | 1 / 31 | Boss step with adds 3875 and 2110. |
 | Baron Silverlaine (3887) | 2 / 16 | Boss step. |
 | Commander Springvale (4278) | 3 / 15 | Boss step. Springvale's room is the worst spot of the earlier run (see below). |
 | Odo the Blindwatcher (4279) | 6 / 62 | Boss step with adds 3866 and 3868. |
-| Fenrus the Devourer (4274) | 7 / 42 | Boss step. His death summons four of Arugal's Voidwalkers: the plan waits up to 120 s for no hostile, then waits up to 90 s for the Sorcerer's Gate (object 18972), which opens on the fourth. |
-| Wolf Master Nandos (3927) | 8 / 17 | Boss step. |
-| Archmage Arugal (4275) | 9 / 3 | Last boss step; the plan ends here. |
+| Fenrus the Devourer (4274) | 7 / 35 | Boss step. His death summons four of Arugal's Voidwalkers: the plan waits up to 120 s for no hostile, then waits up to 90 s for the Sorcerer's Gate (object 18972), which opens on the fourth, before pulling the pack behind it. |
+| Wolf Master Nandos (3927) | 8 / 13 | Boss step. His death opens Arugal's Lair (object 18971). |
+| Archmage Arugal (4275) | 9 / 8 | Last boss step; the plan ends here. |
 
 The plan's own target lists are in its data rows; automatic crowd control stays off with the recommended setting.
 
@@ -111,6 +115,9 @@ caught up 36 seconds after the tank. A full run with these rows followed; see Pr
 
 ## Proof
 
+- **Full run with the door rows (2026-12-25, level 24, core 0.1.44):** 309 of 309 steps in 56 minutes, all eight bosses
+  dead, 0 deaths, 0 wipes, 0 pauses, 0 helps; a protection warrior, a priest, a mage, a rogue and a hunter. The rows that
+  run played are the current ones; the step numbers of the runs below are those of older rows.
 - **Full run with the new leg 0 order (2026-12-23, level 24):** 319 of 319 steps in 64 minutes, 64 of 64 pulls, all eight
   bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps and no skipped pack. Leg 0 now fights the two packs on the way before
   the pack behind them (steps 0 to 39 were also played 3 times of 3). Legs 1 to 5 count two steps later than in the runs

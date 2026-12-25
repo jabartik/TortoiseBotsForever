@@ -100,6 +100,26 @@ TEMPLATE_NOTES = {
         "Alone it acts in five-man dungeons only; raids also need AiPlayerbot.DungeonRunRaidAuraTactics",
     "AiPlayerbot.DungeonRunRaidAuraTactics":
         "1 (with DungeonRunAuraTactics on): the aura rules act in raids too. Off by default: they are unproven there",
+    "AiPlayerbot.DungeonRunGiveItems":
+        "1 (default): a bot-only start hands the plan's needed keys and items to the bots that lack them, and the run hands them again if used; "
+        "0: a bot-only start is refused when a needed blocking item is not carried (a door key never refuses the start: a rogue bot may pick it "
+        "and the locked door is reported at the door later). Bots alone open a locked leg door with a living key holder, else a living rogue with "
+        "enough Lockpicking, only on a walk that crosses the door with no live pack near it (a walk already under way is stopped first); a pack "
+        "behind the door that is the next pull is opened by the tank, and with other enemies near it the party waits clear of the door, up to 60 s, "
+        "before it is opened. Up to three open orders 20 s apart; still shut or with no living opener the run goes on, and once the lead bot is "
+        "behind the shut door it records one door-walked-through event and counts it in the status and done note (a HELP in a proof run)",
+    "AiPlayerbot.DungeonRunBotKeysForPlayers":
+        "with a real player in the party, 1 lets the bots open a locked leg door and an open row's lock with a living key carrier or a living rogue "
+        "whose own Lockpicking reaches it, hands the plan's key items to the bots and lets a player's tactical .bot order reach a bot of a running "
+        "run (which then pauses); 0 leaves a locked leg door to the player's own key or Lockpicking or the hold that asks him, waits at an open row "
+        "for its item, and hands out no key items. Bots alone open a locked leg door and an open row without this switch. A dead bot is never chosen "
+        "as opener, a door crossed twice in one leg reads again and is opened again if shut, and when a pack stands behind the door and is the "
+        "next pull a tank opens it rather than a cloth wearer",
+    "AiPlayerbot.PlayerGraveyardRevive":
+        "off (default). 1: outdoors, a bot in a real player's group whose body has no spot free of enemies comes back at the graveyard's spirit "
+        "healer once the player is alive there, out of a fight, and goes on with him. It costs the bot what the healer costs a player: 25 % durability "
+        "on everything it wears and carries; resurrection sickness only with TortoiseBots.World.BotResurrectionSickness = 1 (from level 11, one "
+        "minute per level above 10, ten minutes from level 20)",
     "AiPlayerbot.HunterSummonHawk":
         "off until the core checks that the hawk's target is still in the world; it can stop the server",
     "AiPlayerbot.HireBagsByLevel":
@@ -147,6 +167,10 @@ DOC_NOTES = {
     "AiPlayerbot.XPRate": "a free pool bot's kill earns this multiple of the server's experience (`3.0` by default); "
                           "a hire, an owned alt, an autonomous alt and a bot with a player master stay at the server "
                           "rate, and `1` turns it off",
+    "AiPlayerbot.PlayerGraveyardRevive": "off by default; 1 lets a bot in a real player's group outdoors, with no spot free of enemies at its "
+                                         "body, come back at the spirit healer once the player is alive at that graveyard. It costs 25 % "
+                                         "durability on everything the bot wears and carries; resurrection sickness only with "
+                                         "`TortoiseBots.World.BotResurrectionSickness = 1`",
     "AiPlayerbot.DungeonRunBetweenRunsVendor": "off by default; 1 lets a bot sell grey and unneeded gear to a vendor "
                                                "between dungeon runs, but never the copies a quest in its log still awaits a "
                                                "turn-in for (unfinished or ready to turn in, counted per stack), a "

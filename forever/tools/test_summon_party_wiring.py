@@ -70,7 +70,7 @@ def run_auth_unit(auth_text, dials_text):
         (pathlib.Path(tmp) / "host" / "player" / "TbPlayerAuthPure.h").write_text(auth_text)
         (pathlib.Path(tmp) / "behavior" / "SummonConditionPolicy.h").write_text(dials_text)
         exe = pathlib.Path(tmp) / "test_summon_authority"
-        built = subprocess.run(["g++", "-std=c++17", "-O0", "-Wall", "-Wextra", "-I", tmp, str(AUTH_TEST), "-o", str(exe)],
+        built = subprocess.run(["g++", "-std=c++17", "-O0", "-Wall", "-Wextra", "-pthread", "-I", tmp, str(AUTH_TEST), "-o", str(exe)],
                                capture_output=True, text=True)
         if built.returncode != 0:
             return False, built.stderr

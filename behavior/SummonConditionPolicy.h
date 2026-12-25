@@ -75,6 +75,27 @@ inline SummonConditionPlan PlanSummon(SummonConditionFacts const& facts, SummonC
     return plan;
 }
 
+// The player-facing code and sentence of a refused gate; empty when the plan is allowed.
+struct SummonGateRefusal
+{
+    char const* code = "";
+    char const* text = "";
+};
+
+inline SummonGateRefusal SummonGateRefusalOf(SummonGate gate)
+{
+    switch (gate)
+    {
+        case SummonGate::Allowed:      return {};
+        case SummonGate::MasterDead:   return { "master-dead", "you are dead: a dead master cannot summon a bot" };
+        case SummonGate::InCombat:     return { "in-combat", "one of you is in combat" };
+        case SummonGate::Cooldown:     return { "on-cooldown", "that bot was summoned moments ago" };
+        case SummonGate::BotDead:      return { "bot-dead", "that bot is dead; raise it first" };
+        case SummonGate::NotRevivable: return { "bot-not-revived", "that bot is dead and this summon does not raise it" };
+    }
+    return {};
+}
+
 // `.bot summon` (#842): the owner dials follow the caller's own rights. A caller who may not `.bot revive` the bot (a party member
 // summoning a world pool bot nobody owns) gets none of them: no raise of a dead bot, no summon in a fight, no repair. The caller's own
 // side (allowMasterDead) and the wait are the command's, unchanged.

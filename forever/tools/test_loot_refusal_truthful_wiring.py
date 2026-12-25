@@ -74,7 +74,7 @@ class LootRefusalTruthful(unittest.TestCase):
         # The outcome is the executable rule (tools/test_loot_window_policy.cpp, DecideOpenLootEnd).
         self.assertIn("ai::DecideOpenLootEnd(result, refusal != nullptr)", execute)
         drop = body(execute, "if (end.dropTarget)")
-        self.assertIn("lootStack->Remove(lootGuid)", drop)
+        self.assertIn("lootStack->Dequeue(lootGuid)", drop)
         self.assertIn("return end.answer;", drop)
         self.assertIn("LastRefusal()", LOOT_ACTION_H)
 

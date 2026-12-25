@@ -254,8 +254,8 @@ namespace ai
                 creators["shadowform"] = [](PlayerbotAI* ai) { return new CastShadowformAction(ai); };
                 creators["remove shadowform"] = [](PlayerbotAI* ai) { return new CastRemoveShadowformAction(ai); };
                 creators["discipline nova"] = [](PlayerbotAI* ai) { return new CastHolyNovaAction(ai); };
-                creators["power word: fortitude"] = [](PlayerbotAI* ai) { return new CastPowerWordFortitudeAction(ai); };
-                creators["power word: fortitude on party"] = [](PlayerbotAI* ai) { return new CastPowerWordFortitudeOnPartyAction(ai); };
+                creators["power word: fortitude"] = [](PlayerbotAI* ai) { return new NotedFortitudeCast<CastPowerWordFortitudeAction>(ai); };
+                creators["power word: fortitude on party"] = [](PlayerbotAI* ai) { return new NotedFortitudeCast<CastPowerWordFortitudeOnPartyAction>(ai); };
                 creators["divine spirit"] = [](PlayerbotAI* ai) { return new CastDivineSpiritAction(ai); };
                 creators["divine spirit on party"] = [](PlayerbotAI* ai) { return new CastDivineSpiritOnPartyAction(ai); };
                 creators["power word: shield"] = [](PlayerbotAI* ai) { return new CastPowerWordShieldAction(ai); };
@@ -289,7 +289,7 @@ namespace ai
                 creators["shadow protection on party"] = [](PlayerbotAI* ai) { return new CastShadowProtectionOnPartyAction(ai); };
                 creators["shackle undead"] = [](PlayerbotAI* ai) { return new CastShackleUndeadAction(ai); };
                 creators["shield patchwerk soaker"] = [](PlayerbotAI* ai) { return new ShieldPatchwerkSoakerAction(ai); };
-                creators["prayer of fortitude on party"] = [](PlayerbotAI* ai) { return new CastPrayerOfFortitudeOnPartyAction(ai); };
+                creators["prayer of fortitude on party"] = [](PlayerbotAI* ai) { return new NotedFortitudeCast<CastPrayerOfFortitudeOnPartyAction>(ai); };
                 creators["prayer of spirit on party"] = [](PlayerbotAI* ai) { return new CastPrayerOfSpiritOnPartyAction(ai); };
                 creators["prayer of shadow protection on party"] = [](PlayerbotAI* ai) { return new CastPrayerOfShadowProtectionAction(ai); };
                 creators["silence"] = [](PlayerbotAI* ai) { return new CastSilenceAction(ai); };

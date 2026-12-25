@@ -38,6 +38,7 @@ namespace ai
     constexpr unsigned kFightTetherNoHeadwayWalks = 6;
     constexpr float kFightTetherHeadwayYd = 2.0f;             // a walk back that did not bring the member this much closer made no headway
     constexpr std::uint32_t kFightTetherWalkBackMs = 2000; // one walk back per member this often (the run's tick is 1 s)
+    constexpr std::uint32_t kFightTetherHeldRetryMs = 500; // a walk a shut door held is asked again after this
     constexpr float kGuardedWalkDestYd = 0.5f;            // the running point move is still the walk the leash or tether sent
     constexpr std::uint32_t kGuardedWalkRecheckMs = 500;  // how often a walk under way is checked again
     constexpr float kFightTetherIdleSlackYd = 2.0f;       // a walk back's end point and route stay this far outside an idle pack's wake range
@@ -60,6 +61,7 @@ namespace ai
         bool idleGuard = false;                         // TortoiseBots.Run.TetherIdleGuard: a walk back that wakes an idle pack is refused or moved
         bool holdAfterChecks = false;                   // TortoiseBots.Run.TetherHoldAfterChecks: the target hold waits for the host's walk checks
         bool postClear = false;                         // #1265: the stand's post-clear tether holds melee on any target, not only a runner
+        bool sideRoomReturn = false;                    // SideRoomGates: this member's side-room gate is open: melee walks back too
     };
 
     // The post-clear tether of a stand-pull row's clear (DungeonRun::PostClearTetherFor): anchored on the cleared row's
@@ -155,12 +157,13 @@ namespace ai
             (FightTetherDist(m.x, m.y, m.z, t.tx, t.ty, t.tz) > FightTetherHealYd(t, m) || !m.seesTank);
     }
 
-    // Whether the tether holds this member at all: ranged and healers always, melee only on a runner.
+    // Whether the tether holds this member at all: ranged and healers always, melee only on a runner (or with the side-room
+    // gate open, where the member walks back to the party).
     inline bool FightTetherApplies(FightTether const& t, FightTetherMember const& m)
     {
         if (!t.on || t.limitYd <= 0.0f)
             return false;
-        return m.role != FightTetherRole::Melee || m.targetFleeing || t.postClear;
+        return m.role != FightTetherRole::Melee || m.targetFleeing || t.postClear || t.sideRoomReturn;
     }
 
     // The member is past the bound: from the anchor; a healer with a living tank is held to the tank instead (its heal range of it and
@@ -445,6 +448,16 @@ namespace ai
         return true;
     }
 
+    // A walk that was not made or was stopped because a shut door holds the member: no headway is counted for it, and it is
+    // asked again in kFightTetherHeldRetryMs, so he goes as soon as the door opens.
+    inline void FightTetherWalkNotMade(FightTetherWalkState& s, std::uint32_t now)
+    {
+        s.noHeadway = 0;
+        s.lastDist = 0.0f;
+        s.walkedOn = true;
+        s.lastWalkMs = now - kFightTetherWalkBackMs + kFightTetherHeldRetryMs;
+    }
+
     // The unit the member fights or was just walked back from: no pick and no reach toward it for kFightTetherTargetHoldMs.
     inline void FightTetherHoldTarget(FightTetherWalkState& s, std::uint64_t key, std::uint32_t now)
     {
@@ -583,6 +596,13 @@ namespace ai
     inline bool FightTetherIdleGuardWanted(FightTether const& t, bool walkWakesIdle)
     {
         return FightTetherIdleGuardActive(t) && walkWakesIdle;
+    }
+
+    // A teleported member whose straight way back has no floor (a wall): with a five-man tank_ignore row the walk goes to the
+    // reference's own spot instead (the tank's or the anchor's). Elsewhere, or when the first point has a floor, unchanged.
+    inline bool FightTetherWalksToReference(std::uint32_t portedAdd, bool floored)
+    {
+        return portedAdd != 0 && !floored;
     }
 
     // The radius of the ring a refused walk looks for its point on: the bound less its margin; a healer's also inside its heal reach

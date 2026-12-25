@@ -5,6 +5,7 @@
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/values/TankTargetValue.h"   // BoundTankLeavesTaunt
 #include "playerbot/strategy/actions/ChangeStrategyAction.h"
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/policy/class/ShamanFireGatePolicy.h"
@@ -328,23 +329,7 @@ namespace ai
         // spell (own or a group mate's — either one covers them).
         bool HasTotemAura(std::string const& totemSpell, Player* member)
         {
-            if (!member)
-                return false;
-            std::uint32_t spellId = AI_VALUE2(std::uint32_t, "spell id", totemSpell);
-            if (!spellId)
-                return false;
-            SpellInfo const* info = sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE);
-            if (!info)
-                return false;
-            for (size_t effect = 0, n = std::min<size_t>(3, info->GetEffects().size()); effect < n; ++effect)
-            {
-                std::uint32_t auraId = info->GetEffects()[effect].TriggerSpell;
-                if (!auraId)
-                    continue;
-                if (ai->HasAura(auraId, member))
-                    return true;
-            }
-            return ai->HasAura(spellId, member);
+            return TotemAuraOnMember(ai, member, totemSpell);
         }
     };
 
@@ -519,7 +504,18 @@ namespace ai
     public:
         CastMagmaTotemAction(PlayerbotAI* ai) : CastMeleeSpellAction(ai, "magma totem") {}
         virtual std::string GetTargetName() override { return "self target"; }
-        virtual bool isUseful() override { return CastMeleeSpellAction::isUseful() && !AI_VALUE2(bool, "has totem", name) && !TotemBlockedByOrder(ai, name); }
+        virtual bool isUseful() override
+        {
+            if (!CastMeleeSpellAction::isUseful() || AI_VALUE2(bool, "has totem", name) || TotemBlockedByOrder(ai, name))
+                return false;
+            std::string stored[4];
+            for (int slot = 0; slot < 4; ++slot)
+                stored[slot] = ai->GetAiObjectContext()->GetValue<std::string>("manual saved string", TotemOrderKey(slot))->Get();
+            bool const ordered = TotemOrderPassesGuards(playerOrder, name, stored);
+            return !TotemNeedsWakeGuard(name, ordered) ||
+                !CcGuard(ai).UninvolvedEnemyNear(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                    kTotemWakeGuardRangeYd, nullptr, true);
+        }
     };
 
     // The fire-slot totems the bot can drop. Forever's Fire Nova bursts
@@ -585,7 +581,8 @@ namespace ai
         {
             return GetTarget() && GetTarget()->GetVictim() && GetTarget()->GetVictim() != bot &&
                 !TauntRefusedByGate(ai, bot, GetTarget(), "earthshaker slam") &&
-                !TauntTargetHeldByOtherTank(bot, GetTarget());
+                !TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+                !BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
         }
     };
 

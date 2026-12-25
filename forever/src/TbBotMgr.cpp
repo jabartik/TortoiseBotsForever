@@ -8,6 +8,7 @@
 #include "host/TbTickBudgetPure.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbAutoFood.h"
+#include "host/TbPartyAmmo.h"
 #include "host/TbFieldKit.h"
 #include "host/TbPoolBags.h"
 #include "host/TbHostGroupQuestPure.h"
@@ -70,6 +71,7 @@
 #include "host/TbEngineMapPure.h"
 #include "host/run/TbRunFollowPure.h"
 #include "host/TbLuaBotsPure.h"   // TBF-B1 finding 1: KeepInSnapshot, the provider's retention rule, also read here (game-free)
+#include "host/TbCharRows.h"      // the rows a reused guid must not inherit
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "runtime/HireLifecycle.h" // #1314: OnCharacterGuidAllocated (a reused guid)
 #include "host/TbH3.h"            // h3::LastOrder: a bot told to stay does not follow through a portal
@@ -825,6 +827,9 @@ std::string BotMgr::Ungroup(ObjectGuid botGuid)
         return "the bot is not in the world";
     if (!bot->GetGroup())
         return "the bot is not in a party";
+    // Nothing but a dismissal takes a hire out of a party: the hire hook reads a removal as one and deletes the character.
+    if (HireLifecycle::Instance().IsHired(botGuid))
+        return "a hired companion is dismissed if it leaves a party";
     bot->RemoveFromGroup();
     itr->second.master = ObjectGuid::Empty;
     itr->second.wantParty = false;
@@ -922,10 +927,30 @@ void BotMgr::DropBrain(Bot& bot)
     bot.brain.reset();
 }
 
+void BotMgr::NotePlayerOrder(Player* bot, std::string const& verb)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (PlayerbotAI* const ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
+        ai->NotePlayerOrder(verb);
+#else
+    (void)bot;
+    (void)verb;
+#endif
+}
+
 void BotMgr::NoteMovementOrder(Player* bot, std::string const& verb)
 {
     if (auto itr = bot ? _bots.find(bot->GetGUID()) : _bots.end(); itr != _bots.end())
         itr->second.move.Given(verb, bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ());
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (PlayerbotAI* const ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
+    {
+        ai->NotePartyReturnOrder();
+        ai->ForgetPartyRaiseBlocks(); // a player's order: a way judged blocked is judged anew
+        if (verb == "follow" || verb == "come" || verb == "summon" || verb == "landed")
+            ai->EndPartyRaiseFollowHold();
+    }
+#endif
 }
 
 // A new engine starts on the player's word, over what its saved settings say. In a bot-led run the run leads: a hold from before it waits.
@@ -1263,6 +1288,11 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     if (newGuid <= std::numeric_limits<uint32_t>::max())
         HireLifecycle::Instance().OnCharacterGuidAllocated(static_cast<uint32_t>(newGuid));
 #endif
+    // A new character by definition: whatever the module stored under this number (saved orders above all) was a gone character's.
+    // The deletes go in the creation's own transaction.
+    std::vector<std::string> oldRows;
+    if (!charrows::Statements(newGuid, oldRows))
+        return "the characters database did not say which module tables hold rows of its number";
     if (!player->Create(newGuid, &info))
         return "the core refused to create it";
 
@@ -1271,6 +1301,9 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
 
     LoginDatabaseTransaction loginTransaction = LoginDatabase.BeginTransaction();
     CharacterDatabaseTransaction characterTransaction = CharacterDatabase.BeginTransaction();
+    for (std::string const& statement : oldRows)
+        characterTransaction->Append(statement.c_str());
+    gear::ForgetGearMode(static_cast<uint32>(newGuid));
     player->SaveToDB(loginTransaction, characterTransaction, true);
     std::string const effectiveSurname = CharacterCache::AreSurnamesEnabled() ? surname : std::string();
     if (!effectiveSurname.empty())
@@ -1757,6 +1790,20 @@ BotMgr::EntryStart BotMgr::StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint
 
 namespace
 {
+// Nobody of the player's party is fighting on his map (the summon's own party rule): a joining bot's wing transfer
+// waits for this and is tried again when it is quiet.
+bool PartyInFight(Player* player)
+{
+    if (!player)
+        return false;
+    bool fighting = player->IsInCombat();
+    if (Group* const group = player->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid))
+                fighting = fighting || (member->IsInWorld() && member->GetMap() == player->GetMap() && member->IsInCombat());
+    return fighting;
+}
+
 struct DoorPick
 {
     uint32 triggerId = 0;
@@ -1803,11 +1850,7 @@ void SummonAfterEntry(Player* me, ObjectGuid playerGuid)
     Player* const player = ObjectAccessor::FindPlayer(playerGuid);
     if (!player || !player->IsInWorld() || player->IsBeingTeleported() || !me->IsInWorld())
         return;
-    bool fighting = me->IsInCombat() || player->IsInCombat();
-    if (Group* const group = player->GetGroup())
-        for (Group::MemberSlot const& slot : group->GetMemberSlots())
-            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid))
-                fighting = fighting || (member->IsInWorld() && member->GetMap() == player->GetMap() && member->IsInCombat());
+    bool const fighting = me->IsInCombat() || PartyInFight(player);
     InstanceMap* const copy = player->GetMap()->ToInstanceMap();
     InstanceScript* const script = copy ? copy->GetInstanceScript() : nullptr;
     if (!SummonsAfterEntry(me->GetExactDist(player), me->GetMap() == player->GetMap(), player->IsAlive(), fighting,
@@ -2123,6 +2166,20 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         e.phase = "waiting-leader";
         return;
     }
+    // The wing transfer of a joining bot waits while the player's party is in a fight, and is tried again when it is
+    // quiet: never sent into the fight the player just pulled.
+    if (e.portal && !e.leader.IsEmpty())
+        if (Player* const leader = ObjectAccessor::FindPlayer(e.leader); leader && leader->IsInWorld() && !PortalTransferQuiet(PartyInFight(leader)))
+        {
+            e.phase = "waiting-quiet";
+            e.ageMs = 0; // a long fight does not time the entry out
+            if (!engine::InFlight(bot.brain.get()))
+            {
+                me->GetMotionMaster()->Clear();
+                me->StopMoving();
+            }
+            return;
+        }
 
     // M4 live finding: the walk's MovePoint generator survived the teleport and the bot kept walking toward the BOX'S map-1 coordinates inside the dungeon
     // (a straight line, 200+ yd in 30 s). Stop it before the handler runs. A flight in the air is not cut (S3).
@@ -2780,6 +2837,7 @@ void BotMgr::Update(uint32 diff)
             // A kick or core logout makes Tick log out in the same call: the stance the holds kept goes on the pet before it.
             engine::PersistStandLeashPetStance(bot.session->GetPlayer());
             engine::RestoreStandLeashPet(bot.session->GetPlayer());
+            engine::RestoreIdlePetHold(bot.session->GetPlayer());
         }
 
         if (!bot.session->Tick(diff))
@@ -3440,6 +3498,9 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
     };
     if (!follows(0.0f))
         return false;
+    // A fight in the player's party: the wing transfer waits for quiet, and is asked again (not once per copy).
+    if (!PortalTransferQuiet(PartyInFight(master)))
+        return false;
     // The door into the player's wing, once the bot stands at one of the dungeon's doors.
     DoorPick const door = PortalDoorFor(me, master);
     if (!door.triggerId || !follows(door.nearestYd))
@@ -3474,6 +3535,7 @@ void BotMgr::Think(Bot& bot, Player* me)
     // Every bot that eats on its own: pool bots, free bots and hired companions (TbAutoFood's gate). A hire has a
     // master and no pool record, so the free-bot path below never reached it.
     autofood::TickTopUp(me);
+    partyammo::Tick(me);
     // A pool or free bot never sees `.bot maintenance` or a hire's sweep: keep the named combat item its class kit fires
     // in its bags on the same hourly cadence (TbFieldKit gates and throttles).
     fieldkit::TickTopUp(me);

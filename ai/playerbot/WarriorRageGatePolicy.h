@@ -19,13 +19,9 @@ namespace ai
     // being affordable (medium health parked the tank at a thin bar).
     constexpr uint32_t WARRIOR_BLOODRAGE_HEALTH_FLOOR = 50;
 
-    // Tactical Mastery (Arms talent 128, 5 ranks: 12295 / 12676 / 12677 /
-    // 12678 / 12679) keeps 5 rage per rank across a stance swap: 5 / 10 /
-    // 15 / 20 / 25. The core truncates to 50 / 100 / 150 / 200 / 250 rage
-    // units on entering Battle, Defensive or Berserker Stance (SpellAuras
-    // aura scripts 831-835; rage is stored in tenths), and the premade
-    // builds take it 5/5, so a dancing warrior keeps up to 25. Without it
-    // nothing survives the swap.
+    // Tactical Mastery: rage kept across a stance swap, counted in steps of 5
+    // (StanceSwapRank below says where the count comes from). The core
+    // truncates the bar on entering Battle, Defensive or Berserker Stance.
     constexpr uint32_t WARRIOR_TACTICAL_MASTERY_RANK_1 = 12295;
     constexpr uint32_t WARRIOR_TACTICAL_MASTERY_RANK_2 = 12676;
     constexpr uint32_t WARRIOR_TACTICAL_MASTERY_RANK_3 = 12677;
@@ -39,6 +35,23 @@ namespace ai
                                         bool hasRank4 = false, bool hasRank5 = false)
     {
         return hasRank5 ? 5 : hasRank4 ? 4 : hasRank3 ? 3 : hasRank2 ? 2 : hasRank1 ? 1 : 0;
+    }
+
+    // Forever's stance script keeps the amount of the baseline aura 1310185
+    // (trained at 14: 10 rage) plus the Improved Tactical Mastery talent aura
+    // 12295 (5 / 10 / 15). A trait talent is one spell id for every rank, so
+    // the rank spells above never show more than rank 1 and miss the baseline.
+    constexpr uint32_t WARRIOR_TACTICAL_MASTERY_BASELINE = 1310185;
+
+    // The rank the stance rows count with. bookRank: from the rank spells;
+    // keptRage: the two aura amounts added. A tank dancing more gives up rage
+    // and Defensive Stance, so it keeps bookRank unless the key is on.
+    inline unsigned StanceSwapRank(unsigned bookRank, int keptRage, bool isTank, bool tankCountsAuras)
+    {
+        if (isTank && !tankCountsAuras)
+            return bookRank;
+        return keptRage <= 0 ? 0u
+            : std::min(5u, static_cast<unsigned>(keptRage) / WARRIOR_TACTICAL_MASTERY_KEPT_PER_RANK);
     }
 
     // Rage the bot holds after the swap: already in the destination stance

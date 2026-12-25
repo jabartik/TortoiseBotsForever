@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "runtime/RunDoorWatchPolicy.h"
+
 #include "ObjectGuid.h"
 
 class Player;
@@ -43,6 +45,9 @@ void Update(uint32_t diffMs);
 // not running.
 bool BotInRunningRun(Player* bot);                              // BotCommands::IsInRunningDungeonRun
 bool BotInLiveRun(Player* bot);                                 // a run that has not ended, paused included (the ranged swap judgement)
+// The owner a bot had before a live run bound it to its tank: a run's binding is not a change of owner (the party ammo
+// rule's owner check). Without a live binding it is BotMgr::MasterOf(bot).
+ObjectGuid OwnerBeforeRun(ObjectGuid bot);
 // The run's active walk covers this member (a party move/follow or a walk/summon naming it): BotCommands::IsInRunWalk.
 bool BotInRunWalk(Player* bot);
 bool BotRunTankInInstance(Player* bot);                         // BotCommands::IsRunTankInInstance (the run's IsTankMember, on the plan's map, in the run's instance)
@@ -59,6 +64,12 @@ ObjectGuid BotRunEscortNpc(Player* bot);
 // The living kill-first boss of the bot's running run's row, in the fight (BotCommands::RunKillFirstBoss). Empty: none.
 ObjectGuid BotRunKillFirstBoss(Player* bot);
 ObjectGuid BotLedRunLead(Player* bot);                          // BotCommands::BotLedRunLead (empty: no bot-led run)
+// BotCommands::RunNearShutDoors: the door watch's cached shut DOOR list near the run (null: none).
+std::vector<DoorWatch::NearDoor> const* BotRunNearShutDoors(Player* bot);
+// BotCommands::RunNearGates: the same watch's list of every DOOR near the run, open or shut (null: none).
+std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot);
+// BotCommands::NoteDoorVeto: queues one `door-veto` event for the member's run (once per member, door and step).
+void BotRunNoteDoorVeto(Player* member, std::uint32_t door, std::string const& action);
 // BotCommands::NoteRunBotMoved: the run event of a teleport the bot AI did (nothing for a bot of no live run).
 void BotRunNoteMoved(Player* bot, char const* kind, float fromX, float fromY, float fromZ, float toX, float toY, float toZ,
     char const* why);

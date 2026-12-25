@@ -1065,9 +1065,24 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         std::string const late = refusalOn(ai::GetDungeonPlans());
         if (!refusal.empty())
             return notRestarted(refusal.c_str(), late, *rec);
+        // The run handles are the record's own numbers: the stop drops their table and the new run counts from 1 again. So the
+        // units the list names travel as guids and get the new run's handles after the start.
+        std::vector<ObjectGuid> leftAliveUnits;
         if (!Ended(*rec))
         {
+            // A replan is the same run on reloaded rows: its passed-left-alive list is carried to the restarted record
+            // (below), not folded into moveSkips by this stop. Hold it off the stop's EndRunEarly (which folds what it
+            // is given), pruning the units whose last alive read is too old as the run's own end would.
+            DungeonRun::PrunePassedLeftAlive(rec->run);
+            std::vector<DungeonRun::Run::PassedLeftAlive> const replanLeftAlive = rec->run.passedLeftAlive;
+            for (DungeonRun::Run::PassedLeftAlive const& unit : replanLeftAlive)
+            {
+                ObjectGuid guid;
+                leftAliveUnits.push_back(ResolveHandle(rec->leader, unit.guid, guid) ? guid : ObjectGuid::Empty);
+            }
+            rec->run.passedLeftAlive.clear();
             StopOutcome const stopped = StopRun(*rec, nowMs, "replan");
+            rec->run.passedLeftAlive = replanLeftAlive;
             if (!stopped.code.empty())
                 return Fail(handler, args, "run", stopped.code, stopped.detail);
             // The in-combat check above reads the same flags in the same call, so the party release never waits here; a start over a record whose
@@ -1092,8 +1107,18 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         StartOutcome const started = StartRun(leader, check.plan, nowMs, check.fromStep, check.untilStep, check.untilText);
         if (!started.code.empty())
             return notRestarted(started.code.c_str(), started.detail, replyRec);
-        // A replan is the same run on new plan rows: the walks it skipped stay counted on the restarted record.
+        // A replan is the same run on new plan rows: the walks it skipped and the units it passed left alive stay counted
+        // on the restarted record (its own clock reads them afresh).
         started.rec->run.moveSkips = replanpolicy::KeptMoveSkips(replyRec.run.moveSkips, started.rec->run.moveSkips);
+        DungeonRun::CarryPassedLeftAlive(started.rec->run, replyRec.run);
+        std::vector<DungeonRun::Run::PassedLeftAlive>& carried = started.rec->run.passedLeftAlive;
+        for (std::size_t i = carried.size(); i-- > 0;)
+        {
+            if (i < leftAliveUnits.size() && !leftAliveUnits[i].IsEmpty())
+                carried[i].guid = HandleFor(started.rec->leader, leftAliveUnits[i], nowMs);
+            else
+                carried.erase(carried.begin() + i);
+        }
         NoteReplan(*started.rec, nowMs, int32(check.fromStep), "plan rows reloaded: " + std::to_string(swap.changes) + " changes; restarted at step " +
             std::to_string(check.fromStep));
         Rec end("run");

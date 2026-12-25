@@ -1,6 +1,7 @@
 #pragma once
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/values/TankTargetValue.h"   // BoundTankLeavesTaunt
 #include "playerbot/strategy/actions/VictimEscapeActions.h"
 #include "playerbot/ServerFacade.h"
 
@@ -40,7 +41,8 @@ namespace ai
 		{
 			Unit* const target = GetTarget();
 			return target && ai->HasAura("seal of fury", bot) && target->GetVictim() != bot && CastSpellAction::isUseful() &&
-				!TauntRefusedByGate(ai, bot, target, "judgement") && !TauntTargetHeldByOtherTank(bot, target);
+				!TauntRefusedByGate(ai, bot, target, "judgement") && !TauntTargetHeldByOtherTank(bot, target) &&
+				!BoundTankLeavesTaunt(ai, bot, target, GetSpellName(), range, GetSpellID());
 		}
 	};
 
@@ -780,7 +782,8 @@ namespace ai
 		virtual bool isUseful() override
 		{
 			return CastSpellAction::isUseful() && !TauntRefusedByGate(ai, bot, GetTarget(), "hand of reckoning") &&
-				!TauntTargetHeldByOtherTank(bot, GetTarget());
+				!TauntTargetHeldByOtherTank(bot, GetTarget()) &&
+				!BoundTankLeavesTaunt(ai, bot, GetTarget(), GetSpellName(), range, GetSpellID());
 		}
 	};
 

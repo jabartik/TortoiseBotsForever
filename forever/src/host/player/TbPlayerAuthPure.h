@@ -4,15 +4,26 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdint>
+#include <cstddef>
+#include <map>
+#include <mutex>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace TortoiseBots
 {
 namespace player
 {
+// One refusal of a `.bot` word that names a GameMaster `.tb` command in its old text: a GameMaster keeps the GM words,
+// a player gets the plain sentence that names the `.bot` command that actually helps him.
+inline std::string BotOrGmText(bool gm, std::string_view gmText, std::string_view playerText)
+{
+    return std::string(gm ? gmText : playerText);
+}
 // D-4: what a verb costs. `help` names no bot; the owner tier holds every later verb that moves items, money or account state,
 // and every work nobody pinned lower (unknown words fail closed).
 enum class Tier
@@ -89,6 +100,7 @@ struct BotFacts
     bool runOrders = false;    // AiPlayerbot.DungeonRunBotKeysForPlayers: a tactical order may reach a bot in a running run (the run pauses itself)
     std::uint64_t hirer = 0;   // the recorded hirer of a hired companion (HireLifecycle::GetMaster), 0 = not a hire
     bool guildControl = false; // a guild bot the caller claimed, or one of the caller's guild when the caller's rank may edit officer notes
+    bool owned = false;        // somebody's bot: an alt (`.bot add`), a hire, a claimed guild bot, or a character on a player's Battle.net account
     bool poolUnowned = false;  // #842: a world pool bot nobody owns: not an alt (`.bot add`), not a hire, not a claimed guild bot
 };
 
@@ -153,6 +165,23 @@ inline Verdict DecideOwnerOrHirer(Caller const& caller, BotFacts const& bot)
     if (bot.isBot && !bot.inRun && OwnsBot(caller, bot))
         return Verdict::Allowed;
     return Decide(caller, bot, Tier::Owner);
+}
+
+// The game's own party invite aimed at a bot: a bot nobody owns goes with anybody the engine's rules let in; somebody's bot
+// only with whom `.bot invite` would let (GM, owner, hirer, guild bot controller). An alt that plays on its own
+// (`playsAlone`) may join a stranger's party (#872): he gets combat orders there, never the owner's words.
+inline bool MayTakeInvite(Caller const& caller, BotFacts const& bot, bool playsAlone)
+{
+    return caller.gm || !bot.owned || playsAlone || OwnsBot(caller, bot);
+}
+
+// The master binding as a proof of ownership (the owner tier of the chat words): it counts for a bot nobody owns, and for a
+// hire's hirer. Somebody's bot in another player's party has that player as its master, and he is not its owner.
+inline bool MasterCountsAsOwner(Caller const& caller, BotFacts const& bot)
+{
+    if (bot.master == 0 || bot.master != caller.guid)
+        return false;
+    return !bot.owned || (bot.hirer != 0 && bot.hirer == caller.guid);
 }
 
 // `.bot summon` only (#842): who is "in your own party". Outside a raid, your party; in a raid, your own subgroup of it (the five the
@@ -285,10 +314,12 @@ inline bool MayLoginOwned(std::uint32_t callerAccount, std::uint32_t characterAc
 
 // A bot that fights alone, far from its owner (live 12-23: a priest fought one low enemy for over four minutes and `.bot summon`
 // kept answering in-combat). Never a way out of a real fight: only the owner or hirer, out of combat himself, with nobody else
-// of the party or raid fighting, never from a boss or a player, and only on a second ask a minute after the first.
-constexpr float kLoneFightFarYd = 100.0f;
+// of the party or raid fighting, never from a boss or a player, and only on a second ask a minute after the first. The minute
+// counts from the first ask of this player for this bot in this fight, whatever its foes do; it ends when the bot leaves
+// combat or 3 minutes pass without an ask. Never in an instance (a dungeon or raid): no skipped part or locked door.
+constexpr float kLoneFightFarYd = 60.0f;
 constexpr std::uint64_t kLoneFightWaitMs = 60000;
-constexpr std::uint64_t kLoneFightForgetMs = 300000;
+constexpr std::uint64_t kLoneFightForgetMs = 180000;
 
 struct LoneFight
 {
@@ -298,30 +329,113 @@ struct LoneFight
     bool otherInCombat = false;   // any other member of the caller's or the bot's group
     bool farOff = false;          // another map, or more than kLoneFightFarYd away
     bool bossOrPlayer = false;    // the bot's fight is with a boss or a player
+    bool inDuel = false;          // either side is dueling a player: the duel itself, also in a PvP lull
+    bool inInstance = false;      // either side in a dungeon or raid: never a way past a door or skipped part
+};
+
+// The lone-fight minute: the first ask of this fight and the last ask.
+struct LoneFightMinute
+{
+    std::uint64_t sinceMs = 0;
+    std::uint64_t lastAskMs = 0;
 };
 
 enum class LoneFightVerdict : std::uint8_t { No, Wait, Come };
 
-// `sinceMs` is the caller's stamp for this bot, 0 = none.
-inline LoneFightVerdict DecideLoneFight(LoneFight const& f, std::uint64_t nowMs, std::uint64_t& sinceMs, std::uint32_t& leftS)
+// Three minutes without an ask starts a new minute; leaving combat ends it through the ask table (the leave-combat hook).
+// The host uses the minute up only when the summon started; a refused or failed teleport leaves it for the next ask.
+inline LoneFightVerdict DecideLoneFight(LoneFight const& f, std::uint64_t nowMs, LoneFightMinute& minute, std::uint32_t& leftS)
 {
     leftS = 0;
-    if (!f.ownRights || f.callerInCombat || !f.botInCombat || f.otherInCombat || !f.farOff || f.bossOrPlayer)
+    if (!f.botInCombat)
     {
-        sinceMs = 0;
+        minute = LoneFightMinute{};   // the bot left combat: this fight's minute ends
         return LoneFightVerdict::No;
     }
-    if (!sinceMs || nowMs - sinceMs > kLoneFightForgetMs)
-        sinceMs = nowMs;
-    std::uint64_t const waited = nowMs - sinceMs;
+    if (!minute.sinceMs || !minute.lastAskMs || (nowMs > minute.lastAskMs && nowMs - minute.lastAskMs > kLoneFightForgetMs))
+        minute.sinceMs = nowMs;   // the first ask of this fight, or after 3 minutes without one
+    minute.lastAskMs = nowMs;
+    if (!f.ownRights || f.callerInCombat || f.otherInCombat || !f.farOff || f.bossOrPlayer || f.inDuel || f.inInstance)
+        return LoneFightVerdict::No;
+    std::uint64_t const waited = nowMs - minute.sinceMs;
     if (waited >= kLoneFightWaitMs)
-    {
-        sinceMs = 0;   // used up: the next lone fight waits its own minute
         return LoneFightVerdict::Come;
-    }
     leftS = static_cast<std::uint32_t>((kLoneFightWaitMs - waited + 999) / 1000);
     return LoneFightVerdict::Wait;
 }
+
+// One caller's lone-fight ask about one bot: the minute's state and the bot's guid counter (so the table stays pure).
+struct LoneAsk
+{
+    LoneFightMinute minute;
+    std::uint64_t botGuid = 0;
+};
+
+// The ask table: one entry per caller and bot. The command and the world tick run on the world thread, the combat hook on
+// map threads, so one mutex inside the class guards every access; the atomic size lets the hook skip the lock while empty.
+class LoneAskTable
+{
+public:
+    using Key = std::pair<std::uint64_t, std::uint64_t>;
+
+    bool Empty() const { return _size.load(std::memory_order_acquire) == 0; }
+
+    LoneAsk Get(Key const& key) const
+    {
+        std::lock_guard<std::mutex> lock(_lock);
+        auto const it = _asks.find(key);
+        return it == _asks.end() ? LoneAsk{} : it->second;
+    }
+
+    void Put(Key const& key, LoneAsk const& ask)
+    {
+        std::lock_guard<std::mutex> lock(_lock);
+        _asks[key] = ask;
+        _size.store(_asks.size(), std::memory_order_release);
+    }
+
+    void Erase(Key const& key)
+    {
+        std::lock_guard<std::mutex> lock(_lock);
+        if (_asks.erase(key))
+            _size.store(_asks.size(), std::memory_order_release);
+    }
+
+    // Every ask about one bot, for all callers: leaving combat ends this fight for good.
+    void EraseBot(std::uint64_t botGuid)
+    {
+        std::lock_guard<std::mutex> lock(_lock);
+        for (auto it = _asks.begin(); it != _asks.end();)
+            if (it->second.botGuid == botGuid)
+                it = _asks.erase(it);
+            else
+                ++it;
+        _size.store(_asks.size(), std::memory_order_release);
+    }
+
+    // Removes one ask only while it still holds the minute a snapshot saw, so an ask restarted meanwhile stays.
+    void EraseIf(Key const& key, LoneFightMinute const& seen)
+    {
+        std::lock_guard<std::mutex> lock(_lock);
+        auto const it = _asks.find(key);
+        if (it != _asks.end() && it->second.minute.sinceMs == seen.sinceMs && it->second.minute.lastAskMs == seen.lastAskMs)
+        {
+            _asks.erase(it);
+            _size.store(_asks.size(), std::memory_order_release);
+        }
+    }
+
+    std::map<Key, LoneAsk> Snapshot() const
+    {
+        std::lock_guard<std::mutex> lock(_lock);
+        return _asks;
+    }
+
+private:
+    mutable std::mutex _lock;
+    std::map<Key, LoneAsk> _asks;
+    std::atomic<std::size_t> _size{0};
+};
 
 // D-8: whether the summon cooldown still holds. GMs are exempt, 0 seconds means no cooldown, and a stamp of 0 is "never summoned".
 // A clock that went backwards counts as just stamped: the cooldown never reads as expired.

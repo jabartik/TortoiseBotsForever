@@ -16,23 +16,23 @@ order: 27
 reference_order: 18
 level: 40
 proof: "full run"
-proof_date: "2026-12-23"
-proof_note: "passed once on core 0.1.44: 75 of 75 steps, 35 of 35 pulls, Herod dead, 0 deaths, 0 wipes, 0 pauses, 0 helps"
+proof_date: "2026-12-25"
+proof_note: "passed once on core 0.1.44: 75 of 75 steps, 35 of 35 pulls, Herod dead, 0 deaths, 0 wipes, 0 pauses, 0 helps, the locked Herod's Door open at each crossing"
 players_blurb: "The route, two legs, 35 pulls, 1 boss steps, the run keys, the weak spots and the level-40 run."
 guide_blurb: "the two legs, 35 pulls and 1 boss steps, run to the end at level 40"
 ---
 
 # Scarlet Monastery: Armory Guide
 
-**PROOF:** passed once, on 23 December 2026, at level 40 on core 0.1.44: all 75 steps, all 35 pulls and Herod,
-with no deaths, no wipes, no pauses and no help, in 24 minutes.
+**PROOF:** passed once, on 25 December 2026, at level 40 on core 0.1.44: all 75 steps, all 35 pulls and Herod,
+with no deaths, no wipes, no pauses and no help, in 23 minutes. Herod's Door was open each time a bot crossed it.
 
 The Armory is the Scarlet Monastery wing on map 189 that ends with Herod. The `scarlet_armory` plan has been run end to end at level 40.
 
 - **Recommended level:** 40 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `scarlet_armory` (2 legs, 75 steps, 35 pulls, 1 boss steps).
-- **Time:** about 24 min in the run on ForeverCore 0.1.44 (25 min in the earlier run).
+- **Time:** about 23 min in the run on ForeverCore 0.1.44.
 
 ## Before you start
 
@@ -43,20 +43,25 @@ The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the 
 .tb run start <LeadBot> scarlet_armory
 ```
 
-The plan's first step stands at 1630.460 -333.896 18.091. It needs no key and no player hand.
+The plan's first step stands at 1630.460 -333.896 18.091. Herod's Door (object 101854) is locked and needs The Scarlet Key (item 7146). With the shipped setting `AiPlayerbot.DungeonRunGiveItems = 1` the run hands the key to bots that do not have it; in the proof run the tank carried it. A party with a real player needs the player's own key or Lockpicking at that door. The start needs no other player hand.
 
 
-- **The commander stays outside.** In the proof the GameMaster commander could not be teleported into the party's instance ('not in group') and stayed outside; the run does not need it inside.
+- **The commander stays outside.** In an earlier run the GameMaster commander could not be teleported into the party's instance ('not in group') and stayed outside; the run does not need it inside.
 - Keep 12 free bag slots per member: a run refuses to start with fewer.
 
-**Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+**Run keys.** The run set these in `aiplayerbot.conf` and `tortoisebots.conf`. The other version 1.0 settings stayed at their shipped values.
 
 | Key | Proof value | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | `1` | Shipped at this value since 1.0. It only acts once a walk has stalled and names the reason. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | not changed | `720` | The run took 25 min, inside the shipped cap. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | not changed | `720` | The run took 23 min, inside the shipped cap. |
+| `TortoiseBots.Run.HoldClearOfIdle` | `1` | `1` | In `tortoisebots.conf`. |
+| `TortoiseBots.Run.IdlePackFloor` | `1` | `1` | In `tortoisebots.conf`. |
+| `TortoiseBots.Run.StandPullLeaveLaterRow` | `1` | `1` | In `tortoisebots.conf`. |
+| `TortoiseBots.Run.SideRoomGates` | `1` | `1` | In `tortoisebots.conf`. |
+| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | `1` | In `tortoisebots.conf`. No bot takes a step of its own through a shut door. |
 
 `AiPlayerbot.DungeonRunAutoCc` needs no line: a five-man run goes without automatic crowd control, as every recorded run did. Keep `AiPlayerbot.DungeonSelfClear` on.
 
@@ -81,12 +86,12 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known weak spots
 
-- **Leg 0 packs.** The lowest party health of the run was 31%, at step 16 (a pack of 4290 and 4292, eight kills), with no death.
+- **Leg 0 packs.** In an older run the lowest party health was 31%, at step 16 (a pack of 4290 and 4292, eight kills), with no death. In the proof run of 25 December the lowest party health was 64%, at step 74.
 - **Kill-first list.** The plan names 4292, 4290 and 4297 as kill-first units.
 
 ## Proof
 
-- **Proof run (2026-12-07, level 40):** 75 of 75 steps in about 25 minutes, all 35 pulls, Herod dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Proof run (2026-12-25, level 40):** 75 of 75 steps in about 23 minutes, all 35 pulls, Herod dead, 0 deaths, 0 wipes, 0 pauses and 0 helps. The run opened Herod's Door (101854) and it read open at every crossing. An earlier run of 23 December does not count, because the bots went through the locked door.
 
 ## Known limits
 

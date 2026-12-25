@@ -105,6 +105,7 @@ void PriestStrategy::InitCombatMultipliers(std::list<Multiplier*>& multipliers)
 void PriestStrategy::InitNonCombatMultipliers(std::list<Multiplier*>& multipliers)
 {
     multipliers.push_back(new PriestLesserHealMultiplier(ai));
+    multipliers.push_back(new PriestFortitudeFirstMultiplier(ai));
 }
 
 

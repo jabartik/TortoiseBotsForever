@@ -29,7 +29,7 @@ bool InWorldPlayer(Player* player)
 }
 
 // A slot of the backpack or a bag that stands empty and takes the whole stack: StoreItem then neither clones nor merges.
-bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest)
+bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest, uint16 wantedPos = 0)
 {
     auto const fits = [&](uint8 bag, uint8 slot)
     {
@@ -39,6 +39,8 @@ bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest)
         return bot->CanStoreNewItem(bag, slot, dest, item, count) == EQUIP_ERR_OK && dest.size() == 1 &&
             dest.front().pos == uint16((bag << 8) | slot);
     };
+    if (wantedPos)
+        return fits(uint8(wantedPos >> 8), uint8(wantedPos & 0xFF));
     for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < BackpackSlotEnd(bot); ++slot)
         if (fits(INVENTORY_SLOT_BAG_0, slot))
             return true;
@@ -51,7 +53,8 @@ bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest)
 }
 }
 
-uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind)
+uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind, uint16 wantedPos,
+    bool withLootMark)
 {
     if (!InWorldPlayer(bot) || !count)
         return 0;
@@ -61,7 +64,7 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
         proto->GetClass() == ITEM_CLASS_QUIVER || proto->HasFlag(ITEM_FLAG_HAS_LOOT) || count > proto->GetMaxStackSize())
         return 0;
     ItemPosCountVec dest;
-    if (!EmptySlotFor(bot, item, count, dest))
+    if (!EmptySlotFor(bot, item, count, dest, wantedPos))
         return 0;
     Item* given = Item::CreateItem(item, count, ItemContext::NONE, bot);
     if (!given)
@@ -75,7 +78,8 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
     // login joins item_instance); the start deletes it when its guid is at or above the next item guid, else it stays,
     // unused.
     given->FSetState(ITEM_UNCHANGED);
-    given->m_lootGenerated = true;
+    if (withLootMark)
+        given->m_lootGenerated = true;
     Item* stored = bot->StoreItem(dest, given, true);
     if (!stored)
         return 0;
@@ -87,14 +91,18 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
     RunGivenItems::Add(guid, bot->GetGUID().GetCounter(), run, kind, item, count);
     return guid;
 }
+
 }
 }
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "TbBotMgr.h"
+#include <chrono>
+#include <unordered_map>
 #include "host/TbH3.h"
 #include "host/run/TbRunSneak.h"
+#include "host/run/TbRunTasks.h"
 #include "runtime/RunItemNeedFacts.h"
 #include "runtime/RunItemNeedPolicy.h"
 
@@ -103,12 +111,14 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
 #include "Log.h"
 #include "ObjectAccessor.h"
 
+#include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/DungeonRunPolicy.h"
 
 #include <algorithm>
 #include <list>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots
@@ -130,6 +140,8 @@ std::vector<RunItemNeed::Member> ReadNeedParty(Player* lead, std::vector<uint32>
         RunItemNeed::Member self;
         self.name = lead->GetName();
         self.bot = BotMgr::Instance().IsBot(lead->GetGUID());
+        self.alive = lead->IsAlive();
+        self.tank = self.bot && PlayerbotAI::IsTank(lead);
         for (uint32 item : items)
             if (item && lead->HasItemCount(item, 1, false))
                 self.carries.push_back(item);
@@ -154,6 +166,7 @@ std::vector<RunItemNeed::Member> ReadNeedParty(Player* lead, std::vector<uint32>
                 RunItemNeed::Member offline;
                 offline.name = slot.name;
                 offline.bot = false;
+                offline.alive = false;
                 out.push_back(std::move(offline));
             }
             continue;
@@ -161,6 +174,8 @@ std::vector<RunItemNeed::Member> ReadNeedParty(Player* lead, std::vector<uint32>
         RunItemNeed::Member entry;
         entry.name = member->GetName();
         entry.bot = isBot;
+        entry.alive = member->IsAlive();
+        entry.tank = isBot && PlayerbotAI::IsTank(member);
         if (!isBot)
             entry.lockpick = member->GetSkillValue(SKILL_LOCKPICKING);
         for (uint32 item : items)
@@ -194,21 +209,40 @@ bool LoanIsLive(uint32 run, uint64 bot)
 }
 }
 
+std::uint64_t NowSteadyMs()
+{
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+// Free-ammunition stacks are checked at the refill cadence (60 s), never on every world update; a marked take-back is
+// swept at once through DirtyBots.
+constexpr std::uint64_t kFreeAmmoSweepMs = 60 * 1000;
+
+std::unordered_map<std::uint64_t, std::uint64_t>& FreeAmmoSweepMs()
+{
+    static std::unordered_map<std::uint64_t, std::uint64_t> table;
+    return table;
+}
+
 void SweepRunItems()
 {
     auto& entries = RunGivenItems::All();
+    // Needed and potion loans: checked every update (they are few and carry the lost-stack report).
     for (auto it = entries.begin(); it != entries.end();)
     {
+        std::uint64_t const guid = it->first;
         RunGivenItems::Entry& entry = it->second;
-        if (entry.kind == RunGivenItems::Kind::Ration)
+        if (entry.kind == RunGivenItems::Kind::Ration || RunGivenItems::IsFreeAmmoKind(entry.kind))
         {
-            ++it;                       // never taken back: nothing to watch (host/TbAutoFood.cpp drops its own)
+            ++it;
             continue;
         }
         ObjectGuid const owner = ObjectGuid::Create<HighGuid::Player>(entry.bot);
         if (!ObjectAccessor::FindConnectedPlayer(owner))
         {
-            it = entries.erase(it);     // the item died with the Player object
+            ++it;
+            RunGivenItems::Remove(guid);    // the item died with the Player object
             continue;
         }
         Player* bot = ObjectAccessor::FindPlayer(owner);
@@ -217,7 +251,7 @@ void SweepRunItems()
             ++it;                       // between two places: the next sweep
             continue;
         }
-        Item* item = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(it->first));
+        Item* item = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(guid));
         if (item)
             entry.seen = item->GetCount();
         else if (entry.seen > 1)
@@ -233,9 +267,62 @@ void SweepRunItems()
             ++it;
             continue;
         }
+        ++it;
         if (item)                       // not found: used up
             bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
-        it = entries.erase(it);
+        RunGivenItems::Remove(guid);
+    }
+
+    // Free ammunition: one pass per bot at the refill cadence, or at once when a take-back was marked.
+    std::uint64_t const now = NowSteadyMs();
+    auto& stamps = FreeAmmoSweepMs();
+    std::vector<std::uint64_t> bots;
+    for (auto const& entry : RunGivenItems::ByBot())
+        bots.push_back(entry.first);
+    for (std::uint64_t botGuid : bots)
+    {
+        if (!RunGivenItems::ByBot().count(botGuid))
+            continue;
+        std::uint64_t& stamp = stamps[botGuid];
+        bool const due = !stamp || now < stamp || now - stamp >= kFreeAmmoSweepMs;
+        bool const dirty = RunGivenItems::DirtyBots().count(botGuid) != 0;
+        if (!due && !dirty)
+            continue;
+        ObjectGuid const owner = ObjectGuid::Create<HighGuid::Player>(botGuid);
+        Player* bot = ObjectAccessor::FindPlayer(owner);
+        if (!ObjectAccessor::FindConnectedPlayer(owner))
+        {
+            std::vector<std::uint64_t> const gone(RunGivenItems::GuidsOfBot(botGuid).begin(), RunGivenItems::GuidsOfBot(botGuid).end());
+            for (std::uint64_t guid : gone)
+                RunGivenItems::Remove(guid);
+            RunGivenItems::DirtyBots().erase(botGuid);
+            stamps.erase(botGuid);
+            continue;
+        }
+        if (!InWorldPlayer(bot))
+            continue;                   // between two places: the next sweep
+        std::vector<std::uint64_t> const botGuids(RunGivenItems::GuidsOfBot(botGuid).begin(), RunGivenItems::GuidsOfBot(botGuid).end());
+        for (std::uint64_t guid : botGuids)
+        {
+            auto it = RunGivenItems::All().find(guid);
+            if (it == RunGivenItems::All().end() || !RunGivenItems::IsFreeAmmoKind(it->second.kind))
+                continue;
+            RunGivenItems::Entry& entry = it->second;
+            Item* item = bot->GetItemByGuid(ObjectGuid::Create<HighGuid::Item>(guid));
+            if (!item)
+            {
+                RunGivenItems::Remove(guid);    // free ammunition shot away needs no take-back
+                continue;
+            }
+            entry.seen = item->GetCount();
+            if (entry.takeBack)
+            {
+                bot->DestroyItem(item->GetBagSlot(), item->GetSlot(), true);
+                RunGivenItems::Remove(guid);
+            }
+        }
+        stamp = now;
+        RunGivenItems::DirtyBots().erase(botGuid);
     }
 }
 
@@ -285,34 +372,81 @@ void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
     if (items.empty())
         return;
     RunItemNeed::FillLegNeedFacts(rec.run, ReadNeedParty(lead, items), f);
+    auto nearest = [lead](uint32 entry) -> GameObject*
+    {
+        std::list<GameObject*> found;
+        lead->GetGameObjectListWithEntryInGrid(found, entry, DungeonRun::kDoorNearYd);
+        GameObject* best = nullptr;
+        float bestYd = 0.0f;
+        for (GameObject* go : found)
+        {
+            if (!go || !go->IsInWorld())
+                continue;
+            float const yd = lead->GetDistance(go);
+            if (yd > DungeonRun::kDoorNearYd)
+                continue;
+            if (!best || yd < bestYd)
+            {
+                best = go;
+                bestYd = yd;
+            }
+        }
+        return best;
+    };
+    // A leg with several doors: each one's state, so the run can watch them all (DungeonRun::WatchLegDoors).
+    if (std::vector<uint32> const doors = DungeonRun::LegWatchedDoors(rec.run); doors.size() > 1)
+    {
+        f.legDoorsRead = true;
+        for (uint32 const entry : doors)
+            if (GameObject* go = nearest(entry))
+                f.legDoors.push_back({entry, go->GetGoState() != GO_STATE_READY, go->GetPositionX(), go->GetPositionY(),
+                    go->GetPositionZ()});
+    }
     // The leg's door, found near the lead bot this tick (DoorNear): not found is NOT known closed, so nothing is held on it.
     ai::PlanLegNeed const* door = DungeonRun::LegDoorNeed(rec.run);
     if (!door || !door->object)
         return;
-    std::list<GameObject*> found;
-    lead->GetGameObjectListWithEntryInGrid(found, door->object, DungeonRun::kDoorNearYd);
-    GameObject* best = nullptr;
-    float bestYd = 0.0f;
-    for (GameObject* go : found)
-    {
-        if (!go || !go->IsInWorld())
-            continue;
-        float const yd = lead->GetDistance(go);
-        if (yd > DungeonRun::kDoorNearYd)
-            continue;
-        if (!best || yd < bestYd)
-        {
-            best = go;
-            bestYd = yd;
-        }
-    }
+    GameObject* best = nearest(door->object);
     if (!best)
         return;
     f.doorNeedRead = true;
-    f.doorNeedState = best->GetGoState() == GO_STATE_ACTIVE ? 1 : 0;
+    f.doorNeedState = best->GetGoState() == GO_STATE_READY ? 0 : 1;
     f.doorNeedX = best->GetPositionX();
     f.doorNeedY = best->GetPositionY();
     f.doorNeedZ = best->GetPositionZ();
+    // The rogue bot that picks this lock (DungeonRun::DoorBot), when the party has one: tank bots first, so a pack
+    // behind the door is met by the tank.
+    std::vector<DungeonRun::LockBot> rogues;
+    std::vector<std::pair<Group::MemberSlot const*, Player*>> members;
+    if (Group* group = lead->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* member = ObjectAccessor::FindPlayer(slot.guid); InWorldPlayer(member))
+                members.push_back({&slot, member});
+    auto addRogues = [&](bool tanksOnly)
+    {
+        for (auto const& [slotPtr, member] : members)
+        {
+            Group::MemberSlot const& slot = *slotPtr;
+            bool const botMember = BotMgr::Instance().IsBot(slot.guid);
+            if (tanksOnly != (botMember && PlayerbotAI::IsTank(member)))
+                continue;
+            rogues.push_back({member->GetName(), BotMgr::Instance().IsBot(slot.guid) && member->IsAlive() && member->FindMap() == lead->FindMap(),
+                member->GetSkillValue(SKILL_LOCKPICKING)});
+        }
+    };
+    addRogues(true);
+    addRogues(false);
+    f.doorNeedPicker = DungeonRun::LockPicker(rogues, tasks::LockpickingNeeded(lead, best));
+}
+
+DungeonRun::DoorRead ReadPausedDoor(RunRec& rec, Player* lead, DungeonRun::Facts& f)
+{
+    if (!rec.run.doorPaused || !rec.run.plan || !InWorldPlayer(lead) || lead->GetMapId() != rec.run.plan->map)
+        return DungeonRun::DoorRead::Unread;
+    ReadNeedFacts(rec, lead, f);
+    if (!f.doorNeedRead)
+        return DungeonRun::DoorRead::Unread;
+    return f.doorNeedState == 1 ? DungeonRun::DoorRead::Open : DungeonRun::DoorRead::Closed;
 }
 
 void GiveNeeded(RunRec& rec, Player* lead, std::vector<RunItemNeed::GiveOrder> const& orders)

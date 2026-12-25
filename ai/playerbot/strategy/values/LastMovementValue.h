@@ -11,11 +11,13 @@
 #include "playerbot/MovementReasonLogPolicy.h"
 #include "playerbot/PlaceUnstickPolicy.h"
 #include "playerbot/policy/move/LeadRoutePolicy.h"
+#include "playerbot/policy/move/LeaderFloorPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"   // RangedSightClock
 #include "../../../../runtime/StayArrivalPolicy.h"
 #include "../../../../runtime/IdleClearPolicy.h"
+#include "../../../../runtime/FollowShutDoorWaitPolicy.h"
 
 namespace ai
 {
@@ -46,6 +48,12 @@ namespace ai
         MOVE_FAIL_STAND_LEASH = 17,   // MoveTo2: the stand-leash policy holds this move (StandLeashJudgeMove)
         MOVE_FAIL_EXIT_LATCH = 18,    // MoveTo2/DispatchMovement: the way out of a damaging liquid is under way and is not replaced (ExitLatch)
         MOVE_FAIL_LEAD_UNREACHABLE = 19, // MoveTo2: the route to the fighting run lead stops short and leads away (LeadRoutePolicy.h)
+        MOVE_FAIL_HELD_IDLE_PACK = 20, // ReachMelee/ReachSpell: a stand-pull reach held by an idle pack's waking range (StandPullLeashVerdict)
+        MOVE_FAIL_HELD_STAND = 21,    // ReachMelee/ReachSpell: a stand-pull reach held by the leash's stand rule
+        MOVE_FAIL_HELD_TETHER = 22,   // ReachMelee/ReachSpell: a reach held by the fight tether (FightTetherReachHeld)
+        MOVE_FAIL_HELD_LEDGE = 23,    // Reach: a reach held by the ledge hold policy
+        MOVE_FAIL_HELD_CLEAR_IDLE = 24, // ReachTargetAction: a chase held clear of an idle pack
+        MOVE_FAIL_HELD_BOSS_OWNER = 25, // ReachMelee/ReachSpell: a reach held by the boss movement owner
     };
 
     inline const char* MoveFailReasonName(uint32 reason)
@@ -71,9 +79,32 @@ namespace ai
             case MOVE_FAIL_STAND_LEASH: return "stand-leash";
             case MOVE_FAIL_EXIT_LATCH: return "exit-latch";
             case MOVE_FAIL_LEAD_UNREACHABLE: return "lead-unreachable";
+            case MOVE_FAIL_HELD_IDLE_PACK: return "held-idle-pack";
+            case MOVE_FAIL_HELD_STAND: return "held-stand";
+            case MOVE_FAIL_HELD_TETHER: return "held-tether";
+            case MOVE_FAIL_HELD_LEDGE: return "held-ledge";
+            case MOVE_FAIL_HELD_CLEAR_IDLE: return "held-clear-idle";
+            case MOVE_FAIL_HELD_BOSS_OWNER: return "held-boss-owner";
             default: return "none";
         }
     }
+
+    // TortoiseBots.Run.SideRoomGates: the brief per-bot read of the Gandling side-room fight (the fight scan and its boss)
+    // and its cut-off answer with the shut door's crossing point. Kept on the bot's own LastMovement (no shared table).
+    struct SideRoomMemory
+    {
+        bool valid = false;             // fight read valid at ms
+        std::uint32_t ms = 0;
+        bool fight = false;
+        std::uint32_t roomAdd = 0;
+        ObjectGuid bossGuid;
+        float bossX = 0.0f, bossY = 0.0f, bossZ = 0.0f;
+        bool cutOffValid = false;       // answer valid for the same fight read
+        bool cutOff = false;
+        float doorX = 0.0f, doorY = 0.0f, doorZ = 0.0f;
+        std::uint32_t cutOffSinceMs = 0;   // log clock of the current cut-off
+        std::uint32_t netLogMs = 0;        // last "stopped at a shut gate" event
+    };
 
     class LastMovement
     {
@@ -123,6 +154,11 @@ namespace ai
             positionMoveFailMs = other.positionMoveFailMs;
             routePending = other.routePending;
             moveTries = other.moveTries;
+            requestedEnd = other.requestedEnd;
+            requestedTry = other.requestedTry;
+            requestedSplineId = other.requestedSplineId;
+            heldReason = other.heldReason;
+            heldEntry = other.heldEntry;
             magmaLogAt = other.magmaLogAt;
             playerOrderMs = other.playerOrderMs;
             exitLatch = other.exitLatch;
@@ -145,8 +181,10 @@ namespace ai
             formationStation = other.formationStation;
             formationPacks = other.formationPacks;
             formationStand = other.formationStand;
-            formationAway = other.formationAway;
+            leaderFloor = other.leaderFloor;
             idleClear = other.idleClear;
+            sideRoom = other.sideRoom;
+            followShutDoor = other.followShutDoor;
             movementReasonLog = other.movementReasonLog;
             rangedLosSearch = other.rangedLosSearch;
             reachWalkSplineId = other.reachWalkSplineId;
@@ -155,6 +193,8 @@ namespace ai
             reachWalkSight = other.reachWalkSight;
             reachWalkHealPick = other.reachWalkHealPick;
             reachWalkHostile = other.reachWalkHostile;
+            ownSideChaseTarget = other.ownSideChaseTarget;
+            ownSideChaseRange = other.ownSideChaseRange;
             sightClock = other.sightClock;
             healSightRefused = other.healSightRefused;
             healSightRefusedMs = other.healSightRefusedMs;
@@ -193,6 +233,7 @@ namespace ai
             movePathType = 0;
             splineId = 0;
             reachWalkSplineId = 0;
+            ownSideChaseTarget = ObjectGuid();
             sightClock = RangedSightClock();
             splineTravel = false;
             splineWalk = false;
@@ -295,6 +336,9 @@ namespace ai
         uint32 reachWalkSplineId = 0;
         float reachWalkRange = 0.0f;
         ObjectGuid reachWalkTarget;
+        // AiPlayerbot.RangedChaseOwnSide: the core chase under way to a slot on the bot's own side, and its distance.
+        ObjectGuid ownSideChaseTarget;
+        float ownSideChaseRange = 0.0f;
         // True when it is a healer's walk into sight of a friend (HealSightWalkPolicy.h); its end point.
         bool reachWalkSight = false;
         bool reachWalkHealPick = false; // the walk is to the heal pick: it ends when the pick moves on
@@ -329,6 +373,15 @@ namespace ai
         // first); the FAILED line's note shows a reason only when a try happened during
         // that Execute (MoveFailNoteReason). clear() leaves it alone.
         uint32 moveTries = 0;
+        // #1274: what the newest MoveTo2 was asked for, kept only for the dashboard's path view (runtime/PathRequestSwitch.h); no
+        // movement logic reads it. requestedTry is that try's moveTries, requestedSplineId the spline it launched (0 = none).
+        // clear() leaves them alone.
+        WorldPosition requestedEnd;
+        uint32 requestedTry = 0;
+        uint32 requestedSplineId = 0;
+        // Why a reach was held before any move was tried (MoveFailReason 20-25), and the entry of the idle unit the hold
+        // named. MovementAction::BeforeExecute zeroes both.
+        uint32 heldReason = 0, heldEntry = 0;
         // Wall-clock of the last "move refused: magma" log line (one per bot
         // per 10 s, MovementActions.cpp); clear() leaves it alone.
         time_t magmaLogAt = 0;
@@ -390,10 +443,15 @@ namespace ai
         FormationPackRead formationPacks;
         // How long the real player who leads has stood (FormationPlayerStandTick); clear() leaves it alone.
         FormationPlayerStand formationStand;
-        // A refused member's last away-spot search beside a player (FormationAwaySpotKept); clear() leaves it alone.
-        FormationAwayMemory formationAway;
+        // #1319: the kept answer of the player-floor rule (LeaderFloorPolicy.h); clear() leaves it alone.
+        LeaderFloorVerdict leaderFloor;
         // TortoiseBots.Run.HoldClearOfIdle: the released stand fight watched, its stall clock and the last engage look. clear() leaves it alone.
         ai::IdleClearMemory idleClear;
+        // TortoiseBots.Run.SideRoomGates: the Gandling side-room fight scan, its cut-off answer and the two log clocks. clear() leaves it alone.
+        ai::SideRoomMemory sideRoom;
+        // TortoiseBots.Run.FollowShutDoorWaitSec: this bot's follow wait clocks per door and its check memos
+        // (FollowDoorWait::Memory). clear() leaves it alone (a move's clear must not stop a wait).
+        TortoiseBots::FollowDoorWait::Memory followShutDoor;
         // The movement reason log's rate limit (MovementReasonLogPolicy.h).
         // clear() leaves it alone so a move's clear cannot reset the throttle.
         MovementReasonLogState movementReasonLog;

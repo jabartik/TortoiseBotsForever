@@ -294,16 +294,24 @@ bool PullRequestAction::Execute(Event& event)
         return false;
     }
 
-    // #1122: a pull order names its target like `attack` does, so a training dummy can be pulled on order.
-    bool const orderedDummy = AttackersValue::IsTrainingDummyUnit(target);
+    // The order's provenance: a player's own chat or command pull is the player's, while the run's own and automatic pulls are
+    // automation; the holds exempt the player's while it is the active pull.
+    bool const playerOrdered = event.getSource() == "pull" || event.getSource() == "pullback" ||
+        event.getSource() == "pull rti" || event.getSource() == "pull back" || event.getSource() == "tb order";
+
+    // #1122: a pull order names its target like `attack` does, so a training dummy can be pulled on order. A player's
+    // pull carries the explicit target only when the friendly quest-giver rule would otherwise refuse it; every other
+    // pull leaves the explicit target alone.
+    bool const orderedTarget = AttackersValue::IsTrainingDummyUnit(target) ||
+        (playerOrdered && AttackersValue::FriendlyQuestGiverBlocked(target, bot));
     ObjectGuid const previousExplicitAttackTarget =
-        orderedDummy ? ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get() : ObjectGuid();
-    if (orderedDummy)
+        orderedTarget ? ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get() : ObjectGuid();
+    if (orderedTarget)
         ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Set(target->GetGUID());
 
     if (!AttackersValue::IsValid(target, bot, nullptr, false))
     {
-        if (orderedDummy)
+        if (orderedTarget)
             ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Set(previousExplicitAttackTarget);
         ai->TellPlayerNoFacing(requester, "The target can't be pulled");
         return false;
@@ -311,7 +319,7 @@ bool PullRequestAction::Execute(Event& event)
 
     if (!strategy->CanDoPullAction(target))
     {
-        if (orderedDummy)
+        if (orderedTarget)
             ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Set(previousExplicitAttackTarget);
         std::ostringstream out; out << "Can't perform pull action '" << strategy->GetPullActionName() << "'";
         ai->TellPlayerNoFacing(requester, out.str());
@@ -332,10 +340,6 @@ bool PullRequestAction::Execute(Event& event)
     }
     posMap["pull"] = pullPosition;
 
-    // The order's provenance: a player's own chat or command pull is the player's, while the run's own and automatic pulls are
-    // automation; the holds exempt the player's while it is the active pull.
-    bool const playerOrdered = event.getSource() == "pull" || event.getSource() == "pullback" ||
-        event.getSource() == "pull rti" || event.getSource() == "pull back" || event.getSource() == "tb order";
     strategy->NotePullPlayerOrdered(playerOrdered);
     strategy->RequestPull(target);
 

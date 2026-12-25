@@ -21,6 +21,10 @@ bool HandleArena(ChatHandler* handler, Trinity::ChatCommands::Tail args);
 // `.tb spellcheck` (TbSpellCheck.h): the dummy bench's slot and boss dummy, with the bot's AI held while it casts.
 bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail args);
 bool HoldsAi(Player* bot);
+// The server is stopping: close running checks and release the bots they hold.
+void Shutdown();
+// Our own free pool bot logged in standing on the training island with no master and no fight running for it: sent to its homebind once.
+void OnBotLogin(Player* bot);
 // The fights' own clock, run from the world tick (TbScripts.cpp OnBeforeMapsUpdate).
 void Update(uint32 diff);
 // A fight or dummy bench has this bot, from the teleport to the island until the fight ends: the master catch-up leaves it there.
@@ -31,6 +35,7 @@ void OnSpellCast(Player* player, SpellInfo const* spellInfo);
 // `outcome` is the core's HitOutcomeKind; spellId is 0 for a melee swing.
 void OnHitOutcome(Unit* attacker, Unit* victim, uint32 spellId, uint8 outcome);
 void OnDamageSpell(Unit* attacker, Unit* victim, uint32 damage, SpellInfo const* spellInfo);
+void OnHealOutcome(Unit* healer, Unit* target, uint32 spellId, uint32 raw, uint32 effective);
 void OnDamage(Unit* attacker, Unit* victim, uint32& damage);
 }
 }

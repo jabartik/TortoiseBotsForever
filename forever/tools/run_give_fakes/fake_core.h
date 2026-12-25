@@ -11,6 +11,7 @@
 #include "runtime/SneakRowPolicy.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -59,14 +60,17 @@ struct ObjectGuid
 };
 inline ObjectGuid const ObjectGuid::Empty{};
 
-enum : uint8 { INVENTORY_SLOT_BAG_START = 19, INVENTORY_SLOT_BAG_END = 23, INVENTORY_SLOT_ITEM_START = 23, INVENTORY_SLOT_BAG_0 = 255 };
+enum : uint8 { INVENTORY_SLOT_BAG_START = 19, INVENTORY_SLOT_BAG_END = 23, INVENTORY_SLOT_ITEM_START = 23, EQUIPMENT_SLOT_RANGED = 17, INVENTORY_SLOT_BAG_0 = 255 };
 enum : uint8 { NULL_BAG = 0, NULL_SLOT = 255 };
 enum InventoryResult { EQUIP_ERR_OK = 0, EQUIP_ERR_BAG_FULL = 1, EQUIP_ERR_INV_FULL = 2 };
 enum class ItemContext { NONE };
 enum ItemUpdateState { ITEM_UNCHANGED = 0, ITEM_CHANGED = 1, ITEM_NEW = 2, ITEM_REMOVED = 3 };
-enum { ITEM_CLASS_CONSUMABLE = 0, ITEM_CLASS_CONTAINER = 1, ITEM_CLASS_PROJECTILE = 6, ITEM_CLASS_QUIVER = 11 };
+enum { ITEM_CLASS_CONSUMABLE = 0, ITEM_CLASS_CONTAINER = 1, ITEM_CLASS_WEAPON = 2, ITEM_CLASS_PROJECTILE = 6, ITEM_CLASS_QUIVER = 11 };
 enum { INVTYPE_NON_EQUIP = 0, INVTYPE_BAG = 18 };
-enum { ITEM_SUBCLASS_CONTAINER = 0 };
+enum { ITEM_SUBCLASS_CONTAINER = 0, ITEM_SUBCLASS_QUIVER = 2, ITEM_SUBCLASS_AMMO_POUCH = 3 };
+enum { ITEM_SUBCLASS_WEAPON_BOW = 2, ITEM_SUBCLASS_WEAPON_GUN = 3, ITEM_SUBCLASS_WEAPON_THROWN = 16, ITEM_SUBCLASS_WEAPON_CROSSBOW = 18 };
+enum { ITEM_SUBCLASS_ARROW = 2, ITEM_SUBCLASS_BULLET = 3 };
+enum { CLASS_WARRIOR = 1, CLASS_HUNTER = 3, CLASS_ROGUE = 4, CLASS_MAGE = 8 };
 enum { ITEM_FLAG_HAS_LOOT = 4 };
 enum Powers { POWER_MANA = 0 };
 enum { SKILL_LOCKPICKING = 633 };
@@ -97,7 +101,7 @@ struct WorldSession;
 
 template <typename T> using Optional = std::optional<T>;
 enum SellResult : std::uint32_t { SELL_ERR_CANT_SELL_ITEM = 1 };
-enum class ItemSearchLocation { Inventory };
+enum class ItemSearchLocation { Equipment = 1, Inventory = 2, Default = 3 };
 enum class ItemSearchCallbackResult { Stop, Continue };
 enum { SKILL_ENCHANTING = 333 };
 enum { TARGET_FLAG_ITEM = 16 };
@@ -189,6 +193,8 @@ public:
     uint32 entry = 0;
     uint32 count = 1;
     bool bound = false;
+    ObjectGuid ownerGuid;
+    Player* creator = nullptr;
     bool m_lootGenerated = false;
     bool inWorld = false;                    // a stored item is in the world until it is destroyed
     ItemUpdateState uState = ITEM_NEW;
@@ -206,11 +212,14 @@ public:
     bool IsBag() const { return false; }
     bool IsInTrade() const { return false; }
     bool IsSoulBound() const { return bound; }
+    ObjectGuid GetCreator() const;
+    bool IsConjuredConsumable() const { return false; }
     bool IsNotEmptyBag() const { return false; }
     bool IsEquipped() const { return (pos >> 8) == INVENTORY_SLOT_BAG_0 && (pos & 255) < INVENTORY_SLOT_BAG_START; }
     // The core's first two refusals (the loot mark, a bound item); test_run_memory_items_core.py pins the first.
     bool CanBeTraded(bool /*mail*/ = false, bool /*trade*/ = false) const { return !m_lootGenerated && !bound; }
-    void SetOwnerGUID(ObjectGuid) {}
+    ObjectGuid GetOwnerGUID() const;
+    void SetOwnerGUID(ObjectGuid id) { ownerGuid = id; creator = nullptr; }
     void SetNotRefundable(Player*) {}
     void SaveToDB(std::shared_ptr<Transaction> const&) {}
     void DeleteFromInventoryDB(std::shared_ptr<Transaction> const&) {}
@@ -223,12 +232,13 @@ public:
     bool CanBeMergedPartlyWith(uint32 other, uint32 max) const { return !m_lootGenerated && entry == other && count < max; }
 
     static uint64& NextGuid() { static uint64 next = 1000; return next; }
-    static Item* CreateItem(uint32 entry, uint32 count, ItemContext, Player*)
+    static Item* CreateItem(uint32 entry, uint32 count, ItemContext, Player* bot)
     {
         Item* item = new Item;      // the test process is short lived: nothing is freed
         item->guid = ObjectGuid::Create<HighGuid::Item>(NextGuid()++);
         item->entry = entry;
         item->count = count;
+        item->creator = bot;
         return item;
     }
 };
@@ -267,11 +277,16 @@ struct Bag : Item
 
 struct GameObject
 {
-    bool IsInWorld() const { return true; }
-    GOState GetGoState() const { return GO_STATE_READY; }
-    float GetPositionX() const { return 0.0f; }
-    float GetPositionY() const { return 0.0f; }
-    float GetPositionZ() const { return 0.0f; }
+    uint32 entry = 0;
+    bool inWorld = true;
+    GOState state = GO_STATE_READY;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    uint32 lockpickSkill = 0;     // what tasks::LockpickingNeeded reads from the object's lock row
+    bool IsInWorld() const { return inWorld; }
+    GOState GetGoState() const { return state; }
+    float GetPositionX() const { return x; }
+    float GetPositionY() const { return y; }
+    float GetPositionZ() const { return z; }
 };
 
 class Group
@@ -293,6 +308,16 @@ public:
     }
 };
 
+struct Pet
+{
+    bool alive = true;
+    bool inWorld = true;
+    bool combat = false;
+    bool IsAlive() const { return alive; }
+    bool IsInWorld() const { return inWorld; }
+    bool IsInCombat() const { return combat; }
+};
+
 class Player
 {
 public:
@@ -301,11 +326,23 @@ public:
     bool connected = true;
     bool inWorld = true;
     bool teleporting = false;
+    bool alive = true;
+    int mapId = 1;
+    uint32 lockpicking = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
     uint8 level = 60;
     uint32 mana = 1000;
     bool tank = false;
+    bool combat = false;
+    uint8 klass = CLASS_HUNTER;
+    uint32 ammoId = 0;
+    bool sessionBot = false;
+    bool inBattleground = false;
+    InventoryResult unequipResult = EQUIP_ERR_OK;
+    Pet* pet = nullptr;
     uint8 backpack = 16;
     Group* group = nullptr;
+    std::vector<GameObject*> objects;        // game objects in the grid search of ReadNeedFacts
     std::map<uint16, Item*> slots;           // bag << 8 | slot -> item
     std::map<uint8, Bag> bags;               // the equipped bags, by bag slot
     std::vector<Item*> queue;                // the items the next save writes
@@ -313,15 +350,98 @@ public:
     ObjectGuid GetGUID() const { return guid; }
     std::string const& GetName() const { return name; }
     bool IsInWorld() const { return connected && inWorld; }
+    bool IsAlive() const { return alive; }
+    bool IsInCombat() const { return combat; }
+    uint8 GetClass() const { return klass; }
+    Pet* GetPet() const { return pet; }
+    uint32 GetAmmoId() const { return ammoId; }
+    bool SetAmmo(uint32 id) { ammoId = id; return true; }
+    InventoryResult CanEquipItem(uint8, uint16& dest, Item* item, bool) const
+    {
+        ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
+        if (!proto || proto->GetClass() != ITEM_CLASS_WEAPON || proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN)
+        {
+            dest = 0;
+            return EQUIP_ERR_BAG_FULL;
+        }
+        dest = uint16((INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_RANGED);
+        return EQUIP_ERR_OK;
+    }
+    InventoryResult CanEquipNewItem(uint8 slot, uint16& dest, uint32, bool) const { dest = slot; return EQUIP_ERR_OK; }
+    Item* EquipNewItem(uint16 dest, uint32 entry, ItemContext, bool)
+    {
+        Item* item = Item::CreateItem(entry, 1, ItemContext::NONE, this);
+        item->pos = uint16((INVENTORY_SLOT_BAG_0 << 8) | (dest & 0xFF));
+        item->inWorld = true;
+        item->uState = ITEM_UNCHANGED;
+        slots[item->pos] = item;
+        return item;
+    }
+    void SwapItem(uint16 src, uint16 dst)
+    {
+        auto sit = slots.find(src);
+        if (sit == slots.end())
+            return;
+        Item* moving = sit->second;
+        auto dit = slots.find(dst);
+        if (dit != slots.end())
+        {
+            Item* other = dit->second;
+            other->pos = src;
+            slots[src] = other;
+        }
+        else
+            slots.erase(sit);
+        moving->pos = dst;
+        slots[dst] = moving;
+    }
+    bool InBattleground() const { return inBattleground; }
+    void SetPreferDrawableAmmo(bool) {}
+    void AutoSelectAmmo()
+    {
+        Item* ranged = GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+        ItemTemplate const* rangedProto = ranged ? ranged->GetTemplate() : nullptr;
+        if (!rangedProto || rangedProto->GetClass() != ITEM_CLASS_WEAPON)
+            return;
+        uint32 want = 0;
+        if (rangedProto->GetSubClass() == ITEM_SUBCLASS_WEAPON_GUN)
+            want = ITEM_SUBCLASS_BULLET;
+        else if (rangedProto->GetSubClass() == ITEM_SUBCLASS_WEAPON_BOW ||
+                 rangedProto->GetSubClass() == ITEM_SUBCLASS_WEAPON_CROSSBOW)
+            want = ITEM_SUBCLASS_ARROW;
+        if (!want)
+            return;
+        for (auto const& [pos, item] : slots)
+        {
+            ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
+            if (proto && proto->GetClass() == ITEM_CLASS_PROJECTILE && proto->GetSubClass() == want)
+            {
+                ammoId = item->entry;
+                return;
+            }
+        }
+    }
     bool IsBeingTeleported() const { return teleporting; }
-    bool FindMap() const { return IsInWorld(); }
+    int FindMap() const { return IsInWorld() ? mapId : 0; }
+    uint32 GetMapId() const { return uint32(mapId); }
     Group* GetGroup() const { return group; }
     uint8 GetLevel() const { return level; }
     uint32 GetMaxPower(Powers) const { return mana; }
-    uint32 GetSkillValue(int) const { return 0; }
+    uint32 GetSkillValue(int skill) const { return skill == SKILL_LOCKPICKING ? lockpicking : 0; }
     uint8 GetInventorySlotCount() const { return backpack; }
-    float GetDistance(GameObject*) const { return 0.0f; }
-    void GetGameObjectListWithEntryInGrid(std::list<GameObject*>&, uint32, float) const {}
+    float GetDistance(GameObject* go) const
+    {
+        if (!go)
+            return 0.0f;
+        float const dx = x - go->x, dy = y - go->y, dz = z - go->z;
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    void GetGameObjectListWithEntryInGrid(std::list<GameObject*>& out, uint32 entry, float range) const
+    {
+        for (GameObject* go : objects)
+            if (go && go->inWorld && go->entry == entry && GetDistance(go) <= range)
+                out.push_back(go);
+    }
     Bag* GetBagByPos(uint8 bag)
     {
         auto const it = bags.find(bag);
@@ -465,15 +585,23 @@ public:
         }
     }
     static bool IsBagPos(uint16) { return false; }
-    InventoryResult CanUnequipItem(uint16, bool) const { return EQUIP_ERR_OK; }
+    InventoryResult CanUnequipItem(uint16, bool) const { return unequipResult; }
     uint32 equipErrors = 0;                  // what the bot was told
     void SendEquipError(InventoryResult, Item const*, Item const*) { ++equipErrors; }
 
-    template <typename F> void ForEachItem(ItemSearchLocation, F&& visit) const
+    template <typename F> void ForEachItem(ItemSearchLocation location, F&& visit) const
     {
         for (auto const& [pos, item] : slots)
+        {
+            bool const equipped = item->IsEquipped();
+            int const flags = static_cast<int>(location);
+            bool const include = (equipped && (flags & static_cast<int>(ItemSearchLocation::Equipment))) ||
+                (!equipped && (flags & static_cast<int>(ItemSearchLocation::Inventory)));
+            if (!include)
+                continue;
             if (visit(item) == ItemSearchCallbackResult::Stop)
                 return;
+        }
     }
     uint32 casts = 0;                        // spell casts sent through the session
     uint64 money = 0;
@@ -614,6 +742,9 @@ public:
     }
 };
 
+inline ObjectGuid Item::GetOwnerGUID() const { return creator ? creator->GetGUID() : ownerGuid; }
+inline ObjectGuid Item::GetCreator() const { return creator ? creator->GetGUID() : ObjectGuid::Empty; }
+
 inline void Item::SetState(ItemUpdateState state, Player* forPlayer)
 {
     if (uState == ITEM_NEW && state == ITEM_REMOVED)
@@ -668,6 +799,7 @@ struct AutoStoreBagItem
 struct WorldSession
 {
     Player* player = nullptr;
+    bool IsBot() const { return player && player->sessionBot; }
     template <typename Packet> void HandleCastSpellOpcode(Packet&);
     void HandleAutoStoreBagItemOpcode(WorldPackets::Item::AutoStoreBagItem& packet)
     {
@@ -727,17 +859,47 @@ struct FakeConfig
 {
     bool dungeonRunGiveItems = true;
     bool dungeonRunBotKeysForPlayers = false;
+    bool dungeonRunAmmoRefill = true;
+    bool hireBagsByLevel = false;
 };
 inline FakeConfig sPlayerbotAIConfig;
 
-struct AiObjectContext {};
+namespace ai
+{
+enum class ForceItemUsage : int { FORCE_USAGE_NONE = 0, FORCE_USAGE_BAG = 5 };
+template <class T> struct FakeValue
+{
+    T value{};
+    T Get() const { return value; }
+};
+struct AiObjectContext
+{
+    bool HasValue(char const*, int32) const { return false; }
+    template <class T> FakeValue<T>* GetValue(char const*, int32) { static FakeValue<T> value; return &value; }
+};
+}
+using ai::AiObjectContext;
 struct PlayerbotAI
 {
     Player* bot = nullptr;
+    std::vector<std::string> partyLines;
     Player* GetBot() { return bot; }
     AiObjectContext* GetAiObjectContext() { return nullptr; }
     template <typename... A> void TellPlayer(Player*, A const&...) {}
+    bool SayToParty(std::string const& msg) { partyLines.push_back(msg); return true; }
     static bool IsTank(Player* player, bool /*inGroup*/ = true) { return player->tank; }
+};
+
+class PlayerbotAIStorage
+{
+public:
+    std::map<uint64, PlayerbotAI*> ais;
+    static PlayerbotAIStorage& Instance() { static PlayerbotAIStorage storage; return storage; }
+    PlayerbotAI* GetAI(Player* bot)
+    {
+        auto const it = ais.find(bot->GetGUID().GetCounter());
+        return it == ais.end() ? nullptr : it->second;
+    }
 };
 
 namespace ai
@@ -748,6 +910,12 @@ inline uint32 FreePlainBagSlots(Player* bot) { return bot->FreeSlots(); }
 namespace TortoiseBots
 {
 inline uint8 BackpackSlotEnd(Player const* player) { return uint8(INVENTORY_SLOT_ITEM_START + player->GetInventorySlotCount()); }
+
+namespace p11
+{
+bool EnsureHunterStarterWeapon(Player* bot);
+void EnsureHunterStarterAmmo(Player* bot);
+}
 
 namespace h3
 {
@@ -763,10 +931,26 @@ inline ObjectGuid CommanderGuid(ObjectGuid bot) { return StoredCommander(bot); }
 class BotMgr
 {
 public:
-    std::set<uint64> bots, owned;
+    std::set<uint64> bots, owned, pool, free;
+    std::map<uint64, ObjectGuid> masters;
     static BotMgr& Instance() { static BotMgr mgr; return mgr; }
     bool IsBot(ObjectGuid guid) const { return bots.count(guid.GetCounter()) != 0; }
     bool IsOwnedBot(ObjectGuid guid) const { return owned.count(guid.GetCounter()) != 0; }
+    bool IsPoolBot(ObjectGuid guid) const { return pool.count(guid.GetCounter()) != 0; }
+    bool IsFreeBot(ObjectGuid guid) const { return free.count(guid.GetCounter()) != 0; }
+    ObjectGuid MasterOf(ObjectGuid guid) const
+    {
+        auto const it = masters.find(guid.GetCounter());
+        return it == masters.end() ? ObjectGuid::Empty : it->second;
+    }
+};
+
+class AltBotService
+{
+public:
+    std::set<uint64_t> autonomous;
+    static AltBotService& Instance() { static AltBotService service; return service; }
+    bool IsAutonomous(ObjectGuid guid) const { return autonomous.count(guid.GetCounter()) != 0; }
 };
 
 class HireLifecycle
@@ -775,6 +959,8 @@ public:
     std::set<uint64> hired;
     static HireLifecycle& Instance() { static HireLifecycle life; return life; }
     bool IsHired(ObjectGuid guid) const { return hired.count(guid.GetCounter()) != 0; }
+    bool IsReceived(ObjectGuid, uint64) const { return false; }
+    uint32 BagsGiven(ObjectGuid) const { return 0; }
 };
 
 namespace DungeonRun
@@ -786,20 +972,50 @@ struct Run
     ai::DungeonPlan const* plan = nullptr;
     std::size_t step = 0;
     std::string note;
+    bool doorPaused = false;
     struct { sneak::Phase phase = sneak::Phase::Off; } sneakState;
 };
+enum class DoorRead { Unread, Closed, Open };   // the real one: runtime/DungeonRunApi.h
 struct Facts
 {
     bool botKeysForPlayers = false;
     bool doorNeedRead = false;
     int doorNeedState = 0;
     float doorNeedX = 0.0f, doorNeedY = 0.0f, doorNeedZ = 0.0f;
+    std::string doorNeedPicker;
+    struct LegDoor
+    {
+        uint32 object = 0;
+        bool open = false;
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+    };
+    bool legDoorsRead = false;
+    std::vector<LegDoor> legDoors;
 };
 inline constexpr float kDoorNearYd = 30.0f;
-inline ai::PlanLegNeed const* LegDoorNeed(Run const&) { return nullptr; }
+// The real LockBot / LockPicker (runtime/DungeonRunApi.h), which the stubbed DungeonRunPolicy.h hides from this world.
+struct LockBot
+{
+    std::string name;
+    bool able = false;
+    std::uint32_t lockpicking = 0;
+};
+inline std::string LockPicker(std::vector<LockBot> const& bots, std::uint32_t required)
+{
+    for (LockBot const& b : bots)
+        if (required && b.able && b.lockpicking >= required)
+            return b.name;
+    return std::string();
+}
+inline ai::PlanLegNeed const*& LegDoorNeedStore() { static ai::PlanLegNeed const* door = nullptr; return door; }
+inline ai::PlanLegNeed const* LegDoorNeed(Run const&) { return LegDoorNeedStore(); }
+inline std::vector<uint32>& LegWatchedDoorsStore() { static std::vector<uint32> doors; return doors; }
+inline std::vector<uint32> LegWatchedDoors(Run const&) { return LegWatchedDoorsStore(); }
 struct RunTuning
 {
     bool stockPotions = false;
+    bool ammoForeverCrafted = false;
+    std::uint32_t ammoFreeSlotReserve = 0;
 };
 inline RunTuning& MutableTuning() { static RunTuning tuning; return tuning; }
 inline RunTuning const& Tuning() { return MutableTuning(); }
@@ -827,6 +1043,7 @@ struct RunRec
     bool releasePending = false;
     ObjectGuid commander;          // a player-led run's player
     ObjectGuid bindingPlayer;      // a bot-led run started on a player's binding
+    bool bindingPlayerInParty = false;
 };
 inline bool IsPlayerLed(RunRec const& rec) { return !rec.commander.IsEmpty(); }
 
@@ -852,8 +1069,20 @@ namespace TortoiseBots
 {
 namespace RunItemNeed
 {
-inline std::vector<uint32> LegNeedItems(DungeonRun::Run const&) { return {}; }
+inline std::vector<uint32>& LegNeedItemsStore() { static std::vector<uint32> items; return items; }
+inline std::vector<uint32> LegNeedItems(DungeonRun::Run const&) { return LegNeedItemsStore(); }
 inline void FillLegNeedFacts(DungeonRun::Run const&, std::vector<Member> const&, DungeonRun::Facts&) {}
+}
+namespace run
+{
+namespace tasks
+{
+inline std::uint32_t LockpickingNeeded(::Player* bot, ::GameObject* go)
+{
+    (void)bot;
+    return go ? go->lockpickSkill : 0;
+}
+}
 }
 }
 
@@ -872,9 +1101,13 @@ inline Player* AddPlayer(uint64 id, bool bot = true)
     Player* player = new Player;
     player->guid = ObjectGuid::Create<HighGuid::Player>(id);
     player->name = "p" + std::to_string(id);
+    player->sessionBot = bot;
     Players()[id] = player;
     if (bot)
+    {
         TortoiseBots::BotMgr::Instance().bots.insert(id);
+        TortoiseBots::BotMgr::Instance().free.insert(id);
+    }
     return player;
 }
 
@@ -886,6 +1119,9 @@ inline Player* Relog(Player* old)
     player->name = old->name;
     player->group = old->group;
     player->bags = old->bags;
+    player->sessionBot = old->sessionBot;
+    player->klass = old->klass;
+    player->level = old->level;
     Players()[old->guid.GetCounter()] = player;
     player->Load();
     return player;
@@ -901,6 +1137,32 @@ inline void CoreStart()
     std::erase_if(gDb.inventory, [next](auto const& row) { return row.first >= next; });
 }
 
+namespace TortoiseBots
+{
+namespace run
+{
+inline bool gBotInLiveRun = false;
+inline bool BotInLiveRun(Player*) { return gBotInLiveRun; }
+inline ObjectGuid OwnerBeforeRun(ObjectGuid bot)
+{
+    ObjectGuid const master = BotMgr::Instance().MasterOf(bot);
+    for (RunRec* rec : Records())
+    {
+        if (!rec || Ended(*rec))
+            continue;
+        auto const it = rec->bound.find(bot);
+        if (it == rec->bound.end())
+            continue;
+        if (it->second.master == master)
+            return master;
+        if (rec->leader == master)
+            return it->second.master;
+    }
+    return master;
+}
+}
+}
+
 inline void ResetWorld()
 {
     gDb = FakeDb();
@@ -911,6 +1173,15 @@ inline void ResetWorld()
     gObjectMgr.special.clear();
     TortoiseBots::BotMgr::Instance().bots.clear();
     TortoiseBots::BotMgr::Instance().owned.clear();
+    TortoiseBots::BotMgr::Instance().pool.clear();
+    TortoiseBots::BotMgr::Instance().free.clear();
+    TortoiseBots::BotMgr::Instance().masters.clear();
+    TortoiseBots::AltBotService::Instance().autonomous.clear();
     TortoiseBots::HireLifecycle::Instance().hired.clear();
     TortoiseBots::run::Records().clear();
+    ::PlayerbotAIStorage::Instance().ais.clear();
+    TortoiseBots::run::gBotInLiveRun = false;
+    TortoiseBots::DungeonRun::LegDoorNeedStore() = nullptr;
+    TortoiseBots::DungeonRun::LegWatchedDoorsStore().clear();
+    TortoiseBots::RunItemNeed::LegNeedItemsStore().clear();
 }

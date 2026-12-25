@@ -231,12 +231,63 @@ class TheSkullDefersToTheTanksFight(unittest.TestCase):
     def test_calculate_defers_the_skull_and_its_snap(self):
         dps = (ROOT / "ai" / "playerbot" / "strategy" / "values" / "DpsTargetValue.cpp").read_text()
         calc = block(dps, "Unit* DpsTargetValue::Calculate()", "Unit* DpsAoeTargetValue::Calculate()")
-        self.assertIn("ai::SkullYieldsToTank(", calc)
+        self.assertIn("SkullDefersToTank(ai, dpsGroup, skullGuid, tankTarget, assistedTank)", calc)
         self.assertIn("rtiIsSkull && skullDefers", calc)
         self.assertIn("bool const skullAllowed = !skullDefers;", calc)
         self.assertIn("GeneralDpsStrategy strategy(ai, groupDps, skullAllowed);", calc)
         snap = block(dps, "bool CheckSkull(Unit* attacker)", "float Lifetime(Unit* unit)")
         self.assertIn("if (!skullAllowed)", snap)
+
+    def test_the_held_unit_rule_is_asked_at_the_skull_and_the_boss_plan_twin(self):
+        dps = (ROOT / "ai" / "playerbot" / "strategy" / "values" / "DpsTargetValue.cpp").read_text()
+        helper = block(dps, "bool SkullDefersToTank(", "\n    // Whether a live, unpulled pack")
+        self.assertIn("ai::SkullHeldByOtherLivingTank(", helper)
+        self.assertIn("TortoiseBots::bossplan::IsRunMark(group, skullGuid)", helper)
+        self.assertIn("ai::SkullYieldsToTank(true, tankTarget != nullptr,", helper)
+        self.assertIn("sPlayerbotAIConfig.dungeonRunSkullStaysOnHeldUnit", helper)
+        marked = block(dps, "bool ai::TargetMarkedByPlayer(", "\n}\n")
+        self.assertIn("SkullDefersToTank(ai, group, marked->GetGUID(), tankTarget, assistedTank)", marked)
+        self.assertIn("GetGroupTankTarget(ai, &assistedTank)", marked)
+
+    def test_target_change_names_the_rule_at_the_pick_paths(self):
+        dps = (ROOT / "ai" / "playerbot" / "strategy" / "values" / "DpsTargetValue.cpp").read_text()
+        calc = block(dps, "Unit* DpsTargetValue::Calculate()", "Unit* DpsAoeTargetValue::Calculate()")
+        for rule in ("Explicit", "Plan", "SkullYields", "Tank", "Runner", "Tournament", "LastCc", "Skull", "Focus"):
+            self.assertIn("targetchange::TargetPick::" + rule, calc)
+        self.assertIn("skullDefers ? targetchange::TargetPick::SkullYields :", calc)
+        tank = (ROOT / "ai" / "playerbot" / "strategy" / "values" / "TankTargetValue.cpp").read_text()
+        tcalc = block(tank, "Unit* TankTargetValue::Calculate()", "\n}\n")
+        self.assertIn("NoteTargetPick(ai, lastTargetPick, unit, rule)", tcalc)
+        self.assertIn("targetchange::TargetPick::TankPick", tcalc)
+        heal = (ROOT / "ai" / "playerbot" / "strategy" / "values" / "PartyMemberToHeal.cpp").read_text()
+        hcalc = block(heal, "Unit* PartyMemberToHeal::Calculate()", "\n}\n")
+        self.assertIn("targetchange::TargetPick::Healer", hcalc)
+
+    def test_target_change_event_is_a_throttled_live_run_event(self):
+        tv = (ROOT / "ai" / "playerbot" / "strategy" / "values" / "TargetValue.cpp").read_text()
+        note = block(tv, "void ai::NoteTargetPick(", "\n}\n")
+        self.assertIn("TortoiseBots::run::BotInLiveRun(bot)", note)
+        self.assertIn("targetchange::RuleName(pick)", note)
+        self.assertIn("!TortoiseBots::run::TargetEventsWanted()", note[:note.index("target->GetGUID()")])
+        # A change that is not written (its second is not over) stays open: `last` moves only after it.
+        written = note.index("if (!TortoiseBots::run::NoteTargetChange(bot, targetchange::PickKind(pick), target->GetEntry(), why))")
+        self.assertLess(written, note.index("last.guid = guid;"))
+        self.assertIn("return;", note[written:note.index("last.guid = guid;")])
+        run = text("host/run/TbRun.cpp")
+        queue = block(run, "bool NoteTargetChange(", "\n}\n")
+        self.assertIn('":" + kind', queue)
+        self.assertLess(queue.index("!tuning::TargetEventsOn()"), queue.index("LedgeHoldNoteMutex"))
+        orders = text("host/run/TbRunOrders.cpp")
+        self.assertIn("ctx.fromRun && ctx.runRec && tuning::TargetEventsOn()", orders)
+        self.assertIn('GetBoolDefault("TortoiseBots.Run.TargetEvents", false)', text("host/run/TbRunTuning.cpp"))
+        self.assertIn("BotInLiveRun(member)", queue)
+        self.assertIn("ai::targetchange::EventDue(", queue)
+        self.assertIn("notes.size() >= 512", queue)
+        drain = block(run, "void DrainTargetChangeNotes()", "\n}\n")
+        self.assertIn('NoteWithUnit(*rec, nowMs, "target-change"', drain)
+        self.assertIn("DrainTargetChangeNotes();", run)
+        plan = text("host/run/TbRunPlan.h")
+        self.assertIn("bool NoteTargetChange(Player* member, char const* kind, std::uint32_t targetEntry, std::string const& why);", plan)
 
 
 
@@ -245,7 +296,7 @@ class ThePullNeverClearsAMark(unittest.TestCase):
     # icon and no bot's explicit attack order; the skull only steps aside in the DPS pick while the tank fights another
     # mob (SkullYieldsToTank, tools/test_dps_target_policy.cpp).
     # #1122: a pull onto a training dummy is itself an explicit order, so PullActions.cpp writes the explicit attack
-    # target only right behind `if (orderedDummy)` (and restores it on refusal); an ordinary pull still writes none.
+    # target only right behind `if (orderedTarget)` (a dummy, or the neutral quest giver the player ordered; and restores it on refusal); an ordinary pull still writes none.
     def test_the_pull_code_writes_no_mark_and_no_order(self):
         strategy = ROOT / "ai" / "playerbot" / "strategy"
         for rel in ("triggers/PullTriggers.cpp", "actions/PullActions.cpp", "values/DpsTargetValue.cpp"):
@@ -257,7 +308,7 @@ class ThePullNeverClearsAMark(unittest.TestCase):
         writes = [i for i, line in enumerate(lines) if '"explicit attack target")->Set(' in line]
         self.assertTrue(writes)
         for i in writes:
-            self.assertEqual(lines[i - 1].strip(), "if (orderedDummy)")
+            self.assertEqual(lines[i - 1].strip(), "if (orderedTarget)")
 
 
 class TheAnchorLetsGoWhenTheTankTurnsToAnAdd(unittest.TestCase):

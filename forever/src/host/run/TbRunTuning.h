@@ -19,11 +19,23 @@ bool CorruptAbortOn();
 // TortoiseBots.Run.LedgeHold (on by default, read by LoadConfig): plan rows' ledge lines bound the party during that row's fight.
 bool LedgeHoldOn();
 bool HoldClearOfIdleOn();
+// TortoiseBots.Run.RestChaseClear (default off, read by LoadConfig): holds every role's chase at rest out of sleeping packs.
+bool RestChaseClearOn();
+// TortoiseBots.Run.SideRoomGates (default on, read by LoadConfig): bots never walk through a shut Gandling side-room gate.
+bool SideRoomGatesOn();
+bool TargetEventsOn();
 // TortoiseBots.Run.RangedWalkForSight and TortoiseBots.Run.TankHoldsKillFirstBoss (both default off, read by LoadConfig).
 bool RangedWalkForSightOn();
 bool TankHoldsKillFirstBossOn();
+// TortoiseBots.Run.TankTakesReachEnemy (default off, read by LoadConfig): a tank whose walk to its target is refused takes an
+// enemy in melee range.
+bool TankTakesReachEnemyOn();
 // TortoiseBots.Run.JunkAtRests (default off, read by LoadConfig): a resting run's bots with fewer than 8 free bag slots throw out grey junk.
 bool JunkAtRestsOn();
+// TortoiseBots.Run.FollowShutDoorWaitSec (default 30, read by LoadConfig): a bot-led five-man dungeon run's member waits in front of a shut DOOR up to this many seconds before that door is free for him.
+int FollowShutDoorWaitSec();
+// TortoiseBots.Run.OwnStepsShutDoors (default on, read by LoadConfig), for the run's own walks back; the follow wait's gate keeps them to bot-led runs outside raids.
+bool OwnStepsShutDoorsOn();
 } // namespace tuning
 } // namespace run
 } // namespace TortoiseBots

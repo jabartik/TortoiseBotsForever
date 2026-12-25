@@ -61,27 +61,7 @@ namespace ai
     inline bool WaitStepLegOnFloor(StandPullWalkPoint const& a, StandPullWalkPoint const& b, WaitStepPack const& pack,
         StandPullWalkPoint& from, StandPullWalkPoint& to)
     {
-        float t0 = 0.0f, t1 = 1.0f;
-        float const dz = b.z - a.z;
-        if (dz == 0.0f)
-        {
-            if (std::fabs(a.z - pack.circle.z) > pack.floorYd)
-                return false;
-        }
-        else
-        {
-            float const low = (pack.circle.z - pack.floorYd - a.z) / dz;
-            float const high = (pack.circle.z + pack.floorYd - a.z) / dz;
-            float const enter = low < high ? low : high;
-            float const leave = low < high ? high : low;
-            t0 = enter > t0 ? enter : t0;
-            t1 = leave < t1 ? leave : t1;
-            if (t0 > t1)
-                return false;
-        }
-        from = StandPullWalkPoint{a.x + t0 * (b.x - a.x), a.y + t0 * (b.y - a.y), a.z + t0 * dz};
-        to = StandPullWalkPoint{a.x + t1 * (b.x - a.x), a.y + t1 * (b.y - a.y), a.z + t1 * dz};
-        return true;
+        return StandPullLegOnFloor(a, b, pack.circle.z, pack.floorYd, from, to);
     }
 
     // Whether the route wakes the enemy: some part of it is inside the height limit and the waking range plus the margin. A

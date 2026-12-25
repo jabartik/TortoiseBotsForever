@@ -1,5 +1,6 @@
 #include "playerbot/playerbot.h"
 #include "playerbot/strategy/values/DpsTargetValue.h"
+#include "playerbot/strategy/values/TankTargetValue.h"   // BoundKillFirstBoss
 #include "../../../../runtime/WhyTrace.h"
 #include "host/TbItemTemplateHelpers.h"
 #include "playerbot/CastCancelLog.h"
@@ -18,12 +19,14 @@
 #include "playerbot/TankAddPickupPolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/policy/combat/LoseAggroPolicy.h"
+#include "playerbot/SideRoomGlue.h"
 #include "playerbot/policy/combat/MeleeFacingPolicy.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/policy/travel/MountFollowPolicy.h"
 #include "playerbot/policy/travel/PointDangerPolicy.h"
 #include "playerbot/ReadyRebuffPolicy.h"
 #include "playerbot/SurvivePolicy.h"
+#include "playerbot/FollowDrinkHoldPolicy.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "GenericTriggers.h"
 #include "host/run/TbRunPlan.h"   // #1265: the run's member recall
@@ -141,8 +144,9 @@ bool ResumeDrinkTrigger::IsActive()
 {
     if (!AI_VALUE(bool, "drink unfinished"))
         return false;
-    uint32 const stop = AI_VALUE(bool, "rest to full") ? 100 :
-        DrinkStopManaPct(ai->HasCheat(BotCheatMask::item), sPlayerbotAIConfig.almostFullHealth);
+    uint32 const stop = FollowDrinkHoldStopManaPct(ai->IsFollowDrinkHold(),
+        AI_VALUE(bool, "rest to full"),
+        DrinkStopManaPct(ai->HasCheat(BotCheatMask::item), sPlayerbotAIConfig.almostFullHealth));
     uint8 const mana = AI_VALUE2(uint8, "mana", "self target");
     if (!ShouldDrinkAtManaPct(HasManaPool(bot), mana, stop))
     {
@@ -291,8 +295,9 @@ bool HealerShouldAttackTrigger::IsActive()
         return false;
 
     // Donor escape (mod-playerbots GenericTriggers.cpp:348): nobody of the
-    // group near, the healer fights like a solo bot.
-    if (NoGroupMemberNear(bot))
+    // group near, the healer fights like a solo bot. A member cut off from
+    // Gandling by a shut side-room gate also fights what it can see.
+    if (NoGroupMemberNear(bot) || SideRoomCutOff(ai, bot))
         return true;
 
     // The run leader's healer heals and casts no damage spell (Holy Fire,
@@ -917,6 +922,11 @@ bool HighThreatTrigger::IsActive()
 
     if (relativeThreat >= kThreatHighLinePct)
     {
+        // The back-off protects a tank's hold: an enemy no tank has or could take soon reads 100 % all the same, and
+        // holding damage on it only leaves it on whoever it hits.
+        if (!ThreatTankHasClaim(ai, target))
+            return false;
+
         // AiPlayerbot.DungeonRunThreatSuccessorStrict: on a boss whose `threat_successor` row carries `strict` the 5 s
         // projection escape is off, so the 80 % line binds (ThreatCapPolicy.h HighThreatProjectionEscapes). A successor
         // row without the opt-in keeps the escape. The row is read only with the key on.
@@ -1483,7 +1493,15 @@ bool TankAssistTrigger::IsActive()
         return currentTarget != enemy;
     }
 
+    // A bound tank goes back to the kill-first boss, whether or not he holds the add he is on.
+    if (Unit* boss = BoundKillFirstBoss(ai, bot))
+        return currentTarget != boss;
+
     Unit* tankTarget = AI_VALUE(Unit*, "tank target");
+    // TortoiseBots.Run.TankTakesReachEnemy: onto the enemy in reach and back off it, held or not.
+    if (TankTargetValue* const value = dynamic_cast<TankTargetValue*>(context->GetValue<Unit*>("tank target")))
+        if (value->ReachSwitches(currentTarget, tankTarget))
+            return true;
     if (!tankTarget || currentTarget == tankTarget)
         return false;
 
@@ -1956,6 +1974,28 @@ bool ReturnToStayPositionTrigger::IsActive()
     return false;
 }
 
+// A party member under `pct` health on this map, or dead (0 %: a resurrect chain): a healer's chain is never cut by a recall
+// while somebody is under 60 %.
+static bool RecallPartyMemberUnderPct(Player* bot, float pct)
+{
+    if (!bot)
+        return false;
+    if (bot->IsAlive() && bot->GetHealthPct() < pct)
+        return true;
+    Group* const group = bot->GetGroup();
+    if (!group)
+        return false;
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsInWorld() || member->GetMapId() != bot->GetMapId() ||
+            member->GetInstanceId() != bot->GetInstanceId())
+            continue;
+        if (!sServerFacade.IsAlive(member) || member->GetHealthPct() < pct)
+            return true;
+    }
+    return false;
+}
+
 bool RunRecallTrigger::IsActive()
 {
     // TortoiseBots.Run.StandHoldWalkFirst: the lead tank's walk back to the stand goes before his attacks.
@@ -1978,12 +2018,20 @@ bool RunRecallTrigger::IsActive()
     }
     // The key first: with 0 no run table is read and the walk keeps its weight.
     if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.RecallWalkFirst", true, true))
+    {
+        recallCastId = ObjectGuid();
+        recallCastSpent = false;
         return false;
+    }
     ai::RunRecallFacts f;
     f.keyOn = true;
     f.recalled = TortoiseBots::run::RunRecallOf(bot);
     if (!f.recalled)
+    {
+        recallCastId = ObjectGuid();
+        recallCastSpent = false;
         return false;
+    }
     for (Unit* attacker : bot->getAttackers())
         if (attacker && attacker->IsAlive())
         {
@@ -1991,11 +2039,29 @@ bool RunRecallTrigger::IsActive()
             break;
         }
     f.casting = bot->IsNonMeleeSpellCast(false, false, true);
-    if (PlayerbotAI::IsHeal(bot))
+    // A recalled member finishes at most the cast it was running, then walks. Remember the cast's own id, not a time: a
+    // pushback extends it (it is still the same cast), while a chain that starts the next cast in the same tick the last
+    // one ends changes the id, so the walk is not held for good.
+    if (f.casting && !recallCastSpent)
     {
-        Unit* const hurt = AI_VALUE(Unit*, "party member to heal");
-        f.healNeeded = hurt && hurt->GetHealthPct() < sPlayerbotAIConfig.criticalHealth;
+        Spell* cast = bot->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        if (!cast || cast->getState() == SPELL_STATE_FINISHED)
+            cast = bot->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+        ObjectGuid const castId = cast && cast->m_spellInfo && cast->getState() != SPELL_STATE_FINISHED
+            ? cast->m_castId : ObjectGuid();
+        if (castId.IsEmpty())
+            recallCastSpent = true;
+        else if (recallCastId.IsEmpty())
+            recallCastId = castId;
+        else if (castId != recallCastId)
+            recallCastSpent = true;
     }
+    else if (!f.casting)
+        recallCastSpent = true;
+    f.castElapsed = f.casting && recallCastSpent;
+    f.healer = PlayerbotAI::IsHeal(bot);
+    // A healer's heal or resurrect chain is never cut by the recall while somebody is under 60 % (dead counts as 0 %).
+    f.healNeeded = f.healer && RecallPartyMemberUnderPct(bot, 60.0f);
     // The stay walk's own rule last (its range, hazards, magma, a walk that rests after failures). When the member is back is the
     // run's to say: it ends the recall.
     return ai::RunRecallWalksFirst(f) && ReturnToStayPositionTrigger::IsActive();

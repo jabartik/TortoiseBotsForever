@@ -328,6 +328,21 @@ struct Event
     std::string s2;
 };
 
+// `follow_place` (#1319): where a formation station or follow walk wants a bot (s2 `to`), where the one followed
+// stands (s2 `player`) and why that place (s). Written at most once per kFollowPlaceEveryMs a bot and reason.
+constexpr uint32_t kFollowPlaceEveryMs = 1000;
+
+inline Event FollowPlaceEvent(uint64_t bot, char const* why, float x, float y, float z, float px, float py, float pz)
+{
+    Event e;
+    e.ev = "follow_place";
+    e.a = bot;
+    e.s = why;
+    e.s2 = "to " + FixedStr(x, 1) + " " + FixedStr(y, 1) + " " + FixedStr(z, 1) + " player " + FixedStr(px, 1) + " " +
+        FixedStr(py, 1) + " " + FixedStr(pz, 1);
+    return e;
+}
+
 struct ActionRecord
 {
     uint64_t guid = 0;
@@ -634,17 +649,6 @@ inline bool MaySeeRunDetail(bool requesterIsGm, bool isStarter)
     return requesterIsGm || isStarter;
 }
 
-// `.bot trace stop [<run_id>]`: a named run id must be the running trace's
-// own. Null when the stop may go on (no id given, or the running trace's),
-// else the refusal code. The reply names the running run id (the requester
-// here is a GameMaster or the starter, so nothing leaks).
-inline char const* StopRunIdRefusal(std::string const& active, std::string const& asked)
-{
-    if (asked.empty() || asked == active)
-        return nullptr;
-    return "other-run";
-}
-
 // A run needs both the bot AI (AiPlayerbot.Enabled) and the trace switch
 // (AiPlayerbot.RunTrace.Enabled): null when it may start or go on, else the
 // message. A running trace whose switch goes off (a config reload) ends with
@@ -658,10 +662,10 @@ inline char const* TraceOffReason(bool aiEnabled, bool traceEnabled)
     return nullptr;
 }
 
-// One run at a time. Ending a run only queues the end marker (the writer
-// thread writes the end record and the summary and closes the file), so a run
-// is `Finishing` until the world thread sees the writer done; a new start is
-// refused until then.
+// One run per lifecycle (the service holds one per trace slot). Ending a run
+// only queues the end marker (the writer thread writes the end record and the
+// summary and closes the file), so a run is `Finishing` until the world thread
+// sees the writer done; a new start on that slot is refused until then.
 enum class RunPhase
 {
     Idle,

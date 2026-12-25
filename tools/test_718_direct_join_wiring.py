@@ -33,7 +33,9 @@ class DirectFollowJoinWiringTest(unittest.TestCase):
         self.assertIn("f.directJoinRead = joinWanted;", FACTS)
         # One row per living member (the lead bot's own row stays "with the lead"), and the join chosen by the shared rule.
         self.assertIn("if (joinWanted && !e.isLead)", FACTS)
-        self.assertIn("m.withLead = RemoteCommander::ChooseDirectJoin(join.horizontalToLead, join.verticalToLead, join.seesLead, join.pathComplete,",
+        self.assertIn("bool const across = joinRow != static_cast<std::size_t>(-1) && !m.offPlanMap && !m.otherCopy &&", FACTS)
+        self.assertIn("DungeonRun::HopChainAcross(c.rec->run.plan, joinRow, f.pointFloorZ", FACTS)
+        self.assertIn("m.withLead = across || RemoteCommander::ChooseDirectJoin(join.horizontalToLead, join.verticalToLead, join.seesLead,",
             FACTS)
 
     def test_the_follower_read_is_the_tortoisebots_one(self):
@@ -66,14 +68,16 @@ class DirectFollowJoinWiringTest(unittest.TestCase):
         self.assertIn("f.landed = bot->FindMap() == lead->GetMap() &&", RUN_ORDERS)
         self.assertIn("od::DirectFollowerLanded(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z, DungeonRun::kArriveYd, ground)",
             RUN_ORDERS)
-        self.assertIn("if (!f.landed)", RUN_ORDERS)
+        self.assertIn("if (!f.landed && !f.across)", RUN_ORDERS)
+        self.assertIn("DungeonRun::HopChainAcross(ctx.runRec->run.plan, dropRow, placeFloor", RUN_ORDERS)
+        self.assertIn("if (follower && follower->across)", RUN_ORDERS)
         self.assertIn("if (plan.hold)", RUN_ORDERS)
         self.assertIn('batch.Add(bot, "stay", false, true, true);', RUN_ORDERS)
         pure = RUN_ORDERS_PURE
         self.assertIn("inline bool DirectFollowerLanded(", pure)
         self.assertIn("inline DirectFollowerPlan PlanDirectFollower(", pure)
         judge = body(pure, "inline Judged JudgeDirect(", "\n}\n")
-        self.assertIn("if (f.landed)", judge)
+        self.assertIn("if (f.landed || f.across || f.acrossPlain)", judge)
         self.assertIn("plan.hold = true;", pure)
         self.assertIn("RemoteCommander::DirectLandedOnGround(fx, fy, fz, x, y, z, arriveYd, true, groundZ)", pure)
         rcp = (ROOT / "runtime/RemoteCommanderPolicy.h").read_text()

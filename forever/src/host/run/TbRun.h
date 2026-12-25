@@ -19,6 +19,8 @@
 #include "ai/playerbot/policy/dungeon/TankStillPolicy.h"
 #include "ai/playerbot/policy/dungeon/ReviveWaterPolicy.h"
 #include "runtime/DungeonRunTypes.h"
+#include "runtime/RunDoorWatchPolicy.h"
+#include "runtime/OwnStepDoorVetoPolicy.h"
 #include "runtime/PlayerLedTypes.h"
 
 #include "ObjectGuid.h"
@@ -36,7 +38,7 @@ namespace run
 {
 constexpr size_t kEventRing = 1024;   // a 63-minute run overflowed 200 events; `events since=` names the oldest seq kept
 
-// One entry of a run's event ring (`.tb run events`): kind = start | step | pull | cc | cc-clear | gather-wait | fight-end | hold | rest | death | wipe | revive | pause | resume | done | stop | self-recover | self-recover-stop | off-map | interrupt | skip-refused | too-far-leg | wipe-return-refused | move-skip | wipe-return | rescue-teleport | portal-bring | place-unstick | ride-place | catch-up | bag-clear | replan | event-hp, hook (a plan `lua` row raised its named Tortulua hook: `why` = the hook name), and since
+// One entry of a run's event ring (`.tb run events`): kind = start | step | pull | cc | cc-clear | gather-wait | fight-end | hold | rest | death | wipe | revive | pause | resume | done | stop | self-recover | self-recover-stop | off-map | interrupt | skip-refused | too-far-leg | wipe-return-refused | move-skip | wipe-return | rescue-teleport | portal-bring | place-unstick | ride-place | catch-up | bag-clear | replan | event-hp | target-change | order | direct-across-refused, hook (a plan `lua` row raised its named Tortulua hook: `why` = the hook name), and since
 // slice 9 (package C9) open | object | loot | item | clear (a task or a wait step of the plan ended: `unit` = the object's or boss's entry, `why` = what it saw).
 // `step`, `leg` and `unit` are -1 when the event has none (the record then omits the key: an unknown number is never written as a number).
 struct RunEvent
@@ -153,6 +155,9 @@ struct RunRec
     std::map<ObjectGuid, uint32> orderSeen;     // member (and the leader) -> the `.tb order` seq the run last saw: a newer seq is an order from outside
     uint32 lastTickMs = 0;                       // GameTime::GetGameTimeMS() of the last tick (the dt the policy is given)
     uint32 ticks = 0;
+    // The door watch (TbRunDoorWatch): the last watched spot of each member and the shut doors they walked through.
+    DoorWatch::State doorWatch;
+    std::set<DoorVeto::VetoEventKey> doorVetoEvents; // `door-veto` events written: once per member, door and step
     bool releasePending = false;                 // #805: the run has ended in a fight, its party release (stay, hold, roles, bindings, cleanup) waits for the fight to end
     bool endFight = false;                        // the run ended while something attacked the party: the pending release is that end's
     uint32 endQuietSinceMs = 0;                  // ... and since when nothing has (stoppolicy::DecideEndRelease)

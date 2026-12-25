@@ -12,7 +12,7 @@ balance	spell	hibernate	yes	trainer level 18	ai/playerbot/strategy/druid/DruidSt
 balance	spell	hurricane	yes	trainer level 40	ai/playerbot/strategy/druid/BalanceDruidStrategy.cpp:107
 balance	spell	innervate	yes	trainer level 40	ai/playerbot/strategy/druid/BalanceDruidStrategy.cpp:279
 balance	spell	insect swarm	yes-talent	talent node is in the build	ai/playerbot/strategy/druid/BalanceDruidStrategy.cpp:136
-balance	spell	mark of the wild	yes	trainer level 1	ai/playerbot/strategy/druid/DruidStrategy.cpp:426
+balance	spell	mark of the wild	yes	trainer level 1	ai/playerbot/strategy/druid/DruidStrategy.cpp:427
 balance	spell	moonfire	yes	trainer level 4	ai/playerbot/strategy/druid/BalanceDruidStrategy.cpp:140
 balance	spell	moonkin form	yes-talent	talent node is in the build	ai/playerbot/strategy/druid/BalanceDruidStrategy.cpp:275
 balance	spell	nature's grasp	yes	trainer level 10	ai/playerbot/strategy/druid/BalanceDruidStrategy.cpp:387
@@ -21,7 +21,7 @@ balance	spell	rebirth	yes	trainer level 20	ai/playerbot/strategy/druid/BalanceDr
 balance	spell	regrowth	yes	trainer level 12	ai/playerbot/strategy/druid/BalanceDruidStrategy.cpp:78
 balance	spell	remove curse	yes	trainer level 24	ai/playerbot/strategy/druid/DruidStrategy.cpp:262
 balance	spell	starfire	yes	trainer level 20	ai/playerbot/strategy/druid/BalanceDruidStrategy.cpp:96
-balance	spell	thorns	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:412
+balance	spell	thorns	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:413
 balance	spell	travel form	yes	trainer level 30	ai/playerbot/strategy/druid/DruidStrategy.cpp:151
 balance	spell	wrath	yes	trainer level 6	ai/playerbot/strategy/druid/BalanceDruidStrategy.cpp:39
 bear	spell	abolish poison	yes	trainer level 26	ai/playerbot/strategy/druid/DruidStrategy.cpp:270
@@ -39,22 +39,22 @@ bear	spell	faerie fire	yes	trainer level 18	ai/playerbot/strategy/druid/TankFera
 bear	spell	feral charge	yes-talent	talent node is in the build	ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp:67
 bear	spell	frenzied regeneration	yes	trainer level 36	ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp:55
 bear	spell	growl	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp:71
-bear	spell	healing touch	yes	trainer level 8	ai/playerbot/strategy/druid/DruidStrategy.cpp:514
+bear	spell	healing touch	yes	trainer level 8	ai/playerbot/strategy/druid/DruidStrategy.cpp:515
 bear	spell	hibernate	yes	trainer level 18	ai/playerbot/strategy/druid/DruidStrategy.cpp:342
 bear	spell	lacerate	yes-talent	talent node is in the build	ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp:92
-bear	spell	mark of the wild	yes	trainer level 1	ai/playerbot/strategy/druid/DruidStrategy.cpp:426
+bear	spell	mark of the wild	yes	trainer level 1	ai/playerbot/strategy/druid/DruidStrategy.cpp:427
 bear	spell	maul	yes	trainer level 18	ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp:101
-bear	spell	moonfire	yes	trainer level 4	ai/playerbot/strategy/druid/DruidStrategy.cpp:582
+bear	spell	moonfire	yes	trainer level 4	ai/playerbot/strategy/druid/DruidStrategy.cpp:583
 bear	spell	omen of clarity	yes	trainer level 20	ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp:315
 bear	spell	primal bite	yes-talent	talent node is in the build	ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp:96
 bear	spell	rebirth	yes	trainer level 20	ai/playerbot/strategy/druid/DruidStrategy.cpp:132
-bear	spell	regrowth	yes	trainer level 12	ai/playerbot/strategy/druid/DruidStrategy.cpp:513
+bear	spell	regrowth	yes	trainer level 12	ai/playerbot/strategy/druid/DruidStrategy.cpp:514
 bear	spell	remove curse	yes	trainer level 24	ai/playerbot/strategy/druid/DruidStrategy.cpp:262
-bear	spell	starfire	yes	trainer level 20	ai/playerbot/strategy/druid/DruidStrategy.cpp:584
+bear	spell	starfire	yes	trainer level 20	ai/playerbot/strategy/druid/DruidStrategy.cpp:585
 bear	spell	swipe	yes	trainer level 16	ai/playerbot/strategy/druid/TankFeralDruidStrategy.cpp:248
-bear	spell	thorns	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:412
+bear	spell	thorns	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:413
 bear	spell	travel form	yes	trainer level 30	ai/playerbot/strategy/druid/DruidStrategy.cpp:151
-bear	spell	wrath	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:583
+bear	spell	wrath	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:584
 feral	spell	abolish poison	yes	trainer level 26	ai/playerbot/strategy/druid/DruidStrategy.cpp:270
 feral	spell	bear form	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidStrategy.cpp:60
 feral	spell	berserk	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp:396
@@ -69,8 +69,8 @@ feral	spell	ferocious bite	yes	trainer level 24	ai/playerbot/strategy/druid/DpsF
 feral	spell	healing touch	yes	trainer level 8	ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp:86
 feral	spell	hibernate	yes	trainer level 18	ai/playerbot/strategy/druid/DruidStrategy.cpp:342
 feral	spell	innervate	yes	trainer level 40	ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp:99
-feral	spell	mark of the wild	yes	trainer level 1	ai/playerbot/strategy/druid/DruidStrategy.cpp:426
-feral	spell	moonfire	yes	trainer level 4	ai/playerbot/strategy/druid/DruidStrategy.cpp:582
+feral	spell	mark of the wild	yes	trainer level 1	ai/playerbot/strategy/druid/DruidStrategy.cpp:427
+feral	spell	moonfire	yes	trainer level 4	ai/playerbot/strategy/druid/DruidStrategy.cpp:583
 feral	spell	omen of clarity	yes	trainer level 20	ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp:351
 feral	spell	pounce	yes	trainer level 36	ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp:561
 feral	spell	prowl	yes	trainer level 40	ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp:538
@@ -82,11 +82,11 @@ feral	spell	remove curse	yes	trainer level 24	ai/playerbot/strategy/druid/DruidS
 feral	spell	rip	yes	trainer level 28	ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp:174
 feral	spell	shifting power	yes-talent	talent node is in the build	ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp:112
 feral	spell	shred	yes	trainer level 20	ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp:136
-feral	spell	starfire	yes	trainer level 20	ai/playerbot/strategy/druid/DruidStrategy.cpp:584
-feral	spell	thorns	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:412
+feral	spell	starfire	yes	trainer level 20	ai/playerbot/strategy/druid/DruidStrategy.cpp:585
+feral	spell	thorns	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:413
 feral	spell	tiger's fury	yes	trainer level 24	ai/playerbot/strategy/druid/DpsFeralDruidStrategy.cpp:342
 feral	spell	travel form	yes	trainer level 30	ai/playerbot/strategy/druid/DruidStrategy.cpp:151
-feral	spell	wrath	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:583
+feral	spell	wrath	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:584
 restoration	spell	abolish poison	yes	trainer level 26	ai/playerbot/strategy/druid/DruidStrategy.cpp:270
 restoration	spell	barkskin	yes	trainer level 44	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:102
 restoration	spell	bear form	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidStrategy.cpp:60
@@ -94,28 +94,28 @@ restoration	spell	caster form	allow	allow.csv: pseudo-action: its Execute picks 
 restoration	spell	cure poison	line-only	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidStrategy.cpp:44
 restoration	spell	entangling roots	yes	trainer level 8	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:408
 restoration	spell	faerie fire	yes	trainer level 18	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:225
-restoration	spell	healing touch	yes	trainer level 8	ai/playerbot/strategy/druid/DruidStrategy.cpp:514
+restoration	spell	healing touch	yes	trainer level 8	ai/playerbot/strategy/druid/DruidStrategy.cpp:515
 restoration	spell	hibernate	yes	trainer level 18	ai/playerbot/strategy/druid/DruidStrategy.cpp:342
 restoration	spell	innervate	yes	trainer level 40	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:304
-restoration	spell	mark of the wild	yes	trainer level 1	ai/playerbot/strategy/druid/DruidStrategy.cpp:426
-restoration	spell	moonfire	yes	trainer level 4	ai/playerbot/strategy/druid/DruidStrategy.cpp:582
+restoration	spell	mark of the wild	yes	trainer level 1	ai/playerbot/strategy/druid/DruidStrategy.cpp:427
+restoration	spell	moonfire	yes	trainer level 4	ai/playerbot/strategy/druid/DruidStrategy.cpp:583
 restoration	spell	nature's grasp	yes	trainer level 10	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:416
 restoration	spell	nature's swiftness	yes-talent	talent node is in the build	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:49
 restoration	spell	rebirth	yes	trainer level 20	ai/playerbot/strategy/druid/DruidStrategy.cpp:132
-restoration	spell	regrowth	yes	trainer level 12	ai/playerbot/strategy/druid/DruidStrategy.cpp:513
+restoration	spell	regrowth	yes	trainer level 12	ai/playerbot/strategy/druid/DruidStrategy.cpp:514
 restoration	spell	rejuvenation	yes	trainer level 4	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:86
 restoration	spell	remove curse	yes	trainer level 24	ai/playerbot/strategy/druid/DruidStrategy.cpp:262
-restoration	spell	starfire	yes	trainer level 20	ai/playerbot/strategy/druid/DruidStrategy.cpp:584
+restoration	spell	starfire	yes	trainer level 20	ai/playerbot/strategy/druid/DruidStrategy.cpp:585
 restoration	spell	swiftmend	yes-talent	talent node is in the build	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:57
-restoration	spell	thorns	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:412
+restoration	spell	thorns	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:413
 restoration	spell	tranquility	yes	trainer level 30	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:254
 restoration	spell	travel form	yes	trainer level 30	ai/playerbot/strategy/druid/DruidStrategy.cpp:151
 restoration	spell	wild growth	yes-talent	talent node is in the build	ai/playerbot/strategy/druid/RestorationDruidStrategy.cpp:73
-restoration	spell	wrath	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:583
+restoration	spell	wrath	yes	trainer level 6	ai/playerbot/strategy/druid/DruidStrategy.cpp:584
 balance	build	tb 301	kept	rank 5; forever 762; matched_by spell	forever/data/waterys/talents-detail.csv:448
 balance	build	tb 306	kept	rank 2; forever 763; matched_by spell	forever/data/waterys/talents-detail.csv:449
 balance	build	tb 307	replaced	rank 3; forever 791; matched_by position-custom	forever/data/waterys/talents-detail.csv:450
-balance	build	tb 309	kept	rank 3; forever 790; matched_by spell	forever/data/waterys/talents-detail.csv:451
+balance	build	tb 309	replaced	rank 3; forever 790; matched_by spell	forever/data/waterys/talents-detail.csv:451
 balance	build	tb 310	replaced	rank 1; forever 788; matched_by spell	forever/data/waterys/talents-detail.csv:452
 balance	build	tb 311	kept	rank 2; forever 764; matched_by spell	forever/data/waterys/talents-detail.csv:453
 balance	build	tb 312	kept	rank 5; forever 792; matched_by spell	forever/data/waterys/talents-detail.csv:454
@@ -124,38 +124,40 @@ balance	build	tb 314	kept	rank 3; forever 783; matched_by row-custom	forever/dat
 balance	build	tb 315	kept	rank 1; forever 793; matched_by spell	forever/data/waterys/talents-detail.csv:457
 balance	build	tb 316	kept	rank 1; forever 789; matched_by spell	forever/data/waterys/talents-detail.csv:458
 balance	build	tb 317	kept	rank 3; forever 784; matched_by spell	forever/data/waterys/talents-detail.csv:459
-balance	build	tb 318	kept	rank 3; forever 790; matched_by position-custom	forever/data/waterys/talents-detail.csv:460
-balance	build	tb 319	kept	rank 2; forever 790; matched_by row-custom	forever/data/waterys/talents-detail.csv:461
+balance	build	tb 318	replaced	rank 3; forever 790; matched_by position-custom	forever/data/waterys/talents-detail.csv:460
+balance	build	tb 319	replaced	rank 2; forever 790; matched_by row-custom	forever/data/waterys/talents-detail.csv:461
 balance	build	tb 320	kept	rank 1; forever 793; matched_by position-custom	forever/data/waterys/talents-detail.csv:462
 balance	build	tb 285	replaced	rank 5; forever 821; matched_by spell	forever/data/waterys/talents-detail.csv:463
 balance	build	tb 287	kept	rank 3; forever 824; matched_by spell	forever/data/waterys/talents-detail.csv:464
 balance	build	tb 289	replaced	rank 5; forever 841; matched_by spell	forever/data/waterys/talents-detail.csv:465
-balance	build	104924 Genesis	forever-only	aotc 60: 71.2%	forever/data/waterys/talent-builds.csv:452
-balance	build	104927 Nature's Majesty	forever-only	aotc 60: 99.9%	forever/data/waterys/talent-builds.csv:454
-balance	build	104928 Nature's Splendor	forever-only	aotc 60: 99%	forever/data/waterys/talent-builds.csv:457
-balance	build	827 Insect Swarm	forever-only	aotc 60: 99%	forever/data/waterys/talent-builds.csv:458
-balance	build	104935 Eclipse	forever-only	aotc 60: 93.2%	forever/data/waterys/talent-builds.csv:461
-balance	build	823 Nature's Focus	forever-only	aotc 60: 83%	forever/data/waterys/talent-builds.csv:465
-balance	build	829 Reflection	forever-only	aotc 60: 90.2%	forever/data/waterys/talent-builds.csv:466
-bear	build	796 Ferocity	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:488
-bear	build	807 Feral Swiftness	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:489
-bear	build	794 Thick Hide	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:490
-bear	build	104944 Feral Charge	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:491
-bear	build	805 Savage Fury	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:492
-bear	build	798 Sharpened Claws	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:493
-bear	build	104949 Lacerate	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:494
-bear	build	803 Predatory Strikes	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:495
-bear	build	799 Feral Instinct	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:496
-bear	build	809 Leader of the Pack	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:497
-bear	build	104950 Natural Instinct	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:498
-bear	build	801 Blood Frenzy	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:499
-bear	build	104953 Rend and Tear	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:500
-bear	build	104956 Primal Bite	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:501
-bear	build	808 Heart of the Wild	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:502
-bear	build	824 Naturalist	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:503
-bear	build	104924 Genesis	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:504
-bear	build	764 Nature's Reach	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:505
-bear	build	104927 Nature's Majesty	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:506
+balance	build	104924 Genesis	forever-only	aotc 60: 71.2%	forever/data/waterys/talent-builds.csv:455
+balance	build	104927 Nature's Majesty	forever-only	aotc 60: 99.9%	forever/data/waterys/talent-builds.csv:457
+balance	build	104928 Nature's Splendor	forever-only	aotc 60: 99%	forever/data/waterys/talent-builds.csv:460
+balance	build	827 Insect Swarm	forever-only	aotc 60: 99%	forever/data/waterys/talent-builds.csv:461
+balance	build	104935 Eclipse	forever-only	aotc 60: 93.2%	forever/data/waterys/talent-builds.csv:464
+balance	build	104924 Genesis	forever-only	the 3 points Improved Starfire lost (25 November rework); not measured on the dummy yet; trait node id	forever/data/waterys/talent-builds.csv:465
+balance	build	104936 Dreamstate	forever-only	the node that was Moonfury until the client rework of 25 November (aotc 60: 96.9% then); trait node id	forever/data/waterys/talent-builds.csv:468
+balance	build	823 Nature's Focus	forever-only	aotc 60: 83%	forever/data/waterys/talent-builds.csv:469
+balance	build	829 Reflection	forever-only	aotc 60: 90.2%	forever/data/waterys/talent-builds.csv:470
+bear	build	796 Ferocity	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:492
+bear	build	807 Feral Swiftness	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:493
+bear	build	794 Thick Hide	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:494
+bear	build	104944 Feral Charge	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:495
+bear	build	805 Savage Fury	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:496
+bear	build	798 Sharpened Claws	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:497
+bear	build	104949 Lacerate	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:498
+bear	build	803 Predatory Strikes	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:499
+bear	build	799 Feral Instinct	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:500
+bear	build	809 Leader of the Pack	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:501
+bear	build	104950 Natural Instinct	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:502
+bear	build	801 Blood Frenzy	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:503
+bear	build	104953 Rend and Tear	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:504
+bear	build	104956 Primal Bite	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:505
+bear	build	808 Heart of the Wild	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:506
+bear	build	824 Naturalist	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:507
+bear	build	104924 Genesis	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:508
+bear	build	764 Nature's Reach	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:509
+bear	build	104927 Nature's Majesty	forever-only	wowhead forever Mono Bear 9/32/10 (L0uki 2026-12-02)	forever/data/waterys/talent-builds.csv:510
 feral	build	tb 302	replaced	rank 1; forever 761; matched_by spell	forever/data/waterys/talents-detail.csv:466
 feral	build	tb 303	replaced	rank 4; forever 921; matched_by spell	forever/data/waterys/talents-detail.csv:467
 feral	build	tb 307	replaced	rank 3; forever 791; matched_by position-custom	forever/data/waterys/talents-detail.csv:468
@@ -176,18 +178,18 @@ feral	build	tb 281	replaced	rank 1; forever 1162; matched_by position-custom	for
 feral	build	tb 282	kept	rank 5; forever 808; matched_by spell	forever/data/waterys/talents-detail.csv:483
 feral	build	tb 283	kept	rank 2; forever 805; matched_by spell	forever/data/waterys/talents-detail.csv:484
 feral	build	tb 284	kept	rank 1; forever 809; matched_by spell	forever/data/waterys/talents-detail.csv:485
-feral	build	104944 Feral Charge	forever-only	aotc 60: 94.7%	forever/data/waterys/talent-builds.csv:472
-feral	build	801 Blood Frenzy	forever-only	replaces TB 276 (Primal Fury: extra rage and combo points on crit); aotc 60: 93.5%	forever/data/waterys/talent-builds.csv:475
-feral	build	104951 Predatory Discipline	forever-only	aotc 60: 76.8%	forever/data/waterys/talent-builds.csv:477
-feral	build	104950 Natural Instinct	forever-only	aotc 60: 97.4%	forever/data/waterys/talent-builds.csv:478
-feral	build	104949 Lacerate	forever-only	aotc 60: 67%	forever/data/waterys/talent-builds.csv:479
-feral	build	104953 Rend and Tear	forever-only	aotc 60: 91.4%	forever/data/waterys/talent-builds.csv:480
-feral	build	113563 Shifting Power	forever-only	aotc 60: 71.6%	forever/data/waterys/talent-builds.csv:481
-feral	build	104956 Primal Bite	forever-only	aotc 60: 68%	forever/data/waterys/talent-builds.csv:483
-feral	build	104924 Genesis	forever-only	aotc 60: 87.3%	forever/data/waterys/talent-builds.csv:484
-feral	build	824 Naturalist	forever-only	aotc 60: 83.6%	forever/data/waterys/talent-builds.csv:485
-feral	build	764 Nature's Reach	forever-only	aotc 60: 79.3%	forever/data/waterys/talent-builds.csv:486
-feral	build	104927 Nature's Majesty	forever-only	aotc 60: 78.8%	forever/data/waterys/talent-builds.csv:487
+feral	build	104944 Feral Charge	forever-only	aotc 60: 94.7%	forever/data/waterys/talent-builds.csv:476
+feral	build	801 Blood Frenzy	forever-only	replaces TB 276 (Primal Fury: extra rage and combo points on crit); aotc 60: 93.5%	forever/data/waterys/talent-builds.csv:479
+feral	build	104951 Predatory Discipline	forever-only	aotc 60: 76.8%	forever/data/waterys/talent-builds.csv:481
+feral	build	104950 Natural Instinct	forever-only	aotc 60: 97.4%	forever/data/waterys/talent-builds.csv:482
+feral	build	104949 Lacerate	forever-only	aotc 60: 67%	forever/data/waterys/talent-builds.csv:483
+feral	build	104953 Rend and Tear	forever-only	aotc 60: 91.4%	forever/data/waterys/talent-builds.csv:484
+feral	build	113563 Shifting Power	forever-only	aotc 60: 71.6%	forever/data/waterys/talent-builds.csv:485
+feral	build	104956 Primal Bite	forever-only	aotc 60: 68%	forever/data/waterys/talent-builds.csv:487
+feral	build	104924 Genesis	forever-only	aotc 60: 87.3%	forever/data/waterys/talent-builds.csv:488
+feral	build	824 Naturalist	forever-only	aotc 60: 83.6%	forever/data/waterys/talent-builds.csv:489
+feral	build	764 Nature's Reach	forever-only	aotc 60: 79.3%	forever/data/waterys/talent-builds.csv:490
+feral	build	104927 Nature's Majesty	forever-only	aotc 60: 78.8%	forever/data/waterys/talent-builds.csv:491
 restoration	build	tb 301	replaced	rank 5; forever 762; matched_by spell	forever/data/waterys/talents-detail.csv:486
 restoration	build	tb 304	dropped	rank 2; forever -; matched_by custom	forever/data/waterys/talents-detail.csv:487
 restoration	build	tb 306	replaced	rank 1; forever 763; matched_by spell	forever/data/waterys/talents-detail.csv:488
@@ -205,140 +207,140 @@ restoration	build	tb 297	kept	rank 3; forever 828; matched_by row-custom	forever
 restoration	build	tb 298	kept	rank 5; forever 825; matched_by spell	forever/data/waterys/talents-detail.csv:500
 restoration	build	tb 299	replaced	rank 2; forever 842; matched_by spell	forever/data/waterys/talents-detail.csv:501
 restoration	build	tb 300	kept	rank 1; forever 844; matched_by position-custom	forever/data/waterys/talents-detail.csv:502
-restoration	build	808 Heart of the Wild	forever-only	aotc 60: 91.8%	forever/data/waterys/talent-builds.csv:507
-restoration	build	104918 Bloom	forever-only	aotc 60: 99.4%	forever/data/waterys/talent-builds.csv:510
-restoration	build	823 Nature's Focus	forever-only	aotc 60: 47.8%	forever/data/waterys/talent-builds.csv:511
-restoration	build	104911 Living Spirit	forever-only	replaces TB 295 (Aessina's Bloom: faster and cheaper Healing Touch after a HoT heal); aotc 60: 97.5%	forever/data/waterys/talent-builds.csv:515
-restoration	build	104924 Genesis	forever-only	aotc 60: 97.4%	forever/data/waterys/talent-builds.csv:517
-restoration	build	104910 Wild Growth	forever-only	aotc 60: 89.2%	forever/data/waterys/talent-builds.csv:519
-restoration	build	104927 Nature's Majesty	forever-only	aotc 60: 96.7%	forever/data/waterys/talent-builds.csv:520
-restoration	build	783 Moonglow	forever-only	replaces TB 304 (Sylvan Blessing: mana regen while casting after a kill); aotc 60: 77.7%	forever/data/waterys/talent-builds.csv:521
-restoration	build	104928 Nature's Splendor	forever-only	aotc 60: 90.8%	forever/data/waterys/talent-builds.csv:522
-restoration	build	764 Nature's Reach	forever-only	aotc 60: 64.1%	forever/data/waterys/talent-builds.csv:523
-balance	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:189
-balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:294
-balance	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:294
-balance	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:342
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:526
-balance	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:536
-balance	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/druid/DruidActions.h:544
-balance	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:550
-balance	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:550
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:583
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:623
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:732
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:752
+restoration	build	808 Heart of the Wild	forever-only	aotc 60: 91.8%	forever/data/waterys/talent-builds.csv:511
+restoration	build	104918 Bloom	forever-only	aotc 60: 99.4%	forever/data/waterys/talent-builds.csv:514
+restoration	build	823 Nature's Focus	forever-only	aotc 60: 47.8%	forever/data/waterys/talent-builds.csv:515
+restoration	build	104911 Living Spirit	forever-only	replaces TB 295 (Aessina's Bloom: faster and cheaper Healing Touch after a HoT heal); aotc 60: 97.5%	forever/data/waterys/talent-builds.csv:519
+restoration	build	104910 Wild Growth	forever-only	aotc 60: 89.2%	forever/data/waterys/talent-builds.csv:520
+restoration	build	104924 Genesis	forever-only	aotc 60: 97.4%	forever/data/waterys/talent-builds.csv:523
+restoration	build	104927 Nature's Majesty	forever-only	aotc 60: 96.7%	forever/data/waterys/talent-builds.csv:525
+restoration	build	783 Moonglow	forever-only	replaces TB 304 (Sylvan Blessing: mana regen while casting after a kill); aotc 60: 77.7%	forever/data/waterys/talent-builds.csv:526
+restoration	build	104928 Nature's Splendor	forever-only	aotc 60: 90.8%	forever/data/waterys/talent-builds.csv:527
+restoration	build	764 Nature's Reach	forever-only	aotc 60: 64.1%	forever/data/waterys/talent-builds.csv:528
+balance	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:190
+balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:295
+balance	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:295
+balance	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:345
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:529
+balance	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:539
+balance	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/druid/DruidActions.h:547
+balance	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:553
+balance	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:553
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:586
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:626
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:735
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:755
 balance	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
-balance	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:47
-balance	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:47
-balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:47
-balance	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:63
-balance	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:87
-balance	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:112
-balance	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:141
-balance	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:176
-balance	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:184
-balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:244
+balance	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
+balance	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
+balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
+balance	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:64
+balance	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:88
+balance	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:113
+balance	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:142
+balance	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:177
+balance	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:185
+balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:245
 balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:33
-balance	condition	HasAura("moonkin form", bot)	live	talent node is in the build	ai/playerbot/strategy/druid/DruidTriggers.h:279
-balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:286
-balance	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:306
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:350
-balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:382
-balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:400
-bear	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:189
-bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:294
-bear	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:294
-bear	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:342
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:526
-bear	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:536
-bear	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/druid/DruidActions.h:544
-bear	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:550
-bear	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:550
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:583
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:623
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:732
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:752
+balance	condition	HasAura("moonkin form", bot)	live	talent node is in the build	ai/playerbot/strategy/druid/DruidTriggers.h:294
+balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:301
+balance	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:321
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:365
+balance	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:397
+balance	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:415
+bear	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:190
+bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:295
+bear	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:295
+bear	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:345
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:529
+bear	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:539
+bear	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/druid/DruidActions.h:547
+bear	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:553
+bear	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:553
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:586
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:626
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:735
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:755
 bear	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
-bear	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:47
-bear	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:47
-bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:47
-bear	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:63
-bear	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:87
-bear	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:112
-bear	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:141
-bear	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:176
-bear	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:184
-bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:244
+bear	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
+bear	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
+bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
+bear	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:64
+bear	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:88
+bear	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:113
+bear	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:142
+bear	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:177
+bear	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:185
+bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:245
 bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:33
-bear	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:279
-bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:286
-bear	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:306
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:350
-bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:382
-bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:400
-feral	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:189
-feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:294
-feral	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:294
-feral	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:342
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:526
-feral	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:536
-feral	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/druid/DruidActions.h:544
-feral	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:550
-feral	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:550
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:583
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:623
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:732
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:752
+bear	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:294
+bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:301
+bear	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:321
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:365
+bear	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:397
+bear	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:415
+feral	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:190
+feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:295
+feral	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:295
+feral	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:345
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:529
+feral	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:539
+feral	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/druid/DruidActions.h:547
+feral	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:553
+feral	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:553
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:586
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:626
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:735
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:755
 feral	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
-feral	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:47
-feral	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:47
-feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:47
-feral	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:63
-feral	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:87
-feral	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:112
-feral	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:141
-feral	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:176
-feral	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:184
-feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:244
+feral	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
+feral	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
+feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
+feral	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:64
+feral	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:88
+feral	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:113
+feral	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:142
+feral	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:177
+feral	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:185
+feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:245
 feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:33
-feral	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:279
-feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:286
-feral	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:306
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:350
-feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:382
-feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:400
-restoration	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:189
-restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:294
-restoration	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:294
-restoration	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:342
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:526
-restoration	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:536
-restoration	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/druid/DruidActions.h:544
-restoration	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:550
-restoration	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:550
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:583
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:623
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:732
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:752
+feral	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:294
+feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:301
+feral	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:321
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:365
+feral	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:397
+feral	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:415
+restoration	condition	HasSpell("omen of clarity")	live	trainer level 20	ai/playerbot/strategy/druid/DruidActions.h:190
+restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidActions.h:295
+restoration	condition	HasAura("tree of life form", bot)	dead-all	allow.csv: Turtle/TBC-only spell with no Forever equivalent (audited MISSING before #1066) (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:295
+restoration	condition	HasSpell("innervate")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:345
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:529
+restoration	condition	HasSpell("prowl")	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:539
+restoration	condition	HasSpell(spell)	unread	the regex cannot read spell	ai/playerbot/strategy/druid/DruidActions.h:547
+restoration	condition	HasAura(23333, bot)	dead-all	spell id 23333 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:553
+restoration	condition	HasAura(23335, bot)	dead-all	spell id 23335 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidActions.h:553
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:586
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:626
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:735
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidActions.h:755
 restoration	condition	HasSpell("faerie fire (feral)")	dead-all	allow.csv: first found by the #1066 audit: no spell of this name is learnable by the class on Forever; fix or drop the action in a follow-up (no druid spec knows it)	ai/playerbot/strategy/druid/DruidPullStrategy.cpp:19
-restoration	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:47
-restoration	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:47
-restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:47
-restoration	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:63
-restoration	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:87
-restoration	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:112
-restoration	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:141
-restoration	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:176
-restoration	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:184
-restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:244
+restoration	condition	HasAura("bear form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
+restoration	condition	HasAura("dire bear form", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
+restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:48
+restoration	condition	HasSpell("rejuvenation")	live	trainer level 4	ai/playerbot/strategy/druid/DruidTriggers.cpp:64
+restoration	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:88
+restoration	condition	HasSpell("ferocious bite")	live	trainer level 24	ai/playerbot/strategy/druid/DruidTriggers.cpp:113
+restoration	condition	HasSpell("rebirth")	live	trainer level 20	ai/playerbot/strategy/druid/DruidTriggers.cpp:142
+restoration	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:177
+restoration	condition	HasAura("clearcasting", bot)	dead-all	not in class-spells for druid (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.cpp:185
+restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.cpp:245
 restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:33
-restoration	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:279
-restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:286
-restoration	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:306
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:350
-restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:382
-restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:400
+restoration	condition	HasAura("moonkin form", bot)	dead	talent node the build does not take	ai/playerbot/strategy/druid/DruidTriggers.h:294
+restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:301
+restoration	condition	HasAura(408255)	dead-all	spell id 408255 is in no row the spec knows (no druid spec knows it)	ai/playerbot/strategy/druid/DruidTriggers.h:321
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:365
+restoration	condition	HasAura("prowl", bot)	live	trainer level 40	ai/playerbot/strategy/druid/DruidTriggers.h:397
+restoration	condition	HasAura("cat form", bot)	live	class skill line only; the line pass may teach it (phase C)	ai/playerbot/strategy/druid/DruidTriggers.h:415
 -	forever-only	abolish poison effect	not-cast	sources line; ids 3137	forever/data/spell-audit/class-spells.csv:26
 -	forever-only	aquatic form (passive)	not-cast	sources line; ids 5421	forever/data/spell-audit/class-spells.csv:28
 -	forever-only	bear form (passive)	not-cast	sources line; ids 1178	forever/data/spell-audit/class-spells.csv:32

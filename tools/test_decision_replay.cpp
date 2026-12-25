@@ -571,6 +571,17 @@ void TestFightBackRangedFollowTuningRoundTrips()
     CHECK(DecodeTuning(older).fightBackRangedFollow == true); // on since 1.0
 }
 
+// The keys 1.0 switched on, the same round trip: a record without them was taken with them off.
+void TestOnePointOhKeysTuningRoundTrips()
+{
+    DungeonRun::RunTuning tuned;
+    CHECK(tuned.holdClearOfIdle && tuned.sideRoomGates && tuned.retryRefusedMove);
+    DungeonRun::RunTuning const on = DecodeTuning(ParseText(DecisionCapture::TuningJson(tuned)));
+    CHECK(on.holdClearOfIdle && on.sideRoomGates && on.retryRefusedMove);
+    DungeonRun::RunTuning const older = DecodeTuning(ParseText("{}"));
+    CHECK(!older.holdClearOfIdle && !older.sideRoomGates && !older.retryRefusedMove);
+}
+
 // The stand hold's key on the tank's walk back, the same round trip.
 void TestStandHoldOwnsTankTuningRoundTrips()
 {
@@ -1112,6 +1123,7 @@ int main()
     TestStallShortStepOffTuningRoundTrips();
     TestFightBackRangedFollowTuningRoundTrips();
     TestLaterRunKeysTuningRoundTrips();
+    TestOnePointOhKeysTuningRoundTrips();
     TestStandHoldOwnsTankTuningRoundTrips();
     TestLedgeLetGoTuningRoundTrips();
     TestMoveHealerGatherTuningRoundTrips();

@@ -434,7 +434,7 @@ See the [key census](../config-keys.md) for the generated rows.
 Hunter and warlock pets train themselves on every level-up.
 **Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
 
-Applies to every bot the module trains, pool and owned alike; there are no hired companions on this build, and `AiPlayerbot.PetAutoTrainAlts` does nothing.
+Applies to every bot the module trains, pool, owned and hired alike. `AiPlayerbot.PetAutoTrainAlts` does nothing.
 
 ### `AiPlayerbot.AutoTrainSpells`
 What a bot does at a class trainer.

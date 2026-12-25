@@ -24,11 +24,16 @@ namespace ai
         AttackersValue(PlayerbotAI* ai, std::string name = "attackers", int interval = 2) : ObjectGuidListCalculatedValue(ai, name, interval), Qualified() { this->keepLegacyRefresh = true; }
         virtual std::list<ObjectGuid> Calculate() override;
 
-        static bool IsValid(Unit* target, Player* player, Player* owner = nullptr, bool checkInCombat = true, bool validatePossibleTarget = true);
+        static bool IsValid(Unit* target, Player* player, Player* owner = nullptr, bool checkInCombat = true, bool validatePossibleTarget = true,
+            bool ignoreFriendlyQuestGiver = false);
         static bool IgnoreTarget(Unit* target, Player* playerToCheckAgainst);
         // A training dummy (TrainingDummyPolicy.h): a listed entry, or a "Training/Target/Boss Dummy" name on a creature
         // that cannot move. IgnoreTarget passes over one unless it is the bot's explicit attack target.
         static bool IsTrainingDummyUnit(Unit* unit);
+        // The one friendly/neutral quest-giver rule (OddTargetPolicy.h): true while this target is off limits to
+        // `viewer`. Asked by IsValid, InvalidTarget, GetGroupTankTarget, CheckPullUnit and PullRequestAction; a pull
+        // preflight passes orderNamesHim for the player's own (non-run) order.
+        static bool FriendlyQuestGiverBlocked(Unit* target, Player* viewer, bool orderNamesHim = false);
         // True while `bot` passes over `target` as a training dummy nobody ordered it onto. Asked by IgnoreTarget and by
         // PossibleAttackTargetsValue::IsValid, so the tank's victim (assist) cannot bring a dummy in either.
         static bool IgnoresTrainingDummy(Unit* target, Player* bot);
@@ -43,18 +48,21 @@ namespace ai
         // spell, channel or queued melee strike) aimed at `target` must stop now.
         static bool CharmedAllyShouldStopAttack(Unit* target, Player* player, bool autoAttack, bool harmful = true);
         // A same-group member held by a damage-break charm, at or above its stopping margin and allowed for this bot
-        // (a damage dealer, and the sole attacker below the sole-attacker line): the party's single-target damage
-        // target, key on or off.
+        // (a damage dealer, the sole attacker below the sole-attacker line, or a tank in a five-man dungeon with no
+        // free damage dealer): the party's single-target damage target, key on or off.
         static bool CharmedAllyDamageBreakOpen(Unit* target, Player* player);
+        // The same-group possessed member the party may damage now, or null.
+        static Unit* CharmedAllyDamageBreakTarget(PlayerbotAI* ai, Player* bot);
+        // Whether this bot may act as a damage breaker for its five-man party: a damage dealer, or a tank when no
+        // free damage dealer is left (five-man dungeons only).
+        static bool CharmBreakAttackerRole(Player* player, Player* ally);
         // The one attacker allowed inside the sole-attacker band of a damage-break member: the same-group bot picked
-        // by role/class (melee non-rogue, wand user, hunter, rogue; never a tank, healer, dead, off-map or charmed member),
-        // a pure function of the group with no shared state, so every bot reads the same pick on every tick.
+        // by role/class (melee non-rogue, wand user, hunter, rogue; never a tank, healer, dead, off-map or charmed member,
+        // except a tank when no free damage dealer is left in a five-man dungeon), one shared pick per member with a
+        // bounded stall handoff, so every bot reads the same attacker on every tick.
         static Player* CharmedAllyDamageBreakSoleAttacker(Unit* target, Player* player);
         // A same-group member held by a damage-break charm at any health (healers stay off it while charmed).
         static bool CharmedAllyDamageBreakCharmed(Unit* target, Player* player);
-        // Whether a possessed member settled in [breakBelowPct, stopBelowPct) has waited past the settle pause for
-        // one controlled recovery auto-attack.
-        static bool CharmedAllyDamageBreakRecoveryOpen(Unit* target, Player* viewer = nullptr);
         // Count of eligible same-group damage dealers and expected pending hit % currently in flight at `target`.
         static std::uint32_t CharmedAllyExpectedAttackerCount(Unit* target, Player* player);
         static std::uint32_t CharmedAllyPendingDamagePct(Unit* target, Player* viewer = nullptr);

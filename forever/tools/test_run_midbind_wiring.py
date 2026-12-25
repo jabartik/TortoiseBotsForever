@@ -68,7 +68,9 @@ class MidBindWiring(unittest.TestCase):
         self.assertIn("midbind::PackState(anyAlive, anyDead, anyUnseen)", src)
         self.assertIn("midbind::ReadlessState(step.kind, step.entry)", src)
         self.assertIn("o.state = WaitRowState(map, step, lead, group);", src)
-        self.assertIn("return midbind::WaitState(true, !found.empty());", src)
+        self.assertIn("SpawnsAroundOnMap(map, step.x, step.y, step.z,", src)
+        self.assertIn("!lead->IsValidAttackTarget(creature)", src)  # an unattackable spawn never guards the wait
+        self.assertIn("return midbind::WaitState(true, !found.empty(), spawnsClear);", src)
 
     def test_conf_docs_and_changelog(self):
         conf = text("forever/conf/tortoisebots.conf.dist")
@@ -79,7 +81,6 @@ class MidBindWiring(unittest.TestCase):
         self.assertIn("TortoiseBots.Run.MidBindResume", play)
         self.assertIn("every step of <plan> is already cleared; nothing to run", play)
         self.assertIn("TortoiseBots.Run.MidBindResume", text("CHANGELOG.md"))
-        self.assertIn("Fixes #1297", text("CHANGELOG.md"))
 
     def test_player_led_start_passes_from_step(self):
         run = text("forever/src/host/run/TbRun.cpp")

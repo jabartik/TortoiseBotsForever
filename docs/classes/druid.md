@@ -98,12 +98,12 @@ Movement slows like daze or chill do not break form. Physical roots break form o
 ## Utility & interrupts
 
 - **Crowd Control:** Casts *Entangling Roots* to peel a melee attacker that is hitting the druid itself; a mob on the tank (or anyone else) is never rooted to kite it. Casts *Hibernate* on assigned CC marks and, with `auto cc` on (the default for a real player's party), on one beast or dragonkin of the pack (casters first): a loose one, in a pack of three or more also one on the tank that nobody means to kill now ([rules](../play/commands/party-actions.md)); *Entangling Roots* is used on an assigned or loose CC target only. A healer druid leaves the add to a damage-dealing party bot (never the tank) whose automatic crowd control fits the creature.
-- **Interrupts & Stuns:** Casts *Bash* in Bear Form to interrupt spells and stun dangerous casters. Uses *Feral Charge* to gap-close on distant targets.
+- **Interrupts & Stuns:** A bear stops a cast with *Bash* when no kick of the party can stop it: the cast of its own target, or another enemy's cast at a party member (the healer or the tank), with that enemy within melee reach. It never bashes an enemy that is not in combat yet (the stun would open the pull), a boss or a stun-immune enemy, and one bot stops one cast. While a mana user that is no boss is among the attackers and *Bash* is ready, *Maul*, *Lacerate* and *Primal Bite* leave its 10 rage behind (a five-stack *Lacerate* about to fall off is still refreshed). This works whatever [`AiPlayerbot.InterruptAllowStun`](../server/settings/combat.md#aiplayerbotinterruptallowstun) says. Uses *Feral Charge* to gap-close on distant targets.
 - **Combat Resurrection:** Casts *Rebirth* on dead party members during combat.
 - **Out-of-Combat Resurrection:** Uses *Rebirth* out of combat only when no priest, paladin, or shaman is available to cast a standard resurrection.
-- **Innervate:** Casts *Innervate* on the lowest-mana party healer below `AiPlayerbot.InnervateManaThreshold` (25% default, must still be below it even when manually boosted), shifting to caster form first. Feral cats will shift out to feed an empty healer.
+- **Innervate:** Casts *Innervate* on the lowest-mana healer of the group below `AiPlayerbot.InnervateManaThreshold` (25% default, must still be below it even when manually boosted), herself included, a player who heals too, and shifts to caster form first. With no healer that low another mana user gets it. A member under `AiPlayerbot.CriticalHealth`, out of range or out of sight is passed over. Feral cats will shift out to feed an empty healer. The [party threat back-off](overview.md#party-threat-back-off) never holds it.
 - **Barkskin:** Casts *Barkskin* at medium health (50–70%) in Balance, Restoration and Feral (Bear) specs; Feral cats skip it.
-- **Party Buffs:** Maintains *Mark of the Wild* (and *Gift of the Wild*) and *Thorns* on allies, prioritizing tanks for *Thorns*. Multiple druids coordinate buff claims to prevent duplicate casts.
+- **Party Buffs:** Maintains *Mark of the Wild* (and *Gift of the Wild*) and *Thorns* on allies, *Mark of the Wild* before *Thorns*, prioritizing tanks for *Thorns*. Multiple druids coordinate buff claims to prevent duplicate casts.
 - **Solo Survival:** Solo druids level 10+ with mana at or above the low-mana line stand their ground and self-heal rather than fleeing when outnumbered.
 
 ---
@@ -116,10 +116,12 @@ The presets follow the level-60 picks of Forever druids on aotc.gg (read 2026-11
 
 | Spec Name | Role | 60 Points (Balance / Feral / Restoration) | Key Talents |
 | :--- | :--- | :--- | :--- |
-| **Balance** | Ranged DPS | `38 / 0 / 13` | Moonkin Form, Eclipse, Moonfury, Vengeance, Insect Swarm. |
+| **Balance** | Ranged DPS | `38 / 0 / 13` | Moonkin Form (level 40), Eclipse, Vengeance, Insect Swarm, Genesis, Dreamstate, Improved Starfire. |
 | **Feral (Cat)** | Melee DPS | `9 / 32 / 10` | Predatory Discipline, Shifting Power, Blood Frenzy 2/2, Feral Instinct, Leader of the Pack, Lacerate, Primal Bite, Rend and Tear, Heart of the Wild. |
 | **Feral (Bear)** | Tank | `9 / 32 / 10` | Thick Hide, Feral Instinct, Blood Frenzy 1/2, Leader of the Pack, Lacerate, Primal Bite, Rend and Tear, Heart of the Wild; none of the cat's Predatory Discipline or Shifting Power. |
-| **Restoration** | Healer | `13 / 0 / 38` | Swiftmend, Nature's Swiftness, Wild Growth, Bloom, Gift of Nature. |
+| **Restoration** | Healer | `13 / 0 / 38` | Swiftmend (level 29), Wild Growth (level 40), Nature's Swiftness, Bloom, Gift of Nature. |
+
+The client rework of 25 November 2026 changed the Balance tree: *Improved Starfire* has 2 ranks and *Dreamstate* stands where *Moonfury* was. The Balance build keeps its other picks and puts the 3 points that freed into *Genesis*; this has not been measured on a training dummy yet.
 
 The bear build is Wowhead's Forever dungeon and raid "Mono Bear" (guide by L0uki, updated 2026-12-02): the census above has no separate bear spec, and its feral picks are mostly cats. The bear spends its points in that guide's levelling order with the bear's talents in place of the cat's, so a level 22 bear already has Thick Hide.
 

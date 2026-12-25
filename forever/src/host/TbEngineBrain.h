@@ -14,6 +14,7 @@
 #include <vector>
 
 class Player;
+class Unit;
 class SpellInfo;
 class WorldPacket;
 
@@ -99,6 +100,10 @@ void RestoreStandLeashPet(Player* bot);
 // supervise tick parks the pet again. Called from the core's save hook and before the core removes the pet on the owner's death.
 // keepLiveHold: the core's autosave; a live pull or charm hold keeps its passive pet and nothing is written (fu-pet-stays-at-stand-1215).
 void PersistStandLeashPetStance(Player* bot, bool keepLiveHold = false);
+// HoldClearOfIdle: the pet held passive by the idle-pack refusal (PlayerbotAI::RestoreIdlePetHold) goes back on logout, death
+// and dismissal, and a harmful cast of a bot is checked before the core's OwnerAttacked sends its pet.
+void RestoreIdlePetHold(Player* bot);
+void PetIdleHoldOnHarmfulCast(Player* bot, Unit* target);
 
 // S3: a core-started flight (a knockback or another EFFECT_MOTION) began (`start`) or is still going. On a start the engine drops
 // its cast and its old jump target; both calls raise (never lower) the bot's jump time to `jumpUntilMs` (WorldTimer ms), so
@@ -293,8 +298,8 @@ void DumpActionCounts();
 std::vector<std::string> TakeReactionMetricLines();
 
 // Hazard exit (the same key, #1281): the damage a bot took, the stay and fight lines waiting to be written, and a run's one line for
-// its bots since it was last asked (`runEnds`: their stays still under way are closed and counted first). All nothing with the key
-// off.
+// its bots since it was last asked (`runEnds`: their stays still under way are closed and counted first; else a run starts
+// and they count from now). All nothing with the key off.
 void NoteHazardDamage(Player* victim, uint32 spellId, uint32 damage);
 std::vector<std::string> TakeHazardStayLines();
 std::string TakeHazardRunLine(std::vector<ObjectGuid> const& bots, bool runEnds = false);

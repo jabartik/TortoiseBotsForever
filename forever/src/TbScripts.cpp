@@ -4,6 +4,7 @@
 #include "TbBotMgr.h"
 #include "TbDashboard.h"
 #include "TbVersion.h"
+#include "host/TbCharRows.h"
 #include "host/TbCoreRulesPure.h"
 #include "host/TbDashboardLauncher.h"
 #include "dash/TbDashRuns.h"
@@ -54,6 +55,7 @@
 #include "host/TbHostGuild.h"
 #include "host/TbHostAddonHint.h"
 #include "host/TbHostRaidChat.h"
+#include "host/TbHostPartyChat.h"
 #include "host/TbHostAhBot.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/TbHostGuildOrderDisenchant.h"
@@ -70,6 +72,7 @@
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunLiquid.h"
 #include "host/run/TbRunTuning.h"
+#include "host/TbDungeonDefaults.h"
 #include "host/gear/TbGearGen.h"
 #include "host/TbSpecEnchant.h"
 #include "host/gear/TbGearSourceTier.h"
@@ -131,6 +134,7 @@
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "World.h"
 #include "QuestDef.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
@@ -381,6 +385,7 @@ public:
         tbhost::botchat::LoadConfig();             // the suggestion and role-play switches (both off by default), cached the same way
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::raidchat::LoadConfig();      // the raid chat switch, its triggers and its limits (off by default)
+        TortoiseBots::partychat::LoadConfig();     // the party chat lines (off by default)
         tbhost::altlevelzone::LoadConfig();        // TortoiseBots.AltBots.LevelZone
 #endif
         TortoiseBots::raidcons::LoadConfig();      // #22: the raid-consumable keys (off by default)
@@ -505,6 +510,7 @@ public:
         // The bomb ids resolve against the core's spell store, which is loaded by now. The cold start's config load
         // ran before it, so this second read is what makes the calls work without a `.reload config`.
         TortoiseBots::raidchat::LoadConfig();
+        TortoiseBots::partychat::LoadConfig();
 #endif
         // #22: the raid-consumable table, every row checked against the core's item and spell data.
         TortoiseBots::raidcons::LoadConfig();
@@ -550,6 +556,7 @@ public:
             if (BotMgr::Instance().Enabled())
             {
                 LoadEngineConfig();
+                TortoiseBots::defaults::LogDungeonSettingsAtStartup();
                 // Old action log files: one bounded pass now, before any bot
                 // logs in, and never again this run (no timer, no thread,
                 // nothing at shutdown).
@@ -623,6 +630,8 @@ public:
         TortoiseBots::perfguard::PassScope perfPass;
         BotMgr::Instance().Update(diff);
 #ifdef TORTOISEBOTS_SLICE1
+        // A lone-fight summon minute ends when its bot leaves combat (host/player/TbPlayerCmd.cpp).
+        TortoiseBots::player::UpdateSummonAsks();
         // The hire ledger's grace, battleground boundary and one-per-tick deletion drain (host/hire/TbHireLifecycle.cpp).
         TortoiseBots::perfguard::Work("pass", "hire", "");
         TortoiseBots::HireLifecycle::Instance().Update(diff);
@@ -756,6 +765,7 @@ public:
         TortoiseBots::DecisionCaptureService::Instance().Shutdown();
 #endif
         TortoiseBots::pool::Reset::Shutdown();
+        TortoiseBots::arena::Shutdown();   // a running spell check gives its bot back before the bots log out
         // Save and remove every bot while the world is still up.
 #ifdef TORTOISEBOTS_SLICE1
         // From here the action log writes nothing new and leaves its open
@@ -790,7 +800,11 @@ public:
         if (spellInfo && victim)
             TortoiseBots::engine::NoteHazardDamage(victim->ToPlayer(), spellInfo->Id, damage);
     }
-    void OnHealOutcome(Unit* healer, Unit* /*target*/, uint32 /*spellId*/, uint32 raw, uint32 effective) override { TortoiseBots::Dashboard::OnHealOutcome(healer, raw, effective); }
+    void OnHealOutcome(Unit* healer, Unit* target, uint32 spellId, uint32 raw, uint32 effective) override
+    {
+        TortoiseBots::Dashboard::OnHealOutcome(healer, raw, effective);
+        TortoiseBots::arena::OnHealOutcome(healer, target, spellId, raw, effective);
+    }
     // The bot AI's death handling reads the killer it recorded (the deaths-by-cause panel, deaths.csv, the lethal-killer
     // rule) and falls back to the last attacker when the death hook names no killer; the slice host feeds both, so a death
     // is classified from the blow that caused it.
@@ -820,7 +834,10 @@ public:
             if (Player* owner = ObjectAccessor::FindPlayer(victim->GetOwnerGUID()))
             {
                 if (owner->GetPet() == victim && BotMgr::Instance().IsBot(owner->GetGUID()))
+                {
                     TortoiseBots::engine::PersistStandLeashPetStance(owner);
+                    TortoiseBots::engine::RestoreIdlePetHold(owner);
+                }
             }
         }
 #endif
@@ -831,7 +848,10 @@ public:
             // current stance. The parked stance goes back before that save (fu-pet-stays-at-stand-1215).
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
             if (BotMgr::Instance().IsBot(player->GetGUID()))
+            {
                 TortoiseBots::engine::PersistStandLeashPetStance(player);
+                TortoiseBots::engine::RestoreIdlePetHold(player);
+            }
 #endif
             if (dynamic_cast<TortoiseBots::BotSession*>(player->GetSession()))
                 tbhost::pet::CancelPetLoadBeforeDeath(player);
@@ -893,12 +913,31 @@ class tortoisebots_player : public PlayerScript
 public:
     tortoisebots_player() : PlayerScript("tortoisebots_player") { TortoiseBots::DungeonRun::RangedShotLedger::Instance().Arm(); }
 
-    // Any deletion path (a hire, a pool reset, a GM delete): the guid is recycled, so the new character must never
-    // inherit the old one's remembered gear mode.
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    void OnMapChanged(Player* player) override
+    {
+        TortoiseBots::h3::ForgetMapAnchors(player);
+    }
+#endif
+
+    // A player's new character has a number that may have been used before. The module's own creations (a bot session) clear
+    // theirs in the creation's transaction, and may have written fresh rows by the time this runs.
+    void OnCreate(Player* player) override
+    {
+        if (player && player->GetSession() && !player->GetSession()->IsBot())
+            TortoiseBots::charrows::Purge(player->GetGUID().GetCounter());
+    }
+
+    // The core calls this for a character deleted at the character screen (the module's own deletions clear their rows
+    // themselves): the number is handed out again, so the next character must find nothing of this one. With
+    // CharDelete.Method = 1 the character can be restored and keeps its saved rows.
     void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
     {
-        if (!guid.IsEmpty() && guid.IsPlayer())
-            TortoiseBots::gear::ForgetGearMode(uint32(guid.GetCounter()));
+        if (guid.IsEmpty() || !guid.IsPlayer())
+            return;
+        TortoiseBots::gear::ForgetGearMode(uint32(guid.GetCounter()));
+        if (sWorld->getIntConfig(CONFIG_CHARDELETE_METHOD) == CHAR_DELETE_REMOVE)
+            TortoiseBots::charrows::Purge(guid.GetCounter());
     }
 
     void OnCreatureKill(Player* killer, Creature* killed) override
@@ -954,6 +993,12 @@ public:
             if (SpellInfo const* info = spell->GetSpellInfo(); info && info->IsAutoRepeatRangedSpell())
                 TortoiseBots::DungeonRun::RangedShotLedger::Instance().Record(player->GetGUID().GetCounter());
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // HoldClearOfIdle: before the core's OwnerAttacked (Spell.cpp after OnPlayerSpellCast) sends a defensive pet, hold it
+            // passive when its walk to the spell target would wake an idle pack.
+            if (SpellInfo const* info = spell->GetSpellInfo();
+                info && info->DmgClass != SPELL_DAMAGE_CLASS_NONE && BotMgr::Instance().IsBot(player->GetGUID()))
+                if (Unit* target = spell->m_targets.GetUnitTarget())
+                    TortoiseBots::engine::PetIdleHoldOnHarmfulCast(player, target);
             // Hunter Dismiss Pet finishes a 5 s cast before EffectDismissPet invokes RemovePet: write the held stance back before that save.
             if (SpellInfo const* info = spell->GetSpellInfo();
                 info && info->HasEffect(SPELL_EFFECT_DISMISS_PET) && BotMgr::Instance().IsBot(player->GetGUID()))
@@ -1002,6 +1047,7 @@ public:
         if (BotMgr::Instance().IsBot(player->GetGUID()))
         {
             TC_LOG_INFO("tortoisebots", "bot {} entered the world on map {}", player->GetName(), player->GetMapId());
+            TortoiseBots::arena::OnBotLogin(player);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
             // Every flight path its team can use, learned once at login: the travel layer checks the taxi
             // mask directly, and a bot has no player to visit each master. Owned characters and alts keep
@@ -1015,6 +1061,9 @@ public:
             // P11 (G8): a bot has no client to choose its ammo, so the core's pick prefers a stack that is drawn with a model (Player.h:1531).
             player->SetPreferDrawableAmmo(true);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+            // What a run gave this character's earlier Player object is gone with it (memory only): forget the old
+            // records before any login give registers new ones.
+            TortoiseBots::run::ForgetGivenItems(player->GetGUID());
             TortoiseBots::p11::EnsureHunterStarterAmmo(player);
             if (!TortoiseBots::p11::EnsureHunterStarterWeapon(player) && player->GetClass() == CLASS_HUNTER)
                 TC_LOG_INFO("tortoisebots", "TortoiseBots: hunter {} (level {}) has no ranged weapon; Auto Shot stays off until it gets a bow, gun or crossbow",
@@ -1032,8 +1081,6 @@ public:
             // #20: a resist set left on by a crash or a logout that could not put every piece back goes back first.
             TortoiseBots::resistgear::RecoverLogin(player);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-            // What a run gave this character's earlier Player object is gone with it (memory only).
-            TortoiseBots::run::ForgetGivenItems(player->GetGUID());
             // #815: a bot that logged out of a bot-led run's party goes back into it (once, at this login).
             TortoiseBots::run::RestoreRelogOnLogin(player);
 #endif
@@ -2911,6 +2958,7 @@ void AddSC_tortoisebots()
     TortoiseBots::hire::RegisterRecruiterScripts();   // #298 P3: the <Mercenary Hire> NPC gossip (host/hire/TbHireRecruiter.cpp)
     tbhost::ahbot::RegisterScripts();         // #1385: the auction-house buyer sees what `.reload auctions` loads
     TortoiseBots::raidchat::AddScripts();             // the party/raid chat calls (inert while their switch is off)
+    TortoiseBots::partychat::AddScripts();            // the party chat lines (off by default)
     tbhost::abandoned::AddScripts();                  // PlayerScript::OnMapChanged -> owned bots follow their player out of an instance
     tbhost::mimic::RegisterScripts();                 // the master's item use -> the mimic consumable row
 #endif

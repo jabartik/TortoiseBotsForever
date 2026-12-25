@@ -298,7 +298,8 @@ class Wiring(unittest.TestCase):
         # hired is neither: the hire lifecycle reads a removed hire as a dismissal (the character is deleted), and the hirer is the
         # master the hire follows.
         party = function_body(self.binding, r"void ApplyPartyAction\(ObjectGuid commander, Meta const& m, L::End end, Group\* group\)\s*\{")
-        self.assertIn("L::ReleaseTakes(BotMgr::Instance().IsBot(slot.guid), HiredByCommander(slot.guid, commander))", party)
+        # nobody's hire leaves the party here: a removed hire is dismissed, another player's too
+        self.assertIn("L::ReleaseTakes(BotMgr::Instance().IsBot(slot.guid), HireLifecycle::Instance().IsHired(slot.guid))", party)
         release = function_body(self.binding,
             r"void ReleaseCommander\(ObjectGuid commander, L::End end(?:, Group\* partyGroup = nullptr, bool partyKnown = false)?\)\s*\{")
         self.assertIn("if (L::ReleaseTakes(BotMgr::Instance().IsBot(bot), HiredByCommander(bot, commander)))", release)
@@ -476,7 +477,7 @@ class Wiring(unittest.TestCase):
         self.assertLess(handler.index("JudgeOrder(facts)"), handler.index("cmd::HandleCmd("))
         judge = function_body(self.pure, r"inline OrderDecision JudgeOrder\(OrderFacts const& facts\)\s*\{")
         order = ("RC::CommanderSurfaceOn(facts.gates)", "!facts.bound", "RC::OrderAllowed(facts.kind, facts.gates, false, facts.verb)",
-                 "PlayerOrderOffText(facts.kind, facts.gates)", "facts.callerInBg", "!MemberOwned(member)")
+                 "PlayerOrderOffText(facts.kind, facts.gates, facts.callerGm)", "facts.callerInBg", "!MemberOwned(member)")
         positions = []
         for needle in order:
             self.assertIn(needle, judge, f"order row missing: {needle}")

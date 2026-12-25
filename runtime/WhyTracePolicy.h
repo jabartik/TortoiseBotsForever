@@ -13,6 +13,8 @@
 #include <cstdlib>
 #include <map>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -32,6 +34,8 @@ constexpr size_t kMaxLostCandidates = 5;
 // Names are clipped to keep one tick on one bounded log line.
 constexpr size_t kMaxNameChars = 48;
 constexpr size_t kMaxOrderChars = 120;
+// The one line the dashboard's unit panel shows of the traced bot's newest tick.
+constexpr size_t kMaxPlainTick = 96;
 // One tick cannot produce more useful verdicts than this; a runaway queue
 // must not grow the trace's memory. The verdict that ran is the diagnosis:
 // at the cap it displaces the oldest verdict that did not run, while the
@@ -118,6 +122,10 @@ LossReason Classify(Candidate const& candidate);
 
 // Bounded name for a log line; a pipe would split the field, so it becomes '/'.
 std::string ClipName(std::string const& text, size_t max = kMaxNameChars);
+
+// One tick in plain words for the dashboard: what ran and why the others did not. A candidate that only ranked lower is
+// left out: it says nothing about why the bot holds back.
+std::string PlainTick(std::string const& chosen, std::vector<std::pair<std::string, LossReason>> const& lost);
 
 // One trace line per AI tick, strategy change or order. The budget is a fixed
 // window of one second from the first line taken, not a sliding one: a burst
@@ -310,6 +318,20 @@ inline std::string ClipName(std::string const& text, size_t max)
         if (c == '|' || c == '\n' || c == '\r' || c == '\t')
             c = '/';
     return out;
+}
+
+inline std::string PlainTick(std::string const& chosen, std::vector<std::pair<std::string, LossReason>> const& lost)
+{
+    std::string refused;
+    for (auto const& entry : lost)
+    {
+        if (entry.second == LossReason::LowerRelevance)
+            continue;
+        refused += (refused.empty() ? "; not " : ", ") + ClipName(entry.first, 24) + " (" + LossReasonName(entry.second) + ")";
+    }
+    if (chosen.empty() && refused.empty())
+        return std::string();
+    return ("ran " + (chosen.empty() ? std::string("nothing") : ClipName(chosen, 24)) + refused).substr(0, kMaxPlainTick);
 }
 
 // The tick line's fixed schema. A reader parses by field name and never needs

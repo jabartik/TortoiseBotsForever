@@ -187,6 +187,32 @@ int main()
         CHECK(ai::AreaGuardReach(10, 35.0f) == 10.0f && ai::AreaGuardReach(2120, 0.0f) == 7.0f);
         CHECK(ai::AreaGuardReach(100, 0.0f) == 0.0f);
 
+        // Explosive Trap (the cast ranks 13813, 14316, 14317): 10 yd, reach 12. Its damage ranks 13812, 14314, 14315
+        // stay 0. Frost Trap 13809 is judged like it (its slow field wakes a sleeping pack).
+        CHECK(ai::TrapAreaYd(13813) == 10.0f && ai::TrapAreaYd(14316) == 10.0f && ai::TrapAreaYd(14317) == 10.0f);
+        CHECK(ai::TrapAreaYd(13812) == 0.0f && ai::TrapAreaYd(14314) == 0.0f && ai::TrapAreaYd(14315) == 0.0f);
+        CHECK(ai::TrapAreaYd(13809) == 10.0f && ai::AreaGuardReach(13809, 0.0f) == 12.0f);
+        CHECK(ai::AreaStandsByCaster(13809) && ai::AreaStandsByCaster(13813) && !ai::AreaStandsByCaster(10));
+
+        // The shaman's fire-totem blasts stand at the caster: Magma Totem (the four cast ranks) 8 yd, Fire Nova (five) 10.
+        for (std::uint32_t magma : { 8190u, 10585u, 10586u, 10587u })
+        {
+            CHECK(ai::AreaGuardRadius(magma, 0.0f) == 8.0f && ai::AreaGuardReach(magma, 0.0f) == 10.0f);
+            CHECK(ai::AreaStandsByCaster(magma) && !ai::FiresFromFireTotem(magma));
+        }
+        for (std::uint32_t nova = 408341; nova <= 408345; ++nova)
+        {
+            CHECK(ai::AreaGuardRadius(nova, 0.0f) == 10.0f && ai::AreaGuardReach(nova, 0.0f) == 12.0f);
+            CHECK(ai::AreaStandsByCaster(nova) && ai::FiresFromFireTotem(nova));
+        }
+        CHECK(ai::FireTotemAreaYd(408340) == 0.0f && ai::FireTotemAreaYd(408346) == 0.0f && ai::FireTotemAreaYd(8188) == 0.0f);
+        CHECK(ai::AreaGuardRadius(13813, 0.0f) == 10.0f && ai::AreaGuardRadius(14316, 0.0f) == 10.0f);
+        CHECK(ai::AreaGuardRadius(14317, 0.0f) == 10.0f);
+        CHECK(ai::AreaGuardRadius(13812, 0.0f) == 0.0f && ai::AreaGuardRadius(14314, 0.0f) == 0.0f);
+        CHECK(ai::AreaGuardRadius(14315, 0.0f) == 0.0f);
+        CHECK(ai::AreaGuardReach(13813, 0.0f) == 12.0f && ai::AreaGuardReach(14316, 0.0f) == 12.0f);
+        CHECK(ai::AreaGuardReach(14317, 0.0f) == 12.0f);
+
         // The target is 60 yd away; three attackers cluster at (100, 0); a sapped mob (not an attacker) stands beside them.
         Unit const sapNear{ 101.5f, 0.0f, 0.0f, 1, true, true };
         Unit const sapFar{ 112.0f, 0.0f, 0.0f, 1, true, true };

@@ -20,6 +20,7 @@ import gen_decision_capture as gen  # noqa: E402
 # Every captured field name that matches the privacy regex, with a one-word
 # reason. Reviewed: all of these are game concepts, not credentials.
 #   botKeysForPlayers  a config flag (bots carry the key, not a player)
+#   doorsPassed        door objects already handled this leg (game state)
 #   passSpotKnown/...  the island pass spot (a position on the navmesh)
 #   passed             the units a pull already passed
 #   stealthPassed      plan rows walked through while their pack was stealthed (game state)
@@ -30,19 +31,24 @@ import gen_decision_capture as gen  # noqa: E402
 #   keyNpc*            the plan's key NPC (#1055 crew guard): creature handle, entry, name, state and death time, not a credential
 #   victimKey          whether a creature is attacking the key NPC (creature data)
 #   respawnPassed      creature handles of respawned guards put into the step's passed set ("Passed" holds "pass")
+#   passedLeftAlive... enemies a pull row passed over and left alive (creature handles, entries)
 #   savedPassed        the passed set (creature handles) kept while a deferred open returns
 #   savedRespawnPassed the respawned guards in that set (creature handles), kept with it
 #   missingCredited    a flag: a creature that left the read already counted as progress ("Credited" holds "cred")
 #   skip               a count of dry points one member's walk passed over ("skip" ends in ip)
 PRIVACY_ALLOW = {
+    "doorPassedStep": "the plan row at which a door was passed (a number), no password",
     "bossWakeY": "bossPoint",
     "bossWakeYd": "bossReach",
     "respawnPassed": "pullPassed",
+    "passedLeftAlive": "pullPassed",
+    "passedLeftAliveUnits": "pullPassed",
     "savedPassed": "pullPassed",
     "savedRespawnPassed": "pullPassed",
     "missingCredited": "creatureCredit",
     "skip": "dryPointSkip",
     "botKeysForPlayers": "doorKeys",
+    "doorsPassed": "doorHandled",
     "stepPass": "runPass",
     "orderPass": "runPass",
     "passes": "routePass",

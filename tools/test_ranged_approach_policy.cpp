@@ -45,8 +45,47 @@ static bool Near(ApproachPoint const& a, ApproachPoint const& b)
     return Dist(a, b) < 0.01f;
 }
 
+static void TestRangedChaseKeepsOwnSide()
+{
+    float const pi = 3.14159265f;
+    // The bot stands east of the target (bearing 0); the target faces west.
+    float const bearingToBot = 0.0f;
+    float const asked = pi;
+    float const facing = pi;
+    float const ownSide = bearingToBot - facing;
+    ai::ChaseBearing const ranged = ai::ChooseChaseBearing(true, false, false, 27.0f, asked, ownSide);
+    CHECK(!ranged.fixed);
+    CHECK(std::fabs(std::cos(facing + ranged.relative - bearingToBot) - 1.0f) < 0.0001f);
+
+    // Out of range, a lava bend between him and the target: the guard reads the way to the slot on his side, so the core
+    // must be given that angle. Without one it walks toward the target's centre, the way the guard never read.
+    CHECK(ai::ChooseChaseLaunch(true, 35.0f, 27.0f, true) == ai::ChaseLaunch::Angle);
+    // The same for a sleeping pack on the straight way under a stand pull: the leash judged the slot's route.
+    CHECK(ai::ChooseChaseLaunch(true, 40.0f, 27.0f, true) == ai::ChaseLaunch::Angle);
+    // In range and sight nothing starts and a walk under way ends: no chase is left to move him when the target turns.
+    CHECK(ai::ChooseChaseLaunch(true, 27.0f, 27.0f, true) == ai::ChaseLaunch::Stay);
+    CHECK(ai::ChooseChaseLaunch(true, 5.0f, 27.0f, true) == ai::ChaseLaunch::Stay);
+    // Out of sight he still walks.
+    CHECK(ai::ChooseChaseLaunch(true, 20.0f, 27.0f, false) == ai::ChaseLaunch::Angle);
+    // The old chase is as before, in range or not; a melee chase has no angle.
+    CHECK(ai::ChooseChaseLaunch(false, 5.0f, 27.0f, true) == ai::ChaseLaunch::Angle);
+    CHECK(ai::ChooseChaseLaunch(false, 35.0f, 27.0f, true) == ai::ChaseLaunch::Angle);
+    CHECK(ai::ChooseChaseLaunch(false, 35.0f, 0.0f, true) == ai::ChaseLaunch::NoAngle);
+
+    // The stay-behind rule, a tank, a melee bot and a zero distance keep the angle they had.
+    for (ai::ChaseBearing const& kept : { ai::ChooseChaseBearing(true, false, true, 27.0f, asked, ownSide),
+             ai::ChooseChaseBearing(true, true, false, 27.0f, asked, ownSide),
+             ai::ChooseChaseBearing(false, false, false, 27.0f, asked, ownSide),
+             ai::ChooseChaseBearing(true, false, false, 0.0f, asked, ownSide) })
+    {
+        CHECK(kept.fixed);
+        CHECK(kept.relative == asked);
+    }
+}
+
 int main()
 {
+    TestRangedChaseKeepsOwnSide();
     std::cout << "Starting TortoiseBots ranged approach policy tests...\n";
 
     auto const seesAll = [](ApproachPoint const&) { return true; };

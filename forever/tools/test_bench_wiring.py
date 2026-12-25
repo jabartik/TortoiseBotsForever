@@ -28,6 +28,8 @@ class BenchWiringTest(unittest.TestCase):
         scripts = read("forever/src/TbScripts.cpp")
         on_spell = scripts[scripts.index("void OnDamageSpell("):scripts.index("void OnHealOutcome(")]
         self.assertIn("TortoiseBots::arena::OnDamageSpell(attacker, victim, damage, spellInfo);", on_spell)
+        on_heal = scripts[scripts.index("void OnHealOutcome("):scripts.index("void OnDamage(")]
+        self.assertIn("TortoiseBots::arena::OnHealOutcome(healer, target, spellId, raw, effective);", on_heal)
         on_dmg = scripts[scripts.index("void OnDamage("):scripts.index("void OnUnitDeath(")]
         self.assertIn("TortoiseBots::arena::OnDamage(attacker, victim, damage);", on_dmg)
         on_cast = scripts[scripts.index("void OnSpellCast("):scripts.index("void OnTextEmote(")]
@@ -97,6 +99,14 @@ class BenchWiringTest(unittest.TestCase):
         self.assertIn("bool Holds(ObjectGuid bot)", engine)
         self.assertIn("bool Holds(ObjectGuid /*bot*/)", stubs)
 
+    def test_the_ready_slot_is_checked_before_the_dummy_spawns(self):
+        arena_cpp = read("forever/src/host/cmd/TbArena.cpp")
+        tick = arena_cpp[arena_cpp.index("void TickFight("):arena_cpp.index("bool Launch(")]
+        ready = tick[tick.index("if (fight.phase == Phase::Ready)"):tick.index("fight.phase = Phase::Fight;")]
+        self.assertIn("kSlotArriveYd", ready)
+        self.assertIn("fight.movedAway = true;", ready)
+        self.assertLess(ready.index("bot-left-the-arena"), ready.index("SpawnAndEngage("))
+
     def test_every_gone_end_logs_its_reason(self):
         arena_cpp = read("forever/src/host/cmd/TbArena.cpp")
         helper = arena_cpp[arena_cpp.index("void EndGone("):arena_cpp.index("void TickFight(")]
@@ -124,12 +134,19 @@ class BenchWiringTest(unittest.TestCase):
     def test_spell_check_is_gm_only_and_holds_the_ai(self):
         scripts = read("forever/src/TbScripts.cpp")
         self.assertIn('{ "spellcheck", TortoiseBots::arena::HandleSpellCheck, rbac::RBAC_PERM_COMMAND_GM, Console::Yes }', scripts)
+        self.assertIn("TortoiseBots::arena::Shutdown();", scripts)
         brain = read("forever/src/host/TbEngineBrain.cpp")
         self.assertIn("!TortoiseBots::arena::HoldsAi(brain->bot) &&", brain)
         engine = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")[0]
         handle = engine[engine.index("bool HandleSpellCheck("):engine.index("bool HoldsAi(")]
         self.assertIn('"player-bot"', handle)
         self.assertIn('"in-a-run"', handle)
+        self.assertIn("spellcheck::PlanAll(", handle)
+        self.assertIn("StartNextAll(", handle)
+        self.assertIn("void OnHealOutcome(", engine)
+        self.assertIn("spellcheck::Cleanup(", engine)
+        self.assertIn("spellcheck::OnHeal(", engine)
+        self.assertIn("void Shutdown(", engine)
         # The bot is beside the dummy before anything moves it or attacks.
         tick = engine[engine.index("if (fight.check)\n    {\n        Creature* dummy"):]
         self.assertLess(tick.index("bot->GetMap() != dummy->GetMap()"), tick.index("spellcheck::Step("))
@@ -139,6 +156,65 @@ class BenchWiringTest(unittest.TestCase):
         self.assertIn("spellcheck::OnDamage(", engine[engine.index("void OnDamageSpell("):])
         for rel in ("docs/server/admin-commands.md", "forever/docs/TB-COMMANDS.md"):
             self.assertIn(".tb spellcheck <bot>", read(rel), rel)
+            self.assertIn(".tb spellcheck all [casts=5]", read(rel), rel)
+
+    def test_spell_check_takes_only_free_pool_bots_and_ends_when_a_player_takes_one(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")[0]
+        # RED on the old code: `all` asked IsFreeBot, which is also true for a player's alt playing on its own.
+        self.assertNotIn("IsFreeBot(", engine)
+        handle = engine[engine.index("bool HandleSpellCheck("):engine.index("bool HoldsAi(")]
+        self.assertIn("IsFreePoolBot(guid)", handle)
+        self.assertIn("TakenByOtherPlayer(", handle)
+        nxt = engine[engine.index("void StartNextAll("):engine.index("bool HandleArena(")]
+        self.assertIn("IsFreePoolBot(guid)", nxt)
+        self.assertIn("TakenByOtherPlayer(bot, run.requester)", nxt)
+        # RED on the old code: a player who invited the bot mid-check was never noticed.
+        tick = engine[engine.index("if (fight.check)\n    {\n        Creature* dummy"):]
+        self.assertLess(tick.index("TakenByOtherPlayer(bot, fight.requesterGuid)"), tick.index("spellcheck::Step("))
+        finish = engine[engine.index("void Finish("):engine.index("void TickFight(")]
+        self.assertIn("spellcheck::TakenLine(", finish)
+        self.assertIn("taken-by-player", finish + tick)
+
+    def test_spell_check_login_home_is_a_rule_not_a_table(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")[0]
+        # RED on the old code: the table stored a way home and OnBotLogin read it for every bot on map 1.
+        self.assertNotIn("tb_arena_home", engine)
+        for gone in ("SaveHome(", "ForgetHome(", "LoadSavedHomes(", "HomeStoreReady(", "no-home-record"):
+            self.assertNotIn(gone, engine)
+        self.assertFalse((ROOT / "forever/sql/characters/2026_12_25_00_tb_arena_home.sql").exists())
+        self.assertNotIn("tb_arena_home", read("forever/sql/README.md"))
+        # Only our own free pool bot, on the island with no master and no fight running, goes to its homebind at login.
+        login = engine[engine.index("void OnBotLogin("):engine.index("bool HoldsAi(")]
+        self.assertIn("IsFreePoolBot(", login)
+        self.assertIn("MasterOf(", login)
+        self.assertIn("Fights().count(", login)
+        self.assertIn("SendHomeAtLogin(", login)
+        self.assertLess(login.index("OnTrainingIsland("), login.index("SendHomeAtLogin("))
+        self.assertIn("TeleportTo(bot->m_homebind", login)
+        self.assertLess(login.index("SendHomeAtLogin("), login.index("TeleportTo(bot->m_homebind"))
+        self.assertIn("TortoiseBots::arena::OnBotLogin(player);", read("forever/src/TbScripts.cpp"))
+        for rel in ("docs/server/admin-commands.md", "forever/docs/TB-COMMANDS.md"):
+            self.assertNotIn("stored when the check starts", read(rel), rel)
+            self.assertNotIn("saved on GM Island", read(rel), rel)
+            self.assertIn("homebind", read(rel), rel)
+
+    def test_spell_check_heal_expectation_comes_from_data_only(self):
+        cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")
+        heal = cpp[cpp.index("Range DataHeal("):cpp.index("Range WeaponHit(")]
+        # RED on the old code: the expectation came from the core's own healing functions and HealExpected had no caller.
+        self.assertIn("HealExpected(", heal)
+        for core in ("SpellHealingBonusDone(", "SpellHealingBonusTaken(", "CalcValueAsInt("):
+            self.assertNotIn(core, heal)
+
+    def test_spell_check_empty_reference_is_not_a_pass(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")[0]
+        # RED on the old code: `all done ended=finished` was printed whatever was skipped.
+        self.assertNotIn('"[SPELLCHECK] all done ended=finished"', engine)
+        self.assertEqual(engine.count("spellcheck::AllDoneLines("), 2)
+        self.assertIn("spellcheck::CountsOf(", engine)
+        for rel in ("docs/server/admin-commands.md", "forever/docs/TB-COMMANDS.md"):
+            self.assertIn("no reference data", read(rel), rel)
+            self.assertIn("gen_data_tables.py", read(rel), rel)
 
     def test_spell_check_prints_its_one_verdict(self):
         cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")

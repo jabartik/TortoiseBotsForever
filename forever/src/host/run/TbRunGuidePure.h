@@ -46,6 +46,23 @@ struct Sight
     bool clear = false;  // ... nothing hostile lives in its radius
 };
 
+// A bot the guide may hold or send back to his player: the run's own start roster (its leader or a bound bot) and still a
+// member of the party. A bot that joined after the start, or left, is none of the guide's own.
+inline bool OwnsBot(bool isLeader, bool inStartRoster, bool inParty)
+{
+    return (isLeader || inStartRoster) && inParty;
+}
+
+// The guide's hold at the door is lifted: the run's hold is always given back, but only a bot the guide owns is sent
+// to follow the player (a bot that left or joined later is never sent to him). The player's own movement order stands.
+enum class LiftAction : std::uint8_t { None, ClearHold, FollowAndClear };
+inline LiftAction Lift(bool owns, bool runHoldActive, bool playerOrderHolds)
+{
+    if (!runHoldActive || playerOrderHolds)
+        return LiftAction::None;
+    return owns ? LiftAction::FollowAndClear : LiftAction::ClearHold;
+}
+
 // The wait at the door: what to do with one bot while its player is dead or away.
 enum class AtDoor : std::uint8_t { Leave, Hold, Lift };
 // `playerIn`: alive in the instance; `playerInside`: in the instance, alive or dead. `botUp`: alive in the instance now;

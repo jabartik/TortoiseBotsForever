@@ -34,6 +34,7 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.SightDistance`](#aiplayerbotsightdistance) | `60.0` | How far a bot looks for enemies, and the leash of a `guard` bot. |
 | [`AiPlayerbot.SpellDistance`](#aiplayerbotspelldistance) | `26.0` | Maximum range in yards for starting a ranged spell attack. |
 | [`AiPlayerbot.HealerSightWalk`](#aiplayerbothealersightwalk) | `1` | On a dungeon run, a healer out of sight of a hurt friend walks until he sees him. |
+| [`AiPlayerbot.RangedChaseOwnSide`](#aiplayerbotrangedchaseownside) | `0` | A ranged bot or healer in range and sight stays put when its target turns. |
 | [`AiPlayerbot.ReactDistance`](#aiplayerbotreactdistance) | `150.0` | Distance in yards within which a bot answers the leader and combat calls. |
 | [`AiPlayerbot.LootDistance`](#aiplayerbotlootdistance) | `25.0` | How far from the master a corpse may be before bots skip it. |
 | [`AiPlayerbot.AoeRadius`](#aiplayerbotaoeradius) | `5.0` | Default yard radius for area damage and cluster checks. |
@@ -218,6 +219,17 @@ A tank out of sight below 40% health also goes before party members in view who 
 
 </details>
 
+### `AiPlayerbot.RangedChaseOwnSide`
+A ranged bot or healer that already has range and line of sight stays where it is when its target turns or shifts inside that range; when it must walk, it walks in on its own side.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+At `0` the walk into range asks for a fixed place at an angle to the way the target faces, so the bot walks round its target whenever that turns. At `1` it walks to a place in range on its own side, chosen when the walk starts, and the walk ends where it has range and sight. Melee bots, tanks, pets and a bot with the `behind` strategy move as before. Nothing moves a bot out of the front of an enemy that turns towards it; rules that do so for a boss are separate and unchanged.
+
+</details>
+
 ### `AiPlayerbot.ReactDistance`
 How far in yards a bot stays responsive to its leader and to combat calls.
 **Default:** `150.0` · **Values:** positive float · **Restart:** needed
@@ -323,7 +335,7 @@ With this on, stun spells carrying a `MOD_STUN` aura effect (Bash, Hammer of Jus
 
 A stun is never picked for a stun-immune target, and a boss counts as unstunnable. Recommended on.
 
-A paladin's *Hammer of Justice* stops casts whatever this key says, on its own rules ([Paladin](../../classes/paladin.md#utility--interrupts)).
+A paladin's *Hammer of Justice* and a bear's *Bash* stop casts whatever this key says, on their own rules ([Paladin](../../classes/paladin.md#utility--interrupts), [Druid](../../classes/druid.md#utility--interrupts)).
 
 </details>
 

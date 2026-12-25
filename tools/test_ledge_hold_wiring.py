@@ -328,9 +328,12 @@ class HazardStepOut(unittest.TestCase):
         engine = body(text("ai/playerbot/strategy/ReactionEngine.cpp"), r"bool ReactionEngine::ListenAndExecute\(")
         for needle in ("movespline->GetId() != splineBefore", "movespline->Finalized()", "NoteReactionStep(ai, action->getName()"):
             self.assertIn(needle, engine)
-        note = body(text("runtime/RunTrace.cpp"), r"void RunTraceService::NoteReactionStep\(")
+        note = body(text("runtime/RunTrace.cpp"), r"void RunTraceSession::NoteReactionStep\(")
         for needle in ('e.ev = "reaction_step"', "e.a = guid", "e.s = action", "e.s2 = detail", "scopeGuids_.Contains(guid)"):
             self.assertIn(needle, note)
+        route = body(text("runtime/RunTrace.cpp"), r"void RunTraceService::NoteReactionStep\(")
+        self.assertIn("SessionForBot(guid)", route)
+        self.assertIn("session->NoteReactionStep(ai, action, detail)", route)
 
 
 class HazardRestKeepsTheLine(unittest.TestCase):
@@ -513,7 +516,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
 
     def test_r3_the_stand_pull_tank_hold_leaves_a_member_on_the_link_alone(self):
         impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
-        held = body(impl, r"bool StandPullTankHeld\(")
+        held = body(impl, r"ai::StandPullReach StandPullTankHeld\(")
         self.assertLess(held.index("ai::LedgeHoldKeepsWalk(bot)"), held.index("mm.MoveIdle()"))
         keeps = body(impl, r"bool ai::LedgeHoldKeepsWalk\(")
         self.assertLess(keeps.index("LedgeHoldRowOfMember(bot, hold)"), keeps.index("LedgeHoldMemberOnNoFloor(bot)"))  # key off: no change

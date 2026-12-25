@@ -6,6 +6,7 @@
 #include "playerbot/strategy/values/Formations.h"
 #include "../../../../behavior/PlayerConvenience.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "host/cmd/TbPlace.h"
 #include "TbBotMgr.h"
 
@@ -42,7 +43,10 @@ static void NotePlayerMove(Player* bot, Player* requester, Event& event, char co
 {
     std::string const source = event.getSource();
     if (source != "tb order" && source != "host summon" && !TortoiseBots::BotMgr::Instance().IsBot(requester->GetGUID()))
+    {
         TortoiseBots::BotMgr::Instance().NoteMovementOrder(bot, word);
+        TortoiseBots::BotMgr::Instance().NotePlayerOrder(bot, word);
+    }
 }
 
 bool FollowChatShortcutAction::Execute(Event& event)
@@ -109,6 +113,15 @@ bool FollowChatShortcutAction::Execute(Event& event)
         WorldPosition loc = formation->GetLocation();
         if (Formation::IsNullLocation(loc) || loc.mapId == -1)
             return false;
+        if (ai::FormationWalkRefused(ai, bot, loc.x, loc.y, loc.z))
+        {
+            // Only a player who typed the word hears why the walk is not made: a run's or the host's follow is not his order.
+            std::string const source = event.getSource();
+            if (announce && event.GetOwner() && source != "tb order" && source != "host summon")
+                ai->TellPlayerNoFacing(requester, "I cannot come yet, the way would wake enemies.");
+            ai->NoteFollowWalkRefused();
+            return false;
+        }
 
         if (MoveTo(loc.mapId, loc.x, loc.y, loc.z, false, false))
         {
@@ -289,6 +302,7 @@ bool TankAttackChatShortcutAction::Execute(Event& event)
     if (!ai->IsTank(bot))
         return false;
 
+    NotePlayerMove(bot, requester, event, "tank attack");
     ai->Reset();
     ai->ChangeStrategy("-passive", BotState::BOT_STATE_NON_COMBAT);
     ai->ChangeStrategy("-passive", BotState::BOT_STATE_COMBAT);

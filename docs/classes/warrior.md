@@ -40,7 +40,7 @@ Warriors serve as primary dungeon tanks or powerful melee DPS, managing dynamic 
   - Uses *Last Stand* (3 min cooldown) at low health (20–50%) and keeps *Shield Wall* (15 min) for critical health (below 20%); a tank without *Last Stand* uses *Shield Wall* at low health too. At critical health *Last Stand* covers when *Shield Wall* cannot be cast, and the second never follows within 5 seconds of the first. Both health lines are the `CriticalHealth` (20) and `LowHealth` (50) defaults.
   - Taunts with *Taunt* immediately if any attacker peels onto non-tank party members.
   - Intervenes to intercept attacks aimed at focused group members.
-  - Falls back to *Mocking Blow* (from Battle Stance, back to Defensive after) when *Taunt* is on cooldown and the mob left the tank.
+  - Falls back to *Mocking Blow* (from Battle Stance, back to Defensive after) when *Taunt* is on cooldown and the mob left the tank; it swaps stance for it only with [`AiPlayerbot.WarriorTankKeptRage`](../server/settings/class-behaviour.md#aiplayerbotwarriortankkeptrage) on (off by default).
   - Saves *Challenging Shout* for real emergencies: 3 or more loose mobs on non-tanks, not for a pack it already holds.
   - Casts *Battle Shout* on itself for threat when 3 or more enemies are within 10 yards, in combat, with 40 or more rage and not more often than every 10 seconds; *Shield Slam*, *Revenge*, *Thunder Clap* and *Taunt* come first.
 - **Buffs:** Keeps *Battle Shout* on the party like the other specs, under the same *Blessing of Might* and 10-rage checks, and applies a sharpening or weight stone to its weapons between fights. It adds *Demoralizing Shout* on top.

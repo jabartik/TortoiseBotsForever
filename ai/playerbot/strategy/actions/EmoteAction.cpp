@@ -172,7 +172,10 @@ bool EmoteActionBase::ReceiveEmote(Player* requester, Player* source, uint32 emo
         {
             ai->ChangeStrategy("-follow,+stay", BotState::BOT_STATE_NON_COMBAT);
             if (!TortoiseBots::BotMgr::Instance().IsBot(requester->GetGUID()))
+            {
                 TortoiseBots::BotMgr::Instance().NoteMovementOrder(bot, "stay");
+                TortoiseBots::BotMgr::Instance().NotePlayerOrder(bot, "stay");
+            }
             ai->TellPlayerNoFacing(requester, "Fine.. I'll stay right here..", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         }
         break;
@@ -182,7 +185,10 @@ bool EmoteActionBase::ReceiveEmote(Player* requester, Player* source, uint32 emo
         {
             ai->ChangeStrategy("+follow", BotState::BOT_STATE_NON_COMBAT);
             if (!TortoiseBots::BotMgr::Instance().IsBot(requester->GetGUID()))
+            {
                 TortoiseBots::BotMgr::Instance().NoteMovementOrder(bot, "follow");
+                TortoiseBots::BotMgr::Instance().NotePlayerOrder(bot, "follow");
+            }
             ai->TellPlayerNoFacing(requester, "Wherever you go, I'll follow..", PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
         }
         break;

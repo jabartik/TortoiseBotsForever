@@ -45,11 +45,14 @@ DEFAULTS = {
     "PostClearTetherYd": "12",
     "RefusedTeleportRetry": "0",
     "NoPathStepBack": "0",
+    "RetryRefusedMove": "1",
+    "ReturnDropsFarCombat": "0",
     "FleeFinishJoinerPct": "0",
     "RescueArrivalCancel": "0",
     "ReplanWalkToStand": "0",
     "RestWalksToPoint": "0",
     "StealthPassedDeadClear": "0",
+    "BossDeadNeedsRecord": "0",
     "AmmoForeverCrafted": "0",
     "AmmoFreeSlotReserve": "0",
     "StandPullWanderWaitSec": "20",
@@ -68,11 +71,13 @@ DEFAULTS = {
     "MoveHealerGather": "0",
     "HoldUnreachableLead": "0",
     "RunnerGuard": "0",
+    "FightBackPassIdle": "0",
     "PatrollerShotGate": "0",
     "StandPullShotLosAhead": "0",
     "StallShortStepOff": "0",
     "IgnoreUnattackable": "0",
     "StandPullAwayLocate": "0",
+    "StandPullLeaveLaterRow": "1",
     "BodyPullFloorFilter": "1",
     "StandPullBodyAfterLap": "1",
     "PackMopUp": "1",
@@ -82,6 +87,7 @@ DEFAULTS = {
     "QuestLootTooFarNext": "0",
     "RangedWalkForSight": "0",
     "TankHoldsKillFirstBoss": "0",
+    "TankTakesReachEnemy": "0",
 }
 
 
@@ -172,6 +178,11 @@ class RunTuningWiring(unittest.TestCase):
         self.assertIn("Tuning().fightBackRangedFollow", policy)
         tuning = (ROOT / "runtime" / "DungeonRunTuning.h").read_text()
         self.assertIn("bool fightBackRangedFollow = true; ", tuning)
+
+    def test_leave_later_row_is_read_for_bot_led_runs_outside_raids(self):
+        facts = (ROOT / "forever" / "src" / "host" / "run" / "TbRunFacts.cpp").read_text()
+        self.assertIn("bool const leaveLater = fx::LeaveLaterRowOn(DungeonRun::Tuning().standPullLeaveLaterRow, run.playerLed,\n"
+                      "            _c.map && _c.map->IsRaid());", facts)
 
     def test_status_all_reports_default_or_custom(self):
         body = function_body(COMMANDS.read_text(), r"if \(verb == \"status\" && Lower\(leaderName\) == \"all\"\)")

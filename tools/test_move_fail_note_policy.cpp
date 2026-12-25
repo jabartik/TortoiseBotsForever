@@ -41,6 +41,10 @@ static void TestReasonOnlyForThisTry()
     CHECK(std::string(MoveFailNoteReason(4, 5, "dispatch-short")) == "dispatch-short");
     CHECK(std::string(MoveFailNoteReason(5, 5, "dispatch-short")) == "no-move-try");
     CHECK(std::string(MoveFailNoteReason(0xFFFFFFFFu, 0, "empty-path")) == "empty-path"); // the counter wraps
+    // A reach held before any move names the hold when no move was tried; a tried move keeps its own reason.
+    CHECK(std::string(MoveFailNoteReason(5, 5, "dispatch-short", "held-idle-pack")) == "held-idle-pack");
+    CHECK(std::string(MoveFailNoteReason(4, 5, "dispatch-short", "held-idle-pack")) == "dispatch-short");
+    CHECK(std::string(MoveFailNoteReason(5, 5, "dispatch-short", nullptr)) == "no-move-try");
 }
 
 int main()

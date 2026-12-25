@@ -124,12 +124,10 @@ namespace ai
             uint32 taunt = AI_VALUE2(uint32, "spell id", "taunt");
             uint32 mocking = AI_VALUE2(uint32, "spell id", "mocking blow");
             // The stance dance drains the bar: the core keeps only what
-            // Tactical Mastery allows (5 per rank), so gate on the rage the
+            // Tactical Mastery allows, so gate on the rage the
             // bot has AFTER the swap, not the pre-swap bar.
             uint32_t rage = AI_VALUE2(uint8, "rage", "self target");
-            unsigned tmRank = TacticalMasteryRank(bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_1),
-                bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_2), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_3),
-                bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_4), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_5));
+            unsigned tmRank = WarriorTacticalMasteryRank(ai, bot);
             return ShouldMockingBlow(ai->HasSpell("mocking blow"), LoseAggroTrigger::IsActive(),
                 taunt && sServerFacade.IsSpellReady(bot, taunt), mocking && sServerFacade.IsSpellReady(bot, mocking),
                 target && bot->IsWithinMeleeRange(target),

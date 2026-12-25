@@ -20,6 +20,7 @@
 #include "playerbot/RaidTankRolePolicy.h"
 #include "playerbot/policy/class/BopTargetPolicy.h"
 #include "playerbot/strategy/actions/VictimEscapeActions.h"
+#include "playerbot/SideRoomGlue.h"
 #include "../../../runtime/CommandedGroupQuery.h"
 #include "ObjectAccessor.h"
 #include <algorithm>
@@ -30,6 +31,7 @@
 #include "host/TbGuidKey.h"
 #include "host/run/TbRunHooks.h"  // BotInLiveRun
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"
+#include "TargetChangeNote.h"
 
 using namespace ai;
 
@@ -204,16 +206,23 @@ bool ai::AnotherHealerCoversAlly(PlayerbotAI* ai, Unit* ally, float maxDistance)
 
 Unit* PartyMemberToHeal::Calculate()
 {
+    auto const pick = [&](Unit* unit, targetchange::TargetPick rule) -> Unit*
+    {
+        if (unit)
+            NoteTargetPick(ai, lastTargetPick, unit, rule);
+        return unit;
+    };
     // A Patchwerk healer keeps its fixed tank seat while assigned tanks fight him.
     if (bot->GetMapId() == 533)
         if (Player* assigned = PatchwerkHealingTarget(ai))
             if (Check(assigned))
-                return assigned;
+                return pick(assigned, targetchange::TargetPick::HealPatchwerk);
 
     // AiPlayerbot.DungeonRunTankPostHealers: a healer held on a post's tank heals that tank or nobody. Dispels, buffs
     // and resurrections keep their own picks, and a healer with no duty keeps today's.
     if (Player* held = FindTankPostHealDuty(ai, bot).holder)
-        return TankPostHealPickOf(true, Check(held)) == TankPostHealPick::Holder ? held : nullptr;
+        return TankPostHealPickOf(true, Check(held)) == TankPostHealPick::Holder ?
+            pick(held, targetchange::TargetPick::HealTankPost) : nullptr;
 
     HealingBands const bands{float(sPlayerbotAIConfig.criticalHealth), float(sPlayerbotAIConfig.lowHealth),
         float(sPlayerbotAIConfig.mediumHealth), float(sPlayerbotAIConfig.almostFullHealth)};
@@ -345,6 +354,9 @@ Unit* PartyMemberToHeal::Calculate()
         // reserve classifies the candidate on the same effective health triage does, never on raw health.
         if (HealReserveRefusesTopUp(ai, bot, target, PredictedHealHealth(candidate)))
             return;
+        // One the healer sees within reach needs no walk and is never dropped for a shut gate.
+        candidate.sideRoomBlocked = HealNeedsWalk(candidate.inLos, bot->GetDistance(target), HealReachLimit(ai)) &&
+            SideRoomWalkRefused(ai, bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
         if (targets.emplace(candidate.guid, target).second)
             candidates.push_back(candidate);
     };
@@ -381,6 +393,10 @@ Unit* PartyMemberToHeal::Calculate()
                 addTarget(player, ai->IsTank(player), false);
     }
 
+    // SideRoomGates: a member behind a shut gate is no target while another living
+    // member below the heal line can still be reached.
+    DropSideRoomBlockedCandidates(candidates);
+
     // An out-of-LOS candidate is only a fallback: a visible one at the same
     // urgency wins, and with nobody visible the healer may walk into LOS only
     // when it can move. HealingAssignment spreads the healers across the most
@@ -407,7 +423,8 @@ Unit* PartyMemberToHeal::Calculate()
     CapHuntedBoost(candidates, bands);
     std::sort(candidates.begin(), candidates.end(), [&](HealingCandidate const& left, HealingCandidate const& right)
         { return HealingPriority(left, right, bands); });
-    return targets.at(candidates[HealingAssignment(candidates, bands, healerOrdinal, totalHealers)].guid);
+    return pick(targets.at(candidates[HealingAssignment(candidates, bands, healerOrdinal, totalHealers)].guid),
+        targetchange::TargetPick::Healer);
 }
 
 bool PartyMemberToHeal::CanHealPet(Pet* pet)

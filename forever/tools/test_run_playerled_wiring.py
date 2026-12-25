@@ -94,6 +94,13 @@ class PlayerTankGuide(unittest.TestCase):
         self.assertIn('"stay chat shortcut"', wait)          # StayParty's hold: not saved, the player's own order stands
         self.assertIn("SetRunHoldActive(true)", wait)
         self.assertIn("MovementOrderOf(slot.guid).Holds()", wait)
+        self.assertIn("guide::OwnsBot(slot.guid == rec.leader, rec.bound.count(slot.guid) != 0, group->IsMember(slot.guid))", wait)
+        lift = func(RUN_CPP, "void GuideLift(")
+        self.assertIn("guide::OwnsBot(*it == rec.leader, rec.bound.count(*it) != 0, group && group->IsMember(*it))", lift)
+        # the hold is given back for every held bot; only a bot the guide owns is sent to follow the player
+        self.assertIn("guide::Lift(owns, ai->RunHoldActive(), BotMgr::Instance().MovementOrderOf(*it).Holds())", lift)
+        self.assertIn("ai->SetRunHoldActive(false);", lift)
+        self.assertIn("case guide::LiftAction::ClearHold:", lift)
         self.assertIn("if (rec.pl.guide)\n        GuideLift(rec);",
                       func(RUN_CPP, "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)"))
 

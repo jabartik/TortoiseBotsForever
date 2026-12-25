@@ -67,14 +67,61 @@ namespace ai
         }
     }
 
-    // The blast radius the guard judges. The data radius when it is a real area; otherwise the scripted ground areas above
-    // Flamestrike (5 yd, all ranks) and Flare (10 yd); any other spell keeps what the data says.
+    // Explosive Trap (hunter, the cast ranks 13813, 14316, 14317) and Frost Trap (13809): the spell only summons the trap
+    // object, whose blast (13812) or slow field (13810) is 10 yd around where the hunter laid it. 0 for any other spell
+    // (Freezing and Immolation Trap take one target and are not judged).
+    inline float TrapAreaYd(std::uint32_t spellId)
+    {
+        switch (spellId)
+        {
+            case 13809:                            // Frost Trap
+            case 13813: case 14316: case 14317:    // Explosive Trap
+                return 10.0f;
+            default:
+                return 0.0f;
+        }
+    }
+
+    // Forever's Fire Nova (408341-408345): a dummy on the shaman; the core makes the standing fire totem cast the damage.
+    inline bool FiresFromFireTotem(std::uint32_t spellId)
+    {
+        return spellId >= 408341 && spellId <= 408345;
+    }
+
+    // The shaman's fire-totem blasts, which the cast spell's own data does not show: Magma Totem (the cast ranks 8190,
+    // 10585-10587, pulses 8 yd around the totem) and Fire Nova (10 yd around the totem). 0 for any other spell.
+    inline float FireTotemAreaYd(std::uint32_t spellId)
+    {
+        if (FiresFromFireTotem(spellId))
+            return 10.0f;
+        switch (spellId)
+        {
+            case 8190: case 10585: case 10586: case 10587:    // Magma Totem
+                return 8.0f;
+            default:
+                return 0.0f;
+        }
+    }
+
+    // An area the data does not show that stands where the caster is (a trap or a totem at its feet), not at a destination.
+    inline bool AreaStandsByCaster(std::uint32_t spellId)
+    {
+        return TrapAreaYd(spellId) > 0.0f || FireTotemAreaYd(spellId) > 0.0f;
+    }
+
+    // The blast radius the guard judges. The data radius when it is a real area; otherwise the scripted ground areas above,
+    // the two traps (10 yd), the fire-totem blasts, Flamestrike (5 yd, all ranks) and Flare (10 yd); any other spell keeps
+    // what the data says.
     inline float AreaGuardRadius(std::uint32_t spellId, float dataRadius)
     {
         if (dataRadius > 0.0f && dataRadius <= kCcAreaRealRadiusMaxYd)
             return dataRadius;
         if (ScriptedGroundAreaYd(spellId) > 0.0f)
             return ScriptedGroundAreaYd(spellId);
+        if (TrapAreaYd(spellId) > 0.0f)
+            return TrapAreaYd(spellId);
+        if (FireTotemAreaYd(spellId) > 0.0f)
+            return FireTotemAreaYd(spellId);
         switch (spellId)
         {
             case 2120: case 2121: case 8422: case 8423: case 10215: case 10216:    // Flamestrike

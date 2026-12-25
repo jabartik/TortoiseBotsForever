@@ -11,6 +11,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "ObjectGuid.h"
@@ -72,6 +73,10 @@ bool WaitWalkerStillVetted(Player* lead, Unit* walker);
 // run table with no lock: the table is written only by the world thread while every map is idle (see the top of this file).
 bool StandLeashOfMember(Player* member, ai::StandPullLeash& leash, bool& tankFighting, uint64_t& tankTarget);
 
+// The live run + step + step pass this member is bound to (the clock key for per-bot/target clocks: it changes on a step
+// change and a wipe return; false and key 0 outside a run). Same lock-free read as StandLeashOfMember.
+bool RunClockOfMember(Player* member, std::uint64_t& key);
+
 // dmn-r9c: whether `member` is the lead bot of the live run whose stand-pull leash StandLeashOfMember hands out (that run's
 // tank, whatever its role): the pull window's safe-distance walk is its to make. False: no such run, or no leash. Same lock-free
 // read as StandLeashOfMember.
@@ -82,9 +87,11 @@ bool StandLeashLeadOfMember(Player* member);
 bool RunRecallOf(Player* member);
 // The running run keeps this lead bot on its stand hold's walk back (TortoiseBots.Run.StandHoldWalkFirst).
 bool StandHoldWalkOfLead(Player* bot);
-// TortoiseBots.Run.HoldClearOfIdle: whether this member's run fights a released stand hold now (DungeonRun::StandIdleClearNow);
-// `fight` names that fight, `lead` is its lead bot. False at once with the key off. Same lock-free read as StandLeashOfMember.
-bool IdleClearOfMember(Player* member, uint64_t& fight, Player*& lead);
+// TortoiseBots.Run.HoldClearOfIdle / RestChaseClear: whether this member's run holds its chases clear of idle packs now:
+// the released stand fight (DungeonRun::StandIdleClearNow) or, in Phase::Rest / Gather outside a hold or event, the rest rule
+// (`restRule`). `fight` names that fight, `lead` is its lead bot. False at once with both keys off. Same lock-free read as
+// StandLeashOfMember.
+bool IdleClearOfMember(Player* member, uint64_t& fight, Player*& lead, bool& restRule);
 
 // TortoiseBots.Run.StandPullAwayLocate: whether `member` is the lead bot of a running run whose off-lap locate pull is in
 // flight (Run::standPullAwayPullGuid): the lead's own walk is route-guarded then, even when the stand leash is off. Same
@@ -169,10 +176,25 @@ void NoteStandPullHold(Player* tank, Unit* target, ObjectGuid const& blocker);
 // ai::kLedgeHoldEventThrottleMs (the unsigned clock difference, ai::LedgeHoldEventDue). Safe to call from a map thread; does
 // nothing when the member is in no run.
 void NoteLedgeHold(Player* member, char const* source, std::uint32_t targetEntry, float x, float y, float z);
+// SideRoomGates: one change line for the live proof (`cut off`, `free again`, `stopped at a shut gate`), queued for the
+// run's next tick and written to the member's run ring as a `side-room` event. Safe from a map thread; nothing in no run.
+void NoteSideRoom(Player* member, char const* why);
+
+// TortoiseBots.Run.FollowShutDoorWaitSec: one `gate-wait` event for a finished wait (member, gate, seconds waited and
+// why: open / through / fight / time is up / dead / run ended), queued from the bot's map thread and written to its run's ring next tick.
+void NoteDoorWait(Player* member, std::uint32_t door, std::uint32_t waitedMs, char const* why);
 
 // AiPlayerbot.AvoidAoePackGuard (#1265): one step out of a ground effect (`why`: who, the effect, from, to, the branch and the
 // nearest idle hostile), queued for the run's next tick and written to the member's run ring as a `cloud-step` event. The
 // caller spaces them. Safe to call from a map thread; does nothing when the member is in no run.
 void NoteCloudStep(Player* member, char const* why);
+
+// One change of a bot's own target pick (damage dealer, tank or healer), queued for the run's next tick and written to
+// its event ring as `target-change`: the bot, old and new unit, the rule that picked the new one, the skull, the
+// assisted tank and the explicit order. At most one per bot per second (ai::targetchange::kTargetChangeThrottleMs).
+// Safe to call from a map thread; does nothing when the member is in no live run.
+bool NoteTargetChange(Player* member, char const* kind, std::uint32_t targetEntry, std::string const& why);
+// TortoiseBots.Run.TargetEvents: whether target changes and orders are written at all.
+bool TargetEventsWanted();
 }
 }

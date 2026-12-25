@@ -30,11 +30,13 @@
 #include "host/run/TbRunSneak.h"
 #include "slice/SliceHybridPolicy.h"
 #include "host/run/TbRunTasks.h"
+#include "host/run/TbRunTuning.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <unordered_set>
 #include "StringConvert.h"
@@ -57,6 +59,7 @@
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
+#include "playerbot/SideRoomGlue.h"
 #include "PlayerbotAIStorage.h"
 #include "runtime/BossPlanQuery.h"
 #include "runtime/DungeonRunPolicy.h"
@@ -590,6 +593,14 @@ uint32 Commit(Party const& ctx, std::string const& order, uint32 nowMs, Batch& b
         queued.emplace_back(item.bot, seq);
         decisive.push_back(item.decisive);
         mustSucceed.push_back(item.mustSucceed);
+        if (ctx.fromRun && ctx.runRec && tuning::TargetEventsOn())
+        {
+            ObjectGuid const target = !item.spec.unit.IsEmpty() ? item.spec.unit : item.spec.who;
+            Unit* const unit = !target.IsEmpty() ? ObjectAccessor::GetUnit(*item.bot, target) : nullptr;
+            std::string const why = "verb=" + item.spec.verb + " bot=" + NameOf(item.bot) + " target=" +
+                (target.IsEmpty() ? std::string("none") : h3::GuidText(target));
+            NoteTaskEvent(*ctx.runRec, nowMs, "order", unit ? int32(unit->GetEntry()) : -1, why);
+        }
     }
     if (ctx.fromRun && !queued.empty())
         Track(ctx.leader, order, nowMs, queued, decisive, mustSucceed);
@@ -776,6 +787,41 @@ NoPathBack::Found FindNoPathStepBack(Player* lead, NoPathBack::Memory const& mem
     return NoPathBack::Find(NoPathBack::Candidates(memory, from, NoPathBack::Spot{goal.x, goal.y, goal.z}), place, reach, onward);
 }
 
+// #direct-gather: a follower's own walk path to a plain direct step's landing point, read once for the order.
+struct DirectLandingPath
+{
+    bool read = false;
+    bool reaches = false;
+    float lengthYd = -1.0f;
+};
+
+DirectLandingPath ReadDirectLandingPath(Player* follower, Map* map, float x, float y, float z)
+{
+    DirectLandingPath out;
+    if (!follower || !map || !follower->IsAlive() || !follower->IsInWorld() || follower->FindMap() != map)
+        return out;
+    PathGenerator path(follower);
+    out.read = PathCalculateCompat(path, x, y, z, false);
+    if (!out.read)
+        return out;
+    uint32 const type = PathTypeCompat(path);
+    G3D::Vector3 const end = PathActualEndCompat(path);
+    Movement::PointsArray const& way = PathPointsCompat(path);
+    float len = 0.0f;
+    for (std::size_t i = 1; i < way.size(); ++i)
+        len += ai::PlanDistance(way[i - 1].x, way[i - 1].y, way[i - 1].z, way[i].x, way[i].y, way[i].z);
+    out.lengthYd = len;
+    out.reaches = len > 0.0f && DungeonRun::NavPathReaches((type & PATHFIND_NOPATH) != 0, (type & PATHFIND_INCOMPLETE) != 0,
+        (type & PATHFIND_SHORTCUT) != 0, (type & PATHFIND_NOT_USING_PATH) != 0, end.x, end.y, end.z, x, y, z);
+    return out;
+}
+
+struct DirectAcrossPathInfo
+{
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    DirectLandingPath path;
+};
+
 OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed const& p, std::string const& order, uint32 nowMs, bool gather)
 {
     Player* lead = party.lead;
@@ -802,25 +848,68 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         leadSpec.fromRun = ctx.fromRun;
         std::string preCode, preDetail;
         bool const leadQueueReady = h3::PreflightOrder(lead, leadSpec, preCode, preDetail);
-        od::Judged const pre = od::DirectStepPrecheck(horizontal, vertical, leadQueueReady);
+        od::Judged const pre = od::DirectStepPrecheck(horizontal, vertical, leadQueueReady, ctx.fromRun);
         if (!pre.ok)
         {
             if (!leadQueueReady && pre.code == "queue-full")
                 return Refuse(preCode.empty() ? pre.code : preCode, NameOf(lead) + ": " + preDetail);
-            return Refuse(od::JudgeDirect(NameOf(lead), horizontal, vertical, true, p.z, p.z, true, {}));
+            return Refuse(od::JudgeDirect(NameOf(lead), horizontal, vertical, true, p.z, p.z, true, {}, ctx.fromRun));
         }
 
         float ground = INVALID_HEIGHT;
         if (Trinity::IsValidMapCoord(p.x, p.y, p.z))
             ground = GetHeightCompat(lead->GetMap(), p.x, p.y, p.z, true, RemoteCommander::kDirectGroundTolerance + 2.0f);
-        if (ground <= INVALID_HEIGHT || RemoteCommander::CheckDirectGround(ground, p.z) != RemoteCommander::DirectVerdict::Ok)
-            return Refuse(od::JudgeDirect(NameOf(lead), horizontal, vertical, ground > INVALID_HEIGHT, ground, p.z, false, {}));
+        bool const runDrop = ctx.fromRun && vertical < -RemoteCommander::kDirectMaxVertical;
+        if (ground <= INVALID_HEIGHT || RemoteCommander::CheckDirectGround(ground, p.z) != RemoteCommander::DirectVerdict::Ok ||
+            (runDrop && RemoteCommander::CheckDirectDropLanding(vertical, ground, p.z) != RemoteCommander::DirectVerdict::Ok))
+            return Refuse(od::JudgeDirect(NameOf(lead), horizontal, vertical, ground > INVALID_HEIGHT, ground, p.z, false, {}, ctx.fromRun));
 
         float const h = RemoteCommander::kDirectLosHeight;
         bool const leadSees = Trinity::IsValidMapCoord(lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()) &&
             IsInLineOfSightCompat(lead->GetMap(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ() + h, p.x, p.y, ground + h);
         if (RemoteCommander::CheckDirectLos(leadSees) != RemoteCommander::DirectVerdict::Ok)
-            return Refuse(od::JudgeDirect(NameOf(lead), horizontal, vertical, true, ground, p.z, leadSees, {}));
+            return Refuse(od::JudgeDirect(NameOf(lead), horizontal, vertical, true, ground, p.z, leadSees, {}, ctx.fromRun));
+
+        std::size_t const dropRow = ctx.fromRun && ctx.runRec ? DungeonRun::CrossingRow(ctx.runRec->run) : static_cast<std::size_t>(-1);
+        Map* const floorMap = lead->GetMap();
+        auto const placeFloor = [floorMap](float x, float y, float z) -> float
+        {
+            if (!floorMap)
+                return std::numeric_limits<float>::quiet_NaN();
+            float const h = GetHeightCompat(floorMap, x, y, z, true, 4.0f);
+            return h > INVALID_HEIGHT ? h : std::numeric_limits<float>::quiet_NaN();
+        };
+        // #direct-gather: only a run's plain move_direct in a five-man party counts a follower already across its
+        // landing; exact hops, raids and a player's orders keep the old judge.
+        bool plainAcross = false;
+        float acrossFromX = 0.0f, acrossFromY = 0.0f;
+        if (ctx.fromRun && ctx.runRec && ctx.runRec->run.plan && ctx.runRec->run.state == DungeonRun::State::Running)
+        {
+            Group* const group = lead->GetGroup();
+            bool const raidRun = ctx.runRec->raid && group && group->isRaidGroup();
+            DungeonRun::Run const& run = ctx.runRec->run;
+            if (!raidRun)
+            {
+                std::size_t const row = DungeonRun::CrossingRow(run);
+                if (row < run.plan->steps.size())
+                {
+                    ai::PlanStep const& s = run.plan->steps[row];
+                    bool const rowOrder = order == DungeonRun::MoveOrder(s.x, s.y, s.z, true) ||
+                        (run.phase == DungeonRun::Phase::Walk && run.walkX == s.x && run.walkY == s.y && run.walkZ == s.z &&
+                            order == DungeonRun::MoveOrder(s.x, s.y, run.walkGoalZ, true));
+                    if (rowOrder && DungeonRun::DirectAcrossRow(run.plan, row))
+                    {
+                        std::size_t const start = DungeonRun::DirectStartRow(run.plan, row);
+                        plainAcross = true;
+                        acrossFromX = run.plan->steps[start].x;
+                        acrossFromY = run.plan->steps[start].y;
+                    }
+                }
+            }
+        }
+        std::map<std::string, DirectAcrossPathInfo> acrossPaths;
+        std::string acrossRefusedName;
+        float acrossRefusedYd = -1.0f;
 
         std::vector<od::DirectFollower> followers;
         for (Player* bot : party.bots)
@@ -836,7 +925,11 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                     return Refuse("not-bound", NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`): it would not follow.");
                 f.landed = bot->FindMap() == lead->GetMap() &&
                     od::DirectFollowerLanded(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z, DungeonRun::kArriveYd, ground);
-                if (!f.landed)
+                f.across = !f.landed && dropRow != static_cast<std::size_t>(-1) && ctx.runRec->run.plan &&
+                    bot->FindMap() == lead->GetMap() &&
+                    DungeonRun::HopChainAcross(ctx.runRec->run.plan, dropRow, placeFloor, bot->GetPositionX(), bot->GetPositionY(),
+                        bot->GetPositionZ(), bot->IsFalling());
+                if (!f.landed && !f.across)
                 {
                     h3::OrderSpec followSpec;
                     followSpec.verb = "follow";
@@ -852,13 +945,53 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                         f.pathLength = join.pathLength;
                         f.ownLine = join.ownLine;
                     }
+                    if (plainAcross)
+                    {
+                        bool const joined = od::DirectFollowerJoined(f);
+                        float const bx = bot->GetPositionX(), by = bot->GetPositionY(), bz = bot->GetPositionZ();
+                        DirectLandingPath path;
+                        if (!joined)
+                            path = ReadDirectLandingPath(bot, lead->GetMap(), p.x, p.y, p.z);
+                        f.acrossPlain = od::DirectFollowerAcross(f, bot->FindMap() == lead->GetMap(), bot->IsFalling(),
+                            bx, by, bz, p.x, p.y, ground, acrossFromX, acrossFromY, path.reaches, path.lengthYd);
+                        if (!joined)
+                        {
+                            DirectAcrossPathInfo& info = acrossPaths[f.name];
+                            info.x = bx;
+                            info.y = by;
+                            info.z = bz;
+                            info.path = path;
+                            if (!f.acrossPlain && f.horizontalToLead > acrossRefusedYd)
+                            {
+                                acrossRefusedYd = f.horizontalToLead;
+                                acrossRefusedName = f.name;
+                            }
+                        }
+                    }
                 }
             }
             followers.push_back(f);
         }
-        od::Judged const judged = od::JudgeDirect(NameOf(lead), horizontal, vertical, true, ground, p.z, leadSees, followers);
+        od::Judged const judged = od::JudgeDirect(NameOf(lead), horizontal, vertical, true, ground, p.z, leadSees, followers, ctx.fromRun);
         if (!judged.ok)
+        {
+            if (plainAcross && !acrossRefusedName.empty() && judged.code == "too-far" &&
+                judged.text.find(" is not with ") != std::string::npos)
+            {
+                auto const it = acrossPaths.find(acrossRefusedName);
+                if (it != acrossPaths.end())
+                {
+                    DirectAcrossPathInfo const& info = it->second;
+                    std::string const pathText = info.path.read
+                        ? DungeonRun::Num(info.path.lengthYd) + " yd" : std::string("unread");
+                    std::string const why = acrossRefusedName + " at " + DungeonRun::Num(info.x) + " " + DungeonRun::Num(info.y) +
+                        " " + DungeonRun::Num(info.z) + " landing " + DungeonRun::Num(p.x) + " " + DungeonRun::Num(p.y) + " " +
+                        DungeonRun::Num(ground) + " path " + pathText;
+                    NoteTaskEvent(*ctx.runRec, nowMs, "direct-across-refused", -1, why);
+                }
+            }
             return Refuse(judged);
+        }
         // R6 (review item 7): a direct step walks the straight line, so the whole line is read, not its end: any liquid on it (lava, water: TbRunLiquid.h rule,
         // sampled every <= 1.5 yd, both ends; wet only as the prefix that holds the lead's own spot, the end dry) refuses the step with the code a point with no safe ground gets.
         // With the swim mode on the run's own direct step swims the line instead (the swim rule: water at any depth, the end too;
@@ -925,8 +1058,21 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                 for (od::DirectFollower const& f : followers)
                     if (f.name == NameOf(bot))
                         follower = &f;
+                if (follower && follower->across)
+                {
+                    batch.Add(bot, "stay", false, true, true);
+                    batch.Back().directHold = false;
+                    batch.Back().x = bot->GetPositionX();
+                    batch.Back().y = bot->GetPositionY();
+                    batch.Back().z = bot->GetPositionZ();
+                    batch.Back().map = lead->GetMapId();
+                    batch.Back().instance = lead->GetInstanceId();
+                    continue;
+                }
                 od::DirectFollowerPlan const plan = od::PlanDirectFollower(true, follower && follower->landed,
                     follower ? *follower : od::DirectFollower(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground);
+                if (plan.skip)
+                    continue; // already across the landing: no order at all, his normal follow takes him to it
                 if (plan.hold)
                 {
                     batch.Add(bot, "stay", false, true, true);
@@ -1117,11 +1263,15 @@ OrderAnswer DoWalkDirect(Party const& ctx, ResolvedParty const& party, od::Parse
         return Refuse("unavailable", NameOf(bot) + " is dead, on a taxi, teleporting or not on the lead bot's map.");
     if (h3::CommanderGuid(bot->GetGUID()) != party.expectedCommander)
         return Refuse("not-bound", NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`): it would not follow.");
+    float const dz = p.z - bot->GetPositionZ();
     float ground = INVALID_HEIGHT;
     if (Trinity::IsValidMapCoord(p.x, p.y, p.z))
         ground = GetHeightCompat(lead->GetMap(), p.x, p.y, p.z, true, RemoteCommander::kDirectGroundTolerance + 2.0f);
-    if (ground <= INVALID_HEIGHT || RemoteCommander::CheckDirectGround(ground, p.z) != RemoteCommander::DirectVerdict::Ok)
-        return Refuse("no-ground", "The point has no ground within 3 yd below it (or 0.5 yd above it).");
+    bool const runDrop = ctx.fromRun && dz < -RemoteCommander::kDirectMaxVertical;
+    if (ground <= INVALID_HEIGHT || RemoteCommander::CheckDirectGround(ground, p.z) != RemoteCommander::DirectVerdict::Ok ||
+        (runDrop && RemoteCommander::CheckDirectDropLanding(dz, ground, p.z) != RemoteCommander::DirectVerdict::Ok))
+        return Refuse("no-ground", runDrop ? "The point has no landing ground within 1.5 yd below it (or 0.5 yd above it), or the floor lies more than 14.5 yd down."
+                                           : "The point has no ground within 3 yd below it (or 0.5 yd above it).");
     Batch batch(ctx.fromRun);
     if (od::DirectFollowerLanded(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z, DungeonRun::kArriveYd, ground))
     {
@@ -1136,7 +1286,7 @@ OrderAnswer DoWalkDirect(Party const& ctx, ResolvedParty const& party, od::Parse
         moveSpec.fromRun = ctx.fromRun;
         std::string preCode, preDetail;
         bool const queueReady = h3::PreflightOrder(bot, moveSpec, preCode, preDetail);
-        od::Judged const pre = od::DirectStepPrecheck(std::sqrt(dx * dx + dy * dy), p.z - bot->GetPositionZ(), queueReady);
+        od::Judged const pre = od::DirectStepPrecheck(std::sqrt(dx * dx + dy * dy), dz, queueReady, ctx.fromRun);
         if (!pre.ok)
             return !queueReady && pre.code == "queue-full" ? Refuse(preCode.empty() ? pre.code : preCode, NameOf(bot) + ": " + preDetail) : Refuse(pre);
         float const h = RemoteCommander::kDirectLosHeight;
@@ -1565,6 +1715,8 @@ OrderAnswer DoRescueMember(Party const& ctx, ResolvedParty const& party, od::Par
     PlayerbotAI* const botAi = AiOf(bot);
     if (!botAi || !map || bot->FindMap() != map)
         return Refuse("no-engine", NameOf(bot) + " has no engine on the lead bot's map.");
+    if (ai::SideRoomCutOff(botAi, bot))
+        return Refuse("side-room", NameOf(bot) + " is cut off from Gandling by a shut side-room gate.");
     if (!Trinity::IsValidMapCoord(p.x, p.y, p.z))
         return Refuse("invalid", "The rescue point is not on the map.");
     if (ai::PlanDistance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.fromX, p.fromY, p.fromZ) >
@@ -1616,6 +1768,8 @@ OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed co
     Map* const map = lead->FindMap();
     if (!ai || !map)
         return Refuse("no-engine", "The lead bot has no engine to hold at the point.");
+    if (ai::SideRoomCutOff(ai, lead))
+        return Refuse("side-room", NameOf(lead) + " is cut off from Gandling by a shut side-room gate.");
     if (!Trinity::IsValidMapCoord(p.x, p.y, p.z))
         return Refuse("invalid", "The rescue point is not on the map.");
     if (ai::PlanDistance(lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.fromX, p.fromY, p.fromZ) >
@@ -1708,6 +1862,8 @@ OrderAnswer DoBring(Party const& ctx, ResolvedParty const& party, od::Parsed con
         return Refuse("not-bot", "bring teleports a host bot only, never a real player.");
     if (!bot->IsAlive() || bot->IsBeingTeleported() || bot->IsInFlight())
         return Refuse("unavailable", NameOf(bot) + " is dead, on a taxi or teleporting.");
+    if (PlayerbotAI* const botAi = AiOf(bot); botAi && ai::SideRoomCutOff(botAi, bot))
+        return Refuse("side-room", NameOf(bot) + " is cut off from Gandling by a shut side-room gate.");
     Batch batch(ctx.fromRun);
     batch.Add(bot, "stay", true, true);
     OrderAnswer refusal;

@@ -76,7 +76,7 @@ bool SplitFirstWord(std::string_view text, std::string& word, std::string_view& 
 }
 
 // The owner tier of a chat word (PlayerbotAI::IsBotOwnerOrGm): a GM, a guild bot the sender may
-// claim, the bot's own owner account, the master binding a group invite records, or the fresh
+// claim, the bot's own owner account, the master binding (of a bot nobody owns, or of a hire's hirer), or the fresh
 // Battle.net ownership read `.bot` uses.
 bool ChatOwnerOrGm(Player* bot, Player* sender)
 {
@@ -90,7 +90,7 @@ bool ChatOwnerOrGm(Player* bot, Player* sender)
 
     ObjectGuid const master = BotMgr::Instance().MasterOf(bot->GetGUID());
     if (!master.IsEmpty() && master == sender->GetGUID() &&
-        !altbots::IsAutonomous(bot->GetGUID()))
+        !altbots::IsAutonomous(bot->GetGUID()) && player::MasterOwnsBotForChat(*sender, *bot))
         return true;
 
     return player::CallerOwnsBotForChat(*sender, *bot);

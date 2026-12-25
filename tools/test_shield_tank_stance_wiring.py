@@ -91,6 +91,37 @@ class ShieldTankStanceWiringTest(unittest.TestCase):
         )
 
 
+class EngagedRageTankWiringTest(unittest.TestCase):
+    def test_engaged_tank_is_form_and_enemy(self):
+        # Bear form or Defensive Stance with an enemy on the target, bot or
+        # player, takes the 35 % rule ahead of every role read.
+        body = shield_body()
+        self.assertRegex(
+            body,
+            r"target->IsPlayer\(\)\s*&&\s*!target->getAttackers\(\)\.empty\(\)"
+            r"\s*&&\s*InTankForm\(\(Player\*\)target\)\)\s*"
+            r"return ShouldShieldEngagedRageTank\(",
+        )
+        self.assertLess(body.index("ShouldShieldEngagedRageTank"), body.index("TankForShield("))
+        form = body[body.index("bool InTankForm("):]
+        form = form[:form.index("}")]
+        for aura in ("CLASS_WARRIOR", "HasAura(71,", "CLASS_DRUID", "HasAura(5487,", "HasAura(9634,"):
+            self.assertIn(aura, form)
+
+    def test_judged_again_at_the_cast(self):
+        # The gate in isUseful alone let shields land on a full-health bear;
+        # the unit the cast goes to is judged again.
+        body = shield_body()
+        execute = body[body.index("bool Execute(Event& event) override"):]
+        self.assertRegex(
+            execute,
+            r"GetTarget\(\);\s*if \(target && !ShieldAllowedOn\(target\)\)\s*return false;"
+            r"\s*return HealPartyMemberAction::Execute\(event\);",
+        )
+        useful = body[body.index("bool isUseful() override"):body.index("bool Execute(")]
+        self.assertIn("!ShieldAllowedOn(target)", useful)
+
+
 class ExplicitNonTankRoleWiringTest(unittest.TestCase):
     def test_helper_declared_next_to_istank(self):
         decls = AI_H.read_text()

@@ -16,12 +16,20 @@ struct RunRecallFacts
     bool recalled = false;      // the run has this member's recall walk out
     bool hasAttacker = false;   // a living unit attacks it
     bool casting = false;       // a cast under way finishes first
-    bool healNeeded = false;    // it is a healer and somebody is below the critical health
+    bool castElapsed = false;   // the cast running when the recall came has ended (its cast id is gone or changed)
+    bool healer = false;        // a healer: a heal or resurrect chain is never cut while somebody is under 60 %
+    bool healNeeded = false;    // a healer and a living or dead party member on the map is under 60 %
 };
 
 inline bool RunRecallWalksFirst(RunRecallFacts const& f)
 {
-    return f.keyOn && f.recalled && f.hasAttacker && !f.casting && !f.healNeeded;
+    if (!f.keyOn || !f.recalled || !f.hasAttacker)
+        return false;
+    // A healer keeps its heal/resurrect chain while somebody is under 60 %: the recall walk never cuts it. A damage
+    // dealer (and a healer with nobody under 60 %) waits for at most the cast that was running when the recall came.
+    if (f.healer && f.healNeeded)
+        return false;
+    return !f.casting || f.castElapsed;
 }
 
 // The lead tank's walk back to a stand pull's hold point (TortoiseBots.Run.StandHoldWalkFirst, default off). His attacks
