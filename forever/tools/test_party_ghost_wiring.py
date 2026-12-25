@@ -49,6 +49,15 @@ class PartyGhostWiring(unittest.TestCase):
         self.assertIn('DoSpecificAction("spirit healer"', ghost)
         self.assertIn("sPlayerbotAIConfig.playerGraveyardRevive", ghost)
 
+    def test_wait_is_told_and_ends(self):
+        src = read(ACTIONS + "ReviveFromCorpseAction.cpp")
+        ghost = between(src, "bool FindCorpseAction::PartyGhost", "bool FindCorpseAction::Execute")
+        self.assertIn("partyghost::SpotHeight(", ghost)
+        self.assertIn("partyghost::NoteWait(ghostWait_", ghost)
+        self.assertIn("TellPartyGhostWait(ai, bot, master, 0)", ghost)
+        self.assertIn("ScanReviveSpot(ai, bot, WorldPosition(grave), true).hostiles == 0", ghost)
+        self.assertIn("MayRevive(master, bot)", src)
+
     def test_auto_release_and_self_resurrect(self):
         src = read(ACTIONS + "ReleaseSpiritAction.h")
         useful = between(src, "virtual bool isUseful() override", "bool ShouldHoldFreeDeathRelease() const")

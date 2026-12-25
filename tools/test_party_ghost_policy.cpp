@@ -113,6 +113,50 @@ int main()
     CHECK(!ReleaseAtGraveyard(true, false, 10.0f, false, 60.0f));
     CHECK(!ReleaseAtGraveyard(false, true, 10.0f, false, 60.0f));   // a run, a dungeon, bots only
 
+    // A body at the foot of a hill, the camp on the flat east of it: the free spots are up the hill. The height read
+    // answers like the core: the ground when asked from no lower than it (2 yd slack), else none.
+    {
+        constexpr float kInvalid = -100000.0f;
+        auto const hill = [](float x, float, float fromZ)
+        {
+            float const ground = x < 0.0f ? -x * 0.3f : 0.0f;
+            return fromZ + 2.0f >= ground ? ground : -100000.0f;
+        };
+        Spot const body{};
+        auto const clear = [](Spot const& spot)
+        {
+            return std::hypot(spot.x, spot.y, spot.z) <= 37.0f && std::hypot(spot.x - 12.0f, spot.y) > 44.0f;
+        };
+        auto const take = [&](Spot const& spot) { out = spot; return true; };
+        // Asked from the body's height alone no spot is left.
+        CHECK(!PickSpot(Spots(body, body), [&](Spot& spot) { spot.z = hill(spot.x, spot.y, body.z); return spot.z > kInvalid && clear(spot); }, take));
+        CHECK(PickSpot(Spots(body, body), [&](Spot& spot) { spot.z = SpotHeight(body, spot, kInvalid, hill); return spot.z > kInvalid && clear(spot); }, take));
+        CHECK(out.x < -30.0f && out.z > 9.0f);
+        // Under a roof the floor answers first.
+        auto const roofed = [](float, float, float fromZ) { return fromZ + 2.0f >= 10.0f ? 10.0f : 0.0f; };
+        CHECK(SpotHeight(body, Spot{ 26.0f, 0.0f, 0.0f }, kInvalid, roofed) == 0.0f);
+    }
+
+    // The wait: told as it starts, the way out once after five minutes, a new death anew.
+    {
+        GhostWait wait;
+        CHECK(NoteWait(wait, 7, 1000) == WaitStep::Tell);
+        CHECK(NoteWait(wait, 7, 1000 + kWayOutSec - 1) == WaitStep::None);
+        CHECK(NoteWait(wait, 7, 1000 + kWayOutSec) == WaitStep::WayOut);
+        CHECK(NoteWait(wait, 7, 1000 + 3 * kWayOutSec) == WaitStep::None);
+        CHECK(NoteWait(wait, 8, 2000) == WaitStep::Tell);
+
+        PartyLines lines;
+        CHECK(lines.Take(1, 0, 100));
+        CHECK(!lines.Take(1, 0, 101));           // the second ghost of the party
+        CHECK(lines.Take(2, 0, 101));            // another party
+        CHECK(lines.Take(1, 1, 101));            // the second line
+        CHECK(lines.Take(1, 0, 100 + kPartyLineSec));
+
+        CHECK(WaitLine(true).find(".bot revive all here") != std::string::npos);
+        CHECK(WaitLine(false).find(".bot") == std::string::npos);
+    }
+
     std::printf("party ghost policy: %d checks OK\n", checks);
     return 0;
 }

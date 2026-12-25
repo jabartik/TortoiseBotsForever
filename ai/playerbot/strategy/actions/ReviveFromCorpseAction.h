@@ -1,6 +1,7 @@
 #pragma once
 #include "playerbot/PlayerbotAI.h"
 #include "MovementActions.h"
+#include "playerbot/policy/death/PartyGhostPolicy.h"
 
 namespace ai
 {
@@ -42,6 +43,7 @@ namespace ai
         // A released ghost of a player's party outdoors, on the body's map. False: the ordinary corpse run goes on;
         // true: `result` is the action's answer.
         bool PartyGhost(Corpse* corpse, bool corpseRunOrdered, bool& result);
+        TortoiseBots::partyghost::GhostWait ghostWait_;
     };
 
 	class SpiritHealerAction : public MovementAction

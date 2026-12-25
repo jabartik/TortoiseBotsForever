@@ -2,8 +2,9 @@
 
 // A released ghost in a party led by a real player, outdoors (RaiseScope::Outdoors: not a run, raid map, dungeon or
 // battleground). It takes its body back only where no enemy would wake on it: the body itself or a spot around it
-// inside the core's reclaim range. With no such spot it waits as a ghost, unless AiPlayerbot.PlayerGraveyardRevive is
-// on and the player already stands alive at the graveyard: then it comes back at the spirit healer.
+// inside the core's reclaim range. With no such spot it waits as a ghost and tells the party; after five minutes it
+// comes back at a graveyard free of enemies, as a bot without a player does. With AiPlayerbot.PlayerGraveyardRevive on
+// and the player alive at the graveyard it comes back at the spirit healer at once.
 //
 // Pure and core-free: tools/test_party_ghost_policy.cpp includes it. The glue owns the world reads.
 
@@ -12,6 +13,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <map>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots
@@ -24,6 +28,10 @@ namespace partyghost
     inline constexpr std::uint32_t kSpotsPerRing = 16;
     // After a turn that found no spot to walk to, the next pick (65 spots, a path read for each free one) waits this long.
     inline constexpr std::uint32_t kPickAgainSec = 3;
+    // A ghost that waited this long takes the way out of a bot without a player (the host's ghost rescue bound).
+    inline constexpr std::int64_t kWayOutSec = 300;
+    // One line speaks for every ghost of a party within this.
+    inline constexpr std::int64_t kPartyLineSec = 180;
 
     inline bool Applies(partyraise::RaiseScope scope)
     {
@@ -57,6 +65,18 @@ namespace partyghost
         return spots;
     }
 
+    // The ground under a spot: asked from the body's height first (the floor under a roof), and where that is under the
+    // ground, from as high as a 45 degree walk climbs from the body. Whether the ghost gets there is the walk path's.
+    // `heightAt(x, y, fromZ)` answers `invalid` or less for no ground.
+    template <class HeightAt>
+    float SpotHeight(Spot const& body, Spot const& spot, float invalid, HeightAt heightAt)
+    {
+        float const height = heightAt(spot.x, spot.y, body.z);
+        if (height > invalid)
+            return height;
+        return heightAt(spot.x, spot.y, body.z + std::hypot(spot.x - body.x, spot.y - body.y));
+    }
+
     // The first spot no enemy would wake on (`free`, which may set its height) that the ghost can walk to (`walk`).
     template <class Free, class Walk>
     bool PickSpot(std::vector<Spot> spots, Free free, Walk walk)
@@ -65,6 +85,53 @@ namespace partyghost
             if (free(spot) && walk(spot))
                 return true;
         return false;
+    }
+
+    // One death's wait. `wayOut`: the ghost was sent to the graveyard and comes back on arrival.
+    struct GhostWait
+    {
+        std::int64_t death = 0;
+        std::int64_t sinceSec = 0;
+        bool wayOutTried = false;
+        bool wayOut = false;
+    };
+
+    enum class WaitStep { None, Tell, WayOut };
+
+    // Asked on a turn that found no spot: tell at the start of this death's wait, try the way out once after five minutes.
+    inline WaitStep NoteWait(GhostWait& wait, std::int64_t death, std::int64_t nowSec)
+    {
+        if (wait.death != death)
+        {
+            wait = GhostWait{ death, nowSec, false, false };
+            return WaitStep::Tell;
+        }
+        if (wait.wayOutTried || nowSec - wait.sinceSec < kWayOutSec)
+            return WaitStep::None;
+        wait.wayOutTried = true;
+        return WaitStep::WayOut;
+    }
+
+    // One line for the party: `stage` 0 as the wait starts, 1 when the way out was not taken.
+    struct PartyLines
+    {
+        std::map<std::pair<std::uint64_t, int>, std::int64_t> said;
+
+        bool Take(std::uint64_t group, int stage, std::int64_t nowSec)
+        {
+            auto const found = said.find({ group, stage });
+            if (found != said.end() && nowSec - found->second < kPartyLineSec)
+                return false;
+            said[{ group, stage }] = nowSec;
+            return true;
+        }
+    };
+
+    // `.bot revive` is named only where it works for the player.
+    inline std::string WaitLine(bool canRevive)
+    {
+        std::string const line = "Enemies stand at my body, so I wait as a ghost. Clear them";
+        return canRevive ? line + ", or type .bot revive all here when you are alive and out of a fight." : line + ".";
     }
 
     struct GraveFacts

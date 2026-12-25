@@ -2294,6 +2294,20 @@ bool MaySummonFromParty(Player* requester, Player* bot)
     return DecideSummon(caller, FactsOf(requester, bot, scope), sameGroup).verdict == Verdict::Allowed;
 }
 
+bool MayRevive(Player* requester, Player* bot)
+{
+    WorldSession* session = requester ? requester->GetSession() : nullptr;
+    if (!session || !bot)
+        return false;
+    OwnerScope const scope = ScopeOf(requester, false);
+    Caller caller;
+    caller.gm = session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
+    caller.account = scope.bnet;
+    caller.guid = requester->GetGUID().GetCounter();
+    return DecideOwnerOrHirer(caller, FactsOf(requester, bot, scope)) == Verdict::Allowed && (caller.gm || s_revive) &&
+        !sWorld->getBoolConfig(CONFIG_CLASSIC_HARDCORE);
+}
+
 void LoadConfig()
 {
     dungeontele::LoadConfig();
@@ -2642,6 +2656,7 @@ bool CallerOwnsBotForChat(Player const&, Player const&) { return false; }
 void UpdateSummonAsks() { }
 bool InviteAllowed(Player*, Player*) { return false; }
 bool MasterOwnsBotForChat(Player const&, Player const&) { return false; }
+bool MayRevive(Player*, Player*) { return false; }
 void SetReplySink(std::vector<std::string>*) { }
 bool CaptureReply(std::string const&) { return false; }
 }

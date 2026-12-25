@@ -26,6 +26,7 @@
 #include "Phasing/PhasingHandler.h"
 #include "TbBotMgr.h"
 #include "host/TbGridHelpers.h"
+#include "host/player/TbPlayerCmd.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/run/TbRun.h"
 #endif
@@ -138,6 +139,22 @@ namespace
             foes.push_back(unit->GetGUID());
         }
         return foes;
+    }
+
+    // One "I wait as a ghost" line speaks for the whole party (PartyGhostPolicy.h).
+    void TellPartyGhostWait(PlayerbotAI* ai, Player* bot, Player* master, int stage)
+    {
+        static std::mutex mutex;
+        static TortoiseBots::partyghost::PartyLines lines;
+        Group* const group = bot->GetGroup();
+        if (!group)
+            return;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (!lines.Take(group->GetGUID().GetCounter(), stage, static_cast<int64>(time(nullptr))))
+                return;
+        }
+        ai->SayToParty(TortoiseBots::partyghost::WaitLine(TortoiseBots::player::MayRevive(master, bot)));
     }
 
     // Static spawn data answers for points no loaded grid holds. A spawn with
@@ -1013,6 +1030,28 @@ bool FindCorpseAction::PartyGhost(Corpse* corpse, bool corpseRunOrdered, bool& r
         SET_AI_VALUE2(time_t, "manual time", "party grave return", 0);
     }
 
+    // Sent to the graveyard after five minutes: back to life there, as the host raises a ghost without a player.
+    if (ghostWait_.wayOut && ghostWait_.death == ghostTime)
+    {
+        result = true;
+        if (bot->IsBeingTeleported())
+            return true;
+        ghostWait_.wayOut = false;
+        if (PartyReviveSafeHere(bot))
+        {
+            bot->ResurrectPlayer(0.5f, false);
+            if (bot->IsAlive())
+            {
+                bot->SpawnCorpseBones();
+                TortoiseBots::BotMgr::Instance().NoteReviveKind(bot->GetGUID(), 1);
+                sLog.outDetail("[BOT CORPSE] %s: find corpse - waited out, back to life at the graveyard", (bot->GetName().c_str()));
+            }
+            return true;
+        }
+        TellPartyGhostWait(ai, bot, master, 1);
+        return true;
+    }
+
     // Outside the reclaim range the ordinary walk to the body goes on.
     if (!corpse->IsWithinDistInMap(bot, (float)CORPSE_RECLAIM_RADIUS, true))
         return false;
@@ -1046,7 +1085,8 @@ bool FindCorpseAction::PartyGhost(Corpse* corpse, bool corpseRunOrdered, bool& r
             // A spot under the ghost's feet is not a walk: it stands there and it is not free.
             if (bot->GetExactDist2d(spot.x, spot.y) < 3.0f)
                 return false;
-            spot.z = GhostGroundHeight(map, spot.x, spot.y, body.z);
+            spot.z = TortoiseBots::partyghost::SpotHeight(body, spot, INVALID_HEIGHT,
+                [map](float x, float y, float fromZ) { return GhostGroundHeight(map, x, y, fromZ); });
             if (spot.z <= INVALID_HEIGHT)
                 return false;
             WorldPosition const point(bot->GetMapId(), spot.x, spot.y, spot.z);
@@ -1056,7 +1096,8 @@ bool FindCorpseAction::PartyGhost(Corpse* corpse, bool corpseRunOrdered, bool& r
         {
             WorldPosition const point(bot->GetMapId(), spot.x, spot.y, spot.z);
             // ignoreEnemyTargets: a ghost walks through the pack, the enemy clip would end its route there.
-            return point.isPathTo(WorldPosition(bot).getPathTo(point, bot), 3.0f, 5.0f) &&
+            // The path must end at the spot, its height too: never a roof or ledge the ghost cannot walk to.
+            return point.isPathTo(WorldPosition(bot).getPathTo(point, bot), 3.0f, 3.0f) &&
                 MoveTo(bot->GetMapId(), spot.x, spot.y, spot.z, false, false, false, true, "move_revive");
         });
     if (walking)
@@ -1066,7 +1107,8 @@ bool FindCorpseAction::PartyGhost(Corpse* corpse, bool corpseRunOrdered, bool& r
     ai->StopMoving();
     WorldSafeLocsEntry const* const grave = ClosestGraveyardSafe(bot, corpse->GetMapId(), corpsePos.getX(),
         corpsePos.getY(), corpsePos.getZ(), bot->GetTeam());
-    if (grave && grave->Loc.GetMapId() == bot->GetMapId())
+    bool const graveHere = grave && grave->Loc.GetMapId() == bot->GetMapId();
+    if (graveHere)
     {
         WorldPosition const gravePos(grave);
         facts.healerAtGraveyard = HasSpawnedSpiritHealerAt(gravePos);
@@ -1080,11 +1122,23 @@ bool FindCorpseAction::PartyGhost(Corpse* corpse, bool corpseRunOrdered, bool& r
             return true;
         }
     }
-    if (now - AI_VALUE2(time_t, "manual time", "party ghost wait logged") >= 60)
+    switch (TortoiseBots::partyghost::NoteWait(ghostWait_, ghostTime, now))
     {
-        SET_AI_VALUE2(time_t, "manual time", "party ghost wait logged", now);
-        sLog.outDetail("[BOT CORPSE] %s: find corpse - no spot at the body is free of enemies, waiting as a ghost",
-            (bot->GetName().c_str()));
+        case TortoiseBots::partyghost::WaitStep::Tell:
+            sLog.outDetail("[BOT CORPSE] %s: find corpse - no spot at the body is free of enemies, waiting as a ghost",
+                (bot->GetName().c_str()));
+            TellPartyGhostWait(ai, bot, master, 0);
+            break;
+        case TortoiseBots::partyghost::WaitStep::WayOut:
+            // The way out of a bot without a player, never back among enemies.
+            if (graveHere && !corpseRunOrdered && ScanReviveSpot(ai, bot, WorldPosition(grave), true).hostiles == 0 &&
+                bot->TeleportTo(grave->Loc))
+                ghostWait_.wayOut = true;
+            else
+                TellPartyGhostWait(ai, bot, master, 1);
+            break;
+        case TortoiseBots::partyghost::WaitStep::None:
+            break;
     }
     return true;
 }
