@@ -59476,6 +59476,10 @@ TB_RUN_FN void PlayerRaiseTick(Run& r, const Facts& f, std::uint32_t dt, std::st
             if (ai::RunnerBesidePack(0, dead->x, dead->y, dead->z, r.corpseWayPacks, none, kLiveHostileMarginYd) ||
                 PackOnTheWay(r, f, f.corpseReach, f.leadX, f.leadY, f.leadZ, dead->x, dead->y, dead->z))
                 why = "a live pack is by your body or on the way to it";
+            // The lead bot lies dead: nothing walks, and a walk refused for that says nothing of the way. His own raise
+            // comes first (the bots' own resurrection); the walk goes out again once he is up.
+            else if (!f.leadAlive)
+                r.playerRaiseBlocked = false;
             else if (r.playerRaiseBlocked && r.playerRaiseMs < r.playerRaiseWalkMs)
                 why = "the way back to your body is not safe to walk";
             else if (order.empty() && r.playerRaiseMs >= r.playerRaiseWalkMs)

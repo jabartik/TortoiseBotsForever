@@ -5,7 +5,7 @@
 //   2. the member the dead were to be raised beside dies: both bodies are raised beside the next one;
 //   3. later deaths take the party to its wipe level: the regroup under way is judged again as a wipe;
 //   4. a player-led run: the tank and then the healer die: the revive goes out, nothing is raised by teleport.
-// Plus one known fault (kWalkWithDeadTankFixed below).
+// A real player who dies after the tank: no walk to him while the tank lies, and it goes out once the tank is up.
 //
 //   g++ -std=c++17 -I. -Iruntime tools/test_run_second_death_policy.cpp -o /tmp/t && /tmp/t
 #include "../runtime/PlayerLedPolicy.h"
@@ -29,11 +29,6 @@ using namespace TortoiseBots::DungeonRun;
 using ai::DungeonPlan;
 using ai::PlanStep;
 using ai::PlanStepKind;
-
-// KNOWN FAULT: PlayerRaiseTick (runtime/DungeonRunPolicy.h) sends the walk to a dead player although the tank lies
-// dead. The host refuses a `move` with a dead lead bot, and the player is then told the way to his body is not safe.
-// Set this to true with the fix; the case below then runs.
-static constexpr bool kWalkWithDeadTankFixed = false;
 
 static PlanStep At(PlanStepKind kind, float x, std::vector<std::uint32_t> entries = {})
 {
@@ -266,8 +261,8 @@ static void TestPlayerLedTankThenHealer()
     CHECK(r.state == State::Running);
 }
 
-// The known fault above: the tank dead, then the player far from his bots. No walk may go out, and nothing may claim
-// the way is unsafe.
+// The tank dead, then the player far from his bots. No walk goes out (the lead bot cannot move), nothing claims the
+// way is unsafe, the party's own resurrection is waited for, and with the tank up the walk goes out.
 static void TestPlayerDiesAfterTheTank()
 {
     DungeonPlan const plan = LedPlan();
@@ -295,6 +290,20 @@ static void TestPlayerDiesAfterTheTank()
     }
     CHECK(r.playerLine.find("not safe") == std::string::npos);
     CHECK(walks == 0);
+    // Past the minute the player is told what is true: not raised yet, and what he can do.
+    for (std::uint32_t ms = 0; ms < kPlayerRaiseSayMs + 5000; ms += kTickMs)
+        CHECK(PL::Tick(r, pl, f, body).compare(0, 5, "move ") != 0);
+    CHECK(r.playerLine.find("your bots have not raised you yet") == 0);
+    // A walk the host refused because the tank had just died: that answer is not kept as an unsafe way.
+    r.playerRaiseBlocked = true;
+    r.playerRaiseSaid = false;
+    r.playerLine.clear();
+    PL::Tick(r, pl, f, body);
+    CHECK(r.playerLine.find("not safe") == std::string::npos);
+    // The tank is raised: the walk to the player goes out on the next tick.
+    bots.dead.clear();
+    bots.Read(f, 3.0f);
+    CHECK(PL::Tick(r, pl, f, body).compare(0, 5, "move ") == 0);
 }
 
 int main()
@@ -303,10 +312,7 @@ int main()
     TestRaiseSpotDies();
     TestLaterDeathsMakeItAWipe();
     TestPlayerLedTankThenHealer();
-    if (kWalkWithDeadTankFixed)
-        TestPlayerDiesAfterTheTank();
-    else
-        std::cout << "KNOWN FAULT, not checked: a walk to a dead player is sent with the tank dead\n";
+    TestPlayerDiesAfterTheTank();
     std::cout << "run second death: PASS\n";
     return 0;
 }
