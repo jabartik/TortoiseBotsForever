@@ -672,11 +672,11 @@ bool HandleGearup(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         return Fail(handler, args, "gearup", "missing-target",
             ".tb gearup <character> [level] [role] [replace] | .tb gearup party");
 
-    bool const isParty = Lower(args.w[0]) == "party";
     size_t pos = 0;
-    Address const who = ResolveAddress(args, pos, SenderPlayer(handler), false, true, isParty);
+    Address const who = ResolveAddress(args, pos, SenderPlayer(handler), false, true);
     if (!who.ok())
         return Fail(handler, args, "gearup", who.code, who.detail);
+    bool const isParty = Lower(args.w[0]) == "party";
 
     uint32 requestedLevel = 0;
     gearup::Role requestedRole = gearup::Role::None;

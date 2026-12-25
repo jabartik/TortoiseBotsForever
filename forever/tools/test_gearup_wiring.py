@@ -44,7 +44,7 @@ class PermissionGate(unittest.TestCase):
 
     def test_engine_and_test_target_gate(self):
         self.assertIn('RequireBuilt(handler, args, "gearup")', self.text)
-        self.assertIn("ResolveAddress(args, pos, SenderPlayer(handler), false, true, isParty)", self.text)
+        self.assertIn("ResolveAddress(args, pos, SenderPlayer(handler), false, true)", self.text)
         # The target rule is the test kit's: a host bot or the sender's own character, never another real player.
         self.assertNotIn("ObjectAccessor::FindPlayer", self.text)
         self.assertNotIn("sWorld", self.text)
@@ -162,6 +162,12 @@ class EquipPath(unittest.TestCase):
         replaces = pure.partition("inline bool Replaces(")[2].partition("\n}")[0]
         self.assertIn("WithinScoreBand(", replaces)
         self.assertLess(replaces.index("WithinScoreBand("), replaces.index("return candidate.mainHandDelay > worn.mainHandDelay"))
+
+    def test_fury_worn_weapon_uses_score_across_qualities(self):
+        pure = read(PURE)
+        replaces = pure.partition("inline bool Replaces(")[2].partition("\n}")[0]
+        self.assertIn("candidate.quality == worn.quality && candidate.mainHandDelay != worn.mainHandDelay", replaces)
+        self.assertNotIn("return candidate.quality", replaces)
 
     def test_fury_worn_two_hander_gives_way_after_dual_wield_is_learned(self):
         worn = self.text.partition("bool WornBlocks(")[2].partition("int32 ScoreItem(")[0]

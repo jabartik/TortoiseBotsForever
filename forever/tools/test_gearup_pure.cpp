@@ -24,7 +24,7 @@ int g_fail = 0;
 constexpr uint8_t kArmor = 4;
 constexpr uint8_t kCloth = 1, kLeather = 2, kMail = 3, kPlate = 4, kShield = 6;
 constexpr uint8_t kChest = 5, kMainHand = 15, kOffhand = 16;
-constexpr uint8_t kInvShield = 14, kInvHoldable = 23, kInvOneHand = 13, kInvTwoHand = 17;
+constexpr uint8_t kInvShield = 14, kInvHoldable = 23, kInvOneHand = 13, kInvTwoHand = 17, kInvOffhand = 22;
 constexpr uint8_t kWeapon = 2, kSword = 7, kFist = 13, kDagger = 15;
 
 g::Candidate Make(uint32_t id, uint8_t quality, uint16_t ilvl, uint8_t required, uint8_t invType,
@@ -208,7 +208,7 @@ void TestFuryWeaponChoice()
     green.quality = g::kQualityUncommon;
     green.score = 200;
     CHECK(g::ChooseBest({green, fast}, main) == fast.itemId);
-    CHECK(!g::Replaces(green, fast));
+    CHECK(g::Replaces(green, fast));
 
     CHECK(!g::Eligible(shield, off, true));
     CHECK(ai::WornWeaponBlocksSpec(1, "fury", kMainHand, kInvTwoHand, kWeapon, 8, true));
@@ -216,6 +216,46 @@ void TestFuryWeaponChoice()
     CHECK(!ai::WornWeaponBlocksSpec(1, "fury", kMainHand, kInvTwoHand, kWeapon, 8, false));
     CHECK(!ai::WarriorHandUpgradeFits("fury", kOffhand, kInvShield, kArmor, true, false));
     CHECK(ai::WarriorHandUpgradeFits("fury", kOffhand, kInvOneHand, kWeapon, true, false));
+}
+
+void TestFuryWornPair()
+{
+    g::Context const main = Slot(1, g::Role::Melee, 35, kMainHand, true, false, 1);
+    g::Context const off = Slot(1, g::Role::Melee, 35, kOffhand, true, false, 1);
+    g::Candidate green = Make(1210, g::kQualityUncommon, 34, 34, kInvOneHand, kWeapon, kSword, 100);
+    g::Candidate blue = Make(1211, g::kQualityRare, 24, 24, kInvOneHand, kWeapon, kSword, 60);
+    green.mainHandDelay = 1500;
+    blue.mainHandDelay = 2600;
+    CHECK(g::GrantableAttempts({blue, green}, &green).empty());
+
+    blue.score = 99;
+    CHECK(!g::Replaces(blue, green));
+    CHECK(g::Replaces(green, blue));
+
+    g::Candidate epic = green;
+    epic.itemId = 1212;
+    epic.quality = 4;
+    epic.score = 99;
+    auto const mainAttempts = g::GrantableAttempts({blue, green}, &epic);
+    CHECK(mainAttempts.size() == 1);
+    if (mainAttempts.empty())
+        return;
+    g::Candidate const& firstMain = mainAttempts.front();
+    CHECK(firstMain.itemId == green.itemId);
+
+    g::Candidate const offhand = Make(1213, g::kQualityRare, 34, 34, kInvOffhand, kWeapon, kSword, 110);
+    std::vector<g::Candidate> offPool{blue, offhand};
+    offPool.front().mainHandDelay = 0;
+    g::OrderCandidates(offPool);
+    auto const offAttempts = g::GrantableAttempts(offPool, nullptr);
+    CHECK(!offAttempts.empty());
+    if (offAttempts.empty())
+        return;
+    g::Candidate const& firstOff = offAttempts.front();
+    CHECK(firstOff.itemId == offhand.itemId);
+
+    CHECK(g::ChooseBest({blue, green}, main, &firstMain) == 0);
+    CHECK(g::ChooseBest(offPool, off, &firstOff) == 0);
 }
 
 void TestArmsKeepsTwoHander()
@@ -887,6 +927,7 @@ int main()
     TestQualityAndDeterminism();
     TestWeaponChoice();
     TestFuryWeaponChoice();
+    TestFuryWornPair();
     TestArmsKeepsTwoHander();
     TestRogueDaggerSpecs();
     TestOffhandRoom();

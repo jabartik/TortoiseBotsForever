@@ -724,14 +724,12 @@ inline bool DuplicatesPairedSlot(uint32_t candidateId, uint32_t wornHereId, uint
 }
 
 // Whether a worn piece gives way: the same role score, then the higher item level. An equal piece stays, which is the "only empty or
-// worse slots" rule (the id tie-break is for choosing between candidates, not for churning equal gear). Quality is deliberately not
-// a gate for ordinary slots. Armour type and Fury main-hand speed use the five percent score band.
+// worse slots" rule (the id tie-break is for choosing between candidates, not for churning equal gear). Armour type and Fury main-hand
+// speed use the five percent score band. The speed comparison is limited to weapons of the same quality.
 inline bool Replaces(Candidate const& candidate, Candidate const& worn,
     int32_t bestSameQuality = std::numeric_limits<int32_t>::min())
 {
-    if ((candidate.mainHandDelay || worn.mainHandDelay) && candidate.quality != worn.quality)
-        return candidate.quality > worn.quality;
-    if (candidate.mainHandDelay != worn.mainHandDelay)
+    if (candidate.quality == worn.quality && candidate.mainHandDelay != worn.mainHandDelay)
     {
         int32_t const bestScore = std::max({candidate.score, worn.score, bestSameQuality});
         if (WithinScoreBand(candidate.score, bestScore) && WithinScoreBand(worn.score, bestScore))
