@@ -16,26 +16,27 @@ reference_name: Dire Maul (East)
 order: 7
 reference_order: 8
 level: 60
-proof: full run
-proof_date: 2026-12-23
-proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 0 deaths"
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 380 of 380 steps, 94 of 94 pulls, all four bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps; Pusillin left alone"
 players_blurb: "The proven route, four bosses, the Conservatory Door and Pusillin, and the level-60 proof's limits."
 guide_blurb: "the four legs, 94 pulls, four bosses and the Conservatory Door, proven at level 60"
 ---
 
 # Dire Maul East Guide
 
+**PROOF:** passed once, on 23 December 2026, at level 60 on core 0.1.44: all 380 steps, all 94 pulls and all four bosses,
+with no deaths, no wipes, no pauses and no help, in 105 minutes. Pusillin was left alone.
+
 Dire Maul East is a five-man wing of map 429. The `dire_maul_east` plan is proven end to end: a full self-driven run
-finished all 379 steps of the plan as it was then, and all 94 pulls, killed Zevrim Thornhoof, Hydrospawn, Lethtendris and Alzzin the Wildshaper,
-with 0 wipes, 0 pauses, 0 helps and 2 member deaths, in 6646 seconds (about 110 minutes). The tank never died.
+on core 0.1.44 finished all 380 steps and all 94 pulls, killed Zevrim Thornhoof, Hydrospawn, Lethtendris and Alzzin the
+Wildshaper, with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 105 minutes. The tank never died.
 
 - **Recommended level:** 60, the level of the run on ForeverCore 0.1.44. The plan's own band is 53-58, and the earlier
   proof below ran a level-58 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The proof ran a warrior tank with a priest,
   a mage, a rogue and a hunter.
 - **Plan:** `dire_maul_east` (4 legs, 380 steps, 94 pulls).
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 60): a full run of all 380 steps in 105 minutes, all four bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 

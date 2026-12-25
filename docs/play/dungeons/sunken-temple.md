@@ -15,9 +15,9 @@ dungeon: Sunken Temple
 order: 3
 reference_order: 26
 level: 54
-proof: full run
-proof_date: 2026-12-23
-proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 0 deaths"
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 4357 of 4357 steps, 101 of 101 pulls, all six bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, its eight legs, 101 pulls, six bosses, the Jammal'an room and the Eranikus sweep, and the level-54 run's limits."
 guide_blurb: "the eight legs, 101 pull groups and six bosses, run to the end at level 54"
 reference_bosses: "Atal'alarion (8580, statue event hold), Jammal'an the Prophet (5710), Weaver (5720), Dreamscythe (5721), Morphaz (5719), Shade of Eranikus (5709)"
@@ -25,7 +25,8 @@ reference_bosses: "Atal'alarion (8580, statue event hold), Jammal'an the Prophet
 
 # Sunken Temple Guide
 
-Status: full run to the end on ForeverCore 0.1.44 on 2026-12-23 at level 54: 0 wipes, 0 pauses, 0 helps, 0 deaths.
+**PROOF:** passed once, on 23 December 2026, at level 54 on core 0.1.44: all 4357 steps, all 101 pulls and all six bosses,
+with no deaths, no wipes, no pauses and no help, in 452 minutes.
 
 Sunken Temple is a five-man dungeon of map 109. The `sunken_temple` plan has been run end to end: a full self-driven run
 finished all 4357 steps and all 101 pull groups, with every boss dead, 0 wipes, 0 pauses, 0 helps and 0 assertions.
@@ -38,9 +39,6 @@ Nobody died, the tank included (the Shade of Eranikus was killed without a death
 - **Hunter:** the run on 0.1.44 had a marksmanship hunter and finished clean. In an earlier run on 0.1.43 a hunter's pet
   pulled an extra pack; if that happens, keep the pet passive or bring another damage dealer.
 - **Plan:** `sunken_temple` (8 legs, 4357 steps, 101 pull groups).
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 54): a full run of all 4357 steps in 452 minutes, all six bosses dead,
-0 deaths, 0 wipes, 0 pauses, 0 helps, with a warrior tank, a priest, a mage, a rogue and a hunter.
 
 - **Potions:** the run hands them out itself. The priest drank about 90 mana potions, the mage and the hunter about
   70 to 80 each, and nobody needed a healing potion.

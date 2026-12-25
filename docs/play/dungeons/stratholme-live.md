@@ -27,7 +27,8 @@ guide_blurb: "level 60, three parts, four bosses"
 
 **PROOF:** passed once, on 24 December 2026, at level 60 on core 0.1.44: all 254 steps and all four boss steps, with no
 wipes, no pauses and no help. One bot died during the run. Tight places: step 76, and Willey's riflemen keep coming
-after the plan ends. Two more bots, the tank and the mage, died to them.
+after the plan ends. Two more bots, the tank and the mage, died to them. The stand at step 36 was improved after the
+run and passed 5 of 5 tries.
 
 This guide covers the living side of Stratholme, the half held by the Scarlet Crusade. The run has three parts,
 254 steps and 56 pulls.
