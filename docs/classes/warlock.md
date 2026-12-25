@@ -49,6 +49,7 @@ Warlocks provide sustained Shadow and Fire DPS through curses, damage-over-time 
 <summary>Soul Shard harvest and Life Tap safety</summary>
 
 - **Shard Harvest:** Warlocks harvest Soul Shards organically with *Drain Soul* when targets drop to at or below 20% health. Bots keep up to 5 shards, destroying excess shards out of combat.
+  Outside raids, warlocks who know *Rain of Fire* wait until one or two enemies remain before using *Drain Soul*.
 - **Life Tap Safety:** *Life Tap* requires personal health above the low-health line (50% default). The urgent tap fires at or below medium mana (40% default) in combat, while top-up tapping occurs only out of combat between pulls to avoid pausing spell damage. Top-up tapping stops at 85% mana.
 - **Wand threshold and finish:** Below `AiPlayerbot.LowMana` (default 15 %) the wand is the main damage and mana is kept for emergencies (*Fear*, *Banish*, life-saving casts); solo, a mob within three wand hits is finished with the wand instead of another nuke. Dedicated triggers stop active wanding when spells become affordable (not for intentional raid or low-mana wands) or crowd control is needed.
 

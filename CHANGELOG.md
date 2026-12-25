@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- A route can mark a rest point for the party to walk to, even with rest walks turned off globally.
 - Dungeon-run ammo refills report no room only when a needed stack has no available slot.
 - When a run waits for a member who is out of the world, the note says the party leader can remove them.
 - Bots that waited out a shut door can still pass while within 10 yards of the door itself, even around large doors.
@@ -170,6 +171,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Classes
 
+- Outside raids, warlocks who know Rain of Fire save Drain Soul for when at most two enemies are still fighting.
 - Druids use Rebirth when nearby allies are too low-level or lack the spell to raise the dead.
 - Rogue bots now use Shank in the off-hand by default (`TortoiseBots.Run.RogueShank = 1`); one-dagger Assassination rogues build combo points with Sinister Strike, and rogues and feral druids no longer enter Stealth or Prowl mid-fight.
 - Assassination and Subtlety rogue bots receive daggers from hires, pool gear, autogear, and `.tb gearup` after `.tb spec`; specs no longer keep weapons they cannot strike with.

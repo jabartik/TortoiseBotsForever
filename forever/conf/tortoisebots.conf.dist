@@ -1780,8 +1780,7 @@ TortoiseBots.Run.ReplanWalkToStand = 0
 #                     a stale plan point (Stratholme living 0/69 lies 152 yd off) and is not walked to: the party rests
 #                     where it stands with the same event. A row without a point, a point within 5 yd, a scripted
 #                     event, a dead member and a player-led party do not take the walk.
-#                     0 rests where the party stands. Off by default because the shipped plans were proven without
-#                     this walk.
+#                     At 0, only rest rows with flag 64 can walk to their point.
 #                     Re-read on .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #

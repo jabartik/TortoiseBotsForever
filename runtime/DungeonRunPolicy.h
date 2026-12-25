@@ -63425,18 +63425,18 @@ inline bool PullStepCapTick(Run& r, const Facts& f, const PlanStep& s)
     return true;
 }
 
-// TortoiseBots.Run.RestWalksToPoint: a `rest` row whose point lies farther than kRestWalkMinYd and at most
-// kRestWalkMaxYd from the tank (the lead bot) walks the tank there first, with the ordinary move walk and arrival rule
+// With TortoiseBots.Run.RestWalksToPoint or kPlanFlagExact, a `rest` row whose point lies farther than kRestWalkMinYd
+// and at most kRestWalkMaxYd from the tank walks the tank there first, with the ordinary move walk and arrival rule
 // (WalkTo), before the rest begins. The host read answers next tick with a path to the point and whether a sleeping
 // pack's waking reach plus kLiveHostileMarginYd meets the way. No path, a pack on the way, a point over
 // kRestWalkMaxYd (a stale plan point) or a walk that would hit its normal limit rests the party where it stands with
 // one run event, never a pause. A fight goes first (the fight block returns before this helper), then the walk goes
-// on. Rows without a point, within 5 yd, an event, a dead member, a player-led party and the key off keep today's
-// immediate rest.
+// on. Rest starts immediately for rows without a point, points within 5 yd, events, dead members and player-led parties.
 inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, bool wipeReturnComing,
     std::string& order)
 {
-    if (!Tuning().restWalksToPoint || s.kind != PlanStepKind::Rest || r.stepRested || r.phase == Phase::Rest)
+    if (!(Tuning().restWalksToPoint || (s.flags & ai::kPlanFlagExact)) || s.kind != PlanStepKind::Rest ||
+        r.stepRested || r.phase == Phase::Rest)
         return false;
     if (s.x == 0.0f && s.y == 0.0f && s.z == 0.0f)
         return false;
