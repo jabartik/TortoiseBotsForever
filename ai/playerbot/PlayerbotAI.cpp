@@ -3420,9 +3420,10 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 void PlayerbotAI::NoteTeleportAcked()
 {
     ++transitionGeneration;
-    // A stay a teleport breaks off is not counted: it is neither a walk out nor an ended effect.
+    // A stay a teleport breaks off is not counted: it is neither a walk out nor an ended effect; an exit already
+    // ordered counts apart as a teleport.
     if (sPlayerbotAIConfig.reactionMetrics)
-        m_reactionHazard.Reset();
+        NoteReactionHazardTeleport();
     // SharedEnemyScan: nothing calculated after the landing reads the departure's scan.
     m_enemyScan.stamp = {};
 }

@@ -1641,6 +1641,7 @@ public:
     void NoteReactionHazardOrder();
     void NoteReactionHazardOrder(float cloudX, float cloudY);
     void CloseReactionHazard();
+    void NoteReactionHazardTeleport();
     void NoteReactionHazardDamage(uint32 spellId, uint32 damage) { m_reactionHazard.OnDamage(spellId, damage); }
 
     // The "interrupt target" pick returned `target`.

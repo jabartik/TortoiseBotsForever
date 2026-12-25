@@ -98,6 +98,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - `.tb spellcheck <bot> [spell]` (GM, test only): a bot casts its damage spells at the boss dummy and each gets a `[SPELLCHECK]` PASS, FAIL or SKIP line against a reference file of the spell data and against what really lands
 - `.tb arena <bot> dummy`: the `[BENCH]` lines now count crits and misses (they always read 0), and a missed, dodged or parried swing is no longer counted as a hit
 - `AiPlayerbot.ReactionMetrics = 1` now also logs how long bots stand in harmful ground effects (`[REACTION] hazard` lines, and `longest in a harmful effect` when a dungeon run ends; off by default, no change in what bots do)
+- `AiPlayerbot.ReactionMetrics = 1` now also logs one `[REACTION] hazard-exit` line a minute: from the order to leave a harmful ground effect to the first position outside it (off by default, no change in what bots do)
 - `AiPlayerbot.ReactionMetrics = 1` now also logs one `[REACTION] interrupt` line a minute: how fast bots interrupt after they could (off by default, no change in what bots do)
 - Dungeon plans: in the Deadmines the tank no longer stops on the lip of a stair where no path was found; a full run on ForeverCore 0.1.44 passed (#1265)
 - Dungeon runs: with `TortoiseBots.Run.HoldClearOfIdle = 1` a tank or melee bot does not start a chase into a pack nobody has pulled once a pull's stand hold has let the tank go (default off; #1265)
