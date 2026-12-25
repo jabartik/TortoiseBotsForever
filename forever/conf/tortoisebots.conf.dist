@@ -2368,8 +2368,9 @@ TortoiseBots.Run.StandPullAwayLocate = 0
 #                     not evading, that formation is left to the later row: the away wait and the away-formation check
 #                     skip it and the row's ordinary clear rules decide, instead of waiting for the later row's unit.
 #                     A member not loaded or not read keeps the wait. A run event `leave-later` names the spawn and the
-#                     later row once per row. Off keeps today's wait. Re-read on .reload config; a running run uses the
-#                     new value on its next tick.
+#                     later row once per row. A unit so left is no unit of the present fight either (no hold, no
+#                     re-pull, the run does not wait for its death) unless it fights a party member. Off keeps today's
+#                     wait. Re-read on .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #
 

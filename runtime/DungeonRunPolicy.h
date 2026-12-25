@@ -39083,6 +39083,22 @@ inline bool StandPullOwnLeftToLaterRow(const Facts& f, std::uint64_t formation)
     return false;
 }
 
+// #1319, the same key: a record unit whose spawn is left to a later row and that fights no party member is no unit of the
+// present fight (no hold, no re-pull, not waited for at the fight's end). Once he fights a member he counts again.
+inline bool StepFightLeftToLaterRow(const Facts& f, const OwnUnitFact& u)
+{
+    if (!Tuning().standPullLeaveLaterRow || !u.spawnId || u.state != OwnUnitState::Alive)
+        return false;
+    auto const is = [&u](const UnitFact& e) { return e.guid == u.guid; };
+    if (std::any_of(f.engagedUnits.begin(), f.engagedUnits.end(), is) ||
+        std::any_of(f.partyAttackers.begin(), f.partyAttackers.end(), is) ||
+        std::any_of(f.members.begin(), f.members.end(), [&is](const MemberFact& m)
+            { return std::any_of(m.engaged.begin(), m.engaged.end(), is); }))
+        return false;
+    return std::any_of(f.standPullOwnLaterRow.begin(), f.standPullOwnLaterRow.end(),
+        [&u](const StandPullLaterRowFact& row) { return row.spawnId == u.spawnId; });
+}
+
 // Whether an own formation is alive out of the read (an away formation StandPullAwayWait has something to wait for).
 inline bool StandPullHasAwayFormation(const Run& r, const Facts& f)
 {
@@ -41704,7 +41720,12 @@ inline bool StepFightProtectedOwn(Run const& r, Facts const& f, OwnUnitFact cons
 // radius-owned ones) needs a read home, and the unit's own home must be read, else nothing is released.
 inline bool StepFightReleasedForeign(Run const& r, Facts const& f, OwnUnitFact const& u)
 {
-    if (!u.guid || u.state != OwnUnitState::Alive || f.anyInCombat)
+    if (!u.guid || u.state != OwnUnitState::Alive)
+        return false;
+    // Before the combat test and the own-formation protection: he is of the row's formation by definition.
+    if (StepFightLeftToLaterRow(f, u))
+        return true;
+    if (f.anyInCombat)
         return false;
     PlanStep const* const s = Current(r);
     if (!s || s->kind != PlanStepKind::Pull)
@@ -63785,6 +63806,9 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 else if (StepFightProtectedOwn(r, f, u))
                     r.stepFightReleased.erase(u.guid);
             }
+            // ... nor does the run's own fight wait for his death (ownFightGuids); engaged again, he is taken back below.
+            if (StepFightLeftToLaterRow(f, u))
+                r.ownFightGuids.erase(u.guid);
             if (u.state == OwnUnitState::Dead ||
                 (u.state == OwnUnitState::Gone && !StepFightUnreadHolds(r, u) && !r.fledPaused.count(u.guid)))
             {

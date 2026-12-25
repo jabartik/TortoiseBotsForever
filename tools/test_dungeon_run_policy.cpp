@@ -69249,6 +69249,111 @@ static void TestStandPullLeaveLaterRow()
     SetTuning(saved);
 }
 
+// #1319: the step's fight record holds 10485, left to the later row. Key on: he is no unit of the present fight while he
+// fights nobody (no re-pull, the row clears, the fight ends without him in a combat with a stray); fighting a member he
+// counts as before. Key off: today's wait, and the own fight still waits for him.
+// Fail-before: StepFightProtectedOwn kept him (own formation), "pullback 257" at the point in sight and no fight end.
+static void TestLeftToLaterRowIsNoUnitOfThePresentFight()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    RunTuning const saved = Tuning();
+    RunTuning on = saved;
+    on.standPullLeaveLaterRow = true;
+    OwnUnitFact left = Held(0x101, 10485, 100);
+    left.spawnId = 10485;
+    left.formation = 100;
+    left.formationRead = true;
+    left.x = -12230.0f;
+    left.y = -1497.5f;
+    left.z = kPatrolPullFloorZ;
+    Facts home = PatrolPullFacts(22.0f);
+    home.units.clear();
+    home.standPatrols.clear();
+    home.standPullOwnRead = {100};
+    home.standPullOwnAlive = {100};
+    PackSpawnFact dead;
+    dead.spawnId = 10481;
+    dead.entry = 10481;
+    dead.alive = false;
+    home.stepPackSpawns = {dead};
+    StandPullLaterRowFact row;
+    row.formation = 100;
+    row.spawnId = 10485;
+    row.entry = 10485;
+    row.leg = 4;
+    row.seq = 53;
+    home.standPullOwnLaterRow = {row};
+    home.packClearRepulls = 3;
+    home.stepFightRead = true;
+    home.stepFightUnits = {left};
+    auto const start = [&plan]()
+    {
+        Run r = Start(&plan, 1);
+        r.stepOwnFought.insert(0x101);
+        return r;
+    };
+    for (bool seen : {true, false})
+    {
+        SetTuning(on);
+        Run r = start();
+        Facts f = home;
+        f.seen = seen;
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 2 && r.packRepulls == 0);
+        CHECK(r.note.find("pack cleared") != std::string::npos);
+    }
+    // In a fight with a stray only: the own fight ends without him. He fights a member: it does not, he still holds.
+    UnitFact stray = Engaged(Unit(0x900, 999, 30.0f));
+    stray.hostile = true;
+    Facts fight = home;
+    fight.anyInCombat = true;
+    fight.engagedRead = true;
+    fight.engagedUnits = {stray};
+    fight.ownFightRead = true;
+    fight.ownFightUnits = {left};
+    auto const fighting = [&start]()
+    {
+        Run r = start();
+        r.ownFightGuids.insert(0x101);
+        r.ownFightSeen = true;
+        r.ownFightCleared = true;
+        r.ownFightStep = 1;
+        return r;
+    };
+    {
+        Run r = fighting();
+        Tick(r, fight);
+        CHECK(r.state == State::Running && r.step == 2 && !r.ownFightGuids.count(0x101));
+    }
+    for (int way = 0; way < 2; ++way) // 0: in the engaged read, 1: on a member's own list
+    {
+        Run r = fighting();
+        Facts f = fight;
+        UnitFact him = Engaged(Unit(0x101, 10485, 20.0f));
+        him.hostile = true;
+        if (way == 0)
+            f.engagedUnits.push_back(him);
+        else
+        {
+            f.members = {Mem("Tanky", 0.0f)};
+            f.members.front().engaged = {him};
+        }
+        Tick(r, f);
+        CHECK(r.step == 1 && r.ownFightGuids.count(0x101));
+        CHECK(StepFightRecordHolds(r, f, left) && !StepFightLeftToLaterRow(f, left));
+    }
+    SetTuning(saved);
+    {
+        Run r = fighting();
+        Tick(r, fight);
+        CHECK(r.step == 1 && r.ownFightGuids.count(0x101));
+        Run quiet = start();
+        CHECK(Tick(quiet, home).empty());
+        CHECK(quiet.state == State::Running && quiet.step == 1);
+        CHECK(quiet.note.find("alive out of sight: waiting at the stand") != std::string::npos);
+    }
+}
+
 // Dire Maul West's gallery Spectres (Greater Invisibility 16380): the row's own formation is alive out of the read and
 // stealthed, so nothing of it can be pulled. The row is passed like a stealthed pack walked through (no 600 s wait, no
 // pause); it is passed from both places the away wait ran (the gate's out-of-sight hold with the point unseen, and the
@@ -130044,6 +130149,7 @@ int main()
     TestStandPullWaitsForItsFormationOutOfSight();
     TestStandPullAwayWaitPausesOnce();
     TestStandPullLeaveLaterRow();
+    TestLeftToLaterRowIsNoUnitOfThePresentFight();
     TestStandPullPassesAStealthedOwnFormation();
     TestStandPullHoldWalksMembersBack();
     TestStandPullPullWaitsForMembersOnTheStand();
