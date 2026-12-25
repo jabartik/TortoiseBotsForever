@@ -34,7 +34,7 @@ class MemberFloorRescueWiring(unittest.TestCase):
     def test_rows_that_part_the_party_and_members_placed_there_are_left(self):
         tick = body(RUN_CPP, "void MemberFloorRescueTick(")
         for part in ("PlanStepKind::MoveDirect", "PlanStepKind::Sneak", "PlanStepKind::Portal", "DungeonRun::InEvent(run)",
-                     "m.frozen || m.held || m.airborne", "m.staying && m.stayKnown", "run.routeReturn.count"):
+                     "m.frozen || m.held || m.airborne", "member->HasUnitState(UNIT_STATE_JUMPING)", "m.staying && m.stayKnown", "run.routeReturn.count"):
             self.assertIn(part, tick)
 
     def test_nobody_swimming_or_aboard_is_judged(self):
@@ -51,6 +51,22 @@ class MemberFloorRescueWiring(unittest.TestCase):
         self.assertIn("MesaLiftDir::None", RUN_CPP)
         self.assertIn("IsRidingLift() || lift->IsWaitingForLift()", RUN_CPP)
         self.assertIn("lastTransportEntry != 0", RUN_CPP)
+
+    def test_a_member_on_a_lift_deck_is_left_and_its_height_is_watched(self):
+        tick = body(RUN_CPP, "void MemberFloorRescueTick(")
+        self.assertIn("off.onDeck = std::fabs(m.z - f.leadZ) > offlevel::kDzYd && StandsOnLiftDeck(member);", tick)
+        self.assertIn("offlevel::Off(off, otherZ), m.z, nowMs, run.step", tick)
+        deck = body(RUN_CPP, "bool StandsOnLiftDeck(Player const* member)")
+        self.assertIn("FindNearestGameObjectOfType(GAMEOBJECT_TYPE_TRANSPORT", deck)
+        self.assertIn("offlevel::OnDeck(", deck)
+
+    def test_a_tick_without_a_rescue_changes_nothing_else(self):
+        # Before the rescue is due the tick only reads; its one own state is rec.offLevel, which nothing else reads.
+        tick = body(RUN_CPP, "void MemberFloorRescueTick(")
+        before = tick[:tick.index("offlevel::Due(")]
+        for part in ("Note(", "Issue(", "Teleport", "DropQueuedMovementOrders", "DungeonRun::Resume", "DungeonRun::Pause"):
+            self.assertNotIn(part, before)
+        self.assertEqual(RUN_CPP.count("offLevel"), tick.count("offLevel"))
 
     def test_the_teleport_goes_in_a_fight_too(self):
         tick = body(RUN_CPP, "void MemberFloorRescueTick(")
