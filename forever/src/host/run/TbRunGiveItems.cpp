@@ -317,7 +317,7 @@ void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
     if (!best)
         return;
     f.doorNeedRead = true;
-    f.doorNeedState = best->GetGoState() == GO_STATE_ACTIVE ? 1 : 0;
+    f.doorNeedState = best->GetGoState() == GO_STATE_READY ? 0 : 1;
     f.doorNeedX = best->GetPositionX();
     f.doorNeedY = best->GetPositionY();
     f.doorNeedZ = best->GetPositionZ();

@@ -105,9 +105,9 @@ TEMPLATE_NOTES = {
         "0: a bot-only start is refused when a needed blocking item is not carried (a door key never refuses the start: a rogue bot may pick it "
         "and the locked door is reported at the door later). Bots alone open a locked leg door with a living key holder, else a living rogue with "
         "enough Lockpicking, only on a walk that crosses the door with no live pack near it (a walk already under way is stopped first); a pack "
-        "behind the door that is the next pull is opened by the tank, and enemies at the door are no reason to walk through: the fight ends first "
-        "and the door is asked again. Up to three open orders 20 s apart; still shut, with no living opener or no live pack read, the run records "
-        "one door-walked-through event, counts it in the status and done note (a HELP in a proof run) and goes on",
+        "behind the door that is the next pull is opened by the tank, and with other enemies near it the party waits clear of the door, up to 60 s, "
+        "before it is opened. Up to three open orders 20 s apart; still shut or with no living opener the run goes on, and once the lead bot is "
+        "behind the shut door it records one door-walked-through event and counts it in the status and done note (a HELP in a proof run)",
     "AiPlayerbot.DungeonRunBotKeysForPlayers":
         "with a real player in the party, 1 lets the bots open a locked leg door and an open row's lock with a living key carrier or a living rogue "
         "whose own Lockpicking reaches it, hands the plan's key items to the bots and lets a player's tactical .bot order reach a bot of a running "
