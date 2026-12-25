@@ -177,6 +177,31 @@ int main()
         CHECK(MoveOutCollisionRouteRefused(noWalk, packs.data(), packs.size())); // why the guard is needed
     }
 
+    // N1: the walk ends where the core lets the pet stop, not 1.5 yd from the target's centre.
+    {
+        CHECK(PetAttackStopYd(1.5f, 0.3f, 0.5f, 0.0f, false) == 1.5f);                      // small bodies: the melee distance
+        CHECK(std::fabs(PetAttackStopYd(1.5f, 1.0f, 4.0f, 0.0f, false) - 5.0f) < 0.001f);   // a large enemy
+        CHECK(std::fabs(PetAttackStopYd(1.5f, 0.5f, 1.5f, 30.0f, true) - 32.0f) < 0.001f);  // an imp with Firebolt and sight
+        CHECK(std::fabs(PetAttackStopYd(1.5f, 0.5f, 1.5f, 30.0f, false) - 2.0f) < 0.001f);  // no sight: it walks up
+        auto const walks = [](float yd, float stop) {
+            return MoveOutCollisionWalkNeeded(P(yd, 0.0f, 10.0f), StandPullMeleeHitSpot(yd, 0.0f, 10.0f, 0.0f, 0.0f, 10.0f, stop));
+        };
+        CHECK(walks(25.0f, 1.5f));                                                // the old question: a walk
+        CHECK(!walks(25.0f, PetAttackStopYd(1.5f, 0.5f, 1.5f, 30.0f, true)));     // the imp at 25 yd stands still
+        CHECK(walks(25.0f, PetAttackStopYd(1.5f, 0.5f, 1.5f, 30.0f, false)));
+        CHECK(walks(4.0f, 1.5f));
+        CHECK(!walks(4.0f, PetAttackStopYd(1.5f, 1.0f, 4.0f, 0.0f, false)));      // a wolf at 4 yd from a large enemy
+        CHECK(walks(12.0f, PetAttackStopYd(1.5f, 1.0f, 4.0f, 0.0f, false)));
+    }
+
+    // N2: refused, then the bot's own next order is clear: the hold ends at once and the stance comes back.
+    {
+        PetIdleHoldState s;
+        CHECK(PetIdleHoldStep(s, PetIdleHoldEvent::Refused, Facts()).refuse && s.held);
+        PetIdleHoldResult const r = PetIdleHoldStep(s, PetIdleHoldEvent::Allowed, Facts(true, false, false, false, 102, 2000));
+        CHECK(!s.held && !r.refuse && r.restoreStance && r.why == PetIdleHoldWhy::Allowed);
+    }
+
     // M2: the pack's height gap is part of the same route question.
     {
         std::vector<StandPullIdlePack> above = {StandPullIdlePack{230.7f, 19.9f, 13.5f, 0.0f, 0, 7.5f}};
