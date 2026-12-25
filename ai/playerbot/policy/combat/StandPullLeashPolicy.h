@@ -139,6 +139,7 @@ namespace ai
         float radius = 0.0f; // the range it wakes on the member (PullAggroEstimatePolicy.h AggroWakeRangeYd)
         float z = 0.0f;      // the unit's own height: the reach is measured in 3D, as the core's is
         std::uint64_t id = 0; // the unit's guid key, for a reader that keeps what it learnt about this one unit
+        float floorYd = 0.0f; // height gap across which it still wakes; 0: any height
     };
 
     // The pull window's exemption lets a healer's support walk through, and the reach keeps its chosen casting point even when the
@@ -168,15 +169,50 @@ namespace ai
         return std::sqrt(ex * ex + ey * ey + ez * ez);
     }
 
+    // The part of the leg a-b inside the enemy's height limit (false: none of it). floorYd <= 0: any height, the whole leg.
+    inline bool StandPullLegOnFloor(StandPullWalkPoint const& a, StandPullWalkPoint const& b, float packZ,
+        float floorYd, StandPullWalkPoint& from, StandPullWalkPoint& to)
+    {
+        if (floorYd <= 0.0f)
+        {
+            from = a;
+            to = b;
+            return true;
+        }
+        float t0 = 0.0f, t1 = 1.0f;
+        float const dz = b.z - a.z;
+        if (dz == 0.0f)
+        {
+            if (std::fabs(a.z - packZ) > floorYd)
+                return false;
+        }
+        else
+        {
+            float const low = (packZ - floorYd - a.z) / dz;
+            float const high = (packZ + floorYd - a.z) / dz;
+            float const enter = low < high ? low : high;
+            float const leave = low < high ? high : low;
+            t0 = enter > t0 ? enter : t0;
+            t1 = leave < t1 ? leave : t1;
+            if (t0 > t1)
+                return false;
+        }
+        from = StandPullWalkPoint{a.x + t0 * (b.x - a.x), a.y + t0 * (b.y - a.y), a.z + t0 * dz};
+        to = StandPullWalkPoint{a.x + t1 * (b.x - a.x), a.y + t1 * (b.y - a.y), a.z + t1 * dz};
+        return true;
+    }
+
     // Whether any segment of the route (the member first, the destination last) passes one idle pack's aggro range and comes
     // closer to it than the member already stands. The range is 3D like the pack's reach: descending from a ledge above a unit
     // to its floor closes the distance even when the horizontal separation never shrinks. Per pack, so a caller can read a unit
     // and ask at once: the guard over the whole read then costs one route per unit and no list of packs to cut short.
+    // Only the part of a leg inside the height gap across which the pack wakes counts (StandPullLegOnFloor).
     //
     // The escape allowance ends where the route leaves the circle: a member the pack already reaches may walk out, not in, but a
     // walk that steps out and comes back in is no escape. It could not come closer than its start and still cross the guard, yet
     // it re-enters a range the member never woke the pack in (a wall between them at the start, a sight line the returning leg
-    // rounds). Every segment from the one that leaves the circle on is held to the full waking range.
+    // rounds). Every segment from the one that leaves the circle on is held to the full waking range. The allowance applies only
+    // when the start is inside both the range and the height gap.
     inline bool StandPullSupportWalkPassesIdlePack(StandPullWalkPoint const* route, std::size_t routeCount,
         StandPullIdlePack const& pack, float extraYd = 0.0f)
     {
@@ -185,13 +221,18 @@ namespace ai
         float const radius = pack.radius + extraYd;
         StandPullWalkPoint const centre{pack.x, pack.y, pack.z};
         float const here = StandPullLeashDistance(route[0].x, route[0].y, route[0].z, pack.x, pack.y, pack.z);
-        bool escaped = here >= radius;               // the member already stands outside: the full range from the first leg
+        bool const inHeight = pack.floorYd <= 0.0f || std::fabs(route[0].z - pack.z) <= pack.floorYd;
+        bool escaped = here >= radius || !inHeight;  // the member already stands outside: the full range from the first leg
         float const escapeRadius = radius < here ? radius : here;
         for (std::size_t i = 1; i < routeCount; ++i)
         {
-            if (StandPullSegmentDistanceYd(route[i - 1], route[i], centre) < (escaped ? radius : escapeRadius))
+            StandPullWalkPoint from, to;
+            if (StandPullLegOnFloor(route[i - 1], route[i], pack.z, pack.floorYd, from, to) &&
+                StandPullSegmentDistanceYd(from, to, centre) < (escaped ? radius : escapeRadius))
                 return true;
-            if (StandPullLeashDistance(route[i].x, route[i].y, route[i].z, pack.x, pack.y, pack.z) >= radius)
+            bool const endInHeight = pack.floorYd <= 0.0f || std::fabs(route[i].z - pack.z) <= pack.floorYd;
+            if (!endInHeight ||
+                StandPullLeashDistance(route[i].x, route[i].y, route[i].z, pack.x, pack.y, pack.z) >= radius)
                 escaped = true;
         }
         return false;
@@ -230,9 +271,14 @@ namespace ai
     {
         float const margin = reachYd > kStandPullIdlePackMarginYd ? reachYd : kStandPullIdlePackMarginYd;
         for (std::size_t p = 0; p < count; ++p)
-            if (packs[p].radius > 0.0f &&
-                StandPullLeashDistance(tx, ty, tz, packs[p].x, packs[p].y, packs[p].z) <= packs[p].radius + margin)
+        {
+            if (packs[p].radius <= 0.0f)
+                continue;
+            if (packs[p].floorYd > 0.0f && std::fabs(tz - packs[p].z) > packs[p].floorYd)
+                continue;
+            if (StandPullLeashDistance(tx, ty, tz, packs[p].x, packs[p].y, packs[p].z) <= packs[p].radius + margin)
                 return true;
+        }
         return false;
     }
 

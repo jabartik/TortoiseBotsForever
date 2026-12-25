@@ -1561,6 +1561,37 @@ static void TestIdleNoteNamesTheDoor()
     CHECK(note.find("pack (step 4") != std::string::npos);
 }
 
+// Every step kind is named in plain words, never its internal kind name or the row's comment.
+static void TestStepNameUsesPlainWordsForEveryKind()
+{
+    struct Row { PlanStepKind kind; char const* word; };
+    Row const rows[] = {
+        { PlanStepKind::None, "step" }, { PlanStepKind::Move, "move" }, { PlanStepKind::MoveDirect, "move" },
+        { PlanStepKind::Pull, "pack" }, { PlanStepKind::Boss, "boss" }, { PlanStepKind::Loot, "loot" },
+        { PlanStepKind::Open, "open" }, { PlanStepKind::UseItem, "use" }, { PlanStepKind::WaitObject, "wait" },
+        { PlanStepKind::WaitClear, "wait" }, { PlanStepKind::Rest, "rest" }, { PlanStepKind::Ritual, "use" },
+        { PlanStepKind::Hold, "hold" }, { PlanStepKind::Gossip, "talk" }, { PlanStepKind::UseOn, "use" },
+        { PlanStepKind::Quest, "talk" }, { PlanStepKind::Portal, "portal" }, { PlanStepKind::Lua, "event" },
+        { PlanStepKind::Sneak, "sneak" },
+    };
+    for (Row const& row : rows)
+    {
+        DungeonPlan plan;
+        PlanStep s = At(row.kind, 40);
+        s.label = "wait until no hostile: Killing Sneed's Shredder (642) ejects Sneed (643; spell 5141)";
+        plan.steps = { s };
+        Run r;
+        r.plan = &plan;
+        std::string const name = PL::StepName(r, 0);
+        CHECK(!name.empty());
+        CHECK(name.find('_') == std::string::npos);
+        CHECK(name.find("wait until no hostile") == std::string::npos);
+        CHECK(name.find("Sneed") == std::string::npos);
+        std::string const prefix = std::string(row.word) + " (step 1";
+        CHECK(name.compare(0, prefix.size(), prefix) == 0);
+    }
+}
+
 static void TestOtherTeamDoesNotHoldTheEnd()
 {
     DungeonPlan plan = Route();
@@ -1952,6 +1983,7 @@ int main()
     TestPlacelessUseItem();
     TestPathCheck();
     TestIdleNoteNamesTheDoor();
+    TestStepNameUsesPlainWordsForEveryKind();
     TestOtherTeamDoesNotHoldTheEnd();
     TestMovedSince();
     TestDeadLeaderIsGoneBackFor();

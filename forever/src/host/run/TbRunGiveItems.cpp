@@ -102,6 +102,7 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
 #include <unordered_map>
 #include "host/TbH3.h"
 #include "host/run/TbRunSneak.h"
+#include "host/run/TbRunTasks.h"
 #include "runtime/RunItemNeedFacts.h"
 #include "runtime/RunItemNeedPolicy.h"
 
@@ -110,12 +111,14 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
 #include "Log.h"
 #include "ObjectAccessor.h"
 
+#include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "runtime/DungeonRunPolicy.h"
 
 #include <algorithm>
 #include <list>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace TortoiseBots
@@ -137,6 +140,8 @@ std::vector<RunItemNeed::Member> ReadNeedParty(Player* lead, std::vector<uint32>
         RunItemNeed::Member self;
         self.name = lead->GetName();
         self.bot = BotMgr::Instance().IsBot(lead->GetGUID());
+        self.alive = lead->IsAlive();
+        self.tank = self.bot && PlayerbotAI::IsTank(lead);
         for (uint32 item : items)
             if (item && lead->HasItemCount(item, 1, false))
                 self.carries.push_back(item);
@@ -161,6 +166,7 @@ std::vector<RunItemNeed::Member> ReadNeedParty(Player* lead, std::vector<uint32>
                 RunItemNeed::Member offline;
                 offline.name = slot.name;
                 offline.bot = false;
+                offline.alive = false;
                 out.push_back(std::move(offline));
             }
             continue;
@@ -168,6 +174,8 @@ std::vector<RunItemNeed::Member> ReadNeedParty(Player* lead, std::vector<uint32>
         RunItemNeed::Member entry;
         entry.name = member->GetName();
         entry.bot = isBot;
+        entry.alive = member->IsAlive();
+        entry.tank = isBot && PlayerbotAI::IsTank(member);
         if (!isBot)
             entry.lockpick = member->GetSkillValue(SKILL_LOCKPICKING);
         for (uint32 item : items)
@@ -388,10 +396,33 @@ void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
     if (!best)
         return;
     f.doorNeedRead = true;
-    f.doorNeedState = best->GetGoState() == GO_STATE_ACTIVE ? 1 : 0;
+    f.doorNeedState = best->GetGoState() == GO_STATE_READY ? 0 : 1;
     f.doorNeedX = best->GetPositionX();
     f.doorNeedY = best->GetPositionY();
     f.doorNeedZ = best->GetPositionZ();
+    // The rogue bot that picks this lock (DungeonRun::DoorBot), when the party has one: tank bots first, so a pack
+    // behind the door is met by the tank.
+    std::vector<DungeonRun::LockBot> rogues;
+    std::vector<std::pair<Group::MemberSlot const*, Player*>> members;
+    if (Group* group = lead->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* member = ObjectAccessor::FindPlayer(slot.guid); InWorldPlayer(member))
+                members.push_back({&slot, member});
+    auto addRogues = [&](bool tanksOnly)
+    {
+        for (auto const& [slotPtr, member] : members)
+        {
+            Group::MemberSlot const& slot = *slotPtr;
+            bool const botMember = BotMgr::Instance().IsBot(slot.guid);
+            if (tanksOnly != (botMember && PlayerbotAI::IsTank(member)))
+                continue;
+            rogues.push_back({member->GetName(), BotMgr::Instance().IsBot(slot.guid) && member->IsAlive() && member->FindMap() == lead->FindMap(),
+                member->GetSkillValue(SKILL_LOCKPICKING)});
+        }
+    };
+    addRogues(true);
+    addRogues(false);
+    f.doorNeedPicker = DungeonRun::LockPicker(rogues, tasks::LockpickingNeeded(lead, best));
 }
 
 void GiveNeeded(RunRec& rec, Player* lead, std::vector<RunItemNeed::GiveOrder> const& orders)

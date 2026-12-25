@@ -91,6 +91,7 @@ auto& RunLeads(){return leads;}
 std::map<int,int> holds;
 auto& RunHolds(){return holds;}
 void WriteStay(PlayerbotAI*,float,float,float,int){}
+void SyncRunReturnToStay(Player*){}
 void RememberLeadStand(Player*){holds[1]=1;}
 void MarkRunAttackTarget(PlayerbotAI*,bool,int){}
 bool AttackThroughMark(Player*,PlayerbotAI* ai,Player*,int unit,char const*, bool runIssued) {ai->selected=unit; return true;}

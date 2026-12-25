@@ -4,6 +4,7 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/strategy/Value.h"
 #include "PartyMemberValue.h"
+#include "TargetChangeNote.h"
 
 namespace ai
 {
@@ -20,7 +21,8 @@ namespace ai
 
     private:
         std::vector<Player*> GetPartyMembers();
-	};
+        TargetPickNote lastTargetPick;
+    };
 
     // The group's tank jobs in one order (RaidTankRolePolicy.h): raid Main
     // Tank flag, then a tank Main Assist, then promoted raid assistants

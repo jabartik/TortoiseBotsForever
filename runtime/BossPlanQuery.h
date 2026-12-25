@@ -42,6 +42,10 @@ bool SkipsSeats(Player* bot, std::uint32_t bossEntry);
 void NoteMark(Group* group, ObjectGuid unit, bool byRun);
 bool IsRunMark(Group* group, ObjectGuid unit);
 
+// The unit a real player's own raid icon packet put the group's skull on, while the skull is still there (empty: none).
+// The run neither moves nor takes off that skull.
+ObjectGuid PlayerSkull(Group* group);
+
 // The bot's engine tick, before its own AI: a plan change takes hold at once.
 void BeforeTick(Player* bot, PlayerbotAI* ai);
 }

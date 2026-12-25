@@ -167,6 +167,15 @@ void HunterStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
                              new NextAction("mongoose bite", ACTION_NORMAL + 0.5f),
                              new NextAction("wing clip", ACTION_NORMAL), NULL)));
 
+    // Stuck in the shot's dead zone with no step out left: face the tank-held mob in melee reach and swing
+    // without a kit switch or reach walk; Wing Clip a mob that hits the hunter. Off unless HunterStuckMelee.
+    triggers.push_back(new TriggerNode(
+        "hunter stuck melee",
+        NextAction::array(0, new NextAction("hunter stuck melee", ACTION_NORMAL + 1.5f),
+                             new NextAction("raptor strike", ACTION_NORMAL + 1.2f),
+                             new NextAction("mongoose bite", ACTION_NORMAL + 0.7f),
+                             new NextAction("wing clip on attacker", ACTION_NORMAL + 0.2f), NULL)));
+
     // PET-5: last resort below the HunterPetStrategy "call pet" node — the
     // engine falls through to this only when Call Pet is impossible
     // (unknown, on cooldown). Instant call strictly dominates the 20s tame.
@@ -236,7 +245,7 @@ void HunterPveStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     ClassPveStrategy::InitCombatTriggers(triggers);
 
-    // Traps must be on ACTION_INTERRUPT or higher due to its movements and chained actions
+    // Traps must be on ACTION_INTERRUPT or higher. They share one cooldown: freeze first, then explosive, frost, immolation.
     triggers.push_back(new TriggerNode(
         "often",
         NextAction::array(0, new NextAction("immolation trap on target", ACTION_INTERRUPT), NULL)));
@@ -285,10 +294,10 @@ void HunterAoeStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     AoeStrategy::InitCombatTriggers(triggers);
 
-    // Traps must be on ACTION_INTERRUPT or higher due to its movements and chained actions
+    // Traps must be on ACTION_INTERRUPT or higher. They share one cooldown: freeze first, then explosive, frost, immolation.
     triggers.push_back(new TriggerNode(
         "explosive trap",
-        NextAction::array(0, new NextAction("explosive trap on target", ACTION_INTERRUPT), NULL)));
+        NextAction::array(0, new NextAction("explosive trap on target", ACTION_INTERRUPT + 0.6f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "ranged medium aoe::volley",
@@ -443,15 +452,15 @@ void HunterCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcStrategy::InitCombatTriggers(triggers);
 
-    // Traps must be on ACTION_INTERRUPT or higher due to its movements and chained actions
+    // Traps must be on ACTION_INTERRUPT or higher. They share one cooldown: freeze first, then explosive, frost, immolation.
     triggers.push_back(new TriggerNode(
         "freezing trap",
         NextAction::array(0, new NextAction("freezing trap on cc", ACTION_INTERRUPT + 1), NULL)));
 
-    // Traps must be on ACTION_INTERRUPT or higher due to its movements and chained actions
+    // Traps must be on ACTION_INTERRUPT or higher. They share one cooldown: freeze first, then explosive, frost, immolation.
     triggers.push_back(new TriggerNode(
         "frost trap",
-        NextAction::array(0, new NextAction("frost trap on target", ACTION_INTERRUPT), NULL)));
+        NextAction::array(0, new NextAction("frost trap on target", ACTION_INTERRUPT + 0.3f), NULL)));
 
     triggers.push_back(new TriggerNode(
         "scare beast",
@@ -467,7 +476,7 @@ void HunterCcPvpStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
 {
     CcPvpStrategy::InitCombatTriggers(triggers);
 
-    // Traps must be on ACTION_INTERRUPT or higher due to its movements and chained actions
+    // Traps must be on ACTION_INTERRUPT or higher. They share one cooldown: freeze first, then explosive, frost, immolation.
     triggers.push_back(new TriggerNode(
         "target of attacker close",
         NextAction::array(0, new NextAction("freezing trap in place", ACTION_INTERRUPT + 3), NULL)));

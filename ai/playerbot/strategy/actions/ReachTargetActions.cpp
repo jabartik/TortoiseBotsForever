@@ -3,6 +3,8 @@
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/Engine.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "playerbot/HunterSwitchPolicy.h"
+#include "playerbot/policy/combat/MoveOutCollisionPolicy.h"
 #include "playerbot/policy/combat/WaitStepPolicy.h"
 #include "playerbot/policy/combat/FightTetherPolicy.h"
 #include "playerbot/policy/combat/LedgeHoldPolicy.h"
@@ -11,7 +13,18 @@
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/FormationStationPolicy.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
+#include "playerbot/SideRoomGlue.h"
+#include "playerbot/policy/combat/SideRoomPolicy.h"
+#include "playerbot/BossTacticsMgr.h"
 #include "runtime/PlayerbotAIStorage.h"
+#include "ObjectAccessor.h"
+#include "ClosedDoorShape.h"
+#include "TbBotMgr.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "CellImpl.h"
+#include "Creature.h"
+#include "Group.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/PullAggroEstimatePolicy.h"   // AggroWakeRangeYd: the idle pack's waking range against the member
 #include "host/TbCoreGlue.h"
@@ -28,9 +41,12 @@
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "Config.h"
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <list>
+#include <memory>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace
@@ -124,6 +140,27 @@ static float StandPullIdlePackRadius(PlayerbotAI* ai, Player* bot, ObjectGuid co
         bot->GetCombatReach());
 }
 
+// TortoiseBots.Run.IdlePackFloor: 0 off (the plain 3D distance), else the height gap across which the core's CanStartAttack
+// lets this non-flying creature wake (CREATURE_Z_ATTACK_RANGE + its combat distance + both combat reaches) plus the route margin.
+// Read once per scan (the key's config lookup is not per idle unit). A flyer has no floor: 0 (any height).
+static bool StandPullIdlePackFloorOn()
+{
+    static std::atomic<bool> quiet{false};
+    bool const quietRead = quiet.exchange(true, std::memory_order_relaxed);
+    return sConfigMgr->GetBoolDefault("TortoiseBots.Run.IdlePackFloor", false, quietRead);
+}
+
+static float StandPullIdlePackFloorYd(Player* bot, Unit* unit, bool floorOn)
+{
+    if (!floorOn || !bot || !unit || !unit->IsInWorld())
+        return 0.0f;
+    Creature* const creature = unit->ToCreature();
+    if (!creature || creature->CanFly())
+        return 0.0f;
+    return CREATURE_Z_ATTACK_RANGE + creature->m_CombatDistance + creature->GetCombatReach() + bot->GetCombatReach() +
+        ai::kStandPullIdlePackRouteMarginYd;
+}
+
 // Whether `target` stands inside an idle unit's waking range plus the member's reach (StandPullTargetNearIdlePack): a walk
 // toward it wakes the pack beside it. The read is the support walk's own (possible targets no los), every idle unit of it but the
 // target itself, asked one by one until one covers it: no fixed number of units is read (the dangerous one need not come first).
@@ -134,6 +171,7 @@ bool StandPullTargetNearIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
         *packGuid = ObjectGuid();
     if (!ai || !ai->GetAiObjectContext() || !target || !target->IsInWorld())
         return false;
+    bool const floorOn = StandPullIdlePackFloorOn();
     float const tx = target->GetPositionX(), ty = target->GetPositionY(), tz = target->GetPositionZ();
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
     {
@@ -145,7 +183,8 @@ bool StandPullTargetNearIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
         Unit* const unit = ai->GetUnit(guid);
         if (!unit)
             continue;
-        ai::StandPullIdlePack const pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()};
+        ai::StandPullIdlePack pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()};
+        pack.floorYd = StandPullIdlePackFloorYd(bot, unit, floorOn);
         if (ai::StandPullTargetNearIdlePack(tx, ty, tz, &pack, 1, reachYd))
         {
             if (packGuid)
@@ -169,6 +208,7 @@ bool StandPullWalkEntersIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
         *packGuid = ObjectGuid();
     if (!ai || !ai->GetAiObjectContext() || !bot || !target || !target->IsInWorld() || !bot->GetMap())
         return false;
+    bool const floorOn = StandPullIdlePackFloorOn();
     std::vector<ai::StandPullIdlePack> packs;
     std::vector<ObjectGuid> guids;
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
@@ -181,7 +221,9 @@ bool StandPullWalkEntersIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
         Unit* const unit = ai->GetUnit(guid);
         if (!unit || !unit->IsInWorld())
             continue;
-        packs.push_back(ai::StandPullIdlePack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()});
+        ai::StandPullIdlePack pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()};
+        pack.floorYd = StandPullIdlePackFloorYd(bot, unit, floorOn);
+        packs.push_back(pack);
         guids.push_back(guid);
     }
     if (packs.empty())
@@ -224,6 +266,12 @@ bool StandPullWalkEntersIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
     return false;
 }
 
+// TortoiseBots.Run.HoldClearOfIdle: a crowd-controlled enemy is no attacker of the party and no tank target for the leash.
+static bool StandPullUnitWaits(PlayerbotAI* ai, Player* bot, Unit* unit)
+{
+    return ai::ClearOfIdleStepsOn(bot) && ai::FindNonCcTargetStrategy::IsCrowdControlled(ai, unit);
+}
+
 // The tank's reach toward `target` under the leash (StandPullTankReach: a unit past the chase edge that is on nobody else, for
 // the whole fight, is held; one on another member past kStandPullTankPickupYd too, and one standing inside an idle pack's waking
 // range whatever else): true when held, and then a chase of THIS target under way ends (the tank stands where it is; a dodge, a
@@ -231,18 +279,20 @@ bool StandPullWalkEntersIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
 // (StandPullHoldStallsPull) is reported to the run, which pauses: the party is shot at from past an idle pack and nothing will
 // move it by itself.
 ai::StandPullReach StandPullTankHeld(PlayerbotAI* ai, Player* bot, Unit* target, ai::StandPullLeash const& leash,
-    ai::StandPullReachFacts& facts, float& wx, float& wy, float& wz)
+    ai::StandPullReachFacts& facts, float& wx, float& wy, float& wz, ObjectGuid* routePack = nullptr)
 {
     wx = 0.0f;
     wy = 0.0f;
     wz = 0.0f;
+    if (routePack)
+        *routePack = ObjectGuid();
     facts.tx = target->GetPositionX();
     facts.ty = target->GetPositionY();
     facts.tz = target->GetPositionZ();
     Unit* const victim = target->GetVictim();
     Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
     // Another member of the party: a unit on the tank itself is where the tank stands.
-    facts.targetHitsParty = victimOwner && victimOwner != bot && bot->IsInSameRaidWith(victimOwner);
+    facts.targetHitsParty = victimOwner && victimOwner != bot && bot->IsInSameRaidWith(victimOwner) && !StandPullUnitWaits(ai, bot, target);
     facts.fleeing = TortoiseBots::run::UnitIsFleeing(target); // a runner is the tank's to go after
     // The tank's walk ends at the core's walk spacing (AiPlayerbot.MeleeDistance, 1.5 yd), the hit spot its move stops at; the
     // core's melee range counts both bodies' reaches (never below 5 yd) and is kept for tankReaches and the stall report only.
@@ -262,6 +312,8 @@ ai::StandPullReach StandPullTankHeld(PlayerbotAI* ai, Player* bot, Unit* target,
         facts.targetNearIdlePack = StandPullTargetNearIdlePackRead(ai, bot, target, meleeRange, &blocker);
         facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, sPlayerbotAIConfig.meleeDistance, nullptr,
             &routeBlocker);
+        if (routePack)
+            *routePack = facts.idlePackWalkEnters ? routeBlocker : ObjectGuid();
         if (facts.idlePackWalkEnters || !facts.targetNearIdlePack)
             blocker = routeBlocker; // a route hold names the unit the walk enters
     }
@@ -536,23 +588,57 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
     // reaches keep the leash; only this order's unit is exempt, and only while it is the ordered one.
     if (StandPullPlayerOrdered(ai, target))
         return 0;
+    StandPullReachFacts facts;
+    LastMovement& lastMovement = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    auto const noteHeld = [&](ObjectGuid const& packGuid)
+    {
+        lastMovement.heldReason = facts.idlePackWalkEnters ? MOVE_FAIL_HELD_IDLE_PACK : MOVE_FAIL_HELD_STAND;
+        lastMovement.heldEntry = 0;
+        if (facts.idlePackWalkEnters && !packGuid.IsEmpty())
+        {
+            Unit* const pack = ai->GetUnit(packGuid);
+            if (pack)
+                lastMovement.heldEntry = pack->GetEntry();
+        }
+    };
     bool const tank = PlayerbotAI::IsTank(bot, true);
+    ObjectGuid packGuid;
     // gnome-full-1517: the tank's step-long outer bound sits before the leash read: in the evidence the leash was gone, and this must hold then.
     if (tank && StandChaseVetoHeld(bot, target))
+    {
+        noteHeld(ObjectGuid());
         return 1;
+    }
     StandPullLeash leash;
-    StandPullReachFacts facts;
     uint64_t tankTarget = 0;
-    if (!TortoiseBots::run::StandLeashOfMember(bot, leash, facts.tankFighting, tankTarget))
-        return (tank && HoldTankHeld(bot, target)) ? 1 : 0; // fu-holdleash: a sweeping hold's leash, no stand pull to read
+    if (!TortoiseBots::run::StandLeashOfMember(bot, leash, facts.tankFighting, tankTarget)) // fu-holdleash: a sweeping hold's leash, no stand pull to read
+    {
+        if (tank && HoldTankHeld(bot, target))
+        {
+            noteHeld(ObjectGuid());
+            return 1;
+        }
+        return 0;
+    }
     leash.on = true;
     if (tank)
     {
-        ai::StandPullReach const tankVerdict = StandPullTankHeld(ai, bot, target, leash, facts, wx, wy, wz);
+        ObjectGuid tankPack;
+        ai::StandPullReach const tankVerdict = StandPullTankHeld(ai, bot, target, leash, facts, wx, wy, wz, &tankPack);
         if (tankVerdict == ai::StandPullReach::Free)
-            return HoldTankHeld(bot, target) ? 1 : 0;
+        {
+            if (HoldTankHeld(bot, target))
+            {
+                noteHeld(ObjectGuid());
+                return 1;
+            }
+            return 0;
+        }
         if (tankVerdict == ai::StandPullReach::Hold)
+        {
+            noteHeld(tankPack);
             return 1;
+        }
         // EdgeMove: the hit-spot point move shares the members' throttle and safety checks below.
     }
     else
@@ -569,12 +655,12 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
     // its hit spot is asked, whole and with a margin, not the target's spot. During a give-up release the same fact keeps the
     // member with a tank the pack still holds.
     if (facts.melee)
-        facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack);
+        facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack, &packGuid);
     facts.reachYd = reachYd;
-    facts.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(target->GetGUID());
+    facts.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(target->GetGUID()) && !StandPullUnitWaits(ai, bot, target);
     Unit* const victim = target->GetVictim();
     Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-    facts.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
+    facts.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner)) && !StandPullUnitWaits(ai, bot, target);
     StandPullReach verdict = StandPullReachOnFloor(bot, leash, facts, wx, wy, wz);
     if (verdict == StandPullReach::Free)
         return 0;
@@ -612,7 +698,10 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
         mm.MoveIdle();
     }
     if (verdict == StandPullReach::Hold)
+    {
+        noteHeld(packGuid);
         return 1;
+    }
     }
     // A point move (to the edge toward the target, or back to it): one per member per kStandPullWalkBackMs (the map's
     // own thread owns its bots: one table per thread), held in between.
@@ -621,14 +710,20 @@ int ai::StandPullLeashVerdict(PlayerbotAI* ai, Player* bot, Unit* target, float 
     uint64 const key = TortoiseBots::guid::Key(bot->GetGUID());
     auto const last = lastMove.find(key);
     if (last != lastMove.end() && now - last->second < kStandPullWalkBackMs)
+    {
+        noteHeld(packGuid);
         return 1;
+    }
     if (lastMove.size() > 4096)
         lastMove.clear();
     lastMove[key] = now;
     // The walk goes into a live mine's ring (#1080): the member stays where it is for this window, no walk into the blast.
     // A healer stays too where the walk would take him out of sight of a friend he has to heal (HealSightWalkPolicy.h).
     if (StandPullWalkEntersMineRing(bot, wx, wy, wz) || HealSightBlindSpot(ai, bot, wx, wy, wz))
+    {
+        noteHeld(packGuid);
         return 1;
+    }
     return 2;
 }
 
@@ -670,7 +765,7 @@ bool ai::StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, f
         facts.reachYd = sPlayerbotAIConfig.meleeDistance;
         Unit* const victim = target->GetVictim();
         Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-        facts.targetHitsParty = victimOwner && victimOwner != bot && bot->IsInSameRaidWith(victimOwner);
+        facts.targetHitsParty = victimOwner && victimOwner != bot && bot->IsInSameRaidWith(victimOwner) && !StandPullUnitWaits(ai, bot, target);
         facts.fleeing = TortoiseBots::run::UnitIsFleeing(target);
         facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, sPlayerbotAIConfig.meleeDistance,
             &facts.targetNearIdlePack);
@@ -692,10 +787,10 @@ bool ai::StandPullLeashHoldsTarget(PlayerbotAI* ai, Player* bot, Unit* target, f
     facts.ty = target->GetPositionY();
     facts.tz = target->GetPositionZ();
     facts.reachYd = reachYd;
-    facts.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(target->GetGUID());
+    facts.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(target->GetGUID()) && !StandPullUnitWaits(ai, bot, target);
     Unit* const victim = target->GetVictim();
     Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-    facts.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
+    facts.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner)) && !StandPullUnitWaits(ai, bot, target);
     if (facts.melee)
         facts.idlePackWalkEnters = StandPullWalkEntersIdlePackRead(ai, bot, target, reachYd, &facts.targetNearIdlePack);
     float wx = 0.0f, wy = 0.0f, wz = 0.0f;
@@ -785,10 +880,10 @@ bool ai::StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float&
         reach.ty = target->GetPositionY();
         reach.tz = target->GetPositionZ();
         reach.reachYd = reach.melee ? sPlayerbotAIConfig.meleeDistance : ai->GetRange("spell");
-        reach.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(target->GetGUID());
+        reach.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(target->GetGUID()) && !StandPullUnitWaits(ai, bot, target);
         Unit* const victim = target->GetVictim();
         Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-        reach.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
+        reach.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner)) && !StandPullUnitWaits(ai, bot, target);
     }
     // A chase under way is the same walk a new reach would hold: during a release a melee member whose chased unit stands inside
     // an idle pack's waking range ends that chase here. Its reach is not asked again once it stands in the unit's range, so the
@@ -935,6 +1030,7 @@ void StandLeashScanIdlePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosi
 {
     anyIdle = false;
     crosses = false;
+    bool const floorOn = StandPullIdlePackFloorOn();
     std::vector<ai::StandPullWalkPoint> points;
     if (route && route->size() >= 2)
     {
@@ -959,8 +1055,9 @@ void StandLeashScanIdlePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosi
         if (points.size() < 2)
             continue;
         Unit* const unit = ai->GetUnit(guid);
-        if (ai::StandPullSupportWalkPassesIdlePack(points.data(), points.size(),
-                ai::StandPullIdlePack{unit->GetPositionX(), unit->GetPositionY(), radius + slackYd, unit->GetPositionZ()}))
+        ai::StandPullIdlePack pack{unit->GetPositionX(), unit->GetPositionY(), radius + slackYd, unit->GetPositionZ()};
+        pack.floorYd = StandPullIdlePackFloorYd(bot, unit, floorOn);
+        if (ai::StandPullSupportWalkPassesIdlePack(points.data(), points.size(), pack))
         {
             crosses = true;
             return;
@@ -1075,6 +1172,7 @@ static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::
 {
     if (!ai || !bot || !ai->GetAiObjectContext())
         return false;
+    bool const floorOn = StandPullIdlePackFloorOn();
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
     {
         float const radius = StandPullIdlePackRadius(ai, bot, guid);
@@ -1083,8 +1181,10 @@ static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::
         Unit* const unit = ai->GetUnit(guid);
         if (!unit || !unit->IsInWorld())
             continue;
-        out.push_back(ai::StandPullIdlePack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ(),
-            TortoiseBots::guid::Key(guid)});
+        ai::StandPullIdlePack pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ(),
+            TortoiseBots::guid::Key(guid)};
+        pack.floorYd = StandPullIdlePackFloorYd(bot, unit, floorOn);
+        out.push_back(pack);
     }
     return true;
 }
@@ -1242,6 +1342,77 @@ void ai::FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, Unit* leader, std:
         }
     }
     out.insert(out.end(), read.packs.begin(), read.packs.end());
+}
+
+// MoveOutCollisionPolicy.h: the idle enemies a crowd sidestep is refused toward, read once for the whole search (the leash's
+// own read, no run-role filter: dungeons and raids, bot-led and player-led).
+void ai::CollisionIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out)
+{
+    out.clear();
+    StandLeashIdlePacksOf(ai, bot, out);
+}
+
+// TortoiseBots.Run.HoldClearOfIdle: whether a bot-led dungeon run (never a raid) holds its side steps, pet orders and
+// stand-leash facts clear of sleeping packs. The key is asked first: off, no map or run is read.
+bool ai::ClearOfIdleStepsOn(Player* bot)
+{
+    if (!TortoiseBots::run::tuning::HoldClearOfIdleOn())
+        return false;
+    if (!bot || !bot->IsInWorld() || !bot->GetMap())
+        return false;
+    Map* const map = bot->GetMap();
+    return map->IsDungeon() && !map->IsRaid() && TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
+}
+
+// Whether the walk from `from` to `to` (the navmesh route, straight where none is found) enters an idle pack's waking range
+// plus kMoveOutCollisionWakeMarginYd. No pack: no wake.
+bool ai::WalkWakesIdlePack(Player* bot, WorldPosition const& from, WorldPosition const& to,
+    std::vector<StandPullIdlePack> const& allPacks)
+{
+    if (!bot || allPacks.empty())
+        return false;
+    std::vector<WorldPosition> const path = from.GetPathTo(to, bot);
+    std::vector<StandPullWalkPoint> route;
+    route.reserve(path.size() + 2);
+    route.push_back(StandPullWalkPoint{from.getX(), from.getY(), from.getZ()});
+    for (WorldPosition const& point : path)
+        route.push_back(StandPullWalkPoint{point.getX(), point.getY(), point.getZ()});
+    route.push_back(StandPullWalkPoint{to.getX(), to.getY(), to.getZ()});
+    // Only a pack that can see the walk (somewhere on its route) can wake; a wall hides it.
+    std::vector<StandPullIdlePack> packs;
+    packs.reserve(allPacks.size());
+    for (StandPullIdlePack const& pack : allPacks)
+    {
+        for (StandPullWalkPoint const& point : route)
+            if (ai::FormationPackSeen(bot, point.x, point.y, point.z, pack))
+            {
+                packs.push_back(pack);
+                break;
+            }
+    }
+    if (packs.empty())
+        return false;
+    for (StandPullIdlePack const& pack : packs)
+        if (!ai::HunterStepOutPackAllowed(true, 0.0f, 0.0f, route, pack))
+            return true;
+    return false;
+}
+
+// The hold-clear-of-idle refusal line: one per bot per 5 s.
+void ai::IdleStepRefusedLog(Player* bot, char const* action)
+{
+    if (!bot)
+        return;
+    thread_local std::unordered_map<uint64, uint32> lastLog;
+    uint32 const now = WorldTimer::getMSTime();
+    uint64 const key = TortoiseBots::guid::Key(bot->GetGUID());
+    auto const last = lastLog.find(key);
+    if (last != lastLog.end() && now - last->second < 5000)
+        return;
+    if (lastLog.size() > 4096)
+        lastLog.clear();
+    lastLog[key] = now;
+    sLog.outString("TortoiseBots: hold-clear-of-idle: %s keeps its place (%s)", (bot->GetName()).c_str(), action);
 }
 
 // Whether the point (x, y, z) has sight of the enemy: one behind a wall does not wake there.
@@ -1492,10 +1663,10 @@ bool ai::StandLeashFallbackLandingAllowed(PlayerbotAI* ai, Player* bot, WorldObj
     rf.tz = unit->GetPositionZ();
     rf.reachYd = StandLeashFallbackReachYd(reachYd, melee, sPlayerbotAIConfig.meleeDistance, ai->GetRange("spell"));
     rf.tankFighting = tankFighting;
-    rf.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(unit->GetGUID());
+    rf.tanksTarget = tankTarget && tankTarget == TortoiseBots::guid::Key(unit->GetGUID()) && !StandPullUnitWaits(ai, bot, unit);
     Unit* const victim = unit->GetVictim();
     Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
-    rf.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner));
+    rf.targetHitsParty = victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner)) && !StandPullUnitWaits(ai, bot, unit);
     bool const defence = rf.targetHitsParty || (rf.melee && rf.tanksTarget);
     float const targetDist = StandPullLeashDistance(rf.tx, rf.ty, rf.tz, leash.x, leash.y, leash.z);
     float const limit = defence && rf.melee ? kStandPullChaseYd : StandPullLeashLimitYd(leash, rf.melee);
@@ -1518,6 +1689,8 @@ bool ai::StandLeashFallbackLandingAllowed(PlayerbotAI* ai, Player* bot, WorldObj
             py = leash.y + (rf.ty - leash.y) * k;
             pz = leash.z + (rf.tz - leash.z) * k;
         }
+        bool const back = botDist > limit + kStandPullEdgeMarginYd;
+        StandPullWalkFloored(bot, leash.z, back ? rf.bz : rf.tz, px, py, pz);
         rf.pointSees = StandPullPointSees(bot, unit, px, py, pz);
     }
     return StandPullReachPointAllowed(leash, rf, x, y, z);
@@ -2311,6 +2484,8 @@ bool ReadFightTether(PlayerbotAI* ai, Player* bot, ai::FightTether& tether, ai::
         }
         read.ms = now ? now : 1;
         read.on = TortoiseBots::run::FightTetherOfMember(bot, read.tether);
+        if (read.on)
+            read.tether.sideRoomReturn = SideRoomFight(bot) && !SideRoomCutOff(ai, bot);
         read.seesTank = true;
         if (read.on && healer && read.tether.tankAlive)
             read.seesTank = PointSeesPoint(bot, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
@@ -3020,6 +3195,393 @@ bool ShortenOutOfHazards(PlayerbotAI* ai, Player* bot, ai::FightTether const& te
 }
 }
 
+// TortoiseBots.Run.SideRoomGates (SideRoomPolicy.h): the Gandling side-room fight and its shut published doors. All door
+// tests read the published snapshot (safe off the map thread); the map's own door grid read and the core's global
+// PathGenerator door switch are never touched.
+namespace
+{
+static bool SideRoomFightScan(Player* bot, std::uint32_t* roomAdd, ObjectGuid* bossGuid, float* bossX, float* bossY, float* bossZ)
+{
+    if (!TortoiseBots::run::tuning::SideRoomGatesOn())
+        return false;
+    if (!bot || !bot->IsInWorld())
+        return false;
+    Map* const map = bot->GetMap();
+    if (!map || !map->IsNonRaidDungeon())
+        return false;
+    if (TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty())
+        return false;
+    Group* const group = bot->GetGroup();
+    bool allBots = group != nullptr;
+    if (group)
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (!TortoiseBots::BotMgr::Instance().IsBot(slot.guid))
+            {
+                allBots = false;
+                break;
+            }
+    if (!allBots)
+        return false;
+    std::vector<ai::BossTacticRow> const rows = ai::GetBossTactics().RowsOnMap(bot->GetMapId());
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> bosses;
+    for (ai::BossTacticRow const& row : rows)
+        if (row.kind == ai::BossTacticKind::TankIgnore)
+        {
+            bool seen = false;
+            for (auto const& boss : bosses)
+                if (boss.first == row.bossEntry)
+                {
+                    seen = true;
+                    break;
+                }
+            if (!seen)
+                bosses.emplace_back(row.bossEntry, row.targetEntry);
+        }
+    if (bosses.empty())
+        return false;
+    bool bossFights = false;
+    std::uint32_t foundTarget = 0;
+    ObjectGuid foundGuid;
+    float fx = 0.0f, fy = 0.0f, fz = 0.0f;
+    for (auto const& boss : bosses)
+    {
+        std::list<Creature*> creatures;
+        Trinity::AllCreaturesOfEntryInRange check(bot, boss.first, 150.0f);
+        Trinity::CreatureListSearcher<Trinity::AllCreaturesOfEntryInRange> searcher(bot, creatures, check);
+        Cell::VisitGridObjects(bot, searcher, 150.0f);
+        for (Creature* creature : creatures)
+        {
+            if (!creature || !creature->IsInWorld() || !creature->IsAlive() || !creature->IsInCombat() ||
+                creature->IsInEvadeMode())
+                continue;
+            bossFights = true;
+            foundTarget = boss.second;
+            foundGuid = creature->GetGUID();
+            fx = creature->GetPositionX();
+            fy = creature->GetPositionY();
+            fz = creature->GetPositionZ();
+            break;
+        }
+        if (bossFights)
+            break;
+    }
+    ai::SideRoomScope scope;
+    scope.key = true;
+    scope.nonRaidDungeon = true;
+    scope.botLedRun = true;
+    scope.allBots = true;
+    scope.bossFights = bossFights;
+    if (!ai::SideRoomOn(scope))
+        return false;
+    if (roomAdd)
+        *roomAdd = foundTarget;
+    if (bossGuid)
+        *bossGuid = foundGuid;
+    if (bossX)
+        *bossX = fx;
+    if (bossY)
+        *bossY = fy;
+    if (bossZ)
+        *bossZ = fz;
+    return true;
+}
+
+void SideRoomFightRefresh(Player* bot, ai::SideRoomMemory& mem, uint32 now)
+{
+    std::uint32_t roomAdd = 0;
+    ObjectGuid bossGuid;
+    float bx = 0.0f, by = 0.0f, bz = 0.0f;
+    bool const fight = SideRoomFightScan(bot, &roomAdd, &bossGuid, &bx, &by, &bz);
+    mem.valid = true;
+    mem.ms = now ? now : 1;
+    mem.fight = fight;
+    mem.roomAdd = fight ? roomAdd : 0;
+    mem.bossGuid = fight ? bossGuid : ObjectGuid();
+    mem.bossX = fight ? bx : 0.0f;
+    mem.bossY = fight ? by : 0.0f;
+    mem.bossZ = fight ? bz : 0.0f;
+    mem.cutOffValid = false;
+}
+
+std::vector<ai::SideRoomXYZ> SideRoomPathWay(Player* bot, float x, float y, float z)
+{
+    std::vector<ai::SideRoomXYZ> way;
+    way.push_back(ai::SideRoomXYZ{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()});
+    PathGenerator path(bot);
+    bool const calculated = PathCalculateCompat(path, x, y, z, false);
+    uint32 const type = calculated ? PathTypeCompat(path) : uint32(PATHFIND_NOPATH);
+    auto const& points = PathPointsCompat(path);
+    if (!calculated || (type & (PATHFIND_NOPATH | PATHFIND_NOT_USING_PATH)) != 0 || points.size() < 2)
+    {
+        way.push_back(ai::SideRoomXYZ{x, y, z});
+        return way;
+    }
+    for (G3D::Vector3 const& p : points)
+        way.push_back(ai::SideRoomXYZ{p.x, p.y, p.z});
+    if (way.size() < 2 || ai::LedgeHoldRouteEndsShort(way.size(), way.back().x, way.back().y, x, y))
+        way.push_back(ai::SideRoomXYZ{x, y, z});
+    return way;
+}
+
+bool SideRoomWayCrosses(Player* bot, std::vector<ClosedDoorShape> const& doors, std::vector<ai::SideRoomXYZ> const& way,
+    float* doorX, float* doorY, float* doorZ)
+{
+    if (!bot || doors.empty() || way.size() < 2)
+        return false;
+    G3D::Vector3 hit;
+    bool found = false;
+    auto const crosses = [&](ai::SideRoomXYZ const& a, ai::SideRoomXYZ const& b) -> bool
+    {
+        G3D::Vector3 h;
+        if (!FindClosedDoorOnSegment(doors, bot->GetPhaseShift(), G3D::Vector3(a.x, a.y, a.z),
+                G3D::Vector3(b.x, b.y, b.z), h))
+            return false;
+        if (!found)
+        {
+            hit = h;
+            found = true;
+        }
+        return true;
+    };
+    if (!ai::SideRoomRouteCrosses(way, crosses))
+        return false;
+    if (doorX)
+        *doorX = hit.x;
+    if (doorY)
+        *doorY = hit.y;
+    if (doorZ)
+        *doorZ = hit.z - 1.0f;   // the crossing test lifts both points one yard in z
+    return true;
+}
+
+// The net's 3D read of one member's live motion (LedgeHoldNetRemaining with z: the lower and upper gates lie above each other).
+bool SideRoomNetRemaining(Unit* mover, char const*& name, std::vector<ai::SideRoomXYZ>& remaining, float& endX, float& endY,
+    float& endZ)
+{
+    MotionMaster* const mm = mover->GetMotionMaster();
+    if (!mm)
+        return false;
+    uint32 const type = mm->GetCurrentMovementGeneratorType();
+    name = type == CHASE_MOTION_TYPE ? "chase" : type == FOLLOW_MOTION_TYPE ? "follow" : type == POINT_MOTION_TYPE ? "point" : "spline";
+    remaining.clear();
+    if (mover->movespline && mover->movespline->Initialized() && !mover->movespline->Finalized())
+    {
+        if (mover->movespline->isFalling())
+            return false;
+        auto const& spline = mover->movespline->_Spline();
+        for (int32 i = std::max(0, mover->movespline->_currentSplineIdx()) + 1; i <= spline.last() && i < spline.getPointCount(); ++i)
+        {
+            G3D::Vector3 const& p = spline.getPoint(i);
+            remaining.push_back(ai::SideRoomXYZ{p.x, p.y, p.z});
+            endX = p.x;
+            endY = p.y;
+            endZ = p.z;
+        }
+        return !remaining.empty();
+    }
+    if (type == CHASE_MOTION_TYPE && mover->ToPlayer() != nullptr)
+    {
+        Unit* const target = sServerFacade.GetChaseTarget(mover);
+        if (target && target->IsInWorld() && target->GetMapId() == mover->GetMapId())
+        {
+            remaining.push_back(ai::SideRoomXYZ{target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()});
+            endX = target->GetPositionX();
+            endY = target->GetPositionY();
+            endZ = target->GetPositionZ();
+            return true;
+        }
+    }
+    return false;
+}
+}
+
+bool ai::SideRoomFight(Player* bot, std::uint32_t* roomAdd)
+{
+    if (!TortoiseBots::run::tuning::SideRoomGatesOn())
+        return false;
+    if (!bot || !bot->IsInWorld())
+        return false;
+    PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (ai && ai->GetAiObjectContext())
+    {
+        LastMovement& lm = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+        SideRoomMemory& mem = lm.sideRoom;
+        uint32 const now = WorldTimer::getMSTime();
+        if (!mem.valid || uint32(now - mem.ms) >= kSideRoomCacheMs)
+            SideRoomFightRefresh(bot, mem, now);
+        if (roomAdd)
+            *roomAdd = mem.fight ? mem.roomAdd : 0;
+        return mem.fight;
+    }
+    return SideRoomFightScan(bot, roomAdd, nullptr, nullptr, nullptr, nullptr);
+}
+
+bool ai::SideRoomCutOff(PlayerbotAI* ai, Player* bot)
+{
+    if (!TortoiseBots::run::tuning::SideRoomGatesOn())
+        return false;
+    if (!ai || !bot || !bot->IsInWorld() || !ai->GetAiObjectContext())
+        return false;
+    LastMovement& lm = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    SideRoomMemory& mem = lm.sideRoom;
+    uint32 const now = WorldTimer::getMSTime();
+    if (!mem.valid || uint32(now - mem.ms) >= kSideRoomCacheMs)
+        SideRoomFightRefresh(bot, mem, now);
+    if (!mem.cutOffValid)
+    {
+        bool cut = false;
+        float dx = 0.0f, dy = 0.0f, dz = 0.0f;
+        if (mem.fight)
+        {
+            Map* const map = bot->GetMap();
+            std::shared_ptr<std::vector<ClosedDoorShape> const> const doors = map ? map->GetPublishedClosedDoors() : nullptr;
+            if (doors && !doors->empty())
+            {
+                std::vector<SideRoomXYZ> const way = SideRoomPathWay(bot, mem.bossX, mem.bossY, mem.bossZ);
+                cut = SideRoomWayCrosses(bot, *doors, way, &dx, &dy, &dz);
+            }
+        }
+        bool const was = mem.cutOff;
+        mem.cutOffValid = true;
+        mem.cutOff = cut;
+        if (cut)
+        {
+            mem.doorX = dx;
+            mem.doorY = dy;
+            mem.doorZ = dz;
+        }
+        if (cut && !was)
+        {
+            mem.cutOffSinceMs = now ? now : 1;
+            char why[192];
+            std::snprintf(why, sizeof why, "%s cut off at %.1f %.1f %.1f, door at %.1f %.1f %.1f",
+                bot->GetName().c_str(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), dx, dy, dz);
+            TortoiseBots::run::NoteSideRoom(bot, why);
+        }
+        else if (!cut && was)
+        {
+            uint32 const secs = mem.cutOffSinceMs ? uint32(now - mem.cutOffSinceMs) / 1000u : 0u;
+            char why[160];
+            std::snprintf(why, sizeof why, "%s free again after %u s", bot->GetName().c_str(), secs);
+            TortoiseBots::run::NoteSideRoom(bot, why);
+            mem.cutOffSinceMs = 0;
+        }
+    }
+    return mem.cutOff;
+}
+
+bool ai::SideRoomRouteRefused(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& path)
+{
+    if (!TortoiseBots::run::tuning::SideRoomGatesOn())
+        return false;
+    if (!ai || !bot || !bot->IsInWorld() || path.empty())
+        return false;
+    if (!SideRoomFight(bot))
+        return false;
+    Map* const map = bot->GetMap();
+    std::shared_ptr<std::vector<ClosedDoorShape> const> const doors = map ? map->GetPublishedClosedDoors() : nullptr;
+    if (!doors || doors->empty())
+        return false;
+    std::vector<SideRoomXYZ> way;
+    way.reserve(path.size() + 1);
+    way.push_back(SideRoomXYZ{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()});
+    for (G3D::Vector3 const& p : path)
+        way.push_back(SideRoomXYZ{p.x, p.y, p.z});
+    return SideRoomWayCrosses(bot, *doors, way, nullptr, nullptr, nullptr);
+}
+
+bool ai::SideRoomWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z)
+{
+    if (!TortoiseBots::run::tuning::SideRoomGatesOn())
+        return false;
+    if (!ai || !bot || !bot->IsInWorld())
+        return false;
+    if (!SideRoomFight(bot))
+        return false;
+    Map* const map = bot->GetMap();
+    std::shared_ptr<std::vector<ClosedDoorShape> const> const doors = map ? map->GetPublishedClosedDoors() : nullptr;
+    if (!doors || doors->empty())
+        return false;
+    std::vector<SideRoomXYZ> const way = SideRoomPathWay(bot, x, y, z);
+    return SideRoomWayCrosses(bot, *doors, way, nullptr, nullptr, nullptr);
+}
+
+void ai::SideRoomNet(PlayerbotAI* ai, Player* bot)
+{
+    if (!TortoiseBots::run::tuning::SideRoomGatesOn())
+        return;
+    if (!ai || !bot || !bot->IsInWorld() || !bot->GetMotionMaster())
+        return;
+    if (!SideRoomFight(bot))
+        return;
+    if (bot->HasUnitState(UNIT_STATE_CHARGING))
+        return;
+    MotionMaster& mm = *bot->GetMotionMaster();
+    if (mm.GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)
+        return;
+    if (bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized() && bot->movespline->isFalling())
+        return;
+    Map* const map = bot->GetMap();
+    std::shared_ptr<std::vector<ClosedDoorShape> const> const doors = map ? map->GetPublishedClosedDoors() : nullptr;
+    if (!doors || doors->empty())
+        return;
+    char const* name = "spline";
+    std::vector<SideRoomXYZ> remaining;
+    float endX = 0.0f, endY = 0.0f, endZ = 0.0f;
+    if (!SideRoomNetRemaining(bot, name, remaining, endX, endY, endZ))
+        return;
+    std::vector<SideRoomXYZ> way;
+    way.reserve(remaining.size() + 1);
+    way.push_back(SideRoomXYZ{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()});
+    way.insert(way.end(), remaining.begin(), remaining.end());
+    float dx = 0.0f, dy = 0.0f, dz = 0.0f;
+    if (!SideRoomWayCrosses(bot, *doors, way, &dx, &dy, &dz))
+        return;
+    mm.Clear();
+    mm.Clear(MOTION_SLOT_DEFAULT);
+    mm.MoveIdle();
+    bot->StopMoving();
+    if (AiObjectContext* const ctx = ai->GetAiObjectContext())
+    {
+        SideRoomMemory& mem = ctx->GetValue<LastMovement&>("last movement")->Get().sideRoom;
+        uint32 const now = WorldTimer::getMSTime();
+        if (!mem.netLogMs || uint32(now - mem.netLogMs) >= 3000u)
+        {
+            mem.netLogMs = now ? now : 1;
+            char why[192];
+            std::snprintf(why, sizeof why, "%s stopped at a shut gate %.1f %.1f %.1f (net:%s)",
+                bot->GetName().c_str(), dx, dy, dz, name);
+            TortoiseBots::run::NoteSideRoom(bot, why);
+        }
+    }
+}
+
+bool ai::SideRoomRefusesTarget(PlayerbotAI* ai, Player* bot, Unit* unit)
+{
+    if (!ai || !bot || !unit)
+        return false;
+    std::uint32_t roomAdd = 0;
+    bool const on = SideRoomFight(bot, &roomAdd);
+    if (!on)
+        return false;
+    bool const cutOff = SideRoomCutOff(ai, bot);
+    bool const room = roomAdd != 0 && unit->GetEntry() == roomAdd;
+    bool const seen = bot->IsWithinLOSInMap(unit);
+    Unit* const victim = unit->GetVictim();
+    bool hitsMe = false;
+    if (victim)
+    {
+        if (victim == bot)
+            hitsMe = true;
+        else
+        {
+            Player* const owner = victim->GetCharmerOrOwnerPlayerOrPlayerItself();
+            hitsMe = owner == bot;
+        }
+    }
+    return !SideRoomTargetAllowed(on, cutOff, room, seen, hitsMe);
+}
+
 // TetherIdleGuard (Fix B, brd-r23-1217): the idle packs of the member's read, with their entries. The read is the leash's own
 // (StandPullIdlePackRadius: hostile, aggressive, no victim, not in combat, not crowd-controlled), so the fight's own pack never blocks it.
 static void FightTetherIdleRead(PlayerbotAI* ai, Player* bot, std::vector<ai::StandPullIdlePack>& packs, std::vector<uint32>& entries)
@@ -3073,6 +3635,9 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
 {
     if (!ai || !bot || !bot->IsAlive() || !ai->CanMove())
         return false;
+    // A member cut off from Gandling by a shut side-room gate stands its own fight: the tether never walks it out.
+    if (SideRoomCutOff(ai, bot))
+        return false;
     FightTether tether;
     FightTetherMember m;
     if (!ReadFightTether(ai, bot, tether, m))
@@ -3095,7 +3660,17 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
     // whatever lies below).
     auto endFloor = [&](float probeZ, float& z) { return WalkEndFloorAt(bot, wx, wy, probeZ, z); };
     auto wetEnd = [&] { return WalkEndSwims(bot, wx, wy, wz); };
-    bool const floored = ai::FightTetherWalkFloor(tether, m, wx, wy, wz, wetEnd(), endFloor);
+    bool floored = ai::FightTetherWalkFloor(tether, m, wx, wy, wz, wetEnd(), endFloor);
+    // Gandling's room: the straight way back can lie in a wall (no floor). A five-man boss with a tank_ignore row walks the
+    // member to its reference's own spot instead (the tank's or the anchor's), and that spot's floor is read there.
+    if (!floored && ai::FightTetherWalksToReference(SideRoomFight(bot) ? 1u : 0u, floored))
+    {
+        ai::FightTetherReference(tether, m, wx, wy, wz);
+        float z = 0.0f;
+        floored = WalkEndFloorAt(bot, wx, wy, wz, z);
+        if (floored)
+            wz = z;
+    }
     // A healer outside the tether only for sight stays where the walk would hide the friend he has to heal.
     FightTetherMember seeing = m;
     seeing.seesTank = true;

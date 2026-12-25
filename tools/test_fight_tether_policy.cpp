@@ -41,7 +41,7 @@ bool SameTether(FightTether const& a, FightTether const& b)
     return a.on == b.on && a.limitYd == b.limitYd && a.ax == b.ax && a.ay == b.ay && a.az == b.az &&
         a.anchorIsStand == b.anchorIsStand && a.healerToAnchor == b.healerToAnchor && a.tankAlive == b.tankAlive &&
         a.tx == b.tx && a.ty == b.ty && a.tz == b.tz && a.idleGuard == b.idleGuard &&
-        a.holdAfterChecks == b.holdAfterChecks && a.postClear == b.postClear;
+        a.holdAfterChecks == b.holdAfterChecks && a.postClear == b.postClear && a.sideRoomReturn == b.sideRoomReturn;
 }
 }
 
@@ -594,6 +594,23 @@ int main()
         CHECK(!FightTetherIdleGuardActive(t));
     }
 
+    // Gandling's side rooms (scholomance, map 289): a member teleported into a side room whose straight way back lies in a wall
+    // walks to the reference's own spot; the fight tether also walks a melee member back while its room's gate is open.
+    {
+        CHECK(FightTetherWalksToReference(11598, false));  // no floor on the way: walk to the reference's own spot
+        CHECK(!FightTetherWalksToReference(11598, true));  // a floored point stays as it is
+        CHECK(!FightTetherWalksToReference(0, false));     // no row: unchanged
+    }
+    {
+        FightTether t = TankTether();
+        FightTetherMember melee = At(FightTetherRole::Melee, 55.0f);
+        CHECK(!FightTetherOutside(t, melee));              // melee is tethered only on a runner
+        t.sideRoomReturn = true;
+        CHECK(FightTetherOutside(t, melee));               // the side room's gate is open: walk back
+        float wx = 0.0f, wy = 0.0f, wz = 0.0f;
+        CHECK(FightTetherWalkBack(t, melee, wx, wy, wz));
+    }
+
     // TetherIdleGuard follow-up (12-17): the tether walk's point generator carries its own id; another point move (an explicit
     // order's id 0) is not the guarded walk, so it is never judged or stopped by the guard.
     {
@@ -920,6 +937,19 @@ int main()
                     std::cerr << "walk end z " << wz << ", floor 133.6\n";
                 CHECK(found && std::fabs(wz - 133.6f) <= 0.1f);
             }
+    }
+
+    // A point on a straight line between two others (the stand leash, a stand hold's meeting point): both ends at 132.4, the ramp
+    // between them at 133.6 and the terrain at 79.2. The point takes the ramp; with only the terrain below, no walk.
+    {
+        float wz = 132.4f;
+        CHECK(FightTetherLineFloor(3519.25f, -3379.71f, 132.4f, 3505.0f, -3377.7f, 132.4f, 3514.3f, -3379.0f, wz, false,
+            [](float probe, float& z) { z = 133.6f <= probe + 2.0f ? 133.6f : 79.2f; return true; }));
+        CHECK(std::fabs(wz - 133.6f) <= 0.1f);
+        wz = 132.4f;
+        CHECK(!FightTetherLineFloor(3519.25f, -3379.71f, 132.4f, 3505.0f, -3377.7f, 132.4f, 3514.3f, -3379.0f, wz, false,
+            [](float, float& z) { z = 79.2f; return true; }));
+        CHECK(wz == 132.4f);
     }
 
     // No floor in any band (the terrain 54 yd down only): no walk, the height is left alone.

@@ -829,7 +829,8 @@ bool StoreLootAction::Execute(Event& event)
             lootFacts.wonItem = isWonItem;
             lootFacts.personalCopy = slotIsFfa;
             lootFacts.leftForPlayerExpired = lootStack && lootStack->LeftItemForPlayerDue(guid, itemid);
-            bool const playerCanTake = !lootFacts.explicitOrder && !lootFacts.wonItem && !lootFacts.personalCopy &&
+            // TortoiseBots.PartyChat.LeaveQuestItems (off by default): without it the bot takes the item at once, as before.
+            bool const playerCanTake = TortoiseBots::partychat::LeavesQuestItems() && !lootFacts.explicitOrder && !lootFacts.wonItem && !lootFacts.personalCopy &&
                 !lootFacts.leftForPlayerExpired &&
                 RealPartyPlayerCanTakeItem(bot, lootSource, lootGroup, loot, itemindex, itemid, itemcount);
             TortoiseBots::partychat::pure::LootVerdict const lootVerdict =

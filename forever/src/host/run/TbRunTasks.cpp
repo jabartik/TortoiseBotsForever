@@ -360,9 +360,32 @@ void ReleaseItemWalk(Task const& task)
         }
 }
 
+// An open task ended, however it ended: the opener is not left on the walk's stay (TbRunTasksPure.h EndOpenWalk). A player-led run's lead bot follows
+// its player like the rest.
+void ReleaseOpenWalk(ObjectGuid owner, Task const& task)
+{
+    RunRec const* const rec = task.ownerKind == OwnerKind::Run ? Find(owner) : nullptr;
+    bool const runLead = task.ownerKind == OwnerKind::Run && task.bot == owner && (!rec || rec->commander.IsEmpty());
+    Player* const bot = ObjectAccessor::FindConnectedPlayer(task.bot);
+    if (!bot)
+        return;
+    EndOpenWalk(task.verb, task.walkSeq, runLead,
+        [&] { h3::CancelRunOrders(task.bot, task.walkSeq); },
+        [&] { return h3::ReleasePlaceStay(bot, task.walkSeq, task.walkX, task.walkY, task.walkZ, task.walkMap); },
+        [&]
+        {
+            // The follow forgets the run hold the walk left too (a fight's end would replay it). A bot it cannot reach now (dead, between
+            // maps) takes the movement mode alone.
+            if (!bot->IsInWorld() || !h3::ReleaseHopStay(bot, ObjectAccessor::FindPlayer(owner)))
+                if (PlayerbotAI* ai = AiOf(bot))
+                    ai->SetMovementStrategy("follow");
+        });
+}
+
 void Finish(ObjectGuid owner, RunTasks& rt, Task const& task, bool ok, std::string const& code, std::string const& message, uint32 nowMs)
 {
     ReleaseItemWalk(task);
+    ReleaseOpenWalk(owner, task);
     Totals& totals = TotalsRw();
     // The ledger watch is given back whatever the result (a window that never closes must not hold the bot's next corpse).
     RC::LootOrders().Forget(GuidKeyCompat(task.bot));
@@ -1473,6 +1496,12 @@ bool Look(ObjectGuid owner, RunTasks& rt, Task& task, uint32 diffMs, uint32 nowM
 }
 }
 
+std::uint32_t LockpickingNeeded(Player* bot, GameObject* go)
+{
+    RC::LockFacts const facts = GoLockFacts(bot, go);
+    return facts.skillId == SKILL_LOCKPICKING ? facts.reqSkill : 0;
+}
+
 // The nearest living creature of the entry around the bot (a run's own NPC, by what a client would see in range).
 bool FindNpcByEntry(Player* bot, uint32 entry, float yd, ObjectGuid& out)
 {
@@ -1801,6 +1830,7 @@ static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> c
     {
         if (down(bot))
             return true;
+        float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
         // TeleportBotNextTo refuses a self target. The lead uses the same
         // core primitive and explicit instance as the followers.
         if (bot == lead)
@@ -1824,6 +1854,9 @@ static OrderAnswer BringToCave(RunRec& rec, Player* lead, std::vector<Player*> c
             if (!h4::TeleportBotNextTo(bot, lead, false, record, &landing, false, false, route->guarded))
                 return false;
         }
+        NoteTaskEvent(rec, GameTime::GetGameTimeMS(), "portal-bring", -1,
+            DungeonRun::RunMoveText(NameOf(bot), fromX, fromY, fromZ, route->x, route->y, route->z, "portal-bring",
+                "the plan row's crossing the core has no walk for"));
         if (PlayerbotAI* ai = AiOf(bot))
             ai->DropQueuedMovementOrders();
         uint32 seq = 0;
@@ -2152,6 +2185,7 @@ void Cancel(ObjectGuid leader)
     for (auto const& entry : found->second.byBot)
     {
         ReleaseItemWalk(entry.second);
+        ReleaseOpenWalk(leader, entry.second);
         RC::LootOrders().Forget(GuidKeyCompat(entry.first));
         ++TotalsRw().cancelled;
     }

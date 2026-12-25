@@ -11,6 +11,7 @@
 #include "runtime/SneakRowPolicy.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -276,11 +277,16 @@ struct Bag : Item
 
 struct GameObject
 {
-    bool IsInWorld() const { return true; }
-    GOState GetGoState() const { return GO_STATE_READY; }
-    float GetPositionX() const { return 0.0f; }
-    float GetPositionY() const { return 0.0f; }
-    float GetPositionZ() const { return 0.0f; }
+    uint32 entry = 0;
+    bool inWorld = true;
+    GOState state = GO_STATE_READY;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    uint32 lockpickSkill = 0;     // what tasks::LockpickingNeeded reads from the object's lock row
+    bool IsInWorld() const { return inWorld; }
+    GOState GetGoState() const { return state; }
+    float GetPositionX() const { return x; }
+    float GetPositionY() const { return y; }
+    float GetPositionZ() const { return z; }
 };
 
 class Group
@@ -320,6 +326,10 @@ public:
     bool connected = true;
     bool inWorld = true;
     bool teleporting = false;
+    bool alive = true;
+    int mapId = 1;
+    uint32 lockpicking = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
     uint8 level = 60;
     uint32 mana = 1000;
     bool tank = false;
@@ -333,6 +343,7 @@ public:
     Pet* pet = nullptr;
     uint8 backpack = 16;
     Group* group = nullptr;
+    std::vector<GameObject*> objects;        // game objects in the grid search of ReadNeedFacts
     std::map<uint16, Item*> slots;           // bag << 8 | slot -> item
     std::map<uint8, Bag> bags;               // the equipped bags, by bag slot
     std::vector<Item*> queue;                // the items the next save writes
@@ -412,14 +423,25 @@ public:
         }
     }
     bool IsBeingTeleported() const { return teleporting; }
-    bool FindMap() const { return IsInWorld(); }
+    int FindMap() const { return IsInWorld() ? mapId : 0; }
     Group* GetGroup() const { return group; }
     uint8 GetLevel() const { return level; }
     uint32 GetMaxPower(Powers) const { return mana; }
-    uint32 GetSkillValue(int) const { return 0; }
+    uint32 GetSkillValue(int skill) const { return skill == SKILL_LOCKPICKING ? lockpicking : 0; }
     uint8 GetInventorySlotCount() const { return backpack; }
-    float GetDistance(GameObject*) const { return 0.0f; }
-    void GetGameObjectListWithEntryInGrid(std::list<GameObject*>&, uint32, float) const {}
+    float GetDistance(GameObject* go) const
+    {
+        if (!go)
+            return 0.0f;
+        float const dx = x - go->x, dy = y - go->y, dz = z - go->z;
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    void GetGameObjectListWithEntryInGrid(std::list<GameObject*>& out, uint32 entry, float range) const
+    {
+        for (GameObject* go : objects)
+            if (go && go->inWorld && go->entry == entry && GetDistance(go) <= range)
+                out.push_back(go);
+    }
     Bag* GetBagByPos(uint8 bag)
     {
         auto const it = bags.find(bag);
@@ -958,9 +980,25 @@ struct Facts
     bool doorNeedRead = false;
     int doorNeedState = 0;
     float doorNeedX = 0.0f, doorNeedY = 0.0f, doorNeedZ = 0.0f;
+    std::string doorNeedPicker;
 };
 inline constexpr float kDoorNearYd = 30.0f;
-inline ai::PlanLegNeed const* LegDoorNeed(Run const&) { return nullptr; }
+// The real LockBot / LockPicker (runtime/DungeonRunApi.h), which the stubbed DungeonRunPolicy.h hides from this world.
+struct LockBot
+{
+    std::string name;
+    bool able = false;
+    std::uint32_t lockpicking = 0;
+};
+inline std::string LockPicker(std::vector<LockBot> const& bots, std::uint32_t required)
+{
+    for (LockBot const& b : bots)
+        if (required && b.able && b.lockpicking >= required)
+            return b.name;
+    return std::string();
+}
+inline ai::PlanLegNeed const*& LegDoorNeedStore() { static ai::PlanLegNeed const* door = nullptr; return door; }
+inline ai::PlanLegNeed const* LegDoorNeed(Run const&) { return LegDoorNeedStore(); }
 struct RunTuning
 {
     bool stockPotions = false;
@@ -1019,8 +1057,20 @@ namespace TortoiseBots
 {
 namespace RunItemNeed
 {
-inline std::vector<uint32> LegNeedItems(DungeonRun::Run const&) { return {}; }
+inline std::vector<uint32>& LegNeedItemsStore() { static std::vector<uint32> items; return items; }
+inline std::vector<uint32> LegNeedItems(DungeonRun::Run const&) { return LegNeedItemsStore(); }
 inline void FillLegNeedFacts(DungeonRun::Run const&, std::vector<Member> const&, DungeonRun::Facts&) {}
+}
+namespace run
+{
+namespace tasks
+{
+inline std::uint32_t LockpickingNeeded(::Player* bot, ::GameObject* go)
+{
+    (void)bot;
+    return go ? go->lockpickSkill : 0;
+}
+}
 }
 }
 
@@ -1119,4 +1169,6 @@ inline void ResetWorld()
     TortoiseBots::run::Records().clear();
     ::PlayerbotAIStorage::Instance().ais.clear();
     TortoiseBots::run::gBotInLiveRun = false;
+    TortoiseBots::DungeonRun::LegDoorNeedStore() = nullptr;
+    TortoiseBots::RunItemNeed::LegNeedItemsStore().clear();
 }

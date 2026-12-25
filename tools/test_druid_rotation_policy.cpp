@@ -21,10 +21,8 @@ int main()
     CHECK(ShoutCoversRoar(-131, -131));  // an equal one: nothing to gain
     CHECK(!ShoutCoversRoar(-36, -131));  // a weaker shout does not hold the roar back
 
-    CHECK(ShouldTimedBite(false, 0, 35));
-    CHECK(ShouldTimedBite(true, 4000, 60));
-    CHECK(!ShouldTimedBite(true, 3999, 100));
-    CHECK(!ShouldTimedBite(true, 12000, 59));
+    CHECK(ShouldBiteWithoutRip(false));
+    CHECK(!ShouldBiteWithoutRip(true));
 
     CHECK(ShouldShiftForEnergy(0));
     CHECK(ShouldShiftForEnergy(50));

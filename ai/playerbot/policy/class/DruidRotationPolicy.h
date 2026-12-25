@@ -13,14 +13,11 @@ namespace ai
         return shoutAmount < 0 && shoutAmount <= roarAmount;
     }
 
-    // Cat's timed Ferocious Bite at five points: without a Rip on the target at once, with one when it has 4 s or more
-    // left and the energy is there.
-    constexpr std::int32_t kCatBiteMinRipLeftMs = 4000;
-    constexpr std::uint32_t kCatBiteMinEnergy = 60;
-    inline bool ShouldTimedBite(bool hasRip, std::int32_t ripLeftMs, std::uint32_t energy)
-    {
-        return !hasRip || (ripLeftMs >= kCatBiteMinRipLeftMs && energy >= kCatBiteMinEnergy);
-    }
+    // Cat's Ferocious Bite at five points when Rip is absent (a bleed-immune target). With a 12 s Rip the cat reaches
+    // five points only about a second before Rip expires, so a timed bite while Rip has 4 s or more left never happens;
+    // when Rip is missing and castable, Rip is the better finisher and outranks the bite. Dying targets use the execute
+    // bite instead.
+    inline bool ShouldBiteWithoutRip(bool hasRip) { return !hasRip; }
 
     // Shifting Power gives 40 energy: used at 50 or less.
     constexpr std::uint32_t kCatShiftingPowerMaxEnergy = 50;

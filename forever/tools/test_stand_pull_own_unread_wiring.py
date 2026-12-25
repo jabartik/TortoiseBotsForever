@@ -22,7 +22,7 @@ def block(source, marker, end_marker):
 class StandPullOwnUnreadGlue(unittest.TestCase):
     def test_observe_keeps_the_configured_formation_state(self):
         own = block(GLUE, "bool StandPullOwn(ai::PlanStep const& step", "    bool WaitClearSpawns(")
-        observe = block(own, "auto observe = [&](Creature* creature)", "for (std::uint32_t spawnId : spawnIds)")
+        observe = block(own, "auto observe = [&](Creature* creature, std::uint32_t ownSpawnId, bool ownSpawn)", "for (std::uint32_t spawnId : spawnIds)")
         # the whole configured formation is read once per formation, not reduced to a stealth boolean
         self.assertIn("std::map<std::uint32_t, FormationStealth> stealthOfFormation;", own)
         self.assertIn("ReadFormationStealth(_c.map, leader)", observe)

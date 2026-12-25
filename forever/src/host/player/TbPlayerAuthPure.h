@@ -100,6 +100,7 @@ struct BotFacts
     bool runOrders = false;    // AiPlayerbot.DungeonRunBotKeysForPlayers: a tactical order may reach a bot in a running run (the run pauses itself)
     std::uint64_t hirer = 0;   // the recorded hirer of a hired companion (HireLifecycle::GetMaster), 0 = not a hire
     bool guildControl = false; // a guild bot the caller claimed, or one of the caller's guild when the caller's rank may edit officer notes
+    bool owned = false;        // somebody's bot: an alt (`.bot add`), a hire, a claimed guild bot, or a character on a player's Battle.net account
     bool poolUnowned = false;  // #842: a world pool bot nobody owns: not an alt (`.bot add`), not a hire, not a claimed guild bot
 };
 
@@ -164,6 +165,23 @@ inline Verdict DecideOwnerOrHirer(Caller const& caller, BotFacts const& bot)
     if (bot.isBot && !bot.inRun && OwnsBot(caller, bot))
         return Verdict::Allowed;
     return Decide(caller, bot, Tier::Owner);
+}
+
+// The game's own party invite aimed at a bot: a bot nobody owns goes with anybody the engine's rules let in; somebody's bot
+// only with whom `.bot invite` would let (GM, owner, hirer, guild bot controller). An alt that plays on its own
+// (`playsAlone`) may join a stranger's party (#872): he gets combat orders there, never the owner's words.
+inline bool MayTakeInvite(Caller const& caller, BotFacts const& bot, bool playsAlone)
+{
+    return caller.gm || !bot.owned || playsAlone || OwnsBot(caller, bot);
+}
+
+// The master binding as a proof of ownership (the owner tier of the chat words): it counts for a bot nobody owns, and for a
+// hire's hirer. Somebody's bot in another player's party has that player as its master, and he is not its owner.
+inline bool MasterCountsAsOwner(Caller const& caller, BotFacts const& bot)
+{
+    if (bot.master == 0 || bot.master != caller.guid)
+        return false;
+    return !bot.owned || (bot.hirer != 0 && bot.hirer == caller.guid);
 }
 
 // `.bot summon` only (#842): who is "in your own party". Outside a raid, your party; in a raid, your own subgroup of it (the five the

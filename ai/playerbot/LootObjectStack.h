@@ -122,12 +122,21 @@ namespace ai
         // loop; the open step Dequeue keeps it, Remove/Abandon/Clear drop it).
         void NotePlayerOrder(ObjectGuid guid);
         bool TakePlayerOrder(ObjectGuid guid);
+        // Read-only peek at the player-order mark (same 120 s TTL): the walk wake guard asks
+        // whether a real order stands on this object without consuming the mark the window reads.
+        bool HasPlayerOrder(ObjectGuid guid) const;
         // The automatic won-roll pass queuing a source for a roll this bot won: it clears the
         // failure memory so an earlier abandon cannot veto the fetch, but it is not a player
         // order: the window still leaves a quest/key item for the real player and does not
         // clear the leave window (TakeWonLootFetch consumes the mark).
         void NoteWonLootFetch(ObjectGuid guid);
         bool TakeWonLootFetch(ObjectGuid guid);
+        // Read-only peek at the won-loot fetch mark (same 120 s TTL): the fetch is the bot's own walk.
+        bool HasWonLootFetch(ObjectGuid guid) const;
+        // A won-roll fetch refused by the idle-pack walk guard: the source stays queued and is
+        // held out of the stack for kWonLootPackHoldSec (20 s), then offered again while the
+        // corpse is still there (IsAbandoned reads the hold; a real order clears it).
+        void HoldWonLootFetch(ObjectGuid guid);
         // A quest/key item left on this source for a real player of the party: the source stays out of the
         // stack for the leave window (60 s), then reopens so the bot takes the item when it may.
         void LeftItemForPlayer(ObjectGuid guid, uint32 itemId);
@@ -146,6 +155,7 @@ namespace ai
         std::map<ObjectGuid, std::pair<uint32, time_t> > approachFailures;
         std::map<ObjectGuid, time_t> playerOrders;
         std::map<ObjectGuid, time_t> wonLootFetches;
+        std::map<ObjectGuid, time_t> wonLootHolds;
         std::map<ObjectGuid, std::map<uint32, time_t> > playerLeaves;
     };
 

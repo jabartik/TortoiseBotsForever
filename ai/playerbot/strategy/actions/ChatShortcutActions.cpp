@@ -152,6 +152,10 @@ bool StayChatShortcutAction::Execute(Event& event)
 
     SetPosition(bot);
     SetPosition(bot, "stay");
+    // The run's end stay clears the return position the stay just wrote: the release clears it after the stay, never
+    // before (ReturnPositionPolicy.h). A player's own stay keeps its return position.
+    if (event.GetParam() == "release")
+        ResetPosition();
     // An explicit order is a fresh stay walk (StayWalkOrdered).
     TortoiseBots::StayWalkOrdered(AI_VALUE(LastMovement&, "last movement").stayWalk);
     MEM_AI_VALUE(WorldPosition, "master position")->Reset();

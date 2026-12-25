@@ -15,6 +15,7 @@
 #include "EnemyPlayerValue.h"
 #include "playerbot/policy/combat/IgnoreMobPolicy.h"
 #include "playerbot/policy/combat/ImmuneTargetPolicy.h"
+#include "playerbot/SideRoomGlue.h"
 #include "host/TbIgnore.h"
 #include "runtime/BossPlanQuery.h"
 
@@ -361,6 +362,15 @@ bool PossibleAttackTargetsValue::IsValid(Unit* target, Player* player, float ran
     {
         PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(player);
         if (botAi && TankIgnoresTarget(botAi, player, target))
+            return false;
+    }
+
+    // SideRoomGates: a member cut off by a shut gate, and any member for the room's add, may only pick what it sees
+    // (a unit hitting the bot or its pet always).
+    if (target && player)
+    {
+        PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(player);
+        if (botAi && SideRoomRefusesTarget(botAi, player, target))
             return false;
     }
 

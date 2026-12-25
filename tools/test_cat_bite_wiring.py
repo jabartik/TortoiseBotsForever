@@ -14,8 +14,8 @@ class CatBiteWiringTest(unittest.TestCase):
         start = text.index("bool FerociousBiteTimeTrigger::IsActive")
         body = text[start:text.index("\n}", start)]
         self.assertNotIn("10000", body)
-        self.assertIn('return ShouldTimedBite(rip != nullptr, rip ? rip->GetDuration() : 0, '
-                      'AI_VALUE2(uint8, "energy", "self target"));', body)
+        self.assertNotIn("4000", body)
+        self.assertIn('return ShouldBiteWithoutRip(rip != nullptr);', body)
         self.assertIn('AI_VALUE2(uint8, "combo", "current target") < 5', body)
 
 

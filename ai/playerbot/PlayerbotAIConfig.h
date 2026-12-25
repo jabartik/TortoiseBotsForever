@@ -915,6 +915,9 @@ public:
     // below the row's param % and burn them together once all are there (BossTacticsPolicy.h; its own key on top of
     // the tactics gate, default off).
     bool dungeonRunLinkedDeath = false;
+    // The run's own skull stays on its held unit while another living tank of the group holds it (its victim), instead
+    // of yielding to the group tank's target (#846); player skulls and a group with one tank keep the old rule. Default off.
+    bool dungeonRunSkullStaysOnHeldUnit = false;
     // The aura tactic kinds and their row gates (dps_hold_after, dispel_priority, flee_on_aura, freeze_on_aura,
     // taunt_after_cast, swap_on_aura, and a row's hp_min/hp_max/bot_aura gate): on, the fight scan keeps them (its own
     // key on top of the tactics gate). Off, the six kinds are ignored and a gated row is closed, so the table behaves
