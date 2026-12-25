@@ -30,6 +30,7 @@
 #include "host/TbPerfGuard.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbHostCamp.h"
+#include "host/TbHostMail.h"
 #include "host/TbBossPlanStore.h"
 #include "host/TbHostBossPlanCmd.h"
 #include "host/TbGridHelpers.h"
@@ -2077,6 +2078,14 @@ bool HandleCommandProxy(Player* player, Caller const& caller, OwnerScope const& 
     if (verdict != Verdict::Allowed)
     {
         Refuse(player, "command", CodeOf(verdict), OrderRefusalText(verdict, bot->GetName()));
+        return true;
+    }
+    if (auto result = tbhost::mail::TrySendMailWhisper(bot, player, request.words))
+    {
+        if (result->error)
+            Refuse(player, "command", result->error, result->text);
+        else
+            Say(player, "TortoiseBots: command " + bot->GetName() + ": ok " + result->text);
         return true;
     }
     chatin::Verdict const delivered = chatin::Hear(bot, player, chatin::KindWhisper, request.words);
