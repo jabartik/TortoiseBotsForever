@@ -13,7 +13,7 @@ relates_to:
 
 # Commander Commands
 
-On ForeverCore, the full commander machinery is a GameMaster command surface: `.tb` typed in chat by a GameMaster, or `tb` on the worldserver console. A player also commands its own characters through `.bot commander` (binding only, below), the single-bot chat orders (`.bot follow`, `.bot stay`, `.bot attack`, `.bot flee`), the player `.tb` subset (`.tb order`, `.tb role`, `.tb lfg` self, `.tb party` read-out, `.tb master` for their own bots and `.tb pet <bot> order`) and the addon's party action buttons; `.tb cmd` and `.tb run` stay the GameMaster's.
+On ForeverCore, the full commander machinery is a GameMaster command surface: `.tb` typed in chat by a GameMaster, or `tb` on the worldserver console. A player also commands its own characters through `.bot commander` (binding only, below), the single-bot chat orders (`.bot follow`, `.bot stay`, `.bot attack`, `.bot flee`), the player `.tb` subset (`.tb order`, `.tb role`, `.tb lfg` self, `.tb party` read-out, `.tb master` for their own bots, `.tb pet <bot> order` and `.tb los`) and the addon's party action buttons; `.tb cmd` and `.tb run` stay the GameMaster's.
 
 The commander commands bind a group of bots to one commander. The commander usually stands outside the bot party and can give orders from anywhere on their map. The bots' own combat AI still fights; the orders say what to fight, where to stand, and where to walk.
 
@@ -117,7 +117,7 @@ A plan's `lua` row raises the named Tortulua run hook once through the run's eve
 
 One difference from `.tb cmd`: `.tb order party loot on|off|status` is the loot toggle, because `.tb cmd loot` is the object-loot task.
 
-A player with no GameMaster account has the single-bot `.bot` orders in chat (`.bot follow`, `stay`, `attack`, `flee` and the rest of the `.bot` verbs), `.tb order` for the bots of their own party or bots they master or command, `.tb role` for those bots, `.tb party`/`.tb master` for their own parties and binding, and `.tb pet <bot> order` for a controlled bot's pet. Another player's bot or an unowned pool bot is refused with a clear code, and any other `.tb` word answers GameMaster-only. See [Tactical Party Actions](party-actions.md).
+A player with no GameMaster account has the single-bot `.bot` orders in chat (`.bot follow`, `stay`, `attack`, `flee` and the rest of the `.bot` verbs), `.tb order` for the bots of their own party or bots they master or command, `.tb role` for those bots, `.tb party`/`.tb master` for their own parties and binding, `.tb pet <bot> order` for a controlled bot's pet, and `.tb los`. Another player's bot or an unowned pool bot is refused with a clear code, and any other `.tb` word answers GameMaster-only. See [Tactical Party Actions](party-actions.md).
 
 ## Player Commander (`.bot`)
 
