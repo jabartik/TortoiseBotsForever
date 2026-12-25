@@ -688,10 +688,10 @@ class PinnedCore(unittest.TestCase):
         )
         hyjal = row(rows, 2981)
         self.assertEqual(hyjal["instance"], "Hyjal Summit")
-        self.assertEqual(hyjal["bosses"], "16")
+        self.assertEqual(hyjal["bosses"], "22")  # core 0.1.44; the same count as forever/docs/FOREVER-INSTANCES.md
         barrow = row(rows, 3052)
         self.assertEqual(barrow["instance"], "Barrow Deeps")
-        self.assertEqual(barrow["bosses"], "10")
+        self.assertEqual(barrow["bosses"], "11")  # as above
         self.assertFalse([r for r in rows if r["present"] == "no"
                           and fi.fold_name(r["instance"]) in (fi.fold_name("Hyjal Summit"), fi.fold_name("Barrow Deeps"))])
         cazass = [b for b in row(rows, 2994)["boss_detail"] if b["entry"] == 255997][0]
