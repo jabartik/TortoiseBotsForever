@@ -19474,9 +19474,7 @@ static void TestBotsAloneOpenTheDoor()
     CHECK(rogue.note.find("Sneak picks its lock for the party (1 of 3)") != std::string::npos);
 }
 
-// Bots alone: three orders kDoorOpenWaitMs apart; still shut -> no pause, one `door-walked-through` run event naming the
-// door, step and reason, a counter in the status and the end line, and the run goes on. No living opener at all gives
-// the same event once.
+// A failed open lets a bots-only party continue. The door watch alone supplies evidence of a crossing.
 static void TestBotsAloneDoorWalkedThroughEvent()
 {
     DungeonPlan plan = DoorPlan();
@@ -19499,11 +19497,8 @@ static void TestBotsAloneDoorWalkedThroughEvent()
     Tick(r, f);
     f.anyInCombat = false;
     CHECK(r.legNeedDecided.count(1) == 1 && r.doorsPassed.count(170560) == 1);
-    std::vector<Run::EventNote> const events = TakeRunEvents(r);
-    CHECK(events.size() == 1 && events[0].name == "door-walked-through");
-    CHECK(events[0].why.find("door 170560") != std::string::npos);
-    CHECK(events[0].why.find("step 1") != std::string::npos);
-    CHECK(events[0].why.find("could not open it in 3 tries") != std::string::npos);
+    CHECK(TakeRunEvents(r).empty() && r.doorWalkedThrough == 0);
+    NoteDoorCrossing(r, 170560);
     CHECK(r.doorWalkedThrough == 1);
     CHECK(DoneNote(r) == "plan done (1 door walked through)");
     CHECK(StatusParts(r).doorWalkedThrough == 1);
@@ -19518,12 +19513,7 @@ static void TestBotsAloneDoorWalkedThroughEvent()
     nf.leadX = 57.5f;
     Tick(none, nf);
     CHECK(none.legNeedDecided.count(1) == 1);
-    std::vector<Run::EventNote> const noOpener = TakeRunEvents(none);
-    CHECK(noOpener.size() == 1 && noOpener[0].name == "door-walked-through");
-    CHECK(noOpener[0].why.find("door 170560") != std::string::npos);
-    CHECK(noOpener[0].why.find("no living bot carries Shadowforge Key (item 11000) and no living rogue has Lockpicking 250") !=
-        std::string::npos);
-    CHECK(none.doorWalkedThrough == 1);
+    CHECK(TakeRunEvents(none).empty() && none.doorWalkedThrough == 0);
 
     // Let go, then a script opens it before the party is there: a passed door, no help.
     Run script = Start(&plan);
@@ -19558,15 +19548,15 @@ static void TestDoorWalkedThroughCountsOnce()
     CHECK(r.doorWalkedThrough == 0);
     f.leadX = 60.0f;
     Tick(r, f);
-    CHECK(r.doorWalkedThrough == 1 && TakeRunEvents(r).size() == 1);
+    NoteDoorCrossing(r, 170560);
+    CHECK(r.doorWalkedThrough == 1 && TakeRunEvents(r).empty());
     r.step = 2; // the pull row's line passes the door too
     EnterPhase(r, Phase::Begin);
     Tick(r, f);
     CHECK(r.doorWalkedThrough == 1 && TakeRunEvents(r).empty() && r.doorsPassed.count(170560) == 1);
 }
 
-// A way that turns right behind the door (Herod's Door: 1.6 yd), or that no tick saw the lead on: the finished row's own
-// point behind the door tells it. A row that ends in front of the door tells nothing.
+// A finished row behind a door can finish the route's door handling. A row alone cannot prove a crossing.
 static void TestDoorWalkedThroughShortWayBehind()
 {
     for (float const end : { 53.0f, 56.6f })
@@ -19585,7 +19575,8 @@ static void TestDoorWalkedThroughShortWayBehind()
         f.leadX = 40.0f;
         f.leadY = 30.0f;
         Tick(r, f);
-        CHECK(r.doorWalkedThrough == (end > 55.0f ? 1u : 0u));
+        CHECK(r.doorsPassed.count(170560) == (end > 55.0f ? 1u : 0u));
+        CHECK(r.doorWalkedThrough == 0 && TakeRunEvents(r).empty());
     }
 }
 

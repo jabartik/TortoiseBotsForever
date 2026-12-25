@@ -4362,8 +4362,7 @@ struct Run
     };
     std::map<std::uint32_t, DoorSpot> doorSpots;
     std::map<std::uint32_t, std::size_t> doorPassedStep;
-    // A shut door a bots-only party goes on without having opened (no opener, three failed orders): it counts as walked
-    // through only once the lead stands behind it while it still reads shut (DoorLetGoTick). object 0: none pending.
+    // A shut door a bots-only party goes on without having opened. Object 0 means none is pending.
     struct DoorLetGo
     {
         std::uint32_t object = 0;
@@ -4374,8 +4373,8 @@ struct Run
         std::string why;
     };
     DoorLetGo doorLetGo;
-    std::set<std::uint32_t> doorsWalkedThrough; // each door counts once a run
-    // Shut doors the door watch reported walked through (its own set: ReopenCrossedDoors reads only doorsWalkedThrough).
+    std::set<std::uint32_t> doorsWalkedThrough; // let-go doors the route has passed
+    // Actual crossings from the door watch count once per door entry.
     std::set<std::uint32_t> doorsSeenShut;
     // The wait for enemies near a shut door (kDoorPackHoldMs in all for one door), then it is opened anyway.
     std::uint32_t doorPackHoldObject = 0;
@@ -14982,7 +14981,7 @@ inline void ClearDoorOpen(Run& r)
 }
 
 // The bots-only run goes on although the door is shut (no opener, three failed orders). The door stays the leg's
-// current one, so it is still read: DoorLetGoTick decides whether the party really walked through it.
+// current one, so it is still read until the route gets past it.
 inline void LetDoorGo(Run& r, const Facts& f, std::uint8_t leg, const ai::PlanLegNeed& door, const std::string& why)
 {
     Run::DoorLetGo go;
@@ -15011,9 +15010,6 @@ inline void LetDoorGo(Run& r, const Facts& f, std::uint8_t leg, const ai::PlanLe
     ClearDoorOpen(r);
 }
 
-// A let-go door that reads open after all (a script, an event) is a passed door and no help. The lead behind it while it
-// reads shut: one `door-walked-through` event names the door, its row and the reason, the counter shows in the status
-// and the end line, and the event counts as a HELP in a proof run's result. Once for each door.
 inline void DoorLetGoTick(Run& r, const Facts& f)
 {
     if (!r.doorLetGo.object)
@@ -15055,19 +15051,7 @@ inline void DoorLetGoTick(Run& r, const Facts& f)
         }
     if (!crossed)
         return;
-    TortoiseBots::DoorWatch::LetGoCount const count =
-        TortoiseBots::DoorWatch::LetGoNoteDoor(r.doorsWalkedThrough, r.doorsSeenShut, go.object);
-    if (count != TortoiseBots::DoorWatch::LetGoCount::None)
-    {
-        std::string const text = "door " + std::to_string(go.object) + " step " + std::to_string(go.step + 1) + ": " + go.why;
-        Run::EventNote event;
-        event.name = "door-walked-through";
-        event.why = text;
-        r.runEvents.push_back(std::move(event));
-        r.note = text;
-        if (count == TortoiseBots::DoorWatch::LetGoCount::Count)
-            ++r.doorWalkedThrough;
-    }
+    r.doorsWalkedThrough.insert(go.object);
     if (current)
     {
         MarkDoorPassed(r, go.leg, go.object);
@@ -15244,9 +15228,8 @@ inline bool DoorNeedHold(Run& r, const Facts& f)
 
 // The bot carrying the key, else a rogue bot whose own Lockpicking reaches the lock, opens the leg's door near it with
 // the `open` order: up to kDoorOpenTries orders kDoorOpenWaitMs apart. The door read open handles it; with a real player
-// in the party the last try failing pauses as the hold does, while a bots-only party walks on with one
-// `door-walked-through` run event and its counter once it is behind the shut door. The party stands meanwhile. True: this tick is the door's (order
-// holds the open order, or nothing while it waits).
+// in the party the last try failing pauses as the hold does, while a bots-only party goes on. The party stands while
+// trying to open the door. True consumes the tick, with an open order when one is due.
 inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
     const PlanStep* s = Current(r);

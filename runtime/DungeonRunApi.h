@@ -16,6 +16,12 @@
 namespace TortoiseBots {
 namespace DungeonRun {
 
+inline void NoteDoorCrossing(Run& r, std::uint32_t object)
+{
+    if (r.doorsSeenShut.insert(object).second)
+        ++r.doorWalkedThrough;
+}
+
 // TortoiseBots.Run.PatrolGateDirection (#1265): a patrol past the clearance yet this near beyond it may be turning back
 // toward the stand; it holds the pull until it is seen walking away (Scholomance step 48, Blackrock Depths step 480).
 constexpr float kPatrolGateApproachYd = 20.0f;
