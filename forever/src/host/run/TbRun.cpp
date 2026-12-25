@@ -640,9 +640,11 @@ h3::Rec RunRecord(RunRec const& rec, uint32 nowMs)
     // member death edge, bots and real players included; the done note's wipe and lead-death counters are narrower).
     out.N("deaths", rec.deaths).N("member_deaths", rec.deaths).N("wipes", rec.wipes).N("pauses", rec.pauses)
         .N("door_walked_through", rec.run.doorWalkedThrough);
-    // The walks skipped by a teleport (DungeonRun::Run::moveSkips): no key for a run with none.
-    if (rec.run.moveSkips)
-        out.N("skips", rec.run.moveSkips);
+    // The walks skipped by a teleport (DungeonRun::Run::moveSkips) and the passed-left-alive units still live: no key
+    // for a run with none.
+    uint32 const skips = rec.run.moveSkips + uint32(rec.run.passedLeftAlive.size());
+    if (skips)
+        out.N("skips", skips);
     uint32 const until = rec.endedMs ? rec.endedMs : nowMs;
     out.N("elapsed", until >= rec.startedMs ? (until - rec.startedMs) / 1000u : 0u);
     // why= only when the run is paused (the run's own note says why) or stopped (the reason it was given), as addendum A5 does for `ready`.

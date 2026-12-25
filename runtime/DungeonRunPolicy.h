@@ -4430,9 +4430,16 @@ struct Run
     std::set<std::uint64_t> pullOwed;
     std::unordered_set<std::uint64_t> mopUpTried; // TortoiseBots.Run.PackMopUp: units a mop-up pull went out for this step
     std::unordered_set<std::uint64_t> passed;
-    // The units of this row AwaitPull passed after the tries it gave them (a row that may be skipped): the row's end names
-    // the ones still alive as skipped, not cleared (CompletePullRowClear). ResetStep clears it with `passed`.
-    std::unordered_set<std::uint64_t> passedAlive;
+    // The units a pull row passed over that the facts read alive when that row ended (CompletePullRowClear): report only,
+    // no decision reads it. A unit a later row kills is taken off (PassedLeftAliveTick); what is left when the run ends
+    // goes into the skips and the end line (FlushPassedLeftAlive). ResetStep keeps it.
+    struct PassedLeftAlive
+    {
+        std::uint64_t guid = 0;
+        std::uint32_t entry = 0;
+        std::size_t step = 0;
+    };
+    std::vector<PassedLeftAlive> passedLeftAlive;
     bool pullHop = false;           // the pull out is a hop pull (a move's or the walk back's)
     std::size_t openAtLastPull = 0;
     std::uint32_t fruitlessPulls = 0;
@@ -8649,7 +8656,6 @@ TB_RUN_FN void ResetStep(Run& r)
     r.pullOwed.clear();
     r.mopUpTried.clear();
     r.passed.clear();
-    r.passedAlive.clear();
     // TortoiseBots.Run.RespawnedPackClears: the spawns seen dead belong to the step pass (a step change, a resume, a skip, a wipe's regroup).
     for (auto const& kept : r.stepFightLast)
         if (kept.second.state == OwnUnitState::Dead)
@@ -9164,12 +9170,45 @@ inline std::string LeadDeathCount(const Run& r)
     return std::to_string(r.leadDeaths) + (r.leadDeaths == 1 ? " lead death" : " lead deaths");
 }
 
-// "N skip(s)" (Run::moveSkips), or "" for none.
+// "N skip(s)" (Run::moveSkips and the passed-left-alive list still live), or "" for none.
 TB_RUN_FN std::string SkipCount(const Run& r)
 {
-    if (!r.moveSkips)
+    std::size_t const n = static_cast<std::size_t>(r.moveSkips) + r.passedLeftAlive.size();
+    if (!n)
         return std::string();
-    return std::to_string(r.moveSkips) + (r.moveSkips == 1 ? " skip" : " skips");
+    return std::to_string(n) + (n == 1 ? " skip" : " skips");
+}
+
+// Whether the facts read a passed-left-alive unit dead: its fight record's lookup (stepFightUnits, ownFightUnits) or
+// the step's retained death proof (stepFightLast). Absent from every read is not dead (unloaded, not judged).
+inline bool PassedLeftAliveDeadRead(const Run& r, const Facts& f, std::uint64_t guid)
+{
+    for (const std::vector<OwnUnitFact>* list : {&f.stepFightUnits, &f.ownFightUnits})
+        for (const OwnUnitFact& u : *list)
+            if (u.guid == guid && u.state == OwnUnitState::Dead)
+                return true;
+    auto const kept = r.stepFightLast.find(guid);
+    return kept != r.stepFightLast.end() && kept->second.state == OwnUnitState::Dead;
+}
+
+// Report only: a unit a later row killed while the run lives leaves the passed-left-alive list again.
+inline void PassedLeftAliveTick(Run& r, const Facts& f)
+{
+    if (r.passedLeftAlive.empty())
+        return;
+    r.passedLeftAlive.erase(
+        std::remove_if(r.passedLeftAlive.begin(), r.passedLeftAlive.end(),
+            [&](const Run::PassedLeftAlive& u) { return PassedLeftAliveDeadRead(r, f, u.guid); }),
+        r.passedLeftAlive.end());
+}
+
+// What is left of the passed-left-alive list when the run ends goes into the run's skips and the end line.
+inline void FlushPassedLeftAlive(Run& r)
+{
+    if (r.passedLeftAlive.empty())
+        return;
+    r.moveSkips += static_cast<std::uint32_t>(r.passedLeftAlive.size());
+    r.passedLeftAlive.clear();
 }
 
 // The text of one teleport of a bot, for its run event: who, from where to where, how far, how much higher (+) or lower (-)
@@ -12461,6 +12500,7 @@ TB_RUN_FN void EndRunEarly(Run& r, const std::string& note)
     r.doorSpots.clear();
     r.doorPassedStep.clear();
     r.doorBotOpenDecided.clear();
+    FlushPassedLeftAlive(r);
     r.state = State::Done;
     r.corpseScanWanted = false; // the run is over: no read is asked for
     r.rezBodyHeld.clear(); // ... and no body is held by a run that is not active
@@ -12620,6 +12660,7 @@ TB_RUN_FN void NextStep(Run& r, const std::string& note)
         else
         {
             ClearPostClearTether(r);
+            FlushPassedLeftAlive(r);
             r.state = State::Done;
             r.rezBodyHeld.clear(); // the run is over: it publishes no hold over a body any more
             r.escortTracked = false;
@@ -28076,8 +28117,6 @@ inline void AwaitPull(Run& r, const Facts& f)
             return;
         }
         r.passed.insert(r.pullGuid);
-        if (!r.pullHop)
-            r.passedAlive.insert(r.pullGuid);
         if (r.patrolSeen.count(r.pullGuid))
             r.patrolGaveUp.insert(r.pullGuid); // a patroller that never came: not waited for again this run
     }
@@ -41006,23 +41045,95 @@ inline void CompletePullRowClear(Run& r, const Facts& f, const PlanStep& s, cons
     std::string const recordNote = FightRecordNote(r, f);
     r.stealthPassed.erase(r.step);
     std::size_t const clearedStep = r.step;
-    // A unit AwaitPull passed over that still lives: the row is skipped, never cleared.
-    std::string leftAlive;
-    for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue})
-        for (const UnitFact& u : *list)
-            if (u.hostile && r.passedAlive.count(u.guid) && r.passed.count(u.guid))
-            {
-                leftAlive += (leftAlive.empty() ? "" : ", ") + std::to_string(u.entry);
-                Run::EventNote event;
-                event.name = "pull-skipped";
-                event.why = "entry=" + std::to_string(u.entry) + " step=" + std::to_string(clearedStep) +
-                    " distance=" + Num(u.distLead) + " yd";
-                r.runEvents.push_back(event);
-            }
-    if (!leftAlive.empty())
+    // A unit the row passed over that the facts read alive at the row's end is left alive: report only. A unit a later
+    // row names or lists is that row's and is neither named nor listed (the StandPullLeaveLaterRow / LaterRowAssignsSpawn
+    // check: a later row's entry and radius, its exact spawn, or the unit's spawnOfLaterRow).
+    struct ReadAlive
     {
-        ++r.moveSkips;
-        r.notCleared.insert(clearedStep);
+        std::uint64_t guid = 0;
+        std::uint32_t entry = 0;
+        float distLead = 0.0f;
+        bool hasPos = false;
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        bool spawnOfLaterRow = false;
+        std::uint32_t spawnId = 0;
+    };
+    std::vector<ReadAlive> readAlive;
+    auto addAlive = [&](std::uint64_t guid, std::uint32_t entry, float distLead, bool hasPos, float x, float y,
+        float z, bool spawnOfLaterRow, std::uint32_t spawnId)
+    {
+        if (!guid || !r.passed.count(guid))
+            return;
+        for (ReadAlive& a : readAlive)
+            if (a.guid == guid)
+            {
+                a.spawnOfLaterRow = a.spawnOfLaterRow || spawnOfLaterRow;
+                if (!a.spawnId)
+                    a.spawnId = spawnId;
+                return;
+            }
+        readAlive.push_back(ReadAlive{guid, entry, distLead, hasPos, x, y, z, spawnOfLaterRow, spawnId});
+    };
+    auto addUnitFact = [&](const UnitFact& u)
+    {
+        if (!u.hostile)
+            return;
+        bool const hasPos = u.hasSpawn || u.x != 0.0f || u.y != 0.0f || u.z != 0.0f;
+        addAlive(u.guid, u.entry, u.distLead, hasPos, u.hasSpawn ? u.spawnX : u.x, u.hasSpawn ? u.spawnY : u.y,
+            u.hasSpawn ? u.spawnZ : u.z, false, u.spawnId);
+    };
+    for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
+        for (const UnitFact& u : *list)
+            addUnitFact(u);
+    for (const UnitFact& u : f.standPatrols)
+        addUnitFact(u);
+    for (const UnitFact& u : f.engagedUnits)
+        addUnitFact(u);
+    for (const UnitFact& u : f.partyAttackers)
+        addUnitFact(u);
+    for (const std::vector<OwnUnitFact>* list : {&f.stepFightUnits, &f.ownFightUnits})
+        for (const OwnUnitFact& u : *list)
+            if (u.state == OwnUnitState::Alive && u.hostile)
+            {
+                bool const hasPos = u.x != 0.0f || u.y != 0.0f || u.z != 0.0f;
+                addAlive(u.guid, u.entry, hasPos ? ai::PlanDistance(f.leadX, f.leadY, f.leadZ, u.x, u.y, u.z) : 0.0f,
+                    hasPos, u.x, u.y, u.z, u.spawnOfLaterRow, u.spawnId);
+            }
+    for (const PackSpawnFact& p : f.stepPackSpawns)
+        if (p.alive && p.hostile && p.guid)
+            addAlive(p.guid, p.entry, p.posRead ? ai::PlanDistance(f.leadX, f.leadY, f.leadZ, p.x, p.y, p.z) : 0.0f,
+                p.posRead, p.x, p.y, p.z, false, p.spawnId);
+    auto laterOwned = [&](ReadAlive const& a)
+    {
+        if (r.plan && a.hasPos && ai::OwnedByLaterStep(*r.plan, r.step, a.entry, a.x, a.y, a.z, f.team))
+            return true;
+        if (a.spawnOfLaterRow)
+            return true;
+        for (const StandPullLaterRowFact& row : f.standPullOwnLaterRow)
+            if (a.spawnId && row.spawnId == a.spawnId)
+                return true;
+        return false;
+    };
+    std::string leftAlive;
+    for (ReadAlive const& a : readAlive)
+    {
+        if (laterOwned(a))
+            continue;
+        leftAlive += (leftAlive.empty() ? "" : ", ") + std::to_string(a.entry);
+        Run::EventNote event;
+        event.name = "pull-skipped";
+        event.why = "entry=" + std::to_string(a.entry) + " step=" + std::to_string(clearedStep) +
+            " distance=" + Num(a.distLead) + " yd";
+        r.runEvents.push_back(event);
+        bool listed = false;
+        for (Run::PassedLeftAlive const& p : r.passedLeftAlive)
+            if (p.guid == a.guid)
+            {
+                listed = true;
+                break;
+            }
+        if (!listed)
+            r.passedLeftAlive.push_back(Run::PassedLeftAlive{a.guid, a.entry, clearedStep});
     }
     ArmPostClearTether(r, f, s);
     bool const armPostClear = r.postClearOn;
@@ -58871,6 +58982,8 @@ inline std::string HopStayFollow(Run& r, std::string out)
 TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs, const RestLines& lines = Tuning().restLines)
 {
     ++r.tickNo; // issue #1265: one per Tick call, whatever its length (the landing hold's continuity)
+    if (r.state != State::Done)
+        PassedLeftAliveTick(r, raw);
     // TortoiseBots.Run.NoPathStepBack: the spots the lead bot really stood on, the first choice of its step.
     if (Tuning().noPathStepBack && raw.leadAlive && !raw.leadFalling && !raw.leadOffFloor && !raw.leadFloorUnread &&
         !raw.leadInWater && !raw.leadOnTransport)
@@ -60970,7 +61083,6 @@ inline void RespawnedPackTick(Run& r, const Facts& f)
         {
             r.respawnPassed.erase(u.guid);
             r.passed.erase(u.guid);
-            r.passedAlive.erase(u.guid);
         }
     // `passed` is what every pull pick, residue band, leash-back and hold already skips, so the respawned guard is no candidate
     // for a new pull and no hold, wherever it stands.
@@ -61155,6 +61267,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     if (!s)
     {
         ClearPostClearTether(r);
+        FlushPassedLeftAlive(r);
         r.state = State::Done;
         r.corpseScanWanted = false; // the plan is over: no read is asked for
         r.rezBodyHeld.clear(); // ... and no body is held by a run that is not active

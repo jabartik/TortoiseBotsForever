@@ -254,7 +254,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Docs: the Blackrock Depths guide notes that the Emperor fight also kills Princess Moira (#1265)
 ### Dungeons
 
-- Dungeon runs: a pull row that leaves an enemy alive after two tries no longer reads "pack cleared"; it ends as "pack skipped, not cleared" naming the enemy, writes a `pull-skipped` event and counts as a skip
+- Dungeon runs: a pull row that passes over an enemy it still reads alive no longer reads "pack cleared"; it ends as "pack skipped, not cleared" naming the enemy, writes a `pull-skipped` event and counts as a skip at the run's end while the enemy still lives
 - Run: a bot stuck on terrain at a gathering point, which the walk and the summon did not move, is teleported to the lead bot once a step before the run pauses (#1265)
 - Bots in a fight: a creature that runs for help at low health is no longer sent home by the stale-combat rule, and no creature the rule sends home stays passive (#1265)
 - Offline auction-house buyer: the faults with buying listings, bids, money and items are closed (#1385). It needs ForeverCore 0.1.41 or newer and `CharacterDatabase.WorkerThreads` at 1. The old buyer table is renamed to `tortoise_bots_ahbot_buyout_old`; `SELECT * FROM tortoise_bots_ahbot_buyout_old WHERE tb_settled = 3;` lists any left for a game master
