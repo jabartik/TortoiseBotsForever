@@ -2965,14 +2965,6 @@ AiPlayerbot.JumpMeleeInCombatChance = 0.50
 # generic bot behaviour/timing/threshold; ports unchanged
 AiPlayerbot.JumpRandomChance = 0.20
 
-# --- JumpInPlaceChance ---
-# generic bot behaviour/timing/threshold; ports unchanged
-AiPlayerbot.JumpInPlaceChance = 0.50
-
-# --- JumpBackwardChance ---
-# generic bot behaviour/timing/threshold; ports unchanged
-AiPlayerbot.JumpBackwardChance = 0.10
-
 # --- JumpHeightLimit ---
 # generic bot behaviour/timing/threshold; ports unchanged
 AiPlayerbot.JumpHeightLimit = 60

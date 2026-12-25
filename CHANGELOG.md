@@ -210,6 +210,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Server owners
 
+- Startup only clears overlapping core hire brokers when bots and hiring are enabled.
+- Removed two unused jump settings. Existing configuration files can keep those lines.
 - Docs: corrected three statements: players start a run with `.bot run`, hired companions' pets train too, and the hire gear list is from the Turtle era
 - Update step 1 (config): check old config files for `= 0` on new dungeon defaults, `AiPlayerbot.DungeonRunAutoCc = 1`, or `AiPlayerbot.DungeonRunMaxMinutes = 180`, which keep old behaviour; delete them or set the new values.
 - Update step 2 (guide & preflight): follow [the update and rollback guide](docs/server/install.md#updating); `module_update_preflight.py --world stopped` checks SQL with `--source-dir` and returns `NOT CHECKED` (exit 3) otherwise.
