@@ -12,6 +12,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - The plan scout flags targets that may be missed even when other targets in the pull have fixed spawns.
 - `.bot dungeon` reports which bots it could not summon. Bots may still follow you after you use the entrance portal.
 - `.bot dungeon` explains when a bot stays in a battleground, including pool bots you cannot summon.
+- Dire Maul North now waits for wandering Eyes before the warlocks and splits the first pull on the way to the final boss. Five level-60 bots passed one full run on 25 December, with a live pull correction and no deaths, wipes, pauses or outside help.
 - A route can mark a rest point for the party to walk to, even with rest walks turned off globally.
 - Removed the unused setting that promised to keep the run's fallback skull off boss-tactic targets.
 - Removed the unused setting that promised to reserve assigned enemies for their raid tanks.
@@ -90,7 +91,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon plans have updated routes and stands for Deadmines, Razorfen Kraul, Scarlet Library and Cathedral, Blackfathom Deeps, Alcaz Prison, Dire Maul West, Maraudon Orange, Zul'Farrak, Blackrock Depths, and Stratholme Live.
 - The Drowned City plan now skips the flooded quarter because creatures stand deep underwater on ForeverCore, leaving 159 steps and 60 pulls.
 - Dungeon guides show each proven plan's steps, pulls, bosses, deaths, wipes, pauses, and helps; the Blackrock Depths guide notes the Emperor fight also kills Princess Moira.
-- Dungeon guides: Blackrock Depths, Dire Maul North and Stratholme (live side) no longer claim a proof; their counted runs crossed a shut door and are to be repeated (#1265)
+- Dungeon guides: Blackrock Depths and Stratholme (live side) no longer claim a proof; their counted runs crossed a shut door and are to be repeated (#1265)
 - Starting a run mid-dungeon now resumes at the first live step instead of step 1, skipping cleared waits and walking up to 60 yd to the start (`TortoiseBots.Run.MidBindResume`, on by default).
 - Dungeon rests now last up to 120 seconds instead of 60 (`TortoiseBots.Run.RestCapSec = 120`) and settle until healers buff and recover mana, preventing false pauses on long buffs.
 - Recalled damage dealers walk back to the fight spot before casting again (`TortoiseBots.Run.RecallWalkFirst = 1`), and finish at most their current cast while healers keep healing allies below 60 % health.

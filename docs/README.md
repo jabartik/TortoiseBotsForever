@@ -113,7 +113,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Maraudon Purple guide](play/dungeons/maraudon-purple.md) | The route, its six legs, 135 pulls, five bosses, the sludge pull at step 193 and the level-50 run's limits. |
 | [Blackfathom Deeps guide](play/dungeons/blackfathom-deeps.md) | The route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 run's known gaps and limits. |
 | [Dire Maul West guide](play/dungeons/dire-maul-west.md) | Level 60, about two hours 20 minutes, five bosses, the pylons, the hard spots and the hall the run goes around. |
-| [Dire Maul North guide](play/dungeons/dire-maul-north.md) | The route, its five legs, 74 pulls, four bosses, the Guard Fengus and ledge-edge stand pulls, and the level-60 run's pause fixed during the run and its limits. |
+| [Dire Maul North guide](play/dungeons/dire-maul-north.md) | Level 60, one passing run in 1 hour 38 minutes, four boss steps, the two locked doors and the hard pulls. |
 | [Alcaz Prison guide](play/dungeons/alcaz-prison.md) | The proven route, its four legs, 34 pulls, five bosses with Ca'zass first, and its known limits. |
 | [The Drowned City guide](play/dungeons/the-drowned-city.md) | The route, five legs, 59 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes. |
 | [The Shaper's Terrace guide](play/dungeons/the-shapers-terrace.md) | The route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the run's three stops. |
