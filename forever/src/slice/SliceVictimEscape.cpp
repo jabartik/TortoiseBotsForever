@@ -15,6 +15,7 @@
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/actions/VictimEscapeActions.h"
 #include "playerbot/strategy/values/ThreatValues.h"
+#include "host/TbFeignDeath.h"
 #include "host/TbUnitHelpers.h"
 #include "runtime/PlayerbotAIStorage.h"
 #include "Spell.h"
@@ -131,7 +132,9 @@ VictimEscapeReady ReadyOf(Player* member)
     switch (member->GetClass())
     {
         case CLASS_HUNTER:
-            ready.feignDeath = inControl && EscapeSpellReady(memberAi, member, VictimEscapeWord(VictimEscape::FeignDeath), member);
+            // With no safe feign the hunter asks for protection like any member without an escape.
+            ready.feignDeath = inControl && EscapeSpellReady(memberAi, member, VictimEscapeWord(VictimEscape::FeignDeath), member) &&
+                TortoiseBots::FeignDeathKeepsFight(member);
             break;
         case CLASS_ROGUE:
             ready.vanish = inControl && EscapeSpellReady(memberAi, member, VictimEscapeWord(VictimEscape::Vanish), member);

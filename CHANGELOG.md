@@ -2,35 +2,70 @@
 
 All notable changes to TortoiseBotsForever are documented here.
 
-## Unreleased
+## Unreleased (1.0)
 
 - Dungeon runs, off by default: with `TortoiseBots.Run.RestChaseClear` no bot, ranged or healer, runs from the rest into a sleeping pack.
+- Charmed ally: a member possessed by Baroness Anastari's Possess is hit down to below 25 % health by the one attacker (no more stalling at 30 %), a frost mage's Frostbolt counts as direct damage, and the tank hits when no damage dealer is free
+- Hunters no longer lay an Explosive Trap where it would wake enemies the group is not fighting, also on the floor below.
+- Dungeon runs: with `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit = 1` the run's own skull stays the damage dealers' target while another living tank of the group holds it, and with `TortoiseBots.Run.TargetEvents = 1` the run events `target-change` and `order` show what moved a bot's target
+- Bots: a stealthed rogue or prowling cat druid now walks to its formation place beside a player who leads his own bots instead of standing still until he leaves the place's reach (a bot-led run is unchanged)
+- Player-tank guide: the end line counts a step walked past as passed even when it is killed later
+- Player-tank guide, run start and player-led runs: a step is named in plain words by kind (wait, move, talk, use, open, rest, ...), never the row's comment or internal kind name
+- Dungeon runs, off by default: with `TortoiseBots.Run.RestWalksToPoint = 1` a `rest` row with a point more than 5 yd and at most 45 yd from the tank walks the tank there first, the members following, before resting; with no way, a sleeping pack on the way, a point more than 45 yd away (a stale plan point) or the walk not arriving in the walk's own limit, the party rests where it stands and one `rest-walk-skipped` event says why. Off because the shipped plans were proven without it
+- Dungeon runs: a hunter's dead-zone step names why each point is refused; with `TortoiseBots.Run.HunterStepOutRealRange` (off by default) it also judges sleeping packs by their real 3D waking range, floor and route and waits 1 s after a failed step; with `TortoiseBots.Run.HunterStuckMelee` (off by default) a stuck hunter swings at a tank-held mob in melee reach without a kit switch or walk. Both keys only in bot-led dungeons, never raids.
 - Dungeon runs, off by default: with `TortoiseBots.Run.HoldClearOfIdle` a tank or rogue no longer steps round his enemy into a sleeping pack, a pet is not sent beside one, and nobody walks off the stand to a sheeped enemy.
 - Dungeon runs: with `TortoiseBots.Run.HoldClearOfIdle` a pet whose attack walk would wake a sleeping pack is held passive and called to follow; its former stance returns when the order is allowed, the target dies or changes and the new one is allowed, the fight ends, 20 s pass, or on logout, dismiss, death, key off, run end and the player's own pet order. Side steps, tank face away and the pet rule also honour `IdlePackFloor` and line of sight.
+- Dungeon runs: with `TortoiseBots.Run.StandPullLeaveLaterRow` a stand pull no longer waits for a living member of its formation that a later plan row owns; the row clears and a `leave-later` event names the spawn and the later row
 - Dungeon runs: a melee dealer or the tank is released from an idle-pack hold only when its own walk to its hit spot stays outside every sleeping pack's waking range (plus 1.5 yd); the tank's walk is measured at the 1.5 yd hit spot, and a hold from the route alone pauses the run like the target-spot hold. Otherwise the hold stays with no time limit. A melee dealer whose own target cannot be reached or seen for 5 s takes the enemy the tank fights only when it passes every filter (the idle-pack hold included)
 - Dungeon runs: a recalled damage dealer walks back after at most the cast it was running (remembered by cast id); a healer's heal or resurrect chain is never cut while somebody is under 60 %
+- Server update: the first start logs one line naming any dungeon settings in your old config files that differ from the tested defaults (`TortoiseBots: N dungeon settings in your file differ from the tested defaults: key, your value, tested value`); your files are not changed, and the update page lists the defaults that changed since 0.4.1.
 - Dungeon runs: one rest may now last 120 s instead of 60 (`TortoiseBots.Run.RestCapSec`), so a healer who renews long buffs during a rest no longer makes the run pause (#1265)
 - Dungeon runs: a walk back on a wet ramp no longer ends under its floor; only water the bot swims in keeps the height (#1265)
+- Dungeon runs: in Scholomance the boss-tactic rows keep the tank on Darkmaster Gandling and send the damage dealers at his Risen Guardians (a guardian on the healer first); with `TortoiseBots.Run.SideRoomGates = 1` (default off, not yet proven live) a bot never walks through a shut side-room gate during the fight, a member cut off from Gandling fights only what it can see and walks back when the gate opens, the tank ignores the guardians at any distance, and a teleported member whose way back has no floor walks to the tank's spot instead of standing in the side room
 - Dungeon runs: a pull target the tank cannot hit, or one that never fights back (the Plagued Insects of Stratholme), is passed after one try, a few seconds after his first swing, instead of after two waits of 25 s; a pack with nothing else left is reported as skipped, not cleared; a row the plan never defers pauses instead of skipping it
 - Rogue bots now use Shank by default (the off-hand energy strike, measured +16.9 % for the combat rogue); set `TortoiseBots.Run.RogueShank = 0` to turn it off
 - Your own party: a bot's formation place no longer lies inside a sleeping pack's aggro range. In a dungeon or raid you lead it stands nearer to you, or on your side away from the pack (with no clear place it keeps behind you), once you have stood still for a second; while you walk your bots follow as ever. A pack on another floor or behind a wall does not count; when the place is within the pack's range plus 2 yd; in the open world only for packs at most 5 levels below the bot, and not when you stand in that range yourself
 - Dungeon runs, bot-led and player-led: a tank whose pull target stands too close to shoot no longer walks away for the shot; he takes it in melee, stepping in if he must (at most 10 yd from a stand, else the pull is dropped), and a tank's body pull always walks up to the target, also with no ammo or a broken bow (the old walk could take him into the next pack)
 - Dungeon runs, off by default: with `TortoiseBots.Run.RangedWalkForSight` a ranged damage dealer who cannot see a target in range walks until he does, within what the run holds him to; with `TortoiseBots.Run.TankHoldsKillFirstBoss` a tank stays on a kill-first boss that is on him (#1265)
+- Dungeon runs: before a sneak row a member outside 5 yd of the lead bot is walked to it (again when he stands still), a member still drinking or eating is waited for, a walk past a live pack is refused unless it leads away from the pack, after two refused walks no more are sent, and the run pauses only at the gather cap
 - Dungeon runs: the gather before an exact hop waits for a member who is still drinking or walking in (90 s and 10 s at most), and nobody over 60 % mana starts a drink during a gather
 - Dungeon runs: before a bring to a landing, a member who just stands outside the start point is walked to it instead of the run waiting a minute and pausing
 - Dungeon runs: a tank a step or two off an exact point now walks onto it instead of standing until the run pauses
 - Dungeon runs: a stand pull no longer pauses with 'cannot be shot from the stand' while the tank is not yet back on it after a fight; he walks back first and the shot is judged from the stand
 - Dungeon runs: a fight with an enemy that heals itself and is taken down again is no longer paused as stalled. An enemy that really stands untouched still pauses the run; one that heals for ever pauses at the 30 minute limit
+- Dungeon runs: with `TortoiseBots.Run.NoPathStepBack = 1` a lead bot that the server finds no path for from the exact spot he stands on takes one short step and tries the same move once more before the run pauses (default off)
+- Dungeon runs: a bot no longer walks off his stand to a return position left over from an earlier fight or step: the run replaces it with the newer place and clears it on a step change, wipe, release or run end (#1265)
+- A player's skull mark stays the player's, even on a unit the run had marked before; a focus order still attacks its unit
+- A bot that was put back in the party and removed again is not re-added after the next lost connection
+- A player's newer order or a fight that has begun cancels a kept jump order
+- Dungeon runs: every teleport of a bot by a run is now a run event, and the status and the end line count the walks the run skipped (`plan done (..., 2 skips)`), so a run that was carried past a locked gate no longer reads as a clean one (#1265)
+- Dungeon runs: while the boss the party kills first is in the fight, the tank stays on it and taunts an add only off the healer or a cloth wearer, instead of leaving the boss for the adds (five-man runs; Cannon Master Willey)
+- Hunter bots no longer end a fight with Feign Death: they hold it back while an enemy has nobody else of the party and no pet of it on its threat list, so a training dummy or a boss does not reset
+- Hunter bots lay their traps straight in combat, without Feign Death, so hunters below level 30 use traps too; a trap is laid only where an enemy sets it off or walks over it, and a freezing trap never on a mob the party is hitting
+- Shaman bots in Ghost Wolf (and druid bots in Travel Form) leave the travel form when a fight starts and do not enter it again for 10 s, so they cast their spells again instead of standing in the form in melee
 - Dungeons and raids: a bot stepping out of a crowd no longer picks a spot that wakes an idle pack; if no spot is clear it stands still and tries again two seconds later
+- Dungeons and raids: a bot stepping out of a crowd no longer picks a spot that wakes an idle pack; if no spot is clear it stands still and tries again two seconds later
+- Dungeons and raids: a bot's own walk to loot no longer enters an idle pack's waking range; it drops that corpse and tries the next one at once (a won-roll fetch waits 20 s and is tried again while the corpse is there), and a walk under way is re-checked every second, while ordered loot and the open world keep their walk
 - Player guides: every dungeon plan that passed a full run on ForeverCore 0.1.44 now shows its run's steps, pulls, bosses, deaths, wipes, pauses and helps (#1265)
+- Party chat: with `TortoiseBots.PartyChat.Enable = 1` (default on) bots tell the real players of their party when a healer starts drinking or is almost out of mana, when another mana user starts drinking far from you, when the last drinking healer is ready, when a party member dies (`<name> is down.` or, when nobody can raise, `<name> is down and nobody here can raise them.`), and when a bot takes a quest or key item a nearby player could not take (it names `.bot use <BotName>` when the item is used on an object). A bot leaves such an item only for a real player who can really take that item now, never for an explicit loot order, a free-for-all copy or a won roll, and for at most 60 seconds; when no player is near it takes the item and says so once per 60 seconds. `TortoiseBots.PartyChat.Enable = 0` turns off the texts only; the loot rule follows the bots' normal loot behaviour. The lines come from `ai_playerbot_texts` rows in a new migration so servers can edit them
+- In a party you lead in a five-man dungeon, a healer bot walks to a dead member even far from the group, never through a pack that would wake; it says in party chat when it is low on mana or enemies are in the way, once per death. A body still down after 300 seconds releases regardless of fights, unless a bot raiser whose present target is that body is coming nearer or casting its raise (a player merely nearby never cancels it). After a complete wipe, or when your body is down and no living member can raise it or get the mana within 60 seconds, the bots wait up to 60 seconds for you to release, or release at once when you have released, then all come back together even when a raising class already released at the entrance; only when you type `stay` or `wait` do they wait for you to come and raise them. An unreachable body holds the healer's follow at most 30 seconds in all and not again for 60; your `follow` order and `.bot summon` end it at once. A bot revived at the entrance waits there until you are alive and the way is clear (or `.bot summon`), does not pull, does not follow your body through a pack, and follows and forms up by the same check. Outdoors a bot of yours waits at most 60 seconds beside enemies (also while a safe point is in reach) before reviving and never takes the spirit healer
+- Bots do not start a fight with a neutral or friendly quest giver on their own; they fight back when he attacks the group, and they attack when you attack him or order it. A target the dungeon run names, PvP and training dummies still work. Bots may still wait while the core keeps them in combat with one
+- `.bot` refusals that named a GameMaster `.tb` command now tell a player which `.bot` command helps instead; GameMasters keep the old text
+- Docs: a skull mark alone does not pull; select the enemy and use `pull` or `pullback`, or whisper or party-chat `pull rti skull` to tell the tank to pull
+- Party chat: with `TortoiseBots.PartyChat.Enable = 1` (off by default) bots tell the real players of their party when a healer starts drinking or is almost out of mana, when another mana user starts drinking far from you, when the last drinking healer is ready, when a party member dies (`<name> is down.` or, when nobody can raise, `<name> is down and nobody here can raise them.`), and when a bot takes a quest or key item a nearby player could not take (it names `.bot use <BotName>` when the item is used on an object). A bot leaves such an item only for a real player who can really take that item now, never for an explicit loot order, a free-for-all copy or a won roll, and for at most 60 seconds; when no player is near it takes the item and says so once per 60 seconds. `TortoiseBots.PartyChat.Enable = 0` turns off the texts only; the loot rule follows the bots' normal loot behaviour. The lines come from `ai_playerbot_texts` rows in a new migration so servers can edit them
+- Bots no longer whisper `Nowhere to flee` (it is a debug line), a bot releasing in a dungeon says `I will come back from the entrance.` instead of `Meet me at the graveyard` when it will revive there, and a mage's conjured food or water hand-out is announced once instead of once per receiver
+- Bots take these talents as soon as their row opens at level 40: Shadowform (was level 46), Wild Growth (52), Prayer of Mending (47), Mutilate (49), Riptide (45), Rage of the Farseer (48) and marksmanship's Sniper Shot (48); a healing druid takes Swiftmend at 29 (was 34). The level-60 builds are the same. A bot that already exists keeps the points it has spent and follows the new order for the points still to come
+- Balance druid bots follow the Balance tree of the 25 November client rework: Genesis 5 ranks, Improved Starfire 2, Dreamstate 5 where Moonfury was, Moonkin Form at level 40. Before, the server refused the Moonfury and most of the Improved Starfire points and the bot put them into other talents (Improved Entangling Roots, Overgrowth), so a level-60 bot built from now on differs by those. Not measured on a training dummy yet
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - When your bots are left far behind in a dungeon and stop coming, you are now told who and how far (`.bot summon` brings them)
 - Bots that come to you inside a dungeon with several wings now take the entrance of your wing, and are summoned next to you when the way is over 150 yd and nobody is fighting; a run that starts with members far away says who it waits for
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)
 - Your bots no longer accept duels from strangers: an own alt, a hired or claimed bot takes a duel only from its master, its owner, its group or a GameMaster, and says no to anybody else. Free server bots duel as before (#1265)
 - `.bot version` and the new `.tb version` show the module's version, its commit and the core commit (for example `0.4.1+0123456789`; a build of a release tag shows the release alone), so a fault report can name what runs
-- Dungeon runs: with `TortoiseBots.Run.MemberFloorRescue = 1` a bot that ends on another floor than the party with no way back is brought to the lead bot, in a fight too (default off; #1265)
+- Dungeon runs: with `TortoiseBots.Run.MemberFloorRescue = 1` a bot that ends on another floor than the party with no way back is brought to the lead bot, in a fight too, but never on a lift row or while it waits for a transport (default off; #1265)
 - Dungeon plans: in Stratholme (living side) a knockback at the step 36 pull no longer throws the party into the next group (#1265)
+- Dungeon plans: five more plans now name their locked doors for a real player in the party (Dire Maul North and West, Scarlet Armory and Cathedral, Stratholme living); a player without the key is held at the door and told what opens it (#1265)
+- Dungeon runs: bots alone (or a real player's party with `AiPlayerbot.DungeonRunBotKeysForPlayers = 1`; with it off a real player's party is unchanged: the player's own key or Lockpicking opens, an open row's opener follows the party again when its task ends, else the hold asks, and a skip or door decision survives a regroup) now open a locked leg door and an `open` row's lock with a living bot carrying the key, else a living rogue bot whose own Lockpicking reaches the lock, only on a walk whose line crosses the door with no live pack on the way (a walk already under way is stopped first; a tank opens a door with a pack behind it in the next pull; enemies at the door fight first; every refusal is retried, never paused; up to three orders 20 s apart, then the run goes on and counts one `door-walked-through` event for a door it really walked through shut, a HELP in a proof run; a door crossed twice in one leg is read again and opened if shut); several doors on one leg for one key are handled in order (Stratholme living), a Door row an own `open`/`use_on` row handles is skipped, a dead bot is never chosen as opener, and a wipe or resume resets only the bot-opens marks (#1265)
 - `cast bane of agony` and `cast bane of doom` find the spell again: the new Forever names and the Classic ones both work (#210)
 - A warlock you ordered to keep a curse up now swaps it onto a second enemy too when that enemy is full of debuffs (#210)
 - Mage bots no longer hold back an area spell because a marked enemy stands on another floor (#210)
@@ -43,6 +78,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A healer low on mana in a fight casts a heal over time or an absorb shield one rank lower when it cannot pay the highest (Renew, Rejuvenation, Power Word: Shield)
 - A training dummy that is being hit is no longer sent home every 10 seconds as stale combat: debuffs and targets stay through the fight, and the dummy bench result line reports `resets=`
 - Dungeons: bots no longer fall through ramps. A walk back to the group now ends on the floor, not a little under it, and a bot knocked back from under a floor is put back on it (`TortoiseBots.Run.ThrownFloorNet`, on by default)
+- Dungeons: more walks on ramps and stairs end on the floor, not under it: the walk back or to the edge during a stand pull, the tank's walk to meet a pack in front of its stand, and the step out of a ground cloud to another member. With no floor near the point the bot stays where it is (#1265)
 - Dungeon runs: a healer whose hurt party member is in range but behind a corner walks until he sees him and then heals, instead of stepping back and forth without casting, but never past enemies nobody has pulled; in a stand pull he may leave the stand for this once the enemies are there, and a hidden tank below 40% goes before members in view who are above 60% (`AiPlayerbot.HealerSightWalk`, on by default)
 - A bot no longer flees back through the poison cloud it has just stepped out of (under `AiPlayerbot.AvoidAoeKeepLanding`, on in five-man dungeon runs, with `TortoiseBots.Run.HazardWalkOutFirm`) (#1265)
 - Dungeon runs: a bot ordered out of a poison cloud it stands in now walks at once; one that still has not moved after 1.5 s stops its cast, meal or feign death and is sent again (`TortoiseBots.Run.HazardWalkOutFirm`, on; a heal on another member nearly dead still finishes; with no spot on its side of a ledge it steps over the line, and it eats nothing inside a cloud) (#1265)
@@ -73,6 +109,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - `.tb spellcheck <bot> [spell]` (GM, test only): a bot casts its damage spells at the boss dummy and each gets a `[SPELLCHECK]` PASS, FAIL or SKIP line against a reference file of the spell data and against what really lands
 - `.tb arena <bot> dummy`: the `[BENCH]` lines now count crits and misses (they always read 0), and a missed, dodged or parried swing is no longer counted as a hit
 - `AiPlayerbot.ReactionMetrics = 1` now also logs how long bots stand in harmful ground effects (`[REACTION] hazard` lines, and `longest in a harmful effect` when a dungeon run ends; off by default, no change in what bots do)
+- `AiPlayerbot.ReactionMetrics = 1` now also logs one `[REACTION] hazard-exit` line a minute: from the order to leave a harmful ground effect to the first position outside it (off by default, no change in what bots do)
 - `AiPlayerbot.ReactionMetrics = 1` now also logs one `[REACTION] interrupt` line a minute: how fast bots interrupt after they could (off by default, no change in what bots do)
 - Dungeon plans: in the Deadmines the tank no longer stops on the lip of a stair where no path was found; a full run on ForeverCore 0.1.44 passed (#1265)
 - Dungeon runs: with `TortoiseBots.Run.HoldClearOfIdle = 1` a tank or melee bot does not start a chase into a pack nobody has pulled once a pull's stand hold has let the tank go (default off; #1265)
@@ -138,7 +175,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots no longer reset a scripted passive creature they are in combat with while the party is near it, so Blackmaw Hold's purification ritual can finish; after 90 seconds in which nothing attacks the party and nothing hits it or is hit by it, it is sent home, so the party is not held in combat for ever. Any creature the party or a bot is still hitting, or that is still hitting somebody, is never sent home (#1265)
 - Arms warrior bots now use Slam between Mortal Strikes while standing still; before, they never cast it.
 - Warrior tank bots now use Last Stand at low health and keep Shield Wall for critical health; only a tank without Last Stand uses the Wall at low health.
-- Hunter bots that know Aimed Shot fire Arcane Shot on cooldown again, down to 20 % mana (40 % inside dungeons and raids).
+- Hunter bots that know Aimed Shot fire Arcane Shot on cooldown again, but stop at 40 % mana so the rest of the pool stays for Aimed Shot (the fallback path from Aimed Shot also respects the floor).
 - Bear and cat druid bots now put Faerie Fire on their target in a fight; before, they only did it on the pull.
 - Shadow priest bots finish a dying enemy with Shadow Word: Death, only when the hit is sure to kill it and they are above half health
 - Fire mage bots no longer start a slow Pyroblast only to renew its burn; they cast Fireball and keep Pyroblast for Heating Up and Presence of Mind.
@@ -184,9 +221,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - Balance druid bots now cast Starfire when Eclipse has stored a faster one, and Wrath otherwise, instead of Starfire every five seconds.
 - Warlock bots keep Bane of Agony up beside their own or an ordered Curse
 - Affliction warlock bots put Curse of the Elements on bosses for the party's casters
-- Fire mage bots with Missile Barrage use the free Arcane Missiles when the proc comes up.
+- Fire mage bots with Missile Barrage use the free Arcane Missiles when the proc comes up, and wait for its shortened channel instead of the base five seconds (no half-second idle gap after each channel).
 - Run: a stand pull that cannot see a standing unit steps off the stand or pauses with `TortoiseBots.Run.StandPullShotLosAhead` on too, as with the key off (#1265)
-- Cat druid bots now use Ferocious Bite at five points while Rip still has four seconds and energy is 60 or more.
+- Cat druid bots keep Rip ahead of Ferocious Bite at five points; the timed bite only fires when Rip is absent (a bleed-immune target), since a 12-second Rip leaves no window to build five points with four seconds left.
 - Run leader: a body stand pull no longer sends the tank to the step-off point for a patroller that is already dead: once its death is proven the lap and its walk are dropped and the row goes on with its living units (#1265)
 - Run: with `TortoiseBots.Run.LedgeHold` on, the step out of a ground effect or a mine does not cross a row's ledge line: the bot steps another way or stays; the run trace names a reaction step that moved a bot (`reaction_step`) (#1265)
 - Run: a resting run's host bots with fewer than 8 free bag slots throw out grey junk, cheapest first, with the run start's keep-list, behind `TortoiseBots.Run.JunkAtRests` (default off; #1265)
@@ -214,57 +251,113 @@ All notable changes to TortoiseBotsForever are documented here.
 - Hire: `.bot logout` on a hire reports whether the dismissal was queued; with the database unreadable the hire stays and the answer says to try again, and the help line and the manual name what it does to a hire (#1314)
 - Pool: the startup reset leaves out a pool bot whose saved group holds a player (online or not) or that has a real master, logs it, and checks again right before the delete (#1314)
 - Docs: the Blackrock Depths guide notes that the Emperor fight also kills Princess Moira (#1265)
+### Dungeons
 
 - Run: a bot stuck on terrain at a gathering point, which the walk and the summon did not move, is teleported to the lead bot once a step before the run pauses (#1265)
 - Bots in a fight: a creature that runs for help at low health is no longer sent home by the stale-combat rule, and no creature the rule sends home stays passive (#1265)
-- Offline auction-house buyer: each buyout and bid is one database transaction now, as in the core's own auction bot. The buyer's journal, its read-backs and its repair of mails after a crash are gone. A purchase the database does not confirm stops the buyer until the next server start. The buyer does not start with `CharacterDatabase.WorkerThreads` above 1 or on a core older than ForeverCore 0.1.41. The buyer compares a listing with the database before it buys. The buyer bids where a player may bid: not on stackable listings, and not on listings without a minimum bid. The old table is renamed to `tortoise_bots_ahbot_buyout_old` and never read; a game master can see what an older version left unfinished with `SELECT * FROM tortoise_bots_ahbot_buyout_old ORDER BY created_at;` (#1385)
-- Run: the items a dungeon run gives its bots (keys and other plan items, potions) live in memory only: never saved, never merged with the bot's own, gone by themselves after a crash or a logout. The old `ai_run_given_item` table is renamed to `ai_run_given_item_old` (characters migration `2026_12_23_20`) and no longer read. A bag upgrade leaves lent items where they are (#1385)
+- Offline auction-house buyer: the faults with buying listings, bids, money and items are closed (#1385). It needs ForeverCore 0.1.41 or newer and `CharacterDatabase.WorkerThreads` at 1. The old buyer table is renamed to `tortoise_bots_ahbot_buyout_old`; `SELECT * FROM tortoise_bots_ahbot_buyout_old WHERE tb_settled = 3;` lists any left for a game master
+- Run: the faults with the items a dungeon run gives its bots (lost or left behind after a crash or a logout, or after a bag upgrade) are closed (#1385). The old `ai_run_given_item` table is renamed to `ai_run_given_item_old` (characters migration `2026_12_23_20`)
 - Run: the party's own host bots get healing and mana potions for the run and give them back at its end, and the run's tank drinks a healing potion below 30 % health, behind `TortoiseBots.Run.StockPotions` (on by default since 1.0; #1265)
 - Dungeon plans: The Drowned City leaves the flooded quarter out. On ForeverCore 0.1.43 its creatures stand deep under water; the plan now has 159 steps and 60 pulls (#1265)
 - Hire: sending a hire away with `.bot logout` or `.bot remove`, or kicking it, no longer deletes the other hire of the party; a friend in the group stays too (the deleted character was taken out of its party twice); a hire row left over from a crash can no longer end a new hire that got the same character number (#1314)
 - Auto CC: bots now hold one mob of a pack on their own. A mob on the tank counts too (three or more enemies), the party leaves the chosen mob alone before the cast lands, a caster that chains long casts no longer misses its chance, and a mob whose holds the party broke twice is killed instead (#1315)
 - Crowd control: Frost Nova, Thunder Clap, Arcane Explosion and other area spells around the caster no longer break a sheep, sap or shackle next to them; the guard read their radius as 0 (#1315)
+- Dungeon plans have updated routes and stands for Deadmines, Razorfen Kraul, Scarlet Library and Cathedral, Blackfathom Deeps, Alcaz Prison, Dire Maul West, Maraudon Orange, Zul'Farrak, Blackrock Depths, and Stratholme Live.
+- The Drowned City plan now skips the flooded quarter because creatures stand deep underwater on ForeverCore, leaving 159 steps and 60 pulls.
+- Dungeon guides show each proven plan's steps, pulls, bosses, deaths, wipes, pauses, and helps; the Blackrock Depths guide notes the Emperor fight also kills Princess Moira.
+- Starting a run mid-dungeon now resumes at the first live step instead of step 1, skipping cleared waits and walking up to 60 yd to the start (`TortoiseBots.Run.MidBindResume`, on by default).
+- Dungeon rests now last up to 120 seconds instead of 60 (`TortoiseBots.Run.RestCapSec = 120`) and settle until healers buff and recover mana, preventing false pauses on long buffs.
+- Recalled damage dealers walk back to the fight spot before casting again (`TortoiseBots.Run.RecallWalkFirst = 1`), and finish at most their current cast while healers keep healing allies below 60 % health.
+- Dungeon runs ship with proven defaults enabled (`TortoiseBots.Run.ChasePathCache`, `LedgeHold`, `HazardRest`, `StandHoldOwnsTank`, `ThrownFloorNet`, `AiPlayerbot.HealerSightWalk`, `AiPlayerbot.DungeonRunMaxMinutes = 720`); auto CC is off in 5-mans.
+- In five-man dungeon runs bots now finish their step out of fires and poison clouds (`AiPlayerbot.AvoidAoeKeepLanding`, unset in config: on in five-man runs, off elsewhere; delete older `= 0` lines to use the new default).
+- Host bots in a bot-only dungeon run carry run healing and mana potions (`TortoiseBots.Run.StockPotions = 1`), and the tank drinks a healing potion below 30 % health; runs with a real player do not receive run potions.
+- Auras and boss rules now act in five-man dungeons by default (`AiPlayerbot.DungeonRunAuraTactics = 1`); raid aura rules are off until proven (`AiPlayerbot.DungeonRunRaidAuraTactics = 0`).
+- Bots in a dungeon run no longer fall through ramps, wet ramps, or short pull walks; knocked-back bots under a floor are returned to it, and `TortoiseBots.Run.MemberFloorRescue` (default off) covers unreachable floors.
+- When the party rests or waits in a harmful cloud, bots step 4 yd clear (`TortoiseBots.Run.HazardRest = 1`), retry blocked ledge exits sooner, and drop casts or meals if stuck (`TortoiseBots.Run.HazardWalkOutFirm = 1`).
+- Tank pulls now handle close targets in melee instead of backing up, walk up to targets even without ammo, and return to the firing stand before judging line of sight.
+- Tanks wait on patrols by their heading, step onto exact points, clear distant stragglers (`TortoiseBots.Run.PackMopUp`), and pass unreachable or passive pull targets after one swing instead of stalling twice.
+- Dungeon runs pass passive or unhit targets (like Stratholme insects) after one try, skip unkillable NPCs like Deathstalker Vincent, and pause on non-deferred rows.
+- Dungeon runs check idle packs along the tank and melee walk path, wait for drinking or walking members before exact hops, keep bots near the party on `sneak` steps, and count wipes even after early releases.
+- Torch runs pass once no brazier needs a torch, `resume` twice forces past blocking enemies, and dungeon runs keep bots out of water for harmless fish.
+- Healers in dungeon runs step around corners to see hurt party members within reach without pulling idle packs (`AiPlayerbot.HealerSightWalk = 1`).
+- If a player in a dungeon run dies out of combat, bots walk back to raise them and explain in chat if blocked; if a lead bot dies, the run pauses after three minutes instead of ending.
+- A player-led run now reports what it waits for, warns once on 20-second player waits, treats dropped clients as offline immediately, waits up to 90 s for healer mana (`AiPlayerbot.DungeonRunPullHealerWaitSec`), and ends pauses when you return.
+- After a dungeon run ends or stops, bots finish fighting attackers for up to 60 s and then follow you if nearby on the same floor; `.bot run start ... from step N` now matches the displayed step number.
+- Dead bots in multi-wing dungeons release at their own wing's entrance, wipe returns teleport directly once revived, and already-killed or absent pooled bosses no longer stall the run.
+- Quest-only chests no longer pause on full bags when nobody needs them, and bots step closer before opening chests.
+- Optional dungeon-run switches (default off): `TortoiseBots.Run.PlayerTankGuide`, `RangedWalkForSight`, `TankHoldsKillFirstBoss`, `HoldClearOfIdle`, `StandHoldWalkFirst`, `RunnerGuard`, `HoldUnreachableLead`, `MoveHealerGather`, `LedgeLetGo`.
+- More optional run switches (default off): `TortoiseBots.Run.BlinkIdleGuard`, `StandPullShotLosAhead`, `PatrollerShotGate`, `PullShotStop`, `JunkAtRests`, `ReplanWalkToStand`, `RescueArrivalCancel`, `FleeFinishJoinerPct`, `StallShortStepOff`.
+- Additional optional run switches (default off): `TortoiseBots.Run.CrewSweepInsideRadius`, `GossipWaitCountsFight`, `QuestLootTooFarNext`, `TetherHoldAfterChecks`, `LeashLivePath`, `RestFightIdleMates`, `ReviveStandRead`, `HeldLeadJoinsOwnRow`.
+- Plan authors can now mark priority kill-first targets with step flag `32768`.
+- On ForeverCore 0.1.44, elite trash in dungeons hits much less hard than before, some bosses hit harder, and many caster spells deal less damage.
 
-- Area spells (Blizzard, Volley, Rain of Fire, Hurricane, Flamestrike and the other enemy-area spells): a bot no longer casts one while an idle hostile or neutral enemy the group is not fighting stands inside the blast plus 2 yards (for areas around the caster only bots that are not the tank are held); a running channel is looked at every half second and stops on crowd control inside the same reach (5 yards for a wandering sheep) or when no fighting enemy has stood in the blast for 1 second; enemies immune to the spell or its school do not count for the "3 or more enemies" rows; Flare (10 yards in the spell data) does no damage and is not held back (Part of #1265)
-- Run leader: a quest-only chest pauses naming a full-bag bot whose need was never read instead of counting the chest as looted (#1245)
+### Playing with bots
 
-## Unreleased
+- Group teleport to a meeting stone (`TortoiseBots.Player.DungeonTeleport = 1`, `TortoiseBots.Player.DungeonTeleportMinGroup = 5`, `TortoiseBots.Player.DungeonTeleportRequireRoles = 1`, `TortoiseBots.Player.DungeonTeleportCooldown = 60`).
+- Players can now customize boss tactics (kill order, AoE, fear, CC, tank spot) via `.bot tactics` or the addon (`TortoiseBots.Player.BossPlans = 1`).
+- After a disconnect, your `.bot add` party bots automatically return if you log back into the same character within 10 minutes (`TortoiseBots.Player.ReturnBotsMinutes = 10`, `0` disables); manual logout still dismisses them.
+- In your party, standing still makes bots pick formation spots outside sleeping packs' aggro range instead of pulling them, and bots no longer follow you out through instance exits when you stand by the door.
+- Bots standing within 40 yd of a dungeon portal follow you inside when you enter, and `.bot summon` now picks your wing entrance, works with low ceilings, and can summon a bot stuck fighting alone after a 1-minute retry.
+- Bots left in the open world while you enter an instance fight back normally, `.bot dungeon` reads your talents for roles when unticked, and `.bot hire` tells players to visit a `<Mercenary Hire>` recruiter when chat hiring is off.
+- Your own alts, hired companions, and claimed bots now refuse duels from strangers, accepting only from their master, owner, group, or a GameMaster.
+- Hired companions now receive bags once on hire (`AiPlayerbot.HireBagsByLevel = 1`), get your raid attunements and keys before raid invites, keep their own gold on multi-leg flights and quest hand-ins, and no longer delete other hires on dismissal.
+- Replacing a bag, quiver, or pouch with items inside is refused if the contents do not fit elsewhere; `.bot logout` on a hire reports queue status and handles missing ledger records cleanly.
+- Hire recruiters and contract quests preserve your name's capitalization, and bots announce dungeon boss deaths in player groups.
+- Bots' free food and water can no longer be sold or traded, and bots will not equip a ranged weapon when they carry no matching ammo.
+- Bots will not accept or turn in quests that use dungeon-run lent items, and explain why if a quest cannot be dropped.
+- The 3D fight view keeps the Run box and marks visible alongside unit panels, improves sideways phone layout, opens stacked marks one by one, and marks delayed death sightings as `noticed at`.
+- `.bot stay`, `follow`, `attack`, and `flee` refused during a dungeon run now explain why and tell you to pause or stop the run (`.bot run pause` or `.bot run stop`).
 
-- Group Finder fill: a real player's corpse in an instance no longer defers the over-cap bot release
-- Group Finder fill: the over-cap release deferred by a run stays deferred while that run's instance exists
-- Group Finder fill: the XP cap uses the dungeon's real mob levels from the core's creature data
+### Classes
 
-## Unreleased
+- Rogue bots now use Shank in the off-hand by default (`TortoiseBots.Run.RogueShank = 1`); one-dagger Assassination rogues build combo points with Sinister Strike, and rogues and feral druids no longer enter Stealth or Prowl mid-fight.
+- Assassination and Subtlety rogue bots receive daggers from hires, pool gear, autogear, and `.tb gearup` after `.tb spec`; specs no longer keep weapons they cannot strike with.
+- Warlock bots in parties now share Healthstones with party bots by default (`AiPlayerbot.PartyHealthstones = 1`), cast their top Curse of Agony rank, keep Bane of Agony up, and swap curses onto a second target when debuff slots are full.
+- `cast bane of agony` and `cast bane of doom` both work, and Affliction warlocks put Curse of the Elements on bosses for party casters.
+- Hunter bots do not use Summon Hawk (`AiPlayerbot.HunterSummonHawk = 0`) because of a core crash, fire Arcane Shot between Aimed Shots, use Sniper Shot as filler, and cast Flare only on recent stealthed enemies.
+- Warrior arms bots use Slam between Mortal Strikes; tank warriors prioritize Revenge over Sunder Armor, keep Shield Wall for critical health behind Last Stand, avoid overwriting stronger Battle Shouts, and skip Hamstring if Piercing Howl slows.
+- Protection warrior tanks cast Battle Shout on themselves for threat when 3+ enemies stand within 10 yd, with 40+ rage and a 10 s gap.
+- Protection paladin bots save Hammer of Justice to interrupt enemy casts when no party kick is ready and hold Holy Shield below medium mana to save for taunts and stuns.
+- Fire mage bots cast Fireball over slow Pyroblasts and spend Missile Barrage procs on Arcane Missiles; mages stop starting Evocation while attacked and accept `do blizzard` orders outside or early in combat.
+- Druid bots stay in form instead of shifting out to cast Mark of the Wild in combat, keep Faerie Fire up in fights, use Barkskin and single-target Demoralizing Roar as bears, and time Starfire/Ferocious Bite/Shifting Power better.
+- Hired and free feral druids receive level-appropriate Feral Combat skill so they no longer miss most melee swings.
+- Elemental and Enhancement shaman bots use Chain Lightning on single targets above half mana, cast Lightning Bolt at five Maelstrom stacks, and use Rage of the Farseer on bosses or outnumbered fights.
+- Shadow priest bots finish dying targets with Shadow Word: Death above half health; healers low on mana downrank Renew, Rejuvenation, and Power Word: Shield by one rank instead of idling.
+- Bots at level 60 now cast their highest learned book and trainer spell ranks, keep trainer-taught spells like Victory Rush, and ranged bots outside runs stop as soon as they gain line of sight.
+- Auto CC (`AiPlayerbot.DungeonRunAutoCc`, unset: off in five-man runs, on elsewhere) holds pack mobs cleanly; area spells avoid nearby CC and unpulled enemies by default.
+- Optional AoE switches (default 0): `AiPlayerbot.AoeIgnoresLooseTrash` ignores loose non-elites on non-tanks under threat caps; `AiPlayerbot.AvoidAoePackGuard` keeps hazard step-outs clear of unpulled packs.
+- Player-ordered area channels (Blizzard, Volley, Rain of Fire, Hurricane) are no longer cancelled in the first 3 seconds for low target counts, and `AiPlayerbot.InterruptKeepForListed` (off) reserves one kick for dangerous listed casts.
 
-- Run: a crew-guard hold's 120 s reach sweep stays inside the hold radius behind `TortoiseBots.Run.CrewSweepInsideRadius` (default off), so a straggler below the ramp lip waits for the shot or last-resort tier instead of being pulled at 120 s
-- Run: a wait-for-NPC gossip row's real-time clock also counts fight ticks behind `TortoiseBots.Run.GossipWaitCountsFight` (default off; Zul'Farrak Weegli's wait, #1230)
-- Run: a quest-only chest asks the next bot nearest its point after a too-far refusal and pauses at the end naming the bots it tried, behind `TortoiseBots.Run.QuestLootTooFarNext` (default off)
-- Run: a pull step whose only living pack unit stands out of combat 40 yd out is pulled once by the tank before the pause, behind `TortoiseBots.Run.PackMopUp` (on by default since 1.0; Blackrock Depths step 480)
-- Run: a stand-pull body pull arms after one lap out of sight behind `TortoiseBots.Run.StandPullBodyAfterLap` (on by default since 1.0); with `TortoiseBots.Run.StandPullShotLosAhead` also on, a walker the stand sees now but not at its stand-side ahead sample caches the step-off point and starts the same lap
-- Dungeon runs: with `TortoiseBots.Run.PatrolGateEndPull` (on by default since 1.0) the party pulls a wandering patrol along with the group instead of stopping.
-- Run: the stand-pull patrol gate holds a patrol that turns back toward the stand behind `TortoiseBots.Run.PatrolGateDirection` (on by default since 1.0)
-- Run: a stand pull of a walker shoots only when the stand's sight holds at the walker's position about 2 s ahead, and a pull cast that fails on line of sight ends at once, behind `TortoiseBots.Run.StandPullShotLosAhead` (default off)
-- Run: a stand pull of a walker shoots only when sight holds at its path positions 0.5-2.0 s ahead (from the stand and the tank), and a pull cast that fails on line of sight is latched and ends the pull at once with `stand-pull-shot-los-failed`, behind `TortoiseBots.Run.StandPullShotLosAhead` (default off)
-- Run: the stand-pull ahead sight follows the walker's walked waypoint legs 0.5-2.25 s ahead (node-to-node legs, the core's 1.5 s early turn, node delays), uses the spell's own sight query and logs `stand-pull-ahead-blocked` once per 5 s per unit with the walker and first blocked sample, behind `TortoiseBots.Run.StandPullShotLosAhead` (default off)
-- Run: a mid-dungeon lead bind starts at the first live step behind `TortoiseBots.Run.MidBindResume` (on by default since 1.0) (Fixes #1297)
-- Run: under `TortoiseBots.Run.MidBindResume` an unseen unit counts as living, a done boss encounter clears its step, plain move and rest rows are never the start, a start more than 60 yd away is walked to along the plan, and the answer names the step (#1297)
-- Run: a fight-tether walk-back avoids idle packs behind `TortoiseBots.Run.TetherIdleGuard` (on by default since 1.0)
-- Run leader: a quest-only chest pauses naming a full-bag bot whose need was never read instead of counting the chest as looted (#1245)
-- Run: the fight-tether target hold waits for the walk checks behind `TortoiseBots.Run.TetherHoldAfterChecks` (default off)
-- Run: a point walk already under way when the stand-pull leash holds a member is read from its live spline behind `TortoiseBots.Run.LeashLivePath` (default off)
-- Mage: a Blink in a dungeon run does not land in an idle pack behind `TortoiseBots.Run.BlinkIdleGuard` (default off)
-- Run: on a rest-row fight, a plan pack counts as engaged only when 2 or more of its units fight, behind `TortoiseBots.Run.RestFightIdleMates` (default off)
-- Run: a revive return reads the stand before an approach hop behind `TortoiseBots.Run.ReviveStandRead` (default off)
-- Run: a held lead joins when its own pull or boss row's pack aggroes a member near the lead behind `TortoiseBots.Run.HeldLeadJoinsOwnRow` (default off)
-- Run: the ledge hold also stops a pet or guardian the owner's pet order had exempted, until the marked row's fight is over, behind `TortoiseBots.Run.LedgeHold` (on by default since 1.0) (#1265)
-- Run: a plan row's ledge line stops chases past it behind `TortoiseBots.Run.LedgeHold` (on by default since 1.0)
-- Run: a stand pull's walking patroller waits for the row's radius and the stand shot is measured from the stand behind `TortoiseBots.Run.PatrollerShotGate` (default off)
-- Run: with AiPlayerbot.DungeonRunStallGuards on, a walk goal closer than 3.75 yd needs only 80% of its distance in motion, not 3 yd, so a short step-off (line of sight) is not abandoned as a stall, behind `TortoiseBots.Run.StallShortStepOff` (default off)
-- Group Finder fill: a real player's corpse in an instance no longer defers the over-cap bot release
-- Group Finder fill: the over-cap release deferred by a run stays deferred while that run's instance exists
-- Group Finder fill: the XP cap uses the dungeon's real mob levels from the core's creature data
-- Run: the tether idle guard checks the final point after a hazard shortening, validates ring floors at their landing height, guards the running route (also after a core re-path), applies the stand leash's ring clearance, and warns once for the missing config key
-- Run: a stand-pull chase/follow caches its navmesh route read and settles an off-mesh goal behind `TortoiseBots.Run.ChasePathCache` (on by default since 1.0)
+### World and economy
+
+- Free gathering bots now travel up to 2500 yards for skill-up herb and ore nodes by default (`TortoiseBots.World.GatherTrips = 1`), and herbalists keep gathering Peacebloom and Silverleaf on ForeverCore 0.1.44.
+- Free bots now duel each other anywhere dueling is allowed (`TortoiseBots.World.DuelPercent = 25`), independent of capital errands.
+- Free bots join campfires at higher rates and shorter sits by default (`AiPlayerbot.CampSitDurationSec = 900`, `AiPlayerbot.CampJoinChancePct = 30`).
+- Battlegrounds now release free bots when real players need room in running or waiting matches (`TortoiseBots.Bg.MakeRoomForPlayers = 1`).
+- Group Finder fill now uses real dungeon creature levels for the XP cap and stops letting player corpses or ended runs block over-cap bot releases.
+- Free bots post and buy on the auction house faster by default (`AiPlayerbot.AhMarketInterval = 60`, `AhMarketBatchSize = 5`, `AhMarketChanceBuy = 100`).
+- The offline auction-house buyer now runs each buyout and bid as a single database transaction against live listings, renaming the old journal table to `tortoise_bots_ahbot_buyout_old`.
+- Dungeon-run lent items now stay in memory instead of the database, renaming `ai_run_given_item` to `ai_run_given_item_old`.
+
+### Server owners
+
+- Update step 1 (config): check old config files for `= 0` on new dungeon defaults, `AiPlayerbot.DungeonRunAutoCc = 1`, or `AiPlayerbot.DungeonRunMaxMinutes = 180`, which keep old behaviour; delete them or set the new values.
+- Update step 2 (guide & preflight): follow [the update and rollback guide](docs/server/install.md#updating); `module_update_preflight.py --world stopped` checks SQL with `--source-dir` and returns `NOT CHECKED` (exit 3) otherwise.
+- Update step 3 (core & WorkerThreads): build against ForeverCore 0.1.44 (`forever/PINNED_CORE`, `a7675fb9b7`) and update core DB files together; keep `CharacterDatabase.WorkerThreads = 1` for the offline AH buyer (refuses `> 1`).
+- Update step 4 (buyout table): the AH buyer renames `tortoise_bots_ahbot_buyout` to `tortoise_bots_ahbot_buyout_old` (unread); inspect unfinished rows with `SELECT * FROM tortoise_bots_ahbot_buyout_old ORDER BY created_at;`.
+- Missing creature or object data no longer stops the server, and renamed Barrow Deeps and Hyjal Summit boss plans migrate automatically.
+- Server-wide freezes from bot jump-shortcut searches and cross-map portal checks are fixed; shortcut searches cap at 50 ms per turn and portal destinations cache at startup.
+- `.bot version` and `.tb version` show the module version, commit, and core commit.
+- Pool resets and purges abort safely on database errors, preserve kept bots' lineage history, log used `once:` tokens, and protect bots grouped with offline players or real masters.
+- Optional server settings (default off): `AiPlayerbot.ReactionMetrics` logs hazard/interrupt timings, `AiPlayerbot.SharedEnemyScan` shares enemy scans, and `AiPlayerbot.AsyncTravelPartitions` (when 1) keeps quest searches thread-safe.
+- `.tb spellcheck` tests bot spells on a boss dummy, `.tb arena <bot> dummy` counts crits and misses accurately without resetting dummies every 10 s, and dungeon bosses count on the dashboard again.
+- `.tb role` or `.tb spec` on a bot in a dungeon run no longer leaves it standing still after the run ends.
+
+### Fixes
+
+- Reloading quests while the module is disabled no longer crashes the server when re-enabled (codeofthelich).
+- Scripted passive creatures like Blackmaw Hold's ritual NPCs no longer reset mid-event, and fleeing mobs calling for help are not sent home as stale combat.
+- Bots in combat refuse gear swaps with the correct in-combat message instead of claiming not to be in combat.
 
 ## v0.4.1 (2026-12-10)
 

@@ -632,7 +632,8 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // A player's `jump` order that got no search time (JumpAction::Execute), tried again for kJumpOrderKeepMs.
     if (keptJumpOrder.armed && !IsJumping())
     {
-        Player* const owner = keptJumpOrder.Due(WorldTimer::getMSTime()) ? ObjectAccessor::FindPlayer(keptJumpOwner) : nullptr;
+        Player* const owner = keptJumpOrder.Due(WorldTimer::getMSTime(), bot->IsInCombat()) ? ObjectAccessor::FindPlayer(keptJumpOwner)
+            : nullptr;
         if (!owner)
             keptJumpOrder.armed = false;
         else if (bot->IsInWorld() && bot->IsAlive() && !bot->IsInFlight())
@@ -1596,6 +1597,8 @@ void PlayerbotAI::UpdateOwnerSteps()
                 bool const moved = bot->TeleportTo(bot->GetMapId(), x, y, z, bot->GetOrientation(), TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
                 if (moved)
                 {
+                    TortoiseBots::BotCommands::NoteRunBotMoved(bot, "catch-up", fromX, fromY, fromZ, x, y, z,
+                        "no headway toward the player it follows");
                     Pet* const pet = bot->GetPet();
                     if (pet && pet->IsInWorld() && pet->IsAlive() && pet->GetMapId() == bot->GetMapId())
                         pet->NearTeleportTo(x, y, z, pet->GetOrientation());
@@ -3417,9 +3420,10 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 void PlayerbotAI::NoteTeleportAcked()
 {
     ++transitionGeneration;
-    // A stay a teleport breaks off is not counted: it is neither a walk out nor an ended effect.
+    // A stay a teleport breaks off is not counted: it is neither a walk out nor an ended effect; an exit already
+    // ordered counts apart as a teleport.
     if (sPlayerbotAIConfig.reactionMetrics)
-        m_reactionHazard.Reset();
+        NoteReactionHazardTeleport();
     // SharedEnemyScan: nothing calculated after the landing reads the departure's scan.
     m_enemyScan.stamp = {};
 }
@@ -3940,6 +3944,7 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
         // party chat is chatting (dropped as an order while the run runs); another player's whisper is refused.
         if (!TortoiseBots::BotCommands::NoteHumanChatOrder(bot, fromPlayer, filtered, type == CHAT_MSG_WHISPER))
             return;
+        HearJumpOrder(true, false); // a newer order: a kept jump is not tried again (a new `jump` keeps itself when it runs)
     }
     if (!IsAllowedCommand(filtered) && !GetSecurity()->CheckLevelFor(PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, type != CHAT_MSG_WHISPER, &fromPlayer))
         return;

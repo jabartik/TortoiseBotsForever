@@ -105,7 +105,8 @@ bool HitInMelee(PlayerbotAI* ai, Player* bot)
 }
 
 // True when an enemy the group is not fighting yet (hostile or neutral, awake and idle) stands inside the blast's reach: the
-// damage would pull it. The reach and the aim point are the ones BreaksCcInArea judges. A tank is not judged for an area
+// damage would pull it. The aim point is the one BreaksCcInArea judges; the reach is its area guard reach widened for a trap
+// (ai::UninvolvedReach). A tank is not judged for an area
 // around itself (ai::UninvolvedVetoApplies). Only the strategy path asks this
 // (CastSpellAction::isUseful): a player's chat order casts through CastCustomSpellAction and is carried out.
 bool UninvolvedEnemyInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, Unit* spellTarget)
@@ -118,6 +119,8 @@ bool UninvolvedEnemyInArea(PlayerbotAI* ai, Player* bot, SpellInfo const* info, 
     float reach = 0.0f;
     if (!GuardedAreaOf(info, atTarget, radius, reach))
         return false;
+    // A trap lies up to 60 s and idle enemies wander: the uninvolved veto reaches wider than the crowd-control guard.
+    reach = ai::UninvolvedReach(info->Id, radius, reach);
     bool const aroundCaster = ai::AreaAroundCaster(atTarget, info->DmgClass == SPELL_DAMAGE_CLASS_MELEE);
     if (!ai::UninvolvedVetoApplies(aroundCaster, ai->IsTank(bot)))
         return false;

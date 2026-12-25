@@ -21,6 +21,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SQL_DIR = ROOT / "forever/sql/world"
 NEW_SQL = SQL_DIR / "2026_11_29_00_tortoisebots_boss_tactics_five_mans.sql"
 EVENT_STANDS = SQL_DIR / "2026_12_05_91_tortoisebots_stratholme_event_stands.sql"
+GANDLING_SQL = SQL_DIR / "2026_12_25_00_tortoisebots_boss_tactics_gandling.sql"
 ARCHAEDAS_SQL = SQL_DIR / "2026_12_10_00_tortoisebots_uldaman_archaedas.sql"
 SPELLS = ROOT / "forever/data/waterys/tactic-spells.csv"
 
@@ -34,9 +35,7 @@ TEMPLATE_LIST_ONLY = {("Zul'Farrak", "Chief Ukorz Sandscalp", 15496)}
 # Boss steps of the newer run plans that deliberately ship without a boss-tactics row: a route loads and walks before
 # its per-boss rows exist, and the row work is tracked on its own. Every other plan boss must be covered.
 ROUTE_ONLY = {(209, 7271), (209, 7274)}
-KNOWN_GAPS = {
-    (289, 1853): "room teleport not handled: a ported member fights its way out alone",
-}
+KNOWN_GAPS = {}
 
 # TBF #1163, the Uldaman Archaedas event: the kill order, the east seats and the hold spot beside his spawn.
 ARCHAEDAS_ADD = 2748          # Archaedas
@@ -330,6 +329,7 @@ class FiveManRows(unittest.TestCase):
 
     def test_every_shipped_plan_boss_has_a_row(self):
         covered = {(int(r[0]), int(r[1])) for r in self.tactics} | {(int(r[0]), int(r[1])) for r in self.stands}
+        covered |= {(int(r[0]), int(r[1])) for r in insert_rows(GANDLING_SQL.read_text(), "ai_boss_tactic")}
         bosses = [(m, p, e) for m, p, e in plan_bosses() if m in MAPS]
         self.assertTrue(bosses, "no shipped plan on the five maps found")
         for map_id, plan, entry in bosses:
@@ -393,12 +393,36 @@ class FiveManRows(unittest.TestCase):
                                     text=True, capture_output=True, check=True)
             self.assertIn("8 event stand rows: PASS", result.stdout)
 
-    def test_gandling_gap_is_explicit_without_waiving_stratholme(self):
-        self.assertEqual(KNOWN_GAPS, {
-            (289, 1853): "room teleport not handled: a ported member fights its way out alone"})
+    def test_gandling_rows_are_exact_without_waiving_stratholme(self):
+        self.assertEqual(KNOWN_GAPS, {})
         self.assertNotIn((329, 10808), ROUTE_ONLY | KNOWN_GAPS.keys())
         self.assertNotIn((329, 10439), ROUTE_ONLY | KNOWN_GAPS.keys())
         self.assertIn((289, "scholomance", 1853), plan_bosses())
+        rows = named_rows(GANDLING_SQL.read_text(), "ai_boss_tactic")
+        self.assertEqual(
+            [(int(r["map"]), int(r["boss_entry"]), r["kind"], int(r["target_entry"]), int(r["spell_id"]),
+              int(r["priority"]), float(r["param"])) for r in rows],
+            [(289, 1853, "tank_ignore", 11598, 0, 0, 0.0),
+             (289, 1853, "kill_first", 11598, 0, 1, 0.0),
+             (289, 1853, "kill_first", 1853, 0, 1, 0.0)])
+        self.assertEqual([r["comment"] for r in rows], [
+            "Darkmaster Gandling: the tank stays on him, the Risen Guardians 11598 are the damage dealers' own",
+            "Darkmaster Gandling: a Risen Guardian on the healer first, else the nearest",
+            "Darkmaster Gandling: himself, same priority as his guardians",
+        ])
+
+    def test_no_other_five_man_map_has_a_tank_ignore_row(self):
+        policy = (ROOT / "ai/playerbot/BossTacticsFiveManPolicy.h").read_text()
+        source = policy[policy.index("inline bool FiveManMap(uint32_t map)"):]
+        source = source[:source.index("\n}\n")]
+        five_man_maps = {int(v) for v in re.findall(r"case\s+(\d+)\s*:", source)}
+        self.assertEqual(len(five_man_maps), 19)
+        rows = [(path.name, row) for path in sorted(SQL_DIR.glob("*.sql"))
+                for row in named_rows(path.read_text(), "ai_boss_tactic")
+                if row.get("kind") == "tank_ignore"]
+        five_man = [(name, int(row["map"]), int(row["boss_entry"]), int(row["target_entry"]))
+                    for name, row in rows if int(row["map"]) in five_man_maps]
+        self.assertEqual(five_man, [(GANDLING_SQL.name, 289, 1853, 11598)])
 
     def test_row_spells_are_forever_casts(self):
         for row in self.tactics:

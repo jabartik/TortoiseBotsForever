@@ -11,6 +11,7 @@
 #include "ai/playerbot/PullOpeningPolicy.h"
 #include "ai/playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "runtime/CcOrderFamily.h"
+#include "runtime/NoPathStepBackPolicy.h"
 #include "runtime/RemoteCommanderPolicy.h"
 
 #include <cmath>
@@ -510,7 +511,7 @@ inline Judged JudgeMove(RemoteCommander::MoveFacts const& facts)
             " yd (AiPlayerbot.ReactDistance) from the lead bot. Move in shorter legs.";
     else if (verdict == RemoteCommander::MoveVerdict::NoPath)
     {
-        message = "The lead bot has no walkable path to that point (no navmesh route reaches it).";
+        message = std::string("The lead bot has no walkable path to that point ") + NoPathBack::kNoRouteMark + ".";
         if (RemoteCommander::NoProgressFromLead(facts))
             message += std::string(" Every path from the lead bot ends where it stands") + ".";
     }

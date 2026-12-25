@@ -21,6 +21,9 @@ bool LedgeHoldOn();
 bool HoldClearOfIdleOn();
 // TortoiseBots.Run.RestChaseClear (default off, read by LoadConfig): holds every role's chase at rest out of sleeping packs.
 bool RestChaseClearOn();
+// TortoiseBots.Run.SideRoomGates (default off, read by LoadConfig): bots never walk through a shut Gandling side-room gate.
+bool SideRoomGatesOn();
+bool TargetEventsOn();
 // TortoiseBots.Run.RangedWalkForSight and TortoiseBots.Run.TankHoldsKillFirstBoss (both default off, read by LoadConfig).
 bool RangedWalkForSightOn();
 bool TankHoldsKillFirstBossOn();

@@ -32,6 +32,7 @@
 #include "host/run/TbRunPlan.h"
 #include "playerbot/BossPlanTarget.h"
 #include "runtime/BossPlanQuery.h"
+#include "TargetChangeNote.h"
 
 using namespace ai;
 
@@ -532,29 +533,10 @@ namespace
         return false;
     }
 
-    // A same-group member a boss possesses with a damage-break charm (Possess 17244), at or above its break line: the
-    // party's single-target damage target until the charm breaks. The tank keeps the boss's place and a healer stays
-    // off it; only the damage dealers take it.
-    Unit* CharmedAllyDamageBreakTarget(PlayerbotAI* ai, Player* bot)
+    Unit* GetGroupTankTarget(PlayerbotAI* ai, Player** tankOut = nullptr)
     {
-        if (!bot || !bot->GetGroup())
-            return nullptr;
-        for (Player* member : LiveGroupMembers(bot->GetGroup()))
-        {
-            if (!member || member == bot || !member->IsAlive() || !member->IsInWorld() ||
-                member->GetMapId() != bot->GetMapId())
-                continue;
-            if (!AttackersValue::CharmedAllyDamageBreakOpen(member, bot))
-                continue;
-            if (!PossibleAttackTargetsValue::IsValid(member, bot, sPlayerbotAIConfig.sightDistance, false, false))
-                continue;
-            return member;
-        }
-        return nullptr;
-    }
-
-    Unit* GetGroupTankTarget(PlayerbotAI* ai)
-    {
+        if (tankOut)
+            *tankOut = nullptr;
         Player* bot = ai ? ai->GetBot() : nullptr;
         Group* group = bot ? bot->GetGroup() : nullptr;
         if (!bot || !group)
@@ -580,6 +562,8 @@ namespace
 
         if (!tank)
             return nullptr;
+        if (tankOut)
+            *tankOut = tank;
 
         Unit* target = useHumanMasterTarget
             ? ai->GetUnit(master->GetTarget())
@@ -599,6 +583,24 @@ namespace
             return nullptr;
 
         return target;
+    }
+
+    // #846's yield answer for one group skull: with the key on, the run's own skull stays while its victim is another
+    // living tank of the group than the one being assisted.
+    bool SkullDefersToTank(PlayerbotAI* ai, Group* group, ObjectGuid const& skullGuid, Unit* tankTarget,
+        Player* assistedTank)
+    {
+        Unit* const skullUnit = !skullGuid.IsEmpty() && ai ? ai->GetUnit(skullGuid) : nullptr;
+        Unit* const victim = skullUnit && skullUnit->IsAlive() ? skullUnit->GetVictim() : nullptr;
+        Player* const victimPlayer = victim ? victim->ToPlayer() : nullptr;
+        bool const heldByOther = ai::SkullHeldByOtherLivingTank(
+            victimPlayer && group && victimPlayer->GetGroup() == group,
+            victimPlayer && victimPlayer->IsAlive(),
+            victimPlayer && PlayerbotAI::IsTank(victimPlayer),
+            victimPlayer && victimPlayer == assistedTank);
+        bool const runMark = group && !skullGuid.IsEmpty() && TortoiseBots::bossplan::IsRunMark(group, skullGuid);
+        return ai::SkullYieldsToTank(true, tankTarget != nullptr, tankTarget && tankTarget->GetGUID() == skullGuid,
+            runMark, heldByOther, sPlayerbotAIConfig.dungeonRunSkullStaysOnHeldUnit);
     }
 
     // Whether a live, unpulled pack stands by this runner's way (the run's own flee guard, ai::RunnerBesidePack): a
@@ -860,7 +862,7 @@ bool ai::RunnerGuardNovaSafe(PlayerbotAI* ai, Player* bot)
 bool ai::TargetPickedByHardRule(PlayerbotAI* ai, Player* bot)
 {
     if (GetFankrissDpsTarget(ai) || GetFankrissSpawnTarget(ai) || GetViscidusCombatTarget(ai) ||
-        CharmedAllyDamageBreakTarget(ai, bot) || FourHorsemenRotationTarget(ai, bot))
+        AttackersValue::CharmedAllyDamageBreakTarget(ai, bot) || FourHorsemenRotationTarget(ai, bot))
         return true;
     if (!sPlayerbotAIConfig.dungeonRunLinkedDeath || !ai->HasStrategy("boss tactics", BotState::BOT_STATE_COMBAT))
         return false;
@@ -894,8 +896,9 @@ bool ai::TargetMarkedByPlayer(PlayerbotAI* ai, Player* bot, bool& yieldsToTank)
         return false;
     if (marked->GetGUID() == group->GetTargetIcon(7))
     {
-        Unit* const tankTarget = GetGroupTankTarget(ai);
-        yieldsToTank = ai::SkullYieldsToTank(true, tankTarget != nullptr, tankTarget == marked);
+        Player* assistedTank = nullptr;
+        Unit* const tankTarget = GetGroupTankTarget(ai, &assistedTank);
+        yieldsToTank = SkullDefersToTank(ai, group, marked->GetGUID(), tankTarget, assistedTank);
     }
     return true;
 }
@@ -935,23 +938,29 @@ char const* ai::DamageDealerRefusal(PlayerbotAI* ai, Player* bot, Unit* unit)
 Unit* DpsTargetValue::Calculate()
 {
     g_packSafeBudget = ai::kPackSafeSightBudget;
+    auto const pick = [&](Unit* unit, targetchange::TargetPick rule) -> Unit*
+    {
+        if (unit)
+            NoteTargetPick(ai, lastTargetPick, unit, rule);
+        return unit;
+    };
     // An opted-in Fankriss DPS: a raid healer's bug, then the raid's one
     // shared Spawn inside the formation, win even over an old boss order.
     // Tanks, healers and DPS without a Fankriss role never get these picks.
     if (Unit* target = GetFankrissDpsTarget(ai))
-        return target;
+        return pick(target, targetchange::TargetPick::FankrissDps);
     if (Unit* spawn = GetFankrissSpawnTarget(ai))
         if (spawn->GetEntry() == 15630)
-            return spawn;
+            return pick(spawn, targetchange::TargetPick::FankrissSpawn);
 
     // Opt-in "viscidus glob focus" encounter selection (map 531): ahead of stale
     // explicit orders and raid marks, inactive everywhere else.
-    if (Unit* viscidus = GetViscidusCombatTarget(ai)) return viscidus;
+    if (Unit* viscidus = GetViscidusCombatTarget(ai)) return pick(viscidus, targetchange::TargetPick::Viscidus);
 
     // The player's boss plan. It answers only when no hard rule and no live player order comes first, so what is left below it are
     // the run's own orders and the default picks.
     if (Unit* planned = TortoiseBots::bossplan::PickKill(ai, bot).unit)
-        return planned;
+        return pick(planned, targetchange::TargetPick::Plan);
 
     // Explicit orders and raid marks remain ahead of tank assistance. A one_at_a_time non-pick is the one exception:
     // the ordered bot falls through to the normal pick, which converges on the sole pick with everyone else.
@@ -959,20 +968,20 @@ Unit* DpsTargetValue::Calculate()
     // leader's chase of a runner past its leash falls through too, to the picks below.
     if (Unit* explicitTarget = GetExplicitAttackTarget())
         if (!OrderedOneAtATimeNonPick(ai, bot, explicitTarget) && !RunChaseLetGo(ai, bot, explicitTarget))
-            return explicitTarget;
+            return pick(explicitTarget, targetchange::TargetPick::Explicit);
 
     // The player-tank guide: an enemy the bot may not harm yet is nobody's pick (his own order is above).
     if (Player* const guide = TortoiseBots::run::GuidePlayerOf(bot))
-        return ai::GuidePick(ai, bot, guide);
+        return pick(ai::GuidePick(ai, bot, guide), targetchange::TargetPick::Guide);
 
     if (!PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot))
-        if (Unit* charmed = CharmedAllyDamageBreakTarget(ai, bot))
-            return charmed;
+        if (Unit* charmed = AttackersValue::CharmedAllyDamageBreakTarget(ai, bot))
+            return pick(charmed, targetchange::TargetPick::CharmedAlly);
 
     // A Four Horsemen mark carrier fights the horseman at its new corner
     // (a raid mark on another corner would walk it back into the mark).
     if (Unit* horseman = FourHorsemenRotationTarget(ai, bot))
-        return horseman;
+        return pick(horseman, targetchange::TargetPick::Horsemen);
 
     // The die-together group, read once: the raid mark below has to know whether it names a held member, and the
     // group's pick further down reads the same scan. Only a free DPS bot takes part (never a tank or a healer): for
@@ -1002,29 +1011,31 @@ Unit* DpsTargetValue::Calculate()
     // #846: the tank's fight comes before the mark. With the group tank on a mob that is not the skull (or with the
     // skull on a pull target no tank holds), DPS assists the tank's target instead of the skull - the kill that keeps
     // the healer alive. The skull decides only when the tank's target is the skull itself or the tank has none. The
-    // tournament's own skull snap reads the same answer (skullDefers), so it cannot pick the skull up again.
-    // The tank's target is read here only when a skull could outrank it; the pick below reads it as before when not.
+    // tournament's own skull snap reads the same answer (skullDefers), so it cannot pick the skull up again. The
+    // tank's target is read here only when a skull could outrank it; the pick below reads it as before when not.
+    // With DungeonRunSkullStaysOnHeldUnit and the run's own skull held by another living tank, it does not yield.
     Group* const dpsGroup = bot->GetGroup();
     ObjectGuid const skullGuid = dpsGroup ? dpsGroup->GetTargetIcon(7) : ObjectGuid();
     bool tankTargetRead = !skullGuid.IsEmpty();
-    Unit* tankTarget = tankTargetRead ? GetGroupTankTarget(ai) : nullptr;
-    bool const skullDefers = tankTargetRead && ai::SkullYieldsToTank(true, tankTarget != nullptr,
-        tankTarget && tankTarget->GetGUID() == skullGuid);
+    Player* assistedTank = nullptr;
+    Unit* tankTarget = tankTargetRead ? GetGroupTankTarget(ai, &assistedTank) : nullptr;
+    bool const skullDefers = tankTargetRead &&
+        SkullDefersToTank(ai, dpsGroup, skullGuid, tankTarget, assistedTank);
     bool const rtiIsSkull = rti && !skullGuid.IsEmpty() && rti->GetGUID() == skullGuid;
 
     if (rti && !(rtiIsSkull && skullDefers) && !AttackersValue::IsKeepoutSetAside(rti, bot) && !HeldDpsTarget(ai, bot, rti) &&
         !(linked && LinkedDeathHoldsMember(linkedScan.param, linkedScan.members, TortoiseBots::guid::Key(rti->GetGUID()))))
-        return rti;
+        return pick(rti, rtiIsSkull ? targetchange::TargetPick::Skull : targetchange::TargetPick::Focus);
 
     if (Unit* fankriss = GetFankrissSpawnTarget(ai))
-        return fankriss;
+        return pick(fankriss, targetchange::TargetPick::FankrissSpawn);
 
     GeneralDpsStrategy ccProbe(ai, 0.0f);
 
     // A nearly dead mob running from the fight comes before the tank's victim:
     // left alone it fetches help or leaves an event wave unfinished.
     if (Unit* runner = FinishRunnerTarget(ai, bot, AI_VALUE(Unit*, "current target"), ccProbe))
-        return runner;
+        return pick(runner, targetchange::TargetPick::Runner);
 
     // A linked_death group (ai_boss_tactic kind linked_death, "die together") splits the free DPS bots' damage: the
     // pick is the member with the highest health fraction, never one at or below the row's param % while another is
@@ -1036,11 +1047,12 @@ Unit* DpsTargetValue::Calculate()
     // instead of turning on a held member.
     if (linked)
     {
-        const int pick = linkedHold ? PickLinkedDeath(linkedScan.param, linkedScan.members)
-                          : linkedScan.order.empty() ? -1
-                                                     : PickLinkedDeathBurn(linkedScan.order, linkedScan.members);
-        if (pick >= 0)
-            return linkedScan.units[pick];
+        const int pickIndex = linkedHold ? PickLinkedDeath(linkedScan.param, linkedScan.members)
+                                         : linkedScan.order.empty()
+                                               ? -1
+                                               : PickLinkedDeathBurn(linkedScan.order, linkedScan.members);
+        if (pickIndex >= 0)
+            return pick(linkedScan.units[pickIndex], targetchange::TargetPick::LinkedDeath);
         if (linkedHold)
             return nullptr; // a held group with no member above param % in reach: wait for the equalise
     }
@@ -1100,7 +1112,7 @@ Unit* DpsTargetValue::Calculate()
         fallback.stuckMs = (stuck && own && stuckTarget == own->GetGUID() && stuckFightKey == fightKey && stuckSinceMs != 0)
             ? nowMs - stuckSinceMs : 0;
         if (ai::MeleeTakesTankTarget(fallback))
-            return tankEnemy;
+            return pick(tankEnemy, targetchange::TargetPick::Tank);
     }
 
     if (!tankTargetRead)
@@ -1114,7 +1126,8 @@ Unit* DpsTargetValue::Calculate()
             !KillWakesPack(ai, bot, tankTarget) &&
             !(linked && LinkedDeathHoldsMember(linkedScan.param, linkedScan.members,
                                                TortoiseBots::guid::Key(tankTarget->GetGUID()))))
-            return tankTarget;
+            return pick(tankTarget, skullDefers ? targetchange::TargetPick::SkullYields :
+                                                  targetchange::TargetPick::Tank);
     }
 
     // mod-playerbots picks the tournament by bot type in groups of 4+
@@ -1124,6 +1137,7 @@ Unit* DpsTargetValue::Calculate()
     // Every tournament skips the CC marks; when they are all that is left,
     // the marked mob is killed last instead of never (FindLastCcTarget).
     Unit* target = nullptr;
+    targetchange::TargetPick fallbackRule = targetchange::TargetPick::Tournament;
     bool const skullAllowed = !skullDefers;
     if (nearCount > 3 && IsCasterBot(ai, bot))
     {
@@ -1143,6 +1157,7 @@ Unit* DpsTargetValue::Calculate()
     if (!target)
     {
         target = FindLastCcTarget();
+        fallbackRule = targetchange::TargetPick::LastCc;
         // The last-CC fallback is a pick like the others: a melee bot does not walk to it through an idle pack.
         if (target && KillWakesPack(ai, bot, target))
             target = nullptr;
@@ -1155,7 +1170,7 @@ Unit* DpsTargetValue::Calculate()
     if (linked && target &&
         LinkedDeathHoldsMember(linkedScan.param, linkedScan.members, TortoiseBots::guid::Key(target->GetGUID())))
         return nullptr;
-    return target;
+    return pick(target, fallbackRule);
 }
 
 class FindMaxHpTargetStrategy : public FindNonCcTargetStrategy

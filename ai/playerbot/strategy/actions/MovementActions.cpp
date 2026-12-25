@@ -17,9 +17,11 @@
 #include "playerbot/FleeManager.h"
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/LedgeHoldGlue.h"
+#include "playerbot/SideRoomGlue.h"
 #include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "../../../../runtime/RunTrace.h"
 #include "playerbot/LootObjectStack.h"
+#include "../../../../runtime/RemoteCommanderTasks.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "playerbot/ServerFacade.h"
@@ -2217,7 +2219,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         bool const stepOverLine = ledgeGate == ai::LedgeHoldGate::StepOut &&
             ai::LedgeHoldStepOutWalkRefused(ai, bot, movePosition.getX(), movePosition.getY(), movePosition.getZ(), true);
         ledgeStepRefused |= stepOverLine;
-        if (stepOverLine || (ledgeGate == ai::LedgeHoldGate::Route &&
+        bool const sideRoomGate = ai::SideRoomWalkRefused(ai, bot, movePosition.getX(), movePosition.getY(), movePosition.getZ());
+        if (stepOverLine || sideRoomGate || (ledgeGate == ai::LedgeHoldGate::Route &&
                 ai::LedgeHoldWalkRefused(ai, bot, movePosition.getX(), movePosition.getY(), movePosition.getZ())))
         {
             dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
@@ -2637,7 +2640,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     // is refused whole, in or out of combat (a cut would end over the pit); judged from the member's own spot.
     bool const stepRouteOverLine = ledgeGate == ai::LedgeHoldGate::StepOut && ai::LedgeHoldStepOutRefused(ai, bot, pointPath, true);
     ledgeStepRefused |= stepRouteOverLine;
-    if (stepRouteOverLine || (ledgeGate == ai::LedgeHoldGate::Route && ai::LedgeHoldRouteRefused(ai, bot, pointPath)))
+    bool const sideRoomGate = ai::SideRoomRouteRefused(ai, bot, pointPath);
+    if (stepRouteOverLine || sideRoomGate || (ledgeGate == ai::LedgeHoldGate::Route && ai::LedgeHoldRouteRefused(ai, bot, pointPath)))
     {
         dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
         dispatchMove.setPath(TravelPath());
@@ -4189,6 +4193,8 @@ bool MovementAction::TryPlaceUnstick(LastMovement& lastMove)
 
     if (moved)
     {
+        TortoiseBots::BotCommands::NoteRunBotMoved(bot, "place-unstick", islandX, islandY, islandZ, x, y, z,
+            "no navmesh path off the piece it stands on");
         if (movePet)
             pet->NearTeleportTo(x, y, z, pet->GetOrientation());
         // A stay or guard point on the island would walk the bot straight back: clear only that one.
@@ -4416,6 +4422,10 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
     // top): ride the lift to him. The core's follow path otherwise walks down the shaft.
     if (target && !bot->GetTransport() && MoveToTravelTargetAction::FollowViaLift(ai, target))
         return true;
+    // SideRoomGates: no native follow through a shut side-room gate, before the follow starts and before the already-following keep.
+    if (target && target->IsInWorld() && target->GetMapId() == bot->GetMapId() &&
+        ai::SideRoomWalkRefused(ai, bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()))
+        return false;
     if (!ai->IsSafe(target))
         return MoveTo2(target, false, false, false, false, nullptr, "move_follow");
 
@@ -6158,6 +6168,16 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // MoveTo must not fall through to the core chase.
     // The slot (distance + angle off the target) is where the core chase walks to, and it can lie past the line with the target on the safe
     // side: the slot is tested as well as the target's own spot.
+    // SideRoomGates has no player exemption: a bot never chases through a shut side-room gate.
+    if (ai::SideRoomWalkRefused(ai, bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()))
+        return false;
+    if (distance > 0.0f)
+    {
+        float slotX = obj->GetPositionX(), slotY = obj->GetPositionY(), slotZ = obj->GetPositionZ();
+        obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle));
+        if (ai::SideRoomWalkRefused(ai, bot, slotX, slotY, slotZ))
+            return false;
+    }
     if (!playerOrdered)
     {
         if (ai::LedgeHoldWalkRefused(ai, bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()))
@@ -6194,6 +6214,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             }
             if (MoveTo(obj->GetMapId(), destX, destY, destZ))
                 return true;
+            if (ai::SideRoomWalkRefused(ai, bot, destX, destY, destZ))
+                return false;
             // #1265: a MoveTo the ledge hold refused ends the chase here; it does not fall through to the core chase below.
             if (!playerOrdered && ai::LedgeHoldWalkRefused(ai, bot, destX, destY, destZ))
                 return false;
@@ -6389,8 +6411,11 @@ bool MovementAction::FollowOnTransport(Unit* target)
             botPlatform->RemovePassenger(bot);
             // A same-map teleport, not a bare relocation: every client sees the bot land, and its movement info drops
             // the transport. Combat and the pet stay.
-            bot->TeleportTo(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
-                target->GetOrientation(), TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
+            float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
+            if (bot->TeleportTo(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
+                    target->GetOrientation(), TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET))
+                TortoiseBots::BotCommands::NoteRunBotMoved(bot, "ride-place", fromX, fromY, fromZ, target->GetPositionX(),
+                    target->GetPositionY(), target->GetPositionZ(), "left a transport its leader is off");
             return true;
         }
     }
@@ -6758,7 +6783,7 @@ bool MovementAction::Flee(Unit *target)
         float rx, ry, rz;
         if (!manager.CalculateDestination(&rx, &ry, &rz, &fleeMovement.fleeFailures, nowMs))
         {
-            ai->TellError(GetMaster(), "Nowhere to flee");
+            ai->TellDebug(GetMaster(), "Nowhere to flee", "debug move");
             return false;
         }
 
@@ -8599,6 +8624,24 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                     std::vector<AoePoint> const way = wayTo(route);
                     if (wakesPack(way) || !AoeFirstClearOnWay(way, clearThere, stop))
                         return false;
+                    // The stop lies on a straight piece of the way, under the floor where that crosses a ramp's top.
+                    auto stopFloor = [&](float probeZ, float& z)
+                    {
+                        z = GetHeightCompat(bot->GetMap(), stop.x, stop.y, probeZ);
+                        return z > INVALID_HEIGHT;
+                    };
+                    // Only water the bot swims in keeps the stop's height: ankle-deep water on a ramp still takes its floor.
+                    auto stopSwims = [&]
+                    {
+                        Map* const map = bot->GetMap();
+                        if (!map)
+                            return false;
+                        LiquidData liquid{};
+                        ZLiquidStatus const status = map->GetLiquidStatus(bot->GetPhaseShift(), stop.x, stop.y, stop.z + 2.0f, {}, &liquid);
+                        return ai::FightTetherSwimEnd(status != LIQUID_MAP_NO_WATER, stop.z, liquid.level, liquid.depth_level);
+                    };
+                    if (!ai::FightTetherFloorNear(stop.z, ai::kWalkFloorLineBandYd, stopSwims(), stopFloor, stop.z))
+                        return false;
                     WorldPosition const part(bot->GetMapId(), stop.x, stop.y, stop.z);
                     return guardedMove(stop.x, stop.y, stop.z, botPos.getPathTo(part, bot));
                 });
@@ -8783,6 +8826,85 @@ bool MoveToLootAction::Execute(Event& event)
         return false;
     }
 
+    // A bot's own walk to loot in a dungeon or raid is judged like the crowd sidestep: the idle enemies the walk would wake
+    // (the leash's read, once per question) against the real route to the loot (GetPathTo). Refused: no walk; an own-walk
+    // corpse is abandoned on the same stack and failure memory as an unreachable corpse, while a won-roll fetch stays
+    // queued and is held 20 s (tried again while the corpse is there), and the target is cleared so the next corpse is
+    // picked at once and nothing waits for him. A real player or commander loot order (a peek at the stack's order mark,
+    // never the entry's provenance flag), the run's own loot rows and the open world keep the old walk. A walk already
+    // under way is asked again at most once a second (the guarded sleep is capped at kLootWalkWakeRecheckMs and the
+    // running spline is not relaunched): a pack that wandered into the way stops the bot's own spline and drops the
+    // loot. No line in chat.
+    LootObjectStack* lootStack = AI_VALUE(LootObjectStack*, "available loot");
+    uint32 orderedItem = 0;
+    bool const orderedLoot = (lootStack && lootStack->HasPlayerOrder(loot.guid)) ||
+        TortoiseBots::RemoteCommander::LootOrders().Watching(tbhost::GuidKey(bot->GetGUID()),
+            tbhost::GuidKey(loot.guid), orderedItem);
+    bool const wakeGuard = ai::LootWalkWakeGuardApplies(
+        bot->GetMap() && (bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()), orderedLoot);
+    if (wakeGuard)
+    {
+        uint32 const nowMs = WorldTimer::getMSTime();
+        bool const sameLoot = wakeLootGuid == loot.guid;
+        if (ai::LootWalkWakeQuestionDue(sameLoot, wakeAsked, wakeAskMs, nowMs))
+        {
+            std::vector<ai::StandPullIdlePack> idlePacks;
+            ai::CollisionIdlePacksRead(ai, bot, idlePacks);
+            bool refused = false;
+            if (!idlePacks.empty())
+            {
+                WorldPosition const from(bot);
+                WorldPosition const to(wo);
+                std::vector<WorldPosition> const path = from.GetPathTo(to, bot);
+                std::vector<ai::StandPullWalkPoint> route;
+                route.reserve(path.size() + 2);
+                route.push_back(ai::StandPullWalkPoint{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()});
+                for (WorldPosition const& point : path)
+                    route.push_back(ai::StandPullWalkPoint{point.getX(), point.getY(), point.getZ()});
+                route.push_back(ai::StandPullWalkPoint{to.getX(), to.getY(), to.getZ()});
+                refused = ai::MoveOutCollisionRouteRefused(route, idlePacks.data(), idlePacks.size());
+            }
+            wakeLootGuid = loot.guid;
+            wakeAskMs = nowMs;
+            wakeAsked = true;
+            if (refused)
+            {
+                bool const splineRunning = bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized();
+                if (ai::LootWalkOwnSpline(sameLoot, wakeWalkLaunched, wakeSplineId, splineRunning,
+                        splineRunning ? bot->movespline->GetId() : 0))
+                    ai->StopMoving();
+                bool const wonFetch = lootStack && lootStack->HasWonLootFetch(loot.guid);
+                if (lootStack)
+                {
+                    if (wonFetch)
+                        lootStack->HoldWonLootFetch(loot.guid);
+                    else
+                        lootStack->Abandon(loot.guid);
+                }
+                context->GetValue<LootObject>("loot target")->Set(LootObject());
+                wakeLootGuid = ObjectGuid();
+                wakeAskMs = 0;
+                wakeAsked = false;
+                wakeWalkLaunched = false;
+                wakeSplineId = 0;
+                sLog.outDebug("[BOT LOOT] %s: dropping loot guid=%llu whose walk wakes an idle pack",
+                    (bot->GetName().c_str()), (unsigned long long)tbhost::GuidKey(loot.guid));
+                TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, getName(),
+                    std::string("loot-wake drop guid=") + std::to_string(tbhost::GuidKey(loot.guid)) +
+                    (wonFetch ? " won-fetch hold" : " own-walk abandon"));
+                return false;
+            }
+        }
+    }
+    else
+    {
+        wakeLootGuid = ObjectGuid();
+        wakeAskMs = 0;
+        wakeAsked = false;
+        wakeWalkLaunched = false;
+        wakeSplineId = 0;
+    }
+
     if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT) || ai->HasStrategy("debug loot", BotState::BOT_STATE_NON_COMBAT))
     {
         std::ostringstream out;
@@ -8793,7 +8915,25 @@ bool MoveToLootAction::Execute(Event& event)
     bool los = sServerFacade.IsWithinLOSInMap(bot, wo);
     float dist = sServerFacade.GetDistance2d(bot, wo);
     bool const sameFloorLos = los && absDz <= INTERACTION_DISTANCE;
-    bool moved = sameFloorLos ? MoveNear(wo, sPlayerbotAIConfig.contactDistance) : MoveTo(WorldPosition(wo));
+    bool const splineRunning = bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized();
+    bool const ownWalkUnderWay = wakeGuard && splineRunning &&
+        ai::LootWalkOwnSpline(wakeLootGuid == loot.guid, wakeWalkLaunched, wakeSplineId, splineRunning,
+            bot->movespline->GetId());
+    bool moved = true;
+    if (!ownWalkUnderWay)
+    {
+        moved = sameFloorLos ? MoveNear(wo, sPlayerbotAIConfig.contactDistance) : MoveTo(WorldPosition(wo));
+        if (wakeGuard)
+        {
+            wakeWalkLaunched = wakeLootGuid == loot.guid && moved;
+            wakeSplineId = wakeWalkLaunched && bot->movespline && bot->movespline->Initialized() &&
+                !bot->movespline->Finalized() ? bot->movespline->GetId() : 0;
+        }
+    }
+    // MEDIUM 2: a guarded own loot walk sleeps at most 1 s at a time (WaitForReach otherwise sleeps the whole spline,
+    // up to maxWaitForMove), so a patrol that enters the way is seen; the re-run keeps the running spline above.
+    if (wakeGuard && wakeWalkLaunched)
+        SetDuration(ai::LootWalkWakeSleepMs(GetDuration()));
 
     // Bounded give-up: a corpse or object the bot cannot path to must not pin the loot
     // chain (and with it the next pull) indefinitely. Count failed approaches
@@ -8804,7 +8944,6 @@ bool MoveToLootAction::Execute(Event& event)
     // is retried.
     if (!moved || StuckOnApproach(loot.guid, dist3d))
     {
-        LootObjectStack* lootStack = AI_VALUE(LootObjectStack*, "available loot");
         if (lootStack)
         {
             lootStack->NoteApproachFailure(loot.guid);
@@ -9578,7 +9717,7 @@ bool JumpAction::Execute(ai::Event &event)
         // A player's order that found nothing for want of time is tried again on the next turns.
         if (!automatic)
             ai->NoteJumpOrder(!jumpPoint && noTime, asked, event.GetOwner()->GetGUID(), event.getSource() == "jump order",
-                WorldTimer::getMSTime());
+                WorldTimer::getMSTime(), bot->IsInCombat());
         // Says how a try ended. One that found the turn's time already gone is no try and starts no wait.
         auto const tried = [&](bool worked)
         {

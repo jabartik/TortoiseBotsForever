@@ -1317,9 +1317,10 @@ TortoiseBots.Run.StandHoldWalkFirst = 0
 #        Description: With 1, a bot of a dungeon run that stands more than 12 yd above or below the lead bot and its
 #                     party, is not falling or swimming and has had no path to the lead bot for 3 s is teleported beside
 #                     the lead bot, in a fight too. Left alone: a bot an enemy attacks and can reach, rows that part the
-#                     party on purpose (a direct step, a sneak walk, a portal, an event), held bots, bots staying at a
-#                     point on their own floor, and a party with a real player. At most twice a bot on one row. 0 keeps today's behaviour. Read on use,
-#                     so .reload config applies it on the next check.
+#                     party on purpose (a direct step, a sneak walk, a portal, an event) or take a lift, bots standing on
+#                     or waiting for a transport, held bots, bots staying at a point on their own floor, and a party with
+#                     a real player. At most twice a bot on one row. 0 keeps today's behaviour. Read on use, so .reload
+#                     config applies it on the next check.
 #        Default:     0
 #
 
@@ -1370,6 +1371,29 @@ TortoiseBots.Run.RestChaseClear = 0
 #
 
 TortoiseBots.Run.IdlePackFloor = 0
+
+#
+#    TortoiseBots.Run.SideRoomGates
+#        Description: With 1, during the Darkmaster Gandling fight in Scholomance (map 289) a bot of a bot-led dungeon run
+#                     never walks through a shut side-room gate. A member cut off from Gandling by a shut gate fights only
+#                     what it can see (a unit attacking it or its pet always), a healer included, and walks back when the
+#                     gate opens; the tank ignores the Risen Guardians at any distance. With 0 every rule is as before. The
+#                     boss-tactic rows of the fight run with or without this key. Read at load and on .reload config.
+#        Default:     0
+#
+
+TortoiseBots.Run.SideRoomGates = 0
+
+#
+#    TortoiseBots.Run.TargetEvents
+#        Description: For finding faults: a dungeon run also writes an event for every order it gives to a bot (order) and for
+#                     every change of a bot's target with the rule that chose it (target-change, at most one per second for
+#                     each bot and kind of pick). With many bots these lines push the older events of the run out of its list
+#                     of 1024. Read at load and on .reload config.
+#        Default:     0
+#
+
+TortoiseBots.Run.TargetEvents = 0
 
 #
 #    TortoiseBots.Run.CorruptAbort
@@ -1622,6 +1646,20 @@ TortoiseBots.Run.StandPullShotAbortYd = 0
 TortoiseBots.Run.RefusedTeleportRetry = 0
 
 #
+#    TortoiseBots.Run.NoPathStepBack
+#        Description: When a run's plain move of its lead bot is refused because the core finds no navmesh path from the
+#                     exact spot he stands on (NOPATH), and he is out of combat, on his feet and in no event, he takes one
+#                     short step before the run pauses and the same order is sent once more: to the last spot he stood on
+#                     (1.5 to 6 yd away), else to one beside him, only when a whole path leads there, a path leads on to
+#                     the point, no closed door is crossed and no live pack's aggro range is entered. Once per step, never
+#                     a teleport; a second refusal pauses as before. Off pauses at once. Re-read by .reload config; a running run uses the new value on
+#                     its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.NoPathStepBack = 0
+
+#
 #    TortoiseBots.Run.FleeFinishJoinerPct
 #        Description: An enemy of another pack that joined a pull or boss row's fight and flees is finished at this health
 #                     percent or less, inside the same leash and pack checks as the row's own. 0 keeps 10. Range 0-30.
@@ -1653,6 +1691,24 @@ TortoiseBots.Run.RescueArrivalCancel = 0
 #
 
 TortoiseBots.Run.ReplanWalkToStand = 0
+
+#
+#    TortoiseBots.Run.RestWalksToPoint
+#        Description: A dungeon run's `rest` row whose point is more than 5 yd and at most 45 yd from the tank walks the
+#                     tank there first with the ordinary move walk and arrival rule (3 yd, or the stalled arrival inside
+#                     6 yd), the members following, before the rest begins. No path, a sleeping pack whose waking reach
+#                     plus 8 yd meets the walk's line, or the walk not arriving within a move row's own limit: the party
+#                     rests where it stands and one run event names why, never a pause. A point more than 45 yd away is
+#                     a stale plan point (Stratholme living 0/69 lies 152 yd off) and is not walked to: the party rests
+#                     where it stands with the same event. A row without a point, a point within 5 yd, a scripted
+#                     event, a dead member and a player-led party do not take the walk.
+#                     0 rests where the party stands. Off by default because the shipped plans were proven without
+#                     this walk.
+#                     Re-read on .reload config; a running run uses the new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.RestWalksToPoint = 0
 
 #
 #    TortoiseBots.Run.StealthPassedDeadClear
@@ -1820,6 +1876,34 @@ TortoiseBots.Run.QuestSteps = 1
 #
 
 TortoiseBots.Run.LootAheadOnDeath = 1
+
+#
+#    TortoiseBots.Run.HunterStepOutRealRange
+#        Description: A hunter's dead-zone step-out (`hunter step out`) always names why each candidate point was
+#                     refused (idle pack, sight, path, tether, floor, too near) in its log line and the run trace.
+#                     With 1, it also judges unpulled sleepers by their real waking range in 3D, their floor height
+#                     and line of sight along the whole walk instead of a flat 22 yd, and waits 1 s before the next
+#                     attempt after a step that did not move. Only in a dungeon, never a raid, in a run led by bots;
+#                     solo hunters, parties with a real player and raids stay as they are. Read on use, so
+#                     `.reload config` applies it.
+#        Default:     0
+#
+
+TortoiseBots.Run.HunterStepOutRealRange = 0
+
+#
+#    TortoiseBots.Run.HunterStuckMelee
+#        Description: With 1, a hunter stuck in Auto Shot's minimum range with no dead-zone step left swings at a mob
+#                     in melee reach already held by the tank or another party member: he faces it and auto-attacks,
+#                     casts Raptor Strike and Mongoose Bite (and Wing Clip on a mob that hits him) without the reach
+#                     prerequisite and without switching kit, and goes back to shooting as soon as he can. Never
+#                     pulls a mob that is not in the fight, never leaves his stand or tether for it, and never
+#                     touches his pet. Only in a dungeon, never a raid, in a run led by bots; solo hunters, parties
+#                     with a real player and raids stay as they are. Read on use, so `.reload config` applies it.
+#        Default:     0
+#
+
+TortoiseBots.Run.HunterStuckMelee = 0
 
 #
 #    TortoiseBots.Run.HunterLoneWolf
@@ -2213,6 +2297,20 @@ TortoiseBots.Run.ChasePathCache = 1
 #
 
 TortoiseBots.Run.StandPullAwayLocate = 0
+
+#
+#    TortoiseBots.Run.StandPullLeaveLaterRow
+#        Description: When a stand-pull row's own formations have every own spawn of the row read dead and a living
+#                     member belongs to a unit row of a later step (its spawn exact-matched there), out of combat and
+#                     not evading, that formation is left to the later row: the away wait and the away-formation check
+#                     skip it and the row's ordinary clear rules decide, instead of waiting for the later row's unit.
+#                     A member not loaded or not read keeps the wait. A run event `leave-later` names the spawn and the
+#                     later row once per row. Off keeps today's wait. Re-read on .reload config; a running run uses the
+#                     new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandPullLeaveLaterRow = 0
 
 #
 #    TortoiseBots.Run.BodyPullFloorFilter
@@ -2889,14 +2987,35 @@ TortoiseBots.Texts.Localize = 0
 #        Description: Load the engine's own reply lines from the world table `ai_playerbot_texts` (the 52 rows shipped
 #                     in forever/sql/world/2026_11_27_00_tortoisebots_bot_texts.sql): the quest answers, the equip, loot
 #                     and use replies, the stay, grind and attack lines and the travel waits. The rows are English; a
-#                     name with several rows answers one at random. With 0 the table is not read: every lookup answers
-#                     the empty text, so those reply lines are not sent; a placeholder lookup still answers the
-#                     engine's literal English lines, never an internal key. Read when the bot engine loads its configuration (a restart applies a
-#                     change).
+#                     name with several rows answers one at random. With 0 the engine's own reply lines are not sent: every
+#                     lookup answers the empty text (a placeholder lookup still answers the engine's literal English
+#                     lines, never an internal key). The table is still read for the party chat lines while
+#                     TortoiseBots.PartyChat.Enable is 1. Read when the bot engine loads its configuration (a restart
+#                     applies a change).
 #        Default:     0
 #
 
 TortoiseBots.BotTexts.Enable = 0
+
+#    --- Party chat ---
+#
+#    TortoiseBots.PartyChat.Enable
+#        Description: Bots tell the real players of their party what they are doing, in party chat only: a healer low on
+#                     mana when it starts to drink or is nearly out in a fight, other mana users starting to drink when
+#                     the player is far or leaving, a Ready line when the last drinking healer is over 80 %, a party
+#                     member's death (a bot who can raise first says `<name> is down.`; with no raiser one living bot
+#                     says nobody can raise), and a quest or key item taken for a later `.bot use`. Only a party with a
+#                     real player in the world hears anything; a group of bots alone is silent, and a raid with more
+#                     than five members hears only the healers' lines. Off by default; with 0 no party chat text is sent
+#                     (hand-outs and the release are told in the old plain words). The item-leaving loot rule is not a text: it keeps
+#                     running with the bots' loot behaviour (the `loot` behaviour toggle). Read at load, on
+#                     `.reload config` and at world start. The texts are rows of `ai_playerbot_texts`
+#                     (forever/sql/world/2026_12_24_18_tortoisebots_party_chat_texts.sql), read when the bot engine
+#                     loads its configuration.
+#        Default:     0
+#
+
+TortoiseBots.PartyChat.Enable = 0
 
 #
 #    --- Raid chat ---

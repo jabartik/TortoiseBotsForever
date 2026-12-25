@@ -61,6 +61,25 @@ class PetHoldWiring(unittest.TestCase):
         self.assertIn('"pet held passive"', ATTACK_CPP)
         self.assertIn('"pet released after 20 s"', ATTACK_CPP)
 
+    def test_an_allowed_order_ends_the_hold(self):
+        # The order path asks the hold again while the pet is held, and before the passive check gives up.
+        can_pet = body(ATTACK_CPP, "bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)")
+        ask = "(ai->IsIdlePetHoldParked() || PetAttackIdleStepWakes(ai, bot, pet, target))"
+        self.assertIn(ask, can_pet)
+        self.assertLess(can_pet.index(ask), can_pet.index("PetIdleHoldOrderRefused("))
+        self.assertLess(can_pet.index("PetIdleHoldOrderRefused("), can_pet.index("pet->GetReactState() == REACT_PASSIVE"))
+        # A hold is never let go for an order that a later rule stops (it would be parked again at once).
+        for rule in ("RunnerGuardBeside(", "LedgeHoldBeyondFor(", "ShouldWait(ai)", "HasPullWindow()", "ShouldHoldPetForTankLead("):
+            self.assertLess(can_pet.index(rule), can_pet.index(ask))
+        self.assertIn("PetIdleHoldEvent::Allowed", body(ATTACK_CPP, "bool ai::PetIdleHoldOrderRefused("))
+
+    def test_the_walk_ends_where_the_core_lets_the_pet_stop(self):
+        fetch = body(ATTACK_CPP, "bool PetAttackIdleStepWakes(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target)")
+        self.assertIn("pet->GetPetChaseDistance()", fetch)
+        self.assertIn("ai::PetAttackStopYd(", fetch)
+        self.assertIn("pet->IsWithinLOSInMap(target)", fetch)
+        self.assertIn("target->GetOrientation(), stopYd, chaseYd <= 0.0f && target->GetVictim() != pet);", fetch)
+
     def test_the_hold_sets_passive_and_calls_follow(self):
         park = body(PLAYERBOT_CPP, "void PlayerbotAI::ParkPetForIdleHold()")
         self.assertIn("pet->SetReactState(REACT_PASSIVE);", park)
@@ -92,7 +111,7 @@ class PetHoldWiring(unittest.TestCase):
     def test_no_walk_when_the_pet_stands_at_its_hit_spot(self):
         fetch = body(ATTACK_CPP, "bool PetAttackIdleStepWakes(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target)")
         self.assertIn("MoveOutCollisionWalkNeeded(", fetch)
-        self.assertLess(fetch.index("StandPullMeleeHitSpot("), fetch.index("MoveOutCollisionWalkNeeded("))
+        self.assertLess(fetch.index("PetAttackStopPoint("), fetch.index("MoveOutCollisionWalkNeeded("))
         self.assertLess(fetch.index("MoveOutCollisionWalkNeeded("), fetch.index("WalkWakesIdlePack("))
 
     def test_floor_gap_and_sight_are_part_of_the_same_pack_question(self):

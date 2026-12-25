@@ -37,6 +37,13 @@ void ResetStep(Run& r);
 
 std::string WipeCounts(const Run& r);
 
+std::string SkipCount(const Run& r);
+
+std::string RunMoveText(const std::string& name, float fx, float fy, float fz, float tx, float ty, float tz,
+    const char* rule, const std::string& why);
+
+RunMoveEvent NoteRunMove(Run& r, const std::string& name, float fx, float fy, float fz, float tx, float ty, float tz);
+
 std::string UntilLabel(const Run& r);
 
 bool IsWalkBackPoint(const Run& r, std::size_t i);
@@ -174,6 +181,8 @@ bool IsLiquidExitOrder(const Run& r, const std::string& order);
 
 void NoteOrderWindow(Run& r, std::uint32_t nextNo);
 
+void NoPathStepBackRead(Run& r, bool found, float x, float y, float z);
+
 void OrderRefused(Run& r, const std::string& sent, const std::string& answer, const Facts* facts = nullptr,
     std::uint32_t orderNo = 0);
 
@@ -266,6 +275,8 @@ bool StandChaseVetoedUnit(const ai::StandChaseVeto& v, const Run& r, std::uint32
 bool StandPullAwayOwnUnitFor(const Run& r, std::uint32_t spawnId, std::uint32_t formationSpawnId);
 
 bool AuthoredStandStep(const Run& r);
+
+std::uint64_t KillFirstBossInFight(const Run& r, const Facts& f);
 
 PullHoldSpot PullHoldHealer(bool keyOn, float ydToTank, bool sightToTank, float healerX, float healerY, float healerZ);
 

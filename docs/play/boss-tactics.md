@@ -33,15 +33,18 @@ fire no rule until their rows land.
 - **Charmed ally**: while a creature charms a party member, the party's area spells and harmful bolts skip that member
   (`AiPlayerbot.DungeonRunCharmYield`). A member possessed by a damage-breaking possess (Baroness Anastari's Possess)
   is the exception: damage dealers hit it with direct single-target damage only (no area damage, crowd control,
-  interrupts, damage-over-time, channels or big finishers); below 40 % health only one damage dealer attacks it —
+  interrupts, damage-over-time, channels or big finishers; a snare on a damage spell such as Frostbolt still counts
+  as damage, a snare alone does not); below 40 % health only one damage dealer attacks it —
   the same pick for every bot, from the group alone: a melee non-rogue (warrior, paladin, shaman), else a wand user,
   else a hunter, else a rogue, never the tank or a healer — and it only auto-attacks (melee swings, Shoot, Auto
-  Shot), no spell or ability. Below 30 % everyone stops. With no eligible damage dealer nobody attacks
-  it below 40 % and the party stays on the boss. Healers stay off it and the tank keeps the boss. Damage-over-time
+  Shot), no spell or ability. It keeps hitting down to below 25 % health; below 25 % everyone stops. When no damage
+  dealer is free in a five-man dungeon the tank takes over; in a raid the party stays on the boss. Healers stay off
+  it and the tank keeps the boss's place while a damage dealer is free. With only a real player as free damage
+  dealer it is left to the player below 40 %. Damage-over-time
   procs from allowed hits (Deadly Poison, Deep Wounds, Ignite) can still tick on it. This works whether the setting
   is on or off.
 - **Escape**: a non-tank victim of a boss that cannot be taunted uses its own way out (Feign Death, Vanish, Ice Block,
-  Divine Shield), or a paladin puts Blessing of Protection on it (`AiPlayerbot.DungeonRunImmuneBossVictimEscape`).
+  Divine Shield), or a paladin puts Blessing of Protection on it (`AiPlayerbot.DungeonRunImmuneBossVictimEscape`). A hunter whose Feign Death would leave an enemy with nobody of the group on its threat list counts as having no way out of its own.
 - **Stand seat**: the healer and casters walk to seats around the boss's anchor; a tank row keeps the tank at the
   boss. A seat is used only while it fits the fight now: ranged and healer seats stay 8–35 yd from the boss's current
   position with line of sight (a healer seat also within heal range of the tank), a melee seat inside melee reach;
@@ -172,7 +175,7 @@ A plan can only hold something back: it never turns on something your party has 
 **What wins, highest first**
 
 1. Survival and hard rules: running from a danger, standing still, avoid-cast, hold-kill, gate-hold, one-at-a-time, linked-death, needs-aura and the built-in Fankriss, Viscidus and Four Horsemen logic.
-2. A live order of yours: attack, a raid mark, a crowd-control mark (the skull still yields to the tank's target).
+2. A live order of yours: attack, a raid mark, a crowd-control mark (the skull still yields to the tank's target; with `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit = 1` the run's own skull stays while another living tank of the group holds it).
 3. Your boss plan.
 4. The orders a bot-led dungeon run gives by itself.
 5. The server's default rows.

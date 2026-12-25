@@ -87,6 +87,23 @@ namespace ai
         }
     }
 
+    // TortoiseBots.Run.SideRoomGates: the brief per-bot read of the Gandling side-room fight (the fight scan and its boss)
+    // and its cut-off answer with the shut door's crossing point. Kept on the bot's own LastMovement (no shared table).
+    struct SideRoomMemory
+    {
+        bool valid = false;             // fight read valid at ms
+        std::uint32_t ms = 0;
+        bool fight = false;
+        std::uint32_t roomAdd = 0;
+        ObjectGuid bossGuid;
+        float bossX = 0.0f, bossY = 0.0f, bossZ = 0.0f;
+        bool cutOffValid = false;       // answer valid for the same fight read
+        bool cutOff = false;
+        float doorX = 0.0f, doorY = 0.0f, doorZ = 0.0f;
+        std::uint32_t cutOffSinceMs = 0;   // log clock of the current cut-off
+        std::uint32_t netLogMs = 0;        // last "stopped at a shut gate" event
+    };
+
     class LastMovement
     {
     public:
@@ -161,6 +178,7 @@ namespace ai
             formationStand = other.formationStand;
             formationAway = other.formationAway;
             idleClear = other.idleClear;
+            sideRoom = other.sideRoom;
             movementReasonLog = other.movementReasonLog;
             rangedLosSearch = other.rangedLosSearch;
             reachWalkSplineId = other.reachWalkSplineId;
@@ -411,6 +429,8 @@ namespace ai
         FormationAwayMemory formationAway;
         // TortoiseBots.Run.HoldClearOfIdle: the released stand fight watched, its stall clock and the last engage look. clear() leaves it alone.
         ai::IdleClearMemory idleClear;
+        // TortoiseBots.Run.SideRoomGates: the Gandling side-room fight scan, its cut-off answer and the two log clocks. clear() leaves it alone.
+        ai::SideRoomMemory sideRoom;
         // The movement reason log's rate limit (MovementReasonLogPolicy.h).
         // clear() leaves it alone so a move's clear cannot reset the throttle.
         MovementReasonLogState movementReasonLog;

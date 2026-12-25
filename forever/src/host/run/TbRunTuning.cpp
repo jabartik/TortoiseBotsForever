@@ -117,8 +117,10 @@ std::uint32_t SecondsOf(char const* key, std::uint32_t fallbackMs, std::int32_t 
 bool corruptAbort = true;       // TortoiseBots.Run.CorruptAbort; world thread only (the config load and the runs share it)
 bool ledgeHold = true;          // TortoiseBots.Run.LedgeHold; world thread only (read at config load, checked before any run scan)
 bool junkAtRests = false;       // TortoiseBots.Run.JunkAtRests; world thread only (read at config load, checked on each rest tick)
+bool targetEvents = false;      // TortoiseBots.Run.TargetEvents; world thread writes at config load
 bool holdClearOfIdle = false;   // TortoiseBots.Run.HoldClearOfIdle; world thread writes at config load, checked before any run read
 bool restChaseClear = false;    // TortoiseBots.Run.RestChaseClear; world thread writes at config load, checked before any run read
+bool sideRoomGates = false;     // TortoiseBots.Run.SideRoomGates; world thread writes at config load, checked before any side-room read
 bool rangedWalkForSight = false;      // TortoiseBots.Run.RangedWalkForSight; written at config load
 bool tankHoldsKillFirstBoss = false;  // TortoiseBots.Run.TankHoldsKillFirstBoss; written at config load
 
@@ -149,6 +151,15 @@ bool RestChaseClearOn()
     return restChaseClear;
 }
 
+bool SideRoomGatesOn()
+{
+    return sideRoomGates;
+}
+
+bool TargetEventsOn()
+{
+    return targetEvents;
+}
 bool RangedWalkForSightOn()
 {
     return rangedWalkForSight;
@@ -166,6 +177,8 @@ void LoadConfig()
     junkAtRests = sConfigMgr->GetBoolDefault("TortoiseBots.Run.JunkAtRests", false);
     holdClearOfIdle = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HoldClearOfIdle", false);
     restChaseClear = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestChaseClear", false);
+    sideRoomGates = sConfigMgr->GetBoolDefault("TortoiseBots.Run.SideRoomGates", false);
+    targetEvents = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TargetEvents", false);
     rangedWalkForSight = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RangedWalkForSight", false);
     tankHoldsKillFirstBoss = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TankHoldsKillFirstBoss", false);
     RunTuning const defaults{};
@@ -202,6 +215,7 @@ void LoadConfig()
         clamped);
     tuning.ledgeHold = ledgeHold; // #1265 ledge hold v3: the policy's LedgeRow reads it (the key is read once, above)
     tuning.holdClearOfIdle = holdClearOfIdle;
+    tuning.sideRoomGates = sideRoomGates;
     tuning.pullShotStop = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PullShotStop", defaults.pullShotStop);
     tuning.standHoldOwnsTank = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandHoldOwnsTank", defaults.standHoldOwnsTank);
     tuning.restSettleMs = std::uint32_t(Bounded<std::int32_t>("TortoiseBots.Run.RestSettleMs",
@@ -216,8 +230,10 @@ void LoadConfig()
     tuning.stockPotions = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StockPotions", defaults.stockPotions);
     tuning.standPullAdoptArrival = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAdoptArrival", defaults.standPullAdoptArrival);
     tuning.refusedTeleportRetry = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RefusedTeleportRetry", defaults.refusedTeleportRetry);
+    tuning.noPathStepBack = sConfigMgr->GetBoolDefault("TortoiseBots.Run.NoPathStepBack", defaults.noPathStepBack);
     tuning.rescueArrivalCancel = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RescueArrivalCancel", defaults.rescueArrivalCancel);
     tuning.replanWalkToStand = sConfigMgr->GetBoolDefault("TortoiseBots.Run.ReplanWalkToStand", defaults.replanWalkToStand);
+    tuning.restWalksToPoint = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestWalksToPoint", defaults.restWalksToPoint);
     tuning.fleeFinishJoinerPct = std::uint32_t(Bounded<std::int32_t>("TortoiseBots.Run.FleeFinishJoinerPct",
         sConfigMgr->GetIntDefault("TortoiseBots.Run.FleeFinishJoinerPct", std::int32_t(defaults.fleeFinishJoinerPct)), 0, 30, clamped));
     tuning.restFightIdleMates = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestFightIdleMates", defaults.restFightIdleMates);
@@ -238,6 +254,7 @@ void LoadConfig()
     tuning.stallShortStepOff = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StallShortStepOff", defaults.stallShortStepOff);
     tuning.ignoreUnattackable = sConfigMgr->GetBoolDefault("TortoiseBots.Run.IgnoreUnattackable", defaults.ignoreUnattackable);
     tuning.standPullAwayLocate = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAwayLocate", defaults.standPullAwayLocate);
+    tuning.standPullLeaveLaterRow = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullLeaveLaterRow", defaults.standPullLeaveLaterRow);
     tuning.bodyPullFloorFilter = sConfigMgr->GetBoolDefault("TortoiseBots.Run.BodyPullFloorFilter", defaults.bodyPullFloorFilter);
     tuning.bodyPullAfterLap = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullBodyAfterLap", defaults.bodyPullAfterLap);
     tuning.packMopUp = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PackMopUp", defaults.packMopUp);

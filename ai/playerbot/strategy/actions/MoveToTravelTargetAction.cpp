@@ -1163,10 +1163,15 @@ bool MoveToTravelTargetAction::TryMesaLift(WorldPosition const& location, float&
     ai::MesaLiftPick const pick = ai::MesaLiftFor(bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), botZone,
         location.GetMapId(), location.getX(), location.getY(), location.getZ(), goalZone);
     if (pick.dir == ai::MesaLiftDir::None || !MayRideLift(ai, bot))
+    {
+        waitLift = nullptr;
+        waitLiftMs = 0;
         return false;
+    }
 
     bool const fromTop = pick.dir == ai::MesaLiftDir::Down;
     uint32 const now = WorldTimer::getMSTime();
+    waitLiftMs = now;
     // The shaft nearest the bot, kept once picked: re-picking walked the bot back and forth between the two shafts.
     if (waitLift != pick.lift || waitFromTop != fromTop)
     {
@@ -1273,6 +1278,7 @@ bool MoveToTravelTargetAction::TryMesaLift(WorldPosition const& location, float&
         rideMapId = bot->GetMapId();
         rideCar = carIndex;
         waitLift = nullptr;
+        waitLiftMs = 0;
         rideToTop = !fromTop;
         rideCarGuid = carObject->GetGUID();
         rideGoal = location;
@@ -1334,6 +1340,7 @@ bool MoveToTravelTargetAction::TryMesaLift(WorldPosition const& location, float&
     rideMapId = bot->GetMapId();
     rideCar = carIndex;
     waitLift = nullptr;
+    waitLiftMs = 0;
     rideToTop = !fromTop;
     rideCarGuid = carObject->GetGUID();
     rideGoal = location;
@@ -1630,6 +1637,11 @@ static void CountGuildOrderAuctionArrival(PlayerbotAI* ai, Player* bot)
             AdvanceGuildOrderAfterAuction(ai, bot, *record, OrderReason::NoAuctioneer);
             break;
     }
+}
+
+bool MoveToTravelTargetAction::IsWaitingForLift() const
+{
+    return waitLift != nullptr && waitLiftMs != 0 && WorldTimer::getMSTime() - waitLiftMs <= 5000;
 }
 
 bool MoveToTravelTargetAction::RidingLift(PlayerbotAI* ai)

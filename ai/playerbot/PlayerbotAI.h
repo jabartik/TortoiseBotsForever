@@ -450,6 +450,9 @@ public:
     // rejoins after the fight. Used by the .bot tactical orders and the
     // whispered attack.
     void EndStayForOrder();
+    bool KitPending() const { return kitPending_; }
+    void SetKitPending(bool on) { kitPending_ = on; }
+
     // The run's own hold (`.tb run`'s stay, come and direct steps, and the
     // lead bot's stand between pulls) is marked on the bot it holds, so a
     // fight can lift it without touching a `stay` a player gave the bot. The
@@ -945,9 +948,9 @@ public:
     uint8 GetJumpChainLeft() const { return jumpChainLeft; }
     void HearJumpOrder(bool order, bool retry) { keptJumpOrder.Heard(order, retry); }
     // After a player's `jump` order searched: kept for UpdateAI when it came short of time (JumpSearchPolicy.h).
-    void NoteJumpOrder(bool noTime, std::string const& asked, ObjectGuid owner, bool retry, uint32 nowMs)
+    void NoteJumpOrder(bool noTime, std::string const& asked, ObjectGuid owner, bool retry, uint32 nowMs, bool inCombat)
     {
-        keptJumpOrder.After(noTime, retry, nowMs);
+        keptJumpOrder.After(noTime, retry, nowMs, inCombat);
         keptJumpAsked = asked;
         keptJumpOwner = owner;
     }
@@ -1489,6 +1492,7 @@ protected:
     ai::MageFightObserveGate mageFightObserveGate_;
     ai::MageFightClock mageFightClock_; // one area-spell clock per fight (MageFightClockPolicy.h)
     bool runHealOnly_ = false;      // see RunHealOnly
+    bool kitPending_ = false;
     bool runHoldActive_ = false;    // see RunHoldActive/LiftRunHold
     bool stayStopOnAdd_ = true;     // false while a sight pull's straggler hold writes "stay" (ChangeStrategyWithoutStayStop)
     enum class SightHoldState : uint8 { None, Installed, Owed };
@@ -1637,6 +1641,7 @@ public:
     void NoteReactionHazardOrder();
     void NoteReactionHazardOrder(float cloudX, float cloudY);
     void CloseReactionHazard();
+    void NoteReactionHazardTeleport();
     void NoteReactionHazardDamage(uint32 spellId, uint32 damage) { m_reactionHazard.OnDamage(spellId, damage); }
 
     // The "interrupt target" pick returned `target`.

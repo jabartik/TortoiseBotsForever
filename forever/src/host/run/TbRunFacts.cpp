@@ -86,6 +86,7 @@
 #include "playerbot/strategy/values/NearestGameObjects.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/WorldPosition.h"
+#include "runtime/BossPlanQuery.h"
 #include "runtime/MemberParticipationPolicy.h"
 #include "runtime/RezHoldPolicy.h"
 #include "playerbot/strategy/AiObjectContext.h"
@@ -2877,6 +2878,8 @@ void ReadLead(Ctx& c, Facts& f)
             lo.icons[i] = icon.IsEmpty() ? 0 : c.H(icon);
         }
         lo.iconsRead = true;
+        ObjectGuid const his = TortoiseBots::bossplan::PlayerSkull(group);
+        lo.playerSkull = his.IsEmpty() ? 0 : c.H(his);
     }
     // TortoiseBots.Run.StandPullShotLosAhead: read the lead's failed pull cast from its session. Outside a pull the
     // baseline is the newest failure, so only a failure while the pull is in flight (and newer than that baseline) is
@@ -3532,6 +3535,59 @@ public:
                     return;
             formationRows.push_back(FormationRow{ formation, leaderSpawn, formationStealthed });
         };
+        // TortoiseBots.Run.StandPullLeaveLaterRow: the spawns a matched unit row of a later step assigns (fx::LaterRowAssignsSpawn),
+        // and each formation member's raw read; FillStandPullOwn applies the rule. Nothing is read with the key off.
+        bool const leaveLater = DungeonRun::Tuning().standPullLeaveLaterRow;
+        std::unordered_map<std::uint32_t, std::pair<std::uint8_t, std::uint16_t>> laterRowOf;
+        if (leaveLater && run.plan && _c.map && _c.map->GetId() == run.plan->map)
+            if (std::shared_ptr<PlanCheck const> held = CheckPlanOnMap(run.plan->name, _c.map, false))
+            {
+                std::unordered_map<std::uint32_t, ai::PlanStep const*> stepOfRow;
+                for (ai::PlanStep const& planStep : run.plan->steps)
+                    stepOfRow[(std::uint32_t(planStep.leg) << 16) | planStep.seq] = &planStep;
+                for (UnitCheck const& unitRow : held->units)
+                {
+                    auto const row = stepOfRow.find((std::uint32_t(unitRow.leg) << 16) | unitRow.seq);
+                    if (fx::LaterRowAssignsSpawn(step, row == stepOfRow.end() ? nullptr : row->second,
+                            unitRow.result == UnitResult::Matched, unitRow.spawnId, _f.team))
+                        laterRowOf.emplace(unitRow.spawnId, std::make_pair(unitRow.leg, unitRow.seq));
+                }
+            }
+        std::map<std::uint32_t, std::vector<fx::StandPullOwnMemberObs>> readMemberCache;
+        auto readMembers = [&](std::uint32_t leaderSpawn) -> std::vector<fx::StandPullOwnMemberObs> const&
+        {
+            auto it = readMemberCache.find(leaderSpawn);
+            if (it != readMemberCache.end())
+                return it->second;
+            std::vector<fx::StandPullOwnMemberObs> members;
+            if (leaveLater && leaderSpawn)
+                for (std::uint32_t member : FormationMembers(leaderSpawn))
+                {
+                    fx::StandPullOwnMemberObs m;
+                    m.spawnId = member;
+                    if (Creature* const body = _c.map->GetCreatureBySpawnId(member))
+                    {
+                        m.read = true;
+                        m.entry = body->GetEntry();
+                        m.alive = body->IsAlive();
+                        if (m.alive)
+                        {
+                            m.inCombat = body->IsInCombat();
+                            m.evading = body->IsInEvadeMode();
+                        }
+                    }
+                    else if (_c.map->GetCreatureRespawnTime(member) > GameTime::GetGameTime())
+                        m.read = true; // dead, body despawned and a respawn pending
+                    if (auto const later = laterRowOf.find(member); later != laterRowOf.end())
+                    {
+                        m.laterRow = true;
+                        m.laterLeg = later->second.first;
+                        m.laterSeq = later->second.second;
+                    }
+                    members.push_back(m);
+                }
+            return readMemberCache.emplace(leaderSpawn, std::move(members)).first->second;
+        };
         // One observation of a body: its formation, whether it lives, and (a stand-pull pull row only) whether the WHOLE formation is
         // stealthed, read over the configured members (ReadFormationStealth), once per formation. A dead body (a corpse still
         // loaded) takes the same read, so a surviving stealthed escort counts whether the corpse is loaded or gone.
@@ -3561,9 +3617,11 @@ public:
                 it = membersOf.emplace(leader, FormationMembers(leader)).first;
             return it->second;
         };
-        auto observe = [&](Creature* creature)
+        auto observe = [&](Creature* creature, std::uint32_t ownSpawnId, bool ownSpawn)
         {
             fx::StandPullOwnObs o;
+            o.spawnId = ownSpawnId;
+            o.ownSpawn = ownSpawn;
             o.formation = FormationOf(_c, creature);
             CreatureGroup* const group = creature->GetFormation();
             o.alive = group ? group->HasAliveMembers() : creature->IsAlive();
@@ -3608,6 +3666,8 @@ public:
                 noteFormation(leader);
                 if (leader && o.formation)
                     noteFormationRow(o.formation, leader, o.formationStealthed);
+                if (leaveLater && leader)
+                    o.members = readMembers(leader);
             }
             out.push_back(o);
         };
@@ -3616,7 +3676,7 @@ public:
             if (FormationInfo const* formation = sFormationMgr->GetFormationInfo(spawnId))
                 noteFormation(std::uint32_t(formation->LeaderSpawnId));
             if (Creature* creature = _c.map->GetCreatureBySpawnId(spawnId))
-                observe(creature);
+                observe(creature, spawnId, true);
             else if (_c.map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime())
             {
                 // Dead, its body despawned (respawn pending): its configured formation still counts (ReadFormationStealth, the
@@ -3634,6 +3694,13 @@ public:
                         {
                             fx::StandPullOwnObs o;
                             o.unread = true;
+                            o.spawnId = spawnId;
+                            o.ownSpawn = true;
+                            if (leaveLater)
+                            {
+                                o.formation = kFormationSpawnTag | std::uint64_t(leader);
+                                o.members = readMembers(leader);
+                            }
                             out.push_back(o);
                         }
                         else if (state == FormationStealth::AllStealthed)
@@ -3642,7 +3709,7 @@ public:
                                 if (Creature* alive = _c.map->GetCreatureBySpawnId(member))
                                     if (alive->IsAlive())
                                     {
-                                        observe(alive);
+                                        observe(alive, member, false);
                                         break;
                                     }
                         }
@@ -3652,6 +3719,10 @@ public:
                             // for the row's own spawn, even when no living body is left to observe.
                             fx::StandPullOwnObs o;
                             o.formation = kFormationSpawnTag | std::uint64_t(leader);
+                            o.spawnId = spawnId;
+                            o.ownSpawn = true;
+                            if (leaveLater)
+                                o.members = readMembers(leader);
                             out.push_back(o);
                         }
                     }
@@ -3661,6 +3732,8 @@ public:
                         // the spawn tag so the completion has positive evidence without a living body.
                         fx::StandPullOwnObs o;
                         o.formation = kFormationSpawnTag | std::uint64_t(spawnId);
+                        o.spawnId = spawnId;
+                        o.ownSpawn = true;
                         out.push_back(o);
                     }
                 }
@@ -3671,6 +3744,8 @@ public:
                 // stealthed (fx::FillStandPullOwn lists no formation stealthed while one is unread).
                 fx::StandPullOwnObs o;
                 o.unread = true;
+                o.spawnId = spawnId;
+                o.ownSpawn = true;
                 out.push_back(o);
             }
         }
@@ -3713,6 +3788,7 @@ public:
                         continue;
                     fx::StandPullOwnObs m;
                     m.formation = row.formation;
+                    m.spawnId = member;
                     m.alive = m.bodyAlive = true;
                     m.stealthed = IsStealthed(alive);
                     m.inCombat = alive->IsInCombat();
@@ -3882,6 +3958,112 @@ public:
                         out.blockReachYd = pack.reachYd;
                         return true;
                     }
+                }
+            }
+        }
+        return true;
+    }
+
+    // TortoiseBots.Run.RestWalksToPoint: the way from the lead bot to a rest row's point. A complete navmesh path must
+    // reach it, and no living hostile's waking reach plus kLiveHostileMarginYd may meet the route (a sleeping pack on
+    // the walk line). A scan the grids cannot read clear answers blocked with no entry: rest where the party stands.
+    bool RestWalkRoute(float x, float y, float z, fx::RestWalkRouteObs& out) override
+    {
+        out = fx::RestWalkRouteObs();
+        if (!_c.map || !_c.lead || !_c.lead->IsAlive() || !_c.state)
+            return false;
+        fx::PathObs const path = QueryPath(_c, _c.lead, x, y, z);
+        if (!fx::RestWalkPathOk(path, x, y, z))
+            return true;
+        out.pathOk = true;
+        // The route scan must cover every waking reach plus the clearance margin and the sampling half-gap. The core's
+        // Creature::GetAttackDistance is capped at 45 * Rate.Creature.Aggro before the rate is applied again (max
+        // 45 * rate^2); m_CombatDistance plus both combat reaches is bounded at 60 yd for the supported dungeon
+        // creatures. When the resulting radius exceeds the supported coverage, refuse the route (never a blind walk).
+        constexpr float kRestWalkAggroCapYd = 45.0f;
+        constexpr float kRestWalkCombatOtherYd = 60.0f;
+        constexpr float kRestWalkSampleStepYd = 10.0f;
+        constexpr float kRestWalkScanMaxYd = 240.0f;
+        float const aggroRate = sWorld ? std::max(0.0f, sWorld->getRate(RATE_CREATURE_AGGRO)) : 1.0f;
+        float const scanYd = kRestWalkAggroCapYd * aggroRate * aggroRate + kRestWalkCombatOtherYd +
+            DungeonRun::kLiveHostileMarginYd + kRestWalkSampleStepYd * 0.5f;
+        if (scanYd > kRestWalkScanMaxYd)
+        {
+            out.blocked = true;
+            return true;
+        }
+        struct Pack { std::uint64_t guid; std::uint32_t entry; float x, y, z, reachYd; };
+        std::vector<Pack> active;
+        std::unordered_set<std::uint64_t> seen;
+        float lastX = 0.0f, lastY = 0.0f, lastZ = 0.0f;
+        bool haveLast = false;
+        auto readAt = [&](float px, float py, float pz) -> bool
+        {
+            if (haveLast)
+            {
+                float const dx = px - lastX, dy = py - lastY, dz = pz - lastZ;
+                if (dx * dx + dy * dy + dz * dz <= kRestWalkSampleStepYd * kRestWalkSampleStepYd)
+                    return true;
+            }
+            lastX = px;
+            lastY = py;
+            lastZ = pz;
+            haveLast = true;
+            std::vector<RunnerPackObs> packs;
+            if (!ReadRunnerPacksImpl(_c.lead, ObjectGuid(), px, py, pz, scanYd, packs))
+                return false;
+            for (RunnerPackObs const& p : packs)
+            {
+                if (p.inert || p.evading)
+                    continue;
+                std::uint64_t const key = GuidKeyCompat(p.guid);
+                if (!seen.insert(key).second)
+                    continue;
+                active.push_back(Pack{key, p.entry, p.x, p.y, p.z, p.reachYd});
+            }
+            return true;
+        };
+        std::vector<DungeonRun::PathPoint> const& pts = path.points;
+        haveLast = false;
+        if (!readAt(pts.front().x, pts.front().y, pts.front().z) ||
+            !readAt(pts.back().x, pts.back().y, pts.back().z))
+        {
+            out.blocked = true;
+            return true;
+        }
+        for (std::size_t i = 1; i < pts.size(); ++i)
+        {
+            DungeonRun::PathPoint const& a = pts[i - 1];
+            DungeonRun::PathPoint const& b = pts[i];
+            float const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+            float const leg = std::sqrt(dx * dx + dy * dy + dz * dz);
+            std::uint32_t const steps = leg > 0.0f ? static_cast<std::uint32_t>(leg / kRestWalkSampleStepYd) + 1u : 0u;
+            for (std::uint32_t s = 0; s <= steps; ++s)
+            {
+                float const t = steps == 0 ? 1.0f : static_cast<float>(s) / static_cast<float>(steps);
+                if (!readAt(a.x + dx * t, a.y + dy * t, a.z + dz * t))
+                {
+                    out.blocked = true;
+                    return true;
+                }
+            }
+        }
+        for (std::size_t i = 1; i < pts.size(); ++i)
+        {
+            ai::StandPullWalkPoint const pa{pts[i - 1].x, pts[i - 1].y, pts[i - 1].z};
+            ai::StandPullWalkPoint const pb{pts[i].x, pts[i].y, pts[i].z};
+            for (Pack const& pack : active)
+            {
+                ai::StandPullWalkPoint const at{pack.x, pack.y, pack.z};
+                float const yd = ai::StandPullSegmentDistanceYd(pa, pb, at);
+                if (yd <= pack.reachYd + DungeonRun::kLiveHostileMarginYd)
+                {
+                    out.blocked = true;
+                    out.blockEntry = pack.entry;
+                    out.blockGuid = pack.guid;
+                    out.blockYd = yd;
+                    out.blockReachYd = pack.reachYd;
+                    return true;
                 }
             }
         }
@@ -4665,6 +4847,23 @@ public:
             out.inputs.push_back(step.kind == ai::PlanStepKind::Open || step.kind == ai::PlanStepKind::UseOn ? step.item : step.entry);
             if (step.param) out.inputs.push_back(step.param);
         }
+        out.lockpickNeeded = 0;
+        if (step.kind == ai::PlanStepKind::Open && step.item)
+        {
+            // The open row's object, nearest to its point (the open order's own search): its lock row says what a rogue needs.
+            std::list<GameObject*> found;
+            lead->GetGameObjectListWithEntryInGrid(found, step.entry, lead->GetDistance(step.x, step.y, step.z) + tasks::kEntrySearchYd + 1.0f);
+            GameObject* object = nullptr;
+            float objectYd = tasks::kEntrySearchYd;
+            for (GameObject* go : found)
+                if (go && go->isSpawned() && DistanceTo(go, step.x, step.y, step.z) <= objectYd)
+                {
+                    object = go;
+                    objectYd = DistanceTo(go, step.x, step.y, step.z);
+                }
+            if (object)
+                out.lockpickNeeded = tasks::LockpickingNeeded(lead, object);
+        }
         std::vector<ObjectGuid> members{ lead->GetGUID() };
         for (Group::MemberSlot const& slot : group->GetMemberSlots())
             if (slot.guid != lead->GetGUID())
@@ -4726,6 +4925,7 @@ public:
             }
             b.hasEntryItem = step.kind == ai::PlanStepKind::UseItem && bot->HasItemCount(step.entry);
             b.hostBot = h3::IsHostBot(bot);
+            b.lockpicking = bot->GetSkillValue(SKILL_LOCKPICKING);
             if (step.kind == ai::PlanStepKind::Quest)
             {
                 b.questStatus = uint32(bot->GetQuestStatus(step.item));
@@ -5149,6 +5349,33 @@ bool ReadRunnerPacks(Player* lead, ObjectGuid skip, float x, float y, float z, s
         out.push_back(fact);
     }
     return true;
+}
+
+void ReadDoorPackFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs)
+{
+    f.doorReach.clear();
+    f.doorReachRead = false;
+    if (!lead || !f.doorNeedRead || f.doorNeedState != 0)
+        return;
+    std::vector<RunnerPackObs> packs;
+    if (!ReadRunnerPacksImpl(lead, ObjectGuid(), f.doorNeedX, f.doorNeedY, f.doorNeedZ,
+            DungeonRun::kRescueScanYd, packs))
+        return;
+    ObjectGuid const leader = rec.leader;
+    for (RunnerPackObs const& p : packs)
+    {
+        if (p.inert || p.evading)
+            continue;
+        DungeonRun::StandPackReach reach;
+        reach.guid = HandleFor(leader, p.guid, nowMs);
+        reach.entry = p.entry;
+        reach.x = p.x;
+        reach.y = p.y;
+        reach.z = p.z;
+        reach.reachYd = p.reachYd;
+        f.doorReach.push_back(reach);
+    }
+    f.doorReachRead = true;
 }
 
 // TortoiseBots.Run.BodyPullFloorFilter: a direct line of sight from the scanned step-off point, or a navmesh route from

@@ -5,6 +5,8 @@
 #include "playerbot/BossStandMgr.h"
 #include "playerbot/BossStandReaderPolicy.h"
 #include "playerbot/BossTacticsFiveManPolicy.h"
+#include "playerbot/SideRoomGlue.h"
+#include "playerbot/policy/combat/SideRoomPolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
@@ -405,6 +407,7 @@ Unit* FindBossKillFirst(PlayerbotAI* ai,Player* bot,BossTacticsFight const& figh
     {
         Unit* unit=fight.units[i];
         if (unit->HasBreakableByDamageCrowdControlAura()) continue;
+        if (SideRoomRefusesTarget(ai, bot, unit)) continue;
         int priority=256;
         for (auto* row:fight.rows)
             if (row->kind==BossTacticKind::KillFirst && TacticSubjectEntry(*row)==unit->GetEntry() &&
@@ -770,17 +773,19 @@ bool IsRangedOnlyHeld(PlayerbotAI* ai,Player* bot,Unit* unit,float* gapYdOut)
 bool TankIgnoresTarget(PlayerbotAI* ai,Player* bot,Unit* target)
 {
     if (!ai || !bot || !target || !PlayerbotAI::IsTank(bot)) return false;
+    // A tank cut off from the boss by a shut side-room gate ignores no guardian: he may only fight what he sees or what hits him.
+    if (SideRoomCutOff(ai, bot)) return false;
     std::vector<std::uint32_t> const& bosses=GetBossTactics().TankIgnoreBosses(bot->GetMapId(),target->GetEntry());
     if (bosses.empty()) return false;
     BossTacticsFight const fight=ScanBossTactics(ai,bot);
-    auto const engaged=[&fight,&target](std::uint32_t entry)
+    auto const engaged=[&fight,&target,&bot](std::uint32_t entry)
     {
         for (Unit* unit:fight.units)
         {
             if (unit->GetEntry()!=entry || !unit->IsAlive() || !unit->IsInCombat()) continue;
             Creature* creature=unit->ToCreature();
             if (creature && creature->IsInEvadeMode()) continue;
-            if (target->GetDistance(unit)<=kBossTacticsEngageRange) return true;
+            if (SideRoomTankIgnoreInRange(SideRoomFight(bot), target->GetDistance(unit), kBossTacticsEngageRange)) return true;
         }
         return false;
     };

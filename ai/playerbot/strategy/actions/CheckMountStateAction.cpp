@@ -11,6 +11,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/values/MountValues.h"
 #include "Battleground.h"
+#include "Timer.h"
 #include "playerbot/TravelMgr.h"
 
 using namespace ai;
@@ -72,6 +73,7 @@ bool CheckMountStateAction::Decide(Player* requester)
 
     uint32 const selfMountSpeed = AI_VALUE2(uint32, "current mount speed", "self target");
     bool IsMounted = bot->IsMounted() || selfMountSpeed > 0;
+    bool const travelForm = selfMountSpeed > 0 && !bot->IsMounted() && bot->GetShapeshiftForm() != FORM_NONE;
     bool const leaderIsMasterTarget = (leader == masterUnit);
     bool IsLeaderMounted = leader && leader != bot &&
         (leader->IsMounted() || (leaderIsMasterTarget && AI_VALUE2(uint32, "current mount speed", "master target") > 0));
@@ -130,6 +132,7 @@ bool CheckMountStateAction::Decide(Player* requester)
 
     MountFollowFacts facts;
     facts.botMounted = IsMounted;
+    facts.botTravelForm = travelForm;
     facts.botCastingNonMelee = bot->IsNonMeleeSpellCast(false, true, true);
     facts.indoorsOrRestricted = !bot->IsOutdoors() || (bot->IsMountRestrictedHere(false) && bot->GetMapId() != 531);
     facts.canAttackTarget = canAttackTarget;
@@ -434,11 +437,23 @@ bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
                 return pi > pj;
             return ai::StableMountTieBreak(sortGuid, i.GetSpellId()) < ai::StableMountTieBreak(sortGuid, j.GetSpellId());
         });
+    bool const travelFormBlocked = ai::TravelFormBlockedAfterFight(bot->IsInCombat(), AI_VALUE(bool, "has attackers"),
+        travelFormLeftForFight, WorldTimer::getMSTimeDiff(travelFormLeftAtMs, WorldTimer::getMSTime()));
     for (auto& mount : mountList)
     {
         uint32 mountSpeed = mount.GetSpeedFor(bot, riderSpeed);
         if (mountSpeed > maxSpeed)
             continue;
+
+        // Ghost Wolf / Travel Form after a fight: the party's attackers can outlast the combat flag, so the form is not
+        // entered again while they are there or for kTravelFormFightBlockMs after it was left for a fight.
+        if (MountValue::IsTravelForm(mount.GetSpellId()) && travelFormBlocked)
+        {
+            if (DebugMount())
+                ai->TellPlayerNoFacing(requester, "Travel form is not used now (a fight or just after one).",
+                    PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
+            continue;
+        }
 
         // Usability first, so an unusable mount neither dismounts nor
         // stops the bot, and planOnly can answer without side effects.
@@ -550,7 +565,7 @@ bool CheckMountStateAction::Mount(Player* requester, bool limitSpeedToGroup)
     return false;
 }
 
-bool CheckMountStateAction::UnMount() const
+bool CheckMountStateAction::UnMount()
 {
     if (!bot->IsMounted() && !AI_VALUE2(uint32, "current mount speed", "self target"))
         return false;
@@ -562,6 +577,13 @@ bool CheckMountStateAction::UnMount() const
 
     if (planOnly)
         return true;
+
+    bool const travelForm = !bot->IsMounted() && bot->GetShapeshiftForm() != FORM_NONE;
+    if (travelForm)
+    {
+        travelFormLeftForFight = bot->IsInCombat() || AI_VALUE(bool, "has attackers");
+        travelFormLeftAtMs = travelFormLeftForFight ? WorldTimer::getMSTime() : 0;
+    }
 
     if (bot->IsMounted())
     {
