@@ -33,6 +33,7 @@ or from `--mysql` / `--dump-plan`.
 C10 also reads a movement file (`--movement FILE`): creature formations, wander distances, walk speeds, path move types
 and node delays, which the committed lists do not carry. `--export-movement FILE --mysql CMD` writes it from a world DB
 (SELECT only). `--wanderers` runs C10 alone, over every shipped plan (or `--plan`), into DIR/wanderers.{tsv,md}.
+C10 does not read movement driven by scripts, such as escorts or scripted waypoints.
 
 Output per plan: DIR/<plan>-scout.tsv and DIR/<plan>-scout.txt (summary).
 Thresholds are flags; assist defaults to CreatureFamilyAssistanceRadius from
@@ -1682,6 +1683,7 @@ def _row_hits(plan, key, index, row, named, walks, adj, centre, radius, see):
     out, pausable = [], False
     for g, (how, who) in sorted(movers.items()):
         spawn = walks.by_guid[g]
+        pooled = spawn.get('pooled') or who.get('pooled')
         round_s = away_s = read_s = None
         can_pause = _dist(_spawn_xyz(spawn), centre) <= radius + SPAWN_OWN_TOL_YD      # spawned in the radius
         if int(who.get('move') or 0) == 2:
@@ -1698,19 +1700,19 @@ def _row_hits(plan, key, index, row, named, walks, adj, centre, radius, see):
         if far_row <= radius or not (far_mid > WANDER_PACK_YD or far_row > radius + WANDER_EDGE_YD):
             continue
         formation = bool(_group(g, adj) & set(still))
-        pausable = pausable or (can_pause and not formation)
+        pausable = pausable or (can_pause and not formation and not pooled)
         out.append(dict(plan=plan, leg=key[0], seq=key[1], step=index, entry=int(spawn['entry']), guid=g, how=how,
-                        named=named[g], severity='info' if formation else 'warn', far_mid=far_mid, far_row=far_row, radius=radius,
+                        named=named[g], severity='pooled' if pooled else 'info' if formation else 'warn',
+                        far_mid=far_mid, far_row=far_row, radius=radius,
                         round_s=round_s, away_s=away_s, read_s=read_s, wait_s=wait_s, formation=formation, still=len(still),
                         stand=bool(int(row.get('flags') or 0) & FLAG_STAND_PULL),
                         z_gap=abs(_spawn_xyz(spawn)[2] - centre[2])))
-    # The step has one patrol wait for all its walkers (Run::patrolWaitMs), so their stretches add up; a stretch that
-    # is unknown (no speed, random movement) counts as longer than the wait.
-    reads = [h['read_s'] for h in out if not h['formation']]
+    # The step has one patrol wait. Add the fixed walkers' stretches; a stretch of unknown length can exhaust that wait.
+    reads = [h['read_s'] for h in out if h['severity'] == 'warn']
     total = None if None in reads else sum(reads)
     for h in out:
         h['row_read_s'] = total
-        if pausable and not h['formation'] and (total is None or total > (wait_s or PATROL_WAIT_S)):
+        if pausable and h['severity'] == 'warn' and (total is None or total > (wait_s or PATROL_WAIT_S)):
             h['severity'] = 'hit'
     return out
 
@@ -1739,7 +1741,7 @@ def check_c10(plan, steps, units, match_units, spawns, paths, formations, t, ign
 def wander_table(hits):
     """One entry per (plan, row, entry), worst first: hit before warn, rows without a patrol wait first, then the
     most the run can wait on the row (row_read), the longest absence, the farthest."""
-    rank = {'hit': 0, 'warn': 1, 'info': 2}
+    rank = {'hit': 0, 'warn': 1, 'info': 2, 'pooled': 3}
 
     def order(h):
         return (rank[h['severity']], h['wait_s'] is not None, -(h['row_read_s'] or 0.0), -(h['away_s'] or 0.0),
@@ -1810,7 +1812,7 @@ def run_wanderers(args):
     table = write_wanderers(args.out, hits, reliable)
     counts = collections.Counter(h['severity'] for h in table)
     print(f"plans {len(loaded)}; rows with a far walker: hit {counts['hit']}, warn {counts['warn']}, "
-          f"formation (fine) {counts['info']}")
+          f"formation (fine) {counts['info']}, pooled {counts['pooled']}")
     return 0
 
 

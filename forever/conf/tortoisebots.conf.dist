@@ -2144,12 +2144,12 @@ TortoiseBots.Run.BlinkMindsLanding = 0
 #
 #    TortoiseBots.Run.ChaseSlotFloor
 #        Description: In a dungeon or raid run, a bot that would start a chase to a spot at a distance from its target first
-#                     reads the floor of that spot and of eight directions round the target. If one lies more than 4 yd below
-#                     the target, no chase is started: the bot walks to the spot at the target's height (to the target itself
+#                     reads that floor and probes around the target. Sight can shift a probe to a nearby angle.
+#                     If one lies more than 4 yd below the target, the bot walks at the target's height (to the target itself
 #                     where there is no such floor). This keeps a bot from sinking through a street over lower ground.
 #                     Melee chases, swimming or flying, player-ordered attacks and players' own characters are not touched,
-#                     and a chase already running is not read again. The run records one `chase-floor` event per bot,
-#                     target and fight when the rule fires.
+#                     and a chase already running is not read again. The first time the rule fires for a bot and target it
+#                     records a `chase-floor` event. A later firing can log again after 60 quiet seconds for that pair.
 #        Default:     0
 #
 

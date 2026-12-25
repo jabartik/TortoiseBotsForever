@@ -128,7 +128,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with bots
 
-- Refused party invites from the game client now show the party leader a reason.
+- Refused party invites from the game client now show a player who leads the party a reason.
 - A melee bot walking up to an enemy on its own melee step now acts when it gets there, instead of waiting out the walk it first expected. This holds in every dungeon run, runs led by bots too. A walk ordered by another step (grinding, self-defence) is still waited out.
 - When an enemy goes for you, the tank in your party notices at once, in a dungeon run you lead too. Its `stay` and `passive` orders and how far it goes are unchanged. Runs led by bots notice as before.
 - In your party a bot under or over you no longer counts as arrived in its place and walks on to you. A run trace records where each follower is wanted. Runs led by bots are unchanged.
@@ -227,7 +227,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - `.bot version` and `.tb version` show the module version, commit, and core commit.
 - Pool resets and purges abort safely on database errors, preserve kept bots' lineage history, log used `once:` tokens, and protect bots grouped with offline players or real masters.
 - `AiPlayerbot.ReactionMetrics` logs timings and `AiPlayerbot.SharedEnemyScan` shares enemy scans, both off by default.
-- The `AiPlayerbot.AsyncTravelPartitions` guide covers background candidate searches and the scoring time limit.
+- `AiPlayerbot.AsyncTravelPartitions` runs eligible travel searches in the background. It is off by default.
+- The slow turn sampler prints its final table when stopped with SIGTERM.
+- The slow turn sampler summarizes repeated thread evidence on screen and keeps the details in the capture.
+- The slow turn sampler warns about missing scheduler readings when it cannot read them.
+- The plan scout marks walkers from random spawn pools and excludes them from warnings about a definite wait.
 - `.tb spellcheck` tests bot spells on a boss dummy, `.tb arena <bot> dummy` counts crits and misses accurately without resetting dummies every 10 s, and dungeon bosses count on the dashboard again.
 - `.tb role` or `.tb spec` on a bot in a dungeon run no longer leaves it standing still after the run ends.
 - The first start after the update logs one line that names dungeon settings in your files that differ from the tested defaults; your files are not changed
