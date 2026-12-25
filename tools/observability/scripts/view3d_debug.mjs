@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import Debug from "../web/static/view3d/debug.js";
 import * as THREE from "../web/static/view3d/three.module.min.js";
-import { mountView } from "./view3d_headless.mjs";
+import { ctx, mountView } from "./view3d_headless.mjs";
 
 let now = 100;
 const view = mountView({ now: () => now, epoch: () => 100000 + now, step: () => 1 / 60 });
@@ -373,7 +373,7 @@ assert.deepEqual(view.errors, []);
   p = w2.pack();
   assert.deepEqual([p.expected, p.joined, p.dead, p.missing], [3, 1, 1, 1]);
   w2.push({ units: [tank, mage, mob("901", 501, { dead: true })], run: kept }, 3000);
-  assert.equal(w2.pack().joined, 1, "a mob that fought stays joined");
+  assert.deepEqual([w2.pack().joined, w2.pack().dead], [0, 2], "a mob that fought and died counts as dead");
   w2.push({ units: [tank, mage, mob("901", 501, { target: "1" }), mob("977", 888, { name: "Stray", target: "3" })], run: kept }, 9000);
   w2.push({ units: [tank, mage, mob("901", 501, { target: "1" }), mob("978", 889, { name: "Roamer", target: "3" })], run: kept }, 10000);
   assert.ok([...w2.pack().late].some((n) => n.includes("Roamer")), "the late adds of this pull stand beside the pack");
@@ -392,6 +392,12 @@ assert.deepEqual(view.errors, []);
   const before = api.packGroup.children[0];
   api.tick();
   assert.equal(api.packGroup.children[0], before, "unchanged data is not redrawn");
+  const corpses = [mob("901", 501, { dead: true }), mob("902", 502, { dead: true })];
+  api.applyAnswer(frame([tank, mage, ...corpses], { run: pullRun }));
+  assert.equal(api.packGroup.children.length, 1, "neither corpse is ringed");
+  assert.match(boxText("v3d-run-panel"), /dead 2 \(1 not seen joining since this page opened\)/);
+  api.applyAnswer(frame([tank, mage], { run: pullRun }));
+  assert.equal(api.packGroup.children.length, 1, "no rings return to the dead mobs' spawn places");
   api.applyAnswer(frame([tank, mage], { run }));
   assert.equal(api.packGroup.children.length, 0);
   assert.doesNotMatch(boxText("v3d-run-panel"), /Pull:/);
@@ -423,6 +429,17 @@ assert.deepEqual(view.errors, []);
   api.applyAnswer(frame([tank, mage], { run }));
   assert.equal(lines(), 2, "the selected bot's path too");
   assert.match(boxText("v3d-facts"), /Walking: a full path was found · 3 move requests/);
+  api.state.popoverUnitId = String(mage.id);
+  const oldMage = { ...mage, path: { ...mage.path, age_s: 10 } };
+  const labels = [];
+  ctx.fillText = (text) => labels.push(text);
+  try {
+    api.applyAnswer(frame([tank, oldMage], { run }));
+  } finally {
+    delete ctx.fillText;
+  }
+  assert.match(boxText("v3d-facts"), /no progress for 12 s.*no news for 10 seconds/);
+  assert.ok(labels.includes("no news for 10 seconds"));
   api.state.popoverUnitId = "";
   // Where it was asked to go: a mark there and a dashed line from the path's end; a refused move has no path at all.
   const short = unit({ id: "3", name: "Mage", x: 4, path: { st: "partial", n: 7, p: [[4, 0, 0], [8, 2, 0]], to: [30, 2, 0] } });

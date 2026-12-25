@@ -73,16 +73,15 @@ func (s *Store) BotPaths() map[uint32]model.View3DPath {
 		st.paths = nil // of a server that has restarted
 	}
 	for guid, b := range st.paths {
-		age := now.Sub(b.at)
+		age := max(0, now.Sub(b.at))
 		if age > pathKeep {
 			delete(st.paths, guid)
 			continue
 		}
-		v := model.View3DPath{Points: b.p.Points, Reach: b.p.Reach, Requests: b.p.Requests, To: b.p.To}
-		if b.p.StallMS > 0 {
-			v.StallS = uint32((b.p.StallMS + uint64(age.Milliseconds())) / 1000)
+		out[guid] = model.View3DPath{
+			Points: b.p.Points, Reach: b.p.Reach, Requests: b.p.Requests, To: b.p.To,
+			StallS: uint32(b.p.StallMS / 1000), AgeS: uint32(age / time.Second),
 		}
-		out[guid] = v
 	}
 	return out
 }

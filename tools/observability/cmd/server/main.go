@@ -276,8 +276,10 @@ func main() {
 	// the defaults are built.
 	replayDir := flag.String("replay-dir", getEnv("TBDASH_REPLAY_DIR", ""),
 		"Where finished fights' replays are saved; default the folder replays next to the activity state file, empty disables (env TBDASH_REPLAY_DIR)")
-	replayMaxFiles := flag.Int("replay-max-files", getEnvInt("TBDASH_REPLAY_MAX_FILES", replays.DefaultMaxFiles), "Most saved replays kept, oldest dropped first (env TBDASH_REPLAY_MAX_FILES)")
-	replayMaxMB := flag.Int("replay-max-mb", getEnvInt("TBDASH_REPLAY_MAX_MB", replays.DefaultMaxBytes>>20), "Most MiB of saved replays (env TBDASH_REPLAY_MAX_MB)")
+	replayMaxFiles := flag.Int("replay-max-files", getEnvInt("TBDASH_REPLAY_MAX_FILES", replays.DefaultMaxFiles),
+		"Replay count limit, kept fights protected (env TBDASH_REPLAY_MAX_FILES)")
+	replayMaxMB := flag.Int("replay-max-mb", getEnvInt("TBDASH_REPLAY_MAX_MB", replays.DefaultMaxBytes>>20),
+		"Replay size limit in MiB, kept fights protected (env TBDASH_REPLAY_MAX_MB)")
 	replayMaxDays := flag.Int("replay-max-days", getEnvInt("TBDASH_REPLAY_MAX_DAYS", int(replays.DefaultMaxAge/(24*time.Hour))), "Most days a saved replay is kept (env TBDASH_REPLAY_MAX_DAYS)")
 	fightHistoryDir := flag.String("fight-history-dir", getEnv("TBDASH_FIGHT_HISTORY_DIR", ""),
 		"Where the fight history keeps its day files (<dir>/<commander>/<YYYY-MM-DD>.jsonl); default next to the activity state file, empty disables (env TBDASH_FIGHT_HISTORY_DIR)")

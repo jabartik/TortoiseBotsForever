@@ -7,7 +7,7 @@ import (
 	"tortoise-observability/internal/model"
 )
 
-// A bot's path record stands until the next one; the stall goes on counting, another session or a silent hour drops it.
+// A path stays until an update, a new session or expiry. Its age is separate from the reported stall.
 func TestBotPaths(t *testing.T) {
 	c := newClock()
 	s := newTestStore(c)
@@ -27,8 +27,8 @@ func TestBotPaths(t *testing.T) {
 		t.Fatalf("an unknown verdict is not shown, a stall counts: %+v", got[2])
 	}
 	c.Advance(10 * time.Second)
-	if got := s.BotPaths(); got[2].StallS != 14 {
-		t.Fatalf("the stall goes on: %+v", got[2])
+	if got := s.BotPaths(); got[2].StallS != 4 || got[2].AgeS != 10 || got[1].AgeS != 10 {
+		t.Fatalf("time since the last report: %+v", got)
 	}
 	if s.ApplyBotPaths(pay(4, 2000, model.BotPath{GUID: 1})) || s.ApplyBotPaths(&model.BotPathsPayload{FMT: 2, Session: 5}) || s.ApplyBotPaths(nil) {
 		t.Fatal("an older session, another format or nothing was accepted")

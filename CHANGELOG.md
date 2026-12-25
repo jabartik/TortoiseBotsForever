@@ -231,6 +231,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - 3D fight view: `TortoiseBots.Dashboard.PathCapture` (off by default) draws the way a bot wants to walk and says when it is partial, missing or makes no progress ([#1274](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/issues/1274))
 - 3D fight view: creatures the plan expects at a pull are ringed, and a clicked bot says why it does not attack
 - Fight replays show each bot's decisions and are kept on disk over a dashboard restart (at most 50 files, 200 MB, 14 days), with keep, open and delete
+- Saved replays drop unkept small fights before bosses and refuse new saves when kept fights fill the folder.
+- Fights saved in the same second keep their save order after a dashboard restart.
+- The 3D fight view shows how long ago a path was reported and stops adding time to an old stall.
+- Enemies seen dead count as dead and lose their pull rings, even if they joined the fight.
 - `.tb trace` records up to four runs at once; a stop with a run id ends only that recording
 - Tortulua scripts can answer a `lua` step of a dungeon plan (run hooks); without the add-on such a step pauses the run with its reason, or is skipped when the plan says so
 
