@@ -42,6 +42,8 @@ struct World
     int standsFromSeenSpot = 0; // the n-th stand asked (and every later ask of it) is the first that arrives; 0: none
     float bodyX = 0.0f, bodyY = 0.0f;
     bool sight = true;          // the bot sees the body from where it stands
+    std::vector<float> walled;  // more bodies on the x axis, as hard to reach as the one at bodyX
+    std::vector<float> open;    // and bodies a path arrives on
     std::vector<std::pair<float, float>> asked;
 } g_world;
 
@@ -91,6 +93,7 @@ struct Unit
     float GetPositionZ() const { return z; }
     float GetCollisionHeight() const { return 2.0f; }
     uint32 GetMapId() const { return 0; }
+    uint32 GetInstanceId() const { return 1; }
     bool IsInWorld() const { return true; }
     bool IsAlive() const { return alive; }
     bool IsInCombat() const { return false; }
@@ -98,8 +101,18 @@ struct Unit
     float GetDistance(Unit const* o) const { return WorldPosition(this).distance(WorldPosition(o)); }
 };
 
+enum PlayerFlags { PLAYER_FLAGS_GHOST = 16 };
+enum DeathState { CORPSE = 2 };
+struct Group { std::vector<Player*> members; };
+static std::vector<Player*> const& LiveGroupMembers(Group* group) { return group->members; }
+
 struct Player : Unit
 {
+    Group* group = nullptr;
+    Group* GetGroup() const { return group; }
+    bool HasPlayerFlag(PlayerFlags) const { return false; }
+    bool IsResurrectRequested() const { return false; }
+    bool IsVisible() const { return true; }
     Map map;
     Map* GetMap() { return &map; }
     int GetPhaseShift() const { return 0; }
@@ -113,11 +126,21 @@ std::vector<WorldPosition> WorldPosition::GetPathTo(WorldPosition end, Unit cons
 {
     ++g_world.searches;
     float const length = distance(end);
-    bool const toBody = std::fabs(end.x - g_world.bodyX) < 0.1f && std::fabs(end.y - g_world.bodyY) < 0.1f;
+    std::vector<float> bodies = g_world.walled;
+    bodies.push_back(g_world.bodyX);
+    bool toBody = false, byBody = false;
+    for (float const at : bodies)
+    {
+        toBody = toBody || (std::fabs(end.x - at) < 0.1f && std::fabs(end.y - g_world.bodyY) < 0.1f);
+        byBody = byBody || std::hypot(end.x - at, end.y - g_world.bodyY) < 10.0f;
+    }
+    for (float const at : g_world.open)
+        if (std::fabs(end.x - at) < 0.1f && std::fabs(end.y - g_world.bodyY) < 0.1f)
+            toBody = byBody = false;
     float reach = 1.0f;
     if (toBody && g_world.shortOfBodyYd > 0.0f && length > 0.0f)
         reach = std::max(0.0f, length - g_world.shortOfBodyYd) / length;
-    else if (!toBody && g_world.shortOfBodyYd > 0.0f && std::hypot(end.x - g_world.bodyX, end.y - g_world.bodyY) < 10.0f)
+    else if (!toBody && g_world.shortOfBodyYd > 0.0f && byBody)
     {
         auto const spot = std::make_pair(end.x, end.y);
         auto itr = std::find(g_world.asked.begin(), g_world.asked.end(), spot);
@@ -136,8 +159,12 @@ std::vector<WorldPosition> WorldPosition::GetPathTo(WorldPosition end, Unit cons
     return path;
 }
 
-struct Config { float sightDistance = 60.0f; float contactDistance = 0.5f; } sPlayerbotAIConfig;
-struct Facade { bool isMoving(Player*) const { return false; } } sServerFacade;
+struct Config { float sightDistance = 60.0f; float contactDistance = 0.5f; float reactDistance = 150.0f; } sPlayerbotAIConfig;
+struct Facade
+{
+    bool isMoving(Player*) const { return false; }
+    int getDeathState(Player*) const { return CORPSE; }
+} sServerFacade;
 static float RangedApproachStopDistance(float range) { return range; }
 
 static bool Crosses(std::vector<WorldPosition> const& path, Pack const& pack)
@@ -184,8 +211,12 @@ namespace ai
 #include "leg.inc"
     bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched);
     bool PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal);
-    RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs = nullptr);
+#include "declared.inc"
 }
+
+// A tick of the bot's life starts (a no-op on a store that knows no ticks).
+template <class Ways> auto NewTick(Ways& ways, int) -> decltype(ways.NewTick(), void()) { ways.NewTick(); }
+template <class Ways> void NewTick(Ways&, long) {}
 
 class PlayerbotAI
 {
@@ -237,10 +268,27 @@ public:
     void PartyRaiseClearUnreachable(Unit* target);
     bool PartyRaiseUnreachable(Unit* target);
     bool PartyReturnWayWakes(Unit* target);
+    void NotePartyRaiseMemberState(Player*) {}
 };
 
 #include "walk.inc"
 #include "members.inc"
+
+// The target value, as far as its own code goes: the party is the fake group.
+struct IsTargetOfResurrectSpell {};
+class PartyMemberToResurrect;
+struct FindDeadPlayer { FindDeadPlayer(PlayerbotAI*, PartyMemberToResurrect*) {} };
+class PartyMemberToResurrect
+{
+public:
+    PlayerbotAI* ai = nullptr;
+    Player* bot = nullptr;
+    Player* GetMaster() { return ai->master; }
+    bool IsTargetOfSpellCast(Player*, IsTargetOfResurrectSpell&) { return false; }
+    Unit* FindPartyMember(FindDeadPlayer&) { return nullptr; }
+    Unit* Calculate();
+};
+#include "value.inc"
 
 struct Walk
 {
@@ -325,6 +373,7 @@ struct Stage
     void Tick()
     {
         g_now += 500;
+        NewTick(ai.partyWays_, 0);
         int const before = g_world.searches;
         g_walk = Walk();
         if (action->isUseful() && bot.GetDistance(&body) > 30.0f - 0.5f)
@@ -391,7 +440,7 @@ static void AStandBehindAWallIsFoundAFewSearchesACall()
     }
     CHECK(g_walk.checked);
     CHECK(ticks > 1);
-    CHECK(s.worstTick <= 4);
+    CHECK(s.worstTick <= 3);
     CHECK(s.ai.saidEnemies == 0);
     CHECK(s.ai.raiseUnreachableUntilMs_.empty());
     // The stand that was found is tried first: walking on costs no more than the path and that stand.
@@ -416,7 +465,7 @@ static void NoStandAtAllIsSaidAfterAllAreTried()
     CHECK(s.ai.saidNoWay == 1);
     CHECK(s.ai.saidEnemies == 0); // no pack is named where only the way is missing
     CHECK(g_world.asked.size() == 16);
-    CHECK(s.worstTick <= 4);
+    CHECK(s.worstTick <= 3);
     CHECK(!s.ai.raiseUnreachableUntilMs_.empty());
 }
 
@@ -441,7 +490,7 @@ static void ALateStandAfterABlockDoesNotWaitTenSecondsEach()
     }
     CHECK(g_walk.checked);
     CHECK(g_now - firstLook <= 10000);
-    CHECK(s.worstTick <= 4);
+    CHECK(s.worstTick <= 3);
     CHECK(g_world.asked.size() == 16);
 }
 
@@ -601,8 +650,59 @@ static void ADeadBlockerEndsTheHoldAtOnce()
     CHECK(s.WalksWithin(4));
 }
 
+// Three bodies behind walls and one beyond them with a free way, all refused before, and the player walks on: the real
+// target value reads them anew. A tick searches three times at most, and the free body is offered within a second.
+static void FourRefusedBodiesAreReadOverSeveralTicks()
+{
+    Stage s(70.0f);
+    g_world.sight = false;
+    g_world.shortOfBodyYd = 15.0f;
+    g_world.walled = { 80.0f, 90.0f };
+    g_world.open = { 100.0f };
+    Group group;
+    Player dead[4];
+    float const at[4] = { 90.0f, 70.0f, 100.0f, 80.0f }; // the group's order is not the distance
+    group.members = { &s.bot, &s.player };
+    for (int i = 0; i < 4; ++i)
+    {
+        dead[i].guid.id = 10 + i;
+        dead[i].x = at[i];
+        dead[i].alive = false;
+        group.members.push_back(&dead[i]);
+        s.ai.PartyRaiseNoteBlocked(&dead[i], 25.0f, {}, false);
+    }
+    s.bot.group = &group;
+    PartyMemberToResurrect value;
+    value.ai = &s.ai;
+    value.bot = &s.bot;
+    s.player.x = 4.0f;
+    g_now += 1000;
+    Unit* offered = nullptr;
+    int worst = 0, ticks = 0;
+    while (!offered && ticks < 40)
+    {
+        NewTick(s.ai.partyWays_, 0);
+        int const before = g_world.searches;
+        for (int asked = 0; asked < 3; ++asked) // the trigger, the action and follow all ask in one tick
+            offered = value.Calculate();
+        worst = std::max(worst, g_world.searches - before);
+        g_now += 100;
+        ++ticks;
+    }
+    CHECK(offered == &dead[2]);
+    CHECK(worst <= 3);
+    CHECK(ticks <= 10);
+    if (worst > 3 || ticks > 10)
+        std::printf("four refused bodies: %d searches in the worst tick, free body after %d ticks\n", worst, ticks);
+    // The walk to him starts in the same tick's action.
+    s.action->target = offered;
+    g_world.bodyX = 100.0f;
+    CHECK(s.WalksWithin(1));
+}
+
 int main()
 {
+    FourRefusedBodiesAreReadOverSeveralTicks();
     AWanderingPackDoesNotSendHerOutAgainWithinTenSeconds();
     ADeadBlockerEndsTheHoldAtOnce();
     AWallIsNotTriedAgainUntilSomethingMoves();
