@@ -16,7 +16,7 @@ order: 25
 reference_order: 20
 level: 35
 proof: "full run"
-proof_date: "2026-12-24"
+proof_date: "2026-12-23"
 proof_note: "passed once on core 0.1.44: 91 of 91 steps, 39 of 39 pulls, both bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, at level 35 with LedgeHold on"
 players_blurb: "The route, three legs, 39 pulls, 2 boss steps, the run keys, the weak spots and the level-35 run."
 guide_blurb: "the three legs, 39 pulls and 2 boss steps, run to the end at level 35"
@@ -24,7 +24,7 @@ guide_blurb: "the three legs, 39 pulls and 2 boss steps, run to the end at level
 
 # Scarlet Monastery: Library Guide
 
-**PROOF:** passed once, on 24 December 2026, at level 35 on core 0.1.44: all 91 steps, all 39 pulls and both bosses,
+**PROOF:** passed once, on 23 December 2026, at level 35 on core 0.1.44: all 91 steps, all 39 pulls and both bosses,
 with no deaths, no wipes, no pauses and no help, in 34 minutes. The run used `TortoiseBots.Run.LedgeHold = 1`.
 
 The Library is the second Scarlet Monastery wing, on map 189. The `scarlet_library` plan has been run end to end; the earlier Library runs were recorded at level 34.
@@ -89,7 +89,7 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 Scarlet Library's rows for core 0.1.44 fight the court through its door from inside the corridor and take the last packs in smaller pulls.
 
-- **Proof run (2026-12-24, level 35, core 0.1.44):** 91 of 91 steps in 34 minutes, 39 of 39 pulls, both bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps. The run had `TortoiseBots.Run.LedgeHold = 1`; with 0 the two fences at the court do nothing.
+- **Proof run (2026-12-23, level 35, core 0.1.44):** 91 of 91 steps in 34 minutes, 39 of 39 pulls, both bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps. The run had `TortoiseBots.Run.LedgeHold = 1`; with 0 the two fences at the court do nothing.
 - **Earlier run (2026-12-08):** 83 of 83 steps in about 35 minutes, 40 of 40 pulls, both bosses dead, 0 wipes counted, 0 pauses, 0 helps and 5 deaths. The run note does not repeat the party level; earlier Library runs were recorded at level 34.
 
 ## Known limits
