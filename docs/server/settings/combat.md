@@ -222,13 +222,16 @@ A tank out of sight below 40% health also goes before party members in view who 
 </details>
 
 ### `AiPlayerbot.RangedChaseOwnSide`
-A ranged bot or healer that already has range and line of sight stays where it is when its target turns or shifts inside that range; when it must walk, it walks in on its own side.
+A ranged bot or healer stays put when the target turns, as long as it has casting range and line of sight.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
 
-At `0` the walk into range asks for a fixed place at an angle to the way the target faces, so the bot walks round its target whenever that turns. At `1` it walks to a place in range on its own side, chosen when the walk starts, and the walk ends where it has range and sight. Melee bots, tanks, pets and a bot with the `behind` strategy move as before. Nothing moves a bot out of the front of an enemy that turns towards it; rules that do so for a boss are separate and unchanged.
+- At `0`, a chase can keep an angle to the target's facing and take the bot around the target when it turns.
+- At `1`, the bot walks to a fixed point on its own side and aims a little inside casting range, usually 3 yards. In a hunter's dead zone, the usual close-range tactics take over.
+- The bot can step around a ground hazard at the chosen spot. The dungeon floor checks and outdoor lava waits also apply. A turn or step by the target cannot redirect the approved walk.
+- Melee movement, the `behind` strategy, follow orders and dungeon positioning rules still apply.
 
 </details>
 

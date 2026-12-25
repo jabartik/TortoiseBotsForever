@@ -3393,23 +3393,6 @@ void ai::RangedSightSupervise(PlayerbotAI* ai, Player* bot)
 void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)
 {
     LastMovement& lm = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
-    // AiPlayerbot.RangedChaseOwnSide: an own-side chase ends where he has range and sight, or the core would keep its slot
-    // and walk him round the target when it turns. Off, no chase is recorded.
-    if (!lm.ownSideChaseTarget.IsEmpty())
-    {
-        Unit* const chased = ai->GetUnit(lm.ownSideChaseTarget);
-        if (!chased || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE ||
-            sServerFacade.GetChaseTarget(bot) != chased)
-            lm.ownSideChaseTarget = ObjectGuid();
-        // The sight ray only once the range says stop.
-        else if (ai::ChooseChaseLaunch(true, bot->GetDistance(chased), lm.ownSideChaseRange, true) == ai::ChaseLaunch::Stay &&
-            bot->IsWithinLOSInMap(chased, LINEOFSIGHT_ALL_CHECKS))
-        {
-            lm.ownSideChaseTarget = ObjectGuid();
-            ai->StopMoving();
-            ai->ClearActionClock();
-        }
-    }
     if (!lm.reachWalkSplineId)
         return;
     Unit* const target = ai->GetUnit(lm.reachWalkTarget);
@@ -3454,13 +3437,25 @@ void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)
     float shotMax = 0.0f, shotMin = 0.0f;
     if (bot->GetClass() == CLASS_HUNTER)
         ai->GetSpellRange("auto shot", &shotMax, &shotMin);
-    bool const inRun = TortoiseBots::run::BotInLiveRun(bot);
     float const dist = bot->GetDistance(target);
-    // The sight ray only once everything else says stop.
-    bool const inReach = RangedReachWalkStops(dist, lm.reachWalkRange, shotMin, true, inRun);
-    if (!RangedReachWalkStops(dist, lm.reachWalkRange, shotMin,
-            inReach && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS), inRun))
-        return;
+    if (lm.reachWalkOwnSide)
+    {
+        if ((bot->IsHostileTo(target) && dist < shotMin) ||
+            !RangedApproachInPosition(dist, lm.reachWalkRange, true) ||
+            !ReachTargetInRange(ai, bot, target, lm.reachWalkSpell, lm.reachWalkRange) ||
+            !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS) ||
+            ExitLatchBlocks(ai, bot) || TortoiseBots::bg::BgObjectiveWalkHolds(bot))
+            return;
+    }
+    else
+    {
+        bool const inRun = TortoiseBots::run::BotInLiveRun(bot);
+        // The sight ray only once everything else says stop.
+        bool const inReach = RangedReachWalkStops(dist, lm.reachWalkRange, shotMin, true, inRun);
+        if (!RangedReachWalkStops(dist, lm.reachWalkRange, shotMin,
+                inReach && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS), inRun))
+            return;
+    }
     lm.reachWalkSplineId = 0;
     ai->StopMoving();
     ai->ClearActionClock();

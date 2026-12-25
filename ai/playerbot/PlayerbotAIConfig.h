@@ -1171,8 +1171,8 @@ public:
     // walks to the floor under it and stops at the trigger's own combat-reach distance instead of giving up under the
     // body (default off, recommended on).
     bool rangedReachHoverTarget = false;
-    // A ranged bot's or healer's chase has no fixed angle off the target's facing: it does not walk round a target that
-    // turns, and walks into range on its own side (default off).
+    // A ranged bot or healer walks into range on its own side, to a point that stays put when the target turns.
+    // The bot stops where it can cast (default off).
     bool rangedChaseOwnSide = false;
     // On a dungeon run a healer whose hurt friend is in spell range but out of sight walks until he sees him
     // (HealSightWalkPolicy.h). Outside a run nothing changes.
