@@ -2844,7 +2844,6 @@ struct Facts
     // TortoiseBots.Run.FollowShutDoorWaitSec: the key is on for this bot-led run (not a raid), and, only while a member
     // waits at a shut gate, the live packs around the lead bot (the walk back to the gate).
     bool gateWaitOn = false;
-    bool heldMemberDoorWait = false;   // a gate waiter hidden by HoldView
     std::vector<StandPackReach> gateReach;
     bool gateReachRead = false;
     // ... the best real-player SKILL_LOCKPICKING of the party (0 none): a
@@ -3746,14 +3745,6 @@ struct Facts
     std::vector<StandPackReach> bodyPullReach;
     std::uint64_t bodyPullReachFor = 0;
 };
-
-inline const MemberFact* GateWaiter(const Facts& f)
-{
-    for (const MemberFact& m : f.members)
-        if (m.doorWait)
-            return &m;
-    return nullptr;
-}
 
 // The glue's liquid read at a point (Facts::pointLiquid): true when the point is in or under liquid at its own z.
 // No rescue, strand or return point may be one (a walk through water reads as dry ground and strands the lead bot).
@@ -28943,12 +28934,6 @@ inline bool PatrolGateShotCheck(Run& r, const Facts& f, const UnitFact& target);
 inline void PullUnit(Run& r, const Facts& f, const UnitFact& u, std::string& order, const UnitFact* cc = nullptr,
     bool walkBack = false, std::uint32_t dt = kTickMs, bool hop = false, bool body = false)
 {
-    if (f.heldMemberDoorWait || GateWaiter(f))
-    {
-        r.note = "pull waits for the shut gate";
-        r.standPullShotGuid = 0;
-        return;
-    }
     hop = hop || walkBack;
     // The pull gate: a boss that wears its stake aura above the row's band is never the pull's target. The run holds
     // it for the row's seconds (the note names the living priests when the glue read them), then ends: a fresh
@@ -59707,10 +59692,7 @@ inline Facts HoldView(const Run& r, const Facts& f)
     for (const MemberFact& m : f.members)
     {
         if (m.name != r.summonWait && std::find(r.hold.begin(), r.hold.end(), m.name) != r.hold.end())
-        {
-            g.heldMemberDoorWait = g.heldMemberDoorWait || m.doorWait;
             continue;
-        }
         g.members.push_back(m);
         g.maxMemberYd = std::max(g.maxMemberYd, m.yd);
     }
@@ -61138,6 +61120,14 @@ constexpr std::uint32_t kGateOpenRetryMs = 10000; // still shut this long after 
 constexpr std::uint32_t kGateOpenTries = 2;
 constexpr float kGateSameDoorYd = 3.0f;
 
+inline const MemberFact* GateWaiter(const Facts& f)
+{
+    for (const MemberFact& m : f.members)
+        if (m.doorWait)
+            return &m;
+    return nullptr;
+}
+
 // The lead bot's own way, a point every kGateTrailStepYd: the walk back below, and the way round a member is sent on
 // (FollowDoorWait, World::LeadTrack). Noted on every run tick and, between ticks, by the host.
 TB_RUN_FN void GateTrailNote(Run& r, float x, float y, float z)
@@ -61550,6 +61540,12 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
             r.runMs += dt; // the run's clock goes on while the step holds the tick
         else
             order = TickBodyGuarded(r, f, dt, lines, combatForRounds);
+    }
+    // TortoiseBots.Run.FollowShutDoorWaitSec: with a member at a shut gate a fight goes on, no new pull follows it.
+    if (GateWaiter(f) && order.compare(0, 4, "pull") == 0)
+    {
+        order.clear();
+        EnterPhase(r, Phase::Begin);
     }
     StandFightBackRangedFollowSync(r, f); // #1265: the post-release follow anchor state for the host's order and hold checks
     StandHoldRecallCommit(r, order); // the hit member's walk back to the stand, ahead of the tank's (but for the tank's turn)

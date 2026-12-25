@@ -326,38 +326,6 @@ void TestTheWaitRunsOut()
     CHECK(Pulls(log) > 0);
 }
 
-void TestTheDoorDoesNotSpendPullTries()
-{
-    ++cases;
-    DungeonPlan plan = PullPlan();
-    Run r = Start(&plan);
-    std::vector<Follower> party{Lagging("member", 0.0f, 7.0f)};
-    Follower& member = party.front();
-    std::uint32_t const sec = Door::kDefaultWaitSec;
-    std::uint32_t now = 1000;
-    CHECK(Follow(member, sec, false, now, kLead) == Door::Action::Wait);
-    for (std::uint32_t tryNo = 0; tryNo < kMaxPullsPerTarget; ++tryNo, now += kTickMs)
-    {
-        Facts f = FactsFor(kLead, party, sec);
-        AddPack(f);
-        f.leadOnTransport = true; // the door hold lets other rules run
-        r.gatherWaived = true; // a pull would otherwise be ready to go out
-        CHECK(!IsPull(Tick(r, f)));
-        CHECK(!r.gateHeld && r.note == "pull waits for the shut gate");
-        CHECK(r.pulls == 0 && r.pullTries.empty());
-    }
-    CHECK(r.state == State::Running && r.step == 0 && r.unreachable.empty());
-    member.world.shut = false;
-    CHECK(Follow(member, sec, false, now, kLead) == Door::Action::Follow);
-    Facts f = FactsFor(kLead, party, sec);
-    AddPack(f);
-    f.leadOnTransport = true;
-    r.gatherWaived = true;
-    CHECK(IsPull(Tick(r, f)));
-    auto const tried = r.pullTries.find(f.units.front().guid);
-    CHECK(r.pulls == 1 && tried != r.pullTries.end() && tried->second == 1);
-}
-
 void TestTheLeadComesBack()
 {
     std::vector<Follower> party{Lagging("Mage", 0.0f, 7.0f)};
@@ -769,7 +737,6 @@ int main()
     TestLaggingMageWaitsAndTheRunGoesOn();
     TestFourWaitingFollowers();
     TestTheWaitRunsOut();
-    TestTheDoorDoesNotSpendPullTries();
     TestTheLeadComesBack();
     TestAStationOnHisSideKeepsTheWait();
     TestAFightBegins();

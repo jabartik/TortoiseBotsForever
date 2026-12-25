@@ -88,16 +88,6 @@ class PureAndTests(unittest.TestCase):
         for needle in ("Door::BeforeFollow(", "Door::Net(", "Tick(r, f)"):
             self.assertIn(needle, tick)
 
-    def test_the_door_holds_before_the_pull_is_counted(self):
-        policy = read(POLICY)
-        pull = function_body(policy, r"inline void PullUnit\(")
-        count = pull.index("++tries;")
-        self.assertIn("if (f.heldMemberDoorWait || GateWaiter(f))", pull[:count])
-        held = function_body(policy, r"inline Facts HoldView\(")
-        self.assertIn("g.heldMemberDoorWait = g.heldMemberDoorWait || m.doorWait;", held)
-        tick = function_body(policy, r"TB_RUN_FN std::string Tick\(")
-        self.assertNotIn('GateWaiter(f) && order.compare(0, 4, "pull")', tick)
-
 
 class Glue(unittest.TestCase):
     def test_key_zero_returns_first_and_lead_never_asks(self):

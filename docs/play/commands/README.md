@@ -105,7 +105,6 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 
-In bot-led dungeon runs, a pull held back by a shut door does not count toward skipping the pack.
 After waiting out the door, bots stay free to pass while within 10 yards of its collision box.
 
 ### Ownership and tiers
