@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <vector>
 
 // Pure policy for the party around a stand-pull row's stand (issue #945).
@@ -331,6 +332,24 @@ namespace ai
     inline bool StandLeashUnitIsIdle(bool hasVictim, bool inCombat, bool crowdControlled, bool evading)
     {
         return !hasVictim && !inCombat && !crowdControlled && !evading;
+    }
+
+    // A unit that a fighting enemy made belongs to that fight, whatever its own state says: the Illusionary Tutor's Spectral
+    // Projections (Scholomance, 11263) stand with no victim and out of combat, and counted as a sleeping pack they blocked the
+    // party's own walks to him. makers: the summoner and the creator as looked up (nullptr: none, or gone); fightsParty: this
+    // one fights the member's group. A sleeping caster's pet, a script's group with no summoner, a summoner in another fight
+    // and a dead summoner change nothing. awayYd: how far the unit stands from this maker; only within
+    // kStandLeashSummonReachYd, so a distant group (a raid boss's room of adds) stays a sleeping pack.
+    constexpr float kStandLeashSummonReachYd = 40.0f;
+
+    template <typename Maker, typename AwayYd, typename FightsParty>
+    bool StandLeashMakerInFight(std::initializer_list<Maker*> makers, AwayYd awayYd, FightsParty fightsParty)
+    {
+        for (Maker* maker : makers)
+            if (maker && maker->IsAlive() && maker->IsInCombat() && awayYd(maker) <= kStandLeashSummonReachYd &&
+                fightsParty(maker))
+                return true;
+        return false;
     }
 
     // dmn-r11 (Opus F2, Codex r12 high): the core chase or follow plans its own route, which the gate cannot read from the generator: it reads
