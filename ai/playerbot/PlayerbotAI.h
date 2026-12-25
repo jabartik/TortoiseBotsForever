@@ -897,6 +897,8 @@ public:
     void NotePartyPlayerComingToRaise() { partyPlayerComingToRaise_ = true; }
     // R3: come back together at the entrance.
     bool PartyHoldFollow(Unit* followTarget);
+    // The player said follow (or the hold's cap ran out) for this body less than a minute ago: no walk back to it.
+    bool PartyRaiseWalkPaused(Unit* target);
     bool PartyReturnMarkActive();
     bool PartyReturnHoldsMovement();
     bool PartyReturnWayWakes(Unit* target);

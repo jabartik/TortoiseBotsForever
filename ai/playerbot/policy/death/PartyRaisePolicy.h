@@ -193,6 +193,13 @@ namespace partyraise
         bool active = false;
     };
 
+    // The hold for this body ended a moment ago (its cap, or the player said follow): the healer goes with the player for
+    // kFollowAgainMs, so the walk back to the body waits as long as the follow hold does.
+    inline bool RaiseWalkPaused(RaiseFollowClock const& clock, RaiseTargetKey const& key, std::uint32_t nowMs)
+    {
+        return clock.key == key && clock.endedMs && static_cast<std::uint32_t>(nowMs - clock.endedMs) < kFollowAgainMs;
+    }
+
     // The 30 s follow-hold cap is only for a walk to an unreachable body; a reachable
     // walk and the 60 s mana wait keep the hold.
     inline bool RaiseFollowCapped(bool manaShort, bool unreachable)

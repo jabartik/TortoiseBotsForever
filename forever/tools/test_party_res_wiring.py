@@ -55,6 +55,10 @@ class PartyRaiseWiring(unittest.TestCase):
         self.assertIn("PartyRaiseNoteBlocked(target)", act)
         self.assertIn("PartyRaiseSayEnemiesOnce(target)", act)
         self.assertIn("RaiseWalkLegFor(ai, bot, target, stopYd)", act)
+        # A body near by but out of sight is walked to (and its way checked) up to the body; after "follow" no walk back.
+        self.assertIn("bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);", act)
+        self.assertIn("seen ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance)", act)
+        self.assertLess(act.index("PartyRaiseWalkPaused(target)"), act.index("RaiseWalkLegFor(ai, bot, target, stopYd)"))
         self.assertIn("if (leg.unreachable)", act)
         self.assertIn("PartyRaiseNoteUnreachable(target)", act)
         self.assertIn("PartyRaiseClearUnreachable(target)", act)

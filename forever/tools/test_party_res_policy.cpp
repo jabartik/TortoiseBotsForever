@@ -181,6 +181,17 @@ static void TestRaisePerDeathAndFollowHold()
     CHECK(!RaiseFollowHold(ended, second, 64999, true));
     CHECK(RaiseFollowHold(ended, second, 65000, true)); // 60 s quiet over, 4 s budget left
 
+    // The walk to the body waits the same minute after "follow", for that body only.
+    RaiseFollowClock called;
+    CHECK(!RaiseWalkPaused(called, second, 1000));
+    CHECK(RaiseFollowHold(called, second, 1000, true));
+    CHECK(!RaiseWalkPaused(called, second, 2000));
+    RaiseFollowEnd(called, 5000);
+    CHECK(RaiseWalkPaused(called, second, 5001));
+    CHECK(RaiseWalkPaused(called, second, 64999));
+    CHECK(!RaiseWalkPaused(called, second, 65000));
+    CHECK(!RaiseWalkPaused(called, first, 6000));
+
     // MEDIUM B: the 30 s cap is charged only for an unreachable body; a reachable
     // walk and the 60 s mana wait keep the hold.
     CHECK(RaiseFollowCapped(false, false) == false);

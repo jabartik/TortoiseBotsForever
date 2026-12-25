@@ -7911,6 +7911,12 @@ bool PlayerbotAI::PartyRaiserOnWay()
     return false;
 }
 
+bool PlayerbotAI::PartyRaiseWalkPaused(Unit* target)
+{
+    return target && TortoiseBots::partyraise::RaiseWalkPaused(raiseFollow_, PartyRaiseDeathKey(target),
+        WorldTimer::getMSTime());
+}
+
 bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)
 {
     bool hold = PartyRaiseShouldSuppressFollow() || PartyReturnHoldsMovement();

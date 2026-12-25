@@ -2101,7 +2101,12 @@ namespace ai
                     return false;
                 }
                 ai->PartyRaiseManaHoldReset();
-                float const stopYd = std::max(RangedApproachStopDistance(range) - sPlayerbotAIConfig.contactDistance, 0.0f);
+                if (ai->PartyRaiseWalkPaused(target))
+                    return false; // he goes with the player who called him, not back to the body
+                float const rangeYd = std::max(RangedApproachStopDistance(range) - sPlayerbotAIConfig.contactDistance, 0.0f);
+                // A body near by but out of sight (behind a wall) needs a walk too, up to the body: its way is checked the same.
+                bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+                float const stopYd = seen ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
                 if (bot->GetDistance(target) > stopYd)
                 {
                     RaiseWalkLeg const leg = RaiseWalkLegFor(ai, bot, target, stopYd);
