@@ -151,7 +151,7 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
         if (!wisdomProfits && inReach && member->GetMaxPower(POWER_MANA) > 0)
         {
             bool const healerOrCaster = member != bot &&
-                (PlayerbotAI::IsHeal(member) || (member->GetClass() != CLASS_HUNTER && PlayerbotAI::IsRanged(member)));
+                (PlayerbotAI::IsHeal(member) || (member->GetClass() != CLASS_HUNTER && ai->IsRanged(member)));
             wisdomProfits = ProfitsFromWisdom(
                 static_cast<uint8>(uint64(member->GetPower(POWER_MANA)) * 100 / member->GetMaxPower(POWER_MANA)),
                 healerOrCaster, static_cast<uint8>(sPlayerbotAIConfig.mediumMana));
