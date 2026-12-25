@@ -56,6 +56,7 @@ assert.strictEqual(run("fdDecisionsHtml([], 100)"), "");
 const saved = { enabled: true, damaged: 1, list: [{ id: "00aa", key: "k1", boss: "<Onyxia>", start: 1800000000, dur_ms: 65000, kept: true, track: true }] };
 const panel = run("fdSavedHtml(s, 'k1')", { s: saved });
 assert.match(panel, /data-fd-keep[^>]*disabled[^>]*>Kept</);
+assert.match(panel, /Kept fights still expire at the age limit\. If there is no room, the save is refused\./);
 assert.match(panel, /Saved replays \(1\)/);
 assert.match(panel, /data-fd-saved-open="00aa"/);
 assert.match(panel, /data-fd-saved-del="00aa"/);

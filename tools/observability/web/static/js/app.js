@@ -13997,7 +13997,10 @@
       const label = [r.boss || 'trash', when, fdEvTime(r.dur_ms)].concat(r.kept ? ['kept'] : [], r.track ? [] : ['no positions']).join(' · ');
       return `<li><span>${esc(label)}</span> <button type="button" class="fd-evbtn" data-fd-saved-open="${esc(r.id)}">Open</button> <button type="button" class="fd-evbtn" data-fd-saved-del="${esc(r.id)}">Delete</button></li>`;
     }).join('');
-    return `<button type="button" class="fd-evbtn" data-fd-keep title="Kept fights still expire at the age limit; with the folder full of kept fights the oldest goes."${!sel || sel === 'live' || kept ? ' disabled' : ''}>${kept ? 'Kept' : 'Keep this fight'}</button>`
+    const keepTitle = 'Kept fights still expire at the age limit. If there is no room, the save is refused.';
+    const disabled = !sel || sel === 'live' || kept ? ' disabled' : '';
+    return `<button type="button" class="fd-evbtn" data-fd-keep title="${keepTitle}"${disabled}>`
+      + (kept ? 'Kept' : 'Keep this fight') + '</button>'
       + (saved.note ? ` <span class="empty-hint" role="status">${esc(saved.note)}</span>` : '')
       + `<details class="fd-savedlist"${saved.open ? ' open' : ''}><summary>Saved replays (${list.length})</summary><ul>${rows || '<li class="empty-hint">None yet.</li>'}</ul>`
       + (saved.damaged ? `<p class="empty-hint">${esc(saved.damaged)} damaged file(s) skipped; see the dashboard log.</p>` : '')

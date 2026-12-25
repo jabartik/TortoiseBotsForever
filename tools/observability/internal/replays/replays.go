@@ -24,12 +24,15 @@ import (
 // Version is the file format written. A file of a newer format is skipped, not deleted.
 const Version = 1
 
-// The default limits; the oldest file goes first when one is passed.
+// The default replay limits.
 const (
 	DefaultMaxFiles = 50
 	DefaultMaxBytes = 200 << 20
 	DefaultMaxAge   = 14 * 24 * time.Hour
 )
+
+// ErrKeptFull means the save would require removing a kept fight that has not expired.
+var ErrKeptFull = errors.New("kept fights leave no room to save this fight")
 
 // Limits bounds the folder; a zero field takes its default.
 type Limits struct {
@@ -42,7 +45,8 @@ type Limits struct {
 type Record struct {
 	V         int                   `json:"v"`
 	SavedAt   int64                 `json:"saved_at"` // unix seconds of the first save
-	Kept      bool                  `json:"kept"`     // marked "keep this": dropped for count or size only after the unmarked ones
+	SaveOrder uint64                `json:"save_order,omitempty"`
+	Kept      bool                  `json:"kept"`
 	Commander string                `json:"commander"`
 	Key       string                `json:"key"` // the fight's key in the debugger
 	Fight     combat.Fight          `json:"fight"`
@@ -64,6 +68,7 @@ type Entry struct {
 	Kept      bool   `json:"kept"`
 	Bytes     int64  `json:"bytes"`
 	HasTrack  bool   `json:"track"`
+	boss      bool
 	order     uint64
 }
 
@@ -121,7 +126,9 @@ func Open(dir string, lim Limits, now func() time.Time) (*Store, error) {
 			continue
 		}
 		s.entries[m[1]] = entryOf(m[1], rec, size)
+		s.nextOrder = max(s.nextOrder, rec.SaveOrder)
 	}
+	s.expire(now())
 	s.prune()
 	return s, nil
 }
@@ -143,7 +150,8 @@ func readRecord(path string) (Record, int64, error) {
 
 func entryOf(id string, r Record, size int64) Entry {
 	return Entry{ID: id, Key: r.Key, Commander: r.Commander, Boss: r.Fight.BossName, Start: r.Fight.Start, DurMS: r.Fight.DurMS,
-		Outcome: r.Fight.Outcome, SavedAt: r.SavedAt, Kept: r.Kept, Bytes: size, HasTrack: len(r.Track) > 0}
+		Outcome: r.Fight.Outcome, SavedAt: r.SavedAt, Kept: r.Kept, Bytes: size, HasTrack: len(r.Track) > 0,
+		boss: r.Fight.Boss != 0, order: r.SaveOrder}
 }
 
 // ID is the file id of a fight key.
@@ -162,13 +170,13 @@ func (s *Store) Save(r Record) (Entry, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := s.now()
+	s.expire(now)
 	id := ID(r.Key)
-	r.V, r.SavedAt = Version, s.now().Unix()
-	var oldOrder uint64
-	if prev, ok := s.entries[id]; ok {
-		oldOrder = prev.order
+	r.V, r.SavedAt, r.SaveOrder = Version, now.Unix(), s.nextOrder+1
+	if prev, ok := s.entries[id]; ok && prev.Key == r.Key {
+		r.SavedAt, r.SaveOrder, r.Kept = prev.SavedAt, prev.order, r.Kept || prev.Kept
 		if old, _, err := readRecord(s.path(id)); err == nil && old.Key == r.Key {
-			r.SavedAt, r.Kept = old.SavedAt, r.Kept || old.Kept
 			if len(r.Track) == 0 {
 				r.Track = old.Track
 			}
@@ -187,20 +195,18 @@ func (s *Store) Save(r Record) (Entry, error) {
 	if int64(len(raw)) > s.lim.MaxBytes {
 		return Entry{}, errors.New("the fight is larger than the replay folder's size limit")
 	}
+	e := entryOf(id, r, int64(len(raw)))
+	if err := s.checkRoom(e); err != nil {
+		return Entry{}, err
+	}
 	if err := writeAtomic(s.dir, s.path(id), raw); err != nil {
 		return Entry{}, err
 	}
-	e := entryOf(id, r, int64(len(raw)))
-	if oldOrder != 0 {
-		e.order = oldOrder
-	} else {
-		s.nextOrder++
-		e.order = s.nextOrder
-	}
+	s.nextOrder = max(s.nextOrder, r.SaveOrder)
 	s.entries[id] = e
 	s.prune()
 	if _, ok := s.entries[id]; !ok {
-		return Entry{}, errors.New("the replay folder is full of kept fights")
+		return Entry{}, errors.New("the replay folder could not make room for this fight")
 	}
 	return e, nil
 }
@@ -226,44 +232,89 @@ func writeAtomic(dir, path string, raw []byte) error {
 	return err
 }
 
-// newestFirst orders entries for the list; pruning reads it from the end.
+func newer(a, b Entry) bool {
+	if a.SavedAt != b.SavedAt {
+		return a.SavedAt > b.SavedAt
+	}
+	if a.order != b.order {
+		return a.order > b.order
+	}
+	return a.ID > b.ID // older files did not store their order within the second
+}
+
 func (s *Store) newestFirst() []Entry {
 	out := make([]Entry, 0, len(s.entries))
 	for _, e := range s.entries {
 		out = append(out, e)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].SavedAt != out[j].SavedAt {
-			return out[i].SavedAt > out[j].SavedAt
-		}
-		if out[i].order != out[j].order {
-			return out[i].order > out[j].order
-		}
-		return out[i].ID > out[j].ID
-	})
+	sort.Slice(out, func(i, j int) bool { return newer(out[i], out[j]) })
 	return out
 }
 
-// prune drops what is over the age limit, then the oldest unmarked files, then the oldest kept ones, until count and size
-// fit. Called with the lock held.
-func (s *Store) prune() {
-	cutoff := s.now().Add(-s.lim.MaxAge).Unix()
-	count, total := 0, int64(0)
-	for _, e := range s.newestFirst() {
+func (s *Store) expire(now time.Time) {
+	cutoff := now.Add(-s.lim.MaxAge).Unix()
+	for id, e := range s.entries {
 		if e.SavedAt < cutoff {
-			s.removeLocked(e.ID)
+			s.removeLocked(id)
+		}
+	}
+}
+
+func (s *Store) overLimit(count int, bytes int64) bool {
+	return count > s.lim.MaxFiles || bytes > s.lim.MaxBytes
+}
+
+func evictFirst(a, b Entry) bool {
+	if a.boss != b.boss {
+		return !a.boss
+	}
+	return newer(b, a)
+}
+
+func (s *Store) checkRoom(e Entry) error {
+	protected, protectedBytes := 1, e.Bytes
+	higher, higherBytes := 0, int64(0)
+	for id, other := range s.entries {
+		if id == e.ID {
 			continue
 		}
-		count++
-		total += e.Bytes
+		if other.Kept {
+			protected++
+			protectedBytes += other.Bytes
+		} else if !e.Kept && evictFirst(e, other) {
+			higher++
+			higherBytes += other.Bytes
+		}
 	}
-	for _, kept := range []bool{false, true} {
-		list := s.newestFirst()
-		for i := len(list) - 1; i >= 0 && (count > s.lim.MaxFiles || total > s.lim.MaxBytes); i-- {
-			if list[i].Kept == kept && s.removeLocked(list[i].ID) {
-				count--
-				total -= list[i].Bytes
-			}
+	if s.overLimit(protected, protectedBytes) {
+		return ErrKeptFull
+	}
+	if s.overLimit(protected+higher, protectedBytes+higherBytes) {
+		return errors.New("the replay folder has no room for this fight")
+	}
+	return nil
+}
+
+func (s *Store) prune() {
+	count, total := len(s.entries), int64(0)
+	var unkept []Entry
+	for _, e := range s.entries {
+		total += e.Bytes
+		if !e.Kept {
+			unkept = append(unkept, e)
+		}
+	}
+	if !s.overLimit(count, total) {
+		return
+	}
+	sort.Slice(unkept, func(i, j int) bool { return evictFirst(unkept[i], unkept[j]) })
+	for _, e := range unkept {
+		if !s.overLimit(count, total) {
+			break
+		}
+		if s.removeLocked(e.ID) {
+			count--
+			total -= e.Bytes
 		}
 	}
 }

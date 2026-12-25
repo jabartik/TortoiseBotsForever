@@ -162,7 +162,7 @@
       pack = null;
     }
     // The pack the plan expects on this step against the units in view, matched by spawn id only. A spawn that fought
-    // the party stays joined; one seen dead that never fought is dead; the rest are missing.
+    // the party stays joined while it lives. Keep a death after the corpse leaves the view.
     function trackPack(run, units, engaged, nowMs) {
       const expected = run && Array.isArray(run.expected) ? run.expected : [];
       if (!expected.length) { pack = null; return; }
@@ -171,14 +171,17 @@
       const bySpawn = new Map();
       for (const u of units) {
         if (!u.spawn) continue;
-        if (u.dead) pack.dead.add(u.spawn);
         if (!bySpawn.has(u.spawn) || !u.dead) bySpawn.set(u.spawn, u);
+      }
+      for (const [spawn, u] of bySpawn) {
+        if (u.dead) pack.dead.add(spawn);
+        else pack.dead.delete(spawn);
       }
       for (const [mob] of engaged) if (mob.spawn) pack.joined.add(mob.spawn);
       pack.cut = !!run.expected_cut;
       pack.rows = expected.map((e) => {
         const u = bySpawn.get(e.spawn);
-        const state = pack.joined.has(e.spawn) ? "joined" : pack.dead.has(e.spawn) ? "dead" : "missing";
+        const state = pack.dead.has(e.spawn) ? "dead" : pack.joined.has(e.spawn) ? "joined" : "missing";
         return { spawn: e.spawn, name: clean(e.n || (u && u.name) || "unknown creature", 48), state, id: u ? String(u.id) : "",
           x: e.x, y: e.y, z: e.z };
       });
@@ -186,9 +189,10 @@
     function packView() {
       if (!pack) return null;
       const count = (state) => pack.rows.filter((r) => r.state === state).length;
+      const deadUnseen = pack.rows.filter((r) => r.state === "dead" && !pack.joined.has(r.spawn)).length;
       return {
         expected: pack.rows.length, joined: count("joined"), dead: count("dead"), missing: count("missing"), cut: pack.cut,
-        rows: pack.rows,
+        rows: pack.rows, deadUnseen,
         late: marks.filter((m) => m.kind === "late" && m.at >= pack.since).map((m) => m.title.replace(/ joined late$/, "")),
       };
     }
@@ -360,6 +364,12 @@
     };
   }
 
+  function pathAge(path) {
+    const age = Math.trunc(+path.age_s);
+    // An unchanged path is not sent again, so a short silence says nothing.
+    return age >= 5 ? "no news for " + age + " seconds" : "";
+  }
+
   // Where a bot walks, in words (module key TortoiseBots.Dashboard.PathCapture); "" without a record.
   function pathLine(u) {
     const path = u && u.path;
@@ -370,9 +380,10 @@
         path.to ? "move refused" : "trying to move";
     const away = path.to ? Math.round(Math.hypot((+path.to[0] || 0) - (+u.x || 0), (+path.to[1] || 0) - (+u.y || 0))) : 0;
     const n = Math.max(0, Math.trunc(+path.n) || 0), stalled = Math.trunc(+path.stall_s) || 0;
+    const age = pathAge(path);
     return "Walking: " + verdict + (path.to ? " · asked to go " + away + " yd away" : "") +
       (stalled > 0 ? " · no progress for " + stalled + " s" : "") +
-      " · " + n + " move request" + (n === 1 ? "" : "s");
+      " · " + n + " move request" + (n === 1 ? "" : "s") + (age ? " · " + age : "");
   }
 
   // The expected pack in words, under the run's reason.
@@ -382,8 +393,9 @@
       const names = rows.slice(0, 6).map((r) => r.name + (r.id ? "" : " (not in view)"));
       return names.join(", ") + (rows.length > 6 ? " and " + (rows.length - 6) + " more" : "");
     };
+    const unseen = pack.deadUnseen ? " (" + pack.deadUnseen + " not seen joining since this page opened)" : "";
     const out = ["Pull: expected " + pack.expected + " · joined " + pack.joined + " · missing " + pack.missing +
-      (pack.dead ? " · dead, not seen joining since this page opened " + pack.dead : "") + (pack.cut ? " (the plan's list is cut short)" : "")];
+      (pack.dead ? " · dead " + pack.dead + unseen : "") + (pack.cut ? " (the plan's list is cut short)" : "")];
     const missing = pack.rows.filter((r) => r.state === "missing");
     if (missing.length) out.push("missing: " + list(missing));
     if (pack.late.length) out.push("joined late: " + pack.late.slice(0, 6).join(", ") +
@@ -509,6 +521,7 @@
     };
   }
 
-  const api = { runLines, attackLine, pathLine, unitFacts, createDecisionLog, createWatcher, missingNotes, createPanels, clock, MARK_KINDS };
+  const api = { runLines, attackLine, pathLine, pathAge, unitFacts, createDecisionLog, createWatcher, missingNotes,
+    createPanels, clock, MARK_KINDS };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.View3DDebug = api;
 })(typeof self !== "undefined" ? self : this);
