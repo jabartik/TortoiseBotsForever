@@ -7105,8 +7105,9 @@ function syncPackRings(pack) {
   if (pack) {
     const seen = new Map(sceneUnitsArr.map((m) => [String(m.id), m]));
     for (const r of pack.rows) {
-      if (r.state === "dead") continue;
       const m = r.id ? seen.get(r.id) : null;
+      // A dead mob has no ring, and neither has a joined one that is gone: its spawn place says nothing about it.
+      if (r.state === "dead" || (r.state === "joined" && (!m || m.dead))) continue;
       const p = m || Core.worldPos(r.x, r.y, r.z);
       spots.push([r.state === "joined" ? "joined" : m ? "waiting" : "unseen",
         Math.round(p.x * 2) / 2, Math.round(p.y * 2) / 2, Math.round(p.z * 2) / 2]);

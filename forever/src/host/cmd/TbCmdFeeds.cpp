@@ -1130,6 +1130,10 @@ void SendPaths(CT::BindingInfo const& binding, bool watched)
         sample.tries = move.moveTries;
         sample.pathType = move.movePathType;
         sample.failedNoPath = move.moveFailReason == ai::MOVE_FAIL_EMPTY_ROUTE || move.moveFailReason == ai::MOVE_FAIL_NO_LAND_PATH;
+        sample.arrived = move.moveFailReason == ai::MOVE_FAIL_ARRIVED;
+        sample.casting = bot->IsNonMeleeSpellCast(false);
+        sample.map = bot->GetMapId();
+        sample.finished = !bot->movespline->Initialized() || bot->movespline->Finalized();
         if (bot->movespline->Initialized())
         {
             sample.splineId = bot->movespline->GetId();

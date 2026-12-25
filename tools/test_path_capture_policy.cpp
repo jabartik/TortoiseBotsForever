@@ -75,6 +75,7 @@ int main()
 
     Sample none = At(0, 9, {});
     none.tries = 10;
+    none.finished = true;
     none.pathType = 0x08;
     Check(tracker.Observe(1, 13000, none, r) && std::string(r.reach) == "none" && r.points.empty() && r.requests == 8,
         "a request that found no path");
@@ -82,6 +83,7 @@ int main()
     Check(!tracker.Observe(1, 14000, none, r), "the same answer again is not sent again");
     Sample failedMove = At(0, 9, {});
     failedMove.tries = 13;
+    failedMove.finished = true;
     failedMove.failedNoPath = true;
     Check(!tracker.Observe(1, 15000, failedMove, r), "nor is a failed move with the same answer");
 
@@ -103,6 +105,63 @@ int main()
     Check(tracker.Drop(4) && !tracker.Drop(4), "a sent record is taken back once");
     Sample idle = At(0, 0, {});
     Check(!tracker.Observe(5, 1000, idle, r) && !tracker.Drop(5), "a bot that never had a record needs none taken back");
+
+    // Stopped to cast (the core clears the spline): no stall, and the old path is taken back.
+    Tracker stop;
+    Sample walk = At(0, 30, Line(100));
+    walk.tries = 1;
+    Check(stop.Observe(1, 1000, walk, r), "stop: the walk is sent");
+    walk.pos.x = 10;
+    stop.Observe(1, 3000, walk, r);
+    Sample stopped = At(10, 0, {});
+    stopped.finished = true;
+    stopped.tries = 1;
+    Check(stop.Observe(1, 5000, stopped, r) && r.points.empty() && !*r.reach && !r.stalled, "stop: the path is taken back, no stall");
+    Check(!stop.Observe(1, 9000, stopped, r) && !stop.Observe(1, 20000, stopped, r), "stop: and never a stall afterwards");
+
+    // A teleport interrupts the spline (the core keeps its points).
+    Tracker tele;
+    Sample torn = At(500, 31, Line(100));
+    torn.finished = true;
+    Check(!tele.Observe(1, 1000, torn, r) && !tele.Observe(1, 6000, torn, r), "teleport: an old spline is no path at first sight");
+    Sample before = At(0, 32, Line(100));
+    before.tries = 1;
+    Check(tele.Observe(1, 7000, before, r), "teleport: the walk is sent");
+    Sample after = At(500, 32, Line(100));
+    after.finished = true;
+    after.tries = 2;
+    Check(tele.Observe(1, 9000, after, r) && r.points.empty() && !r.stalled, "teleport: the path is taken back, no stall");
+    after.tries = 3;
+    Check(!tele.Observe(1, 15000, after, r), "teleport: asking again does not bring the old path back");
+    Sample there = At(0, 33, Line(100));
+    there.tries = 4;
+    Check(tele.Observe(1, 17000, there, r), "teleport: a new walk is sent");
+    Sample elsewhere = At(0, 33, Line(100));
+    elsewhere.finished = true;
+    elsewhere.map = 1;
+    elsewhere.tries = 5;
+    Check(tele.Observe(1, 19000, elsewhere, r) && r.points.empty(), "teleport: another map takes the path back");
+
+    // Move requests that keep coming without progress are a stall, a spline or not.
+    Tracker stuck;
+    Sample go = At(0, 40, Line(100));
+    go.tries = 1;
+    Check(stuck.Observe(1, 1000, go, r), "stuck: the walk is sent");
+    Sample held = At(0, 0, {});
+    held.finished = true;
+    held.tries = 2;
+    Check(!stuck.Observe(1, 3000, held, r), "stuck: one request is not yet a stall");
+    held.tries = 3;
+    Check(stuck.Observe(1, 5000, held, r) && r.stalled && !r.points.empty(), "stuck: requests keep coming, no progress");
+    held.casting = true;
+    held.tries = 4;
+    Check(stuck.Observe(1, 7000, held, r) && r.points.empty() && !r.stalled, "stuck: a cast is no stall");
+    Tracker done;
+    Check(done.Observe(1, 1000, go, r), "there: the walk is sent");
+    held.casting = false;
+    held.arrived = true;
+    held.tries = 9;
+    Check(done.Observe(1, 3000, held, r) && r.points.empty(), "there: a refusal for being there is no request to move");
 
     tracker.Keep({1});
     Check(tracker.Size() == 1, "bots no longer watched are forgotten");

@@ -386,7 +386,7 @@ assert.deepEqual(view.errors, []);
   assert.equal(Debug.pathLine({ path: { st: "partial", stall_s: 12, n: 7, p: [[1, 2, 3]] } }),
     "Walking: the path stops short (partial) · no progress for 12 s · 7 move requests");
   assert.equal(Debug.pathLine({ path: { st: "none", n: 1, p: [] } }), "Walking: no path found · 1 move request");
-  assert.equal(Debug.pathLine({ path: { st: "reached", n: 3, p: [[1, 2, 3]] } }), "Walking: the path reaches its goal · 3 move requests");
+  assert.equal(Debug.pathLine({ path: { st: "reached", n: 3, p: [[1, 2, 3]] } }), "Walking: a full path was found · 3 move requests");
   assert.equal(Debug.pathLine({ path: { n: 0, p: [[1, 2, 3]] } }), "Walking: on a path · 0 move requests");
 
   const tank = unit({ path: { st: "reached", n: 3, p: [[0, 0, 0], [5, 0, 0], [9, 0, 0]] } });
@@ -402,7 +402,7 @@ assert.deepEqual(view.errors, []);
   api.state.popoverUnitId = String(tank.id);
   api.applyAnswer(frame([tank, mage], { run }));
   assert.equal(lines(), 2, "the selected bot's path too");
-  assert.match(boxText("v3d-facts"), /Walking: the path reaches its goal · 3 move requests/);
+  assert.match(boxText("v3d-facts"), /Walking: a full path was found · 3 move requests/);
   api.state.popoverUnitId = "";
   api.applyAnswer(frame([unit(), mage, tank].slice(0, 1), { run }));
   assert.equal(api.pathGroup.children.length, 0, "no record, nothing drawn");

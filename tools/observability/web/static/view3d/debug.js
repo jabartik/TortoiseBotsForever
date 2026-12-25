@@ -64,8 +64,8 @@
       const c = u.cast_info || {};
       const at = c.target ? byId.get(String(c.target)) : null;
       if (!at) return "Casting " + spell;
-      const friend = isParty(at) || at.kind === "pet";
-      return (friend ? "Not attacking: casting " : "Attacking: casting ") + spell + " on " + clean(at.name, 48);
+      const foe = at.kind === "hostile" || at.kind === "neutral";
+      return (foe ? "Attacking: casting " : "Not attacking: casting ") + spell + " on " + clean(at.name, 48);
     }
     const victim = nameOf(u.target, byId) || "its target";
     if (u.atk === "m") return "Attacking: melee on " + victim;
@@ -362,7 +362,7 @@
     const path = u && u.path;
     if (!path) return "";
     const verdict = path.st === "partial" ? "the path stops short (partial)" : path.st === "none" ? "no path found" :
-      path.st === "reached" ? "the path reaches its goal" : "on a path";
+      path.st === "reached" ? "a full path was found" : "on a path";
     const n = Math.max(0, Math.trunc(+path.n) || 0), stalled = Math.trunc(+path.stall_s) || 0;
     return "Walking: " + verdict + (stalled > 0 ? " · no progress for " + stalled + " s" : "") +
       " · " + n + " move request" + (n === 1 ? "" : "s");
@@ -376,7 +376,7 @@
       return names.join(", ") + (rows.length > 6 ? " and " + (rows.length - 6) + " more" : "");
     };
     const out = ["Pull: expected " + pack.expected + " · joined " + pack.joined + " · missing " + pack.missing +
-      (pack.dead ? " · dead before joining " + pack.dead : "") + (pack.cut ? " (the plan's list is cut short)" : "")];
+      (pack.dead ? " · dead, not seen joining since this page opened " + pack.dead : "") + (pack.cut ? " (the plan's list is cut short)" : "")];
     const missing = pack.rows.filter((r) => r.state === "missing");
     if (missing.length) out.push("missing: " + list(missing));
     if (pack.late.length) out.push("joined late: " + pack.late.slice(0, 6).join(", ") +

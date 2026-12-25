@@ -2,7 +2,8 @@
 
 // The dashboard's view of where bots are trying to walk (TortoiseBots.Dashboard.PathCapture). Read only: what it gets is
 // what a bot's movement memory and its spline already hold; it asks for no path and changes no movement. A bot's record is
-// sent when it changes: a new path, a request that found none, a stall, and moving again. Pure code, no core headers
+// sent when it changes: a new path, a request that found none, a stall, moving again, and the walk being over (an empty
+// record, which takes the path back). Pure code, no core headers
 // (tools/test_path_capture_policy.cpp).
 
 #include <algorithm>
@@ -20,6 +21,7 @@ inline constexpr size_t kMaxRecords = 40;      // one datagram: the largest raid
 inline constexpr uint64_t kStallAfterMs = 3000;
 inline constexpr float kProgressYd = 1.0f;
 inline constexpr float kArrivedYd = 3.0f;
+inline constexpr float kOnPathYd = 8.0f;       // farther from a finished path than this: it was not walked here (a teleport)
 // The core's PathType bits (MoveTo2 keeps its own route's type in the movement memory).
 inline constexpr uint32_t kTypeIncomplete = 0x04;
 inline constexpr uint32_t kTypeNoPath = 0x08;
@@ -40,6 +42,10 @@ struct Sample
     bool ownSpline = false;    // the running spline is the one the newest request launched
     uint32_t splineId = 0;     // 0 = no spline
     std::vector<Point> path;   // the running (or last) spline's points
+    bool finished = false;     // no spline is walking the bot: none, stopped, arrived or interrupted
+    bool casting = false;      // a spell is being cast or channelled
+    bool arrived = false;      // the newest request was refused because the bot is already there
+    uint32_t map = 0;
 };
 
 struct Record
@@ -79,6 +85,25 @@ inline char const* ReachOf(Sample const& s)
     return (s.pathType & kTypeIncomplete) ? "partial" : "reached";
 }
 
+// Whether the bot stands on or beside the path (2d, any of its legs); an empty path is nowhere to be off.
+inline bool OnPath(Point const& at, std::vector<Point> const& path)
+{
+    if (path.empty())
+        return true;
+    if (path.size() == 1)
+        return Distance2d(at, path.front()) <= kOnPathYd * kOnPathYd;
+    for (size_t i = 1; i < path.size(); ++i)
+    {
+        Point const& a = path[i - 1];
+        float const dx = path[i].x - a.x, dy = path[i].y - a.y;
+        float const len = dx * dx + dy * dy;
+        float const t = len > 0.0f ? std::clamp(((at.x - a.x) * dx + (at.y - a.y) * dy) / len, 0.0f, 1.0f) : 0.0f;
+        if (Distance2d(at, Point{a.x + t * dx, a.y + t * dy, at.z}) <= kOnPathYd * kOnPathYd)
+            return true;
+    }
+    return false;
+}
+
 class Tracker
 {
 public:
@@ -88,15 +113,37 @@ public:
         auto const found = m_bots.find(guid);
         bool const first = found == m_bots.end();
         State& st = first ? m_bots[guid] : found->second;
-        bool const asked = !first && s.tries != st.tries;
+        bool const running = s.splineId && !s.finished;
+        // Another map: whatever was seen belongs to the map left behind.
+        if (!first && st.map != s.map)
+        {
+            bool const shown = st.Shown();
+            st.points.clear();
+            st.reach.clear();
+            st.map = s.map;
+            st.tries = s.tries;
+            st.splineId = running ? 0 : s.splineId;
+            st.lastPos = s.pos;
+            st.progressMs = nowMs;
+            st.asks = 0;
+            st.stalled = false;
+            return shown && Fill(guid, st, out);
+        }
         // The movement memory can be cleared (its count starts again): what it shows now is what was asked since.
         uint32_t const added = first ? 0 : s.tries >= st.tries ? s.tries - st.tries : s.tries;
+        bool const asked = added && !s.arrived;
         st.tries = s.tries;
-        bool changed = false;
-        bool const newSpline = s.splineId && s.splineId != st.splineId && !s.path.empty();
+        st.map = s.map;
+        // A finished spline is a path only when a request has just launched it and the bot stands on it: an old one, or one a
+        // teleport interrupted, is not.
+        bool const newSpline = s.splineId && s.splineId != st.splineId && !s.path.empty() &&
+            (running || (asked && OnPath(s.pos, s.path)));
+        if (!newSpline && s.splineId && !running)
+            st.splineId = s.splineId;
         std::string const reach = ReachOf(s);
         // A request that found nothing launches no spline.
-        bool const nothing = !newSpline && (first || asked) && reach == "none";
+        bool const nothing = !newSpline && asked && reach == "none";
+        bool changed = false;
         if (newSpline || nothing)
         {
             // Only a move the module asked for counts its requests in; another spline (a chase, a knock) does not.
@@ -108,32 +155,41 @@ public:
             st.points = newSpline ? Thin(s.path) : std::vector<Point>();
             st.lastPos = s.pos;
             st.progressMs = nowMs;
+            st.asks = 0;
             st.stalled = false;
         }
         else
         {
             st.requests += added;
-            if (Distance2d(s.pos, st.lastPos) > kProgressYd * kProgressYd)
+            // The walk is over and nothing asks for another (stopped, cast, arrived, teleported): no old path is shown.
+            if (!running && st.Shown() && (!asked || s.casting || !OnPath(s.pos, st.points)))
+            {
+                st.points.clear();
+                st.reach.clear();
+                st.lastPos = s.pos;
+                st.progressMs = nowMs;
+                st.asks = 0;
+                st.stalled = false;
+                changed = true;
+            }
+            else if (first || Distance2d(s.pos, st.lastPos) > kProgressYd * kProgressYd)
             {
                 st.lastPos = s.pos;
                 st.progressMs = nowMs;
+                st.asks = 0;
                 changed = st.stalled;
                 st.stalled = false;
             }
-            else if (!st.stalled && s.alive && !st.points.empty() && nowMs - st.progressMs >= kStallAfterMs &&
-                Distance2d(s.pos, st.points.back()) > kArrivedYd * kArrivedYd)
-                changed = st.stalled = true;
+            else
+            {
+                // A stall is a bot that should be moving: a spline walks it, or requests keep coming report after report.
+                st.asks = asked ? st.asks + 1 : 0;
+                if (!st.stalled && (running || st.asks >= 2) && s.alive && !s.casting && !st.points.empty() &&
+                    nowMs - st.progressMs >= kStallAfterMs && Distance2d(s.pos, st.points.back()) > kArrivedYd * kArrivedYd)
+                    changed = st.stalled = true;
+            }
         }
-        if (!changed)
-            return false;
-        out.guid = guid;
-        out.requests = st.requests;
-        out.reach = st.reach == "reached" ? "reached" : st.reach == "partial" ? "partial" : st.reach == "none" ? "none" : "";
-        out.points = st.points;
-        out.progressMs = st.progressMs;
-        out.stalled = st.stalled;
-        st.sent = true;
-        return true;
+        return changed && Fill(guid, st, out);
     }
 
     // The bot is in no run and no fight: forgotten. True when a record of it was sent, which an empty record (no points,
@@ -160,6 +216,8 @@ public:
 private:
     struct State
     {
+        bool Shown() const { return !points.empty() || !reach.empty(); }
+
         uint32_t tries = 0;
         uint32_t requests = 0;
         uint32_t splineId = 0;
@@ -167,9 +225,23 @@ private:
         std::vector<Point> points;
         Point lastPos;
         uint64_t progressMs = 0;
+        uint32_t asks = 0;   // reports in a row with a new request and no progress
+        uint32_t map = 0;
         bool stalled = false;
         bool sent = false;
     };
+    // Copies the record out; one with no points and no verdict takes the bot's record back.
+    static bool Fill(uint64_t guid, State& st, Record& out)
+    {
+        out.guid = guid;
+        out.requests = st.requests;
+        out.reach = st.reach == "reached" ? "reached" : st.reach == "partial" ? "partial" : st.reach == "none" ? "none" : "";
+        out.points = st.points;
+        out.progressMs = st.progressMs;
+        out.stalled = st.stalled;
+        st.sent = st.Shown();
+        return true;
+    }
     std::unordered_map<uint64_t, State> m_bots;
 };
 

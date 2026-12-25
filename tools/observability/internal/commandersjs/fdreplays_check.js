@@ -61,8 +61,8 @@ assert.match(panel, /data-fd-saved-open="00aa"/);
 assert.match(panel, /data-fd-saved-del="00aa"/);
 assert.match(panel, /&lt;Onyxia&gt; · .* · 1:05\.0 · kept/);
 assert.match(panel, /1 damaged file\(s\) skipped/);
-assert.match(run("fdSavedHtml(s, 'other')", { s: saved }), /data-fd-keep>Keep this fight</);
-assert.match(run("fdSavedHtml(s, 'live')", { s: saved }), /data-fd-keep disabled/);
+assert.match(run("fdSavedHtml(s, 'other')", { s: saved }), /data-fd-keep(?: title="[^"]*")?>Keep this fight</);
+assert.match(run("fdSavedHtml(s, 'live')", { s: saved }), /data-fd-keep(?: title="[^"]*")? disabled/);
 assert.strictEqual(run("fdSavedHtml(s, 'k1')", { s: { enabled: false, list: [] } }), "", "saving off: no controls");
 
 // ---- a saved fight of an earlier night replays; without saved positions it stays meters only
@@ -71,4 +71,32 @@ assert.strictEqual(run("fdFightHist({ hist: true }, { hist: true }, f, b)", { f:
 assert.strictEqual(run("fdFightHist({ hist: true }, { saved: { track: true } }, f, b)"), false);
 assert.strictEqual(run("fdFightHist(null, { saved: { track: true } }, f, { commander: 'Other' })"), true);
 
-console.log("fdreplays_check ok");
+// ---- a read-only history card has no live binding: it is drawn again when its saved list arrives and when a fight is filled in
+(async () => {
+  const drawn = [], answers = {
+    "/api/v1/combat/replays?commander=Lead": { enabled: true, replays: [{ id: "00aa", key: "k1", track: true }] },
+    "/api/v1/combat/replays/00aa": { fight, track: { u: [] }, decisions: [] },
+  };
+  const card = { querySelector: () => null };
+  const fd = { saved: null, savedTried: {}, savedSig: "", details: {}, tracks: {}, lastBind: { commander: "Lead", history: true } };
+  Object.assign(ctx, {
+    cmdFd: { Lead: fd }, cmdFindBind: () => undefined, FD_SAVED_EVERY_MS: 30000, FightReplay: { prep: (t) => t },
+    fetch: (url) => Promise.resolve(answers[url]), jsonOrThrow: (r) => r, fdSet: () => {}, encodeURIComponent,
+    renderFightDebug: (c, bind) => drawn.push(bind), card,
+  });
+  const redraw = /^  function fdSavedRender\(/m.test(src) ? [grab("fdSavedRender")] : [];
+  vm.runInContext(redraw.concat(grab("fdSavedSync"), grab("fdSavedLoad"), grab("fdSavedOpen")).join("\n"), ctx);
+  const settle = () => new Promise((done) => setImmediate(done));
+  run("fdSavedLoad(card, 'Lead')");
+  await settle();
+  assert.deepStrictEqual(drawn, [fd.lastBind], "the list arrived: the card is drawn again from the binding it was last drawn with");
+  fd.savedAt = 0;
+  run("fdSavedLoad(card, 'Lead')");
+  await settle();
+  assert.strictEqual(drawn.length, 1, "the same list draws nothing again");
+  run("fdSavedOpen(card, 'Lead', '00aa', false)");
+  await settle();
+  assert.deepStrictEqual(drawn, [fd.lastBind, fd.lastBind], "the positions arrived: drawn again");
+  assert.ok(fd.tracks.k1 && fd.sel === undefined, "filled in without picking the fight");
+  console.log("fdreplays_check ok");
+})().catch((err) => { console.error(err); process.exit(1); });
