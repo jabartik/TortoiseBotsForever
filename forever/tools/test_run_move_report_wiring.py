@@ -120,7 +120,8 @@ class RunMoveReportWiring(unittest.TestCase):
 
     def test_the_skip_count_is_in_the_status_record_and_the_end_line(self):
         record = function_body(self.run_cpp, "h3::Rec RunRecord(RunRec const& rec,")
-        self.assertIn("if (rec.run.moveSkips)\n        out.N(\"skips\", rec.run.moveSkips);", record)
+        self.assertIn("uint32 const skips = rec.run.moveSkips + uint32(rec.run.passedLeftAlive.size());", record)
+        self.assertIn("if (skips)\n        out.N(\"skips\", skips);", record)
         cmd = text("forever/src/host/player/TbPlayerCmdRun.cpp")
         self.assertIn("std::string const skips = DungeonRun::SkipCount(rec.run);", cmd)
         self.assertIn('line += "; " + skips;', cmd)
@@ -133,9 +134,12 @@ class RunMoveReportWiring(unittest.TestCase):
         body = commands[start:commands.index('if (verb == "skip")', start)]
         self.assertIn("RunRec const replyRec = *rec;", body)
         self.assertIn("started.rec->run.moveSkips = replanpolicy::KeptMoveSkips(replyRec.run.moveSkips, started.rec->run.moveSkips);", body)
+        self.assertIn("DungeonRun::CarryPassedLeftAlive(started.rec->run, replyRec.run);", body)
+        self.assertIn("rec->run.passedLeftAlive.clear();", body)
         self.assertLess(body.index("RunRec const replyRec = *rec;"), body.index("StartRun(leader, check.plan"))
         self.assertLess(body.index("StartRun(leader, check.plan"), body.index("started.rec->run.moveSkips ="))
-        self.assertLess(body.index("started.rec->run.moveSkips ="), body.index("NoteReplan(*started.rec"))
+        self.assertLess(body.index("started.rec->run.moveSkips ="), body.index("DungeonRun::CarryPassedLeftAlive("))
+        self.assertLess(body.index("DungeonRun::CarryPassedLeftAlive("), body.index("NoteReplan(*started.rec"))
 
 
 if __name__ == "__main__":

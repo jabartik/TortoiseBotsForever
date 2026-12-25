@@ -2373,6 +2373,44 @@ bool ReadOwnFightUnits(Ctx& c, std::vector<DungeonRun::OwnUnitFact>& ownFight)
     return true;
 }
 
+// The units a pull row passed over and left alive (Run::passedLeftAlive), each resolved by the glue by its guid on the
+// run's map every tick (one object lookup each, at most kMaxPassedLeftAlive): Alive, Dead or Gone, or Unknown when the
+// handle does not resolve. Report only: the policy counts one skip at the end only while it reads Alive (or its last
+// alive read is fresh) and takes the unit off on Dead, Gone, Unknown or no read again.
+bool ReadPassedLeftAliveUnits(Ctx& c, std::vector<DungeonRun::OwnUnitFact>& out)
+{
+    DungeonRun::Run const& run = c.rec->run;
+    if (!c.map || !run.plan || c.map->GetId() != run.plan->map)
+        return false;
+    for (DungeonRun::Run::PassedLeftAlive const& listed : run.passedLeftAlive)
+    {
+        if (out.size() >= DungeonRun::kMaxPassedLeftAlive)
+            break;
+        if (!listed.guid)
+            continue;
+        DungeonRun::OwnUnitFact fact;
+        fact.guid = listed.guid;
+        ObjectGuid guid;
+        if (c.state->handles.Resolve(listed.guid, guid))
+        {
+            Unit* unit = ObjectAccessor::GetUnit(*c.lead, guid);
+            fact.state = !unit ? DungeonRun::OwnUnitState::Gone
+                : !unit->IsAlive() ? DungeonRun::OwnUnitState::Dead : DungeonRun::OwnUnitState::Alive;
+            if (unit)
+            {
+                fact.entry = unit->GetEntry();
+                fact.hostile = !sServerFacade.IsFriendlyTo(unit, c.lead);
+                fact.attackable = !c.judge || c.judge->IsValidAttackTarget(unit);
+                fact.x = unit->GetPositionX();
+                fact.y = unit->GetPositionY();
+                fact.z = unit->GetPositionZ();
+            }
+        }
+        out.push_back(fact);
+    }
+    return true;
+}
+
 // ApplyCombatDrops stops every unit in m_Controlled (CombatStopWithPets): an attackable fight held only by a guardian
 // or totem is this member's too, so the veto read scans the same controlled units SelfDefenceTarget recognizes, under
 // the shared budget. A cut read fails the scan and keeps the drop unread (no drop).
@@ -5782,6 +5820,8 @@ bool ReadFacts(RunRec& rec, uint32 nowMs, DungeonRun::Facts& f, FactsReport* rep
     if (f.leadAlive)
         f.doors = InstanceDoors(rec.run.plan->map);
     ReadStep(c, f);
+    // The units a pull row passed over and left alive: their guids read back every tick, report only (Run::passedLeftAlive).
+    ReadPassedLeftAliveUnits(c, f.passedLeftAliveUnits);
     // The current row's own creatures by spawn id (the chase veto's exemption, Run::standChaseOwnSpawns): the read resolved
     // them for the run's current pull or boss row.
     DungeonRun::KeepChaseOwnSpawns(rec.run, f);

@@ -72680,6 +72680,13 @@ static void TestAPassedLivingUnitIsASkippedRowNotACleared()
         f.units = std::move(units);
         return f;
     };
+    auto directRead = [&](std::uint64_t guid, OwnUnitState state)
+    {
+        Facts f = Party(0);
+        f.seen = true;
+        f.passedLeftAliveUnits = {Held(guid, 4851, 0, state)};
+        return f;
+    };
 
     // Two tries and the passed unit still read alive: skipped, not cleared, one event, one skip; the run end folds it.
     {
@@ -72700,6 +72707,7 @@ static void TestAPassedLivingUnitIsASkippedRowNotACleared()
         CHECK(e != r.runEvents.end() && Has(e->why, "entry=4851") && Has(e->why, "step=0") && Has(e->why, "distance=10"));
         CHECK(r.passedLeftAlive.size() == 1 && Has(SkipCount(r), "1 skip") && Has(StatusLine(r), "|1 skip"));
         Facts endF = Party(60);
+        endF.passedLeftAliveUnits = {Held(7, 4851, 0, OwnUnitState::Alive)};
         for (int i = 0; i < 5 && r.state == State::Running; ++i)
             Tick(r, endF, kTickMs);
         CHECK(r.state == State::Done);
@@ -72780,10 +72788,7 @@ static void TestAPassedLivingUnitIsASkippedRowNotACleared()
         for (std::uint32_t ms = 0; ms < 2 * kPullNoFightMs + 10 * kTickMs && r.step == 0; ms += kTickMs)
             Tick(r, f, kTickMs);
         CHECK(r.step == 1 && r.passedLeftAlive.size() == 1 && Has(SkipCount(r), "1 skip"));
-        Facts killed = Party(0);
-        killed.seen = true;
-        killed.stepFightRead = true;
-        killed.stepFightUnits = {Held(7, 4851, 0, OwnUnitState::Dead)};
+        Facts killed = directRead(7, OwnUnitState::Dead);
         for (int i = 0; i < 5 && r.state == State::Running; ++i)
             Tick(r, killed, kTickMs);
         CHECK(r.state == State::Done && r.passedLeftAlive.empty());
@@ -72839,6 +72844,145 @@ static void TestAPassedLivingUnitIsASkippedRowNotACleared()
         CHECK(r.step == 1);
         CHECK(Has(r.note, "pack cleared") && !Has(r.note, "not cleared"));
         CHECK(skippedEvents(r) == 0 && r.passedLeftAlive.empty());
+    }
+
+    // RespawnedPackClears: a guard RespawnedPackTick put into passed is the row's respawn, never a left-alive skip.
+    {
+        RunTuning const savedTuning = Tuning();
+        RunTuning tuned = savedTuning;
+        tuned.respawnedPackClears = true;
+        SetTuning(tuned);
+        DungeonPlan p = plan();
+        Run r = Start(&p);
+        r.stepDeadSpawns[77] = 100;
+        r.stepDeadSpawnsStep = 0;
+        Facts f = Party(0);
+        UnitFact guard = unit(7, 10.0f);
+        guard.spawnId = 77;
+        guard.spawnRespawnSec = 30;
+        f.units = {guard};
+        f.packClearRepulls = 3;
+        f.stepFightRead = true;
+        f.stepFightUnits = {Held(7, 4851)};
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 1);
+        CHECK(Has(r.note, "pack cleared") && !Has(r.note, "not cleared"));
+        CHECK(r.passedLeftAlive.empty() && r.moveSkips == 0 && skippedEvents(r) == 0);
+        SetTuning(savedTuning);
+    }
+
+    // Despawned corpse: a Gone direct read takes the unit off for good, no skip.
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p);
+        Facts f = factsWith({unit(7, 10.0f)});
+        r.runEvents.clear();
+        for (std::uint32_t ms = 0; ms < 2 * kPullNoFightMs + 10 * kTickMs && r.step == 0; ms += kTickMs)
+            Tick(r, f, kTickMs);
+        CHECK(r.step == 1 && r.passedLeftAlive.size() == 1 && Has(SkipCount(r), "1 skip"));
+        Tick(r, directRead(7, OwnUnitState::Gone), kTickMs);
+        CHECK(r.state == State::Running && r.step == 1 && r.passedLeftAlive.empty() && SkipCount(r).empty());
+        Facts end = Party(60);
+        for (int i = 0; i < 10 && r.state == State::Running; ++i)
+            Tick(r, end, kTickMs);
+        CHECK(r.state == State::Done && r.moveSkips == 0 && !Has(r.note, "skip"));
+    }
+
+    // Killed outside the party's fight: the direct lookup alone reads it dead, and the skip goes with it.
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p);
+        Facts f = factsWith({unit(7, 10.0f)});
+        r.runEvents.clear();
+        for (std::uint32_t ms = 0; ms < 2 * kPullNoFightMs + 10 * kTickMs && r.step == 0; ms += kTickMs)
+            Tick(r, f, kTickMs);
+        CHECK(r.step == 1 && r.passedLeftAlive.size() == 1);
+        Facts dead = directRead(7, OwnUnitState::Dead);
+        CHECK(dead.stepFightUnits.empty() && dead.ownFightUnits.empty());
+        Tick(r, dead, kTickMs);
+        CHECK(r.state == State::Running && r.step == 1 && r.passedLeftAlive.empty());
+        Facts end = Party(60);
+        for (int i = 0; i < 10 && r.state == State::Running; ++i)
+            Tick(r, end, kTickMs);
+        CHECK(r.state == State::Done && r.moveSkips == 0 && !Has(r.note, "skip"));
+    }
+
+    // Grace list lost at a step change: ResetStep drops the fight grace guids, the direct lookup still reads it dead.
+    {
+        DungeonPlan p;
+        p.steps = {PullStep(10.0f, {4851}), Step(PlanStepKind::Move, 60.0f), Step(PlanStepKind::Move, 70.0f)};
+        Run r = Start(&p);
+        Facts f = factsWith({unit(7, 10.0f)});
+        r.runEvents.clear();
+        for (std::uint32_t ms = 0; ms < 2 * kPullNoFightMs + 10 * kTickMs && r.step == 0; ms += kTickMs)
+            Tick(r, f, kTickMs);
+        CHECK(r.step == 1 && r.passedLeftAlive.size() == 1);
+        r.fightGraceGuids.insert(7);
+        r.ownFightGuids.insert(7);
+        Facts change = Party(60);
+        Tick(r, change, kTickMs);
+        CHECK(r.step == 2 && r.fightGraceGuids.empty() && !r.ownFightGuids.count(7));
+        CHECK(r.passedLeftAlive.size() == 1);
+        Tick(r, directRead(7, OwnUnitState::Dead), kTickMs);
+        CHECK(r.passedLeftAlive.empty());
+    }
+
+    // Replan at the row: the list is carried to the restarted run, not folded into moveSkips; a later kill drops it.
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p);
+        Facts f = factsWith({unit(7, 10.0f)});
+        r.runEvents.clear();
+        for (std::uint32_t ms = 0; ms < 2 * kPullNoFightMs + 10 * kTickMs && r.step == 0; ms += kTickMs)
+            Tick(r, f, kTickMs);
+        CHECK(r.step == 1 && r.passedLeftAlive.size() == 1);
+        std::vector<Run::PassedLeftAlive> const kept = r.passedLeftAlive;
+        r.passedLeftAlive.clear(); // the replan stop is given the list off: it must not fold it into moveSkips
+        EndRunEarly(r, "replan");
+        r.passedLeftAlive = kept;
+        CHECK(r.state == State::Done && r.moveSkips == 0 && r.passedLeftAlive.size() == 1);
+        Run restarted = Start(&p);
+        CarryPassedLeftAlive(restarted, r);
+        CHECK(restarted.passedLeftAlive.size() == 1 && Has(SkipCount(restarted), "1 skip"));
+        Tick(restarted, directRead(7, OwnUnitState::Alive), kTickMs);
+        CHECK(restarted.passedLeftAlive.size() == 1);
+        Tick(restarted, directRead(7, OwnUnitState::Dead), kTickMs);
+        CHECK(restarted.passedLeftAlive.empty());
+        Facts end = Party(60);
+        for (int i = 0; i < 10 && restarted.state == State::Running; ++i)
+            Tick(restarted, end, kTickMs);
+        CHECK(restarted.state == State::Done && restarted.moveSkips == 0 && !Has(restarted.note, "skip"));
+    }
+
+    // Resume keeps the list; the unit's later death still takes it off.
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p);
+        Facts f = factsWith({unit(7, 10.0f)});
+        r.runEvents.clear();
+        for (std::uint32_t ms = 0; ms < 2 * kPullNoFightMs + 10 * kTickMs && r.step == 0; ms += kTickMs)
+            Tick(r, f, kTickMs);
+        CHECK(r.step == 1 && r.passedLeftAlive.size() == 1);
+        Pause(r, "test pause");
+        CHECK(r.state == State::Paused && r.passedLeftAlive.size() == 1);
+        CHECK(Resume(r));
+        CHECK(r.state == State::Running && r.passedLeftAlive.size() == 1 && Has(SkipCount(r), "1 skip"));
+        Tick(r, directRead(7, OwnUnitState::Dead), kTickMs);
+        CHECK(r.passedLeftAlive.empty());
+    }
+
+    // Never read alive again for 60 s: taken off, no skip at the run's end either.
+    {
+        DungeonPlan p = plan();
+        Run r = Start(&p);
+        Facts f = factsWith({unit(7, 10.0f)});
+        r.runEvents.clear();
+        for (std::uint32_t ms = 0; ms < 2 * kPullNoFightMs + 10 * kTickMs && r.step == 0; ms += kTickMs)
+            Tick(r, f, kTickMs);
+        CHECK(r.step == 1 && r.passedLeftAlive.size() == 1);
+        r.runMs += kPassedLeftAliveFreshMs + kTickMs; // 61 s past its last alive read
+        Tick(r, Party(0), kTickMs);
+        CHECK(r.passedLeftAlive.empty() && r.moveSkips == 0);
     }
 }
 

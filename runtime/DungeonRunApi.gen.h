@@ -39,6 +39,10 @@ std::string WipeCounts(const Run& r);
 
 std::string SkipCount(const Run& r);
 
+void PrunePassedLeftAlive(Run& r);
+
+void CarryPassedLeftAlive(Run& to, const Run& from);
+
 std::string RunMoveText(const std::string& name, float fx, float fy, float fz, float tx, float ty, float tz,
     const char* rule, const std::string& why);
 

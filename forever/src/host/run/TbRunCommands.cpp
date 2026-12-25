@@ -1067,7 +1067,14 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             return notRestarted(refusal.c_str(), late, *rec);
         if (!Ended(*rec))
         {
+            // A replan is the same run on reloaded rows: its passed-left-alive list is carried to the restarted record
+            // (below), not folded into moveSkips by this stop. Hold it off the stop's EndRunEarly (which folds what it
+            // is given), pruning the units whose last alive read is too old as the run's own end would.
+            DungeonRun::PrunePassedLeftAlive(rec->run);
+            std::vector<DungeonRun::Run::PassedLeftAlive> const replanLeftAlive = rec->run.passedLeftAlive;
+            rec->run.passedLeftAlive.clear();
             StopOutcome const stopped = StopRun(*rec, nowMs, "replan");
+            rec->run.passedLeftAlive = replanLeftAlive;
             if (!stopped.code.empty())
                 return Fail(handler, args, "run", stopped.code, stopped.detail);
             // The in-combat check above reads the same flags in the same call, so the party release never waits here; a start over a record whose
@@ -1092,8 +1099,10 @@ bool HandleRun(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         StartOutcome const started = StartRun(leader, check.plan, nowMs, check.fromStep, check.untilStep, check.untilText);
         if (!started.code.empty())
             return notRestarted(started.code.c_str(), started.detail, replyRec);
-        // A replan is the same run on new plan rows: the walks it skipped stay counted on the restarted record.
+        // A replan is the same run on new plan rows: the walks it skipped and the units it passed left alive stay counted
+        // on the restarted record (its own clock reads them afresh).
         started.rec->run.moveSkips = replanpolicy::KeptMoveSkips(replyRec.run.moveSkips, started.rec->run.moveSkips);
+        DungeonRun::CarryPassedLeftAlive(started.rec->run, replyRec.run);
         NoteReplan(*started.rec, nowMs, int32(check.fromStep), "plan rows reloaded: " + std::to_string(swap.changes) + " changes; restarted at step " +
             std::to_string(check.fromStep));
         Rec end("run");
