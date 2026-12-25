@@ -6,9 +6,12 @@ actions ask it before the cast and turn before it, the glue reads what walks rea
 
 No compiler is needed: `python3 -m unittest tools/test_blink_landing_wiring.py`
 """
+import os
+import sys
 import unittest
 
-from test_blink_idle_guard_wiring import function_body, text
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_blink_idle_guard_wiring import function_body, text  # noqa: E402
 
 KEY = "TortoiseBots.Run.BlinkMindsLanding"
 GLUE = "ai/playerbot/strategy/actions/ReachTargetActions.cpp"
