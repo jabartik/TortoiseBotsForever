@@ -470,7 +470,8 @@ void TestNextCrossingOpensFirst()
     CHECK(Sent(w.Ticks(r, 130.0f), "open entry:170570@150.0,0.0,0.0 Tanky"));
 }
 
-// Two doors in one leg: the party goes on when nobody can open the first, and opens the other when it gets there.
+// Two needs in one leg, the next door one nobody can open: as before the party walks on (one event), and the other door
+// is opened once the lead is past the first.
 void TestDoorNobodyOpensThenNext()
 {
     TwoDoors w({80.0f, 200.0f}, true, 11000);
@@ -483,8 +484,8 @@ void TestDoorNobodyOpensThenNext()
     orders = w.Ticks(r, 130.0f);
     CHECK(Sent(orders, "open entry:170570@150.0,0.0,0.0 Tanky"));
     CHECK(!Sent(orders, "open entry:170560"));
-    CHECK(TakeRunEvents(r).empty());
-    CHECK(r.doorWalkedThrough == 0);
+    CHECK(TakeRunEvents(r).size() == 1);
+    CHECK(r.doorWalkedThrough == 1);
 }
 
 // The door watch is on the second door when a member left behind waits at the first, shut again: the waited gate gets
@@ -587,7 +588,8 @@ int main()
         CHECK(r.legNeedDecided.count(1) == 1 && !(r.state == State::Paused && r.doorPaused));
         ++cases;
     }
-    // The route can pass a let-go door. Only a sighting from the door watch counts it.
+    // Bots only, no opener: the door is let go without an event; once the lead stands behind the shut door comes the
+    // door-walked-through event, the counter in status and end line. A second tick adds nothing.
     {
         DungeonPlan plan = DoorPlan(false);
         Run r = Start(&plan);
@@ -596,9 +598,10 @@ int main()
         CHECK(TakeRunEvents(r).empty() && r.doorWalkedThrough == 0);
         f.leadX = 57.0f;
         Tick(r, f);
-        CHECK(TakeRunEvents(r).empty() && r.doorWalkedThrough == 0);
-        NoteDoorCrossing(r, 170560);
-        NoteDoorCrossing(r, 170560);
+        std::vector<Run::EventNote> const events = TakeRunEvents(r);
+        CHECK(events.size() == 1 && events[0].name == "door-walked-through");
+        Tick(r, f);
+        CHECK(TakeRunEvents(r).empty());
         CHECK(r.doorWalkedThrough == 1);
         CHECK(DoneNote(r) == "plan done (1 door walked through)");
         CHECK(StatusLine(r).find("|door-walked-through 1") != std::string::npos);

@@ -141,7 +141,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - `TortoiseBots.Run.HoldClearOfIdle`: flee, `blink back`, climbs to another floor and formation places also keep clear of sleeping groups
 - `TortoiseBots.Run.OwnStepsShutDoors` (on by default in bot-led runs): a bot's own steps cross no shut door; the run's orders and returns stay free
 - A run reports each shut door a bot walked through (`door-walked-through`), and an enemy it passed alive (`pull-skipped`) instead of calling the group cleared
-- Dungeon runs count a shut door only when a bot’s own track passes through the solid door from one side to the other.
+- `door-walked-through` is no longer written for a bot that stops in front of a shut door, and a bot standing in a gate as it shuts is no longer missed: a door counts as crossed when the bot passes its middle
 - New `TortoiseBots.Run.RetryRefusedMove` (on by default in bot-led runs): a bot-led five-man run orders a move refused as unreachable again up to 3 times, 2 s apart, before it pauses.
 - A dungeon run that waits at a locked door goes on by itself once you have opened it, and `.bot run resume` works there too
 
