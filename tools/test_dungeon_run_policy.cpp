@@ -69468,6 +69468,9 @@ static void TestLeftToLaterRowInTheReadLists()
     UnitFact hitting = him;
     hitting.engaged = true;
     CHECK(!UnitLeftToLaterRow(home, hitting));
+    hitting.engaged = false;
+    hitting.hitsParty = true;
+    CHECK(!UnitLeftToLaterRow(home, hitting));
     for (int way = 0; way < 3; ++way) // the engaged read, the party's attackers, a member's own list
     {
         Facts f = home;
