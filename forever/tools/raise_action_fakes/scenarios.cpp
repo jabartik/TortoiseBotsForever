@@ -393,8 +393,8 @@ struct Stage
         NewTick(ai.partyWays_, 0);
         int const before = g_world.searches;
         g_walk = Walk();
-        if (action->isUseful() && bot.GetDistance(&body) > 30.0f - 0.5f)
-            action->MoveIntoRange(&body, 30.0f);
+        if (action->isUseful() && bot.GetDistance(action->target) > 30.0f - 0.5f)
+            action->MoveIntoRange(action->target, 30.0f);
         worstTick = std::max(worstTick, g_world.searches - before);
         if (!g_walk.checked)
             return;
@@ -760,7 +760,7 @@ static void TheReasonIsSaidInWords()
 // The player lies dead farther off than a bot: the target value picks him and the action walks to him.
 static void ADeadPlayerIsRaisedBeforeANearerBot()
 {
-    Stage s(100.0f); // Tick measures the reach to the stage body, which lies where the player does
+    Stage s(100.0f);
     Player nearer;
     nearer.guid.id = 5;
     nearer.x = 50.0f;
