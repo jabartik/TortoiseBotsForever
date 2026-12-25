@@ -66,6 +66,7 @@
 #include "host/run/TbRunWipeNotePure.h"
 #include "playerbot/strategy/actions/MoveToTravelTargetAction.h"
 #include "playerbot/SideRoomGlue.h"
+#include "playerbot/StandLeashSummonGlue.h"
 #include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "runtime/DecisionCapture.h"
@@ -3023,7 +3024,8 @@ bool StandPullBlockerStill(Player* tank, ObjectGuid const& blockerGuid, Unit* ta
         return false;
     bool const qualifies = tank->IsHostileTo(creature) && creature->HasReactState(REACT_AGGRESSIVE) &&
         !creature->IsNeutralToAll() &&
-        ai::StandLeashUnitIsIdle(creature->GetVictim() != nullptr, creature->IsInCombat(), false, creature->IsInEvadeMode());
+        ai::StandLeashUnitIsIdle(creature->GetVictim() != nullptr, creature->IsInCombat(), false, creature->IsInEvadeMode()) &&
+        !ai::StandLeashSummonInFight(tank, creature);
     float const wake = ai::AggroWakeRangeYd(creature->GetAttackDistance(tank), creature->m_CombatDistance,
         creature->GetCombatReach(), tank->GetCombatReach());
     float const fromBlocker = ai::StandPullLeashDistance(target->GetPositionX(), target->GetPositionY(),

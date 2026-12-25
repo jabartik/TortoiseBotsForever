@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Dungeon runs: what a fighting enemy summons is no longer taken for a sleeping pack, so bots do not stand back from it (the Illusionary Tutor's projections in Scholomance held a rogue behind a doorway)
 - A chat command that waits (a delayed one) is dropped when its sender has logged out in the meantime; the bot no longer keeps a pointer to him, which could crash the server.
 - Dungeon runs: the wait at a shut gate stays on when a player in the party of a bot-led run is its group leader
 - Dungeon runs: a bot walking to its formation station now waits at a shut gate like a follower, and is counted as waiting
@@ -15,6 +16,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Dungeon runs: with `OwnStepsShutDoors` and `FollowShutDoorWaitSec` a healer is no longer walked through a shut gate to get sight of the fighting tank; he waits and goes when it opens
 - Dungeon runs: a party raised without a full wipe walks back to the last point when the way is 200 yd or less; before, all five were teleported.
 - With `TortoiseBots.Run.BossDeadNeedsRecord` (off) a dungeon run does not tick off a boss that only falls for a moment: it needs the instance's record, or 20 s dead (#1319)
+- With `TortoiseBots.Run.BossDeadNeedsRecord` (off) a start inside a dungeon, after a server restart too, does not take a dead boss body as cleared when the instance record says not done (#1319)
+- A pool bot in a party whose real player logged out now waits `TortoiseBots.Slice.MasterGraceSeconds` (300 s) before it leaves, in a dungeon or raid too; before, 90 s (#1319)
 - A healer that cannot reach your dead member stays with you instead of walking to and fro; it looks again when something has moved, else after 20 s.
 - Blackfathom Deeps: proven route (394 steps, no deaths, 25 December): walks round the pools and keeps clear of the shut portal (#1265)
 - With `TortoiseBots.Run.MemberFloorRescue` (off) a bot on a lift, in a jump or in a fall is no longer brought up; one under the floor still is after 3 s (#1319)
@@ -218,6 +221,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Fixes
 
+- `.bot dungeon` now brings your bots also after a teleport to another continent and a bot that was still loading; one line names any that did not come, and why.
 - Hazard timings (`AiPlayerbot.ReactionMetrics`) count a bot still in a cloud at a run's end once, and only its time inside the run.
 - Switching the 3D view's path capture off clears its paths at once, and bot pool recovery logs the pool accounts it leaves alone.
 - 3D view and fight debugger: the recording hint names `.tb trace`, a refused keep or delete says why, and a long fight's saved replay keeps early decisions.

@@ -1093,8 +1093,7 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         Refuse(player, "summon", CodeOf(right.verdict), "you may not summon that bot");
         return true;
     }
-    if (player->InBattleground() || (player->GetMap() && player->GetMap()->IsBattlegroundOrArena()) || bot->InBattleground() ||
-        (bot->GetMap() && bot->GetMap()->IsBattlegroundOrArena()))
+    if (SummonBarredByBattleground(player, bot))
     {
         Refuse(player, "summon", "in-battleground", "a battleground is not a place to summon to or from");
         return true;
@@ -2301,6 +2300,12 @@ bool MaySummonFromParty(Player* requester, Player* bot)
     Group* const group = requester->GetGroup();
     bool const sameGroup = group && bot->GetGroup() == group;
     return DecideSummon(caller, FactsOf(requester, bot, scope), sameGroup).verdict == Verdict::Allowed;
+}
+
+bool SummonBarredByBattleground(Player* requester, Player* bot)
+{
+    return requester->InBattleground() || (requester->GetMap() && requester->GetMap()->IsBattlegroundOrArena()) || bot->InBattleground() ||
+        (bot->GetMap() && bot->GetMap()->IsBattlegroundOrArena());
 }
 
 bool MayRevive(Player* requester, Player* bot)

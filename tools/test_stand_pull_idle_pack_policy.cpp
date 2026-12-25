@@ -11,6 +11,23 @@
 
 #define CHECK(x) do { if (!(x)) { std::cerr << "Assertion failed at line " << __LINE__ << ": " #x "\n"; std::exit(1); } } while (0)
 
+// A unit as the summon rule reads it: the summoner or the creator as looked up, and whether it fights the member's party.
+struct Maker
+{
+    bool alive = true;
+    bool inCombat = false;
+    bool withParty = false;
+    float awayYd = 5.0f; // from the unit it made
+    bool IsAlive() const { return alive; }
+    bool IsInCombat() const { return inCombat; }
+};
+
+static bool SummonInFight(Maker* summoner, Maker* creator)
+{
+    return ai::StandLeashMakerInFight<Maker>({summoner, creator}, [](Maker* maker) { return maker->awayYd; },
+        [](Maker* maker) { return maker->withParty; });
+}
+
 static ai::StandPullLeash Leash(float x = 0.0f, float y = 0.0f, float z = 0.0f)
 {
     ai::StandPullLeash l;
@@ -368,6 +385,25 @@ int main()
         ai::StandPullIdlePack const flat = Pack(256.015f, 136.885f, 95.922f, 15.5f, 0.0f);
         CHECK(!ai::StandPullTargetNearIdlePack(258.7f, 139.9f, 109.8f, &below, 1, 5.0f));
         CHECK(ai::StandPullTargetNearIdlePack(258.7f, 139.9f, 109.8f, &flat, 1, 5.0f));
+    }
+    // Scholomance 12-25: the Illusionary Tutor's Spectral Projections (11263) stand with no victim and out of combat beside the
+    // Tutor who fights the party. A unit whose fighting summoner or creator made it is no sleeping pack.
+    {
+        Maker tutor{true, true, true};
+        Maker warlock{true, false, false};   // a sleeping caster: his imp stands beside him
+        Maker elsewhere{true, true, false};  // in combat, but not with this party
+        Maker dead{false, true, true};       // a dead summoner leaves what it made to its own state
+        CHECK(SummonInFight(&tutor, nullptr));       // the projection of a fighting caster
+        CHECK(SummonInFight(nullptr, &tutor));       // the creator alone
+        CHECK(!SummonInFight(&warlock, &warlock));   // the pet of a sleeping caster
+        CHECK(!SummonInFight(nullptr, nullptr));     // a script's group with no summoner, or one that is gone
+        CHECK(!SummonInFight(&elsewhere, nullptr));  // a summoner in another fight
+        CHECK(!SummonInFight(&dead, &dead));         // summoner dead
+        // Only what stands within 40 yd of its fighting maker: farther away it is still a sleeping pack.
+        Maker near{true, true, true, 39.0f};
+        Maker far{true, true, true, 41.0f};
+        CHECK(SummonInFight(&near, nullptr));
+        CHECK(!SummonInFight(&far, &far));
     }
     return 0;
 }

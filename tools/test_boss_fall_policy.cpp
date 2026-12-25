@@ -1,5 +1,6 @@
 // TortoiseBots.Run.BossDeadNeedsRecord through Tick: a boss that is only down for a moment is not dead.
 //   g++ -std=c++17 -I. -Iruntime -Wall -Wextra tools/test_boss_fall_policy.cpp -o /tmp/test_boss_fall && /tmp/test_boss_fall
+#include "../forever/src/host/run/TbRunMidBindPure.h"
 #include "../runtime/DungeonRunPolicy.h"
 
 #include <cstdlib>
@@ -237,8 +238,62 @@ static void TestKeyOff()
     CHECK(Rose(r) == 0);
 }
 
+// A resume asks the record again: a body it denies is still not counted.
+static void TestResumeStillAsksTheRecord()
+{
+    Key(true);
+    DungeonPlan const plan = Plan();
+    Run r = Start(&plan, 0);
+    Facts fight = Fight({kBoss});
+    fight.bossEncounterKnown = true;
+    for (std::uint32_t t = 0; t < 3000; t += kTickMs)
+        Tick(r, fight);
+    r.pulls = 1;
+    Facts down = Down();
+    down.bossEncounterKnown = true;
+    CHECK(!Stays(r, down, 130000));
+    CHECK(r.step == 0 && r.state == State::Paused);
+    CHECK(Resume(r));
+    for (std::uint32_t t = 0; t < 60000; t += kTickMs)
+        Tick(r, down);
+    CHECK(r.step == 0);
+}
+
+// The read a start inside the dungeon takes (after a server restart there is no run, only the instance): with the key
+// on the record decides where there is one; without a record, and with the key off, the body counts as before.
+static void TestStartReadAsksTheRecord()
+{
+    namespace MB = TortoiseBots::run::midbind;
+    using MB::BossRecord;
+    using S = MB::StepState;
+    for (bool dead : {false, true})
+        for (BossRecord record : {BossRecord::None, BossRecord::Done, BossRecord::NotDone})
+        {
+            S const off = dead || record == BossRecord::Done ? S::Done : S::Live;
+            CHECK(MB::BossStepState(dead, record, false) == off);
+        }
+    CHECK(MB::BossStepState(true, BossRecord::NotDone, true) == S::Live);
+    CHECK(MB::BossStepState(false, BossRecord::NotDone, true) == S::Live);
+    CHECK(MB::BossStepState(true, BossRecord::Done, true) == S::Done);
+    CHECK(MB::BossStepState(false, BossRecord::Done, true) == S::Done);
+    CHECK(MB::BossStepState(true, BossRecord::None, true) == S::Done);
+    CHECK(MB::BossStepState(false, BossRecord::None, true) == S::Live);
+    // A dead boss body the record denies, with a cleared pack behind it: the start is that boss row.
+    for (bool on : {false, true})
+    {
+        std::vector<MB::StepObs> steps(3);
+        steps[0].state = S::Done;
+        steps[1].state = MB::BossStepState(true, BossRecord::NotDone, on);
+        steps[2].state = S::Live;
+        MB::StartPick const pick = MB::ChooseStart(steps, true, 0, 0, 0);
+        CHECK(pick.use && pick.start == (on ? 1u : 2u));
+    }
+}
+
 int main()
 {
+    TestResumeStillAsksTheRecord();
+    TestStartReadAsksTheRecord();
     TestKeyOff();
     TestFallsAndStandsUp(5);
     TestFallsAndStandsUp(40);

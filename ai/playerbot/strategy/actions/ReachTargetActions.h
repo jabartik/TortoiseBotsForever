@@ -28,6 +28,7 @@
 #include "playerbot/policy/combat/EvadeChasePolicy.h"
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/LedgeHoldGlue.h"
+#include "playerbot/StandLeashSummonGlue.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/strategy/values/PossibleTargetsValue.h"
 #include "playerbot/strategy/values/AttackersValue.h"
@@ -995,7 +996,7 @@ namespace ai
                     Unit* unit = ai->GetUnit(guid);
                     Creature* creature = unit ? unit->ToCreature() : nullptr;
                     if (!creature || unit == target || !sServerFacade.IsAlive(unit) || unit->IsFriendlyTo(bot) ||
-                        unit->IsInCombat() || unit->GetVictim())
+                        unit->IsInCombat() || unit->GetVictim() || ai::StandLeashSummonInFight(bot, creature))
                         continue;
                     float const wakeRadius = ai::AggroWakeRangeYd(creature->GetAttackDistance(bot),
                         creature->m_CombatDistance, creature->GetCombatReach(), bot->GetCombatReach());
