@@ -2300,6 +2300,10 @@ struct HazardReadBudget
 // stay walk rests while he is inside a ring, another action took its place, or the move was refused).
 enum class HazardHold : std::uint8_t { None, Player, Spirit, Control, UrgentHeal, Feign, Channel, Cast, Seated };
 
+// How near a shut gate the lead bot waits, and how near the point of its walk back lies (the host names it,
+// MemberFact::doorWaitBack).
+constexpr float kGateWaitBackYd = 15.0f;
+
 struct MemberFact
 {
     std::string name;
@@ -61113,8 +61117,7 @@ inline std::string HopStayFollow(Run& r, const Facts& f, std::string out)
 }
 
 // TortoiseBots.Run.FollowShutDoorWaitSec (0, a raid or a player-led run: no member ever reads doorWait and gateWaitOn is false, so
-// nothing here runs): how near the gate the lead bot waits, and the room a walk back to it keeps from an unpulled pack.
-constexpr float kGateWaitBackYd = 15.0f;
+// nothing here runs): the room a walk back to the gate (kGateWaitBackYd) keeps from an unpulled pack.
 constexpr float kGateWaitPackYd = 25.0f;
 constexpr float kGateTrailStepYd = 3.0f;
 constexpr std::size_t kGateTrailCap = 64;
