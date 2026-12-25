@@ -106,7 +106,7 @@ def _overwrites(masked):
     return bool(m) and not all(re.fullmatch(r'\s*`?(\w+)`?\s*=\s*`?\1`?\s*', part) for part in m.group(1).split(','))
 
 
-def problems(text):
+def problems(text, name=None):
     """One line per statement of a migration that takes plan rows away without comparing their content."""
     statements = _sql_statements(text)
     changes = []
@@ -175,6 +175,10 @@ def problems(text):
     return found
 
 
+def unmet(files, skip=()):
+    return []
+
+
 def exceptions():
     with open(EXCEPTIONS, encoding='utf-8') as f:
         return [line.strip() for line in f if line.strip() and not line.startswith('#')]
@@ -190,6 +194,13 @@ class Repository(unittest.TestCase):
                 with open(path, encoding='utf-8') as f:
                     found += [f'{name}: {p}' for p in problems(f.read())]
         self.assertEqual(found[:20], [], f'{len(found)} statement(s); guard them with forever/tools/route_guard.py')
+
+    def test_new_guards_hold_on_the_rows_the_earlier_files_leave(self):
+        texts = []
+        for path in sorted(glob.glob(os.path.join(SQL_DIR, '*.sql'))):
+            with open(path, encoding='utf-8') as f:
+                texts.append((os.path.basename(path), f.read()))
+        self.assertEqual(unmet(texts, skip=set(exceptions())), [])
 
     def test_exceptions_are_merged_files_that_need_it(self):
         names = exceptions()
@@ -220,7 +231,18 @@ def step(seq, x=1.5, radius=10.0, comment='made up'):
 
 
 STEPS = [step(0), step(1, x=-1234.5678, comment="it's a, \\ test ; AND OR é"), step(2)]
-STEP_GUARD = G.guard_sql('g', [('ai_dungeon_step', {'plan': 'probe'}, STEPS)])
+NAME = '2027_01_01_00_tortoisebots_plan_probe_route.sql'
+
+
+def guard_of(scopes):
+    return G.guard_sql('g', scopes, NAME, 33)
+
+
+def whole(body):
+    return 'START TRANSACTION;\n' + body + '\nCOMMIT;\n'
+
+
+STEP_GUARD = guard_of([('ai_dungeon_step', {'plan': 'probe'}, STEPS)])
 COUNT_GUARD = ("SET @g := (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'probe');\n"
                "SET @g := @g = 3 AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'probe' AND `leg` = 0 "
                "AND `seq` = 0 AND `kind` = 'move' AND ABS(`x` - (1.5)) < 0.005) = 1;\n")
@@ -230,53 +252,88 @@ REPLACE = ("DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe';\n"
 
 
 class Rule(unittest.TestCase):
-    def assertRefused(self, sql):
-        self.assertTrue(problems(sql), sql)
+    def assertRefused(self, body, because=''):
+        found = problems(whole(body), NAME)
+        self.assertTrue(any(because in p for p in found), f'{found}\n{body}')
+
+    def assertAccepted(self, body):
+        self.assertEqual(problems(whole(body), NAME), [])
 
     def test_counts_only_are_refused(self):
-        self.assertRefused(COUNT_GUARD + REPLACE)
-        self.assertRefused("DELETE FROM `ai_dungeon_step` WHERE `plan` = 'probe';")
+        self.assertRefused(COUNT_GUARD + REPLACE, 'comparing')
+        self.assertRefused("DELETE FROM `ai_dungeon_step` WHERE `plan` = 'probe';", 'comparing')
         self.assertRefused(COUNT_GUARD + "DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe' AND `leg` = 0 "
-                                         "AND `seq` = 0;")
+                                         "AND `seq` = 0;", 'comparing')
 
     def test_the_content_guard_is_accepted(self):
-        self.assertEqual(problems(STEP_GUARD + REPLACE), [])
-        narrowed = STEP_GUARD + "SET @g := @g = 1 AND (SELECT COUNT(*) FROM `ai_dungeon_leg`) > 0;\n"
-        self.assertEqual(problems(narrowed + REPLACE), [])
+        self.assertAccepted(STEP_GUARD + REPLACE)
+        narrowed = STEP_GUARD.replace('INSERT INTO `ai_route_skip`',
+                                      "SET @g := @g = 1 AND (SELECT COUNT(*) FROM `ai_dungeon_leg`) > 0;\n"
+                                      'INSERT INTO `ai_route_skip`')
+        self.assertAccepted(narrowed + REPLACE)
 
     def test_the_guard_must_cover_the_rows_it_deletes(self):
-        self.assertRefused(STEP_GUARD + "DELETE FROM `ai_dungeon_step_unit` WHERE @g = 1 AND `plan` = 'probe';")
-        self.assertRefused(STEP_GUARD + "DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'other';")
-        self.assertRefused(STEP_GUARD + "DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `leg` = 0;")
+        def refused(delete):
+            self.assertRefused(STEP_GUARD + delete, 'comparing')
+
+        refused("DELETE FROM `ai_dungeon_step_unit` WHERE @g = 1 AND `plan` = 'probe';")
+        refused("DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'other';")
+        refused("DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `leg` = 0;")
         self.assertRefused(STEP_GUARD + "DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe' OR 1 = 1;")
         self.assertRefused(STEP_GUARD + "DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe' || 1;")
-        self.assertRefused(STEP_GUARD + "SET @g := 1;\n" + REPLACE)
-        self.assertRefused(STEP_GUARD + "SET @g := @g = 1 AND 0 OR 1;\n" + REPLACE)
-        self.assertRefused(STEP_GUARD.replace('QUOTE(`comment`)', "''") + REPLACE)
-        legs = G.guard_sql('g', [('ai_dungeon_step', {'plan': 'probe', 'leg': [1, 2]}, STEPS)])
-        self.assertEqual(problems(legs + "DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe' "
-                                         "AND `leg` = 2;"), [])
-        self.assertRefused(legs + "DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe' AND `leg` IN (2,3);")
+        self.assertRefused(STEP_GUARD + "SET @g := 1;\n" + REPLACE, 'comparing')
+        self.assertRefused(STEP_GUARD + "SET @g := @g = 1 AND 0 OR 1;\n" + REPLACE, 'comparing')
+        self.assertRefused(STEP_GUARD.replace('QUOTE(`comment`)', "''") + REPLACE, 'comparing')
+        legs = guard_of([('ai_dungeon_step', {'plan': 'probe', 'leg': [1, 2]}, STEPS)])
+        self.assertAccepted(legs + "DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe' AND `leg` = 2;")
+        self.assertRefused(legs + "DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe' AND `leg` IN (2,3);",
+                           'comparing')
 
     def test_every_table_needs_its_own_scope(self):
         tactic = "DELETE FROM `ai_boss_tactic` WHERE @g = 1 AND `map` = 33;"
-        self.assertRefused(STEP_GUARD + REPLACE + tactic)
-        both = G.guard_sql('g', [('ai_dungeon_step', {'plan': 'probe'}, STEPS), ('ai_boss_tactic', {'map': 33}, [])])
-        self.assertEqual(problems(both + REPLACE + tactic), [])
+        self.assertRefused(STEP_GUARD + REPLACE + tactic, 'comparing')
+        both = guard_of([('ai_dungeon_step', {'plan': 'probe'}, STEPS), ('ai_boss_tactic', {'map': 33}, [])])
+        self.assertAccepted(both + REPLACE + tactic)
         self.assertEqual(problems("DELETE FROM `ai_boss_tactic` WHERE `map` = 33;"), [])
 
+    def test_an_insert_of_a_guarded_file_takes_the_guard(self):
+        delete = "DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe';\n"
+        head = 'INSERT INTO `ai_dungeon_step` (`plan`,`leg`,`seq`,`kind`) '
+        for insert in (head + "VALUES ('probe',0,0,'move');",
+                       head.replace('INSERT', 'INSERT IGNORE') + "VALUES ('probe',0,0,'move');",
+                       head + "SELECT 'probe',0,0,'move' FROM DUAL;",
+                       head + "SELECT 'probe',0,0,'move' FROM DUAL WHERE @other = 1;",
+                       head + "SELECT 'probe',0,0,'move' FROM DUAL WHERE @g = 1 OR 1;",
+                       head + "SELECT 'probe',0,0,'move' FROM DUAL WHERE @g = 1 UNION SELECT 'probe',0,1,'move';",
+                       "INSERT INTO `ai_dungeon_leg` (`plan`,`leg`) VALUES ('probe',0);"):
+            self.assertRefused(STEP_GUARD + delete + insert, 'INSERT')
+
+    def test_a_guarded_file_is_one_transaction(self):
+        for text in (STEP_GUARD + REPLACE, 'START TRANSACTION;\n' + STEP_GUARD + REPLACE,
+                     REPLACE + whole(STEP_GUARD), STEP_GUARD + whole(REPLACE) + REPLACE,
+                     whole(STEP_GUARD + 'COMMIT;\nSTART TRANSACTION;\n' + REPLACE),
+                     whole(STEP_GUARD + 'CREATE TABLE IF NOT EXISTS `t` (`a` int);\n' + REPLACE)):
+            self.assertTrue(any('transaction' in p for p in problems(text, NAME)), text)
+
+    def test_a_content_guard_records_its_skip(self):
+        record = STEP_GUARD[STEP_GUARD.index('INSERT INTO `ai_route_skip`'):STEP_GUARD.index('SELECT @g AS')]
+        self.assertRefused(STEP_GUARD.replace(record, '') + REPLACE, 'ai_route_skip')
+        self.assertRefused(STEP_GUARD.replace(NAME, 'another_file.sql') + REPLACE, 'ai_route_skip')
+        self.assertRefused(STEP_GUARD + "SET @g := @g = 1 AND 0;\n" + REPLACE, 'ai_route_skip')
+        self.assertRefused(STEP_GUARD + STEP_GUARD.replace('@g', '@h') + REPLACE, 'one guard')
+
     def test_updates_and_other_verbs(self):
-        self.assertEqual(problems("UPDATE `ai_dungeon_step` SET `z` = 2 WHERE `plan` = 'probe' AND `leg` = 0 AND "
-                                  "`seq` = 0 AND ABS(`z` - (1)) < 0.005;"), [])
+        self.assertAccepted("UPDATE `ai_dungeon_step` SET `z` = 2 WHERE `plan` = 'probe' AND `leg` = 0 AND "
+                            "`seq` = 0 AND ABS(`z` - (1)) < 0.005;")
         self.assertRefused("UPDATE `ai_dungeon_step` SET `z` = 2 WHERE `plan` = 'probe' AND `leg` = 0 AND `seq` = 0;")
         self.assertRefused(COUNT_GUARD + "UPDATE `ai_dungeon_step` SET `seq` = `seq` + 1000 WHERE @g = 1 AND "
                                          "`plan` = 'probe' AND `seq` BETWEEN 1 AND 9;")
         self.assertRefused("REPLACE INTO `ai_dungeon_step` (`plan`) VALUES ('probe');")
         self.assertRefused("INSERT INTO `ai_dungeon_step` (`plan`) VALUES ('probe') ON DUPLICATE KEY UPDATE `x` = 1;")
         self.assertRefused('TRUNCATE TABLE `ai_dungeon_step`;')
-        self.assertEqual(problems("INSERT IGNORE INTO `ai_dungeon_step` (`plan`) VALUES ('probe');"), [])
-        self.assertEqual(problems("INSERT INTO `ai_dungeon_step` (`plan`) VALUES ('probe') ON DUPLICATE KEY UPDATE "
-                                  "`seq` = `seq`;"), [])
+        self.assertAccepted("INSERT IGNORE INTO `ai_dungeon_step` (`plan`) VALUES ('probe');")
+        self.assertAccepted("INSERT INTO `ai_dungeon_step` (`plan`) VALUES ('probe') ON DUPLICATE KEY UPDATE "
+                            "`seq` = `seq`;")
 
     def test_a_guard_on_every_column_of_the_rows_is_accepted(self):
         where = ' AND '.join(f'`{c}` IS NULL' if c not in STEPS[0] else
@@ -285,13 +342,26 @@ class Rule(unittest.TestCase):
                              for c, k, _n in G.COLUMNS['ai_dungeon_step'])
         guard = f'SET @g := (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE {where});\n'
         delete = "DELETE FROM `ai_dungeon_step` WHERE `plan` = 'probe' AND `leg` = 0 AND `seq` = %d AND @g = 1;"
-        self.assertEqual(problems(guard + delete % 0), [])
-        self.assertRefused(guard + delete % 1)
+        self.assertAccepted(guard + delete % 0)
+        self.assertRefused(guard + delete % 1, 'comparing')
+
+    def test_a_wrong_expected_value_fails(self):
+        earlier = ''.join(Database.insert('ai_dungeon_step', row) for row in STEPS)
+        delete = "DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe';\n"
+        right = whole(STEP_GUARD + delete)
+        self.assertEqual(unmet([('2027_01_01_00_a.sql', earlier), (NAME, right)]), [])
+        stale = whole(guard_of([('ai_dungeon_step', {'plan': 'probe'}, STEPS[:2])]) + delete)
+        for text in (stale, whole(guard_of([('ai_dungeon_step', {'plan': 'probe'}, STEPS),
+                                             ('ai_boss_tactic', {'map': 33}, '1:5')]) + delete)):
+            found = unmet([('2027_01_01_00_a.sql', earlier), (NAME, text)])
+            self.assertTrue(found and NAME in found[0], found)
+        counted = whole(COUNT_GUARD.replace('@g = 3', '@g = 4') + delete)
+        self.assertTrue(unmet([('2027_01_01_00_a.sql', earlier), (NAME, counted)]))
 
     def test_the_plan_replay_reads_the_guard(self):
         import test_plan_rows_forever as T
         rows = {(s['leg'], s['seq']): dict(s) for s in STEPS}
-        sql = STEP_GUARD + "DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe';\n"
+        sql = whole(STEP_GUARD + "DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe';")
         self.assertEqual(T.apply_migration(rows, [], sql, 'probe')[0], {})
         rows[(0, 2)]['radius'] = 12.0
         self.assertEqual(T.apply_migration(rows, [], sql, 'probe')[0], rows)
@@ -342,7 +412,7 @@ class Database(unittest.TestCase):
         extra = dict(step(3, x=0.0005), y=-0.0005, z=1.0625, radius=1234567.0, ledge='NULL', stand_leash_yd=2.5,
                      patrol_wait_s=0, hook='', flags=4294967295, comment='')
         rows = STEPS + [extra]
-        guard = G.guard_sql('g', [('ai_dungeon_step', {'plan': 'probe'}, rows)])
+        guard = guard_of([('ai_dungeon_step', {'plan': 'probe'}, rows)])
         self.assertEqual(self.held(rows, guard), '1')
         value = self.sql(G.value_sql('ai_dungeon_step', {'plan': 'probe'}))[0]
         self.assertEqual(value, G.checksum('ai_dungeon_step', {'plan': 'probe'}, rows))

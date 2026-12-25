@@ -131,9 +131,17 @@ def value_sql(table, where):
     return _select(table, where) + ';'
 
 
-def guard_sql(var, scopes):
+def record_sql(var, file, map_id):
+    """The row that keeps a skip visible: the server names it when it loads the plans. A file that was applied once
+    never turns into a skipped one by a second run."""
+    return (f'INSERT INTO `ai_route_skip` (`file`, `map`, `skipped`) SELECT {_literal(file)}, {int(map_id)}, '
+            f'@{var} = 0 FROM DUAL ON DUPLICATE KEY UPDATE `skipped` = LEAST(`skipped`, @{var} = 0);')
+
+
+def guard_sql(var, scopes, file, map_id):
     """The guard statements: `@var` is 1 only when every scope holds exactly the expected rows. `scopes` is a list
-    of (table, {column: value or list}, expected rows or the string value_sql() gave)."""
+    of (table, {column: value or list}, expected rows or the string value_sql() gave). `file` is the name of the
+    migration itself and `map_id` its dungeon, for the record of a skip."""
     lines = []
     for table, where, expected in scopes:
         want = expected if isinstance(expected, str) else checksum(table, where, expected)
@@ -141,7 +149,7 @@ def guard_sql(var, scopes):
         lines.append(f"SET @{var} := {keep}({_select(table, where)}) = '{want}';")
     if not lines:
         raise ValueError('a guard needs at least one scope')
-    return '\n'.join(lines + [f'SELECT @{var} AS guard_expect_1;']) + '\n'
+    return '\n'.join(lines + [record_sql(var, file, map_id), f'SELECT @{var} AS guard_expect_1;']) + '\n'
 
 
 _STATEMENT = re.compile(
