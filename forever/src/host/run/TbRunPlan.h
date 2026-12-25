@@ -94,6 +94,8 @@ bool StandPullAwayOwnUnit(Player* member, Unit* unit);
 // the row's own units walks it, or the row's fight record marking it a survivor), or AiPlayerbot.DungeonRunStandPullLeash is
 // 0 (no new key). Read by the
 // tank's own reach (ReachTargetActions.cpp StandChaseVetoHeld). Same lock-free read as above.
+// The member's running run is moving the party out of the shooters' sight or holding it there (LosPull Go / Hold).
+bool SightPullOfMember(Player* member);
 bool StandChaseVetoOfMember(Player* member, Unit* target, ai::StandChaseVeto& out);
 
 // fu-holdleash: the sweeping hold's fight leash for the tank of the bot-led running run it leads (DungeonRun::HoldTankLeashFor): the
@@ -118,6 +120,9 @@ bool LedgeHoldRowOfMember(Player* member, ai::LedgeHold& hold);
 // The line the hazard rest's walk-out keeps to: LedgeHoldRowOfMember's, and between rows (Begin, Rest, Gather) the line of the row just
 // fought when the current one has none (ai::LedgeHoldRowBefore).
 bool LedgeHoldHazardRowOfMember(Player* member, ai::LedgeHold& hold);
+// #1265: where the member's running run fights now: the current stand-pull row's fight point (else its stand), on any other row
+// where the tank stood when this fight began. False: no run, a player-led one, neither, or more than 40 yd off.
+bool TankFightAnchorOfMember(Player* member, float& x, float& y, float& z);
 // The same for the member's pets and guardians: after the row, the last marked row still holds while its fight goes on.
 bool LedgeHoldPetRowOfMember(Player* member, ai::LedgeHold& hold);
 // How the player's way moves a bot (AiPlayerbot.FollowOwnerSteps, AiPlayerbot.CatchUpToOwner): None (no run), BotLed (a member of a live bot-led

@@ -25,6 +25,7 @@
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PatchwerkOpeningPolicy.h"
 #include "playerbot/WorldPosition.h"
+#include "playerbot/policy/combat/BuffWalkPolicy.h"
 #include "playerbot/policy/combat/RunnerFinishPolicy.h"
 #include "playerbot/strategy/values/GuildValues.h"
 #include "playerbot/strategy/values/ItemUsageValue.h"
@@ -121,6 +122,7 @@ namespace slice
         std::map<ObjectGuid, uint32>&,
         std::map<uint32, uint32>&,
         std::map<ObjectGuid, RunnerLedgeEntry>&,
+        std::map<ObjectGuid, BuffWalkNote>&,
         std::list<ObjectGuid>,
         std::list<Item*>,
         std::string,

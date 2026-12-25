@@ -91,6 +91,12 @@ bool PetRefusesAnyBuff(std::vector<std::string> const& auras)
 }
 }
 
+namespace ai
+{
+    // BuffWalkPolicy.h; defined in strategy/actions/ReachTargetActions.cpp.
+    bool BuffTargetPassedOver(PlayerbotAI* ai, Unit* unit);
+}
+
 class PlayerWithoutAuraPredicate : public FindPlayerPredicate, public PlayerbotAIAware
 {
 public:
@@ -105,6 +111,7 @@ public:
             return false;
 
         if (!sServerFacade.IsAlive(unit)) return false;
+        if (ai::BuffTargetPassedOver(ai, unit)) return false;
 
         for (std::vector<std::string>::iterator i = auras.begin(); i != auras.end(); ++i)
         {
@@ -241,7 +248,7 @@ public:
 public:
     virtual bool Check(Unit* unit) override
     {
-        if (unit && unit->IsPlayer() && sServerFacade.IsAlive(unit))
+        if (unit && unit->IsPlayer() && sServerFacade.IsAlive(unit) && !ai::BuffTargetPassedOver(ai, unit))
         {
             if (ai->IsTank((Player*)unit))
             {

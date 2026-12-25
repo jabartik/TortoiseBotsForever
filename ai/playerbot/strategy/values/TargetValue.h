@@ -8,6 +8,7 @@
 #include "playerbot/TravelMgr.h"
 #include "playerbot/policy/combat/RunnerFinishPolicy.h"
 #include "playerbot/policy/combat/AutoCcHoldPolicy.h"
+#include "playerbot/policy/combat/BuffWalkPolicy.h"
 #include <map>
 
 namespace ai
@@ -279,6 +280,16 @@ namespace ai
     // them (see ReachTargetAction) - mapped to the time (ms) until which they are left
     // alone. Honoured by AttackersValue::IgnoreTarget, so neither the current target nor
     // the next grind pick lands on them again right away.
+    // BuffWalkPolicy.h: the last path read towards each member a buff walk was asked for.
+    class BuffWalkNotesValue : public ManualSetValue<std::map<ObjectGuid, BuffWalkNote>& >
+    {
+    public:
+        BuffWalkNotesValue(PlayerbotAI* ai) : ManualSetValue<std::map<ObjectGuid, BuffWalkNote>& >(ai, data, "buff walk notes") {}
+
+    private:
+        std::map<ObjectGuid, BuffWalkNote> data;
+    };
+
     class UnreachableTargetsValue : public ManualSetValue<std::map<ObjectGuid, uint32>& >
     {
     public:

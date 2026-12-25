@@ -4,6 +4,7 @@
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "TargetValue.h"
 #include "CcMarkHoldPolicy.h"
+#include "PossibleAttackTargetsValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "../../../../runtime/CommandedGroupQuery.h"
@@ -12,8 +13,9 @@ using namespace ai;
 
 Unit* AttackerOfNonTankTargetValue::Calculate()
 {
-    std::list<ObjectGuid> const& attackers =
-        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+    // A tank also sees the all-immune units the list left out: a taunt is no damage.
+    std::list<ObjectGuid> const attackers = ai->IsTank(bot) ? PossibleAttackTargetsValue::WithImmune(ai)
+        : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
     CcGuard ccGuard(ai);
     // A held CC mark may be touched only by the tank's Taunt under the
     // held-mark exception; the IsTank walk and the scan radius never change

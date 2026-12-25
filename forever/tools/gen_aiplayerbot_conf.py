@@ -88,6 +88,7 @@ FOREVER_DEFAULTS = {
 # Keys that mean something of their own without a config line: shipped commented out, so a copied template sets nothing.
 UNSET_DEFAULTS = {
     "AiPlayerbot.DungeonRunAutoCc": "off in a five-man dungeon run, on everywhere else; a line here (0 or 1) rules everywhere",
+    "AiPlayerbot.AvoidAoeKeepLanding": "on in a five-man dungeon run, off everywhere else; a line here (0 or 1) rules everywhere",
 }
 
 # Keys whose name alone does not say what the switch does: one short line above the key in aiplayerbot.conf.dist.

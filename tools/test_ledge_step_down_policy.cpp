@@ -1,4 +1,5 @@
 #include "../ai/playerbot/policy/dungeon/LedgeStepDownPolicy.h"
+#include "../ai/playerbot/policy/combat/StandPullLeashPolicy.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -70,6 +71,36 @@ int main()
     };
     LedgePoint const bot = P(0, 0, kDaisTop);
     LedgePoint const rockchewer = P(12, 0, kFloor);
+
+    // A healer on a dais at (0, 0, 4), his tank at (24, 0, 0), a sleeper at (8, -7, 0): the first landing (8, 0, 0)
+    // wakes it, so the next free one is taken instead of no step at all.
+    {
+        auto const dais = [](float x, float y, float, float& outZ)
+        {
+            outZ = (std::fabs(x) <= 4.0f && std::fabs(y) <= 4.0f) ? 4.0f : 0.0f;
+            return true;
+        };
+        int asked = 0;
+        LedgePoint const from = P(0, 0, 4);
+        auto const wakes = [&](LedgePoint const& edge, LedgePoint const& point)
+        {
+            ++asked;
+            ai::StandPullWalkPoint const way[] = { { from.x, from.y, from.z }, { edge.x, edge.y, edge.z },
+                { point.x, point.y, point.z } };
+            return ai::StandPullSupportWalkPassesIdlePack(way, 3, ai::StandPullIdlePack{ 8.0f, -7.0f, 8.0f, 0.0f });
+        };
+        LedgeStepDownChoice const choice =
+            SelectLedgeStepDownPoint(from, P(24, 0, 0), dais, safeAll, clearAll, pathsAll, wakes);
+        CHECK(choice.valid);
+        CHECK(Near(choice.point, P(6.93f, 4.0f, 0.0f)));
+        CHECK(asked == 2);
+        // Every landing wakes somebody: no step, and no more asked than there are candidates.
+        asked = 0;
+        CHECK(!SelectLedgeStepDownPoint(from, P(24, 0, 0), dais, safeAll, clearAll, pathsAll,
+            [&asked](LedgePoint const&, LedgePoint const&) { ++asked; return true; }).valid);
+        CHECK(asked > 0 && asked <= static_cast<int>(LedgeStepDownCandidates(from, P(24, 0, 0)).size()));
+        std::cout << "  [PASS] a landing by a sleeper is passed over\n";
+    }
 
     // Gate: dungeon only, partial path only, no headway only, never while hit.
     {

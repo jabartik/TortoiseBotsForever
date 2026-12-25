@@ -33,12 +33,14 @@ The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A chan
 | [`AiPlayerbot.RaidFollowDistance`](#aiplayerbotraidfollowdistance) | `4.0` | Following distance in yards inside dungeons and raids. |
 | [`AiPlayerbot.SightDistance`](#aiplayerbotsightdistance) | `60.0` | How far a bot looks for enemies, and the leash of a `guard` bot. |
 | [`AiPlayerbot.SpellDistance`](#aiplayerbotspelldistance) | `26.0` | Maximum range in yards for starting a ranged spell attack. |
+| [`AiPlayerbot.HealerSightWalk`](#aiplayerbothealersightwalk) | `1` | On a dungeon run, a healer out of sight of a hurt friend walks until he sees him. |
 | [`AiPlayerbot.ReactDistance`](#aiplayerbotreactdistance) | `150.0` | Distance in yards within which a bot answers the leader and combat calls. |
 | [`AiPlayerbot.LootDistance`](#aiplayerbotlootdistance) | `25.0` | How far from the master a corpse may be before bots skip it. |
 | [`AiPlayerbot.AoeRadius`](#aiplayerbotaoeradius) | `5.0` | Default yard radius for area damage and cluster checks. |
 | [`AiPlayerbot.ShareTargets`](#aiplayerbotsharetargets) | `1` | Lets nearby friendly bots share their list of attackers. |
 | [`AiPlayerbot.GlobalCooldown`](#aiplayerbotglobalcooldown) | `1500` | Milliseconds between rapid spell casts. |
 | [`AiPlayerbot.InterruptIgnoresThreat`](#aiplayerbotinterruptignoresthreat) | `0` | Lets pure interrupts ignore the threat back-off. |
+| [`AiPlayerbot.InterruptKeepForListed`](#aiplayerbotinterruptkeepforlisted) | `0` | Keeps one kick back for a dangerous cast that is listed. |
 | [`AiPlayerbot.AoeIgnoresLooseTrash`](#aiplayerbotaoeignoresloosetrash) | `0` | One loose non-elite no longer holds area spells back. |
 | [`AiPlayerbot.InterruptAllowStun`](#aiplayerbotinterruptallowstun) | `0` | Counts a stun as an interrupt. |
 | [`AiPlayerbot.SpellFacingPrecheck`](#aiplayerbotspellfacingprecheck) | `0` | Refuses impossible-facing casts (Gouge, Backstab) before asking the core. |
@@ -199,6 +201,23 @@ The default engagement range for ranged casters and several reach checks (dispel
 
 </details>
 
+### `AiPlayerbot.HealerSightWalk`
+On a dungeon run, a healer whose hurt or dead party member is in spell range but out of sight walks towards him until there is line of sight, then stops and casts.
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
+
+<details>
+<summary>How it works in detail</summary>
+
+It acts only during a dungeon run; everywhere else healers move as before. The healer follows the walking path, at most 40 yards of it, and stops at the first spot that sees the member, a step further on. A member counts as hurt below `AiPlayerbot.AlmostFullHealth`. The walk ends early when the healer's pick moves to somebody else or the member no longer needs him.
+
+The walk and its end never come within the waking range of enemies nobody has pulled; a shorter or later spot with sight is tried instead. When a closed door, a ledge, a damaging ground effect or such enemies are in the way, or no spot within the 40 yards sees the member, the healer holds where he is and keeps casting what he can from there. While a stand pull or a sight pull is still on its way he also does not step down off a ledge towards a party member; afterwards he does, but never past such enemies.
+
+He stays put while a stand pull's enemies are still on their way and while a sight pull holds the party out of the shooters' view. Once the enemies are at the stand, the walk may leave the stand's edge, and neither the stand nor the fight tether walks him back out of sight of the member who needs him.
+
+A tank out of sight below 40% health also goes before party members in view who are all above 60%. Damage dealers are not affected.
+
+</details>
+
 ### `AiPlayerbot.ReactDistance`
 How far in yards a bot stays responsive to its leader and to combat calls.
 **Default:** `150.0` · **Values:** positive float · **Restart:** needed
@@ -280,6 +299,19 @@ A bot with the `threat` strategy holds Blizzard, Flamestrike, Volley and other a
 
 </details>
 
+### `AiPlayerbot.InterruptKeepForListed`
+Keeps one kick back for the casts that matter.
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
+
+<details>
+<summary>How it works in detail</summary>
+
+Some enemies have a listed cast that takes a member out of the fight (a Polymorph on the healer), listed by a hand `ai_boss_tactic` `interrupt` row. Without this key a bot spends its interrupt on the first cast it sees, often a damage spell of the same enemy, and has none left for the listed one. With it on, while such an enemy is alive in the fight, the party's best kicker that is ready and reaches it (nearest first) does not spend its interrupt on a cast nobody lists. With several listed casters the first one (by id) that has such a kicker counts. A caster that cannot be interrupted, or that no ready kicker reaches, holds nobody back (line of sight is not checked). The other kickers kick as before, and so does everybody once no listed caster is left. A heal or a crowd-control cast is never held, nor is a player's ordered interrupt. Only hand rows make a listed caster (a plan's `interrupt_spells` list does not), the key works with `AiPlayerbot.DungeonRunInterruptOrder` on or off, stuns do not count while `AiPlayerbot.InterruptAllowStun` is off, and a sheeped, sapped or confused caster is passed over (a short stun on it changes nothing). Shaman damage shocks share Earth Shock's cooldown and are not held back.
+
+Known limit: a listed caster behind a pillar still counts as in reach.
+
+</details>
+
 ### `AiPlayerbot.InterruptAllowStun`
 Counts a stun as an interrupt.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
@@ -290,6 +322,8 @@ Counts a stun as an interrupt.
 With this on, stun spells carrying a `MOD_STUN` aura effect (Bash, Hammer of Justice, War Stomp, Repentance) and Intercept (`20252`, whose triggered effect stuns) interrupt a cast the target is not immune to. The core already stops a non-melee cast when a stun lands, so the victim's cast needs no special interrupt flag.
 
 A stun is never picked for a stun-immune target, and a boss counts as unstunnable. Recommended on.
+
+A paladin's *Hammer of Justice* stops casts whatever this key says, on its own rules ([Paladin](../../classes/paladin.md#utility--interrupts)).
 
 </details>
 

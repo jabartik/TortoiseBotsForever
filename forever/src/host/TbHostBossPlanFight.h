@@ -8,6 +8,8 @@
 #include <string>
 
 class Player;
+class WorldPacket;
+class WorldSession;
 
 namespace TortoiseBots
 {
@@ -22,5 +24,9 @@ ActivePlan ActiveFor(Player* player);
 
 // Whether the tank of this boss may be sent to where the player stands now.
 SpotRefusal CheckSpot(Player* player, uint32 map, uint32 key);
+
+// ServerScript::OnPacketReceive: a real player who sets or takes off a raid icon takes it from the run: the unit he marks and
+// the one that loses that icon are no longer the run's own marks.
+void OnRaidTargetPacket(WorldSession* session, WorldPacket const& packet);
 }
 }

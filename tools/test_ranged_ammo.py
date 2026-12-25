@@ -84,7 +84,7 @@ class RangedAmmo(unittest.TestCase):
 
     def test_gearup_and_hire_kit_supply_ammo(self):
         gearup = (HOST / "TbGearup.cpp").read_text()
-        loop = gearup[gearup.index("GearUpTarget(reply, target, role"):]
+        loop = gearup[gearup.index("GearUpTarget(&reply, target, role"):]
         self.assertIn("p11::EnsureHunterStarterAmmo(target);", loop)
         kit = (HOST / "TbFieldKit.cpp").read_text()
         self.assertIn("p11::EnsureHunterStarterAmmo(bot);", body(kit, "Summary Stock(Player* bot)\n{"))

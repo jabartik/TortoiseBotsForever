@@ -18,13 +18,30 @@ def body(signature):
 
 
 class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
-    def test_the_key_is_off_by_default_and_off_changes_nothing(self):
+    def test_no_config_line_is_on_in_a_five_man_run_only(self):
         config = (ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text()
         self.assertIn('avoidAoeKeepLanding = config.GetBoolDefault("AiPlayerbot.AvoidAoeKeepLanding", false);', config)
-        self.assertIn("AiPlayerbot.AvoidAoeKeepLanding = 0", (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text())
+        self.assertIn('avoidAoeKeepLandingSet = !config.GetStringDefault("AiPlayerbot.AvoidAoeKeepLanding", "").empty();', config)
+        conf = (ROOT / "forever/conf/aiplayerbot.conf.dist").read_text()
+        # No line in the template: a copied one must not switch raids and parties.
+        self.assertNotRegex(conf, r"(?m)^AiPlayerbot\.AvoidAoeKeepLanding =")
+        self.assertIn("# AiPlayerbot.AvoidAoeKeepLanding =", conf)
+        factory = (ROOT / "forever/src/slice/SliceAiFactory.cpp").read_text()
+        gate = factory[factory.index("bool KeepLandingOn(Player* bot)"):factory.index("namespace autocc", factory.index("bool KeepLandingOn(Player* bot)"))]
+        self.assertIn("ai::AoeKeepLandingOn(sPlayerbotAIConfig.avoidAoeKeepLanding, sPlayerbotAIConfig.avoidAoeKeepLandingSet,", gate)
+        self.assertIn("group && group->isRaidGroup()", gate)
+        self.assertIn("run::BotInLiveRun(bot), raid);", gate)  # a paused run keeps the rule
+        # Every bot-side read goes through it.
+        near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
+        for source in (MOVE, near):
+            self.assertNotIn("sPlayerbotAIConfig.avoidAoeKeepLanding", source)
+
+    def test_off_changes_nothing(self):
         ends = body("bool AvoidAoeAction::ReactionEndsEarly() const")
-        self.assertIn("if (!sPlayerbotAIConfig.avoidAoeKeepLanding || !keptStep.splineId)\n        return false;", ends)
-        self.assertIn("if (moved && sPlayerbotAIConfig.avoidAoeKeepLanding)", body("bool AvoidAoeAction::Execute(Event& event)"))
+        self.assertIn("if (!keptStep.splineId) // only Execute sets it, under the key\n        return false;", ends)
+        execute = body("bool AvoidAoeAction::Execute(Event& event)")
+        self.assertIn("if (moved && TortoiseBots::aoe::KeepLandingOn(bot))", execute)
+        self.assertEqual(MOVE.count("keptStep.splineId = "), 1)
 
     def test_the_reaction_lasts_the_walk_and_ends_with_it(self):
         execute = body("bool AvoidAoeAction::Execute(Event& event)")
@@ -59,12 +76,12 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
 
     def test_every_ground_effect_circle_carries_the_bots_reach_under_the_key(self):
         near = (ROOT / "ai/playerbot/strategy/values/NearestGameObjects.cpp").read_text()
-        key = "AoeCircleRadius(radius, bot->GetCombatReach(), sPlayerbotAIConfig.avoidAoeKeepLanding)"
+        key = "AoeCircleRadius(radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot))"
         cloud = near[near.index("void PushDynObjHazard("):near.index("void PushAreaTriggerHazard(")]
         self.assertIn("hazard.radius = " + key + ";", cloud)
         self.assertLess(cloud.index("DynObjIsHostileHazard("), cloud.index(key))  # the dodge cap reads the effect's own
         ring = near[near.index("void PushAreaTriggerHazard("):]
-        self.assertIn("AoeCircleRadius(info.radius, bot->GetCombatReach(), sPlayerbotAIConfig.avoidAoeKeepLanding)", ring)
+        self.assertIn("AoeCircleRadius(info.radius, bot->GetCombatReach(), TortoiseBots::aoe::KeepLandingOn(bot))", ring)
         spin = body("bool AvoidAoeAction::AvoidTriggerNpc(")
         self.assertIn(key + "};", spin)
         self.assertIn("outRadius = circle.radius;", spin)
@@ -81,7 +98,7 @@ class AvoidAoeKeepLandingWiringTest(unittest.TestCase):
 
     def test_without_a_target_every_direction_is_tried(self):
         step = body("bool AvoidAoeAction::StrafeToSafety(")
-        self.assertIn("if (sPlayerbotAIConfig.avoidAoeKeepLanding)", step)
+        self.assertIn("if (TortoiseBots::aoe::KeepLandingOn(bot))", step)
         self.assertIn("AoeFallbackHeadings(offsets);", step)
 
 

@@ -884,6 +884,9 @@ public:
     // its target off the tank (bot threat plus the spell's flat threat under 110 % of the tank's in melee, 130 %
     // ranged). Earth Shock and Death Coil interrupt rows stay gated. Off = as before (vetoed at the high line).
     bool interruptIgnoresThreat = false;
+    // While an enemy with a hand `ai_boss_tactic` interrupt row is in the fight, the party's best ready kicker keeps
+    // its interrupt for listed casts (InterruptRotationPolicy.h InterruptKeptForListed). Off = as before.
+    bool interruptKeepForListed = false;
     // AiPlayerbot.AoeIgnoresLooseTrash (#1265): the area-spell threat check leaves out a non-elite enemy that attacks
     // somebody who is no tank of the group (ThreatCapPolicy.h AoeThreatIgnores). Off = as before.
     bool aoeIgnoresLooseTrash = false;
@@ -1171,6 +1174,9 @@ public:
     // walks to the floor under it and stops at the trigger's own combat-reach distance instead of giving up under the
     // body (default off, recommended on).
     bool rangedReachHoverTarget = false;
+    // On a dungeon run a healer whose hurt friend is in spell range but out of sight walks until he sees him
+    // (HealSightWalkPolicy.h). Outside a run nothing changes.
+    bool healerSightWalk = true;
     // The airborne-boss wand row yields to the class nuke rows for damage-dealing wand casters (Onyxia P2: mage,
     // warlock and non-healer priest; their class rows already wand only when the nuke cannot go out). Hunters,
     // melee, tanks and healers keep the row (default off).
@@ -1398,6 +1404,7 @@ public:
     bool avoidAoePackGuard;
     // A step out of a ground effect is walked to its end instead of being ordered again every pass (#1265).
     bool avoidAoeKeepLanding;
+    bool avoidAoeKeepLandingSet = false;   // a config line names the key (AoeKeepLandingOn, AvoidAoePolicy.h)
     // Bots may fly the taxi paths a core repair fixes (TaxiPathPolicy.h).
     bool allowRepairedTaxiPaths;
     // Test shortcut: a bot that boards a taxi arrives at the destination

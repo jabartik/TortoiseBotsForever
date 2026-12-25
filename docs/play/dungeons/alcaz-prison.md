@@ -16,9 +16,9 @@ reference_name: Alcaz Prison
 order: 15
 reference_order: 32
 level: 55
-proof: full run
-proof_date: 2026-12-23
-proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 0 deaths"
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 80 of 80 steps, 34 of 34 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 group: dungeon
 players_blurb: "The proven route, its four legs, 34 pulls, five bosses with Ca'zass first, and its known limits."
 guide_blurb: "the four legs, 34 pulls and five bosses, proven at level 55"
@@ -26,13 +26,8 @@ guide_blurb: "the four legs, 34 pulls and five bosses, proven at level 55"
 
 # Alcaz Prison Guide
 
-Proven: a full run of the 80-step plan on ForeverCore 0.1.43 (2026-12-23, level 55) finished 80 of 80 steps and
-killed all five bosses with 0 deaths, 0 wipes, 0 pauses and 0 helps in 29.2 minutes. Before it, steps 0 to 16 passed
-2 times of 2 with the same rows.
-
-On ForeverCore 0.1.44 the firing stand of pull group 3 (leg 0 seq 9) stands 3 yards further, at -8802.9 2970.0: from the
-old stand a pillar hid an Enchantress. With that row a full run on 0.1.44 (2026-12-23, level 55) finished 80 of 80 steps
-with 0 deaths, 0 wipes and 0 pauses in 27.7 minutes.
+**PROOF:** passed once, on 23 December 2026, at level 55 on core 0.1.44: all 80 steps, all 34 pulls and all five bosses,
+with no deaths, no wipes, no pauses and no help, in 27.7 minutes.
 
 Alcaz Prison is a Forever-only five-man dungeon on map 2994. The `alcaz_prison` plan has four legs, 80 steps, 34
 pull groups, five boss steps and 81 unit rows. Its `ai_dungeon_plan` row is marked `plan v1, draft (not
@@ -42,8 +37,6 @@ live-checked)`; the plan row's own `comment` changes only when the plan is expor
   tick for a level 50–55 group; no run has tested a lower level.
 - **Group:** dungeon, a five-man party: one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `alcaz_prison` (4 legs, 80 steps, 34 pulls, 5 boss steps, 81 unit rows).
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 55): a full run of all 80 steps in 28 minutes, all five bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 

@@ -17,6 +17,7 @@
 #include "playerbot/DeathClusterPolicy.h"
 #include "playerbot/policy/combat/StaleCombatMobPolicy.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
+#include "playerbot/JumpSearchPolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
 #include "playerbot/GatherSpotPolicy.h"
 #include "playerbot/policy/heal/DispelTargetPolicy.h"
@@ -448,6 +449,9 @@ public:
     // rejoins after the fight. Used by the .bot tactical orders and the
     // whispered attack.
     void EndStayForOrder();
+    bool KitPending() const { return kitPending_; }
+    void SetKitPending(bool on) { kitPending_ = on; }
+
     // The run's own hold (`.tb run`'s stay, come and direct steps, and the
     // lead bot's stand between pulls) is marked on the bot it holds, so a
     // fight can lift it without touching a `stay` a player gave the bot. The
@@ -651,7 +655,8 @@ public:
     uint8 GetManaPercent(const Unit& target) const;
     uint8 GetManaPercent() const;
 
-    virtual bool IsInterruptableSpellCasting(Unit* player, std::string spell, uint8 effectMask);
+    // stunCounts: take a stun as an interrupt whatever AiPlayerbot.InterruptAllowStun says.
+    virtual bool IsInterruptableSpellCasting(Unit* player, std::string spell, uint8 effectMask, bool stunCounts = false);
     virtual bool HasAuraToDispel(Unit* player, uint32 dispelType, const DispelOverride* override = nullptr);
     bool HasAuraToDispel(Unit* player, uint32 dispelType, const DispelOverride* override, bool* outHasSpreading);
     bool canDispel(SpellInfo const* entry, uint32 dispelType, const DispelOverride* override = nullptr);
@@ -940,6 +945,14 @@ public:
     // A series of random running jumps, like a player's: the jumps still to come after this one's landing.
     void SetJumpChainLeft(uint8 left) { jumpChainLeft = left; }
     uint8 GetJumpChainLeft() const { return jumpChainLeft; }
+    void HearJumpOrder(bool order, bool retry) { keptJumpOrder.Heard(order, retry); }
+    // After a player's `jump` order searched: kept for UpdateAI when it came short of time (JumpSearchPolicy.h).
+    void NoteJumpOrder(bool noTime, std::string const& asked, ObjectGuid owner, bool retry, uint32 nowMs)
+    {
+        keptJumpOrder.After(noTime, retry, nowMs);
+        keptJumpAsked = asked;
+        keptJumpOwner = owner;
+    }
     // ignoreReturnHold: the body's own state only (facing an attacker is no move).
     bool CanMove(bool ignoreReturnHold = false);
     // The UpdateAI call this is (a scan cache's key): one bot updates at a time on a thread.
@@ -1384,6 +1397,9 @@ protected:
     uint32 jumpTime;
     WorldPosition runOnAfterJump;
     uint8 jumpChainLeft = 0;
+    ai::JumpOrderKept keptJumpOrder;
+    std::string keptJumpAsked;
+    ObjectGuid keptJumpOwner;
     bool fallAfterJump;
     // Last SpeedChange diagnostic row, in milliseconds (RaidBossDiagnostics).
     uint32 speedChangeAckLogMs = 0;
@@ -1475,6 +1491,7 @@ protected:
     ai::MageFightObserveGate mageFightObserveGate_;
     ai::MageFightClock mageFightClock_; // one area-spell clock per fight (MageFightClockPolicy.h)
     bool runHealOnly_ = false;      // see RunHealOnly
+    bool kitPending_ = false;
     bool runHoldActive_ = false;    // see RunHoldActive/LiftRunHold
     bool stayStopOnAdd_ = true;     // false while a sight pull's straggler hold writes "stay" (ChangeStrategyWithoutStayStop)
     enum class SightHoldState : uint8 { None, Installed, Owed };

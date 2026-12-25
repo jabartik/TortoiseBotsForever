@@ -97,6 +97,7 @@
 #include "host/TbLootBoost.h"
 #include "host/TbPartyCopy.h"
 #include "host/TbOwnedReturn.h"
+#include "host/TbHostBossPlanFight.h"
 #include "host/gear/TbGearMode.h"
 #include "host/TbBossPlanStore.h"
 #include "host/TbCoreHireBrokers.h"
@@ -889,6 +890,13 @@ class tortoisebots_player : public PlayerScript
 public:
     tortoisebots_player() : PlayerScript("tortoisebots_player") { TortoiseBots::DungeonRun::RangedShotLedger::Instance().Arm(); }
 
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    void OnMapChanged(Player* player) override
+    {
+        TortoiseBots::h3::ForgetMapAnchors(player);
+    }
+#endif
+
     // Any deletion path (a hire, a pool reset, a GM delete): the guid is recycled, so the new character must never
     // inherit the old one's remembered gear mode.
     void OnDelete(ObjectGuid guid, uint32 /*accountId*/) override
@@ -1237,6 +1245,8 @@ public:
         tbhost::altguild::OnPacket(session, packet);
         // #1283: the role a player picked in LFG (CMSG_PERKS_PROGRAM_REQUEST_REFUND) or with CMSG_SET_ROLE.
         TortoiseBots::lfgroles::OnPacket(session, packet);
+        // A player's own raid icon is never taken for the run's (host/TbHostBossPlanFight.cpp).
+        TortoiseBots::bossplan::OnRaidTargetPacket(session, packet);
 #endif
     }
 };
@@ -2603,6 +2613,7 @@ public:
         ObjectGuid const guid = GuidByName(name);
         if (!RequireOwnedBot(handler, guid))
             return false;
+        TortoiseBots::ownedreturn::Forget(guid);
         if (!BotMgr::Instance().Logout(guid, "command"))
         {
             handler->PSendSysMessage("TortoiseBots: %s is not a logged-in bot.", name.c_str());

@@ -15,9 +15,9 @@ dungeon: Uldaman
 order: 2
 reference_order: 25
 level: 47
-proof: full run
-proof_date: 2026-12-23
-proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 0 deaths"
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 141 of 141 steps, 63 of 63 pulls, all nine bosses and the Archaedas hold, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The proven route, its fourteen legs, the bosses' rows and the level-47 proof's limits."
 guide_blurb: "the fourteen legs, the 63 pulls and the bosses' tactic rows, proven at level 47"
 reference_bosses: "Baelog (6906), Eric (6907), Olaf (6908), Revelosh (6910), Ironaya (7228), Obsidian Sentinel (7023), Ancient Stone Keeper (7206), Galgann Firehammer (7291), Grimlok (4854), Archaedas (2748, event hold)"
@@ -25,17 +25,17 @@ reference_bosses: "Baelog (6906), Eric (6907), Olaf (6908), Revelosh (6910), Iro
 
 # Uldaman Guide
 
-Uldaman is a five-man instance on map 70. The `uldaman` plan is proven end to end: a full self-driven run
-finished all 140 steps of the plan as it was then (plan done 140/140, last step index 139), cleared 63 of 63 pulls and killed
-every boss the plan lists (Archaedas through his event), with 0 wipes, 2 member deaths, 1 pause and 1 resume, in
-4598 seconds (about 77 minutes).
+**PROOF:** passed once, on 23 December 2026, at level 47 on core 0.1.44: all 141 steps, all 63 pulls, every plan boss and
+the Archaedas hold, with no deaths, no wipes, no pauses and no help, in 67 minutes.
+
+Uldaman is a five-man instance on map 70. The `uldaman` plan is proven end to end: a full self-driven run on core
+0.1.44 finished all 141 steps and all 63 pulls, killed every plan boss and finished the Archaedas hold, with 0 deaths,
+0 wipes, 0 pauses and 0 helps, in 67 minutes.
 
 - **Recommended level:** 47 for bot groups, with healing and mana potions. 44 is possible but risky at the Stone
   Keepers. The run on ForeverCore 0.1.44 was at 47; the full-run proof below ran a level-44 party on the older core.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `uldaman` (14 legs, 141 steps, 63 pulls).
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 47): a full run of all 141 steps in 67 minutes, every boss of the plan dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 

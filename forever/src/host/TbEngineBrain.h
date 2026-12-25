@@ -115,6 +115,9 @@ bool NavFloorUnder(Player* bot, float& z);
 // (`polyZ` is the nearest point's height, `polyDxyYd` its horizontal distance from the bot). False when there is none, no mmap tile is loaded, or this build has no engine.
 bool NavPolyAround(Player* bot, float z, float rangeYd, float heightYd, float& polyZ, float& polyDxyYd);
 
+// NavPolyAround at (x, y) on the bot's map instead of at the bot's own spot.
+bool NavPolyAt(Player* bot, float x, float y, float z, float rangeYd, float heightYd, float& polyZ, float& polyDxyYd);
+
 // #1027: AiPlayerbot.JumpHeightLimit, the deepest drop a map-only floor may be taken for (a deck over deeper terrain is no landing).
 float JumpHeightLimit();
 

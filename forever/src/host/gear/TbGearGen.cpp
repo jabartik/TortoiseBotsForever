@@ -1376,7 +1376,10 @@ GearSetOutcome SetGearForTarget(Player* target, std::string const& specArg, uint
         if (variety.on && variety.regear && !varietyItems.empty())
         {
             Item* worn = target->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
-            if (worn)
+            ItemTemplate const* const wornTpl = worn ? worn->GetTemplate() : nullptr;
+            // A worn weapon the spec cannot strike with is never kept for its score.
+            if (worn && !(wornTpl && ai::WornWeaponBlocksSpec(playerClass, canonicalSpec, slot,
+                    uint8(wornTpl->GetInventoryType()), uint8(wornTpl->GetClass()), uint8(wornTpl->GetSubClass()))))
             {
                 uint32 wornScore = 0;
                 if (ItemTemplate const* tpl = sObjectMgr->GetItemTemplate(worn->GetEntry()))

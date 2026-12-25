@@ -58,7 +58,9 @@ class Dalaran(unittest.TestCase):
         self.assertIn("spec.precisePoint = true", task.split("if (task.useAtPoint)", 1)[1].split("else")[0])
         orders = read("host/TbOrders.cpp")
         self.assertIn("order.precisePoint = spec.precisePoint", orders)
-        self.assertRegex(orders, r"if \(staying && o.fromRun && o.precisePoint[^\n]*\)\s+MovePointCompat\([^;]*MOVE_PATHFINDING\)")
+        walk = orders.split("if (staying && o.fromRun && o.precisePoint", 1)[1].split('return staying ? "ok"', 1)[0]
+        self.assertRegex(walk, r"MovePointCompat\([^;]*MOVE_PATHFINDING\)")
+        self.assertNotIn("return", walk)
 
     def test_grate_uses_the_script_key_even_when_omitted(self):
         h4 = read("host/TbH4.cpp")

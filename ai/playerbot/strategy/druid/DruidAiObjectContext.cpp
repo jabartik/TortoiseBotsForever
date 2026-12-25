@@ -231,6 +231,7 @@ namespace ai
                 creators["faerie fire (feral)"] = [](PlayerbotAI* ai) { return new FaerieFireFeralTrigger(ai); };
                 creators["faerie fire"] = [](PlayerbotAI* ai) { return new FaerieFireTrigger(ai); };
                 creators["faerie fire on boss"] = [](PlayerbotAI* ai) { return new FaerieFireRaidTrigger(ai); };
+                creators["demoralizing roar on elite"] = [](PlayerbotAI* ai) { return new DemoralizingRoarOnEliteTrigger(ai); };
                 creators["rejuvenation spread"] = [](PlayerbotAI* ai) { return new RejuvenationSpreadTrigger(ai); };
                 creators["insect swarm"] = [](PlayerbotAI* ai) { return new InsectSwarmTrigger(ai); };
                 creators["moonfire"] = [](PlayerbotAI* ai) { return new MoonfireTrigger(ai); };
@@ -259,8 +260,7 @@ namespace ai
                 creators["no offdps"] = [](PlayerbotAI* ai) { return new NoOffdpsTrigger(ai); };
                 creators["tree form and no offdps"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "tree form", "no offdps"); };
                 creators["moonkin form"] = [](PlayerbotAI* ai) { return new MoonkinFormTrigger(ai); };
-                creators["arcane eclipse"] = [](PlayerbotAI* ai) { return new HasArcaneEclipseTrigger(ai); };
-                creators["nature eclipse"] = [](PlayerbotAI* ai) { return new HasNatureEclipseTrigger(ai); };
+                creators["eclipse charges"] = [](PlayerbotAI* ai) { return new EclipseChargesTrigger(ai); };
                 creators["bash on enemy healer"] = [](PlayerbotAI* ai) { return new BashInterruptEnemyHealerSpellTrigger(ai); };
                 creators["nature's swiftness"] = [](PlayerbotAI* ai) { return new NaturesSwiftnessTrigger(ai); };
                 creators["nature's swiftness active"] = [](PlayerbotAI* ai) { return new NaturesSwiftnessActiveTrigger(ai); };

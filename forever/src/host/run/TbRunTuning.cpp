@@ -221,6 +221,7 @@ void LoadConfig()
     tuning.bodyPullAfterLap = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullBodyAfterLap", defaults.bodyPullAfterLap);
     tuning.packMopUp = sConfigMgr->GetBoolDefault("TortoiseBots.Run.PackMopUp", defaults.packMopUp);
     tuning.hazardRest = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HazardRest", defaults.hazardRest);
+    tuning.hazardWalkOutFirm = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HazardWalkOutFirm", defaults.hazardWalkOutFirm);
     tuning.ledgeLetGo = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LedgeLetGo", defaults.ledgeLetGo);
     tuning.crewSweepInsideRadius = sConfigMgr->GetBoolDefault("TortoiseBots.Run.CrewSweepInsideRadius", defaults.crewSweepInsideRadius);
     tuning.gossipWaitCountsFight = sConfigMgr->GetBoolDefault("TortoiseBots.Run.GossipWaitCountsFight", defaults.gossipWaitCountsFight);

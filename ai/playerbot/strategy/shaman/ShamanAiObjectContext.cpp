@@ -317,11 +317,13 @@ namespace ai
                 creators["disease cleansing totem reactive"] = [](PlayerbotAI* ai) { return new DiseaseCleansingTotemReactiveTrigger(ai); };
                 creators["water totem"] = [](PlayerbotAI* ai) { return new WaterTotemTrigger(ai); };
                 creators["air totem"] = [](PlayerbotAI* ai) { return new AirTotemTrigger(ai); };
+                creators["maelstrom ready"] = [](PlayerbotAI* ai) { return new MaelstromReadyTrigger(ai); };
                 // NOTE: `call of the ...` triggers removed with their
                 // spell-less actions above (dead port only otherwise).
                 creators["totemic recall"] = [](PlayerbotAI* ai) { return new ReadyToRemoveTotemsTrigger(ai); };
                 creators["chain lightning"] = [](PlayerbotAI* ai) { return new ChainLightningTrigger(ai); };
                 creators["tank chain lightning"] = [](PlayerbotAI* ai) { return new TankChainLightningTrigger(ai); };
+                creators["chain lightning single target"] = [](PlayerbotAI* ai) { return new ChainLightningSingleTargetTrigger(ai); };
                 creators["tank fight target"] = [](PlayerbotAI* ai) { return new TankFightTargetTrigger(ai); };
                 creators["tank strength of earth"] = [](PlayerbotAI* ai) { return new TankStrengthOfEarthTrigger(ai); };
                 creators["tank earth shock fight"] = [](PlayerbotAI* ai) { return new TankEarthShockFightTrigger(ai); };
@@ -337,6 +339,7 @@ namespace ai
                 creators["elemental mastery"] = [](PlayerbotAI* ai) { return new ElementalMasteryTrigger(ai); };
                 creators["ancestral swiftness"] = [](PlayerbotAI* ai) { return new AncestralSwiftnessTrigger(ai); };
                 creators["ancestral swiftness active"] = [](PlayerbotAI* ai) { return new AncestralSwiftnessAuraTrigger(ai); };
+                creators["rage of the farseer"] = [](PlayerbotAI* ai) { return new RageOfTheFarseerTrigger(ai); };
                 creators["nature's swiftness"] = [](PlayerbotAI* ai) { return new NaturesSwiftnessTrigger(ai); };
                 creators["nature's swiftness active"] = [](PlayerbotAI* ai) { return new NaturesSwiftnessActiveTrigger(ai); };
                 creators["ancestral swiftness heal"] = [](PlayerbotAI* ai) { return new TwoTriggers(ai, "ancestral swiftness active", "party member low health"); };
@@ -421,6 +424,7 @@ namespace ai
                 creators["cure poison"] = [](PlayerbotAI* ai) { return new CastCurePoisonAction(ai); };
                 creators["cure poison on party"] = [](PlayerbotAI* ai) { return new CastCurePoisonOnPartyAction(ai); };
                 creators["ghost wolf"] = [](PlayerbotAI* ai) { return new CastGhostWolfAction(ai); };
+                creators["rage of the farseer"] = [](PlayerbotAI* ai) { return new CastRageOfTheFarseerAction(ai); };
                 // NOTE: `call of the elements/ancestors/spirits` are WotLK
                 // totem-bar spells with no 1.18.1 spell rows; their actions
                 // are deleted (only Totemic Recall refunds mana here).

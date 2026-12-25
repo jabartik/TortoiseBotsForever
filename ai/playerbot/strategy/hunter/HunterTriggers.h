@@ -1,10 +1,12 @@
 #pragma once
 
+#include "Map.h"
 #include "Unit.h"
 #include "playerbot/HunterSwitchPolicy.h"
 #include "playerbot/HunterAoePolicy.h"
 #include "playerbot/HunterKitePolicy.h"
 #include "playerbot/HunterFlarePolicy.h"
+#include "playerbot/policy/class/HunterArcaneShotPolicy.h"
 #include "playerbot/GroupMembers.h"
 #include "playerbot/strategy/triggers/GenericTriggers.h"
 #include "playerbot/strategy/hunter/HunterActions.h"
@@ -641,9 +643,9 @@ private:
         }
     };
 
-    // Aimed shot needs the 31-point MM talent (19434): BM/survival and
-    // sub-40 MM hunters never fire it, and arcane shot was only its
-    // fallback - so they fell back to auto shot forever (Issue #221).
+    // Forever teaches Aimed Shot (19434) to every hunter at 20, on its own
+    // cooldown (shared with Multi-Shot). Arcane Shot's is another, so both
+    // rows run; a hunter with Aimed Shot keeps a mana floor for this one.
     class ArcaneShotTrigger : public Trigger
     {
     public:
@@ -655,9 +657,9 @@ private:
             Unit* target = GetTarget();
             if (!target)
                 return false;
-            // Aimed shot owners keep their opener; everyone else rotates
-            // arcane shot (level 8) whenever it is castable.
-            if (bot->HasSpell(19434))
+            Map* map = bot->GetMap();
+            if (!HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target"),
+                    map && map->IsDungeon()))
                 return false;
             return ai->CanCastSpell("arcane shot", target, true, nullptr, true);
         }

@@ -221,6 +221,22 @@ inline Role ResolveRole(uint8_t playerClass, Role asked, Role forced, int specTa
     }
 }
 
+// The talent tab a gearup judges by: the tab of a `.tb spec` order still waiting in the bot's queue (`queuedTab`, -1 for none)
+// is the spec the bot is being given, so it beats the tab its talents say now (`kitTab`, -1 for none).
+inline int GearupSpecTab(int queuedTab, int kitTab)
+{
+    return queuedTab >= 0 && queuedTab <= 2 ? queuedTab : kitTab;
+}
+
+// The second look at a rogue's hands after a spec tries this often, out of a fight, then stops: nothing fits, and only a new
+// spec order, level or hand content (`changed`) makes another try worth it.
+inline constexpr uint8_t kRejudgeTries = 3;
+
+inline bool RejudgeMayTry(uint8_t tries, bool changed)
+{
+    return changed || tries < kRejudgeTries;
+}
+
 // The canonical spec the PROFICIENCY rules are read under for this class and role (ai::CanonicalSpecName words). The spec decides which
 // armour subclass the character may wear at its level and which weapons and off-hand (shield, frill, second one-hander) fit the role.
 // `specTab` is the combat kit's talent tab (-1 for none); a rogue's tree picks its weapon set (Assassination and Subtlety need daggers,
@@ -705,10 +721,11 @@ inline bool Replaces(Candidate const& candidate, Candidate const& worn)
 // The pieces a slot may still grant, in the order the handler walks them. With a worn piece only the candidates that beat it stay,
 // whatever the mode: `replace` ranks the whole pool, so the worn piece (usually the best or second best) and every weaker piece are
 // in the list, and granting one of those would equip a downgrade and destroy the better piece the swap displaced. An empty slot
-// keeps the whole list.
-inline std::vector<Candidate> GrantableAttempts(std::vector<Candidate> attempts, Candidate const* worn)
+// keeps the whole list. So does a slot whose worn weapon takes the spec's abilities away (ai::WornWeaponBlocksSpec): that
+// piece protects nothing, whatever it scores.
+inline std::vector<Candidate> GrantableAttempts(std::vector<Candidate> attempts, Candidate const* worn, bool wornBlocksSpec = false)
 {
-    if (worn)
+    if (worn && !wornBlocksSpec)
         attempts.erase(std::remove_if(attempts.begin(), attempts.end(),
             [worn](Candidate const& candidate) { return !Replaces(candidate, *worn); }), attempts.end());
     return attempts;

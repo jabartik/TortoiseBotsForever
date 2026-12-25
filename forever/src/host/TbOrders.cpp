@@ -153,6 +153,7 @@ struct Order
     uint32 queuedAt = 0;
     bool placeMaintenance = false; // automatic walk-back or release, not a new player command
     bool precisePoint = false;
+    bool hazardFirm = false;    // come: stop what holds him, then walk (TortoiseBots.Run.HazardWalkOutFirm)
     bool fromRun = false;       // O6: the run leader's order (QueueOrder): owner is the bot itself, a pull hold anchors on the tank's own spot
     uint32 losSerial = 0;       // the line-of-sight pull's move number: the hold this order places carries it (LosPullHoldIs)
     bool disengage = false;     // come: the fall back (stop the attack/cast/pet and hold passive on the way)
@@ -600,18 +601,35 @@ void RelaxTankForPull(Player* tank, PlayerbotAI* ai, bool fromRun)
 // Role: the forced role of the AI, then a rebuild of the kit from it (the slice's AiFactory reads it), then the movement mode back as it was.
 void ApplyKit(PlayerbotAI* ai, uint8 role, bool setRole)
 {
+    if (setRole)
+        ai->SetForcedRole(role);
+    // ResetStrategies drops the sight overlay and ends the pull window. Coalesce
+    // rebuilds until the owner releases the hold, including any movement still owed.
+    ai->SetKitPending(ai->SightHoldActive() || ai->HasPullWindow());
+    if (ai->KitPending())
+        return;
+
     bool const freeMove = ai->HasStrategy("free", BotState::BOT_STATE_NON_COMBAT);
     bool const stay = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT);
     bool const guard = ai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
     // #1265: the run's stay stays the run's through the new kit; unmarked, the run's end takes it for the player's and the bot stands on.
     bool const runStay = stay && ai->RunHoldActive();
-    if (setRole)
-        ai->SetForcedRole(role);
+    bool const wander = ai->HasStrategy("wander", BotState::BOT_STATE_NON_COMBAT);
+    bool const passive = ai->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT);
+    // The saved position map predates the current orders. Keep the live map as a
+    // whole, except for a leftover pull anchor with no window to release it.
+    auto live = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+    auto const pull = live.find("pull hold");
+    if (pull != live.end() && pull->second.isSet())
+        live.erase("stay");
     // A new role or spec tab re-targets every gear pass; the usages cached
     // under the old one must not survive into the next equip or vendor pass.
     ai->ClearCachedItemUsage();
     ai->ResetStrategies();
-    ai->SetMovementStrategy(freeMove ? "free" : (stay ? "stay" : (guard ? "guard" : "follow")));
+    ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get().swap(live);
+    char const* mode = freeMove ? "free" : stay ? "stay" : guard ? "guard" :
+        wander ? "wander" : passive ? "passive" : "follow";
+    ai->SetMovementStrategy(mode);
     if (runStay)
         ai->SetRunHoldActive(true);
 }
@@ -1978,8 +1996,19 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
             NoteRunHold(bot, ai, o);
         // A normal stay walk may finish four yards short. Keep the hold,
         // but path to the point itself, including from inside that deadband.
+        // The run's walk out of a ground effect takes this way too: the stay walk rests while the bot is inside a ring.
         if (staying && o.fromRun && o.precisePoint && !bot->IsInCombat() && bot->GetMapId() == o.map)
+        {
+            if (o.hazardFirm)
+            {
+                bot->InterruptNonMeleeSpells(false);
+                bot->RemoveAurasByType(SPELL_AURA_FEIGN_DEATH);
+                directSleepMs = DungeonRun::kHazardFirmMs; // no next cast over the first steps
+            }
+            if (bot->IsSitState())
+                bot->SetStandState(UNIT_STAND_STATE_STAND);
             MovePointCompat(*bot->GetMotionMaster(), 0, o.x, o.y, o.z, MOVE_PATHFINDING);
+        }
         return staying ? "ok" : "fail:strategy-not-registered:stay";
     }
     if (o.verb == "attack" || o.verb == "assist")
@@ -2780,6 +2809,9 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
         return;
     ObjectGuid const guid = bot->GetGUID();
 
+    // A spec given in a fight leaves a gearup rogue's weapons to be judged once he is free (TbGearup.cpp).
+    RejudgeWeaponsWhenFree(bot);
+
     // The sight pull's hold does not outlive its bot (SightHoldExit::Death): a dead straggler's record and stay go now, so the corpse run and the
     // resurrected bot are not walked by a stay nobody owns. A bot without one pays a map lookup.
     if (!bot->IsAlive())
@@ -2787,6 +2819,8 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
 
     // The sight hold's overlay never outlives what placed it (SuperviseSightHold): a missed release path leaves nothing parked.
     SuperviseSightHold(bot, ai);
+    if (ai->KitPending() && !ai->SightHoldActive() && !ai->HasPullWindow())
+        ApplyKit(ai, ai->GetForcedRole(), false);
 
     // M3 (D7): re-enforce the per-bot toggle settings every tick, so a ResetStrategies or a `co`/`nc` change of the same
     // strategy does not win over the host table.
@@ -3110,6 +3144,16 @@ uint32 CancelPlaceWalkBackOrders(ObjectGuid bot)
         if (rec != Recs().end() && rec->second.seq == order.seq)
             rec->second.result = "fail:cancelled";
     }));
+}
+
+int PendingSpecTab(ObjectGuid bot)
+{
+    int tab = -1;
+    if (auto rec = Recs().find(bot); rec != Recs().end())
+        for (Order const& order : rec->second.queue)
+            if (order.verb == "spec")
+                tab = std::atoi(order.arg.c_str());   // the last one queued wins
+    return tab;
 }
 
 OrderStatus LastOrder(ObjectGuid bot)
@@ -3479,6 +3523,7 @@ bool QueueOrder(Player* bot, OrderSpec const& spec, std::string& code, std::stri
     order.placeMaintenance = spec.placeMaintenance;
     order.fromRun = spec.fromRun;
     order.precisePoint = spec.precisePoint;
+    order.hazardFirm = spec.hazardFirm;
     order.disengage = spec.disengage;
     order.placed = spec.placed;
     order.keepCombatStay = spec.keepCombatStay;
@@ -3637,6 +3682,23 @@ bool ApplyLosStragglerHold(Player* bot, uint32 losSerial, std::string& why)
     return true;
 }
 
+// The core signals map entry even when the destination is another copy of the
+// same dungeon. Position entries alone cannot distinguish those copies.
+void ForgetMapAnchors(Player* player)
+{
+    PlayerbotAI* const ai = AiOf(player);
+    if (!ai || !ai->GetAiObjectContext())
+        return;
+    if (ai->SightHoldInstalled())
+        ai->ReleaseSightHold(true);
+    ai->ReleasePullHold();
+    auto& positions = ai->GetAiObjectContext()->GetValue<ai::PositionMap&>("position")->Get();
+    for (char const* key : { "stay", "guard", "return", "random", "pull hold" })
+        positions.erase(key);
+    if (ai->RunHoldActive())
+        ai->LiftRunHold(true);
+}
+
 // The ground watch of `.tb order` (TbOrdersApi.h): the one place the console and the script provider agree on when a queued order drops it.
 void AfterOrderQueued(Player* bot, std::string const& verb, ObjectGuid unit)
 {
@@ -3771,7 +3833,10 @@ bool ApplyRoleSpec(Player* bot, RoleSpecWrite const& write, bool& engineNow, std
     // #927: a spec word re-spends the talents into its tree, after the forced tab above is saved (a spec change, or points
     // spent outside the word's tree). A bare role (specTab -1) never respecs here.
     if (eff.specTab >= 0)
+    {
         TortoiseBots::talents::RespecForSpec(bot, eff.specTab, specChanged);
+        RejudgeWeaponsAfterSpec(bot);
+    }
 
     // #1029: Righteous Fury (25780) belongs to the kit the engine plays, so the decision is taken on that kit after the writes (the engine
     // builds it above). A role a run or a group fill holds for a while keeps a forced protection tree, a `.tb spec` write sets no role, and a
