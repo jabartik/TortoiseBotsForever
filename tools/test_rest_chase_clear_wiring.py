@@ -114,8 +114,10 @@ class RuleFacts(unittest.TestCase):
         self.assertIn("return IdleClearHolds(tank, ranged, healer) && withinMelee;", melee)
         inreach = body(REACH, "bool IdleClearPartyInReach(")
         self.assertIn("IdleClearMeleeReaches(", inreach)
-        self.assertNotIn('GetRange("spell")', inreach)
-        self.assertNotIn("IsWithinLOSInMap", inreach)
+        # Melee only while the rest rule counts; HoldClearOfIdle alone keeps its own read (ranged with range and sight counts).
+        self.assertIn("if ((meleeOnly || ai::IdleClearHolds(tank, ranged, healer))", inreach)
+        self.assertIn('!healer && member->GetDistance(attacker) <= ai->GetRange("spell") &&', inreach)
+        self.assertIn("IdleClearPartyInReach(ai, bot, restRule, health);", body(REACH, "bool ai::IdleClearReachHeld("))
 
 
 class OneChaseHelper(unittest.TestCase):

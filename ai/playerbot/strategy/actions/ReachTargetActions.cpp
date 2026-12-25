@@ -2609,7 +2609,8 @@ bool IdleClearHurtsHealer(Player* bot, Unit* target)
 
 // Whether a tank or melee member of the party can hit an attacker of the party from where he stands (melee reach), and the
 // party's health. A ranged damage dealer or a healer does not count, even when the attacker is on him and in spell range.
-bool IdleClearPartyInReach(PlayerbotAI* ai, Player* bot, std::uint64_t& health)
+// meleeOnly false (HoldClearOfIdle without the rest rule): a ranged damage dealer with range and sight counts too.
+bool IdleClearPartyInReach(PlayerbotAI* ai, Player* bot, bool meleeOnly, std::uint64_t& health)
 {
     std::vector<Player*> party;
     health = 0;
@@ -2623,9 +2624,16 @@ bool IdleClearPartyInReach(PlayerbotAI* ai, Player* bot, std::uint64_t& health)
     for (Player* victim : party)
         for (Unit* attacker : victim->getAttackers())
             for (Player* member : party)
-                if (ai::IdleClearMeleeReaches(PlayerbotAI::IsTank(member, true), ai->IsRanged(member),
-                        PlayerbotAI::IsHeal(member, true), member->IsWithinMeleeRange(attacker)))
+            {
+                bool const tank = PlayerbotAI::IsTank(member, true);
+                bool const ranged = ai->IsRanged(member);
+                bool const healer = PlayerbotAI::IsHeal(member, true);
+                if ((meleeOnly || ai::IdleClearHolds(tank, ranged, healer))
+                        ? ai::IdleClearMeleeReaches(tank, ranged, healer, member->IsWithinMeleeRange(attacker))
+                        : !healer && member->GetDistance(attacker) <= ai->GetRange("spell") &&
+                            member->IsWithinLOSInMap(attacker, LINEOFSIGHT_ALL_CHECKS))
                     return true;
+            }
     return false;
 }
 }
@@ -2658,7 +2666,7 @@ bool ai::IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float re
             [&](ai::StandPullIdlePack const& pack) { return ai::FormationPackSeen(bot, end.x, end.y, end.z, pack); }))
         return false;
     std::uint64_t health = 0;
-    bool const inReach = IdleClearPartyInReach(ai, bot, health);
+    bool const inReach = IdleClearPartyInReach(ai, bot, restRule, health);
     if (!ai::IdleClearStallTick(run.stall, inReach, health, WorldTimer::getMSTime()))
         return true;
     sLog.outString("TortoiseBots: hold-clear-of-idle: nothing in reach while the party takes damage: off for this fight (%s)",
