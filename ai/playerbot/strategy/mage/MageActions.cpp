@@ -1,4 +1,5 @@
 
+#include <cmath>
 #include "playerbot/playerbot.h"
 #include "Object.h"
 #include "MageActions.h"
@@ -17,6 +18,14 @@ bool CastBlinkAction::isUseful()
     Unit* const threat = dynamic_cast<CastBlinkBackAction*>(this) ? AI_VALUE(Unit*, "current target") : nullptr;
     if (threat && threat->IsAlive())
         heading = bot->GetAbsoluteAngle(threat) + M_PI_F;
+    {
+        float const landX = bot->GetPositionX() + std::cos(heading) * 20.0f;
+        float const landY = bot->GetPositionY() + std::sin(heading) * 20.0f;
+        std::vector<WorldPosition> const route{ WorldPosition(bot),
+            WorldPosition(bot->GetMapId(), landX, landY, bot->GetPositionZ()) };
+        if (ai::OwnStepShutDoorVetoed(ai, bot, route, getName().c_str()))
+            return false;
+    }
     if (StandLeashBlinkHeld(ai, bot, heading, 20.0f))
         return false;
     if (BlinkIdleGuardHeld(ai, bot, heading, 20.0f))

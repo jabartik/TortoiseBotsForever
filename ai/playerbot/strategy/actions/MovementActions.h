@@ -111,15 +111,15 @@ namespace ai
     // The route rule: whether the move along `route` (the member first, the destination last, 3D) passes an idle pack's aggro range.
     bool StandLeashRouteVetoed(PlayerbotAI* ai, Player* bot, StandLeashSource source, std::vector<WorldPosition> const& route,
         ObjectGuid const& servedTarget = ObjectGuid());
-    // TortoiseBots.Run.OwnStepsShutDoors: whether an own step of a bot-led dungeon run crosses a shut door's collision
-    // model (each near door's own model at the two heights of door-seen). A refused step logs once per member and door
-    // in 10 s with the action's name and queues one `door-veto` event per member, door and step.
+    // TortoiseBots.Run.OwnStepsShutDoors: whether one of the named own steps of a bot-led dungeon run crosses a shut
+    // door's collision model (each near DOOR's own model at the two heights of door-seen). Only the own-step places ask;
+    // a refused step logs once per member and door in 10 s with the action's name and queues one `door-veto` event per
+    // member, door and step. The destination memory is read before any path query.
     bool OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route,
-        char const* action, ObjectGuid const& target = ObjectGuid(), bool runOwnOrder = false);
-    // The chase form (a core chase/follow has no route list): the present path from the bot to (x, y, z), read only when the
-    // key is on, the bot is in a bot-led run and a shut door with a model stands within kNearYd of it.
-    bool OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z, char const* action,
-        ObjectGuid const& target = ObjectGuid());
+        char const* action);
+    // The path form: the route from the bot to (x, y, z) is read only when the key is on, the bot is in a bot-led run and a
+    // shut door with a model stands within kNearYd of it.
+    bool OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z, char const* action);
     // A move that cannot state its route (the core chase) with an idle unit in the read: no walk.
     bool StandLeashRouteUnstated(PlayerbotAI* ai, Player* bot, StandLeashSource source);
     // A friendly reach's chase under the leash: Free (no leash: the core chase as before), Held, or Point (a point move to x y z, the

@@ -756,6 +756,8 @@ public:
         {
             if (!FindReactionStep(ai, bot, botPos, away + delta, spread, out))
                 continue;
+            if (ai::OwnStepShutDoorPathVetoed(ai, bot, out.getX(), out.getY(), out.getZ(), "raid spread"))
+                continue;
             if (MoveTo(bot->GetMapId(), out.getX(), out.getY(), out.getZ(), false, IsReaction(), false, true,
                     "raid_spread"))
             {

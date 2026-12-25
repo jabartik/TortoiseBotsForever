@@ -552,6 +552,13 @@ namespace ai
                 ObjectGuid const orderedTarget = !isFriend && StandPullPlayerOrdered(ai, target->GetGUID()) ? target->GetGUID() : ObjectGuid();
                 LeashOrderScope const leashOrderScope(*this, orderedTarget);
 
+                // TortoiseBots.Run.OwnStepsShutDoors: a buff's walk is one of the fixed own steps; a shut DOOR on the way
+                // refuses the walk (returns false: the next action gets its turn).
+                if (IsBuffWalkTarget() && target->IsInWorld() && target->GetMapId() == bot->GetMapId() &&
+                    ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(),
+                        target->GetPositionZ(), "buff walk"))
+                    return false;
+
                 // Inside a dungeon a bot on a navmesh island (a raised dais the
                 // mesh does not link to the floor) has only a partial path that
                 // ends at its feet: the chase stands still and the walk below
@@ -1552,6 +1559,12 @@ namespace ai
 
         virtual std::string GetTargetName() override { return "current target"; }
         std::string GetSpellName() const { return spellName; }
+        // A buff's walk (BuffWalkPolicy.h): the party, tank and greater buffs, a totem and the soulstone.
+        bool IsBuffWalkTarget() const
+        {
+            return !qualifier.empty() &&
+                IsBuffReachTarget(Qualified::getMultiQualifierStr(qualifier, 1, "::"));
+        }
 
         // The distance from the target at which the walk stops: Execute's own
         // chase distance (75% of the range less the contact distance; 0 for
@@ -1604,6 +1617,13 @@ namespace ai
 			if (!sServerFacade.IsDistanceGreaterThan(AI_VALUE2(float, "distance", "current target"), (distance + sPlayerbotAIConfig.contactDistance)))
                 return false;
 
+            // TortoiseBots.Run.OwnStepsShutDoors: a charge (charge, intercept, feral charge) is an own step; a shut DOOR
+            // between the bot and its landing refuses it.
+            Unit* target = GetTarget();
+            if (target && target->IsInWorld() && target->GetMapId() == bot->GetMapId() &&
+                ai::OwnStepShutDoorPathVetoed(ai, bot, target->GetPositionX(), target->GetPositionY(),
+                    target->GetPositionZ(), GetSpellName().c_str()))
+                return false;
             return !(sPlayerbotAIConfig.avoidCreatureAuras && GapCloserIntoKeepout());
 		}
 
@@ -1638,6 +1658,13 @@ namespace ai
             // #1265: a chase of a unit beyond the current row's ledge line is not taken (before any leash walk).
             if (LedgeHoldReachHeld(ai, bot, GetTarget()))
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
+            // TortoiseBots.Run.OwnStepsShutDoors: reach melee is an own step (its walk or chase); a shut DOOR on the way
+            // refuses it and returns false.
+            if (Unit* const doorTarget = GetTarget())
+                if (doorTarget->IsInWorld() && doorTarget->GetMapId() == bot->GetMapId() &&
+                    ai::OwnStepShutDoorPathVetoed(ai, bot, doorTarget->GetPositionX(), doorTarget->GetPositionY(),
+                        doorTarget->GetPositionZ(), "reach melee"))
+                    return false;
             float wx = 0.0f, wy = 0.0f, wz = 0.0f;
             switch (StandPullLeashVerdict(ai, bot, GetTarget(), sPlayerbotAIConfig.meleeDistance, wx, wy, wz))
             {
@@ -1703,6 +1730,14 @@ namespace ai
             // #1265: a chase of a unit beyond the current row's ledge line is not taken (before any leash walk).
             if (LedgeHoldReachHeld(ai, bot, GetTarget()))
                 return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
+            // TortoiseBots.Run.OwnStepsShutDoors: reach spell is an own step (its walk or chase); a shut DOOR on the way
+            // refuses it and returns false. A buff's walk asks at its own place (ReachTargetAction::Execute).
+            if (!IsBuffWalkTarget())
+                if (Unit* const doorTarget = GetTarget())
+                    if (doorTarget->IsInWorld() && doorTarget->GetMapId() == bot->GetMapId() &&
+                        ai::OwnStepShutDoorPathVetoed(ai, bot, doorTarget->GetPositionX(), doorTarget->GetPositionY(),
+                            doorTarget->GetPositionZ(), "reach spell"))
+                        return false;
             float wx = 0.0f, wy = 0.0f, wz = 0.0f;
             switch (StandPullLeashVerdict(ai, bot, GetTarget(), range, wx, wy, wz))
             {

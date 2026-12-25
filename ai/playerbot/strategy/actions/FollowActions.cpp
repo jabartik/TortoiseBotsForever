@@ -1012,6 +1012,9 @@ bool FormationStationAction::Execute(Event& event)
     FormationStationMemory& memory = AI_VALUE(LastMovement&, "last movement").formationStation;
     if (memory.formation != formation->GetSerial() || !memory.slotFresh || !memory.wantWalk)
         return false;
+    if (memory.slotMap == bot->GetMapId() &&
+        ai::OwnStepShutDoorPathVetoed(ai, bot, memory.slotX, memory.slotY, memory.slotZ, "formation station"))
+        return false;
 
     bool const moved = MoveTo(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ,
         true, false, false, false, "move_follow");

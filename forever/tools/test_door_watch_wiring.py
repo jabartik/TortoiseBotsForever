@@ -4,7 +4,7 @@
 The rules (moved enough, stop-and-go, steady shut, each door's own model at both heights, once per member and door,
 the watch's own set, the event text) are pure in runtime/RunDoorWatchPolicy.h and proven by
 tools/test_run_door_watch_policy.cpp. These pins prove the host file is wired to the run tick, tests each shut
-DOOR/BUTTON's own collision model (never the whole dynamic tree), keeps each near door's state per sample, and
+DOOR's own collision model (never the whole dynamic tree), keeps each near door's state per sample, and
 reports the run event once per member and door with the shared door counter.
 """
 import re
@@ -41,6 +41,7 @@ class ThePureRulesAreTableTested(unittest.TestCase):
         for needle in ("kMinMoveYd = 0.3f", "kMaxMoveYd = 12.0f", "kLowHeightYd = 0.5f",
                        "kHighHeightYd = 1.5f", "kDoorReachYd = 12.0f", "kNearYd = 60.0f",
                        "kForgetMs = 60000", "kStaleMs = 3000", "kSampleMs = 250",
+                       "DoorTypeCounts", "SpotTakenSinceShut",
                        "ClassifyMove", "Crossed", "DoorCrossed", "SteadyShut", "SampleStep",
                        "WatchNoteDoor", "LetGoNoteDoor", "PointSegmentDistance", "EventText",
                        "ReportDue", "ClearDoor"):
@@ -51,6 +52,7 @@ class ThePureRulesAreTableTested(unittest.TestCase):
         self.assertIn("TestBothHeightsTable", test)
         self.assertIn("TestDoorModelTable", test)
         self.assertIn("TestSteadyShutTable", test)
+        self.assertIn("TestSpotTakenSinceShutTable", test)
         self.assertIn("TestStopAndGoTrackTable", test)
         self.assertIn("TestWatchSetAndReopenTable", test)
         self.assertIn("TestOncePerMemberAndDoor", test)
@@ -97,14 +99,16 @@ class TheHostWatchIsSmallAndWired(unittest.TestCase):
         self.assertIn("DoorCrossedBySegment(candidate.go, phase, from, to)", tick)
         self.assertIn("bot->GetPhaseShift()", tick)
         self.assertIn("DoorWatch::SteadyShut(candidate.shutNow, candidate.shutPrev)", tick)
+        self.assertIn("spotTakenMs", tick)
+        self.assertIn("DoorWatch::SpotTakenSinceShut(spotTakenMs, candidate.shutSinceMs)", tick)
         self.assertIn("IsPlayerLed(rec)", tick)
         self.assertIn("DungeonRun::State::Running", tick)
 
     def test_door_types_and_steady_state_sample_to_sample(self):
         cpp = read(SRC / "host" / "run" / "TbRunDoorWatch.cpp")
         types = function_body(cpp, r"bool WatchDoorType\(GameObject const\* go\)\s*\{")
-        self.assertIn("GAMEOBJECT_TYPE_DOOR", types)
-        self.assertIn("GAMEOBJECT_TYPE_BUTTON", types)
+        self.assertIn("DoorWatch::DoorTypeCounts", types)
+        self.assertNotIn("GAMEOBJECT_TYPE_BUTTON", cpp)
         self.assertNotIn("GAMEOBJECT_TYPE_GOOBER", types)
         shut = function_body(cpp, r"bool ShutWithModel\(GameObject const\* go\)\s*\{")
         for needle in ("go->isSpawned()", "go->GetGoState() == GO_STATE_READY", "go->m_model",
@@ -112,17 +116,17 @@ class TheHostWatchIsSmallAndWired(unittest.TestCase):
             self.assertIn(needle, shut)
         near = function_body(cpp, r"void CollectNearDoors\(Player\* bot, std::vector<DoorWatch::NearDoor>& out\)\s*\{")
         self.assertIn("GetGameObjectListWithOptionsInGrid", near)
-        self.assertIn("options.GameObjectType = type", near)
+        self.assertIn("options.GameObjectType = GAMEOBJECT_TYPE_DOOR", near)
         self.assertIn("kNearYd", near)
         refresh = function_body(cpp, r"void RefreshNearDoors\(RunRec& rec, std::uint32_t nowMs\)\s*\{")
         self.assertIn("1000u", refresh)
-        self.assertIn("state.shutPrev", refresh)
+        self.assertIn("state.shutSince", refresh)
         self.assertIn("ObjectAccessor::FindPlayer(rec.leader)", refresh)
         self.assertIn("rec.bound", refresh)
         tick = function_body(cpp, r"void DoorWatchTick\(RunRec& rec, uint32 nowMs\)\s*\{")
         self.assertIn("RefreshNearDoors(rec, nowMs)", tick)
         self.assertIn("DoorWatch::SampleStep(track, now, nowMs, from, to) != DoorWatch::MoveKind::Judge", tick)
-        self.assertIn("state.shutPrev", tick)
+        self.assertIn("state.shutSince", tick)
         self.assertNotIn("state.last[id] = now", tick)
 
     def test_every_living_bot_reports_once_and_keeps_its_own_set(self):

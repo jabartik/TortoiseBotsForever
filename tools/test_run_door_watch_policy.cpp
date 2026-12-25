@@ -2,6 +2,8 @@
 //   - moved enough: more than 0.3 yd and less than 12 yd, on the same map and instance; more is a teleport
 //   - a small step keeps the old spot; a gap over 3 s clears it
 //   - both heights hit the same shut door's own model = crossed; a door must have been shut at the previous sample too
+//   - only game objects of type DOOR (0) count; BUTTON (1) is out
+//   - a kept last spot is used only when it was taken after the door shut; else the spot is taken anew and nothing is reported
 //   - the watch's own set keeps the reopen decision unchanged and the counter counts a door once across both sets
 //   - the nearest shut door within 12 yd of the segment, its distance to the segment
 //   - one report for each member and door until the door has been open or 60 s passed
@@ -116,6 +118,26 @@ void TestSteadyShutTable()
         ++cases;
         CHECK(SteadyShut(row.shutNow, row.shutPrev) == row.want);
     }
+    // Only DOOR (0) counts, for the reader and the veto; a BUTTON (1) is nothing.
+    ++cases;
+    CHECK(DoorTypeCounts(0));
+    CHECK(!DoorTypeCounts(1));
+    CHECK(!DoorTypeCounts(6));
+}
+
+void TestSpotTakenSinceShutTable()
+{
+    struct Row { const char* name; std::uint32_t spotTakenMs; std::uint32_t shutSinceMs; bool want; };
+    Row rows[] = {
+        {"kept spot taken before the door shut", 1000, 1250, false},
+        {"kept spot taken at the shut-since edge", 1250, 1250, false},
+        {"kept spot taken after the door shut", 1500, 1250, true},
+    };
+    for (Row const& row : rows)
+    {
+        ++cases;
+        CHECK(SpotTakenSinceShut(row.spotTakenMs, row.shutSinceMs) == row.want);
+    }
 }
 
 void TestStopAndGoTrackTable()
@@ -126,9 +148,11 @@ void TestStopAndGoTrackTable()
     CHECK(SampleStep(track, At(0.0f, 0.0f, 0.0f), 1000, from, to) == MoveKind::Ignore); // first sample starts
     CHECK(SampleStep(track, At(0.2f, 0.0f, 0.0f), 1250, from, to) == MoveKind::Ignore); // stop-and-go small step
     CHECK(std::fabs(track.last.x - 0.0f) < 0.0001f);                                     // old spot kept
+    CHECK(track.lastTakenMs == 1000);                                                    // ... and keeps its taken time
     CHECK(SampleStep(track, At(0.4f, 0.0f, 0.0f), 1500, from, to) == MoveKind::Judge);  // sum over 0.3 yd
     CHECK(std::fabs(from.x - 0.0f) < 0.0001f && std::fabs(to.x - 0.4f) < 0.0001f);       // judged from the old spot
     CHECK(std::fabs(track.last.x - 0.4f) < 0.0001f);                                     // judge advances the spot
+    CHECK(track.lastTakenMs == 1500);                                                    // taken anew on the judge
     // A gap of 3 s without a sample clears the old spot (at the edge and over it).
     CHECK(!TrackStale(1500, 4499));
     CHECK(TrackStale(1500, 4500));
@@ -221,6 +245,7 @@ int main()
     TestBothHeightsTable();
     TestDoorModelTable();
     TestSteadyShutTable();
+    TestSpotTakenSinceShutTable();
     TestStopAndGoTrackTable();
     TestWatchSetAndReopenTable();
     TestSegmentDistanceTable();
