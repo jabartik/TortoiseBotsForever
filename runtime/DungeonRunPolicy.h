@@ -14278,7 +14278,7 @@ inline bool DoorNeedHold(Run& r, const Facts& f)
     const ai::PlanLegNeed* door = LegDoorNeed(r);
     if (!door)
         return false;
-    if (DoorQualified(r, f, *door))
+    if (DoorQualified(f, *door))
     {
         r.legNeedDecided.insert(s->leg); // the player opens it himself
         return false;
