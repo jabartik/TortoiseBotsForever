@@ -574,8 +574,16 @@ bool ChooseTravelTargetAction::Execute(Event& event)
         }
     }
 
-    if (!resuming && !futureDestinations->valid())
+    bool const hasResumable = futureDestinations->hasResumable();
+    // A spread search is dropped when the bot died or left the map it asked from. The search centre is no measure: it is the
+    // master's place, so an alt outside keeps its search while its player is in a dungeon.
+    bool const resumableFresh = hasResumable &&
+        futureDestinations->generation() == TravelDestinationGeneration() &&
+        bot->IsAlive() && futureDestinations->resumable()->RequestMapId() == bot->GetMapId();
+    if (!resuming && !futureDestinations->valid() && !resumableFresh)
     {
+        if (hasResumable)
+            futureDestinations->ClearResumable();
         // The async search produced no usable result, so there is nothing to
         // choose from. Park this purpose the way the empty-search path
         // below does (same keys the request gate reads), so the bot does
@@ -618,10 +626,28 @@ bool ChooseTravelTargetAction::Execute(Event& event)
     }
     else
     {
-        if (futureDestinations->wait_for(std::chrono::seconds(0)) == std::future_status::timeout)
-            return false;
+        if (resumableFresh)
+        {
+            std::shared_ptr<TravelPartitionTask> const task = futureDestinations->resumable();
+            auto const searchStart = std::chrono::steady_clock::now();
+            TravelPartitionTask::Status const status = task->Step(searchStart, sPlayerbotAIConfig.travelPickBudgetUs);
+            if (status == TravelPartitionTask::Status::Pending)
+                return true;
+            if (status == TravelPartitionTask::Status::Stale)
+            {
+                futureDestinations->InvalidateForReload();
+                return false;
+            }
+            scanList = task->TakeResult();
+            futureDestinations->ClearResumable();
+        }
+        else
+        {
+            if (futureDestinations->wait_for(std::chrono::seconds(0)) == std::future_status::timeout)
+                return false;
 
-        scanList = futureDestinations->get();
+            scanList = futureDestinations->get();
+        }
 
         // A fresh request replaces any yielded pick: the search rebuilt the list.
         {
@@ -2781,7 +2807,16 @@ bool RequestTravelTargetAction::Execute(Event& event)
         static_assert(ai::kQuestTravelPurposes == (uint32(TravelDestinationPurpose::QuestGiver) |
             uint32(TravelDestinationPurpose::QuestAllObjective) | uint32(TravelDestinationPurpose::QuestTaker)));
         bool const onWorker = ai::TravelSearchMayUseWorker(sPlayerbotAIConfig.asyncTravelPartitions, (uint32)actionPurpose);
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((onWorker ? std::launch::async : std::launch::deferred), [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, purpose = actionPurpose, outgrownFloor, outgrownExcludeZone, onlyPossible, requestMaxDistance]() { return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)purpose, {}, onlyPossible, requestMaxDistance, outgrownFloor, outgrownExcludeZone); });
+        FutureDestinations* futureDestinations = AI_VALUE(FutureDestinations*, "future travel destinations");
+        if (onWorker)
+            *futureDestinations = std::async(std::launch::async, [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, purpose = actionPurpose, outgrownFloor, outgrownExcludeZone, onlyPossible, requestMaxDistance]() { return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)purpose, {}, onlyPossible, requestMaxDistance, outgrownFloor, outgrownExcludeZone); });
+        else
+        {
+            TravelSearchJob job{ (uint32)actionPurpose, {}, onlyPossible, requestMaxDistance, outgrownFloor, outgrownExcludeZone };
+            auto task = std::make_shared<TravelPartitionTask>(PlayerTravelInfo(bot), center, travelPartitions,
+                std::vector<TravelSearchJob>{ job }, TravelDestinationGeneration());
+            futureDestinations->SetResumable(std::move(task), TravelDestinationGeneration());
+        }
     }
 
     AI_VALUE(TravelTarget*, "travel target")->SetStatus(TravelStatus::TRAVEL_STATUS_PREPARE);
@@ -3651,14 +3686,12 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             ClassTrainerRequestMaxDistance(masterless, bot->GetLevel(),
                 tbhost::travel::LearnableClassSpells(bot), 10000.0f) :
             CampRequestMaxDistance(masterless, bot->GetLevel(), 10000.0f);
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [entries = trainerEntries, travelInfo = PlayerTravelInfo(bot), center, trainerMaxDistance, type]()
-            {
-                // The same search the trainer need's reach probe runs (#302 review of 52f8f6b34): one area rule for both.
-                if (type == TRAINER_TYPE_CLASS)
-                    return tbhost::travel::ClassTrainerSearch(center, travelInfo, entries, trainerMaxDistance);
-                return sTravelMgr.GetPartitions(center, travelPartitions, travelInfo,
-                    (uint32)TravelDestinationPurpose::Trainer, entries, false, trainerMaxDistance);
-            });
+        {
+            TravelSearchJob const job{ (uint32)TravelDestinationPurpose::Trainer, trainerEntries, false, trainerMaxDistance, 0, 0 };
+            auto task = std::make_shared<TravelPartitionTask>(PlayerTravelInfo(bot), center, travelPartitions,
+                std::vector<TravelSearchJob>{ job }, TravelDestinationGeneration());
+            AI_VALUE(FutureDestinations*, "future travel destinations")->SetResumable(std::move(task), TravelDestinationGeneration());
+        }
     }
     else if (travelName == "mount")
     {
@@ -3673,10 +3706,12 @@ bool RequestNamedTravelTargetAction::Execute(Event& event)
             return false;
         }
 
-        *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async((sPlayerbotAIConfig.asyncTravelPartitions ? std::launch::async : std::launch::deferred), [entries = mountVendorEntries, partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center]()
-            {
-                return sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::Vendor, entries, false);
-            });
+        {
+            TravelSearchJob const job{ (uint32)TravelDestinationPurpose::Vendor, mountVendorEntries, false, 10000.0f, 0, 0 };
+            auto task = std::make_shared<TravelPartitionTask>(PlayerTravelInfo(bot), center, travelPartitions,
+                std::vector<TravelSearchJob>{ job }, TravelDestinationGeneration());
+            AI_VALUE(FutureDestinations*, "future travel destinations")->SetResumable(std::move(task), TravelDestinationGeneration());
+        }
     }
     else if (travelName == "order focus")
     {
@@ -4128,79 +4163,82 @@ bool RequestQuestTravelTargetAction::Execute(Event& event)
     }
 
     // Never on a worker, whatever AsyncTravelPartitions says: this search reads Quest templates (QuestTravelReloadPolicy.h).
-    *AI_VALUE(FutureDestinations*, "future travel destinations") = std::async(std::launch::deferred, [partitions = travelPartitions, travelInfo = PlayerTravelInfo(bot), center, destinationFetches, takerOnly]()
+    // The walk is resumable: each visit spends at most the pick budget and
+    // resumes at the saved destination/point, so a full quest table never
+    // holds the world thread for the whole search.
+    {
+        PlayerTravelInfo const travelInfo(bot);
+        std::vector<TravelSearchJob> jobs;
+        // One destination walk per (purpose, range) group instead of one
+        // per quest-log entry: fetches that share purpose and range walk
+        // disjoint destination keys (quest destinations are keyed by quest
+        // id), so a single walk over the combined entry list
+        // visits each destination exactly once under the same gates, seed
+        // and range. Same surviving set and partition assignment; only the
+        // shuffle tie-break order within a partition can differ, which is
+        // already nondeterministic via the urand skip in SetBestTarget.
+        std::vector<bool> walked(destinationFetches.size(), false);
+        for (size_t i = 0; i < destinationFetches.size(); ++i)
         {
-            PartitionedTravelList list;
-            // One destination walk per (purpose, range) group instead of one
-            // per quest-log entry: fetches that share purpose and range walk
-            // disjoint destination keys (quest destinations are keyed by quest
-            // id), so a single GetPartitions over the combined entry list
-            // visits each destination exactly once under the same gates, seed
-            // and range. Same surviving set and partition assignment; only the
-            // shuffle tie-break order within a partition can differ, which is
-            // already nondeterministic via the urand skip in SetBestTarget.
-            std::vector<bool> walked(destinationFetches.size(), false);
-            for (size_t i = 0; i < destinationFetches.size(); ++i)
+            if (walked[i])
+                continue;
+            walked[i] = true;
+
+            uint32 const purpose = std::get<0>(destinationFetches[i]);
+            float const range = std::get<2>(destinationFetches[i]);
+
+            // Quest destinations are keyed by quest id (TravelMgr::AddDestination:
+            // id = questId ? questId : entry), and the primary quest-giver fetch
+            // carries 0 - so the old `{ questId }` filter asked for a
+            // destination keyed 0 and matched nothing at all. Every giver had to
+            // come from the empty-filter fallback below, which only runs when
+            // nothing else was found. An empty vector is this API's "no entry
+            // filter" (see FindDestination, which searches givers the same way).
+            // A 0-keyed fetch therefore always walks alone: folding quest keys
+            // into its unfiltered walk would visit them twice.
+            std::vector<int32> entryFilter;
+            if (std::get<1>(destinationFetches[i]) != 0)
             {
-                if (walked[i])
-                    continue;
-                walked[i] = true;
-
-                uint32 const purpose = std::get<0>(destinationFetches[i]);
-                float const range = std::get<2>(destinationFetches[i]);
-
-                // Quest destinations are keyed by quest id (TravelMgr::AddDestination:
-                // id = questId ? questId : entry), and the primary quest-giver fetch
-                // carries 0 - so the old `{ questId }` filter asked for a
-                // destination keyed 0 and matched nothing at all. Every giver had to
-                // come from the empty-filter fallback below, which only runs when
-                // nothing else was found. An empty vector is this API's "no entry
-                // filter" (see FindDestination, which searches givers the same way).
-                // A 0-keyed fetch therefore always walks alone: folding quest keys
-                // into its unfiltered walk would visit them twice.
-                std::vector<int32> entryFilter;
-                if (std::get<1>(destinationFetches[i]) != 0)
+                entryFilter.push_back(std::get<1>(destinationFetches[i]));
+                for (size_t j = i + 1; j < destinationFetches.size(); ++j)
                 {
-                    entryFilter.push_back(std::get<1>(destinationFetches[i]));
-                    for (size_t j = i + 1; j < destinationFetches.size(); ++j)
-                    {
-                        if (walked[j] || std::get<0>(destinationFetches[j]) != purpose ||
-                            std::get<2>(destinationFetches[j]) != range || std::get<1>(destinationFetches[j]) == 0)
-                            continue;
-                        walked[j] = true;
-                        entryFilter.push_back(std::get<1>(destinationFetches[j]));
-                    }
+                    if (walked[j] || std::get<0>(destinationFetches[j]) != purpose ||
+                        std::get<2>(destinationFetches[j]) != range || std::get<1>(destinationFetches[j]) == 0)
+                        continue;
+                    walked[j] = true;
+                    entryFilter.push_back(std::get<1>(destinationFetches[j]));
                 }
-
-                PartitionedTravelList subList = sTravelMgr.GetPartitions(center, partitions, travelInfo, purpose, entryFilter, true, range);
-
-                for (auto& [partition, points] : subList)
-                    list[partition].insert(list[partition].end(), points.begin(), points.end());
             }
 
-            // A bot that was narrowed to its takers is not looking for new
-            // quests: the fetch list holds no quest giver, the log is full or
-            // the hand-in latch is engaged, and picking a giver hub would walk
-            // it somewhere it cannot accept anything. Let the pick fail and the
-            // caller park the purpose instead.
-            if (list.empty() && !takerOnly)
-            {
-                float questGiverRange = (travelInfo.GetLevel() <= 5) ? 1500.0f : ((travelInfo.GetLevel() <= 10) ? 3000.0f : 10000.0f);
-                // The primary quest-giver fetch above (always destinationFetches
-                // front: the class-quest reset keeps it, takerOnly is excluded
-                // here) already walked the whole giver table out to its own
-                // range. When that range covers this one its result was empty
-                // too, so this walk is a proven empty subset - skip it. Strictly
-                // identical (an empty walk merges nothing); saves a full-table
-                // walk on every empty low-level search, where the primary range
-                // always covers it.
-                if (questGiverRange > std::get<2>(destinationFetches.front()))
-                    list = sTravelMgr.GetPartitions(center, partitions, travelInfo, (uint32)TravelDestinationPurpose::QuestGiver, {}, true, questGiverRange);
-            }
-
-            return list;
+            jobs.push_back(TravelSearchJob{ purpose, std::move(entryFilter), true, range, 0, 0 });
         }
-    );
+
+        // A bot that was narrowed to its takers is not looking for new
+        // quests: the fetch list holds no quest giver, the log is full or
+        // the hand-in latch is engaged, and picking a giver hub would walk
+        // it somewhere it cannot accept anything. Let the pick fail and the
+        // caller park the purpose instead.
+        std::optional<TravelSearchJob> fallback;
+        if (!takerOnly)
+        {
+            float questGiverRange = (travelInfo.GetLevel() <= 5) ? 1500.0f : ((travelInfo.GetLevel() <= 10) ? 3000.0f : 10000.0f);
+            // The primary quest-giver fetch above (always destinationFetches
+            // front: the class-quest reset keeps it, takerOnly is excluded
+            // here) already walked the whole giver table out to its own
+            // range. When that range covers this one its result was empty
+            // too, so this walk is a proven empty subset - skip it. Strictly
+            // identical (an empty walk merges nothing); saves a full-table
+            // walk on every empty low-level search, where the primary range
+            // always covers it.
+            if (questGiverRange > std::get<2>(destinationFetches.front()))
+                fallback = TravelSearchJob{ (uint32)TravelDestinationPurpose::QuestGiver, {}, true, questGiverRange, 0, 0 };
+        }
+
+        auto task = std::make_shared<TravelPartitionTask>(travelInfo, center, travelPartitions,
+            std::move(jobs), TravelDestinationGeneration(), std::move(fallback));
+        FutureDestinations* futureDestinations = AI_VALUE(FutureDestinations*, "future travel destinations");
+        futureDestinations->SetResumable(std::move(task), TravelDestinationGeneration());
+    }
 
     AI_VALUE(TravelTarget*, "travel target")->SetStatus(TravelStatus::TRAVEL_STATUS_PREPARE);
     SET_AI_VALUE2(std::string, "manual string", "future travel purpose", "quest");

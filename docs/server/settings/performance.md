@@ -216,7 +216,9 @@ Microseconds one bot may spend picking a travel destination per AI pass.
 <details>
 <summary>How it works in detail</summary>
 
-Long-distance travel is chosen by scoring candidate destinations. When the search has used this much time, it pauses and resumes on the bot's next pass, so one expensive pick cannot stall the world tick. `0` runs the whole search in one go.
+Long-distance travel is chosen in two steps: the bot first searches the destinations, then scores them. When either step has used this much time, it pauses and resumes on the bot's next pass, so a long choice takes several passes. The limit is checked between destinations and points, so one pass can run a little over it. `0` runs each step in one go.
+
+The search is split for the general trips, quests, class trainers and mounts. Twelve rarer requests (pvp, guild meeting, guild orders, city errands) still search in one go. A split search is dropped when the bot dies or changes map, and a new one is asked for later.
 
 </details>
 
@@ -227,7 +229,7 @@ Runs travel destination searches as background work.
 <details>
 <summary>How it works in detail</summary>
 
-With this on, the search over map partitions runs asynchronously instead of on the world thread. Searches for quest givers, objectives and takers stay on the world thread either way, so a quest reload is safe. Off by default; the search is bounded by `TravelPickBudgetUs` either way.
+With this on, the search over map partitions runs asynchronously instead of on the world thread. Searches for quest givers, objectives and takers, and for trainers and mounts, stay on the world thread either way, split by `TravelPickBudgetUs`. Off by default.
 
 </details>
 

@@ -2935,6 +2935,20 @@ void PlayerbotAI::MarkDeathSpotAvoided(uint32 mapId, float x, float y, uint32 no
         ai::DeathAvoidDurationMs(botLevel), ai::DeathAvoidRadiusYd(botLevel));
 }
 
+namespace
+{
+    // Drops a travel search that is spread over turns: the bot died. A full Reset drops it with the other travel state.
+    // A partial Reset (teleport ack, chat order) leaves the target in PREPARE, so the search stays.
+    void ClearResumableTravelSearch(AiObjectContext* context)
+    {
+        if (!context)
+            return;
+        if (Value<FutureDestinations*>* holder = context->GetValue<FutureDestinations*>("future travel destinations"))
+            if (FutureDestinations* destinations = holder->Get())
+                destinations->ClearResumable();
+    }
+}
+
 // Death-cluster escape (OnDeath): how many deaths inside one hunting ground,
 // within how long, before the bot leaves it, and for how long the
 // destination/kind stays blacklisted. Calibrated on the cycle-3 pool's 769
@@ -2980,6 +2994,7 @@ void PlayerbotAI::OnDeath()
         }
         deathHandled_ = true;
         ++deathSerial_;
+        ClearResumableTravelSearch(aiObjectContext);
 
         // A death inside a dungeon or raid gets the open-world [W1] line's facts plus the killer and the tank's
         // health: the server log is the only death record inside an instance (#1288).
