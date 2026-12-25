@@ -306,7 +306,7 @@ void PlayerbotAIConfig::LoadDungeonRunKeys()
     dungeonRunPlayerLedPullYd = std::min(100.0f, std::max(5.0f, config.GetFloatDefault("AiPlayerbot.DungeonRunPlayerLedPullYd", 40.0f)));
     dungeonRunPlayerLedAwayMinutes = static_cast<uint32>(std::min(60, std::max(1, config.GetIntDefault("AiPlayerbot.DungeonRunPlayerLedAwayMinutes", 10))));
     dungeonRunGiveItems = config.GetBoolDefault("AiPlayerbot.DungeonRunGiveItems", true);
-    dungeonRunBotKeysForPlayers = config.GetBoolDefault("AiPlayerbot.DungeonRunBotKeysForPlayers", true);
+    dungeonRunBotKeysForPlayers = config.GetBoolDefault("AiPlayerbot.DungeonRunBotKeysForPlayers", false);
     botLfgGroups = config.GetBoolDefault("AiPlayerbot.BotLfgGroups", false);
     botLfgFillAfterMinutes = static_cast<uint32>(std::min(60, std::max(1, config.GetIntDefault("AiPlayerbot.BotLfgFillAfterMinutes", 10))));
     botLfgGroupsPer100Bots = static_cast<uint32>(std::min(20, std::max(0, config.GetIntDefault("AiPlayerbot.BotLfgGroupsPer100Bots", 1))));
