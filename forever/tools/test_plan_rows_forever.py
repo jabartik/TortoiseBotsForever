@@ -3491,7 +3491,7 @@ def _plan_metadata_value(column, expr, source, stmt):
     return value
 
 
-def _plan_metadata_where(plan, where_clause, source, stmt):
+def _plan_metadata_where(plan, where_clause, source, stmt, committed_guards):
     plan_value = None
     guards = []
     for clause in _split_outside(where_clause, r"\s+AND\s+"):
@@ -3508,6 +3508,8 @@ def _plan_metadata_where(plan, where_clause, source, stmt):
         return plan_value, None
     parsed = []
     for clause in guards:
+        if (match := re.fullmatch(r"@(\w+)\s*=\s*1", clause)) and match[1] in committed_guards:
+            continue
         if re.fullmatch(r"@\w+\s*=\s*\d+", clause):
             # a session variable from the step guards: like an untracked column, only harmless without map or comment
             parsed.append((None, clause))
@@ -3525,7 +3527,7 @@ def _plan_metadata_where(plan, where_clause, source, stmt):
     return plan_value, parsed
 
 
-def _apply_plan_metadata_statement(plan, values, stmt, source):
+def _apply_plan_metadata_statement(plan, values, stmt, source, committed_guards):
     if re.match(r"^(?:ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|SET)\b", stmt, re.I):
         return
     if not _mentions_plan_table(stmt):
@@ -3538,7 +3540,7 @@ def _apply_plan_metadata_statement(plan, values, stmt, source):
         if len(parts) < 2:
             raise ValueError(f"{source}: cannot apply plan metadata statement: {stmt[:120]}")
         set_part, where_part = parts[0], " WHERE ".join(parts[1:])
-        plan_value, guards = _plan_metadata_where(plan, where_part, source, stmt)
+        plan_value, guards = _plan_metadata_where(plan, where_part, source, stmt, committed_guards)
         if not _text_equal(plan_value, plan):
             return
         assigns = {}
@@ -3566,7 +3568,7 @@ def _apply_plan_metadata_statement(plan, values, stmt, source):
         return
     m_del = re.match(r"^DELETE\s+FROM\s+`?ai_dungeon_plan`?\s+WHERE\s+(.+)$", stmt, re.I | re.S)
     if m_del:
-        plan_value, guards = _plan_metadata_where(plan, m_del.group(1), source, stmt)
+        plan_value, guards = _plan_metadata_where(plan, m_del.group(1), source, stmt, committed_guards)
         if not _text_equal(plan_value, plan):
             return
         if any(column is None for column, _value in guards):
@@ -3592,6 +3594,7 @@ def apply_plan_metadata(map_id, comment, text, plan, source='<migration>', defin
     values = {'map': int(map_id), 'comment': str(comment)}
     defined = define_stmt is None
     snapshot = None
+    committed_guards = set()
     for index, stmt in enumerate(_split_sql_statements(text)):
         if re.match(r"^(?:START\s+TRANSACTION|BEGIN)\b", stmt, re.I):
             snapshot = (defined, values['map'], values['comment'])
@@ -3611,7 +3614,16 @@ def apply_plan_metadata(map_id, comment, text, plan, source='<migration>', defin
         if define_stmt is not None and index == define_stmt:
             defined = True
             continue
-        _apply_plan_metadata_statement(plan, values, stmt, source)
+        if (content := route_guard.parse(stmt)) is not None:
+            var, narrows, table, _count, scope, _expected = content
+            if not narrows:
+                committed_guards.discard(var)
+            # This overlay only has map and comment. The full replay checks the other columns and tables.
+            if table == 'ai_dungeon_plan' and scope == {'plan': plan}:
+                committed_guards.add(var)
+        elif assigned := re.match(r'^SET\s+@(\w+)\s*:?=', stmt, re.I):
+            committed_guards.discard(assigned[1])
+        _apply_plan_metadata_statement(plan, values, stmt, source, committed_guards)
     if snapshot is not None:
         raise ValueError(f"{source}: cannot apply plan metadata: unterminated transaction")
     if not defined:
