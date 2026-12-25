@@ -38,12 +38,13 @@ not walk back through a cleared room.
 
 ## Before you start
 
-The run leader is a GameMaster tool. `<LeadBot>` is your tank bot, which leads the party. `<Commander>` is your Game
+The commands below are for GameMasters. `<LeadBot>` is your tank bot, which leads the party. `<Commander>` is your Game
 Master character, which gives the orders.
 
 1. Make a party of five bots and get them ready: repaired, fed, with ammunition for the hunter.
-2. Check that every bot has at least 12 free bag slots. The run will not start with fewer.
-3. Bring the party into the dungeon and wait until everybody has arrived.
+2. Check that every bot has 12 free slots for ordinary loot. The run clears spare junk first and refuses if that
+   still leaves too few.
+3. Bring the party into the dungeon near the first step (190.819 126.329 137.227) and wait until everybody arrives.
 4. Let the bots finish their buffs, then type:
 
 ```text
@@ -63,7 +64,7 @@ To see where the run is, type `.tb run status <LeadBot>`.
 - **The plan opens the shut gates itself.** Gates 175611, 175612, 175614, 175615, 175617 and 175618 (and the Iron Gate
   175613) have an open row in the plan before the party crosses them. They need no key.
 - **The hatchery is passed without fighting.** Two sneak rows carry the party past the hatchery to the stair landing
-  and back, using Invisibility Potion 9172 (item 9172; the hatchlings are entries 10678 and 11257).
+  and back, using Invisibility Potion (9172; the hatchlings are entries 10678 and 11257).
 - **Geographic order.** Jandice Barov, Rattlegore, Vectus, Ras Frostwhisper, Instructor Malicia, The Ravenian,
   Lorekeeper Polkelt, Lady Illucia Barov, Doctor Theolen Krastinov, Lord Alexei Barov, then Darkmaster Gandling.
   The hall Necrofiend is pulled a second time before the ghoul room, which needs `TortoiseBots.Run.RepullSharedSpawns`
@@ -87,19 +88,19 @@ To see where the run is, type `.tb run status <LeadBot>`.
 
 ## The bosses
 
-| Boss | Leg / step | What the group does |
+| Boss | Leg / seq | What the group does |
 | :--- | :---: | :--- |
-| Jandice Barov (10503) | 0 / 164 | Boss step. |
-| Rattlegore (11622) | 1 / 55 | Boss step; loot the Viewing Room Key 13873 after him. |
-| Vectus (10432) | 2 / 100 | Boss step; the students' room is cleared first. |
-| Ras Frostwhisper (10508) | 3 / 21 | Boss step. |
-| Instructor Malicia (10505) | 4 / 21 | Boss step. |
-| The Ravenian (10507) | 5 / 16 | Boss step. |
-| Lorekeeper Polkelt (10901) | 6 / 99 | Boss step. |
-| Lady Illucia Barov (10502) | 7 / 20 | Boss step. |
-| Doctor Theolen Krastinov (11261) | 8 / 40 | Boss step. |
-| Lord Alexei Barov (10504) | 9 / 4 | Boss step. |
-| Darkmaster Gandling (1853) | 10 / 2 | Last boss step (timeout 180 s); the plan ends with him. |
+| Jandice Barov (10503) | 0 / 160 | Boss step. |
+| Rattlegore (11622) | 1 / 51 | Boss step; loot the Viewing Room Key 13873 after him. |
+| Vectus (10432) | 2 / 99 | Boss step; the students' room is cleared first. |
+| Ras Frostwhisper (10508) | 3 / 20 | Boss step. |
+| Instructor Malicia (10505) | 4 / 20 | Boss step. |
+| The Ravenian (10507) | 5 / 15 | Boss step. |
+| Lorekeeper Polkelt (10901) | 6 / 98 | Boss step. |
+| Lady Illucia Barov (10502) | 7 / 19 | Boss step. |
+| Doctor Theolen Krastinov (11261) | 8 / 39 | Boss step. |
+| Lord Alexei Barov (10504) | 9 / 3 | Boss step. |
+| Darkmaster Gandling (1853) | 10 / 1 | Last boss step (timeout 180 s); the plan ends with him. |
 
 ## The side rooms
 

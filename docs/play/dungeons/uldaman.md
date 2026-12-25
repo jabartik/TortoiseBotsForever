@@ -39,7 +39,8 @@ Uldaman is a five-man instance on map 70. The `uldaman` plan is proven end to en
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+Bring the party into the instance near the first step (-236.500 54.900 -46.000). The commands below are
+for GameMasters. Bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -52,8 +53,9 @@ Prehistoria (7733), and the staff opens the door (124371) to the inner hall. Not
 
 ## The route
 
-The plan is fourteen legs, and the run plays them in order. Every leg is walk, pull, boss: the run gathers the
-party, pulls each listed pack, and moves on when the pack is clear.
+The plan is fourteen legs, and the run plays them in order. The run gathers the party, pulls the listed packs and
+moves on when they are clear. It also uses items, opens doors and runs the altar events. The three Lost Dwarves
+are Horde-only boss steps.
 
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
@@ -78,22 +80,29 @@ stealthed packs.
 
 ## Bosses
 
-Uldaman ships per-boss rows (17 tactic rows and 24 stand rows), so the boss steps do more than give the party
+Uldaman ships per-boss rows (19 tactic rows and 22 stand rows), so the boss steps do more than give the party
 a target: they order interrupts, kill-first picks, a step behind and seats, and the party fights with its
 ordinary class AI in between.
 
 | Boss | Leg | What the bots do | What to watch |
 | :--- | :---: | :--- | :--- |
-| Lost Dwarves: Baelog (6906), Eric (6907), Olaf (6908) | 0 | The boss steps carry a kill-first order, Baelog, then Eric, then Olaf; the healer and ranged seats stand on Baelog's and Olaf's spawns. | Baelog is ranged and flees at 15 percent; nothing chases a fleeing dwarf beyond the fight. |
+| Lost Dwarves | 0 | Horde only. The run fights Baelog (6906), Eric (6907) and Olaf (6908) in order. | See below. |
 | Revelosh (6910) | 1 | Healer and ranged seats at the spawn; no interrupt or avoid row. | Any cast is answered by the class AI alone. |
 | Ironaya (7228) | 3 | A step-behind row answers her Arcing Smash (8374) front cone within 10 yd. | Keep the tank facing her; the melee step behind is what keeps them out of the cone. |
 | Obsidian Sentinel (7023) | 5 | A kill-first row puts the Obsidian Shards (7209) it summons first; healer and ranged seats. | The level-44 run lost its tank and healer here (step 50) and carried on; a lower party dies. |
 | Ancient Stone Keeper (7206) | 6 | Healer and ranged seats at the spawn; no interrupt or avoid row. | Its own casts are class-AI work only. |
 | Galgann Firehammer (7291) | 7 | Interrupt rows on Flame Shock (8053) and Flame Lash (3356); an avoid-cast row on Fire Nova (11969) within 12 yd; healer and ranged seats. | Fire Nova is the one to watch if a member is out of position. |
 | Grimlok (4854) | 8 | Interrupt rows on Chain Bolt (8292) and Lightning Bolt (9532); healer, ranged and two melee seats. | Chain Bolt hits more than one member, so the interrupt is worth a manual order too. |
-| Archaedas (2748) | 13 | The event hold fights on the spot until instance data 2 reads three; a kill-first row puts the Earthen Guardians (7076) he awakens first; healer and ranged seats. | The level-44 run ended the event at 18 percent party health with all 16 event spawns down. |
+| Archaedas (2748) | 13 | The event hold fights on the spot until instance data 2 reads three. | See below. |
 
-A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names it, so do not read the end
+The Lost Dwarves' healer and ranged seats are at Baelog's and Olaf's spawns. Baelog is ranged and flees at 15 percent.
+The plan gives no chase order for a fleeing dwarf.
+
+At Archaedas the damage dealers focus Earthen Custodians (7309), then Earthen Guardians (7076). When the Vault Warders
+wake, they switch to Archaedas. The healer and ranged bots have places east of the boss. The level-44 run ended the
+event at 18 percent party health with all 16 event spawns down.
+
+A waived boss gives no kill credit. `.tb run status <leader>` names it, so do not read the end
 note as a kill.
 
 ## Proof
@@ -114,7 +123,7 @@ note as a kill.
   `.tb run resume` regrouped it and the run finished. A pause is not a wipe.
 - **Automatic crowd control was off in the level-44 run** (`AiPlayerbot.DungeonRunAutoCc = 0`). The run placed no
   automatic mark; the plan's crowd-control lists were not used.
-- **The stand search before a pull is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read, so
+- **The stand search before a pull is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` has no effect here, so
   its value in that run (`0`) changes nothing; the plan's own authored stand pulls are the only ones that happen.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk that
   is re-sent without motion and pauses a partial route as `stall:partial`.
@@ -126,7 +135,7 @@ note as a kill.
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | The setting has no effect in this build. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 
 The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the

@@ -30,13 +30,14 @@ with no deaths, no wipes, no pauses and no help, in 64 minutes.
 Gnomeregan is a five-man instance on map 90. The `gnomeregan` plan is proven end to end: a full self-driven run on
 core 0.1.44 finished all 180 steps and all 79 pulls, with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 64 minutes.
 
-- **Recommended level:** 34 (29-38 range). The proof ran a level-34 party.
+- **Recommended level:** 34 (bot dungeon finder range 24-34). The proof ran a level-34 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `gnomeregan` (5 legs, 182 steps, 79 pulls; the proof ran the earlier 180-step rows).
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+Bring the party into the instance near the first step (-350.933 13.867 -152.070). The commands below are
+for GameMasters. Bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -44,7 +45,7 @@ The run leader is a GameMaster tool. Bind the party to its tank first, then star
 ```
 
 `AiPlayerbot.DungeonSelfClear` must be on (default `1`). The plan clicks The Final Chamber door (142207) open and waits
-for it just before the last room's pulls; otherwise it has 95 moves, 79 pulls, 4 boss steps, one `rest` before the
+for it before the fourth pull of the last leg; otherwise it has 95 moves, 79 pulls, 4 boss steps, one `rest` before the
 wall's packs and one `wait_clear` mid-route.
 
 ## The route
@@ -58,7 +59,7 @@ pulls are the plan's own rows.
 | 1 | `electrocutioner_6000` | 45 | 28 | The lower tunnels and ramps to Electrocutioner 6000. |
 | 2 | `crowd_pummeler_9-60` | 38 | 6 | The passage on to Crowd Pummeler 9-60. |
 | 3 | `thermaplugg_route` | 52 | 17 | The long route down: the two side packs below the wall's stand, the Mobile Alert System 7849 pull, the wall's packs, the packs at the ramp foot and the balcony packs. |
-| 4 | `mekgineer_thermaplugg` | 8 | 4 | The Final Chamber door click and wait, the last room's four pulls, and Mekgineer Thermaplugg. |
+| 4 | `mekgineer_thermaplugg` | 8 | 4 | Three pulls, the Final Chamber door click and wait, a fourth pull, then the boss. |
 
 The route works downward from the instance entrance and clears the trash between the entrance and each boss. Legs 0
 and 1 carry most of the pulls; leg 2 is mostly walking, with six pulls. Leg 3 is the one to watch: it first pulls
@@ -68,16 +69,20 @@ them and drops to the final room.
 
 ## Bosses
 
-Four boss steps ship. No per-boss tactic rows exist for this map: a boss step gives the party the target, and the
-fight itself is the party's ordinary class AI. The plan's kill-first list is separate: damage dealers switch to a
-listed trash unit when it joins a pull.
+Four boss steps ship. The plan leaves out the Grubbis event. No tactic rows exist for the four bosses. A boss step
+gives the party the target, and the fight itself is the party's ordinary class AI. The plan's kill-first list is
+separate. Damage dealers switch to a listed trash unit when it joins a pull.
 
 | Boss | Leg | What the bots do | What to watch |
 | :--- | :---: | :--- | :--- |
 | Viscous Fallout (7079) | 0 | The run clears 24 pulls, then pulls him as a boss step; the tank holds him and the party assists. | Toxic Volley is a poison area attack centred on him (45 yd), first 5-8 seconds into the fight and then every 11-14 seconds. Nothing scripts a cleanse; a poison dispel is only what the class AI casts. |
 | Electrocutioner 6000 (6235) | 1 | The run clears 28 pulls on the way and pulls him as a boss step. | Megavolt is a 30-yard cone with a cast time, every 14.5-27.4 seconds. Shock hits a random attacker every 10-27 seconds, and Chain Bolt is a cast-time spell that cannot be kicked. Watch the healer's mana. |
 | Crowd Pummeler 9-60 (6229) | 2 | The run walks the passage and pulls him as a boss step. | Crowd Pummel is a 10-yard knockback that interrupts casts, every 17.2-33.4 seconds; Trample and Arcing Smash add area melee damage. Casters lose casts to the knockback. |
-| Mekgineer Thermaplugg (7800) | 4 | The run clicks The Final Chamber door (142207) open before the room's pulls, clears the four pulls and pulls him as a boss step. The fight is class AI; the Walking Bombs are ordinary targets. | Knock Away throws the tank every 17-20 seconds, and below 50 percent a 10-yard knock-away lands every 12 seconds instead. He activates the room's bomb faces, and each active face spawns a Walking Bomb (7915) that follows him and explodes; no row kills or avoids them, so keep an eye on the adds. |
+| Mekgineer Thermaplugg (7800) | 4 | The door opens between pulls three and four. | Watch for Walking Bombs. |
+
+Thermaplugg is fought with class AI. Knock Away throws the tank every 17-20 seconds. Below 50 percent a 10-yard
+knock-away lands every 12 seconds instead. He activates the bomb faces, which spawn Walking Bombs (7915) that
+follow him and explode. The plan has no orders to kill or avoid them, so keep an eye on the adds.
 
 ## Known limits
 
@@ -94,8 +99,8 @@ listed trash unit when it joins a pull.
   the run for it.
 - **Automatic crowd control was off on 10 December** (`AiPlayerbot.DungeonRunAutoCc = 0`). The run placed no automatic
   mark, so the plan's crowd-control priority list was not used.
-- **The stand-before-pull search was off** (`AiPlayerbot.DungeonRunStandPullPreCc = 0`). The approach row of a stand
-  pull walks to the plan's point instead of holding outside the pack's reach for pre-pull crowd control.
+- **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` has no effect in this build.
+  The approach row of a stand pull walks to the plan's point.
 - **The two side packs below pull group 7's stand are plain pulls (steps 151 and 153).** The stand cannot see them and
   on the newer core the run paused there, so the party now walks to each pack and pulls it. That stretch was tried twice
   on its own, with no death and no pause; the run on ForeverCore 0.1.44 is the first full run with the change.
@@ -118,7 +123,7 @@ listed trash unit when it joins a pull.
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Off, the shipped default: a stand pull's approach row does not hold outside the pack's reach for pre-pull crowd control. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | The setting has no effect in this build. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 
 The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the whole

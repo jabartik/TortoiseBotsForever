@@ -40,7 +40,8 @@ in about 64 minutes.
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+Bring the party into the instance near the first step (-7554.730 -3772.080 132.580). The commands below are
+for GameMasters. Bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -83,7 +84,7 @@ target, and the fight is the party's ordinary class AI. Only War Handler Ashka's
 | Bossman Toof (264773) | 4 | Pulled as a boss step after the walk up and the leg's 11 pulls. | Nothing in the rows; the step only sets the target. |
 | Overlord Mugg (258968) | 5 | The last boss step, after four pulls on the final floor. | Nothing in the rows; the step only sets the target. |
 
-A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names it, so do not read the end note as
+A waived boss gives no kill credit. `.tb run status <leader>` names it, so do not read the end note as
 a kill. The proof run killed all six.
 
 ## The upper-floor walks
@@ -135,7 +136,7 @@ A full run on core 0.1.44 with these rows then finished 134 of 134 steps at leve
   page; the plan's own `comment` column changes only when the plan is exported again.
 - **Automatic crowd control was off in the live runs** (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line). The
   run placed no automatic mark.
-- **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
+- **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` has no effect here, so
   its value changes nothing. The plan's own authored floor points are the only stands that happen.
 - **The stall guards and the sight pull were on in the live runs** (`AiPlayerbot.DungeonRunStallGuards = 1` and
   `AiPlayerbot.DungeonRunLosPull = 1`, both on by default since 1.0). With the guards on, a walk re-sent without motion is
@@ -159,7 +160,7 @@ A full run on core 0.1.44 with these rows then finished 134 of 134 steps at leve
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored floor points are rows, not this search. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | The setting has no effect in this build. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
 

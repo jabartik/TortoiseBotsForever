@@ -32,14 +32,15 @@ self-driven run on core 0.1.44 finished all 869 steps and all 139 pulls, killed 
 Landslide, Tinkerer Gizlock and Princess Theradras, with 0 deaths, 0 wipes, 0 pauses and 0 helps, in 174 minutes. The
 tank never died. Rotgrip and the two lake-floor Thessala Hydras are left alone, not killed.
 
-- **Recommended level:** 52 (the plan's own band is 42-52). The proof ran a level-52 party.
+- **Recommended level:** 52 (bot dungeon finder range 42-52). The proof ran a level-52 party.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The run of 14 December had a protection warrior tank
   with a holy priest, a frost mage, an assassination rogue and a beast-mastery hunter.
 - **Plan:** `maraudon_orange` (7 legs, 869 steps, 139 pulls).
 
 ## Before you start
 
-The run leader is a GameMaster tool. Bind the party to its tank first, then start the plan:
+Bring the party into the instance near the first step (1062.710 -424.148 -31.573). The commands below are
+for GameMasters. Bind the party to its tank first, then start the plan:
 
 ```text
 .tb master party <LeadBot> <Commander>
@@ -87,7 +88,7 @@ switch to the listed unit when it joins a pull.
 | Rotgrip (13596) | 5 | Not fought. He never leaves the water: his spawn and waypoint path lie 3-10 yd under the lake surface (z -196.5), and no walkable path avoids the liquid. The plan has no boss step for him. | Nothing: the boss is left alone, not killed. |
 | Princess Theradras (12201) | 6 | Pulled as a boss step after the eight upper-chamber packs. | Dust Field (21909) roots her and pulses damage and a knockback within 20 yards, Boulder (21832) knocks down a random member, Repulsive Gaze (21869) fears the area and Thrash (3391) adds attacks on the tank. On death she summons 12238, who is not fought. |
 
-A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names a waived boss, so do not read the
+A waived boss gives no kill credit. `.tb run status <leader>` names a waived boss, so do not read the
 end note as a kill. The proof run killed all six boss steps.
 
 ## Known gaps
@@ -119,7 +120,7 @@ Run steps 504 to 508 no longer wait for a patrol that stands still. The full run
 - **No crowd control on the dryad pair.** The plan's `cc_priority` names the Celebrian Dryad (11793) and the Sister of
   Celebrian (11794), but automatic crowd control was off in the run of 14 December (`AiPlayerbot.DungeonRunAutoCc = 0`, as a five-man run is without a line) and the plan has no crowd-control role row for either of them. The run code does not add one yet, so until
   that run-code fix lands the pair is fought with no crowd control.
-- **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read by this build, so
+- **The stand-before-pull search is not wired.** `AiPlayerbot.DungeonRunStandPullPreCc` has no effect here, so
   its value in that run (`0`) changes nothing. The plan's own authored stand pulls are the only ones that happen.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk re-sent
   without motion and pauses a partial route as `stall:partial`. That run had none.
@@ -127,7 +128,7 @@ Run steps 504 to 508 no longer wait for a patrol that stands still. The full run
   ranged units stand and shoot, the party steps out of their sight and holds until they come in.
 - **The run of 14 December set its own time cap** (`AiPlayerbot.DungeonRunMaxMinutes = 280`); the default is `720` since 1.0,
   so there is nothing to raise.
-  The run took about 187 minutes, so the default would not have fit.
+  The run took about 187 minutes, so the default would also have fit.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, and retry the
   step with `.tb run resume <leader>`. `.tb run skip <leader>` leaves the step out and `.tb run stop <leader>` ends
   the run. A pause is not a wipe: that run had none.
@@ -144,7 +145,7 @@ Run steps 504 to 508 no longer wait for a patrol that stands still. The full run
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off, as a five-man run is without a line: the run places no automatic crowd-control mark. |
-| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Not read by this build; the plan's authored stand pulls are rows, not this search. |
+| `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | The setting has no effect in this build. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On (the default since 1.0): names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
 | `AiPlayerbot.DungeonRunLosPull` | `1` | On (the default since 1.0): a pack's ranged units that stand and shoot are pulled by stepping the party out of their sight. |
 | `AiPlayerbot.DungeonRunMaxMinutes` | `280` | That run's time cap; it took about 187 minutes. The default is `720` since 1.0, so there is nothing to set. |
