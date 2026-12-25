@@ -309,14 +309,17 @@ namespace ai
         {
             if (!sServerFacade.UnitIsDead(bot))
             {
-                deadSinceMs_ = 0;
+                deathClock_.Reset();
                 wipeClock_.Reset();
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 return false;
             }
             uint32 const nowMs = WorldTimer::getMSTime();
-            if (!deadSinceMs_)
-                deadSinceMs_ = nowMs ? nowMs : 1;
+            if (deathClock_.Observe(nowMs, ai->DeathSerial()))
+            {
+                wipeClock_.Reset();
+                TortoiseBots::ResetDeathReleasePause(deathPause_);
+            }
 
             if (bot->GetCorpse())
             {
@@ -332,7 +335,7 @@ namespace ai
 
             if (bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
             {
-                deadSinceMs_ = 0;
+                deathClock_.Reset();
                 wipeClock_.Reset();
                 TortoiseBots::ResetDeathReleasePause(deathPause_);
                 return false;
@@ -351,7 +354,7 @@ namespace ai
             bool const livingRezzer = DungeonCrewHasLivingResurrecter();
             bool const crewCombat = DungeonCrewInCombat();
             bool const playerLed = ai->InPlayerLedDungeon();
-            uint32 const deadMs = deadSinceMs_ ? static_cast<uint32>(nowMs - deadSinceMs_) : 0;
+            uint32 const deadMs = deathClock_.DeadMs(nowMs);
             bool const raiserOnWay = playerLed && ai->PartyRaiserOnWay();
             Player* const master = ai->GetLiveMaster();
             bool const playerIsBody = playerLed && master && !master->IsAlive() &&
@@ -431,7 +434,7 @@ namespace ai
         }
 
         mutable TortoiseBots::DeathReleasePauseState deathPause_;
-        uint32 deadSinceMs_ = 0;
+        TortoiseBots::RunReleaseHold::DeathClock deathClock_;
         TortoiseBots::RunReleaseHold::WipeClock wipeClock_;
     };
 

@@ -27,6 +27,32 @@ static bool FakeQuery(Player* bot)
     return s_answer;
 }
 
+// A bot that was raised and dies again later in the dungeon lies as long as at its first death. The rule runs only while he
+// is dead: before, the clock of the first death ran on, and 305 s after it the second body released at once.
+static void TestASecondDeathStartsItsOwnClock()
+{
+    DeathClock death;
+    WipeClock wipe;
+    CHECK(death.Observe(1000, 1));
+    CHECK(!death.Observe(3000, 1));
+    CHECK(death.DeadMs(13000) == 12000);
+    wipe.Tick(13000, true, false, false, false);   // the wipe latched in the first death
+    // Raised at 13 s, dead again at 400 s: nothing ran in between.
+    CHECK(death.Observe(400000, 2));
+    wipe.Reset();                                  // what the action does on a new death
+    CHECK(death.DeadMs(400000) == 0);
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, death.DeadMs(402000), false,
+        false, wipe.Tick(402000, false, false, true, false), wipe.Complete(), false, false) == AutoRelease::Wait);
+    // The same death released at 300 s with nobody on the way, as before.
+    CHECK(!death.Observe(700000, 2));
+    CHECK(Decide(BotActivity::Dungeon, false, true, false, true, true, death.DeadMs(700000), false,
+        false, 0, false, false, false) == AutoRelease::Release);
+    // Seen alive (Reset) and dead again under the same number: the clock starts anew too.
+    death.Reset();
+    CHECK(!death.Observe(900000, 2));
+    CHECK(death.DeadMs(900500) == 500);
+}
+
 static void TestCrewReleaseOutsideInstances()
 {
     CHECK(Decide(BotActivity::Dungeon, false, true, false, false) == AutoRelease::Stock);
@@ -73,6 +99,7 @@ int main()
         CHECK(Decide(BotActivity::Dungeon, true, false, false, true) == AutoRelease::Wait);
 
     TestCrewReleaseOutsideInstances();
+    TestASecondDeathStartsItsOwnClock();
 
     // Random bots and every other lease are not changed, even if a query said "held".
     for (BotActivity other : {BotActivity::Idle, BotActivity::Grinding, BotActivity::Trading,

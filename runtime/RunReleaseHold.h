@@ -62,6 +62,28 @@ inline constexpr std::uint32_t kPlayerLedDeadBoundMs = 300000;
 // all of them release together (R2).
 inline constexpr std::uint32_t kPlayerWipeWaitMs = 60000;
 
+// How long the present death lasts. The release rule runs only while the bot is dead, and a raise in a dungeon skips the ghost, so
+// nothing tells it that he lived in between: a second death counted on from the first and released at once. `serial` numbers deaths.
+struct DeathClock
+{
+    std::uint32_t serial = 0;
+    std::uint32_t sinceMs = 0;
+
+    void Reset() { sinceMs = 0; }
+
+    // One tick while dead. True: another death than the last tick's, so every clock of the old one starts anew.
+    bool Observe(std::uint32_t nowMs, std::uint32_t deathSerial)
+    {
+        bool const newDeath = deathSerial != serial;
+        serial = deathSerial;
+        if (newDeath || !sinceMs)
+            sinceMs = nowMs ? nowMs : 1;
+        return newDeath;
+    }
+
+    std::uint32_t DeadMs(std::uint32_t nowMs) const { return sinceMs ? static_cast<std::uint32_t>(nowMs - sinceMs) : 0; }
+};
+
 // The per-bot wipe wait clock (AutoReleaseSpiritAction::isUseful): a complete wipe latches it
 // until the bot is alive again; a dead player's body with no living raiser runs the same 60 s
 // clock while nobody can raise and no member fights.

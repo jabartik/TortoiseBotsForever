@@ -253,7 +253,7 @@ class PartyReturnWiring(unittest.TestCase):
         self.assertIn("wipeComplete && !playerComing && (playerReleased || wipeMs >= kPlayerWipeWaitMs)", hold)
         src = text("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
         useful = body(src, "virtual bool isUseful() override", "bool ShouldHoldFreeDeathRelease() const")
-        for needle in ("deadSinceMs_", "playerLed", "PartyRaiserOnWay()",
+        for needle in ("deathClock_.Observe(nowMs, ai->DeathSerial())", "deathClock_.DeadMs(nowMs)", "playerLed", "PartyRaiserOnWay()",
                        "wipeClock_.Tick(nowMs, allGroupDead, playerIsBody, crewCanCastNow, crewCombat)",
                        "wipeComplete = wipeClock_.Complete()", "allGroupDead", "wipeComplete", "playerReleased",
                        "playerComing", "PartyPlayerComingToRaise()", "wipeComplete, playerReleased, playerComing"):

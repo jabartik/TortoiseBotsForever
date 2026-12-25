@@ -1057,6 +1057,7 @@ public:
     void OnCombatEnded();
     void OnDeath();
     void OnResurrected();
+    uint32 DeathSerial() const { return deathSerial_; }
 
     struct LastKillerInfo
     {
@@ -1548,6 +1549,7 @@ protected:
     uint32 unfightableCombatSinceMs_ = 0;   // UnfightableCombatDropDue (CombatIdlePolicy.h)
     void UpdateSelfDefenceProbe();
     bool deathHandled_ = false; // this death was logged and counted; cleared when the bot is seen alive again
+    uint32 deathSerial_ = 0;    // the number of this death (OnDeath): a rule that runs only while dead tells a new death by it
     ai::PullJoinWindow pullWindow_; // see StartPullWindow
     ai::MageFightObserveGate mageFightObserveGate_;
     ai::MageFightClock mageFightClock_; // one area-spell clock per fight (MageFightClockPolicy.h)

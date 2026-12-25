@@ -2894,6 +2894,7 @@ void PlayerbotAI::OnDeath()
             return;
         }
         deathHandled_ = true;
+        ++deathSerial_;
 
         // A death inside a dungeon or raid gets the open-world [W1] line's facts plus the killer and the tank's
         // health: the server log is the only death record inside an instance (#1288).
