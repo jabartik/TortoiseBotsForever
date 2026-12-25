@@ -89,7 +89,7 @@ inline bool IsOrphanedInBotGroup(GroupFacts const& f)
     return true;
 }
 
-// How long an orphaned bot stays before it leaves; 0 = the sweep is off. A player who only logged out is still in the
+// How long a left-behind bot stays before a sweep takes it (both sweeps); 0 = the sweep is off. A player who only logged out is still in the
 // party (`playerMember`), so the bot waits for him as long as for a master (`playerWaitSec`) and is freed after that.
 // A player who is online keeps it for good (GroupFacts::groupHasRealPlayer).
 inline std::uint32_t OrphanGraceSec(bool playerMember, std::uint32_t graceSec, std::uint32_t playerWaitSec)

@@ -232,7 +232,9 @@ void SweepAbandonedInstances(std::uint32_t diff)
             state.instanceSince.emplace(guid, now);
             continue;
         }
-        if (!GraceElapsed(it->second, now, graceSec))
+        // A player who lost his connection finds his party again: the orphaned-party sweep's wait, here too.
+        if (!GraceElapsed(it->second, now,
+                OrphanGraceSec(GroupHasAnyRealPlayer(bot->GetGroup()), graceSec, manager.MasterGraceSeconds())))
             continue;
         state.instanceSince.erase(it);
         Evacuate(bot, bot->GetMapId());
