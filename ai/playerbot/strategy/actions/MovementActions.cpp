@@ -6346,7 +6346,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             float distance = botPosition.GetPathLength(path);
             mm.Clear();
             mm.Clear(MOTION_SLOT_DEFAULT);
-            mm.MoveIdle(); // A raw spline does not restore the default movement generator.
+            mm.MoveIdle();
+            mm.Update(0); // Idle initialization calls StopMoving, so run it before launching the spline.
 
             std::vector<G3D::Vector3> pointsArray = WorldPosition().toPointsArray(path);
             Movement::MoveSplineInit init(bot);
@@ -7487,8 +7488,6 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
             return false;
         }
     }
-    ledgeStepDown.Probed(nowMs, LedgeProbeResult::Stepped);
-
     bot->SetEmoteState(EMOTE_ONESHOT_NONE);
     if (bot->GetStandState() != UNIT_STAND_STATE_STAND)
         bot->SetStandState(UNIT_STAND_STATE_STAND);
@@ -7507,7 +7506,10 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
     float const ly = choice.point.y - choice.edge.y;
     float const lz = choice.point.z - choice.edge.z;
     if (ex * ex + ey * ey < 0.01f || lx * lx + ly * ly + lz * lz < 0.01f)
+    {
+        ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
         return false;
+    }
     std::vector<G3D::Vector3> legs;
     legs.push_back(G3D::Vector3(from.x, from.y, from.z));
     legs.push_back(G3D::Vector3(choice.edge.x, choice.edge.y, choice.edge.z));
@@ -7516,11 +7518,18 @@ bool MovementAction::StepDownOffLedge(Unit* target, bool clearOfSleepers)
     MotionMaster& mm = *bot->GetMotionMaster();
     mm.Clear();
     mm.Clear(MOTION_SLOT_DEFAULT);
-    mm.MoveIdle(); // A raw spline does not restore the default movement generator.
+    mm.MoveIdle();
+    mm.Update(0); // Idle initialization calls StopMoving, so run it before launching the spline.
     Movement::MoveSplineInit init(bot);
     init.MovebyPath(legs);
     init.SetWalk(false);
-    init.Launch();
+    int32 const launchMs = init.Launch();
+    if (launchMs <= 0)
+    {
+        ledgeStepDown.Probed(nowMs, LedgeProbeResult::NotStuck);
+        return false;
+    }
+    ledgeStepDown.Probed(nowMs, LedgeProbeResult::Stepped);
     // Codex r14: the step's spline is a guarded route like any other: recorded, the supervision reads it again against the live idle packs
     // (a patrol that walks into a leg after the launch check).
     if (ai::StandPullPlayerOrdered(ai, leashOrderedTarget))
