@@ -12,6 +12,8 @@ relates_to:
 
 # Dungeon & Raid Settings
 
+> These settings belong to the upcoming 1.0 release, which is not yet released.
+
 These settings shape how bots behave in dungeons and how the run leader paces a clear. They go in `aiplayerbot.conf`; see [How configuration works](../configuration.md). Commands are typed in game or in the server console with the `.tb` prefix, and the run leader's commands need Game Master rights.
 
 Every value is read when the bot engine starts, so a change needs a server restart. A setting that this page does not list is not read by the ForeverCore build: writing it into the file changes nothing.
