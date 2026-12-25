@@ -697,6 +697,14 @@ class WanderTests(unittest.TestCase):
         self.assertIn('away=96s', f[0].detail)
         self.assertIn('read=24s', f[0].detail)
 
+    def test_one_wait_clock_for_all_walkers_of_the_row(self):
+        # each is read for 24 s only, but the step's wait adds up over all of them: three reach 72 s of the 60
+        steps, units, spawns, paths = self.plan()
+        spawns += [spawn(10, 102, 0, 5, 0, move=2, path=900), spawn(11, 102, 0, 5, 0, move=2, path=900)]
+        f = self.c10(steps, units, spawns, paths)
+        self.assertEqual([x.severity for x in f], ['hit', 'hit', 'hit'])
+        self.assertIn('row_read=72s', f[0].detail)
+
     def test_wanderer_in_the_packs_formation_is_fine(self):
         f = self.c10(*self.lap(), formations=[(1, 1, 3), (1, 9, 3)])
         self.assertEqual([x.severity for x in f], ['info'])
