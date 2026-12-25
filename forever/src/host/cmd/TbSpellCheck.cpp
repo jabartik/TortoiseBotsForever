@@ -419,9 +419,9 @@ bool Held(Creature* dummy) { return dummy->IsInCombat() && !dummy->IsInEvadeMode
 // The arena's own way to make a self-heal land: half the bot's health (the same SetHealth the arena fills it with).
 void SetHealHealth(Player* bot)
 {
-    uint64 const max = bot->GetMaxHealth();
-    if (max > 1)
-        bot->SetHealth(std::max<uint64>(1, max / 2));
+    uint64 const fullHealth = bot->GetMaxHealth();
+    if (fullHealth > 1)
+        bot->SetHealth(std::max<uint64>(1, fullHealth / 2));
 }
 
 // Cooldowns, resources, a clean dummy, and the spot the spell is cast from: behind the dummy in melee, or the arrival spot.
