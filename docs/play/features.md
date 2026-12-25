@@ -125,7 +125,7 @@ Bots do not start a fight with a neutral or friendly quest giver on their own; t
 | A bot far behind holds before a skipped pack | No | `AiPlayerbot.DungeonFollowHoldBeforePacks = 0` | [Following](dungeons-and-raids.md#following-and-catching-up) |
 | Run leader walks a stored dungeon plan (`.bot run`; a GameMaster can also use `.tb run`) | Yes | `AiPlayerbot.DungeonSelfClear = 1` | [Run leader](dungeon-run-leader.md) |
 | Raid consumables: raid bots keep up their role's flask and elixirs, a food buff and a weapon stone or oil from their bags, or as a free cast; a levelling bot eats Well Fed food in the open world too | No | `TortoiseBots.RaidConsumables = 0` | [Configuration](../server/configuration.md) |
-| Boss rules in raids (rows ship for Naxxramas and Ahn'Qiraj) | Yes | `AiPlayerbot.DungeonTactics = 1` (some rule kinds have their own keys) | [Boss tactics](boss-tactics.md#raids) |
+| Boss rules in raids (rows ship for Naxxramas and Ahn'Qiraj; no raid is proven by a live run yet) | Yes | `AiPlayerbot.DungeonTactics = 1` (some rule kinds have their own keys) | [Boss tactics](boss-tactics.md#raids) |
 | Bots join the multi-user objects you use (the Uldaman altars, the UBRS Blackrock Altar, a summoning ritual) | No | `TortoiseBots.RitualFill.Enable = 0` | [Whispers](commands/whispers.md#multi-user-objects-and-summons) |
 | A warlock bot summons a group member (`ritual <name>`) or stones one (`soulstone [name]`); `use <object>` sends one bot | No | `TortoiseBots.ObjectUse.Commands = 0` | [Whispers](commands/whispers.md#multi-user-objects-and-summons) |
 | Resistance gear swapped before a raid boss's school | No | `TortoiseBots.RaidResistGear.Enable = 0` | [Resist gear](resist-gear.md) |
@@ -193,8 +193,8 @@ Bots do not start a fight with a neutral or friendly quest giver on their own; t
 
 | Feature | On? | Where | More |
 | :--- | :---: | :--- | :--- |
-| Send a bot in your guild to farm, buy or craft an item for the guild bank | Yes | `.tb guildorder create <bot> <item> <amount> [farm\|craft\|buy]` | [Guild orders](guild-orders.md) |
-| A dedicated crafting order with a status board | Yes | `.tb craftorder create <bot> <item> <amount>` | [Guild orders](guild-orders.md) |
+| Send a bot in your guild to farm or craft an item for the guild bank (Buy orders are off by default) | Yes | The addon's Guild tab; `.tb guildorder` is GameMaster-only; Buy: `AiPlayerbot.GuildOrderPlayerBuy = 0` | [Guild orders](guild-orders.md) |
+| A dedicated crafting order command with a status board | GM only | `.tb craftorder create <bot> <item> <amount>` | [Guild orders](guild-orders.md) |
 | Mail an item to a guild enchanter with the subject `disenchant` and get the materials back | Yes | `TortoiseBots.World.GuildMail = 1` | [Guild orders](guild-orders.md) |
 | Give the guild's bots one shared rank so they can open a bank tab | Yes | `TortoiseBots.World.GuildOrderBotRank = 1` | [Guild orders](guild-orders.md) |
 | Invite a wandering pool bot into your guild to make it a guild bot: you and your guild's officers command, invite, trade and equip it, it keeps its gear and the pool logs it in first and never resets it | Always | — | [Guild bots](commands/roster-and-hiring.md#guild-bots) |
