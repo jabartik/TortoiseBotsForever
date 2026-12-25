@@ -4,6 +4,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -246,6 +247,7 @@ int main()
         CheckCase(event);
     }
 
+    std::vector<std::string> failures;
     // The three review cases as tables (Opus review of 6134180df5):
     // 1. Which fight the rule counts from (TbRun.cpp IdleClearOfMember): at rest any living party member (pets too) in combat
     //    counts; the stand rule keeps the member-or-lead gate.
@@ -268,10 +270,8 @@ int main()
     {
         bool const got = ai::IdleClearFightGate(c.restRule, c.memberInCombat, c.leadInCombat, c.partyInCombat);
         if (got != c.expect)
-        {
-            std::cerr << "gate case '" << c.name << "': got " << got << " want " << c.expect << "\n";
-            std::exit(1);
-        }
+            failures.push_back(std::string("gate case '") + c.name + "': got " + std::to_string(got) +
+                " want " + std::to_string(c.expect));
     }
 
     // 2. Where a ranged reach will really stand (ReachTargetActions.h Execute): without line of sight a bot in range still
@@ -304,11 +304,8 @@ int main()
         bool const roleHeld = ai::IdleClearRoleHeld(true, false, true, false);
         bool const held = roleHeld && ai::IdleClearEndHeld(end, c.packs, false, false, seen);
         if (held != c.expectHeld)
-        {
-            std::cerr << "reach case '" << c.name << "': stop=" << stopYd << " end=(" << end.x << "," << end.y
-                      << ") held=" << held << " want " << c.expectHeld << "\n";
-            std::exit(1);
-        }
+            failures.push_back(std::string("reach case '") + c.name + "': stop=" + std::to_string(stopYd) +
+                " held=" + std::to_string(held) + " want " + std::to_string(c.expectHeld));
     }
 
     // 3. The 6 s release (ReachTargetActions.cpp IdleClearPartyInReach): in reach means a tank or melee member can hit
@@ -369,11 +366,14 @@ int main()
                 off = true;
         }
         if (off != c.expectOff)
-        {
-            std::cerr << "stall case '" << c.name << "': inReach=" << inReach << " off=" << off
-                      << " want " << c.expectOff << "\n";
-            std::exit(1);
-        }
+            failures.push_back(std::string("stall case '") + c.name + "': inReach=" + std::to_string(inReach) +
+                " off=" + std::to_string(off) + " want " + std::to_string(c.expectOff));
+    }
+    if (!failures.empty())
+    {
+        for (std::string const& f : failures)
+            std::cerr << f << "\n";
+        std::exit(1);
     }
 
     std::cout << "rest chase clear policy: PASS\n";
