@@ -900,6 +900,9 @@ public:
     bool PartyRaiserOnWay();
     bool PartyPlayerComingToRaise() const { return partyPlayerComingToRaise_; }
     void NotePartyPlayerComingToRaise() { partyPlayerComingToRaise_ = true; }
+    // A follow order whose walk was refused because it would wake enemies: the order queue reads it for its reason.
+    void NoteFollowWalkRefused() { followWalkRefused_ = true; }
+    bool TakeFollowWalkRefused() { bool const refused = followWalkRefused_; followWalkRefused_ = false; return refused; }
     // R3: come back together at the entrance.
     bool PartyHoldFollow(Unit* followTarget);
     // The player said follow (or the hold's cap ran out) for this body less than a minute ago: no walk back to it.
@@ -1272,6 +1275,7 @@ public:
     TortoiseBots::partyraise::RaiseFollowClock raiseFollow_;
     std::map<uint64, float> raiserApproachYd_;
     bool partyPlayerComingToRaise_ = false;
+    bool followWalkRefused_ = false;
     bool partyReturnWait_ = false;
     bool partyReturnOrdered_ = false;
     uint32 partyReturnMapId_ = 0;

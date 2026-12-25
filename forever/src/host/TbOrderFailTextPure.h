@@ -63,6 +63,8 @@ inline std::string Reason(std::string const& code, std::string const& detail, st
     if (code == "liquid") return "the spot is in water";
     if (code == "invalid-target") return "no valid target";
     if (code == "follow-target") return "nobody to follow";
+    if (code == "follow-wakes") return "the way would wake enemies";
+    if (code == "follow") return "it has no place to follow to right now";
     if (code == "nothing-to-assist") return "nobody to assist is fighting";
     if (code == "no-flightmaster") return "no flight master nearby";
     if (code == "no-mailbox") return "no mailbox nearby";

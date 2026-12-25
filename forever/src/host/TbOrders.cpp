@@ -1886,7 +1886,10 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
         if (ai::PullStrategy* standPull = ai::PullStrategy::Get(ai))
             if (standPull->IsCommandStationary())
                 standPull->CancelStationaryPull();
-        return act("follow chat shortcut", Event("tb order", std::string(), owner)) ? "ok" : "fail:follow";
+        ai->TakeFollowWalkRefused();     // a chat word's earlier refusal is not this order's
+        if (act("follow chat shortcut", Event("tb order", std::string(), owner)))
+            return "ok";
+        return ai->TakeFollowWalkRefused() ? "fail:follow-wakes" : "fail:follow";
     }
     if (o.verb == "stay")
     {
