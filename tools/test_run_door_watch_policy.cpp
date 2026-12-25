@@ -1,6 +1,8 @@
 // The door-watch table for runtime/RunDoorWatchPolicy.h:
 //   - moved enough: more than 0.3 yd and less than 12 yd, on the same map and instance; more is a teleport
-//   - both heights blocked = crossed
+//   - a small step keeps the old spot; a gap over 3 s clears it
+//   - both heights hit the same shut door's own model = crossed; a door must have been shut at the previous sample too
+//   - the watch's own set keeps the reopen decision unchanged and the counter counts a door once across both sets
 //   - the nearest shut door within 12 yd of the segment, its distance to the segment
 //   - one report for each member and door until the door has been open or 60 s passed
 #include "../runtime/RunDoorWatchPolicy.h"
@@ -8,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <set>
 #include <string>
 
 using namespace TortoiseBots::DoorWatch;
@@ -81,6 +84,85 @@ void TestBothHeightsTable()
     }
 }
 
+void TestDoorModelTable()
+{
+    // Each row is the two rays against ONE candidate door's own model.
+    struct Row { const char* name; bool low; bool high; bool want; };
+    Row rows[] = {
+        {"chest beside a door (no ray hits the door)", false, false, false},
+        {"low ray hits the door, high misses it", true, false, false},
+        {"high ray hits the door, low misses it", false, true, false},
+        {"both rays hit the same shut door", true, true, true},
+    };
+    for (Row const& row : rows)
+    {
+        ++cases;
+        CHECK(DoorCrossed(row.low, row.high) == row.want);
+    }
+}
+
+void TestSteadyShutTable()
+{
+    struct Row { const char* name; bool shutNow; bool shutPrev; bool want; };
+    Row rows[] = {
+        {"door open now", false, false, false},
+        {"door opened since the previous sample", false, true, false},
+        {"first sight of a shut door", true, false, false},
+        {"door shutting behind a trailing bot (shut now, open at the previous sample)", true, false, false},
+        {"door shut at the previous sample too", true, true, true},
+    };
+    for (Row const& row : rows)
+    {
+        ++cases;
+        CHECK(SteadyShut(row.shutNow, row.shutPrev) == row.want);
+    }
+}
+
+void TestStopAndGoTrackTable()
+{
+    Track track;
+    Spot from, to;
+    ++cases;
+    CHECK(SampleStep(track, At(0.0f, 0.0f, 0.0f), 1000, from, to) == MoveKind::Ignore); // first sample starts
+    CHECK(SampleStep(track, At(0.2f, 0.0f, 0.0f), 1250, from, to) == MoveKind::Ignore); // stop-and-go small step
+    CHECK(std::fabs(track.last.x - 0.0f) < 0.0001f);                                     // old spot kept
+    CHECK(SampleStep(track, At(0.4f, 0.0f, 0.0f), 1500, from, to) == MoveKind::Judge);  // sum over 0.3 yd
+    CHECK(std::fabs(from.x - 0.0f) < 0.0001f && std::fabs(to.x - 0.4f) < 0.0001f);       // judged from the old spot
+    CHECK(std::fabs(track.last.x - 0.4f) < 0.0001f);                                     // judge advances the spot
+    // A gap of 3 s without a sample clears the old spot (at the edge and over it).
+    CHECK(!TrackStale(1500, 4499));
+    CHECK(TrackStale(1500, 4500));
+    CHECK(SampleStep(track, At(1.0f, 0.0f, 0.0f), 4500, from, to) == MoveKind::Ignore);
+    CHECK(std::fabs(track.last.x - 1.0f) < 0.0001f);
+    // A teleport or a map change clears the old spot; the next walk starts there.
+    CHECK(SampleStep(track, At(20.0f, 0.0f, 0.0f), 4750, from, to) == MoveKind::Teleport);
+    CHECK(std::fabs(track.last.x - 20.0f) < 0.0001f);
+    CHECK(SampleStep(track, At(20.31f, 0.0f, 0.0f), 5000, from, to) == MoveKind::Judge);
+    CHECK(SampleStep(track, At(21.0f, 0.0f, 0.0f, 34, 1), 5250, from, to) == MoveKind::Teleport);
+    // An invalid sample clears the track.
+    CHECK(SampleStep(track, Spot{}, 5500, from, to) == MoveKind::Ignore);
+    CHECK(!track.has);
+}
+
+void TestWatchSetAndReopenTable()
+{
+    std::set<std::uint32_t> seen, walked;
+    std::uint32_t const door = 175353;
+    ++cases;
+    CHECK(WatchNoteDoor(seen, walked, door));       // fresh door: the counter goes up
+    CHECK(seen.count(door) == 1 && walked.empty()); // the watch writes only its own set, so reopen still reads it
+    CHECK(!WatchNoteDoor(seen, walked, door));      // same door again: counted once
+    std::set<std::uint32_t> preWalked{175354};
+    std::set<std::uint32_t> seen2;
+    CHECK(!WatchNoteDoor(seen2, preWalked, 175354)); // already walked through: no second count
+    CHECK(preWalked.count(175354) == 1 && preWalked.size() == 1);
+    std::set<std::uint32_t> walked2, seen3;
+    CHECK(LetGoNoteDoor(walked2, seen3, 175355) == LetGoCount::Count);  // let-go first: one count, event
+    CHECK(LetGoNoteDoor(walked2, seen3, 175355) == LetGoCount::None);   // same door again: no event, no count
+    CHECK(LetGoNoteDoor(walked2, seen, door) == LetGoCount::NoCount);   // the watch saw it first: event, no second count
+    CHECK(walked2.count(door) == 1);                                    // let-go still marks its own set
+}
+
 void TestSegmentDistanceTable()
 {
     // Segment (0,0,0) -> (10,0,0).
@@ -137,6 +219,10 @@ int main()
 {
     TestMoveTable();
     TestBothHeightsTable();
+    TestDoorModelTable();
+    TestSteadyShutTable();
+    TestStopAndGoTrackTable();
+    TestWatchSetAndReopenTable();
     TestSegmentDistanceTable();
     TestOncePerMemberAndDoor();
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);

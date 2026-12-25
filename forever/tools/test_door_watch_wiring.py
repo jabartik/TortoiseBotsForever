@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Wiring pins for the door watch (door-seen-1225): a bot-led run reports every shut door a member walked through.
 
-The rules (moved enough, teleport, both heights, once per member and door, the event text) are pure in
-runtime/RunDoorWatchPolicy.h and proven by tools/test_run_door_watch_policy.cpp. These pins prove the host file
-is wired to the run tick, reads the map's dynamic game-object tree only, finds the nearest shut DOOR, and reports
-the run event once per member and door with the shared door counter.
+The rules (moved enough, stop-and-go, steady shut, each door's own model at both heights, once per member and door,
+the watch's own set, the event text) are pure in runtime/RunDoorWatchPolicy.h and proven by
+tools/test_run_door_watch_policy.cpp. These pins prove the host file is wired to the run tick, tests each shut
+DOOR/BUTTON's own collision model (never the whole dynamic tree), keeps each near door's state per sample, and
+reports the run event once per member and door with the shared door counter.
 """
 import re
 import unittest
@@ -38,14 +39,20 @@ class ThePureRulesAreTableTested(unittest.TestCase):
     def test_pure_header_and_table(self):
         header = read(RUNTIME / "RunDoorWatchPolicy.h")
         for needle in ("kMinMoveYd = 0.3f", "kMaxMoveYd = 12.0f", "kLowHeightYd = 0.5f",
-                       "kHighHeightYd = 1.5f", "kDoorReachYd = 12.0f", "kForgetMs = 60000",
-                       "kSampleMs = 250", "ClassifyMove", "Crossed", "PointSegmentDistance",
-                       "EventText", "ReportDue", "ClearDoor"):
+                       "kHighHeightYd = 1.5f", "kDoorReachYd = 12.0f", "kNearYd = 60.0f",
+                       "kForgetMs = 60000", "kStaleMs = 3000", "kSampleMs = 250",
+                       "ClassifyMove", "Crossed", "DoorCrossed", "SteadyShut", "SampleStep",
+                       "WatchNoteDoor", "LetGoNoteDoor", "PointSegmentDistance", "EventText",
+                       "ReportDue", "ClearDoor"):
             self.assertIn(needle, header)
         test = read(ROOT / "tools" / "test_run_door_watch_policy.cpp")
         self.assertIn('#include "../runtime/RunDoorWatchPolicy.h"', test)
         self.assertIn("TestMoveTable", test)
         self.assertIn("TestBothHeightsTable", test)
+        self.assertIn("TestDoorModelTable", test)
+        self.assertIn("TestSteadyShutTable", test)
+        self.assertIn("TestStopAndGoTrackTable", test)
+        self.assertIn("TestWatchSetAndReopenTable", test)
         self.assertIn("TestOncePerMemberAndDoor", test)
         self.assertIn("RESULT: PASS", test)
 
@@ -70,37 +77,55 @@ class TheHostWatchIsSmallAndWired(unittest.TestCase):
         self.assertIn("!Ended(*rec)", body)
         self.assertLess(body.index("DoorWatchTick(*rec, doorNowMs)"), body.index("if (!tick)"))
 
-    def test_dynamic_tree_only_at_both_heights(self):
+    def test_each_doors_own_model_at_both_heights(self):
         cpp = read(SRC / "host" / "run" / "TbRunDoorWatch.cpp")
         self.assertIn('#include "host/run/TbRun.h"', cpp)
         self.assertIn('#include "runtime/RunDoorWatchPolicy.h"', cpp)
+        self.assertIn('#include "GameObjectModel.h"', cpp)
         self.assertNotIn("LINEOFSIGHT_CHECK_VMAP", cpp)
         self.assertNotIn("LINEOFSIGHT_ALL_CHECKS", cpp)
+        self.assertNotIn("LINEOFSIGHT_CHECK_GOBJECT", cpp)
+        self.assertNotIn("isInLineOfSight", cpp)
         self.assertNotIn("IsInLineOfSightCompat", cpp)
-        block = function_body(cpp, r"bool BlockedAt\(Map\* map, DoorWatch::Spot const& from, DoorWatch::Spot const& to, float heightYd\)\s*\{")
-        self.assertIn("map->isInLineOfSight(PhasingHandler::GetEmptyPhaseShift()", block)
-        self.assertIn("LINEOFSIGHT_CHECK_GOBJECT", block)
-        self.assertIn("VMAP::ModelIgnoreFlags::Nothing", block)
+        block = function_body(cpp, r"bool DoorHitAt\(GameObject\* door, PhaseShift const& phaseShift, DoorWatch::Spot const& from, DoorWatch::Spot const& to,\s*float heightYd\)\s*\{")
+        self.assertIn("door->m_model->IntersectRay(ray, dist, true, phaseShift, VMAP::ModelIgnoreFlags::Nothing)", block)
+        crossed = function_body(cpp, r"bool DoorCrossedBySegment\(GameObject\* door, PhaseShift const& phaseShift, DoorWatch::Spot const& from,\s*DoorWatch::Spot const& to\)\s*\{")
+        self.assertIn("DoorWatch::DoorCrossed(", crossed)
+        self.assertIn("DoorHitAt(door, phaseShift, from, to, DoorWatch::kLowHeightYd)", crossed)
+        self.assertIn("DoorHitAt(door, phaseShift, from, to, DoorWatch::kHighHeightYd)", crossed)
         tick = function_body(cpp, r"void DoorWatchTick\(RunRec& rec, uint32 nowMs\)\s*\{")
-        self.assertIn("kLowHeightYd", tick)
-        self.assertIn("kHighHeightYd", tick)
-        self.assertIn("DoorWatch::Crossed(lowBlocked, highBlocked)", tick)
+        self.assertIn("DoorCrossedBySegment(candidate.go, phase, from, to)", tick)
+        self.assertIn("bot->GetPhaseShift()", tick)
+        self.assertIn("DoorWatch::SteadyShut(candidate.shutNow, candidate.shutPrev)", tick)
         self.assertIn("IsPlayerLed(rec)", tick)
         self.assertIn("DungeonRun::State::Running", tick)
 
-    def test_nearest_shut_door_with_a_model(self):
+    def test_door_types_and_steady_state_sample_to_sample(self):
         cpp = read(SRC / "host" / "run" / "TbRunDoorWatch.cpp")
-        near = function_body(cpp, r"GameObject\* NearestShutDoor\(Player\* bot, DoorWatch::Spot const& from, DoorWatch::Spot const& to, float movedYd, float& outYd\)\s*\{")
+        types = function_body(cpp, r"bool WatchDoorType\(GameObject const\* go\)\s*\{")
+        self.assertIn("GAMEOBJECT_TYPE_DOOR", types)
+        self.assertIn("GAMEOBJECT_TYPE_BUTTON", types)
+        self.assertNotIn("GAMEOBJECT_TYPE_GOOBER", types)
+        shut = function_body(cpp, r"bool ShutWithModel\(GameObject const\* go\)\s*\{")
+        for needle in ("go->isSpawned()", "go->GetGoState() == GO_STATE_READY", "go->m_model",
+                       "go->m_model->IsCollisionEnabled()"):
+            self.assertIn(needle, shut)
+        near = function_body(cpp, r"void CollectNearDoors\(Player\* bot, std::vector<DoorWatch::NearDoor>& out\)\s*\{")
         self.assertIn("GetGameObjectListWithOptionsInGrid", near)
-        self.assertIn("options.GameObjectType = GAMEOBJECT_TYPE_DOOR", near)
-        self.assertIn("go->isSpawned()", near)
-        self.assertIn("go->GetGoType() != GAMEOBJECT_TYPE_DOOR", near)
-        self.assertIn("go->GetGoState() != GO_STATE_READY", near)
-        self.assertIn("go->m_model", near)
-        self.assertIn("PointSegmentDistance", near)
-        self.assertIn("kDoorReachYd", near)
+        self.assertIn("options.GameObjectType = type", near)
+        self.assertIn("kNearYd", near)
+        refresh = function_body(cpp, r"void RefreshNearDoors\(RunRec& rec, std::uint32_t nowMs\)\s*\{")
+        self.assertIn("1000u", refresh)
+        self.assertIn("state.shutPrev", refresh)
+        self.assertIn("ObjectAccessor::FindPlayer(rec.leader)", refresh)
+        self.assertIn("rec.bound", refresh)
+        tick = function_body(cpp, r"void DoorWatchTick\(RunRec& rec, uint32 nowMs\)\s*\{")
+        self.assertIn("RefreshNearDoors(rec, nowMs)", tick)
+        self.assertIn("DoorWatch::SampleStep(track, now, nowMs, from, to) != DoorWatch::MoveKind::Judge", tick)
+        self.assertIn("state.shutPrev", tick)
+        self.assertNotIn("state.last[id] = now", tick)
 
-    def test_every_living_bot_reports_once_and_shares_the_counter(self):
+    def test_every_living_bot_reports_once_and_keeps_its_own_set(self):
         cpp = read(SRC / "host" / "run" / "TbRunDoorWatch.cpp")
         tick = function_body(cpp, r"void DoorWatchTick\(RunRec& rec, uint32 nowMs\)\s*\{")
         self.assertIn("members.push_back(rec.leader)", tick)
@@ -108,15 +133,18 @@ class TheHostWatchIsSmallAndWired(unittest.TestCase):
         self.assertIn("bot->IsAlive()", tick)
         self.assertIn("bot->IsBeingTeleported()", tick)
         self.assertIn("bot->GetMap()", tick)
-        self.assertIn("ClassifyMove(from, now)", tick)
-        self.assertIn("ReportDue(state, object", tick)
-        self.assertIn("EventText(object, bot->GetName(), rec.run.step + 1, doorYd)", tick)
+        self.assertIn("DoorWatch::ReportDue(state, spot.entry", tick)
+        self.assertIn("EventText(spot.entry, bot->GetName(), rec.run.step + 1, doorYd)", tick)
         self.assertIn('NoteTaskEvent(rec, nowMs, "door-walked-through", -1, text)', tick)
-        self.assertIn("rec.run.doorsWalkedThrough.insert(object)", tick)
+        self.assertIn("DoorWatch::WatchNoteDoor(rec.run.doorsSeenShut, rec.run.doorsWalkedThrough, spot.entry)", tick)
         self.assertIn("++rec.run.doorWalkedThrough", tick)
+        self.assertNotIn("rec.run.doorsWalkedThrough.insert", cpp)
         clear = function_body(cpp, r"void ClearOpenDoors\(DoorWatch::State& state\)\s*\{")
-        self.assertIn("GetGoState() != GO_STATE_READY", clear)
+        self.assertIn("ShutWithModel(go)", clear)
         self.assertIn("state.doors.erase(it)", clear)
+        run_policy = read(RUNTIME / "DungeonRunPolicy.h")
+        self.assertIn("std::set<std::uint32_t> doorsSeenShut;", run_policy)
+        self.assertIn("DoorWatch::LetGoNoteDoor(r.doorsWalkedThrough, r.doorsSeenShut, go.object)", run_policy)
 
 
 class TheDocsNameTheEvent(unittest.TestCase):

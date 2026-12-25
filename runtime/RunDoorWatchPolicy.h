@@ -5,8 +5,10 @@
 // named in the plan or not. The host reads the world (each living bot's last and present position, the map's dynamic
 // game-object tree at two heights, the nearest shut DOOR game object) and keeps the pure values here:
 //   - moved enough: more than 0.3 yd and less than 12 yd, on the same map and instance; more is a teleport, not judged
-//   - both heights blocked = crossed
-//   - report once for each member and door until the door has been open or 60 s passed
+//   - a small step keeps the last spot until the sum is over 0.3 yd; a teleport, a map change or 3 s without a sample clears it
+//   - both heights hit the SAME door's own model = crossed; the door must have been shut at the previous sample too
+//   - report once for each member and door until the door has been open or 60 s passed; the watch writes its own set
+//   - every near shut DOOR/BUTTON with a collision model within 60 yd of a member is cached once a second for the own-step veto
 // Plain data and arithmetic only (no core types); tools/test_run_door_watch_policy.cpp runs the table test.
 #include <cmath>
 #include <cstddef>
@@ -15,6 +17,8 @@
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace TortoiseBots
 {
@@ -30,8 +34,12 @@ inline constexpr float kLowHeightYd = 0.5f;
 inline constexpr float kHighHeightYd = 1.5f;
 // The nearest shut DOOR game object within this distance of the walked segment.
 inline constexpr float kDoorReachYd = 12.0f;
+// The shut doors with a collision model a member's own-step veto reads (cached once a second per run).
+inline constexpr float kNearYd = 60.0f;
 // How long a door's report window lasts (each member reports once in it).
 inline constexpr std::uint32_t kForgetMs = 60000;
+// A gap this long between samples clears the member's last spot.
+inline constexpr std::uint32_t kStaleMs = 3000;
 
 struct MemberId
 {
@@ -81,6 +89,19 @@ inline bool Crossed(bool lowBlocked, bool highBlocked)
     return lowBlocked && highBlocked;
 }
 
+// Both heights hit the SAME shut door's own collision model: the segment crossed that door.
+inline bool DoorCrossed(bool lowHit, bool highHit)
+{
+    return lowHit && highHit;
+}
+
+// A door counts for a crossing only when it was shut at the previous sample too: a door shutting between samples or a
+// first sight of one says nothing about which moment the member passed.
+inline bool SteadyShut(bool shutNow, bool shutPrevious)
+{
+    return shutNow && shutPrevious;
+}
+
 // The distance from a point to the walked segment (3D).
 inline float PointSegmentDistance(float px, float py, float pz, float ax, float ay, float az, float bx, float by, float bz)
 {
@@ -119,11 +140,101 @@ struct DoorSeen
     std::set<MemberId> members;
 };
 
+// One member's position tracker: a small step keeps the old spot until the sum is over kMinMoveYd.
+struct Track
+{
+    Spot last;
+    std::uint32_t lastSampleMs = 0;
+    bool has = false;
+};
+
+// A shut DOOR or BUTTON with a collision model near the run (the door watch caches these once a second).
+struct NearDoor
+{
+    std::uint32_t entry = 0;
+    std::uint64_t guidHi = 0, guidLo = 0;
+    std::uint32_t map = 0, instance = 0;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+
+struct DoorKey
+{
+    std::uint64_t hi = 0, lo = 0;
+    bool operator<(DoorKey const& other) const { return hi != other.hi ? hi < other.hi : lo < other.lo; }
+    bool operator==(DoorKey const& other) const { return hi == other.hi && lo == other.lo; }
+};
+
 struct State
 {
-    std::map<MemberId, Spot> last;           // the last sampled spot of each member
-    std::map<std::uint32_t, DoorSeen> doors; // by door entry: its report window and the members reported in it
+    std::map<MemberId, Track> last;            // each member's last judged spot and its last sample
+    std::map<std::uint32_t, DoorSeen> doors;   // by door entry: its report window and the members reported in it
+    std::map<DoorKey, bool> shutPrev;          // each near door's shut state at the previous sample
+    std::vector<NearDoor> nearDoors;           // shut DOOR/BUTTON with a model within kNearYd of a member (once a second)
+    std::uint32_t nearDoorsMs = 0;
 };
+
+inline bool TrackStale(std::uint32_t lastSampleMs, std::uint32_t nowMs)
+{
+    return nowMs < lastSampleMs || nowMs - lastSampleMs >= kStaleMs;
+}
+
+// One sample of a member's position. Judge with from/to set when the old spot and this one make a walk over kMinMoveYd;
+// Ignore (from/to unset) on a small step, with the old spot kept; Teleport on another map, instance or a move of
+// kMaxMoveYd or more; an invalid sample clears the track; a gap over kStaleMs clears the old spot and starts here.
+inline MoveKind SampleStep(Track& track, Spot const& now, std::uint32_t nowMs, Spot& from, Spot& to)
+{
+    if (!now.valid)
+    {
+        track = Track{};
+        return MoveKind::Ignore;
+    }
+    if (!track.has || TrackStale(track.lastSampleMs, nowMs))
+    {
+        track.last = now;
+        track.lastSampleMs = nowMs;
+        track.has = true;
+        return MoveKind::Ignore;
+    }
+    MoveKind const kind = ClassifyMove(track.last, now);
+    track.lastSampleMs = nowMs;
+    if (kind == MoveKind::Teleport)
+    {
+        track.last = now;
+        return kind;
+    }
+    if (kind == MoveKind::Ignore)
+        return kind; // a small step does not advance the old spot
+    from = track.last;
+    to = now;
+    track.last = now;
+    return kind;
+}
+
+// The watch notes a walked-through door in its own set only (ReopenCrossedDoors reads doorsWalkedThrough). True when
+// the counter goes up: the door was in neither set.
+inline bool WatchNoteDoor(std::set<std::uint32_t>& seenShut, std::set<std::uint32_t> const& walkedThrough,
+    std::uint32_t object)
+{
+    bool const fresh = seenShut.insert(object).second;
+    return fresh && walkedThrough.find(object) == walkedThrough.end();
+}
+
+enum class LetGoCount : std::uint8_t
+{
+    None,    // the door was already counted as walked through by DoorLetGoTick: no event, no count
+    Count,   // first report of the door: the counter goes up
+    NoCount, // the watch saw it first: the event is written, the counter does not go up again
+};
+
+// DoorLetGoTick's share of the one-run counter across both sets: walkedThrough takes the door (its own set), and the
+// counter goes up only when the watch has not seen it either.
+inline LetGoCount LetGoNoteDoor(std::set<std::uint32_t>& walkedThrough, std::set<std::uint32_t> const& seenShut,
+    std::uint32_t object)
+{
+    if (!walkedThrough.insert(object).second)
+        return LetGoCount::None;
+    return seenShut.find(object) != seenShut.end() ? LetGoCount::NoCount : LetGoCount::Count;
+}
 
 // True when this member's crossing of `door` is due a report: once for each member in the door's window. The window starts
 // at the first report and starts over after kForgetMs; a different spawn of the same entry starts a fresh window too.
