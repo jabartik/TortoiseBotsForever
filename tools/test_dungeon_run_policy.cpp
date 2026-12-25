@@ -19165,9 +19165,10 @@ static void TestBotsAloneOpenTheDoor()
     CHECK(rogue.note.find("Sneak picks its lock for the party (1 of 3)") != std::string::npos);
 }
 
-// Bots alone: three orders kDoorOpenWaitMs apart; still shut -> no pause, one `door-not-opened` run event naming the
-// door, step and reason, and the run goes on. No living opener at all gives the same event once.
-static void TestBotsAloneDoorNotOpenedEvent()
+// Bots alone: three orders kDoorOpenWaitMs apart; still shut -> no pause, one `door-walked-through` run event naming the
+// door, step and reason, a counter in the status and the end line, and the run goes on. No living opener at all gives
+// the same event once.
+static void TestBotsAloneDoorWalkedThroughEvent()
 {
     DungeonPlan plan = DoorPlan();
     Run r = Start(&plan);
@@ -19181,10 +19182,14 @@ static void TestBotsAloneDoorNotOpenedEvent()
     CHECK(r.state == State::Running && !r.doorPaused);
     CHECK(r.legNeedDecided.count(1) == 1 && r.doorsPassed.count(170560) == 1);
     std::vector<Run::EventNote> const events = TakeRunEvents(r);
-    CHECK(events.size() == 1 && events[0].name == "door-not-opened");
+    CHECK(events.size() == 1 && events[0].name == "door-walked-through");
     CHECK(events[0].why.find("door 170560") != std::string::npos);
     CHECK(events[0].why.find("step 1") != std::string::npos);
     CHECK(events[0].why.find("could not open it in 3 tries") != std::string::npos);
+    CHECK(r.doorWalkedThrough == 1);
+    CHECK(DoneNote(r) == "plan done (1 door walked through)");
+    CHECK(StatusParts(r).doorWalkedThrough == 1);
+    CHECK(StatusLine(r).find("|door-walked-through 1") != std::string::npos);
     Tick(r, f);
     CHECK(TakeRunEvents(r).empty());
 
@@ -19193,10 +19198,11 @@ static void TestBotsAloneDoorNotOpenedEvent()
     CHECK(Tick(none, nf).rfind("move ", 0) == 0);
     CHECK(none.state == State::Running && none.legNeedDecided.count(1) == 1);
     std::vector<Run::EventNote> const noOpener = TakeRunEvents(none);
-    CHECK(noOpener.size() == 1 && noOpener[0].name == "door-not-opened");
+    CHECK(noOpener.size() == 1 && noOpener[0].name == "door-walked-through");
     CHECK(noOpener[0].why.find("door 170560") != std::string::npos);
     CHECK(noOpener[0].why.find("no living bot carries Shadowforge Key (item 11000) and no living rogue has Lockpicking 250") !=
         std::string::npos);
+    CHECK(none.doorWalkedThrough == 1);
 }
 
 // Several doors on one leg for one key (two Door rows, one object each): bots alone open them one at a time; an open
@@ -19215,6 +19221,7 @@ static void TestSeveralDoorsOneLegBotsAlone()
     CHECK(r.legNeedDecided.count(1) == 0 && r.doorsPassed.count(170560) == 1);
     Facts second = BotsDoorFacts(true);
     second.doorNeedCarrier = "Tanky";
+    CHECK(Tick(r, second) == "stay"); // the second door is opened only after the walk is stopped
     CHECK(Tick(r, second) == "open entry:176194@55.0,0.0,0.0 Tanky");
     CHECK(r.note.find("Tanky opens it with Shadowforge Key for the party (1 of 3)") != std::string::npos);
     Facts secondOpen = BotsDoorFacts(false);
@@ -19392,7 +19399,7 @@ static void TestDoorOrderGateToDueWalk()
         CHECK(o.rfind("open ", 0) != 0);
         CHECK(r.state == State::Running && !r.doorPaused && r.doorsPassed.empty() && r.runEvents.empty());
     }
-    // No pack read: no order, the run goes on.
+    // No pack read: no order, one door-walked-through event, the run goes on.
     {
         DungeonPlan plan = DoorPlan();
         Run r = Start(&plan);
@@ -19400,7 +19407,10 @@ static void TestDoorOrderGateToDueWalk()
         f.doorNeedCarrier = "Tanky";
         f.doorReachRead = false;
         CHECK(Tick(r, f).rfind("open ", 0) != 0);
-        CHECK(r.state == State::Running && r.doorsPassed.empty());
+        CHECK(r.state == State::Running && r.doorsPassed.count(170560) == 1 && r.doorWalkedThrough == 1);
+        std::vector<Run::EventNote> const events = TakeRunEvents(r);
+        CHECK(events.size() == 1 && events[0].name == "door-walked-through");
+        CHECK(events[0].why.find("packs near the door could not be read") != std::string::npos);
     }
 }
 
@@ -19596,8 +19606,8 @@ static void TestDoorEarlierLootBotKeyOpensFirst()
 }
 
 // A pack standing right behind the closed door and in the plan's next pull: the tank (not a cloth wearer) opens it,
-// by key or by picking; when no tank can open it (or the next pull cannot be told) the door stays shut, one
-// door-not-opened event names the enemies at the door and the run goes on.
+// by key or by picking; when no tank can open it (or the next pull cannot be told) the door stays pending (no
+// walked-through mark or event): the fight ends first, then the door is asked again.
 static void TestDoorPackBehindDoorNextPull()
 {
     // Tank with the key: it opens, not the cloth wearer named first.
@@ -19634,12 +19644,10 @@ static void TestDoorPackBehindDoorNextPull()
         f.doorReach.push_back(DoorPackUnit(902, 100, 57.0f, 0.0f, 0.0f, 5.0f));
         CHECK(Tick(r, f).rfind("open ", 0) != 0);
         CHECK(r.state == State::Running && !r.doorPaused);
-        CHECK(r.doorsPassed.count(170560) == 1);
-        std::vector<Run::EventNote> const events = TakeRunEvents(r);
-        CHECK(events.size() == 1 && events[0].name == "door-not-opened");
-        CHECK(events[0].why.find("enemies at the door") != std::string::npos);
+        CHECK(r.doorsPassed.empty() && r.legNeedDecided.empty());
+        CHECK(TakeRunEvents(r).empty());
     }
-    // The pack behind the door is not the plan's next pull: leave it shut, one event, run goes on.
+    // The pack behind the door is not the plan's next pull: the door stays pending, no event, the fight first.
     {
         DungeonPlan plan = DoorPlan();
         Run r = Start(&plan);
@@ -19648,10 +19656,17 @@ static void TestDoorPackBehindDoorNextPull()
         f.doorNeedCarrier = "Tanky";
         f.doorReach.push_back(DoorPackUnit(903, 999, 57.0f, 0.0f, 0.0f, 5.0f));
         CHECK(Tick(r, f).rfind("open ", 0) != 0);
-        CHECK(r.state == State::Running && !r.doorPaused && r.doorsPassed.count(170560) == 1);
-        std::vector<Run::EventNote> const events = TakeRunEvents(r);
-        CHECK(events.size() == 1 && events[0].name == "door-not-opened");
-        CHECK(events[0].why.find("enemies at the door") != std::string::npos);
+        CHECK(r.state == State::Running && !r.doorPaused && r.doorsPassed.empty());
+        CHECK(TakeRunEvents(r).empty());
+        // The pack cleared: stop the walk under way, then the tank opens it again.
+        f.doorReach.clear();
+        std::string o = Tick(r, f);
+        if (o != "open entry:170560@55.0,0.0,0.0 Tanky")
+        {
+            CHECK(o == "stay");
+            o = Tick(r, f);
+        }
+        CHECK(o == "open entry:170560@55.0,0.0,0.0 Tanky");
     }
 }
 
@@ -19671,10 +19686,10 @@ static void TestDoorDeadAndWipeReset()
         std::string const o = Tick(r, f);
         CHECK(o.rfind("open ", 0) != 0);
         for (Run::EventNote const& e : TakeRunEvents(r))
-            CHECK(e.name != "door-not-opened");
+            CHECK(e.name != "door-walked-through");
         CHECK(r.doorsPassed.empty() && r.legNeedDecided.count(1) == 0);
     }
-    // A full wipe near the door: no door-not-opened event and no mark.
+    // A full wipe near the door: no door-walked-through event and no mark.
     {
         Run r = Start(&plan);
         Facts f = BotsDoorFacts(true);
@@ -19685,14 +19700,15 @@ static void TestDoorDeadAndWipeReset()
         f.leadAlive = false;
         Tick(r, f);
         for (Run::EventNote const& e : TakeRunEvents(r))
-            CHECK(e.name != "door-not-opened");
+            CHECK(e.name != "door-walked-through");
         CHECK(r.doorsPassed.empty() && r.legNeedDecided.count(1) == 0);
     }
-    // A regroup/wipe/resume clears the marks.
+    // A regroup/wipe/resume clears the bot-opens marks (a player's own decision survives: see the skip/regroup test).
     {
         Run r = Start(&plan);
         r.doorsPassed.insert(170560);
         r.legNeedDecided.insert(1);
+        r.doorBotOpenDecided.insert(1);
         r.doorOpenLeg = 1;
         r.doorOpenObject = 170560;
         BeginRegroup(r);
@@ -19700,6 +19716,7 @@ static void TestDoorDeadAndWipeReset()
         Pause(r, "test pause");
         r.doorsPassed.insert(170560);
         r.legNeedDecided.insert(1);
+        r.doorBotOpenDecided.insert(1);
         CHECK(Resume(r));
         CHECK(r.doorsPassed.empty() && r.legNeedDecided.count(1) == 0);
     }
@@ -19762,6 +19779,72 @@ static void TestSkipPastClosedDoorDecidesLeg()
     CHECK(r.state == State::Paused && r.doorPaused);
     CHECK(Skip(r));
     CHECK(r.state == State::Running && !r.doorPaused && r.legNeedDecided.count(1) == 1);
+}
+
+// HIGH 1: player + 0 hold, skip past it, a regroup, then no second pause in the leg (dev keeps the leg decision).
+static void TestSkipPastClosedDoorSurvivesRegroup()
+{
+    DungeonPlan plan = DoorPlan();
+    Run r = Start(&plan);
+    Facts f = DoorFacts("Hypeer", true);
+    CHECK(Tick(r, f).empty());
+    CHECK(r.state == State::Paused && r.doorPaused);
+    CHECK(Skip(r));
+    CHECK(r.state == State::Running && r.legNeedDecided.count(1) == 1);
+    BeginRegroup(r);
+    CHECK(r.legNeedDecided.count(1) == 1);
+    Tick(r, f);
+    CHECK(r.legNeedDecided.count(1) == 1);
+    CHECK(!(r.state == State::Paused && r.doorPaused));
+}
+
+// MEDIUM 3: a move order sent at 40 yd from the door is stopped (stay) once the lead is inside 25 yd, before the open
+// order goes out; the party waits clear of the door until it reads open.
+static void TestDoorStopsWalkBeforeOpen()
+{
+    DungeonPlan plan = DoorPlan();
+    Run r = Start(&plan);
+    Facts f = BotsDoorFacts(true);
+    f.leadX = 15.0f; // 40 yd from the door at x 55
+    f.doorNeedRead = false;
+    f.doorNeedCarrier = "Tanky";
+    CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
+    CHECK(r.phase == Phase::Walk);
+    f.leadX = 40.0f; // inside DoorNear
+    f.doorNeedRead = true;
+    f.doorNeedState = 0;
+    CHECK(Tick(r, f) == "stay");
+    CHECK(r.phase == Phase::Begin && r.step == 0);
+    CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+    // Waiting for it to read open keeps the party clear: no order while it reads closed.
+    CHECK(Tick(r, f).empty());
+    f.doorNeedState = 1;
+    CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
+    CHECK(r.legNeedDecided.count(1) == 1);
+}
+
+// Point 5: the same door crossed twice in one leg is read again at the second crossing; shut again, it is opened
+// again by the same rule.
+static void TestDoorCrossedTwiceOpensAgain()
+{
+    DungeonPlan plan = DoorPlan();
+    PlanStep second = Step(PlanStepKind::Move, 60, 0, 0);
+    second.leg = 1;
+    plan.steps.insert(plan.steps.begin() + 1, second);
+    Run r = Start(&plan);
+    Facts f = BotsDoorFacts(true);
+    f.doorNeedCarrier = "Tanky";
+    CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+    f.doorNeedState = 1;
+    CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
+    CHECK(r.legNeedDecided.count(1) == 1 && r.doorsPassed.count(170560) == 1);
+    r.step = 1;
+    EnterPhase(r, Phase::Begin);
+    f.leadX = 50.0f;
+    f.doorNeedRead = true;
+    f.doorNeedState = 0;
+    CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+    CHECK(r.legNeedDecided.count(1) == 0 && r.doorsPassed.count(170560) == 0);
 }
 
 // Spec C3/F11: f.itemPlayer set -> the use_on pause ends with the trade line.
@@ -86298,6 +86381,7 @@ static std::string RebuildLine(StatusFields const& f)
         (f.kind.empty() ? "-" : f.kind) + "|" + (f.phase.empty() ? "-" : f.phase) + "|" +
         (f.note.empty() ? "-" : f.note) +
         (f.left ? "|left " + std::to_string(f.left) : std::string()) +
+        (f.doorWalkedThrough ? "|door-walked-through " + std::to_string(f.doorWalkedThrough) : std::string()) +
         (f.speed.empty() ? std::string() : "|" + f.speed);
 }
 
@@ -124539,10 +124623,11 @@ int main()
     TestBotKeysFlagDoorThatNeverOpensHolds();
     TestBotKeysFlagWithoutCarrierHolds();
     TestSkipPastClosedDoorDecidesLeg();
+    TestSkipPastClosedDoorSurvivesRegroup();
     TestDoorHoldFlagOffHolds();
     TestDoorRoguePicks();
     TestBotsAloneOpenTheDoor();
-    TestBotsAloneDoorNotOpenedEvent();
+    TestBotsAloneDoorWalkedThroughEvent();
     TestSeveralDoorsOneLegBotsAlone();
     TestSeveralDoorsOneLegPlayer();
     TestDeadDoorOpenerSkipped();
@@ -124553,6 +124638,8 @@ int main()
     TestDoorPackBehindDoorNextPull();
     TestDoorDeadAndWipeReset();
     TestBotsAloneDoorRefusalRetries();
+    TestDoorStopsWalkBeforeOpen();
+    TestDoorCrossedTwiceOpensAgain();
     TestUseOnPausesNamingPlayerCarrier();
     TestUseOnWithoutTheItemPauses();
     TestUseOnResendsOnceThenPauses();
