@@ -356,8 +356,9 @@ int main()
         play.Pass(d::CallerPlace::Entrance, true);
         CHECK(play.pending.empty());
         CHECK(play.out.failed.size() == 2);
-        CHECK(d::OutcomeLine("zf", play.out) == "TortoiseBots: dungeon zf: 0 bot(s) summoned; Hunter did not come: it is still being teleported; "
-                                                "Rogue did not come: it is not in the world");
+        CHECK(d::OutcomeLine("zf", play.out) == "TortoiseBots: dungeon zf: 0 bot(s) summoned; "
+                                                "Hunter was not summoned: it is still being teleported; "
+                                                "Rogue was not summoned: it is not in the world");
     }
 
     // A refusal that only says "not yet" is asked again; any other is final, in plain words, and said once.
@@ -371,7 +372,7 @@ int main()
         CHECK(play.asked[1] == 1);
         CHECK(play.asked[2] == 5);
         CHECK(play.out.failed.size() == 1);
-        CHECK(play.out.failed[0] == "Mage did not come: it is in combat");
+        CHECK(play.out.failed[0] == "Mage was not summoned: it is in combat");
         play.answers[2] = d::BotBring{ true, "", "", false, false };
         play.Pass();
         CHECK(play.pending.empty());
@@ -398,8 +399,8 @@ int main()
         play.Pass();
         CHECK(play.asked[1] == 0 && play.asked[2] == 0);
         CHECK(play.out.failed.size() == 2);
-        CHECK(play.out.failed[0] == "Other did not come: it is not yours to summon");
-        CHECK(play.out.failed[1] == "Runner did not come: it is in a running dungeon run");
+        CHECK(play.out.failed[0] == "Other was not summoned: it is not yours to summon");
+        CHECK(play.out.failed[1] == "Runner was not summoned: it is in a running dungeon run");
     }
 
     // A bot already beside the caller says nothing; a caller who has left the landing map is followed by no summon.
@@ -418,6 +419,14 @@ int main()
         CHECK(play.asked[2] == 0 && play.asked[3] == 0 && play.pending.empty());
         CHECK(play.out.failed.size() == 1);
         CHECK(d::OutcomeLine("zf", play.out).find("Healer") == std::string::npos);
+        play.out = d::Outcome{};
+        play.Add(2, "Loading bot", Loading());
+        play.Pass();
+        CHECK(play.pending.size() == 1 && play.out.failed.empty());
+        play.Pass(d::CallerPlace::Left);
+        CHECK(play.pending.empty() && play.asked[2] == 0);
+        CHECK(d::OutcomeLine("zf", play.out) == "TortoiseBots: dungeon zf: 0 bot(s) summoned; "
+                                                "Loading bot was not summoned: you left the dungeon entrance before it was ready");
         CHECK(d::kBotWaitMs == 30000);
     }
 
@@ -592,11 +601,21 @@ int main()
         Play play;
         d::BotLook fighting = Far();
         fighting.battleground = true;
-        play.Add(2, "Hunter", fighting);
+        play.Add(1, "Owned bot", fighting);
+        fighting.mayBring = false;
+        play.Add(2, "Pool bot", fighting);
+        d::BotLook loading = Loading();
+        loading.battleground = true;
+        play.Add(3, "Loading bot", loading);
         play.Pass();
+        CHECK(play.pending.size() == 1 && play.pending[0].id == 3);
+        CHECK(play.asked[1] == 0 && play.asked[2] == 0 && play.asked[3] == 0);
+        CHECK(play.out.failed.size() == 2);
+        CHECK(play.out.failed[0] == "Owned bot was not summoned: it is in a battleground");
+        CHECK(play.out.failed[1] == "Pool bot was not summoned: it is in a battleground");
+        play.looks[3] = Far();
         play.Pass();
-        CHECK(play.asked[2] == 0 && play.pending.empty());
-        CHECK(play.out.failed.size() == 1 && play.out.failed[0] == "Hunter did not come: it is in a battleground");
+        CHECK(play.pending.empty() && play.asked[3] == 1);
     }
 
     // A bot that is not his is not waited for, and a raid's line stays short.
@@ -610,11 +629,12 @@ int main()
         play.Pass();
         CHECK(play.pending.empty() && play.out.failed.size() == 12);
         std::string const line = d::OutcomeLine("zf", play.out);
+        std::string const entry = "Bot was not summoned";
         std::size_t named = 0;
-        for (std::size_t at = line.find("Bot did not come"); at != std::string::npos; at = line.find("Bot did not come", at + 1))
+        for (std::size_t at = line.find(entry); at != std::string::npos; at = line.find(entry, at + entry.size()))
             ++named;
         CHECK(named == 10);
-        CHECK(line.find("; and 2 more did not come") != std::string::npos);
+        CHECK(line.find("; and 2 more were not summoned") != std::string::npos);
     }
 
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

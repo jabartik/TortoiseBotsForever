@@ -437,6 +437,8 @@ void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, CallerPlace place
         }
         if (place == CallerPlace::Left)
             why = "you left the dungeon entrance before it was ready";
+        else if (!away && bot.battleground)
+            why = "it is in a battleground";
         else if (place == CallerPlace::Inside)
         {
             if (!waitOver)
@@ -466,8 +468,6 @@ void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, CallerPlace place
             }
             why = bot.here ? "it is still being teleported" : "it is not in the world";
         }
-        else if (bot.battleground)
-            why = "it is in a battleground";
         else
         {
             BotBring const result = bring(it->id);
@@ -484,7 +484,7 @@ void TripPass(std::vector<Pending<Id>>& pending, Outcome& out, CallerPlace place
             }
             why = PlainReason(result);
         }
-        out.failed.push_back(it->name + " did not come: " + why);
+        out.failed.push_back(it->name + " was not summoned: " + why);
         it = pending.erase(it);
     }
 }
@@ -498,7 +498,7 @@ inline std::string OutcomeLine(std::string const& key, Outcome const& out)
     for (std::size_t i = 0; i < out.failed.size() && i < 10; ++i)    // a raid's line stays readable
         line += "; " + out.failed[i];
     if (out.failed.size() > 10)
-        line += "; and " + std::to_string(out.failed.size() - 10) + " more did not come";
+        line += "; and " + std::to_string(out.failed.size() - 10) + " more were not summoned";
     return line;
 }
 }

@@ -169,6 +169,9 @@ A host service is engine-facing code. It may include legacy headers and read `Pl
 
 `pool::dayrhythm` (`forever/src/host/pool/TbPoolDayRhythm.{h,cpp}`) is core-facing code that compiles in both slice builds and includes no engine header. The scheduler calls `BeginPass()` once a pass (a snapshot of every real player's map, instance and position), `Busy(bot)` from its sync, and `ArrivalAllowed(guid)` before a login; `BeginDeparture` / `TickDeparture` / `EndDeparture` drive a walk with `MotionMaster::MovePoint` and read the core's `RestMgr`, `Map::GetHeight` and `IsWithinLOS`. The inn index is one pass over `sObjectMgr->GetAllCreatureData()` on a continent map, built once. Nothing here queries a database or runs off the world thread. The one `TbBotMgr.cpp` change is the pause gate: `pauseEngineForErrand` is also true while `dayrhythm::HasActiveDeparture(me)`, so a walking bot's brain does not fight the walk.
 
+The `.bot dungeon` catch-up summary reports the shared summon service's starts and the trip's reasons for skipping bots.
+It gives the battleground reason for bots already in-world and settled there, even when the caller lacks summon authority.
+
 ### The Lua bot API provider
 
 `host/TbLuaBots.cpp` is the module side of the ForeverLua bot API. It is compiled only when the engine and `BUILD_FOREVER_LUA` are both present, registers one provider for the server's lifetime, and answers nothing while `TortoiseBots.Enable = 0`; a shutdown holds it unavailable even if a later config load turns the module back on.

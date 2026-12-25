@@ -109,6 +109,8 @@ The `potions` behavior switch controls automatic mana potion and Dark Rune use i
 
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 
+The `.bot dungeon` summary reports summons started by the order. Bots can also follow on their own.
+
 After waiting out the door, bots stay free to pass while within 10 yards of its collision box.
 
 ### Ownership and tiers
