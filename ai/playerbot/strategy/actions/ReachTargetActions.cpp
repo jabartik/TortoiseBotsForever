@@ -3440,10 +3440,11 @@ void ai::RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot)
     float const dist = bot->GetDistance(target);
     if (lm.reachWalkOwnSide)
     {
-        if ((bot->IsHostileTo(target) && dist < shotMin) ||
-            !RangedApproachInPosition(dist, lm.reachWalkRange, true) ||
-            !ReachTargetInRange(ai, bot, target, lm.reachWalkSpell, lm.reachWalkRange) ||
-            !bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS) ||
+        bool const belowMinRange = bot->IsHostileTo(target) && dist < shotMin;
+        bool const inBand = !belowMinRange && RangedApproachInPosition(dist, lm.reachWalkRange, true);
+        bool const inRange = inBand && ReachTargetInRange(ai, bot, target, lm.reachWalkSpell, lm.reachWalkRange);
+        bool const inSight = inRange && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+        if (OwnSideReachStepFor(true, inSight, inRange, belowMinRange) != OwnSideReachStep::Stop ||
             ExitLatchBlocks(ai, bot) || TortoiseBots::bg::BgObjectiveWalkHolds(bot))
             return;
     }

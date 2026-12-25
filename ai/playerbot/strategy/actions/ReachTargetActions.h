@@ -20,6 +20,7 @@
 #include "playerbot/policy/pull/PullFiringPolicy.h"
 #include "playerbot/policy/pull/PullReachPolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
+#include "playerbot/policy/combat/OwnSideReachPolicy.h"
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"
 #include "playerbot/policy/combat/TrainingDummyPolicy.h"   // ExemptOrderedTrainingDummyFromGiveUp (#18 bench)
 #include "playerbot/HunterSwitchPolicy.h"
@@ -240,16 +241,18 @@ namespace ai
                 const bool isFriend = sServerFacade.IsFriendlyTo(bot, target);
                 bool const rangedReach = range > ATTACK_DISTANCE && !RequiresAttackableTarget();
                 bool const ownSide = rangedReach && UsesOwnSideReach(range);
+                OwnSideReachStep ownSideStep = OwnSideReachStep::NormalChase;
 
                 if (rangedReach)
                 {
                     bool belowMinRange = false;
                     bool const inRange = ownSide ? IsWithinReach(target, &belowMinRange) :
                         RangedApproachInPosition(distanceToTarget, range, true);
-                    // A reach closes a gap. The hunter's dead-zone actions decide whether to back out or switch weapons.
-                    if (belowMinRange)
+                    if (ownSide)
+                        ownSideStep = OwnSideReachStepFor(ownSide, inLos, inRange, belowMinRange);
+                    if (ownSideStep == OwnSideReachStep::Hold)
                         return false;
-                    if (inLos && inRange &&
+                    if ((ownSide ? ownSideStep == OwnSideReachStep::Stop : inLos && inRange) &&
                         !TortoiseBots::bg::BgObjectiveWalkHolds(bot))
                     {
                         if (!ownSide && !bot->IsStopped())
@@ -634,7 +637,8 @@ namespace ai
                     if (bot->movespline->GetId() != splineBefore &&
                         (bot->GetClass() != CLASS_HUNTER || ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT)))
                     {
-                        bool const ownSideWalk = ownSide && moved && UsesOwnSideReach(range);
+                        bool const ownSideWalk = ownSide && ownSideStep != OwnSideReachStep::NormalChase &&
+                            moved && UsesOwnSideReach(range);
                         if (ownSideWalk || (watch && ai->IsRanged(bot)))
                         {
                             LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
@@ -1585,7 +1589,8 @@ namespace ai
                         {
                             bool belowMinRange = false;
                             bool const inRange = IsWithinReach(target, &belowMinRange);
-                            walks = !belowMinRange && (!inLos || !inRange);
+                            OwnSideReachStep const step = OwnSideReachStepFor(true, inLos, inRange, belowMinRange);
+                            walks = step == OwnSideReachStep::Walk || step == OwnSideReachStep::NormalChase;
                         }
                         else if (inLos)
                             walks = rangedReach ? !RangedApproachInPosition(bot->GetDistance(target), range, true)
