@@ -1,0 +1,448 @@
+// Standalone check for the walk back of a raise without a full wipe (runtime/DungeonRunPolicy.h: RaisedWalkTick,
+// Run::raiseReturn; forever/src/host/run/TbRunFactsPure.h: NoteRaisedWalk): the party walks to the return's point,
+// and the teleport stays for no way or a walk that does not arrive. The coordinates are the live Dire Maul North case
+// (the tank died in a stand pull, the others won, the priest raised him; all five were teleported).
+//   g++ -std=c++17 -I. -Iruntime -Wall -Wextra tools/test_walk_back_raise.cpp -o /tmp/test_walk_back && /tmp/test_walk_back
+#include "../runtime/DungeonRunPolicy.h"
+#include "../forever/src/host/run/TbRunFactsPure.h"
+
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#define CHECK(x) do { \
+    if (!(x)) { \
+        std::cerr << "Assertion failed at line " << __LINE__ << ": " #x "\n"; \
+        std::exit(1); \
+    } \
+} while (0)
+
+using namespace TortoiseBots::DungeonRun;
+namespace fx = TortoiseBots::run::facts;
+using ai::DungeonPlan;
+using ai::PlanStep;
+using ai::PlanStepKind;
+
+// The last reached point (the stand), the tank's spot after the raise and the landing the old code used.
+constexpr float kStandX = 537.6f, kStandY = 483.6f, kStandZ = 30.0f;
+constexpr float kLeadX = 536.2f, kLeadY = 492.0f, kLeadZ = 29.5f;
+
+static PlanStep At(PlanStepKind kind, float x, float y, float z, std::uint32_t flags = 0)
+{
+    PlanStep s;
+    s.kind = kind;
+    s.x = x;
+    s.y = y;
+    s.z = z;
+    s.flags = flags;
+    if (kind == PlanStepKind::Pull)
+        s.entries = {1};
+    ai::NormalizePlanStep(s);
+    return s;
+}
+
+static DungeonPlan Plan()
+{
+    DungeonPlan plan;
+    plan.steps = {At(PlanStepKind::Move, kStandX, 440.0f, kStandZ), At(PlanStepKind::Move, kStandX, kStandY, kStandZ),
+        At(PlanStepKind::Pull, kStandX, 510.0f, kStandZ, ai::kPlanFlagStandPull)};
+    return plan;
+}
+
+// The four others at the live distances from the point (priest, mage, rogue, hunter).
+static std::vector<float> const kLiveYd = {9.1f, 3.4f, 10.1f, 12.0f};
+
+static Facts Party(float x, float y, float z, std::vector<float> const& memberYd = kLiveYd)
+{
+    Facts f;
+    f.total = 5;
+    f.alive = 5;
+    f.carrier = "Tanky";
+    f.seen = true;
+    f.holdUnitsRead = true;
+    f.walkBackRescue = true;
+    f.raisedWalkHost = true;
+    f.leadX = x;
+    f.leadY = y;
+    f.leadZ = z;
+    char const* const names[] = {"Ann", "Bo", "Cy", "Di"};
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        MemberFact m;
+        m.name = names[i];
+        m.x = kStandX;
+        m.y = kStandY + memberYd[i];
+        m.z = kStandZ;
+        m.yd = ai::PlanDistance(m.x, m.y, m.z, x, y, z);
+        f.members.push_back(m);
+        f.maxMemberYd = std::max(f.maxMemberYd, m.yd);
+    }
+    f.pointLiquid = [](float, float, float) { return false; };
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    return f;
+}
+
+// What the glue answers: the rescue point clear, and the way of a raise's walk back.
+struct Way
+{
+    bool answer = true;
+    bool path = true;
+    float yd = 8.6f;
+    std::uint32_t door = 0;
+    bool blocked = false;
+    std::uint32_t blockEntry = 0;
+};
+
+static void Read(Facts& f, const Run& r, Way const& way)
+{
+    f.rescueRead = false;
+    if (r.rescueScanWanted)
+    {
+        f.rescueRead = true;
+        f.rescueReadX = r.rescueScanX;
+        f.rescueReadY = r.rescueScanY;
+        f.rescueReadZ = r.rescueScanZ;
+        f.rescueReach.clear();
+    }
+    f.raisedWalkRead = false;
+    if (way.answer && r.raiseReturn.wanted != static_cast<std::size_t>(-1))
+    {
+        f.raisedWalkRead = true;
+        f.raisedWalkFor = r.raiseReturn.wanted;
+        f.raisedWalkPathOk = way.path;
+        f.raisedWalkYd = way.yd;
+        f.raisedWalkDoor = way.door;
+        f.raisedWalkBlocked = way.blocked;
+        f.raisedWalkBlockEntry = way.blockEntry;
+    }
+}
+
+static void Tune()
+{
+    RunTuning tuning;
+    tuning.stockPotions = false;
+    tuning.packMopUp = false;
+    tuning.restSettleMs = 0;
+    tuning.restWalksToPoint = false;
+    tuning.ledgeHold = false;
+    tuning.hazardRest = false;
+    tuning.standHoldRecallMs = 0;
+    tuning.standPullWanderWaitMs = 0;
+    SetTuning(tuning);
+}
+
+static Run Begin(const DungeonPlan& plan)
+{
+    Tune();
+    Run r = Start(&plan, 2);
+    r.startStep = 0;
+    r.routeKnown = true;
+    r.checkpoint = 1;
+    return r;
+}
+
+// The fight the tank dies in, the regroup, the raise. Ends with the party up and the return armed.
+static void DieAndRaise(Run& r, std::vector<float> const& memberYd = kLiveYd, float leadX = kLeadX,
+    float leadY = kLeadY, bool host = true)
+{
+    Facts fight = Party(leadX, leadY, kLeadZ, memberYd);
+    fight.anyInCombat = true;
+    Tick(r, fight);
+    Facts down = Party(leadX, leadY, kLeadZ, memberYd);
+    down.anyInCombat = true;
+    down.leadAlive = false;
+    down.dead = 1;
+    down.alive = 4;
+    down.deadNames = {"Tanky"};
+    Tick(r, down);
+    down.anyInCombat = false;
+    for (int i = 0; i < 4; ++i)
+        Tick(r, down);
+    CHECK(r.regroup);
+    Facts up = Party(leadX, leadY, kLeadZ, memberYd);
+    up.raisedWalkHost = host;
+    for (int i = 0; i < 10 && !r.strandDue; ++i)
+        Tick(r, up);
+    CHECK(r.strandDue && r.strandWipe && r.wipeReturnStandRow);
+}
+
+struct Log
+{
+    std::vector<std::string> rescues;
+    std::vector<std::string> moves;
+    std::vector<std::string> events;
+    std::string leadNote;
+};
+
+// Ticks with the party up until the run leaves the return (a teleport settling counts as sent) or `ticks` ran.
+static void Run_(Run& r, Facts f, Way const& way, int ticks, Log& log)
+{
+    for (int i = 0; i < ticks && r.state == State::Running && (r.strandDue || r.strandOn); ++i)
+    {
+        Read(f, r, way);
+        std::string const o = Tick(r, f);
+        if (o.compare(0, 7, "rescue ") == 0)
+        {
+            log.rescues.push_back(o);
+            if (o.compare(0, 12, "rescue from ") == 0)
+                log.leadNote = r.note;
+        }
+        else if (o.compare(0, 5, "move ") == 0)
+            log.moves.push_back(o);
+        for (Run::EventNote const& e : TakeRunEvents(r))
+            if (e.name == "raise-walk")
+                log.events.push_back(e.why);
+        if (r.strandOn)
+            return;
+    }
+}
+
+static std::string const kMove = "move 537.6 483.6 30.0";
+
+// The live case: nobody left the room. No teleport; the party walks the 8.5 yd and the run goes on from step 2.
+static void TestTheLiveCaseWalks()
+{
+    DungeonPlan const plan = Plan();
+    Run r = Begin(plan);
+    DieAndRaise(r);
+    Facts f = Party(kLeadX, kLeadY, kLeadZ);
+    Log log;
+    Run_(r, f, Way{}, 6, log);
+    CHECK(log.rescues.empty());
+    CHECK(!log.moves.empty() && log.moves.front() == kMove);
+    CHECK(log.events.size() == 1);
+    CHECK(r.raiseReturn.walking && r.step == 2);
+
+    Facts there = Party(537.4f, 485.0f, kStandZ);
+    Run_(r, there, Way{}, 4, log);
+    CHECK(log.rescues.empty() && r.state == State::Running);
+    CHECK(r.step == 1 && !r.strandDue && !r.walkBack && !r.wipeReturnStandRow);
+    CHECK(!r.raiseReturn.on && r.raiseReturn.wanted == static_cast<std::size_t>(-1));
+}
+
+// Every "no way" teleports, and says why. The members within 15 yd of the landing stay where they stand.
+static void Teleports(Way const& way, std::string const& why)
+{
+    DungeonPlan const plan = Plan();
+    Run r = Begin(plan);
+    DieAndRaise(r);
+    Log log;
+    Run_(r, Party(kLeadX, kLeadY, kLeadZ), way, 60, log);
+    CHECK(log.moves.empty());
+    CHECK(log.rescues.size() == 1 && log.rescues[0].compare(0, 12, "rescue from ") == 0);
+    if (log.leadNote.find(why) == std::string::npos)
+        std::cerr << "note: " << log.leadNote << "\n";
+    CHECK(log.leadNote.find("raised without a full wipe: ") == 0 && log.leadNote.find(why) != std::string::npos);
+}
+
+static void TestNoWayTeleports()
+{
+    Way gap;
+    gap.path = false;
+    Teleports(gap, "no path reaches the point");
+    Way pack;
+    pack.blocked = true;
+    pack.blockEntry = 11450;
+    Teleports(pack, "a sleeping pack 11450 is within its pull range");
+    Way unread;
+    unread.blocked = true;
+    Teleports(unread, "could not be read");
+    Way door;
+    door.door = 179503;
+    Teleports(door, "door 179503 is shut");
+    Way longWay;
+    longWay.yd = 60.5f;
+    Teleports(longWay, "over 60");
+    Way silent;
+    silent.answer = false;
+    Teleports(silent, "the way was not read");
+}
+
+// A member farther than 15 yd from the landing is moved with the tank; the near ones are not.
+static void TestOnlyTheFarMemberIsMoved()
+{
+    DungeonPlan const plan = Plan();
+    Run r = Begin(plan);
+    std::vector<float> const yd = {9.1f, 3.4f, 15.5f, 12.0f};
+    DieAndRaise(r, yd);
+    Way gap;
+    gap.path = false;
+    Log log;
+    Run_(r, Party(kLeadX, kLeadY, kLeadZ, yd), gap, 60, log);
+    CHECK(log.rescues.size() == 2);
+    CHECK(log.rescues[0].compare(0, 10, "rescue Cy ") == 0 && log.rescues[1].compare(0, 12, "rescue from ") == 0);
+}
+
+// The walk that does not arrive in 30 s teleports, not sooner; a refused move at once.
+static void TestAWalkThatDoesNotArrive()
+{
+    DungeonPlan const plan = Plan();
+    Run r = Begin(plan);
+    DieAndRaise(r);
+    Facts f = Party(kLeadX, kLeadY, kLeadZ);
+    Log log;
+    int const before = static_cast<int>(kRaisedWalkMs / kTickMs) - 1;
+    Run_(r, f, Way{}, before, log);
+    CHECK(log.rescues.empty() && log.moves.size() > 1);
+    Run_(r, f, Way{}, 20, log);
+    CHECK(log.rescues.size() == 1);
+    CHECK(log.leadNote.find("did not arrive in 30 s") != std::string::npos);
+
+    Run s = Begin(plan);
+    DieAndRaise(s);
+    Log refused;
+    Run_(s, f, Way{}, 3, refused);
+    CHECK(!refused.moves.empty());
+    std::size_t const step = s.walkBackIdx;
+    OrderRefused(s, refused.moves.front(), "busy: casting", &f);
+    CHECK(s.raiseReturn.walking && s.raiseReturn.refused.empty() && s.walkBackIdx == step);
+    OrderRefused(s, refused.moves.front(), "unreachable: no path", &f);
+    CHECK(s.walkBackIdx == step && s.state == State::Running);
+    Run_(s, f, Way{}, 20, refused);
+    CHECK(refused.rescues.size() == 1 && refused.leadNote.find("the walk was refused") != std::string::npos);
+}
+
+// A pack that comes onto the way during the walk ends it.
+static void TestAPatrolDuringTheWalk()
+{
+    DungeonPlan const plan = Plan();
+    Run r = Begin(plan);
+    DieAndRaise(r);
+    Facts f = Party(kLeadX, kLeadY, kLeadZ);
+    Log log;
+    Run_(r, f, Way{}, 5, log);
+    CHECK(log.rescues.empty());
+    Way pack;
+    pack.blocked = true;
+    pack.blockEntry = 14351;
+    Run_(r, f, pack, 20, log);
+    CHECK(log.rescues.size() == 1 && log.leadNote.find("14351") != std::string::npos);
+}
+
+// The tank dies again on the walk: the regroup raises him and the walk starts over with a new clock. No teleport.
+static void TestASecondDeathOnTheWalk()
+{
+    DungeonPlan const plan = Plan();
+    Run r = Begin(plan);
+    DieAndRaise(r);
+    Facts f = Party(kLeadX, kLeadY, kLeadZ);
+    Log log;
+    int const most = static_cast<int>(kRaisedWalkMs / kTickMs) - 5;
+    Run_(r, f, Way{}, most, log);
+    CHECK(r.raiseReturn.walking && log.rescues.empty());
+    DieAndRaise(r);
+    CHECK(r.raiseReturn.walk && !r.raiseReturn.walking && r.raiseReturn.ms == 0);
+    std::size_t const moves = log.moves.size();
+    Run_(r, f, Way{}, most, log);
+    CHECK(log.rescues.empty() && log.moves.size() > moves && r.raiseReturn.walking);
+    Run_(r, Party(537.4f, 485.0f, kStandZ), Way{}, 4, log);
+    CHECK(r.step == 1 && r.state == State::Running && log.rescues.empty());
+}
+
+// A full wipe: every bot is teleported as before, whatever the way reads.
+static void TestAFullWipeIsUnchanged()
+{
+    DungeonPlan const plan = Plan();
+    Run r = Begin(plan);
+    Facts fight = Party(kLeadX, kLeadY, kLeadZ);
+    fight.anyInCombat = true;
+    Tick(r, fight);
+    Facts dead = Party(kLeadX, kLeadY, kLeadZ);
+    dead.members.clear();
+    dead.dead = 5;
+    dead.alive = 0;
+    dead.leadAlive = false;
+    for (int i = 0; i < 32; ++i)
+        Tick(r, dead);
+    // Raised at the entrance, gathered there (within 60 yd of the point, so only the wipe keeps it from walking).
+    Facts up = Party(kStandX, kStandY - 30.0f, kStandZ, {-30.0f, -31.0f, -29.0f, -32.0f});
+    for (int i = 0; i < 10 && !r.strandDue; ++i)
+        Tick(r, up);
+    CHECK(r.strandDue && r.strandWipe && !r.wipeReturnStandRow && !r.raiseReturn.on);
+    Log log;
+    Run_(r, up, Way{}, 60, log);
+    CHECK(log.moves.empty() && log.events.empty() && log.rescues.size() == 5);
+    CHECK(log.leadNote.find("the lead bot is stranded at ") == 0);
+}
+
+// A stand return with no death (a resume's regroup) is the old teleport: no way is asked for and everybody moves.
+static void TestNoDeathIsUnchanged()
+{
+    DungeonPlan const plan = Plan();
+    Run r = Begin(plan);
+    BeginRegroup(r);
+    r.walkBackDue = true;
+    Facts up = Party(kLeadX, kLeadY, kLeadZ);
+    for (int i = 0; i < 10 && !r.strandDue; ++i)
+        Tick(r, up);
+    CHECK(r.strandDue && r.wipeReturnStandRow && !r.raiseReturn.on);
+    Log log;
+    Run_(r, up, Way{}, 60, log);
+    CHECK(log.moves.empty() && log.rescues.size() == 5);
+    CHECK(log.leadNote == "the lead bot is stranded at 536.2 492.0 29.5 with no way back: teleporting it to the last "
+        "reached point (step 2)");
+}
+
+// A glue that answers no walk back (the replay of an old capture): the return teleports at once, as before.
+static void TestNoHostReadIsUnchanged()
+{
+    DungeonPlan const plan = Plan();
+    Run r = Begin(plan);
+    DieAndRaise(r, kLiveYd, kLeadX, kLeadY, false);
+    Facts up = Party(kLeadX, kLeadY, kLeadZ);
+    up.raisedWalkHost = false;
+    CHECK(!r.raiseReturn.on);
+    Log log;
+    Run_(r, up, Way{}, 60, log);
+    CHECK(log.moves.empty() && log.rescues.size() == 5);
+}
+
+// A lead bot far from the point (it released to the entrance): no walk, the teleport as before.
+static void TestAFarLeadIsTeleportedAtOnce()
+{
+    DungeonPlan const plan = Plan();
+    Run r = Begin(plan);
+    // Still within kSeeYd of the pull row, so the stand's return is owed; over 60 yd from the point.
+    DieAndRaise(r, {55.0f, 56.0f, 57.0f, 58.0f}, kStandX, kStandY + 61.0f);
+    CHECK(r.raiseReturn.on && !r.raiseReturn.walk);
+}
+
+// The host's read of the way: its length, the first shut door on it, and no door reader is no way.
+static void TestTheHostReadOfTheWay()
+{
+    fx::RestWalkRouteObs route;
+    route.pathOk = true;
+    route.points = {{0.0f, 0.0f, 0.0f}, {30.0f, 40.0f, 0.0f}, {30.0f, 52.0f, 0.0f}};
+    Facts f;
+    fx::NoteRaisedWalk(f, 3, true, route);
+    CHECK(f.raisedWalkRead && f.raisedWalkFor == 3 && !f.raisedWalkPathOk);
+    Facts g;
+    g.shutDoorsOnPiece = [](float, float ay, float, float, float by, float)
+    { return ay < 45.0f && by > 45.0f ? std::vector<std::uint32_t>{7} : std::vector<std::uint32_t>{}; };
+    fx::NoteRaisedWalk(g, 3, true, route);
+    CHECK(g.raisedWalkPathOk && std::fabs(g.raisedWalkYd - 62.0f) < 0.01f && g.raisedWalkDoor == 7);
+    CHECK(RaisedWayWhy(g) == "the walk is 62.0 yd, over 60.0 yd");
+    Facts h;
+    h.shutDoorsOnPiece = g.shutDoorsOnPiece;
+    fx::NoteRaisedWalk(h, 3, false, route);
+    CHECK(h.raisedWalkRead && !h.raisedWalkPathOk);
+}
+
+int main()
+{
+    TestTheLiveCaseWalks();
+    TestNoWayTeleports();
+    TestOnlyTheFarMemberIsMoved();
+    TestAWalkThatDoesNotArrive();
+    TestAPatrolDuringTheWalk();
+    TestASecondDeathOnTheWalk();
+    TestAFullWipeIsUnchanged();
+    TestNoDeathIsUnchanged();
+    TestNoHostReadIsUnchanged();
+    TestAFarLeadIsTeleportedAtOnce();
+    TestTheHostReadOfTheWay();
+    std::cout << "walk back after a raise: all tests passed\n";
+    return 0;
+}
