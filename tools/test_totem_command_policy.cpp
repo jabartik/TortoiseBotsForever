@@ -25,6 +25,7 @@ using ai::TotemDropRefusalText;
 using ai::TotemDropRefuseReason;
 using ai::TotemDropSlotFacts;
 using ai::TotemOrderPassesGuards;
+using ai::TotemOtherBlockers;
 using ai::TotemAutoRowsFire;
 using ai::TotemicRecallShouldFire;
 using ai::TotemDropMode;
