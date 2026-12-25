@@ -21,6 +21,7 @@
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/Value.h"
+#include "playerbot/strategy/values/LastMovementValue.h"
 
 #include "runtime/RemoteCommanderView.h"
 
@@ -34,6 +35,7 @@
 #include "InstanceScript.h"
 #include "Log.h"
 #include "Map.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
@@ -50,6 +52,7 @@
 #include "Util.h"
 
 #include "runtime/BossWindowSignal.h"
+#include "runtime/PathCapturePolicy.h"
 #include "runtime/ReadyCheckPolicy.h"
 #include "runtime/SpellShape.h"
 #include "runtime/WhyTrace.h"
@@ -79,6 +82,7 @@ namespace CT = ::TortoiseBots::CommanderTelemetry;
 namespace FD = ::TortoiseBots::cmd::feeds;
 namespace RC = ::TortoiseBots::ReadyCheck;
 namespace BW = ::TortoiseBots::BossWindow;
+namespace PC = ::TortoiseBots::PathCapture;
 namespace SS = ::TortoiseBots::SpellShape;
 namespace DashLink = ::TortoiseBots::DashRuns::link;
 namespace CV = ::TortoiseBots::RemoteCommander::View;
@@ -421,6 +425,8 @@ struct State
         uint32 cdLongestS = 0;
     };
     std::unordered_map<uint64, Ready> ready;
+    bool pathCapture = false;   // TortoiseBots.Dashboard.PathCapture
+    PC::Tracker paths;
     uint64 fillCycles = 0, fillSumUs = 0, posCycles = 0, posSumUs = 0;
     uint32 fillMaxUs = 0, posMaxUs = 0;
     uint32 logMs = 0;
@@ -1042,6 +1048,9 @@ void LoadFeeds()
 {
     State& s = Get();
     s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Commander.Feeds", true);
+    s.pathCapture = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.PathCapture", false);
+    if (!s.pathCapture)
+        s.paths.Clear();
     s.mobRange = FD::ClampRange(float(sConfigMgr->GetIntDefault("TortoiseBots.Commander.MobRange", int32(FD::kDefaultMobRange))),
         FD::kDefaultMobRange);
     s.objectRange = FD::ClampRange(float(sConfigMgr->GetIntDefault("TortoiseBots.Commander.ObjectRange", int32(FD::kDefaultObjectRange))),
@@ -1090,6 +1099,60 @@ bool ResolveWireUnit(ObjectGuid anchor, uint64_t id, ObjectGuid& out)
     return !out.IsEmpty();
 }
 
+// TortoiseBots.Dashboard.PathCapture: what each bound bot's movement memory and spline already say about where it walks
+// (runtime/PathCapturePolicy.h). Reads only: no path query, nothing written to the bot.
+void SendPaths(CT::BindingInfo const& binding, bool watched)
+{
+    State& s = Get();
+    int64 const tsMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    std::vector<PC::Record> records;
+    for (CT::BotInfo const& info : binding.bots)
+    {
+        // Neither a run nor a fight: nothing is read, and what was sent is taken back.
+        if (!watched)
+        {
+            if (s.paths.Drop(info.id))
+            {
+                PC::Record gone;
+                gone.guid = info.guid;
+                records.push_back(std::move(gone));
+            }
+            continue;
+        }
+        Player* bot = InWorld(PlayerGuid(info.guid));
+        PlayerbotAI* ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot->GetGUID()) : nullptr;
+        if (!ai || !bot->movespline)
+            continue;
+        ai::LastMovement const& move = ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get();
+        PC::Sample sample;
+        sample.pos = { bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() };
+        sample.alive = bot->IsAlive();
+        sample.tries = move.moveTries;
+        sample.pathType = move.movePathType;
+        sample.failedNoPath = move.moveFailReason == ai::MOVE_FAIL_EMPTY_ROUTE || move.moveFailReason == ai::MOVE_FAIL_NO_LAND_PATH;
+        if (bot->movespline->Initialized())
+        {
+            sample.splineId = bot->movespline->GetId();
+            sample.ownSpline = sample.splineId == move.splineId;
+            auto const& spline = bot->movespline->_Spline();
+            for (int32 i = spline.first(); i <= spline.last() && i < spline.getPointCount(); ++i)
+            {
+                G3D::Vector3 const& p = spline.getPoint(i);
+                sample.path.push_back({ p.x, p.y, p.z });
+            }
+        }
+        PC::Record record;
+        if (s.paths.Observe(info.id, uint64_t(tsMs), sample, record))
+        {
+            record.guid = info.guid;
+            records.push_back(std::move(record));
+        }
+    }
+    if (!records.empty() && DashLink::Active())
+        DashLink::Send(PC::BuildPayload(12, DashLink::Session(), DashLink::NextSeq(), int64(time(nullptr)), tsMs,
+            binding.commander, binding.commanderGuid, records));
+}
+
 void FillFeeds(std::vector<CT::BindingInfo>& out)
 {
     State& s = Get();
@@ -1098,6 +1161,7 @@ void FillFeeds(std::vector<CT::BindingInfo>& out)
         // Feeds off (or the bots off): nothing stays watched or ready, so a later re-enable starts from nothing instead of sending stale bots.
         s.watched.clear();
         s.ready.clear();
+        s.paths.Clear();
         return;
     }
     // A plan reload (`.tb run reloadplans`) replaces the plan table: the boss roster is built again from the new rows, once, here rather than in
@@ -1124,6 +1188,8 @@ void FillFeeds(std::vector<CT::BindingInfo>& out)
         watch.commander = binding.commander;
         watch.combat = false;
         FillBinding(lead, binding, nowMs, watch);
+        if (s.pathCapture)
+            SendPaths(binding, binding.run.present || watch.combat);
         watch.leadGuid = Ctr(lead->GetGUID());
         standing.insert(binding.commanderGuid);
     }
@@ -1135,6 +1201,7 @@ void FillFeeds(std::vector<CT::BindingInfo>& out)
         for (CT::BotInfo const& bot : binding.bots)
             bots.insert(bot.id);
     FD::KeepStanding(s.ready, bots);
+    s.paths.Keep(bots);
     if (out.empty())
         return;   // nothing was collected: not a fill cycle for the cost line
 

@@ -709,13 +709,14 @@ type View3DUnit struct {
 	Dead      bool    `json:"dead,omitempty"`
 	// From the commander report (absent from an older module): the verdict letter of the newest action, the
 	// crowd control the unit is under (s c f r), drinking or eating (d e), and whether it moves.
-	Result string `json:"result,omitempty"`
-	CC     string `json:"cc,omitempty"`
-	Rest   string `json:"rest,omitempty"`
-	Moving bool   `json:"moving,omitempty"`
+	Result string      `json:"result,omitempty"`
+	CC     string      `json:"cc,omitempty"`
+	Rest   string      `json:"rest,omitempty"`
+	Moving bool        `json:"moving,omitempty"`
+	Spawn  uint32      `json:"spawn,omitempty"` // a creature's spawn id, what the expected pack is matched by
+	Path   *View3DPath `json:"path,omitempty"`  // where the bot walks (module key TortoiseBots.Dashboard.PathCapture)
 	// Why a bot attacks or not: the engine's state letter (c n d r), its attack (m c r, see CommanderBot), the refusal
 	// code, the `.tb why` tick, charmed, why its AI does not run, and which strategy lists hold "passive" (co, nc).
-	Spawn   uint32 `json:"spawn,omitempty"` // a creature's spawn id, what the expected pack is matched by
 	State   string `json:"st,omitempty"`
 	Attack  string `json:"atk,omitempty"`
 	Why     string `json:"why,omitempty"`
@@ -1646,6 +1647,39 @@ type View3DRun struct {
 	// module); ExpectedCut says the plan's lists were cut short, so the pack may hold more.
 	Expected    []View3DExpected `json:"expected,omitempty"`
 	ExpectedCut bool             `json:"expected_cut,omitempty"`
+}
+
+// BotPathsPayload is the module's BOT_PATHS datagram (TortoiseBots.Dashboard.PathCapture): where bound bots walk, sent
+// for a bot when its record changes.
+type BotPathsPayload struct {
+	V             int       `json:"v"`
+	FMT           int       `json:"fmt"`
+	Session       uint64    `json:"session"`
+	Seq           uint64    `json:"seq"`
+	TS            int64     `json:"ts"`
+	TSMs          int64     `json:"ts_ms"`
+	Type          string    `json:"type"`
+	Commander     string    `json:"commander"`
+	CommanderGUID uint32    `json:"commander_guid"`
+	Paths         []BotPath `json:"paths"`
+}
+
+// BotPath is one bot's record: the move requests counted, the newest path's verdict (reached, partial, none; empty when
+// not known), how long it has stood without progress (only while stalled) and at most 32 points of the path.
+type BotPath struct {
+	GUID     uint32       `json:"g"`
+	Requests uint32       `json:"n"`
+	Reach    string       `json:"st,omitempty"`
+	StallMS  uint64       `json:"stall_ms,omitempty"`
+	Points   [][3]float64 `json:"p"`
+}
+
+// View3DPath is that record on a unit of the frame; StallS is the seconds without progress as of this answer.
+type View3DPath struct {
+	Points   [][3]float64 `json:"p"`
+	Reach    string       `json:"st,omitempty"`
+	Requests uint32       `json:"n"`
+	StallS   uint32       `json:"stall_s,omitempty"`
 }
 
 // View3DExpected is one creature spawn a pull step expects: the database spawn id (what a unit's spawn is compared with),

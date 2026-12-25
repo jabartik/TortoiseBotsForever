@@ -379,3 +379,33 @@ assert.deepEqual(view.errors, []);
   assert.deepEqual(view.errors, []);
   console.log("PASS expected pack: by spawn, joined, dead, missing, late adds, outlines");
 }
+
+// ---- where a bot walks: the path, its farthest point, "partial" and the stall seconds (#1274 D)
+{
+  assert.equal(Debug.pathLine({}), "");
+  assert.equal(Debug.pathLine({ path: { st: "partial", stall_s: 12, n: 7, p: [[1, 2, 3]] } }),
+    "Walking: the path stops short (partial) · no progress for 12 s · 7 move requests");
+  assert.equal(Debug.pathLine({ path: { st: "none", n: 1, p: [] } }), "Walking: no path found · 1 move request");
+  assert.equal(Debug.pathLine({ path: { st: "reached", n: 3, p: [[1, 2, 3]] } }), "Walking: the path reaches its goal · 3 move requests");
+  assert.equal(Debug.pathLine({ path: { n: 0, p: [[1, 2, 3]] } }), "Walking: on a path · 0 move requests");
+
+  const tank = unit({ path: { st: "reached", n: 3, p: [[0, 0, 0], [5, 0, 0], [9, 0, 0]] } });
+  const mage = unit({ id: "3", name: "Mage", role: "dps", kind: "party", x: 4, path: { st: "partial", n: 7, stall_s: 12, p: [[4, 0, 0], [8, 2, 0]] } });
+  api.state.popoverUnitId = "";
+  api.applyAnswer(frame([tank, mage], { run }));
+  const lines = () => api.pathGroup.children.filter((c) => c.isLine).length;
+  assert.equal(lines(), 1, "only the bot in trouble is drawn");
+  assert.equal(api.pathGroup.children.length, 3, "its path, the farthest point and the words");
+  const before = api.pathGroup.children[0];
+  api.tick();
+  assert.equal(api.pathGroup.children[0], before, "unchanged data is not redrawn");
+  api.state.popoverUnitId = String(tank.id);
+  api.applyAnswer(frame([tank, mage], { run }));
+  assert.equal(lines(), 2, "the selected bot's path too");
+  assert.match(boxText("v3d-facts"), /Walking: the path reaches its goal · 3 move requests/);
+  api.state.popoverUnitId = "";
+  api.applyAnswer(frame([unit(), mage, tank].slice(0, 1), { run }));
+  assert.equal(api.pathGroup.children.length, 0, "no record, nothing drawn");
+  assert.deepEqual(view.errors, []);
+  console.log("PASS walking: path, farthest point, partial and stall seconds");
+}

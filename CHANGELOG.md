@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- 3D fight view: with the new `TortoiseBots.Dashboard.PathCapture` (default 0, read only) it draws the path a bot is on and its farthest point, and says `partial`, `no path` or how long the bot has made no progress ([#1274](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1274))
 - Fight debugger: a replay shows what each bot was doing at the scrubbed moment and lists each decision change in the Events panel; finished fights are saved to disk and replay after a dashboard restart, with "Keep this fight", open and delete (at most 50 files, 200 MB, 14 days) ([#1274](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1274))
 - 3D fight view: while a run stands on a pull or boss step, the creatures the plan expects are ringed, and the Run box says how many joined and which are missing, matched by spawn id ([#1274](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1274))
 - 3D fight view: a clicked bot says in its first line whether it attacks and, when it does not, why (crowd control, drinking, a refused cast, out of melee reach, the passive strategy, its AI off); where the feed has no reason it says so, and a running `.tb why` trace shows its newest tick there. The dashboard's bot rows carry the newest action and its verdict again ([#1274](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1274))

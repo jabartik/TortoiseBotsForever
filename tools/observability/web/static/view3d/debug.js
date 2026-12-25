@@ -357,6 +357,17 @@
     };
   }
 
+  // Where a bot walks, in words (module key TortoiseBots.Dashboard.PathCapture); "" without a record.
+  function pathLine(u) {
+    const path = u && u.path;
+    if (!path) return "";
+    const verdict = path.st === "partial" ? "the path stops short (partial)" : path.st === "none" ? "no path found" :
+      path.st === "reached" ? "the path reaches its goal" : "on a path";
+    const n = Math.max(0, Math.trunc(+path.n) || 0), stalled = Math.trunc(+path.stall_s) || 0;
+    return "Walking: " + verdict + (stalled > 0 ? " · no progress for " + stalled + " s" : "") +
+      " · " + n + " move request" + (n === 1 ? "" : "s");
+  }
+
   // The expected pack in words, under the run's reason.
   function packLines(pack) {
     if (!pack) return [];
@@ -450,11 +461,13 @@
       if (!facts) return;
       const pairs = unitFacts(unit, byId);
       const attack = unit ? attackLine(unit, byId) : "";
-      const sig = unit ? JSON.stringify([unit.id, attack, pairs, rows.length && rows[0].at]) : "";
+      const walk = pathLine(unit);
+      const sig = unit ? JSON.stringify([unit.id, attack, walk, pairs, rows.length && rows[0].at]) : "";
       if (sig === factsSig) return;
       factsSig = sig;
       facts.replaceChildren();
       if (attack) line(facts, "v3d-sel-why", attack);
+      if (walk) line(facts, "v3d-sel-sub", walk);
       for (const [k, v] of pairs) line(facts, "v3d-sel-sub", k + ": " + v);
       if (rows.length) line(facts, "v3d-panel-title", "Recent");
       for (const row of rows.slice(0, 5)) line(facts, "v3d-sel-sub", clock(row.at) + " " + row.text);
@@ -489,6 +502,6 @@
     };
   }
 
-  const api = { runLines, attackLine, unitFacts, createDecisionLog, createWatcher, missingNotes, createPanels, clock, MARK_KINDS };
+  const api = { runLines, attackLine, pathLine, unitFacts, createDecisionLog, createWatcher, missingNotes, createPanels, clock, MARK_KINDS };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.View3DDebug = api;
 })(typeof self !== "undefined" ? self : this);

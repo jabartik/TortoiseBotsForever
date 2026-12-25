@@ -426,3 +426,12 @@ func TestApplyView3DCommanderDataSpawn(t *testing.T) {
 		t.Fatalf("units: %+v", frame.Units)
 	}
 }
+
+// A bot's walking record reaches its unit and no other.
+func TestApplyView3DPaths(t *testing.T) {
+	frame := model.View3DFrame{State: "live", Units: []model.View3DUnit{{ID: "1", Name: "Tank"}, {ID: "900001", Name: "Murk Worm"}}}
+	applyView3DPaths(&frame, map[uint32]model.View3DPath{1: {Reach: "partial", StallS: 4, Points: [][3]float64{{1, 2, 3}}}})
+	if p := frame.Units[0].Path; p == nil || p.Reach != "partial" || p.StallS != 4 || frame.Units[1].Path != nil {
+		t.Fatalf("units: %+v", frame.Units)
+	}
+}

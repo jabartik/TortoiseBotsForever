@@ -132,6 +132,7 @@ func view3DLiveHandler(store *state.Store, live view3DLiveSource, planSvc *plans
 		applyView3DCommanderData(&frame, commanders)
 		applyView3DCombat(&frame, commanders, live)
 		applyView3DExpected(r.Context(), &frame, planSvc)
+		applyView3DPaths(&frame, store.BotPaths())
 		resolveView3DTargets(&frame)
 		focusGuid, _ := strconv.ParseUint(frame.Focus, 10, 32)
 		frame.Agent = view3DLiveID(mapID, instance, uint32(focusGuid))
@@ -142,6 +143,22 @@ func view3DLiveHandler(store *state.Store, live view3DLiveSource, planSvc *plans
 			return
 		}
 		writeJSON(w, frame)
+	}
+}
+
+// applyView3DPaths puts each bot's walking record on its unit (bot units are keyed by their guid).
+func applyView3DPaths(frame *model.View3DFrame, paths map[uint32]model.View3DPath) {
+	if frame.State != "live" || len(paths) == 0 {
+		return
+	}
+	for i := range frame.Units {
+		id, err := strconv.ParseUint(frame.Units[i].ID, 10, 32)
+		if err != nil {
+			continue
+		}
+		if path, ok := paths[uint32(id)]; ok {
+			frame.Units[i].Path = &path
+		}
 	}
 }
 

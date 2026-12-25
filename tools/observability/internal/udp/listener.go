@@ -433,6 +433,13 @@ func (l *Listener) processPacket(data []byte) {
 				}
 			}
 		}
+	case "BOT_PATHS":
+		var p model.BotPathsPayload
+		if err := json.Unmarshal(data, &p); err != nil {
+			return
+		}
+		l.metricsReg.RecordRealtimeDatagram("BOT_PATHS", len(data))
+		l.store.ApplyBotPaths(&p)
 	case "BOT_STATS":
 		var bs state.BotStatsPayload
 		if err := json.Unmarshal(data, &bs); err != nil {

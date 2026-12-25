@@ -495,7 +495,7 @@ main:has(> .v3d-walls-dock:not([hidden])) .v3d-hud-left { max-height: calc(100% 
 }
 .v3d-sel-pop > * { flex-shrink: 0; }
 /* Upright phone or a narrow window: there is no middle column, so the panel lies over the left one. */
-@media (max-width: 620px) and (min-height: 501px) { .v3d-sel-pop { grid-column: 1 / -1; } }
+@media (max-width: 620px) and (min-height: 501px) { .v3d-sel-pop { grid-column: 1 / -1; } .v3d-run-panel .v3d-run-pack ~ .v3d-run-pack { display: none; } }
 .v3d-sel-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .v3d-sel-title { font-size: 13px; font-weight: 700; color: var(--fg); }
 .v3d-sel-sub { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -607,6 +607,7 @@ main:has(> .v3d-walls-dock:not([hidden])) .v3d-hud-left { max-height: calc(100% 
   .v3d-overlay { grid-template-columns: 220px minmax(0, 1fr) 276px; }
   .v3d-run-panel { order: -1; }
   .v3d-run-panel .v3d-run-next + .v3d-run-next { display: none; }
+  .v3d-run-panel .v3d-run-pack ~ .v3d-run-pack { display: none; }
   .v3d-party-panel, .v3d-marks-panel { flex: 0 0 auto; }
   .v3d-marks-panel { max-height: none; }
   .v3d-party-panel { max-height: 300px; } /* five fit; a raid scrolls here and the marks stay near */

@@ -7012,6 +7012,7 @@ function updateDebugPanels(units) {
   });
   syncMarkSprites();
   syncPackRings(run && units && units.length ? watcher.pack() : null);
+  syncPaths(units || []);
 }
 
 // False once a map has had time to load and no ground of any kind came; the demo draws its own floor.
@@ -7120,6 +7121,80 @@ function syncPackRings(pack) {
     ring.position.set(x, y + 0.1, z);
     ring.renderOrder = 4;
     packGroup.add(ring);
+  }
+  invalidate();
+}
+
+// Where bots walk (unit.path, from the module's TortoiseBots.Dashboard.PathCapture): the path, its farthest point and, for
+// a bot in trouble, "partial" or the stall seconds. Only the selected bot and those whose path stops short, was not found
+// or who make no progress are drawn, so a raid does not cover the floor.
+const pathGroup = new THREE.Group();
+scene.add(pathGroup);
+const pathEndGeo = new THREE.OctahedronGeometry(0.45);
+let pathSig = "";
+
+function pathLabel(u) {
+  const path = u.path, words = [];
+  if (path.st === "partial") words.push("partial");
+  if (path.st === "none") words.push("no path");
+  if (+path.stall_s > 0) words.push("stalled " + Math.trunc(+path.stall_s) + " s");
+  return words.join(" · ");
+}
+
+function pathTag(text, color) {
+  const c = document.createElement("canvas");
+  c.width = 384; c.height = 48;
+  const g = c.getContext("2d");
+  g.font = "800 28px " + bodyFont;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.lineWidth = 5;
+  g.strokeStyle = "rgba(10, 14, 24, 0.9)";
+  g.strokeText(text, 192, 24);
+  g.fillStyle = color;
+  g.fillText(text, 192, 24);
+  return new THREE.CanvasTexture(c);
+}
+
+function syncPaths(units) {
+  const wanted = [];
+  for (const u of units) {
+    const path = u.path;
+    if (!path || !Array.isArray(path.p) || !path.p.length) continue;
+    const label = pathLabel(u);
+    if (!label && String(u.id) !== String(state.popoverUnitId)) continue;
+    const points = path.p.slice(0, 32).map((p) => Core.worldPos(+p[0] || 0, +p[1] || 0, +p[2] || 0));
+    wanted.push([label, points.map((p) => [Math.round(p.x * 2) / 2, Math.round(p.y * 2) / 2, Math.round(p.z * 2) / 2])]);
+  }
+  const sig = JSON.stringify(wanted);
+  if (sig === pathSig) return;
+  pathSig = sig;
+  for (const child of pathGroup.children.slice()) {
+    pathGroup.remove(child);
+    if (child.isLine) child.geometry.dispose();
+    if (child.material.map) child.material.map.dispose();
+    child.material.dispose();
+  }
+  for (const [label, points] of wanted) {
+    const color = label ? "#f5b041" : "#60a5fa";
+    const look = { color: label ? 0xf5b041 : 0x60a5fa, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false, toneMapped: false };
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points.map((p) => new THREE.Vector3(p[0], p[1] + 0.3, p[2]))),
+      new THREE.LineBasicMaterial(look));
+    line.renderOrder = 4;
+    const [x, y, z] = points[points.length - 1];
+    const end = new THREE.Mesh(pathEndGeo, new THREE.MeshBasicMaterial(look));
+    end.position.set(x, y + 0.5, z);
+    end.renderOrder = 4;
+    pathGroup.add(line, end);
+    if (label) {
+      const tag = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: pathTag(label, color), transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
+      }));
+      tag.position.set(x, y + 1.8, z);
+      tag.scale.set(6.4, 0.8, 1);
+      tag.renderOrder = 6.4;
+      pathGroup.add(tag);
+    }
   }
   invalidate();
 }
