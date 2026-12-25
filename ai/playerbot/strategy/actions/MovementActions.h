@@ -87,6 +87,9 @@ namespace ai
     // HealSightWalkPolicy.h: whether a healer's walk into sight (or ledge step) to `spot` wakes an idle pack; `launched`: the
     // vertices to be walked, else the path to the spot is read.
     bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched);
+    // MoveOutCollisionPolicy.h: the idle enemies a crowd sidestep is refused toward (ReachTargetActions.cpp), the leash's own
+    // read, once per action tick.
+    void CollisionIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
     // The route rule: whether the move along `route` (the member first, the destination last, 3D) passes an idle pack's aggro range.
     bool StandLeashRouteVetoed(PlayerbotAI* ai, Player* bot, StandLeashSource source, std::vector<WorldPosition> const& route,
         ObjectGuid const& servedTarget = ObjectGuid());
@@ -803,6 +806,9 @@ namespace ai
         MoveOutOfCollisionAction(PlayerbotAI* ai) : MovementAction(ai, "move out of collision") {}
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
+    private:
+        bool wakeRetrySet = false;  // a search found no clear point: retry once per kMoveOutCollisionRetryMs
+        uint32 wakeRetryMs = 0;
     };
 
     class MoveRandomAction : public MovementAction
