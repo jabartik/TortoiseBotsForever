@@ -88,6 +88,8 @@ Every setting is documented in a settings page:
 | [Performance & tick budget](settings/performance.md) | `aiplayerbot.conf` + `worldserver.conf` | Per-tick AI turn limits and self-tuning tick controllers. |
 | [Diagnostic logging](settings/logging.md) | Both files | Module verbosity, telemetry, CSV logs and action logs. |
 
+Set [`AiPlayerbot.TurnCostLog`](settings/logging.md#aiplayerbotturncostlog) to a positive interval in seconds to log bot engine turn costs.
+
 `AiPlayerbot.DungeonRunRespawnNest` and `AiPlayerbot.ClassRace.UseFixedClassRaceCounts` have no effect in this version.
 `TortoiseBots.LogLevel` defaults to `2` and applies at startup and on `.reload config` in builds with the bot engine.
 
