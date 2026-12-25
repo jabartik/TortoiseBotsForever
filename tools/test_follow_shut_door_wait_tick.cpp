@@ -43,6 +43,7 @@ NearDoor Spot()
 struct World
 {
     bool shut = true;
+    bool listed = true; // the host's door list names the gate, open or shut; false: a shut-only list not read again yet
     Door::Point self;
     Door::Point target;               // the one he follows
     std::vector<Door::Point> station; // a formation point he is sent to instead (empty: none)
@@ -50,7 +51,7 @@ struct World
     mutable int pathQueries = 0;
 
     Door::Point Self() const { return self; }
-    std::vector<NearDoor> Doors() const { return shut ? std::vector<NearDoor>{Spot()} : std::vector<NearDoor>{}; }
+    std::vector<NearDoor> Doors() const { return listed ? std::vector<NearDoor>{Spot()} : std::vector<NearDoor>{}; }
     bool Shut(NearDoor const&) const { return shut; }
     bool Crosses(NearDoor const&, Door::Point const& a, Door::Point const& b) const
     {
@@ -423,6 +424,49 @@ void TestTheRunningWalkIsStopped()
     CHECK(out.size() == 1 && out[0].why == Door::Why::RunEnded && mage.memory.state.entries.empty());
 }
 
+// The live slip at gate 175353: his follow is asked at 400 ms and walks 7 yd/s toward the party; the gate shuts at
+// shutAtMs; an update every 100 ms. oldList: the host's list of shut doors only, up to 1.5 s behind the gate (a second
+// between reads, a 250 ms pass, a 250 ms sample). True: he went through.
+bool WalksThrough(float startY, std::uint32_t shutAtMs, bool oldList, bool* waited = nullptr)
+{
+    Follower mage = Lagging("Mage", 0.0f, startY);
+    bool walking = false;
+    for (std::uint32_t t = 100; t <= 5000; t += 100)
+    {
+        mage.world.shut = t >= shutAtMs;
+        mage.world.listed = !oldList || (mage.world.shut && t >= shutAtMs + 1500);
+        if (t == 400)
+            walking = Door::BeforeFollow(mage.memory, Key(25), mage.name, false, t, mage.world, mage.ended) ==
+                Door::Action::Follow;
+        mage.world.target = kLead;
+        mage.world.running = walking ? std::vector<Door::Point>{mage.world.self, kLead} : std::vector<Door::Point>{};
+        if (Door::Net(mage.memory, Key(25), mage.name, false, t, mage.world, mage.ended) == Door::Action::Wait)
+            walking = false;
+        if (walking)
+            StepToward(mage.world.self, kLead, 0.7f, 0.0f);
+    }
+    if (waited)
+        *waited = Door::Waiting(mage.memory.state, mage.name);
+    return mage.world.self.y < 0.0f;
+}
+
+void TestAGateThatShutsUnderAWalk()
+{
+    ++cases;
+    bool waited = false;
+    // Open when the move starts 8.9 yd before it, shut 0.5 s later.
+    CHECK(WalksThrough(8.9f, 900, true));
+    CHECK(!WalksThrough(8.9f, 900, false, &waited) && waited);
+    // Shut 1.4 s before he would be at it (0.4 s before the move starts 7 yd away): the start check sees it.
+    CHECK(WalksThrough(7.0f, 1, true));
+    CHECK(!WalksThrough(7.0f, 1, false, &waited) && waited);
+    // Shut with him 0.9 yd before it, between two 250 ms samples: the update's own look stops him.
+    CHECK(!WalksThrough(7.9f, 1400, false, &waited) && waited);
+    // Less than 0.5 yd left: he goes on; and an open gate holds nobody.
+    CHECK(WalksThrough(7.3f, 1400, false, &waited) && !waited);
+    CHECK(WalksThrough(8.9f, 60000, false, &waited) && !waited);
+}
+
 // The lead bot ran on before the gate shut: it comes back along its own way, on its side, when no pack is near.
 void TestTheLeadWalksBackToTheGate()
 {
@@ -664,6 +708,7 @@ int main()
     TestAFightBegins();
     TestAWalkFromFartherOutStopsShort();
     TestTheRunningWalkIsStopped();
+    TestAGateThatShutsUnderAWalk();
     TestTheLeadWalksBackToTheGate();
     TestOneOpenOrderForALegDoor();
     TestTheWaitedGateGoesBeforeAnEarlierDoor();

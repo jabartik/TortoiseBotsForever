@@ -60,6 +60,9 @@ ObjectGuid BotLedRunLead(Player* bot);
 // The shut DOOR game objects with a collision model near a member of the bot's running bot-led run, as the
 // door watch cached them once a second (null: none, not a bot-led running run). World thread only.
 std::vector<DoorWatch::NearDoor> const* RunNearShutDoors(Player* bot);
+// Every DOOR with a model near such a run, open or shut, listed once a second while FollowShutDoorWaitSec is above 0:
+// the reader asks each door itself whether it is shut. World thread only.
+std::vector<DoorWatch::NearDoor> const* RunNearGates(Player* bot);
 // A bot's own step was vetoed at a shut door: the run's next tick writes one `door-veto` event per member, door and step.
 // Safe from a map thread; nothing in no run.
 void NoteDoorVeto(Player* member, std::uint32_t door, std::string const& action);

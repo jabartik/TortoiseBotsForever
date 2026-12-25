@@ -2396,11 +2396,12 @@ struct FollowDoorWorld
     std::vector<DoorWatch::NearDoor> Doors() const
     {
         std::vector<DoorWatch::NearDoor> out;
-        std::vector<DoorWatch::NearDoor> const* const nearDoors = TortoiseBots::BotCommands::RunNearShutDoors(bot);
-        if (!nearDoors)
+        // Open doors too (the list is up to a second old): the policy asks Shut() of each near one.
+        std::vector<DoorWatch::NearDoor> const* const gates = TortoiseBots::BotCommands::RunNearGates(bot);
+        if (!gates)
             return out;
-        for (DoorWatch::NearDoor const& spot : *nearDoors)
-            if (spot.map == bot->GetMapId() && spot.instance == bot->GetInstanceId() && Shut(spot))
+        for (DoorWatch::NearDoor const& spot : *gates)
+            if (spot.map == bot->GetMapId() && spot.instance == bot->GetInstanceId())
                 out.push_back(spot);
         return out;
     }
@@ -2570,6 +2571,21 @@ bool ai::FollowShutDoorWaitOf(Player* bot, TortoiseBots::DoorWatch::NearDoor* sp
     PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(bot);
     LastMovement* const memory = FollowDoorMemoryOf(ai);
     return memory && FollowDoorWait::Waiting(memory->followShutDoor.state, bot->GetName(), nullptr, spot);
+}
+
+ai::FollowShutDoorWalkScope::FollowShutDoorWalkScope(PlayerbotAI* ai, Player* bot) : ai(ai), bot(bot)
+{
+    on = ai && bot && bot->movespline && TortoiseBots::run::tuning::FollowShutDoorWaitSec() > 0;
+    before = on && bot->movespline->Initialized() ? bot->movespline->GetId() : 0;
+}
+
+ai::FollowShutDoorWalkScope::~FollowShutDoorWalkScope()
+{
+    if (!on || !bot->movespline || !bot->movespline->Initialized() || bot->movespline->GetId() == before ||
+        !bot->GetMotionMaster() || bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+        return;
+    if (LastMovement* const memory = FollowDoorMemoryOf(ai))
+        memory->followShutDoor.pointSplineId = bot->movespline->GetId();
 }
 
 std::vector<ai::FollowShutDoorEndedWait> ai::FollowShutDoorEndRun(Player* bot, std::uint32_t nowMs)
