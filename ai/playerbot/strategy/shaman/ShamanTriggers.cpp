@@ -7,6 +7,7 @@
 #include "playerbot/strategy/values/ThreatValues.h"
 #include "playerbot/InstanceBoss.h"
 #include "playerbot/ServerFacade.h"
+#include "host/TbSpellHelpers.h"
 
 using namespace ai;
 
@@ -54,9 +55,14 @@ bool ShockTrigger::IsActive()
     if (!ai->HasSpell("earth shock") && !ai->HasSpell("flame shock") && !ai->HasSpell("frost shock"))
         return false;
 
-    // Earth Shock filler waits for 40% mana; the interrupt rows use their
-    // own triggers and actions, so a kick still lands at any mana.
-    if (!EarthShockManaAllows(AI_VALUE2(uint8, "mana", "self target")))
+    // Earth Shock filler leaves the mana for one Flame Shock; the interrupt rows
+    // use their own triggers and actions, so a kick still lands at any mana.
+    auto shockCost = [&](char const* shock)
+    {
+        uint32 const id = AI_VALUE2(uint32, "spell id", shock);
+        return TbSpellHelpers::PowerCost(id ? sSpellMgr->GetSpellInfo(id, DIFFICULTY_NONE) : nullptr, bot);
+    };
+    if (!EarthShockManaAllows(bot->GetPower(POWER_MANA), shockCost("earth shock"), shockCost("flame shock")))
         return false;
 
     // Flame shock is exempt here: it owns the shared shock cooldown via the

@@ -6,13 +6,16 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - Bots: while its own Blizzard, Volley, Rain of Fire or Hurricane runs over 3 or more enemies, a bot no longer cuts it with its own damage spell or debuff; Disengage and other threat drops, kicks, enemy dispels, roots, stuns and sheep, shields and heals, a cast a player ordered and a bot under low health still break it, and so does a sheeped or sapped enemy in the area
 - Bots: an area damage spell (Blizzard, Flamestrike, Volley, Rain of Fire and the others) that comes due while the bot is casting or on the global cooldown is now asked again as soon as the bot can cast, instead of being passed over for the next single-target spell
+- Shaman bots that were hired or leveled up now get their totem items at once and place totems (before, they had none until their next login, so a freshly hired shaman never dropped a totem)
+- Hunter bots that know Aimed Shot fire Arcane Shot only above 80 % mana while standing (on the move as before, down to 40 %), so the mana goes to shots that give more damage for it
+- Retribution paladin bots judge Wisdom only while a healer or caster of the group is short of mana (below 70 %, until all are above 85 %) and go back to Seal of Command right after a Wisdom or Light judgement (they stayed on Seal of Wisdom at full mana); a Seal or Judgement a player orders is not overridden.
 - Holy priest bots now cast Prayer of Mending before their direct heals when no copy of it is out on a party member or a member's pet, nobody is under 45 % health and they have 40 % mana or more (five-player and open world)
 - Restoration shaman bots now drop Mana Tide Totem in a boss fight or a fight with 2 or more enemies once the party's healers average under 60 % mana (five-player and open world; manual totem mode or an ordered water totem keeps it off)
 - Protection warrior bots now raise Shield Block before Sunder Armor and Shield Slam while they are hurt (under 80 % health) or hit by two or more enemies (five-player parties only, not raids)
 - Protection warrior bots now cast Thunder Clap whenever it is ready against 3 or more enemies, not only when the target lost the debuff (five-player parties only, not raids; beside a second tank only the one holding the pack)
 - Protection paladin bots now use Swift Judgement with Seal of Fury as a second taunt while Judgement is on cooldown (with Seal of Fury up it was never used at all)
 - Shaman bots drop and keep their own totems when nobody else in the group is within 100 yd, instead of refusing every totem slot as useless: enhancement shamans now place Searing, Windfury, Strength of Earth and Mana Spring for themselves in that case (the dummy traces refused totem rows 34 to 46 times per fight); only fire totems wait beside a sleeping hostile pack (within 20 yd; neutral creatures do not count), air, water and earth totems may stand beside idle creatures, and player totem orders pass the guard and the fire mana floor; an enhancement or tank shaman counts himself as a melee fighter, so Windfury and Strength of Earth stay for him beside casters
-- Enhancement shamans cast Earth Shock only above 40 % mana, except to interrupt a cast; Flame Shock and Stormstrike keep going below it (the dummy traces were under 10 % mana for 19 % of the fight)
+- Enhancement and tank shaman bots cast Earth Shock only while the mana left still pays one Flame Shock, except to interrupt a cast (they ran dry on Earth Shock; a first 40 % mana floor cost damage and the saved mana stayed unused)
 - Bots: a stealthed rogue or prowling cat druid now walks to its formation place beside a player who leads his own bots instead of standing still until he leaves the place's reach (a bot-led run is unchanged)
 - Player-tank guide: the end line counts a step walked past as passed even when it is killed later
 - Player-tank guide, run start and player-led runs: a step is named in plain words by kind (wait, move, talk, use, open, rest, ...), never the row's comment or internal kind name
@@ -409,7 +412,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - A druid's *Innervate* passes over a member about to die (under `AiPlayerbot.CriticalHealth`).
 - Feral bears Bash casts when no party kick is ready, and keep rage for it while a caster attacks.
 - Shaman bots drop and keep their own totems when nobody else of the group is near; only fire totems wait beside a sleeping group
-- Enhancement shamans cast Earth Shock only above 40 % mana, except to interrupt a cast
 
 ### World and economy
 
