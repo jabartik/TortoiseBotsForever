@@ -26,9 +26,9 @@ def main():
         if need not in orders:
             bad.append("the server's row condition lost: " + need)
 
-    # Never for a landed follower (the block), never a path read for a joined one, and the value is the pure rule's.
+    # Never for a landed follower or one already across by the drop chain rule (the block), never a path read for a joined one, and the value is the pure rule's.
     wiring = (
-        "if (!f.landed) {",
+        "if (!f.landed && !f.across) {",
         "if (plainAcross) { bool const joined = od::DirectFollowerJoined(f);",
         "if (!joined) path = ReadDirectLandingPath(bot, lead->GetMap(), p.x, p.y, p.z);",
         "f.acrossPlain = od::DirectFollowerAcross(f, bot->FindMap() == lead->GetMap(), bot->IsFalling(), "
