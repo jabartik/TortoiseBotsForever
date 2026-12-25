@@ -19230,6 +19230,7 @@ static void TestBotsAloneDoorWalkedThroughEvent()
 }
 
 static StandPackReach DoorPackUnit(std::uint64_t guid, std::uint32_t entry, float x, float y, float z, float reach);
+static MemberFact DoorMember(const std::string& name, bool tank);
 
 // One shut door is one help: later rows of the leg whose line passes it do not ask for it or count it again.
 static void TestDoorWalkedThroughCountsOnce()
@@ -19253,6 +19254,46 @@ static void TestDoorWalkedThroughCountsOnce()
     EnterPhase(r, Phase::Begin);
     Tick(r, f);
     CHECK(r.doorWalkedThrough == 1 && TakeRunEvents(r).empty() && r.doorsPassed.count(170560) == 1);
+}
+
+// A way that turns right behind the door (Herod's Door: 1.6 yd), or that no tick saw the lead on: the finished row's own
+// point behind the door tells it. A row that ends in front of the door tells nothing.
+static void TestDoorWalkedThroughShortWayBehind()
+{
+    for (float const end : { 53.0f, 56.6f })
+    {
+        DungeonPlan plan = DoorPlan();
+        plan.steps[0].x = end;
+        PlanStep second = Step(PlanStepKind::Move, 40, 30, 0); // off to the side again
+        second.leg = 1;
+        plan.steps.insert(plan.steps.begin() + 1, second);
+        Run r = Start(&plan);
+        Facts f = BotsDoorFacts(true); // no opener
+        CHECK(Tick(r, f).rfind("move ", 0) == 0);
+        CHECK(r.doorLetGo.object == 170560);
+        r.step = 1;
+        EnterPhase(r, Phase::Begin);
+        f.leadX = 40.0f;
+        f.leadY = 30.0f;
+        Tick(r, f);
+        CHECK(r.doorWalkedThrough == (end > 55.0f ? 1u : 0u));
+    }
+}
+
+// A real player's party with the bots' keys on: enemies waited for long enough, then the pack behind the door turns out
+// to be the next pull and only a cloth bot has the key: it opens, the party does not walk through.
+static void TestDoorPlayerKeysOnAfterTheWait()
+{
+    DungeonPlan plan = DoorPlan();
+    Run r = Start(&plan);
+    Facts f = DoorFacts("Hypeer", true, true);
+    f.members = {DoorMember("Cloth", false), DoorMember("Tanky", true)};
+    f.doorNeedCarrier = "Cloth";
+    f.doorReach.push_back(DoorPackUnit(902, 100, 57.0f, 0.0f, 0.0f, 5.0f));
+    r.doorPackHoldObject = 170560;
+    r.doorPackHoldMs = kDoorPackHoldMs;
+    CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Cloth");
+    CHECK(r.state == State::Running && !r.doorPaused);
 }
 
 // Enemies near a shut door hold the crossing walk itself, not only the order: no move goes out; the walk under way is
@@ -124727,6 +124768,8 @@ int main()
     TestBotsAloneOpenTheDoor();
     TestBotsAloneDoorWalkedThroughEvent();
     TestDoorWalkedThroughCountsOnce();
+    TestDoorWalkedThroughShortWayBehind();
+    TestDoorPlayerKeysOnAfterTheWait();
     TestDoorPackHoldsTheWalk();
     TestPlayerDoorShutAgainHoldsOnce();
     TestSeveralDoorsOneLegBotsAlone();

@@ -14045,7 +14045,7 @@ inline std::string SkippedLegsReport(const Run& r)
 constexpr std::uint32_t kDoorOpenWaitMs = 20000;
 constexpr std::uint32_t kDoorOpenTries = 3;
 constexpr std::uint32_t kDoorPackHoldMs = 60000; // enemies near a shut door: the party waits this long in all, then opens it
-constexpr float kDoorCrossedYd = 2.0f;           // the lead this far behind a shut door has walked through it
+constexpr float kDoorCrossedYd = 0.5f;           // the lead this far behind a shut door has walked through it
 constexpr std::uint32_t kDoorOpenRefusalRetryMs = 5000; // a refused open order is tried again after a few seconds
 
 inline bool FightPackPulled(const Run& r, const Facts& f, std::uint64_t guid);
@@ -14325,8 +14325,23 @@ inline void DoorLetGoTick(Run& r, const Facts& f)
     }
     float const dx = go.x - go.fromX, dy = go.y - go.fromY;
     float const len = std::hypot(dx, dy);
-    if (len < 0.1f || ai::PlanDistance(f.leadX, f.leadY, f.leadZ, go.x, go.y, go.z) > 2.0f * kDoorPassYd ||
-        ((f.leadX - go.x) * dx + (f.leadY - go.y) * dy) / len < kDoorCrossedYd)
+    if (len < 0.1f)
+        return;
+    auto const behind = [&](float x, float y, float z)
+    {
+        return ai::PlanDistance(x, y, z, go.x, go.y, go.z) <= kDoorNearYd &&
+            ((x - go.x) * dx + (y - go.y) * dy) / len >= kDoorCrossedYd;
+    };
+    // The lead itself, or the point of a row it has finished since: a way that turns right behind the door can put it
+    // behind for less than a tick.
+    bool crossed = behind(f.leadX, f.leadY, f.leadZ);
+    if (r.plan)
+        for (std::size_t i = go.step; !crossed && i < r.step && i < r.plan->steps.size(); ++i)
+        {
+            const PlanStep& p = r.plan->steps[i];
+            crossed = !(p.x == 0.0f && p.y == 0.0f && p.z == 0.0f) && behind(p.x, p.y, p.z);
+        }
+    if (!crossed)
         return;
     if (r.doorsWalkedThrough.insert(go.object).second)
     {
@@ -14554,7 +14569,9 @@ inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& o
     std::string bot;
     bool byKey = false;
     bool const packOpener = !packs.atDoor.empty() && packs.nextPullKnown && DoorPackOpener(f, *door, bot, byKey);
-    if (!packOpener && !botsOnly && !packs.atDoor.empty() && packs.nextPullKnown)
+    bool const waited = r.doorPackHoldObject == door->object && r.doorPackHoldMs >= kDoorPackHoldMs;
+    if (!packOpener && !botsOnly && !packs.atDoor.empty() && packs.nextPullKnown &&
+        !(waited && !DoorBot(f, *door).empty()))
         return false; // the player opens it himself or is asked by the hold
     // Enemies near the door, or none could be read: the party stands clear of it, for kDoorPackHoldMs in all. A patrol is
     // gone by then or the fight came; else the door is opened all the same. The party never walks through it for them.
