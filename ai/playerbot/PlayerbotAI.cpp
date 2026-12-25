@@ -4007,7 +4007,9 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
     // R2 wipe override: a dead bot waits for the player only when he types a
     // stay or wait word saying that he is coming to raise them.
     if (&fromPlayer != bot && fromPlayer.GetSession() && !fromPlayer.GetSession()->IsBot() &&
-        bot && bot->GetGroup() && fromPlayer.GetGroup() == bot->GetGroup() && !bot->IsAlive() && InPlayerLedDungeon())
+        bot && !bot->IsAlive() && InPlayerLedDungeon() &&
+        TortoiseBots::player::CallerVerdict(&fromPlayer, bot, TortoiseBots::player::Tier::Tactical) ==
+            TortoiseBots::player::Verdict::Allowed)
     {
         std::string first = filtered.substr(0, filtered.find(' '));
         for (char& c : first)
