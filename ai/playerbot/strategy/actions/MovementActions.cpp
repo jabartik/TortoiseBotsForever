@@ -6318,7 +6318,7 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         {
             // TortoiseBots.Run.ChaseSlotFloor (RangedApproachPolicy.h): the target's own spot is fine, the slot the core would walk
             // to may not be. Read once when a chase starts (a running chase returned above). A sinking read is a walk, and its
-            // answer is returned: a refused walk keeps the target and the order and starts no chase.
+            // answer is returned: a refused walk keeps the target and the order, and no chase is started or left behind.
             ai::ChaseSlotFacts facts;
             facts.keyOn = TortoiseBots::run::tuning::ChaseSlotFloorOn();
             facts.dungeon = bot->GetMap()->IsDungeon();
@@ -6340,10 +6340,26 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
                 };
                 if (ai::ChaseSlotSinks(target.z, slot.z, kMaxWaypointDrop, ringZ))
                 {
+                    TortoiseBots::run::BotRunNoteChaseFloor(bot, targetUnit, slot.z);
+                    // A walk that still ends in reach of the target is kept: the side comes from where the bot stands now.
+                    if (!bot->IsStopped() && !bot->movespline->Finalized() &&
+                        bot->GetMotionMaster()->GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE)
+                    {
+                        G3D::Vector3 const end = bot->movespline->FinalDestination();
+                        float const reach = distance + bot->GetCombatReach() + (targetUnit ? targetUnit->GetCombatReach() : 0.0f);
+                        if (ai::ChaseSlotKeepWalk({end.x, end.y, end.z}, target, reach, kMaxWaypointDrop))
+                            return true;
+                    }
                     float levelZ = target.z;
                     bool const levelFound = SameLevelFloorHeight(bot->GetMap(), slot.x, slot.y, target.z, levelZ);
                     ai::ApproachPoint const goal = ai::ChaseSlotWalkGoal(slot, levelFound, levelZ, target);
-                    return MoveTo(obj->GetMapId(), goal.x, goal.y, goal.z);
+                    if (MoveTo(obj->GetMapId(), goal.x, goal.y, goal.z))
+                        return true;
+                    // An older chase left idle would take a new slot by itself when the target moves or turns, and sink after
+                    // all: it ends here. The target and the order stay.
+                    if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
+                        ai->StopMoving();
+                    return false;
                 }
             }
         }

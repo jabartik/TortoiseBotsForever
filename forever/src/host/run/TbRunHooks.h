@@ -13,6 +13,7 @@
 
 class Player;
 class Group;
+class Unit;
 
 namespace ai { struct DungeonPlan; }
 
@@ -71,6 +72,8 @@ std::vector<DoorWatch::NearDoor> const* BotRunNearShutDoors(Player* bot);
 std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot);
 // BotCommands::NoteDoorVeto: queues one `door-veto` event for the member's run (once per member, door and step).
 void BotRunNoteDoorVeto(Player* member, std::uint32_t door, std::string const& action);
+// TortoiseBots.Run.ChaseSlotFloor fired: queues one `chase-floor` event for the member's run (once per member, target and fight).
+void BotRunNoteChaseFloor(Player* member, Unit const* target, float slotZ);
 // BotCommands::NoteRunBotMoved: the run event of a teleport the bot AI did (nothing for a bot of no live run).
 void BotRunNoteMoved(Player* bot, char const* kind, float fromX, float fromY, float fromZ, float toX, float toY, float toZ,
     char const* why);

@@ -97,10 +97,37 @@ class ChaseSlotFloorWiring(unittest.TestCase):
 
     def test_a_sinking_read_walks_and_returns(self):
         level = self.block.index("SameLevelFloorHeight(bot->GetMap(), slot.x, slot.y, target.z, levelZ)")
-        walk = self.block.index("return MoveTo(obj->GetMapId(), goal.x, goal.y, goal.z);")
+        walk = self.block.index("if (MoveTo(obj->GetMapId(), goal.x, goal.y, goal.z))")
         self.assertLess(level, walk)
         for word in ("MoveChase", "unreachable", "TeleportTo", "NearTeleportTo", "DropAttackTarget"):
             self.assertNotIn(word, self.block)
+
+    def test_a_refused_walk_ends_an_older_chase(self):
+        # An idle chase left alive takes a new slot by itself when the target moves or turns, and sinks after all.
+        walk = self.block.index("if (MoveTo(obj->GetMapId(), goal.x, goal.y, goal.z))")
+        refused = self.block[walk:]
+        ask = refused.index("if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)")
+        stop = refused.index("ai->StopMoving();")
+        self.assertLess(ask, stop)
+        self.assertLess(stop, refused.index("return false;"))
+
+    def test_a_good_walk_under_way_is_kept(self):
+        keep = self.block.index("ai::ChaseSlotKeepWalk(")
+        self.assertLess(self.block.index("ai::ChaseSlotSinks("), keep)
+        self.assertLess(keep, self.block.index("MoveTo(obj->GetMapId()"))
+        self.assertIn("GetCurrentMovementGeneratorType() != CHASE_MOTION_TYPE", self.block)
+
+    def test_the_rule_writes_one_run_event(self):
+        note = self.block.index("TortoiseBots::run::BotRunNoteChaseFloor(bot, targetUnit, slot.z);")
+        self.assertLess(self.block.index("ai::ChaseSlotSinks("), note)
+        self.assertIn("void BotRunNoteChaseFloor(Player* member, Unit const* target, float slotZ);",
+                      read("forever/src/host/run/TbRunHooks.h"))
+        run = read("forever/src/host/run/TbRun.cpp")
+        queue = run[run.index("void BotRunNoteChaseFloor(Player* member"):]
+        self.assertIn("ai::ChaseSlotEventDue(", queue[:queue.index("push_back")])
+        self.assertIn('"chase-floor"', run[run.index("void DrainChaseFloorNotes()"):])
+        self.assertIn("        DrainChaseFloorNotes();\n", run)
+        self.assertIn("`chase-floor`", read("docs/server/configuration.md"))
 
 
 if __name__ == "__main__":

@@ -138,6 +138,24 @@ static void TestChaseSlotFloor()
     off = facts; off.realPlayer = true; CHECK(!ai::ChaseSlotRuleApplies(off));
     off = facts; off.distance = 0.0f; CHECK(!ai::ChaseSlotRuleApplies(off));
     std::cout << "  [PASS] chase slot: scope\n";
+
+    // The walk under way is kept while it still ends at the chase distance on the target's level (the side is not picked
+    // again); a target that walked away, or an end on another floor, asks a new walk.
+    ApproachPoint const at = P(10.0f, 0.0f, 100.0f);
+    CHECK(ai::ChaseSlotKeepWalk(P(16.5f, 0.0f, 100.0f), at, 6.5f, drop));
+    CHECK(ai::ChaseSlotKeepWalk(P(10.0f, -7.0f, 101.0f), at, 6.5f, drop));
+    CHECK(!ai::ChaseSlotKeepWalk(P(25.0f, 0.0f, 100.0f), at, 6.5f, drop));
+    CHECK(!ai::ChaseSlotKeepWalk(P(16.5f, 0.0f, 80.0f), at, 6.5f, drop));
+    std::cout << "  [PASS] chase slot: a walk that still ends in reach is kept\n";
+
+    // The run event: once per bot and target and fight. A rule that keeps firing stays one event; after a minute without
+    // it the next firing is a new fight. The clock may wrap.
+    CHECK(ai::ChaseSlotEventDue(false, 0u, 5000u));
+    CHECK(!ai::ChaseSlotEventDue(true, 5000u, 6000u));
+    CHECK(!ai::ChaseSlotEventDue(true, 5000u, 5000u + ai::kChaseSlotEventQuietMs - 1u));
+    CHECK(ai::ChaseSlotEventDue(true, 5000u, 5000u + ai::kChaseSlotEventQuietMs));
+    CHECK(!ai::ChaseSlotEventDue(true, 0xFFFFFF00u, 100u));
+    std::cout << "  [PASS] chase slot: one event per fight\n";
 }
 
 int main()

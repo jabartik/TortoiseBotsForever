@@ -708,4 +708,21 @@ namespace ai
         return ApproachPoint{slot.x, slot.y, levelZ};
     }
 
+    // The walk under way (ending at `end`) is kept while it still ends within `reachYd` (chase distance and both combat
+    // reaches, plus 1 yd) of the target, on its level. A new call would take the side from where the bot stands now.
+    inline bool ChaseSlotKeepWalk(ApproachPoint const& end, ApproachPoint const& target, float reachYd, float maxDrop)
+    {
+        float const dx = end.x - target.x;
+        float const dy = end.y - target.y;
+        float const limit = reachYd + 1.0f;
+        return std::fabs(end.z - target.z) <= maxDrop && dx * dx + dy * dy <= limit * limit;
+    }
+
+    // The `chase-floor` run event, once per bot and target and fight: a firing this long after the last one is a new fight.
+    constexpr std::uint32_t kChaseSlotEventQuietMs = 60000;
+    inline bool ChaseSlotEventDue(bool seen, std::uint32_t lastMs, std::uint32_t nowMs)
+    {
+        return !seen || nowMs - lastMs >= kChaseSlotEventQuietMs;
+    }
+
 }
