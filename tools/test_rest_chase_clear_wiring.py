@@ -177,6 +177,10 @@ class OneChaseHelper(unittest.TestCase):
         actions = "ai/playerbot/strategy/actions/GenericActions.cpp"
         self.assertIn("AttackAction::CanPetAttack(ai, pet, target)", body(actions, "bool PetAttackAction::isUseful()"))
 
+    def test_the_release_log_names_its_own_switch(self):
+        held = body(REACH, "bool ai::IdleClearReachHeld(")
+        self.assertIn('restRule ? "rest-chase-clear" : "hold-clear-of-idle", lead->GetName().c_str());', held)
+
 
 if __name__ == "__main__":
     unittest.main()

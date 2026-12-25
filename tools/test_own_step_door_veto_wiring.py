@@ -146,8 +146,8 @@ class QuestionAndHost(unittest.TestCase):
         # A1: a kept spot older than the door's shut-since time is not judged; the spot is taken anew.
         self.assertIn("lastTakenMs", read(WATCH_POLICY))
         self.assertIn("SpotTakenSinceShut", read(WATCH_POLICY))
-        self.assertIn("spotTakenMs", door)
-        self.assertIn("SpotTakenSinceShut(spotTakenMs, candidate.shutSinceMs)", door)
+        self.assertIn("SpotTakenSinceShut(steps.keptTakenMs, shutSinceMs)", read(WATCH_POLICY))
+        self.assertIn("DoorWatch::CrossedShutDoor(", door)
         self.assertIn("candidate.shutSinceMs", door)
         self.assertIn("DoorTypeCounts", read(WATCH_POLICY))
         test = read("tools/test_run_door_watch_policy.cpp")

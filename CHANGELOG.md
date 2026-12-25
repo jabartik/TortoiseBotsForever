@@ -115,6 +115,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - `TortoiseBots.Run.HoldClearOfIdle`: flee, `blink back`, climbs to another floor and formation places also keep clear of sleeping groups
 - `TortoiseBots.Run.OwnStepsShutDoors` (on by default in bot-led runs): a bot's own steps cross no shut door; the run's orders and returns stay free
 - A run reports each shut door a bot walked through (`door-walked-through`), and an enemy it passed alive (`pull-skipped`) instead of calling the group cleared
+- `door-walked-through` is no longer written for a bot that stops in front of a shut door, and a bot standing in a gate as it shuts is no longer missed: a door counts as crossed when the bot passes its middle
 - New `TortoiseBots.Run.RetryRefusedMove` (on by default in bot-led runs): a bot-led five-man run orders a move refused as unreachable again up to 3 times, 2 s apart, before it pauses.
 - A dungeon run that waits at a locked door goes on by itself once you have opened it, and `.bot run resume` works there too
 
@@ -149,12 +150,14 @@ All notable changes to TortoiseBotsForever are documented here.
 - Party invites: an owned bot, a hire or a claimed guild bot joins only its owner's, its hirer's or its guild controller's party, as with `.bot invite`; world bots nobody owns, and an alt set to play on its own, join as before
 - A won-roll loot fetch stays marked for the full 180 s a corpse is queued, so the last 60 s are no longer treated as nobody's
 - `.bot totem drop` refuses at once with the true reason when the shaman lacks mana or another totem holds the slot
-- A healer of your party below 60 % mana finishes her drink before she follows you, while you stay within 60 yd and nobody fights; your order (follow, attack, summon) makes her stand up at once, `.bot rest` lets her sit again
+- A healer of your party below 60 % mana finishes her drink before she follows you, while you stay within 60 yd (a floor above or below counts) and nobody fights; your order (follow, attack, summon) makes her stand up at once, `.bot rest` lets her sit again
 - Once you stand still, bots take a clear place behind you: on their own ground, off walls and ledges, outside sleeping groups, and reachable without waking one
 - In a dungeon you lead, a healer bot walks to a dead member and says in party chat when mana or enemies are in the way; a bot that dies a second time waits for the raise again, and after 300 seconds a body releases
 - Bots of yours that come back at the entrance wait there and say so when enemies stand between you
 - A hired or pool bot in your party keeps the best ammunition for its level (refilled out of combat below 200); these free stacks cannot be sold, traded, mailed or banked and are taken back at the end
+- Your own characters as bots get no free ammunition from the party or run refill; they say in party chat when they run low
 - `.bot summon` never takes a bot out of a running boss fight; `.bot dungeon` reads your talents alone
+- A bot waiting as a ghost names `.bot revive all` when you may use it on any dead bot in the party, not only on the one that speaks
 - `.bot summon` on a dead bot says in one sentence what helps; a released ghost far from you is brought to you and raised by the rules of `.bot revive`
 
 ### Classes
