@@ -350,6 +350,18 @@ int main()
         CHECK(kept.size() == kMaxTickVerdicts);
     }
 
+    {
+        // The one plain line the dashboard shows for the traced bot: what ran, and why the others did not. A candidate that only
+        // ranked lower says nothing about why the bot holds back.
+        std::vector<std::pair<std::string, LossReason>> lost = {
+            { "attack", LossReason::OutOfRange }, { "shoot", LossReason::LowerRelevance }, { "frost|bolt", LossReason::Cooldown } };
+        CHECK(PlainTick("follow", lost) == "ran follow; not attack (out-of-range), frost/bolt (cooldown)");
+        CHECK(PlainTick("", lost) == "ran nothing; not attack (out-of-range), frost/bolt (cooldown)");
+        CHECK(PlainTick("follow", {}) == "ran follow");
+        CHECK(PlainTick("", {}) == "");
+        std::vector<std::pair<std::string, LossReason>> many(20, { std::string(60, 'n'), LossReason::Useless });
+        CHECK(PlainTick(std::string(60, 'c'), many).size() <= kMaxPlainTick);
+    }
 
     if (g_failed)
     {

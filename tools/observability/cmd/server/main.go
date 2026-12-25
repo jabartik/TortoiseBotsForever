@@ -45,6 +45,7 @@ import (
 	"tortoise-observability/internal/model"
 	"tortoise-observability/internal/model3d"
 	"tortoise-observability/internal/plans"
+	"tortoise-observability/internal/replays"
 	"tortoise-observability/internal/ringbuf"
 	"tortoise-observability/internal/scene3d"
 	"tortoise-observability/internal/state"
@@ -273,6 +274,11 @@ func main() {
 	// The fight history sits next to the activity state file by default (the same writable mount); an empty path turns it off.
 	// The default is filled after Parse: it depends on this run's -activity-state-file, which the flag package cannot see while
 	// the defaults are built.
+	replayDir := flag.String("replay-dir", getEnv("TBDASH_REPLAY_DIR", ""),
+		"Where finished fights' replays are saved; default the folder replays next to the activity state file, empty disables (env TBDASH_REPLAY_DIR)")
+	replayMaxFiles := flag.Int("replay-max-files", getEnvInt("TBDASH_REPLAY_MAX_FILES", replays.DefaultMaxFiles), "Most saved replays kept, oldest dropped first (env TBDASH_REPLAY_MAX_FILES)")
+	replayMaxMB := flag.Int("replay-max-mb", getEnvInt("TBDASH_REPLAY_MAX_MB", replays.DefaultMaxBytes>>20), "Most MiB of saved replays (env TBDASH_REPLAY_MAX_MB)")
+	replayMaxDays := flag.Int("replay-max-days", getEnvInt("TBDASH_REPLAY_MAX_DAYS", int(replays.DefaultMaxAge/(24*time.Hour))), "Most days a saved replay is kept (env TBDASH_REPLAY_MAX_DAYS)")
 	fightHistoryDir := flag.String("fight-history-dir", getEnv("TBDASH_FIGHT_HISTORY_DIR", ""),
 		"Where the fight history keeps its day files (<dir>/<commander>/<YYYY-MM-DD>.jsonl); default next to the activity state file, empty disables (env TBDASH_FIGHT_HISTORY_DIR)")
 	// Client zone art is not shipped: operators generate it from their own
@@ -328,6 +334,9 @@ func main() {
 	}
 	if !flagSet("fight-history-dir") && os.Getenv("TBDASH_FIGHT_HISTORY_DIR") == "" {
 		*fightHistoryDir = defaultHistoryDir(*activityStateFile)
+	}
+	if !flagSet("replay-dir") && os.Getenv("TBDASH_REPLAY_DIR") == "" && *activityStateFile != "" {
+		*replayDir = filepath.Join(filepath.Dir(*activityStateFile), "replays")
 	}
 	if art, _ := filepath.Glob(filepath.Join(*mapsDir, "*.webp")); len(art) > 0 {
 		log.Printf("[Map] Serving %d generated zone maps from %s", len(art), *mapsDir)
@@ -732,6 +741,25 @@ func main() {
 	if historyStore != nil {
 		udpListener.SetHistory(historyStore)
 	}
+	// Saved replays (internal/replays): every finished fight that has kept positions, so it replays after a restart.
+	var replayStore *replays.Store
+	if *replayDir != "" {
+		replayStore, err = replays.Open(*replayDir, replays.Limits{MaxFiles: *replayMaxFiles, MaxBytes: int64(*replayMaxMB) << 20,
+			MaxAge: time.Duration(*replayMaxDays) * 24 * time.Hour}, nil)
+		if err != nil {
+			log.Printf("[Replays] saved replays off: %v", err)
+			replayStore = nil
+		} else {
+			var next udp.HistorySink
+			if historyStore != nil {
+				next = historyStore
+			}
+			saver := newReplaySaver(replayStore, store, next)
+			udpListener.SetHistory(saver)
+			defer saver.Close()
+			log.Printf("[Replays] fight replays saved in %s (at most %d files, %d MiB, %d days)", *replayDir, *replayMaxFiles, *replayMaxMB, *replayMaxDays)
+		}
+	}
 	udpListener.SetAcceptReplay(*acceptReplay)
 	if *acceptReplay {
 		log.Printf("[UDP] Accepting replayed datagrams (-accept-replay)")
@@ -952,7 +980,7 @@ func main() {
 	// component's own slot picker. /api/state is that picker's contract in the agent's dashboard; a request adds no
 	// world-thread work and no database read.
 	mux.HandleFunc("GET /api/state", requireAuth(view3DStateHandler(store)))
-	mux.HandleFunc("GET /api/view3d/live", requireAuth(view3DLiveHandler(store, combatStore)))
+	mux.HandleFunc("GET /api/view3d/live", requireAuth(view3DLiveHandler(store, combatStore, planSvc)))
 	mux.HandleFunc("GET /api/view3d/scene", requireAuth(view3DSceneHandler(agentURL)))
 	mux.HandleFunc("GET /api/view3d/vmap", requireAuth(view3DVmapHandler(agentURL)))
 	mux.HandleFunc("GET /api/view3d/records", requireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -1101,6 +1129,10 @@ func main() {
 
 	// The fight history across nights: the night picker's days, one day's fights, and the same pack across runs. Fights the
 	// daemon still remembers and ones only on disk answer alike; the history disabled answers the empty shapes.
+	mux.HandleFunc("GET /api/v1/combat/replays", requireAuth(replayListHandler(replayStore)))
+	mux.HandleFunc("POST /api/v1/combat/replays", requireAuth(replayKeepHandler(replayStore, combatStore, historyStore, store)))
+	mux.HandleFunc("GET /api/v1/combat/replays/{id}", requireAuth(replayOpenHandler(replayStore, combatStore)))
+	mux.HandleFunc("DELETE /api/v1/combat/replays/{id}", requireAuth(replayDeleteHandler(replayStore)))
 	mux.HandleFunc("GET /api/v1/combat/history/days", requireAuth(history.DaysHandler(historyStore)))
 	mux.HandleFunc("GET /api/v1/combat/history/commanders", requireAuth(history.CommandersHandler(historyStore)))
 	mux.HandleFunc("GET /api/v1/combat/history", requireAuth(history.ListHandler(historyStore)))

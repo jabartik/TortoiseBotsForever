@@ -709,10 +709,21 @@ type View3DUnit struct {
 	Dead      bool    `json:"dead,omitempty"`
 	// From the commander report (absent from an older module): the verdict letter of the newest action, the
 	// crowd control the unit is under (s c f r), drinking or eating (d e), and whether it moves.
-	Result    string  `json:"result,omitempty"`
-	CC        string  `json:"cc,omitempty"`
-	Rest      string  `json:"rest,omitempty"`
-	Moving    bool    `json:"moving,omitempty"`
+	Result string      `json:"result,omitempty"`
+	CC     string      `json:"cc,omitempty"`
+	Rest   string      `json:"rest,omitempty"`
+	Moving bool        `json:"moving,omitempty"`
+	Spawn  uint32      `json:"spawn,omitempty"` // a creature's spawn id, what the expected pack is matched by
+	Path   *View3DPath `json:"path,omitempty"`  // where the bot walks (module key TortoiseBots.Dashboard.PathCapture)
+	// Why a bot attacks or not: the engine's state letter (c n d r), its attack (m c r, see CommanderBot), the refusal
+	// code, the `.tb why` tick, charmed, why its AI does not run, and which strategy lists hold "passive" (co, nc).
+	State   string `json:"st,omitempty"`
+	Attack  string `json:"atk,omitempty"`
+	Why     string `json:"why,omitempty"`
+	Trace   string `json:"trace,omitempty"`
+	MC      bool   `json:"mc,omitempty"`
+	AIOff   string `json:"ai_off,omitempty"`
+	Passive string `json:"passive,omitempty"`
 }
 
 // View3DCast is the spell a unit has in hand: the id and name when known, the
@@ -1113,6 +1124,7 @@ type CommanderMob struct {
 	Rank     string   `json:"rank,omitempty"`   // b boss, e elite, r rare; empty: an ordinary unit
 	CC       string   `json:"cc,omitempty"`     // s stunned, c confused (polymorph, sleep), f fleeing, r rooted; empty: free
 	Cast     string   `json:"cast,omitempty"`   // the spell it is casting right now
+	Spawn    uint32   `json:"sp,omitempty"`     // its spawn id in the world database; absent for a summoned unit or an older module
 
 	// The boss overlay (fight debugger phase 2), from a module that reports it and only on boss and elite units: where the
 	// unit faces, the cast it runs and the area that spell covers.
@@ -1197,6 +1209,10 @@ type CommanderBot struct {
 	Rest        string `json:"rest,omitempty"`    // d drinking, e eating
 	Moving      bool   `json:"mv,omitempty"`
 	TargetName  string `json:"tname,omitempty"` // name of its target
+	// Why it attacks or not (read only, absent from an older module).
+	Attack string `json:"atk,omitempty"`   // m swinging, c attacking but out of melee reach, r shooting
+	Why    string `json:"why,omitempty"`   // short code of the newest refused cast: oom range los cd moving casting no-item no-target
+	Trace  string `json:"trace,omitempty"` // the newest tick of a running `.tb why` trace of this bot
 	// Raid, from a module that reports it (both absent from a party bot or an older module).
 	Sub  *int `json:"sub,omitempty"`  // the raid subgroup 0-7
 	Away bool `json:"away,omitempty"` // off the run's gather rule or the plan's map
@@ -1627,6 +1643,56 @@ type View3DRun struct {
 	Note      string          `json:"note,omitempty"`
 	Commander string          `json:"commander,omitempty"`
 	PlanSteps []View3DRunStep `json:"plan_steps,omitempty"`
+	// The spawns the plan expects in the pull or boss step the run is on (from the world database's plan rows, not from the
+	// module); ExpectedCut says the plan's lists were cut short, so the pack may hold more.
+	Expected    []View3DExpected `json:"expected,omitempty"`
+	ExpectedCut bool             `json:"expected_cut,omitempty"`
+}
+
+// BotPathsPayload is the module's BOT_PATHS datagram (TortoiseBots.Dashboard.PathCapture): where bound bots walk, sent
+// for a bot when its record changes.
+type BotPathsPayload struct {
+	V             int       `json:"v"`
+	FMT           int       `json:"fmt"`
+	Session       uint64    `json:"session"`
+	Seq           uint64    `json:"seq"`
+	TS            int64     `json:"ts"`
+	TSMs          int64     `json:"ts_ms"`
+	Type          string    `json:"type"`
+	Commander     string    `json:"commander"`
+	CommanderGUID uint32    `json:"commander_guid"`
+	Paths         []BotPath `json:"paths"`
+}
+
+// BotPath is one bot's record: the move requests counted, the newest path's verdict (reached, partial, none; empty when
+// not known), how long it has stood without progress (only while stalled) and at most 32 points of the path.
+type BotPath struct {
+	GUID     uint32       `json:"g"`
+	Requests uint32       `json:"n"`
+	Reach    string       `json:"st,omitempty"`
+	StallMS  uint64       `json:"stall_ms,omitempty"`
+	Points   [][3]float64 `json:"p"`
+	To       *[3]float64  `json:"to,omitempty"` // where the newest request wanted to go, when that is known
+}
+
+// View3DPath is that record on a unit of the frame; StallS is the seconds without progress as of this answer.
+type View3DPath struct {
+	Points   [][3]float64 `json:"p"`
+	Reach    string       `json:"st,omitempty"`
+	Requests uint32       `json:"n"`
+	StallS   uint32       `json:"stall_s,omitempty"`
+	To       *[3]float64  `json:"to,omitempty"`
+}
+
+// View3DExpected is one creature spawn a pull step expects: the database spawn id (what a unit's spawn is compared with),
+// its entry and name, and where it spawns.
+type View3DExpected struct {
+	Spawn uint32  `json:"spawn"`
+	Entry uint32  `json:"e"`
+	Name  string  `json:"n,omitempty"`
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+	Z     float64 `json:"z"`
 }
 
 // View3DRunStep is one step of the plan: i is its 1-based index (compare with View3DRun.Step), k its kind

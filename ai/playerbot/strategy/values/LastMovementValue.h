@@ -122,6 +122,9 @@ namespace ai
             positionMoveFailMs = other.positionMoveFailMs;
             routePending = other.routePending;
             moveTries = other.moveTries;
+            requestedEnd = other.requestedEnd;
+            requestedTry = other.requestedTry;
+            requestedSplineId = other.requestedSplineId;
             magmaLogAt = other.magmaLogAt;
             playerOrderMs = other.playerOrderMs;
             exitLatch = other.exitLatch;
@@ -320,6 +323,12 @@ namespace ai
         // first); the FAILED line's note shows a reason only when a try happened during
         // that Execute (MoveFailNoteReason). clear() leaves it alone.
         uint32 moveTries = 0;
+        // #1274: what the newest MoveTo2 was asked for, kept only for the dashboard's path view (runtime/PathRequestSwitch.h); no
+        // movement logic reads it. requestedTry is that try's moveTries, requestedSplineId the spline it launched (0 = none).
+        // clear() leaves them alone.
+        WorldPosition requestedEnd;
+        uint32 requestedTry = 0;
+        uint32 requestedSplineId = 0;
         // Wall-clock of the last "move refused: magma" log line (one per bot
         // per 10 s, MovementActions.cpp); clear() leaves it alone.
         time_t magmaLogAt = 0;

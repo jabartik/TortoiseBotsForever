@@ -19,6 +19,7 @@
 #include "playerbot/LedgeHoldGlue.h"
 #include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "../../../../runtime/RunTrace.h"
+#include "../../../../runtime/PathRequestSwitch.h"
 #include "playerbot/LootObjectStack.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/DungeonPlanMgr.h"
@@ -3351,6 +3352,12 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     lastMove.moveFailReason = MOVE_FAIL_NONE;
     lastMove.movePathType = 0;
     lastMove.routePending = false;
+    if (TortoiseBots::PathCapture::noteRequests.load(std::memory_order_relaxed))
+    {
+        lastMove.requestedEnd = endPosRequested;
+        lastMove.requestedTry = lastMove.moveTries;
+        lastMove.requestedSplineId = 0;
+    }
     // #1265: the way out of a damaging liquid is under way: no other move replaces or turns it (the exit's own move passes).
     if (ai::ExitLatchBlocks(ai, bot))
     {
@@ -3906,6 +3913,9 @@ MovementAction::SwimHandoffResult MovementAction::SwimHandoff(const WorldPositio
     if (sPlayerbotAIConfig.dungeonRunPlaceUnstick)
         ai::PlaceUnstickOnMoveResult(lastMove.placeUnstick, WorldTimer::getMSTime(), true, MOVE_FAIL_NONE, 0,
             ai::PlaceUnstickSpot());
+
+    if (TortoiseBots::PathCapture::noteRequests.load(std::memory_order_relaxed))
+        lastMove.requestedSplineId = dispatchLaunched ? lastMove.splineId : 0;
 
     if (!idle)
         ClearIdleState();

@@ -4,6 +4,11 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- 3D fight view: with the new `TortoiseBots.Dashboard.PathCapture` (default 0, read only) it draws the path a bot is on and its farthest point, says `partial`, `no path` or how long the bot has made no progress, and where the bot was asked to go when that is known ([#1274](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1274))
+- Fight debugger: a replay shows what each bot was doing at the scrubbed moment and lists each decision change in the Events panel; finished fights are saved to disk and replay after a dashboard restart, with "Keep this fight", open and delete (at most 50 files, 200 MB, 14 days) ([#1274](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1274))
+- 3D fight view: while a run stands on a pull or boss step, the creatures the plan expects are ringed, and the Run box says how many joined and which are missing, matched by spawn id ([#1274](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1274))
+- 3D fight view: a clicked bot says in its first line whether it attacks and, when it does not, why (crowd control, drinking, a refused cast, out of melee reach, the passive strategy, its AI off); where the feed has no reason it says so, and a running `.tb why` trace shows its newest tick there. The dashboard's bot rows carry the newest action and its verdict again ([#1274](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1274))
+- 3D fight view: the Run box and the marks list stay on screen while a unit's panel is open; on a phone held sideways the run's state and reason show at once, the header buttons stay reachable and everything is large enough to tap; marks on the same spot open one by one; a death seen after a break in watching reads `noticed at` ([#1274](https://github.com/TortoiseBots/TortoiseBotsForever/issues/1274))
 - Player guides: every dungeon plan that passed a full run on ForeverCore 0.1.44 now shows its run's steps, pulls, bosses, deaths, wipes, pauses and helps (#1265)
 - Bots: an Assassination rogue who knows Mutilate but holds only one dagger uses Sinister Strike when he cannot get behind his target, instead of building no combo points
 - Dungeon runs: `.tb role` or `.tb spec` on a bot the run holds no longer leaves it standing on the spot after the run ends (#1265)

@@ -76,7 +76,7 @@ body {
   display: inline-flex; align-items: center; gap: 8px;
   padding: 4px 10px; border-radius: 4px;
   background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border);
-  flex: 0 1 900px; max-width: 900px; min-width: 0; cursor: help;
+  flex: 0 1 900px; max-width: 900px; min-width: 0; overflow: hidden; cursor: help;
 }
 .v3d-crumb-text {
   font-size: 12px; color: var(--fg); font-weight: 500;
@@ -90,7 +90,8 @@ body {
 .v3d-crumb-bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.25s ease; }
 
 /* View & Help Popovers */
-.v3d-pop-wrap { position: relative; }
+.v3d-pop-wrap { position: relative; flex-shrink: 0; }
+#bar button, #statusPill { white-space: nowrap; flex-shrink: 0; }
 .v3d-popover {
   position: absolute; right: 0; top: calc(100% + 6px);
   width: 232px; padding: 10px 12px; border-radius: var(--radius);
@@ -187,7 +188,7 @@ body {
   border-color: rgba(230, 180, 80, 0.55) !important;
   color: var(--accent) !important;
   font-weight: 600 !important;
-  white-space: nowrap;
+  white-space: nowrap; flex: 0 1 auto !important; min-width: 0; overflow: hidden; text-overflow: ellipsis;
 }
 .v3d-follow-banner:hover {
   background: rgba(230, 180, 80, 0.28) !important;
@@ -209,7 +210,7 @@ main { position: relative; flex: 1; min-height: 0; }
   grid-template-areas:
     "left top right"
     "left center right"
-    "sel ticker logbtn";
+    "left ticker logbtn";
   align-items: start;
 }
 
@@ -280,7 +281,10 @@ main { position: relative; flex: 1; min-height: 0; }
 
 /* 2. Left Column: Compact Party Frame (260 px) */
 .v3d-hud-left { grid-area: left; display: flex; flex-direction: column; gap: 8px; max-height: 100%; overflow-y: auto; }
-.v3d-party-panel { padding: 10px; }
+/* A long party list or mark list gives way (and scrolls) before the run box leaves the screen. */
+.v3d-party-panel { padding: 10px; flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.v3d-party-panel:has(.v3d-party-card:nth-child(4)) { min-height: 140px; }
+main:has(> .v3d-walls-dock:not([hidden])) .v3d-hud-left { max-height: calc(100% - 34px); }
 .v3d-run-panel { flex-shrink: 0; font-size: 11px; color: var(--muted); }
 .v3d-run-panel > div:not(.v3d-panel-head) { overflow-wrap: anywhere; line-height: 1.45; }
 .v3d-run-where { color: var(--fg); }
@@ -290,7 +294,9 @@ main { position: relative; flex: 1; min-height: 0; }
 .v3d-run-state { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--fg); }
 .v3d-facts { display: flex; flex-direction: column; gap: 2px; max-height: 190px; overflow-y: auto; overflow-wrap: anywhere; }
 .v3d-sel-hint { font-size: 10px; color: var(--muted); }
-.v3d-marks-panel { flex-shrink: 0; max-height: 170px; overflow-y: auto; font-size: 11px; color: var(--fg); overflow-wrap: anywhere; }
+.v3d-sel-why { font-size: 11px; font-weight: 600; }
+.v3d-marks-panel:has(> :nth-child(4)) { min-height: 96px; }
+.v3d-marks-panel { flex: 0 100 auto; min-height: 0; max-height: 170px; overflow-y: auto; font-size: 11px; color: var(--fg); overflow-wrap: anywhere; }
 .v3d-mark { cursor: pointer; padding: 2px 0 2px 6px; border-left: 2px solid #f5b041; margin-bottom: 2px; }
 .v3d-mark.is-death, .v3d-mark.is-wipe { border-left-color: #ef4444; }
 .v3d-mark.is-switch { border-left-color: #fb7185; }
@@ -481,11 +487,15 @@ main { position: relative; flex: 1; min-height: 0; }
 }
 .v3d-reset-chip:hover { background: rgba(230, 180, 80, 0.28); }
 
-/* 4. Selected-Unit Popover (Shown only on unit click; sits cleanly above bottom-left Walls switcher) */
+/* 4. Selected-Unit Popover (Shown only on unit click; beside the left column, so the party, run and marks boxes stay) */
 .v3d-sel-pop {
-  grid-area: sel; align-self: end; width: 260px; margin-bottom: 34px;
+  grid-column: 2; grid-row: 2; align-self: end; justify-self: start; width: 260px;
+  max-height: 100%; min-height: 0; overflow-y: auto; z-index: 2;
   display: flex; flex-direction: column; gap: 5px;
 }
+.v3d-sel-pop > * { flex-shrink: 0; }
+/* Upright phone or a narrow window: there is no middle column, so the panel lies over the left one. */
+@media (max-width: 620px) and (min-height: 501px) { .v3d-sel-pop { grid-column: 1 / -1; } .v3d-run-panel .v3d-run-pack ~ .v3d-run-pack { display: none; } }
 .v3d-sel-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .v3d-sel-title { font-size: 13px; font-weight: 700; color: var(--fg); }
 .v3d-sel-sub { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -580,4 +590,58 @@ main { position: relative; flex: 1; min-height: 0; }
   .v3d-meter-main { width: 46px; }
   .v3d-meter-rate { width: 50px; }
   .v3d-log-drawer { width: 380px; }
+}
+
+/* Phone on its side: the run box comes first, the unit panel takes the right column, and everything to touch is 40 px high. */
+@media (max-height: 500px) {
+  #bar { gap: 6px; padding: 0 8px; }
+  #bar h1, #runBreadcrumb { display: none; }
+  /* A replay has more header than one row holds. */
+  #bar:has(> #timelinebox:not([hidden])) { flex-wrap: wrap; height: auto; row-gap: 2px; padding-block: 2px; }
+  #bar select { min-width: 64px; max-width: 140px; }
+  #bar input[type="range"] { width: 80px; }
+  #bar select, #bar button, #bar input[type="range"], .back { min-height: 40px; }
+  #bar button { min-width: 40px; }
+  .back { display: inline-flex; align-items: center; }
+
+  .v3d-overlay { grid-template-columns: 220px minmax(0, 1fr) 276px; }
+  .v3d-run-panel { order: -1; }
+  .v3d-run-panel .v3d-run-next + .v3d-run-next { display: none; }
+  .v3d-run-panel .v3d-run-pack ~ .v3d-run-pack { display: none; }
+  .v3d-party-panel, .v3d-marks-panel { flex: 0 0 auto; }
+  .v3d-marks-panel { max-height: none; }
+  .v3d-party-panel { max-height: 300px; } /* five fit; a raid scrolls here and the marks stay near */
+  /* The walls controls wrap before the Log button, and only the controls take the tap. */
+  .v3d-walls-dock { flex-wrap: wrap; max-width: calc(100% - 96px); pointer-events: none; }
+  .v3d-walls-dock > * { pointer-events: auto; }
+  main:has(> .v3d-walls-dock:not([hidden])) .v3d-hud-left,
+  main:has(> .v3d-walls-dock:not([hidden])) .v3d-sel-pop { max-height: calc(100% - 50px); }
+
+  .v3d-sel-pop { grid-column: 3; grid-row: 1 / -1; align-self: start; justify-self: end; gap: 3px; }
+  .v3d-overlay:has(> .v3d-sel-pop:not([hidden])) > .v3d-hud-right,
+  .v3d-overlay:has(> .v3d-sel-pop:not([hidden])) > .v3d-log-anchor { visibility: hidden; }
+
+  .v3d-party-card, .v3d-owned-chip, .v3d-mark, .v3d-tab, .v3d-collapse-btn, .v3d-cam-btn, .v3d-cam-select,
+  .v3d-reset-chip, .v3d-sel-close, .v3d-log-toggle, .v3d-meter-row, .v3d-walls-bar button, .v3d-elev-auto,
+  .v3d-elev-step, .v3d-cut-chip input[type="range"], .v3d-elev-chip input[type="range"],
+  .v3d-popover .check, .v3d-pop-row, .v3d-pop-row select { min-height: 40px; }
+  .v3d-collapse-btn, .v3d-sel-close, .v3d-elev-step { min-width: 40px; }
+  .v3d-mark { display: flex; flex-direction: column; justify-content: center; }
+  .v3d-meter-row { height: 40px; flex-shrink: 0; }
+  .v3d-popover { max-height: calc(100vh - 56px); overflow-y: auto; }
+  .v3d-popover > * { flex-shrink: 0; }
+}
+
+/* A short phone (667 px wide): narrower columns, and the header drops the words in front of its two lists. */
+@media (max-height: 500px) and (max-width: 700px) {
+  #bar label { font-size: 0; }
+  #bar select { max-width: 100px; }
+  .v3d-overlay { grid-template-columns: 190px minmax(0, 1fr) 260px; }
+  .v3d-cam-btn { padding: 3px 4px; }
+}
+
+/* Below this width the walls controls take two rows. */
+@media (max-height: 500px) and (max-width: 840px) {
+  main:has(> .v3d-walls-dock:not([hidden])) .v3d-hud-left,
+  main:has(> .v3d-walls-dock:not([hidden])) .v3d-sel-pop { max-height: calc(100% - 96px); }
 }
