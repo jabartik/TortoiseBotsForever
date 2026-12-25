@@ -9,6 +9,8 @@ doorNeedState	1582	no	skipped	3	not read by an RFC run (doors, objects, loot, it
 doorNeedX	1583	no	skipped	3	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorNeedY	1583	no	skipped	3	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorNeedZ	1583	no	skipped	3	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
+legDoorsRead	2818	no	skipped	1	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
+legDoors	2819	no	skipped	1	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorNeedCarrier	1586	no	skipped	6	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorNeedPicker	0	no	skipped	1	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
 doorReach	2763	no	skipped	1	not read by an RFC run (doors, objects, loot, items, gossip, tasks): the Facts() default stands
