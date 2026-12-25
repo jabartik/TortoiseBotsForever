@@ -46,6 +46,7 @@ DEFAULTS = {
     "RefusedTeleportRetry": "0",
     "NoPathStepBack": "0",
     "RetryRefusedMove": "0",
+    "ReturnDropsFarCombat": "0",
     "FleeFinishJoinerPct": "0",
     "RescueArrivalCancel": "0",
     "ReplanWalkToStand": "0",
