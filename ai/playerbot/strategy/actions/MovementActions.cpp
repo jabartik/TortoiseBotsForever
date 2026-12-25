@@ -4655,7 +4655,7 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
 
     // #1319: a follow spot off the player's floor, or one whose walk goes round, gives way to the walk to him. A running
     // core follow keeps the spot it was started with, so it is ended first.
-    if (distance > 0.0f && target->IsInWorld() && target->GetMapId() == bot->GetMapId())
+    if (distance > 0.0f && ai::LeaderFloorRuleApplies(ai, bot, target))
     {
         float spotX = 0.0f, spotY = 0.0f, spotZ = 0.0f;
         StandLeashFollowDestination(target, bot, distance, angle, spotX, spotY, spotZ);

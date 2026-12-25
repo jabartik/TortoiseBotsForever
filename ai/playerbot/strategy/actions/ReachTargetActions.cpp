@@ -3521,7 +3521,7 @@ float IdleClearRouteYd(Player* bot, Unit* target)
 
 // #1319: the player-floor rule's scope: a real player's party, in a dungeon or outdoors. Runs led by bots, battlegrounds,
 // flight, transports and water are left as they were.
-static bool LeaderFloorScope(PlayerbotAI* ai, Player* bot, Unit* leader)
+bool ai::LeaderFloorRuleApplies(PlayerbotAI* ai, Player* bot, Unit* leader)
 {
     if (!ai || !bot || !leader || leader == bot || !bot->IsInWorld() || !bot->IsAlive() || !leader->IsInWorld() ||
         !leader->IsAlive() || leader->GetMap() != bot->GetMap() || !ai->GetAiObjectContext())
@@ -3543,7 +3543,7 @@ float ai::LeaderFloorApartYd(PlayerbotAI* ai, Player* bot, Unit* leader)
 {
     // The height first: a member at the player's height asks nothing.
     if (!bot || !leader || !ai::LeaderFloorApart(bot->GetPositionZ(), leader->GetPositionZ()) ||
-        !LeaderFloorScope(ai, bot, leader))
+        !ai::LeaderFloorRuleApplies(ai, bot, leader))
         return 0.0f;
     // Beyond sight the follow walks to him himself; no route is read that far.
     if (bot->GetDistance(leader) > sPlayerbotAIConfig.sightDistance)
@@ -3556,7 +3556,7 @@ float ai::LeaderFloorApartYd(PlayerbotAI* ai, Player* bot, Unit* leader)
 
 bool ai::LeaderFloorPlaceRefused(PlayerbotAI* ai, Player* bot, Unit* leader, float x, float y, float z)
 {
-    if (!LeaderFloorScope(ai, bot, leader) || bot->GetDistance(leader) > sPlayerbotAIConfig.sightDistance)
+    if (!ai::LeaderFloorRuleApplies(ai, bot, leader) || bot->GetDistance(leader) > sPlayerbotAIConfig.sightDistance)
         return false;
     ai::LeaderFloorPoint const at = LeaderFloorAt(bot);
     ai::LeaderFloorPoint const place{ x, y, z };

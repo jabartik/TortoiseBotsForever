@@ -20,16 +20,16 @@ def body(text, start, end="\n}\n"):
 
 class LeaderFloorWiringTest(unittest.TestCase):
     def test_scope_is_a_real_players_party_outside_bot_led_runs(self):
-        scope = body(REACH, "static bool LeaderFloorScope(")
+        scope = body(REACH, "bool ai::LeaderFloorRuleApplies(")
         for key in ("TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed", "FormationPlayerLead(ai, bot, leader)",
                     "bot->InBattleground()", "bot->GetTransport()", "bot->IsInWater()"):
             self.assertIn(key, scope)
         for name in ("float ai::LeaderFloorApartYd(", "bool ai::LeaderFloorPlaceRefused("):
-            self.assertIn("LeaderFloorScope(ai, bot, leader)", body(REACH, name))
+            self.assertIn("ai::LeaderFloorRuleApplies(ai, bot, leader)", body(REACH, name))
 
     def test_the_height_is_asked_before_the_scope(self):
         apart = body(REACH, "float ai::LeaderFloorApartYd(")
-        self.assertLess(apart.index("ai::LeaderFloorApart("), apart.index("LeaderFloorScope("))
+        self.assertLess(apart.index("ai::LeaderFloorApart("), apart.index("LeaderFloorRuleApplies("))
 
     def test_the_station_asks(self):
         station = body(TRIGGERS, "class FormationStationTrigger", "class ExitFollowTrigger")
@@ -41,6 +41,7 @@ class LeaderFloorWiringTest(unittest.TestCase):
     def test_every_follow_walk_asks(self):
         follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
         at = follow.index("ai::LeaderFloorPlaceRefused(")
+        self.assertLess(follow.index("ai::LeaderFloorRuleApplies(ai, bot, target)"), at)
         self.assertLess(at, follow.index("Unit* currentTarget = sServerFacade.GetChaseTarget(bot);"))
         self.assertIn("MoveTo2(WorldPosition(target)", follow[at:at + 400])
         self.assertEqual(FOLLOW.count("!ai::LeaderFloorPlaceRefused("), 2)
