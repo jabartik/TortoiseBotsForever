@@ -50,6 +50,11 @@ class HunterTrapWiringTest(unittest.TestCase):
         self.assertIn('NextAction("freeze trap step")', read("HunterActions.h"))
         self.assertIn('creators["freeze trap step"]', read("HunterAiObjectContext.cpp"))
 
+    def test_a_controlled_target_is_not_walked_to(self):
+        useful = between(read("HunterActions.cpp"), "bool TrapOnTargetAction::isUseful", "\n}\n")
+        self.assertIn("HunterTrapLaidOnControlledTarget(", useful)
+        self.assertIn("UNIT_STATE_ROOT | UNIT_STATE_STUNNED", useful)
+
     def test_freezing_never_where_the_party_hits(self):
         code = read("HunterActions.cpp")
         has = between(code, "bool TrapOnTargetAction::HasCatch", "\n}\n")

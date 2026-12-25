@@ -311,6 +311,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Two hunter switches, off by default: `TortoiseBots.Run.HunterStepOutRealRange` and `TortoiseBots.Run.HunterStuckMelee`
 - `TortoiseBots.Run.HoldClearOfIdle` (off by default) now also keeps side steps and pets away from sleeping groups
 - `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit` (off by default): the run's skull stays while another living tank holds that enemy
+- With `TortoiseBots.Run.SideRoomGates = 1` a healer no longer targets a member behind a shut side-room gate while a reachable hurt member exists
+- A pet's idle-pack hold keeps its passive stance when a charm hold ends; the old stance returns when the idle hold ends
 
 - Dungeon runs: a bot-led run reports each shut door a bot walks through (named in the plan or not) as a `door-walked-through` event, `door <entry> <member> step <n>: seen (shut, <distance> yd)`, once per member and door, counted once
 
@@ -337,6 +339,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A refused `.bot` order names the `.bot` command that helps
 - A newer order or a fight cancels a kept jump order
 - Party invites: an owned bot, a hire or a claimed guild bot joins only its owner's, its hirer's or its guild controller's party, as with `.bot invite`; world bots nobody owns, and an alt set to play on its own, join as before
+- A won-roll loot fetch stays marked for the full 180 s a corpse is queued, so the last 60 s are no longer treated as nobody's
 
 ### Classes
 
@@ -360,6 +363,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Hunters lay traps in combat without Feign Death, never beside enemies the group is not fighting, and no longer end a fight with Feign Death
 - Hunters with Aimed Shot use Arcane Shot again down to 40 % mana; fire mages use free Arcane Missiles; cat druids keep Rip ahead of Ferocious Bite
 - Shamans leave Ghost Wolf and druids Travel Form when a fight starts
+- Shamans in Ghost Wolf leave it when the group fights or a member needs a heal, so a restoration shaman can cast
+- A hunter no longer walks to a rooted or stunned crowd-control target to lay a freezing trap that cannot catch it
 - Bots take several strong level-40 talents as soon as they can; balance druids follow the talent tree of 25 November
 
 ### World and economy

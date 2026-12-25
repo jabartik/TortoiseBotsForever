@@ -130,6 +130,20 @@ static void TestTravelFormDismountsInCombat()
     f.leaderMounted = false;
     f.farFromLeader = true;
     CHECK(ai::DecideMountState(f) == ai::MountActionVerdict::Mount);
+
+    // A restoration shaman drops the wolf when somebody needs a heal or the group fights.
+    f.leaderMounted = true;
+    f.farFromLeader = false;
+    f.groupNeedsHeal = true;
+    CHECK(ai::DecideMountState(f) == ai::MountActionVerdict::Dismount);
+    f.groupNeedsHeal = false;
+    f.groupFights = true;
+    CHECK(ai::DecideMountState(f) == ai::MountActionVerdict::Dismount);
+    f.groupFights = false;
+    CHECK(ai::DecideMountState(f) == ai::MountActionVerdict::Mount);
+    CHECK(ai::TravelFormBlockedForGroup(false, false, false, true, false, 0));
+    CHECK(ai::TravelFormBlockedForGroup(false, false, true, false, false, 0));
+    CHECK(!ai::TravelFormBlockedForGroup(false, false, false, false, false, 0));
 }
 
 static void TestTravelFormFightCooldown()

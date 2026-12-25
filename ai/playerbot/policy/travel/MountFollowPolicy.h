@@ -35,6 +35,9 @@ namespace ai
         bool farFromLeader = false;
         bool botInCombat = false;
         bool hasAttackers = false;
+        // The group fights or has a member below the heal line: a shapeshift travel form must drop and stay off.
+        bool groupFights = false;
+        bool groupNeedsHeal = false;
         bool hasEnemy = false;
         bool inCombatState = false;
 
@@ -68,6 +71,15 @@ namespace ai
         return leftForFight && sinceLeftMs < kTravelFormFightBlockMs;
     }
 
+    // While the group fights or somebody in it needs a heal, a shapeshift travel form is not entered: the
+    // core refuses every heal spell in the form instead of stripping it.
+    inline bool TravelFormBlockedForGroup(bool inCombat, bool hasAttackers, bool groupFights, bool groupNeedsHeal,
+        bool leftForFight, std::uint32_t sinceLeftMs)
+    {
+        return inCombat || hasAttackers || groupFights || groupNeedsHeal ||
+            (leftForFight && sinceLeftMs < kTravelFormFightBlockMs);
+    }
+
     // Pure mount/dismount decision outside battlegrounds.
     // Every dismount branch stops immediately (returning Dismount when mounted or
     // None when already on foot) rather than falling through to mount rules.
@@ -79,7 +91,8 @@ namespace ai
         // A shapeshift travel form (Ghost Wolf, Travel Form) is not a real mount: the core
         // refuses every spell instead of stripping the form, so any fight must drop it even
         // where a real mount would be kept.
-        if (f.botTravelForm && f.botMounted && (f.botInCombat || f.hasAttackers))
+        if (f.botTravelForm && f.botMounted &&
+            (f.botInCombat || f.hasAttackers || f.groupFights || f.groupNeedsHeal))
             return MountResult(f.botMounted, false, f.botCastingNonMelee);
 
         if (f.canAttackTarget)

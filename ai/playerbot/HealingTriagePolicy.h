@@ -34,6 +34,8 @@ namespace ai
         bool boostCapped = false;
         // A healer's walk into sight of this member was just refused (HealSightWalkPolicy.h HealSightStillRefused).
         bool walkRefused = false;
+        // The way from this healer to the member crosses a shut side-room gate (SideRoomGates).
+        bool sideRoomBlocked = false;
     };
 
     inline float PredictedHealHealth(HealingCandidate const& candidate)
@@ -115,6 +117,18 @@ namespace ai
                     std::uint64_t(candidate.health) * 100 < std::uint64_t(candidate.maxHealth) * 40;
                 return !candidate.inLos && (!canReach || (visible && !focused && !urgentTank));
             }), candidates.end());
+    }
+
+    // A member behind a shut side-room gate is no heal target while another living member
+    // below the heal line can still be reached; alone he stays the pick as before.
+    inline void DropSideRoomBlockedCandidates(std::vector<HealingCandidate>& candidates)
+    {
+        bool const anyReachable = std::any_of(candidates.begin(), candidates.end(),
+            [](HealingCandidate const& candidate) { return !candidate.sideRoomBlocked; });
+        if (!anyReachable)
+            return;
+        candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+            [](HealingCandidate const& candidate) { return candidate.sideRoomBlocked; }), candidates.end());
     }
 
     inline bool HealingPriority(HealingCandidate const& left, HealingCandidate const& right,

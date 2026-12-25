@@ -28,6 +28,7 @@ using ai::HunterStepOutLength;
 using ai::HunterTrapTargetInReach;
 using ai::HunterTrapCatches;
 using ai::HunterTrapGoesOff;
+using ai::HunterTrapLaidOnControlledTarget;
 using ai::kHunterStepOutMaxAttempts;
 using ai::kHunterStepOutMaxYd;
 using ai::kHunterStepOutTargetYd;
@@ -217,6 +218,11 @@ int main()
         CHECK(!HunterTrapCatches(8.0f, 1.5f, 5.0f, false)); // held by the tank, or rooted: no trap
         CHECK(!HunterTrapCatches(15.0f, 1.5f, 12.0f, true));
         CHECK(HunterTrapCatches(2.0f, 1.5f, 0.0f, false));
+        // A rooted or stunned target does not walk onto the trap: no walk unless it fires at once.
+        CHECK(HunterTrapLaidOnControlledTarget(false, false));
+        CHECK(HunterTrapLaidOnControlledTarget(false, true));
+        CHECK(HunterTrapLaidOnControlledTarget(true, true));
+        CHECK(!HunterTrapLaidOnControlledTarget(true, false));
         std::cout << "  [PASS] traps: only for a mob already in melee reach\n";
     }
 

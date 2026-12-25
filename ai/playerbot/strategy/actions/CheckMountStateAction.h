@@ -57,6 +57,9 @@ namespace ai
         // kTravelFormFightBlockMs after it (MountFollowPolicy.h).
         bool travelFormLeftForFight = false;
         std::uint32_t travelFormLeftAtMs = 0;
+        // The group needs the form off (a fight or a heal): Mount() never enters a travel form while it stands.
+        bool groupFightsForTravelForm = false;
+        bool groupNeedsHealForTravelForm = false;
         // The "mount in a safe place" coin flip, rolled once by the plan and
         // reused by the Execute that follows it, so the 50 % chance is not
         // rolled twice (25 %). -1 = not rolled for this decision.
