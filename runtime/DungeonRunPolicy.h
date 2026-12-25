@@ -223,6 +223,8 @@ constexpr float kLaunchSideDzYd = 3.0f;                // a member within this o
 constexpr float kLandingSideDzYd = 1.5f;               // ... and standing on a floor within this of the landing point's floor height, on the landing side, he is on the landing
 constexpr float kChainSlipAboveYd = 3.0f;              // ... and on a floor at most this far above it (a slope beside the edge), never past half the drop
 constexpr float kChainLandingYd = 5.0f;                // a chain drop counts a member on the floor of a later landing only within this of its point
+constexpr float kChainLeadStillYd = 0.5f;             // on a chain drop the lead bot moved less than this since the last tick: he stood
+constexpr std::uint32_t kChainLeadStillTicks = 2;     // ... this many ticks in a row, a direct walk of his under way has stopped
 constexpr float kCrossedWalkablePathYd = 25.0f;        // a member not yet noted on the far side with a walkable path of at most this to the lead bot counts as across
 constexpr float kLandReadKeepDzYd = 1.0f;              // the glue keeps a way read to the landing only while the bot is within this of the height it was read at
 constexpr float kLandReadKeepYd = 1.5f;                // ... and this of the place, in the plane
@@ -4354,6 +4356,10 @@ struct Run
     // skipped or ends (a paused run gets no policy tick); the hop's own party order or a `follow` of the policy ends them too.
     std::uint32_t landingLeadMs = 0;
     std::uint64_t landingLeadWalkMs = 0;
+    // The lead bot's place at the last chained-drop read and how many ticks in a row he has stood there (HopChainLeadStopped).
+    float chainLeadX = 0.0f, chainLeadY = 0.0f, chainLeadZ = 0.0f;
+    std::uint64_t chainLeadSeenTick = 0;
+    std::uint32_t chainLeadStillTicks = 0;
     std::set<std::string> hopStayWho;
     // A member with no place in a chain of marked drops (HopChainStray): the row the lead waits for him at, and how long.
     std::size_t chainStrayRow = static_cast<std::size_t>(-1);
@@ -21335,11 +21341,29 @@ inline bool NotLandedArrivalHeld(Run& r, const Facts& f, std::uint32_t dt, std::
     return true;
 }
 
+// Whether the lead bot's place on a chained drop may be judged: his own direct walk is over (not Phase::Walk), or he has
+// stood on the ground within kChainLeadStillYd of the tick before for kChainLeadStillTicks ticks in a row. A walk under way
+// that still moves him is no slip: a tick can see him in the air a few yards before the landing, over its floor.
+inline bool HopChainLeadStopped(Run& r, const Facts& f)
+{
+    if (r.chainLeadSeenTick != r.tickNo)
+    {
+        bool const still = !f.leadFalling && r.chainLeadSeenTick + 1 == r.tickNo &&
+            ai::PlanDistance(f.leadX, f.leadY, f.leadZ, r.chainLeadX, r.chainLeadY, r.chainLeadZ) < kChainLeadStillYd;
+        r.chainLeadStillTicks = still ? r.chainLeadStillTicks + 1 : 0;
+        r.chainLeadSeenTick = r.tickNo;
+        r.chainLeadX = f.leadX;
+        r.chainLeadY = f.leadY;
+        r.chainLeadZ = f.leadZ;
+    }
+    return r.phase != Phase::Walk || r.chainLeadStillTicks >= kChainLeadStillTicks;
+}
+
 // Shared by MoveStep and WalkBack for a chained marked drop row `row`: the landing hold for a member on an earlier
 // edge or behind, the lead's own walk when already across on its landing but short of the point (armed at once),
 // the count of a lead across by a LATER landing as arrived (`arrived`), and the wait for a member off every edge.
 // True: this tick is handled (an order may be set) or the row counts arrived. A walk under way keeps its phase
-// rules apart from the lead already down on the chain.
+// rules apart from a lead who has stopped down on the chain (HopChainLeadStopped).
 inline bool HopChainedDropStep(Run& r, const Facts& f, std::size_t row, std::uint32_t dt, std::string& order,
     const std::string& back, bool& arrived)
 {
@@ -21358,7 +21382,8 @@ inline bool HopChainedDropStep(Run& r, const Facts& f, std::size_t row, std::uin
             behind = true;
             break;
         }
-    if (!f.raid.on && !s.exactLaunch)
+    bool const leadStopped = HopChainLeadStopped(r, f);
+    if (leadStopped && !f.raid.on && !s.exactLaunch)
     {
         std::size_t const leadLanding = f.pointFloorZ
             ? HopChainLandingRow(r.plan, row, f.pointFloorZ, f.leadX, f.leadY, f.leadZ, f.leadFalling)
@@ -21378,6 +21403,8 @@ inline bool HopChainedDropStep(Run& r, const Facts& f, std::size_t row, std::uin
                 HopArmLandingHold(r, row);
             if (HopLeadBackToLanding(r, f, row, dt, back, order))
             {
+                if (r.phase == Phase::Walk)
+                    EnterPhase(r, Phase::Begin); // his direct walk is over: the walk to the landing is judged as a slip's
                 if (!order.empty() || r.state != State::Running)
                     return true;
                 if (r.notLandedRow == row && NotLandedArrivalHeld(r, f, dt, order))
@@ -44458,7 +44485,8 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
         return;
     // MEDIUM 1 + MEDIUM 2: at a chained drop (A or B) no gather and no party `move`: the holds stay on the ledge. A
     // member still on an earlier edge goes on from HIS edge (his own crossing), and the lead waits for him; a lead
-    // already down on a landing (or a later landing of the chain) uses the shared chained-drop helper.
+    // already down on a landing (or a later landing of the chain) uses the shared chained-drop helper. It runs during
+    // the walk too, for a lead who has stopped there (HopChainLeadStopped); a walk that moves him is left to WalkTo.
     if (s.kind == PlanStepKind::MoveDirect && HopChainedDropRow(r, r.step))
     {
         bool arrived = false;

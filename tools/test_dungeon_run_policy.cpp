@@ -44027,6 +44027,30 @@ static hostOrders::Judged LbrsJudgeDrop(const DungeonPlan& plan, Facts const& f,
         followers, true);
 }
 
+// Row 106 once the lead bot walks to C alone: he arrives, each follower takes his own crossing from his edge, no party
+// direct and no summon, until `onRow` says the row is done; all five on C. Returns the orders seen.
+static std::string LbrsFinishRow106(Run& r, Facts& f, const DungeonPlan& plan, std::function<bool()> const& onRow)
+{
+    LbrsMoveMember(f, "Tanky", 59.5f, -530.0f, -3.7f, plan, 3);
+    std::string seen;
+    for (int i = 0; i < 10 && onRow() && r.state == State::Running; ++i)
+    {
+        std::string const o = Tick(r, f);
+        seen += o + ";";
+        CHECK(o.find("move ") == std::string::npos && o.find("summon") == std::string::npos);
+        std::string who;
+        float x = 0, y = 0, z = 0;
+        bool direct = false;
+        if (LbrsParseWalk(o, who, x, y, z, direct) && direct && who != f.carrier)
+            LbrsMoveMember(f, who, x, y, z, plan, 3);
+    }
+    CHECK(!onRow() && r.state == State::Running);
+    for (MemberFact const& m : f.members)
+        if (m.name != f.carrier)
+            CHECK(std::fabs(m.x - 59.5f) < 0.01f && std::fabs(m.y + 530.0f) < 0.01f && std::fabs(m.z + 3.7f) < 0.01f);
+    return seen;
+}
+
 // (a) Row 106: the lead slipped to 60.9 -532.8 -1.5 (across) while four stand on B. He walks to the landing alone,
 // the hold armed at once sends each follower his own crossing from B, no party direct, no too-far, no summon; all five
 // end on C. The host's JudgeDirect refuses the party direct the base sent (too-far naming a follower).
@@ -44046,23 +44070,8 @@ static void TestLbrsChainLeadSlipWalksAloneHoldArmed()
     CHECK(first == "walk Tanky 59.5 -530.0 -3.7 range 1.50");
     CHECK(first.find("move ") == std::string::npos && first.find("summon") == std::string::npos);
     CHECK(r.state == State::Running && r.step == 3 && r.notLandedRow == 3);
-    LbrsMoveMember(f, "Tanky", 59.5f, -530.0f, -3.7f, plan, 3);
-    std::string seen;
-    for (int i = 0; i < 10 && r.step == 3 && r.state == State::Running; ++i)
-    {
-        std::string const o = Tick(r, f);
-        seen += o + ";";
-        CHECK(o.find("move ") == std::string::npos && o.find("summon") == std::string::npos);
-        std::string who;
-        float x = 0, y = 0, z = 0;
-        bool direct = false;
-        if (LbrsParseWalk(o, who, x, y, z, direct) && direct && who != f.carrier)
-            LbrsMoveMember(f, who, x, y, z, plan, 3);
-    }
-    CHECK(r.step == 4 && r.state == State::Running);
-    for (MemberFact const& m : f.members)
-        if (m.name != f.carrier)
-            CHECK(std::fabs(m.x - 59.5f) < 0.01f && std::fabs(m.y + 530.0f) < 0.01f && std::fabs(m.z + 3.7f) < 0.01f);
+    std::string const seen = LbrsFinishRow106(r, f, plan, [&r] { return r.step == 3; });
+    CHECK(r.step == 4);
     CHECK(seen.find("walk Vypri 59.5 -530.0 -3.7 direct") != std::string::npos);
     CHECK(seen.find("too-far") == std::string::npos);
 }
@@ -44085,6 +44094,12 @@ static void TestLbrsChainLeadMissesBCountsArrived105()
     LbrsMoveMember(f, "Tanky", 60.9f, -532.8f, -1.5f, plan, 2);
     hostOrders::Judged const up = LbrsJudgeDrop(plan, f, 2);
     CHECK(!up.ok && up.code == "too-far");
+    // His walk is under way: the tick that sees him there and the next still one leave it to him, the third counts it.
+    for (int i = 0; i < 2; ++i)
+    {
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 2 && r.state == State::Running);
+    }
     CHECK(Tick(r, f).empty());
     CHECK(r.step == 3 && r.state == State::Running);
     CHECK(Tick(r, f) == "walk Tanky 59.5 -530.0 -3.7 range 1.50");
@@ -44259,6 +44274,89 @@ static void TestLbrsChainWalkBackReplay()
     for (MemberFact const& m : f.members)
         if (m.name != f.carrier)
             CHECK(std::fabs(m.x - 59.5f) < 0.01f && std::fabs(m.y + 530.0f) < 0.01f && std::fabs(m.z + 3.7f) < 0.01f);
+}
+
+// A party direct jump as the run's 1 s ticks see it: all five on the straight line from where the lead bot stands to the
+// point of `row` at run speed (7 yd/s), the first tick `offset` s after the order. No tick may send anything or arm the
+// landing hold while the walk moves him, though the landing floor is read under him a few yards before the point.
+static void LbrsPlayJump(Run& r, Facts& f, const DungeonPlan& plan, std::size_t row, float offset,
+    std::function<bool()> const& onRow)
+{
+    PlanStep const& b = plan.steps[row];
+    float const ax = f.leadX, ay = f.leadY, az = f.leadZ;
+    float const len = ai::PlanDistance(ax, ay, az, b.x, b.y, b.z);
+    for (int k = 0; k < 6 && onRow(); ++k)
+    {
+        float const part = std::min(1.0f, 7.0f * (offset + static_cast<float>(k)) / len);
+        for (char const* n : {"Tanky", "Vypri", "Vymag", "Zappy", "Belly"})
+            LbrsMoveMember(f, n, ax + (b.x - ax) * part, ay + (b.y - ay) * part, az + (b.z - az) * part, plan, row);
+        std::string const o = Tick(r, f);
+        CHECK(o.empty());
+        CHECK(r.state == State::Running && r.notLandedRow == static_cast<std::size_t>(-1));
+    }
+    CHECK(!onRow());
+}
+
+// Normal play of 105 and 106 at every tick offset, forward and on a walk back: the one party direct per row and nothing else.
+static void TestLbrsChainNormalPlayAlongTheJumpLine()
+{
+    DungeonPlan plan = LbrsChainPlan();
+    for (float offset : {0.0f, 0.2f, 0.4f, 0.6f, 0.8f})
+        for (bool back : {false, true})
+        {
+            Facts f = LbrsChainFacts();
+            std::vector<MemberFact> members = {MemberAt("Tanky", 55.0f, -547.0f, 22.9f, 0.0f),
+                MemberAt("Vypri", 55.0f, -547.0f, 22.9f, 0.0f), MemberAt("Vymag", 55.0f, -547.0f, 22.9f, 0.0f),
+                MemberAt("Zappy", 55.0f, -547.0f, 22.9f, 0.0f), MemberAt("Belly", 55.0f, -547.0f, 22.9f, 0.0f)};
+            LbrsChainMembers(f, plan, 2, 55.0f, -547.0f, 22.9f, members);
+            Run r = Start(&plan, back ? 4 : 2);
+            if (back)
+            {
+                r.walkBack = true;
+                r.walkBackIdx = 2;
+                r.walkBackStart = 2;
+            }
+            auto const onRow = [&r, back](std::size_t row)
+            { return back ? r.walkBack && r.walkBackIdx == row : r.step == row; };
+            CHECK(Tick(r, f) == "move 61.5 -533.0 9.56 direct");
+            LbrsPlayJump(r, f, plan, 2, offset, [&onRow] { return onRow(2); });
+            CHECK(Tick(r, f) == "move 59.5 -530.0 -3.7 direct");
+            LbrsPlayJump(r, f, plan, 3, offset, [&onRow] { return onRow(3); });
+        }
+}
+
+// The slip while the walk to C is under way (forward and on a walk back): the lead bot lies still on the lower floor at
+// 60.9 -532.8 -1.5. Two still ticks in a row, then he walks to the landing alone and the hold brings the four from B.
+static void TestLbrsChainLeadSlipDuringWalk()
+{
+    DungeonPlan plan = LbrsChainPlan();
+    for (bool back : {false, true})
+    {
+        Facts f = LbrsChainFacts();
+        std::vector<MemberFact> members = {MemberAt("Tanky", 61.5f, -533.0f, 9.56f, 0.0f),
+            MemberAt("Vypri", 61.5f, -533.0f, 9.56f, 0.0f), MemberAt("Vymag", 61.5f, -533.0f, 9.56f, 0.0f),
+            MemberAt("Zappy", 61.5f, -533.0f, 9.56f, 0.0f), MemberAt("Belly", 61.5f, -533.0f, 9.56f, 0.0f)};
+        LbrsChainMembers(f, plan, 3, 61.5f, -533.0f, 9.56f, members);
+        Run r = Start(&plan, back ? 4 : 3);
+        if (back)
+        {
+            r.walkBack = true;
+            r.walkBackIdx = 3;
+            r.walkBackStart = 3;
+        }
+        auto const onRow = [&r, back] { return back ? r.walkBack : r.step == 3; };
+        CHECK(Tick(r, f) == "move 59.5 -530.0 -3.7 direct");
+        LbrsMoveMember(f, "Tanky", 60.9f, -532.8f, -1.5f, plan, 3);
+        for (int i = 0; i < 2; ++i)
+        {
+            CHECK(Tick(r, f).empty());
+            CHECK(r.notLandedRow == static_cast<std::size_t>(-1));
+        }
+        CHECK(Tick(r, f) == "walk Tanky 59.5 -530.0 -3.7 range 1.50");
+        CHECK(r.state == State::Running && onRow() && r.notLandedRow == 3);
+        std::string const seen = LbrsFinishRow106(r, f, plan, onRow);
+        CHECK(seen.find("walk Vypri 59.5 -530.0 -3.7 direct") != std::string::npos);
+    }
 }
 
 // (g) While the party stands at B nobody gathers into one point; a follower at B is sent on to C as soon as the lead has
@@ -127601,6 +127699,8 @@ int main()
     TestLbrsChainNormalPlaySameOrderLog();
     TestLbrsChainResumeMidChain();
     TestLbrsChainWalkBackReplay();
+    TestLbrsChainNormalPlayAlongTheJumpLine();
+    TestLbrsChainLeadSlipDuringWalk();
     TestLbrsPartyAtBSentOnAfterLeadCrosses();
     TestUldamanUpDirectRowDoesNotHoldFollowers();
     TestLbrsLastDropFollowedByMoveLiftsAtRowEnd();
