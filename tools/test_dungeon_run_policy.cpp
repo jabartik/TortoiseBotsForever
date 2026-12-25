@@ -14609,13 +14609,18 @@ static void TestDeadLeadRaiseTakesASecondDeadMember()
     half.dead = 1;
     half.alive = 4;
     half.deadNames = {"Cy"};
-    bool brought = false;
-    for (int i = 0; i < 60 && r.state == State::Running; ++i)
+    CHECK(RaiseTick(r, half, RaiseClear) == "bring Ann");
+    // Ann is at the lead bot: the one still down is the party's revive, with no second raise and no pause.
+    half.members = {MemberAt("Ann", 2.0f, 0.0f, 0.0f, 2.0f), MemberAt("Bo", 4.0f, 0.0f, 0.0f, 4.0f),
+        MemberAt("Di", 3.0f, 0.0f, 0.0f, 3.0f)};
+    half.maxMemberYd = 4.0f;
+    bool revived = false;
+    for (int i = 0; i < 60 && !revived && r.state == State::Running; ++i)
     {
-        brought = RaiseTick(r, half, RaiseClear) == "bring Ann" || brought;
+        revived = RaiseTick(r, half, RaiseClear) == "revive party";
         CHECK(r.ghostRescues.empty() && r.raiseSpots.empty());
     }
-    CHECK(r.state == State::Running && brought);
+    CHECK(r.state == State::Running && revived);
 }
 
 static void TestDeadLeadRaiseLandsOnlyOnAClearSpot()
