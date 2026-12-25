@@ -49,9 +49,9 @@ The plan's first step stands at 1689.600 1051.467 18.784. It needs no key and no
 - **The Monastery wings share one map.** Start the run at the Graveyard door; the plan's first step stands at the Graveyard entrance.
 - Keep 12 free bag slots per member: a run refuses to start with fewer.
 
-**Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+**Run keys.** The run of 8 December set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 
-| Key | Proof value | Shipped default | Note |
+| Key | Value on 8 December | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
@@ -83,13 +83,14 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known weak spots
 
-- **Bloodmage Thalnos's room (step 53).** All six deaths of the proof happened here, to the two phantasms (6427 and 6493). The tank died twice, the healer twice, the mage and hunter once each; the rogue survived. The run revived the party, returned to the point of step 50 and passed step 53 on the second try. It counted this as 1 near wipe and 2 lead deaths.
-- **An earlier run died at step 11.** The run before this one lost three members to the Torturer at step 11; the proof run had no death before step 53.
+- **Bloodmage Thalnos's room (step 53).** All six deaths of the run of 8 December happened here, to the two phantasms (6427 and 6493). The tank died twice, the healer twice, the mage and hunter once each; the rogue survived. The run revived the party, returned to the point of step 50 and passed step 53 on the second try. It counted this as 1 near wipe and 2 lead deaths.
+- **An earlier run died at step 11.** The run before this one lost three members to the Torturer at step 11; the run of 8 December had no death before step 53.
 - **Kill first:** the plan names 6490 as the kill-first unit.
 
 ## Proof
 
-- **Proof run (2026-12-08, level 34):** 80 of 80 steps in 34.4 minutes, both bosses dead, 0 wipes counted, 0 pauses, 0 helps, with 6 deaths all at step 53.
+- **Proof run (2026-12-23, level 34, core 0.1.44):** 80 of 80 steps in 29 minutes, 37 of 37 pulls, both bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Earlier run (2026-12-08, level 34):** 80 of 80 steps in 34.4 minutes, both bosses dead, 0 wipes counted, 0 pauses, 0 helps, with 6 deaths all at step 53.
 
 ## Known limits
 

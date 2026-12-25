@@ -72,7 +72,7 @@ those floors; the run took 101 minutes in all.
 
 ## Bosses
 
-Six boss steps ship, and the proof killed all six. No Razorfen Kraul boss carries a row on the
+Six boss steps ship, and the proof run killed all six. No Razorfen Kraul boss carries a row on the
 [boss tactics](../boss-tactics.md) page, so each fight is the party's ordinary class AI: the tank holds, the
 healer heals, and a kick is only what a class AI casts. What the plan does add is the escort each boss is
 pulled with.
@@ -88,48 +88,48 @@ pulled with.
 
 ## Rows for core 0.1.44
 
-Razorfen Kraul: the way as it is walked, gaps crossed by direct steps. Proven by one full run on core 0.1.44 at level 30: 486 of 486 steps, all six bosses, 0 deaths, 0 wipes and
-0 pauses in 101 minutes. Step numbers in the older runs on this page are those of the earlier rows.
+The rows walk the way as it is played and cross gaps by direct steps. The full run of 23 December played these rows. Step numbers in the older runs on this page are those of the earlier rows.
 
 ## Known limits
 
 - **Most of the time goes to walking.** Legs 4, 7 and 8 are long detours round the floors this world does not
-  link directly, and the proof took 115 minutes. Do not read the step count as a short run.
+  link directly, and the run of 10 December took 115 minutes. Do not read the step count as a short run.
 - **The one pause was a pull that would not come.** At step 148 (leg 4) a pack unit spawned 1.9 yards from its
   pack's centre stood 51.5 yards out and did not close within 60 seconds; the run paused and named it.
   `.tb run resume <leader>` carried the run on without moving the party. A paused step names the unit: pull it
   yourself and resume, or move past the step with `.tb run skip <leader>`.
-- **Members die to a pack's own joins.** The proof lost four members: two at step 9 and one at step 27 to the
+- **Members die to a pack's own joins.** The run of 10 December lost four members: two at step 9 and one at step 27 to the
   terrace's Agam'ar (4511) and Raging Agam'ar (4514) packs, and one at step 256 to a Quilguard Champion (4623).
   The run raised each by teleporting the released member next to the lead bot; the party is not left scattered.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`), so the plan's own
+- **Automatic crowd control was off on 10 December** (`AiPlayerbot.DungeonRunAutoCc = 0`), so the plan's own
   `cc_priority` and `cc_always` entry lists placed nothing.
 - **The stand-before-pull search is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` is forced off,
-  so its proof value (`0`) changes nothing.
+  so its value in that run (`0`) changes nothing.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk
   that is re-sent without motion and pauses a partial route as `stall:partial`.
-- **The plan row still says `draft`.** The proof is recorded on the [dungeon reference](../dungeon-reference.md)
+- **The plan row still says `draft`.** The proof run is recorded on the [dungeon reference](../dungeon-reference.md)
   page; the plan's own `comment` column changes only when the plan is exported again.
 - **If the run pauses,** read `.tb run status <leader>` for the step, fix the situation, or move past the step
-  with `.tb run skip <leader>`. A pause is not a wipe: the proof had none.
+  with `.tb run skip <leader>`. A pause is not a wipe: the proof run of 23 December had none.
 
-## The proof run
+## The proof runs
 
 | Run | Party | Result |
 | :--- | :--- | :--- |
+| Full run, 2026-12-23, ForeverCore 0.1.44 | level 30 | 486 of 486 steps in 101 minutes, 108 of 108 pulls, all six bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps. |
 | Full run, 2026-12-10 | level 30 | Plan done end to end: 449 of 449 steps, 0 wipes, 1 pause and 1 help (step 148's 4623), four member deaths revived by the run, no ASSERT; 6895 seconds (about 115 minutes). |
 
-The run's own minute cap was raised for the proof (205 instead of the default 180) so the cap could not end a
+The run's own minute cap was raised for the run of 10 December (205 instead of the default 180) so the cap could not end a
 run before the run's own limit; the run finished well inside both.
 
-## The keys the proof used
+## The keys of the 10 December run
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | Off: the run places no automatic crowd-control mark. |
 | `AiPlayerbot.DungeonRunStandPullPreCc` | `0` | Forced off by this build; the stand-before-pull search is not ported. |
 | `AiPlayerbot.DungeonRunStallGuards` | `1` | On: names a walk re-sent without motion and pauses a partial route as `stall:partial`. |
-| `AiPlayerbot.DungeonRunMaxMinutes` | `205` | The proof's time cap. The default is `720` since 1.0, so there is nothing to set. |
+| `AiPlayerbot.DungeonRunMaxMinutes` | `205` | That run's time cap. The default is `720` since 1.0, so there is nothing to set. |
 
 The other run settings stayed at the defaults of that time. See the [run leader](../dungeon-run-leader.md) for the
 whole command set and the [dungeon reference](../dungeon-reference.md) for the plan tables.

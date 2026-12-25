@@ -47,9 +47,9 @@ The plan's first step stands at 0.800 -8.230 -15.530. It needs no key and no pla
 
 - Keep 12 free bag slots per member: a run refuses to start with fewer.
 
-**Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
+**Run keys.** The run of 9 December set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
 
-| Key | Proof value | Shipped default | Note |
+| Key | Value on 9 December | Shipped default | Note |
 | :--- | :---: | :---: | :--- |
 | `AiPlayerbot.DungeonSelfClear` | `1` | `1` | Must stay on. |
 | `AiPlayerbot.DungeonRunAutoCc` | `0` | unset (off in a five-man run) | Every recorded run used `0`; nothing to set. |
@@ -89,13 +89,14 @@ The plan's own target lists are in its data rows; automatic crowd control stays 
 
 ## Known weak spots
 
-- **Hold events are normal.** The proof logged 12 hold events (a pack beside the route in which one unit never joined the fight, so the run waited 60 s). They resolved by themselves and are not pauses.
-- **The mage's own crowd control runs.** The proof logged 10 crowd-control events (Polymorph and Moon) from the mage bot; automatic run crowd control stayed off.
-- **An earlier run lost the healer once.** The previous run on the same build had one death at the Trogg pack (11318) at step 14; the proof run had none.
+- **Hold events are normal.** The run of 9 December logged 12 hold events (a pack beside the route in which one unit never joined the fight, so the run waited 60 s). They resolved by themselves and are not pauses.
+- **The mage's own crowd control runs.** The run of 9 December logged 10 crowd-control events (Polymorph and Moon) from the mage bot; automatic run crowd control stayed off.
+- **An earlier run lost the healer once.** The previous run on the same build had one death at the Trogg pack (11318) at step 14; the run of 9 December had none.
 
 ## Proof
 
-- **Proof run (2026-12-09, level 17):** the plan ended at step 78 of 78 in 33.8 minutes with all four bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Proof run (2026-12-23, level 16, core 0.1.44):** 78 of 78 steps in 31 minutes, 50 of 50 pulls, all four bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
+- **Earlier run (2026-12-09, level 17):** the plan ended at step 78 of 78 in 33.8 minutes with all four bosses dead, 0 deaths, 0 wipes, 0 pauses and 0 helps.
 
 ## Known limits
 

@@ -33,7 +33,7 @@ Uldaman is a five-man instance on map 70. The `uldaman` plan is proven end to en
 0 wipes, 0 pauses and 0 helps, in 67 minutes.
 
 - **Recommended level:** 47 for bot groups, with healing and mana potions. 44 is possible but risky at the Stone
-  Keepers. The run on ForeverCore 0.1.44 was at 47; the full-run proof below ran a level-44 party on the older core.
+  Keepers. The run on ForeverCore 0.1.44 was at 47; an earlier full run had a level-44 party on the older core.
 - **Party:** one tank, one healer and three damage dealers, all host bots.
 - **Plan:** `uldaman` (14 legs, 141 steps, 63 pulls).
 
@@ -87,37 +87,41 @@ ordinary class AI in between.
 | Lost Dwarves: Baelog (6906), Eric (6907), Olaf (6908) | 0 | The boss steps carry a kill-first order, Baelog, then Eric, then Olaf; the healer and ranged seats stand on Baelog's and Olaf's spawns. | Baelog is ranged and flees at 15 percent; nothing chases a fleeing dwarf beyond the fight. |
 | Revelosh (6910) | 1 | Healer and ranged seats at the spawn; no interrupt or avoid row. | Any cast is answered by the class AI alone. |
 | Ironaya (7228) | 3 | A step-behind row answers her Arcing Smash (8374) front cone within 10 yd. | Keep the tank facing her; the melee step behind is what keeps them out of the cone. |
-| Obsidian Sentinel (7023) | 5 | A kill-first row puts the Obsidian Shards (7209) it summons first; healer and ranged seats. | The level-44 proof lost its tank and healer here (step 50) and carried on; a lower party dies. |
+| Obsidian Sentinel (7023) | 5 | A kill-first row puts the Obsidian Shards (7209) it summons first; healer and ranged seats. | The level-44 run lost its tank and healer here (step 50) and carried on; a lower party dies. |
 | Ancient Stone Keeper (7206) | 6 | Healer and ranged seats at the spawn; no interrupt or avoid row. | Its own casts are class-AI work only. |
 | Galgann Firehammer (7291) | 7 | Interrupt rows on Flame Shock (8053) and Flame Lash (3356); an avoid-cast row on Fire Nova (11969) within 12 yd; healer and ranged seats. | Fire Nova is the one to watch if a member is out of position. |
 | Grimlok (4854) | 8 | Interrupt rows on Chain Bolt (8292) and Lightning Bolt (9532); healer, ranged and two melee seats. | Chain Bolt hits more than one member, so the interrupt is worth a manual order too. |
-| Archaedas (2748) | 13 | The event hold fights on the spot until instance data 2 reads three; a kill-first row puts the Earthen Guardians (7076) he awakens first; healer and ranged seats. | The proof ended the event at 18 percent party health with all 16 event spawns down. |
+| Archaedas (2748) | 13 | The event hold fights on the spot until instance data 2 reads three; a kill-first row puts the Earthen Guardians (7076) he awakens first; healer and ranged seats. | The level-44 run ended the event at 18 percent party health with all 16 event spawns down. |
 
 A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names it, so do not read the end
 note as a kill.
+
+## Proof
+
+- **Proof run (2026-12-23, level 47, core 0.1.44):** 141 of 141 steps in 67 minutes, 63 of 63 pulls, every plan boss dead and the Archaedas hold done, 0 deaths, 0 wipes, 0 pauses and 0 helps.
 
 ## Known limits
 
 - **The Stone Keepers empty the healer on the newer core.** The plan now rests the party to full before the ritual. With
   that, one level-47 run from step 121 to the end had no death; a level-44 run from step 98 had four deaths, and in two
   earlier tries at 44 the event cost the tank once and failed once. The run on ForeverCore 0.1.44 is the first full run with this change.
-- **The proof lost two members at step 50** (the Obsidian Sentinel): the tank and then the healer, with no wipe.
+- **The level-44 run lost two members at step 50** (the Obsidian Sentinel): the tank and then the healer, with no wipe.
   The run carried on; a party below level 44 should expect more.
 - **The lane Stone Steward alone was not exercised.** Leg 12's step 131 pulls the Stone Steward at its lane node
-  before the next pack, but in this run it stayed 51 yd away and 13 yd below the lane, outside the pull's 20-yd
+  before the next pack, but in the level-44 run it stayed 51 yd away and 13 yd below the lane, outside the pull's 20-yd
   band, and joined the next pack instead. The step is in the plan and was not what the fight proved.
-- **One pause:** before a direct step (step 42) the party did not gather within 30 s and the run paused; one
+- **One pause in the level-44 run:** before a direct step (step 42) the party did not gather within 30 s and the run paused; one
   `.tb run resume` regrouped it and the run finished. A pause is not a wipe.
-- **Automatic crowd control was off in the proof** (`AiPlayerbot.DungeonRunAutoCc = 0`). The run placed no
+- **Automatic crowd control was off in the level-44 run** (`AiPlayerbot.DungeonRunAutoCc = 0`). The run placed no
   automatic mark; the plan's crowd-control lists were not used.
 - **The stand search before a pull is not in this build.** `AiPlayerbot.DungeonRunStandPullPreCc` is not read, so
-  its proof value (`0`) changes nothing; the plan's own authored stand pulls are the only ones that happen.
+  its value in that run (`0`) changes nothing; the plan's own authored stand pulls are the only ones that happen.
 - **A stalled walk is named, not hidden.** With `AiPlayerbot.DungeonRunStallGuards = 1` the run names a walk that
   is re-sent without motion and pauses a partial route as `stall:partial`.
 - **If the run pauses,** read `.tb run status <leader>` for the step and the reason, fix the situation, or move
   past the step with `.tb run skip <leader>`. `.tb run resume` retries the step.
 
-## The keys the proof used
+## The keys of the level-44 run
 
 | Key | Value | What it does in the run |
 | :--- | :---: | :--- |
