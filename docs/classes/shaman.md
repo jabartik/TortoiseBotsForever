@@ -39,7 +39,7 @@ The shaman tank spec is Not on ForeverCore yet.
 - Casts *Stormstrike* on cooldown to amplify nature burst.
 - With five *Maelstrom Weapon* charges, casts the instant *Lightning Bolt* before *Earth Shock*.
 - Saves *Rage of the Farseer* (talent) for bosses, enemy players and strong fights.
-- Cycles *Flame Shock* for periodic damage and *Earth Shock* for burst damage; *Earth Shock* stays off below 40% mana (interrupts are exempt), while *Flame Shock* and *Stormstrike* keep running.
+- Cycles *Flame Shock* for periodic damage and *Earth Shock* for burst damage; *Earth Shock* is cast only while the mana left after it still pays one *Flame Shock* (interrupts are exempt), while *Flame Shock* and *Stormstrike* keep running.
 - Off-heals allies at 20–50% health with *Healing Wave* per [off-healing rules](overview.md#shared-bot-behaviors) (the `offheal` default kit, `AiPlayerbot.EnableOffSpecStrategies`).
 
 ### Elemental (Ranged DPS)

@@ -11,7 +11,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Protection warrior bots now cast Thunder Clap whenever it is ready against 3 or more enemies, not only when the target lost the debuff (five-player parties only, not raids; beside a second tank only the one holding the pack)
 - Protection paladin bots now use Swift Judgement with Seal of Fury as a second taunt while Judgement is on cooldown (with Seal of Fury up it was never used at all)
 - Shaman bots drop and keep their own totems when nobody else in the group is within 100 yd, instead of refusing every totem slot as useless: enhancement shamans now place Searing, Windfury, Strength of Earth and Mana Spring for themselves in that case (the dummy traces refused totem rows 34 to 46 times per fight); only fire totems wait beside a sleeping hostile pack (within 20 yd; neutral creatures do not count), air, water and earth totems may stand beside idle creatures, and player totem orders pass the guard and the fire mana floor; an enhancement or tank shaman counts himself as a melee fighter, so Windfury and Strength of Earth stay for him beside casters
-- Enhancement shamans cast Earth Shock only above 40 % mana, except to interrupt a cast; Flame Shock and Stormstrike keep going below it (the dummy traces were under 10 % mana for 19 % of the fight)
+- Enhancement and tank shaman bots cast Earth Shock only while the mana left still pays one Flame Shock, except to interrupt a cast (they ran dry on Earth Shock; a first 40 % mana floor cost damage and the saved mana stayed unused)
 - Bots: a stealthed rogue or prowling cat druid now walks to its formation place beside a player who leads his own bots instead of standing still until he leaves the place's reach (a bot-led run is unchanged)
 - Player-tank guide: the end line counts a step walked past as passed even when it is killed later
 - Player-tank guide, run start and player-led runs: a step is named in plain words by kind (wait, move, talk, use, open, rest, ...), never the row's comment or internal kind name
@@ -404,7 +404,6 @@ All notable changes to TortoiseBotsForever are documented here.
 - A druid's *Innervate* passes over a member about to die (under `AiPlayerbot.CriticalHealth`).
 - Feral bears Bash casts when no party kick is ready, and keep rage for it while a caster attacks.
 - Shaman bots drop and keep their own totems when nobody else of the group is near; only fire totems wait beside a sleeping group
-- Enhancement shamans cast Earth Shock only above 40 % mana, except to interrupt a cast
 
 ### World and economy
 
