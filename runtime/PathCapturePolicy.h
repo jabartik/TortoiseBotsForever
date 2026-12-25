@@ -46,6 +46,8 @@ struct Sample
     bool casting = false;      // a spell is being cast or channelled
     bool arrived = false;      // the newest request was refused because the bot is already there
     uint32_t map = 0;
+    bool wanted = false;       // `to` is what the newest request asked for, and belongs to the running spline or was refused
+    Point to;
 };
 
 struct Record
@@ -56,6 +58,8 @@ struct Record
     std::vector<Point> points;  // at most kMaxPoints; the last is the farthest the path reaches
     uint64_t progressMs = 0;    // when the bot last moved on
     bool stalled = false;
+    bool hasTo = false;         // the destination asked for is known
+    Point to;
 };
 
 inline float Distance2d(Point const& a, Point const& b)
@@ -120,6 +124,7 @@ public:
             bool const shown = st.Shown();
             st.points.clear();
             st.reach.clear();
+            st.hasTo = false;
             st.map = s.map;
             st.tries = s.tries;
             st.splineId = running ? 0 : s.splineId;
@@ -141,6 +146,8 @@ public:
         if (!newSpline && s.splineId && !running)
             st.splineId = s.splineId;
         std::string const reach = ReachOf(s);
+        // A destination stands while its walk runs, or while the request for it is still being made.
+        bool const wanted = s.wanted && (running || (asked && !s.casting));
         // A request that found nothing launches no spline.
         bool const nothing = !newSpline && asked && reach == "none";
         bool changed = false;
@@ -166,6 +173,7 @@ public:
             {
                 st.points.clear();
                 st.reach.clear();
+                st.hasTo = false;
                 st.lastPos = s.pos;
                 st.progressMs = nowMs;
                 st.asks = 0;
@@ -188,6 +196,13 @@ public:
                     nowMs - st.progressMs >= kStallAfterMs && Distance2d(s.pos, st.points.back()) > kArrivedYd * kArrivedYd)
                     changed = st.stalled = true;
             }
+        }
+        if (wanted != st.hasTo || (wanted && Distance2d(s.to, st.to) > kProgressYd * kProgressYd))
+        {
+            st.hasTo = wanted;
+            if (wanted)
+                st.to = s.to;
+            changed = true;
         }
         return changed && Fill(guid, st, out);
     }
@@ -216,7 +231,7 @@ public:
 private:
     struct State
     {
-        bool Shown() const { return !points.empty() || !reach.empty(); }
+        bool Shown() const { return !points.empty() || !reach.empty() || hasTo; }
 
         uint32_t tries = 0;
         uint32_t requests = 0;
@@ -229,6 +244,8 @@ private:
         uint32_t map = 0;
         bool stalled = false;
         bool sent = false;
+        bool hasTo = false;
+        Point to;
     };
     // Copies the record out; one with no points and no verdict takes the bot's record back.
     static bool Fill(uint64_t guid, State& st, Record& out)
@@ -239,6 +256,8 @@ private:
         out.points = st.points;
         out.progressMs = st.progressMs;
         out.stalled = st.stalled;
+        out.hasTo = st.hasTo;
+        out.to = st.to;
         st.sent = st.Shown();
         return true;
     }
@@ -283,7 +302,14 @@ inline std::string BuildPayload(int protocolVersion, uint64_t session, uint64_t 
             std::snprintf(buf, sizeof(buf), "%s[%.1f,%.1f,%.1f]", p ? "," : "", r.points[p].x, r.points[p].y, r.points[p].z);
             out += buf;
         }
-        out += "]}";
+        out += "]";
+        if (r.hasTo)
+        {
+            char buf[80];
+            std::snprintf(buf, sizeof(buf), ",\"to\":[%.1f,%.1f,%.1f]", r.to.x, r.to.y, r.to.z);
+            out += buf;
+        }
+        out += "}";
     }
     return out + "]}";
 }

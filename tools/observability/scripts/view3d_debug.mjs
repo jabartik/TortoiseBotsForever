@@ -404,6 +404,16 @@ assert.deepEqual(view.errors, []);
   assert.equal(lines(), 2, "the selected bot's path too");
   assert.match(boxText("v3d-facts"), /Walking: a full path was found · 3 move requests/);
   api.state.popoverUnitId = "";
+  // Where it was asked to go: a mark there and a dashed line from the path's end; a refused move has no path at all.
+  const short = unit({ id: "3", name: "Mage", x: 4, path: { st: "partial", n: 7, p: [[4, 0, 0], [8, 2, 0]], to: [30, 2, 0] } });
+  api.applyAnswer(frame([tank, short], { run }));
+  const dashed = () => api.pathGroup.children.filter((c) => c.isLine && c.material.isLineDashedMaterial).length;
+  assert.equal(dashed(), 1, "a dashed line to the destination");
+  assert.equal(api.pathGroup.children.length, 5, "path, farthest point, dashed line, destination mark, words");
+  api.applyAnswer(frame([tank, unit({ id: "3", name: "Mage", x: 4, path: { n: 7, p: [], to: [30, 2, 0] } })], { run }));
+  assert.equal(dashed(), 1);
+  assert.equal(api.pathGroup.children.length, 3, "dashed line from the bot, destination mark, words");
+  assert.equal(Debug.pathLine({ x: 0, y: 0, path: { n: 1, p: [], to: [30, 40, 0] } }), "Walking: move refused · asked to go 50 yd away · 1 move request");
   api.applyAnswer(frame([unit(), mage, tank].slice(0, 1), { run }));
   assert.equal(api.pathGroup.children.length, 0, "no record, nothing drawn");
   assert.deepEqual(view.errors, []);

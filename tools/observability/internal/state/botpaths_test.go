@@ -37,6 +37,10 @@ func TestBotPaths(t *testing.T) {
 	if got := s.BotPaths(); len(got) != 1 {
 		t.Fatalf("an empty record takes the bot's record back: %+v", got)
 	}
+	s.ApplyBotPaths(pay(5, 2600, model.BotPath{GUID: 2, To: &[3]float64{4, 5, 6}}))
+	if got := s.BotPaths(); len(got) != 2 || got[2].To == nil || got[2].To[0] != 4 || len(got[2].Points) != 0 {
+		t.Fatalf("a destination alone is a record: %+v", got)
+	}
 	c.Advance(time.Hour)
 	if got := s.BotPaths(); len(got) != 0 {
 		t.Fatalf("an hour old: %+v", got)

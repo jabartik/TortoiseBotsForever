@@ -361,10 +361,13 @@
   function pathLine(u) {
     const path = u && u.path;
     if (!path) return "";
+    const walks = Array.isArray(path.p) && path.p.length > 0;
     const verdict = path.st === "partial" ? "the path stops short (partial)" : path.st === "none" ? "no path found" :
-      path.st === "reached" ? "a full path was found" : "on a path";
+      path.st === "reached" ? "a full path was found" : walks || !path.to ? "on a path" : "move refused";
+    const away = path.to ? Math.round(Math.hypot((+path.to[0] || 0) - (+u.x || 0), (+path.to[1] || 0) - (+u.y || 0))) : 0;
     const n = Math.max(0, Math.trunc(+path.n) || 0), stalled = Math.trunc(+path.stall_s) || 0;
-    return "Walking: " + verdict + (stalled > 0 ? " · no progress for " + stalled + " s" : "") +
+    return "Walking: " + verdict + (path.to ? " · asked to go " + away + " yd away" : "") +
+      (stalled > 0 ? " · no progress for " + stalled + " s" : "") +
       " · " + n + " move request" + (n === 1 ? "" : "s");
   }
 

@@ -52,8 +52,8 @@ func (s *Store) ApplyBotPaths(p *model.BotPathsPayload) bool {
 		default:
 			path.Reach = ""
 		}
-		// No points and no verdict: the bot left its run or fight, and the record is taken back.
-		if len(path.Points) == 0 && path.Reach == "" {
+		// No points, verdict or destination: the record is taken back.
+		if len(path.Points) == 0 && path.Reach == "" && path.To == nil {
 			delete(st.paths, path.GUID)
 			continue
 		}
@@ -78,7 +78,7 @@ func (s *Store) BotPaths() map[uint32]model.View3DPath {
 			delete(st.paths, guid)
 			continue
 		}
-		v := model.View3DPath{Points: b.p.Points, Reach: b.p.Reach, Requests: b.p.Requests}
+		v := model.View3DPath{Points: b.p.Points, Reach: b.p.Reach, Requests: b.p.Requests, To: b.p.To}
 		if b.p.StallMS > 0 {
 			v.StallS = uint32((b.p.StallMS + uint64(age.Milliseconds())) / 1000)
 		}

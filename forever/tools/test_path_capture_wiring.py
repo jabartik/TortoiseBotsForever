@@ -41,10 +41,34 @@ for banned in ("PathGenerator", "getPathTo", "CalculatePath", "MovePoint", "Move
                "setPath", "->Set(", ".Set(", "MoveSplineInit"):
     check(banned not in send, f"SendPaths must not use {banned}")
 check(not re.search(r"\bmove\.\w+\s*(=[^=]|\+\+|\.clear)", send), "the movement memory is only read")
-# The movement code itself knows nothing of the capture.
-for path in (ROOT / "ai/playerbot").rglob("*.cpp"):
+# The movement code: the destination MoveTo2 was asked for is noted by exactly two writes behind the switch, and read by none.
+MOVE = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text(encoding="utf-8")
+SWITCH = "if (TortoiseBots::PathCapture::noteRequests.load(std::memory_order_relaxed))\n"
+ASKED = ("    " + SWITCH + "    {\n        lastMove.requestedEnd = endPosRequested;\n"
+         "        lastMove.requestedTry = lastMove.moveTries;\n        lastMove.requestedSplineId = 0;\n    }\n")
+LAUNCHED = "    " + SWITCH + "        lastMove.requestedSplineId = dispatchLaunched ? lastMove.splineId : 0;\n"
+start = MOVE.index("bool MovementAction::MoveTo2(")
+move_to = MOVE[start:MOVE.index("\n}\n", start)]
+check(move_to.count(ASKED) == 1 and "++lastMove.moveTries;" in move_to.split(ASKED)[0], "the destination is noted after the try is counted")
+check(move_to.count(LAUNCHED) == 1 and move_to.index(LAUNCHED) > move_to.index("DispatchMovement("),
+      "and the spline after the dispatch")
+left = MOVE.replace(ASKED, "").replace(LAUNCHED, "")
+for word in ("requestedEnd", "requestedTry", "requestedSplineId", "noteRequests"):
+    check(word not in left, f"MovementActions.cpp uses {word} outside the two writes")
+MEMORY = "ai/playerbot/strategy/values/LastMovementValue.h"
+for path in (ROOT / "ai/playerbot").rglob("*"):
+    if path.suffix not in (".cpp", ".h") or path.name == "MovementActions.cpp":
+        continue
     text = path.read_text(encoding="utf-8", errors="replace")
-    check("PathCapture" not in text, f"{path.name} mentions PathCapture")
+    if path.relative_to(ROOT).as_posix() == MEMORY:
+        text = re.sub(r"^ *(requestedEnd|requestedTry|requestedSplineId) = other\.\1;\n", "", text, flags=re.M)
+        text = re.sub(r"^ *(WorldPosition requestedEnd|uint32 requestedTry = 0|uint32 requestedSplineId = 0);\n", "", text, flags=re.M)
+        text = re.sub(r"^ *//.*\n", "", text, flags=re.M)
+    for word in ("requestedEnd", "requestedTry", "requestedSplineId", "noteRequests", "PathCapture"):
+        check(word not in text, f"{path.name} mentions {word}")
+check("PC::noteRequests.store(s.pathCapture" in body("LoadFeeds"), "the switch follows the key")
+check("move.requestedSplineId == sample.splineId" in send and "move.requestedTry == move.moveTries" in send,
+      "sent only for the walk it launched or a refused newest try")
 
 for what in failed:
     print("FAIL:", what)

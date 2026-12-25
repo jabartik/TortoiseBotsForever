@@ -163,6 +163,42 @@ int main()
     held.tries = 9;
     Check(done.Observe(1, 3000, held, r) && r.points.empty(), "there: a refusal for being there is no request to move");
 
+    // The destination asked for: with the walk it launched, when it changes, and for a refused newest try.
+    Tracker dest;
+    Sample to = At(0, 50, Line(10));
+    to.tries = 1;
+    to.wanted = true;
+    to.to = {40.0f, 0.0f, 0.0f};
+    Check(dest.Observe(1, 1000, to, r) && r.hasTo && r.to.x == 40.0f, "to: sent with its walk");
+    to.pos.x = 3;
+    Check(!dest.Observe(1, 3000, to, r), "to: the same destination is no change");
+    to.pos.x = 6;
+    to.to.x = 60.0f;
+    Check(dest.Observe(1, 5000, to, r) && r.to.x == 60.0f, "to: another destination is a change");
+    to.pos.x = 9;
+    to.wanted = false;
+    Check(dest.Observe(1, 7000, to, r) && !r.hasTo && !r.points.empty(), "to: unknown again, the path stays");
+    Sample refused = At(9, 0, {});
+    refused.finished = true;
+    refused.tries = 2;
+    refused.wanted = true;
+    refused.to = {70.0f, 0.0f, 0.0f};
+    Check(dest.Observe(1, 9000, refused, r) && r.hasTo && r.to.x == 70.0f, "to: a refused newest try after a walk");
+    Check(dest.Observe(1, 11000, refused, r) && !r.hasTo && r.points.empty(), "to: taken back once nothing asks again");
+    Check(!dest.Observe(1, 13000, refused, r), "to: and stays away");
+    Tracker never;
+    Sample idle2 = At(0, 0, {});
+    idle2.finished = true;
+    Check(!never.Observe(1, 1000, idle2, r), "to: nothing yet");
+    idle2.tries = 1;
+    idle2.wanted = true;
+    idle2.to = {25.0f, 0.0f, 0.0f};
+    Check(never.Observe(1, 3000, idle2, r) && r.hasTo && r.points.empty() && !*r.reach, "to: a refused try with no walk at all");
+
+    refused.tries = 3;
+    refused.casting = true;
+    Check(!dest.Observe(1, 15000, refused, r), "to: not shown for a bot that is casting");
+
     tracker.Keep({1});
     Check(tracker.Size() == 1, "bots no longer watched are forgotten");
 
@@ -173,13 +209,17 @@ int main()
     records[0].stalled = true;
     records[0].progressMs = 2000;
     records[0].points = {{1.25f, -2.0f, 3.0f}};
+    records[0].hasTo = true;
+    records[0].to = {4.0f, 5.0f, 6.0f};
     std::string const json = BuildPayload(12, 5, 6, 100, 7000, "Au\"ra", 525, records);
     Check(json == "{\"v\":12,\"fmt\":1,\"session\":5,\"seq\":6,\"ts\":100,\"ts_ms\":7000,\"type\":\"BOT_PATHS\",\"commander\":\"Au\\\"ra\","
-                  "\"commander_guid\":525,\"paths\":[{\"g\":808,\"n\":4,\"st\":\"partial\",\"stall_ms\":5000,\"p\":[[1.2,-2.0,3.0]]}]}",
+                  "\"commander_guid\":525,\"paths\":[{\"g\":808,\"n\":4,\"st\":\"partial\",\"stall_ms\":5000,\"p\":[[1.2,-2.0,3.0]],\"to\":[4.0,5.0,6.0]}]}",
         "the datagram");
     records.assign(100, records[0]);
     for (Record& record : records)
         record.points = std::vector<Point>(kMaxPoints, Point{-12345.6f, -12345.6f, -1234.5f});
+    for (Record& record : records)
+        record.to = Point{-12345.6f, -12345.6f, -1234.5f};
     Check(BuildPayload(12, 5, 6, 100, 7000, "Aura", 525, records).size() < 60000, "the worst case fits one datagram");
 
     if (failed)

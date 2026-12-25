@@ -1672,6 +1672,7 @@ type BotPath struct {
 	Reach    string       `json:"st,omitempty"`
 	StallMS  uint64       `json:"stall_ms,omitempty"`
 	Points   [][3]float64 `json:"p"`
+	To       *[3]float64  `json:"to,omitempty"` // where the newest request wanted to go, when that is known
 }
 
 // View3DPath is that record on a unit of the frame; StallS is the seconds without progress as of this answer.
@@ -1680,6 +1681,7 @@ type View3DPath struct {
 	Reach    string       `json:"st,omitempty"`
 	Requests uint32       `json:"n"`
 	StallS   uint32       `json:"stall_s,omitempty"`
+	To       *[3]float64  `json:"to,omitempty"`
 }
 
 // View3DExpected is one creature spawn a pull step expects: the database spawn id (what a unit's spawn is compared with),

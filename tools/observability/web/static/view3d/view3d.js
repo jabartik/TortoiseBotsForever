@@ -7132,6 +7132,7 @@ function syncPackRings(pack) {
 const pathGroup = new THREE.Group();
 scene.add(pathGroup);
 const pathEndGeo = new THREE.OctahedronGeometry(0.45);
+const pathToGeo = new THREE.TorusGeometry(0.6, 0.12, 8, 20).rotateX(Math.PI / 2);
 let pathSig = "";
 
 function pathLabel(u) {
@@ -7159,13 +7160,17 @@ function pathTag(text, color) {
 
 function syncPaths(units) {
   const wanted = [];
+  const spot = (p) => {
+    const at = Core.worldPos(+p[0] || 0, +p[1] || 0, +p[2] || 0);
+    return [Math.round(at.x * 2) / 2, Math.round(at.y * 2) / 2, Math.round(at.z * 2) / 2];
+  };
   for (const u of units) {
     const path = u.path;
-    if (!path || !Array.isArray(path.p) || !path.p.length) continue;
-    const label = pathLabel(u);
+    if (!path || !Array.isArray(path.p) || (!path.p.length && !path.to)) continue;
+    // A destination with no path under it is a refused move.
+    const label = pathLabel(u) || (!path.p.length ? "refused" : "");
     if (!label && String(u.id) !== String(state.popoverUnitId)) continue;
-    const points = path.p.slice(0, 32).map((p) => Core.worldPos(+p[0] || 0, +p[1] || 0, +p[2] || 0));
-    wanted.push([label, points.map((p) => [Math.round(p.x * 2) / 2, Math.round(p.y * 2) / 2, Math.round(p.z * 2) / 2])]);
+    wanted.push([label, path.p.slice(0, 32).map(spot), path.to ? spot(path.to) : null, path.p.length ? null : spot([u.x, u.y, u.z])]);
   }
   const sig = JSON.stringify(wanted);
   if (sig === pathSig) return;
@@ -7176,25 +7181,36 @@ function syncPaths(units) {
     if (child.material.map) child.material.map.dispose();
     child.material.dispose();
   }
-  for (const [label, points] of wanted) {
+  const lift = (p, dy) => new THREE.Vector3(p[0], p[1] + dy, p[2]);
+  for (const [label, points, to, from] of wanted) {
     const color = label ? "#f5b041" : "#60a5fa";
     const look = { color: label ? 0xf5b041 : 0x60a5fa, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false, toneMapped: false };
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points.map((p) => new THREE.Vector3(p[0], p[1] + 0.3, p[2]))),
-      new THREE.LineBasicMaterial(look));
-    line.renderOrder = 4;
-    const [x, y, z] = points[points.length - 1];
-    const end = new THREE.Mesh(pathEndGeo, new THREE.MeshBasicMaterial(look));
-    end.position.set(x, y + 0.5, z);
-    end.renderOrder = 4;
-    pathGroup.add(line, end);
+    const add = (thing, order) => { thing.renderOrder = order; pathGroup.add(thing); };
+    const mark = (geometry, p) => {
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial(look));
+      mesh.position.copy(lift(p, 0.5));
+      add(mesh, 4);
+    };
+    const end = points.length ? points[points.length - 1] : from;
+    if (points.length) {
+      add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points.map((p) => lift(p, 0.3))), new THREE.LineBasicMaterial(look)), 4);
+      mark(pathEndGeo, end);
+    }
+    // Where it was asked to go: a dashed line over what the path does not cover, and a mark there.
+    if (to) {
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([lift(end, 0.3), lift(to, 0.3)]),
+        new THREE.LineDashedMaterial({ ...look, dashSize: 1, gapSize: 0.8 }));
+      line.computeLineDistances();
+      add(line, 4);
+      mark(pathToGeo, to);
+    }
     if (label) {
       const tag = new THREE.Sprite(new THREE.SpriteMaterial({
         map: pathTag(label, color), transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
       }));
-      tag.position.set(x, y + 1.8, z);
+      tag.position.copy(lift(end, 1.8));
       tag.scale.set(6.4, 0.8, 1);
-      tag.renderOrder = 6.4;
-      pathGroup.add(tag);
+      add(tag, 6.4);
     }
   }
   invalidate();

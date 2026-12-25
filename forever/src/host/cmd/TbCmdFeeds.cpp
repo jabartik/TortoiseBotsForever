@@ -53,6 +53,7 @@
 
 #include "runtime/BossWindowSignal.h"
 #include "runtime/PathCapturePolicy.h"
+#include "runtime/PathRequestSwitch.h"
 #include "runtime/ReadyCheckPolicy.h"
 #include "runtime/SpellShape.h"
 #include "runtime/WhyTrace.h"
@@ -1049,6 +1050,7 @@ void LoadFeeds()
     State& s = Get();
     s.enabled = sConfigMgr->GetBoolDefault("TortoiseBots.Commander.Feeds", true);
     s.pathCapture = sConfigMgr->GetBoolDefault("TortoiseBots.Dashboard.PathCapture", false);
+    PC::noteRequests.store(s.pathCapture, std::memory_order_relaxed);
     if (!s.pathCapture)
         s.paths.Clear();
     s.mobRange = FD::ClampRange(float(sConfigMgr->GetIntDefault("TortoiseBots.Commander.MobRange", int32(FD::kDefaultMobRange))),
@@ -1144,6 +1146,14 @@ void SendPaths(CT::BindingInfo const& binding, bool watched)
                 G3D::Vector3 const& p = spline.getPoint(i);
                 sample.path.push_back({ p.x, p.y, p.z });
             }
+        }
+        // The destination asked for, only when it is this walk's (the newest request launched it) or that request was refused.
+        bool const launched = move.requestedSplineId && move.requestedSplineId == sample.splineId;
+        bool const refused = move.requestedTry && move.requestedTry == move.moveTries && move.moveFailReason != ai::MOVE_FAIL_NONE && !sample.arrived;
+        if ((launched || refused) && move.requestedEnd.GetMapId() == bot->GetMapId())
+        {
+            sample.wanted = true;
+            sample.to = { move.requestedEnd.getX(), move.requestedEnd.getY(), move.requestedEnd.getZ() };
         }
         PC::Record record;
         if (s.paths.Observe(info.id, uint64_t(tsMs), sample, record))
