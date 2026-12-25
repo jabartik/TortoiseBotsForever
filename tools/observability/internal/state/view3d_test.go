@@ -338,3 +338,31 @@ func TestView3DFrameCarriesAppearance(t *testing.T) {
 		}
 	}
 }
+
+// The roster says when a bot's AI is not running and when the passive strategy is on, so the 3D view can say why it
+// does not attack.
+func TestView3DFrameSaysWhyABotIsIdle(t *testing.T) {
+	c := newClock()
+	s := newTestStore(c)
+	off := view3dBot(1, "Off", 70, 5, 0, 0)
+	off.Engine, off.EngineState = "off", "spike (master away)"
+	calm := view3dBot(2, "Calm", 70, 5, 1, 0)
+	calm.Engine, calm.EngineState, calm.Strategy, calm.StrategiesNC = "on", "combat", "tank assist, passive", "follow, passive"
+	quiet := view3dBot(3, "Quiet", 70, 5, 2, 0)
+	quiet.Engine, quiet.Strategy, quiet.StrategiesNC = "on", "dps assist, passivex", "passive"
+	publishRoster(s, 1, off, calm, quiet)
+
+	byID := map[string]model.View3DUnit{}
+	for _, u := range s.View3DFrame(70, 5, 1, MaxView3DUnits).Units {
+		byID[u.ID] = u
+	}
+	if byID["1"].AIOff != "spike (master away)" || byID["1"].Passive != "" {
+		t.Errorf("engine off: %+v", byID["1"])
+	}
+	if byID["2"].AIOff != "" || byID["2"].Passive != "co nc" {
+		t.Errorf("passive in both: %q %q", byID["2"].AIOff, byID["2"].Passive)
+	}
+	if byID["3"].Passive != "nc" {
+		t.Errorf("a whole strategy name only, and the list it is on: %q", byID["3"].Passive)
+	}
+}

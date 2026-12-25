@@ -431,6 +431,11 @@
         sk: !!s.sk,
       });
     }
+    const expected = [];
+    for (const e of Array.isArray(raw.expected) ? raw.expected.slice(0, 40) : []) {
+      const spawn = e ? Math.trunc(+e.spawn) || 0 : 0;
+      if (spawn > 0) expected.push({ spawn, n: cleanText(e.n || "", 72), x: +e.x || 0, y: +e.y || 0, z: +e.z || 0 });
+    }
     const plan = cleanText(raw.plan || "", 96);
     return {
       plan,
@@ -445,6 +450,7 @@
       note: cleanText(raw.note || "", 180),
       commander: cleanText(raw.commander || "", 48),
       plan_steps: planSteps,
+      expected, expected_cut: !!raw.expected_cut,
     };
   }
 

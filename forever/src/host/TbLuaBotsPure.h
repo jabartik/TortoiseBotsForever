@@ -389,7 +389,7 @@ enum : int
     RunKindDone = 1,   // RUN_STOPPED with `done`
     RunKindStop = 2,   // RUN_STOPPED with `stopped`
     RunKindLost = 3,   // RUN_LOST: rows were dropped before this one (never a ring kind)
-    RunKindHook = 4,   // RUN_HOOK (mapped only when the engine is built with run hooks, FL_BOT_API_RUN_HOOK)
+    RunKindHook = 4,   // RUN_HOOK (the provider gates it on the engine's hook support)
     RunKindSkip = -1
 };
 
@@ -401,12 +401,118 @@ inline int RunKind(std::string const& kind)
         return RunKindDone;
     if (kind == "stop")
         return RunKindStop;
-#ifdef FL_BOT_API_RUN_HOOK
     if (kind == "hook")
         return RunKindHook;
-#endif
     return RunKindSkip;
 }
+
+// Whether the engine may receive run hooks now: the provider registered successfully, the module is enabled, the run
+// did not shut down, the engine has pumped the provider and the last pump is recent. A disabled ForeverLua module never
+// pumps its world script, so a stale heartbeat is the runtime evidence that nothing would take a hook row's event.
+constexpr std::uint32_t kEnginePumpStaleMs = 5000;
+inline bool RunHooksUsable(bool registered, bool available, bool shutdown, bool enginePumpSeen,
+    std::uint32_t nowMs, std::uint32_t lastPumpMs)
+{
+    if (!registered || !available || shutdown || !enginePumpSeen)
+        return false;
+    return static_cast<std::uint32_t>(nowMs - lastPumpMs) <= kEnginePumpStaleMs;
+}
+
+// Flattens and bounds a Lua hook error so single-line run notes and `.tb run events` records never break on newlines.
+constexpr size_t kMaxRunHookErrorBytes = 160;
+inline std::string SanitizeRunHookError(std::string const& raw)
+{
+    std::string clean;
+    clean.reserve(raw.size() < kMaxRunHookErrorBytes ? raw.size() : kMaxRunHookErrorBytes);
+    bool lastSpace = true;
+    for (char const c : raw)
+    {
+        char const ch = (c == '\r' || c == '\n' || c == '\t') ? ' ' : c;
+        if (ch == ' ')
+        {
+            if (lastSpace)
+                continue;
+            lastSpace = true;
+        }
+        else
+            lastSpace = false;
+        if (clean.size() >= kMaxRunHookErrorBytes)
+        {
+            if (clean.size() > 3)
+                clean.replace(clean.size() - 3, 3, "...");
+            break;
+        }
+        clean.push_back(ch);
+    }
+    while (!clean.empty() && clean.back() == ' ')
+        clean.pop_back();
+    return clean.empty() ? std::string("Lua error") : clean;
+}
+
+// Bounded queue of Lua errors reported back by Tortulua for `lua` plan rows so a failed hook ends the row cleanly.
+constexpr size_t kMaxHookErrors = 256;
+struct HookErrorRow
+{
+    GuidHalves leader;
+    std::string plan;
+    int32_t step = -1;
+    int32_t leg = -1;
+    std::string hook;
+    std::string error;
+};
+
+class HookErrorQueue
+{
+public:
+    void Push(GuidHalves const& leader, std::string const& plan, int32_t step, int32_t leg,
+        std::string const& hook, std::string const& error)
+    {
+        std::string const clean = SanitizeRunHookError(error);
+        for (HookErrorRow& row : _rows)
+        {
+            if (row.leader == leader && row.plan == plan && row.step == step && row.leg == leg && row.hook == hook)
+            {
+                row.error = clean;
+                return;
+            }
+        }
+        if (_rows.size() >= kMaxHookErrors)
+            _rows.erase(_rows.begin());
+        _rows.push_back(HookErrorRow{leader, plan, step, leg, hook, clean});
+    }
+
+    bool Take(GuidHalves const& leader, std::string const& plan, int32_t step, int32_t leg,
+        std::string const& hook, std::string& errorOut)
+    {
+        for (auto it = _rows.begin(); it != _rows.end(); ++it)
+        {
+            if (it->leader == leader && it->plan == plan && it->step == step && it->leg == leg && it->hook == hook)
+            {
+                errorOut = it->error;
+                _rows.erase(it);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void Clear(GuidHalves const& leader, std::string const& plan, int32_t step, int32_t leg, std::string const& hook)
+    {
+        for (auto it = _rows.begin(); it != _rows.end();)
+        {
+            if (it->leader == leader && it->plan == plan && it->step == step && it->leg == leg && it->hook == hook)
+                it = _rows.erase(it);
+            else
+                ++it;
+        }
+    }
+
+    void ClearAll() { _rows.clear(); }
+    size_t Size() const { return _rows.size(); }
+
+private:
+    std::vector<HookErrorRow> _rows;
+};
 
 // One event the provider hands the engine. `seq` is the stream's own number (1, 2, 3 ... in delivery order), so a consumer
 // can tell that rows are missing even when the survivors still look plausible. A Lost row carries in `lost` how many rows

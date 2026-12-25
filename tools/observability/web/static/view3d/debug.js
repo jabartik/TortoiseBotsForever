@@ -8,6 +8,10 @@
   const RESULTS = { O: "ok", F: "failed", I: "impossible", U: "useless", P: "waiting on a prerequisite", V: "vetoed" };
   const CC = { s: "stunned", c: "confused", f: "fleeing", r: "rooted" };
   const REST = { d: "drinking", e: "eating" };
+  // The module's short codes for a refused cast (runtime/CommanderTelemetry.h); an unknown code is not put into words.
+  const REFUSED = { oom: "out of mana or rage", range: "out of range", los: "no line of sight", cd: "on cooldown",
+    moving: "cannot cast while moving", casting: "another cast is running", "no-item": "a required item is missing",
+    "no-target": "no valid target" };
   const MARK_KINDS = { death: "Death", wipe: "Wipe", pause: "Pause", stall: "Stall", switch: "Left the tank", late: "Joined late", gap: "Gap" };
   const EXPENDABLE = { late: true, switch: true }; // dropped first when the list is full
 
@@ -45,6 +49,43 @@
       current: run.label || (cur ? cur.c || cur.n : "") || "",
       next: steps.filter((s) => s.i > run.step && !s.sk).slice(0, 3).map(text),
     };
+  }
+
+  // Whether a bot attacks, and if not why, in one line. Every word comes from a field of the feed; where none says why,
+  // the line says that the reason is not known.
+  function attackLine(u, byId) {
+    if (!isParty(u) || u.player) return "";
+    const no = (why) => "Not attacking: " + why;
+    if (u.dead) return no("dead");
+    if (u.mc) return no("charmed or mind controlled");
+    if (u.cc === "s" || u.cc === "c" || u.cc === "f") return no(CC[u.cc]);
+    const spell = clean(castName(u), 48);
+    if (spell) {
+      const c = u.cast_info || {};
+      const at = c.target ? byId.get(String(c.target)) : null;
+      if (!at) return "Casting " + spell;
+      const foe = at.kind === "hostile" || at.kind === "neutral";
+      return (foe ? "Attacking: casting " : "Not attacking: casting ") + spell + " on " + clean(at.name, 48);
+    }
+    const targetUnit = u.target ? byId.get(String(u.target)) : null;
+    const victim = targetUnit
+      ? (targetUnit.kind === "hostile" || targetUnit.kind === "neutral" ? clean(targetUnit.name, 48) : "")
+      : (nameOf(u.target, byId) || "its target");
+    if (u.atk === "m") return victim ? "Attacking: melee on " + victim : "Attacking: melee";
+    if (u.atk === "r") return victim ? "Attacking: shooting at " + victim : "Attacking: shooting";
+    if (u.atk === "c") return victim ? "Not attacking yet: out of melee reach of " + victim : "Not attacking yet: out of melee reach";
+    if (u.ai_off) return no("its AI is not running (" + clean(u.ai_off, 96) + ")");
+    // The passive strategy is per engine: the combat list counts in combat, the other one out of it.
+    const passive = String(u.passive || "").split(" ");
+    if (u.st === "c" ? passive.includes("co") : u.st === "n" ? passive.includes("nc") : !!u.passive) return no("the passive strategy is on");
+    if (REST[u.rest]) return no(REST[u.rest]);
+    if (u.trace) return "Why trace: " + clean(u.trace, 96);
+    const action = clean(u.action, 48);
+    if (action && REFUSED[u.why]) return "Last try failed: " + action + ", " + REFUSED[u.why];
+    if (u.cc === "r") return no("rooted");
+    if (!u.target && u.st === "n") return no("no target, not in combat");
+    if (!u.target && u.st === "c") return no("no target");
+    return "No attack seen, reason not known (.tb why " + clean(u.name, 48).split(" ")[0] + " records it)";
   }
 
   // What one unit is doing right now, as the feed reports it: [label, value] pairs, empty values left out.
@@ -113,10 +154,43 @@
     let prev = new Map(), lastAt = 0, runState = "", fightState = "", wiped = false;
     let still = null, pull = null, switched = new Map();
     let heard = new Map(); // a member's death event -> when the page first saw it
+    let pack = null; // the expected pack of the step the run stands on
     let gap = null; // the row of the hole the feed is still in
 
     function reset() {
       prev = new Map(); lastAt = 0; runState = fightState = ""; wiped = false; still = pull = null; switched = new Map(); heard = new Map(); gap = null;
+      pack = null;
+    }
+    // The pack the plan expects on this step against the units in view, matched by spawn id only. A spawn that fought
+    // the party stays joined; one seen dead that never fought is dead; the rest are missing.
+    function trackPack(run, units, engaged, nowMs) {
+      const expected = run && Array.isArray(run.expected) ? run.expected : [];
+      if (!expected.length) { pack = null; return; }
+      const key = run.plan + "|" + run.step;
+      if (!pack || pack.key !== key) pack = { key, joined: new Set(), dead: new Set(), since: nowMs };
+      const bySpawn = new Map();
+      for (const u of units) {
+        if (!u.spawn) continue;
+        if (u.dead) pack.dead.add(u.spawn);
+        if (!bySpawn.has(u.spawn) || !u.dead) bySpawn.set(u.spawn, u);
+      }
+      for (const [mob] of engaged) if (mob.spawn) pack.joined.add(mob.spawn);
+      pack.cut = !!run.expected_cut;
+      pack.rows = expected.map((e) => {
+        const u = bySpawn.get(e.spawn);
+        const state = pack.joined.has(e.spawn) ? "joined" : pack.dead.has(e.spawn) ? "dead" : "missing";
+        return { spawn: e.spawn, name: clean(e.n || (u && u.name) || "unknown creature", 48), state, id: u ? String(u.id) : "",
+          x: e.x, y: e.y, z: e.z };
+      });
+    }
+    function packView() {
+      if (!pack) return null;
+      const count = (state) => pack.rows.filter((r) => r.state === state).length;
+      return {
+        expected: pack.rows.length, joined: count("joined"), dead: count("dead"), missing: count("missing"), cut: pack.cut,
+        rows: pack.rows,
+        late: marks.filter((m) => m.kind === "late" && m.at >= pack.since).map((m) => m.title.replace(/ joined late$/, "")),
+      };
     }
     function add(kind, at, pos, title, reason) {
       const m = { id: nextId++, kind, at, x: pos.x, y: pos.y, z: pos.z, title: clean(title, 96), reason: clean(reason, 180) };
@@ -267,6 +341,8 @@
         add("switch", nowMs, posOf(victim), clean(mob.name, 48) + " left " + clean(old.name, 48), "Now on " + clean(victim.name, 48));
       }
 
+      trackPack(run, units, engaged, nowMs);
+
       const next = new Map();
       for (const u of units) {
         const victim = u.target ? Core.resolveTarget(u, units, byId) : null;
@@ -277,10 +353,42 @@
 
     return {
       push,
+      pack: packView,
       marks: () => marks,
       version: () => version,
       clear() { marks = []; version++; reset(); },
     };
+  }
+
+  // Where a bot walks, in words (module key TortoiseBots.Dashboard.PathCapture); "" without a record.
+  function pathLine(u) {
+    const path = u && u.path;
+    if (!path) return "";
+    const walks = Array.isArray(path.p) && path.p.length > 0;
+    const verdict = path.st === "partial" ? "the path stops short (partial)" : path.st === "none" ? "no path found" :
+      path.st === "reached" ? "a full path was found" : walks ? "on a path" :
+        path.to ? "move refused" : "trying to move";
+    const away = path.to ? Math.round(Math.hypot((+path.to[0] || 0) - (+u.x || 0), (+path.to[1] || 0) - (+u.y || 0))) : 0;
+    const n = Math.max(0, Math.trunc(+path.n) || 0), stalled = Math.trunc(+path.stall_s) || 0;
+    return "Walking: " + verdict + (path.to ? " · asked to go " + away + " yd away" : "") +
+      (stalled > 0 ? " · no progress for " + stalled + " s" : "") +
+      " · " + n + " move request" + (n === 1 ? "" : "s");
+  }
+
+  // The expected pack in words, under the run's reason.
+  function packLines(pack) {
+    if (!pack) return [];
+    const list = (rows) => {
+      const names = rows.slice(0, 6).map((r) => r.name + (r.id ? "" : " (not in view)"));
+      return names.join(", ") + (rows.length > 6 ? " and " + (rows.length - 6) + " more" : "");
+    };
+    const out = ["Pull: expected " + pack.expected + " · joined " + pack.joined + " · missing " + pack.missing +
+      (pack.dead ? " · dead, not seen joining since this page opened " + pack.dead : "") + (pack.cut ? " (the plan's list is cut short)" : "")];
+    const missing = pack.rows.filter((r) => r.state === "missing");
+    if (missing.length) out.push("missing: " + list(missing));
+    if (pack.late.length) out.push("joined late: " + pack.late.slice(0, 6).join(", ") +
+      (pack.late.length > 6 ? " and " + (pack.late.length - 6) + " more" : ""));
+    return out;
   }
 
   // What the picture lacks, in words, so a guess is not read as a fact.
@@ -312,9 +420,10 @@
     runBox.hidden = marksBox.hidden = true;
     let runSig = "", marksSig = "", factsSig = "", openMark = 0, openRow = null, last = null;
 
-    function renderRun(run, notes) {
+    function renderRun(run, notes, pack) {
       const r = runLines(run);
-      const sig = JSON.stringify([r, notes]);
+      const packed = r ? packLines(pack) : [];
+      const sig = JSON.stringify([r, notes, packed]);
       if (sig === runSig) return;
       runSig = sig;
       runBox.hidden = !r && !notes.length;
@@ -326,6 +435,7 @@
         line(runBox, "v3d-run-where", r.where);
         if (r.current) line(runBox, "v3d-run-where", r.current);
         if (r.reason) line(runBox, "v3d-run-reason", r.reason);
+        for (const t of packed) line(runBox, "v3d-run-pack", t);
         for (const t of r.next) line(runBox, "v3d-run-next", "next " + t);
         if (!r.next.length) line(runBox, "v3d-run-next", "next steps unknown");
       }
@@ -357,14 +467,18 @@
     function renderFacts(unit, byId, rows) {
       if (!facts) return;
       const pairs = unitFacts(unit, byId);
-      const sig = unit ? JSON.stringify([unit.id, pairs, rows.length && rows[0].at]) : "";
+      const attack = unit ? attackLine(unit, byId) : "";
+      const walk = pathLine(unit);
+      const sig = unit ? JSON.stringify([unit.id, attack, walk, pairs, rows.length && rows[0].at]) : "";
       if (sig === factsSig) return;
       factsSig = sig;
       facts.replaceChildren();
+      if (attack) line(facts, "v3d-sel-why", attack);
+      if (walk) line(facts, "v3d-sel-sub", walk);
       for (const [k, v] of pairs) line(facts, "v3d-sel-sub", k + ": " + v);
       if (rows.length) line(facts, "v3d-panel-title", "Recent");
       for (const row of rows.slice(0, 5)) line(facts, "v3d-sel-sub", clock(row.at) + " " + row.text);
-      if (unit && isParty(unit) && !unit.player) line(facts, "v3d-sel-hint", "Why not something else: .tb why " + clean(unit.name, 48).split(" ")[0]);
+      if (unit && isParty(unit) && !unit.player && !attack.includes(".tb why")) line(facts, "v3d-sel-hint", "Why not something else: .tb why " + clean(unit.name, 48).split(" ")[0]);
     }
 
     function open(id) {
@@ -384,7 +498,7 @@
       update(view) {
         last = view;
         const byId = new Map((view.units || []).map((u) => [String(u.id), u]));
-        renderRun(view.run, missingNotes(view.units, view.hasGround, view.artMissing));
+        renderRun(view.run, missingNotes(view.units, view.hasGround, view.artMissing), view.pack);
         renderMarks(view.marks, view.version);
         const unit = view.popoverId ? byId.get(String(view.popoverId)) || null : null;
         renderFacts(unit, byId, unit ? view.history(unit.id) : []);
@@ -395,6 +509,6 @@
     };
   }
 
-  const api = { runLines, unitFacts, createDecisionLog, createWatcher, missingNotes, createPanels, clock, MARK_KINDS };
+  const api = { runLines, attackLine, pathLine, unitFacts, createDecisionLog, createWatcher, missingNotes, createPanels, clock, MARK_KINDS };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.View3DDebug = api;
 })(typeof self !== "undefined" ? self : this);

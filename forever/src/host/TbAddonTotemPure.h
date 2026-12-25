@@ -195,5 +195,41 @@ inline std::string AckScope(bool partyScope, std::string const& bot)
 {
     return partyScope ? "party" : "bot:" + bot;
 }
+
+// Joins party-scope `drop` refusal texts so the full TBM:ACTION_ERR line
+// fits the 255-byte addon limit without mid-sentence truncation.
+inline std::string JoinDropRefusals(std::string_view code, std::vector<std::string> const& texts)
+{
+    std::string_view const effectiveCode = code.empty() ? std::string_view("nothing") : code;
+    std::size_t const prefixLen = std::string_view("TBM:ACTION_ERR|totem drop|").size() +
+        addon::pure::Safe(effectiveCode).size() + 1;
+    std::size_t const maxMsg = addon::pure::kMaxLineBytes > prefixLen ? addon::pure::kMaxLineBytes - prefixLen : 0;
+    if (texts.empty())
+        return std::string(std::string_view("No totems could be queued.").substr(0, maxMsg));
+    std::string out;
+    std::size_t included = 0;
+    for (std::size_t i = 0; i < texts.size(); ++i)
+    {
+        std::string const candidate = out.empty() ? texts[i] : out + " " + texts[i];
+        std::size_t const remaining = texts.size() - 1 - i;
+        std::string const suffix = remaining ? " (+" + std::to_string(remaining) + " more)" : std::string();
+        if (candidate.size() + suffix.size() > maxMsg)
+            break;
+        out = candidate;
+        ++included;
+    }
+    if (included < texts.size())
+    {
+        std::string const suffix = " (+" + std::to_string(texts.size() - included) + " more)";
+        if (out.empty())
+        {
+            std::string const singleSuffix = texts.size() > 1 ? " (+" + std::to_string(texts.size() - 1) + " more)" : "";
+            std::size_t const room = maxMsg > singleSuffix.size() ? maxMsg - singleSuffix.size() : 0;
+            return texts.front().substr(0, room) + (singleSuffix.size() <= maxMsg ? singleSuffix : std::string());
+        }
+        out += suffix;
+    }
+    return out;
+}
 } // namespace totem
 } // namespace TortoiseBots

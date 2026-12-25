@@ -107,6 +107,9 @@ type commandersState struct {
 	trails  map[string]map[uint32]*BotTrail // commander -> bot guid -> trail
 	tracks  map[string]*commanderTrack      // commander -> fight track (the replay and aggro lanes)
 	posTs   map[string]int64                // commander -> ts_ms of the last accepted COMMANDER_POS
+	paths   map[uint32]botPath              // bot guid -> its newest BOT_PATHS record
+	// the server session those records are of
+	pathSession uint64
 
 	// A cycle split into parts (more than 8 bindings or 64 bots) is held here until every part is in; see
 	// applyPendingPartialLocked for what an incomplete set becomes.

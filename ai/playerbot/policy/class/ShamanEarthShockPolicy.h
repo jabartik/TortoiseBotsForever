@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 // Pure policy for elemental earth-shock execute discipline (mod-playerbots
 // parity SHM-4): the donor's ele build fires earth shock only as an execute
 // (target below 25% health AND below 1500 absolute hp), saving the shared
@@ -28,5 +30,13 @@ namespace ai
         if (health >= 1500.0f)
             return false;
         return true;
+    }
+
+    // Rotation mana floor: Earth Shock is the filler after Stormstrike and
+    // Flame Shock, so it waits above 40% mana and leaves the rest for them.
+    // Cast interrupts use their own triggers and actions and stay exempt.
+    inline bool EarthShockManaAllows(uint8_t manaPercent, bool interrupt = false)
+    {
+        return interrupt || manaPercent > 40;
     }
 }
