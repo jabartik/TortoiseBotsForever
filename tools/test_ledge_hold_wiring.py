@@ -101,7 +101,7 @@ class ChaseOnlyWiring(unittest.TestCase):
                         move.index("FightTetherReachHeld(ai, bot, target, range)"))
         execute = body(header, r"class ReachTargetAction : public MovementAction[\s\S]*?virtual bool Execute\(Event& event\) override")
         self.assertIn("!isFriend && LedgeHoldReachHeld(ai, bot, target)", execute)
-        self.assertLess(execute.index("LedgeHoldReachHeld(ai, bot, target)"), execute.index("StepDownOffLedge(target)"))
+        self.assertLess(execute.index("LedgeHoldReachHeld(ai, bot, target)"), execute.index("StepDownOffLedge(target, "))
         self.assertLess(execute.index("LedgeHoldReachHeld(ai, bot, target)"), execute.index("MoveNear(target, chaseDist)"))
         self.assertLess(execute.index("LedgeHoldReachHeld(ai, bot, target)"), execute.index("MoveIntoRange(target, chaseDist)"))
         for cls in ("ReachMeleeAction", "ReachSpellAction"):
@@ -513,7 +513,7 @@ class V3NoReleaseEventPetAndPause(unittest.TestCase):
 
     def test_r3_the_stand_pull_tank_hold_leaves_a_member_on_the_link_alone(self):
         impl = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
-        held = body(impl, r"bool StandPullTankHeld\(")
+        held = body(impl, r"ai::StandPullReach StandPullTankHeld\(")
         self.assertLess(held.index("ai::LedgeHoldKeepsWalk(bot)"), held.index("mm.MoveIdle()"))
         keeps = body(impl, r"bool ai::LedgeHoldKeepsWalk\(")
         self.assertLess(keeps.index("LedgeHoldRowOfMember(bot, hold)"), keeps.index("LedgeHoldMemberOnNoFloor(bot)"))  # key off: no change

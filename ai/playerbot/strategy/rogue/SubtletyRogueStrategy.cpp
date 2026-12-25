@@ -35,7 +35,7 @@ void SubtletyRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers
 {
     RogueStrategy::InitCombatTriggers(triggers);
 
-    // Opt-in (TortoiseBots.Run.RogueShank): ahead of Death Mark, Eviscerate,
+    // TortoiseBots.Run.RogueShank (on by default): ahead of Death Mark, Eviscerate,
     // Slice and Dice and the builders (Karrz's classic list). The trigger is
     // the key gate.
     triggers.push_back(new TriggerNode(

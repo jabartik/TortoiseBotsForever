@@ -132,7 +132,9 @@ class Run313WiringTest(unittest.TestCase):
         self.assertLess(body_of_tick.index("if (RouteReturnTick(r, f, dt, order))"), body_of_tick.index("if (r.regroup && !runBackWait && (!f.anyInCombat || graveyardReturn))"))
         # ... and the regroup holds instead of gathering the walker in (a member the revive raised at the graveyard is the
         # revive bring's and holds it the same way, #898).
-        regroup = body(POLICY, "    if (r.regroup && !runBackWait && (!f.anyInCombat || graveyardReturn))\n    {\n        r.regroupMs += dt;", "r.fightMs = 0;")
+        regroup = body(POLICY, "    if (r.regroup && !runBackWait && (!f.anyInCombat || graveyardReturn))\n", "r.fightMs = 0;")
+        # a standing Spirit of Redemption holds the regroup before its clocks start
+        self.assertLess(regroup.index("if (SpiritStillUp(r, f))"), regroup.index("r.regroupMs += dt;"))
         self.assertIn("if (!r.routeReturn.empty() || !r.reviveBring.empty())", regroup)
         # #898: the run's own revive raises a member at the graveyard; it drinks there and is brought to the lead bot by
         # the same `bring`, before the route return could start a walk. The facts carry whether it is still seated, and

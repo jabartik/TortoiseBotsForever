@@ -2036,9 +2036,17 @@ inline char const* MoveVerdictCode(MoveVerdict verdict)
 // walk to that floor, not to the point's z. There is no navmesh on the line, so
 // the lead bot must also see the point (line of sight from kDirectLosHeight above
 // it to kDirectLosHeight above the floor there): no step cuts through a wall.
-// The limits keep a step from crossing half a dungeon.
+// The limits keep a step from crossing half a dungeon. A run's own plan row may drop
+// farther down (kDirectMaxVerticalRunDown, below the core's 14.57 yd fall damage
+// start: Player::HandleFall), and a drop must land on a floor within
+// kDirectDropFloorYd of the row's z; a person's `.tb cmd move ... direct` keeps
+// kDirectMaxVertical up or down. The actual fall from the lead bot to the floor
+// it lands on stays below kDirectMaxDropYd, also below the 14.57 yd damage start.
 constexpr float kDirectMaxDistance = 25.0f;
 constexpr float kDirectMaxVertical = 8.0f;
+constexpr float kDirectMaxVerticalRunDown = 14.0f;
+constexpr float kDirectDropFloorYd = 1.5f;
+constexpr float kDirectMaxDropYd = 14.5f;
 constexpr float kDirectGroundTolerance = 3.0f;
 constexpr float kDirectGroundSlack = 0.5f;
 constexpr float kDirectLosHeight = 2.0f;
@@ -2144,11 +2152,14 @@ enum class DirectVerdict : uint8_t
 };
 
 // One bot's distance to the point: horizontal yards and the height difference
-// (either sign). A bound exactly on the limit is allowed.
-inline DirectVerdict CheckDirectStep(float horizontal, float vertical)
+// (either sign). A bound exactly on the limit is allowed. runOwned: a run's own
+// plan row or a member's own direct crossing, which may drop to
+// kDirectMaxVerticalRunDown; up stays kDirectMaxVertical for everybody.
+inline DirectVerdict CheckDirectStep(float horizontal, float vertical, bool runOwned = false)
 {
+    float const maxDown = runOwned ? kDirectMaxVerticalRunDown : kDirectMaxVertical;
     if (!std::isfinite(horizontal) || !std::isfinite(vertical) ||
-        horizontal > kDirectMaxDistance || std::fabs(vertical) > kDirectMaxVertical)
+        horizontal > kDirectMaxDistance || vertical > kDirectMaxVertical || vertical < -maxDown)
         return DirectVerdict::TooFar;
     return DirectVerdict::Ok;
 }
@@ -2174,6 +2185,29 @@ inline DirectVerdict CheckDirectGround(float groundZ, float pointZ)
 {
     if (!std::isfinite(groundZ) || groundZ <= -50000.0f ||
         groundZ > pointZ + kDirectGroundSlack || groundZ < pointZ - kDirectGroundTolerance)
+        return DirectVerdict::NoGround;
+    return DirectVerdict::Ok;
+}
+
+// A run's own plan drop must really land: the floor under the target within
+// kDirectDropFloorYd of the row's z (the tighter vertical tolerance the hop
+// landing uses too), and still inside CheckDirectGround.
+inline DirectVerdict CheckDirectDropGround(float groundZ, float pointZ)
+{
+    if (CheckDirectGround(groundZ, pointZ) != DirectVerdict::Ok ||
+        std::fabs(groundZ - pointZ) > kDirectDropFloorYd)
+        return DirectVerdict::NoGround;
+    return DirectVerdict::Ok;
+}
+
+// A run's drop lands safely only when the actual fall from the lead bot's height (vertical to the row's point)
+// to the floor under it stays below kDirectMaxDropYd: a 14 yd row over a floor 1.5 yd lower drops 15.5 yd,
+// past the core's 14.57 yd fall damage start.
+inline DirectVerdict CheckDirectDropLanding(float vertical, float groundZ, float pointZ)
+{
+    if (CheckDirectDropGround(groundZ, pointZ) != DirectVerdict::Ok)
+        return DirectVerdict::NoGround;
+    if (-vertical + (pointZ - groundZ) > kDirectMaxDropYd)
         return DirectVerdict::NoGround;
     return DirectVerdict::Ok;
 }
@@ -2207,6 +2241,13 @@ inline bool OwnDirectLineFits(float horizontalToPoint, float verticalToLead, boo
 {
     return seesPoint && std::isfinite(horizontalToPoint) && std::isfinite(verticalToLead) &&
         horizontalToPoint <= kDirectMaxDistance && std::fabs(verticalToLead) <= kDirectOwnLineVertical;
+}
+
+// A follower's own line drops from the follower's own height to the floor under the point; it may not fall farther than
+// the plan row (kDirectMaxDropYd), even though the follower may stand kDirectOwnLineVertical above the lead bot.
+inline bool DirectOwnLineDropOk(float followerZ, float groundZ)
+{
+    return std::isfinite(followerZ) && std::isfinite(groundZ) && followerZ - groundZ <= kDirectMaxDropYd;
 }
 
 // horizontal / vertical: the follower's distance to the lead bot; seesLead: line

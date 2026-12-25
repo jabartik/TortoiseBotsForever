@@ -43,9 +43,24 @@ class MemberFloorRescueWiring(unittest.TestCase):
         self.assertIn("off.leadAfloat = f.leadInWater || f.leadOnTransport;", tick)
         self.assertIn("off.afloat = m.inWater || member->GetTransport() != nullptr;", tick)
 
+    def test_lift_rows_and_transport_waits_are_left_alone(self):
+        tick = body(RUN_CPP, "void MemberFloorRescueTick(")
+        self.assertIn("off.waitTransport = MemberWaitsForTransport(member);", tick)
+        self.assertIn("off.liftRow = RowUsesLift(*run.plan, run.step, lead, member) || RowUsesLift(*run.plan, run.step + 1, lead, member);", tick)
+        self.assertIn("MesaLiftFor(", RUN_CPP)
+        self.assertIn("MesaLiftDir::None", RUN_CPP)
+        self.assertIn("IsRidingLift() || lift->IsWaitingForLift()", RUN_CPP)
+        self.assertIn("lastTransportEntry != 0", RUN_CPP)
+
     def test_the_teleport_goes_in_a_fight_too(self):
         tick = body(RUN_CPP, "void MemberFloorRescueTick(")
         self.assertIn("h4::TeleportBotNextTo(member, lead, false, answer, nullptr, true, false, true)", tick)
+
+    def test_a_member_an_enemy_can_reach_is_left(self):
+        self.assertIn("off.reachable = EnemyCanReach(member);", body(RUN_CPP, "void MemberFloorRescueTick("))
+        reach = body(RUN_CPP, "bool EnemyCanReach(Player* member)")
+        self.assertIn("member->getAttackers()", reach)
+        self.assertIn("!attacker->ToCreature()->CanNotReachTarget()", reach)
 
     def test_every_running_tick_asks_before_the_policy(self):
         tick = body(RUN_CPP, "void TickRun(RunRec& rec, uint32 nowMs)")

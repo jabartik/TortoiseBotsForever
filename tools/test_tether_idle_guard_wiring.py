@@ -235,6 +235,23 @@ class RunningWalkSupervision(unittest.TestCase):
         self.assertIn("routes.erase(it);", sup)
 
 
+class GandlingRoomTeleport(unittest.TestCase):
+    """Gandling (Scholomance, map 289): a walk back whose point has no floor (the room wall) heads to the reference's own
+    spot instead. The gate itself is pinned by tools/test_side_room_wiring.py."""
+
+    def setUp(self):
+        self.reach = text("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        self.body = function_body(
+            self.reach, "bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz)")
+
+    def test_the_walk_back_to_the_reference_stands_before_the_headway_note_and_no_floor_log(self):
+        block = self.body.index("FightTetherWalksToReference(")
+        self.assertLess(block, self.body.index("FightTetherNoteWalkHeadway(walked"))
+        self.assertLess(block, self.body.index("no floor at"))
+        self.assertIn("FightTetherReference(tether, m", self.body[block:block + 800])
+        self.assertIn("WalkEndFloorAt(bot, wx, wy, wz, z)", self.body[block:block + 800])
+
+
 class PolicyHelpersPresent(unittest.TestCase):
     def test_pure_ring_and_wake_policy_is_declared(self):
         policy = text("ai/playerbot/policy/combat/FightTetherPolicy.h")

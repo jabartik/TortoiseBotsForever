@@ -1788,7 +1788,15 @@ bool ai::ServicePendingWonLoot(PlayerbotAI* ai, bool explicitPlayerOrder)
             TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()),
             sPlayerbotAIConfig.hireLoot);
         if (hireMayLoot && (!itr->queuedForLoot || explicitPlayerOrder))
-            lootStack->NotePlayerOrder(itr->lootGuid);
+        {
+            // A player's explicit sweep is an order; the automatic won-loot pass queues the
+            // source under its own mark so the window never takes a quest/key item the real
+            // player wanted.
+            if (explicitPlayerOrder)
+                lootStack->NotePlayerOrder(itr->lootGuid);
+            else
+                lootStack->NoteWonLootFetch(itr->lootGuid);
+        }
 
         bool const added = lootStack->Add(itr->lootGuid, true);
         if (!added && !lootStack->Contains(itr->lootGuid))

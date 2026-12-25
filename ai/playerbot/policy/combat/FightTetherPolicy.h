@@ -60,6 +60,7 @@ namespace ai
         bool idleGuard = false;                         // TortoiseBots.Run.TetherIdleGuard: a walk back that wakes an idle pack is refused or moved
         bool holdAfterChecks = false;                   // TortoiseBots.Run.TetherHoldAfterChecks: the target hold waits for the host's walk checks
         bool postClear = false;                         // #1265: the stand's post-clear tether holds melee on any target, not only a runner
+        bool sideRoomReturn = false;                    // SideRoomGates: this member's side-room gate is open: melee walks back too
     };
 
     // The post-clear tether of a stand-pull row's clear (DungeonRun::PostClearTetherFor): anchored on the cleared row's
@@ -155,12 +156,13 @@ namespace ai
             (FightTetherDist(m.x, m.y, m.z, t.tx, t.ty, t.tz) > FightTetherHealYd(t, m) || !m.seesTank);
     }
 
-    // Whether the tether holds this member at all: ranged and healers always, melee only on a runner.
+    // Whether the tether holds this member at all: ranged and healers always, melee only on a runner (or with the side-room
+    // gate open, where the member walks back to the party).
     inline bool FightTetherApplies(FightTether const& t, FightTetherMember const& m)
     {
         if (!t.on || t.limitYd <= 0.0f)
             return false;
-        return m.role != FightTetherRole::Melee || m.targetFleeing || t.postClear;
+        return m.role != FightTetherRole::Melee || m.targetFleeing || t.postClear || t.sideRoomReturn;
     }
 
     // The member is past the bound: from the anchor; a healer with a living tank is held to the tank instead (its heal range of it and
@@ -234,9 +236,18 @@ namespace ai
     constexpr float kWalkFloorRefBandYd = 2.0f;    // ... else this near the reference's height
     constexpr float kWalkFloorOwnBandYd = 6.0f;    // ... else this near the member's own
 
+    // Only water deeper than this over its bed is swum in (the module's swim-depth rule); anything less is floor to stand on.
+    constexpr float kWalkSwimDepthYd = 1.5f;
+
+    // Whether a walk's end at height z is a swimmer's spot: at or under the surface (`level`) of water deep enough over `bed`.
+    inline bool FightTetherSwimEnd(bool liquid, float z, float level, float bed)
+    {
+        return liquid && level + 0.6f >= z && level - bed > kWalkSwimDepthYd;
+    }
+
     // Puts a walk's end on the floor within `bandYd` of the height wanted. `floorAt(probeZ, z)` answers the map's floor at the
-    // end's x, y looked for from just above probeZ. `wet`: the end lies in or under water, a swimmer's spot with no floor to stand
-    // on, so it keeps its height. False: no such floor (wz unchanged): the walk is not made.
+    // end's x, y looked for from just above probeZ. `wet`: a swimmer's spot (FightTetherSwimEnd) with no floor to stand on,
+    // so it keeps its height. False: no such floor (wz unchanged): the walk is not made.
     template <class FloorAt>
     inline bool FightTetherFloorNear(float wantZ, float bandYd, bool wet, FloorAt&& floorAt, float& wz)
     {
@@ -249,8 +260,18 @@ namespace ai
         return true;
     }
 
-    // The floor under a walk back's end (wx, wy, wz): wanted near the height on the straight line, then the reference's, then the
-    // member's own. A point already resolved and then moved is read with FightTetherFloorNear at the height it had.
+    // The floor under a walk's end: wanted near the height on the straight line (lineZ), then the height walked from or to (refZ),
+    // then the member's own (ownZ). The tether's walks and the stand leash's.
+    template <class FloorAt>
+    inline bool WalkEndFloor(float lineZ, float refZ, float ownZ, bool wet, FloorAt&& floorAt, float& wz)
+    {
+        return FightTetherFloorNear(lineZ, kWalkFloorLineBandYd, wet, floorAt, wz) ||
+            FightTetherFloorNear(refZ, kWalkFloorRefBandYd, wet, floorAt, wz) ||
+            FightTetherFloorNear(ownZ, kWalkFloorOwnBandYd, wet, floorAt, wz);
+    }
+
+    // The floor under a walk back's end (wx, wy, wz). A point already resolved and then moved is read with FightTetherFloorNear
+    // at the height it had.
     template <class FloorAt>
     inline bool FightTetherWalkFloor(FightTether const& t, FightTetherMember const& m, float wx, float wy, float& wz, bool wet,
         FloorAt&& floorAt)
@@ -260,9 +281,20 @@ namespace ai
         float const fromRef = FightTetherDist(wx, wy, 0.0f, rx, ry, 0.0f);
         float const fromMember = FightTetherDist(wx, wy, 0.0f, m.x, m.y, 0.0f);
         float const line = fromRef + fromMember > 0.01f ? rz + (m.z - rz) * fromRef / (fromRef + fromMember) : rz;
-        return FightTetherFloorNear(line, kWalkFloorLineBandYd, wet, floorAt, wz) ||
-            FightTetherFloorNear(rz, kWalkFloorRefBandYd, wet, floorAt, wz) ||
-            FightTetherFloorNear(m.z, kWalkFloorOwnBandYd, wet, floorAt, wz);
+        return WalkEndFloor(line, rz, m.z, wet, floorAt, wz);
+    }
+
+    // The floor under a point (wx, wy, wz) taken on the straight line from (ax, ay, az) to (bx, by, bz), as the stand leash and a
+    // stand hold's meeting point take one: FightTetherWalkFloor with (a) as the reference and (b) as the member.
+    template <class FloorAt>
+    inline bool FightTetherLineFloor(float ax, float ay, float az, float bx, float by, float bz, float wx, float wy, float& wz,
+        bool wet, FloorAt&& floorAt)
+    {
+        FightTether t;
+        t.ax = ax; t.ay = ay; t.az = az;
+        FightTetherMember m; // no healer: the reference is the anchor
+        m.x = bx; m.y = by; m.z = bz;
+        return FightTetherWalkFloor(t, m, wx, wy, wz, wet, floorAt);
     }
 
     // Whether a spot is inside the bound (a kite or flee landing): from the anchor; a healer with a living tank, within its heal range of it.
@@ -553,6 +585,13 @@ namespace ai
     inline bool FightTetherIdleGuardWanted(FightTether const& t, bool walkWakesIdle)
     {
         return FightTetherIdleGuardActive(t) && walkWakesIdle;
+    }
+
+    // A teleported member whose straight way back has no floor (a wall): with a five-man tank_ignore row the walk goes to the
+    // reference's own spot instead (the tank's or the anchor's). Elsewhere, or when the first point has a floor, unchanged.
+    inline bool FightTetherWalksToReference(std::uint32_t portedAdd, bool floored)
+    {
+        return portedAdd != 0 && !floored;
     }
 
     // The radius of the ring a refused walk looks for its point on: the bound less its margin; a healer's also inside its heal reach

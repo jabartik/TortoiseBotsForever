@@ -56,6 +56,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | A whispered `help` answers a help topic; a word after it searches the topics the server ships | Always | — (topic rows in `ai_playerbot_help_texts`) | [Whisper commands](commands/whispers.md#help-topics) |
 | Chat filters: `@warrior follow`, `@heal stay`, `@60 attack` and the rest reach only the bots they name | Always | — | [Whisper commands](commands/whispers.md#chat-filters-choosing-which-bots-obey-a-line) |
 | Bots call out raid mechanics in party/raid chat (bomb, charm, crowd control, boss, wipe) | No | `TortoiseBots.RaidChat.Enable = 0` | [Party settings](../server/settings/party.md#raid-and-party-chat-calls) |
+| Bots tell the real players of their party what they are doing (drinking, ready, a death and who can raise, a quest or key item taken) | No | `TortoiseBots.PartyChat.Enable = 1` (texts only; the loot rule follows the `loot` behaviour) | [Party chat](party-chat.md) |
 | Bots call out low health, low mana, a crowd of attackers or low ammo in `/say` | No | `TortoiseBots.Chat.Say = 0` | [Social](../world/social.md#battle-calls) |
 | Pool bots suggest a dungeon, quest, help or trade stack in `/say` when a player is near | No | `TortoiseBots.Chat.Suggest = 0` | [Social](../world/social.md#idle-suggestions) |
 | A bot at its rpg target says a short role-play line in `/say` when a player is near | No | `TortoiseBots.Chat.Rpg = 0` | [Social](../world/social.md#role-play-chatter) |
@@ -75,6 +76,7 @@ The bot answers `TortoiseBots: <verb>: ...` on the channel you typed on. A refus
 | Companions of one class and spec get different but equally strong gear; `.bot regear` re-rolls it | No | `AiPlayerbot.VariedCompanionGear = 0` | [Gearing](commands/roster-and-hiring.md#gearing) |
 | A companion arrives with its class reagents, one potion stack, food, drink, bandages and (rogues and warriors) a thrown weapon; the kit is topped up hourly | Yes | — | [Hiring settings](../server/settings/hiring.md) |
 | Gear-tier contracts; `HireGearAllQuestsAvailable` offers every tier contract at once | Yes | `AiPlayerbot.HireGearTiersEnabled = 1`, `AiPlayerbot.HireGearAllQuestsAvailable = 0` | [Hiring settings](../server/settings/hiring.md) |
+| Hired companions receive level-fitting bags once on hire into empty bag slots | Yes | `AiPlayerbot.HireBagsByLevel = 1` | [Hiring settings](../server/settings/hiring.md) |
 
 ## Party Controls
 
@@ -105,6 +107,7 @@ These are the party orders both the `.tb order` command and the addon's `action`
 | Paladin: keeps Judgements up | Yes | `AiPlayerbot.PaladinJudgementUpkeep` | [Paladin](../classes/paladin.md) |
 | Rogue: Feint and Vanish to drop threat in dungeons | Yes | `AiPlayerbot.RogueDungeonThreatDrops` | [Rogue](../classes/rogue.md) |
 | Warlock: demon picked by spec | Yes | `AiPlayerbot.WarlockPetBySpec` | [Warlock](../classes/warlock.md) |
+| Warlock: hands out Healthstones to party bots out of combat | Yes | `AiPlayerbot.PartyHealthstones = 1` | [Warlock](../classes/warlock.md) |
 | Named combat items: a rogue's Thistle Tea, an engineer's Sapper Charge, a tank's Stoneshield Potion, and a Free Action Potion | Always (the field kit stocks small counts) | — | [Field kits](../world/living-world.md#field-kits--equipment-upkeep) |
 
 ## Dungeons & Raids
@@ -131,7 +134,8 @@ These are the party orders both the `.tb order` command and the addon's `action`
 | New pool characters follow the live game's class, race, gender and spec shares | Yes | `TortoiseBots.Pool.CensusComposition = 1`, `TortoiseBots.Pool.CensusSpec = 1` | [Bot pool](../server/bot-pool.md#what-a-new-character-looks-like) |
 | A level 60 pool bot rolls a level 1 successor of a class its line lacks | Yes | `AiPlayerbot.RandomBotLineage = 1` (+ `LineageLowBandReserve`, `LineagePerHour`, `LineagePoolCeiling`) | [Population settings](../server/settings/world-population.md) |
 | Free bots quest, grind, loot, vendor, repair and train | Always | — | [Living world](../world/living-world.md) |
-| Free bots run capital errands (mail, bank, trainer, auctioneer) and duel at the gates | Yes | `TortoiseBots.World.CapitalErrands = 1` | [Living world](../world/living-world.md) |
+| Free bots run capital errands (mail, bank, trainer, auctioneer) | Yes | `TortoiseBots.World.CapitalErrands = 1` | [Living world](../world/living-world.md) |
+| Free bots duel each other anywhere dueling is allowed; owned, hired and claimed bots refuse stranger duels | Yes | `TortoiseBots.World.DuelPercent = 25` | [Living world](../world/living-world.md) |
 | Free bots fish at a nearby hole | Yes | `TortoiseBots.World.Fishing = 1` | [Professions](../world/living-world.md) |
 | Free bots disenchant junk and enchant their own gear; at level 60 the enchant follows the common Forever choice for their spec and slot | Yes | `TortoiseBots.World.Disenchant = 1`, `TortoiseBots.World.EnchantGear = 1` | [Professions](../world/living-world.md) |
 | Free bots and commanded bots gather the herbs and ore they pass | Yes | `TortoiseBots.World.Professions = 1` | [Professions](../world/living-world.md) |
@@ -160,7 +164,7 @@ These are the party orders both the `.tb order` command and the addon's `action`
 | Free bots travel to a guild meeting announced in the guild message of the day | Yes | — | [Living world](../world/living-world.md) |
 | Free bots travel to their own race's mount vendor when they want a mount | Yes | — (arises with `AiPlayerbot.LevelUpMounts = 0`) | [Living world](../world/living-world.md) |
 | Autonomous alt-bots (your alt keeps playing after it leaves your group) | No | `AiPlayerbot.AltBots = 0`; `TortoiseBots.AltBots.LevelZone = 1` starts it in a zone that fits its level | [Settings](../server/settings/party.md#alt-bots) |
-| Free bots light WoW Forever campfires at camp spots and sit at the campfires they pass, getting the camp's rest buffs; a bot at a fire adds the camp feature its professions make (higher tiers from rank 140/300); the party `campfire` order lights a fire next to the player and the party adds its features | Yes | `AiPlayerbot.CampEnabled = 0` | [Settings](../server/settings/world-population.md#camps-aiplayerbotconf) |
+| Free bots light WoW Forever campfires at camp spots and sit at the campfires they pass, getting the camp's rest buffs; a bot at a fire adds the camp feature its professions make (higher tiers from rank 140/300); the party `campfire` order lights a fire next to the player and the party adds its features | Yes | `AiPlayerbot.CampEnabled = 1` | [Settings](../server/settings/world-population.md#camps-aiplayerbotconf) |
 
 ## Levelling, Spells and Gear
 

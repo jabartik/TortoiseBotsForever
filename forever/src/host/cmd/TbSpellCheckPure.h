@@ -1,0 +1,370 @@
+// #1277 per-spell floor check: the spell data against the repo's reference file, how many casts a judgement needs, PASS / FAIL /
+// SKIP, the command's arguments and the `[SPELLCHECK]` lines. No core header; tested by forever/tools/test_spell_check_pure.cpp.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace TortoiseBots
+{
+namespace spellcheck
+{
+constexpr std::uint32_t kDefaultCasts = 5;
+constexpr std::uint32_t kMaxCasts = 60;
+constexpr std::uint32_t kDotCasts = 2;          // a tick has no dice: two applications are enough
+constexpr double kCritTickOverHi = 1.25;        // a tick this far over the highest normal tick was a crit (they have no hit roll)
+constexpr double kZFail = 3.02;                 // two-sided 0.25 %: hit and dot together stay under 0.5 % false FAIL per spell
+constexpr double kZCatch = 1.645;               // a halved coefficient is caught in 95 %
+constexpr double kFloor = 0.5;                  // a weapon hit: at least half of weapon damage plus the flat part
+constexpr std::uint32_t kJudgedLevel = 60;      // below it a level 63 dummy resists more than the cast count allows for
+
+inline std::string Fixed(double value, int digits = 1)
+{
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.*f", digits, value);
+    return buf;
+}
+
+// ---- the reference file (forever/data/spell-reference.tsv): one row per damage effect, a snapshot of the core's data ----
+struct DataRow
+{
+    std::uint32_t spell = 0, effect = 0, rank = 0;
+    std::string name;
+    double lo = 0.0, hi = 0.0;          // the base roll at level 60, no talents
+    double coeff = 0.0, apCoeff = 0.0;
+    std::uint32_t school = 0, castMs = 0;
+    std::string core;                   // the core the row was exported from
+};
+using Reference = std::map<std::pair<std::uint32_t, std::uint32_t>, DataRow>;
+
+inline std::string FormatRow(DataRow const& r)
+{
+    return std::to_string(r.spell) + '\t' + std::to_string(r.effect) + '\t' + std::to_string(r.rank) + '\t' + r.name + '\t' +
+        Fixed(r.lo) + '\t' + Fixed(r.hi) + '\t' + Fixed(r.coeff, 3) + '\t' + Fixed(r.apCoeff, 3) + '\t' + std::to_string(r.school) +
+        '\t' + std::to_string(r.castMs) + '\t' + r.core;
+}
+
+// One line of the file; false for a comment or a line that is not a row.
+inline bool AddRow(Reference& ref, std::string const& line)
+{
+    std::vector<std::string> c(1);
+    for (char ch : line)
+        if (ch == '\t')
+            c.emplace_back();
+        else if (ch != '\r')
+            c.back() += ch;
+    if (c.size() != 11 || c[0].empty() || c[0][0] == '#')
+        return false;
+    auto const number = [](std::string const& text) { double v = 0.0; std::sscanf(text.c_str(), "%lf", &v); return v; };
+    DataRow r;
+    r.spell = std::uint32_t(number(c[0]));
+    r.effect = std::uint32_t(number(c[1]));
+    r.rank = std::uint32_t(number(c[2]));
+    r.name = c[3];
+    r.lo = number(c[4]);
+    r.hi = number(c[5]);
+    r.coeff = number(c[6]);
+    r.apCoeff = number(c[7]);
+    r.school = std::uint32_t(number(c[8]));
+    r.castMs = std::uint32_t(number(c[9]));
+    r.core = c[10];
+    ref[{ r.spell, r.effect }] = r;
+    return true;
+}
+
+enum class DataState : std::uint8_t { Same, Missing, Differs };
+
+// The core's rows of one spell against the reference; `diff` names the first difference.
+inline DataState CheckData(std::vector<DataRow> const& now, Reference const& ref, std::string& diff)
+{
+    diff.clear();
+    for (DataRow const& row : now)
+    {
+        auto const it = ref.find({ row.spell, row.effect });
+        if (it == ref.end())
+            return DataState::Missing;
+        DataRow const& old = it->second;
+        struct Field { char const* name; double was, is, slack; int digits; };
+        Field const fields[] = { { "base-low", old.lo, row.lo, 0.5, 1 }, { "base-high", old.hi, row.hi, 0.5, 1 },
+            { "coefficient", old.coeff, row.coeff, 0.0011, 3 }, { "ap-coefficient", old.apCoeff, row.apCoeff, 0.0011, 3 },
+            { "school", double(old.school), double(row.school), 0.0, 0 }, { "cast-ms", double(old.castMs), double(row.castMs), 0.0, 0 } };
+        for (Field const& f : fields)
+            if (std::fabs(f.was - f.is) > f.slack)
+            {
+                diff = std::string(f.name) + " " + Fixed(f.was, f.digits) + " -> " + Fixed(f.is, f.digits) +
+                    " (reference core " + old.core + ")";
+                return DataState::Differs;
+            }
+    }
+    return DataState::Same;
+}
+
+// ---- what lands against what the core's data promises ----
+struct Range
+{
+    double lo = 0.0, mean = 0.0, hi = 0.0;
+};
+
+inline Range Scale(Range r, double factor) { return Range{ r.lo * factor, r.mean * factor, r.hi * factor }; }
+inline Range Add(Range a, Range b) { return Range{ a.lo + b.lo, a.mean + b.mean, a.hi + b.hi }; }
+
+// The data's own sum: the base roll plus spell power and attack power at their coefficients, then the caster's percent bonus.
+struct Bonus
+{
+    double coeff = 0.0, power = 0.0, apCoeff = 0.0, ap = 0.0, pct = 1.0;
+};
+
+inline Range WithBonus(Range base, Bonus const& b)
+{
+    double const flat = b.coeff * b.power + b.apCoeff * b.ap;
+    return Scale(Range{ base.lo + flat, base.mean + flat, base.hi + flat }, b.pct);
+}
+
+// Non-crit damage seen for one spell; crits are counted only. `applications` are totals over a dot's time.
+struct Tally
+{
+    std::uint32_t n = 0;
+    double sum = 0.0;
+    void Add(double damage) { ++n; sum += damage; }
+    double Avg() const { return n ? sum / n : 0.0; }
+};
+
+struct SpellResult
+{
+    bool direct = false;            // the spell has a direct hit
+    bool dot = false;               // and / or damage over time
+    bool floor = false;             // a weapon hit: held to its floor only
+    Range hit, tick;                // expected non-crit hit and tick
+    std::uint32_t ticks = 0;        // ticks in one application
+    double resist = 0.0;            // average resisted share of a hit
+    double tickShare = 1.0;         // and the part of it a tick rolls
+    double hitBonus = 0.0;          // the coefficient's part of the expected hit, and of a tick
+    double tickBonus = 0.0;
+    double coeff = 0.0, power = 0.0;
+    double critMult = 1.5;
+    Tally hits, applications;
+    std::uint32_t casts = 0, misses = 0, crits = 0, resets = 0;
+};
+
+// One tick as part of an application's total.
+inline double NormalTick(double damage, SpellResult const& r)
+{
+    return damage > r.tick.hi * kCritTickOverHi ? damage / r.critMult : damage;
+}
+
+// What one cast did. A dummy reset takes the debuffs off, so a dot cast it happens to is void; the others stand.
+struct Attempt
+{
+    bool hit = false, crit = false, missed = false, reset = false;      // hit: a direct hit that did not crit
+    double application = 0.0;
+};
+
+// True when the cast counts towards the number wanted: the judgement needs that many non-crit hits (or applications).
+inline bool Record(SpellResult& r, Attempt const& a)
+{
+    if (a.reset && r.dot)
+    {
+        ++r.resets;
+        return false;
+    }
+    if (a.missed && !a.hit && !a.crit)
+    {
+        ++r.misses;
+        return false;
+    }
+    if (a.crit)
+        ++r.crits;                  // counted only
+    if (a.application > 0.0)
+        r.applications.Add(a.application);
+    return a.hit || a.application > 0.0;
+}
+
+// Standard deviation of one partial resist roll, as a share of the mean left (steps of a tenth, average share `a`).
+inline double ResistSigma(double a) { return a > 0.0 ? std::sqrt(std::max(0.15 * a - a * a, 0.0)) / (1.0 - a) : 0.0; }
+inline double HitSigma(SpellResult const& r)
+{
+    double const dice = (r.hit.hi - r.hit.lo) / std::sqrt(12.0), steps = ResistSigma(r.resist) * r.hit.mean;
+    return std::sqrt(dice * dice + steps * steps);
+}
+inline double DotSigma(SpellResult const& r)
+{
+    return ResistSigma(r.resist * r.tickShare) * r.tick.mean * std::sqrt(double(r.ticks));
+}
+inline double Tolerance(double mean) { return 0.01 * mean + 1.0; }      // the core's rounding
+
+// Casts so that `shift` (what halving the coefficient takes away) is caught; 0 when kMaxCasts are not enough.
+inline std::uint32_t CastsFor(double shift, double sigma, double tolerance)
+{
+    if (shift <= tolerance)
+        return 0;
+    double const root = (kZFail + kZCatch) * sigma / (shift - tolerance);
+    double const n = std::max(1.0, std::ceil(root * root));
+    return n > kMaxCasts ? 0u : std::uint32_t(n);
+}
+
+// Casts (hits, or dot applications) to make; 0: the spell has a coefficient and the bot too little power to judge it.
+inline std::uint32_t CastsWanted(SpellResult const& r, std::uint32_t asked)
+{
+    std::uint32_t const least = r.direct ? asked : std::min(asked, kDotCasts);
+    if (r.floor || r.coeff <= 0.0)
+        return least;
+    std::uint32_t const hit = r.direct ? CastsFor(r.hitBonus / 2.0, HitSigma(r), Tolerance(r.hit.mean)) : 0;
+    std::uint32_t const dot = r.dot ? CastsFor(r.tickBonus * r.ticks / 2.0, DotSigma(r), Tolerance(r.tick.mean * r.ticks)) : 0;
+    std::uint32_t const need = hit && dot ? std::min(hit, dot) : std::max(hit, dot);
+    return need ? std::max(least, need) : 0;
+}
+
+enum class Verdict : std::uint8_t { Pass, Fail, Skip };
+inline char const* VerdictName(Verdict v) { return v == Verdict::Pass ? "PASS" : v == Verdict::Fail ? "FAIL" : "SKIP"; }
+
+// `why` names the parts outside the tolerance (hit, dot, no-damage), or why there is nothing to judge.
+inline Verdict Judge(SpellResult const& r, std::string& why)
+{
+    why.clear();
+    auto const flag = [&why](char const* part) { why += why.empty() ? part : (std::string("+") + part); };
+    auto const off = [](Tally const& seen, double mean, double sigma)
+    {
+        return std::fabs(seen.Avg() - mean) > Tolerance(mean) + kZFail * sigma / std::sqrt(double(seen.n));
+    };
+    if (r.hits.n && (r.floor ? r.hits.Avg() < kFloor * r.hit.mean - 1.0 : off(r.hits, r.hit.mean, HitSigma(r))))
+        flag("hit");
+    if (r.dot && r.applications.n && off(r.applications, r.tick.mean * r.ticks, DotSigma(r)))
+        flag("dot");
+    if (r.dot && !r.applications.n && r.hits.n && !r.resets)
+        flag("dot");                // the hit landed, its damage over time never ticked
+    if (!r.hits.n && !r.applications.n)
+    {
+        why = r.resets ? "dummy-reset" : r.crits ? "only-crits" : r.misses ? "every-cast-missed" : "no-damage";
+        return r.resets || r.crits || r.misses ? Verdict::Skip : Verdict::Fail;
+    }
+    return why.empty() ? Verdict::Pass : Verdict::Fail;
+}
+
+// ---- which spells are cast, the arguments, the lines ----
+struct Facts
+{
+    bool direct = false, periodic = false;
+    bool triggered = false;         // its damage is another spell's
+    bool groundArea = false, comboPoints = false, stealth = false, pet = false;
+};
+
+// nullptr: the bench casts it.
+inline char const* SkipReason(Facts const& f)
+{
+    if (!f.direct && !f.periodic)
+        return f.triggered ? "damage-comes-from-a-triggered-spell" : "no-damage";
+    return f.pet ? "needs-a-pet" : f.stealth ? "needs-stealth" : f.comboPoints ? "needs-combo-points"
+        : f.groundArea ? "ground-area-damage" : nullptr;
+}
+
+struct Args
+{
+    bool ok = false;
+    bool exportData = false;        // write the reference rows instead of casting
+    std::string bot;
+    std::string spell;              // lower case name; empty: every damage spell of the class
+    std::uint32_t casts = kDefaultCasts;
+};
+
+inline bool ParseNumber(std::string const& word, std::uint32_t& out)
+{
+    if (word.empty() || word.size() > 9 || word.find_first_not_of("0123456789") != std::string::npos)
+        return false;
+    out = std::uint32_t(std::stoul(word));
+    return true;
+}
+
+inline std::string Lower(std::string s)
+{
+    for (char& c : s)
+        if (c >= 'A' && c <= 'Z')
+            c = char(c - 'A' + 'a');
+    return s;
+}
+
+inline Args ParseArgs(std::vector<std::string> const& words)
+{
+    Args a;
+    if (words.empty())
+        return a;
+    a.bot = words[0];
+    for (std::size_t i = 1; i < words.size(); ++i)
+    {
+        std::string const word = Lower(words[i]);
+        if (word.rfind("casts=", 0) == 0)
+        {
+            if (!ParseNumber(word.substr(6), a.casts) || !a.casts || a.casts > kMaxCasts)
+                return a;
+        }
+        else if (word == "export" && a.spell.empty())
+            a.exportData = true;
+        else
+            a.spell += a.spell.empty() ? word : " " + word;
+    }
+    a.ok = true;
+    return a;
+}
+
+inline std::string Who(std::string const& bot, std::uint32_t spellId, std::string name)
+{
+    std::replace(name.begin(), name.end(), ' ', '_');
+    return " bot=" + bot + " spell=" + std::to_string(spellId) + " name=" + name;
+}
+
+inline std::string SkipLine(std::string const& bot, std::uint32_t spellId, std::string const& name, std::string const& reason)
+{
+    return "[SPELLCHECK] SKIP" + Who(bot, spellId, name) + " reason=" + reason;
+}
+
+inline std::string ResultLine(std::string const& bot, std::uint32_t spellId, std::string const& name, SpellResult const& r)
+{
+    std::string why;
+    Verdict const v = Judge(r, why);
+    std::string line = std::string("[SPELLCHECK] ") + VerdictName(v) + Who(bot, spellId, name) + " casts=" +
+        std::to_string(r.casts) + " misses=" + std::to_string(r.misses) + " crits=" + std::to_string(r.crits);
+    if (r.resets)
+        line += " resets=" + std::to_string(r.resets);
+    if (v == Verdict::Skip)
+        return line + " reason=" + why;
+    if (r.direct)
+        line += " hits=" + std::to_string(r.hits.n) + " avg=" + Fixed(r.hits.Avg()) + (r.floor ? " floor=" : " expect=") +
+            Fixed(r.floor ? kFloor * r.hit.mean : r.hit.mean) + " range=" + Fixed(r.hit.lo) + "-" + Fixed(r.hit.hi);
+    if (r.dot)
+        line += " dots=" + std::to_string(r.applications.n) + " dotavg=" + Fixed(r.applications.Avg()) +
+            " dotexpect=" + Fixed(r.tick.mean * r.ticks) + " ticks=" + std::to_string(r.ticks);
+    line += " coef=" + Fixed(r.coeff, 3) + " power=" + Fixed(r.power, 0);
+    return v == Verdict::Fail ? line + " off=" + why : line;
+}
+
+struct SpellLine
+{
+    Verdict verdict = Verdict::Pass;
+    std::string text;
+};
+
+// The one verdict of a spell: the core's data against the reference, the bot's level, then what landed against that data.
+// Without `measured` an empty text means: cast it.
+inline SpellLine SpellVerdict(std::string const& bot, std::uint32_t botLevel, std::uint32_t spellId, std::string const& name,
+    std::vector<DataRow> const& data, Reference const& ref, SpellResult const* measured)
+{
+    std::string diff;
+    DataState const state = CheckData(data, ref, diff);
+    if (state == DataState::Differs)
+        return { Verdict::Fail, "[SPELLCHECK] FAIL data: " + diff + Who(bot, spellId, name) };
+    if (state == DataState::Missing)
+        return { Verdict::Skip, SkipLine(bot, spellId, name, "no-reference") };
+    if (botLevel < kJudgedLevel)
+        return { Verdict::Skip, SkipLine(bot, spellId, name, "level-60-only") };
+    if (!measured)
+        return { Verdict::Pass, "" };
+    std::string why;
+    return { Judge(*measured, why), ResultLine(bot, spellId, name, *measured) };
+}
+} // namespace spellcheck
+} // namespace TortoiseBots

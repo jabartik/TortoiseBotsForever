@@ -1,0 +1,131 @@
+// The host half of the lockpick read (TbRunGiveItems.cpp ReadNeedFacts) in the in-memory world: it finds the leg's door
+// near the lead bot, reads the object's Lockpicking need (tasks::LockpickingNeeded here stands for the real lock row) and
+// picks a living rogue bot of the party on the lead's map whose own skill reaches it (DungeonRun::LockPicker). The rogue
+// picker is read with BotKeysForPlayers off and on; dead, off-map, too-weak, non-bot members and other entries are not it.
+
+#include "host/run/TbRunGiveItems.h"
+
+using namespace TortoiseBots;
+using namespace TortoiseBots::run;
+
+static ai::DungeonPlan gPlan;
+static ai::PlanLegNeed gDoor;
+
+static void Reset()
+{
+    ResetWorld();
+    sPlayerbotAIConfig.dungeonRunGiveItems = true;
+    sPlayerbotAIConfig.dungeonRunBotKeysForPlayers = false;
+    gPlan = ai::DungeonPlan();
+    gDoor = ai::PlanLegNeed();
+    gDoor.leg = 1;
+    gDoor.item = 11000;
+    gDoor.object = 170560;
+    gDoor.name = "Shadowforge Key";
+    gDoor.pick = 250;
+    DungeonRun::LegDoorNeedStore() = &gDoor;
+    RunItemNeed::LegNeedItemsStore() = { 11000u };
+}
+
+struct World
+{
+    Group* group = nullptr;
+    Player* lead = nullptr;
+    RunRec rec;
+    GameObject nearDoor;
+    GameObject farDoor;
+    GameObject otherEntry;
+
+    World()
+    {
+        Reset();
+        group = new Group;
+        lead = AddPlayer(1, true);
+        lead->name = "Lead";
+        lead->group = group;
+        group->slots.push_back({ lead->guid, lead->name });
+        rec.leader = lead->guid;
+        rec.leaderName = lead->name;
+        rec.run.plan = &gPlan;
+        rec.run.step = 0;
+        nearDoor.entry = 170560;
+        nearDoor.x = 5.0f;
+        nearDoor.lockpickSkill = 250;
+        farDoor.entry = 170560;
+        farDoor.x = 20.0f;
+        farDoor.lockpickSkill = 200;
+        otherEntry.entry = 999;
+        otherEntry.x = 1.0f;
+        otherEntry.lockpickSkill = 0;
+        lead->objects = { &otherEntry, &farDoor, &nearDoor };
+    }
+
+    Player* Member(uint64 id, char const* name, bool bot, uint32 skill, bool alive = true, int mapId = 1)
+    {
+        Player* member = AddPlayer(id, bot);
+        member->name = name;
+        member->lockpicking = skill;
+        member->alive = alive;
+        member->mapId = mapId;
+        member->group = group;
+        group->slots.push_back({ member->guid, member->name });
+        return member;
+    }
+
+    DungeonRun::Facts Read()
+    {
+        DungeonRun::Facts f;
+        ReadNeedFacts(rec, lead, f);
+        return f;
+    }
+};
+
+static void TheNearestDoorsLockAndALivingRogueBotOnTheLeadsMapPicks()
+{
+    World w;
+    w.Member(2, "Strong", true, 250);
+    w.Member(3, "Weak", true, 249);
+    w.Member(4, "Dead", true, 300, false);
+    w.Member(5, "Elsewhere", true, 300, true, 2);
+    w.Member(6, "Human", false, 350);
+    DungeonRun::Facts f = w.Read();
+    EXPECT(f.doorNeedRead, "the leg's door was not found near the lead bot");
+    EXPECT(f.doorNeedState == 0, "a ready door did not read closed");
+    EXPECT(f.doorNeedX == 5.0f && f.doorNeedY == 0.0f && f.doorNeedZ == 0.0f, "the nearest door's position was not read");
+    EXPECT(!f.botKeysForPlayers, "BotKeysForPlayers was not copied from the config");
+    EXPECT(f.doorNeedPicker == "Strong", "the living rogue bot on the lead's map was not the picker");
+
+    // The host reads the picker for every party; the policy gates whether a bot may open the door with it.
+    sPlayerbotAIConfig.dungeonRunBotKeysForPlayers = true;
+    DungeonRun::Facts on = w.Read();
+    EXPECT(on.botKeysForPlayers && on.doorNeedPicker == "Strong", "the picker depended on BotKeysForPlayers");
+
+    // The nearest door asks 251: Strong (250) cannot pick it; the farther door (asking 200) is not the door.
+    w.nearDoor.lockpickSkill = 251;
+    DungeonRun::Facts high = w.Read();
+    EXPECT(high.doorNeedPicker.empty(), "a farther door's lower lock or a too-weak rogue picked the lock");
+
+    // An alive rogue of too little skill is no picker, nor one off the lead's map or a real player.
+    w.nearDoor.lockpickSkill = 250;
+    w.nearDoor.state = GO_STATE_ACTIVE;
+    Player* strong = ObjectAccessor::FindPlayer(ObjectGuid::Create<HighGuid::Player>(2));
+    strong->alive = false;
+    DungeonRun::Facts dead = w.Read();
+    EXPECT(dead.doorNeedState == 1 && dead.doorNeedPicker.empty(), "a dead rogue or a real player picked the lock");
+    strong->alive = true;
+    strong->mapId = 2;
+    DungeonRun::Facts elsewhere = w.Read();
+    EXPECT(elsewhere.doorNeedPicker.empty(), "a rogue off the lead's map picked the lock");
+
+    // No matching object near the lead: nothing read and no picker.
+    w.lead->objects = { &w.otherEntry };
+    DungeonRun::Facts absent = w.Read();
+    EXPECT(!absent.doorNeedRead && absent.doorNeedPicker.empty(), "a door that was not found still had a picker");
+}
+
+int main()
+{
+    TheNearestDoorsLockAndALivingRogueBotOnTheLeadsMapPicks();
+    std::printf("%s\n", gFailed ? "RESULT: FAIL" : "RESULT: PASS");
+    return gFailed ? 1 : 0;
+}

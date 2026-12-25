@@ -296,7 +296,7 @@ def shipped():
 
 def _unguarded(stmt):
     """(the VALUES form, the guard text) of a guarded one-row insert (_GUARDED_INSERT), else (stmt, None)."""
-    m = _GUARDED_INSERT.match(stmt)
+    m = _GUARDED_INSERT.match(stmt) or _GUARDED_NEED_INSERT.match(stmt)
     return (f"{m.group(1)} VALUES ({m.group(2)})", m.group(3)) if m else (stmt, None)
 
 
@@ -3018,6 +3018,11 @@ _GUARDED_INSERT = re.compile(
     r"^(INSERT(?:\s+IGNORE)?\s+INTO\s+`?\w+`?\s*\([^)]*\))\s*SELECT\s+(.+?)\s+FROM\s+DUAL\s+WHERE\s+"
     r"(@\w+\s*=\s*\d+(?:\s+OR\s+@\w+\s*=\s*\d+)*)$", re.I | re.S)
 
+# A leg need only when the leg has none for that item yet: `@g = 1 AND NOT EXISTS (SELECT 1 FROM ai_dungeon_leg_need WHERE ...)`.
+_GUARDED_NEED_INSERT = re.compile(
+    r"^(INSERT\s+INTO\s+`?ai_dungeon_leg_need`?\s*\([^)]*\))\s*SELECT\s+(.+?)\s+FROM\s+DUAL\s+WHERE\s+"
+    r"(@\w+\s*=\s*\d+)\s+AND\s+NOT\s+EXISTS\s*\(SELECT\s+1\s+FROM\s+`?ai_dungeon_leg_need`?\s+WHERE\s+[^()]+\)$", re.I | re.S)
+
 
 def apply_migration(rows, units, text, name, source='<migration>', creatures=None):
     """Apply every DELETE, INSERT and UPDATE of `ai_dungeon_step` / `ai_dungeon_step_unit` for plan `name`.
@@ -3246,20 +3251,24 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
             if len(parts) < 2:
                 raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
             set_part, where_part = parts[0], " WHERE ".join(parts[1:])
-            plan_val = leg = leg_in = seq = seq_in = kind = None
+            plan_val = leg = leg_in = leg_between = seq = seq_in = seq_between = kind = None
             entries_eq = entry_eq = None
             abs_guards, col_guards, var_guards, creature_guards = [], [], [], []
-            for clause in _split_outside(where_part, r"\s+AND\s+"):
+            for clause in _where_clauses(where_part):
                 if (mc := re.fullmatch(r"`?plan`?\s*=\s*'([^']*)'", clause, re.I)):
                     plan_val = mc.group(1)
                 elif (mc := re.fullmatch(r"`?leg`?\s*=\s*(\d+)", clause, re.I)):
                     leg = int(mc.group(1))
                 elif (mc := re.fullmatch(r"`?leg`?\s+IN\s*\(\s*([\d,\s]+)\)", clause, re.I)):
                     leg_in = {int(x) for x in mc.group(1).split(',') if x.strip()}
+                elif (mc := re.fullmatch(r"`?leg`?\s+BETWEEN\s+(\d+)\s+AND\s+(\d+)", clause, re.I)):
+                    leg_between = (int(mc.group(1)), int(mc.group(2)))
                 elif (mc := re.fullmatch(r"`?seq`?\s*=\s*(\d+)", clause, re.I)):
                     seq = int(mc.group(1))
                 elif (mc := re.fullmatch(r"`?seq`?\s+IN\s*\(\s*([\d,\s]+)\)", clause, re.I)):
                     seq_in = {int(x) for x in mc.group(1).split(',') if x.strip()}
+                elif (mc := re.fullmatch(r"`?seq`?\s+BETWEEN\s+(\d+)\s+AND\s+(\d+)", clause, re.I)):
+                    seq_between = (int(mc.group(1)), int(mc.group(2)))
                 elif (mc := re.fullmatch(r"`?kind`?\s*=\s*'([^']*)'", clause, re.I)):
                     kind = mc.group(1)
                 elif (mc := re.fullmatch(r"`?entries`?\s*=\s*'([^']*)'", clause, re.I)):
@@ -3286,7 +3295,7 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
                     var_guards.append((mc.group(1), int(mc.group(2))))
                 else:
                     raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
-            if plan_val is None or (seq is None and seq_in is None) or (leg is None and leg_in is None):
+            if plan_val is None or not any(v is not None for v in (leg, leg_in, leg_between, seq, seq_in, seq_between)):
                 raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
             cols = STEP_COLUMNS if tbl == 'ai_dungeon_step' else UNIT_COLUMNS
             for col, wanted in (('entries', entries_eq), ('entry', entry_eq)):
@@ -3310,6 +3319,9 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
                 elif (mc := re.fullmatch(r"CONCAT\s*\(\s*`?(\w+)`?\s*,\s*('[^']*')\s*\)", rhs, re.I)) and \
                         _canonical_col(mc.group(1), cols, source, stmt) == col:
                     assigns.append((col, 'append', _parse_sql_literal(mc.group(2))))
+                elif (ma := re.fullmatch(r"`?(\w+)`?\s*([+-])\s*(\d+)", rhs)) and \
+                        _canonical_col(ma.group(1), cols, source, stmt) == col:
+                    assigns.append((col, 'add' if ma.group(2) == '+' else 'sub', int(ma.group(3))))
                 else:
                     raise ValueError(f"{source}: cannot apply: {stmt[:120]}")
             if any(col == 'plan' for col, _op, _val in assigns):
@@ -3360,12 +3372,21 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
                         row[col] = int(row[col]) | val
                     elif op == 'append':
                         row[col] = (row[col] or '') + val
+                    elif op == 'add':
+                        row[col] = int(row[col]) + val
+                    elif op == 'sub':
+                        if col in UNSIGNED_COLUMNS[tbl] and int(row[col]) < val:
+                            raise ValueError(f"{source}: `{col}` - {val} underflows on the row with `{col}` = {row[col]}: "
+                                             f"the server aborts the statement (error 1690)")
+                        row[col] = int(row[col]) - val
                     else:
                         row[col] = val
                 return True
 
-            leg_match = lambda rl: (leg is None or rl == leg) and (leg_in is None or rl in leg_in)
-            seq_match = lambda rq: (seq is None or rq == seq) and (seq_in is None or rq in seq_in)
+            leg_match = lambda rl: (leg is None or rl == leg) and (leg_in is None or rl in leg_in) and \
+                (leg_between is None or leg_between[0] <= rl <= leg_between[1])
+            seq_match = lambda rq: (seq is None or rq == seq) and (seq_in is None or rq in seq_in) and \
+                (seq_between is None or seq_between[0] <= rq <= seq_between[1])
             if tbl == 'ai_dungeon_step':
                 for key in [k for k in list(rows) if seq_match(k[1]) and leg_match(k[0])]:
                     row = rows[key]
@@ -3676,7 +3697,7 @@ def final_plan(name, skip=(), upto=None):
     `upto` (a migration path or file name) stops after that migration and leaves every later one out, so a test
     of one migration sees the plan as that migration leaves it, whatever migrations come after."""
     skip_set = {skip} if isinstance(skip, str) else set(skip)
-    if skip_set:   # a test that looks back leaves the newest full-run rows out too
+    if skip_set and upto is None:   # a test that looks back leaves the newest full-run rows out too
         skip_set.add('_full_run_1224')
     cache_key = (_shipped_key(), name, tuple(sorted(skip_set)), os.path.basename(upto) if upto else None)
     cached = _FINAL_PLAN_CACHE.get(cache_key)
@@ -37421,13 +37442,13 @@ def test_blackrock_depths_loregrain_row_1265():
     is a move to the next row's point. Red first: before the migration seq 55 is a pull of 9024."""
     problems = []
     final, final_units = final_plan('blackrock_depths')
-    r = final[(1, 55)]
+    r = final[(1, 59)]
     if r['kind'] != 'move' or str(r['entries']) or (float(r['x']), float(r['y']), float(r['z'])) != tuple(
-            float(final[(1, 56)][c]) for c in 'xyz'):
-        problems.append(f"leg 1 seq 55 is a {r['kind']} of '{r['entries']}', not a move to the point of seq 56")
+            float(final[(1, 60)][c]) for c in 'xyz'):
+        problems.append(f"leg 1 seq 59 is a {r['kind']} of '{r['entries']}', not a move to the point of seq 60")
     held = sorted((int(u['seq']), int(u['idx'])) for u in final_units if int(u['leg']) == 1 and int(u['entry']) == 9024)
-    if held != [(54, 2)] or str(final[(1, 54)]['entries']) != '8913,9024':
-        problems.append(f"9024 is held by leg 1 (seq, idx) {held}, seq 54 lists '{final[(1, 54)]['entries']}'")
+    if held != [(58, 2)] or str(final[(1, 58)]['entries']) != '8913,9024':
+        problems.append(f"9024 is held by leg 1 (seq, idx) {held}, seq 58 lists '{final[(1, 58)]['entries']}'")
     if not os.path.exists(BRD_LOREGRAIN):
         return problems + [f'{os.path.basename(BRD_LOREGRAIN)} is missing']
     name = os.path.basename(BRD_LOREGRAIN)
@@ -37932,6 +37953,7 @@ def test_zulfarrak_camp():
     return problems
 
 
+    ('2026_12_23_59_tortoisebots_plan_deadmines_stair_lip.sql', 'deadmines', 184, 184, 171),
 # (migration, plan, steps before, steps after, unit rows after) of the core 0.1.43 rows of 2026-12-23 (TBF #1265)
 CORE0143_PLAYED_ROWS = (
     ('2026_12_23_22_tortoisebots_plan_city_of_dalaran_gate_plain_pull.sql', 'city_of_dalaran', 175, 175, 137),
@@ -37947,18 +37969,335 @@ CORE0143_PLAYED_ROWS = (
     ('2026_12_23_31_tortoisebots_plan_ruins_of_lordaeron_patrol_lap.sql', 'ruins_of_lordaeron', 183, 183, 259),
     ('2026_12_23_32_tortoisebots_plan_zulfarrak_step81_small_pulls.sql', 'zulfarrak', 291, 292, 140),
     ('2026_12_23_33_tortoisebots_plan_shadowfang_keep_leg0_order.sql', 'shadowfang_keep', 319, 319, 138),
+    ('2026_12_23_56_tortoisebots_plan_dire_maul_west_full_run_1224.sql', 'dire_maul_west', 464, 464, 238),
     ('2026_12_23_34_tortoisebots_plan_blackrock_depths_core0144_patrols.sql', 'blackrock_depths', 958, 958, 921),
     ('2026_12_23_35_tortoisebots_plan_the_drowned_city_core0144_spirits.sql', 'the_drowned_city', 159, 159, 209),
     ('2026_12_23_36_tortoisebots_plan_the_drowned_city_pool_swim.sql', 'the_drowned_city', 159, 159, 209),
     ('2026_12_23_37_tortoisebots_plan_alcaz_prison_group3_stand_0144.sql', 'alcaz_prison', 80, 80, 81),
     ('2026_12_23_40_tortoisebots_plan_scarlet_cathedral_stand_pulls.sql', 'scarlet_cathedral', 73, 99, 92),
     ('2026_12_23_55_tortoisebots_plan_stratholme_live_full_run_1224.sql', 'stratholme_live', 274, 254, 212),
+    ('2026_12_23_60_tortoisebots_plan_stratholme_live_step36_stand.sql', 'stratholme_live', 254, 254, 212),
     ('2026_12_23_42_tortoisebots_plan_blackfathom_deeps_core0144.sql', 'blackfathom_deeps', 388, 384, 196),
     ('2026_12_23_39_tortoisebots_plan_razorfen_kraul_way_rows.sql', 'razorfen_kraul', 449, 486, 178),
     ('2026_12_23_52_tortoisebots_plan_zulfarrak_pool_edge.sql', 'zulfarrak', 292, 292, 140),
     ('2026_12_23_53_tortoisebots_plan_maraudon_orange_step504_508.sql', 'maraudon_orange', 869, 869, 397),
     ('2026_12_23_54_tortoisebots_plan_scarlet_library_core0144.sql', 'scarlet_library', 83, 91, 76),
 )
+
+
+def test_brd_route_1224():
+    """Blackrock Depths bridge and lock route from brd-route-1224: 958 steps become 959, 248 pulls and 928 units stay;
+    the legs run highway / Incendius / Fineous / Angerforge / Argelmach / bar and a second apply changes nothing."""
+    name = '2026_12_24_13_tortoisebots_plan_blackrock_depths_route_1224.sql'
+    path = os.path.join(ROOT, 'sql', 'world', name)
+    if not os.path.exists(path):
+        return [f'{name} is missing']
+    text = open(path, encoding='utf-8').read()
+    before, before_units = final_plan('blackrock_depths', skip=name, upto=path)
+    got, got_units = apply_migration(before, before_units, text, 'blackrock_depths', source=name)
+    problems = []
+    if header_counts(path, 'blackrock_depths') != (10, 959, 248, 928):
+        problems.append(f'header counts are {header_counts(path, "blackrock_depths")}, not (10, 959, 248, 928)')
+    if (len(before), sum(1 for r in before.values() if r['kind'] == 'pull'), len(before_units)) != (958, 248, 928):
+        problems.append('the plan before the file is not 958 / 248 / 928')
+    if (len(got), sum(1 for r in got.values() if r['kind'] == 'pull'), len(got_units)) != (959, 248, 928):
+        problems.append(f'the plan after the file is {len(got)} / {sum(1 for r in got.values() if r["kind"] == "pull")} / {len(got_units)}, not 959 / 248 / 928')
+    leg_counts = {leg: sum(1 for k in got if k[0] == leg) for leg in range(10)}
+    if leg_counts != {0: 74, 1: 391, 2: 42, 3: 100, 4: 17, 5: 47, 6: 58, 7: 79, 8: 133, 9: 18}:
+        problems.append(f'leg step counts are {leg_counts}')
+    bosses = [(k, int(r['entry'])) for k, r in sorted(got.items()) if r['kind'] == 'boss']
+    want_bosses = [((0, 73), 9018), ((1, 390), 9319), ((2, 41), 9016), ((3, 99), 9017), ((4, 16), 9056),
+                   ((5, 46), 9033), ((6, 57), 8983), ((7, 8), 9502), ((7, 78), 9156), ((8, 111), 9938), ((9, 16), 9019)]
+    if bosses != want_bosses:
+        problems.append(f'boss steps are {bosses}, not the new order {want_bosses}')
+    for seq, row in (
+            (17, ('move', 0, 64, 613.0, -52.0, -60.0)),
+            (18, ('open', 161460, 0, 615.614, -49.782, -60.056)),
+            (23, ('wait_object', 161516, 0, 702.108, -125.745, -45.712)),
+            (24, ('move', 0, 64, 700.5, -126.4, -45.7)),
+            (25, ('move_hop_exact', 0, 0, 711.0, -116.2, -45.9)),
+            (26, ('move', 0, 64, 735.0, -93.0, -45.9)),
+            (27, ('move_hop_exact', 0, 0, 744.5, -83.5, -45.8))):
+        r = got.get((5, seq)) or {}
+        if (r.get('kind'), int(r.get('entry', 0)), int(r.get('flags', 0)), round(float(r.get('x', 0)), 3),
+                round(float(r.get('y', 0)), 3), round(float(r.get('z', 0)), 3)) != row:
+            problems.append(f'leg 5 seq {seq} is not the new row: {r!r}')
+    lock, gate = got.get((5, 18)) or {}, got.get((5, 23)) or {}
+    if int(lock.get('item', 0)) != 11000 or int(gate.get('param', 0)) != 1 or int(gate.get('timeout_s', 0)) != 90:
+        problems.append('the Shadowforge Lock or bridge gate wait row is not set up')
+    for key, want in (((3, 35), (746.7, -128.0, 'move')), ((3, 99), (893.546, -267.056, 'boss')),
+                      ((4, 16), (963.267, -343.735, 'boss')), ((5, 46), (652.39, 21.374, 'boss')),
+                      ((6, 57), (846.801, 16.281, 'boss')), ((7, 8), (847.848, -230.067, 'boss')),
+                      ((7, 78), (1009.75, -239.017, 'boss'))):
+        r = got.get(key) or {}
+        if r.get('kind') != want[2] or abs(float(r.get('x', 0)) - want[0]) > 0.01 \
+                or abs(float(r.get('y', 0)) - want[1]) > 0.01:
+            problems.append(f'{key} is not the expected {want[2]} row: {r!r}')
+
+    def moved(leg, seq):
+        if leg == 3:
+            if seq == 35:
+                return None
+            return (3, seq) if seq < 35 else (5, seq - 8)
+        if leg == 4:
+            return (6, seq)
+        if leg == 5:
+            return (3, seq + 35)
+        if leg == 6:
+            return (4, seq)
+        if leg == 7:
+            if seq < 17:
+                return (5, seq)
+            if seq <= 20:
+                return (5, seq + 2)
+            if seq <= 25:
+                return None
+            return (7, seq - 26)
+        return (leg, seq)
+
+    for key, row in before.items():
+        dest = moved(*key)
+        if dest is None:
+            if row in got.values():
+                problems.append(f'the deleted row {key} is still in the plan')
+            continue
+        target = got.get(dest)
+        if not target or dict(target, leg=0, seq=0) != dict(row, leg=0, seq=0):
+            problems.append(f'old row {key} is not kept at {dest}')
+            break
+    expected_units = []
+    for u in before_units:
+        dest = moved(int(u['leg']), int(u['seq']))
+        if dest is None:
+            problems.append(f'a unit row sits on a deleted row {(u["leg"], u["seq"])}')
+            break
+        expected_units.append(repr(sorted(dict(u, leg=dest[0], seq=dest[1]).items())))
+    if sorted(repr(sorted(u.items())) for u in got_units) != sorted(expected_units):
+        problems.append('the unit rows did not move with their steps')
+    for want in ("SET `name`='lord_incendius'", "SET `name`='fineous_darkvire'",
+                 "SET `name`='general_angerforge'", "SET `name`='golem_lord_argelmach'"):
+        if want not in text:
+            problems.append(f'the migration misses the leg rename {want}')
+    if not re.search(r"INSERT INTO `ai_dungeon_leg_need`.*'blackrock_depths',5,11000,2,250,161460,'Shadowforge Key'", text, re.S):
+        problems.append('the migration misses the Shadowforge Key leg_need row')
+    again, again_units = apply_migration(got, got_units, text, 'blackrock_depths', source=name)
+    if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
+        problems.append('the migration is not idempotent')
+    wrong = {k: dict(v) for k, v in before.items()}
+    wrong[(3, 0)]['x'] = 0.0
+    kept, kept_units = apply_migration(wrong, before_units, text, 'blackrock_depths', source=name)
+    if kept != wrong or sorted(map(repr, kept_units)) != sorted(map(repr, before_units)):
+        problems.append('the migration changed a plan whose leg 3 seq 0 differs')
+    return problems
+
+
+def test_brd_group24_north_1224():
+    """brd-41: a walked point before group 24, on top of the 12-24 full run rows; a second apply changes nothing."""
+    before = '2026_12_23_58_tortoisebots_plan_blackrock_depths_full_run_1224.sql'
+    mig = '2026_12_24_10_tortoisebots_plan_blackrock_depths_group24_north.sql'
+    rows, units = final_plan('blackrock_depths', upto=before)
+    new, new_units = apply_migration(rows, units, _sql_text(os.path.join(ROOT, 'sql', 'world', mig)),
+                                     'blackrock_depths', source=mig)
+    problems = []
+    if (len(new), len(new_units)) != (958, 928):
+        problems.append(f'counts {len(new)}/{len(new_units)}, want 958/928')
+    kinds = [new[(0, seq)]['kind'] for seq in range(41, 45)]
+    if kinds != ['move', 'pull', 'pull', 'move']:
+        problems.append(f'steps 41-44 read {kinds}')
+    if sorted({int(u['seq']) for u in new_units if int(u['leg']) == 0 and 41 <= int(u['seq']) <= 44}) != [42, 43]:
+        problems.append('the unit rows did not move with their pulls')
+    again, again_units = apply_migration(new, new_units, _sql_text(os.path.join(ROOT, 'sql', 'world', mig)),
+                                         'blackrock_depths', source=mig)
+    if again != new or sorted(map(repr, again_units)) != sorted(map(repr, new_units)):
+        problems.append('the migration is not idempotent')
+    return problems
+
+
+LOCKED_DOOR_NEEDS_1224 = '2026_12_24_23_tortoisebots_locked_doors.sql'
+LOCKED_DOOR_NEED_ROWS_1224 = (
+    ('dire_maul_north', 2, 18266, 2, 0, 177219, 'Gordok Courtyard Door Key', "Dire Maul: Fengus's Chest (100 %)",
+     'Courtyard Door 177219: leg 2 seq 0 crosses it'),
+    ('dire_maul_north', 3, 18268, 2, 200, 177217, 'Gordok Inner Door Key', "Dire Maul: Guard Mol'dar (100 %)",
+     'Gordok Inner Door 177217: leg 3 seq 18 crosses it'),
+    ('dire_maul_west', 0, 18249, 2, 300, 177221, 'Crescent Key', 'Dire Maul East: Pusillin (100 %)',
+     'Door 177221: leg 0 seq 101 crosses it'),
+    ('dire_maul_west', 5, 18249, 2, 300, 179550, 'Crescent Key', 'Dire Maul East: Pusillin (100 %)',
+     'Door 179550: leg 5 seq 25 walk line passes it'),
+    ('scarlet_armory', 1, 7146, 2, 175, 101854, 'The Scarlet Key', 'Scarlet Monastery Library chest (Arcanist Doan)',
+     "Herod's Door 101854: leg 1 seq 45 crosses it"),
+    ('scarlet_cathedral', 0, 7146, 2, 175, 104591, 'The Scarlet Key', 'Scarlet Monastery Library chest (Arcanist Doan)',
+     'Chapel Door 104591: leg 0 seq 26 crosses it'),
+    ('stratholme_live', 0, 7146, 2, 175, 175967, 'The Scarlet Key',
+     'Scarlet Monastery Library chest (Arcanist Doan) | doors: 176194',
+     'The Bastion Door 175967 (and Hall of the High Command 176194): leg 0 seq 162 crosses them'),
+    ('stratholme_live', 2, 7146, 2, 175, 176194, 'The Scarlet Key',
+     'Scarlet Monastery Library chest (Arcanist Doan) | doors: 175968',
+     'Hall of the High Command 176194 (and Hoard Door 175968): leg 2 seq 14 crosses them'),
+)
+LOCKED_DOOR_MAP_1224 = {'dire_maul_north': 429, 'dire_maul_west': 429, 'scarlet_armory': 189, 'scarlet_cathedral': 189,
+                        'stratholme_live': 329}
+LOCKED_DOOR_GUARDS_1224 = {
+    'dire_maul_north': 'g_dmn',
+    'dire_maul_west': 'g_dmw',
+    'scarlet_armory': 'g_sa',
+    'scarlet_cathedral': 'g_sc',
+    'stratholme_live': 'g_sl',
+}
+
+
+def test_locked_door_need_rows_1224():
+    """The locked doors of the check-3 table (except BRD and Scholomance): one Door need row on the first leg of each
+    plan that crosses the door, key item, Lockpicking skill and source named; guarded on the door-crossing step rows,
+    idempotent, and no step or unit row changed. The door spawn must sit within 30 yd of a step of the row's leg."""
+    path = os.path.join(ROOT, 'sql', 'world', LOCKED_DOOR_NEEDS_1224)
+    if not os.path.exists(path):
+        return [f'{LOCKED_DOOR_NEEDS_1224} is missing']
+    text = open(path, encoding='utf-8').read()
+    problems = []
+    parsed = []
+    for stmt in _split_sql_statements(text):
+        if not stmt.startswith('INSERT INTO `ai_dungeon_leg_need`'):
+            continue
+        m = re.match(r"^INSERT INTO `ai_dungeon_leg_need` \(([^)]*)\)\s*SELECT\s+(.+?)\s+FROM DUAL\s+WHERE\s+(.+)$",
+                     stmt, re.I | re.S)
+        if not m:
+            problems.append(f'cannot read the leg_need insert: {stmt[:80]}')
+            continue
+        cols = [c.strip(' `') for c in m.group(1).split(',')]
+        vals = [_parse_sql_literal(v) for v in _split_outside(m.group(2), r",\s*")]
+        if any(v is None for v in vals) or len(vals) != len(cols):
+            problems.append(f'cannot read the leg_need values: {m.group(2)[:80]}')
+            continue
+        row = dict(zip(cols, vals))
+        parsed.append(row)
+        where = m.group(3)
+        guard = LOCKED_DOOR_GUARDS_1224.get(row['plan'], '')
+        if not guard or not re.search(r'@%s\s*=\s*1' % re.escape(guard), where) or not re.search(
+                r'NOT EXISTS\s*\(\s*SELECT 1 FROM `ai_dungeon_leg_need` WHERE `plan` = \'%s\' AND `leg` = %d AND `item` = %d\s*\)'
+                % (re.escape(str(row['plan'])), int(row['leg']), int(row['item'])), where, re.I | re.S):
+            problems.append(f"{row['plan']} leg {row['leg']}: the insert has no applies-once guard")
+    got = [(r['plan'], int(r['leg']), int(r['item']), int(r['mode']), int(r['pick']), int(r['object']),
+            r['name'], r['how'], r['comment']) for r in parsed]
+    if got != list(LOCKED_DOOR_NEED_ROWS_1224):
+        problems.append(f'the migration inserts {len(got)} rows, not the expected {len(LOCKED_DOOR_NEED_ROWS_1224)}')
+        for want in LOCKED_DOOR_NEED_ROWS_1224:
+            if want not in got:
+                problems.append(f'  missing row {want}')
+        for have in got:
+            if have not in LOCKED_DOOR_NEED_ROWS_1224:
+                problems.append(f'  unexpected row {have}')
+    if any(r['plan'] in ('blackrock_depths', 'scholomance') for r in parsed):
+        problems.append('the migration touches blackrock_depths or scholomance')
+
+    steps = {plan: final_plan(plan)[0] for plan in LOCKED_DOOR_MAP_1224}
+    # Every row's doors (the object and the further doors in its `how` list) have a spawn within 30 yd of a step of its
+    # leg (the walk line crosses or skims it). Stratholme living is the only plan with a door list.
+    door_list_marker = ' | doors:'
+    listed = {}
+    for r in parsed:
+        plan = r['plan']
+        doors = [int(r['object'])]
+        if door_list_marker in r['how']:
+            doors += [int(x.strip()) for x in r['how'].split(door_list_marker, 1)[1].split(',') if x.strip()]
+        if plan != 'stratholme_live' and door_list_marker in r['how']:
+            problems.append(f"{plan} leg {r['leg']}: a door list outside Stratholme living")
+        listed[(plan, int(r['leg']))] = doors
+        lines = open(os.path.join(ROOT, 'data', 'plans', f'spawns-map{LOCKED_DOOR_MAP_1224[plan]}.tsv'), encoding='utf-8')
+        spawn_rows = [line.rstrip('\n').split('\t') for line in lines if line.strip() and not line.startswith('#')]
+        for door in doors:
+            spawns = [(float(c[2]), float(c[3]), float(c[4])) for c in spawn_rows
+                      if len(c) >= 8 and c[6] == 'object' and int(c[1]) == door]
+            if not spawns:
+                problems.append(f"{plan}: no object spawn for door {door}")
+                continue
+            near = min((math.dist((float(s['x']), float(s['y']), float(s['z'])), p)
+                        for (leg, _seq), s in steps[plan].items() if int(leg) == int(r['leg']) for p in spawns), default=999.0)
+            if near > 30.0:
+                problems.append(f"{plan} leg {r['leg']}: door {door} is {near:.1f} yd from every step of the leg")
+    if listed.get(('stratholme_live', 0)) != [175967, 176194] or listed.get(('stratholme_live', 2)) != [176194, 175968]:
+        problems.append(f'the Stratholme living door lists are {listed.get(("stratholme_live", 0))} and '
+                        f'{listed.get(("stratholme_live", 2))}')
+
+    # Apply the migration in SQLite: guard 1, eight rows, a second run changes nothing, a changed plan gets no rows
+    # while the other plans still do.
+    def replay(seed_mutate=None, seed_rows=(), twice_on_one_db=False):
+        with sqlite3.connect(':memory:') as db:
+            db.executescript('CREATE TABLE ai_dungeon_step (plan TEXT, leg INTEGER, seq INTEGER, kind TEXT, x REAL, y REAL, z REAL);'
+                             'CREATE TABLE ai_dungeon_leg_need (plan TEXT, leg INTEGER, item INTEGER, mode INTEGER, pick INTEGER,'
+                             ' object INTEGER, name TEXT, how TEXT, comment TEXT, PRIMARY KEY(plan, leg, item));')
+            for plan in steps:   # the rows this migration meets: later files move some of the guard rows
+                for (leg, seq), s in final_plan(plan, upto=LOCKED_DOOR_NEEDS_1224)[0].items():
+                    vals = (plan, int(leg), int(seq), s['kind'], float(s['x']), float(s['y']), float(s['z']))
+                    if seed_mutate and seed_mutate(plan, int(leg), int(seq)):
+                        vals = vals[:4] + (vals[4] + 1.0,) + vals[5:]
+                    db.execute('INSERT INTO ai_dungeon_step VALUES (?,?,?,?,?,?,?)', vals)
+            for row in seed_rows:
+                db.execute('INSERT INTO ai_dungeon_leg_need VALUES (?,?,?,?,?,?,?,?,?)', row)
+            def run_once():
+                guards = {}
+                for stmt in _split_sql_statements(text):
+                    if re.match(r'^(?:START\s+TRANSACTION|BEGIN|COMMIT)\b', stmt, re.I):
+                        continue
+                    m1 = re.match(r"^SET\s+@(\w+)\s*:?=\s*\((SELECT COUNT\(\*\) FROM .+)\)$", stmt, re.I | re.S)
+                    if m1:
+                        guards[m1.group(1)] = int(db.execute(m1.group(2)).fetchone()[0])
+                        continue
+                    m2 = re.match(r"^SET\s+@(\w+)\s*:?=\s*(.+)$", stmt, re.I | re.S)
+                    if m2:
+                        held = 1
+                        for term in _split_outside(m2.group(2), r"\s+AND\s+"):
+                            term = term.strip()
+                            mv = re.fullmatch(r'@(\w+)\s*=\s*(\d+)', term)
+                            if mv:
+                                held = held and int(guards.get(mv.group(1), 0) == int(mv.group(2)))
+                                continue
+                            mc = re.fullmatch(r"\((SELECT COUNT\(\*\) FROM .+)\)\s*=\s*(\d+)", term, re.I | re.S)
+                            if not mc:
+                                raise ValueError(f'cannot read guard term: {term[:80]}')
+                            held = held and int(db.execute(mc.group(1)).fetchone()[0] == int(mc.group(2)))
+                        guards[m2.group(1)] = int(held)
+                        continue
+                    if re.match(r'^SELECT\s+@', stmt, re.I):
+                        continue
+                    if stmt.startswith('INSERT INTO `ai_dungeon_leg_need`'):
+                        sql = re.sub(r'@(\w+)', lambda m: str(int(guards.get(m.group(1), 0))),
+                                     stmt.replace(' FROM DUAL', '').replace('`', ''))
+                        db.execute(sql)
+                        continue
+                    raise ValueError(f'cannot read migration statement: {stmt[:80]}')
+            run_once()
+            if twice_on_one_db:
+                run_once()
+            rows = sorted(db.execute('SELECT plan, leg, item, mode, pick, object, name, how, comment FROM ai_dungeon_leg_need').fetchall())
+            return rows
+
+    want = sorted(LOCKED_DOOR_NEED_ROWS_1224)
+    try:
+        first = replay()
+        second = replay(twice_on_one_db=True)
+        if first != want:
+            problems.append(f'the migration rows are {len(first)}, not the expected {len(want)}')
+        if second != first:
+            problems.append('the migration is not idempotent: a second run on the same database changes the rows')
+        # One row already present (an inherited row) is left as it is and the others are still added.
+        pre = replay(seed_rows=[want[0]])
+        if pre != want:
+            problems.append('an existing leg_need row stops the migration or is duplicated')
+        # A different plan layout (one guard step moved) inserts nothing for that plan, while the other plans still do.
+        wrong = replay(seed_mutate=lambda plan, leg, seq: plan == 'dire_maul_north' and leg == 2 and seq == 0)
+        want_other = [r for r in want if r[0] != 'dire_maul_north']
+        if wrong != want_other:
+            problems.append(f'the migration is not guarded per plan: a changed dire_maul_north wrote {len(wrong)} rows, '
+                            f'expected the {len(want_other)} rows of the other plans')
+        # No step or unit row changes: apply_migration reads the step guard and writes no step rows.
+        for plan in LOCKED_DOOR_MAP_1224:
+            rows, units = final_plan(plan)
+            again, again_units = apply_migration(rows, units, text, plan, source=LOCKED_DOOR_NEEDS_1224)
+            if again != rows or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+                problems.append(f'{plan}: the migration changes a step or unit row')
+    except Exception as e:
+        problems.append(f'the migration replay failed: {e}')
+    return problems
 
 
 def test_core0143_played_rows_1223():
@@ -37977,6 +38316,314 @@ def test_core0143_played_rows_1223():
         again, again_units = apply_migration(new_rows, list(new_units), text, plan, source=mig)
         if again != new_rows or sorted(map(repr, again_units)) != sorted(map(repr, new_units)):
             problems.append(f'{mig}: a second run changes rows')
+    return problems
+
+
+DOOR_ROWS_1225_BASE = '2026_12_24_23_tortoisebots_locked_doors.sql'
+
+
+def _door_row_migration_problems(plan, filename):
+    """Replay one door-rows migration on the state before it: counts, moved rows/units, guards and idempotence."""
+    path = os.path.join(ROOT, 'sql', 'world', filename)
+    if not os.path.exists(path):
+        return [f'{filename} is missing'], {}, {}, {}
+    text = open(path, encoding='utf-8').read()
+    before, before_units = final_plan(plan, upto=DOOR_ROWS_1225_BASE)
+    got, units = final_plan(plan, upto=filename)
+    replayed, replayed_units = apply_migration(before, before_units, text, plan, source=filename)
+    problems = []
+    if replayed != got or sorted(map(repr, replayed_units)) != sorted(map(repr, units)):
+        problems.append(f'{filename}: replaying on the state before it does not reach the final plan')
+    again, again_units = apply_migration(got, units, text, plan, source=filename)
+    if again != got or sorted(map(repr, again_units)) != sorted(map(repr, units)):
+        problems.append(f'{filename}: a second run changes rows')
+    if header_counts(path, plan) != (len({k[0] for k in got}), len(got),
+                                     sum(1 for r in got.values() if r['kind'] == 'pull'), len(units)):
+        problems.append(f'{filename}: header counts {header_counts(path, plan)}')
+    return problems, before, got, (before_units, units)
+
+
+def _same_body(a, b):
+    return {c: v for c, v in a.items() if c not in ('leg', 'seq')} == \
+        {c: v for c, v in b.items() if c not in ('leg', 'seq')}
+
+
+def _unit_key(u):
+    return ((int(u['leg']), int(u['seq'])), int(u['idx']), int(u['entry']),
+            round(float(u['x']), 3), round(float(u['y']), 3), round(float(u['z']), 3), u['role'])
+
+
+def test_door_rows_brd_1225():
+    """Blackrock Depths door rows, Ring of Law rows, Supply Room click rows and the leg 7 block behind the Seven."""
+    fn = '2026_12_25_01_tortoisebots_plan_blackrock_depths_doors.sql'
+    problems, before, got, (bu, gu) = _door_row_migration_problems('blackrock_depths', fn)
+    if problems and len(problems) == 1 and 'missing' in problems[0]:
+        return problems
+    # the full rest outside the arena, then the gate rows: move onto trigger 1526, hold for data 0 DONE, wait for ArenaGate03
+    rest = got.get((1, 27), {})
+    if (rest.get('kind'), int(rest.get('flags', 0)), int(rest.get('param', 0)), int(rest.get('timeout_s', 0)),
+            round(float(rest.get('x', 0)), 3), round(float(rest.get('y', 0)), 3),
+            round(float(rest.get('z', 0)), 3)) != ('rest', 1048576, 0, 0, 567.733, -182.667, -52.331):
+        problems.append(f'leg 1 seq 27 is not the full rest outside the Ring of Law: {rest!r}')
+    for seq, want in (
+            (28, ('move', 1526, 596.285, -188.699, -54.132, 0)),
+            (29, ('hold', 0, 596.285, -188.699, -54.132, 1)),
+            (31, ('wait_object', 161524, 585.739, -147.762, -52.899, 0))):
+        r = got.get((1, seq), {})
+        if (r.get('kind'), int(r.get('entry', 0)), round(float(r.get('x', 0)), 3),
+                round(float(r.get('y', 0)), 3), round(float(r.get('z', 0)), 3),
+                1 if r.get('kind') == 'hold' else 0) != want:
+            problems.append(f'leg 1 seq {seq} is not the gate row: {r!r}')
+    hold = got.get((1, 29), {})
+    if (int(hold.get('param', 0)), int(hold.get('flags', 0)), int(hold.get('timeout_s', 0)),
+            sorted(str(hold.get('entries', '')).split(','))) != (
+            3, 40, 900, sorted(['8925', '8926', '8927', '8928', '8932', '8933', '9027', '9028', '9029', '9030',
+                                '9031', '9032'])):
+        problems.append(f'the Ring of Law hold is not set up: {hold!r}')
+    if (got.get((1, 30), {}).get('kind'), got.get((1, 30), {}).get('comment')) != ('move', 'approach path'):
+        problems.append('the approach move before the old gate crossing is not at leg 1 seq 30')
+    if got.get((0, 11), {}).get('kind') != 'open' or int(got.get((0, 11), {}).get('entry', 0)) != 170561:
+        problems.append('the Supply Room door open row is not at leg 0 seq 11')
+    if got.get((0, 12), {}).get('kind') != 'wait_object' or int(got.get((0, 12), {}).get('entry', 0)) != 170561:
+        problems.append('the Supply Room door wait row is not at leg 0 seq 12')
+    # all old rows keep their values at the documented new keys; units follow their rows
+    def step_map(k):
+        leg, seq = k
+        if leg == 0:
+            return (0, seq) if seq <= 10 else (0, seq + 2)
+        if leg == 1:
+            if seq <= 26:
+                return (1, seq)
+            return (1, 30) if seq == 27 else (1, seq + 4)
+        if leg == 7:
+            if seq <= 41:
+                return (7, seq)
+            if seq <= 61:
+                return (8, seq - 17)
+            return (7, seq - 20)
+        if leg == 8:
+            return (8, seq) if seq <= 24 else (8, seq + 20)
+        return k
+    old_keys = {step_map(k) for k in before}
+    new_keys = set(got) - {(0, 11), (0, 12), (1, 27), (1, 28), (1, 29), (1, 31)}
+    if old_keys != new_keys:
+        problems.append(f'the old steps are not all at their new keys: missing {sorted(old_keys - new_keys)[:4]}, '
+                        f'extra {sorted(new_keys - old_keys)[:4]}')
+    for k, was in before.items():
+        target = got.get(step_map(k))
+        if not target or not _same_body(target, was):
+            problems.append(f'step {k} is not kept at {step_map(k)} with its values')
+            break
+    want_units = sorted((step_map((int(u['leg']), int(u['seq']))),) + _unit_key(u)[1:] for u in bu)
+    if want_units != sorted(_unit_key(u) for u in gu):
+        problems.append('the unit rows did not follow their steps')
+    # leg need rows: doors list, leg 5 list append, guarded once
+    if 'INSERT INTO `ai_dungeon_leg_need`' not in open(os.path.join(ROOT, 'sql', 'world', fn)).read():
+        problems.append('no Door leg_need insert')
+    stmts = [s for s in _split_sql_statements(open(os.path.join(ROOT, 'sql', 'world', fn), encoding='utf-8').read())
+             if s.startswith('INSERT INTO `ai_dungeon_leg_need`') or s.startswith('UPDATE `ai_dungeon_leg_need`')]
+    if len(stmts) != 5:
+        problems.append(f'the migration has {len(stmts)} leg_need statements, want 5')
+    for leg, obj, how in ((1, 170570, 'Dark Iron Legacy quest | doors: 170560'),
+                          (2, 170560, 'Dark Iron Legacy quest'),
+                          (3, 170559, 'Dark Iron Legacy quest | doors: 170570'),
+                          (8, 170558, 'Dark Iron Legacy quest')):
+        hit = [s for s in stmts if s.startswith('INSERT INTO `ai_dungeon_leg_need`') and
+               f"'blackrock_depths', {leg}, 11000, 2, 250, {obj}" in s or
+               (s.startswith('INSERT INTO `ai_dungeon_leg_need`') and
+                f"'blackrock_depths',{leg},11000,2,250,{obj}" in s)]
+        if not hit or "'Shadowforge Key'" not in hit[0] or f"'{how}'" not in hit[0] or 'NOT EXISTS' not in hit[0]:
+            problems.append(f'leg_need door row leg {leg} object {obj} is missing or not one-row-guarded')
+    upd = [s for s in stmts if s.startswith('UPDATE `ai_dungeon_leg_need`')]
+    if not upd or "CONCAT(`how`, ' | doors: 170560')" not in upd[0] or '`object` = 161460' not in upd[0]:
+        problems.append('the leg 5 11000 row does not get the 170560 door list')
+    with sqlite3.connect(':memory:') as db:
+        db.execute('CREATE TABLE ai_dungeon_leg_need (plan TEXT, leg INTEGER, item INTEGER, mode INTEGER, '
+                   'pick INTEGER, object INTEGER, name TEXT, how TEXT, comment TEXT, PRIMARY KEY(plan,leg,item))')
+        db.execute("INSERT INTO ai_dungeon_leg_need VALUES ('blackrock_depths',5,11000,2,250,161460,"
+                   "'Shadowforge Key','Dark Iron Legacy quest','brd-route: the Shadowforge Lock opens the bridge to General Angerforge')")
+        def run_leg_needs():
+            for s in stmts:
+                db.execute(s.replace(' FROM DUAL', '').replace('@g_brd = 1', '1 = 1'))
+        run_leg_needs()
+        run_leg_needs()
+        got_leg_needs = db.execute('SELECT leg, object, how FROM ai_dungeon_leg_need ORDER BY leg, object').fetchall()
+    if got_leg_needs != [(1, 170570, 'Dark Iron Legacy quest | doors: 170560'),
+                         (2, 170560, 'Dark Iron Legacy quest'),
+                         (3, 170559, 'Dark Iron Legacy quest | doors: 170570'),
+                         (5, 161460, 'Dark Iron Legacy quest | doors: 170560'),
+                         (8, 170558, 'Dark Iron Legacy quest')]:
+        problems.append(f'the leg_need rows after two runs are {got_leg_needs}')
+    # guards: a changed moved row or a changed plan count leaves everything alone
+    for leg, seq in ((0, 10), (1, 26), (1, 27), (7, 47), (7, 62), (8, 25)):
+        wrong = {k: dict(v) for k, v in before.items()}
+        wrong[(leg, seq)]['x'] = float(wrong[(leg, seq)]['x']) + 1.0
+        text = open(os.path.join(ROOT, 'sql', 'world', fn), encoding='utf-8').read()
+        kept, kept_units = apply_migration(wrong, bu, text, 'blackrock_depths', source=fn)
+        if kept != wrong or sorted(map(repr, kept_units)) != sorted(map(repr, bu)):
+            problems.append(f'a changed row ({leg}, {seq}) still lets the migration change rows')
+    extra = {k: dict(v) for k, v in before.items()}
+    extra[(4, 100)] = dict(extra[(4, 0)], seq=100)
+    text = open(os.path.join(ROOT, 'sql', 'world', fn), encoding='utf-8').read()
+    kept, kept_units = apply_migration(extra, bu, text, 'blackrock_depths', source=fn)
+    if kept != extra:
+        problems.append('the count guard does not stop a changed plan')
+    return problems
+
+
+def test_door_rows_sfk_1225():
+    """Shadowfang Keep: lever 101812 for the Courtyard Door 18895, the cell detour dropped, and the leg 7 block behind the Sorcerer's Gate."""
+    fn = '2026_12_25_02_tortoisebots_plan_shadowfang_keep_doors.sql'
+    problems, before, got, (bu, gu) = _door_row_migration_problems('shadowfang_keep', fn)
+    if problems and len(problems) == 1 and 'missing' in problems[0]:
+        return problems
+    for key, kind, entry in (((4, 22), 'open', 101812), ((4, 23), 'wait_object', 18895)):
+        r = got.get(key, {})
+        if (r.get('kind'), int(r.get('entry', 0))) != (kind, entry):
+            problems.append(f'step {key} is not {kind} {entry}: {r!r}')
+    if any(int(r.get('entry', 0)) in (18900, 101811, 18934, 18935) for r in got.values()):
+        problems.append('a Cell Door lever or wait row is still in the plan')
+    if any(r.get('kind') == 'gossip' for r in got.values()):
+        problems.append('the cell gossip rows are still in the plan')
+    if max(s for leg, s in got if leg == 4) != 23:
+        problems.append('leg 4 does not end on the Courtyard Door wait at seq 23')
+    first5 = min(k for k in got if k[0] == 5)
+    if first5 != (5, 0) or float(got[(5, 0)]['x']) != float(before[(5, 10)]['x']) or \
+            float(got[(5, 0)]['y']) != float(before[(5, 10)]['y']):
+        problems.append('leg 5 does not start on the old seq 10 approach move')
+    def step_map(k):
+        leg, seq = k
+        if leg == 4:
+            return (4, seq) if seq <= 21 else None
+        if leg == 5:
+            return None if seq <= 9 else (5, seq - 10)
+        if leg == 7:
+            if seq <= 32:
+                return (7, seq)
+            if seq <= 39:
+                return (7, seq + 5)
+            return (7, seq - 7)
+        return k
+    inserted = {(4, 22), (4, 23)}
+    old_keys = {step_map(k) for k in before if step_map(k) is not None}
+    new_keys = set(got) - inserted
+    if old_keys != new_keys:
+        problems.append(f'the old steps are not all at their new keys: missing {sorted(old_keys - new_keys)[:4]}, '
+                        f'extra {sorted(new_keys - old_keys)[:4]}')
+    for k, was in before.items():
+        target_key = step_map(k)
+        if target_key is None:
+            if any(_same_body(got[gk], was) for gk in got if gk[0] == k[0]):
+                problems.append(f'dropped step {k} is still in the plan')
+            continue
+        target = got.get(target_key)
+        if not target or not _same_body(target, was):
+            problems.append(f'step {k} is not kept at {target_key} with its values')
+            break
+    if any(step_map((int(u['leg']), int(u['seq']))) is None for u in bu):
+        problems.append('a unit row was on a dropped cell step')
+    want_units = sorted((step_map((int(u['leg']), int(u['seq']))),) + _unit_key(u)[1:] for u in bu)
+    if want_units != sorted(_unit_key(u) for u in gu):
+        problems.append('the unit rows did not follow their steps')
+    for leg, seq in ((4, 21), (5, 6), (5, 9), (5, 10), (7, 39), (7, 44)):
+        wrong = {k: dict(v) for k, v in before.items()}
+        wrong[(leg, seq)]['x'] = float(wrong[(leg, seq)]['x']) + 1.0
+        text = open(os.path.join(ROOT, 'sql', 'world', fn), encoding='utf-8').read()
+        kept, kept_units = apply_migration(wrong, bu, text, 'shadowfang_keep', source=fn)
+        if kept != wrong or sorted(map(repr, kept_units)) != sorted(map(repr, bu)):
+            problems.append(f'a changed row ({leg}, {seq}) still lets the migration change rows')
+    return problems
+
+
+def test_door_rows_bfd_1225():
+    """Blackfathom Deeps leg 5 pulls 356-361 move behind the wait for the Portal of Aku'Mai."""
+    fn = '2026_12_25_03_tortoisebots_plan_blackfathom_deeps_doors.sql'
+    problems, before, got, (bu, gu) = _door_row_migration_problems('blackfathom_deeps', fn)
+    if problems and len(problems) == 1 and 'missing' in problems[0]:
+        return problems
+    def step_map(k):
+        leg, seq = k
+        if leg != 5:
+            return k
+        if seq <= 32:
+            return (5, seq)
+        if seq <= 38:
+            return (5, seq + 12)
+        return (5, seq - 6)
+    old_keys = {step_map(k) for k in before}
+    if old_keys != set(got):
+        problems.append(f'the old steps are not all at their new keys: missing {sorted(old_keys - set(got))[:4]}')
+    for k, was in before.items():
+        target = got.get(step_map(k))
+        if k == (5, 49):   # the wait for the fires' waves stands before the shut portal: out of reach of the groups behind it
+            was = dict(was, y=-155.6, z=-25.8, radius=53.0)
+            behind = [u for u in gu if int(u['leg']) == 5 and 45 <= int(u['seq']) <= 48]
+            if not behind or min(math.dist((float(was['x']), was['y']), (float(u['x']), float(u['y']))) for u in behind) < 53 + 9:
+                problems.append('the wait at (5, 43) reaches a pull group behind the shut portal')
+        if not target or not _same_body(target, was):
+            problems.append(f'step {k} is not kept at {step_map(k)} with its values')
+            break
+    want_units = sorted((step_map((int(u['leg']), int(u['seq']))),) + _unit_key(u)[1:] for u in bu)
+    if want_units != sorted(_unit_key(u) for u in gu):
+        problems.append('the unit rows did not follow their steps')
+    wait_seq = [k for k, r in sorted(got.items()) if k[0] == 5 and r['kind'] == 'wait_object' and int(r['entry']) == 21117]
+    if wait_seq != [(5, 44)]:
+        problems.append(f'the Portal wait is at {wait_seq}, not leg 5 seq 44')
+    if min(k[1] for k, r in got.items() if k[0] == 5 and r['kind'] == 'pull' and int(r['entry'] or 0) == 0
+           and str(r.get('entries', '')) == '4825') != 45:
+        problems.append('the four 4825 pulls are not behind the Portal wait')
+    for leg, seq in ((5, 33), (5, 38), (5, 39), (5, 50)):
+        wrong = {k: dict(v) for k, v in before.items()}
+        wrong[(leg, seq)]['x'] = float(wrong[(leg, seq)]['x']) + 1.0
+        text = open(os.path.join(ROOT, 'sql', 'world', fn), encoding='utf-8').read()
+        kept, kept_units = apply_migration(wrong, bu, text, 'blackfathom_deeps', source=fn)
+        if kept != wrong or sorted(map(repr, kept_units)) != sorted(map(repr, bu)):
+            problems.append(f'a changed row ({leg}, {seq}) still lets the migration change rows')
+    return problems
+
+
+def test_door_rows_gnomeregan_dmw_1225():
+    """Gnomeregan 142207 before row 179 and Dire Maul West 177211 right before the crossing."""
+    problems = []
+    for plan, fn, leg, ins_open, door, before_seq, shift in (
+            ('gnomeregan', '2026_12_25_04_tortoisebots_plan_gnomeregan_doors.sql', 4, 4, 142207, 3, 2),
+            ('dire_maul_west', '2026_12_25_05_tortoisebots_plan_dire_maul_west_doors.sql', 5, 26, 177211, 24, 3)):
+        probs, before, got, (bu, gu) = _door_row_migration_problems(plan, fn)
+        problems += probs
+        if probs and len(probs) == 1 and 'missing' in probs[0]:
+            continue
+        pre = ins_open - 1
+        if got.get((leg, pre), {}).get('kind') != ('move' if plan == 'dire_maul_west' else 'pull'):
+            problems.append(f'{plan}: the row before the click is wrong: {got.get((leg, pre))!r}')
+        if got.get((leg, ins_open), {}).get('kind') != 'open' or int(got.get((leg, ins_open), {}).get('entry', 0)) != door:
+            problems.append(f'{plan}: no open row {door} at leg {leg} seq {ins_open}')
+        if got.get((leg, ins_open + 1), {}).get('kind') != 'wait_object' or \
+                int(got.get((leg, ins_open + 1), {}).get('entry', 0)) != door:
+            problems.append(f'{plan}: no wait row {door} after the click')
+        if plan == 'dire_maul_west' and (got.get((leg, 25), {}).get('kind'), round(float(got.get((leg, 25), {}).get('x', 0)), 3)) != ('move', 102.398):
+            problems.append('dire_maul_west: the stand before Door 177211 is not at leg 5 seq 25')
+        def step_map(k, leg=leg, before_seq=before_seq, shift=shift):
+            return (leg, k[1]) if k[0] == leg and k[1] <= before_seq else ((leg, k[1] + shift) if k[0] == leg else k)
+        old_keys = {step_map(k) for k in before}
+        new_keys = set(got) - {(leg, s) for s in range(before_seq + 1, before_seq + 1 + shift)}
+        if old_keys != new_keys:
+            problems.append(f'{plan}: the old steps are not all at their new keys')
+        for k, was in before.items():
+            target = got.get(step_map(k))
+            if not target or not _same_body(target, was):
+                problems.append(f'{plan}: step {k} is not kept at {step_map(k)} with its values')
+                break
+        want_units = sorted((step_map((int(u['leg']), int(u['seq']))),) + _unit_key(u)[1:] for u in bu)
+        if want_units != sorted(_unit_key(u) for u in gu):
+            problems.append(f'{plan}: the unit rows did not follow their steps')
+        check_seqs = (3, 4, 5) if plan == 'gnomeregan' else (24, 25, 29)
+        for seq in check_seqs:
+            wrong = {k: dict(v) for k, v in before.items()}
+            wrong[(leg, seq)]['x'] = float(wrong[(leg, seq)]['x']) + 1.0
+            text = open(os.path.join(ROOT, 'sql', 'world', fn), encoding='utf-8').read()
+            kept, kept_units = apply_migration(wrong, bu, text, plan, source=fn)
+            if kept != wrong or sorted(map(repr, kept_units)) != sorted(map(repr, bu)):
+                problems.append(f'{plan}: a changed row ({leg}, {seq}) still lets the migration change rows')
     return problems
 
 
@@ -39243,6 +39890,13 @@ def main():
                       ('scholomance step 13 lap guard 10489 own pull 1265', test_scholomance_step13_lap_guard_10489_own_pull_1265),
                       ('scholomance scout stops 470 471 558 1265', test_scholomance_scout_470_471_558_1265),
                       ('scholomance full run 5 live fixes 1265', test_scholomance_full_run5_live_fixes_1265),
+                      ('brd group 24 from the north 1224', test_brd_group24_north_1224),
+                      ('locked door need rows 1224', test_locked_door_need_rows_1224),
+                      ('door rows BRD 1225', test_door_rows_brd_1225),
+                      ('door rows SFK 1225', test_door_rows_sfk_1225),
+                      ('door rows BFD 1225', test_door_rows_bfd_1225),
+                      ('door rows Gnomeregan and Dire Maul West 1225', test_door_rows_gnomeregan_dmw_1225),
+                      ('blackrock_depths bridge and lock route 1224', test_brd_route_1224),
                       ('scholomance Polkelt room Waterys 1265', test_scholomance_polkelt_room_waterys_1265),
                       ('scholomance step 103 Necrofiend stand 1265', test_scholomance_step103_stand_1265),
                       ('scholomance step 278 patrols 14861 10499 first 1265', test_scholomance_step_278_patrol_10499_first_1265),
@@ -41856,7 +42510,9 @@ def test_dire_maul_west_illyanna_first_1223():
         kept, kept_units = apply_migration(other, base_units, text, 'dire_maul_west', source=name)
         if kept != other or len(kept_units) != len(base_units):
             problems.append(f'on a plan whose leg 2 seq {seq} differs ({column}) the migration changes rows')
-    clearance = [e for e in dmw_clearance_errors(rows, units) if 'pin' in e]
+    # the pins are keyed to today's rows; this migration's own state has some of them three rows earlier
+    now = {e for e in dmw_clearance_errors(*final_plan('dire_maul_west')) if 'pin' in e}
+    clearance = [e for e in dmw_clearance_errors(rows, units) if 'pin' in e and e in now]
     if clearance:
         problems.append(f'clearance pins: {clearance[:4]}')
     # Accepted, played 2 of 2 with no joiner: the stand at 6 540 is 21.5 and 23.6 yd from group 16's 14398 and the pack's

@@ -9,6 +9,13 @@
 set -u
 cd "$(dirname "$0")/.."
 
+# A build machine without a compiler of its own has a g++ wrapper in ~/bin that runs in a container and sees $HOME
+# (and /tmp): put it on PATH (without it the compiling tests are skipped) and keep temporary files under $HOME.
+if ! command -v g++ >/dev/null 2>&1 && [ -x "$HOME/bin/g++" ]; then
+    export PATH="$HOME/bin:$PATH" TMPDIR="$HOME/.cache/wiring-tmp"
+    mkdir -p "$TMPDIR"
+fi
+
 if [ "${1:-}" = "--one" ]; then
     t="$2"
     if grep -q "unittest" "$t"; then

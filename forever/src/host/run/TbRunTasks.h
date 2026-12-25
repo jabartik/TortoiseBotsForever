@@ -36,6 +36,9 @@ struct RunRec;
 
 namespace tasks
 {
+// The Lockpicking the object's lock row asks (the row `.tb cmd open` is judged by); 0: it has no picking row.
+std::uint32_t LockpickingNeeded(Player* bot, GameObject* go);
+
 // `open` and `loot`: judged now (the bot, the target, the reach, the lock), accepted when a task could be queued. `bots` = the host bots of the party on the
 // lead's map and instance, the lead first (the executor's party). A refusal changes nothing.
 OrderAnswer UsePortal(RunRec& rec, Player* lead, std::vector<Player*> const& bots, bool gather);

@@ -3,6 +3,8 @@
 // `.bot add` itself, and he is told once they are in. Nothing about a run is remembered or started. World thread.
 #pragma once
 
+#include "ObjectGuid.h"
+
 #include <cstdint>
 
 class Player;
@@ -14,5 +16,6 @@ namespace ownedreturn
 void NoteLogout(Player* player);   // before the bots are logged out: the party still stands
 void NoteLogin(Player* player);
 void Update(std::uint32_t diffMs);
+void Forget(ObjectGuid bot);      // logged out or dismissed on purpose: no lost connection brings it back
 }
 }

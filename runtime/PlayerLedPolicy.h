@@ -279,6 +279,7 @@ inline bool CommandsBot(bool playerLed, bool commanderControls)
 struct State
 {
     bool on = false;   // this run is player-led
+    bool guide = false; // ... and the player is its tank: the run only names the steps (host/run/TbRunGuidePure.h)
     std::string tank;  // the tank bot's name (the binding's lead bot)
     // S2: the player's orders. stay: the bots stand on his `stay` (no new pull until his `follow` or `come`);
     // playerFight: his own fight order (attack, pull, ...) since the last tick: the run's pending pull is dropped
@@ -439,6 +440,8 @@ inline std::string ModeText(const State& pl, bool runExists)
 {
     if (!runExists)
         return "no run";
+    if (pl.guide)
+        return "guide: you tank and pull, the run names the next step";
     if (!pl.on)
         return "bot-led: the lead bot walks the plan";
     return "player-led: you walk, the run pulls" + (pl.tank.empty() ? std::string() : " (tank " + pl.tank + ")");
@@ -879,12 +882,34 @@ inline void NewPick(State& pl)
     pl.straggleSummons.clear();
 }
 
+// The player's plain word for a step kind: never its internal kind name (wait_clear, use_item, move_direct, ...).
+inline std::string StepKindWord(PlanStepKind kind)
+{
+    using K = PlanStepKind;
+    switch (kind)
+    {
+        case K::Pull: return "pack";
+        case K::Boss: return "boss";
+        case K::Move: case K::MoveDirect: return "move";
+        case K::Loot: return "loot";
+        case K::Open: return "open";
+        case K::UseItem: case K::UseOn: case K::Ritual: return "use";
+        case K::WaitObject: case K::WaitClear: return "wait";
+        case K::Rest: return "rest";
+        case K::Hold: return "hold";
+        case K::Gossip: case K::Quest: return "talk";
+        case K::Portal: return "portal";
+        case K::Lua: return "event";
+        case K::Sneak: return "sneak";
+        default: return "step";
+    }
+}
+
 inline std::string StepName(const DungeonRun::Run& r, std::size_t i)
 {
     const PlanStep& s = r.plan->steps[i];
     std::string const& leg = r.plan->LegName(s.leg);
-    std::string const what = s.kind == PlanStepKind::Boss ? "boss" : s.kind == PlanStepKind::Pull ? "pack"
-                                                                                                 : ai::PlanStepKindName(s.kind);
+    std::string const what = StepKindWord(s.kind);
     return what + " (step " + std::to_string(i + 1) +
         ", leg " + (leg.empty() ? std::to_string(s.leg) : leg) + ")";
 }

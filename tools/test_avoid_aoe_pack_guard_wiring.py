@@ -79,8 +79,8 @@ class AvoidAoePackGuardWiringTest(unittest.TestCase):
         self.assertIn("if ((ledgeStep || launchGuard) && !dispatchLaunched)", move)
 
     def test_the_trail_is_tried_before_it_stays_and_every_branch_is_named(self):
-        self.assertLess(STEP.index("AoeRingSearch("), STEP.index("AoeTrailStep("))
-        self.assertLess(STEP.index("AoeTrailStep("), STEP.index('NotePackStep("stays"'))
+        self.assertLess(STEP.index("AoeRingSearch("), STEP.index("AoeTrailBack("))
+        self.assertLess(STEP.index("AoeTrailBack("), STEP.index('NotePackStep("stays"'))
         for branch in ("ordinary", "member", "trail", "stays"):
             self.assertIn(f'NotePackStep("{branch}"', STEP)
         self.assertIn('char const* ringBranch = "ring";', STEP)

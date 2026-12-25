@@ -164,6 +164,49 @@ static void TestPoint()
     CHECK(!SelectHealSightPoint(std::vector<ApproachPoint>{ P(0, 0) }, sees, AllSteps).valid);
 }
 
+// The healer's walk to (p): the path's prefix up to it, against one sleeper with the leash's own measure.
+static auto ClearOf(ai::StandPullIdlePack const& pack, int& asked)
+{
+    return [pack, &asked](ApproachPoint const& p)
+    {
+        ++asked;
+        ai::StandPullWalkPoint const way[] = { { 0.0f, 0.0f, 0.0f }, { p.x < 24.0f ? p.x : 24.0f, 0.0f, 0.0f }, { p.x, p.y, p.z } };
+        return !ai::StandPullSupportWalkPassesIdlePack(way, 3, pack);
+    };
+}
+
+// Healer at (0, 0), the hurt tank at (24, 10), first sight at x = 14, a sleeper at (15, 6). No stand leash.
+static void TestSleeper()
+{
+    std::vector<ApproachPoint> const path = { P(0, 0), P(24, 0), P(24, 10) };
+    auto const sees = [](ApproachPoint const& p) { return p.x >= 14.0f; };
+    int asked = 0;
+    // Every spot that sees him is past the sleeper: no walk, he holds (and the heal pick goes to somebody he sees).
+    RangedApproachChoice c = SelectHealSightPoint(path, sees, AllSteps, ClearOf({ 15.0f, 6.0f, 8.0f }, asked));
+    CHECK(!c.valid);
+    CHECK(asked <= 3);                  // bounded
+    CHECK(ai::HealSightStepFor(false, true, c.valid) == ai::HealSightStep::Hold);
+    // Only the step past the first sight wakes it: he stops at the first sight.
+    c = SelectHealSightPoint(path, sees, AllSteps, ClearOf({ 19.0f, 6.0f, 6.9f }, asked));
+    CHECK(c.valid && c.point.x >= 14.0f && c.point.x < 15.0f);
+    // The first two refused: a later spot is tried.
+    c = SelectHealSightPoint(path, sees, AllSteps, [](ApproachPoint const& p) { return p.x >= 18.0f; });
+    CHECK(c.valid && c.point.x >= 18.0f);
+}
+
+// A hurt friend unseen below a dais: no step off it while a pull is still on its way. Once the fight is on, or with no
+// pull, the healer comes down off the ledge as before: one stuck on an island would give that friend no heal at all.
+static void TestLedge()
+{
+    HealSightFacts f = Stuck();
+    CHECK(!ai::HealSightNoLedgeStep(f));             // the fight is on, or no pull
+    f.pullNotArrived = true;                         CHECK(ai::HealSightNoLedgeStep(f)); // a sight or stand pull
+    f.friendNeeds = false; f.inRange = false;        CHECK(ai::HealSightNoLedgeStep(f));
+    f = Stuck(); f.pullNotArrived = true; f.healer = false; CHECK(!ai::HealSightNoLedgeStep(f));
+    f = Stuck(); f.pullNotArrived = true; f.inRun = false;  CHECK(!ai::HealSightNoLedgeStep(f));
+    f = Stuck(); f.pullNotArrived = true; f.keyOn = false;  CHECK(!ai::HealSightNoLedgeStep(f));
+}
+
 static void TestDrop()
 {
     CHECK(!ai::HealSightDrop(P(0, 0, 0), P(4, 0, 0)));
@@ -211,6 +254,70 @@ static void TestStops()
     CHECK(!ai::HealSightWalkStops(false, 6.0f));
 }
 
+// --- the ranged damage dealer's walk into sight (Cannon Master Willey, find-willey-L-1224: the hunter stood 52 s without
+// line of sight from second 58, "reach spell" useless because the target was in range).
+
+static ai::RangedSightFacts Blind()
+{
+    ai::RangedSightFacts f;
+    f.botLedRun = true;
+    f.rangedDps = true;
+    f.fighting = true;
+    f.inRange = true;
+    f.inSight = false;
+    return f;
+}
+
+static void TestRangedWanted()
+{
+    CHECK(ai::RangedSightWanted(Blind()));
+    ai::RangedSightFacts f = Blind();
+    f.botLedRun = false; // only in a bot-led run
+    CHECK(!ai::RangedSightWanted(f));
+    f = Blind();
+    f.rangedDps = false; // healers have their own walk, melee and tanks their reach
+    CHECK(!ai::RangedSightWanted(f));
+    f = Blind();
+    f.fighting = false; // nobody walks to an enemy before the fight
+    CHECK(!ai::RangedSightWanted(f));
+    f = Blind();
+    f.inRange = false; // out of range is the reach's case
+    CHECK(!ai::RangedSightWanted(f));
+    f = Blind();
+    f.inSight = true;
+    CHECK(!ai::RangedSightWanted(f));
+    f = Blind();
+    f.heldByPull = true; // never out of a sight pull's corner
+    CHECK(!ai::RangedSightWanted(f));
+}
+
+static void TestRangedWait()
+{
+    ai::RangedSightClock c;
+    std::uint32_t const at = 58000;
+    CHECK(!ai::RangedSightDue(c, 10997, true, at));
+    CHECK(!ai::RangedSightDue(c, 10997, true, at + 2000)); // "more than 2 s"
+    CHECK(ai::RangedSightDue(c, 10997, true, at + 2001));
+    CHECK(ai::RangedSightDue(c, 10997, true, at + 52000)); // and stays due: the 52 s of the note
+    CHECK(!ai::RangedSightDue(c, 10997, false, at + 52100)); // seen once: the clock starts over
+    CHECK(!ai::RangedSightDue(c, 10997, true, at + 52200));
+    CHECK(!ai::RangedSightDue(c, 11054, true, at + 56000)); // another target has its own clock
+}
+
+static void TestRangedPoint()
+{
+    // The wall ends 20 yd along: walked. 30 yd along: past the 25 yd cap, no spot (the healer's cap stays 40).
+    std::vector<ApproachPoint> const path = { P(0, 0), P(0, 40) };
+    auto const all = [](ApproachPoint const&, ApproachPoint const&) { return true; };
+    auto const at20 = [](ApproachPoint const& p) { return p.y >= 20.0f; };
+    auto const at30 = [](ApproachPoint const& p) { return p.y >= 30.0f; };
+    CHECK(ai::SelectHealSightPoint(path, at20, all, ai::kRangedSightMaxWalkYd).valid);
+    CHECK(!ai::SelectHealSightPoint(path, at30, all, ai::kRangedSightMaxWalkYd).valid);
+    CHECK(ai::SelectHealSightPoint(path, at30, all).valid);
+    CHECK(ai::kRangedSightMaxWalkYd == 25.0f);
+    CHECK(ai::kRangedSightPackMarginYd == 5.0f);
+}
+
 // The rule is per member: five with one healer, and forty with four tanks and ten healers.
 static void TestGroups()
 {
@@ -239,7 +346,12 @@ int main()
     TestDrop();
     TestLeash();
     TestStops();
+    TestSleeper();
+    TestLedge();
     TestGroups();
+    TestRangedWanted();
+    TestRangedWait();
+    TestRangedPoint();
     std::cout << "PASS test_heal_sight_walk\n";
     return 0;
 }

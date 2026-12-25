@@ -1,6 +1,9 @@
 
 #include "playerbot/playerbot.h"
 #include "host/TbGuidKey.h"
+#include "host/TbPetHelpers.h"
+#include "host/run/TbRunTuning.h"
+#include "playerbot/policy/combat/MoveOutCollisionPolicy.h"
 #include "TbBotMgr.h"
 #include "AttackAction.h"
 #include "FankrissFocusActions.h"
@@ -26,6 +29,12 @@
 #include "../../../../runtime/AttackOrderPolicy.h"
 #include "../../../../runtime/PetEngagePolicy.h"
 #include "../../../../runtime/policy/pet/PetAttackTargetPolicy.h"
+
+#include "playerbot/strategy/actions/BossTacticsActions.h"
+
+#include <algorithm>
+#include <map>
+#include <utility>
 
 using namespace ai;
 
@@ -278,6 +287,251 @@ Unit* ai::PetAttackTarget(PlayerbotAI* ai)
     return nullptr;
 }
 
+namespace
+{
+struct PetIdleStepNote
+{
+    std::uint32_t atMs = 0;
+    bool wakes = false;
+};
+
+// TortoiseBots.Run.HoldClearOfIdle: whether the pet's walk to where the core lets it stop (touch behind the target, or its
+// autocast spell's range with sight) enters a sleeping pack's waking range. The same target is judged at most once a second; the answer is kept in between.
+bool PetAttackIdleStepWakes(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target)
+{
+    static thread_local std::map<std::pair<std::uint64_t, std::uint64_t>, PetIdleStepNote> notes;
+    std::uint64_t const petKey = TortoiseBots::guid::Key(pet->GetGUID());
+    std::uint64_t const targetKey = TortoiseBots::guid::Key(target->GetGUID());
+    auto const key = std::make_pair(petKey, targetKey);
+    std::uint32_t const now = WorldTimer::getMSTime();
+    float const chaseYd = pet->GetPetChaseDistance();
+    float const stopYd = ai::PetAttackStopYd(sPlayerbotAIConfig.meleeDistance, pet->GetCombatReach(),
+        target->GetCombatReach(), chaseYd, chaseYd > 0.0f && pet->IsWithinLOSInMap(target));
+    ai::StandPullWalkPoint const at{pet->GetPositionX(), pet->GetPositionY(), pet->GetPositionZ()};
+    ai::StandPullWalkPoint const hit = ai::PetAttackStopPoint(at,
+        ai::StandPullWalkPoint{target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()},
+        target->GetOrientation(), stopYd, chaseYd <= 0.0f && target->GetVictim() != pet);
+    bool wakes = false;
+    if (ai::MoveOutCollisionWalkNeeded(at, hit))
+    {
+        auto const it = notes.find(key);
+        if (it != notes.end() && now - it->second.atMs < 1000)
+            return it->second.wakes;
+        std::vector<ai::StandPullIdlePack> packs;
+        ai::CollisionIdlePacksRead(ai, bot, packs);
+        packs.erase(std::remove_if(packs.begin(), packs.end(),
+            [&](ai::StandPullIdlePack const& pack) { return pack.id == targetKey; }), packs.end());
+        WorldPosition const from(pet);
+        WorldPosition const to(pet->GetMapId(), hit.x, hit.y, hit.z);
+        wakes = ai::WalkWakesIdlePack(bot, from, to, packs);
+    }
+    if (notes.size() > 4096)
+        notes.clear();
+    notes[key] = PetIdleStepNote{now, wakes};
+    return wakes;
+}
+}
+
+namespace
+{
+char const* const kPetIdleHeldLog = "pet held passive";
+char const* const kPetIdleTimeoutLog = "pet released after 20 s";
+}
+
+bool ai::PetIdleHoldApply(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target, PetIdleHoldEvent event,
+    bool petAlreadyOnTarget, bool newTargetAllowed, bool playerOrdered)
+{
+    if (!ai || !bot)
+        return false;
+    PetIdleHoldFacts f;
+    f.keyOn = ai::ClearOfIdleStepsOn(bot);
+    f.playerOrdered = playerOrdered || (pet && ai->PlayerPetOrdered(pet->GetGUID())) ||
+        (target && ai::StandPullPlayerOrdered(ai, target));
+    f.petAlreadyOnTarget = petAlreadyOnTarget;
+    f.newTargetAllowed = newTargetAllowed;
+    f.targetKey = target ? TortoiseBots::guid::Key(target->GetGUID()) : 0;
+    f.nowMs = WorldTimer::getMSTime();
+    PetIdleHoldResult const r = ai::PetIdleHoldStep(ai->IdlePetHold(), event, f);
+    if (r.decision == PetIdleHoldDecision::Park)
+    {
+        ai->NoteIdlePetHoldTarget(target ? target->GetGUID() : ObjectGuid());
+        ai->ParkPetForIdleHold();
+        if (pet && bot->GetSession())
+        {
+            uint32 const command = (uint32(ACT_COMMAND) << 24) | uint32(COMMAND_FOLLOW);
+            tbhost::pet::HandlePetAction(bot->GetSession(), pet->GetGUID(), command, ObjectGuid());
+        }
+        sLog.outString("TortoiseBots: hold-clear-of-idle: %s %s", bot->GetName().c_str(), kPetIdleHeldLog);
+    }
+    else if (r.decision == PetIdleHoldDecision::Keep)
+    {
+        if (event == PetIdleHoldEvent::Refused)
+        {
+            ai->NoteIdlePetHoldTarget(target ? target->GetGUID() : ObjectGuid());
+            if (pet && pet->GetReactState() != REACT_PASSIVE)
+            {
+                ai->ParkPetForIdleHold();
+                if (bot->GetSession())
+                {
+                    uint32 const command = (uint32(ACT_COMMAND) << 24) | uint32(COMMAND_FOLLOW);
+                    tbhost::pet::HandlePetAction(bot->GetSession(), pet->GetGUID(), command, ObjectGuid());
+                }
+            }
+        }
+    }
+    else if (r.decision == PetIdleHoldDecision::Release)
+    {
+        ai->NoteIdlePetHoldTarget(ObjectGuid());
+        if (r.restoreStance)
+            ai->ReleaseIdlePetHoldStance();
+        else
+            ai->YieldIdlePetHold();
+        if (r.why == PetIdleHoldWhy::Timeout)
+            sLog.outString("TortoiseBots: hold-clear-of-idle: %s %s", bot->GetName().c_str(), kPetIdleTimeoutLog);
+    }
+    return r.refuse;
+}
+
+bool ai::PetIdleHoldOrderRefused(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target)
+{
+    if (!ai || !bot || !pet || !target)
+        return false;
+    if (ai->PlayerPetOrdered(pet->GetGUID()) || ai::StandPullPlayerOrdered(ai, target))
+    {
+        if (ai->IsIdlePetHoldParked())
+            ai::PetIdleHoldApply(ai, bot, pet, target, PetIdleHoldEvent::PlayerOrder, false, false, true);
+        return false;
+    }
+    bool const wakes = PetAttackIdleStepWakes(ai, bot, pet, target);
+    if (wakes)
+    {
+        bool const alreadyOnTarget = pet->GetVictim() != nullptr && pet->GetVictim() != target;
+        return ai::PetIdleHoldApply(ai, bot, pet, target, PetIdleHoldEvent::Refused, alreadyOnTarget, false, false);
+    }
+    if (ai->IsIdlePetHoldParked())
+        ai::PetIdleHoldApply(ai, bot, pet, target, PetIdleHoldEvent::Allowed, false, false, false);
+    return false;
+}
+
+void ai::PetIdleHoldOnHarmfulCast(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    if (!ai || !bot || !target || !target->IsAlive() || !target->IsInWorld())
+        return;
+    if (!ai::ClearOfIdleStepsOn(bot))
+    {
+        if (ai->IsIdlePetHoldParked())
+            ai::PetIdleHoldApply(ai, bot, nullptr, nullptr, PetIdleHoldEvent::KeyOff, false, false, false);
+        return;
+    }
+    Pet* pet = bot->GetPet();
+    if (!pet || !pet->IsAlive() || !pet->IsInWorld())
+        return;
+    // A pet already on a target when the refusal starts is left alone.
+    if (pet->GetVictim())
+        return;
+    if (!bot->IsValidAttackTarget(target))
+        return;
+    if (ai->PlayerPetOrdered(pet->GetGUID()) || ai::StandPullPlayerOrdered(ai, target))
+    {
+        if (ai->IsIdlePetHoldParked())
+            ai::PetIdleHoldApply(ai, bot, pet, target, PetIdleHoldEvent::PlayerOrder, false, false, true);
+        return;
+    }
+    bool const wakes = PetAttackIdleStepWakes(ai, bot, pet, target);
+    ai::PetIdleHoldApply(ai, bot, pet, target,
+        wakes ? PetIdleHoldEvent::Refused : PetIdleHoldEvent::Allowed, false, false, false);
+}
+
+void ai::PetIdleHoldSupervise(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai || !bot || !bot->IsInWorld())
+        return;
+    Pet* pet = bot->GetPet();
+    Unit* const petVictim = pet && pet->IsAlive() && pet->IsInWorld() ? pet->GetVictim() : nullptr;
+    bool const petVictimLive = petVictim && petVictim->IsAlive() && petVictim->IsInWorld();
+    ObjectGuid const victimGuid = petVictimLive ? petVictim->GetGUID() : ObjectGuid();
+    ObjectGuid const seenVictim = ai->IdlePetHoldSeenVictim();
+    ai->NoteIdlePetHoldSeenVictim(victimGuid);
+    PetIdleHoldState& st = ai->IdlePetHold();
+    if (!ai->IsIdlePetHoldParked())
+    {
+        if (st.expiredTarget != 0 && (!ai::ClearOfIdleStepsOn(bot) || !bot->IsInCombat()))
+            ai::PetIdleHoldApply(ai, bot, pet, nullptr,
+                ai::ClearOfIdleStepsOn(bot) ? PetIdleHoldEvent::FightOver : PetIdleHoldEvent::KeyOff, false, false, false);
+        if (ai::ClearOfIdleStepsOn(bot) && bot->IsAlive() && pet && pet->IsAlive() && pet->IsInWorld())
+        {
+            // The core's own melee send (Unit::Attack -> OwnerAttacked): hold before the engine arms the attack this tick.
+            if (bot->IsInCombat() && !petVictim && pet->GetReactState() != REACT_PASSIVE &&
+                !ai->PlayerPetOrdered(pet->GetGUID()))
+            {
+                Unit* target = bot->GetVictim();
+                if (!target || !target->IsAlive() || !target->IsInWorld())
+                    target = ai->GetAiObjectContext()
+                        ? ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get() : nullptr;
+                if (target && target->IsAlive() && target->IsInWorld() && bot->IsValidAttackTarget(target) &&
+                    !ai::StandPullPlayerOrdered(ai, target) &&
+                    st.expiredTarget != TortoiseBots::guid::Key(target->GetGUID()) &&
+                    PetAttackIdleStepWakes(ai, bot, pet, target))
+                    ai::PetIdleHoldApply(ai, bot, pet, target, PetIdleHoldEvent::Refused, false, false, false);
+            }
+            // A pet the core sent on its own (after a kill, on damage, on a melee start): stop it while its remaining walk
+            // still wakes a pack. A pet already on its target before this tick is left alone.
+            if (petVictimLive && victimGuid != seenVictim && !ai->PlayerPetOrdered(pet->GetGUID()) &&
+                !ai::StandPullPlayerOrdered(ai, petVictim) && bot->IsValidAttackTarget(petVictim) &&
+                st.expiredTarget != TortoiseBots::guid::Key(victimGuid) &&
+                PetAttackIdleStepWakes(ai, bot, pet, petVictim))
+                ai::PetIdleHoldApply(ai, bot, pet, petVictim, PetIdleHoldEvent::Refused, false, false, false);
+        }
+        return;
+    }
+    if (!ai::ClearOfIdleStepsOn(bot))
+    {
+        PetIdleHoldEvent const ev = TortoiseBots::run::tuning::HoldClearOfIdleOn()
+            ? PetIdleHoldEvent::RunEnd : PetIdleHoldEvent::KeyOff;
+        ai::PetIdleHoldApply(ai, bot, pet, nullptr, ev, false, false, false);
+        return;
+    }
+    if (!bot->IsAlive())
+    {
+        ai::PetIdleHoldApply(ai, bot, pet, nullptr, PetIdleHoldEvent::Death, false, false, false);
+        return;
+    }
+    if (!pet || !pet->IsAlive() || !pet->IsInWorld() || pet->GetGUID() != ai->IdlePetHoldPetGuid())
+    {
+        ai::PetIdleHoldApply(ai, bot, pet, nullptr, PetIdleHoldEvent::Dismiss, false, false, false);
+        return;
+    }
+    if (ai->PlayerPetOrdered(pet->GetGUID()))
+    {
+        ai::PetIdleHoldApply(ai, bot, pet, nullptr, PetIdleHoldEvent::PlayerOrder, false, false, true);
+        return;
+    }
+    if (!bot->IsInCombat())
+    {
+        ai::PetIdleHoldApply(ai, bot, pet, nullptr, PetIdleHoldEvent::FightOver, false, false, false);
+        return;
+    }
+    if (st.held && WorldTimer::getMSTime() - st.heldAtMs >= kPetIdleHoldMs)
+    {
+        ai::PetIdleHoldApply(ai, bot, pet, nullptr, PetIdleHoldEvent::Tick, false, false, false);
+        return;
+    }
+    ObjectGuid const heldGuid = ai->IdlePetHoldTarget();
+    Unit* heldTarget = heldGuid.IsEmpty() ? nullptr : ai->GetUnit(heldGuid);
+    if (!heldGuid.IsEmpty() && (!heldTarget || !heldTarget->IsAlive() || !heldTarget->IsInWorld()))
+    {
+        bool newAllowed = false;
+        Unit* cur = ai->GetAiObjectContext()
+            ? ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get() : nullptr;
+        if (cur && cur->IsAlive() && cur->IsInWorld() && cur->GetGUID() != heldGuid &&
+            bot->IsValidAttackTarget(cur) && !ai->PlayerPetOrdered(pet->GetGUID()) &&
+            !ai::StandPullPlayerOrdered(ai, cur) && !PetAttackIdleStepWakes(ai, bot, pet, cur))
+            newAllowed = true;
+        ai::PetIdleHoldApply(ai, bot, pet, cur ? cur : heldTarget, PetIdleHoldEvent::TargetDead, false,
+            newAllowed, false);
+    }
+}
+
 bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
 {
     if (!ai || !pet || !pet->IsAlive())
@@ -316,7 +570,7 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
         return false;
 
     // Don't send the pet to attack if waiting for attack
-    if (WaitForAttackStrategy::ShouldWait(ai))
+    if (WaitForAttackStrategy::ShouldWait(ai) || GuideHoldsTarget(ai))
         return false;
 
     // An ordered pull holds the pet even when the wait clock does not run
@@ -350,6 +604,24 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
     if (ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT) &&
         bot->GetDistance(target) >= ai->GetRange("spell"))
         return false;
+
+    // TortoiseBots.Run.HoldClearOfIdle: a pet not already on this target is not sent where its walk to the hit spot wakes an
+    // idle pack; while refused it is held passive and called to follow (a player's own order is exempt). The pet is left
+    // alone when it already has a target; the hold is let go when this order is allowed or its 20 s ran out.
+    if (ai::ClearOfIdleStepsOn(bot) && pet->GetVictim() != target && !ai::StandPullPlayerOrdered(ai, target) &&
+        !ai->PlayerPetOrdered(pet->GetGUID()) &&
+        (ai->IsIdlePetHoldParked() || PetAttackIdleStepWakes(ai, bot, pet, target)))
+    {
+        // Last of the refusals, so that a hold is never let go for an order that another rule then stops.
+        // A held pet is asked here too: an order whose walk is clear ends the hold, so the passive check below lets it go.
+        bool const refused = PetIdleHoldOrderRefused(ai, bot, pet, target);
+        if (refused)
+        {
+            if (!ai->IsIdlePetHoldParked())
+                ai::IdleStepRefusedLog(bot, "pet attack");
+            return false;
+        }
+    }
 
     // Don't send the pet to attack if set to passive
     if (pet->GetReactState() == REACT_PASSIVE)
@@ -454,7 +726,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
             }
         }
 
-        const bool isWaitingForAttack = WaitForAttackStrategy::ShouldWait(ai);
+        const bool isWaitingForAttack = WaitForAttackStrategy::ShouldWait(ai) || GuideHoldsTarget(ai);
 
         // A feral cat opens from stealth: do not arm the swing while its prowl
         // is still to come, or the first swing breaks the stealth before the

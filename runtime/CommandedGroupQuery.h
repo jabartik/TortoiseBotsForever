@@ -49,12 +49,19 @@ uint32_t BoundRunPlanMap(Player* bot);
 // The NPC an escort event of the bot's running run protects (the Disciple of Naralex, while he is alive): the unit a
 // tank's taunt takes a mob off him. Empty = no run, no escort event, or the NPC is not read alive. One lookup.
 ObjectGuid RunEscortNpc(Player* bot);
+// The living boss of the bot-led run's kill order boss row that is first in the order and in the fight (five-man parties
+// only). The tank keeps it as its target (TankTargetValue). Empty = none. One lookup.
+ObjectGuid RunKillFirstBoss(Player* bot);
 // The leader of the bot-led run its party is in (a live run, paused included), empty when there is none or the run is
 // player-led. Its party follows this bot, and the lead itself follows nobody: the binding's commander is never the
 // crew's movement target (host/run/TbRunFollowPure.h). One lookup, world thread.
 ObjectGuid BotLedRunLead(Player* bot);
 // A bot fired an area trigger: the run that armed it disarms it for good.
 void NoteRunAreaTriggerFired(Player* bot, uint32_t id);
+// The bot AI teleported a bot (kind: place-unstick | ride-place | catch-up): a bot of a live run gets a run event of that
+// kind, so no move of a run goes unrecorded. Nothing for any other bot; it moves nobody. World thread only.
+void NoteRunBotMoved(Player* bot, char const* kind, float fromX, float fromY, float fromZ, float toX, float toY, float toZ,
+    char const* why);
 
 // A real player's chat command (whisper, `.bot command`, party chat) reached
 // this bot and passed its authorization. While a run leader (`.bot run`) drives

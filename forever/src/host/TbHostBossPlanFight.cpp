@@ -4,6 +4,7 @@
 #include "host/TbBossPlanStore.h"
 #include "host/TbGuidKey.h"
 #include "host/TbH3.h"
+#include "host/TbRunMarkPure.h"
 #include "host/TbHostBossPlanCatalog.h"
 #include "host/TbSpellHelpers.h"
 #include "host/run/TbRunSneakQuery.h"
@@ -33,6 +34,9 @@
 #include "MotionMaster.h"
 #include "MoveSpline.h"
 #include "ObjectAccessor.h"
+#include "Opcodes.h"
+#include "PartyPackets.h"
+#include "WorldPacket.h"
 #include "PathGenerator.h"
 #include "Pet.h"
 #include "Spell.h"
@@ -289,9 +293,9 @@ struct RunMarks
     uint32 usedMs = 0;
     std::vector<ObjectGuid> units;
 };
-constexpr std::size_t kMaxRunMarks = 32;
 std::mutex g_markLock;
 std::unordered_map<uint64, RunMarks> g_runMarks;    // by group
+std::unordered_map<uint64, ObjectGuid> g_playerSkulls;   // by group: where a real player put the skull himself
 
 // ---- the tank's spot ----
 
@@ -534,6 +538,15 @@ bool SkipsSeats(Player* bot, std::uint32_t bossEntry)
     return fight && fight->plan.spot.set && IsBossOf(*fight, bossEntry) && !RowsPlaceTank(fight->map, fight->key);
 }
 
+// Whether the unit wears any of the group's raid icons now.
+static bool WearsIcon(Group* group, ObjectGuid unit)
+{
+    for (uint8 icon = 0; icon < 8; ++icon)
+        if (group->GetTargetIcon(icon) == unit)
+            return true;
+    return false;
+}
+
 void NoteMark(Group* group, ObjectGuid unit, bool byRun)
 {
     if (!group || unit.IsEmpty())
@@ -548,22 +561,7 @@ void NoteMark(Group* group, ObjectGuid unit, bool byRun)
         return;
     RunMarks& marks = have != g_runMarks.end() ? have->second : g_runMarks[key];
     marks.usedMs = now;
-    auto const at = std::find(marks.units.begin(), marks.units.end(), unit);
-    if (!byRun)
-    {
-        if (at != marks.units.end())
-            marks.units.erase(at);
-        return;
-    }
-    if (at != marks.units.end())
-        return;
-    // A unit that wears an icon the run did not note is the player's mark, and the run's order on it leaves it so.
-    for (uint8 icon = 0; icon < 8; ++icon)
-        if (group->GetTargetIcon(icon) == unit)
-            return;
-    if (marks.units.size() >= kMaxRunMarks)
-        marks.units.erase(marks.units.begin());
-    marks.units.push_back(unit);
+    NoteRunMark(marks.units, unit, byRun, [group](ObjectGuid const& marked) { return WearsIcon(group, marked); });
 }
 
 bool IsRunMark(Group* group, ObjectGuid unit)
@@ -574,21 +572,76 @@ bool IsRunMark(Group* group, ObjectGuid unit)
     auto const marks = g_runMarks.find(guid::Key(group->GetGUID()));
     if (marks == g_runMarks.end())
         return false;
-    auto const at = std::find(marks->second.units.begin(), marks->second.units.end(), unit);
-    if (at == marks->second.units.end())
-        return false;
-    for (uint8 icon = 0; icon < 8; ++icon)
-        if (group->GetTargetIcon(icon) == unit)
-            return true;
-    // The run took its icon off: the next mark on the unit is somebody else's.
-    marks->second.units.erase(at);
-    return false;
+    return IsRunMarked(marks->second.units, unit, [group](ObjectGuid const& marked) { return WearsIcon(group, marked); });
+}
+
+ObjectGuid PlayerSkull(Group* group)
+{
+    if (!group)
+        return ObjectGuid::Empty;
+    std::lock_guard<std::mutex> lock(g_markLock);
+    auto const his = g_playerSkulls.find(guid::Key(group->GetGUID()));
+    if (his == g_playerSkulls.end())
+        return ObjectGuid::Empty;
+    if (group->GetTargetIcon(7) != his->second)
+    {
+        g_playerSkulls.erase(his);
+        return ObjectGuid::Empty;
+    }
+    return his->second;
+}
+
+void OnRaidTargetPacket(WorldSession* session, WorldPacket const& packet)
+{
+    if (!session || session->IsBot() || packet.GetOpcode() != CMSG_UPDATE_RAID_TARGET)
+        return;
+    Player* const player = session->GetPlayer();
+    if (!player)
+        return;
+    try
+    {
+        WorldPacket copy(packet);
+        if (copy.rpos() == 0 || copy.rpos() >= copy.size())
+            return;
+        WorldPackets::Party::UpdateRaidTarget update(std::move(copy));
+        update.Read();
+        if (update.Symbol < 0 || update.Symbol >= 8)
+            return;                 // a request for the list
+        Group* const group = player->GetGroup(update.PartyIndex);
+        // The core's own refusal (HandleUpdateRaidTargetOpcode): in a raid only the leader and assistants mark.
+        if (!group || (group->isRaidGroup() && !group->IsLeader(player->GetGUID()) && !group->IsAssistant(player->GetGUID())))
+            return;
+        std::lock_guard<std::mutex> lock(g_markLock);
+        NotePlayerSkull(g_playerSkulls[guid::Key(group->GetGUID())], int(update.Symbol), update.Target);
+        auto const marks = g_runMarks.find(guid::Key(group->GetGUID()));
+        if (marks != g_runMarks.end())
+            ForgetMarksSetByPlayer(marks->second.units, update.Target, group->GetTargetIcon(uint8(update.Symbol)));
+    }
+    catch (ByteBufferException const&)
+    {
+        // A short packet: the core's own handler refuses it.
+    }
 }
 
 void BeforeTick(Player* bot, PlayerbotAI* ai)
 {
     if (!bot || !ai || !ai->GetAiObjectContext())
         return;
+    // The player's skull is kept only while its unit lives on the party's map and still wears the skull: a dead or
+    // despawned unit, or the party leaving the map, ends the mark (a later mark is never taken for it).
+    if (bot->IsInWorld() && bot->FindMap())
+        if (Group* const group = bot->GetGroup())
+        {
+            std::lock_guard<std::mutex> lock(g_markLock);
+            auto const his = g_playerSkulls.find(guid::Key(group->GetGUID()));
+            if (his != g_playerSkulls.end())
+            {
+                Unit* const marked = his->second.IsEmpty() ? nullptr : ObjectAccessor::GetUnit(*bot, his->second);
+                if (PlayerSkullGone(marked && marked->IsAlive(), marked && marked->IsInWorld(),
+                        marked && marked->GetMap() == bot->GetMap(), group->GetTargetIcon(7) == his->second))
+                    g_playerSkulls.erase(his);
+            }
+        }
     static std::unordered_map<uint64, uint32> seen;
     uint32& version = seen[guid::Key(bot->GetGUID())];
     if (version != Version())

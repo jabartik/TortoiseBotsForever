@@ -17,7 +17,9 @@
 #include "playerbot/DeathClusterPolicy.h"
 #include "playerbot/policy/combat/StaleCombatMobPolicy.h"
 #include "playerbot/CastKeepsRunningPolicy.h"
+#include "playerbot/JumpSearchPolicy.h"
 #include "playerbot/policy/combat/AreaSpellSafetyPolicy.h"
+#include "playerbot/policy/combat/PetIdleHoldPolicy.h"
 #include "playerbot/GatherSpotPolicy.h"
 #include "playerbot/policy/heal/DispelTargetPolicy.h"
 #include "playerbot/policy/travel/OrderFocusPolicy.h"
@@ -448,6 +450,9 @@ public:
     // rejoins after the fight. Used by the .bot tactical orders and the
     // whispered attack.
     void EndStayForOrder();
+    bool KitPending() const { return kitPending_; }
+    void SetKitPending(bool on) { kitPending_ = on; }
+
     // The run's own hold (`.tb run`'s stay, come and direct steps, and the
     // lead bot's stand between pulls) is marked on the bot it holds, so a
     // fight can lift it without touching a `stay` a player gave the bot. The
@@ -941,6 +946,14 @@ public:
     // A series of random running jumps, like a player's: the jumps still to come after this one's landing.
     void SetJumpChainLeft(uint8 left) { jumpChainLeft = left; }
     uint8 GetJumpChainLeft() const { return jumpChainLeft; }
+    void HearJumpOrder(bool order, bool retry) { keptJumpOrder.Heard(order, retry); }
+    // After a player's `jump` order searched: kept for UpdateAI when it came short of time (JumpSearchPolicy.h).
+    void NoteJumpOrder(bool noTime, std::string const& asked, ObjectGuid owner, bool retry, uint32 nowMs, bool inCombat)
+    {
+        keptJumpOrder.After(noTime, retry, nowMs, inCombat);
+        keptJumpAsked = asked;
+        keptJumpOwner = owner;
+    }
     // ignoreReturnHold: the body's own state only (facing an attacker is no move).
     bool CanMove(bool ignoreReturnHold = false);
     // The UpdateAI call this is (a scan cache's key): one bot updates at a time on a thread.
@@ -1385,6 +1398,9 @@ protected:
     uint32 jumpTime;
     WorldPosition runOnAfterJump;
     uint8 jumpChainLeft = 0;
+    ai::JumpOrderKept keptJumpOrder;
+    std::string keptJumpAsked;
+    ObjectGuid keptJumpOwner;
     bool fallAfterJump;
     // Last SpeedChange diagnostic row, in milliseconds (RaidBossDiagnostics).
     uint32 speedChangeAckLogMs = 0;
@@ -1476,6 +1492,7 @@ protected:
     ai::MageFightObserveGate mageFightObserveGate_;
     ai::MageFightClock mageFightClock_; // one area-spell clock per fight (MageFightClockPolicy.h)
     bool runHealOnly_ = false;      // see RunHealOnly
+    bool kitPending_ = false;
     bool runHoldActive_ = false;    // see RunHoldActive/LiftRunHold
     bool stayStopOnAdd_ = true;     // false while a sight pull's straggler hold writes "stay" (ChangeStrategyWithoutStayStop)
     enum class SightHoldState : uint8 { None, Installed, Owed };
@@ -1510,6 +1527,13 @@ protected:
     // hold's: a pet summoned again is never handed another pet's stance. kNoSavedStance = not parked by the leash.
     int standLeashPetStance_ = kNoSavedStance;
     ObjectGuid standLeashPetGuid_;
+    // TortoiseBots.Run.HoldClearOfIdle: a pet whose attack walk to an idle pack is refused is parked passive and called to
+    // follow; its former stance is saved per bot and comes back on the policy's release paths (PetIdleHoldPolicy.h).
+    ai::PetIdleHoldState idlePetHold_;
+    ObjectGuid idlePetHoldTarget_;
+    ObjectGuid idlePetHoldSeenVictim_;
+    int idlePetHoldStance_ = kNoSavedStance;
+    ObjectGuid idlePetHoldGuid_;
     // The pet of the player's last explicit pet order (NotePlayerPetOrder); empty after a follow order.
     ObjectGuid playerPetOrderGuid_;
     // The player's explicit pet call request (SetPetAction "call"); cleared by any later pet order.
@@ -1529,6 +1553,21 @@ public:
     // stance back on the leash's exits (the supervise's release, logout). Never called at the pull window's end: the leash goes on.
     void ParkPetForStandLeash();
     void RestoreStandLeashPet();
+    // HoldClearOfIdle pet park: passive, stopped, called to follow; the saved stance is kept until ClearIdlePetHold restores it.
+    void ParkPetForIdleHold();
+    void RestoreIdlePetHold();
+    void YieldIdlePetHold();
+    void ReleaseIdlePetHoldStance();
+    void ClearIdlePetHold(bool restore);
+    bool IsIdlePetHoldParked() const { return idlePetHold_.held; }
+    bool IsStandLeashPetParkedByLeash() const { return standLeashPetStance_ != kNoSavedStance; }
+    ai::PetIdleHoldState& IdlePetHold() { return idlePetHold_; }
+    ai::PetIdleHoldState const& IdlePetHold() const { return idlePetHold_; }
+    ObjectGuid const& IdlePetHoldTarget() const { return idlePetHoldTarget_; }
+    void NoteIdlePetHoldTarget(ObjectGuid const& target) { idlePetHoldTarget_ = target; }
+    ObjectGuid const& IdlePetHoldPetGuid() const { return idlePetHoldGuid_; }
+    ObjectGuid const& IdlePetHoldSeenVictim() const { return idlePetHoldSeenVictim_; }
+    void NoteIdlePetHoldSeenVictim(ObjectGuid const& victim) { idlePetHoldSeenVictim_ = victim; }
     // The stance a save or a death writes for the pet: the one the holds kept (leash, then charm, then pull), set on the pet while the
     // park stays on, so the supervise parks it again. keepLiveHold (the core's autosave): a live pull or charm hold keeps the pet passive
     // and nothing is written.
@@ -1539,13 +1578,14 @@ public:
     void FinishPetDismiss(int prevReact, bool dismissed);
     // A player's stance order on the pet supersedes every hold: the holds forget their saved stances and put nothing back.
     void YieldPetStanceHolds();
-    bool IsStandLeashPetParked() const { return standLeashPetStance_ != kNoSavedStance; }
+    bool IsStandLeashPetParked() const { return standLeashPetStance_ != kNoSavedStance || idlePetHold_.held; }
     // The pet the player last gave an explicit order (attack, stay or a stance); a follow order clears it (ObjectGuid()). The stand leash
     // yields that pet to the player, so neither its supervise nor the legacy recall replaces the order with FOLLOW.
     void NotePlayerPetOrder(ObjectGuid const& petGuid)
     {
         playerPetOrderGuid_ = petGuid;
         playerPetCallOrdered_ = false;
+        ClearIdlePetHold(true);
     }
     void NotePlayerPetCallOrder() { playerPetCallOrdered_ = true; }
     bool PlayerPetOrdered(ObjectGuid const& petGuid) const
@@ -1589,7 +1629,21 @@ protected:
     ai::reaction::BotKickState<ObjectGuid> m_reactionKick;
     void TickReactionKicks(ai::reaction::Role role);
 
+    // Hazard exit (same key, #1281): the stays in harmful ground effects under way, and those of the fight so far. Defined in
+    // NearestGameObjects.cpp.
+    ai::reaction::BotHazardState<ObjectGuid> m_reactionHazard;
+    ai::reaction::HazardCounts m_reactionHazardFight;
+    void TickReactionHazard();
+
 public:
+    // The bot was ordered out of a ground effect (of the cloud at that centre, when the order names one); it took `damage` by
+    // `spellId`; the dungeon run it is in ended.
+    void NoteReactionHazardOrder();
+    void NoteReactionHazardOrder(float cloudX, float cloudY);
+    void CloseReactionHazard();
+    void NoteReactionHazardTeleport();
+    void NoteReactionHazardDamage(uint32 spellId, uint32 damage) { m_reactionHazard.OnDamage(spellId, damage); }
+
     // The "interrupt target" pick returned `target`.
     void NoteReactionKickPick(Unit* target);
     // The core's id of the cast on `target`'s bar, read before a kick. Empty without a cast.

@@ -3,13 +3,14 @@
 #include "DatabaseEnv.h"
 #include "host/pool/TbPoolRegistry.h"
 
+#include <set>
 #include <utility>
 
 namespace TortoiseBots::pool
 {
 // AccountMgr reads the current e-mail but cannot enumerate accounts or prove
 // that the stamp was there at registration. Never infer it from the name.
-inline bool ReadPoolRegistrations(std::vector<Account>& accounts, std::uint32_t& failedId)
+inline bool ReadPoolRegistrations(std::vector<Account>& accounts, std::uint32_t& failedId, std::set<std::uint32_t>& online)
 {
     QueryResult schema = LoginDatabase.Query(
         "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'account' "
@@ -38,12 +39,16 @@ inline bool ReadPoolRegistrations(std::vector<Account>& accounts, std::uint32_t&
             continue;
         account.stamp = f[2].GetString();
         if (account.username == "TBPOOL0000" ||
-            !f[3].IsNull() || !f[4].IsNull() || f[5].GetUInt8() || !world::IsPoolStamp(account.stamp) ||
+            !f[3].IsNull() || !f[4].IsNull() || !world::IsPoolStamp(account.stamp) ||
             CheckAccount(account) != world::PoolAccountCheck::Trusted)
         {
             failedId = account.id;
             return false;
         }
+        // Logged in is the caller's question: it matters only for an account with a character here. (The core marks no bot
+        // session online, so this is a client's doing, not another realm's bots.)
+        if (f[5].GetUInt8())
+            online.insert(account.id);
         accounts.push_back(std::move(account));
     } while (rows->NextRow());
     return true;

@@ -20,7 +20,40 @@ int main()
     CHECK(!without([](ai::RunRecallFacts& g) { g.recalled = false; }));
     CHECK(!without([](ai::RunRecallFacts& g) { g.hasAttacker = false; }));
     CHECK(!without([](ai::RunRecallFacts& g) { g.casting = true; }));
-    CHECK(!without([](ai::RunRecallFacts& g) { g.healNeeded = true; }));
+    // A recalled member finishes at most the cast it was running, then walks: the next chained cast does not hold it.
+    {
+        ai::RunRecallFacts g = f;
+        g.casting = true;
+        CHECK(!ai::RunRecallWalksFirst(g));
+        g.castElapsed = true;
+        CHECK(ai::RunRecallWalksFirst(g));
+        g.recalled = false;
+        CHECK(!ai::RunRecallWalksFirst(g));
+        g = f;
+        g.castElapsed = true;
+        CHECK(ai::RunRecallWalksFirst(g));
+        g.keyOn = false;
+        CHECK(!ai::RunRecallWalksFirst(g));
+    }
+    // A healer's heal or resurrect chain is never cut while somebody is under 60 %: even after the running cast finished
+    // (castElapsed) or with no cast at all, the recall walk waits; once nobody is under 60 % it waits at most the running cast.
+    {
+        ai::RunRecallFacts g = f;
+        g.healer = true;
+        g.healNeeded = true;
+        CHECK(!ai::RunRecallWalksFirst(g));
+        g.casting = true;
+        g.castElapsed = true;
+        CHECK(!ai::RunRecallWalksFirst(g));
+        g.healNeeded = false;
+        CHECK(ai::RunRecallWalksFirst(g)); // nobody under 60 %: the finished cast no longer holds it
+        g.castElapsed = false;
+        CHECK(!ai::RunRecallWalksFirst(g)); // still waits for the running cast, at most that one
+        g.casting = false;
+        g.healer = false;
+        g.healNeeded = true; // healNeeded is a healer's rule only
+        CHECK(ai::RunRecallWalksFirst(g));
+    }
 
     // The lead tank's walk back (TortoiseBots.Run.StandHoldWalkFirst). Members: the tank, the healers, then damage dealers.
     auto party = [](int size, int tanks, int healers) {

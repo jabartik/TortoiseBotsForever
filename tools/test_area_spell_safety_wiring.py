@@ -80,6 +80,17 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         # Flare does no damage: neither guard judges it.
         self.assertIn("ai::AreaSpellHarmless(spellInfo->Id)", body(ENEMY_AREA, "inline bool GuardedAreaOf(", "\n    }\n"))
 
+    def test_explosive_trap_is_judged_at_the_hunters_feet(self):
+        # The trap cast spells only summon an object: the trap area is known so GuardedAreaOf judges it, around the caster
+        # (the hunter's feet), with the wider uninvolved reach; the crowd-control guard keeps the normal reach.
+        guarded = body(ENEMY_AREA, "inline bool GuardedAreaOf(", "\n    }\n")
+        self.assertIn("atTarget = ai::TrapAreaYd(spellInfo->Id) <= 0.0f;", guarded)
+        veto = body(GENERIC, "bool UninvolvedEnemyInArea(")
+        self.assertIn("ai::UninvolvedReach(info->Id, radius, reach)", veto)
+        self.assertIn("inline float UninvolvedReach(std::uint32_t spellId", POLICY)
+        cc = body(GENERIC, "bool BreaksCcInArea(")
+        self.assertNotIn("UninvolvedReach", cc)
+
     def test_a_players_order_reaches_the_veto(self):
         # `do blizzard`: PlayerbotAI chat -> DoSpecificAction -> Engine::ExecuteAction -> isUseful
         self.assertIn('Event event("do", "", &fromPlayer);', CHAT)

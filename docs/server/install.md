@@ -116,7 +116,13 @@ mysql -u USER -p characters < forever/sql/characters/2026_11_20_01_tb_pool.sql
 mysql -u USER -p hotfixes < forever/sql/hotfixes/2026_11_25_02_tortoisebots_hire_recruiter_text.sql
 ```
 
-Most SQL files do not name their database in their statements, so always pipe each file into the right database (`world`, `characters` or `hotfixes`). Only the travel-node and zone-level files name `world` themselves.
+Most SQL files do not name their database in their statements, so always pipe each file into the right database (`world`, `characters` or `hotfixes`). Three files write to a database named `world`: `2026_11_23_00_tortoisebots_travelnodes.sql`, `2026_11_24_00_tortoisebots_zonelevels.sql` and `2026_12_03_00_tortoisebots_new_zone_levels.sql`. If your world database has another name, remove the prefix from them. By hand:
+
+```bash
+sed 's/`world`\.//g' forever/sql/world/2026_11_23_00_tortoisebots_travelnodes.sql | mysql "${WORLD_DB:?}"
+```
+
+and the same for the other two. With the core updater, remove the prefix in the copies under `<SourceDirectory>/sql/tortoisebots/world/`, and again after every new copy (step 7 of [Updating](#updating) does this).
 
 **Self-created tables.** Several character tables are also created by the module itself the first time the feature is enabled, when the database user may create tables: the pool tables, the commander binding, the guild bot rank, the disenchant queue, the AI store and the add-on hint flags. That path is for a server whose user may not. A missing table disables that feature with one logged line (the add-on hint keeps working, once per server run); it never aborts the server.
 
@@ -163,7 +169,7 @@ HOTFIXES_DB=hotfixes
 The database commands read the user, password and host from your MySQL option file (`~/.my.cnf`, `[client]` section, readable by you only). A block that starts with `( set -eu` stops at its first failing command, and an empty name stops it too. Its `echo` line prints only when everything before it worked: **do not go on without that line.**
 
 1. **Stop the server.** In the worldserver console type `server shutdown 10`, then stop bnetserver.
-2. **Back up the databases**, all four. The block refuses a folder that already exists, so an older backup is never written over.
+2. **Back up the databases**, all four. Keep about 8 GB free for the whole backup. The block refuses a folder that already exists, so an older backup is never written over.
    ```bash
    ( set -eu
      umask 077
@@ -246,6 +252,11 @@ The database commands read the user, password and host from your MySQL option fi
      module="${CORE:?}/src/modules/TortoiseBots/forever/sql"
      mkdir -p "${SRC:?}/sql/tortoisebots"
      cp -a "${module:?}/world" "${module:?}/characters" "${module:?}/hotfixes" "${SRC:?}/sql/tortoisebots/"
+     if [ "${WORLD_DB:?}" != world ]; then   # three files name the database `world`
+       sed -i 's/`world`\.//g' "${SRC:?}"/sql/tortoisebots/world/2026_11_23_00_tortoisebots_travelnodes.sql \
+         "${SRC:?}"/sql/tortoisebots/world/2026_11_24_00_tortoisebots_zonelevels.sql \
+         "${SRC:?}"/sql/tortoisebots/world/2026_12_03_00_tortoisebots_new_zone_levels.sql
+     fi
      mysql "${WORLD_DB:?}" -e "INSERT IGNORE INTO updates_include (path, state) VALUES ('\$/sql/tortoisebots/world', 'RELEASED')"
      mysql "${CHARACTERS_DB:?}" -e "INSERT IGNORE INTO updates_include (path, state) VALUES ('\$/sql/tortoisebots/characters', 'RELEASED')"
      mysql "${HOTFIXES_DB:?}" -e "INSERT IGNORE INTO updates_include (path, state) VALUES ('\$/sql/tortoisebots/hotfixes', 'RELEASED')"
@@ -254,7 +265,27 @@ The database commands read the user, password and host from your MySQL option fi
    ```
    If you apply SQL by hand instead, do not run this block: run every new file in file-name order (see [Applying a file by hand](#applying-a-file-by-hand)).
 8. **Add new settings.** The install never overwrites `aiplayerbot.conf` or `tortoisebots.conf`. Compare them with the new `.dist` templates and copy the keys you want. A key you do not have uses its built-in default, which can switch on a new behaviour; a line you have keeps its value. See [How configuration works](configuration.md#install-and-update).
-9. **See what the first start will run** (needs the `pymysql` package):
+
+   At start the module logs one line naming every dungeon setting your files set to a value other than the tested default: `TortoiseBots: N dungeon settings in your file differ from the tested defaults: key, your value, tested value`. It never changes your files.
+
+   ### Defaults that changed since the last release
+
+   These dungeon settings had another default in 0.4.1. A line in your old file keeps the old value; delete it (or copy the new value) to get the tested default:
+
+   | Setting | 0.4.1 | 1.0 | What the new default does |
+   | :--- | :---: | :---: | :--- |
+   | `AiPlayerbot.DungeonRunAutoCc` | `0` | no line | Off in a five-man dungeon run, on in a raid; the old `0` line keeps it off everywhere. |
+   | `AiPlayerbot.DungeonRunAuraTactics` | `0` | `1` | Bots act on a boss's aura rules (five-man dungeons). |
+   | `AiPlayerbot.DungeonRunInterruptOrder` | `0` | `1` | Bots share out interrupts. |
+   | `AiPlayerbot.DungeonRunLosPull` | `0` | `1` | The tank pulls casters around a corner when it can. |
+   | `AiPlayerbot.DungeonRunMaxMinutes` | `180` | `720` | Long runs are no longer stopped after three hours. |
+   | `AiPlayerbot.DungeonRunStallGuards` | `0` | `1` | A walk that cannot go on is named instead of hanging. |
+   | `TortoiseBots.Run.RestCapSec` | `60` | `120` | A rest may last 120 seconds. |
+   | `TortoiseBots.Run.RecallWalkFirst` | `0` | `1` | A member recalled to the fight point walks there before its next cast. |
+   | `TortoiseBots.Run.RogueShank` | `0` | `1` | Rogue bots use Shank. |
+
+   Dungeon settings added in 1.0 are new keys: a file without them gets the tested default automatically.
+9. **See what the first start will run.** It needs the `pymysql` package and access to the database: your `~/.my.cnf`, or `--db-host`, `--db-port`, `--db-user` and the password in `UPDATE_PREFLIGHT_DB_PASS`. Without them it says `NOT CHECKED`.
    ```bash
    python3 "${CORE:?}/src/modules/TortoiseBots/tools/module_update_preflight.py" --world stopped \
      --db-defaults ~/.my.cnf --source-dir "${SRC:?}" --worldserver-conf "${CONF:?}/worldserver.conf" \
@@ -269,15 +300,16 @@ The database commands read the user, password and host from your MySQL option fi
     | `>> Applying update "..."` | A new file runs. |
     | `>> Re-hashing update "..." (only comment lines changed)` | Normal: nothing is run. |
     | `>> Reapplying update "..."` | The core runs a changed file again. Normal if the start goes on. |
-    | `Missing name ... in config file ...` | A new setting your file does not have; the built-in default is used. |
+    | `Missing name ... in config file ...` | A setting your file does not have; the built-in default is used. Expect about 200 such lines. They name `worldserver.conf` also for keys that belong in `tortoisebots.conf`. |
     | `Applying of file '...' to database '...' failed` or `Could not update the ... database` | **The update failed** and the server stops. Keep the log and go back (below). |
+    | `TortoiseBots: N dungeon settings in your file differ from the tested defaults: ...` | Old dungeon lines in your config files differ from the tested defaults; see [Defaults that changed since the last release](#defaults-that-changed-since-the-last-release). Nothing was changed. |
     | `World initialized in ...` | The server is up. |
 
 11. **Check that it worked.** Go through [Checking the build](#checking-the-build), and run the command of step 9 again: it must now say that the updater would run no module SQL file. Then log in and check one character and one bot.
 
 ### Going back
 
-This returns the server to the moment of the backup: everything played since then is lost.
+This returns the server to the moment of the backup: everything played since then is lost. Allow time: reloading the databases can take 20 minutes or more.
 
 1. Stop worldserver and bnetserver.
 2. Set the names from the start of [Updating](#updating) again. `BACKUP` is the folder step 2 made: write its name out, for example `BACKUP=~/tortoisebots-backup-2026-01-31`, with your date.
@@ -312,7 +344,7 @@ This returns the server to the moment of the backup: everything played since the
      echo "Files are back"
    )
    ```
-5. Start the server. It must not apply any update.
+5. Start the server. It must not apply any update. The realm can show as offline for a few minutes, until the bots have loaded; then log in.
 
 ### Checking before a restart
 

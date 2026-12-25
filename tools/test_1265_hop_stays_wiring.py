@@ -25,23 +25,60 @@ def body(text, start, end):
 
 class HopStayReleaseWiringTest(unittest.TestCase):
     def test_the_host_releases_the_stays_at_every_end_of_the_walk(self):
-        self.assertIn("void ReleaseHopStays(RunRec& rec)", RUN)
-        self.assertIn("rec.run.hopStayWho", body(RUN, "void ReleaseHopStays(RunRec& rec)", "// A unit attacking the bot"))
+        self.assertIn("void ReleaseHopStays(RunRec& rec, bool forPause = false)", RUN)
+        self.assertIn("rec.run.hopStayWho", body(RUN, "void ReleaseHopStays(RunRec& rec, bool forPause = false)", "// A unit attacking the bot"))
         self.assertIn("h3::ReleaseHopStay(bot, owner)", RUN)
         self.assertIn("guid != rec.leader && who.count(bot->GetName())", RUN)  # no follow for the lead bot
         # The observed pause, the pause command, the skip and the end of the run.
-        self.assertEqual(RUN.count("ReleaseHopStays(rec);"), 5)
+        self.assertEqual(RUN.count("ReleaseHopStays(rec);"), 3)
+        self.assertEqual(RUN.count("ReleaseHopStays(rec, true);"), 2)
         observe = body(RUN, "if (run.state == State::Paused)\n        {\n            ++rec.pauses;", "Note(rec, nowMs, \"pause\"")
         self.assertIn("CancelRunWork(rec, true);", observe)
-        self.assertIn("ReleaseHopStays(rec);", observe)
+        self.assertIn("ReleaseHopStays(rec, true);", observe)
         release_party = body(RUN, "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)", "uint32 const stayed")
         self.assertIn("ReleaseHopStays(rec);", release_party)
 
     def test_the_stays_of_a_finished_row_are_lifted_after_the_tick(self):
         after = body(RUN, 'CheckRunRecord(&rec, "TickRun.afterPolicy");', "rec.repullShared.empty()")
         self.assertIn("ReleaseHopStaysOf(rec, run.hopStayLift);", after)
-        release = body(RUN, "void ReleaseHopStays(RunRec& rec)", "// A unit attacking the bot")
+        release = body(RUN, "void ReleaseHopStays(RunRec& rec, bool forPause = false)", "// A unit attacking the bot")
         self.assertIn("ReleaseHopStaysOf(rec, rec.run.hopStayLift);", release)
+
+    def test_a_mid_chain_pause_keeps_the_holds_and_a_fight_hold_is_carried(self):
+        release = body(RUN, "void ReleaseHopStays(RunRec& rec, bool forPause = false)", "// A unit attacking the bot")
+        self.assertIn("if (forPause && DungeonRun::HopPauseKeepsHolds(rec.run))", release)
+        self.assertIn('bool const chainKeep = sameRun && hold.spec.verb == "stay" && hold.step != runRec->run.step &&', ORDERS)
+        self.assertIn("DungeonRun::HopSameDropChain(runRec->run.plan, hold.step, runRec->run.step)", ORDERS)
+
+    def test_a_direct_crossing_landed_follower_really_stays(self):
+        direct = body(ORDERS, "bool const toLaunch = o.directJoin == DirectJoinPath",
+            "if (run::liquid::SegmentPrefixRefusedOnMap(map, bot->GetPositionX()")
+        stays = direct.index('act("stay chat shortcut"')
+        write = direct.index("WriteStay(ai, o.x, o.y, o.z, o.map)")
+        note = direct.index("NoteRunHold(bot, ai, hold)")
+        self.assertLess(stays, write)
+        self.assertLess(write, note)
+        self.assertIn('hold.verb = "stay";', direct)
+        self.assertIn("hold.directHold = true;", direct)
+        # The stay is the run's only, for a member on its lift list on a marked drop over 3 yd; every other direct row
+        # (short, upward, or a person's own order) gives follow as in dev.
+        self.assertIn("o.fromRun ? RunOf(bot) : nullptr", direct)
+        self.assertIn("DungeonRun::HopMarkedDropRow(rec->run, DungeonRun::CrossingRow(rec->run))", direct)
+        self.assertIn("rec->run.hopStayWho.count(bot->GetName()) != 0", direct)
+        self.assertIn('act("follow chat shortcut"', direct)
+        self.assertIn("if (!landingHold)", direct)
+        self.assertIn("ai->SetRunHoldActive(false)", direct)
+        note_fn = body(ORDERS, "void NoteRunHold(Player* bot, PlayerbotAI* ai, Order const& o)", "// Whether a sight-pull move")
+        self.assertIn("SetRunHoldActive(o.fromRun)", note_fn)
+        self.assertIn("RememberRunHold(bot, o)", note_fn)
+        self.assertIn("LiftRunHoldInFight(bot, ai)", note_fn)  # a fight lifts it
+
+    def test_the_policy_keeps_the_hold_through_the_next_row(self):
+        self.assertIn("bool hopHoldCarry = false;", POLICY)
+        self.assertIn("r.hopHoldCarry = true;", POLICY)
+        self.assertIn("HopStaysLift(r);", POLICY)
+        self.assertIn("rec.run.hopHoldCarry = false;", RUN)
+        self.assertIn("if (!r.hopStayWho.empty() || r.hopHoldCarry)", body(POLICY, "TB_RUN_FN bool Skip(Run& r)", "r.hopCrossed.clear()"))
 
     def test_the_release_is_a_follow_and_forgets_the_remembered_hold(self):
         self.assertIn("bool ReleaseHopStay(Player* bot, Player* owner);", ORDERS_API)
@@ -54,6 +91,17 @@ class HopStayReleaseWiringTest(unittest.TestCase):
     def test_the_policy_tracks_who_was_walked(self):
         self.assertIn("std::set<std::string> hopStayWho;", POLICY)
         self.assertNotIn("hopStayLeft", POLICY)
+
+    def test_the_stay_walk_guard_uses_the_bot_context(self):
+        pos = (ROOT / "ai/playerbot/strategy/actions/PositionAction.cpp").read_text()
+        due = body(pos, "bool ai::StayWalkDueNow(", "TortoiseBots::StayWalkBackoff& backoff")
+        self.assertIn('ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get()', due)
+        self.assertNotIn("AI_VALUE(", due)  # a free function has no context
+
+    def test_a_run_held_bot_does_not_move_out_of_collision(self):
+        moves = (ROOT / "ai/playerbot/strategy/actions/MovementActions.cpp").read_text()
+        useful = body(moves, "bool MoveOutOfCollisionAction::isUseful()", "bool MoveRandomAction::Execute")
+        self.assertIn("if (ai->RunHoldActive())", useful)
 
 
 class LandingPathReadWiringTest(unittest.TestCase):

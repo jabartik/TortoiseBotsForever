@@ -53,6 +53,16 @@ constexpr float kHeightYd = 3.0f;               // ... and its height tolerance
 constexpr std::uint32_t kDefaultWalkS = 16;     // the walk's limit of a row with timeout_s 0
 constexpr std::uint32_t kReadyCapMs = 660000;   // the longest wait for an item off cooldown (600 s cooldown + a margin)
 constexpr std::uint32_t kGatherCapMs = 120000;  // the longest wait for the party to gather at the start
+constexpr std::uint32_t kGatherDrinkWaitMs = 90000; // the gather clock stands still this long in all for drinks and meals
+constexpr std::uint32_t kGatherWalkWaitMs = 10000;  // ... and this long in all for a member who comes nearer
+constexpr std::uint32_t kGatherRisingMs = 5000;     // a drink or meal still gains: a rise within this
+constexpr std::uint32_t kGatherComingMs = 2000;     // he still comes nearer: half a yard within this
+constexpr std::uint32_t kGatherStillMs = 5000;      // standing this long outside the radius: walked again
+constexpr std::uint32_t kGatherWalkTries = 4;       // ... at most this often before the pause
+constexpr std::uint32_t kGatherWalkRefusals = 2;    // a walk refused this often is not sent again (his follow may still bring him; the gather cap pauses)
+constexpr float kGatherWalkMoveYd = 0.5f;           // moved less than this: he stands
+constexpr float kGatherArriveYd = 3.0f;             // the gather walk stops this close to the lead bot (inside kGatherYd)
+constexpr std::uint32_t kPackFreshMs = 3000;        // the live pack read around the start is used this long
 constexpr std::uint32_t kAuraWaitMs = 2500;     // every member shows the aura within this after the use order
 constexpr std::uint32_t kAuraResendMs = 1200;   // ... and the use order is sent once more here
 constexpr std::uint32_t kBusyCapMs = 30000;     // a use refused for a busy member is asked again this long, then the pause
@@ -202,6 +212,20 @@ inline const char* PhaseName(Phase p)
     return "?";
 }
 
+// A far member's gather walk: where he was read, how long he has stood, how often he was walked, and the host's refusal.
+struct GatherWalk
+{
+    std::string name;
+    bool seen = false;
+    float bestYd = 0.0f;
+    std::uint32_t mana = 0, health = 0;
+    std::uint32_t roseMs = 0, closerMs = 0;
+    float px = 0.0f, py = 0.0f, pz = 0.0f;
+    std::uint32_t stillMs = 0, orderAgeMs = 0;
+    std::uint32_t orders = 0, refused = 0;
+    std::string refusedWhy, order;
+};
+
 // What the row remembers (Run::sneak). `quiet` and `petsAway` are what the run asked the host for and has not taken back.
 struct State
 {
@@ -221,6 +245,8 @@ struct State
     std::vector<std::string> turnedBack;            // walkers sent back to the start after they lost the invisibility on the way
     std::uint32_t seenCount = 0;
     std::string who;                                // the member the last wait or failure names
+    std::vector<GatherWalk> gatherWalks;            // members outside the gather radius while the gather waits
+    std::uint32_t gatherDrinkWaitMs = 0, gatherWalkWaitMs = 0;
 
     bool Active() const { return quiet || petsAway; }
     void Reset() { *this = State(); }
@@ -252,6 +278,8 @@ struct Member
     bool bagsFull = false;         // holds no item and has no room for one: the run's give cannot reach it
     float wayYd = -1.0f;           // the length of the way he will walk to the end point; < 0: no route (or not read yet)
     std::uint32_t petsOut = 0;     // pets, guardians, totems and demons he has out or is summoning
+    bool resting = false;          // seated: drinking or eating
+    std::uint32_t manaPct = 100, healthPct = 100;
 };
 
 struct In
@@ -272,9 +300,10 @@ struct In
     std::vector<Member> members;        // the living bots (the lead bot too) and the real players
     bool realPlayer = false;            // a real player is in the party
     std::uint32_t auraMaxMs = 0;        // how long the item's invisibility lasts when fresh (0: not known)
+    bool packRead = false;              // the live packs around the start were read
 };
 
-enum class Act : std::uint8_t { None, GoEnd, GoStart, PetsAway, Drink, Walk, End, QuietOff, Back };
+enum class Act : std::uint8_t { None, GoEnd, GoStart, PetsAway, Drink, Walk, End, QuietOff, Back, WalkMember };
 
 struct Out
 {
@@ -283,7 +312,8 @@ struct Out
     bool pause = false;
     std::string text;      // the pause reason, or the done note
     std::string note;      // the status note of a waiting tick
-    std::string who;                // Back: the walker who goes back to the start
+    std::string who;                // Back: the walker who goes back to the start; WalkMember: the gather walker
+    bool needPackRead = false;      // the gather needs the live pack read around the start
 };
 
 inline float Flat(float ax, float ay, float bx, float by)
@@ -317,6 +347,31 @@ inline bool AnyCombat(const In& in)
         if (m.inCombat)
             return true;
     return false;
+}
+
+inline void ResetGather(State& s)
+{
+    s.gatherWalks.clear();
+    s.gatherDrinkWaitMs = 0;
+    s.gatherWalkWaitMs = 0;
+}
+
+inline void EnterGather(State& s)
+{
+    if (s.phase != Phase::Gather)
+    {
+        s.phase = Phase::Gather;
+        s.phaseMs = 0;
+        ResetGather(s);
+    }
+}
+
+inline GatherWalk* FindGatherWalk(State& s, const std::string& name)
+{
+    for (GatherWalk& w : s.gatherWalks)
+        if (w.name == name)
+            return &w;
+    return nullptr;
 }
 
 // Standing on the end of the line: within the radius on the ground plane and kHeightYd of height.
@@ -542,10 +597,7 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
             s.phaseMs = 0;
         }
         else
-        {
-            s.phase = Phase::Gather;
-            s.phaseMs = 0;
-        }
+            EnterGather(s);
     }
     const bool combat = AnyCombat(in);
     switch (s.phase)
@@ -562,11 +614,7 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
             // the member's time away, not this phase's: a row seen and gathered again must not start it over.
             if (away)
             {
-                if (s.phase != Phase::Gather)
-                {
-                    s.phase = Phase::Gather;
-                    s.phaseMs = 0;
-                }
+                EnterGather(s);
                 if (s.awayMs >= kGatherCapMs)
                 {
                     o.pause = true;
@@ -583,21 +631,13 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                 for (const std::string& n : in.deadNames)
                     names += (names.empty() ? "" : ", ") + n;
                 o.note = "sneak: waiting for " + (names.empty() ? std::to_string(in.dead) + " dead members" : names) + " to be raised";
-                if (s.phase != Phase::Gather)
-                {
-                    s.phase = Phase::Gather;
-                    s.phaseMs = 0;
-                }
+                EnterGather(s);
                 return o;
             }
             if (combat)
             {
                 o.note = "sneak: waiting for the fight to end";
-                if (s.phase != Phase::Gather)
-                {
-                    s.phase = Phase::Gather;
-                    s.phaseMs = 0;
-                }
+                EnterGather(s);
                 return o;
             }
             bool const partly = AnyAtEnd(in);
@@ -608,11 +648,7 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
                     farthest = &m;
             if (atStart > kStartYd)
             {
-                if (s.phase != Phase::Gather)
-                {
-                    s.phase = Phase::Gather;
-                    s.phaseMs = 0;
-                }
+                EnterGather(s);
                 if (s.phaseMs > kGatherCapMs)
                 {
                     o.pause = true;
@@ -626,16 +662,102 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
             }
             if (farthest)
             {
-                if (s.phase != Phase::Gather)
+                EnterGather(s);
+                std::uint32_t const now = s.phaseMs + 1u;
+                std::vector<GatherWalk> next;
+                bool drinking = false, coming = false, needPack = false;
+                const Member* pick = nullptr;
+                float pickYd = 0.0f;
+                for (const Member& m : in.members)
                 {
-                    s.phase = Phase::Gather;
-                    s.phaseMs = 0;
+                    if (m.player || m.yd <= kGatherYd || m.yd >= 1000.0f)
+                        continue;
+                    GatherWalk const* old = FindGatherWalk(s, m.name);
+                    GatherWalk w = old ? *old : GatherWalk();
+                    w.name = m.name;
+                    if (!w.seen)
+                    {
+                        w.seen = true;
+                        w.bestYd = m.yd;
+                        w.mana = m.manaPct;
+                        w.health = m.healthPct;
+                        w.px = m.x;
+                        w.py = m.y;
+                        w.pz = m.z;
+                        w.orderAgeMs = kGatherStillMs; // due at once
+                        if (m.resting)
+                            w.roseMs = now; // seated: given one rising window before he is walked
+                    }
+                    else
+                        w.orderAgeMs += dt;
+                    if (m.manaPct > w.mana || m.healthPct > w.health)
+                        w.roseMs = now;
+                    w.mana = m.manaPct;
+                    w.health = m.healthPct;
+                    if (m.yd < w.bestYd - 0.5f)
+                    {
+                        w.bestYd = m.yd;
+                        w.closerMs = now;
+                    }
+                    if (Dist3(m.x, m.y, m.z, w.px, w.py, w.pz) > kGatherWalkMoveYd)
+                    {
+                        w.px = m.x;
+                        w.py = m.y;
+                        w.pz = m.z;
+                        w.stillMs = 0;
+                    }
+                    else
+                        w.stillMs += dt;
+                    bool const eats = m.resting && w.roseMs != 0 && now >= w.roseMs && now - w.roseMs <= kGatherRisingMs;
+                    bool const closer = w.closerMs != 0 && now >= w.closerMs && now - w.closerMs <= kGatherComingMs;
+                    drinking = drinking || eats;
+                    coming = coming || closer;
+                    // After two refused walks (or four ordered ones) no walk is sent again: his own follow may still
+                    // bring him inside kGatherYd, and the gather's old cap (kGatherCapMs) is the one that pauses.
+                    bool const due = w.orders == 0 || (w.stillMs >= kGatherStillMs && w.orderAgeMs >= kGatherStillMs);
+                    if (!eats && w.refused < kGatherWalkRefusals && w.orders < kGatherWalkTries && due)
+                    {
+                        if (!in.packRead)
+                            needPack = true;
+                        else if (!pick || m.yd > pickYd)
+                        {
+                            pick = &m;
+                            pickYd = m.yd;
+                        }
+                    }
+                    next.push_back(w);
                 }
-                if (s.phaseMs > kGatherCapMs)
+                s.gatherWalks.swap(next);
+                if (drinking && s.gatherDrinkWaitMs < kGatherDrinkWaitMs)
+                    s.gatherDrinkWaitMs += std::min(dt, kGatherDrinkWaitMs - s.gatherDrinkWaitMs);
+                else if (coming && s.gatherWalkWaitMs < kGatherWalkWaitMs)
+                    s.gatherWalkWaitMs += std::min(dt, kGatherWalkWaitMs - s.gatherWalkWaitMs);
+                if (s.phaseMs > kGatherCapMs + s.gatherDrinkWaitMs + s.gatherWalkWaitMs)
                 {
                     o.pause = true;
                     o.text = "sneak: the party did not gather within " + Num1(kGatherYd) + " yd of the lead bot: " + farthest->name + " is " +
                         Num1(farthest->yd) + " yd away; gather it, then .bot run resume";
+                    return o;
+                }
+                if (pick)
+                {
+                    if (GatherWalk* const g = FindGatherWalk(s, pick->name))
+                    {
+                        ++g->orders;
+                        g->orderAgeMs = 0;
+                        g->stillMs = 0;
+                        g->order.clear();
+                    }
+                    o.act = Act::WalkMember;
+                    o.who = pick->name;
+                    o.note = "sneak: gathering: " + pick->name + " is " + Num1(pick->yd) + " yd from the lead bot: walking to it";
+                    return o;
+                }
+                if (needPack)
+                {
+                    o.needPackRead = true;
+                    o.note = "sneak: gathering: " + farthest->name + " is " + Num1(farthest->yd) +
+                        " yd from the lead bot (reading the way for live packs)";
                     return o;
                 }
                 o.note = "sneak: gathering: " + farthest->name + " is " + Num1(farthest->yd) + " yd from the lead bot";
@@ -645,6 +767,7 @@ inline Out Tick(State& s, const In& in, std::uint32_t dt)
             {
                 s.phase = Phase::Ready;
                 s.phaseMs = 0;
+                ResetGather(s);
             }
             if (s.phase == Phase::Ready)
             {

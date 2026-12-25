@@ -121,6 +121,31 @@ canvas.fire("pointerup", at);
 assert.equal(api.state.popoverUnitId, "3", "the second one reaches the unit under it");
 api.state.popoverUnitId = "";
 console.log("PASS marks: death, wipe, pause, stall, reason on click");
+
+// ---- marks that lie on each other open one by one; the death mark stands in for the unit's own skull badge
+const mate = { ...healer, id: "4", name: "Druid" };
+const tap = () => { canvas.fire("pointerdown", at); canvas.fire("pointerup", at); };
+api.setMode("demo");
+api.setMode("live");
+api.applyAnswer(frame([unit(), healer, mate]));
+now += 1000;
+api.applyAnswer(frame([unit(), { ...healer, dead: true }, { ...mate, dead: true }]));
+for (let i = 0; i < 90; i++) { now += 16; api.tick(); }
+assert.equal(api.markers.get("3").skull.visible, false, "the death mark shows the skull, the badge would cover it");
+const tapped = [];
+for (let i = 0; i < 2; i++) {
+  tap();
+  tapped.push(boxText("v3d-marks-panel").match(/(Priest|Druid) diedDeath:/)[1]);
+  assert.equal(api.state.popoverUnitId, "");
+}
+const tappedFirst = tapped[0];
+assert.deepEqual([...tapped].sort(), ["Druid", "Priest"], "the second click opens the other mark");
+tap();
+assert.notEqual(api.state.popoverUnitId, "", "after the last mark the unit is reached");
+tap();
+assert.match(boxText("v3d-marks-panel"), new RegExp(tappedFirst + " diedDeath:"), "and the next click starts over");
+api.state.popoverUnitId = "";
+console.log("PASS stacked marks: each opens in turn");
 assert.deepEqual(view.errors, []);
 
 // ---- aggro leaving the tank, the spell's own target, crowd control
@@ -243,6 +268,7 @@ hidden.push({ units: [unit(), healer], run: running }, 61000);
 hidden.push({ units: [unit(), { ...healer, dead: true }], run: running }, 121000);
 assert.deepEqual(kinds(hidden), ["gap", "death"], "one row for a run of slow polls, and the death across it");
 assert.equal(hidden.marks()[1].title, "Not watching from " + Debug.clock(1000) + " to " + Debug.clock(121000));
+assert.equal(hidden.marks()[0].noticed, true, "a death seen after a hole has the time it was noticed");
 hidden.push({ units: [unit(), { ...healer, dead: true }], run: running }, 122000);
 hidden.push({ units: [unit(), { ...healer, dead: true }], run: running }, 200000);
 assert.equal(hidden.marks().filter((m) => m.kind === "gap").length, 2, "a later hole gets its own row");
@@ -250,5 +276,15 @@ const stopped = Debug.createWatcher(40);
 stopped.push({ units: [unit()], run: running }, 1000);
 stopped.push({ units: [unit()], run: { ...running, state: "stopped" } }, 2000);
 assert.equal(stopped.marks()[0].title, "Run stopped at step 155");
+// the list says so
+api.setMode("demo");
+api.setMode("live");
+api.applyAnswer(frame([unit(), healer, mate]));
+now += 1000;
+api.applyAnswer(frame([unit(), { ...healer, dead: true }, mate]));
+assert.doesNotMatch(boxText("v3d-marks-panel"), /noticed at/, "a death seen as it happens keeps its time");
+now += 60000;
+api.applyAnswer(frame([unit(), { ...healer, dead: true }, { ...mate, dead: true }]));
+assert.match(boxText("v3d-marks-panel"), /noticed at \d\d:\d\d:\d\d · Druid died/);
 console.log("PASS review round");
 assert.deepEqual(view.errors, []);

@@ -462,11 +462,11 @@ namespace ai
         bool IsActive() override;
     };
 
-    // mod-playerbots parity (DRU-5): Ferocious Bite timing window — at 5
-    // combo points bite only when Rip is absent or healthy (>10 s left),
-    // so bite never clips a Rip refresh. Port of donor
-    // FerociousBiteTimeTrigger minus the savage-roar clause (no such spell
-    // in 1.18.1). Defined in DruidTriggers.cpp.
+    // mod-playerbots parity (DRU-5): Ferocious Bite at 5 combo points only
+    // when Rip is absent (bleed-immune): a 12 s Rip leaves no window for five
+    // points with 4 s or more left, and Rip outranks the bite when castable.
+    // Port of donor FerociousBiteTimeTrigger minus the savage-roar clause (no
+    // such spell in 1.18.1). Defined in DruidTriggers.cpp.
     class FerociousBiteTimeTrigger : public Trigger
     {
     public:

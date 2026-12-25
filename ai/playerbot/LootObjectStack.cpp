@@ -9,6 +9,7 @@
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/policy/quest/QuestLogPolicy.h"
 #include "playerbot/policy/loot/GameObjectPickupPolicy.h"
+#include "playerbot/policy/loot/LootRollPolicy.h"
 #include "../../runtime/policy/provision/GatherToolPolicy.h"
 #include "../../runtime/CommandedGroupQuery.h"
 #include "Map.h"
@@ -19,6 +20,7 @@
 #include "../../runtime/GuildOrderStore.h"
 #include "playerbot/GuildOrderSources.h"
 #include "host/TbBackpackSlots.h"
+#include "host/TbPartyChatPure.h"
 
 #include "playerbot/policy/loot/GatherLootPolicy.h"
 
@@ -741,6 +743,25 @@ void LootObjectStack::NoteApproachFailure(ObjectGuid guid)
 
 bool LootObjectStack::IsAbandoned(ObjectGuid guid)
 {
+    auto const leave = playerLeaves.find(guid);
+    if (leave != playerLeaves.end())
+    {
+        time_t const now = time(0);
+        for (auto const& entry : leave->second)
+            if (TortoiseBots::partychat::pure::LeftForPlayerActive(entry.second, now))
+                return true;
+    }
+
+    // A refused won-roll fetch waits kWonLootPackHoldSec (20 s) while its source stays queued,
+    // then the walk question is asked again; any real order clears the hold.
+    std::map<ObjectGuid, time_t>::iterator hold = wonLootHolds.find(guid);
+    if (hold != wonLootHolds.end())
+    {
+        if (time(0) - hold->second < kWonLootPackHoldSec)
+            return true;
+        wonLootHolds.erase(hold);
+    }
+
     std::map<ObjectGuid, std::pair<uint32, time_t> >::iterator i = approachFailures.find(guid);
     if (i == approachFailures.end())
         return false;
@@ -767,6 +788,53 @@ void LootObjectStack::Abandon(ObjectGuid guid)
     Remove(guid);
 }
 
+void LootObjectStack::LeftItemForPlayer(ObjectGuid guid, uint32 itemId)
+{
+    if (guid.IsEmpty() || !itemId)
+        return;
+    time_t const now = time(0);
+    for (auto it = playerLeaves.begin(); it != playerLeaves.end();)
+    {
+        for (auto entry = it->second.begin(); entry != it->second.end();)
+        {
+            if (now - entry->second >= 600)
+                entry = it->second.erase(entry);
+            else
+                ++entry;
+        }
+        if (it->second.empty())
+            it = playerLeaves.erase(it);
+        else
+            ++it;
+    }
+    // The first leave starts the clock: a revisit inside the window keeps the same deadline.
+    auto& items = playerLeaves[guid];
+    if (items.find(itemId) == items.end())
+        items[itemId] = now;
+    Remove(guid);
+}
+
+bool LootObjectStack::LeftItemForPlayerDue(ObjectGuid guid, uint32 itemId)
+{
+    auto const bySource = playerLeaves.find(guid);
+    if (bySource == playerLeaves.end())
+        return false;
+    auto const entry = bySource->second.find(itemId);
+    if (entry == bySource->second.end())
+        return false;
+    return TortoiseBots::partychat::pure::LeftForPlayerDue(entry->second, time(0));
+}
+
+void LootObjectStack::ClearLeftItemForPlayer(ObjectGuid guid, uint32 itemId)
+{
+    auto bySource = playerLeaves.find(guid);
+    if (bySource == playerLeaves.end())
+        return;
+    bySource->second.erase(itemId);
+    if (bySource->second.empty())
+        playerLeaves.erase(bySource);
+}
+
 void LootObjectStack::NotePlayerOrder(ObjectGuid guid)
 {
     time_t now = time(0);
@@ -781,6 +849,10 @@ void LootObjectStack::NotePlayerOrder(ObjectGuid guid)
     }
 
     approachFailures.erase(guid);
+    wonLootHolds.erase(guid);
+    // A player's explicit order also supersedes any "left to the player" window on this source:
+    // IsAbandoned would otherwise refuse it (and OrderByDistance skip it) for up to 60 s.
+    playerLeaves.erase(guid);
     playerOrders[guid] = now;
 }
 
@@ -792,6 +864,54 @@ bool LootObjectStack::TakePlayerOrder(ObjectGuid guid)
 
     bool const fresh = time(0) - i->second <= APPROACH_FAILURE_TTL;
     playerOrders.erase(i);
+    return fresh;
+}
+
+void LootObjectStack::NoteWonLootFetch(ObjectGuid guid)
+{
+    time_t now = time(0);
+
+    // Drop aged-out marks (a handful of entries at most, only on a won-loot fetch).
+    for (std::map<ObjectGuid, time_t>::iterator i = wonLootFetches.begin(); i != wonLootFetches.end();)
+    {
+        if (now - i->second > APPROACH_FAILURE_TTL)
+            i = wonLootFetches.erase(i);
+        else
+            ++i;
+    }
+
+    approachFailures.erase(guid);
+    wonLootHolds.erase(guid);
+    wonLootFetches[guid] = now;
+}
+
+bool LootObjectStack::HasPlayerOrder(ObjectGuid guid) const
+{
+    std::map<ObjectGuid, time_t>::const_iterator i = playerOrders.find(guid);
+    return i != playerOrders.end() && time(0) - i->second <= APPROACH_FAILURE_TTL;
+}
+
+bool LootObjectStack::HasWonLootFetch(ObjectGuid guid) const
+{
+    std::map<ObjectGuid, time_t>::const_iterator i = wonLootFetches.find(guid);
+    return i != wonLootFetches.end() && time(0) - i->second <= APPROACH_FAILURE_TTL;
+}
+
+void LootObjectStack::HoldWonLootFetch(ObjectGuid guid)
+{
+    // The source stays queued (and keeps its won-loot mark): IsAbandoned holds it out of the
+    // stack for 20 s, then it is offered again while the corpse or chest is still there.
+    wonLootHolds[guid] = time(0);
+}
+
+bool LootObjectStack::TakeWonLootFetch(ObjectGuid guid)
+{
+    std::map<ObjectGuid, time_t>::iterator i = wonLootFetches.find(guid);
+    if (i == wonLootFetches.end())
+        return false;
+
+    bool const fresh = time(0) - i->second <= APPROACH_FAILURE_TTL;
+    wonLootFetches.erase(i);
     return fresh;
 }
 
@@ -812,8 +932,11 @@ bool LootObjectStack::Add(ObjectGuid guid, bool playerOrder)
     // A refresh is not an addition, though (donor LootObjectStack::Add returns false too):
     // "add gathering loot" runs every second above travel, and counting the node it had
     // already queued as done took the decision of bots standing next to an ore vein or herb.
+    // The automatic "add all loot" sweep re-adds a queued corpse with playerOrder=false: a live
+    // player-order mark is never lowered by that refresh (the 2nd and 3rd ordered corpse stay ordered).
+    bool const orderedEntry = playerOrder || HasPlayerOrder(guid);
     bool const known = availableLoot.erase(LootTarget(guid)) > 0;
-    availableLoot.insert(LootTarget(guid, playerOrder));
+    availableLoot.insert(LootTarget(guid, orderedEntry));
 
     if (availableLoot.size() < MAX_LOOT_OBJECT_COUNT)
         return !known;
@@ -825,18 +948,32 @@ bool LootObjectStack::Add(ObjectGuid guid, bool playerOrder)
     return !known;
 }
 
-void LootObjectStack::Remove(ObjectGuid guid)
+void LootObjectStack::Dequeue(ObjectGuid guid)
 {
     LootTargetList::iterator i = availableLoot.find(guid);
     if (i != availableLoot.end())
         availableLoot.erase(i);
 }
 
+void LootObjectStack::Remove(ObjectGuid guid)
+{
+    Dequeue(guid);
+
+    // A mark belongs to one bot, one object and one order: a removed or finished object
+    // never passes its order (or won-loot fetch) on to a later window on the same guid.
+    playerOrders.erase(guid);
+    wonLootFetches.erase(guid);
+    wonLootHolds.erase(guid);
+}
+
 void LootObjectStack::Clear()
 {
+    playerLeaves.clear();
     availableLoot.clear();
     approachFailures.clear();
     playerOrders.clear();
+    wonLootFetches.clear();
+    wonLootHolds.clear();
 }
 
 bool LootObjectStack::CanLoot(float maxDistance)

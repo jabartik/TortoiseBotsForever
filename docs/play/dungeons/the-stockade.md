@@ -15,12 +15,17 @@ dungeon: "The Stockade"
 order: 23
 reference_order: 22
 level: 28
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 28: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 96 of 96 steps, 34 of 34 pulls, all five bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, five legs, 34 pulls, 5 boss steps, the run keys, the weak spots and the level-28 run."
 guide_blurb: "the five legs, 34 pulls and 5 boss steps, run to the end at level 28"
 ---
 
 # The Stockade Guide
+
+**PROOF:** passed once, on 23 December 2026, at level 28 on core 0.1.44: all 96 steps, all 34 pulls and all five bosses,
+with no deaths, no wipes, no pauses and no help, in 26 minutes.
 
 The Stockade is the level-28 Stormwind prison dungeon on map 34. The `stormwind_stockade` plan has been run end to end at level 28.
 
@@ -28,8 +33,6 @@ The Stockade is the level-28 Stormwind prison dungeon on map 34. The `stormwind_
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `stormwind_stockade` (5 legs, 96 steps, 34 pulls, 5 boss steps).
 - **Time:** about 26 min in the run on ForeverCore 0.1.44 (31 min in the earlier run).
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 28): a full run of all 96 steps in 26 minutes, all five bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 

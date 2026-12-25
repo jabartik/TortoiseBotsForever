@@ -56,6 +56,8 @@ constexpr std::uint32_t kHighestAccount = 9999;
 
 // How many names one tick may skip when the auth database already has an account of them (somebody else's, never touched).
 constexpr std::uint32_t kAccountNameTries = 64;
+constexpr std::uint32_t kAccountNamesPerTick = 50;        // existing names asked about in one tick
+constexpr std::uint32_t kAccountNamesPassedMax = 5000;    // existing names in a row after which the job stops
 
 // A queued creation is confirmed by reading the core's characters table back: every kConfirmCheckMs, and no longer than
 // kConfirmTimeoutMs before the row is marked failed (a commit that never lands is not a creation).
@@ -94,6 +96,7 @@ struct State
     std::uint32_t remaining = 0;
     std::uint32_t created = 0;
     std::uint32_t skipped = 0;
+    std::uint32_t passed = 0;                  // existing account names passed over in a row, over several ticks
     std::uint32_t intervalMs = 2000;
     std::uint32_t nextMs = 0;
     std::uint32_t serial = 0;                  // the composition sequence: the pool's character count, continued across restarts
@@ -236,7 +239,32 @@ ChosenAccount AccountFor(State& s, Step& step)
             return {};
         }
         std::uint32_t number = s.nextAccount;
-        std::string const username = AccountNameFor(number);
+        std::string username = AccountNameFor(number);
+        // Names that exist already (another realm's pool on the same login database) are passed over before anything is
+        // claimed and without using up a try, a slice per tick. They are not counted in s.skipped, which stops the job
+        // after a few taken character names.
+        for (std::uint32_t asked = 0; number < kHighestAccount && AccountMgr::GetId(username); username = AccountNameFor(++number))
+        {
+            if (++s.passed >= kAccountNamesPassedMax)
+            {
+                step = Step::Failed;
+                s.stop = Trinity::StringFormat("{} pool account names in a row exist already outside the pool registry: no account is added", s.passed);
+                return {};
+            }
+            if (++asked == kAccountNamesPerTick)
+            {
+                s.nextAccount = number + 1;
+                s.nextMs = 0;                    // go on at the next tick, not at the creation pace
+                step = Step::Retry;
+                return {};
+            }
+        }
+        if (s.passed)
+        {
+            TC_LOG_INFO("tortoisebots", "TortoiseBots: {} pool account name(s) up to {} exist already outside the pool registry: skipped",
+                s.passed, username);
+            s.passed = 0;
+        }
         s.nextAccount = number + 1;
 
         // The claim first: from here on a crash leaves a row the reconciliation can finish or remove.
@@ -880,6 +908,7 @@ CreateStart StartJob(std::uint32_t count, LineageCreate const* lineage)
     s.remaining = count;
     s.created = 0;
     s.skipped = 0;
+    s.passed = 0;
     s.stop.clear();
     s.nameTries = 0;
     s.intervalMs = std::max<std::uint32_t>(1, 60000 / rate);
@@ -914,7 +943,41 @@ CreateStart StartJob(std::uint32_t count, LineageCreate const* lineage)
 
 // Only a completely lost registry can use the original registration stamp.
 // Validate the entire set before publishing any account to the scheduler.
-bool RecoverMissingRegistry(std::string& failure)
+// The pool's own mark for one CHARACTER: a proven account says nothing about what stands on it (`.character
+// changeaccount`, a restored login database whose ids now name pool accounts). Both rows live outside the lost registry and
+// are written only for a character it named: the spawn flag of a pool bot's first login (host/pool/TbPoolSpawn.cpp; older
+// than the character = the earlier owner of a reused guid) and the lineage row of an alt. A pool character that never
+// logged in has neither. False = the database did not answer.
+bool HasPoolMark(std::uint64_t guid, std::string const& name, bool& marked)
+{
+    marked = false;
+    bool answered = false;
+    if (TbCharStore::HasColumns("tortoise_bots_player_flag", { "guid", "flag", "set_at" }, &answered))
+    {
+        QueryResult flag = TbCharStore::Query("SELECT COUNT(*) FROM `tortoise_bots_player_flag` f JOIN `characters` c ON c.`guid` = f.`guid` "
+            "WHERE f.`flag` = 'pool-spawn' AND f.`set_at` >= c.`createTime` AND f.`guid` = " + std::to_string(guid));
+        if (!flag)
+            return false;
+        marked = flag->Fetch()[0].GetUInt64() != 0;
+    }
+    else if (!answered)
+        return false;
+    if (marked)
+        return true;
+    if (TbCharStore::HasColumns("tortoise_bots_lineage", { "guid", "name" }, &answered))
+    {
+        std::string escaped = name;
+        CharacterDatabase.EscapeString(escaped);
+        QueryResult line = TbCharStore::Query("SELECT COUNT(*) FROM `tortoise_bots_lineage` WHERE `name` = '" + escaped + "' AND `guid` = " + std::to_string(guid));
+        if (!line)
+            return false;
+        marked = line->Fetch()[0].GetUInt64() != 0;
+        return true;
+    }
+    return answered;
+}
+
+bool RecoverMissingRegistry(std::string& failure, std::vector<std::uint32_t>* survivors)
 {
     failure = "startup refill stopped: registry counts unavailable";
     std::uint64_t accounts = 0, characters = 0;
@@ -925,7 +988,8 @@ bool RecoverMissingRegistry(std::string& failure)
 
     std::vector<Account> registrations;
     std::uint32_t failedId = 0;
-    if (!ReadPoolRegistrations(registrations, failedId))
+    std::set<std::uint32_t> online;
+    if (!ReadPoolRegistrations(registrations, failedId, online))
     {
         failure = failedId ? Trinity::StringFormat("startup refill stopped: account {} failed the identity or stamp check", failedId)
                            : "startup refill stopped: cannot read pool registrations";
@@ -935,9 +999,10 @@ bool RecoverMissingRegistry(std::string& failure)
         return true;
 
     failure = "startup refill stopped: character schema unavailable";
-    if (!TbCharStore::HasColumns("characters", { "account", "guid", "name", "online", "race", "class", "gender", "deleteDate" }))
+    if (!TbCharStore::HasColumns("characters", { "account", "guid", "name", "online", "race", "class", "gender", "deleteDate", "createTime" }))
         return false;
     std::map<std::uint32_t, RecoveredPair> pairs;
+    std::size_t leftAccounts = 0, leftCharacters = 0;
     for (Account& account : registrations)
     {
         std::string const where = "`account` = " + std::to_string(account.id);
@@ -952,6 +1017,38 @@ bool RecoverMissingRegistry(std::string& failure)
             continue;
         }
         QueryResult result = TbCharStore::Query("SELECT `guid`, `name`, `online`, `race`, `class`, `gender`, `deleteDate` FROM `characters` WHERE " + where);
+        if (!result || result->GetRowCount() != count)
+            return false;
+        // One character without the pool's mark and the whole account is left alone: nothing on it is enrolled, so no
+        // reset, purge or prune ever reaches it.
+        std::size_t unmarked = 0;
+        do
+        {
+            Field* f = result->Fetch();
+            std::uint64_t const guid = f[0].GetUInt64();
+            if (survivors)
+                survivors->push_back(std::uint32_t(guid));
+            bool marked = false;
+            if (!HasPoolMark(guid, f[1].GetString(), marked))
+            {
+                failure = Trinity::StringFormat("startup refill stopped: the pool's character marks could not be read for account {}", account.id);
+                return false;
+            }
+            if (!marked)
+                ++unmarked;
+        } while (result->NextRow());
+        if (unmarked)
+        {
+            ++leftAccounts;
+            leftCharacters += unmarked;
+            continue;
+        }
+        if (online.count(account.id))        // a pool character here on a logged-in account: somebody is using it
+        {
+            failure = Trinity::StringFormat("startup refill stopped: account {} is logged in, so its character is not recovered", account.id);
+            return false;
+        }
+        result = TbCharStore::Query("SELECT `guid`, `name`, `online`, `race`, `class`, `gender`, `deleteDate` FROM `characters` WHERE " + where);
         if (!result || result->GetRowCount() != count)
             return false;
         Character character;
@@ -988,6 +1085,9 @@ bool RecoverMissingRegistry(std::string& failure)
         character.created = account.created = std::time(nullptr);
         pairs.emplace(account.id, RecoveredPair{ account, character });
     }
+    if (leftAccounts)
+        TC_LOG_WARN("tortoisebots", "Pool recovery: {} account(s) left alone, they hold {} character(s) without the pool's own mark (spawn flag or lineage row): nothing on them is recovered, reset, renamed or deleted",
+            leftAccounts, leftCharacters);
     if (RestorePairs(pairs))
         return true;
     failure = "startup refill stopped: could not verify recovery transaction for accounts";
@@ -1000,6 +1100,11 @@ bool RecoverMissingRegistry(std::string& failure)
 CreateStart StartCreate(std::uint32_t count)
 {
     return StartJob(count, nullptr);
+}
+
+bool RecoverLostRegistry(std::string& failure, std::vector<std::uint32_t>* survivors)
+{
+    return !sConfigMgr->GetBoolDefault("TortoiseBots.Pool.RecoverMissingRegistry", true) || RecoverMissingRegistry(failure, survivors);
 }
 
 CreateStart RefillAtStartup(std::uint32_t targetOnline)
@@ -1018,7 +1123,7 @@ CreateStart RefillAtStartup(std::uint32_t targetOnline)
     if (Creating())
         return start;                       // nothing can run this early, but a job is never stacked
     std::string failure;
-    if (sConfigMgr->GetBoolDefault("TortoiseBots.Pool.RecoverMissingRegistry", true) && !RecoverMissingRegistry(failure))
+    if (!RecoverLostRegistry(failure, nullptr))
     {
         start.message = std::move(failure);
         return start;
@@ -1415,6 +1520,11 @@ CreateStart StartCreate(std::uint32_t /*count*/)
     CreateStart start;
     start.message = "the bot engine is not built in (TORTOISEBOTS_SLICE1 is off): the pool can create nothing";
     return start;
+}
+
+bool RecoverLostRegistry(std::string& /*failure*/, std::vector<std::uint32_t>* /*survivors*/)
+{
+    return true;
 }
 
 CreateStart RefillAtStartup(std::uint32_t /*targetOnline*/)

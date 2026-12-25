@@ -1,6 +1,6 @@
 // TortoiseBots.Run.MemberFloorRescue (default off): a dungeon run's member on another floor than its party with no way to
 // the lead bot (Lower Blackrock Spire step 507: the healer walked through a hole in the walk mesh and stood 20 yd below) is
-// brought to the lead bot, in a fight too. Core-free: tools/test_run_off_level_policy.cpp.
+// brought to the lead bot, in a fight too unless an enemy can reach it. Core-free: tools/test_run_off_level_policy.cpp.
 #pragma once
 
 #include <cmath>
@@ -26,7 +26,10 @@ struct Facts
     bool exempt = false;      // held, frozen, falling, swimming, elsewhere, or staying at a stay point on its own floor
     bool noWayToLead = false; // a fresh read: no path reaches the lead bot
     bool afloat = false;      // it swims or stands on a transport itself
+    bool waitTransport = false; // it is waiting for a transport (a lift or a dock)
+    bool liftRow = false;     // the run's present row or next one uses a lift (transport)
     bool leadAfloat = false;  // the lead bot does: a dive of 12 yd and more is no fall of those still ashore
+    bool reachable = false;   // an enemy attacks it and has a way to it
     float z = 0.0f;
     float leadZ = 0.0f;
 };
@@ -35,7 +38,8 @@ struct Facts
 // five that is nobody; a raid may lose several into one hole, a quarter of it down there is a floor of its own).
 inline bool Off(Facts const& f, std::vector<float> const& otherZ)
 {
-    if (f.onPurpose || f.exempt || f.afloat || f.leadAfloat || !f.noWayToLead || !(std::fabs(f.z - f.leadZ) > kDzYd))
+    if (f.onPurpose || f.exempt || f.reachable || f.afloat || f.waitTransport || f.liftRow || f.leadAfloat ||
+        !f.noWayToLead || !(std::fabs(f.z - f.leadZ) > kDzYd))
         return false;
     std::size_t beside = 0;
     for (float const other : otherZ)

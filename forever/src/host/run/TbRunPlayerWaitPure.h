@@ -140,9 +140,11 @@ inline std::string BackLine()
     return "TortoiseBots: you are back with your bots: the run is going on.";
 }
 
-inline std::string EndLine(std::string const& reason)
+// `plan`: named in the line when given. A map with several plans refuses a start that names none.
+inline std::string EndLine(std::string const& reason, std::string const& plan = std::string())
 {
-    return "TortoiseBots: the run has ended: " + reason + ". Start again with .bot run start.";
+    return "TortoiseBots: the run has ended: " + reason + ". Start again with .bot run start" +
+        (plan.empty() ? plan : " " + plan) + ".";
 }
 } // namespace playerwait
 } // namespace run

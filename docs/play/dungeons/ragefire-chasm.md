@@ -15,12 +15,17 @@ dungeon: "Ragefire Chasm"
 order: 19
 reference_order: 1
 level: 16
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 16: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 78 of 78 steps, 50 of 50 pulls, all four bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 players_blurb: "The route, nine legs, 50 pulls, 4 boss steps, the run keys, the weak spots and the level-16 run."
 guide_blurb: "the nine legs, 50 pulls and 4 boss steps, run to the end at level 16"
 ---
 
 # Ragefire Chasm Guide
+
+**PROOF:** passed once, on 23 December 2026, at level 16 on core 0.1.44: all 78 steps, all 50 pulls and all four bosses,
+with no deaths, no wipes, no pauses and no help, in 31 minutes.
 
 Ragefire Chasm is the Orgrimmar starter dungeon on map 389. The `ragefire_chasm` plan has been run end to end at levels 16 and 17.
 
@@ -28,8 +33,6 @@ Ragefire Chasm is the Orgrimmar starter dungeon on map 389. The `ragefire_chasm`
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `ragefire_chasm` (9 legs, 78 steps, 50 pulls, 4 boss steps).
 - **Time:** about 31 min in the run on ForeverCore 0.1.44 (33.8 min in the earlier run).
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 16): a full run of all 78 steps in 31 minutes, all four bosses dead, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 

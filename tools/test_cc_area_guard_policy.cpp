@@ -187,6 +187,18 @@ int main()
         CHECK(ai::AreaGuardReach(10, 35.0f) == 10.0f && ai::AreaGuardReach(2120, 0.0f) == 7.0f);
         CHECK(ai::AreaGuardReach(100, 0.0f) == 0.0f);
 
+        // Explosive Trap (the cast ranks 13813, 14316, 14317): 10 yd, reach 12. Its damage ranks 13812, 14314, 14315
+        // and Frost Trap 13809 stay 0.
+        CHECK(ai::TrapAreaYd(13813) == 10.0f && ai::TrapAreaYd(14316) == 10.0f && ai::TrapAreaYd(14317) == 10.0f);
+        CHECK(ai::TrapAreaYd(13812) == 0.0f && ai::TrapAreaYd(14314) == 0.0f && ai::TrapAreaYd(14315) == 0.0f);
+        CHECK(ai::TrapAreaYd(13809) == 0.0f);
+        CHECK(ai::AreaGuardRadius(13813, 0.0f) == 10.0f && ai::AreaGuardRadius(14316, 0.0f) == 10.0f);
+        CHECK(ai::AreaGuardRadius(14317, 0.0f) == 10.0f);
+        CHECK(ai::AreaGuardRadius(13812, 0.0f) == 0.0f && ai::AreaGuardRadius(14314, 0.0f) == 0.0f);
+        CHECK(ai::AreaGuardRadius(14315, 0.0f) == 0.0f && ai::AreaGuardRadius(13809, 0.0f) == 0.0f);
+        CHECK(ai::AreaGuardReach(13813, 0.0f) == 12.0f && ai::AreaGuardReach(14316, 0.0f) == 12.0f);
+        CHECK(ai::AreaGuardReach(14317, 0.0f) == 12.0f);
+
         // The target is 60 yd away; three attackers cluster at (100, 0); a sapped mob (not an attacker) stands beside them.
         Unit const sapNear{ 101.5f, 0.0f, 0.0f, 1, true, true };
         Unit const sapFar{ 112.0f, 0.0f, 0.0f, 1, true, true };
