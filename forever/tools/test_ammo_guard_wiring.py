@@ -47,7 +47,7 @@ class AmmoGuardWiring(unittest.TestCase):
         self.assertIn("IsFreeAmmoStack(item)", top)
         self.assertIn("item->SetCount(want);", top)
         self.assertNotIn("ITEM_CHANGED", top)
-        fill = block(src, "void FillAmmoBag(", "void TopUpStack(")
+        fill = block(src, "bool FillAmmoBag(", "void TopUpStack(")
         self.assertIn("IsFreeAmmoStack(item)", fill)
         self.assertNotIn("ITEM_CHANGED", fill)
         self.assertIn("freeammo::MayHoldGuardedAmmo(bot)", block(src, "void RefillBot(", "Item* ranged"))

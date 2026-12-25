@@ -104,7 +104,7 @@ uint64 lastStoredScanMs = 0;
 
 // The characters store (forever/sql/characters/2026_11_24_11_tb_resist_hold.sql): one row per held piece, so a crash
 // or a logout that could not put everything back is restored on the next login. Read and written through the schema
-// guard (host/TbCharStore.h): a missing table degrades to a memory-only hold with one warning.
+// guard (host/TbCharStore.h). Swaps require a durable recovery record.
 char const* const kHoldTable = "tortoise_bots_resist_hold";
 char const* const kHoldCreate =
     "CREATE TABLE IF NOT EXISTS `tortoise_bots_resist_hold` ("
@@ -267,13 +267,10 @@ Player* ConnectedPlayer(ObjectGuid const& guid)
 // ForeverCore aborts the world on a statement naming a missing table or column (MySQLConnection.cpp), so the hold
 // table is probed before any statement names it. Only a caller that may write (the feature is on) runs the CREATE, and
 // only once; with the feature off nothing but the existence question is asked, so a server that never used the feature
-// pays one probe at startup and nothing at any login. A missing store keeps the hold in memory (one warning).
+// pays one probe at startup and nothing at any login.
 //
-// The probe answers how many of the hold's columns are there, which tells the two degraded shapes apart: no table at all
-// (the feature's own CREATE runs when it may), and the five-column table of the first migration, whose rows every
-// statement would abort on. The second one is reported once whatever the feature's state: with the key off the hold is
-// kept in memory and the stored rows are ignored, and an operator who sees nothing but a silent gear swap is worse off
-// than one line naming the migration (issue #314).
+// Counting columns distinguishes a missing table from an older schema. Warn about an older schema even with the
+// feature off because it may contain holds that the module cannot restore.
 bool EnsureStore(bool mayCreate)
 {
     if (!storeProbed || (mayCreate && !storeCreated))
@@ -295,7 +292,11 @@ bool EnsureStore(bool mayCreate)
         else if (!storeAvailable && present == 0 && mayCreate && !storeWarned)
         {
             storeWarned = true;
-            LogAt("tortoisebots", LOG_LEVEL_WARN, "TortoiseBots: `{}` is missing or lacks columns; a resist-gear hold is kept in memory only. Apply forever/sql/characters/2026_11_24_11_tb_resist_hold.sql, forever/sql/characters/2026_11_25_00_tb_resist_hold_state.sql and forever/sql/characters/2026_11_25_10_tb_resist_hold_boss.sql.", kHoldTable);
+            LogAt("tortoisebots", LOG_LEVEL_WARN,
+                "TortoiseBots: `{}` is missing. Resist-gear swaps are skipped because recovery records cannot be saved. "
+                "Apply forever/sql/characters/2026_11_24_11_tb_resist_hold.sql, "
+                "forever/sql/characters/2026_11_25_00_tb_resist_hold_state.sql and "
+                "forever/sql/characters/2026_11_25_10_tb_resist_hold_boss.sql, then restart.", kHoldTable);
         }
     }
     return storeAvailable;

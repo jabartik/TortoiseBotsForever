@@ -192,20 +192,26 @@ void CollectMovableStacks(Player* bot, std::uint32_t ammoId, std::vector<Movable
     }
 }
 
-void FillAmmoBag(Player* bot, std::uint8_t bagSlot, Bag* bag, std::uint32_t ammoId)
+bool FillAmmoBag(Player* bot, std::uint8_t bagSlot, Bag* bag, std::uint32_t ammoId)
 {
     if (!bot || !bag)
-        return;
+        return false;
     std::uint32_t const slotCount = bag->GetBagSize();
     std::vector<QuiverSlot> slots(slotCount);
+    bool hasEmptySlot = false;
+    bool hasOtherItem = false;
     for (std::uint32_t i = 0; i < slotCount; ++i)
     {
         Item* item = bag->GetItemByPos(static_cast<std::uint8_t>(i));
         if (!item)
+        {
+            hasEmptySlot = true;
             continue;
+        }
         slots[i].entry = item->GetEntry();
         slots[i].count = item->GetCount();
-        slots[i].forced = HasForcedUsage(bot, item->GetEntry());
+        slots[i].forced = HasForcedUsage(bot, slots[i].entry);
+        hasOtherItem = hasOtherItem || slots[i].entry != ammoId;
     }
 
     std::vector<MovableStack> movable;
@@ -255,6 +261,7 @@ void FillAmmoBag(Player* bot, std::uint8_t bagSlot, Bag* bag, std::uint32_t ammo
         if (IsFreeAmmoStack(item) && item->GetCount() < kAmmoStackSize)
             item->SetCount(kAmmoStackSize);     // guard's own stack: memory only, no state change
     }
+    return !hasEmptySlot && hasOtherItem;
 }
 
 void TopUpStack(Player* bot, Item* item, std::uint32_t ammoId, std::uint32_t budget, std::uint32_t& total)
@@ -280,7 +287,7 @@ bool StoreFullStack(Player* bot, std::uint8_t bag, std::uint8_t slot, std::uint3
 
 // No matching ammo bag and no free bag slot: fill ordinary bags up to four
 // full stacks of the selected ammo and leave every normal bag untouched.
-void FillBags(Player* bot, std::uint32_t ammoId)
+bool FillBags(Player* bot, std::uint32_t ammoId)
 {
     std::uint32_t const budget = SlotsToFill(false, 0) * kAmmoStackSize;
     std::uint32_t total = 0;
@@ -299,8 +306,12 @@ void FillBags(Player* bot, std::uint32_t ammoId)
     }
 
     std::uint32_t const wantStacks = total < budget ? (budget - total) / kAmmoStackSize : 0;
-    std::uint32_t const allowedStacks = NewStacksAllowed(ai::FreePlainBagSlots(bot),
-        DungeonRun::Tuning().ammoFreeSlotReserve, wantStacks);
+    if (wantStacks == 0)
+        return false;
+    std::uint32_t const freeSlots = ai::FreePlainBagSlots(bot);
+    std::uint32_t const allowedStacks = NewStacksAllowed(freeSlots, DungeonRun::Tuning().ammoFreeSlotReserve, wantStacks);
+    if (freeSlots == 0 || allowedStacks == 0)
+        return true;
     std::uint32_t createdStacks = 0;
 
     for (std::uint8_t slot = INVENTORY_SLOT_ITEM_START;
@@ -325,6 +336,7 @@ void FillBags(Player* bot, std::uint32_t ammoId)
                     ++createdStacks;
         }
     }
+    return false;
 }
 
 void RefillBot(Player* bot, std::uint32_t nowMs)
@@ -416,11 +428,12 @@ void RefillBot(Player* bot, std::uint32_t nowMs)
     }
 
     std::uint32_t const beforeCount = bot->GetItemCount(ammoId);
+    bool noRoomForNewStack = false;
     if (bagSlot >= 0)
     {
         Bag* bag = bot->GetBagByPos(static_cast<std::uint8_t>(bagSlot));
         if (bag)
-            FillAmmoBag(bot, static_cast<std::uint8_t>(bagSlot), bag, ammoId);
+            noRoomForNewStack = FillAmmoBag(bot, static_cast<std::uint8_t>(bagSlot), bag, ammoId);
         else
             bagSlot = -1;
     }
@@ -428,7 +441,7 @@ void RefillBot(Player* bot, std::uint32_t nowMs)
     {
         bagId = 0;
         bagSlots = 0;
-        FillBags(bot, ammoId);
+        noRoomForNewStack = FillBags(bot, ammoId);
     }
 
     std::uint32_t const count = bot->GetItemCount(ammoId);
@@ -436,8 +449,9 @@ void RefillBot(Player* bot, std::uint32_t nowMs)
         bot->SetAmmo(ammoId);
 
     if (count > beforeCount)
-        sLog.outString("[run] ammo refill %s: %u x%u given (bag %u/%u)", bot->GetName().c_str(), ammoId, count - beforeCount, bagId, bagSlots);
-    else
+        sLog.outString("[run] ammo refill %s: %u x%u given (bag %u/%u)",
+            bot->GetName().c_str(), ammoId, count - beforeCount, bagId, bagSlots);
+    else if (noRoomForNewStack)
         freeammo::NoteNoAmmoRoom(bot, "run refill");
 }
 }

@@ -464,6 +464,14 @@ class ResistGearWiring(unittest.TestCase):
     def test_old_table_shape_is_logged_once(self):
         check_old_table_shape_is_logged_once(read(HOST_CPP))
 
+    def test_missing_hold_table_warning_explains_why_swaps_are_refused(self):
+        ensure = function_body(read(HOST_CPP), "bool EnsureStore(bool mayCreate)")
+        warning = ensure.split("present == 0", 1)[1]
+        self.assertIn("Resist-gear swaps are skipped because recovery records cannot be saved", warning)
+        for migration in (HOLD_SQL, HOLD_STATE_SQL, HOLD_BOSS_SQL):
+            self.assertIn(migration, warning)
+        self.assertIn("then restart", warning)
+
     def test_boss_facts_come_from_a_cached_map_walk(self):
         check_boss_facts(read(HOST_CPP))
 
