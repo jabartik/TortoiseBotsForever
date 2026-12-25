@@ -102,6 +102,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Shadow priest bots finish dying targets with Shadow Word: Death above half health; healers low on mana downrank Renew, Rejuvenation, and Power Word: Shield by one rank instead of idling.
 - Bots at level 60 now cast their highest learned book and trainer spell ranks, keep trainer-taught spells like Victory Rush, and ranged bots outside runs stop as soon as they gain line of sight.
 - Auto CC (`AiPlayerbot.DungeonRunAutoCc`, unset: off in five-man runs, on elsewhere) holds pack mobs cleanly; area spells avoid nearby CC and unpulled enemies by default.
+- Hunter Frost Trap, shaman Magma Totem and Fire Nova are now held back like other area spells near sleeping packs and crowd-controlled enemies; a tank is judged for crowd control only.
 - Optional AoE switches (default 0): `AiPlayerbot.AoeIgnoresLooseTrash` ignores loose non-elites on non-tanks under threat caps; `AiPlayerbot.AvoidAoePackGuard` keeps hazard step-outs clear of unpulled packs.
 - Player-ordered area channels (Blizzard, Volley, Rain of Fire, Hurricane) are no longer cancelled in the first 3 seconds for low target counts, and `AiPlayerbot.InterruptKeepForListed` (off) reserves one kick for dangerous listed casts.
 - Hunters lay traps in combat without Feign Death, never beside enemies the group is not fighting, and no longer end a fight with Feign Death
