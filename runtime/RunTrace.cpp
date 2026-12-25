@@ -1067,6 +1067,7 @@ void RunTraceSession::Sample()
         {
             if (ai::Engine* engine = ai->GetCurrentEngine())
             {
+                ai->NoteActionTextAsked(); // a solo bot formats its lines only while somebody reads them
                 s.action = engine->GetLastAction();
                 std::string strategy;
                 for (std::string_view name : engine->GetStrategies())

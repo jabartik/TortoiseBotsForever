@@ -1,4 +1,5 @@
 #include "AuctionHouseMgr.h"
+#include "host/TbLiveKeys.h"
 #include "host/TbOnyxia.h"
 // Script registration for the module: the world tick, the config load and the `.tb` chat commands.
 #include "TbBotMgr.h"
@@ -331,6 +332,7 @@ public:
 
     void OnConfigLoad(bool reload) override
     {
+        tbhost::livekeys::LoadConfig();           // the settings asked for while the server runs, before every other load
         BotMgr::Instance().LoadConfig();
         TortoiseBots::perfguard::LoadConfig();   // the slow-step and watchdog thresholds (0 = off)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
@@ -390,6 +392,7 @@ public:
 #endif
         TortoiseBots::raidcons::LoadConfig();      // #22: the raid-consumable keys (off by default)
         TortoiseBots::resistgear::LoadConfig();    // #20: the resist-gear swap keys (off by default)
+        tbhost::livekeys::LogMissing();            // one line for every setting the conf lacks: the reads themselves are quiet
     }
 
     // `reload all` is the operator's "read the database again". The plan tables are the module's own (ai_dungeon_plan and
@@ -454,6 +457,7 @@ public:
 
     void OnWorldInitialized() override
     {
+        tbhost::livekeys::LoadConfig();
         BotMgr::Instance().LoadConfig();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
         TortoiseBots::luabots::SetEnabled(BotMgr::Instance().Enabled());   // TBF-B1 finding 8 (see OnConfigLoad)
@@ -486,7 +490,7 @@ public:
         }
         TortoiseBots::claim::LoadAtStartup();  // the guild bots: the reset keeps them, the pool logs them in first
         // Startup only (the key is read here, never in OnConfigLoad): `.reload config` cannot start a reset.
-        TortoiseBots::pool::Reset::PlanAtStartup(sConfigMgr->GetStringDefault("TortoiseBots.Pool.Reset", "off"));
+        TortoiseBots::pool::Reset::PlanAtStartup(sConfigMgr->GetStringDefault("TortoiseBots.Pool.Reset", "off", true));
         // A restart in the middle of a reset's refill lost the creation job: resume it from the pool's size now that the
         // reset has planned. A running or failed reset skips this; its own rebuild fills the pool.
         TortoiseBots::pool::CreateStart const refill =
@@ -1494,7 +1498,7 @@ public:
             return Fail(handler, "that name is not allowed.");
         // Only a pool account or a test account the config names (TortoiseBots.Create.TestAccounts) takes a character from here;
         // a real player's account never does.
-        if (!TortoiseBots::world::CreateAccountAllowed(account, sConfigMgr->GetStringDefault("TortoiseBots.Create.TestAccounts", "")))
+        if (!TortoiseBots::world::CreateAccountAllowed(account, tbhost::livekeys::Get().testAccounts))
             return Fail(handler, account + " is not a pool account (TBPOOL<nnnn>) or a test account named in TortoiseBots.Create.TestAccounts: no character is made on it.");
         std::string const error = BotMgr::Instance().CreateCharacter(AccountMgr::GetId(account), name, race, playerClass, gender.value_or(0));
         if (!error.empty())

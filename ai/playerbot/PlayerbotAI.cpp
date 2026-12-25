@@ -1,4 +1,5 @@
 #include "playerbot/policy/combat/StaleCombatHitLog.h"
+#include "playerbot/policy/PerTurnPolicy.h"
 #include "playerbot/policy/combat/StaleCombatMobPolicy.h"
 #include "playerbot/strategy/actions/ViscidusActions.h"
 #include "playerbot/CastCancelLog.h"
@@ -2912,6 +2913,19 @@ void PlayerbotAI::MarkDeathSpotAvoided(uint32 mapId, float x, float y, uint32 no
 // 300 yd is the hunting-ground size that matters, where 3 deaths in 15 minutes
 // covers 109 of the 769 deaths (14%) across 25 bots. Half an hour off matches
 // the lethal-kind rule's cooldown.
+namespace
+{
+    // Drop a multi-turn travel search when the bot dies, resets, teleports or takes a new order.
+    void ClearResumableTravelSearch(AiObjectContext* context)
+    {
+        if (!context)
+            return;
+        if (Value<FutureDestinations*>* holder = context->GetValue<FutureDestinations*>("future travel destinations"))
+            if (FutureDestinations* destinations = holder->Get())
+                destinations->ClearResumable();
+    }
+}
+
 static constexpr uint32 kDeathClusterDeaths = 3;
 static constexpr uint32 kDeathClusterWindowMs = 15 * MINUTE * IN_MILLISECONDS;
 static constexpr float kDeathClusterRadiusYd = 300.0f;
@@ -2949,6 +2963,7 @@ void PlayerbotAI::OnDeath()
         }
         deathHandled_ = true;
         ++deathSerial_;
+        ClearResumableTravelSearch(aiObjectContext);
 
         // A death inside a dungeon or raid gets the open-world [W1] line's facts plus the killer and the tank's
         // health: the server log is the only death record inside an instance (#1288).
@@ -3349,6 +3364,11 @@ void PlayerbotAI::OnResurrected()
     }
 }
 
+ChatCommandHolder::ChatCommandHolder(std::string command, Player* owner, uint32 type, time_t time)
+    : command(command), ownerGuid(owner ? owner->GetGUID() : ObjectGuid::Empty), type(type), time(time)
+{
+}
+
 void PlayerbotAI::HandleCommands()
 {
     ExternalEventHelper helper(aiObjectContext);
@@ -3365,7 +3385,15 @@ void PlayerbotAI::HandleCommands()
         }
 
         std::string command = holder.GetCommand();
-        Player* owner = holder.GetOwner();
+        // The sender is looked up now. One who has logged out since takes his command with him.
+        ObjectGuid const ownerGuid = holder.GetOwnerGuid();
+        Player* owner = ownerGuid.IsEmpty() ? nullptr : ObjectAccessor::FindConnectedPlayer(ownerGuid);
+        if (!ownerGuid.IsEmpty() && !owner)
+        {
+            chatCommands.pop();
+            continue;
+        }
+
         if (!helper.ParseChatCommand(command, owner) && holder.GetType() == CHAT_MSG_WHISPER)
         {
             // A real player's unrecognized whisper answers; bot-to-bot orders and
@@ -3632,6 +3660,7 @@ void PlayerbotAI::Reset(bool full)
     recoveringPets.clear();
     TortoiseBots::perfguard::ScopedStep perfStep("reset");
     AiObjectContext* context = aiObjectContext;
+    ClearResumableTravelSearch(context);
 
     if (bot->IsInFlight())
         return;
@@ -7324,6 +7353,23 @@ void PlayerbotAI::LiftRunHold(bool restoreDefault)
         RestoreRunHoldMovement(std::string());
 }
 
+void PlayerbotAI::NoteActionTextAsked()
+{
+    // A new ask of a bot that writes nothing right now: what its engines still hold is from an old group or an old ask
+    // (an engine that has not run since never dropped it itself).
+    if (!ActionTextAsked() && sPlayerbotAIConfig.logInGroupOnly && !bot->GetGroup())
+        for (uint8 i = 0; i < (uint8)BotState::BOT_STATE_ALL; i++)
+            if (engines[i])
+                engines[i]->ClearLastAction();
+    actionTextAsked = true;
+    actionTextAskedMs = WorldTimer::getMSTime();
+}
+
+bool PlayerbotAI::ActionTextAsked() const
+{
+    return ai::ActionTextAskedRecently(actionTextAsked, actionTextAskedMs, WorldTimer::getMSTime());
+}
+
 std::string PlayerbotAI::HandleRemoteCommand(std::string command)
 {
     if (command == "state")
@@ -7427,6 +7473,7 @@ std::string PlayerbotAI::HandleRemoteCommand(std::string command)
     }
     else if (command == "action")
     {
+        NoteActionTextAsked();
         return currentEngine->GetLastAction();
     }
     else if (command == "values")

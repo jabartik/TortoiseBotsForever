@@ -1,5 +1,6 @@
 // Tactical orders M1: see TbTactics.h. The command surfaces and the order queue call Preflight when the order is typed and Run on the bot's
 // next tick; nothing here runs on a command's own tick.
+#include "host/TbLiveKeys.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbTactics.h"
 #include "host/TbH3.h"
@@ -90,7 +91,7 @@ bool HasToggleStrategy(PlayerbotAI* ai, std::string const& verb)
 
 bool Enabled()
 {
-    return sConfigMgr->GetBoolDefault("TortoiseBots.Orders.Tactical", true);
+    return tbhost::livekeys::Get().tacticalOrders;
 }
 
 bool RaidStatusFacts(Player* bot, bool& bossTactics, bool& raidReactions, bool& raidConsumables, bool& resistGear)

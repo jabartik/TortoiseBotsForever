@@ -19,8 +19,9 @@ class KeyAndScope(unittest.TestCase):
     def setUp(self):
         self.on = function_body(text(GLUE), "bool ai::BlinkLandingRuleOn(PlayerbotAI* ai, Player* bot)")
 
-    def test_key_read_on_use_default_false_before_any_run_read(self):
-        key = self.on.index(f'if (!sConfigMgr->GetBoolDefault("{KEY}", false))')
+    def test_key_from_the_live_keys_default_false_before_any_run_read(self):
+        self.assertIn(f'flag("{KEY}", false)', text("forever/src/host/TbLiveKeys.cpp"))
+        key = self.on.index("if (!tbhost::livekeys::Get().blinkMindsLanding)")
         self.assertLess(key, self.on.index("RunRoleOf(bot)"))
 
     def test_bot_led_dungeon_only_never_a_players_bot(self):

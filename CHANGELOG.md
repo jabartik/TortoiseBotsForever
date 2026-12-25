@@ -4,6 +4,22 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- Performance: the bots look up their values by name without building a string on every lookup (the same values, the same answers)
+- Performance: the bots' action queue copies fewer arrays and names (the same actions in the same order)
+- Performance: the bots' value triggers copy their qualifier less (the same triggers and the same event names)
+- Travel: a bot picks a travel target in short steps across turns, so heavy destination searches no longer hold the server up (#1265)
+- Performance: bots test distance, type and the like before they cast a sight ray, and look two things up once per scan instead of once per unit (same results).
+- Performance: the bots' checks for ground clouds and rings now look only at those objects, not at every creature and object nearby (this should take less server time; same results).
+- Performance: bots of one kind now share their fixed name tables instead of each keeping a copy, which should save memory (about 220 KB per bot in a test harness; not measured on a server).
+- Travel: a bot on a running trip no longer works out most of the needs for a new errand, which it would refuse anyway; the same errands start as before, and this should be less work for the server (#1307)
+- A chat command that waits (a delayed one) is dropped when its sender has logged out in the meantime; the bot no longer keeps a pointer to him, which could crash the server.
+- Performance: the web dashboard's bot list and character sheets are sent a part at a time instead of all in one server tick every 2 seconds, and while nothing listens on its port the bot list is not built or sent
+- Performance: creating a pool character counts the pool in a few database reads instead of one account at a time, which should shorten the server's pause
+- Gear: the cost of repairs is worked out again every 30 s; before, its refresh interval was never set, so a bot could keep an old price for the whole session or redo it every second
+- Performance: a bot checks only its own race's racial rows, reads its bags into a list only when they changed, formats its action text only when something reads it, and skips the failure lookup while nothing has failed (a GM's `debug action` on a solo bot starts empty and fills from that ask on)
+- Performance: the slow-step and hang watch marks each checked trigger once instead of two or three times and no longer marks the ones whose turn it is not (BOTHANG and BOTSLOW still name the trigger)
+- Server log: a conf from before an update no longer fills the log with a warning at every read of a missing setting; one line at load says how many settings are missing (their names at debug level)
+
 ### Dungeons
 
 - A healer that cannot reach your dead member stays with you instead of walking to and fro; it looks again when something has moved, else after 20 s.

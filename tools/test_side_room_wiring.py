@@ -40,7 +40,7 @@ def function_body(source, signature):
 class KeyAndConf(unittest.TestCase):
     def test_key_is_read_only_at_load_default_false(self):
         tuning = text("forever/src/host/run/TbRunTuning.cpp")
-        self.assertIn(f'sideRoomGates = sConfigMgr->GetBoolDefault("{KEY}", false);', tuning)
+        self.assertIn(f'sideRoomGates = sConfigMgr->GetBoolDefault("{KEY}", false, true);', tuning)
         self.assertIn("bool SideRoomGatesOn()", tuning)
         self.assertIn("bool SideRoomGatesOn();", text("forever/src/host/run/TbRunTuning.h"))
         for base in ("ai", "forever/src", "runtime"):

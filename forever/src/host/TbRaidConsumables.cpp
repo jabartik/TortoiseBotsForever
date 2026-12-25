@@ -193,12 +193,12 @@ bool Enabled()
 
 void LoadConfig()
 {
-    std::int32_t const mode = sConfigMgr->GetIntDefault("TortoiseBots.RaidConsumables", 0);
+    std::int32_t const mode = sConfigMgr->GetIntDefault("TortoiseBots.RaidConsumables", 0, true);
     if (!ai::raidcons::ModeFromInt(mode, config.mode))
         LogAt("server.loading", LOG_LEVEL_ERROR, "TortoiseBots.RaidConsumables = {} is not a mode (0 off, 1 items, 2 free); raid consumables stay off", mode);
-    config.dungeons = sConfigMgr->GetBoolDefault("TortoiseBots.RaidConsumables.Dungeons", false);
-    config.freeForOwned = sConfigMgr->GetBoolDefault("TortoiseBots.RaidConsumables.FreeForOwned", false);
-    config.levellingFood = sConfigMgr->GetBoolDefault("TortoiseBots.RaidConsumables.LevellingFood", true);
+    config.dungeons = sConfigMgr->GetBoolDefault("TortoiseBots.RaidConsumables.Dungeons", false, true);
+    config.freeForOwned = sConfigMgr->GetBoolDefault("TortoiseBots.RaidConsumables.FreeForOwned", false, true);
+    config.levellingFood = sConfigMgr->GetBoolDefault("TortoiseBots.RaidConsumables.LevellingFood", true, true);
 }
 
 void BuildIndex()

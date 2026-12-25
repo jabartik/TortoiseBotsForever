@@ -4,6 +4,7 @@
 #include "ReactionEngine.h"
 #include "playerbot/BombRunoutPolicy.h"
 #include "playerbot/BossTacticsMgr.h"
+#include "host/TbPerfGuard.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "../../../runtime/ReactionWorkPolicy.h"
 #include "../../../runtime/RunTrace.h"
@@ -68,6 +69,8 @@ bool ReactionEngine::FindReaction(bool isStunned)
         ai->HandleCommands();
 
         // This will populate the queue to be processed with the reactions that can be triggered
+        // Without a mark of its own the walk is booked under the phase that ran before it.
+        TortoiseBots::perfguard::Work("engine", "triggers.isactive", "", queue.Size(), 0);
         ProcessTriggers(false);
         // Same freshness rule as the main engine: a reaction basket whose
         // trigger no longer holds must not run behind whatever is going on.

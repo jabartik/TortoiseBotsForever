@@ -47,7 +47,7 @@ def function_body(source, signature_regex):
 class KeyAndDocs(unittest.TestCase):
     def test_key_default_zero_and_docs(self):
         tuning = read(TUNING)
-        self.assertIn('sConfigMgr->GetIntDefault("TortoiseBots.Run.FollowShutDoorWaitSec", 0), 0, 600', tuning)
+        self.assertIn('sConfigMgr->GetIntDefault("TortoiseBots.Run.FollowShutDoorWaitSec", 0, true), 0, 600', tuning)
         self.assertIn("int FollowShutDoorWaitSec()", read(TUNING_H))
         conf = read("forever/conf/tortoisebots.conf.dist")
         self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 0$")

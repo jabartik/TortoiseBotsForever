@@ -48,7 +48,8 @@ class PlayerTankGuide(unittest.TestCase):
     """The player-tank guide (TbRunGuidePure.h): off by default, its own tick, and every end gives the roles back."""
 
     def test_off_by_default_and_reached_only_by_wanted(self):
-        self.assertIn('GetBoolDefault("TortoiseBots.Run.PlayerTankGuide", false)', RUN_CPP)
+        self.assertIn('flag("TortoiseBots.Run.PlayerTankGuide", false)', (ROOT / "forever/src/host/TbLiveKeys.cpp").read_text())
+        self.assertIn("tbhost::livekeys::Get().playerTankGuide", RUN_CPP)
         cmd = (ROOT / "forever/src/host/player/TbPlayerCmdRun.cpp").read_text()
         self.assertEqual(cmd.count("run::StartGuideRun("), 1)
         self.assertIn("if (guided)\n        return StartGuide(player, lead, plan, start);", cmd)

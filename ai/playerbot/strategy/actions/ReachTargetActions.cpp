@@ -32,6 +32,7 @@
 #include "Group.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/PullAggroEstimatePolicy.h"   // AggroWakeRangeYd: the idle pack's waking range against the member
+#include "host/TbLiveKeys.h"
 #include "host/TbCoreGlue.h"
 #include "host/TbGuidKey.h"
 #include "MotionMaster.h"
@@ -149,12 +150,10 @@ static float StandPullIdlePackRadius(PlayerbotAI* ai, Player* bot, ObjectGuid co
 
 // TortoiseBots.Run.IdlePackFloor: 0 off (the plain 3D distance), else the height gap across which the core's CanStartAttack
 // lets this non-flying creature wake (CREATURE_Z_ATTACK_RANGE + its combat distance + both combat reaches) plus the route margin.
-// Read once per scan (the key's config lookup is not per idle unit). A flyer has no floor: 0 (any height).
+// Read at config load with the other live keys. A flyer has no floor: 0 (any height).
 static bool StandPullIdlePackFloorOn()
 {
-    static std::atomic<bool> quiet{false};
-    bool const quietRead = quiet.exchange(true, std::memory_order_relaxed);
-    return sConfigMgr->GetBoolDefault("TortoiseBots.Run.IdlePackFloor", false, quietRead);
+    return tbhost::livekeys::Get().idlePackFloor;
 }
 
 static float StandPullIdlePackFloorYd(Player* bot, Unit* unit, bool floorOn)
@@ -1142,9 +1141,7 @@ std::unordered_map<uint64, StandLeashChaseRead>& StandLeashChaseReads()
 
 bool ai::StandLeashChasePathCacheOn()
 {
-    static std::atomic<bool> quiet{false};
-    bool const quietRead = quiet.exchange(true, std::memory_order_relaxed);
-    return sConfigMgr->GetBoolDefault("TortoiseBots.Run.ChasePathCache", true, quietRead);
+    return tbhost::livekeys::Get().chasePathCache;
 }
 
 bool ai::StandLeashHoldsMember(PlayerbotAI* ai, Player* bot)
@@ -2210,7 +2207,7 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
 {
     if (!ai || !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->GetMap() || route.size() < 2)
         return false;
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", false))
+    if (!tbhost::livekeys::Get().ownStepsShutDoors)
         return false;
     if (TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
         return false;
@@ -2291,7 +2288,7 @@ bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float 
 {
     if (!ai || !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->GetMap())
         return false;
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", false))
+    if (!tbhost::livekeys::Get().ownStepsShutDoors)
         return false;
     if (TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
         return false;
@@ -2663,7 +2660,7 @@ bool ai::BlinkIdleGuardHeld(PlayerbotAI* ai, Player* bot, float heading, float j
 {
     if (!ai || !bot || !bot->IsInWorld() || !bot->GetMap())
         return false;
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.BlinkIdleGuard", false))
+    if (!tbhost::livekeys::Get().blinkIdleGuard)
         return false;
     if (!TortoiseBots::BotCommands::IsInRunningDungeonRun(bot))
         return false;
@@ -2680,13 +2677,13 @@ bool ai::BlinkIdleGuardHeld(PlayerbotAI* ai, Player* bot, float heading, float j
     return !ai::BlinkIdleLandingClear(x, y, z, packs.empty() ? nullptr : packs.data(), packs.size());
 }
 
-// TortoiseBots.Run.BlinkMindsLanding (BlinkLandingPolicy.h): the key, read on use, then a bot-led dungeon run that is no raid and
+// TortoiseBots.Run.BlinkMindsLanding (BlinkLandingPolicy.h): the key, then a bot-led dungeon run that is no raid and
 // a mage that is no real player's bot.
 bool ai::BlinkLandingRuleOn(PlayerbotAI* ai, Player* bot)
 {
     if (!ai || !bot || !bot->IsInWorld() || !bot->GetMap())
         return false;
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.BlinkMindsLanding", false))
+    if (!tbhost::livekeys::Get().blinkMindsLanding)
         return false;
     Map* const map = bot->GetMap();
     return ai::BlinkLandingRuleApplies(true, map->IsDungeon(), map->IsRaid(),
@@ -3050,9 +3047,7 @@ void ai::StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot)
         // spline before it walks on, record it only when its remaining route and destination pass the same guard, and stop one that fails.
         if (!moveAlive || bot->movespline->Finalized())
             return;
-        static std::atomic<bool> livePathQuiet{false};
-        bool const quiet = livePathQuiet.exchange(true, std::memory_order_relaxed);
-        bool const livePath = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LeashLivePath", false, quiet);
+        bool const livePath = tbhost::livekeys::Get().leashLivePath;
         if (!livePath)
             return;
         if (exemptOwns)

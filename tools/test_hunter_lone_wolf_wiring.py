@@ -58,10 +58,10 @@ def creators(block):
 
 class KeyIsReadAndDefaultsOff(unittest.TestCase):
     def test_triggers_read_the_key_with_default_false(self):
-        self.assertIn(f'sConfigMgr->GetBoolDefault("{KEY}", false, true)', text("ai/playerbot/strategy/hunter/HunterTriggers.cpp"))
+        self.assertIn("tbhost::livekeys::Get().hunterLoneWolf", text("ai/playerbot/strategy/hunter/HunterTriggers.cpp"))
 
     def test_every_lookup_is_quiet_for_existing_configs(self):
-        quiet = f'sConfigMgr->GetBoolDefault("{KEY}", false, true)'
+        quiet = "tbhost::livekeys::Get().hunterLoneWolf"
         for rel in ("ai/playerbot/strategy/hunter/HunterTriggers.cpp",
                     "ai/playerbot/strategy/actions/GenericActions.cpp",
                     "forever/src/host/TbAutoHunterPet.cpp"):
@@ -166,7 +166,7 @@ class PetPathsUseTheGate(unittest.TestCase):
 
     def test_initialize_pet_stands_down(self):
         body = function_body(text("ai/playerbot/strategy/actions/GenericActions.cpp"), "bool InitializePetAction::isUseful()")
-        self.assertIn(f'sConfigMgr->GetBoolDefault("{KEY}", false, true)', body)
+        self.assertIn("tbhost::livekeys::Get().hunterLoneWolf", body)
         self.assertIn("HunterLoneWolfKeepsPetAway(", body)
         self.assertIn("PlayerPetCallOrdered()", body)
         self.assertIn("PlayerPetOrdered(", body)

@@ -503,7 +503,7 @@ relates_to:
 | `AiPlayerbot.AhBot.AccountName` | `TBAHBOT` | string | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbHostAhBotSeller.cpp`, `forever/src/host/pool/TbPoolPurse.cpp` |
 | `AiPlayerbot.AhBot.SellersPerFaction` | `4` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbHostAhBotSeller.cpp` |
 | `AiPlayerbot.AhBot.SellerRepairIntervalSeconds` | `300` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbHostAhBotSeller.cpp` |
-| `AiPlayerbot.LogInGroupOnly` | `1` | bool | yes | `ai/playerbot/strategy/Engine.cpp` |
+| `AiPlayerbot.LogInGroupOnly` | `1` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/Engine.cpp` |
 | `AiPlayerbot.LogValuesPerTick` | `0` | bool | yes | `ai/playerbot/strategy/Engine.cpp` |
 | `AiPlayerbot.FleeingEnabled` | `1` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp` |
 | `AiPlayerbot.PoolMeleeHoldGround` | `0` | bool | yes | `forever/src/slice/SliceAiFactory.cpp` |

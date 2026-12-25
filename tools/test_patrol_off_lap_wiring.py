@@ -44,7 +44,7 @@ class KeyPlumbing(unittest.TestCase):
     def test_loader_reads_the_key(self):
         loader = text("forever/src/host/run/TbRunTuning.cpp")
         self.assertIn(
-            'tuning.standPullAwayLocate = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAwayLocate", defaults.standPullAwayLocate);',
+            'tuning.standPullAwayLocate = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAwayLocate", defaults.standPullAwayLocate, true);',
             loader)
 
     def test_shipped_conf_and_docs(self):

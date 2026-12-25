@@ -51,7 +51,7 @@ class RecoverWiring(unittest.TestCase):
 
     def test_option_on_by_default(self):
         run = text("forever/src/host/run/TbRun.cpp")
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.SelfRecover", true)', run)
+        self.assertIn('tbhost::livekeys::Get().selfRecover', run)
         conf = text("forever/conf/tortoisebots.conf.dist")
         self.assertIn("TortoiseBots.Run.SelfRecover = 1", conf)
 

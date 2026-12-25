@@ -24,6 +24,7 @@
 #include "playerbot/policy/heal/DispelTargetPolicy.h"
 #include "playerbot/policy/travel/OrderFocusPolicy.h"
 #include "playerbot/policy/travel/BotPartyLeaderTravelPolicy.h"
+#include "playerbot/policy/combat/HazardScanCachePolicy.h"
 #include "playerbot/PullJoinWindowPolicy.h"
 #include "playerbot/policy/class/MageFightClockPolicy.h"
 #include "playerbot/SurvivePolicy.h"
@@ -336,24 +337,18 @@ private:
 class ChatCommandHolder
 {
 public:
-    ChatCommandHolder(std::string command, Player* owner = NULL, uint32 type = CHAT_MSG_WHISPER, time_t time = 0) : command(command), owner(owner), type(type), time(time) {}
-    ChatCommandHolder(ChatCommandHolder const& other)
-    {
-        this->command = other.command;
-        this->owner = other.owner;
-        this->type = other.type;
-        this->time = other.time;
-    }
+    // Keeps the sender's GUID, never the Player: a command can wait (a delayed one for many seconds) while he logs out.
+    ChatCommandHolder(std::string command, Player* owner = NULL, uint32 type = CHAT_MSG_WHISPER, time_t time = 0);
 
 public:
     std::string GetCommand() { return command; }
-    Player* GetOwner() { return owner; }
+    ObjectGuid GetOwnerGuid() { return ownerGuid; }
     uint32 GetType() { return type; }
     time_t GetTime() { return time; }
 
 private:
     std::string command;
-    Player* owner;
+    ObjectGuid ownerGuid;
     uint32 type;
     time_t time;
 };
@@ -383,6 +378,8 @@ public:
     size_t QueuedChatCommandCount() const { return chatCommands.size(); }
     void QueueChatCommand(std::string const& command, Player* owner, time_t at) { chatCommands.push(ChatCommandHolder(command, owner, CHAT_MSG_WHISPER, at)); }
 private:
+    bool actionTextAsked = false;
+    uint32 actionTextAskedMs = 0;
     void UpdateAIInternal(uint32 elapsed, bool minimal = false) override;
 public:
     static std::string BotStateToString(BotState state);
@@ -515,6 +512,9 @@ public:
     // World thread. Returns how many queued commands were dropped.
     size_t DropQueuedMovementOrders();
 	std::string HandleRemoteCommand(std::string command);
+    // Somebody reads the engine's action text (`debug action`, the run trace): a bot nobody groups formats it from now on.
+    void NoteActionTextAsked();
+    bool ActionTextAsked() const;
     void HandleCommand(uint32 type, const std::string& text, Player& fromPlayer, const uint32 lang = LANG_UNIVERSAL);
 	void HandleBotOutgoingPacket(const WorldPacket& packet);
     // Issue #382: drop a queued outgoing packet (e.g. the provisioning level-up echo).
@@ -1029,6 +1029,15 @@ public:
     bool CanMove(bool ignoreReturnHold = false);
     // The UpdateAI call this is (a scan cache's key): one bot updates at a time on a thread.
     uint32 UpdateTick() const { return aiUpdateTick; }
+    // Per-tick hazard standing answer at one spot (HazardScanCachePolicy.h).
+    bool HazardStandMemoLookup(float x, float y, float z, bool& out) const
+    {
+        return ai::HazardStandMemoLookup(hazardStandMemo, aiUpdateTick, x, y, z, out);
+    }
+    void HazardStandMemoStore(float x, float y, float z, bool standing)
+    {
+        ai::HazardStandMemoStore(hazardStandMemo, aiUpdateTick, x, y, z, standing);
+    }
     // A dungeon run is bringing this bot back (or it was revived far from the run): it stands still
     // (ai::ReturnHoldPolicy, the run leader's mark "return hold until ms").
     bool ReturnHeld();
@@ -1515,6 +1524,7 @@ protected:
     // Counts UpdateAI calls: the per-tick caches (the boss tactics fight scan in BossTacticsActions.cpp) keep a value
     // for one update only.
     uint32 aiUpdateTick = 0;
+    ai::HazardStandMemo hazardStandMemo;
     bool creatureCharmed = false; // what the last UpdateAI saw, for the possessed/released log line
     // Issue #84 (P2): bumped by HandleTeleportAck, consumed by engines.
     uint64_t transitionGeneration = 0;

@@ -46,9 +46,10 @@ def function_body(source, signature_regex):
 
 
 class KeyAndTable(unittest.TestCase):
-    def test_key_on_use_botled_only_and_docs(self):
+    def test_key_from_the_live_keys_botled_only_and_docs(self):
         reach = read(REACH)
-        self.assertIn(f'sConfigMgr->GetBoolDefault("{KEY}", false)', reach)
+        self.assertIn(f'flag("{KEY}", false)', read("forever/src/host/TbLiveKeys.cpp"))
+        self.assertEqual(2, reach.count("if (!tbhost::livekeys::Get().ownStepsShutDoors)"))
         self.assertIn("TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed", reach)
         self.assertNotIn("runOwnOrder", reach)
         self.assertNotIn("runOwnOrder", read(MOVES_H))
