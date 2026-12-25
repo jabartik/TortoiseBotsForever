@@ -63,8 +63,8 @@ bool DeathMarkTrigger::IsActive()
 
 bool RogueShankTrigger::IsActive()
 {
-    // Read on every check so `.reload config` reaches logged-in bots; off by default.
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.RogueShank", false))
+    // Read on every check so `.reload config` reaches logged-in bots; on by default.
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.RogueShank", true))
         return false;
 
     Unit* target = AI_VALUE(Unit*, "current target");

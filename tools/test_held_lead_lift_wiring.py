@@ -235,7 +235,7 @@ class HeldLeadLiftWiringTest(unittest.TestCase):
         self.assertIn("TortoiseBots::run::HoldLeashOfTank(bot, hold)", helper)
         self.assertIn("ai::HoldTankReach(hold,", helper)
         self.assertIn("StandPullTankReach(leash, facts)", helper)
-        self.assertIn("StandPullLeashReach(leash, facts, wx, wy, wz)", helper)
+        self.assertIn("StandPullReachOnFloor(bot, leash, facts, wx, wy, wz)", helper)
         self.assertIn("StandPullPointSees(bot, target,", helper)
         self.assertIn("StandPullRingVerdict(verdict, sPlayerbotAIConfig.avoidCreatureAuras, endRinged)", helper)
         self.assertNotIn("lastMove", helper)

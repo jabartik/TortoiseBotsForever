@@ -19,6 +19,9 @@ bool CorruptAbortOn();
 // TortoiseBots.Run.LedgeHold (on by default, read by LoadConfig): plan rows' ledge lines bound the party during that row's fight.
 bool LedgeHoldOn();
 bool HoldClearOfIdleOn();
+// TortoiseBots.Run.RangedWalkForSight and TortoiseBots.Run.TankHoldsKillFirstBoss (both default off, read by LoadConfig).
+bool RangedWalkForSightOn();
+bool TankHoldsKillFirstBossOn();
 // TortoiseBots.Run.JunkAtRests (default off, read by LoadConfig): a resting run's bots with fewer than 8 free bag slots throw out grey junk.
 bool JunkAtRestsOn();
 } // namespace tuning

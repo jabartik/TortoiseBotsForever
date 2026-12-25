@@ -584,6 +584,13 @@ void NoteBotLevelChanged(Player* bot)
     travelTarget->SetExpireIn(1000);
 }
 
+bool FollowsNow(Player* bot)
+{
+    PlayerbotAI* const pai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    return pai && pai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) &&
+        !pai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) && !pai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
+}
+
 bool HasPinnedTravelTarget(Player* bot)
 {
     if (!bot)
@@ -1507,7 +1514,39 @@ std::vector<std::string> TakeReactionMetricLines()
     std::vector<std::string> lines = ai::reaction::FormatWindowLines(agg.TakeSnapshot());
     for (std::string& line : ai::reaction::FormatKickWindowLines(agg.TakeKickSnapshot()))
         lines.push_back(std::move(line));
+    for (std::string& line : ai::reaction::FormatHazardWindowLines(agg.TakeHazardSnapshot()))
+        lines.push_back(std::move(line));
     return lines;
+}
+
+void NoteHazardDamage(Player* victim, uint32 spellId, uint32 damage)
+{
+    if (!g_configReady || !sPlayerbotAIConfig.reactionMetrics || !victim || !spellId || !damage)
+        return;
+    if (PlayerbotAI* const ai = GET_PLAYERBOT_AI(victim))
+        ai->NoteReactionHazardDamage(spellId, damage);
+}
+
+std::vector<std::string> TakeHazardStayLines()
+{
+    if (!g_configReady || !sPlayerbotAIConfig.reactionMetrics)
+        return {};
+    return ai::reaction::GlobalReactionAggregator().TakeHazardLines();
+}
+
+std::string TakeHazardRunLine(std::vector<ObjectGuid> const& bots, bool runEnds)
+{
+    if (!g_configReady || !sPlayerbotAIConfig.reactionMetrics)
+        return {};
+    std::vector<std::uint64_t> keys;
+    for (ObjectGuid const& guid : bots)
+    {
+        keys.push_back(guid.GetCounter());
+        if (runEnds)
+            if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(guid))
+                ai->CloseReactionHazard();
+    }
+    return ai::reaction::FormatHazardRunLine(ai::reaction::GlobalReactionAggregator().TakeHazardLongest(keys));
 }
 }
 }
@@ -1567,6 +1606,7 @@ void ApplyBotXpRate(Player*, uint32&) {}
 void NoteBotLevelChanged(Player*) {}
 bool HasActiveTravelTarget(Player*) { return false; }
 bool HasPinnedTravelTarget(Player*) { return false; }
+bool FollowsNow(Player*) { return false; }
 void HoldMovement(Player*, MovementOrder const&) {}
 TbTravelOutcome StartPinnedTravel(Player*, uint32, float, float, float)
 {
@@ -1585,6 +1625,9 @@ bool RunAction(Player*, char const*, char const*) { return false; }
 bool RaiseTrigger(Player*, char const*, WorldPacket const&) { return false; }
 void DumpActionCounts() {}
 std::vector<std::string> TakeReactionMetricLines() { return {}; }
+void NoteHazardDamage(Player*, uint32, uint32) {}
+std::vector<std::string> TakeHazardStayLines() { return {}; }
+std::string TakeHazardRunLine(std::vector<ObjectGuid> const&, bool) { return {}; }
 }
 }
 

@@ -635,6 +635,16 @@ void Finish(Fight& fight, Outcome arenaOutcome, bench::Outcome benchOutcome = be
     FreeSlot(fight.slot);
 }
 
+// Every `gone` end says why: the result line alone does not tell the causes apart.
+void EndGone(Fight& fight, char const* reason)
+{
+    Player* const bot = ObjectAccessor::FindConnectedPlayer(fight.botGuid);
+    TC_LOG_INFO("tortoisebots", "[ARENA] gone bot={} reason={} phase={} travel_ms={} connected={} inworld={} teleporting={} map={} slot={}",
+        fight.botName, reason, uint32(fight.phase), fight.travelMs, bot ? 1 : 0, bot && bot->IsInWorld() ? 1 : 0,
+        bot && bot->IsBeingTeleported() ? 1 : 0, bot ? int32(bot->GetMapId()) : -1, fight.slot);
+    Finish(fight, Outcome::Gone, bench::Outcome::Gone);
+}
+
 void TickFight(Fight& fight, uint32 diff, bool& done)
 {
     done = false;
@@ -649,7 +659,7 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
             if (StillOnTheWay(away != nullptr, away && away->IsBeingTeleported(), fight.travelMs))
                 return;
         }
-        Finish(fight, Outcome::Gone, bench::Outcome::Gone);
+        EndGone(fight, "bot-not-in-world");
         done = true;
         return;
     }
@@ -662,7 +672,7 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
         fight.travelMs += diff;
         if (fight.travelMs >= kTravelTimeoutMs)
         {
-            Finish(fight, Outcome::Gone, bench::Outcome::Gone);
+            EndGone(fight, "travel-timeout");
             done = true;
             return;
         }
@@ -689,9 +699,22 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
         fight.phaseMs += diff;
         if (fight.phaseMs < kReadyMs)
             return;
+        // Somebody moved the bot off its island slot in the last second: no dummy is spawned at its new place, and the
+        // bot is not sent back (movedAway).
+        Slot const& slot = Slots()[std::size_t(fight.slot)];
+        float const dx = bot->GetPositionX() - slot.x;
+        float const dy = bot->GetPositionY() - slot.y;
+        float const dz = bot->GetPositionZ() - slot.z;
+        if (bot->IsBeingTeleported() || bot->GetMapId() != kIslandMapId || dx * dx + dy * dy + dz * dz > kSlotArriveYd * kSlotArriveYd)
+        {
+            fight.movedAway = true;
+            EndGone(fight, "bot-left-the-arena");
+            done = true;
+            return;
+        }
         if (!SpawnAndEngage(bot, fight))
         {
-            Finish(fight, Outcome::Gone, bench::Outcome::Gone);
+            EndGone(fight, "no-spawn");
             done = true;
             return;
         }
@@ -1176,6 +1199,12 @@ void Shutdown()
     g_activeChecks.store(0, std::memory_order_relaxed);
 }
 
+bool Holds(ObjectGuid bot)
+{
+    std::lock_guard<std::mutex> lock(FightsMutex());
+    return Fights().count(bot.GetCounter()) != 0;
+}
+
 void OnSpellCast(Player* player, SpellInfo const* spellInfo)
 {
     if (!player || !spellInfo)
@@ -1345,6 +1374,8 @@ void OnBotLogin(Player* /*bot*/) { }
 void Shutdown() { }
 
 void Update(uint32 /*diff*/) { }
+
+bool Holds(ObjectGuid /*bot*/) { return false; }
 
 void OnSpellCast(Player* /*player*/, SpellInfo const* /*spellInfo*/) { }
 

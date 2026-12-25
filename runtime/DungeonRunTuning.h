@@ -91,7 +91,7 @@ struct RunTuning
     RestLines restLines{80, 50, 35, 90, 80, 60};         // TortoiseBots.Run.RestLines
     RestLines lightRestLines{60, 35, 25, 75, 60, 45};    // TortoiseBots.Run.LightRestLines
     std::uint32_t walkFloorHealthPct = 50;               // TortoiseBots.Run.WalkFloorHealthPct
-    std::uint32_t restCapMs = 60000;                     // TortoiseBots.Run.RestCapSec
+    std::uint32_t restCapMs = 120000;                    // TortoiseBots.Run.RestCapSec
     std::uint32_t selfAdjustMode = 0;                    // TortoiseBots.Run.SelfAdjust (0 off, 1 on, 2 dry)
     std::uint32_t selfAdjustMaxPerRun = 6;               // TortoiseBots.Run.SelfAdjustMaxPerRun (0-20)
     std::uint32_t selfAdjustMaxKills = 3;                // TortoiseBots.Run.SelfAdjustMaxKills (0-10)

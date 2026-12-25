@@ -107,4 +107,32 @@ namespace ai
             return newRank > oldRank;
         return newDistance < oldDistance;
     }
+
+    // TortoiseBots.Run.TankHoldsKillFirstBoss: while a plan's encounter boss that is first in its own kill_first rows is
+    // on a tank, that tank does not walk to an enemy that is not in melee reach of the member it is on (Cannon Master
+    // Willey, find-willey-L-1224: the tank left for the riflemen at 35 s, the boss turned with him and the ranged lost
+    // sight; a rifleman running in is one too). One that hits in melee is picked up as before: the healer's first of all,
+    // and a boss's melee adds (Kromcrush's Reavers). Asked per tank.
+
+    // Held only as the first of its own kill_first rows (256 = no row): Olaf, third of the Lost Dwarves, is not.
+    inline bool HeldBossIsFirst(int ownPriority, int firstPriority)
+    {
+        return ownPriority < 256 && ownPriority <= firstPriority;
+    }
+
+    struct HeldBossFoeFacts
+    {
+        bool bossOnTank = false;      // such a boss has this tank as its victim
+        bool isBoss = false;          // the enemy asked about is that boss
+        bool tankHoldRow = false;     // a tank_hold row hands this add to the tank
+        bool victimMember = false;    // it is on a group member
+        bool inVictimMelee = false;
+    };
+
+    inline bool HeldBossTankMayTake(HeldBossFoeFacts const& f)
+    {
+        if (!f.bossOnTank || f.isBoss || f.tankHoldRow)
+            return true;
+        return !f.victimMember || f.inVictimMelee;
+    }
 }
