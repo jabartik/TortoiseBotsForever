@@ -799,7 +799,7 @@ Not supported:
 
 - Avoid boxes are unknown.
 - `gm_cross` steps are unsupported.
-- Open-water moves are unsupported.
+- Open-water moves are unsupported without `AiPlayerbot.DungeonRunSwim = 1` or a deep-water row (flag `524288`) in the map's plan. With either, move, pull and boss points in deep water are swum; lava, dark water and damaging liquid are still refused.
 - Plan `skip` is unsupported.
 - Per-leg `rest` is unsupported.
 - `companions_loot` is unsupported.

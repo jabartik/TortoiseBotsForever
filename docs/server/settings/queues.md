@@ -83,7 +83,7 @@ These form the server's own crews when a player does not post a Group Finder lis
 
 ### `AiPlayerbot.BotLfgGroups`
 Turns the server-formed bot LFG crews on.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 A crew is four free bots of one faction in a proven plan's level band (`ai_bot_lfg_plan`), with one role left open for a
 player. It posts in LookingForGroup when [`AiPlayerbot.BotLfgChat`](#aiplayerbotbotlfgchat) is on and takes a player who
@@ -91,34 +91,34 @@ whispers the leader `inv`. With the key at `0` no crew forms, and crews already 
 
 ### `AiPlayerbot.BotLfgFillAfterMinutes`
 How long a crew waits for a player before a bot takes the open slot.
-**Default:** `10` · **Values:** 1 to 60 (a value outside is clamped) · **Restart:** needed
+**Default:** `10` · **Values:** 1 to 60 (a value outside is clamped) · **Restart:** not needed (`.reload config`)
 
 When no player has joined by then, a free bot of the open role joins and the now bot-only group is released after two
 minutes. Only read while [`AiPlayerbot.BotLfgGroups`](#aiplayerbotbotlfggroups) is on.
 
 ### `AiPlayerbot.BotLfgGroupsPer100Bots`
 How many crews exist at once per hundred bots online.
-**Default:** `1` · **Values:** 0 to 20 (a value outside is clamped) · **Restart:** needed
+**Default:** `1` · **Values:** 0 to 20 (a value outside is clamped) · **Restart:** not needed (`.reload config`)
 
 `0` forms no crew by itself. A new crew forms at most once a minute while the count is below both this target and the
 maximum below. Only read while [`AiPlayerbot.BotLfgGroups`](#aiplayerbotbotlfggroups) is on.
 
 ### `AiPlayerbot.BotLfgMaxGroups`
 The most crews at once.
-**Default:** `5` · **Values:** 0 to 20 (a value outside is clamped) · **Restart:** needed
+**Default:** `5` · **Values:** 0 to 20 (a value outside is clamped) · **Restart:** not needed (`.reload config`)
 
 `0` forms no crew. Only read while [`AiPlayerbot.BotLfgGroups`](#aiplayerbotbotlfggroups) is on.
 
 ### `AiPlayerbot.BotLfgOnlyWithPlayersOnline`
 Whether crews form only while at least one real player is online.
-**Default:** `1` · **Values:** `0` also on an empty server, `1` only with a player online · **Restart:** needed
+**Default:** `1` · **Values:** `0` also on an empty server, `1` only with a player online · **Restart:** not needed (`.reload config`)
 
 Only read while [`AiPlayerbot.BotLfgGroups`](#aiplayerbotbotlfggroups) is on. A waiting crew still posts only while a
 player of its faction is online.
 
 ### `AiPlayerbot.BotLfgChat`
 Whether a waiting crew posts in LookingForGroup and answers a player's whisper.
-**Default:** `1` · **Values:** `0` no post and no whisper answer, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` no post and no whisper answer, `1` on · **Restart:** not needed (`.reload config`)
 
 The post names the dungeon, the open role and the level band, and asks for a whisper (`inv`, `invite` or `join`). A post
 is at most once per group per three minutes and one per faction per 30 seconds. With the key off the crew still forms and
