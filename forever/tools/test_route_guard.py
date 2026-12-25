@@ -37,7 +37,7 @@ SQL_DIR = os.path.join(ROOT, 'forever', 'sql', 'world')
 EXCEPTIONS = os.path.join(ROOT, 'forever', 'tools', 'route_guard_exceptions.txt')
 # The newest migration merged before the rule. No later file may be listed as an exception.
 LAST_EXCEPTION = '2026_12_25_13_tortoisebots_plan_blackfathom_deeps_route_1225.sql'
-# The migration that creates ai_route_skip: a file with a content guard writes there, so it comes after it.
+# The migration that creates ai_route_skip: a file that writes there comes after it.
 SKIP_TABLE = '2026_12_25_14_tortoisebots_route_skips.sql'
 
 _STRING = re.compile(r"'(?:[^'\\]|\\.|'')*'", re.S)
@@ -230,7 +230,8 @@ def _skip_record(var, records, last_set, name):
         if (literal and at > last_set and statement.strip() == G.record_sql(var, literal.group(1), literal.group(2))[:-1]
                 and name in (None, literal.group(1))):
             return []
-    return [f'no record of a skip: the ai_route_skip line of guard_sql, with this file\'s name, after the last SET @{var}']
+    return [f'no record of a skip: put the ai_route_skip line (route_guard.record_sql; guard_sql writes it) with this '
+            f'file\'s name after the last SET @{var}. The name must sort after {SKIP_TABLE}']
 
 
 def _schema():
@@ -364,14 +365,18 @@ def _sqlite_text(literal):
 
 def unmet(files, skip=()):
     """The guards of the new files among (name, text) that do not hold on what the files before them leave. A file is
-    new when its name is after the last merged one, or it has a content guard; `skip` names the known exceptions."""
+    new when its name is after the last merged one, or it has a content guard or records a skip; `skip` names the
+    known exceptions."""
     replay, found = Replay(), []
     for name, text in sorted(files):
         wrong = replay.apply(name, text)
-        content = any(G.parse(s) for s in _sql_statements(text))
-        if content and name <= SKIP_TABLE:
-            found.append(f'{name}: a file with a content guard comes after {SKIP_TABLE}')
-        new = name not in skip and (name > LAST_EXCEPTION or content)
+        writes = any(G.parse(s) or re.match(r'\s*INSERT\b[^(]*\bai_route_skip\b', s, re.I)
+                     for s in _sql_statements(text))
+        if writes and name <= SKIP_TABLE:
+            found.append(f'{name}: it writes to ai_route_skip before {SKIP_TABLE} creates that table (files run in name '
+                         'order), so a new server would not start: rename it to sort after that file, and give its '
+                         'ai_route_skip line the new name')
+        new = name not in skip and (name > LAST_EXCEPTION or writes)
         found += wrong if new else []
     return found
 
@@ -451,6 +456,14 @@ def guard_of(scopes):
 
 def whole(body):
     return 'START TRANSACTION;\n' + body + '\nCOMMIT;\n'
+
+
+def row_guard(row):
+    """The per-row form: a guard that compares every column of one step row."""
+    where = ' AND '.join(f'`{c}` IS NULL' if c not in row else
+                         f'ABS(`{c}` - ({row[c]})) < 0.005' if k == 'f' else f'`{c}` = {G._literal(row[c])}'
+                         for c, k, _n in G.COLUMNS['ai_dungeon_step'])
+    return f'SET @g := (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE {where});\n'
 
 
 STEP_GUARD = guard_of([('ai_dungeon_step', {'plan': 'probe'}, STEPS)])
@@ -533,6 +546,23 @@ class Rule(unittest.TestCase):
         self.assertRefused(STEP_GUARD + "SET @g := @g = 1 AND 0;\n" + REPLACE, 'ai_route_skip')
         self.assertRefused(STEP_GUARD + STEP_GUARD.replace('@g', '@h') + REPLACE, 'one guard')
 
+    def test_a_file_that_records_a_skip_is_named_after_the_table(self):
+        earlier = ('2026_12_20_00_a.sql', ''.join(Database.insert('ai_dungeon_step', row) for row in STEPS))
+        name = '2026_12_23_38_tortoisebots_plan_probe_route.sql'
+        delete = "DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe' AND `leg` = 0 AND `seq` = 0;"
+        record = G.record_sql('g', name, 33) + '\n'
+        for text in (row_guard(STEPS[0]) + record + delete,
+                     G.guard_sql('g', [('ai_dungeon_step', {'plan': 'probe'}, STEPS)], name, 33) + delete):
+            self.assertEqual(problems(whole(text), name), [])
+            found = unmet([earlier, (name, whole(text))])
+            self.assertTrue(len(found) == 1 and name in found[0] and 'rename' in found[0], found)
+        # a per-row guard with a wrong value is reported under an old name too
+        wrong = unmet([earlier, (name, whole(row_guard(step(0, radius=99.0)) + record + delete))])
+        self.assertEqual(len(wrong), 2, wrong)
+        # without the record line yet, the refusal already names the table's file
+        found = problems(whole(row_guard(STEPS[0]) + delete), name)
+        self.assertTrue(any(SKIP_TABLE in p and 'record_sql' in p for p in found), found)
+
     def test_updates_and_other_verbs(self):
         self.assertAccepted("UPDATE `ai_dungeon_step` SET `z` = 2 WHERE `plan` = 'probe' AND `leg` = 0 AND "
                             "`seq` = 0 AND ABS(`z` - (1)) < 0.005;")
@@ -547,11 +577,7 @@ class Rule(unittest.TestCase):
                             "`seq` = `seq`;")
 
     def test_a_guard_on_every_column_of_the_rows_is_accepted(self):
-        where = ' AND '.join(f'`{c}` IS NULL' if c not in STEPS[0] else
-                             f'ABS(`{c}` - ({STEPS[0][c]})) < 0.005' if k == 'f' else
-                             f'`{c}` = {G._literal(STEPS[0][c])}'
-                             for c, k, _n in G.COLUMNS['ai_dungeon_step'])
-        guard = f'SET @g := (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE {where});\n'
+        guard = row_guard(STEPS[0])
         delete = "DELETE FROM `ai_dungeon_step` WHERE `plan` = 'probe' AND `leg` = 0 AND `seq` = %d AND @g = 1;"
         record = G.record_sql('g', NAME, 33) + '\n'
         self.assertAccepted(guard + record + delete % 0)

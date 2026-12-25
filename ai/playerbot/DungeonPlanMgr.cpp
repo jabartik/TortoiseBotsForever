@@ -370,7 +370,8 @@ static void ReportSkippedRouteUpdates()
     {
         Field* fields = result->Fetch();
         std::string const file = fields[1].GetString();
-        sLog.outError("dungeon %u: your own route rows are kept, the update %s was not applied; see "
+        sLog.outError("dungeon %u: rows differ from the shipped ones (your edit, or another core than the pinned "
+            "one), so the update %s was not applied; see "
             "docs/server/install.md, \"Dungeon routes you changed\"", fields[0].GetUInt32(), file.c_str());
     } while (result->NextRow());
 }

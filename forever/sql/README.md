@@ -20,7 +20,7 @@ The slice-4 trainer file (`2026_11_19_00_warrior_trainer_spells.sql`) was remove
 **A file that replaces dungeon plan rows** guards on what is IN the rows, never only on how many there are: a server owner who edited a row and kept the count would lose the edit. The pattern is [`forever/tools/route_guard.py`](../tools/route_guard.py):
 
 1. One transaction: `START TRANSACTION;` first, `COMMIT;` last. The updater runs a stopped file again, and a half-applied one would then fail its own guard for good. What commits by itself cannot be rolled back (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, `RENAME`, `PREPARE`), and neither can a change to a MyISAM table: a route file holds none of these.
-2. `guard_sql` writes one guard variable, with one scope for every table the file deletes from, and the line that records a skip in `ai_route_skip` with the file's own name and map.
+2. `guard_sql` writes one guard variable, with one scope for every table the file deletes from, and the line that records a skip in `ai_route_skip` with the file's own name and map. The file's name sorts after `world/2026_12_25_14_tortoisebots_route_skips.sql`, which creates that table: the updater applies files in name order, so an earlier name stops a new server's start.
 3. Every `DELETE`, `UPDATE` and `INSERT` of plan rows is conditioned on that variable (`INSERT ... SELECT ... WHERE @var = 1`). An unguarded `INSERT` after a skipped `DELETE` stops the server's start on a duplicate key, or mixes new rows into the owner's route.
 4. The expected rows are what the earlier files of this folder leave: take them from those files, or from a scratch database with all of them applied (`value_sql`), never from floats a client printed.
 
