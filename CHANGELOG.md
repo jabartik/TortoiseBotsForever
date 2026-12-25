@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Shadowfang Keep: proven route (309 steps, no deaths, 25 December): opens the Cell Door before Rethilgore and waits for Arugal's Lair after Nandos (#1265)
 - Party chat: the healers of a party or raid now share the 60 s limit, so one of them says a drink, near-empty or ready line, not each of them.
 - Raising with a player costs fewer path searches. An invite no longer dismisses a hired bot who is in another group, and no answer tells you to `.bot logout` a hire.
 - With `TortoiseBots.Run.TankTakesReachEnemy` (off) a run's tank that may not walk to its target takes an attacker in melee range after 3 s, and goes back later.

@@ -39919,6 +39919,7 @@ def main():
                       ('scholomance students room 1222', test_scholomance_students_room_1222),
                       ('scholomance geographic order 1222', test_scholomance_geographic_order_1222),
                       ('scholomance route 1225 live rows and pins', test_scholomance_route_1225),
+                      ('shadowfang_keep route 1225 live rows', test_shadowfang_keep_route_1225),
                       ('dire_maul_west without the Eldreth hall 1265', test_dire_maul_west_no_eldreth_hall_1223),
                       ('dire_maul_west Illyanna first 1265', test_dire_maul_west_illyanna_first_1223),
                       ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
@@ -42501,9 +42502,9 @@ def _scholo_route_1225_step_view(row):
             int(row['flags']), float(row['radius']), int(row['param']), int(row['door']), int(row['item']), extra)
 
 
-def _scholo_route_1225_expected():
+def _scholo_route_1225_expected(steps_path=None, units_path=None):
     steps, units = {}, {}
-    with open(SCHOLO_ROUTE_1225_STEPS, encoding='utf-8') as handle:
+    with open(steps_path or SCHOLO_ROUTE_1225_STEPS, encoding='utf-8') as handle:
         if handle.readline().rstrip('\n').split('\t') != [
                 'key', 'kind', 'entry', 'x', 'y', 'z', 'flags', 'radius', 'param', 'door', 'item', 'data']:
             raise ValueError('unexpected steps fixture header')
@@ -42513,7 +42514,7 @@ def _scholo_route_1225_expected():
             steps[(leg, seq)] = (cols[1], int(cols[2]), float(cols[3]), float(cols[4]), float(cols[5]),
                                  int(cols[6]), float(cols[7]), int(cols[8]), int(cols[9]), int(cols[10]),
                                  json.loads(cols[11]))
-    with open(SCHOLO_ROUTE_1225_UNITS, encoding='utf-8') as handle:
+    with open(units_path or SCHOLO_ROUTE_1225_UNITS, encoding='utf-8') as handle:
         if handle.readline().rstrip('\n').split('\t') != ['key', 'idx', 'entry', 'x', 'y', 'z', 'role']:
             raise ValueError('unexpected units fixture header')
         for line in handle:
@@ -42664,6 +42665,66 @@ def test_scholomance_route_1225():
     kept, _ = apply_migration(edited, got_units, text, 'scholomance', source=name)
     if kept != edited:
         problems.append('a hand edit after the migration is reset by a second run')
+    return problems
+
+
+SFK_ROUTE_1225_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_25_12_tortoisebots_plan_shadowfang_keep_route_1225.sql')
+SFK_ROUTE_1225_DATA = os.path.join(HERE, 'testdata', 'shadowfang_keep-1225-')
+
+
+def test_shadowfang_keep_route_1225():
+    """The proven Shadowfang Keep route (TBF #1265): the committed 305-step plan becomes the 309 live rows of the TSVs
+    (10 legs, 64 pulls, 138 unit rows, 8 bosses, 1 tactic, no boss stand, no leg need; the plan row itself does not
+    change); every step and unit field equals the TSV fixture and a second run changes nothing."""
+    name = os.path.basename(SFK_ROUTE_1225_MIG)
+    problems = []
+    paths = [SFK_ROUTE_1225_MIG] + [SFK_ROUTE_1225_DATA + end for end in ('steps.tsv', 'units.tsv', 'meta.json')]
+    problems += [f'{os.path.basename(path)} is missing' for path in paths if not os.path.exists(path)]
+    if problems:
+        return problems
+    text = open(SFK_ROUTE_1225_MIG, encoding='utf-8').read()
+    meta = json.load(open(SFK_ROUTE_1225_DATA + 'meta.json', encoding='utf-8'))
+    if header_counts(SFK_ROUTE_1225_MIG, 'shadowfang_keep') != (10, 309, 64, 138):
+        problems.append(f'header counts are {header_counts(SFK_ROUTE_1225_MIG, "shadowfang_keep")}')
+    if 'START TRANSACTION;' not in text or 'COMMIT;' not in text:
+        problems.append('the migration is not one transaction')
+
+    before, before_units = final_plan('shadowfang_keep', skip=name, upto=name)
+    if (len(before), len(before_units)) != (305, 138):
+        problems.append(f'the committed plan before the file is {len(before)}/{len(before_units)}, not 305/138')
+    got, got_units = final_plan('shadowfang_keep')
+    applied, applied_units = apply_migration(before, before_units, text, 'shadowfang_keep', source=name)
+    if applied != got or sorted(map(repr, applied_units)) != sorted(map(repr, got_units)):
+        problems.append('applying the migration to the committed rows does not give final_plan')
+
+    want_steps, want_units = _scholo_route_1225_expected(SFK_ROUTE_1225_DATA + 'steps.tsv',
+                                                         SFK_ROUTE_1225_DATA + 'units.tsv')
+    have_steps = {key: _scholo_route_1225_step_view(row) for key, row in got.items()}
+    have_units = {(int(u['leg']), int(u['seq']), int(u['idx'])):
+                  (int(u['entry']), float(u['x']), float(u['y']), float(u['z']), str(u['role'])) for u in got_units}
+    for label, have, want in (('step', have_steps, want_steps), ('unit', have_units, want_units)):
+        diff = sorted(k for k in set(have) | set(want) if have.get(k) != want.get(k))
+        if diff:
+            problems.append(f'{len(diff)} {label} rows differ from the live TSV: {diff[:3]}')
+
+    for table, (columns, ints, floats) in SCHOLO_ROUTE_1225_TABLES.items():
+        rows = _scholo_route_1225_table_rows(text, table)
+        key = {'ai_dungeon_leg': 'legs', 'ai_dungeon_boss': 'bosses', 'ai_boss_stand': 'stands',
+               'ai_boss_tactic': 'tactics', 'ai_dungeon_leg_need': 'leg_needs'}[table]
+        have = sorted(_scholo_route_1225_norm(r, columns, ints, floats) for r in rows)
+        want = sorted(_scholo_route_1225_norm(r, columns, ints, floats) for r in meta[key])
+        if have != want:
+            problems.append(f'{table} rows are {len(have)}, the live TSV has {len(want)}: '
+                            f'{sorted(set(have) ^ set(want))[:2]}')
+
+    again, again_units = apply_migration(got, got_units, text, 'shadowfang_keep', source=name)
+    if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    wrong = {k: dict(v) for k, v in before.items()}
+    wrong[(0, 6)]['entry'] = 0
+    kept, kept_units = apply_migration(wrong, before_units, text, 'shadowfang_keep', source=name)
+    if kept != wrong or sorted(map(repr, kept_units)) != sorted(map(repr, before_units)):
+        problems.append('the guard does not hold: a plan whose boss row differs changed')
     return problems
 
 

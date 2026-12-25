@@ -1,0 +1,143 @@
+{
+ "bosses": [
+  {
+   "entry": 3886,
+   "map": 33,
+   "name": ""
+  },
+  {
+   "entry": 3887,
+   "map": 33,
+   "name": ""
+  },
+  {
+   "entry": 3914,
+   "map": 33,
+   "name": ""
+  },
+  {
+   "entry": 3927,
+   "map": 33,
+   "name": ""
+  },
+  {
+   "entry": 4274,
+   "map": 33,
+   "name": ""
+  },
+  {
+   "entry": 4275,
+   "map": 33,
+   "name": ""
+  },
+  {
+   "entry": 4278,
+   "map": 33,
+   "name": ""
+  },
+  {
+   "entry": 4279,
+   "map": 33,
+   "name": ""
+  }
+ ],
+ "leg_needs": [],
+ "legs": [
+  {
+   "comment": "",
+   "leg": 0,
+   "name": "rethilgore",
+   "plan": "shadowfang_keep"
+  },
+  {
+   "comment": "",
+   "leg": 1,
+   "name": "razorclaw_the_butcher",
+   "plan": "shadowfang_keep"
+  },
+  {
+   "comment": "",
+   "leg": 2,
+   "name": "baron_silverlaine",
+   "plan": "shadowfang_keep"
+  },
+  {
+   "comment": "",
+   "leg": 3,
+   "name": "commander_springvale",
+   "plan": "shadowfang_keep"
+  },
+  {
+   "comment": "",
+   "leg": 4,
+   "name": "courtyard_door",
+   "plan": "shadowfang_keep"
+  },
+  {
+   "comment": "",
+   "leg": 5,
+   "name": "odo_the_blindwatcher_yard",
+   "plan": "shadowfang_keep"
+  },
+  {
+   "comment": "",
+   "leg": 6,
+   "name": "odo_the_blindwatcher",
+   "plan": "shadowfang_keep"
+  },
+  {
+   "comment": "",
+   "leg": 7,
+   "name": "fenrus_the_devourer",
+   "plan": "shadowfang_keep"
+  },
+  {
+   "comment": "",
+   "leg": 8,
+   "name": "wolf_master_nandos",
+   "plan": "shadowfang_keep"
+  },
+  {
+   "comment": "",
+   "leg": 9,
+   "name": "archmage_arugal",
+   "plan": "shadowfang_keep"
+  }
+ ],
+ "plan": {
+  "cc_always": "",
+  "cc_never": "",
+  "cc_priority": "3855",
+  "comment": "plan v1, live-checked",
+  "interrupt_spells": "",
+  "kill_first": "",
+  "map": 33,
+  "plan": "shadowfang_keep",
+  "source": "forever-agent dc169d89 shadowfang_keep.json, TDB 2026-10-14 spaw"
+ },
+ "stands": [],
+ "tactics": [
+  {
+   "boss_entry": 4275,
+   "bot_aura": 0,
+   "burn_order": "",
+   "comment": "Archmage Arugal: Void Bolt 7588 (interrupt, severity 3)",
+   "cycle_s": 0,
+   "cycle_spell": 0,
+   "healers": 0,
+   "hp_max": 100,
+   "hp_min": 0,
+   "kind": "interrupt",
+   "map": 33,
+   "param": 0,
+   "priority": 0,
+   "spell_id": 7588,
+   "spot_x": 0,
+   "spot_y": 0,
+   "spot_z": 0,
+   "tactic_mode": "",
+   "target_entry": 0,
+   "window_s": 7
+  }
+ ]
+}
