@@ -112,6 +112,7 @@ namespace ai
         bool GetComplete() { return getComplete(); }
         std::vector<WorldPosition> getPath() { return path; }
         std::vector<WorldPosition> GetPath() { return getPath(); }
+        bool hasSinglePointPath() const;
 
         TravelNodePathType getPathType() { return pathType; }
         TravelNodePathType GetPathType() { return getPathType(); }
