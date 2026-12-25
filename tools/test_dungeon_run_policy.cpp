@@ -19070,10 +19070,15 @@ static void TestDoorHoldFlagOffHolds()
     DungeonPlan plan = DoorPlan();
     Run r = Start(&plan);
     Facts f = DoorFacts("Hypeer", true, false);
-    f.doorNeedCarrier = "Tanky"; // a bot carries it, the flag is off: bots never open doors for players
-    CHECK(Tick(r, f).empty());
-    CHECK(r.state == State::Paused);
-    CHECK(r.note.find("door to leg arena") != std::string::npos);
+    f.doorNeedCarrier = "Tanky"; // a living bot carries the key: it opens it, the switch only hands keys out
+    CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+    CHECK(r.state == State::Running && !r.doorPaused);
+    CHECK(r.note.find("Tanky opens it with Shadowforge Key for the party (1 of 3)") != std::string::npos);
+    Run none = Start(&plan);
+    Facts nf = DoorFacts("Hypeer", true, false);
+    CHECK(Tick(none, nf).empty());
+    CHECK(none.state == State::Paused && none.doorPaused);
+    CHECK(none.note.find("door to leg arena") != std::string::npos);
 }
 
 // No key in a bot's bags: the rogue bot that picks the lock opens the door (its own skill: no bot-key switch holds it
@@ -19095,9 +19100,9 @@ static void TestDoorRoguePicks()
     f.doorNeedCarrier = "Tanky";
     f.doorNeedPicker = "Sneak";
     CHECK(Tick(both, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
-    Run keyOff = Start(&plan); // a bot carries the key, the flag is off: its key stays unused, the rogue picks
+    Run keyOff = Start(&plan); // a bot carries the key, the flag is off: the living carrier opens with it
     f.botKeysForPlayers = false;
-    CHECK(Tick(keyOff, f) == "open entry:170560@55.0,0.0,0.0 Sneak");
+    CHECK(Tick(keyOff, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
     Run owner = Start(&plan); // the player carries the key: no bot order, no pause
     Facts held = DoorFacts("Hypeer", true, false);
     held.doorNeedPicker = "Sneak";
@@ -19391,6 +19396,167 @@ static void TestDoorOrderGateToDueWalk()
         f.doorReachRead = false;
         CHECK(Tick(r, f).rfind("open ", 0) != 0);
         CHECK(r.state == State::Running && r.doorsPassed.empty());
+    }
+}
+
+// Review round 3 HIGH A: a Door row is skipped when an Open or UseOn row of the SAME leg already handles the same
+// object; the plan's own row stays the only one that uses it. Blackrock Depths leg 5: object 161460 (Shadowforge
+// Lock) is used once, by the plan's open row seq 18, never by the Door row. A Door row with no own row still works,
+// and the same object handled in another leg does not skip the Door row.
+static void TestDoorRowSkipsObjectOfOwnOpenRow()
+{
+    // BRD leg 5: the Open row at 56,0,0 is the only use of 161460; the Door row for it does not act on the move
+    // whose line passes the lock at 55,0,0.
+    {
+        DungeonPlan plan;
+        plan.name = "blackrock_depths";
+        ai::PlanLeg leg;
+        leg.leg = 5;
+        leg.name = "route";
+        plan.legs.push_back(leg);
+        PlanStep move = Step(PlanStepKind::Move, 50, 0, 0);
+        move.leg = 5;
+        PlanStep open = Step(PlanStepKind::Open, 56, 0, 0);
+        open.leg = 5;
+        open.entry = 161460;
+        open.item = 11000;
+        PlanStep pull = PullStep(60, {100});
+        pull.leg = 5;
+        plan.steps = {move, open, pull};
+        ai::PlanLegNeed door;
+        door.leg = 5;
+        door.item = 11000;
+        door.mode = ai::LegNeedMode::Door;
+        door.pick = 250;
+        door.object = 161460;
+        door.name = "Shadowforge Key";
+        plan.needs.push_back(door);
+        Run r = Start(&plan);
+        Facts f = BotsDoorFacts(true);
+        f.doorNeedCarrier = "Tanky";
+        f.carrierHasItem = true;
+        CHECK(DoorDueWalkCrosses(r, f, plan.steps[0]));
+        CHECK(LegDoorNeed(r) == nullptr);
+        CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
+        CHECK(r.state == State::Running && !r.doorPaused && r.doorsPassed.empty() && r.runEvents.empty());
+        f.leadX = 50.0f;
+        int openOrders = 0;
+        std::string opened;
+        for (int i = 0; i < 8 && opened.empty(); ++i)
+        {
+            std::string const o = Tick(r, f);
+            if (o.rfind("open entry:161460", 0) == 0)
+            {
+                ++openOrders;
+                opened = o;
+            }
+        }
+        CHECK(openOrders == 1 && opened == "open entry:161460@56.0,0.0,0.0 Tanky");
+        CHECK(r.doorsPassed.empty() && r.runEvents.empty());
+    }
+    // A UseOn row of the same leg for the same object skips the Door row too.
+    {
+        DungeonPlan plan = DoorPlan();
+        PlanStep useOn = Step(PlanStepKind::UseOn, 56, 0, 0);
+        useOn.leg = 1;
+        useOn.entry = 170560;
+        useOn.item = 11000;
+        plan.steps.insert(plan.steps.begin() + 1, useOn);
+        Run r = Start(&plan);
+        Facts f = BotsDoorFacts(true);
+        f.doorNeedCarrier = "Tanky";
+        CHECK(LegDoorNeed(r) == nullptr);
+        CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
+        CHECK(r.state == State::Running && r.doorsPassed.empty() && r.runEvents.empty());
+    }
+    // A Door row with no such own open/use_on row still works.
+    {
+        DungeonPlan plan = DoorPlan();
+        Run r = Start(&plan);
+        Facts f = BotsDoorFacts(true);
+        f.doorNeedCarrier = "Tanky";
+        CHECK(LegDoorNeed(r) != nullptr);
+        CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+    }
+    // The same object handled by an open row of ANOTHER leg does not skip the Door row.
+    {
+        DungeonPlan plan = DoorPlan();
+        ai::PlanLeg leg2;
+        leg2.leg = 2;
+        leg2.name = "next";
+        plan.legs.push_back(leg2);
+        PlanStep other = Step(PlanStepKind::Open, 100, 0, 0);
+        other.leg = 2;
+        other.entry = 170560;
+        other.item = 11000;
+        plan.steps.push_back(other);
+        Run r = Start(&plan);
+        Facts f = BotsDoorFacts(true);
+        f.doorNeedCarrier = "Tanky";
+        const ai::PlanLegNeed* need = LegDoorNeed(r);
+        CHECK(need != nullptr && need->object == 170560 && need->leg == 1);
+        CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+    }
+}
+
+// Review L1 (fu/dungeon-defaults-1224): an earlier plan row that loots the door's key does not make the player the
+// opener: a living bot carrying the key opens first (with the handout switch on or off), and only when no living bot
+// carries it does the player's own key or Lockpicking decide, else the hold asks the player. A bot carrying the key
+// also goes before a player who carries it or a rogue picker.
+static void TestDoorEarlierLootBotKeyOpensFirst()
+{
+    auto withEarlierLoot = []()
+    {
+        DungeonPlan plan = DoorPlan();
+        ai::PlanLeg leg0;
+        leg0.leg = 0;
+        leg0.name = "key";
+        plan.legs.insert(plan.legs.begin(), leg0);
+        PlanStep loot = Step(PlanStepKind::Loot, 0, 0, 0);
+        loot.leg = 0;
+        loot.item = 11000;
+        plan.steps.insert(plan.steps.begin(), loot);
+        return plan;
+    };
+    for (bool flag : { false, true })
+    {
+        DungeonPlan plan = withEarlierLoot();
+        Run r = Start(&plan, 1); // the earlier loot row is done; the leg 1 walk is due
+        Facts f = DoorFacts("Hypeer", true, flag);
+        f.doorNeedCarrier = "Tanky";
+        f.legNeedHolders = {{11000, "Tanky"}};
+        CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+        CHECK(r.state == State::Running && !r.doorPaused);
+        CHECK(r.note.find("Tanky opens it with Shadowforge Key for the party (1 of 3)") != std::string::npos);
+    }
+    // No living bot carries the looted key and the player has neither the key nor Lockpicking: the hold asks the player
+    // (the earlier loot row alone is not "the player opens it himself").
+    {
+        DungeonPlan plan = withEarlierLoot();
+        Run r = Start(&plan, 1);
+        Facts f = DoorFacts("Hypeer", true, false);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Paused && r.doorPaused);
+        CHECK(r.legNeedDecided.count(1) == 0);
+    }
+    // A bot carrying the key opens even when the player carries one too (the bot goes first).
+    {
+        DungeonPlan plan = withEarlierLoot();
+        Run r = Start(&plan, 1);
+        Facts f = DoorFacts("Hypeer", true, false);
+        f.doorNeedCarrier = "Tanky";
+        f.legNeedHolders = {{11000, "Hypeer"}};
+        CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+        CHECK(r.state == State::Running && !r.doorPaused);
+    }
+    // No bot carries the key and the player does: the player opens it himself, no hold and no bot order.
+    {
+        DungeonPlan plan = withEarlierLoot();
+        Run r = Start(&plan, 1);
+        Facts f = DoorFacts("Hypeer", true, false);
+        f.legNeedHolders = {{11000, "Hypeer"}};
+        CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
+        CHECK(r.state == State::Running && !r.doorPaused && r.legNeedDecided.count(1) == 1);
     }
 }
 
@@ -124347,6 +124513,8 @@ int main()
     TestDeadDoorOpenerSkipped();
     TestDoorOpenStateResets();
     TestDoorOrderGateToDueWalk();
+    TestDoorRowSkipsObjectOfOwnOpenRow();
+    TestDoorEarlierLootBotKeyOpensFirst();
     TestDoorPackBehindDoorNextPull();
     TestDoorDeadAndWipeReset();
     TestBotsAloneDoorRefusalRetries();

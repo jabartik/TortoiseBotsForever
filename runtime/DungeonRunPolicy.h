@@ -11892,6 +11892,8 @@ inline void DropHopWaiver(Run& r)
     r.gatherWaived = false;
 }
 
+inline bool DoorNeedOwnRowHandles(const ai::DungeonPlan& plan, const ai::PlanLegNeed& need);
+
 // A wipe, a revive or a resume starts a door the party stands at over: its mark as given up is not kept.
 inline void ResetDoorMarks(Run& r)
 {
@@ -11907,7 +11909,7 @@ inline void ResetDoorMarks(Run& r)
     if (!s)
         return;
     for (const ai::PlanLegNeed& need : r.plan->needs)
-        if (need.leg == s->leg && need.mode == ai::LegNeedMode::Door)
+        if (need.leg == s->leg && need.mode == ai::LegNeedMode::Door && !DoorNeedOwnRowHandles(*r.plan, need))
         {
             r.legNeedDecided.erase(s->leg);
             return;
@@ -14018,7 +14020,20 @@ inline bool PackOnTheWay(const Run& r, const Facts& f, const std::vector<StandPa
     float fromY, float fromZ, float toX, float toY, float toZ);
 inline bool IsStepTarget(const PlanStep& s, std::uint32_t entry);
 inline bool WipeReturnInFlight(const Run& r);
-inline std::string DoorBot(const Run& r, const Facts& f, const ai::PlanLegNeed& door);
+inline std::string DoorBot(const Facts& f, const ai::PlanLegNeed& door);
+
+// A Door leg-need row is skipped when an Open or UseOn row of the SAME leg already handles the same object (the
+// plan's own row is the only use, e.g. Blackrock Depths leg 5 Shadowforge Lock 161460 and its open row seq 18).
+inline bool DoorNeedOwnRowHandles(const ai::DungeonPlan& plan, const ai::PlanLegNeed& need)
+{
+    if (need.mode != ai::LegNeedMode::Door || !need.object)
+        return false;
+    for (const PlanStep& p : plan.steps)
+        if (p.leg == need.leg && p.entry == need.object &&
+            (p.kind == PlanStepKind::Open || p.kind == PlanStepKind::UseOn))
+            return true;
+    return false;
+}
 
 // The current leg's first Door need row not handled yet (nullptr none).
 TB_RUN_FN const ai::PlanLegNeed* LegDoorNeed(const Run& r)
@@ -14027,7 +14042,8 @@ TB_RUN_FN const ai::PlanLegNeed* LegDoorNeed(const Run& r)
     if (!s || !r.plan)
         return nullptr;
     for (const ai::PlanLegNeed& need : r.plan->needs)
-        if (need.leg == s->leg && need.mode == ai::LegNeedMode::Door && !r.doorsPassed.count(need.object))
+        if (need.leg == s->leg && need.mode == ai::LegNeedMode::Door && !r.doorsPassed.count(need.object) &&
+            !DoorNeedOwnRowHandles(*r.plan, need))
             return &need;
     return nullptr;
 }
@@ -14042,7 +14058,8 @@ inline void MarkDoorPassed(Run& r, std::uint8_t leg, std::uint32_t object)
     if (!r.plan)
         return;
     for (const ai::PlanLegNeed& need : r.plan->needs)
-        if (need.leg == leg && need.mode == ai::LegNeedMode::Door && !r.doorsPassed.count(need.object))
+        if (need.leg == leg && need.mode == ai::LegNeedMode::Door && !r.doorsPassed.count(need.object) &&
+            !DoorNeedOwnRowHandles(*r.plan, need))
             return;
     r.legNeedDecided.insert(leg);
 }
@@ -14144,13 +14161,11 @@ inline bool DoorPartyTank(const Facts& f)
 
 // The opener when a pack stands behind the closed door and is the plan's next pull: the tank opens, never a cloth
 // wearer (a tank that cannot open leaves the cloth wearer out). True: bot/byKey set; false: no special opener.
-inline bool DoorPackOpener(const Run& r, const Facts& f, const ai::PlanLegNeed& door, std::string& bot, bool& byKey)
+inline bool DoorPackOpener(const Facts& f, const ai::PlanLegNeed& door, std::string& bot, bool& byKey)
 {
     bot.clear();
     byKey = false;
-    bool const botsOnly = f.players.empty();
-    bool const keyOn = botsOnly || f.botKeysForPlayers;
-    if (keyOn && !f.doorNeedCarrier.empty() && DoorMemberTank(f, f.doorNeedCarrier))
+    if (!f.doorNeedCarrier.empty() && DoorMemberTank(f, f.doorNeedCarrier))
     {
         bot = f.doorNeedCarrier;
         byKey = true;
@@ -14164,8 +14179,8 @@ inline bool DoorPackOpener(const Run& r, const Facts& f, const ai::PlanLegNeed& 
     }
     if (DoorPartyTank(f))
         return false;
-    bot = DoorBot(r, f, door);
-    byKey = keyOn && !f.doorNeedCarrier.empty() && bot == f.doorNeedCarrier;
+    bot = DoorBot(f, door);
+    byKey = !f.doorNeedCarrier.empty() && bot == f.doorNeedCarrier;
     return !bot.empty();
 }
 
@@ -14190,9 +14205,10 @@ inline void DoorNotOpened(Run& r, std::uint8_t leg, const ai::PlanLegNeed& door,
     ClearDoorOpen(r);
 }
 
-// A qualified opener in the party: a real player carries the key (FillLegNeedFacts names a player holder first), a
-// real player's Lockpicking reaches the lock's pick, or the run makes the key itself before the leg.
-inline bool DoorQualified(const Run& r, const Facts& f, const ai::PlanLegNeed& door)
+// A qualified opener in the party: a real player carries the key (FillLegNeedFacts names a player holder first), or a
+// real player's Lockpicking reaches the lock's pick. An earlier plan row that makes the key does not qualify: the
+// living bot that loots it carries it and opens the door.
+inline bool DoorQualified(const Facts& f, const ai::PlanLegNeed& door)
 {
     for (const auto& have : f.legNeedHolders)
         if (have.first == door.item && !have.second.empty())
@@ -14202,22 +14218,7 @@ inline bool DoorQualified(const Run& r, const Facts& f, const ai::PlanLegNeed& d
                     return true;
             break;
         }
-    if (door.pick > 0 && f.doorNeedLockpick >= door.pick)
-        return true;
-    std::size_t first = r.plan->steps.size();
-    for (std::size_t i = 0; i < r.plan->steps.size(); ++i)
-        if (r.plan->steps[i].leg == door.leg)
-        {
-            first = i;
-            break;
-        }
-    for (std::size_t j = 0; j < first; ++j)
-    {
-        const PlanStep& m = r.plan->steps[j];
-        if ((m.kind == PlanStepKind::Loot || m.kind == PlanStepKind::UseItem) && m.item == door.item)
-            return true;
-    }
-    return false;
+    return door.pick > 0 && f.doorNeedLockpick >= door.pick;
 }
 
 // What opens the door, for the notes: "Shadowforge Key (item 11000) or Lockpicking 250".
@@ -14228,15 +14229,15 @@ inline std::string DoorOpener(const ai::PlanLegNeed& door)
     return item + (door.pick > 0 ? " or Lockpicking " + std::to_string(door.pick) : std::string());
 }
 
-// The bot that opens the leg's door: the living bot carrying the key (always for a bots-only party, and for a
-// player's party with bot keys on), else the living rogue bot that picks the lock with its own skill, unless a real
-// player opens it himself. "" nobody.
-inline std::string DoorBot(const Run& r, const Facts& f, const ai::PlanLegNeed& door)
+// The bot that opens the leg's door: the living bot carrying the key (a real player's party too: the bot-key setting
+// only decides whether the run hands keys out), else the living rogue bot that picks the lock with its own skill,
+// unless a real player opens it himself. "" nobody.
+inline std::string DoorBot(const Facts& f, const ai::PlanLegNeed& door)
 {
     bool const botsOnly = f.players.empty();
-    if ((botsOnly || f.botKeysForPlayers) && !f.doorNeedCarrier.empty())
+    if (!f.doorNeedCarrier.empty())
         return f.doorNeedCarrier;
-    if (!botsOnly && DoorQualified(r, f, door))
+    if (!botsOnly && DoorQualified(f, door))
         return std::string();
     return f.doorNeedPicker;
 }
@@ -14260,9 +14261,9 @@ TB_RUN_FN std::string TakeSay(Run& r)
     return say;
 }
 
-// The hold (DungeonRunBotKeysForPlayers = 0, or no bot carries the key): a real player in the party, the leg's door
-// found closed and near, nobody qualified: the run pauses with the ask note; the bots stand before the door. True:
-// the run held at the door this tick.
+// The hold (no living bot opens it): a real player in the party, the leg's door found closed and near, nobody
+// qualified: the run pauses with the ask note; the bots stand before the door. True: the run held at the door this
+// tick.
 inline bool DoorNeedHold(Run& r, const Facts& f)
 {
     const PlanStep* s = Current(r);
@@ -14305,7 +14306,7 @@ inline bool DoorNeedHold(Run& r, const Facts& f)
         }
         std::string specialBot;
         bool specialKey = false;
-        if (DoorPackOpener(r, f, *door, specialBot, specialKey))
+        if (DoorPackOpener(f, *door, specialBot, specialKey))
             return false; // a bot opener is due (DoorKeyOpen)
         // No tank opener: the player is still asked to open it.
     }
@@ -14313,7 +14314,7 @@ inline bool DoorNeedHold(Run& r, const Facts& f)
     {
         if (packs.wayBlocked)
             return false;
-        if (!DoorBot(r, f, *door).empty())
+        if (!DoorBot(f, *door).empty())
             return false; // a bot opens it (DoorKeyOpen)
     }
     bool anyoneCarries = false;
@@ -14374,7 +14375,7 @@ inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& o
             DoorNotOpened(r, s->leg, *door, "enemies at the door");
             return false;
         }
-        if (!DoorPackOpener(r, f, *door, bot, byKey))
+        if (!DoorPackOpener(f, *door, bot, byKey))
         {
             if (!botsOnly)
                 return false; // the player opens it himself or is asked by the hold
@@ -14386,8 +14387,8 @@ inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& o
     {
         if (packs.wayBlocked)
             return false;
-        bot = DoorBot(r, f, *door);
-        byKey = (botsOnly || f.botKeysForPlayers) && !f.doorNeedCarrier.empty() && bot == f.doorNeedCarrier;
+        bot = DoorBot(f, *door);
+        byKey = !f.doorNeedCarrier.empty() && bot == f.doorNeedCarrier;
         if (bot.empty())
         {
             if (!botsOnly)
