@@ -737,11 +737,13 @@ namespace ai
         bool StuckOnApproach(ObjectGuid guid, float dist3d);
 
         // MoveOutCollisionPolicy.h: the loot whose walk the idle-pack wake guard last judged and when, so a walk under
-        // way is asked again at most once a second; wakeWalkLaunched marks that walk as this action's own.
+        // way is asked again at most once a second; wakeWalkLaunched marks that walk as this action's own and
+        // wakeSplineId is the spline it launched (only that spline may be stopped or kept, never a run's walk).
         ObjectGuid wakeLootGuid;
         uint32 wakeAskMs = 0;
         bool wakeAsked = false;
         bool wakeWalkLaunched = false;
+        uint32 wakeSplineId = 0;
 
         ai::LootApproachWatchdog approachWatchdog;
     };

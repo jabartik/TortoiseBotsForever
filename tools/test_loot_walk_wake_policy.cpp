@@ -4,6 +4,7 @@
 // and an ordered loot or the open world skips the guard.
 //   g++ -std=c++17 -O0 -I. -Iruntime tools/test_loot_walk_wake_policy.cpp -o /tmp/test_loot_walk_wake_policy
 #include "../ai/playerbot/policy/combat/MoveOutCollisionPolicy.h"
+#include "../ai/playerbot/policy/loot/LootRollPolicy.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -85,6 +86,17 @@ int main()
         CHECK(LootWalkWakeGuardApplies(true, false));
         CHECK(!LootWalkWakeGuardApplies(false, false)); // open world unchanged
         CHECK(!LootWalkWakeGuardApplies(true, true));   // player/commander order or the run's own loot row
+    }
+
+    // A guarded own walk sleeps at most 1 s at a time; only the spline it launched is its own.
+    {
+        CHECK(kWonLootPackHoldSec == 20);
+        CHECK(LootWalkWakeSleepMs(3000) == 1000);
+        CHECK(LootWalkWakeSleepMs(400) == 400);
+        CHECK(LootWalkOwnSpline(true, true, 7, true, 7));
+        CHECK(!LootWalkOwnSpline(true, true, 7, true, 9));  // a run's walk replaced it
+        CHECK(!LootWalkOwnSpline(true, true, 0, true, 0));
+        CHECK(!LootWalkOwnSpline(false, true, 7, true, 7));
     }
 
     std::cout << "All loot-walk wake tests passed.\n";

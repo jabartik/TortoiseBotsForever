@@ -270,8 +270,10 @@ class PartyChatWiring(unittest.TestCase):
 #include <set>
 #include <utility>
 #include "forever/src/host/TbPartyChatPure.h"
+#include "ai/playerbot/policy/loot/LootRollPolicy.h"
 
 using uint32 = uint32_t;
+using namespace ai;
 
 struct ObjectGuid {
     uint64_t raw = 0;
@@ -297,6 +299,7 @@ struct StubStack
     LootTargetList availableLoot;
     std::map<ObjectGuid, std::pair<uint32, time_t> > approachFailures;
     std::map<ObjectGuid, time_t> playerOrders;
+    std::map<ObjectGuid, time_t> wonLootHolds;
     std::map<ObjectGuid, std::map<uint32, time_t> > playerLeaves;
 """ + won_field + members + """
 };
@@ -559,6 +562,8 @@ int main()
         ]
         if has_dequeue:
             methods.insert(-1, ("void", "Dequeue", "(ObjectGuid guid)"))
+        if "LootObjectStack::HasPlayerOrder" in loot_stack:
+            methods.append(("bool", "HasPlayerOrder", "(ObjectGuid guid) const"))
         members = "\n\n".join(
             f"    {ret} {name}{params} {function_body(loot_stack, name)}" for ret, name, params in methods)
 
@@ -593,6 +598,7 @@ int main()
 #include <vector>
 #include "forever/src/host/TbPartyChatPure.h"
 #include "ai/playerbot/policy/loot/LootWindowPolicy.h"
+#include "ai/playerbot/policy/loot/LootRollPolicy.h"
 
 using uint32 = uint32_t;
 using namespace ai;
@@ -646,6 +652,7 @@ struct StubStack
     std::map<ObjectGuid, std::pair<uint32, time_t> > approachFailures;
     std::map<ObjectGuid, time_t> playerOrders;
     std::map<ObjectGuid, time_t> wonLootFetches;
+    std::map<ObjectGuid, time_t> wonLootHolds;
     std::map<ObjectGuid, std::map<uint32, time_t> > playerLeaves;
 
     bool Contains(ObjectGuid guid) const { return availableLoot.find(LootTarget(guid)) != availableLoot.end(); }

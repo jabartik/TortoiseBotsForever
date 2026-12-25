@@ -8767,13 +8767,17 @@ bool MoveToLootAction::Execute(Event& event)
     }
 
     // A bot's own walk to loot in a dungeon or raid is judged like the crowd sidestep: the idle enemies the walk would wake
-    // (the leash's read, once per question) against the real route to the loot (GetPathTo). Refused: no walk; the loot is
-    // abandoned on the same stack and failure memory as an unreachable corpse and its target cleared, so the next corpse is
-    // picked at once and nothing waits for him. A player's or commander's loot order, the run's own loot rows and the open
-    // world keep the old walk. A walk already under way is asked again at most once a second (kLootWalkWakeRecheckMs): a
-    // pack that wandered into the way stops the bot and drops the loot. No line in chat.
+    // (the leash's read, once per question) against the real route to the loot (GetPathTo). Refused: no walk; an own-walk
+    // corpse is abandoned on the same stack and failure memory as an unreachable corpse, while a won-roll fetch stays
+    // queued and is held 20 s (tried again while the corpse is there), and the target is cleared so the next corpse is
+    // picked at once and nothing waits for him. A real player or commander loot order (a peek at the stack's order mark,
+    // never the entry's provenance flag), the run's own loot rows and the open world keep the old walk. A walk already
+    // under way is asked again at most once a second (the guarded sleep is capped at kLootWalkWakeRecheckMs and the
+    // running spline is not relaunched): a pack that wandered into the way stops the bot's own spline and drops the
+    // loot. No line in chat.
+    LootObjectStack* lootStack = AI_VALUE(LootObjectStack*, "available loot");
     uint32 orderedItem = 0;
-    bool const orderedLoot = loot.playerOrder ||
+    bool const orderedLoot = (lootStack && lootStack->HasPlayerOrder(loot.guid)) ||
         TortoiseBots::RemoteCommander::LootOrders().Watching(tbhost::GuidKey(bot->GetGUID()),
             tbhost::GuidKey(loot.guid), orderedItem);
     bool const wakeGuard = ai::LootWalkWakeGuardApplies(
@@ -8805,18 +8809,29 @@ bool MoveToLootAction::Execute(Event& event)
             wakeAsked = true;
             if (refused)
             {
-                bool const walking = bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized();
-                if (sameLoot && wakeWalkLaunched && walking)
+                bool const splineRunning = bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized();
+                if (ai::LootWalkOwnSpline(sameLoot, wakeWalkLaunched, wakeSplineId, splineRunning,
+                        splineRunning ? bot->movespline->GetId() : 0))
                     ai->StopMoving();
-                if (LootObjectStack* lootStack = AI_VALUE(LootObjectStack*, "available loot"))
-                    lootStack->Abandon(loot.guid);
+                bool const wonFetch = lootStack && lootStack->HasWonLootFetch(loot.guid);
+                if (lootStack)
+                {
+                    if (wonFetch)
+                        lootStack->HoldWonLootFetch(loot.guid);
+                    else
+                        lootStack->Abandon(loot.guid);
+                }
                 context->GetValue<LootObject>("loot target")->Set(LootObject());
                 wakeLootGuid = ObjectGuid();
                 wakeAskMs = 0;
                 wakeAsked = false;
                 wakeWalkLaunched = false;
+                wakeSplineId = 0;
                 sLog.outDebug("[BOT LOOT] %s: dropping loot guid=%llu whose walk wakes an idle pack",
                     (bot->GetName().c_str()), (unsigned long long)tbhost::GuidKey(loot.guid));
+                TortoiseBots::RunTraceService::Instance().NoteReactionStep(ai, getName(),
+                    std::string("loot-wake drop guid=") + std::to_string(tbhost::GuidKey(loot.guid)) +
+                    (wonFetch ? " won-fetch hold" : " own-walk abandon"));
                 return false;
             }
         }
@@ -8827,6 +8842,7 @@ bool MoveToLootAction::Execute(Event& event)
         wakeAskMs = 0;
         wakeAsked = false;
         wakeWalkLaunched = false;
+        wakeSplineId = 0;
     }
 
     if (ai->HasStrategy("debug move", BotState::BOT_STATE_NON_COMBAT) || ai->HasStrategy("debug loot", BotState::BOT_STATE_NON_COMBAT))
@@ -8839,9 +8855,25 @@ bool MoveToLootAction::Execute(Event& event)
     bool los = sServerFacade.IsWithinLOSInMap(bot, wo);
     float dist = sServerFacade.GetDistance2d(bot, wo);
     bool const sameFloorLos = los && absDz <= INTERACTION_DISTANCE;
-    bool moved = sameFloorLos ? MoveNear(wo, sPlayerbotAIConfig.contactDistance) : MoveTo(WorldPosition(wo));
-    if (wakeGuard)
-        wakeWalkLaunched = wakeLootGuid == loot.guid && moved;
+    bool const splineRunning = bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized();
+    bool const ownWalkUnderWay = wakeGuard && splineRunning &&
+        ai::LootWalkOwnSpline(wakeLootGuid == loot.guid, wakeWalkLaunched, wakeSplineId, splineRunning,
+            bot->movespline->GetId());
+    bool moved = true;
+    if (!ownWalkUnderWay)
+    {
+        moved = sameFloorLos ? MoveNear(wo, sPlayerbotAIConfig.contactDistance) : MoveTo(WorldPosition(wo));
+        if (wakeGuard)
+        {
+            wakeWalkLaunched = wakeLootGuid == loot.guid && moved;
+            wakeSplineId = wakeWalkLaunched && bot->movespline && bot->movespline->Initialized() &&
+                !bot->movespline->Finalized() ? bot->movespline->GetId() : 0;
+        }
+    }
+    // MEDIUM 2: a guarded own loot walk sleeps at most 1 s at a time (WaitForReach otherwise sleeps the whole spline,
+    // up to maxWaitForMove), so a patrol that enters the way is seen; the re-run keeps the running spline above.
+    if (wakeGuard && wakeWalkLaunched)
+        SetDuration(ai::LootWalkWakeSleepMs(GetDuration()));
 
     // Bounded give-up: a corpse or object the bot cannot path to must not pin the loot
     // chain (and with it the next pull) indefinitely. Count failed approaches
@@ -8852,7 +8884,6 @@ bool MoveToLootAction::Execute(Event& event)
     // is retried.
     if (!moved || StuckOnApproach(loot.guid, dist3d))
     {
-        LootObjectStack* lootStack = AI_VALUE(LootObjectStack*, "available loot");
         if (lootStack)
         {
             lootStack->NoteApproachFailure(loot.guid);

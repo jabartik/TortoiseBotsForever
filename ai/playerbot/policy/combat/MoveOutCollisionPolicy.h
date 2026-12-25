@@ -62,4 +62,19 @@ namespace ai
     {
         return !sameTarget || !asked || nowMs - lastMs >= kLootWalkWakeRecheckMs;
     }
+
+    // A guarded own loot walk sleeps at most kLootWalkWakeRecheckMs at a time, so a patrol that enters the way mid-walk
+    // is seen: a walk under about 3 s otherwise slept through its whole spline without asking again.
+    inline std::uint32_t LootWalkWakeSleepMs(std::uint32_t durationMs)
+    {
+        return durationMs < kLootWalkWakeRecheckMs ? durationMs : kLootWalkWakeRecheckMs;
+    }
+
+    // The bot's own loot spline still runs: the spline id it launched is still the core's current spline. A run's
+    // come/loot walk that replaced it while the old loot target is set must neither be stopped nor kept by the guard.
+    inline bool LootWalkOwnSpline(bool sameTarget, bool launched, std::uint32_t launchedSplineId,
+        bool splineRunning, std::uint32_t splineId)
+    {
+        return sameTarget && launched && splineRunning && launchedSplineId != 0 && splineId == launchedSplineId;
+    }
 }
