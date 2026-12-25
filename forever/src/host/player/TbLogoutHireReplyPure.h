@@ -43,7 +43,7 @@ inline std::string HireLogoutReply(std::string const& botName, HireLogoutOutcome
 
 // A join or login refusal written for the `.tb` surface, said to a player who is no GameMaster: a `.tb` hint becomes what
 // he can type, or goes. The phrases are BotMgr's own (forever/tools/test_alt_bots_wiring.py holds them together).
-inline std::string PlayerJoinWords(std::string text, std::string const& botName)
+inline std::string PlayerJoinWords(std::string text, std::string const& botName, bool hired = false)
 {
     auto swap = [&text](std::string const& from, std::string const& to)
     {
@@ -51,9 +51,11 @@ inline std::string PlayerJoinWords(std::string text, std::string const& botName)
         if (pos != std::string::npos)
             text.replace(pos, from.size(), to);
     };
-    // A bot that logs out leaves its party, so the add after it finds it free.
-    swap("the bot is already in another party (use .tb ungroup first)", botName + " is already in another party: .bot logout " +
-        botName + " frees it, then .bot add " + botName + " brings it to you");
+    // A bot that logs out leaves its party, so the add after it finds it free. A hire that logs out, or leaves a party, is
+    // dismissed and its character deleted: no command moves it, so none is named.
+    swap("the bot is already in another party (use .tb ungroup first)", botName + " is already in another party: " +
+        (hired ? "a hire is dismissed if it leaves a party, so it stays there"
+            : ".bot logout " + botName + " frees it, then .bot add " + botName + " brings it to you"));
     swap(" (.tb login <bot> <master> joins a raid)", "");
     swap(": .tb login <bot> <master> makes a raid", "");
     swap(" (.tb group or .tb party add to a raid)", "");

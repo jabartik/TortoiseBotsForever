@@ -200,10 +200,14 @@ class Config(unittest.TestCase):
 class PlayerAnswers(unittest.TestCase):
     def test_a_player_is_told_no_tb_command(self):
         cmd = read("forever/src/host/player/TbPlayerCmd.cpp")
-        for verb, name in (('"add", "takeback-refused"', "entry->Name"), ('"add", "login-refused"', "entry->Name"),
-                           ('"invite", "refused"', "bot->GetName()")):
-            self.assertIn("Refuse(player, %s, caller.gm ? error : playercmd::PlayerJoinWords(error, %s));" % (verb, name), cmd)
-        self.assertIn("text = playercmd::PlayerJoinWords(text, bot->GetName());", cmd)
+        # every call says whether the bot is a hire: a hire is never told to log out (that deletes it)
+        hired = "HireLifecycle::Instance().IsHired(%s)"
+        for verb, name, guid in (('"add", "takeback-refused"', "entry->Name", "guid"),
+                                 ('"add", "login-refused"', "entry->Name", "guid"),
+                                 ('"invite", "refused"', "bot->GetName()", "bot->GetGUID()")):
+            self.assertIn("Refuse(player, %s, caller.gm ? error : playercmd::PlayerJoinWords(error, %s, %s));"
+                          % (verb, name, hired % guid), cmd)
+        self.assertEqual(cmd.count("text = playercmd::PlayerJoinWords(text, bot->GetName(), %s);" % (hired % "bot->GetGUID()")), 2)
         self.assertIn("PlayerUngroupWords(", read("forever/src/host/player/TbPlayerCmdRun.cpp"))
         # the phrases the rewrite looks for are the ones BotMgr writes
         mgr = read("forever/src/TbBotMgr.cpp")

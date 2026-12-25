@@ -83,6 +83,27 @@ inline void Stamp(BotLog& log, LineKind kind, std::int64_t nowMs)
     log.lastMs[static_cast<std::size_t>(kind)] = nowMs;
 }
 
+// What the healers of one party or raid said last: the kind's time and speaker.
+struct GroupLog
+{
+    BotLog said;
+    std::array<std::uint64_t, kLineKindCount> speaker{};
+};
+
+// One limit for all healers of a party or raid: a kind of healer line said by one is not said again by another within
+// the single-bot window. The kinds do not block each other, and the same healer is bound by his own log only.
+inline bool GroupLineFree(GroupLog const& log, LineKind kind, std::uint64_t botGuid, std::int64_t nowMs)
+{
+    std::size_t const i = static_cast<std::size_t>(kind);
+    return !IsHealerLine(kind) || log.speaker[i] == botGuid || CooldownElapsed(log.said.lastMs[i], nowMs);
+}
+
+inline void NoteGroupLine(GroupLog& log, LineKind kind, std::uint64_t botGuid, std::int64_t nowMs)
+{
+    Stamp(log.said, kind, nowMs);
+    log.speaker[static_cast<std::size_t>(kind)] = botGuid;
+}
+
 // One line per bot per 60 s. The times are seconds, the unit of time(0) and of the handout/loot actions.
 inline bool RepeatLineDue(std::int64_t lastSec, std::int64_t nowSec, std::int64_t repeatSec)
 {
@@ -183,8 +204,10 @@ struct ReadyReading
 };
 
 // Returns the speaker's guid when every tracked healer still in the party is alive and over 80% mana; clears the
-// tracked list then. A tracked healer that left the party or died drops out. 0: no line.
-inline std::uint64_t ConsumeReady(ReadyState& state, std::vector<ReadyReading> const& readings)
+// tracked list then. A tracked healer that left the party or died drops out. 0: no line. While another healer's
+// "Ready." holds the group's window, the list is kept and the line comes when the window ends.
+inline std::uint64_t ConsumeReady(ReadyState& state, std::vector<ReadyReading> const& readings,
+    GroupLog const& said = GroupLog(), std::int64_t nowMs = 0)
 {
     if (state.spoken.empty())
         return 0;
@@ -208,6 +231,8 @@ inline std::uint64_t ConsumeReady(ReadyState& state, std::vector<ReadyReading> c
             return 0;
     }
     std::uint64_t const speaker = state.spoken.back();
+    if (!GroupLineFree(said, LineKind::HealerReady, speaker, nowMs))
+        return 0;
     state.spoken.clear();
     return speaker;
 }

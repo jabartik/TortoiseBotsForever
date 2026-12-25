@@ -414,7 +414,8 @@ void ApplyPartyAction(ObjectGuid commander, Meta const& m, L::End end, Group* gr
                 }
             std::vector<ObjectGuid> leaving;
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
-                if (L::ReleaseTakes(BotMgr::Instance().IsBot(slot.guid), HiredByCommander(slot.guid, commander)))
+                // Anybody's hire stays: a removed hire is dismissed and its character deleted.
+                if (L::ReleaseTakes(BotMgr::Instance().IsBot(slot.guid), HireLifecycle::Instance().IsHired(slot.guid)))
                     leaving.push_back(slot.guid);
             for (ObjectGuid const& guid : leaving)
                 if (group->IsMember(guid))
