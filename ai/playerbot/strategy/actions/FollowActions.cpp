@@ -156,14 +156,16 @@ bool FollowAction::Execute(Event& event)
             if (!Formation::IsNullLocation(loc) && loc.mapId != -1)
             {
                 // #1265: a slot the station refused (an idle enemy would wake at it) is no follow spot either: beside a
-                // standing player with the bot in station reach a player-led bot stops; otherwise it follows behind the
-                // leader (angle pi; 0 is in front of him, toward the next pack) at the ordinary follow distance.
+                // standing player with the bot in station reach a player-led bot stops and looks again soon; otherwise
+                // it follows behind the leader (angle pi; 0 is in front of him, toward the next pack) at the ordinary
+                // follow distance.
                 FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
                 if (stationStop)
                 {
                     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
                         ai->StopMoving();
                     moved = true;
+                    SetDuration(ai->GetAIInternalUpdateDelay());
                 }
                 else if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())
                     moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));

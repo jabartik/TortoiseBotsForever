@@ -38,6 +38,9 @@ int main()
         changed.afloat = true; // swimming, or on a lift
         CHECK(!offlevel::Off(changed, others));
         changed = fell;
+        changed.reachable = true; // somebody is fighting it down there: no teleport out of a fight it is in
+        CHECK(!offlevel::Off(changed, others));
+        changed = fell;
         changed.leadAfloat = true; // Blackfathom Deeps: the lead bot dives, the last bot ashore reads no path
         CHECK(!offlevel::Off(changed, others));
     }

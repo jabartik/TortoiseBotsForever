@@ -41,7 +41,7 @@ relates_to:
 | `AiPlayerbot.FankrissSwapStacks` | `5` | int | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.PatchwerkOpeningDelay` | `4` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.DungeonRunLinkedDeath` | `0` | bool | yes | `ai/playerbot/strategy/values/AoeValues.cpp`, `ai/playerbot/strategy/values/DpsTargetValue.cpp`, `forever/src/host/run/TbRunFacts.cpp` +1 more |
-| `AiPlayerbot.DungeonRunAuraTactics` | `1` | bool | yes | `ai/playerbot/strategy/values/PartyMemberToDispel.cpp`, `forever/src/host/TbHostBossPlanFight.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
+| `AiPlayerbot.DungeonRunAuraTactics` | `1` | bool | yes | `ai/playerbot/strategy/values/PartyMemberToDispel.cpp`, `ai/playerbot/strategy/values/TankTargetValue.cpp`, `forever/src/host/TbHostBossPlanFight.cpp` +1 more |
 | `AiPlayerbot.DungeonRunRaidAuraTactics` | `0` | bool | yes | `ai/playerbot/strategy/values/PartyMemberToDispel.cpp`, `forever/src/host/TbHostBossPlanFight.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunAuraGatedTargets` | `0` | bool | yes | `ai/playerbot/strategy/actions/AttackAction.cpp`, `ai/playerbot/strategy/actions/GenericSpellActions.cpp`, `ai/playerbot/strategy/values/PartyMemberToHeal.cpp` +1 more |
 | `AiPlayerbot.DungeonRunRespawnNest` | `0` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
@@ -64,7 +64,7 @@ relates_to:
 | `AiPlayerbot.DungeonRunTankPostKeepsUnit` | `0` | bool | yes | `ai/playerbot/strategy/values/TankTargetValue.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
 | `AiPlayerbot.DungeonRunTankPostWaits` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunTankPostHealers` | `0` | bool | yes | `forever/src/host/TbHostBossPlanFight.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
-| `AiPlayerbot.DungeonRunSeekAura` | `0` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/TbHostBossPlanFight.cpp`, `forever/src/slice/SliceBossTactics.cpp` |
+| `AiPlayerbot.DungeonRunSeekAura` | `0` | bool | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/strategy/values/NearestGameObjects.cpp`, `forever/src/host/TbHostBossPlanFight.cpp` +1 more |
 | `AiPlayerbot.DungeonRunSeekPullCycle` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunSeekSonMeet` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
 | `AiPlayerbot.DungeonRunSeekTakeEdge` | `0` | bool | no | **not wired** — nothing in the Forever build reads it |
@@ -367,7 +367,7 @@ relates_to:
 | `AiPlayerbot.GroupMemberGatheringDistanceWithActiveMaster` | `5.0` | float | yes | `ai/playerbot/strategy/actions/AddLootAction.cpp` |
 | `AiPlayerbot.FleeDistance` | `8.0` | float | yes | `ai/playerbot/AvoidAoePolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +2 more |
 | `AiPlayerbot.TooCloseDistance` | `5.0` | float | yes | `ai/playerbot/AvoidAoePolicy.h`, `ai/playerbot/FleeManager.cpp`, `ai/playerbot/TravelNode.cpp` +9 more |
-| `AiPlayerbot.MeleeDistance` | `1.5` | float | yes | `ai/playerbot/strategy/actions/MovementActions.cpp`, `ai/playerbot/strategy/actions/ReachTargetActions.cpp`, `ai/playerbot/strategy/actions/ReachTargetActions.h` +4 more |
+| `AiPlayerbot.MeleeDistance` | `1.5` | float | yes | `ai/playerbot/strategy/actions/MovementActions.cpp`, `ai/playerbot/strategy/actions/ReachTargetActions.cpp`, `ai/playerbot/strategy/actions/ReachTargetActions.h` +5 more |
 | `AiPlayerbot.FollowDistance` | `1.5` | float | yes | `ai/playerbot/FleeManager.cpp`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/MovementActions.cpp` +2 more |
 | `AiPlayerbot.RaidFollowDistance` | `4.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/values/Formations.cpp`, `ai/playerbot/strategy/values/MaintenanceValues.h` +1 more |
 | `AiPlayerbot.WanderMinDistance` | `5.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp` |
@@ -668,7 +668,7 @@ relates_to:
 | `AiPlayerbot.RaidBossDiagnostics` | `0` | bool | yes | `ai/playerbot/CastCancelLog.cpp`, `forever/src/slice/SliceVictimEscape.cpp` |
 | `AiPlayerbot.CastEvents` | `0` | bool | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
 | `AiPlayerbot.CastEventWindowSeconds` | `60` | int | yes | `ai/playerbot/PlayerbotAISpells.cpp` |
-| `AiPlayerbot.ReactionMetrics` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAISpells.cpp`, `ai/playerbot/strategy/actions/GenericSpellActions.cpp` +2 more |
+| `AiPlayerbot.ReactionMetrics` | `0` | bool | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAISpells.cpp`, `ai/playerbot/strategy/actions/GenericSpellActions.cpp` +4 more |
 | `AiPlayerbot.AllowedLogFiles` | `bot_events.csv,deaths.csv` | string | yes | the config accessor (`PlayerbotAIConfig.cpp:1458`) |
 | `AiPlayerbot.LogRetentionDays` | `3` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.UpdateCheck` | `1` | bool | yes | `forever/src/host/TbUpdateCheck.cpp` |

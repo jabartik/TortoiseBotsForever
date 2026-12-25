@@ -17,7 +17,7 @@ void CombatRogueStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
         "expose armor",
         NextAction::array(0, new NextAction("expose armor", ACTION_HIGH), NULL)));
 
-    // Opt-in (TortoiseBots.Run.RogueShank): Shank goes ahead of Riposte,
+    // TortoiseBots.Run.RogueShank (on by default): Shank goes ahead of Riposte,
     // Slice and Dice, Death Mark, Eviscerate and the builders, and behind the
     // combat cooldowns (Karrz's classic list). The trigger is the key gate.
     triggers.push_back(new TriggerNode(

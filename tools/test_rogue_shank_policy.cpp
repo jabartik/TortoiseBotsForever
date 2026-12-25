@@ -1,7 +1,7 @@
 // Standalone check for runtime/policy/class/RogueShankPolicy.h:
 //   g++ -std=c++17 -Wall -Wextra tools/test_rogue_shank_policy.cpp -o /tmp/test_rogue_shank && /tmp/test_rogue_shank
 //
-// Rogue Shank (TortoiseBots.Run.RogueShank, off by default): the off-hand
+// Rogue Shank (TortoiseBots.Run.RogueShank, on by default): the off-hand
 // strike that generates energy is used only while fighting, out of stealth,
 // with a weapon in the off hand, a live target in the spell's range, and
 // 5-80 energy. Key off changes nothing.

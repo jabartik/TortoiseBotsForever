@@ -50,6 +50,7 @@ ObjectGuid OwnerBeforeRun(ObjectGuid bot);
 bool BotInRunWalk(Player* bot);
 bool BotRunTankInInstance(Player* bot);                         // BotCommands::IsRunTankInInstance (the run's IsTankMember, on the plan's map, in the run's instance)
 bool BotRunKillFirst(Player* bot, uint32_t entry);              // BotCommands::IsRunKillFirst (the plan's kill_first list)
+bool BotRunNoDrink(Player* bot, uint32_t manaPct);              // DungeonRun::GatherNoDrink for the bot's run
 bool BotRunPullShotStop(Player* bot);                           // the running run's current row is a `pull` with kPlanFlagPullShotStop
 std::vector<uint32_t> const* BotRunArmedTriggers(Player* bot);  // BotCommands::RunArmedAreaTriggers (null: none armed)
 void BotRunNoteTriggerFired(Player* bot, uint32_t id);          // BotCommands::NoteRunAreaTriggerFired (the run disarms it for good)

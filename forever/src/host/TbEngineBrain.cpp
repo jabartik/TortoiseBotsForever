@@ -8,6 +8,7 @@
 //   Destroy = PlayerbotAIAdapter::Shutdown         (runtime/PlayerbotAIAdapter.cpp:149-158)
 // See forever/docs/SLICE1-R5-NOTES.md.
 #include "host/TbCoreGlue.h"
+#include "host/cmd/TbArena.h"
 #include "host/TbIdCheck.h"
 #include "TbEngineBrain.h"
 #include "TbBotSession.h"
@@ -583,6 +584,13 @@ void NoteBotLevelChanged(Player* bot)
     travelTarget->SetExpireIn(1000);
 }
 
+bool FollowsNow(Player* bot)
+{
+    PlayerbotAI* const pai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr;
+    return pai && pai->HasStrategy("follow", BotState::BOT_STATE_NON_COMBAT) &&
+        !pai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) && !pai->HasStrategy("guard", BotState::BOT_STATE_NON_COMBAT);
+}
+
 bool HasPinnedTravelTarget(Player* bot)
 {
     if (!bot)
@@ -1028,7 +1036,8 @@ void Tick(Brain* brain, uint32 diff)
         // #215: during a ride (waiting at the dock, stepping onto the deck, aboard) the ride alone moves the bot: the
         // engine's follow walked it off the dock and out of the deck in world space. A fight still gets the engine.
         TortoiseBots::perfguard::Work("engine", "ai", "");
-        if (!tbhost::ride::HoldsMovement(brain->bot) || brain->bot->IsInCombat())
+        // `.tb spellcheck` casts for the bot: the engine would add its own debuffs, moves and spells to the measurement.
+        if (!TortoiseBots::arena::HoldsAi(brain->bot) && (!tbhost::ride::HoldsMovement(brain->bot) || brain->bot->IsInCombat()))
             brain->ai->UpdateAI(diff, false);
         NoteCastStart(brain);
         if (ai::Value<ai::TravelTarget*>* tv = brain->ai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target"))
@@ -1505,7 +1514,39 @@ std::vector<std::string> TakeReactionMetricLines()
     std::vector<std::string> lines = ai::reaction::FormatWindowLines(agg.TakeSnapshot());
     for (std::string& line : ai::reaction::FormatKickWindowLines(agg.TakeKickSnapshot()))
         lines.push_back(std::move(line));
+    for (std::string& line : ai::reaction::FormatHazardWindowLines(agg.TakeHazardSnapshot()))
+        lines.push_back(std::move(line));
     return lines;
+}
+
+void NoteHazardDamage(Player* victim, uint32 spellId, uint32 damage)
+{
+    if (!g_configReady || !sPlayerbotAIConfig.reactionMetrics || !victim || !spellId || !damage)
+        return;
+    if (PlayerbotAI* const ai = GET_PLAYERBOT_AI(victim))
+        ai->NoteReactionHazardDamage(spellId, damage);
+}
+
+std::vector<std::string> TakeHazardStayLines()
+{
+    if (!g_configReady || !sPlayerbotAIConfig.reactionMetrics)
+        return {};
+    return ai::reaction::GlobalReactionAggregator().TakeHazardLines();
+}
+
+std::string TakeHazardRunLine(std::vector<ObjectGuid> const& bots, bool runEnds)
+{
+    if (!g_configReady || !sPlayerbotAIConfig.reactionMetrics)
+        return {};
+    std::vector<std::uint64_t> keys;
+    for (ObjectGuid const& guid : bots)
+    {
+        keys.push_back(guid.GetCounter());
+        if (runEnds)
+            if (PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(guid))
+                ai->CloseReactionHazard();
+    }
+    return ai::reaction::FormatHazardRunLine(ai::reaction::GlobalReactionAggregator().TakeHazardLongest(keys));
 }
 }
 }
@@ -1565,6 +1606,7 @@ void ApplyBotXpRate(Player*, uint32&) {}
 void NoteBotLevelChanged(Player*) {}
 bool HasActiveTravelTarget(Player*) { return false; }
 bool HasPinnedTravelTarget(Player*) { return false; }
+bool FollowsNow(Player*) { return false; }
 void HoldMovement(Player*, MovementOrder const&) {}
 TbTravelOutcome StartPinnedTravel(Player*, uint32, float, float, float)
 {
@@ -1583,6 +1625,9 @@ bool RunAction(Player*, char const*, char const*) { return false; }
 bool RaiseTrigger(Player*, char const*, WorldPacket const&) { return false; }
 void DumpActionCounts() {}
 std::vector<std::string> TakeReactionMetricLines() { return {}; }
+void NoteHazardDamage(Player*, uint32, uint32) {}
+std::vector<std::string> TakeHazardStayLines() { return {}; }
+std::string TakeHazardRunLine(std::vector<ObjectGuid> const&, bool) { return {}; }
 }
 }
 

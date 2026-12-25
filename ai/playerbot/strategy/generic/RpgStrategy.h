@@ -84,8 +84,6 @@ namespace ai
         }
         virtual std::vector<std::string> GetRelatedStrategies() { return { "rpg" }; }
 #endif
-    private:
-        virtual void InitNonCombatTriggers(std::list<TriggerNode*>& triggers) override;
     };
 
     class RpgMaintenanceStrategy : public Strategy

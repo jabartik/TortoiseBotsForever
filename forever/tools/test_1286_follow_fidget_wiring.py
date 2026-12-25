@@ -43,7 +43,7 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
     def test_a_slot_by_an_idle_enemy_is_refused_in_a_server_led_dungeon_run(self):
         # #1265: the station reads the leash's idle enemies and the follow takes no refused slot.
         station = RANGE_TRIGGERS[RANGE_TRIGGERS.index("class FormationStationTrigger"):]
-        self.assertLess(station.index("FormationIdlePacksRead(ai, bot, idle);"),
+        self.assertLess(station.index("FormationIdlePacksRead(ai, bot, followTarget, idle);"),
                         station.index("FormationStationSafeSlot(x, y, z, leaderX, leaderY, leaderZ, idle.data(), idle.size(),"))
         self.assertIn("FormationTakenSpotsRead(bot, taken);", station)
         self.assertIn("taken.data(), taken.size(), memory.sight,", station)  # the rays are kept over ticks
@@ -56,8 +56,8 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         reach = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
         read = reach[reach.index("void ai::FormationIdlePacksRead("):]
         read = read[:read.index("\n}\n")]
-        self.assertIn("!bot->GetMap()->IsDungeon() || bot->GetMap()->IsRaid()", read)
-        self.assertIn("TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed", read)
+        self.assertIn("FormationPlayerLedScope(ai, bot)", read)
+        self.assertIn("TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed", read)
         self.assertIn("StandLeashIdlePacksOf(ai, bot, out);", read)
         end = reach[reach.index("void ai::FormationEndSlotMove("):]
         end = end[:end.index("\n}\n")]
@@ -68,7 +68,7 @@ class FollowDeadZoneWiringTest(unittest.TestCase):
         self.assertIn("FormationStationKeepsRefusedSpot(", follow)
         # the refused slot's follow is behind the leader at the ordinary distance: angle 0 is in front of him
         at = follow.index("if (station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial())")
-        call = follow[at:follow.index("else", at)]
+        call = follow[at:follow.index("formation->getOffset()", at)]
         self.assertIn('moved = Follow(followTarget, ai->GetRange("follow"), static_cast<float>(M_PI));', call)
         self.assertNotIn("Follow(followTarget, 0, 0)", call)
 

@@ -13,6 +13,7 @@
 #include "playerbot/policy/move/LeadRoutePolicy.h"
 #include "playerbot/policy/combat/RangedApproachPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
+#include "playerbot/policy/heal/HealSightWalkPolicy.h"   // RangedSightClock
 #include "../../../../runtime/StayArrivalPolicy.h"
 #include "../../../../runtime/IdleClearPolicy.h"
 
@@ -142,6 +143,8 @@ namespace ai
             placeUnstick = other.placeUnstick;
             stayWalk = other.stayWalk;
             formationStation = other.formationStation;
+            formationPacks = other.formationPacks;
+            formationStand = other.formationStand;
             idleClear = other.idleClear;
             movementReasonLog = other.movementReasonLog;
             rangedLosSearch = other.rangedLosSearch;
@@ -150,6 +153,8 @@ namespace ai
             reachWalkTarget = other.reachWalkTarget;
             reachWalkSight = other.reachWalkSight;
             reachWalkHealPick = other.reachWalkHealPick;
+            reachWalkHostile = other.reachWalkHostile;
+            sightClock = other.sightClock;
             healSightRefused = other.healSightRefused;
             healSightRefusedMs = other.healSightRefusedMs;
             reachWalkEndX = other.reachWalkEndX;
@@ -187,6 +192,7 @@ namespace ai
             movePathType = 0;
             splineId = 0;
             reachWalkSplineId = 0;
+            sightClock = RangedSightClock();
             splineTravel = false;
             splineWalk = false;
             travelDestSet = false;
@@ -291,6 +297,8 @@ namespace ai
         // True when it is a healer's walk into sight of a friend (HealSightWalkPolicy.h); its end point.
         bool reachWalkSight = false;
         bool reachWalkHealPick = false; // the walk is to the heal pick: it ends when the pick moves on
+        bool reachWalkHostile = false;  // a ranged damage dealer's walk into sight of his target (RangedSightSupervise)
+        RangedSightClock sightClock;    // how long that target has been out of sight
         ObjectGuid healSightRefused;    // the friend whose sight walk was last refused, and when
         uint32 healSightRefusedMs = 0;
         float reachWalkEndX = 0.0f;
@@ -377,6 +385,10 @@ namespace ai
         // its trigger, its action and the follow action's yield. clear() leaves
         // it alone: a move's clear must not lose the hysteresis mid-walk.
         FormationStationMemory formationStation;
+        // A player's party's kept unit read for the slot (FormationPackRead); clear() leaves it alone too.
+        FormationPackRead formationPacks;
+        // How long the real player who leads has stood (FormationPlayerStandTick); clear() leaves it alone.
+        FormationPlayerStand formationStand;
         // TortoiseBots.Run.HoldClearOfIdle: the released stand fight watched, its stall clock and the last engage look. clear() leaves it alone.
         ai::IdleClearMemory idleClear;
         // The movement reason log's rate limit (MovementReasonLogPolicy.h).

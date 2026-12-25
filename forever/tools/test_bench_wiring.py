@@ -75,6 +75,45 @@ class BenchWiringTest(unittest.TestCase):
         dmg_body = arena_cpp[arena_cpp.index("void OnDamage("):arena_cpp.index("} // namespace arena")]
         self.assertLess(dmg_body.index("g_activeBenches.load("), dmg_body.index("FightsMutex()"))
 
+    def test_travel_waits_for_a_bot_in_far_teleport(self):
+        arena_cpp = read("forever/src/host/cmd/TbArena.cpp")
+        tick = arena_cpp[arena_cpp.index("void TickFight("):arena_cpp.index("} // namespace\n\nbool HandleArena(")]
+        lost = tick[tick.index("if (!bot)"):tick.index("if (!fight.pet && HasLivingPet(bot))")]
+        # A far teleport hides the bot from FindPlayer: only the travel phase may wait, and it looks for the connected bot first.
+        for token in ("fight.phase == Phase::Travel", "ObjectAccessor::FindConnectedPlayer(fight.botGuid)",
+                      "->IsBeingTeleported()", "fight.travelMs += diff;", "StillOnTheWay("):
+            self.assertIn(token, lost)
+        self.assertLess(lost.index("StillOnTheWay("), lost.index("EndGone(fight, "))
+
+    def test_catch_up_leaves_an_arena_bot_alone(self):
+        mgr = read("forever/src/TbBotMgr.cpp")
+        think = mgr[mgr.index("void BotMgr::Think("):]
+        gate = "!tbhost::catchup::CatchUpMayPullBot(sameMap, false, TortoiseBots::arena::Holds(me->GetGUID()))"
+        self.assertIn(gate, think)
+        # Before every branch that teleports: the portal follow and the landing beside the master.
+        self.assertLess(think.index(gate), think.index("FollowThroughPortal(bot, me, master)"))
+        self.assertLess(think.index(gate), think.index("me->TeleportTo(landing)"))
+        engine, stubs = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")
+        self.assertIn("bool Holds(ObjectGuid bot)", engine)
+        self.assertIn("bool Holds(ObjectGuid /*bot*/)", stubs)
+
+    def test_the_ready_slot_is_checked_before_the_dummy_spawns(self):
+        arena_cpp = read("forever/src/host/cmd/TbArena.cpp")
+        tick = arena_cpp[arena_cpp.index("void TickFight("):arena_cpp.index("bool Launch(")]
+        ready = tick[tick.index("if (fight.phase == Phase::Ready)"):tick.index("fight.phase = Phase::Fight;")]
+        self.assertIn("kSlotArriveYd", ready)
+        self.assertIn("fight.movedAway = true;", ready)
+        self.assertLess(ready.index("bot-left-the-arena"), ready.index("SpawnAndEngage("))
+
+    def test_every_gone_end_logs_its_reason(self):
+        arena_cpp = read("forever/src/host/cmd/TbArena.cpp")
+        helper = arena_cpp[arena_cpp.index("void EndGone("):arena_cpp.index("void TickFight(")]
+        self.assertIn('"[ARENA] gone bot={} reason={}', helper)
+        # The helper is the only way to end a fight as gone.
+        self.assertEqual(arena_cpp.count("Finish(fight, Outcome::Gone"), 1)
+        for reason in ('"bot-not-in-world"', '"travel-timeout"', '"no-spawn"'):
+            self.assertIn("EndGone(fight, " + reason, arena_cpp)
+
     def test_give_up_paths_exempt_ordered_training_dummy(self):
         for rel in (
             "ai/playerbot/strategy/triggers/StuckTriggers.h",
@@ -90,9 +129,38 @@ class BenchWiringTest(unittest.TestCase):
         self.assertIn(".tb arena <bot> dummy", read("docs/server/admin-commands.md"))
         self.assertIn(".tb arena <bot> dummy", read("forever/docs/TB-COMMANDS.md"))
 
+    def test_spell_check_is_gm_only_and_holds_the_ai(self):
+        scripts = read("forever/src/TbScripts.cpp")
+        self.assertIn('{ "spellcheck", TortoiseBots::arena::HandleSpellCheck, rbac::RBAC_PERM_COMMAND_GM, Console::Yes }', scripts)
+        brain = read("forever/src/host/TbEngineBrain.cpp")
+        self.assertIn("!TortoiseBots::arena::HoldsAi(brain->bot) &&", brain)
+        engine = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")[0]
+        handle = engine[engine.index("bool HandleSpellCheck("):engine.index("bool HoldsAi(")]
+        self.assertIn('"player-bot"', handle)
+        self.assertIn('"in-a-run"', handle)
+        # The bot is beside the dummy before anything moves it or attacks.
+        tick = engine[engine.index("if (fight.check)\n    {\n        Creature* dummy"):]
+        self.assertLess(tick.index("bot->GetMap() != dummy->GetMap()"), tick.index("spellcheck::Step("))
+        self.assertLess(tick.index("run::BotInLiveRun(bot)"), tick.index("spellcheck::Step("))
+        hit = engine[engine.index("void OnHitOutcome("):engine.index("void OnDamageSpell(")]
+        self.assertIn("spellcheck::OnHit(", hit)
+        self.assertIn("spellcheck::OnDamage(", engine[engine.index("void OnDamageSpell("):])
+        for rel in ("docs/server/admin-commands.md", "forever/docs/TB-COMMANDS.md"):
+            self.assertIn(".tb spellcheck <bot>", read(rel), rel)
+
+    def test_spell_check_prints_its_one_verdict(self):
+        cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")
+        # Before the casts and after them, both with the compiled-in reference; no second judgement or line beside it.
+        self.assertEqual(cpp.count("SpellVerdict(s.botName, bot->GetLevel(),"), 2)
+        self.assertEqual(cpp.count("s.data, TheReference(), "), 2)
+        self.assertIn("Report(s, line.text);", cpp)
+        for own in ("CheckData(", "Judge(", "ResultLine(", "DataLine("):
+            self.assertNotIn(own, cpp)
+
     @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
     def test_pure_checks_build_and_pass(self):
-        for rel in ("forever/tools/test_arena_pure.cpp", "forever/tools/test_bench_pure.cpp"):
+        for rel in ("forever/tools/test_arena_pure.cpp", "forever/tools/test_bench_pure.cpp",
+                    "forever/tools/test_spell_check_pure.cpp"):
             with tempfile.TemporaryDirectory() as tmp:
                 binary = Path(tmp) / Path(rel).stem
                 build = subprocess.run(

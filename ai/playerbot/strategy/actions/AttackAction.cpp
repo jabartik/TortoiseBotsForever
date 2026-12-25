@@ -27,6 +27,8 @@
 #include "../../../../runtime/PetEngagePolicy.h"
 #include "../../../../runtime/policy/pet/PetAttackTargetPolicy.h"
 
+#include "playerbot/strategy/actions/BossTacticsActions.h"
+
 using namespace ai;
 
 namespace
@@ -320,7 +322,7 @@ bool AttackAction::CanPetAttack(PlayerbotAI* ai, Pet* pet, Unit* target)
         return false;
 
     // Don't send the pet to attack if waiting for attack
-    if (WaitForAttackStrategy::ShouldWait(ai))
+    if (WaitForAttackStrategy::ShouldWait(ai) || GuideHoldsTarget(ai))
         return false;
 
     // An ordered pull holds the pet even when the wait clock does not run
@@ -458,7 +460,7 @@ bool AttackAction::Attack(Player* requester, Unit* target, float maxDistance, bo
             }
         }
 
-        const bool isWaitingForAttack = WaitForAttackStrategy::ShouldWait(ai);
+        const bool isWaitingForAttack = WaitForAttackStrategy::ShouldWait(ai) || GuideHoldsTarget(ai);
 
         // A feral cat opens from stealth: do not arm the swing while its prowl
         // is still to come, or the first swing breaks the stealth before the

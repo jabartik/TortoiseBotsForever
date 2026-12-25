@@ -3,6 +3,7 @@
 #include "AttackerOfNonTankTargetValue.h"
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
 #include "TargetValue.h"
+#include "TankTargetValue.h"
 #include "CcMarkHoldPolicy.h"
 #include "PossibleAttackTargetsValue.h"
 #include "playerbot/ServerFacade.h"
@@ -28,6 +29,8 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
 
     std::vector<AttackerOfNonTankCandidate> candidates;
     std::vector<Unit*> units;
+    // A kill-first boss on this tank: no taunt and no charge for an enemy that does not need him.
+    Unit* const heldBoss = HeldKillFirstBoss(ai, bot);
     auto const consider = [&](Unit* unit, AttackerOfNonTankCandidate candidate)
     {
         for (Unit* have : units)
@@ -58,6 +61,9 @@ Unit* AttackerOfNonTankTargetValue::Calculate()
         candidate.victimIsGroupPlayer = victimPlayer == bot || victimPlayer == master ||
             (bot->GetGroup() && victimPlayer->GetGroup() == bot->GetGroup());
         if (!candidate.victimIsGroupPlayer)
+            continue;
+
+        if (!HeldBossLetsTankTake(ai, bot, heldBoss, unit))
             continue;
 
         candidate.victimIsTank = ai->IsTank(victimPlayer);

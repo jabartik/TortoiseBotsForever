@@ -953,6 +953,78 @@ int main()
         CHECK(wz == 0.0f);
     }
 
+    // The stand leash's walks end on a line between the stand and the member or its target: at somebody else's or an
+    // in-between height. The same floor step puts them on their own floor. A ramp that rises fast from the stand at 132.4.
+    {
+        auto ramp = [](float x) { return x >= 3.0f ? 133.6f : 132.4f; };
+        StandPullLeash l;
+        l.on = true;
+        l.z = 132.4f;
+        StandPullSuperviseFacts s;
+        s.reach.tankFighting = true;
+        s.reach.bx = 20.0f;
+        s.reach.bz = 134.1f;
+        float wx = 0.0f, wy = 0.0f, wz = 0.0f;
+        auto floorAt = [&](float probeZ, float& z) { z = ramp(wx) <= probeZ + 2.0f ? ramp(wx) : 79.2f; return true; };
+        auto check = [&](char const* what, float floor, float ownZ)
+        {
+            bool const found = WalkEndFloor(wz, l.z, ownZ, false, floorAt, wz);
+            if (std::fabs(wz - floor) > 0.1f)
+                std::cerr << "FAIL " << what << ": walk end z " << wz << ", floor " << floor << "\n";
+            CHECK(found && std::fabs(wz - floor) <= 0.1f);
+        };
+        CHECK(StandPullLeashWalkBack(l, s, wx, wy, wz));
+        check("stand walk back", 133.6f, s.reach.bz);
+        CHECK(StandPullLeashReach(l, s.reach, wx, wy, wz) == StandPullReach::WalkBack);
+        check("stand reach walk back", 133.6f, s.reach.bz);
+        // The edge move toward a unit down in a pit: the line's height lies under the floor the member walks on.
+        StandPullReachFacts edge;
+        edge.tankFighting = true;
+        edge.bz = 132.4f;
+        edge.tx = 2.0f;
+        edge.ty = 20.0f;
+        edge.tz = 126.0f;
+        edge.reachYd = 30.0f;
+        CHECK(StandPullLeashReach(l, edge, wx, wy, wz) == StandPullReach::EdgeMove);
+        check("stand edge move", 132.4f, edge.bz);
+        // No floor near: no walk; the height is left alone.
+        float z = 5.0f;
+        CHECK(!WalkEndFloor(5.0f, 5.0f, 5.0f, false, [](float, float& out) { out = -54.0f; return true; }, z));
+        CHECK(z == 5.0f);
+    }
+
+    // The edge point hangs over a hole: a unit attacking the party is not left alone for it, any other reach is held.
+    {
+        StandPullLeash l;
+        l.on = true;
+        StandPullReachFacts r;
+        r.tankFighting = true;
+        r.tx = 20.0f;
+        r.reachYd = 30.0f;
+        float wx = 0.0f, wy = 0.0f, wz = 0.0f;
+        r.targetHitsParty = true;
+        CHECK(StandPullLeashReach(l, r, wx, wy, wz) == StandPullReach::EdgeMove);
+        CHECK(StandPullLeashNoFloor(l, r) == StandPullReach::Free);
+        r.targetHitsParty = false;
+        CHECK(StandPullLeashNoFloor(l, r) == StandPullReach::Hold);
+        r.melee = r.tanksTarget = true;
+        l.fightMs = kStandPullComeMs;
+        CHECK(StandPullLeashNoFloor(l, r) == StandPullReach::Free);
+        r.idlePackWalkEnters = true; // the idle pack's hold stays
+        CHECK(StandPullLeashNoFloor(l, r) == StandPullReach::Hold);
+    }
+
+    // Only water deep enough to swim keeps the height: a wet ramp is floor, and so is a bridge over deep water.
+    {
+        // liquid, the end's height, the water's surface, its bed
+        CHECK(!FightTetherSwimEnd(true, 132.4f, 133.8f, 133.6f));  // ankle deep over the 133.6 ramp: 0.2 yd
+        CHECK(!FightTetherSwimEnd(true, 132.4f, 135.0f, 133.6f));  // 1.4 yd: wading
+        CHECK(FightTetherSwimEnd(true, 132.4f, 135.2f, 133.6f));   // 1.6 yd: swimming
+        CHECK(FightTetherSwimEnd(true, 1.0f, 1.5f, -20.0f));       // the swimming tank's spot
+        CHECK(!FightTetherSwimEnd(true, 140.0f, 133.0f, 110.0f));  // a bridge over deep water
+        CHECK(!FightTetherSwimEnd(false, 1.0f, 0.0f, -20.0f));     // no liquid
+    }
+
     std::cout << "All fight tether tests passed.\n";
     return 0;
 }

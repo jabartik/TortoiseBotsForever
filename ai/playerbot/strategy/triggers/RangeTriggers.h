@@ -21,9 +21,10 @@
 namespace ai
 {
     // Defined in ReachTargetActions.cpp: what a formation slot is read against (the idle enemies of a run or a player's
-    // party; the sight of one; the spots other members took) and whether the player-led rule applies.
-    void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
+    // party; the sight of one; the spots other members took), whether the player-led rule applies and the player's stand.
+    void FormationIdlePacksRead(PlayerbotAI* ai, Player* bot, Unit* leader, std::vector<StandPullIdlePack>& out);
     bool FormationPlayerLedApplies(PlayerbotAI* ai, Player* bot);
+    bool FormationPlayerStandDue(PlayerbotAI* ai, Player* bot, Unit* leader);
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
     void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
     void FormationEndSlotMove(Player* bot, Unit* leader, FormationStationMemory const& station);
@@ -581,6 +582,10 @@ namespace ai
                 return false;
             }
 
+            // A real player has just come to a stand: his party's places are judged against the sleeping packs now.
+            if (FormationPlayerStandDue(ai, bot, followTarget))
+                memory.settled = false;
+
             float const botX = bot->GetPositionX();
             float const botY = bot->GetPositionY();
             float const leaderX = followTarget->GetPositionX();
@@ -626,7 +631,7 @@ namespace ai
                     memory.formation = formation->GetSerial();
                 }
                 std::vector<StandPullIdlePack> idle;
-                FormationIdlePacksRead(ai, bot, idle);
+                FormationIdlePacksRead(ai, bot, followTarget, idle);
                 memory.slotRead = FormationStationMovingRead(loc.x, loc.y, loc.z, idle.data(), idle.size(),
                     [&](StandPullIdlePack const& pack, float px, float py, float pz) {
                         return FormationPackSeen(bot, px, py, pz, pack);
@@ -638,7 +643,7 @@ namespace ai
             // #1265: a slot an idle enemy would wake at is refused (a server-led dungeon run and a real player's party:
             // nothing is read elsewhere).
             std::vector<StandPullIdlePack> idle;
-            FormationIdlePacksRead(ai, bot, idle);
+            FormationIdlePacksRead(ai, bot, followTarget, idle);
             std::vector<FormationStationSpot> taken;
             if (!idle.empty())
                 FormationTakenSpotsRead(bot, taken);
