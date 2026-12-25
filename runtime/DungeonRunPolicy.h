@@ -109,6 +109,8 @@ namespace DungeonRun {
 using ai::DungeonPlan;
 using ai::PlanStep;
 using ai::PlanStepKind;
+using RemoteCommander::kCrossedFellBelowYd;
+using RemoteCommander::kLandingWalkablePathYd;
 
 constexpr std::uint32_t kTickMs = 1000;           // the glue ticks every run this often
 // TortoiseBots.Run.HazardRest: a member within kHazardRestEdgeYd of a hostile ground effect's edge counts as in it; its walk-out point is
@@ -230,9 +232,7 @@ constexpr float kCrossedWalkablePathYd = 25.0f;        // a member not yet noted
 constexpr float kLandReadKeepDzYd = 1.0f;              // the glue keeps a way read to the landing only while the bot is within this of the height it was read at
 constexpr float kLandReadKeepYd = 1.5f;                // ... and this of the place, in the plane
 constexpr float kNotedHeightYd = 1.2f;                 // a noted member standing more than this off the landing's height needs a fresh walkable path to it to stay noted
-constexpr float kCrossedFellBelowYd = 3.0f;            // a noted crossing ends when he stands this far below the landing's floor (he fell)
 constexpr float kCrossedTeleportedYd = 40.0f;          // ... or this far from the landing point (he was teleported)
-constexpr float kLandingWalkablePathYd = 12.0f;        // ... or, where the landing area slopes, with a fresh walkable path of at most this to the landing point
 constexpr float kGroundedAboveFloorYd = 1.0f;          // ... grounded: at most this above (or below) the floor read under him, and not falling
 constexpr float kHopGatherRangeYd = 1.0f;              // ... walks until it stands this close
 constexpr std::uint32_t kLandingResendFirstMs = 4000; // a member still on the launch side after 4 s walks first to the launch point
@@ -10238,6 +10238,10 @@ inline bool DirectGathered(const Facts& f)
     return f.maxMemberYd <= kGatherYd && !NotWithLead(f);
 }
 
+// #direct-gather: member `m` of the plain five-man move_direct whose gather is waiting now is already across its
+// landing (defined with DirectMemberLanded below): the gather skips him (no walk, ladder or teleport).
+inline bool DirectPlainGatherAcross(const Run& r, const Facts& f, const MemberFact& m);
+
 // The gate passed, but on facts without the glue's test although the glue reads it: the direct order waits for
 // the next tick's read (no order, the note as it is), kDirectJoinHolds ticks at most. True: hold now.
 inline bool HoldForDirectJoin(Run& r, const Facts& f)
@@ -10658,8 +10662,8 @@ inline bool SummonStraggler(Run& r, const Facts& f, std::string& order, bool sti
     bool pickStill = false;
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty() || m.frozen || r.summoned.count(m.name) || r.summonWalks.count(m.name) ||
-            MemberQualifiesForRouteReturn(r, f, m))
+        if (m.name.empty() || m.frozen || DirectPlainGatherAcross(r, f, m) || r.summoned.count(m.name) ||
+            r.summonWalks.count(m.name) || MemberQualifiesForRouteReturn(r, f, m))
             continue;
         // A bot in a fight, or with something on it, is never summoned, far or
         // not: `cmd summon` refuses a bot in combat, and one with attackers
@@ -10717,7 +10721,7 @@ inline bool HeldStragglerWait(Run& r, const Facts& f)
     std::string held;
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty() || m.yd <= kGatherYd)
+        if (m.name.empty() || m.yd <= kGatherYd || DirectPlainGatherAcross(r, f, m))
             continue;
         if (!r.combatDrop.count(m.name))
             return false;
@@ -10992,7 +10996,13 @@ inline std::string StragglersInFight(const Facts& f)
 
 inline bool StragglerFightWait(Run& r, const Facts& f)
 {
-    std::string const held = StragglersInFight(f);
+    std::string held;
+    for (const MemberFact& m : f.members)
+    {
+        if (m.name.empty() || !OutOfGather(m) || !(m.inCombat || m.attackers > 0) || DirectPlainGatherAcross(r, f, m))
+            continue;
+        held += (held.empty() ? "" : ", ") + m.name + " (" + Num(m.yd) + " yd)";
+    }
     if (held.empty() || kGatherCapMs + r.gatherComingMs >= kGatherComingMaxMs)
         return false;
     r.gatherComingMs += kGatherCapMs;
@@ -11038,8 +11048,8 @@ inline void UpdateStraggle(Run& r, const Facts& f, std::uint32_t dt)
     }
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty() || m.name == f.carrier || m.frozen || !OutOfGather(m) || OnCcWait(r, m.name) ||
-            MemberQualifiesForRouteReturn(r, f, m))
+        if (m.name.empty() || m.name == f.carrier || m.frozen || !OutOfGather(m) || DirectPlainGatherAcross(r, f, m) ||
+            OnCcWait(r, m.name) || MemberQualifiesForRouteReturn(r, f, m))
             continue;
         Run::Straggle s;
         auto const it = r.straggle.find(m.name);
@@ -11074,7 +11084,7 @@ inline bool StragglerLadderTick(Run& r, const Facts& f, std::string& order)
     {
         auto const it = r.straggle.find(m.name);
         if (it == r.straggle.end() || m.inCombat || m.attackers || m.frozen || !OutOfGather(m) ||
-            MemberQualifiesForRouteReturn(r, f, m) || r.summonWalks.count(m.name) ||
+            DirectPlainGatherAcross(r, f, m) || MemberQualifiesForRouteReturn(r, f, m) || r.summonWalks.count(m.name) ||
             (r.farBringDue.count(m.name) && !UnreachableBringHeld(r, f, m.name)))
             continue; // a member the far bring teleports (#968) gets no walk over its bring; a held bring teleports nobody (#1031)
         bool const due = (it->second.rung == 0 && it->second.outMs >= kStragglerWalkMs) ||
@@ -11485,7 +11495,7 @@ inline bool StragglerLadderPending(Run& r, const Facts& f)
     {
         auto const it = r.straggle.find(m.name);
         if (it == r.straggle.end() || m.inCombat || m.attackers || m.frozen || !OutOfGather(m) ||
-            MemberQualifiesForRouteReturn(r, f, m) ||
+            DirectPlainGatherAcross(r, f, m) || MemberQualifiesForRouteReturn(r, f, m) ||
             (r.farBringDue.count(m.name) && !UnreachableBringHeld(r, f, m.name)))
             continue;
         if (it->second.rung < 2 || it->second.rungMs < kStragglerSettleMs || r.summonWalks.count(m.name))
@@ -11759,10 +11769,14 @@ inline void GatherCeiling(Run& r, const Facts& f, std::string& order, const std:
     }
     const MemberFact* farthest = nullptr;
     for (const MemberFact& m : f.members)
-        if (!m.name.empty() && !m.frozen && m.yd > kGatherYd && (!farthest || m.yd > farthest->yd))
+        if (!m.name.empty() && !m.frozen && m.yd > kGatherYd && !DirectPlainGatherAcross(r, f, m) &&
+            (!farthest || m.yd > farthest->yd))
             farthest = &m;
-    if (direct && !farthest)
-        farthest = NotWithLead(f);
+    if (direct && !farthest && f.directJoinRead)
+        for (const MemberFact& m : f.members)
+            if (!m.name.empty() && !m.frozen && !m.withLead && !DirectPlainGatherAcross(r, f, m) &&
+                (!farthest || m.yd > farthest->yd))
+                farthest = &m;
     if (direct && farthest)
     {
         NoteDirectTrouble(r);
@@ -11855,7 +11869,7 @@ inline void GatherCeiling(Run& r, const Facts& f, std::string& order, const std:
     }
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty() || m.frozen)
+        if (m.name.empty() || m.frozen || DirectPlainGatherAcross(r, f, m))
             continue;
         bool const routeWalk = r.routeReturn.count(m.name) || r.summonRouteDue.count(m.name) ||
             r.routeReturnResumeFromSummon.count(m.name);
@@ -20763,7 +20777,7 @@ inline HopSide HopSideOf(const Run& r, const Facts& f, std::size_t row, const Me
 
 // #1265: the row a direct crossing `row` starts from: its exact launch, else the last move row before it in its leg.
 // -1: none is known.
-inline std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row)
+TB_RUN_FN std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row)
 {
     std::size_t const launch = ExactLaunch(plan, row);
     if (launch != static_cast<std::size_t>(-1) || !plan || row >= plan->steps.size())
@@ -20772,6 +20786,18 @@ inline std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row)
         if (plan->steps[i - 1].kind == PlanStepKind::Move || plan->steps[i - 1].kind == PlanStepKind::MoveDirect)
             return i - 1;
     return static_cast<std::size_t>(-1);
+}
+
+// #direct-gather: the rows on which a member already across counts: a plain move_direct (no exact launch) with a known
+// start row that is no marked drop (its start more than kLaunchSideDzYd above it: the drop rules own those rows, and a
+// drop chain is made of them). The run policy's gather and the order executor's judge both ask this.
+TB_RUN_FN bool DirectAcrossRow(const DungeonPlan* plan, std::size_t row)
+{
+    if (!plan || row >= plan->steps.size() || plan->steps[row].kind != PlanStepKind::MoveDirect ||
+        plan->steps[row].exactLaunch)
+        return false;
+    std::size_t const start = DirectStartRow(plan, row);
+    return start != static_cast<std::size_t>(-1) && plan->steps[start].z - plan->steps[row].z <= kLaunchSideDzYd;
 }
 
 // #1265: member `m` is across the plain crossing (no exact launch) from `from` to `hop`: not in the air, not below the
@@ -20936,6 +20962,89 @@ inline bool DirectMemberLanded(const MemberFact& m, const ExactHopLanding& hop, 
         (RemoteCommander::DirectLandedOnGround(m.x, m.y, m.z, hop.x, hop.y, hop.z, radiusYd > 0.0f ? radiusYd : kArriveYd,
              true, hop.groundZ) ||
             HopLandPathOk(m, kLandingWalkablePathYd));
+}
+
+// #direct-gather: member `m` is across a plain direct crossing from `from` to the landing `hop`, by the shared rule
+// RemoteCommander::DirectAcrossFollower (one rule for the policy and the order executor). A member off the map or in
+// another copy holds no crossing.
+inline bool DirectMemberAcrossLanded(const Facts& f, const MemberFact& m, const ExactHopLanding& hop, const PlanStep& from)
+{
+    if (m.offPlanMap || m.otherCopy || !hop.groundValid)
+        return false;
+    bool const joined = f.directJoinRead && m.withLead;
+    bool const pathReaches = m.landPathRead && m.landPathReaches && m.landPathAgeMs <= kFellWayFreshMs;
+    return RemoteCommander::DirectAcrossFollower(true, true, m.airborne, joined, m.x, m.y, m.z, hop.x, hop.y,
+        hop.groundZ, from.x, from.y, pathReaches, m.landPathLenYd);
+}
+
+// #direct-gather: whether member `m` is with the lead bot as the gather before a direct step counts him: within kGatherYd
+// and, when the glue read it, with the lead bot by its own direct-step test (NotWithLead ignores a frozen member there).
+inline bool DirectMemberWithLead(const Facts& f, const MemberFact& m)
+{
+    return m.yd <= kGatherYd && (!f.directJoinRead || m.withLead || m.frozen);
+}
+
+// #direct-gather: the row whose gather is waiting now when DirectAcrossRow takes it, in a five-man party; -1 for any
+// other gather (a regroup, an exact hop, a marked drop, a raid) or when none has started.
+inline std::size_t DirectPlainGatherRow(const Run& r, const Facts& f)
+{
+    if (!r.plan || r.phase != Phase::Gather || r.regroup || f.raid.on)
+        return static_cast<std::size_t>(-1);
+    std::size_t const row = r.walkBack ? NextWalkBackIdx(r) : r.step;
+    if (row == static_cast<std::size_t>(-1) || !DirectAcrossRow(r.plan, row))
+        return static_cast<std::size_t>(-1);
+    return row;
+}
+
+// #direct-gather: member `m` is already across the plain direct crossing `row` (DirectMemberAcrossLanded from its start
+// row). False for any other row or an unverified landing floor.
+inline bool DirectPlainMemberAcrossAt(const Run& r, const Facts& f, std::size_t row, const MemberFact& m)
+{
+    if (m.name.empty() || !r.plan || !DirectAcrossRow(r.plan, row))
+        return false;
+    ExactHopLanding const hop = ExactHopLandingOf(r.plan->steps[row], f);
+    if (!hop.groundValid)
+        return false;
+    return DirectMemberAcrossLanded(f, m, hop, r.plan->steps[DirectStartRow(r.plan, row)]);
+}
+
+// #direct-gather: member `m` is already across the plain five-man direct crossing whose gather is waiting now: no gather
+// walk, no straggler ladder and no teleport for him.
+inline bool DirectPlainGatherAcross(const Run& r, const Facts& f, const MemberFact& m)
+{
+    if (m.name.empty())
+        return false;
+    std::size_t const row = DirectPlainGatherRow(r, f);
+    return row != static_cast<std::size_t>(-1) && DirectPlainMemberAcrossAt(r, f, row, m);
+}
+
+// #direct-gather: the gather before direct step `row` is complete: everybody with the lead as DirectGathered counts them,
+// or (a five-man party on a DirectAcrossRow only) every other living member is already across its landing. Raids,
+// exact hops and marked drops keep the old gate alone.
+inline bool DirectGatheredBefore(const Run& r, const Facts& f, std::size_t row)
+{
+    if (DirectGathered(f))
+        return true;
+    if (f.raid.on || !r.plan || !DirectAcrossRow(r.plan, row))
+        return false;
+    std::size_t const start = DirectStartRow(r.plan, row);
+    ExactHopLanding const hop = ExactHopLandingOf(r.plan->steps[row], f);
+    if (!hop.groundValid || f.members.empty())
+        return false;
+    float acrossMaxYd = -1.0f;
+    for (const MemberFact& m : f.members)
+    {
+        if (m.name.empty() || m.name == f.carrier)
+            continue;
+        if (DirectMemberAcrossLanded(f, m, hop, r.plan->steps[start]))
+        {
+            acrossMaxYd = std::max(acrossMaxYd, m.yd);
+            continue;
+        }
+        if (!DirectMemberWithLead(f, m))
+            return false;
+    }
+    return f.maxMemberYd <= kGatherYd || (acrossMaxYd >= 0.0f && acrossMaxYd + 0.01f >= f.maxMemberYd);
 }
 
 // #1265: whether a plain crossing `row` the lead bot has arrived on leaves a member behind: the landing hold then keeps
@@ -21153,8 +21262,11 @@ TB_RUN_FN bool HopLandingPathWanted(const Run& r, const std::string& name, float
         return false;
     std::size_t const row = CrossingRow(r);
     // An exact hop's row, or (#1265) a plain crossing whose landing hold is armed (DirectMemberLanded reads the way).
-    if (row >= r.plan->steps.size() || r.plan->steps[row].kind != PlanStepKind::MoveDirect ||
-        (!r.plan->steps[row].exactLaunch && r.notLandedRow != row))
+    if (row >= r.plan->steps.size() || r.plan->steps[row].kind != PlanStepKind::MoveDirect)
+        return false;
+    bool const plain = !r.plan->steps[row].exactLaunch;
+    bool const plainGather = plain && r.phase == Phase::Gather && !r.regroup && DirectAcrossRow(r.plan, row);
+    if (plain && r.notLandedRow != row && !plainGather)
         return false;
     const PlanStep& s = r.plan->steps[row];
     bool const noted = r.hopCrossedRow == row && r.hopCrossed.count(name) != 0;
@@ -36906,7 +37018,7 @@ inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& orde
         ExactHopGather(r, f, "walk back: ", order);
         return true;
     }
-    if (direct && r.phase != Phase::Walk && !backAcross && !DirectGathered(f) && !r.gatherWaived && !exactPartyLanded &&
+    if (direct && r.phase != Phase::Walk && !backAcross && !DirectGatheredBefore(r, f, r.walkBackIdx) && !r.gatherWaived && !exactPartyLanded &&
         !HopChainedDropRow(r, r.walkBackIdx))
     {
         if (r.phase != Phase::Gather)
@@ -44810,7 +44922,7 @@ inline void MoveStep(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt
     }
     // A direct step takes the lead bot's line: the party gathers on it first
     // (`cmd move ... direct` refuses while a bot has no way to the lead's spot).
-    if (s.kind == PlanStepKind::MoveDirect && r.phase != Phase::Walk && !leadAcross && !DirectGathered(f) && !r.gatherWaived &&
+    if (s.kind == PlanStepKind::MoveDirect && r.phase != Phase::Walk && !leadAcross && !DirectGatheredBefore(r, f, r.step) && !r.gatherWaived &&
         !exactPartyLanded && !HopChainedDropRow(r, r.step))
     {
         if (r.phase != Phase::Gather)
@@ -53472,7 +53584,7 @@ inline bool ReviveBringPending(const Run& r, const Facts& f)
     for (auto const& entry : r.reviveBring)
     {
         const MemberFact* m = MemberNamed(f, entry.first);
-        if (!m || m->otherCopy || m->frozen || m->held)
+        if (!m || m->otherCopy || m->frozen || m->held || DirectPlainGatherAcross(r, f, *m))
             continue;
         if (entry.second.tries < kReviveBringTries)
             return true;
@@ -53610,6 +53722,11 @@ inline bool ReviveBringTick(Run& r, const Facts& f, std::uint32_t dt, std::strin
                 continue;
             }
             it = r.reviveBring.erase(it); // left the party or the world
+            continue;
+        }
+        if (DirectPlainGatherAcross(r, f, *m))
+        {
+            ++it; // across a plain direct landing under gather: no bring now; after the step its follow walks it there
             continue;
         }
         // Back beside the lead bot, or the old walk owns it now (a real player joined, another copy of the instance).
@@ -54659,6 +54776,8 @@ inline bool FarBringMemberPending(const Run& r, const Facts& f, const std::strin
     const MemberFact* m = MemberNamed(f, name);
     if (!m || m->offPlanMap || m->otherCopy || m->frozen || m->held || m->inCombat || m->attackers > 0)
         return false;
+    if (DirectPlainGatherAcross(r, f, *m))
+        return false; // across a plain direct landing under gather: no teleport for it
     if (m->yd <= kGatherYd && std::fabs(m->dz) <= kStragglerDzYd)
         return false; // landed within the stand tolerance of the lead bot: arrived
     // A member queued by the floor-fall handoff is pending unless it is positively recovered (a fresh conclusive
@@ -54840,7 +54959,7 @@ inline bool FarBringTick(Run& r, const Facts& f, std::uint32_t dt, std::string& 
     {
         // One movement owner: the route return and the revive bring keep their members (a route that is still walking is
         // making progress; only one that failed is handed to the far bring).
-        if (m.name.empty() || !r.farBringDue.count(m.name) || r.reviveBring.count(m.name) ||
+        if (m.name.empty() || !r.farBringDue.count(m.name) || DirectPlainGatherAcross(r, f, m) || r.reviveBring.count(m.name) ||
             r.routeReturn.count(m.name) || r.routeReturnResumeFromSummon.count(m.name) || UnreachableBringHeld(r, f, m.name))
             continue;
         // A fight, a freeze, a hold, another map or copy holds the rest, and holds the unread window with it: it restarts
@@ -54939,7 +55058,7 @@ inline bool StuckGatherBring(Run& r, const Facts& f, std::string& order)
     std::size_t out = 0, with = 0; // the lead bot's own fact is one of those with it
     for (const MemberFact& m : f.members)
     {
-        if (m.name.empty())
+        if (m.name.empty() || DirectPlainGatherAcross(r, f, m))
             continue;
         if (m.offPlanMap || m.otherCopy || OutOfGather(m))
         {
