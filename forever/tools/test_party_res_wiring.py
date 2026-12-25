@@ -261,6 +261,8 @@ class PartyReturnWiring(unittest.TestCase):
         self.assertIn("PlayerMasterInstanceRelease(livingRezzer, crewCombat, playerIsBody, wipeMs, playerComing)", useful)
         self.assertIn("MemberCanCastOocResurrection(member, bot)", src)
         self.assertIn("wipeClock_.Reset()", src)
+        # Each handled death gets its own number, so the clocks of the last one never run on.
+        self.assertIn("deathHandled_ = true;\n        ++deathSerial_;", text("ai/playerbot/PlayerbotAI.cpp"))
 
     def test_living_raiser_is_the_spell_book_and_mana_is_asked_only_by_the_wipe_clock(self):
         src = text("ai/playerbot/strategy/actions/ReleaseSpiritAction.h")
