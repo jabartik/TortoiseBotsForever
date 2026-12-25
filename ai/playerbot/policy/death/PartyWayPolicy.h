@@ -64,6 +64,7 @@ namespace partyraise
         WayPoint body;
         std::vector<WayPoint> spots;
         std::size_t next = 0;
+        std::size_t refused = 0; // in a row: at spots.size() every stand has been read
     };
 
     enum class StandAnswer : std::uint8_t { Pending, Found, None };
@@ -72,12 +73,20 @@ namespace partyraise
     template <class TryStand>
     StandAnswer StepStandSearch(StandSearch& search, TryStand tryStand)
     {
-        for (std::size_t tried = 0; tried < kStandSearchesPerCall && search.next < search.spots.size(); ++tried, ++search.next)
+        for (std::size_t tried = 0; tried < kStandSearchesPerCall && search.refused < search.spots.size(); ++tried)
+        {
             if (tryStand(search.spots[search.next], search.next))
+            {
+                search.refused = 0;
                 return StandAnswer::Found;
-        if (search.next < search.spots.size())
+            }
+            search.next = (search.next + 1) % search.spots.size();
+            ++search.refused;
+        }
+        if (search.refused < search.spots.size())
             return StandAnswer::Pending;
         search.next = 0;
+        search.refused = 0;
         return StandAnswer::None;
     }
 

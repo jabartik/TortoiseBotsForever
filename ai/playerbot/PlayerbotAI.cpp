@@ -7946,6 +7946,8 @@ bool PlayerbotAI::PartyRaiseBlocked(Unit* target)
             // Read only, no walk: the same way the reach action would walk.
             float const stopYd = seen() ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
             ai::RaiseWalkLeg const way = ai::RaiseWalkLegFor(this, bot, target, stopYd, &packs);
+            if (way.pending)
+                raiseBlocks_.ReadAgainSoon(PartyRaiseDeathKey(target), WorldTimer::getMSTime());
             return way.blocked || way.unreachable || way.pending;
         });
 }

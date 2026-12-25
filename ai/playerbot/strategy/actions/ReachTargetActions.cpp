@@ -1903,9 +1903,6 @@ bool ai::StandLeashRouteUnstated(PlayerbotAI* ai, Player* bot, StandLeashSource 
     return StandLeashRouteHeld(leash, f);
 }
 
-// HealSightWalkPolicy.h: whether a healer's walk into sight to `spot` passes a sleeper or ends by one, asked with or without a
-// stand leash, by the leash's own scan. `launched`: the vertices the core is about to walk, else the path to the spot is read
-// (only with a sleeper in the read).
 // The path from the bot to a party goal, one search a second for each goal (PartyWayPolicy.h).
 static std::vector<WorldPosition> PartyWayPath(PlayerbotAI* ai, Player* bot, std::uint64_t goal, WorldPosition const& to)
 {
@@ -1926,6 +1923,9 @@ static std::vector<WorldPosition> PartyWayPath(PlayerbotAI* ai, Player* bot, std
     return path;
 }
 
+// HealSightWalkPolicy.h: whether a healer's walk into sight to `spot` passes a sleeper or ends by one, asked with or without a
+// stand leash, by the leash's own scan. `launched`: the vertices the core is about to walk, else the path to the spot is read
+// (only with a sleeper in the read).
 bool ai::HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched)
 {
     bool anyIdle = false, crosses = false;

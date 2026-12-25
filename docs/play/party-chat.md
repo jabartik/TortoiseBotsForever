@@ -19,8 +19,8 @@ With `TortoiseBots.PartyChat.Enable = 1` (off by default; the server owner turns
 - **Healer starting to drink**: a healer bot out of combat below 30 % mana says `Drinking, 20% mana, wait for me please.` when it sits down to drink. It says nothing if the real player beside it is drinking too.
 - **Healer almost out in a fight**: a healer bot in combat below 10 % mana says `I am almost out of mana.`
 - **Other mana users**: out of combat below 30 % when they start to drink, and only while the real player is more than 30 yards away or moving away.
-- **Limits**: at most one line of each kind per bot in 60 seconds. The healers of a party or raid share that limit: when one has said a kind of healer line, another does not say the same kind within those 60 seconds (a `Ready.` held back this way is said when they end).
-- **Ready**: when the last drinking healer that had spoken reaches more than 80 % mana, that healer says `Ready.`
+- **Limits**: at most one line of each kind per bot in 60 seconds. The healers of a party or raid share that limit: when one has said a kind of healer line, another does not say the same kind within those 60 seconds (a `Ready.` held back this way is said when they end, if the healers are still above 80 % mana then).
+- **Ready**: when the last drinking healer that had spoken, or was kept quiet by that limit, reaches more than 80 % mana, that healer says `Ready.`
 
 ## A party member dies
 
