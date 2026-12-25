@@ -110,7 +110,7 @@ the crossing.
 
 Nothing needs setting: `TortoiseBots.Run.RestCapSec` ships at `120`, the value this run used. A `tortoisebots.conf`
 written for 0.4.1 may still carry `TortoiseBots.Run.RestCapSec = 60`: delete that line or change it to `120`
-(see [How configuration works](../server/configuration.md#install-and-update)).
+(see [How configuration works](../../server/configuration.md#install-and-update)).
 
 `AiPlayerbot.DungeonSelfClear` must stay on (it is on as shipped).
 

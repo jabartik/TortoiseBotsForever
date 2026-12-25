@@ -31,6 +31,8 @@ void ForgetLootAhead(Run& r);
 
 void Pause(Run& r, const std::string& why);
 
+bool HopMarkedDropRow(const Run& r, std::size_t row);
+
 bool StealthBaitRow(const PlanStep* s);
 
 void ResetStep(Run& r);
@@ -47,6 +49,8 @@ RunMoveEvent NoteRunMove(Run& r, const std::string& name, float fx, float fy, fl
 std::string UntilLabel(const Run& r);
 
 bool IsWalkBackPoint(const Run& r, std::size_t i);
+
+std::size_t DirectJoinRow(const Run& r);
 
 bool DirectJoinWanted(const Run& r, float& x, float& y, float& z);
 
@@ -174,6 +178,17 @@ bool WipeSkip(const Run& r);
 bool WipeSkip(const Run& r);
 
 void ClearPlayerLedWalkCover(Run& r);
+
+std::size_t CrossingRow(const Run& r);
+
+bool HopMarkedDropRow(const Run& r, std::size_t row);
+
+bool HopChainAcross(const DungeonPlan* plan, std::size_t row,
+    const std::function<float(float, float, float)>& pointFloorZ, float x, float y, float z, bool airborne);
+
+bool HopSameDropChain(const DungeonPlan* plan, std::size_t fromRow, std::size_t toRow);
+
+bool HopPauseKeepsHolds(const Run& r);
 
 bool GatherNoDrink(const Run& r, std::uint32_t manaPct);
 
