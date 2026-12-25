@@ -1032,16 +1032,15 @@ static void TestSteepHopSidesByHeight()
     }
 }
 
-// DirectMemberAcross's own test: on a steep drop the side is by floor height, whatever the plane distance: a member down on
-// the landing floor is across even nearer the launch horizontally; one up on the launch floor is not across even nearer the
-// landing. A climb up is mirrored; a drop of 3 yd or less keeps the plane distance.
+// DirectMemberAcross's own test: plain crossings keep the plane rule; the steep height exception is gone from it (marked
+// drops use HopChainAcross, the floor of the landing or a later landing of the chain, marked drops and drops only).
 static void TestDirectMemberAcrossSteepByHeight()
 {
     ai::DungeonPlan const down = PlainDropPlan(5.0f, -7.2f);
     ai::PlanStep const& fromDown = down.steps[0];
     DR::ExactHopLanding hop;
     hop.x = 3.0f; hop.y = 1.0f; hop.z = -7.2f; hop.groundZ = -7.2f; hop.groundValid = true;
-    CHECK(DR::DirectMemberAcross(HopMember("Down", 0.0f, 1, -7.2f, 3.0f), hop, fromDown));
+    CHECK(!DR::DirectMemberAcross(HopMember("Down", 0.0f, 1, -7.2f, 3.0f), hop, fromDown));
     CHECK(DR::DirectMemberAcross(HopMember("Far", 60.0f, 1, -7.2f, 3.0f), hop, fromDown));
     CHECK(!DR::DirectMemberAcross(HopMember("Up", 1.8f, 1, 5.0f, 1.8f), hop, fromDown));
     DR::MemberFact air = HopMember("Air", 0.0f, 1, -7.2f, 3.0f);
@@ -1076,6 +1075,21 @@ static void TestDirectMemberAcrossSteepByHeight()
     hopFlat.groundZ = 2.0f;
     CHECK(DR::DirectMemberAcross(HopMember("NearLanding", 1.8f, 1, 5.0f, 1.8f), hopFlat, fromFlat));
     CHECK(!DR::DirectMemberAcross(HopMember("NearLaunch", 0.5f, 1, 5.0f, 0.5f), hopFlat, fromFlat));
+    // The chain rule: floor of the landing within 5 yd; the floor is the map read under the member, not his height.
+    auto const floorAt = [](float, float, float z) { return z; };
+    DR::MemberFact downFloor = HopMember("Down", 0.0f, 1, -7.2f, 3.0f);
+    CHECK(DR::HopChainAcross(&down, 1, floorAt, downFloor.x, downFloor.y, downFloor.z, downFloor.airborne));
+    DR::MemberFact far = HopMember("Far", 60.0f, 1, -7.2f, 3.0f);
+    CHECK(!DR::HopChainAcross(&down, 1, floorAt, far.x, far.y, far.z, far.airborne));
+    DR::MemberFact upFloor = HopMember("Up", 1.8f, 1, 5.0f, 1.8f);
+    CHECK(!DR::HopChainAcross(&down, 1, floorAt, upFloor.x, upFloor.y, upFloor.z, upFloor.airborne));
+    DR::MemberFact airDown = HopMember("Air", 0.0f, 1, -7.2f, 3.0f);
+    airDown.airborne = true;
+    CHECK(!DR::HopChainAcross(&down, 1, floorAt, airDown.x, airDown.y, airDown.z, airDown.airborne));
+    // A row that goes up never counts by the chain floor rule.
+    CHECK(!DR::HopChainAcross(&up, 1, floorAt, 3.0f, 1.0f, 12.2f, false));
+    CHECK(DR::HopSameDropChain(&down, 1, 1));
+    CHECK(!DR::HopSameDropChain(&down, 1, 2));
 }
 
 // Existing plain move_direct rows with a drop over 3 yd arm the landing hold: a member down on the landing floor is across
@@ -1113,6 +1127,12 @@ static void TestPlainDropLeafMemberStates()
             std::string order;
             for (int i = 0; i < 8 && order.empty() && r.state == DR::State::Running; ++i)
                 order = DR::Tick(r, f);
+            if (state == 4)
+            {
+                // 60 yd off on the same floor is outside the chain's 5 yd: not across, the row gathers on the launch.
+                CHECK(order == DR::MoveOrder(0.0f, 1.0f, 5.0f, false));
+                continue;
+            }
             CHECK(order == DR::MoveOrder(3.0f, 1.0f, landZ, true));
             f.leadX = 3.0f;
             f.leadY = 1.0f;
@@ -1142,7 +1162,7 @@ static void TestPlainDropLeafMemberStates()
             }
             else
             {
-                // Down or far on the landing floor is across at once; dead is gone: the plain row ends without a hold.
+                // Down on the landing floor is across at once; dead is gone: the plain row ends without a hold.
                 DR::Tick(r, f);
                 CHECK(r.state == DR::State::Running && r.step == 2);
             }

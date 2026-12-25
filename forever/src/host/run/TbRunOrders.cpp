@@ -33,6 +33,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <unordered_set>
 #include "StringConvert.h"
@@ -721,6 +722,15 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
         if (RemoteCommander::CheckDirectLos(leadSees) != RemoteCommander::DirectVerdict::Ok)
             return Refuse(od::JudgeDirect(NameOf(lead), horizontal, vertical, true, ground, p.z, leadSees, {}, ctx.fromRun));
 
+        std::size_t const dropRow = ctx.fromRun && ctx.runRec ? DungeonRun::CrossingRow(ctx.runRec->run) : static_cast<std::size_t>(-1);
+        Map* const floorMap = lead->GetMap();
+        auto const placeFloor = [floorMap](float x, float y, float z) -> float
+        {
+            if (!floorMap)
+                return std::numeric_limits<float>::quiet_NaN();
+            float const h = GetHeightCompat(floorMap, x, y, z, true, 4.0f);
+            return h > INVALID_HEIGHT ? h : std::numeric_limits<float>::quiet_NaN();
+        };
         std::vector<od::DirectFollower> followers;
         for (Player* bot : party.bots)
         {
@@ -735,7 +745,11 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                     return Refuse("not-bound", NameOf(bot) + " is not bound to the lead bot as its commander (`.tb master`): it would not follow.");
                 f.landed = bot->FindMap() == lead->GetMap() &&
                     od::DirectFollowerLanded(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z, DungeonRun::kArriveYd, ground);
-                if (!f.landed)
+                f.across = !f.landed && dropRow != static_cast<std::size_t>(-1) && ctx.runRec->run.plan &&
+                    bot->FindMap() == lead->GetMap() &&
+                    DungeonRun::HopChainAcross(ctx.runRec->run.plan, dropRow, placeFloor, bot->GetPositionX(), bot->GetPositionY(),
+                        bot->GetPositionZ(), bot->IsFalling());
+                if (!f.landed && !f.across)
                 {
                     h3::OrderSpec followSpec;
                     followSpec.verb = "follow";
@@ -824,6 +838,17 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                 for (od::DirectFollower const& f : followers)
                     if (f.name == NameOf(bot))
                         follower = &f;
+                if (follower && follower->across)
+                {
+                    batch.Add(bot, "stay", false, true, true);
+                    batch.Back().directHold = false;
+                    batch.Back().x = bot->GetPositionX();
+                    batch.Back().y = bot->GetPositionY();
+                    batch.Back().z = bot->GetPositionZ();
+                    batch.Back().map = lead->GetMapId();
+                    batch.Back().instance = lead->GetInstanceId();
+                    continue;
+                }
                 od::DirectFollowerPlan const plan = od::PlanDirectFollower(true, follower && follower->landed,
                     follower ? *follower : od::DirectFollower(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.x, p.y, ground);
                 if (plan.hold)

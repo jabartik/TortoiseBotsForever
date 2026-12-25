@@ -16604,6 +16604,8 @@ inline bool HopGatherApplies(const Run& r, const PlanStep& s)
 {
     if (s.kind != PlanStepKind::MoveDirect)
         return false;
+    if (HopChainedDropRow(r, CrossingRow(r)))
+        return false; // a chained drop's edge: no gather, the holds stay on the ledge
     float x = 0.0f, y = 0.0f, z = 0.0f;
     return HopGatherLaunch(r, x, y, z);
 }
@@ -34930,7 +34932,8 @@ inline bool WalkBack(Run& r, const Facts& f, std::uint32_t dt, std::string& orde
         ExactHopGather(r, f, "walk back: ", order);
         return true;
     }
-    if (direct && r.phase != Phase::Walk && !backAcross && !DirectGathered(f) && !r.gatherWaived && !exactPartyLanded)
+    if (direct && r.phase != Phase::Walk && !backAcross && !DirectGathered(f) && !r.gatherWaived && !exactPartyLanded &&
+        !HopChainedDropRow(r, r.walkBackIdx))
     {
         if (r.phase != Phase::Gather)
         {

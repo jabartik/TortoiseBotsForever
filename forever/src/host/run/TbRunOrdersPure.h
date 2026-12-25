@@ -548,6 +548,7 @@ struct DirectFollower
     std::string name;
     bool alive = true;
     bool landed = false;                // already on the direct step's landing (within kArriveYd of its point): never crossed
+    bool across = false;                // already past this drop by the chain rule: no crossing, does not refuse the step
     float horizontalToLead = 0.0f;      // 2D, the follower to the lead's spot
     float verticalToLead = 0.0f;
     bool seesLead = false;              // line of sight to the lead bot (both ends raised kDirectLosHeight)
@@ -688,8 +689,8 @@ inline Judged JudgeDirect(std::string const& leadName, float horizontal, float v
             }
             continue;
         }
-        if (f.landed)
-            continue; // already on the landing: it takes no crossing join (a denied join there never refuses the step)
+        if (f.landed || f.across)
+            continue; // already on the landing or a later landing of the chain: no crossing join (never refuses the step)
         RemoteCommander::DirectJoin const join = RemoteCommander::ChooseDirectJoin(f.horizontalToLead, f.verticalToLead, f.seesLead,
             f.pathComplete, f.pathLength, f.ownLine);
         if (join != RemoteCommander::DirectJoin::None)

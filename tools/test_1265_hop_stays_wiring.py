@@ -43,6 +43,12 @@ class HopStayReleaseWiringTest(unittest.TestCase):
         release = body(RUN, "void ReleaseHopStays(RunRec& rec)", "// A unit attacking the bot")
         self.assertIn("ReleaseHopStaysOf(rec, rec.run.hopStayLift);", release)
 
+    def test_a_mid_chain_pause_keeps_the_holds_and_a_fight_hold_is_carried(self):
+        release = body(RUN, "void ReleaseHopStays(RunRec& rec, bool forPause = false)", "// A unit attacking the bot")
+        self.assertIn("if (forPause && DungeonRun::HopPauseKeepsHolds(rec.run))", release)
+        self.assertIn('bool const chainKeep = sameRun && hold.spec.verb == "stay" && hold.step != runRec->run.step &&', ORDERS)
+        self.assertIn("DungeonRun::HopSameDropChain(runRec->run.plan, hold.step, runRec->run.step)", ORDERS)
+
     def test_a_direct_crossing_landed_follower_really_stays(self):
         direct = body(ORDERS, "bool const toLaunch = o.directJoin == DirectJoinPath",
             "if (run::liquid::SegmentPrefixRefusedOnMap(map, bot->GetPositionX()")

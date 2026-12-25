@@ -67,6 +67,8 @@ class DirectFollowJoinWiringTest(unittest.TestCase):
         self.assertIn("od::DirectFollowerLanded(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.x, p.y, p.z, DungeonRun::kArriveYd, ground)",
             RUN_ORDERS)
         self.assertIn("if (!f.landed)", RUN_ORDERS)
+        self.assertIn("DungeonRun::HopChainAcross(ctx.runRec->run.plan, dropRow, placeFloor", RUN_ORDERS)
+        self.assertIn("if (follower && follower->across)", RUN_ORDERS)
         self.assertIn("if (plan.hold)", RUN_ORDERS)
         self.assertIn('batch.Add(bot, "stay", false, true, true);', RUN_ORDERS)
         pure = RUN_ORDERS_PURE

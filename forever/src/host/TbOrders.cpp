@@ -1659,11 +1659,13 @@ void ResumeLiftedRunHold(Player* bot, PlayerbotAI* ai)
     bool const sameRun = runRec != nullptr;
     // A movement mode the bot gained meanwhile is someone else's order (a chat `follow`, a pull hold, a kit rebuild): the run does
     // not talk over it.
+    bool const chainKeep = sameRun && hold.spec.verb == "stay" && hold.step != runRec->run.step &&
+        DungeonRun::HopSameDropChain(runRec->run.plan, hold.step, runRec->run.step);
     run::HoldFate const fate = (ai->HasActiveMovementStrategy() || hold.epoch != ai->MovementEpoch())
         ? run::HoldFate::TakenOver
         : run::RunHoldFate(sameRun, hold.runId, sameRun ? runRec->runId : 0,
               sameRun && !runRec->stopped && runRec->run.state == DungeonRun::State::Running,
-              hold.step, sameRun ? runRec->run.step : size_t(-1));
+              hold.step, !sameRun ? size_t(-1) : chainKeep ? hold.step : runRec->run.step);
     bool const hasOrder = !hold.spec.verb.empty();
     if (fate != run::HoldFate::PutBack || !hasOrder)
     {

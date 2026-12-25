@@ -1,4 +1,6 @@
 #pragma once
+#include <cstddef>
+#include <functional>
 
 // Split build mode: the module only (CMakeLists.txt defines TB_RUN_POLICY_SPLIT) sees the run leader's types plus the
 // declarations of the functions the glue calls (runtime/DungeonRunApi.gen.h), while ONE TU compiles the body
