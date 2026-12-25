@@ -8,6 +8,10 @@ All notable changes to TortoiseBotsForever are documented here.
   These casts wait through threat back-off, tank pull delays and a passive order.
 - Fury warrior bots level 20 and up save more rage for Bloodthirst and Whirlwind before queuing Heroic Strike.
   They can also use Death Wish on melee elites above 60% health. Removed the inactive instant Slam row.
+- Affliction warlocks keep casting damage spells after Life Tap until they need Drain Life for low health.
+- Destruction warlocks keep Bane of Agony up alongside Curse of the Elements on their main target.
+- Demonology warlocks low on mana use Drain Life when their health is too low for Life Tap.
+- In PvE parties with a tank, Demonology damage dealers summon a Succubus or Imp and keep either one while it is out.
 - Bots: while its own Blizzard, Volley, Rain of Fire or Hurricane runs over 3 or more enemies, a bot no longer cuts it with its own damage spell or debuff; Disengage and other threat drops, kicks, enemy dispels, roots, stuns and sheep, shields and heals, a cast a player ordered and a bot under low health still break it, and so does a sheeped or sapped enemy in the area
 - Bots: an area damage spell (Blizzard, Flamestrike, Volley, Rain of Fire and the others) that comes due while the bot is casting or on the global cooldown is now asked again as soon as the bot can cast, instead of being passed over for the next single-target spell
 - Shaman bots that were hired or leveled up now get their totem items at once and place totems (before, they had none until their next login, so a freshly hired shaman never dropped a totem)

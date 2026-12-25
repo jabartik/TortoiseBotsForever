@@ -30,18 +30,25 @@ Warlocks provide sustained Shadow and Fire DPS through curses, damage-over-time 
 - Spreads *Corruption*, *Siphon Life*, and *Immolate* across secondary attackers under the AoE strategy.
 - Channels *Wrack* between DoT refreshes; while it channels, *Corruption*, *Siphon Life* and *Bane of Agony* tick faster.
 - Uses *Life Tap* (own health) to replenish mana.
-- Channels *Drain Life* for self-sustain and *Drain Soul* on dying enemies (at or below 20% health) to harvest shards.
+- When dealing damage against creatures, saves *Drain Life* for low health. Channels *Drain Soul* at or below 20% enemy
+  health for shards.
 
 ### Demonology
 - Summons resilient demons, links damage via *Soul Link* (out of combat, and again after a demon is resummoned in a fight), and utilizes *Demonic Sacrifice* in raids.
 - Maintains *Immolate* while casting *Shadow Bolt* fillers. *Corruption* upkeep runs through the shared warlock rotation.
+- Against creatures, uses *Drain Life* between DoT refreshes below 25% mana if health is too low to tap and the target is
+  above 15% health.
 - Channels *Health Funnel* when the active demon falls below 50% health in combat, provided personal health exceeds 60%.
 - Burns the *Fel Domination* cooldown to summon a replacement demon during combat if the active pet dies (Demonology kit only).
 
 ### Destruction
-- Defaults to *Curse of the Elements* once trained, *Curse of Agony* before that (gated by the spellbook, no level check in the bot). The curse outranks *Immolate*, so the curse — not Immolate — lands first.
+- Once *Curse of the Elements* is learned, keeps it on the main target. Damage dealers also apply *Bane of Agony* beside it
+  to creatures above 20% health. Both take priority over *Immolate*.
 - Delivers burst damage using *Conflagrate* (only while Immolate ticks with 7 seconds or less left) and *Shadowburn*.
-- Casts *Bane of Havoc* on the healthiest second mob by health percentage when two or more are in spell range, the current target has at least 30% health and that mob at least 40%, carries no crowd control and no Agony or Doom of this warlock; it never recasts while a Bane is already out. Curses share one slot, so the *Curse of Agony* spread leaves a Bane in place.
+- Casts *Bane of Havoc* on the healthiest second mob by health percentage when two or more are in spell range.
+  The main target needs at least 30% health and the second at least 40%. The second must be free of crowd control
+  and of the warlock's own Agony or Doom. The warlock waits until its active Havoc expires before casting it again.
+  Agony, Doom and Havoc share a Bane slot, so Agony spread leaves a Bane in place.
 - Casts *Incinerate* as the primary nuke (extra damage while Immolate ticks) and *Shadow Bolt* before Incinerate is learned and against fire-immune enemies. Channels *Rain of Fire* on packs of 3 or more clustered enemies. *Shadowburn* fires through the shared warlock rotation on dying targets.
 - Cancels *Rain of Fire* channels if fewer than 2 enemies (not counting immune ones) remain in the target area, a mob under the party's crowd control stands in it (8 yards plus 2, or plus 5 for a sheep), or no enemy that fights the group has stood in it for 1 second; the channel is looked at every half second. *Rain of Fire* is not started while an enemy the group is not fighting yet stands inside the blast plus 2 yards.
 
@@ -74,7 +81,12 @@ Warlocks provide sustained Shadow and Fire DPS through curses, damage-over-time 
   - *Succubus:* CC demon casting *Seduction* on humanoids, a marked one or, with `auto cc` on, one of the pack (never a dotted one).
   - **Demon spells are bought:** the core gives a demon only its first spell (*Firebolt*, *Torment*, *Lash of Pain*, *Devour Magic* rank 1). Every other rank and ability — *Seduction* (level 26), *Spell Lock* (36), *Fire Shield*, *Blood Pact*, *Sacrifice*, *Suffering*, *Consume Shadows* and the rest — is a Grimoire sold by the demon trainers, and the bot pays for it from its own purse (a quarter of the price stays behind). A free pool bot with a live demon buys the best book its demon is missing, *Seduction*, *Spell Lock* and *Devour Magic* first, then the damage, taunt and survival rows, then the rest, and uses it on the demon at once. It walks to a demon trainer for it the way it walks to a mount vendor, or buys when one is within 150 yards. Only the top rank the demon's level allows is bought, so a rank is never paid for twice. A pool warlock is made with the books of its level (its demon gets them in the bot's first hour of play); after that nothing is taught for free: a bot too poor for the book waits. A bot grouped with a player does not shop; it buys once it is back in the pool.
   - **Imp Fire Shield:** the imp casts *Fire Shield* on the group's main tank while the tank lacks it (its own autocast shields only the warlock).
-  - **Default Demon:** without an order the warlock summons the strongest demon it has learned — *Felhunter*, then *Succubus*, then *Voidwalker*, then *Imp* — so one below level 10 still brings out the *Imp* it learns at level 1. Every demon but the Imp needs a Soul Shard: without one a petless warlock falls back to the Imp and a live demon is never swapped. A petless PvE warlock also summons once a fight has started, so a missing pet is recovered rather than fought through, and combat never swaps out a live demon. A manual `pet <demon>` strategy or a [`.bot choice`](../play/commands/bot-panel.md#choices) order wins, and in PvE the [`AiPlayerbot.WarlockPetBySpec`](../server/settings/class-behaviour.md#aiplayerbotwarlockpetbyspec) pick owns the demon ahead of it.
+  - **Default Demon:** the usual summon order is *Felhunter*, *Succubus*, *Voidwalker*, then *Imp*, skipping any
+    summon the warlock has yet to learn. Every demon except the Imp needs a Soul Shard, so a petless warlock without
+    a shard summons the Imp. Petless PvE warlocks can summon during combat, and live demons stay out during combat.
+    A manual `pet <demon>` strategy or a [`.bot choice`](../play/commands/bot-panel.md#choices) order takes priority.
+    In PvE, [spec pet choice](../server/settings/class-behaviour.md#aiplayerbotwarlockpetbyspec) takes priority over
+    the usual summon order.
   - **Demon Order:** [`.bot choice <bot> pet <imp|voidwalker|succubus|felhunter|auto>`](../play/commands/bot-panel.md#choices) picks the demon per warlock. Out of combat the warlock summons it over the current one; the spec pick, the solo Voidwalker upgrade and the chat `pet <demon>` rows stand down. Every demon but the Imp needs a Soul Shard unless the bot has the item cheat; without one it keeps its demon and says so once. The dungeon run's Seduce needs a live Succubus.
 - **Spawn Placement:** A newly summoned demon that appears more than 30 yards away, more than 5 yards above or below the warlock, or out of the warlock's sight is moved beside the warlock once. A normal summon is left alone, and a replacement demon is checked again.
 - **Pet Entry:** In a party the demon is held about 2 seconds for the tank to build a lead; a mob already on the warlock, an enemy player, a tankless party, and an explicit `pet attack` order send it in at once. Crowd-controlled and immune targets are never attacked.
@@ -101,5 +113,7 @@ The presets follow the level-60 picks of Forever warlocks on aotc.gg (read 2026-
 
 ## Class settings
 
-- [`AiPlayerbot.WarlockPetBySpec`](../server/settings/class-behaviour.md#aiplayerbotwarlockpetbyspec): Configures warlocks to summon the demon tailored to their active talent spec in PvE content (Affliction/Demonology toward Felhunter, Destruction toward Imp, tankless parties toward Voidwalker).
+- With [spec pet choice](../server/settings/class-behaviour.md#aiplayerbotwarlockpetbyspec), Demonology damage dealers in
+  a PvE party with a tank summon the *Succubus* if they know the spell and have a Soul Shard, or the *Imp* otherwise.
+  They keep either demon once it is out. Player orders take priority.
 - [`AiPlayerbot.WarlockRaidRotation`](../server/settings/class-behaviour.md#aiplayerbotwarlockraidrotation): Opt-in raid rotation that keeps DoTs, curses and *Drain Soul* off targets that are about to die (bosses and the raid-utility curses are exempt), caps each raid DoT spread row at two extra targets, and taps for mana only when two *Shadow Bolts* cannot be paid for.

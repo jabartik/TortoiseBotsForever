@@ -1,5 +1,6 @@
 #pragma once
 #include "playerbot/strategy/triggers/GenericTriggers.h"
+#include "playerbot/strategy/triggers/HealthTriggers.h"
 #include "WarlockCurseOrder.h"
 #include "playerbot/strategy/values/PartyMemberWithoutItemValue.h"
 #include "../../../runtime/policy/pet/WarlockPetPolicy.h"
@@ -60,11 +61,18 @@ namespace ai
     class NoCurseTrigger : public Trigger
     {
     public:
-        NoCurseTrigger(PlayerbotAI* ai) : Trigger(ai, "no curse") {}
+        NoCurseTrigger(PlayerbotAI* ai, std::string const& name = "no curse") : Trigger(ai, name) {}
         bool IsActive() override;
 
     private:
         std::string GetTargetName() override { return "current target"; }
+    };
+
+    class DestructionAgonyTrigger : public NoCurseTrigger
+    {
+    public:
+        DestructionAgonyTrigger(PlayerbotAI* ai) : NoCurseTrigger(ai, "destruction agony") {}
+        bool IsActive() override;
     };
 
     // Raid curse assignment: the core keeps one curse per warlock per target
@@ -387,6 +395,21 @@ namespace ai
     {
     public:
         LifeTapTrigger(PlayerbotAI* ai) : Trigger(ai, "life tap", 2) {}
+        bool IsActive() override;
+    };
+
+    class AfflictionMediumHealthTrigger : public MediumHealthTrigger
+    {
+    public:
+        AfflictionMediumHealthTrigger(PlayerbotAI* ai) : MediumHealthTrigger(ai) {}
+        std::string getName() override { return "affliction medium health"; }
+        bool IsActive() override;
+    };
+
+    class DrainLifeForTapTrigger : public Trigger
+    {
+    public:
+        DrainLifeForTapTrigger(PlayerbotAI* ai) : Trigger(ai, "drain life for tap") {}
         bool IsActive() override;
     };
 

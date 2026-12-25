@@ -21,7 +21,7 @@ void AfflictionWarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         NextAction::array(0, new NextAction("drain life", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
-        "medium health",
+        "affliction medium health",
         NextAction::array(0, new NextAction("drain life", ACTION_NORMAL + 2), NULL)));
 
     // No Forever spell carries either name: the rows stay for the Turtle build only.

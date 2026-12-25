@@ -203,10 +203,13 @@ Directs warlocks to summon the demon best matching their talent specialization r
 <summary>How it works in detail</summary>
 
 In PvE situations (open world and dungeons, excluding raids and PvP), warlocks summon demons tailored to their active talent spec:
-- Affliction and Demonology warlocks summon the Felhunter.
+- Affliction warlocks and ungrouped Demonology warlocks prefer the Felhunter.
+- Demonology damage dealers with a party tank summon the Succubus if learned and they have a Soul Shard, or the Imp
+  otherwise. They keep either demon once it is out.
 - Destruction warlocks summon the Imp.
 
-If the warlock has not yet learned its spec demon, it falls through the available summon hierarchy: Felhunter, Succubus, Voidwalker, and Imp. If the warlock is in a party that has no tank, it keeps the Voidwalker summoned to act as the group tank.
+The Felhunter preference falls through to Succubus, Voidwalker, then Imp as summons become available. A party without a
+tank keeps the Voidwalker to tank the group.
 
 The demon choice evaluates when the warlock has no active pet. Pool bots also swap an existing default demon when shards permit. A player's own pet order (`/w <BotName> co +pet imp`) or an active pet on an owned bot is never replaced. When set to `0`, warlocks summon the Voidwalker once learned, or the Imp before learning it.
 
