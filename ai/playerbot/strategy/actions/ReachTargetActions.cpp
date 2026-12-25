@@ -449,7 +449,11 @@ bool ai::StandLeashSummonInFight(Player* member, Creature const* creature)
         ObjectAccessor::GetUnit(*creature, creatorGuid);
     // By the maker's combat references, not its victim: a caster stunned or hidden by its own summon spell has none. A
     // member's pet or totem counts for the member.
-    return ai::StandLeashMakerInFight<Unit>({summoner, creator}, [member](Unit* maker)
+    return ai::StandLeashMakerInFight<Unit>({summoner, creator}, [creature](Unit* maker)
+    {
+        return ai::StandPullLeashDistance(creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ(),
+            maker->GetPositionX(), maker->GetPositionY(), maker->GetPositionZ());
+    }, [member](Unit* maker)
     {
         for (auto const& [guid, ref] : maker->GetCombatManager().GetPvECombatRefs())
         {

@@ -17,13 +17,15 @@ struct Maker
     bool alive = true;
     bool inCombat = false;
     bool withParty = false;
+    float awayYd = 5.0f; // from the unit it made
     bool IsAlive() const { return alive; }
     bool IsInCombat() const { return inCombat; }
 };
 
 static bool SummonInFight(Maker* summoner, Maker* creator)
 {
-    return ai::StandLeashMakerInFight<Maker>({summoner, creator}, [](Maker* maker) { return maker->withParty; });
+    return ai::StandLeashMakerInFight<Maker>({summoner, creator}, [](Maker* maker) { return maker->awayYd; },
+        [](Maker* maker) { return maker->withParty; });
 }
 
 static ai::StandPullLeash Leash(float x = 0.0f, float y = 0.0f, float z = 0.0f)
@@ -397,6 +399,11 @@ int main()
         CHECK(!SummonInFight(nullptr, nullptr));     // a script's group with no summoner, or one that is gone
         CHECK(!SummonInFight(&elsewhere, nullptr));  // a summoner in another fight
         CHECK(!SummonInFight(&dead, &dead));         // summoner dead
+        // Only what stands within 40 yd of its fighting maker: farther away it is still a sleeping pack.
+        Maker near{true, true, true, 39.0f};
+        Maker far{true, true, true, 41.0f};
+        CHECK(SummonInFight(&near, nullptr));
+        CHECK(!SummonInFight(&far, &far));
     }
     return 0;
 }

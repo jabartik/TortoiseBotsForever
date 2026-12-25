@@ -338,12 +338,16 @@ namespace ai
     // Projections (Scholomance, 11263) stand with no victim and out of combat, and counted as a sleeping pack they blocked the
     // party's own walks to him. makers: the summoner and the creator as looked up (nullptr: none, or gone); fightsParty: this
     // one fights the member's group. A sleeping caster's pet, a script's group with no summoner, a summoner in another fight
-    // and a dead summoner change nothing.
-    template <typename Maker, typename FightsParty>
-    bool StandLeashMakerInFight(std::initializer_list<Maker*> makers, FightsParty fightsParty)
+    // and a dead summoner change nothing. awayYd: how far the unit stands from this maker; only within
+    // kStandLeashSummonReachYd, so a distant group (a raid boss's room of adds) stays a sleeping pack.
+    constexpr float kStandLeashSummonReachYd = 40.0f;
+
+    template <typename Maker, typename AwayYd, typename FightsParty>
+    bool StandLeashMakerInFight(std::initializer_list<Maker*> makers, AwayYd awayYd, FightsParty fightsParty)
     {
         for (Maker* maker : makers)
-            if (maker && maker->IsAlive() && maker->IsInCombat() && fightsParty(maker))
+            if (maker && maker->IsAlive() && maker->IsInCombat() && awayYd(maker) <= kStandLeashSummonReachYd &&
+                fightsParty(maker))
                 return true;
         return false;
     }
