@@ -28,8 +28,8 @@ guide_blurb: "level 60, ten parts, eleven boss steps"
 bosses, with no deaths, no wipes, no pauses and no help, in 4 hours and 23 minutes. The lowest health in the run was 33 %.
 The run used a resting limit of 120 seconds. Steps 41 to 44 were improved on the same day and played separately.
 
-Blackrock Depths is a very long prison and city dungeon inside Blackrock Mountain. The run has ten parts, 959 steps
-and 248 pulls.
+Blackrock Depths is a very long prison and city dungeon inside Blackrock Mountain. The run has ten parts, 964 steps
+and 248 pulls. The 24 December proof ran the earlier 959-step rows.
 
 ## Level and party
 
@@ -102,6 +102,11 @@ is no jump any more.
 
 A bot or a player with the Shadowforge Key can open the lock, or a rogue with Lockpicking 250. Without either, the run
 stops at the lock and says so.
+
+The East Garrison Door, both Shadowforge Gates and The Lyceum are key doors: the Shadowforge Key 11000 or Lockpicking
+250 opens each. The Supply Room Door early in the hall is a plain click. In the Ring of Law the party steps on the
+arena trigger, holds in the arena until the event is won and waits for the arena gate (161524) before walking on. The
+packs behind the Seven's door (170577) are cleared after the Seven are dead.
 
 ### The arena and the bar
 
