@@ -359,13 +359,17 @@ wipe return, regroup and run teleports proceed as usual.
 The member first checks for a route round the door along the lead bot's trail, which records up to 64 points 3 yd
 apart. The member can join within 25 yd if the straight leg has sight and floor. Gaps over 10 yd in the trail are
 allowed up to 30 yd for a Charge if they have sight and floor. The whole route has a 60 yd limit and ends 2 yd short
-of the lead. It can also be used in a fight if a walk back would cross the door or a reach behind it was refused. The
-member waits if there is no usable route. The walk stops before waking a sleeping pack (`HoldClearOfIdle`) or entering
-a side room during a fight. The door is free after the wait time without 5 yd of progress. A member who reaches the
-lead within 5 yd with no door between them stays there and the timer stops.
+of the lead. A refused reach behind a shut door or a blocked walk back can choose a route round during a fight.
+The walk stops before waking a sleeping pack (`HoldClearOfIdle`) or entering a side room during a fight. If the
+remaining route becomes unsafe, the member stops and checks for a safe route from where it stands. The door is free
+after the wait time without 5 yd of progress. A member who reaches the lead within 5 yd with a clear way stays there.
 
-If another move had to stop first, the bot retries once on a later update. It must be idle, out of combat, able to
-move and within 1.5 yd of the start. A newer move, casting, crowd control, teleporting or changing maps cancels the
-retry. The bot checks the first leg from where it stands. If a check fails, the next ordinary order plans a fresh route.
+The member can retry an interrupted walk once it is idle and able to move. In combat it goes round when its current
+target or the ally it needs to heal is behind the door. It fights first if its enemy is within melee reach on its
+side of the door or if an enemy on its side is attacking it. The door must still be shut and in the way, and the
+route must pass the same safety checks. Combat can pause the clock for up to one configured wait in total per door
+and member. Outside combat the clock pauses while a chosen route is waiting to start. The run can keep moving during
+a pending retry, and its own time limit still applies.
+Each launched walk writes one `gate-wait` event at its end with the movement ID, start time and position, and how it ended.
 
 With the player-tank guide, bots open ordinary doors, levers and chests. The player pulls and starts events.

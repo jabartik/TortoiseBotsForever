@@ -238,10 +238,7 @@ std::vector<PendingSideRoomNote>& PendingSideRoomNotes()
 struct PendingDoorWaitNote
 {
     ObjectGuid member;
-    std::string memberName;
-    std::uint32_t door = 0;
-    std::uint32_t waitedMs = 0;
-    std::string why;
+    std::string text;
 };
 
 std::vector<PendingDoorWaitNote>& PendingDoorWaitNotes()
@@ -2368,9 +2365,8 @@ uint32 Finish(RunRec& rec, uint32 nowMs, bool stopped, std::string const& why, b
     {
         if (Player* bot = ObjectAccessor::FindPlayer(entry.first))
         {
-            for (ai::FollowShutDoorEndedWait const& ended : ai::FollowShutDoorEndRun(bot, nowMs))
-                Note(rec, nowMs, "gate-wait", int32(rec.run.step),
-                    TortoiseBots::FollowDoorWait::EventText(bot->GetName(), ended.door, ended.waitedMs, ended.why));
+            for (std::string const& text : ai::FollowShutDoorEndRun(bot, nowMs))
+                Note(rec, nowMs, "gate-wait", int32(rec.run.step), text);
         }
     }
     rec.ghostRescuePending.clear(); // Review r4 H2: a pending entrance recovery never outlives the run
@@ -4929,8 +4925,7 @@ void DrainDoorWaitNotes()
             RunRec* rec = entry.second.get();
             if (!rec || rec->endedMs || (rec->leader != note.member && !rec->bound.count(note.member)))
                 continue;
-            std::string const text = FollowDoorWait::EventText(note.memberName, note.door, note.waitedMs, note.why);
-            Note(*rec, nowMs, "gate-wait", int32(rec->run.step), text);
+            Note(*rec, nowMs, "gate-wait", int32(rec->run.step), note.text);
             break;
         }
     }
@@ -7270,10 +7265,17 @@ void NoteDoorWait(Player* member, std::uint32_t door, std::uint32_t waitedMs, ch
 {
     if (!member || !door || !why)
         return;
+    NoteGateWait(member, FollowDoorWait::EventText(member->GetName(), door, waitedMs, why));
+}
+
+void NoteGateWait(Player* member, std::string text)
+{
+    if (!member)
+        return;
     std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
     std::vector<PendingDoorWaitNote>& notes = PendingDoorWaitNotes();
     if (notes.size() < 512) // a stalled world tick: a diagnostic lost, nothing else
-        notes.push_back(PendingDoorWaitNote{member->GetGUID(), member->GetName(), door, waitedMs, why});
+        notes.push_back(PendingDoorWaitNote{member->GetGUID(), std::move(text)});
 }
 
 bool TargetEventsWanted()

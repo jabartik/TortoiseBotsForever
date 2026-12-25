@@ -21,6 +21,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - In your party, healers walk to raise before buffing at a distance and explain blocked or stalled approaches.
 - Dungeon-run ammo refills report no room only when a needed stack has no available slot.
 - When the core refuses an ammo stack for an empty slot, the dungeon-run refill logs the inventory error.
+- In bot-led dungeons, a member can resume a walk round a shut door during a fight for a target behind it. It fights
+  nearby enemies on its side first. Combat can extend the door timer by up to one wait, and a member looks for a safer
+  route if a patrol cuts off the walk.
 - Dungeon runs around shut doors can retry a walk stopped at its start. The lead bot comes back for a waiting member
   only when its own trail crossed that door.
 - When a run waits for a member who is out of the world, the note says the party leader can remove them.
