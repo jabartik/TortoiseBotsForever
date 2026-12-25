@@ -3,6 +3,7 @@
 #include "host/TbGuidKey.h"
 #include "host/TbPetHelpers.h"
 #include "host/run/TbRunTuning.h"
+#include "playerbot/policy/combat/MoveOutCollisionPolicy.h"
 #include "TbBotMgr.h"
 #include "AttackAction.h"
 #include "FankrissFocusActions.h"
