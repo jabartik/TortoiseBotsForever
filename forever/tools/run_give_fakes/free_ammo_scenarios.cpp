@@ -1,7 +1,7 @@
-// The item cheat, starter rounds and maintenance against the real TbFreeAmmo.cpp, TbPartyAmmo.cpp and
-// TbRunGiveItems.cpp in the in-memory world: own saved stacks, fresh looted stacks, own characters, guarded thrown
-// weapons, leaving the party, full bags, quivers, and two relogs without gain.
+// The item cheat, starter rounds, maintenance and hire kit against the real host code in the in-memory world.
 
+#include "host/TbAutoFood.h"
+#include "host/TbFieldKit.h"
 #include "host/TbFreeAmmo.h"
 #include "host/TbPartyAmmo.h"
 #include "host/TbPetFactory.h"
@@ -13,9 +13,15 @@
 
 using namespace TortoiseBots;
 
+std::uint32_t TortoiseBots::autofood::StockRations(Player*, bool, char const*, bool, bool, bool)
+{
+    return 0;
+}
+
 static constexpr uint32 kArrow = 2512;
 static constexpr uint32 kBow = 2504;
 static constexpr uint32 kThrown = 2947;
+static constexpr uint32 kHigherThrown = 2946;
 static constexpr uint32 kJunk = 9999;
 
 static void Register(uint32 id, uint32 klass, uint32 sub, uint32 maxStack)
@@ -330,6 +336,72 @@ static void MaintenanceUsesTheGuardToo()
     EXPECT(thrown && Guarded(thrown, RunGivenItems::Kind::StarterAmmo), "maintenance thrown weapon is not guarded");
 }
 
+static void HireFieldKitThrownIsNotSaved()
+{
+    Kit hire = Make(false, false, false, true, CLASS_ROGUE, false);
+    fieldkit::Stock(hire.bot);
+    Item* thrown = hire.bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED);
+    EXPECT(thrown && thrown->GetEntry() == kThrown, "the hire did not equip its thrown weapon");
+    if (!thrown)
+        return;
+
+    EXPECT(Guarded(thrown, RunGivenItems::Kind::StarterAmmo), "the hire weapon lost its guard when equipped");
+    hire.bot->Save();
+    uint64 const guid = thrown->GetGUID().GetCounter();
+    EXPECT(!gDb.items.count(guid), "the hire weapon reached the item table");
+    thrown->SetState(ITEM_CHANGED, hire.bot);
+    hire.bot->Save();
+    EXPECT(!gDb.items.count(guid), "a later change saved the hire weapon");
+    EXPECT(Relog(hire.bot)->GetItemCount(kThrown) == 0, "the hire weapon came back on login");
+}
+
+static void FieldKitKeepsOwnedThrownPersistent()
+{
+    Kit hire = Make(false, false, false, true, CLASS_WARRIOR, false);
+    Player* owned = AddPlayer(gNextBotId++);
+    owned->klass = hire.bot->klass;
+    owned->level = hire.bot->level;
+    BotMgr::Instance().owned.insert(owned->GetGUID().GetCounter());
+
+    EXPECT(fieldkit::StockThrown(owned) == 1, "the owned character did not get the normal weapon");
+    EXPECT(fieldkit::StockThrown(hire.bot) == 1, "the hire did not get a weapon");
+    Item* normal = owned->First(kThrown);
+    EXPECT(normal && !normal->m_lootGenerated && !RunGivenItems::Has(normal->GetGUID().GetCounter()),
+        "the owned character's weapon acquired the hire guard");
+    owned->Save();
+    hire.bot->Save();
+    EXPECT(Relog(owned)->GetItemCount(kThrown) == 1 && Relog(hire.bot)->GetItemCount(kThrown) == 0,
+        "the owned weapon should survive login while the hire weapon disappears");
+}
+
+static void HireRestockKeepsOneGuardedThrown()
+{
+    Kit hire = Make(false, false, false, true, CLASS_ROGUE, false);
+    fieldkit::Stock(hire.bot);
+    Item* initial = hire.bot->First(kThrown);
+    EXPECT(initial, "the hire started without a thrown weapon");
+    if (!initial)
+        return;
+    hire.bot->DestroyItem(initial->GetBagSlot(), initial->GetSlot(), true);
+    Item* bow = Put(hire.bot, INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED, kBow, 1);
+
+    fieldkit::Stock(hire.bot);
+    Item* replacement = hire.bot->First(kThrown);
+    EXPECT(Guarded(replacement, RunGivenItems::Kind::StarterAmmo), "restock supplied no guarded replacement");
+    fieldkit::Stock(hire.bot);
+    EXPECT(hire.bot->GetItemCount(kThrown) == 1 && hire.bot->First(kThrown) == replacement,
+        "restock changed or duplicated the thrown weapon in the bags");
+    Register(kHigherThrown, ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_THROWN, 1);
+    hire.bot->level = 3;
+    fieldkit::Stock(hire.bot);
+    EXPECT(hire.bot->GetItemCount(kHigherThrown) == 0 && hire.bot->First(kThrown) == replacement,
+        "restock added a second thrown weapon after the hire levelled");
+    EXPECT(hire.bot->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_RANGED) == bow,
+        "the restock displaced the hire's bow");
+    hire.bot->Save();
+    EXPECT(replacement && !gDb.items.count(replacement->GetGUID().GetCounter()), "the restocked weapon was saved");
+}
+
 int main()
 {
     OwnSavedStackStaysUnboundThroughCheatAndRelog();
@@ -343,6 +415,9 @@ int main()
     StarterRoundsAtLogin();
     CheatRunsWhereThePartyRuleCannot();
     MaintenanceUsesTheGuardToo();
+    HireFieldKitThrownIsNotSaved();
+    FieldKitKeepsOwnedThrownPersistent();
+    HireRestockKeepsOneGuardedThrown();
     if (gFailed)
     {
         std::printf("%d free ammo scenario(s) failed\n", gFailed);
