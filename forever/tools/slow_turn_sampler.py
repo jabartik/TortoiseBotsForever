@@ -6,7 +6,7 @@
 
 Use the world thread's ID with --world-tid if it differs from PID. Log paths
 are optional. Follow an active log from its end. Use a new output file for
-each run. Ctrl-C prints the final table. JSONL holds the samples from 2 s
+each run. Ctrl-C and SIGTERM print the final table. JSONL holds the samples from 2 s
 before each detected span through 1 s after it, plus minute summaries.
 Windows retain the world thread, threads with evidence, and threads that
 changed or were runnable or in uninterruptible sleep.
@@ -38,6 +38,7 @@ import os
 from pathlib import Path
 import re
 import resource
+import signal
 import stat
 import sys
 import time
@@ -613,8 +614,14 @@ class Report:
         else:
             verdict = "unknown: no qualifying thread evidence"
         print(f"{when}  {duration * 1000:.0f} ms span  {sources}  {verdict}", flush=True)
-        for row in ranked[len(leaders):]:
-            print(f"  {format_evidence(row)}")
+        remaining = ranked[len(leaders):]
+        shown = set()
+        for row in remaining:
+            if row["kind"] not in shown:
+                print(f"  {format_evidence(row)}")
+                shown.add(row["kind"])
+        if len(remaining) > len(shown):
+            print(f"  {len(remaining) - len(shown)} more evidence rows omitted from the console")
         if missing > 0.05:
             print(f"  world thread without paired samples: unknown {missing:.1f} ms")
         if (not window or window[0].at - start > window[0].interval or end - window[-1].at > window[-1].interval
@@ -677,15 +684,16 @@ def record(args, output):
     next_summary = report.start + 60
     rate_check_at, rate_cpu = report.start, report.cpu_start
     deadline = report.start + args.duration if args.duration else math.inf
+    stopping = False
+
+    def request_stop(_signum, _frame):
+        nonlocal stopping
+        stopping = True
+
+    previous_term = signal.signal(signal.SIGTERM, request_stop)
     try:
         logs = [LogTail(path) for path in args.logs]
-        try:
-            schedstats = Path("/proc/sys/kernel/sched_schedstats").read_text().strip()
-        except OSError:
-            schedstats = None
-        if schedstats == "0":
-            print("Kernel scheduler statistics are disabled. Run-queue wait may be unavailable.", file=sys.stderr)
-        while time.monotonic() < deadline:
+        while not stopping and time.monotonic() < deadline:
             watchdog = any("BOTHANG" in event.tags and "BOTPASS" not in event.tags for event in pending)
             try:
                 sample = reader.sample(detailed=watchdog or pause.span() is not None, interval=interval)
@@ -755,6 +763,7 @@ def record(args, output):
             log.close()
         reader.close()
         report.finish()
+        signal.signal(signal.SIGTERM, previous_term)
     return 0 if latest else 1
 
 

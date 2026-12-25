@@ -692,6 +692,14 @@ class WanderTests(unittest.TestCase):
         self.assertIn('patrol_wait=none', f[0].detail)
         self.assertIn('9:102', f[0].spawns)
 
+    def test_pooled_walker_cannot_turn_a_fixed_walker_into_a_hit(self):
+        steps, units, spawns, paths = self.plan()
+        spawns += [spawn(guid, 102, 0, 5, 0, move=2, path=900, pooled=True) for guid in (10, 11)]
+        findings = self.c10(steps, units, spawns, paths)
+        self.assertEqual({f.spawns: f.severity for f in findings}, {'9:102': 'warn', '10:102': 'pooled', '11:102': 'pooled'})
+        t = S.wander_hits('fixture', steps, units, [], spawns, paths, [], self.SPEEDS)
+        self.assertEqual(S.wander_table(t)[0]['severity'], 'warn')
+
     def test_walker_who_leaves_the_read_band_at_once_cannot_pause_the_run(self):
         # straight out to 130 yd and back: away 96 s, but only 24 s of it inside radius + 60, where the run still reads him
         f = self.c10(*self.plan())
