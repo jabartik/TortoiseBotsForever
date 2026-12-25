@@ -1903,8 +1903,9 @@ bool ai::StandLeashRouteUnstated(PlayerbotAI* ai, Player* bot, StandLeashSource 
     return StandLeashRouteHeld(leash, f);
 }
 
-// The path from the bot to a party goal, one search a second for each goal (PartyWayPolicy.h).
-static std::vector<WorldPosition> PartyWayPath(PlayerbotAI* ai, Player* bot, std::uint64_t goal, WorldPosition const& to)
+// The path from the bot to a party goal, one search a second for each goal (PartyWayPolicy.h, also `dry` and `keep`).
+static std::vector<WorldPosition> PartyWayPath(PlayerbotAI* ai, Player* bot, std::uint64_t goal, WorldPosition const& to,
+    bool* dry = nullptr, std::size_t keep = 0)
 {
     using TortoiseBots::partyraise::WayPoint;
     WorldPosition const from(bot);
@@ -1915,7 +1916,7 @@ static std::vector<WorldPosition> PartyWayPath(PlayerbotAI* ai, Player* bot, std
             for (WorldPosition const& point : from.GetPathTo(to, bot))
                 found.push_back(WayPoint{ point.getX(), point.getY(), point.getZ() });
             return found;
-        });
+        }, dry, keep);
     std::vector<WorldPosition> path;
     path.reserve(kept.size());
     for (WayPoint const& point : kept)
@@ -1980,7 +1981,7 @@ bool RaiseSees(Player* bot, Unit* body, WorldPosition const& spot)
 // The next place to stand when the way to the body does not reach it: the nearest spot around it that sees it and has a
 // path that arrives there. A few path searches a call, the rest of the spots on the next one.
 TortoiseBots::partyraise::StandAnswer RaiseStand(PlayerbotAI* ai, Player* bot, Unit* body, WorldPosition& stand,
-    std::vector<WorldPosition>& route)
+    std::vector<WorldPosition>& route, bool& dry, std::size_t keep)
 {
     using TortoiseBots::partyraise::WayPoint;
     std::uint64_t const goal = body->GetGUID().GetCounter();
@@ -2010,26 +2011,34 @@ TortoiseBots::partyraise::StandAnswer RaiseStand(PlayerbotAI* ai, Player* bot, U
     return TortoiseBots::partyraise::StepStandSearch(search, [&](WayPoint const& at, std::size_t index)
         {
             WorldPosition const spot(bot->GetMapId(), at.x, at.y, at.z);
-            std::vector<WorldPosition> path = PartyWayPath(ai, bot, goal | (std::uint64_t(index + 1) << 48), spot);
+            std::vector<WorldPosition> path =
+                PartyWayPath(ai, bot, goal | (std::uint64_t(index + 1) << 48), spot, &dry, keep);
             if (!spot.isPathTo(path, 1.5f))
                 return false;
             stand = spot;
             route.swap(path);
             return true;
-        });
+        }, &dry);
 }
 }
 
 // R1: one leg of the walk to a dead party member. The whole way up to the reach's stopping point (not the body) is checked
 // against the idle packs first; the leg is short so every pack it could wake is already in the read.
-ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs)
+ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs,
+    std::size_t keepSearches)
 {
     RaiseWalkLeg out;
     if (!ai || !bot || !target || !ai->GetAiObjectContext())
         return out;
     WorldPosition const from(bot);
     WorldPosition to(target);
-    std::vector<WorldPosition> route = PartyWayPath(ai, bot, target->GetGUID().GetCounter(), to);
+    bool dry = false;
+    std::vector<WorldPosition> route = PartyWayPath(ai, bot, target->GetGUID().GetCounter(), to, &dry, keepSearches);
+    if (dry)
+    {
+        out.pending = out.deferred = true;
+        return out;
+    }
     bool reaches = !route.empty() && to.isPathTo(route, std::max(5.0f, stopYd + 2.0f));
     if (reaches)
     {
@@ -2041,10 +2050,11 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     if (!reaches)
     {
         // Behind a wall, say: walk onto a stand that sees the body instead.
-        TortoiseBots::partyraise::StandAnswer const stand = RaiseStand(ai, bot, target, to, route);
+        TortoiseBots::partyraise::StandAnswer const stand = RaiseStand(ai, bot, target, to, route, dry, keepSearches);
         if (stand == TortoiseBots::partyraise::StandAnswer::Pending)
         {
             out.pending = true;
+            out.deferred = dry;
             return out;
         }
         if (stand == TortoiseBots::partyraise::StandAnswer::None)
