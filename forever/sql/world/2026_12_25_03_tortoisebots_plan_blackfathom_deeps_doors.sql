@@ -52,4 +52,6 @@ UPDATE `ai_dungeon_step` SET `seq` = `seq` - 2006 WHERE @g_bfd = 1 AND `plan` = 
 UPDATE `ai_dungeon_step_unit` SET `seq` = `seq` - 2006 WHERE @g_bfd = 1 AND `plan` = 'blackfathom_deeps' AND `leg` = 5 AND `seq` BETWEEN 2040 AND 2040;
 UPDATE `ai_dungeon_step` SET `seq` = `seq` - 988 WHERE @g_bfd = 1 AND `plan` = 'blackfathom_deeps' AND `leg` = 5 AND `seq` BETWEEN 1033 AND 1038;
 UPDATE `ai_dungeon_step_unit` SET `seq` = `seq` - 988 WHERE @g_bfd = 1 AND `plan` = 'blackfathom_deeps' AND `leg` = 5 AND `seq` BETWEEN 1033 AND 1038;
+-- The wait now stands before the shut portal: its 55 yd reached pull group 16 behind it. The point moves 9 yd north, radius 53 (every wave spot is within).
+UPDATE `ai_dungeon_step` SET `y` = -155.6, `z` = -25.8, `radius` = 53 WHERE @g_bfd = 1 AND `plan` = 'blackfathom_deeps' AND `leg` = 5 AND `seq` = 43 AND `kind` = 'wait_clear' AND ABS(`y` - (-164.4)) < 0.05;
 COMMIT;

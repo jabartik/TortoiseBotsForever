@@ -38225,8 +38225,8 @@ def test_locked_door_need_rows_1224():
             db.executescript('CREATE TABLE ai_dungeon_step (plan TEXT, leg INTEGER, seq INTEGER, kind TEXT, x REAL, y REAL, z REAL);'
                              'CREATE TABLE ai_dungeon_leg_need (plan TEXT, leg INTEGER, item INTEGER, mode INTEGER, pick INTEGER,'
                              ' object INTEGER, name TEXT, how TEXT, comment TEXT, PRIMARY KEY(plan, leg, item));')
-            for plan, rows in steps.items():
-                for (leg, seq), s in rows.items():
+            for plan in steps:   # the rows this migration meets: later files move some of the guard rows
+                for (leg, seq), s in final_plan(plan, upto=LOCKED_DOOR_NEEDS_1224)[0].items():
                     vals = (plan, int(leg), int(seq), s['kind'], float(s['x']), float(s['y']), float(s['z']))
                     if seed_mutate and seed_mutate(plan, int(leg), int(seq)):
                         vals = vals[:4] + (vals[4] + 1.0,) + vals[5:]
@@ -38555,6 +38555,11 @@ def test_door_rows_bfd_1225():
         problems.append(f'the old steps are not all at their new keys: missing {sorted(old_keys - set(got))[:4]}')
     for k, was in before.items():
         target = got.get(step_map(k))
+        if k == (5, 49):   # the wait for the fires' waves stands before the shut portal: out of reach of the groups behind it
+            was = dict(was, y=-155.6, z=-25.8, radius=53.0)
+            behind = [u for u in gu if int(u['leg']) == 5 and 45 <= int(u['seq']) <= 48]
+            if not behind or min(math.dist((float(was['x']), was['y']), (float(u['x']), float(u['y']))) for u in behind) < 53 + 9:
+                problems.append('the wait at (5, 43) reaches a pull group behind the shut portal')
         if not target or not _same_body(target, was):
             problems.append(f'step {k} is not kept at {step_map(k)} with its values')
             break
@@ -42505,7 +42510,9 @@ def test_dire_maul_west_illyanna_first_1223():
         kept, kept_units = apply_migration(other, base_units, text, 'dire_maul_west', source=name)
         if kept != other or len(kept_units) != len(base_units):
             problems.append(f'on a plan whose leg 2 seq {seq} differs ({column}) the migration changes rows')
-    clearance = [e for e in dmw_clearance_errors(rows, units) if 'pin' in e]
+    # the pins are keyed to today's rows; this migration's own state has some of them three rows earlier
+    now = {e for e in dmw_clearance_errors(*final_plan('dire_maul_west')) if 'pin' in e}
+    clearance = [e for e in dmw_clearance_errors(rows, units) if 'pin' in e and e in now]
     if clearance:
         problems.append(f'clearance pins: {clearance[:4]}')
     # Accepted, played 2 of 2 with no joiner: the stand at 6 540 is 21.5 and 23.6 yd from group 16's 14398 and the pack's

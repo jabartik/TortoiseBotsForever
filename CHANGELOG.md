@@ -74,7 +74,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Bots do not start a fight with a neutral quest giver on their own
 - A refused `.bot` order names the `.bot` command that helps
 - A newer order or a fight cancels a kept jump order
-- Party invites: an owned bot, a hire or a claimed guild bot joins only its owner's, its hirer's or its guild controller's party, as with `.bot invite`; world bots nobody owns join as before
+- Party invites: an owned bot, a hire or a claimed guild bot joins only its owner's, its hirer's or its guild controller's party, as with `.bot invite`; world bots nobody owns, and an alt set to play on its own, join as before
 
 ### Classes
 
