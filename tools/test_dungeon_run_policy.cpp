@@ -108877,15 +108877,19 @@ static void TestLuaHookRow()
         Facts f = Party(0);
         f.luaHooksOn = true;
         f.members.clear();
+        // A raid's gather radius is 30 yd and waits for every core (tank or healer) member, so leave a core member
+        // out there; a 5-member party waits for anyone past kGatherYd.
+        float const awayYd = count == 40 ? TortoiseBots::RaidLayout::kRaidGatherYd + 1.0f : kGatherYd + 1.0f;
         for (int i = 0; i < count; ++i)
-            f.members.push_back(Mem("Bot" + std::to_string(i), i == count - 1 ? kGatherYd + 1.0f : 0.0f));
-        f.maxMemberYd = kGatherYd + 1.0f;
+            f.members.push_back(Mem("Bot" + std::to_string(i), i == count - 1 ? awayYd : 0.0f));
         if (count == 40)
         {
+            f.members.back().core = true;
             f.raid.on = true;
             f.raid.tanksTotal = 4;
             f.raid.healersTotal = 10;
         }
+        f.maxMemberYd = awayYd;
         Run r = Start(&plan);
         CHECK(Tick(r, f).empty());
         CHECK(r.step == 0 && r.runEvents.empty());
