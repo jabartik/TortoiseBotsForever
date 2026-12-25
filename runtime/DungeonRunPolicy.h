@@ -8184,6 +8184,7 @@ inline void ClearHopLandingProgress(Run& r);
 inline void HopStaysLift(Run& r);
 inline std::size_t DirectStartRow(const DungeonPlan* plan, std::size_t row);
 TB_RUN_FN bool HopMarkedDropRow(const Run& r, std::size_t row);
+inline bool HopChainResumeKeepsPlace(const Run& r);
 
 // Clears an exact waypoint's tighten (not its standing proof, exactProved).
 inline void ResetExact(Run& r)
