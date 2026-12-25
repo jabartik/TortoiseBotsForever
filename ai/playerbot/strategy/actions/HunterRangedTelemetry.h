@@ -14,8 +14,9 @@
 //
 // Every row carries the distance to the current target and the two strategy
 // flags that gate the shot, captured BEFORE the switch is applied. Rows go to
-// bot_events.csv through sPlayerbotAIConfig.logEvent, so they are a no-op
-// unless bot_events.csv is in AiPlayerbot.AllowedLogFiles. Each event name is
+// bot_events.csv through sPlayerbotAIConfig.logEvent and to the run trace while
+// it is active, so they are a no-op unless bot_events.csv is in
+// AiPlayerbot.AllowedLogFiles or a run trace is active. Each event name is
 // throttled to one row per bot per 5 s through the bot's own "manual time"
 // store - action instances survive strategy rebuilds, but the throttle
 // bookkeeping belongs to the bot, not to the action object.
@@ -28,6 +29,7 @@
 #include "host/TbHunterHelpers.h"
 #include "playerbot/PlayerbotAIConfig.h"
 #include "playerbot/strategy/Value.h"
+#include "../../../../runtime/RunTrace.h"
 
 namespace ai
 {
@@ -81,7 +83,8 @@ namespace ai
         if (!bot || bot->GetClass() != CLASS_HUNTER)
             return;
 
-        if (!sPlayerbotAIConfig.hasLog("bot_events.csv"))
+        if (!sPlayerbotAIConfig.hasLog("bot_events.csv") &&
+            !TortoiseBots::RunTraceService::Instance().Active())
             return;
 
         AiObjectContext* context = ai->GetAiObjectContext();

@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 H_ACT_CPP = (ROOT / "ai/playerbot/strategy/hunter/HunterActions.cpp").read_text()
 H_ACT_H = (ROOT / "ai/playerbot/strategy/hunter/HunterActions.h").read_text()
 H_TRIG_H = (ROOT / "ai/playerbot/strategy/hunter/HunterTriggers.h").read_text()
+REACH_ACTIONS = (ROOT / "ai/playerbot/strategy/actions/ReachTargetActions.cpp").read_text()
 H_STRAT = (ROOT / "ai/playerbot/strategy/hunter/HunterStrategy.cpp").read_text()
 H_CTX = (ROOT / "ai/playerbot/strategy/hunter/HunterAiObjectContext.cpp").read_text()
 POLICY = (ROOT / "ai/playerbot/HunterSwitchPolicy.h").read_text()
@@ -48,8 +49,10 @@ class KeysAndGate(unittest.TestCase):
 
     def test_the_gate_is_dungeon_no_raid_and_bot_led(self):
         gate = body(H_ACT_CPP, "static bool HunterRunKeyOn(Player* bot, char const* key)")
-        self.assertLess(gate.index("GetBoolDefault(key, false)"), gate.index("IsDungeon()"))
-        for needle in ("IsDungeon()", "!map->IsRaid()", "RunRoleOf(bot) == ai::OwnerRunRole::BotLed"):
+        # Quiet read: an older config without the new keys must not flood the log on every read.
+        self.assertIn("GetBoolDefault(key, false, true)", gate)
+        self.assertIn("HunterStepOutKeyAllowed(", gate)
+        for needle in ("IsDungeon()", "map->IsRaid()", "RunRoleOf(bot) == ai::OwnerRunRole::BotLed"):
             self.assertIn(needle, gate)
         self.assertIn('"TortoiseBots.Run.HunterStepOutRealRange"', H_ACT_CPP)
         self.assertIn('"TortoiseBots.Run.HunterStuckMelee"', H_ACT_CPP)
@@ -62,6 +65,8 @@ class KeysAndGate(unittest.TestCase):
         self.assertIn("inline bool HunterStepOutRetryWait(", POLICY)
         self.assertIn("inline void NoteHunterStepOutResult(", POLICY)
         self.assertIn("inline bool HunterStepOutPackAllowed(", POLICY)
+        walk = body(REACH_ACTIONS, "bool ai::WalkWakesIdlePack(")
+        self.assertIn("HunterStepOutPackAllowed(", walk)
 
 
 class StepOutWiring(unittest.TestCase):
@@ -74,6 +79,8 @@ class StepOutWiring(unittest.TestCase):
         self.assertIn("if (!realRange)", self.step)
         self.assertLess(self.step.index("if (!realRange)"), self.step.index("IsShootingSpotSafeFromUnpulled(d, sPlayerbotAIConfig.aggroDistance)"))
         self.assertLess(self.step.index("CollisionIdlePacksRead("), self.step.index("WalkWakesIdlePack("))
+        # An enemy in combat without a victim (feared, running in) is not an idle pack: it keeps the 9 yd check.
+        self.assertIn("!unit->IsInCombat()", self.step)
 
     def test_one_counter_per_check_in_the_log_line(self):
         refused = body(POLICY, "struct HunterStepOutRefusals", "\n    };")
@@ -85,10 +92,18 @@ class StepOutWiring(unittest.TestCase):
         self.assertRegex(self.step, r'LogHunterRangedEvent\(ai, "StepOut"[\s\S]*?, 2\);')
         self.assertIn("throttleSeconds", TELEMETRY)
 
-    def test_a_failed_step_waits_one_second_before_the_next_attempt(self):
-        self.assertIn("HunterStepOutRetryWait(*state, nowMs)", self.step)
+    def test_a_failed_step_waits_one_second_returns_false_and_the_kite_row_never_waits(self):
+        self.assertIn("waitsAfterFailedStep && HunterStepOutRetryWait(*state, nowMs)", self.step)
+        # A failed attempt waits 1 s; meanwhile the action reports false so lower rows (melee switch, flee,
+        # feign death, disengage) still get the tick.
+        self.assertRegex(self.step, r"HunterStepOutRetryWait\(\*state, nowMs\)\)\s*\n\s*return false;")
         self.assertLess(self.step.index("HunterStepOutRetryWait(*state, nowMs)"), self.step.index("BeginHunterStepOut(*state, targetRaw, nowMs)"))
         self.assertIn("NoteHunterStepOutResult(*state, moved", self.step)
+        # The kite row is the same Execute but never takes the 1 s wait (its trigger does not know it).
+        self.assertIn('new HunterStepOutAction(ai, "hunter kite step out", "closest attacker targeting me", false)', H_CTX)
+        ctor = H_ACT_H[H_ACT_H.index("class HunterStepOutAction"):]
+        ctor = ctor[:ctor.index("\n    };")]
+        self.assertIn("bool waitsAfterFailedStep = true", ctor)
         trigger_fn = body(H_TRIG_H, "inline HunterDeadZoneStep HunterDeadZoneStepFor(PlayerbotAI* ai, Unit* target)")
         self.assertIn("HunterStepOutRetryWait(*state, now)", trigger_fn)
         self.assertIn("HunterStepOutRealRangeEnabled(bot)", trigger_fn)
@@ -105,6 +120,9 @@ class StuckMeleeWiring(unittest.TestCase):
         self.assertIn("IsInSameRaidWith", active)
         self.assertIn("IsWithinMeleeRange(target)", active)
         self.assertIn("DecideHunterStepOut(facts) == HunterStepOutChoice::Melee", active)
+        # Never the hunter's own pet, and never a crowd-controlled creature (bot->Attack skips AttackAction's CC guard).
+        self.assertIn("owner == bot", active)
+        self.assertIn("SkipsCrowdControlledTarget(ai, target)", active)
 
     def test_action_swings_turns_and_leaves_stand_tether_and_pet_alone(self):
         cls = H_ACT_H[H_ACT_H.index("class HunterStuckMeleeAction"):]
@@ -148,12 +166,20 @@ class TraceAndDocs(unittest.TestCase):
         self.assertIn("e.s = info1", note)
         self.assertIn("e.s2 = info2", note)
         self.assertIn("hunter_step_out", RUN_TRACE_DOC)
+        self.assertIn("RunTraceService::Instance().Active()", TELEMETRY)
 
     def test_changelog_and_class_page_name_both_keys(self):
         self.assertIn(KEY_RANGE, CHANGELOG)
         self.assertIn(KEY_MELEE, CHANGELOG)
         self.assertEqual(CHANGELOG.count(KEY_RANGE), 1)
         self.assertEqual(CHANGELOG.count(KEY_MELEE), 1)
+
+    def test_refusal_naming_is_not_gated_by_the_real_range_key(self):
+        # Naming the refused checks is always on; the key only adds the real-range rule and the 1 s wait.
+        for doc in (CONF, CONFIG_DOC, CLASS_DOC):
+            self.assertIn("always names", doc)
+        self.assertNotIn("With `1`, a hunter's dead-zone step-out names", CONFIG_DOC)
+        self.assertNotIn("With 1, a hunter's dead-zone step-out (`hunter step out`) names", CONF)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@
 #include "ThreatManager.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/HunterRangedTelemetry.h"
+#include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/FightTetherGlue.h"
 #include "HunterActions.h"
@@ -23,13 +24,15 @@ namespace
 // TortoiseBots.Run.HunterStepOutRealRange / HunterStuckMelee: the key is asked first; off, no map or run is read.
 static bool HunterRunKeyOn(Player* bot, char const* key)
 {
-    if (!sConfigMgr->GetBoolDefault(key, false))
+    // Quiet read: a server with an older config (no new keys) must not warn on every read.
+    bool const keyOn = sConfigMgr->GetBoolDefault(key, false, true);
+    if (!keyOn)
         return false;
     if (!bot || !bot->IsInWorld() || !bot->GetMap())
         return false;
     Map* const map = bot->GetMap();
-    return map->IsDungeon() && !map->IsRaid() &&
-        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;
+    return HunterStepOutKeyAllowed(keyOn, map->IsDungeon(), map->IsRaid(),
+        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed);
 }
 }
 
@@ -54,12 +57,15 @@ bool ai::HunterStuckMeleeActive(PlayerbotAI* ai, Unit* target)
         return false;
     if (!sServerFacade.IsAlive(target) || !target->IsInCombat())
         return false;
-    // The target is already in the fight, held by the tank or another party member (not pulled by this row).
+    // Never swing at a crowd-controlled creature: bot->Attack below bypasses AttackAction's own CC skip.
+    if (FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target))
+        return false;
+    // The target is already in the fight, held by the tank or another party member (never the hunter's own pet).
     Unit* const victim = target->GetVictim();
     if (!victim || !victim->IsAlive() || victim == bot)
         return false;
     Player* const owner = victim->GetCharmerOrOwnerPlayerOrPlayerItself();
-    if (!owner || (owner != bot && !bot->IsInSameRaidWith(owner)))
+    if (!owner || owner == bot || !bot->IsInSameRaidWith(owner))
         return false;
     HunterKitState* const state = GetHunterKitState(ai);
     if (!state)
@@ -358,8 +364,10 @@ bool HunterStepOutAction::Execute(Event& event)
             return true;
         if (state->stepOutAttempt >= kHunterStepOutMaxAttempts)
             return false;
-        if (realRange && HunterStepOutRetryWait(*state, nowMs))
-            return true;
+        // A failed attempt waits 1 s on the normal step-out; returning false lets the lower rows (melee
+        // switch, flee, feign death, disengage) run. The kite row never waits: its trigger does not know it.
+        if (realRange && waitsAfterFailedStep && HunterStepOutRetryWait(*state, nowMs))
+            return false;
     }
 
     float maxRange = 0.0f;
@@ -407,7 +415,7 @@ bool HunterStepOutAction::Execute(Event& event)
         if (currentDist > sPlayerbotAIConfig.sightDistance)
             continue;
 
-        bool const isUnpulled = !unit->GetVictim() && unit != target;
+        bool const isUnpulled = !unit->GetVictim() && unit != target && !unit->IsInCombat();
         bool const victimOnBot = unit->GetVictim() == bot;
         nearbyEnemies.push_back({ unit, currentDist, isUnpulled, victimOnBot });
     }

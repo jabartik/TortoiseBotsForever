@@ -3,6 +3,7 @@
 #include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/strategy/Engine.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "playerbot/HunterSwitchPolicy.h"
 #include "playerbot/policy/combat/MoveOutCollisionPolicy.h"
 #include "playerbot/policy/combat/WaitStepPolicy.h"
 #include "playerbot/policy/combat/FightTetherPolicy.h"
@@ -1345,7 +1346,10 @@ bool ai::WalkWakesIdlePack(Player* bot, WorldPosition const& from, WorldPosition
     }
     if (packs.empty())
         return false;
-    return MoveOutCollisionRouteRefused(route, packs.data(), packs.size());
+    for (StandPullIdlePack const& pack : packs)
+        if (!ai::HunterStepOutPackAllowed(true, 0.0f, 0.0f, route, pack))
+            return true;
+    return false;
 }
 
 // The hold-clear-of-idle refusal line: one per bot per 5 s.

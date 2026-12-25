@@ -304,7 +304,7 @@ namespace ai
                 creators["raptor strike"] = [](PlayerbotAI* ai) { return new CastRaptorStrikeAction(ai); };
                 creators["hunter step out"] = [](PlayerbotAI* ai) { return new HunterStepOutAction(ai); };
                 creators["hunter stuck melee"] = [](PlayerbotAI* ai) { return new HunterStuckMeleeAction(ai); };
-                creators["hunter kite step out"] = [](PlayerbotAI* ai) { return new HunterStepOutAction(ai, "hunter kite step out", "closest attacker targeting me"); };
+                creators["hunter kite step out"] = [](PlayerbotAI* ai) { return new HunterStepOutAction(ai, "hunter kite step out", "closest attacker targeting me", false); };
                 creators["disengage"] = [](PlayerbotAI* ai) { return new CastDisengageAction(ai); };
                 creators["feed pet"] = [](PlayerbotAI* ai) { return new FeedPetAction(ai); };
                 creators["bestial wrath"] = [](PlayerbotAI* ai) { return new CastBestialWrathAction(ai); };

@@ -1809,12 +1809,13 @@ TortoiseBots.Run.LootAheadOnDeath = 1
 
 #
 #    TortoiseBots.Run.HunterStepOutRealRange
-#        Description: With 1, a hunter's dead-zone step-out (`hunter step out`) names why each candidate point was
-#                     refused (idle pack, sight, path, tether, floor, too near) in its log line and the run trace,
-#                     and judges unpulled sleepers by their real waking range in 3D, their floor height and line of
-#                     sight along the whole walk instead of a flat 22 yd. A step that did not move waits 1 s before
-#                     the next attempt. Only in a dungeon, never a raid, in a run led by bots; solo hunters, parties
-#                     with a real player and raids stay as they are. Read on use, so `.reload config` applies it.
+#        Description: A hunter's dead-zone step-out (`hunter step out`) always names why each candidate point was
+#                     refused (idle pack, sight, path, tether, floor, too near) in its log line and the run trace.
+#                     With 1, it also judges unpulled sleepers by their real waking range in 3D, their floor height
+#                     and line of sight along the whole walk instead of a flat 22 yd, and waits 1 s before the next
+#                     attempt after a step that did not move. Only in a dungeon, never a raid, in a run led by bots;
+#                     solo hunters, parties with a real player and raids stay as they are. Read on use, so
+#                     `.reload config` applies it.
 #        Default:     0
 #
 

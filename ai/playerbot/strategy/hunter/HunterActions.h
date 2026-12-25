@@ -46,12 +46,15 @@ namespace ai
     {
     public:
         HunterStepOutAction(PlayerbotAI* ai, std::string name = "hunter step out",
-            std::string targetName = "current target")
-            : MovementAction(ai, std::move(name)), targetName(std::move(targetName)) {}
+            std::string targetName = "current target", bool waitsAfterFailedStep = true)
+            : MovementAction(ai, std::move(name)), targetName(std::move(targetName)),
+              waitsAfterFailedStep(waitsAfterFailedStep) {}
         bool Execute(Event& event) override;
 
     private:
         std::string targetName;
+        // False for the kite row: its trigger does not know the 1 s failure wait.
+        bool waitsAfterFailedStep;
     };
 
     // Trades no kit and walks nowhere: when the hunter is stuck in the shot's
