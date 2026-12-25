@@ -226,6 +226,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Server owners
 
+- Administrators can run a timed test with up to ten free test or pool bots fighting one training dummy together.
 - The bot engine build option names the source list it uses.
 - On Windows, the dashboard and its map art install beside the server in the folder chosen when you configure the build.
 - The Windows dashboard script finds the installed program and map art and accepts extra dashboard flags.

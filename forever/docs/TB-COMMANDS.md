@@ -182,6 +182,9 @@ first, and a `set` is validated for every target before the first value changes.
 | `.tb perf`, `.tb unported` | tick cost window / the unported-feature counters |
 | `.tb text <bot> <key> [arg1 ...]` | in-game GM diagnostic (#43): `<bot>` whispers the catalog row `<key>` (with optional `{1}`..`{9}` args) to the caller in the caller's effective locale, and replies `TortoiseBots: text <Bot>: ok <locale> <key>` (or `refused usage\|not-found\|unknown-key\|no-player`) |
 
+The administrator command `.tb arena group <bot>[,<bot>...] dummy [seconds]` runs a shared dummy test.
+See [Admin commands](../../docs/server/admin-commands.md#diagnostics).
+
 ## 3. Reply grammar, version 2 (every tokened reply of the commands below)
 
 Lead decision 2026-11-20; the one encoder is `Enc`/`Rec`/`Reply` in `forever/src/host/TbH3.cpp`, and `.tb grammar selftest` prints fixed records so a client can test its parser against the module.

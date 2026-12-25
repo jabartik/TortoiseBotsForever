@@ -114,6 +114,27 @@ int main()
     CHECK(!ar::ParseArgs({ "Bot", "dummy", "fightback=2" }).ok);
     CHECK(!ar::ParseArgs({ "Bot", "dummy", "bogus" }).ok);
 
+    {
+        ar::Args const group = ar::ParseArgs({ "group", "BotA,BotB", "dummy" });
+        CHECK(group.ok && group.dummy && group.seconds == 60 && group.level == 63 && !group.fightBack);
+        CHECK((group.groupBots == std::vector<std::string>{ "BotA", "BotB" }));
+        CHECK(ar::ParseArgs({ "GROUP", "BotA,BotB", "DUMMY", "10" }).ok);
+        CHECK(ar::ParseArgs({ "group", "BotA,BotB", "dummy", "600" }).seconds == 600);
+        CHECK(ar::ParseArgs({ "group", "A,B,C,D,E,F,G,H,I,J", "dummy" }).ok);
+        CHECK(!ar::ParseArgs({ "group", "A,B,C,D,E,F,G,H,I,J,K", "dummy" }).ok);
+        CHECK(!ar::ParseArgs({ "group", "BotA", "dummy" }).ok);
+        CHECK(!ar::ParseArgs({ "group", "BotA,,BotB", "dummy" }).ok);
+        CHECK(!ar::ParseArgs({ "group", "BotA,BotB,", "dummy" }).ok);
+        CHECK(!ar::ParseArgs({ "group", "BotA,bota", "dummy" }).ok);
+        CHECK(!ar::ParseArgs({ "group", "BotA,BotB", "1234" }).ok);
+        CHECK(!ar::ParseArgs({ "group", "BotA,BotB", "dummy", "9" }).ok);
+        CHECK(!ar::ParseArgs({ "group", "BotA,BotB", "dummy", "601" }).ok);
+        CHECK(!ar::ParseArgs({ "group", "BotA,BotB", "dummy", "seconds=60" }).ok);
+        CHECK(!ar::ParseArgs({ "group", "BotA,BotB", "dummy", "60", "level=63" }).ok);
+        CHECK(ar::ParseArgs({ "Group", "dummy" }).ok);
+        CHECK(ar::ParseArgs({ "Group", "1234" }).ok);
+    }
+
     // The result line's strings.
     CHECK(ar::KitText("tank assist, heal, frost") == "tank_assist,heal,frost");
     CHECK(ar::KitText("(none)") == "");
