@@ -41,6 +41,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import plan_rows_forever as P  # noqa: E402
 import plan_clearance as PC  # noqa: E402
+import route_guard  # noqa: E402
 
 
 _STEP_QUEST_DEFAULTS = {'vendor': 0, 'vendor_item': 0, 'vendor_count': 0, 'object_state': 0}
@@ -3078,6 +3079,14 @@ def _apply_migration_statements(rows, units, statements, name, source, creatures
         m_all = re.match(r"^SET\s+@(\w+)\s*:?=\s*(@\1\s*=\s*\d+\s+AND\s+.+)$", stmt, re.I | re.S)
         if m_all and (held := _compound_guard(rows, units, m_all.group(2), vars_map, source, stmt)) is not None:
             vars_map[m_all.group(1)] = held
+            continue
+        if (content := route_guard.parse(stmt)) is not None:
+            var, narrows, tbl, count, where, want = content
+            held = vars_map.get(var) == 1 if narrows else True
+            among = rows.values() if tbl == 'ai_dungeon_step' else units if tbl == 'ai_dungeon_step_unit' else None
+            if among is not None:   # the overlay holds step and unit rows only; the other tables are taken as committed
+                held = held and route_guard.checksum(tbl, where, among, count) == want
+            vars_map[var] = int(held)
             continue
         if re.match(r"^(?:ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|SET)\b", stmt, re.I):
             continue

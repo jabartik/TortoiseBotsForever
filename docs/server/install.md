@@ -264,6 +264,8 @@ The database commands read the user, password and host from your MySQL option fi
    )
    ```
    If you apply SQL by hand instead, do not run this block: run every new file in file-name order (see [Applying a file by hand](#applying-a-file-by-hand)).
+
+   **If you changed dungeon plan rows yourself** (`ai_dungeon_*`, `ai_boss_stand`, `ai_boss_tactic`): a new SQL file can replace the rows of that dungeon, also when your edit left the number of rows the same (the Lower Blackrock Spire, Scholomance and Shadowfang Keep route files of 25 December 2026 can), and no later update can bring your edit back: take it from the backup of step 2 and enter it again.
 8. **Add new settings.** The install never overwrites `aiplayerbot.conf` or `tortoisebots.conf`. Compare them with the new `.dist` templates and copy the keys you want. A key you do not have uses its built-in default, which can switch on a new behaviour; a line you have keeps its value. See [How configuration works](configuration.md#install-and-update).
 
    At start the module logs one line naming every dungeon setting your files set to a value other than the tested default: `TortoiseBots: N dungeon settings in your file differ from the tested defaults: key, your value, tested value`. It never changes your files.
