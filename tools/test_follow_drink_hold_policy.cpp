@@ -5,7 +5,11 @@
 // a wounded member, the player walking past 60 yd or a new map ends it at
 // once; bot-led runs and raids are unchanged; rest-to-full is never cut; a
 // resumed drink within 5 s keeps the hold and a meal runs to its end beside a
-// standing player.
+// standing player. An explicit order of the real player who leads (follow,
+// come, summon, attack, tank attack) breaks the hold at once and holds off
+// every drink and food for 20 s unless the bot has arrived within 10 yd, the
+// player has stood still for 5 s and nobody fights; rest, drink, eat and stay
+// clear that order at once.
 //
 // Build and run:
 //   g++ -std=c++17 -Wall -Wextra tools/test_follow_drink_hold_policy.cpp -o /tmp/test_follow_drink_hold
@@ -16,6 +20,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
 
 using namespace ai;
 
@@ -267,6 +272,123 @@ static void TestFightUpAtOnce()
     CHECK(!FollowDrinkHoldStaysSeated(true, false, true, true, true));
 }
 
+// An explicit order of the player who leads during the drink breaks the hold
+// at once and stands the bot.
+static void TestOrderDuringDrinkBreaksIt()
+{
+    FollowDrinkHoldInput in = Ready();
+    CHECK(FollowDrinkHoldNext(false, in));
+    in.msSincePlayerOrder = 0;
+    in.msPlayerStill = 0;
+    in.masterDistanceYd = 25.0f; // the bot has not arrived yet
+    CHECK(FollowDrinkHoldOrderBlocks(in));
+    CHECK(!FollowDrinkHoldNext(true, in));
+    CHECK(FollowDrinkHoldBreaks(in));
+    CHECK(!FollowDrinkHoldStaysSeated(true, false, true, true, FollowDrinkHoldBreaks(in)));
+}
+
+// For the next 20 s while walking no new drink starts and no hold latches.
+static void TestNoNewDrinkIn20sWhileWalking()
+{
+    FollowDrinkHoldInput in = Ready();
+    in.drinkingNow = false;
+    in.masterDistanceYd = 30.0f;
+    in.msPlayerStill = 0;
+    for (std::uint32_t ms = 0; ms < kDrinkHoldOrderGapMs; ms += 500)
+    {
+        in.msSincePlayerOrder = ms;
+        CHECK(FollowDrinkHoldOrderBlocks(in));
+        CHECK(!FollowDrinkHoldNext(false, in));
+        CHECK(!FollowDrinkHoldNext(true, in));
+    }
+    in = Ready();
+    in.manaPct = 55;
+    in.masterDistanceYd = 30.0f;
+    in.msPlayerStill = 0;
+    in.msSincePlayerOrder = kDrinkHoldOrderGapMs - 1;
+    CHECK(FollowDrinkHoldOrderBlocks(in));
+    CHECK(!FollowDrinkHoldNext(false, in));
+    in.msSincePlayerOrder = kDrinkHoldOrderGapMs;
+    CHECK(!FollowDrinkHoldOrderBlocks(in));
+    CHECK(FollowDrinkHoldNext(false, in));
+}
+
+// The hold-off lifts once the bot has arrived within 10 yd, the player has
+// stood still for 5 s and nobody fights.
+static void TestDrinkAllowedAfterArrival()
+{
+    FollowDrinkHoldInput in = Ready();
+    in.manaPct = 40;
+    in.msSincePlayerOrder = 3000;
+    in.masterDistanceYd = kDrinkHoldArrivedYd;
+    in.msPlayerStill = kDrinkHoldPlayerStillMs - 1;
+    CHECK(FollowDrinkHoldOrderBlocks(in));
+    CHECK(!FollowDrinkHoldNext(true, in));
+    in.msPlayerStill = kDrinkHoldPlayerStillMs;
+    CHECK(!FollowDrinkHoldOrderBlocks(in));
+    CHECK(!FollowDrinkHoldBreaks(in));
+    CHECK(FollowDrinkHoldNext(false, in));
+
+    in.masterDistanceYd = kDrinkHoldArrivedYd + 0.1f;
+    CHECK(FollowDrinkHoldOrderBlocks(in));
+    CHECK(!FollowDrinkHoldNext(true, in));
+
+    in.masterDistanceYd = kDrinkHoldArrivedYd;
+    in.anyoneInCombat = true;
+    CHECK(FollowDrinkHoldOrderBlocks(in));
+    CHECK(FollowDrinkHoldBreaks(in));
+
+    in.anyoneInCombat = false;
+    in.masterOnSameMap = false;
+    CHECK(FollowDrinkHoldOrderBlocks(in));
+    CHECK(FollowDrinkHoldBreaks(in));
+}
+
+// rest, drink, eat and stay said by the player clear the order at once.
+static void TestRestOrderClears()
+{
+    for (char const* word : { "rest", "drink", "eat", "stay" })
+        CHECK(FollowDrinkHoldClearsOrder(word));
+    for (char const* word : { "follow", "come", "summon", "attack", "tank attack" })
+        CHECK(FollowDrinkHoldStampsOrder(word));
+    CHECK(!FollowDrinkHoldStampsOrder("guard"));
+    CHECK(!FollowDrinkHoldStampsOrder("rest"));
+    CHECK(!FollowDrinkHoldClearsOrder("follow"));
+    CHECK(!FollowDrinkHoldClearsOrder("come"));
+
+    FollowDrinkHoldInput in = Ready();
+    in.masterDistanceYd = 30.0f;
+    in.msSincePlayerOrder = 5000;
+    CHECK(FollowDrinkHoldOrderBlocks(in));
+    in.msSincePlayerOrder = kDrinkHoldOrderGapMs + 1; // the stamp is taken away
+    CHECK(!FollowDrinkHoldOrderBlocks(in));
+    CHECK(FollowDrinkHoldNext(false, in));
+    in.restToFull = true;
+    in.manaPct = 95;
+    CHECK(FollowDrinkHoldNext(true, in)); // rest to full still runs to full
+}
+
+// Without an order the hold is exactly as before: latch below the start line
+// and finish at 90 % while the player stays within 60 yd.
+static void TestNoOrderUnchanged()
+{
+    FollowDrinkHoldInput in = Ready();
+    CHECK(in.msSincePlayerOrder > kDrinkHoldOrderGapMs);
+    in.masterDistanceYd = 59.0f;
+    in.msPlayerStill = 0;
+    CHECK(!FollowDrinkHoldOrderBlocks(in));
+    CHECK(!FollowDrinkHoldBreaks(in));
+    CHECK(FollowDrinkHoldNext(false, in));
+    in.manaPct = 89;
+    CHECK(FollowDrinkHoldNext(true, in));
+    in.manaPct = 90;
+    CHECK(!FollowDrinkHoldNext(true, in));
+    in.manaPct = 55;
+    in.masterDistanceYd = 30.0f;
+    in.msPlayerStill = 0;
+    CHECK(FollowDrinkHoldNext(false, in));
+}
+
 // Footer party-shape cases: 5 members with 1 tank and 1 healer, then 40 with
 // 4 tanks and 10 healers. The rule does not depend on group size; the same
 // healer holds while every member is healthy and releases when any member is
@@ -305,6 +427,11 @@ int main()
     TestNewDrinkWithin5sKeepsHold();
     TestPlayerWalks61YdUpAtOnce();
     TestFightUpAtOnce();
+    TestOrderDuringDrinkBreaksIt();
+    TestNoNewDrinkIn20sWhileWalking();
+    TestDrinkAllowedAfterArrival();
+    TestRestOrderClears();
+    TestNoOrderUnchanged();
     TestPartyShapes();
     std::printf("ok %d checks\n", checks);
     return 0;

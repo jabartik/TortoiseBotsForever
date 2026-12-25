@@ -117,6 +117,9 @@ public:
     MovementOrder MovementOrderOf(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() ? itr->second.move : MovementOrder(); }
     void SetMovementOrder(ObjectGuid characterGuid, MovementOrder const& order) { if (auto itr = _bots.find(characterGuid); itr != _bots.end()) itr->second.move = order; }
     void NoteMovementOrder(Player* bot, std::string const& verb);
+    // The real player's explicit order for the player-led drink hold: follow, come, summon, attack and tank attack stamp the
+    // 20 s meal hold-off; rest, drink, eat and stay take it away (FollowDrinkHoldPolicy.h). Not an engine-less operation.
+    void NotePlayerOrder(Player* bot, std::string const& verb);
     // D-3: an owner's alt (`.bot add`). #24 never applies to one (BotFacts::owned), and once it plays on its own it is free
     // mode without being a pool bot (IsFreePoolBot).
     bool IsOwnedBot(ObjectGuid characterGuid) const { auto itr = _bots.find(characterGuid); return itr != _bots.end() && itr->second.owned; }

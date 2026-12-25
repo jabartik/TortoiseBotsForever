@@ -149,7 +149,10 @@ bool AttackMyTargetAction::Execute(Event& event)
             {
                 CommitExplicitAttackTarget(ai, guid);
                 if (!host.IsBot(requester->GetGUID()))
+                {
                     host.NoteMovementOrder(bot, "attack");
+                    host.NotePlayerOrder(bot, "attack");
+                }
                 SC_LOG("attack-cmd OK bot=%s tgt=%s",
                        (bot ? bot->GetName() : "(null)").c_str(),
                        (tgt ? tgt->GetName() : "(null)").c_str());

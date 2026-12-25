@@ -722,15 +722,45 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // nobody in the party fights and nobody is below 60 % health. A fight, a
     // wound, the player walking past 60 yd or a new map stands the bot at
     // once; reaching 90 % or the drink's end only releases the hold and the
-    // meal runs to its end. Bot-led runs and raids keep their old rules.
+    // meal runs to its end. An explicit order of the real player who leads
+    // breaks the hold at once and holds drinks and food off for 20 s unless
+    // the bot has arrived, the player has stood still for 5 s and nobody
+    // fights; rest, drink, eat and stay clear that stamp. Bot-led runs and
+    // raids keep their old rules.
     {
+        uint32 const nowMs = WorldTimer::getMSTime();
+        // The leading player's stand clock: the arrival quiet of an order's hold-off.
+        if (master && master != bot && master->IsInWorld() && master->IsAlive() && bot && bot->IsInWorld())
+        {
+            bool const moved = master->isMoving() || !masterStillSeen ||
+                masterStillGuid != master->GetGUID() ||
+                std::fabs(master->GetPositionX() - masterStillX) > 0.5f ||
+                std::fabs(master->GetPositionY() - masterStillY) > 0.5f;
+            if (moved)
+            {
+                masterStillSeen = true;
+                masterStillGuid = master->GetGUID();
+                masterStillX = master->GetPositionX();
+                masterStillY = master->GetPositionY();
+                masterStillSinceMs = nowMs ? nowMs : 1;
+            }
+        }
+        else if (!master || !master->IsInWorld() || !master->IsAlive())
+        {
+            masterStillSeen = false;
+            masterStillGuid = ObjectGuid();
+            masterStillSinceMs = 0;
+        }
         bool const seatedMeal = bot && bot->IsInWorld() && bot->IsSitState() &&
             (HasSeatedMeal(true) || HasSeatedMeal(false));
         bool newHold = false;
         bool breakHold = false;
         bool seatKeep = false;
+        bool orderStand = false;
         bool const validMaster = master && master != bot;
-        if (bot && bot->IsInWorld() && (followDrinkHold || seatedMeal))
+        bool const orderMaybe = orderedMs != 0 && nowMs - orderedMs < ai::kDrinkHoldOrderGapMs;
+        followDrinkHoldOrderOff = false;
+        if (bot && bot->IsInWorld() && (followDrinkHold || seatedMeal || orderMaybe))
         {
             bool const playerLed = validMaster && ai::FollowDrinkHoldPlayerLed(HasRealPlayerMaster(),
                 TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed);
@@ -742,7 +772,6 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                 if (!raid)
                 {
                     bool const drinkingNow = bot->IsSitState() && HasSeatedMeal(true);
-                    uint32 const nowMs = WorldTimer::getMSTime();
                     if (drinkingNow)
                         followDrinkHoldDrinkSeenMs = nowMs ? nowMs : 1;
                     ai::FollowDrinkHoldInput in;
@@ -785,8 +814,12 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                     in.masterOnSameMap = master->IsInWorld() && master->IsAlive() &&
                         master->GetMap() == bot->GetMap();
                     in.masterDistanceYd = in.masterOnSameMap ? sServerFacade.GetDistance2d(bot, master) : 0.0f;
+                    in.msSincePlayerOrder = orderedMs ? nowMs - orderedMs : ai::kDrinkHoldOrderGapMs + 1;
+                    in.msPlayerStill = masterStillSeen ? nowMs - masterStillSinceMs : 0;
                     newHold = ai::FollowDrinkHoldNext(followDrinkHold, in);
                     breakHold = ai::FollowDrinkHoldBreaks(in);
+                    orderStand = ai::FollowDrinkHoldOrderBlocks(in);
+                    followDrinkHoldOrderOff = orderStand;
                     seatKeep = ai::FollowDrinkHoldStaysSeated(in.playerLed, in.raid, seatedMeal,
                         newHold, breakHold);
                 }
@@ -795,6 +828,12 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
                 breakHold = true;
         }
         if (followDrinkHold && breakHold && bot && bot->IsSitState() &&
+            (HasSeatedMeal(true) || HasSeatedMeal(false)))
+        {
+            bot->SetStandState(UNIT_STAND_STATE_STAND);
+            ResetAIInternalUpdateDelay();
+        }
+        else if (orderStand && bot && bot->IsSitState() &&
             (HasSeatedMeal(true) || HasSeatedMeal(false)))
         {
             bot->SetStandState(UNIT_STAND_STATE_STAND);
@@ -7998,6 +8037,21 @@ void PlayerbotAI::NotePartyReturnOrder()
 {
     if (partyReturnWait_)
         partyReturnOrdered_ = true;
+}
+
+void PlayerbotAI::NotePlayerOrder(std::string const& verb)
+{
+    if (ai::FollowDrinkHoldClearsOrder(verb))
+    {
+        orderedMs = 0;
+        followDrinkHoldOrderOff = false;
+        return;
+    }
+    if (ai::FollowDrinkHoldStampsOrder(verb) && HasRealPlayerMaster())
+    {
+        uint32 const nowMs = WorldTimer::getMSTime();
+        orderedMs = nowMs ? nowMs : 1;
+    }
 }
 
 void PlayerbotAI::ClearPartyReturnWait()

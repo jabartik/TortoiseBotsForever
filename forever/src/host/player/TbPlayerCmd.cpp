@@ -1253,6 +1253,7 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         return true;
     }
 #endif
+    BotMgr::Instance().NotePlayerOrder(bot, "summon");
     if (cameFromFight)
     {
         LoneAsks().Erase({ SummonStampCaller(caller), bot->GetGUID().GetCounter() });   // used up only by a summon that started

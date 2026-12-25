@@ -923,6 +923,17 @@ void BotMgr::DropBrain(Bot& bot)
     bot.brain.reset();
 }
 
+void BotMgr::NotePlayerOrder(Player* bot, std::string const& verb)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (PlayerbotAI* const ai = bot ? PlayerbotAIStorage::Instance().GetAI(bot) : nullptr)
+        ai->NotePlayerOrder(verb);
+#else
+    (void)bot;
+    (void)verb;
+#endif
+}
+
 void BotMgr::NoteMovementOrder(Player* bot, std::string const& verb)
 {
     if (auto itr = bot ? _bots.find(bot->GetGUID()) : _bots.end(); itr != _bots.end())
