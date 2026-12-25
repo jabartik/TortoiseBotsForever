@@ -18,6 +18,7 @@ plan tables from the committed migrations in that database and drop them first, 
 Run: TB_SCRATCH_MYSQL="..." python3 -m unittest forever/tools/test_route_guard.py
 """
 import glob
+from functools import lru_cache
 import os
 import re
 import shlex
@@ -29,9 +30,9 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, 'forever', 'tools'))
-sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import route_guard as G  # noqa: E402
-from test_boss_tactics_sql import _sql_statements  # noqa: E402
+from test_plan_rows_forever import _creature_state_for, _split_outside, _text_key  # noqa: E402
+from test_plan_rows_forever import _split_sql_statements as _sql_statements  # noqa: E402
 
 SQL_DIR = os.path.join(ROOT, 'forever', 'sql', 'world')
 EXCEPTIONS = os.path.join(ROOT, 'forever', 'tools', 'route_guard_exceptions.txt')
@@ -264,95 +265,238 @@ def _f32(value):
     return None if value is None else struct.unpack('<f', struct.pack('<f', value))[0]
 
 
-class Replay:
-    """The plan tables as the migrations leave them on an empty database, replayed in sqlite. Floats are kept as the
-    4-byte value the server stores, so a guard compares as it does there. A statement it cannot run raises."""
+ROUTE_TABLE = re.compile(r'\b(ai_dungeon_\w+|ai_boss_stand|ai_boss_tactic|ai_bot_lfg_plan|ai_route_skip)\b', re.I)
+CREATE = re.compile(
+    r'(CREATE\s+(?:TEMPORARY\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?)`?(\w+)`?\s*\((.*)\)'
+    r'(?:\s+ENGINE=\w+(?:\s+DEFAULT\s+CHARSET=\w+)?(?:\s+COLLATE=\w+)?)?', re.I | re.S)
+ALTER = re.compile(
+    r'ALTER\s+TABLE\s+`?(\w+)`?\s+ADD\s+COLUMN\s+(.+?)(?:\s+AFTER\s+`?(\w+)`?)?', re.I | re.S)
+COLUMN = re.compile(
+    r"\s*`(\w+)`\s+(varchar\(\d+\)|(?:tiny|small|medium|big)?int|float|timestamp)(?:\s+unsigned)?"
+    r"(?:\s+CHARACTER\s+SET\s+\w+)?(?:\s+COLLATE\s+\w+)?(\s+NOT\s+NULL)?"
+    r"(?:\s+DEFAULT\s+('(?:[^']|'')*'|[-\w.]+))?\s*", re.I)
+OUTSIDE = re.compile(
+    r'(?:CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|DELETE\s+FROM|INSERT(?:\s+IGNORE)?\s+INTO|UPDATE)'
+    r'\s+`?(\w+)`?', re.I)
 
-    def __init__(self):
+
+def _column_sql(match):
+    name, kind, required, default = match.groups()
+    storage = ('TEXT COLLATE mysql_text' if kind.lower().startswith('varchar') else
+               'TEXT' if kind.lower() == 'timestamp' else 'REAL' if kind.lower() == 'float' else 'INTEGER')
+    if default and default.upper() == 'CURRENT_TIMESTAMP':
+        default = '(replay_timestamp())'
+    return f'`{name}` {storage}' + (' NOT NULL' if required else '') + (f' DEFAULT {default}' if default else '')
+
+
+class Replay:
+    """Replay the route tables in SQLite using the loader's splitter and spawn data."""
+
+    def __init__(self, schema_ready=True):
         self.db = sqlite3.connect(':memory:', isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.create_function('f32', 1, _f32)
         self.db.create_function('IF', 3, lambda test, yes, no: yes if test else no)
-        for table, (columns, key) in _schema().items():
-            self.db.execute(f'CREATE TABLE `{table}` ({", ".join(columns)}, PRIMARY KEY ({key}))')
-            floats = ', '.join(f'`{c}` = f32(`{c}`)' for c, kind, _n in G.COLUMNS[table] if kind == 'f')
-            for event in ('INSERT', 'UPDATE') if floats else ():
-                self.db.execute(f'CREATE TRIGGER `{table}_{event}` AFTER {event} ON `{table}` BEGIN '
-                                f'UPDATE `{table}` SET {floats} WHERE rowid = NEW.rowid; END')
-        self.db.execute('CREATE TABLE DUAL (x); ')
+        self.db.create_function('LEAST', -1, min)
+        # Keep all timestamp columns comparable across the two runs.
+        self.timestamp = '2000-01-01 00:00:00'
+        self.db.create_function('replay_timestamp', 0, lambda: self.timestamp)
+
+        @lru_cache(maxsize=4096)
+        def collation_key(value):
+            return _text_key(value.rstrip(' '))
+
+        def compare(left, right):
+            if left == right:
+                return 0
+            left, right = collation_key(left), collation_key(right)
+            return (left > right) - (left < right)
+
+        self.db.create_collation('mysql_text', compare)
+        self.db.execute('CREATE TABLE DUAL (x)')
         self.db.execute('INSERT INTO DUAL VALUES (1)')
-        # the spawns a guard asks the core for: the replay is of a world that has them
-        self.db.execute('CREATE TABLE creature (guid, id, map, position_x, position_y, position_z)')
+        self.db.execute('CREATE TABLE creature (guid INTEGER PRIMARY KEY, id, map, position_x, position_y, position_z)')
+        # The core height guards use the same committed Drowned City spawn data as the plan loader.
+        self.db.executemany('INSERT INTO creature VALUES (?, ?, 2970, ?, ?, ?)',
+                            ((guid, row['id'], row['x'], row['y'], row['z'])
+                             for guid, row in _creature_state_for(2970).items()))
+        if schema_ready:
+            for table, (columns, key) in _schema().items():
+                self.db.execute(f'CREATE TABLE `{table}` ({", ".join(columns)}, PRIMARY KEY ({key}))')
+                self._round_floats(table, [c for c, kind, _ in G.COLUMNS[table] if kind == 'f'])
+            with open(os.path.join(SQL_DIR, SKIP_TABLE), encoding='utf-8') as handle:
+                self.apply(SKIP_TABLE, handle.read())
 
     def rows(self, table):
         return [dict(r) for r in self.db.execute(f'SELECT * FROM `{table}`')]
 
-    def _temporary(self, statement):
-        """A migration's own scratch table of rows, with floats as the plan tables keep them."""
-        name = re.match(r'\s*CREATE\s+TEMPORARY\s+TABLE\s+`?(\w+)', statement, re.I).group(1)
-        body = statement[:statement.rindex(')') + 1]
-        self.db.execute(re.sub(r'\bCOLLATE\s+\w+|\bCHARACTER\s+SET\s+\w+', '', body, flags=re.I))
-        floats = ', '.join(f'`{c}` = f32(`{c}`)' for c in re.findall(r'`(\w+)`\s+float', body, re.I))
-        if floats:
-            self.db.execute(f'CREATE TEMP TRIGGER `{name}_f` AFTER INSERT ON `{name}` BEGIN '
-                            f'UPDATE `{name}` SET {floats} WHERE rowid = NEW.rowid; END')
-        return name
+    def _round_floats(self, table, columns, temporary=False):
+        if not columns:
+            return
+        floats = ', '.join(f'`{c}` = f32(`{c}`)' for c in columns)
+        for event in ('INSERT', 'UPDATE'):
+            prefix = 'TEMP ' if temporary else ''
+            self.db.execute(f'DROP TRIGGER IF EXISTS {"temp" if temporary else "main"}.`{table}_{event}`')
+            self.db.execute(f'CREATE {prefix}TRIGGER `{table}_{event}` AFTER {event} ON `{table}` '
+                            f'BEGIN UPDATE `{table}` SET {floats} WHERE rowid = NEW.rowid; END')
 
-    def apply(self, name, text):
-        """Runs one migration. Returns what is wrong with its guards on the rows the files before it left."""
-        temporary = []
-        try:
-            return self._apply(name, text, temporary)
-        finally:
-            for table in temporary:
-                self.db.execute(f'DROP TABLE `{table}`')
-
-    def _apply(self, name, text, temporary):
-        variables, used, wrong = {}, set(), []
-        for guid, entry, z in re.findall(r'FROM `?creature`? WHERE `?guid`? = (\d+) AND `?id`? = (\d+) AND '
-                                         r'ABS\(`?position_z`? - \(?(-?[\d.]+)', text):
-            self.db.execute('INSERT INTO creature (guid, id, position_z) VALUES (?, ?, ?)',
-                            (int(guid), int(entry), float(z)))
-        for statement in _sql_statements(text):
-            masked, literals = _mask(statement)
-            if re.match(r'\s*CREATE\s+TEMPORARY\s+TABLE\b', masked, re.I):
-                temporary.append(self._temporary(statement))
-                continue
-            assigned = re.match(r'\s*SET\s+@(\w+)\s*:?=\s*(.*)', masked, re.I | re.S)
-            if not assigned and not (re.match(r'\s*(DELETE|UPDATE|INSERT|REPLACE)\b', masked, re.I)
-                                     and (_TARGET.search(masked) or any(t in masked for t in temporary))):
-                continue   # schema, transaction words and other tables
-            if re.search(r'information_schema', statement, re.I):
-                continue   # the column migrations: the tables above already have every column
-            content = G.parse(statement)
-            if content:
-                var, narrows, table, count, where, want = content
-                got = G.checksum(table, where, self.rows(table), count)
-                if got != want:
-                    wrong.append(f'{name}: the guard expects {want} in `{table}`, the earlier files leave {got}')
-                variables[var] = int(got == want and (not narrows or variables.get(var) == 1))
-                continue
-            used.update(re.findall(r'@(\w+)\s*=\s*1', masked))
-            sql = (assigned.group(2) if assigned else masked).replace('<=>', ' IS ')
-            sql = re.sub(r'@(\w+)', lambda m: str(variables.get(m.group(1), 'NULL')), sql)
-            sql = re.sub(r"'(\d+)'", lambda m: _sqlite_text(literals[int(m.group(1))]), sql)
-            if assigned:
-                variables[assigned.group(1)] = self.db.execute(f'SELECT {sql}').fetchone()[0]
-                continue
-            sql = re.sub(r'^\s*INSERT\s+IGNORE\b', 'INSERT OR IGNORE', sql, flags=re.I)
-            duplicate = re.search(r'\bON\s+DUPLICATE\s+KEY\s+UPDATE\s+(.*)', sql, re.I | re.S)
-            if duplicate:
-                sql = sql[:duplicate.start()]
-                if _overwrites(masked):
-                    key = self.db.execute('SELECT group_concat(name) FROM pragma_table_info(?) WHERE pk',
-                                          (_TARGET.search(masked).group(1),)).fetchone()[0]
-                    sql += f' ON CONFLICT ({key}) DO UPDATE SET ' + re.sub(
-                        r'VALUES\s*\(\s*`?(\w+)`?\s*\)', r'excluded.`\1`', duplicate.group(1), flags=re.I)
+    def _ddl(self, statement, temporary):
+        create = CREATE.fullmatch(statement)
+        if create:
+            prefix, table, body = create.groups()
+            scratch = bool(re.search(r'\bTEMPORARY\b', prefix, re.I))
+            if not scratch and self.db.in_transaction:
+                self.db.commit()
+            if re.search(r'\bIF\s+NOT\s+EXISTS\b', prefix, re.I) and self._columns(table):
+                return True
+            columns, floats = [], []
+            for part in _split_outside(body, ','):
+                if column := COLUMN.fullmatch(part.strip()):
+                    columns.append(_column_sql(column))
+                    if column[2].lower() == 'float':
+                        floats.append(column[1])
+                elif re.fullmatch(r'PRIMARY\s+KEY\s*\(`\w+`(?:\s*,\s*`\w+`)*\)', part.strip(), re.I):
+                    columns.append(part)
                 else:
-                    sql = re.sub(r'^\s*INSERT\b', 'INSERT OR IGNORE', sql, flags=re.I)
-            self.db.execute(sql)
+                    raise ValueError(f'unsupported column or key {part.strip()[:100]}')
+            self.db.execute(f'{prefix}`{table}` ({", ".join(columns)})')
+            self._round_floats(table, floats, scratch)
+            if scratch:
+                temporary.add(table)
+            return True
+        alter = ALTER.fullmatch(statement)
+        if alter:
+            table, definition, after = alter.groups()
+            if table not in temporary and self.db.in_transaction:
+                self.db.commit()
+            if after and after not in self._columns(table):
+                raise ValueError(f'unknown AFTER column {after}')
+            column = COLUMN.fullmatch(definition)
+            if not column:
+                raise ValueError(f'unsupported column {definition}')
+            self.db.execute(f'ALTER TABLE `{table}` ADD COLUMN {_column_sql(column)}')
+            if column[2].lower() == 'float':
+                floats = [r[0] for r in self.db.execute("SELECT name FROM pragma_table_info(?) WHERE type = 'REAL'",
+                                                        (table,))]
+                self._round_floats(table, floats, table in temporary)
+            return True
+        drop = re.fullmatch(r'DROP\s+TEMPORARY\s+TABLE\s+(`?\w+`?(?:\s*,\s*`?\w+`?)*)', statement, re.I)
+        if drop:
+            for table in drop[1].split(','):
+                table = table.strip(' `\n\t')
+                temporary.remove(table)
+                self.db.execute(f'DROP TABLE temp.`{table}`')
+            return True
+        return False
+
+    def _columns(self, table):
+        return [row['name'] for row in self.db.execute('SELECT name FROM pragma_table_info(?)', (table,))]
+
+    def _schema_query(self, sql):
+        for kind, name_column in (('TABLES', 'name'), ('COLUMNS', 'tbl_name')):
+            source = ('sqlite_master' if kind == 'TABLES' else
+                      'sqlite_master JOIN pragma_table_info(sqlite_master.name)')
+            sql = re.sub(rf'\bFROM\s+information_schema\.{kind}\s+WHERE\s+TABLE_SCHEMA\s*=\s*DATABASE\(\)'
+                         r'\s+AND\s+TABLE_NAME\s*=',
+                         f"FROM {source} WHERE sqlite_master.type = 'table' AND sqlite_master.{name_column} =",
+                         sql, flags=re.I)
+        return re.sub(r'\bCOLUMN_NAME\s*=', 'pragma_table_info.name =', sql, flags=re.I)
+
+    def _data_sql(self, masked, literals, variables):
+        def substitute(match):
+            if match[2] is not None:
+                return _sqlite_text(literals[int(match[2])])
+            value = variables.get(match[1])
+            if isinstance(value, str):
+                return "'" + value.replace("'", "''") + "'"
+            return str(value) if value is not None else 'NULL'
+
+        return re.sub(r"@(\w+)|'(\d+)'", substitute, masked.replace('<=>', ' IS '))
+
+    def _write(self, masked, literals, variables):
+        implicit = re.match(r'(?:INSERT(?:\s+IGNORE)?|REPLACE)\s+INTO\s+`?(\w+)`?\s+(?:VALUES|SELECT)\b', masked, re.I)
+        if implicit and ROUTE_TABLE.fullmatch(implicit[1]):
+            raise ValueError('route INSERT needs explicit columns because ALTER places columns differently')
+        duplicate = re.search(r'\bON\s+DUPLICATE\s+KEY\s+UPDATE\s+(.*)$', masked, re.I | re.S)
+        if duplicate:
+            head = masked[:duplicate.start()].rstrip()
+            if re.search(r'\bFROM\b', head, re.I) and not re.search(r'\bWHERE\b', head, re.I):
+                head += ' WHERE 1'
+            assignments = re.sub(r'VALUES\s*\(\s*`?(\w+)`?\s*\)', r'excluded.`\1`', duplicate[1], flags=re.I)
+            masked = f'{head} ON CONFLICT DO UPDATE SET {assignments}'
+        masked = re.sub(r'^INSERT\s+IGNORE\b', 'INSERT OR IGNORE', masked, flags=re.I)
+        self.db.execute(self._data_sql(masked, literals, variables))
+
+    def apply(self, name, text, statements=None, outside=None):
+        """Run a migration, and return guard mismatches even when SQL completed."""
+        temporary, variables, prepared, used, wrong = set(), {}, {}, set(), []
+        statements = _sql_statements(text, with_lines=True) if statements is None else statements
+        try:
+            for line, statement in statements:
+                try:
+                    self._statement(statement, temporary, variables, prepared, used, wrong, outside, name, line)
+                except (sqlite3.Error, ValueError, KeyError) as error:
+                    short = ' '.join(statement.split())[:100]
+                    raise ValueError(f'{name}:{line}: {error} [{short}]') from error
+            if self.db.in_transaction:
+                raise ValueError(f'{name}:{line}: open transaction at end of file, so its writes roll back')
+        finally:
+            if self.db.in_transaction:
+                self.db.rollback()
+            for table in temporary:
+                self.db.execute(f'DROP TABLE IF EXISTS temp.`{table}`')
         return wrong + [f'{name}: the guard @{v} does not hold on the rows the earlier files leave'
                         for v in sorted(used) if variables.get(v) != 1 and not wrong]
+
+    def _statement(self, statement, temporary, variables, prepared, used, wrong, outside, name, line):
+        if match := OUTSIDE.match(statement):
+            table = match[1]
+            if not ROUTE_TABLE.fullmatch(table) and table not in temporary and not ROUTE_TABLE.search(statement):
+                if outside is not None:
+                    outside.add((name, line, ' '.join(statement.split()[:5])))
+                return
+        if (content := G.parse(statement)) is not None:
+            var, narrows, table, count, where, want = content
+            got = G.checksum(table, where, self.rows(table), count)
+            if got != want:
+                wrong.append(f'{name}:{line}: the guard expects {want} in `{table}`, the earlier files leave {got}')
+            variables[var] = int(got == want and (not narrows or variables.get(var) == 1))
+            return
+        if match := re.fullmatch(r'PREPARE\s+(\w+)\s+FROM\s+@(\w+)', statement, re.I):
+            prepared[match[1]] = variables[match[2]]
+            return
+        if match := re.fullmatch(r'EXECUTE\s+(\w+)', statement, re.I):
+            ddl = prepared[match[1]]
+            if ddl.upper() != 'DO 0' and not self._ddl(ddl, temporary):
+                raise ValueError(f'unsupported prepared SQL {ddl}')
+            return
+        if match := re.fullmatch(r'DEALLOCATE\s+PREPARE\s+(\w+)', statement, re.I):
+            del prepared[match[1]]
+            return
+        if self._ddl(statement, temporary):
+            return
+        if re.fullmatch(r'START\s+TRANSACTION|BEGIN', statement, re.I):
+            if self.db.in_transaction:
+                self.db.commit()
+            self.db.execute('BEGIN')
+            return
+        if re.fullmatch(r'COMMIT|ROLLBACK', statement, re.I):
+            if self.db.in_transaction:
+                self.db.execute(statement)
+            return
+
+        masked, literals = _mask(statement)
+        used.update(re.findall(r'@(\w+)\s*=\s*1', masked))
+        assigned = re.fullmatch(r'SET\s+@(\w+)\s*:?=\s*(.*)', masked, re.I | re.S)
+        if assigned:
+            sql = self._data_sql(self._schema_query(assigned[2]), literals, variables)
+            variables[assigned[1]] = self.db.execute(f'SELECT {sql}').fetchone()[0]
+        elif re.match(r'SELECT\b', masked, re.I):
+            self.db.execute(self._data_sql(masked, literals, variables)).fetchall()
+        elif re.match(r'(?:DELETE|UPDATE|INSERT|REPLACE)\b', masked, re.I):
+            self._write(masked, literals, variables)
+        else:
+            raise ValueError('unsupported SQL')
 
 
 def _sqlite_text(literal):
@@ -589,6 +733,34 @@ class Rule(unittest.TestCase):
         replay.apply('a.sql', "INSERT INTO `ai_dungeon_plan` (`plan`, `map`) VALUES ('probe', 33);")
         row = replay.rows('ai_dungeon_plan')[0]
         self.assertEqual((row['interrupt_spells'], row['cc_never']), ('', ''))
+
+    def test_replay_uses_the_schema_at_the_time_of_each_migration(self):
+        replay = Replay(schema_ready=False)
+        table = 'ai_dungeon_probe'
+        replay.apply('create.sql', f'CREATE TABLE `{table}` (`id` int NOT NULL, PRIMARY KEY (`id`));')
+        migration = f"""
+SET @s := (SELECT IF(COUNT(*) = 0,
+  'ALTER TABLE `{table}` ADD COLUMN `x` float NOT NULL DEFAULT 0 AFTER `id`', 'DO 0')
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '{table}' AND COLUMN_NAME = 'x');
+PREPARE stmt FROM @s;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+INSERT INTO `{table}` (`id`, `x`) VALUES (1, 1.123456789)
+  ON DUPLICATE KEY UPDATE `x` = VALUES(`x`);
+"""
+        for _ in range(2):
+            replay.apply('alter.sql', migration)
+            self.assertEqual(replay.rows(table), [{'id': 1, 'x': _f32(1.123456789)}])
+
+    def test_replay_reports_unknown_route_sql_with_its_line_and_rolls_back(self):
+        replay = Replay()
+        text = ("# put the comment before the first statement\nSTART TRANSACTION;\n"
+                "INSERT INTO `ai_dungeon_plan` (`plan`, `map`) VALUES ('probe; # not a comment', 33);\n"
+                "UNSUPPORTED `ai_dungeon_plan`;\nCOMMIT;\n")
+        with self.assertRaisesRegex(ValueError, 'probe.sql:4: unsupported SQL'):
+            replay.apply('probe.sql', text)
+        self.assertEqual(replay.rows('ai_dungeon_plan'), [])
 
     def test_a_wrong_expected_value_fails(self):
         earlier = ''.join(Database.insert('ai_dungeon_step', row) for row in STEPS)
