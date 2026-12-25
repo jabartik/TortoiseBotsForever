@@ -893,7 +893,7 @@ public:
     bool PartyRaiseUnreachable(Unit* target);
     void PartyRaiseSayManaOnce(Unit* target);
     void PartyRaiseSayEnemiesOnce(Unit* target);
-    void PartyRaiseSayNoWayOnce(Unit* target);
+    void PartyRaiseSayNoWayOnce(Unit* target, bool stalled = false);
     bool PartyRaiseShouldSuppressFollow();
     void NotePartyRaiseMemberState(Player* member);
     TortoiseBots::partyraise::RaiseTargetKey PartyRaiseDeathKey(Unit* target);
@@ -908,6 +908,7 @@ public:
     bool PartyHoldFollow(Unit* followTarget);
     // The player said follow (or the hold's cap ran out) for this body less than a minute ago: no walk back to it.
     bool PartyRaiseWalkPaused(Unit* target);
+    bool PartyRaiseOwnsWalk();
     bool PartyReturnMarkActive();
     bool PartyReturnHoldsMovement();
     bool PartyReturnWayWakes(Unit* target);

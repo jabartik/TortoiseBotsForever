@@ -8109,7 +8109,7 @@ void PlayerbotAI::PartyRaiseSayManaOnce(Unit* target)
     if (!TortoiseBots::partyraise::RaiseLineFresh(raiseLinesSaid_, key, 1))
         return;
     if (Player* master = GetLiveMaster())
-        TellPlayer(master, TortoiseBots::partyraise::RaiseManaLine(target->GetName()),
+        TellPlayer(master, TortoiseBots::partyraise::RaiseManaLine(),
             PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 }
 
@@ -8121,11 +8121,11 @@ void PlayerbotAI::PartyRaiseSayEnemiesOnce(Unit* target)
     if (!TortoiseBots::partyraise::RaiseLineFresh(raiseLinesSaid_, key, 2))
         return;
     if (Player* master = GetLiveMaster())
-        TellPlayer(master, TortoiseBots::partyraise::RaiseEnemiesLine(target->GetName()),
+        TellPlayer(master, TortoiseBots::partyraise::RaiseEnemiesLine(target == master && InPlayerLedDungeon()),
             PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 }
 
-void PlayerbotAI::PartyRaiseSayNoWayOnce(Unit* target)
+void PlayerbotAI::PartyRaiseSayNoWayOnce(Unit* target, bool stalled)
 {
     if (!target)
         return;
@@ -8133,7 +8133,7 @@ void PlayerbotAI::PartyRaiseSayNoWayOnce(Unit* target)
     if (!TortoiseBots::partyraise::RaiseLineFresh(raiseLinesSaid_, key, TortoiseBots::partyraise::kRaiseNoWaySaid))
         return;
     if (Player* master = GetLiveMaster())
-        TellPlayer(master, TortoiseBots::partyraise::RaiseNoWayLine(target->GetName()),
+        TellPlayer(master, TortoiseBots::partyraise::RaiseNoWayLine(target == master && InPlayerLedDungeon(), stalled),
             PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
 }
 
@@ -8231,6 +8231,15 @@ bool PlayerbotAI::PartyRaiseWalkPaused(Unit* target)
 {
     return target && TortoiseBots::partyraise::RaiseWalkPaused(raiseFollow_, PartyRaiseDeathKey(target),
         WorldTimer::getMSTime());
+}
+
+bool PlayerbotAI::PartyRaiseOwnsWalk()
+{
+    if (!bot || !bot->IsAlive() || bot->IsInCombat() || (!InPlayerLedDungeon() && !InPlayerLedOutdoors()) ||
+        !PartyRaiseCanRaise() || !aiObjectContext)
+        return false;
+    Unit* const target = aiObjectContext->GetValue<Unit*>("party member to resurrect")->Get();
+    return target && !PartyRaiseWalkPaused(target);
 }
 
 bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)

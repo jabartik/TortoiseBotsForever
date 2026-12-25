@@ -176,6 +176,25 @@ namespace partyraise
         return leg < kMinLegYd ? kMinLegYd : leg;
     }
 
+    struct RaiseStallWatch
+    {
+        static constexpr float kProgressYd = 10.0f;
+        static constexpr std::uint32_t kStallMs = 30000;
+
+        RaiseTargetKey key{};
+        float bestYd = 0.0f;
+        std::uint32_t sinceMs = 0;
+
+        bool Watch(RaiseTargetKey const& body, float wayYd, std::uint32_t nowMs)
+        {
+            if (key != body || wayYd <= bestYd - kProgressYd)
+                *this = { body, wayYd, nowMs };
+            return nowMs - sinceMs >= kStallMs;
+        }
+
+        void Reset() { *this = {}; }
+    };
+
     // Whether a way that ends near a body lets her raise it. A path that stops short of it (the far side of a thin wall)
     // counts only when the body is in sight from there or from where she stands; a close body out of sight counts only
     // with a path that arrives on it and is short.
@@ -330,17 +349,24 @@ namespace partyraise
         std::map<std::uint64_t, Block> blocks_;
     };
 
-    inline std::string RaiseManaLine(std::string const& bodyName)
+    inline std::string RaiseManaLine()
     {
-        return "I need mana first, then I raise " + bodyName + ".";
+        return "I need mana first before I can raise a party member.";
     }
 
-    // No way at all (a wall, a ledge): its own words and its own bit, so a pack later is still named.
+    // A stalled or missing route has its own bit, so enemies found later can still be reported.
     inline constexpr std::uint8_t kRaiseNoWaySaid = 4;
 
-    inline std::string RaiseNoWayLine(std::string const& bodyName)
+    inline constexpr char kRaiseReleaseAdvice[] = " You can wait, or release and come back in.";
+
+    inline std::string RaiseNoWayLine(bool yourBodyInDungeon, bool stalled)
     {
-        return "I cannot reach " + bodyName + ", I find no way there.";
+        if (yourBodyInDungeon)
+            return std::string(stalled ? "I am not getting closer to you." : "I cannot find a way to you.") +
+                kRaiseReleaseAdvice;
+        if (stalled)
+            return "I am not getting closer to the body. You can wait while I keep trying.";
+        return "I cannot find a way to the body.";
     }
 
     inline bool RaiseLineFresh(std::map<RaiseTargetKey, std::uint8_t>& said, RaiseTargetKey const& key, std::uint8_t bit)
@@ -436,9 +462,11 @@ namespace partyraise
         return casting || (havePrevious && nowYd + 0.25f < previousYd);
     }
 
-    inline std::string RaiseEnemiesLine(std::string const& bodyName)
+    inline std::string RaiseEnemiesLine(bool yourBodyInDungeon)
     {
-        return "I cannot reach " + bodyName + ", there are enemies in between.";
+        if (yourBodyInDungeon)
+            return std::string("I cannot reach you because there are enemies in between.") + kRaiseReleaseAdvice;
+        return "I cannot reach the body because there are enemies in between.";
     }
 }
 }

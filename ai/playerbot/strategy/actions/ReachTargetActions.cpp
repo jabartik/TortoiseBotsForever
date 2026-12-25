@@ -2199,6 +2199,7 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
         return out;
 
     out.hasLeg = true;
+    out.wayYd = from.distance(prefix.front()) + from.getPathLength(prefix);
     out.x = legEnd.getX();
     out.y = legEnd.getY();
     out.z = legEnd.getZ();

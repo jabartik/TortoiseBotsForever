@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- In your party, healers walk to raise before buffing at a distance and explain blocked or stalled approaches.
 - Dungeon-run ammo refills report no room only when a needed stack has no available slot.
 - When the core refuses an ammo stack for an empty slot, the dungeon-run refill logs the inventory error.
 - When a run waits for a member who is out of the world, the note says the party leader can remove them.
