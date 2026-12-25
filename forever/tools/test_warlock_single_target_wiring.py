@@ -14,19 +14,24 @@ def body(file, signature):
 
 
 class WarlockSingleTarget(unittest.TestCase):
-    def test_affliction_only_uses_the_medium_health_row_when_tanking(self):
+    def test_affliction_keeps_the_medium_health_row_for_tanks_and_pvp(self):
         rotation = body("AfflictionWarlockStrategy.cpp", "void AfflictionWarlockStrategy::InitCombatTriggers(")
-        self.assertEqual(rotation.count('"medium health"'), 1)
-        self.assertRegex(rotation, r'if \(PlayerbotAI::IsTank\(ai->GetBot\(\)\)\)\s+'
-                                   r'triggers.push_back\(new TriggerNode\(\s*"medium health",')
+        self.assertRegex(rotation, r'"affliction medium health",\s+'
+                                   r'NextAction::array\(0, new NextAction\("drain life", ACTION_NORMAL \+ 2\)')
+        gate = body("WarlockTriggers.cpp", "bool AfflictionMediumHealthTrigger::IsActive()")
+        self.assertIn('MediumHealthTrigger::IsActive() && (PlayerbotAI::IsTank(bot) ||', gate)
+        self.assertIn('WarlockPvpCombat(ai, AI_VALUE(Unit*, "current target"))', gate)
         self.assertRegex(rotation, r'"low health",\s+NextAction::array\(0, new NextAction\("drain life", ACTION_HIGH\)')
 
     def test_destruction_keeps_agony_when_elements_is_known(self):
         curses = body("DestructionWarlockStrategy.cpp", "void DestructionWarlockCursesStrategy::InitCombatTriggers(")
         after_fallback = curses[curses.index("return;"):]
         self.assertRegex(after_fallback, r'if \(!PlayerbotAI::IsTank\(ai->GetBot\(\)\)\)\s+'
-                                         r'triggers.push_back\(new TriggerNode\(\s*"no curse",\s+'
+                                         r'triggers.push_back\(new TriggerNode\(\s*"destruction agony",\s+'
                                          r'NextAction::array\(0, new NextAction\("curse of agony",')
+        extra_gate = body("WarlockTriggers.cpp", "bool DestructionAgonyTrigger::IsActive()")
+        self.assertIn('target->GetHealthPct() > 20 && !WarlockPvpCombat(ai, target) && NoCurseTrigger::IsActive()',
+                      extra_gate)
         gate = body("WarlockTriggers.cpp", "bool NoCurseTrigger::IsActive()")
         self.assertIn("ShouldNoCurseTriggerFire(OrderedCurseFor(ai))", gate)
         self.assertIn('!HasMyCurseInSlot(ai, target, "curse of agony")', gate)
@@ -43,8 +48,13 @@ class WarlockSingleTarget(unittest.TestCase):
         self.assertIn('AI_VALUE2(uint8, "mana", "self target") >= 25', trigger)
         self.assertIn('AI_VALUE2(uint8, "health", "self target") > sPlayerbotAIConfig.lowHealth', trigger)
         self.assertIn('ai->HasSpell("life tap")', trigger)
-        self.assertIn('target->GetHealthPct() > 15', trigger)
+        self.assertIn('target->GetHealthPct() > 15 && !WarlockPvpCombat(ai, target)', trigger)
         self.assertIn('ai->CanCastSpell("drain life", target, 0, nullptr, true)', trigger)
+
+    def test_pvp_gate_checks_player_control_and_pvp_context(self):
+        gate = body("WarlockTriggers.cpp", "bool WarlockPvpCombat(")
+        self.assertIn('target->GetCharmerOrOwnerPlayerOrPlayerItself()', gate)
+        self.assertIn('|| ai->IsInPvp()', gate)
 
 
 if __name__ == "__main__":

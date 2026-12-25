@@ -20,11 +20,9 @@ void AfflictionWarlockStrategy::InitCombatTriggers(std::list<TriggerNode*>& trig
         "low health",
         NextAction::array(0, new NextAction("drain life", ACTION_HIGH), NULL)));
 
-    // Life Tap often puts a damage dealer in this band with mana to keep casting.
-    if (PlayerbotAI::IsTank(ai->GetBot()))
-        triggers.push_back(new TriggerNode(
-            "medium health",
-            NextAction::array(0, new NextAction("drain life", ACTION_NORMAL + 2), NULL)));
+    triggers.push_back(new TriggerNode(
+        "affliction medium health",
+        NextAction::array(0, new NextAction("drain life", ACTION_NORMAL + 2), NULL)));
 
     // No Forever spell carries either name: the rows stay for the Turtle build only.
 

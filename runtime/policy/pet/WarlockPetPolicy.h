@@ -76,18 +76,11 @@ inline WarlockSoloPetDecision DecideWarlockSoloPet(WarlockSoloPetInputs const& i
 }
 
 // ---------------------------------------------------------------------------
-// Spec-fitting pet (opt-in, AiPlayerbot.WarlockPetBySpec). Behaviour ported
-// from mod-playerbots (79bd428): the per-spec non-combat strategy (Affliction
-// -> felhunter, Demonology -> felguard, Destruction -> imp) and its
-// pass-through chain Felguard -> Felhunter -> Succubus -> Voidwalker -> Imp,
-// which settles on the first demon the warlock has learned. Turtle 1.18.1 has
-// no player Felguard, so the Demonology line lands on the Felhunter exactly as
-// the donor chain does. The one deliberate difference is the tank rule: a
-// warlock whose group has no tank keeps the Voidwalker, because the pet is
-// then the tank (the donor ignores group roles).
-//
-// Pure function of durable facts; the caller gathers them once per summon
-// decision (no per-tick work beyond a few HasSpell/strategy lookups).
+// Spec-fitting pet (AiPlayerbot.WarlockPetBySpec). With no player Felguard,
+// Affliction and Demonology fall through Felhunter -> Succubus -> Voidwalker
+// -> Imp. Destruction prefers the Imp. A group without a tank uses Voidwalker
+// for that role. With a tank, Demonology can use a damage demon when the
+// Felhunter's interrupt and dispel are not needed against enemy casters.
 
 enum class WarlockSpec
 {
@@ -142,7 +135,13 @@ struct WarlockSpecPetInputs
     uint32_t currentPetEntry = 0;   // 0 when petless
     bool canSwapLivePet = false;    // pool bot, no player answers for it
     bool inCombat = false;          // a live demon is never swapped mid-fight
+    bool preferDamagePet = false;
 };
+
+inline WarlockPetKind WarlockDamagePetPreference(bool knowsSuccubus)
+{
+    return knowsSuccubus ? WarlockPetKind::Succubus : WarlockPetKind::Imp;
+}
 
 // The demon the spec wants given what the warlock has learned (donor chain
 // without Felguard). Imp is always known. Shards and the tank rule are not
@@ -190,6 +189,8 @@ inline WarlockPetKind WarlockSpecPetWanted(WarlockSpecPetInputs const& in)
     // The pet is the group's tank: Voidwalker, as before the toggle.
     if (in.petIsGroupTank && in.knowsVoidwalker)
         want = WarlockPetKind::Voidwalker;
+    else if (in.spec == WarlockSpec::Demonology && in.preferDamagePet)
+        want = WarlockDamagePetPreference(in.knowsSuccubus);
 
     if (in.hasPet)
     {
@@ -236,10 +237,9 @@ inline WarlockSpecPetDecision DecideWarlockSpecPet(WarlockSpecPetInputs const& i
 }
 
 // ---------------------------------------------------------------------------
-// Default pet (the "pet auto" strategy). The donor's non-combat summon node
-// chains Felhunter -> Succubus -> Voidwalker -> Imp and each step passes
-// through to the next, so a warlock casts the strongest demon it knows. This
-// is that chain as a decision; the caller owns the trigger rows.
+// Default pet (the "pet auto" strategy). The summon chain is Felhunter ->
+// Succubus -> Voidwalker -> Imp, with the same damage-pet preference when a
+// grouped Demonology damage dealer meets its conditions.
 
 enum class WarlockAutoPetDecision
 {
@@ -261,6 +261,7 @@ struct WarlockAutoPetInputs
     bool hasSoulShard = false;        // holds a 6265; every demon but the Imp needs one
     bool hasPet = false;              // any live pet
     uint32_t currentPetEntry = 0;     // 0 when petless
+    bool preferDamagePet = false;
 };
 
 // The strongest demon the warlock has learned, donor order.
@@ -286,8 +287,9 @@ inline WarlockPetKind WarlockAutoPetWanted(WarlockAutoPetInputs const& in)
 {
     if (in.choiceOwned)
         return WarlockPetKind::None;
-    WarlockPetKind const want = WarlockBestKnownPet(in.knowsImp, in.knowsVoidwalker, in.knowsSuccubus,
-        in.knowsFelhunter);
+    WarlockPetKind const want = in.preferDamagePet && (in.knowsSuccubus || in.knowsImp)
+        ? WarlockDamagePetPreference(in.knowsSuccubus)
+        : WarlockBestKnownPet(in.knowsImp, in.knowsVoidwalker, in.knowsSuccubus, in.knowsFelhunter);
     if (want == WarlockPetKind::None)
         return WarlockPetKind::None;
     if (in.hasPet)

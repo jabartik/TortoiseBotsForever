@@ -30,18 +30,20 @@ Warlocks provide sustained Shadow and Fire DPS through curses, damage-over-time 
 - Spreads *Corruption*, *Siphon Life*, and *Immolate* across secondary attackers under the AoE strategy.
 - Channels *Wrack* between DoT refreshes; while it channels, *Corruption*, *Siphon Life* and *Bane of Agony* tick faster.
 - Uses *Life Tap* (own health) to replenish mana.
-- When dealing damage, saves *Drain Life* for low health. Channels *Drain Soul* at or below 20% enemy health for shards.
+- When dealing damage against creatures, saves *Drain Life* for low health. Channels *Drain Soul* at or below 20% enemy
+  health for shards.
 
 ### Demonology
 - Summons resilient demons, links damage via *Soul Link* (out of combat, and again after a demon is resummoned in a fight), and utilizes *Demonic Sacrifice* in raids.
 - Maintains *Immolate* while casting *Shadow Bolt* fillers. *Corruption* upkeep runs through the shared warlock rotation.
-- Uses *Drain Life* between DoT refreshes below 25% mana if health is too low to tap and the target is above 15% health.
+- Against creatures, uses *Drain Life* between DoT refreshes below 25% mana if health is too low to tap and the target is
+  above 15% health.
 - Channels *Health Funnel* when the active demon falls below 50% health in combat, provided personal health exceeds 60%.
 - Burns the *Fel Domination* cooldown to summon a replacement demon during combat if the active pet dies (Demonology kit only).
 
 ### Destruction
-- When dealing damage, keeps *Bane of Agony* on the main target and adds *Curse of the Elements* once learned.
-  Both take priority over *Immolate*.
+- Once *Curse of the Elements* is learned, keeps it on the main target. Damage dealers also apply *Bane of Agony* beside it
+  to creatures above 20% health. Both take priority over *Immolate*.
 - Delivers burst damage using *Conflagrate* (only while Immolate ticks with 7 seconds or less left) and *Shadowburn*.
 - Casts *Bane of Havoc* on the healthiest second mob by health percentage when two or more are in spell range.
   The main target needs at least 30% health and the second at least 40%. The second must be free of crowd control
@@ -106,5 +108,7 @@ The presets follow the level-60 picks of Forever warlocks on aotc.gg (read 2026-
 
 ## Class settings
 
-- [`AiPlayerbot.WarlockPetBySpec`](../server/settings/class-behaviour.md#aiplayerbotwarlockpetbyspec): Configures warlocks to summon the demon tailored to their active talent spec in PvE content (Affliction/Demonology toward Felhunter, Destruction toward Imp, tankless parties toward Voidwalker).
+- With [spec pet choice](../server/settings/class-behaviour.md#aiplayerbotwarlockpetbyspec), Demonology damage dealers in
+  a PvE party with a tank prefer the *Succubus*, or the *Imp* if petless without a shard or before learning the *Succubus*.
+  They keep the *Felhunter* choice for known enemy casters so it can interrupt and dispel.
 - [`AiPlayerbot.WarlockRaidRotation`](../server/settings/class-behaviour.md#aiplayerbotwarlockraidrotation): Opt-in raid rotation that keeps DoTs, curses and *Drain Soul* off targets that are about to die (bosses and the raid-utility curses are exempt), caps each raid DoT spread row at two extra targets, and taps for mana only when two *Shadow Bolts* cannot be paid for.

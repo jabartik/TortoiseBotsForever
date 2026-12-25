@@ -399,7 +399,7 @@ void DestructionWarlockCursesStrategy::InitCombatTriggers(std::list<TriggerNode*
 
     if (!PlayerbotAI::IsTank(ai->GetBot()))
         triggers.push_back(new TriggerNode(
-            "no curse",
+            "destruction agony",
             NextAction::array(0, new NextAction("curse of agony", ACTION_NORMAL + 1.5f), NULL)));
 
     WarlockCursesStrategy::InitChoiceCurseTriggers(triggers);
