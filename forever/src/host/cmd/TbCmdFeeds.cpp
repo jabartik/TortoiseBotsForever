@@ -1131,8 +1131,16 @@ void SendPaths(CT::BindingInfo const& binding, bool watched)
         sample.alive = bot->IsAlive();
         sample.tries = move.moveTries;
         sample.pathType = move.movePathType;
+        static_assert(ai::MOVE_FAIL_CANT_MOVE == PC::kFailCantMove, "MOVE_FAIL_CANT_MOVE mismatch");
+        static_assert(ai::MOVE_FAIL_SUPPORT_WALK_PACK == PC::kFailSupportWalkPack, "MOVE_FAIL_SUPPORT_WALK_PACK mismatch");
+        static_assert(ai::MOVE_FAIL_STAND_LEASH == PC::kFailStandLeash, "MOVE_FAIL_STAND_LEASH mismatch");
+        static_assert(ai::MOVE_FAIL_EXIT_LATCH == PC::kFailExitLatch, "MOVE_FAIL_EXIT_LATCH mismatch");
         sample.failedNoPath = move.moveFailReason == ai::MOVE_FAIL_EMPTY_ROUTE || move.moveFailReason == ai::MOVE_FAIL_NO_LAND_PATH;
         sample.arrived = move.moveFailReason == ai::MOVE_FAIL_ARRIVED;
+        sample.held = PC::IsHeldFailReason(move.moveFailReason) ||
+            bot->HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_ROOT) ||
+            RootedCompat(bot) ||
+            (sPlayerbotAIConfig.dungeonReviveHoldYd > 0.0f && ai->ReturnHeld());
         sample.casting = bot->IsNonMeleeSpellCast(false);
         sample.map = bot->GetMapId();
         sample.finished = !bot->movespline->Initialized() || bot->movespline->Finalized();

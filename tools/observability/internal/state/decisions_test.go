@@ -79,3 +79,75 @@ func TestDecisionsKeepStandingBeforeWindowAfterTrim(t *testing.T) {
 		t.Fatalf("decision evicted with old frame: %+v", got)
 	}
 }
+
+func TestDecisionsOldWindowAfterTrim(t *testing.T) {
+	s := newTestStore(newClock())
+	b := trackBot(1, 1, 2, 10, 10)
+	b.Name = "Tank"
+	b.Action, b.Result, b.TargetName = "taunt", "O", "Boss"
+	if !s.ApplyCommanders(trackPayload(1, 1000, trackBinding("c", []model.CommanderBot{b}, nil))) {
+		t.Fatal("initial payload refused")
+	}
+	for i := 1; i <= TrackMaxFrames+50; i++ {
+		ts := int64(1000 + i*2)
+		if i == 10 {
+			b.Action = "shield slam"
+		}
+		if !s.ApplyCommanders(trackPayload(1, ts, trackBinding("c", []model.CommanderBot{b}, nil))) {
+			t.Fatalf("payload %d refused", ts)
+		}
+	}
+	// A window wholly older than the retained frames (and older than base) must return nothing.
+	if got := s.Decisions("c", 100, 500); len(got) != 0 {
+		t.Fatalf("old window before base returned %+v, want empty", got)
+	}
+	// A window whose frames were evicted off the front (even around old base ts) must return nothing.
+	if got := s.Decisions("c", 1000, 1050); len(got) != 0 {
+		t.Fatalf("evicted window returned %+v, want empty", got)
+	}
+	// A base row newer than the window's start (base ts 1020 > from 1010) must not be treated as standing at from.
+	if got := s.Decisions("c", 1010, 1120); len(got) != 0 {
+		t.Fatalf("base newer than from returned %+v, want empty", got)
+	}
+	// Once the window starts at or after the base row (1020 <= 1050) and the bot stands in the window's frames, it counts.
+	if got := s.Decisions("c", 1050, 1120); len(got) != 1 || got[0].Action != "shield slam" || got[0].T != 1020 {
+		t.Fatalf("base at or before from returned %+v, want shield slam at 1020", got)
+	}
+}
+
+func TestDecisionsExcludesBotWhoLeftBeforeWindow(t *testing.T) {
+	s := newTestStore(newClock())
+	leaver := trackBot(1, 1, 2, 10, 10)
+	leaver.Name = "Leaver"
+	leaver.Action, leaver.Result, leaver.TargetName = "fireball", "O", "Mob"
+	stayer := trackBot(2, 3, 4, 10, 10)
+	stayer.Name = "Stayer"
+	stayer.Action, stayer.Result, stayer.TargetName = "sunder armor", "O", "Mob"
+	if !s.ApplyCommanders(trackPayload(1, 100, trackBinding("c", []model.CommanderBot{leaver, stayer}, nil))) {
+		t.Fatal("initial payload refused")
+	}
+	// Bot 1 leaves before the later windows; bot 2 stays for > TrackMaxFrames reports.
+	for i := 1; i <= TrackMaxFrames+10; i++ {
+		ts := int64(100 + i*2)
+		if !s.ApplyCommanders(trackPayload(1, ts, trackBinding("c", []model.CommanderBot{stayer}, nil))) {
+			t.Fatalf("payload %d refused", ts)
+		}
+	}
+	// Even after frame 100 moved to t.base, a window where only Stayer stood must not include Leaver.
+	got := s.Decisions("c", 1000, 1500)
+	if len(got) != 1 || got[0].GUID != 2 {
+		t.Fatalf("departed bot leaked into later window: %+v", got)
+	}
+	// Same when the departed bot is still in an earlier frame of t.frames (no trim yet).
+	s2 := newTestStore(newClock())
+	if !s2.ApplyCommanders(trackPayload(1, 100, trackBinding("c", []model.CommanderBot{leaver, stayer}, nil))) {
+		t.Fatal("s2 initial payload refused")
+	}
+	if !s2.ApplyCommanders(trackPayload(1, 200, trackBinding("c", []model.CommanderBot{stayer}, nil))) {
+		t.Fatal("s2 second payload refused")
+	}
+	got2 := s2.Decisions("c", 200, 300)
+	if len(got2) != 1 || got2[0].GUID != 2 {
+		t.Fatalf("departed bot leaked from pre-window frame: %+v", got2)
+	}
+}

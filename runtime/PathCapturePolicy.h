@@ -25,6 +25,17 @@ inline constexpr float kOnPathYd = 8.0f;       // farther from a finished path t
 // The core's PathType bits (MoveTo2 keeps its own route's type in the movement memory).
 inline constexpr uint32_t kTypeIncomplete = 0x04;
 inline constexpr uint32_t kTypeNoPath = 0x08;
+// MoveFailReason values for deliberate holds (mirrors LastMovementValue.h; static_asserted in TbCmdFeeds.cpp).
+inline constexpr uint32_t kFailCantMove = 2;
+inline constexpr uint32_t kFailSupportWalkPack = 16;
+inline constexpr uint32_t kFailStandLeash = 17;
+inline constexpr uint32_t kFailExitLatch = 18;
+
+inline bool IsHeldFailReason(uint32_t reason)
+{
+    return reason == kFailCantMove || reason == kFailSupportWalkPack ||
+        reason == kFailStandLeash || reason == kFailExitLatch;
+}
 
 struct Point
 {
@@ -45,6 +56,7 @@ struct Sample
     bool finished = false;     // no spline is walking the bot: none, stopped, arrived or interrupted
     bool casting = false;      // a spell is being cast or channelled
     bool arrived = false;      // the newest request was refused because the bot is already there
+    bool held = false;         // held on purpose (stand leash, rooted, stunned, a hold of the run)
     uint32_t map = 0;
     bool wanted = false;       // `to` is what the newest request asked for, and belongs to the running spline or was refused
     Point to;
@@ -136,7 +148,7 @@ public:
         }
         // The movement memory can be cleared (its count starts again): what it shows now is what was asked since.
         uint32_t const added = first ? 0 : s.tries >= st.tries ? s.tries - st.tries : s.tries;
-        bool const asked = added && !s.arrived;
+        bool const asked = added && !s.arrived && !s.held;
         st.tries = s.tries;
         st.map = s.map;
         // A finished spline is a path only when a request has just launched it and the bot stands on it: an old one, or one a
@@ -174,7 +186,7 @@ public:
             else
             {
                 st.asks = asked ? st.asks + 1 : 0;
-                if (!s.alive || s.casting || (!st.points.empty() && Distance2d(s.pos, st.points.back()) <= kArrivedYd * kArrivedYd))
+                if (!s.alive || s.casting || s.held || (!st.points.empty() && Distance2d(s.pos, st.points.back()) <= kArrivedYd * kArrivedYd))
                     st.stalled = false;
                 else if (!st.stalled && (running || st.asks >= 2) && nowMs - st.progressMs >= kStallAfterMs)
                     st.stalled = true;
@@ -210,7 +222,12 @@ public:
                     st.progressMs = nowMs;
                 // A stall is a bot that should be moving: a spline walks it, or requests keep coming report after report.
                 st.asks = asked ? st.asks + 1 : 0;
-                if (!st.stalled && (running || st.asks >= 2) && s.alive && !s.casting &&
+                if (st.stalled && (!s.alive || s.casting || s.held))
+                {
+                    st.stalled = false;
+                    changed = true;
+                }
+                else if (!st.stalled && (running || st.asks >= 2) && s.alive && !s.casting && !s.held &&
                     nowMs - st.progressMs >= kStallAfterMs &&
                     (st.points.empty() || Distance2d(s.pos, st.points.back()) > kArrivedYd * kArrivedYd))
                     changed = st.stalled = true;

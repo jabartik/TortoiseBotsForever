@@ -77,17 +77,25 @@ func (s *Store) Decisions(commander string, from, to int64) []TrackDecision {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	t := st.tracks[commander]
-	if t == nil {
+	if t == nil || from > to {
 		return nil
 	}
 	standing := make(map[uint32]TrackDecision, len(t.base))
 	for guid, d := range t.base {
-		standing[guid] = d
+		if d.T <= from && d.T <= to {
+			standing[guid] = d
+		}
 	}
+	inWindow := map[uint32]bool{}
 	var inside []TrackDecision
 	for _, f := range t.frames {
 		if f.T > to {
 			break
+		}
+		if f.T >= from {
+			for _, b := range f.Bots {
+				inWindow[b.GUID] = true
+			}
 		}
 		for _, d := range f.Dec {
 			if f.T < from {
@@ -97,9 +105,12 @@ func (s *Store) Decisions(commander string, from, to int64) []TrackDecision {
 			}
 		}
 	}
+	if len(inWindow) == 0 {
+		return nil
+	}
 	out := make([]TrackDecision, 0, len(standing)+len(inside))
-	for _, d := range standing {
-		if d.saysSomething() {
+	for guid, d := range standing {
+		if inWindow[guid] && d.saysSomething() {
 			out = append(out, d)
 		}
 	}

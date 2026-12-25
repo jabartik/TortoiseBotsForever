@@ -241,6 +241,37 @@ int main()
     Check(noPoints.Observe(1, 15500, req, r) && !r.stalled && r.points.empty(),
         "no-points: stopping requests takes the stall back");
 
+    // Deliberate holds (stand leash, rooted, stunned, a hold of the run) do not stall even after 10 s of requests.
+    Check(IsHeldFailReason(kFailStandLeash), "stand leash fail reason is held");
+    Check(IsHeldFailReason(kFailCantMove), "cantmove (rooted/stunned/run hold) fail reason is held");
+    Check(IsHeldFailReason(kFailSupportWalkPack), "support walk pack fail reason is held");
+    Check(IsHeldFailReason(kFailExitLatch), "exit latch fail reason is held");
+    Check(!IsHeldFailReason(0) && !IsHeldFailReason(3) && !IsHeldFailReason(4) && !IsHeldFailReason(15),
+        "non-hold fail reasons are not held");
+    auto checkHeld10s = [&](char const* label, uint32_t failReason) {
+        Tracker tr;
+        Sample walkSample = At(0, 70, Line(100));
+        walkSample.tries = 1;
+        Check(tr.Observe(1, 1000, walkSample, r), std::string(label).append(": initial walk").c_str());
+        Sample heldSample = At(0, 0, {});
+        heldSample.finished = true;
+        heldSample.held = failReason == 0 || IsHeldFailReason(failReason);
+        for (int step = 0; step < 5; ++step)
+        {
+            heldSample.tries = uint32_t(2 + step);
+            uint64_t const ts = uint64_t(3000 + step * 2000);
+            bool const sent = tr.Observe(1, ts, heldSample, r);
+            if (step == 0)
+                Check(sent && r.points.empty() && !r.stalled, std::string(label).append(": path taken back on hold").c_str());
+            else
+                Check(!sent, std::string(label).append(": held requests for 10 s never stall").c_str());
+        }
+    };
+    checkHeld10s("stand leash", kFailStandLeash);
+    checkHeld10s("rooted", kFailCantMove);
+    checkHeld10s("stunned", kFailCantMove);
+    checkHeld10s("run hold", 0);
+
     tracker.Keep({1});
     Check(tracker.Size() == 1, "bots no longer watched are forgotten");
 
