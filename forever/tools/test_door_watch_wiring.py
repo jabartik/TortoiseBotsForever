@@ -39,7 +39,7 @@ class ThePureRulesAreTableTested(unittest.TestCase):
     def test_pure_header_and_table(self):
         header = read(RUNTIME / "RunDoorWatchPolicy.h")
         for needle in ("kMinMoveYd = 0.3f", "kMaxMoveYd = 12.0f", "kLowHeightYd = 0.5f",
-                       "kHighHeightYd = 1.5f", "kDoorReachYd = 12.0f", "kNearYd = 60.0f",
+                       "kHighHeightYd = 1.5f", "kNearYd = 60.0f",
                        "kForgetMs = 60000", "kStaleMs = 3000", "kSampleMs = 250",
                        "DoorTypeCounts", "SpotTakenSinceShut",
                        "ClassifyMove", "Crossed", "DoorCrossed", "SteadyShut", "SampleStep",

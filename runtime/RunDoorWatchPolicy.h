@@ -43,8 +43,6 @@ inline constexpr float kMaxMoveYd = 12.0f;
 // The two ray heights above the feet the crossing is tested at (both blocked = crossed).
 inline constexpr float kLowHeightYd = 0.5f;
 inline constexpr float kHighHeightYd = 1.5f;
-// The nearest shut DOOR game object within this distance of the walked segment.
-inline constexpr float kDoorReachYd = 12.0f;
 // The shut doors with a collision model a member's own-step veto reads (cached once a second per run).
 inline constexpr float kNearYd = 60.0f;
 // How long a door's report window lasts (each member reports once in it).
