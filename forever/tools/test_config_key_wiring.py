@@ -104,7 +104,7 @@ class Render(unittest.TestCase):
                          {"AiPlayerbot.On": True, "AiPlayerbot.Off": False})
         self.assertIn("AiPlayerbot.On = 1", out)
         self.assertNotIn("AiPlayerbot.Off = 0", out)
-        self.assertIn("1 key(s) the loader reads are consumed by no compiled file", out)
+        self.assertIn("1 key(s) the loader reads are left out", out)
 
     def test_docs_mark_both_states(self):
         entries = {
