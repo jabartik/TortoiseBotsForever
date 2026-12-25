@@ -86,6 +86,12 @@ int main()
     CHECK(ShouldHeroicStrike(20, 30));
     CHECK(!ShouldHeroicStrike(40, 39));
     CHECK(ShouldHeroicStrike(40, 40));
+    CHECK(!ShouldHeroicStrikeForFury(19, 24));
+    CHECK(ShouldHeroicStrikeForFury(19, 25));
+    CHECK(!ShouldHeroicStrikeForFury(20, 30));
+    CHECK(ShouldHeroicStrikeForFury(39, 31));
+    CHECK(!ShouldHeroicStrikeForFury(40, 50));
+    CHECK(ShouldHeroicStrikeForFury(40, 51));
     CHECK(WARRIOR_HEROIC_STRIKE_RAGE_COST == 15);
     std::cout << "  [PASS] heroic strike floor steps with the level's builder\n";
     // Mocking Blow: the second taunt when Taunt is down and the mob left.

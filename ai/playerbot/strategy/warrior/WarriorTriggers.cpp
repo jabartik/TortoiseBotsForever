@@ -217,3 +217,23 @@ bool VictoryRushTrigger::IsActive()
     Unit* target = GetTarget();
     return target && bot->IsWithinMeleeRange(target);
 }
+
+bool FuryHeroicStrikeTrigger::IsActive()
+{
+    return (ai->IsTank(bot) || ShouldHeroicStrikeForFury(bot->GetLevel(), AI_VALUE2(uint8, "rage", "self target")))
+        && HeroicStrikeTrigger::IsActive();
+}
+
+bool RecklessnessTrigger::IsBonusTarget(Unit* target) const
+{
+    // Recklessness increases damage taken, so the boss alone should not prompt a tank to use it.
+    return !ai->IsTank(bot) && BoostTrigger::IsBonusTarget(target);
+}
+
+bool FuryDeathWishTrigger::IsBonusTarget(Unit* target) const
+{
+    Creature* creature = target->ToCreature();
+    return BoostTrigger::IsBonusTarget(target) ||
+        (!ai->IsTank(bot) && creature && creature->IsElite() && creature->GetHealthPct() > kEliteBoostHealthFloor &&
+            bot->IsWithinMeleeRange(creature));
+}

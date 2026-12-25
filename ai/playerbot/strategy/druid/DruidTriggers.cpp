@@ -15,6 +15,11 @@
 
 using namespace ai;
 
+bool BerserkTrigger::IsBonusTarget(Unit* target) const
+{
+    return !ai->IsTank(bot) && bot->GetShapeshiftForm() == FORM_CAT_FORM && BoostTrigger::IsBonusTarget(target);
+}
+
 bool EntanglingRootsKiteTrigger::IsActive()
 {
 	if (!DebuffTrigger::IsActive())
