@@ -187,7 +187,7 @@ inline bool Asks(ai::PlanStepKind kind, bool neededLater)
     switch (kind)
     {
         case K::Pull: case K::Boss: case K::Open: case K::UseOn: case K::UseItem: case K::WaitObject: case K::WaitClear:
-        case K::Ritual: case K::Gossip: case K::Quest:
+        case K::Ritual: case K::Gossip: case K::Quest: case K::Lua:
             return true;
         case K::Loot:
             return neededLater;
@@ -225,6 +225,266 @@ inline std::string What(ai::PlanStepKind kind, std::string const& name, bool doo
     }
 }
 
+// ---- the plan's levers, talks and events: a bot of his party does them (#1318) ----
+enum class Deed : std::uint8_t { None, Open, Talk, UseOn, Use, Ritual, Event, Quest };
+
+inline Deed DeedOf(ai::PlanStepKind kind)
+{
+    using K = ai::PlanStepKind;
+    switch (kind)
+    {
+        case K::Open: return Deed::Open;
+        case K::Gossip: return Deed::Talk;
+        case K::UseOn: return Deed::UseOn;
+        case K::UseItem: return Deed::Use;
+        case K::Ritual: return Deed::Ritual;
+        case K::Lua: return Deed::Event;
+        case K::Quest: return Deed::Quest;
+        default: return Deed::None;
+    }
+}
+
+// A quest is his own: no bot is sent.
+inline bool BotsDo(Deed deed) { return deed != Deed::None && deed != Deed::Quest; }
+
+// The run's own order for it (DungeonRunPolicy.h TaskStep, GossipStep, UseOnStep, RitualStep). `object` is the row's
+// "entry:<id>@x,y,z"; `bots` the one sent, a ritual's all of them. "" when there is no order for it.
+inline std::string Order(Deed deed, std::uint32_t entry, std::uint32_t item, std::uint32_t param, std::string const& object,
+    std::vector<std::string> const& bots)
+{
+    if (bots.empty())
+        return std::string();
+    std::string const& bot = bots.front();
+    switch (deed)
+    {
+        case Deed::Open: return "open " + object + " " + bot;
+        case Deed::Talk: return "gossip " + std::to_string(entry) + " " + bot + " " + std::to_string(param);
+        case Deed::UseOn: return "use " + std::to_string(item) + " " + bot + " " + object;
+        case Deed::Use: return "use " + std::to_string(entry) + " " + bot;
+        case Deed::Ritual:
+        {
+            std::string out = "ritual " + object;
+            for (std::string const& name : bots)
+                out += " " + name;
+            return out;
+        }
+        default: return std::string();
+    }
+}
+
+constexpr float kActYd = kWalkedPastYd;            // he is at the step: a bot may be sent
+constexpr float kActStopYd = 60.0f;                // ... and is called back when he is farther
+constexpr float kActBotYd = 40.0f;                 // a bot this near the spot may be sent
+constexpr std::uint32_t kAskEveryMs = 30000;
+constexpr std::uint32_t kActRetryMs = 5000;
+constexpr std::uint32_t kActTries = 3;
+
+enum class Why : std::uint8_t { None, Quest, Locked, NobodyCan, NoneFree, Failed, Enemies, NoScripts };
+enum class Act : std::uint8_t { Wait, Start, Stop, Done, Ask };
+
+// The named step as the world reads it for a bot's deed.
+struct ActObs
+{
+    bool near = false;          // he stands at it
+    bool left = false;          // ... or has gone on, farther than kActStopYd
+    bool fight = false;         // anybody of the party fights
+    bool ordered = false;       // the working bot got an order that is not the task's
+    bool keyed = false;         // a lock: an item or a skill
+    bool keys = false;          // AiPlayerbot.DungeonRunBotKeysForPlayers
+    bool able = false;          // a living bot of the party can do it at all
+    bool ready = false;         // ... one is near and free (a ritual: enough of them)
+    bool enemies = false;       // a sleeping pack would wake at the spot
+    bool busy = false;          // the task runs
+    int reply = 0;              // 0 none yet, 1 done, 2 failed
+    bool scripts = false;       // Event: the run hooks are up
+    bool skipNoScripts = false; // ... the row goes on without them
+    std::uint32_t eventMs = 0;  // ... and how long its event takes
+};
+
+struct ActState
+{
+    std::size_t step = kNone;
+    bool running = false;
+    bool said = false;              // the line that says what happens, once a step
+    std::uint32_t tries = 0;
+    std::uint32_t startedMs = 0;
+    std::uint32_t failedMs = 0;
+    std::uint32_t idleMs = 0;       // since when he has stood there with no bot free (0: not so)
+    bool asked = false;
+    std::uint32_t askedMs = 0;
+    Why why = Why::None;
+    std::set<std::size_t> once;     // rows started once a run: a second use of a Gong summons a second boss
+    // The host's: the bot sent ("" for an event), its order, and why the last try failed (the order's code).
+    std::string bot, order, code;
+};
+
+// Another step is named: the deed starts over. The host has called the bot of the old one back.
+inline void Retarget(ActState& a, std::size_t step)
+{
+    std::set<std::size_t> once;
+    once.swap(a.once);
+    a = ActState();
+    a.once.swap(once);
+    a.step = step;
+}
+
+inline void Failed(ActState& a, std::uint32_t nowMs)
+{
+    a.running = false;
+    ++a.tries;
+    a.failedMs = nowMs;
+}
+
+// An order the executor refused: nothing was sent, so a row that is started once may be asked again.
+inline void Refused(ActState& a, std::uint32_t nowMs)
+{
+    a.once.erase(a.step);
+    Failed(a, nowMs);
+}
+
+inline Act Decide(ActState& a, Deed deed, ActObs const& o, std::uint32_t nowMs)
+{
+    if (deed == Deed::None)
+        return Act::Wait;
+    if (a.running)
+    {
+        if (deed == Deed::Event)    // the script's own: its fights do not stop it
+        {
+            if (o.reply != 2 && nowMs - a.startedMs < o.eventMs)
+                return Act::Wait;
+            a.running = false;
+            return Act::Done;
+        }
+        if (o.reply == 1)
+        {
+            a.running = false;
+            return Act::Done;
+        }
+        if (o.reply == 2)
+        {
+            Failed(a, nowMs);
+            return Act::Wait;
+        }
+        if (o.fight || o.left || o.ordered)
+        {
+            a.running = false;
+            if (o.ordered)
+                Failed(a, nowMs);       // else it would take the bot from his order again and again
+            return Act::Stop;
+        }
+        if (!o.busy)
+            a.running = false;          // cancelled by the run (a pause): no try
+        return Act::Wait;
+    }
+    if (o.ready || !o.near || o.fight)
+        a.idleMs = 0;
+    if (!o.near || o.fight)
+        return Act::Wait;
+    Why why = Why::None;
+    if (deed == Deed::Quest)
+        why = Why::Quest;
+    else if (deed == Deed::Event)
+    {
+        if (a.once.count(a.step))
+            return Act::Done;
+        if (!o.scripts)
+        {
+            if (o.skipNoScripts)
+                return Act::Done;
+            why = Why::NoScripts;
+        }
+    }
+    else if (o.keyed && !o.keys)
+        why = Why::Locked;
+    else if (!o.able)
+        why = Why::NobodyCan;
+    else if (a.tries >= kActTries || a.once.count(a.step))
+        why = Why::Failed;
+    else if (o.enemies)
+        why = Why::Enemies;
+    if (why == Why::None && !o.ready)   // told to stay, or left behind: not for ever without a word
+    {
+        if (!a.idleMs)
+            a.idleMs = nowMs ? nowMs : 1;
+        if (nowMs - a.idleMs >= kAskEveryMs)
+            why = Why::NoneFree;
+    }
+    if (why != Why::None)
+    {
+        if (a.asked && nowMs - a.askedMs < kAskEveryMs)
+            return Act::Wait;
+        a.asked = true;
+        a.askedMs = nowMs;
+        a.why = why;
+        return Act::Ask;
+    }
+    if (!o.ready || (a.tries && nowMs - a.failedMs < kActRetryMs))
+        return Act::Wait;
+    a.running = true;
+    a.startedMs = nowMs;
+    if (deed == Deed::UseOn || deed == Deed::Event)
+        a.once.insert(a.step);
+    return Act::Start;
+}
+
+// The one line that says what happens. `name`: the object, creature or item the step is about; `item`: what is used on it.
+inline std::string DoingLine(Deed deed, std::vector<std::string> const& bots, std::string const& name, std::string const& item,
+    std::size_t step)
+{
+    std::string const at = " (step " + std::to_string(step + 1) + ").";
+    if (deed == Deed::Event || bots.empty())
+        return "TortoiseBots: the event of step " + std::to_string(step + 1) + " starts.";
+    std::string who = bots.front();
+    for (std::size_t i = 1; i < bots.size(); ++i)
+        who += (i + 1 == bots.size() ? " and " : ", ") + bots[i];
+    std::string const thing = name.empty() ? std::string("it") : name;
+    switch (deed)
+    {
+        case Deed::Open: return "TortoiseBots: " + who + " opens " + (name.empty() ? std::string("the door") : name) + at;
+        case Deed::Talk: return "TortoiseBots: " + who + " talks to " + (name.empty() ? std::string("them") : name) + at;
+        case Deed::UseOn: return "TortoiseBots: " + who + " uses " + (item.empty() ? std::string("an item") : item) + " on " + thing + at;
+        default: return "TortoiseBots: " + who + (bots.size() > 1 ? " use " : " uses ") + thing + at;
+    }
+}
+
+// No bot can: what he has to click and where. `item`: the key or the item used; `carrier`: a bot that holds it ("" none).
+inline std::string AskLine(Deed deed, Why why, std::string const& name, std::string const& item, std::string const& carrier,
+    std::string const& where, std::size_t step)
+{
+    if (why == Why::NoScripts)
+        return "TortoiseBots: the event of step " + std::to_string(step + 1) +
+            " cannot start, the server's scripts for it are not running; .bot run skip goes on.";
+    std::string click;
+    switch (deed)
+    {
+        case Deed::Talk:
+        case Deed::Quest: click = "talk to " + (name.empty() ? std::string("them") : name); break;
+        case Deed::UseOn:
+            click = "use " + (item.empty() ? std::string("the item") : item) + " on " + (name.empty() ? std::string("it") : name);
+            break;
+        case Deed::Use: click = "use " + (name.empty() ? std::string("the item") : name); break;
+        case Deed::Open: click = "click " + (name.empty() ? std::string("the door") : name); break;
+        default: click = "click " + (name.empty() ? std::string("it") : name); break;
+    }
+    std::string const what = deed == Deed::Use ? name : item;
+    std::string reason;
+    switch (why)
+    {
+        case Why::Quest: reason = "the quest is yours"; break;
+        case Why::Locked: reason = "it is locked and needs " + (item.empty() ? std::string("a key or a skill") : item); break;
+        case Why::NobodyCan:
+            reason = "no bot can do it" + (what.empty() ? std::string() : " (none carries " + what + ")");
+            break;
+        case Why::NoneFree: reason = "no bot of yours is free beside it"; break;
+        case Why::Enemies: reason = "enemies stand too near for a bot"; break;
+        default: reason = "a bot tried and could not"; break;
+    }
+    if (!carrier.empty())
+        reason += " (" + carrier + " carries it)";
+    return "TortoiseBots: " + click + " yourself, " + where + " (step " + std::to_string(step + 1) + "): " + reason +
+        "; .bot run skip once done.";
+}
+
 enum class Mark : std::uint8_t { Open, Done, Passed, Skipped };
 
 struct State
@@ -237,6 +497,7 @@ struct State
     bool saidSkip = false;
     Deaths dead;
     std::string line; // the named step's chat line, the status note between waits
+    ActState act;     // the named step's deed (#1318)
 };
 
 struct News
@@ -320,6 +581,15 @@ std::string Name(State& s, News const& n, Build&& build)
 inline std::string SkippedLine(std::size_t step)
 {
     return "TortoiseBots: skipped step " + std::to_string(step + 1) + ".";
+}
+
+// A bot's deed closes the named step: a talk with no door beside it never reads done.
+inline bool Close(State& s)
+{
+    if (s.current >= s.mark.size() || s.mark[s.current] != Mark::Open)
+        return false;
+    s.mark[s.current] = Mark::Done;
+    return true;
 }
 
 // `.bot run skip`: the named step is left out. False when none is named.
@@ -431,12 +701,14 @@ inline std::string PassedLine(std::vector<std::string> const& names)
 }
 
 // What he has to do at a step: nothing to say for a pack or boss; an object is his, with the item it takes or gives
-// (by name, empty for none).
-inline std::string Todo(bool fight, bool loot, std::string const& item)
+// (by name, empty for none), unless `bots` do it (BotsDo).
+inline std::string Todo(bool fight, bool loot, std::string const& item, bool bots = false)
 {
     if (fight)
         return std::string();
     std::string const with = item.empty() ? std::string() : std::string(loot ? " (take " : " (needs ") + item + ")";
+    if (bots)
+        return "a bot does it when you are near" + with;
     return "yours to do" + with + "; .bot run skip once done";
 }
 

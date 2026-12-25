@@ -7,6 +7,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 
 - When a run waits for a member who is out of the world, the note says the party leader can remove them.
+- With `TortoiseBots.Run.PlayerTankGuide` (off) a bot now does the plan's levers, talks and events for a tanking player, or a line says what to click and where (#1318)
 - Bots that waited out a shut door can still pass while within 10 yards of the door itself, even around large doors.
 - `TortoiseBots.Run.ChaseSlotFloor` (off): in a run, a chase whose spot beside the target lies on a floor far below is not started; the bot walks at the target's height and no longer sinks through a street
 - Dungeon runs: what a fighting enemy summons is no longer taken for a sleeping pack, so bots do not stand back from it (the Illusionary Tutor's projections in Scholomance held a rogue behind a doorway)

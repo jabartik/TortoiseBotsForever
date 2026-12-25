@@ -762,8 +762,15 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   passed); passed bosses and objects are named in chat. A pack you never came near stays the next one. `.bot run skip` goes on
   by hand. While anybody of the party is dead nothing moves. Only steps that ask something of you are named; a room that must be
   clear is named by the nearest enemy left in it and closes by itself, walks and waits close at once.
-- **Objects:** doors, levers, keys, talks and events are yours: do them (or order a bot), then `.bot run skip` if the run
-  still names the step.
+- **Levers, talks and events:** when the named step is to open or use something, talk to somebody or start an event, and you
+  stand within 30 yd of it (same floor), a bot of your party that is within 40 yd does it, by the same order and checks a run
+  uses, and one line says so. It does not go while anybody fights or an enemy that would wake stands at the spot. Do it
+  yourself if you like: the bot turns back. A bot that walks off with your own `.bot` order is left alone.
+- **When no bot can:** a locked door or other lock (with `AiPlayerbot.DungeonRunBotKeysForPlayers = 0`, the default), an
+  item nobody carries, a quest, enemies at the spot, or three failed tries: a line says what to click and where, at most every
+  30 s while you stand there. Do it, then `.bot run skip` if the run still names the step. Bots use objects only with group
+  loot or need before greed.
+- **Still yours:** loot, and waiting for a door that an event opens.
 - **Ends:** `.bot run stop`, the last step, your logout, somebody else leading, the party disbanded, the key switched off.
 
 ### Player-led runs

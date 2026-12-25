@@ -193,7 +193,9 @@ class GuideDeeds(unittest.TestCase):
     def test_every_walk_of_a_guide_is_given_back(self):
         # A guide gives no next move: the stay a talk or use walk leaves would hold the bot there for good.
         release = func(TASKS, "void ReleaseOpenWalk(")
-        self.assertIn("rec->pl.guide", release)
+        self.assertIn("rec && rec->pl.guide);", release)
+        ritual = func(TASKS, "void EndRitual(")
+        self.assertIn("if (rec && rec->pl.guide)\n                    h3::ReleaseHopStay(bot, ObjectAccessor::FindPlayer(rec->commander));", ritual)
 
 
 class PlayerLedTick(unittest.TestCase):

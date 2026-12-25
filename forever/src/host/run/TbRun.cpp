@@ -3305,6 +3305,27 @@ guide::Pack GuidePack(RunRec const& rec, Player* player, ai::PlanStep const& ste
     return guide::CountPack(ReadGuideUnits(player->GetMap(), rec.run.plan->name, step.leg, step.seq));
 }
 
+// The distance and direction of a step from where he stands ("anywhere": it has no place).
+std::string GuideWhere(Player* player, ai::PlanStep const& step)
+{
+    if (PlayerLed::Placeless(step))
+        return "anywhere";
+    PlayerLed::Anchor at;
+    at.x = player->GetPositionX();
+    at.y = player->GetPositionY();
+    at.z = player->GetPositionZ();
+    return DungeonRun::Num(player->GetDistance(step.x, step.y, step.z)) + " yd " + PlayerLed::Compass(at, step.x, step.y) +
+        PlayerLed::FloorWord(at, step.z);
+}
+
+std::string GuideItemName(std::uint32_t item)
+{
+    if (!item)
+        return std::string();
+    ItemTemplate const* const proto = sObjectMgr->GetItemTemplate(item);
+    return proto ? std::string(proto->GetName(LOCALE_enUS)) : std::string("an item");
+}
+
 std::string GuideLine(RunRec const& rec, Player* player, std::size_t i)
 {
     ai::PlanStep const& step = rec.run.plan->steps[i];
@@ -3317,23 +3338,18 @@ std::string GuideLine(RunRec const& rec, Player* player, std::size_t i)
         if (step.kind == ai::PlanStepKind::Pull)
             named.entry = guide::Named(pack, step.entry ? step.entry : step.entries.empty() ? 0u : step.entries.front());
     }
-    PlayerLed::Anchor at;
-    at.x = player->GetPositionX();
-    at.y = player->GetPositionY();
-    at.z = player->GetPositionZ();
-    std::string const where = PlayerLed::Placeless(step) ? std::string("anywhere") :
-        DungeonRun::Num(player->GetDistance(step.x, step.y, step.z)) + " yd " + PlayerLed::Compass(at, step.x, step.y) +
-        PlayerLed::FloorWord(at, step.z);
-    std::string item;
-    if (step.item)
-    {
-        ItemTemplate const* const proto = sObjectMgr->GetItemTemplate(step.item);
-        item = proto ? std::string(proto->GetName(LOCALE_enUS)) : std::string("an item");
-    }
+    std::string const where = GuideWhere(player, step);
+    std::string const item = GuideItemName(step.item);
+    // What a bot does for him (#1318); a row with a key is his while bots open no lock for players. An event starts
+    // by itself: nothing to say.
+    guide::Deed const deed = guide::DeedOf(step.kind);
+    bool const bots = guide::BotsDo(deed) && !(deed == guide::Deed::Open && step.item &&
+        !sPlayerbotAIConfig.dungeonRunBotKeysForPlayers);
     bool const room = step.kind == ai::PlanStepKind::WaitClear;
     bool read = false;
     return guide::Line(room ? guide::What(step.kind, GuideLeftInRoom(player, step, read), false) : GuideWhat(step, named.entry),
-        i, count, where, guide::Todo(PlayerLed::IsFight(step) || room, step.kind == ai::PlanStepKind::Loot, item));
+        i, count, where, guide::Todo(PlayerLed::IsFight(step) || room || deed == guide::Deed::Event,
+            step.kind == ai::PlanStepKind::Loot, item, bots));
 }
 
 // While he is dead or away, a bot that comes back in waits where it came in (StayParty's run hold: not saved, his own stay or
@@ -3372,6 +3388,183 @@ void GuideDoorWait(RunRec& rec, Player* player, Group* group)
         GuideLift(rec);
 }
 
+// The bot of the guide's deed is called back: its task goes, and with it the walk's stay (tasks::Cancel).
+void GuideActStop(RunRec& rec)
+{
+    guide::ActState& a = rec.tankGuide.act;
+    a.running = false;
+    if (!a.bot.empty())
+    {
+        a.bot.clear();
+        tasks::Cancel(rec.leader);
+    }
+}
+
+// #1318: the named step's lever, talk or event is done by a bot of his party, by the run's own order and its checks
+// (guide::Decide). He may do it himself: the step then reads done, another is named, and the bot is called back.
+void GuideStepAct(RunRec& rec, Player* player, Group* group, uint32 nowMs)
+{
+    guide::State& g = rec.tankGuide;
+    guide::ActState& a = g.act;
+    if (a.step != g.current)
+    {
+        GuideActStop(rec);
+        guide::Retarget(a, g.current);
+    }
+    DungeonRun::Run& run = rec.run;
+    if (g.current >= run.plan->steps.size())
+        return;
+    ai::PlanStep const& step = run.plan->steps[g.current];
+    guide::Deed const deed = guide::DeedOf(step.kind);
+    if (deed == guide::Deed::None)
+        return;
+    bool const event = deed == guide::Deed::Event;
+    bool const placeless = PlayerLed::Placeless(step) || (event && step.x == 0.0f && step.y == 0.0f && step.z == 0.0f);
+    float const x = placeless ? player->GetPositionX() : step.x;
+    float const y = placeless ? player->GetPositionY() : step.y;
+    float const z = placeless ? player->GetPositionZ() : step.z;
+
+    guide::ActObs o;
+    o.near = std::fabs(player->GetPositionZ() - z) < PlayerLed::kFloorWordDz && player->GetDistance2d(x, y) <= guide::kActYd;
+    o.left = !placeless && player->GetDistance(x, y, z) > guide::kActStopYd;
+    o.fight = PartyGroupInCombat(player);
+    o.keys = sPlayerbotAIConfig.dungeonRunBotKeysForPlayers;
+    std::string failed;
+    if (event)
+    {
+        o.scripts = luabots::RunHooksAvailable();
+        o.skipNoScripts = (step.flags & ai::kPlanFlagSkipUnreachable) != 0;
+        o.eventMs = step.param * 1000u;
+        if (a.running && o.scripts &&
+                luabots::TakeRunHookError(rec.leader, rec.planName, uint32(g.current), step.leg, step.hook, failed))
+            o.reply = 2;
+    }
+    else if (a.running)
+    {
+        tasks::TaskState const task = tasks::StateOf(rec.leader);
+        o.busy = task.busy;
+        o.reply = task.busy ? 0 : task.reply;
+        o.ordered = tasks::OrderedSince(rec.leader, a.bot);
+        failed = task.text;
+    }
+
+    // The run's own bots, here and alive; which of them can do it, and which are beside it and free.
+    GameObject* const object = deed == guide::Deed::Open || deed == guide::Deed::UseOn ?
+        PlanObjectNear(player->GetMap(), step) : nullptr;
+    std::uint32_t const want = deed != guide::Deed::Ritual ? 1u : step.param ? step.param : ai::kPlanDefaultRitualBots;
+    std::uint32_t const used = deed == guide::Deed::Use ? step.entry : step.item;
+    std::uint32_t keyItem = deed == guide::Deed::Open ? step.item : 0u;
+    o.keyed = keyItem != 0;
+    std::string carrier;
+    std::vector<Player*> bots;
+    std::vector<std::pair<float, Player*>> ready;
+    std::uint32_t able = 0;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        if (!BotMgr::Instance().IsBot(slot.guid) ||
+                !guide::OwnsBot(slot.guid == rec.leader, rec.bound.count(slot.guid) != 0, group->IsMember(slot.guid)))
+            continue;
+        Player* const bot = InWorld(slot.guid);
+        if (!bot || !bot->IsAlive() || bot->GetMapId() != run.plan->map || bot->GetInstanceId() != rec.instanceId)
+            continue;
+        bots.push_back(bot);
+        bool opens = false;
+        std::uint32_t lockKey = 0;
+        bool const locked = object && tasks::Locked(bot, object, lockKey, opens);
+        // A locked door is a key's business under `use_on` too.
+        if (locked && (deed == guide::Deed::Open || object->GetGoType() == GAMEOBJECT_TYPE_DOOR))
+        {
+            o.keyed = true;
+            if (!keyItem)
+                keyItem = lockKey;
+        }
+        std::uint32_t const needs = deed == guide::Deed::Open ? keyItem : used;
+        if (needs && carrier.empty() && bot->HasItemCount(needs, 1, false))
+            carrier = bot->GetName();
+        bool can = true;
+        if (deed == guide::Deed::Open)
+            can = locked ? opens : !step.item || bot->HasItemCount(step.item, 1, false);
+        else if (deed == guide::Deed::UseOn || deed == guide::Deed::Use)
+            can = bot->HasItemCount(used, 1, false);
+        if (!can)
+            continue;
+        ++able;
+        if (bot->IsInCombat() || bot->GetDistance(x, y, z) > guide::kActBotYd ||
+                BotMgr::Instance().MovementOrderOf(slot.guid).Holds() || tasks::Busy(rec.leader, slot.guid))
+            continue;
+        ready.emplace_back(bot->GetDistance(x, y, z), bot);
+    }
+    o.able = able >= want;
+    o.ready = ready.size() >= want;
+    if (!a.running && !event && o.near && o.ready && !o.fight)
+        o.enemies = !tasks::LandingHostileAt(bots, player->GetMap(), x, y, z).empty();
+
+    std::uint32_t const entry = step.entry ? step.entry : step.entries.empty() ? 0u : step.entries.front();
+    std::string const name = GuideName(step, entry);
+    std::string const item = deed == guide::Deed::Open ? GuideItemName(keyItem) :
+        deed == guide::Deed::UseOn ? GuideItemName(step.item) : std::string();
+    auto const say = [player](std::string const& line) { ChatHandler(player->GetSession()).SendSysMessage(line.c_str()); };
+    int32 const at = int32(g.current);
+    guide::Act const act = guide::Decide(a, deed, o, nowMs);
+    if (o.reply == 2)
+    {
+        a.code = failed.substr(0, failed.find(':'));
+        Note(rec, nowMs, "guide-act", at, "failed: " + failed);
+        a.bot.clear();
+    }
+    switch (act)
+    {
+        case guide::Act::Wait:
+            break;
+        case guide::Act::Stop:
+            GuideActStop(rec);
+            break;
+        case guide::Act::Done:
+            a.bot.clear();
+            guide::Close(g);
+            break;
+        case guide::Act::Ask:
+        {
+            std::string line = guide::AskLine(deed, a.why, name, item, carrier, GuideWhere(player, step), g.current);
+            if (a.why == guide::Why::Failed && a.code == "loot-method")
+                line += " (A bot uses nothing unless the party loots by group loot or need before greed.)";
+            say(line);
+            break;
+        }
+        case guide::Act::Start:
+        {
+            std::vector<std::string> names;
+            if (event)
+                Note(rec, nowMs, "hook", at, step.hook);
+            else
+            {
+                std::sort(ready.begin(), ready.end(),
+                    [](std::pair<float, Player*> const& l, std::pair<float, Player*> const& r) { return l.first < r.first; });
+                for (std::size_t i = 0; i < ready.size() && i < want; ++i)
+                    names.push_back(ready[i].second->GetName());
+                std::string const spot = "entry:" + std::to_string(step.entry) + "@" + DungeonRun::Num(step.x) + "," +
+                    DungeonRun::Num(step.y) + "," + DungeonRun::Num(step.z);    // as the policy's EntryArg writes it
+                std::string const order = guide::Order(deed, step.entry, step.item, step.param, spot, names);
+                OrderAnswer const answer = Issue(rec, order, nowMs);
+                if (!answer.accepted)
+                {
+                    guide::Refused(a, nowMs);
+                    a.code = answer.code;
+                    Note(rec, nowMs, "guide-act", at, order + " refused: " + answer.text);
+                    break;
+                }
+                a.bot = names.front();
+                a.order = order;
+                Note(rec, nowMs, "guide-act", at, order);
+            }
+            if (!a.said)
+                say(guide::DoingLine(deed, names, name, item, g.current));
+            a.said = true;
+            break;
+        }
+    }
+}
+
 void GuideRunTick(RunRec& rec, uint32 nowMs)
 {
     Player* const player = ObjectAccessor::FindConnectedPlayer(rec.commander);
@@ -3394,6 +3587,7 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
         return;
     if (!player->IsInWorld() || player->GetMapId() != run.plan->map || player->GetInstanceId() != rec.instanceId)
     {
+        GuideActStop(rec);
         run.note = "waiting: you are not in the plan's dungeon";
         return;
     }
@@ -3409,7 +3603,8 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
     {
         ai::PlanStep const& step = run.plan->steps[i];
         guide::Sight& s = sights[i];
-        s.shown = PlayerLed::Pickable(*run.plan, i) && obs[i].state != midbind::StepState::Ignored &&
+        // A script event's row is nobody's walk, but its hook is raised for him as a run raises it (#1318).
+        s.shown = (PlayerLed::Pickable(*run.plan, i) || step.kind == ai::PlanStepKind::Lua) && obs[i].state != midbind::StepState::Ignored &&
             guide::Asks(step.kind, true);      // Pickable has judged a loot row's need
         s.fight = PlayerLed::IsFight(step);
         s.needed = !s.fight && (step.door || step.kind == ai::PlanStepKind::Open ||
@@ -3434,6 +3629,7 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
     guide::News const news = guide::Update(g, sights, !dead.empty());
     if (!dead.empty())
     {
+        GuideActStop(rec);
         run.note = "waiting: " + dead + " dead. A bot healer raises them out of combat; with nobody to, a bot releases "
             "after a few minutes and comes back at the entrance";
         if (guide::DeadLineDue(g.dead, fallen, nowMs))
@@ -3468,6 +3664,7 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
     if (!line.empty())
         say(line);
     run.note = g.line.substr(g.line.find(' ') + 1);    // back from a wait: the same step, not said twice
+    GuideStepAct(rec, player, group, nowMs);
 }
 
 void TickRun(RunRec& rec, uint32 nowMs)

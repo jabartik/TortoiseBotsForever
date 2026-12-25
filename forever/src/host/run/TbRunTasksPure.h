@@ -879,10 +879,12 @@ inline void NoteActCast(TaskRec& r, uint32_t castMs)
 // (BRD Shadowforge Lock, entry 161460, live 2026-12-24). When the task ends, however it ends, the walk still queued is dropped, its stay is cleared and
 // the bot follows again, but only where the stay is still this walk's (`release` answers that: a newer order keeps its own). A bot-led run's lead bot
 // follows nobody and keeps its place. No walk (the bot stood in range): nothing to give back.
+// `everyVerb`: a player-tank guide run sends no next move, so a talk's or a use's walk is given back too.
 template <class CancelQueued, class ReleaseStay, class Follow>
-inline void EndOpenWalk(Verb verb, uint32_t walkSeq, bool runLead, CancelQueued cancelQueued, ReleaseStay releaseStay, Follow follow)
+inline void EndOpenWalk(Verb verb, uint32_t walkSeq, bool runLead, CancelQueued cancelQueued, ReleaseStay releaseStay, Follow follow,
+    bool everyVerb = false)
 {
-    if (verb != Verb::Open || !walkSeq || runLead)
+    if ((verb != Verb::Open && !everyVerb) || !walkSeq || runLead)
         return;
     cancelQueued();
     if (releaseStay())

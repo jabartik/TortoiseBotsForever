@@ -501,6 +501,11 @@ std::vector<midbind::StepObs> ReadMidBindSteps(Map* map, ai::DungeonPlan const& 
         obs = ReadAll(map, plan, lead, group, team, skipped, rows, check.get());
     return obs;
 }
+
+GameObject* PlanObjectNear(Map* map, ai::PlanStep const& step)
+{
+    return ObjectNear(map, step.entry, step.x, step.y, step.z, ObjectRadius(step));
+}
 }
 }
 
@@ -518,6 +523,11 @@ midbind::BossRecord BossRecordOf(Map*, std::uint32_t)
 std::vector<midbind::StepObs> ReadMidBindSteps(Map*, ai::DungeonPlan const&, Player*, Group*)
 {
     return {};
+}
+
+GameObject* PlanObjectNear(Map*, ai::PlanStep const&)
+{
+    return nullptr;
 }
 
 std::string MidBindStepName(ai::PlanStep const&)

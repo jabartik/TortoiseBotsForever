@@ -1052,6 +1052,16 @@ static void TestOpenWalkEnds()
     // Only the open order: a loot or NPC walk keeps its own rules.
     CHECK(end(tk::Verb::Loot, 7, false, true).empty());
     CHECK(end(tk::Verb::Gossip, 7, false, true).empty());
+    // #1318: a player-tank guide sends no next move, so there every verb's walk is given back (still not over a newer order).
+    auto const guided = [](tk::Verb verb, bool stayOurs)
+    {
+        std::string did;
+        tk::EndOpenWalk(verb, 7, false, [&] { did += "cancel "; }, [&] { did += "release "; return stayOurs; }, [&] { did += "follow"; },
+            true);
+        return did;
+    };
+    CHECK(guided(tk::Verb::Gossip, true) == "cancel release follow");
+    CHECK(guided(tk::Verb::Use, false) == "cancel release ");
 }
 
 // The quest step's two orders (DungeonRunPolicy.h QuestStep): the vendor buy and the hand-in, read by the same executor.

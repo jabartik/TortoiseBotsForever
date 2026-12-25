@@ -857,11 +857,13 @@ void TestGuideActGivesUp()
         gd::ActObs failed = AtStep();
         failed.reply = 2;
         CHECK(gd::Decide(a, gd::Deed::Talk, failed, now + 100) == gd::Act::Wait);
-        CHECK(gd::Decide(a, gd::Deed::Talk, AtStep(), now + 200) != gd::Act::Start);   // not at once again
+        // not at once again; after the last one it is said to be his
+        CHECK(gd::Decide(a, gd::Deed::Talk, AtStep(), now + 200) ==
+            (i + 1 < gd::kActTries ? gd::Act::Wait : gd::Act::Ask));
         now += 100 + gd::kActRetryMs;
     }
-    CHECK(gd::Decide(a, gd::Deed::Talk, AtStep(), now) == gd::Act::Ask);
-    CHECK(a.why == gd::Why::Failed);
+    CHECK(a.why == gd::Why::Failed && !a.running);
+    CHECK(gd::Decide(a, gd::Deed::Talk, AtStep(), now + gd::kAskEveryMs) == gd::Act::Ask);
     // A task somebody else cancelled (a pause) is no try.
     gd::ActState b;
     gd::Retarget(b, 4);
@@ -869,6 +871,27 @@ void TestGuideActGivesUp()
     CHECK(gd::Decide(b, gd::Deed::Open, AtStep(), 2000) == gd::Act::Wait);
     CHECK(!b.running && b.tries == 0);
     CHECK(gd::Decide(b, gd::Deed::Open, AtStep(), 3000) == gd::Act::Start);
+}
+
+// Bots he told to stay, or left behind: after a while he is told it is his.
+void TestGuideActNoneFree()
+{
+    gd::ActState a;
+    gd::Retarget(a, 4);
+    gd::ActObs o = AtStep();
+    o.ready = false;
+    CHECK(gd::Decide(a, gd::Deed::Open, o, 1000) == gd::Act::Wait);
+    CHECK(gd::Decide(a, gd::Deed::Open, o, 30999) == gd::Act::Wait);
+    CHECK(gd::Decide(a, gd::Deed::Open, o, 31000) == gd::Act::Ask);
+    CHECK(a.why == gd::Why::NoneFree);
+    CHECK(gd::Decide(a, gd::Deed::Open, AtStep(), 32000) == gd::Act::Start);      // one is back: it goes
+    // A refused order sent nothing: a row started once may still be asked.
+    gd::ActState b;
+    gd::Retarget(b, 4);
+    CHECK(gd::Decide(b, gd::Deed::UseOn, AtStep(), 1000) == gd::Act::Start);
+    gd::Refused(b, 1000);
+    CHECK(!b.running && b.tries == 1);
+    CHECK(gd::Decide(b, gd::Deed::UseOn, AtStep(), 1000 + gd::kActRetryMs) == gd::Act::Start);
 }
 
 // A thing used on an object and a script event are started once a run: a second Gong summons a second boss.
@@ -1034,6 +1057,7 @@ int main()
     TestGuideActStops();
     TestGuideActAsks();
     TestGuideActGivesUp();
+    TestGuideActNoneFree();
     TestGuideActOnce();
     TestGuideActClosesTheStep();
     TestGuideActLines();
