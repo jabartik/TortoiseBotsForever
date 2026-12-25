@@ -252,6 +252,7 @@ struct TrapWorld
     std::vector<Point> LeadTrack() const { return track; }
     bool Walkable(Point const&, Point const&) const { return true; }
     std::size_t SafePoints(std::vector<Point> const& route) const { return route.size(); }
+    float BoxYd(NearDoor const&) const { return 0.0f; }
 };
 
 // The run's fight tether as the host drives it, every 50 ms: its own gate, the walk point, the door question, the walk.
@@ -569,6 +570,8 @@ struct BoxWorld
         return track;
     }
     bool Walkable(Point const& a, Point const& b) const { return walkable && std::fabs(a.z - b.z) <= 2.5f; }
+    float boxYd = 21.9f; // the object's farthest floor corner from its origin
+    float BoxYd(NearDoor const&) const { return boxYd; }
     std::size_t SafePoints(std::vector<Point> const& route) const { return route.size() < safe ? route.size() : safe; }
 };
 
@@ -621,12 +624,21 @@ void TestTheTrackGoesRound()
         }
         std::string const name = "bot" + std::to_string(who);
         std::vector<Ending> out;
-        for (std::uint32_t now = 1000; now <= (who < 2 ? 30500u : 5000u); now += 500)
+        for (std::uint32_t now = 1000; now <= 5000u; now += 500)
         {
             CHECK(BeforeFollow(memory, On(30000), name, false, now, w, out) == Action::WalkRound);
             CHECK(!Waiting(memory.state, name) && !Free(memory.state, name, 161462));
         }
         CHECK(CleanRound(memory, w));
+        // He walked it and stands at its end, his slot behind the object: two minutes, never free, no walk.
+        w.self = memory.round.back();
+        w.slot = {709.0f, -104.0f};
+        for (std::uint32_t now = 5500; now <= (who < 2 ? 121000u : 10000u); now += 500)
+        {
+            CHECK(BeforeFollow(memory, On(30000), name, false, now, w, out) == Action::WalkRound);
+            CHECK(!Waiting(memory.state, name) && !Free(memory.state, name, 161462));
+        }
+        CHECK(memory.round.empty());
         CHECK(out.size() == 1 && out[0].why == Why::Round && out[0].waitedMs == 0);
     }
     // At most one path query per judged second, as before.
@@ -928,6 +940,55 @@ void TestAnOldRoundDoesNotFree()
     CHECK(!Free(memory.state, "Mage", 161462));
 }
 
+// Beside the lead the seconds do not count. They run again on the way, and the run's walk back does not restart them.
+void TestAnArrivedMemberStays()
+{
+    ++cases;
+    Memory memory;
+    BoxWorld w = MageBehindTheBox();
+    std::vector<Ending> out;
+    CHECK(BeforeFollow(memory, On(30000), "Mage", true, 1000, w, out) == Action::Follow);
+    CHECK(BeforeFollow(memory, On(30000), "Mage", false, 2000, w, out) == Action::WalkRound);
+    w.self = {718.7f, -97.5f}; // 4.4 yd from the lead
+    w.slot = {709.0f, -104.0f};
+    for (std::uint32_t now = 3000; now <= 100000; now += 1000)
+        CHECK(BeforeFollow(memory, On(30000), "Mage", false, now, w, out) == Action::WalkRound);
+    CHECK(memory.round.empty() && !Free(memory.state, "Mage", 161462));
+    // Behind the object again and not getting on: a full wait from the last time beside him.
+    w.self = {707.0f, -98.0f};
+    w.slot = w.lead;
+    for (std::uint32_t now = 101000; now < 130000; now += 1000)
+        CHECK(BeforeFollow(memory, On(30000), "Mage", false, now, w, out) == Action::WalkRound);
+    CHECK(!Free(memory.state, "Mage", 161462));
+    // Only the walk back asks, beside him: it ends.
+    ++cases;
+    Memory other;
+    w = MageBehindTheBox();
+    w.self = {718.7f, -97.5f};
+    w.slot = {709.0f, -104.0f};
+    for (std::uint32_t now = 1000; now < 31000; now += 1000)
+        CHECK(HoldsWalkBack(other, On(30000), "Heal", w.slot, false, now, w));
+    CHECK(!HoldsWalkBack(other, On(30000), "Heal", w.slot, false, 31000, w));
+}
+
+// The net over a running walk reaches as far as the object's own box: its west face lies beyond 12 yd of its origin.
+void TestTheNetReachesTheObjectsBox()
+{
+    for (int with = 0; with < 3; ++with)
+    {
+        ++cases;
+        Memory memory;
+        BoxWorld w = MageBehindTheBox(); // 17.9 yd from the origin
+        w.running = {w.self, w.lead};
+        if (with == 1)
+            w.boxYd = 0.0f; // a small door: 12 yd as before
+        if (with == 2)
+            w.boxYd = 13.0f; // 13 + 3 does not reach him
+        std::vector<Ending> out;
+        CHECK(Net(memory, On(30000), "Mage", false, 1000, w, out) == (with == 0 ? Action::WalkRound : Action::Follow));
+    }
+}
+
 // The walk round wakes nothing: it stops at the last safe point; with none he stands. The seconds run.
 void TestTheWalkRoundStopsBeforeAPack()
 {
@@ -1022,6 +1083,8 @@ int main()
     TestARoundEndsWithoutProgress();
     TestTheLostTrackEnds();
     TestAnOldRoundDoesNotFree();
+    TestAnArrivedMemberStays();
+    TestTheNetReachesTheObjectsBox();
     TestTheWalkRoundStopsBeforeAPack();
     TestAChargeIsNoGapAndAFallIsNoWalk();
     TestARoundEndsWhenItsDoorOpens();

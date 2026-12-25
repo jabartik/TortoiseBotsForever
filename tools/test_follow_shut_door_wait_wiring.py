@@ -204,6 +204,9 @@ class Glue(unittest.TestCase):
         for body in (track, walk, world[world.index("bool Walkable("):world.index("bool WalkingBack() const")]):
             self.assertNotIn("GetPathTo", body)
             self.assertNotIn("MOVE_PATHFINDING", body)
+        box = world[world.index("float BoxYd("):world.index("std::size_t SafePoints(")]
+        self.assertIn("go->m_model->getBounds()", box)
+        self.assertIn("cache.find(key)", box)
         safe = world[world.index("std::size_t SafePoints("):world.index("bool WalkingBack() const")]
         for needle in ("ai::ClearOfIdleStepsOn(bot)", "ai::CollisionIdlePacksRead(botAi, bot, packs)",
                        "ai::HunterStepOutPackAllowed(", "ai::FormationPackSeen(",

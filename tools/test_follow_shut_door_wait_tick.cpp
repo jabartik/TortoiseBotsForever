@@ -75,6 +75,7 @@ struct World
     std::vector<Door::Point> LeadTrack() const { return track; }
     bool Walkable(Door::Point const&, Door::Point const&) const { return true; }
     std::size_t SafePoints(std::vector<Door::Point> const& route) const { return route.size(); }
+    float BoxYd(TortoiseBots::DoorWatch::NearDoor const&) const { return 0.0f; }
 };
 
 struct Follower
