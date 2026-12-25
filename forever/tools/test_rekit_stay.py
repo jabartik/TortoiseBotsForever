@@ -22,12 +22,26 @@ class RekitStay(unittest.TestCase):
         engine = (host.parents[3] / "ai/playerbot/PlayerbotAI.cpp").read_text()
         start = engine.index("void PlayerbotAI::ReleasePullHold()")
         release = engine[start:engine.index("\n}", start) + 2]
+        start = engine.index("void PlayerbotAI::SetMovementStrategy(")
+        movement = engine[start:engine.index("\n}", start) + 2]
+        start = source.find("void RebuildBoundKit(PlayerbotAI*")
+        bound = source[start:source.index("\n}", start) + 2] if start >= 0 else ""
+        header = (host.parents[3] / "ai/playerbot/PlayerbotAI.h").read_text()
+        start = header.index("    bool KitPending()")
+        pending = header[start:header.index("\n\n", start)]
+        brain = (host.parent / "TbEngineBrain.cpp").read_text()
+        start = brain.index("void ReapplyStrategies(Brain*")
+        reapply = brain[start:brain.index("\n}", start) + 2]
+        start = brain.index("void BindMaster(Brain*")
+        bind = brain[start:brain.index("\n}", start) + 2]
         program = r"""
 #include <cassert>
 #include <map>
+#include <sstream>
 #include <string>
 using uint8 = unsigned char;
-enum class BotState { BOT_STATE_NON_COMBAT };
+enum class BotState { BOT_STATE_NON_COMBAT, BOT_STATE_COMBAT, BOT_STATE_REACTION };
+struct Player;
 namespace ai {
 struct PositionEntry {
     int point = 0;
@@ -42,11 +56,13 @@ struct PlayerbotAI {
     void EnsureDefaultMovementStrategy() { SetMovementStrategy("follow"); }
     ai::PositionMap live, saved;
     std::string mode = "stay";
-    bool run = false, sight = false, owed = false, window = false, pending = false;
+    bool runHoldActive_ = false;
+    bool& run = runHoldActive_;
+    bool sight = false, owed = false, window = false;
     int resets = 0;
     uint8 role = 0;
-    bool KitPending() { return pending; }
-    void SetKitPending(bool value) { pending = value; }
+    bool kitPending_ = false, kitAdoptionPending_ = false;
+""" + pending + r"""
     bool HasPullWindow() { return window; }
     bool SightHoldActive() { return sight || owed; }
     void LiftRunHold(bool restore) {
@@ -59,7 +75,26 @@ struct PlayerbotAI {
         if (sight && restore) mode = underlying;
         sight = false;
     }
-    bool HasStrategy(std::string name, BotState) { return name == mode; }
+    bool passive[3] = {};
+    void SetMaster(Player*) {}
+    void Reset(bool) {}
+    bool IsJumping() { return false; }
+    void StopMoving() {}
+    void EndPartyRaiseFollowHold() {}
+    bool HasStrategy(std::string name, BotState state) {
+        return name == "passive" ? passive[int(state)] : name == mode;
+    }
+    void ChangeStrategy(std::string edit, BotState state) {
+        std::istringstream edits(edit);
+        for (std::string token; std::getline(edits, token, ','); ) {
+            auto name = token.substr(1);
+            if (name == "passive") passive[int(state)] = token.front() == '+';
+            else if (state == BotState::BOT_STATE_NON_COMBAT) {
+                if (token.front() == '+') mode = name; // movement siblings
+                else if (mode == name) mode.clear();
+            }
+        }
+    }
     bool RunHoldActive() { return run; }
     void SetRunHoldActive(bool active) { run = active; }
     void SetForcedRole(uint8 value) { role = value; }
@@ -70,29 +105,79 @@ struct PlayerbotAI {
         assert(name == "position"); return this;
     }
     ai::PositionMap& Get() { return live; }
-    void ResetStrategies() { ++resets; live = saved; mode = "follow"; sight = false; }
-    void SetMovementStrategy(std::string next) { mode = next; run = false; live.erase("pull hold"); }
+    void ResetStrategies() { ++resets; live = saved; SetMovementStrategy("follow"); sight = false; }
+    void SetMovementStrategy(const std::string&);
 };
-""" + release + r"""
+""" + movement + release + r"""
 struct Player { PlayerbotAI* ai; int map, instance; };
 PlayerbotAI* AiOf(Player* p) { return p->ai; }
 namespace TortoiseBots { namespace h3 {
 """ + entry + r"""
 }}
 """ + callback + body + r"""
+struct Brain { PlayerbotAI* ai; Player* bot; };
+namespace tbhost::worldpvp { void ApplyGrantedRole(Player*) {} }
+namespace TortoiseBots::h3 {
+""" + bound + r"""
+}
+""" + reapply + bind + r"""
 void tick(PlayerbotAI* ai) {
 """ + retry + r"""
 }
 void finishPull(PlayerbotAI& bot) {
-    assert(bot.sight && bot.mode == "stay" && bot.pending);
+    assert(bot.sight && bot.mode == "stay" && bot.KitPending());
     bot.ReleaseSightHold(true);
     tick(&bot);
-    assert(!bot.pending);
+    assert(!bot.KitPending());
 }
 int main(int argc, char** argv) {
     assert(argc == 2);
     std::string which = argv[1];
     PlayerbotAI bot;
+    Player master{nullptr, 229, 1};
+    Brain brain{&bot, nullptr};
+    if (which == "adopt-free") {
+        // A free bot's own movement, never an order: it follows the master, with its passive orders kept.
+        for (std::string own : {"free", "wander"}) {
+            for (int mask = 0; mask < 8; ++mask) {
+                bot.mode = own;
+                for (int i = 0; i < 3; ++i) bot.passive[i] = mask & (1 << i);
+                BindMaster(&brain, &master);
+                assert(bot.mode == "follow");
+                for (int i = 0; i < 3; ++i) assert(bot.passive[i] == bool(mask & (1 << i)));
+            }
+            for (bool& on : bot.passive) on = false;
+            bot.mode = own;
+            bot.window = true;
+            BindMaster(&brain, &master);
+            ApplyKit(&bot, 0, false);
+            bot.window = false;
+            tick(&bot);
+            assert(bot.mode == "follow");
+            // The same mode under the master is an order: a rekit keeps it.
+            bot.mode = own;
+            ApplyKit(&bot, 0, false);
+            assert(bot.mode == own);
+        }
+        return 0;
+    }
+    if (which == "rekit" || which.find("bind-") == 0) {
+        for (std::string mode : {"guard", "wander", "stay", "follow"}) {
+            if (which != "rekit" && which != "bind-" + mode) continue;
+            for (int mask = 0; mask < 8; ++mask) {
+                bot.mode = mode;
+                bot.live["guard"] = {95};
+                bot.saved["guard"] = {84};
+                for (int i = 0; i < 3; ++i) bot.passive[i] = mask & (1 << i);
+                if (which != "rekit") BindMaster(&brain, &master);
+                ApplyKit(&bot, 0, false);
+                assert(bot.mode == mode);
+                assert(bot.live.at("guard").point == 95);
+                for (int i = 0; i < 3; ++i) assert(bot.passive[i] == bool(mask & (1 << i)));
+            }
+        }
+        return 0;
+    }
     if (which == "sight-active") {
         bot.sight = true;
         bot.live = {{"stay",{84}}};
@@ -105,10 +190,10 @@ int main(int argc, char** argv) {
         bot.owed = true;
         ApplyKit(&bot, 1, true);
         tick(&bot);
-        assert(bot.owed && bot.pending && bot.resets == 1);
+        assert(bot.owed && bot.KitPending() && bot.resets == 1);
         bot.owed = false;
         tick(&bot);
-        assert(!bot.pending && bot.resets == 2 && bot.role == 1);
+        assert(!bot.KitPending() && bot.resets == 2 && bot.role == 1);
         return 0;
     }
     if (which == "pull-transfer") {
@@ -116,13 +201,13 @@ int main(int argc, char** argv) {
         bot.window = true;
         bot.live = {{"stay",{84}}, {"pull hold",{84}}};
         ApplyKit(&bot, 0, false);
-        assert(bot.pending && !bot.run);
+        assert(bot.KitPending() && !bot.run);
         player.instance = 2;
         OnMapChanged(&player);
         bot.window = false;
         bot.ReleasePullHold();
         tick(&bot);
-        assert(!bot.pending && bot.resets == 1);
+        assert(!bot.KitPending() && bot.resets == 1);
         assert(bot.mode == "follow");
         return 0;
     }
@@ -153,13 +238,14 @@ int main(int argc, char** argv) {
         ApplyKit(&bot, 0, false);
         finishPull(bot);
         assert(bot.mode == "follow" && !bot.live.count("return") && !bot.live.count("random"));
-        for (auto prior : {"guard", "wander", "passive"}) {
+        for (auto prior : {"guard", "wander"}) {
             bot.mode = "stay";
             bot.sight = true;
             bot.underlying = prior;
+            bot.passive[1] = true;
             ApplyKit(&bot, 0, false);
             finishPull(bot);
-            assert(bot.mode == prior);
+            assert(bot.mode == prior && bot.passive[1]);
         }
         bot.mode = "stay";
         bot.sight = true;
@@ -220,10 +306,10 @@ int main(int argc, char** argv) {
     bot.window = true;
     ApplyKit(&bot, 0, false);
     tick(&bot);
-    assert(bot.pending && bot.live.at("pull hold").point == 50);
+    assert(bot.KitPending() && bot.live.at("pull hold").point == 50);
     bot.window = false;
     tick(&bot);
-    assert(!bot.pending && !bot.live.count("stay") && !bot.live.count("pull hold"));
+    assert(!bot.KitPending() && !bot.live.count("stay") && !bot.live.count("pull hold"));
     ApplyKit(&bot, 0, false);
     assert(!bot.live.count("stay") && !bot.live.count("pull hold"));
 }
@@ -232,7 +318,8 @@ int main(int argc, char** argv) {
             binary = Path(tmp) / "rekit"
             subprocess.run(["g++", "-std=c++17", "-UNDEBUG", "-x", "c++", "-", "-o", binary],
                            input=program, text=True, check=True)
-            for case in ("stay", "sight", "guard", "instance", "sight-active", "run-transfer", "pull-transfer"):
+            for case in ("adopt-free", "bind-guard", "bind-stay", "bind-follow", "rekit",
+                         "stay", "sight", "guard", "instance", "sight-active", "run-transfer", "pull-transfer"):
                 with self.subTest(case=case):
                     subprocess.run([binary, case], cwd=tmp, check=True)
 
