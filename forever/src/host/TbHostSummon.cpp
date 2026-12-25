@@ -99,7 +99,7 @@ PlayerConvenience::SummonOutcome PlayerConvenience::RequestSummon(Player* reques
 // bot is ever summoned (the accept hook gates owned/hired). A combat summon is a reposition, never a free rez: the revive only runs
 // for a fight the switch opened, and the repair after arrival follows the same rule.
 PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon(Player* requester, Player* bot,
-    SummonConditions const& conditions, bool requireMaster, bool joinDestParty)
+    SummonConditions const& conditions, bool requireMaster, bool joinDestParty, PreparedSpot const* spot)
 {
     SummonOutcome outcome;
     if (!requester || !bot)
@@ -142,6 +142,9 @@ PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon(Player* r
         outcome = StartPreparedRequest(requester, bot, requireMaster, origin, x, y, z, conditions.allowInCombat,
             conditions.allowMasterDead, joinDestParty);
     }
+    else if (spot && spot->origin)
+        outcome = StartPreparedRequest(requester, bot, requireMaster, spot->origin, spot->x, spot->y, spot->z,
+            conditions.allowInCombat, conditions.allowMasterDead, joinDestParty);
     else
         outcome = Request(requester, bot, nullptr, requireMaster, conditions.allowInCombat, conditions.allowMasterDead, joinDestParty);
     if (!outcome.started)
@@ -201,12 +204,11 @@ bool PlayerConvenience::PrepareRequest(Player* requester, Player* bot, Player* a
 }
 
 bool PlayerConvenience::RequestRefused(Player* requester, Player* bot, Player* anchor, bool requireMaster,
-    bool allowDeadDestination, bool botWillBeRaised, std::string& code, std::string& text) const
+    bool allowDeadDestination, bool botWillBeRaised, PreparedSpot& spot, std::string& code, std::string& text) const
 {
-    Player* origin = nullptr;
-    float x = 0.0f, y = 0.0f, z = 0.0f;
     SummonOutcome refusal;
-    if (!PrepareRequest(requester, bot, anchor, requireMaster, allowDeadDestination, botWillBeRaised, origin, x, y, z, refusal))
+    if (PrepareRequest(requester, bot, anchor, requireMaster, allowDeadDestination, botWillBeRaised, spot.origin, spot.x, spot.y,
+            spot.z, refusal))
         return false;
     code = refusal.code;
     text = refusal.text;

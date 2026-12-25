@@ -160,7 +160,7 @@ class Wiring(unittest.TestCase):
         self.assertIn("PlanSummon(", before)
         self.assertIn("RequestRefused(", before)
         service = read(SRC / "host" / "TbHostSummon.cpp")
-        group = function_body(service, r"PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon\(Player\* requester, Player\* bot,\s*SummonConditions const& conditions, bool requireMaster, bool joinDestParty\)\s*\{")
+        group = function_body(service, r"PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon\(Player\* requester, Player\* bot,\s*SummonConditions const& conditions, bool requireMaster, bool joinDestParty, PreparedSpot const\* spot\)\s*\{")
         self.assertIn("PrepareRequest(", group[:group.index("bot->ResurrectPlayer(1.0f, false)")])
 
     def test_summon_dead_ghost_reuses_the_revive_rules(self):

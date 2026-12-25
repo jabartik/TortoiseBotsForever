@@ -941,42 +941,12 @@ void StampSummon(Caller const& caller, std::uint64_t guid, std::uint64_t nowMs)
     SummonStamps()[{ SummonStampCaller(caller), guid }] = nowMs;
 }
 
-// A lone-fight ask: the minute's state and the bot, so a tick can end it as soon as the bot leaves combat.
-struct LoneAsk
+// The lone-fight asks: the command and the world tick run on the world thread, the combat hook on map threads, and the
+// table's own mutex makes every access whole. An empty table answers without taking it.
+LoneAskTable& LoneAsks()
 {
-    LoneFightMinute minute;
-    ObjectGuid botGuid;
-};
-
-std::map<std::pair<std::uint64_t, std::uint64_t>, LoneAsk>& LoneAsks()
-{
-    static std::map<std::pair<std::uint64_t, std::uint64_t>, LoneAsk> asks;
+    static LoneAskTable asks;
     return asks;
-}
-
-// The fight each bot is in: a fresh id per combat start, so a new fight never inherits the old minute.
-std::unordered_map<std::uint64_t, std::uint64_t>& BotFightIds()
-{
-    static std::unordered_map<std::uint64_t, std::uint64_t> ids;
-    return ids;
-}
-
-std::uint64_t g_nextFightId = 0;
-
-std::uint64_t CurrentFightId(Player* bot)
-{
-    auto const it = BotFightIds().find(bot->GetGUID().GetCounter());
-    return it == BotFightIds().end() ? 0 : it->second;
-}
-
-void ForgetLoneFightOf(ObjectGuid botGuid)
-{
-    auto& asks = LoneAsks();
-    for (auto it = asks.begin(); it != asks.end();)
-        if (it->second.botGuid == botGuid)
-            it = asks.erase(it);
-        else
-            ++it;
 }
 
 constexpr float kDeadSummonEnemyYd = 60.0f;
@@ -1186,9 +1156,10 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         {
             std::uint32_t ignoredWait = 0;
             std::pair<std::uint64_t, std::uint64_t> const key{ SummonStampCaller(caller), bot->GetGUID().GetCounter() };
-            LoneAsk& ask = LoneAsks()[key];
-            ask.botGuid = bot->GetGUID();
-            (void)DecideLoneFight(LoneFightOf(player, bot, right.ownRights), nowMs, CurrentFightId(bot), ask.minute, ignoredWait);
+            LoneAsk ask = LoneAsks().Get(key);
+            ask.botGuid = bot->GetGUID().GetCounter();
+            (void)DecideLoneFight(LoneFightOf(player, bot, right.ownRights), nowMs, ask.minute, ignoredWait);
+            LoneAsks().Put(key, ask);
         }
         Refuse(player, "summon", "on-cooldown", "you summoned that bot moments ago; try again in " + std::to_string(left) + " s");
         return true;
@@ -1204,6 +1175,7 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         Refuse(player, "summon", plan.code.c_str(), plan.text);
         return true;
     }
+    TortoiseBots::PlayerConvenience::PreparedSpot spot;
     if (bringDead)
     {
         // Every refusal known before the teleport is answered before the ghost is raised: a refused summon leaves it dead.
@@ -1221,7 +1193,7 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         }
         std::string refusalCode, refusalText;
         if (TortoiseBots::PlayerConvenience::Instance().RequestRefused(player, bot, nullptr, /*requireMaster*/ false,
-                conditions.allowMasterDead, /*botWillBeRaised*/ true, refusalCode, refusalText))
+                conditions.allowMasterDead, /*botWillBeRaised*/ true, spot, refusalCode, refusalText))
         {
             Refuse(player, "summon", refusalCode.c_str(), refusalText.c_str());
             return true;
@@ -1243,10 +1215,10 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
     {
         std::uint32_t wait = 0;
         std::pair<std::uint64_t, std::uint64_t> const key{ SummonStampCaller(caller), bot->GetGUID().GetCounter() };
-        LoneAsk& ask = LoneAsks()[key];
-        ask.botGuid = bot->GetGUID();
-        LoneFightVerdict const lone = DecideLoneFight(LoneFightOf(player, bot, right.ownRights), nowMs, CurrentFightId(bot),
-            ask.minute, wait);
+        LoneAsk ask = LoneAsks().Get(key);
+        ask.botGuid = bot->GetGUID().GetCounter();
+        LoneFightVerdict const lone = DecideLoneFight(LoneFightOf(player, bot, right.ownRights), nowMs, ask.minute, wait);
+        LoneAsks().Put(key, ask);
         if (lone == LoneFightVerdict::Wait)
         {
             Refuse(player, "summon", "in-combat", bot->GetName() + " is fighting alone, away from you. If its fight does not end, "
@@ -1258,7 +1230,7 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
     }
     TortoiseBots::PlayerConvenience::SummonOutcome const outcome =
         TortoiseBots::PlayerConvenience::Instance().RequestGroupSummon(player, bot, conditions, /*requireMaster*/ false,
-            /*joinDestParty*/ true);
+            /*joinDestParty*/ true, bringDead ? &spot : nullptr);
     if (!outcome.started)
     {
         std::string text = outcome.text.empty() ? std::string("the summon did not start") : outcome.text;
@@ -1283,7 +1255,7 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
 #endif
     if (cameFromFight)
     {
-        LoneAsks().erase({ SummonStampCaller(caller), bot->GetGUID().GetCounter() });   // used up only by a summon that started
+        LoneAsks().Erase({ SummonStampCaller(caller), bot->GetGUID().GetCounter() });   // used up only by a summon that started
         bot->CombatStopWithPets(true);   // its foes stay behind and do not keep it in combat
     }
     StampSummon(caller, bot->GetGUID().GetCounter(), nowMs);   // D-8: stamped only by a summon that started
@@ -2520,20 +2492,15 @@ public:
         return Dispatch(player, rest);
     }
 
-    // The lone-fight minute belongs to one fight: leaving combat ends it at once (also between world samples), and the
-    // next combat start gets its own fight id.
-    void OnEnterCombat(Player* player, Unit* /*enemy*/) override
-    {
-        if (player)
-            BotFightIds()[player->GetGUID().GetCounter()] = ++g_nextFightId;
-    }
-
+    // The lone-fight minute belongs to one fight: leaving combat ends it at once (also between world samples). The hook
+    // runs on a map thread for every player and bot, so a real player and an empty table answer before the lock is taken.
     void OnLeaveCombat(Player* player) override
     {
-        if (!player)
+        if (!player || !player->GetSession() || !player->GetSession()->IsBot())
             return;
-        BotFightIds().erase(player->GetGUID().GetCounter());
-        ForgetLoneFightOf(player->GetGUID());
+        if (LoneAsks().Empty())
+            return;
+        LoneAsks().EraseBot(player->GetGUID().GetCounter());
     }
 
     // The core finishes a pending far transfer and writes the character before it calls OnPlayerLogout, and a same-map trip
@@ -2595,21 +2562,18 @@ bool CallerOwnsBotForChat(Player const& sender, Player const& bot)
 // Ends a lone-fight minute when the bot left combat between two asks (or is gone, dead, or no ask came for 3 minutes).
 void UpdateSummonAsks()
 {
-    auto& asks = LoneAsks();
-    if (asks.empty())
+    if (LoneAsks().Empty())
         return;
     std::uint64_t const nowMs = static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
-    for (auto it = asks.begin(); it != asks.end();)
+    for (auto const& [key, ask] : LoneAsks().Snapshot())
     {
-        Player* bot = ObjectAccessor::FindPlayer(it->second.botGuid);
+        Player* bot = ObjectAccessor::FindPlayer(ObjectGuid::Create<HighGuid::Player>(ask.botGuid));
         bool const ended = !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->IsInCombat() ||
-            it->second.minute.sinceMs == 0 || !it->second.minute.lastAskMs ||
-            (nowMs > it->second.minute.lastAskMs && nowMs - it->second.minute.lastAskMs > kLoneFightForgetMs);
+            ask.minute.sinceMs == 0 || !ask.minute.lastAskMs ||
+            (nowMs > ask.minute.lastAskMs && nowMs - ask.minute.lastAskMs > kLoneFightForgetMs);
         if (ended)
-            it = asks.erase(it);
-        else
-            ++it;
+            LoneAsks().EraseIf(key, ask.minute);
     }
 }
 
