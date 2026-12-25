@@ -290,6 +290,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Plan authors can now mark priority kill-first targets with step flag `32768`.
 - On ForeverCore 0.1.44, elite trash in dungeons hits much less hard than before, some bosses hit harder, and many caster spells deal less damage.
 
+- Dungeon runs: a bot-led run reports each shut door a bot walks through (named in the plan or not) as a `door-walked-through` event, `door <entry> <member> step <n>: seen (shut, <distance> yd)`, once per member and door, counted once
+
 ### Playing with bots
 
 - Group teleport to a meeting stone (`TortoiseBots.Player.DungeonTeleport = 1`, `TortoiseBots.Player.DungeonTeleportMinGroup = 5`, `TortoiseBots.Player.DungeonTeleportRequireRoles = 1`, `TortoiseBots.Player.DungeonTeleportCooldown = 60`).

@@ -45,6 +45,7 @@
 #include "host/run/TbRunRestJunk.h"
 #include "host/run/TbRunGiveItems.h"
 #include "host/run/TbRunHurtLog.h"
+#include "host/run/TbRunDoorWatch.h"
 #include "host/run/TbRunGhostRescuePure.h"
 #include "host/run/TbRunPotions.h"
 #include "host/run/TbRunOrders.h"
@@ -4667,6 +4668,19 @@ void Update(uint32 diffMs)
     {
         perfguard::ScopedWork perfTasks("pass", "run", "tasks");
         tasks::Update(diffMs);
+    }
+    // The door watch (TbRunDoorWatch): each live bot-led run, at most every 250 ms.
+    static uint32 doorWatchMs = 0;
+    doorWatchMs += diffMs;
+    bool const doorWatchTick = doorWatchMs >= TortoiseBots::DoorWatch::kSampleMs;
+    if (doorWatchTick)
+        doorWatchMs = 0;
+    if (doorWatchTick && !Table().empty())
+    {
+        uint32 const doorNowMs = GameTime::GetGameTimeMS();
+        for (auto const& entry : Table())
+            if (RunRec* rec = entry.second.get(); rec && !Ended(*rec))
+                DoorWatchTick(*rec, doorNowMs);
     }
     if (Table().empty())
         return;
