@@ -58,7 +58,8 @@ namespace ai
                 ai->GetManaPercent(*member),
                 inRange,
                 hasInnervate,
-                claimed
+                claimed,
+                member->GetHealthPct() < sPlayerbotAIConfig.criticalHealth
             });
         }
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 // Pure gate for Power Word: Shield on a party member. A shield eats the hits
 // a rage tank lives on (absorbed hits give no rage), so on a tank that uses
 // rage the shield is kept for the save: only at or below the critical band,
@@ -35,5 +37,14 @@ namespace ai
         if (targetIsTank && targetUsesRage)
             return targetHealthPct <= criticalHealthPct;
         return true;
+    }
+
+    // A tank an enemy is on, in Bear Form or Defensive Stance, lives on the rage those hits give: shield it only
+    // under this health, or when the next swings would take all it has left and no cast heal is in time.
+    inline constexpr float ShieldEngagedRageTankPct = 35.0f;
+
+    inline bool ShouldShieldEngagedRageTank(float targetHealthPct, std::uint32_t health, std::uint32_t incomingDamage)
+    {
+        return targetHealthPct < ShieldEngagedRageTankPct || incomingDamage >= health;
     }
 }
