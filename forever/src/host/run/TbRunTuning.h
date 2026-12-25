@@ -40,6 +40,8 @@ bool OwnStepsShutDoorsOn();
 // bot's role themselves.
 bool IdlePackFloorOn();
 bool BlinkMindsLandingOn();
+// TortoiseBots.Run.ChaseSlotFloor (default off, read by LoadConfig; RangedApproachPolicy.h).
+bool ChaseSlotFloorOn();
 } // namespace tuning
 } // namespace run
 } // namespace TortoiseBots

@@ -61,5 +61,47 @@ class RangedChaseWiring(unittest.TestCase):
         self.assertNotIn("ownSide", far)
 
 
+class ChaseSlotFloorWiring(unittest.TestCase):
+    """TortoiseBots.Run.ChaseSlotFloor: the slot and ring are read before MoveChase, and a sinking read returns a walk."""
+
+    KEY = "TortoiseBots.Run.ChaseSlotFloor"
+
+    def setUp(self):
+        start = CHASE.index("ai::ChaseSlotFacts facts;")
+        self.start = start
+        self.launch = CHASE.index("if (distance <= 0.0f) mm.MoveChase((Unit*)obj);")
+        self.block = CHASE[start:CHASE.index("chaseState.ownSideChaseTarget = ownSide ?", start)]
+
+    def test_key_off_by_default_and_read_at_config_load(self):
+        tuning = read("forever/src/host/run/TbRunTuning.cpp")
+        self.assertIn('chaseSlotFloor = sConfigMgr->GetBoolDefault("%s", false);' % self.KEY, tuning)
+        self.assertIn("bool chaseSlotFloor = false;", tuning)
+        self.assertIn("bool ChaseSlotFloorOn();", read("forever/src/host/run/TbRunTuning.h"))
+        self.assertIn("\n%s = 0\n" % self.KEY, read("forever/conf/tortoisebots.conf.dist"))
+        self.assertIn("| `%s` | `0` |" % self.KEY, read("docs/server/configuration.md"))
+
+    def test_the_read_is_before_the_core_chase_and_after_a_running_one(self):
+        running = CHASE.index("sServerFacade.GetChaseTarget(bot) == obj")
+        self.assertLess(running, self.start)
+        self.assertLess(self.start, self.launch)
+
+    def test_scope(self):
+        for fact in ("tuning::ChaseSlotFloorOn()", "bot->GetMap()->IsDungeon()", "chaseFloorExempt",
+                     "run::BotInLiveRun(bot)", "playerOrdered", "ai->IsRealPlayer()", "distance"):
+            self.assertIn(fact, self.block)
+
+    def test_slot_and_ring_are_the_cores_own_near_points(self):
+        self.assertIn("obj->GetNearPoint(bot, slot.x, slot.y, slot.z, distance, obj->ToAbsoluteAngle(angle));", self.block)
+        self.assertIn("obj->GetNearPoint(bot, x, y, z, distance, bearing);", self.block)
+        self.assertIn("ai::ChaseSlotSinks(target.z, slot.z, kMaxWaypointDrop,", self.block)
+
+    def test_a_sinking_read_walks_and_returns(self):
+        level = self.block.index("SameLevelFloorHeight(bot->GetMap(), slot.x, slot.y, target.z, levelZ)")
+        walk = self.block.index("return MoveTo(obj->GetMapId(), goal.x, goal.y, goal.z);")
+        self.assertLess(level, walk)
+        for word in ("MoveChase", "unreachable", "TeleportTo", "NearTeleportTo", "DropAttackTarget"):
+            self.assertNotIn(word, self.block)
+
+
 if __name__ == "__main__":
     unittest.main()

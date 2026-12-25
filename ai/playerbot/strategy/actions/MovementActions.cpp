@@ -47,6 +47,8 @@
 #include "host/TbAreaTriggerUse.h"
 #include "host/TbPerfGuard.h"
 #include "host/run/TbRunLiquid.h"
+#include "host/run/TbRunHooks.h"      // BotInLiveRun
+#include "host/run/TbRunTuning.h"     // ChaseSlotFloorOn
 #include "host/bg/TbBgObjective.h"
 #include "playerbot/GrindSpotPolicy.h"
 #include "playerbot/TravelRepickPolicy.h"
@@ -6311,6 +6313,39 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             // #1265: a MoveTo the ledge hold refused ends the chase here; it does not fall through to the core chase below.
             if (!playerOrdered && ai::LedgeHoldWalkRefused(ai, bot, destX, destY, destZ))
                 return false;
+        }
+        else
+        {
+            // TortoiseBots.Run.ChaseSlotFloor (RangedApproachPolicy.h): the target's own spot is fine, the slot the core would walk
+            // to may not be. Read once when a chase starts (a running chase returned above). A sinking read is a walk, and its
+            // answer is returned: a refused walk keeps the target and the order and starts no chase.
+            ai::ChaseSlotFacts facts;
+            facts.keyOn = TortoiseBots::run::tuning::ChaseSlotFloorOn();
+            facts.dungeon = bot->GetMap()->IsDungeon();
+            facts.floorExempt = chaseFloorExempt;
+            facts.liveRun = facts.keyOn && TortoiseBots::run::BotInLiveRun(bot);
+            facts.playerOrdered = playerOrdered;
+            facts.realPlayer = ai->IsRealPlayer();
+            facts.distance = distance;
+            if (ai::ChaseSlotRuleApplies(facts))
+            {
+                ai::ApproachPoint const target{obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()};
+                ai::ApproachPoint slot = target;
+                obj->GetNearPoint(bot, slot.x, slot.y, slot.z, distance, obj->ToAbsoluteAngle(angle));
+                auto const ringZ = [&](float bearing)
+                {
+                    float x = target.x, y = target.y, z = target.z;
+                    obj->GetNearPoint(bot, x, y, z, distance, bearing);
+                    return z;
+                };
+                if (ai::ChaseSlotSinks(target.z, slot.z, kMaxWaypointDrop, ringZ))
+                {
+                    float levelZ = target.z;
+                    bool const levelFound = SameLevelFloorHeight(bot->GetMap(), slot.x, slot.y, target.z, levelZ);
+                    ai::ApproachPoint const goal = ai::ChaseSlotWalkGoal(slot, levelFound, levelZ, target);
+                    return MoveTo(obj->GetMapId(), goal.x, goal.y, goal.z);
+                }
+            }
         }
     }
 
