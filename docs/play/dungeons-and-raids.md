@@ -61,7 +61,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 - A follower that is far behind does **not** stop before a skipped pack: `AiPlayerbot.DungeonFollowHoldBeforePacks = 0`. Clear the pack or walk back for the stragglers.
 - In a narrow corridor, let the party bunch up before the next pull; the engine has no special anti-aggro hold.
 
-## Dead bots {#dead-bots}
+## Dead bots
 
 - A dead bot can be revived by a player, a healer or a spirit healer. `.bot summon` on a dead bot says what helps; a released ghost farther than 60 yd (or a map) from you, with no enemy within 60 yd of you and not in a dungeon or raid, is brought to you and raised there by the same rules and wait as `.bot revive`.
 - A **commanded** bot whose body lies in a dungeon with nothing raising it releases after `TortoiseBots.Slice.DeadBackstopSeconds` (180 seconds) and comes back at the instance entrance. The same goes for a bot of yours in your own party, once nobody of the party is fighting and no boss encounter runs.
@@ -76,7 +76,7 @@ Bots step out of harmful ground effects and area auras when `AiPlayerbot.HazardE
 
 In a run with a real player, the run says in your chat when the lead bot dies or the whole party of bots is dead, when it pauses by itself, and when it ends by itself, with what to type. A dead lead bot no longer ends your run: the bots first come back by themselves once the fight is over, and after 180 seconds with the lead bot still dead the run pauses (`.bot run resume` goes on).
 
-## Loot {#loot}
+## Loot
 
 - Bots in your group take part in the group's loot rolls. They roll for gear they can use; a bot does not Need an item just to fill a bag.
 - A bot's own walk to loot in a dungeon or raid never ends in or passes through the waking range of an idle pack nobody has pulled: it drops that corpse for itself and goes to the next one at once (a won-roll item it still has to fetch waits 20 seconds and is tried again while the corpse is there); a walk under way is re-checked once a second and stops when a patrol comes into the way. A player's, commander's or the run's own loot order keeps its walk, as does the open world.
@@ -85,7 +85,8 @@ In a run with a real player, the run says in your chat when the lead bot dies or
 - A GameMaster can inspect a bot's bags, equipment and recent rolls with `.tb gear`, `.tb equip` and `.tb lootlog`.
 - Mages and warlocks can conjure food, water and healthstones. `.bot service <bot>` reports what a bot knows; `.bot service <bot> conjure <food|water|healthstone>` orders it. The addon's trade verb moves items between you and a bot.
 
-## The run leader {#run-leader}
+<a id="run-leader"></a>
+## The run leader
 
 The run leader walks a stored dungeon plan with your party. Players use it with `.bot run` in the game chat:
 

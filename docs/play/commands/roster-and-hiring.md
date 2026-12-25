@@ -36,7 +36,7 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | [`.autogear`](#gearing) | GM, or self | Gears a real player for a spec. |
 | [`.tb login`](#gamemaster-roster-commands) | GM | Logs a character in, with a master or as a free bot. |
 | [`.tb gear`](#gearing) | GM | Runs an upgrade pass or a generated gear set on bots. |
-| [`.tb role`](#roles-and-specs) | GM | Sets `tank`, `healer`, `dps` or `none`. |
+| [`.tb role`](#roles-and-specs) | GM, or a player for their own party or commanded bots | Sets `tank`, `healer`, `dps` or `none`. |
 | [`.tb spec`](#roles-and-specs) | GM | Chooses the talent spec the bot's kit is built from. |
 
 ## Roster
@@ -51,7 +51,7 @@ Prints the count, then one line per online bot you may order: name, level, class
 
 `.bot status <bot>` reads one bot in more detail (lifecycle, AI, movement, focus mark and master), and `.bot lease [status]` shows the activity lease each online bot holds; both are on the [Bot Panel](bot-panel.md#bot-status) page.
 
-The addon's Roster window asks `roster` over the addon channel and gets the same visible bots as structured rows: location, class, grouped flag, the free bots, the crowd-control assignments, and each grouped bot's movement state. It also gets an empty claimed-guild list, because the Forever build has no claimed-bot store.
+The addon's Roster window asks `roster` over the addon channel and gets the same visible bots as structured rows: location, class, grouped flag, the free bots, the crowd-control assignments, and each grouped bot's movement state. It also gets the claimed-guild list: the guild bots you control, and your own alts in your guild that are playing on their own.
 
 The addon's `alts` request answers one away-summary line per alt of yours that is playing on its own, plus the `ALTBOTS` name list the Roster window reads.
 

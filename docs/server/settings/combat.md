@@ -13,7 +13,7 @@ relates_to:
 
 These settings configure health and mana trigger percentages, engagement ranges, casting delays, when a pool melee bot breaks off a fight, tank pull mechanics, and the open-world PvP behaviour of the bot pool. Settings go in `aiplayerbot.conf`; see [How configuration works](../configuration.md).
 
-The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A change to any setting on this page needs a server restart.
+The bot engine reads `aiplayerbot.conf` once, when it first starts a bot. A change to a setting on this page needs a server restart, unless its entry says `.reload config` is enough.
 
 > **Which bots these settings apply to.** They shape the bot engine. Every bot the pool logs in, and every character a player adds with `.bot add`, runs the engine. A bot a GameMaster logs in with `.tb login <character> <master>` runs it only with `TortoiseBots.Slice.EngineByDefault = 1` in `tortoisebots.conf`, or after `.tb engine <character> on`.
 
@@ -204,7 +204,7 @@ The default engagement range for ranged casters and several reach checks (dispel
 
 ### `AiPlayerbot.HealerSightWalk`
 On a dungeon run, a healer whose hurt or dead party member is in spell range but out of sight walks towards him until there is line of sight, then stops and casts.
-**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `1` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -221,7 +221,7 @@ A tank out of sight below 40% health also goes before party members in view who 
 
 ### `AiPlayerbot.RangedChaseOwnSide`
 A ranged bot or healer that already has range and line of sight stays where it is when its target turns or shifts inside that range; when it must walk, it walks in on its own side.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -291,7 +291,7 @@ Paces consecutive casts and several item, potion and aura uses so a bot does not
 
 ### `AiPlayerbot.InterruptIgnoresThreat`
 Lets pure interrupts ignore the threat back-off, the way heals already do.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -326,7 +326,7 @@ Known limit: a listed caster behind a pillar still counts as in reach.
 
 ### `AiPlayerbot.InterruptAllowStun`
 Counts a stun as an interrupt.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
@@ -341,7 +341,7 @@ A paladin's *Hammer of Justice* and a bear's *Bash* stop casts whatever this key
 
 ### `AiPlayerbot.SpellFacingPrecheck`
 Refuses a cast the target's facing makes impossible, before asking the core.
-**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
+**Default:** `0` · **Values:** `0` off, `1` on · **Restart:** not needed (`.reload config`)
 
 <details>
 <summary>How it works in detail</summary>
