@@ -24,7 +24,8 @@
 //     own Wisdom; if nobody can own a debuff, it is simply not upkept;
 //   - a non-tank, non-healing paladin (Retribution) owns Judgement of Wisdom,
 //     a healing paladin owns Judgement of Light (mod-playerbots' per-role
-//     pairing: dps judges Wisdom, the heal strategy judges Light);
+//     pairing: dps judges Wisdom, the heal strategy judges Light); the dps
+//     paladin's Wisdom only while a mana user gains from it (ProfitsFromWisdom);
 //   - a second non-tank paladin of the same role takes the debuff the first
 //     one left over, so two paladins never judge the same debuff; a third
 //     owns nothing;
@@ -179,6 +180,40 @@ inline bool ShouldCastUpkeepSeal(JudgementKind kind, bool anySealUp, bool wanted
 inline bool ShouldCastUpkeepJudgement(JudgementKind kind, bool wantedSealUp, bool needsRefresh)
 {
     return kind != JudgementKind::None && wantedSealUp && needsRefresh;
+}
+
+// The damage paladin (non-healer, non-tank: Retribution) and Wisdom. His judgement of it deals no damage, so it is
+// kept up only while a mana user of the group gains: anyone, himself included, below `manaLimitPct`
+// (AiPlayerbot.MediumMana), or a healer or caster who has spent any mana. Alone or with full bars he keeps his
+// damage Seal. A healing paladin, a tank and Judgement of Light do not ask this.
+inline bool ProfitsFromWisdom(uint8_t manaPct, bool healerOrCaster, uint8_t manaLimitPct)
+{
+    return manaPct < manaLimitPct || (healerOrCaster && manaPct < 100);
+}
+
+inline JudgementKind JudgementWorthKeeping(JudgementKind kind, bool healer, bool tank, bool anyoneProfits)
+{
+    if (kind == JudgementKind::Wisdom && !healer && !tank && !anyoneProfits)
+        return JudgementKind::None;
+    return kind;
+}
+
+// Only a healing paladin fills an empty Seal slot with the judgement's Seal; a tank and a damage paladin put
+// their own Seal there and swap when the judgement is due.
+inline bool JudgementRefillsEmptySlot(bool healer, bool tank)
+{
+    return healer && !tank;
+}
+
+// Back to the damage Seal: the damage paladin's Wisdom Seal is up, put there by the bot itself (a player's
+// order stays), his own bar is not below the line, and no Wisdom judgement is still to come with it
+// (`kind` / `needsRefresh`: the upkeep's answer for this bot).
+inline bool ShouldRestoreDamageSeal(bool healer, bool tank, bool ownWisdomSealUp, uint8_t manaPct, uint8_t manaLimitPct,
+    JudgementKind kind, bool needsRefresh)
+{
+    if (healer || tank || !ownWisdomSealUp || manaPct < manaLimitPct)
+        return false;
+    return !(kind == JudgementKind::Wisdom && needsRefresh);
 }
 
 enum class ProtPaladinSeal : uint8_t

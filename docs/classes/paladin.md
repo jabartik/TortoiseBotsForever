@@ -54,7 +54,7 @@ All specs: *Divine Shield*, *Divine Protection* and a self-cast *Lay on Hands* s
 - Judges *Seal of Righteousness* on the primary target for sustained threat.
 
 ### Retribution (Melee DPS)
-- Maintains *Seal of Command* (falling back to *Seal of Righteousness*) and unleashes *Judgement* on cooldown.
+- Maintains *Seal of Command* (falling back to *Seal of Righteousness*) and unleashes *Judgement* on cooldown. After a Wisdom judgement, or once its own mana is back, it puts that Seal up again; a *Seal of Wisdom* a player ordered stays.
 - Uses *Holy Strike* as its melee strike. *Crusader Strike* is not on Forever (no class can learn the client's 2537), so the strike row and its action node are compiled out; without that node's melee fallback, *Holy Strike* gets the tick.
 - Fires *Exorcism* instantly upon *Art of War* procs (procced Exorcism hits any enemy; unprocced Exorcism only hits Undead and Demon targets).
 - Casts *Hammer of Wrath* as an execute when targets drop below 20% health.
@@ -64,7 +64,7 @@ All specs: *Divine Shield*, *Divine Protection* and a self-cast *Lay on Hands* s
 <summary>Judgement upkeep in groups</summary>
 
 When enabled, paladin bots coordinate to maintain *Judgement of Wisdom* and *Judgement of Light* on bosses or elite targets:
-- **Assignment:** Retribution paladins maintain *Judgement of Wisdom*; Holy paladins maintain *Judgement of Light*. A second non-tank paladin takes the unassigned debuff.
+- **Assignment:** Retribution paladins maintain *Judgement of Wisdom* while it helps somebody (a mana user below medium mana, or a healer or caster who has spent mana; otherwise they judge their damage Seal); Holy paladins maintain *Judgement of Light*. A second non-tank paladin takes the unassigned debuff.
 - **Protection Exemption:** Protection tanks never upkeep group judgements, keeping *Seal of Righteousness* for threat.
 - **Timing:** Debuffs are refreshed when 4 seconds or fewer remain.
 - **Mana Gates:** Everyone needs at least medium mana; a healing paladin needs 50% mana and judges only while nobody is below the medium-health line (see [Combat settings](../server/settings/combat.md#aiplayerbotmediumhealth)).

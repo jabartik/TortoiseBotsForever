@@ -309,8 +309,86 @@ static void TestCycle()
     CHECK(ShouldCastUpkeepSeal(kind, anySealUp, wantedSealUp, needs, ready));
 }
 
+// A Retribution paladin keeps the Wisdom judgement only while somebody gains from it (AiPlayerbot.MediumMana is the line).
+static void TestWisdomWorthIt()
+{
+    const uint8_t limit = 40;
+    // A full bar gains nothing, whoever it is.
+    CHECK(!ProfitsFromWisdom(100, false, limit));
+    CHECK(!ProfitsFromWisdom(100, true, limit));
+    // A melee or hunter mana user: only below the line.
+    CHECK(!ProfitsFromWisdom(40, false, limit));
+    CHECK(ProfitsFromWisdom(39, false, limit));
+    // A healer or caster: as soon as some mana is spent.
+    CHECK(ProfitsFromWisdom(99, true, limit));
+
+    // Alone with full mana: his damage seal, no Wisdom judgement.
+    CHECK(JudgementWorthKeeping(JudgementKind::Wisdom, false, false, false) == JudgementKind::None);
+    CHECK(JudgementWorthKeeping(JudgementKind::Wisdom, false, false, true) == JudgementKind::Wisdom);
+    // Must not change: Light, a healing paladin's Wisdom, the dungeon tank's backfill.
+    CHECK(JudgementWorthKeeping(JudgementKind::Light, false, false, false) == JudgementKind::Light);
+    CHECK(JudgementWorthKeeping(JudgementKind::Wisdom, true, false, false) == JudgementKind::Wisdom);
+    CHECK(JudgementWorthKeeping(JudgementKind::Wisdom, false, true, false) == JudgementKind::Wisdom);
+
+    // Only a healing paladin puts the judgement's Seal into an empty slot.
+    CHECK(!JudgementRefillsEmptySlot(false, false));
+    CHECK(!JudgementRefillsEmptySlot(false, true));
+    CHECK(JudgementRefillsEmptySlot(true, false));
+}
+
+// After the Wisdom judgement the damage seal comes back, and the two rules never undo each other.
+static void TestDamageSealBack()
+{
+    const uint8_t limit = 40;
+    const JudgementKind w = JudgementKind::Wisdom;
+    // Debuff still to be judged: keep Wisdom.
+    CHECK(!ShouldRestoreDamageSeal(false, false, true, 80, limit, w, true));
+    // Judged (debuff fresh), or nobody needs it: back.
+    CHECK(ShouldRestoreDamageSeal(false, false, true, 80, limit, w, false));
+    CHECK(ShouldRestoreDamageSeal(false, false, true, 80, limit, JudgementKind::None, true));
+    CHECK(ShouldRestoreDamageSeal(false, false, true, 100, limit, JudgementKind::None, false));
+    // His own bar below the line: he keeps Wisdom.
+    CHECK(!ShouldRestoreDamageSeal(false, false, true, 39, limit, JudgementKind::None, false));
+    CHECK(ShouldRestoreDamageSeal(false, false, true, 40, limit, JudgementKind::None, false));
+    // A player's order (not the bot's own Wisdom seal), healer, tank: never.
+    CHECK(!ShouldRestoreDamageSeal(false, false, false, 100, limit, JudgementKind::None, false));
+    CHECK(!ShouldRestoreDamageSeal(true, false, true, 100, limit, w, false));
+    CHECK(!ShouldRestoreDamageSeal(false, true, true, 100, limit, w, false));
+
+    // One 10 s cycle: swap to Wisdom, judge, swap back, stay back.
+    bool wisdomUp = false;
+    bool needs = true;
+    CHECK(ShouldCastUpkeepSeal(w, true, wisdomUp, needs, true, false));
+    wisdomUp = true;
+    CHECK(!ShouldRestoreDamageSeal(false, false, wisdomUp, 80, limit, w, needs));
+    CHECK(ShouldCastUpkeepJudgement(w, wisdomUp, needs));
+    needs = false;
+    CHECK(ShouldRestoreDamageSeal(false, false, wisdomUp, 80, limit, w, needs));
+    wisdomUp = false;
+    CHECK(!ShouldCastUpkeepSeal(w, true, wisdomUp, needs, false, false));
+    CHECK(!ShouldCastUpkeepSeal(w, false, wisdomUp, needs, false, false));
+}
+
+// The group walk asks every mana user; five members and forty give the same answer for the same bars.
+static void TestWisdomGroups()
+{
+    for (int size : { 5, 40 })
+    {
+        bool anyone = false;
+        for (int i = 0; i < size; ++i)
+            anyone = anyone || ProfitsFromWisdom(100, i % 4 == 0, 40);
+        CHECK(!anyone);
+        for (int i = 0; i < size; ++i)
+            anyone = anyone || ProfitsFromWisdom(i == size - 1 ? 70 : 100, i == size - 1, 40);
+        CHECK(anyone);
+    }
+}
+
 int main()
 {
+    TestWisdomWorthIt();
+    TestDamageSealBack();
+    TestWisdomGroups();
     TestOwnership();
     TestTankNeverOwns();
     TestTankDungeonWisdom();

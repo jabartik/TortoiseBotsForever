@@ -129,6 +129,7 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
     JudgementPaladin paladins[kMaxJudgementPaladins];
     std::size_t paladinCount = 0;
     bool tankTarget = false;
+    bool wisdomProfits = false;
     for (Player* member : LiveGroupMembers(group))
     {
         if (!member || !sServerFacade.IsAlive(member))
@@ -146,12 +147,22 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
                 tankTarget = member->GetTarget() == target->GetGUID();
         }
 
+        bool const inReach = member == bot || (member->GetMapId() == bot->GetMapId() && bot->GetDistance(member) <= 100.0f);
+        if (!wisdomProfits && inReach && member->GetMaxPower(POWER_MANA) > 0)
+        {
+            bool const healerOrCaster = member != bot &&
+                (PlayerbotAI::IsHeal(member) || (member->GetClass() != CLASS_HUNTER && PlayerbotAI::IsRanged(member)));
+            wisdomProfits = ProfitsFromWisdom(
+                static_cast<uint8>(uint64(member->GetPower(POWER_MANA)) * 100 / member->GetMaxPower(POWER_MANA)),
+                healerOrCaster, static_cast<uint8>(sPlayerbotAIConfig.mediumMana));
+        }
+
         if (member->GetClass() != CLASS_PALADIN || paladinCount >= kMaxJudgementPaladins)
             continue;
         PlayerbotAI* paladinAi = member == bot ? ai : PlayerbotAIStorage::Instance().GetAI(member);
         if (!paladinAi)
             continue; // a player paladin: not ours to assign
-        if (member != bot && (member->GetMapId() != bot->GetMapId() || bot->GetDistance(member) > 100.0f))
+        if (!inReach)
             continue;
         JudgementPaladin& entry = paladins[paladinCount++];
         entry.id = GuidKeyCompat(member->GetGUID());
@@ -165,7 +176,9 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
         return state;
 
     bool const tankMayOwnWisdom = sPlayerbotAIConfig.protPaladinDungeonWisdom && inFiveMan;
-    state.kind = JudgementKindFor(GuidKeyCompat(bot->GetGUID()), paladins, paladinCount, tankMayOwnWisdom);
+    state.kind = JudgementWorthKeeping(
+        JudgementKindFor(GuidKeyCompat(bot->GetGUID()), paladins, paladinCount, tankMayOwnWisdom),
+        healer, ai->IsTank(bot), wisdomProfits);
     if (state.kind == JudgementKind::None)
         return state;
 
@@ -190,13 +203,30 @@ bool JudgementUpkeepTrigger::IsActive()
     if (step == Step::Judge)
         return ShouldCastUpkeepJudgement(state.kind, state.wantedSealUp, state.needsRefresh);
 
-    // A Seal step fires only for the owner of its own debuff. A tank does not
-    // refill an empty slot with Wisdom (it would lose Righteousness threat on
-    // a boss long before the judgement is due); it swaps only for a refresh.
-    bool const refillEmptySlot = !ai->IsTank(bot);
+    // A Seal step fires only for the owner of its own debuff. A tank and a
+    // damage paladin do not refill an empty slot with it (their own Seal goes
+    // there); they swap only for a refresh.
+    bool const refillEmptySlot = JudgementRefillsEmptySlot(ai->IsHeal(bot), ai->IsTank(bot));
     JudgementKind const mine = step == Step::SealWisdom ? JudgementKind::Wisdom : JudgementKind::Light;
     return state.kind == mine &&
         ShouldCastUpkeepSeal(state.kind, state.anySealUp, state.wantedSealUp, state.needsRefresh, state.judgementReady, refillEmptySlot);
+}
+
+bool DamageSealBackTrigger::IsActive()
+{
+    using namespace TortoiseBots;
+    Value<bool>* const own = context->GetValue<bool>("manual bool", kOwnWisdomSealKey);
+    if (!ai->HasAura("seal of wisdom", bot))
+    {
+        own->Set(false); // gone: whatever puts it up next says again whose it is
+        return false;
+    }
+    if (!own->Get() || !AI_VALUE2(bool, "combat", "self target"))
+        return false;
+
+    JudgementUpkeepState const state = ReadJudgementUpkeep(ai, bot, true, false);
+    return ShouldRestoreDamageSeal(ai->IsHeal(bot), ai->IsTank(bot), true, AI_VALUE2(uint8, "mana", "self target"),
+        static_cast<uint8>(sPlayerbotAIConfig.mediumMana), state.kind, state.needsRefresh);
 }
 
 bool BlessingTrigger::IsActive()

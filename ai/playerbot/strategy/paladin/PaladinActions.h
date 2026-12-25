@@ -11,7 +11,21 @@ namespace ai
 	BUFF_ACTION(CastSealOfRighteousnessAction, "seal of righteousness");
 	BUFF_ACTION(CastSealOfJusticeAction, "seal of justice");
 	BUFF_ACTION(CastSealOfLightAction, "seal of light");
-	BUFF_ACTION(CastSealOfWisdomAction, "seal of wisdom");
+	// Set while the Seal of Wisdom on the bot is the engine's own, not a player's order.
+	inline constexpr char const* kOwnWisdomSealKey = "own wisdom seal";
+
+	class CastSealOfWisdomAction : public CastBuffSpellAction
+	{
+	public:
+		CastSealOfWisdomAction(PlayerbotAI* ai) : CastBuffSpellAction(ai, "seal of wisdom") {}
+		bool Execute(Event& event) override
+		{
+			bool const cast = CastBuffSpellAction::Execute(event);
+			if (cast)
+				context->GetValue<bool>("manual bool", kOwnWisdomSealKey)->Set(!event.IsPlayerOrder());
+			return cast;
+		}
+	};
 	BUFF_ACTION(CastSealOfCommandAction, "seal of command");
 	// ForeverCore's tank Seal (level 10); its Judgement (Judgement of Fury) taunts, see CastFuryJudgementAction.
 	BUFF_ACTION(CastSealOfFuryAction, "seal of fury");
