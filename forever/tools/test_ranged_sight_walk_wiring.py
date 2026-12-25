@@ -28,7 +28,7 @@ def body(text, start, end="\n}"):
 class RangedSightWalkWiringTest(unittest.TestCase):
     def test_both_keys_are_off_by_default(self):
         for key in ("RangedWalkForSight", "TankHoldsKillFirstBoss"):
-            self.assertIn(f'GetBoolDefault("TortoiseBots.Run.{key}", false)', TUNING)
+            self.assertIn(f'GetBoolDefault("TortoiseBots.Run.{key}", false, true)', TUNING)
 
     def test_asked_every_engine_tick_and_queued(self):
         self.assertIn("ai::RangedSightSupervise(ai, bot);", ORDERS)
