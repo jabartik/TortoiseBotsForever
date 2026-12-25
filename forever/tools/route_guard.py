@@ -8,18 +8,25 @@ columns, computed by the database. The result is the same on MySQL 8 and MariaDB
 * strings go through QUOTE(), so NULL, '' and a comma inside a text cannot be taken for one another;
 * a float is compared in thousandths, as FLOOR(value * 1000 + 0.5), never as the text a client prints.
 
-Use it in a new route file:
+Use it in a new route file, whose name sorts after 2026_12_25_14_tortoisebots_route_skips.sql:
 
     import route_guard as G
+    print('START TRANSACTION;')
     print(G.guard_sql('g_route', [
         ('ai_dungeon_step', {'plan': 'x'}, steps),           # steps: the rows the file expects to find
         ('ai_dungeon_step_unit', {'plan': 'x'}, units),
-    ]))
+    ], '2027_01_01_00_tortoisebots_plan_x_route.sql', 33))   # the file's own name and its dungeon's map
+    ...                                                      # the changes
+    print('COMMIT;')
 
-and condition every DELETE and UPDATE of those rows on `@g_route = 1`. Give every table the file replaces its
-own scope. The expected rows come from the committed files, or from a scratch database with every earlier file
-applied: value_sql() prints the query, and its result can be passed in place of the rows. Never take them from
-floats a client printed (`SELECT x` rounds them, and the guard then never holds).
+Condition every DELETE, UPDATE and INSERT of plan rows on `@g_route = 1` (`INSERT ... SELECT ... WHERE @g_route = 1`):
+after a skipped DELETE an unguarded INSERT hits the primary key and the server does not start. Give every table the
+file replaces its own scope, all in the one guard. The file is one transaction, with nothing in it that commits by
+itself (CREATE, ALTER, DROP, TRUNCATE, RENAME, PREPARE) and no MyISAM table: those cannot be rolled back. A skip is
+recorded in ai_route_skip and the server names it at its start. The expected rows are what the earlier files leave:
+take them from those files, or from a scratch database with all of them applied: value_sql() prints the query, and
+its result can be passed in place of the rows. Never take them from floats a client printed (`SELECT x` rounds them,
+and the guard then never holds).
 
 forever/tools/test_route_guard.py fails a new migration that replaces plan rows without this.
 """

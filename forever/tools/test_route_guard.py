@@ -5,6 +5,9 @@ Accepted:
   * a DELETE or UPDATE conditioned on a content guard of forever/tools/route_guard.py that covers its rows;
   * a DELETE or UPDATE of one step (plan, leg, seq) whose guard compares every column of a row of that step;
   * an UPDATE that compares the old value of every column it sets.
+A file with a guard variable is one transaction and every INSERT of plan rows in it takes `WHERE @var = 1`; a file
+with a content guard records its skip in ai_route_skip. A new file's guards must hold on the rows the earlier files
+leave (replayed in sqlite).
 REPLACE, ON DUPLICATE KEY UPDATE (other than `col` = `col`), TRUNCATE and DROP TABLE of plan tables are refused. SQL built in a string for
 PREPARE is not read. The files merged before this rule are listed by name in route_guard_exceptions.txt.
 
@@ -18,6 +21,8 @@ import glob
 import os
 import re
 import shlex
+import sqlite3
+import struct
 import subprocess
 import sys
 import unittest
@@ -32,6 +37,8 @@ SQL_DIR = os.path.join(ROOT, 'forever', 'sql', 'world')
 EXCEPTIONS = os.path.join(ROOT, 'forever', 'tools', 'route_guard_exceptions.txt')
 # The newest migration merged before the rule. No later file may be listed as an exception.
 LAST_EXCEPTION = '2026_12_25_13_tortoisebots_plan_blackfathom_deeps_route_1225.sql'
+# The migration that creates ai_route_skip: a file with a content guard writes there, so it comes after it.
+SKIP_TABLE = '2026_12_25_14_tortoisebots_route_skips.sql'
 
 _STRING = re.compile(r"'(?:[^'\\]|\\.|'')*'", re.S)
 _TARGET = re.compile(r'\b(ai_dungeon_\w+|ai_boss_stand|ai_boss_tactic)\b')
@@ -119,11 +126,13 @@ def problems(text, name=None):
         return []   # a file of boss tactics or stands alone is not a plan file
 
     found, content, rows = [], {}, {}
-    for s in statements:
+    guarded, inserts, assigned_at, records = {}, [], {}, []
+    for at, s in enumerate(statements):
         masked, literals = _mask(s)
         assigned = re.match(r'\s*SET\s+@(\w+)\s*:?=\s*(.*)', masked, re.I | re.S)
         if assigned:
             var = assigned.group(1)
+            assigned_at[var] = at
             narrows = (re.match(rf'@{var}\s*=\s*1\s+AND\s', assigned.group(2), re.I) is not None
                        and len(_top_split(assigned.group(2), _EITHER)) == 1)
             if not narrows:
@@ -133,13 +142,18 @@ def problems(text, name=None):
                 content.setdefault(var, []).append((guard[2], guard[4]))
             rows.setdefault(var, set()).update(_full_rows(s))
             continue
+        if re.match(r'\s*INSERT\s+INTO\s+`ai_route_skip`', masked, re.I):
+            records.append((at, s))
+            continue
         m = re.match(r'\s*(DELETE|UPDATE|REPLACE|TRUNCATE|DROP\s+TABLE|INSERT)\b', masked, re.I)
         target = m and _TARGET.search(masked)
         if not target:
             continue
         verb, table = m.group(1).upper(), target.group(1)
-        if verb == 'INSERT' and not _overwrites(masked):
-            continue
+        if verb == 'INSERT':
+            inserts.append((table, s, masked))
+            if not _overwrites(masked):
+                continue
         short = ' '.join(s.split())[:110]
         shape = (re.fullmatch(r'\s*DELETE\s+FROM\s+(?:`?world`?\.)?`?\w+`?\s+()WHERE\s+(.*)', masked, re.I | re.S)
                  if verb == 'DELETE' else
@@ -156,9 +170,10 @@ def problems(text, name=None):
             if not flag:
                 continue
             var = flag.group(1)
-            for guarded, where in content.get(var, []):
+            guarded.setdefault(table, set()).add(var)
+            for scoped, where in content.get(var, []):
                 wanted = {c: {str(x).lower() for x in (v if isinstance(v, list) else [v])} for c, v in where.items()}
-                ok = ok or (guarded == table and all(c in have and have[c] <= wanted[c] for c in wanted))
+                ok = ok or (scoped == table and all(c in have and have[c] <= wanted[c] for c in wanted))
             if all(len(have.get(c, ())) == 1 for c in ('plan', 'leg', 'seq')):
                 key = (table,) + tuple(next(iter(have[c])) for c in ('plan', 'leg', 'seq'))
                 ok = ok or key in rows.get(var, set())
@@ -172,11 +187,193 @@ def problems(text, name=None):
             ok = bool(sets) and set(sets) <= old
         if not ok:
             found.append(f'rows taken without comparing their content: {short}')
+
+    guards = {v for v in content if content[v] or rows.get(v)}
+    if guards:
+        # a guard that does not hold leaves the old rows: every insert must then add nothing
+        for table, s, masked in inserts:
+            if not _takes_the_guard(masked, guarded.get(table, guards)):
+                found.append(f'INSERT without the guard of its file (`... WHERE @var = 1`): {" ".join(s.split())[:110]}')
+        found += _one_transaction(statements)
+    hashed = sorted(v for v in content if content[v])
+    if len(hashed) > 1:
+        found.append(f'a file has one guard with every scope in it, not {hashed}')
+    elif hashed:
+        found += _skip_record(hashed[0], records, assigned_at[hashed[0]], name)
     return found
 
 
-def unmet(files, skip=()):
+def _takes_the_guard(masked, guards):
+    m = re.fullmatch(r'\s*INSERT\s+(?:IGNORE\s+)?INTO\s+[`.\w]+\s*\([^()]*\)\s*SELECT\s+(.*?)\s+WHERE\s+(.*)', masked,
+                     re.I | re.S)
+    if not m or re.search(r'\bUNION\b', masked, re.I) or len(_top_split(m.group(2), _EITHER)) != 1:
+        return False
+    flags = [re.fullmatch(r'@(\w+)\s*=\s*1', t.strip()) for t in _top_split(m.group(2), 'AND')]
+    return any(f and f.group(1) in guards for f in flags)
+
+
+def _one_transaction(statements):
+    """A guarded file that stops half way must leave nothing: run again, its guard would no longer hold."""
+    words = [' '.join(s.split()).upper() for s in statements]
+    begins = [i for i, w in enumerate(words) if w in ('START TRANSACTION', 'BEGIN')]
+    first = next((i for i, w in enumerate(words) if re.match(r'(SET @|DELETE|UPDATE|INSERT|REPLACE)\b', w)), 0)
+    if (len(begins) != 1 or begins[0] > first or words[-1] != 'COMMIT' or words.count('COMMIT') != 1
+            or any(re.match(r'(ROLLBACK|CREATE|ALTER|DROP|TRUNCATE|RENAME|PREPARE|EXECUTE)\b', w) for w in words)):
+        return ['not one transaction: START TRANSACTION first, COMMIT last, and nothing that commits by itself '
+                '(CREATE, ALTER, DROP, TRUNCATE, RENAME, PREPARE) in between']
     return []
+
+
+def _skip_record(var, records, last_set, name):
+    for at, statement in records:
+        literal = re.search(r"SELECT\s+'([^']*)'\s*,\s*(\d+)", statement)
+        if (literal and at > last_set and statement.strip() == G.record_sql(var, literal.group(1), literal.group(2))[:-1]
+                and name in (None, literal.group(1))):
+            return []
+    return [f'no record of a skip: the ai_route_skip line of guard_sql, with this file\'s name, after the last SET @{var}']
+
+
+def _schema():
+    """{table: (column definitions, primary key)} as the migrations declare them, for sqlite."""
+    columns, keys = {t: {} for t in G.COLUMNS}, {}
+    for path in sorted(glob.glob(os.path.join(SQL_DIR, '*.sql'))):
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        found = re.findall(r'CREATE TABLE IF NOT EXISTS `(ai_\w+)`\s*\((.*?)\)\s*ENGINE', text, re.S)
+        lines = [(t, line) for t, body in found if t in G.COLUMNS for line in body.split('\n')]
+        lines += [(t, line) for t, line in re.findall(r"ALTER TABLE `(\w+)` ADD COLUMN (`(?:[^']|'')*?)(?: AFTER `\w+`)?'\s*,?[ \t]*\n",
+                                                       text) if t in G.COLUMNS]
+        for table, line in lines:
+            key = re.match(r'\s*PRIMARY KEY\s*\((.*)\)', line)
+            column = re.match(r"\s*`(\w+)`\s+(\w+).*?(NOT NULL)?\s*(?:DEFAULT\s+('(?:[^']|'')*'|[-\w.]+))?\s*,?\s*$", line)
+            if key:
+                keys[table] = key.group(1)
+            elif column:
+                name, kind, required, default = column.groups()
+                sql_type = ('TEXT COLLATE NOCASE' if kind in ('varchar', 'char', 'text') else
+                            'REAL' if kind == 'float' else 'INTEGER')
+                if default and default.startswith("''") and default.endswith("''") and len(default) > 2:
+                    default = default[1:-1]
+                columns[table].setdefault(name, f'`{name}` {sql_type}' + (' NOT NULL' if required else '')
+                                          + (f' DEFAULT {default}' if default else ''))
+    return {t: (list(columns[t].values()), keys[t]) for t in G.COLUMNS}
+
+
+def _f32(value):
+    return None if value is None else struct.unpack('<f', struct.pack('<f', value))[0]
+
+
+class Replay:
+    """The plan tables as the migrations leave them on an empty database, replayed in sqlite. Floats are kept as the
+    4-byte value the server stores, so a guard compares as it does there. A statement it cannot run raises."""
+
+    def __init__(self):
+        self.db = sqlite3.connect(':memory:', isolation_level=None)
+        self.db.row_factory = sqlite3.Row
+        self.db.create_function('f32', 1, _f32)
+        self.db.create_function('IF', 3, lambda test, yes, no: yes if test else no)
+        for table, (columns, key) in _schema().items():
+            self.db.execute(f'CREATE TABLE `{table}` ({", ".join(columns)}, PRIMARY KEY ({key}))')
+            floats = ', '.join(f'`{c}` = f32(`{c}`)' for c, kind, _n in G.COLUMNS[table] if kind == 'f')
+            for event in ('INSERT', 'UPDATE') if floats else ():
+                self.db.execute(f'CREATE TRIGGER `{table}_{event}` AFTER {event} ON `{table}` BEGIN '
+                                f'UPDATE `{table}` SET {floats} WHERE rowid = NEW.rowid; END')
+        self.db.execute('CREATE TABLE DUAL (x); ')
+        self.db.execute('INSERT INTO DUAL VALUES (1)')
+        # the spawns a guard asks the core for: the replay is of a world that has them
+        self.db.execute('CREATE TABLE creature (guid, id, map, position_x, position_y, position_z)')
+
+    def rows(self, table):
+        return [dict(r) for r in self.db.execute(f'SELECT * FROM `{table}`')]
+
+    def _temporary(self, statement):
+        """A migration's own scratch table of rows, with floats as the plan tables keep them."""
+        name = re.match(r'\s*CREATE\s+TEMPORARY\s+TABLE\s+`?(\w+)', statement, re.I).group(1)
+        body = statement[:statement.rindex(')') + 1]
+        self.db.execute(re.sub(r'\bCOLLATE\s+\w+|\bCHARACTER\s+SET\s+\w+', '', body, flags=re.I))
+        floats = ', '.join(f'`{c}` = f32(`{c}`)' for c in re.findall(r'`(\w+)`\s+float', body, re.I))
+        if floats:
+            self.db.execute(f'CREATE TEMP TRIGGER `{name}_f` AFTER INSERT ON `{name}` BEGIN '
+                            f'UPDATE `{name}` SET {floats} WHERE rowid = NEW.rowid; END')
+        return name
+
+    def apply(self, name, text):
+        """Runs one migration. Returns what is wrong with its guards on the rows the files before it left."""
+        temporary = []
+        try:
+            return self._apply(name, text, temporary)
+        finally:
+            for table in temporary:
+                self.db.execute(f'DROP TABLE `{table}`')
+
+    def _apply(self, name, text, temporary):
+        variables, used, wrong = {}, set(), []
+        for guid, entry, z in re.findall(r'FROM `?creature`? WHERE `?guid`? = (\d+) AND `?id`? = (\d+) AND '
+                                         r'ABS\(`?position_z`? - \(?(-?[\d.]+)', text):
+            self.db.execute('INSERT INTO creature (guid, id, position_z) VALUES (?, ?, ?)',
+                            (int(guid), int(entry), float(z)))
+        for statement in _sql_statements(text):
+            masked, literals = _mask(statement)
+            if re.match(r'\s*CREATE\s+TEMPORARY\s+TABLE\b', masked, re.I):
+                temporary.append(self._temporary(statement))
+                continue
+            assigned = re.match(r'\s*SET\s+@(\w+)\s*:?=\s*(.*)', masked, re.I | re.S)
+            if not assigned and not (re.match(r'\s*(DELETE|UPDATE|INSERT|REPLACE)\b', masked, re.I)
+                                     and (_TARGET.search(masked) or any(t in masked for t in temporary))):
+                continue   # schema, transaction words and other tables
+            if re.search(r'information_schema', statement, re.I):
+                continue   # the column migrations: the tables above already have every column
+            content = G.parse(statement)
+            if content:
+                var, narrows, table, count, where, want = content
+                got = G.checksum(table, where, self.rows(table), count)
+                if got != want:
+                    wrong.append(f'{name}: the guard expects {want} in `{table}`, the earlier files leave {got}')
+                variables[var] = int(got == want and (not narrows or variables.get(var) == 1))
+                continue
+            used.update(re.findall(r'@(\w+)\s*=\s*1', masked))
+            sql = (assigned.group(2) if assigned else masked).replace('<=>', ' IS ')
+            sql = re.sub(r'@(\w+)', lambda m: str(variables.get(m.group(1), 'NULL')), sql)
+            sql = re.sub(r"'(\d+)'", lambda m: _sqlite_text(literals[int(m.group(1))]), sql)
+            if assigned:
+                variables[assigned.group(1)] = self.db.execute(f'SELECT {sql}').fetchone()[0]
+                continue
+            sql = re.sub(r'^\s*INSERT\s+IGNORE\b', 'INSERT OR IGNORE', sql, flags=re.I)
+            duplicate = re.search(r'\bON\s+DUPLICATE\s+KEY\s+UPDATE\s+(.*)', sql, re.I | re.S)
+            if duplicate:
+                sql = sql[:duplicate.start()]
+                if _overwrites(masked):
+                    key = self.db.execute('SELECT group_concat(name) FROM pragma_table_info(?) WHERE pk',
+                                          (_TARGET.search(masked).group(1),)).fetchone()[0]
+                    sql += f' ON CONFLICT ({key}) DO UPDATE SET ' + re.sub(
+                        r'VALUES\s*\(\s*`?(\w+)`?\s*\)', r'excluded.`\1`', duplicate.group(1), flags=re.I)
+                else:
+                    sql = re.sub(r'^\s*INSERT\b', 'INSERT OR IGNORE', sql, flags=re.I)
+            self.db.execute(sql)
+        return wrong + [f'{name}: the guard @{v} does not hold on the rows the earlier files leave'
+                        for v in sorted(used) if variables.get(v) != 1 and not wrong]
+
+
+def _sqlite_text(literal):
+    """A MySQL string literal as sqlite reads it."""
+    escapes = {'0': '\0', 'n': '\n', 'r': '\r', 't': '\t', 'Z': '\x1a'}
+    body = re.sub(r"\\(.)|''", lambda m: "'" if m.group(1) is None else escapes.get(m.group(1), m.group(1)),
+                  literal[1:-1], flags=re.S)
+    return "'" + body.replace("'", "''") + "'"
+
+
+def unmet(files, skip=()):
+    """The guards of the new files among (name, text) that do not hold on what the files before them leave. A file is
+    new when its name is after the last merged one, or it has a content guard; `skip` names the known exceptions."""
+    replay, found = Replay(), []
+    for name, text in sorted(files):
+        wrong = replay.apply(name, text)
+        content = any(G.parse(s) for s in _sql_statements(text))
+        if content and name <= SKIP_TABLE:
+            found.append(f'{name}: a file with a content guard comes after {SKIP_TABLE}')
+        new = name not in skip and (name > LAST_EXCEPTION or content)
+        found += wrong if new else []
+    return found
 
 
 def exceptions():
@@ -192,7 +389,7 @@ class Repository(unittest.TestCase):
             name = os.path.basename(path)
             if name not in known:
                 with open(path, encoding='utf-8') as f:
-                    found += [f'{name}: {p}' for p in problems(f.read())]
+                    found += [f'{name}: {p}' for p in problems(f.read(), name)]
         self.assertEqual(found[:20], [], f'{len(found)} statement(s); guard them with forever/tools/route_guard.py')
 
     def test_new_guards_hold_on_the_rows_the_earlier_files_leave(self):
@@ -201,6 +398,20 @@ class Repository(unittest.TestCase):
             with open(path, encoding='utf-8') as f:
                 texts.append((os.path.basename(path), f.read()))
         self.assertEqual(unmet(texts, skip=set(exceptions())), [])
+
+    def test_the_replay_leaves_the_rows_the_plan_tests_leave(self):
+        import test_plan_rows_forever as T
+        replay = Replay()
+        for path in sorted(glob.glob(os.path.join(SQL_DIR, '*.sql'))):
+            with open(path, encoding='utf-8') as f:
+                replay.apply(os.path.basename(path), f.read())
+        for table in ('ai_dungeon_step', 'ai_dungeon_step_unit'):
+            have = replay.rows(table)
+            for plan in sorted(T.shipped()):
+                rows, units = T.final_plan(plan)
+                want = rows.values() if table == 'ai_dungeon_step' else units
+                self.assertEqual(G.checksum(table, {'plan': plan}, have), G.checksum(table, {'plan': plan}, want),
+                                 f'{plan}: `{table}`')
 
     def test_exceptions_are_merged_files_that_need_it(self):
         names = exceptions()
@@ -345,6 +556,12 @@ class Rule(unittest.TestCase):
         self.assertAccepted(guard + delete % 0)
         self.assertRefused(guard + delete % 1, 'comparing')
 
+    def test_the_replay_declares_the_columns_as_the_migrations_do(self):
+        replay = Replay()
+        replay.apply('a.sql', "INSERT INTO `ai_dungeon_plan` (`plan`, `map`) VALUES ('probe', 33);")
+        row = replay.rows('ai_dungeon_plan')[0]
+        self.assertEqual((row['interrupt_spells'], row['cc_never']), ('', ''))
+
     def test_a_wrong_expected_value_fails(self):
         earlier = ''.join(Database.insert('ai_dungeon_step', row) for row in STEPS)
         delete = "DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe';\n"
@@ -420,6 +637,26 @@ class Database(unittest.TestCase):
                        '`rest_hp_pct` = 0 WHERE `seq` = 0', "`hook` = NULL WHERE `seq` = 3",
                        '`radius` = 12 WHERE `seq` IN (0, 2)', '`seq` = 9 WHERE `seq` = 2'):
             self.assertEqual(self.held(rows, guard, f'UPDATE `ai_dungeon_step` SET {change};\n'), '0', change)
+
+    def test_a_route_file_records_only_a_real_skip(self):
+        self.create()
+        with open(os.path.join(SQL_DIR, SKIP_TABLE), encoding='utf-8') as f:
+            self.sql('DROP TABLE IF EXISTS `ai_route_skip`;\n' + f.read())
+        changes = ("DELETE FROM `ai_dungeon_step` WHERE @g = 1 AND `plan` = 'probe';\n"
+                   'INSERT INTO `ai_dungeon_step` (`plan`, `leg`, `seq`, `kind`) '
+                   "SELECT 'probe', 0, 7, 'move' FROM DUAL WHERE @g = 1;")
+        route = whole(STEP_GUARD + changes)
+        self.assertEqual(problems(route, NAME), [])
+        shipped = ''.join(self.insert('ai_dungeon_step', row) for row in STEPS)
+        reset = 'DELETE FROM `ai_dungeon_step`;\n' + shipped
+        state = 'SELECT `map`, `skipped` FROM `ai_route_skip`;\nSELECT COUNT(*) FROM `ai_dungeon_step`;\n'
+        self.sql(reset + route + route)   # applied, then run again: not a skip
+        self.assertEqual(self.sql(state), ['33', '0', '1'])
+        self.sql('DELETE FROM `ai_route_skip`;\n' + reset + 'UPDATE `ai_dungeon_step` SET `z` = 1 WHERE `seq` = 0;\n'
+                 + route + route)   # an owner's edit: kept, and recorded
+        self.assertEqual(self.sql(state), ['33', '1', '3'])
+        self.sql(reset + route)   # the shipped rows are back and the file is run once more
+        self.assertEqual(self.sql(state), ['33', '0', '1'])
 
     def test_every_table_reads_the_same_as_python(self):
         self.create()
