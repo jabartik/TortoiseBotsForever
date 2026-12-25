@@ -638,7 +638,9 @@ void TestGuideSpeaksToThePlayerForEveryRowKind()
     Row const rows[] = {
         // "" : asks nothing, never named, closes at once
         { K::None, false, "" }, { K::Move, false, "" }, { K::MoveDirect, false, "" }, { K::Rest, false, "" },
-        { K::Hold, false, "" }, { K::Portal, false, "" }, { K::Sneak, false, "" }, { K::Lua, false, "" },
+        { K::Hold, false, "" }, { K::Portal, false, "" }, { K::Sneak, false, "" },
+        // the server's scripts start it: the guide raises the row's hook once he is there
+        { K::Lua, false, "event" },
         // closes when its units are dead
         { K::Pull, false, "pull Scarlet Soldier" }, { K::Boss, false, "boss Scarlet Soldier" },
         // closes when the world reads it done
@@ -707,6 +709,250 @@ void TestGuideEveryEnd()
     CHECK(gd::EndReason(true, false, true, true) != nullptr); // he logged out
     CHECK(gd::EndReason(true, true, false, true) != nullptr); // disbanded, or somebody else leads
     CHECK(gd::EndReason(true, true, true, false) != nullptr); // the run's bot left
+}
+
+// ---- #1318: the plan's levers, talks and events are done by a bot of his party ----
+gd::ActObs AtStep()
+{
+    gd::ActObs o;
+    o.near = true;
+    o.able = true;
+    o.ready = true;
+    return o;
+}
+
+void TestGuideDeeds()
+{
+    using K = ai::PlanStepKind;
+    using D = gd::Deed;
+    struct Row { K kind; D deed; };
+    Row const rows[] = { { K::Open, D::Open }, { K::Gossip, D::Talk }, { K::UseOn, D::UseOn }, { K::UseItem, D::Use },
+        { K::Ritual, D::Ritual }, { K::Lua, D::Event }, { K::Quest, D::Quest },
+        // fights, loot, waits and walks stay as they were
+        { K::Pull, D::None }, { K::Boss, D::None }, { K::Loot, D::None }, { K::WaitObject, D::None },
+        { K::WaitClear, D::None }, { K::Hold, D::None }, { K::Portal, D::None }, { K::Move, D::None } };
+    for (Row const& row : rows)
+        CHECK(gd::DeedOf(row.kind) == row.deed);
+    CHECK(gd::BotsDo(D::Open) && gd::BotsDo(D::Event));
+    CHECK(!gd::BotsDo(D::None) && !gd::BotsDo(D::Quest));
+}
+
+// The run's own order strings (DungeonRunPolicy.h TaskStep, GossipStep, UseOnStep, RitualStep).
+void TestGuideOrders()
+{
+    using D = gd::Deed;
+    std::string const at = "entry:17153@1,2,3";
+    CHECK(gd::Order(D::Open, 17153, 0, 0, at, { "Borg" }) == "open entry:17153@1,2,3 Borg");
+    CHECK(gd::Order(D::Talk, 3849, 0, 4, at, { "Borg" }) == "gossip 3849 Borg 4");
+    CHECK(gd::Order(D::UseOn, 141832, 9240, 0, at, { "Borg" }) == "use 9240 Borg entry:17153@1,2,3");
+    CHECK(gd::Order(D::Use, 7740, 7733, 0, at, { "Borg" }) == "use 7740 Borg");
+    CHECK(gd::Order(D::Ritual, 130511, 0, 3, at, { "Borg", "Ann", "Cid" }) == "ritual entry:17153@1,2,3 Borg Ann Cid");
+    CHECK(gd::Order(D::Open, 17153, 0, 0, at, {}).empty());
+    CHECK(gd::Order(D::Quest, 9503, 4295, 6, at, { "Borg" }).empty());
+}
+
+void TestGuideActStartsOnceAndCloses()
+{
+    gd::ActState a;
+    gd::Retarget(a, 4);
+    gd::ActObs o = AtStep();
+    o.near = false;
+    CHECK(gd::Decide(a, gd::Deed::Open, o, 1000) == gd::Act::Wait);      // he is not there yet
+    o = AtStep();
+    o.fight = true;
+    CHECK(gd::Decide(a, gd::Deed::Open, o, 1000) == gd::Act::Wait);      // no order in a fight
+    o = AtStep();
+    o.ready = false;
+    CHECK(gd::Decide(a, gd::Deed::Open, o, 1000) == gd::Act::Wait);      // the bot that could is not beside it
+    CHECK(gd::Decide(a, gd::Deed::None, AtStep(), 1000) == gd::Act::Wait);
+    CHECK(gd::Decide(a, gd::Deed::Open, AtStep(), 1000) == gd::Act::Start);
+    CHECK(a.running);
+    o = AtStep();
+    o.busy = true;
+    CHECK(gd::Decide(a, gd::Deed::Open, o, 2000) == gd::Act::Wait);      // one order, not one a tick
+    o.busy = false;
+    o.reply = 1;
+    CHECK(gd::Decide(a, gd::Deed::Open, o, 3000) == gd::Act::Done);
+    CHECK(!a.running);
+}
+
+// (4): he does it himself, or goes on, or a fight comes: the bot stops.
+void TestGuideActStops()
+{
+    for (int why = 0; why < 3; ++why)
+    {
+        gd::ActState a;
+        gd::Retarget(a, 4);
+        CHECK(gd::Decide(a, gd::Deed::Open, AtStep(), 1000) == gd::Act::Start);
+        gd::ActObs o = AtStep();
+        o.busy = true;
+        (why == 0 ? o.fight : why == 1 ? o.left : o.ordered) = true;
+        CHECK(gd::Decide(a, gd::Deed::Open, o, 2000) == gd::Act::Stop);
+        CHECK(!a.running);
+        CHECK(a.tries == (why == 2 ? 1u : 0u));                          // only his own order to it counts
+    }
+    // The step he did himself is another step on the next read: the host stops the task and the state starts over.
+    gd::State s;
+    std::vector<gd::Sight> steps(2);
+    steps[0].shown = steps[1].shown = true;
+    steps[0].needed = true;
+    gd::Update(s, steps, false);
+    gd::Retarget(s.act, s.current);
+    CHECK(gd::Decide(s.act, gd::Deed::Open, AtStep(), 1000) == gd::Act::Start);
+    steps[0].done = true;
+    gd::News const n = gd::Update(s, steps, false);
+    CHECK(n.current == 1 && s.act.step == 0 && s.act.running);           // ... which the host reads as "call it back"
+    gd::Retarget(s.act, n.current);
+    CHECK(!s.act.running && s.act.step == 1);
+}
+
+// (2)/(3): no bot can: one line, at most every 30 s while he stands there.
+void TestGuideActAsks()
+{
+    struct Case { gd::Deed deed; bool keyed, keys, able; gd::Why why; };
+    Case const cases[] = {
+        { gd::Deed::Quest, false, false, true, gd::Why::Quest },
+        { gd::Deed::Open, true, false, true, gd::Why::Locked },           // the switch is off: no bot opens a lock
+        { gd::Deed::Open, true, true, false, gd::Why::NobodyCan },        // on, but nobody has the key
+        { gd::Deed::UseOn, false, false, false, gd::Why::NobodyCan },     // nobody carries the item
+    };
+    for (Case const& c : cases)
+    {
+        gd::ActState a;
+        gd::Retarget(a, 4);
+        gd::ActObs o = AtStep();
+        o.keyed = c.keyed;
+        o.keys = c.keys;
+        o.able = c.able;
+        CHECK(gd::Decide(a, c.deed, o, 1000) == gd::Act::Ask);
+        CHECK(a.why == c.why);
+        CHECK(gd::Decide(a, c.deed, o, 30999) == gd::Act::Wait);
+        CHECK(gd::Decide(a, c.deed, o, 31000) == gd::Act::Ask);
+        o.near = false;
+        CHECK(gd::Decide(a, c.deed, o, 99000) == gd::Act::Wait);
+    }
+    // With the switch on a bot that holds the key opens it.
+    gd::ActState a;
+    gd::Retarget(a, 4);
+    gd::ActObs o = AtStep();
+    o.keyed = o.keys = true;
+    CHECK(gd::Decide(a, gd::Deed::Open, o, 1000) == gd::Act::Start);
+    // A sleeping pack at the spot: no bot is sent into it.
+    gd::Retarget(a, 5);
+    o = AtStep();
+    o.enemies = true;
+    CHECK(gd::Decide(a, gd::Deed::Open, o, 1000) == gd::Act::Ask);
+    CHECK(a.why == gd::Why::Enemies && !a.running);
+}
+
+// Three tries, then it is his.
+void TestGuideActGivesUp()
+{
+    gd::ActState a;
+    gd::Retarget(a, 4);
+    std::uint32_t now = 1000;
+    for (std::uint32_t i = 0; i < gd::kActTries; ++i)
+    {
+        CHECK(gd::Decide(a, gd::Deed::Talk, AtStep(), now) == gd::Act::Start);
+        gd::ActObs failed = AtStep();
+        failed.reply = 2;
+        CHECK(gd::Decide(a, gd::Deed::Talk, failed, now + 100) == gd::Act::Wait);
+        CHECK(gd::Decide(a, gd::Deed::Talk, AtStep(), now + 200) != gd::Act::Start);   // not at once again
+        now += 100 + gd::kActRetryMs;
+    }
+    CHECK(gd::Decide(a, gd::Deed::Talk, AtStep(), now) == gd::Act::Ask);
+    CHECK(a.why == gd::Why::Failed);
+    // A task somebody else cancelled (a pause) is no try.
+    gd::ActState b;
+    gd::Retarget(b, 4);
+    CHECK(gd::Decide(b, gd::Deed::Open, AtStep(), 1000) == gd::Act::Start);
+    CHECK(gd::Decide(b, gd::Deed::Open, AtStep(), 2000) == gd::Act::Wait);
+    CHECK(!b.running && b.tries == 0);
+    CHECK(gd::Decide(b, gd::Deed::Open, AtStep(), 3000) == gd::Act::Start);
+}
+
+// A thing used on an object and a script event are started once a run: a second Gong summons a second boss.
+void TestGuideActOnce()
+{
+    gd::ActState a;
+    gd::Retarget(a, 4);
+    CHECK(gd::Decide(a, gd::Deed::UseOn, AtStep(), 1000) == gd::Act::Start);
+    gd::Retarget(a, 3);
+    gd::Retarget(a, 4);
+    CHECK(gd::Decide(a, gd::Deed::UseOn, AtStep(), 20000) == gd::Act::Ask);
+    CHECK(a.why == gd::Why::Failed);
+
+    gd::ActState e;
+    gd::Retarget(e, 7);
+    gd::ActObs o = AtStep();
+    CHECK(gd::Decide(e, gd::Deed::Event, o, 1000) == gd::Act::Ask);      // the server's scripts are not running
+    CHECK(e.why == gd::Why::NoScripts);
+    o.skipNoScripts = true;
+    CHECK(gd::Decide(e, gd::Deed::Event, o, 2000) == gd::Act::Done);     // the row says to go on without them
+    gd::Retarget(e, 8);
+    o = AtStep();
+    o.scripts = true;
+    o.eventMs = 5000;
+    CHECK(gd::Decide(e, gd::Deed::Event, o, 1000) == gd::Act::Start);
+    CHECK(gd::Decide(e, gd::Deed::Event, o, 5999) == gd::Act::Wait);     // a fight of the event's own does not stop it
+    o.fight = true;
+    CHECK(gd::Decide(e, gd::Deed::Event, o, 6000) == gd::Act::Done);
+    gd::Retarget(e, 2);
+    gd::Retarget(e, 8);
+    o.fight = false;
+    CHECK(gd::Decide(e, gd::Deed::Event, o, 90000) == gd::Act::Done);    // not raised twice
+}
+
+void TestGuideActClosesTheStep()
+{
+    gd::State s;
+    std::vector<gd::Sight> steps(2);
+    steps[0].shown = steps[1].shown = true;
+    gd::Update(s, steps, false);
+    CHECK(gd::Close(s));                                                 // a talk with no door never reads done
+    CHECK(gd::Update(s, steps, false).current == 1);
+    CHECK(gd::Passed(s) == 0);
+    gd::Update(s, {}, false);
+    CHECK(!gd::Close(s));
+}
+
+void TestGuideActLines()
+{
+    using D = gd::Deed;
+    CHECK(gd::DoingLine(D::Open, { "Borg" }, "Heavy Door", "", 4) == "TortoiseBots: Borg opens Heavy Door (step 5).");
+    CHECK(gd::DoingLine(D::Talk, { "Borg" }, "", "", 4) == "TortoiseBots: Borg talks to them (step 5).");
+    CHECK(gd::DoingLine(D::UseOn, { "Borg" }, "Gong", "Mallet", 4) == "TortoiseBots: Borg uses Mallet on Gong (step 5).");
+    CHECK(gd::DoingLine(D::Use, { "Borg" }, "Medallion", "", 4) == "TortoiseBots: Borg uses Medallion (step 5).");
+    CHECK(gd::DoingLine(D::Ritual, { "Borg", "Ann", "Cid" }, "Altar", "", 4) ==
+        "TortoiseBots: Borg, Ann and Cid use Altar (step 5).");
+    CHECK(gd::DoingLine(D::Event, {}, "", "", 4) == "TortoiseBots: the event of step 5 starts.");
+    CHECK(gd::AskLine(D::Open, gd::Why::Locked, "Armory Door", "Scarlet Key", "Borg", "5 yd N", 4) ==
+        "TortoiseBots: click Armory Door yourself, 5 yd N (step 5): it is locked and needs Scarlet Key (Borg carries it)"
+        "; .bot run skip once done.");
+    CHECK(gd::AskLine(D::Open, gd::Why::Locked, "", "", "", "5 yd N", 4) ==
+        "TortoiseBots: click the door yourself, 5 yd N (step 5): it is locked and needs a key or a skill"
+        "; .bot run skip once done.");
+    CHECK(gd::AskLine(D::Quest, gd::Why::Quest, "Rocknot", "", "", "3 yd E", 0) ==
+        "TortoiseBots: talk to Rocknot yourself, 3 yd E (step 1): the quest is yours; .bot run skip once done.");
+    CHECK(gd::AskLine(D::UseOn, gd::Why::NobodyCan, "Gong", "Mallet", "", "3 yd E", 0) ==
+        "TortoiseBots: use Mallet on Gong yourself, 3 yd E (step 1): no bot can do it (none carries Mallet)"
+        "; .bot run skip once done.");
+    CHECK(gd::AskLine(D::Open, gd::Why::Enemies, "Lever", "", "", "3 yd E", 0).find("enemies stand too near") !=
+        std::string::npos);
+    CHECK(gd::AskLine(D::Talk, gd::Why::Failed, "Weegli", "", "", "3 yd E", 0).find("a bot tried and could not") !=
+        std::string::npos);
+    CHECK(gd::AskLine(D::Event, gd::Why::NoScripts, "", "", "", "anywhere", 0) ==
+        "TortoiseBots: the event of step 1 cannot start, the server's scripts for it are not running; .bot run skip goes on.");
+    CHECK(gd::Todo(false, false, "", true) == "a bot does it when you are near");
+    CHECK(gd::Todo(false, false, "Mallet", true) == "a bot does it when you are near (needs Mallet)");
+    CHECK(gd::Todo(true, false, "", true).empty());
+}
+
+// With the switch off nothing of this is reached: no guide starts, and a running one ends.
+void TestGuideActOnlyWithTheSwitch()
+{
+    CHECK(!gd::Wanted(false, true, false, true, false, false, true, true));
+    CHECK(gd::EndReason(false, true, true, true) != nullptr);
 }
 
 void TestGuideTodo()
@@ -782,6 +1028,16 @@ int main()
     TestGuideEveryEnd();
     TestGuideTodo();
     TestGuideLine();
+    TestGuideDeeds();
+    TestGuideOrders();
+    TestGuideActStartsOnceAndCloses();
+    TestGuideActStops();
+    TestGuideActAsks();
+    TestGuideActGivesUp();
+    TestGuideActOnce();
+    TestGuideActClosesTheStep();
+    TestGuideActLines();
+    TestGuideActOnlyWithTheSwitch();
     std::printf("%d checks, %d failures\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

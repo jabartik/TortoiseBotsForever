@@ -17,6 +17,7 @@ RUN = ROOT / "forever/src/host/run"
 RUN_CPP = (RUN / "TbRun.cpp").read_text()
 ORDERS = (RUN / "TbRunOrders.cpp").read_text()
 CMDS = (RUN / "TbRunCommands.cpp").read_text()
+TASKS = (RUN / "TbRunTasks.cpp").read_text()
 GLUE = (RUN / "TbRunPlayerLed.cpp").read_text()
 
 
@@ -162,6 +163,37 @@ class PlayerTankGuide(unittest.TestCase):
         self.assertIn("if (rec.pl.guide)\n        rec.endFight = false;", finish)
         drops = func(RUN_CPP, "void ApplyStopCombatDrops(")
         self.assertLess(drops.index("if (rec.pl.guide)"), drops.index("rec.endFight"))
+
+
+class GuideDeeds(unittest.TestCase):
+    """#1318: under the guide a bot does the plan's levers, talks and events, by the run's own order."""
+
+    def test_only_the_guide_tick_reaches_it(self):
+        # One call: GuideRunTick, which the switch ends (guide::EndReason) before anything else and which TickRun
+        # reaches only for a guide run. With the switch off nothing of it runs.
+        self.assertEqual(RUN_CPP.count("GuideStepAct("), 2)           # the definition and the one call
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertLess(tick.index("guide::EndReason(PlayerTankGuideOn()"), tick.index("GuideStepAct("))
+        self.assertIn("if (rec.pl.guide)\n    {\n        GuideRunTick(rec, nowMs);", RUN_CPP)
+
+    def test_the_runs_own_action_and_checks(self):
+        act = func(RUN_CPP, "void GuideStepAct(")
+        for token in ("guide::Decide(", "guide::Order(", "Issue(rec, order, nowMs)", "tasks::LandingHostileAt(",
+                      "PartyGroupInCombat(player)", "sPlayerbotAIConfig.dungeonRunBotKeysForPlayers",
+                      "guide::OwnsBot(", "MovementOrderOf(", "tasks::OrderedSince(", "guide::Close(g)",
+                      'Note(rec, nowMs, "hook"'):
+            self.assertIn(token, act)
+
+    def test_a_dead_or_absent_player_calls_the_bot_back(self):
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertEqual(tick.count("GuideActStop(rec);"), 2)         # not in the dungeon, somebody dead
+        stop = func(RUN_CPP, "void GuideActStop(")
+        self.assertIn("tasks::Cancel(rec.leader);", stop)
+
+    def test_every_walk_of_a_guide_is_given_back(self):
+        # A guide gives no next move: the stay a talk or use walk leaves would hold the bot there for good.
+        release = func(TASKS, "void ReleaseOpenWalk(")
+        self.assertIn("rec->pl.guide", release)
 
 
 class PlayerLedTick(unittest.TestCase):
