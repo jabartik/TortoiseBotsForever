@@ -24374,6 +24374,20 @@ inline const PlanStep* LedgeHoldCalmRow(const Run& r, float& ax, float& ay, floa
     return nullptr;
 }
 
+// A split party's fight is no stalled fight of the row (live Dire Maul West 234: the wipe return had moved one member, four
+// stood at the entrance with a far unit on one, and the calm pause named it). Off in a raid: one straggler of forty may
+// not switch the pause off.
+constexpr float kLedgeSplitYd = 100.0f;
+
+inline bool LedgePartySplit(const Facts& f, float ax, float ay, float az)
+{
+    return !f.raid.on && std::any_of(f.members.begin(), f.members.end(), [&](const MemberFact& m)
+    {
+        return std::find(f.deadNames.begin(), f.deadNames.end(), m.name) == f.deadNames.end() &&
+            ai::PlanDistance(m.x, m.y, m.z, ax, ay, az) > kLedgeSplitYd;
+    });
+}
+
 inline void LedgeHoldCalmTick(Run& r, const Facts& f, std::uint32_t dt)
 {
     if (!Tuning().ledgeHold)
@@ -24419,7 +24433,8 @@ inline void LedgeHoldCalmTick(Run& r, const Facts& f, std::uint32_t dt)
     if (Tuning().ledgeHold && !r.playerLed && !r.ledgeHoldPlayers && f.players.empty() && (r.standLeashOn || f.anyInCombat))
         row = LedgeHoldCalmRow(r, anchorX, anchorY, anchorZ);
     ai::LedgeHold line;
-    if (!row || !anyHostile || hurt || !ai::LedgeHoldFromText(row->ledge, line))
+    if (!row || !anyHostile || hurt || LedgePartySplit(f, anchorX, anchorY, anchorZ) ||
+        !ai::LedgeHoldFromText(row->ledge, line))
     {
         r.ledgeHoldCalmMs = 0;
         return;
@@ -57122,7 +57137,10 @@ inline std::string CombatDropTick(Run& r, const Facts& f, std::uint32_t dt)
         note += (note.empty() ? "" : "; ") + r.combatDrops[i] +
             " dropped a combat flag that fought nothing for " + std::to_string(kDeadFightDropMs / 1000) + " s";
     bool const letGo = r.state == State::Running && UnattackableLetGoStep(r);
-    bool const farOff = r.state == State::Running && LeadFarFromPlan(r, f);
+    // A wipe return waits for any fight: one held only by far units would hold it for good (live Dire Maul West 234: up at
+    // the entrance, one teleport sent, the next waited on a unit some 200 yd away), so it drops like the far lead's.
+    bool const farOff = r.state == State::Running &&
+        (LeadFarFromPlan(r, f) || (WipeReturnInFlight(r) && WipeReturnApplies(f)));
     // The latch is set by the tick before this call (UnengagedFightTick), so a fight the run has already stopped
     // reading is dropped on the same tick.
     bool const unengaged = r.state == State::Running && r.unengagedFight;
