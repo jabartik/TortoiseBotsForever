@@ -234,7 +234,10 @@ class CallSites(unittest.TestCase):
     def test_healer_skips_a_member_behind_a_shut_gate_when_another_can_be_healed(self):
         heal = text("ai/playerbot/strategy/values/PartyMemberToHeal.cpp")
         self.assertIn('#include "playerbot/SideRoomGlue.h"', heal)
-        self.assertIn("SideRoomWalkRefused(ai, bot, target->GetPositionX(),", heal)
+        self.assertIn("!candidate.inLos && SideRoomWalkRefused(ai, bot, target->GetPositionX(),", heal)
+        # The route is only computed for a member that is a heal candidate.
+        self.assertLess(heal.index("if (!NeedsPartyHealing(candidate, bands))"),
+                        heal.index("SideRoomWalkRefused(ai, bot, target->GetPositionX(),"))
         self.assertIn("DropSideRoomBlockedCandidates(candidates);", heal)
 
     def test_healer_trigger_and_run_bring(self):

@@ -34,7 +34,7 @@ namespace ai
         bool boostCapped = false;
         // A healer's walk into sight of this member was just refused (HealSightWalkPolicy.h HealSightStillRefused).
         bool walkRefused = false;
-        // The way from this healer to the member crosses a shut side-room gate (SideRoomGates).
+        // Out of sight, and the way from this healer to the member crosses a shut side-room gate (SideRoomGates).
         bool sideRoomBlocked = false;
     };
 

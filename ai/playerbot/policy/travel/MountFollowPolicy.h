@@ -71,6 +71,15 @@ namespace ai
         return leftForFight && sinceLeftMs < kTravelFormFightBlockMs;
     }
 
+    // A group fight or a hurt member counts only as near as the bot can serve it; farther off the travel form stays
+    // allowed, so the bot can come closer. In the form it is left inside the reach; on foot it is taken again only
+    // past the margin, so it does not flip at the edge.
+    constexpr float kTravelFormRetakeMarginYd = 10.0f;
+    inline bool TravelFormGroupMemberCounts(float distanceYd, float reachYd, bool inTravelForm)
+    {
+        return distanceYd <= (inTravelForm ? reachYd : reachYd + kTravelFormRetakeMarginYd);
+    }
+
     // While the group fights or somebody in it needs a heal, a shapeshift travel form is not entered: the
     // core refuses every heal spell in the form instead of stripping it.
     inline bool TravelFormBlockedForGroup(bool inCombat, bool hasAttackers, bool groupFights, bool groupNeedsHeal,

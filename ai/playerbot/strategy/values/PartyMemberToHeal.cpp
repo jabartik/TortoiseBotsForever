@@ -341,8 +341,6 @@ Unit* PartyMemberToHeal::Calculate()
             target->GetMaxHealth(), preHealing ? getIncomingdamage(target) : 0,
             tank, pet, false,
             sServerFacade.IsWithinLOSInMap(bot, target)};
-        candidate.sideRoomBlocked = SideRoomWalkRefused(ai, bot, target->GetPositionX(),
-            target->GetPositionY(), target->GetPositionZ());
         LastMovement& lm = AI_VALUE(LastMovement&, "last movement");
         candidate.walkRefused = HealSightStillRefused(lm.healSightRefused == target->GetGUID(),
             WorldTimer::getMSTime() - lm.healSightRefusedMs, candidate.inLos);
@@ -356,6 +354,9 @@ Unit* PartyMemberToHeal::Calculate()
         // reserve classifies the candidate on the same effective health triage does, never on raw health.
         if (HealReserveRefusesTopUp(ai, bot, target, PredictedHealHealth(candidate)))
             return;
+        // Only a member out of sight needs the walk: one the healer sees is never dropped for a shut gate.
+        candidate.sideRoomBlocked = !candidate.inLos && SideRoomWalkRefused(ai, bot, target->GetPositionX(),
+            target->GetPositionY(), target->GetPositionZ());
         if (targets.emplace(candidate.guid, target).second)
             candidates.push_back(candidate);
     };
@@ -392,7 +393,7 @@ Unit* PartyMemberToHeal::Calculate()
                 addTarget(player, ai->IsTank(player), false);
     }
 
-    // SideRoomGates: a member behind a shut gate is no target while another living
+    // SideRoomGates: an unseen member behind a shut gate is no target while another living
     // member below the heal line can still be reached.
     DropSideRoomBlockedCandidates(candidates);
 
