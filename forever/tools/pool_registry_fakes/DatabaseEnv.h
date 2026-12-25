@@ -849,6 +849,11 @@ public:
             moduleOrderBotGuids.erase(std::remove(moduleOrderBotGuids.begin(), moduleOrderBotGuids.end(), guid), moduleOrderBotGuids.end());
             return true;
         }
+        // The other tables of the shared row list (host/TbCharRows.h) hold no seeded row here.
+        for (char const* table : { "tortoise_bots_guild_order_refund", "tortoise_bots_guild_relist", "tortoise_bots_resist_hold",
+                                   "tortoise_bots_hire_unlock_kills", "tortoise_bots_ahbot_seller" })
+            if (sql.rfind(std::string("DELETE FROM `") + table + "`", 0) == 0)
+                return true;
         if (sql.rfind("DELETE FROM `tortoise_bots_guild_disenchant`", 0) == 0)
         {
             uint64 const guid = uint64(std::strtoull(WhereValue(sql, "bot_guid").c_str(), nullptr, 10));
