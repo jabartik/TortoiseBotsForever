@@ -476,7 +476,7 @@ class Wiring(unittest.TestCase):
         self.assertLess(handler.index("JudgeOrder(facts)"), handler.index("cmd::HandleCmd("))
         judge = function_body(self.pure, r"inline OrderDecision JudgeOrder\(OrderFacts const& facts\)\s*\{")
         order = ("RC::CommanderSurfaceOn(facts.gates)", "!facts.bound", "RC::OrderAllowed(facts.kind, facts.gates, false, facts.verb)",
-                 "PlayerOrderOffText(facts.kind, facts.gates)", "facts.callerInBg", "!MemberOwned(member)")
+                 "PlayerOrderOffText(facts.kind, facts.gates, facts.callerGm)", "facts.callerInBg", "!MemberOwned(member)")
         positions = []
         for needle in order:
             self.assertIn(needle, judge, f"order row missing: {needle}")

@@ -32,6 +32,7 @@
 #include "host/TbHostCamp.h"
 #include "host/TbBossPlanStore.h"
 #include "host/TbHostBossPlanCmd.h"
+#include "host/TbGridHelpers.h"
 #include "host/TbH3.h"
 #include "host/TbH4.h"
 #include "host/TbHostQuestOffer.h"
@@ -85,6 +86,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <list>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -118,6 +120,7 @@ private:
 };
 
 BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope);   // fills the pure rule's facts; defined below
+ReviveFacts ReviveFactsOf(Player* player, Player* bot);                     // the live facts of one raise; defined below
 
 bool OwnsGameAccount(OwnerScope const& scope, std::uint32_t gameAccount)
 {
@@ -938,6 +941,33 @@ void StampSummon(Caller const& caller, std::uint64_t guid, std::uint64_t nowMs)
     SummonStamps()[{ SummonStampCaller(caller), guid }] = nowMs;
 }
 
+// The lone-fight asks: the command and the world tick run on the world thread, the combat hook on map threads, and the
+// table's own mutex makes every access whole. An empty table answers without taking it.
+LoneAskTable& LoneAsks()
+{
+    static LoneAskTable asks;
+    return asks;
+}
+
+constexpr float kDeadSummonEnemyYd = 60.0f;
+
+// Any living enemy (not a critter) around the caller: a far ghost is not brought down beside a fight.
+bool EnemyNearPlayer(Player* player, float range)
+{
+    if (!player || !player->IsInWorld() || !player->GetMap())
+        return false;
+    std::list<Unit*> units;
+    TortoiseBots::units::VisitUnfriendlyUnits(player, range, units);
+    for (Unit* unit : units)
+        if (unit && unit->IsAlive() && !unit->IsCritter() && player->IsHostileTo(unit))
+            return true;
+    return false;
+}
+
+void ClearCorpse(Player* bot);
+std::uint64_t ReviveStampOf(std::uint64_t guid);
+std::unordered_map<std::uint64_t, std::uint64_t>& ReviveStamps();
+
 // The facts of DecideLoneFight, read off the live party, the instance and the bot's own combat list.
 LoneFight LoneFightOf(Player* player, Player* bot, bool ownRights)
 {
@@ -951,8 +981,12 @@ LoneFight LoneFightOf(Player* player, Player* bot, bool ownRights)
                 if (Player* const member = ref.GetSource(); member && member != bot && member->IsInCombat())
                     f.otherInCombat = true;
     f.farOff = bot->GetMap() != player->GetMap() || !bot->IsWithinDist(player, kLoneFightFarYd);
+    f.inInstance = (player->GetMap() && player->GetMap()->Instanceable()) ||
+        (bot->GetMap() && bot->GetMap()->Instanceable());
     // A running encounter counts also when no boss is in the bot's own list (the party dead, the boss submerged, only adds left).
     InstanceScript const* const script = bot->GetInstanceScript();
+    f.inDuel = (player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS) ||
+        (bot->duel && bot->duel->State == DUEL_STATE_IN_PROGRESS);
     f.bossOrPlayer = bot->GetCombatManager().HasPvPCombat() || (script && script->IsEncounterInProgress());
     for (auto const& [guid, ref] : bot->GetCombatManager().GetPvECombatRefs())
         if (Unit* const other = ref ? ref->GetOther(bot) : nullptr)
@@ -1056,13 +1090,54 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         Refuse(player, "summon", "in-battleground", "a battleground is not a place to summon to or from");
         return true;
     }
-#if !defined(TORTOISEBOTS_SLICE1) || !TORTOISEBOTS_SLICE1
-    if (!bot->IsAlive())
+    std::uint32_t left = 0;
+    // A 64-bit monotonic clock: the core's getMSTime() is 32 bits and wraps after 49.7 days, and a stamp taken just before the wrap
+    // would read as "just stamped" until a restart. steady_clock never wraps and never goes back; a restart forgets the stamps anyway.
+    std::uint64_t const nowMs = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    // The one summon service (host/TbHostSummon.cpp): the donor condition dials decide combat, death, revive and repair; the
+    // ownership, battleground, caller and wait rules above stay this command's. The wait is stamped here, once, so the service's
+    // own per-bot stamp stays for the group-accept route.
+    TortoiseBots::SummonConditions dials;
+    dials.allowInCombat = sPlayerbotAIConfig.ownedBotSummonAllowInCombat;
+    dials.allowMasterDead = sPlayerbotAIConfig.ownedBotSummonAllowMasterDead;
+    dials.allowBotDead = sPlayerbotAIConfig.ownedBotSummonAllowBotDead;
+    dials.revive = sPlayerbotAIConfig.ownedBotSummonRevive;
+    dials.repair = sPlayerbotAIConfig.ownedBotSummonRepair;
+    // #842: the owner dials follow the caller's own rights (a party member summoning a world bot nobody owns raises nothing, pulls
+    // nothing out of a fight and repairs nothing).
+    TortoiseBots::SummonConditions conditions = TortoiseBots::SummonDialsFor(dials, right.ownRights);
+    bool const raiseByDial = right.ownRights && sPlayerbotAIConfig.ownedBotSummonAllowBotDead && sPlayerbotAIConfig.ownedBotSummonRevive;
+    bool bringDead = false;
+    if (!bot->IsAlive() && !raiseByDial)
     {
-        Refuse(player, "summon", "dead", "that bot is dead; raise it first with `.bot revive <bot>`");
-        return true;
+        ReviveFacts const live = ReviveFactsOf(player, bot);
+        bool const canRevive = right.ownRights && (caller.gm || s_revive) && !live.hardcoreRealm;
+        std::string const help = DeadSummonSentence(bot->GetName(), canRevive, live.hardcoreRealm);
+        DeadSummonFacts deadFacts;
+        deadFacts.canRevive = canRevive;
+        deadFacts.ghost = bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+        deadFacts.farFromPlayer = bot->GetMap() != player->GetMap() || !bot->IsWithinDist(player, kLoneFightFarYd);
+        deadFacts.inInstance = (player->GetMap() && player->GetMap()->Instanceable()) ||
+            (bot->GetMap() && bot->GetMap()->Instanceable());
+        deadFacts.enemyNearPlayer = deadFacts.ghost && deadFacts.farFromPlayer && !deadFacts.inInstance && deadFacts.canRevive &&
+            EnemyNearPlayer(player, kDeadSummonEnemyYd);
+        if (!ShouldBringDeadGhost(deadFacts))
+        {
+            Refuse(player, "summon", "dead", help);
+            return true;
+        }
+        ReviveSettings const reviveSettings{s_revive, s_reviveTestMode};
+        std::uint32_t reviveWait = 0;
+        if (DecideRevive(caller.gm, live, reviveSettings) != ReviveRefusal::None ||
+            (!caller.gm && !s_reviveTestMode &&
+             SummonCooldownLeft(nowMs, ReviveStampOf(bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, reviveWait)))
+        {
+            Refuse(player, "summon", "dead", help);
+            return true;
+        }
+        bringDead = true;
     }
-#endif
     // The destination must hold still: the shared teleport refuses its own cases (combat, dead, instances), not these two.
     if (player->IsBeingTeleported())
     {
@@ -1074,13 +1149,18 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         Refuse(player, "summon", "in-flight", "you ride a taxi; summon when you land");
         return true;
     }
-    std::uint32_t left = 0;
-    // A 64-bit monotonic clock: the core's getMSTime() is 32 bits and wraps after 49.7 days, and a stamp taken just before the wrap
-    // would read as "just stamped" until a restart. steady_clock never wraps and never goes back; a restart forgets the stamps anyway.
-    std::uint64_t const nowMs = static_cast<std::uint64_t>(
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
     if (SummonCooldownLeft(nowMs, SummonStampOf(caller, bot->GetGUID().GetCounter()), s_summonCooldown, caller.gm, left))
     {
+        // An ask during the summon wait still belongs to the fight: its first ask starts the lone-fight minute.
+        if (bot->IsAlive() && bot->IsInCombat() && !conditions.allowInCombat)
+        {
+            std::uint32_t ignoredWait = 0;
+            std::pair<std::uint64_t, std::uint64_t> const key{ SummonStampCaller(caller), bot->GetGUID().GetCounter() };
+            LoneAsk ask = LoneAsks().Get(key);
+            ask.botGuid = bot->GetGUID().GetCounter();
+            (void)DecideLoneFight(LoneFightOf(player, bot, right.ownRights), nowMs, ask.minute, ignoredWait);
+            LoneAsks().Put(key, ask);
+        }
         Refuse(player, "summon", "on-cooldown", "you summoned that bot moments ago; try again in " + std::to_string(left) + " s");
         return true;
     }
@@ -1095,34 +1175,50 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
         Refuse(player, "summon", plan.code.c_str(), plan.text);
         return true;
     }
-#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
-    // The one summon service (host/TbHostSummon.cpp): the donor condition dials decide combat, death, revive and repair; the
-    // ownership, battleground, caller and wait rules above stay this command's. The wait is stamped here, once, so the service's
-    // own per-bot stamp stays for the group-accept route.
-    TortoiseBots::SummonConditions dials;
-    dials.allowInCombat = sPlayerbotAIConfig.ownedBotSummonAllowInCombat;
-    dials.allowMasterDead = sPlayerbotAIConfig.ownedBotSummonAllowMasterDead;
-    dials.allowBotDead = sPlayerbotAIConfig.ownedBotSummonAllowBotDead;
-    dials.revive = sPlayerbotAIConfig.ownedBotSummonRevive;
-    dials.repair = sPlayerbotAIConfig.ownedBotSummonRepair;
-    // #842: the owner dials follow the caller's own rights (a party member summoning a world bot nobody owns raises nothing, pulls
-    // nothing out of a fight and repairs nothing).
-    TortoiseBots::SummonConditions conditions = TortoiseBots::SummonDialsFor(dials, right.ownRights);
-    if (!conditions.allowInCombat && bot->IsAlive())
+    TortoiseBots::PlayerConvenience::PreparedSpot spot;
+    if (bringDead)
     {
-        static std::map<std::pair<std::uint64_t, std::uint64_t>, std::uint64_t> asked;   // world thread only, like the waits
+        // Every refusal known before the teleport is answered before the ghost is raised: a refused summon leaves it dead.
+        TortoiseBots::SummonConditionFacts gateFacts;
+        gateFacts.masterAlive = player->IsAlive();
+        gateFacts.masterInCombat = player->IsInCombat();
+        gateFacts.botAlive = true;   // the raise just below
+        gateFacts.botInCombat = bot->IsInCombat();
+        TortoiseBots::SummonConditionPlan const gatePlan = TortoiseBots::PlanSummon(gateFacts, conditions);
+        if (!gatePlan.allowed())
+        {
+            TortoiseBots::SummonGateRefusal const gate = TortoiseBots::SummonGateRefusalOf(gatePlan.gate);
+            Refuse(player, "summon", gate.code, gate.text);
+            return true;
+        }
+        std::string refusalCode, refusalText;
+        if (TortoiseBots::PlayerConvenience::Instance().RequestRefused(player, bot, nullptr, /*requireMaster*/ false,
+                conditions.allowMasterDead, /*botWillBeRaised*/ true, spot, refusalCode, refusalText))
+        {
+            Refuse(player, "summon", refusalCode.c_str(), refusalText.c_str());
+            return true;
+        }
+        bot->ResurrectPlayer(1.0f, false);
+        if (!bot->IsAlive())
+        {
+            Refuse(player, "summon", "dead", "the core left the bot dead");
+            return true;
+        }
+        ClearCorpse(bot);
+        ReviveStamps()[bot->GetGUID().GetCounter()] = nowMs;
+        BotMgr::Instance().MarkPractice(bot->GetGUID());
+        TC_LOG_INFO("tortoisebots", "PRACTICE: `.bot summon` raised {} for {}", bot->GetName(), player->GetName());
+    }
+    bool cameFromFight = false;
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    if (!conditions.allowInCombat && bot->IsAlive() && bot->IsInCombat())
+    {
         std::uint32_t wait = 0;
-        // The wait counts one fight: with none of the foes of the last ask left, this is another one and its minute starts over.
-        static std::map<std::pair<std::uint64_t, std::uint64_t>, std::vector<ObjectGuid>> foes;
         std::pair<std::uint64_t, std::uint64_t> const key{ SummonStampCaller(caller), bot->GetGUID().GetCounter() };
-        std::vector<ObjectGuid>& seen = foes[key];
-        auto const& refs = bot->GetCombatManager().GetPvECombatRefs();
-        if (!refs.empty() && std::none_of(seen.begin(), seen.end(), [&refs](ObjectGuid const& foe) { return refs.count(foe) != 0; }))
-            asked[key] = 0;
-        seen.clear();
-        for (auto const& [guid, ref] : refs)
-            seen.push_back(guid);
-        LoneFightVerdict const lone = DecideLoneFight(LoneFightOf(player, bot, right.ownRights), nowMs, asked[key], wait);
+        LoneAsk ask = LoneAsks().Get(key);
+        ask.botGuid = bot->GetGUID().GetCounter();
+        LoneFightVerdict const lone = DecideLoneFight(LoneFightOf(player, bot, right.ownRights), nowMs, ask.minute, wait);
+        LoneAsks().Put(key, ask);
         if (lone == LoneFightVerdict::Wait)
         {
             Refuse(player, "summon", "in-combat", bot->GetName() + " is fighting alone, away from you. If its fight does not end, "
@@ -1130,14 +1226,17 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
             return true;
         }
         conditions.allowInCombat = lone == LoneFightVerdict::Come;
+        cameFromFight = lone == LoneFightVerdict::Come;
     }
     TortoiseBots::PlayerConvenience::SummonOutcome const outcome =
         TortoiseBots::PlayerConvenience::Instance().RequestGroupSummon(player, bot, conditions, /*requireMaster*/ false,
-            /*joinDestParty*/ true);
+            /*joinDestParty*/ true, bringDead ? &spot : nullptr);
     if (!outcome.started)
     {
-        Refuse(player, "summon", outcome.code.c_str(),
-            outcome.text.empty() ? std::string("the summon did not start") : outcome.text);
+        std::string text = outcome.text.empty() ? std::string("the summon did not start") : outcome.text;
+        if (bringDead)
+            text = "the bot was raised where he stood, not brought: " + text;
+        Refuse(player, "summon", outcome.code.c_str(), text);
         return true;
     }
 #else
@@ -1148,10 +1247,18 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
     {
         std::string refusal, text;
         TeleportRefusal(rec, refusal, text);
+        if (bringDead)
+            text = "the bot was raised where he stood, not brought: " + text;
         Refuse(player, "summon", refusal.c_str(), text);
         return true;
     }
 #endif
+    BotMgr::Instance().NotePlayerOrder(bot, "summon");
+    if (cameFromFight)
+    {
+        LoneAsks().Erase({ SummonStampCaller(caller), bot->GetGUID().GetCounter() });   // used up only by a summon that started
+        bot->CombatStopWithPets(true);   // its foes stay behind and do not keep it in combat
+    }
     StampSummon(caller, bot->GetGUID().GetCounter(), nowMs);   // D-8: stamped only by a summon that started
     Say(player, "TortoiseBots: summon " + bot->GetName() + ": ok started; it arrives next to you");
     return true;
@@ -2398,6 +2505,17 @@ public:
         return Dispatch(player, rest);
     }
 
+    // The lone-fight minute belongs to one fight: leaving combat ends it at once (also between world samples). The hook
+    // runs on a map thread for every player and bot, so a real player and an empty table answer before the lock is taken.
+    void OnLeaveCombat(Player* player) override
+    {
+        if (!player || !player->GetSession() || !player->GetSession()->IsBot())
+            return;
+        if (LoneAsks().Empty())
+            return;
+        LoneAsks().EraseBot(player->GetGUID().GetCounter());
+    }
+
     // The core finishes a pending far transfer and writes the character before it calls OnPlayerLogout, and a same-map trip
     // still waiting for its client answer is written at its destination. The trip is therefore settled before the save: the exact
     // fee taken at the start is kept or returned by the same save, never charged after it.
@@ -2454,6 +2572,24 @@ bool CallerOwnsBotForChat(Player const& sender, Player const& bot)
     return ChatOwnerAllowed(false, scope.bnet, botOwnerBnet);
 }
 
+// Ends a lone-fight minute when the bot left combat between two asks (or is gone, dead, or no ask came for 3 minutes).
+void UpdateSummonAsks()
+{
+    if (LoneAsks().Empty())
+        return;
+    std::uint64_t const nowMs = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    for (auto const& [key, ask] : LoneAsks().Snapshot())
+    {
+        Player* bot = ObjectAccessor::FindPlayer(ObjectGuid::Create<HighGuid::Player>(ask.botGuid));
+        bool const ended = !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->IsInCombat() ||
+            ask.minute.sinceMs == 0 || !ask.minute.lastAskMs ||
+            (nowMs > ask.minute.lastAskMs && nowMs - ask.minute.lastAskMs > kLoneFightForgetMs);
+        if (ended)
+            LoneAsks().EraseIf(key, ask.minute);
+    }
+}
+
 bool InviteAllowed(Player* inviter, Player* bot)
 {
     WorldSession* session = inviter ? inviter->GetSession() : nullptr;
@@ -2499,6 +2635,7 @@ void AddScripts() { }
 bool Dispatch(Player*, std::string_view) { return false; }
 Verdict CallerVerdict(Player*, Player*, Tier) { return Verdict::NotYours; }
 bool CallerOwnsBotForChat(Player const&, Player const&) { return false; }
+void UpdateSummonAsks() { }
 bool InviteAllowed(Player*, Player*) { return false; }
 bool MasterOwnsBotForChat(Player const&, Player const&) { return false; }
 void SetReplySink(std::vector<std::string>*) { }

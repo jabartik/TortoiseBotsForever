@@ -843,6 +843,18 @@ bool MemberKnowsOocResurrection(Player* member)
     }
 }
 
+// N3 plus the mana a host bot needs now: a party member who knows an out-of-combat resurrection
+// and (for a host bot) can pay for it on `body`. A real player is still counted by class.
+bool MemberCanCastOocResurrection(Player* member, Player* body)
+{
+    if (!MemberKnowsOocResurrection(member))
+        return false;
+    PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(member);
+    if (!ai || !body)
+        return true;
+    return !ai->PartyRaiseManaShort(body);
+}
+
 namespace
 {
 char const* UsageName(ai::ItemUsage usage)

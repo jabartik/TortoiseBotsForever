@@ -25,6 +25,7 @@
 #include "playerbot/policy/travel/PointDangerPolicy.h"
 #include "playerbot/ReadyRebuffPolicy.h"
 #include "playerbot/SurvivePolicy.h"
+#include "playerbot/FollowDrinkHoldPolicy.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "GenericTriggers.h"
 #include "host/run/TbRunPlan.h"   // #1265: the run's member recall
@@ -142,8 +143,9 @@ bool ResumeDrinkTrigger::IsActive()
 {
     if (!AI_VALUE(bool, "drink unfinished"))
         return false;
-    uint32 const stop = AI_VALUE(bool, "rest to full") ? 100 :
-        DrinkStopManaPct(ai->HasCheat(BotCheatMask::item), sPlayerbotAIConfig.almostFullHealth);
+    uint32 const stop = FollowDrinkHoldStopManaPct(ai->IsFollowDrinkHold(),
+        AI_VALUE(bool, "rest to full"),
+        DrinkStopManaPct(ai->HasCheat(BotCheatMask::item), sPlayerbotAIConfig.almostFullHealth));
     uint8 const mana = AI_VALUE2(uint8, "mana", "self target");
     if (!ShouldDrinkAtManaPct(HasManaPool(bot), mana, stop))
     {

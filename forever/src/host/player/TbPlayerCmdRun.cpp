@@ -5,6 +5,7 @@
 // player reaches only its own bots, and a GameMaster's own run stays theirs.
 #include "host/TbLiveKeys.h"
 #include "host/player/TbPlayerCommander.h"
+#include "host/player/TbPlayerGmContext.h"
 #include "host/player/TbPlayerCmd.h"
 #include "host/player/TbPlayerCommanderPure.h"
 
@@ -753,7 +754,8 @@ bool HandleRunCommand(Player* player, std::string_view tail)
     bool const hasToken = OrderHasToken(args.w) || args.badToken || !args.token.empty();
     if (hasToken)
     {
-        Emit(player, Refused("run", "usage", "tokens are for .tb"));
+        Emit(player, Refused("run", "usage", ::TortoiseBots::player::BotOrGmText(
+            ::TortoiseBots::player::CallerIsGameMaster(player), "tokens are for .tb", "tokens are not part of .bot run")));
         return true;
     }
     if (args.w.empty())

@@ -30,7 +30,7 @@ Every value is read when the bot engine starts, so a change needs a server resta
 | [`AiPlayerbot.BotGossipNpcs`](#aiplayerbotbotgossipnpcs) | *(empty)* | Allowlist of NPCs a commanded bot may talk to for its gossip order. |
 | [`AiPlayerbot.CombatMonitor`](#aiplayerbotcombatmonitor) | `0` | Per-fight combat numbers of every bound group for the dashboard. |
 | [`AiPlayerbot.CombatTimeline`](#aiplayerbotcombattimeline) | `0` | The boss timeline in each fight record: health, target changes and watched auras. |
-| [`AiPlayerbot.DungeonRunAmmoRefill`](#aiplayerbotdungeonrunammorefill) | `1` | Hunters start and rest with a full matching ammo bag of the best vendor/crafted ammo for their level. |
+| [`AiPlayerbot.DungeonRunAmmoRefill`](#aiplayerbotdungeonrunammorefill) | `1` | Hunters start and rest with a full matching ammo bag of the best vendor/crafted ammo for their level; hired and pool bots in a real player's party get the same refill outside runs. |
 | [`AiPlayerbot.DungeonRunAuraGatedTargets`](#aiplayerbotdungeonrunauragatedtargets) | `0` | Bots without a row's aura leave the unit that needs it alone. |
 | [`AiPlayerbot.DungeonRunAutoCc`](#aiplayerbotdungeonrunautocc) | *(unset)* | The run leader marks crowd control on a pack from the spells the party really has. |
 | [`AiPlayerbot.DungeonRunAutoCcAbove`](#aiplayerbotdungeonrunautoccabove) | `2` | Bodies a pull may bring before the automatic crowd control starts. |
@@ -268,6 +268,8 @@ With this on, at run start and at an out-of-combat rest or step boundary (at mos
 - when no bag slot is free, gets up to four full stacks of that ammo in its bags instead.
 
 Source items are fixed per level band (for example Rough Arrow at 1, Sharp Arrow at 10, Razor Arrow at 25, Jagged Arrow at 40, Ice Threaded Arrow at 51 and Thorium Headed Arrow at 52; crafted bullets and Iron/Thorium bags follow the same bands). Quest-only rewards and boss drops are not used. Non-hunters and thrown weapons are untouched, and nothing is done in combat. Each refill writes one server log line: `[run] ammo refill <bot>: <item> x<count> (bag <item>/<slots>)`.
+
+The same switch also covers a party led by a real player outside a dungeon run: a hired companion or pool bot whose bow, crossbow, gun or thrown weapon (rogues and warriors) falls under 200 rounds, or has no thrown weapon to pull with, gets the same best level-fitting ammunition out of combat, at most once per 60 s per bot. The free stacks are guarded like a run's lent items: they live in memory only, are bound and marked so they can never be sold (also by order), traded, mailed or banked, and are taken back after the fight when the hire ends or the bot leaves the real player's party. A real player on a loading screen or just gone still counts for 120 seconds, and a run's party binding is no change of owner. A player's own character never gets free ammunition; when it is low it says `I am low on arrows` in party chat once per 10 minutes. The item cheat serves a bot only when this party refill does not.
 
 </details>
 

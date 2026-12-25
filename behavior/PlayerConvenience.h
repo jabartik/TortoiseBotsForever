@@ -44,11 +44,26 @@ public:
     // the map/alive/teleport checks the master carries otherwise; the master check and the follow restore on arrival
     // stay the master's.
     SummonOutcome RequestSummon(Player* requester, Player* bot, Player* anchor = nullptr, bool requireMaster = true);
+    // The landing point a refusal check probed beside the summon point: passed back to RequestGroupSummon so the summon
+    // of a raised bot lands where the check looked, not at a second random angle.
+    struct PreparedSpot
+    {
+        Player* origin = nullptr;
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+    };
     // The conditional entry (the donor summon-on-group-accept): the six dials gate the summon and may raise and repair
     // the bot before and after it. `joinDestParty` (`.bot summon` only, #842): into an instance the bot joins the requester's party at
-    // the teleport, after every check (h4::TeleportBotNextTo, host/TbSummonPartyPure.h).
+    // the teleport, after every check (h4::TeleportBotNextTo, host/TbSummonPartyPure.h). `spot`: a landing point already
+    // probed for this request; the summon starts from it instead of probing a second time.
     SummonOutcome RequestGroupSummon(Player* requester, Player* bot, SummonConditions const& conditions,
-        bool requireMaster = true, bool joinDestParty = false);
+        bool requireMaster = true, bool joinDestParty = false, PreparedSpot const* spot = nullptr);
+    // The known refusals of a request, changing nothing. A caller that must raise a dead bot asks this with
+    // `botWillBeRaised` first, so a refusal leaves the ghost, its corpse and the revive wait as they were. On false,
+    // `spot` holds the probed landing point to pass back to RequestGroupSummon.
+    bool RequestRefused(Player* requester, Player* bot, Player* anchor, bool requireMaster, bool allowDeadDestination,
+        bool botWillBeRaised, PreparedSpot& spot, std::string& code, std::string& text) const;
     bool IsBusy(ObjectGuid botGuid) const;
     // How many of this bot's summons failed before or during the teleport (a refusal, or a change of state while the
     // teleport was in the air) since the server started. A dungeon run reads a rise of this count as a failed summon
@@ -85,9 +100,25 @@ private:
         bool requireMaster = true;
     };
 
+    // The result of the refusal probe: Ready carries the landing spot beside the summon point; Refused carries the
+    // refusal code and its player sentence. A closed set, so a caller cannot mistake a refusal for a ready spot.
+    struct PrepareResult
+    {
+        enum class State { Ready, Refused };
+        State state = State::Refused;
+        PreparedSpot spot;
+        std::string code;
+        std::string text;
+        bool Ready() const { return state == State::Ready; }
+    };
+
     void UpdateSummons(uint32 diff);
     SummonOutcome Request(Player* requester, Player* bot, Player* anchor, bool requireMaster, bool allowCombat,
         bool allowDeadDestination, bool joinDestParty = false);
+    PrepareResult PrepareRequest(Player* requester, Player* bot, Player* anchor, bool requireMaster, bool allowDeadDestination,
+        bool botWillBeRaised) const;
+    SummonOutcome StartPreparedRequest(Player* requester, Player* bot, bool requireMaster, Player* origin, float x, float y,
+        float z, bool allowCombat, bool allowDeadDestination, bool joinDestParty);
     static SummonOutcome Refuse(SummonOutcome& outcome, char const* code, char const* text);
 
     std::unordered_map<uint64, SummonState> m_summons;

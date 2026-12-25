@@ -214,6 +214,58 @@ int main()
     CHECK(p::ReviveInRunText("Flpwar") ==
         "Flpwar is in a running dungeon run, which brings it back itself; to do it by hand type .bot run pause first");
 
+    // `.bot summon` on a dead bot: one plain sentence says what helps; `.bot revive <name>` is named only when the caller
+    // may use it on this server (owner/hirer/GM, revive on, not hardcore).
+    // case: dead_summon_sentence
+    {
+        std::string const own = p::DeadSummonSentence("Flpwar", true, false);
+        CHECK(own.find("party member can raise") != std::string::npos);
+        CHECK(own.find(".bot revive Flpwar") != std::string::npos);
+        CHECK(own.find('\n') == std::string::npos);
+        std::string const helper = p::DeadSummonSentence("Flpwar", false, false);
+        CHECK(helper.find("party member can raise") != std::string::npos);
+        CHECK(helper.find(".bot revive") == std::string::npos);
+        CHECK(helper.find('\n') == std::string::npos);
+        std::string const hardcore = p::DeadSummonSentence("Flpwar", false, true);
+        CHECK(hardcore.find("permanent") != std::string::npos);
+        CHECK(hardcore.find(".bot revive") == std::string::npos);
+    }
+
+    // A far ghost is brought and raised only when it is released, far from the caller, no enemy is near the caller, not in
+    // an instance (never a dungeon skip or a locked door), and the caller may revive it.
+    // case: dead_summon_bring_facts
+    {
+        p::DeadSummonFacts ghost;
+        ghost.ghost = ghost.farFromPlayer = ghost.canRevive = true;
+        CHECK(p::ShouldBringDeadGhost(ghost));
+        // skipping parts of a dungeon: an instance refuses the bring
+        p::DeadSummonFacts dungeon = ghost;
+        dungeon.inInstance = true;
+        CHECK(!p::ShouldBringDeadGhost(dungeon));
+        // moving a bot through a locked door: the same instance guard refuses it (doors live in instances)
+        CHECK(!p::ShouldBringDeadGhost(dungeon));
+        // a dead body not yet released is only told, never moved
+        p::DeadSummonFacts body = ghost;
+        body.ghost = false;
+        CHECK(!p::ShouldBringDeadGhost(body));
+        p::DeadSummonFacts near = ghost;
+        near.farFromPlayer = false;
+        CHECK(!p::ShouldBringDeadGhost(near));
+        p::DeadSummonFacts enemy = ghost;
+        enemy.enemyNearPlayer = true;
+        CHECK(!p::ShouldBringDeadGhost(enemy));
+        p::DeadSummonFacts noRight = ghost;
+        noRight.canRevive = false;
+        CHECK(!p::ShouldBringDeadGhost(noRight));
+        // getting out of player combat: revive refuses while either side fights (existing rules are reused)
+        p::ReviveFacts fight = DeadBot();
+        fight.callerInCombat = true;
+        CHECK(p::DecideRevive(false, fight, On) == p::ReviveRefusal::InCombat);
+        fight = DeadBot();
+        fight.botInCombat = true;
+        CHECK(p::DecideRevive(false, fight, On) == p::ReviveRefusal::InCombat);
+    }
+
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }
