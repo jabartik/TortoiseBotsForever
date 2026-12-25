@@ -8,16 +8,19 @@ Use the world thread's ID with --world-tid if it differs from PID. Log paths
 are optional. Follow an active log from its end. Use a new output file for
 each run. Ctrl-C prints the final table. JSONL holds the samples from 2 s
 before each detected span through 1 s after it, plus minute summaries.
-The recent sample history is bounded. Older or interrupted windows can
-be incomplete.
+Windows retain the world thread, threads with evidence, and threads that
+changed or were runnable or in uninterruptible sleep.
+The default 200 MB file limit can be changed with --max-output-mb.
+Turn counting continues when windows no longer fit. Older or interrupted
+windows can be incomplete.
 
 The log receipt time approximates when a span ended (or was still running
 for BOTHANG). Buffered logs can shift this window. A pause in world-thread
 CPU progress can also be normal sleep. A slow turn that keeps the world
-thread on the CPU needs a log line. Live samples describe thread activity,
-including idle workers, and cannot name the code or thread a waiter depends
-on. Disk evidence cannot identify a device. Lock evidence includes futex
-condition waits. Pressure is system-wide. An unavailable field is null.
+thread on the CPU needs a log line. CPU time comes from pairs of samples
+inside the span. Disk evidence cannot identify a device. Lock evidence
+includes futex condition waits and cannot identify a lock owner. Pressure
+is system-wide. An unavailable field is null.
 """
 
 from __future__ import annotations
@@ -39,11 +42,15 @@ from typing import NamedTuple
 
 
 INTERVAL = 1 / 20
+CPU_TARGET = 2
+RATE_CHECK_SECONDS = 5
+DEFAULT_OUTPUT_MB = 200
 BEFORE, AFTER = 2, 1
 WATCHDOG_REPEAT = 5  # forever/src/host/TbPerfGuardPure.h:462
 HISTORY = BEFORE + AFTER + 2 * WATCHDOG_REPEAT
 TICK = 1 / os.sysconf("SC_CLK_TCK")
-KINDS = ("computing", "disk", "lock", "waiting for CPU", "unknown")
+KINDS = ("computing", "disk", "waiting for CPU", "lock", "unknown")
+IO_WAIT = {"io_schedule", "io_schedule_timeout"}
 
 # forever/src/host/TbPerfGuardPure.h:442,491,572 and forever/src/host/TbPerfGuard.cpp:128,160,210,321,364,489.
 SPAN = re.compile(rb"TortoiseBots: (BOTSLOW|BOTSTRETCH|BOTPASS|BOTHANG) (?:ms=(\d{1,10})|bot=\S+ step=\S+ "
@@ -73,6 +80,8 @@ class Sample(NamedTuple):
     epoch: float
     threads: dict
     pressure: dict
+    interval: float = INTERVAL
+    unread: frozenset = frozenset()
 
 
 def parse_stat(data):
@@ -120,20 +129,29 @@ def parse_syscall(data, futex, futex2):
 
 
 class ProcReader:
-    def __init__(self, root, pid):
+    def __init__(self, root, pid, world_tid=None):
         self.task = root / str(pid) / "task"
+        self.task_path = os.fspath(self.task)
+        self.world_tid = pid if world_tid is None else world_tid
         self.pressure = root / "pressure"
         self.futex, self.futex2 = futex_numbers(self.task.parent)
         self.fds = {}
         self.missing = set()
+        self.threads = {}
+        self.schedules = {}
+        self.last_cpu = {}
+        self.next_refresh = 0
         limit = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
         self.fd_budget = math.inf if limit == resource.RLIM_INFINITY else limit // 2
 
     def read(self, group, key, path):
-        fds = self.fds.setdefault(group, {})
+        fds = self.fds.get(group)
+        if fds is None:
+            fds = self.fds[group] = {}
         fd = fds.get(key)
         if fd == -1:
             return b""
+        length = 128 if key == "schedstat" else 4096
         try:
             if fd is None:
                 fd = os.open(path, os.O_RDONLY)
@@ -141,10 +159,10 @@ class ProcReader:
                     fds[key] = fd
                 else:
                     try:
-                        return os.read(fd, 4096)
+                        return os.read(fd, length)
                     finally:
                         os.close(fd)
-            return os.pread(fd, 4096, 0)
+            return os.pread(fd, length, 0)
         except PermissionError:
             # A denied syscall read can be more expensive than the successful proc reads combined.
             cached = fds.get(key)
@@ -164,18 +182,36 @@ class ProcReader:
         for fds in self.fds.values():
             for key in [key for key, fd in fds.items() if fd == -1]:
                 del fds[key]
+        self.schedules.clear()
 
-    def thread(self, tid, path):
+    def thread(self, tid, path, before, now, refresh, detailed):
+        schedule = self.read(tid, "schedstat", path + "/schedstat")
+        changed = before is None or schedule != self.schedules.get(tid)
+        if schedule and not changed and not detailed and not refresh and tid != self.world_tid:
+            return before
         try:
             fields = parse_stat(self.read(tid, "stat", path + "/stat"))
         except (ValueError, IndexError):
             self.forget(tid)
+            self.schedules.pop(tid, None)
             return None
-        try:
-            runtime, wait, slices = map(int, self.read(tid, "schedstat", path + "/schedstat").split())
-        except ValueError:
-            self.missing.add("schedstat")
-            runtime = wait = slices = None
+        if not changed and before.start_ticks == fields[2]:
+            runtime, wait, slices = before[6:9]
+        else:
+            self.schedules[tid] = schedule
+            try:
+                runtime, wait, slices = map(int, schedule.split())
+            except ValueError:
+                self.missing.add("schedstat")
+                runtime = wait = slices = None
+        if before is not None and before.start_ticks != fields[2]:
+            before = None
+            self.last_cpu.pop(tid, None)
+        if before is not None and (runtime is not None and runtime > (before.runtime_ns or 0)
+                                   or fields[3:5] != before[3:5]):
+            self.last_cpu[tid] = now
+        if before is not None and not changed and fields == before[:6] and not detailed:
+            return before
         wchan = self.read(tid, "wchan", path + "/wchan").strip()
         if not wchan or wchan == b"0" and fields[1] in ("S", "D"):
             self.missing.add("wchan")
@@ -185,24 +221,40 @@ class ProcReader:
         return Thread(*fields, runtime, wait, slices, wchan.decode(errors="replace") if wchan not in (b"", b"0") else None,
                       syscall, futex_wait)
 
-    def sample(self):
+    def sample(self, detailed=False, interval=INTERVAL):
+        now = time.monotonic()
+        refresh = now >= self.next_refresh
+        if refresh:
+            self.next_refresh = now + 1
         threads = {}
-        with os.scandir(self.task) as entries:
-            for entry in entries:
-                if entry.name.isdecimal():
-                    tid = int(entry.name)
-                    thread = self.thread(tid, entry.path)
-                    if thread is not None:
-                        threads[tid] = thread
-        for tid in self.fds.keys() - threads.keys() - {"pressure"}:
+        unread = set()
+        for entry in os.listdir(self.task_path):
+            if not entry.isdecimal():
+                continue
+            tid = int(entry)
+            before = self.threads.get(tid)
+            if (not refresh and tid != self.world_tid and before is not None
+                    and not (before.runtime_ns or before.user_ticks or before.system_ticks)):
+                threads[tid] = before
+                unread.add(tid)
+                continue
+            focus = detailed and (tid == self.world_tid or before is not None and (
+                before.state in ("D", "R") or now - self.last_cpu.get(tid, -math.inf) <= BEFORE))
+            thread = self.thread(tid, self.task_path + "/" + entry, before, now, refresh, focus)
+            if thread is not None:
+                threads[tid] = thread
+        for tid in self.threads.keys() - threads.keys():
             self.forget(tid)
+            self.schedules.pop(tid, None)
+            self.last_cpu.pop(tid, None)
+        self.threads = threads
         pressure = {}
         for key in ("io", "memory", "cpu"):
             data = self.read("pressure", key, self.pressure / key).strip()
             pressure[key] = data.decode(errors="replace") if data else None
             if not data:
                 self.missing.add(f"{key} pressure")
-        return Sample(time.monotonic(), time.time(), threads, pressure)
+        return Sample(time.monotonic(), time.time(), threads, pressure, interval, frozenset(unread))
 
     def close(self):
         for group in tuple(self.fds):
@@ -332,7 +384,7 @@ class NoProgress:
     def update(self, sample):
         thread = sample.threads.get(self.tid)
         key = progress(thread) if thread and thread.state not in ("Z", "X") else None
-        if key is not None and key == self.key and sample.at - self.last <= 2 * INTERVAL:
+        if key is not None and key == self.key and sample.at - self.last <= 2 * sample.interval:
             self.last = sample.at
             return None
         completed = self.span()
@@ -391,53 +443,88 @@ def delta(before, after):
     return after - before if before is not None and after is not None and after >= before else 0
 
 
-def interval_evidence(before, after, elapsed):
-    cpu = delta(before.runtime_ns, after.runtime_ns) / 1e9
-    if not cpu:
-        cpu = (delta(before.user_ticks, after.user_ticks) + delta(before.system_ticks, after.system_ticks)) * TICK
-    cpu = min(cpu, elapsed)
-    queued = min(delta(before.queue_ns, after.queue_ns) / 1e9, elapsed - cpu)
-    blocked = elapsed - cpu - queued
-    evidence = Counter()
-    if cpu and elapsed - cpu <= TICK:
-        evidence["computing"] = cpu
-    if queued:
-        evidence["waiting for CPU"] = queued
-    if blocked and before.state == after.state == "D":
-        io_wait = {"io_schedule", "io_schedule_timeout"}
-        if (before.wchan in io_wait and after.wchan in io_wait) or after.major_faults > before.major_faults:
-            evidence["disk"] = blocked
-    if blocked and before.state == after.state == "S":
-        if all(thread.futex_wait or "futex" in (thread.wchan or "") for thread in (before, after)):
-            evidence["lock"] = blocked
-    unknown = elapsed - sum(evidence.values())
-    if unknown > 0:
-        evidence["unknown"] = unknown
-    return evidence
+def cpu_time(before, after):
+    if before.runtime_ns is not None and after.runtime_ns is not None:
+        return delta(before.runtime_ns, after.runtime_ns) / 1e9
+    return (delta(before.user_ticks, after.user_ticks) + delta(before.system_ticks, after.system_ticks)) * TICK
+
+
+def futex_evidence(thread):
+    if thread.state == "S":
+        if "futex" in (thread.wchan or ""):
+            return thread.wchan
+        if thread.futex_wait:
+            return "futex wait syscall"
+    return None
+
+
+def disk_evidence(before, after):
+    if before.state == after.state == "D":
+        if before.wchan in IO_WAIT and after.wchan in IO_WAIT:
+            return after.wchan
+        if after.major_faults > before.major_faults:
+            return "major faults in uninterruptible sleep"
+    return None
 
 
 def attribute(event, window, world_tid):
-    threads = {}
-    previous = None
-    world_coverage = 0.0
-    for sample in window:
-        if not event.start <= sample.at <= event.end:
+    times = Counter()
+    details = {}
+    names = {}
+    recent_cpu, entered_futex = set(), set()
+    world_coverage = 0
+    for previous, sample in zip(window, window[1:]):
+        if sample.at > event.end:
+            break
+        elapsed = sample.at - previous.at
+        if not 0 < elapsed <= 2 * sample.interval:
             continue
+        inside = previous.at >= event.start
         for tid, thread in sample.threads.items():
-            key = (tid, thread.start_ticks)
-            row = threads.setdefault(key, (thread.name, Counter()))
-            if previous is None:
+            # A counter read once a second cannot locate a CPU burst in the last sample interval.
+            if tid in previous.unread or tid in sample.unread:
                 continue
             before = previous.threads.get(tid)
             if before is None or before.start_ticks != thread.start_ticks:
                 continue
-            elapsed = sample.at - previous.at
-            row[1].update(interval_evidence(before, thread, elapsed) if elapsed <= 2 * INTERVAL
-                          else {"unknown": elapsed})
-            if tid == world_tid:
+            if inside and tid == world_tid:
                 world_coverage += elapsed
-        previous = sample
-    return threads, max(0, event.end - event.start - world_coverage)
+            key = (tid, thread.start_ticks)
+            if before is thread and thread.state != "D" and key not in recent_cpu:
+                continue
+            cpu = min(cpu_time(before, thread), elapsed)
+            if sample.at <= event.start and cpu:
+                recent_cpu.add(key)
+            if sample.at < event.start:
+                continue
+            lock = futex_evidence(thread) if key in recent_cpu else None
+            if (lock and (before.state != "S" or before.wchan or isinstance(before.syscall, int))
+                    and not futex_evidence(before)):
+                entered_futex.add(key)
+            if not inside:
+                continue
+            names[key] = thread.name
+            queued = min(delta(before.queue_ns, thread.queue_ns) / 1e9, elapsed - cpu)
+            if cpu:
+                times["computing", key] += cpu
+            if queued:
+                times["waiting for CPU", key] += queued
+                details["waiting for CPU", key] = "scheduler run queue"
+            blocked = elapsed - cpu - queued
+            if blocked <= 1e-9:
+                continue
+            disk = disk_evidence(before, thread)
+            if disk:
+                times["disk", key] += blocked
+                details["disk", key] = disk
+            if lock and key in entered_futex and futex_evidence(before):
+                times["lock", key] += blocked
+                details["lock", key] = lock
+    rows = {kind: [] for kind in KINDS}
+    for (kind, key), seconds in sorted(times.items(), key=lambda item: (-item[1], item[0])):
+        tid, _ = key
+        rows[kind].append({"tid": tid, "name": names[key], "ms": seconds * 1000, "detail": details.get((kind, key))})
+    return rows, max(0, (event.end - event.start - world_coverage) * 1000)
 
 
 def iso(epoch):
@@ -445,7 +532,7 @@ def iso(epoch):
 
 
 class Report:
-    def __init__(self, output, world_tid):
+    def __init__(self, output, world_tid, max_bytes=DEFAULT_OUTPUT_MB * 1_000_000):
         self.output = output
         self.world_tid = world_tid
         self.counts = Counter()
@@ -456,9 +543,23 @@ class Report:
         self.samples = 0
         self.thread_count = 0
         self.peak_threads = 0
+        self.max_bytes = max_bytes
+        self.bytes_written = 0
+        self.windows_skipped = 0
 
-    def write(self, record):
-        self.output.write(json.dumps(record, separators=(",", ":")) + "\n")
+    def write(self, records):
+        lines = []
+        size = self.bytes_written
+        for record in records:
+            line = json.dumps(record, separators=(",", ":")) + "\n"
+            size += len(line)
+            if size > self.max_bytes:
+                return False
+            lines.append(line)
+        self.output.writelines(lines)
+        self.output.flush()
+        self.bytes_written = size
+        return True
 
     def turn(self, event, history, latest):
         self.events += 1
@@ -472,35 +573,55 @@ class Report:
         tags = sorted(event.tags)
         spans = sorted(event.spans)
         sources = ", ".join(f"{tag} {ms} ms" for tag, ms in spans) if spans else ", ".join(tags)
-        print(f"{when}  {length:.0f} ms span  {sources}", flush=True)
-        totals = Counter()
-        for (tid, _), (name, evidence) in sorted(rows.items()):
-            found = ", ".join(f"{kind} {evidence[kind] * 1000:.1f} ms" for kind in KINDS if evidence[kind] > 0)
-            print(f"  thread {tid} {name!r}: {found or 'unknown'}")
-            totals.update(evidence)
-            if not evidence:
-                totals.setdefault("unknown", 0)
-        if missing:
-            totals["unknown"] += missing
-            print(f"  world thread without paired samples: unknown {missing * 1000:.1f} ms")
-        if (not window or window[0].at - start > INTERVAL or end - window[-1].at > INTERVAL
-                or any(right.at - left.at > 2 * INTERVAL for left, right in zip(window, window[1:]))):
+        kind = next((kind for kind in KINDS if rows[kind]), "unknown")
+        if kind != "lock":
+            rows["lock"] = []
+        self.counts[kind] += 1
+        self.totals[kind] += event.end - event.start
+        evidence = "no qualifying thread evidence"
+        if rows[kind]:
+            first = rows[kind][0]
+            evidence = f"thread {first['tid']} {first['name']!r}, {first['ms']:.1f} ms"
+            if first["detail"]:
+                evidence += f" ({first['detail']})"
+        if kind == "lock" and rows[kind][0]["tid"] != self.world_tid:
+            world = clock.threads.get(self.world_tid)
+            evidence += f", world thread {self.world_tid}" + (f" {world.name!r}" if world else "")
+        print(f"{when}  {length:.0f} ms span  {sources}  {kind}: {evidence}", flush=True)
+        for row_kind in KINDS:
+            for row in rows[row_kind][1 if row_kind == kind else 0:]:
+                detail = f" ({row['detail']})" if row["detail"] else ""
+                print(f"  thread {row['tid']} {row['name']!r}: {row_kind} {row['ms']:.1f} ms{detail}")
+        if missing > 0.05:
+            print(f"  world thread without paired samples: unknown {missing:.1f} ms")
+        if (not window or window[0].at - start > window[0].interval or end - window[-1].at > window[-1].interval
+                or any(right.at - left.at > 2 * right.interval for left, right in zip(window, window[1:]))):
             print("  sample window is incomplete")
-        self.counts.update(totals.keys())
-        self.totals.update(totals)
-        self.write({"type": "turn", "id": self.events, "utc": when, "start": event.start, "end": event.end,
-                    "signals": tags, "spans_ms": spans, "thread_fields": Thread._fields, "tick_seconds": TICK})
-        for sample in window:
-            self.write({"type": "sample", "turn": self.events, "monotonic": sample.at, "epoch": sample.epoch,
-                        "threads": sample.threads, "pressure": sample.pressure})
-        self.output.flush()
+
+        def records():
+            yield {"type": "turn", "id": self.events, "utc": when, "start": event.start, "end": event.end,
+                   "signals": tags, "spans_ms": spans, "thread_fields": Thread._fields, "tick_seconds": TICK,
+                   "kind": kind, "evidence": {key: value for key, value in rows.items() if value}}
+            selected = {self.world_tid}
+            selected.update(row["tid"] for evidence in rows.values() for row in evidence)
+            first = window[0].threads if window else {}
+            for sample in window:
+                selected.update(tid for tid, thread in sample.threads.items()
+                                if thread.state in ("D", "R") or thread != first.get(tid))
+            for sample in window:
+                yield {"type": "sample", "turn": self.events, "monotonic": sample.at, "epoch": sample.epoch,
+                       "threads": {tid: sample.threads[tid] for tid in sorted(selected & sample.threads.keys())},
+                       "pressure": sample.pressure}
+
+        if self.windows_skipped or not self.write(records()):
+            self.windows_skipped += 1
 
     def metrics(self):
         elapsed = time.monotonic() - self.start
         cpu = 100 * (time.process_time() - self.cpu_start) / elapsed
         rate = self.samples / elapsed
         mean_threads = self.thread_count / self.samples if self.samples else 0
-        status = " (above 2% target)" if cpu >= 2 else ""
+        status = f" (above {CPU_TARGET}% target)" if cpu >= CPU_TARGET else ""
         return (f"sampler CPU {cpu:.2f}% of one core{status}, {rate:.1f} samples/s, "
                 f"mean {mean_threads:.1f} threads, peak {self.peak_threads}")
 
@@ -508,27 +629,30 @@ class Report:
         line = (f"{iso(time.time())}  {self.metrics()}, {self.events} turns so far, "
                 f"{periodic['world_tick']} world_tick and {periodic['BOTPERF']} BOTPERF lines this minute")
         print(line, flush=True)
-        self.write({"type": "minute", "summary": line})
-        self.output.flush()
+        self.write(({"type": "minute", "summary": line},))
 
     def finish(self):
         print(self.metrics())
-        print("Kind                 Turns     Thread ms")
+        print("Kind                 Turns       Turn ms")
         for kind in KINDS:
             print(f"{kind:20} {self.counts[kind]:5} {self.totals[kind] * 1000:13.1f}")
-        print("A turn can count in several rows. Wait times from sampled states are estimates.")
+        print("Wait times from sampled states are estimates.")
+        if self.windows_skipped:
+            print(f"Output size limit ({self.max_bytes:,} bytes). Windows skipped {self.windows_skipped}. All turns counted.")
 
 
 def record(args, output):
-    reader = ProcReader(Path("/proc"), args.pid)
+    reader = ProcReader(Path("/proc"), args.pid, args.world_tid)
     logs = []
-    report = Report(output, args.world_tid)
+    report = Report(output, args.world_tid, args.max_output_mb * 1_000_000)
     pause = NoProgress(args.threshold_ms / 1000, args.world_tid)
     history, pending, periodic = deque(), [], Counter()
     latest = leader_birth = None
     warned = set()
+    interval = INTERVAL
     next_sample = report.start
     next_summary = report.start + 60
+    rate_check_at, rate_cpu = report.start, report.cpu_start
     deadline = report.start + args.duration if args.duration else math.inf
     try:
         logs = [LogTail(path) for path in args.logs]
@@ -539,8 +663,9 @@ def record(args, output):
         if schedstats == "0":
             print("Kernel scheduler statistics are disabled. Run-queue wait may be unavailable.", file=sys.stderr)
         while time.monotonic() < deadline:
+            watchdog = any("BOTHANG" in event.tags and "BOTPASS" not in event.tags for event in pending)
             try:
-                sample = reader.sample()
+                sample = reader.sample(detailed=watchdog or pause.span() is not None, interval=interval)
             except FileNotFoundError:
                 print("Target process is gone or missing from this PID namespace.", file=sys.stderr)
                 if latest:
@@ -580,10 +705,19 @@ def record(args, output):
                 reader.retry_denied()
                 periodic.clear()
                 next_summary = sample.at + 60
-            next_sample += INTERVAL
             now = time.monotonic()
+            if now - rate_check_at >= RATE_CHECK_SECONDS:
+                cpu_now = time.process_time()
+                load = 100 * (cpu_now - rate_cpu) / (now - rate_check_at)
+                rate_check_at, rate_cpu = now, cpu_now
+                if load >= CPU_TARGET:
+                    interval *= load / (CPU_TARGET * 0.85)
+                    print(f"Sampler CPU {load:.2f}% of one core, reducing target to {1 / interval:.1f} samples/s.",
+                          flush=True)
+                    next_sample = now
+            next_sample += interval
             if next_sample <= now:
-                next_sample = now + INTERVAL
+                next_sample = now + interval
             time.sleep(max(0, min(next_sample, deadline) - now))
     except KeyboardInterrupt:
         pass
@@ -608,6 +742,13 @@ def positive(value):
     return result
 
 
+def positive_int(value):
+    result = int(value)
+    if result <= 0:
+        raise argparse.ArgumentTypeError("expected a positive integer")
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("pid", type=int, help="server process ID")
@@ -616,6 +757,8 @@ def main():
     parser.add_argument("--threshold-ms", type=positive, default=200, help="world thread CPU pause threshold (default: 200)")
     parser.add_argument("--duration", type=positive, help="sample for this many seconds (default: until stopped)")
     parser.add_argument("--output", type=Path, default=Path("slow-turns.jsonl"), help="new JSONL file")
+    parser.add_argument("--max-output-mb", type=positive_int, default=DEFAULT_OUTPUT_MB,
+                        help=f"maximum JSONL size in MB (default: {DEFAULT_OUTPUT_MB})")
     args = parser.parse_intermixed_args()
     args.world_tid = args.pid if args.world_tid is None else args.world_tid
     if args.pid <= 0 or args.world_tid <= 0:

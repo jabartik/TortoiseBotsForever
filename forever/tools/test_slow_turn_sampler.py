@@ -12,10 +12,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from forever.tools import slow_turn_sampler as sampler
-
-
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import slow_turn_sampler as sampler  # noqa: E402
 
 
 class ProcFixture(unittest.TestCase):
@@ -32,19 +31,23 @@ class ProcFixture(unittest.TestCase):
         self.addCleanup(self.reader.close)
 
     def thread(self, tid, state="S", user=0, system=0, faults=0, runtime=0, wait=0,
-               wchan="0", syscall="running", birth=21):
+               wchan="0", syscall="running", birth=21, name="worker ) name", slices=3):
         path = self.task / str(tid)
         path.mkdir(exist_ok=True)
         fields = ["0"] * 20
         fields[0] = state
         for field, value in ((9, faults), (11, user), (12, system), (19, birth)):
             fields[field] = str(value)
-        data = {"stat": f"{tid} (worker ) name) " + " ".join(fields),
-                "schedstat": f"{runtime} {wait} 3", "wchan": wchan, "syscall": syscall}
+        data = {"stat": f"{tid} ({name}) " + " ".join(fields),
+                "schedstat": f"{runtime} {wait} {slices}", "wchan": wchan, "syscall": syscall}
         for filename, value in data.items():
             if value is not None:
                 (path / filename).write_text(value + "\n")
         return path
+
+    def sample(self, at, detailed=False):
+        with patch.object(sampler.time, "monotonic", return_value=at):
+            return self.reader.sample(detailed=detailed)
 
     def test_captures_all_threads_and_pressure_without_optional_files(self):
         self.thread(100, "R", user=81, system=7, faults=3, runtime=908, wait=11)
@@ -61,28 +64,102 @@ class ProcFixture(unittest.TestCase):
         self.assertTrue(all("total=42" in data for data in sample.pressure.values()))
         self.assertEqual(self.reader.missing, {"syscall", "wchan"})
 
-    def test_each_kind_uses_thread_evidence(self):
-        self.thread(100, "R")
-        self.thread(101, "D")
-        self.thread(102, syscall="202 0x123 0x89 0x0")
-        self.thread(103, "R")
-        self.thread(104, "D")
-        self.thread(105, "S", syscall="202 0x123 0x81 0x0")
-        self.thread(106, "S", wchan="futex_wait_queue", syscall=None)
-        self.thread(107, "D", wchan="io_schedule")
-        before = self.reader.sample()._replace(at=0)
-        self.thread(100, "R", user=5, runtime=50_000_000)
-        self.thread(101, "D", faults=1)
-        self.thread(103, "R", wait=50_000_000)
-        self.thread(105, "S", syscall="202 0x123 0x81 0x0", faults=3)
-        after = self.reader.sample()._replace(at=0.05)
-        event = sampler.Event(0, 0.05, {"BOTSLOW"})
-        rows, missing = sampler.attribute(event, [before, after], 100)
-        expected = ("computing", "disk", "lock", "waiting for CPU", "unknown", "unknown", "lock", "disk")
-        for tid, kind in enumerate(expected, 100):
-            with self.subTest(tid=tid, kind=kind):
-                self.assertEqual(rows[tid, 21][1], {kind: 0.05})
-        self.assertEqual(missing, 0)
+    def turn(self, kind):
+        futex = {"wchan": "futex_wait_queue", "syscall": "202 0x123 0x89 0x0"}
+        self.thread(100, name="world", **futex)
+        for tid in range(200, 230):
+            self.thread(tid, name=f"idle {tid}", **futex)
+        self.thread(101, "R", runtime=10_000_000, name="map")
+        if kind in ("computing", "disk"):
+            self.thread(102, "D", runtime=1, wchan="io_schedule", name="storage")
+        if kind in ("computing", "disk", "waiting for CPU"):
+            self.thread(103, "R", runtime=1, wait=0, name="queued")
+        if kind == "computing":
+            self.thread(104, "R", runtime=1, name="helper")
+        history = [self.sample(0)]
+        self.thread(101, "R", runtime=20_000_000, name="map")
+        history.append(self.sample(0.05))
+        if kind == "unknown":
+            self.thread(101, runtime=20_000_000, name="map", slices=4, **futex)
+        history.append(self.sample(0.1))
+        for step in range(1, 11):
+            if kind == "computing":
+                self.thread(101, "R", runtime=(20 + 30 * step) * 1_000_000, name="map")
+                self.thread(104, "R", runtime=1 + 10_000_000 * step, name="helper")
+            elif kind in ("lock", "waiting for CPU"):
+                self.thread(101, runtime=20_000_000, name="map", **futex)
+            if kind in ("computing", "disk", "waiting for CPU"):
+                self.thread(103, "R", runtime=1, wait=40_000_000 * step, name="queued")
+            history.append(self.sample((100 + 50 * step) / 1000, detailed=True))
+        history.append(self.sample(0.65))
+        output, stdout = io.StringIO(), io.StringIO()
+        report = sampler.Report(output, 100)
+        with contextlib.redirect_stdout(stdout):
+            report.turn(sampler.Event(0.1 if kind != "unknown" else 0.11, 0.6, {"BOTSLOW"}), history, history[-1])
+        self.assertEqual(report.counts, {kind: 1})
+        self.assertNotIn("idle ", stdout.getvalue())
+        self.assertNotIn("idle ", output.getvalue())
+        return json.loads(output.getvalue().splitlines()[0]), stdout.getvalue()
+
+    def test_counts_partial_cpu_and_ranks_all_computing_threads(self):
+        record, printed = self.turn("computing")
+        self.assertEqual(record["kind"], "computing")
+        computing = record["evidence"]["computing"]
+        self.assertEqual([row["tid"] for row in computing], [101, 104])
+        self.assertAlmostEqual(computing[0]["ms"], 300)
+        self.assertAlmostEqual(computing[1]["ms"], 100)
+        self.assertIn("computing: thread 101 'map', 300.0 ms", printed)
+        self.assertIn("disk", record["evidence"])
+        self.assertIn("waiting for CPU", record["evidence"])
+
+    def test_disk_takes_precedence_over_the_run_queue(self):
+        record, printed = self.turn("disk")
+        self.assertEqual(record["kind"], "disk")
+        self.assertIn("disk: thread 102 'storage', 500.0 ms (io_schedule)", printed)
+
+    def test_scheduler_wait(self):
+        record, printed = self.turn("waiting for CPU")
+        self.assertIn("waiting for CPU: thread 103 'queued', 400.0 ms", printed)
+        self.assertNotIn("lock", record["evidence"])
+
+    def test_recently_active_thread_stops_on_futex(self):
+        record, printed = self.turn("lock")
+        self.assertEqual(record["kind"], "lock")
+        self.assertIn("lock: thread 101 'map', 450.0 ms (futex_wait_queue), world thread 100 'world'", printed)
+
+    def test_only_unchanged_futex_sleepers_are_unknown(self):
+        record, printed = self.turn("unknown")
+        self.assertEqual(record["evidence"], {})
+        self.assertIn("unknown: no qualifying thread evidence", printed)
+
+    def test_steady_samples_read_schedstat_and_skip_never_run_threads(self):
+        self.thread(100)
+        self.thread(101, runtime=1)
+        self.thread(102)
+        self.sample(0)
+        with patch.object(self.reader, "read", wraps=self.reader.read) as read:
+            self.sample(0.05)
+            self.assertEqual([call.args[:2] for call in read.call_args_list if isinstance(call.args[0], int)],
+                             [(100, "schedstat"), (100, "stat"), (101, "schedstat")])
+            read.reset_mock()
+            self.thread(101, "D", faults=1, runtime=1, wchan="io_schedule")
+            self.sample(0.1, detailed=True)
+            self.assertEqual(self.reader.threads[101].major_faults, 0)
+            self.sample(1)
+            self.assertIn((102, "schedstat"), [call.args[:2] for call in read.call_args_list])
+            self.assertEqual(self.reader.threads[101].major_faults, 1)
+
+    def test_a_newly_awake_threads_cpu_is_counted_from_fresh_pairs(self):
+        self.thread(100)
+        self.thread(101)
+        self.sample(0)
+        cached = self.sample(0.95)
+        self.thread(101, "R", runtime=300_000_000)
+        awake = self.sample(1)
+        self.thread(101, "R", runtime=330_000_000)
+        active = self.sample(1.05)
+        rows, _ = sampler.attribute(sampler.Event(0.95, 1.05), [cached, awake, active], 100)
+        self.assertAlmostEqual(rows["computing"][0]["ms"], 30)
 
     def test_permission_failure_is_cached_and_retried(self):
         self.thread(100)
@@ -96,7 +173,7 @@ class ProcFixture(unittest.TestCase):
             return actual_pread(fd, length, offset)
 
         with patch.object(sampler.os, "pread", side_effect=pread):
-            self.assertIsNone(self.reader.sample().threads[100].syscall)
+            self.assertIsNone(self.reader.sample(detailed=True).threads[100].syscall)
             self.assertIsNone(self.reader.sample().threads[100].syscall)
             self.reader.retry_denied()
             self.assertIsNone(self.reader.sample().threads[100].syscall)
@@ -114,11 +191,10 @@ class ProcFixture(unittest.TestCase):
         self.assertNotIn(101, second.threads)
         self.assertNotIn(101, self.reader.fds)
         rows, _ = sampler.attribute(sampler.Event(0, 0.05), [first, second], 100)
-        for key in ((101, 21), (102, 21), (102, 22)):
-            self.assertIn(key, rows)
-            self.assertFalse(rows[key][1])
+        self.assertEqual(rows["computing"], [])
 
     def test_only_contiguous_world_samples_detect_a_pause(self):
+        self.reader.world_tid = 101
         self.thread(100)
         self.thread(101)
         detector = sampler.NoProgress(0.1, 101)
@@ -210,6 +286,34 @@ class LogAndReport(unittest.TestCase):
         self.assertIn("unknown 1050.0 ms", stdout.getvalue())
         self.assertEqual(report.counts, {"unknown": 1})
         self.assertAlmostEqual(report.totals["unknown"], 1.05)
+
+    def test_output_limit_skips_whole_windows_and_keeps_counting(self):
+        event = sampler.Event(0, 0.5, {"BOTSLOW"})
+        small = sampler.Sample(0.1, 100, {}, {})
+        large = small._replace(pressure={"io": "x" * 2000})
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            path = Path(directory) / "capture.jsonl"
+            with path.open("x", encoding="utf-8") as output, contextlib.redirect_stdout(io.StringIO()) as stdout:
+                report = sampler.Report(output, 100, max_bytes=1000)
+                report.turn(event, [small], small)
+                report.turn(event, [large], large)
+                report.turn(event, [small], small)
+                report.finish()
+            self.assertLessEqual(path.stat().st_size, 1000)
+            records = [json.loads(line) for line in path.read_text().splitlines()]
+        self.assertEqual([row["type"] for row in records], ["turn", "sample"])
+        self.assertEqual(report.counts, {"unknown": 3})
+        self.assertIn("Windows skipped 2", stdout.getvalue())
+
+    def test_cli_preserves_an_existing_capture(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            path = Path(directory) / "capture.jsonl"
+            path.write_text("old capture\n")
+            run = subprocess.run([sys.executable, "-B", sampler.__file__, str(os.getpid()),
+                                  "--max-output-mb", "1", "--output", str(path)],
+                                 text=True, capture_output=True, timeout=5)
+            self.assertEqual(run.returncode, 1)
+            self.assertEqual(path.read_text(), "old capture\n")
 
 
 @unittest.skipUnless(sys.platform == "linux" and Path("/proc/self/task").is_dir(), "Linux procfs required")
