@@ -4278,6 +4278,10 @@ struct Run
     std::uint8_t doorMarksLeg = 0xFF; // the leg those marks belong to (a leg change clears them)
     // A leg with several doors: the shut one that comes next on the way (WatchLegDoors), 0 none (plan order).
     std::uint32_t doorFocus = 0;
+    // ... the doors read open since their last open order: one that reads shut after that has shut again
+    // (DoorKeyOpen), and how often each was ordered open again in this step (kDoorRearms at most).
+    std::set<std::uint32_t> doorsReadOpen;
+    std::map<std::uint32_t, std::uint32_t> doorRearms;
     // Optional legs skipped this run, in skip order (ResetStep keeps them).
     std::vector<std::uint8_t> skippedLegs;
     // The door hold's pause (DoorNeedHold, DoorKeyOpen's last try): only the
@@ -8597,6 +8601,7 @@ inline void NotePullCapStart(Run& r)
 
 TB_RUN_FN void ResetStep(Run& r)
 {
+    r.doorRearms.clear();
     ClearHopLandingProgress(r);
     r.sneakState.ResetRow(); // #1265: a `sneak` row entered again starts over (it gives back what the host still holds first)
     r.sneakGatherPacks.clear();
@@ -8622,6 +8627,7 @@ TB_RUN_FN void ResetStep(Run& r)
         {
             r.doorsPassed.clear(); // a leg's door is looked at again in another leg (even the same object)
             r.doorFocus = 0;
+            r.doorsReadOpen.clear();
             r.doorMarksLeg = cur->leg;
         }
     }
@@ -12360,6 +12366,7 @@ inline void ResetDoorMarks(Run& r)
     r.doorLetGo = Run::DoorLetGo{};
     r.doorsPassed.clear();
     r.doorFocus = 0;
+    r.doorsReadOpen.clear();
     for (std::uint8_t const leg : r.doorBotOpenDecided)
         r.legNeedDecided.erase(leg);
     r.doorBotOpenDecided.clear();
@@ -12683,6 +12690,7 @@ TB_RUN_FN void EndRunEarly(Run& r, const std::string& note)
     r.doorOpenMs = 0;
     r.doorsPassed.clear();
     r.doorFocus = 0;
+    r.doorsReadOpen.clear();
     r.doorMarksLeg = 0xFF;
     r.doorSpots.clear();
     r.doorPassedStep.clear();
@@ -14512,6 +14520,8 @@ constexpr std::uint32_t kDoorOpenWaitMs = 20000;
 constexpr std::uint32_t kDoorOpenTries = 3;
 constexpr std::uint32_t kDoorPackHoldMs = 60000; // enemies near a shut door: the party waits this long in all, then opens it
 constexpr float kDoorCrossedYd = 0.5f;           // the lead this far behind a shut door has walked through it
+constexpr float kDoorReopenYd = 5.0f;            // a door that shut again is opened with the lead this near its plane
+constexpr std::uint32_t kDoorRearms = 3;         // ... this often in one step, then it is given up
 constexpr std::uint32_t kDoorOpenRefusalRetryMs = 5000; // a refused open order is tried again after a few seconds
 
 inline bool FightPackPulled(const Run& r, const Facts& f, std::uint64_t guid);
@@ -14632,6 +14642,15 @@ inline bool DoorWalkCrosses(const Run& r, const Facts& f, const PlanStep& s, flo
     return StandClearSegmentYd(from.x, from.y, from.z, s.x, s.y, s.z, dx, dy, dz) <= kDoorPassYd;
 }
 
+// How far the lead still has to the door along the present row's walk (0 or less: at it or beyond).
+inline float DoorAheadYd(const Run& r, const Facts& f, const PlanStep& s)
+{
+    ai::ApproachPoint const from = DoorWalkStart(r, f, r.step);
+    float const dx = s.x - from.x, dy = s.y - from.y;
+    float const length = std::hypot(dx, dy);
+    return length < 0.1f ? 0.0f : ((f.doorNeedX - f.leadX) * dx + (f.doorNeedY - f.leadY) * dy) / length;
+}
+
 // The row due now is a walk (or a plain pull/boss approach walk to its point) whose line passes the door.
 inline bool DoorDueWalkCrosses(const Run& r, const Facts& f, const PlanStep& s)
 {
@@ -14750,6 +14769,8 @@ inline bool WatchLegDoors(Run& r, const Facts& f)
                 read = &d;
         if (read)
             r.doorSpots[object] = Run::DoorSpot{read->x, read->y, read->z};
+        if (read && read->open)
+            r.doorsReadOpen.insert(object);
         if (!read || read->open || r.doorsWalkedThrough.count(object))
             continue;
         Run::DoorSpot const spot{read->x, read->y, read->z};
@@ -15176,6 +15197,15 @@ inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& o
         return false;
     if (!DoorDueWalkCrosses(r, f, *s))
         return false;
+    // A door that shut again is opened only once the lead has walked up to it, so the party is through before it shuts.
+    bool const shutAgain = r.doorsReadOpen.count(door->object) != 0;
+    if (shutAgain)
+    {
+        if (DoorAheadYd(r, f, *s) > kDoorReopenYd)
+            return false;
+        if (r.doorOpenObject == door->object)
+            ClearDoorOpen(r); // the orders that opened it are done with
+    }
     DoorPackCheck const packs = DoorPackCheckOf(r, f, *s);
     if (!packs.read && !botsOnly)
         return false; // no read: no order, the run goes on with its rows
@@ -15222,6 +15252,21 @@ inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& o
                 (door->pick > 0 ? " and no living rogue has Lockpicking " + std::to_string(door->pick) : std::string()));
             return false;
         }
+    }
+    if (shutAgain && r.doorRearms[door->object] >= kDoorRearms)
+    {
+        std::string const why = "it shut again " + std::to_string(kDoorRearms) +
+            " times before the party was through: open it with " + DoorOpener(*door);
+        if (botsOnly)
+        {
+            LetDoorGo(r, f, s->leg, *door, why);
+            return false;
+        }
+        PauseDoor(r, s->leg, "open it with " + DoorOpener(*door), "door to leg " + NeedLegLabel(*r.plan, s->leg) +
+            " (object " + std::to_string(door->object) + "): " + why +
+            "; the bots wait before it and go on by themselves once it reads open (.bot run resume does not pass a "
+            "closed door).");
+        return true;
     }
     // The party waits clear of the door: a walk already under way is stopped (the stay order stops every bot's
     // spline) before the opener gets the open order.
@@ -15276,6 +15321,8 @@ inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& o
     }
     ++r.doorOpenTries;
     r.doorOpenMs = 0;
+    if (r.doorsReadOpen.erase(door->object))
+        ++r.doorRearms[door->object];
     order = "open " + EntryArg(door->object, f.doorNeedX, f.doorNeedY, f.doorNeedZ) + " " + bot;
     r.note = "door to leg " + legText + ": " + bot + (byKey
         ? " opens it with " + (door->name.empty() ? "item " + std::to_string(door->item) : door->name)

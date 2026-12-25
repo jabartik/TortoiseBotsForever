@@ -323,12 +323,82 @@ void TestSecondDoorShutsWhileWalking()
     CHECK(!Sent(w.Ticks(r, 110.0f), "open "));
     CHECK(!Sent(w.Ticks(r, 127.0f), "open "));
     w.openB = false;
-    std::vector<std::string> const orders = w.Ticks(r, 134.0f);
+    // Shut again 16 yd ahead: he walks up to it first.
+    CHECK(!Sent(w.Ticks(r, 134.0f), "open "));
+    std::vector<std::string> const orders = w.Ticks(r, 146.0f);
     CHECK(Sent(orders, "stay"));
     CHECK(Sent(orders, "open entry:170570@150.0,0.0,0.0 Tanky"));
     // Open again: nothing more is sent for it.
     w.openB = true;
-    CHECK(!Sent(w.Ticks(r, 134.0f), "open "));
+    CHECK(!Sent(w.Ticks(r, 146.0f), "open "));
+}
+
+// A door that shuts every 4 s (a tick is 1 s), the lead standing in front of it: three times again, then it is given up as
+// a door nobody can open is, and the run goes on.
+void TestDoorThatKeepsShutting()
+{
+    TwoDoors w({80.0f, 200.0f}, false);
+    w.openA = true;
+    Run r = Start(&w.plan);
+    w.Ticks(r, 80.0f);
+    w.Ticks(r, 110.0f);
+    int opens = 0;
+    int openTicks = 0;
+    for (int i = 0; i < 60 && !r.doorLetGo.object; ++i)
+    {
+        if (w.Tick(r, 146.0f).compare(0, 17, "open entry:170570") == 0)
+        {
+            ++opens;
+            w.openB = true;
+            openTicks = 4;
+        }
+        else if (openTicks > 0 && --openTicks == 0)
+            w.openB = false;
+    }
+    CHECK(opens == 4);
+    CHECK(r.state == State::Running);
+    CHECK(r.doorLetGo.object == TwoDoors::B);
+    CHECK(r.doorLetGo.why.find("shut again 3 times") != std::string::npos);
+    CHECK(!Sent(w.Ticks(r, 146.0f), "open "));
+}
+
+// A door that shuts 10 s after it opened, the lead held up 20 yd in front of it for longer than that: no order from where
+// he stands, one more once he is at it, and he is through while it is open.
+void TestDoorShutsAfterTenSeconds()
+{
+    TwoDoors w({80.0f, 200.0f}, false);
+    w.openA = true;
+    Run r = Start(&w.plan);
+    w.Ticks(r, 80.0f);
+    w.Ticks(r, 110.0f);
+    int opens = 0;
+    int openTicks = 0;
+    float lead = 130.0f;
+    bool crossedOpen = false;
+    for (int i = 0; i < 45; ++i)
+    {
+        std::string const order = w.Tick(r, lead);
+        if (order.compare(0, 17, "open entry:170570") == 0)
+        {
+            ++opens;
+            w.openB = true;
+            openTicks = 10;
+        }
+        else if (openTicks > 0 && --openTicks == 0)
+            w.openB = false;
+        if (i == 24)
+            CHECK(opens == 1 && !w.openB);
+        if (i >= 25 && order != "stay" && lead < 170.0f)
+        {
+            bool const before = lead < w.doorB;
+            lead += 4.0f;
+            if (before && lead >= w.doorB)
+                crossedOpen = w.openB;
+        }
+    }
+    CHECK(opens == 2);
+    CHECK(crossedOpen);
+    CHECK(r.doorWalkedThrough == 0 && r.state == State::Running);
 }
 
 // The row the lead has just begun starts right behind the first door, which shut as he came through it.
@@ -538,7 +608,9 @@ int main()
     TestDoorNobodyOpensThenNext();
     TestOpenDoorsCostNothing();
     TestWaitedGateBeforeFocus();
-    cases += 6;
+    TestDoorThatKeepsShutting();
+    TestDoorShutsAfterTenSeconds();
+    cases += 8;
     CHECK(failures == 0);
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);
     return failures ? 1 : 0;
