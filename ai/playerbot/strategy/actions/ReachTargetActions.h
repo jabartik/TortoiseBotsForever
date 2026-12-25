@@ -2115,10 +2115,10 @@ namespace ai
                 // A body near by but out of sight (behind a wall) needs a walk too, up to the body: its way is checked the same.
                 bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
                 float const stopYd = seen ? rangeYd : std::min(rangeYd, sPlayerbotAIConfig.contactDistance);
-                if (!seen && ai->PartyRaiseUnreachable(target))
-                    return false; // looked for a way a moment ago and found none
                 if (!seen || bot->GetDistance(target) > stopYd)
                 {
+                    if (ai->PartyRaiseUnreachable(target))
+                        return false; // looked for a way (and every stand) a moment ago and found none
                     std::vector<ObjectGuid> packs;
                     RaiseWalkLeg const leg = RaiseWalkLegFor(ai, bot, target, stopYd, &packs);
                     if (leg.blocked)
