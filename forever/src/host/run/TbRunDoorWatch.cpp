@@ -13,6 +13,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
 #include "host/run/TbRun.h"
+#include "host/run/TbRunTuning.h"
 #include "runtime/RunDoorWatchPolicy.h"
 
 #include "Cell.h"
@@ -143,6 +144,23 @@ void CollectNearDoors(Player* bot, std::vector<DoorWatch::NearDoor>& out)
     }
 }
 
+// Every DOOR with a model near the bot, open ones too: the follow wait (FollowShutDoorWaitSec) reads each one's state
+// itself, so a door that shuts is known to it at once, not at the next list.
+void CollectNearGates(Player* bot, std::vector<DoorWatch::NearDoor>& out)
+{
+    if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported() || !bot->IsAlive() || !bot->GetMap())
+        return;
+    std::uint32_t const map = bot->GetMapId(), instance = bot->GetInstanceId();
+    std::list<GameObject*> nearby;
+    FindGameObjectOptions options;
+    options.GameObjectType = GAMEOBJECT_TYPE_DOOR;
+    options.IsSpawned = true;
+    bot->GetGameObjectListWithOptionsInGrid(nearby, DoorWatch::kNearYd, options);
+    for (GameObject* go : nearby)
+        if (WatchDoorType(go) && go->m_model && go->GetMapId() == map && go->GetInstanceId() == instance)
+            AddNearDoor(out, go, map, instance);
+}
+
 // The shut DOOR game objects with a collision model within kNearYd of a living member: read once a second per run.
 void RefreshNearDoors(RunRec& rec, std::uint32_t nowMs)
 {
@@ -165,6 +183,13 @@ void RefreshNearDoors(RunRec& rec, std::uint32_t nowMs)
         return a.guidLo < b.guidLo;
     });
     state.nearDoors = std::move(doors);
+    state.nearGates.clear();
+    if (tuning::FollowShutDoorWaitSec() > 0)
+    {
+        CollectNearGates(ObjectAccessor::FindPlayer(rec.leader), state.nearGates);
+        for (auto const& entry : rec.bound)
+            CollectNearGates(ObjectAccessor::FindPlayer(entry.first), state.nearGates);
+    }
     for (auto it = state.shutSince.begin(); it != state.shutSince.end();)
     {
         bool still = false;
@@ -226,6 +251,7 @@ void DoorWatchTick(RunRec& rec, uint32 nowMs)
         state.last.clear();
         state.shutSince.clear();
         state.nearDoors.clear();
+        state.nearGates.clear();
         return;
     }
     RefreshNearDoors(rec, nowMs);

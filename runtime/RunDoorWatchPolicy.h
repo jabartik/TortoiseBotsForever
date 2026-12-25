@@ -179,6 +179,7 @@ struct State
     std::map<DoorKey, std::uint32_t> shutSince; // each near door's shut-since time while shut at the previous sample
     std::vector<NearDoor> nearDoors;           // shut DOOR with a model within kNearYd of a member (once a second)
     std::uint32_t nearDoorsMs = 0;
+    std::vector<NearDoor> nearGates;           // every DOOR with a model there, open or shut (FollowShutDoorWaitSec > 0)
 };
 
 inline bool TrackStale(std::uint32_t lastSampleMs, std::uint32_t nowMs)

@@ -6107,6 +6107,14 @@ std::vector<DoorWatch::NearDoor> const* BotRunNearShutDoors(Player* bot)
     return rec->doorWatch.nearDoors.empty() ? nullptr : &rec->doorWatch.nearDoors;
 }
 
+std::vector<DoorWatch::NearDoor> const* BotRunNearGates(Player* bot)
+{
+    RunRec* rec = bot ? RunOfBot(bot) : nullptr;
+    if (!rec || rec->run.state != State::Running || IsPlayerLed(*rec) || !rec->run.plan)
+        return nullptr;
+    return rec->doorWatch.nearGates.empty() ? nullptr : &rec->doorWatch.nearGates;
+}
+
 void BotRunNoteDoorVeto(Player* member, std::uint32_t door, std::string const& action)
 {
     if (!member || !door || action.empty())
