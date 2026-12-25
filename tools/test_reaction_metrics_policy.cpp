@@ -444,7 +444,7 @@ int main()
         CHECK(out.size() == 1 && out[0].end == rx::StayEnd::Out);
         CHECK(bot.TakeExitEvents().empty());
 
-        // An early order is the decision tick, even when the aura lands later.
+        // An early order is the decision tick, even when the aura lands later (including if already outside on first look).
         rx::BotHazardState<int> early;
         early.OnOrder(1000, 100.0f, 100.0f);
         early.OnLook(1250, true, false, 101.0f, 100.0f, cloud, alive);
@@ -452,6 +452,29 @@ int main()
         early.OnLook(2000, true, false, 107.0f, 100.0f, cloud, alive);
         exits = early.TakeExitEvents();
         CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Landed && exits[0].ms == 1000);
+
+        rx::BotHazardState<int> earlyOut;
+        earlyOut.OnOrder(1000, 100.0f, 100.0f);
+        earlyOut.OnLook(1250, true, false, 107.0f, 100.0f, cloud, alive);
+        exits = earlyOut.TakeExitEvents();
+        CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Landed && exits[0].ms == 250);
+
+        // Repeated orders before the next look keep the first decision tick.
+        rx::BotHazardState<int> repeatOrder;
+        repeatOrder.OnLook(0, true, false, 101.0f, 100.0f, cloud, alive);
+        repeatOrder.OnOrder(400, 100.0f, 100.0f);
+        repeatOrder.OnOrder(550, 100.0f, 100.0f);
+        repeatOrder.OnLook(750, true, false, 107.0f, 100.0f, cloud, alive);
+        exits = repeatOrder.TakeExitEvents();
+        CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Landed && exits[0].ms == 350);
+
+        rx::BotHazardState<int> repeatRunOrder;
+        repeatRunOrder.OnLook(0, true, false, 101.0f, 100.0f, cloud, alive);
+        repeatRunOrder.OnOrder(400);
+        repeatRunOrder.OnOrder(550);
+        repeatRunOrder.OnLook(750, true, false, 107.0f, 100.0f, cloud, alive);
+        exits = repeatRunOrder.TakeExitEvents();
+        CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Landed && exits[0].ms == 350);
 
         // Death, effect end and teleport before he is outside: counted apart, not in the mean.
         rx::BotHazardState<int> dead;
@@ -477,6 +500,13 @@ int main()
         exits = tp.OnTeleport();
         CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Teleport);
         rx::RecordHazardExits(exits, rx::Role::Dps, agg);
+
+        // Teleport before the next look still counts the unclaimed order as Teleport.
+        rx::BotHazardState<int> tpImmediate;
+        tpImmediate.OnLook(0, true, false, 101.0f, 100.0f, cloud, alive);
+        tpImmediate.OnOrder(500, 100.0f, 100.0f);
+        exits = tpImmediate.OnTeleport();
+        CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Teleport);
 
         // A run that ends while he walks out counts apart too; a bot who leaves with no order is not measured.
         rx::BotHazardState<int> run;

@@ -125,6 +125,9 @@ class ReactionMetricsWiringTest(unittest.TestCase):
         self.assertIn("FormatHazardExitWindowLines(agg.TakeHazardExitSnapshot())", brain)
         self.assertIn("NoteReactionHazardTeleport();", ai_cpp)
         self.assertIn("void PlayerbotAI::NoteReactionHazardTeleport()", values)
+        close_body = values[values.index("void PlayerbotAI::CloseReactionHazard()"):values.index("void PlayerbotAI::NoteReactionHazardTeleport()")]
+        self.assertIn("m_reactionHazard.TakeExitEvents()", close_body)
+        self.assertIn("RecordHazardExits(", close_body)
         for name in ("NoteHazardDamage(", "TakeHazardStayLines()", "TakeHazardRunLine("):
             self.assertIn(name, brain[brain.index("#else   // not built with the slice"):], name)
         run = read("forever/src/host/run/TbRun.cpp")

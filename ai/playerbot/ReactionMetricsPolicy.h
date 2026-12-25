@@ -368,6 +368,12 @@ public:
     // to the stay of that cloud, also one whose aura lands up to kHazardEarlyOrderMs later), and then it is used up.
     void OnOrder(std::uint32_t nowMs, float cx, float cy)
     {
+        if (hasOrder_ && orderNamesCloud_ && Distance(cx, cy, orderX_, orderY_) <= kHazardOrderCentreYd)
+        {
+            std::int32_t const age = static_cast<std::int32_t>(nowMs - orderMs_);
+            if (age >= 0 && age <= static_cast<std::int32_t>(kHazardEarlyOrderMs))
+                return;
+        }
         orderMs_ = nowMs;
         orderX_ = cx;
         orderY_ = cy;
@@ -378,6 +384,12 @@ public:
     // An order that names no cloud (the run's walk out): for one stay already under way.
     void OnOrder(std::uint32_t nowMs)
     {
+        if (hasOrder_)
+        {
+            std::int32_t const age = static_cast<std::int32_t>(nowMs - orderMs_);
+            if (age >= 0 && age <= static_cast<std::int32_t>(kHazardEarlyOrderMs))
+                return;
+        }
         orderMs_ = nowMs;
         orderNamesCloud_ = false;
         hasOrder_ = true;
@@ -417,9 +429,14 @@ public:
     // A teleport breaks off every stay under way; an exit waiting for its landing counts apart as teleport.
     std::vector<HazardExitEvent> OnTeleport()
     {
-        for (Open const& open : open_)
-            if (open.used && open.exitOpen)
+        for (Open& open : open_)
+        {
+            if (!open.used)
+                continue;
+            Claim(open, open.cx, open.cy);
+            if (open.exitOpen)
                 exits_.push_back(HazardExitEvent{ 0, HazardExitEnd::Teleport });
+        }
         std::vector<HazardExitEvent> out;
         out.swap(exits_);
         Reset();
@@ -608,6 +625,7 @@ private:
         free->stay.spellId = aura.spellId;
         free->stay.soughtUnknown = aura.soughtUnknown;
         Claim(*free, aura.cx, aura.cy);
+        CheckExit(*free, true, x, y, nowMs);
     }
 
     std::array<Open, kMaxOpen> open_{};
