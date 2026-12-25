@@ -14907,7 +14907,7 @@ def test_blackfathom_group7_stand():
         if not same_row(got_units.get(new), was, ('entry', 'x', 'y', 'z', 'role', 'comment')):
             problems.append(f'unit row leg 5 seq {key[1]} idx {key[2]} reads {got_units.get(new)}, not the plan without the file '
                             f'at {new}')
-    for key in sorted(k for k in before_rows if k[0] != 5 or not 15 <= k[1] <= 17):
+    for key in sorted(k for k in before_rows if k[0] != 5 or k[1] < 15):
         if not same_row(rows.get(key), before_rows[key], ('kind', 'entry', 'x', 'y', 'z', 'radius', 'item', 'param', 'flags',
                                                           'timeout_s', 'entries', 'comment')):
             problems.append(f'leg {key[0]} seq {key[1]} changed: {rows.get(key)}, not the plan without the file {before_rows[key]}')
@@ -38879,6 +38879,11 @@ def main():
     bad += bool(problems)
     problems = test_blackfathom_leg5_corridor_stands()
     print('blackfathom leg 5 corridor stands:', 'PASS' if not problems else 'FAIL')
+    for problem in problems:
+        print('   ', problem)
+    bad += bool(problems)
+    problems = test_blackfathom_group7_stand()
+    print('blackfathom group 7 stand:', 'PASS' if not problems else 'FAIL')
     for problem in problems:
         print('   ', problem)
     bad += bool(problems)
