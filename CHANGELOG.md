@@ -239,6 +239,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Docs: the Blackrock Depths guide notes that the Emperor fight also kills Princess Moira (#1265)
 ### Dungeons
 
+- When a run waits for a member who is out of the world, the note says the party leader can remove them.
+- Bots that waited out a shut door can still pass while within 10 yards of the door itself, even around large doors.
 - `TortoiseBots.Run.ChaseSlotFloor` (off): in a run, a chase whose spot beside the target lies on a floor far below is not started; the bot walks at the target's height and no longer sinks through a street
 - Dungeon runs: what a fighting enemy summons is no longer taken for a sleeping pack, so bots do not stand back from it (the Illusionary Tutor's projections in Scholomance held a rogue behind a doorway)
 - A chat command that waits (a delayed one) is dropped when its sender has logged out in the meantime; the bot no longer keeps a pointer to him, which could crash the server.
@@ -356,6 +358,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with bots
 
+- Refused party invites from the game client now show the party leader a reason.
 - A melee bot walking up to an enemy on its own melee step now acts when it gets there, instead of waiting out the walk it first expected. This holds in every dungeon run, runs led by bots too. A walk ordered by another step (grinding, self-defence) is still waited out.
 - When an enemy goes for you, the tank in your party notices at once, in a dungeon run you lead too. Its `stay` and `passive` orders and how far it goes are unchanged. Runs led by bots notice as before.
 - In your party a bot under or over you no longer counts as arrived in its place and walks on to you. A run trace records where each follower is wanted. Runs led by bots are unchanged.
@@ -423,7 +426,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Damage dealers no longer hold damage for a tank far off an untouched enemy, Innervate is never held, and tank paladins' Judgement leaves another tank's enemy alone.
 - Priests buff *Fortitude* on the group first and shield an attacked bear or *Defensive Stance* tank only under 35 % health; druids buff *Mark of the Wild* before *Thorns*.
 - A druid's *Innervate* passes over a member about to die (under `AiPlayerbot.CriticalHealth`).
-- Feral bears Bash casts when no party kick is ready, and keep rage for it while a caster attacks.
+- Feral bears Bash casters in reach when no party kick is ready and save rage while Bash is ready and a caster attacks.
 - Shaman bots drop and keep their own totems when nobody else of the group is near; only fire totems wait beside a sleeping group
 
 ### World and economy
@@ -448,7 +451,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Server-wide freezes from bot jump-shortcut searches and cross-map portal checks are fixed; shortcut searches cap at 50 ms per turn and portal destinations cache at startup.
 - `.bot version` and `.tb version` show the module version, commit, and core commit.
 - Pool resets and purges abort safely on database errors, preserve kept bots' lineage history, log used `once:` tokens, and protect bots grouped with offline players or real masters.
-- Optional server settings (default off): `AiPlayerbot.ReactionMetrics` logs hazard/interrupt timings, `AiPlayerbot.SharedEnemyScan` shares enemy scans, and `AiPlayerbot.AsyncTravelPartitions` (when 1) keeps quest searches thread-safe.
+- `AiPlayerbot.ReactionMetrics` logs timings and `AiPlayerbot.SharedEnemyScan` shares enemy scans, both off by default.
+- The `AiPlayerbot.AsyncTravelPartitions` guide covers background candidate searches and the scoring time limit.
 - `.tb spellcheck` tests bot spells on a boss dummy, `.tb arena <bot> dummy` counts crits and misses accurately without resetting dummies every 10 s, and dungeon bosses count on the dashboard again.
 - `.tb role` or `.tb spec` on a bot in a dungeon run no longer leaves it standing still after the run ends.
 - The first start after the update logs one line that names dungeon settings in your files that differ from the tested defaults; your files are not changed
@@ -461,6 +465,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Fixes
 
+- Hire: thrown weapons from the starting kit or hourly restock are temporary and cannot be sold, traded or mailed.
 - `.bot dungeon` now brings your bots also after a teleport to another continent and a bot that was still loading; one line names any that did not come, and why.
 - A travel search that gives no walk at all is not run again for 60 s while that bot stands where it was (within 2 yd) and has not hopped or teleported; the move fails and the bot recovers as before. Bots following a real player, ordered trips, dungeons and swimming bots always search.
 - A bot path search over 100 ms now writes a `BOTSLOW` line with from, to, straight distance, result and time, at most 10 a minute (off with `AiPlayerbot.PerfSlowStepMs = 0`).

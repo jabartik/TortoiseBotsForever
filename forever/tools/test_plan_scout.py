@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for plan_scout.py (checks C1..C10, fixtures and a stub console)."""
+"""Tests for plan_scout.py (checks C1..C11, fixtures and a stub console)."""
 import contextlib
 import io
 import json
@@ -896,6 +896,118 @@ class WanderTests(unittest.TestCase):
         self.assertEqual((row['plan'], row['leg'], row['seq'], row['entry'], row['spawns'], row['severity']),
                          ('fx', '0', '0', '102', '2', 'hit'))
         self.assertIn('| fx | 0/0 |', md)
+
+
+class C11Tests(unittest.TestCase):
+    def setUp(self):
+        self.steps = {(1, 4): dict(step('pull', 10, 0, radius=10), entries='101')}
+
+    def c11(self, units=(), spawns=()):
+        findings, _ = run_scout(self.steps, units, spawns)
+        return by_check(findings, 'C11')
+
+    def test_unit_row_with_no_fixed_spawn(self):
+        units = [unit(1, 4, 0, 101, 10, 0), unit(1, 4, 1, 101, 11, 0)]
+        findings = self.c11(units=units)
+        self.assertEqual(len(findings), 1)
+        f = findings[0]
+        self.assertEqual((f.leg, f.seq, f.severity), (1, 4, 'info'))
+        self.assertIn('unit rows', f.detail)
+        self.assertIn('101', f.detail)
+        self.assertIn('no fixed spawn', f.detail)
+        self.steps[(1, 4)]['entries'] = '101,102'
+        mixed = self.c11(units=units, spawns=[spawn(1, 102, 10, 0, 0)])
+        self.assertEqual([g.severity for g in mixed], ['info'])
+
+    def test_pull_can_pass_empty_before_targets_arrive(self):
+        self.steps[(1, 3)] = step('wait_clear', 10, 0, radius=10)
+        self.steps[(1, 2)] = step('wait_object', 10, 0, entry=900)
+        findings = self.c11()
+        self.assertEqual(len(findings), 1)
+        f = findings[0]
+        self.assertEqual((f.leg, f.seq, f.severity), (1, 4, 'info'))
+        self.assertIn('no fixed spawn', f.detail)
+        self.assertIn('may pass empty', f.detail)
+
+    def test_boss_loader_refusals_are_not_reported(self):
+        self.steps[(1, 3)] = step('move', 10, 0)
+        for flag in (128, 1048576, 16777216, 67108864, 536870912, 2147483648):
+            with self.subTest(flag=flag):
+                self.steps[(1, 4)] = step('boss', 15, 0, flags=STAND | flag, entry=101)
+                self.assertEqual(self.c11(), [])
+        self.steps[(1, 4)]['flags'] = STAND
+        self.assertEqual(self.c11(), [])
+
+    def test_loot_immediately_before_pull_keeps_it_quiet(self):
+        self.steps[(1, 2)] = step('move', 10, 0)
+        self.steps[(1, 3)] = step('loot', 10, 0, entry=900)
+        self.assertEqual(self.c11(), [])
+        self.steps[(1, 1)] = self.steps[(1, 3)]
+        self.steps[(1, 3)] = step('move', 10, 0)
+        self.assertEqual(len(self.c11()), 1)
+
+    def test_next_units_hold_for_same_targets_keeps_pull_quiet(self):
+        hold = dict(step('hold', 10, 0), entries='101')
+        self.steps[(1, 5)] = hold
+        self.assertEqual(self.c11(), [])
+        self.steps[(1, 4)]['entries'] = '101,102'
+        self.assertEqual(len(self.c11()), 1)
+        self.steps[(1, 4)]['entries'] = '101'
+        for flag in (8, 16, 32768, 1073741824):
+            with self.subTest(flag=flag):
+                self.steps[(1, 5)] = dict(hold, flags=flag)
+                self.assertEqual(len(self.c11()), 1)
+        self.steps[(1, 5)] = step('move', 10, 0)
+        self.steps[(1, 6)] = hold
+        self.assertEqual(len(self.c11()), 1)
+
+    def test_same_finding_is_reported_once_with_seq_list(self):
+        self.steps[(1, 7)] = dict(self.steps[(1, 4)])
+        self.steps[(2, 0)] = dict(self.steps[(1, 4)])
+        self.steps[(1, 8)] = dict(self.steps[(1, 4)], entries='102')
+        findings, meta = run_scout(self.steps, (), ())
+        summary = S.summary_text('fixture', findings, self.steps, meta)
+        self.assertIn('- C11: 2 (', summary)
+        self.assertIn('leg 1 seq 4, 7; leg 2 seq 0', summary)
+        self.assertTrue(summary.endswith('## Step ranges with no finding\n(none)\n'))
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'scout.tsv')
+            S.write_tsv(path, findings)
+            with open(path, encoding='utf-8') as f:
+                rows = [line for line in f if '\tC11\t' in line]
+        self.assertEqual(len(rows), 2)
+        self.assertIn('leg 1 seq 4, 7; leg 2 seq 0', rows[0])
+
+    def test_other_checks_hits_rank_above_c11_hints(self):
+        findings, meta = run_scout(self.steps, (), ())
+        for check in ('C10', 'C8', 'C9', 'C2'):
+            findings.append(findings[0]._replace(check=check, severity='hit', margin=1.0))
+        summary = S.summary_text('fixture', findings, self.steps, meta)
+        ranked = [line.split()[8:10] for line in summary.splitlines() if line.startswith('- step ')]
+        self.assertEqual(ranked, [['C10', 'hit'], ['C8', 'hit'], ['C9', 'hit'], ['C2', 'hit'], ['C11', 'info']])
+
+    def test_fixed_spawn_keeps_pull_quiet(self):
+        self.assertEqual(self.c11(spawns=[spawn(1, 101, 10, 0, 0)]), [])
+        self.steps[(1, 4)]['entries'] = '101,102'
+        self.assertEqual(self.c11(spawns=[spawn(1, 101, 10, 0, 0)]), [])
+        self.assertEqual(len(self.c11()), 1)
+
+    def test_wait_before_pull_keeps_it_quiet(self):
+        self.steps[(1, 3)] = step('move', 10, 0)
+        waits = [dict(step('hold', 10, 0), entries='101'), step('hold', 10, 0, flags=8),
+                 step('hold', 10, 0, flags=16, entry=900), step('wait_object', 10, 0, entry=900),
+                 dict(step('open_proof', 10, 0, entry=900), entries='901')]
+        for wait in waits:
+            with self.subTest(wait=wait):
+                self.steps[(1, 2)] = wait
+                self.assertEqual(self.c11(), [])
+        self.steps[(1, 2)] = step('wait_object', 10, 0, flags=ALLIANCE, entry=900)
+        self.assertEqual(len(self.c11()), 1)
+
+    def test_spawn_group_keeps_pull_quiet(self):
+        units = [unit(1, 4, 0, 101, 10, 0)]
+        self.assertEqual(self.c11(units=units, spawns=[spawn(1, 101, 10, 0, 0, pooled=True)]), [])
+        self.assertEqual(len(self.c11(units=units)), 1)
 
 
 if __name__ == '__main__':

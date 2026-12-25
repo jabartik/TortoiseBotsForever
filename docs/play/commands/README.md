@@ -105,6 +105,8 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 
+After waiting out the door, bots stay free to pass while within 10 yards of its collision box.
+
 ### Ownership and tiers
 
 - **Your bots** are the characters on your Battle.net account; a GameMaster may name any bot. Ownership is read fresh on every command, so a moved game account stops being yours at once.

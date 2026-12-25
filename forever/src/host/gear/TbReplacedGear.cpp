@@ -24,6 +24,7 @@
 #include "TbBotMgr.h"
 #include "runtime/ClaimLifecycle.h"
 #include "runtime/HireLifecycle.h"
+#include "runtime/RunGivenItemRegistry.h"
 
 namespace TortoiseBots
 {
@@ -102,7 +103,6 @@ void MailToOwner(Player* bot, Item* item)
     CharacterDatabase.CommitTransaction(trans);
 }
 
-// The keep half of the seam: the bags, else the bot's own mailbox. Never destroys.
 ReplacedGearOutcome StoreOrMail(Player* bot, Item* item)
 {
     uint8 const bag = item->GetBagSlot();
@@ -116,6 +116,15 @@ ReplacedGearOutcome StoreOrMail(Player* bot, Item* item)
         bot->RemoveItem(bag, slot, true);
         bot->StoreItem(dest, item, true);
         return ReplacedGearOutcome::Stored;
+    }
+
+    // The direct mail below bypasses the core's loot-mark check.
+    auto const guid = item->GetGUID().GetCounter();
+    if (RunGivenItems::IsFreeAmmo(guid) && HireLifecycle::Instance().IsHired(bot->GetGUID()))
+    {
+        RunGivenItems::Remove(guid);
+        bot->DestroyItem(bag, slot, true);
+        return ReplacedGearOutcome::Destroyed;
     }
 
     MailToOwner(bot, item);

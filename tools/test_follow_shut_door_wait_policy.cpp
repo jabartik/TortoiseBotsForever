@@ -536,8 +536,9 @@ struct BoxWorld
     bool walkable = true;
     std::size_t safe = 1000; // leading points of a walk that wake no pack and enter no side room
     mutable int pathQueries = 0;
+    NearDoor door = ::Door(161462, 723.1f, -105.9f);
     Point Self() const { return self; }
-    std::vector<NearDoor> Doors() const { return {::Door(161462, 723.1f, -105.9f)}; }
+    std::vector<NearDoor> Doors() const { return {door}; }
     bool Shut(NearDoor const&) const { return shut; }
     bool Crosses(NearDoor const&, Point const& a, Point const& b) const
     {
@@ -574,6 +575,41 @@ struct BoxWorld
     float BoxYd(NearDoor const&) const { return boxYd; }
     std::size_t SafePoints(std::vector<Point> const& route) const { return route.size() < safe ? route.size() : safe; }
 };
+
+void TestFreeZoneFollowsTheBox()
+{
+    BoxWorld world;
+    NearDoor& door = world.door;
+    door.box.known = true;
+    door.box.x = door.x;
+    door.box.y = door.y;
+    door.box.toLocal[0] = door.box.toLocal[4] = 0.0f;
+    door.box.toLocal[1] = 1.0f;
+    door.box.toLocal[3] = -1.0f;
+    door.box.low[0] = -0.2f;
+    door.box.high[0] = 18.2f;
+    door.box.low[1] = 1.1f;
+    door.box.high[1] = 22.3f;
+    world.boxYd = std::hypot(door.box.high[0], door.box.high[1]);
+
+    Gate const gate = On();
+    std::uint32_t const start = 1000, freeAt = start + gate.waitMs, ask = freeAt + kAskLapseMs + 1;
+    for (float gap : {kFreeKeptYd - 1.0f, kFreeKeptYd + 1.0f})
+    {
+        ++cases;
+        world.self = {door.x - kFreeKeptYd, door.y + door.box.high[0] + gap};
+        bool const nearBox = gap < kFreeKeptYd;
+        CHECK(Yd(world.self, {door.x, door.y, door.z}) > kFreeKeptYd);
+        Memory memory;
+        CHECK(MeetShut(memory.state, gate, "member", door, start).wait);
+        CHECK(Expire(memory.state, gate, "member", door.entry, freeAt).free);
+        Memory veto = memory;
+        CHECK(DoorsWithin(memory, "member", world, kReachYd, ask, true).empty() == nearBox);
+        CHECK(Free(memory.state, "member", door.entry) == nearBox);
+        std::vector<Ending> out;
+        CHECK(VetoHolds(veto, "member", door, gate.waitMs, ask, out, DistanceToDoor(world.self, door)) != nearBox);
+    }
+}
 
 // The traced case: the tank went past the box on its east and north and came back into the passage; the mage is behind.
 BoxWorld MageBehindTheBox()
@@ -1085,6 +1121,7 @@ int main()
     TestAnOldRoundDoesNotFree();
     TestAnArrivedMemberStays();
     TestTheNetReachesTheObjectsBox();
+    TestFreeZoneFollowsTheBox();
     TestTheWalkRoundStopsBeforeAPack();
     TestAChargeIsNoGapAndAFallIsNoWalk();
     TestARoundEndsWhenItsDoorOpens();
