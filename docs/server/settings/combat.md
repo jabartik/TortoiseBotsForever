@@ -226,7 +226,7 @@ A ranged bot or healer that already has range and line of sight stays where it i
 <details>
 <summary>How it works in detail</summary>
 
-At `0` the walk into range asks for a fixed place at an angle to the way the target faces, so the bot walks round its target whenever that turns. At `1` it asks only for the range. Melee bots, tanks, pets and a bot with the `behind` strategy move as before. Nothing moves a bot out of the front of an enemy that turns towards it; rules that do so for a boss are separate and unchanged.
+At `0` the walk into range asks for a fixed place at an angle to the way the target faces, so the bot walks round its target whenever that turns. At `1` it walks to a place in range on its own side, chosen when the walk starts, and the walk ends where it has range and sight. Melee bots, tanks, pets and a bot with the `behind` strategy move as before. Nothing moves a bot out of the front of an enemy that turns towards it; rules that do so for a boss are separate and unchanged.
 
 </details>
 

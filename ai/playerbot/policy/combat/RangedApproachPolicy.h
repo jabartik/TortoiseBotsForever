@@ -57,13 +57,13 @@ namespace ai
         return distance > 12.0f ? distance - 3.0f : distance * 0.75f;
     }
 
-    // AiPlayerbot.RangedChaseOwnSide: a reach's chase asks the core for a slot a fixed angle off the target's facing, so a
-    // ranged bot or healer walks round its target whenever it turns. With no angle the core leaves it where it is while in
-    // range and sight, and walks it in on its own side.
+    // AiPlayerbot.RangedChaseOwnSide: a reach's chase asks the core for a slot a fixed angle off the target's facing, and
+    // the core keeps that slot, so a ranged bot or healer walks round its target whenever it turns. With the key on he
+    // walks to the slot on his own side, taken when the chase starts, and the chase ends where he has range and sight.
     struct ChaseBearing
     {
-        bool fixed = true;      // `relative` goes to the core as its chase angle
-        float relative = 0.0f;  // radians off the target's facing: the slot, or the own side the guards plan against
+        bool fixed = true;      // the caller's slot, kept by the core; false: an own-side walk that ends on arrival
+        float relative = 0.0f;  // radians off the target's facing, handed to the guards and the core alike
     };
 
     // `behind`: the caller's angle was replaced by the stay-behind rule, which keeps it. A distance of 0 (melee) has none.
@@ -73,6 +73,20 @@ namespace ai
         if (rangedOrHealer && !tank && !behind && distance > 0.0f)
             return { false, ownSide };
         return { true, asked };
+    }
+
+    // What ChaseTo starts once its guards have passed, and whether an own-side walk under way ends (Stay). The core walks
+    // toward the target's centre when it has no angle, a route no guard read: at a distance it always gets the angle.
+    enum class ChaseLaunch { NoAngle, Angle, Stay };
+
+    inline ChaseLaunch ChooseChaseLaunch(bool ownSide, float distToTarget, float distance, bool inLos)
+    {
+        if (!(distance > 0.0f))
+            return ChaseLaunch::NoAngle;
+        // Half a yard over: the walk's end point, measured between the bodies.
+        if (ownSide && inLos && distToTarget <= distance + 0.5f)
+            return ChaseLaunch::Stay;
+        return ChaseLaunch::Angle;
     }
 
     // A mob that is already running at someone in the bot's group comes into

@@ -32,9 +32,27 @@ class RangedChaseWiring(unittest.TestCase):
         self.assertLess(ask, CHASE.index("HoldChaseOutsideKeepout(obj, distance)"))
         self.assertLess(ask, CHASE.index("obj->ToAbsoluteAngle(angle)"))
 
-    def test_core_gets_no_angle_on_the_own_side(self):
-        self.assertIn("else if (ownSide)\n        mm.MoveChase((Unit*)obj, ChaseRange(distance));\n    else\n"
-                      "        mm.MoveChase((Unit*)obj, distance, angle);", CHASE)
+    def test_core_walks_to_the_slot_the_guards_judged(self):
+        # One `angle` for the leash gate, the magma guard and the core chase: no launch without it at a distance.
+        self.assertNotIn("ChaseRange(", CHASE)
+        self.assertIn("if (distance <= 0.0f) mm.MoveChase((Unit*)obj); else mm.MoveChase((Unit*)obj, distance, angle);", CHASE)
+        self.assertEqual(CHASE.count("angle = bearing.relative;"), 1)
+
+    def test_no_walk_starts_in_range(self):
+        stay = CHASE.index("ai::ChooseChaseLaunch(ownSide, bot->GetDistance(obj), distance, true) == ai::ChaseLaunch::Stay")
+        self.assertLess(stay, CHASE.index("mm.MoveChase((Unit*)obj, distance, angle);"))
+        # Before the sinking-floor walk too, which would step out to the slot.
+        self.assertLess(stay, CHASE.index("clampedTargetZ"))
+
+    def test_walk_ends_on_arrival(self):
+        reach = read("ai/playerbot/strategy/actions/ReachTargetActions.cpp")
+        start = reach.index("void ai::RangedReachWalkSupervise(")
+        watch = reach[start:reach.index("if (!lm.reachWalkSplineId)", start)]
+        self.assertIn("ai::ChooseChaseLaunch(true, bot->GetDistance(chased), lm.ownSideChaseRange, true)", watch)
+        self.assertIn("sServerFacade.GetChaseTarget(bot) != chased", watch)
+        self.assertIn("ai->StopMoving();", watch)
+        self.assertNotIn("MoveChase", watch)
+        self.assertIn("chaseState.ownSideChaseTarget = ownSide ? obj->GetGUID() : ObjectGuid();", CHASE)
 
     def test_out_of_sight_walk_reads_no_angle(self):
         start = CHASE.index("if (distanceToTarget > sPlayerbotAIConfig.sightDistance ||")

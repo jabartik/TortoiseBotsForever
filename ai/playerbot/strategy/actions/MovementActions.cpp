@@ -5944,8 +5944,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     if (angle > 20)
         angle = 0;
 
-    // AiPlayerbot.RangedChaseOwnSide: a ranged bot or healer gives the core no chase angle (it would walk round its target
-    // whenever that turns); `angle` is then its own side, which the guards below plan against.
+    // AiPlayerbot.RangedChaseOwnSide: a ranged bot or healer walks to the slot on its own side, not to the caller's angle;
+    // the guards below plan against that slot and the core walks to it. The walk ends where he has range and sight.
     bool ownSide = false;
     if (sPlayerbotAIConfig.rangedChaseOwnSide)
     {
@@ -6229,6 +6229,16 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     bot->SetSelection(obj->GetGUID()); //Needed to keep chase going in combat.
     bot->Attack((Unit*)obj, false); //Needed to keep chase going in combat.
 
+    // An own-side walk is only for a member out of range (sight is settled above): otherwise he stays where he is. A walk
+    // that starts is watched and ended on arrival (RangedReachWalkSupervise).
+    LastMovement& chaseState = AI_VALUE(LastMovement&, "last movement");
+    chaseState.ownSideChaseTarget = ObjectGuid();
+    if (ai::ChooseChaseLaunch(ownSide, bot->GetDistance(obj), distance, true) == ai::ChaseLaunch::Stay)
+    {
+        ai->StopMoving();
+        return true;
+    }
+
     // #1265 ledge hold v3: the walk to the target is tested as the dispatch tests a route, before the sinking-floor MoveTo and the core
     // chase below (the chase is no dispatch, so the route test never sees it), in and out of combat. A refusal RETURNS: a refused
     // MoveTo must not fall through to the core chase.
@@ -6288,12 +6298,9 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
         }
     }
 
-    if (distance <= 0.0f)
-        mm.MoveChase((Unit*)obj);
-    else if (ownSide)
-        mm.MoveChase((Unit*)obj, ChaseRange(distance));
-    else
-        mm.MoveChase((Unit*)obj, distance, angle);
+    chaseState.ownSideChaseTarget = ownSide ? obj->GetGUID() : ObjectGuid();
+    chaseState.ownSideChaseRange = distance;
+    if (distance <= 0.0f) mm.MoveChase((Unit*)obj); else mm.MoveChase((Unit*)obj, distance, angle);
     float dist = sServerFacade.GetDistance2d(bot, obj);
     float distDiff = dist > distance ? dist - distance : 0.f;
     sLog.outDetail("[BOT CHASE] %s -> %s: dist=%.1f target=%.1f wait=%.2f (MoveChase)",

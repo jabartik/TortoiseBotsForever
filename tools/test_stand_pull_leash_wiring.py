@@ -858,20 +858,19 @@ class StandLeashPolicyWiringTest(unittest.TestCase):
         # every branch that starts, keeps or re-targets a chase, spline or jump is behind the gate (the far branch before it is a MoveTo,
         # guarded by MoveTo2's own judge)
         for branch in ("HoldChaseOutOfMagma(", "init.MovebyPath(pointsArray);", "mm.MoveChase((Unit*)obj);", "mm.MoveChase((Unit*)obj, distance, angle);",
-                       "mm.MoveChase((Unit*)obj, ChaseRange(distance));",
                        'DoSpecificAction("jump::chase"',
                        "if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)\n    {\n        if (!bot->IsStopped()"):
             self.assertIn(branch, chase, branch)
             self.assertGreater(chase.index(branch), gate, branch)
         far = chase.index("return MoveTo(targetPosition.GetMapId(), farX, farY, farZ);")
         self.assertLess(far, gate)
-        # no other site in the guarded actions starts a core chase: the only MoveChase calls are ChaseTo's three and the magma ring chase's two
+        # no other site in the guarded actions starts a core chase: the only MoveChase calls are ChaseTo's two and the magma ring chase's two
         # (which ChaseTo reaches only behind the gate)
         import re
         for name in ("MovementActions.cpp", "ReachTargetActions.cpp", "ReachTargetActions.h", "AttackAction.cpp", "FollowActions.cpp"):
             text = (ROOT / "ai/playerbot/strategy/actions" / name).read_text()
             calls = len(re.findall(r"\bmm\.MoveChase\(|GetMotionMaster\(\)->MoveChase\(", text))
-            self.assertEqual(calls, {"MovementActions.cpp": 5}.get(name, 0), name)
+            self.assertEqual(calls, {"MovementActions.cpp": 4}.get(name, 0), name)
         magma = body(self.MOVE, "bool MovementAction::HoldMeleeChaseOutOfMagma(")
         self.assertIn("mm.MoveChase(chased, offset, chaseAngle)", magma)
         self.assertEqual(self.MOVE.count("HoldChaseOutOfMagma(obj, distance, angle)"), 1)   # ChaseTo is its only caller
