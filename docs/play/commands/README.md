@@ -160,8 +160,6 @@ The addon talks to the server as addon messages prefixed `TBM`, and the server a
 
 The words a bot obeys by whisper or party chat, their tiers and their parameters are on the [Whisper Commands](whispers.md) page. On a server that turns on `TortoiseBots.World.GuildAcceptPlayers`, a guildless player can also ask a bot of a bot-run guild for an invite by whispering it `ginv`, `can i join` or `invite me`; that request is answered before the command list and has no tier. The `.bot command <BotName> <words>` proxy hands the words to that bot through the same path as a whisper, so a macro can route an order without addressing the bot ([Whisper Commands](whispers.md#the-bot-command-proxy)).
 
-`spells` sends up to 50 rows for chat commands. The spell panel gets the full list over the native addon channel.
-
 ## Party-wide commands elsewhere
 
 The party action, commander and hiring pages describe the full design. Where a page describes a command you cannot find in this index, this page is the current list for the ForeverCore build.

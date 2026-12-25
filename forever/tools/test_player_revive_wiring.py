@@ -66,7 +66,7 @@ class Wiring(unittest.TestCase):
         self.conf = read(ROOT / "forever" / "conf" / "tortoisebots.conf.dist")
 
     def test_dispatch_routes_revive(self):
-        body = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest, bool fromAddon\)\s*\{")
+        body = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
         self.assertIn('verb == "revive"', body)
         self.assertIn("HandleRevive(player, caller, scope, AfterFirstWord(rest))", body)
 
@@ -198,7 +198,7 @@ class Wiring(unittest.TestCase):
         # paths may block the world thread on the login DB (a slow one would stall every player's update).
         scope = function_body(self.cpp, r"OwnerScope ScopeOf\(Player const\* player, bool freshLink = true\)\s*\{")
         self.assertIn("if (freshLink && !scope.Owns(session->GetAccountId()))", scope)
-        dispatch = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest, bool fromAddon\)\s*\{")
+        dispatch = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
         self.assertIn('verb == "revive" || verb == "summon"', dispatch)
         self.assertIn("ScopeOf(player, !cachedOwnership)", dispatch)
         facts = function_body(self.cpp, r"BotFacts FactsOf\(Player\* requester, Player\* bot, OwnerScope const& scope\)\s*\{")

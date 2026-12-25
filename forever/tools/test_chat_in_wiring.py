@@ -168,9 +168,9 @@ def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, 
         raise AssertionError("TbChatIn.h lacks StillAuthorized (the delivery-time authority check)")
     if "verdict = Judge(facts);" not in code:
         raise AssertionError("TbChatIn.cpp must decide with Judge(facts)")
-    if "Verdict Hear(Player* bot, Player* sender, unsigned kind, std::string const& text, bool fromAddon)" not in code:
+    if "Verdict Hear(Player* bot, Player* sender, unsigned kind, std::string const& text)" not in code:
         raise AssertionError("TbChatIn.cpp lacks Hear (the `.tb hear` entry)")
-    if "return Consider(bot, sender, kind, LANG_UNIVERSAL, text, true, true, fromAddon);" not in code:
+    if "return Consider(bot, sender, kind, LANG_UNIVERSAL, text, true);" not in code:
         raise AssertionError("Hear must go through the same Consider with injected=true")
     if "Verdict const verdict = Hear(bot, sender, kind, text);" not in cmd_cpp:
         raise AssertionError("`.tb hear` must call chatin::Hear")
@@ -204,7 +204,7 @@ def check(hook_cpp, hook_h, cmd_cpp, cmd_h, brain, factory, context, generator, 
         raise AssertionError("a line dropped at the drain must be counted")
     if "chatin::StillAuthorized(brain->bot, sender)" not in brain:
         raise AssertionError("the drain must revalidate the sender's authority before the command runs")
-    if "brain->ai->HandleCommand(line.kind, line.text, *sender, line.lang, line.fromAddon);" not in brain:
+    if "brain->ai->HandleCommand(line.kind, line.text, *sender, line.lang);" not in brain:
         raise AssertionError("the drain must hand the line to PlayerbotAI::HandleCommand")
     if "chatin::InboxCapacity" not in brain:
         raise AssertionError("the drain bound must be the inbox capacity, not a second copy of 16")

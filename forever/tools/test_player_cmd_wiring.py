@@ -71,24 +71,24 @@ class Wiring(unittest.TestCase):
         self.assertIn("bool OnCommand(Player* player, std::string_view command) override", self.cpp)
 
     def test_module_off_leaves_the_command_to_the_core(self):
-        body = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest, bool fromAddon\)\s*\{")
+        body = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
         self.assertIn("BotMgr::Instance().Enabled()", body)
         self.assertIn("engine::Built()", body)
         self.assertIn("return false;", body)                       # TortoiseBots.Enable = 0 or no engine: the core's answer stands
         gate = body.index("engine::Built()")
         self.assertLess(body.index("return false;"), body.index("Say(", gate) if "Say(" in body[gate:] else len(body))
         # The header names the same contract.
-        self.assertIn("bool Dispatch(Player* player, std::string_view rest, bool fromAddon = false);", self.hdr)
+        self.assertIn("bool Dispatch(Player* player, std::string_view rest);", self.hdr)
 
     def test_gm_is_the_rbac_permission(self):
-        body = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest, bool fromAddon\)\s*\{")
+        body = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
         self.assertIn("HasPermission(rbac::RBAC_PERM_COMMAND_GM)", body)
         # `.bot` never grants more than `.tb`: the legacy security level is not the test here.
         source = strip_comments(self.cpp)
         self.assertNotIn("GetSecurity()", source)
 
     def test_players_off_keeps_the_gm_path(self):
-        body = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest, bool fromAddon\)\s*\{")
+        body = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
         self.assertIn("!s_commands && !caller.gm", body)
         self.assertIn('"players-off"', body)
 
@@ -150,7 +150,7 @@ class Wiring(unittest.TestCase):
         # D-1 amendment (2026-11-22): a requester owns a bot when the bot character's game account belongs to the
         # requester's Battle.net account. The caller's Battle.net id is its session's; a logged-in bot's own is cached at its
         # login, and revive/summon read no login DB on the world thread, never a raw game-account compare.
-        dispatch = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest, bool fromAddon\)\s*\{")
+        dispatch = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
         self.assertIn("GetSession()->GetBattlenetAccountId()", dispatch)
         self.assertIn("OwnerScope const scope = ScopeOf(player, !cachedOwnership)", dispatch)
         scope = function_body(self.cpp, r"OwnerScope ScopeOf\(Player const\* player, bool freshLink = true\)\s*\{")
@@ -230,7 +230,7 @@ class Wiring(unittest.TestCase):
         off = self.cpp.split("#else", 1)[1]
         self.assertIn("void LoadConfig()", off)
         self.assertIn("void AddScripts()", off)
-        self.assertIn("bool Dispatch(Player*, std::string_view, bool) { return false; }", off)
+        self.assertIn("bool Dispatch(Player*, std::string_view) { return false; }", off)
 
 
     # ---- R2: add, logout, follow, stay, attack, flee, owned login, battlenet id ----
@@ -325,7 +325,7 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("Decide(caller, facts, Tier::Owner)", logout)
         self.assertIn("you may not log that bot out", logout)
         # `.bot remove` is the same handler.
-        dispatch = function_body(cmd, r"bool Dispatch\(Player\* player, std::string_view rest, bool fromAddon\)\s*\{")
+        dispatch = function_body(cmd, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
         self.assertIn('if (verb == "logout" || verb == "remove")', dispatch)
         self.assertIn("HandleLogout(player, caller, scope, AfterFirstWord(rest))", dispatch)
 

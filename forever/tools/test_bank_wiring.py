@@ -136,7 +136,7 @@ class BankWiring(unittest.TestCase):
         self.assertIn('addon::RegisterVerb("command", &HandleCommand)', verbs)
         self.assertIn('RunVerb("command", requester, args)', verbs)
         proxy = text(SRC / "host/player/TbPlayerCmd.cpp")
-        self.assertIn("chatin::Hear(bot, player, chatin::KindWhisper, request.words, fromAddon)", proxy)
+        self.assertIn("chatin::Hear(bot, player, chatin::KindWhisper, request.words)", proxy)
         self.assertIn("command <bot> bank", text(ROOT / "docs/play/commands/addon.md"))
 
 

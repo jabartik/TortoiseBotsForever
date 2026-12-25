@@ -279,18 +279,18 @@ bool ListSpellsAction::Execute(Event& event)
     ai->TellPlayer(requester, "=== Spells ===");
     spells.sort(CompareSpells);
 
-    bool const fromAddon = event.IsAddonCommand();
-    std::size_t const rowLimit = fromAddon ? spells.size() : 50;
+    // Above any class's list of highest ranks, so the addon's spell panel gets every row.
+    constexpr std::size_t kMaxRows = 150;
     std::size_t sent = 0;
     for (auto const& spell : spells)
     {
-        if (sent == rowLimit)
+        if (sent++ == kMaxRows)
+        {
+            ai->TellPlayerNoFacing(requester, std::to_string(spells.size() - kMaxRows) + " more...");
             break;
-        ai->TellPlayerNoFacing(requester, spell.second, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, !fromAddon);
-        ++sent;
+        }
+        ai->TellPlayerNoFacing(requester, spell.second, PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, true, false);
     }
-    if (sent < spells.size())
-        ai->TellPlayerNoFacing(requester, std::to_string(spells.size() - sent) + " more...");
 
     return true;
 }

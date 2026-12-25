@@ -3381,8 +3381,8 @@ void PlayerbotAI::OnResurrected()
     }
 }
 
-ChatCommandHolder::ChatCommandHolder(std::string command, Player* owner, uint32 type, time_t time, bool fromAddon)
-    : command(command), ownerGuid(owner ? owner->GetGUID() : ObjectGuid::Empty), type(type), time(time), fromAddon(fromAddon)
+ChatCommandHolder::ChatCommandHolder(std::string command, Player* owner, uint32 type, time_t time)
+    : command(command), ownerGuid(owner ? owner->GetGUID() : ObjectGuid::Empty), type(type), time(time)
 {
 }
 
@@ -3411,7 +3411,7 @@ void PlayerbotAI::HandleCommands()
             continue;
         }
 
-        if (!helper.ParseChatCommand(command, owner, holder.IsAddonCommand()) && holder.GetType() == CHAT_MSG_WHISPER)
+        if (!helper.ParseChatCommand(command, owner) && holder.GetType() == CHAT_MSG_WHISPER)
         {
             // A real player's unrecognized whisper answers; bot-to-bot orders and
             // party chatter stay quiet.
@@ -3985,7 +3985,7 @@ bool PlayerbotAI::CheckBotCommandAuth(Player& fromPlayer, std::string const& com
     return false;
 }
 
-void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fromPlayer, const uint32 lang, bool fromAddon)
+void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fromPlayer, const uint32 lang)
 {
     std::string filtered = text;
     StripGmBadgeColor(filtered);
@@ -4014,7 +4014,7 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
         split(commands, filtered, sPlayerbotAIConfig.commandSeparator.c_str());
         for (std::vector<std::string>::iterator i = commands.begin(); i != commands.end(); ++i)
         {
-            HandleCommand(type, *i, fromPlayer, LANG_UNIVERSAL, fromAddon);
+            HandleCommand(type, *i, fromPlayer);
         }
         return;
     }
@@ -4149,7 +4149,7 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
                 index++;
             }
         }
-        ChatCommandHolder cmd(remaining, &fromPlayer, type, time(0) + index, fromAddon);
+        ChatCommandHolder cmd(remaining, &fromPlayer, type, time(0) + index);
         chatCommands.push(cmd);
     }
     else if (filtered == "reset")
@@ -4203,7 +4203,7 @@ void PlayerbotAI::HandleCommand(uint32 type, const std::string& text, Player& fr
                fromPlayer.GetName().c_str(),
                (unsigned)type,
                filtered.c_str());
-        ChatCommandHolder cmd(filtered, &fromPlayer, type, 0, fromAddon);
+        ChatCommandHolder cmd(filtered, &fromPlayer, type);
         chatCommands.push(cmd);
 
         // The queue is read on the bot's next AI step, which a meal or another downtime may hold back for half a

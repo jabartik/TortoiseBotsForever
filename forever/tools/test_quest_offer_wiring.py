@@ -200,7 +200,7 @@ def check_host_service(src):
 
 def check_optout_command(src):
     cmd = src[PLAYER_CMD]
-    dispatch = func(cmd, "bool Dispatch(Player* player, std::string_view rest, bool fromAddon)")
+    dispatch = func(cmd, "bool Dispatch(Player* player, std::string_view rest)")
     offers_branch = 'if (verb == "offers")\n        return HandleOffers(player, AfterFirstWord(rest));'
     assert offers_branch in dispatch, "`offers` is a verb"
     assert dispatch.index(offers_branch) < dispatch.index("if (!s_commands"), \

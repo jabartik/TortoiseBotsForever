@@ -104,7 +104,7 @@ class Wiring(unittest.TestCase):
         self.unit = read(TEST)
 
     def test_dispatch_and_help(self):
-        dispatch = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest, bool fromAddon\)\s*\{")
+        dispatch = function_body(self.cpp, r"bool Dispatch\(Player\* player, std::string_view rest\)\s*\{")
         self.assertIn('if (verb == "goto")', dispatch)
         self.assertIn("HandleGoto(player, caller, scope, AfterFirstWord(rest))", dispatch)
         help_body = function_body(self.cpp, r"bool HandleHelp\(Player\* player, Caller const& caller\)")

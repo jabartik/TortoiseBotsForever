@@ -340,22 +340,19 @@ class ChatCommandHolder
 {
 public:
     // Keeps the sender's GUID, never the Player: a command can wait (a delayed one for many seconds) while he logs out.
-    ChatCommandHolder(std::string command, Player* owner = NULL, uint32 type = CHAT_MSG_WHISPER, time_t time = 0,
-        bool fromAddon = false);
+    ChatCommandHolder(std::string command, Player* owner = NULL, uint32 type = CHAT_MSG_WHISPER, time_t time = 0);
 
 public:
     std::string GetCommand() { return command; }
     ObjectGuid GetOwnerGuid() { return ownerGuid; }
     uint32 GetType() { return type; }
     time_t GetTime() { return time; }
-    bool IsAddonCommand() const { return fromAddon; }
 
 private:
     std::string command;
     ObjectGuid ownerGuid;
     uint32 type;
     time_t time;
-    bool fromAddon;
 };
 
 class PlayerbotAI : public PlayerbotAIBase
@@ -515,8 +512,7 @@ public:
     // World thread. Returns how many queued commands were dropped.
     size_t DropQueuedMovementOrders();
 	std::string HandleRemoteCommand(std::string command);
-    void HandleCommand(uint32 type, const std::string& text, Player& fromPlayer, const uint32 lang = LANG_UNIVERSAL,
-        bool fromAddon = false);
+    void HandleCommand(uint32 type, const std::string& text, Player& fromPlayer, const uint32 lang = LANG_UNIVERSAL);
 	void HandleBotOutgoingPacket(const WorldPacket& packet);
     // Issue #382: drop a queued outgoing packet (e.g. the provisioning level-up echo).
     void DropQueuedOutgoingOpcode(uint16 opcode) { botOutgoingPacketHandlers.DropQueuedOpcode(opcode); }

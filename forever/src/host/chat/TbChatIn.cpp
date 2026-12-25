@@ -108,8 +108,7 @@ bool HasBrain(ObjectGuid bot)
 }
 
 // Judge one line for one bot; an accepted line joins the bot's inbox. Returns the verdict (the hook ignores it, `.tb hear` prints it).
-Verdict Consider(Player* bot, Player* sender, unsigned kind, unsigned lang, std::string const& text,
-    bool injected, bool sameSubGroup = true, bool fromAddon = false)
+Verdict Consider(Player* bot, Player* sender, unsigned kind, unsigned lang, std::string const& text, bool injected, bool sameSubGroup = true)
 {
     Verdict verdict;
     if (!bot || !sender)
@@ -139,7 +138,6 @@ Verdict Consider(Player* bot, Player* sender, unsigned kind, unsigned lang, std:
         line.lang = lang;
         line.text = text;
         line.injected = injected;
-        line.fromAddon = fromAddon;
         box.inbox.Push(line);
     }
     return verdict;
@@ -317,7 +315,7 @@ void Forget(ObjectGuid bot)
     Boxes().erase(KeyOf(bot));
 }
 
-Verdict Hear(Player* bot, Player* sender, unsigned kind, std::string const& text, bool fromAddon)
+Verdict Hear(Player* bot, Player* sender, unsigned kind, std::string const& text)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
     // #14: `.tb hear` runs the object-word claim a real line gets, so the manual test exercises it; a claimed line is answered,
@@ -338,7 +336,7 @@ Verdict Hear(Player* bot, Player* sender, unsigned kind, std::string const& text
         return claimed;
     }
 #endif
-    return Consider(bot, sender, kind, LANG_UNIVERSAL, text, true, true, fromAddon);
+    return Consider(bot, sender, kind, LANG_UNIVERSAL, text, true);
 }
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1

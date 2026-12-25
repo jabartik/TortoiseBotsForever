@@ -2058,7 +2058,7 @@ std::string LifecycleWord(ObjectGuid guid)
 // `.bot command <bot> <words>`: TB's whisper proxy. The named bot is resolved with the order tier, then the words enter the
 // bot's chat inbox through the same admission rule a real whisper passes, so the bot answers as if whispered. A line that
 // rule drops is refused here with its own code instead of disappearing.
-bool HandleCommandProxy(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail, bool fromAddon)
+bool HandleCommandProxy(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
 {
     playercmd::ForwardRequest const request = playercmd::ParseForward(tail);
     if (!request.ok)
@@ -2088,7 +2088,7 @@ bool HandleCommandProxy(Player* player, Caller const& caller, OwnerScope const& 
             Say(player, "TortoiseBots: command " + bot->GetName() + ": ok " + result->text);
         return true;
     }
-    chatin::Verdict const delivered = chatin::Hear(bot, player, chatin::KindWhisper, request.words, fromAddon);
+    chatin::Verdict const delivered = chatin::Hear(bot, player, chatin::KindWhisper, request.words);
     // `claimed` means a host answer took the line before the engine (a guild join request, an object word): it was
     // answered, so the proxy reports it forwarded rather than refused.
     if (!delivered.accepted() && delivered.code != chatin::Code::Claimed)
@@ -2392,7 +2392,7 @@ Outcome BindOwnParty(Player* player, std::string const& lead)
 }
 }
 
-bool Dispatch(Player* player, std::string_view rest, bool fromAddon)
+bool Dispatch(Player* player, std::string_view rest)
 {
     if (!player)
         return false;
@@ -2498,7 +2498,7 @@ bool Dispatch(Player* player, std::string_view rest, bool fromAddon)
     if (verb == "stats")
         return HandleStats(player, caller, scope, AfterFirstWord(rest));
     if (verb == "command")
-        return HandleCommandProxy(player, caller, scope, AfterFirstWord(rest), fromAddon);
+        return HandleCommandProxy(player, caller, scope, AfterFirstWord(rest));
     if (verb == "status")
         return HandleStatus(player, caller, scope, AfterFirstWord(rest));
     if (verb == "lease")
@@ -2691,7 +2691,7 @@ namespace player
 {
 void LoadConfig() { }
 void AddScripts() { }
-bool Dispatch(Player*, std::string_view, bool) { return false; }
+bool Dispatch(Player*, std::string_view) { return false; }
 Verdict CallerVerdict(Player*, Player*, Tier) { return Verdict::NotYours; }
 bool CallerOwnsBotForChat(Player const&, Player const&) { return false; }
 void UpdateSummonAsks() { }

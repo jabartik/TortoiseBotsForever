@@ -10,7 +10,7 @@ namespace ai
     public:
         ExternalEventHelper(AiObjectContext* aiObjectContext) : aiObjectContext(aiObjectContext) {}
 
-        bool ParseChatCommand(std::string command, Player* owner = NULL, bool fromAddon = false)
+        bool ParseChatCommand(std::string command, Player* owner = NULL)
         {
             std::string linkCommand = ChatHelper::parseValue("command", command);
             bool forceCommand = false;
@@ -21,7 +21,7 @@ namespace ai
                 forceCommand = true;
             }
 
-            if (HandleCommand(command, "", owner, forceCommand, fromAddon))
+            if (HandleCommand(command, "", owner, forceCommand))
                 return true;
 
             size_t i = std::string::npos;
@@ -36,7 +36,7 @@ namespace ai
 
                 i = found - 1;
 
-                if (HandleCommand(name, param, owner, forceCommand, fromAddon))
+                if (HandleCommand(name, param, owner, forceCommand))
                     return true;
             }
 
@@ -45,14 +45,14 @@ namespace ai
 
             if (command.find("Hvalue:help") != std::string::npos || command.find("[h:") != std::string::npos)
             {
-                HandleCommand("help", command, owner, false, fromAddon);
+                HandleCommand("help", command, owner);
                 return true;
             }
 
             if (owner->GetSession() && HasNetworkTransportCompat(owner->GetSession()))
             {
-                HandleCommand("c", command, owner, false, fromAddon);
-                HandleCommand("t", command, owner, false, fromAddon);
+                HandleCommand("c", command, owner);
+                HandleCommand("t", command, owner);
             }
             return true;
         }
@@ -79,17 +79,16 @@ namespace ai
             return true;
         }
 
-        bool HandleCommand(std::string name, std::string param, Player* owner = NULL, bool forceCommand = false,
-            bool fromAddon = false)
+        bool HandleCommand(std::string name, std::string param, Player* owner = NULL, bool forceCommand = false)
         {
             Trigger* trigger = aiObjectContext->GetTrigger(name);
             if (!trigger)
                 return false;
 
             if(!forceCommand)
-                trigger->ExternalEvent(param, owner, fromAddon);
+                trigger->ExternalEvent(param, owner);
             else
-                trigger->ExternalEventForce(param, owner, fromAddon);
+                trigger->ExternalEventForce(param, owner);
             trigger->SetExternalEvent(true);
             return true;
         }

@@ -27,13 +27,12 @@ namespace ai
 
 	public:
         virtual Event Check();
-        virtual void ExternalEvent(std::string param, Player* owner = NULL, bool fromAddon = false) {}
+        virtual void ExternalEvent(std::string param, Player* owner = NULL) {}
         virtual void ExternalEvent(WorldPacket &packet, Player* owner = NULL) {}
-        virtual void ExternalEventForce(std::string param, Player* owner = NULL, bool fromAddon = false)
+        virtual void ExternalEventForce(std::string param, Player* owner = NULL)
         {
             this->param = param;
             this->owner = owner;
-            this->fromAddon = fromAddon;
             this->triggered = true;
         }
         virtual bool IsActive() { return false; }
@@ -45,7 +44,7 @@ namespace ai
         void SetExternalEvent(bool value) { externalEvent = value; }
         virtual NextAction** getHandlers() { return NULL; }
         void Update() {}  //Nonfunctional see AiObjectContext::Update() to enable.
-        virtual void Reset() { triggered = false; externalEvent = false; fromAddon = false; }
+        virtual void Reset() { triggered = false; externalEvent = false; }
         virtual Unit* GetTarget();
         virtual Value<Unit*>* GetTargetValue();
         virtual std::string GetTargetName() { return "self target"; }
@@ -86,7 +85,6 @@ namespace ai
         std::string param;
         bool triggered;
         bool externalEvent = false;
-        bool fromAddon = false;
         Player* owner = nullptr;
 	};
 

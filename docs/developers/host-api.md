@@ -123,8 +123,6 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 | TBM addon messages | `host/TbAddonChannel.cpp` plus the `TbAddon*` verb services | Prefix `TBM`; bounded queue; a separate world `OnUpdate` drain; Send/Ack/Err answers. |
 | Bot chat | `host/chat/TbChatIn.cpp` | `PlayerScript::OnChat` copies the line; the engine's `chat` strategy turns registered words into triggers/actions. |
 
-The native addon `command` verb forwards its source through the bot inbox to the chat action. The spell list action uses that source to send every row for the spell panel and cap chat replies at 50 rows.
-
 `.bot` and `.tb` are separate surfaces: `.tb` is the server operator's/test surface, `.bot` is the player's. Do not document one as the other.
 
 The `.bot dungeon` order takes its landing and same-map outside portal from the meeting stone, safe location and exit data.

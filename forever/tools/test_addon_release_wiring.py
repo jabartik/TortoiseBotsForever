@@ -63,39 +63,13 @@ class AddonReleaseWiring(unittest.TestCase):
         self.assertIn("out << spellLink", builder)
         self.assertLess(builder.index("out << spellLink"), builder.index("out << chat->formatItem(proto)"))
         self.assertIn("kMaxLineBytes", builder)
-    def test_spells_only_uncaps_addon_requests(self):
+    def test_spells_send_up_to_150_rows(self):
         action = ROOT / "ai/playerbot/strategy/actions/ListSpellsAction.cpp"
-        execute = body(action, "bool ListSpellsAction::Execute(", "\n}\n")
-        self.assertIn("bool const fromAddon = event.IsAddonCommand();", execute)
-        self.assertIn("rowLimit = fromAddon ? spells.size() : 50", execute)
-        self.assertIn("if (sent == rowLimit)\n            break;", execute)
-        self.assertIn("PLAYERBOT_SECURITY_ALLOW_ALL, true, !fromAddon", execute)
-        self.assertIn('if (sent < spells.size())\n        ai->TellPlayerNoFacing(requester, '
-                      'std::to_string(spells.size() - sent) + " more...");', execute)
-
-    def test_spell_request_source_survives_addon_and_chat_queues(self):
-        verbs = body(HOST / "TbAddonVerbs.cpp", "void RunVerb(", "void HandleAdd(")
-        commands = HOST / "player/TbPlayerCmd.cpp"
-        proxy = body(commands, "bool HandleCommandProxy(", "bool HandleStatus(")
-        ingress = HOST / "chat/TbChatIn.cpp"
-        self.assertIn("player::Dispatch(requester, rest, true)", verbs)
-        self.assertIn("Dispatch(Player* player, std::string_view rest, bool fromAddon = false)",
-                      (HOST / "player/TbPlayerCmd.h").read_text())
-        self.assertIn("HandleCommandProxy(player, caller, scope, AfterFirstWord(rest), fromAddon)", commands.read_text())
-        self.assertIn("chatin::Hear(bot, player, chatin::KindWhisper, request.words, fromAddon)", proxy)
-        self.assertIn("line.fromAddon = fromAddon;", body(ingress, "Verdict Consider(", "void Queue("))
-        self.assertIn("Consider(receiver, sender, line.kind, line.lang, line.text, false);", ingress.read_text())
-        self.assertIn("bool fromAddon = false", (HOST / "chat/TbChatIn.h").read_text())
-        deliver = body(HOST / "TbEngineBrain.cpp", "void DeliverChat(", "void DeliverCastResults(")
-        self.assertIn("HandleCommand(line.kind, line.text, *sender, line.lang, line.fromAddon)", deliver)
-        ai = ROOT / "ai/playerbot"
-        self.assertIn("ParseChatCommand(command, owner, holder.IsAddonCommand())", (ai / "PlayerbotAI.cpp").read_text())
-        self.assertIn("ExternalEvent(param, owner, fromAddon)", (ai / "strategy/ExternalEventHelper.h").read_text())
-        self.assertIn("Event(getName(), param, owner, fromAddon)",
-                      (ai / "strategy/triggers/ChatCommandTrigger.h").read_text())
-        event = (ai / "strategy/Event.h").read_text()
-        self.assertIn("fromAddon(other.fromAddon)", event)
-        self.assertIn("fromAddon = other.fromAddon;", event)
+        execute = action.read_text().split("bool ListSpellsAction::Execute(", 1)[1]
+        self.assertIn("kMaxRows = 150", execute)
+        self.assertIn("if (sent++ == kMaxRows)", execute)
+        self.assertIn('" more..."', execute)
+        self.assertIn("PLAYERBOT_SECURITY_ALLOW_ALL, true, false", execute)
 
     def test_run_status_keeps_the_count_in_the_released_layout_format(self):
         status = body(HOST / "TbAddonInfo.cpp", "void HandleRunStatus(", "void HandleRunHere(")
