@@ -15,6 +15,7 @@
 #include "runtime/policy/class/JudgementUpkeepPolicy.h"
 #include "runtime/policy/class/ProtStrikePolicy.h"
 #include "runtime/policy/class/HolyMeleeWeavePolicy.h"
+#include "runtime/policy/class/PaladinStunPolicy.h"
 
 using namespace ai;
 
