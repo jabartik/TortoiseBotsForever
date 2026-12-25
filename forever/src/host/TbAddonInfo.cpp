@@ -54,6 +54,7 @@ Feature const kFeatures[] = {
     { "quest-group-offer", "TortoiseBots.World.QuestGroupOffer", true, 0, "Quest group offers" },
     { "texts-localize", "TortoiseBots.Texts.Localize", true, 0, "Bot whispers in your language" },
     { "bot-texts", "TortoiseBots.BotTexts.Enable", true, 0, "Bot reply lines" },
+    { "party-chat", "TortoiseBots.PartyChat.Enable", true, 1, "Party chat lines" },
     { "max-bots", "TortoiseBots.Player.MaxBots", false, 4, "Bots per player" },
     { "ritual-fill", "TortoiseBots.RitualFill.Enable", true, 0, "Bots fill multi-user objects" },
     { "ritual-fill-range", "TortoiseBots.RitualFill.Range", false, 30, "Fill range (yd)" },

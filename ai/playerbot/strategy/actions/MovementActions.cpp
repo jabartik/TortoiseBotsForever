@@ -6751,7 +6751,7 @@ bool MovementAction::Flee(Unit *target)
         float rx, ry, rz;
         if (!manager.CalculateDestination(&rx, &ry, &rz, &fleeMovement.fleeFailures, nowMs))
         {
-            ai->TellError(GetMaster(), "Nowhere to flee");
+            ai->TellDebug(GetMaster(), "Nowhere to flee", "debug move");
             return false;
         }
 

@@ -2815,14 +2815,35 @@ TortoiseBots.Texts.Localize = 0
 #        Description: Load the engine's own reply lines from the world table `ai_playerbot_texts` (the 52 rows shipped
 #                     in forever/sql/world/2026_11_27_00_tortoisebots_bot_texts.sql): the quest answers, the equip, loot
 #                     and use replies, the stay, grind and attack lines and the travel waits. The rows are English; a
-#                     name with several rows answers one at random. With 0 the table is not read: every lookup answers
-#                     the empty text, so those reply lines are not sent; a placeholder lookup still answers the
-#                     engine's literal English lines, never an internal key. Read when the bot engine loads its configuration (a restart applies a
-#                     change).
+#                     name with several rows answers one at random. With 0 the engine's own reply lines are not sent: every
+#                     lookup answers the empty text (a placeholder lookup still answers the engine's literal English
+#                     lines, never an internal key). The table is still read for the party chat lines while
+#                     TortoiseBots.PartyChat.Enable is 1. Read when the bot engine loads its configuration (a restart
+#                     applies a change).
 #        Default:     0
 #
 
 TortoiseBots.BotTexts.Enable = 0
+
+#    --- Party chat ---
+#
+#    TortoiseBots.PartyChat.Enable
+#        Description: Bots tell the real players of their party what they are doing, in party chat only: a healer low on
+#                     mana when it starts to drink or is nearly out in a fight, other mana users starting to drink when
+#                     the player is far or leaving, a Ready line when the last drinking healer is over 80 %, a party
+#                     member's death (a bot who can raise first says `<name> is down.`; with no raiser one living bot
+#                     says nobody can raise), and a quest or key item taken for a later `.bot use`. Only a party with a
+#                     real player in the world hears anything; a group of bots alone is silent, and a raid with more
+#                     than five members hears only the healers' lines. On by default; with 0 no party chat text is sent
+#                     (the handout and release lines are texts too). The item-leaving loot rule is not a text: it keeps
+#                     running with the bots' loot behaviour (the `loot` behaviour toggle). Read at load, on
+#                     `.reload config` and at world start. The texts are rows of `ai_playerbot_texts`
+#                     (forever/sql/world/2026_12_24_18_tortoisebots_party_chat_texts.sql), read when the bot engine
+#                     loads its configuration.
+#        Default:     1
+#
+
+TortoiseBots.PartyChat.Enable = 1
 
 #
 #    --- Raid chat ---
