@@ -69398,6 +69398,96 @@ static void TestLeftToLaterRowIsNoUnitOfThePresentFight()
     }
 }
 
+// StandPullLeaveLaterRow, the read lists (#1319): 10485, left to the later row, stands in the row's patrollers, residue or
+// units as a spawn of this row's ring. Key on and fighting nobody: the row clears without him. Key off: it waits.
+// Fail-before: PatrollerToWaitFor, PackResidueOpenUnit and OpenUnits counted him.
+static void TestLeftToLaterRowInTheReadLists()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    RunTuning const saved = Tuning();
+    RunTuning on = saved;
+    on.standPullLeaveLaterRow = true;
+    Facts home = PatrolPullFacts(22.0f);
+    home.units.clear();
+    home.standPatrols.clear();
+    home.standPullOwnRead = {100};
+    home.standPullOwnAlive = {100};
+    home.packClearMarginYd = 10.0f;
+    PackSpawnFact dead;
+    dead.spawnId = 10481;
+    dead.entry = 10481;
+    dead.alive = false;
+    home.stepPackSpawns = {dead};
+    StandPullLaterRowFact row;
+    row.formation = 100;
+    row.spawnId = 10485;
+    row.entry = 10485;
+    row.leg = 4;
+    row.seq = 53;
+    home.standPullOwnLaterRow = {row};
+    UnitFact him = PatrolUnit(0x101, 10485, 20.0f, 100);
+    him.spawnId = 10485;
+    him.spawnOwned = true;
+    him.x = -12259.0f;
+    him.y = -1487.0f;
+
+    for (int list = 0; list < 3; ++list)
+    {
+        Facts f = home;
+        (list == 0 ? f.patrollers : list == 1 ? f.packResidue : f.units) = {him};
+        SetTuning(on);
+        Run r = Start(&plan, 1);
+        Tick(r, f);
+        CHECK(r.state == State::Running && r.step == 2);
+        CHECK(r.note.find("pack cleared") != std::string::npos);
+        SetTuning(saved);
+        Run off = Start(&plan, 1);
+        Tick(off, f);
+        CHECK(off.step == 1);
+    }
+
+    // Each pick and hold on its own; with the key off he is the present step's in all four.
+    for (bool leave : {true, false})
+    {
+        RunTuning tuning = on;
+        tuning.standPullLeaveLaterRow = leave;
+        SetTuning(tuning);
+        Run r = Start(&plan, 1);
+        Facts f = home;
+        f.units = {him};
+        CHECK((OpenUnits(r, f) == 0) == leave);
+        CHECK(Pullable(r, f, him) != leave);
+        CHECK(PackResidueOpenUnit(r, f, him) != leave);
+        CHECK(PatrollerToWaitFor(r, f, him) != leave);
+    }
+    SetTuning(on);
+    CHECK(UnitLeftToLaterRow(home, him));
+    UnitFact other = him;
+    other.spawnId = 10486;
+    CHECK(!UnitLeftToLaterRow(home, other));
+    UnitFact hitting = him;
+    hitting.engaged = true;
+    CHECK(!UnitLeftToLaterRow(home, hitting));
+    hitting.engaged = false;
+    hitting.hitsParty = true;
+    CHECK(!UnitLeftToLaterRow(home, hitting));
+    for (int way = 0; way < 3; ++way) // the engaged read, the party's attackers, a member's own list
+    {
+        Facts f = home;
+        if (way == 0)
+            f.engagedUnits = {him};
+        else if (way == 1)
+            f.partyAttackers = {him};
+        else
+        {
+            f.members = {Mem("Tanky", 0.0f)};
+            f.members.front().engaged = {him};
+        }
+        CHECK(!UnitLeftToLaterRow(f, him));
+    }
+    SetTuning(saved);
+}
+
 // Dire Maul West's gallery Spectres (Greater Invisibility 16380): the row's own formation is alive out of the read and
 // stealthed, so nothing of it can be pulled. The row is passed like a stealthed pack walked through (no 600 s wait, no
 // pause); it is passed from both places the away wait ran (the gate's out-of-sight hold with the point unseen, and the
@@ -130343,6 +130433,7 @@ int main()
     TestStandPullWaitsForItsFormationOutOfSight();
     TestStandPullAwayWaitPausesOnce();
     TestStandPullLeaveLaterRow();
+    TestLeftToLaterRowInTheReadLists();
     TestLeftToLaterRowIsNoUnitOfThePresentFight();
     TestStandPullPassesAStealthedOwnFormation();
     TestStandPullHoldWalksMembersBack();
