@@ -283,6 +283,44 @@ inline bool TotemOrderPassesGuards(bool playerOrdered, std::string const& totem,
     return playerOrdered || SavedOrderNamesTotem(totem, storedOrders);
 }
 
+// Own totems that hold the slot when another totem of the same element is
+// wanted and the action refuses to overwrite them (another air totem,
+// Flametongue over Searing, Magma over Flametongue, Healing Stream over Mana
+// Spring). Returns the candidate names to check via `has totem`.
+inline char const* const* TotemOtherBlockers(std::string const& totem, std::uint32_t& count)
+{
+    static char const* const air[] = {"windfury totem", "grace of air totem",
+        "grounding totem", "nature resistance totem", "windwall totem", "sentry totem"};
+    static char const* const flametongue[] = {"flametongue totem"};
+    static char const* const magma[] = {"magma totem"};
+    static char const* const healingStream[] = {"healing stream totem"};
+    for (char const* name : air)
+    {
+        if (totem == name)
+        {
+            count = 6;
+            return air;
+        }
+    }
+    if (totem == "searing totem")
+    {
+        count = 1;
+        return flametongue;
+    }
+    if (totem == "flametongue totem")
+    {
+        count = 1;
+        return magma;
+    }
+    if (totem == "mana spring totem")
+    {
+        count = 1;
+        return healingStream;
+    }
+    count = 0;
+    return nullptr;
+}
+
 // Why one slot of an explicit `drop` is refused at once (lasting reasons), or
 // None when it is queued. Passing waits — the shaman moving, the 4 s totem
 // stagger, another bot's buff claim — are the queued action's 60 s retry, not
@@ -294,8 +332,10 @@ enum class TotemDropRefusal : std::uint8_t
     NotTrained,
     NoTotemItem,
     Standing,
+    SlotHeld,
     BlockedByOrder,
     Covered,
+    NoMana,
     Dead,
     WrongClass
 };
@@ -306,8 +346,10 @@ struct TotemDropSlotFacts
     bool trained = false;
     bool hasTotemItem = false;
     bool standing = false;
+    bool slotHeld = false;
     bool blockedByOrder = false;
     bool covered = false;
+    bool hasMana = true;
 };
 
 inline TotemDropRefusal TotemDropRefuseReason(TotemDropSlotFacts const& facts)
@@ -320,10 +362,14 @@ inline TotemDropRefusal TotemDropRefuseReason(TotemDropSlotFacts const& facts)
         return TotemDropRefusal::NoTotemItem;
     if (facts.standing)
         return TotemDropRefusal::Standing;
+    if (facts.slotHeld)
+        return TotemDropRefusal::SlotHeld;
     if (facts.blockedByOrder)
         return TotemDropRefusal::BlockedByOrder;
     if (facts.covered)
         return TotemDropRefusal::Covered;
+    if (!facts.hasMana)
+        return TotemDropRefusal::NoMana;
     return TotemDropRefusal::None;
 }
 
@@ -344,8 +390,10 @@ inline char const* TotemDropRefusalCode(TotemDropRefusal reason)
     case TotemDropRefusal::NotTrained: return "unknown-spell";
     case TotemDropRefusal::NoTotemItem: return "no-item";
     case TotemDropRefusal::Standing: return "standing";
+    case TotemDropRefusal::SlotHeld: return "slot-held";
     case TotemDropRefusal::BlockedByOrder: return "blocked";
     case TotemDropRefusal::Covered: return "covered";
+    case TotemDropRefusal::NoMana: return "no-mana";
     case TotemDropRefusal::Dead: return "dead";
     case TotemDropRefusal::WrongClass: return "no-shaman";
     }
@@ -368,10 +416,14 @@ inline std::string TotemDropRefusalText(std::string const& botName, TotemDropRef
         return botName + " has no usable totem item for " + totem + ".";
     case TotemDropRefusal::Standing:
         return botName + " already has " + totem + " standing.";
+    case TotemDropRefusal::SlotHeld:
+        return botName + " already has another totem holding the slot for " + totem + ".";
     case TotemDropRefusal::BlockedByOrder:
         return botName + " is blocked by a saved totem order for " + totem + ".";
     case TotemDropRefusal::Covered:
         return botName + "'s nearby group already has " + totem + ".";
+    case TotemDropRefusal::NoMana:
+        return botName + " does not have enough mana for " + totem + ".";
     case TotemDropRefusal::Dead:
         return botName + " is dead.";
     case TotemDropRefusal::WrongClass:

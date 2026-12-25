@@ -165,8 +165,23 @@ class ShamanTotemFixWiring(unittest.TestCase):
         self.assertIn('"no-item"', POLICY)
         self.assertIn('"dead"', POLICY)
         self.assertIn('"no-shaman"', POLICY)
+        self.assertIn('"slot-held"', POLICY)
+        self.assertIn('"no-mana"', POLICY)
         self.assertIn("has not trained ", POLICY)
         self.assertIn("has no usable totem item for ", POLICY)
+        self.assertIn("HasOtherSlotTotemUp", ADDON)
+        self.assertIn("HasTotemMana", ADDON)
+        self.assertIn("JoinDropRefusals", ADDON)
+        self.assertLess(ADDON.index("if (bot->IsInCombat())\n                ai->OnCombatStarted();"),
+                        ADDON.index("ShamanTotemChoiceForSlot(ai, bot, slot)"))
+
+    def test_lows_shared_aura_and_magma_wake_guard(self):
+        totem_body = class_body(ACTIONS, "CastTotemAction")
+        has_aura = totem_body[totem_body.index("bool HasTotemAura("):]
+        self.assertIn("TotemAuraOnMember(ai, member, totemSpell)", has_aura[:has_aura.index("\n        }")])
+        magma = class_body(ACTIONS, "CastMagmaTotemAction")
+        self.assertIn("TotemNeedsWakeGuard(", magma)
+        self.assertIn("UninvolvedEnemyNear(", magma)
 
 
 if __name__ == "__main__":

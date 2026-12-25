@@ -9,9 +9,10 @@
 namespace ai
 {
     // Totems landing at the shaman's feet can wake a sleeping pack: fire
-    // totems attack, so a hostile idle enemy inside 20 yd vetoes the drop, as
-    // an area spell does. Air, water and earth totems may stand beside idle
-    // creatures; neutral creatures never count.
+    // totems attack on placement, so a hostile idle enemy inside 20 yd vetoes
+    // the drop, as an area spell does. Air, water and upkeep earth totems may
+    // stand beside idle creatures (Stoneclaw and Earthbind are reactive
+    // combat-only rows); neutral creatures never count.
     inline constexpr float kTotemWakeGuardRangeYd = 20.0f;
 
     // One walk of our own subgroup for the totem selection rule: melee vs

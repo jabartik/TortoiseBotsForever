@@ -229,6 +229,38 @@ bool HasTotemUp(PlayerbotAI* ai, std::string const& want)
     return value && value->Get();
 }
 
+bool HasOtherSlotTotemUp(PlayerbotAI* ai, std::string const& want)
+{
+    std::uint32_t count = 0;
+    char const* const* blockers = ai::TotemOtherBlockers(want, count);
+    for (std::uint32_t i = 0; i < count; ++i)
+        if (want != blockers[i] && HasTotemUp(ai, blockers[i]))
+            return true;
+    return false;
+}
+
+// Enough power for the totem spell at the command: the cast still checks
+// mana when popped, so a short-mana shaman must not receive an ACK.
+bool HasTotemMana(Player* bot, PlayerbotAI* ai, std::string const& want)
+{
+    if (!bot || !ai || want.empty())
+        return false;
+    AiObjectContext* ctx = ai->GetAiObjectContext();
+    if (!ctx)
+        return true;
+    ai::Value<std::uint32_t>* idValue = ctx->GetValue<std::uint32_t>("spell id", want);
+    std::uint32_t const spellId = idValue ? idValue->Get() : 0;
+    SpellInfo const* info = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+    if (!info || !info->PowerCosts[0])
+        return true;
+    Powers const powerType = Powers(info->PowerCosts[0]->PowerType);
+    if (powerType < 0 || powerType >= MAX_POWERS)
+        return true;
+    Optional<SpellPowerCost> const cost = info->CalcPowerCost(powerType, false, bot, info->GetSchoolMask());
+    std::uint32_t const costValue = cost ? std::uint32_t(cost->Amount) : 0u;
+    return bot->GetPower(powerType) >= costValue;
+}
+
 void HandleTotemVerb(Player* requester, std::string_view args)
 {
     Request parsed = ParseTotemRequest(args);
@@ -355,6 +387,8 @@ void HandleTotemVerb(Player* requester, std::string_view args)
                     ai::TotemDropRefusalText(bot->GetName(), ai::TotemDropRefusal::Dead)});
                 continue;
             }
+            if (bot->IsInCombat())
+                ai->OnCombatStarted();
             std::uint32_t placed = 0;
             std::string botReasonCode;
             std::string botReasonText;
@@ -367,9 +401,11 @@ void HandleTotemVerb(Player* requester, std::string_view args)
                 facts.trained = facts.chosen && ai->HasSpell(want);
                 facts.hasTotemItem = facts.trained && HasTotemItem(bot, ai, want);
                 facts.standing = facts.trained && HasTotemUp(ai, want);
+                facts.slotHeld = facts.trained && !facts.standing && HasOtherSlotTotemUp(ai, want);
                 facts.blockedByOrder = facts.trained && TotemBlockedByOrder(ai, want);
                 facts.covered = facts.trained && !facts.standing &&
                     ai::TotemGroupCovered(ai, bot, want);
+                facts.hasMana = !facts.trained || HasTotemMana(bot, ai, want);
                 if (ai::TotemDropQueuesSlot(facts))
                 {
                     if (QueueTotem(ai, bot, want, requester))
@@ -414,16 +450,11 @@ void HandleTotemVerb(Player* requester, std::string_view args)
                 return;
             }
             std::string code = refusals.empty() ? std::string("nothing") : refusals.front().code;
-            std::string message;
+            std::vector<std::string> texts;
+            texts.reserve(refusals.size());
             for (Refusal const& refusal : refusals)
-            {
-                if (!message.empty())
-                    message += " ";
-                message += refusal.text;
-            }
-            if (message.empty())
-                message = "No totems could be queued.";
-            addon::Err(requester, "totem drop", code, message);
+                texts.push_back(refusal.text);
+            addon::Err(requester, "totem drop", code, JoinDropRefusals(code, texts));
             return;
         }
         addon::Ack(requester, "totem drop", scope, queued, "-");

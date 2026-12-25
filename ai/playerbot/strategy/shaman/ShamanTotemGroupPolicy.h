@@ -117,8 +117,10 @@ inline bool TotemNameIsFire(std::string const& totemName)
            totemName == "frost resistance totem";
 }
 
-// Only fire totems can attack an idle pack; air, water and earth totems may
-// stand beside idle creatures. A player's order passes the guard.
+// Fire totems attack enemies on their own, so an idle hostile pack within
+// 20 yd vetoes them; air, water and upkeep earth totems may stand beside idle
+// creatures (Stoneclaw and Earthbind are reactive combat-only rows). A
+// player's order passes the guard.
 inline bool TotemNeedsWakeGuard(std::string const& totemName, bool playerOrdered)
 {
     return !playerOrdered && TotemNameIsFire(totemName);

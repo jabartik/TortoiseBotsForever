@@ -235,6 +235,35 @@ int main()
     CHECK(TotemDropRefusalText("Garr", TotemDropRefusal::Covered, "windfury totem") ==
         "Garr's nearby group already has windfury totem.");
 
+    TotemDropSlotFacts slotHeld = good;
+    slotHeld.slotHeld = true;
+    CHECK(!TotemDropQueuesSlot(slotHeld));
+    CHECK(TotemDropRefuseReason(slotHeld) == TotemDropRefusal::SlotHeld);
+    CHECK(std::string(TotemDropRefusalCode(TotemDropRefusal::SlotHeld)) == "slot-held");
+    CHECK(TotemDropRefusalText("Garr", TotemDropRefusal::SlotHeld, "searing totem") ==
+        "Garr already has another totem holding the slot for searing totem.");
+
+    TotemDropSlotFacts noMana = good;
+    noMana.hasMana = false;
+    CHECK(!TotemDropQueuesSlot(noMana));
+    CHECK(TotemDropRefuseReason(noMana) == TotemDropRefusal::NoMana);
+    CHECK(std::string(TotemDropRefusalCode(TotemDropRefusal::NoMana)) == "no-mana");
+    CHECK(TotemDropRefusalText("Garr", TotemDropRefusal::NoMana, "windfury totem") ==
+        "Garr does not have enough mana for windfury totem.");
+
+    // Own slot-holding totem lists cover the pairs CastTotemAction refuses to replace.
+    std::uint32_t blockerCount = 0;
+    char const* const* blockers = TotemOtherBlockers("searing totem", blockerCount);
+    CHECK(blockerCount == 1 && std::string(blockers[0]) == "flametongue totem");
+    blockers = TotemOtherBlockers("mana spring totem", blockerCount);
+    CHECK(blockerCount == 1 && std::string(blockers[0]) == "healing stream totem");
+    blockers = TotemOtherBlockers("flametongue totem", blockerCount);
+    CHECK(blockerCount == 1 && std::string(blockers[0]) == "magma totem");
+    blockers = TotemOtherBlockers("windfury totem", blockerCount);
+    CHECK(blockerCount == 6);
+    blockers = TotemOtherBlockers("strength of earth totem", blockerCount);
+    CHECK(blockerCount == 0 && blockers == nullptr);
+
     CHECK(std::string(TotemDropRefusalCode(TotemDropRefusal::Dead)) == "dead");
     CHECK(TotemDropRefusalText("Garr", TotemDropRefusal::Dead, "") == "Garr is dead.");
     CHECK(std::string(TotemDropRefusalCode(TotemDropRefusal::WrongClass)) == "no-shaman");
