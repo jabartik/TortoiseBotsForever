@@ -191,6 +191,7 @@ class PlayerbotAI
 public:
     Player* bot = nullptr;
     int saidEnemies = 0;
+    int saidNoWay = 0;
     int stopped = 0;
     int context = 0;
     TortoiseBots::partyraise::Ways partyWays_;
@@ -204,6 +205,7 @@ public:
     bool PartyRaiseManaShort(Unit*) const { return false; }
     void PartyRaiseSayManaOnce(Unit*) {}
     void PartyRaiseSayEnemiesOnce(Unit*) { ++saidEnemies; }
+    void PartyRaiseSayNoWayOnce(Unit*) { ++saidNoWay; }
     void PartyRaiseManaHoldReset() {}
     bool PartyRaiseWalkPaused(Unit*) { return false; }
     bool InPlayerLedDungeon() const { return true; }
@@ -364,13 +366,14 @@ static void NoStandAtAllIsSaidAfterAllAreTried()
     Stage s(100.0f);
     g_world.sight = false;
     g_world.shortOfBodyYd = 15.0f;
-    for (int i = 0; i < 12 && !s.ai.saidEnemies; ++i)
+    for (int i = 0; i < 12 && !s.ai.saidNoWay; ++i)
     {
         s.Tick();
         CHECK(!g_walk.unchecked);
         CHECK(!g_walk.checked);
     }
-    CHECK(s.ai.saidEnemies == 1);
+    CHECK(s.ai.saidNoWay == 1);
+    CHECK(s.ai.saidEnemies == 0); // no pack is named where only the way is missing
     CHECK(g_world.asked.size() == 16);
     CHECK(s.worstTick <= 4);
     CHECK(!s.ai.raiseUnreachableUntilMs_.empty());
