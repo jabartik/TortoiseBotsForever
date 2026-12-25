@@ -106,12 +106,7 @@ The run waits for a pylon to switch off before it goes on. This can take a short
 
 ## Settings
 
-The full run used one value that may differ from yours. In `tortoisebots.conf`, the bots rest for at most
-`TortoiseBots.Run.RestCapSec` seconds. Set it to 120 if your file says 60:
-
-```text
-TortoiseBots.Run.RestCapSec = 120
-```
+The full run used `TortoiseBots.Run.RestCapSec = 120`, which is the shipped default in `tortoisebots.conf` since 1.0, so there is nothing to change (if an older config file still sets `60`, raise it to `120` or remove that line).
 
 All other settings can stay as shipped. `AiPlayerbot.DungeonSelfClear` must stay on (it is on as shipped).
 
