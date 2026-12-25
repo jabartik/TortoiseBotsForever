@@ -280,7 +280,6 @@ The database commands read the user, password and host from your MySQL option fi
    | `AiPlayerbot.DungeonRunLosPull` | `0` | `1` | The tank pulls casters around a corner when it can. |
    | `AiPlayerbot.DungeonRunMaxMinutes` | `180` | `720` | Long runs are no longer stopped after three hours. |
    | `AiPlayerbot.DungeonRunStallGuards` | `0` | `1` | A walk that cannot go on is named instead of hanging. |
-   | `AiPlayerbot.DungeonRunBotKeysForPlayers` | `0` | `1` | With a real player, bots carry the plan's needed items and open locked doors when the player has neither the key nor enough Lockpicking. |
    | `TortoiseBots.Run.RestCapSec` | `60` | `120` | A rest may last 120 seconds. |
    | `TortoiseBots.Run.RecallWalkFirst` | `0` | `1` | A member recalled to the fight point walks there before its next cast. |
    | `TortoiseBots.Run.RogueShank` | `0` | `1` | Rogue bots use Shank. |
