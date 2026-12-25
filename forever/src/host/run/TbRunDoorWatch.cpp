@@ -15,8 +15,12 @@
 #include "host/run/TbRun.h"
 #include "runtime/RunDoorWatchPolicy.h"
 
+#include "Cell.h"
+#include "CellImpl.h"
 #include "GameObject.h"
 #include "GameObjectModel.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Map.h"
 #include "MapManager.h"
 #include "ModelIgnoreFlags.h"
@@ -89,6 +93,18 @@ bool DoorCrossedBySegment(GameObject* door, PhaseShift const& phaseShift, DoorWa
     return DoorWatch::DoorCrossed(DoorHitAt(door, phaseShift, from, to, DoorWatch::kLowHeightYd),
         DoorHitAt(door, phaseShift, from, to, DoorWatch::kHighHeightYd));
 }
+
+// A door's origin may lie this far beside the piece that crosses its model.
+constexpr float kDoorBesideYd = 30.0f;
+
+struct ShutDoorNear
+{
+    float x = 0.0f, y = 0.0f, range = 0.0f;
+    bool operator()(GameObject* go) const
+    {
+        return ShutWithModel(go) && go->GetExactDist2d(x, y) <= range;
+    }
+};
 
 void AddNearDoor(std::vector<DoorWatch::NearDoor>& out, GameObject* go, std::uint32_t map, std::uint32_t instance)
 {
@@ -164,6 +180,39 @@ void RefreshNearDoors(RunRec& rec, std::uint32_t nowMs)
             ++it;
     }
 }
+}
+
+void SetReturnGateReader(Player* lead, DungeonRun::Facts& f)
+{
+    if (!lead || !lead->IsInWorld())
+        return;
+    uint32 const mapId = lead->GetMapId(), instanceId = lead->GetInstanceId();
+    PhaseShift const phase = lead->GetPhaseShift();
+    f.shutDoorsOnPiece = [mapId, instanceId, phase](float ax, float ay, float az, float bx, float by, float bz)
+    {
+        std::vector<std::uint32_t> out;
+        Map* const map = sMapMgr->FindMap(mapId, instanceId);
+        if (!map)
+            return out;
+        float const dx = bx - ax, dy = by - ay;
+        ShutDoorNear check{ax + dx * 0.5f, ay + dy * 0.5f, std::sqrt(dx * dx + dy * dy) * 0.5f + kDoorBesideYd};
+        // The party may be far away (revived at the entrance): the gate's grid is loaded for the read.
+        map->LoadGridsInRange(check.x, check.y, check.range);
+        std::list<GameObject*> found;
+        Trinity::GameObjectListSearcher<ShutDoorNear> searcher(phase, found, check);
+        Cell::VisitAllObjects(check.x, check.y, map, searcher, check.range);
+        DoorWatch::Spot from, to;
+        from.x = ax;
+        from.y = ay;
+        from.z = az;
+        to.x = bx;
+        to.y = by;
+        to.z = bz;
+        for (GameObject* go : found)
+            if (DoorCrossedBySegment(go, phase, from, to))
+                out.push_back(go->GetEntry());
+        return out;
+    };
 }
 
 void DoorWatchTick(RunRec& rec, uint32 nowMs)
