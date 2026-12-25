@@ -39926,6 +39926,7 @@ def main():
                       ('scholomance route 1225 live rows and pins', test_scholomance_route_1225),
                       ('shadowfang_keep route 1225 live rows', test_shadowfang_keep_route_1225),
                       ('blackfathom_deeps route 1225 live rows', test_blackfathom_route_1225),
+                      ('dire_maul_west route 1225 live rows', test_dire_maul_west_route_1225),
                       ('dire_maul_west without the Eldreth hall 1265', test_dire_maul_west_no_eldreth_hall_1223),
                       ('dire_maul_west Illyanna first 1265', test_dire_maul_west_illyanna_first_1223),
                       ('blackrock_depths group 46 plain pull 1222', test_blackrock_depths_group46_plain_pull_1222),
@@ -42773,6 +42774,44 @@ def test_blackfathom_route_1225():
     kept, kept_units = apply_migration(wrong, before_units, text, 'blackfathom_deeps', source=name)
     if kept != wrong or sorted(map(repr, kept_units)) != sorted(map(repr, before_units)):
         problems.append('the guard does not hold: a plan whose approach row differs changed')
+    return problems
+
+
+DMW_ROUTE_1225_MIG = os.path.join(ROOT, 'sql', 'world', '2026_12_25_14_tortoisebots_plan_dire_maul_west_route_1225.sql')
+
+
+def test_dire_maul_west_route_1225():
+    """The two live rows of the proven Dire Maul West run: three rows and one unit row; a second run changes nothing and a
+    plan in another state is left alone."""
+    name = os.path.basename(DMW_ROUTE_1225_MIG)
+    if not os.path.exists(DMW_ROUTE_1225_MIG):
+        return [f'{name} is missing']
+    problems = []
+    text = open(DMW_ROUTE_1225_MIG, encoding='utf-8').read()
+    if header_counts(DMW_ROUTE_1225_MIG, 'dire_maul_west') != (6, 467, 89, 239):
+        problems.append(f'header counts are {header_counts(DMW_ROUTE_1225_MIG, "dire_maul_west")}')
+    before, before_units = final_plan('dire_maul_west', skip=name, upto=name)
+    got, got_units = final_plan('dire_maul_west', upto=name)
+    changed = sorted(k for k in set(before) | set(got) if before.get(k) != got.get(k))
+    if changed != [(0, 74), (0, 77), (3, 49)]:
+        return problems + [f'changed rows are {changed}']
+    if (got[(0, 74)]['entries'], got[(0, 77)]['entries']) != ('11475,11472,11471', '11471,11472,11475'):
+        problems.append('the standing packs still list the Spectre')
+    row = got[(3, 49)]
+    if [int(row[c]) for c in ('rest_mana_pct', 'patrol_clear_yd', 'patrol_wait_s')] != [95, 50, 360]:
+        problems.append('leg 3 seq 49 lacks its rest and patrol wait')
+    added = [(int(u['leg']), int(u['seq']), int(u['idx']), int(u['entry']), str(u['role']))
+             for u in got_units if u not in before_units]
+    if added != [(3, 49, 3, 11473, 'patrol')] or len(got_units) != len(before_units) + 1:
+        problems.append(f'added unit rows are {added}')
+    again, again_units = apply_migration(got, got_units, text, 'dire_maul_west', source=name)
+    if again != got or sorted(map(repr, again_units)) != sorted(map(repr, got_units)):
+        problems.append('the migration is not idempotent: a second run changes rows')
+    wrong = {k: dict(v) for k, v in before.items()}
+    wrong[(0, 77)]['radius'] = 12
+    kept, kept_units = apply_migration(wrong, before_units, text, 'dire_maul_west', source=name)
+    if kept != wrong or sorted(map(repr, kept_units)) != sorted(map(repr, before_units)):
+        problems.append("the guard does not hold: an owner's edited plan changed")
     return problems
 
 
