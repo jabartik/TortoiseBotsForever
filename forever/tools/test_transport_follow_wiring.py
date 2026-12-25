@@ -194,7 +194,7 @@ class TransportFollowWiring(unittest.TestCase):
         self.assertIn('"dest-aboard"', tele)
         self.assertLess(tele.index('"dest-aboard"'), tele.index("source->TeleportTo("))
         summon = (ROOT / "forever/src/host/TbHostSummon.cpp").read_text()
-        prepare = function(summon, "bool PlayerConvenience::PrepareRequest(")
+        prepare = function(summon, "PlayerConvenience::PrepareRequest(")
         self.assertIn("if (origin->GetTransport())", prepare)
         self.assertIn('"master-aboard"', prepare)
         self.assertLess(summon.index('"master-aboard"'), summon.index("TeleportBotNextTo("))

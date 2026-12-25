@@ -100,11 +100,23 @@ private:
         bool requireMaster = true;
     };
 
+    // The result of the refusal probe: Ready carries the landing spot beside the summon point; Refused carries the
+    // refusal code and its player sentence. A closed set, so a caller cannot mistake a refusal for a ready spot.
+    struct PrepareResult
+    {
+        enum class State { Ready, Refused };
+        State state = State::Refused;
+        PreparedSpot spot;
+        std::string code;
+        std::string text;
+        bool Ready() const { return state == State::Ready; }
+    };
+
     void UpdateSummons(uint32 diff);
     SummonOutcome Request(Player* requester, Player* bot, Player* anchor, bool requireMaster, bool allowCombat,
         bool allowDeadDestination, bool joinDestParty = false);
-    bool PrepareRequest(Player* requester, Player* bot, Player* anchor, bool requireMaster, bool allowDeadDestination,
-        bool botWillBeRaised, Player*& origin, float& x, float& y, float& z, SummonOutcome& refusal) const;
+    PrepareResult PrepareRequest(Player* requester, Player* bot, Player* anchor, bool requireMaster, bool allowDeadDestination,
+        bool botWillBeRaised) const;
     SummonOutcome StartPreparedRequest(Player* requester, Player* bot, bool requireMaster, Player* origin, float x, float y,
         float z, bool allowCombat, bool allowDeadDestination, bool joinDestParty);
     static SummonOutcome Refuse(SummonOutcome& outcome, char const* code, char const* text);

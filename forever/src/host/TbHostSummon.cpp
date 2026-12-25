@@ -130,17 +130,16 @@ PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon(Player* r
 
     if (plan.revive)
     {
-        Player* origin = nullptr;
-        float x = 0.0f, y = 0.0f, z = 0.0f;
-        if (PrepareRequest(requester, bot, nullptr, requireMaster, conditions.allowMasterDead, /*botWillBeRaised*/ true,
-                origin, x, y, z, outcome))
-            return outcome;
+        PrepareResult const prepared = PrepareRequest(requester, bot, nullptr, requireMaster, conditions.allowMasterDead,
+            /*botWillBeRaised*/ true);
+        if (!prepared.Ready())
+            return Refuse(outcome, prepared.code.c_str(), prepared.text.c_str());
         bot->ResurrectPlayer(1.0f, false);
         bot->SpawnCorpseBones();
         if (!bot->IsAlive())
             return Refuse(outcome, "bot-dead", "the core left the bot dead");
-        outcome = StartPreparedRequest(requester, bot, requireMaster, origin, x, y, z, conditions.allowInCombat,
-            conditions.allowMasterDead, joinDestParty);
+        outcome = StartPreparedRequest(requester, bot, requireMaster, prepared.spot.origin, prepared.spot.x, prepared.spot.y,
+            prepared.spot.z, conditions.allowInCombat, conditions.allowMasterDead, joinDestParty);
     }
     else if (spot && spot->origin)
         outcome = StartPreparedRequest(requester, bot, requireMaster, spot->origin, spot->x, spot->y, spot->z,
@@ -157,16 +156,16 @@ PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon(Player* r
     return outcome;
 }
 
-bool PlayerConvenience::PrepareRequest(Player* requester, Player* bot, Player* anchor, bool requireMaster,
-    bool allowDeadDestination, bool botWillBeRaised, Player*& originOut, float& xOut, float& yOut, float& zOut,
-    SummonOutcome& refusal) const
+PlayerConvenience::PrepareResult PlayerConvenience::PrepareRequest(Player* requester, Player* bot, Player* anchor,
+    bool requireMaster, bool allowDeadDestination, bool botWillBeRaised) const
 {
-    auto const refuse = [&refusal](char const* code, char const* text)
+    auto const refuse = [](char const* code, char const* text)
     {
-        refusal = SummonOutcome();
-        refusal.code = code;
-        refusal.text = text;
-        return true;
+        PrepareResult result;
+        result.state = PrepareResult::State::Refused;
+        result.code = code;
+        result.text = text;
+        return result;
     };
     if (!requester || !bot)
         return refuse("bad-target", "no such character");
@@ -196,22 +195,23 @@ bool PlayerConvenience::PrepareRequest(Player* requester, Player* bot, Player* a
     float x = 0.0f, y = 0.0f, z = 0.0f;
     if (!SummonSpotBeside(probe, kSummonBesideYd, SummonAngle(origin), kMaxSummonGroundDrop, x, y, z))
         return refuse("no-spot", "there is no room to summon next to you");
-    originOut = origin;
-    xOut = x;
-    yOut = y;
-    zOut = z;
-    return false;
+    PrepareResult result;
+    result.state = PrepareResult::State::Ready;
+    result.spot = { origin, x, y, z };
+    return result;
 }
 
 bool PlayerConvenience::RequestRefused(Player* requester, Player* bot, Player* anchor, bool requireMaster,
     bool allowDeadDestination, bool botWillBeRaised, PreparedSpot& spot, std::string& code, std::string& text) const
 {
-    SummonOutcome refusal;
-    if (PrepareRequest(requester, bot, anchor, requireMaster, allowDeadDestination, botWillBeRaised, spot.origin, spot.x, spot.y,
-            spot.z, refusal))
+    PrepareResult const prepared = PrepareRequest(requester, bot, anchor, requireMaster, allowDeadDestination, botWillBeRaised);
+    if (prepared.Ready())
+    {
+        spot = prepared.spot;
         return false;
-    code = refusal.code;
-    text = refusal.text;
+    }
+    code = prepared.code;
+    text = prepared.text;
     return true;
 }
 
@@ -261,12 +261,12 @@ PlayerConvenience::SummonOutcome PlayerConvenience::StartPreparedRequest(Player*
 PlayerConvenience::SummonOutcome PlayerConvenience::Request(Player* requester, Player* bot, Player* anchor, bool requireMaster,
     bool allowCombat, bool allowDeadDestination, bool joinDestParty)
 {
-    Player* origin = nullptr;
-    float x = 0.0f, y = 0.0f, z = 0.0f;
-    SummonOutcome refusal;
-    if (PrepareRequest(requester, bot, anchor, requireMaster, allowDeadDestination, false, origin, x, y, z, refusal))
-        return refusal;
-    return StartPreparedRequest(requester, bot, requireMaster, origin, x, y, z, allowCombat, allowDeadDestination, joinDestParty);
+    SummonOutcome outcome;
+    PrepareResult const prepared = PrepareRequest(requester, bot, anchor, requireMaster, allowDeadDestination, false);
+    if (!prepared.Ready())
+        return Refuse(outcome, prepared.code.c_str(), prepared.text.c_str());
+    return StartPreparedRequest(requester, bot, requireMaster, prepared.spot.origin, prepared.spot.x, prepared.spot.y,
+        prepared.spot.z, allowCombat, allowDeadDestination, joinDestParty);
 }
 
 PlayerConvenience::SummonOutcome PlayerConvenience::Refuse(SummonOutcome& outcome, char const* code, char const* text)

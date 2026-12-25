@@ -152,8 +152,12 @@ class LoneFightSummonWiringTest(unittest.TestCase):
         self.assertIn("bringDead ? &spot : nullptr", summon[started:started + 200])
         self.assertIn("struct PreparedSpot", CONVENIENCE)
         refused_body = function_body(HOST_SUMMON, r"bool PlayerConvenience::RequestRefused\(Player\* requester, Player\* bot, Player\* anchor, bool requireMaster,\s*bool allowDeadDestination, bool botWillBeRaised, PreparedSpot& spot,\s*std::string& code, std::string& text\) const\s*\{")
-        self.assertIn("PrepareRequest(requester, bot, anchor, requireMaster, allowDeadDestination, botWillBeRaised, spot.origin,",
+        self.assertIn("PrepareResult const prepared = PrepareRequest(requester, bot, anchor, requireMaster, allowDeadDestination, botWillBeRaised);",
                       refused_body)
+        self.assertIn("if (prepared.Ready())", refused_body)
+        self.assertIn("spot = prepared.spot;", refused_body)
+        self.assertIn("return true;", refused_body)
+        self.assertIn("struct PrepareResult", CONVENIENCE)
         group = function_body(HOST_SUMMON, r"PlayerConvenience::SummonOutcome PlayerConvenience::RequestGroupSummon\(Player\* requester, Player\* bot,\s*SummonConditions const& conditions, bool requireMaster, bool joinDestParty, PreparedSpot const\* spot\)\s*\{")
         branch = group[group.index("spot && spot->origin"):]
         self.assertIn("StartPreparedRequest(requester, bot, requireMaster, spot->origin, spot->x, spot->y, spot->z,", branch)
