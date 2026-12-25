@@ -43,6 +43,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - Plans of Blackrock Depths, Shadowfang Keep, Blackfathom Deeps, Gnomeregan and Dire Maul West open their doors before the party crosses them (#1265)
 - The status and the end line count the walks a run skipped and the shut doors it walked through, so such a run no longer reads as a clean one (#1265)
 - A run can drop up to 14 yards, and several drops in a row are played as one: the lead waits for late bots, and a bot that slips down early waits below (#1265)
+- A lead bot who slips down early on a chain of drops walks to the landing alone; each bot crosses from its own edge instead of being summoned (#1265)
 - Before a sneak row far members walk to the lead bot, and drinking ones are waited for
 - Bots walking to loot, out of a crowd or out of a cloud no longer pick a way or a spot that wakes an idle pack
 - A member possessed by Baroness Anastari is fought down until the charm breaks
