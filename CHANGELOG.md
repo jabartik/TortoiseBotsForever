@@ -55,6 +55,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with bots
 
+- In a party you lead, a healer who cannot reach a dead member stays beside you instead of running to the enemies and back, and a body behind a thin wall no longer leaves her waiting there.
+- `.bot add` for a bot in another party names `.bot logout` instead of a GameMaster command, and a rest your dungeon run orders is no longer held back by your last order.
 - Group teleport to a meeting stone (`TortoiseBots.Player.DungeonTeleport = 1`, `TortoiseBots.Player.DungeonTeleportMinGroup = 5`, `TortoiseBots.Player.DungeonTeleportRequireRoles = 1`, `TortoiseBots.Player.DungeonTeleportCooldown = 60`).
 - Players can now customize boss tactics (kill order, AoE, fear, CC, tank spot) via `.bot tactics` or the addon (`TortoiseBots.Player.BossPlans = 1`).
 - After a disconnect, your `.bot add` party bots automatically return if you log back into the same character within 10 minutes (`TortoiseBots.Player.ReturnBotsMinutes = 10`, `0` disables); manual logout still dismisses them.
