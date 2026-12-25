@@ -1682,6 +1682,140 @@ static void TestDirectSummonAfterADeathIsANewCase()
     CHECK(r.stepSummons.empty() && !r.directRefusedOn && r.directWaitFor.empty());
 }
 
+// #direct-gather: Shadowfang Keep step 250 (leg 7 seq 12): the lead bot stands below a 1.5 yd navmesh break and the hunter is
+// already on the far floor with a walking route to the landing. The plain five-man move_direct's gather is complete with him
+// across; on the base the summon refused/his combat held the ceiling and it paused at 30 s.
+static void TestDirectPlainAcrossGathersRealFault()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, -140.5f, 2183.0f, 110.4f),
+        Step(PlanStepKind::MoveDirect, -138.6f, 2182.4f, 111.6f)};
+    Run r = Start(&plan, 1);
+    Facts f = Party(0);
+    f.leadX = -140.5f;
+    f.leadY = 2183.0f;
+    f.leadZ = 110.4f;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    MemberFact hunter = MemberAt("Hunter", -135.2f, 2184.1f, 114.0f, 3.6f);
+    hunter.inCombat = true; // the base ceiling skipped the summon and paused here
+    hunter.withLead = false;
+    hunter.landPathRead = true;
+    hunter.landPathReaches = true;
+    hunter.landPathAgeMs = 0;
+    hunter.landPathLenYd = 4.0f;
+    f.members = {MemberAt("Tanky", -140.5f, 2183.0f, 110.4f, 0.0f), hunter};
+    f.maxMemberYd = 3.6f;
+    for (int i = 0; i < 31 && r.state == State::Running; ++i)
+        Tick(r, f);
+    CHECK(r.state == State::Done); // the base paused at the 30 s gather ceiling
+}
+
+// #direct-gather: a member on a wrong floor below the landing is not across the plain crossing.
+static void TestDirectPlainMemberBelowTheLandingIsNotAcross()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0, 1, 5), Step(PlanStepKind::MoveDirect, 14, 1, 5)};
+    Run r = Start(&plan, 1);
+    Facts f = Party(0);
+    f.leadX = 0;
+    f.leadY = 1;
+    f.leadZ = 5;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    MemberFact under = MemberAt("Under", 13.0f, 1.0f, 3.4f, 13.0f);
+    under.withLead = false;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), under};
+    f.maxMemberYd = 13.0f;
+    CHECK(Tick(r, f) == "move 0.0 1.0 5.0");
+    CHECK(r.phase == Phase::Gather && r.step == 1 && r.state == State::Running);
+    for (int i = 0; i < 4; ++i)
+    {
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1);
+    }
+}
+
+// #direct-gather: a member already across counts while the lead bot is still far from the landing (> kGatherYd).
+static void TestDirectPlainAcrossCountsWhileTheLeadIsFarOff()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0, 0, 0), Step(PlanStepKind::MoveDirect, 24, 0, 0)};
+    Run r = Start(&plan, 1);
+    Facts f = Party(0);
+    f.leadX = 0;
+    f.leadY = 0;
+    f.leadZ = 0;
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    MemberFact across = MemberAt("Across", 23.0f, 0.0f, 0.0f, 23.0f);
+    across.withLead = false;
+    f.members = {MemberAt("Tanky", 0, 0, 0, 0), across};
+    f.maxMemberYd = 23.0f;
+    CHECK(Tick(r, f) == "move 24.0 0.0 0.0 direct");
+    CHECK(r.phase == Phase::Walk && r.state == State::Running && r.step == 1);
+}
+
+// #direct-gather: the walk back's own plain move_direct gather counts a member already across its landing too.
+static void TestDirectPlainAcrossGathersOnTheWalkBack()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0, 1, 5), Step(PlanStepKind::MoveDirect, 14, 1, 5),
+        Step(PlanStepKind::Rest)};
+    Run r = Start(&plan, 2);
+    r.walkBack = true;
+    r.walkBackIdx = r.walkBackStart = 0;
+    Facts f = Party(0);
+    f.leadX = 0;
+    f.leadY = 1;
+    f.leadZ = 5;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    MemberFact across = MemberAt("Across", 13.0f, 1.0f, 5.0f, 13.0f);
+    across.withLead = false;
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 1.0f, 1.0f, 5.0f, 1.0f), across};
+    f.maxMemberYd = 13.0f;
+    std::string order;
+    for (int i = 0; i < 12; ++i)
+    {
+        std::string const o = Tick(r, f);
+        if (!o.empty() && o != "rest")
+            order = o;
+        if (order.compare(0, 5, "move ") == 0)
+            break;
+    }
+    CHECK(order == "move 14.0 1.0 5.0 direct");
+    CHECK(r.walkBack && r.walkBackIdx == 1 && r.phase == Phase::Walk && r.state == State::Running);
+}
+
+// #direct-gather: everybody with the lead keeps exactly today's orders (the old gate passes first).
+static void TestDirectPlainGatheredAllWithLeadKeepsTodaysOrders()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 0, 1, 5), Step(PlanStepKind::MoveDirect, 14, 1, 5),
+        Step(PlanStepKind::Move, 20, 1, 5)};
+    Run r = Start(&plan, 1);
+    Facts f = Party(0);
+    f.leadX = 0;
+    f.leadY = 1;
+    f.leadZ = 5;
+    f.directJoinRead = true;
+    f.directJoinSupported = true;
+    f.pointFloorZ = [](float, float, float z) { return z; };
+    f.members = {MemberAt("Tanky", 0, 1, 5, 0), MemberAt("Roguey", 2, 1, 5, 2)};
+    f.maxMemberYd = 2.0f;
+    CHECK(Tick(r, f) == "move 14.0 1.0 5.0 direct");
+    f.leadX = 14;
+    f.leadY = 1;
+    f.leadZ = 5;
+    f.members = {MemberAt("Tanky", 14, 1, 5, 0), MemberAt("Roguey", 14.5f, 1, 5, 0.5f)};
+    f.maxMemberYd = 0.5f;
+    CHECK(Tick(r, f).empty()); // the landing row ends as it always did
+    CHECK(Tick(r, f) == "move 20.0 1.0 5.0");
+}
+
 // `.bot run skip` while running goes on running.
 static void TestSkipWhileRunning()
 {
@@ -126652,6 +126786,11 @@ int main()
     TestResumeWithLeadDead();
     TestFarMoveWalksBackInHops();
     TestDirectStepGathersFirst();
+    TestDirectPlainAcrossGathersRealFault();
+    TestDirectPlainMemberBelowTheLandingIsNotAcross();
+    TestDirectPlainAcrossCountsWhileTheLeadIsFarOff();
+    TestDirectPlainAcrossGathersOnTheWalkBack();
+    TestDirectPlainGatheredAllWithLeadKeepsTodaysOrders();
     TestDirectGateAsksTheGluesWithLeadTest();
     TestDirectGatherCeilingSummonsAgain();
     TestRefusedDirectStepSummonsAgainAndPausesLate();
