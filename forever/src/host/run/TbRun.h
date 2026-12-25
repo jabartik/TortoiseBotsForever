@@ -374,6 +374,7 @@ StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan 
 // The player-tank guide (TbRunGuidePure.h): the commander tanks; `keyBot` is the party's bot the run is filed under.
 bool PlayerTankGuideOn();
 StartOutcome StartGuideRun(Player* commander, Player* keyBot, ai::DungeonPlan const* plan, uint32 nowMs);
+std::string GuideCommanderRefusal(Player* commander, bool bindingPending);
 
 struct StopOutcome
 {

@@ -621,6 +621,84 @@ void TestGuideNamesAllTheDead()
     CHECK(gd::DeadNames({ "a", "b", "c", "d", "e" }) == "a, b, c, d and 1 more");
 }
 
+void TestGuideCompanionChanges()
+{
+    gd::Companions seen;
+    gd::Companions party{ { 2, { "Companion", false } } };
+    CHECK(gd::CompanionChanges(seen, party) ==
+        std::vector<std::string>{ "Companion plays along: the bots do not wait for him." });
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    party.at(2).connected = true;
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    party.at(2).connected = false;
+    CHECK(gd::CompanionChanges(seen, party) == std::vector<std::string>{ "Companion logged out." });
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    party.clear();
+    CHECK(gd::CompanionChanges(seen, party) == std::vector<std::string>{ "Companion left the party." });
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    party = { { 2, { "Companion", true } }, { 3, { "Healer", true } } };
+    CHECK(gd::CompanionChanges(seen, party) ==
+        std::vector<std::string>{ "Companion, Healer play along: the bots do not wait for them." });
+    party.erase(3);
+    CHECK(gd::CompanionChanges(seen, party) == std::vector<std::string>{ "Healer left the party." });
+    CHECK(gd::CompanionChanges(seen, party).empty());
+}
+
+void TestGuideCompanionDeathAndControl()
+{
+    CHECK(gd::NamesFallen(true, true, true));
+    CHECK(!gd::NamesFallen(true, true, false));
+    CHECK(!gd::NamesFallen(false, true, true));
+    CHECK(gd::NamesFallen(true, false, false));
+    gd::Deaths deaths;
+    std::vector<std::string> const fallen{ "Companion" };
+    CHECK(!gd::DeadLineDue(deaths, fallen, 1000));
+    CHECK(gd::DeadLineDue(deaths, fallen, 1000 + gd::kDeadSettleMs));
+    CHECK(gd::DeadNames(fallen) == "Companion");
+    CHECK(gd::MayControl(1, 1));
+    CHECK(!gd::MayControl(2, 1));
+    CHECK(!gd::MayControl(0, 1));
+}
+
+void TestGuideForeignBots()
+{
+    CHECK(gd::MayStartWithBot(true, false, false));
+    CHECK(!gd::MayStartWithBot(false, true, false));
+    CHECK(!gd::MayStartWithBot(false, true, true));
+    CHECK(gd::MayStartWithBot(false, false, true));
+    CHECK(!gd::MayStartWithBot(false, false, false));
+    CHECK(gd::CommanderRefusal("Bot", "Companion") == "Bot is commanded by Companion.");
+    CHECK(!gd::OwnsBot(false, false, true));
+}
+
+void TestGuideCompanionHold()
+{
+    gd::Enemy enemy;
+    enemy.sinceHitMs = gd::kAfterHitMs;
+    CHECK(!gd::MayHarm(enemy, false, false, false));
+    CHECK(!gd::MayHarm(enemy, true, false, false));
+    enemy.hit = true;
+    CHECK(gd::MayHarm(enemy, true, false, false));
+    enemy.hit = false;
+
+    CHECK(gd::WeakMember(true, 100.0f));
+    CHECK(gd::WeakMember(false, 49.0f));
+    CHECK(!gd::WeakMember(false, 50.0f));
+    gd::WeakClock clock;
+    CHECK(clock.Observe(2, 1000) == 0);
+    CHECK(clock.Observe(2, 2000) == 1000);
+    CHECK(clock.Observe(2, 3000) == 2000);
+    enemy.onWeakMs = clock.Observe(2, 4000);
+    CHECK(!gd::MayHarm(enemy, false, false, false));
+    enemy.onWeakMs = clock.Observe(2, 4001);
+    CHECK(gd::MayHarm(enemy, false, false, false));
+    CHECK(!gd::MayHarm(enemy, false, true, false));
+    CHECK(gd::MayHarm(enemy, false, true, true));
+    CHECK(!gd::MayHarm(enemy, true, false, false));
+    CHECK(clock.Observe(3, 4002) == 0);
+    CHECK(clock.Observe(3, 7002) == 0);
+}
+
 // Live 08:04:50: "Start again with .bot run start." was refused on a map with several plans (Scarlet Monastery).
 void TestGuideEndLineNamesThePlan()
 {
@@ -1001,6 +1079,10 @@ int main()
     TestGuideBotsWaitAtTheDoor();
     TestGuideLift();
     TestGuideNamesAllTheDead();
+    TestGuideCompanionChanges();
+    TestGuideCompanionDeathAndControl();
+    TestGuideForeignBots();
+    TestGuideCompanionHold();
     TestGuideEndLineNamesThePlan();
     TestGuideSpeaksToThePlayerForEveryRowKind();
     TestGuidePlainWordsForEveryKind();

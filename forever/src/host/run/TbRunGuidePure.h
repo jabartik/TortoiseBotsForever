@@ -57,6 +57,60 @@ inline bool OwnsBot(bool isLeader, bool inStartRoster, bool inParty)
     return (isLeader || inStartRoster) && inParty;
 }
 
+struct Companion
+{
+    std::string name;
+    bool connected = false;
+};
+
+using Companions = std::map<std::uint64_t, Companion>;
+
+inline std::vector<std::string> CompanionChanges(Companions& seen, Companions party)
+{
+    std::vector<std::string> lines;
+    std::string joined;
+    std::size_t count = 0;
+    for (auto const& [guid, member] : party)
+    {
+        auto const was = seen.find(guid);
+        if (was == seen.end())
+        {
+            joined += (count ? ", " : "") + member.name;
+            ++count;
+        }
+        else if (was->second.connected && !member.connected)
+            lines.push_back(member.name + " logged out.");
+    }
+    for (auto const& [guid, member] : seen)
+        if (!party.count(guid))
+            lines.push_back(member.name + " left the party.");
+    if (count)
+        lines.push_back(joined + (count == 1 ? " plays along: the bots do not wait for him." :
+            " play along: the bots do not wait for them."));
+    seen = std::move(party);
+    return lines;
+}
+
+inline bool MayStartWithBot(bool commandedByTank, bool commandedByOtherPlayer, bool bindingPending)
+{
+    return !commandedByOtherPlayer && (commandedByTank || bindingPending);
+}
+
+inline std::string CommanderRefusal(std::string const& bot, std::string const& commander)
+{
+    return commander.empty() ? bot + " is not commanded by you." : bot + " is commanded by " + commander + ".";
+}
+
+inline bool MayControl(std::uint64_t caller, std::uint64_t tank)
+{
+    return caller && caller == tank;
+}
+
+inline bool NamesFallen(bool dead, bool companion, bool inInstance)
+{
+    return dead && (!companion || inInstance);
+}
+
 // The guide's hold at the door is lifted: the run's hold is always given back, but only a bot the guide owns is sent
 // to follow the player (a bot that left or joined later is never sent to him). The player's own movement order stands.
 enum class LiftAction : std::uint8_t { None, ClearHold, FollowAndClear };
@@ -384,6 +438,7 @@ struct State
     // The host's: what it has said once.
     bool saidSkip = false;
     Deaths dead;
+    Companions companions;
     std::string line; // the named step's chat line, the status note between waits
     ActState act;     // the named step's deed (#1318)
 };
@@ -514,6 +569,27 @@ inline std::size_t Passed(State const& s)
 constexpr std::uint32_t kAfterHitMs = 2000;     // after his first hit on it
 constexpr std::uint32_t kWeakMs = 3000;         // an enemy on the healer or a member under half health this long
 constexpr float kWeakPct = 50.0f;
+constexpr std::uint32_t kWeakSampleGapMs = 2500;
+
+inline bool WeakMember(bool healer, float healthPct)
+{
+    return healer || healthPct < kWeakPct;
+}
+
+struct WeakClock
+{
+    std::uint64_t victim = 0;
+    std::uint32_t from = 0, seen = 0;
+
+    std::uint32_t Observe(std::uint64_t who, std::uint32_t nowMs)
+    {
+        if (victim != who || nowMs - seen > kWeakSampleGapMs)
+            from = nowMs;
+        victim = who;
+        seen = nowMs;
+        return nowMs - from;
+    }
+};
 constexpr float kPlayerAwayYd = 40.0f;          // farther from the bot (or dead): the rules of no guide
 
 // His first hit on each creature. Keys: (player, creature).
