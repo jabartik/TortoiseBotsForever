@@ -206,6 +206,18 @@ class Glue(unittest.TestCase):
         self.assertIn("lead == bot ||", track)
         walk = function_body(reach, r"void FollowDoorWalkRound\(PlayerbotAI\* ai, Player\* bot, FollowDoorWait::Memory& door\)\s*\{")
         self.assertIn("init.MovebyPath(points);", walk)
+        # No path through it stops a motion and launches in one call: the stop's idle init would end the walk.
+        launch = walk.index("init.Launch();")
+        stops = [m.end() for m in re.finditer(r"FollowDoorStop(?:IfFollowContext)?\(ai, bot\);", walk[:launch])]
+        self.assertTrue(stops)
+        for at in stops:
+            self.assertIn("return;", walk[at:launch])
+        self.assertIn("GameTime::GetGameTimeMS()", walk)
+        self.assertIn("FollowDoorWait::MayStartRound(", walk)
+        net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
+        retry = net[net.index("if (!memory->followShutDoor.roundOn"):]
+        self.assertIn("else if (memory->followShutDoor.roundLaunch)", retry)
+        self.assertIn("FollowDoorWalkRound(ai, bot, memory->followShutDoor);", retry)
         for body in (track, walk, world[world.index("bool Walkable("):world.index("bool WalkingBack() const")]):
             self.assertNotIn("GetPathTo", body)
             self.assertNotIn("MOVE_PATHFINDING", body)
@@ -220,7 +232,7 @@ class Glue(unittest.TestCase):
         run = read(RUN)
         self.assertIn("NoteLeadTrail(*rec);", run)
         self.assertIn("DungeonRun::GateTrailNote(rec.run,", run)
-        self.assertIn("m.doorWaitRound = ai::FollowShutDoorTrackRound(bot, spot);", read(FACTS))
+        self.assertIn("ai::FollowShutDoorLeadBack(bot, spot, DungeonRun::kGateWaitBackYd,", read(FACTS))
 
     def test_run_facts_and_event(self):
         facts = read(FACTS)

@@ -76,6 +76,8 @@ struct World
     bool Walkable(Door::Point const&, Door::Point const&) const { return true; }
     std::size_t SafePoints(std::vector<Door::Point> const& route) const { return route.size(); }
     float BoxYd(TortoiseBots::DoorWatch::NearDoor const&) const { return 0.0f; }
+    bool Fighting() const { return false; }
+    bool OnRound() const { return false; }
 };
 
 struct Follower
@@ -472,6 +474,24 @@ void TestAGateThatShutsUnderAWalk()
     CHECK(WalksThrough(8.9f, 60000, false, &waited) && !waited);
 }
 
+// The host's part for the walk back: the point of the lead bot's noted way, with his place now last.
+void SetLeadBack(Run const& r, Facts& f, Follower const& w)
+{
+    World world = w.world;
+    for (ai::ApproachPoint const& p : r.gateTrail)
+        world.track.push_back(Door::Point{p.x, p.y, p.z});
+    world.track.push_back(Door::Point{f.leadX, f.leadY, f.leadZ});
+    Door::Point back;
+    for (MemberFact& m : f.members)
+        if (m.name == w.name && m.doorWait && Door::LeadBackPoint(world, Spot(), kGateWaitBackYd, back))
+        {
+            m.doorWaitBack = true;
+            m.doorWaitBackX = back.x;
+            m.doorWaitBackY = back.y;
+            m.doorWaitBackZ = back.z;
+        }
+}
+
 // The lead bot ran on before the gate shut: it comes back along its own way, on its side, when no pack is near.
 void TestTheLeadWalksBackToTheGate()
 {
@@ -483,7 +503,7 @@ void TestTheLeadWalksBackToTheGate()
     {
         Run r = Start(&plan);
         std::vector<Follower> const none{};
-        for (float y : {-5.0f, -10.0f, -14.0f, -22.0f, -30.0f})
+        for (float y : {5.0f, -5.0f, -10.0f, -14.0f, -22.0f, -30.0f}) // through the gate, then on
         {
             Facts f = FactsFor(Door::Point{0.0f, y, 0.0f}, none, 25);
             AddPack(f);
@@ -501,6 +521,7 @@ void TestTheLeadWalksBackToTheGate()
                 pack.y = -30.0f;
                 f.gateReach = {pack};
             }
+            SetLeadBack(r, f, party[0]);
             AddPack(f);
             log.push_back(Tick(r, f));
         }
@@ -523,8 +544,8 @@ void TestTheLeadWalksBackToTheGate()
     }
 }
 
-// The same, but the lead bot's own track goes round the door (FollowDoorWait::TrackGoesRound): he is past it and stays on
-// his side. Without that fact the walk back above goes out.
+// The same, but the lead bot's own way never went through the gate: he stays where he is. With it through, the walk back
+// above goes out.
 void TestTheLeadPastTheObjectStays()
 {
     DungeonPlan plan = PullPlan();
@@ -543,13 +564,81 @@ void TestTheLeadPastTheObjectStays()
     for (int i = 0; i < 6; ++i)
     {
         Facts f = FactsFor(Door::Point{0.0f, -40.0f, 0.0f}, party, 25);
-        for (MemberFact& m : f.members)
-            m.doorWaitRound = m.doorWait;
+        SetLeadBack(r, f, party[0]);
         AddPack(f);
         std::string const order = Tick(r, f);
         walks += order.compare(0, 5, "walk ") == 0 ? 1 : 0;
     }
     CHECK(walks == 0);
+}
+
+// Blackrock Depths object 161462: a box whose origin is a corner of it, beside the passage the lead bot walked.
+struct TracedWorld
+{
+    Door::Point lead{680.7f, -63.2f};
+    std::vector<Door::Point> trail{{725.3f, -112.0f}, {722.5f, -109.8f}, {719.0f, -107.0f}, {719.3f, -102.5f},
+        {719.6f, -99.0f}, {720.0f, -92.5f}, {715.9f, -89.4f}, {710.3f, -85.2f}, {702.0f, -79.0f}, {694.3f, -73.9f},
+        {685.6f, -68.2f}};
+    bool Crosses(NearDoor const&, Door::Point const& a, Door::Point const& b) const
+    {
+        static Door::Point const c[4] = {{704.4f, -117.3f}, {710.3f, -118.8f}, {715.4f, -99.7f}, {709.6f, -98.1f}};
+        auto side = [](Door::Point const& p, Door::Point const& q, Door::Point const& r) {
+            return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+        };
+        bool inside = true;
+        for (int i = 0; i < 4; ++i)
+        {
+            Door::Point const& p = c[i];
+            Door::Point const& q = c[(i + 1) % 4];
+            if (side(p, q, a) * side(p, q, b) < 0.0f && side(a, b, p) * side(a, b, q) < 0.0f)
+                return true;
+            inside = inside && side(p, q, a) > 0.0f;
+        }
+        return inside;
+    }
+    std::vector<Door::Point> LeadTrack() const
+    {
+        std::vector<Door::Point> track = trail;
+        track.push_back(lead);
+        return track;
+    }
+};
+
+// The rogue waits beside the object: the tank does not walk back through it.
+void TestTheTankStaysOnTheTracedWay()
+{
+    DungeonPlan plan = PullPlan();
+    ++cases;
+    Run r = Start(&plan);
+    TracedWorld w;
+    for (Door::Point const& p : w.LeadTrack())
+        GateTrailNote(r, p.x, p.y, 0.0f);
+    NearDoor door = Spot();
+    door.entry = 161462;
+    door.x = 723.1f;
+    door.y = -105.9f;
+    int walks = 0;
+    for (int i = 0; i < 6; ++i)
+    {
+        Facts f = FactsFor(w.lead, {}, 25);
+        for (MemberFact& m : f.members)
+            if (m.name == "Rogue")
+            {
+                Door::Point back;
+                m.x = 714.9f;
+                m.y = -106.2f;
+                m.doorWait = true;
+                m.doorWaitDoor = door.entry;
+                m.doorWaitX = door.x;
+                m.doorWaitY = door.y;
+                m.doorWaitBack = Door::LeadBackPoint(w, door, kGateWaitBackYd, back);
+                m.doorWaitBackX = back.x;
+                m.doorWaitBackY = back.y;
+            }
+        walks += Tick(r, f).compare(0, 5, "walk ") == 0 ? 1 : 0;
+    }
+    CHECK(walks == 0);
+    CHECK(r.state == State::Running);
 }
 
 // A key door of the leg with the lead bot within reach: one open order, one retry 10 s later while still shut, no more.
@@ -745,6 +834,7 @@ int main()
     TestAGateThatShutsUnderAWalk();
     TestTheLeadWalksBackToTheGate();
     TestTheLeadPastTheObjectStays();
+    TestTheTankStaysOnTheTracedWay();
     TestOneOpenOrderForALegDoor();
     TestTheWaitedGateGoesBeforeAnEarlierDoor();
     TestNoOpenOrderWithAPackBesideTheLever();

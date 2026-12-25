@@ -10,8 +10,8 @@
 //
 // The way round: the lead's recorded track may reach him without crossing the door (he went round it, or it stands
 // beside the passage). Then the member walks the track, with no wait, and that door never becomes free for him. A track
-// that crosses the door (the lead went through before it shut), no track, or a walk longer than kRoundMaxYd: the wait
-// above, unchanged.
+// that crosses the door (the lead went through before it shut), no track, or a walk longer than kRoundMaxYd (a new one in
+// a fight: kRoundMaxFightYd): the wait above, unchanged.
 //
 // The whole follow side is here (BeforeFollow, Net); the host's World only reads the game
 // (ai/playerbot/FollowShutDoorGlue.h, ReachTargetActions.cpp). Tables: tools/test_follow_shut_door_wait_policy.cpp; the
@@ -51,12 +51,13 @@ inline constexpr float kNearCheckYd = 40.0f;
 inline constexpr std::uint32_t kRouteEveryMs = 1000;
 // The way is probed for the door in pieces of this length.
 inline constexpr float kProbeYd = 1.0f;
-// The lead's track is joined no farther away than this, walked no longer than kRoundMaxYd and ends kRoundStopYd short of
-// him; two of its points farther apart than kTrackGapYd are one walk only up to kTrackDashYd (a Charge) with ends that see
-// each other over a floor, else a summon or a teleport. The round ends after the wait's seconds without kRoundProgressYd
-// of progress along the track.
+// The lead's track is joined no farther away than this, walked no longer than kRoundMaxYd (kRoundMaxFightYd for a walk
+// not yet under way while the member or the run fights) and ends kRoundStopYd short of him; two of its points farther
+// apart than kTrackGapYd are one walk only up to kTrackDashYd (a Charge) with ends that see each other over a floor, else
+// a summon or a teleport. The round ends after the wait's seconds without kRoundProgressYd of progress along the track.
 inline constexpr float kRoundJoinYd = 25.0f;
-inline constexpr float kRoundMaxYd = 60.0f;
+inline constexpr float kRoundMaxYd = 120.0f;
+inline constexpr float kRoundMaxFightYd = 60.0f;
 inline constexpr float kRoundStopYd = 2.0f;
 inline constexpr float kTrackGapYd = 10.0f;
 inline constexpr float kTrackDashYd = 30.0f;
@@ -411,6 +412,8 @@ inline std::string StatusText(std::uint32_t count, std::uint32_t door)
 //   std::vector<Point> LeadTrack()             the lead's recorded way, oldest first, his position now last (empty: none)
 //   bool Walkable(Point, Point)                the straight leg may be walked: in sight, floor all along
 //   std::size_t SafePoints(route)              how many leading points of a walk round may be walked
+//   bool Fighting()                            he or anybody of his party fights
+//   bool OnRound()                             his walk round is the walk he runs now
 //   float BoxYd(NearDoor)                      how far the object's box reaches from its origin (0: not known)
 struct Ending
 {
@@ -434,6 +437,10 @@ struct Memory
     std::vector<Point> round;        // the walk round on the lead's track, from himself (empty: already there)
     bool roundSend = false;          // `round` was decided by a walk back's question: the host sends it
     std::uint32_t roundSplineId = 0; // the live spline the walk round launched (the host's)
+    // The host stopped another motion for the walk round: it launches on a later update (the stop's own idle init would
+    // end a walk launched in the same one). `roundStopMs`: that update's stamp.
+    bool roundLaunch = false;
+    std::uint32_t roundStopMs = 0;
 };
 
 enum class Action : std::uint8_t
@@ -613,6 +620,21 @@ bool TrackPiece(World& world, Point const& a, Point const& b)
     return std::fabs(a.z - b.z) <= std::max(2.5f, std::hypot(a.x - b.x, a.y - b.y)); // a fall
 }
 
+// How long a walk round may be: in a fight a new one is short, one already under way goes on.
+inline float RoundMaxYd(bool fighting, bool onRound)
+{
+    return fighting && !onRound ? kRoundMaxFightYd : kRoundMaxYd;
+}
+
+// The host's question before it launches a walk round decided a moment ago.
+inline bool MayStartRound(std::vector<Point> const& route, bool fighting, bool onRound)
+{
+    float length = 0.0f;
+    for (std::size_t i = 1; i < route.size(); ++i)
+        length += Yd(route[i - 1], route[i]);
+    return length <= RoundMaxYd(fighting, onRound);
+}
+
 // The newest point of the lead's track this member can walk to: the straight leg to it may be walked, and neither that
 // leg nor the track from it to the lead crosses one of `doors`. `length`: the whole walk, at most `maxYd`.
 template <class World>
@@ -660,7 +682,7 @@ bool WayRound(Memory const& memory, std::string const& member, World& world, std
             shut.push_back(door);
     std::size_t join = 0;
     float length = 0.0f;
-    if (!JoinTrack(world, track, shut, kRoundMaxYd, join, length))
+    if (!JoinTrack(world, track, shut, RoundMaxYd(world.Fighting(), world.OnRound()), join, length))
         return false;
     if (toLead)
         *toLead = length;
@@ -691,13 +713,31 @@ bool RoundToLead(Memory const& memory, std::string const& member, DoorWatch::Nea
     return !track.empty() && world.Crosses(door, world.Self(), track.back()) && WayRound(memory, member, world, way);
 }
 
-// The run's question for its lead bot: does his track get to this member's side of the door without crossing it?
+// The run's question for its lead bot's walk back to a member waiting at `door`: only to a door he went through himself.
+// From the newest point of his track: the first one within `maxYd` of the door's origin whose straight line from him does
+// not cross the door, and only with an older piece of the track that does. Never behind that piece; a jump ends the search.
 template <class World>
-bool TrackGoesRound(World& world, DoorWatch::NearDoor const& door)
+bool LeadBackPoint(World& world, DoorWatch::NearDoor const& door, float maxYd, Point& out)
 {
-    std::size_t join = 0;
-    float length = 0.0f;
-    return JoinTrack(world, world.LeadTrack(), {door}, kRoundMaxYd, join, length);
+    std::vector<Point> const track = world.LeadTrack();
+    if (track.size() < 2)
+        return false;
+    Point const lead = track.back();
+    Point const origin{door.x, door.y, door.z};
+    bool found = false;
+    for (std::size_t i = track.size() - 1; i > 0; --i)
+    {
+        if (!found && Yd(track[i], origin) <= maxYd && !world.Crosses(door, lead, track[i]))
+        {
+            found = true;
+            out = track[i];
+        }
+        if (Yd(track[i - 1], track[i]) > kTrackDashYd)
+            return false;
+        if (world.Crosses(door, track[i - 1], track[i]))
+            return found;
+    }
+    return false;
 }
 
 // Send this member round `door`: any wait of his there ends. The walk stops before the first point that would wake a
@@ -1030,6 +1070,7 @@ template <class World>
 void StandDown(Memory& memory, std::string const& member, bool alive, bool keepClocks, std::uint32_t nowMs,
     World& world, std::vector<Ending>& out)
 {
+    memory.roundLaunch = false;
     if (!alive || !keepClocks)
     {
         EndAll(memory, member, alive ? Why::RunEnded : Why::Dead, nowMs, out);

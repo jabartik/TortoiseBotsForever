@@ -253,6 +253,8 @@ struct TrapWorld
     bool Walkable(Point const&, Point const&) const { return true; }
     std::size_t SafePoints(std::vector<Point> const& route) const { return route.size(); }
     float BoxYd(NearDoor const&) const { return 0.0f; }
+    bool Fighting() const { return false; }
+    bool OnRound() const { return false; }
 };
 
 // The run's fight tether as the host drives it, every 50 ms: its own gate, the walk point, the door question, the walk.
@@ -574,6 +576,9 @@ struct BoxWorld
     float boxYd = 21.9f; // the object's farthest floor corner from its origin
     float BoxYd(NearDoor const&) const { return boxYd; }
     std::size_t SafePoints(std::vector<Point> const& route) const { return route.size() < safe ? route.size() : safe; }
+    bool fighting = false, onRound = false; // anybody of the party fights; his walk round is running
+    bool Fighting() const { return fighting; }
+    bool OnRound() const { return onRound; }
 };
 
 void TestFreeZoneFollowsTheBox()
@@ -702,7 +707,7 @@ void TestTheDoorOpensOnTheWayRound()
 }
 
 // The base stays: the lead's track crosses the object (he went through a door that has shut since), there is no track,
-// the walk round is longer than 60 yd, or the first leg may not be walked.
+// the walk round is longer than 120 yd, or the first leg may not be walked.
 void TestNoWayRoundIsAsBefore()
 {
     for (int with = 0; with < 4; ++with)
@@ -714,12 +719,12 @@ void TestNoWayRoundIsAsBefore()
             w.trail = {{705.0f, -100.0f}, {712.0f, -102.0f}, {716.0f, -102.0f}};
         if (with == 1)
             w.trail.clear();
-        if (with == 2) // the lead went on far south, east of the object: the walk on his track is longer than 60 yd
+        if (with == 2) // the lead went on far south, east of the object: the walk on his track is longer than 120 yd
         {
             w.trail = {{714.7f, -97.0f}};
-            for (float y = -101.0f; y >= -155.0f; y -= 9.0f)
+            for (float y = -101.0f; y >= -218.0f; y -= 9.0f)
                 w.trail.push_back({719.0f, y});
-            w.lead = {719.0f, -163.0f};
+            w.lead = {719.0f, -226.0f};
             w.slot = w.lead;
         }
         if (with == 3)
@@ -1051,29 +1056,35 @@ void TestTheWalkRoundStopsBeforeAPack()
     }
 }
 
+bool Round(BoxWorld const& w)
+{
+    BoxWorld world = w;
+    std::vector<Point> way;
+    return WayRound(Memory{}, "Mage", world, way);
+}
+
 // The lead's Charge is up to 30 yd in one note: walked when its ends see each other over a floor. A longer jump (a
 // teleport) and a fall are no walk.
 void TestAChargeIsNoGapAndAFallIsNoWalk()
 {
-    NearDoor const box = ::Door(161462, 723.1f, -105.9f);
     BoxWorld w = MageBehindTheBox();
     w.trail = {{709.0f, -93.0f}, {735.0f, -93.0f}};
     w.lead = {735.0f, -96.0f};
     ++cases;
-    CHECK(TrackGoesRound(w, box));
+    CHECK(Round(w));
     ++cases;
     w.walkable = false;
-    CHECK(!TrackGoesRound(w, box));
+    CHECK(!Round(w));
     ++cases;
     w.walkable = true;
     w.trail = {{709.0f, -93.0f}, {741.0f, -93.0f}}; // 32 yd
     w.lead = {741.0f, -96.0f};
-    CHECK(!TrackGoesRound(w, box));
+    CHECK(!Round(w));
     ++cases;
     w = MageBehindTheBox();
     w.trail = {{711.4f, -93.2f, 0.0f}, {712.4f, -93.2f, -6.0f}};
     w.lead = {714.0f, -94.0f, -6.0f};
-    CHECK(!TrackGoesRound(w, box));
+    CHECK(!Round(w));
 }
 
 // The run's side of it: does the lead's track get to the waiting member's side without crossing?
@@ -1081,25 +1092,110 @@ void TestWhetherTheTrackWentRound()
 {
     ++cases;
     BoxWorld w = MageBehindTheBox();
-    CHECK(TrackGoesRound(w, ::Door(161462)));
+    CHECK(Round(w));
     w.trail = {{705.0f, -100.0f}, {712.0f, -102.0f}, {716.0f, -102.0f}};
-    CHECK(!TrackGoesRound(w, ::Door(161462)));
+    CHECK(!Round(w));
     w.trail.clear();
-    CHECK(!TrackGoesRound(w, ::Door(161462)));
-    // The member walks no more than kRoundMaxYd of it: 50 yd of track goes round, 70 yd does not.
-    for (float north : {45.0f, 65.0f})
-    {
-        ++cases;
-        w.trail.clear();
-        for (float y = 0.0f; y + 9.0f <= north; y += 9.0f)
-            w.trail.push_back({709.0f, -93.0f + y});
-        w.lead = {709.0f, -93.0f + north};
-        CHECK(TrackGoesRound(w, ::Door(161462)) == (north < 60.0f));
-    }
+    CHECK(!Round(w));
+    // The member walks no more than kRoundMaxYd of it, a new walk in a fight no more than kRoundMaxFightYd; a walk
+    // under way goes on in the fight.
+    for (bool fight : {false, true})
+        for (float north : fight ? std::vector<float>{45.0f, 65.0f} : std::vector<float>{110.0f, 130.0f})
+        {
+            ++cases;
+            w.trail.clear();
+            for (float y = 0.0f; y + 9.0f <= north; y += 9.0f)
+                w.trail.push_back({709.0f, -93.0f + y});
+            w.lead = {709.0f, -93.0f + north};
+            w.fighting = fight;
+            w.onRound = false;
+            CHECK(Round(w) == (north < (fight ? 60.0f : 120.0f)));
+            w.onRound = true;
+            CHECK(Round(w) == (north < 120.0f));
+        }
+}
+
+// The lead bot's way past Blackrock Depths object 161462, its origin a corner of the box, and the rogue beside it.
+BoxWorld RogueBesideTheTracedWay()
+{
+    BoxWorld w;
+    w.self = {714.9f, -106.2f};
+    w.trail = {{725.3f, -112.0f}, {722.5f, -109.8f}, {719.0f, -107.0f}, {719.3f, -102.5f}, {719.6f, -99.0f},
+        {720.0f, -92.5f}, {715.9f, -89.4f}, {710.3f, -85.2f}, {702.0f, -79.0f}, {694.3f, -73.9f}, {685.6f, -68.2f}};
+    w.lead = {680.7f, -63.2f};
+    w.slot = w.lead;
+    return w;
+}
+
+// Longer than 60 yd and clean: walked out of a fight, not begun in one.
+void TestTheTracedWayIsWalked()
+{
+    ++cases;
+    BoxWorld w = RogueBesideTheTracedWay();
+    std::vector<Point> way;
+    float length = 0.0f;
+    CHECK(WayRound(Memory{}, "Rogue", w, way, &length));
+    CHECK(length > kRoundMaxFightYd && way.size() >= 2);
+    for (std::size_t i = 1; i < way.size(); ++i)
+        CHECK(!w.Crosses(w.door, way[i - 1], way[i]));
+    CHECK(MayStartRound(way, false, false));
+    CHECK(!MayStartRound(way, true, false));
+    CHECK(MayStartRound(way, true, true));
+    w.fighting = true;
+    CHECK(!WayRound(Memory{}, "Rogue", w, way));
+}
+
+// A fight that begins while he walks a long way does not stop him; one that is not under way does not begin.
+void TestAFightDoesNotStopALongWalk()
+{
+    ++cases;
+    Memory memory;
+    BoxWorld w = RogueBesideTheTracedWay();
+    std::vector<Ending> out;
+    CHECK(BeforeFollow(memory, On(30000), "Rogue", false, 1000, w, out) == Action::WalkRound);
+    CHECK(!memory.round.empty());
+    Memory other = memory;
+    w.fighting = w.onRound = true;
+    CHECK(BeforeFollow(memory, On(30000), "Rogue", true, 2500, w, out) == Action::WalkRound);
+    CHECK(!memory.round.empty());
+    w.onRound = false;
+    CHECK(BeforeFollow(other, On(30000), "Rogue", true, 2500, w, out) == Action::Wait);
+}
+
+void TestTheLeadComesBackOnlyThroughHisOwnDoor()
+{
+    Point point;
+    // The traced way never went through the object: no walk back.
+    ++cases;
+    BoxWorld w = RogueBesideTheTracedWay();
+    CHECK(!LeadBackPoint(w, w.door, 15.0f, point));
+    // Through a gate on y = 0, then shut: the newest point on his side.
+    ++cases;
+    TrapWorld trap;
+    NearDoor const gate = ::Door(175351);
+    for (float y : {5.0f, -5.0f, -10.0f, -14.0f, -22.0f, -30.0f, -40.0f})
+        trap.track.push_back({0.0f, y});
+    CHECK(LeadBackPoint(trap, gate, 15.0f, point));
+    CHECK(point.x == 0.0f && point.y == -14.0f);
+    // A jump between him and the gate ends the search.
+    ++cases;
+    trap.track = {{0.0f, 5.0f}, {0.0f, -5.0f}, {0.0f, -10.0f}, {0.0f, -45.0f}};
+    CHECK(!LeadBackPoint(trap, gate, 15.0f, point));
+    // The origin is a box corner and a point behind the object lies nearer to it than any on his side: never that one.
+    ++cases;
+    w.trail = {{722.0f, -105.0f}, {700.0f, -108.0f}};
+    w.lead = {695.0f, -108.0f};
+    CHECK(w.Crosses(w.door, w.trail[0], w.trail[1]));
+    CHECK(!LeadBackPoint(w, w.door, 15.0f, point));
+    CHECK(LeadBackPoint(w, w.door, 25.0f, point));
+    CHECK(point.x == 700.0f && point.y == -108.0f);
 }
 
 int main()
 {
+    TestTheTracedWayIsWalked();
+    TestAFightDoesNotStopALongWalk();
+    TestTheLeadComesBackOnlyThroughHisOwnDoor();
     TestKeyZeroAndGates();
     TestFirstMetOpenAgainAndSecondVisit();
     TestTwoMembersAndTwoDoors();
