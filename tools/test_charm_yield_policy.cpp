@@ -98,6 +98,11 @@ int main()
     CHECK(CharmBreakTankHelps(true, 0u));
     CHECK(!CharmBreakTankHelps(true, 1u));
     CHECK(!CharmBreakTankHelps(false, 0u));
+    // The tank's charm-break pick: an untouchable attacker on him leaves him the member; a hurtable one keeps him
+    // on the fight (a real add, or the boss once touchable again).
+    CHECK(CharmedAllyTankTakesMember(true, false));
+    CHECK(!CharmedAllyTankTakesMember(true, true));
+    CHECK(!CharmedAllyTankTakesMember(false, false));
     CHECK(CharmBreakBelowPct(24327u) == 0u);
     CHECK(HeldCharmBreakBelowPct([](std::uint32_t spellId) { return spellId == 17244u; }) == 25u);
     CHECK(HeldCharmBreakBelowPct([](std::uint32_t) { return false; }) == 0u);

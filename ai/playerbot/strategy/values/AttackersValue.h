@@ -53,8 +53,8 @@ namespace ai
         static bool CharmBreakAttackerRole(Player* player, Player* ally);
         // The one attacker allowed inside the sole-attacker band of a damage-break member: the same-group bot picked
         // by role/class (melee non-rogue, wand user, hunter, rogue; never a tank, healer, dead, off-map or charmed member,
-        // except a tank when no free damage dealer is left in a five-man dungeon), a pure function of the group with
-        // no shared state, so every bot reads the same pick on every tick.
+        // except a tank when no free damage dealer is left in a five-man dungeon), one shared pick per member with a
+        // bounded stall handoff, so every bot reads the same attacker on every tick.
         static Player* CharmedAllyDamageBreakSoleAttacker(Unit* target, Player* player);
         // A same-group member held by a damage-break charm at any health (healers stay off it while charmed).
         static bool CharmedAllyDamageBreakCharmed(Unit* target, Player* player);

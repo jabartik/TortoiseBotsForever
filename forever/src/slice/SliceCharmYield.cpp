@@ -101,6 +101,9 @@ constexpr std::uint64_t kNoDamageBreakMechanicMask =
     (1ull << MECHANIC_KNOCKOUT) | (1ull << MECHANIC_POLYMORPH) | (1ull << MECHANIC_BANISH) |
     (1ull << MECHANIC_SHACKLE) | (1ull << MECHANIC_TURN) | (1ull << MECHANIC_HORROR) |
     (1ull << MECHANIC_INTERRUPT) | (1ull << MECHANIC_SAPPED);
+// The player-tank guide's control-spell check still counts a pure snare (no damage), as before the damage-break mask
+// dropped MECHANIC_SNARE for Frostbolt.
+constexpr std::uint64_t kGuideControlMechanicMask = kNoDamageBreakMechanicMask | (1ull << MECHANIC_SNARE);
 
 CharmedAllySpellShape SpellDamageShape(SpellInfo const* info, std::string const& spellName)
 {
@@ -377,7 +380,8 @@ bool GuideOrdered(PlayerbotAI* ai, Player* bot, Unit* unit, bool control)
 bool GuideControlSpell(SpellInfo const* info)
 {
     CharmedAllySpellShape const shape = SpellDamageShape(info, TbSpellHelpers::SpellName(info) ? TbSpellHelpers::SpellName(info) : "");
-    return shape.controlOrInterruptMechanic && !shape.directDamage && !shape.periodicDamage && !shape.interruptCast;
+    bool const controlMechanic = info && (info->GetAllEffectsMechanicMask() & kGuideControlMechanicMask) != 0;
+    return controlMechanic && !shape.directDamage && !shape.periodicDamage && !shape.interruptCast;
 }
 
 std::vector<Unit*> GuideEnemiesAround(PlayerbotAI* ai, Player* bot, float x, float y, float z, float radius)

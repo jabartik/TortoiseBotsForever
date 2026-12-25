@@ -54,6 +54,14 @@ namespace ai
         return tank && freeDamageDealers == 0u;
     }
 
+    // Whether the tank takes the possessed party member: the member is open and no creature on the tank can be hurt
+    // now (only untouchable ones left, or none). The invisible, damage-immune boss of a Possess does not count; a
+    // real add, or the boss once touchable again, keeps him on the fight.
+    inline bool CharmedAllyTankTakesMember(bool possessedMemberOpen, bool hurtableCreatureOnTank)
+    {
+        return possessedMemberOpen && !hurtableCreatureOnTank;
+    }
+
     struct CharmBreakPendingHit
     {
         std::uint64_t attackerGuidLo = 0;

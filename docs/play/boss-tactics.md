@@ -39,7 +39,8 @@ fire no rule until their rows land.
   else a hunter, else a rogue, never the tank or a healer — and it only auto-attacks (melee swings, Shoot, Auto
   Shot), no spell or ability. It keeps hitting down to below 25 % health; below 25 % everyone stops. When no damage
   dealer is free in a five-man dungeon the tank takes over; in a raid the party stays on the boss. Healers stay off
-  it and the tank keeps the boss's place while a damage dealer is free. Damage-over-time
+  it and the tank keeps the boss's place while a damage dealer is free. With only a real player as free damage
+  dealer it is left to the player below 40 %. Damage-over-time
   procs from allowed hits (Deadly Poison, Deep Wounds, Ignite) can still tick on it. This works whether the setting
   is on or off.
 - **Escape**: a non-tank victim of a boss that cannot be taunted uses its own way out (Feign Death, Vanish, Ice Block,
