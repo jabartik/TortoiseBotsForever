@@ -104,8 +104,11 @@ bool FollowAction::Execute(Event& event)
         if (leashVerdict.move == StandLeashMove::ToEdge)
         {
             LeashSourceScope const leashScope(*this, StandLeashSource::Follow);
-            return MoveTo(bot->GetMapId(), leashVerdict.x, leashVerdict.y, leashVerdict.z, false, false, false, false,
-                TortoiseBots::run::tuning::FollowShutDoorWaitSec() > 0 ? "move_follow" : nullptr);
+            // TortoiseBots.Run.FollowShutDoorWaitSec: a follow walk, so the periodic shut-door check sees it.
+            if (TortoiseBots::run::tuning::FollowShutDoorWaitSec() > 0)
+                return MoveTo(bot->GetMapId(), leashVerdict.x, leashVerdict.y, leashVerdict.z, false, false, false, false,
+                    "move_follow");
+            return MoveTo(bot->GetMapId(), leashVerdict.x, leashVerdict.y, leashVerdict.z);
         }
     }
 
