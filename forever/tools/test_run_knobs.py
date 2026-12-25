@@ -67,6 +67,7 @@ def built_files():
     for pat in ("forever/src/**/*.cpp", "forever/src/**/*.h"):
         files.update(glob.glob(pat, recursive=True))
     files.add("runtime/CombatMonitorService.cpp")
+    files.add("ai/playerbot/strategy/triggers/BossTacticsTriggers.h")
     return files
 
 
