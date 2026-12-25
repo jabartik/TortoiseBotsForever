@@ -176,8 +176,6 @@ static void TestNormalize()
     PlanStep item = Step(0, 7, PlanStepKind::UseItem);
     CHECK(NormalizePlanStep(item) == PlanStepRefusal::MissingEntry);
 
-    // The exact flag (an exact waypoint) belongs to a plain move only: on a
-    // move_direct, a pull or anything else it is a row the exporter got wrong.
     PlanStep foot = Step(0, 8, PlanStepKind::Move, -293.3f, 0.5f, -58.0f);
     foot.flags = kPlanFlagExact;
     CHECK(NormalizePlanStep(foot) == PlanStepRefusal::None && (foot.flags & kPlanFlagExact));
@@ -225,7 +223,7 @@ static void TestNormalize()
 
     // gossip: the NPC's entry and the option the way `.bot cmd gossip` counts it (1 at the top, at most 15). The flags
     // a gossip reads are the team flags (2/4, a door row per team), dead-is-done (512) and skip-unreachable (4096); any
-    // other one is refused, not ignored; the exact flag is refused as on any step that is not a move.
+    // other one is refused.
     PlanStep talk = Step(0, 13, PlanStepKind::Gossip, 1877.5f, 1199.6f, 8.9f);
     CHECK(NormalizePlanStep(talk) == PlanStepRefusal::MissingEntry);
     talk.entry = 7607;
@@ -1396,14 +1394,17 @@ static void TestPullRowItemIsTheBodiesCeiling()
     CHECK(NormalizePlanStep(move) == PlanStepRefusal::None);
 }
 
-// rest_full (1048576, kPlanFlagRestFull): a `rest` row rests to 95 % health and mana (DungeonRunPolicy.h
-// kFullRestLines) instead of the ordinary end lines; on any other kind it is refused, and a rest row takes no other flag.
 static void TestRestFullFlag()
 {
     CHECK(kPlanFlagRestFull == 1048576);
+    CHECK(kPlanFlagExact == 64);
     PlanStep rest = Step(0, 40, PlanStepKind::Rest, -690.0f, 526.0f, -276.4f);
     rest.flags = kPlanFlagRestFull;
     CHECK(NormalizePlanStep(rest) == PlanStepRefusal::None && (rest.flags & kPlanFlagRestFull));
+    rest.flags = kPlanFlagExact;
+    CHECK(NormalizePlanStep(rest) == PlanStepRefusal::None && rest.flags == 64);
+    rest.flags = kPlanFlagRestFull | kPlanFlagExact;
+    CHECK(NormalizePlanStep(rest) == PlanStepRefusal::None && rest.flags == 1048640);
     rest.flags = kPlanFlagAlliance;
     CHECK(NormalizePlanStep(rest) == PlanStepRefusal::BadParam);
     PlanStep move = Step(0, 41, PlanStepKind::Move, 1.0f, 2.0f, 3.0f);

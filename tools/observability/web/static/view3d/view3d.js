@@ -7168,9 +7168,11 @@ function syncPaths(units) {
     const path = u.path;
     if (!path || !Array.isArray(path.p) || (!path.p.length && !path.to)) continue;
     // A destination with no path under it is a refused move.
-    const label = pathLabel(u) || (!path.p.length ? "refused" : "");
-    if (!label && String(u.id) !== String(state.popoverUnitId)) continue;
-    wanted.push([label, path.p.slice(0, 32).map(spot), path.to ? spot(path.to) : null, path.p.length ? null : spot([u.x, u.y, u.z])]);
+    const warning = pathLabel(u) || (!path.p.length ? "refused" : "");
+    if (!warning && String(u.id) !== String(state.popoverUnitId)) continue;
+    const label = warning;
+    wanted.push([label, !!warning, path.p.slice(0, 32).map(spot), path.to ? spot(path.to) : null,
+      path.p.length ? null : spot([u.x, u.y, u.z])]);
   }
   const sig = JSON.stringify(wanted);
   if (sig === pathSig) return;
@@ -7182,9 +7184,10 @@ function syncPaths(units) {
     child.material.dispose();
   }
   const lift = (p, dy) => new THREE.Vector3(p[0], p[1] + dy, p[2]);
-  for (const [label, points, to, from] of wanted) {
-    const color = label ? "#f5b041" : "#60a5fa";
-    const look = { color: label ? 0xf5b041 : 0x60a5fa, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false, toneMapped: false };
+  for (const [label, warning, points, to, from] of wanted) {
+    const color = warning ? "#f5b041" : "#60a5fa";
+    const look = { color: warning ? 0xf5b041 : 0x60a5fa, transparent: true, opacity: 0.9,
+      depthTest: false, depthWrite: false, toneMapped: false };
     const add = (thing, order) => { thing.renderOrder = order; pathGroup.add(thing); };
     const mark = (geometry, p) => {
       const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial(look));

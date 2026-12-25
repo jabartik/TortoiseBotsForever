@@ -8121,11 +8121,17 @@ void PlayerbotAI::PartyRaiseSayEnemiesOnce(Unit* target)
     if (!TortoiseBots::partyraise::RaiseLineFresh(raiseLinesSaid_, key, 2))
         return;
     if (Player* master = GetLiveMaster())
-        TellPlayer(master, TortoiseBots::partyraise::RaiseEnemiesLine(target->GetName()),
-            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+    {
+        Player* const reader = IsRealPlayer(target) ? target->ToPlayer() : nullptr;
+        std::string_view advice;
+        if (reader && InPlayerLedDungeon())
+            advice = TortoiseBots::partyraise::kRaiseReleaseAdvice;
+        TellPlayer(reader ? reader : master, TortoiseBots::partyraise::RaiseEnemiesLine(target->GetName()),
+            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false, false, advice);
+    }
 }
 
-void PlayerbotAI::PartyRaiseSayNoWayOnce(Unit* target)
+void PlayerbotAI::PartyRaiseSayNoWayOnce(Unit* target, bool stalled)
 {
     if (!target)
         return;
@@ -8133,8 +8139,16 @@ void PlayerbotAI::PartyRaiseSayNoWayOnce(Unit* target)
     if (!TortoiseBots::partyraise::RaiseLineFresh(raiseLinesSaid_, key, TortoiseBots::partyraise::kRaiseNoWaySaid))
         return;
     if (Player* master = GetLiveMaster())
-        TellPlayer(master, TortoiseBots::partyraise::RaiseNoWayLine(target->GetName()),
-            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false);
+    {
+        Player* const reader = IsRealPlayer(target) ? target->ToPlayer() : nullptr;
+        std::string_view advice;
+        if (reader && InPlayerLedDungeon())
+            advice = TortoiseBots::partyraise::kRaiseReleaseAdvice;
+        else if (reader && stalled)
+            advice = TortoiseBots::partyraise::kRaiseStallAdvice;
+        TellPlayer(reader ? reader : master, TortoiseBots::partyraise::RaiseNoWayLine(target->GetName(), stalled),
+            PlayerbotSecurityLevel::PLAYERBOT_SECURITY_ALLOW_ALL, false, false, advice);
+    }
 }
 
 bool PlayerbotAI::PartyRaiseShouldSuppressFollow()
@@ -8231,6 +8245,15 @@ bool PlayerbotAI::PartyRaiseWalkPaused(Unit* target)
 {
     return target && TortoiseBots::partyraise::RaiseWalkPaused(raiseFollow_, PartyRaiseDeathKey(target),
         WorldTimer::getMSTime());
+}
+
+bool PlayerbotAI::PartyRaiseOwnsWalk()
+{
+    if (!bot || !bot->IsAlive() || bot->IsInCombat() || (!InPlayerLedDungeon() && !InPlayerLedOutdoors()) ||
+        !PartyRaiseCanRaise() || !aiObjectContext)
+        return false;
+    Unit* const target = aiObjectContext->GetValue<Unit*>("party member to resurrect")->Get();
+    return target && !PartyRaiseWalkPaused(target);
 }
 
 bool PlayerbotAI::PartyHoldFollow(Unit* followTarget)

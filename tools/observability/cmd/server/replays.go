@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"sync"
@@ -215,6 +216,10 @@ func replayKeepHandler(rs *replays.Store, combatStore *combat.Store, historyStor
 		rec.Kept = true
 		e, err := rs.Save(rec)
 		if err != nil {
+			if errors.Is(err, replays.ErrKeptFull) {
+				replayError(w, http.StatusInsufficientStorage, err.Error())
+				return
+			}
 			log.Printf("[Replays] keep: %v", err)
 			replayError(w, http.StatusInsufficientStorage, "the fight could not be saved; see the dashboard log")
 			return

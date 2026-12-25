@@ -150,7 +150,7 @@ void FleeManager::calculatePossibleDestinations(std::list<FleePoint*> &points)
                     continue;
 
                 const TerrainInfo* terrain = startPosition.getTerrain();
-                if (TerrainIsInWaterCompat(terrain, x, y, z))
+                if (!terrain || TerrainIsInWaterCompat(terrain, x, y, z))
                     continue;
 
                 if (/*!bot->IsWithinLOS(x, y, z + bot->GetCollisionHeight(), true) || */(target && !IsWithinLOSCompat(target, x, y, z + bot->GetCollisionHeight(), true)))

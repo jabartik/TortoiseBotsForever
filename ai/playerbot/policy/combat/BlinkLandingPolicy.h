@@ -4,7 +4,7 @@
 
 #include "FleeClearIdlePolicy.h"
 
-// Pure rules for TortoiseBots.Run.BlinkMindsLanding (off by default).
+// Pure rules for TortoiseBots.Run.BlinkMindsLanding (on by default).
 //
 // Blink moves the mage along her facing, past everything her walks are refused for. With the key on, in a bot-led dungeon run
 // (not a raid), the landing point is worked out before the cast and the Blink is refused when it lies (a) beyond the row's ledge

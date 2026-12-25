@@ -692,20 +692,42 @@ class WanderTests(unittest.TestCase):
         self.assertIn('patrol_wait=none', f[0].detail)
         self.assertIn('9:102', f[0].spawns)
 
+    def test_pooled_walker_cannot_turn_a_fixed_walker_into_a_hit(self):
+        steps, units, spawns, paths = self.plan()
+        spawns += [spawn(guid, 102, 0, 5, 0, move=2, path=900, pooled=True) for guid in (10, 11)]
+        findings = self.c10(steps, units, spawns, paths)
+        self.assertEqual({f.spawns: f.severity for f in findings}, {'9:102': 'warn', '10:102': 'pooled', '11:102': 'pooled'})
+        t = S.wander_hits('fixture', steps, units, [], spawns, paths, [], self.SPEEDS)
+        self.assertEqual(S.wander_table(t)[0]['severity'], 'warn')
+
     def test_walker_who_leaves_the_read_band_at_once_cannot_pause_the_run(self):
-        # straight out to 130 yd and back: away 96 s, but only 24 s of it inside radius + 60, where the run still reads him
+        # Straight out to 130 yd and back: away 96 s, with 20 s in the patrol band after the pack-clear margin.
         f = self.c10(*self.plan())
         self.assertEqual([x.severity for x in f], ['warn'])
         self.assertIn('away=96s', f[0].detail)
-        self.assertIn('read=24s', f[0].detail)
+        self.assertIn('read=20s', f[0].detail)
+
+    def test_delay_in_pack_clear_band_does_not_exhaust_patrol_wait(self):
+        steps, units, spawns, _ = self.plan(patrol_wait_s=30)
+        paths = {900: [(1, 0.0, 5.0, 0.0), (2, 0.0, 15.0, 0.0), (3, 0.0, 130.0, 0.0)]}
+        movement = dict(self.SPEEDS, delays={900: {2: 60000}})
+        for flags in (0, STAND):
+            with self.subTest(flags=flags):
+                steps[(0, 0)]['flags'] = flags
+                f = self.c10(steps, units, spawns, paths, movement=movement)
+                self.assertEqual([x.severity for x in f], ['warn'])
+                self.assertIn('read=20s', f[0].detail)
+                upper_path = {900: [paths[900][0], (2, 0.0, 15.0, 11.0), paths[900][2]]}
+                f = self.c10(steps, units, spawns, upper_path, movement=movement)
+                self.assertEqual([x.severity for x in f], ['hit'])
 
     def test_one_wait_clock_for_all_walkers_of_the_row(self):
-        # each is read for 24 s only, but the step's wait adds up over all of them: three reach 72 s of the 60
+        # Each counts for 20 s, but the step's wait adds up over all of them: four reach 80 s of the 60.
         steps, units, spawns, paths = self.plan()
-        spawns += [spawn(10, 102, 0, 5, 0, move=2, path=900), spawn(11, 102, 0, 5, 0, move=2, path=900)]
+        spawns += [spawn(guid, 102, 0, 5, 0, move=2, path=900) for guid in (10, 11, 12)]
         f = self.c10(steps, units, spawns, paths)
-        self.assertEqual([x.severity for x in f], ['hit', 'hit', 'hit'])
-        self.assertIn('row_read=72s', f[0].detail)
+        self.assertEqual([x.severity for x in f], ['hit'] * 4)
+        self.assertIn('row_read=80s', f[0].detail)
 
     def test_wanderer_in_the_packs_formation_is_fine(self):
         f = self.c10(*self.lap(), formations=[(1, 1, 3), (1, 9, 3)])
@@ -743,14 +765,14 @@ class WanderTests(unittest.TestCase):
         self.assertEqual(self.c10(steps, units, spawns, paths), [])
 
     def test_walker_from_elsewhere_is_read_only_30_yd_outside_the_radius(self):
-        # not spawned in the radius: a plain row reads him to radius + 30 = 40 yd (56 yd of walk), not radius + 60
+        # The patrol band starts at 20 yd and ends at 40 yd on plain rows or 70 yd on stand-pull rows.
         steps, units, spawns, _ = self.plan(home=(0.0, 100.0))
         paths = {900: [(1, 0.0, 100.0, 0.0), (2, 0.0, 12.0, 0.0)]}
         f = self.c10(steps, units, spawns, paths)
-        self.assertIn('read=22s', f[0].detail)
+        self.assertIn('read=8s', f[0].detail)
         steps[(0, 0)]['flags'] = STAND                           # a stand-pull row reads him to radius + 60
         f = self.c10(steps, units, spawns, paths)
-        self.assertIn('read=46s', f[0].detail)
+        self.assertIn('read=20s', f[0].detail)
 
     def test_unit_rows_bind_their_entry_to_their_spawns(self):
         steps, units, spawns, paths = self.plan()
@@ -988,21 +1010,37 @@ class C11Tests(unittest.TestCase):
 
     def test_fixed_spawn_keeps_pull_quiet(self):
         self.assertEqual(self.c11(spawns=[spawn(1, 101, 10, 0, 0)]), [])
+
+    def test_fixed_targets_do_not_hide_unbound_targets(self):
         self.steps[(1, 4)]['entries'] = '101,102'
-        self.assertEqual(self.c11(spawns=[spawn(1, 101, 10, 0, 0)]), [])
-        self.assertEqual(len(self.c11()), 1)
+        spawns = [spawn(1, 101, 10, 0, 0)]
+        f, = self.c11(spawns=spawns)
+        self.assertIn('entries 102 have no fixed spawn or unit rows', f.detail)
+        self.assertIn('may finish before these targets appear', f.detail)
+        self.steps[(1, 5)] = dict(step('hold', 10, 0), entries='102')
+        self.assertEqual(self.c11(spawns=spawns), [])
 
     def test_wait_before_pull_keeps_it_quiet(self):
         self.steps[(1, 3)] = step('move', 10, 0)
-        waits = [dict(step('hold', 10, 0), entries='101'), step('hold', 10, 0, flags=8),
-                 step('hold', 10, 0, flags=16, entry=900), step('wait_object', 10, 0, entry=900),
-                 dict(step('open_proof', 10, 0, entry=900), entries='901')]
+        attackable = S.FLAG_DONE_ATTACKABLE
+        waits = [dict(step('hold', 10, 0), entries='101'), step('hold', 10, 0, flags=attackable, entry=101)]
         for wait in waits:
             with self.subTest(wait=wait):
                 self.steps[(1, 2)] = wait
                 self.assertEqual(self.c11(), [])
-        self.steps[(1, 2)] = step('wait_object', 10, 0, flags=ALLIANCE, entry=900)
+        self.steps[(1, 2)] = step('hold', 10, 0, flags=ALLIANCE | attackable, entry=101)
         self.assertEqual(len(self.c11()), 1)
+
+    def test_unrelated_event_before_pull_does_not_hide_hint(self):
+        self.steps[(1, 3)] = step('move', 10, 0)
+        waits = [step('hold', 10, 0, flags=S.FLAG_DONE_DATA), step('hold', 10, 0, flags=S.FLAG_DONE_OBJECT, entry=900),
+                 step('hold', 10, 0, flags=S.FLAG_DONE_ATTACKABLE, entry=900), step('wait_object', 10, 0, entry=900),
+                 dict(step('open_proof', 10, 0, entry=900), entries='901'), step('use_item_at', 10, 0, entry=900)]
+        for wait in waits:
+            with self.subTest(wait=wait):
+                self.steps[(1, 2)] = wait
+                f, = self.c11()
+                self.assertIn('entries 101 have no fixed spawn or unit rows', f.detail)
 
     def test_spawn_group_keeps_pull_quiet(self):
         units = [unit(1, 4, 0, 101, 10, 0)]

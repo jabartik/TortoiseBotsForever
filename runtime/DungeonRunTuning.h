@@ -119,7 +119,7 @@ struct RunTuning
     bool retryRefusedMove = true;                        // TortoiseBots.Run.RetryRefusedMove (off: a refused walk of the lead bot pauses at once)
     bool returnDropsFarCombat = false;                   // TortoiseBots.Run.ReturnDropsFarCombat (off: a wipe return waits for any fight)
     bool restFightIdleMates = false;                     // TortoiseBots.Run.RestFightIdleMates (off: one fighting unit engages its plan row)
-    bool restWalksToPoint = false;                       // TortoiseBots.Run.RestWalksToPoint (off: a rest row rests where the party stands)
+    bool restWalksToPoint = false;                       // TortoiseBots.Run.RestWalksToPoint (off: only flagged rows walk)
     bool reviveStandRead = false;                        // TortoiseBots.Run.ReviveStandRead (off: the old order; on: read the stand before an approach hop)
     bool stealthPassedDeadClear = false;                 // TortoiseBots.Run.StealthPassedDeadClear (off: a walked-past stealthed row stays unpulled after it dies)
     bool bossDeadNeedsRecord = false;                    // TortoiseBots.Run.BossDeadNeedsRecord (off: a boss that reads dead is dead at once)

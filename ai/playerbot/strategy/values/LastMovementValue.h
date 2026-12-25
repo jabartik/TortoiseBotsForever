@@ -195,8 +195,8 @@ namespace ai
             reachWalkSight = other.reachWalkSight;
             reachWalkHealPick = other.reachWalkHealPick;
             reachWalkHostile = other.reachWalkHostile;
-            ownSideChaseTarget = other.ownSideChaseTarget;
-            ownSideChaseRange = other.ownSideChaseRange;
+            reachWalkOwnSide = other.reachWalkOwnSide;
+            reachWalkSpell = other.reachWalkSpell;
             sightClock = other.sightClock;
             healSightRefused = other.healSightRefused;
             healSightRefusedMs = other.healSightRefusedMs;
@@ -235,7 +235,8 @@ namespace ai
             movePathType = 0;
             splineId = 0;
             reachWalkSplineId = 0;
-            ownSideChaseTarget = ObjectGuid();
+            reachWalkOwnSide = false;
+            reachWalkSpell.clear();
             sightClock = RangedSightClock();
             splineTravel = false;
             splineWalk = false;
@@ -337,13 +338,12 @@ namespace ai
         // Spline id launched by DispatchMovement's own MovebyPath, so a travel leg still in flight can be told
         // from another movement owning the spline (TravelLegChainDue). 0 = none / not our leg.
         uint32 splineId = 0;
-        // The spline a ranged reach launched at a hostile, the reach's range and its target (RangedReachWalkSupervise).
+        // The spline a ranged reach launched, the reach's range and its target (RangedReachWalkSupervise).
         uint32 reachWalkSplineId = 0;
         float reachWalkRange = 0.0f;
         ObjectGuid reachWalkTarget;
-        // AiPlayerbot.RangedChaseOwnSide: the core chase under way to a slot on the bot's own side, and its distance.
-        ObjectGuid ownSideChaseTarget;
-        float ownSideChaseRange = 0.0f;
+        bool reachWalkOwnSide = false;
+        std::string reachWalkSpell;
         // True when it is a healer's walk into sight of a friend (HealSightWalkPolicy.h); its end point.
         bool reachWalkSight = false;
         bool reachWalkHealPick = false; // the walk is to the heal pick: it ends when the pick moves on

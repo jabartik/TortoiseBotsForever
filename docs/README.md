@@ -112,13 +112,13 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Hall of Thanes guide](play/dungeons/hall-of-thanes.md) | The route, five legs, 59 pulls, four bosses, the Magmatus Summoner stands and north-room ramp walk, and the level-16 run's limits. |
 | [Maraudon Purple guide](play/dungeons/maraudon-purple.md) | The route, its six legs, 135 pulls, five bosses, the sludge pull at step 193 and the level-50 run's limits. |
 | [Blackfathom Deeps guide](play/dungeons/blackfathom-deeps.md) | The route, its seven legs, 142 pulls, five bosses, the shrine event and the level-26 run's known gaps and limits. |
-| [Dire Maul West guide](play/dungeons/dire-maul-west.md) | Level 60, about three hours, five bosses, the pylons, the hard spots and the hall the run goes around. |
-| [Dire Maul North guide](play/dungeons/dire-maul-north.md) | The route, its five legs, 74 pulls, four bosses, the Guard Fengus and ledge-edge stand pulls, and the level-60 run's pause fixed during the run and its limits. |
+| [Dire Maul West guide](play/dungeons/dire-maul-west.md) | Level 60, about two hours 20 minutes, five bosses, the pylons, the hard spots and the hall the run goes around. |
+| [Dire Maul North guide](play/dungeons/dire-maul-north.md) | Level 60, one passing run in 1 hour 38 minutes, four boss steps, the two locked doors and the hard pulls. |
 | [Alcaz Prison guide](play/dungeons/alcaz-prison.md) | The proven route, its four legs, 34 pulls, five bosses with Ca'zass first, and its known limits. |
 | [The Drowned City guide](play/dungeons/the-drowned-city.md) | The route, five legs, 59 pulls and five bosses at levels 40 and 60, the run keys, the known stops and their fixes. |
 | [The Shaper's Terrace guide](play/dungeons/the-shapers-terrace.md) | The route, six legs, 172 pulls and six boss steps at level 60, the tar-pit dry points, the run keys and the run's three stops. |
 | [City of Dalaran Sewers guide](play/dungeons/city-of-dalaran-sewers.md) | The proven route, eight legs, 34 pulls and eight bosses at level 33, the run keys, the known stops and their fixes. |
-| [Stratholme Live guide](play/dungeons/stratholme-live.md) | Level 60, about two hours, four bosses, the hard spots and what can happen after the last boss. |
+| [Stratholme Live guide](play/dungeons/stratholme-live.md) | Three legs, 59 pulls and four boss steps, with one full run at level 60. |
 | [Ragefire Chasm guide](play/dungeons/ragefire-chasm.md) | The route, nine legs, 50 pulls, 4 boss steps, the run keys, the weak spots and the level-16 run. |
 | [Wailing Caverns guide](play/dungeons/wailing-caverns.md) | The route, 31 legs, 87 pulls, 7 boss steps, the run keys, the weak spots and the level-20 run. |
 | [The Deadmines guide](play/dungeons/the-deadmines.md) | The route, 15 legs, 122 pulls, 6 boss steps, the run keys, the weak spots and the level-22 run. |

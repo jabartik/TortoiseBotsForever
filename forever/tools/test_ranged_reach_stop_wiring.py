@@ -38,8 +38,8 @@ class RangedReachStopWiringTest(unittest.TestCase):
         # The rule itself and its cases: tools/test_ranged_approach_policy.cpp. A hunter gives it Auto Shot's minimum.
         self.assertIn('if (bot->GetClass() == CLASS_HUNTER)\n        ai->GetSpellRange("auto shot", &shotMax, &shotMin);', fn)
         self.assertIn("RangedReachWalkStops(dist, lm.reachWalkRange, shotMin, true, inRun)", fn)
-        self.assertIn("RangedReachWalkStops(dist, lm.reachWalkRange, shotMin,\n"
-                      "            inReach && bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS), inRun)", fn)
+        self.assertRegex(fn, r"RangedReachWalkStops\(dist, lm.reachWalkRange, shotMin,\s+"
+                             r"inReach && bot->IsWithinLOSInMap\(target, LINEOFSIGHT_ALL_CHECKS\), inRun\)")
         self.assertIn("bool const inRun = TortoiseBots::run::BotInLiveRun(bot);", fn)
         self.assertIn("ai->StopMoving();", fn)
         # The engine booked a sleep for the whole walk: it wakes to cast.

@@ -67,6 +67,7 @@
 #include "runtime/DecisionCapture.h"
 #include "runtime/RunTrace.h"
 #include "runtime/WhyTrace.h"
+#include "host/ModuleLog.h"
 #include "host/run/TbPlanUnits.h"
 #include "host/run/TbRunGiveItems.h"
 #include "host/run/TbRunHooks.h"
@@ -313,16 +314,32 @@ TortoiseBots::perf::Window& BotPerf()
 }
 
 // Loads the engine's config and says how long it took (the whole read happens on the world thread).
-void LoadEngineConfig()
+void LoadEngineConfig(void (*beforeWorldData)() = nullptr)
 {
     auto const started = std::chrono::steady_clock::now();
-    std::string const error = TortoiseBots::engine::EnsureConfig();
+    std::string const error = TortoiseBots::engine::EnsureConfig(beforeWorldData);
     uint32 const ms = uint32(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
     if (error.empty())
         TC_LOG_INFO("server.loading", "TortoiseBots: engine configuration loaded in {} ms", ms);
     else
         TC_LOG_WARN("server.loading", "TortoiseBots: engine configuration not loaded ({}); the next engine start tries again", error);
 }
+
+#ifdef TORTOISEBOTS_SLICE1
+void RemoveOverlappingHireBrokers()
+{
+    if (!TortoiseBots::hire::Enabled())
+        return;
+
+    auto const brokers = TortoiseBots::corecompat::RemoveCoreHireBrokers();
+    if (brokers.stored && brokers.submitted)
+        TC_LOG_INFO("tortoisebots", "TortoiseBots: queued deletion of {} core hire broker spawn(s) "
+            "and dropped {} from memory", brokers.stored, brokers.loaded);
+    else if (brokers.loaded)
+        TC_LOG_WARN("tortoisebots", "TortoiseBots: dropped {} core hire broker spawn(s) from memory "
+            "but could not queue the database delete", brokers.loaded);
+}
+#endif
 
 class tortoisebots_world : public WorldScript
 {
@@ -331,6 +348,9 @@ public:
 
     void OnConfigLoad(bool reload) override
     {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        TortoiseBots::ModuleLog::Instance().ApplyConfig();
+#endif
         BotMgr::Instance().LoadConfig();
         TortoiseBots::perfguard::LoadConfig();   // the slow-step and watchdog thresholds (0 = off)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
@@ -374,7 +394,15 @@ public:
             if (TortoiseBots::engine::ConfigReady())
                 TortoiseBots::engine::ReloadRunKeys();
             else
+            {
                 LoadEngineConfig();
+#ifdef TORTOISEBOTS_SLICE1
+                // Removing spawn records leaves creatures in loaded grids in the world.
+                if (TortoiseBots::engine::ConfigReady() && TortoiseBots::hire::Enabled() &&
+                    TortoiseBots::corecompat::HasCoreHireBrokerSpawns())
+                    TC_LOG_WARN("tortoisebots", "TortoiseBots: restart required to clear overlapping hire brokers");
+#endif
+            }
         }
         if (reload)
             TortoiseBots::cmd::LoadBindings();     // P2: the key or the graces changed, or persistence was just turned on
@@ -454,6 +482,9 @@ public:
 
     void OnWorldInitialized() override
     {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        TortoiseBots::ModuleLog::Instance().ApplyConfig();
+#endif
         BotMgr::Instance().LoadConfig();
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1 && defined(TBF_WITH_FOREVER_LUA) && TBF_WITH_FOREVER_LUA
         TortoiseBots::luabots::SetEnabled(BotMgr::Instance().Enabled());   // TBF-B1 finding 8 (see OnConfigLoad)
@@ -546,18 +577,8 @@ public:
             // for 1.09 s at the first engine start (R8). Only when the module is on, as nothing builds an engine otherwise.
             if (BotMgr::Instance().Enabled())
             {
-                LoadEngineConfig();
-                // The core brokers share our recruiters' spots. Wait for the hire setting before changing spawns.
-                if (TortoiseBots::engine::ConfigReady() && TortoiseBots::hire::Enabled())
-                {
-                    auto const brokers = TortoiseBots::corecompat::RemoveCoreHireBrokers();
-                    if (brokers.stored && brokers.submitted)
-                        TC_LOG_INFO("tortoisebots", "TortoiseBots: queued deletion of {} core hire broker spawn(s) "
-                            "and dropped {} from memory", brokers.stored, brokers.loaded);
-                    else if (brokers.loaded)
-                        TC_LOG_WARN("tortoisebots", "TortoiseBots: dropped {} core hire broker spawn(s) from memory "
-                            "but could not queue the database delete", brokers.loaded);
-                }
+                // Read the hire switch before clearing shared spots, so quest travel sees only the remaining spawns.
+                LoadEngineConfig(RemoveOverlappingHireBrokers);
                 TortoiseBots::defaults::LogDungeonSettingsAtStartup();
                 // Old action log files: one bounded pass now, before any bot
                 // logs in, and never again this run (no timer, no thread,

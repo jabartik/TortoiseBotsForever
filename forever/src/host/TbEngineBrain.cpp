@@ -53,6 +53,7 @@
 #include "playerbot/BotActionLog.h"
 #include "playerbot/BotDiagnostics.h"
 #include "playerbot/CastCancelLog.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/BotState.h"
 #include "playerbot/MagePortalPolicy.h"
 #include "playerbot/strategy/actions/RpgCampAction.h"
@@ -459,11 +460,9 @@ TickBudgetConfig ReadTickBudgetConfig()
     return config;
 }
 
-std::string EnsureConfig()
+std::string EnsureConfig(void (*beforeWorldData)())
 {
-    // The Turtle host calls sPlayerbotAIConfig.Initialize() once at startup (host/BotHostAdapter.cpp:116). Here it is
-    // done lazily, on the first brain, which is after World::SetInitialWorldSettings (Initialize reads the object
-    // manager and, for the random-bot keys, the databases).
+    // The world-start hook calls this after the object stores and databases are ready. Later callers retry a failed load.
     //
     // Initialize() reads aiplayerbot.conf through the legacy `Config::SetSource` and the host's `sConfig`
     // (ai/playerbot/PlayerbotAIConfig.cpp:650-676), and returns false when there is no such file. ForeverCore's
@@ -489,7 +488,7 @@ std::string EnsureConfig()
         return result;
     }
 
-    if (!sPlayerbotAIConfig.Initialize())
+    if (!sPlayerbotAIConfig.Initialize(beforeWorldData))
         result = "PlayerbotAIConfig::Initialize failed (no aiplayerbot.conf or AiPlayerbot.Enabled = 0; see the server log)";
     else if (!sPlayerbotAIConfig.enabled)
         result = "AiPlayerbot.Enabled is 0";
@@ -1041,6 +1040,7 @@ void Tick(Brain* brain, uint32 diff)
         // `.tb spellcheck` casts for the bot: the engine would add its own debuffs, moves and spells to the measurement.
         if (!TortoiseBots::arena::HoldsAi(brain->bot) && (!tbhost::ride::HoldsMovement(brain->bot) || brain->bot->IsInCombat()))
             brain->ai->UpdateAI(diff, false);
+        ai::FollowShutDoorRetryRound(brain->ai, brain->bot);
         NoteCastStart(brain);
         if (ai::Value<ai::TravelTarget*>* tv = brain->ai->GetAiObjectContext()->GetValue<ai::TravelTarget*>("travel target"))
         {
@@ -1591,7 +1591,7 @@ namespace engine
 bool Built() { return false; }
 void LoadConfig() {}
 TickBudgetConfig ReadTickBudgetConfig() { return TickBudgetConfig(); }
-std::string EnsureConfig() { return "the engine is not built in (TORTOISEBOTS_SLICE1 is off)"; }
+std::string EnsureConfig(void (*)()) { return "the engine is not built in (TORTOISEBOTS_SLICE1 is off)"; }
 Brain* Create(Player*, Player*, std::string& error, bool /*free*/)
 {
     error = "the engine is not built in (TORTOISEBOTS_SLICE1 is off)";

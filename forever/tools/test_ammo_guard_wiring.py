@@ -38,8 +38,9 @@ class AmmoGuardWiring(unittest.TestCase):
         self.assertNotIn("StoreNewItem(", src)
         self.assertNotIn("StoreNewItemInBestSlots(", src)
         self.assertNotIn("CreateItem(", src)
-        self.assertIn("GiveRunItem(bot, ammoId, kAmmoStackSize, 0, RunGivenItems::Kind::RunAmmo", src)
-        self.assertEqual(src.count("GiveRunItem(bot, ammoId, kAmmoStackSize, 0, RunGivenItems::Kind::RunAmmo"), 2)
+        self.assertEqual(src.count("GiveRunItem(bot, ammoId, kAmmoStackSize, 0, RunGivenItems::Kind::RunAmmo"), 1)
+        self.assertIn("GiveAmmoStack(bot, bagSlot, slot, ammoId);", src)
+        self.assertIn("if (!GiveAmmoStack(bot, bag, slot, ammoId))", src)
 
     def test_run_ammo_tops_up_only_guarded_stacks(self):
         src = code(RUN_AMMO)

@@ -30,14 +30,17 @@ bool InWorldPlayer(Player* player)
 
 // A slot of the backpack or a bag that stands empty and takes the whole stack: StoreItem then neither clones nor merges.
 bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest, uint16 wantedPos,
-    uint32 ammoBagSubclass)
+    uint32 ammoBagSubclass, InventoryResult* storeResult)
 {
     auto const fits = [&](uint8 bag, uint8 slot)
     {
         if (bot->GetItemByPos(bag, slot))
             return false;
         dest.clear();
-        return bot->CanStoreNewItem(bag, slot, dest, item, count) == EQUIP_ERR_OK && dest.size() == 1 &&
+        InventoryResult const result = bot->CanStoreNewItem(bag, slot, dest, item, count);
+        if (storeResult)
+            *storeResult = result;
+        return result == EQUIP_ERR_OK && dest.size() == 1 &&
             dest.front().pos == uint16((bag << 8) | slot) && dest.front().count == count;
     };
     if (wantedPos)
@@ -65,7 +68,7 @@ bool EmptySlotFor(Player* bot, uint32 item, uint32 count, ItemPosCountVec& dest,
 }
 
 uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind, uint16 wantedPos,
-    bool withLootMark)
+    bool withLootMark, InventoryResult* storeResult)
 {
     if (!InWorldPlayer(bot) || !count)
         return 0;
@@ -79,7 +82,7 @@ uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenI
         bot->GetClass() == CLASS_HUNTER && proto->GetClass() == ITEM_CLASS_PROJECTILE)
         ammoBagSubclass = proto->GetSubClass() == ITEM_SUBCLASS_BULLET ? ITEM_SUBCLASS_AMMO_POUCH : ITEM_SUBCLASS_QUIVER;
     ItemPosCountVec dest;
-    if (!EmptySlotFor(bot, item, count, dest, wantedPos, ammoBagSubclass))
+    if (!EmptySlotFor(bot, item, count, dest, wantedPos, ammoBagSubclass, storeResult))
         return 0;
     Item* given = Item::CreateItem(item, count, ItemContext::NONE, bot);
     if (!given)

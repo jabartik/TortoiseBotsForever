@@ -1070,7 +1070,7 @@ AiPlayerbot.DungeonRunAuraTactics = 0
 AiPlayerbot.DungeonRunAuraGatedTargets = 0
 
 # --- DungeonRunRespawnNest ---
-# generic bot behaviour/timing/threshold; ports unchanged
+# This setting has no effect in this version: the run supplies no nest facts.
 AiPlayerbot.DungeonRunRespawnNest = 0
 
 # --- DungeonRunKillFirstGrid ---
@@ -1080,10 +1080,6 @@ AiPlayerbot.DungeonRunKillFirstGrid = 0
 # --- DungeonRunTotemFocus ---
 # generic bot behaviour/timing/threshold; ports unchanged
 AiPlayerbot.DungeonRunTotemFocus = 0
-
-# --- DungeonRunPackFocusSparesTacticUnits ---
-# generic bot behaviour/timing/threshold; ports unchanged
-AiPlayerbot.DungeonRunPackFocusSparesTacticUnits = 0
 
 # --- DungeonRunUseObject ---
 # generic bot behaviour/timing/threshold; ports unchanged
@@ -1100,10 +1096,6 @@ AiPlayerbot.DungeonRunTankPost = 0
 # --- DungeonRunAddCrew ---
 # generic bot behaviour/timing/threshold; ports unchanged
 AiPlayerbot.DungeonRunAddCrew = 0
-
-# --- DungeonRunGuardLeavesAssignedTank ---
-# generic bot behaviour/timing/threshold; ports unchanged
-AiPlayerbot.DungeonRunGuardLeavesAssignedTank = 0
 
 # --- DungeonRunGuardClockHittable ---
 # generic bot behaviour/timing/threshold; ports unchanged
@@ -1488,10 +1480,6 @@ AiPlayerbot.DungeonRunAggroCeiling = 6
 # --- DungeonRunAggroWalkRing ---
 # generic bot behaviour/timing/threshold; ports unchanged
 AiPlayerbot.DungeonRunAggroWalkRing = 0
-
-# --- DungeonRunAggroRingYd ---
-# generic bot behaviour/timing/threshold; ports unchanged
-AiPlayerbot.DungeonRunAggroRingYd = 20
 
 # --- DungeonRunPackClearMarginYd ---
 # generic bot behaviour/timing/threshold; ports unchanged

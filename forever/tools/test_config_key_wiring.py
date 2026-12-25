@@ -10,6 +10,7 @@ Run: python3 -m unittest forever/tools/test_config_key_wiring.py
 """
 import importlib.util
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -25,6 +26,24 @@ USAGE_SPEC = importlib.util.spec_from_file_location(
 USAGE = importlib.util.module_from_spec(USAGE_SPEC)
 USAGE_SPEC.loader.exec_module(USAGE)
 CONF = ROOT / "forever" / "conf" / "aiplayerbot.conf.dist"
+HOST_CONF = CONF.with_name("tortoisebots.conf.dist")
+
+# This setting belongs to the core logger. Its implementation is outside the module's compiled sources.
+CORE_SETTINGS = {"Logger.tortoisebots"}
+KEY = r"[A-Za-z][\w.]*"
+READ = r"(?:\.|->)\s*Get(?:Bool|Int|Float|String)Default|\b(?:ConfigMs|DataFilePath|SecondsOf|ReadRestLines)"
+CONFIG_CALL = re.compile(r'(?:(?:' + READ + r')\s*\(\s*|\bHunterRunKeyOn\(\w+,\s*)(?:"(' + KEY + r')"|(\w+))')
+NAMED_KEY = re.compile(r'\b(\w+)\s*=\s*"(' + KEY + r')"\s*;')
+ASSIGNMENT = re.compile(r'^[ \t]*(?:#[ \t]*)?(' + KEY + r')[ \t]*=', re.M)
+
+
+def source_readers(files):
+    readers = set()
+    for file in files:
+        code = USAGE.strip_comments((ROOT / file).read_text(errors="replace"))
+        names = dict(NAMED_KEY.findall(code))
+        readers.update(key or names.get(name) for key, name in CONFIG_CALL.findall(code))
+    return readers - {None}
 
 
 class CompiledFileList(unittest.TestCase):
@@ -132,12 +151,33 @@ class ShippedConfigScope(unittest.TestCase):
         self.assertEqual(USAGE.shipped_keys(conf),
                          {"AiPlayerbot.Shipped", "AiPlayerbot.AlsoShipped"})
 
-    def test_the_shipped_config_advertises_no_dead_key(self):
-        # The merge regen step is fatal only for keys the template ships: the loader's legacy reads
-        # that the generator leaves out must not fail it, and a shipped key nothing consumes must.
-        shipped = USAGE.shipped_keys(CONF)
-        self.assertGreater(len(shipped), 0)
-        self.assertEqual(USAGE.check(shipped=shipped), [])
+    def test_shipped_settings_have_readers(self):
+        # The engine census checks known config members. The host check follows literal and named key reads and the
+        # local wrappers that read them. A source check cannot prove that an arbitrary C++ call reaches a live decision.
+        ai_template = CONF.read_text()
+        host_template = HOST_CONF.read_text()
+        engine_keys = set(ASSIGNMENT.findall(ai_template))
+        host_keys = set(re.findall(r"^([A-Za-z][\w.]*)\s*=", host_template, re.M))
+        entries, _, _ = GEN.collect((ROOT / "ai/playerbot/PlayerbotAIConfig.cpp").read_text())
+        wired, _ = GEN.census(entries)
+        self.assertEqual([], GEN.advertised_unread(ai_template, wired))
+        self.assertEqual([], USAGE.check(shipped=engine_keys - GEN.INACTIVE.keys()))
+        files = GEN.include_closure(*GEN.compiled_sources())
+        self.assertEqual([], sorted(host_keys - CORE_SETTINGS - source_readers(files)))
+        for key, reason in GEN.INACTIVE.items():
+            self.assertIn(f"has no effect in this version: {reason}.\n{key} =", ai_template)
+
+    def test_module_log_reads_at_start_and_reload(self):
+        scripts = (ROOT / "forever/src/TbScripts.cpp").read_text()
+        loader = (ROOT / "host/ModuleLog.cpp").read_text()
+        header = (ROOT / "host/ModuleLog.h").read_text()
+        for hook in ("OnConfigLoad(bool reload)", "OnWorldInitialized()"):
+            with self.subTest(hook=hook):
+                start = scripts.index(f"void {hook} override")
+                self.assertIn("ModuleLog::Instance().ApplyConfig();", scripts[start:scripts.index("\n    }", start)])
+        self.assertRegex(loader, r'GetIntDefault\("TortoiseBots\.LogLevel",\s*static_cast<int32>\(ModuleLogLevel::Detail\)')
+        self.assertIn("Detail  = 2", header)
+        self.assertIn("TortoiseBots.LogLevel = 2", HOST_CONF.read_text())
 
 
 class LiveRepository(unittest.TestCase):

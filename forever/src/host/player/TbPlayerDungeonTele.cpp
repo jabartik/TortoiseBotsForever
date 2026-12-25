@@ -58,11 +58,15 @@ constexpr float kStoneYards = 3.0f;
 
 struct Trip
 {
-    std::uint32_t mapId = 0;
+    WorldLocation landing;
+    std::optional<WorldLocation> portal;
+    float portalFromLanding = 0.0f;
+    std::uint32_t dungeonMap = 0;
     std::uint64_t startMs = 0;
     std::string key;
     std::vector<dtele::Pending<ObjectGuid>> bots;   // those not yet there and without a reason
     bool landed = false;
+    bool callerLeft = false;
     std::uint64_t landedMs = 0;
     std::uint64_t nextMs = 0;
     dtele::Outcome outcome;
@@ -182,6 +186,33 @@ std::optional<Destination> Resolve(Dungeon const& d)
     return dest;
 }
 
+std::optional<WorldLocation> ResolvePortal(Dungeon const& d, std::uint32_t landingMap)
+{
+    if (d.safeLoc)
+        if (WorldSafeLocsEntry const* loc = sObjectMgr->GetWorldSafeLoc(d.safeLoc); loc && loc->Loc.GetMapId() == landingMap)
+            return loc->Loc;
+    if (AreaTriggerTeleport const* exit = sObjectMgr->GetGoBackTrigger(d.mapId); exit && exit->Loc.GetMapId() == landingMap)
+        return exit->Loc;
+    return std::nullopt;
+}
+
+dtele::CallerPlace PlaceAt(Trip const& trip, WorldLocation const& where)
+{
+    std::uint32_t const map = where.GetMapId();
+    std::uint32_t const landingMap = trip.landing.GetMapId();
+    float landingYd = 0.0f;
+    std::optional<dtele::PortalDistances> portal;
+    if (map == landingMap)
+    {
+        landingYd = where.GetExactDist(trip.landing.GetPositionX(), trip.landing.GetPositionY(), trip.landing.GetPositionZ());
+        if (trip.portal)
+            portal = dtele::PortalDistances{
+                where.GetExactDist(trip.portal->GetPositionX(), trip.portal->GetPositionY(), trip.portal->GetPositionZ()),
+                trip.portalFromLanding };
+    }
+    return dtele::PlaceOfCaller(map, landingMap, trip.dungeonMap, landingYd, portal);
+}
+
 bool InBattleground(Player* player)
 {
     return player->InBattleground() || (player->GetMap() && player->GetMap()->IsBattlegroundOrArena());
@@ -266,9 +297,9 @@ void SendList(Player* player)
 }
 
 // One pass over a landed trip (dtele::TripPass): each bot takes the one bot teleport path; a bot already beside the caller stays.
-void SummonBots(Player* player, Trip& trip, bool callerLeft, bool waitOver)
+void SummonBots(Player* player, Trip& trip, dtele::CallerPlace place, bool waitOver)
 {
-    auto const look = [player, &trip](ObjectGuid const& guid)
+    auto const look = [player, &trip, place](ObjectGuid const& guid)
     {
         dtele::BotLook seen;
         // The group's member slots, not bot->GetGroup(): they also hold a bot that is between two maps or in a battleground.
@@ -279,7 +310,8 @@ void SummonBots(Player* player, Trip& trip, bool callerLeft, bool waitOver)
             return seen;
         seen.here = true;
         seen.teleporting = bot->IsBeingTeleported();
-        seen.beside = bot->GetMapId() == player->GetMapId() && bot->GetInstanceId() == player->GetInstanceId() && bot->GetExactDist(player) < 40.0f;
+        seen.beside = bot->GetMap() == player->GetMap() &&
+            (place == dtele::CallerPlace::Inside || bot->GetExactDist(player) < dtele::kNearbyYards);
         seen.mayBring = MaySummonFromParty(player, bot);
         seen.inRun = run::BotInRunningRun(bot);
         seen.battleground = SummonBarredByBattleground(player, bot);
@@ -303,7 +335,9 @@ void SummonBots(Player* player, Trip& trip, bool callerLeft, bool waitOver)
         answer.text = result.text;
         return answer;
     };
-    dtele::TripPass(trip.bots, trip.outcome, callerLeft, waitOver, look, bring);
+    dtele::CallerState const state = player->IsInFlight() ? dtele::CallerState::InFlight :
+        !player->IsAlive() ? dtele::CallerState::Dead : dtele::CallerState::Ready;
+    dtele::TripPass(trip.bots, trip.outcome, place, waitOver, state, look, bring);
 }
 } // namespace
 
@@ -373,7 +407,12 @@ bool Handle(Player* player, bool gm, std::string_view tail)
     }
     s_lastUseMs[me] = nowMs;
     Trip trip;
-    trip.mapId = dest->loc.GetMapId();
+    trip.landing = dest->loc;
+    trip.portal = ResolvePortal(*d, trip.landing.GetMapId());
+    if (trip.portal)
+        trip.portalFromLanding = trip.landing.GetExactDist(trip.portal->GetPositionX(), trip.portal->GetPositionY(),
+            trip.portal->GetPositionZ());
+    trip.dungeonMap = d->mapId;
     trip.startMs = nowMs;
     trip.key = d->key;
     trip.bots = bots;
@@ -406,32 +445,39 @@ void Tick()
             continue;
         }
         Trip& trip = it->second;
-        if (!player->IsInWorld() || player->IsBeingTeleported())
+        bool const teleporting = player->IsBeingTeleported();
+        if (!player->IsInWorld() || teleporting)
         {
+            if (trip.landed && teleporting && PlaceAt(trip, player->GetTeleportDest().Location) == dtele::CallerPlace::Left)
+                trip.callerLeft = true;
             if (nowMs - (trip.landed ? trip.landedMs : trip.startMs) > dtele::kLandingTimeoutMs)
                 it = s_trips.erase(it);
             else
                 ++it;
             continue;
         }
+        dtele::CallerPlace const place = trip.callerLeft ? dtele::CallerPlace::Left :
+            PlaceAt(trip, WorldLocation(player->GetMapId(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(),
+                player->GetOrientation()));
         if (!trip.landed)
         {
-            if (player->GetMapId() != trip.mapId)
+            if (place == dtele::CallerPlace::Left)
             {
-                Say(player, "TortoiseBots: dungeon " + trip.key + ": you did not land at the dungeon; your bots stay where they are");
+                Say(player, "TortoiseBots: dungeon " + trip.key +
+                    ": you did not land at the dungeon; your bots stay where they are");
                 it = s_trips.erase(it);
                 continue;
             }
             trip.landed = true;
             trip.landedMs = nowMs;
         }
-        if (nowMs < trip.nextMs)
+        if (place != dtele::CallerPlace::Left && nowMs < trip.nextMs)
         {
             ++it;
             continue;
         }
         trip.nextMs = nowMs + dtele::kBotRetryMs;
-        SummonBots(player, trip, player->GetMapId() != trip.mapId, nowMs - trip.landedMs >= dtele::kBotWaitMs);
+        SummonBots(player, trip, place, nowMs - trip.landedMs >= dtele::kBotWaitMs);
         if (!trip.bots.empty())
         {
             ++it;

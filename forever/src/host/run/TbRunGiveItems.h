@@ -11,6 +11,8 @@
 #include "runtime/RunGivenItemRegistry.h"
 #include "runtime/RunItemNeedPolicy.h"
 
+#include "ItemDefines.h"
+
 #include <string>
 #include <vector>
 
@@ -51,8 +53,9 @@ DungeonRun::DoorRead ReadPausedDoor(RunRec& rec, Player* lead, DungeonRun::Facts
 // `withLootMark` puts the core's loot mark on the stack (the default); an equipable weapon clears it only until it is
 // worn, then the caller restores it. Returns its guid; 0 = refused (not in the world, no empty slot, more than a stack, a
 // container or a loot item).
+// `storeResult` receives the inventory check result when the core checks an empty slot.
 uint64 GiveRunItem(Player* bot, uint32 item, uint32 count, uint32 run, RunGivenItems::Kind kind, uint16 wantedPos = 0,
-    bool withLootMark = true);
+    bool withLootMark = true, InventoryResult* storeResult = nullptr);
 
 // The stack of `item` the run lent `bot`, or nullptr: what is drunk or used before a stack of the bot's own.
 Item* LentItemOf(Player* bot, uint32 item);

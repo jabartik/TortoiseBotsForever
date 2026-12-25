@@ -6,6 +6,7 @@
 #include "ItemUsageValue.h"
 #include "CraftValues.h"
 #include "playerbot/policy/gear/EquipThresholdPolicy.h"
+#include "playerbot/policy/item/GearSetPolicy.h"
 #include "playerbot/policy/loot/QuestSourceItemPolicy.h"
 #include "playerbot/policy/loot/QuestLogKeepPolicy.h"
 #include "MountValues.h"
@@ -751,6 +752,12 @@ uint8 ItemUsageValue::GetPreferredEquipSlot(Player* bot, Item* item, ItemTemplat
         // and then reject the item there - never upgrading the main hand.
         if (proto->GetClass() == ITEM_CLASS_WEAPON &&
             !sRandomItemMgr.ShouldEquipWeaponForSlot(bot, bot->GetClass(), specId, proto, slot, canDualWield))
+            continue;
+
+        if (bot->GetClass() == CLASS_WARRIOR && (slot == EQUIPMENT_SLOT_MAINHAND || slot == EQUIPMENT_SLOT_OFFHAND) &&
+            !TortoiseBots::BotMgr::Instance().IsOwnedBot(bot->GetGUID()) &&
+            !ai::WarriorHandUpgradeFits(sRandomItemMgr.GetSpecName(specId), slot, proto->GetInventoryType(),
+                proto->GetClass(), canDualWield, bot->IsTwoHandUsed()))
             continue;
 
         Item* equipped = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);

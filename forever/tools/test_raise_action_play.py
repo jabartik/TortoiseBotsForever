@@ -48,7 +48,7 @@ def definition(source, name):
 class RaiseActionPlay(unittest.TestCase):
     def test_the_real_raise_action(self):
         header, cpp, ai = text(ACTION_H), text(ACTION_CPP), text(AI_CPP)
-        leg = re.search(r"^ *struct RaiseWalkLeg \{.*\};$", header, re.M)
+        leg = re.search(r"^ *struct RaiseWalkLeg\s*\{[^}]*\};$", header, re.M)
         self.assertIsNotNone(leg, "struct RaiseWalkLeg not found")
         declared = re.search(r"^ *RaiseWalkLeg RaiseWalkLegFor\([^;]*;", header, re.M)
         self.assertIsNotNone(declared, "the RaiseWalkLegFor declaration not found")
@@ -56,6 +56,8 @@ class RaiseActionPlay(unittest.TestCase):
         self.assertTrue(value, "PartyMemberToResurrect::Calculate not found")
         action = header[header.index("    class ReachPartyMemberToResurrectAction"):
                         header.index("    class ReachPartyMemberForTotemAction")]
+        guard = re.search(r"if \(walks && !playerOrder[^;]*return false;", header)
+        self.assertIsNotNone(guard, "the automatic buff walk guard not found")
         walk = [definition(cpp, name) for name in
                 ("PartyWayPath", "HealSightWalkWakes", "PartyWayWakes", "RaiseSees", "RaiseStand", "RaiseWalkLegFor")]
         for index in (1, 3, 4, 5):
@@ -63,7 +65,7 @@ class RaiseActionPlay(unittest.TestCase):
         members = [definition(ai, name) for name in
                    ("PartyRaiseNoteBlocked", "PartyRaiseScene", "PartyRaiseBlocked", "PartyRaiseNoteUnreachable",
                     "PartyRaiseClearUnreachable", "PartyRaiseUnreachable", "PartyReturnWayWakes", "PartyRaiseUnreadMs",
-                    "PartyRaiseSayEnemiesOnce", "PartyRaiseSayNoWayOnce")]
+                    "PartyRaiseSayManaOnce", "PartyRaiseSayEnemiesOnce", "PartyRaiseSayNoWayOnce", "PartyRaiseOwnsWalk")]
         self.assertTrue(all(members), "a PlayerbotAI member was not found")
         with tempfile.TemporaryDirectory() as tmp:
             folder = pathlib.Path(tmp)
@@ -73,6 +75,7 @@ class RaiseActionPlay(unittest.TestCase):
             (folder / "walk.inc").write_text("\n".join(walk))
             (folder / "members.inc").write_text("\n".join(members))
             (folder / "action.inc").write_text(action)
+            (folder / "buff_guard.inc").write_text(guard.group(0) + "\n")
             exe = folder / "play"
             built = subprocess.run(["g++", "-std=c++17", "-O0", "-I", tmp, "-I", str(ROOT), "-I", str(ROOT / "ai"),
                                     str(SCENARIOS), "-o", str(exe)], capture_output=True, text=True, timeout=140)

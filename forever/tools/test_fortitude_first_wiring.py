@@ -65,6 +65,14 @@ class FortitudeFirst(unittest.TestCase):
         self.assertIn("refused->Set(done ? 0 : refused->Get() + 1);", noted)
         self.assertIn('"fortitude landed ms"', noted)
 
+    def test_unusable_prayer_does_not_block_single_fortitude_out_of_combat(self):
+        body = function(read("actions/GenericSpellActions.cpp"), "bool BuffOnPartyAction::isUseful()")
+        quorum = body.index("ShouldUpgradeToGroupBuff(true, true, CountGroupMembersMissingBoth(groupName))")
+        fallback = body[quorum:]
+        self.assertIn('if (!bot->IsInCombat() && GetSpellName() == "power word: fortitude")', fallback)
+        self.assertIn('context->GetAction("prayer of fortitude on party")', fallback)
+        self.assertIn("return !prayer || !prayer->isUseful() || !prayer->isPossible();", fallback)
+
 
 class MarkBeforeThorns(unittest.TestCase):
     def rank(self, rows, name):

@@ -61,7 +61,19 @@ Without an override, role detection uses:
 | **DPS Off-Healing** | An ally drops into a wound band (see below). | Casts emergency heals instead of attacking. Controlled by the `offheal` strategy. |
 | **Spell Downranking** | Friendly target wounded but not in critical danger. | Casts the lowest rank that covers the missing health. |
 | **Healer Positioning** | Party member out of heal range or line of sight. | Moves toward the tank or the injured member. |
+| **Dispelling** | An ally needs a dispel. | Walks into range for a dispel only when the bot can pay its mana cost. |
 | **Looting & Gathering** | Corpse or nearby gathering node. | Pool and party bots approach corpses, loot quest items, and roll on group loot. |
+
+### Combat mana recovery
+
+Below `AiPlayerbot.MediumMana` (40% by default), a bot with a mana pool uses its best ready mana potion from its bags.
+It saves the potion when the last enemy is a non-boss below the critical-health line (20% by default). Emergency
+heals take priority. The bot saves the shared two-minute cooldown for a healing potion at critical health. Bot-led
+dungeon tanks keep their earlier healing-potion line while run stocking is enabled.
+
+From level 50 the bot can also use a *Dark Rune* it carries below the medium mana line while above 1,000 health.
+Mages save the rune while a mana gem is ready. The `potions` behavior switch controls automatic use, and a player's
+own bot uses the items it carries.
 
 <details>
 <summary>Runner finishing, threat back-off, off-DPS, downranking, and healer positioning details</summary>

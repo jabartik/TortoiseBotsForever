@@ -56,7 +56,8 @@ The build also refuses to configure with the core's own PlayerbotV2 module enabl
 
 `CMakeLists.txt` declares `BUILD_TORTOISEBOTS` (default off) and returns immediately when it is off. The module target is a static library built from `forever/src`; the slice build adds the engine files from `forever/SLICE-W4.txt`, the replaced factory/context sources, and the trace, decision-capture and combat-monitor runtime units.
 
-The world-start cleanup of overlapping core hire brokers requires a loaded engine and enabled module hiring.
+The world-start cleanup reads the module's hiring setting before the engine builds its quest travel table.
+If a config reload first enables hiring while overlapping brokers are present, the log calls for a restart.
 The database updater runs legacy migrations independently of these settings.
 
 ## 2. No bot AI in the core
@@ -83,6 +84,10 @@ account's real session begins loading, so an owner reclaiming the character keep
 
 ## 4. One world thread
 
+The engine checks for a deferred walk round a shut door after the bot's ordinary actions on the world thread.
+The shut-door check samples the remainder of a running round before those actions. A stopped round can retry once the
+bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.
+
 The host tick is `WorldScript::OnBeforeMapsUpdate`: it calls `BotMgr::Update` and then the pool, battleground, dashboard and (in the slice build) run/feed/trace services. Bots with a master and owned bots are visited first and whole; the rest form a turn queue that the per-tick budget may cut. Bot sessions that are still loading, teleporting or logging out are never cut.
 
 The one exception is the travel path workers (`host/travel/TbAsyncTravelPath.h`, `runtime/PathJobGate.h`, `AiPlayerbot.TravelPathWorkers`). A free bot's long travel route (`TravelNodeMap::getFullPath`, asked by `MovementAction::ResolveMovePath`) is queued instead of built in its turn. `BotMgr::Update` opens a slice before the pool turns, while the map threads are idle and the world thread waits, and only inside it do the workers read the bot, its map, the terrain and the travel graph. Nothing is unloaded or freed during a slice. A route longer than a slice parks its thread between two navmesh searches (`WorldPosition::getPathStepFrom` is the checkpoint) and resumes in a later slice; before each slice the world thread checks every parked search's bot (still in the world, same map and instance, not teleporting, not grouped) and ends the ones that fail. The navmesh searches of several workers run at once, each with its own Detour query and the core's read lock; the code between searches (the graph walk, the bot's values, the shared leg cache) runs under one token, one worker at a time. The route is handed back on a later turn on the world thread. Grouped bots and bots on transports build their route inline, as before.
@@ -101,7 +106,17 @@ Player-facing entry points:
 | `.tb` console/GM command | `CommandScript` table in `forever/src/TbScripts.cpp`; each handler validates the caller and reads live state through the public API. |
 | Cast result | `BotSession::SendPacket` may be called from any sending thread; it only touches the cast-result queue's mutex and counters. The engine drains it on the world thread. |
 
+The `.bot dungeon` trip checks pending summons on the world thread. Automatic portal following runs independently.
+
 ## Lifecycle and shutdown
+
+In builds with the bot engine, the world script loads the module's log level at startup and on config reload.
+Log call sites read the cached level, so logging during a bot tick needs no config lookup.
+
+The dungeon teleport order stores the resolved landing, the portal when known on the same map, and the dungeon map. It
+uses the same arrival area for the caller's position and pending teleport destination. The area extends around each point
+by their 3D separation plus 40 yards, or 40 yards around the landing alone when the portal is unknown. Inside the requested
+instance, normal portal follow gets the rest of the wait.
 
 `OnUnitDeath` runs before the core changes the dying unit's death state. It cancels a pending pet load on the bot's update thread, using only the dying bot and its attached pet. The pending database callback owns the pet object and disposes of it after cancellation.
 
@@ -134,6 +149,12 @@ Forever raid groups are module-only: the host converts and seats through the cor
 ## Run rituals
 
 A run's `ritual` step (summoning-ritual altars such as Uldaman's, #872) is a module host task in the slice build (`forever/src/host/run/TbRunTasks.cpp`, rules in `TbRunRitualPure.h`, covered by `forever/tools/test_run_tasks.cpp`). Between world ticks it keeps only GUIDs, run/step identity and plain observations. Participant reservations exclude player autofill while allowing approach movement; the AI hold starts only at the altar. A token identifies the reservation, so cancellation cannot release a newer owner's hold. Every tick rechecks roster ownership, instance and explicit-order sequence. Pause, stop or step change releases the task's reservations and its own movement/casts, and a newer explicit order wins. The task starts only from an encounter at rest (NOT_STARTED, or a FAIL the script keeps), and only the instance event starting counts as success. No core changes or background world access are involved.
+
+The player-tank guide gives the player the ritual and other event starters. It follows the plan's object and encounter
+reads and can send a bot to open an ordinary object. Its list of scripted opens keeps those interactions with the player
+and gives each a warning. The guide records which states of each step it has announced so crossing the search boundary
+does not repeat chat. While a party member is dead, it clears those records for the current step so the instructions
+can repeat when everyone is alive again.
 
 ## Related boundaries
 

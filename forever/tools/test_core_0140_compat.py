@@ -35,6 +35,8 @@ FISHING = ROOT / "forever/src/host/TbHostFishing.cpp"
 ALTBOTS = ROOT / "forever/src/host/TbHostAltBots.cpp"
 BROKER_START_PASS = ROOT / "forever/src/host/TbCoreHireBrokers.h"
 SCRIPTS = ROOT / "forever/src/TbScripts.cpp"
+ENGINE = ROOT / "forever/src/host/TbEngineBrain.cpp"
+CONFIG = ROOT / "ai/playerbot/PlayerbotAIConfig.cpp"
 # The core's own file, by the name the updater records: the world-start pass covers the upgrade its skip leaves behind.
 CORE_BROKERS_FILE_NAME = "2026_10_31_20_world_forever_hire_brokers.sql"
 
@@ -238,16 +240,37 @@ class UpgradeOrder(unittest.TestCase):
     def test_broker_cleanup_requires_enabled_hiring_and_loaded_config(self):
         scripts = read(SCRIPTS)
         startup = scripts.split("void OnWorldInitialized() override", 1)[1].split("\n    }", 1)[0]
+        cleanup = scripts.split("void RemoveOverlappingHireBrokers()", 1)[1].split("\n}", 1)[0]
         provision = read(ROOT / "forever/src/host/hire/TbHireProvision.cpp")
         self.assertIn("return BotMgr::Instance().Enabled() && sPlayerbotAIConfig.hireEnabled;", provision)
         self.assertEqual(scripts.count("corecompat::RemoveCoreHireBrokers()"), 1)
-        guard = re.search(
-            r"LoadEngineConfig\(\);\s+(?://[^\n]*\n\s+)*"
-            r"if \(TortoiseBots::engine::ConfigReady\(\) && TortoiseBots::hire::Enabled\(\)\)\s*\{\s*"
+        self.assertIn("LoadEngineConfig(RemoveOverlappingHireBrokers);", startup)
+        self.assertRegex(cleanup,
+            r"if \(!TortoiseBots::hire::Enabled\(\)\)\s*return;\s*"
             r"auto const brokers = TortoiseBots::corecompat::RemoveCoreHireBrokers\(\);",
-            startup,
         )
-        self.assertIsNotNone(guard, "broker cleanup must wait for a successful engine config load and enabled hiring")
+
+    def test_broker_cleanup_precedes_the_quest_travel_table(self):
+        scripts = read(SCRIPTS)
+        engine = read(ENGINE)
+        config = read(CONFIG).split("bool PlayerbotAIConfig::Initialize(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("EnsureConfig(beforeWorldData)", scripts)
+        self.assertIn("sPlayerbotAIConfig.Initialize(beforeWorldData)", engine)
+        self.assertRegex(config, r"if \(beforeWorldData\)\s*beforeWorldData\(\);")
+        cleanup = config.index("beforeWorldData();")
+        self.assertLess(config.index('hireEnabled = config.GetBoolDefault("AiPlayerbot.HireEnabled"'), cleanup)
+        self.assertLess(cleanup, config.index("sTravelMgr.LoadQuestTravelTable();"))
+
+    def test_late_config_load_warns_about_overlapping_brokers_without_removing_spawns(self):
+        scripts = read(SCRIPTS)
+        reload = scripts.split("void OnConfigLoad(bool reload) override", 1)[1].split("\n    }", 1)[0]
+        self.assertRegex(reload,
+            r"else\s*\{\s*LoadEngineConfig\(\);[\s\S]*?"
+            r"if \(TortoiseBots::engine::ConfigReady\(\) && TortoiseBots::hire::Enabled\(\) &&\s*"
+            r"TortoiseBots::corecompat::HasCoreHireBrokerSpawns\(\)\)\s*TC_LOG_WARN\([^\n]+restart required",
+        )
+        self.assertNotIn("RemoveOverlappingHireBrokers", reload)
+        self.assertEqual(reload.count("restart required"), 1)
 
 
 class LootViewPrune(unittest.TestCase):

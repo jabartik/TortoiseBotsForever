@@ -95,13 +95,17 @@ Rules the manager enforces:
 - **Master grace.** A bot whose master logs out normally waits for `TortoiseBots.Slice.MasterGraceSeconds`, then logs
   out. An owned (`.bot add`) bot leaves with its owner. A quest buddy returns to the pool without using master grace.
 - **Shutdown.** The world script saves and logs out every bot while the world is still up.
+- **Module verbosity.** With the bot engine built, the world script applies `TortoiseBots.LogLevel` at startup and on
+  config reload. The level gates `TB_LOG_BASIC`, `TB_LOG_DETAIL` and `TB_LOG_DEBUG` at their call sites.
 
 ## 4. Script hooks
 
 The module registers no core patch. `AddSC_tortoisebots` creates the scripts below.
 
-After loading the engine config at world start, the world script checks whether hiring is enabled before removing
-overlapping core hire brokers from the spawn store and queuing their deletion from the world database.
+At world start the engine reads its settings. If hiring is enabled, the world script removes overlapping core hire brokers.
+The script removes their spawn records before quest travel indexes them and queues their deletion from the world database.
+If a config reload first enables hiring while overlapping brokers are present, the log calls for a restart because loaded
+creatures stay in the world when their spawn records are removed.
 
 | Script | Hook | Use |
 | :--- | :--- | :--- |
@@ -124,6 +128,11 @@ overlapping core hire brokers from the spawn store and queuing their deletion fr
 
 Bot scheduling and the per-tick budget are described in [Strategy Engine & Action Scheduling](strategy-engine.md).
 
+The shut-door check runs before the bot's actions. A walk round deferred by that check can retry after ordinary actions
+have run, so an order they send takes priority. The run drains round endings through the same `gate-wait` event queue
+as wait endings. Each round ending includes the spline ID, start time and position, and the replacement spline ID if
+another movement took over.
+
 Each visit of a bot in the world pass opens with `BotManager::CheckNewPetSpawn` (before the engine's throttled step, so not only when the AI runs): the first time a bot's current pet guid is seen, the pet's position and line of sight against the owner decide whether it is moved beside the bot once (thresholds in `runtime/policy/pet/PetSpawnPolicy.h`). The check runs before the maps update, so a pet a summon or Call Pet cast created inside the previous map update is moved before its own update can act on the bad spawn.
 
 The scan that classifies every bot also pushes the core's 4 s login pet resummon out while the bot is in combat or badly hurt (`runtime/policy/pet/PetResummonGuardPolicy.h`; host entry `tbhost::pet::DeferPetResummonInDanger`). The core fires that resummon from `Player::Update` without a combat check, and a pet load started in the tick a bot dies is an abort: `Player::setDeathState` clears the stable's current-pet row while the pet is still loading, and the death's `RemoveAllControlled` then UnSummons it into `Player::RemovePet`'s assert. The push lands before the maps update, so the timer is moved before the tick reads it; the pet comes back when the fight is over.
@@ -144,9 +153,15 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 needs the account-deletion permission. Players can use `.tb los` and the scope-checked subset in
 `host/player/TbTbPlayerCmd.cpp`. `.bot` is the main player command.
 
+The `.bot dungeon` order takes its landing and same-map outside portal from the meeting stone, safe location and exit data.
+It reads the caller's destination during a teleport and rechecks party membership while late bots are pending.
+
 ## 7. Host services
 
 `forever/src/host` holds the server-side features the engine and the commands ask about. The main groups:
+
+Mail, trade, bank and auction paths use the hire kit guard for items registered as temporary. Replaced gear can use
+direct mail when the bags are full, so that path checks the temporary item registry before creating an attachment.
 
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |
@@ -181,6 +196,9 @@ A host service is engine-facing code. It may include legacy headers and read `Pl
 `host/TbHostAltLevelZone.cpp` runs once per alt start (from `TbHostAltBots.cpp`'s `TryStart`, and only when the exit picker asked for nothing, so an instance or battleground release stays first). A bot outside the zone band that fits its level is moved once to a graveyard spot of a zone that does; the rule is core-free (`host/TbAltLevelZonePure.h`), and the spots are the committed table `forever/data/zones/alt-level-spots.csv`, compiled into `host/data/TbAltLevelSpots.gen.h` and checked row by row at startup against the core's safe-loc, map and area stores and its loaded terrain data (the destination's tile is loaded first, so a cold grid answer never decides): a row is kept only when the core places its point in the zone the row names, and its level is the world's own zone level, the lookup the start check reads, never the level compiled into the table. It adds no engine registry key: the switch is `TortoiseBots.AltBots.LevelZone` in `tortoisebots.conf`, and the engine facts it needs (the validated zone level, `AiPlayerbot.AvoidHostileTowns` and the guarded hostile-town test) come through `host/TbEngineBrain.h`, so the file includes no legacy header and no database query.
 
 `pool::dayrhythm` (`forever/src/host/pool/TbPoolDayRhythm.{h,cpp}`) is core-facing code that compiles in both slice builds and includes no engine header. The scheduler calls `BeginPass()` once a pass (a snapshot of every real player's map, instance and position), `Busy(bot)` from its sync, and `ArrivalAllowed(guid)` before a login; `BeginDeparture` / `TickDeparture` / `EndDeparture` drive a walk with `MotionMaster::MovePoint` and read the core's `RestMgr`, `Map::GetHeight` and `IsWithinLOS`. The inn index is one pass over `sObjectMgr->GetAllCreatureData()` on a continent map, built once. Nothing here queries a database or runs off the world thread. The one `TbBotMgr.cpp` change is the pause gate: `pauseEngineForErrand` is also true while `dayrhythm::HasActiveDeparture(me)`, so a walking bot's brain does not fight the walk.
+
+The `.bot dungeon` catch-up summary reports the shared summon service's starts and the trip's reasons for skipping bots.
+It gives the battleground reason for bots already in-world and settled there, even when the caller lacks summon authority.
 
 ### The Lua bot API provider
 
@@ -224,6 +242,10 @@ object tasks. Its aggregate reply confirms the following hold's `InstanceScript:
 event start, not packet delivery. Ritual facts read this reply and the same event
 id. Core interaction remains the typed `GameObjUse` session handler; the module
 never writes encounter state. `TbRunRitualPure.h` holds bounded transition rules.
+
+The player-tank guide reads encounter and object progress from the player's instance. It uses the player's distance to
+the plan step's point to distinguish an object beyond the 60-yard search range from one the player needs to wait for.
+Its bot task is an ordinary open, and the task releases its own walk back to the player.
 
 | Responsibility | Owner |
 | :--- | :--- |

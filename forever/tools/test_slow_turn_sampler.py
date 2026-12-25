@@ -339,6 +339,22 @@ class LogAndReport(unittest.TestCase):
         self.assertEqual(report.counts, {"unknown": 1})
         self.assertAlmostEqual(report.totals["unknown"], 1.05)
 
+    def test_repeated_worker_evidence_is_summarized_only_on_the_console(self):
+        event = sampler.Event(0, 0.5, {"BOTSLOW"})
+        sample = sampler.Sample(0.1, 100, {}, {})
+        output, stdout = io.StringIO(), io.StringIO()
+        workers = [{"tid": tid, "name": "worker", "ms": 300 - tid, "share_pct": 55, "detail": "futex"}
+                   for tid in (10, 20, 30)]
+        rows = {kind: [] for kind in sampler.MEASURED_KINDS}
+        rows[sampler.WAIT] = workers
+        with patch.object(sampler, "attribute", return_value=(rows, 0)), contextlib.redirect_stdout(stdout):
+            sampler.Report(output, 100).turn(event, [sample], sample)
+        self.assertIn("futex wait: thread 10", stdout.getvalue())
+        self.assertNotIn("futex wait: thread 20", stdout.getvalue())
+        self.assertIn("2 more evidence rows omitted from the console", stdout.getvalue())
+        turn = json.loads(output.getvalue().splitlines()[0])
+        self.assertEqual(turn["evidence"][sampler.WAIT], workers)
+
     def test_output_limit_skips_whole_windows_and_keeps_counting(self):
         event = sampler.Event(0, 0.5, {"BOTSLOW"})
         small = sampler.Sample(0.1, 100, {}, {})
@@ -370,6 +386,25 @@ class LogAndReport(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "linux" and Path("/proc/self/task").is_dir(), "Linux procfs required")
 class DryRun(unittest.TestCase):
+    def test_termination_prints_the_final_table(self):
+        driver = """
+import os
+import signal
+import sys
+from unittest.mock import patch
+import slow_turn_sampler as sampler
+
+sys.argv[1:1] = [str(os.getpid())]
+with patch.object(sampler.time, "sleep", side_effect=lambda _: signal.raise_signal(signal.SIGTERM)):
+    sys.exit(sampler.main())
+"""
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            capture = Path(directory) / "capture.jsonl"
+            run = subprocess.run([sys.executable, "-B", "-c", driver, "--output", str(capture)],
+                                 cwd=Path(sampler.__file__).parent, text=True, capture_output=True, timeout=5)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("Kind                 Turns       Turn ms", run.stdout)
+
     def test_samples_cpu_sleep_and_file_reads_of_a_child(self):
         worker = r"""
 import sys

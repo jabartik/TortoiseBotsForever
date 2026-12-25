@@ -31,6 +31,8 @@ This page is the index of the command surfaces the Forever build actually has. E
 
 When enabled, `say it` in whisper or party chat has a separate 10-second cooldown per bot. Repeats during that cooldown are rejected before selecting a chat reaction. See [Whisper Commands](whispers.md).
 
+Temporary bot kit items cannot be mailed, traded, banked or auctioned.
+
 ### `.bot action` and the addon's `action` verb
 
 `action <intent>` is one executor with two surfaces: the addon channel (the Fight, Camp and Party panels send it) and a typed `.bot action <intent>` in chat. Both answer with the same `TBM:ACTION_ACK|...` / `TBM:ACTION_ERR|...` line, which is what TB prints in chat for the typed form.
@@ -38,6 +40,8 @@ When enabled, `say it` in whisper or party chat has a separate 10-second cooldow
 The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `flee`, `guard`, `stance`, `engage`, `rebuff`, `interrupt`, `pull`, `pullback`, `end pull`, `come`, `hold`, `comestay`, `free`, `focus skull`, `cc <mark> [bot]`, `cc clear [bot]`, `aoe`, `loot`, `auto cc`, `sap`, `corpse run`, `ready`, `campfire`, `release`, `repair`, `sell`, `learn`, `rest`, `drink`, `eat`, `use`, `trade`, `raid status`, `raid tankface` and `raid douse`. A parseable intent the server does not run answers one `TBM:ACTION_ERR` line with its reason (the `raid custom` intents, for example).
 
 ## Player commands (`.bot`)
+
+The `potions` behavior switch controls automatic mana potion and Dark Rune use in [combat](../../classes/overview.md#combat-mana-recovery).
 
 | Command | What it does | Documented in |
 | :--- | :--- | :--- |
@@ -105,6 +109,8 @@ The orders the server runs this way are: `attack`, `stop`, `follow`, `stay`, `fl
 
 A refused `.bot` line answers `TortoiseBots: <verb>: refused <code>: <text>`.
 
+The `.bot dungeon` summary reports summons started by the order. Bots can also follow on their own.
+
 After waiting out the door, bots stay free to pass while within 10 yards of its collision box.
 
 ### Ownership and tiers
@@ -115,6 +121,8 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 - **A running dungeon run refuses every bot verb, GMs included.** Pause or stop the run instead, or set `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (default `0`, the player bot-key switch, which also makes the bots carry the plan's door keys): then a tactical order is obeyed and the run pauses itself with the outside-order note.
 - The switch `TortoiseBots.Player.Commands` (default `1`) turns most player `.bot` verbs off. Players can still use `version` (and its aliases), `features`, `offers`, `language` and `raidchat`. `TortoiseBots.Player.MaxBots` (default `4`, `0` to `39`, a higher value clamped to `39`) caps how many owned bots one account logs in.
 - `.bot revive` is on (`TortoiseBots.Player.Revive = 1`) and the per-bot wait is `AiPlayerbot.OwnedBotSummonCooldown` (default 300 s); `TortoiseBots.Player.ReviveTestMode = 1` is for test servers and lifts the alive, combat and wait rules for a non-GM caller.
+- By default, `.bot summon` requires you to be alive. In a dungeon, you can wait for a raise or release and come back in.
+- Late bots can still join you on the way from the meeting stone to the portal. If you leave the dungeon area while `.bot dungeon` is waiting, they stay put and you get one report.
 - `.bot dungeon` is on (`TortoiseBots.Player.DungeonTeleport = 1`; `0` leaves it to GameMasters); it needs a group of `TortoiseBots.Player.DungeonTeleportMinGroup` online members (default 5) and, with `TortoiseBots.Player.DungeonTeleportRequireRoles = 1`, at least 1 tank, 1 healer and 3 damage dealers, and a per-character `TortoiseBots.Player.DungeonTeleportCooldown` wait (default 60 s). GameMasters skip the switch, group and wait rules.
 
 ## GameMaster commands (`.tb`)
@@ -134,11 +142,17 @@ After waiting out the door, bots stay free to pass while within 10 yards of its 
 
 The full row-by-row list, with every argument and refusal, is `forever/docs/TB-COMMANDS.md`. `.tb plan` and `.tb run` are documented on the [Dungeon Run Leader](../dungeon-run-leader.md) page; `.tb los` (the server line-of-sight query) is on the [Line of Sight Query](los-query.md) page; `.tb snapshot` (talents, worn items, enchants and item source as data) is on the [Bot Snapshot](bot-snapshot.md) page.
 
+In bot-led dungeons, followers can retry an interrupted route round a shut door. During combat they go round for a
+target behind the door and give enemies on their side priority. See
+[Shut-door waits](../../server/configuration.md#shut-door-waits).
+
 Forever raid groups: with `TortoiseBots.Raid.Enable = 1` the host's party commands (`.tb login` with a master, `.tb group`, `.tb party`) and `.bot add` with a `TortoiseBots.Player.MaxBots` above 4 form raids up to 40 bots, and `.tb layout <leader>` puts a raid into subgroups with a main tank, off-tanks and tank healers. See `forever/docs/RAID-GROUPS.md`.
 
 A bot-only party formed with `.tb party` stays together without `.tb master`: the orphaned-party sweep skips it until the group disbands or a real player joins or leaves, and a free bot leader keeps leading the party on its travels.
 
 Automatic gear upgrades, including `.tb gear <bot> upgrade`, do not replace a worn item with a broken copy. A healthy duplicate in the bags can still replace broken gear. Explicit item equip commands remain available.
+
+Administrators can use `.tb gearup` on player-owned bots they control. The order reads the warrior's spec for its weapon setup.
 
 `.tb equip` wears the copy the bot already owns — the piece it wears, or the copy in its bags — and creates the item only when the bot owns none. A ring or trinket already on still takes a second copy while the other slot of its pair is empty (a unique item does not). `.tb additem` followed by `.tb equip` therefore leaves no second copy in the bags.
 
@@ -153,5 +167,7 @@ The words a bot obeys by whisper or party chat, their tiers and their parameters
 ## Party-wide commands elsewhere
 
 The party action, commander and hiring pages describe the full design. Where a page describes a command you cannot find in this index, this page is the current list for the ForeverCore build.
+
+Servers can let ranged bots and healers hold their casting position when their target turns. See [Ranged chase settings](../../server/settings/combat.md#aiplayerbotrangedchaseownside).
 
 Placement order lifetime: any newer per-bot movement order ends that bot's claim before it runs (`guard`, `stay`, `free`, `follow`; a new `stay` is kept, the row's old one is not). A successful `guard` cancels queued automatic walk-backs and replaces the hold; a failed guard keeps it. A refused slot or a failed order leaves that bot's previous hold exactly as it was: it keeps walking back to the slot it already had. A fall back holds its bots passive until they reach their slots, and that hold never delays the walk itself. `resume` waits for its own follow result; once that follow ran the row is cleared on the next tick even when another order is queued. A failed follow keeps the placement and tells the connected commander. Automatic walk-backs and row-release follows do not supersede a pending minimap ping; explicit commands still do. A slot is 3D: a bot knocked onto a ledge or balcony is walked back even while its X/Y still match. A minimap ping from another map or instance answers `other-map` and moves nothing.

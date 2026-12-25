@@ -29,6 +29,7 @@
 #include "playerbot/ProtectionPotionPolicy.h"
 #include "playerbot/policy/gear/TrinketUsePolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
+#include "playerbot/strategy/triggers/HealthTriggers.h"
 #include "runtime/BossPlanQuery.h"
 #include "playerbot/TravelMgr.h"
 
@@ -891,6 +892,34 @@ bool UseItemIdAction::isUseful()
     }
 
     return false;
+}
+
+bool UseManaPotionAction::isUseful()
+{
+    return ManaRecoveryUseful(ai) && UseItemIdAction::isUseful();
+}
+
+bool UseManaPotionAction::Execute(Event& event)
+{
+    return isUseful() && UsePotionAction::Execute(event);
+}
+
+bool UseDarkRuneAction::isUseful()
+{
+    if (!ai->HasStrategy("potions", BotState::BOT_STATE_REACTION) || !UseItemIdAction::isUseful())
+        return false;
+
+    // Mana gems share a cooldown with the rune and cost no health.
+    if (bot->GetClass() == CLASS_MAGE)
+        for (uint32 gemId : { 8008u, 8007u, 5513u, 5514u })
+            if (bot->HasItemCount(gemId, 1) && !HasItemCooldown(gemId))
+                return false;
+    return bot->GetLevel() >= 50 && bot->GetHealth() > 1000;
+}
+
+uint32 UseDarkRuneAction::GetItemId()
+{
+    return TortoiseBots::fieldkit::kDarkRuneItemId;
 }
 
 uint32 ai::FindListedBossProtectionPotion(PlayerbotAI* ai, uint32* buffSpellId)

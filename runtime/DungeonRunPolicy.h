@@ -2300,6 +2300,10 @@ struct HazardReadBudget
 // stay walk rests while he is inside a ring, another action took its place, or the move was refused).
 enum class HazardHold : std::uint8_t { None, Player, Spirit, Control, UrgentHeal, Feign, Channel, Cast, Seated };
 
+// How near a shut gate the lead bot waits, and how near the point of its walk back lies (the host names it,
+// MemberFact::doorWaitBack).
+constexpr float kGateWaitBackYd = 15.0f;
+
 struct MemberFact
 {
     std::string name;
@@ -2318,8 +2322,10 @@ struct MemberFact
     bool doorWait = false;
     std::uint32_t doorWaitDoor = 0;
     float doorWaitX = 0.0f, doorWaitY = 0.0f, doorWaitZ = 0.0f;
-    // ... and the lead bot's own track gets to this member's side without crossing it: he went round, no walk back.
-    bool doorWaitRound = false;
+    // ... and the point of the lead bot's own track it may walk back to (FollowDoorWait::LeadBackPoint): only for a gate it
+    // went through itself; false: it stands.
+    bool doorWaitBack = false;
+    float doorWaitBackX = 0.0f, doorWaitBackY = 0.0f, doorWaitBackZ = 0.0f;
     bool staying = false;   // the bot holds non-combat "stay" without "follow" (confirmed parked before a body-pull walk)
     // Round 5: where that stay point is (the bot's own "stay" position on its map; stayKnown false: none read, or on another map).
     // A stay is a proof of the fight point only at a point the fight-point arrival rule accepts (StandFightBackStayAtFightPoint).
@@ -7876,7 +7882,7 @@ inline std::string GuidArg(std::uint64_t guid)
     return buf;
 }
 
-inline std::string EntryArg(std::uint32_t entry, float x, float y, float z)
+TB_RUN_FN std::string EntryArg(std::uint32_t entry, float x, float y, float z)
 {
     return "entry:" + std::to_string(entry) + "@" + Num(x) + "," + Num(y) + "," + Num(z);
 }
@@ -50512,7 +50518,7 @@ inline std::string HoldObjectRead(const Facts& f, const PlanStep& s)
 }
 // A data hold's value is reached: it reads `param`, or with kPlanFlagDoneDataAtLeast `param` or more (a phase counter the
 // script only raises: a run sent back to the hold after the event passed its phase must not wait for the value again).
-inline bool HoldDataReached(const PlanStep& s, long long data)
+TB_RUN_FN bool HoldDataReached(const PlanStep& s, long long data)
 {
     if (data < 0)
         return false;
@@ -61111,8 +61117,7 @@ inline std::string HopStayFollow(Run& r, const Facts& f, std::string out)
 }
 
 // TortoiseBots.Run.FollowShutDoorWaitSec (0, a raid or a player-led run: no member ever reads doorWait and gateWaitOn is false, so
-// nothing here runs): how near the gate the lead bot waits, and the room a walk back to it keeps from an unpulled pack.
-constexpr float kGateWaitBackYd = 15.0f;
+// nothing here runs): the room a walk back to the gate (kGateWaitBackYd) keeps from an unpulled pack.
 constexpr float kGateWaitPackYd = 25.0f;
 constexpr float kGateTrailStepYd = 3.0f;
 constexpr std::size_t kGateTrailCap = 64;
@@ -61179,10 +61184,10 @@ inline void GateDoorRelease(Run& r)
 }
 
 // A living member waits at a shut gate: out of a fight the run starts no pull, no walk away and no row that needs the party.
-// The lead bot stands (whatever it was doing ends with its own `stay`), or comes back to the last point of its own way on
-// its side within kGateWaitBackYd of the gate, only with a read that shows no unpulled pack within kGateWaitPackYd. Where
-// its own track went round the gate (MemberFact::doorWaitRound) it stays: the gate's side is no longer a side. A fight
-// goes on; the dead, a wipe's return and a lead in water or in the air keep their own rules. Ends when nobody waits.
+// The lead bot stands (whatever it was doing ends with its own `stay`), or, where it went through the gate itself, comes
+// back to the point of its own way the host names (MemberFact::doorWaitBack, within kGateWaitBackYd of the gate), only with
+// a read that shows no unpulled pack within kGateWaitPackYd. A fight goes on; the dead, a wipe's return and a lead in
+// water or in the air keep their own rules. Ends when nobody waits.
 inline bool GateHoldTick(Run& r, const Facts& f, std::string& order, std::uint32_t dt)
 {
     if (f.gateWaitOn && f.leadAlive)
@@ -61233,23 +61238,16 @@ inline bool GateHoldTick(Run& r, const Facts& f, std::string& order, std::uint32
     if (GateOpenTick(r, f, *waiter, order, dt))
         return true;
     float const gx = waiter->doorWaitX, gy = waiter->doorWaitY, gz = waiter->doorWaitZ;
-    if (r.gateBackSent || waiter->doorWaitRound || f.carrier.empty() || !f.gateReachRead ||
+    if (r.gateBackSent || !waiter->doorWaitBack || f.carrier.empty() || !f.gateReachRead ||
         ai::PlanDistance(f.leadX, f.leadY, f.leadZ, gx, gy, gz) <= kGateWaitBackYd)
         return true;
-    for (auto it = r.gateTrail.rbegin(); it != r.gateTrail.rend(); ++it)
-    {
-        // His side of the gate is the one the waiting member does not stand on.
-        if (ai::PlanDistance(it->x, it->y, it->z, gx, gy, gz) > kGateWaitBackYd ||
-            (it->x - gx) * (waiter->x - gx) + (it->y - gy) * (waiter->y - gy) >= 0.0f)
-            continue;
-        for (const StandPackReach& p : f.gateReach)
-            if (StandClearSegmentYd(f.leadX, f.leadY, f.leadZ, it->x, it->y, it->z, p.x, p.y, p.z) <= kGateWaitPackYd)
-                return true;
-        r.gateBackSent = true;
-        order = WalkOrder(f.carrier, it->x, it->y, it->z);
-        r.gateBackOrder = order;
-        return true;
-    }
+    float const bx = waiter->doorWaitBackX, by = waiter->doorWaitBackY, bz = waiter->doorWaitBackZ;
+    for (const StandPackReach& p : f.gateReach)
+        if (StandClearSegmentYd(f.leadX, f.leadY, f.leadZ, bx, by, bz, p.x, p.y, p.z) <= kGateWaitPackYd)
+            return true;
+    r.gateBackSent = true;
+    order = WalkOrder(f.carrier, bx, by, bz);
+    r.gateBackOrder = order;
     return true;
 }
 
@@ -63425,18 +63423,18 @@ inline bool PullStepCapTick(Run& r, const Facts& f, const PlanStep& s)
     return true;
 }
 
-// TortoiseBots.Run.RestWalksToPoint: a `rest` row whose point lies farther than kRestWalkMinYd and at most
-// kRestWalkMaxYd from the tank (the lead bot) walks the tank there first, with the ordinary move walk and arrival rule
+// With TortoiseBots.Run.RestWalksToPoint or kPlanFlagExact, a `rest` row whose point lies farther than kRestWalkMinYd
+// and at most kRestWalkMaxYd from the tank walks the tank there first, with the ordinary move walk and arrival rule
 // (WalkTo), before the rest begins. The host read answers next tick with a path to the point and whether a sleeping
 // pack's waking reach plus kLiveHostileMarginYd meets the way. No path, a pack on the way, a point over
 // kRestWalkMaxYd (a stale plan point) or a walk that would hit its normal limit rests the party where it stands with
 // one run event, never a pause. A fight goes first (the fight block returns before this helper), then the walk goes
-// on. Rows without a point, within 5 yd, an event, a dead member, a player-led party and the key off keep today's
-// immediate rest.
+// on. Rest starts immediately for rows without a point, points within 5 yd, events, dead members and player-led parties.
 inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, bool wipeReturnComing,
     std::string& order)
 {
-    if (!Tuning().restWalksToPoint || s.kind != PlanStepKind::Rest || r.stepRested || r.phase == Phase::Rest)
+    if (!(Tuning().restWalksToPoint || (s.flags & ai::kPlanFlagExact)) || s.kind != PlanStepKind::Rest ||
+        r.stepRested || r.phase == Phase::Rest)
         return false;
     if (s.x == 0.0f && s.y == 0.0f && s.z == 0.0f)
         return false;

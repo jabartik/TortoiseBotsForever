@@ -184,7 +184,7 @@ void DepositItems(Player* bot, Player* sender, PlayerbotAI* ai, std::string cons
     }
 
     if (kit)
-        Tell(bot, sender, "That is part of my kit, I can't give it away.");
+        Tell(bot, sender, TortoiseBots::poolbags::kKitItemRefusal);
     if (banked.empty())
     {
         if (reserved)

@@ -61,7 +61,9 @@ class OnlyOneWayIntoTheBags(unittest.TestCase):
         potions = code(HOST / "run" / "TbRunPotions.cpp")
         self.assertIn("GiveRunItem(bot, order.item, count, rec.runId, RunGivenItems::Kind::Potion)", potions)
         ammo = code(HOST / "run" / "TbRunAmmo.cpp")
-        self.assertEqual(ammo.count("GiveRunItem(bot, ammoId, kAmmoStackSize, 0, RunGivenItems::Kind::RunAmmo"), 2)
+        self.assertEqual(ammo.count("GiveRunItem(bot, ammoId, kAmmoStackSize, 0, RunGivenItems::Kind::RunAmmo"), 1)
+        self.assertIn("GiveAmmoStack(bot, bagSlot, slot, ammoId);", ammo)
+        self.assertIn("if (!GiveAmmoStack(bot, bag, slot, ammoId))", ammo)
         self.assertNotIn("StoreNewItem(", ammo)
 
     def test_the_run_keeps_no_item_table(self):

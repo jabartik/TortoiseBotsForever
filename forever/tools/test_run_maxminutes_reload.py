@@ -230,7 +230,8 @@ class MaxMinutesReloadWiring(unittest.TestCase):
         hook = hook_branch(read(SCRIPTS))
         self.assertRegex(
             hook,
-            r"if\s*\(\s*TortoiseBots::engine::ConfigReady\(\)\s*\)\s*TortoiseBots::engine::ReloadRunKeys\(\)\s*;\s*else\s*LoadEngineConfig\(\)\s*;",
+            r"if \(TortoiseBots::engine::ConfigReady\(\)\)\s*TortoiseBots::engine::ReloadRunKeys\(\);"
+            r"\s*else\s*\{\s*LoadEngineConfig\(\);",
             "OnConfigLoad must reload the run keys when ready, else retry LoadEngineConfig")
 
     def test_bridge_forwards_to_the_engine_reload(self):

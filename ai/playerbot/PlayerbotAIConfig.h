@@ -83,7 +83,7 @@ public:
     }
 
 public:
-    bool Initialize();
+    bool Initialize(void (*beforeWorldData)() = nullptr);
     // The run leader's keys (AiPlayerbot.DungeonSelfClear and AiPlayerbot.DungeonRun*) and the `.reload`-able combat
     // keys (AiPlayerbot.InterruptIgnoresThreat, AiPlayerbot.InterruptAllowStun, AiPlayerbot.SpellFacingPrecheck), read
     // from the loaded aiplayerbot.conf: by Initialize, and again by ReloadDungeonRunKeys after a `.reload config`.
@@ -944,12 +944,6 @@ public:
     // A kill-first focus on a totem is DPS-only and goes out before the guard, and the guard skips totems: off, the
     // focus sends every bot and the guard picks totems, as today (its own key; default off).
     bool dungeonRunTotemFocus = false;
-    // The pack's fallback skull (PickPackFocus) spares every unit the boss tactics own, on every step kind: one whose
-    // entry has its own live rows on the plan's map (a boss engaged before its boss step, an add the rows key on itself),
-    // and one a row of the step or of a unit of the fight names as its target (a seek_aura's Son, a tank_post's unit, a
-    // hold_kill's blocker). Off, the fallback skips the boss and the kill_first/linked_death entries of a boss step only,
-    // as today (its own key; default off).
-    bool dungeonRunPackFocusSparesTacticUnits = false;
     // The use_object boss-tactic kind (one bot clicks the ready game object nearest the boss; mode tank_anchor also
     // walks the boss over): on, the fight scan keeps the rows (its own key on top of the tactics gate). Off, the
     // rows are ignored, so the table behaves exactly as before the kind (default off).
@@ -967,10 +961,6 @@ public:
     // the rows are read (its own key on top of the tactics gate). Off, the rows are ignored, so the table behaves
     // exactly as before the kind (default off).
     bool dungeonRunAddCrew = false;
-    // The raid guard leaves a unit to the tank a boss-tactic row assigns it to (an until_tank row with a tank slot, or
-    // a tank_post row): on, the off-tank pick-ups never send another tank at it; off, the raid's off-tanks take it as
-    // before (its own key on top of the raid and boss rules; default off).
-    bool dungeonRunGuardLeavesAssignedTank = false;
     // The raid guard's assignment clock starts on the first hittable tick (the unit attackable and selectable: a boss
     // still in the air does not spend the grace), and a tank_post unit gets the post's 15 s grace instead of 8 s: on,
     // those rules; off, the clock starts on the first loose tick and every unit gets 8 s, as before (its own key on top
@@ -1181,8 +1171,8 @@ public:
     // walks to the floor under it and stops at the trigger's own combat-reach distance instead of giving up under the
     // body (default off, recommended on).
     bool rangedReachHoverTarget = false;
-    // A ranged bot's or healer's chase has no fixed angle off the target's facing: it does not walk round a target that
-    // turns, and walks into range on its own side (default off).
+    // A ranged bot or healer walks into range on its own side, to a point that stays put when the target turns.
+    // The bot stops where it can cast (default off).
     bool rangedChaseOwnSide = false;
     // On a dungeon run a healer whose hurt friend is in spell range but out of sight walks until he sees him
     // (HealSightWalkPolicy.h). Outside a run nothing changes.
@@ -1255,10 +1245,8 @@ public:
     // once before a pull that brings more than the ceiling (opt-in; ceiling default 6 joiners).
     bool dungeonRunAggroEstimate;
     uint32 dungeonRunAggroCeiling;
-    // ... the ring estimate (EstimateAggroRing): the walk to the pull, the stand and the fight point wake a pack, and
-    // every member calls for help within dungeonRunAggroRingYd (only read with dungeonRunAggroEstimate).
+    // The ring estimate includes the walk to the pull, the stand, the fight point and enemies that call for help.
     bool dungeonRunAggroWalkRing;
-    float dungeonRunAggroRingYd;
     // The run leader's pack-cleared gate: a pull step is done only when no unit of its entries is left within its
     // radius + this many yards (2D, 10 yd of height), a unit that spawned inside the radius belongs to the step
     // wherever it walks, and a formation follower of a waypoint leader counts as a patroller. 0 turns it off.
@@ -1642,9 +1630,6 @@ public:
     // the CPU count, 0: on the world thread inside the bot's own turn, as before), and the longest slice in microseconds.
     int32 travelPathWorkers;
     uint32 travelPathSliceUs;
-    // Fish-location generation scans populated grids and writes the resulting
-    // points to WorldDatabase. Keep the expensive persistent rebuild opt-in.
-    bool generateFishLocations;
     bool syncAltLevelToMaster;
 
     bool randomBotLoginWithPlayer;

@@ -3,6 +3,9 @@
 // (g++ -std=c++17 -I. forever/tools/test_arena_pure.cpp).
 #pragma once
 
+#include "TbBenchPure.h"
+
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -116,11 +119,12 @@ inline bool ParseU32(std::string_view text, std::uint32_t& out)
 struct Args
 {
     std::string bot;
+    std::vector<std::string> groupBots;
     std::uint32_t entry = 0;
     int count = 1;
     std::uint32_t level = 0;    // 0 = the creature's own level (dummy defaults to 63)
     bool dummy = false;
-    std::uint32_t seconds = 60;
+    std::uint32_t seconds = bench::kDefaultSeconds;
     bool fightBack = false;
     bool ok = false;
     char const* error = "";
@@ -144,7 +148,59 @@ inline bool EqualsIgnoreCase(std::string_view a, std::string_view b)
     return true;
 }
 
-// `.tb arena <bot> <creature entry> [count 1-5] [level=<n>]` or `.tb arena <bot> dummy [seconds=60] [level=63] [fightback=0|1]`.
+inline bool ParseBenchSeconds(std::string_view word, std::uint32_t& seconds)
+{
+    return ParseU32(word, seconds) && seconds >= bench::kMinSeconds && seconds <= bench::kMaxSeconds;
+}
+
+inline Args ParseGroupArgs(std::vector<std::string> const& words)
+{
+    constexpr std::size_t minBots = 2, maxBots = 10;
+    Args args;
+    args.bot = words[0];
+    args.error = "usage";
+    if (words.size() < 3 || words.size() > 4 || !EqualsIgnoreCase(words[2], "dummy"))
+        return args;
+    if (words.size() == 4 && !ParseBenchSeconds(words[3], args.seconds))
+    {
+        args.error = "bad-seconds";
+        return args;
+    }
+
+    std::string_view list = words[1];
+    while (true)
+    {
+        std::size_t const comma = list.find(',');
+        std::string_view const name = list.substr(0, comma);
+        if (name.empty() || args.groupBots.size() == maxBots)
+        {
+            args.error = "bad-roster";
+            return args;
+        }
+        if (std::any_of(args.groupBots.begin(), args.groupBots.end(),
+            [name](std::string const& bot) { return EqualsIgnoreCase(bot, name); }))
+        {
+            args.bot = name;
+            args.error = "duplicate-bot";
+            return args;
+        }
+        args.groupBots.emplace_back(name);
+        if (comma == std::string_view::npos)
+            break;
+        list.remove_prefix(comma + 1);
+    }
+    if (args.groupBots.size() < minBots)
+    {
+        args.error = "bad-roster";
+        return args;
+    }
+    args.dummy = true;
+    args.level = bench::kDefaultLevel;
+    args.ok = true;
+    args.error = "";
+    return args;
+}
+
 inline Args ParseArgs(std::vector<std::string> const& words)
 {
     Args args;
@@ -154,6 +210,9 @@ inline Args ParseArgs(std::vector<std::string> const& words)
         return args;
     }
     args.bot = words[0];
+    std::uint32_t entry = 0;
+    if (EqualsIgnoreCase(args.bot, "group") && !EqualsIgnoreCase(words[1], "dummy") && !ParseU32(words[1], entry))
+        return ParseGroupArgs(words);
     if (args.bot.empty())
     {
         args.error = "usage";
@@ -168,8 +227,7 @@ inline Args ParseArgs(std::vector<std::string> const& words)
         }
         args.dummy = true;
         args.count = 1;
-        args.level = 63;
-        args.seconds = 60;
+        args.level = bench::kDefaultLevel;
         args.fightBack = false;
         bool secondsSeen = false, levelSeen = false, fightBackSeen = false;
         for (std::size_t i = 2; i < words.size(); ++i)
@@ -178,7 +236,7 @@ inline Args ParseArgs(std::vector<std::string> const& words)
             if (word.compare(0, 8, "seconds=") == 0)
             {
                 std::uint32_t sec = 0;
-                if (secondsSeen || !ParseU32(std::string_view(word).substr(8), sec) || sec < 10 || sec > 600)
+                if (secondsSeen || !ParseBenchSeconds(std::string_view(word).substr(8), sec))
                 {
                     args.error = "usage";
                     return args;

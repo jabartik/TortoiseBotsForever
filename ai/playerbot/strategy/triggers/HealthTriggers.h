@@ -9,6 +9,7 @@ namespace ai
     // Reads the live bot, group, drink availability and should-drink gates;
     // the decision itself stays pure and unit-tested.
     bool HealerRestDefersTopUp(PlayerbotAI* ai);
+    bool ManaRecoveryUseful(PlayerbotAI* ai);
 
     class ValueInRangeTrigger : public Trigger
     {

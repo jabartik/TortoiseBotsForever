@@ -9,6 +9,11 @@
 
 TortoiseBots.Enable = 1
 
+#    TortoiseBots.LogLevel
+#        Controls module messages in builds with the bot engine. Applies at startup and on .reload config.
+#        0 = silence these messages, 1 = basic, 2 = detail, 3 = debug. Other log messages keep their own settings.
+TortoiseBots.LogLevel = 2
+
 #
 #    TortoiseBots.Spike.FollowDistance
 #        Description: How far behind its master a bot stands, in yards.
@@ -1731,14 +1736,16 @@ TortoiseBots.Run.FleeFinishJoinerPct = 0
 #                     that door; after that the door is free for him until it is seen open again. The wait begins with
 #                     the door within 8 yd along his way (a walk from farther out ends 3 yd short of it) and ends at once
 #                     when the door is open, his way no longer crosses it, or a fight has him. While he waits out of a
-#                     fight he is not gathered: the lead bot stands (or comes back to within 15 yd of the door on its
-#                     side, with no unpulled pack within 25 yd) and the run starts no pull and no walk on. A key
-#                     door of the leg with the lead bot at it and no pack by it gets one open order and one retry
-#                     10 s later. One `gate-wait` run event per wait. The way round comes first: where the lead bot's own
-#                     recent way reaches him without crossing the door, the member walks along it (at most 60 yd,
-#                     in a fight too) with no wait; the walk stops short of a sleeping group or a side room, and
-#                     after these seconds without progress on it the door is free for him (not once he has arrived
-#                     beside the lead: he stays there). A way that crosses the
+#                     fight he is not gathered: the lead bot stands (or, where its own way went through the door, comes back
+#                     to within 15 yd of it on its side, with no unpulled pack within 25 yd) and the run starts no pull and
+#                     no walk on. A key door of the leg with the lead bot at it and no pack by it gets one open order and
+#                     one retry 10 s later. One `gate-wait` run event per wait or launched walk round. Where the lead
+#                     bot's own recent way reaches him without crossing the door, the member walks along it (at most 60 yd)
+#                     with no wait. In a fight the member goes round for a target behind the door and fights first if an
+#                     enemy on his side is in melee reach or attacking him. It stops and checks again if the remaining
+#                     route becomes unsafe. Combat can pause the clock for at most this many extra
+#                     seconds in total per door and member. After these seconds without progress the door is free
+#                     for him. A member who reaches the lead with a clear way stays there. A way that crosses the
 #                     door (the lead went through before it shut) or none: the wait. Runs led by bots only; off in
 #                     raids and player-led runs. 0 keeps the base. Range 0-600. Re-read by .reload config; a running run
 #                     uses the new value on its next tick.
@@ -1780,8 +1787,7 @@ TortoiseBots.Run.ReplanWalkToStand = 0
 #                     a stale plan point (Stratholme living 0/69 lies 152 yd off) and is not walked to: the party rests
 #                     where it stands with the same event. A row without a point, a point within 5 yd, a scripted
 #                     event, a dead member and a player-led party do not take the walk.
-#                     0 rests where the party stands. Off by default because the shipped plans were proven without
-#                     this walk.
+#                     At 0, only rest rows with flag 64 can walk to their point.
 #                     Re-read on .reload config; a running run uses the new value on its next tick.
 #        Default:     0
 #
@@ -2101,7 +2107,8 @@ TortoiseBots.Run.MidBindResume = 1
 #        Description: The player-tank guide, not yet proven live. When the player who leads his own party types
 #                     `.bot run start [<plan>] tank <own name>` (or names no tank while no bot can tank and he is one), he
 #                     tanks and pulls; the bots follow, assist and heal him as outside a run, harm an enemy only after he has
-#                     hit it, and the run only names the next step in chat and marks steps done. For the run he counts as the party's tank and bot tanks as
+#                     hit it. The guide names the next step. Bots open ordinary doors, levers and chests.
+#                     The player starts fights and events. For the run he counts as the party's tank and bot tanks as
 #                     damage dealers; every end puts both back. With `0` such a start is refused as before.
 #        Default:     0
 #
@@ -2136,20 +2143,20 @@ TortoiseBots.Run.BlinkIdleGuard = 0
 #                     clearance of every pack nobody has pulled, not behind a shut door and over a floor within 5 yd of her
 #                     height. She may turn a quarter either way or around first; else she does not Blink. Rooted or stunned
 #                     under 35 % health only the ledge and the packs refuse it. Players' bots are not touched.
-#        Default:     0
+#        Default:     1
 #
 
-TortoiseBots.Run.BlinkMindsLanding = 0
+TortoiseBots.Run.BlinkMindsLanding = 1
 
 #
 #    TortoiseBots.Run.ChaseSlotFloor
 #        Description: In a dungeon or raid run, a bot that would start a chase to a spot at a distance from its target first
-#                     reads the floor of that spot and of eight directions round the target. If one lies more than 4 yd below
-#                     the target, no chase is started: the bot walks to the spot at the target's height (to the target itself
+#                     reads that floor and probes around the target. Sight can shift a probe to a nearby angle.
+#                     If one lies more than 4 yd below the target, the bot walks at the target's height (to the target itself
 #                     where there is no such floor). This keeps a bot from sinking through a street over lower ground.
 #                     Melee chases, swimming or flying, player-ordered attacks and players' own characters are not touched,
-#                     and a chase already running is not read again. The run records one `chase-floor` event per bot,
-#                     target and fight when the rule fires.
+#                     and a chase already running is not read again. The first time the rule fires for a bot and target it
+#                     records a `chase-floor` event. A later firing can log again after 60 quiet seconds for that pair.
 #        Default:     0
 #
 

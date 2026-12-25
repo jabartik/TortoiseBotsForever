@@ -511,6 +511,20 @@ class ReviewFixes(unittest.TestCase):
         self.assertNotIn("TravelLoaderChecksWalkMapsCompat()", body)   # the checks are unconditional now
         self.assertIn("return true;", func(COMPAT_FN, "inline bool TravelLoaderChecksWalkMapsCompat()"))
 
+    def test_walk_path_joins_use_the_partial_path_rule(self):
+        detour = func(TRAVEL, "bool LinkTravelNodesDetour(")
+        self.assertIn("if (canPath && !endNode->hasPathTo(startNode))", detour)
+        for body in (detour, func(TRAVEL, "TravelNodePath* TravelNode::buildPath(")):
+            self.assertIn("else if (ai::TravelGenCanJoinWalkPaths(path, backPath))", body)
+
+    def test_the_loader_drops_single_point_walk_links_after_reading_their_points(self):
+        body = func(TRAVEL, "void TravelNodeMap::loadNodeStore()")
+        guard = "path->getPathType() != TravelNodePathType::walk || !path->hasSinglePointPath()"
+        self.assertIn(guard, body)
+        drop = body[body.index(guard):]
+        self.assertIn("node->removeLinkTo(endNode, true);", drop)
+        self.assertLess(body.index("path->appendPathPoint("), body.index(drop))
+
     def test_the_saver_writes_in_one_transaction(self):
         self.assertIn("WorldDatabase.BeginTransaction()", func(COMPAT_FN, "inline void TravelDbBeginCompat()"))
         self.assertIn("WorldDatabase.DirectCommitTransaction(transaction)", func(COMPAT_FN, "inline void TravelDbCommitCompat()"))
