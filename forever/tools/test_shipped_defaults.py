@@ -560,6 +560,10 @@ def run_code_defaults():
             list((ROOT / "ai" / "playerbot").rglob("*.cpp")) + list((ROOT / "ai" / "playerbot").rglob("*.h")) + \
             list((ROOT / "runtime").rglob("*.cpp")) + list((ROOT / "runtime").rglob("*.h")):
         text = path.read_text(encoding="utf-8", errors="replace")
+        # The hunter keys go through one reader that names no key at the read: HunterRunKeyOn(bot, "<key>") is off by default.
+        if 'GetBoolDefault(key, false, true)' in text:
+            for match in re.finditer(r'HunterRunKeyOn\(bot, "(TortoiseBots\.Run\.[A-Za-z0-9_]+)"\)', text):
+                found.setdefault(match.group(1), set()).add("0")
         for match in re.finditer(r'Get(?:Bool|Int|Float|String)Default\s*\(\s*"(TortoiseBots\.Run\.[A-Za-z0-9_]+)"\s*,\s*([^,)]+)', text):
             literal = match.group(2).strip()
             if re.fullmatch(r'true|false|"[^"]*"|-?\d+(?:\.\d+)?f?', literal):

@@ -56,7 +56,7 @@ New here? Read [Getting Started](getting-started.md) first.
 | A whispered `help` answers a help topic; a word after it searches the topics the server ships | Always | — (topic rows in `ai_playerbot_help_texts`) | [Whisper commands](commands/whispers.md#help-topics) |
 | Chat filters: `@warrior follow`, `@heal stay`, `@60 attack` and the rest reach only the bots they name | Always | — | [Whisper commands](commands/whispers.md#chat-filters-choosing-which-bots-obey-a-line) |
 | Bots call out raid mechanics in party/raid chat (bomb, charm, crowd control, boss, wipe) | No | `TortoiseBots.RaidChat.Enable = 0` | [Party settings](../server/settings/party.md#raid-and-party-chat-calls) |
-| Bots tell the real players of their party what they are doing (drinking, ready, a death and who can raise, a quest or key item taken) | Yes | `TortoiseBots.PartyChat.Enable = 1` (texts only; the loot rule follows the `loot` behaviour) | [Party chat](party-chat.md) |
+| Bots tell the real players of their party what they are doing (drinking, ready, a death and who can raise, a quest or key item taken) | No | `TortoiseBots.PartyChat.Enable = 1` (texts only; the loot rule follows the `loot` behaviour) | [Party chat](party-chat.md) |
 | Bots call out low health, low mana, a crowd of attackers or low ammo in `/say` | No | `TortoiseBots.Chat.Say = 0` | [Social](../world/social.md#battle-calls) |
 | Pool bots suggest a dungeon, quest, help or trade stack in `/say` when a player is near | No | `TortoiseBots.Chat.Suggest = 0` | [Social](../world/social.md#idle-suggestions) |
 | A bot at its rpg target says a short role-play line in `/say` when a player is near | No | `TortoiseBots.Chat.Rpg = 0` | [Social](../world/social.md#role-play-chatter) |

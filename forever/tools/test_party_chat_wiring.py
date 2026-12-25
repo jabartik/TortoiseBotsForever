@@ -4,7 +4,7 @@
 The core cannot run without a server, so these pin the pieces in the source:
 
   1 the pure rules header exists and stays core-free
-  2 the host switch is TortoiseBots.PartyChat.Enable, default on, in the code and the template
+  2 the host switch is TortoiseBots.PartyChat.Enable, default off, in the code and the template
   3 LoadConfig runs on the config load and at world start, AddScripts once, all under the slice switch
   4 every line goes to party chat only, from a bot to the real players of a party with a real player
   5 the host uses the ai_playerbot_texts table through TbBotTexts, not a second catalog or a database read
@@ -76,15 +76,15 @@ class PartyChatWiring(unittest.TestCase):
         for forbidden in ("Player.h", "Config.h", "ObjectMgr.h", "WorldSession.h", "Common.h", "Define.h"):
             self.assertNotIn(forbidden, text, f"TbPartyChatPure.h must stay core-free ({forbidden})")
 
-    def test_switch_defaults_on_in_code_and_template(self):
+    def test_switch_defaults_off_in_code_and_template(self):
         self.assertTrue(HOST_CPP.is_file(), "TbHostPartyChat.cpp is missing")
         host = read(HOST_CPP)
-        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.Enable", true)', host)
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.Enable", false)', host)
         conf = read(CONF)
-        self.assertIn("TortoiseBots.PartyChat.Enable = 1", conf)
+        self.assertIn("TortoiseBots.PartyChat.Enable = 0", conf)
         block = re.search(r"#\s+TortoiseBots\.PartyChat\.Enable\n(.*?)\n\n", conf, re.S)
         self.assertIsNotNone(block, "the party chat key is not documented in the template")
-        self.assertRegex(block.group(1), r"Default:\s+1\b")
+        self.assertRegex(block.group(1), r"Default:\s+0\b")
 
     def test_scripts_wire_under_the_slice_switch(self):
         lines = read(SCRIPTS).splitlines()
@@ -1085,7 +1085,7 @@ int main()
         cpp = read(BOT_TEXTS_CPP)
         self.assertIn("GetModule(", h)
         self.assertIn("GetModule(", cpp)
-        self.assertIn('GetBoolDefault("TortoiseBots.PartyChat.Enable", true)', cpp)
+        self.assertIn('GetBoolDefault("TortoiseBots.PartyChat.Enable", false)', cpp)
 
     def test_docs_manifest_and_changelog(self):
         self.assertTrue(DOC_PARTY_CHAT.is_file(), "docs/play/party-chat.md is missing")

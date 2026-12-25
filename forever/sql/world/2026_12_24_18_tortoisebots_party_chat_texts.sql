@@ -3,7 +3,7 @@
 -- cells empty (the lines are sent in English).
 -- A row is inserted only when its name is absent, so re-application adds nothing and a server's own row (even with an
 -- edited text) is never overwritten. Read when the bot engine loads its configuration; TortoiseBots.PartyChat.Enable
--- defaults on and switches only these texts (the item-leaving loot rule follows the bots' loot behaviour).
+-- defaults off and switches only these texts (the item-leaving loot rule follows the bots' loot behaviour).
 
 INSERT INTO `ai_playerbot_texts` (`name`, `text`, `say_type`, `reply_type`, `text_loc1`, `text_loc2`, `text_loc3`, `text_loc4`, `text_loc5`, `text_loc6`, `text_loc7`, `text_loc8`)
 SELECT `seed`.`name`, `seed`.`text`, `seed`.`say_type`, `seed`.`reply_type`, `seed`.`text_loc1`, `seed`.`text_loc2`, `seed`.`text_loc3`, `seed`.`text_loc4`, `seed`.`text_loc5`, `seed`.`text_loc6`, `seed`.`text_loc7`, `seed`.`text_loc8`

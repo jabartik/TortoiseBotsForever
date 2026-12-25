@@ -180,11 +180,11 @@ std::uint8_t ManaPct(Player* player)
 {
     if (!player)
         return 0;
-    std::int32_t const max = player->GetMaxPower(POWER_MANA);
-    if (max <= 0)
+    std::int32_t const fullMana = player->GetMaxPower(POWER_MANA);
+    if (fullMana <= 0)
         return 0;
     std::int32_t const cur = std::max<std::int32_t>(0, player->GetPower(POWER_MANA));
-    return static_cast<std::uint8_t>(std::min<std::int64_t>(100, std::int64_t(cur) * 100 / max));
+    return static_cast<std::uint8_t>(std::min<std::int64_t>(100, std::int64_t(cur) * 100 / fullMana));
 }
 
 // The core's own food/drink test (PlayerbotAI::HasSeatedMeal): a standing-interrupt aura whose effect restores mana.
@@ -482,7 +482,7 @@ public:
 
 void LoadConfig()
 {
-    bool const enabled = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.Enable", true);
+    bool const enabled = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.Enable", false);
     s_enabled = enabled;
     if (!enabled)
         ClearState();

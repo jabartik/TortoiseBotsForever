@@ -383,7 +383,7 @@ public:
         tbhost::botchat::LoadConfig();             // the suggestion and role-play switches (both off by default), cached the same way
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         TortoiseBots::raidchat::LoadConfig();      // the raid chat switch, its triggers and its limits (off by default)
-        TortoiseBots::partychat::LoadConfig();     // the party chat lines (on by default)
+        TortoiseBots::partychat::LoadConfig();     // the party chat lines (off by default)
         tbhost::altlevelzone::LoadConfig();        // TortoiseBots.AltBots.LevelZone
 #endif
         TortoiseBots::raidcons::LoadConfig();      // #22: the raid-consumable keys (off by default)
@@ -2935,7 +2935,7 @@ void AddSC_tortoisebots()
     TortoiseBots::hire::RegisterRecruiterScripts();   // #298 P3: the <Mercenary Hire> NPC gossip (host/hire/TbHireRecruiter.cpp)
     tbhost::ahbot::RegisterScripts();         // #1385: the auction-house buyer sees what `.reload auctions` loads
     TortoiseBots::raidchat::AddScripts();             // the party/raid chat calls (inert while their switch is off)
-    TortoiseBots::partychat::AddScripts();            // the party chat lines (on by default)
+    TortoiseBots::partychat::AddScripts();            // the party chat lines (off by default)
     tbhost::abandoned::AddScripts();                  // PlayerScript::OnMapChanged -> owned bots follow their player out of an instance
     tbhost::mimic::RegisterScripts();                 // the master's item use -> the mimic consumable row
 #endif

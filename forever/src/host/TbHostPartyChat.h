@@ -26,7 +26,7 @@ namespace TortoiseBots
 namespace partychat
 {
 
-// Reads TortoiseBots.PartyChat.Enable (on by default). Called on the config load and at world start.
+// Reads TortoiseBots.PartyChat.Enable (off by default). Called on the config load and at world start.
 void LoadConfig();
 
 // The world tick. Called once, from AddSC_tortoisebots.

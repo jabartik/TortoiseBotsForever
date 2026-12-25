@@ -12,7 +12,7 @@ relates_to:
 
 # Party Chat with Your Bots
 
-With `TortoiseBots.PartyChat.Enable = 1` (the default), bots tell the real players of their **party** what they are doing. The lines are plain English and go to party chat only. A party with no real player in it hears nothing (a dungeon run of bots alone is silent). A raid with more than five members hears only the healers' lines. A battleground or arena hears nothing.
+With `TortoiseBots.PartyChat.Enable = 1` (off by default; the server owner turns it on), bots tell the real players of their **party** what they are doing. The lines are plain English and go to party chat only. A party with no real player in it hears nothing (a dungeon run of bots alone is silent). A raid with more than five members hears only the healers' lines. A battleground or arena hears nothing.
 
 ## Drinking and mana
 
@@ -51,4 +51,4 @@ If no real player nearby can take it, the bot takes it and says `I took <item li
 
 The lines come from the world table `ai_playerbot_texts`, rows `party_chat_*` shipped by `forever/sql/world/2026_12_24_18_tortoisebots_party_chat_texts.sql`. A server owner can edit those rows to change the wording. The table is read when the bot engine loads its configuration; a restart applies a change.
 
-The switch is `TortoiseBots.PartyChat.Enable` in `tortoisebots.conf` (default `1`). With it at `0` no party chat text is sent (including the handout and release lines); `.reload config` applies it. The item-leaving rule is not a text: it follows the bots' usual loot behaviour switch (with the `loot` behaviour off, `.bot behavior <bot|party|raid> loot off`, the bots do not automatically loot or leave items). See [Party settings](../server/settings/party.md#party-chat-lines) for the server description.
+The switch is `TortoiseBots.PartyChat.Enable` in `tortoisebots.conf` (default `0`). With it at `0` none of these lines is sent (a hand-out and the release are told in the old plain words); `.reload config` applies it. The item-leaving rule is not a text: it follows the bots' usual loot behaviour switch (with the `loot` behaviour off, `.bot behavior <bot|party|raid> loot off`, the bots do not automatically loot or leave items). See [Party settings](../server/settings/party.md#party-chat-lines) for the server description.
