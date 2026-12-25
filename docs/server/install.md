@@ -315,6 +315,9 @@ The database commands read the user, password and host from your MySQL option fi
    It must say `CHECKED` and list the new files. `NOT CHECKED` names what it could not read. If you apply SQL by hand you have no include rows: it then always says `NOT CHECKED`, here and in step 11, and you can skip it.
 10. **Start worldserver, then bnetserver.** Before the world opens, the core applies its own new database files and the module's, one by one. This first start can take several minutes. Do not interrupt it.
 
+    After updating the extracted client data, empty `ai_playerbot_travelnode_path`, `ai_playerbot_travelnode_link` and
+    `ai_playerbot_travelnode` in the world database before starting so the travel map is built again.
+
     | Log line | Meaning |
     | :--- | :--- |
     | `Updating World database...` (and the other databases) | The updater is at work. |
