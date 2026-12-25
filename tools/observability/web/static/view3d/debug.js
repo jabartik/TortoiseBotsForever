@@ -366,7 +366,8 @@
 
   function pathAge(path) {
     const age = Math.trunc(+path.age_s);
-    return age > 0 ? "no news for " + age + (age === 1 ? " second" : " seconds") : "";
+    // An unchanged path is not sent again, so a short silence says nothing.
+    return age >= 5 ? "no news for " + age + " seconds" : "";
   }
 
   // Where a bot walks, in words (module key TortoiseBots.Dashboard.PathCapture); "" without a record.
