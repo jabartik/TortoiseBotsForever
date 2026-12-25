@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
-- Holy priest bots now cast Prayer of Mending before their direct heals when no copy of it is out, nobody is under 45 % health and they have 40 % mana or more (five-player and open world)
+- Holy priest bots now cast Prayer of Mending before their direct heals when no copy of it is out on a party member or a member's pet, nobody is under 45 % health and they have 40 % mana or more (five-player and open world)
 - Restoration shaman bots now drop Mana Tide Totem in a boss fight or a fight with 2 or more enemies once the party's healers average under 60 % mana (five-player and open world; manual totem mode or an ordered water totem keeps it off)
 - Protection warrior bots now raise Shield Block before Sunder Armor and Shield Slam while they are hurt (under 80 % health) or hit by two or more enemies (five-player parties only, not raids)
 - Protection warrior bots now cast Thunder Clap whenever it is ready against 3 or more enemies, not only when the target lost the debuff (five-player parties only, not raids; beside a second tank only the one holding the pack)

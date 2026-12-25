@@ -60,8 +60,16 @@ bool PrayerOfMendingTrigger::TankCanTakePrayer()
 bool PrayerOfMendingTrigger::PrayerIsOut(Group* group)
 {
     for (Player* member : LiveGroupMembers(group))
-        if (member && ai->HasMyAura("prayer of mending", member))
+    {
+        if (!member)
+            continue;
+        if (ai->HasMyAura("prayer of mending", member))
             return true;
+        // The prayer jumps to pets too.
+        Pet* const pet = member->GetPet();
+        if (pet && pet->GetMapId() == bot->GetMapId() && ai->HasMyAura("prayer of mending", pet))
+            return true;
+    }
 
     return false;
 }

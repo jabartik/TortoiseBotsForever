@@ -169,6 +169,13 @@ class PrayerOfMendingFirstTest(unittest.TestCase):
         body = block(source("priest/PriestTriggers.cpp"), "bool PrayerOfMendingTrigger::IsActive()")
         self.assertIn("!PrayerIsOut(", body)
 
+    def test_a_copy_on_a_members_pet_counts_as_out(self):
+        # The prayer jumps to pets too; a recast would delete the jumps the pet still holds.
+        body = block(source("priest/PriestTriggers.cpp"), "bool PrayerOfMendingTrigger::PrayerIsOut(Group* group)")
+        for call in ("member->GetPet()", "pet && pet->GetMapId() == bot->GetMapId()",
+                     'HasMyAura("prayer of mending", pet)'):
+            self.assertIn(call, body)
+
 
 if __name__ == "__main__":
     unittest.main()
