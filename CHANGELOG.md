@@ -6,6 +6,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Decision recording tests replay 240 turns with changing unit lists, member lists and run state.
+- Decision recording tests check state around keyframes, after size limits and when replay restarts after a cut line.
+- Debug builds flag misordered input to the fast decision comparison. Release builds compare that input by field name.
 - The plan scout excludes the default pack-clear band from estimated patrol waits.
 - The plan scout explains that a run can try a pull before it pauses for a patrol.
 - The plan scout still flags missing pull targets after a door or event that does not name those targets.
