@@ -824,8 +824,13 @@ constexpr std::uint32_t kWipeReturnStartMs = 60000; // a full wipe's return: the
                                                     // (issue #828's 60 s acceptance: one rescue teleport, not a walk)
 constexpr float kWipeReturnLandedYd = 10.0f;        // the party already this close to the return's point: nothing to
                                                     // teleport, it is landed (the run goes on from that step)
-constexpr float kRaisedWalkMaxYd = 60.0f;            // a raise without a full wipe walks back at most this far ...
-constexpr std::uint32_t kRaisedWalkMs = 30000;        // ... and is teleported when the walk has not arrived by then
+constexpr float kRaisedWalkMaxYd = 200.0f;           // a raise without a full wipe walks back at most this far (path) ...
+// ... and is teleported when the walk has not arrived in time: kRaisedWalkBaseMs and the path at kRaisedWalkYdPerSec,
+// never under kRaisedWalkMs nor over kRaisedWalkMaxMs.
+constexpr std::uint32_t kRaisedWalkMs = 30000;
+constexpr std::uint32_t kRaisedWalkMaxMs = 60000;
+constexpr std::uint32_t kRaisedWalkBaseMs = 15000;
+constexpr float kRaisedWalkYdPerSec = 5.0f;
 constexpr std::uint32_t kRaisedWalkResendMs = 5000;   // ... the move sent again this often meanwhile
 constexpr float kRaisedKeepYd = 15.0f;                // open way, walk timed out: a member this close is not moved
 constexpr std::size_t kWipeReturnTrace = 6;         // candidate points a refused return names in its event (newest first)
@@ -6320,7 +6325,7 @@ struct Run
     // The return of a raise without a full wipe (RaisedWalkTick): the party walks to the return's point, and the teleport
     // stays for no way or a walk that did not arrive. walk: the walk is still its way (walking: the move went out,
     // `order`); wanted: the point the host reads the way to next tick; ms: the read's, then the walk's out-of-combat
-    // clock; why: why the teleport took over; keepNear: the way was open and the walk only did not arrive, so members
+    // clock; limitMs: the walk's time, from the path read when it started; why: why the teleport took over; keepNear: the way was open and the walk only did not arrive, so members
     // close to the landing are not moved (kept). Any other reason says the way may not be walked: everybody moves.
     struct RaiseReturn
     {
@@ -6328,6 +6333,7 @@ struct Run
         bool walking = false;
         std::size_t wanted = static_cast<std::size_t>(-1);
         std::uint32_t ms = 0;
+        std::uint32_t limitMs = 0;
         std::uint32_t sentMs = 0;
         std::string order;
         std::string refused;
@@ -35685,7 +35691,7 @@ inline std::string RaisedWayWhy(const Facts& f)
 
 // The walk back of a raise without a full wipe (Run::raiseReturn): the armed return's teleports are held while the party
 // walks to its point. The glue reads the way every tick of it (a patrol may come). Arrived, the run goes on as after a
-// landed return; with no way, a refused move or kRaisedWalkMs spent, the teleport takes over. True while it holds them.
+// landed return; with no way, a refused move or its time (limitMs) spent, the teleport takes over. True while it holds them.
 inline bool RaisedWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
     Run::RaiseReturn& w = r.raiseReturn;
@@ -35710,9 +35716,9 @@ inline bool RaisedWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::string
     bool const read = f.raisedWalkRead && f.raisedWalkFor == idx;
     if (!w.refused.empty())
         why = "the walk was refused (" + w.refused + ")";
-    else if (w.walking && w.ms >= kRaisedWalkMs)
+    else if (w.walking && w.ms >= w.limitMs)
     {
-        why = "the walk did not arrive in " + std::to_string(kRaisedWalkMs / 1000) + " s";
+        why = "the walk did not arrive in " + std::to_string(w.limitMs / 1000) + " s";
         w.keepNear = read && RaisedWayWhy(f).empty();
     }
     else if (yd > kRaisedWalkMaxYd)
@@ -35744,6 +35750,8 @@ inline bool RaisedWalkTick(Run& r, const Facts& f, std::uint32_t dt, std::string
         }
         w.walking = true;
         w.ms = 0;
+        w.limitMs = std::min(kRaisedWalkMaxMs, std::max(kRaisedWalkMs,
+            kRaisedWalkBaseMs + static_cast<std::uint32_t>(f.raisedWalkYd / kRaisedWalkYdPerSec) * 1000));
         w.sentMs = kRaisedWalkResendMs;
         w.order = MoveOrder(p.x, p.y, p.z, false);
         Run::EventNote event;

@@ -253,8 +253,8 @@ static void TestNoWayTeleports()
     door.door = 179503;
     Teleports(door, "door 179503 is shut");
     Way longWay;
-    longWay.yd = 60.5f;
-    Teleports(longWay, "over 60");
+    longWay.yd = 260.0f;
+    Teleports(longWay, "over 200");
     Way silent;
     silent.answer = false;
     Teleports(silent, "the way was not read");
@@ -390,7 +390,7 @@ static void TestAFullWipeIsUnchanged()
     dead.leadAlive = false;
     for (int i = 0; i < 32; ++i)
         Tick(r, dead);
-    // Raised at the entrance, gathered there (within 60 yd of the point, so only the wipe keeps it from walking).
+    // Raised at the entrance, gathered there (close to the point, so only the wipe keeps it from walking).
     Facts up = Party(kStandX, kStandY - 30.0f, kStandZ, {-30.0f, -31.0f, -29.0f, -32.0f});
     for (int i = 0; i < 10 && !r.strandDue; ++i)
         Tick(r, up);
@@ -433,13 +433,114 @@ static void TestNoHostReadIsUnchanged()
     CHECK(log.moves.empty() && log.rescues.size() == 5);
 }
 
-// A lead bot far from the point (it released to the entrance): no walk, the teleport as before.
+// The second live Dire Maul North case (step 103): the tank died at the upper stand, the others won, the priest raised
+// him; the return's point is the earlier one by Guard Fengus' stand, 87 yd back. All five were teleported there.
+static DungeonPlan FarPlan(float pointX = 480.0f)
+{
+    DungeonPlan plan;
+    plan.steps = {At(PlanStepKind::Move, pointX, 360.0f, 2.97f), At(PlanStepKind::Move, pointX, 322.0f, 2.97f),
+        At(PlanStepKind::Pull, 393.2f, 298.2f, 11.2f, ai::kPlanFlagStandPull)};
+    return plan;
+}
+
+// The fight, the death at 399.1 313.8 11.2, the raise: the party around 394 315 11.7.
+static Facts FarParty(float x = 394.0f, float y = 315.0f, float z = 11.7f)
+{
+    Facts f = Party(x, y, z);
+    float dy = 2.0f;
+    for (MemberFact& m : f.members)
+    {
+        m.x = 394.0f;
+        m.y = 315.0f + dy;
+        m.z = 11.7f;
+        m.yd = ai::PlanDistance(m.x, m.y, m.z, x, y, z);
+        dy += 2.0f;
+    }
+    f.maxMemberYd = 0.0f;
+    for (MemberFact const& m : f.members)
+        f.maxMemberYd = std::max(f.maxMemberYd, m.yd);
+    return f;
+}
+
+static void DieAndRaiseFar(Run& r)
+{
+    Facts fight = FarParty(399.1f, 313.8f, 11.2f);
+    fight.anyInCombat = true;
+    Tick(r, fight);
+    Facts down = FarParty(399.1f, 313.8f, 11.2f);
+    down.anyInCombat = true;
+    down.leadAlive = false;
+    down.dead = 1;
+    down.alive = 4;
+    down.deadNames = {"Tanky"};
+    Tick(r, down);
+    down.anyInCombat = false;
+    for (int i = 0; i < 4; ++i)
+        Tick(r, down);
+    Facts up = FarParty();
+    for (int i = 0; i < 10 && !r.strandDue; ++i)
+        Tick(r, up);
+    CHECK(r.strandDue && r.strandWipe && r.wipeReturnStandRow && r.strandIdx == 1);
+}
+
+// Ticks of walk until the first teleport goes out, and the lead bot's note.
+static int TicksToTeleport(float pathYd, std::string& note)
+{
+    DungeonPlan const plan = FarPlan();
+    Run r = Begin(plan);
+    DieAndRaiseFar(r);
+    Way way;
+    way.yd = pathYd;
+    Log log;
+    int walked = 0;
+    for (int i = 0; i < 200 && log.leadNote.empty(); ++i)
+    {
+        Run_(r, FarParty(), way, 1, log);
+        if (log.rescues.empty())
+            ++walked;
+    }
+    CHECK(log.rescues.size() == 5 && !log.moves.empty());
+    note = log.leadNote;
+    return walked;
+}
+
+// 87 yd back (a longer path): walked, no teleport, the run goes on from that point.
+static void TestTheFarLiveCaseWalks()
+{
+    DungeonPlan const plan = FarPlan();
+    Run r = Begin(plan);
+    DieAndRaiseFar(r);
+    Way way;
+    way.yd = 120.0f;
+    Log log;
+    Run_(r, FarParty(), way, 30, log);
+    CHECK(log.rescues.empty() && !log.moves.empty() && r.raiseReturn.walking);
+    CHECK(log.moves.front().compare(0, 16, "move 480.0 322.0") == 0);
+    Run_(r, FarParty(479.8f, 322.5f, 3.0f), way, 4, log);
+    CHECK(log.rescues.empty() && r.state == State::Running && r.step == 1 && !r.strandDue && !r.walkBack);
+}
+
+// The walk's time fits its path: 15 s and one more per 5 yd, never under 30 s.
+static void TestTheTimeFitsTheWay()
+{
+    std::string note;
+    int const perSecond = static_cast<int>(1000 / kTickMs);
+    int const shortWay = TicksToTeleport(40.0f, note);
+    CHECK(note.find("did not arrive in 30 s") != std::string::npos);
+    CHECK(shortWay >= 30 * perSecond && shortWay <= 32 * perSecond);
+    int const longer = TicksToTeleport(120.0f, note);
+    CHECK(note.find("did not arrive in 39 s") != std::string::npos);
+    CHECK(longer - shortWay == 9 * perSecond);
+    TicksToTeleport(200.0f, note);
+    CHECK(note.find("did not arrive in 55 s") != std::string::npos);
+}
+
+// A lead bot farther than 200 yd from the point (it released to the entrance): no walk, the teleport as before.
 static void TestAFarLeadIsTeleportedAtOnce()
 {
-    DungeonPlan const plan = Plan();
+    DungeonPlan const plan = FarPlan(650.0f);
     Run r = Begin(plan);
-    // Still within kSeeYd of the pull row, so the stand's return is owed; over 60 yd from the point.
-    DieAndRaise(r, {55.0f, 56.0f, 57.0f, 58.0f}, kStandX, kStandY + 61.0f);
+    DieAndRaiseFar(r);
     CHECK(!r.raiseReturn.walk);
 }
 
@@ -457,7 +558,7 @@ static void TestTheHostReadOfTheWay()
     { return ay < 45.0f && by > 45.0f ? std::vector<std::uint32_t>{7} : std::vector<std::uint32_t>{}; };
     fx::NoteRaisedWalk(g, 3, true, route);
     CHECK(g.raisedWalkPathOk && std::fabs(g.raisedWalkYd - 62.0f) < 0.01f && g.raisedWalkDoor == 7);
-    CHECK(RaisedWayWhy(g) == "the walk is 62.0 yd, over 60.0 yd");
+    CHECK(RaisedWayWhy(g) == "door 7 is shut on the way");
     Facts h;
     h.shutDoorsOnPiece = g.shutDoorsOnPiece;
     fx::NoteRaisedWalk(h, 3, false, route);
@@ -466,6 +567,7 @@ static void TestTheHostReadOfTheWay()
 
 int main()
 {
+    TestTheFarLiveCaseWalks();
     TestTheLiveCaseWalks();
     TestNoWayTeleports();
     TestOnlyTheFarMemberIsMoved();
@@ -477,6 +579,7 @@ int main()
     TestNoDeathIsUnchanged();
     TestNoHostReadIsUnchanged();
     TestAFarLeadIsTeleportedAtOnce();
+    TestTheTimeFitsTheWay();
     TestTheHostReadOfTheWay();
     std::cout << "walk back after a raise: all tests passed\n";
     return 0;
