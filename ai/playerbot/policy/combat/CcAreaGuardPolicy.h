@@ -67,14 +67,29 @@ namespace ai
         }
     }
 
-    // The blast radius the guard judges. The data radius when it is a real area; otherwise the scripted ground areas above
-    // Flamestrike (5 yd, all ranks) and Flare (10 yd); any other spell keeps what the data says.
+    // Explosive Trap (hunter, the cast ranks 13813, 14316, 14317): the spell only summons the trap object, whose blast is
+    // 10 yd around where the hunter laid it. 0 for any other spell (Frost, Freezing and Immolation Trap are not judged).
+    inline float TrapAreaYd(std::uint32_t spellId)
+    {
+        switch (spellId)
+        {
+            case 13813: case 14316: case 14317:    // Explosive Trap
+                return 10.0f;
+            default:
+                return 0.0f;
+        }
+    }
+
+    // The blast radius the guard judges. The data radius when it is a real area; otherwise the scripted ground areas above,
+    // Explosive Trap (10 yd), Flamestrike (5 yd, all ranks) and Flare (10 yd); any other spell keeps what the data says.
     inline float AreaGuardRadius(std::uint32_t spellId, float dataRadius)
     {
         if (dataRadius > 0.0f && dataRadius <= kCcAreaRealRadiusMaxYd)
             return dataRadius;
         if (ScriptedGroundAreaYd(spellId) > 0.0f)
             return ScriptedGroundAreaYd(spellId);
+        if (TrapAreaYd(spellId) > 0.0f)
+            return TrapAreaYd(spellId);
         switch (spellId)
         {
             case 2120: case 2121: case 8422: case 8423: case 10215: case 10216:    // Flamestrike
