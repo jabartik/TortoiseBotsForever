@@ -2009,7 +2009,10 @@ bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float 
         route.push_back(from);
         route.push_back(to);
     }
-    return OwnStepShutDoorVetoed(ai, bot, route, actionName.c_str());
+    bool const vetoed = OwnStepShutDoorVetoed(ai, bot, route, actionName.c_str());
+    if (vetoed)
+        DoorVeto::NoteRefused(OwnStepDoorAsks()[botKey], mapId, x, y, z, actionName, nowMs);
+    return vetoed;
 }
 
 ai::StandLeashChase ai::StandLeashFriendlyChase(PlayerbotAI* ai, Player* bot, Unit* target, float& x, float& y, float& z)
