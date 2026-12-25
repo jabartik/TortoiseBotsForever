@@ -4,6 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
+- Hunters no longer lay an Explosive Trap where it would wake enemies the group is not fighting, also on the floor below.
 - Bots: a stealthed rogue or prowling cat druid now walks to its formation place beside a player who leads his own bots instead of standing still until he leaves the place's reach (a bot-led run is unchanged)
 - Player-tank guide: the end line counts a step walked past as passed even when it is killed later
 - Player-tank guide, run start and player-led runs: a step is named in plain words by kind (wait, move, talk, use, open, rest, ...), never the row's comment or internal kind name
