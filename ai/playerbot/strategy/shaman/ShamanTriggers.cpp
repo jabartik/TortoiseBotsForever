@@ -54,6 +54,11 @@ bool ShockTrigger::IsActive()
     if (!ai->HasSpell("earth shock") && !ai->HasSpell("flame shock") && !ai->HasSpell("frost shock"))
         return false;
 
+    // Earth Shock filler waits for 40% mana; the interrupt rows use their
+    // own triggers and actions, so a kick still lands at any mana.
+    if (!EarthShockManaAllows(AI_VALUE2(uint8, "mana", "self target")))
+        return false;
+
     // Flame shock is exempt here: it owns the shared shock cooldown via the
     // higher-priority flame shock upkeep line, so earth shock still spends
     // the cooldown while the flame DoT ticks instead of being locked out.

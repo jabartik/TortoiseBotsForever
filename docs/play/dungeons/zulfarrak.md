@@ -15,18 +15,21 @@ dungeon: Zul'Farrak
 order: 6
 reference_order: 30
 level: 48
-proof: full run
-proof_date: 2026-12-23
-proof_note: "ForeverCore 0.1.44, 0 wipes, 0 pauses, 1 death, Gahz'rilla waived"
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 292 of 292 steps, 91 of 91 pulls, seven bosses, 1 death, 0 wipes, 0 pauses, 0 helps; Gahz'rilla waived"
 players_blurb: "The proven route, seven bosses, the pyramid event and the level-48 proof's limits."
 guide_blurb: "the ten areas, seven bosses and the pyramid event, proven at level 48"
 ---
 
 # Zul'Farrak Guide
 
-Zul'Farrak is a five-man instance on map 209. The `zulfarrak` plan is proven end to end: a full self-driven run
-finished all 287 steps, with 0 wipes, 0 helps and 0 pauses; one lead death at step 81 was revived by the priest.
-Gahz'rilla, the optional mallet summon, was not fought: this world has no Mallet of
+**PROOF:** passed once, on 23 December 2026, at level 48 on core 0.1.44: all 292 steps, all 91 pulls and all seven fought
+bosses, with one death (the tank at step 265), no wipes, no pauses and no help, in 88 minutes. Gahz'rilla was waived.
+
+Zul'Farrak is a five-man instance on map 209. The `zulfarrak` plan is proven end to end: a full self-driven run on
+core 0.1.44 finished all 292 steps and all 91 pulls, with 0 wipes, 0 pauses, 0 helps and one death (the tank at step
+265 in the pyramid event). Gahz'rilla, the optional mallet summon, was not fought: this world has no Mallet of
 Zul'Farrak, so the plan walks his altar and moves on.
 
 Since that run the plan changed for the newer core and has 292 steps. At step 26 (the amphitheatre) and step 106 (the
@@ -35,9 +38,6 @@ was tried twice on its own, with no death at those two pulls, and one creature o
 group of four creatures north of the altar, which belonged to no pull, now has a pull of its own from a spot up the
 slope; that was tried twice on its own without a death. A full rest was added before the Hydromancer's step, where a
 later full run lost its tank and healer to a second pack.
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 48): a full run of all 292 steps in 88 minutes, 0 wipes, 0 pauses,
-0 helps and one death, the tank at step 265 in the pyramid event.
 
 - **Recommended level:** 48 (44-50 range). The proof runs were at level 48.
 - **Party:** one tank, one healer and three damage dealers, all host bots. The run on 0.1.44 had a warrior tank, a
@@ -70,7 +70,7 @@ The plan is 18 legs; they fall into ten areas, and the run plays them in order. 
 | :---: | :--- | ---: | ---: | :--- |
 | 0-5 | Antu'sul's amphitheatre | 51 | 23 | The amphitheatre route from the entrance to Antu'sul: its packs, then the boss. |
 | 6 | Theka's crypt | 10 | 1 | Theka the Martyr's crypt. |
-| 7-8 | The pool rooms | 41 | 9 | The rooms around the pool, then Hydromancer Velratha. |
+| 7-8 | The pool rooms | 42 | 11 | The rooms around the pool, then Hydromancer Velratha. |
 | 9 | The Gahz'rilla altar | 17 | 9 | The altar's packs along the pool; the boss row is skipped (see below). |
 | 10 | The courtyard | 24 | 7 | The open courtyard on the way to the grave field. |
 | 11 | The grave field | 103 | 31 | All 31 Shallow Graves, the zombies each one releases, and Witch Doctor Zum'rah. |

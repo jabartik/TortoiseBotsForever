@@ -20,7 +20,7 @@
 #include "host/player/TbPlayerAuthPure.h"
 #include "host/run/TbRunHooks.h"
 #include "playerbot/strategy/shaman/ShamanTotemCommandPolicy.h"
-#include "playerbot/strategy/shaman/ShamanTotemGroupPolicy.h"
+#include "playerbot/strategy/shaman/ShamanTotemSubgroup.h"
 #include "TbBotMgr.h"
 
 
@@ -38,6 +38,8 @@
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "RBAC.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "WorldSession.h"
 
 #include <algorithm>
@@ -163,68 +165,6 @@ void SendTotemLine(Player* requester, Player* bot, PlayerbotAI* ai)
         DisplayMode(StoredMode(ai)), JoinKnown(trained)));
 }
 
-// Subgroup census for one bot (TB Totem.cpp TotemDropCensus, the trigger's
-// ReadTotemSubgroup shape): own-subgroup live mates on the same map within
-// 100 yd. Hunters count as melee (pet swings), warriors/rogues always, feral
-// druids and melee-flagged shamans too.
-ai::TotemSubgroupCensus TotemDropCensus(PlayerbotAI* ai, Player* bot)
-{
-    ai::TotemGroupMember members[6];
-    std::uint8_t count = 0;
-    Group* group = bot ? bot->GetGroup() : nullptr;
-    if (group && bot)
-    {
-        for (Group::MemberSlot const& slot : group->GetMemberSlots())
-        {
-            Player* member = ObjectAccessor::FindPlayer(slot.guid);
-            if (!member || member == bot || !member->IsInWorld())
-                continue;
-            if (!group->SameSubGroup(bot, member))
-                continue;
-            if (member->GetMapId() != bot->GetMapId() || bot->GetDistance(member) > 100.0f)
-                continue;
-            if (!member->IsAlive())
-                continue;
-            uint8 cls = member->GetClass();
-            bool melee = cls == CLASS_WARRIOR || cls == CLASS_ROGUE || cls == CLASS_HUNTER ||
-                (cls == CLASS_DRUID && ai->IsTank(member)) || (cls == CLASS_SHAMAN && ai->IsMelee(member));
-            bool mana = member->GetMaxPower(POWER_MANA) > 0;
-            if (count < 6)
-                members[count++] = ai::TotemGroupMember{false, melee, mana};
-        }
-    }
-    return ai::CountTotemSubgroup(members, count);
-}
-
-std::string TotemWantForBot(PlayerbotAI* ai, Player* bot, int slot)
-{
-    if (!ai)
-        return std::string();
-    std::string const stored = ai::NormalizeSavedTotemOrder(slot, StoredOrder(ai, slot));
-    std::string const ordered = ai::OrderedTotemForSlot(slot, stored);
-    if (!ordered.empty())
-        return ordered;
-    // Explicit "none" ("") holds the slot empty; auto/unset resolves the
-    // subgroup pick at drop time (drop never forces a totem the subgroup
-    // would not want — caster groups keep earth empty the same way).
-    if (!stored.empty() && stored != "auto")
-        return std::string();
-    ai::TotemSubgroupCensus census = TotemDropCensus(ai, bot);
-    switch (slot)
-    {
-    case 0:
-        return ai::BestEarthTotemForSubgroup(census, ai->HasSpell("strength of earth totem"));
-    case 2:
-        return ai::BestWaterTotemForSubgroup(census,
-            ai->HasSpell("mana spring totem"), ai->HasSpell("healing stream totem"));
-    case 3:
-        return ai::BestAirTotemForSubgroup(census,
-            ai->HasSpell("windfury totem"), ai->HasSpell("grace of air totem"));
-    default:
-        return std::string();
-    }
-}
-
 bool IsShamanBot(Player* bot)
 {
     return bot && bot->GetClass() == CLASS_SHAMAN;
@@ -245,6 +185,40 @@ bool QueueTotem(PlayerbotAI* ai, Player* bot, std::string const& want, Player* r
         return false;
     ai::Event dropEvent("totem drop", std::string(), requester);
     return engine->QueueAction(want, ai::ACTION_PASSTROUGH, dropEvent);
+}
+
+// The totem item/category the spell needs (the core refuses a totem cast
+// without it): a lasting reason a drop cannot place this totem.
+bool HasTotemItem(Player* bot, PlayerbotAI* ai, std::string const& want)
+{
+    if (!bot || !ai || want.empty())
+        return false;
+    AiObjectContext* ctx = ai->GetAiObjectContext();
+    if (!ctx)
+        return true;
+    ai::Value<std::uint32_t>* idValue = ctx->GetValue<std::uint32_t>("spell id", want);
+    std::uint32_t const spellId = idValue ? idValue->Get() : 0;
+    SpellInfo const* info = spellId ? sSpellMgr->GetSpellInfo(spellId, DIFFICULTY_NONE) : nullptr;
+    if (!info)
+        return true;  // no spell data: never invent a lasting refusal
+    for (std::uint32_t i = 0; i < MAX_SPELL_TOTEMS; ++i)
+    {
+        if (info->Totem[i] > 0 && !bot->HasItemCount(std::uint32_t(info->Totem[i]), 1, false))
+            return false;
+        if (info->TotemCategory[i] > 0 && !bot->HasItemTotemCategory(info->TotemCategory[i]))
+            return false;
+    }
+    return true;
+}
+
+bool TotemBlockedByOrder(PlayerbotAI* ai, std::string const& want)
+{
+    if (!ai || want.empty())
+        return false;
+    std::string stored[4];
+    for (int slot = 0; slot < 4; ++slot)
+        stored[slot] = StoredOrder(ai, slot);
+    return ai::TotemBlockedBySlotOrder(want, stored);
 }
 
 bool HasTotemUp(PlayerbotAI* ai, std::string const& want)
@@ -359,37 +333,97 @@ void HandleTotemVerb(Player* requester, std::string_view args)
     if (parsed.kind == Request::Kind::Drop)
     {
         std::uint32_t queued = 0;
+        bool anyShaman = false;
+        struct Refusal { std::string code; std::string text; };
+        std::vector<Refusal> refusals;
         for (Player* bot : bots)
         {
-            PlayerbotAI* ai = AiOf(bot);
-            if (!ai || !IsShamanBot(bot))
+            if (!IsShamanBot(bot))
+            {
+                if (!parsed.partyScope)
+                    refusals.push_back({std::string(ai::TotemDropRefusalCode(ai::TotemDropRefusal::WrongClass)),
+                        ai::TotemDropRefusalText(bot->GetName(), ai::TotemDropRefusal::WrongClass)});
                 continue;
+            }
+            anyShaman = true;
+            PlayerbotAI* ai = AiOf(bot);
+            if (!ai)
+                continue;
+            if (!bot->IsAlive())
+            {
+                refusals.push_back({std::string(ai::TotemDropRefusalCode(ai::TotemDropRefusal::Dead)),
+                    ai::TotemDropRefusalText(bot->GetName(), ai::TotemDropRefusal::Dead)});
+                continue;
+            }
             std::uint32_t placed = 0;
+            std::string botReasonCode;
+            std::string botReasonText;
+            bool noChoice = false;
             for (int slot = 0; slot < 4; ++slot)
             {
-                std::string const want = TotemWantForBot(ai, bot, slot);
-                if (want.empty() || !ai->HasSpell(want))
+                std::string const want = ai::ShamanTotemChoiceForSlot(ai, bot, slot);
+                ai::TotemDropSlotFacts facts;
+                facts.chosen = !want.empty();
+                facts.trained = facts.chosen && ai->HasSpell(want);
+                facts.hasTotemItem = facts.trained && HasTotemItem(bot, ai, want);
+                facts.standing = facts.trained && HasTotemUp(ai, want);
+                facts.blockedByOrder = facts.trained && TotemBlockedByOrder(ai, want);
+                facts.covered = facts.trained && !facts.standing &&
+                    ai::TotemGroupCovered(ai, bot, want);
+                if (ai::TotemDropQueuesSlot(facts))
+                {
+                    if (QueueTotem(ai, bot, want, requester))
+                        ++placed;
                     continue;
-                if (HasTotemUp(ai, want))
+                }
+                ai::TotemDropRefusal const reason = ai::TotemDropRefuseReason(facts);
+                if (reason == ai::TotemDropRefusal::NoChoice)
+                {
+                    noChoice = true;
                     continue;
-                if (QueueTotem(ai, bot, want, requester))
-                    ++placed;
+                }
+                if (botReasonText.empty())
+                {
+                    botReasonCode = ai::TotemDropRefusalCode(reason);
+                    botReasonText = ai::TotemDropRefusalText(bot->GetName(), reason, want);
+                }
             }
-            if (!placed)
+            if (placed)
+            {
+                // The set lands one slot per few ticks (the 4 s drop stagger, with
+                // a queued retry while this stamp is fresh) and the recall refund
+                // stands down for the same window, so the ordered set is not
+                // wiped before it ever stands.
+                if (ai::AiObjectContext* ctx = ai->GetAiObjectContext())
+                    if (ai::Value<time_t>* dropStamp = ctx->GetValue<time_t>("manual time", ai::TotemDropTimeKey()))
+                        dropStamp->Set(time(0));
+                queued += placed;
                 continue;
-            // The set lands one slot per few ticks (the 4 s drop stagger, with
-            // a queued retry while this stamp is fresh) and the recall refund
-            // stands down for the same window, so the ordered set is not
-            // wiped before it ever stands.
-            if (ai::AiObjectContext* ctx = ai->GetAiObjectContext())
-                if (ai::Value<time_t>* dropStamp = ctx->GetValue<time_t>("manual time", ai::TotemDropTimeKey()))
-                    dropStamp->Set(time(0));
-            queued += placed;
+            }
+            if (!botReasonText.empty())
+                refusals.push_back({botReasonCode, botReasonText});
+            else if (noChoice)
+                refusals.push_back({std::string(ai::TotemDropRefusalCode(ai::TotemDropRefusal::NoChoice)),
+                    ai::TotemDropRefusalText(bot->GetName(), ai::TotemDropRefusal::NoChoice)});
         }
         if (!queued)
         {
-            addon::Err(requester, "totem drop", "nothing",
-                "No totems to drop (slots full, none configured, or not trained).");
+            if (!anyShaman && refusals.empty())
+            {
+                addon::Err(requester, "totem drop", "no-shaman", "No shaman bots in scope.");
+                return;
+            }
+            std::string code = refusals.empty() ? std::string("nothing") : refusals.front().code;
+            std::string message;
+            for (Refusal const& refusal : refusals)
+            {
+                if (!message.empty())
+                    message += " ";
+                message += refusal.text;
+            }
+            if (message.empty())
+                message = "No totems could be queued.";
+            addon::Err(requester, "totem drop", code, message);
             return;
         }
         addon::Ack(requester, "totem drop", scope, queued, "-");

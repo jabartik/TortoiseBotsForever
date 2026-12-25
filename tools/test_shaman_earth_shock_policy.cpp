@@ -12,6 +12,7 @@
 
 using ai::EarthShockExecuteHealthPercent;
 using ai::EarthShockExecuteShouldFire;
+using ai::EarthShockManaAllows;
 
 int main()
 {
@@ -42,6 +43,15 @@ int main()
     CHECK(EarthShockExecuteShouldFire(100.0f, 1000.0f, false) == false);
     CHECK(EarthShockExecuteShouldFire(100.0f, 1000.0f, true) == true);
     std::cout << "  [PASS] boundaries, zero-max-health, and dead targets safe\n";
+
+    // Rotation mana floor: Earth Shock filler only above 40% mana; a kick always.
+    CHECK(EarthShockManaAllows(100));
+    CHECK(EarthShockManaAllows(41));
+    CHECK(!EarthShockManaAllows(40));
+    CHECK(!EarthShockManaAllows(10));
+    CHECK(EarthShockManaAllows(0, true));
+    CHECK(EarthShockManaAllows(10, true));
+    std::cout << "  [PASS] earth shock keeps mana above 40 percent, interrupt exempt\n";
 
     std::cout << "All shaman earth-shock execute policy checks PASSED!\n";
     return 0;

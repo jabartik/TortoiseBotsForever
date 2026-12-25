@@ -2,7 +2,7 @@
 id: play-dungeons-scarlet-library
 title: "Scarlet Monastery: Library Guide"
 category: play
-summary: "The Scarlet Monastery: Library route for the run leader on map 189, with its level-34 party, three legs, 83 steps, 40 pulls, two boss steps, the run keys, the weak spots and the run."
+summary: "The Scarlet Monastery: Library route for the run leader on map 189, with its three legs, 91 steps, 39 pulls, two boss steps, the run keys, the weak spots and the level-35 full-run proof."
 tags: [guide, dungeon, scarlet-library, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -14,20 +14,25 @@ map: 189
 dungeon: "Scarlet Monastery: Library"
 order: 25
 reference_order: 20
-level: 34
-status: "Full run to the end on 2026-12-08: 0 wipes, 0 pauses, 0 helps, 5 deaths."
-players_blurb: "The route, three legs, 40 pulls, 2 boss steps, the run keys, the weak spots and the level-34 run."
-guide_blurb: "the three legs, 40 pulls and 2 boss steps, run to the end at level 34"
+level: 35
+proof: "full run"
+proof_date: "2026-12-24"
+proof_note: "passed once on core 0.1.44: 91 of 91 steps, 39 of 39 pulls, both bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, at level 35 with LedgeHold on"
+players_blurb: "The route, three legs, 39 pulls, 2 boss steps, the run keys, the weak spots and the level-35 run."
+guide_blurb: "the three legs, 39 pulls and 2 boss steps, run to the end at level 35"
 ---
 
 # Scarlet Monastery: Library Guide
 
+**PROOF:** passed once, on 24 December 2026, at level 35 on core 0.1.44: all 91 steps, all 39 pulls and both bosses,
+with no deaths, no wipes, no pauses and no help, in 34 minutes. The run used `TortoiseBots.Run.LedgeHold = 1`.
+
 The Library is the second Scarlet Monastery wing, on map 189. The `scarlet_library` plan has been run end to end; the earlier Library runs were recorded at level 34.
 
-- **Recommended level:** 34 (the level of the run).
+- **Recommended level:** 34 (the level of the earlier runs); the 0.1.44 proof ran at level 35.
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
-- **Plan:** `scarlet_library` (3 legs, 83 steps, 40 pulls, 2 boss steps).
-- **Time:** about 35 min in the run.
+- **Plan:** `scarlet_library` (3 legs, 91 steps, 39 pulls, 2 boss steps).
+- **Time:** about 34 min in the run on ForeverCore 0.1.44.
 
 ## Before you start
 
@@ -60,7 +65,7 @@ The plan is three legs, and the run plays them in order. Steps and pulls are the
 | Leg | Name | Steps | Pulls | What it covers |
 | :---: | :--- | ---: | ---: | :--- |
 | 0 | `houndmaster_loksey` | 43 | 17 | 17 pulls, boss step Houndmaster Loksey (3974) at seq 42. |
-| 1 | `brother_wystan` | 36 | 21 | 21 pulls. |
+| 1 | `brother_wystan` | 44 | 20 | 20 pulls. |
 | 2 | `arcanist_doan` | 4 | 2 | 2 pulls, boss step Arcanist Doan (6487) at seq 3. |
 
 ## The bosses

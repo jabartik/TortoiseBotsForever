@@ -15,7 +15,9 @@ dungeon: "Ruins of Lordaeron"
 order: 28
 reference_order: 31
 level: 60
-status: "Full run on ForeverCore 0.1.44 to the end on 2026-12-23 at level 60: 0 wipes, 0 pauses, 0 helps, 0 deaths."
+proof: "full run"
+proof_date: "2026-12-23"
+proof_note: "passed once on core 0.1.44: 183 of 183 steps, 141 of 141 pulls, all four bosses and the Abandoned hold, 0 deaths, 0 wipes, 0 pauses, 0 helps"
 reference_bosses: "Witherfang (250483), The Baron (250660), Rath'mael (250657), The Abandoned (250631, event hold), Bjork (256097)"
 players_blurb: "The route, five legs, 141 pulls, 4 boss steps, the run keys, the weak spots and the level-60 run."
 guide_blurb: "the five legs, 141 pulls and 4 boss steps, run to the end at level 60"
@@ -23,14 +25,15 @@ guide_blurb: "the five legs, 141 pulls and 4 boss steps, run to the end at level
 
 # Ruins of Lordaeron Guide
 
+**PROOF:** passed once, on 23 December 2026, at level 60 on core 0.1.44: all 183 steps, all 141 pulls, all four bosses and
+the Abandoned hold, with no deaths, no wipes, no pauses and no help, in 55 minutes.
+
 The Ruins of Lordaeron is a Forever-only dungeon on map 2999. The `ruins_of_lordaeron` plan has been run end to end at level 60 on its first full run.
 
 - **Recommended level:** 60 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
 - **Plan:** `ruins_of_lordaeron` (5 legs, 183 steps, 141 pulls, 4 boss steps).
 - **Time:** about 55 min in the run on ForeverCore 0.1.44 (57 min in the earlier run).
-
-Played on ForeverCore 0.1.44 (2026-12-23, level 60): a full run of all 183 steps in 55 minutes, all four boss steps and the Abandoned hold done, 0 deaths, 0 wipes, 0 pauses, 0 helps.
 
 ## Before you start
 
