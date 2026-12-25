@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- Blackfathom Deeps: proven route (394 steps, no deaths, 25 December): walks round the pools and keeps clear of the shut portal (#1265)
 - A refused `.bot follow` now gives its reason (`the way would wake enemies`) instead of `can't follow: follow`.
 - A dead bot in a dungeon you lead now waits only for the `stay` or `wait` of somebody who may order it, not of any party member.
 - A player's own character that runs low on arrows or thrown weapons in a dungeon run now says `I am low on arrows`; the run gives it none.
