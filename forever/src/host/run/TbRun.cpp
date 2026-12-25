@@ -3139,6 +3139,15 @@ bool MemberWaitsForTransport(Player* member)
     return tbhost::ride::HoldsMovement(member);
 }
 
+// The member stands on a lift's deck, its passenger or not. The core moves a lift with its animation, so one that is away
+// is not found under it.
+bool StandsOnLiftDeck(Player const* member)
+{
+    GameObject const* const lift = member->FindNearestGameObjectOfType(GAMEOBJECT_TYPE_TRANSPORT, offlevel::kDeckSearchYd);
+    return lift && offlevel::OnDeck(member->GetPositionX() - lift->GetPositionX(),
+        member->GetPositionY() - lift->GetPositionY(), member->GetPositionZ() - lift->GetPositionZ());
+}
+
 // TortoiseBots.Run.MemberFloorRescue (default 0): a member on another floor than its party with no way to the lead bot is
 // teleported beside him, in a fight too unless an enemy can reach it (TbRunOffLevelPure.h). The far bring waits for the fight to end and the off-floor
 // rescue is the lead bot's alone. A bot-only party, a lead bot on safe floor.
@@ -3177,6 +3186,7 @@ void MemberFloorRescueTick(RunRec& rec, Player* lead, DungeonRun::Facts const& f
         off.onPurpose = parted || run.reviveBring.count(m.name) || run.farBringDue.count(m.name) ||
             run.routeReturn.count(m.name) || run.routeReturnResumeFromSummon.count(m.name);
         off.afloat = m.inWater || member->GetTransport() != nullptr;
+        off.onDeck = std::fabs(m.z - f.leadZ) > offlevel::kDzYd && StandsOnLiftDeck(member);
         off.waitTransport = MemberWaitsForTransport(member);
         off.liftRow = RowUsesLift(*run.plan, run.step, lead, member) || RowUsesLift(*run.plan, run.step + 1, lead, member);
         off.leadAfloat = f.leadInWater || f.leadOnTransport;
@@ -3187,7 +3197,7 @@ void MemberFloorRescueTick(RunRec& rec, Player* lead, DungeonRun::Facts const& f
         off.reachable = EnemyCanReach(member);
         off.z = m.z;
         off.leadZ = f.leadZ;
-        if (!offlevel::Due(rec.offLevel[m.name], offlevel::Off(off, otherZ), nowMs, run.step))
+        if (!offlevel::Due(rec.offLevel[m.name], offlevel::Off(off, otherZ), m.z, nowMs, run.step))
             continue;
         PlayerbotAI* const memberAi = PlayerbotAIStorage::Instance().GetAI(member);
         if (memberAi && ai::SideRoomCutOff(memberAi, member))
