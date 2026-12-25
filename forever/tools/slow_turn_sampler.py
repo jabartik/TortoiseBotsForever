@@ -17,10 +17,13 @@ windows can be incomplete.
 The log receipt time approximates when a span ended (or was still running
 for BOTHANG). Buffered logs can shift this window. A pause in world-thread
 CPU progress can also be normal sleep. A slow turn that keeps the world
-thread on the CPU needs a log line. CPU time comes from pairs of samples
-inside the span. Disk evidence cannot identify a device. Lock evidence
-includes futex condition waits and cannot identify a lock owner. Pressure
-is system-wide. An unavailable field is null.
+thread on the CPU needs a log line. Times come from pairs of samples inside
+the span. The largest per-thread time must explain at least half the span,
+with contenders within 20% of it shown alongside it. Otherwise a futex wait
+can explain the span if it covered at least half and the thread resumed CPU
+work immediately afterward. Disk evidence cannot identify a device, and
+futex waits cannot identify a lock owner. Pressure is system-wide. An
+unavailable field is null.
 """
 
 from __future__ import annotations
@@ -49,7 +52,8 @@ BEFORE, AFTER = 2, 1
 WATCHDOG_REPEAT = 5  # forever/src/host/TbPerfGuardPure.h:462
 HISTORY = BEFORE + AFTER + 2 * WATCHDOG_REPEAT
 TICK = 1 / os.sysconf("SC_CLK_TCK")
-KINDS = ("computing", "disk", "waiting for CPU", "lock", "unknown")
+MEASURED_KINDS = ("computing", "disk", "waiting for CPU")
+KINDS = (*MEASURED_KINDS, "lock", "unknown")
 IO_WAIT = {"io_schedule", "io_schedule_timeout"}
 
 # forever/src/host/TbPerfGuardPure.h:442,491,572 and forever/src/host/TbPerfGuard.cpp:128,160,210,321,364,489.
@@ -73,6 +77,7 @@ class Thread(NamedTuple):
     wchan: str | None
     syscall: int | str | None
     futex_wait: bool
+    blkio_ticks: int | None = None
 
 
 class Sample(NamedTuple):
@@ -85,11 +90,12 @@ class Sample(NamedTuple):
 
 
 def parse_stat(data):
-    # The name can contain spaces and closing parentheses.
+    # The name can contain spaces and closing parentheses. Field 42 is block I/O delay in clock ticks.
     first, last = data.index(b"("), data.rindex(b")")
     fields = data[last + 2:].split()
-    return (data[first + 1:last].decode(errors="replace"), fields[0].decode(),
-            int(fields[19]), int(fields[11]), int(fields[12]), int(fields[9]))
+    identity = (data[first + 1:last].decode(errors="replace"), fields[0].decode(),
+                int(fields[19]), int(fields[11]), int(fields[12]), int(fields[9]))
+    return identity, int(fields[39]) if len(fields) > 39 else None
 
 
 def futex_numbers(proc):
@@ -190,7 +196,7 @@ class ProcReader:
         if schedule and not changed and not detailed and not refresh and tid != self.world_tid:
             return before
         try:
-            fields = parse_stat(self.read(tid, "stat", path + "/stat"))
+            fields, blkio_ticks = parse_stat(self.read(tid, "stat", path + "/stat"))
         except (ValueError, IndexError):
             self.forget(tid)
             self.schedules.pop(tid, None)
@@ -210,7 +216,8 @@ class ProcReader:
         if before is not None and (runtime is not None and runtime > (before.runtime_ns or 0)
                                    or fields[3:5] != before[3:5]):
             self.last_cpu[tid] = now
-        if before is not None and not changed and fields == before[:6] and not detailed:
+        if (before is not None and not changed and fields == before[:6]
+                and blkio_ticks == before.blkio_ticks and not detailed):
             return before
         wchan = self.read(tid, "wchan", path + "/wchan").strip()
         if not wchan or wchan == b"0" and fields[1] in ("S", "D"):
@@ -219,7 +226,7 @@ class ProcReader:
         if syscall is None:
             self.missing.add("syscall")
         return Thread(*fields, runtime, wait, slices, wchan.decode(errors="replace") if wchan not in (b"", b"0") else None,
-                      syscall, futex_wait)
+                      syscall, futex_wait, blkio_ticks)
 
     def sample(self, detailed=False, interval=INTERVAL):
         now = time.monotonic()
@@ -234,6 +241,7 @@ class ProcReader:
             tid = int(entry)
             before = self.threads.get(tid)
             if (not refresh and tid != self.world_tid and before is not None
+                    and before.state not in ("D", "R")
                     and not (before.runtime_ns or before.user_ticks or before.system_ticks)):
                 threads[tid] = before
                 unread.add(tid)
@@ -458,28 +466,32 @@ def futex_evidence(thread):
     return None
 
 
-def disk_evidence(before, after):
+def disk_time(before, after, blocked):
     if before.state == after.state == "D":
-        if before.wchan in IO_WAIT and after.wchan in IO_WAIT:
-            return after.wchan
-        if after.major_faults > before.major_faults:
-            return "major faults in uninterruptible sleep"
-    return None
+        return blocked, after.wchan if after.wchan in IO_WAIT else "uninterruptible sleep"
+    # A delay can be posted at wakeup for a wait that started in an earlier sample.
+    return min(blocked, delta(before.blkio_ticks, after.blkio_ticks) * TICK), "block I/O delay"
+
+
+def at_least(value, minimum):
+    return value >= minimum or math.isclose(value, minimum, abs_tol=1e-8, rel_tol=0)
 
 
 def attribute(event, window, world_tid):
     times = Counter()
     details = {}
     names = {}
-    recent_cpu, entered_futex = set(), set()
+    resumed = set()
     world_coverage = 0
     for previous, sample in zip(window, window[1:]):
-        if sample.at > event.end:
+        if previous.at > event.end:
             break
+        if previous.at < event.start:
+            continue
         elapsed = sample.at - previous.at
         if not 0 < elapsed <= 2 * sample.interval:
             continue
-        inside = previous.at >= event.start
+        after_turn = sample.at > event.end
         for tid, thread in sample.threads.items():
             # A counter read once a second cannot locate a CPU burst in the last sample interval.
             if tid in previous.unread or tid in sample.unread:
@@ -487,48 +499,53 @@ def attribute(event, window, world_tid):
             before = previous.threads.get(tid)
             if before is None or before.start_ticks != thread.start_ticks:
                 continue
-            if inside and tid == world_tid:
-                world_coverage += elapsed
             key = (tid, thread.start_ticks)
-            if before is thread and thread.state != "D" and key not in recent_cpu:
+            if after_turn:
+                if times["lock", key] and cpu_time(before, thread):
+                    resumed.add(key)
+                continue
+            if tid == world_tid:
+                world_coverage += elapsed
+            if before is thread and thread.state not in ("D", "S"):
                 continue
             cpu = min(cpu_time(before, thread), elapsed)
-            if sample.at <= event.start and cpu:
-                recent_cpu.add(key)
-            if sample.at < event.start:
-                continue
-            lock = futex_evidence(thread) if key in recent_cpu else None
-            if (lock and (before.state != "S" or before.wchan or isinstance(before.syscall, int))
-                    and not futex_evidence(before)):
-                entered_futex.add(key)
-            if not inside:
+            queued = min(delta(before.queue_ns, thread.queue_ns) / 1e9, elapsed - cpu)
+            blocked = elapsed - cpu - queued
+            disk, disk_detail = disk_time(before, thread, blocked)
+            lock = futex_evidence(thread) if blocked - disk > 1e-9 and futex_evidence(before) else None
+            if not (cpu or queued or disk or lock):
                 continue
             names[key] = thread.name
-            queued = min(delta(before.queue_ns, thread.queue_ns) / 1e9, elapsed - cpu)
             if cpu:
                 times["computing", key] += cpu
             if queued:
                 times["waiting for CPU", key] += queued
                 details["waiting for CPU", key] = "scheduler run queue"
-            blocked = elapsed - cpu - queued
-            if blocked <= 1e-9:
-                continue
-            disk = disk_evidence(before, thread)
             if disk:
-                times["disk", key] += blocked
-                details["disk", key] = disk
-            if lock and key in entered_futex and futex_evidence(before):
-                times["lock", key] += blocked
+                times["disk", key] += disk
+                details["disk", key] = disk_detail
+            if lock:
+                times["lock", key] += blocked - disk
                 details["lock", key] = lock
+    length = event.end - event.start
     rows = {kind: [] for kind in KINDS}
     for (kind, key), seconds in sorted(times.items(), key=lambda item: (-item[1], item[0])):
+        if kind == "lock" and (key not in resumed or not at_least(seconds, length / 2)):
+            continue
         tid, _ = key
-        rows[kind].append({"tid": tid, "name": names[key], "ms": seconds * 1000, "detail": details.get((kind, key))})
-    return rows, max(0, (event.end - event.start - world_coverage) * 1000)
+        rows[kind].append({"tid": tid, "name": names[key], "ms": seconds * 1000, "share_pct": 100 * seconds / length,
+                           "detail": details.get((kind, key))})
+    return rows, max(0, (length - world_coverage) * 1000)
 
 
 def iso(epoch):
     return datetime.fromtimestamp(epoch, timezone.utc).isoformat(timespec="milliseconds")
+
+
+def format_evidence(row):
+    detail = f" ({row['detail']})" if row["detail"] else ""
+    return (f"{row['kind']}: thread {row['tid']} {row['name']!r}, "
+            f"{row['ms']:.1f} ms ({row['share_pct']:.1f}% of span){detail}")
 
 
 class Report:
@@ -569,29 +586,37 @@ class Report:
         clock = min(window, key=lambda sample: abs(sample.at - event.end), default=latest)
         anchor = clock.epoch - clock.at
         when = iso(anchor + event.start)
-        length = (event.end - event.start) * 1000
+        duration = event.end - event.start
         tags = sorted(event.tags)
         spans = sorted(event.spans)
         sources = ", ".join(f"{tag} {ms} ms" for tag, ms in spans) if spans else ", ".join(tags)
-        kind = next((kind for kind in KINDS if rows[kind]), "unknown")
-        if kind != "lock":
+        ranked = sorted((dict(row, kind=kind) for kind in MEASURED_KINDS for row in rows[kind]),
+                        key=lambda row: -row["ms"])
+        candidates = ranked
+        if ranked and at_least(ranked[0]["ms"] / 1000, duration / 2):
             rows["lock"] = []
+        else:
+            candidates = [dict(row, kind="lock") for row in rows["lock"]]
+            ranked = candidates + ranked
+        leaders = []
+        if candidates:
+            minimum = 0.8 * candidates[0]["ms"] / 1000
+            leaders = [row for row in candidates if at_least(row["ms"] / 1000, minimum)]
+        kind = leaders[0]["kind"] if leaders else "unknown"
         self.counts[kind] += 1
-        self.totals[kind] += event.end - event.start
-        evidence = "no qualifying thread evidence"
-        if rows[kind]:
-            first = rows[kind][0]
-            evidence = f"thread {first['tid']} {first['name']!r}, {first['ms']:.1f} ms"
-            if first["detail"]:
-                evidence += f" ({first['detail']})"
-        if kind == "lock" and rows[kind][0]["tid"] != self.world_tid:
+        self.totals[kind] += duration
+        if leaders:
+            verdict = " | ".join(map(format_evidence, leaders))
+        elif ranked:
+            verdict = "unknown: no thread explained half the span"
+        else:
+            verdict = "unknown: no qualifying thread evidence"
+        if kind == "lock" and leaders[0]["tid"] != self.world_tid:
             world = clock.threads.get(self.world_tid)
-            evidence += f", world thread {self.world_tid}" + (f" {world.name!r}" if world else "")
-        print(f"{when}  {length:.0f} ms span  {sources}  {kind}: {evidence}", flush=True)
-        for row_kind in KINDS:
-            for row in rows[row_kind][1 if row_kind == kind else 0:]:
-                detail = f" ({row['detail']})" if row["detail"] else ""
-                print(f"  thread {row['tid']} {row['name']!r}: {row_kind} {row['ms']:.1f} ms{detail}")
+            verdict += f", world thread {self.world_tid}" + (f" {world.name!r}" if world else "")
+        print(f"{when}  {duration * 1000:.0f} ms span  {sources}  {verdict}", flush=True)
+        for row in ranked[len(leaders):]:
+            print(f"  {format_evidence(row)}")
         if missing > 0.05:
             print(f"  world thread without paired samples: unknown {missing:.1f} ms")
         if (not window or window[0].at - start > window[0].interval or end - window[-1].at > window[-1].interval
@@ -601,7 +626,7 @@ class Report:
         def records():
             yield {"type": "turn", "id": self.events, "utc": when, "start": event.start, "end": event.end,
                    "signals": tags, "spans_ms": spans, "thread_fields": Thread._fields, "tick_seconds": TICK,
-                   "kind": kind, "evidence": {key: value for key, value in rows.items() if value}}
+                   "kind": kind, "leaders": leaders, "evidence": {key: value for key, value in rows.items() if value}}
             selected = {self.world_tid}
             selected.update(row["tid"] for evidence in rows.values() for row in evidence)
             first = window[0].threads if window else {}

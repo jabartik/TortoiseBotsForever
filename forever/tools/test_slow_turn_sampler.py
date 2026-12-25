@@ -17,6 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slow_turn_sampler as sampler  # noqa: E402
 
 
+FUTEX = {"wchan": "futex_wait_queue", "syscall": "202 0x123 0x89 0x0"}
+
+
 class ProcFixture(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory(dir=ROOT)
@@ -31,13 +34,15 @@ class ProcFixture(unittest.TestCase):
         self.addCleanup(self.reader.close)
 
     def thread(self, tid, state="S", user=0, system=0, faults=0, runtime=0, wait=0,
-               wchan="0", syscall="running", birth=21, name="worker ) name", slices=3):
+               wchan="0", syscall="running", birth=21, name="worker ) name", slices=3, delay_ticks=None):
         path = self.task / str(tid)
         path.mkdir(exist_ok=True)
         fields = ["0"] * 20
         fields[0] = state
         for field, value in ((9, faults), (11, user), (12, system), (19, birth)):
             fields[field] = str(value)
+        if delay_ticks is not None:
+            fields.extend(["0"] * 19 + [str(delay_ticks)])
         data = {"stat": f"{tid} ({name}) " + " ".join(fields),
                 "schedstat": f"{runtime} {wait} {slices}", "wchan": wchan, "syscall": syscall}
         for filename, value in data.items():
@@ -64,71 +69,117 @@ class ProcFixture(unittest.TestCase):
         self.assertTrue(all("total=42" in data for data in sample.pressure.values()))
         self.assertEqual(self.reader.missing, {"syscall", "wchan"})
 
-    def turn(self, kind):
-        futex = {"wchan": "futex_wait_queue", "syscall": "202 0x123 0x89 0x0"}
-        self.thread(100, name="world", **futex)
+    def turn(self, update, kind, steps=range(-1, 12)):
+        self.thread(100, name="world", wchan="hrtimer_nanosleep")
         for tid in range(200, 230):
-            self.thread(tid, name=f"idle {tid}", **futex)
-        self.thread(101, "R", runtime=10_000_000, name="map")
-        if kind in ("computing", "disk"):
-            self.thread(102, "D", runtime=1, wchan="io_schedule", name="storage")
-        if kind in ("computing", "disk", "waiting for CPU"):
-            self.thread(103, "R", runtime=1, wait=0, name="queued")
-        if kind == "computing":
-            self.thread(104, "R", runtime=1, name="helper")
-        history = [self.sample(0)]
-        self.thread(101, "R", runtime=20_000_000, name="map")
-        history.append(self.sample(0.05))
-        if kind == "unknown":
-            self.thread(101, runtime=20_000_000, name="map", slices=4, **futex)
-        history.append(self.sample(0.1))
-        for step in range(1, 11):
-            if kind == "computing":
-                self.thread(101, "R", runtime=(20 + 30 * step) * 1_000_000, name="map")
-                self.thread(104, "R", runtime=1 + 10_000_000 * step, name="helper")
-            elif kind in ("lock", "waiting for CPU"):
-                self.thread(101, runtime=20_000_000, name="map", **futex)
-            if kind in ("computing", "disk", "waiting for CPU"):
-                self.thread(103, "R", runtime=1, wait=40_000_000 * step, name="queued")
-            history.append(self.sample((100 + 50 * step) / 1000, detailed=True))
-        history.append(self.sample(0.65))
+            self.thread(tid, runtime=1, name=f"idle {tid}", **FUTEX)
+        history = []
+        for step in steps:
+            update(step)
+            history.append(self.sample(step / 20, detailed=True))
         output, stdout = io.StringIO(), io.StringIO()
         report = sampler.Report(output, 100)
         with contextlib.redirect_stdout(stdout):
-            report.turn(sampler.Event(0.1 if kind != "unknown" else 0.11, 0.6, {"BOTSLOW"}), history, history[-1])
+            report.turn(sampler.Event(0, 0.5, {"BOTSLOW"}), history, history[-1])
         self.assertEqual(report.counts, {kind: 1})
         self.assertNotIn("idle ", stdout.getvalue())
         self.assertNotIn("idle ", output.getvalue())
         return json.loads(output.getvalue().splitlines()[0]), stdout.getvalue()
 
-    def test_counts_partial_cpu_and_ranks_all_computing_threads(self):
-        record, printed = self.turn("computing")
-        self.assertEqual(record["kind"], "computing")
-        computing = record["evidence"]["computing"]
-        self.assertEqual([row["tid"] for row in computing], [101, 104])
-        self.assertAlmostEqual(computing[0]["ms"], 300)
-        self.assertAlmostEqual(computing[1]["ms"], 100)
-        self.assertIn("computing: thread 101 'map', 300.0 ms", printed)
-        self.assertIn("disk", record["evidence"])
-        self.assertIn("waiting for CPU", record["evidence"])
+    def test_partial_cpu_can_explain_a_turn(self):
+        def update(step):
+            self.thread(101, "R", runtime=1 + 30_000_000 * max(0, step), name="map")
 
-    def test_disk_takes_precedence_over_the_run_queue(self):
-        record, printed = self.turn("disk")
-        self.assertEqual(record["kind"], "disk")
-        self.assertIn("disk: thread 102 'storage', 500.0 ms (io_schedule)", printed)
+        record, printed = self.turn(update, "computing")
+        self.assertEqual([row["tid"] for row in record["leaders"]], [101])
+        self.assertIn("computing: thread 101 'map', 300.0 ms (60.0% of span)", printed)
 
-    def test_scheduler_wait(self):
-        record, printed = self.turn("waiting for CPU")
-        self.assertIn("waiting for CPU: thread 103 'queued', 400.0 ms", printed)
+    def test_disk_wait_beats_small_cpu_progress(self):
+        def update(step):
+            self.thread(101, "R", runtime=1 + 200_000 * max(0, step), name="network")
+            self.thread(102, "D", name="storage")
+
+        record, printed = self.turn(update, "disk")
+        self.assertEqual([row["tid"] for row in record["leaders"]], [102])
+        self.assertAlmostEqual(record["evidence"]["computing"][0]["ms"], 2)
+        self.assertIn("disk: thread 102 'storage', 500.0 ms (100.0% of span)", printed)
+
+    def test_disk_delay_counter_needs_no_sampled_d_state(self):
+        def update(step):
+            ticks = 4 * max(0, step)
+            self.thread(102, runtime=1, delay_ticks=ticks, slices=step + 2, name="storage")
+
+        with patch.object(sampler, "TICK", 0.01):
+            record, printed = self.turn(update, "disk")
+        self.assertAlmostEqual(record["leaders"][0]["ms"], 400)
+        self.assertIn("(block I/O delay)", printed)
+
+    def test_nearby_computing_threads_share_the_verdict(self):
+        def update(step):
+            for tid, ms in ((101, 28), (102, 26)):
+                self.thread(tid, "R", runtime=1 + ms * 1_000_000 * max(0, step), name=f"map {tid}")
+
+        record, printed = self.turn(update, "computing")
+        self.assertEqual([row["tid"] for row in record["leaders"]], [101, 102])
+        self.assertIn("280.0 ms (56.0% of span)", printed.splitlines()[0])
+        self.assertIn("260.0 ms (52.0% of span)", printed.splitlines()[0])
+
+    def test_nearby_kinds_share_the_verdict_at_the_twenty_percent_boundary(self):
+        def update(step):
+            self.thread(101, "R", runtime=1 + 20_000_000 * max(0, step), wait=25_000_000 * max(0, step),
+                        name="queued map")
+
+        record, printed = self.turn(update, "waiting for CPU")
+        self.assertEqual([row["kind"] for row in record["leaders"]], ["waiting for CPU", "computing"])
+        self.assertIn("250.0 ms (50.0% of span)", printed.splitlines()[0])
+        self.assertIn("200.0 ms (40.0% of span)", printed.splitlines()[0])
+
+    def finished_workers(self, step):
+        for tid in (102, 103):
+            runtime = 20_000_000 + 20_000_000 * min(max(0, step), 2)
+            state = {"state": "R"} if step < 2 else FUTEX
+            self.thread(tid, runtime=runtime, name=f"pool {tid}", **state)
+
+    def test_finished_pool_workers_leave_the_computing_worker_as_the_verdict(self):
+        def update(step):
+            self.finished_workers(step)
+            self.thread(101, "R", runtime=1 + 30_000_000 * max(0, step), name="map")
+
+        record, printed = self.turn(update, "computing")
+        self.assertEqual([row["tid"] for row in record["leaders"]], [101])
         self.assertNotIn("lock", record["evidence"])
+        self.assertIn("300.0 ms (60.0% of span)", printed.splitlines()[0])
 
-    def test_recently_active_thread_stops_on_futex(self):
-        record, printed = self.turn("lock")
-        self.assertEqual(record["kind"], "lock")
-        self.assertIn("lock: thread 101 'map', 450.0 ms (futex_wait_queue), world thread 100 'world'", printed)
+    def test_only_finished_pool_workers_leave_an_unknown_verdict_with_evidence(self):
+        record, printed = self.turn(self.finished_workers, "unknown")
+        self.assertEqual(record["leaders"], [])
+        self.assertEqual(set(record["evidence"]), {"computing"})
+        self.assertIn("unknown: no thread explained half the span", printed.splitlines()[0])
+        self.assertIn("40.0 ms (8.0% of span)", printed)
 
-    def test_only_unchanged_futex_sleepers_are_unknown(self):
-        record, printed = self.turn("unknown")
+    def lock_worker(self, step, resume):
+        if 2 <= step < resume:
+            self.thread(101, runtime=1, name="map", **FUTEX)
+        else:
+            self.thread(101, "R", runtime=1 if step < 2 else 20_000_001, name="map")
+
+    def test_futex_wait_with_immediate_cpu_progress_is_lock(self):
+        record, printed = self.turn(lambda step: self.lock_worker(step, resume=11), "lock")
+        self.assertEqual([row["tid"] for row in record["leaders"]], [101])
+        self.assertIn("lock: thread 101 'map', 400.0 ms (80.0% of span)", printed)
+        self.assertNotIn("computing", record["evidence"])
+
+    def test_futex_wait_is_a_fallback_when_computing_explains_half_the_turn(self):
+        def update(step):
+            self.lock_worker(step, resume=11)
+            self.thread(102, "R", runtime=1 + 25_000_000 * max(0, step), name="other map")
+
+        record, printed = self.turn(update, "computing")
+        self.assertEqual([row["tid"] for row in record["leaders"]], [102])
+        self.assertIn("250.0 ms (50.0% of span)", printed.splitlines()[0])
+
+    def test_futex_wait_with_delayed_cpu_progress_is_unknown(self):
+        record, printed = self.turn(lambda step: self.lock_worker(step, resume=12), "unknown", range(-1, 13))
         self.assertEqual(record["evidence"], {})
         self.assertIn("unknown: no qualifying thread evidence", printed)
 
