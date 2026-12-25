@@ -22,6 +22,7 @@
 #include "playerbot/FollowDrinkHoldPolicy.h"
 #include "playerbot/MovementModePolicy.h"   // kMovementModeStrategies: the movement mode a sight pull's straggler hold replaces
 #include "playerbot/SideRoomGlue.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "playerbot/policy/combat/MealSleepPolicy.h"
 #include "playerbot/policy/profession/ProfessionPickPolicy.h"
 #include "host/TbOnyxiaGround.h"
@@ -2950,6 +2951,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     // #1265 round 4: the net over the real motion of the member and his pet (the spline each really has), at the AI tick's rate.
     ai::LedgeHoldNet(ai, bot);
     ai::SideRoomNet(ai, bot);
+    ai::FollowShutDoorWaitNet(ai, bot);
     SuperviseIdleClear(bot, ai);
 
     // H4: a dead bot with a pending resurrection from its own party answers it ("accept resurrect", the legacy action, with the offerer's guid as the event's

@@ -27,8 +27,10 @@
 #include "host/run/TbRunNavProbe.h"
 #include "host/run/TbRunWipeNotePure.h"
 #include "playerbot/policy/move/BotSwimPolicy.h"
+#include "playerbot/FollowShutDoorGlue.h"
 #include "slice/SliceHybridPolicy.h"
 #include "host/run/TbRunTasks.h"
+#include "host/run/TbRunTuning.h"
 
 #include <chrono>
 #include <algorithm>
@@ -1946,6 +1948,20 @@ void ReadParty(Ctx& c, Facts& f, bool& playerInGroup, fx::Config const& cfg)
         // A meal or drink holds it seated too: the revive bring waits for it to stand up before the teleport (#898).
         m.resting = e.eating || bot->GetStandState() != UNIT_STAND_STATE_STAND;
         m.casting = bot->IsNonMeleeSpellCast(false, false, /*skipAutorepeat=*/true);
+        // TortoiseBots.Run.FollowShutDoorWaitSec: this member's follow waits at a shut door (never the lead bot; the
+        // follow glue answers false first when the key is 0). A member a fight has is none: his wait is over.
+        if (sameMap && !e.isLead && !bot->IsInCombat() && bot->getAttackers().empty())
+        {
+            DoorWatch::NearDoor spot;
+            if (ai::FollowShutDoorWaitOf(bot, &spot) && spot.entry)
+            {
+                m.doorWait = true;
+                m.doorWaitDoor = spot.entry;
+                m.doorWaitX = spot.x;
+                m.doorWaitY = spot.y;
+                m.doorWaitZ = spot.z;
+            }
+        }
         m.yd = bot == lead ? 0.0f : sameMap ? bot->GetDistance(lead) : 1000.0f;
         m.dz = sameMap ? bot->GetPositionZ() - lead->GetPositionZ() : 0.0f;
         // A member this far below the lead bot may have fallen through the floor: read its own walk back (once per 5 s)
@@ -5417,6 +5433,39 @@ void ReadDoorPackFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 n
         f.doorReach.push_back(reach);
     }
     f.doorReachRead = true;
+}
+
+// TortoiseBots.Run.FollowShutDoorWaitSec: the gate hold's facts. The key on for a bot-led run outside a raid, and, only
+// while a member waits, the live packs around the lead bot (its walk back to the gate). Unread: the lead bot stands.
+void ReadGateWaitFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f, uint32 nowMs)
+{
+    f.gateWaitOn = false;
+    f.gateReach.clear();
+    f.gateReachRead = false;
+    if (tuning::FollowShutDoorWaitSec() <= 0 || rec.run.playerLed || !lead || !lead->GetMap() || lead->GetMap()->IsRaid())
+        return;
+    f.gateWaitOn = true;
+    if (std::none_of(f.members.begin(), f.members.end(), [](DungeonRun::MemberFact const& m) { return m.doorWait; }))
+        return;
+    std::vector<RunnerPackObs> packs;
+    if (!ReadRunnerPacksImpl(lead, ObjectGuid(), lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(),
+            DungeonRun::kRescueScanYd, packs))
+        return;
+    ObjectGuid const leader = rec.leader;
+    for (RunnerPackObs const& p : packs)
+    {
+        if (p.inert || p.evading)
+            continue;
+        DungeonRun::StandPackReach reach;
+        reach.guid = HandleFor(leader, p.guid, nowMs);
+        reach.entry = p.entry;
+        reach.x = p.x;
+        reach.y = p.y;
+        reach.z = p.z;
+        reach.reachYd = p.reachYd;
+        f.gateReach.push_back(reach);
+    }
+    f.gateReachRead = true;
 }
 
 // TortoiseBots.Run.BodyPullFloorFilter: a direct line of sight from the scanned step-off point, or a navmesh route from

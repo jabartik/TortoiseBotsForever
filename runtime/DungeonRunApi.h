@@ -462,6 +462,7 @@ struct StatusFields
     std::size_t step = 0, steps = 0;
     std::size_t left = 0;
     std::size_t doorWalkedThrough = 0;
+    std::string doorWait; // "N waits at the shut gate <entry>" for the members waiting at a shut follow door
     std::string speed;
     std::string waived;
     std::string skips; // "N skips" (Run::moveSkips), "" for none
