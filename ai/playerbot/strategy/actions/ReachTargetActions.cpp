@@ -150,11 +150,15 @@ static float StandPullIdlePackRadius(PlayerbotAI* ai, Player* bot, ObjectGuid co
 // TortoiseBots.Run.IdlePackFloor: 0 off (the plain 3D distance), else the height gap across which the core's CanStartAttack
 // lets this non-flying creature wake (CREATURE_Z_ATTACK_RANGE + its combat distance + both combat reaches) plus the route margin.
 // Read once per scan (the key's config lookup is not per idle unit). A flyer has no floor: 0 (any height).
-static bool StandPullIdlePackFloorOn()
+// Only a member of a bot-led run outside raids (StandPullIdlePackFloorAllowed): everyone else keeps the plain distance.
+static bool StandPullIdlePackFloorOn(Player* bot)
 {
     static std::atomic<bool> quiet{false};
     bool const quietRead = quiet.exchange(true, std::memory_order_relaxed);
-    return sConfigMgr->GetBoolDefault("TortoiseBots.Run.IdlePackFloor", false, quietRead);
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.IdlePackFloor", true, quietRead))
+        return false;
+    return bot && bot->IsInWorld() && ai::StandPullIdlePackFloorAllowed(true,
+        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed, bot->GetMap()->IsRaid());
 }
 
 static float StandPullIdlePackFloorYd(Player* bot, Unit* unit, bool floorOn)
@@ -178,7 +182,7 @@ bool StandPullTargetNearIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
         *packGuid = ObjectGuid();
     if (!ai || !ai->GetAiObjectContext() || !target || !target->IsInWorld())
         return false;
-    bool const floorOn = StandPullIdlePackFloorOn();
+    bool const floorOn = StandPullIdlePackFloorOn(bot);
     float const tx = target->GetPositionX(), ty = target->GetPositionY(), tz = target->GetPositionZ();
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
     {
@@ -215,7 +219,7 @@ bool StandPullWalkEntersIdlePackRead(PlayerbotAI* ai, Player* bot, Unit* target,
         *packGuid = ObjectGuid();
     if (!ai || !ai->GetAiObjectContext() || !bot || !target || !target->IsInWorld() || !bot->GetMap())
         return false;
-    bool const floorOn = StandPullIdlePackFloorOn();
+    bool const floorOn = StandPullIdlePackFloorOn(bot);
     std::vector<ai::StandPullIdlePack> packs;
     std::vector<ObjectGuid> guids;
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
@@ -1037,7 +1041,7 @@ void StandLeashScanIdlePacks(PlayerbotAI* ai, Player* bot, std::vector<WorldPosi
 {
     anyIdle = false;
     crosses = false;
-    bool const floorOn = StandPullIdlePackFloorOn();
+    bool const floorOn = StandPullIdlePackFloorOn(bot);
     std::vector<ai::StandPullWalkPoint> points;
     if (route && route->size() >= 2)
     {
@@ -1092,7 +1096,7 @@ bool RaisePackStillOnWay(PlayerbotAI* ai, Player* bot, ObjectGuid const& guid, s
     for (WorldPosition const& point : route)
         points.push_back(ai::StandPullWalkPoint{point.getX(), point.getY(), point.getZ()});
     ai::StandPullIdlePack pack{unit->GetPositionX(), unit->GetPositionY(), radius, unit->GetPositionZ()};
-    pack.floorYd = StandPullIdlePackFloorYd(bot, unit, StandPullIdlePackFloorOn());
+    pack.floorYd = StandPullIdlePackFloorYd(bot, unit, StandPullIdlePackFloorOn(bot));
     return points.size() >= 2 && ai::StandPullSupportWalkPassesIdlePack(points.data(), points.size(), pack);
 }
 
@@ -1203,7 +1207,7 @@ static bool StandLeashIdlePacksOf(PlayerbotAI* ai, Player* bot, std::vector<ai::
 {
     if (!ai || !bot || !ai->GetAiObjectContext())
         return false;
-    bool const floorOn = StandPullIdlePackFloorOn();
+    bool const floorOn = StandPullIdlePackFloorOn(bot);
     for (ObjectGuid const& guid : ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible targets no los")->Get())
     {
         float const radius = StandPullIdlePackRadius(ai, bot, guid);
@@ -1903,8 +1907,9 @@ bool ai::StandLeashRouteUnstated(PlayerbotAI* ai, Player* bot, StandLeashSource 
     return StandLeashRouteHeld(leash, f);
 }
 
-// The path from the bot to a party goal, one search a second for each goal (PartyWayPolicy.h).
-static std::vector<WorldPosition> PartyWayPath(PlayerbotAI* ai, Player* bot, std::uint64_t goal, WorldPosition const& to)
+// The path from the bot to a party goal, one search a second for each goal (PartyWayPolicy.h, also `dry` and `keep`).
+static std::vector<WorldPosition> PartyWayPath(PlayerbotAI* ai, Player* bot, std::uint64_t goal, WorldPosition const& to,
+    bool* dry = nullptr, std::size_t keep = 0)
 {
     using TortoiseBots::partyraise::WayPoint;
     WorldPosition const from(bot);
@@ -1915,7 +1920,7 @@ static std::vector<WorldPosition> PartyWayPath(PlayerbotAI* ai, Player* bot, std
             for (WorldPosition const& point : from.GetPathTo(to, bot))
                 found.push_back(WayPoint{ point.getX(), point.getY(), point.getZ() });
             return found;
-        });
+        }, dry, keep);
     std::vector<WorldPosition> path;
     path.reserve(kept.size());
     for (WayPoint const& point : kept)
@@ -1980,7 +1985,7 @@ bool RaiseSees(Player* bot, Unit* body, WorldPosition const& spot)
 // The next place to stand when the way to the body does not reach it: the nearest spot around it that sees it and has a
 // path that arrives there. A few path searches a call, the rest of the spots on the next one.
 TortoiseBots::partyraise::StandAnswer RaiseStand(PlayerbotAI* ai, Player* bot, Unit* body, WorldPosition& stand,
-    std::vector<WorldPosition>& route)
+    std::vector<WorldPosition>& route, bool& dry, std::size_t keep)
 {
     using TortoiseBots::partyraise::WayPoint;
     std::uint64_t const goal = body->GetGUID().GetCounter();
@@ -2010,26 +2015,34 @@ TortoiseBots::partyraise::StandAnswer RaiseStand(PlayerbotAI* ai, Player* bot, U
     return TortoiseBots::partyraise::StepStandSearch(search, [&](WayPoint const& at, std::size_t index)
         {
             WorldPosition const spot(bot->GetMapId(), at.x, at.y, at.z);
-            std::vector<WorldPosition> path = PartyWayPath(ai, bot, goal | (std::uint64_t(index + 1) << 48), spot);
+            std::vector<WorldPosition> path =
+                PartyWayPath(ai, bot, goal | (std::uint64_t(index + 1) << 48), spot, &dry, keep);
             if (!spot.isPathTo(path, 1.5f))
                 return false;
             stand = spot;
             route.swap(path);
             return true;
-        });
+        }, &dry);
 }
 }
 
 // R1: one leg of the walk to a dead party member. The whole way up to the reach's stopping point (not the body) is checked
 // against the idle packs first; the leg is short so every pack it could wake is already in the read.
-ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs)
+ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs,
+    std::size_t keepSearches)
 {
     RaiseWalkLeg out;
     if (!ai || !bot || !target || !ai->GetAiObjectContext())
         return out;
     WorldPosition const from(bot);
     WorldPosition to(target);
-    std::vector<WorldPosition> route = PartyWayPath(ai, bot, target->GetGUID().GetCounter(), to);
+    bool dry = false;
+    std::vector<WorldPosition> route = PartyWayPath(ai, bot, target->GetGUID().GetCounter(), to, &dry, keepSearches);
+    if (dry)
+    {
+        out.pending = out.deferred = true;
+        return out;
+    }
     bool reaches = !route.empty() && to.isPathTo(route, std::max(5.0f, stopYd + 2.0f));
     if (reaches)
     {
@@ -2041,10 +2054,11 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     if (!reaches)
     {
         // Behind a wall, say: walk onto a stand that sees the body instead.
-        TortoiseBots::partyraise::StandAnswer const stand = RaiseStand(ai, bot, target, to, route);
+        TortoiseBots::partyraise::StandAnswer const stand = RaiseStand(ai, bot, target, to, route, dry, keepSearches);
         if (stand == TortoiseBots::partyraise::StandAnswer::Pending)
         {
             out.pending = true;
+            out.deferred = dry;
             return out;
         }
         if (stand == TortoiseBots::partyraise::StandAnswer::None)
@@ -2210,9 +2224,11 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
 {
     if (!ai || !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->GetMap() || route.size() < 2)
         return false;
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", false))
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", true))
         return false;
     if (TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+        return false;
+    if (!DoorVeto::GateOpen(DoorVeto::Gate{true, true, bot->GetMap()->IsRaid()}))
         return false;
 
     std::uint32_t const botMap = bot->GetMapId(), botInstance = bot->GetInstanceId();
@@ -2291,9 +2307,11 @@ bool ai::OwnStepShutDoorPathVetoed(PlayerbotAI* ai, Player* bot, float x, float 
 {
     if (!ai || !bot || !bot->IsInWorld() || !bot->IsAlive() || !bot->GetMap())
         return false;
-    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", false))
+    if (!sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", true))
         return false;
     if (TortoiseBots::run::RunRoleOf(bot) != ai::OwnerRunRole::BotLed)
+        return false;
+    if (!DoorVeto::GateOpen(DoorVeto::Gate{true, true, bot->GetMap()->IsRaid()}))
         return false;
     std::string const actionName = action && *action ? action : "move";
     std::uint32_t const nowMs = WorldTimer::getMSTime();
@@ -2427,7 +2445,18 @@ struct FollowDoorWorld
             way = {Self(), end};
         return way;
     }
-    // The rest of a running follow walk along the live spline points; empty for any other motion.
+    // The run's own walk back is under way (FollowShutDoorHoldsWalkBack noted where it ends).
+    bool WalkingBack() const
+    {
+        MotionMaster* const mm = bot->GetMotionMaster();
+        FollowDoorWait::Memory const& door = memory.followShutDoor;
+        if (!door.walkBack || !mm || mm->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE || !bot->movespline ||
+            !bot->movespline->Initialized() || bot->movespline->Finalized())
+            return false;
+        G3D::Vector3 const end = bot->movespline->FinalDestination();
+        return FollowDoorWait::Yd(door.walkBackTo, FollowDoorWait::Point{end.x, end.y, end.z}) <= 1.5f;
+    }
+    // The rest of a running follow walk or walk back along the live spline points; empty for any other motion.
     std::vector<FollowDoorWait::Point> Running() const
     {
         std::vector<FollowDoorWait::Point> way;
@@ -2442,7 +2471,7 @@ struct FollowDoorWorld
             FollowDoorWait::Yd(door.stop, FollowDoorWait::Point{end.x, end.y, end.z}) <= 1.5f;
         bool const followMotion = type == FOLLOW_MOTION_TYPE || (type == POINT_MOTION_TYPE &&
             (shortWalk || (door.pointSplineId != 0 && bot->movespline->GetId() == door.pointSplineId)));
-        if (!followMotion)
+        if (!followMotion && !WalkingBack())
             return way;
         way.push_back(Self());
         auto const& spline = bot->movespline->_Spline();
@@ -2555,11 +2584,35 @@ void ai::FollowShutDoorWaitNet(PlayerbotAI* ai, Player* bot)
         return;
     }
     FollowDoorWorld world{bot, *memory, ai->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get(), nullptr};
-    FollowDoorWait::Action const action = FollowDoorWait::Net(memory->followShutDoor, gate, bot->GetName(),
+    FollowDoorWait::Action action = FollowDoorWait::Net(memory->followShutDoor, gate, bot->GetName(),
         FollowDoorInFight(bot), nowMs, world, ended);
     FollowDoorNotes(bot, ended);
-    if (action == FollowDoorWait::Action::Wait)
-        FollowDoorStop(ai, bot);
+    // A walk back under way is checked in a fight too: the net above leaves a fighting member alone.
+    bool const back = TortoiseBots::run::tuning::OwnStepsShutDoorsOn() && world.WalkingBack();
+    if (back && action != FollowDoorWait::Action::Wait && FollowDoorWait::HoldsWalkBack(memory->followShutDoor, gate,
+            bot->GetName(), memory->followShutDoor.walkBackTo, true, nowMs, world))
+        action = FollowDoorWait::Action::Wait;
+    if (action != FollowDoorWait::Action::Wait)
+        return;
+    FollowDoorStop(ai, bot);
+    if (back)
+        ai::FightTetherWalkHeld(bot);
+}
+
+bool ai::FollowShutDoorHoldsWalkBack(PlayerbotAI* ai, Player* bot, float x, float y, float z)
+{
+    if (!TortoiseBots::run::tuning::OwnStepsShutDoorsOn())
+        return false;
+    std::int32_t const sec = TortoiseBots::run::tuning::FollowShutDoorWaitSec();
+    if (sec <= 0)
+        return false;
+    LastMovement* const memory = FollowDoorMemoryOf(ai);
+    if (!memory || !bot || !bot->IsInWorld() || !bot->IsAlive())
+        return false;
+    FollowDoorWait::Point const to{x, y, z};
+    FollowDoorWorld world{bot, *memory, nullptr, &to};
+    return FollowDoorWait::HoldsWalkBack(memory->followShutDoor, FollowDoorGateOf(bot, sec), bot->GetName(), to, false,
+        WorldTimer::getMSTime(), world);
 }
 
 bool ai::FollowShutDoorWaitOf(Player* bot, TortoiseBots::DoorWatch::NearDoor* spot)
@@ -4474,6 +4527,16 @@ static bool FightTetherWalkWakesIdle(Player* bot, float x, float y, float z, std
     if (route.size() < 2 || !to.IsPathTo(route))
         return true;
     return FightTetherRouteWakesIdle(route, packs);
+}
+
+void ai::FightTetherWalkHeld(Player* bot)
+{
+    if (!bot)
+        return;
+    auto& table = FightTetherWalkStateTable();
+    auto const it = table.find(TortoiseBots::guid::Key(bot->GetGUID()));
+    if (it != table.end())
+        FightTetherWalkNotMade(it->second, WorldTimer::getMSTime());
 }
 
 bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz)

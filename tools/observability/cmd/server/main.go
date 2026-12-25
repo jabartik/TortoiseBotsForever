@@ -237,7 +237,7 @@ func main() {
 	// Optional world-map folder for the World map tab: <map id>.json manifests, their PNG tiles, world.json and the two zone files,
 	// all produced by forever-agent's tools/mapart/export_mapart.py from your own client. Read-only and off by default.
 	mapArtDirRaw := flag.String("map-art-dir", getEnv("TBDASH_MAP_ART_DIR", ""), "Optional folder of pre-baked world-map pictures (<map id>.json, PNG tiles, world.json, zones.json) for the World map tab (env TBDASH_MAP_ART_DIR; empty = the tab explains how to make one)")
-	// The run summaries the module's run trace recorder writes (`.bot trace`, AiPlayerbot.RunTrace.Dir under LogsDir). Read-only.
+	// The run summaries the module's run trace recorder writes (`.tb trace`, AiPlayerbot.RunTrace.Dir under LogsDir). Read-only.
 	// Unset: look in the usual places (logs/traces, traces) next to where the daemon runs, and keep looking until one exists.
 	traceDir := flag.String("trace-dir", getEnv("TBDASH_TRACE_DIR", ""), "Folder of run trace summaries (<run>.summary.json) for the Dungeon runs tab; the module's AiPlayerbot.RunTrace.Dir (env TBDASH_TRACE_DIR)")
 	traceScanSec := flag.Int("trace-scan-sec", getEnvInt("TBDASH_TRACE_SCAN_SEC", 10), "How often the trace folder is checked for new or changed summaries, in seconds")
@@ -606,7 +606,7 @@ func main() {
 	if m := dungeonIndex.Meta(); m.DirFound {
 		log.Printf("[Dungeons] %d dungeon runs from %s", m.Runs, m.Dir)
 	} else {
-		log.Printf("[Dungeons] no trace folder yet (%s); runs appear once `.bot trace` has written one (set -trace-dir / TBDASH_TRACE_DIR)", m.Dir)
+		log.Printf("[Dungeons] no trace folder yet (%s); runs appear once `.tb trace` has written one (set -trace-dir / TBDASH_TRACE_DIR)", m.Dir)
 	}
 	if *traceScanSec < 2 {
 		*traceScanSec = 2

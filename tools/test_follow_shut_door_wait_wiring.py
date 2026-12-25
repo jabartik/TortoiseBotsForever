@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wiring pins for TortoiseBots.Run.FollowShutDoorWaitSec (default 0 = off = the base).
+"""Wiring pins for TortoiseBots.Run.FollowShutDoorWaitSec (default 30; 0 = off = the base).
 
 Pure rules: tools/test_follow_shut_door_wait_policy.cpp; the follow path with the run, executed:
 tools/test_follow_shut_door_wait_tick.cpp. Pinned here: what only the host can do. The key is read first, only a
@@ -45,20 +45,20 @@ def function_body(source, signature_regex):
 
 
 class KeyAndDocs(unittest.TestCase):
-    def test_key_default_zero_and_docs(self):
+    def test_key_default_thirty_and_docs(self):
         tuning = read(TUNING)
-        self.assertIn('sConfigMgr->GetIntDefault("TortoiseBots.Run.FollowShutDoorWaitSec", 0), 0, 600', tuning)
+        self.assertIn('sConfigMgr->GetIntDefault("TortoiseBots.Run.FollowShutDoorWaitSec", 30), 0, 600', tuning)
         self.assertIn("int FollowShutDoorWaitSec()", read(TUNING_H))
         conf = read("forever/conf/tortoisebots.conf.dist")
-        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 0$")
+        self.assertRegex(conf, rf"(?m)^{re.escape(KEY)} = 30$")
         self.assertIn(f"#    {KEY}", conf)
         docs = read("docs/server/configuration.md")
-        self.assertIn(f"| `{KEY}` | `0` |", docs)
+        self.assertIn(f"| `{KEY}` | `30` |", docs)
         leader = read("docs/play/dungeon-run-leader.md")
-        self.assertIn("| `FollowShutDoorWaitSec` | `0` | 0-600 |", leader)
+        self.assertIn("| `FollowShutDoorWaitSec` | `30` | 0-600 |", leader)
         defaults = read("forever/tools/test_shipped_defaults.py")
-        self.assertIn(f"'{KEY}': '0'", defaults)
-        self.assertIn(f"'{KEY}'", defaults[defaults.index("UNPROVEN = ("):])
+        self.assertIn(f"'{KEY}': '30'", defaults)
+        self.assertNotIn(f"'{KEY}'", defaults[defaults.index("UNPROVEN = ("):defaults.index("NEEDED_OFF = {")])
         changelog = read("CHANGELOG.md")
         section = changelog[changelog.index("### Dungeons"):changelog.index("### Playing with bots")]
         line = next((l for l in section.splitlines() if KEY in l), None)
@@ -67,6 +67,13 @@ class KeyAndDocs(unittest.TestCase):
         for text in (conf, docs, leader, changelog):
             self.assertNotIn("/home/", text)
             self.assertNotIn("runner=", text)
+
+
+class BotLedOnly(unittest.TestCase):
+    def test_the_leash_edge_walk_keeps_its_plain_name_outside_a_bot_led_run(self):
+        follow = read("ai/playerbot/strategy/actions/FollowActions.cpp")
+        self.assertIn("if (TortoiseBots::run::tuning::FollowShutDoorWaitSec() > 0 && !bot->GetMap()->IsRaid() &&\n"
+                      "                TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed)", follow)
 
 
 class PureAndTests(unittest.TestCase):
@@ -126,6 +133,34 @@ class Glue(unittest.TestCase):
         self.assertIn("followShutDoor.pointSplineId = bot->movespline->GetId()", moves)
         orders = read(ORDERS)
         self.assertLess(orders.index("ai::SideRoomNet(ai, bot)"), orders.index("ai::FollowShutDoorWaitNet(ai, bot)"))
+
+    def test_the_runs_own_walks_back_ask_before_they_move(self):
+        """TortoiseBots.Run.OwnStepsShutDoors: the fight tether and the stand-pull leash, not through a shut door."""
+        self.assertIn('sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", true)', read(TUNING))
+        orders = read(ORDERS)
+        ask = "ai::FollowShutDoorHoldsWalkBack(ai, bot, wx, wy, wz)"
+        for signature in (r"bool SuperviseStandLeash\(Player\* bot, PlayerbotAI\* ai\)\s*\{",
+                          r"void SuperviseFightTether\(Player\* bot, PlayerbotAI\* ai, bool leashWalked\)\s*\{"):
+            body = function_body(orders, signature)
+            moves = [m.start() for m in re.finditer(r"MovePointCompat\(", body)]
+            asks = [m.start() for m in re.finditer(re.escape(ask), body)]
+            self.assertTrue(moves)
+            self.assertEqual(len(moves), len(asks))
+            previous = 0
+            for a, m in zip(asks, moves):
+                self.assertTrue(previous < a < m)
+                previous = m
+        self.assertIn("ai::FightTetherWalkHeld(bot);", function_body(orders,
+            r"void SuperviseFightTether\(Player\* bot, PlayerbotAI\* ai, bool leashWalked\)\s*\{"))
+        reach = read(REACH)
+        holds = function_body(reach, r"bool ai::FollowShutDoorHoldsWalkBack\(PlayerbotAI\* ai, Player\* bot, float x, float y, float z\)\s*\{")
+        self.assertLess(holds.index("OwnStepsShutDoorsOn()"), holds.index("FollowDoorMemoryOf"))
+        # The periodic check knows the walk back, in a fight too.
+        world = reach[reach.index("struct FollowDoorWorld"):reach.index("void FollowDoorStop(")]
+        self.assertIn("if (!followMotion && !WalkingBack())", world)
+        net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
+        self.assertIn("OwnStepsShutDoorsOn() && world.WalkingBack()", net)
+        self.assertIn("FollowDoorWait::HoldsWalkBack(", net)
 
     def test_run_facts_and_event(self):
         facts = read(FACTS)

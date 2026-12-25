@@ -341,7 +341,7 @@
    "commander"
   ]
  },
- "hint": "Set AiPlayerbot.RunTrace.Enabled = 1, then a GM starts a run with `.bot trace start \u003crun_id\u003e` and ends it with `.bot trace stop`.",
+ "hint": "Set AiPlayerbot.RunTrace.Enabled = 1, then a GM starts a run with `.tb trace start \u003crun_id\u003e` and ends it with `.tb trace stop`.",
  "meta": {
   "corrupt": 1,
   "dir": "/tmp/tbf-dump/001",

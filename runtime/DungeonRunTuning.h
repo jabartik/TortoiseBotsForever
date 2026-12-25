@@ -113,10 +113,10 @@ struct RunTuning
     std::uint32_t standPullWanderWaitMs = 20000;         // TortoiseBots.Run.StandPullWanderWaitSec (0: off)
     bool standPullAdoptArrival = true;                   // TortoiseBots.Run.StandPullAdoptArrival (off: a fight at the stand before its pullback is no pull)
     bool standPullAwayLocate = false;                    // TortoiseBots.Run.StandPullAwayLocate (off: an unlocated off-lap formation pauses at the wait's end)
-    bool standPullLeaveLaterRow = false;                 // TortoiseBots.Run.StandPullLeaveLaterRow (off: an own formation alive only on later rows still waits)
+    bool standPullLeaveLaterRow = true;                  // TortoiseBots.Run.StandPullLeaveLaterRow (off: an own formation alive only on later rows still waits)
     bool refusedTeleportRetry = false;                   // TortoiseBots.Run.RefusedTeleportRetry (off: a refused skip teleport stays approved on retry)
     bool noPathStepBack = false;                         // TortoiseBots.Run.NoPathStepBack (off: a NOPATH move of the lead bot pauses at once)
-    bool retryRefusedMove = false;                       // TortoiseBots.Run.RetryRefusedMove (off: a refused walk of the lead bot pauses at once)
+    bool retryRefusedMove = true;                        // TortoiseBots.Run.RetryRefusedMove (off: a refused walk of the lead bot pauses at once)
     bool returnDropsFarCombat = false;                   // TortoiseBots.Run.ReturnDropsFarCombat (off: a wipe return waits for any fight)
     bool restFightIdleMates = false;                     // TortoiseBots.Run.RestFightIdleMates (off: one fighting unit engages its plan row)
     bool restWalksToPoint = false;                       // TortoiseBots.Run.RestWalksToPoint (off: a rest row rests where the party stands)
@@ -155,8 +155,8 @@ struct RunTuning
     bool rescueArrivalCancel = false;                    // TortoiseBots.Run.RescueArrivalCancel (off: a pending rescue still teleports when the lead bot reached its point)
     bool replanWalkToStand = false;                      // TortoiseBots.Run.ReplanWalkToStand (off: a placed pull row pulls from where the party stands)
     bool runnerGuard = false;                            // TortoiseBots.Run.RunnerGuard (off: a runner is finished and chased as before)
-    bool holdClearOfIdle = false;                        // TortoiseBots.Run.HoldClearOfIdle (off: after a stand hold's release the fight walks into idle packs)
-    bool sideRoomGates = false;                          // TortoiseBots.Run.SideRoomGates (off: no side-room gate rule)
+    bool holdClearOfIdle = true;                         // TortoiseBots.Run.HoldClearOfIdle (off: after a stand hold's release the fight walks into idle packs)
+    bool sideRoomGates = true;                           // TortoiseBots.Run.SideRoomGates (off: no side-room gate rule)
     bool fightBackPassIdle = false;                      // TortoiseBots.Run.FightBackPassIdle (off: an idle enemy by the firing stand holds the fight-back return)
 };
 

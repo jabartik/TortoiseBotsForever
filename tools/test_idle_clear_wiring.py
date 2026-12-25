@@ -33,11 +33,11 @@ def body(rel, head):
 
 
 class IdleClearWiring(unittest.TestCase):
-    def test_the_key_ships_off_and_is_documented(self):
-        self.assertRegex(text("forever/conf/tortoisebots.conf.dist"), rf"(?m)^{re.escape(KEY)} = 0$")
-        self.assertIn(f"| `{KEY}` | `0` |", text("docs/server/configuration.md"))
-        self.assertIn(f'holdClearOfIdle = sConfigMgr->GetBoolDefault("{KEY}", false);', text("forever/src/host/run/TbRunTuning.cpp"))
-        self.assertIn("bool holdClearOfIdle = false;", text("runtime/DungeonRunTuning.h"))
+    def test_the_key_ships_on_and_is_documented(self):
+        self.assertRegex(text("forever/conf/tortoisebots.conf.dist"), rf"(?m)^{re.escape(KEY)} = 1$")
+        self.assertIn(f"| `{KEY}` | `1` |", text("docs/server/configuration.md"))
+        self.assertIn(f'holdClearOfIdle = sConfigMgr->GetBoolDefault("{KEY}", true);', text("forever/src/host/run/TbRunTuning.cpp"))
+        self.assertIn("bool holdClearOfIdle = true;", text("runtime/DungeonRunTuning.h"))
 
     def test_the_key_off_returns_before_any_run_is_read(self):
         read = body("forever/src/host/run/TbRun.cpp", "bool IdleClearOfMember(Player* member,")

@@ -3396,6 +3396,16 @@ void LaterRowSpawnChecks(std::vector<std::string>& failures)
 // or evading, member not loaded/read) lists nothing.
 void StandPullLeaveLaterRowChecks(std::vector<std::string>& failures)
 {
+    // The key is on by default: a player-led run and a raid map read no later-row spawn, so their waits are unchanged.
+    if (!fx::LeaveLaterRowOn(true, false, false))
+        failures.push_back("leave later: off in a bot-led five-man run");
+    if (fx::LeaveLaterRowOn(true, true, false))
+        failures.push_back("leave later: acts in a player-led run");
+    if (fx::LeaveLaterRowOn(true, false, true))
+        failures.push_back("leave later: acts on a raid map");
+    if (fx::LeaveLaterRowOn(false, false, false))
+        failures.push_back("leave later: acts with the key off");
+
     std::uint64_t const formation = 0x3e;
     auto make = [&](bool ownAlive, bool ownUnread, bool memberRead, bool memberAlive, bool laterRow, bool inCombat,
         bool evading, std::uint32_t memberSpawn = 10485)

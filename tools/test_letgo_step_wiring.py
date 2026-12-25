@@ -198,7 +198,7 @@ class SheepWiring(unittest.TestCase):
 
 class DocsWiring(unittest.TestCase):
     def test_changelog_line(self):
-        self.assertRegex(CHANGELOG, r"(?m)^- `TortoiseBots\.Run\.HoldClearOfIdle` \(off by default\).*side steps and pets.*sleeping")
+        self.assertRegex(CHANGELOG, r"(?m)^- `TortoiseBots\.Run\.HoldClearOfIdle` \(on by default in bot-led runs\).*side steps and pets.*sleeping")
 
 
 if __name__ == "__main__":

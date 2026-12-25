@@ -27,7 +27,12 @@ int main()
     CHECK(TestedValueFor("AiPlayerbot.DungeonRunAutoCc") == "0");
     CHECK(TestedValueFor("AiPlayerbot.DungeonRunSwim") == "0");
     CHECK(TestedValueFor("TortoiseBots.Run.RestCapSec") == "120");
-    CHECK(TestedValueFor("TortoiseBots.Run.HoldClearOfIdle") == "0");
+    // Ship on since 1.0 (the proven runs used them).
+    for (char const* key : {"TortoiseBots.Run.OwnStepsShutDoors", "TortoiseBots.Run.SideRoomGates",
+             "TortoiseBots.Run.HoldClearOfIdle", "TortoiseBots.Run.IdlePackFloor", "TortoiseBots.Run.StandPullLeaveLaterRow",
+             "TortoiseBots.Run.RetryRefusedMove"})
+        CHECK(TestedValueFor(key) == "1");
+    CHECK(TestedValueFor("TortoiseBots.Run.FollowShutDoorWaitSec") == "30");
     CHECK(IsDungeonFamilyKey("TortoiseBots.Run.LedgeHold"));
     CHECK(IsDungeonFamilyKey("AiPlayerbot.DungeonRunLosPull"));
     CHECK(IsDungeonFamilyKey("AiPlayerbot.DungeonSelfClear"));
@@ -45,7 +50,7 @@ int main()
     std::vector<std::pair<std::string, std::string>> const explicitValues = {
         {"AiPlayerbot.DungeonRunMaxMinutes", "180"},
         {"TortoiseBots.Run.RestCapSec", "120.0"},
-        {"TortoiseBots.Run.HoldClearOfIdle", "0"},
+        {"TortoiseBots.Run.HoldClearOfIdle", "1"},
         {"AiPlayerbot.RemoteCommander", "1"},
         {"AiPlayerbot.DungeonRunLosPull", "0"},
         {"AiPlayerbot.AvoidAoeKeepLanding", "0"},

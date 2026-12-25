@@ -1,6 +1,6 @@
 #pragma once
 
-// TortoiseBots.Run.HoldClearOfIdle and TortoiseBots.Run.RestChaseClear (both default off): no start of a chase that ends inside
+// TortoiseBots.Run.HoldClearOfIdle and TortoiseBots.Run.RestChaseClear (on and off by default): no start of a chase that ends inside
 // the waking range of a pack nobody has pulled. HoldClearOfIdle: after a stand pull's hold lets the tank go, the tank and the
 // melee members (Scholomance step 223: released, the tank and the priest ended 13.7 yd from the next pack, which woke and killed
 // the tank). RestChaseClear: while the run rests or gathers, every member, ranged and healers included (Scholomance 103/125: the

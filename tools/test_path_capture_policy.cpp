@@ -272,6 +272,79 @@ int main()
     checkHeld10s("stunned", kFailCantMove);
     checkHeld10s("run hold", 0);
 
+    // The stall clock starts again when a hold or a cast ends: the time held is not time stuck.
+    Tracker freed;
+    Sample walking = At(0, 70, Line(100));
+    walking.tries = 1;
+    Check(freed.Observe(1, 1000, walking, r), "freed: the walk is sent");
+    walking.held = true;
+    freed.Observe(1, 3000, walking, r);
+    freed.Observe(1, 9000, walking, r);
+    walking.held = false;
+    Check(!freed.Observe(1, 11000, walking, r), "freed: the first report after a hold is no stall");
+    Check(freed.Observe(1, 13000, walking, r) && r.stalled && r.progressMs == 9000, "freed: still standing after it is one");
+    Tracker spoke;
+    Sample asking = At(0, 70, Line(100));
+    asking.tries = 1;
+    Check(spoke.Observe(1, 1000, asking, r), "cast end: the walk is sent");
+    Sample cast = At(0, 0, {});
+    cast.finished = true;
+    cast.casting = true;
+    cast.tries = 2;
+    spoke.Observe(1, 3000, cast, r);
+    cast.tries = 3;
+    spoke.Observe(1, 5000, cast, r);
+    cast.tries = 4;
+    spoke.Observe(1, 9000, cast, r);
+    cast.casting = false;
+    cast.tries = 5;
+    Check(!spoke.Observe(1, 11000, cast, r), "cast end: the first refused request after it is no stall");
+    cast.tries = 6;
+    Check(spoke.Observe(1, 13000, cast, r) && r.stalled, "cast end: requests that keep failing after it are one");
+
+    // A stuck bot that casts in every second report never lets the short clock run out: after 30 s on one spot with a
+    // wanted place farther than 5 yd it is marked anyway.
+    auto const castEverySecond = [&](float wantedX, bool keepsAsking, uint64_t& firstStall, bool& unmarked, Tracker& tr,
+        Sample& s) {
+        s = At(0, 0, {});
+        s.finished = true;
+        s.wanted = true;
+        s.to = {wantedX, 0.0f, 0.0f};
+        s.tries = 1;
+        firstStall = 0;
+        unmarked = false;
+        for (int step = 0; step <= 20; ++step)
+        {
+            uint64_t const ts = uint64_t(1000 + step * 2000);
+            s.casting = step % 2 == 1;
+            if (keepsAsking && step)
+                ++s.tries;
+            if (!tr.Observe(1, ts, s, r))
+                continue;
+            if (r.stalled && !firstStall)
+                firstStall = ts;
+            else if (!r.stalled && firstStall)
+                unmarked = true;
+        }
+    };
+    uint64_t firstStall = 0;
+    bool unmarked = false;
+    Sample caster;
+    Tracker far40;
+    castEverySecond(40.0f, true, firstStall, unmarked, far40, caster);
+    Check(firstStall == 31000 && !unmarked, "caster: stuck and casting every second report is marked after 30 s and stays");
+    Check(r.hasTo && r.to.x == 40.0f && r.progressMs == 1000, "caster: the wanted place and the time stood are sent");
+    caster.pos.x = 3.0f;
+    caster.casting = false;
+    ++caster.tries;
+    Check(far40.Observe(1, 43000, caster, r) && !r.stalled, "caster: moving on takes the mark back");
+    Tracker near4;
+    castEverySecond(4.0f, true, firstStall, unmarked, near4, caster);
+    Check(!firstStall, "caster: a wanted place within 5 yd is no stall");
+    Tracker healer;
+    castEverySecond(40.0f, false, firstStall, unmarked, healer, caster);
+    Check(!firstStall, "caster: no new request while it casts is no stall");
+
     tracker.Keep({1});
     Check(tracker.Size() == 1, "bots no longer watched are forgotten");
 

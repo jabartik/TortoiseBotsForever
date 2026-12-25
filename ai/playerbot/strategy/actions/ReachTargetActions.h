@@ -105,10 +105,11 @@ namespace ai
     // Whether the way to a party member passes an idle pack, on a path kept for a second (PartyWayPolicy.h).
     bool PartyWayWakes(PlayerbotAI* ai, Player* bot, Unit* goal);
     // R1: one checked leg of the walk to a dead party member's stopping point (no step that wakes an idle pack).
-    // `pending`: stands around the body are still being tried, a few a call.
-    struct RaiseWalkLeg { bool blocked = false; bool unreachable = false; bool hasLeg = false; float x = 0.0f, y = 0.0f, z = 0.0f; bool pending = false; };
+    // `pending`: stands around the body are still being tried, a few a call. `deferred`: the tick had no search left.
+    struct RaiseWalkLeg { bool blocked = false; bool unreachable = false; bool hasLeg = false; float x = 0.0f, y = 0.0f, z = 0.0f; bool pending = false; bool deferred = false; };
     // `packs`: the creatures that blocked this way before, read again wherever they stand; on a blocked way, all that block it.
-    RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs = nullptr);
+    RaiseWalkLeg RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs = nullptr,
+        std::size_t keepSearches = 0);
 
     class ReachTargetAction : public MovementAction, public Qualified
     {

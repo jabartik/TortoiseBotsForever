@@ -1,13 +1,13 @@
 #pragma once
 // runtime/OwnStepDoorVetoPolicy.h
 //
-// The rules of TortoiseBots.Run.OwnStepsShutDoors (default 0): in a bot-led dungeon run a fixed list of a bot's own
+// The rules of TortoiseBots.Run.OwnStepsShutDoors (default 1): in a bot-led dungeon run (never a raid) a fixed list of a bot's own
 // steps (set behind, side steps, flee, blink back, cloud and hazard exits, reach melee, reach spell, charge, formation
 // station, loot walk, buff walk) does not cross a shut DOOR whose collision model the walked segment hits at both
 // heights of door-seen. The host asks each near shut door's own model (GameObjectModel::IntersectRay) and keeps the
 // pure decision here:
 //   - key 0: exactly the base (no veto)
-//   - a bot-led run only; every run order and way back to the party is not on the list and never asks
+//   - a bot-led run only, never on a raid map; every run order and way back to the party is not on the list and never asks
 //   - a vetoed step is not asked again for 2 s for the same destination (within 2 yd) and the same action; another
 //     destination or another action is asked anew; one log line per member and door in 10 s; one `door-veto` run
 //     event per member, door and step
@@ -36,7 +36,13 @@ struct Gate
 {
     bool keyOn = false;
     bool botLedRun = false;
+    bool raid = false; // raids are not prepared: nothing is vetoed on a raid map
 };
+
+inline bool GateOpen(Gate const& gate)
+{
+    return gate.keyOn && gate.botLedRun && !gate.raid;
+}
 
 // One candidate door against one route: shut now, and both heights hit its own collision model.
 struct Sighting
@@ -53,7 +59,7 @@ inline bool SightCrossesShutDoor(Sighting const& sighting)
 
 inline bool RouteVetoed(Gate const& gate, std::vector<Sighting> const& sightings)
 {
-    if (!gate.keyOn || !gate.botLedRun)
+    if (!GateOpen(gate))
         return false;
     for (Sighting const& sighting : sightings)
         if (SightCrossesShutDoor(sighting))

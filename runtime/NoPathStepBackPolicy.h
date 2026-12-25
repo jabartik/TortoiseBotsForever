@@ -190,7 +190,7 @@ bool WayEntersPack(std::vector<Spot> const& way, std::vector<Pack> const& packs,
 
 } // namespace NoPathBack
 
-// TortoiseBots.Run.RetryRefusedMove (default 0): a bot-led five-man run's walk of the lead bot refused `unreachable` is
+// TortoiseBots.Run.RetryRefusedMove (default 1): a bot-led five-man run's walk of the lead bot refused `unreachable` is
 // ordered again before today's pause (live Blackfathom Deeps step 67: the lead bot swam at the surface of a pit, which is a
 // navmesh island; the same order went through seconds later). The rule's steps are in runtime/DungeonRunPolicy.h
 // (MoveRetryRefused, MoveRetryTick). Off in a raid and in a player-led run.

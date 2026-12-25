@@ -118,13 +118,14 @@ bool corruptAbort = true;       // TortoiseBots.Run.CorruptAbort; world thread o
 bool ledgeHold = true;          // TortoiseBots.Run.LedgeHold; world thread only (read at config load, checked before any run scan)
 bool junkAtRests = false;       // TortoiseBots.Run.JunkAtRests; world thread only (read at config load, checked on each rest tick)
 bool targetEvents = false;      // TortoiseBots.Run.TargetEvents; world thread writes at config load
-bool holdClearOfIdle = false;   // TortoiseBots.Run.HoldClearOfIdle; world thread writes at config load, checked before any run read
+bool holdClearOfIdle = true;    // TortoiseBots.Run.HoldClearOfIdle; world thread writes at config load, checked before any run read
 bool restChaseClear = false;    // TortoiseBots.Run.RestChaseClear; world thread writes at config load, checked before any run read
-bool sideRoomGates = false;     // TortoiseBots.Run.SideRoomGates; world thread writes at config load, checked before any side-room read
+bool sideRoomGates = true;      // TortoiseBots.Run.SideRoomGates; world thread writes at config load, checked before any side-room read
 bool rangedWalkForSight = false;      // TortoiseBots.Run.RangedWalkForSight; written at config load
 bool tankHoldsKillFirstBoss = false;  // TortoiseBots.Run.TankHoldsKillFirstBoss; written at config load
 bool tankTakesReachEnemy = false;     // TortoiseBots.Run.TankTakesReachEnemy; written at config load
-int followShutDoorWaitSec = 0;     // TortoiseBots.Run.FollowShutDoorWaitSec; written at config load (0 = off)
+int followShutDoorWaitSec = 30;    // TortoiseBots.Run.FollowShutDoorWaitSec; written at config load (0 = off)
+bool ownStepsShutDoors = true;     // TortoiseBots.Run.OwnStepsShutDoors; written at config load
 
 } // namespace
 
@@ -182,23 +183,29 @@ int FollowShutDoorWaitSec()
     return followShutDoorWaitSec;
 }
 
+bool OwnStepsShutDoorsOn()
+{
+    return ownStepsShutDoors;
+}
+
 void LoadConfig()
 {
     corruptAbort = sConfigMgr->GetBoolDefault("TortoiseBots.Run.CorruptAbort", true);
     ledgeHold = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LedgeHold", true);
     junkAtRests = sConfigMgr->GetBoolDefault("TortoiseBots.Run.JunkAtRests", false);
-    holdClearOfIdle = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HoldClearOfIdle", false);
+    holdClearOfIdle = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HoldClearOfIdle", true);
     restChaseClear = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RestChaseClear", false);
-    sideRoomGates = sConfigMgr->GetBoolDefault("TortoiseBots.Run.SideRoomGates", false);
+    sideRoomGates = sConfigMgr->GetBoolDefault("TortoiseBots.Run.SideRoomGates", true);
     targetEvents = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TargetEvents", false);
     rangedWalkForSight = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RangedWalkForSight", false);
     tankHoldsKillFirstBoss = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TankHoldsKillFirstBoss", false);
     tankTakesReachEnemy = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TankTakesReachEnemy", false);
+    ownStepsShutDoors = sConfigMgr->GetBoolDefault("TortoiseBots.Run.OwnStepsShutDoors", true);
     RunTuning const defaults{};
     RunTuning tuning = defaults;
     std::string clamped;
     followShutDoorWaitSec = Bounded<std::int32_t>("TortoiseBots.Run.FollowShutDoorWaitSec",
-        sConfigMgr->GetIntDefault("TortoiseBots.Run.FollowShutDoorWaitSec", 0), 0, 600, clamped);
+        sConfigMgr->GetIntDefault("TortoiseBots.Run.FollowShutDoorWaitSec", 30), 0, 600, clamped);
 
     tuning.restCapMs = SecondsOf("TortoiseBots.Run.RestCapSec", defaults.restCapMs, 10, 600, clamped);
     tuning.selfAdjustMode = std::uint32_t(Bounded<std::int32_t>("TortoiseBots.Run.SelfAdjust",

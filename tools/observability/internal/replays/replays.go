@@ -316,6 +316,14 @@ func (s *Store) Get(id string) (Record, bool) {
 	return r, true
 }
 
+// Has says whether a fight of this id is listed.
+func (s *Store) Has(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.entries[id]
+	return ok
+}
+
 // Delete removes a saved fight by id.
 func (s *Store) Delete(id string) bool {
 	s.mu.Lock()

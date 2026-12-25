@@ -288,6 +288,10 @@ inline DungeonRun::RunTuning DecodeTuning(const MiniJson::Value& tune)
         tuning.standPullAwayLocate = found->b;
     if (const MiniJson::Value* found = tune.Find("standPullLeaveLaterRow"); found && found->kind == MiniJson::Value::Bool)
         tuning.standPullLeaveLaterRow = found->b;
+    // Carried since 1.0 switched them on: a record without them was taken with them off.
+    tuning.holdClearOfIdle = TuneBool(tune, "holdClearOfIdle", false);
+    tuning.sideRoomGates = TuneBool(tune, "sideRoomGates", false);
+    tuning.retryRefusedMove = TuneBool(tune, "retryRefusedMove", false);
     if (const MiniJson::Value* found = tune.Find("fightBackRangedFollow"); found && found->kind == MiniJson::Value::Bool)
         tuning.fightBackRangedFollow = found->b;
     if (const MiniJson::Value* found = tune.Find("standHoldOwnsTank"); found && found->kind == MiniJson::Value::Bool)

@@ -104,6 +104,17 @@ inline void NoteGroupLine(GroupLog& log, LineKind kind, std::uint64_t botGuid, s
     log.speaker[static_cast<std::size_t>(kind)] = botGuid;
 }
 
+// The order the members are asked in one world tick. In a raid the healers' shared limit goes to the one who needs it
+// most: the lowest mana first (equal mana keeps the member order). A party keeps its member order.
+template <class Member, class ManaOf>
+inline void OrderByNeed(std::vector<Member>& members, GroupFacts const& group, ManaOf manaOf)
+{
+    if (!group.raid || group.members <= kRaidMaxPartyMembers)
+        return;
+    std::stable_sort(members.begin(), members.end(),
+        [&manaOf](Member const& a, Member const& b) { return manaOf(a) < manaOf(b); });
+}
+
 // One line per bot per 60 s. The times are seconds, the unit of time(0) and of the handout/loot actions.
 inline bool RepeatLineDue(std::int64_t lastSec, std::int64_t nowSec, std::int64_t repeatSec)
 {
