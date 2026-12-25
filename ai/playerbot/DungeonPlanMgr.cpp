@@ -358,6 +358,24 @@ static void ReadDungeonPlanRows(DungeonPlanTable& table, PlanLoadCounts& counts,
     }
 }
 
+// The route updates that found changed rows and left them (forever/tools/route_guard.py writes `ai_route_skip`).
+static void ReportSkippedRouteUpdates()
+{
+    if (!WorldSchemaHasCompat("ai_route_skip", {"file", "map", "skipped"}))
+        return;
+    auto result = WorldQueryCompat("SELECT `map`, `file` FROM `ai_route_skip` WHERE `skipped` = 1 ORDER BY `file`");
+    if (!result)
+        return;
+    do
+    {
+        Field* fields = result->Fetch();
+        std::string const file = fields[1].GetString();
+        sLog.outError("dungeon %u: rows differ from the shipped ones (your edit, or another core than the pinned "
+            "one), so the update %s was not applied; see "
+            "docs/server/install.md, \"Dungeon routes you changed\"", fields[0].GetUInt32(), file.c_str());
+    } while (result->NextRow());
+}
+
 void ai::LoadDungeonPlans()
 {
     DungeonPlanTable& table = GetDungeonPlans();
@@ -368,6 +386,7 @@ void ai::LoadDungeonPlans()
     ReadDungeonPlanRows(table, counts, GetBossTactics());
     table.PublishSwimMaps();   // TBF #1032: the startup table is the accepted one
     sLog.outString(">> %s", PlanLoadSummary(table, counts).c_str());
+    ReportSkippedRouteUpdates();
     sLog.outString();
 }
 

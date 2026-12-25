@@ -264,6 +264,8 @@ The database commands read the user, password and host from your MySQL option fi
    )
    ```
    If you apply SQL by hand instead, do not run this block: run every new file in file-name order (see [Applying a file by hand](#applying-a-file-by-hand)).
+
+   If you changed dungeon plan rows yourself, read [Dungeon routes you changed](#dungeon-routes-you-changed).
 8. **Add new settings.** The install never overwrites `aiplayerbot.conf` or `tortoisebots.conf`. Compare them with the new `.dist` templates and copy the keys you want. A key you do not have uses its built-in default, which can switch on a new behaviour; a line you have keeps its value. See [How configuration works](configuration.md#install-and-update).
 
    At start the module logs one line naming every dungeon setting your files set to a value other than the tested default: `TortoiseBots: N dungeon settings in your file differ from the tested defaults: key, your value, tested value`. It never changes your files.
@@ -306,6 +308,28 @@ The database commands read the user, password and host from your MySQL option fi
     | `World initialized in ...` | The server is up. |
 
 11. **Check that it worked.** Go through [Checking the build](#checking-the-build), and run the command of step 9 again: it must now say that the updater would run no module SQL file. Then log in and check one character and one bot.
+
+### Dungeon routes you changed
+
+This is about plan rows you edited yourself (`ai_dungeon_*`, `ai_boss_stand`, `ai_boss_tactic`).
+
+- **Newer route files keep your edit, and you get no more route fixes for that dungeon.** Such a file compares what is in the rows. When they differ from what it expects it changes nothing, and the later files for that dungeon skip too. The server says so at every start, one line per file: `dungeon <map>: rows differ from the shipped ones (your edit, or another core than the pinned one), so the update <file> was not applied`. The same list: `SELECT * FROM ai_route_skip WHERE skipped = 1;` in the world database.
+- **Older route files do not all look.** They can replace your rows, also when your edit left the number of rows the same (the Lower Blackrock Spire, Scholomance and Shadowfang Keep route files of 25 December 2026 can). No later update brings the edit back: take it from the backup of step 2 and enter it again.
+
+**Going back to the shipped rows.** This removes your edits in **every** dungeon, so copy the rows you want to keep first. With the server stopped and the names of [Updating](#updating) set, empty the plan tables and run the SQL files that fill them again, in name order:
+
+```bash
+( set -eu
+  cd "${SRC:?}/sql/tortoisebots/world"
+  for table in ai_dungeon_plan ai_dungeon_leg ai_dungeon_leg_need ai_dungeon_step ai_dungeon_step_unit ai_dungeon_boss ai_boss_stand ai_boss_tactic ai_route_skip; do
+    mysql "${WORLD_DB:?}" -e "DELETE FROM $table"
+  done
+  for file in $(grep -lE 'ai_(dungeon_|boss_stand|boss_tactic)' *.sql | LC_ALL=C sort); do
+    mysql "${WORLD_DB:?}" < "$file"
+  done
+  echo "The shipped routes are back"
+)
+```
 
 ### Going back
 

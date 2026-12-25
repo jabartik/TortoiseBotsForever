@@ -450,6 +450,18 @@ inline float Yd(Point const& a, Point const& b)
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
+inline float DistanceToDoor(Point const& point, DoorWatch::NearDoor const& door)
+{
+    DoorWatch::DoorBox const& box = door.box;
+    if (!box.known)
+        return Yd(point, Point{door.x, door.y, door.z});
+    float local[3];
+    DoorWatch::ToDoorLocal(box, point.x, point.y, point.z, local);
+    Point const nearest{std::clamp(local[0], box.low[0], box.high[0]),
+        std::clamp(local[1], box.low[1], box.high[1]), std::clamp(local[2], box.low[2], box.high[2])};
+    return Yd(Point{local[0], local[1], local[2]}, nearest);
+}
+
 inline Point Between(Point const& a, Point const& b, float t)
 {
     return Point{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
@@ -530,7 +542,7 @@ std::vector<DoorWatch::NearDoor> DoorsWithin(Memory& memory, std::string const& 
         auto const it = memory.state.entries.find(Key{member, door.entry});
         if (it != memory.state.entries.end() && it->second.free)
         {
-            if (ElapsedMs(it->second.askMs, nowMs) <= kAskLapseMs || fromDoor <= kFreeKeptYd)
+            if (ElapsedMs(it->second.askMs, nowMs) <= kAskLapseMs || DistanceToDoor(self, door) <= kFreeKeptYd)
             {
                 it->second.askMs = nowMs; // he is here: free and on his way through
                 continue;

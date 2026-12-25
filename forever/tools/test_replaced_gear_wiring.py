@@ -102,6 +102,12 @@ class ReplacedGearWiring(unittest.TestCase):
     def test_every_gear_path_uses_the_seam(self):
         check_gear_paths(TIERS, GEARGEN, AUTOGEAR, PROVISION, POOL_SPAWN)
 
+    def test_replaced_guarded_hire_ammo_cannot_be_mailed(self):
+        fallback = body(SEAM_CPP, "return ReplacedGearOutcome::Stored;", "MailToOwner(bot, item);")
+        self.assertIn("RunGivenItems::IsFreeAmmo(guid) && HireLifecycle::Instance().IsHired(bot->GetGUID())", fallback)
+        self.assertIn("RunGivenItems::Remove(guid);", fallback)
+        self.assertIn("bot->DestroyItem(bag, slot, true);", fallback)
+
     @unittest.skipUnless(shutil.which("g++"), "g++ unavailable")
     def test_pure_policy_compiles_and_passes(self):
         with tempfile.TemporaryDirectory() as tmp:

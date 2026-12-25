@@ -2289,7 +2289,6 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
         std::uint32_t entry = 0;
         float yd = 0.0f;
         DoorWatch::NearDoor spot;
-        float fromBot = 0.0f;
     };
     std::vector<Hit> hits;
     PhaseShift const phase = bot->GetPhaseShift();
@@ -2320,7 +2319,7 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
         }
         if (!crossed)
             continue;
-        hits.push_back(Hit{door.entry, doorYd, door, toBot});
+        hits.push_back(Hit{door.entry, doorYd, door});
     }
     if (hits.empty())
         return false;
@@ -2338,7 +2337,7 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
         for (Hit const& hit : hits)
             if ((reach && ai::FollowShutDoorVetoRound(bot, hit.spot, nowMs)) ||
                 TortoiseBots::FollowDoorWait::VetoHolds(waits, bot->GetName(), hit.spot, waitMs, nowMs, ended,
-                    hit.fromBot))
+                    TortoiseBots::FollowDoorWait::DistanceToDoor({bx, by, bz}, hit.spot)))
                 held.push_back(hit);
         for (TortoiseBots::FollowDoorWait::Ending const& e : ended)
             TortoiseBots::run::NoteDoorWait(bot, e.door, e.waitedMs, TortoiseBots::FollowDoorWait::WhyText(e.why));

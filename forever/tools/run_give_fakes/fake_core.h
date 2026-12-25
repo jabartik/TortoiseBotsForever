@@ -70,10 +70,10 @@ enum { INVTYPE_NON_EQUIP = 0, INVTYPE_BAG = 18 };
 enum { ITEM_SUBCLASS_CONTAINER = 0, ITEM_SUBCLASS_QUIVER = 2, ITEM_SUBCLASS_AMMO_POUCH = 3 };
 enum { ITEM_SUBCLASS_WEAPON_BOW = 2, ITEM_SUBCLASS_WEAPON_GUN = 3, ITEM_SUBCLASS_WEAPON_THROWN = 16, ITEM_SUBCLASS_WEAPON_CROSSBOW = 18 };
 enum { ITEM_SUBCLASS_ARROW = 2, ITEM_SUBCLASS_BULLET = 3 };
-enum { CLASS_WARRIOR = 1, CLASS_HUNTER = 3, CLASS_ROGUE = 4, CLASS_MAGE = 8 };
+enum { CLASS_WARRIOR = 1, CLASS_HUNTER = 3, CLASS_ROGUE = 4, CLASS_PRIEST = 5, CLASS_MAGE = 8 };
 enum { ITEM_FLAG_HAS_LOOT = 4 };
 enum Powers { POWER_MANA = 0 };
-enum { SKILL_LOCKPICKING = 633 };
+enum { SKILL_ENGINEERING = 202, SKILL_LOCKPICKING = 633 };
 enum GOState { GO_STATE_ACTIVE = 0, GO_STATE_READY = 1 };
 
 // ---------------------------------------------------------------------------------------------------- the database
@@ -359,7 +359,8 @@ public:
     InventoryResult CanEquipItem(uint8, uint16& dest, Item* item, bool) const
     {
         ItemTemplate const* proto = item ? item->GetTemplate() : nullptr;
-        if (!proto || proto->GetClass() != ITEM_CLASS_WEAPON || proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN)
+        if (!proto || item->m_lootGenerated || proto->GetClass() != ITEM_CLASS_WEAPON ||
+            proto->GetSubClass() != ITEM_SUBCLASS_WEAPON_THROWN)
         {
             dest = 0;
             return EQUIP_ERR_BAG_FULL;
@@ -394,6 +395,7 @@ public:
             slots.erase(sit);
         moving->pos = dst;
         slots[dst] = moving;
+        moving->SetState(ITEM_CHANGED, this);
     }
     bool InBattleground() const { return inBattleground; }
     void SetPreferDrawableAmmo(bool) {}
@@ -879,6 +881,11 @@ struct AiObjectContext
 };
 }
 using ai::AiObjectContext;
+struct AiFactory
+{
+    static int GetPlayerSpecTab(Player const*) { return 0; }
+};
+
 struct PlayerbotAI
 {
     Player* bot = nullptr;
@@ -888,6 +895,7 @@ struct PlayerbotAI
     template <typename... A> void TellPlayer(Player*, A const&...) {}
     bool SayToParty(std::string const& msg) { partyLines.push_back(msg); return true; }
     static bool IsTank(Player* player, bool /*inGroup*/ = true) { return player->tank; }
+    static bool IsHeal(Player*) { return false; }
 };
 
 class PlayerbotAIStorage

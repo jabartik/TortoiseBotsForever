@@ -113,6 +113,17 @@ class HireProvisionWiring(unittest.TestCase):
         self.assertIn("bag->GetItemByPos(i)", binder)   # the stacks inside the bags too
         self.assertIn("IsHired(bot->GetGUID())", binder)
 
+    def test_hire_and_restock_use_the_guarded_field_kit_before_saving(self):
+        lifecycle = read(HOST / "hire" / "TbHireLifecycle.cpp")
+        for source, signature in ((self.provision, "bool Provision("), (lifecycle, "void HireLifecycle::SweepRestock(")):
+            body = source.split(signature, 1)[1].split("\n}", 1)[0]
+            self.assertLess(body.index("fieldkit::Stock(bot);"), body.index("bot->SaveToDB();"))
+
+        kit = read(HOST / "TbFieldKit.cpp")
+        grant = kit.split("std::uint32_t Grant(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("slot.kind == KitKind::Thrown && HireLifecycle::Instance().IsHired(bot->GetGUID())", grant)
+        self.assertLess(grant.index("freeammo::GiveStarterThrown("), grant.index("StoreNewItemInBestSlots("))
+
     def test_role_tree_is_not_a_lasting_forced_tab(self):
         """A role with no spec gives the talent sync a starting tree, never a forced spec tab the kit would read."""
         raid = read(HOST / "hire" / "TbHireRaid.cpp")
