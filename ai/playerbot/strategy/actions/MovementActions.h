@@ -506,6 +506,12 @@ namespace ai
             MovementGeneratorType nativeType, Unit* first = nullptr, bool tankChase = false);
 
         LedgeStepDownClock ledgeStepDown;
+        // TortoiseBots.Run.HoldClearOfIdle: the sleeping packs read once at the start of Flee, for every way it can end; a
+        // walk refused by them is not ordered again for 2 s (FleeClearIdlePolicy.h).
+        bool fleeIdleSteps = false;
+        bool fleeIdleRefused = false;
+        std::uint32_t fleeIdleRefusedMs = 0;
+        std::vector<StandPullIdlePack> fleeIdlePacks;
         // The keep-out creature the last follow decision held, approached or
         // backed off from (empty when it followed normally): goal hysteresis.
         ObjectGuid keepoutFollowEngaged;

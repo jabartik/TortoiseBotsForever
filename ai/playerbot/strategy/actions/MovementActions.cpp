@@ -96,6 +96,7 @@
 #include "playerbot/policy/travel/PointDangerPolicy.h"
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/combat/MoveOutCollisionPolicy.h"
+#include "playerbot/policy/combat/FleeClearIdlePolicy.h"
 #include "playerbot/policy/move/FloorLevelPolicy.h"
 
 #include <algorithm>
@@ -6501,6 +6502,23 @@ bool MovementAction::Flee(Unit *target)
 
     LastMovement& fleeMovement = AI_VALUE(LastMovement&, "last movement");
     uint32 const nowMs = WorldTimer::getMSTime();
+    // TortoiseBots.Run.HoldClearOfIdle: every way this flee can end asks the sleeping packs read once here (key off: base).
+    fleeIdleSteps = ai::ClearOfIdleStepsOn(bot);
+    if (fleeIdleSteps && ai::FleeClearBackedOff(fleeIdleRefusedMs, nowMs))
+        return false;
+    fleeIdleRefused = false;
+    fleeIdlePacks.clear();
+    if (fleeIdleSteps)
+        ai::CollisionIdlePacksRead(ai, bot, fleeIdlePacks);
+    auto const fleeStop = [&]() -> bool
+    {
+        if (fleeIdleSteps && fleeIdleRefused)
+        {
+            fleeIdleRefusedMs = nowMs ? nowMs : 1;
+            ai::IdleStepRefusedLog(bot, "flee");
+        }
+        return false;
+    };
     fleeMovement.fleeFailures.Observe(tbhost::GuidKey(target->GetGUID()),
         target->GetMapId(), sServerFacade.GetDistance2d(bot, target), nowMs, bot->movespline->GetId());
 
@@ -6628,32 +6646,51 @@ bool MovementAction::Flee(Unit *target)
             }
         }
 
+        auto const masterAllowed = [&]() -> bool
+        {
+            if (!master || !sServerFacade.IsAlive(master) || !master->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+                return false;
+            // Don't flee to group member if too close or too far
+            float const distanceToMaster = sServerFacade.GetDistance2d(bot, master);
+            if (distanceToMaster <= minFleeDistance || distanceToMaster >= maxFleeDistance)
+                return false;
+            if (isRanged)
+            {
+                const float distanceToTarget = sServerFacade.GetDistance2d(master, target);
+                return distanceToTarget > minRangedTargetDistance && distanceToTarget < ai->GetRange("spell");
+            }
+            return true;
+        };
         if (!possibleTargets.empty())
         {
             fleeTarget = possibleTargets[urand(0, possibleTargets.size() - 1)];
         }
-        else
+        else if (masterAllowed())
         {
-            // If nothing was found, let's try the master
-            if (master && sServerFacade.IsAlive(master) && master->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS))
+            fleeTarget = master;
+        }
+        if (fleeIdleSteps)
+        {
+            // Try another member (or the master) when the walk to the chosen one would wake a sleeping pack.
+            std::vector<Unit*> candidates = possibleTargets;
+            if (masterAllowed())
+                candidates.push_back(master);
+            for (std::size_t i = candidates.size(); i > 1; --i)
+                std::swap(candidates[i - 1], candidates[urand(0, static_cast<uint32>(i - 1))]);
+            fleeTarget = nullptr;
+            for (Unit* const candidate : candidates)
             {
-                // Don't flee to group member if too close or too far
-                float const distanceToMaster = sServerFacade.GetDistance2d(bot, master);
-                if (distanceToMaster > minFleeDistance && distanceToMaster < maxFleeDistance)
+                WorldPosition const memberSpot(candidate->GetMapId(), candidate->GetPositionX(),
+                    candidate->GetPositionY(), candidate->GetPositionZ());
+                if (!fleeIdlePacks.empty() &&
+                    ai::WalkWakesIdlePack(bot, WorldPosition(bot), memberSpot, fleeIdlePacks))
                 {
-                    if(isRanged)
-                    {
-                        const float distanceToTarget = sServerFacade.GetDistance2d(master, target);
-                        if (distanceToTarget > minRangedTargetDistance && distanceToTarget < ai->GetRange("spell"))
-                        {
-                            fleeTarget = master;
-                        }
-                    }
-                    else
-                    {
-                        fleeTarget = master;
-                    }
+                    fleeIdleRefused = true;
+                    ai::IdleStepRefusedLog(bot, "flee");
+                    continue;
                 }
+                fleeTarget = candidate;
+                break;
             }
         }
     }
@@ -6707,6 +6744,8 @@ bool MovementAction::Flee(Unit *target)
     if (fleeTarget)
     {
         succeeded = MoveNear(fleeTarget, sPlayerbotAIConfig.contactDistance, memberVeto);
+        if (succeeded)
+            fleeIdleRefusedMs = 0;
     }
 
     if (!ai->HasRealPlayerMaster() && !ai->IsRealPlayer(target))
@@ -6728,7 +6767,8 @@ bool MovementAction::Flee(Unit *target)
         // flee "succeeded" every tick without moving. A checked point step
         // moves for real, and fails when there is nowhere to go so the
         // engine falls back to fighting.
-        return FleeStepAway(target, distance);
+        bool const stepped = FleeStepAway(target, distance);
+        return stepped ? true : fleeStop();
     }
 
     // Generate a position to flee
@@ -6762,7 +6802,7 @@ bool MovementAction::Flee(Unit *target)
         FleeManager manager(bot, fleeDistance, (target ? bot->GetAbsoluteAngle(target) : 0.0f) + M_PI);
         if (!manager.isUseful())
         {
-            return false;
+            return fleeStop();
         }
 
         // Around a corner the next pack has no line of sight to the bot yet,
@@ -6784,11 +6824,17 @@ bool MovementAction::Flee(Unit *target)
         if (!manager.CalculateDestination(&rx, &ry, &rz, &fleeMovement.fleeFailures, nowMs))
         {
             ai->TellDebug(GetMaster(), "Nowhere to flee", "debug move");
-            return false;
+            return fleeStop();
         }
 
+        if (fleeIdleSteps && !fleeIdlePacks.empty() &&
+            ai::WalkWakesIdlePack(bot, WorldPosition(bot), WorldPosition(target->GetMapId(), rx, ry, rz), fleeIdlePacks))
+        {
+            fleeIdleRefused = true;
+            return fleeStop();
+        }
         if (FleeCrossesCloud(ai, bot, rx, ry))
-            return false;
+            return fleeStop();
         float const fleeHeading = WorldPosition(bot).GetAngleTo(
             WorldPosition(target->GetMapId(), rx, ry, rz));
         float const fleeStartDistance = sServerFacade.GetDistance2d(bot, target);
@@ -6799,7 +6845,9 @@ bool MovementAction::Flee(Unit *target)
         }
     }
 
-    return succeeded;
+    if (succeeded)
+        return true;
+    return fleeStop();
 }
 
 // Back off the way the group came: the leader's recorded path is ground the
@@ -6847,6 +6895,13 @@ bool MovementAction::FleeAlongLeadTrail(Unit* target, float distance, IdleMobVet
             continue;
         if (idleMobs.Wakes(point.x, point.y) || FleeCrossesCloud(ai, bot, point.x, point.y))
             continue;
+        if (fleeIdleSteps && !fleeIdlePacks.empty() &&
+            ai::WalkWakesIdlePack(bot, botPos, WorldPosition(bot->GetMapId(), point.x, point.y, point.z), fleeIdlePacks))
+        {
+            fleeIdleRefused = true;
+            ai::IdleStepRefusedLog(bot, "flee");
+            continue;
+        }
         if (!target->IsWithinLOS(point.x, point.y, point.z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS))
             continue;
         if (!MoveTo(bot->GetMapId(), point.x, point.y, point.z))
@@ -6873,6 +6928,7 @@ void MovementAction::NoteFleeDispatch(Unit* target, float heading, float startDi
     lm.fleeFailures.BeginAttempt(tbhost::GuidKey(target->GetGUID()),
         target->GetMapId(), heading, startDistance, nowMs, bot->movespline->GetId());
     lm.lastSpreadStepMs = WorldTimer::getMSTime();
+    fleeIdleRefusedMs = 0;
 }
 
 bool MovementAction::FleeStepAway(Unit* target, float distance)
@@ -6944,6 +7000,13 @@ bool MovementAction::FleeStepAway(Unit* target, float distance)
 
         if (idleMobs.Wakes(cand.getX(), cand.getY()) || FleeCrossesCloud(ai, bot, cand.getX(), cand.getY()))
             continue;
+        if (fleeIdleSteps && !fleeIdlePacks.empty() &&
+            ai::WalkWakesIdlePack(bot, botPos, cand, fleeIdlePacks))
+        {
+            fleeIdleRefused = true;
+            ai::IdleStepRefusedLog(bot, "flee");
+            continue;
+        }
 
         if (!bot->IsWithinLOS(cand.getX(), cand.getY(), cand.getZ() + bot->GetCollisionHeight()))
             continue;

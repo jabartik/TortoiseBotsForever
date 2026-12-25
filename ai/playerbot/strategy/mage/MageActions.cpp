@@ -3,6 +3,8 @@
 #include "Object.h"
 #include "MageActions.h"
 #include "playerbot/strategy/actions/MovementActions.h"
+#include "playerbot/policy/combat/BlinkIdleGuardPolicy.h"
+#include "playerbot/policy/combat/FleeClearIdlePolicy.h"
 
 using namespace ai;
 
@@ -40,6 +42,52 @@ bool CastBlinkBackAction::Execute(Event& event)
     float away = bot->GetAbsoluteAngle(threat) + M_PI_F;
     if (away >= 2.0f * M_PI_F)
         away -= 2.0f * M_PI_F;
+
+    // TortoiseBots.Run.HoldClearOfIdle: a kite Blink does not land in or across a sleeping pack; it tries three
+    // directions at least 5 yd farther from its target, then does not Blink (plain Blink stays as it is).
+    if (ai::ClearOfIdleStepsOn(bot))
+    {
+        std::vector<ai::StandPullIdlePack> idlePacks;
+        ai::CollisionIdlePacksRead(ai, bot, idlePacks);
+        if (!idlePacks.empty())
+        {
+            float offsets[ai::kBlinkBackDirectionCount];
+            ai::BlinkBackDirectionOffsets(offsets);
+            bool refused[ai::kBlinkBackDirectionCount] = {};
+            for (int i = 0; i < ai::kBlinkBackDirectionCount; ++i)
+            {
+                float const heading = away + offsets[i];
+                float x = 0.0f, y = 0.0f, z = 0.0f;
+                ai::BlinkIdleLandingPoint(bot->GetPositionX(), bot->GetPositionY(), heading, 20.0f,
+                    bot->GetPositionZ(), x, y, z);
+                WorldPosition const landing(bot->GetMapId(), x, y, bot->GetPositionZ());
+                float const groundZ = landing.isValid() ? landing.GetHeight() : INVALID_HEIGHT;
+                if (groundZ <= INVALID_HEIGHT)
+                {
+                    refused[i] = true;
+                    continue;
+                }
+                z = groundZ;
+                if (!ai::BlinkBackAwayEnough(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                        threat->GetPositionX(), threat->GetPositionY(), threat->GetPositionZ(), x, y, z) ||
+                    ai::BlinkBackLineWakes(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), x, y, z,
+                        idlePacks.data(), idlePacks.size()))
+                    refused[i] = true;
+            }
+            int const chosen = ai::IdleClearFirstAllowed(refused, ai::kBlinkBackDirectionCount);
+            if (chosen < 0)
+            {
+                ai::IdleStepRefusedLog(bot, "blink back");
+                return false;
+            }
+            away += offsets[chosen];
+            if (away >= 2.0f * M_PI_F)
+                away -= 2.0f * M_PI_F;
+            if (away < 0.0f)
+                away += 2.0f * M_PI_F;
+        }
+    }
+
     sServerFacade.SetFacingTo(bot, away, true);
 
     return CastBuffSpellAction::Execute(event);
