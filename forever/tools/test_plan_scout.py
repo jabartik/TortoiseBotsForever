@@ -740,6 +740,16 @@ class WanderTests(unittest.TestCase):
         paths = {900: [(1, 0.0, 100.0, 0.0), (2, 0.0, 60.0, 0.0)]}
         self.assertEqual(self.c10(steps, units, spawns, paths), [])
 
+    def test_walker_from_elsewhere_is_read_only_30_yd_outside_the_radius(self):
+        # not spawned in the radius: a plain row reads him to radius + 30 = 40 yd (56 yd of walk), not radius + 60
+        steps, units, spawns, _ = self.plan(home=(0.0, 100.0))
+        paths = {900: [(1, 0.0, 100.0, 0.0), (2, 0.0, 12.0, 0.0)]}
+        f = self.c10(steps, units, spawns, paths)
+        self.assertIn('read=22s', f[0].detail)
+        steps[(0, 0)]['flags'] = STAND                           # a stand-pull row reads him to radius + 60
+        f = self.c10(steps, units, spawns, paths)
+        self.assertIn('read=46s', f[0].detail)
+
     def test_unit_rows_bind_their_entry_to_their_spawns(self):
         steps, units, spawns, paths = self.plan()
         units.append(unit(0, 0, 2, 102, 6, 0))
