@@ -2393,18 +2393,12 @@ bool ReadPassedLeftAliveUnits(Ctx& c, std::vector<DungeonRun::OwnUnitFact>& out)
         ObjectGuid guid;
         if (c.state->handles.Resolve(listed.guid, guid))
         {
+            c.H(guid);   // seen: a full handle table drops the ones nobody asked for in ten minutes
             Unit* unit = ObjectAccessor::GetUnit(*c.lead, guid);
             fact.state = !unit ? DungeonRun::OwnUnitState::Gone
                 : !unit->IsAlive() ? DungeonRun::OwnUnitState::Dead : DungeonRun::OwnUnitState::Alive;
             if (unit)
-            {
                 fact.entry = unit->GetEntry();
-                fact.hostile = !sServerFacade.IsFriendlyTo(unit, c.lead);
-                fact.attackable = !c.judge || c.judge->IsValidAttackTarget(unit);
-                fact.x = unit->GetPositionX();
-                fact.y = unit->GetPositionY();
-                fact.z = unit->GetPositionZ();
-            }
         }
         out.push_back(fact);
     }

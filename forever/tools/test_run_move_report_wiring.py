@@ -136,6 +136,10 @@ class RunMoveReportWiring(unittest.TestCase):
         self.assertIn("started.rec->run.moveSkips = replanpolicy::KeptMoveSkips(replyRec.run.moveSkips, started.rec->run.moveSkips);", body)
         self.assertIn("DungeonRun::CarryPassedLeftAlive(started.rec->run, replyRec.run);", body)
         self.assertIn("rec->run.passedLeftAlive.clear();", body)
+        # The handles are the record's own numbers: read as guids before the stop, given anew after the start.
+        self.assertLess(body.index("ResolveHandle(rec->leader, unit.guid, guid)"), body.index('StopRun(*rec, nowMs, "replan")'))
+        self.assertLess(body.index("StartOutcome const started = StartRun("),
+                        body.index("HandleFor(started.rec->leader, leftAliveUnits[i], nowMs)"))
         self.assertLess(body.index("RunRec const replyRec = *rec;"), body.index("StartRun(leader, check.plan"))
         self.assertLess(body.index("StartRun(leader, check.plan"), body.index("started.rec->run.moveSkips ="))
         self.assertLess(body.index("started.rec->run.moveSkips ="), body.index("DungeonRun::CarryPassedLeftAlive("))
