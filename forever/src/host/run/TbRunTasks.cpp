@@ -361,7 +361,7 @@ void ReleaseItemWalk(Task const& task)
 }
 
 // An open task ended, however it ended: the opener is not left on the walk's stay (TbRunTasksPure.h EndOpenWalk). A player-led run's lead bot follows
-// its player like the rest. A player-tank guide gives no next move, so every verb's walk is given back there.
+// its player like the rest.
 void ReleaseOpenWalk(ObjectGuid owner, Task const& task)
 {
     RunRec const* const rec = task.ownerKind == OwnerKind::Run ? Find(owner) : nullptr;
@@ -380,8 +380,7 @@ void ReleaseOpenWalk(ObjectGuid owner, Task const& task)
                 !h3::ReleaseHopStay(bot, ObjectAccessor::FindPlayer(rec && rec->pl.guide ? rec->commander : owner)))
                 if (PlayerbotAI* ai = AiOf(bot))
                     ai->SetMovementStrategy("follow");
-        },
-        rec && rec->pl.guide);
+        });
 }
 
 void Finish(ObjectGuid owner, RunTasks& rt, Task const& task, bool ok, std::string const& code, std::string const& message, uint32 nowMs)
@@ -1032,9 +1031,6 @@ void EndRitual(ObjectGuid owner, RunTasks& rt, bool ok, std::string const& reaso
                     ai->DropQueuedMovementOrders();
                     if (!ai->IsJumping()) ai->StopMoving();
                 }
-                // A player-tank guide sends no next move: the participant follows its player again.
-                if (rec && rec->pl.guide)
-                    h3::ReleaseHopStay(bot, ObjectAccessor::FindPlayer(rec->commander));
             }
             RC::RitualHolds().ReleaseReserved(key, task.token);
         }

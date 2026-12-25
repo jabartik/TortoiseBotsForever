@@ -19,6 +19,8 @@ ORDERS = (RUN / "TbRunOrders.cpp").read_text()
 CMDS = (RUN / "TbRunCommands.cpp").read_text()
 TASKS = (RUN / "TbRunTasks.cpp").read_text()
 GLUE = (RUN / "TbRunPlayerLed.cpp").read_text()
+GUIDE = (RUN / "TbRunGuidePure.h").read_text()
+MIDBIND = (RUN / "TbRunMidBind.cpp").read_text()
 
 
 def func(text, signature):
@@ -131,7 +133,7 @@ class PlayerTankGuide(unittest.TestCase):
         for later in ("SyncBinding(", "TeleportStuckRevived(", "ReadFacts(", "Issue("):
             self.assertLess(branch, tick.index(later))
         guide = func(RUN_CPP, "void GuideRunTick(")
-        for never in ("Issue(", "Teleport", "StayParty", "DungeonRun::Tick", "PlayerLed::Tick", "SetTarget", "Attack"):
+        for never in ("Issue(", "Teleport", "StayParty", "DungeonRun::Tick", "PlayerLed::Tick", "SetTarget", "Attack("):
             self.assertNotIn(never, guide)
 
     def test_a_key_is_named_not_numbered(self):
@@ -140,8 +142,7 @@ class PlayerTankGuide(unittest.TestCase):
         name = func(RUN_CPP, "std::string GuideItemName(")
         self.assertIn("sObjectMgr->GetItemTemplate(item)", name)
         self.assertIn("GetName(LOCALE_enUS)", name)
-        self.assertIn("guide::Todo(PlayerLed::IsFight(step) || room || deed == guide::Deed::Event,", line)
-        self.assertIn("step.kind == ai::PlanStepKind::Loot, item, bots)", line)
+        self.assertIn("guide::Todo(false, step.kind == K::Loot, GuideItemName(step.item)", line)
 
     def test_the_bots_do_not_see_the_run(self):
         self.assertIn("if (!rec || Ended(*rec) || rec->pl.guide)", func(RUN_CPP, "RunRec* RunOfBot(Player* bot)"))
@@ -169,7 +170,7 @@ class PlayerTankGuide(unittest.TestCase):
 
 
 class GuideDeeds(unittest.TestCase):
-    """#1318: under the guide a bot does the plan's levers, talks and events, by the run's own order."""
+    """The guide delegates ordinary opens and reads the result of player interactions."""
 
     def test_only_the_guide_tick_reaches_it(self):
         # One call: GuideRunTick, which the switch ends (guide::EndReason) before anything else and which TickRun
@@ -179,13 +180,34 @@ class GuideDeeds(unittest.TestCase):
         self.assertLess(tick.index("guide::EndReason(PlayerTankGuideOn()"), tick.index("GuideStepAct("))
         self.assertIn("if (rec.pl.guide)\n    {\n        GuideRunTick(rec, nowMs);", RUN_CPP)
 
-    def test_the_runs_own_action_and_checks(self):
+    def test_only_safe_open_rows_reach_the_executor(self):
         act = func(RUN_CPP, "void GuideStepAct(")
-        for token in ("guide::Decide(", "guide::Order(", "Issue(rec, order, nowMs)", "tasks::LandingHostileAt(",
-                      "PartyGroupInCombat(player)", "sPlayerbotAIConfig.dungeonRunBotKeysForPlayers",
-                      "guide::OwnsBot(", "MovementOrderOf(", "tasks::OrderedSince(", "guide::Close(g)",
-                      'Note(rec, nowMs, "hook"'):
+        self.assertLess(act.index("if (!GuideBotOpens("), act.index("Issue(rec, order, nowMs)"))
+        for token in ('"open " +', "tasks::LandingHostileAt(", "PartyGroupInCombat(player)",
+                      "sPlayerbotAIConfig.dungeonRunBotKeysForPlayers", "guide::OwnsBot(",
+                      "MovementOrderOf(", "tasks::OrderedSince(", "guide::Close(g)"):
             self.assertIn(token, act)
+        for token in ('"gossip "', '"ritual "', '"use "', 'Note(rec, nowMs, "hook"'):
+            self.assertNotIn(token, act)
+        policy = func(GUIDE, "inline bool BotOpens(")
+        for token in ("K::Open", "openProof", "K::Hold", "K::Boss"):
+            self.assertIn(token, policy)
+
+    def test_manual_progress_is_read_before_the_guide_names_a_step(self):
+        tick = func(RUN_CPP, "void GuideRunTick(")
+        self.assertLess(tick.index("ReadGuideInteraction("), tick.index("guide::Update("))
+        read = func(MIDBIND, "guide::Progress ReadGuideInteraction(")
+        for token in ("kPlanFlagDeadNpcIsDone", "HoldDataReached(", "K::Boss", "P::Waiting"):
+            self.assertIn(token, read)
+        line = func(RUN_CPP, "std::string GuideLine(")
+        self.assertIn("guide::PlayerLine(", line)
+        self.assertIn("Progress::Active", func(GUIDE, "inline std::string PlayerLine("))
+
+    def test_missing_object_never_spends_a_try(self):
+        decide = func(GUIDE, "inline Act Decide(")
+        self.assertLess(decide.index("!o.present"), decide.index("a.failed = o.reply == 2"))
+        act = func(RUN_CPP, "void GuideStepAct(")
+        self.assertIn("o.present = object != nullptr", act)
 
     def test_a_dead_or_absent_player_calls_the_bot_back(self):
         tick = func(RUN_CPP, "void GuideRunTick(")
@@ -193,12 +215,11 @@ class GuideDeeds(unittest.TestCase):
         stop = func(RUN_CPP, "void GuideActStop(")
         self.assertIn("tasks::Cancel(rec.leader);", stop)
 
-    def test_every_walk_of_a_guide_is_given_back(self):
-        # A guide gives no next move: the stay a talk or use walk leaves would hold the bot there for good.
+    def test_the_opener_walk_is_given_back_to_the_player(self):
         release = func(TASKS, "void ReleaseOpenWalk(")
-        self.assertIn("rec && rec->pl.guide);", release)
+        self.assertIn("rec && rec->pl.guide ? rec->commander : owner", release)
         ritual = func(TASKS, "void EndRitual(")
-        self.assertIn("if (rec && rec->pl.guide)\n                    h3::ReleaseHopStay(bot, ObjectAccessor::FindPlayer(rec->commander));", ritual)
+        self.assertNotIn("rec->pl.guide", ritual)
 
 
 class PlayerLedTick(unittest.TestCase):

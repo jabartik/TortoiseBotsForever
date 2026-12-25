@@ -761,16 +761,15 @@ Off by default, and not yet proven live: `TortoiseBots.Run.PlayerTankGuide = 1`.
   itself. Kill a later pack and the steps you walked past (within 30 yd, same floor) count as passed (a door or a key is never
   passed); passed bosses and objects are named in chat. A pack you never came near stays the next one. `.bot run skip` goes on
   by hand. While anybody of the party is dead nothing moves. Only steps that ask something of you are named; a room that must be
-  clear is named by the nearest enemy left in it and closes by itself, walks and waits close at once.
-- **Levers, talks and events:** when the named step is to open or use something, talk to somebody or start an event, and you
-  stand within 30 yd of it (same floor), a bot of your party that is within 40 yd does it, by the same order and checks a run
-  uses, and one line says so. It does not go while anybody fights or an enemy that would wake stands at the spot. Do it
-  yourself if you like: the bot turns back. A bot that walks off with your own `.bot` order is left alone.
-- **When no bot can:** a locked door or other lock (with `AiPlayerbot.DungeonRunBotKeysForPlayers = 0`, the default), an
-  item nobody carries, a quest, enemies at the spot, or three failed tries: a line says what to click and where, at most every
-  30 s while you stand there. Do it, then `.bot run skip` if the run still names the step. Bots use objects only with group
-  loot or need before greed.
-- **Still yours:** loot, and waiting for a door that an event opens.
+  clear is named by the nearest enemy left in it and closes by itself. You walk the route at your own pace.
+- **Doors, levers and chests:** a nearby free bot can open ordinary ones while the party is out of combat and the spot
+  is safe. The guide waits for an object that appears late. You can open it yourself, and the bot turns back when the
+  guide sees it open. With `AiPlayerbot.DungeonRunBotKeysForPlayers = 0` (the default), you open locks yourself.
+  Bots use objects with group loot or need before greed.
+- **Events are yours:** you talk to people, use altars and summoning items, and start anything that may bring on a fight.
+  The guide tells you what to use and what follows. When the run can see that the event is already underway or done,
+  it stops asking you to start it. If the event resets after a wipe, the guide points you back to what starts it.
+  For a door that opens when an event ends, the guide tells you to wait for it. You pick up any items it asks you to loot.
 - **Ends:** `.bot run stop`, the last step, your logout, somebody else leading, the party disbanded, the key switched off.
 
 ### Player-led runs
