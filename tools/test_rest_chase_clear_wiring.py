@@ -141,7 +141,8 @@ class OneChaseHelper(unittest.TestCase):
         self.assertIn("IdleClearReachStopYd(range, inLos, sPlayerbotAIConfig.contactDistance))", base)
         self.assertNotIn("IdleClearReachHeld(ai, bot, target, chaseDist)", base)
         call = base.index("IdleClearReachHeld(ai, bot, target,")
-        self.assertGreater(call, base.index("chaseDist = std::max(chaseDist - sPlayerbotAIConfig.contactDistance, 0.0f);"))
+        self.assertLess(call, base.index("RunnerGuardStopsWalk("))
+        self.assertLess(call, base.index("DecideRunnerChaseAt("))
         self.assertLess(call, base.index("MoveIntoRange(target, chaseDist)"))
         self.assertLess(call, base.index("MoveNear(target, chaseDist)"))
         for cls in ("ReachMeleeAction", "ReachSpellAction"):
