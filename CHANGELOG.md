@@ -156,6 +156,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A hired or pool bot in your party keeps the best ammunition for its level (refilled out of combat below 200); these free stacks cannot be sold, traded, mailed or banked and are taken back at the end
 - Your own characters as bots get no free ammunition from the party or run refill; they say in party chat when they run low
 - `.bot summon` never takes a bot out of a running boss fight; `.bot dungeon` reads your talents alone
+- A bot waiting as a ghost names `.bot revive all` when you may use it on any dead bot in the party, not only on the one that speaks
 - `.bot summon` on a dead bot says in one sentence what helps; a released ghost far from you is brought to you and raised by the rules of `.bot revive`
 
 ### Classes

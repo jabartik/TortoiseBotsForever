@@ -67,6 +67,13 @@ class PartyGhostWiring(unittest.TestCase):
         self.assertIn("!event.GetOwner() && TortoiseBots::partyghost::Applies", self_res)
         self.assertIn("!PartyReviveSafeHere(bot)", self_res)
 
+    def test_the_line_names_revive_when_it_works_for_any_dead_bot(self):
+        src = read(ACTIONS + "ReviveFromCorpseAction.cpp")
+        tell = between(src, "void TellPartyGhostWait(", "bool SpawnInEmptyPhase(")
+        self.assertIn("for (Player* member : LiveGroupMembers(group))", tell)
+        self.assertIn("!member->IsAlive() && TortoiseBots::player::MayRevive(master, member)", tell)
+        self.assertIn("partyghost::WaitLine(canRevive)", tell)
+
     def test_key_is_off_by_default(self):
         self.assertIn('GetBoolDefault("AiPlayerbot.PlayerGraveyardRevive", false)', read("ai/playerbot/PlayerbotAIConfig.cpp"))
         self.assertIn("AiPlayerbot.PlayerGraveyardRevive = 0", read("forever/conf/aiplayerbot.conf.dist"))
