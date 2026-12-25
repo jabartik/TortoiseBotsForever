@@ -679,6 +679,9 @@ h3::Rec RunRecord(RunRec const& rec, uint32 nowMs)
     uint32 const skips = rec.run.moveSkips + uint32(rec.run.passedLeftAlive.size());
     if (skips)
         out.N("skips", skips);
+    // Pack walkers the run left alive (DungeonRun::Run::leftBehind): no key for none.
+    if (!rec.run.leftBehind.empty())
+        out.N("left_behind", uint32(rec.run.leftBehind.size()));
     uint32 const until = rec.endedMs ? rec.endedMs : nowMs;
     out.N("elapsed", until >= rec.startedMs ? (until - rec.startedMs) / 1000u : 0u);
     // why= only when the run is paused (the run's own note says why) or stopped (the reason it was given), as addendum A5 does for `ready`.

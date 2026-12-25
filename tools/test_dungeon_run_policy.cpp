@@ -69503,7 +69503,29 @@ static void TestPackPatrolIsLeftWhenTheRestIsDead()
         walker.posRead = true;
         walker.x = walkerYd;
         f.stepPackSpawns = {dead, walker};
+        OwnUnitFact killed;
+        killed.guid = 0x100;
+        killed.entry = 100;
+        killed.spawnId = 100;
+        killed.state = OwnUnitState::Dead;
+        f.stepFightRead = true;
+        f.stepFightUnits = {killed};
         return f;
+    };
+    // A run whose pass has pulled step `step`; with `dead`, a unit of the pack has died in its fight since.
+    auto const pulled = [](DungeonPlan const& p, std::size_t step = 0, bool dead = true)
+    {
+        Run r = Start(&p, step);
+        r.pulls = 1;
+        if (dead)
+        {
+            OwnUnitFact& killed = r.stepFightLast[0x100];
+            killed.guid = 0x100;
+            killed.entry = 100;
+            killed.spawnId = 100;
+            killed.state = OwnUnitState::Dead;
+        }
+        return r;
     };
     auto const events = [](Run const& r)
     {
@@ -69518,6 +69540,7 @@ static void TestPackPatrolIsLeftWhenTheRestIsDead()
     for (bool forty : {false, true}) // five members or forty without a raid binding: nothing counts them
     {
         Run r = Start(&plan, 0);
+        r.pulls = 1;
         Facts f = out;
         if (forty)
             f.total = f.alive = 40;
@@ -69526,12 +69549,18 @@ static void TestPackPatrolIsLeftWhenTheRestIsDead()
         CHECK(r.note.find("pack cleared; left: patrol 101 (47.0 yd out)") != std::string::npos);
         CHECK(events(r).size() == 1 && events(r)[0].find("left: patrol 101 spawn 101 ") == 0);
         CHECK(r.passedLeftAlive.empty() && SkipCount(r).empty() && !r.notCleared.count(0));
+        // The end report counts and names him, and a replan keeps it.
+        CHECK(LeftBehindReport(r) == "left behind: 1, 101 (step 1)");
+        CHECK(DoneNote(r).find("left behind: 1, 101 (step 1)") != std::string::npos);
+        Run restarted = Start(&plan, 1);
+        CarryPassedLeftAlive(restarted, r);
+        CHECK(LeftBehindReport(restarted) == "left behind: 1, 101 (step 1)");
     }
 
     // The rule alone, row by row: true when the walker is left.
-    auto const left = [&plan](Facts const& f, bool playerLed = false)
+    auto const left = [&plan, &pulled](Facts const& f, bool playerLed = false)
     {
-        Run r = Start(&plan, 0);
+        Run r = pulled(plan);
         r.playerLed = playerLed;
         PackPatrolLeftTick(r, f);
         CHECK(r.passed.count(0x101) == r.patrolLeft.count(0x101));
@@ -69576,8 +69605,8 @@ static void TestPackPatrolIsLeftWhenTheRestIsDead()
         f = out; // ... or is not read
         f.stepPackSpawns[0].unread = true;
         CHECK(!left(f));
-        f = out; // nothing of the pack has died: a patrol row waiting for its patrol
-        f.stepPackSpawns.erase(f.stepPackSpawns.begin());
+        f = out; // the lead bot is not at the row
+        f.leadX = -(radius + 1.0f);
         CHECK(!left(f));
         f = out; // another open unit in the radius
         f.units = {Unit(0x200, 100, 5.0f)};
@@ -69622,9 +69651,107 @@ static void TestPackPatrolIsLeftWhenTheRestIsDead()
         CHECK(needed(p));
     }
 
+    // No pull of this pass, or no death since it: today's wait.
+    {
+        Run r = pulled(plan);
+        r.pulls = 0; // somebody else killed it, before the row was fought
+        PackPatrolLeftTick(r, out);
+        CHECK(r.patrolLeft.empty());
+        r.pulls = 1; // the pull comes after that death: it is no death of this fight
+        PackPatrolLeftTick(r, out);
+        CHECK(r.patrolLeft.empty());
+        OwnUnitFact second = r.stepFightLast[0x100];
+        second.guid = 0x102;
+        second.spawnId = 0;
+        r.stepFightLast[second.guid] = second;
+        PackPatrolLeftTick(r, out);
+        CHECK(r.patrolLeft.count(0x101));
+
+        Run none = pulled(plan, 0, false); // pulled, nothing has died: a patrol row waiting for its patrol
+        PackPatrolLeftTick(none, out);
+        CHECK(none.patrolLeft.empty());
+    }
+    // A patrol of four, one killed, then a wipe: the three are not left, before or after the row is pulled again.
+    {
+        Facts four = out;
+        for (std::uint32_t id : {102u, 103u})
+        {
+            UnitFact u = four.patrollers.front();
+            u.guid = 0x100 + id;
+            u.spawnId = id;
+            four.patrollers.push_back(u);
+            PackSpawnFact p = four.stepPackSpawns[1];
+            p.guid = 0x100 + id;
+            p.spawnId = id;
+            four.stepPackSpawns.push_back(p);
+        }
+        Run r = pulled(plan);
+        ResetStep(r); // the wipe's own order: the step starts over, then the regroup
+        BeginRegroup(r);
+        r.regroup = false;
+        PackPatrolLeftTick(r, four);
+        CHECK(r.patrolLeft.empty() && r.passed.empty());
+        r.pulls += 1;
+        PackPatrolLeftTick(r, four);
+        CHECK(r.patrolLeft.empty() && r.passed.empty());
+        PackPatrolLeftTick(r, out); // even the last of them: nothing has died since the new pull
+        CHECK(r.patrolLeft.empty());
+    }
+    // A regroup for one death does not reset the step: the pull and the pack's death still count.
+    {
+        Run r = pulled(plan);
+        BeginRegroup(r);
+        PackPatrolLeftTick(r, out);
+        CHECK(r.patrolLeft.empty()); // not while it runs
+        r.regroup = false;
+        PackPatrolLeftTick(r, out);
+        CHECK(r.patrolLeft.count(0x101));
+    }
+    // Two walkers far out are no stray: neither is left. One at most on a step.
+    {
+        Facts two = out;
+        UnitFact u = two.patrollers.front();
+        u.guid = 0x102;
+        u.spawnId = 102;
+        two.patrollers.push_back(u);
+        PackSpawnFact p = two.stepPackSpawns[1];
+        p.guid = 0x102;
+        p.spawnId = 102;
+        two.stepPackSpawns.push_back(p);
+        Run r = pulled(plan);
+        PackPatrolLeftTick(r, two);
+        CHECK(r.patrolLeft.empty() && r.passed.empty());
+        PackPatrolLeftTick(r, out);
+        CHECK(r.patrolLeft.size() == 1);
+        PackPatrolLeftTick(r, two);
+        CHECK(r.patrolLeft.size() == 1 && !r.passed.count(0x102));
+    }
+    // He walks back in before the step ends: out of `passed` and off the report.
+    {
+        Run r = pulled(plan);
+        PackPatrolLeftTick(r, out);
+        CHECK(r.patrolLeft.count(0x101) && r.leftBehind.size() == 1);
+        PackPatrolLeftTick(r, facts(radius + 15.5f));
+        CHECK(r.patrolLeft.count(0x101));
+        Facts back = facts(radius + 14.5f);
+        back.anyInCombat = true; // during a fight as well
+        PackPatrolLeftTick(r, back);
+        CHECK(!r.passed.count(0x101) && r.patrolLeft.empty() && r.leftBehind.empty() && LeftBehindReport(r).empty());
+    }
+    // A step resumed from a deferral asks for a new pull.
+    {
+        Run r = pulled(plan);
+        Run::DeferredOpen kept;
+        SaveDeferredCounters(r, kept);
+        ResetStep(r);
+        RestoreDeferredCounters(r, kept);
+        PackPatrolLeftTick(r, out);
+        CHECK(r.pulls == 1 && r.patrolLeft.empty());
+    }
+
     // He fights the party again: out of `passed`, the step's to fight.
     {
-        Run r = Start(&plan, 0);
+        Run r = pulled(plan);
         PackPatrolLeftTick(r, out);
         Facts f = out;
         f.anyInCombat = true;
@@ -69652,13 +69779,20 @@ static void TestPackPatrolIsLeftWhenTheRestIsDead()
         body.guid = 0x101;
         body.entry = 101;
         f.standPullOwnBodies = {body};
+        f.leadX = -12259.0f; // the lead bot at the row
+        f.leadY = -1487.0f;
+        f.leadZ = kPatrolPullFloorZ;
+        f.stepFightRead = true;
+        f.stepFightUnits = facts(90.0f).stepFightUnits;
         SetTuning(on);
         Run r = Start(&stand, 1);
+        r.pulls = 1;
         Tick(r, f);
         CHECK(r.state == State::Running && r.step == 2);
         CHECK(r.note.find("left: patrol 101") != std::string::npos);
         SetTuning(saved);
         Run off = Start(&stand, 1);
+        off.pulls = 1;
         Tick(off, f);
         CHECK(off.step == 1);
     }
