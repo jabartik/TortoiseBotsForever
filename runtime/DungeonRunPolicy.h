@@ -877,11 +877,10 @@ constexpr std::uint32_t kDeadFightDropMs = 30000;  // a bot in combat that fight
 constexpr std::uint32_t kStaleConfirmMs = 3000;      // ... and it must stand this long without a break before a wait_object is finished over it
 constexpr std::uint32_t kRestCapMs = 120000;
 static_assert(RunTuning{}.restCapMs == kRestCapMs, "TortoiseBots.Run.RestCapSec default is kRestCapMs");
-// TortoiseBots.Run.RestWalksToPoint: a rest row with a point farther than kRestWalkMinYd from the tank walks the tank
-// there first (the normal move row's walk and arrival rule) before resting. A point farther than kRestWalkMaxYd is a
-// stale row point (Stratholme living 0/69 lies 152 yd off): the party rests where it stands with the event note.
 constexpr float kRestWalkMinYd = 5.0f;
 constexpr float kRestWalkMaxYd = 45.0f;
+constexpr float kRestWalkLongMaxYd = 120.0f;
+constexpr float kRestWalkRecheckYd = 40.0f;
 // The rest cap extension (TortoiseBots.Run.RestCapExtend): a full-flag rest row's cap waits on while nobody fights
 // the party, no hostile holds a member within its aggro reach and every short reading rose since one window ago, to
 // a hard cap of 3 x the rest cap (TortoiseBots.Run.RestCapSec). The window is the age of the readings a still-recovering
@@ -4081,11 +4080,12 @@ struct Run
     bool leadWalkReset = false;
     // TortoiseBots.Run.RestWalksToPoint: the walk to a `rest` row's own point before the rest begins. restWalkOn: the
     // read or walk for this step is under way; restWalkRefused: the row rests where the party stands (arrived, no
-    // path, a pack on the way, a point over kRestWalkMaxYd, or the walk's limit spent), no retry this step; restWalkWanted: the host read the way
+    // path, a pack on the way, a stale point, or the walk's limit spent), no retry this step; restWalkWanted: read the way
     // next tick; restWalkPauseGuard/restWalkPauseHit: inside that WalkTo a pause is turned into the row's fallback.
     bool restWalkOn = false;
     bool restWalkRefused = false;
     std::size_t restWalkWanted = static_cast<std::size_t>(-1);
+    float restWalkLastReadYd = 0.0f; // distance to the point at the last route read, 0 for a short walk
     bool restWalkPauseGuard = false;
     bool restWalkPauseHit = false;
     bool stepRested = false; // a `rest` step has had its gate
@@ -8793,6 +8793,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.restWalkOn = false;
     r.restWalkRefused = false;
     r.restWalkWanted = static_cast<std::size_t>(-1);
+    r.restWalkLastReadYd = 0.0f;
     r.restWalkPauseGuard = false;
     r.restWalkPauseHit = false;
     r.orderSent = false;
@@ -63423,13 +63424,20 @@ inline bool PullStepCapTick(Run& r, const Facts& f, const PlanStep& s)
     return true;
 }
 
-// With TortoiseBots.Run.RestWalksToPoint or kPlanFlagExact, a `rest` row whose point lies farther than kRestWalkMinYd
-// and at most kRestWalkMaxYd from the tank walks the tank there first, with the ordinary move walk and arrival rule
-// (WalkTo), before the rest begins. The host read answers next tick with a path to the point and whether a sleeping
-// pack's waking reach plus kLiveHostileMarginYd meets the way. No path, a pack on the way, a point over
-// kRestWalkMaxYd (a stale plan point) or a walk that would hit its normal limit rests the party where it stands with
-// one run event, never a pause. A fight goes first (the fight block returns before this helper), then the walk goes
-// on. Rest starts immediately for rows without a point, points within 5 yd, events, dead members and player-led parties.
+inline bool RestWalkHasNearPriorPoint(const Run& r, const PlanStep& rest)
+{
+    if (!r.plan || r.step >= r.plan->steps.size())
+        return false;
+    for (std::size_t i = r.step; i > 0; --i)
+    {
+        const PlanStep& prior = r.plan->steps[i - 1];
+        if (prior.x != 0.0f || prior.y != 0.0f || prior.z != 0.0f)
+            return ai::PlanDistance(prior.x, prior.y, prior.z, rest.x, rest.y, rest.z) <= kRestWalkMaxYd;
+    }
+    return false;
+}
+
+// A fight goes first: the fight block returns before this helper, so the walk can resume when the fight ends.
 inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, bool wipeReturnComing,
     std::string& order)
 {
@@ -63471,15 +63479,21 @@ inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::
         r.runEvents.push_back(std::move(event));
         return false;
     };
-    if (!r.restWalkOn)
+    float const yd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z);
+    bool const recheck = r.restWalkWanted != r.step && r.restWalkLastReadYd - yd >= kRestWalkRecheckYd;
+    if (!r.restWalkOn || recheck)
     {
-        float const yd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z);
-        if (yd <= kRestWalkMinYd)
-            return false;
-        if (yd > kRestWalkMaxYd)
-            return giveUp("the rest point is " + Num(yd) + " yd away (over " + Num(kRestWalkMaxYd) +
-                " yd, a stale plan point)");
-        r.restWalkOn = true;
+        if (!r.restWalkOn)
+        {
+            if (yd <= kRestWalkMinYd)
+                return false;
+            bool const longWalk = yd > kRestWalkMaxYd;
+            if (longWalk && (yd > kRestWalkLongMaxYd || !RestWalkHasNearPriorPoint(r, s)))
+                return giveUp("the rest point is " + Num(yd) + " yd away (over " + Num(kRestWalkMaxYd) +
+                    " yd, a stale plan point)");
+            r.restWalkLastReadYd = longWalk ? yd : 0.0f;
+            r.restWalkOn = true;
+        }
         r.restWalkWanted = r.step;
         r.note = "looking for the way to the rest point of " + step;
         return true;
@@ -63503,6 +63517,8 @@ inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::
                     " + margin " + Num(kLiveHostileMarginYd) + " yd)");
             return giveUp("the way could not be read clear of packs");
         }
+        if (r.restWalkLastReadYd > 0.0f)
+            r.restWalkLastReadYd = yd;
     }
     r.note = "walking to the rest point of " + step;
     r.restWalkPauseGuard = true;

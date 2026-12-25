@@ -190,11 +190,14 @@ not a `pull` with 8192, and flag 268435456 on a row that is not a `pull` with 81
 | `33554432` | `hold` | Crew guard (needs `item`, the key NPC's creature entry, the data done condition `8` and unit `entries`): the event has friendly NPCs the party defends (Zul'Farrak's pyramid: Sergeant Bly's freed crew). A hostile unit on a friendly NPC of the event, within 10 yd of it, while that NPC stands within the radius + 4 yd of the spot, is fought at once even outside the radius (not left for the 120 s sweep); the tank's fight leash lets it stand within 15 yd of such a fight (never more than the radius + 10 yd from the spot, and for 6 s after the last unit on the crew, when the tank took its aggro). A unit attacking the key NPC counts whatever its entry. The row's unit read and its sweep tiers (120 s / 240 s) stay within radius + 10 yd of the spot (the other data holds read out to 50 yd), and its sweep fights keep the fight leash on. The key NPC (`item`, Weegli Blastfuse 7607 on the pyramid) is read from this hold to the plan's gossip row for the same entry, and only while the lead bot is alive on the plan's map within 300 yd of the spot (a wiped party's ghost or a lead revived at the entrance reads nobody and counts nothing): once he was seen alive, the corpse of that creature pauses the run at once with "Weegli Blastfuse is dead: the End Door cannot be opened (respawn in about 5 h)", and 30 s of reads that find nobody pause it with a "gone from the world" note (each once; `resume` goes on). A unit on the key NPC is the tank's first pick, in a fight too. |
 | `262144` | `boss` | Never waive this boss: he pauses the run when still alive or not found, as before (his death gates a door or an event). The loader sets it by itself on a boss whose own leg reaches an `open`, `open_proof`, `wait_object` or `use_on` step before the leg's next `pull` or `boss` (the plan's order says the door opens on his death). A gate in a later leg is kept by the loader's required-boss list, keyed by plan and boss entry so a plan re-export cannot drop it: Molten Core's Baron Geddon (his rune stands after Golemagg) and Wailing Caverns' Mutanus (a summoned final boss). |
 
-With `RestWalksToPoint` enabled or flag `64` on the row, the tank walks to a rest point over 5 yd and at most 45 yd
-away, with the party following. The usual move arrival rule applies (3 yd, or 6 yd if stalled). A missing path,
-a sleeping pack whose waking reach plus 8 yd meets the path, a point over 45 yd away, or a walk that times out
-starts the rest in place and records `rest-walk-skipped`. A missing point, a point within 5 yd, a scripted event,
-a dead member, or a player-led run also starts the rest in place.
+With `RestWalksToPoint` enabled or flag `64` on the row, the tank walks to a rest point over 5 yd and up to 45 yd away.
+For a point over 45 yd and up to 120 yd, the nearest earlier step with a point must be within 45 yd of the rest point.
+The route is checked before the first move and again after every 40 yd the tank gets closer on a longer walk.
+The tank waits for each check before getting another move order. A fight takes priority.
+The party follows the tank, and the usual move arrival rule applies (3 yd, or 6 yd if stalled).
+The party rests in place and records `rest-walk-skipped` if the point fails the distance rules, the path is missing,
+the scan cannot clear the path, a sleeping pack's waking reach plus 8 yd meets the path, or the walk times out.
+The party also rests in place for a missing point, a point within 5 yd, a scripted event, a dead member, or a player-led run.
 
 ### Step kinds
 

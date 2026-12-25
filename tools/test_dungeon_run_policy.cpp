@@ -128383,24 +128383,35 @@ static void TestRestWalkSleepingPackNoPointStandPointAndKeyOff()
     }
 }
 
-// TortoiseBots.Run.RestWalksToPoint: a point more than 45 yd away is a stale plan point (Stratholme living 0/69 lies
-// 152 yd off): the party rests where it stands with the one event naming the distance.
-static void TestRestWalkPointOver45YdRestsWhereItStands()
+static void TestRestWalkShortPointNeedsOnlyOneRead()
 {
-    // 45 yd is the last distance walked to.
+    RestWalkKeyGuard guard(true);
+    for (float const pointX : {40.0f, 45.0f})
     {
-        RestWalkKeyGuard guard(true);
-        DungeonPlan plan = RestWalkPlan(45.0f, 0.0f, 0.0f);
-        Run r = Start(&plan);
-        Facts f = RestWalkFacts(0.0f);
-        CHECK(Tick(r, f).empty());
-        CHECK(r.restWalkOn && r.restWalkWanted == 0 && CountEvents(r, "rest-walk-skipped") == 0);
-    }
-    for (float const pointX : {45.1f, 152.0f})
-    {
-        RestWalkKeyGuard guard(true);
         DungeonPlan plan = RestWalkPlan(pointX, 0.0f, 0.0f);
         Run r = Start(&plan);
+        Facts f = RestWalkFacts(0.0f);
+        CHECK(Tick(r, f).empty() && r.restWalkWanted == 0);
+        f.restWalkRead = true;
+        f.restWalkFor = 0;
+        f.restWalkPathOk = true;
+        CHECK(Tick(r, f) == MoveOrder(pointX, 0.0f, 0.0f, false));
+        f = RestWalkFacts(pointX);
+        CHECK(Tick(r, f) == "rest" && CountEvents(r, "rest-walk-skipped") == 0);
+    }
+}
+
+static void TestRestWalkLongStalePointsRestInPlace()
+{
+    RestWalkKeyGuard guard(true);
+    for (float const pointX : {45.1f, 60.0f, 90.0f, 130.0f})
+    {
+        DungeonPlan plan = RestWalkPlan(pointX, 0.0f, 0.0f);
+        if (pointX == 90.0f)
+            plan.steps.insert(plan.steps.begin(), {Step(PlanStepKind::Move, 80.0f), Step(PlanStepKind::Move, 20.0f)});
+        if (pointX == 130.0f)
+            plan.steps.insert(plan.steps.begin(), Step(PlanStepKind::Move, 120.0f));
+        Run r = Start(&plan, plan.steps.size() - 2);
         Facts f = RestWalkFacts(0.0f);
         CHECK(Tick(r, f) == "rest");
         CHECK(r.phase == Phase::Rest && r.state == State::Running && r.stepRested);
@@ -128409,9 +128420,75 @@ static void TestRestWalkPointOver45YdRestsWhereItStands()
         bool named = false;
         for (const Run::EventNote& e : r.runEvents)
             if (e.name == "rest-walk-skipped")
-                named = e.why.find("45") != std::string::npos && e.why.find("stands") != std::string::npos;
+                named = e.why.find("(over 45.0 yd, a stale plan point)") != std::string::npos &&
+                    e.why.find(Num(pointX)) != std::string::npos;
         CHECK(named);
     }
+}
+
+static void TestRestWalkLongPointReadsAgainAndStopsForPack()
+{
+    for (bool const enabled : {true, false})
+    {
+        RestWalkKeyGuard guard(enabled);
+        DungeonPlan plan = RestWalkPlan(60.0f, 0.0f, 0.0f, enabled ? 0 : ai::kPlanFlagExact);
+        plan.steps.insert(plan.steps.begin(), {Step(PlanStepKind::Move, 15.0f), Step(PlanStepKind::Rest)});
+        Run r = Start(&plan, 2);
+        Facts f = RestWalkFacts(0.0f);
+        CHECK(Tick(r, f).empty() && r.restWalkWanted == 2 && !r.stepRested);
+        CHECK(Tick(r, f).empty() && r.restWalkWanted == 2);
+        f.restWalkRead = true;
+        f.restWalkFor = 2;
+        f.restWalkPathOk = true;
+        CHECK(Tick(r, f) == "move 60.0 0.0 0.0");
+
+        f.leadX = 39.0f;
+        CHECK(Tick(r, f).empty() && r.restWalkWanted == static_cast<std::size_t>(-1));
+        f.leadX = 40.0f;
+        CHECK(Tick(r, f).empty() && r.restWalkWanted == 2);
+        f.restWalkRead = false;
+        CHECK(Tick(r, f).empty() && r.restWalkWanted == 2 && !r.stepRested);
+        f.restWalkRead = true;
+        f.restWalkBlocked = true;
+        f.restWalkBlockEntry = 1234;
+        CHECK(Tick(r, f) == "rest" && !r.restWalkOn && r.restWalkRefused);
+        CHECK(CountEvents(r, "rest-walk-skipped") == 1);
+        CHECK(std::any_of(r.runEvents.begin(), r.runEvents.end(), [](const Run::EventNote& e)
+        {
+            return e.name == "rest-walk-skipped" && e.why.find("a sleeping pack 1234") != std::string::npos;
+        }));
+    }
+}
+
+static void TestRestWalkLongPointRechecksEvery40Yd()
+{
+    DungeonPlan plan = RestWalkPlan(120.0f, 0.0f, 0.0f);
+    plan.steps.insert(plan.steps.begin(), Step(PlanStepKind::Move, 100.0f));
+    Facts f = RestWalkFacts(0.0f);
+    {
+        RestWalkKeyGuard guard(false);
+        Run r = Start(&plan, 1);
+        CHECK(Tick(r, f) == "rest" && !r.restWalkOn);
+        CHECK(r.restWalkWanted == static_cast<std::size_t>(-1) && CountEvents(r, "rest-walk-skipped") == 0);
+    }
+    RestWalkKeyGuard guard(true);
+    Run r = Start(&plan, 1);
+    CHECK(Tick(r, f).empty() && r.restWalkWanted == 1);
+    f.restWalkRead = true;
+    f.restWalkFor = 1;
+    f.restWalkPathOk = true;
+    CHECK(Tick(r, f) == "move 120.0 0.0 0.0");
+    for (float const leadX : {40.0f, 80.0f})
+    {
+        f.leadX = leadX;
+        f.restWalkRead = false;
+        CHECK(Tick(r, f).empty() && r.restWalkWanted == 1);
+        f.restWalkRead = true;
+        Tick(r, f);
+        CHECK(r.restWalkWanted == static_cast<std::size_t>(-1) && !r.stepRested);
+    }
+    f = RestWalkFacts(118.0f);
+    CHECK(Tick(r, f) == "rest" && CountEvents(r, "rest-walk-skipped") == 0);
 }
 
 static void TestRestWalkRefusedMoveRestsAndPathRule()
@@ -131385,7 +131462,10 @@ int main()
     TestRestWalkFightGoesFirstThenWalkGoesOn();
     TestRestWalkSkipsEventsDeadAndPlayers();
     TestRestWalkSleepingPackNoPointStandPointAndKeyOff();
-    TestRestWalkPointOver45YdRestsWhereItStands();
+    TestRestWalkShortPointNeedsOnlyOneRead();
+    TestRestWalkLongStalePointsRestInPlace();
+    TestRestWalkLongPointReadsAgainAndStopsForPack();
+    TestRestWalkLongPointRechecksEvery40Yd();
     TestRestWalkRefusedMoveRestsAndPathRule();
     RetryRefusedMoveCases();
     std::cout << "test_dungeon_run_policy: ok\n";
