@@ -107,6 +107,14 @@ class PetHoldWiring(unittest.TestCase):
         self.assertIn("WalkWakesIdlePack(", execute)
         self.assertNotIn("MoveOutCollisionRouteRefused(", execute)
 
+    def test_a_core_sent_pet_is_stopped_when_its_remaining_walk_wakes(self):
+        supervise = body(ATTACK_CPP, "void ai::PetIdleHoldSupervise(PlayerbotAI* ai, Player* bot)")
+        self.assertIn("IdlePetHoldSeenVictim()", supervise)
+        self.assertIn("NoteIdlePetHoldSeenVictim(", supervise)
+        self.assertIn("victimGuid != seenVictim", supervise)
+        self.assertIn("PetAttackIdleStepWakes(ai, bot, pet, petVictim)", supervise)
+        self.assertIn("IdlePetHoldSeenVictim", PLAYERBOT_H)
+
     def test_release_paths_are_wired(self):
         supervise = body(ATTACK_CPP, "void ai::PetIdleHoldSupervise(PlayerbotAI* ai, Player* bot)")
         for event in ("PetIdleHoldEvent::KeyOff", "PetIdleHoldEvent::RunEnd", "PetIdleHoldEvent::FightOver",

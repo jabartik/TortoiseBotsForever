@@ -1527,6 +1527,7 @@ protected:
     // follow; its former stance is saved per bot and comes back on the policy's release paths (PetIdleHoldPolicy.h).
     ai::PetIdleHoldState idlePetHold_;
     ObjectGuid idlePetHoldTarget_;
+    ObjectGuid idlePetHoldSeenVictim_;
     int idlePetHoldStance_ = kNoSavedStance;
     ObjectGuid idlePetHoldGuid_;
     // The pet of the player's last explicit pet order (NotePlayerPetOrder); empty after a follow order.
@@ -1561,6 +1562,8 @@ public:
     ObjectGuid const& IdlePetHoldTarget() const { return idlePetHoldTarget_; }
     void NoteIdlePetHoldTarget(ObjectGuid const& target) { idlePetHoldTarget_ = target; }
     ObjectGuid const& IdlePetHoldPetGuid() const { return idlePetHoldGuid_; }
+    ObjectGuid const& IdlePetHoldSeenVictim() const { return idlePetHoldSeenVictim_; }
+    void NoteIdlePetHoldSeenVictim(ObjectGuid const& victim) { idlePetHoldSeenVictim_ = victim; }
     // The stance a save or a death writes for the pet: the one the holds kept (leash, then charm, then pull), set on the pet while the
     // park stays on, so the supervise parks it again. keepLiveHold (the core's autosave): a live pull or charm hold keeps the pet passive
     // and nothing is written.

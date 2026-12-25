@@ -304,9 +304,6 @@ bool PetAttackIdleStepWakes(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target
     std::uint64_t const targetKey = TortoiseBots::guid::Key(target->GetGUID());
     auto const key = std::make_pair(petKey, targetKey);
     std::uint32_t const now = WorldTimer::getMSTime();
-    auto const it = notes.find(key);
-    if (it != notes.end() && now - it->second.atMs < 1000)
-        return it->second.wakes;
     ai::StandPullWalkPoint const hit = ai::StandPullMeleeHitSpot(pet->GetPositionX(), pet->GetPositionY(),
         pet->GetPositionZ(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
         sPlayerbotAIConfig.meleeDistance);
@@ -314,6 +311,9 @@ bool PetAttackIdleStepWakes(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target
     bool wakes = false;
     if (ai::MoveOutCollisionWalkNeeded(at, hit))
     {
+        auto const it = notes.find(key);
+        if (it != notes.end() && now - it->second.atMs < 1000)
+            return it->second.wakes;
         std::vector<ai::StandPullIdlePack> packs;
         ai::CollisionIdlePacksRead(ai, bot, packs);
         packs.erase(std::remove_if(packs.begin(), packs.end(),
@@ -444,24 +444,40 @@ void ai::PetIdleHoldSupervise(PlayerbotAI* ai, Player* bot)
     if (!ai || !bot || !bot->IsInWorld())
         return;
     Pet* pet = bot->GetPet();
+    Unit* const petVictim = pet && pet->IsAlive() && pet->IsInWorld() ? pet->GetVictim() : nullptr;
+    bool const petVictimLive = petVictim && petVictim->IsAlive() && petVictim->IsInWorld();
+    ObjectGuid const victimGuid = petVictimLive ? petVictim->GetGUID() : ObjectGuid();
+    ObjectGuid const seenVictim = ai->IdlePetHoldSeenVictim();
+    ai->NoteIdlePetHoldSeenVictim(victimGuid);
     PetIdleHoldState& st = ai->IdlePetHold();
     if (!ai->IsIdlePetHoldParked())
     {
         if (st.expiredTarget != 0 && (!ai::ClearOfIdleStepsOn(bot) || !bot->IsInCombat()))
             ai::PetIdleHoldApply(ai, bot, pet, nullptr,
                 ai::ClearOfIdleStepsOn(bot) ? PetIdleHoldEvent::FightOver : PetIdleHoldEvent::KeyOff, false, false, false);
-        // The core's own melee send (Unit::Attack -> OwnerAttacked): hold before the engine arms the attack this tick.
-        if (st.expiredTarget == 0 && ai::ClearOfIdleStepsOn(bot) && bot->IsAlive() && bot->IsInCombat() &&
-            pet && pet->IsAlive() && pet->IsInWorld() && !pet->GetVictim() &&
-            pet->GetReactState() != REACT_PASSIVE && !ai->PlayerPetOrdered(pet->GetGUID()))
+        if (ai::ClearOfIdleStepsOn(bot) && bot->IsAlive() && pet && pet->IsAlive() && pet->IsInWorld())
         {
-            Unit* target = bot->GetVictim();
-            if (!target || !target->IsAlive() || !target->IsInWorld())
-                target = ai->GetAiObjectContext()
-                    ? ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get() : nullptr;
-            if (target && target->IsAlive() && target->IsInWorld() && bot->IsValidAttackTarget(target) &&
-                !ai::StandPullPlayerOrdered(ai, target) && PetAttackIdleStepWakes(ai, bot, pet, target))
-                ai::PetIdleHoldApply(ai, bot, pet, target, PetIdleHoldEvent::Refused, false, false, false);
+            // The core's own melee send (Unit::Attack -> OwnerAttacked): hold before the engine arms the attack this tick.
+            if (bot->IsInCombat() && !petVictim && pet->GetReactState() != REACT_PASSIVE &&
+                !ai->PlayerPetOrdered(pet->GetGUID()))
+            {
+                Unit* target = bot->GetVictim();
+                if (!target || !target->IsAlive() || !target->IsInWorld())
+                    target = ai->GetAiObjectContext()
+                        ? ai->GetAiObjectContext()->GetValue<Unit*>("current target")->Get() : nullptr;
+                if (target && target->IsAlive() && target->IsInWorld() && bot->IsValidAttackTarget(target) &&
+                    !ai::StandPullPlayerOrdered(ai, target) &&
+                    st.expiredTarget != TortoiseBots::guid::Key(target->GetGUID()) &&
+                    PetAttackIdleStepWakes(ai, bot, pet, target))
+                    ai::PetIdleHoldApply(ai, bot, pet, target, PetIdleHoldEvent::Refused, false, false, false);
+            }
+            // A pet the core sent on its own (after a kill, on damage, on a melee start): stop it while its remaining walk
+            // still wakes a pack. A pet already on its target before this tick is left alone.
+            if (petVictimLive && victimGuid != seenVictim && !ai->PlayerPetOrdered(pet->GetGUID()) &&
+                !ai::StandPullPlayerOrdered(ai, petVictim) && bot->IsValidAttackTarget(petVictim) &&
+                st.expiredTarget != TortoiseBots::guid::Key(victimGuid) &&
+                PetAttackIdleStepWakes(ai, bot, pet, petVictim))
+                ai::PetIdleHoldApply(ai, bot, pet, petVictim, PetIdleHoldEvent::Refused, false, false, false);
         }
         return;
     }
