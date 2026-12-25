@@ -772,6 +772,17 @@ class WanderTests(unittest.TestCase):
         f = self.c10(steps, units, spawns, paths, movement=movement)
         self.assertEqual([x.severity for x in f], ['hit'])
 
+    def test_follower_of_a_standing_leader_keeps_its_own_path(self):
+        steps, units, spawns, paths = self.lap()
+        spawns.append(spawn(30, 103, 0, 8, 0))                   # its formation leader stands
+        movement = dict(self.SPEEDS, formations=[(30, 30, 515), (30, 9, 515)])
+        f = self.c10(steps, units, spawns, paths, movement=movement)
+        self.assertEqual([x.severity for x in f], ['hit'])
+
+    def test_cli_wanderers_refuses_mysql_it_would_not_read(self):
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(SystemExit):
+            S.main(['--wanderers', '--mysql', 'false', '--out', d])
+
     def test_no_speeds_means_no_round_time(self):
         movement = dict(self.SPEEDS, speeds={})
         f = self.c10(*self.lap(), movement=movement)
