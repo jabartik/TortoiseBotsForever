@@ -25,22 +25,23 @@ def body(text, start, end):
 
 class HopStayReleaseWiringTest(unittest.TestCase):
     def test_the_host_releases_the_stays_at_every_end_of_the_walk(self):
-        self.assertIn("void ReleaseHopStays(RunRec& rec)", RUN)
-        self.assertIn("rec.run.hopStayWho", body(RUN, "void ReleaseHopStays(RunRec& rec)", "// A unit attacking the bot"))
+        self.assertIn("void ReleaseHopStays(RunRec& rec, bool forPause = false)", RUN)
+        self.assertIn("rec.run.hopStayWho", body(RUN, "void ReleaseHopStays(RunRec& rec, bool forPause = false)", "// A unit attacking the bot"))
         self.assertIn("h3::ReleaseHopStay(bot, owner)", RUN)
         self.assertIn("guid != rec.leader && who.count(bot->GetName())", RUN)  # no follow for the lead bot
         # The observed pause, the pause command, the skip and the end of the run.
-        self.assertEqual(RUN.count("ReleaseHopStays(rec);"), 5)
+        self.assertEqual(RUN.count("ReleaseHopStays(rec);"), 3)
+        self.assertEqual(RUN.count("ReleaseHopStays(rec, true);"), 2)
         observe = body(RUN, "if (run.state == State::Paused)\n        {\n            ++rec.pauses;", "Note(rec, nowMs, \"pause\"")
         self.assertIn("CancelRunWork(rec, true);", observe)
-        self.assertIn("ReleaseHopStays(rec);", observe)
+        self.assertIn("ReleaseHopStays(rec, true);", observe)
         release_party = body(RUN, "uint32 ReleaseParty(RunRec& rec, uint32 nowMs, bool skipStay)", "uint32 const stayed")
         self.assertIn("ReleaseHopStays(rec);", release_party)
 
     def test_the_stays_of_a_finished_row_are_lifted_after_the_tick(self):
         after = body(RUN, 'CheckRunRecord(&rec, "TickRun.afterPolicy");', "rec.repullShared.empty()")
         self.assertIn("ReleaseHopStaysOf(rec, run.hopStayLift);", after)
-        release = body(RUN, "void ReleaseHopStays(RunRec& rec)", "// A unit attacking the bot")
+        release = body(RUN, "void ReleaseHopStays(RunRec& rec, bool forPause = false)", "// A unit attacking the bot")
         self.assertIn("ReleaseHopStaysOf(rec, rec.run.hopStayLift);", release)
 
     def test_a_mid_chain_pause_keeps_the_holds_and_a_fight_hold_is_carried(self):
