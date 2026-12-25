@@ -253,8 +253,6 @@ struct TrapWorld
     bool Walkable(Point const&, Point const&) const { return true; }
     std::size_t SafePoints(std::vector<Point> const& route) const { return route.size(); }
     float BoxYd(NearDoor const&) const { return 0.0f; }
-    bool Fighting() const { return false; }
-    bool OnRound() const { return false; }
 };
 
 // The run's fight tether as the host drives it, every 50 ms: its own gate, the walk point, the door question, the walk.
@@ -576,9 +574,6 @@ struct BoxWorld
     float boxYd = 21.9f; // the object's farthest floor corner from its origin
     float BoxYd(NearDoor const&) const { return boxYd; }
     std::size_t SafePoints(std::vector<Point> const& route) const { return route.size() < safe ? route.size() : safe; }
-    bool fighting = false, onRound = false; // anybody of the party fights; his walk round is running
-    bool Fighting() const { return fighting; }
-    bool OnRound() const { return onRound; }
 };
 
 void TestFreeZoneFollowsTheBox()
@@ -707,7 +702,7 @@ void TestTheDoorOpensOnTheWayRound()
 }
 
 // The base stays: the lead's track crosses the object (he went through a door that has shut since), there is no track,
-// the walk round is longer than 120 yd, or the first leg may not be walked.
+// the walk round is longer than 60 yd, or the first leg may not be walked.
 void TestNoWayRoundIsAsBefore()
 {
     for (int with = 0; with < 4; ++with)
@@ -719,12 +714,12 @@ void TestNoWayRoundIsAsBefore()
             w.trail = {{705.0f, -100.0f}, {712.0f, -102.0f}, {716.0f, -102.0f}};
         if (with == 1)
             w.trail.clear();
-        if (with == 2) // the lead went on far south, east of the object: the walk on his track is longer than 120 yd
+        if (with == 2) // the lead went on far south, east of the object: the walk on his track is longer than 60 yd
         {
             w.trail = {{714.7f, -97.0f}};
-            for (float y = -101.0f; y >= -218.0f; y -= 9.0f)
+            for (float y = -101.0f; y >= -155.0f; y -= 9.0f)
                 w.trail.push_back({719.0f, y});
-            w.lead = {719.0f, -226.0f};
+            w.lead = {719.0f, -163.0f};
             w.slot = w.lead;
         }
         if (with == 3)
@@ -1097,22 +1092,91 @@ void TestWhetherTheTrackWentRound()
     CHECK(!Round(w));
     w.trail.clear();
     CHECK(!Round(w));
-    // The member walks no more than kRoundMaxYd of it, a new walk in a fight no more than kRoundMaxFightYd; a walk
-    // under way goes on in the fight.
-    for (bool fight : {false, true})
-        for (float north : fight ? std::vector<float>{45.0f, 65.0f} : std::vector<float>{110.0f, 130.0f})
+    for (float north : {45.0f, 65.0f})
+    {
+        ++cases;
+        w.trail.clear();
+        for (float y = 0.0f; y + 9.0f <= north; y += 9.0f)
+            w.trail.push_back({709.0f, -93.0f + y});
+        w.lead = {709.0f, -93.0f + north};
+        CHECK(Round(w) == (north < 60.0f));
+    }
+}
+
+void TestRoundRetry()
+{
+    enum class Block
+    {
+        None, SameUpdate, Fight, Follow, Chase, Moving, NewMotion, CannotMove, Cast, Map, Teleport, Away, End
+    };
+    struct Case
+    {
+        Block block;
+        RoundRetry expected;
+    };
+    Case const table[] = {{Block::None, RoundRetry::Launch}, {Block::SameUpdate, RoundRetry::Wait},
+        {Block::Fight, RoundRetry::Discard}, {Block::Follow, RoundRetry::Discard}, {Block::Chase, RoundRetry::Discard},
+        {Block::Moving, RoundRetry::Discard}, {Block::NewMotion, RoundRetry::Discard},
+        {Block::CannotMove, RoundRetry::Discard}, {Block::Cast, RoundRetry::Discard}, {Block::Map, RoundRetry::Discard},
+        {Block::Teleport, RoundRetry::Discard}, {Block::Away, RoundRetry::Discard}, {Block::End, RoundRetry::Discard}};
+    for (Case const& test : table)
+    {
+        ++cases;
+        Memory memory;
+        memory.roundOn = memory.roundLaunch = true;
+        memory.roundStopMs = 1000;
+        memory.round = {{0.0f, 0.0f}, {test.block == Block::End ? 2.0f : 5.0f, 0.0f}};
+        RoundRetryFacts facts;
+        facts.self = {test.block == Block::Away ? 2.0f : 1.5f, 0.0f};
+        facts.nowMs = test.block == Block::SameUpdate ? 1000 : 1250;
+        facts.fighting = test.block == Block::Fight;
+        facts.idle = test.block != Block::Follow && test.block != Block::Chase;
+        facts.moving = test.block == Block::Moving;
+        facts.newerMotion = test.block == Block::NewMotion;
+        facts.canMove = test.block != Block::CannotMove;
+        facts.casting = test.block == Block::Cast;
+        facts.sameMap = test.block != Block::Map;
+        facts.sameTeleport = test.block != Block::Teleport;
+        RoundRetry const retry = DecideRoundRetry(memory, facts);
+        CHECK(retry == test.expected);
+        memory.roundLaunch = retry == RoundRetry::Wait;
+        facts.nowMs = 1500;
+        if (test.block == Block::SameUpdate)
         {
-            ++cases;
-            w.trail.clear();
-            for (float y = 0.0f; y + 9.0f <= north; y += 9.0f)
-                w.trail.push_back({709.0f, -93.0f + y});
-            w.lead = {709.0f, -93.0f + north};
-            w.fighting = fight;
-            w.onRound = false;
-            CHECK(Round(w) == (north < (fight ? 60.0f : 120.0f)));
-            w.onRound = true;
-            CHECK(Round(w) == (north < 120.0f));
+            CHECK(DecideRoundRetry(memory, facts) == RoundRetry::Launch);
+            memory.roundLaunch = false;
         }
+        CHECK(DecideRoundRetry(memory, facts) == RoundRetry::Discard);
+    }
+}
+
+void TestRoundRetryChecksTheActualFirstLeg()
+{
+    ++cases;
+    TrapWorld gate;
+    Memory memory;
+    memory.round = {{0.0f, 0.5f}, {0.0f, 5.0f}};
+    gate.self = memory.round.front();
+    CHECK(RoundStartSafe(memory, "member", gate));
+    gate.self.y = -0.5f;
+    CHECK(!RoundStartSafe(memory, "member", gate));
+
+    ++cases;
+    memory.round = {{0.0f, 1.0f}, {0.0f, 61.0f}};
+    gate.self = memory.round.front();
+    CHECK(RoundStartSafe(memory, "member", gate));
+    gate.self.y = 0.5f;
+    CHECK(!RoundStartSafe(memory, "member", gate));
+
+    ++cases;
+    BoxWorld world = MageBehindTheBox();
+    CHECK(WayRound(memory, "member", world, memory.round));
+    CHECK(RoundStartSafe(memory, "member", world));
+    world.walkable = false;
+    CHECK(!RoundStartSafe(memory, "member", world));
+    world.walkable = true;
+    world.safe = 1;
+    CHECK(!RoundStartSafe(memory, "member", world));
 }
 
 // The lead bot's way past Blackrock Depths object 161462, its origin a corner of the box, and the rogue beside it.
@@ -1127,47 +1191,13 @@ BoxWorld RogueBesideTheTracedWay()
     return w;
 }
 
-// Longer than 60 yd and clean: walked out of a fight, not begun in one.
-void TestTheTracedWayIsWalked()
-{
-    ++cases;
-    BoxWorld w = RogueBesideTheTracedWay();
-    std::vector<Point> way;
-    float length = 0.0f;
-    CHECK(WayRound(Memory{}, "Rogue", w, way, &length));
-    CHECK(length > kRoundMaxFightYd && way.size() >= 2);
-    for (std::size_t i = 1; i < way.size(); ++i)
-        CHECK(!w.Crosses(w.door, way[i - 1], way[i]));
-    CHECK(MayStartRound(way, false, false));
-    CHECK(!MayStartRound(way, true, false));
-    CHECK(MayStartRound(way, true, true));
-    w.fighting = true;
-    CHECK(!WayRound(Memory{}, "Rogue", w, way));
-}
-
-// A fight that begins while he walks a long way does not stop him; one that is not under way does not begin.
-void TestAFightDoesNotStopALongWalk()
-{
-    ++cases;
-    Memory memory;
-    BoxWorld w = RogueBesideTheTracedWay();
-    std::vector<Ending> out;
-    CHECK(BeforeFollow(memory, On(30000), "Rogue", false, 1000, w, out) == Action::WalkRound);
-    CHECK(!memory.round.empty());
-    Memory other = memory;
-    w.fighting = w.onRound = true;
-    CHECK(BeforeFollow(memory, On(30000), "Rogue", true, 2500, w, out) == Action::WalkRound);
-    CHECK(!memory.round.empty());
-    w.onRound = false;
-    CHECK(BeforeFollow(other, On(30000), "Rogue", true, 2500, w, out) == Action::Wait);
-}
-
 void TestTheLeadComesBackOnlyThroughHisOwnDoor()
 {
     Point point;
     // The traced way never went through the object: no walk back.
     ++cases;
     BoxWorld w = RogueBesideTheTracedWay();
+    CHECK(!Round(w)); // the way is longer than 60 yd
     CHECK(!LeadBackPoint(w, w.door, 15.0f, point));
     // Through a gate on y = 0, then shut: the newest point on his side.
     ++cases;
@@ -1193,8 +1223,8 @@ void TestTheLeadComesBackOnlyThroughHisOwnDoor()
 
 int main()
 {
-    TestTheTracedWayIsWalked();
-    TestAFightDoesNotStopALongWalk();
+    TestRoundRetry();
+    TestRoundRetryChecksTheActualFirstLeg();
     TestTheLeadComesBackOnlyThroughHisOwnDoor();
     TestKeyZeroAndGates();
     TestFirstMetOpenAgainAndSecondVisit();

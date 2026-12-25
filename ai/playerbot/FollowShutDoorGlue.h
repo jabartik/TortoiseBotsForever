@@ -20,6 +20,8 @@ namespace ai
     // The periodic check (BeforeEngineTick; 250 ms per bot at most): ends waits and stops a running follow walk that would
     // cross a shut door.
     void FollowShutDoorWaitNet(PlayerbotAI* ai, Player* bot);
+    // After ordinary actions have had their turn, retry a round deferred by the idle generator's initialization.
+    void FollowShutDoorRetryRound(PlayerbotAI* ai, Player* bot);
 // Held over a follow: a point walk it starts, whatever its call, is a follow walk for the periodic check.
 struct FollowShutDoorWalkScope
 {

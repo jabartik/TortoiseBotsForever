@@ -76,8 +76,6 @@ struct World
     bool Walkable(Door::Point const&, Door::Point const&) const { return true; }
     std::size_t SafePoints(std::vector<Door::Point> const& route) const { return route.size(); }
     float BoxYd(TortoiseBots::DoorWatch::NearDoor const&) const { return 0.0f; }
-    bool Fighting() const { return false; }
-    bool OnRound() const { return false; }
 };
 
 struct Follower
