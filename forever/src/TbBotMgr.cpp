@@ -72,6 +72,7 @@
 #include "host/TbLuaBotsPure.h"   // TBF-B1 finding 1: KeepInSnapshot, the provider's retention rule, also read here (game-free)
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "runtime/HireLifecycle.h" // #1314: OnCharacterGuidAllocated (a reused guid)
+#include "host/TbCharRows.h"     // the rows a reused guid must not inherit
 #include "host/TbH3.h"            // h3::LastOrder: a bot told to stay does not follow through a portal
 #include "host/TbOrdersApi.h"     // TBF-B1 finding 7: ForgetBotRecords (the per-bot order record and ring)
 #include "host/run/TbRunHooks.h"  // TBF-B1 finding 7: OnBotLogout (an ended run record goes with its leader)
@@ -1263,6 +1264,11 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
     if (newGuid <= std::numeric_limits<uint32_t>::max())
         HireLifecycle::Instance().OnCharacterGuidAllocated(static_cast<uint32_t>(newGuid));
 #endif
+    // A new character by definition: whatever the module stored under this number (saved orders above all) was a gone character's.
+    // The deletes go in the creation's own transaction.
+    std::vector<std::string> oldRows;
+    if (!charrows::Statements(newGuid, oldRows))
+        return "the characters database did not say which module tables hold rows of its number";
     if (!player->Create(newGuid, &info))
         return "the core refused to create it";
 
@@ -1271,6 +1277,9 @@ std::string BotMgr::CreateCharacter(uint32 accountId, std::string const& name, u
 
     LoginDatabaseTransaction loginTransaction = LoginDatabase.BeginTransaction();
     CharacterDatabaseTransaction characterTransaction = CharacterDatabase.BeginTransaction();
+    for (std::string const& statement : oldRows)
+        characterTransaction->Append(statement.c_str());
+    gear::ForgetGearMode(static_cast<uint32>(newGuid));
     player->SaveToDB(loginTransaction, characterTransaction, true);
     std::string const effectiveSurname = CharacterCache::AreSurnamesEnabled() ? surname : std::string();
     if (!effectiveSurname.empty())

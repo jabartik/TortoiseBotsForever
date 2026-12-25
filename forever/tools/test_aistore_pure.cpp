@@ -15,6 +15,7 @@ using ai::slice::aistore::BuildDeleteAllValuesSql;
 using ai::slice::aistore::SkipPoolStrategies;
 using ai::slice::aistore::BuildInvalidateStrategySnapshotsSql;
 using ai::slice::aistore::BuildLoadPlan;
+using ai::slice::aistore::ForeignSpecStrategy;
 using ai::slice::aistore::BuildResetSql;
 using ai::slice::aistore::BuildSaveAllStatements;
 using ai::slice::aistore::BuildSaveStatements;
@@ -49,6 +50,17 @@ void NoEscape(std::string&) {}
 
 int main()
 {
+    // Rows naming another class's specialization are refused (a number handed out again); hand-set strategies never are.
+    {
+        std::vector<std::pair<std::string, std::string>> const warlock = {
+            { "value", "manual saved string::k>v" }, { "co", "+dps assist,+destruction pve,+aoe destruction pve" }, { "react", "+destruction pve" } };
+        assert(ForeignSpecStrategy(7, warlock) == "destruction pve");   // shaman
+        assert(ForeignSpecStrategy(1, warlock) == "destruction pve");   // warrior
+        assert(ForeignSpecStrategy(9, warlock).empty());                // warlock
+        assert(ForeignSpecStrategy(1, { { "co", "arms pve,protection raid,tank assist,pull back" } }).empty());
+        assert(ForeignSpecStrategy(2, { { "nc", "holy pve,offheal pvp,stay" } }).empty());
+        assert(ForeignSpecStrategy(7, { { "value", "destruction pve" }, { "co", "" } }).empty());
+    }
     // Row shape is TB's: "name>data".
     assert(EncodeRow("manual saved string::totem order earth", "strength of earth totem") ==
         "manual saved string::totem order earth>strength of earth totem");

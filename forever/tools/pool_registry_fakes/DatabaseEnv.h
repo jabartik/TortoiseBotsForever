@@ -834,6 +834,14 @@ public:
             moduleGearModeGuids.erase(std::remove(moduleGearModeGuids.begin(), moduleGearModeGuids.end(), guid), moduleGearModeGuids.end());
             return true;
         }
+        if (sql.rfind("DELETE FROM `tortoise_bots_player_flag`", 0) == 0)
+        {
+            uint64 const guid = uint64(std::strtoull(WhereValue(sql, "guid").c_str(), nullptr, 10));
+            fakePoolEvents.push_back("DELETE tortoise_bots_player_flag " + std::to_string(guid));
+            spawnFlags.erase(std::remove_if(spawnFlags.begin(), spawnFlags.end(),
+                [guid](std::pair<uint64, uint64> const& flag) { return flag.first == guid; }), spawnFlags.end());
+            return true;
+        }
         if (sql.rfind("DELETE FROM `tortoise_bots_guild_order`", 0) == 0)
         {
             uint64 const guid = uint64(std::strtoull(WhereValue(sql, "bot_guid").c_str(), nullptr, 10));

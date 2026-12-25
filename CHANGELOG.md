@@ -60,6 +60,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with bots
 
+- A newly hired or pool bot no longer picks up the saved orders of a deleted bot that had the same character number, which could leave it doing nothing.
 - Group teleport to a meeting stone (`TortoiseBots.Player.DungeonTeleport = 1`, `TortoiseBots.Player.DungeonTeleportMinGroup = 5`, `TortoiseBots.Player.DungeonTeleportRequireRoles = 1`, `TortoiseBots.Player.DungeonTeleportCooldown = 60`).
 - Players can now customize boss tactics (kill order, AoE, fear, CC, tank spot) via `.bot tactics` or the addon (`TortoiseBots.Player.BossPlans = 1`).
 - After a disconnect, your `.bot add` party bots automatically return if you log back into the same character within 10 minutes (`TortoiseBots.Player.ReturnBotsMinutes = 10`, `0` disables); manual logout still dismisses them.

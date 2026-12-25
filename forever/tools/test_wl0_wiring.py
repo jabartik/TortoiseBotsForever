@@ -495,7 +495,7 @@ class Behaviour(unittest.TestCase):
                     "forever/src/host/gear/TbGearMode.h", "forever/src/host/gear/TbGearMode.cpp",
                     "runtime/policy/gear/GearRefitPolicy.h",
                     "forever/src/host/pool/TbPoolDb.h",
-                    "forever/src/host/TbPoolAuth.h", "forever/src/host/TbCharStore.h", "forever/src/host/TbSqlNames.h", "forever/src/host/TbSqlNamesPure.h",
+                    "forever/src/host/TbPoolAuth.h", "forever/src/host/TbCharStore.h", "forever/src/host/TbCharRows.h", "forever/src/host/TbSqlNames.h", "forever/src/host/TbSqlNamesPure.h",
                     "forever/src/host/TbPoolNameHelpers.h",
                     "ai/playerbot/policy/world/PoolRegistryPolicy.h",
                     "ai/playerbot/policy/world/ForeverRacePairs.h", "ai/playerbot/policy/world/PoolCompositionPolicy.h",
