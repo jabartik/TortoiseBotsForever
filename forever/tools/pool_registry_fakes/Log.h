@@ -4,6 +4,7 @@
 #pragma once
 
 #include <string>
+#include <type_traits>
 #include <vector>
 
 inline std::string fakeLastLog;
@@ -20,7 +21,18 @@ inline void TC_LOG_INFO(char const* /*filter*/, char const* format, Args const&.
     fakeInfoLogs.emplace_back(format);
 }
 
-template <class... Args>
-inline void TC_LOG_WARN(char const* /*filter*/, char const* /*format*/, Args const&...)
+// The text arguments of the warnings, for a test that asks which names the operator was told.
+inline std::vector<std::string> fakeWarnText;
+
+template <class T>
+inline void FakeWarnArg(T const& arg)
 {
+    if constexpr (std::is_convertible_v<T, std::string>)
+        fakeWarnText.emplace_back(arg);
+}
+
+template <class... Args>
+inline void TC_LOG_WARN(char const* /*filter*/, char const* /*format*/, Args const&... args)
+{
+    (FakeWarnArg(args), ...);
 }

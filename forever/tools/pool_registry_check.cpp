@@ -492,7 +492,12 @@ void TestOnlyMarkedCharactersAreRecovered()
     Mark(605);
     fakeAccounts[0].online = true;                   // logged in and unmarked: left alone, no refill stop
     Name("Newbot");
+    fakeWarnText.clear();
     CHECK(pool::RefillAtStartup(1).message.empty());
+    // #1319: the operator is told which pool accounts were left alone, by their account names, never a character's.
+    auto const warned = [](char const* text) { return std::count(fakeWarnText.begin(), fakeWarnText.end(), text); };
+    CHECK(warned("TBPOOL0001") == 1 && warned("TBPOOL0002") == 1 && warned("TBPOOL0003") == 1 && !warned("TBPOOL0004"));
+    CHECK(!warned("Movedbyadmin") && !warned("Secondplayer"));
     CHECK(CharacterDatabase.characters.size() == 1);
     CHECK(At(CharacterDatabase.characters, 0).guid == 605);
     CHECK(CharacterDatabase.accounts.size() == 1);
