@@ -163,6 +163,13 @@ struct DoorBox
     float high[3] = {0.0f, 0.0f, 0.0f};
 };
 
+inline void ToDoorLocal(DoorBox const& box, float x, float y, float z, float (&out)[3])
+{
+    float const dx = x - box.x, dy = y - box.y, dz = z - box.z;
+    for (int row = 0; row < 3; ++row)
+        out[row] = box.toLocal[row * 3] * dx + box.toLocal[row * 3 + 1] * dy + box.toLocal[row * 3 + 2] * dz;
+}
+
 // The thinner of the box's local X (0) and Y (1): the direction a member passes the leaf.
 inline int ThinAxis(DoorBox const& box)
 {
@@ -187,15 +194,9 @@ inline bool PlaneUsable(DoorBox const& box)
 // tolerance at the plane: 0.1 yd before it is not crossed, 0.1 yd beyond it is.
 inline bool PlaneCrossed(DoorBox const& box, Spot const& from, Spot const& to)
 {
-    auto const local = [&box](Spot const& spot, float (&out)[3])
-    {
-        float const dx = spot.x - box.x, dy = spot.y - box.y, dz = spot.z - box.z;
-        for (int row = 0; row < 3; ++row)
-            out[row] = box.toLocal[row * 3] * dx + box.toLocal[row * 3 + 1] * dy + box.toLocal[row * 3 + 2] * dz;
-    };
     float a[3], b[3];
-    local(from, a);
-    local(to, b);
+    ToDoorLocal(box, from.x, from.y, from.z, a);
+    ToDoorLocal(box, to.x, to.y, to.z, b);
     int const thin = ThinAxis(box), wide = 1 - thin;
     float const plane = box.low[thin] <= 0.0f && box.high[thin] >= 0.0f ? 0.0f : (box.low[thin] + box.high[thin]) * 0.5f;
     float const before = a[thin] - plane, after = b[thin] - plane;
