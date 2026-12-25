@@ -11,6 +11,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "ObjectGuid.h"
@@ -174,5 +175,11 @@ void NoteLedgeHold(Player* member, char const* source, std::uint32_t targetEntry
 // nearest idle hostile), queued for the run's next tick and written to the member's run ring as a `cloud-step` event. The
 // caller spaces them. Safe to call from a map thread; does nothing when the member is in no run.
 void NoteCloudStep(Player* member, char const* why);
+
+// One change of a bot's own target pick (damage dealer, tank or healer), queued for the run's next tick and written to
+// its event ring as `target-change`: the bot, old and new unit, the rule that picked the new one, the skull, the
+// assisted tank and the explicit order. At most one per bot per second (ai::targetchange::kTargetChangeThrottleMs).
+// Safe to call from a map thread; does nothing when the member is in no live run.
+void NoteTargetChange(Player* member, std::uint32_t targetEntry, std::string const& why);
 }
 }

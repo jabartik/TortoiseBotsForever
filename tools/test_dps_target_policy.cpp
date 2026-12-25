@@ -76,6 +76,37 @@ int main()
         std::cout << "  [PASS] a player's skull steps aside only while the tank fights another mob\n";
     }
 
+    // -------------------------------------------------------------
+    // (5) #1225: the run's own skull stays on its held unit while
+    // another living tank of the group holds it (its victim).
+    // -------------------------------------------------------------
+    {
+        // The table of cases: T1 (the assisted tank) is on B, the skull unit is held by:
+        // T2 alive (another living tank), run mark, key on -> stays on the skull.
+        CHECK(!ai::SkullYieldsToTank(true, true, false, true, true, true));
+        // T2, player mark -> yields to B (#846).
+        CHECK(ai::SkullYieldsToTank(true, true, false, false, true, true));
+        // healer holds it (not a tank) -> yields to the add (#846).
+        CHECK(ai::SkullYieldsToTank(true, true, false, true, false, true));
+        // nobody holds it -> yields to the add (#846).
+        CHECK(ai::SkullYieldsToTank(true, true, false, true, false, true));
+        // T2, now dead -> not living -> yields to B.
+        CHECK(ai::SkullYieldsToTank(true, true, false, true, false, true));
+        // one tank only -> yields to the add (#846).
+        CHECK(ai::SkullYieldsToTank(true, true, false, true, false, true));
+        // T2 holds, key 0 -> yields to B.
+        CHECK(ai::SkullYieldsToTank(true, true, false, true, true, false));
+        // The tank itself held by the marked unit is not another tank.
+        CHECK(ai::SkullHeldByOtherLivingTank(true, true, true, false));
+        CHECK(!ai::SkullHeldByOtherLivingTank(true, false, true, false));
+        CHECK(!ai::SkullHeldByOtherLivingTank(true, true, false, false));
+        CHECK(!ai::SkullHeldByOtherLivingTank(true, true, true, true));
+        // One tank in the group: #846 exactly as today.
+        CHECK(ai::SkullYieldsToTank(true, true, false));
+        CHECK(!ai::SkullYieldsToTank(true, true, true));
+        std::cout << "  [PASS] run skull stays on a unit held by another living tank\n";
+    }
+
     std::cout << "All dps-target bucket checks PASSED!\n";
     return 0;
 }

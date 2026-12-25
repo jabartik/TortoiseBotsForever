@@ -30,6 +30,7 @@
 #include "host/TbGuidKey.h"
 #include "host/run/TbRunHooks.h"  // BotInLiveRun
 #include "playerbot/policy/heal/HealSightWalkPolicy.h"
+#include "TargetChangeNote.h"
 
 using namespace ai;
 
@@ -204,16 +205,23 @@ bool ai::AnotherHealerCoversAlly(PlayerbotAI* ai, Unit* ally, float maxDistance)
 
 Unit* PartyMemberToHeal::Calculate()
 {
+    auto const pick = [&](Unit* unit, targetchange::TargetPick rule) -> Unit*
+    {
+        if (unit)
+            NoteTargetPick(ai, lastTargetPick, unit, rule);
+        return unit;
+    };
     // A Patchwerk healer keeps its fixed tank seat while assigned tanks fight him.
     if (bot->GetMapId() == 533)
         if (Player* assigned = PatchwerkHealingTarget(ai))
             if (Check(assigned))
-                return assigned;
+                return pick(assigned, targetchange::TargetPick::HealPatchwerk);
 
     // AiPlayerbot.DungeonRunTankPostHealers: a healer held on a post's tank heals that tank or nobody. Dispels, buffs
     // and resurrections keep their own picks, and a healer with no duty keeps today's.
     if (Player* held = FindTankPostHealDuty(ai, bot).holder)
-        return TankPostHealPickOf(true, Check(held)) == TankPostHealPick::Holder ? held : nullptr;
+        return TankPostHealPickOf(true, Check(held)) == TankPostHealPick::Holder ?
+            pick(held, targetchange::TargetPick::HealTankPost) : nullptr;
 
     HealingBands const bands{float(sPlayerbotAIConfig.criticalHealth), float(sPlayerbotAIConfig.lowHealth),
         float(sPlayerbotAIConfig.mediumHealth), float(sPlayerbotAIConfig.almostFullHealth)};
@@ -407,7 +415,8 @@ Unit* PartyMemberToHeal::Calculate()
     CapHuntedBoost(candidates, bands);
     std::sort(candidates.begin(), candidates.end(), [&](HealingCandidate const& left, HealingCandidate const& right)
         { return HealingPriority(left, right, bands); });
-    return targets.at(candidates[HealingAssignment(candidates, bands, healerOrdinal, totalHealers)].guid);
+    return pick(targets.at(candidates[HealingAssignment(candidates, bands, healerOrdinal, totalHealers)].guid),
+        targetchange::TargetPick::Healer);
 }
 
 bool PartyMemberToHeal::CanHealPet(Pet* pet)

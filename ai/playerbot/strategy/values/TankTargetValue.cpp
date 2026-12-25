@@ -15,6 +15,7 @@
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/DungeonPlanMgr.h"
 #include "host/run/TbRunTuning.h"   // TankHoldsKillFirstBossOn
+#include "TargetChangeNote.h"
 #include "Map.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "../../../../runtime/PlayerbotAIStorage.h"
@@ -417,32 +418,44 @@ Unit* ai::BoundKillFirstBoss(PlayerbotAI* ai, Player* bot)
 
 Unit* TankTargetValue::Calculate()
 {
+    auto const pick = [&](Unit* unit, targetchange::TargetPick rule) -> Unit*
+    {
+        if (unit)
+            NoteTargetPick(ai, lastTargetPick, unit, rule);
+        return unit;
+    };
+    auto const pickMark = [&](Unit* unit) -> Unit*
+    {
+        Group* const group = bot->GetGroup();
+        bool const skull = group && group->GetTargetIcon(7) == unit->GetGUID();
+        return pick(unit, skull ? targetchange::TargetPick::Skull : targetchange::TargetPick::Focus);
+    };
     if (Unit* explicitTarget = GetExplicitAttackTarget())
-        return explicitTarget;
+        return pick(explicitTarget, targetchange::TargetPick::Explicit);
 
     // Assigned Fankriss boss tanks keep threat during their off-tank turn
     // instead of joining the loose-add pick; a spare Fankriss tank takes the
     // raid's Spawns. Other attack and mark orders still win (both return
     // nothing while the tank is ordered elsewhere).
     if (Unit* boss = GetAssignedFankrissTankTarget(ai))
-        return boss;
+        return pick(boss, targetchange::TargetPick::TankFankriss);
     if (Unit* spawn = GetAssignedFankrissSpawnTankTarget(ai))
-        return spawn;
+        return pick(spawn, targetchange::TargetPick::TankFankriss);
     // An assigned Patchwerk main or soaker stays on Patchwerk (nothing while
     // it is ordered elsewhere).
     if (Unit* patchwerk = GetAssignedPatchwerkTankTarget(ai))
-        return patchwerk;
+        return pick(patchwerk, targetchange::TargetPick::TankPatchwerk);
 
     // A Four Horsemen mark carrier fights the horseman at its new corner:
     // the rotation outranks raid marks here, or the mark walks the tank
     // back into the mark it just left (DpsTargetValue keeps the same order).
     if (Unit* horseman = FourHorsemenRotationTarget(ai, bot))
-        return horseman;
+        return pick(horseman, targetchange::TargetPick::Horsemen);
 
     // A living kill-first boss of the run's row stays the tank's target: the tournament below would leave it for a loose
     // add as soon as the skull is on the tank (Cannon Master Willey's riflemen).
     if (Unit* boss = BoundKillFirstBoss(ai, bot))
-        return boss;
+        return pick(boss, targetchange::TargetPick::TankBoss);
 
     // mod-playerbots conditional tank RTI (LD-5, TankTargetValue.cpp:110-131):
     // take the marked target only when its victim is a non-tank (peel for
@@ -499,24 +512,24 @@ Unit* TankTargetValue::Calculate()
             if (Player* victimPlayer = dynamic_cast<Player*>(victim))
             {
                 if (!ai->IsTank(victimPlayer))
-                    return rti;
+                    return pickMark(rti);
                 PlayerbotAI* victimAi = PlayerbotAIStorage::Instance().GetAI(victimPlayer);
                 // The mark this tank is on, which is Skull after the focus
                 // fallback even when its own setting names another mark.
                 std::string myRti = MarkOn(rti);
                 if (!victimAi || victimAi->GetAiObjectContext()->GetValue<std::string>("rti")->Get() != myRti)
-                    return rti;
+                    return pickMark(rti);
             }
             else
-                return rti;
+                return pickMark(rti);
         }
         else if (!victim)
-            return rti;
+            return pickMark(rti);
     }
 
     FindTankTargetSmartStrategy strategy(ai, heldBoss);
     if (Unit* target = FindTarget(&strategy))
-        return target;
+        return pick(target, targetchange::TargetPick::TankPick);
     // Only CC-marked mobs left: pick the last one up instead of idling.
-    return FindLastCcTarget();
+    return pick(FindLastCcTarget(), targetchange::TargetPick::LastCc);
 }

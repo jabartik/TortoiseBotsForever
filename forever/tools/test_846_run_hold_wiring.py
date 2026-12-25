@@ -231,12 +231,54 @@ class TheSkullDefersToTheTanksFight(unittest.TestCase):
     def test_calculate_defers_the_skull_and_its_snap(self):
         dps = (ROOT / "ai" / "playerbot" / "strategy" / "values" / "DpsTargetValue.cpp").read_text()
         calc = block(dps, "Unit* DpsTargetValue::Calculate()", "Unit* DpsAoeTargetValue::Calculate()")
-        self.assertIn("ai::SkullYieldsToTank(", calc)
+        self.assertIn("SkullDefersToTank(ai, dpsGroup, skullGuid, tankTarget, assistedTank)", calc)
         self.assertIn("rtiIsSkull && skullDefers", calc)
         self.assertIn("bool const skullAllowed = !skullDefers;", calc)
         self.assertIn("GeneralDpsStrategy strategy(ai, groupDps, skullAllowed);", calc)
         snap = block(dps, "bool CheckSkull(Unit* attacker)", "float Lifetime(Unit* unit)")
         self.assertIn("if (!skullAllowed)", snap)
+
+    def test_the_held_unit_rule_is_asked_at_the_skull_and_the_boss_plan_twin(self):
+        dps = (ROOT / "ai" / "playerbot" / "strategy" / "values" / "DpsTargetValue.cpp").read_text()
+        helper = block(dps, "bool SkullDefersToTank(", "\n    // Whether a live, unpulled pack")
+        self.assertIn("ai::SkullHeldByOtherLivingTank(", helper)
+        self.assertIn("TortoiseBots::bossplan::IsRunMark(group, skullGuid)", helper)
+        self.assertIn("ai::SkullYieldsToTank(true, tankTarget != nullptr,", helper)
+        self.assertIn("sPlayerbotAIConfig.dungeonRunSkullStaysOnHeldUnit", helper)
+        marked = block(dps, "bool ai::TargetMarkedByPlayer(", "\n}\n")
+        self.assertIn("SkullDefersToTank(ai, group, marked->GetGUID(), tankTarget, assistedTank)", marked)
+        self.assertIn("GetGroupTankTarget(ai, &assistedTank)", marked)
+
+    def test_target_change_names_the_rule_at_the_pick_paths(self):
+        dps = (ROOT / "ai" / "playerbot" / "strategy" / "values" / "DpsTargetValue.cpp").read_text()
+        calc = block(dps, "Unit* DpsTargetValue::Calculate()", "Unit* DpsAoeTargetValue::Calculate()")
+        for rule in ("Explicit", "Plan", "SkullYields", "Tank", "Runner", "Tournament", "LastCc", "Skull", "Focus"):
+            self.assertIn("targetchange::TargetPick::" + rule, calc)
+        self.assertIn("skullDefers ? targetchange::TargetPick::SkullYields :", calc)
+        tank = (ROOT / "ai" / "playerbot" / "strategy" / "values" / "TankTargetValue.cpp").read_text()
+        tcalc = block(tank, "Unit* TankTargetValue::Calculate()", "\n}\n")
+        self.assertIn("NoteTargetPick(ai, lastTargetPick, unit, rule)", tcalc)
+        self.assertIn("targetchange::TargetPick::TankPick", tcalc)
+        heal = (ROOT / "ai" / "playerbot" / "strategy" / "values" / "PartyMemberToHeal.cpp").read_text()
+        hcalc = block(heal, "Unit* PartyMemberToHeal::Calculate()", "\n}\n")
+        self.assertIn("targetchange::TargetPick::Healer", hcalc)
+
+    def test_target_change_event_is_a_throttled_live_run_event(self):
+        tv = (ROOT / "ai" / "playerbot" / "strategy" / "values" / "TargetValue.cpp").read_text()
+        note = block(tv, "void ai::NoteTargetPick(", "\n}\n")
+        self.assertIn("TortoiseBots::run::BotInLiveRun(bot)", note)
+        self.assertIn("targetchange::RuleName(pick)", note)
+        self.assertIn("TortoiseBots::run::NoteTargetChange(bot, target->GetEntry(), why)", note)
+        run = text("host/run/TbRun.cpp")
+        queue = block(run, "void NoteTargetChange(", "\n}\n")
+        self.assertIn("BotInLiveRun(member)", queue)
+        self.assertIn("ai::targetchange::EventDue(", queue)
+        self.assertIn("notes.size() >= 512", queue)
+        drain = block(run, "void DrainTargetChangeNotes()", "\n}\n")
+        self.assertIn('NoteWithUnit(*rec, nowMs, "target-change"', drain)
+        self.assertIn("DrainTargetChangeNotes();", run)
+        plan = text("host/run/TbRunPlan.h")
+        self.assertIn("void NoteTargetChange(Player* member, std::uint32_t targetEntry, std::string const& why);", plan)
 
 
 

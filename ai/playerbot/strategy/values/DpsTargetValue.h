@@ -4,6 +4,7 @@
 #include "playerbot/strategy/Value.h"
 #include "RtiTargetValue.h"
 #include "TargetValue.h"
+#include "TargetChangeNote.h"
 
 namespace ai
 {
@@ -25,6 +26,9 @@ namespace ai
 
     public:
         Unit* Calculate() override;
+
+    private:
+        TargetPickNote lastTargetPick;
     };
 
     class DpsAoeTargetValue : public RtiTargetValue

@@ -97,6 +97,7 @@
 #include "playerbot/PullAggroEstimatePolicy.h"
 #include "playerbot/strategy/Event.h"
 #include "playerbot/strategy/actions/LootRollAction.h"
+#include "playerbot/policy/combat/TargetChangePolicy.h"
 #include "playerbot/policy/gear/BetweenRunsVendorPolicy.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"
@@ -211,6 +212,27 @@ std::vector<std::pair<ObjectGuid, std::string>>& PendingCloudStepNotes()
 {
     static std::vector<std::pair<ObjectGuid, std::string>> notes;
     return notes;
+}
+
+// The target pick changes (NoteTargetChange): queued like the ledge notes under the same mutex, and at most one per
+// bot and second (ai::targetchange::kTargetChangeThrottleMs).
+struct PendingTargetChangeNote
+{
+    ObjectGuid member;
+    uint32 targetEntry = 0;
+    std::string why;
+};
+
+std::vector<PendingTargetChangeNote>& PendingTargetChangeNotes()
+{
+    static std::vector<PendingTargetChangeNote> notes;
+    return notes;
+}
+
+std::unordered_map<std::string, uint32>& TargetChangeNoteLast()
+{
+    static std::unordered_map<std::string, uint32> last;
+    return last;
 }
 
 // The last `ledge-hold` event queued per member AND source ("<guid counter>:<source>" -> game time ms), under LedgeHoldNoteMutex.
@@ -4433,6 +4455,33 @@ void DrainLedgeHoldNotes()
     }
 }
 
+// The world-tick half of NoteTargetChange: each queued change goes onto its member's live run ring as a `target-change`
+// event with the picked unit's entry.
+void DrainTargetChangeNotes()
+{
+    std::vector<PendingTargetChangeNote> notes;
+    {
+        std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+        notes.swap(PendingTargetChangeNotes());
+    }
+    if (notes.empty())
+        return;
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    for (PendingTargetChangeNote const& note : notes)
+    {
+        for (auto const& entry : Table())
+        {
+            RunRec* rec = entry.second.get();
+            if (!rec || rec->endedMs || rec->stopped)
+                continue;
+            if (rec->leader != note.member && !rec->bound.count(note.member))
+                continue;
+            NoteWithUnit(*rec, nowMs, "target-change", int32(rec->run.step), int32(note.targetEntry), note.why);
+            break;
+        }
+    }
+}
+
 // The world-tick half of NoteCloudStep, the `cloud-step` event.
 void DrainCloudStepNotes()
 {
@@ -4501,6 +4550,7 @@ void Update(uint32 diffMs)
         DrainLedgeHoldNotes();
         DrainCloudStepNotes();
         DrainStandPullHoldNotes();
+        DrainTargetChangeNotes();
     }
     // Before the empty-table return too: what a run gave is asked back when it ends, and a bot between two places is waited for.
     // #1385: a bot that left, logged out or was taken over loses its loans at once, a paused or stopping run's too.
@@ -6574,6 +6624,26 @@ void NoteCloudStep(Player* member, char const* why)
     std::vector<std::pair<ObjectGuid, std::string>>& notes = PendingCloudStepNotes();
     if (notes.size() < 512) // a stalled world tick: a diagnostic lost, nothing else
         notes.emplace_back(member->GetGUID(), why);
+}
+
+void NoteTargetChange(Player* member, uint32 targetEntry, std::string const& why)
+{
+    if (!member || why.empty() || !BotInLiveRun(member))
+        return;
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    std::string const key = std::to_string(member->GetGUID().GetCounter());
+    std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+    std::unordered_map<std::string, uint32>& last = TargetChangeNoteLast();
+    auto const seen = last.find(key);
+    if (!ai::targetchange::EventDue(seen != last.end(), seen != last.end() ? seen->second : 0u, nowMs))
+        return;
+    std::vector<PendingTargetChangeNote>& notes = PendingTargetChangeNotes();
+    if (notes.size() >= 512)
+        return;
+    if (last.size() > 4096)
+        last.clear();
+    last[key] = nowMs;
+    notes.push_back(PendingTargetChangeNote{ member->GetGUID(), targetEntry, why });
 }
 
 void NoteLedgeHold(Player* member, char const* source, uint32 targetEntry, float x, float y, float z)

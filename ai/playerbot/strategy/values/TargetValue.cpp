@@ -22,15 +22,78 @@
 #include "host/TbGuidKey.h"
 #include "playerbot/GroupMembers.h"
 #include "host/TbIgnore.h"
+#include "host/run/TbRunHooks.h"
+#include "host/run/TbRunPlan.h"
 #include "runtime/BossPlanQuery.h"
+#include "TargetChangeNote.h"
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <ctime>
 #include <map>
 #include <mutex>
 
 using namespace ai;
+
+namespace
+{
+    std::string TargetGuidHex(ObjectGuid const& guid)
+    {
+        if (guid.IsEmpty())
+            return "none";
+        char buffer[40];
+        std::snprintf(buffer, sizeof(buffer), "%016llX%016llX", static_cast<unsigned long long>(guid.GetRawValue(1)),
+            static_cast<unsigned long long>(guid.GetRawValue(0)));
+        return buffer;
+    }
+
+    std::string TargetUnitLabel(Unit* unit)
+    {
+        return unit ? std::to_string(unit->GetEntry()) + ":" + TargetGuidHex(unit->GetGUID()) : "none";
+    }
+
+    Player* AssistedTankForNote(PlayerbotAI* ai, Player* bot, Group* group)
+    {
+        if (!ai || !bot || !group)
+            return nullptr;
+        PlayerbotAIStorage& storage = PlayerbotAIStorage::Instance();
+        Player* master = ai->GetMaster();
+        if (master && master != bot && master->GetGroup() == group && !storage.GetAI(master) &&
+            PlayerbotAI::IsTank(master))
+            return master;
+        for (Player* member : LiveGroupMembers(group))
+            if (member && storage.GetAI(member) && PlayerbotAI::IsTank(member))
+                return member;
+        return nullptr;
+    }
+}
+
+void ai::NoteTargetPick(PlayerbotAI* ai, TargetPickNote& last, Unit* target, targetchange::TargetPick pick)
+{
+    if (!ai || !target)
+        return;
+    ObjectGuid const guid = target->GetGUID();
+    if (guid == last.guid)
+        return;
+    std::string const newLabel = TargetUnitLabel(target);
+    Player* const bot = ai->GetBot();
+    if (bot && TortoiseBots::run::BotInLiveRun(bot))
+    {
+        Group* const group = bot->GetGroup();
+        ObjectGuid const skullGuid = group ? group->GetTargetIcon(7) : ObjectGuid();
+        Player* const tank = AssistedTankForNote(ai, bot, group);
+        ObjectGuid const explicitGuid = ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get();
+        std::string const why = "bot=" + std::string(bot->GetName()) + " old=" +
+            (last.guid.IsEmpty() ? std::string("none") : last.label) + " new=" + newLabel + " rule=" +
+            targetchange::RuleName(pick) + " skull=" + TargetGuidHex(skullGuid) + " tank=" +
+            (tank ? std::string(tank->GetName()) + ":" + TargetGuidHex(tank->GetGUID()) : std::string("none")) +
+            " explicit=" + TargetGuidHex(explicitGuid);
+        TortoiseBots::run::NoteTargetChange(bot, target->GetEntry(), why);
+    }
+    last.guid = guid;
+    last.label = newLabel;
+}
 
 namespace
 {

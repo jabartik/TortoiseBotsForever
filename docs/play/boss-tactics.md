@@ -172,7 +172,7 @@ A plan can only hold something back: it never turns on something your party has 
 **What wins, highest first**
 
 1. Survival and hard rules: running from a danger, standing still, avoid-cast, hold-kill, gate-hold, one-at-a-time, linked-death, needs-aura and the built-in Fankriss, Viscidus and Four Horsemen logic.
-2. A live order of yours: attack, a raid mark, a crowd-control mark (the skull still yields to the tank's target).
+2. A live order of yours: attack, a raid mark, a crowd-control mark (the skull still yields to the tank's target; with `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit = 1` the run's own skull stays while another living tank of the group holds it).
 3. Your boss plan.
 4. The orders a bot-led dungeon run gives by itself.
 5. The server's default rows.

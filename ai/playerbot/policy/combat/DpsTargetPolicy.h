@@ -42,12 +42,24 @@ namespace ai
     // (10) beats out of range (0); lifetime only orders within a bucket.
     inline int GeneralTargetBucket(bool inRange) { return inRange ? 10 : 0; }
 
+    // Whether the marked unit's victim is another living tank of the group than the one being assisted: that
+    // tank holds the marked unit.
+    inline bool SkullHeldByOtherLivingTank(bool victimInGroup, bool victimAlive, bool victimIsTank,
+        bool victimIsAssistedTank)
+    {
+        return victimInGroup && victimAlive && victimIsTank && !victimIsAssistedTank;
+    }
+
     // #846: the skull mark only decides the DPS pick while the group tank is on
     // it or on nothing. With the tank fighting another mob, that mob is the
     // assist: a skull left on a pull target is not a reason to pull threat off
-    // the tank's fight.
-    inline bool SkullYieldsToTank(bool hasSkull, bool hasTankTarget, bool tankTargetIsSkull)
+    // the tank's fight. The run's own skull stays on a held unit while another
+    // living tank of the group holds it (its victim), with the key on.
+    inline bool SkullYieldsToTank(bool hasSkull, bool hasTankTarget, bool tankTargetIsSkull,
+        bool runMark = false, bool heldByOtherLivingTank = false, bool staysOnHeldUnit = false)
     {
-        return hasSkull && hasTankTarget && !tankTargetIsSkull;
+        if (!hasSkull || !hasTankTarget || tankTargetIsSkull)
+            return false;
+        return !(runMark && heldByOtherLivingTank && staysOnHeldUnit);
     }
 }
