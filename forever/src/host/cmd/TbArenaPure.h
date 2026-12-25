@@ -328,5 +328,11 @@ inline std::vector<Spot> GridSpots(float centerX, float centerY, float stepYd = 
         }
     return spots;
 }
+
+// A bot that logs in standing on the arena's map is sent to its saved way home only when a record exists and no arena run holds it.
+inline bool SendHomeAtLogin(bool hasRecord, bool onArenaMap, bool arenaRunsForIt)
+{
+    return hasRecord && onArenaMap && !arenaRunsForIt;
+}
 } // namespace arena
 } // namespace TortoiseBots

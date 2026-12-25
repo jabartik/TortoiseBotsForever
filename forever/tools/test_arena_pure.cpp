@@ -151,6 +151,15 @@ int main()
         CHECK(ar::GridSpots(0.0f, 0.0f, 0.0f).empty());
     }
 
+    // The way home after a stop or a logout on the island: one record, the arena's map, no run for it. RED on the old code:
+    // SendHomeAtLogin does not exist and nothing sent a bot saved on the island home.
+    {
+        CHECK(ar::SendHomeAtLogin(true, true, false));
+        CHECK(!ar::SendHomeAtLogin(false, true, false));
+        CHECK(!ar::SendHomeAtLogin(true, false, false));
+        CHECK(!ar::SendHomeAtLogin(true, true, true));
+    }
+
     std::printf("%s: %d checks, %d failed\n", g_fail ? "FAIL" : "PASS", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

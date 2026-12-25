@@ -22,6 +22,8 @@ bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail args);
 bool HoldsAi(Player* bot);
 // The server is stopping: close running checks and release the bots they hold.
 void Shutdown();
+// A bot logged in standing on GM Island with a saved way home and no arena running for it: sent home once.
+void OnBotLogin(Player* bot);
 // The fights' own clock, run from the world tick (TbScripts.cpp OnBeforeMapsUpdate).
 void Update(uint32 diff);
 // A non-triggered cast of a player; only a bot that is in an arena fight or dummy bench is counted.

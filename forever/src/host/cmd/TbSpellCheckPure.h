@@ -302,6 +302,8 @@ struct FreeCandidate
     std::uint8_t classId = 0;
     std::uint32_t level = 0;
     bool ready = true;
+    bool freePool = true;           // BotMgr::IsFreePoolBot: a pool bot nobody owns (a player's alt playing on its own is not)
+    bool claimed = false;           // grouped with a player, bound to one, or in a run
 };
 
 struct AllSlot
@@ -329,7 +331,7 @@ inline std::vector<AllSlot> PlanAll(std::vector<FreeCandidate> const& candidates
         std::uint64_t best = 0;
         for (FreeCandidate const& c : candidates)
         {
-            if (c.classId != classId)
+            if (c.classId != classId || !c.freePool || c.claimed)
                 continue;
             anyClass = true;
             if (c.level != kJudgedLevel)
@@ -348,6 +350,56 @@ inline std::vector<AllSlot> PlanAll(std::vector<FreeCandidate> const& candidates
         slots.push_back(std::move(slot));
     }
     return slots;
+}
+
+// A player (not the one who ran the command) has taken the bot: its master or a group member. A bot's own master or group
+// mate does not count.
+inline bool TakenByPlayer(bool masterIsOtherPlayer, bool groupHasOtherPlayer, bool inLiveRun)
+{
+    return masterIsOtherPlayer || groupHasOtherPlayer || inLiveRun;
+}
+
+inline std::string ClassName(std::uint8_t classId)
+{
+    switch (classId)
+    {
+        case 1: return "warrior";
+        case 2: return "paladin";
+        case 3: return "hunter";
+        case 4: return "rogue";
+        case 5: return "priest";
+        case 7: return "shaman";
+        case 8: return "mage";
+        case 9: return "warlock";
+        case 11: return "druid";
+        default: return "class" + std::to_string(unsigned(classId));
+    }
+}
+
+inline std::string TakenLine(std::string const& className)
+{
+    return "[SPELLCHECK] SKIP " + className + ": taken by a player";
+}
+
+// What `all` adds up over its classes.
+struct AllTotals
+{
+    std::uint32_t pass = 0, fail = 0, skip = 0, noReference = 0;
+};
+
+// The last lines of `all`: the sum, and a FAIL when nothing could be judged because the reference file has no row for what was
+// cast (an empty table is never read as a pass).
+inline std::vector<std::string> AllDoneLines(AllTotals const& t, char const* ended = "finished")
+{
+    std::vector<std::string> lines;
+    std::string done = std::string("[SPELLCHECK] all done ended=") + ended;
+    if (t.pass + t.fail + t.skip)
+        done += " pass=" + std::to_string(t.pass) + " fail=" + std::to_string(t.fail) + " skip=" + std::to_string(t.skip) +
+            " no-reference=" + std::to_string(t.noReference);
+    lines.push_back(done);
+    if (t.pass == 0 && t.fail == 0 && t.skip > 0 && t.noReference > 0)
+        lines.push_back("[SPELLCHECK] FAIL no reference data: all " + std::to_string(t.skip) + " spells were skipped");
+    return lines;
 }
 
 inline std::string ClassSkipLine(std::string const& className, std::string const& reason)
@@ -441,6 +493,7 @@ struct SpellLine
 {
     Verdict verdict = Verdict::Pass;
     std::string text;
+    bool noReference = false;       // a SKIP because the reference file has no row for the spell
 };
 
 // The one verdict of a spell: the core's data against the reference, the bot's level, then what landed against that data.
@@ -453,7 +506,7 @@ inline SpellLine SpellVerdict(std::string const& bot, std::uint32_t botLevel, st
     if (state == DataState::Differs)
         return { Verdict::Fail, "[SPELLCHECK] FAIL data: " + diff + Who(bot, spellId, name) };
     if (state == DataState::Missing)
-        return { Verdict::Skip, SkipLine(bot, spellId, name, "no-reference") };
+        return { Verdict::Skip, SkipLine(bot, spellId, name, "no-reference"), true };
     if (botLevel < kJudgedLevel)
         return { Verdict::Skip, SkipLine(bot, spellId, name, "level-60-only") };
     if (!measured)

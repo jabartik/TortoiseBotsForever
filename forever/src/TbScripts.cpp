@@ -1011,6 +1011,7 @@ public:
         if (BotMgr::Instance().IsBot(player->GetGUID()))
         {
             TC_LOG_INFO("tortoisebots", "bot {} entered the world on map {}", player->GetName(), player->GetMapId());
+            TortoiseBots::arena::OnBotLogin(player);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
             // Every flight path its team can use, learned once at login: the travel layer checks the taxi
             // mask directly, and a bot has no player to visit each master. Owned characters and alts keep

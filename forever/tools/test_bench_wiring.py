@@ -129,6 +129,53 @@ class BenchWiringTest(unittest.TestCase):
             self.assertIn(".tb spellcheck <bot>", read(rel), rel)
             self.assertIn(".tb spellcheck all [casts=5]", read(rel), rel)
 
+    def test_spell_check_takes_only_free_pool_bots_and_ends_when_a_player_takes_one(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")[0]
+        # RED on the old code: `all` asked IsFreeBot, which is also true for a player's alt playing on its own.
+        self.assertNotIn("IsFreeBot(", engine)
+        handle = engine[engine.index("bool HandleSpellCheck("):engine.index("bool HoldsAi(")]
+        self.assertIn("IsFreePoolBot(guid)", handle)
+        self.assertIn("TakenByOtherPlayer(", handle)
+        nxt = engine[engine.index("void StartNextAll("):engine.index("bool HandleArena(")]
+        self.assertIn("IsFreePoolBot(guid)", nxt)
+        self.assertIn("TakenByOtherPlayer(bot, run.requester)", nxt)
+        # RED on the old code: a player who invited the bot mid-check was never noticed.
+        tick = engine[engine.index("if (fight.check)\n    {\n        Creature* dummy"):]
+        self.assertLess(tick.index("TakenByOtherPlayer(bot, fight.requesterGuid)"), tick.index("spellcheck::Step("))
+        finish = engine[engine.index("void Finish("):engine.index("void TickFight(")]
+        self.assertIn("spellcheck::TakenLine(", finish)
+        self.assertIn("taken-by-player", finish + tick)
+
+    def test_spell_check_way_home_survives_a_stop(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")[0]
+        launch = engine[engine.index("bool LaunchFight("):engine.index("bool Launch(")]
+        # RED on the old code: the way home lived in memory only; the record is written before the teleport to the island.
+        self.assertLess(launch.index("SaveHome("), launch.index("TeleportTo(WorldLocation(kIslandMapId"))
+        self.assertIn("ForgetHome(", engine[engine.index("void Finish("):engine.index("void TickFight(")])
+        login = engine[engine.index("void OnBotLogin("):engine.index("bool HoldsAi(")]
+        self.assertLess(login.index("kIslandMapId"), login.index("LoadSavedHomes("))
+        self.assertIn("SendHomeAtLogin(", login)
+        self.assertIn("TortoiseBots::arena::OnBotLogin(player);", read("forever/src/TbScripts.cpp"))
+        self.assertIn("tb_arena_home", read("forever/sql/characters/2026_12_25_00_tb_arena_home.sql"))
+
+    def test_spell_check_heal_expectation_comes_from_data_only(self):
+        cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")
+        heal = cpp[cpp.index("Range DataHeal("):cpp.index("Range WeaponHit(")]
+        # RED on the old code: the expectation came from the core's own healing functions and HealExpected had no caller.
+        self.assertIn("HealExpected(", heal)
+        for core in ("SpellHealingBonusDone(", "SpellHealingBonusTaken(", "CalcValueAsInt("):
+            self.assertNotIn(core, heal)
+
+    def test_spell_check_empty_reference_is_not_a_pass(self):
+        engine = read("forever/src/host/cmd/TbArena.cpp").split("\n#else\n")[0]
+        # RED on the old code: `all done ended=finished` was printed whatever was skipped.
+        self.assertNotIn('"[SPELLCHECK] all done ended=finished"', engine)
+        self.assertEqual(engine.count("spellcheck::AllDoneLines("), 2)
+        self.assertIn("spellcheck::CountsOf(", engine)
+        for rel in ("docs/server/admin-commands.md", "forever/docs/TB-COMMANDS.md"):
+            self.assertIn("no reference data", read(rel), rel)
+            self.assertIn("gen_data_tables.py", read(rel), rel)
+
     def test_spell_check_prints_its_one_verdict(self):
         cpp = read("forever/src/host/cmd/TbSpellCheck.cpp")
         # Before the casts and after them, both with the compiled-in reference; no second judgement or line beside it.

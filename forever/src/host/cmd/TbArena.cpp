@@ -11,6 +11,7 @@
 
 
 #include "TbBotMgr.h"
+#include "host/TbCharStore.h"
 #include "host/TbH3.h"
 #include "host/TbSpellHelpers.h"
 #include "host/run/TbRunHooks.h"
@@ -22,6 +23,7 @@
 #include "PlayerbotAIStorage.h"
 
 #include "Creature.h"
+#include "Group.h"
 #include "CreatureAI.h"
 #include "CreatureData.h"
 #include "GridDefines.h"
@@ -162,6 +164,7 @@ struct AllRun
     std::vector<spellcheck::AllSlot> slots;
     std::size_t next = 0;
     bool waiting = false;
+    spellcheck::AllTotals totals;
 };
 
 AllRun& AllState()
@@ -511,6 +514,86 @@ std::map<uint64, uint32>& Returning()
     return returning;
 }
 
+// The way home outlives the process: a bot saved on the island after a server stop or a logout is sent home at its next login.
+constexpr char const* kHomeTable = "tb_arena_home";
+
+std::map<uint64, Home>& SavedHomes()
+{
+    static std::map<uint64, Home> homes;
+    return homes;
+}
+
+bool HomeStoreReady()
+{
+    static bool created = false;
+    if (!created)
+    {
+        created = true;
+        TbCharStore::Execute("CREATE TABLE IF NOT EXISTS `tb_arena_home` (`guid` int unsigned NOT NULL, `map` int unsigned NOT NULL, "
+            "`x` float NOT NULL, `y` float NOT NULL, `z` float NOT NULL, `o` float NOT NULL, PRIMARY KEY (`guid`)) ENGINE=InnoDB DEFAULT CHARSET=utf8");
+    }
+    return TbCharStore::HasColumns(kHomeTable, { "guid", "map", "x", "y", "z", "o" });
+}
+
+void LoadSavedHomes()
+{
+    static bool loaded = false;
+    if (loaded)
+        return;
+    loaded = true;
+    if (!TbCharStore::HasColumns(kHomeTable, { "guid", "map", "x", "y", "z", "o" }))
+        return;
+    if (QueryResult rows = TbCharStore::Query("SELECT `guid`, `map`, `x`, `y`, `z`, `o` FROM `tb_arena_home`"))
+        do
+        {
+            Field* f = rows->Fetch();
+            SavedHomes()[f[0].GetUInt32()] = Home{ f[1].GetUInt32(), f[2].GetFloat(), f[3].GetFloat(), f[4].GetFloat(), f[5].GetFloat() };
+        } while (rows->NextRow());
+}
+
+bool SaveHome(ObjectGuid guid, Home const& home)
+{
+    LoadSavedHomes();
+    if (!HomeStoreReady())
+        return false;
+    TbCharStore::Execute("REPLACE INTO `tb_arena_home` (`guid`, `map`, `x`, `y`, `z`, `o`) VALUES (" + std::to_string(guid.GetCounter()) +
+        ", " + std::to_string(home.mapId) + ", " + std::to_string(home.x) + ", " + std::to_string(home.y) + ", " +
+        std::to_string(home.z) + ", " + std::to_string(home.o) + ")");
+    SavedHomes()[guid.GetCounter()] = home;
+    return true;
+}
+
+void ForgetHome(ObjectGuid guid)
+{
+    LoadSavedHomes();
+    if (!SavedHomes().erase(guid.GetCounter()))
+        return;
+    TbCharStore::Execute("DELETE FROM `tb_arena_home` WHERE `guid` = " + std::to_string(guid.GetCounter()));
+}
+
+// A player other than the requester has the bot: a master (also one that is not in the world right now) or a group mate.
+bool TakenByOtherPlayer(Player* bot, ObjectGuid requester)
+{
+    BotMgr const& mgr = BotMgr::Instance();
+    ObjectGuid const master = mgr.MasterOf(bot->GetGUID());
+    bool masterOther = !master.IsEmpty() && master != requester && !mgr.IsBot(master);
+    if (PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot); ai && ai->HasRealPlayerMaster())
+    {
+        Player* live = ai->GetLiveMaster();
+        masterOther |= !live || live->GetGUID() != requester;
+    }
+    bool groupOther = false;
+    if (Group* group = bot->GetGroup())
+        for (GroupReference const& ref : group->GetMembers())
+            if (Player const* member = ref.GetSource(); member && member != bot && member->GetGUID() != requester &&
+                !mgr.IsBot(member->GetGUID()))
+            {
+                groupOther = true;
+                break;
+            }
+    return spellcheck::TakenByPlayer(masterOther, groupOther, false);
+}
+
 void Finish(Fight& fight, Outcome arenaOutcome, bench::Outcome benchOutcome = bench::Outcome::Done)
 {
     Player* bot = ObjectAccessor::FindPlayer(fight.botGuid);
@@ -523,7 +606,19 @@ void Finish(Fight& fight, Outcome arenaOutcome, bench::Outcome benchOutcome = be
     {
         g_activeChecks.fetch_sub(1, std::memory_order_relaxed);
         spellcheck::Cleanup(*fight.check, bot);
+        if (fight.allRun)
+        {
+            spellcheck::AllTotals const counts = spellcheck::CountsOf(*fight.check);
+            AllRun& all = AllState();
+            all.totals.pass += counts.pass;
+            all.totals.fail += counts.fail;
+            all.totals.skip += counts.skip;
+            all.totals.noReference += counts.noReference;
+        }
         spellcheck::Close(*fight.check, fight.checkEnded);
+        std::string const ended = fight.checkEnded;
+        if (ended == "taken-by-player" || ended == "in-a-run")
+            ReportCheckRun(fight.requesterGuid, spellcheck::TakenLine(spellcheck::ClassName(uint8(fight.classId))));
         if (!fight.movedAway)
             ClearDummyOrder(bot);
         if (fight.allRun)
@@ -596,8 +691,13 @@ void Finish(Fight& fight, Outcome arenaOutcome, bench::Outcome benchOutcome = be
         if (!bot->IsBeingTeleported())
             if (bot->TeleportTo(WorldLocation(fight.home.mapId, fight.home.x, fight.home.y, fight.home.z, fight.home.o),
                 TELE_TO_NOT_UNSUMMON_PET))
+            {
                 Returning()[fight.botGuid.GetCounter()] = 0;
+                ForgetHome(fight.botGuid);
+            }
     }
+    else if (bot)
+        ForgetHome(fight.botGuid);
     FreeSlot(fight.slot);
 }
 
@@ -678,6 +778,7 @@ void TickFight(Fight& fight, uint32 diff, bool& done)
             : bot->IsBeingTeleported() || bot->GetMap() != dummy->GetMap() || !bot->IsWithinDist(dummy, kSpellCheckLeashYd)
                 ? "bot-left-the-arena"
             : run::BotInLiveRun(bot) ? "in-a-run"
+            : TakenByOtherPlayer(bot, fight.requesterGuid) ? "taken-by-player"
             : !bot->IsAlive() ? "bot-died"
             : fight.fightMs >= fight.durationMs ? "time-limit" : nullptr;
         fight.movedAway = ended && (std::string(ended) == "bot-left-the-arena" || std::string(ended) == "in-a-run");
@@ -825,9 +926,15 @@ bool LaunchFight(Player* bot, Fight&& fight, int& slot, char const*& why)
     fight.kit = CombatStrategies(bot);
     fight.pet = HasLivingPet(bot);
     fight.home = Home{ bot->GetMapId(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), bot->GetOrientation() };
+    if (!SaveHome(bot->GetGUID(), fight.home))
+    {
+        why = "no-home-record";
+        return false;
+    }
 
     if (!bot->TeleportTo(WorldLocation(kIslandMapId, spot.x, spot.y, spot.z, bot->GetOrientation()), TELE_TO_NOT_UNSUMMON_PET))
     {
+        ForgetHome(bot->GetGUID());
         why = "busy";
         return false;
     }
@@ -873,7 +980,7 @@ void StartNextAll()
             continue;
         }
         PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
-        if (!ai || (ai->HasRealPlayerMaster() && ai->GetLiveMaster()->GetGUID() != run.requester))
+        if (!ai || !BotMgr::Instance().IsFreePoolBot(guid) || TakenByOtherPlayer(bot, run.requester))
         {
             ReportCheckRun(run.requester, spellcheck::ClassSkipLine(choice.className, "player-bot"));
             continue;
@@ -914,7 +1021,8 @@ void StartNextAll()
     }
     run.active = false;
     run.waiting = false;
-    ReportCheckRun(run.requester, "[SPELLCHECK] all done ended=finished");
+    for (std::string const& line : spellcheck::AllDoneLines(run.totals))
+        ReportCheckRun(run.requester, line);
 }
 } // namespace
 
@@ -972,7 +1080,7 @@ bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         std::vector<spellcheck::FreeCandidate> candidates;
         for (ObjectGuid guid : BotMgr::Instance().BotGuids())
         {
-            if (!BotMgr::Instance().IsFreeBot(guid))
+            if (!BotMgr::Instance().IsFreePoolBot(guid))
                 continue;
             Player* candidate = BotMgr::Instance().FindBot(guid);
             if (!candidate || !PlayerbotAIStorage::Instance().GetAI(candidate))
@@ -981,6 +1089,7 @@ bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
             c.guid = guid.GetCounter();
             c.classId = candidate->GetClass();
             c.level = candidate->GetLevel();
+            c.claimed = TakenByOtherPlayer(candidate, requester);
             c.ready = candidate->IsInWorld() && candidate->IsAlive() && !candidate->IsInCombat() &&
                 !candidate->IsBeingTeleported() && !candidate->IsInFlight() && !run::BotInLiveRun(candidate);
             candidates.push_back(c);
@@ -1006,7 +1115,8 @@ bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
         if (!bots)
         {
             AllState().active = false;
-            ReportCheckRun(requester, "[SPELLCHECK] all done ended=finished");
+            for (std::string const& line : spellcheck::AllDoneLines(AllState().totals))
+                ReportCheckRun(requester, line);
             return true;
         }
         StartNextAll();
@@ -1024,8 +1134,7 @@ bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (handler->GetSession() && handler->GetSession()->GetPlayer())
         requester = handler->GetSession()->GetPlayer()->GetGUID();
     // A bot that plays with somebody else is never taken.
-    PlayerbotAI* ai = PlayerbotAIStorage::Instance().GetAI(bot);
-    if (ai->HasRealPlayerMaster() && ai->GetLiveMaster()->GetGUID() != requester)
+    if (TakenByOtherPlayer(bot, requester))
         return Refuse(handler, bot->GetName(), "player-bot");
 
     Fight fight;
@@ -1043,6 +1152,27 @@ bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail tail)
     if (Launch(handler, bot, std::move(fight), slot))
         Say(handler, "spellcheck started bot=" + bot->GetName() + " slot=" + std::to_string(slot));
     return true;
+}
+
+void OnBotLogin(Player* bot)
+{
+    if (!bot || bot->GetMapId() != kIslandMapId)
+        return;
+    LoadSavedHomes();
+    auto const saved = SavedHomes().find(bot->GetGUID().GetCounter());
+    bool running = false;
+    {
+        std::lock_guard<std::mutex> lock(FightsMutex());
+        running = Fights().count(bot->GetGUID().GetCounter()) != 0;
+    }
+    if (!SendHomeAtLogin(saved != SavedHomes().end(), true, running))
+        return;
+    Home const home = saved->second;
+    if (bot->TeleportTo(WorldLocation(home.mapId, home.x, home.y, home.z, home.o), TELE_TO_NOT_UNSUMMON_PET))
+    {
+        Returning()[bot->GetGUID().GetCounter()] = 0;
+        ForgetHome(bot->GetGUID());
+    }
 }
 
 bool HoldsAi(Player* bot)
@@ -1275,6 +1405,8 @@ bool HandleSpellCheck(ChatHandler* handler, Trinity::ChatCommands::Tail args)
 }
 
 bool HoldsAi(Player* /*bot*/) { return false; }
+
+void OnBotLogin(Player* /*bot*/) { }
 
 void Shutdown() { }
 

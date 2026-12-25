@@ -33,5 +33,7 @@ void OnHeal(Session& session, uint32 spellId, uint32 raw);
 // Drops the auras the checked spells left on the bot, so nothing it cast stays on it.
 void Cleanup(Session& session, Player* bot);
 void Close(Session& session, char const* ended);
+// What the session has printed so far, for the sum of `all`.
+AllTotals CountsOf(Session const& session);
 }
 }

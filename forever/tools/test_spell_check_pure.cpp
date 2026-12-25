@@ -210,6 +210,58 @@ int main()
     }();
     CHECK(paladinSlot.guid == 0 && paladinSlot.skipReason == "no-free-level-60-bot");
 
+    // `all` never takes a player's alt or a bot a player has, however low its guid. RED on the old code: FreeCandidate has no
+    // freePool/claimed, and the lowest ready guid (the alt's) was picked.
+    {
+        FreeCandidate alt{ 3, 8, 60, true };
+        alt.freePool = false;
+        FreeCandidate grouped{ 5, 8, 60, true };
+        grouped.claimed = true;
+        FreeCandidate pool{ 9, 8, 60, true };
+        auto const mageOf = [](std::vector<FreeCandidate> const& list)
+        {
+            for (AllSlot const& slot : PlanAll(list))
+                if (slot.classId == 8)
+                    return slot;
+            return AllSlot{};
+        };
+        CHECK(mageOf({ alt, grouped, pool }).guid == 9);
+        AllSlot const none = mageOf({ alt, grouped });
+        CHECK(none.guid == 0 && none.skipReason == "no-free-bot");
+    }
+
+    // A player claims the bot mid-check: master, group mate or a run ends it; the requester alone does not. RED on the old code:
+    // only the live master was looked at, and nothing ended the check for a group mate.
+    CHECK(TakenByPlayer(true, false, false) && TakenByPlayer(false, true, false) && TakenByPlayer(false, false, true));
+    CHECK(!TakenByPlayer(false, false, false));
+    CHECK(TakenLine(ClassName(8)) == "[SPELLCHECK] SKIP mage: taken by a player");
+
+    // The heal expectation is the data's sum, the one function production calls: base roll + coefficient x healing power.
+    // RED on the old code: the expectation came from the core's own healing functions, and HealExpected had no caller.
+    {
+        Range const heal = HealExpected(Range{ 100.0, 120.0, 140.0 }, 0.5, 400.0);
+        CHECK(heal.lo == 300.0 && heal.mean == 320.0 && heal.hi == 340.0);
+        Range const noPower = HealExpected(Range{ 100.0, 120.0, 140.0 }, 0.5, 0.0);
+        CHECK(noPower.lo == 100.0 && noPower.hi == 140.0);
+    }
+
+    // An empty reference table: every spell reads SKIP no-reference, the sum counts them and `all` ends with a FAIL.
+    // RED on the old code: no count, and `all done` read as a clean finish.
+    {
+        Reference const empty;
+        SpellLine const line = SpellVerdict("Bot", 60, 900001, "Test Bolt", now, empty, nullptr);
+        CHECK(line.verdict == Verdict::Skip && line.noReference && line.text.find("reason=no-reference") != std::string::npos);
+        CHECK(!SpellVerdict("Bot", 60, 900001, "Test Bolt", { ref.at({ 900001u, 0u }) }, ref, nullptr).noReference);
+        AllTotals totals;
+        totals.skip = totals.noReference = 12;
+        std::vector<std::string> const lines = AllDoneLines(totals);
+        CHECK(lines.size() == 2 && lines[0].find("skip=12 no-reference=12") != std::string::npos);
+        CHECK(lines[1].find("FAIL no reference data") != std::string::npos);
+        totals.pass = 1;
+        CHECK(AllDoneLines(totals).size() == 1);
+        CHECK(AllDoneLines(AllTotals{}).size() == 1 && AllDoneLines(AllTotals{})[0] == "[SPELLCHECK] all done ended=finished");
+    }
+
     if (g_failed)
         return 1;
     std::printf("PASS: test_spell_check_pure\n");

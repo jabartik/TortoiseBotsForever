@@ -206,31 +206,35 @@ Range DataDamage(Player* bot, Creature* dummy, SpellInfo const* info, SpellEffec
     return r;
 }
 
-// A heal's expected amount with the core's own healing bonuses at the effect's data coefficient. A direct heal adds the
-// spell's random variance to its bonus, as EffectHeal does; a heal over time has none until its ticks.
+// A heal's expected amount from the data alone: the reference row's base roll plus its coefficient times the bot's healing power
+// (HealExpected), then the talents' spell mods. No healing function of the core is asked, so a coefficient the core applies
+// wrongly cannot move the expectation with it.
 Range DataHeal(Player* bot, SpellInfo const* info, SpellEffectInfo const& effect, DamageEffectType type, SpellResult& result,
     double& bonusPart)
 {
-    Range r{ 1e12, 0.0, -1e12 };
-    bool const direct = type == HEAL;
-    for (int i = 0; i < kBaseSamples; ++i)
+    auto const row = TheReference().find({ info->Id, uint32(effect.EffectIndex) });
+    if (row == TheReference().end())
+        return Range{};
+    DataRow const& data = row->second;
+    double coeff = 0.0, power = 0.0;
+    if (!info->HasAttribute(SPELL_ATTR3_IGNORE_CASTER_MODIFIERS))
     {
-        float variance = 0.0f;
-        int32 const base = effect.CalcValueAsInt(bot, nullptr, bot, &variance);
-        int32 done = bot->SpellHealingBonusDone(bot, info, base, type, effect, 1);
-        if (direct)
-            done += int32(done * variance);
-        double const value = std::max<int32>(0, bot->SpellHealingBonusTaken(bot, info, done, type));
-        r.lo = std::min(r.lo, value);
-        r.hi = std::max(r.hi, value);
-        r.mean += value / kBaseSamples;
+        float scaled = float(data.coeff) * 100.0f;
+        bot->ApplySpellMod(info, SpellModOp::BonusCoefficient, scaled);
+        coeff = double(scaled) / 100.0;
+        power = bot->SpellBaseHealingBonusDone(info->GetSchoolMask());
+        result.coeff = std::max(result.coeff, data.coeff);
+        if (data.coeff > 0.0)
+            result.power = power;
     }
-    int32 const flat = bot->SpellHealingBonusDone(bot, info, 0, type, effect, 1);
-    bonusPart += std::max<int32>(0, bot->SpellHealingBonusTaken(bot, info, flat, type));
-    double const data = DataCoefficient(info, effect);
-    result.coeff = std::max(result.coeff, data);
-    if (data > 0.0)
-        result.power = bot->SpellBaseHealingBonusDone(info->GetSchoolMask());
+    Range r = HealExpected(Range{ data.lo, (data.lo + data.hi) / 2.0, data.hi }, coeff, power);
+    for (double* value : { &r.lo, &r.mean, &r.hi })
+    {
+        float modded = float(*value);
+        bot->ApplySpellMod(info, type == DOT ? SpellModOp::PeriodicHealingAndDamage : SpellModOp::HealingAndDamage, modded);
+        *value = modded;
+    }
+    bonusPart += coeff * power;
     return r;
 }
 
@@ -361,7 +365,7 @@ struct Session
     uint32 casts = kDefaultCasts;
     std::vector<SpellInfo const*> spells;
     std::size_t next = 0;
-    uint32 pass = 0, fail = 0, skip = 0;
+    uint32 pass = 0, fail = 0, skip = 0, noReference = 0;
 
     bool arrived = false;
     Position home;                          // where the bot stood when the dummy rose: the ranged spot
@@ -392,6 +396,8 @@ void Report(Session const& s, std::string const& line)
 void Print(Session& s, SpellLine const& line)
 {
     ++(line.verdict == Verdict::Pass ? s.pass : line.verdict == Verdict::Fail ? s.fail : s.skip);
+    if (line.noReference)
+        ++s.noReference;
     Report(s, line.text);
 }
 
@@ -661,11 +667,21 @@ void Cleanup(Session& s, Player* bot)
         bot->RemoveAurasDueToSpell(s.info->Id, bot->GetGUID());
 }
 
+AllTotals CountsOf(Session const& s)
+{
+    AllTotals t;
+    t.pass = s.pass;
+    t.fail = s.fail;
+    t.skip = s.skip;
+    t.noReference = s.noReference;
+    return t;
+}
+
 void Close(Session& s, char const* ended)
 {
     uint32 const done = s.pass + s.fail + s.skip;
     Report(s, "[SPELLCHECK] done bot=" + s.botName + " pass=" + std::to_string(s.pass) + " fail=" + std::to_string(s.fail) +
-        " skip=" + std::to_string(s.skip) + " untested=" + std::to_string(s.spells.size() - std::min<std::size_t>(s.spells.size(), done)) +
+        " skip=" + std::to_string(s.skip) + " no-reference=" + std::to_string(s.noReference) + " untested=" + std::to_string(s.spells.size() - std::min<std::size_t>(s.spells.size(), done)) +
         " ended=" + ended);
 }
 } // namespace spellcheck
