@@ -70,9 +70,9 @@
 #include "host/TbEngineMapPure.h"
 #include "host/run/TbRunFollowPure.h"
 #include "host/TbLuaBotsPure.h"   // TBF-B1 finding 1: KeepInSnapshot, the provider's retention rule, also read here (game-free)
+#include "host/TbCharRows.h"      // the rows a reused guid must not inherit
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "runtime/HireLifecycle.h" // #1314: OnCharacterGuidAllocated (a reused guid)
-#include "host/TbCharRows.h"     // the rows a reused guid must not inherit
 #include "host/TbH3.h"            // h3::LastOrder: a bot told to stay does not follow through a portal
 #include "host/TbOrdersApi.h"     // TBF-B1 finding 7: ForgetBotRecords (the per-bot order record and ring)
 #include "host/run/TbRunHooks.h"  // TBF-B1 finding 7: OnBotLogout (an ended run record goes with its leader)

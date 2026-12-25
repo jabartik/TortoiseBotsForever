@@ -60,6 +60,15 @@ class Creation(unittest.TestCase):
         self.assertLess(append, create.index("CharacterDatabase.AsyncCommitTransaction(characterTransaction)"))
 
 
+    def test_a_players_new_character_starts_without_old_rows(self):
+        hook = func(SCRIPTS, "void OnCreate(Player* player) override\n    {\n        if (player && player->GetSession()")
+        self.assertLess(hook.index("!player->GetSession()->IsBot()"), hook.index("charrows::Purge(player->GetGUID().GetCounter())"))
+
+    def test_the_header_is_there_without_the_slice(self):
+        self.assertLess(MANAGER.index('#include "host/TbCharRows.h"'),
+                        MANAGER.index('#include "runtime/HireLifecycle.h"') - len("#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1\n"))
+
+
 class Deletion(unittest.TestCase):
     def test_a_hire_refused_half_way_leaves_no_rows(self):
         unclaimed = func(PROVISION, "void DeleteUnclaimed(")
@@ -91,7 +100,7 @@ class NeverAtALoginOrAStart(unittest.TestCase):
                    for p in SRC.rglob("*.cpp") if CALL.search(p.read_text())}
         self.assertEqual(callers, {
             "TbBotMgr.cpp": 1,                      # CreateCharacter
-            "TbScripts.cpp": 1,                     # OnDelete
+            "TbScripts.cpp": 2,                     # OnCreate (a player's), OnDelete
             "host/hire/TbHireProvision.cpp": 1,     # DeleteUnclaimed
             "host/hire/TbHireLifecycle.cpp": 3,     # the three places that see the character gone
             "host/pool/TbPoolReset.cpp": 2,         # DeleteOne: asked before, deleted after

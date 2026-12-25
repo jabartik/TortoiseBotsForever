@@ -913,6 +913,14 @@ public:
     }
 #endif
 
+    // A player's new character has a number that may have been used before. The module's own creations (a bot session) clear
+    // theirs in the creation's transaction, and may have written fresh rows by the time this runs.
+    void OnCreate(Player* player) override
+    {
+        if (player && player->GetSession() && !player->GetSession()->IsBot())
+            TortoiseBots::charrows::Purge(player->GetGUID().GetCounter());
+    }
+
     // The core calls this for a character deleted at the character screen (the module's own deletions clear their rows
     // themselves): the number is handed out again, so the next character must find nothing of this one. With
     // CharDelete.Method = 1 the character can be restored and keeps its saved rows.

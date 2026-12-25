@@ -69,6 +69,12 @@ int main()
         stored = stored || (std::string(table.table) == "ai_playerbot_db_store" && std::string(table.column) == "guid");
     CHECK(stored);
 
+    // Number 0 is nobody's: the global custom strategies are stored under it.
+    Fresh();
+    Seed(0);
+    CHECK(!charrows::Purge(0));
+    CHECK(RowsOf(0) == tables && CharacterDatabase.transactions == 0);
+
     // Gold or items still owed stay.
     Fresh();
     CharacterDatabase.rows.push_back({ "tortoise_bots_guild_order", { { "bot_guid", 326 }, { "guild_gold_held", 5 } } });

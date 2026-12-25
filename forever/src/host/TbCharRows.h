@@ -1,7 +1,7 @@
 // The module's rows keyed by a character number, in ONE list. The core hands a number out again after its character is gone (it
 // takes the highest number plus one at a start), so a new bot must not find what the module stored for the character that had it
-// before, and a deleted character leaves nothing behind. Called only where the module creates a character or where one is deleted:
-// never at a login, never as a sweep over a table.
+// before, and a deleted character leaves nothing behind. Called only where a character is created or deleted: never at a login,
+// never as a sweep over a table.
 //
 // Not listed, each with its own owner: `tb_hire` (the hire lifecycle's record of the deletion itself), `tb_pool_account` and
 // `tb_pool_character` (the pool registry), `tortoise_bots_lineage` (history that stays after a removal) and
@@ -50,6 +50,9 @@ inline constexpr Table kTables[] = {
 inline bool Statements(std::uint64_t guid, std::vector<std::string>& statements)
 {
     statements.clear();
+    // No character has number 0, and custom strategies of owner 0 are everybody's.
+    if (!guid)
+        return false;
     for (Table const& table : kTables)
     {
         bool answered = false;
