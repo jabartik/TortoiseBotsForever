@@ -117,11 +117,11 @@ def check_provider(cpp_src):
         raise AssertionError("the provider is never unregistered")
     for token in ("std::atomic<bool> g_available", "bool available() override",
                   "g_available.store(false", "compare_exchange_strong",
-                  "fl::registerBotProvider(&Provider(), fl::kBotApiVersion)",
+                  "fl::registerBotProvider(&Provider(), fl::kBotApiInterface)",
                   "fl::registerBotProvider(&Provider());"):
         if token not in cpp_src:
             raise AssertionError(f"provider lost {token}")
-    if "#ifdef FL_BOT_API_RUN_HOOK" not in cpp_src:
+    if "#ifdef FL_BOT_API_TAKE_RUN_HOOKS" not in cpp_src:
         raise AssertionError("the provider must keep the legacy path when the engine has no run-hook callback")
     if "has no run-hook support; plan lua hooks stay off" not in cpp_src or \
             "ForeverLua refused bot provider registration" not in cpp_src:
@@ -216,7 +216,7 @@ def check_provider(cpp_src):
 
 def check_run_stream(pure_src, cpp_src):
     """Issue #317: the bounded run stream, its take mode and the shutdown's final take."""
-    if "static_assert(fl::kBotApiMajor == 2" not in cpp_src or "fl::botApiMinorOf(fl::kBotApiVersion) >= fl::kBotApiMinorRunHooks" not in cpp_src:
+    if "static_assert(fl::kBotApiMajor == 2" not in cpp_src or "fl::botApiMinorOf(fl::kBotApiInterface) >= fl::kBotApiMinorRunHooks" not in cpp_src:
         raise AssertionError("the provider must assert the engine's bot interface major 2 and run-hook minor")
     if "fl::kBotApiVersion == 2" not in cpp_src:
         raise AssertionError("the provider must keep the legacy version-2 assertion")

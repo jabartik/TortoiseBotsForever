@@ -61,9 +61,9 @@ namespace
 {
 // Static assert: the engine's interface the module was written against (BotProvider.h says the provider checks the
 // version once at register time; both come from one tree, so a mismatch is a build mistake).
-#ifdef FL_BOT_API_RUN_HOOK
+#ifdef FL_BOT_API_TAKE_RUN_HOOKS
 static_assert(fl::kBotApiMajor == 2, "ForeverLua bot API major changed: TbLuaBots.cpp must be updated");
-static_assert(fl::botApiMinorOf(fl::kBotApiVersion) >= fl::kBotApiMinorRunHooks,
+static_assert(fl::botApiMinorOf(fl::kBotApiInterface) >= fl::kBotApiMinorRunHooks,
     "ForeverLua run hooks need interface minor 2.1");
 #else
 static_assert(fl::kBotApiVersion == 2, "ForeverLua bot API version changed: TbLuaBots.cpp must be updated");
@@ -196,7 +196,7 @@ void toEngine(RunEventRow const& in, fl::RunEventInfo& out)
     out.why = in.why;
     out.lost = in.lost;
 }
-#ifdef FL_BOT_API_RUN_HOOK
+#ifdef FL_BOT_API_TAKE_RUN_HOOKS
 void toEngine(RunEventRow const& in, fl::RunHookInfo& out)
 {
     out.leader = toHandle(in.leader, fl::ObjKind::Player);
@@ -757,7 +757,7 @@ public:
             toEngine(row, out.emplace_back());
     }
 
-#ifdef FL_BOT_API_RUN_HOOK
+#ifdef FL_BOT_API_TAKE_RUN_HOOKS
     void takeRunHooks(std::vector<fl::RunHookInfo>& out) override
     {
         noteEnginePump();
@@ -829,7 +829,7 @@ private:
                 continue;
             if (kind == RunKindHook)
             {
-#ifdef FL_BOT_API_RUN_HOOK
+#ifdef FL_BOT_API_TAKE_RUN_HOOKS
                 {
                     std::lock_guard<std::mutex> lock(g_hookErrorMutex);
                     g_hookErrors.Clear(leader, rec.planName, event.step, event.leg, event.why);
@@ -893,11 +893,11 @@ void Register()
         // Static lifetime, never unregistered (BotProvider.h / docs/BOT-API-NOTES.md): a server shutdown only makes
         // available() false, and the engine empties its snapshot on the next tick. available() itself follows
         // TortoiseBots.Enable, set on the world thread at config load (SetEnabled): a disabled module has no bot API.
-#ifdef FL_BOT_API_RUN_HOOK
-        bool const registered = fl::registerBotProvider(&Provider(), fl::kBotApiVersion);
+#ifdef FL_BOT_API_TAKE_RUN_HOOKS
+        bool const registered = fl::registerBotProvider(&Provider(), fl::kBotApiInterface);
         if (!registered)
             sLog.outError("TortoiseBots: ForeverLua refused bot provider registration (API %u.%u); run hooks stay off",
-                fl::botApiMajorOf(fl::kBotApiVersion), fl::botApiMinorOf(fl::kBotApiVersion));
+                fl::botApiMajorOf(fl::kBotApiInterface), fl::botApiMinorOf(fl::kBotApiInterface));
         else if (fl::botProviderVersion() < fl::botApiVersion(fl::kBotApiMajor, fl::kBotApiMinorRunHooks))
             sLog.outString("TortoiseBots: ForeverLua bot API %u.%u has no run-hook support; plan lua hooks stay off",
                 fl::botApiMajorOf(fl::botProviderVersion()), fl::botApiMinorOf(fl::botProviderVersion()));
@@ -944,7 +944,7 @@ void Invalidate(ObjectGuid const& bot)
 
 bool RunHooksAvailable()
 {
-#ifdef FL_BOT_API_RUN_HOOK
+#ifdef FL_BOT_API_TAKE_RUN_HOOKS
     bool const registered = g_registered.load(std::memory_order_relaxed) && fl::botProvider() == &Provider() &&
         fl::botProviderVersion() >= fl::botApiVersion(fl::kBotApiMajor, fl::kBotApiMinorRunHooks);
     return RunHooksUsable(registered, g_available.load(std::memory_order_relaxed),
