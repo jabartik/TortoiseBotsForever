@@ -20,6 +20,7 @@
 #include "host/TbHostGroupFinder.h"  // #1029: a live bot-led listing holds its members' role (ListingHoldsBot)
 #include "host/TbHostBotLfg.h"       // #1029: the server-formed crews hold their members' role (IsCrewMember)
 #include "playerbot/MovementModePolicy.h"   // kMovementModeStrategies: the movement mode a sight pull's straggler hold replaces
+#include "playerbot/SideRoomGlue.h"
 #include "playerbot/policy/combat/MealSleepPolicy.h"
 #include "playerbot/policy/profession/ProfessionPickPolicy.h"
 #include "host/TbOnyxiaGround.h"
@@ -106,7 +107,7 @@
 // #945 r5: ReachTargetActions.cpp (the stand-pull leash's per-tick supervision, SuperviseStandLeash below).
 namespace ai { bool StandPullLeashSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz); }
 // dmn-r10: the one stand-leash policy's per-tick supervision (ReachTargetActions.cpp, GenericActions.cpp).
-namespace ai { bool StandLeashEndRinged(PlayerbotAI* ai, float x, float y, float z); bool StandLeashEndKeepout(PlayerbotAI* ai, float x, float y, float z); bool StandLeashRingStepOut(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz); void StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot); void StandLeashPetSupervise(PlayerbotAI* ai, Player* bot);
+namespace ai { bool StandLeashEndRinged(PlayerbotAI* ai, float x, float y, float z); bool StandLeashEndKeepout(PlayerbotAI* ai, float x, float y, float z); bool StandLeashRingStepOut(PlayerbotAI* ai, Player* bot, float& wx, float& wy, float& wz); void StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot); void StandLeashPetSupervise(PlayerbotAI* ai, Player* bot); void PetIdleHoldSupervise(PlayerbotAI* ai, Player* bot);
               bool StandLeashWalkBackVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z); bool StandLeashWalkBackRemember(PlayerbotAI* ai, Player* bot); }
 // #1088 r4: ReachTargetActions.cpp (the party walks' live-mine-ring check, asked by PartyWalkAllowed below).
 namespace ai { bool StandPullWalkEntersMineRing(Player* bot, float x, float y, float z); }
@@ -1678,11 +1679,13 @@ void ResumeLiftedRunHold(Player* bot, PlayerbotAI* ai)
     bool const sameRun = runRec != nullptr;
     // A movement mode the bot gained meanwhile is someone else's order (a chat `follow`, a pull hold, a kit rebuild): the run does
     // not talk over it.
+    bool const chainKeep = sameRun && hold.spec.verb == "stay" && hold.step != runRec->run.step &&
+        DungeonRun::HopSameDropChain(runRec->run.plan, hold.step, runRec->run.step);
     run::HoldFate const fate = (ai->HasActiveMovementStrategy() || hold.epoch != ai->MovementEpoch())
         ? run::HoldFate::TakenOver
         : run::RunHoldFate(sameRun, hold.runId, sameRun ? runRec->runId : 0,
               sameRun && !runRec->stopped && runRec->run.state == DungeonRun::State::Running,
-              hold.step, sameRun ? runRec->run.step : size_t(-1));
+              hold.step, !sameRun ? size_t(-1) : chainKeep ? hold.step : runRec->run.step);
     bool const hasOrder = !hold.spec.verb.empty();
     if (fate != run::HoldFate::PutBack || !hasOrder)
     {
@@ -2401,8 +2404,29 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
             if (route.size() < 2)
                 route.push_back(landing);
             ai->DropQueuedMovementOrders();
-            // The party follows the lead bot again after the crossing, as after a plain move (FormUpOnLead: the follow shortcut, then the spline).
-            (void)act("follow chat shortcut", Event("tb order", std::string(), owner));
+            // The stay at the landing is the run's, only for a follower on its lift list on a marked drop over 3 yd; every
+            // other direct row (a short or upward row, or a person's own order) gives follow as before.
+            run::RunRec* const rec = o.fromRun ? RunOf(bot) : nullptr;
+            bool const landingHold = rec && !rec->stopped && rec->run.state == DungeonRun::State::Running &&
+                DungeonRun::HopMarkedDropRow(rec->run, DungeonRun::CrossingRow(rec->run)) &&
+                rec->run.hopStayWho.count(bot->GetName()) != 0;
+            bool stayed = false;
+            if (landingHold)
+            {
+                // Written as the stay point AFTER the strategy is set so the old one is gone, and recorded as the run's own
+                // hold so the row's end, a fight, a pause or a stop lifts it.
+                stayed = act("stay chat shortcut", Event("tb order", std::string(), owner));
+                if (!stayed)
+                    return "fail:stay";
+                WriteStay(ai, o.x, o.y, o.z, o.map);
+                Order hold = o;
+                hold.verb = "stay";
+                hold.directJoin = DirectJoinNone;
+                hold.directHold = true;
+                NoteRunHold(bot, ai, hold);
+            }
+            else
+                (void)act("follow chat shortcut", Event("tb order", std::string(), owner));
             bot->GetMotionMaster()->Clear();
             MoveSplineInitCompat init(*bot, "move-direct");
             init.MovebyPath(route);
@@ -2419,8 +2443,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
             // #1265: the run's own crossing is an ordered one: the ledge hold's net leaves exactly this spline alone until the member has landed.
             ai::StandLeashRouteExempt(bot);
             directSleepMs = launched.sleepMs;
-            // A follower crossing ends on the follow shortcut: that is not a hold.
-            ai->SetRunHoldActive(false);
+            if (!landingHold)
+                ai->SetRunHoldActive(false);
             return "ok";
         }
         if (run::liquid::SegmentPrefixRefusedOnMap(map, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), o.x, o.y, o.z))
@@ -2908,6 +2932,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     // core re-path after a root or speed change), before this tick's walk decisions.
     ai::FightTetherIdleGuardSupervise(ai, bot);
     ai::StandLeashPetSupervise(ai, bot);
+    ai::PetIdleHoldSupervise(ai, bot);
     // #945: a member past the stand-pull leash's edge is walked back inside it.
     bool const leashWalked = SuperviseStandLeash(bot, ai);
     // #1049: ... and one past the fight tether's bound (the tank's, or the stand's) when the leash left it alone this tick.
@@ -2916,6 +2941,7 @@ void BeforeEngineTick(Player* bot, PlayerbotAI* ai)
     ai::LedgeHoldSupervise(ai, bot);
     // #1265 round 4: the net over the real motion of the member and his pet (the spline each really has), at the AI tick's rate.
     ai::LedgeHoldNet(ai, bot);
+    ai::SideRoomNet(ai, bot);
     SuperviseIdleClear(bot, ai);
 
     // H4: a dead bot with a pending resurrection from its own party answers it ("accept resurrect", the legacy action, with the offerer's guid as the event's

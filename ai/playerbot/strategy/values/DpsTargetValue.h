@@ -4,6 +4,7 @@
 #include "playerbot/strategy/Value.h"
 #include "RtiTargetValue.h"
 #include "TargetValue.h"
+#include "TargetChangeNote.h"
 
 namespace ai
 {
@@ -32,6 +33,7 @@ namespace ai
         ObjectGuid stuckTarget;
         std::uint32_t stuckSinceMs = 0;
         std::uint64_t stuckFightKey = 0;
+        TargetPickNote lastTargetPick;
     };
 
     class DpsAoeTargetValue : public RtiTargetValue

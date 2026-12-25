@@ -11,7 +11,8 @@ Every build must, point by point in order (forever/data/waterys/talent-trees-709
   - have spent the row's gate (5 points per row) in the same tab first;
   - have its parent nodes filled the way TraitMgr::ValidateConfig wants: every "required" parent full, and at least
     one parent full;
-and spend exactly 51 points.
+and spend exactly 51 points. The n-th point is spent at level 9 + n, so a step that fails names the level the bot gets
+stuck at. The tree file is the server's (client files plus the core's hotfix rows).
 
     python3 forever/tools/talent_builds.py --check            # rules + the C++ table matches the CSV (exit 1 on error)
     python3 forever/tools/talent_builds.py --write-header     # regenerate kBuildSteps in forever/src/host/TbTalentsPure.h
@@ -68,8 +69,8 @@ def resolve(tree, step_id):
     return next((n for n in tree.values() if n['talent_id'] == step_id), None)
 
 
-def check_build(tree, steps):
-    """steps: [(id, rank)] in order. Returns (errors, points per tab)."""
+def check_build(tree, steps, points=POINTS_AT_60):
+    """steps: [(id, rank)] in order, spending `points` in all. Returns (errors, points per tab)."""
     errors = []
     ranks = collections.Counter()
     spent = collections.Counter()
@@ -80,7 +81,7 @@ def check_build(tree, steps):
             continue
         for _ in range(rank):
             n = node['node']
-            what = 'step %d %s (%d)' % (i, node['name'], step_id)
+            what = 'step %d %s (%d) at level %d' % (i, node['name'], step_id, 10 + sum(spent.values()))
             if ranks[n] >= node['max']:
                 errors.append('%s: rank %d is over the max %d' % (what, ranks[n] + 1, node['max']))
             if spent[node['tab']] < node['gate']:
@@ -93,8 +94,8 @@ def check_build(tree, steps):
             ranks[n] += 1
             spent[node['tab']] += 1
     total = sum(spent.values())
-    if total != POINTS_AT_60:
-        errors.append('spends %d points, not %d' % (total, POINTS_AT_60))
+    if total != points:
+        errors.append('spends %d points, not %d' % (total, points))
     return errors, spent
 
 

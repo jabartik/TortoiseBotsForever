@@ -3420,9 +3420,10 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 void PlayerbotAI::NoteTeleportAcked()
 {
     ++transitionGeneration;
-    // A stay a teleport breaks off is not counted: it is neither a walk out nor an ended effect.
+    // A stay a teleport breaks off is not counted: it is neither a walk out nor an ended effect; an exit already
+    // ordered counts apart as a teleport.
     if (sPlayerbotAIConfig.reactionMetrics)
-        m_reactionHazard.Reset();
+        NoteReactionHazardTeleport();
     // SharedEnemyScan: nothing calculated after the landing reads the departure's scan.
     m_enemyScan.stamp = {};
 }
@@ -3794,7 +3795,8 @@ bool PlayerbotAI::IsBotOwnerOrGm(Player& fromPlayer) const
         // Issue #872: a stranger's group binds them as the alt-bot's master
         // (AcceptInvitationAction), but only the owner's account owns it.
         if (!record->masterGuid.IsEmpty() && record->masterGuid == fromPlayer.GetGUID() &&
-            !TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()))
+            !TortoiseBots::AltBotService::Instance().IsAutonomous(bot->GetGUID()) &&
+            TortoiseBots::player::MasterOwnsBotForChat(fromPlayer, *bot))
             return true;
     }
     TortoiseBots::OwnedCharacter owned;
@@ -6544,9 +6546,11 @@ void PlayerbotAI::ParkPetForPullHold()
     // pre-hold stance with REACT_PASSIVE.
     if (pullHoldPetStance_ == kNoSavedStance)
     {
-        // The stand leash parked this pet first: its saved stance is the pre-hold one. The leash keeps its park (it releases the pet itself).
+        // The stand leash or idle hold parked this pet first: its saved stance is the pre-hold one. That hold keeps its park.
         if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == pet->GetGUID())
             pullHoldPetStance_ = standLeashPetStance_;
+        else if (idlePetHoldStance_ != kNoSavedStance && idlePetHoldGuid_ == pet->GetGUID())
+            pullHoldPetStance_ = idlePetHoldStance_;
         else if (pet->GetReactState() != REACT_PASSIVE)
             pullHoldPetStance_ = static_cast<int>(pet->GetReactState());
     }
@@ -6567,8 +6571,10 @@ void PlayerbotAI::ParkPetForStandLeash()
     if (standLeashPetStance_ == kNoSavedStance || standLeashPetGuid_ != guid)
     {
         int const charmSaved = charmHoldPetGuid_ == guid ? charmHoldPetStance_ : kNoSavedStance;
+        int const pullSaved = pullHoldPetStance_ != kNoSavedStance ? pullHoldPetStance_
+            : (idlePetHoldStance_ != kNoSavedStance && idlePetHoldGuid_ == guid ? idlePetHoldStance_ : kNoSavedStance);
         standLeashPetStance_ = ai::StandLeashSavedStanceToKeep(static_cast<int>(pet->GetReactState()),
-            pet->GetReactState() == REACT_PASSIVE, pullHoldPetStance_, charmSaved, kNoSavedStance);
+            pet->GetReactState() == REACT_PASSIVE, pullSaved, charmSaved, kNoSavedStance);
         standLeashPetGuid_ = guid;
     }
     pet->SetReactState(REACT_PASSIVE);
@@ -6595,6 +6601,8 @@ void PlayerbotAI::RestoreStandLeashPet()
     // Another hold still owns the pet: hand it the stance it should put back, never restore under it.
     if (pullHoldPetStance_ != kNoSavedStance)
         return;
+    if (idlePetHold_.held)
+        return;
     if (charmHoldActive_)
     {
         if (charmHoldPetStance_ == kNoSavedStance || charmHoldPetGuid_ != guid)
@@ -6605,6 +6613,75 @@ void PlayerbotAI::RestoreStandLeashPet()
         return;
     }
     pet->SetReactState(static_cast<ReactStates>(stance));
+}
+
+void PlayerbotAI::ParkPetForIdleHold()
+{
+    if (!bot)
+        return;
+    Pet* pet = bot->GetPet();
+    if (!pet)
+        return;
+    ObjectGuid const guid = pet->GetGUID();
+    if (idlePetHoldStance_ == kNoSavedStance || idlePetHoldGuid_ != guid)
+    {
+        int const standSaved = standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid
+            ? standLeashPetStance_ : kNoSavedStance;
+        int const pullSaved = pullHoldPetStance_ != kNoSavedStance ? pullHoldPetStance_ : standSaved;
+        int const charmSaved = charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid
+            ? charmHoldPetStance_ : kNoSavedStance;
+        idlePetHoldStance_ = ai::StandLeashSavedStanceToKeep(static_cast<int>(pet->GetReactState()),
+            pet->GetReactState() == REACT_PASSIVE, pullSaved, charmSaved, kNoSavedStance);
+        idlePetHoldGuid_ = guid;
+    }
+    pet->SetReactState(REACT_PASSIVE);
+    pet->AttackStop();
+}
+
+void PlayerbotAI::ReleaseIdlePetHoldStance()
+{
+    int const stance = idlePetHoldStance_;
+    ObjectGuid const guid = idlePetHoldGuid_;
+    idlePetHoldStance_ = kNoSavedStance;
+    idlePetHoldGuid_.Clear();
+    if (stance == kNoSavedStance || !bot)
+        return;
+    Pet* pet = bot->GetPet();
+    if (!pet || pet->GetGUID() != guid)
+        return;
+    // Only undo our own park: a stance the player (or another hold) set meanwhile is theirs.
+    if (pet->GetReactState() != REACT_PASSIVE)
+        return;
+    if (pullHoldPetStance_ != kNoSavedStance)
+        return;
+    if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid)
+        return;
+    if (charmHoldActive_ && charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid)
+        return;
+    pet->SetReactState(static_cast<ReactStates>(stance));
+}
+
+void PlayerbotAI::ClearIdlePetHold(bool restore)
+{
+    idlePetHold_ = ai::PetIdleHoldState();
+    idlePetHoldTarget_.Clear();
+    if (restore)
+        ReleaseIdlePetHoldStance();
+    else
+    {
+        idlePetHoldStance_ = kNoSavedStance;
+        idlePetHoldGuid_.Clear();
+    }
+}
+
+void PlayerbotAI::RestoreIdlePetHold()
+{
+    ClearIdlePetHold(true);
+}
+
+void PlayerbotAI::YieldIdlePetHold()
+{
+    ClearIdlePetHold(false);
 }
 
 void PlayerbotAI::RestorePullHoldPet()
@@ -6618,8 +6695,10 @@ void PlayerbotAI::RestorePullHoldPet()
     Pet* pet = bot->GetPet();
     if (!pet)
         return;
-    // The stand leash still parks this pet and holds the same saved stance: the leash puts it back on its own release.
+    // The stand leash or idle hold still parks this pet and holds the saved stance: it puts it back on its own release.
     if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == pet->GetGUID())
+        return;
+    if (idlePetHold_.held && idlePetHoldGuid_ == pet->GetGUID())
         return;
     // Only undo our own park: a stance the player (or another order) set
     // meanwhile is theirs, not the hold's.
@@ -6639,7 +6718,10 @@ void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)
     // An autosave must not release a pull or charm hold's passive pet (the core saves the live stance, so no other stance can be written
     // without releasing it): the save keeps the passive stance, and the hold puts its stance back at its own end.
     bool const charmHeld = charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid;
+    bool const idleHeld = idlePetHold_.held && idlePetHoldStance_ != kNoSavedStance && idlePetHoldGuid_ == guid;
     if (ai::StandLeashSaveKeepsLiveHold(keepLiveHold, pullHoldPetStance_ != kNoSavedStance, charmHeld))
+        return;
+    if (keepLiveHold && idleHeld)
         return;
     int stance = kNoSavedStance;
     if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid)
@@ -6648,6 +6730,8 @@ void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)
         stance = charmHoldPetStance_;
     else if (pullHoldPetStance_ != kNoSavedStance)
         stance = pullHoldPetStance_;
+    else if (idleHeld)
+        stance = idlePetHoldStance_;
     if (stance != kNoSavedStance)
         pet->SetReactState(static_cast<ReactStates>(stance));
 }
@@ -6667,6 +6751,7 @@ void PlayerbotAI::FinishPetDismiss(int prevReact, bool dismissed)
     if (dismissed)
     {
         RestoreStandLeashPet();
+        RestoreIdlePetHold();
         return;
     }
     if (prevReact == kNoSavedStance || !bot)
@@ -6683,6 +6768,7 @@ void PlayerbotAI::YieldPetStanceHolds()
     pullHoldPetStance_ = kNoSavedStance;
     charmHoldPetStance_ = kNoSavedStance;
     charmHoldPetGuid_.Clear();
+    ClearIdlePetHold(false);
 }
 
 void PlayerbotAI::UpdateCharmedAllyPetHold()
@@ -6765,6 +6851,11 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
                 charmHoldPetStance_ = standLeashPetStance_;
                 charmHoldPetGuid_ = guid;
             }
+        }
+        else if (idlePetHoldStance_ != kNoSavedStance && idlePetHoldGuid_ == guid && (charmHoldPetStance_ == kNoSavedStance || charmHoldPetGuid_ != guid))
+        {
+            charmHoldPetStance_ = idlePetHoldStance_;
+            charmHoldPetGuid_ = guid;
         }
         else if (pet->GetReactState() != REACT_PASSIVE && (charmHoldPetStance_ == kNoSavedStance || charmHoldPetGuid_ != guid))
         {

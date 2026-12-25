@@ -20,6 +20,7 @@ import gen_decision_capture as gen  # noqa: E402
 # Every captured field name that matches the privacy regex, with a one-word
 # reason. Reviewed: all of these are game concepts, not credentials.
 #   botKeysForPlayers  a config flag (bots carry the key, not a player)
+#   doorsPassed        door objects already handled this leg (game state)
 #   passSpotKnown/...  the island pass spot (a position on the navmesh)
 #   passed             the units a pull already passed
 #   stealthPassed      plan rows walked through while their pack was stealthed (game state)
@@ -35,6 +36,7 @@ import gen_decision_capture as gen  # noqa: E402
 #   missingCredited    a flag: a creature that left the read already counted as progress ("Credited" holds "cred")
 #   skip               a count of dry points one member's walk passed over ("skip" ends in ip)
 PRIVACY_ALLOW = {
+    "doorPassedStep": "the plan row at which a door was passed (a number), no password",
     "bossWakeY": "bossPoint",
     "bossWakeYd": "bossReach",
     "respawnPassed": "pullPassed",
@@ -43,6 +45,7 @@ PRIVACY_ALLOW = {
     "missingCredited": "creatureCredit",
     "skip": "dryPointSkip",
     "botKeysForPlayers": "doorKeys",
+    "doorsPassed": "doorHandled",
     "stepPass": "runPass",
     "orderPass": "runPass",
     "passes": "routePass",

@@ -6,9 +6,11 @@
 #include "host/TbHostAltGuild.h"
 #include "host/TbHostGuildOrderAccess.h"
 #include "host/claim/TbClaim.h"
+#include "host/player/TbPlayerCmd.h"
 #include "host/TbHostGuildJoinPure.h"
 #include "host/TbHostGuildRequestPure.h"
 #include "host/TbText.h"
+#include "runtime/ClaimLifecycle.h"
 #include "runtime/HireLifecycle.h"
 #include "TbBotMgr.h"
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -100,6 +102,16 @@ ObjectGuid OwnerOf(Player* bot, bool& isHire)
     isHire = TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID());
     return isHire ? TortoiseBots::HireLifecycle::Instance().GetMaster(bot->GetGUID())
                   : TortoiseBots::BotMgr::Instance().MasterOf(bot->GetGUID());
+}
+
+// Whether `player` may speak for the bot in guild matters: its owner's account, a controller of the claimed guild bot, or its recorded master when the bot is
+// nobody's (or he is a hire's hirer). A player whose party the bot only joined is not that (MasterCountsAsOwner).
+bool SpeaksForBot(Player* player, Player* bot)
+{
+    return player && bot && (TortoiseBots::ClaimLifecycle::Instance().MayControl(
+            static_cast<uint32_t>(bot->GetGUID().GetCounter()), player) ||
+        TortoiseBots::player::MasterOwnsBotForChat(*player, *bot) ||
+        TortoiseBots::player::CallerOwnsBotForChat(*player, *bot));
 }
 
 Creature* FindNearestPetitioner(Player* bot)
@@ -608,7 +620,8 @@ void TickPartyBotGuild(Player* bot)
     facts.sameGroup = inviter && party && RealParty(inviter) == party;
     facts.botIsHire = isHire;
     facts.inviterIsHirer = isHire && inviter && !ownerGuid.IsEmpty() && ownerGuid == inviter->GetGUID();
-    facts.inviterIsMaster = !isHire && inviter && !ownerGuid.IsEmpty() && ownerGuid == inviter->GetGUID();
+    facts.inviterIsMaster = !isHire && inviter && !ownerGuid.IsEmpty() && ownerGuid == inviter->GetGUID() &&
+        SpeaksForBot(inviter, bot);
     facts.hirersGuild = isHire && !ownerGuid.IsEmpty() &&
         HireMayJoinGuild(invited, sCharacterCache->GetCharacterGuildIdByGuid(ownerGuid));
     facts.inviterInGuild = inviter && inviter->GetGuildId() == invited;
@@ -651,7 +664,7 @@ bool HandleWhisper(Player* bot, Player* sender, std::string const& text)
         return false;
 
     ObjectGuid const master = TortoiseBots::BotMgr::Instance().MasterOf(bot->GetGUID());
-    bool const owner = !master.IsEmpty() && master == sender->GetGUID();
+    bool const owner = !master.IsEmpty() && master == sender->GetGUID() && SpeaksForBot(sender, bot);
     WorldSession* const senderSession = sender->GetSession();
     bool const gm = senderSession && senderSession->GetSecurity() >= SEC_GAMEMASTER;
     if (!WhisperAuthorized(owner, gm))

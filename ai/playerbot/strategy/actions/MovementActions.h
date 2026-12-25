@@ -18,11 +18,14 @@
 #include "playerbot/policy/combat/RunnerLiquidPolicy.h"
 #include "playerbot/policy/combat/TankFacingPolicy.h"
 #include "playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "playerbot/policy/combat/PetIdleHoldPolicy.h"
 #include "playerbot/policy/loot/LootApproachPolicy.h"
 #include <atomic>
 #include <functional>
 #include <cstdint>
 #include <set>
+
+class Pet;
 
 namespace ai
 {
@@ -87,6 +90,24 @@ namespace ai
     // HealSightWalkPolicy.h: whether a healer's walk into sight (or ledge step) to `spot` wakes an idle pack; `launched`: the
     // vertices to be walked, else the path to the spot is read.
     bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot, std::vector<G3D::Vector3> const* launched);
+    // MoveOutCollisionPolicy.h: the idle enemies a crowd sidestep is refused toward (ReachTargetActions.cpp), the leash's own
+    // read, once per action tick.
+    void CollisionIdlePacksRead(PlayerbotAI* ai, Player* bot, std::vector<StandPullIdlePack>& out);
+    // TortoiseBots.Run.HoldClearOfIdle: whether a bot-led dungeon run (never a raid) holds its side steps, pet orders and
+    // stand-leash facts clear of sleeping packs (the key first).
+    bool ClearOfIdleStepsOn(Player* bot);
+    // Whether the walk from `from` to `to` (the navmesh route, straight where none) enters an idle pack's waking range plus 2 yd.
+    bool WalkWakesIdlePack(Player* bot, WorldPosition const& from, WorldPosition const& to,
+        std::vector<StandPullIdlePack> const& packs);
+    // The hold-clear-of-idle refusal line: one per bot per 5 s.
+    void IdleStepRefusedLog(Player* bot, char const* action);
+    // TortoiseBots.Run.HoldClearOfIdle pet hold (PetIdleHoldPolicy.h): park passive and follow while the walk is refused,
+    // cover the core's own harmful-cast send before the shot, and supervise the release paths (AttackAction.cpp).
+    bool PetIdleHoldApply(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target, PetIdleHoldEvent event,
+        bool petAlreadyOnTarget = false, bool newTargetAllowed = false, bool playerOrdered = false);
+    bool PetIdleHoldOrderRefused(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target);
+    void PetIdleHoldOnHarmfulCast(PlayerbotAI* ai, Player* bot, Unit* target);
+    void PetIdleHoldSupervise(PlayerbotAI* ai, Player* bot);
     // The route rule: whether the move along `route` (the member first, the destination last, 3D) passes an idle pack's aggro range.
     bool StandLeashRouteVetoed(PlayerbotAI* ai, Player* bot, StandLeashSource source, std::vector<WorldPosition> const& route,
         ObjectGuid const& servedTarget = ObjectGuid());
@@ -736,6 +757,15 @@ namespace ai
         // incomplete path below another floor), so the bounded give-up uses a 3D-progress watchdog.
         bool StuckOnApproach(ObjectGuid guid, float dist3d);
 
+        // MoveOutCollisionPolicy.h: the loot whose walk the idle-pack wake guard last judged and when, so a walk under
+        // way is asked again at most once a second; wakeWalkLaunched marks that walk as this action's own and
+        // wakeSplineId is the spline it launched (only that spline may be stopped or kept, never a run's walk).
+        ObjectGuid wakeLootGuid;
+        uint32 wakeAskMs = 0;
+        bool wakeAsked = false;
+        bool wakeWalkLaunched = false;
+        uint32 wakeSplineId = 0;
+
         ai::LootApproachWatchdog approachWatchdog;
     };
 
@@ -767,6 +797,8 @@ namespace ai
     private:
         // Per-target give-up (issue #911): see SetBehindPolicy.h.
         SetBehindStreak streak;
+        bool wakeRetrySet = false;  // a side step woke an idle pack: retry once per kMoveOutCollisionRetryMs
+        uint32 wakeRetryMs = 0;
     };
 
     // Generic rear-flank (mod-playerbots RearFlankAction shape): a melee
@@ -781,6 +813,9 @@ namespace ai
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
         virtual bool isPossible() override;
+    private:
+        bool wakeRetrySet = false;  // a flank woke an idle pack: retry once per kMoveOutCollisionRetryMs
+        uint32 wakeRetryMs = 0;
     };
 
     // Party tank-face uses the nearby held pack, independently of selection.
@@ -803,6 +838,9 @@ namespace ai
         MoveOutOfCollisionAction(PlayerbotAI* ai) : MovementAction(ai, "move out of collision") {}
         virtual bool Execute(Event& event) override;
         virtual bool isUseful() override;
+    private:
+        bool wakeRetrySet = false;  // a search found no clear point: retry once per kMoveOutCollisionRetryMs
+        uint32 wakeRetryMs = 0;
     };
 
     class MoveRandomAction : public MovementAction

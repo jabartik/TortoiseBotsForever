@@ -92,7 +92,7 @@ Shamans maintain 4-element totem sets tailored to group composition:
 - **Weapon Imbues:** Enhancement prioritizes *Windfury Weapon*, others *Flametongue Weapon*; first-known fallback is *Frostbrand Weapon*, then *Rockbiter Weapon*.
 - **Dispels:** Strips enemy buffs with *Purge* and cleanses allies using *Cure Poison* and *Cure Disease*.
 - **Resurrection:** Revives dead allies out of combat with *Ancestral Spirit*.
-- **Ghost Wolf:** Shifts to *Ghost Wolf* when carrying a flag in PvP; bots also use it as a travel form and leave it when a fight starts.
+- **Ghost Wolf:** Shifts to *Ghost Wolf* when carrying a flag in PvP; bots also use it as a travel form, leave it when a fight starts, and do not enter it again for 10 s.
 - **Player Totem Controls:** Players can customize totem sets via [`.bot totem`](../play/commands/bot-panel.md#totems) (`set`, per-element slot, `mode <auto|prepull|manual>`, and `status`); the addon's totem action can also `drop` the set.
 
 ---

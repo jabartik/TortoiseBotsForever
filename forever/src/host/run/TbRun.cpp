@@ -64,6 +64,7 @@
 #include "host/run/TbRunTasks.h"
 #include "host/run/TbRunWipeNotePure.h"
 #include "playerbot/strategy/actions/MoveToTravelTargetAction.h"
+#include "playerbot/SideRoomGlue.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
 #include "runtime/DecisionCapture.h"
 #include "runtime/BossPlanQuery.h"
@@ -98,6 +99,7 @@
 #include "playerbot/WorldPosition.h"
 #include "playerbot/strategy/Event.h"
 #include "playerbot/strategy/actions/LootRollAction.h"
+#include "playerbot/policy/combat/TargetChangePolicy.h"
 #include "playerbot/policy/gear/BetweenRunsVendorPolicy.h"
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/actions/ReviveFromCorpseAction.h"
@@ -212,6 +214,40 @@ std::vector<std::pair<ObjectGuid, std::string>>& PendingCloudStepNotes()
 {
     static std::vector<std::pair<ObjectGuid, std::string>> notes;
     return notes;
+}
+
+// The side-room gate lines (NoteSideRoom): same queue and mutex, drained into the member's run ring as `side-room`.
+struct PendingSideRoomNote
+{
+    ObjectGuid member;
+    std::string why;
+};
+
+std::vector<PendingSideRoomNote>& PendingSideRoomNotes()
+{
+    static std::vector<PendingSideRoomNote> notes;
+    return notes;
+}
+
+// The target pick changes (NoteTargetChange): queued like the ledge notes under the same mutex, and at most one per
+// bot and second (ai::targetchange::kTargetChangeThrottleMs).
+struct PendingTargetChangeNote
+{
+    ObjectGuid member;
+    uint32 targetEntry = 0;
+    std::string why;
+};
+
+std::vector<PendingTargetChangeNote>& PendingTargetChangeNotes()
+{
+    static std::vector<PendingTargetChangeNote> notes;
+    return notes;
+}
+
+std::unordered_map<std::string, uint32>& TargetChangeNoteLast()
+{
+    static std::unordered_map<std::string, uint32> last;
+    return last;
 }
 
 // The last `ledge-hold` event queued per member AND source ("<guid counter>:<source>" -> game time ms), under LedgeHoldNoteMutex.
@@ -602,7 +638,8 @@ h3::Rec RunRecord(RunRec const& rec, uint32 nowMs)
     out.LP("boss", bosses);
     // One total under two names: `deaths` is what existing readers count, `member_deaths` says what it counts (every
     // member death edge, bots and real players included; the done note's wipe and lead-death counters are narrower).
-    out.N("deaths", rec.deaths).N("member_deaths", rec.deaths).N("wipes", rec.wipes).N("pauses", rec.pauses);
+    out.N("deaths", rec.deaths).N("member_deaths", rec.deaths).N("wipes", rec.wipes).N("pauses", rec.pauses)
+        .N("door_walked_through", rec.run.doorWalkedThrough);
     // The walks skipped by a teleport (DungeonRun::Run::moveSkips): no key for a run with none.
     if (rec.run.moveSkips)
         out.N("skips", rec.run.moveSkips);
@@ -1145,10 +1182,15 @@ void ReleaseHopStaysOf(RunRec& rec, std::set<std::string>& who)
     who.clear();
 }
 
-void ReleaseHopStays(RunRec& rec)
+void ReleaseHopStays(RunRec& rec, bool forPause = false)
 {
+    if (forPause && DungeonRun::HopPauseKeepsHolds(rec.run))
+        if (Player* const lead = InWorld(rec.leader))
+            if (lead->IsAlive())
+                return; // a mid-chain pause keeps the holds; the resume sends each member from his edge
     ReleaseHopStaysOf(rec, rec.run.hopStayWho);
     ReleaseHopStaysOf(rec, rec.run.hopStayLift); // a row that ended on the tick the run paused on
+    rec.run.hopHoldCarry = false;
 }
 
 // A unit attacking the bot, or its live pet: a fight that is being had. A run's end never cuts it (#805), so it is what keeps a pull going and what the
@@ -1979,7 +2021,7 @@ void Observe(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* f)
         {
             ++rec.pauses;
             CancelRunWork(rec, true);       // R6: a paused run has no order in flight and no pull hold nobody is fighting (the order of this very tick included)
-            ReleaseHopStays(rec);           // #1265: the stays the exact hop's walks to its launch left (a paused run gets no policy tick)
+            ReleaseHopStays(rec, true);     // #1265: a mid-chain pause keeps the holds; skip/end/stop still release them
             Note(rec, nowMs, "pause", current, rec.pauseCode.empty() ? run.note : rec.pauseCode);
             if (!playerwait::PauseIsHisOwn(rec.pauseCode))
                 TellPlayer(rec, nowMs, playerwait::Told::Pause, rec.pauseCode == "lead-dead"
@@ -3094,6 +3136,9 @@ void MemberFloorRescueTick(RunRec& rec, Player* lead, DungeonRun::Facts const& f
         off.leadZ = f.leadZ;
         if (!offlevel::Due(rec.offLevel[m.name], offlevel::Off(off, otherZ), nowMs, run.step))
             continue;
+        PlayerbotAI* const memberAi = PlayerbotAIStorage::Instance().GetAI(member);
+        if (memberAi && ai::SideRoomCutOff(memberAi, member))
+            continue;
         h3::Rec answer("tele");
         h4::TeleportResult const result = h4::TeleportBotNextTo(member, lead, false, answer, nullptr, true, false, true);
         if (result.started)
@@ -3669,6 +3714,7 @@ void TickRun(RunRec& rec, uint32 nowMs)
         if (ai::PlanStep const* cur = DungeonRun::Current(run); cur && cur->kind == ai::PlanStepKind::Lua)
             luabots::TakeRunHookError(rec.leader, rec.planName, uint32(run.step), cur->leg, cur->hook, facts.luaHookError);
     ReadNeedFacts(rec, lead, facts);        // item-leg skip: the current leg's door/optional holders
+    ReadDoorPackFacts(rec, lead, facts, nowMs); // the live packs by that door (no opener order into a sleeping pack)
     sneakrow::ReadFacts(rec, lead, facts);  // #1265: a sneak row's creatures near the line's start and each member's item, cooldown and aura
     if (!facts.anyInCombat)
         rec.pullAtKnown = false;
@@ -4487,6 +4533,57 @@ void DrainLedgeHoldNotes()
     }
 }
 
+// The world-tick half of NoteSideRoom, the `side-room` event.
+void DrainSideRoomNotes()
+{
+    std::vector<PendingSideRoomNote> notes;
+    {
+        std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+        notes.swap(PendingSideRoomNotes());
+    }
+    if (notes.empty())
+        return;
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    for (PendingSideRoomNote const& note : notes)
+    {
+        for (auto const& entry : Table())
+        {
+            RunRec* rec = entry.second.get();
+            if (!rec || rec->endedMs || (rec->leader != note.member && !rec->bound.count(note.member)))
+                continue;
+            Note(*rec, nowMs, "side-room", int32(rec->run.step), note.why);
+            break;
+        }
+    }
+}
+
+// The world-tick half of NoteTargetChange: each queued change goes onto its member's live run ring as a `target-change`
+// event with the picked unit's entry.
+void DrainTargetChangeNotes()
+{
+    std::vector<PendingTargetChangeNote> notes;
+    {
+        std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+        notes.swap(PendingTargetChangeNotes());
+    }
+    if (notes.empty())
+        return;
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    for (PendingTargetChangeNote const& note : notes)
+    {
+        for (auto const& entry : Table())
+        {
+            RunRec* rec = entry.second.get();
+            if (!rec || rec->endedMs || rec->stopped)
+                continue;
+            if (rec->leader != note.member && !rec->bound.count(note.member))
+                continue;
+            NoteWithUnit(*rec, nowMs, "target-change", int32(rec->run.step), int32(note.targetEntry), note.why);
+            break;
+        }
+    }
+}
+
 // The world-tick half of NoteCloudStep, the `cloud-step` event.
 void DrainCloudStepNotes()
 {
@@ -4553,8 +4650,10 @@ void Update(uint32 diffMs)
         perfguard::ScopedWork perfDrainNotes("pass", "run", "drain-notes");
         DrainInterruptNotes();
         DrainLedgeHoldNotes();
+        DrainSideRoomNotes();
         DrainCloudStepNotes();
         DrainStandPullHoldNotes();
+        DrainTargetChangeNotes();
     }
     // Before the empty-table return too: what a run gave is asked back when it ends, and a bot between two places is waited for.
     // #1385: a bot that left, logged out or was taken over loses its loans at once, a paused or stopping run's too.
@@ -5579,7 +5678,7 @@ StateOutcome PauseRun(RunRec& rec, uint32 nowMs)
     DungeonRun::PausePlayer(rec.run, "paused by .tb run pause");
     PauseWith(rec, "command");
     CancelRunWork(rec, true);               // R6: at once, not at the next tick's Observe: an order queued a moment ago must not run
-    ReleaseHopStays(rec);                   // #1265: the exact hop's stays end with the pause
+    ReleaseHopStays(rec, true);             // #1265: a mid-chain pause keeps the holds; skip/end/stop still release them
     Observe(rec, nowMs, nullptr);
     return out;
 }
@@ -6648,6 +6747,43 @@ void NoteCloudStep(Player* member, char const* why)
     std::vector<std::pair<ObjectGuid, std::string>>& notes = PendingCloudStepNotes();
     if (notes.size() < 512) // a stalled world tick: a diagnostic lost, nothing else
         notes.emplace_back(member->GetGUID(), why);
+}
+
+void NoteSideRoom(Player* member, char const* why)
+{
+    if (!member || !why)
+        return;
+    std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+    std::vector<PendingSideRoomNote>& notes = PendingSideRoomNotes();
+    if (notes.size() < 512) // a stalled world tick: a diagnostic lost, nothing else
+        notes.push_back(PendingSideRoomNote{member->GetGUID(), why});
+}
+
+bool TargetEventsWanted()
+{
+    return tuning::TargetEventsOn();
+}
+
+bool NoteTargetChange(Player* member, char const* kind, uint32 targetEntry, std::string const& why)
+{
+    if (!member || !kind || why.empty() || !tuning::TargetEventsOn() || !BotInLiveRun(member))
+        return false;
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    // Each kind of pick (damage, tank, heal) has its own second: a healer's pick never hides a hybrid's damage pick.
+    std::string const key = std::to_string(member->GetGUID().GetCounter()) + ":" + kind;
+    std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
+    std::unordered_map<std::string, uint32>& last = TargetChangeNoteLast();
+    auto const seen = last.find(key);
+    if (!ai::targetchange::EventDue(seen != last.end(), seen != last.end() ? seen->second : 0u, nowMs))
+        return false;
+    std::vector<PendingTargetChangeNote>& notes = PendingTargetChangeNotes();
+    if (notes.size() >= 512)
+        return false;
+    if (last.size() > 4096)
+        last.clear();
+    last[key] = nowMs;
+    notes.push_back(PendingTargetChangeNote{ member->GetGUID(), targetEntry, why });
+    return true;
 }
 
 void NoteLedgeHold(Player* member, char const* source, uint32 targetEntry, float x, float y, float z)

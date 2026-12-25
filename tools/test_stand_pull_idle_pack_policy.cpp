@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <vector>
 
 #define CHECK(x) do { if (!(x)) { std::cerr << "Assertion failed at line " << __LINE__ << ": " #x "\n"; std::exit(1); } } while (0)
 
@@ -42,6 +43,23 @@ static bool WalkEntersIdlePack(ai::StandPullReachFacts const& r, ai::StandPullId
     ai::StandPullWalkPoint const hit = ai::StandPullMeleeHitSpot(r.bx, r.by, r.bz, r.tx, r.ty, r.tz, r.reachYd);
     ai::StandPullWalkPoint const route[2] = {{r.bx, r.by, r.bz}, hit};
     return ai::StandPullSupportWalkEntersIdlePack(route, 2, &pack, 1, ai::kStandPullIdlePackRouteMarginYd);
+}
+
+static ai::StandPullIdlePack Pack(float x, float y, float z, float radius = 15.5f, float floorYd = 7.5f)
+{
+    ai::StandPullIdlePack p;
+    p.x = x;
+    p.y = y;
+    p.z = z;
+    p.radius = radius;
+    p.floorYd = floorYd;
+    return p;
+}
+
+static bool RouteEnters(std::vector<ai::StandPullWalkPoint> const& route, ai::StandPullIdlePack const& pack,
+    float extraYd = 1.5f)
+{
+    return ai::StandPullSupportWalkEntersIdlePack(route.data(), route.size(), &pack, 1, extraYd);
 }
 
 int main()
@@ -299,6 +317,50 @@ int main()
         r.targetHitsParty = true; // the defence is unreachable from the edge: reached wherever it is (old Free)
         CHECK(ai::StandPullLeashReach(l, r, wx, wy, wz) == ai::StandPullReach::EdgeMove);
         CHECK(std::fabs(wx - 17.0f) < 0.01f && std::fabs(wy) < 0.01f);
+    }
+    // fu/held-melee-1224: the height gap across which the core lets a non-flying pack wake. A route on another floor
+    // (13.9 yd below the pack, floorYd 7.5) is not held; with floorYd 0 the same route is held as before.
+    {
+        ai::StandPullIdlePack const below = Pack(256.015f, 136.885f, 95.922f);
+        ai::StandPullIdlePack const flat = Pack(256.015f, 136.885f, 95.922f, 15.5f, 0.0f);
+        std::vector<ai::StandPullWalkPoint> const step79 = {{262.0f, 128.0f, 110.0f}, {259.1f, 138.4f, 109.8f}};
+        CHECK(!RouteEnters(step79, below));
+        CHECK(RouteEnters(step79, flat));
+        std::vector<ai::StandPullWalkPoint> const step66 = {{250.0f, 145.0f, 109.7f}, {260.1f, 132.2f, 109.9f}};
+        CHECK(!RouteEnters(step66, below));
+        CHECK(RouteEnters(step66, flat));
+        std::vector<ai::StandPullWalkPoint> const healer = {{255.0f, 143.0f, 109.7f}, {261.0f, 119.0f, 110.0f}};
+        CHECK(!RouteEnters(healer, below, 0.0f));
+        CHECK(RouteEnters(healer, flat, 0.0f));
+        ai::StandPullIdlePack const lower = Pack(124.162f, 5.816f, 75.481f);
+        ai::StandPullIdlePack const lowerFlat = Pack(124.162f, 5.816f, 75.481f, 15.5f, 0.0f);
+        std::vector<ai::StandPullWalkPoint> const step343 = {{120.0f, 3.0f, 85.3f}, {147.0f, 1.0f, 89.0f}};
+        CHECK(!RouteEnters(step343, lower, 0.0f));
+        CHECK(RouteEnters(step343, lowerFlat, 0.0f));
+        // The same pack on the route's own floor (109.9) still holds it.
+        ai::StandPullIdlePack const sameFloor = Pack(256.015f, 136.885f, 109.9f);
+        CHECK(RouteEnters(step79, sameFloor));
+    }
+
+    // A descending route: only the part of each leg inside the height gap counts.
+    {
+        ai::StandPullIdlePack const pack = Pack(25.0f, 0.0f, 96.0f);
+        std::vector<ai::StandPullWalkPoint> const stairs = {
+            {0.0f, 0.0f, 110.0f}, {10.0f, 0.0f, 103.0f}, {20.0f, 0.0f, 96.0f}};
+        CHECK(RouteEnters(stairs, pack));
+        // Starting straight above the pack (14 yd up) does not get the walk-out allowance: the route ends on its floor
+        // 14.5 yd away and is held.
+        std::vector<ai::StandPullWalkPoint> const drop = {{0.0f, 0.0f, 14.0f}, {14.5f, 0.0f, 0.0f}};
+        ai::StandPullIdlePack const origin = Pack(0.0f, 0.0f, 0.0f);
+        CHECK(RouteEnters(drop, origin, 0.0f));
+    }
+
+    // The target-spot read skips a pack beyond the height gap.
+    {
+        ai::StandPullIdlePack const below = Pack(256.015f, 136.885f, 95.922f);
+        ai::StandPullIdlePack const flat = Pack(256.015f, 136.885f, 95.922f, 15.5f, 0.0f);
+        CHECK(!ai::StandPullTargetNearIdlePack(258.7f, 139.9f, 109.8f, &below, 1, 5.0f));
+        CHECK(ai::StandPullTargetNearIdlePack(258.7f, 139.9f, 109.8f, &flat, 1, 5.0f));
     }
     return 0;
 }

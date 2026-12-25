@@ -256,7 +256,9 @@ class HeldLeadLiftWiringTest(unittest.TestCase):
         self.assertIn("run::RunLeadEngageLiftMatches(engageRunId, runRec->runId, engageStep, runRec->run.step)", retry)
         self.assertNotIn("runRec->run.step == hold.step", retry)
         resume = body(ORDERS, "void ResumeLiftedRunHold(Player* bot, PlayerbotAI* ai)")
-        self.assertIn("hold.step, sameRun ? runRec->run.step : size_t(-1))", resume)
+        # A stay of the same drop chain is kept; every other hold is judged by the run's present step.
+        self.assertIn("hold.step, !sameRun ? size_t(-1) : chainKeep ? hold.step : runRec->run.step);", resume)
+        self.assertIn("DungeonRun::HopSameDropChain(runRec->run.plan, hold.step, runRec->run.step)", resume)
 
     def test_retries_recheck_a_fight_the_run_let_go(self):
         retry = body(ORDERS, "void RetryLiftedLeadEngagement(Player* bot, PlayerbotAI* ai)")

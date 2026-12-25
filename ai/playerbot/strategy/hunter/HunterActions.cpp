@@ -1,10 +1,14 @@
 
 #include "playerbot/playerbot.h"
+#include "Config.h"
+#include "Map.h"
 #include "host/TbBackpackSlots.h"
+#include "host/run/TbRunPlan.h"
 #include "Pet.h"
 #include "ThreatManager.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 #include "playerbot/strategy/actions/HunterRangedTelemetry.h"
+#include "playerbot/strategy/values/TargetValue.h"
 #include "playerbot/ServerFacade.h"
 #include "playerbot/FightTetherGlue.h"
 #include "HunterActions.h"
@@ -14,6 +18,76 @@
 #include "host/TbFeignDeath.h"
 
 using namespace ai;
+
+namespace
+{
+// TortoiseBots.Run.HunterStepOutRealRange / HunterStuckMelee: the key is asked first; off, no map or run is read.
+static bool HunterRunKeyOn(Player* bot, char const* key)
+{
+    // Quiet read: a server with an older config (no new keys) must not warn on every read.
+    bool const keyOn = sConfigMgr->GetBoolDefault(key, false, true);
+    if (!keyOn)
+        return false;
+    if (!bot || !bot->IsInWorld() || !bot->GetMap())
+        return false;
+    Map* const map = bot->GetMap();
+    return HunterStepOutKeyAllowed(keyOn, map->IsDungeon(), map->IsRaid(),
+        TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed);
+}
+}
+
+bool ai::HunterStepOutRealRangeEnabled(Player* bot)
+{
+    return HunterRunKeyOn(bot, "TortoiseBots.Run.HunterStepOutRealRange");
+}
+
+bool ai::HunterStuckMeleeEnabled(Player* bot)
+{
+    return HunterRunKeyOn(bot, "TortoiseBots.Run.HunterStuckMelee");
+}
+
+bool ai::HunterStuckMeleeActive(PlayerbotAI* ai, Unit* target)
+{
+    if (!ai || !target)
+        return false;
+    Player* const bot = ai->GetBot();
+    if (!bot || !bot->IsAlive() || !ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT))
+        return false;
+    if (!HunterStuckMeleeEnabled(bot))
+        return false;
+    if (!sServerFacade.IsAlive(target) || !target->IsInCombat())
+        return false;
+    // Never swing at a crowd-controlled creature: bot->Attack below bypasses AttackAction's own CC skip.
+    if (FindNonCcTargetStrategy::SkipsCrowdControlledTarget(ai, target))
+        return false;
+    // The target is already in the fight, held by the tank or another party member (never the hunter's own pet).
+    Unit* const victim = target->GetVictim();
+    if (!victim || !victim->IsAlive() || victim == bot)
+        return false;
+    Player* const owner = victim->GetCharmerOrOwnerPlayerOrPlayerItself();
+    if (!owner || owner == bot || !bot->IsInSameRaidWith(owner))
+        return false;
+    HunterKitState* const state = GetHunterKitState(ai);
+    if (!state)
+        return false;
+    float maxRange = 0.0f, minRange = 0.0f;
+    if (!ai->GetSpellRange("auto shot", &maxRange, &minRange) || minRange <= 0.0f)
+        return false;
+    uint32 const nowMs = WorldTimer::getMSTime();
+    uint64 const targetRaw = GuidKeyCompat(target->GetGUID());
+    HunterStepOutChoiceFacts facts;
+    facts.inDeadZone = bot->GetDistance(target) < minRange;
+    facts.victimOnBot = victim == bot;
+    facts.episodeOpen = HunterStepOutEpisodeOpen(*state, targetRaw, nowMs);
+    facts.moving = !bot->IsStopped() || sServerFacade.isMoving(bot);
+    facts.attemptAgeMs = nowMs - state->stepOutAttemptMs;
+    facts.attempts = state->stepOutAttempt;
+    facts.retryBlocked = HunterStepOutRealRangeEnabled(bot) && HunterStepOutRetryWait(*state, nowMs);
+    facts.stuckMeleeAllowed = true;
+    facts.inMeleeReach = bot->IsWithinMeleeRange(target);
+    facts.targetInFight = true;
+    return DecideHunterStepOut(facts) == HunterStepOutChoice::Melee;
+}
 
 bool ai::HunterHasLoadedRangedWeapon(PlayerbotAI* playerbotAi)
 {
@@ -278,6 +352,7 @@ bool HunterStepOutAction::Execute(Event& event)
 
     uint64 const targetRaw = GuidKeyCompat(target->GetGUID());
     uint32 const nowMs = WorldTimer::getMSTime();
+    bool const realRange = ai::HunterStepOutRealRangeEnabled(bot);
 
     // A step is already under way for this mob: let it finish. A finished
     // step that left the hunter inside is retried farther, up to
@@ -288,6 +363,10 @@ bool HunterStepOutAction::Execute(Event& event)
         if (moving && nowMs - state->stepOutAttemptMs < kHunterStepOutWindowMs)
             return true;
         if (state->stepOutAttempt >= kHunterStepOutMaxAttempts)
+            return false;
+        // A failed attempt waits 1 s on the normal step-out; returning false lets the lower rows (melee
+        // switch, flee, feign death, disengage) run. The kite row never waits: its trigger does not know it.
+        if (realRange && waitsAfterFailedStep && HunterStepOutRetryWait(*state, nowMs))
             return false;
     }
 
@@ -307,6 +386,10 @@ bool HunterStepOutAction::Execute(Event& event)
     float const step = HunterStepOutLength(edge, minRange, state->stepOutAttempt);
     float const away = target->GetAbsoluteAngle(bot);
     WorldPosition const botPos(bot);
+    std::vector<ai::StandPullIdlePack> idlePacks;
+    if (realRange)
+        ai::CollisionIdlePacksRead(ai, bot, idlePacks);
+    ai::HunterStepOutRefusals refused;
 
     std::list<ObjectGuid> const& possibleTargets = AI_VALUE(std::list<ObjectGuid>, "possible targets");
 
@@ -332,7 +415,7 @@ bool HunterStepOutAction::Execute(Event& event)
         if (currentDist > sPlayerbotAIConfig.sightDistance)
             continue;
 
-        bool const isUnpulled = !unit->GetVictim() && unit != target;
+        bool const isUnpulled = !unit->GetVictim() && unit != target && (!realRange || !unit->IsInCombat());
         bool const victimOnBot = unit->GetVictim() == bot;
         nearbyEnemies.push_back({ unit, currentDist, isUnpulled, victimOnBot });
     }
@@ -355,21 +438,36 @@ bool HunterStepOutAction::Execute(Event& event)
         WorldPosition cand = botPos + WorldPosition(0, step * cos(heading), step * sin(heading), 0.0f);
         float candZ = 0.0f;
         if (!cand.ResolveFloorHeight(botPos.getZ(), candZ))
+        {
+            ++refused.floor;
             continue;
+        }
         cand.setZ(candZ);
 
         // A fanned step must still land outside the dead zone.
         float const landingCenter = sqrtf((cand.getX() - target->GetPositionX()) * (cand.getX() - target->GetPositionX()) +
             (cand.getY() - target->GetPositionY()) * (cand.getY() - target->GetPositionY()));
         if (landingCenter - reach < minRange + 1.0f)
+        {
+            ++refused.tooNear;
             continue;
+        }
         if (!bot->IsWithinLOS(cand.getX(), cand.getY(), cand.getZ() + bot->GetCollisionHeight()))
+        {
+            ++refused.sight;
             continue;
+        }
         if (!botPos.canPathTo(cand, bot))
+        {
+            ++refused.path;
             continue;
+        }
         // #1049: a kite lands inside the fight tether's bound of the tank (30 yd): a hunter kited 70-110 yd off along a patrol lane.
         if (!ai::FightTetherAllowsPoint(ai, bot, cand.getX(), cand.getY(), cand.getZ()))
+        {
+            ++refused.tether;
             continue;
+        }
 
         bool safe = true;
         float minEnemyDist = landingCenter - reach;
@@ -379,16 +477,21 @@ bool HunterStepOutAction::Execute(Event& event)
             float const d = sServerFacade.GetDistance2d(enemy.unit, cand.getX(), cand.getY());
             if (enemy.isUnpulled)
             {
-                if (!IsShootingSpotSafeFromUnpulled(d, sPlayerbotAIConfig.aggroDistance))
+                if (!realRange)
                 {
-                    safe = false;
-                    break;
+                    if (!IsShootingSpotSafeFromUnpulled(d, sPlayerbotAIConfig.aggroDistance))
+                    {
+                        ++refused.idlePack;
+                        safe = false;
+                        break;
+                    }
                 }
             }
             else
             {
                 if (!IsShootingSpotSafeFromEnemy(d, minRange, enemy.currentDist, enemy.victimOnBot && enemy.unit != target))
                 {
+                    ++refused.tooNear;
                     safe = false;
                     break;
                 }
@@ -400,6 +503,13 @@ bool HunterStepOutAction::Execute(Event& event)
 
         if (!safe)
             continue;
+
+        // Real waking range, 3D with the pack's floor, on the whole route from the hunter to the point.
+        if (realRange && ai::WalkWakesIdlePack(bot, botPos, cand, idlePacks))
+        {
+            ++refused.idlePack;
+            continue;
+        }
 
         float const score = ScoreShootingSpot(minEnemyDist, offset);
         bool const seesTarget = target->IsWithinLOS(cand.getX(), cand.getY(),
@@ -424,8 +534,15 @@ bool HunterStepOutAction::Execute(Event& event)
         moved = MoveTo(bot->GetMapId(), chosen.getX(), chosen.getY(), chosen.getZ(), false, IsReaction(), false, false);
     }
 
+    NoteHunterStepOutResult(*state, moved, WorldTimer::getMSTime());
     LogHunterRangedEvent(ai, "StepOut", std::string("moved=") + (moved ? "1" : "0") +
-        " attempt=" + std::to_string(state->stepOutAttempt));
+        " attempt=" + std::to_string(state->stepOutAttempt) +
+        " idlePack=" + std::to_string(refused.idlePack) +
+        " sight=" + std::to_string(refused.sight) +
+        " path=" + std::to_string(refused.path) +
+        " tether=" + std::to_string(refused.tether) +
+        " floor=" + std::to_string(refused.floor) +
+        " tooNear=" + std::to_string(refused.tooNear), 2);
     return moved;
 }
 
