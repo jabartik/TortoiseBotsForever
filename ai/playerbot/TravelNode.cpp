@@ -128,6 +128,11 @@ void TravelNodePath::calculateCost(bool distanceOnly)
     }
 }
 
+bool TravelNodePath::hasSinglePointPath() const
+{
+    return ai::TravelGenIsSinglePointPath(path);
+}
+
 TravelCostContext::TravelCostContext(Unit* unit)
 {
     bot = dynamic_cast<Player*>(unit);
@@ -460,7 +465,7 @@ TravelNodePath* TravelNode::buildPath(TravelNode* endNode, Unit* bot, bool postP
                 path = backPath;
                 canPath = backNodePath->getComplete();
             }
-            else if (!path.empty() && path.back().distance(backPath.back()) < 5.0f) //Both paths are nearly touching. Make a jump.
+            else if (ai::TravelGenCanJoinWalkPaths(path, backPath))
             {
                 std::reverse(backPath.begin(), backPath.end());
                 path.insert(path.end(), backPath.begin(), backPath.end());
@@ -3353,25 +3358,23 @@ bool LinkTravelNodesDetour(TravelNode* startNode, TravelNode* endNode)
     forward->setPath(path);
     forward->setComplete(canPath);
 
-    if (!endNode->hasPathTo(startNode))
+    // Reversing an unfinished path would seed the other direction away from its start node.
+    if (canPath && !endNode->hasPathTo(startNode))
     {
         TravelNodePath* back = endNode->setPathTo(startNode, TravelNodePath(), false);
         std::vector<WorldPosition> backPath = path;
         std::reverse(backPath.begin(), backPath.end());
         back->setPath(backPath);
-        back->setComplete(canPath);
-        if (canPath)
-        {
-            endNode->setLinkTo(startNode);
-            // Loaded graphs skip the later calculatePathCosts pass; a bridge
-            // link added after load still needs both directions priced.
-            back->calculateCost(true);
-        }
+        back->setComplete(true);
+        endNode->setLinkTo(startNode);
+        // Loaded graphs skip the later calculatePathCosts pass; a bridge
+        // link added after load still needs both directions priced.
+        back->calculateCost(true);
     }
-    TravelNodePath* backNodePath = endNode->GetPathTo(startNode);
 
-    if (!canPath)
+    if (!canPath && endNode->hasPathTo(startNode))
     {
+        TravelNodePath* backNodePath = endNode->GetPathTo(startNode);
         std::vector<WorldPosition> backPath = backNodePath->GetPath();
         if (!backPath.empty())
         {
@@ -3381,7 +3384,7 @@ bool LinkTravelNodesDetour(TravelNode* startNode, TravelNode* endNode)
                 path = backPath;
                 canPath = backNodePath->getComplete();
             }
-            else if (path.back().distance(backPath.back()) < 5.0f) // Both paths nearly touch: make a jump.
+            else if (ai::TravelGenCanJoinWalkPaths(path, backPath))
             {
                 std::reverse(backPath.begin(), backPath.end());
                 path.insert(path.end(), backPath.begin(), backPath.end());
@@ -4895,6 +4898,23 @@ void TravelNodeMap::loadNodeStore()
             sLog.outString();
             sLog.outErrorDb(">> Error loading travelNode paths.");
         }
+
+        uint32 droppedSinglePointWalk = 0;
+        for (TravelNode* node : m_nodes)
+        {
+            auto& links = *node->GetLinks();
+            for (auto link = links.begin(); link != links.end();)
+            {
+                auto const [endNode, path] = *link++;
+                if (path->getPathType() != TravelNodePathType::walk || !path->hasSinglePointPath())
+                    continue;
+
+                node->removeLinkTo(endNode, true);
+                ++droppedSinglePointWalk;
+            }
+        }
+        if (droppedSinglePointWalk)
+            sLog.outString(">> Dropped %u walk links whose path stays at one point.", droppedSinglePointWalk);
 
         //Hotfix inverses transport paths. No longer needed if using db data after (todo date when refreshing next nodes)
 

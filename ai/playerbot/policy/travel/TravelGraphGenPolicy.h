@@ -54,6 +54,20 @@ namespace ai
         return pathPoints == 2 && startEndDistance > 5.0f;
     }
 
+    template <typename Path>
+    inline bool TravelGenCanJoinWalkPaths(Path const& forward, Path const& back)
+    {
+        return forward.size() > 1 && back.size() > 1 &&
+            forward.back().GetMapId() == back.back().GetMapId() && forward.back().distance(back.back()) < 5.0f;
+    }
+
+    template <typename Path>
+    inline bool TravelGenIsSinglePointPath(Path const& path)
+    {
+        return !path.empty() && std::all_of(path.begin(), path.end(),
+            [&path](auto const& point) { return point == path.front(); });
+    }
+
     // True when the first or last leg of a multi-point walk path climbs or drops more than 10 yd vertically at a
     // vertical-to-horizontal ratio > 2.
     inline bool TravelGenEndpointStepTooSteep(float verticalDelta, float horizontalDist)

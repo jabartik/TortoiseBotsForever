@@ -272,6 +272,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Fixes
 
+- Bot travel maps stop joining failed walks and skip one-point walk links when loading saved maps.
 - Hire: thrown weapons from the starting kit or hourly restock are temporary and cannot be sold, traded or mailed.
 - `.bot dungeon` now brings your bots also after a teleport to another continent and a bot that was still loading; one line names any that did not come, and why.
 - A travel search that gives no walk at all is not run again for 60 s while that bot stands where it was (within 2 yd) and has not hopped or teleported; the move fails and the bot recovers as before. Bots following a real player, ordered trips, dungeons and swimming bots always search.
