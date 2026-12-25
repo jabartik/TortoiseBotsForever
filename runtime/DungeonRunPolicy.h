@@ -27144,6 +27144,19 @@ inline void AwaitPull(Run& r, const Facts& f)
                 ".bot run resume, or .bot run skip");
             return;
         }
+        // An ordinary row does not pass a unit that is evading now: a late evade would otherwise be passed by the 25 s
+        // timeout and read "pack cleared". Drop the swing as PullNoAnswerTick does and keep waiting for it to settle.
+        bool evadingNow = false;
+        for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue, &f.patrollers})
+            for (const UnitFact& u : *list)
+                if (u.guid == r.pullGuid && u.evading)
+                    evadingNow = true;
+        if (evadingNow)
+        {
+            r.pullSwung = false;
+            r.pullSwungMs = 0;
+            return;
+        }
         r.passed.insert(r.pullGuid);
         if (r.patrolSeen.count(r.pullGuid))
             r.patrolGaveUp.insert(r.pullGuid); // a patroller that never came: not waited for again this run

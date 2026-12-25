@@ -71815,6 +71815,45 @@ static void TestPullNoDeferOwedUnitDeathEndsRow()
     CHECK(r.state == State::Running && r.step == 2 && r.pullOwed.empty() && !r.notCleared.count(1));
 }
 
+// MEDIUM (Waterys review): on an ordinary pull row the second pull's 25 s timeout passes the unit; when the unit is
+// evading now (late evade: swing at t48, evade at t49) it is not passed at t50, the swing is dropped and the settle
+// wait goes on. An ordinary row never enters pullOwed.
+static void TestOrdinaryPullLateEvadeIsNotPassedAtTimeout()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = 0; // a plain pull row
+    Facts walking = PatrolPullFacts(3.0f);
+    Facts swung = walking;
+    swung.pullSwung = true;
+    Run r = Start(&plan, 1);
+    Tick(r, walking); // t0: the first pull goes out
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && r.pullTries[9] == 1);
+    // No swing and no answer to the 25 s no-fight clock: the pull is sent again (t25), the unit is not passed yet.
+    for (int i = 0; i < 40 && r.pullTries[9] < 2 && r.state == State::Running; ++i)
+        Tick(r, walking);
+    CHECK(r.state == State::Running && r.step == 1 && r.phase == Phase::AwaitPull && r.pullGuid == 9);
+    CHECK(r.pullTries[9] == 2 && !r.passed.count(9));
+    for (int i = 0; i < 22; ++i)
+        Tick(r, walking); // t26..t47: late in the second wait
+    Tick(r, swung); // t48: the swing
+    CHECK(r.phase == Phase::AwaitPull && r.pullGuid == 9 && !r.passed.count(9));
+    Facts evading = swung;
+    evading.units[0].evading = true;
+    Tick(r, evading); // t49: the unit evades
+    CHECK(r.state == State::Running && r.step == 1 && r.phase == Phase::AwaitPull && r.pullGuid == 9);
+    CHECK(!r.passed.count(9) && !r.notCleared.count(1));
+    Tick(r, evading); // t50: the 25 s timeout does not pass an evading unit
+    CHECK(r.state == State::Running && r.step == 1 && r.phase == Phase::AwaitPull && r.pullGuid == 9);
+    CHECK(!r.passed.count(9) && !r.notCleared.count(1) && r.pullOwed.empty());
+    CHECK(!Has(r.note, "pack cleared"));
+    // It keeps evading: the timeout never passes it while it runs home.
+    for (int i = 0; i < 5; ++i)
+    {
+        Tick(r, evading);
+        CHECK(r.state == State::Running && r.step == 1 && !r.passed.count(9));
+    }
+}
+
 // Cancelled pulls end a row as every failed pull does: a no-walk stand-pull row pauses (a skipped pack would leave the
 // next stand in its reach), a boss row is never skipped, ordinary trash is.
 static void TestDeadZonePullCancelledPausesWhereAFailedPullPauses()
@@ -115264,7 +115303,7 @@ static void TestStandReturnIsRevokedWhenADeathRegroupStarts()
     f.standPatrols = {f.units[0]};
     f.members = {DmnMember("Tanky", kDmnS2bX, kDmnS2bY), DmnMember("Prist", kDmnS2bX, kDmnS2bY)};
     std::string const returnOrder = Tick(r, f);
-    CHECK(returnOrder.compare(0, 11, "walk Tanky ") == 0);
+    CHECK(returnOrder == "move 393.3 320.0 9.9" + FightRange(plan));
     std::uint32_t const token = StandReturnMoveToken(r);
     CHECK(token != 0 && StandReturnMoveLive(r, token) && IsStandReturnOrder(r, returnOrder));
 
@@ -126118,6 +126157,7 @@ int main()
     TestPullNoAnswerDropsSwingSeenBeforeEvade();
     TestPullNoDeferOwedUnattackableUnitHoldsRow();
     TestPullNoDeferOwedUnitDeathEndsRow();
+    TestOrdinaryPullLateEvadeIsNotPassedAtTimeout();
     TestDeadZonePullCancelledPausesWhereAFailedPullPauses();
     TestBringGatherWalksAMemberWhoStandsOutside();
     TestHopGatherWaitsForADrinkAndTheWalkIn();
