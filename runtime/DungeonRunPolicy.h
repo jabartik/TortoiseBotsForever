@@ -7876,7 +7876,7 @@ inline std::string GuidArg(std::uint64_t guid)
     return buf;
 }
 
-inline std::string EntryArg(std::uint32_t entry, float x, float y, float z)
+TB_RUN_FN std::string EntryArg(std::uint32_t entry, float x, float y, float z)
 {
     return "entry:" + std::to_string(entry) + "@" + Num(x) + "," + Num(y) + "," + Num(z);
 }
@@ -50512,7 +50512,7 @@ inline std::string HoldObjectRead(const Facts& f, const PlanStep& s)
 }
 // A data hold's value is reached: it reads `param`, or with kPlanFlagDoneDataAtLeast `param` or more (a phase counter the
 // script only raises: a run sent back to the hold after the event passed its phase must not wait for the value again).
-inline bool HoldDataReached(const PlanStep& s, long long data)
+TB_RUN_FN bool HoldDataReached(const PlanStep& s, long long data)
 {
     if (data < 0)
         return false;
