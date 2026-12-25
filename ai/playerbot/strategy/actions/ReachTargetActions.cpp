@@ -2329,9 +2329,12 @@ bool ai::OwnStepShutDoorVetoed(PlayerbotAI* ai, Player* bot, std::vector<WorldPo
             TortoiseBots::FollowDoorWait::VetoWaitMs(TortoiseBots::run::tuning::FollowShutDoorWaitSec());
         std::vector<TortoiseBots::FollowDoorWait::Ending> ended;
         std::vector<Hit> held;
+        // A reach refused in a fight sends him round on the lead's track, where that goes (FollowShutDoorVetoRound).
+        bool const reach = actionName.compare(0, 5, "reach") == 0;
         for (Hit const& hit : hits)
-            if (TortoiseBots::FollowDoorWait::VetoHolds(waits, bot->GetName(), hit.spot, waitMs, nowMs, ended,
-                    hit.fromBot, ai::FollowShutDoorRoundToLead(bot, hit.spot)))
+            if ((reach && ai::FollowShutDoorVetoRound(bot, hit.spot, nowMs)) ||
+                TortoiseBots::FollowDoorWait::VetoHolds(waits, bot->GetName(), hit.spot, waitMs, nowMs, ended,
+                    hit.fromBot))
                 held.push_back(hit);
         for (TortoiseBots::FollowDoorWait::Ending const& e : ended)
             TortoiseBots::run::NoteDoorWait(bot, e.door, e.waitedMs, TortoiseBots::FollowDoorWait::WhyText(e.why));
@@ -2518,10 +2521,11 @@ struct FollowDoorWorld
         track.push_back(FollowDoorWait::Point{lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()});
         return track;
     }
-    // The straight leg from himself to a track point: in sight, with floor all along. No path query.
+    // A straight leg (to a track point, or a Charge between two): its ends see each other, floor all along. No path query.
     bool Walkable(FollowDoorWait::Point const& a, FollowDoorWait::Point const& b) const
     {
-        if (!bot->IsWithinLOS(b.x, b.y, b.z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS))
+        float const h = bot->GetCollisionHeight();
+        if (!IsInLineOfSightCompat(bot->GetMap(), a.x, a.y, a.z + h, b.x, b.y, b.z + h))
             return false;
         float const length = FollowDoorWait::Yd(a, b);
         for (float at = 1.5f; at < length; at += 1.5f)
@@ -2532,6 +2536,33 @@ struct FollowDoorWorld
                 return false;
         }
         return true;
+    }
+    // The leading points of a walk round that wake no sleeping group (judged as WalkWakesIdlePack judges a walk) and, in
+    // a side room fight, enter no side room. No path query.
+    std::size_t SafePoints(std::vector<FollowDoorWait::Point> const& route) const
+    {
+        PlayerbotAI* const botAi = PlayerbotAIStorage::Instance().GetAI(bot);
+        std::vector<ai::StandPullIdlePack> packs;
+        if (botAi && ai::ClearOfIdleStepsOn(bot))
+            ai::CollisionIdlePacksRead(botAi, bot, packs);
+        std::vector<ai::StandPullWalkPoint> walk;
+        std::vector<G3D::Vector3> path; // the walk without his own place
+        for (std::size_t i = 0; i < route.size(); ++i)
+        {
+            FollowDoorWait::Point const& p = route[i];
+            walk.push_back(ai::StandPullWalkPoint{p.x, p.y, p.z});
+            if (i == 0)
+                continue;
+            path.push_back(G3D::Vector3(p.x, p.y, p.z));
+            for (ai::StandPullIdlePack const& pack : packs)
+                if (!ai::HunterStepOutPackAllowed(true, 0.0f, 0.0f, walk, pack))
+                    for (ai::StandPullWalkPoint const& at : walk)
+                        if (ai::FormationPackSeen(bot, at.x, at.y, at.z, pack)) // a wall hides it
+                            return i;
+            if (botAi && ai::SideRoomRouteRefused(botAi, bot, path))
+                return i;
+        }
+        return route.size();
     }
     // The run's own walk back is under way (FollowShutDoorHoldsWalkBack noted where it ends).
     bool WalkingBack() const
@@ -2602,13 +2633,19 @@ void FollowDoorWalkRound(PlayerbotAI* ai, Player* bot, FollowDoorWait::Memory& d
 {
     if (!ai || !bot || !bot->GetMotionMaster() || !bot->movespline)
         return;
-    if (door.round.empty())
+    bool const own = door.roundSplineId != 0 && bot->movespline->Initialized() && !bot->movespline->Finalized() &&
+        bot->movespline->GetId() == door.roundSplineId;
+    // Nothing to walk (there, or the next piece is not safe), or at the walk's end already.
+    if (door.round.empty() || FollowDoorWait::Yd(door.round.back(),
+            FollowDoorWait::Point{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()}) <= 1.5f)
     {
-        FollowDoorStopIfFollowContext(ai, bot);
+        if (own)
+            FollowDoorStop(ai, bot);
+        else
+            FollowDoorStopIfFollowContext(ai, bot);
         return;
     }
-    if (door.roundSplineId != 0 && bot->movespline->Initialized() && !bot->movespline->Finalized() &&
-        bot->movespline->GetId() == door.roundSplineId)
+    if (own)
     {
         G3D::Vector3 const end = bot->movespline->FinalDestination();
         if (FollowDoorWait::Yd(door.round.back(), FollowDoorWait::Point{end.x, end.y, end.z}) <= 1.5f)
@@ -2771,15 +2808,20 @@ bool ai::FollowShutDoorHoldsWalkBack(PlayerbotAI* ai, Player* bot, float x, floa
     return held;
 }
 
-bool ai::FollowShutDoorRoundToLead(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot)
+bool ai::FollowShutDoorVetoRound(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot, std::uint32_t nowMs)
 {
-    if (TortoiseBots::run::tuning::FollowShutDoorWaitSec() <= 0 || !bot || !bot->IsInWorld())
+    std::int32_t const sec = TortoiseBots::run::tuning::FollowShutDoorWaitSec();
+    if (sec <= 0 || !bot || !bot->IsInWorld())
         return false;
     LastMovement* const memory = FollowDoorMemoryOf(PlayerbotAIStorage::Instance().GetAI(bot));
     if (!memory)
         return false;
     FollowDoorWorld world{bot, *memory, nullptr, nullptr};
-    return FollowDoorWait::RoundToLead(memory->followShutDoor, bot->GetName(), spot, world);
+    std::vector<FollowDoorWait::Ending> ended;
+    bool const sent = FollowDoorWait::VetoSendsRound(memory->followShutDoor, bot->GetName(), spot,
+        std::uint32_t(sec) * 1000u, nowMs, FollowDoorInFight(bot), world, ended);
+    FollowDoorNotes(bot, ended);
+    return sent;
 }
 
 bool ai::FollowShutDoorTrackRound(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot)

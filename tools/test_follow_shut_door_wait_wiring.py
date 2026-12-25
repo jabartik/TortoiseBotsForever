@@ -168,7 +168,10 @@ class Glue(unittest.TestCase):
         veto = reach[reach.index("bool ai::OwnStepShutDoorVetoed("):reach.index("bool ai::OwnStepShutDoorPathVetoed(")]
         self.assertLess(veto.index("FollowDoorWait::VetoHolds("), veto.index("NoteDoorVeto("))
         self.assertIn("run::NoteDoorWait(bot, e.door,", veto)
-        self.assertIn("hit.fromBot, ai::FollowShutDoorRoundToLead(bot, hit.spot)))", veto)  # a free member at the door stays free; a way round never frees
+        self.assertIn("hit.fromBot))", veto)  # a free member at the door stays free
+        # A refused reach (not the Blink read) sends a fighting member round on the lead's track.
+        self.assertIn('bool const reach = actionName.compare(0, 5, "reach") == 0;', veto)
+        self.assertIn("(reach && ai::FollowShutDoorVetoRound(bot, hit.spot, nowMs))", veto)
         net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
         self.assertIn("if (sec <= 0 && !steps)", net)
         self.assertIn("FollowDoorWait::StandDown(", net)
@@ -201,6 +204,11 @@ class Glue(unittest.TestCase):
         for body in (track, walk, world[world.index("bool Walkable("):world.index("bool WalkingBack() const")]):
             self.assertNotIn("GetPathTo", body)
             self.assertNotIn("MOVE_PATHFINDING", body)
+        safe = world[world.index("std::size_t SafePoints("):world.index("bool WalkingBack() const")]
+        for needle in ("ai::ClearOfIdleStepsOn(bot)", "ai::CollisionIdlePacksRead(botAi, bot, packs)",
+                       "ai::HunterStepOutPackAllowed(", "ai::FormationPackSeen(",
+                       "ai::SideRoomRouteRefused(botAi, bot, path)"):
+            self.assertIn(needle, safe)
         run = read(RUN)
         self.assertIn("NoteLeadTrail(*rec);", run)
         self.assertIn("DungeonRun::GateTrailNote(rec.run,", run)

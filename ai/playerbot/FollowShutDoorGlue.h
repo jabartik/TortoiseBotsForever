@@ -45,9 +45,9 @@ struct FollowShutDoorWalkScope
     // True while this member waits at a shut door now (the door's cached spot in `spot` when given): the host facts glue.
     bool FollowShutDoorWaitOf(Player* bot, TortoiseBots::DoorWatch::NearDoor* spot = nullptr);
 
-    // This door stands between this member and the lead bot, and the lead's recorded way goes round it
-    // (FollowDoorWait::RoundToLead): the own step's veto then never frees it for him.
-    bool FollowShutDoorRoundToLead(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot);
+    // A reach of this member was refused at this door in a fight: true when the door stands between him and the lead bot
+    // and the lead's recorded way goes round it; the periodic check then sends him along it (FollowDoorWait::VetoSendsRound).
+    bool FollowShutDoorVetoRound(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot, std::uint32_t nowMs);
 
     // The lead bot's recorded way gets to this member's side of that door without crossing it (MemberFact::doorWaitRound).
     bool FollowShutDoorTrackRound(Player* bot, TortoiseBots::DoorWatch::NearDoor const& spot);

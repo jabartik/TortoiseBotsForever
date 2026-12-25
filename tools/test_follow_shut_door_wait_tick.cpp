@@ -74,6 +74,7 @@ struct World
     std::vector<Door::Point> track; // the lead's recorded way, his position last (empty: none)
     std::vector<Door::Point> LeadTrack() const { return track; }
     bool Walkable(Door::Point const&, Door::Point const&) const { return true; }
+    std::size_t SafePoints(std::vector<Door::Point> const& route) const { return route.size(); }
 };
 
 struct Follower
