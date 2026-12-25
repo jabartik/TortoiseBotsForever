@@ -328,7 +328,7 @@ REACTIONS_KEYS = {
               "war stomp, berserking, blood fury, cannibalize, escape artist, shadowmeld, stoneform, "
               "perception, will of the forsaken, mana tap, arcane torrent",
     "trigger": "feared, stunned, fear sleep sap, low tank threat, some threat, no threat, "
-               "panic, outnumbered, critical health no master, solo pack, solo pack escape, has nearest adds, aoe threat nearby, standing in magma, has area debuff, no rti target, "
+               "panic, outnumbered, critical health no master, solo pack, solo pack fear, solo pack escape, has nearest adds, aoe threat nearby, standing in magma, has area debuff, no rti target, "
                "berserking, blood fury, generic boost, cannibalize, will of the forsaken, stoneform, shadowmeld, "
                "mana tap, arcane torrent, war stomp, perception",
     "value": "least hp target, attacker without aura, attacker without my aura, spread distance",

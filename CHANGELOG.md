@@ -196,7 +196,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### World and economy
 
-- A world bot alone against a pack (three or more enemies, or two below half health) now uses its crowd control and escape tools and runs while it still has health; a solo mage, warlock or druid can now hold one of the adds (#1317)
+- A world bot alone against a pack (three or more enemies, or two below half health) now uses its crowd control and escape tools and runs while it still has health, unless it can heal itself; a solo mage, warlock or druid can now hold one of the adds (#1317)
 - Free gathering bots now travel up to 2500 yards for skill-up herb and ore nodes by default (`TortoiseBots.World.GatherTrips = 1`), and herbalists keep gathering Peacebloom and Silverleaf on ForeverCore 0.1.44.
 - Free bots now duel each other anywhere dueling is allowed (`TortoiseBots.World.DuelPercent = 25`), independent of capital errands.
 - Free bots join campfires at higher rates and shorter sits by default (`AiPlayerbot.CampSitDurationSec = 900`, `AiPlayerbot.CampJoinChancePct = 30`).

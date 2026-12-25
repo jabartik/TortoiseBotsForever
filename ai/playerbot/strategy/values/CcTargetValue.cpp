@@ -231,7 +231,11 @@ public:
         if (!group)
         {
             // #1317: a solo bot with a pack on it holds one of the other mobs on it (not one a tick would free).
-            if (ai::SoloPackHoldsAdd(ai) && creature->GetVictim() == bot && !(BreaksOnTick() && TicksDamage(creature)))
+            // A bear or cat keeps his form: the cast's "caster form" prerequisite would drop it.
+            bool const feral = ai->HasAura("cat form", bot) || ai->HasAura("bear form", bot) ||
+                ai->HasAura("dire bear form", bot);
+            if (!feral && ai::SoloPackHoldsAdd(ai) && creature->GetVictim() == bot &&
+                !(BreaksOnTick() && TicksDamage(creature)))
                 result = creature;
             return;
         }

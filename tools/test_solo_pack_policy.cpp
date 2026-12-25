@@ -122,17 +122,52 @@ int main()
     CHECK(SoloPackFleeHeld(Fight(3, 0, 100), 40, fresh, 1000, true));
     CHECK(!SoloPackFleeHeld(Fight(1, 0, 10), 40, fresh, 1000, true)); // one enemy: not this rule's business
 
+    // A solo priest, and a shaman, paladin or druid with mana to heal, holds his ground: no run and no way out
+    // (class ids: 2 paladin, 5 priest, 7 shaman, 11 druid; 4 rogue, 8 mage). The rule of OutNumberedTrigger.
+    CHECK(SoloPackHoldsAsHealer(5, true, 0, 15));
+    CHECK(SoloPackHoldsAsHealer(7, true, 100, 15) && SoloPackHoldsAsHealer(2, true, 15, 15) && SoloPackHoldsAsHealer(11, true, 60, 15));
+    CHECK(!SoloPackHoldsAsHealer(7, true, 14, 15) && !SoloPackHoldsAsHealer(11, false, 100, 15));
+    CHECK(!SoloPackHoldsAsHealer(4, false, 0, 15) && !SoloPackHoldsAsHealer(8, true, 100, 15));
+
+    // Travel Form: only known, outdoors, not on already, and once per run and pause.
+    CHECK(SoloPackTravelFormAllowed(true, true, false, 0, 1000));
+    CHECK(!SoloPackTravelFormAllowed(false, true, false, 0, 1000));
+    CHECK(!SoloPackTravelFormAllowed(true, false, false, 0, 1000));
+    CHECK(!SoloPackTravelFormAllowed(true, true, true, 0, 1000));
+    CHECK(!SoloPackTravelFormAllowed(true, true, false, 1000, 1001));
+    CHECK(!SoloPackTravelFormAllowed(true, true, false, 1000, 42999));
+    CHECK(SoloPackTravelFormAllowed(true, true, false, 1000, 43000));
+
+    // An area fear: only when he is losing (below the flee line), with an enemy in reach and no sleeper near.
+    CHECK(SoloPackFearDue(Fight(3, 0, 100), 49, false, true));
+    CHECK(!SoloPackFearDue(Fight(3, 0, 100), 100, false, true));
+    CHECK(!SoloPackFearDue(Fight(3, 0, 100), 49, true, true));
+    CHECK(!SoloPackFearDue(Fight(3, 0, 100), 49, false, false)); // three ranged enemies out of its reach
+    struct Sleeper { float x; float y; float radius; };
+    Sleeper const sleepers[] = { { 40.0f, 0.0f, 10.0f } };
+    CHECK(SoloPackSleeperNear(11.0f, 0.0f, sleepers, 1)); // 29 yd off, 19 beyond its waking range
+    CHECK(!SoloPackSleeperNear(10.0f, 0.0f, sleepers, 1));
+    CHECK(!SoloPackSleeperNear(11.0f, 0.0f, sleepers, 0));
+
+    // Above the flee line "about to win" holds nothing: a ranged bot still steps back out of its dead zone.
+    CHECK(!SoloPackFleeHeld(Fight(2, 0, 10), 90, fresh, 1000, false));
+
     // The tools per class, in the order they are tried.
     CHECK(Has(SoloPackTools(8), "frost nova") && Has(SoloPackTools(8), "polymorph"));
-    CHECK(Has(SoloPackTools(9), "howl of terror") && Has(SoloPackTools(9), "fear on cc"));
+    CHECK(Has(SoloPackFearTools(9), "howl of terror") && Has(SoloPackTools(9), "fear on cc"));
+    // Area fears are no opener: they have their own rows.
+    CHECK(!Has(SoloPackTools(9), "howl of terror") && !Has(SoloPackTools(5), "psychic scream") &&
+        !Has(SoloPackTools(1), "intimidating shout"));
     CHECK(Has(SoloPackTools(3), "frost trap in place") && Has(SoloPackEscapeTools(3), "feign death"));
     CHECK(Has(SoloPackEscapeTools(4), "vanish") && Has(SoloPackEscapeTools(4), "sprint"));
-    CHECK(Has(SoloPackTools(5), "power word: shield") && Has(SoloPackTools(5), "psychic scream"));
+    CHECK(Has(SoloPackTools(5), "power word: shield") && Has(SoloPackFearTools(5), "psychic scream"));
     CHECK(Has(SoloPackTools(11), "entangling roots on cc") && Has(SoloPackEscapeTools(11), "dash"));
+    // Not the plain "travel form": its "caster form" prerequisite shifts him out again and again.
+    CHECK(Has(SoloPackEscapeTools(11), "solo pack travel form") && !Has(SoloPackEscapeTools(11), "travel form"));
     CHECK(Has(SoloPackTools(2), "hammer of justice") && Has(SoloPackEscapeTools(2), "divine shield"));
     CHECK(!Has(SoloPackTools(2), "divine protection")); // its Forbearance would block the shield on the way out
-    CHECK(Has(SoloPackTools(7), "earthbind totem"));
-    CHECK(Has(SoloPackTools(1), "hamstring") && Has(SoloPackTools(1), "intimidating shout"));
+    CHECK(Has(SoloPackTools(7), "earthbind totem") && !Has(SoloPackTools(7), "frost shock"));
+    CHECK(Has(SoloPackTools(1), "hamstring") && Has(SoloPackFearTools(1), "intimidating shout"));
     CHECK(SoloPackEscapeTools(8).empty()); // no blink: it leaps without looking for other enemies
     CHECK(SoloPackTools(0).empty() && SoloPackEscapeTools(0).empty());
 

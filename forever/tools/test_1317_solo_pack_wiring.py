@@ -45,7 +45,10 @@ class SoloPackWiring(unittest.TestCase):
         rows = block(STRATEGY, "void SoloPackStrategy::InitCombatTriggers(")
         self.assertIn("SoloPackTools(", rows)
         self.assertIn("SoloPackEscapeTools(", rows)
-        self.assertIn('add(escape, "flee", ACTION_EMERGENCY + 9)', rows)
+        self.assertIn("SoloPackFearTools(", rows)
+        # Potion and heals first: the run sits where the "critical health" flee does.
+        self.assertIn('add(escape, "flee", ACTION_MEDIUM_HEAL)', rows)
+        self.assertNotIn("ACTION_EMERGENCY", rows)
         gates = block(STRATEGY, "void SoloPackStrategy::InitCombatMultipliers(")
         self.assertIn("new SoloPackFleeMultiplier(ai)", gates)
         held = block(STRATEGY, "float SoloPackFleeMultiplier::GetValue(")
@@ -59,7 +62,7 @@ class SoloPackWiring(unittest.TestCase):
         self.assertLess(cheap, reader.index("SoloPackCount("))
 
     def test_every_tool_is_an_action_of_its_class(self):
-        for function in ("SoloPackTools", "SoloPackEscapeTools"):
+        for function in ("SoloPackTools", "SoloPackFearTools", "SoloPackEscapeTools"):
             body = block(POLICY, "inline std::vector<char const*> %s(int classId)" % function, "\n    }\n")
             found = re.findall(r"case (\d+):[^\n]*\n?\s*return \{([^}]*)\};", body)
             self.assertTrue(found, function)
@@ -67,6 +70,30 @@ class SoloPackWiring(unittest.TestCase):
                 context = read("ai/playerbot/strategy/%sAiObjectContext.cpp" % CLASSES[int(class_id)])
                 for name in re.findall(r'"([^"]+)"', names):
                     self.assertIn('creators["%s"]' % name, context, "%s for class %s" % (name, class_id))
+
+    def test_the_triggers_ask_the_healer_rule_and_the_sleepers(self):
+        triggers = read("ai/playerbot/strategy/triggers/GenericTriggers.cpp")
+        self.assertIn("SoloPackHoldsAsHealer(", block(triggers, "bool SoloPackEscapeTrigger::IsActive()"))
+        fear = block(triggers, "bool SoloPackFearTrigger::IsActive()")
+        self.assertIn("ai::CollisionIdlePacksRead(ai, bot, packs);", fear)
+        self.assertIn("SoloPackFearDue(", fear)
+        for path in ("forever/src/slice/SliceAiObjectContext.cpp", "ai/playerbot/strategy/triggers/TriggerContext.h"):
+            self.assertIn('creators["solo pack fear"] = [](PlayerbotAI* ai) { return new SoloPackFearTrigger(ai); };',
+                          read(path))
+
+    def test_travel_form_is_the_gated_action_without_a_prerequisite(self):
+        actions = read("ai/playerbot/strategy/druid/DruidActions.cpp")
+        useful = block(actions, "bool CastSoloPackTravelFormAction::isUseful()")
+        self.assertIn('SoloPackTravelFormAllowed(ai->HasSpell("travel form"), bot->IsOutdoors(), ai->HasAura("travel form", bot),',
+                      useful)
+        self.assertIn("soloFlee.travelFormMs = ", block(actions, "bool CastSoloPackTravelFormAction::Execute("))
+        self.assertNotIn('"solo pack travel form"', read("ai/playerbot/strategy/druid/DruidStrategy.cpp"))
+
+    def test_a_feral_druid_keeps_his_form_for_the_add(self):
+        chooser = read("ai/playerbot/strategy/values/CcTargetValue.cpp")
+        solo = block(chooser, "if (!group)\n        {\n            // #1317", "\n        }\n")
+        for form in ("cat form", "bear form", "dire bear form"):
+            self.assertIn('ai->HasAura("%s", bot)' % form, solo)
 
     def test_a_flee_step_runs_the_clock(self):
         moves = read("ai/playerbot/strategy/actions/MovementActions.cpp")

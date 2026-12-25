@@ -50,8 +50,8 @@ float SoloPackFleeMultiplier::GetValue(Action* action)
     SoloPackFight fight;
     if (!ReadSoloPackFight(ai, fight))
         return 1.0f;
-    // A feral, retribution or enhancement bot has no "flee" strategy: its run keeps that strategy's gates all the same
-    // (no run while something on it can keep up). The others carry them already.
+    // Feral, retribution, protection, enhancement and under-10 druid bots carry no "flee" strategy: their run keeps that
+    // strategy's gates all the same (no run while something on it can keep up). The others carry them already.
     if (!ai->HasStrategy("flee", BotState::BOT_STATE_COMBAT) && FleeMultiplier(ai).GetValue(action) == 0.0f)
         return 0.0f;
     bool const meleeClass = bot->GetClass() == CLASS_WARRIOR || bot->GetClass() == CLASS_ROGUE;
@@ -86,15 +86,22 @@ void SoloPackStrategy::InitCombatTriggers(std::list<TriggerNode*> &triggers)
     if (tools)
         triggers.push_back(new TriggerNode("solo pack", tools));
 
-    // Below the flee line: the way out first, then the run.
+    NextAction** fears = nullptr;
+    for (char const* name : SoloPackFearTools(classId))
+        fears = add(fears, name, ACTION_MEDIUM_HEAL + 9.5f);
+    if (fears)
+        triggers.push_back(new TriggerNode("solo pack fear", fears));
+
+    // Below the flee line: the way out first, then the run. Potion and heals come before both: the run sits where the
+    // "critical health no master" flee does.
     NextAction** escape = nullptr;
-    relevance = ACTION_EMERGENCY + 9.9f;
+    relevance = ACTION_MEDIUM_HEAL + 0.9f;
     for (char const* name : SoloPackEscapeTools(classId))
     {
         escape = add(escape, name, relevance);
         relevance -= 0.1f;
     }
-    triggers.push_back(new TriggerNode("solo pack escape", add(escape, "flee", ACTION_EMERGENCY + 9)));
+    triggers.push_back(new TriggerNode("solo pack escape", add(escape, "flee", ACTION_MEDIUM_HEAL)));
 }
 
 float FleeMultiplier::GetValue(Action* action)

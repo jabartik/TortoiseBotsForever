@@ -1026,6 +1026,15 @@ namespace ai
         virtual bool IsActive() override;
     };
 
+    // #1317: a losing fight against a pack with no sleeper near (its area fear).
+    class SoloPackFearTrigger : public Trigger
+    {
+    public:
+        SoloPackFearTrigger(PlayerbotAI* ai) : Trigger(ai, "solo pack fear") {}
+
+        virtual bool IsActive() override;
+    };
+
     // #1317: and below the pack's flee line, with run time left (its way out and the run).
     class SoloPackEscapeTrigger : public Trigger
     {
