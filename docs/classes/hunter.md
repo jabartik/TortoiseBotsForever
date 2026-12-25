@@ -28,7 +28,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 - Opens with *Hunter's Mark* and *Auto Shot*. With a living tank in the group the mark goes only on the mob the tank is fighting.
 - *Auto Shot* needs a bow, gun or crossbow in the ranged slot and matching arrows or bullets in the bags. Bots keep a level-fitting ammo stack topped up on login, on level-up and while playing, and a hunter below level 5 whose ranged slot is empty gets the starter bow back. A hunter with no ranged weapon logs one line on login and fights in melee until it gets one.
 - A bot takes a weapon of the other ammunition kind by itself only when it can feed it: where the server refills its ammunition (the `item` cheat, outside a dungeon run, with a bag slot free for the new stack) it swaps freely; a hunter without that cheat, or in a run, stays with his kind of ammunition until he has 100 rounds of the other (or his worn weapon cannot shoot).
-- Fires *Aimed Shot* (once trained, within range) and *Arcane Shot* on their own cooldowns. With *Aimed Shot* known, *Arcane Shot* stops below 20% mana (40% inside dungeons and raids).
+- Fires *Aimed Shot* (once trained, within range) and *Arcane Shot* on their own cooldowns. With *Aimed Shot* known, *Arcane Shot* stops below 40% mana, leaving the rest of the pool for *Aimed Shot*.
 - On Forever, a Beast Mastery hunter casts *Summon Hawk* on cooldown: a dive-bomb at range that shares *Arcane Shot*'s cooldown, so it takes that slot and never fires into a mob under the party's crowd control. A Marksmanship hunter adds *Sniper Shot* below *Aimed Shot* and *Arcane Shot*: a 4-second cast on its own 15-second cooldown, so it fires only while both are cooling down (or *Arcane Shot* is held back for mana). Both rows exist only in the Forever build.
 - Uses *Steady Shot* as a filler when it is trained.
 - Uses *Multi-Shot* only when the splash around the target catches a second fighting enemy, and never into a crowd-controlled mob standing beside it.
@@ -56,7 +56,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
 
 ### Threat drops
 - When the mob the hunter is fighting is on the hunter itself (or about to be) and stands in melee reach, and a living tank is in the group, the hunter casts *Disengage* to drop off the mob's threat list so the tank can take it back. *Disengage* does not move the hunter and is not used as an escape.
-- Drops threat more heavily with *Feign Death* upon reaching medium threat. The bot holds back Feign Death if the attacking mob has only the hunter on its threat list to avoid causing scripted encounters to evade.
+- Drops threat more heavily with *Feign Death* upon reaching medium threat. Every Feign Death the bot casts in combat (this one and the boss victim's escape) is held back while any enemy that has the hunter on its threat list has no other living group member on it, and no pet of one or of the hunter: the enemy would evade and the fight would reset. It needs no victim for that (a training dummy counts). This holds for a hunter without a group too, and there is no exception for a lost fight.
 - When two or more mobs are on the hunter itself, it stops trading: *Wing Clip* on the nearest attacker and a step back out to shooting range, then shoots the mobs chasing it (repeating until the tank takes them back or they die).
 
 <details>
@@ -94,7 +94,8 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
   - Deploys *Freezing Trap* on assigned crowd control marks; with `auto cc` on (the default for a real player's party) it also traps a loose extra attacker on its own — a non-tank attacker the tank is not on, above 80% health, not dotted and not already held by another crowd control — and walks into reach to lay the trap. The damage dealers leave a frozen mob for the tank's target or the next valid one. The trap freezes only a mob that walks over it.
   - Casts *Scare Beast* on assigned CC marks only; it sends the beast running, so the automatic pick does not use it.
 - **Combat Traps:**
-  - Lays *Immolation Trap*, *Frost Trap*, or *Explosive Trap* via *Feign Death*, avoiding melee suicide walks.
+  - Lays *Immolation Trap*, *Frost Trap*, or *Explosive Trap* straight in combat, without *Feign Death*, from the level it knows the trap. It lays one only where an enemy sets it off (about 2.5 yards, plus the enemy's size) or walks over it on its way to the hunter; it does not walk up to the tank's mob for it. The traps share one 30 second cooldown: *Freezing* wins, then *Explosive*, *Frost* and *Immolation*.
+  - *Freezing Trap* is not laid under or on a mob the party is hitting or one with damage over time on it.
 - **Snares:** Uses *Concussive Shot* and *Wing Clip* to slow fleeing or pursuing enemies.
 - **Flare:** a hunter with *Flare* learned throws it at the ground where a stealthed or invisible enemy was last seen — in combat as a high-priority row and out of combat as a normal one — revealing a stealthing rogue or druid. It only throws when an enemy that fights the group (or that was seen in the last 10 seconds) is hidden now and its last seen spot is within 30 yards, remembers spots only for the attackers it already tracks, and never throws without such an enemy.
 

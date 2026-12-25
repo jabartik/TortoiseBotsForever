@@ -17,6 +17,14 @@ using ai::NormalizeTotemOrder;
 using ai::OrderedTotemForSlot;
 using ai::ParseTotemDropMode;
 using ai::ParseTotemSetList;
+using ai::SavedOrderNamesTotem;
+using ai::TotemDropQueuesSlot;
+using ai::TotemDropRefusal;
+using ai::TotemDropRefusalCode;
+using ai::TotemDropRefusalText;
+using ai::TotemDropRefuseReason;
+using ai::TotemDropSlotFacts;
+using ai::TotemOrderPassesGuards;
 using ai::TotemAutoRowsFire;
 using ai::TotemicRecallShouldFire;
 using ai::TotemDropMode;
@@ -159,6 +167,79 @@ int main()
     CHECK(!TotemDropWantsSlot(true, "mana spring totem"));
     CHECK(!TotemDropWantsSlot(false, ""));
     std::puts("  [PASS] drop queues free slots only");
+
+    // M2: a saved slot order names its totem and passes the guards.
+    std::string const noOrders[4] = {"", "auto", "", ""};
+    std::string const savedAir[4] = {"", "auto", "", "windfury totem"};
+    CHECK(SavedOrderNamesTotem("windfury totem", savedAir));
+    CHECK(!SavedOrderNamesTotem("grace of air totem", savedAir));
+    CHECK(TotemOrderPassesGuards(false, "windfury totem", savedAir));
+    CHECK(!TotemOrderPassesGuards(false, "grace of air totem", savedAir));
+    CHECK(TotemOrderPassesGuards(true, "searing totem", noOrders));
+    CHECK(!TotemOrderPassesGuards(false, "searing totem", noOrders));
+
+    // 1225 M1: drop refuses at once only for lasting reasons. Moving and the
+    // 4 s stagger are passing waits the queued action retries for 60 s, so
+    // they are not facts here: a slot good on lasting facts queues even
+    // while the shaman walks to the party.
+    TotemDropSlotFacts good;
+    good.chosen = true;
+    good.trained = true;
+    good.hasTotemItem = true;
+    CHECK(TotemDropQueuesSlot(good));
+    CHECK(TotemDropRefuseReason(good) == TotemDropRefusal::None);
+
+    TotemDropSlotFacts noChoice;
+    noChoice.trained = true;
+    noChoice.hasTotemItem = true;
+    CHECK(!TotemDropQueuesSlot(noChoice));
+    CHECK(TotemDropRefuseReason(noChoice) == TotemDropRefusal::NoChoice);
+    CHECK(std::string(TotemDropRefusalCode(TotemDropRefusal::NoChoice)) == "nothing");
+
+    // Unknown (untrained) totem: refused with its own text, not a generic
+    // "slots full / none configured / not trained" line.
+    TotemDropSlotFacts notTrained = good;
+    notTrained.trained = false;
+    CHECK(!TotemDropQueuesSlot(notTrained));
+    CHECK(TotemDropRefuseReason(notTrained) == TotemDropRefusal::NotTrained);
+    CHECK(std::string(TotemDropRefusalCode(TotemDropRefusal::NotTrained)) == "unknown-spell");
+    CHECK(TotemDropRefusalText("Garr", TotemDropRefusal::NotTrained, "frost shock totem") ==
+        "Garr has not trained frost shock totem.");
+
+    TotemDropSlotFacts noItem = good;
+    noItem.hasTotemItem = false;
+    CHECK(!TotemDropQueuesSlot(noItem));
+    CHECK(TotemDropRefuseReason(noItem) == TotemDropRefusal::NoTotemItem);
+    CHECK(std::string(TotemDropRefusalCode(TotemDropRefusal::NoTotemItem)) == "no-item");
+    CHECK(TotemDropRefusalText("Garr", TotemDropRefusal::NoTotemItem, "windfury totem") ==
+        "Garr has no usable totem item for windfury totem.");
+
+    TotemDropSlotFacts standing = good;
+    standing.standing = true;
+    CHECK(!TotemDropQueuesSlot(standing));
+    CHECK(TotemDropRefuseReason(standing) == TotemDropRefusal::Standing);
+    CHECK(TotemDropRefusalText("Garr", TotemDropRefusal::Standing, "windfury totem") ==
+        "Garr already has windfury totem standing.");
+
+    TotemDropSlotFacts blocked = good;
+    blocked.blockedByOrder = true;
+    CHECK(!TotemDropQueuesSlot(blocked));
+    CHECK(TotemDropRefuseReason(blocked) == TotemDropRefusal::BlockedByOrder);
+    CHECK(TotemDropRefusalText("Garr", TotemDropRefusal::BlockedByOrder, "windfury totem") ==
+        "Garr is blocked by a saved totem order for windfury totem.");
+
+    TotemDropSlotFacts covered = good;
+    covered.covered = true;
+    CHECK(!TotemDropQueuesSlot(covered));
+    CHECK(TotemDropRefuseReason(covered) == TotemDropRefusal::Covered);
+    CHECK(TotemDropRefusalText("Garr", TotemDropRefusal::Covered, "windfury totem") ==
+        "Garr's nearby group already has windfury totem.");
+
+    CHECK(std::string(TotemDropRefusalCode(TotemDropRefusal::Dead)) == "dead");
+    CHECK(TotemDropRefusalText("Garr", TotemDropRefusal::Dead, "") == "Garr is dead.");
+    CHECK(std::string(TotemDropRefusalCode(TotemDropRefusal::WrongClass)) == "no-shaman");
+    CHECK(TotemDropRefusalText("Garr", TotemDropRefusal::WrongClass, "") == "Garr is not a shaman.");
+    std::puts("  [PASS] saved orders pass guards; drop refuses only lasting reasons with true text");
 
     // `set` takes exactly four comma-separated words, each valid for its slot.
     {

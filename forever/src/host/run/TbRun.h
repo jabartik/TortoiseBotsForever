@@ -36,7 +36,7 @@ namespace run
 {
 constexpr size_t kEventRing = 1024;   // a 63-minute run overflowed 200 events; `events since=` names the oldest seq kept
 
-// One entry of a run's event ring (`.tb run events`): kind = start | step | pull | cc | cc-clear | gather-wait | fight-end | hold | rest | death | wipe | revive | pause | resume | done | stop | self-recover | self-recover-stop | off-map | interrupt | skip-refused | too-far-leg | wipe-return-refused | bag-clear | replan | event-hp, hook (a plan `lua` row raised its named Tortulua hook: `why` = the hook name), and since
+// One entry of a run's event ring (`.tb run events`): kind = start | step | pull | cc | cc-clear | gather-wait | fight-end | hold | rest | death | wipe | revive | pause | resume | done | stop | self-recover | self-recover-stop | off-map | interrupt | skip-refused | too-far-leg | wipe-return-refused | move-skip | wipe-return | rescue-teleport | portal-bring | place-unstick | ride-place | catch-up | bag-clear | replan | event-hp, hook (a plan `lua` row raised its named Tortulua hook: `why` = the hook name), and since
 // slice 9 (package C9) open | object | loot | item | clear (a task or a wait step of the plan ended: `unit` = the object's or boss's entry, `why` = what it saw).
 // `step`, `leg` and `unit` are -1 when the event has none (the record then omits the key: an unknown number is never written as a number).
 struct RunEvent
@@ -87,6 +87,9 @@ struct RunRec
     // #1045: the dead members the policy's far-body rescue owns after this tick (DungeonRun::FarRescueOwned on the tick's own facts):
     // the glue's `revive party` leaves exactly these bodies down (DoReviveParty), so one rule decides both. Set every tick.
     std::vector<std::string> farRescueOwned;
+    // The living kill-first boss of the row in the fight (DungeonRun::KillFirstBossInFight on this tick's facts, the
+    // facts' handle; 0: none), read by the tank's target and taunt picks (BotCommands::RunKillFirstBoss). Set every tick.
+    std::uint64_t killFirstBossGuid = 0;
     // #1265: where the lead bot (the tank) stood when the fight under way began, the pull's arrival (TankFightAnchorOfMember).
     bool pullAtKnown = false;
     float pullAtX = 0.0f, pullAtY = 0.0f, pullAtZ = 0.0f;

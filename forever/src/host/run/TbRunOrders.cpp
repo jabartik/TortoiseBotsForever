@@ -6,6 +6,7 @@
 #include "host/TbPerfGuard.h"
 #include "host/run/TbRunOrders.h"
 #include "host/run/TbRunLiquid.h"
+#include "runtime/DungeonRunTuning.h"
 
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 
@@ -19,6 +20,7 @@
 #include "host/cmd/TbCmdBinding.h"
 #include "host/run/TbRun.h"
 #include "ai/playerbot/DungeonPlanMgr.h"
+#include "playerbot/policy/dungeon/ReturnPositionPolicy.h"
 #include "host/run/TbRunBindingPure.h"
 #include "host/run/TbRunDirectJoin.h"
 #include "host/run/TbRunFacts.h"
@@ -211,6 +213,7 @@ struct MoveCheck
     MovePoint point;                // after the floor snap
     MoveFacts facts;
     bool pathRead = false;
+    std::string incompleteReason;   // PathGenerator::IncompleteReason, for the refusal's log
     bool liquidOnWay = false;       // R6: the point, or the walked route to it, is in or on liquid (TbRunLiquid.h rule)
     std::string liquidAt;           // where the route was refused ("x y z"), for the answer's text
     liquid::WadeSample wadeTrace;   // a wade hop's deepest wet sample (the live log line), empty on any other order
@@ -288,6 +291,18 @@ bool SwimOrder(Party const& ctx)
     return DungeonRun::MoveMaySwim(ctx.fromRun, liveStep, swimOn);
 }
 
+// A move point's floor: the height under it, else the one above it, within the snap's range.
+void SnapToMoveFloor(Map* map, MovePoint& point)
+{
+    if (!Trinity::IsValidMapCoord(point.x, point.y, point.z + RemoteCommander::kFloorSnapRange))
+        return;
+    float const belowZ = GetHeightCompat(map, point.x, point.y, point.z, true, RemoteCommander::kFloorBelowBand + RemoteCommander::kFloorBelowHeadroom);
+    float aboveZ = INVALID_HEIGHT;
+    if (!RemoteCommander::FloorBelowUsable(point.z, belowZ, belowZ > INVALID_HEIGHT))
+        aboveZ = GetHeightCompat(map, point.x, point.y, point.z + RemoteCommander::kFloorSnapRange, true, 2.0f * RemoteCommander::kFloorSnapRange);
+    point.z = RemoteCommander::ChooseFloorZ(point.z, belowZ, belowZ > INVALID_HEIGHT, aboveZ, aboveZ > INVALID_HEIGHT, false, 0.0f, false, true);
+}
+
 // The floor snap and the path of one mover. Differences from Turtle (said in the notes): the snap reads no liquid (a water point is not kept in the
 // water, it is lifted to the surface like any point with no floor under it, and then judged by its path), and the path is one query with no steep-slope
 // exclusion and no permissive retry (ExcludeSteepSlopes is not ported: the path may use a slope Turtle excludes, the verdict is never stricter than
@@ -298,14 +313,7 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
     MoveCheck check;
     Map* map = mover->GetMap();
     float const ox = mover->GetPositionX(), oy = mover->GetPositionY(), oz = mover->GetPositionZ();
-    if (Trinity::IsValidMapCoord(point.x, point.y, point.z + RemoteCommander::kFloorSnapRange))
-    {
-        float const belowZ = GetHeightCompat(map, point.x, point.y, point.z, true, RemoteCommander::kFloorBelowBand + RemoteCommander::kFloorBelowHeadroom);
-        float aboveZ = INVALID_HEIGHT;
-        if (!RemoteCommander::FloorBelowUsable(point.z, belowZ, belowZ > INVALID_HEIGHT))
-            aboveZ = GetHeightCompat(map, point.x, point.y, point.z + RemoteCommander::kFloorSnapRange, true, 2.0f * RemoteCommander::kFloorSnapRange);
-        point.z = RemoteCommander::ChooseFloorZ(point.z, belowZ, belowZ > INVALID_HEIGHT, aboveZ, aboveZ > INVALID_HEIGHT, false, 0.0f, false, true);
-    }
+    SnapToMoveFloor(map, point);
     // A run-issued goal over deep water swims at the surface (AiPlayerbot.DungeonRunSwim): the plan row's z is the pool floor (BFD's
     // rows stand 9 yd under the entrance pool), and the bot floats a body's depth under the surface.
     float const collisionHeight = mover->GetCollisionHeight();
@@ -349,6 +357,7 @@ MoveCheck CheckLeadMove(Player* mover, MovePoint point, bool fromRun, bool gathe
             PathCalculateCompat(path, G3D::Vector3(ox, oy, oz), G3D::Vector3(point.x, point.y, point.z), false);
         }
         check.facts.pathType = PathTypeCompat(path);
+        check.incompleteReason = path.IncompleteReason();
         G3D::Vector3 const end = PathActualEndCompat(path);
         check.facts.endOffset = std::sqrt((end.x - point.x) * (end.x - point.x) + (end.y - point.y) * (end.y - point.y) + (end.z - point.z) * (end.z - point.z));
         check.facts.endFromLead = std::sqrt((end.x - ox) * (end.x - ox) + (end.y - oy) * (end.y - oy) + (end.z - oz) * (end.z - oz));
@@ -653,24 +662,118 @@ void SetPersistentSkull(Party const& ctx, ResolvedParty const& party, Unit const
 
 // ---- the verbs ----
 
-// Whether the walked way passes a live, unpulled pack of `packs`: its points, and each leg sampled every kLiveHostileMarginYd.
+// Whether the walked way takes a bot into a live, unpulled pack of `packs`: the same rule as the NoPathStepBack step's way
+// (NoPathBack::WayEntersPack): a way that starts inside a pack's reach plus kLiveHostileMarginYd is allowed when it does not
+// come nearer to that pack (the lead bot or a member can stand at the start beside a pack, and walking away wakes nothing).
 bool WayPassesPack(std::vector<G3D::Vector3> const& way, std::vector<DungeonRun::StandPackReach> const& packs)
 {
-    auto const none = [](std::uint64_t) { return false; };
-    for (std::size_t i = 0; i < way.size(); ++i)
+    if (way.empty())
+        return false;
+    std::vector<NoPathBack::Spot> spots;
+    spots.reserve(way.size());
+    for (G3D::Vector3 const& p : way)
+        spots.push_back(NoPathBack::Spot{p.x, p.y, p.z});
+    std::vector<NoPathBack::Pack> reach;
+    reach.reserve(packs.size());
+    for (DungeonRun::StandPackReach const& p : packs)
+        reach.push_back(NoPathBack::Pack{p.guid, p.x, p.y, p.z, p.reachYd});
+    auto const sees = [](NoPathBack::Pack const&, NoPathBack::Spot const&) { return true; };
+    return NoPathBack::WayEntersPack(spots, reach, DungeonRun::kLiveHostileMarginYd, sees);
+}
+
+// TortoiseBots.Run.NoPathStepBack: the spot one short step away that the lead bot can walk to and can walk on to the
+// refused order's point from. Both paths are read before he moves, at most NoPathBack::kMaxQueries of them. The walk to the
+// spot is a whole navmesh path on his floor (never off a ledge), through no closed door and into no live pack's aggro
+// range; the walk on is judged as CheckLeadMove judges a run's move. Nothing read (packs unread): no spot.
+NoPathBack::Found FindNoPathStepBack(Player* lead, NoPathBack::Memory const& memory)
+{
+    NoPathBack::Found const none;
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    if (!LeadAvailable(lead) || !lead->IsInWorld() || !lead->FindMap() ||
+        std::sscanf(memory.order.c_str(), "move %f %f %f", &x, &y, &z) != 3)
+        return none;
+    Map* const map = lead->GetMap();
+    NoPathBack::Spot const from{lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ()};
+    MovePoint goal;
+    goal.x = x;
+    goal.y = y;
+    goal.z = z;
+    SnapToMoveFloor(map, goal);
+    std::vector<RunnerPackFact> read;
+    if (!ReadRunnerPacks(lead, ObjectGuid(), from.x, from.y, from.z, read))
+        return none;
+    std::vector<NoPathBack::Pack> packs;
+    for (RunnerPackFact const& p : read)
+        if (!p.inert && !p.evading)
+            packs.push_back(NoPathBack::Pack{p.guid, p.x, p.y, p.z, p.reachYd});
+    WorldPosition const startPos(lead->GetMapId(), from.x, from.y, from.z);
+    WorldPosition const goalPos(lead->GetMapId(), goal.x, goal.y, goal.z);
+    startPos.loadMapAndVMaps(goalPos, lead->GetInstanceId());
+
+    auto const place = [&](NoPathBack::Spot& spot)
     {
-        G3D::Vector3 const& p = way[i];
-        G3D::Vector3 const q = i ? way[i - 1] : p;
-        float const leg = (p - q).length();
-        std::uint32_t const steps = std::max(1u, static_cast<std::uint32_t>(leg / DungeonRun::kLiveHostileMarginYd));
-        for (std::uint32_t s = 1; s <= steps; ++s)
+        if (!Trinity::IsValidMapCoord(spot.x, spot.y, spot.z))
+            return false;
+        float const floorZ = GetHeightCompat(map, spot.x, spot.y, spot.z + NoPathBack::kFloorDz, true, 2.0f * NoPathBack::kFloorDz);
+        if (floorZ <= INVALID_HEIGHT || std::fabs(floorZ - from.z) > NoPathBack::kFloorDz)
+            return false;
+        spot.z = floorZ;
+        return !liquid::PointRefusedOnMap(map, spot.x, spot.y, spot.z);
+    };
+    auto const sees = [map](NoPathBack::Pack const& pack, NoPathBack::Spot const& at)
+    {
+        return IsInLineOfSightCompat(map, at.x, at.y, at.z + 2.0f, pack.x, pack.y, pack.z + 2.0f);
+    };
+    auto const reach = [&](NoPathBack::Spot const& spot)
+    {
+        PathGenerator path(lead);
+        PathCalculateCompat(path, G3D::Vector3(from.x, from.y, from.z), G3D::Vector3(spot.x, spot.y, spot.z), false);
+        uint32 const type = PathTypeCompat(path);
+        if (!(type & PATHFIND_NORMAL) || (type & (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_SHORTCUT |
+                PATHFIND_NOT_USING_PATH | PATHFIND_FARFROMPOLY_END)))
+            return false;
+        G3D::Vector3 const end = PathActualEndCompat(path);
+        if (NoPathBack::Distance(NoPathBack::Spot{end.x, end.y, end.z}, spot) > NoPathBack::kRangeYd)
+            return false;
+        std::vector<NoPathBack::Spot> way{from};
+        float walked = 0.0f;
+        G3D::Vector3 const lift(0.0f, 0.0f, 1.0f);
+        G3D::Vector3 door;
+        for (G3D::Vector3 const& v : PathPointsCompat(path))
         {
-            G3D::Vector3 const at = q + (p - q) * (static_cast<float>(s) / static_cast<float>(steps));
-            if (ai::RunnerBesidePack(0, at.x, at.y, at.z, packs, none, DungeonRun::kLiveHostileMarginYd))
-                return true;
+            if (std::fabs(v.z - from.z) > NoPathBack::kFloorDz)
+                return false;
+            // The navmesh runs through a closed door (a game object): the core's path search keeps clear of one only with a
+            // PathGenerator::ClosedDoorCheck, which the module does not set. No leg may cross one, tested a yard up as there.
+            if (map->FindClosedDoorOnSegment(lead->GetPhaseShift(),
+                    G3D::Vector3(way.back().x, way.back().y, way.back().z) + lift, v + lift, door))
+                return false;
+            walked += NoPathBack::Distance(way.back(), NoPathBack::Spot{v.x, v.y, v.z});
+            way.push_back(NoPathBack::Spot{v.x, v.y, v.z});
         }
-    }
-    return false;
+        // A short step, never a long way round to a spot beside him.
+        if (walked > 2.0f * NoPathBack::Distance(from, spot) + 1.0f)
+            return false;
+        return !NoPathBack::WayEntersPack(way, packs, DungeonRun::kLiveHostileMarginYd, sees);
+    };
+    auto const onward = [&](NoPathBack::Spot const& spot)
+    {
+        PathGenerator path(lead);
+        PathCalculateCompat(path, G3D::Vector3(spot.x, spot.y, spot.z), G3D::Vector3(goal.x, goal.y, goal.z), false);
+        uint32 const type = PathTypeCompat(path);
+        if (type & (PATHFIND_SHORTCUT | PATHFIND_NOT_USING_PATH))
+            return false;
+        G3D::Vector3 const end = PathActualEndCompat(path);
+        MovePoint origin;
+        origin.x = spot.x;
+        origin.y = spot.y;
+        origin.z = spot.z;
+        float const endOffset = NoPathBack::Distance(NoPathBack::Spot{end.x, end.y, end.z}, NoPathBack::Spot{goal.x, goal.y, goal.z});
+        float const endFromSpot = NoPathBack::Distance(NoPathBack::Spot{end.x, end.y, end.z}, spot);
+        return RemoteCommander::CheckMove(RemoteCommander::LeadMoveFacts(origin, goal, type, endOffset, endFromSpot,
+            sPlayerbotAIConfig.reactDistance, false, true)) == RemoteCommander::MoveVerdict::Ok;
+    };
+    return NoPathBack::Find(NoPathBack::Candidates(memory, from, NoPathBack::Spot{goal.x, goal.y, goal.z}), place, reach, onward);
 }
 
 OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed const& p, std::string const& order, uint32 nowMs, bool gather)
@@ -896,6 +999,8 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     if (!judged.ok)
     {
         OrderAnswer refusal = Refuse(judged);
+        if (DungeonRun::Tuning().noPathStepBack && check.pathRead)
+            refusal.text += NoPathBack::PathFactsNote(check.facts.pathType, od::ProtocolSafe(check.incompleteReason));
         refusal.movePathRead = answer.movePathRead;
         refusal.movePathType = answer.movePathType;
         return refusal;
@@ -912,6 +1017,8 @@ OrderAnswer DoMove(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                        ? "The swim to that point crosses or ends in liquid a swim cannot take (lava, dark water or a damaging liquid)"
                        : "The lead bot's way to that point crosses or ends in liquid (lava or water)") +
             (check.liquidAt.empty() ? std::string() : " at " + check.liquidAt) + ": no walkable path avoids it.");
+        if (DungeonRun::Tuning().noPathStepBack && check.pathRead)
+            refusal.text += NoPathBack::PathFactsNote(check.facts.pathType, od::ProtocolSafe(check.incompleteReason));
         refusal.movePathRead = answer.movePathRead;
         refusal.movePathType = answer.movePathType;
         return refusal;
@@ -1095,12 +1202,14 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
     // test cannot see a stair's detour, and a snapshot left behind by an earlier tick must not jail another walk.
     bool const corpseWalk = ctx.runRec && order == ctx.runRec->run.leadCorpseOrder;
     DungeonRun::Run const* const walkRun = ctx.runRec ? &ctx.runRec->run : nullptr;
+    bool const sneakGatherWalk = ctx.fromRun && walkRun && !walkRun->sneakGatherWalkOrder.empty() &&
+        order == walkRun->sneakGatherWalkOrder;
     bool const bodyWalk = ctx.fromRun && walkRun && bot == party.lead &&
         walkRun->bodyWalkGuid != 0 && walkRun->bodyWalkStep == walkRun->step &&
         std::fabs(p.x - walkRun->walkX) <= 0.5f && std::fabs(p.y - walkRun->walkY) <= 0.5f &&
         (std::fabs(p.z - walkRun->walkZ) <= 0.5f || std::fabs(p.z - walkRun->walkGoalZ) <= 0.5f);
     bool const exitOrder = ctx.fromRun && ctx.runRec && DungeonRun::IsLiquidExitOrder(ctx.runRec->run, order); // #1265: see DoMove
-    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, corpseWalk || bodyWalk, exitOrder);
+    MoveCheck const check = CheckLeadMove(bot, wanted, ctx.fromRun, false, wade, swim, corpseWalk || bodyWalk || sneakGatherWalk, exitOrder);
     od::Judged const judged = od::JudgeMove(check.facts);
     if (!judged.ok)
         return Refuse(judged);
@@ -1116,6 +1225,15 @@ OrderAnswer DoWalk(Party const& ctx, ResolvedParty const& party, od::Parsed cons
                        ? NameOf(bot) + "'s swim to that point crosses or ends in liquid a swim cannot take (lava, dark water or a damaging liquid)"
                        : NameOf(bot) + "'s way to that point crosses or ends in liquid (lava or water)") +
             ": no walkable path avoids it.");
+    }
+    if (sneakGatherWalk)
+    {
+        // The sneak gather walks a far member to the lead bot before a sneak row: the route it really walks must not pass a
+        // sleeping pack (the policy asked for the live pack read around the row's start).
+        if (!check.pathRead)
+            return Refuse("unread", NameOf(bot) + "'s walk to the lead bot was not read.");
+        if (WayPassesPack(check.way, walkRun->sneakGatherPacks))
+            return Refuse("pack", NameOf(bot) + "'s walk to the lead bot passes a live, unpulled pack.");
     }
     if (bodyWalk)
     {
@@ -1406,6 +1524,17 @@ OrderAnswer DoSneak(Party const& ctx, ResolvedParty const& party, od::Parsed con
     return Accept(answer, "party", answer.bots);
 }
 
+// A rescue order's teleport just moved `bot` from (fx, fy, fz) to (tx, ty, tz): the run's event of it, and the skip's count
+// (DungeonRun::NoteRunMove).
+void NoteRescueMove(Party const& ctx, Player* bot, float fx, float fy, float fz, float tx, float ty, float tz, uint32 nowMs)
+{
+    if (!ctx.runRec)
+        return;
+    DungeonRun::RunMoveEvent const move =
+        DungeonRun::NoteRunMove(ctx.runRec->run, NameOf(bot), fx, fy, fz, tx, ty, tz);
+    NoteTaskEvent(*ctx.runRec, nowMs, move.kind, -1, move.why);
+}
+
 // One member's teleport of an approach skip (the policy sends "rescue <name> from ... to ... skip" for each other member, before the lead
 // bot's own): the member stands on its own landing beside the lead bot's, judged as the lead bot's is in DoRescue (alive, out of
 // combat, not moved since it was read, on the lead bot's map, its landing dry and on its floor), and is kept still there.
@@ -1460,10 +1589,13 @@ OrderAnswer DoRescueMember(Party const& ctx, ResolvedParty const& party, od::Par
     if (DungeonRun::RescueSpotJudge(floor > INVALID_HEIGHT, floor, p.z, wetPoint, wetLanding, swim, swimPoint, swimLanding) !=
         DungeonRun::RescueSpotVerdict::Ok)
         return Refuse("landing", NameOf(bot) + "'s landing is off its floor band or in liquid.");
+    float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
     bot->NearTeleportTo(p.x, p.y, ground + 0.5f, bot->GetOrientation());
+    NoteRescueMove(ctx, bot, fromX, fromY, fromZ, p.x, p.y, ground + 0.5f, nowMs);
     botAi->DropQueuedMovementOrders();
     botAi->Reset();
     botAi->SetMovementStrategy("stay");
+    h3::ApplyReturnPositionEvent(bot, true, ai::ReturnPositionEvent::RunMove, p.x, p.y, ground + 0.5f, bot->GetMapId());
     bot->GetMotionMaster()->Clear();
     OrderAnswer answer;
     Commit(ctx, order, nowMs, batch, answer);
@@ -1540,10 +1672,13 @@ OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed co
             landingZ) != DungeonRun::RescueSpotVerdict::Ok)
         return Refuse("landing", p.skip ? "The approach skip's landing is off its floor band or in liquid."
                                         : "The rescue's landing is in liquid.");
+    float const fromX = lead->GetPositionX(), fromY = lead->GetPositionY(), fromZ = lead->GetPositionZ();
     lead->NearTeleportTo(p.x, p.y, ground + 0.5f, lead->GetOrientation());
+    NoteRescueMove(ctx, lead, fromX, fromY, fromZ, p.x, p.y, ground + 0.5f, nowMs);
     ai->DropQueuedMovementOrders();
     ai->Reset();
     ai->SetMovementStrategy("stay");
+    h3::ApplyReturnPositionEvent(lead, true, ai::ReturnPositionEvent::RunMove, p.x, p.y, ground + 0.5f, lead->GetMapId());
     // #846: the run's own hold, so a fight lifts it (TbOrders.cpp LiftRunHoldInFight).
     ai->SetRunHoldActive(true);
     lead->GetMotionMaster()->Clear();
@@ -1585,6 +1720,8 @@ OrderAnswer DoBring(Party const& ctx, ResolvedParty const& party, od::Parsed con
         return Refuse(tele.code.empty() ? "failed" : tele.code, tele.text);
     if (PlayerbotAI* ai = AiOf(bot))
         ai->DropQueuedMovementOrders();
+    h3::ApplyReturnPositionEvent(bot, true, ai::ReturnPositionEvent::RunMove, bot->GetPositionX(), bot->GetPositionY(),
+        bot->GetPositionZ(), bot->GetMapId());
     OrderAnswer answer;
     Commit(ctx, order, nowMs, batch, answer);
     return Accept(answer, "bot:" + NameOf(bot), 1);
@@ -2035,6 +2172,19 @@ OrderAnswer IssueOrder(Party const& ctx, std::string const& order, uint32 nowMs,
 
 // The P1/P2/P3 order log of the commander card (host/cmd/TbCmdBinding.cpp): every order emitted by a run or a bound commander is noted with the
 // executor's own answer, here in the ONE lifted judge.
+void AnswerNoPathStepBack(RunRec& rec)
+{
+    DungeonRun::Run& run = rec.run;
+    if (run.noPathBack.phase != NoPathBack::StepPhase::Read)
+        return;
+    perfguard::ScopedWork perfStepBack("pass", "run", "nopath-step-back");
+    NoPathBack::Found const found = FindNoPathStepBack(ObjectAccessor::FindPlayer(rec.leader), run.noPathBack);
+    sLog.outString("TortoiseBots run: %s NOPATH move, one step back: %s %.2f %.2f %.2f after %u path queries (step=%u)",
+        rec.leaderName.c_str(), found.found ? "to" : "no spot,", found.spot.x, found.spot.y, found.spot.z, found.queries,
+        unsigned(run.step));
+    DungeonRun::NoPathStepBackRead(run, found.found, found.spot.x, found.spot.y, found.spot.z);
+}
+
 OrderAnswer Issue(Party const& party, std::string const& order, uint32 nowMs, bool gather)
 {
     OrderAnswer const answer = IssueOrder(party, order, nowMs, gather);

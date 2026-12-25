@@ -870,7 +870,7 @@ bool CastBuffSpellAction::isUseful()
             time(0) - lastAttemptTime < (time_t)GetBuffRetryCooldown())
             return false;
 
-        if (!HasManaForBuff())
+        if (!playerOrder && !HasManaForBuff())
             return false;
 
         // Follow-first: a cast-time upkeep buff stops the bot, so while the

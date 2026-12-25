@@ -1329,9 +1329,10 @@ TortoiseBots.Run.StandHoldWalkFirst = 0
 #        Description: With 1, a bot of a dungeon run that stands more than 12 yd above or below the lead bot and its
 #                     party, is not falling or swimming and has had no path to the lead bot for 3 s is teleported beside
 #                     the lead bot, in a fight too. Left alone: a bot an enemy attacks and can reach, rows that part the
-#                     party on purpose (a direct step, a sneak walk, a portal, an event), held bots, bots staying at a
-#                     point on their own floor, and a party with a real player. At most twice a bot on one row. 0 keeps today's behaviour. Read on use,
-#                     so .reload config applies it on the next check.
+#                     party on purpose (a direct step, a sneak walk, a portal, an event) or take a lift, bots standing on
+#                     or waiting for a transport, held bots, bots staying at a point on their own floor, and a party with
+#                     a real player. At most twice a bot on one row. 0 keeps today's behaviour. Read on use, so .reload
+#                     config applies it on the next check.
 #        Default:     0
 #
 
@@ -1600,6 +1601,20 @@ TortoiseBots.Run.StandPullShotAbortYd = 0
 #
 
 TortoiseBots.Run.RefusedTeleportRetry = 0
+
+#
+#    TortoiseBots.Run.NoPathStepBack
+#        Description: When a run's plain move of its lead bot is refused because the core finds no navmesh path from the
+#                     exact spot he stands on (NOPATH), and he is out of combat, on his feet and in no event, he takes one
+#                     short step before the run pauses and the same order is sent once more: to the last spot he stood on
+#                     (1.5 to 6 yd away), else to one beside him, only when a whole path leads there, a path leads on to
+#                     the point, no closed door is crossed and no live pack's aggro range is entered. Once per step, never
+#                     a teleport; a second refusal pauses as before. Off pauses at once. Re-read by .reload config; a running run uses the new value on
+#                     its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.NoPathStepBack = 0
 
 #
 #    TortoiseBots.Run.FleeFinishJoinerPct

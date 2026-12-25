@@ -209,6 +209,7 @@ void LoadConfig()
     tuning.stockPotions = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StockPotions", defaults.stockPotions);
     tuning.standPullAdoptArrival = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAdoptArrival", defaults.standPullAdoptArrival);
     tuning.refusedTeleportRetry = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RefusedTeleportRetry", defaults.refusedTeleportRetry);
+    tuning.noPathStepBack = sConfigMgr->GetBoolDefault("TortoiseBots.Run.NoPathStepBack", defaults.noPathStepBack);
     tuning.rescueArrivalCancel = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RescueArrivalCancel", defaults.rescueArrivalCancel);
     tuning.replanWalkToStand = sConfigMgr->GetBoolDefault("TortoiseBots.Run.ReplanWalkToStand", defaults.replanWalkToStand);
     tuning.fleeFinishJoinerPct = std::uint32_t(Bounded<std::int32_t>("TortoiseBots.Run.FleeFinishJoinerPct",

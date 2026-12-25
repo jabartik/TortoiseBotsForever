@@ -388,6 +388,33 @@ private:
 };
 
 
+Unit* ai::BoundKillFirstBoss(PlayerbotAI* ai, Player* bot)
+{
+    if (!ai->IsTank(bot))
+        return nullptr;
+    ObjectGuid const guid = TortoiseBots::BotCommands::RunKillFirstBoss(bot);
+    if (guid.IsEmpty())
+        return nullptr;
+    Unit* const boss = ai->GetUnit(guid);
+    // The same vetoes as the smart tournament's candidates below (tank_ignore and the immune units are not listed).
+    if (!boss || !boss->IsAlive() || AttackersValue::CharmedAllyDamageBreakCharmed(boss, bot) ||
+        IsRangedOnlyHeld(ai, bot, boss) || ::ai::RunnerNotPicked(ai, bot, boss))
+        return nullptr;
+    std::list<ObjectGuid> const attackers =
+        ai->GetAiObjectContext()->GetValue<std::list<ObjectGuid>>("possible attack targets")->Get();
+    if (std::find(attackers.begin(), attackers.end(), guid) == attackers.end())
+        return nullptr;
+
+    ObjectGuid const ordered = ai->GetAiObjectContext()->GetValue<ObjectGuid>("explicit attack target")->Get();
+    Player* const victim = boss->GetVictim() ? boss->GetVictim()->ToPlayer() : nullptr;
+    bool const orderedElsewhere = !ordered.IsEmpty() && ordered != guid && ai->GetUnit(ordered) &&
+        ai->GetUnit(ordered)->IsAlive();
+    bool const postLatched =
+        sPlayerbotAIConfig.dungeonRunTankPostKeepsUnit && ::ai::TankPostLatchedUnit(bot) != 0;
+    return TankBoundToKillFirstBoss(true, orderedElsewhere, victim && victim != bot && ai->IsTank(victim), postLatched)
+        ? boss : nullptr;
+}
+
 Unit* TankTargetValue::Calculate()
 {
     if (Unit* explicitTarget = GetExplicitAttackTarget())
@@ -411,6 +438,11 @@ Unit* TankTargetValue::Calculate()
     // back into the mark it just left (DpsTargetValue keeps the same order).
     if (Unit* horseman = FourHorsemenRotationTarget(ai, bot))
         return horseman;
+
+    // A living kill-first boss of the run's row stays the tank's target: the tournament below would leave it for a loose
+    // add as soon as the skull is on the tank (Cannon Master Willey's riflemen).
+    if (Unit* boss = BoundKillFirstBoss(ai, bot))
+        return boss;
 
     // mod-playerbots conditional tank RTI (LD-5, TankTargetValue.cpp:110-131):
     // take the marked target only when its victim is a non-tank (peel for

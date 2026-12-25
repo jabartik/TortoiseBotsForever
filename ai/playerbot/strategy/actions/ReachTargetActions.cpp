@@ -1486,6 +1486,8 @@ bool ai::StandLeashFallbackLandingAllowed(PlayerbotAI* ai, Player* bot, WorldObj
             py = leash.y + (rf.ty - leash.y) * k;
             pz = leash.z + (rf.tz - leash.z) * k;
         }
+        bool const back = botDist > limit + kStandPullEdgeMarginYd;
+        StandPullWalkFloored(bot, leash.z, back ? rf.bz : rf.tz, px, py, pz);
         rf.pointSees = StandPullPointSees(bot, unit, px, py, pz);
     }
     return StandPullReachPointAllowed(leash, rf, x, y, z);

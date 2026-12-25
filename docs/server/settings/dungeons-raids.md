@@ -690,9 +690,10 @@ way toward the lead bot is brought to it by teleport
 ([`AiPlayerbot.DungeonRunRouteReturnStallSec`](#aiplayerbotdungeonrunroutereturnstallsec)); a real player in the party is never teleported and the
 regroup walks the member in by its own follow. A member farther from the lead bot than one walk reaches (`AiPlayerbot.ReactDistance`) is never
 walked to it: the teleport brings it instead. A summon walk the run had converted for a straggler, refused as beyond that reach while the member lies
-behind the lead bot on the plan's route, falls back to the plan's cleared points, one walk per point, up to the lead bot's own point; there a point
-beyond one walk's reach is passed, and three points without a way on end the route at the ordinary gather. A player-led run never uses it (the bots
-follow the player). With `0` the revived bot follows the lead again.
+behind the lead bot on the plan's route, falls back to the plan's cleared points, one walk per point, up to the lead bot's own point; a point within
+6 yd counts as reached, several members revived at the entrance start on their first real point together once the party is out of combat, and no walk
+goes out while it fights; there a point beyond one walk's reach is passed, and three points without a way on end the route at the ordinary gather. A
+player-led run never uses it (the bots follow the player). With `0` the revived bot follows the lead again.
 
 </details>
 

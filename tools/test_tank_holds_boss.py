@@ -48,6 +48,7 @@ struct ObjectGuid
 };
 enum { SPELL_SCHOOL_MASK_ALL = 127, MEMBER_FLAG_MAINTANK = 2 };
 struct Map { bool five = true; bool IsNonRaidDungeon() const { return five; } };
+enum { CLASS_MAGE = 8, CLASS_PRIEST = 5, CLASS_WARLOCK = 9 };
 struct Spline { bool Finalized() const { return true; } };
 struct Group {};
 struct Player;
@@ -85,6 +86,7 @@ struct Player : Unit
     bool tank = false, healer = false;
     Player() { player = true; }
     Map* GetMap() { return &mapObject; }
+    int GetClass() const { return 1; }
     Group* GetGroup() const { return group; }
     bool HasAura(uint32) const { return false; }
     bool IsBeingTeleported() const { return false; }
@@ -197,6 +199,7 @@ static std::shared_ptr<DungeonPlanTable> gPlans;
 static std::shared_ptr<DungeonPlanTable> DungeonPlanSnapshot() { return gPlans; }
 Unit* HeldKillFirstBoss(PlayerbotAI* ai, Player* bot);
 bool HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* foe);
+static Unit* BoundKillFirstBoss(PlayerbotAI*, Player*) { return nullptr; }
 }
 using namespace ai;
 @FUNCTIONS@

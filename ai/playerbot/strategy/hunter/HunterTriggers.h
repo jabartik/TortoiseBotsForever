@@ -131,12 +131,6 @@ namespace ai
 
         bool IsActive() override
         {
-            // Check if feign death not on cooldown
-            if (!sServerFacade.IsSpellReady(bot, 5384))
-            {
-                return false;
-            }
-
             return sServerFacade.IsSpellReady(bot, spellId) && MeleeLightAoeTrigger::IsActive();
         }
 
@@ -154,12 +148,6 @@ namespace ai
 
         bool IsActive() override
         {
-            // Check if feign death not on cooldown
-            if (!sServerFacade.IsSpellReady(bot, 5384))
-            {
-                return false;
-            }
-
             return sServerFacade.IsSpellReady(bot, spellId) && RangedMediumAoeTrigger::IsActive();
         }
 
@@ -657,9 +645,7 @@ private:
             Unit* target = GetTarget();
             if (!target)
                 return false;
-            Map* map = bot->GetMap();
-            if (!HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target"),
-                    map && map->IsDungeon()))
+            if (!HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target")))
                 return false;
             return ai->CanCastSpell("arcane shot", target, true, nullptr, true);
         }

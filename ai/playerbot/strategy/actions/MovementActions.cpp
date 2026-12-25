@@ -4190,6 +4190,8 @@ bool MovementAction::TryPlaceUnstick(LastMovement& lastMove)
 
     if (moved)
     {
+        TortoiseBots::BotCommands::NoteRunBotMoved(bot, "place-unstick", islandX, islandY, islandZ, x, y, z,
+            "no navmesh path off the piece it stands on");
         if (movePet)
             pet->NearTeleportTo(x, y, z, pet->GetOrientation());
         // A stay or guard point on the island would walk the bot straight back: clear only that one.
@@ -6390,8 +6392,11 @@ bool MovementAction::FollowOnTransport(Unit* target)
             botPlatform->RemovePassenger(bot);
             // A same-map teleport, not a bare relocation: every client sees the bot land, and its movement info drops
             // the transport. Combat and the pet stay.
-            bot->TeleportTo(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
-                target->GetOrientation(), TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET);
+            float const fromX = bot->GetPositionX(), fromY = bot->GetPositionY(), fromZ = bot->GetPositionZ();
+            if (bot->TeleportTo(bot->GetMapId(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(),
+                    target->GetOrientation(), TELE_TO_NOT_LEAVE_COMBAT | TELE_TO_NOT_UNSUMMON_PET))
+                TortoiseBots::BotCommands::NoteRunBotMoved(bot, "ride-place", fromX, fromY, fromZ, target->GetPositionX(),
+                    target->GetPositionY(), target->GetPositionZ(), "left a transport its leader is off");
             return true;
         }
     }
@@ -8600,6 +8605,24 @@ bool AvoidAoeAction::StrafeToSafety(const WorldPosition& hazardCenter, float rad
                     std::vector<AoePoint> const way = wayTo(route);
                     if (wakesPack(way) || !AoeFirstClearOnWay(way, clearThere, stop))
                         return false;
+                    // The stop lies on a straight piece of the way, under the floor where that crosses a ramp's top.
+                    auto stopFloor = [&](float probeZ, float& z)
+                    {
+                        z = GetHeightCompat(bot->GetMap(), stop.x, stop.y, probeZ);
+                        return z > INVALID_HEIGHT;
+                    };
+                    // Only water the bot swims in keeps the stop's height: ankle-deep water on a ramp still takes its floor.
+                    auto stopSwims = [&]
+                    {
+                        Map* const map = bot->GetMap();
+                        if (!map)
+                            return false;
+                        LiquidData liquid{};
+                        ZLiquidStatus const status = map->GetLiquidStatus(bot->GetPhaseShift(), stop.x, stop.y, stop.z + 2.0f, {}, &liquid);
+                        return ai::FightTetherSwimEnd(status != LIQUID_MAP_NO_WATER, stop.z, liquid.level, liquid.depth_level);
+                    };
+                    if (!ai::FightTetherFloorNear(stop.z, ai::kWalkFloorLineBandYd, stopSwims(), stopFloor, stop.z))
+                        return false;
                     WorldPosition const part(bot->GetMapId(), stop.x, stop.y, stop.z);
                     return guardedMove(stop.x, stop.y, stop.z, botPos.getPathTo(part, bot));
                 });
@@ -9480,7 +9503,7 @@ bool JumpAction::Execute(ai::Event &event)
         // A player's order that found nothing for want of time is tried again on the next turns.
         if (!automatic)
             ai->NoteJumpOrder(!jumpPoint && noTime, asked, event.GetOwner()->GetGUID(), event.getSource() == "jump order",
-                WorldTimer::getMSTime());
+                WorldTimer::getMSTime(), bot->IsInCombat());
         // Says how a try ended. One that found the turn's time already gone is no try and starts no wait.
         auto const tried = [&](bool worked)
         {

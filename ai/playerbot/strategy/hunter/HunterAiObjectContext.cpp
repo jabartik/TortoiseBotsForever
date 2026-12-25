@@ -302,6 +302,7 @@ namespace ai
                 creators["wing clip on attacker"] = [](PlayerbotAI* ai) { return new CastWingClipOnAttackerAction(ai); };
                 creators["raptor strike"] = [](PlayerbotAI* ai) { return new CastRaptorStrikeAction(ai); };
                 creators["hunter step out"] = [](PlayerbotAI* ai) { return new HunterStepOutAction(ai); };
+                creators["freeze trap step"] = [](PlayerbotAI* ai) { return new HunterFreezeTrapStepAction(ai); };
                 creators["hunter kite step out"] = [](PlayerbotAI* ai) { return new HunterStepOutAction(ai, "hunter kite step out", "closest attacker targeting me"); };
                 creators["disengage"] = [](PlayerbotAI* ai) { return new CastDisengageAction(ai); };
                 creators["feed pet"] = [](PlayerbotAI* ai) { return new FeedPetAction(ai); };
