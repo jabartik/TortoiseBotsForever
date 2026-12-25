@@ -39,6 +39,7 @@ bool MaySummonFromParty(Player* requester, Player* bot);
 bool SummonBarredByBattleground(Player* requester, Player* bot);
 // Whether `.bot revive` answers this player for this bot: owner, hirer or GM, the revive switch on, death not permanent.
 bool MayRevive(Player* requester, Player* bot);
+std::uint32_t ReviveHereSummonWait(Player* requester, Player* bot);
 void Say(Player* player, std::string const& line);
 void Refuse(Player* player, std::string const& verb, char const* code, std::string const& text);
 // TortoiseBots.Player.Commands and TortoiseBots.Player.MaxBots, read at world config load and on a reload.

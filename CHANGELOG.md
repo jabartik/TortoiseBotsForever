@@ -27,7 +27,9 @@ All notable changes to TortoiseBotsForever are documented here.
 - With `TortoiseBots.Run.MemberFloorRescue` (off) a bot on a lift, in a jump or in a fall is no longer brought up; one under the floor still is after 3 s (#1319)
 - A refused `.bot follow` now gives its reason (`the way would wake enemies`) instead of `can't follow: follow`.
 - A dead bot in a dungeon you lead now waits only for the `stay` or `wait` of somebody who may order it, not of any party member.
-- The pet a bot holds back on Onyxia's ground phase gets its old stance back also after it was gone (dead, dismissed, stabled, unsummoned); your own passive order is kept.
+- Pets held back in the raid's ground phase keep their chosen stance when saved, dismissed or called back.
+- Hunters put free starter arrows, bullets and refills in their quiver or ammo pouch first when there is room.
+- Ghosts that offer `.bot revive all here` now say how many seconds remain on an active summon cooldown.
 - A player's own character that runs low says `I am low on arrows` (bow or crossbow) or `I am low on bullets` (gun), in a dungeon run too; with a thrown weapon it says nothing.
 - Raising with you: a bot with no way to the body says so instead of naming enemies, and one stopped after leaving the entrance no longer says it is at the entrance.
 - A `follow` order refused in a fight because the walk would wake enemies is now answered in words (`TortoiseBots.Run.HoldClearOfIdle`).

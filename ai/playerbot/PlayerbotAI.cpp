@@ -20,6 +20,7 @@
 #include "playerbot/policy/dungeon/ReturnHoldPolicy.h"
 #include "playerbot/playerbot.h"
 #include "host/TbBackpackSlots.h"
+#include "host/TbOnyxiaGround.h"
 #include "host/TbPerfGuard.h"
 #include "host/TbSpellHelpers.h"
 #include "host/run/TbRunHooks.h"
@@ -4252,12 +4253,14 @@ void PlayerbotAI::SpellInterrupted(uint32 spellid)
     if (SpellInfo const* spellInfo = spellid ? sSpellMgr->GetSpellInfo(spellid, DIFFICULTY_NONE) : nullptr;
         spellInfo && spellInfo->HasEffect(SPELL_EFFECT_DISMISS_PET))
     {
-        if (Pet* pet = bot ? bot->GetPet() : nullptr; pet && pet->GetReactState() != REACT_PASSIVE)
+        if (Pet* pet = bot && bot->IsAlive() ? bot->GetPet() : nullptr;
+            pet && pet->IsAlive() && pet->GetReactState() != REACT_PASSIVE)
         {
             ObjectGuid const guid = pet->GetGUID();
             if ((standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid) ||
                 pullHoldPetStance_ != kNoSavedStance ||
-                (charmHoldActive_ && charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid))
+                (charmHoldActive_ && charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid) ||
+                TortoiseBots::onyxia::GroundPetStance(bot, pet, this) != kNoSavedStance)
             {
                 owedPetStance_.Parked(PetNumberOf(pet));
                 pet->SetReactState(REACT_PASSIVE);
@@ -6909,13 +6912,12 @@ void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)
         return;
     }
     ObjectGuid const guid = pet->GetGUID();
-    // An autosave must not release a pull or charm hold's passive pet (the core saves the live stance, so no other stance can be written
-    // without releasing it): the save keeps the passive stance, and the hold puts its stance back at its own end.
+    int const groundStance = TortoiseBots::onyxia::GroundPetStance(bot, pet, this);
     bool const charmHeld = charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid;
     bool const idleHeld = idlePetHold_.held && idlePetHoldStance_ != kNoSavedStance && idlePetHoldGuid_ == guid;
-    if (ai::StandLeashSaveKeepsLiveHold(keepLiveHold, pullHoldPetStance_ != kNoSavedStance, charmHeld))
-        return;
-    if (keepLiveHold && idleHeld)
+    // The core saves the live stance. The ground hold recognises the save and parks the pet again on its next tick.
+    if (groundStance == kNoSavedStance && keepLiveHold &&
+        (ai::StandLeashSaveKeepsLiveHold(keepLiveHold, pullHoldPetStance_ != kNoSavedStance, charmHeld) || idleHeld))
         return;
     int stance = kNoSavedStance;
     if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid)
@@ -6926,6 +6928,8 @@ void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)
         stance = pullHoldPetStance_;
     else if (idleHeld)
         stance = idlePetHoldStance_;
+    if (stance <= REACT_PASSIVE && groundStance != kNoSavedStance)
+        stance = groundStance;
     if (stance != kNoSavedStance)
     {
         pet->SetReactState(static_cast<ReactStates>(stance));

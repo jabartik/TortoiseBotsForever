@@ -155,6 +155,11 @@ int main()
 
         CHECK(WaitLine(true).find(".bot revive all here") != std::string::npos);
         CHECK(WaitLine(false).find(".bot") == std::string::npos);
+        CHECK(WaitLine(true, 0).find("cooldown") == std::string::npos);
+        CHECK(WaitLine(false, 75) == WaitLine(false));
+        CHECK(WaitLine(true, 1).find("1 second left") != std::string::npos);
+        CHECK(WaitLine(true, 75).find("75 seconds") != std::string::npos);
+        CHECK(WaitLine(true, UINT32_MAX).size() < 255);
     }
 
     std::printf("party ghost policy: %d checks OK\n", checks);

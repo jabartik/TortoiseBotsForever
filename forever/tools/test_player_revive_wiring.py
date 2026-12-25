@@ -152,7 +152,7 @@ class Wiring(unittest.TestCase):
         self.assertNotIn("not-master", here)
         self.assertNotIn("facts.master", here)
         self.assertIn('"in-battleground"', here)
-        self.assertIn("SummonCooldownLeft(", here)
+        self.assertIn("SummonWaitLeft(caller, bot, nowMs)", here)
 
     def test_summon_refusals_are_asked_before_the_ghost_is_raised(self):
         body = function_body(self.cpp, r"bool HandleSummon\(Player\* player, Caller const& caller, OwnerScope const& scope, std::string_view tail\)\s*\{")
