@@ -19,20 +19,47 @@ class PortalFollow(unittest.TestCase):
         self.assertLess(call, think.index('reason = "commander in an instance'))
         self.assertIn("bot.portalTriedInstance = 0;", think)
 
+    def test_the_wing_transfer_waits_while_the_party_fights(self):
+        follow = MGR[MGR.index("bool BotMgr::FollowThroughPortal("):MGR.index("void BotMgr::Think(Bot& bot, Player* me)")]
+        self.assertIn("PortalTransferQuiet(PartyInFight(master))", follow)
+        self.assertLess(follow.index("PortalTransferQuiet(PartyInFight(master))"),
+                        follow.index("bot.portalTriedInstance = master->GetInstanceId();"))
+        update = MGR[MGR.index("void BotMgr::UpdateEntry("):MGR.index("BotMgr::EntryInfo BotMgr::GetEntryInfo(")]
+        self.assertIn("PortalTransferQuiet(PartyInFight(leader))", update)
+        quiet = update.index("PortalTransferQuiet(PartyInFight(leader))")
+        self.assertLess(quiet, update.index("if (e.direct)", quiet))
+        self.assertLess(quiet, update.index("HandleAreaTriggerOpcode(packet)", quiet))
+        self.assertLess(quiet, update.index("me->TeleportTo(", quiet))
+
     def test_the_entry_is_the_core_checked_one(self):
         body = MGR[MGR.index("bool BotMgr::FollowThroughPortal("):MGR.index("void BotMgr::Think(Bot& bot, Player* me)")]
         self.assertIn("FollowsThroughPortal(", body)
         # The player is the entry's leader: only into his copy of the dungeon, and only for a bot in his party.
         self.assertIn("StartEntry(me->GetGUID(), triggerId, master->GetGUID(), false)", body)
         self.assertIn("me->GetGroup()->IsMember(master->GetGUID())", body)
-        # Of the doors in reach, the one whose far side is by him.
-        self.assertIn("BetterPortal(", body)
-        self.assertIn("master->GetExactDist(target->Loc", body)
+        # The door into the wing he is in, picked by PickPortalDoor, and picked again as the bot is placed.
+        self.assertIn("PortalDoorFor(me, master)", body)
+        scan = MGR[MGR.index("DoorPick PortalDoorFor("):MGR.index("void SummonAfterEntry(")]
+        self.assertIn("master->GetExactDist(target->Loc", scan)
+        self.assertIn("PickPortalDoor(doors)", scan)
+        entry = MGR[MGR.index("void BotMgr::UpdateEntry("):]
+        self.assertIn("PortalDoorFor(me, player)", entry)
+        self.assertIn("SummonAfterEntry(me, e.leader);", entry)
         # A bot told to stay (a `.bot` order or a chat one), guarding, or walking a destination of its own is not taken in.
         self.assertIn("StaysOutside(", body)
         self.assertIn("bot.move.On(me->GetMapId())", body)
         self.assertIn("bot.brain ? engine::HasPinnedTravelTarget(me) : bot.onTrip", body)
         self.assertNotIn("TeleportTo", body)
+
+    def test_a_follower_left_behind_is_said_and_not_moved(self):
+        think = MGR[MGR.index("void BotMgr::Think(Bot& bot, Player* me)"):MGR.index("void BotMgr::FreeThink(")]
+        self.assertIn("if (far && me->GetMap()->IsDungeon())\n        NoteBehind(bot, me, master);", think)
+        body = MGR[MGR.index("void BotMgr::NoteBehind("):MGR.index("bool BotMgr::FollowThroughPortal(")]
+        for needle in ("BotLedRunLead(me).IsEmpty()", "engine::FollowsNow(me)", "StaysOutside(",
+                       "WatchBehind(bot.behind,", "BehindLine(names, farthest)"):
+            self.assertIn(needle, body)
+        for never in ("MovePoint", "GetMotionMaster", "SetStandState", "TeleportTo"):
+            self.assertNotIn(never, body)
 
     def test_a_new_engine_gets_the_players_word(self):
         think = MGR[MGR.index("void BotMgr::Think(Bot& bot, Player* me)"):MGR.index("void BotMgr::FreeThink(")]

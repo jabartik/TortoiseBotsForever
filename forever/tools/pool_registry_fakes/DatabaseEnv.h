@@ -163,7 +163,11 @@ public:
         bool deleted = false;
         uint8 race = 1;
         uint8 klass = 1;
+        uint64 createTime = 100;
     };
+
+    // tortoise_bots_player_flag, 'pool-spawn' rows only: (guid, set_at).
+    std::vector<std::pair<uint64, uint64>> spawnFlags;
 
     // The lineage table (host/pool/TbPoolLineageStore.cpp): one row per level 1 alt a level 60 pool character rolled.
     struct LineageRow
@@ -223,7 +227,7 @@ public:
     std::vector<uint64> moduleDisenchantBotGuids;
     std::map<std::string, std::set<std::string>> extraTables = {
         { "account", { "id", "username", "reg_mail", "battlenet_account", "last_login", "online" } },
-        { "characters", { "guid", "account", "name", "online", "race", "class", "gender", "deleteDate" } }
+        { "characters", { "guid", "account", "name", "online", "race", "class", "gender", "deleteDate", "createTime" } }
     };
     bool failGuildReads = false;
     std::string failSchemaMatch;     // an information_schema probe holding this text does not answer, `failSchemaTimes` times
@@ -563,6 +567,27 @@ public:
                 out.push_back({ Num(row.guid), Num(row.parentGuid), Num(row.founderGuid), Text(row.name), Num(row.race),
                     Num(row.klass), Num(row.createdAt), Num(row.reached60At) });
             return MakeResult(std::move(out));
+        }
+        // The recovery's two marks of a pool character.
+        if (sql.rfind("SELECT COUNT(*) FROM `tortoise_bots_player_flag` f JOIN `characters` c", 0) == 0)
+        {
+            uint64 const guid = uint64(std::strtoull(sql.substr(sql.rfind(' ') + 1).c_str(), nullptr, 10));
+            uint64 count = 0;
+            for (auto const& flag : spawnFlags)
+                for (auto const& c : coreCharacters)
+                    if (flag.first == guid && c.guid == guid && flag.second >= c.createTime)
+                        ++count;
+            return MakeResult({ { Num(count) } });
+        }
+        if (sql.rfind("SELECT COUNT(*) FROM `tortoise_bots_lineage` WHERE `name` = ", 0) == 0)
+        {
+            uint64 const guid = uint64(std::strtoull(sql.substr(sql.rfind(' ') + 1).c_str(), nullptr, 10));
+            std::string const name = WhereValue(sql.substr(0, sql.rfind(" AND ")), "name");
+            uint64 count = 0;
+            for (LineageRow const& row : lineageRows)
+                if (row.guid == guid && row.name == name)
+                    ++count;
+            return MakeResult({ { Num(count) } });
         }
         if (sql.rfind("SELECT COUNT(*) FROM `tortoise_bots_lineage` WHERE `guid` = ", 0) == 0 && HasExtraTable("tortoise_bots_lineage"))
         {

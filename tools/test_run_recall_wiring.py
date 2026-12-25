@@ -2,7 +2,7 @@
 """A member the run calls back to its fight point walks before its next cast (#1265, Scarlet Library t4b).
 
 The walk back weighs 1.5 and Frostbolt 11: the recalled mage cast to the end of the fight. Behind
-TortoiseBots.Run.RecallWalkFirst (default 0) the combat stay strategy offers the same walk above the casts, only while the
+TortoiseBots.Run.RecallWalkFirst (default 1) the combat stay strategy offers the same walk above the casts, only while the
 run has the member's recall walk out (RunRecallPolicy.h, tools/test_run_recall_policy.cpp).
 
 Run: python3 tools/test_run_recall_wiring.py
@@ -37,13 +37,24 @@ class RunRecallWiring(unittest.TestCase):
     def test_the_trigger_asks_the_key_first_then_the_run_and_the_policy(self):
         text = read("ai/playerbot/strategy/triggers/GenericTriggers.cpp")
         run = body(text, "bool RunRecallTrigger::IsActive()")
-        # read at config load (TbLiveKeys.cpp); it ships off
-        self.assertIn('flag("TortoiseBots.Run.RecallWalkFirst", false)', read("forever/src/host/TbLiveKeys.cpp"))
+        # read at config load (TbLiveKeys.cpp); it ships on
+        self.assertIn('flag("TortoiseBots.Run.RecallWalkFirst", true)', read("forever/src/host/TbLiveKeys.cpp"))
         key = run.index("tbhost::livekeys::Get().recallWalkFirst")
         self.assertLess(key, run.index("TortoiseBots::run::RunRecallOf(bot)"))
         self.assertIn("bot->getAttackers()", run)
         self.assertIn("f.casting = bot->IsNonMeleeSpellCast(false, false, true);", run)
-        self.assertIn("sPlayerbotAIConfig.criticalHealth", run)
+        # The running cast is remembered by its cast id, never a time: a pushback keeps waiting, a chained next cast does not.
+        self.assertIn("cast->m_castId", run)
+        self.assertNotIn("recallCastUntilMs", run)
+        self.assertNotIn("GetTimer()", run)
+        self.assertIn("else if (castId != recallCastId)", run)
+        self.assertIn("recallCastId = ObjectGuid();", run)
+        self.assertIn("f.castElapsed = f.casting && recallCastSpent;", run)
+        # A healer's heal/resurrect chain is never cut while somebody is under 60 % (dead included as 0 %).
+        self.assertIn("f.healer = PlayerbotAI::IsHeal(bot);", run)
+        self.assertIn("f.healNeeded = f.healer && RecallPartyMemberUnderPct(bot, 60.0f);", run)
+        self.assertIn("if (!sServerFacade.IsAlive(member) || member->GetHealthPct() < pct)", text)
+        self.assertNotIn("sPlayerbotAIConfig.criticalHealth", run[run.index("ai::RunRecallFacts f;"):])
         self.assertIn("ReturnToStayPositionTrigger::IsActive()", run)
         self.assertIn("return ai::RunRecallWalksFirst(f) &&", run)
 
@@ -66,8 +77,8 @@ class RunRecallWiring(unittest.TestCase):
         for text in (run, read("ai/playerbot/policy/combat/RunRecallPolicy.h")):
             self.assertNotIn("backYd", text)
 
-    def test_the_key_ships_off(self):
-        self.assertRegex(read("forever/conf/tortoisebots.conf.dist"), r"(?m)^TortoiseBots\.Run\.RecallWalkFirst\s*=\s*0\s*$")
+    def test_the_key_ships_on(self):
+        self.assertRegex(read("forever/conf/tortoisebots.conf.dist"), r"(?m)^TortoiseBots\.Run\.RecallWalkFirst\s*=\s*1\s*$")
 
     def test_the_lead_tank_walks_back_before_he_attacks(self):
         # Scholomance r3 step 223: three walk orders in 10 s, the tank stayed 18.4 yd off the fight point (1.5 against his attacks).

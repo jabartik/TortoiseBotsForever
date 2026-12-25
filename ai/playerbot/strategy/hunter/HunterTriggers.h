@@ -131,12 +131,6 @@ namespace ai
 
         bool IsActive() override
         {
-            // Check if feign death not on cooldown
-            if (!sServerFacade.IsSpellReady(bot, 5384))
-            {
-                return false;
-            }
-
             return sServerFacade.IsSpellReady(bot, spellId) && MeleeLightAoeTrigger::IsActive();
         }
 
@@ -154,12 +148,6 @@ namespace ai
 
         bool IsActive() override
         {
-            // Check if feign death not on cooldown
-            if (!sServerFacade.IsSpellReady(bot, 5384))
-            {
-                return false;
-            }
-
             return sServerFacade.IsSpellReady(bot, spellId) && RangedMediumAoeTrigger::IsActive();
         }
 
@@ -300,9 +288,11 @@ private:
         if (!state || !target)
             return HunterDeadZoneStep::None;
         Player* bot = ai->GetBot();
+        uint32 const now = WorldTimer::getMSTime();
         bool const moving = !bot->IsStopped() || sServerFacade.isMoving(bot);
+        bool const retryBlocked = ai::HunterStepOutRealRangeEnabled(bot) && HunterStepOutRetryWait(*state, now);
         return DecideHunterDeadZoneStep(*state, GuidKeyCompat(target->GetGUID()),
-            WorldTimer::getMSTime(), HunterTargetInDeadZone(ai, target), target->GetVictim() == bot, moving);
+            now, HunterTargetInDeadZone(ai, target), target->GetVictim() == bot, moving, retryBlocked);
     }
 
     class SwitchToRangedTrigger : public Trigger
@@ -408,6 +398,22 @@ private:
 
             HunterDeadZoneStep const step = HunterDeadZoneStepFor(ai, target);
             return step == HunterDeadZoneStep::StepOut || step == HunterDeadZoneStep::Hold;
+        }
+    };
+
+    // Stuck in the dead zone with no step out left: a mob in melee reach already held by the tank/party is
+    // swung at in place (key TortoiseBots.Run.HunterStuckMelee, bot-led dungeon only). No kit switch, no walk.
+    class HunterStuckMeleeTrigger : public Trigger
+    {
+    public:
+        HunterStuckMeleeTrigger(PlayerbotAI* ai) : Trigger(ai, "hunter stuck melee", 1) {}
+
+        bool IsActive() override
+        {
+            if (!ai->HasStrategy("ranged", BotState::BOT_STATE_COMBAT))
+                return false;
+            Unit* target = AI_VALUE(Unit*, "current target");
+            return HunterStuckMeleeActive(ai, target);
         }
     };
 
@@ -657,9 +663,7 @@ private:
             Unit* target = GetTarget();
             if (!target)
                 return false;
-            Map* map = bot->GetMap();
-            if (!HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target"),
-                    map && map->IsDungeon()))
+            if (!HunterArcaneShotManaAllows(bot->HasSpell(19434), AI_VALUE2(uint8, "mana", "self target")))
                 return false;
             return ai->CanCastSpell("arcane shot", target, true, nullptr, true);
         }

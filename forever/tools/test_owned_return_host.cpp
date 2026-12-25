@@ -89,6 +89,18 @@ int main()
     ret::Update(2000);
     CHECK(!fake::said.empty() && fake::said.back() == "TortoiseBots: your bots are back. If you were in a dungeon run, go back in and use .bot run start.");
 
+    // X came back to the party and A put it out again while Y was still missing: the next loss does not bring X back.
+    LoseAndReturn(a, group);
+    Player x{ kX, &session, &group };
+    fake::players[kX] = &x;
+    ret::Update(2000);
+    group.slots = { { kA } };
+    x.group = nullptr;
+    LoseAgainAndReturn(a);
+    CHECK(!Added("Xbot"));
+    CHECK(Added("Ybot"));
+    ret::Forget(kY);
+
     std::printf("%s checks=%d failures=%d\n", g_fail ? "RESULT: FAIL" : "RESULT: PASS", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

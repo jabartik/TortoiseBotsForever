@@ -27,6 +27,7 @@ namespace
 constexpr std::size_t kMaxRows = 20000;
 
 bool s_enabled = false;
+bool s_tableLoaded = false;
 Table s_table;
 
 // The seed's only value-bearing columns: the eight locale cells are LocaleConstant 1..8.
@@ -43,8 +44,10 @@ bool Enabled()
 void Load()
 {
     s_table.clear();
+    s_tableLoaded = false;
     s_enabled = sConfigMgr->GetBoolDefault("TortoiseBots.BotTexts.Enable", false, true);
-    if (!s_enabled)
+    bool const partyChat = sConfigMgr->GetBoolDefault("TortoiseBots.PartyChat.Enable", false, true);
+    if (!s_enabled && !partyChat)
         return;
 
     bool schemaMissing = false;
@@ -55,6 +58,7 @@ void Load()
         TC_LOG_WARN("tortoisebots", "TortoiseBots: `ai_playerbot_texts` is missing from the world database; bot texts answer empty");
         return;
     }
+    s_tableLoaded = true;
 
     std::size_t count = 0;
     if (result)
@@ -104,6 +108,18 @@ std::string Get(std::string const& name, std::map<std::string, std::string> cons
             return std::string();
         text = name;
     }
+    ReplacePlaceholders(text, placeholders);
+    return text;
+}
+
+std::string GetModule(std::string const& name, std::map<std::string, std::string> const& placeholders)
+{
+    if (!s_tableLoaded)
+        return std::string();
+    auto const it = s_table.find(name);
+    if (it == s_table.end())
+        return std::string();
+    std::string text = Pick(it->second, urand(0, 0x7fffffff), -1);
     ReplacePlaceholders(text, placeholders);
     return text;
 }

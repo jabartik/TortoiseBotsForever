@@ -33,8 +33,12 @@ struct Keys
     bool blinkIdleGuard = false;            // TortoiseBots.Run.BlinkIdleGuard
     bool leashLivePath = false;             // TortoiseBots.Run.LeashLivePath
     bool hunterLoneWolf = false;            // TortoiseBots.Run.HunterLoneWolf
-    bool rogueShank = false;                // TortoiseBots.Run.RogueShank
-    bool recallWalkFirst = false;           // TortoiseBots.Run.RecallWalkFirst
+    bool hunterStepOutRealRange = false;    // TortoiseBots.Run.HunterStepOutRealRange
+    bool hunterStuckMelee = false;          // TortoiseBots.Run.HunterStuckMelee
+    bool idlePackFloor = false;             // TortoiseBots.Run.IdlePackFloor
+    bool playerTankGuide = false;           // TortoiseBots.Run.PlayerTankGuide
+    bool rogueShank = true;                 // TortoiseBots.Run.RogueShank
+    bool recallWalkFirst = true;            // TortoiseBots.Run.RecallWalkFirst
     bool standHoldWalkFirst = false;        // TortoiseBots.Run.StandHoldWalkFirst
     bool memberFloorRescue = false;         // TortoiseBots.Run.MemberFloorRescue
     bool thrownFloorNet = true;             // TortoiseBots.Run.ThrownFloorNet
@@ -55,6 +59,7 @@ struct Keys
     std::int32_t ritualFillRangeYd = 30;    // TortoiseBots.RitualFill.Range, 1..100
     std::int32_t ritualFillHoldSeconds = 120; // TortoiseBots.RitualFill.HoldSeconds, 1..600
     bool poolClientPairs = false;           // TortoiseBots.Pool.ClientPairs
+    bool recoverMissingRegistry = true;     // TortoiseBots.Pool.RecoverMissingRegistry
     bool surnames = true;                   // TortoiseBots.Names.Surnames
     std::uint32_t scatterMinLevel = 10;     // TortoiseBots.Pool.ScatterMinLevel, normalised
     std::string testAccounts;               // TortoiseBots.Create.TestAccounts

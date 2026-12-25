@@ -5,10 +5,12 @@
 """
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import talent_builds as tb  # noqa: E402
+import talent_trees_extract as extract  # noqa: E402
 
 
 class TalentBuildsTest(unittest.TestCase):
@@ -53,6 +55,49 @@ class TalentBuildsTest(unittest.TestCase):
                 counts[node['tab']] += 1
                 leader = max(range(3), key=lambda t: (counts[t], -t))
                 self.assertEqual(leader, tab, '%s tab %d point %d: %s' % (names[cls_id], tab, i, counts))
+
+    def test_every_build_is_learnable_at_every_level(self):
+        """Level L holds L - 9 points (10..60): each build's first L - 9 are a talent set the server's trees take."""
+        for (cls, spec), steps in self.builds.items():
+            points = [(step_id, 1) for step_id, rank in steps for _ in range(rank)]
+            for level in range(10, 61):
+                errors, _ = tb.check_build(self.trees[cls], points[:level - 9], level - 9)
+                self.assertEqual(errors, [], '%s %s level %d' % (cls, spec, level))
+
+    def test_tree_file_carries_the_server_hotfixes(self):
+        """The Balance rework of 25 November is a hotfix over client 70959: a tree from the client files alone would let the
+        build ask for 5 ranks of Improved Starfire."""
+        self.assertEqual(self.node('druid', 'Improved Starfire')['max'], 2)
+        self.assertEqual(self.node('druid', 'Dreamstate')['talent_id'], 0)
+        self.assertEqual(self.node('warrior', 'Iron Will')['max'], 3)
+        steps = list(self.builds[('druid', 'balance')])
+        starfire = self.step_id(self.node('druid', 'Improved Starfire'))
+        steps = [(i, 5 if i == starfire else r) for i, r in steps]
+        errors, _ = tb.check_build(self.trees['druid'], steps)
+        self.assertTrue(any('Improved Starfire' in e and 'over the max 2' in e and 'at level' in e for e in errors), errors)
+
+    def test_hotfix_rows_override_and_remove_client_records(self):
+        db = {'TraitNodeEntry': {1: {'ID': 1, 'MaxRanks': 5}}, 'TraitEdge': {7: {'ID': 7, 'Type': 2}}, 'SpellName': {}}
+        sql = """-- a comment
+DELETE FROM `trait_node_entry` WHERE `ID` IN (1);
+INSERT INTO `trait_node_entry` (`ID`,`MaxRanks`,`VerifiedBuild`) VALUES
+(1,2,71091);
+INSERT INTO `spell_name` (`ID`,`Name`,`VerifiedBuild`) VALUES (9,'Nature''s; Focus',71091);
+INSERT INTO `hotfix_data` (`Id`,`UniqueId`,`TableHash`,`RecordId`,`Status`,`VerifiedBuild`) VALUES
+(10,1,0x2A,7,2,71091),
+(9,1,42,7,1,70000);
+"""
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, '2026_01_01_00_hotfixes.sql'), 'w') as f:
+                f.write(sql)
+            extract.apply_hotfixes(db, d, {42: 'TraitEdge'})
+            self.assertEqual(db['TraitNodeEntry'][1]['MaxRanks'], 2)
+            self.assertEqual(db['SpellName'][9]['Name'], "Nature's; Focus")
+            self.assertEqual(db['TraitEdge'], {})  # removed by the highest hotfix_data Id of the record
+            with open(os.path.join(d, '2026_01_02_00_hotfixes.sql'), 'w') as f:
+                f.write('UPDATE `trait_node_entry` SET `MaxRanks` = 3 WHERE `ID` = 1;\n')
+            with self.assertRaises(SystemExit):
+                extract.apply_hotfixes(db, d, {42: 'TraitEdge'})
 
     def test_rank_over_max_is_caught(self):
         steps = list(self.builds[('warrior', 'arms')])

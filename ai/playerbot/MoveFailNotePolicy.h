@@ -29,9 +29,12 @@ namespace ai
     // move (the try counter moved past the mark taken before it: MoveTo2 resets the
     // reason at the start of each try), else "no-move-try" (the action failed before
     // any move, so an older try's reason does not belong to this failure).
-    inline const char* MoveFailNoteReason(std::uint32_t triesAtStart, std::uint32_t triesNow, const char* reason)
+    inline const char* MoveFailNoteReason(std::uint32_t triesAtStart, std::uint32_t triesNow, const char* reason,
+        const char* held = nullptr)
     {
-        return triesNow != triesAtStart ? reason : "no-move-try";
+        if (triesNow != triesAtStart)
+            return reason;
+        return held ? held : "no-move-try";
     }
 
     // A "move to position" that failed within this long counts as failing now:

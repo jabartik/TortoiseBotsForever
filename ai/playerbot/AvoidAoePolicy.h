@@ -223,7 +223,7 @@ namespace ai
         std::vector<std::pair<std::size_t, float>> read; // point, walk in yards (-1: no path)
         // The walk to point i of the way, -1: no candidate. `path()` reads it: its length, -1 without one.
         template <class Spot, class Path>
-        float Of(std::size_t i, Spot const& spot, Path path)
+        float Of(std::size_t i, Spot const& spot, Path path, std::size_t reads = kAoeTrailPathQueries)
         {
             float const maxYd = radius + kAoeTrailWalkExtraYd;
             float const dx = spot.x - botX, dy = spot.y - botY;
@@ -236,7 +236,7 @@ namespace ai
                 [&](std::pair<std::size_t, float> const& one) { return one.first == i; });
             if (kept != read.end())
                 yd = kept->second;
-            else if (read.size() < kAoeTrailPathQueries)
+            else if (read.size() < reads)
             {
                 yd = path();
                 read.push_back({ i, yd });
@@ -648,14 +648,17 @@ namespace ai
     }
 
     // The walk back after an anchored step that found nothing (`walks`; null without one): the same judging of each point first.
-    // `path(k)` reads the walk to point k.
-    template <class Point, class Path, class Passes>
-    inline int AoeTrailBack(std::vector<Point> const& trail, AoePoint const& bot, AoeTrailWalks* walks, Path path, Passes passes)
+    // `clear(point)` is the cheap test, asked before `path(k)` reads the walk to point k. One read is left for this walk when the
+    // anchored step used them all.
+    template <class Point, class Clear, class Path, class Passes>
+    inline int AoeTrailBack(std::vector<Point> const& trail, AoePoint const& bot, AoeTrailWalks* walks, Clear clear, Path path,
+        Passes passes)
     {
+        std::size_t const reads = walks ? std::max(kAoeTrailPathQueries, walks->read.size() + 1) : 0;
         return AoeTrailStep(trail, bot, [&](Point const& point)
         {
             std::size_t const k = static_cast<std::size_t>(&point - trail.data());
-            return (!walks || walks->Of(k, point, [&] { return path(k); }) >= 0.0f) && passes(point);
+            return clear(point) && (!walks || walks->Of(k, point, [&] { return path(k); }, reads) >= 0.0f) && passes(point);
         });
     }
 

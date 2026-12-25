@@ -80,7 +80,8 @@ class PolicyAndGlue(unittest.TestCase):
         self.assertIn("inline void ArmPostClearTether(", policy)
         self.assertIn("inline void PostClearTetherTick(", policy)
         self.assertIn("TB_RUN_FN ai::PostClearTether PostClearTetherFor(", policy)
-        self.assertIn("kPostClearTetherCapMs = 120000", policy)
+        self.assertIn("inline std::uint32_t PostClearTetherCapMs()", policy)
+        self.assertIn("return Tuning().restCapMs + 60000;", policy)
         self.assertIn("Tuning().postClearTetherYd", policy)
 
     def test_tick_runs_right_after_stand_leash_tick(self):

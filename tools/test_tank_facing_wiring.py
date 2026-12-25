@@ -31,6 +31,7 @@ struct Player:Unit {Group group;std::set<Unit*> attackers;
 };
 Unit* current;Player tank,member;Unit first,second;
 struct Value {Unit* Get(){return current;}};struct Context {Value value;template<class T>Value* GetValue(char const*){return &value;}};
+struct WorldPosition {WorldPosition(Player*){}WorldPosition(int,float,float,float){}};
 namespace BotState {constexpr int BOT_STATE_COMBAT=0;}
 struct PlayerbotAI {bool stay=false,runHold=false;bool RunHoldActive(){return runHold;}Context context;Player* GetBot(){++reads;return &tank;}bool IsTank(Player*){return true;}
  bool HasStrategy(char const* s,int){return std::string(s)=="tank face"||(stay&&std::string(s)=="stay");}
@@ -45,7 +46,12 @@ void LineHitPosition(void*,float,float,float,float&,float&,float&,float){}
 bool SameLevelFloorHeight(void*,float,float,float,float&){return true;}
 bool clipped=false;bool ClampMoveToBossAnchor(PlayerbotAI*,Player*,float& x,float&,float&){if(clipped)x=5;return true;}
 namespace ai {
+struct StandPullIdlePack {};
 bool TankFaceAwayNeeded(PlayerbotAI*);
+bool ClearOfIdleStepsOn(Player*){return false;}
+void CollisionIdlePacksRead(PlayerbotAI*,Player*,std::vector<StandPullIdlePack>&){}
+bool WalkWakesIdlePack(Player*,WorldPosition const&,WorldPosition const&,std::vector<StandPullIdlePack> const&){return false;}
+void IdleStepRefusedLog(Player*,char const*){}
 struct TankFaceAwayAction {PlayerbotAI* ai;Player* bot=&tank;tankface::Memory facingMemory;int moves=0;float x=0,y=0;
  bool MoveTo(int,float a,float b,float){++moves;x=a;y=b;return true;}
  bool EndPointInCreatureAuraKeepout(float,float,float){return false;}

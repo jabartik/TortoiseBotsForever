@@ -44,6 +44,25 @@ inline bool IsRunMarked(std::vector<Guid>& units, Guid const& unit, Wears&& wear
     return false;
 }
 
+// A real player's own raid icon packet: `skull` is the unit his skull is on (empty: none). It is gone when he takes the skull
+// off (an empty target) or puts another icon on that unit.
+template <class Guid>
+inline void NotePlayerSkull(Guid& skull, int icon, Guid const& target)
+{
+    constexpr int kSkullIcon = 7;
+    if (icon == kSkullIcon)
+        skull = target;
+    else if (target == skull)
+        skull = Guid();
+}
+
+// A player's skull mark is gone once its unit died, despawned or is not on the party's map (the party left), or the group's
+// skull icon no longer names it: the stored mark is dropped so a later mark is never taken for it.
+inline bool PlayerSkullGone(bool unitAlive, bool unitInWorld, bool unitOnPartyMap, bool wearsSkull)
+{
+    return !unitAlive || !unitInWorld || !unitOnPartyMap || !wearsSkull;
+}
+
 // A real player put a raid icon on `target` (empty: took an icon off); `holder` wore that icon until now. The unit he marks
 // is his mark from now on, and the run's word about the unit that loses the icon is gone with it.
 template <class Guid>

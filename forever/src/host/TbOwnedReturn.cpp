@@ -158,19 +158,22 @@ void Update(std::uint32_t diffMs)
     clockMs = 0;
     for (auto itr = g_memories.begin(); itr != g_memories.end();)
     {
-        Memory const& memory = itr->second;
+        Memory& memory = itr->second;
         if (!Due(memory))
         {
             itr = g_memories.erase(itr);
             continue;
         }
-        // All of them in his party.
+        // A bot seen in his party again is waited for no longer: put out of it later, the next lost connection does not bring it back.
         Player* const player = memory.added ? ObjectAccessor::FindPlayer(itr->first) : nullptr;
-        if (!player || !player->GetGroup() || !std::all_of(memory.bots.begin(), memory.bots.end(), [player](ObjectGuid const& guid)
-            {
-                Player* const bot = ObjectAccessor::FindPlayer(guid);
-                return bot && bot->GetGroup() == player->GetGroup();
-            }))
+        if (player && player->GetGroup())
+            memory.bots.erase(std::remove_if(memory.bots.begin(), memory.bots.end(), [player](ObjectGuid const& guid)
+                {
+                    Player* const bot = ObjectAccessor::FindPlayer(guid);
+                    return bot && bot->GetGroup() == player->GetGroup();
+                }), memory.bots.end());
+        // All of them in his party.
+        if (!player || !memory.bots.empty())
         {
             ++itr;
             continue;

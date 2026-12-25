@@ -1282,7 +1282,8 @@ static void TestTheLandingIsReadAgainAfterTheLaunchProof()
     step();
     CHECK(order.empty());
     step(); // the launch cleared: the walk to it goes out
-    CHECK(order == MoveOrder(plan.steps[0].x, plan.steps[0].y, plan.steps[0].z, false));
+    // The launch is an exact point: the order says so, or a stay counts about 4 yd as arrived.
+    CHECK(order == WithStayRange(MoveOrder(plan.steps[0].x, plan.steps[0].y, plan.steps[0].z, false), kExactStayRangeYd));
     CHECK(r.phase == Phase::Walk && r.walkX == plan.steps[0].x);
     // Proved: the lead stands on the launch. The landing is read again, fresh, before the direct order.
     r.exactProved = 0;
@@ -1417,7 +1418,7 @@ static void TestTwoUnreadPointsEachPassOnce()
     for (int i = 0; i < 20 && order.empty() && r.state == State::Running; ++i)
         MoveStep(r, f, plan.steps[r.step], kTickMs, order);
     CHECK(r.state == State::Running);
-    CHECK(order == MoveOrder(plan.steps[0].x, plan.steps[0].y, plan.steps[0].z, false));
+    CHECK(order == WithStayRange(MoveOrder(plan.steps[0].x, plan.steps[0].y, plan.steps[0].z, false), kExactStayRangeYd));
     CHECK(r.phase == Phase::Walk && r.walkX == plan.steps[0].x);
     // A step done forgets the points it passed unread: a later return to step 2 pauses on its landing afresh (an unread pass is not
     // carried over into the next arrival).

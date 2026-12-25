@@ -734,8 +734,8 @@ static bool StandLeashPetStayStep(PlayerbotAI* ai, Player* bot, std::unordered_m
         return false;
     bool const keyOn = sPlayerbotAIConfig.dungeonRunStandPullPetStay;
     Pet* const pet = bot->GetPet();
-    // Key off (or no pet) and nothing parked: the old body runs, as before the key existed. A park the key turned off is released below.
-    if (!ai->IsStandLeashPetParked() && (!keyOn || !pet))
+    // Key off (or no pet) and nothing parked by the leash: the old body runs, as before the key existed. A park the key turned off is released below.
+    if (!ai->IsStandLeashPetParkedByLeash() && (!keyOn || !pet))
         return false;
     ai::StandPullLeash leash;
     bool tankFighting = false;
@@ -745,7 +745,7 @@ static bool StandLeashPetStayStep(PlayerbotAI* ai, Player* bot, std::unordered_m
     f.leashRead = TortoiseBots::run::StandLeashOfMember(bot, leash, tankFighting, tankTarget);
     f.ownerIsLead = TortoiseBots::run::StandLeashLeadOfMember(bot);
     f.ownerAlive = bot->IsAlive();
-    f.parked = ai->IsStandLeashPetParked();
+    f.parked = ai->IsStandLeashPetParkedByLeash();
     f.petAlive = pet && pet->IsAlive() && pet->IsInWorld();
     Unit* const victim = pet ? pet->GetVictim() : nullptr;
     f.hasVictim = victim != nullptr;

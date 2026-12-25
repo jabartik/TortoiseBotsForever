@@ -17,7 +17,7 @@ READ = re.compile(r"sConfigMgr->Get\w+Default\s*\(")
 LOADERS = {
     "BotMgr::LoadConfig", "LoadConfig", "LoadFeeds", "Load", "ConfigMs", "ReadRestLines", "SecondsOf", "OnConfigLoad",
     "OnWorldInitialized", "LogMissing", "DataFilePath", "LogsDirPath", "Start", "ReadConfigPair", "ServerTcpPorts",
-    "RefillAtStartup", "PlayerbotAIConfig::Initialize",
+    "RefillAtStartup", "PlayerbotAIConfig::Initialize", "LogDungeonSettingsAtStartup",
 }
 # Reads that run while the server runs and stay live, each with its reason.
 LIVE = {

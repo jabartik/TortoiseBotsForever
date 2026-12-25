@@ -23,7 +23,7 @@ DEFAULTS = {
     "RestLines": "80 50 35 90 80 60",
     "LightRestLines": "60 35 25 75 60 45",
     "WalkFloorHealthPct": "50",
-    "RestCapSec": "60",
+    "RestCapSec": "120",
     "SelfAdjust": "0",
     "SelfAdjustMaxPerRun": "6",
     "SelfAdjustMaxKills": "3",
@@ -44,9 +44,11 @@ DEFAULTS = {
     "StandPullAdoptArrival": "1",
     "PostClearTetherYd": "12",
     "RefusedTeleportRetry": "0",
+    "NoPathStepBack": "0",
     "FleeFinishJoinerPct": "0",
     "RescueArrivalCancel": "0",
     "ReplanWalkToStand": "0",
+    "RestWalksToPoint": "0",
     "StealthPassedDeadClear": "0",
     "AmmoForeverCrafted": "0",
     "AmmoFreeSlotReserve": "0",
@@ -71,6 +73,7 @@ DEFAULTS = {
     "StallShortStepOff": "0",
     "IgnoreUnattackable": "0",
     "StandPullAwayLocate": "0",
+    "StandPullLeaveLaterRow": "0",
     "BodyPullFloorFilter": "1",
     "StandPullBodyAfterLap": "1",
     "PackMopUp": "1",
@@ -78,6 +81,8 @@ DEFAULTS = {
     "CrewSweepInsideRadius": "0",
     "GossipWaitCountsFight": "0",
     "QuestLootTooFarNext": "0",
+    "RangedWalkForSight": "0",
+    "TankHoldsKillFirstBoss": "0",
 }
 
 

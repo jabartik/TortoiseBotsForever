@@ -56,7 +56,7 @@ SLICE_KEYS = {
 }
 SLICE2_KEYS = {
     "strategy": "ranged, food, loot, cast time, default, heal interrupt",
-    "action": "reach spell, reach party member to heal, flee, shoot, drink, food, use, loot, open loot, move to loot, "
+    "action": "reach spell, ranged sight walk, reach party member to heal, flee, shoot, drink, food, use, loot, open loot, move to loot, "
               "add all loot, store loot",
     "trigger": "enemy out of spell, enemy too close for spell, enemy five yards, medium mana, no mana, high mana, "
                "run tank potion, medium health, healer should attack, healer should wand, melee medium aoe and healer should attack, "

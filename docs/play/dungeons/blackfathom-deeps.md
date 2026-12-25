@@ -67,7 +67,7 @@ The plan is seven legs, and the run plays them in order. Steps and pulls are the
 | 2 | `gelihast` | 153 | 47 | The long cave and pool route, the two patrols pulled on the way in, two authored stand pulls, the water crossings and Gelihast. |
 | 3 | `velthelaxx_the_defiler` | 11 | 3 | The path past Velthelaxx's area with its three packs; no boss step. |
 | 4 | `old_serra'kis` | 49 | 11 | The north ledge and corridor packs from dry stands; the spur and pool packs are left alone; no boss step. |
-| 5 | `twilight_lord_kelris` | 51 | 19 | The dry corridor packs with authored stand pulls and full rests, Twilight Lord Kelris, the four shrine fires and their waves, and the Portal of Aku'mai. |
+| 5 | `twilight_lord_kelris` | 51 | 19 | The dry corridor packs with authored stand pulls and full rests, Twilight Lord Kelris, the four shrine fires and their waves, the Portal of Aku'mai, and the four packs behind the portal. |
 | 6 | `aku'mai` | 11 | 3 | Three packs and Aku'mai. |
 
 Leg 0 opens at the instance entrance and pulls the seven packs its entry walk passes, then 44 more on the cave route,
@@ -104,7 +104,8 @@ The plan's leg 3 is named `velthelaxx_the_defiler` but carries no boss step for 
 clears three packs on its path and walks on. After Twilight Lord Kelris dies, the plan opens Four Fire of Aku'mai (objects 21118, 21119,
 21120 and 21121) with a stand move before each, waits up to 180 seconds until no hostile remains (the fires spawn
 waves of 4825 Snapjaws and 4978 Servants, 3 seconds after each), and waits up to 60 seconds for Portal of Aku'mai
-(21117) to become active. Only then does leg 6 start.
+(21117) to become active. Only then does the party clear the four 4825 packs behind the portal (leg 5 seq 45-50) and
+leg 6 start.
 
 A boss the run cannot reach is waived, not killed: `.tb run status <leader>` names a waived boss, so do not read the
 end note as a kill. This proof killed all five boss steps.

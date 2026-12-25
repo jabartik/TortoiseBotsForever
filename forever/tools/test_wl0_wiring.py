@@ -131,6 +131,11 @@ class Creation(unittest.TestCase):
         self.assertIn("AccountCarriesStamp(accountId, w.accountClaim.username, w.accountClaim.stamp)", make)
         self.assertLess(make.index("sAccountMgr->CreateAccount(w.accountClaim.username, password, w.accountClaim.stamp)"), make.index("AccountMgr::GetId(w.accountClaim.username)"))
         self.assertIn("std::fill(password.begin(), password.end(), '\\0')", make)
+        # Names that exist already are passed over before any claim; the id of a new account is read after its creation.
+        body = func(CREATE, "ChosenAccount AccountFor(")
+        self.assertLess(body.index("AccountMgr::GetId(username)"), body.index("claim.stamp = RandomStamp();"))
+        created = make.index("sAccountMgr->CreateAccount(w.accountClaim.username, password, w.accountClaim.stamp)")
+        self.assertIn("std::uint32_t const accountId = AccountMgr::GetId(w.accountClaim.username);", make[created:])
         # A result other than OK, ALREADY_EXIST or DB_INTERNAL stops the job with the code (the spec's U4).
         self.assertIn("result == AccountOpResult::AOR_DB_INTERNAL_ERROR || result == AccountOpResult::AOR_NAME_ALREADY_EXIST", make)
         self.assertIn("std::uint32_t(w.accountResult)", make)
@@ -469,6 +474,13 @@ class Wiring(unittest.TestCase):
         self.assertLess(SQL_ROWS.index("WHERE `name` = ''''"), SQL_ROWS.index("ADD PRIMARY KEY (`name`)"))
         # The login commit: a row is ready only after BotMgr says the creation is complete.
         self.assertIn("bool CreationInFlight(std::string const& name) const;", (ROOT / "forever/src/TbBotMgr.h").read_text())
+
+
+class CapWording(unittest.TestCase):
+    def test_the_cap_says_what_it_counts(self):
+        # #1268: the cap is checked against what the database holds, so it can refuse while the registry lists fewer.
+        for rel in ("forever/conf/tortoisebots.conf.dist", "docs/server/bot-pool.md"):
+            self.assertIn("every character on the pool's accounts", (ROOT / rel).read_text(), rel)
 
 
 class Behaviour(unittest.TestCase):

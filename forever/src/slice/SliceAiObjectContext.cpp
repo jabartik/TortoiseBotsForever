@@ -461,7 +461,7 @@ namespace slice
         }
     };
 
-    // the registry of ActionContext (209 of its keys)
+    // the registry of ActionContext (210 of its keys)
     class SliceActionContext : public NamedObjectContext<Action>
     {
     public:
@@ -481,6 +481,7 @@ namespace slice
             creators["formation station"] = [](PlayerbotAI* ai) { return new FormationStationAction(ai); };
             creators["guard"] = [](PlayerbotAI* ai) { return new GuardAction(ai); };
             creators["reach spell"] = [](PlayerbotAI* ai) { return new ReachSpellAction(ai); };
+            creators["ranged sight walk"] = [](PlayerbotAI* ai) { return new RangedSightWalkAction(ai); };
             creators["reach party member to heal"] = [](PlayerbotAI* ai) { return new ReachPartyMemberToHealAction(ai); };
             creators["flee"] = [](PlayerbotAI* ai) { return new FleeAction(ai); };
             creators["shoot"] = [](PlayerbotAI* ai) { return new CastShootAction(ai); };
@@ -1531,7 +1532,7 @@ namespace slice
     };
 
     // Counted when the constructor runs; SliceRegisteredCounts() reports them for the one-line boot log.
-    constexpr unsigned kStrategies = 112, kActions = 335, kTriggers = 373, kValues = 298;
+    constexpr unsigned kStrategies = 112, kActions = 336, kTriggers = 373, kValues = 298;
 }
 }
 

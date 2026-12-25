@@ -11,6 +11,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "ObjectGuid.h"
@@ -46,6 +47,13 @@ bool FightAnchorOfMember(Player* member, float& x, float& y, float& z);
 
 // TortoiseBots.Run.RunnerGuard: the key is on and `member` is in a running dungeon run (bot-led or player-led).
 bool RunnerGuardOfMember(Player* member);
+
+// TortoiseBots.Run.PlayerTankGuide: what the bots' hold on an enemy reads (TbRunGuidePure.h MayHarm). GuidePlayerOf: the player
+// of `bot`'s guide run while he is alive and within reach, else null (nothing is held).
+Player* GuidePlayerOf(Player* bot);
+bool GuideHitSince(Player* player, Unit* enemy, std::uint32_t& sinceMs);
+std::uint32_t GuideOnWeakMs(Player* bot, Unit* enemy);
+bool GuideNearestMelee(Player* bot, Unit* enemy);
 // Whether the data says this creature runs for help at low health (a smart_scripts flee-for-assist row).
 bool UnitCanFlee(Unit* unit);
 
@@ -64,6 +72,10 @@ bool WaitWalkerStillVetted(Player* lead, Unit* walker);
 // Read by the member's own reach (ReachTargetActions.cpp StandPullLeashVerdict). Like FightAnchorOfMember it reads the
 // run table with no lock: the table is written only by the world thread while every map is idle (see the top of this file).
 bool StandLeashOfMember(Player* member, ai::StandPullLeash& leash, bool& tankFighting, uint64_t& tankTarget);
+
+// The live run + step + step pass this member is bound to (the clock key for per-bot/target clocks: it changes on a step
+// change and a wipe return; false and key 0 outside a run). Same lock-free read as StandLeashOfMember.
+bool RunClockOfMember(Player* member, std::uint64_t& key);
 
 // dmn-r9c: whether `member` is the lead bot of the live run whose stand-pull leash StandLeashOfMember hands out (that run's
 // tank, whatever its role): the pull window's safe-distance walk is its to make. False: no such run, or no leash. Same lock-free
@@ -94,6 +106,8 @@ bool StandPullAwayOwnUnit(Player* member, Unit* unit);
 // the row's own units walks it, or the row's fight record marking it a survivor), or AiPlayerbot.DungeonRunStandPullLeash is
 // 0 (no new key). Read by the
 // tank's own reach (ReachTargetActions.cpp StandChaseVetoHeld). Same lock-free read as above.
+// The flags of the row the member's running or paused run is on (0: no run). Same lock-free read as above.
+std::uint32_t RowFlagsOfMember(Player* member);
 // The member's running run is moving the party out of the shooters' sight or holding it there (LosPull Go / Hold).
 bool SightPullOfMember(Player* member);
 bool StandChaseVetoOfMember(Player* member, Unit* target, ai::StandChaseVeto& out);
@@ -160,10 +174,21 @@ void NoteStandPullHold(Player* tank, Unit* target, ObjectGuid const& blocker);
 // ai::kLedgeHoldEventThrottleMs (the unsigned clock difference, ai::LedgeHoldEventDue). Safe to call from a map thread; does
 // nothing when the member is in no run.
 void NoteLedgeHold(Player* member, char const* source, std::uint32_t targetEntry, float x, float y, float z);
+// SideRoomGates: one change line for the live proof (`cut off`, `free again`, `stopped at a shut gate`), queued for the
+// run's next tick and written to the member's run ring as a `side-room` event. Safe from a map thread; nothing in no run.
+void NoteSideRoom(Player* member, char const* why);
 
 // AiPlayerbot.AvoidAoePackGuard (#1265): one step out of a ground effect (`why`: who, the effect, from, to, the branch and the
 // nearest idle hostile), queued for the run's next tick and written to the member's run ring as a `cloud-step` event. The
 // caller spaces them. Safe to call from a map thread; does nothing when the member is in no run.
 void NoteCloudStep(Player* member, char const* why);
+
+// One change of a bot's own target pick (damage dealer, tank or healer), queued for the run's next tick and written to
+// its event ring as `target-change`: the bot, old and new unit, the rule that picked the new one, the skull, the
+// assisted tank and the explicit order. At most one per bot per second (ai::targetchange::kTargetChangeThrottleMs).
+// Safe to call from a map thread; does nothing when the member is in no live run.
+bool NoteTargetChange(Player* member, char const* kind, std::uint32_t targetEntry, std::string const& why);
+// TortoiseBots.Run.TargetEvents: whether target changes and orders are written at all.
+bool TargetEventsWanted();
 }
 }

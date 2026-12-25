@@ -82,8 +82,15 @@ void Reset()
     fakeConfig.bools["TortoiseBots.Pool.Enable"] = true;
     fakeConfig.ints["TortoiseBots.Pool.CreatePerMinute"] = 600;
     fakeConfig.ints["TortoiseBots.Pool.MaxCharacters"] = 50;
+    CharacterDatabase.extraTables["tortoise_bots_player_flag"] = { "guid", "flag", "set_at" };
     pool::LoadConfig();          // the first call only reads the keys
     pool::LoadConfig();          // the second one is a reload: the rows and the schema cache start empty
+}
+
+// The pool's own mark of a character: its spawn flag, written at its first login.
+void Mark(uint64 guid, uint64 setAt = 200)
+{
+    CharacterDatabase.spawnFlags.push_back({ guid, setAt });
 }
 
 void Name(std::string name)
@@ -303,6 +310,7 @@ void TestMissingRegistry()
     fakeAccounts.push_back(FakeAccount{ 7, "TBPOOL0001", kStamp });
     fakeNextAccountId = 8;
     SeedDatabaseCharacter("Oldbot", 500, 7);
+    Mark(500);
     pool::Reconcile();
     CHECK(pool::Accounts().empty());
     CHECK(pool::Characters().empty());
@@ -338,6 +346,7 @@ void TestAmbiguousRecovery()
         EmptyStartup();
         fakeAccounts.push_back(FakeAccount{ 7, "TBPOOL0001", kStamp });
         SeedDatabaseCharacter("Oldbot", 500, 7);
+        Mark(500);
         change();
         CHECK(!pool::RefillAtStartup(1).started);
         CHECK(CharacterDatabase.accounts.empty());
@@ -382,6 +391,8 @@ void TestSkippedRegistrations()
     SeedDatabaseCharacter("Oldbot", 508, 7);
     SeedDatabaseCharacter("Extra", 509, 7);
     CharacterDatabase.coreCharacters.back().deleted = true;
+    for (uint64 const guid : { 503, 504, 505, 506, 507, 508, 509 })
+        Mark(guid);
     SeedDatabaseCharacter("Player", 510, 8);
     Name("Newbot");
     CHECK(pool::RefillAtStartup(2).started);
@@ -404,6 +415,100 @@ void TestSkippedRegistrations()
     CHECK(At(CharacterDatabase.accounts, 0).id != 7);
 }
 
+// #1268: a login database shared by two realms. A pool account that is logged in (a client; the core marks no bot session)
+// and has no character here does not stop the startup refill.
+void TestAnotherRealmsLoggedInBotsDoNotStopTheRefill()
+{
+    EmptyStartup();
+    for (uint32 id = 1; id <= 3; ++id)
+    {
+        fakeAccounts.push_back(FakeAccount{ id, "TBPOOL000" + std::to_string(id), kStamp });
+        fakeAccounts.back().online = true;
+    }
+    fakeNextAccountId = 4;
+    Name("Newbot");
+    pool::CreateStart const start = pool::RefillAtStartup(1);
+    CHECK(start.started);
+    RunJob();
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.accounts, 0).username == "TBPOOL0004");
+}
+
+// #1268: the other realm holds more names than one character may try (64). Names that exist already are passed over
+// without a claim and without using up a try.
+void TestAnotherRealmsAccountNamesArePassedOver()
+{
+    EmptyStartup();
+    for (uint32 id = 1; id <= 70; ++id)
+    {
+        std::string const number = std::to_string(id);
+        fakeAccounts.push_back(FakeAccount{ id, "TBPOOL" + std::string(4 - number.size(), '0') + number, kStamp });
+    }
+    fakeNextAccountId = 71;
+    Name("Newbot");
+    ManyNames(8);
+    CHECK(pool::RefillAtStartup(1).started);
+    pool::CreateUpdate(1000000);                     // at most 50 names are asked in one tick
+    CHECK(pool::Creating());
+    CHECK(CharacterDatabase.accounts.empty());
+    CHECK(fakeAccounts.size() == 70);
+    pool::CreateUpdate(1);                           // the walk goes on at the next tick and stages the claim
+    CHECK(fakeAccounts.size() == 70);                // the account itself waits its own tick
+    CHECK(CharacterDatabase.characters.empty());
+    RunJob();
+    CHECK(fakeAccounts.size() == 71);
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(CharacterDatabase.accounts.size() == 1);
+    CHECK(At(CharacterDatabase.accounts, 0).username == "TBPOOL0071");
+}
+
+// The walk ends: after 5000 taken names the job stops and says why.
+void TestTheNameWalkStops()
+{
+    EmptyStartup();
+    for (uint32 id = 1; id <= 5100; ++id)
+    {
+        std::string const number = std::to_string(id);
+        fakeAccounts.push_back(FakeAccount{ id, "TBPOOL" + std::string(4 - number.size(), '0') + number, kStamp });
+    }
+    fakeNextAccountId = 5101;
+    ManyNames(200);
+    CHECK(pool::RefillAtStartup(1).started);
+    for (int i = 0; i < 150; ++i)
+        pool::CreateUpdate(1000000);
+    CHECK(!pool::Creating());
+    CHECK(pool::StopReason().find("5000 pool account names") != std::string::npos);
+    CHECK(fakeAccounts.size() == 5100);
+    CHECK(CharacterDatabase.accounts.empty());
+}
+
+// #1268: an account proven to be the pool's says nothing about the character on it. Without the pool's own mark for that
+// character nothing on the account is recovered.
+void TestOnlyMarkedCharactersAreRecovered()
+{
+    EmptyStartup();
+    fakeConfig.ints["TortoiseBots.Pool.MaxCharacters"] = 5;
+    pool::LoadConfig();
+    for (uint32 id = 1; id <= 4; ++id)
+        fakeAccounts.push_back(FakeAccount{ id, "TBPOOL000" + std::to_string(id), kStamp });
+    fakeNextAccountId = 5;
+    SeedDatabaseCharacter("Movedbyadmin", 601, 1);   // `.character changeaccount`
+    SeedDatabaseCharacter("Oldplayer", 602, 2);      // a restored login database gave the id to a pool account
+    Mark(602, 50);                                   // a flag older than the character: its guid's earlier owner
+    SeedDatabaseCharacter("Markedbot", 603, 3);      // a marked bot beside a player's character
+    Mark(603);
+    SeedDatabaseCharacter("Secondplayer", 604, 3);
+    SeedDatabaseCharacter("Goodbot", 605, 4);
+    Mark(605);
+    fakeAccounts[0].online = true;                   // logged in and unmarked: left alone, no refill stop
+    Name("Newbot");
+    CHECK(pool::RefillAtStartup(1).message.empty());
+    CHECK(CharacterDatabase.characters.size() == 1);
+    CHECK(At(CharacterDatabase.characters, 0).guid == 605);
+    CHECK(CharacterDatabase.accounts.size() == 1);
+    CHECK(CharacterDatabase.coreCharacters.size() == 5);
+}
+
 void TestRecoveryRollback()
 {
     for (unsigned failure : { 2u, 4u })
@@ -413,6 +518,8 @@ void TestRecoveryRollback()
         fakeAccounts.push_back(FakeAccount{ 8, "TBPOOL0002", kOtherStamp });
         SeedDatabaseCharacter("First", 500, 7);
         SeedDatabaseCharacter("Second", 501, 8);
+        Mark(500);
+        Mark(501);
         CharacterDatabase.failStatement = failure;
         auto const result = pool::RefillAtStartup(1);
         CHECK(!result.started);
@@ -1710,6 +1817,10 @@ int main()
     TestEnrollmentAfterRestart();
     TestMissingRegistry();
     TestAmbiguousRecovery();
+    TestAnotherRealmsLoggedInBotsDoNotStopTheRefill();
+    TestAnotherRealmsAccountNamesArePassedOver();
+    TestTheNameWalkStops();
+    TestOnlyMarkedCharactersAreRecovered();
     TestSkippedRegistrations();
     TestRecoveryRollback();
     TestCreationWritesTheClaimFirst();

@@ -46,8 +46,12 @@ void LoadConfig()
     k.blinkIdleGuard = flag("TortoiseBots.Run.BlinkIdleGuard", false);
     k.leashLivePath = flag("TortoiseBots.Run.LeashLivePath", false);
     k.hunterLoneWolf = flag("TortoiseBots.Run.HunterLoneWolf", false);
-    k.rogueShank = flag("TortoiseBots.Run.RogueShank", false);
-    k.recallWalkFirst = flag("TortoiseBots.Run.RecallWalkFirst", false);
+    k.hunterStepOutRealRange = flag("TortoiseBots.Run.HunterStepOutRealRange", false);
+    k.hunterStuckMelee = flag("TortoiseBots.Run.HunterStuckMelee", false);
+    k.idlePackFloor = flag("TortoiseBots.Run.IdlePackFloor", false);
+    k.playerTankGuide = flag("TortoiseBots.Run.PlayerTankGuide", false);
+    k.rogueShank = flag("TortoiseBots.Run.RogueShank", true);
+    k.recallWalkFirst = flag("TortoiseBots.Run.RecallWalkFirst", true);
     k.standHoldWalkFirst = flag("TortoiseBots.Run.StandHoldWalkFirst", false);
     k.memberFloorRescue = flag("TortoiseBots.Run.MemberFloorRescue", false);
     k.thrownFloorNet = flag("TortoiseBots.Run.ThrownFloorNet", true);
@@ -67,6 +71,7 @@ void LoadConfig()
     k.ritualFillRangeYd = std::clamp(number("TortoiseBots.RitualFill.Range", 30), 1, 100);
     k.ritualFillHoldSeconds = std::clamp(number("TortoiseBots.RitualFill.HoldSeconds", 120), 1, 600);
     k.poolClientPairs = flag("TortoiseBots.Pool.ClientPairs", false);
+    k.recoverMissingRegistry = flag("TortoiseBots.Pool.RecoverMissingRegistry", true);
     k.surnames = flag("TortoiseBots.Names.Surnames", true);
     k.scatterMinLevel = TortoiseBots::NormalizeScatterMinLevel(
         number("TortoiseBots.Pool.ScatterMinLevel", std::int32_t(TortoiseBots::kScatterMinLevel)));

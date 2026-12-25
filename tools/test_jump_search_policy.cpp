@@ -130,14 +130,14 @@ void TestOrderKept()
         ai::JumpSearchMeter second(budget, 1, &Clock, true);
         CHECK(!second.MaySearch());
         CHECK(!second.Tried()); // no wait for a try that was none
-        kept.After(second.Short(), false, 1000);
+        kept.After(second.Short(), false, 1000, false);
     }
-    CHECK(kept.Due(1050));
+    CHECK(kept.Due(1050, false));
     for (int i = 0; i < 40; ++i)
         CHECK(Try(budget, 2, 800, 4) == 0); // the bots' own searches leave turn 2 to the orders
     CHECK(Try(budget, 2, 5, 4, true) == 5);
-    kept.After(false, true, 1050);
-    CHECK(!kept.Due(1060));
+    kept.After(false, true, 1050, false);
+    CHECK(!kept.Due(1060, false));
     CHECK(Try(budget, 3, 800, 4) == 13);
     CHECK(Try(budget, 3, 800, 4, true) == 0);
     // Also one that got only the rest of a turn comes short; one that had a whole turn's time does not.
@@ -152,13 +152,13 @@ void TestOrderKept()
         g_now += 4;
     CHECK(!whole.Short());
     // Two seconds from the first time, however often it comes short again; a new order starts anew.
-    kept.After(true, false, 5000);
-    kept.After(true, true, 6500);
-    CHECK(kept.Due(6999));
-    CHECK(!kept.Due(7000));
-    kept.After(true, false, 8000);
-    kept.After(true, false, 9500);
-    CHECK(kept.Due(11000));
+    kept.After(true, false, 5000, false);
+    kept.After(true, true, 6500, false);
+    CHECK(kept.Due(6999, false));
+    CHECK(!kept.Due(7000, false));
+    kept.After(true, false, 8000, false);
+    kept.After(true, false, 9500, false);
+    CHECK(kept.Due(11000, false));
 }
 
 // One try from the bot's own spot as CanJumpFromHere runs it, only +90 degrees working: the straight direction, then
@@ -192,12 +192,26 @@ void TestResume()
 void TestNewOrderDrops()
 {
     ai::JumpOrderKept kept;
-    kept.After(true, false, 1000);
+    kept.After(true, false, 1000, false);
     kept.Heard(false, false); // the bot's own jump
     kept.Heard(true, true);   // the kept order's retry
-    CHECK(kept.Due(1100));
+    CHECK(kept.Due(1100, false));
     kept.Heard(true, false);
-    CHECK(!kept.Due(1200));
+    CHECK(!kept.Due(1200, false));
+}
+
+// A fight begun after the order drops it; an order given in a fight is still tried again in it.
+void TestFightDrops()
+{
+    ai::JumpOrderKept kept;
+    kept.After(true, false, 1000, false);
+    CHECK(kept.Due(1100, false));
+    CHECK(!kept.Due(1200, true));
+    CHECK(!kept.Due(1300, false));
+    kept.After(true, false, 2000, true);
+    CHECK(kept.Due(2100, true));
+    kept.After(true, true, 2200, true);
+    CHECK(kept.Due(2300, true));
 }
 
 void TestPause()
@@ -237,6 +251,7 @@ int main()
     TestOrderKept();
     TestResume();
     TestNewOrderDrops();
+    TestFightDrops();
     TestPause();
     TestCheapTests();
     std::cout << "test_jump_search_policy: OK\n";

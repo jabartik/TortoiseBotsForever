@@ -148,6 +148,7 @@ namespace ai
             creators["switch to melee"] = [](PlayerbotAI* ai) { return new SwitchToMeleeAction(ai); };
             creators["switch to ranged"] = [](PlayerbotAI* ai) { return new SwitchToRangedAction(ai); };
             creators["reach spell"] = [](PlayerbotAI* ai) { return new ReachSpellAction(ai); };
+            creators["ranged sight walk"] = [](PlayerbotAI* ai) { return new RangedSightWalkAction(ai); };
             creators["reach cc"] = [](PlayerbotAI* ai) { return new ReachCcAction(ai); };
             creators["reach melee"] = [](PlayerbotAI* ai) { return new ReachMeleeAction(ai); };
             creators["reach pull"] = [](PlayerbotAI* ai) { return new ReachPullAction(ai); };

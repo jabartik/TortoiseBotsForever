@@ -64,6 +64,7 @@
 #include "DB2Stores.h"
 #include "Random.h"
 #include "host/TbBotAppearancePure.h"
+#include "host/cmd/TbArena.h"      // arena::Holds
 #include "host/cmd/TbPlace.h"       // place::IsPlaced
 #include "behavior/PlayerConvenience.h"
 #include "host/TbEngineMapPure.h"
@@ -1754,6 +1755,81 @@ BotMgr::EntryStart BotMgr::StartEntryAt(ObjectGuid botGuid, uint32 spawnId, uint
     return {};
 }
 
+namespace
+{
+// Nobody of the player's party is fighting on his map (the summon's own party rule): a joining bot's wing transfer
+// waits for this and is tried again when it is quiet.
+bool PartyInFight(Player* player)
+{
+    if (!player)
+        return false;
+    bool fighting = player->IsInCombat();
+    if (Group* const group = player->GetGroup())
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (Player* const member = ObjectAccessor::FindPlayer(slot.guid))
+                fighting = fighting || (member->IsInWorld() && member->GetMap() == player->GetMap() && member->IsInCombat());
+    return fighting;
+}
+
+struct DoorPick
+{
+    uint32 triggerId = 0;
+    uint32 safeLocId = 0;
+    float pickedYd = 0.0f;    // the bot to the picked door
+    float nearestYd = 1.0e9f; // the bot to the nearest door into that map
+};
+
+// The door on the bot's map into the player's that lands nearest him (PickPortalDoor). Read from where he stands now.
+DoorPick PortalDoorFor(Player* me, Player* master)
+{
+    std::vector<PortalDoor> doors;
+    std::vector<std::pair<uint32, uint32>> ids;
+    DoorPick pick;
+    for (AreaTriggerEntry const* at : sAreaTriggerStore)
+    {
+        if (uint32(at->ContinentID) != me->GetMapId())
+            continue;
+        AreaTriggerTeleport const* target = sObjectMgr->GetAreaTrigger(at->ID);
+        if (!target || target->Loc.GetMapId() != master->GetMapId())
+            continue;
+        float const botYd = me->GetExactDist(at->Pos.X, at->Pos.Y, at->Pos.Z);
+        float const farSideYd = master->GetExactDist(target->Loc.GetPositionX(), target->Loc.GetPositionY(), target->Loc.GetPositionZ());
+        doors.push_back({ botYd, farSideYd });
+        ids.emplace_back(at->ID, target->ID);
+        pick.nearestYd = std::min(pick.nearestYd, botYd);
+    }
+    int const best = PickPortalDoor(doors);
+    if (best < 0)
+        return pick;
+    pick.triggerId = ids[std::size_t(best)].first;
+    pick.safeLocId = ids[std::size_t(best)].second;
+    pick.pickedYd = doors[std::size_t(best)].botYd;
+    return pick;
+}
+}
+
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+namespace
+{
+// The way from the door is long and nothing is going on: the bot appears next to its player, by the summon's own teleport.
+void SummonAfterEntry(Player* me, ObjectGuid playerGuid)
+{
+    Player* const player = ObjectAccessor::FindPlayer(playerGuid);
+    if (!player || !player->IsInWorld() || player->IsBeingTeleported() || !me->IsInWorld())
+        return;
+    bool const fighting = me->IsInCombat() || PartyInFight(player);
+    InstanceMap* const copy = player->GetMap()->ToInstanceMap();
+    InstanceScript* const script = copy ? copy->GetInstanceScript() : nullptr;
+    if (!SummonsAfterEntry(me->GetExactDist(player), me->GetMap() == player->GetMap(), player->IsAlive(), fighting,
+            script && script->IsEncounterInProgress()))
+        return;
+    h3::Rec rec("summon");
+    bool const started = h4::TeleportBotNextTo(me, player, false, rec, nullptr, false, false, false, true).started;
+    TC_LOG_INFO("tortoisebots", "BotMgr: {} is {} to {} after its entry", me->GetName(), started ? "summoned" : "not summoned", player->GetName());
+}
+}
+#endif
+
 void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
 {
     Entry& e = bot.entry;
@@ -1797,6 +1873,10 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         if (e.triggerId && instanceId && (!s_entryTriggers.Find(me->GetMapId(), instanceId) || (landedScript && landedScript->GetEntranceLocation() == 0)))
             s_entryTriggers.Set(me->GetMapId(), instanceId, me->GetMap()->GetWeakPtr(), e.triggerId);
         TC_LOG_INFO("tortoisebots", "BotMgr: {} entered map {} (instance {}) via {} (trigger {})", me->GetName(), e.targetMap, instanceId, bot.entered, e.triggerId);
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        if (e.portal)
+            SummonAfterEntry(me, e.leader);
+#endif
         bot.entry = Entry();
         return;
     }
@@ -1870,6 +1950,11 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
                 return;
             case enterpure::Follow::Wait:
                 leaderIn = false;
+                if (e.portal && leader && leader->IsBeingTeleported() && (e.loadingMs += 500) > kEntryLoadingWaitMs)
+                {
+                    FailEntry(bot, "leader-refused", "you were still loading after 15 s");
+                    return;
+                }
                 break;
             case enterpure::Follow::Ready:
                 e.instanceId = state.leaderInstance;   // the copy the landing is checked against (0: not an instance)
@@ -2005,6 +2090,16 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         return;
     }
 
+    // A walk after a player through a portal: the door is picked again from where he stands now, as the bot is placed.
+    if (e.portal && leaderIn)
+        if (Player* const player = ObjectAccessor::FindPlayer(e.leader); player && player->IsInWorld() && player->GetMapId() == e.targetMap)
+            if (DoorPick const door = PortalDoorFor(me, player); door.triggerId)
+            {
+                e.triggerId = door.triggerId;
+                e.safeLocId = door.safeLocId;
+                e.direct = door.pickedYd > kPortalFollowYd;
+            }
+
     AreaTriggerEntry const* at = sAreaTriggerStore.LookupEntry(e.triggerId);
     if (!at)
     {
@@ -2038,6 +2133,20 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
         e.phase = "waiting-leader";
         return;
     }
+    // The wing transfer of a joining bot waits while the player's party is in a fight, and is tried again when it is
+    // quiet: never sent into the fight the player just pulled.
+    if (e.portal && !e.leader.IsEmpty())
+        if (Player* const leader = ObjectAccessor::FindPlayer(e.leader); leader && leader->IsInWorld() && !PortalTransferQuiet(PartyInFight(leader)))
+        {
+            e.phase = "waiting-quiet";
+            e.ageMs = 0; // a long fight does not time the entry out
+            if (!engine::InFlight(bot.brain.get()))
+            {
+                me->GetMotionMaster()->Clear();
+                me->StopMoving();
+            }
+            return;
+        }
 
     // M4 live finding: the walk's MovePoint generator survived the teleport and the bot kept walking toward the BOX'S map-1 coordinates inside the dungeon
     // (a straight line, 200+ yd in 30 s). Stop it before the handler runs. A flight in the air is not cut (S3).
@@ -2057,7 +2166,7 @@ void BotMgr::UpdateEntry(Bot& bot, Player* me, uint32 diff)
     {
         // D1's fallback: the handler's last step without the walk (MiscHandler.cpp:796-802): the instance's entrance when it names one, else the trigger's target.
         AreaTriggerTeleport const* target = sObjectMgr->GetAreaTrigger(e.triggerId);
-        WorldSafeLocsEntry const* entrance = me->GetInstanceEntrance(e.targetMap);
+        WorldSafeLocsEntry const* entrance = e.portal ? nullptr : me->GetInstanceEntrance(e.targetMap);   // the player's wing, not the copy's entrance
         bool const started = target && (entrance ? me->TeleportTo(entrance->Loc, TELE_TO_NOT_LEAVE_TRANSPORT) : me->TeleportTo(target->Loc, TELE_TO_NOT_LEAVE_TRANSPORT));
         if (!started)
         {
@@ -2695,6 +2804,7 @@ void BotMgr::Update(uint32 diff)
             // A kick or core logout makes Tick log out in the same call: the stance the holds kept goes on the pet before it.
             engine::PersistStandLeashPetStance(bot.session->GetPlayer());
             engine::RestoreStandLeashPet(bot.session->GetPlayer());
+            engine::RestoreIdlePetHold(bot.session->GetPlayer());
         }
 
         if (!bot.session->Tick(diff))
@@ -3122,6 +3232,10 @@ void BotMgr::Update(uint32 diff)
         engine::DumpActionCounts();
     }
 
+    // #1281: a stay in a harmful ground effect is written as it ends (nothing with AiPlayerbot.ReactionMetrics off).
+    for (std::string const& line : engine::TakeHazardStayLines())
+        TC_LOG_INFO("tortoisebots", "{}", line);
+
     // Per-role GCD gap metrics every minute when AiPlayerbot.ReactionMetrics is enabled.
     _reactionMetricsElapsedMs += diff;
     if (_reactionMetricsElapsedMs >= 60u * 1000u)
@@ -3304,6 +3418,36 @@ void BotMgr::TickQuestGroups(uint32 diff)
     }
 }
 
+// A follower left far behind its player in the same dungeon copy: the player is told, nobody is moved (WatchBehind).
+void BotMgr::NoteBehind(Bot& bot, Player* me, Player* master)
+{
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+    h3::OrderStatus const order = h3::LastOrder(me->GetGUID());
+    bool const follows = !IsBot(master->GetGUID()) && me->GetGroup() && me->GetGroup()->IsMember(master->GetGUID()) &&
+        me->IsAlive() && TortoiseBots::run::BotLedRunLead(me).IsEmpty() && engine::FollowsNow(me) &&
+        !StaysOutside(order.verb, order.result == "queued", place::IsPlaced(me->GetGUID()), bot.move.On(me->GetMapId()));
+    WatchBehind(bot.behind, follows, me->GetExactDist(master), ThinkIntervalMs);
+    if (!bot.behind.Behind())
+        return;
+    uint32 const nowMs = GameTime::GetGameTimeMS();
+    if (auto const told = _behindTold.find(master->GetGUID()); told != _behindTold.end() && nowMs - told->second < kBehindTellEveryMs)
+        return;
+    std::vector<std::string> names;
+    float farthest = 0.0f;
+    for (auto& [guid, other] : _bots)
+        if (Player* const member = other.master == master->GetGUID() && other.behind.Behind() ? FindBot(guid) : nullptr;
+            member && member->GetMap() == master->GetMap() && member->GetExactDist(master) > kBehindYd)
+        {
+            names.push_back(member->GetName());
+            farthest = std::max(farthest, member->GetExactDist(master));
+        }
+    if (names.empty())
+        return;
+    _behindTold[master->GetGUID()] = nowMs;
+    ChatHandler(master->GetSession()).SendSysMessage(("TortoiseBots: " + BehindLine(names, farthest)).c_str());
+#endif
+}
+
 bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
 {
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
@@ -3321,36 +3465,23 @@ bool BotMgr::FollowThroughPortal(Bot& bot, Player* me, Player* master)
     };
     if (!follows(0.0f))
         return false;
-    // The portals in reach of the bot that lead to the player's map; of those, the one whose far side he stands nearest.
-    uint32 triggerId = 0;
-    float portalYd = 0.0f;
-    float bestFarSideYd = 1.0e9f;
-    for (AreaTriggerEntry const* at : sAreaTriggerStore)
-    {
-        if (uint32(at->ContinentID) != me->GetMapId())
-            continue;
-        AreaTriggerTeleport const* target = sObjectMgr->GetAreaTrigger(at->ID);
-        if (!target || target->Loc.GetMapId() != master->GetMapId())
-            continue;
-        float const botYd = me->GetExactDist(at->Pos.X, at->Pos.Y, at->Pos.Z);
-        float const farSideYd = master->GetExactDist(target->Loc.GetPositionX(), target->Loc.GetPositionY(), target->Loc.GetPositionZ());
-        if (BetterPortal(botYd, farSideYd, bestFarSideYd))
-        {
-            triggerId = at->ID;
-            portalYd = botYd;
-            bestFarSideYd = farSideYd;
-        }
-    }
-    if (!triggerId || !follows(portalYd))
+    // A fight in the player's party: the wing transfer waits for quiet, and is asked again (not once per copy).
+    if (!PortalTransferQuiet(PartyInFight(master)))
+        return false;
+    // The door into the player's wing, once the bot stands at one of the dungeon's doors.
+    DoorPick const door = PortalDoorFor(me, master);
+    if (!door.triggerId || !follows(door.nearestYd))
     {
         bot.portalTriedInstance = master->GetInstanceId();   // no door in reach, and a bot without its engine gets no nearer: not searched again
         return false;
     }
+    uint32 const triggerId = door.triggerId;
     bot.portalTriedInstance = master->GetInstanceId();
     EntryStart const started = StartEntry(me->GetGUID(), triggerId, master->GetGUID(), false);
     if (started.code.empty())
     {
         bot.entry.portal = true;
+        bot.entry.direct = door.pickedYd > kPortalFollowYd;
         return true;
     }
     TC_LOG_INFO("tortoisebots", "BotMgr: {} does not follow {} through area trigger {}: {}", me->GetName(), master->GetName(), triggerId, started.text);
@@ -3444,6 +3575,10 @@ void BotMgr::Think(Bot& bot, Player* me)
         bool const otherFloor = std::fabs(me->GetPositionZ() - master->GetPositionZ()) > 30.0f;
         bot.outOfSightMs = (me->IsWithinLOSInMap(master) && !otherFloor) ? 0 : bot.outOfSightMs + ThinkIntervalMs;
     }
+    if (far && me->GetMap()->IsDungeon())
+        NoteBehind(bot, me, master);
+    else
+        bot.behind = BehindWatch();
     if (sameMap && !far)
     {
         bot.placed = true;
@@ -3483,6 +3618,12 @@ void BotMgr::Think(Bot& bot, Player* me)
             // A live bot-led run's party is never put next to its master, and the brake comes before the instanceExit
             // lift above: the `.tb master` commander may stand outside the instance, and the run regroups its own
             // party (the lead on the plan map, a member beside the lead) instead.
+            wanted = false;
+            bot.followBlocked = false;
+        }
+        else if (!tbhost::catchup::CatchUpMayPullBot(sameMap, false, TortoiseBots::arena::Holds(me->GetGUID())))
+        {
+            // The arena holds its bot on GM Island on purpose. A master on another map took it home before the fight began.
             wanted = false;
             bot.followBlocked = false;
         }

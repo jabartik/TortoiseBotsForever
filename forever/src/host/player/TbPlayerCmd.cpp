@@ -2108,6 +2108,17 @@ bool HandleAhBot(Player* player, Caller const& caller, std::string_view tail)
     return true;
 }
 
+namespace
+{
+// Somebody's bot: an alt, a hire, a claimed guild bot, or a bot outside the pool on a player's Battle.net account.
+bool BotOwned(ObjectGuid guid)
+{
+    return BotMgr::Instance().IsOwnedBot(guid) || HireLifecycle::Instance().IsHired(guid) ||
+        ClaimLifecycle::Instance().IsClaimed(std::uint32_t(guid.GetCounter())) ||
+        (!BotMgr::Instance().IsPoolBot(guid) && BotMgr::Instance().OwnerBnetOf(guid) != 0);
+}
+}
+
 // Fills the pure rule's facts from the live objects: the bot table for the guid and the master, the character cache's game
 // account checked against the caller's Battle.net account, the commander binding, the bot's party and the run gate.
 // `account` is the bot's Battle.net account when it is the caller's, else 0 ("not the caller's": never an owner match).
@@ -2140,6 +2151,7 @@ BotFacts FactsOf(Player* requester, Player* bot, OwnerScope const& scope)
     // #842: a world pool bot nobody owns: not an alt, not a hire, not a claimed guild bot (`.bot summon`'s party reach, DecideSummon).
     facts.poolUnowned = BotMgr::Instance().IsPoolBot(guid) && !BotMgr::Instance().IsOwnedBot(guid) &&
         !HireLifecycle::Instance().IsHired(guid) && !ClaimLifecycle::Instance().IsClaimed(std::uint32_t(guid.GetCounter()));
+    facts.owned = BotOwned(guid);
     return facts;
 }
 
@@ -2442,6 +2454,32 @@ bool CallerOwnsBotForChat(Player const& sender, Player const& bot)
     return ChatOwnerAllowed(false, scope.bnet, botOwnerBnet);
 }
 
+bool InviteAllowed(Player* inviter, Player* bot)
+{
+    WorldSession* session = inviter ? inviter->GetSession() : nullptr;
+    if (!session || !bot)
+        return false;
+    OwnerScope const scope = ScopeOf(inviter, false);
+    Caller caller;
+    caller.gm = session->HasPermission(rbac::RBAC_PERM_COMMAND_GM);
+    caller.account = scope.bnet;
+    caller.guid = inviter->GetGUID().GetCounter();
+    return MayTakeInvite(caller, FactsOf(inviter, bot, scope), tbhost::altbots::IsAutonomous(bot->GetGUID()));
+}
+
+bool MasterOwnsBotForChat(Player const& sender, Player const& bot)
+{
+    Caller caller;
+    caller.guid = sender.GetGUID().GetCounter();
+    BotFacts facts;
+    ObjectGuid const guid = bot.GetGUID();
+    facts.master = BotMgr::Instance().MasterOf(guid).GetCounter();
+    facts.owned = BotOwned(guid);
+    if (HireLifecycle::Instance().IsHired(guid))
+        facts.hirer = HireLifecycle::Instance().GetMaster(guid).GetCounter();
+    return MasterCountsAsOwner(caller, facts);
+}
+
 void AddScripts()
 {
     new tortoisebots_player_cmd();
@@ -2461,6 +2499,8 @@ void AddScripts() { }
 bool Dispatch(Player*, std::string_view) { return false; }
 Verdict CallerVerdict(Player*, Player*, Tier) { return Verdict::NotYours; }
 bool CallerOwnsBotForChat(Player const&, Player const&) { return false; }
+bool InviteAllowed(Player*, Player*) { return false; }
+bool MasterOwnsBotForChat(Player const&, Player const&) { return false; }
 void SetReplySink(std::vector<std::string>*) { }
 bool CaptureReply(std::string const&) { return false; }
 }

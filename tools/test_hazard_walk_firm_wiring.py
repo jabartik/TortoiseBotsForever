@@ -121,6 +121,8 @@ class HazardWalkFirmWiring(unittest.TestCase):
         self.assertIn("AoeLineExit{ point.x, point.y, point.z, 0.0f, true, true }", moves)
         self.assertIn("return trailWalks.Of(k, spots[i], [&]", moves)
         self.assertIn("anchorFailed ? &trailWalks : nullptr,", moves)
+        back = moves[moves.index("anchorFailed ? &trailWalks : nullptr,"):]
+        self.assertLess(back.index("!LandingInsideHazard(damagingHazards, point.x, point.y, point.z)"), back.index("readTrail("))
         self.assertIn("way = trailWays[i - trailFirst]; // read by walk", moves)
         self.assertIn("free, crosses, walk)) >= 0)", moves)
         self.assertIn("reads.NextTry();", moves)

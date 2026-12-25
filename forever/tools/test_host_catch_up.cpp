@@ -31,6 +31,13 @@ int main()
     // An open guild order owns the walk on the bot's own map: the catch-up must not undo the trip.
     CHECK(!CatchUpMayPullBot(true, true));
 
+    // A bot in an arena fight stays there: its player on another map (pulled at once otherwise) or far off on the same one.
+    CHECK(!CatchUpMayPullBot(false, false, true));
+    CHECK(!CatchUpMayPullBot(true, false, true));
+    // Outside a fight nothing changes.
+    CHECK(CatchUpMayPullBot(false, false, false));
+    CHECK(!CatchUpMayPullBot(true, true, false));
+
     // The landing candidates: the master's own spot first, then a ring beside it.
     {
         float dx = 1.0f, dy = 1.0f;

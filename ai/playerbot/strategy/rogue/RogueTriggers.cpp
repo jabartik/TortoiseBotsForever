@@ -64,7 +64,7 @@ bool DeathMarkTrigger::IsActive()
 
 bool RogueShankTrigger::IsActive()
 {
-    // Off by default; refreshed on `.reload config` through TbLiveKeys.
+    // On by default; refreshed on `.reload config` through TbLiveKeys.
     if (!tbhost::livekeys::Get().rogueShank)
         return false;
 
