@@ -149,7 +149,16 @@ int main()
     CHECK(RefillDue(0, 1000));
     CHECK(!RefillDue(1000, 1000 + 60 * 1000 - 1));
     CHECK(RefillDue(1000, 1000 + 60 * 1000));
-    CHECK(kLowAmmoText && std::string_view(kLowAmmoText) == "I am low on arrows");
+    // The sentence names what the weapon fires; a thrown weapon needs none, so an own character short of one is silent.
+    CHECK(std::string_view(NoticeText(AmmoKind::Arrow)) == "I am low on arrows");
+    CHECK(std::string_view(NoticeText(AmmoKind::Bullet)) == "I am low on bullets");
+    CHECK(NoticeText(AmmoKind::Thrown) == nullptr);
+    CHECK(NoticeText(AmmoKind::None) == nullptr);
+    BotFacts own = Eligible(false, false, true);
+    own.kind = AmmoKind::Bullet;
+    CHECK(Decide(own) == Action::Notice);
+    own.kind = AmmoKind::Thrown;
+    CHECK(Decide(own) == Action::None);
 
     // Bag budget: four fallback stacks; a full bag takes no new stack, existing stacks can still be topped up.
     CHECK(StackBudget(AmmoKind::Arrow) == 4 * 200);

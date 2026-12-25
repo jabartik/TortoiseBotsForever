@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Plays the real raise action (#1319): the target value's Calculate, the class ReachPartyMemberToResurrectAction, the walk leg, the stand search, the
-blocked and unreachable notes and the entrance wait's way read are cut out of the module sources and compiled against the
+blocked and unreachable notes, the party lines and the entrance wait's way read are cut out of the module sources and compiled against the
 small world of raise_action_fakes/scenarios.cpp. Calls g++: run on a build machine only.
 
 Run: python3 -m unittest forever/tools/test_raise_action_play.py
@@ -62,7 +62,8 @@ class RaiseActionPlay(unittest.TestCase):
             self.assertTrue(walk[index], f"walk function {index} not found")
         members = [definition(ai, name) for name in
                    ("PartyRaiseNoteBlocked", "PartyRaiseScene", "PartyRaiseBlocked", "PartyRaiseNoteUnreachable",
-                    "PartyRaiseClearUnreachable", "PartyRaiseUnreachable", "PartyReturnWayWakes", "PartyRaiseUnreadMs")]
+                    "PartyRaiseClearUnreachable", "PartyRaiseUnreachable", "PartyReturnWayWakes", "PartyRaiseUnreadMs",
+                    "PartyRaiseSayEnemiesOnce", "PartyRaiseSayNoWayOnce")]
         self.assertTrue(all(members), "a PlayerbotAI member was not found")
         with tempfile.TemporaryDirectory() as tmp:
             folder = pathlib.Path(tmp)

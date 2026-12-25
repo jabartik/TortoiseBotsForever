@@ -4,6 +4,7 @@
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
 #include "host/TbH3.h"
 #include "host/TbOnyxiaGroundPolicy.h"
+#include "CharmInfo.h"
 #include "Creature.h"
 #include "GameObject.h"
 #include "Group.h"
@@ -42,6 +43,7 @@ struct GroundState
     ObjectGuid pet;
     ReactStates petReact=REACT_DEFENSIVE;
     bool petHeld=false;
+    uint32 petNumber=0, petOrders=0;   // the held pet's number; the player's pet orders when it was parked
     std::vector<Point> route, eggs;
     uint32 checkedAt=0;
 };
@@ -73,12 +75,25 @@ void StopOwned(Player* bot,GroundState& state)
     state.spline=0;
     state.route.clear();
 }
+// The number a pet keeps over a dismiss and a new summon (its guid is new each time); 0 = none.
+uint32 PetNumber(Pet* pet)
+{
+    CharmInfo const* charm=pet->GetCharmInfo();
+    return charm?charm->GetPetNumber():0;
+}
 void RestorePet(Player* bot,GroundState& state)
 {
-    if (Pet* pet=bot->GetPet())
-        if (state.petHeld && pet->GetGUID()==state.pet && pet->GetReactState()==REACT_PASSIVE)
-            pet->SetReactState(state.petReact);
+    if (!state.petHeld) return;
     state.petHeld=false;
+    PlayerbotAI* ai=PlayerbotAIStorage::Instance().GetAI(bot);
+    // The player's own pet order since the park is the stance now: nothing goes back.
+    if (ai && ai->PetStanceOrderCount()!=state.petOrders) return;
+    if (Pet* pet=bot->GetPet(); pet && PetNumber(pet)==state.petNumber)
+    {
+        if (pet->GetReactState()==REACT_PASSIVE) pet->SetReactState(state.petReact);
+    }
+    // Gone (dead, dismissed, stabled, unsummoned): the core keeps it passive, so it is paid when it appears again.
+    else if (ai) ai->OweOutsidePetStance(state.petNumber,state.petReact);
 }
 bool Held(Player* bot, GroundState const& state)
 {
@@ -328,8 +343,12 @@ void GroundTick(Player* bot,PlayerbotAI* ai)
         {
             if (state->petHeld && state->pet==pet->GetGUID() && pet->GetReactState()!=REACT_PASSIVE)
             { ForgetGround(bot->GetGUID());return; }
-            if (!state->petHeld || state->pet!=pet->GetGUID())
-            { state->pet=pet->GetGUID();state->petReact=pet->GetReactState();state->petHeld=true; }
+            uint32 const number=PetNumber(pet);
+            if (state->petHeld && state->petNumber!=number) RestorePet(bot,*state);
+            if (!state->petHeld)
+            { state->petNumber=number;state->petReact=pet->GetReactState();state->petOrders=ai->PetStanceOrderCount();state->petHeld=true; }
+            state->pet=pet->GetGUID();
+            ai->NoteOutsidePetPark(number);
             pet->SetReactState(REACT_PASSIVE);
             if (pet->GetVictim()==boss) pet->AttackStop();
         }
