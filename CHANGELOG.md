@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- With `AiPlayerbot.RangedChaseOwnSide` (off) a ranged bot or healer in range and sight no longer walks round its target when it turns, and walks into range on its own side.
 - Party chat: the healers of a party or raid now share the 60 s limit, so one of them says a drink, near-empty or ready line, not each of them.
 - Raising with a player costs fewer path searches. An invite no longer dismisses a hired bot who is in another group, and no answer tells you to `.bot logout` a hire.
 - With `TortoiseBots.Run.TankTakesReachEnemy` (off) a run's tank that may not walk to its target takes an attacker in melee range after 3 s, and goes back later.
@@ -128,6 +129,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A newer order or a fight cancels a kept jump order
 - Party invites: an owned bot, a hire or a claimed guild bot joins only its owner's, its hirer's or its guild controller's party, as with `.bot invite`; world bots nobody owns, and an alt set to play on its own, join as before
 - A won-roll loot fetch stays marked for the full 180 s a corpse is queued, so the last 60 s are no longer treated as nobody's
+- `.bot totem drop` refuses at once with the true reason when the shaman lacks mana or another totem holds the slot
 - A healer of your party below 60 % mana finishes her drink before she follows you, while you stay within 60 yd and nobody fights; your order (follow, attack, summon) makes her stand up at once, `.bot rest` lets her sit again
 - Once you stand still, bots take a clear place behind you: on their own ground, off walls and ledges, outside sleeping groups, and reachable without waking one
 - In a dungeon you lead, a healer bot walks to a dead member and says in party chat when mana or enemies are in the way; a bot that dies a second time waits for the raise again, and after 300 seconds a body releases
@@ -165,6 +167,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Priests buff *Fortitude* on the group first and shield an attacked bear or *Defensive Stance* tank only under 35 % health; druids buff *Mark of the Wild* before *Thorns*.
 - A druid's *Innervate* passes over a member about to die (under `AiPlayerbot.CriticalHealth`).
 - Feral bears Bash casts when no party kick is ready, and keep rage for it while a caster attacks.
+- Shaman bots drop and keep their own totems when nobody else of the group is near; only fire totems wait beside a sleeping group
+- Enhancement shamans cast Earth Shock only above 40 % mana, except to interrupt a cast
 
 ### World and economy
 
@@ -192,9 +196,16 @@ All notable changes to TortoiseBotsForever are documented here.
 - `.tb role` or `.tb spec` on a bot in a dungeon run no longer leaves it standing still after the run ends.
 - The first start after the update logs one line that names dungeon settings in your files that differ from the tested defaults; your files are not changed
 - `AiPlayerbot.ReactionMetrics = 1` also logs how long bots stand in harmful ground effects
+- 3D fight view: `TortoiseBots.Dashboard.PathCapture` (off by default) draws the way a bot wants to walk and says when it is partial, missing or makes no progress ([#1274](https://gitlab.com/tortoisebots/TortoiseBotsForever/-/issues/1274))
+- 3D fight view: creatures the plan expects at a pull are ringed, and a clicked bot says why it does not attack
+- Fight replays show each bot's decisions and are kept on disk over a dashboard restart (at most 50 files, 200 MB, 14 days), with keep, open and delete
+- `.tb trace` records up to four runs at once; a stop with a run id ends only that recording
+- Tortulua scripts can answer a `lua` step of a dungeon plan (run hooks); without the add-on such a step pauses the run with its reason, or is skipped when the plan says so
 
 ### Fixes
 
+- Hazard timings (`AiPlayerbot.ReactionMetrics`) count a bot still in a cloud at a run's end once, and only its time inside the run.
+- Switching the 3D view's path capture off clears its paths at once, and bot pool recovery logs the pool accounts it leaves alone.
 - Reloading quests while the module is disabled no longer crashes the server when re-enabled (codeofthelich).
 - Scripted passive creatures like Blackmaw Hold's ritual NPCs no longer reset mid-event, and fleeing mobs calling for help are not sent home as stale combat.
 - Bots in combat refuse gear swaps with the correct in-combat message instead of claiming not to be in combat.

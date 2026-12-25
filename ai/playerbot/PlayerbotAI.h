@@ -1740,6 +1740,8 @@ public:
     void NoteReactionHazardOrder();
     void NoteReactionHazardOrder(float cloudX, float cloudY);
     void CloseReactionHazard();
+    // A dungeon run starts: a stay under way counts from now.
+    void StartReactionHazardRun();
     void NoteReactionHazardTeleport();
     void NoteReactionHazardDamage(uint32 spellId, uint32 damage) { m_reactionHazard.OnDamage(spellId, damage); }
 

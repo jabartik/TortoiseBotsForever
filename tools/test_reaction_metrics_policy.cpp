@@ -415,6 +415,39 @@ int main()
             "[REACTION] hazard stay bot=Vztmag role=dps spell=17742 reaction=- inside=60000 still=0 damage=0 ordered=0 end=run-over sought=unknown");
         CHECK(fight.runOver == 1 && !state.AnyOpen());
         CHECK(rx::FormatHazardRunLine(agg.TakeHazardLongest({ 9 })) == "longest in a harmful effect: dps 60.0");
+        // #1319: he still stands there after the run's end: that standing was counted, no second stay opens.
+        look.nowMs = 70250;
+        rx::HazardLook(state, fight, agg, look, cloud, alive, role);
+        CHECK(!state.AnyOpen());
+        rx::RecordHazardStays(state.CloseAll(71000), 9, "Vztmag", rx::Role::Dps, fight, agg);
+        look.nowMs = 72000;
+        rx::HazardLook(state, fight, agg, look, std::vector<Aura>{}, alive, role);
+        for (std::string const& line : agg.TakeHazardLines())
+            CHECK(line.find("hazard stay") == std::string::npos);
+        look.nowMs = 73000; // out once: the same cloud counts again
+        rx::HazardLook(state, fight, agg, look, cloud, alive, role);
+        CHECK(state.AnyOpen());
+    }
+
+    // #1319: a stay under way when a run starts counts only its time (and damage) inside the run.
+    {
+        rx::BotHazardState<int> state;
+        using Aura = rx::HazardAura<int>;
+        std::vector<Aura> const cloud{ Aura{ 17742, 17742, 1, 100.0f, 100.0f, 6.0f } };
+        auto const alive = [](int) { return true; };
+        state.OnLook(1000, true, false, 101.0f, 100.0f, cloud, alive);
+        state.OnLook(2000, true, false, 101.0f, 100.0f, cloud, alive);
+        state.OnDamage(17742, 500);
+        state.OnRunStart(30000);
+        state.OnLook(30100, true, false, 101.0f, 100.0f, cloud, alive);
+        state.OnDamage(17742, 7);
+        auto const ended = state.CloseAll(31000);
+        CHECK(ended.size() == 1 && ended[0].insideMs == 1000 && ended[0].stillMs == 100 && ended[0].damage == 7);
+        // The next run starts while he still stands there: that run counts him again, from its own start.
+        state.OnRunStart(50000);
+        CHECK(!state.AnyOpen());
+        state.OnLook(50200, true, false, 101.0f, 100.0f, cloud, alive);
+        CHECK(state.AnyOpen());
     }
 
     // #1281 hazard exit: from the tick the bot is ordered out to the first look outside the effect.

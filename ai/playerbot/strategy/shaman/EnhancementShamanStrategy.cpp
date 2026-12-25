@@ -337,6 +337,10 @@ void EnhancementShamanTotemsStrategy::InitCombatTriggers(std::list<TriggerNode*>
         NextAction::array(0, new NextAction("mana spring totem", ACTION_HIGH), NULL)));
 
     triggers.push_back(new TriggerNode(
+        "water totem",
+        NextAction::array(0, new NextAction("healing stream totem", ACTION_HIGH), NULL)));
+
+    triggers.push_back(new TriggerNode(
         "poison cleansing totem reactive",
         NextAction::array(0, new NextAction("poison cleansing totem", ACTION_HIGH + 1), NULL)));
 
@@ -384,6 +388,10 @@ void EnhancementShamanTotemsStrategy::InitNonCombatTriggers(std::list<TriggerNod
     triggers.push_back(new TriggerNode(
         "water totem",
         NextAction::array(0, new NextAction("mana spring totem", ACTION_HIGH - 1), NULL)));
+
+    triggers.push_back(new TriggerNode(
+        "water totem",
+        NextAction::array(0, new NextAction("healing stream totem", ACTION_HIGH - 1), NULL)));
 
     triggers.push_back(new TriggerNode(
         "earth totem",

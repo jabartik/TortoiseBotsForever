@@ -153,6 +153,9 @@ namespace ai
             positionMoveFailMs = other.positionMoveFailMs;
             routePending = other.routePending;
             moveTries = other.moveTries;
+            requestedEnd = other.requestedEnd;
+            requestedTry = other.requestedTry;
+            requestedSplineId = other.requestedSplineId;
             heldReason = other.heldReason;
             heldEntry = other.heldEntry;
             magmaLogAt = other.magmaLogAt;
@@ -188,6 +191,8 @@ namespace ai
             reachWalkSight = other.reachWalkSight;
             reachWalkHealPick = other.reachWalkHealPick;
             reachWalkHostile = other.reachWalkHostile;
+            ownSideChaseTarget = other.ownSideChaseTarget;
+            ownSideChaseRange = other.ownSideChaseRange;
             sightClock = other.sightClock;
             healSightRefused = other.healSightRefused;
             healSightRefusedMs = other.healSightRefusedMs;
@@ -226,6 +231,7 @@ namespace ai
             movePathType = 0;
             splineId = 0;
             reachWalkSplineId = 0;
+            ownSideChaseTarget = ObjectGuid();
             sightClock = RangedSightClock();
             splineTravel = false;
             splineWalk = false;
@@ -328,6 +334,9 @@ namespace ai
         uint32 reachWalkSplineId = 0;
         float reachWalkRange = 0.0f;
         ObjectGuid reachWalkTarget;
+        // AiPlayerbot.RangedChaseOwnSide: the core chase under way to a slot on the bot's own side, and its distance.
+        ObjectGuid ownSideChaseTarget;
+        float ownSideChaseRange = 0.0f;
         // True when it is a healer's walk into sight of a friend (HealSightWalkPolicy.h); its end point.
         bool reachWalkSight = false;
         bool reachWalkHealPick = false; // the walk is to the heal pick: it ends when the pick moves on
@@ -362,6 +371,12 @@ namespace ai
         // first); the FAILED line's note shows a reason only when a try happened during
         // that Execute (MoveFailNoteReason). clear() leaves it alone.
         uint32 moveTries = 0;
+        // #1274: what the newest MoveTo2 was asked for, kept only for the dashboard's path view (runtime/PathRequestSwitch.h); no
+        // movement logic reads it. requestedTry is that try's moveTries, requestedSplineId the spline it launched (0 = none).
+        // clear() leaves them alone.
+        WorldPosition requestedEnd;
+        uint32 requestedTry = 0;
+        uint32 requestedSplineId = 0;
         // Why a reach was held before any move was tried (MoveFailReason 20-25), and the entry of the idle unit the hold
         // named. MovementAction::BeforeExecute zeroes both.
         uint32 heldReason = 0, heldEntry = 0;

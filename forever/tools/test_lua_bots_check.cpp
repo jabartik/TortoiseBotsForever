@@ -299,12 +299,44 @@ static void TestRunKinds()
     CHECK(lb::RunKind("start") == lb::RunKindSkip);
     CHECK(lb::RunKind("pause") == lb::RunKindSkip);
     CHECK(lb::RunKind("") == lb::RunKindSkip);
-#ifdef FL_BOT_API_RUN_HOOK
     CHECK(lb::RunKindHook == 4);
-    CHECK(lb::RunKind("hook") == lb::RunKindHook);
-#else
-    CHECK(lb::RunKind("hook") == lb::RunKindSkip);
-#endif
+    CHECK(lb::RunKind("hook") == lb::RunKindHook);   // independent of engine-header include order
+}
+
+static void TestRunHookAvailability()
+{
+    CHECK(lb::kEnginePumpStaleMs == 5000);
+    CHECK(lb::RunHooksUsable(true, true, false, true, 10000, 9500));
+    CHECK(!lb::RunHooksUsable(false, true, false, true, 10000, 9500));
+    CHECK(!lb::RunHooksUsable(true, false, false, true, 10000, 9500));
+    CHECK(!lb::RunHooksUsable(true, true, true, true, 10000, 9500));
+    CHECK(!lb::RunHooksUsable(true, true, false, false, 10000, 9500));
+    CHECK(!lb::RunHooksUsable(true, true, false, true, 10000, 4999));   // stale pump
+    CHECK(lb::RunHooksUsable(true, true, false, true, 10000, 5000));     // exactly the freshness bound
+    CHECK(lb::RunHooksUsable(true, true, false, true, 0x00000010u, 0xFFFFFFF0u));   // tick wrap
+}
+
+static void TestHookErrorQueue()
+{
+    CHECK(lb::SanitizeRunHookError("") == "Lua error");
+    CHECK(lb::SanitizeRunHookError("  a\nb\tc  ") == "a b c");
+    std::string const longErr(lb::kMaxRunHookErrorBytes + 20, 'x');
+    std::string const trimmed = lb::SanitizeRunHookError(longErr);
+    CHECK(trimmed.size() == lb::kMaxRunHookErrorBytes && trimmed.substr(trimmed.size() - 3) == "...");
+
+    lb::HookErrorQueue q;
+    std::string out;
+    lb::GuidHalves const lead = G(1, 55);
+    q.Push(lead, "deadmines", 4, 2, "brazier", "bad\ncall");
+    CHECK(q.Size() == 1);
+    CHECK(!q.Take(lead, "deadmines", 5, 2, "brazier", out));
+    CHECK(q.Take(lead, "deadmines", 4, 2, "brazier", out));
+    CHECK(out == "bad call" && q.Size() == 0);
+
+    // Re-firing the same hook clears any older unconsumed error for it.
+    q.Push(lead, "deadmines", 4, 2, "brazier", "stale error");
+    q.Clear(lead, "deadmines", 4, 2, "brazier");
+    CHECK(q.Size() == 0);
 }
 
 static void TestRunCursor()
@@ -496,6 +528,8 @@ int main()
     TestDeadGroupMember();
     TestMasterIsNotCommander();
     TestRunKinds();
+    TestRunHookAvailability();
+    TestHookErrorQueue();
     TestRunCursor();
     TestShutdownWithEventsQueued();
     TestRunEventStreamOverflow();

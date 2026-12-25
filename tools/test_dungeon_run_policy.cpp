@@ -14804,6 +14804,46 @@ static void TestDeadLeadWithAWaitingMemberIsRaisedBesideHim()
     }
 }
 
+// #1319: the second member dies while the lead bot already lies dead. The clock does not start over and one raise takes
+// both; with that teleport only half done (the lead bot up, the other still down) the living lead bot's rules have him.
+static void TestDeadLeadRaiseTakesASecondDeadMember()
+{
+    DungeonPlan const plan = DeadLeadPlan();
+    Run r = DeadLeadRun(plan, {"Ann"});
+    Facts f = DeadLeadFacts();
+    f.dead = 1;
+    f.alive = 4;
+    f.deadNames = {"Tanky"};
+    f.members.push_back(MemberAt("Cy", 83.0f, 0.0f, 0.0f, 83.0f));
+    for (std::uint32_t ms = 0; ms < 10000; ms += kTickMs)
+    {
+        RaiseTick(r, f, RaiseClear);
+        CHECK(r.ghostRescues.empty());
+    }
+    Facts both = DeadLeadFacts(); // Cy is down too
+    std::uint32_t const at = 10000 + UntilRaise(r, both, RaiseClear, 60000);
+    CHECK(at >= kDeadLeadRaiseMs && at <= kDeadLeadRaiseMs + 3 * kTickMs);
+    CHECK((r.ghostRescues == std::vector<std::string>{"Tanky", "Cy"}));
+
+    Facts half = DeadLeadFacts();
+    half.leadAlive = true;
+    half.dead = 1;
+    half.alive = 4;
+    half.deadNames = {"Cy"};
+    CHECK(RaiseTick(r, half, RaiseClear) == "bring Ann");
+    // Ann is at the lead bot: the one still down is the party's revive, with no second raise and no pause.
+    half.members = {MemberAt("Ann", 2.0f, 0.0f, 0.0f, 2.0f), MemberAt("Bo", 4.0f, 0.0f, 0.0f, 4.0f),
+        MemberAt("Di", 3.0f, 0.0f, 0.0f, 3.0f)};
+    half.maxMemberYd = 4.0f;
+    bool revived = false;
+    for (int i = 0; i < 60 && !revived && r.state == State::Running; ++i)
+    {
+        revived = RaiseTick(r, half, RaiseClear) == "revive party";
+        CHECK(r.ghostRescues.empty() && r.raiseSpots.empty());
+    }
+    CHECK(r.state == State::Running && revived);
+}
+
 static void TestDeadLeadRaiseLandsOnlyOnAClearSpot()
 {
     DungeonPlan const plan = DeadLeadPlan();
@@ -112261,9 +112301,22 @@ static void TestRunTuningRestStartHealth()
 }
 
 // Lua hook rows (PlanStepKind::Lua): one `hook` run event with the hook name in `why`, then the settle wait; no order
-// is sent. Without Tortulua the row pauses, or skips with kPlanFlagSkipUnreachable, raising no event.
+// is sent. Off by default (`Facts{}.luaHooksOn == false`), does nothing in a run without a `lua` row, and a Lua error
+// in the hook ends the row with a clear note without pausing or stopping the run.
 static void TestLuaHookRow()
 {
+    // Off by default and empty error by default; a run without a `lua` row raises no hook event.
+    {
+        Facts const defaults;
+        CHECK(!defaults.luaHooksOn && defaults.luaHookError.empty());
+        DungeonPlan plain;
+        plain.steps = {Step(PlanStepKind::Move, 5.0f, 0.0f, 0.0f)};
+        Facts f = Party(0);
+        f.luaHooksOn = true;
+        Run r = Start(&plain);
+        CHECK(Tick(r, f) == "move 5.0 0.0 0.0");
+        CHECK(r.runEvents.empty());
+    }
     // One hook event, then done on the next tick (param 0); no bot order and no movement.
     {
         DungeonPlan plan;
@@ -112299,6 +112352,121 @@ static void TestLuaHookRow()
         CHECK(Tick(r, f).empty());
         CHECK(r.step == 1 && r.runEvents.empty());
     }
+    // A Lua error in the hook ends the row immediately with a clear note, not the run (even with a long settle wait
+    // or a fight delaying LuaStep by a tick).
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "broken_brazier";
+        lua.param = 30;
+        plan.steps = {lua, Step(PlanStepKind::Move, 5.0f, 0.0f, 0.0f)};
+        Facts f = Party(0);
+        f.luaHooksOn = true;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 0 && TakeRunEvents(r).size() == 1);
+        Facts errInCombat = f;
+        errInCombat.anyInCombat = true;
+        errInCombat.luaHookError = "attempt to index nil";
+        Tick(r, errInCombat);
+        CHECK(r.state == State::Running && r.step == 0);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.state == State::Running && r.step == 1 && r.runEvents.empty());
+        CHECK(Has(r.note, "lua hook broken_brazier error: attempt to index nil"));
+        CHECK(Has(r.stepEndNote, "lua hook broken_brazier error: attempt to index nil"));
+    }
+    // The party gathers before the hook fires: works for 5 members and 40-member raids alike.
+    for (int count : {5, 40})
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "gather_hook";
+        plan.steps = {lua, Step(PlanStepKind::Move, 5.0f, 0.0f, 0.0f)};
+        Facts f = Party(0);
+        f.luaHooksOn = true;
+        f.members.clear();
+        // A raid's gather radius is 30 yd and waits for every core (tank or healer) member, so leave a core member
+        // out there; a 5-member party waits for anyone past kGatherYd.
+        float const awayYd = count == 40 ? TortoiseBots::RaidLayout::kRaidGatherYd + 1.0f : kGatherYd + 1.0f;
+        for (int i = 0; i < count; ++i)
+            f.members.push_back(Mem("Bot" + std::to_string(i), i == count - 1 ? awayYd : 0.0f));
+        if (count == 40)
+        {
+            f.members.back().core = true;
+            f.raid.on = true;
+            f.raid.tanksTotal = 4;
+            f.raid.healersTotal = 10;
+        }
+        f.maxMemberYd = awayYd;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 0 && r.runEvents.empty());
+        CHECK(Has(r.note, "lua hook gather_hook: waiting for the party to gather"));
+        Facts gathered = f;
+        gathered.maxMemberYd = 0.0f;
+        gathered.members.back().yd = 0.0f;
+        CHECK(Tick(r, gathered).empty());
+        CHECK(r.step == 0 && r.runEvents.size() == 1);
+        CHECK(TakeRunEvents(r).size() == 1);
+    }
+    // A pause during the settle keeps the fired hook and the remaining wait: a resume does not fire it again.
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "resume_hook";
+        lua.param = 2;
+        plan.steps = {lua, Step(PlanStepKind::Move, 5.0f, 0.0f, 0.0f)};
+        Facts f = Party(0);
+        f.luaHooksOn = true;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f).empty());
+        CHECK(TakeRunEvents(r).size() == 1);
+        CHECK(Tick(r, f).empty());
+        CHECK(r.step == 0 && r.luaSettleMs == 1000 && r.runEvents.empty());
+        Pause(r, "test pause during settle");
+        CHECK(r.state == State::Paused && r.luaHookStep == 0 && r.luaSettleMs == 1000);
+        CHECK(Resume(r));
+        CHECK(r.luaHookStep == 0 && r.orderSent && r.luaSettleMs == 1000);
+        bool reemitted = false;
+        for (int i = 0; i < 8 && r.step == 0 && r.state == State::Running; ++i)
+        {
+            Tick(r, f);
+            if (!r.runEvents.empty())
+            {
+                reemitted = true;
+                TakeRunEvents(r);
+            }
+        }
+        CHECK(!reemitted);
+        CHECK(r.step == 1 && r.state == State::Running);
+    }
+    // An intentional event restart clears the fired marker: the Lua row's hook fires again after resume.
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "restart_hook";
+        lua.param = 1;
+        plan.steps = {lua, Step(PlanStepKind::Move, 5.0f, 0.0f, 0.0f)};
+        Facts f = Party(0);
+        f.luaHooksOn = true;
+        Run r = Start(&plan);
+        CHECK(Tick(r, f).empty());
+        CHECK(TakeRunEvents(r).size() == 1);
+        EventFailedAt(r, 0, "event reset");
+        CHECK(r.state == State::Paused && r.step == 0 && r.luaHookStep == static_cast<std::size_t>(-1));
+        CHECK(Resume(r));
+        bool reemitted = false;
+        for (int i = 0; i < 8 && r.step == 0 && r.state == State::Running; ++i)
+        {
+            Tick(r, f);
+            if (!r.runEvents.empty())
+            {
+                reemitted = true;
+                TakeRunEvents(r);
+            }
+        }
+        CHECK(reemitted);
+    }
     // Without Tortulua the row pauses with its reason and raises no event ...
     {
         DungeonPlan plan;
@@ -112325,6 +112493,19 @@ static void TestLuaHookRow()
         CHECK(Tick(r, f).empty());
         CHECK(r.state == State::Running && r.step == 1 && r.runEvents.empty());
         CHECK(Has(r.note, "lua hook wake_brazier: Tortulua is not running (or has no run hooks)"));
+    }
+}
+
+static void TestLuaRowThroughMoveLookahead()
+{
+    for (PlanStepKind const following : {PlanStepKind::Pull, PlanStepKind::Boss, PlanStepKind::Hold, PlanStepKind::MoveDirect})
+    {
+        DungeonPlan plan;
+        PlanStep lua = Step(PlanStepKind::Lua);
+        lua.hook = "wake_brazier";
+        plan.steps = {Step(PlanStepKind::Move, 40), lua, Step(following, 60)};
+        Run r = Start(&plan, 0);
+        CHECK(NeverSkipMove(r));
     }
 }
 
@@ -128485,6 +128666,7 @@ int main()
     TestRunTuningRestStartHealth();
     TestRowPullOverrides();
     TestLuaHookRow();
+    TestLuaRowThroughMoveLookahead();
     TestRunTuningNonFiniteFloats();
     TestRunTuningPatrolWait();
     TestRunTuningPatrolWaitCeiling();
@@ -129138,6 +129320,7 @@ int main()
     TestDeadLeadPausesOnTheRegroupsRevive();
     TestResumeOwedTakesTheEntranceWay();
     TestDeadLeadWithAWaitingMemberIsRaisedBesideHim();
+    TestDeadLeadRaiseTakesASecondDeadMember();
     TestDeadLeadRaiseLandsOnlyOnAClearSpot();
     TestDeadLeadRaiseLeavesPlayersAndAWipeReturnAlone();
     TestDeadLeadIsRaisedDuringAStandRowReturn();
