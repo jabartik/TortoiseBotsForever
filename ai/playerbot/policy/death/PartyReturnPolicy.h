@@ -4,8 +4,8 @@
 // A bot revived by a release waits at the entrance until the player is alive
 // and the way to him is free; a living bot never follows a dead player through
 // a pack. The mark clears within 30 yd of the player, on any movement order,
-// on death, on leaving the map or when the scope ends. Outdoors a ghost waits
-// at most 60 s beside a pack and never takes the spirit healer.
+// on death, on leaving the map or when the scope ends. The ghost outdoors is
+// PartyGhostPolicy.h.
 //
 // Pure and core-free: forever/tools/test_party_res_policy.cpp includes it.
 
@@ -19,7 +19,6 @@ namespace partyreturn
     inline constexpr float kClearYd = 30.0f;
     inline constexpr std::uint32_t kMessageMs = 120000;
     inline constexpr std::uint32_t kWipeWaitMs = 60000;
-    inline constexpr std::uint32_t kOutdoorReviveWaitMs = 60000;
 
     inline bool Hold(bool marked, bool playerAlive, bool wayFree)
     {
@@ -66,11 +65,6 @@ namespace partyreturn
     inline std::string EntranceLine()
     {
         return "I am at the entrance, enemies are between us. Come here or use .bot summon.";
-    }
-
-    inline bool OutdoorReviveWaitExpired(bool unsafe, std::uint32_t sinceMs, std::uint32_t nowMs)
-    {
-        return unsafe && static_cast<std::uint32_t>(nowMs - sinceMs) >= kOutdoorReviveWaitMs;
     }
 }
 }

@@ -265,13 +265,11 @@ class PartyReturnWiring(unittest.TestCase):
         self.assertIn("MessageDue(now, partyReturnToldMs_)", holds)
         self.assertIn("EntranceLine()", holds)
 
-    def test_outdoor_revive_runs_the_enemy_check_after_60_s_and_not_the_spirit_healer(self):
+    def test_outdoor_revive_is_gated_by_the_enemy_check(self):
         src = text("ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp")
         block = body(src, "bool const freeReviveCheck =", "sLog.outDetail(\"[BOT CORPSE] %s: revive from corpse - RECLAIMING corpse now\"")
-        self.assertIn("InPlayerLedOutdoors()", block)
-        self.assertIn("if (TortoiseBots::partyreturn::OutdoorReviveWaitExpired(true, ai->safeReviveUnsafeSinceMs_, WorldTimer::getMSTime()))", block)
+        self.assertIn("partyghost::Applies(ai->PlayerPartyRaiseScope()) && !PartyReviveSafeHere(bot)", block)
         self.assertIn("GetUnitsAggro", block)
-        self.assertIn("!playerMasterOutdoor && decision == TortoiseBots::SafeReviveDecision::SpiritHealer", block)
 
     def test_wipe_wait_and_300_s_bound_are_wired_into_auto_release(self):
         hold = text("runtime/RunReleaseHold.h")
