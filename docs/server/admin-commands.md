@@ -140,6 +140,13 @@ Decision capture is not a command: it starts with a run when `AiPlayerbot.Decisi
 
 ## Diagnostics
 
+Administrators and the server console can run `.tb arena group <bot>[,<bot>...] dummy [seconds]` with 2 to 10 distinct,
+online, ungrouped free bots from pool or configured test accounts. Only one group bench can run at a time. The bots
+form a temporary party or raid at one passive boss dummy. They use their current roles and return to where they stood.
+The default is 60 seconds and the range is 10 to 600. The server log has `[BENCH] group start` and `[BENCH] group end`
+around the usual `[BENCH] result` and per-spell lines for each bot. If a bot cannot join, the refusal names it and
+gives the reason. The fight starts only after everyone arrives.
+
 | Command | What it does |
 | :--- | :--- |
 | `.tb status` | Module enabled state and the number of bot sessions. |
