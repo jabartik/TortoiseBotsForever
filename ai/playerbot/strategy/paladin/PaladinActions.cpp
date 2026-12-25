@@ -24,7 +24,8 @@ bool CastJudgementAction::isUseful()
             [this] { return TauntTargetHeldByOtherTank(bot, GetTarget()); }))
         return false;
 
-    return AI_VALUE2(uint8, "mana", "self target") >= sPlayerbotAIConfig.mediumMana;
+    return TortoiseBots::JudgementManaAllows(playerOrder, AI_VALUE2(uint8, "mana", "self target"),
+        static_cast<uint8>(sPlayerbotAIConfig.mediumMana));
 }
 
 bool CastFurySwiftJudgementAction::isUseful()

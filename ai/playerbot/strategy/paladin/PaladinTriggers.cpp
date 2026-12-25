@@ -129,7 +129,7 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
     JudgementPaladin paladins[kMaxJudgementPaladins];
     std::size_t paladinCount = 0;
     bool tankTarget = false;
-    bool wisdomProfits = false;
+    uint8 lowestCasterMana = 100;
     for (Player* member : LiveGroupMembers(group))
     {
         if (!member || !sServerFacade.IsAlive(member))
@@ -148,14 +148,10 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
         }
 
         bool const inReach = member == bot || (member->GetMapId() == bot->GetMapId() && bot->GetDistance(member) <= 100.0f);
-        if (!wisdomProfits && inReach && member->GetMaxPower(POWER_MANA) > 0)
-        {
-            bool const healerOrCaster = member != bot &&
-                (PlayerbotAI::IsHeal(member) || (member->GetClass() != CLASS_HUNTER && ai->IsRanged(member)));
-            wisdomProfits = ProfitsFromWisdom(
+        if (member != bot && inReach && member->GetMaxPower(POWER_MANA) > 0)
+            lowestCasterMana = LowestCasterManaPct(lowestCasterMana,
                 static_cast<uint8>(uint64(member->GetPower(POWER_MANA)) * 100 / member->GetMaxPower(POWER_MANA)),
-                healerOrCaster, static_cast<uint8>(sPlayerbotAIConfig.mediumMana));
-        }
+                PlayerbotAI::IsHeal(member) || (member->GetClass() != CLASS_HUNTER && ai->IsRanged(member)));
 
         if (member->GetClass() != CLASS_PALADIN || paladinCount >= kMaxJudgementPaladins)
             continue;
@@ -175,10 +171,14 @@ JudgementUpkeepState ReadJudgementUpkeep(PlayerbotAI* ai, Player* bot, bool want
     if (!IsJudgementUpkeepTarget(true, eliteOrBoss, tankTarget && inInstance, (uint8)target->GetHealthPct()))
         return state;
 
+    // Remembered per bot, so the two mana lines do not swap the Seal to and fro.
+    Value<bool>* const wanted = context->GetValue<bool>("manual bool", "wisdom wanted");
+    wanted->Set(WisdomWanted(wanted->Get(), lowestCasterMana));
+
     bool const tankMayOwnWisdom = sPlayerbotAIConfig.protPaladinDungeonWisdom && inFiveMan;
     state.kind = JudgementWorthKeeping(
         JudgementKindFor(GuidKeyCompat(bot->GetGUID()), paladins, paladinCount, tankMayOwnWisdom),
-        healer, ai->IsTank(bot), wisdomProfits);
+        healer, ai->IsTank(bot), wanted->Get());
     if (state.kind == JudgementKind::None)
         return state;
 
@@ -215,17 +215,13 @@ bool JudgementUpkeepTrigger::IsActive()
 bool DamageSealBackTrigger::IsActive()
 {
     using namespace TortoiseBots;
-    Value<bool>* const own = context->GetValue<bool>("manual bool", kOwnWisdomSealKey);
-    if (!ai->HasAura("seal of wisdom", bot))
-    {
-        own->Set(false); // gone: whatever puts it up next says again whose it is
-        return false;
-    }
-    if (!own->Get() || !AI_VALUE2(bool, "combat", "self target"))
+    JudgementKind const up = ai->HasAura("seal of wisdom", bot) ? JudgementKind::Wisdom
+        : ai->HasAura("seal of light", bot) ? JudgementKind::Light : JudgementKind::None;
+    if (up == JudgementKind::None || PlayerSealHeld(ai, bot) || !AI_VALUE2(bool, "combat", "self target"))
         return false;
 
-    JudgementUpkeepState const state = ReadJudgementUpkeep(ai, bot, true, false);
-    return ShouldRestoreDamageSeal(ai->IsHeal(bot), ai->IsTank(bot), true, AI_VALUE2(uint8, "mana", "self target"),
+    JudgementUpkeepState const state = ReadJudgementUpkeep(ai, bot, up == JudgementKind::Wisdom, up == JudgementKind::Light);
+    return ShouldRestoreDamageSeal(ai->IsHeal(bot), ai->IsTank(bot), up, AI_VALUE2(uint8, "mana", "self target"),
         static_cast<uint8>(sPlayerbotAIConfig.mediumMana), state.kind, state.needsRefresh);
 }
 

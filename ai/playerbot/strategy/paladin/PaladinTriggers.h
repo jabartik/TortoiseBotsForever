@@ -90,8 +90,8 @@ namespace ai
         Step step;
     };
 
-    // After the Wisdom judgement a damage paladin puts his damage Seal back
-    // (ShouldRestoreDamageSeal); only a Wisdom Seal the bot put up itself.
+    // After a Wisdom or Light judgement a damage paladin puts his damage Seal back
+    // (ShouldRestoreDamageSeal); never over a Seal a player ordered.
     class DamageSealBackTrigger : public Trigger
     {
     public:

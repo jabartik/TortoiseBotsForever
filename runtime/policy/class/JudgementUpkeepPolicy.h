@@ -25,7 +25,7 @@
 //   - a non-tank, non-healing paladin (Retribution) owns Judgement of Wisdom,
 //     a healing paladin owns Judgement of Light (mod-playerbots' per-role
 //     pairing: dps judges Wisdom, the heal strategy judges Light); the dps
-//     paladin's Wisdom only while a mana user gains from it (ProfitsFromWisdom);
+//     paladin's Wisdom only while a healer or caster is short of mana (WisdomWanted);
 //   - a second non-tank paladin of the same role takes the debuff the first
 //     one left over, so two paladins never judge the same debuff; a third
 //     owns nothing;
@@ -182,18 +182,30 @@ inline bool ShouldCastUpkeepJudgement(JudgementKind kind, bool wantedSealUp, boo
     return kind != JudgementKind::None && wantedSealUp && needsRefresh;
 }
 
-// The damage paladin (non-healer, non-tank: Retribution) and Wisdom. His judgement of it deals no damage, so it is
-// kept up only while a mana user of the group gains: anyone, himself included, below `manaLimitPct`
-// (AiPlayerbot.MediumMana), or a healer or caster who has spent any mana. Alone or with full bars he keeps his
-// damage Seal. A healing paladin, a tank and Judgement of Light do not ask this.
-inline bool ProfitsFromWisdom(uint8_t manaPct, bool healerOrCaster, uint8_t manaLimitPct)
+// The damage paladin (non-healer, non-tank: Retribution) and Wisdom. His judgement of it deals no damage, and on this
+// core his swings do not renew it (only Judgement of the Crusader has that, classic_spell_pal_judgement), so keeping it
+// up costs a Judgement every time. He starts when a healer or caster of the group is below kWisdomJudgeBelowPct mana
+// and stops when all of them are above kWisdomReleaseAbovePct. A healing paladin, a tank and Light do not ask this.
+inline constexpr uint8_t kWisdomJudgeBelowPct = 70;
+inline constexpr uint8_t kWisdomReleaseAbovePct = 85;
+
+// The lowest mana among the group's healers and casters, one member at a time (start at 100).
+inline uint8_t LowestCasterManaPct(uint8_t lowest, uint8_t manaPct, bool healerOrCaster)
 {
-    return manaPct < manaLimitPct || (healerOrCaster && manaPct < 100);
+    return healerOrCaster && manaPct < lowest ? manaPct : lowest;
 }
 
-inline JudgementKind JudgementWorthKeeping(JudgementKind kind, bool healer, bool tank, bool anyoneProfits)
+// `wanted` is the last answer: between the two lines it stays.
+inline bool WisdomWanted(bool wanted, uint8_t lowestCasterManaPct)
 {
-    if (kind == JudgementKind::Wisdom && !healer && !tank && !anyoneProfits)
+    if (lowestCasterManaPct < kWisdomJudgeBelowPct)
+        return true;
+    return wanted && lowestCasterManaPct <= kWisdomReleaseAbovePct;
+}
+
+inline JudgementKind JudgementWorthKeeping(JudgementKind kind, bool healer, bool tank, bool wisdomWanted)
+{
+    if (kind == JudgementKind::Wisdom && !healer && !tank && !wisdomWanted)
         return JudgementKind::None;
     return kind;
 }
@@ -205,15 +217,27 @@ inline bool JudgementRefillsEmptySlot(bool healer, bool tank)
     return healer && !tank;
 }
 
-// Back to the damage Seal: the damage paladin's Wisdom Seal is up, put there by the bot itself (a player's
-// order stays), his own bar is not below the line, and no Wisdom judgement is still to come with it
+// Back to the damage Seal: the damage paladin has his Wisdom or Light Seal up (`ownSeal`; None for any other Seal
+// and for one a player ordered), his own bar is not below the line, and no judgement of it is still to come
 // (`kind` / `needsRefresh`: the upkeep's answer for this bot).
-inline bool ShouldRestoreDamageSeal(bool healer, bool tank, bool ownWisdomSealUp, uint8_t manaPct, uint8_t manaLimitPct,
+inline bool ShouldRestoreDamageSeal(bool healer, bool tank, JudgementKind ownSeal, uint8_t manaPct, uint8_t manaLimitPct,
     JudgementKind kind, bool needsRefresh)
 {
-    if (healer || tank || !ownWisdomSealUp || manaPct < manaLimitPct)
+    if (healer || tank || ownSeal == JudgementKind::None || manaPct < manaLimitPct)
         return false;
-    return !(kind == JudgementKind::Wisdom && needsRefresh);
+    return !(kind == ownSeal && needsRefresh);
+}
+
+// A player's order wins. While the Seal a player ordered is on the bot, no rule of the bot casts another one.
+inline bool SealOrderHolds(bool orderNow, bool orderedSealUp)
+{
+    return !orderNow && orderedSealUp;
+}
+
+// The bot's own Judgement waits for the medium-mana line; an ordered one does not.
+inline bool JudgementManaAllows(bool order, uint8_t manaPct, uint8_t manaLimitPct)
+{
+    return order || manaPct >= manaLimitPct;
 }
 
 enum class ProtPaladinSeal : uint8_t

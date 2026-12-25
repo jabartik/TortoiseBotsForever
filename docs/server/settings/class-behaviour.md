@@ -122,7 +122,7 @@ Coordinates paladins in a group to maintain Judgement of Wisdom and Judgement of
 <summary>How it works in detail</summary>
 
 In a group, paladin bots coordinate to maintain debuffs on bosses, elite targets, or the tank's current target inside dungeons and raids:
-- Retribution paladins prioritize Judgement of Wisdom, but only while it helps: a group member with a mana bar (the paladin included) is below `AiPlayerbot.MediumMana`, or a healer or caster has spent any mana. Alone or with full bars they keep their damage Seal, and after a Wisdom judgement they go back to it at once.
+- Retribution paladins prioritize Judgement of Wisdom, but only while a healer or caster of the group is short of mana: from below 70% until all of them are above 85% again. Otherwise they keep their damage Seal, and after a Wisdom or Light judgement they go back to it at once. A Seal a player ordered is never replaced while it lasts.
 - Holy paladins prioritize Judgement of Light.
 - If two paladins of the same specialization are present, the second takes the alternate debuff so two paladins never judge the same debuff. A third non-tank paladin maintains none.
 - Protection paladins serving as tanks never own a group judgement (keeps its own Seal for threat generation), except in 5-man dungeons with [`AiPlayerbot.ProtPaladinDungeonWisdom`](#aiplayerbotprotpaladindungeonwisdom) enabled when no non-tank paladin can own Judgement of Wisdom.
