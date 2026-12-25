@@ -1,4 +1,5 @@
-// Standalone test for the `.bot logout <hire>` reply: it names what really happened to the hire.
+// Standalone test for the `.bot` answers of TbLogoutHireReplyPure.h: the hire logout reply names what really happened to the
+// hire, and a player is told no `.tb` command.
 //
 //   g++ -std=c++17 -Wall -Wextra -I. tools/test_logout_hire_reply.cpp -o /tmp/test_logout_hire_reply
 
@@ -56,6 +57,27 @@ int main()
     CHECK(Has(none, "character is kept"));
     CHECK(!Has(none, "is deleted"));
     CHECK(!Has(none, "try again"));
+
+    // A player who is no GameMaster is never told to type a .tb command.
+    std::string const other = PlayerJoinWords("the bot is already in another party (use .tb ungroup first)", "Aria");
+    CHECK(!Has(other, ".tb"));
+    CHECK(Has(other, ".bot logout Aria"));
+    CHECK(Has(other, ".bot add Aria"));
+    CHECK(Has(PlayerJoinWords("X could not join the party of Y: the bot is already in another party (use .tb ungroup first)", "X"),
+        ".bot logout X"));
+    CHECK(PlayerJoinWords("the master leads a raid and this login keeps 5-man parties (.tb login <bot> <master> joins a raid)", "Aria")
+        == "the master leads a raid and this login keeps 5-man parties");
+    CHECK(PlayerJoinWords("the party of that master is full (5 members at most; this login keeps 5-man parties: .tb login <bot> <master> makes a raid)", "Aria")
+        == "the party of that master is full (5 members at most; this login keeps 5-man parties)");
+    CHECK(PlayerJoinWords("the master leads a raid and this join keeps 5-man parties (.tb group or .tb party add to a raid)", "Aria")
+        == "the master leads a raid and this join keeps 5-man parties");
+    CHECK(PlayerJoinWords("the party is full (5 members at most; this join keeps 5-man parties: .tb group or .tb party make it a raid)", "Aria")
+        == "the party is full (5 members at most; this join keeps 5-man parties)");
+    CHECK(PlayerJoinWords("the master has a pending party invite", "Aria") == "the master has a pending party invite");
+    CHECK(PlayerUngroupWords("(left by an old group keeps the run from starting: `.tb ungroup Aria` it once it is online, then form the party again)")
+        == "(left by an old group keeps the run from starting: `/uninvite Aria`, then form the party again)");
+    CHECK(PlayerUngroupWords("`.tb ungroup Aria` first") == "`/uninvite Aria` first");
+    CHECK(PlayerUngroupWords("no such run") == "no such run");
 
     std::printf("test_logout_hire_reply: %d checks passed\n", checks);
     return 0;
