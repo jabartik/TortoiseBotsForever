@@ -298,7 +298,7 @@ When a bot is out of combat after one or more stays it gets a summary of them, a
 
 A dungeon run that ends also adds one `report` event, `longest in a harmful effect: <role> <seconds>` (or `none`), for its leader and bots.
 
-**Hazard-exit time.** When a bot is ordered out of a harmful ground effect (by the step-out or a dungeon run's walk-out), one sample runs from the tick of that decision to the first look (every 250 ms) whose position lies farther from the effect's centre than the effect's radius. An exit that ends first by death, by the effect ending, by a teleport or by the dungeon run ending is counted apart and left out of the mean. Once a minute each role with something to report writes one line in the interrupt line's shape:
+**Hazard-exit time.** When a bot is ordered out of a harmful ground effect (by the step-out or a dungeon run's walk-out), one sample runs from the tick of that decision to the first look (every 250 ms) whose position lies farther from the effect's centre than the effect's radius plus the bot's combat reach (the core's hit distance, so the effect still ticks there). With overlapping clouds of one spell the sample belongs to the cloud the order names and lands only when the bot is outside every cloud of that spell he stood in at the order; an order that names no cloud uses the nearest cloud that hits him. An exit that ends first by death, by the effect ending, by a teleport or by the dungeon run ending is counted apart and left out of the mean. Once a minute each role with something to report writes one line in the interrupt line's shape:
 
 `[REACTION] hazard-exit role=<role> n=<samples> mean=<ms> max=<ms> b50=<n> b100=<n> b150=<n> b250=<n> b500=<n> gt500=<n> dead=<n> ended=<n> teleport=<n> run_over=<n>`
 

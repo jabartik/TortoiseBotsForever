@@ -426,21 +426,21 @@ int main()
         auto const alive = [](int) { return true; };
         auto const gone = [](int) { return false; };
 
-        // Ordered at 1000 ms; outside (distance > 6 yd) at 1750 ms: one 750 ms sample.
+        // Ordered at 1000 ms; outside (distance > 7.5 yd: 6 yd effect plus the 1.5 yd reach) at 1750 ms: one 750 ms sample.
         rx::BotHazardState<int> bot;
         bot.OnLook(0, true, false, 101.0f, 100.0f, cloud, alive);
         bot.OnOrder(1000, 100.0f, 100.0f);
         bot.OnLook(1250, true, false, 102.0f, 100.0f, cloud, alive);
         bot.OnLook(1500, true, false, 104.0f, 100.0f, cloud, alive);
-        bot.OnLook(1750, true, false, 107.0f, 100.0f, cloud, alive);
+        bot.OnLook(1750, true, false, 108.0f, 100.0f, cloud, alive);
         auto exits = bot.TakeExitEvents();
         CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Landed && exits[0].ms == 750);
         rx::RecordHazardExits(exits, rx::Role::Dps, agg);
         // A second order in the same stay is not a second sample.
         bot.OnOrder(2000, 100.0f, 100.0f);
-        bot.OnLook(2250, true, false, 107.0f, 100.0f, cloud, alive);
+        bot.OnLook(2250, true, false, 108.0f, 100.0f, cloud, alive);
         CHECK(bot.TakeExitEvents().empty());
-        auto const out = bot.OnLook(4000, true, false, 107.0f, 100.0f, none, alive);
+        auto const out = bot.OnLook(4000, true, false, 108.0f, 100.0f, none, alive);
         CHECK(out.size() == 1 && out[0].end == rx::StayEnd::Out);
         CHECK(bot.TakeExitEvents().empty());
 
@@ -449,13 +449,13 @@ int main()
         early.OnOrder(1000, 100.0f, 100.0f);
         early.OnLook(1250, true, false, 101.0f, 100.0f, cloud, alive);
         early.OnLook(1500, true, false, 103.0f, 100.0f, cloud, alive);
-        early.OnLook(2000, true, false, 107.0f, 100.0f, cloud, alive);
+        early.OnLook(2000, true, false, 108.0f, 100.0f, cloud, alive);
         exits = early.TakeExitEvents();
         CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Landed && exits[0].ms == 1000);
 
         rx::BotHazardState<int> earlyOut;
         earlyOut.OnOrder(1000, 100.0f, 100.0f);
-        earlyOut.OnLook(1250, true, false, 107.0f, 100.0f, cloud, alive);
+        earlyOut.OnLook(1250, true, false, 108.0f, 100.0f, cloud, alive);
         exits = earlyOut.TakeExitEvents();
         CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Landed && exits[0].ms == 250);
 
@@ -464,7 +464,7 @@ int main()
         repeatOrder.OnLook(0, true, false, 101.0f, 100.0f, cloud, alive);
         repeatOrder.OnOrder(400, 100.0f, 100.0f);
         repeatOrder.OnOrder(550, 100.0f, 100.0f);
-        repeatOrder.OnLook(750, true, false, 107.0f, 100.0f, cloud, alive);
+        repeatOrder.OnLook(750, true, false, 108.0f, 100.0f, cloud, alive);
         exits = repeatOrder.TakeExitEvents();
         CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Landed && exits[0].ms == 350);
 
@@ -472,7 +472,7 @@ int main()
         repeatRunOrder.OnLook(0, true, false, 101.0f, 100.0f, cloud, alive);
         repeatRunOrder.OnOrder(400);
         repeatRunOrder.OnOrder(550);
-        repeatRunOrder.OnLook(750, true, false, 107.0f, 100.0f, cloud, alive);
+        repeatRunOrder.OnLook(750, true, false, 108.0f, 100.0f, cloud, alive);
         exits = repeatRunOrder.TakeExitEvents();
         CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Landed && exits[0].ms == 350);
 
@@ -524,6 +524,42 @@ int main()
         walker.OnLook(500, true, false, 108.0f, 100.0f, cloud, alive);
         walker.OnLook(1000, true, false, 108.0f, 100.0f, none, alive);
         CHECK(walker.TakeExitEvents().empty());
+
+        // The core still hits to the effect's radius plus the bot's reach: 6 yd + 1.5 yd = 7.5 yd.
+        rx::BotHazardState<int> reach;
+        reach.OnLook(40000, true, false, 101.0f, 100.0f, cloud, alive);
+        reach.OnOrder(40100, 100.0f, 100.0f);
+        reach.OnLook(40250, true, false, 106.8f, 100.0f, cloud, alive);
+        CHECK(reach.TakeExitEvents().empty());
+        reach.OnLook(40500, true, false, 107.6f, 100.0f, cloud, alive);
+        exits = reach.TakeExitEvents();
+        CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Landed && exits[0].ms == 400);
+
+        // Two overlapping clouds of one spell, ordered out of B while A is tracked: outside A but deep in B is not out;
+        // outside both is one exit with the full time from the order.
+        std::vector<Aura> const overlap{ Aura{ 17742, 17742, 1, 100.0f, 100.0f, 6.0f },
+                                         Aura{ 17742, 17742, 2, 108.0f, 100.0f, 6.0f } };
+        rx::BotHazardState<int> clouds;
+        clouds.OnLook(50000, true, false, 106.5f, 100.0f, overlap, alive);
+        clouds.OnOrder(50200, 108.0f, 100.0f);
+        clouds.OnLook(50250, true, false, 107.6f, 100.0f, overlap, alive);
+        CHECK(clouds.TakeExitEvents().empty());
+        clouds.OnLook(50500, true, false, 116.0f, 100.0f, overlap, alive);
+        exits = clouds.TakeExitEvents();
+        CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Landed && exits[0].ms == 300);
+
+        // Ordered out of A, then into B: still in a cloud of the spell, so no exit until out of B as well.
+        std::vector<Aura> const apart{ Aura{ 17742, 17742, 1, 100.0f, 100.0f, 6.0f },
+                                       Aura{ 17742, 17742, 2, 116.0f, 100.0f, 6.0f } };
+        rx::BotHazardState<int> intoB;
+        intoB.OnLook(60000, true, false, 102.0f, 100.0f, { apart[0] }, alive);
+        intoB.OnOrder(60200, 100.0f, 100.0f);
+        intoB.OnLook(60250, true, false, 105.0f, 100.0f, { apart[0] }, alive);
+        intoB.OnLook(60500, true, false, 109.0f, 100.0f, { apart[1] }, alive);
+        CHECK(intoB.TakeExitEvents().empty());
+        intoB.OnLook(60750, true, false, 124.0f, 100.0f, { apart[1] }, alive);
+        exits = intoB.TakeExitEvents();
+        CHECK(exits.size() == 1 && exits[0].end == rx::HazardExitEnd::Landed && exits[0].ms == 550);
 
         // The line has the interrupt line's shape over landed exits; apart counts beside it.
         auto const snap = agg.TakeHazardExitSnapshot();

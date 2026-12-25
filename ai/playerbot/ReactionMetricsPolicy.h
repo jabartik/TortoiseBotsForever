@@ -124,6 +124,7 @@ constexpr float kHazardStillYd = 0.5f;               // moved less than this bet
 constexpr float kHazardAwayYd = 1.0f;                // this much farther from the centre than he was: started out
 constexpr std::uint32_t kHazardEarlyOrderMs = 1000;  // the step-out starts on the circle, before the aura lands
 constexpr float kHazardOrderCentreYd = 1.0f;         // an order is for the cloud at this centre
+constexpr float kHazardDefaultCombatReach = 1.5f;    // a player's base reach; a bot's own comes with its look
 constexpr std::size_t kHazardMaxSamples = 4096;      // times kept for the medians of one window or fight
 constexpr std::size_t kHazardMaxLines = 512;         // stay and fight lines waiting to be written
 
@@ -458,7 +459,8 @@ public:
     // says whether the effect is still on the ground. Returns the stays that ended at this look.
     template <class EffectAlive>
     std::vector<HazardStay> OnLook(std::uint32_t nowMs, bool alive, bool toldToStay, float x, float y,
-        std::vector<HazardAura<Id>> const& auras, EffectAlive effectAlive)
+        std::vector<HazardAura<Id>> const& auras, EffectAlive effectAlive,
+        float combatReach = kHazardDefaultCombatReach)
     {
         std::vector<HazardStay> ended;
         bool const stood = looked_ && Distance(x, y, lastX_, lastY_) <= kHazardStillYd;
@@ -470,32 +472,34 @@ public:
             open.stay.insideMs = nowMs - open.cameMs;
             if (stood)
                 open.stay.stillMs += since;
-            Claim(open, open.cx, open.cy);
+            ClaimAtLook(open, x, y, auras, combatReach);
             HazardAura<Id> const* aura = nullptr;
             for (HazardAura<Id> const& a : auras)
                 if (alive && a.spellId == open.stay.spellId)
                 {
-                    Claim(open, a.cx, a.cy);
                     if (!aura || a.effect == open.effect)
                         aura = &a;
+                    open.stay.soughtUnknown = open.stay.soughtUnknown || a.soughtUnknown;
                 }
             if (aura)
             {
-                if (!(aura->effect == open.effect)) // another cloud of the same spell: judged from its own centre
+                if (!open.clockSet || aura->effect == open.clockEffect)
                 {
-                    open.effect = aura->effect;
-                    open.nearestYd = Distance(x, y, aura->cx, aura->cy);
+                    if (!(aura->effect == open.effect)) // another cloud of the same spell: judged from its own centre
+                    {
+                        open.effect = aura->effect;
+                        open.nearestYd = Distance(x, y, aura->cx, aura->cy);
+                    }
+                    open.cx = aura->cx;
+                    open.cy = aura->cy;
+                    open.radius = aura->radius;
                 }
-                open.cx = aura->cx;
-                open.cy = aura->cy;
-                open.radius = aura->radius;
                 open.toldToStay = open.toldToStay && toldToStay; // told to stay for all of it, or he counts like anybody
-                open.stay.soughtUnknown = open.stay.soughtUnknown || aura->soughtUnknown;
-                CheckExit(open, alive, x, y, nowMs);
+                CheckExit(open, alive, x, y, nowMs, auras, combatReach);
                 Watch(open, x, y, nowMs);
                 continue;
             }
-            CheckExit(open, alive, x, y, nowMs);
+            CheckExit(open, alive, x, y, nowMs, auras, combatReach);
             open.stay.end = !alive ? StayEnd::Dead : effectAlive(open.effect) ? StayEnd::Out : StayEnd::EffectEnded;
             if (open.exitOpen)
             {
@@ -513,7 +517,7 @@ public:
         }
         if (alive)
             for (HazardAura<Id> const& aura : auras)
-                Begin(aura, nowMs, toldToStay, x, y);
+                Begin(aura, nowMs, toldToStay, x, y, auras, combatReach);
         if (hasOrder_ && static_cast<std::int32_t>(nowMs - orderMs_) > static_cast<std::int32_t>(kHazardEarlyOrderMs))
             hasOrder_ = false; // no stay came for it
         lastLookMs_ = nowMs;
@@ -524,11 +528,21 @@ public:
     }
 
 private:
+    struct CloudRef
+    {
+        Id effect{};
+        float cx = 0.0f, cy = 0.0f;
+        float radius = 0.0f;
+    };
+
     struct Open
     {
         bool used = false;
         bool toldToStay = false;
         Id effect{};
+        bool clockSet = false; // the order set the cloud the clock is about
+        Id clockEffect{};
+        std::vector<CloudRef> orderClouds; // same-spell clouds he stood in at the order
         std::uint32_t tickSpellId = 0;
         std::uint32_t cameMs = 0;
         float cx = 0.0f, cy = 0.0f;
@@ -540,7 +554,14 @@ private:
         HazardStay stay;
     };
 
-    void CheckExit(Open& open, bool alive, float x, float y, std::uint32_t nowMs)
+    static bool InsideCloud(float effectRadius, float combatReach, float x, float y, float cx, float cy)
+    {
+        return effectRadius > 0.0f &&
+            Distance(x, y, cx, cy) <= AoeCircleRadius(effectRadius, combatReach, true);
+    }
+
+    void CheckExit(Open& open, bool alive, float x, float y, std::uint32_t nowMs,
+        std::vector<HazardAura<Id>> const& auras, float combatReach)
     {
         if (!open.exitOpen)
             return;
@@ -551,7 +572,23 @@ private:
             open.exitDone = true;
             return;
         }
-        if (open.radius > 0.0f && Distance(x, y, open.cx, open.cy) > open.radius)
+        bool inside = false;
+        for (HazardAura<Id> const& a : auras)
+            if (a.spellId == open.stay.spellId && InsideCloud(a.radius, combatReach, x, y, a.cx, a.cy))
+            {
+                inside = true;
+                break;
+            }
+        if (!inside)
+            for (CloudRef const& c : open.orderClouds)
+                if (InsideCloud(c.radius, combatReach, x, y, c.cx, c.cy))
+                {
+                    inside = true;
+                    break;
+                }
+        if (!inside && InsideCloud(open.radius, combatReach, x, y, open.cx, open.cy))
+            inside = true;
+        if (!inside)
         {
             exits_.push_back(HazardExitEvent{ nowMs - open.exitStartMs, HazardExitEnd::Landed });
             open.exitOpen = false;
@@ -569,7 +606,106 @@ private:
         return open.toldToStay && !open.stay.ordered && open.stay.reactionMs == kHazardNoTime;
     }
 
-    // Gives the waiting order to `open` if it is its own, judged by one of its clouds' centres.
+    static void AddOrderCloud(Open& open, Id effect, float cx, float cy, float radius)
+    {
+        for (CloudRef const& cloud : open.orderClouds)
+            if (cloud.effect == effect)
+                return;
+        open.orderClouds.push_back(CloudRef{ effect, cx, cy, radius });
+    }
+
+    // Gives the waiting order to `open` at a look: a named cloud by its centre, an unnamed order to the nearest cloud
+    // that hits him. The order's cloud sets the clock; every cloud of the spell he stood in at the order holds the exit.
+    void ClaimAtLook(Open& open, float x, float y, std::vector<HazardAura<Id>> const& auras, float combatReach)
+    {
+        if (!hasOrder_)
+            return;
+        std::int32_t const after = static_cast<std::int32_t>(orderMs_ - open.cameMs);
+        HazardAura<Id> const* clock = nullptr;
+        bool own = false;
+        if (orderNamesCloud_)
+        {
+            if (after < -static_cast<std::int32_t>(kHazardEarlyOrderMs))
+                return;
+            for (HazardAura<Id> const& a : auras)
+                if (a.spellId == open.stay.spellId &&
+                    Distance(a.cx, a.cy, orderX_, orderY_) <= kHazardOrderCentreYd)
+                {
+                    clock = &a;
+                    own = true;
+                    break;
+                }
+            if (!own && Distance(open.cx, open.cy, orderX_, orderY_) <= kHazardOrderCentreYd)
+                own = true;
+        }
+        else
+        {
+            if (after < 0)
+                return;
+            own = true;
+            float best = 0.0f;
+            bool found = false;
+            for (HazardAura<Id> const& a : auras)
+                if (a.spellId == open.stay.spellId && InsideCloud(a.radius, combatReach, x, y, a.cx, a.cy))
+                {
+                    float const d = Distance(x, y, a.cx, a.cy);
+                    if (!found || d < best)
+                    {
+                        best = d;
+                        clock = &a;
+                        found = true;
+                    }
+                }
+            if (!found)
+            {
+                float nearest = 0.0f;
+                for (HazardAura<Id> const& a : auras)
+                    if (a.spellId == open.stay.spellId)
+                    {
+                        float const d = Distance(x, y, a.cx, a.cy);
+                        if (!found || d < nearest)
+                        {
+                            nearest = d;
+                            clock = &a;
+                            found = true;
+                        }
+                    }
+            }
+        }
+        if (!own)
+            return;
+        hasOrder_ = false;
+        open.stay.ordered = true;
+        std::uint32_t const reaction = after > 0 ? std::uint32_t(after) : 0u;
+        if (open.stay.reactionMs == kHazardNoTime || reaction < open.stay.reactionMs)
+            open.stay.reactionMs = reaction;
+        if (clock)
+        {
+            open.clockSet = true;
+            open.clockEffect = clock->effect;
+            open.effect = clock->effect;
+            open.cx = clock->cx;
+            open.cy = clock->cy;
+            open.radius = clock->radius;
+        }
+        else if (!open.clockSet)
+        {
+            open.clockSet = true;
+            open.clockEffect = open.effect;
+        }
+        open.orderClouds.clear();
+        for (HazardAura<Id> const& a : auras)
+            if (a.spellId == open.stay.spellId && InsideCloud(a.radius, combatReach, x, y, a.cx, a.cy))
+                AddOrderCloud(open, a.effect, a.cx, a.cy, a.radius);
+        AddOrderCloud(open, open.clockEffect, open.cx, open.cy, open.radius);
+        if (!open.exitOpen && !open.exitDone)
+        {
+            open.exitOpen = true;
+            open.exitStartMs = orderMs_;
+        }
+    }
+
+    // Gives the waiting order to `open` outside a look (a run's end or a teleport), judged by its cloud's centre.
     void Claim(Open& open, float cx, float cy)
     {
         if (!hasOrder_)
@@ -600,7 +736,8 @@ private:
         open.nearestYd = std::min(open.nearestYd, dist);
     }
 
-    void Begin(HazardAura<Id> const& aura, std::uint32_t nowMs, bool toldToStay, float x, float y)
+    void Begin(HazardAura<Id> const& aura, std::uint32_t nowMs, bool toldToStay, float x, float y,
+        std::vector<HazardAura<Id>> const& auras, float combatReach)
     {
         Open* free = nullptr;
         for (Open& open : open_)
@@ -624,8 +761,8 @@ private:
         free->nearestYd = Distance(x, y, aura.cx, aura.cy);
         free->stay.spellId = aura.spellId;
         free->stay.soughtUnknown = aura.soughtUnknown;
-        Claim(*free, aura.cx, aura.cy);
-        CheckExit(*free, true, x, y, nowMs);
+        ClaimAtLook(*free, x, y, auras, combatReach);
+        CheckExit(*free, true, x, y, nowMs, auras, combatReach);
     }
 
     std::array<Open, kMaxOpen> open_{};
@@ -834,6 +971,7 @@ struct HazardBotLook
     float x = 0.0f, y = 0.0f;
     std::uint64_t key = 0;
     std::string name;
+    float combatReach = kHazardDefaultCombatReach;
 };
 
 // One look of one bot (PlayerbotAI::TickReactionHazard): the stays that ended are written, and a fight that is over (out of combat,
@@ -843,7 +981,7 @@ void HazardLook(BotHazardState<Id>& state, HazardCounts& fight, ReactionAggregat
     std::vector<HazardAura<Id>> const& auras, EffectAlive effectAlive, RoleOf roleOf)
 {
     std::vector<HazardStay> const ended =
-        state.OnLook(bot.nowMs, bot.alive, bot.toldToStay, bot.x, bot.y, auras, effectAlive);
+        state.OnLook(bot.nowMs, bot.alive, bot.toldToStay, bot.x, bot.y, auras, effectAlive, bot.combatReach);
     std::vector<HazardExitEvent> const exits = state.TakeExitEvents();
     bool const over = !bot.inCombat && !state.AnyOpen();
     if (ended.empty() && exits.empty() && (!over || fight.Empty()))

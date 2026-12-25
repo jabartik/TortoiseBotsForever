@@ -554,6 +554,7 @@ void PlayerbotAI::TickReactionHazard()
         HasStrategy("stay", look.inCombat ? BotState::BOT_STATE_COMBAT : BotState::BOT_STATE_NON_COMBAT);
     look.x = bot->GetPositionX();
     look.y = bot->GetPositionY();
+    look.combatReach = bot->GetCombatReach();
     look.key = bot->GetGUID().GetCounter();
     look.name = bot->GetName();
     Map* const map = bot->GetMap();
