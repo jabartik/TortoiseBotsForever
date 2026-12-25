@@ -59,6 +59,7 @@ int main()
         assert(ForeignSpecStrategy(9, warlock).empty());                // warlock
         assert(ForeignSpecStrategy(1, { { "co", "arms pve,protection raid,tank assist,pull back" } }).empty());
         assert(ForeignSpecStrategy(2, { { "nc", "holy pve,offheal pvp,stay" } }).empty());
+        assert(ForeignSpecStrategy(1, { { "co", "+custom::my fire pve" } }).empty());
         assert(ForeignSpecStrategy(7, { { "value", "destruction pve" }, { "co", "" } }).empty());
     }
     // Row shape is TB's: "name>data".

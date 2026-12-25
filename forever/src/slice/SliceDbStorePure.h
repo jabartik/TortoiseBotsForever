@@ -185,7 +185,8 @@ inline std::string ForeignSpecStrategy(std::uint32_t classId, std::vector<std::p
             from = comma + 1;
             if (!name.empty() && (name[0] == '+' || name[0] == '-' || name[0] == '~'))
                 name.erase(0, 1);
-            std::size_t const space = name.rfind(' ');
+            // A player's own custom strategy may be called anything.
+            std::size_t const space = name.compare(0, 8, "custom::") == 0 ? std::string::npos : name.rfind(' ');
             if (space == std::string::npos)
                 continue;
             std::string const mode = name.substr(space + 1);
