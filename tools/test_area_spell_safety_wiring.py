@@ -144,7 +144,9 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
         self.assertLess(scan.index("ai::SpellHitsUnit("), scan.index("IsValidAttackTarget("))
         self.assertIn("f.combatReach = unit->GetCombatReach();", scan)
         stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
-        self.assertIn("ai::CountsAsFightingInChannel(", stop)
+        # The stop asks the area's one enemy count, which the own channel's kept casts read too.
+        self.assertIn("FightingInArea(info, x, y, z, mapId, radius, 1) > 0", stop)
+        self.assertIn("ai::CountsAsFightingInChannel(", body(TARGET, "uint32 CcGuard::FightingInArea("))
         veto = body(GENERIC, "bool UninvolvedEnemyInArea(")
         self.assertIn("ai::IsEmergencyAreaSpell(info->Id) && HitInMelee(ai, bot)", veto)
         self.assertIn("ConeDegreesOf(info)", veto)
@@ -165,7 +167,7 @@ class AreaSpellSafetyWiringTest(unittest.TestCase):
             self.assertIn("ccGuard.AreaChannelStop(spell)", text, name)
         stop = body(TARGET, "bool CcGuard::AreaChannelStop(")
         self.assertIn("ai::AreaChannelShouldStop(watch, info->Id, now,", stop)
-        self.assertIn("look.fightingEnemyInside = true;", stop)
+        self.assertIn("look.fightingEnemyInside = FightingInArea(", stop)
 
     def test_wander_margin_is_in_the_crowd_control_scan(self):
         scan = body(TARGET, "bool CcGuard::BreakableCcNear(float x")
