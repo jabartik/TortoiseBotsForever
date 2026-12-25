@@ -39,12 +39,31 @@ class FortitudeFirst(unittest.TestCase):
         # A member out of reach or sight holds nothing back.
         self.assertIn('ai->GetRange("heal")', body)
         self.assertIn("sServerFacade.IsWithinLOSInMap(bot, member)", body)
-        # "Can cast now" is the Fortitude action's own verdict (mana floor, claim, retry), single or group.
-        self.assertIn('castable("power word: fortitude")', body)
-        self.assertIn('castable("power word: fortitude on party")', body)
-        self.assertIn('castable("prayer of fortitude on party")', body)
-        self.assertIn("HoldBuffForFortitude(bot->IsInCombat(), selfLacks || memberLacks, canCast", body)
+        # "Can cast now" is the Fortitude action's own two verdicts, single or group; Shadowform is dropped by a
+        # prerequisite, so the core's no in the form does not count.
+        self.assertRegex(body, r'!buff->isPossible\(\) && !ai->HasAura\("shadowform", bot\)\)\)\s*return;')
+        self.assertIn("buff->isUseful()", body)
+        self.assertIn('judge("power word: fortitude")', body)
+        self.assertIn('judge("power word: fortitude on party")', body)
+        self.assertIn('judge("prayer of fortitude on party")', body)
+        self.assertIn("HoldBuffForFortitude(bot->IsInCombat(), selfLacks || memberLacks, possible, useful, manaShort", body)
         self.assertIn("HealerRestStartManaPct", body)
+        # The hold is bounded, by time and by refused casts.
+        self.assertIn('"fortitude refused"', body)
+        self.assertIn('"fortitude landed ms"', body)
+        self.assertIn("hold.Update(wanted", body)
+
+    def test_every_fortitude_cast_is_noted(self):
+        context = read("priest/PriestAiObjectContext.cpp")
+        for action in ("CastPowerWordFortitudeAction", "CastPowerWordFortitudeOnPartyAction",
+                       "CastPrayerOfFortitudeOnPartyAction"):
+            self.assertIn("new NotedFortitudeCast<%s>(ai)" % action, context)
+        actions = read("priest/PriestActions.h")
+        noted = actions[actions.index("class NotedFortitudeCast"):]
+        noted = noted[:noted.index("\n    };")]
+        self.assertIn("Cast::Execute(event)", noted)
+        self.assertIn("refused->Set(done ? 0 : refused->Get() + 1);", noted)
+        self.assertIn('"fortitude landed ms"', noted)
 
 
 class MarkBeforeThorns(unittest.TestCase):

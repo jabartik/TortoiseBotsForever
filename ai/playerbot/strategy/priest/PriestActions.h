@@ -39,6 +39,23 @@ namespace ai
     BUFF_ACTION(CastPowerWordFortitudeAction, "power word: fortitude");
     BUFF_PARTY_ACTION(CastPowerWordFortitudeOnPartyAction, "power word: fortitude");
     GREATER_BUFF_PARTY_ACTION(CastPrayerOfFortitudeOnPartyAction, "prayer of fortitude", "power word: fortitude");
+    // Tells the Fortitude-first hold (PriestMultipliers) whether a Fortitude cast went out or was refused.
+    template <class Cast>
+    class NotedFortitudeCast : public Cast
+    {
+    public:
+        NotedFortitudeCast(PlayerbotAI* ai) : Cast(ai) {}
+        bool Execute(Event& event) override
+        {
+            bool const done = Cast::Execute(event);
+            auto* refused = this->context->template GetValue<int32>("manual int", "fortitude refused");
+            refused->Set(done ? 0 : refused->Get() + 1);
+            if (done)
+                this->context->template GetValue<int32>("manual int", "fortitude landed ms")->Set(
+                    int32(WorldTimer::getMSTime()));
+            return done;
+        }
+    };
     class CastPowerWordShieldAction : public CastBuffSpellAction
     {
     public:

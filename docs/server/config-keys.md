@@ -155,7 +155,7 @@ relates_to:
 | `AiPlayerbot.DungeonReviveHoldYd` | `0.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.DungeonRunFightForward` | `1` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunLightRest` | `1` | bool | yes | `forever/src/host/run/TbRunFacts.cpp` |
-| `AiPlayerbot.DungeonRunAmmoRefill` | `1` | bool | yes | `forever/src/host/run/TbRunAmmo.cpp` |
+| `AiPlayerbot.DungeonRunAmmoRefill` | `1` | bool | yes | `forever/src/host/TbPartyAmmo.cpp`, `forever/src/host/run/TbRunAmmo.cpp` |
 | `AiPlayerbot.DungeonRunPullHoldHealer` | `1` | bool | yes | `forever/src/host/TbOrders.cpp` |
 | `AiPlayerbot.DungeonRunPullHealerMana` | `40` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/run/TbRunFacts.cpp` |
 | `AiPlayerbot.DungeonRunPullHealerManaAfterDeath` | `70` | int | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `forever/src/host/run/TbRunFacts.cpp` |
@@ -353,12 +353,12 @@ relates_to:
 | `AiPlayerbot.ReturnDelay` | `7000` | int | yes | `ai/playerbot/strategy/actions/MovementActions.cpp`, `ai/playerbot/strategy/generic/FleeStrategy.cpp`, `ai/playerbot/strategy/triggers/GenericTriggers.h` |
 | `AiPlayerbot.LootDelayDelay` | `1000` | int | yes | `ai/playerbot/strategy/actions/LootAction.cpp` |
 | `AiPlayerbot.FarDistance` | `20.0` | float | yes | `ai/playerbot/strategy/actions/CheckMountStateAction.cpp`, `ai/playerbot/strategy/actions/EmoteAction.cpp`, `ai/playerbot/strategy/actions/ReviveFromCorpseAction.cpp` +2 more |
-| `AiPlayerbot.SightDistance` | `60.0` | float | yes | `ai/playerbot/DungeonFollowStallPolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIChat.cpp` +70 more |
+| `AiPlayerbot.SightDistance` | `60.0` | float | yes | `ai/playerbot/DungeonFollowStallPolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIChat.cpp` +72 more |
 | `AiPlayerbot.SpellDistance` | `26.0` | float | yes | `ai/playerbot/AvoidAoePolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp` +12 more |
 | `AiPlayerbot.ShootDistance` | `26.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.HealDistance` | `30.0` | float | yes | `ai/playerbot/HealReachPolicy.h`, `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.HealDistanceBg` | `25.0` | float | yes | `ai/playerbot/HealReachPolicy.h`, `ai/playerbot/strategy/triggers/GenericTriggers.cpp`, `ai/playerbot/strategy/values/PartyMemberToHeal.cpp` |
-| `AiPlayerbot.ReactDistance` | `150.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAI.h`, `ai/playerbot/PlayerbotAIActivity.cpp` +44 more |
+| `AiPlayerbot.ReactDistance` | `150.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/PlayerbotAI.h`, `ai/playerbot/PlayerbotAIActivity.cpp` +45 more |
 | `AiPlayerbot.GrindDistance` | `75.0` | float | yes | `ai/playerbot/PlayerbotAIConfig.cpp` |
 | `AiPlayerbot.AggroDistance` | `22.0` | float | yes | `ai/playerbot/HunterSwitchPolicy.h`, `ai/playerbot/strategy/actions/MovementActions.cpp`, `ai/playerbot/strategy/actions/ReachTargetActions.h` +3 more |
 | `AiPlayerbot.LootDistance` | `25.0` | float | yes | `ai/playerbot/LootObjectStack.cpp`, `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/strategy/actions/AddLootAction.cpp` +6 more |
@@ -374,7 +374,7 @@ relates_to:
 | `AiPlayerbot.WanderMinDistance` | `5.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.WanderMaxDistance` | `50.0` | float | yes | `ai/playerbot/PlayerbotAI.cpp` |
 | `AiPlayerbot.WhisperDistance` | `6000.0` | float | yes | `ai/playerbot/PlayerbotAIChat.cpp` |
-| `AiPlayerbot.ContactDistance` | `0.5` | float | yes | `ai/playerbot/HealReachPolicy.h`, `ai/playerbot/strategy/actions/GenericSpellActions.cpp`, `ai/playerbot/strategy/actions/GenericSpellActions.h` +9 more |
+| `AiPlayerbot.ContactDistance` | `0.5` | float | yes | `ai/playerbot/HealReachPolicy.h`, `ai/playerbot/PlayerbotAI.cpp`, `ai/playerbot/strategy/actions/GenericSpellActions.cpp` +10 more |
 | `AiPlayerbot.AoeRadius` | `5.0` | float | yes | `ai/playerbot/policy/combat/AttackersAoeDensityPolicy.h`, `ai/playerbot/strategy/triggers/GenericTriggers.cpp`, `ai/playerbot/strategy/values/AoeValues.cpp` +2 more |
 | `AiPlayerbot.RpgDistance` | `200.0` | float | yes | `ai/playerbot/policy/rpg/GroupHygienePolicy.h`, `ai/playerbot/strategy/actions/ChooseRpgTargetAction.cpp`, `ai/playerbot/strategy/actions/LeaveGroupAction.cpp` +1 more |
 | `AiPlayerbot.ProximityDistance` | `20.0` | float | yes | `ai/playerbot/strategy/values/PositionValue.h` |

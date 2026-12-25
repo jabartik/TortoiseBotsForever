@@ -2,6 +2,7 @@
 
 #include <string>
 
+#include "playerbot/GroupBuffPolicy.h"
 #include "playerbot/strategy/Multiplier.h"
 #include "playerbot/policy/class/PriestHealLinePolicy.h"
 
@@ -27,5 +28,7 @@ namespace ai
     public:
         PriestFortitudeFirstMultiplier(PlayerbotAI* ai) : Multiplier(ai, "fortitude first") {}
         float GetValue(Action* action) override;
+    private:
+        FortitudeHold hold;
     };
 }
