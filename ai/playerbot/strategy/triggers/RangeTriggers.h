@@ -27,6 +27,7 @@ namespace ai
     bool FormationPackSeen(Player* bot, float x, float y, float z, StandPullIdlePack const& pack);
     void FormationTakenSpotsRead(Player* bot, std::vector<FormationStationSpot>& out);
     void FormationEndSlotMove(Player* bot, Unit* leader, FormationStationMemory const& station);
+    bool FormationWalkGuardOn(PlayerbotAI* ai, Player* bot);
 }
 
 namespace ai
@@ -626,10 +627,11 @@ namespace ai
                 }
                 std::vector<StandPullIdlePack> idle;
                 FormationIdlePacksRead(ai, bot, followTarget, idle);
-                memory.slotRead = FormationStationMovingRead(loc.x, loc.y, loc.z, idle.data(), idle.size(),
-                    [&](StandPullIdlePack const& pack, float px, float py, float pz) {
-                        return FormationPackSeen(bot, px, py, pz, pack);
-                    });
+                memory.slotRead = ai::FormationWalkGuardOn(ai, bot) ? FormationSlotRead::Clear
+                    : FormationStationMovingRead(loc.x, loc.y, loc.z, idle.data(), idle.size(),
+                        [&](StandPullIdlePack const& pack, float px, float py, float pz) {
+                            return FormationPackSeen(bot, px, py, pz, pack);
+                        });
                 if (FormationStationDropsSlot(before, memory.slotRead))
                     FormationEndSlotMove(bot, followTarget, memory);
                 return false;
@@ -646,6 +648,8 @@ namespace ai
                 followTarget->GetOrientation(), loc.x, loc.y, loc.z, loc.mapId,
                 sServerFacade.isMoving(bot), WorldTimer::getMSTime(), sServerFacade.isMoving(followTarget),
                 [&](float& x, float& y, float& z, bool leaderStands) {
+                    if (ai::FormationWalkGuardOn(ai, bot))
+                        return FormationSlotRead::Clear;
                     auto const sees = [&](StandPullIdlePack const& pack, float px, float py, float pz) {
                         return FormationPackSeen(bot, px, py, pz, pack); // sight from the point judged
                     };

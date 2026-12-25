@@ -4445,6 +4445,18 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
     WorldPosition botPos(bot);
     WorldPosition tarPos(target);
 
+    if (target && target->IsInWorld() && target->GetMapId() == bot->GetMapId() && ai::FormationWalkGuardOn(ai, bot))
+    {
+        float slotX = 0.0f, slotY = 0.0f, slotZ = 0.0f;
+        StandLeashFollowDestination(target, bot, distance, angle, slotX, slotY, slotZ);
+        if (ai::FormationWalkRefused(ai, bot, slotX, slotY, slotZ))
+        {
+            if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                ai->StopMoving();
+            return true;
+        }
+    }
+
     //Move to target corpse if alive.
     if (!target->IsAlive() && bot->IsAlive() && target->GetGUID().IsPlayer())
     {

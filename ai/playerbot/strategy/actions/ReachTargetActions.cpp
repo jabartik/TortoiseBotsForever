@@ -40,6 +40,7 @@
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "Config.h"
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <list>
@@ -1383,6 +1384,38 @@ void ai::IdleStepRefusedLog(Player* bot, char const* action)
     sLog.outString("TortoiseBots: hold-clear-of-idle: %s keeps its place (%s)", (bot->GetName()).c_str(), action);
 }
 
+// TortoiseBots.Run.HoldClearOfIdle: in a fight of a bot-led dungeon run, walks to a formation place ask the sleeping
+// packs first, as the side steps do.
+bool ai::FormationWalkGuardOn(PlayerbotAI* ai, Player* bot)
+{
+    return ai && bot && ai::ClearOfIdleStepsOn(bot) &&
+        (bot->IsInCombat() || ai->IsStateActive(BotState::BOT_STATE_COMBAT));
+}
+
+// Whether the walk to (x, y, z) is refused because its place or way wakes an idle pack: the bot stays where it stands
+// and asks again after the side steps' 2 s retry.
+bool ai::FormationWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z)
+{
+    if (!ai::FormationWalkGuardOn(ai, bot) || !ai->GetAiObjectContext() || !bot->GetMap())
+        return false;
+    ai::FormationStationMemory& memory =
+        ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().formationStation;
+    std::uint32_t const nowMs = WorldTimer::getMSTime();
+    if (!ai::MoveOutCollisionSearchDue(memory.wakeRetrySet, memory.wakeRetryMs, nowMs))
+        return true;
+    std::vector<ai::StandPullIdlePack> packs;
+    ai::CollisionIdlePacksRead(ai, bot, packs);
+    if (packs.empty() || !ai::WalkWakesIdlePack(bot, WorldPosition(bot), WorldPosition(bot->GetMapId(), x, y, z), packs))
+    {
+        memory.wakeRetrySet = false;
+        return false;
+    }
+    memory.wakeRetrySet = true;
+    memory.wakeRetryMs = nowMs;
+    ai::IdleStepRefusedLog(bot, "formation station");
+    return true;
+}
+
 // Whether the point (x, y, z) has sight of the enemy: one behind a wall does not wake there.
 bool ai::FormationPackSeen(Player* bot, float x, float y, float z, ai::StandPullIdlePack const& pack)
 {
@@ -2636,10 +2669,99 @@ bool IdleClearPartyInReach(PlayerbotAI* ai, Player* bot, bool meleeOnly, std::ui
             }
     return false;
 }
+
+// Whether `target` is in combat with the party: it attacks a party member (or its pet), or a party member is on it.
+bool IdleClearTargetFightsParty(Player* bot, Unit* target)
+{
+    if (!target || !target->IsInCombat())
+        return false;
+    Group* const group = bot ? bot->GetGroup() : nullptr;
+    if (!group)
+        return false;
+    Unit* const victim = target->GetVictim();
+    Player* const victimOwner = victim ? victim->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    if (victimOwner && (victimOwner == bot || bot->IsInSameRaidWith(victimOwner)))
+        return true;
+    for (Unit* attacker : target->getAttackers())
+    {
+        Player* const owner = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (owner && (owner == bot || bot->IsInSameRaidWith(owner)))
+            return true;
+    }
+    for (Player* member : LiveGroupMembers(group))
+    {
+        if (!member || member == bot || !member->IsAlive() || !member->IsInWorld() || member->GetMap() != bot->GetMap())
+            continue;
+        for (Unit* attacker : member->getAttackers())
+            if (attacker == target)
+                return true;
+    }
+    return false;
+}
+
+// The navmesh walking route from the bot to the target, the straight line when the mesh has none.
+float IdleClearRouteYd(Player* bot, Unit* target)
+{
+    WorldPosition const from(bot);
+    WorldPosition const to(target);
+    std::vector<WorldPosition> const path = from.GetPathTo(to, bot);
+    if (path.size() < 2)
+        return from.distance(to);
+    float yd = 0.0f;
+    WorldPosition prev = from;
+    for (WorldPosition const& point : path)
+    {
+        yd += prev.distance(point);
+        prev = point;
+    }
+    return yd + prev.distance(to);
+}
+}
+
+// TortoiseBots.Run.HoldClearOfIdle: a tank, melee or ranged bot does not start a reach or a charge to a hostile on
+// another floor whose way is much longer than the straight line, for the first 8 s the target is in combat with the
+// party. The clock lives on the lead bot's memory, per target and party, so no member starts it anew.
+bool ai::IdleClearClimbReachHeld(PlayerbotAI* ai, Player* bot, Unit* target)
+{
+    if (!ai || !bot || !bot->IsAlive() || !bot->IsInWorld() || !target || !target->IsInWorld() || !target->IsAlive() ||
+        !target->GetMap() || target->GetMap() != bot->GetMap() || !ai::ClearOfIdleStepsOn(bot))
+        return false;
+    if (!ai->GetAiObjectContext())
+        return false;
+    ObjectGuid const automated =
+        ai->GetAiObjectContext()->GetValue<ObjectGuid>("automated attack target")->Get();
+    bool const ordered = ai::StandPullPlayerOrdered(ai, target) || automated == target->GetGUID();
+    bool const hurtsHealer = IdleClearHurtsHealer(bot, target);
+    ObjectGuid const leadGuid = TortoiseBots::run::BotLedRunLead(bot);
+    Player* const lead = leadGuid.IsEmpty() ? nullptr : ObjectAccessor::GetPlayer(*bot, leadGuid);
+    PlayerbotAI* const leadAi = lead ? PlayerbotAIStorage::Instance().GetAI(lead) : nullptr;
+    if (!leadAi || !leadAi->GetAiObjectContext())
+        return false;
+    ai::IdleClearMemory& run =
+        leadAi->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get().idleClear;
+    bool const fightsParty = IdleClearTargetFightsParty(bot, target);
+    Group* const group = bot->GetGroup();
+    std::uint64_t const partyKey = group ? TortoiseBots::guid::Key(group->GetGUID()) : 0;
+    std::uint32_t const elapsed = ai::IdleClearClimbElapsedMs(run.climb, partyKey,
+        TortoiseBots::guid::Key(target->GetGUID()), fightsParty, WorldTimer::getMSTime());
+    float const heightYd = std::fabs(target->GetPositionZ() - bot->GetPositionZ());
+    if (ordered || hurtsHealer || !fightsParty || !(heightYd > ai::kIdleClearClimbHeightYd) ||
+        elapsed >= ai::kIdleClearClimbMs)
+        return false;
+    WorldPosition const from(bot);
+    WorldPosition const to(target);
+    float const straightYd = from.distance(to);
+    float const routeYd = IdleClearRouteYd(bot, target);
+    if (!ai::IdleClearClimbHeld(true, ordered, hurtsHealer, fightsParty, heightYd, routeYd, straightYd, elapsed))
+        return false;
+    ai::IdleStepRefusedLog(bot, "reach climb");
+    return true;
 }
 
 bool ai::IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float reachYd, bool restOnly)
 {
+    if (IdleClearClimbReachHeld(ai, bot, target))
+        return true;
     std::uint64_t fight = 0;
     Player* lead = nullptr;
     bool restRule = false;

@@ -6,6 +6,7 @@
 #include "playerbot/strategy/values/Formations.h"
 #include "../../../../behavior/PlayerConvenience.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
+#include "playerbot/strategy/actions/MovementActions.h"
 #include "host/cmd/TbPlace.h"
 #include "TbBotMgr.h"
 
@@ -108,6 +109,8 @@ bool FollowChatShortcutAction::Execute(Event& event)
     {
         WorldPosition loc = formation->GetLocation();
         if (Formation::IsNullLocation(loc) || loc.mapId == -1)
+            return false;
+        if (ai::FormationWalkRefused(ai, bot, loc.x, loc.y, loc.z))
             return false;
 
         if (MoveTo(loc.mapId, loc.x, loc.y, loc.z, false, false))

@@ -101,6 +101,10 @@ namespace ai
         std::vector<StandPullIdlePack> const& packs);
     // The hold-clear-of-idle refusal line: one per bot per 5 s.
     void IdleStepRefusedLog(Player* bot, char const* action);
+    // TortoiseBots.Run.HoldClearOfIdle: a formation-place walk in a fight asks WalkWakesIdlePack first; a waking place
+    // or way leaves the bot where it stands and asks again after 2 s.
+    bool FormationWalkGuardOn(PlayerbotAI* ai, Player* bot);
+    bool FormationWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z);
     // TortoiseBots.Run.HoldClearOfIdle pet hold (PetIdleHoldPolicy.h): park passive and follow while the walk is refused,
     // cover the core's own harmful-cast send before the shot, and supervise the release paths (AttackAction.cpp).
     bool PetIdleHoldApply(PlayerbotAI* ai, Player* bot, Pet* pet, Unit* target, PetIdleHoldEvent event,

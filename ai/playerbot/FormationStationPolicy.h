@@ -134,6 +134,8 @@ namespace ai
         bool wantWalk = false;      // issue a walk to the slot this tick
         FormationSlotRead slotRead = FormationSlotRead::Clear; // Replaced: slotX/Y/Z is the spot that took the slot's place
         FormationSightMemory sight; // the rays already read for this slot
+        bool wakeRetrySet = false;  // a formation-place walk woke an idle pack: ask again once per 2 s
+        std::uint32_t wakeRetryMs = 0;
     };
 
     // 2D distance between two points. The caller passes the bot and slot

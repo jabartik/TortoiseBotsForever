@@ -59,6 +59,9 @@ class IdleClearWiring(unittest.TestCase):
         self.assertIn("IdleClearReachStopYd(range, inLos, sPlayerbotAIConfig.contactDistance))", actions)
         self.assertLess(actions.index("IdleClearReachHeld(ai, bot, target,"),
                         actions.index("MoveIntoRange(target, chaseDist)"))
+        # A cast already in range and sight returns before the rule: no walk, no hold.
+        self.assertLess(actions.index("RangedApproachInPosition(stopDist, range"),
+                        actions.index("IdleClearReachHeld(ai, bot, target,"))
         rule = body(REACH, "bool ai::IdleClearReachHeld(")
         for needle in ("IdleClearRoleHeld(", "ai::IdleClearWalkEnd(", "ai::IdleClearEndHeld(end, packs",
                        "IdleClearHurtsHealer(bot, target)", "StandPullPlayerOrdered(ai, target)",
@@ -74,7 +77,7 @@ class IdleClearWiring(unittest.TestCase):
     def test_the_way_out_is_kept_once_a_fight_on_the_lead(self):
         rule = body(REACH, "bool ai::IdleClearReachHeld(")
         self.assertIn("GetAI(lead)", rule)
-        order = [rule.index(n) for n in ("run.fight != fight", "run.stall.off", "IdleClearPartyInReach(ai, bot, health)",
+        order = [rule.index(n) for n in ("run.fight != fight", "run.stall.off", "IdleClearPartyInReach(ai, bot, restRule, health)",
                                          "ai::IdleClearStallTick(run.stall, inReach, health,")]
         self.assertEqual(order, sorted(order))
 
@@ -84,6 +87,64 @@ class IdleClearWiring(unittest.TestCase):
                                               "bot->IsWithinMeleeRange(pick.unit)", "EngagePartyAttackerForLead(")]
         self.assertEqual(order, sorted(order))
         self.assertIn("SuperviseIdleClear(bot, ai);", body(ORDERS, "void BeforeEngineTick("))
+
+    def test_the_climb_rule_is_next_to_the_reach_and_all_its_callers_get_it(self):
+        rule = body(REACH, "bool ai::IdleClearReachHeld(")
+        # Asked before the idle-pack rule and before the rest-only gate: reach melee, reach spell, Charge, Intercept,
+        # Feral Charge and the pet's attack all come through here.
+        self.assertLess(rule.index("IdleClearClimbReachHeld(ai, bot, target)"),
+                        rule.index("IdleClearOfMember("))
+        self.assertLess(rule.index("IdleClearClimbReachHeld(ai, bot, target)"),
+                        rule.index("restOnly && !restRule"))
+        climb = body(REACH, "bool ai::IdleClearClimbReachHeld(")
+        self.assertLess(climb.index("ClearOfIdleStepsOn(bot)"), climb.index("GetAiObjectContext()"))
+        for needle in ("IdleClearTargetFightsParty(bot, target)", "IdleClearClimbElapsedMs(run.climb",
+                       "BotLedRunLead(bot)", "GetAI(lead)", "automated attack target",
+                       "ai::StandPullPlayerOrdered(ai, target)", "IdleClearHurtsHealer(bot, target)",
+                       "IdleClearRouteYd(bot, target)", "IdleClearClimbHeld(true, ordered, hurtsHealer, fightsParty,",
+                       'IdleStepRefusedLog(bot, "reach climb")'):
+            self.assertIn(needle, climb)
+        self.assertLess(climb.index("IdleClearClimbHeld(true, ordered, hurtsHealer, fightsParty,"),
+                        climb.index('IdleStepRefusedLog(bot, "reach climb")'))
+        route = body(REACH, "float IdleClearRouteYd(")
+        self.assertIn("GetPathTo(to, bot)", route)
+        # The time clock lives on the lead bot's memory, keyed by target and party.
+        clock = body(REACH, "bool ai::IdleClearClimbReachHeld(")
+        self.assertGreater(clock.index("GetAI(lead)"), clock.index("BotLedRunLead(bot)"))
+        self.assertIn("run.climb", clock)
+        self.assertIn("TortoiseBots::guid::Key(group->GetGUID())", clock)
+        self.assertIn("TortoiseBots::guid::Key(target->GetGUID())", clock)
+
+    def test_a_formation_place_walk_in_a_fight_asks_walk_wakes_idle_pack(self):
+        guard = body(REACH, "bool ai::FormationWalkGuardOn(")
+        self.assertIn("ClearOfIdleStepsOn(bot)", guard)
+        self.assertIn("bot->IsInCombat()", guard)
+        refused = body(REACH, "bool ai::FormationWalkRefused(")
+        self.assertLess(refused.index("FormationWalkGuardOn(ai, bot)"), refused.index("CollisionIdlePacksRead("))
+        for needle in ("CollisionIdlePacksRead(ai, bot, packs)", "WalkWakesIdlePack(bot, WorldPosition(bot),",
+                       "MoveOutCollisionSearchDue(memory.wakeRetrySet, memory.wakeRetryMs, nowMs)",
+                       "memory.wakeRetrySet = true;", "memory.wakeRetryMs = nowMs;",
+                       'IdleStepRefusedLog(bot, "formation station")'):
+            self.assertIn(needle, refused)
+        # The station's own walk, the follow's formation walk, the follow rescues and a player's follow shortcut.
+        station = body("ai/playerbot/strategy/actions/FollowActions.cpp", "bool FormationStationAction::Execute(")
+        self.assertLess(station.index("FormationWalkRefused(ai, bot, memory.slotX"),
+                        station.index("MoveTo(memory.slotMap"))
+        follow = body("ai/playerbot/strategy/actions/MovementActions.cpp", "bool MovementAction::Follow(Unit* target, float distance, float angle)")
+        self.assertIn("StandLeashFollowDestination(target, bot, distance, angle, slotX, slotY, slotZ)", follow)
+        self.assertLess(follow.index("FormationWalkRefused(ai, bot, slotX, slotY, slotZ)"),
+                        follow.index("mm.MoveFollow(target, distance, ChaseAngle(angle))"))
+        rescues = body("ai/playerbot/strategy/actions/FollowActions.cpp", "bool FollowAction::RescueStalledDungeonFollow(")
+        self.assertIn("FormationWalkRefused(ai, bot, destination.getX()", rescues)
+        holds = body("ai/playerbot/strategy/actions/FollowActions.cpp", "bool FollowAction::FollowHoldingBeforePacks(")
+        self.assertIn("FormationWalkRefused(ai, bot, destination.getX()", holds)
+        shortcut = body("ai/playerbot/strategy/actions/ChatShortcutActions.cpp", "bool FollowChatShortcutAction::Execute(")
+        self.assertLess(shortcut.index("FormationWalkRefused(ai, bot, loc.x"),
+                        shortcut.index("MoveTo(loc.mapId"))
+        # In a fight the station reads no replacement place: a waking place or way leaves the bot where it stands.
+        trigger = text("ai/playerbot/strategy/triggers/RangeTriggers.h")
+        self.assertIn("if (ai::FormationWalkGuardOn(ai, bot))", trigger)
+        self.assertIn("return FormationSlotRead::Clear;", trigger)
 
 
 if __name__ == "__main__":

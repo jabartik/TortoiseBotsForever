@@ -9,6 +9,9 @@
 #include "../ai/playerbot/policy/combat/StandPullLeashPolicy.h"
 #include "../ai/playerbot/policy/combat/RangedApproachPolicy.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -17,6 +20,11 @@ namespace ai
 constexpr float kIdleClearSlackYd = 2.0f;           // over the pack's waking range (the glue's StandPullIdlePackRadius)
 constexpr std::uint32_t kIdleClearStallMs = 6000;   // nothing in reach this long while the party takes damage: the rule is off
 constexpr std::uint32_t kIdleClearGapMs = 2000;     // no walk held for this long: the clock starts again
+constexpr float kIdleClearClimbHeightYd = 6.0f;     // more than this above or below the bot is another floor
+constexpr float kIdleClearClimbRouteFactor = 2.0f;  // the route is longer than this times the straight line ...
+constexpr float kIdleClearClimbRouteSlackYd = 10.0f; // ... plus this
+constexpr std::uint32_t kIdleClearClimbMs = 8000;   // the first 8 s the target is in combat with the party
+constexpr std::size_t kIdleClearClimbClocks = 32;   // targets remembered per party
 
 // Only those who walk up to the enemy are held. A ranged member or a healer is left alone.
 inline bool IdleClearHolds(bool tank, bool ranged, bool healer)
@@ -144,12 +152,65 @@ inline bool IdleClearStallTick(IdleClearStall& s, bool inReach, std::uint64_t he
     return s.off;
 }
 
+// Whether a chase of a hostile on another floor is held for the first kIdleClearClimbMs: more than 6 yd above or below
+// the member and a walking route longer than twice the straight line plus 10 yd. A player's or the run's own order, a
+// target attacking a healer, a target not in combat with the party, the key off and the 8 s over all free it.
+inline bool IdleClearClimbHeld(bool keyOn, bool ordered, bool hurtsHealer, bool fightsParty, float heightYd, float routeYd,
+    float straightYd, std::uint32_t inCombatMs)
+{
+    if (!keyOn || ordered || hurtsHealer || !fightsParty)
+        return false;
+    if (!(std::fabs(heightYd) > kIdleClearClimbHeightYd))
+        return false;
+    if (!(routeYd > kIdleClearClimbRouteFactor * straightYd + kIdleClearClimbRouteSlackYd))
+        return false;
+    return inCombatMs < kIdleClearClimbMs;
+}
+
+// One target's first-in-combat clock, keyed by party: the lead bot's memory shares it across the party, so every
+// member reads the same start.
+struct IdleClearClimbClock
+{
+    std::uint64_t target = 0;
+    std::uint64_t party = 0;
+    std::uint32_t sinceMs = 0;
+    std::uint32_t seenMs = 0;
+};
+
+// How long (ms) `target` has been in combat with `party`, starting the clock on the first ask; 0 for a new clock or
+// one not in combat (which also forgets it, so a later fight starts anew). Other parties' entries are dropped.
+inline std::uint32_t IdleClearClimbElapsedMs(std::vector<IdleClearClimbClock>& clocks, std::uint64_t party,
+    std::uint64_t target, bool fightsParty, std::uint32_t nowMs)
+{
+    clocks.erase(std::remove_if(clocks.begin(), clocks.end(), [&](IdleClearClimbClock const& c) {
+        return c.party != party || (c.target == target && !fightsParty);
+    }), clocks.end());
+    if (!fightsParty || target == 0)
+        return 0;
+    for (IdleClearClimbClock& c : clocks)
+        if (c.target == target)
+        {
+            c.seenMs = nowMs;
+            return nowMs - c.sinceMs;
+        }
+    if (clocks.size() >= kIdleClearClimbClocks)
+    {
+        auto oldest = std::min_element(clocks.begin(), clocks.end(),
+            [](IdleClearClimbClock const& a, IdleClearClimbClock const& b) { return a.seenMs < b.seenMs; });
+        if (oldest != clocks.end())
+            clocks.erase(oldest);
+    }
+    clocks.push_back(IdleClearClimbClock{target, party, nowMs, nowMs});
+    return 0;
+}
+
 // A member's memory of the rule (LastMovement::idleClear). The fight and its way out are kept on the run's lead bot.
 struct IdleClearMemory
 {
     std::uint64_t fight = 0;        // the released stand fight `stall` is of (the run and its hold)
     IdleClearStall stall;
     std::uint32_t engageMs = 0;     // the last look for an enemy in the tank's reach
+    std::vector<IdleClearClimbClock> climb; // first-in-combat clocks by target and party
 };
 
 } // namespace ai

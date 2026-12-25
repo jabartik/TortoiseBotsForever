@@ -517,6 +517,13 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
+    if (ai::FormationWalkRefused(ai, bot, destination.getX(), destination.getY(), destination.getZ()))
+    {
+        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+            ai->StopMoving();
+        moved = false;
+        return true;
+    }
     moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow");
     followStallWatch.Walked(nowMs, moved);
     if (moved)
@@ -777,6 +784,15 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
         if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
+    if (ai::FormationWalkRefused(ai, bot, destination.getX(), destination.getY(), destination.getZ()))
+    {
+        if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+            ai->StopMoving();
+        holdStanding = false;
+        moved = true;
+        SetDuration(kDungeonFollowHoldRecheckMs);
+        return true;
+    }
     moved = MoveTo2(destination, false, false, false, false, &packHold, "move_follow");
 
     // MoveTo2 can return without launching a move (path collapsed, no route, a
@@ -1012,6 +1028,14 @@ bool FormationStationAction::Execute(Event& event)
     FormationStationMemory& memory = AI_VALUE(LastMovement&, "last movement").formationStation;
     if (memory.formation != formation->GetSerial() || !memory.slotFresh || !memory.wantWalk)
         return false;
+    if (ai::FormationWalkRefused(ai, bot, memory.slotX, memory.slotY, memory.slotZ))
+    {
+        memory.walking = false;
+        memory.wantWalk = false;
+        if (!bot->IsStopped())
+            ai->StopMoving();
+        return false;
+    }
 
     bool const moved = MoveTo(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ,
         true, false, false, false, "move_follow");
