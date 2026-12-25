@@ -9,6 +9,94 @@
 
 using namespace ai;
 
+static_assert(CLASS_WARRIOR == 1 && CLASS_PALADIN == 2 && CLASS_HUNTER == 3 && CLASS_ROGUE == 4 && CLASS_PRIEST == 5 &&
+    CLASS_SHAMAN == 7 && CLASS_MAGE == 8 && CLASS_WARLOCK == 9 && CLASS_DRUID == 11, "SoloPackPolicy.h: class ids");
+
+bool ai::ReadSoloPackFight(PlayerbotAI* ai, SoloPackFight& fight)
+{
+    Player* const bot = ai->GetBot();
+    // The cost gate: nothing below runs in a fight with one attacker.
+    if (bot->getAttackers().size() < 2)
+        return false;
+    Map* const map = bot->GetMap();
+    if (!SoloPackBotApplies(ai->IsRealPlayer(), ai->HasRealPlayerMaster(), bot->GetGroup() != nullptr,
+            !map || map->Instanceable()))
+        return false;
+    for (Unit* attacker : bot->getAttackers())
+    {
+        if (!attacker || !attacker->IsAlive())
+            continue;
+        // PvP keeps its own rules.
+        if (attacker->GetCharmerOrOwnerPlayerOrPlayerItself())
+            return false;
+        if (!attacker->ToCreature() || !attacker->IsHostileTo(bot))
+            continue;
+        SoloPackCount(fight, static_cast<int>(attacker->GetLevel()) - static_cast<int>(bot->GetLevel()),
+            static_cast<int>(attacker->GetHealthPct()));
+    }
+    return fight.attackers >= 2;
+}
+
+bool ai::SoloPackHoldsAdd(PlayerbotAI* ai)
+{
+    SoloPackFight fight;
+    return ReadSoloPackFight(ai, fight) && SoloPackThreatened(fight, static_cast<int>(ai->GetBot()->GetHealthPct()));
+}
+
+float SoloPackFleeMultiplier::GetValue(Action* action)
+{
+    if (!action || action->getName() != "flee")
+        return 1.0f;
+    SoloPackFight fight;
+    if (!ReadSoloPackFight(ai, fight))
+        return 1.0f;
+    // A feral, retribution or enhancement bot has no "flee" strategy: its run keeps that strategy's gates all the same
+    // (no run while something on it can keep up). The others carry them already.
+    if (!ai->HasStrategy("flee", BotState::BOT_STATE_COMBAT) && FleeMultiplier(ai).GetValue(action) == 0.0f)
+        return 0.0f;
+    bool const meleeClass = bot->GetClass() == CLASS_WARRIOR || bot->GetClass() == CLASS_ROGUE;
+    LastMovement& lastMovement = AI_VALUE(LastMovement&, "last movement");
+    return SoloPackFleeHeld(fight, static_cast<int>(bot->GetHealthPct()), lastMovement.soloFlee,
+        WorldTimer::getMSTime(), !ShouldGrantPoolFlee(sPlayerbotAIConfig.poolMeleeHoldGround, meleeClass)) ? 0.0f : 1.0f;
+}
+
+void SoloPackStrategy::InitCombatMultipliers(std::list<Multiplier*> &multipliers)
+{
+    multipliers.push_back(new SoloPackFleeMultiplier(ai));
+}
+
+void SoloPackStrategy::InitCombatTriggers(std::list<TriggerNode*> &triggers)
+{
+    int const classId = ai->GetBot()->GetClass();
+
+    // One after the other: a tool that cannot be cast (cooldown, already on) leaves the tick to the next one. Above the
+    // medium heals, below the critical ones.
+    auto const add = [](NextAction** rows, char const* name, float relevance)
+    {
+        return NextAction::merge(rows, NextAction::array({ NextAction(name, relevance) }));
+    };
+
+    NextAction** tools = nullptr;
+    float relevance = ACTION_MEDIUM_HEAL + 9;
+    for (char const* name : SoloPackTools(classId))
+    {
+        tools = add(tools, name, relevance);
+        relevance -= 0.5f;
+    }
+    if (tools)
+        triggers.push_back(new TriggerNode("solo pack", tools));
+
+    // Below the flee line: the way out first, then the run.
+    NextAction** escape = nullptr;
+    relevance = ACTION_EMERGENCY + 9.9f;
+    for (char const* name : SoloPackEscapeTools(classId))
+    {
+        escape = add(escape, name, relevance);
+        relevance -= 0.1f;
+    }
+    triggers.push_back(new TriggerNode("solo pack escape", add(escape, "flee", ACTION_EMERGENCY + 9)));
+}
+
 float FleeMultiplier::GetValue(Action* action)
 {
     // Only the basic "flee" action (and its area-debuff twin) is dampened;

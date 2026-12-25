@@ -1017,6 +1017,24 @@ namespace ai
         virtual bool IsActive() override;
     };
 
+    // #1317: a solo bot with a pack on it (its crowd control rows).
+    class SoloPackTrigger : public Trigger
+    {
+    public:
+        SoloPackTrigger(PlayerbotAI* ai) : Trigger(ai, "solo pack") {}
+
+        virtual bool IsActive() override;
+    };
+
+    // #1317: and below the pack's flee line, with run time left (its way out and the run).
+    class SoloPackEscapeTrigger : public Trigger
+    {
+    public:
+        SoloPackEscapeTrigger(PlayerbotAI* ai) : Trigger(ai, "solo pack escape") {}
+
+        virtual bool IsActive() override;
+    };
+
 	class NoPetTrigger : public Trigger
 	{
 	public:

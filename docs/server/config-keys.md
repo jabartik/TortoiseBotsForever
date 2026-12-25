@@ -506,7 +506,7 @@ relates_to:
 | `AiPlayerbot.LogInGroupOnly` | `1` | bool | yes | `ai/playerbot/strategy/Engine.cpp` |
 | `AiPlayerbot.LogValuesPerTick` | `0` | bool | yes | `ai/playerbot/strategy/Engine.cpp` |
 | `AiPlayerbot.FleeingEnabled` | `1` | bool | yes | `ai/playerbot/strategy/actions/MovementActions.cpp` |
-| `AiPlayerbot.PoolMeleeHoldGround` | `0` | bool | yes | `forever/src/slice/SliceAiFactory.cpp` |
+| `AiPlayerbot.PoolMeleeHoldGround` | `0` | bool | yes | `ai/playerbot/strategy/generic/FleeStrategy.cpp`, `forever/src/slice/SliceAiFactory.cpp` |
 | `AiPlayerbot.AltBots` | `0` | bool | yes | `forever/src/host/TbHostAltBots.cpp` |
 | `AiPlayerbot.AltBotsLogoutWithOwner` | `0` | bool | yes | `forever/src/host/TbHostAltBots.cpp` |
 | `AiPlayerbot.BombRunoutDistance` | `30.0` | float | yes | `ai/playerbot/PlayerbotAIConfig.cpp`, `ai/playerbot/strategy/values/PartyMemberToDispel.cpp`, `forever/src/host/TbRaidReactions.cpp` +1 more |

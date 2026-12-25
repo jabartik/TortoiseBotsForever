@@ -29,6 +29,8 @@
 #include "playerbot/FollowDrinkHoldPolicy.h"
 #include "playerbot/ForceRebuffPolicy.h"
 #include "GenericTriggers.h"
+#include "playerbot/strategy/generic/FleeStrategy.h"   // #1317: the solo pack reader
+#include "playerbot/strategy/values/LastMovementValue.h"
 #include "host/run/TbRunPlan.h"   // #1265: the run's member recall
 #include "playerbot/policy/combat/RunRecallPolicy.h"
 #include "Group.h"
@@ -528,6 +530,19 @@ bool CriticalHealthNoMasterTrigger::IsActive()
     if (TortoiseBots::BotCommands::IsRunTankInInstance(bot))
         return false;
     return !ai->IsInPvp();
+}
+
+bool SoloPackTrigger::IsActive()
+{
+    return SoloPackHoldsAdd(ai);
+}
+
+bool SoloPackEscapeTrigger::IsActive()
+{
+    SoloPackFight fight;
+    if (!ReadSoloPackFight(ai, fight) || !SoloPackFleeDue(fight, static_cast<int>(bot->GetHealthPct())))
+        return false;
+    return !SoloFleeTimeSpent(AI_VALUE(LastMovement&, "last movement").soloFlee, WorldTimer::getMSTime());
 }
 
 bool OutNumberedTrigger::IsActive()

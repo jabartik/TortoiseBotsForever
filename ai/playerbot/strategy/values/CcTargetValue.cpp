@@ -8,6 +8,7 @@
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "PossibleAttackTargetsValue.h"
 #include "PeriodicDamageAura.h"
+#include "playerbot/strategy/generic/FleeStrategy.h"   // #1317: the solo pack reader
 #include "CcMarkHoldPolicy.h"
 #include "playerbot/BossPlanTarget.h"
 #include "playerbot/GroupMembers.h"
@@ -228,7 +229,12 @@ public:
         float minDistance = ai->GetRange("spell");
         Group* group = bot->GetGroup();
         if (!group)
+        {
+            // #1317: a solo bot with a pack on it holds one of the other mobs on it (not one a tick would free).
+            if (ai::SoloPackHoldsAdd(ai) && creature->GetVictim() == bot && !(BreaksOnTick() && TicksDamage(creature)))
+                result = creature;
             return;
+        }
 
         if (AI_VALUE(uint8,"aoe count") > 2)
         {
