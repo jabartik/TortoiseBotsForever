@@ -171,7 +171,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | [Queue settings](server/settings/queues.md) | Dungeon-fill intervals and battleground parameters. |
 | [Performance settings](server/settings/performance.md) | Tick budgets, activity and core tuning. |
 | [Logging settings](server/settings/logging.md) | Module log level, action logs, traces and telemetry. |
-| [Hire gear sets](reference/hire-gear.md) | Generated level-60 hire sets from the Turtle-era generator; the Forever build has no hire system. |
+| [Hire gear sets](reference/hire-gear.md) | Generated level-60 hire sets from the Turtle-era generator, with Turtle item links; for hiring on Forever see [Hiring](server/settings/hiring.md). |
 
 ## Developers
 
