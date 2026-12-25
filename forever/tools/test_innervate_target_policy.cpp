@@ -68,6 +68,34 @@ int main()
         ++passed;
     }
 
+    // 6. A member about to die gets no Innervate, herself included; the next one does.
+    {
+        std::vector<ai::InnervateCandidate> candidates = {
+            { 1, false, true, true, 3,  true, false, false, true  },  // Healer dry and about to die
+            { 2, true,  true, true, 8,  true, false, false, true  },  // Self about to die
+            { 3, false, true, true, 20, true, false, false, false },  // Healer low and well
+        };
+        assert(ai::PickInnervateTarget(candidates, 25) == 3);
+        candidates.pop_back();
+        assert(ai::PickInnervateTarget(candidates, 25) == 0);
+        ++passed;
+    }
+
+    // 7. Five (one tank, one healer) and a raid of forty (four tanks, ten healers): the driest healer of them all.
+    for (int size : { 5, 40 })
+    {
+        int const healers = size == 5 ? 1 : 10;
+        std::vector<ai::InnervateCandidate> candidates;
+        for (int i = 1; i <= size; ++i)
+        {
+            bool const healer = i <= healers;
+            candidates.push_back({ static_cast<std::uint64_t>(i), i == size, healer, true,
+                static_cast<std::uint8_t>(healer ? 24 - i : 1), true, false, false, false });
+        }
+        assert(ai::PickInnervateTarget(candidates, 25) == static_cast<std::uint64_t>(healers));
+        ++passed;
+    }
+
     std::cout << "PASS: test_innervate_target_policy (" << passed << " checks, 0 failed)\n";
     return 0;
 }
