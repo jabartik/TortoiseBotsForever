@@ -30,18 +30,23 @@ Warlocks provide sustained Shadow and Fire DPS through curses, damage-over-time 
 - Spreads *Corruption*, *Siphon Life*, and *Immolate* across secondary attackers under the AoE strategy.
 - Channels *Wrack* between DoT refreshes; while it channels, *Corruption*, *Siphon Life* and *Bane of Agony* tick faster.
 - Uses *Life Tap* (own health) to replenish mana.
-- Channels *Drain Life* for self-sustain and *Drain Soul* on dying enemies (at or below 20% health) to harvest shards.
+- When dealing damage, saves *Drain Life* for low health. Channels *Drain Soul* at or below 20% enemy health for shards.
 
 ### Demonology
 - Summons resilient demons, links damage via *Soul Link* (out of combat, and again after a demon is resummoned in a fight), and utilizes *Demonic Sacrifice* in raids.
 - Maintains *Immolate* while casting *Shadow Bolt* fillers. *Corruption* upkeep runs through the shared warlock rotation.
+- Uses *Drain Life* between DoT refreshes below 25% mana if health is too low to tap and the target is above 15% health.
 - Channels *Health Funnel* when the active demon falls below 50% health in combat, provided personal health exceeds 60%.
 - Burns the *Fel Domination* cooldown to summon a replacement demon during combat if the active pet dies (Demonology kit only).
 
 ### Destruction
-- Defaults to *Curse of the Elements* once trained, *Curse of Agony* before that (gated by the spellbook, no level check in the bot). The curse outranks *Immolate*, so the curse — not Immolate — lands first.
+- When dealing damage, keeps *Bane of Agony* on the main target and adds *Curse of the Elements* once learned.
+  Both take priority over *Immolate*.
 - Delivers burst damage using *Conflagrate* (only while Immolate ticks with 7 seconds or less left) and *Shadowburn*.
-- Casts *Bane of Havoc* on the healthiest second mob by health percentage when two or more are in spell range, the current target has at least 30% health and that mob at least 40%, carries no crowd control and no Agony or Doom of this warlock; it never recasts while a Bane is already out. Curses share one slot, so the *Curse of Agony* spread leaves a Bane in place.
+- Casts *Bane of Havoc* on the healthiest second mob by health percentage when two or more are in spell range.
+  The main target needs at least 30% health and the second at least 40%. The second must be free of crowd control
+  and of the warlock's own Agony or Doom. The warlock waits until its active Havoc expires before casting it again.
+  Agony, Doom and Havoc share a Bane slot, so Agony spread leaves a Bane in place.
 - Casts *Incinerate* as the primary nuke (extra damage while Immolate ticks) and *Shadow Bolt* before Incinerate is learned and against fire-immune enemies. Channels *Rain of Fire* on packs of 3 or more clustered enemies. *Shadowburn* fires through the shared warlock rotation on dying targets.
 - Cancels *Rain of Fire* channels if fewer than 2 enemies (not counting immune ones) remain in the target area, a mob under the party's crowd control stands in it (8 yards plus 2, or plus 5 for a sheep), or no enemy that fights the group has stood in it for 1 second; the channel is looked at every half second. *Rain of Fire* is not started while an enemy the group is not fighting yet stands inside the blast plus 2 yards.
 

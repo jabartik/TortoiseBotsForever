@@ -390,6 +390,13 @@ namespace ai
         bool IsActive() override;
     };
 
+    class DrainLifeForTapTrigger : public Trigger
+    {
+    public:
+        DrainLifeForTapTrigger(PlayerbotAI* ai) : Trigger(ai, "drain life for tap") {}
+        bool IsActive() override;
+    };
+
     // Donor-parity top-up band (WAR-5): mana below 85% with safe health,
     // queued as a pre-tap out of combat only. Never a combat row: engine
     // defaults land at relevance-200, so any combat row would preempt the

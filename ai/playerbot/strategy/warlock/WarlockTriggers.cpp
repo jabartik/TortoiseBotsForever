@@ -315,6 +315,18 @@ bool LifeTapTrigger::IsActive()
     return TortoiseBots::WarlockCombatTapAllowed(true, bot->GetPower(POWER_MANA), cost);
 }
 
+bool DrainLifeForTapTrigger::IsActive()
+{
+    if (AI_VALUE2(uint8, "mana", "self target") >= 25 ||
+        AI_VALUE2(uint8, "health", "self target") > sPlayerbotAIConfig.lowHealth ||
+        !ai->HasSpell("life tap"))
+        return false;
+
+    Unit* target = AI_VALUE(Unit*, "current target");
+    return target && target->GetHealthPct() > 15 &&
+        ai->CanCastSpell("drain life", target, 0, nullptr, true);
+}
+
 bool LifeTapTopUpTrigger::IsActive()
 {
     TortoiseBots::WarlockTapInputs inputs;
