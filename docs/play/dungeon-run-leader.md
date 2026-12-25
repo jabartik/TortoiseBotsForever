@@ -792,11 +792,12 @@ A plan whose map, creature, object or item this world's database does not have, 
 
 To check a plan offline, run `python3 forever/tools/plan_scout.py --plan <plan> --out <directory>`.
 C11 reports pull unit rows with no fixed spawn as hints. It also hints when a pull has only targets with no fixed
-spawn, some have no unit rows, and there is no preceding event wait. It looks past movement and rest rows for an
-object wait, a proof of an object's use, or a hold for the targets or an event condition. A `wait_clear` can finish
-with an empty area. The spawn list cannot tell when a creature appears during a run. Spawn rows count even when
-their creatures appear only in a random group or during an event. A boss row with pull-only stand-pull flags is a
-hit because the loader refuses it. The basic stand-pull flag is valid on a boss row.
+spawn, some have no unit rows, and the plan can move on before they appear. Loot immediately before the pull can
+trigger the spawn. A units hold immediately after the pull can wait and fight if it covers those targets. The
+scout also looks back past movement and rest for an object wait, proof of an object's use, or a hold for the
+targets or an event condition. A `wait_clear` can finish with an empty area. The spawn list cannot tell when a
+creature appears or which event summons it. Spawn rows count even when their creatures appear only in a random
+group or during an event. Repeated C11 hints list all affected sequences on one line and rank below other checks.
 
 ### Cost
 

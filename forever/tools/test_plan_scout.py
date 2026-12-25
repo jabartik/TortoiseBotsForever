@@ -929,18 +929,62 @@ class C11Tests(unittest.TestCase):
         self.assertIn('no fixed spawn', f.detail)
         self.assertIn('may pass empty', f.detail)
 
-    def test_boss_refuses_pull_only_stand_flags(self):
+    def test_boss_loader_refusals_are_not_reported(self):
         self.steps[(1, 3)] = step('move', 10, 0)
         for flag in (128, 1048576, 16777216, 67108864, 536870912, 2147483648):
             with self.subTest(flag=flag):
                 self.steps[(1, 4)] = step('boss', 15, 0, flags=STAND | flag, entry=101)
-                findings = self.c11()
-                self.assertEqual(len(findings), 1)
-                f = findings[0]
-                self.assertEqual((f.leg, f.seq, f.kind, f.severity), (1, 4, 'boss', 'hit'))
-                self.assertIn('stand-pull', f.detail)
+                self.assertEqual(self.c11(), [])
         self.steps[(1, 4)]['flags'] = STAND
         self.assertEqual(self.c11(), [])
+
+    def test_loot_immediately_before_pull_keeps_it_quiet(self):
+        self.steps[(1, 2)] = step('move', 10, 0)
+        self.steps[(1, 3)] = step('loot', 10, 0, entry=900)
+        self.assertEqual(self.c11(), [])
+        self.steps[(1, 1)] = self.steps[(1, 3)]
+        self.steps[(1, 3)] = step('move', 10, 0)
+        self.assertEqual(len(self.c11()), 1)
+
+    def test_next_units_hold_for_same_targets_keeps_pull_quiet(self):
+        hold = dict(step('hold', 10, 0), entries='101')
+        self.steps[(1, 5)] = hold
+        self.assertEqual(self.c11(), [])
+        self.steps[(1, 4)]['entries'] = '101,102'
+        self.assertEqual(len(self.c11()), 1)
+        self.steps[(1, 4)]['entries'] = '101'
+        for flag in (8, 16, 32768, 1073741824):
+            with self.subTest(flag=flag):
+                self.steps[(1, 5)] = dict(hold, flags=flag)
+                self.assertEqual(len(self.c11()), 1)
+        self.steps[(1, 5)] = step('move', 10, 0)
+        self.steps[(1, 6)] = hold
+        self.assertEqual(len(self.c11()), 1)
+
+    def test_same_finding_is_reported_once_with_seq_list(self):
+        self.steps[(1, 7)] = dict(self.steps[(1, 4)])
+        self.steps[(2, 0)] = dict(self.steps[(1, 4)])
+        self.steps[(1, 8)] = dict(self.steps[(1, 4)], entries='102')
+        findings, meta = run_scout(self.steps, (), ())
+        summary = S.summary_text('fixture', findings, self.steps, meta)
+        self.assertIn('- C11: 2 (', summary)
+        self.assertIn('leg 1 seq 4, 7; leg 2 seq 0', summary)
+        self.assertTrue(summary.endswith('## Step ranges with no finding\n(none)\n'))
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'scout.tsv')
+            S.write_tsv(path, findings)
+            with open(path, encoding='utf-8') as f:
+                rows = [line for line in f if '\tC11\t' in line]
+        self.assertEqual(len(rows), 2)
+        self.assertIn('leg 1 seq 4, 7; leg 2 seq 0', rows[0])
+
+    def test_other_checks_hits_rank_above_c11_hints(self):
+        findings, meta = run_scout(self.steps, (), ())
+        for check in ('C10', 'C8', 'C9', 'C2'):
+            findings.append(findings[0]._replace(check=check, severity='hit', margin=1.0))
+        summary = S.summary_text('fixture', findings, self.steps, meta)
+        ranked = [line.split()[8:10] for line in summary.splitlines() if line.startswith('- step ')]
+        self.assertEqual(ranked, [['C10', 'hit'], ['C8', 'hit'], ['C9', 'hit'], ['C2', 'hit'], ['C11', 'info']])
 
     def test_fixed_spawn_keeps_pull_quiet(self):
         self.assertEqual(self.c11(spawns=[spawn(1, 101, 10, 0, 0)]), [])
