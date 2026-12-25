@@ -3,6 +3,7 @@
 #include "playerbot/ServerFacade.h"
 #include "playerbot/strategy/generic/PullStrategy.h"
 #include "playerbot/strategy/values/TargetValue.h"
+#include "playerbot/strategy/values/TankTargetValue.h"   // BoundKillFirstBoss
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/BossTacticsMgr.h"
 #include "playerbot/DungeonPlanMgr.h"
@@ -91,6 +92,8 @@ WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
         bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_4), bot->HasSpell(WARRIOR_TACTICAL_MASTERY_RANK_5));
     // Only a tank rescue in combat reads it; computed once, after the cheap exits.
     bool const tankHoldsBoss = inCombat && isTank && rescueTarget && TankHoldsBoss(ai, bot);
+    // A bound tank charges at nothing but the kill-first boss.
+    Unit* const boundBoss = isTank ? BoundKillFirstBoss(ai, bot) : nullptr;
     Map* map = bot->GetMap();
     bool const inInstance = map && (map->IsDungeon() || map->IsRaid());
 
@@ -103,6 +106,8 @@ WarriorGapCloser ai::DecideWarriorGapCloser(PlayerbotAI* ai, Unit** chosen)
             !sServerFacade.IsHostileTo(bot, unit))
             continue;
         if (std::find(units.begin(), units.end(), unit) != units.end())
+            continue;
+        if (boundBoss && unit != boundBoss)
             continue;
         // The pre-placed receiver's chase hold (DungeonRunSeekMeetPrePlaceHold, walk 59 F5): no Intercept or Charge
         // (and no stance swap for one) onto the anchored boss once its pre-place walk began.
