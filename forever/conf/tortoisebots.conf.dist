@@ -2257,6 +2257,20 @@ TortoiseBots.Run.ChasePathCache = 1
 TortoiseBots.Run.StandPullAwayLocate = 0
 
 #
+#    TortoiseBots.Run.StandPullLeaveLaterRow
+#        Description: When a stand-pull row's own formations have every own spawn of the row read dead and a living
+#                     member belongs to a unit row of a later step (its spawn exact-matched there), out of combat and
+#                     not evading, that formation is left to the later row: the away wait and the away-formation check
+#                     skip it and the row's ordinary clear rules decide, instead of waiting for the later row's unit.
+#                     A member not loaded or not read keeps the wait. A run event `leave-later` names the spawn and the
+#                     later row once per row. Off keeps today's wait. Re-read on .reload config; a running run uses the
+#                     new value on its next tick.
+#        Default:     0
+#
+
+TortoiseBots.Run.StandPullLeaveLaterRow = 0
+
+#
 #    TortoiseBots.Run.BodyPullFloorFilter
 #        Description: On a body-pull row's way scan and the tank's outbound walk route check, an idle unit more than 6 yd
 #                     above or below the scanned step-off point that neither a direct sight line nor a navmesh route

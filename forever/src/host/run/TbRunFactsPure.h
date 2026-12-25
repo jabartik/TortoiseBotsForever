@@ -2439,6 +2439,22 @@ inline std::size_t FillStandPatrols(Facts& f, const DungeonRun::Run& r, float ro
 }
 
 // ---- a stand-pull pull row's own formations (#942) ----
+// One configured member of a stand-pull row's formation, read raw by the host for TortoiseBots.Run.StandPullLeaveLaterRow
+// (FillStandPullOwn decides). `read` false: no body on the map and no respawn pending (not loaded or not read). `laterRow`
+// is a matched unit row of a later step assigning this spawn (fx::LaterRowAssignsSpawn).
+struct StandPullOwnMemberObs
+{
+    std::uint32_t spawnId = 0;
+    std::uint32_t entry = 0;
+    bool read = false;
+    bool alive = false;
+    bool inCombat = false;
+    bool evading = false;
+    bool laterRow = false;
+    std::uint8_t laterLeg = 0;
+    std::uint16_t laterSeq = 0;
+};
+
 // One DB spawn of a stand-pull pull row (its exactly matched spawns, and the spawns of its entries whose spawn point lies
 // in its radius + kSpawnOwnTolYd), resolved on the map by spawn id: the formation its creature walks in (FormationOf) and
 // whether that formation has a member alive. A spawn the map does not hold (its body gone) is not listed.
@@ -2460,6 +2476,13 @@ struct StandPullOwnObs
     // configured formation is VisibleOrUnknown (a living member visible or not loaded): not read. No formation of the
     // row is listed stealthed while one is, since its members may be visible (FillStandPullOwn).
     bool unread = false;
+    // The own spawn this observation is for (ownSpawn: an observation of the row's own spawn, not a locate escort or
+    // the living member the despawned-spawn formation stealth read observes).
+    std::uint32_t spawnId = 0;
+    bool ownSpawn = false;
+    // The formation's configured members and their raw read this tick (TortoiseBots.Run.StandPullLeaveLaterRow); empty:
+    // the key is off or the formation's members were not read.
+    std::vector<StandPullOwnMemberObs> members;
     // A living body of the formation for the off-lap locate: its run handle, entry, position and pull eligibility. The
     // row's own living creature when it stands, else a living group member when the request asks for the formation.
     std::uint64_t bodyGuid = 0;
@@ -2589,7 +2612,6 @@ inline void FillStandPullOwn(Facts& f, DungeonRun::Run const& run, std::vector<S
     bool anyUnread = false;
     for (StandPullOwnObs const& o : seen)
         anyUnread = anyUnread || o.unread;
-    f.standPullOwnUnread = f.standPullOwnUnread || anyUnread; // the stealth bait: no formation is dead on an unread own spawn
     for (StandPullOwnObs const& o : seen)
     {
         // The formation's own read (formationStealthed: every configured member accounted for, the living ones stealthed and out
@@ -2671,6 +2693,72 @@ inline void FillStandPullOwn(Facts& f, DungeonRun::Run const& run, std::vector<S
         body.maxHealth = pick->maxHealth;
         f.standPullOwnBodies.push_back(body);
     }
+    // TortoiseBots.Run.StandPullLeaveLaterRow: a formation whose own spawns of the row are all read dead while every
+    // configured member is read and every living member belongs to a unit row of a later step (laterRow), out of combat
+    // and not evading. A member not loaded or not read lists no formation. One fact per living member left.
+    bool hasOwn = false;
+    bool allOwnDead = true;
+    for (StandPullOwnObs const& o : seen)
+        if (o.ownSpawn)
+        {
+            hasOwn = true;
+            if (o.bodyAlive || (o.unread && (!o.formation || o.members.empty())))
+                allOwnDead = false;
+        }
+    if (hasOwn && allOwnDead)
+    {
+        for (StandPullOwnObs const& o : seen)
+        {
+            if (!o.ownSpawn || !o.formation || o.members.empty())
+                continue;
+            if (std::any_of(f.standPullOwnLaterRow.begin(), f.standPullOwnLaterRow.end(),
+                    [&](DungeonRun::StandPullLaterRowFact const& have) { return have.formation == o.formation; }))
+                continue;
+            bool ok = true;
+            bool anyLiving = false;
+            std::vector<DungeonRun::StandPullLaterRowFact> rows;
+            for (StandPullOwnMemberObs const& m : o.members)
+            {
+                if (!m.read)
+                {
+                    ok = false;
+                    break;
+                }
+                if (!m.alive)
+                    continue;
+                anyLiving = true;
+                if (!m.laterRow || !m.spawnId || m.inCombat || m.evading)
+                {
+                    ok = false;
+                    break;
+                }
+                DungeonRun::StandPullLaterRowFact row;
+                row.formation = o.formation;
+                row.spawnId = m.spawnId;
+                row.entry = m.entry;
+                row.leg = m.laterLeg;
+                row.seq = m.laterSeq;
+                rows.push_back(row);
+            }
+            if (!ok || !anyLiving)
+                continue;
+            for (DungeonRun::StandPullLaterRowFact const& row : rows)
+                f.standPullOwnLaterRow.push_back(row);
+        }
+    }
+    // An unread own observation whose formation is fully read and left to a later row is no longer unresolved; any
+    // other unread observation keeps the unseen completion hold and the stealth bait wait.
+    bool unresolved = false;
+    for (StandPullOwnObs const& o : seen)
+        if (o.unread)
+        {
+            bool const resolved = o.ownSpawn && o.formation && !o.members.empty() &&
+                std::any_of(f.standPullOwnLaterRow.begin(), f.standPullOwnLaterRow.end(),
+                    [&](DungeonRun::StandPullLaterRowFact const& row) { return row.formation == o.formation; });
+            if (!resolved)
+                unresolved = true;
+        }
+    f.standPullOwnUnread = f.standPullOwnUnread || unresolved;
 }
 
 // ---- who hurt the party lately (UnitFact::reachesTarget) ----

@@ -517,6 +517,17 @@ struct StandPullOwnBody
     std::uint32_t maxHealth = 0;
 };
 
+// One living member of a stand-pull row's own formation left to a later plan row (TortoiseBots.Run.StandPullLeaveLaterRow):
+// the member's spawn, its entry and the later unit row's (leg, seq).
+struct StandPullLaterRowFact
+{
+    std::uint64_t formation = 0;
+    std::uint32_t spawnId = 0;
+    std::uint32_t entry = 0;
+    std::uint8_t leg = 0;
+    std::uint16_t seq = 0;
+};
+
 // Point-to-segment distance in 3D: a stand beside a loop's leg is as close to the patrol as one beside a waypoint.
 inline float StandClearSegmentYd(float ax, float ay, float az, float bx, float by, float bz, float px, float py,
     float pz)
@@ -3191,6 +3202,10 @@ struct Facts
     // loaded dead body whose formation has a visible or unloaded member: fx::StandPullOwnObs::unread): then no formation is
     // known dead or stealthed this tick, and the unseen stand-pull completion holds and the stealth bait waits on.
     bool standPullOwnUnread = false;
+    // TortoiseBots.Run.StandPullLeaveLaterRow: formations whose own spawns are all read dead and whose every living
+    // member's spawn is on a unit row of a later step (fx::LaterRowAssignsSpawn), out of combat and not evading; a
+    // member not loaded or not read keeps its formation out. One fact per living member left to a later row.
+    std::vector<StandPullLaterRowFact> standPullOwnLaterRow;
 
     // The pack-cleared gate (AiPlayerbot.DungeonRunPackClearMarginYd; 0: off, every list below empty).
     std::vector<UnitFact> packResidue; // living units of a pull step's entries outside its radius, 2D within
@@ -3906,7 +3921,7 @@ struct Run
     // names each of its steps so a live run is never silent about it (#904).
     struct EventNote
     {
-        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-ahead-blocked | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | pull-cancelled | pull-no-answer | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped | hook | hazard-rest | hazard-rest-end | kill-order | late-answer-dropped
+        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-ahead-blocked | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | pull-cancelled | pull-no-answer | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped | hook | hazard-rest | hazard-rest-end | kill-order | late-answer-dropped | leave-later
         std::string why;  // the line the glue writes
     };
     std::vector<EventNote> runEvents;
@@ -4957,6 +4972,8 @@ struct Run
     bool standPullAwayCheckPending = false;
     std::string standPullAwayWhy;
     bool standPullAwayRegroupEvent = false; // this step's stand-pull-away-regroup event went out (ResetStep clears it)
+    // Leave-later (TortoiseBots.Run.StandPullLeaveLaterRow): the step whose leave-later event went out (once per row).
+    std::size_t standPullLeaveLaterStep = static_cast<std::size_t>(-1);
     std::uint32_t patrolWaitMs = 0; // a pull step: time spent waiting for a patroller outside the radius (WaitForPatroller)
     std::uint32_t packRepulls = 0;  // ... and residue pulls this step (PackResidueTick)
     std::uint64_t residuePullGuid = 0; // ... the residue unit the pull out now is for (0: a step unit's, or none)
@@ -37107,11 +37124,24 @@ inline bool StandPullAwayPullTick(Run& r, const Facts& f, std::uint32_t dt, std:
     return false;
 }
 
+// TortoiseBots.Run.StandPullLeaveLaterRow: whether `formation` is left to a later row (Facts::standPullOwnLaterRow: its
+// own spawns are all read dead while every living member belongs to a unit row of a later step, out of combat and not
+// evading). The away wait and the away-formation check skip it; the row's ordinary clear rules then decide.
+inline bool StandPullOwnLeftToLaterRow(const Facts& f, std::uint64_t formation)
+{
+    if (!formation || !Tuning().standPullLeaveLaterRow)
+        return false;
+    for (const StandPullLaterRowFact& row : f.standPullOwnLaterRow)
+        if (row.formation == formation)
+            return true;
+    return false;
+}
+
 // Whether an own formation is alive out of the read (an away formation StandPullAwayWait has something to wait for).
 inline bool StandPullHasAwayFormation(const Run& r, const Facts& f)
 {
     for (std::uint64_t formation : f.standPullOwnAlive)
-        if (formation && !StandPullFormationListedIn(r, f, formation))
+        if (formation && !StandPullOwnLeftToLaterRow(f, formation) && !StandPullFormationListedIn(r, f, formation))
             return true;
     return false;
 }
@@ -37160,6 +37190,11 @@ inline StandPullAwayOutcome StandPullAwayWait(Run& r, const Facts& f, std::uint3
     {
         if (!formation)
             continue;
+        if (StandPullOwnLeftToLaterRow(f, formation))
+        {
+            why += "; " + GuidArg(formation) + " left to a later row";
+            continue;
+        }
         const char* listedIn = StandPullFormationListedIn(r, f, formation);
         if (listedIn)
         {
@@ -40033,7 +40068,12 @@ TB_RUN_FN bool SharedRowHasOpenUnits(const Run& r, const Facts& f)
     for (const UnitFact& u : f.patrollers)
         if (PatrollerToWaitFor(r, f, u))
             return true;
-    return !f.standPullOwnAlive.empty() || f.standPullOwnUnread;
+    if (f.standPullOwnUnread)
+        return true;
+    for (std::uint64_t formation : f.standPullOwnAlive)
+        if (!StandPullOwnLeftToLaterRow(f, formation))
+            return true;
+    return false;
 }
 
 // Whether every unit a stand-pull pull row owns by spawn is recorded dead: its own
@@ -40055,8 +40095,11 @@ inline bool StandPullOwnSpawnsDead(const Run& r, const Facts& f, const PlanStep&
     for (const UnitFact& u : f.patrollers)
         if (PatrollerToWaitFor(r, f, u))
             return false;
-    if (!f.standPullOwnAlive.empty() || f.standPullOwnUnread)
+    if (f.standPullOwnUnread)
         return false;
+    for (std::uint64_t formation : f.standPullOwnAlive)
+        if (!StandPullOwnLeftToLaterRow(f, formation))
+            return false;
     for (const OwnUnitFact& u : f.stepFightUnits)
     {
         if (StepFightUnitForeign(r, f, u) || StepFightReleasedForeign(r, f, u))
@@ -41303,6 +41346,20 @@ inline bool StealthBaitTick(Run& r, const Facts& f, const PlanStep& s, std::uint
 inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vector<std::uint32_t>& killOrder,
     std::uint32_t dt, std::string& order)
 {
+    // TortoiseBots.Run.StandPullLeaveLaterRow: name once per row the living members left to later rows, so a trace
+    // shows which spawn went where.
+    if (Tuning().standPullLeaveLaterRow && StandPullPullRow(r) && !f.standPullOwnLaterRow.empty() &&
+        r.standPullLeaveLaterStep != r.step)
+    {
+        r.standPullLeaveLaterStep = r.step;
+        Run::EventNote event;
+        event.name = "leave-later";
+        event.why = "stand pull step " + std::to_string(r.step + 1) + ":";
+        for (const StandPullLaterRowFact& row : f.standPullOwnLaterRow)
+            event.why += " spawn " + std::to_string(row.spawnId) + " (" + std::to_string(row.entry) + ") left to later row " +
+                std::to_string(row.leg) + ":" + std::to_string(row.seq);
+        r.runEvents.push_back(event);
+    }
     // The stealth bait of a flagged row, for the row's own team only (another team's row is skipped below, as any other pack is):
     // its walk and hold, or its pass. A bait left this tick (its formation read visible) ran the player gate with its exemption:
     // a player far from the lead bot holds the pull here, and the gate runs again next tick without the exemption.

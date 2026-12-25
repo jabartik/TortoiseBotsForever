@@ -3535,6 +3535,59 @@ public:
                     return;
             formationRows.push_back(FormationRow{ formation, leaderSpawn, formationStealthed });
         };
+        // TortoiseBots.Run.StandPullLeaveLaterRow: the spawns a matched unit row of a later step assigns (fx::LaterRowAssignsSpawn),
+        // and each formation member's raw read; FillStandPullOwn applies the rule. Nothing is read with the key off.
+        bool const leaveLater = DungeonRun::Tuning().standPullLeaveLaterRow;
+        std::unordered_map<std::uint32_t, std::pair<std::uint8_t, std::uint16_t>> laterRowOf;
+        if (leaveLater && run.plan && _c.map && _c.map->GetId() == run.plan->map)
+            if (std::shared_ptr<PlanCheck const> held = CheckPlanOnMap(run.plan->name, _c.map, false))
+            {
+                std::unordered_map<std::uint32_t, ai::PlanStep const*> stepOfRow;
+                for (ai::PlanStep const& planStep : run.plan->steps)
+                    stepOfRow[(std::uint32_t(planStep.leg) << 16) | planStep.seq] = &planStep;
+                for (UnitCheck const& unitRow : held->units)
+                {
+                    auto const row = stepOfRow.find((std::uint32_t(unitRow.leg) << 16) | unitRow.seq);
+                    if (fx::LaterRowAssignsSpawn(step, row == stepOfRow.end() ? nullptr : row->second,
+                            unitRow.result == UnitResult::Matched, unitRow.spawnId, _f.team))
+                        laterRowOf.emplace(unitRow.spawnId, std::make_pair(unitRow.leg, unitRow.seq));
+                }
+            }
+        std::map<std::uint32_t, std::vector<fx::StandPullOwnMemberObs>> readMemberCache;
+        auto readMembers = [&](std::uint32_t leaderSpawn) -> std::vector<fx::StandPullOwnMemberObs> const&
+        {
+            auto it = readMemberCache.find(leaderSpawn);
+            if (it != readMemberCache.end())
+                return it->second;
+            std::vector<fx::StandPullOwnMemberObs> members;
+            if (leaveLater && leaderSpawn)
+                for (std::uint32_t member : FormationMembers(leaderSpawn))
+                {
+                    fx::StandPullOwnMemberObs m;
+                    m.spawnId = member;
+                    if (Creature* const body = _c.map->GetCreatureBySpawnId(member))
+                    {
+                        m.read = true;
+                        m.entry = body->GetEntry();
+                        m.alive = body->IsAlive();
+                        if (m.alive)
+                        {
+                            m.inCombat = body->IsInCombat();
+                            m.evading = body->IsInEvadeMode();
+                        }
+                    }
+                    else if (_c.map->GetCreatureRespawnTime(member) > GameTime::GetGameTime())
+                        m.read = true; // dead, body despawned and a respawn pending
+                    if (auto const later = laterRowOf.find(member); later != laterRowOf.end())
+                    {
+                        m.laterRow = true;
+                        m.laterLeg = later->second.first;
+                        m.laterSeq = later->second.second;
+                    }
+                    members.push_back(m);
+                }
+            return readMemberCache.emplace(leaderSpawn, std::move(members)).first->second;
+        };
         // One observation of a body: its formation, whether it lives, and (a stand-pull pull row only) whether the WHOLE formation is
         // stealthed, read over the configured members (ReadFormationStealth), once per formation. A dead body (a corpse still
         // loaded) takes the same read, so a surviving stealthed escort counts whether the corpse is loaded or gone.
@@ -3564,9 +3617,11 @@ public:
                 it = membersOf.emplace(leader, FormationMembers(leader)).first;
             return it->second;
         };
-        auto observe = [&](Creature* creature)
+        auto observe = [&](Creature* creature, std::uint32_t ownSpawnId, bool ownSpawn)
         {
             fx::StandPullOwnObs o;
+            o.spawnId = ownSpawnId;
+            o.ownSpawn = ownSpawn;
             o.formation = FormationOf(_c, creature);
             CreatureGroup* const group = creature->GetFormation();
             o.alive = group ? group->HasAliveMembers() : creature->IsAlive();
@@ -3611,6 +3666,8 @@ public:
                 noteFormation(leader);
                 if (leader && o.formation)
                     noteFormationRow(o.formation, leader, o.formationStealthed);
+                if (leaveLater && leader)
+                    o.members = readMembers(leader);
             }
             out.push_back(o);
         };
@@ -3619,7 +3676,7 @@ public:
             if (FormationInfo const* formation = sFormationMgr->GetFormationInfo(spawnId))
                 noteFormation(std::uint32_t(formation->LeaderSpawnId));
             if (Creature* creature = _c.map->GetCreatureBySpawnId(spawnId))
-                observe(creature);
+                observe(creature, spawnId, true);
             else if (_c.map->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime())
             {
                 // Dead, its body despawned (respawn pending): its configured formation still counts (ReadFormationStealth, the
@@ -3637,6 +3694,13 @@ public:
                         {
                             fx::StandPullOwnObs o;
                             o.unread = true;
+                            o.spawnId = spawnId;
+                            o.ownSpawn = true;
+                            if (leaveLater)
+                            {
+                                o.formation = kFormationSpawnTag | std::uint64_t(leader);
+                                o.members = readMembers(leader);
+                            }
                             out.push_back(o);
                         }
                         else if (state == FormationStealth::AllStealthed)
@@ -3645,7 +3709,7 @@ public:
                                 if (Creature* alive = _c.map->GetCreatureBySpawnId(member))
                                     if (alive->IsAlive())
                                     {
-                                        observe(alive);
+                                        observe(alive, member, false);
                                         break;
                                     }
                         }
@@ -3655,6 +3719,10 @@ public:
                             // for the row's own spawn, even when no living body is left to observe.
                             fx::StandPullOwnObs o;
                             o.formation = kFormationSpawnTag | std::uint64_t(leader);
+                            o.spawnId = spawnId;
+                            o.ownSpawn = true;
+                            if (leaveLater)
+                                o.members = readMembers(leader);
                             out.push_back(o);
                         }
                     }
@@ -3664,6 +3732,8 @@ public:
                         // the spawn tag so the completion has positive evidence without a living body.
                         fx::StandPullOwnObs o;
                         o.formation = kFormationSpawnTag | std::uint64_t(spawnId);
+                        o.spawnId = spawnId;
+                        o.ownSpawn = true;
                         out.push_back(o);
                     }
                 }
@@ -3674,6 +3744,8 @@ public:
                 // stealthed (fx::FillStandPullOwn lists no formation stealthed while one is unread).
                 fx::StandPullOwnObs o;
                 o.unread = true;
+                o.spawnId = spawnId;
+                o.ownSpawn = true;
                 out.push_back(o);
             }
         }
@@ -3716,6 +3788,7 @@ public:
                         continue;
                     fx::StandPullOwnObs m;
                     m.formation = row.formation;
+                    m.spawnId = member;
                     m.alive = m.bodyAlive = true;
                     m.stealthed = IsStealthed(alive);
                     m.inCombat = alive->IsInCombat();
