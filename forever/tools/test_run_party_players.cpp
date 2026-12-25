@@ -232,8 +232,18 @@ static void TestJudge()
     p = pp::JudgeParty(kPlayerBound, {Binder(pp::Presence::LoggedOut), Stranger(pp::Presence::LoggedOut)});
     CHECK(p.verdict == pp::Verdict::Stranger && p.member.name == "Nox");
     p = pp::JudgeParty(kPlayerBound, {OfflineBot(), Binder()});
-    CHECK(p.verdict == pp::Verdict::Stranger && pp::Waits(p) && Has(pp::WaitNote(kPlayerBound, p), "`/uninvite Grimbot`"));
-    CHECK(!Has(pp::WaitNote(kPlayerBound, p), "is not the player whose binding"));
+    CHECK(p.verdict == pp::Verdict::Stranger && pp::Waits(p));
+    for (pp::Member const& member : {OfflineBot(), Stranger(pp::Presence::BetweenMaps)})
+    {
+        std::string const note = pp::WaitNote(kPlayerBound, pp::JudgeParty(kPlayerBound, {member, Binder()}));
+        CHECK(note.find(member.name + " is still in the party but out of the world") != std::string::npos);
+        CHECK(Has(note, "The party leader can remove this member"));
+        CHECK(!Has(note, "/uninvite"));
+    }
+    pp::Member longName = OfflineBot();
+    longName.name = std::string(48, 'a');
+    std::string const longNote = pp::WaitNote(kPlayerBound, pp::JudgeParty(kPlayerBound, {longName, Binder()}));
+    CHECK(("TortoiseBots: run " + longName.name + ": " + longNote).size() <= 255);
     p = pp::JudgeParty(kPlayerBound, {Binder(pp::Presence::BetweenMaps)});
     CHECK(p.verdict == pp::Verdict::Away && p.member.name == "Celena" && !pp::Waits(p));
     CHECK(!pp::Waits(pp::JudgeParty(kPlayerBound, {Binder()})));
@@ -325,7 +335,8 @@ static void TestTick()
         World w;
         w.members = {Binder(), OfflineBot()};
         Tick(rec, w);
-        CHECK(rec.run.state == State::Paused && rec.pauseCode == "player-in-group" && Has(rec.run.note, "Grimbot is in the group and not in the world"));
+        CHECK(rec.run.state == State::Paused && rec.pauseCode == "player-in-group" &&
+            Has(rec.run.note, "Grimbot is still in the party but out of the world"));
         CHECK(!Has(rec.run.note, "not the player whose binding"));
         w.members = {Binder()};                         // it logged back in (a live bot again) or was taken out of the group
         Tick(rec, w);

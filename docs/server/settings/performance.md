@@ -36,7 +36,7 @@ The bot population is the main driver of CPU and memory use. When hosting hundre
 | [`AiPlayerbot.ValueRefreshAtInterval`](#aiplayerbotvaluerefreshatinterval) | `0` | Refreshes cached values at their full interval to save CPU. |
 | [`AiPlayerbot.SharedEnemyScan`](#aiplayerbotsharedenemyscan) | `0` | All of a bot's enemy lists read one shared scan, so none goes stale. |
 | [`AiPlayerbot.TravelPickBudgetUs`](#aiplayerbottravelpickbudgetus) | `4000` | Microseconds one bot may spend picking a travel destination per pass. |
-| [`AiPlayerbot.AsyncTravelPartitions`](#aiplayerbotasynctravelpartitions) | `0` | Spreads travel destination searches over background work. |
+| [`AiPlayerbot.AsyncTravelPartitions`](#aiplayerbotasynctravelpartitions) | `0` | Background candidate collection. |
 | [`AiPlayerbot.TravelPathWorkers`](#aiplayerbottravelpathworkers) | `-1` | Threads that search long travel routes while the world is still (`-1` = from the CPU count, `0` = in the bot's own turn). |
 | [`AiPlayerbot.TravelPathSliceUs`](#aiplayerbottravelpathsliceus) | `8000` | Longest time per bot pass for those searches, in microseconds. |
 | [`AiPlayerbot.GenerateTravelNodes`](#aiplayerbotgeneratetravelnodes) | `1` | Builds the bot travel network once, when its tables are empty. |
@@ -221,13 +221,18 @@ Long-distance travel is chosen by scoring candidate destinations. When the searc
 </details>
 
 ### `AiPlayerbot.AsyncTravelPartitions`
-Runs travel destination searches as background work.
+Lets eligible travel searches collect candidates in the background.
 **Default:** `0` · **Values:** `0` off, `1` on · **Restart:** needed
 
 <details>
 <summary>How it works in detail</summary>
 
-With this on, the search over map partitions runs asynchronously instead of on the world thread. Searches for quest givers, objectives and takers stay on the world thread either way, so a quest reload is safe. Off by default; the search is bounded by `TravelPickBudgetUs` either way.
+With this on, eligible searches can collect candidates on a worker thread, including searches for trainers and vendors.
+With it off, candidate collection runs on the world thread. Searches for quest givers, objectives and takers, and broad
+searches that can include quests, always stay on the world thread so quest data can be reloaded safely.
+
+With either setting, `TravelPickBudgetUs` only limits the scoring pass after candidates have been collected. Scoring can
+pause and resume on the bot's next turn.
 
 </details>
 
