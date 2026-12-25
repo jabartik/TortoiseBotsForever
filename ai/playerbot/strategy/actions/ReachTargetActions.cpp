@@ -2607,8 +2607,8 @@ bool IdleClearHurtsHealer(Player* bot, Unit* target)
     return owner && bot->IsInSameRaidWith(owner) && PlayerbotAI::IsHeal(owner, true);
 }
 
-// Whether any member of the party has an attacker of the party in his reach (melee reach, a ranged damage dealer's spell range
-// and sight), and the party's health.
+// Whether a tank or melee member of the party can hit an attacker of the party from where he stands (melee reach), and the
+// party's health. A ranged damage dealer or a healer does not count, even when the attacker is on him and in spell range.
 bool IdleClearPartyInReach(PlayerbotAI* ai, Player* bot, std::uint64_t& health)
 {
     std::vector<Player*> party;
@@ -2623,14 +2623,9 @@ bool IdleClearPartyInReach(PlayerbotAI* ai, Player* bot, std::uint64_t& health)
     for (Player* victim : party)
         for (Unit* attacker : victim->getAttackers())
             for (Player* member : party)
-            {
-                bool const healer = PlayerbotAI::IsHeal(member, true);
-                if (ai::IdleClearHolds(PlayerbotAI::IsTank(member, true), ai->IsRanged(member), healer)
-                        ? member->IsWithinMeleeRange(attacker)
-                        : !healer && member->GetDistance(attacker) <= ai->GetRange("spell") &&
-                            member->IsWithinLOSInMap(attacker, LINEOFSIGHT_ALL_CHECKS))
+                if (ai::IdleClearMeleeReaches(PlayerbotAI::IsTank(member, true), ai->IsRanged(member),
+                        PlayerbotAI::IsHeal(member, true), member->IsWithinMeleeRange(attacker)))
                     return true;
-            }
     return false;
 }
 }

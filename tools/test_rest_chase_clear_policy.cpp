@@ -246,6 +246,136 @@ int main()
         CheckCase(event);
     }
 
+    // The three review cases as tables (Opus review of 6134180df5):
+    // 1. Which fight the rule counts from (TbRun.cpp IdleClearOfMember): at rest any living party member (pets too) in combat
+    //    counts; the stand rule keeps the member-or-lead gate.
+    struct GateCase
+    {
+        char const* name;
+        bool restRule;
+        bool memberInCombat;
+        bool leadInCombat;
+        bool partyInCombat;
+        bool expect;
+    };
+    GateCase const gateCases[] = {
+        { "Mage hit by a rat, both tanks out of combat (rest)", true, false, false, true, true },
+        { "Mage hit by a rat, both tanks out of combat (stand)", false, false, false, true, false },
+        { "Rest, nobody in combat", true, false, false, false, false },
+        { "Stand, the lead in combat", false, false, true, false, true },
+    };
+    for (GateCase const& c : gateCases)
+    {
+        bool const got = ai::IdleClearFightGate(c.restRule, c.memberInCombat, c.leadInCombat, c.partyInCombat);
+        if (got != c.expect)
+        {
+            std::cerr << "gate case '" << c.name << "': got " << got << " want " << c.expect << "\n";
+            std::exit(1);
+        }
+    }
+
+    // 2. Where a ranged reach will really stand (ReachTargetActions.h Execute): without line of sight a bot in range still
+    //    walks to get sight, so the end is judged near the target; with sight it stops at the approach band really used
+    //    (RangedApproachStopDistance less the contact distance), and inside that band it stays put.
+    struct ReachCase
+    {
+        char const* name;
+        Point from;
+        Point to;
+        float range;
+        bool inLos;
+        float contact;
+        std::vector<Pack> packs;
+        bool expectHeld;
+    };
+    ReachCase const reachCases[] = {
+        // A hunter 25 yd from a rat behind a pillar (range 30, no sight): the walk continues to the rat's end; pack beside it.
+        { "Hunter in range behind a pillar", P(0, 0), P(25, 0), 30.0f, false, 0.5f, { Idle(25, 5, 5) }, true },
+        // With sight out of the stop band (29 yd), the real stop is 26.5 yd from the target, 2.5 yd ahead of the bot.
+        { "Hunter in sight outside the stop band", P(0, 0), P(29, 0), 30.0f, true, 0.5f, { Idle(9.4f, 0, 5) }, true },
+        // In range with sight the bot stays put where it is; a pack beside the target does not hold the cast.
+        { "Hunter in range with sight stays put", P(0, 0), P(20, 0), 30.0f, true, 0.5f, { Idle(20, 5, 5) }, false },
+    };
+    for (ReachCase const& c : reachCases)
+    {
+        float const stopYd = ai::IdleClearReachStopYd(c.range, c.inLos, c.contact);
+        Point const end = ai::IdleClearWalkEnd(c.from, c.to, stopYd);
+        auto const seen = [](Pack const&) { return true; };
+        bool const roleHeld = ai::IdleClearRoleHeld(true, false, true, false);
+        bool const held = roleHeld && ai::IdleClearEndHeld(end, c.packs, false, false, seen);
+        if (held != c.expectHeld)
+        {
+            std::cerr << "reach case '" << c.name << "': stop=" << stopYd << " end=(" << end.x << "," << end.y
+                      << ") held=" << held << " want " << c.expectHeld << "\n";
+            std::exit(1);
+        }
+    }
+
+    // 3. The 6 s release (ReachTargetActions.cpp IdleClearPartyInReach): in reach means a tank or melee member can hit
+    //    the attacker from where he stands (melee reach). A ranged victim beaten in melee, and the tanks out of reach,
+    //    do not hold the clock: after 6 s of falling health the rule lets go and the nearest tank goes. 5-member and
+    //    40-member (4 tanks, 10 healers) party shapes cover raids.
+    struct PartyMember
+    {
+        bool tank = false;
+        bool ranged = false;
+        bool healer = false;
+        bool withinMelee = false;
+    };
+    struct StallCase
+    {
+        char const* name;
+        std::vector<PartyMember> party;
+        bool stallHurt;
+        std::uint32_t stallMs;
+        bool expectOff;
+    };
+    std::vector<PartyMember> mageBeaten = {
+        { false, true, false, true },  // the mage hit by the rat: in melee range, but ranged
+        { true, false, false, false }, // both tanks out of the rat's melee reach
+        { true, false, false, false },
+    };
+    std::vector<PartyMember> tankInReach = {
+        { false, true, false, true },
+        { true, false, false, true },  // a tank is in melee reach of the attacker
+    };
+    std::vector<PartyMember> party5 = { { true, false, false, false }, { false, false, true, false },
+        { false, true, false, true }, { false, false, false, false }, { false, true, false, false } };
+    std::vector<PartyMember> party40;
+    for (int i = 0; i < 4; ++i) party40.push_back({ true, false, false, false });
+    for (int i = 0; i < 10; ++i) party40.push_back({ false, false, true, false });
+    party40.push_back({ false, true, false, true }); // the mage hit by the rat
+    for (int i = 0; i < 25; ++i) party40.push_back({ false, i % 2 == 0, false, false });
+    StallCase const stallCases[] = {
+        { "Mage beaten for 6 s, both tanks out of combat", mageBeaten, true, 6000, true },
+        { "Mage beaten, no damage yet", mageBeaten, false, 12000, false },
+        { "Tank in melee reach keeps the hold", tankInReach, true, 12000, false },
+        { "Mage beaten for 6 s, 5 members (1 tank, 1 healer)", party5, true, 6000, true },
+        { "Mage beaten for 6 s, 40 members (4 tanks, 10 healers)", party40, true, 6000, true },
+    };
+    for (StallCase const& c : stallCases)
+    {
+        bool inReach = false;
+        for (PartyMember const& m : c.party)
+            inReach = inReach || ai::IdleClearMeleeReaches(m.tank, m.ranged, m.healer, m.withinMelee);
+        ai::IdleClearStall stall;
+        std::uint64_t health = 15000;
+        bool off = false;
+        for (std::uint32_t t = 0; t <= c.stallMs; t += 500)
+        {
+            if (c.stallHurt && t > 0)
+                health -= 100;
+            if (ai::IdleClearStallTick(stall, inReach, health, 1000 + t))
+                off = true;
+        }
+        if (off != c.expectOff)
+        {
+            std::cerr << "stall case '" << c.name << "': inReach=" << inReach << " off=" << off
+                      << " want " << c.expectOff << "\n";
+            std::exit(1);
+        }
+    }
+
     std::cout << "rest chase clear policy: PASS\n";
     return 0;
 }

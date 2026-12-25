@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
-- Dungeon runs, off by default: with `TortoiseBots.Run.RestChaseClear` no bot, ranged or healer, runs from the rest into a sleeping pack.
+- Dungeon runs, off by default: with `TortoiseBots.Run.RestChaseClear` no bot, ranged or healer, runs from the rest into a sleeping pack. The rule counts from the moment any living party member (pets too) is in combat; a ranged bot is judged by where it will really stand, and the 6 s release counts only a tank or melee member in reach of the attacker.
 - Charmed ally: a member possessed by Baroness Anastari's Possess is hit down to below 25 % health by the one attacker (no more stalling at 30 %), a frost mage's Frostbolt counts as direct damage, and the tank hits when no damage dealer is free
 - Hunters no longer lay an Explosive Trap where it would wake enemies the group is not fighting, also on the floor below.
 - Dungeon runs: with `AiPlayerbot.DungeonRunSkullStaysOnHeldUnit = 1` the run's own skull stays the damage dealers' target while another living tank of the group holds it, and with `TortoiseBots.Run.TargetEvents = 1` the run events `target-change` and `order` show what moved a bot's target

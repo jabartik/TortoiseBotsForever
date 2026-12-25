@@ -55,8 +55,9 @@ class IdleClearWiring(unittest.TestCase):
 
     def test_only_the_start_of_a_reach_is_held(self):
         actions = text("ai/playerbot/strategy/actions/ReachTargetActions.h")
-        self.assertIn("if (!isFriend && IdleClearReachHeld(ai, bot, target, chaseDist))", actions)
-        self.assertLess(actions.index("IdleClearReachHeld(ai, bot, target, chaseDist)"),
+        self.assertIn("if (!isFriend && IdleClearReachHeld(ai, bot, target,", actions)
+        self.assertIn("IdleClearReachStopYd(range, inLos, sPlayerbotAIConfig.contactDistance))", actions)
+        self.assertLess(actions.index("IdleClearReachHeld(ai, bot, target,"),
                         actions.index("MoveIntoRange(target, chaseDist)"))
         rule = body(REACH, "bool ai::IdleClearReachHeld(")
         for needle in ("IdleClearRoleHeld(", "ai::IdleClearWalkEnd(", "ai::IdleClearEndHeld(end, packs",

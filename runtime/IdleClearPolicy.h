@@ -7,6 +7,7 @@
 // party ran from its rest spot into a sleeping pack). Pure; tools/test_idle_clear_policy.cpp, tools/test_rest_chase_clear_policy.cpp.
 
 #include "../ai/playerbot/policy/combat/StandPullLeashPolicy.h"
+#include "../ai/playerbot/policy/combat/RangedApproachPolicy.h"
 
 #include <cstdint>
 #include <vector>
@@ -54,6 +55,34 @@ inline bool IdleClearRuleActive(IdleClearRuleFacts const& f, bool& restRule)
 inline bool IdleClearRoleHeld(bool restRule, bool tank, bool ranged, bool healer)
 {
     return restRule || IdleClearHolds(tank, ranged, healer);
+}
+
+// Whether a member's run rule applies to the fight it sees (TbRun.cpp IdleClearOfMember): the rest rule counts from the
+// moment any living member of the run's party (pets too) is in combat; the stand rule only while the member or the lead
+// fights, as before.
+inline bool IdleClearFightGate(bool restRule, bool memberInCombat, bool leadInCombat, bool partyInCombat)
+{
+    return restRule ? partyInCombat : (memberInCombat || leadInCombat);
+}
+
+// Where a reach's walk really ends for the idle-clear rule (ReachTargetActions.h Execute): a melee reach ends in melee
+// reach (0); a ranged reach in line of sight stops at its approach band inside the range (RangedApproachStopDistance
+// less the contact distance); a hostile target out of sight is not reached where the bot stands, its walk goes on to
+// get sight, so the walk is judged at its end near the target (0).
+inline float IdleClearReachStopYd(float range, bool inLos, float contactDistance)
+{
+    if (range <= 0.0f || !inLos)
+        return 0.0f;
+    float const stop = RangedApproachStopDistance(range) - contactDistance;
+    return stop > 0.0f ? stop : 0.0f;
+}
+
+// Whether a party member counts as reaching an attacker for the 6 s release (ReachTargetActions.cpp
+// IdleClearPartyInReach): a tank or melee member within melee reach can hit it from where he stands. A ranged damage
+// dealer or healer does not count, even when the attacker is on him and in his spell range and sight.
+inline bool IdleClearMeleeReaches(bool tank, bool ranged, bool healer, bool withinMelee)
+{
+    return IdleClearHolds(tank, ranged, healer) && withinMelee;
 }
 
 inline bool IdleClearInside(StandPullWalkPoint const& p, StandPullIdlePack const& pack)

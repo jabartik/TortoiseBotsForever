@@ -84,6 +84,14 @@ class RuleFacts(unittest.TestCase):
         self.assertIn("return restRule || IdleClearHolds(tank, ranged, healer);", role)
         self.assertIn("tools/test_rest_chase_clear_policy.cpp", policy)
 
+    def test_the_rest_rule_counts_the_whole_party_in_combat(self):
+        read = body(TB_RUN, "bool IdleClearOfMember(Player* member,")
+        self.assertIn("bool const partyInCombat = restRule && PartyInCombat(*rec);", read)
+        self.assertIn("ai::IdleClearFightGate(restRule, member->IsInCombat(), lead->IsInCombat(), partyInCombat)", read)
+        self.assertNotIn("(!member->IsInCombat() && !lead->IsInCombat())", read)
+        policy = body("runtime/IdleClearPolicy.h", "inline bool IdleClearFightGate(")
+        self.assertIn("return restRule ? partyInCombat : (memberInCombat || leadInCombat);", policy)
+
     def test_the_fight_number_changes_with_a_new_fight(self):
         policy = text(POLICY)
         self.assertIn("std::uint32_t restChaseFightGen = 0;", policy)
@@ -97,6 +105,17 @@ class RuleFacts(unittest.TestCase):
         self.assertIn("restRule ? (rec->run.restChaseFightGen | DungeonRun::kFightBackFollowTokenBit)", read)
         self.assertIn("rec->run.standHoldGen", read)
         self.assertIn("fight = (std::uint64_t(rec->runId) << 32) | std::uint64_t(gen);", read)
+
+    def test_the_reach_end_is_the_real_stop_and_the_release_is_melee_only(self):
+        stop = body("runtime/IdleClearPolicy.h", "inline float IdleClearReachStopYd(")
+        self.assertIn("if (range <= 0.0f || !inLos)", stop)
+        self.assertIn("RangedApproachStopDistance(range) - contactDistance", stop)
+        melee = body("runtime/IdleClearPolicy.h", "inline bool IdleClearMeleeReaches(")
+        self.assertIn("return IdleClearHolds(tank, ranged, healer) && withinMelee;", melee)
+        inreach = body(REACH, "bool IdleClearPartyInReach(")
+        self.assertIn("IdleClearMeleeReaches(", inreach)
+        self.assertNotIn('GetRange("spell")', inreach)
+        self.assertNotIn("IsWithinLOSInMap", inreach)
 
 
 class OneChaseHelper(unittest.TestCase):
@@ -118,11 +137,13 @@ class OneChaseHelper(unittest.TestCase):
     def test_both_reach_actions_ask_the_helper(self):
         header = text(REACH_H)
         base = body(REACH_H, r"class ReachTargetAction : public MovementAction")
-        self.assertIn("if (!isFriend && IdleClearReachHeld(ai, bot, target, chaseDist))", base)
-        self.assertLess(base.index("IdleClearReachHeld(ai, bot, target, chaseDist)"),
-                        base.index("MoveIntoRange(target, chaseDist)"))
-        self.assertLess(base.index("IdleClearReachHeld(ai, bot, target, chaseDist)"),
-                        base.index("MoveNear(target, chaseDist)"))
+        self.assertIn("if (!isFriend && IdleClearReachHeld(ai, bot, target,", base)
+        self.assertIn("IdleClearReachStopYd(range, inLos, sPlayerbotAIConfig.contactDistance))", base)
+        self.assertNotIn("IdleClearReachHeld(ai, bot, target, chaseDist)", base)
+        call = base.index("IdleClearReachHeld(ai, bot, target,")
+        self.assertGreater(call, base.index("chaseDist = std::max(chaseDist - sPlayerbotAIConfig.contactDistance, 0.0f);"))
+        self.assertLess(call, base.index("MoveIntoRange(target, chaseDist)"))
+        self.assertLess(call, base.index("MoveNear(target, chaseDist)"))
         for cls in ("ReachMeleeAction", "ReachSpellAction"):
             exe = body(REACH_H, rf"class {cls} : public ReachTargetAction")
             self.assertIn("return ReachTargetAction::Execute(event);", exe)

@@ -222,9 +222,6 @@ namespace ai
                 // movement (a step-down, a near point, a path walk or a chase) is dispatched; a friendly reach stays.
                 if (!isFriend && LedgeHoldReachHeld(ai, bot, target))
                     return NoteReachHeld(ai, MOVE_FAIL_HELD_LEDGE);
-                // TortoiseBots.Run.HoldClearOfIdle: nor is a chase started that ends inside a seen idle pack's range.
-                if (!isFriend && IdleClearReachHeld(ai, bot, target, chaseDist))
-                    return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
                 // dmn-r10: the moves below are a support walk (a friendly target) or a hostile reach, whatever they call: the stand-leash
                 // policy's row for them. A hostile reach's destination is StandPullLeashReach's; its route is the policy's.
                 LeashSourceScope const leashScope(*this, isFriend ? StandLeashSource::SupportWalk : StandLeashSource::HostileReach);
@@ -342,6 +339,13 @@ namespace ai
                     chaseDist = inLos ? preferredDist : (isFriend ? std::min(distanceToTarget * 0.9f, preferredDist) : preferredDist);
                     chaseDist = std::max(chaseDist - sPlayerbotAIConfig.contactDistance, 0.0f);
                 }
+
+                // TortoiseBots.Run.HoldClearOfIdle / RestChaseClear: judge where this reach will really end: the stop band
+                // it walks to with sight, near the target when a hostile target is out of sight (its walk goes on to get
+                // sight). Inside the band with sight it stays put and casts.
+                if (!isFriend && IdleClearReachHeld(ai, bot, target,
+                        ai::IdleClearReachStopYd(range, inLos, sPlayerbotAIConfig.contactDistance)))
+                    return NoteReachHeld(ai, MOVE_FAIL_HELD_CLEAR_IDLE);
 
                 if (inLos && !isFriend)
                 {

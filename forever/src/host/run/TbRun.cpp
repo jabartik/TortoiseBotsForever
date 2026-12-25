@@ -6239,7 +6239,10 @@ bool IdleClearOfMember(Player* member, uint64_t& fight, Player*& lead, bool& res
     if (!ai::IdleClearRuleActive(rule, restRule))
         return false;
     lead = ObjectAccessor::GetPlayer(*member, rec->leader);
-    if (!lead || (!member->IsInCombat() && !lead->IsInCombat()))
+    if (!lead)
+        return false;
+    bool const partyInCombat = restRule && PartyInCombat(*rec);
+    if (!ai::IdleClearFightGate(restRule, member->IsInCombat(), lead->IsInCombat(), partyInCombat))
         return false;
     std::uint32_t const gen = restRule ? (rec->run.restChaseFightGen | DungeonRun::kFightBackFollowTokenBit) : rec->run.standHoldGen;
     fight = (std::uint64_t(rec->runId) << 32) | std::uint64_t(gen);

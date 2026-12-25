@@ -1352,9 +1352,10 @@ TortoiseBots.Run.HoldClearOfIdle = 0
 #                     included, starts a hostile chase whose end lies in the waking range (plus 2 yards) of a sleeping pack
 #                     nobody has pulled that has line of sight to that place; the enemy comes to the party. Raids
 #                     included. Unchanged: a player-led run, a player's order, a target that hits a healer, a pull, a
-#                     stand-pull fight and a clear place. When no member has an attacker in reach for 6 s while the party
-#                     takes damage, the rule is off for that fight (one log line). 0 keeps today's behaviour. Read at
-#                     load and on .reload config.
+#                     stand-pull fight and a clear place. The rule counts from the moment any living member of the party
+#                     (pets too) is in combat. When no tank or melee member can hit an attacker from where he stands
+#                     (melee reach) for 6 s while the party takes damage, the rule is off for that fight (one log line).
+#                     0 keeps today's behaviour. Read at load and on .reload config.
 #        Default:     0
 #
 
