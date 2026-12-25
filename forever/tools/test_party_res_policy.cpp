@@ -187,6 +187,26 @@ static void TestRaiseBlockedWay()
     CHECK(!blocked(body, 900001));
 }
 
+// A body close behind a thin wall is not reached by a path that ends on the far side of it.
+static void TestRaiseWayReaches()
+{
+    using namespace partyraise;
+
+    // In sight from where she stands: whatever the path says.
+    CHECK(RaiseWayReaches(true, false, false, 4.0f, 30.0f));
+    // A path that stops short, the body not seen from its end (the wall): not reached, near or far.
+    CHECK(!RaiseWayReaches(false, false, false, 4.0f, 0.0f));
+    CHECK(!RaiseWayReaches(false, false, false, 40.0f, 36.0f));
+    // It stops short but sees the body from its end (a ledge): she casts from there.
+    CHECK(RaiseWayReaches(false, false, true, 4.0f, 8.0f));
+    // A close unseen body: the path must arrive on it and be at most 12 yd.
+    CHECK(RaiseWayReaches(false, true, false, 4.0f, 12.0f));
+    CHECK(!RaiseWayReaches(false, true, false, 4.0f, 12.1f));
+    CHECK(!RaiseWayReaches(false, true, true, 5.0f, 40.0f));
+    // A far unseen body whose path arrives (round corners) is walked to however long it is.
+    CHECK(RaiseWayReaches(false, true, false, 40.0f, 75.0f));
+}
+
 static void TestRaisePerDeathAndFollowHold()
 {
     using namespace partyraise;
@@ -318,6 +338,7 @@ int main()
     TestRaisePick();
     TestRaisePerDeathAndFollowHold();
     TestRaiseBlockedWay();
+    TestRaiseWayReaches();
     TestReturnPolicy();
     std::cout << "party res policy: ok\n";
     return 0;

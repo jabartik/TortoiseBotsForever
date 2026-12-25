@@ -1879,6 +1879,49 @@ bool ai::HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& s
     return crosses;
 }
 
+namespace
+{
+// Sight of the body from `spot`, at the bot's and the body's own heights (as the core's IsWithinLOSInMap).
+bool RaiseSees(Player* bot, Unit* body, WorldPosition const& spot)
+{
+    return bot->GetMap()->isInLineOfSight(bot->GetPhaseShift(), spot.getX(), spot.getY(), spot.getZ() + bot->GetCollisionHeight(),
+        body->GetPositionX(), body->GetPositionY(), body->GetPositionZ() + body->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS,
+        VMAP::ModelIgnoreFlags::Nothing);
+}
+
+// The next place to stand when the way to the body does not reach it: the nearest spot around it that sees it and has a
+// path that arrives there.
+bool RaiseStand(Player* bot, Unit* body, WorldPosition& stand, std::vector<WorldPosition>& route)
+{
+    WorldPosition const from(bot);
+    std::vector<WorldPosition> spots;
+    for (float const radius : { 4.0f, 9.0f })
+        for (int i = 0; i < 8; ++i)
+        {
+            float const angle = float(i) * float(M_PI) / 4.0f;
+            float const x = body->GetPositionX() + radius * std::cos(angle);
+            float const y = body->GetPositionY() + radius * std::sin(angle);
+            float z = 0.0f;
+            if (WorldPosition::ResolveSameLevelFloorHeight(bot->GetMap(), x, y, body->GetPositionZ(), z, 3.0f))
+                spots.emplace_back(bot->GetMapId(), x, y, z);
+        }
+    std::sort(spots.begin(), spots.end(), [&from](WorldPosition const& a, WorldPosition const& b)
+        { return from.distance(a) < from.distance(b); });
+    for (WorldPosition const& spot : spots)
+    {
+        if (!RaiseSees(bot, body, spot))
+            continue;
+        std::vector<WorldPosition> path = from.GetPathTo(spot, bot);
+        if (!spot.isPathTo(path, 1.5f))
+            continue;
+        stand = spot;
+        route.swap(path);
+        return true;
+    }
+    return false;
+}
+}
+
 // R1: one leg of the walk to a dead party member. The whole way up to the reach's stopping point (not the body) is checked
 // against the idle packs first; the leg is short so every pack it could wake is already in the read.
 ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target, float stopYd, std::vector<ObjectGuid>* packs)
@@ -1887,12 +1930,25 @@ ai::RaiseWalkLeg ai::RaiseWalkLegFor(PlayerbotAI* ai, Player* bot, Unit* target,
     if (!ai || !bot || !target || !ai->GetAiObjectContext())
         return out;
     WorldPosition const from(bot);
-    WorldPosition const to(target);
+    WorldPosition to(target);
     std::vector<WorldPosition> route = from.GetPathTo(to, bot);
-    if (route.empty() || !to.isPathTo(route, std::max(5.0f, stopYd + 2.0f)))
+    bool reaches = !route.empty() && to.isPathTo(route, std::max(5.0f, stopYd + 2.0f));
+    if (reaches)
     {
-        out.unreachable = true;
-        return out;
+        bool const seen = bot->IsWithinLOSInMap(target, LINEOFSIGHT_ALL_CHECKS);
+        bool const arrives = to.isPathTo(route, 1.5f);
+        reaches = TortoiseBots::partyraise::RaiseWayReaches(seen, arrives, !arrives && RaiseSees(bot, target, route.back()),
+            from.distance(to), from.distance(route.front()) + to.getPathLength(route));
+    }
+    if (!reaches)
+    {
+        // Behind a wall, say: walk onto a stand that sees the body instead.
+        if (!RaiseStand(bot, target, to, route))
+        {
+            out.unreachable = true;
+            return out;
+        }
+        stopYd = 0.0f;
     }
     if (route.front().distance(from) > 2.0f)
         route.insert(route.begin(), from);

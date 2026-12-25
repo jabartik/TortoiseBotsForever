@@ -168,6 +168,21 @@ namespace partyraise
         return leg < kMinLegYd ? kMinLegYd : leg;
     }
 
+    // Whether a way that ends near a body lets her raise it. A path that stops short of it (the far side of a thin wall)
+    // counts only when the body is in sight from there or from where she stands; a close body out of sight counts only
+    // with a path that arrives on it and is short.
+    inline constexpr float kBlindNearYd = 5.0f;
+    inline constexpr float kBlindWayYd = 12.0f;
+
+    inline bool RaiseWayReaches(bool seesNow, bool arrives, bool seesFromEnd, float straightYd, float wayYd)
+    {
+        if (seesNow)
+            return true;
+        if (arrives)
+            return straightYd > kBlindNearYd || wayYd <= kBlindWayYd;
+        return seesFromEnd;
+    }
+
     // A way judged blocked stays judged: she stays beside the player. The whole way is read again at most every
     // kBlockedMs, without a walk, and the body is open again when that read finds it free, when she already stands in
     // reach of it, on the player's order, or with a new death. `packs` are the creatures that blocked it.
