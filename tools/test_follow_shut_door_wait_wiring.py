@@ -271,12 +271,31 @@ class Glue(unittest.TestCase):
         self.assertIn("RoundStartSafe(", rejoin)
         self.assertIn("FollowDoorWait::ForgetRound(door,", retry)
 
-    def test_combat_refusals_can_send_the_healer_round(self):
-        policy = read(PURE)
-        for signature in (r"bool VetoSendsRound\(", r"bool HoldsWalkBack\("):
-            self.assertIn("memory.roundInFight", function_body(policy, signature))
-        retry = function_body(policy, r"inline RoundRetry DecideRoundRetry\(")
-        self.assertIn("facts.fighting && !memory.roundInFight", retry)
+    def test_a_round_chosen_before_combat_can_retry_for_a_target_behind_its_door(self):
+        reach = read(REACH)
+        retry = function_body(reach, r"void ai::FollowShutDoorRetryRound\(")
+        self.assertFalse("roundInFight" in read(PURE) + retry)
+        fight = function_body(reach, r"bool FollowDoorFightAllowsRound\(")
+        self.assertIn("OwnStepDoorCrossed(", fight)
+        self.assertIn('GetValue<Unit*>("current target")->Get()', fight)
+        self.assertIn("behindDoor(target ? target : victim)", fight)
+        self.assertIn('behindDoor(context->GetValue<Unit*>("party member to heal")->Get())', fight)
+        self.assertIn("FollowDoorFightAllowsRound(ai, bot, door.roundSpot)", retry)
+
+    def test_a_near_side_enemy_has_priority_over_a_round(self):
+        reach = read(REACH)
+        retry = function_body(reach, r"void ai::FollowShutDoorRetryRound\(")
+        self.assertRegex(retry, r"if \(\(stop \|\| retry == FollowDoorWait::RoundRetry::Launch\) && fighting &&\s+"
+                                r"!FollowDoorFightAllowsRound\(ai, bot, door\.roundSpot\)\)\s+return;")
+        gate = retry.index("FollowDoorFightAllowsRound(")
+        self.assertLess(gate, retry.index("FollowDoorStop("))
+        self.assertLess(gate, retry.index("FollowDoorLaunchRound("))
+        fight = function_body(reach, r"bool FollowDoorFightAllowsRound\(")
+        self.assertIn("bot->IsWithinMeleeRange(unit) && !behindDoor(unit)", fight)
+        self.assertRegex(fight, r"if \(enemyInReach\(target\) \|\| enemyInReach\(victim\)\)\s+return false;")
+        self.assertRegex(fight, r"GetPvECombatRefs\(\)\)\s+if \(ref && enemyInReach\(ref->GetOther\(bot\)\)\)\s+return false;")
+        self.assertRegex(fight, r"for \(Unit\* attacker : bot->getAttackers\(\)\)\s+"
+                                r"if \(present\(attacker\) && !behindDoor\(attacker\)\)\s+return false;")
 
     def test_an_unending_fight_has_a_shared_pause_budget(self):
         policy = read(PURE)

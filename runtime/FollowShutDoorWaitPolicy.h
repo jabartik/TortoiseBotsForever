@@ -478,7 +478,6 @@ struct Memory
     std::uint32_t roundStartedMs = 0;
     Point roundEnd;                  // the end of that spline, even if a later question reads a different route
     bool roundLaunch = false;        // chosen or interrupted, waiting to launch after ordinary actions
-    bool roundInFight = false;       // a reach or walk back refused in a fight chose this round
     // The stop's idle generator would end a spline launched in the same update.
     std::optional<std::uint32_t> roundStopMs;
     std::uint64_t roundTeleportGeneration = 0;
@@ -502,7 +501,6 @@ inline float Yd(Point const& a, Point const& b)
 struct RoundRetryFacts
 {
     std::uint32_t nowMs = 0;
-    bool fighting = false;
     bool idle = false;
     bool moving = false;
     bool canMove = false;
@@ -517,8 +515,7 @@ inline RoundRetry DecideRoundRetry(Memory const& memory, RoundRetryFacts const& 
 {
     if (!memory.roundLaunch || !memory.roundOn || !facts.sameMap || !facts.sameTeleport)
         return RoundRetry::Discard;
-    if ((facts.fighting && !memory.roundInFight) || !facts.idle || facts.moving || !facts.canMove || facts.casting ||
-        memory.roundStopMs == facts.nowMs)
+    if (!facts.idle || facts.moving || !facts.canMove || facts.casting || memory.roundStopMs == facts.nowMs)
         return RoundRetry::Wait;
     return RoundRetry::Launch;
 }
@@ -546,8 +543,6 @@ inline void TrackRound(Memory& memory, std::string const& member, Point const& s
     {
         memory.roundSplineId = 0;
         memory.roundLaunch = Yd(self, memory.roundEnd) > kRoundStartYd;
-        if (!memory.roundLaunch)
-            memory.roundInFight = false;
     }
     RoundClock(memory, member, nowMs, waitMs, fighting);
 }
@@ -557,7 +552,6 @@ inline void ForgetRound(Memory& memory, std::string const& member, std::uint32_t
     memory.roundLaunch = false;
     memory.roundOn = false;
     memory.roundSend = false;
-    memory.roundInFight = false;
     memory.roundSplineId = 0;
     RoundClock(memory, member, nowMs, waitMs, false);
     memory.roundStopMs.reset();
@@ -975,8 +969,6 @@ bool VetoSendsRound(Memory& memory, std::string const& member, DoorWatch::NearDo
     if (!inFight || Free(memory.state, member, door.entry) || !RoundToLead(memory, member, door, world) ||
         !WalkRoundAt(memory, member, door, waitMs, nowMs, world, out))
         return false;
-    if (!RoundPending(memory) && !memory.roundSplineId)
-        memory.roundInFight = true;
     memory.roundSend = true;
     return true;
 }
@@ -1184,7 +1176,7 @@ Action Net(Memory& memory, Gate const& gate, std::string const& member, bool inF
 // With a way round on the lead's track no walk either, and Memory::roundSend asks the host to send it when he can walk.
 template <class World>
 bool HoldsWalkBack(Memory& memory, Gate const& gate, std::string const& member, Point const& to, bool underWay,
-    std::uint32_t nowMs, World& world, std::vector<Ending>* out = nullptr, bool inFight = false)
+    std::uint32_t nowMs, World& world, std::vector<Ending>* out = nullptr)
 {
     if (!Eligible(gate))
         return false;
@@ -1197,8 +1189,6 @@ bool HoldsWalkBack(Memory& memory, Gate const& gate, std::string const& member, 
         std::vector<Ending> ended;
         if (WalkRoundAt(memory, member, *door, gate.waitMs, nowMs, world, ended))
         {
-            if (!RoundPending(memory) && !memory.roundSplineId)
-                memory.roundInFight = inFight;
             memory.roundSend = true;
             if (out)
                 out->insert(out->end(), ended.begin(), ended.end());

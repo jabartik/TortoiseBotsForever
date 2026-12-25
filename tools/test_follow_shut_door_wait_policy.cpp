@@ -811,7 +811,7 @@ void TestInAFightTheTrackIsWalkedToo()
     CHECK(Free(other.state, "Heal", 161462));
 }
 
-void TestAHealerCanLaunchRoundDuringTheFight()
+void TestReachAndWalkBackRefusalsQueueARound()
 {
     NearDoor const box = ::Door(161462, 723.1f, -105.9f);
     for (bool reach : {false, true})
@@ -821,13 +821,13 @@ void TestAHealerCanLaunchRoundDuringTheFight()
         BoxWorld w = MageBehindTheBox();
         std::vector<Ending> out;
         bool const held = reach ? VetoSendsRound(memory, "Healer", box, 30000, 1000, true, w, out)
-            : HoldsWalkBack(memory, On(30000), "Healer", w.lead, false, 1000, w, &out, true);
+            : HoldsWalkBack(memory, On(30000), "Healer", w.lead, false, 1000, w, &out);
         CHECK(held && memory.roundSend && CleanRound(memory, w));
         memory.roundSend = false;
         memory.roundLaunch = true;
         RoundRetryFacts facts;
         facts.nowMs = 1100;
-        facts.fighting = facts.idle = facts.canMove = facts.sameMap = facts.sameTeleport = true;
+        facts.idle = facts.canMove = facts.sameMap = facts.sameTeleport = true;
         facts.casting = true;
         CHECK(DecideRoundRetry(memory, facts) == RoundRetry::Wait);
         facts.casting = false;
@@ -1140,7 +1140,7 @@ void TestRoundRetry()
 {
     enum class Block
     {
-        None, SameUpdate, Fight, Follow, Chase, Moving, CannotMove, Cast, Map, Teleport
+        None, SameUpdate, Follow, Chase, Moving, CannotMove, Cast, Map, Teleport
     };
     struct Case
     {
@@ -1148,7 +1148,7 @@ void TestRoundRetry()
         RoundRetry expected;
     };
     Case const table[] = {{Block::None, RoundRetry::Launch}, {Block::SameUpdate, RoundRetry::Wait},
-        {Block::Fight, RoundRetry::Wait}, {Block::Follow, RoundRetry::Wait}, {Block::Chase, RoundRetry::Wait},
+        {Block::Follow, RoundRetry::Wait}, {Block::Chase, RoundRetry::Wait},
         {Block::Moving, RoundRetry::Wait}, {Block::CannotMove, RoundRetry::Wait}, {Block::Cast, RoundRetry::Wait},
         {Block::Map, RoundRetry::Discard}, {Block::Teleport, RoundRetry::Discard}};
     for (Case const& test : table)
@@ -1159,7 +1159,6 @@ void TestRoundRetry()
         memory.roundStopMs = 1000;
         RoundRetryFacts facts;
         facts.nowMs = test.block == Block::SameUpdate ? 1000 : 1250;
-        facts.fighting = test.block == Block::Fight;
         facts.idle = test.block != Block::Follow && test.block != Block::Chase;
         facts.moving = test.block == Block::Moving;
         facts.canMove = test.block != Block::CannotMove;
@@ -1172,7 +1171,7 @@ void TestRoundRetry()
         facts.nowMs = 1500;
         if (retry == RoundRetry::Wait)
         {
-            facts.fighting = facts.moving = facts.casting = false;
+            facts.moving = facts.casting = false;
             facts.idle = facts.canMove = true;
             CHECK(DecideRoundRetry(memory, facts) == RoundRetry::Launch);
             memory.roundLaunch = false;
@@ -1311,7 +1310,7 @@ int main()
     TestAWaitEndsWhenTheTrackGoesRound();
     TestTheRunningWalkGoesRound();
     TestInAFightTheTrackIsWalkedToo();
-    TestAHealerCanLaunchRoundDuringTheFight();
+    TestReachAndWalkBackRefusalsQueueARound();
     TestAFightingMeleeIsSentRound();
     TestARoundEndsWithoutProgress();
     TestTheLostTrackEnds();

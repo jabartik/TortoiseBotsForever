@@ -362,10 +362,8 @@ void TestShadowfangCourtyardRound()
         Door::RoundRetryFacts facts;
         facts.idle = facts.canMove = facts.sameMap = facts.sameTeleport = true;
         facts.nowMs = oldTimeout;
-        facts.fighting = true;
-        CHECK(Door::DecideRoundRetry(memory, facts) == Door::RoundRetry::Wait);
+        CHECK(Door::DecideRoundRetry(memory, facts) == Door::RoundRetry::Launch);
         facts.nowMs = fightOver;
-        facts.fighting = false;
         Door::TrackRound(memory, member.name, world.self, false, false, fightOver, waitMs);
         CHECK(Door::DecideRoundRetry(memory, facts) == Door::RoundRetry::Launch);
         CHECK(Door::RoundStillNeeded(world.door, world));
@@ -433,7 +431,7 @@ void TestTheFightCannotHoldTheDoorForever()
         Door::Net(memory, Key(30), healer.name, true, due, world, healer.ended);
         CHECK(Door::Free(memory.state, healer.name, world.door.entry));
         CHECK(!Door::VetoHolds(memory, healer.name, world.door, waitMs, due, healer.ended));
-        CHECK(!Door::HoldsWalkBack(memory, Key(30), healer.name, lead, false, due, world, &healer.ended, true));
+        CHECK(!Door::HoldsWalkBack(memory, Key(30), healer.name, lead, false, due, world, &healer.ended));
         CHECK(healer.ended.size() == 2 && healer.ended.back().why == Door::Why::TimeUp);
     }
 }
