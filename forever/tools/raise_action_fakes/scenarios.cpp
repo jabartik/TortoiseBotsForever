@@ -697,7 +697,11 @@ static void FourRefusedBodiesAreReadOverSeveralTicks()
     // The walk to him starts in the same tick's action.
     s.action->target = offered;
     g_world.bodyX = 100.0f;
-    CHECK(s.WalksWithin(1));
+    g_walk = Walk();
+    NewTick(s.ai.partyWays_, 0);
+    CHECK(s.action->isUseful());
+    CHECK(s.action->MoveIntoRange(offered, 30.0f));
+    CHECK(g_walk.checked && !g_walk.unchecked);
 }
 
 int main()
