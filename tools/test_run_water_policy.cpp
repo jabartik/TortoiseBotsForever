@@ -4,6 +4,8 @@
 //   2. a pull row whose target stands deep under water: it is pulled from above, the fight it cannot join is let go and
 //      the row is skipped as not cleared, so the run goes on; a unit near the surface stays a fight.
 //
+//   3. who counts as swimming (MemberInWater), which the swimmer waits and brings ask.
+//
 // With everybody who waits in the water, the dead are raised at the latest dry clear point; with none, the old wait.
 //
 //   g++ -std=c++17 -I. -Iruntime tools/test_run_water_policy.cpp -o /tmp/t && /tmp/t
@@ -207,11 +209,36 @@ static void TestPullTargetUnderWater()
     CHECK(shallow.step == 0);
 }
 
+// ---- 3. who counts as swimming ----
+
+// A surface at z 0 over a floor `floor`, or a dry spot under that height (a room below a pool: no liquid at the member).
+static bool Swims(float memberZ, bool ownFlag, float floor, bool liquidAtSpot = true)
+{
+    Facts f;
+    f.pointLiquidSurfaceZ = [](float, float, float) { return 0.0f; };
+    f.pointFloorZ = [floor](float, float, float) { return floor; };
+    f.pointLiquid = [liquidAtSpot](float, float, float z) { return liquidAtSpot && z < 0.0f; };
+    MemberFact m = Mem("Ann", 0.0f, 0.0f, memberZ);
+    m.inWater = ownFlag;
+    return MemberInWater(f, m);
+}
+
+static void TestWhoCountsAsSwimming()
+{
+    CHECK(Swims(-1.5f, false, -20.0f));              // below the surface, within the swim band
+    CHECK(!Swims(-6.0f, false, -20.0f));             // deeper than the band: only her own flag says so
+    CHECK(Swims(-6.0f, true, -20.0f));
+    CHECK(!Swims(0.5f, false, -20.0f));              // above the surface
+    CHECK(!Swims(-1.5f, false, -20.0f, false));      // no liquid at her spot: dry, whatever the surface above says
+    CHECK(!Swims(-1.0f, true, -1.0f));               // wading: her flag alone makes no swimmer of her
+}
+
 int main()
 {
     TestRaiseNeverBesideAMemberBelowTheSurface();
     TestPullTargetUnderWater();
     TestRaiseAtThePointWhenEverybodySwims();
+    TestWhoCountsAsSwimming();
     std::cout << "run water: PASS\n";
     return 0;
 }
