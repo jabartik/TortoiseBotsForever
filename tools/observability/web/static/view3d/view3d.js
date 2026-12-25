@@ -7005,11 +7005,14 @@ function updateDebugPanels(units) {
     popoverId: state.popoverUnitId,
     history: decisionLog.get,
     marks: watcher.marks(),
+    pack: watcher.pack(),
     hasGround: groundState(),
     artMissing: state.miniNone,
     version: watcher.version(),
   });
   syncMarkSprites();
+  syncPackRings(run && units && units.length ? watcher.pack() : null);
+  syncPaths(units || []);
 }
 
 // False once a map has had time to load and no ground of any kind came; the demo draws its own floor.
@@ -7084,6 +7087,131 @@ function syncMarkSprites() {
     sp.renderOrder = m.id === open ? 6.6 : 6.5;
     sp.userData.mark = m.id;
     markGroup.add(sp);
+  }
+  invalidate();
+}
+
+// The expected pack's outlines: a ring under each spawn the plan expects on the running pull step, where the unit is, or at
+// its spawn place when it is not in view. Green joined, amber in view but not fighting, grey not in view.
+const packGroup = new THREE.Group();
+scene.add(packGroup);
+const packRingGeo = new THREE.RingGeometry(0.9, 1.15, 32).rotateX(-Math.PI / 2);
+const packMats = new Map([["joined", 0x4ade80], ["waiting", 0xf5b041], ["unseen", 0x94a3b8]].map(([k, color]) =>
+  [k, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false, toneMapped: false })]));
+let packSig = "";
+
+function syncPackRings(pack) {
+  const spots = [];
+  if (pack) {
+    const seen = new Map(sceneUnitsArr.map((m) => [String(m.id), m]));
+    for (const r of pack.rows) {
+      const m = r.id ? seen.get(r.id) : null;
+      // A dead mob has no ring, and neither has a joined one that is gone: its spawn place says nothing about it.
+      if (r.state === "dead" || (r.state === "joined" && (!m || m.dead))) continue;
+      const p = m || Core.worldPos(r.x, r.y, r.z);
+      spots.push([r.state === "joined" ? "joined" : m ? "waiting" : "unseen",
+        Math.round(p.x * 2) / 2, Math.round(p.y * 2) / 2, Math.round(p.z * 2) / 2]);
+    }
+  }
+  const sig = JSON.stringify(spots);
+  if (sig === packSig) return;
+  packSig = sig;
+  for (const ring of packGroup.children.slice()) packGroup.remove(ring);
+  for (const [look, x, y, z] of spots) {
+    const ring = new THREE.Mesh(packRingGeo, packMats.get(look));
+    ring.position.set(x, y + 0.1, z);
+    ring.renderOrder = 4;
+    packGroup.add(ring);
+  }
+  invalidate();
+}
+
+// Where bots walk (unit.path, from the module's TortoiseBots.Dashboard.PathCapture): the path, its farthest point and, for
+// a bot in trouble, "partial" or the stall seconds. Only the selected bot and those whose path stops short, was not found
+// or who make no progress are drawn, so a raid does not cover the floor.
+const pathGroup = new THREE.Group();
+scene.add(pathGroup);
+const pathEndGeo = new THREE.OctahedronGeometry(0.45);
+const pathToGeo = new THREE.TorusGeometry(0.6, 0.12, 8, 20).rotateX(Math.PI / 2);
+let pathSig = "";
+
+function pathLabel(u) {
+  const path = u.path, words = [];
+  if (path.st === "partial") words.push("partial");
+  if (path.st === "none") words.push("no path");
+  if (+path.stall_s > 0) words.push("stalled " + Math.trunc(+path.stall_s) + " s");
+  return words.join(" · ");
+}
+
+function pathTag(text, color) {
+  const c = document.createElement("canvas");
+  c.width = 384; c.height = 48;
+  const g = c.getContext("2d");
+  g.font = "800 28px " + bodyFont;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.lineWidth = 5;
+  g.strokeStyle = "rgba(10, 14, 24, 0.9)";
+  g.strokeText(text, 192, 24);
+  g.fillStyle = color;
+  g.fillText(text, 192, 24);
+  return new THREE.CanvasTexture(c);
+}
+
+function syncPaths(units) {
+  const wanted = [];
+  const spot = (p) => {
+    const at = Core.worldPos(+p[0] || 0, +p[1] || 0, +p[2] || 0);
+    return [Math.round(at.x * 2) / 2, Math.round(at.y * 2) / 2, Math.round(at.z * 2) / 2];
+  };
+  for (const u of units) {
+    const path = u.path;
+    if (!path || !Array.isArray(path.p) || (!path.p.length && !path.to)) continue;
+    // A destination with no path under it is a refused move.
+    const label = pathLabel(u) || (!path.p.length ? "refused" : "");
+    if (!label && String(u.id) !== String(state.popoverUnitId)) continue;
+    wanted.push([label, path.p.slice(0, 32).map(spot), path.to ? spot(path.to) : null, path.p.length ? null : spot([u.x, u.y, u.z])]);
+  }
+  const sig = JSON.stringify(wanted);
+  if (sig === pathSig) return;
+  pathSig = sig;
+  for (const child of pathGroup.children.slice()) {
+    pathGroup.remove(child);
+    if (child.isLine) child.geometry.dispose();
+    if (child.material.map) child.material.map.dispose();
+    child.material.dispose();
+  }
+  const lift = (p, dy) => new THREE.Vector3(p[0], p[1] + dy, p[2]);
+  for (const [label, points, to, from] of wanted) {
+    const color = label ? "#f5b041" : "#60a5fa";
+    const look = { color: label ? 0xf5b041 : 0x60a5fa, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false, toneMapped: false };
+    const add = (thing, order) => { thing.renderOrder = order; pathGroup.add(thing); };
+    const mark = (geometry, p) => {
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial(look));
+      mesh.position.copy(lift(p, 0.5));
+      add(mesh, 4);
+    };
+    const end = points.length ? points[points.length - 1] : from;
+    if (points.length) {
+      add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points.map((p) => lift(p, 0.3))), new THREE.LineBasicMaterial(look)), 4);
+      mark(pathEndGeo, end);
+    }
+    // Where it was asked to go: a dashed line over what the path does not cover, and a mark there.
+    if (to) {
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([lift(end, 0.3), lift(to, 0.3)]),
+        new THREE.LineDashedMaterial({ ...look, dashSize: 1, gapSize: 0.8 }));
+      line.computeLineDistances();
+      add(line, 4);
+      mark(pathToGeo, to);
+    }
+    if (label) {
+      const tag = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: pathTag(label, color), transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
+      }));
+      tag.position.copy(lift(end, 1.8));
+      tag.scale.set(6.4, 0.8, 1);
+      add(tag, 6.4);
+    }
   }
   invalidate();
 }

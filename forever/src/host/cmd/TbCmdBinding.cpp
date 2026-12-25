@@ -414,7 +414,8 @@ void ApplyPartyAction(ObjectGuid commander, Meta const& m, L::End end, Group* gr
                 }
             std::vector<ObjectGuid> leaving;
             for (Group::MemberSlot const& slot : group->GetMemberSlots())
-                if (L::ReleaseTakes(BotMgr::Instance().IsBot(slot.guid), HiredByCommander(slot.guid, commander)))
+                // Anybody's hire stays: a removed hire is dismissed and its character deleted.
+                if (L::ReleaseTakes(BotMgr::Instance().IsBot(slot.guid), HireLifecycle::Instance().IsHired(slot.guid)))
                     leaving.push_back(slot.guid);
             for (ObjectGuid const& guid : leaving)
                 if (group->IsMember(guid))
@@ -1387,6 +1388,98 @@ void ShrinkToNormal(ObjectGuid commander, Meta& m)
     SaveRow(commander, m);
 }
 
+// ---- `.tb master ... none` (TbCmdBindingLifePure.h Successor) ----
+
+bool MemberEnded(ObjectGuid member)
+{
+    return CharacterGone(member) || HireLifecycle::Instance().HireEnded(member);
+}
+
+// The record's members that keep their bind when the command releases `released` (L::Staying).
+std::vector<uint64_t> OthersOf(ObjectGuid commander, Meta const& m, std::vector<ObjectGuid> const& released)
+{
+    std::vector<L::RecordMember> members;
+    for (ObjectGuid member : m.members)
+        members.push_back({ member.GetCounter(), h3::StoredCommander(member).GetCounter(), MemberEnded(member),
+            L::FindBg(Get().bg, member.GetCounter()) != nullptr });
+    std::vector<uint64_t> counters;
+    for (ObjectGuid bot : released)
+        counters.push_back(bot.GetCounter());
+    return L::Staying(commander.GetCounter(), members, counters);
+}
+
+// A member that can never come back leaves the record with its table entry: it holds nothing.
+void DropEndedMembers(ObjectGuid commander, Meta& m)
+{
+    m.members.erase(std::remove_if(m.members.begin(), m.members.end(), [&](ObjectGuid member) {
+        if (!MemberEnded(member))
+            return false;
+        if (h3::StoredCommander(member) == commander)
+            h3::SetCommander(member, ObjectGuid::Empty);
+        return true;
+    }), m.members.end());
+}
+
+// The lead is released and no other member stands in its party: the record and its row go, and nothing else. Every other bot keeps its own entry
+// and its master; an offline one is bound again when it logs in under that commander.
+void EndRecordKeepBinds(ObjectGuid commander)
+{
+    State& s = Get();
+    auto const it = s.metas.find(commander);
+    if (it == s.metas.end())
+        return;
+    for (Follower const& follower : it->second.followers)
+        RestoreFollower(follower, it->second.lead);
+    DropPending(commander);
+    s.metas.erase(it);
+    store::Erase(commander.GetCounter());
+    s.log.Retain(StandingKeys());
+    sLog.outString("TortoiseBots: the commander binding of %s ended with the release of its lead: no other bound bot is in that party, they keep their commander",
+        NameOf(commander).c_str());
+}
+
+// After a hand-over: a bot that is not in the new lead's party gets its own follow target back (as when it left). Left as followers, they alone
+// would end the binding on the next tick.
+void DropDepartedFollowers(Meta& m, Group* group)
+{
+    for (auto it = m.followers.begin(); it != m.followers.end();)
+        if (group->IsMember(it->guid))
+            ++it;
+        else
+        {
+            RestoreFollower(*it, m.lead);
+            it = m.followers.erase(it);
+        }
+}
+
+std::vector<L::PartyBot> PartyBinds(Group* group)
+{
+    std::vector<L::PartyBot> bots;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+        if (Player* player = InWorld(slot.guid))
+            if (BotMgr::Instance().IsBot(slot.guid))
+                bots.push_back({ slot.guid.GetCounter(), h3::CommanderGuid(slot.guid).GetCounter(), player->IsAlive() });
+    return bots;
+}
+
+}
+
+std::string ReleaseRefusal(std::vector<Player*> const& bots)
+{
+    std::vector<uint64_t> counters;
+    for (Player* bot : bots)
+        if (bot)
+            counters.push_back(bot->GetGUID().GetCounter());
+    for (Player* bot : bots)
+    {
+        if (!bot || !bot->GetGroup())
+            continue;
+        if (h3::CommanderGuid(bot->GetGUID()).IsEmpty())
+            continue;
+        if (L::BoundThrough(bot->GetGUID().GetCounter(), counters, PartyBinds(bot->GetGroup())))
+            return std::string(bot->GetName()) + " passes its commander's orders on to other bots of its party (a dungeon run, or a bind to it): stop the run or release those bots first.";
+    }
+    return std::string();
 }
 
 void NoteMaster(std::vector<Player*> const& bots, std::vector<L::Kind> const& kinds, Player* leader, Player* commander, uint32 bgInstance)
@@ -1425,18 +1518,42 @@ void NoteMaster(std::vector<Player*> const& bots, std::vector<L::Kind> const& ki
                 [&](ObjectGuid member) {
                     return std::find(addressed.begin(), addressed.end(), member) != addressed.end() && h3::CommanderGuid(member) != cmd;
                 }), m.members.end());
-            if (m.members.empty())
+            bool const leadReleased = std::find(addressed.begin(), addressed.end(), m.lead) != addressed.end() && h3::CommanderGuid(m.lead) != cmd;
+            if (leadReleased && m.restored)
+                DropEndedMembers(cmd, m);
+            std::vector<uint64_t> const others = OthersOf(cmd, m, addressed);
+            if (m.members.empty() || (leadReleased && others.empty()))
             {
-                // h3 has no bot of this commander left: nothing stands behind the record, whatever the row said.
-                ReleaseCommander(cmd, L::End::Unbound);
+                // h3 has no bot of this commander left: nothing stands behind the record, whatever the row said. The command releases bots,
+                // never their party: nobody leaves it and its lead stays where it is.
+                ReleaseCommander(cmd, L::End::Unbound, nullptr, true);
                 continue;
             }
             // A released lead hands the binding to a follower that is still bound (the old code kept it in the row and in m.lead).
             ObjectGuid const previousLead = m.lead;
-            if (h3::CommanderGuid(m.lead) != cmd)
+            Player* const released = leadReleased && m.restored ? InWorld(m.lead) : nullptr;
+            uint64_t const successor = released && released->GetGroup() ? L::Successor(cmd.GetCounter(), others, PartyBinds(released->GetGroup())) : 0;
+            if (leadReleased && m.restored && !successor)
+            {
+                // None of the others stands in the released lead's party (offline, or elsewhere): no record can be held through them.
+                EndRecordKeepBinds(cmd);
+                continue;
+            }
+            if (successor)
+            {
+                m.lead = PlayerGuid(successor);
+                Player* const lead = InWorld(m.lead);
+                Group* const group = released->GetGroup();
+                // The released bot still leads the party: the new lead never led, which must not read as a leader change.
+                m.flags = L::HandOverFlags(m.flags, true, group->IsLeader(m.lead), (m.flags & L::FlagInParty) && group->IsLeader(cmd));
+                m.leadDeadSinceMs = lead && lead->IsAlive() ? 0 : NowMs();
+            }
+            else if (h3::CommanderGuid(m.lead) != cmd)
                 m.lead = NormalBoundTo(cmd).empty() ? m.members.front() : NormalBoundTo(cmd).front();
             if (m.lead != previousLead)
                 SyncFollowers(cmd, m, previousLead);       // the followers pointed at the released lead get their own targets back
+            if (successor)
+                DropDepartedFollowers(m, released->GetGroup());
             if (m.members.size() != before || m.lead != previousLead)
                 SaveRow(cmd, m);
         }
@@ -1944,6 +2061,7 @@ bool HandleCommander(ChatHandler* handler, Trinity::ChatCommands::Tail args)
 }
 
 void NoteMaster(std::vector<Player*> const&, std::vector<life::Kind> const&, Player*, Player*, uint32) {}
+std::string ReleaseRefusal(std::vector<Player*> const&) { return std::string(); }
 void NoteOrder(std::vector<std::pair<Player*, std::string>> const&, std::string const&, std::string const&) {}
 void NoteRunOrder(ObjectGuid, std::string const&, bool, std::string const&, std::string const&) {}
 bool ResolveBinding(ObjectGuid, ObjectGuid&, std::vector<ObjectGuid>&) { return false; }

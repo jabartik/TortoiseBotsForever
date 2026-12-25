@@ -92,6 +92,8 @@ constexpr size_t kMaxMobName = 24;
 constexpr size_t kMaxCastName = 24;     // a spell name
 constexpr size_t kMaxActionName = 32;   // the bot's newest action name
 constexpr size_t kMaxTargetName = 24;
+constexpr size_t kMaxWhyCode = 16;      // the short code of a refused cast
+constexpr size_t kMaxTraceText = 96;    // the newest tick of a running `.tb why` trace
 constexpr size_t kMaxRunWord = 32;      // plan, state, leg, kind and phase names of a run
 constexpr size_t kMaxRunNote = 120;     // what the run does now, or why it paused
 constexpr size_t kMaxRunNotes = 30;     // the run's last status lines (a notes ring per run)
@@ -150,6 +152,13 @@ struct OrderRecord
 inline char CcKind(bool stunned, bool confused, bool fleeing, bool rooted)
 {
     return stunned ? 's' : confused ? 'c' : fleeing ? 'f' : rooted ? 'r' : 0;
+}
+
+// Whether a bot attacks, as one letter: r it shoots (auto shot or wand), m it swings at its victim, c it is set to
+// attack but is out of melee reach; 0 none of these.
+inline char AttackKind(bool autoRepeat, bool meleeOn, bool inMeleeReach)
+{
+    return autoRepeat ? 'r' : meleeOn ? (inMeleeReach ? 'm' : 'c') : 0;
 }
 
 // A creature's rank as one letter: b boss (world boss rank, one that binds the instance, or a dungeon boss), e elite,
@@ -410,6 +419,7 @@ struct MobInfo
 {
     uint64_t id = 0;       // raw guid (a decimal string on the wire: 64 bits do not fit a JSON number)
     uint32_t entry = 0;
+    uint32_t spawn = 0;    // the creature's spawn id in the world database, 0 = none (a summoned unit)
     std::string name;
     uint32_t hpPct = 0;
     uint32_t hp = 0;       // current health
@@ -688,6 +698,9 @@ struct BotExtra
     char rest = 0;          // 'd' drinking, 'e' eating, 0 neither
     bool moving = false;
     std::string targetName; // name of its target, empty = none or unknown
+    char attack = 0;        // AttackKind
+    std::string why;        // the refusal code of the newest verdict's cast check (oom, range, los, ...), empty = none
+    std::string trace;      // the newest tick of a `.tb why` trace of this bot, empty = none runs
     uint64_t castTarget = 0; // the unit the spell being cast is aimed at (raw guid), 0 = none or not a unit
     std::vector<AuraInfo> debuffs; // boss debuffs it carries, up to kMaxBotDebuffs (dispellable first)
     bool mc = false;        // charmed or mind-controlled
@@ -900,8 +913,10 @@ inline std::string CleanFlagLetters(std::string const& flags)
 // per-datagram cap).
 inline void AppendMobJson(std::ostringstream& ss, MobInfo const& m, bool overlay = true)
 {
-    ss << "{\"id\":\"" << m.id << "\",\"entry\":" << m.entry
-       << ",\"name\":\"" << JsonEscape(Clip(m.name, kMaxMobName)) << "\""
+    ss << "{\"id\":\"" << m.id << "\",\"entry\":" << m.entry;
+    if (m.spawn)
+        ss << ",\"sp\":" << m.spawn;
+    ss << ",\"name\":\"" << JsonEscape(Clip(m.name, kMaxMobName)) << "\""
        << ",\"hp\":" << m.hpPct;
     if (m.maxHp)
         ss << ",\"mhp\":" << m.maxHp << ",\"chp\":" << m.hp;
@@ -1086,6 +1101,12 @@ inline std::string BuildPayloadOf(int protocolVersion, uint64_t session, uint64_
                     ss << ",\"mv\":true";
                 if (!x.targetName.empty())
                     ss << ",\"tname\":\"" << JsonEscape(Clip(x.targetName, kMaxTargetName)) << "\"";
+                if (x.attack == 'm' || x.attack == 'c' || x.attack == 'r')
+                    ss << ",\"atk\":\"" << x.attack << "\"";
+                if (!x.why.empty())
+                    ss << ",\"why\":\"" << JsonEscape(Clip(x.why, kMaxWhyCode)) << "\"";
+                if (!x.trace.empty())
+                    ss << ",\"trace\":\"" << JsonEscape(Clip(x.trace, kMaxTraceText)) << "\"";
                 if (trim < 1 && !x.debuffs.empty())
                 {
                     size_t listed = 0;

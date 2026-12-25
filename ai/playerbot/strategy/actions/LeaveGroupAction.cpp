@@ -20,6 +20,13 @@ namespace ai
         if (ai->HasActivePlayerMaster() && player != bot && player != ai->GetMaster() && player->GetSession() && player->GetSession()->GetSecurity() < SEC_MODERATOR)
             return false;
 
+        // A hire that leaves is dismissed and deleted: by word only its hirer (or a moderator) sends it away, also while
+        // the hirer is offline.
+        if (player != bot && TortoiseBots::HireLifecycle::Instance().IsHired(bot->GetGUID()) &&
+            player->GetGUID() != TortoiseBots::HireLifecycle::Instance().GetMaster(bot->GetGUID()) &&
+            (!player->GetSession() || player->GetSession()->GetSecurity() < SEC_MODERATOR))
+            return false;
+
         bool aiMaster = (ai->GetMaster() && PlayerbotAIStorage::Instance().GetAI(ai->GetMaster()));
 
         ai->TellPlayer(player, BOT_TEXT("goodbye"), PlayerbotSecurityLevel::PLAYERBOT_SECURITY_TALK, false);

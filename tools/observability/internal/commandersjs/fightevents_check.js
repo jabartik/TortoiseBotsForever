@@ -1,6 +1,6 @@
 "use strict";
 // Run by commandersjs_test.go under node: FightEvents (web/static/js/fightevents.js), the one normalised, time-ordered event list of
-// a fight: eight kinds from the log, the aura rows, the boss's victim rows and each death's last hits; roles looked up from the
+// a fight: nine kinds from the log, the decision changes, the aura rows, the boss's victim rows and each death's last hits; roles looked up from the
 // fight's bots; malformed rows skipped; the 5000 cap (a filed fight keeps the first events, a running fight the newest); the value
 // lists; and the running fight object of FdLive (no victims, deaths without hits) builds without target or hit events.
 // args: fightevents.js, then fdlive.js.
@@ -24,12 +24,12 @@ const fixture = () => ({
   deaths: [{ name: "Dpsy", t_ms: 40000, hits: [{ a: "Hakkar", d: 1500, t_ms: 39000 }] }],
 });
 
-// one of each source: eight kinds, sorted by time
+// one of each source: every kind but the decisions (fdreplays_check.js), sorted by time
 {
   const { events, cut } = E.build(fixture());
   assert.strictEqual(cut, false);
-  assert.deepStrictEqual(Array.from(new Set(events.map((e) => e.k))).sort(), E.KINDS.map((k) => k.k).sort(), "all eight kinds");
-  assert.strictEqual(E.KINDS.length, 8);
+  assert.deepStrictEqual(Array.from(new Set(events.map((e) => e.k))).sort(), E.KINDS.map((k) => k.k).filter((k) => k !== "decision").sort(), "all eight kinds");
+  assert.strictEqual(E.KINDS.length, 9);
   assert.strictEqual(events.length, 9);
   for (let i = 1; i < events.length; i++) assert.ok(events[i - 1].t <= events[i].t, "sorted by t");
   const taunt = events.find((e) => e.k === "taunt");
@@ -98,7 +98,7 @@ const fixture = () => ({
   const { events } = E.build(fixture());
   assert.deepStrictEqual(E.distinct(events, "source"), ["Dpsy", "Hakkar", "Tanky"], "source: sorted unique");
   assert.deepStrictEqual(E.distinct(events, "src"), ["Dpsy", "Hakkar", "Tanky"], "the property name works too");
-  assert.deepStrictEqual(E.distinct(events, "kind"), E.KINDS.map((k) => k.k).sort());
+  assert.deepStrictEqual(E.distinct(events, "kind"), E.KINDS.map((k) => k.k).filter((k) => k !== "decision").sort());
   assert.deepStrictEqual(E.distinct(events, "srcRole"), ["dps", "enemy", "tank"]);
   assert.deepStrictEqual(E.distinct(null, "source"), []);
 }

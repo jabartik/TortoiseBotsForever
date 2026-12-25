@@ -652,3 +652,8 @@ func TestCampUIJS(t *testing.T) {
 func TestBehaviourRefreshJS(t *testing.T) {
 	runCheck(t, "behaviour_refresh_check.js", "../../web/static/js/app.js")
 }
+
+// TestFDReplaysJS runs fdreplays_check.js: the Fight debugger's decision changes in the log and the replay, and the saved replays.
+func TestFDReplaysJS(t *testing.T) {
+	runCheck(t, "fdreplays_check.js", "../../web/static/js/app.js")
+}

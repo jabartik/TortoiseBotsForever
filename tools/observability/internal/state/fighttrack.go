@@ -79,6 +79,7 @@ type TrackFrame struct {
 	WinS  uint32 // the length in seconds of the window DPS and HPS of the bots cover (0: no combat report)
 	Bots  []TrackBot
 	Mobs  []TrackMob
+	Dec   []TrackDecision // the bots whose decision changed with this report
 }
 
 // commanderTrack is one commander's frames plus the entry names seen in them (the frames carry entries, not names, to stay small).
@@ -88,6 +89,24 @@ type commanderTrack struct {
 	names    map[uint32]string
 	lastSeen time.Time
 	bytes    int64
+	last     map[uint32]TrackDecision // each bot's newest decision, to record changes only
+	base     map[uint32]TrackDecision // last decision per bot from frames dropped off the front
+}
+
+func (t *commanderTrack) dropFront() int64 {
+	f := t.frames[0]
+	if len(f.Dec) > 0 {
+		if t.base == nil {
+			t.base = map[uint32]TrackDecision{}
+		}
+		for _, d := range f.Dec {
+			t.base[d.GUID] = d
+		}
+	}
+	dropped := trackFrameBytes(f)
+	t.bytes -= dropped
+	t.frames = append(t.frames[:0], t.frames[1:]...)
+	return dropped
 }
 
 // noteTracks appends one frame per binding to the fight track. Called with the lock held.
@@ -156,6 +175,7 @@ func (st *commandersState) noteTracks(list []model.CommanderBinding, ts int64, n
 				n++
 			}
 			f.Bots = append(f.Bots, tb)
+			t.noteDecision(&f, ts, bot)
 		}
 		for _, m := range b.Mobs {
 			mob := TrackMob{ID: m.ID, Entry: m.Entry, X: float32(m.X), Y: float32(m.Y), HP: uint8(m.HP), Rank: m.Rank,
@@ -176,9 +196,8 @@ func (st *commandersState) noteTracks(list []model.CommanderBinding, ts int64, n
 		}
 		t.frames = append(t.frames, f)
 		t.bytes += trackFrameBytes(f)
-		if len(t.frames) > TrackMaxFrames {
-			t.bytes -= trackFrameBytes(t.frames[0])
-			t.frames = append(t.frames[:0], t.frames[len(t.frames)-TrackMaxFrames:]...)
+		for len(t.frames) > TrackMaxFrames {
+			t.dropFront()
 		}
 	}
 	for c, t := range st.tracks {
@@ -208,6 +227,9 @@ func trackFrameBytes(f TrackFrame) int64 {
 	n := int64(unsafe.Sizeof(f))
 	n += int64(cap(f.Bots)) * int64(unsafe.Sizeof(TrackBot{}))
 	n += int64(cap(f.Mobs)) * int64(unsafe.Sizeof(TrackMob{}))
+	for _, d := range f.Dec {
+		n += decisionBytes(d)
+	}
 	for i := range f.Mobs {
 		m := &f.Mobs[i]
 		n += int64(len(m.ID)) + int64(len(m.Rank)) + int64(len(m.CastName)) + int64(len(m.CastTarget))
@@ -255,10 +277,7 @@ func (st *commandersState) trimTrackBudgetLocked() {
 			}
 		}
 		if victim != "" {
-			t := st.tracks[victim]
-			dropped := trackFrameBytes(t.frames[0])
-			t.bytes -= dropped
-			t.frames = append(t.frames[:0], t.frames[1:]...)
+			dropped := st.tracks[victim].dropFront()
 			total -= dropped
 			continue
 		}

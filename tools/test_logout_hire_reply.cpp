@@ -65,6 +65,15 @@ int main()
     CHECK(Has(other, ".bot add Aria"));
     CHECK(Has(PlayerJoinWords("X could not join the party of Y: the bot is already in another party (use .tb ungroup first)", "X"),
         ".bot logout X"));
+    // A hire is told no command that ends it: logout, remove, and an invite (it takes the bot out of its party first).
+    std::string const hired = PlayerJoinWords("the bot is already in another party (use .tb ungroup first)", "Aria", true);
+    CHECK(!Has(hired, ".bot logout"));
+    CHECK(!Has(hired, ".bot remove"));
+    CHECK(!Has(hired, ".tb"));
+    CHECK(!Has(hired, ".bot invite"));
+    CHECK(Has(hired, "Aria is already in another party"));
+    CHECK(Has(hired, "dismissed if it leaves a party"));
+    CHECK(PlayerJoinWords("the master has a pending party invite", "Aria", true) == "the master has a pending party invite");
     CHECK(PlayerJoinWords("the master leads a raid and this login keeps 5-man parties (.tb login <bot> <master> joins a raid)", "Aria")
         == "the master leads a raid and this login keeps 5-man parties");
     CHECK(PlayerJoinWords("the party of that master is full (5 members at most; this login keeps 5-man parties: .tb login <bot> <master> makes a raid)", "Aria")
