@@ -67,6 +67,6 @@ These are `r.note` / `r.stragglerFail` texts from `runtime/DungeonRunPolicy.h`, 
 
 ## Where the Turtle row inventory went
 
-The long catalogue of boss-tactics rows (`seek pull`, `seek take`, the Son meet, Cause Insanity, the tank-swap and spread rows) and their reason-code tables described the Turtle build's `BossTacticsActions.cpp`. That file is not part of the Forever build, so none of those rows is written here: **Not on ForeverCore yet.** The module still compiles the boss-tactics manager and the threat values, but the actions that emitted those rows are absent.
+The long catalogue of boss-tactics rows (`seek pull`, `seek take`, the Son meet, Cause Insanity, the tank-swap and spread rows) and their reason-code tables described the Turtle build's `BossTacticsActions.cpp`. That file is not part of the Forever build, so none of those rows is written here: **Not on ForeverCore yet.** The Forever build has its own boss actions (`forever/src/slice/SliceBossTactics.cpp`), which write other lines (for example `FiveMan tactic ... rule=<name>` in the server log).
 
 The templates that belonged to that catalogue (walk-out pick tally, take words, meet refusal words, spread verdicts) are therefore gone from this page rather than left to mislead a parser author.

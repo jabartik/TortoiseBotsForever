@@ -82,7 +82,7 @@ In a run with a real player, the run says in your chat when the lead bot dies or
 - A bot's own walk to loot in a dungeon or raid never ends in or passes through the waking range of an idle pack nobody has pulled: it drops that corpse for itself and goes to the next one at once (a won-roll item it still has to fetch waits 20 seconds and is tried again while the corpse is there); a walk under way is re-checked once a second and stops when a patrol comes into the way. A player's, commander's or the run's own loot order keeps its walk, as does the open world.
 - `AiPlayerbot.RollBadItemsWithPlayer = 0`: bots do not roll Need on items that only fill an empty gear slot while a player is in the group.
 - A bot that wins a roll while its bags are full keeps the win: the item stays on the corpse or chest reserved for it, the bot throws out grey or white junk to free the slot (never green or better items, quest items, tools, ammo, reagents it uses, keys, bags or an order's stock), and comes back to loot it. If nothing may go, it tells its master the bags are full and retries while the corpse lasts. Bots left on their own (autonomous alts) throw nothing out.
-- A GameMaster can inspect a bot's bags, equipment and recent rolls with `.tb gear`, `.tb equip` and `.tb lootlog`.
+- A GameMaster can inspect a bot's bags, equipment and recent rolls with `.tb bags`, `.tb snapshot` and `.tb lootlog`.
 - Mages and warlocks can conjure food, water and healthstones. `.bot service <bot>` reports what a bot knows; `.bot service <bot> conjure <food|water|healthstone>` orders it. The addon's trade verb moves items between you and a bot.
 
 <a id="run-leader"></a>
@@ -107,9 +107,11 @@ See [Dungeon run leader](dungeon-run-leader.md) for the full command set and rou
 
 ## Raids
 
+No raid is proven by a live run; raid work comes after 1.0. Upper Blackrock Spire has no plan of ours.
+
 - Generic raid behaviour runs: assist, tank assignment, healing, dispels, hazard avoidance and loot.
 - **Universal raid survival is behind `AiPlayerbot.RaidReactions` (off by default).** With it on, every bot runs out with a bomb, flanks a dragon's breath, splits a stacked caster line, rotates off a Four Horsemen mark at three stacks and steps out of environmental hazards. Nothing is tied to one boss: a dragonkin target, a known bomb spell, the Four Horsemen marks and group distance are the data.
-- **The rule engine runs on five-man and raid maps; the rows decide what a fight does.** The shared kinds (interrupt, kill-first, hold and gate holds, linked death, damage holds, freeze, flee, dispel ranking, tank swap, taunt-after, tank post, stand seats, use object, seek, spread, burn mana, ranged-only, anchor, heal reserve, protection potion and threat caps) are in the build. Deadmines, Uldaman, Zul'Farrak, Scholomance, Stratholme, Ragefire Chasm and Wailing Caverns ship interrupt, kill-first, stay-behind, avoid-cast and stand-seat rows. Naxxramas and Ahn'Qiraj ship raid boss rows (`ai_boss_tactic`); Molten Core, Blackwing Lair, Onyxia's Lair and Zul'Gurub have no boss rows yet, and there is no Patchwerk role yet. See [Boss tactics](boss-tactics.md).
+- **The rule engine runs on five-man and raid maps; the rows decide what a fight does.** The shared kinds (interrupt, kill-first, hold and gate holds, linked death, damage holds, freeze, flee, dispel ranking, tank swap, taunt-after, tank post, stand seats, use object, seek, spread, burn mana, ranged-only, anchor, heal reserve, protection potion and threat caps) are in the build. Deadmines, Uldaman, Zul'Farrak, Scholomance, Stratholme, Ragefire Chasm and Wailing Caverns ship interrupt, kill-first, stay-behind, avoid-cast and stand-seat rows. Naxxramas and Ahn'Qiraj ship raid boss rows (`ai_boss_tactic`); Molten Core, Blackwing Lair, Onyxia's Lair and Zul'Gurub have no boss rows yet. See [Boss tactics](boss-tactics.md).
 - Two player orders do exist: `.bot raid tankface` steps the tank the boss is holding one pull away from the raid so the boss's front turns off it, and `.bot raid douse` uses the Eternal or Aqual Quintessence on a rune within 5 yards of the bot. `.bot raid status` reads back the raid work a bot runs. The automatic boss rules, the automatic rune walk and douse triggers remain absent; see [Party Actions](commands/party-actions.md#raid-tactics).
 
 ## Dungeon guides
