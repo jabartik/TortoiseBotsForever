@@ -48,9 +48,21 @@ class TankPlayerPullWiring(unittest.TestCase):
 
     def test_orders_and_runs_are_asked_first(self):
         for fact in ('HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT)', 'HasStrategy("stay", BotState::BOT_STATE_COMBAT)',
-                     'HasStrategy("passive", BotState::BOT_STATE_COMBAT)', "IsInRunningDungeonRun(bot)", "ai->IsTank(bot)"):
+                     'HasStrategy("passive", BotState::BOT_STATE_COMBAT)', "ai->IsTank(bot)"):
             self.assertIn(fact, NOTICE)
         self.assertLess(NOTICE.index("TankWatchesPlayers(watch)"), NOTICE.index("->Reset()"))
+
+    def test_only_a_run_led_by_bots_is_left_out(self):
+        # A player who leads the run pulls himself: the tank watches him. IsInRunningDungeonRun is true there too.
+        self.assertIn("watch.botLedRun = TortoiseBots::BotCommands::IsInServerLedDungeonRun(bot);", NOTICE)
+        self.assertNotIn("IsInRunningDungeonRun", NOTICE)
+        host = (ROOT / "forever/src/host/TbHostOwnership.cpp").read_text()
+        self.assertIn("bool IsInServerLedDungeonRun(Player* bot)\n{\n    return run::BotInRunningRun(bot) && "
+                      "run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed;\n}", host)
+
+    def test_a_neutral_enemy_counts_and_an_idle_party_costs_no_lookup(self):
+        self.assertIn("enemy.hostile = !sServerFacade.IsFriendlyTo(bot, attacker);", NOTICE)
+        self.assertLess(NOTICE.index("if (onPlayers.empty())"), NOTICE.index("IsInServerLedDungeonRun"))
 
     def test_no_scan_and_no_order_of_its_own(self):
         self.assertIn("member->GetSession()->IsBot()", NOTICE)

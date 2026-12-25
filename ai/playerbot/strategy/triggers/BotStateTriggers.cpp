@@ -35,15 +35,6 @@ void CombatStartTrigger::NoticePlayerPull()
     if (!group || bot->InBattleground() || !ai->IsTank(bot))
         return;
 
-    TankWatchFacts watch;
-    watch.tank = true;
-    watch.stay = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT);
-    watch.passive = ai->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT) ||
-        ai->HasStrategy("passive", BotState::BOT_STATE_COMBAT) || ai->HasStrategy("passive", BotState::BOT_STATE_REACTION);
-    watch.botLedRun = TortoiseBots::BotCommands::IsInRunningDungeonRun(bot);
-    if (!TankWatchesPlayers(watch))
-        return;
-
     // The players' own attacker sets: no unit scan.
     std::vector<ObjectGuid> onPlayers;
     for (Player* member : LiveGroupMembers(group))
@@ -58,14 +49,27 @@ void CombatStartTrigger::NoticePlayerPull()
             Creature const* const creature = attacker->ToCreature();
             PlayerAttackerFacts enemy;
             enemy.alive = sServerFacade.IsAlive(attacker);
-            enemy.hostile = attacker->IsHostileTo(bot);
+            enemy.hostile = !sServerFacade.IsFriendlyTo(bot, attacker);   // a neutral beast he hit fights too
             enemy.leftAlone = (creature && creature->IsInEvadeMode()) || ai->WalkIgnoresUnattackable(attacker);
             enemy.distanceYd = bot->GetDistance(attacker);
             if (PlayerAttackerCounts(enemy, sPlayerbotAIConfig.sightDistance))
                 onPlayers.push_back(attacker->GetGUID());
         }
     }
-    if (!NewPlayerAttacker(onPlayers, noticedPlayerAttacker))
+    // Nobody on a player: forget the last one, and ask nothing more.
+    if (onPlayers.empty())
+    {
+        noticedPlayerAttacker.Clear();
+        return;
+    }
+
+    TankWatchFacts watch;
+    watch.tank = true;
+    watch.stay = ai->HasStrategy("stay", BotState::BOT_STATE_NON_COMBAT) || ai->HasStrategy("stay", BotState::BOT_STATE_COMBAT);
+    watch.passive = ai->HasStrategy("passive", BotState::BOT_STATE_NON_COMBAT) ||
+        ai->HasStrategy("passive", BotState::BOT_STATE_COMBAT) || ai->HasStrategy("passive", BotState::BOT_STATE_REACTION);
+    watch.botLedRun = TortoiseBots::BotCommands::IsInServerLedDungeonRun(bot);
+    if (!TankWatchesPlayers(watch) || !NewPlayerAttacker(onPlayers, noticedPlayerAttacker))
         return;
 
     context->GetValue<std::list<ObjectGuid>>("attackers")->Reset();

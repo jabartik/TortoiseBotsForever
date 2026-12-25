@@ -51,8 +51,11 @@ int main()
     f = tank;
     f.passive = true;
     CHECK(!TankWatchesPlayers(f));
-    // A bot-led run's stand pulls and holds are the run's own.
+    // A run a player leads is no bot-led one (botLedRun false): the tank watches him. A bot-led run's stand pulls and
+    // holds are the run's own.
     f = tank;
+    f.botLedRun = false;
+    CHECK(TankWatchesPlayers(f));
     f.botLedRun = true;
     CHECK(!TankWatchesPlayers(f));
     std::cout << "  [PASS] only a free tank watches the players\n";
