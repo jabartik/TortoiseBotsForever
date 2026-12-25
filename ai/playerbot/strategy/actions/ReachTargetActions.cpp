@@ -12,7 +12,18 @@
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/FormationStationPolicy.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
+#include "playerbot/SideRoomGlue.h"
+#include "playerbot/policy/combat/SideRoomPolicy.h"
+#include "playerbot/BossTacticsMgr.h"
 #include "runtime/PlayerbotAIStorage.h"
+#include "ObjectAccessor.h"
+#include "ClosedDoorShape.h"
+#include "TbBotMgr.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
+#include "CellImpl.h"
+#include "Creature.h"
+#include "Group.h"
 #include "playerbot/AvoidAoePolicy.h"
 #include "playerbot/PullAggroEstimatePolicy.h"   // AggroWakeRangeYd: the idle pack's waking range against the member
 #include "host/TbCoreGlue.h"
@@ -28,9 +39,12 @@
 #include "../../../../runtime/CommandedGroupQuery.h"
 #include "Config.h"
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <list>
+#include <memory>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace
@@ -2330,6 +2344,8 @@ bool ReadFightTether(PlayerbotAI* ai, Player* bot, ai::FightTether& tether, ai::
         }
         read.ms = now ? now : 1;
         read.on = TortoiseBots::run::FightTetherOfMember(bot, read.tether);
+        if (read.on)
+            read.tether.sideRoomReturn = SideRoomFight(bot) && !SideRoomCutOff(ai, bot);
         read.seesTank = true;
         if (read.on && healer && read.tether.tankAlive)
             read.seesTank = PointSeesPoint(bot, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
@@ -3039,6 +3055,393 @@ bool ShortenOutOfHazards(PlayerbotAI* ai, Player* bot, ai::FightTether const& te
 }
 }
 
+// TortoiseBots.Run.SideRoomGates (SideRoomPolicy.h): the Gandling side-room fight and its shut published doors. All door
+// tests read the published snapshot (safe off the map thread); the map's own door grid read and the core's global
+// PathGenerator door switch are never touched.
+namespace
+{
+static bool SideRoomFightScan(Player* bot, std::uint32_t* roomAdd, ObjectGuid* bossGuid, float* bossX, float* bossY, float* bossZ)
+{
+    if (!TortoiseBots::run::tuning::SideRoomGatesOn())
+        return false;
+    if (!bot || !bot->IsInWorld())
+        return false;
+    Map* const map = bot->GetMap();
+    if (!map || !map->IsNonRaidDungeon())
+        return false;
+    if (TortoiseBots::BotCommands::BotLedRunLead(bot).IsEmpty())
+        return false;
+    Group* const group = bot->GetGroup();
+    bool allBots = group != nullptr;
+    if (group)
+        for (Group::MemberSlot const& slot : group->GetMemberSlots())
+            if (!TortoiseBots::BotMgr::Instance().IsBot(slot.guid))
+            {
+                allBots = false;
+                break;
+            }
+    if (!allBots)
+        return false;
+    std::vector<ai::BossTacticRow> const rows = ai::GetBossTactics().RowsOnMap(bot->GetMapId());
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> bosses;
+    for (ai::BossTacticRow const& row : rows)
+        if (row.kind == ai::BossTacticKind::TankIgnore)
+        {
+            bool seen = false;
+            for (auto const& boss : bosses)
+                if (boss.first == row.bossEntry)
+                {
+                    seen = true;
+                    break;
+                }
+            if (!seen)
+                bosses.emplace_back(row.bossEntry, row.targetEntry);
+        }
+    if (bosses.empty())
+        return false;
+    bool bossFights = false;
+    std::uint32_t foundTarget = 0;
+    ObjectGuid foundGuid;
+    float fx = 0.0f, fy = 0.0f, fz = 0.0f;
+    for (auto const& boss : bosses)
+    {
+        std::list<Creature*> creatures;
+        Trinity::AllCreaturesOfEntryInRange check(bot, boss.first, 150.0f);
+        Trinity::CreatureListSearcher<Trinity::AllCreaturesOfEntryInRange> searcher(bot, creatures, check);
+        Cell::VisitGridObjects(bot, searcher, 150.0f);
+        for (Creature* creature : creatures)
+        {
+            if (!creature || !creature->IsInWorld() || !creature->IsAlive() || !creature->IsInCombat() ||
+                creature->IsInEvadeMode())
+                continue;
+            bossFights = true;
+            foundTarget = boss.second;
+            foundGuid = creature->GetGUID();
+            fx = creature->GetPositionX();
+            fy = creature->GetPositionY();
+            fz = creature->GetPositionZ();
+            break;
+        }
+        if (bossFights)
+            break;
+    }
+    ai::SideRoomScope scope;
+    scope.key = true;
+    scope.nonRaidDungeon = true;
+    scope.botLedRun = true;
+    scope.allBots = true;
+    scope.bossFights = bossFights;
+    if (!ai::SideRoomOn(scope))
+        return false;
+    if (roomAdd)
+        *roomAdd = foundTarget;
+    if (bossGuid)
+        *bossGuid = foundGuid;
+    if (bossX)
+        *bossX = fx;
+    if (bossY)
+        *bossY = fy;
+    if (bossZ)
+        *bossZ = fz;
+    return true;
+}
+
+void SideRoomFightRefresh(Player* bot, ai::SideRoomMemory& mem, uint32 now)
+{
+    std::uint32_t roomAdd = 0;
+    ObjectGuid bossGuid;
+    float bx = 0.0f, by = 0.0f, bz = 0.0f;
+    bool const fight = SideRoomFightScan(bot, &roomAdd, &bossGuid, &bx, &by, &bz);
+    mem.valid = true;
+    mem.ms = now ? now : 1;
+    mem.fight = fight;
+    mem.roomAdd = fight ? roomAdd : 0;
+    mem.bossGuid = fight ? bossGuid : ObjectGuid();
+    mem.bossX = fight ? bx : 0.0f;
+    mem.bossY = fight ? by : 0.0f;
+    mem.bossZ = fight ? bz : 0.0f;
+    mem.cutOffValid = false;
+}
+
+std::vector<ai::SideRoomXYZ> SideRoomPathWay(Player* bot, float x, float y, float z)
+{
+    std::vector<ai::SideRoomXYZ> way;
+    way.push_back(ai::SideRoomXYZ{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()});
+    PathGenerator path(bot);
+    bool const calculated = PathCalculateCompat(path, x, y, z, false);
+    uint32 const type = calculated ? PathTypeCompat(path) : uint32(PATHFIND_NOPATH);
+    auto const& points = PathPointsCompat(path);
+    if (!calculated || (type & (PATHFIND_NOPATH | PATHFIND_NOT_USING_PATH)) != 0 || points.size() < 2)
+    {
+        way.push_back(ai::SideRoomXYZ{x, y, z});
+        return way;
+    }
+    for (G3D::Vector3 const& p : points)
+        way.push_back(ai::SideRoomXYZ{p.x, p.y, p.z});
+    if (way.size() < 2 || ai::LedgeHoldRouteEndsShort(way.size(), way.back().x, way.back().y, x, y))
+        way.push_back(ai::SideRoomXYZ{x, y, z});
+    return way;
+}
+
+bool SideRoomWayCrosses(Player* bot, std::vector<ClosedDoorShape> const& doors, std::vector<ai::SideRoomXYZ> const& way,
+    float* doorX, float* doorY, float* doorZ)
+{
+    if (!bot || doors.empty() || way.size() < 2)
+        return false;
+    G3D::Vector3 hit;
+    bool found = false;
+    auto const crosses = [&](ai::SideRoomXYZ const& a, ai::SideRoomXYZ const& b) -> bool
+    {
+        G3D::Vector3 h;
+        if (!FindClosedDoorOnSegment(doors, bot->GetPhaseShift(), G3D::Vector3(a.x, a.y, a.z),
+                G3D::Vector3(b.x, b.y, b.z), h))
+            return false;
+        if (!found)
+        {
+            hit = h;
+            found = true;
+        }
+        return true;
+    };
+    if (!ai::SideRoomRouteCrosses(way, crosses))
+        return false;
+    if (doorX)
+        *doorX = hit.x;
+    if (doorY)
+        *doorY = hit.y;
+    if (doorZ)
+        *doorZ = hit.z - 1.0f;   // the crossing test lifts both points one yard in z
+    return true;
+}
+
+// The net's 3D read of one member's live motion (LedgeHoldNetRemaining with z: the lower and upper gates lie above each other).
+bool SideRoomNetRemaining(Unit* mover, char const*& name, std::vector<ai::SideRoomXYZ>& remaining, float& endX, float& endY,
+    float& endZ)
+{
+    MotionMaster* const mm = mover->GetMotionMaster();
+    if (!mm)
+        return false;
+    uint32 const type = mm->GetCurrentMovementGeneratorType();
+    name = type == CHASE_MOTION_TYPE ? "chase" : type == FOLLOW_MOTION_TYPE ? "follow" : type == POINT_MOTION_TYPE ? "point" : "spline";
+    remaining.clear();
+    if (mover->movespline && mover->movespline->Initialized() && !mover->movespline->Finalized())
+    {
+        if (mover->movespline->isFalling())
+            return false;
+        auto const& spline = mover->movespline->_Spline();
+        for (int32 i = std::max(0, mover->movespline->_currentSplineIdx()) + 1; i <= spline.last() && i < spline.getPointCount(); ++i)
+        {
+            G3D::Vector3 const& p = spline.getPoint(i);
+            remaining.push_back(ai::SideRoomXYZ{p.x, p.y, p.z});
+            endX = p.x;
+            endY = p.y;
+            endZ = p.z;
+        }
+        return !remaining.empty();
+    }
+    if (type == CHASE_MOTION_TYPE && mover->ToPlayer() != nullptr)
+    {
+        Unit* const target = sServerFacade.GetChaseTarget(mover);
+        if (target && target->IsInWorld() && target->GetMapId() == mover->GetMapId())
+        {
+            remaining.push_back(ai::SideRoomXYZ{target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()});
+            endX = target->GetPositionX();
+            endY = target->GetPositionY();
+            endZ = target->GetPositionZ();
+            return true;
+        }
+    }
+    return false;
+}
+}
+
+bool ai::SideRoomFight(Player* bot, std::uint32_t* roomAdd)
+{
+    if (!TortoiseBots::run::tuning::SideRoomGatesOn())
+        return false;
+    if (!bot || !bot->IsInWorld())
+        return false;
+    PlayerbotAI* const ai = PlayerbotAIStorage::Instance().GetAI(bot);
+    if (ai && ai->GetAiObjectContext())
+    {
+        LastMovement& lm = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+        SideRoomMemory& mem = lm.sideRoom;
+        uint32 const now = WorldTimer::getMSTime();
+        if (!mem.valid || uint32(now - mem.ms) >= kSideRoomCacheMs)
+            SideRoomFightRefresh(bot, mem, now);
+        if (roomAdd)
+            *roomAdd = mem.fight ? mem.roomAdd : 0;
+        return mem.fight;
+    }
+    return SideRoomFightScan(bot, roomAdd, nullptr, nullptr, nullptr, nullptr);
+}
+
+bool ai::SideRoomCutOff(PlayerbotAI* ai, Player* bot)
+{
+    if (!TortoiseBots::run::tuning::SideRoomGatesOn())
+        return false;
+    if (!ai || !bot || !bot->IsInWorld() || !ai->GetAiObjectContext())
+        return false;
+    LastMovement& lm = ai->GetAiObjectContext()->GetValue<LastMovement&>("last movement")->Get();
+    SideRoomMemory& mem = lm.sideRoom;
+    uint32 const now = WorldTimer::getMSTime();
+    if (!mem.valid || uint32(now - mem.ms) >= kSideRoomCacheMs)
+        SideRoomFightRefresh(bot, mem, now);
+    if (!mem.cutOffValid)
+    {
+        bool cut = false;
+        float dx = 0.0f, dy = 0.0f, dz = 0.0f;
+        if (mem.fight)
+        {
+            Map* const map = bot->GetMap();
+            std::shared_ptr<std::vector<ClosedDoorShape> const> const doors = map ? map->GetPublishedClosedDoors() : nullptr;
+            if (doors && !doors->empty())
+            {
+                std::vector<SideRoomXYZ> const way = SideRoomPathWay(bot, mem.bossX, mem.bossY, mem.bossZ);
+                cut = SideRoomWayCrosses(bot, *doors, way, &dx, &dy, &dz);
+            }
+        }
+        bool const was = mem.cutOff;
+        mem.cutOffValid = true;
+        mem.cutOff = cut;
+        if (cut)
+        {
+            mem.doorX = dx;
+            mem.doorY = dy;
+            mem.doorZ = dz;
+        }
+        if (cut && !was)
+        {
+            mem.cutOffSinceMs = now ? now : 1;
+            char why[192];
+            std::snprintf(why, sizeof why, "%s cut off at %.1f %.1f %.1f, door at %.1f %.1f %.1f",
+                bot->GetName().c_str(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), dx, dy, dz);
+            TortoiseBots::run::NoteSideRoom(bot, why);
+        }
+        else if (!cut && was)
+        {
+            uint32 const secs = mem.cutOffSinceMs ? uint32(now - mem.cutOffSinceMs) / 1000u : 0u;
+            char why[160];
+            std::snprintf(why, sizeof why, "%s free again after %u s", bot->GetName().c_str(), secs);
+            TortoiseBots::run::NoteSideRoom(bot, why);
+            mem.cutOffSinceMs = 0;
+        }
+    }
+    return mem.cutOff;
+}
+
+bool ai::SideRoomRouteRefused(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& path)
+{
+    if (!TortoiseBots::run::tuning::SideRoomGatesOn())
+        return false;
+    if (!ai || !bot || !bot->IsInWorld() || path.empty())
+        return false;
+    if (!SideRoomFight(bot))
+        return false;
+    Map* const map = bot->GetMap();
+    std::shared_ptr<std::vector<ClosedDoorShape> const> const doors = map ? map->GetPublishedClosedDoors() : nullptr;
+    if (!doors || doors->empty())
+        return false;
+    std::vector<SideRoomXYZ> way;
+    way.reserve(path.size() + 1);
+    way.push_back(SideRoomXYZ{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()});
+    for (G3D::Vector3 const& p : path)
+        way.push_back(SideRoomXYZ{p.x, p.y, p.z});
+    return SideRoomWayCrosses(bot, *doors, way, nullptr, nullptr, nullptr);
+}
+
+bool ai::SideRoomWalkRefused(PlayerbotAI* ai, Player* bot, float x, float y, float z)
+{
+    if (!TortoiseBots::run::tuning::SideRoomGatesOn())
+        return false;
+    if (!ai || !bot || !bot->IsInWorld())
+        return false;
+    if (!SideRoomFight(bot))
+        return false;
+    Map* const map = bot->GetMap();
+    std::shared_ptr<std::vector<ClosedDoorShape> const> const doors = map ? map->GetPublishedClosedDoors() : nullptr;
+    if (!doors || doors->empty())
+        return false;
+    std::vector<SideRoomXYZ> const way = SideRoomPathWay(bot, x, y, z);
+    return SideRoomWayCrosses(bot, *doors, way, nullptr, nullptr, nullptr);
+}
+
+void ai::SideRoomNet(PlayerbotAI* ai, Player* bot)
+{
+    if (!TortoiseBots::run::tuning::SideRoomGatesOn())
+        return;
+    if (!ai || !bot || !bot->IsInWorld() || !bot->GetMotionMaster())
+        return;
+    if (!SideRoomFight(bot))
+        return;
+    if (bot->HasUnitState(UNIT_STATE_CHARGING))
+        return;
+    MotionMaster& mm = *bot->GetMotionMaster();
+    if (mm.GetCurrentMovementGeneratorType() == EFFECT_MOTION_TYPE)
+        return;
+    if (bot->movespline && bot->movespline->Initialized() && !bot->movespline->Finalized() && bot->movespline->isFalling())
+        return;
+    Map* const map = bot->GetMap();
+    std::shared_ptr<std::vector<ClosedDoorShape> const> const doors = map ? map->GetPublishedClosedDoors() : nullptr;
+    if (!doors || doors->empty())
+        return;
+    char const* name = "spline";
+    std::vector<SideRoomXYZ> remaining;
+    float endX = 0.0f, endY = 0.0f, endZ = 0.0f;
+    if (!SideRoomNetRemaining(bot, name, remaining, endX, endY, endZ))
+        return;
+    std::vector<SideRoomXYZ> way;
+    way.reserve(remaining.size() + 1);
+    way.push_back(SideRoomXYZ{bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ()});
+    way.insert(way.end(), remaining.begin(), remaining.end());
+    float dx = 0.0f, dy = 0.0f, dz = 0.0f;
+    if (!SideRoomWayCrosses(bot, *doors, way, &dx, &dy, &dz))
+        return;
+    mm.Clear();
+    mm.Clear(MOTION_SLOT_DEFAULT);
+    mm.MoveIdle();
+    bot->StopMoving();
+    if (AiObjectContext* const ctx = ai->GetAiObjectContext())
+    {
+        SideRoomMemory& mem = ctx->GetValue<LastMovement&>("last movement")->Get().sideRoom;
+        uint32 const now = WorldTimer::getMSTime();
+        if (!mem.netLogMs || uint32(now - mem.netLogMs) >= 3000u)
+        {
+            mem.netLogMs = now ? now : 1;
+            char why[192];
+            std::snprintf(why, sizeof why, "%s stopped at a shut gate %.1f %.1f %.1f (net:%s)",
+                bot->GetName().c_str(), dx, dy, dz, name);
+            TortoiseBots::run::NoteSideRoom(bot, why);
+        }
+    }
+}
+
+bool ai::SideRoomRefusesTarget(PlayerbotAI* ai, Player* bot, Unit* unit)
+{
+    if (!ai || !bot || !unit)
+        return false;
+    std::uint32_t roomAdd = 0;
+    bool const on = SideRoomFight(bot, &roomAdd);
+    if (!on)
+        return false;
+    bool const cutOff = SideRoomCutOff(ai, bot);
+    bool const room = roomAdd != 0 && unit->GetEntry() == roomAdd;
+    bool const seen = bot->IsWithinLOSInMap(unit);
+    Unit* const victim = unit->GetVictim();
+    bool hitsMe = false;
+    if (victim)
+    {
+        if (victim == bot)
+            hitsMe = true;
+        else
+        {
+            Player* const owner = victim->GetCharmerOrOwnerPlayerOrPlayerItself();
+            hitsMe = owner == bot;
+        }
+    }
+    return !SideRoomTargetAllowed(on, cutOff, room, seen, hitsMe);
+}
+
 // TetherIdleGuard (Fix B, brd-r23-1217): the idle packs of the member's read, with their entries. The read is the leash's own
 // (StandPullIdlePackRadius: hostile, aggressive, no victim, not in combat, not crowd-controlled), so the fight's own pack never blocks it.
 static void FightTetherIdleRead(PlayerbotAI* ai, Player* bot, std::vector<ai::StandPullIdlePack>& packs, std::vector<uint32>& entries)
@@ -3092,6 +3495,9 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
 {
     if (!ai || !bot || !bot->IsAlive() || !ai->CanMove())
         return false;
+    // A member cut off from Gandling by a shut side-room gate stands its own fight: the tether never walks it out.
+    if (SideRoomCutOff(ai, bot))
+        return false;
     FightTether tether;
     FightTetherMember m;
     if (!ReadFightTether(ai, bot, tether, m))
@@ -3114,7 +3520,17 @@ bool ai::FightTetherSupervise(PlayerbotAI* ai, Player* bot, float& wx, float& wy
     // whatever lies below).
     auto endFloor = [&](float probeZ, float& z) { return WalkEndFloorAt(bot, wx, wy, probeZ, z); };
     auto wetEnd = [&] { return WalkEndSwims(bot, wx, wy, wz); };
-    bool const floored = ai::FightTetherWalkFloor(tether, m, wx, wy, wz, wetEnd(), endFloor);
+    bool floored = ai::FightTetherWalkFloor(tether, m, wx, wy, wz, wetEnd(), endFloor);
+    // Gandling's room: the straight way back can lie in a wall (no floor). A five-man boss with a tank_ignore row walks the
+    // member to its reference's own spot instead (the tank's or the anchor's), and that spot's floor is read there.
+    if (!floored && ai::FightTetherWalksToReference(SideRoomFight(bot) ? 1u : 0u, floored))
+    {
+        ai::FightTetherReference(tether, m, wx, wy, wz);
+        float z = 0.0f;
+        floored = WalkEndFloorAt(bot, wx, wy, wz, z);
+        if (floored)
+            wz = z;
+    }
     // A healer outside the tether only for sight stays where the walk would hide the friend he has to heal.
     FightTetherMember seeing = m;
     seeing.seesTank = true;

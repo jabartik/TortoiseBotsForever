@@ -17,6 +17,7 @@
 #include "playerbot/FleeManager.h"
 #include "playerbot/FightTetherGlue.h"
 #include "playerbot/LedgeHoldGlue.h"
+#include "playerbot/SideRoomGlue.h"
 #include "playerbot/policy/combat/LedgeHoldPolicy.h"
 #include "../../../../runtime/RunTrace.h"
 #include "playerbot/LootObjectStack.h"
@@ -2218,7 +2219,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
         bool const stepOverLine = ledgeGate == ai::LedgeHoldGate::StepOut &&
             ai::LedgeHoldStepOutWalkRefused(ai, bot, movePosition.getX(), movePosition.getY(), movePosition.getZ(), true);
         ledgeStepRefused |= stepOverLine;
-        if (stepOverLine || (ledgeGate == ai::LedgeHoldGate::Route &&
+        bool const sideRoomGate = ai::SideRoomWalkRefused(ai, bot, movePosition.getX(), movePosition.getY(), movePosition.getZ());
+        if (stepOverLine || sideRoomGate || (ledgeGate == ai::LedgeHoldGate::Route &&
                 ai::LedgeHoldWalkRefused(ai, bot, movePosition.getX(), movePosition.getY(), movePosition.getZ())))
         {
             dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
@@ -2638,7 +2640,8 @@ bool MovementAction::DispatchMovement(TravelPath movePath, bool generatePath, bo
     // is refused whole, in or out of combat (a cut would end over the pit); judged from the member's own spot.
     bool const stepRouteOverLine = ledgeGate == ai::LedgeHoldGate::StepOut && ai::LedgeHoldStepOutRefused(ai, bot, pointPath, true);
     ledgeStepRefused |= stepRouteOverLine;
-    if (stepRouteOverLine || (ledgeGate == ai::LedgeHoldGate::Route && ai::LedgeHoldRouteRefused(ai, bot, pointPath)))
+    bool const sideRoomGate = ai::SideRoomRouteRefused(ai, bot, pointPath);
+    if (stepRouteOverLine || sideRoomGate || (ledgeGate == ai::LedgeHoldGate::Route && ai::LedgeHoldRouteRefused(ai, bot, pointPath)))
     {
         dispatchMove.moveFailReason = MOVE_FAIL_STAND_LEASH;
         dispatchMove.setPath(TravelPath());
@@ -4419,6 +4422,10 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
     // top): ride the lift to him. The core's follow path otherwise walks down the shaft.
     if (target && !bot->GetTransport() && MoveToTravelTargetAction::FollowViaLift(ai, target))
         return true;
+    // SideRoomGates: no native follow through a shut side-room gate, before the follow starts and before the already-following keep.
+    if (target && target->IsInWorld() && target->GetMapId() == bot->GetMapId() &&
+        ai::SideRoomWalkRefused(ai, bot, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ()))
+        return false;
     if (!ai->IsSafe(target))
         return MoveTo2(target, false, false, false, false, nullptr, "move_follow");
 
@@ -6161,6 +6168,16 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
     // MoveTo must not fall through to the core chase.
     // The slot (distance + angle off the target) is where the core chase walks to, and it can lie past the line with the target on the safe
     // side: the slot is tested as well as the target's own spot.
+    // SideRoomGates has no player exemption: a bot never chases through a shut side-room gate.
+    if (ai::SideRoomWalkRefused(ai, bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()))
+        return false;
+    if (distance > 0.0f)
+    {
+        float slotX = obj->GetPositionX(), slotY = obj->GetPositionY(), slotZ = obj->GetPositionZ();
+        obj->GetNearPoint(bot, slotX, slotY, slotZ, distance, obj->ToAbsoluteAngle(angle));
+        if (ai::SideRoomWalkRefused(ai, bot, slotX, slotY, slotZ))
+            return false;
+    }
     if (!playerOrdered)
     {
         if (ai::LedgeHoldWalkRefused(ai, bot, obj->GetPositionX(), obj->GetPositionY(), obj->GetPositionZ()))
@@ -6197,6 +6214,8 @@ bool MovementAction::ChaseTo(WorldObject* obj, float distance, float angle)
             }
             if (MoveTo(obj->GetMapId(), destX, destY, destZ))
                 return true;
+            if (ai::SideRoomWalkRefused(ai, bot, destX, destY, destZ))
+                return false;
             // #1265: a MoveTo the ledge hold refused ends the chase here; it does not fall through to the core chase below.
             if (!playerOrdered && ai::LedgeHoldWalkRefused(ai, bot, destX, destY, destZ))
                 return false;

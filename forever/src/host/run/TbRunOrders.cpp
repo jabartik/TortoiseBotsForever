@@ -57,6 +57,7 @@
 #include "playerbot/strategy/actions/MovementActions.h"
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/values/LastMovementValue.h"
+#include "playerbot/SideRoomGlue.h"
 #include "PlayerbotAIStorage.h"
 #include "runtime/BossPlanQuery.h"
 #include "runtime/DungeonRunPolicy.h"
@@ -1565,6 +1566,8 @@ OrderAnswer DoRescueMember(Party const& ctx, ResolvedParty const& party, od::Par
     PlayerbotAI* const botAi = AiOf(bot);
     if (!botAi || !map || bot->FindMap() != map)
         return Refuse("no-engine", NameOf(bot) + " has no engine on the lead bot's map.");
+    if (ai::SideRoomCutOff(botAi, bot))
+        return Refuse("side-room", NameOf(bot) + " is cut off from Gandling by a shut side-room gate.");
     if (!Trinity::IsValidMapCoord(p.x, p.y, p.z))
         return Refuse("invalid", "The rescue point is not on the map.");
     if (ai::PlanDistance(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(), p.fromX, p.fromY, p.fromZ) >
@@ -1616,6 +1619,8 @@ OrderAnswer DoRescue(Party const& ctx, ResolvedParty const& party, od::Parsed co
     Map* const map = lead->FindMap();
     if (!ai || !map)
         return Refuse("no-engine", "The lead bot has no engine to hold at the point.");
+    if (ai::SideRoomCutOff(ai, lead))
+        return Refuse("side-room", NameOf(lead) + " is cut off from Gandling by a shut side-room gate.");
     if (!Trinity::IsValidMapCoord(p.x, p.y, p.z))
         return Refuse("invalid", "The rescue point is not on the map.");
     if (ai::PlanDistance(lead->GetPositionX(), lead->GetPositionY(), lead->GetPositionZ(), p.fromX, p.fromY, p.fromZ) >
@@ -1708,6 +1713,8 @@ OrderAnswer DoBring(Party const& ctx, ResolvedParty const& party, od::Parsed con
         return Refuse("not-bot", "bring teleports a host bot only, never a real player.");
     if (!bot->IsAlive() || bot->IsBeingTeleported() || bot->IsInFlight())
         return Refuse("unavailable", NameOf(bot) + " is dead, on a taxi or teleporting.");
+    if (PlayerbotAI* const botAi = AiOf(bot); botAi && ai::SideRoomCutOff(botAi, bot))
+        return Refuse("side-room", NameOf(bot) + " is cut off from Gandling by a shut side-room gate.");
     Batch batch(ctx.fromRun);
     batch.Add(bot, "stay", true, true);
     OrderAnswer refusal;
