@@ -7,6 +7,8 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Dungeons
 
 - With `TortoiseBots.Run.TankTakesReachEnemy` (off) a run's tank that may not walk to its target takes an attacker in melee range after 3 s, and goes back later.
+- `.tb master` with a party member who does not lead no longer dissolves the party: the bot takes its new master, the party stays as it is.
+- A bot's pet that is dismissed, mounted away or replaced while the bot holds it passive no longer stays passive: the same pet gets its old stance back when it returns.
 - A ledge row no longer pauses a run while a living member is over 100 yd from the stand. `TortoiseBots.Run.ReturnDropsFarCombat` (off) lets a wipe return end a far-off fight that holds it.
 - After a wipe, bot-led parties no longer walk through a gate a script keeps shut: they return past it, or the run pauses naming the gate (`TortoiseBots.Run.ReturnMindsGates`, off by default).
 - With `TortoiseBots.Run.BlinkMindsLanding = 1` (off) a run's mage does not Blink over a ledge line, into a sleeping pack, past a shut door or off a drop; it turns or stays.

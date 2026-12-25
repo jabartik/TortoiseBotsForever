@@ -156,6 +156,15 @@ class Wiring(unittest.TestCase):
         self.assertIn("PRIMARY KEY (`commander_guid`)", self.sql)
         self.assertIn("CREATE TABLE IF NOT EXISTS `tb_commander_binding`", self.sql)
 
+    def test_a_side_bind_leaves_the_party_alone_and_is_not_stored(self):
+        bind = function_body(self.cpp, r"void NoteMaster\([^)]*uint32 bgInstance\)\s*\{")
+        self.assertIn("if (L::SideLead(group != nullptr, group && group->IsLeader(m.lead), inParty && group->IsLeader(commander->GetGUID())))", bind)
+        self.assertIn("m.flags |= L::FlagSideLead;", bind)
+        save = function_body(self.cpp, r"void SaveRow\(ObjectGuid commander, Meta const& m\)\s*\{")
+        self.assertLess(save.index("if (m.flags & L::FlagSideLead)"), save.index("store::Save(row)"))
+        self.assertIn("!(m.flags & L::FlagSideLead)", function_body(self.cpp, r"void NoteGroupLeader\(Group\* group, ObjectGuid newLeader\)\s*\{"))
+        self.assertEqual(self.cpp.count("(L::FlagInParty | L::FlagSideLead)"), 2, "a joined or returning player ends a side bind")
+
     def test_persistence_is_off_by_default_and_every_read_is_guarded(self):
         self.assertIn("TortoiseBots.Commander.KeepBindings = 0", self.conf)
         self.assertIn('GetBoolDefault("TortoiseBots.Commander.KeepBindings", false)', self.store)

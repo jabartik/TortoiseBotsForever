@@ -158,6 +158,27 @@ class PetHoldWiring(unittest.TestCase):
         self.assertIn("PetHoldKeepsOtherPark(", charm)
         self.assertIn("idlePetHold_.held && idlePetHoldGuid_ == pet->GetGUID()", charm)
 
+    def test_a_held_pet_that_goes_away_is_owed_its_own_stance(self):
+        self.assertIn("ai::PetOwedStance owedPetStance_;", PLAYERBOT_H)
+        for sig in ("void PlayerbotAI::ReleaseIdlePetHoldStance()", "void PlayerbotAI::RestoreStandLeashPet()",
+                    "void PlayerbotAI::RestorePullHoldPet()", "void PlayerbotAI::UpdateCharmedAllyPetHold()",
+                    "void PlayerbotAI::ParkPetForPullHold()"):
+            self.assertIn("owedPetStance_.Owe(", body(PLAYERBOT_CPP, sig), sig)
+        # Every park of a pet says so, or an earlier save's stance would be taken as still written on it.
+        for sig in ("void PlayerbotAI::ParkPetForPullHold()", "void PlayerbotAI::ParkPetForStandLeash()",
+                    "void PlayerbotAI::ParkPetForIdleHold()", "void PlayerbotAI::UpdateCharmedAllyPetHold()",
+                    "void PlayerbotAI::SpellInterrupted(uint32 spellid)", "void PlayerbotAI::FinishPetDismiss("):
+            self.assertIn("owedPetStance_.Parked(", body(PLAYERBOT_CPP, sig), sig)
+        persist = body(PLAYERBOT_CPP, "void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)")
+        self.assertEqual(persist.count("owedPetStance_.Wrote("), 2)
+        self.assertIn("owedPetStance_.Forget(PetNumberOf(", body(PLAYERBOT_CPP, "void PlayerbotAI::YieldPetStanceHolds()"))
+        settle = body(PLAYERBOT_CPP, "void PlayerbotAI::SettlePetStance()")
+        for needle in ("bot->GetPetGUID()", "RestoreStandLeashPet()", "RestoreIdlePetHold()", "charmHoldPetGuid_ != petGuid",
+                       "owedPetStance_.Take(PetNumberOf(pet)", "pet->GetGUID() == settledPetGuid_"):
+            self.assertIn(needle, settle)
+        update = body(PLAYERBOT_CPP, "void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)")
+        self.assertLess(update.index("SettlePetStance();"), update.index("UpdateCharmedAllyPetHold();"))
+
 
 if __name__ == "__main__":
     unittest.main()

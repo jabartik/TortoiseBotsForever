@@ -244,6 +244,44 @@ int main()
         CHECK(MoveOutCollisionRouteRefused(route, above.data(), above.size()));
     }
 
+    // A held pet that goes away is kept passive by the core: that same pet (its pet number) takes its old stance back, no other one.
+    // 0 = passive, 1 = defensive, 2 = aggressive.
+    {
+        std::uint32_t const imp = 11, voidwalker = 12;
+        PetOwedStance owed;
+        CHECK(owed.Take(imp, true) == -1);           // nothing owed
+        owed.Owe(imp, 1);                            // the held Imp died
+        CHECK(owed.Take(voidwalker, true) == -1);    // the player's passive Voidwalker stays passive
+        CHECK(owed.Take(imp, false) == -1);          // not passive: nothing to set, the debt stays
+        CHECK(owed.Take(imp, true) == 1);            // the held pet itself returns with its old stance
+        CHECK(owed.Take(imp, true) == -1);           // paid once
+        owed.Owe(imp, 2);
+        owed.Owe(voidwalker, 1);                     // two pets owed at once
+        owed.Owe(imp, 0);                            // a hold that saved passive takes no debt away
+        owed.Owe(imp, -1);
+        owed.Owe(0, 1);                              // no pet number: nothing to pay back to
+        CHECK(owed.Take(0, true) == -1);
+        CHECK(owed.Take(voidwalker, true) == 1);
+        CHECK(owed.Take(imp, true) == 2);
+        owed.Owe(imp, 1);
+        owed.Forget(voidwalker);                     // an order for another pet leaves it
+        owed.Forget(imp);                            // the player ordered a stance for this pet
+        CHECK(owed.Take(imp, true) == -1);
+    }
+    {
+        PetOwedStance owed;                          // a normal dismiss of a held pet: the save already wrote the stance
+        owed.Owe(11, 1);
+        owed.Wrote(11);
+        owed.Owe(11, 1);
+        CHECK(owed.Take(11, true) == -1);
+        owed.Parked(12);                             // another pet parked: the written one still owes nothing
+        owed.Owe(11, 1);
+        CHECK(owed.Take(11, true) == -1);
+        owed.Parked(11);                             // parked again after the save (a dismiss cast that failed): it owes again
+        owed.Owe(11, 1);
+        CHECK(owed.Take(11, true) == 1);
+    }
+
     std::cout << "pet idle-pack hold policy: PASS\n";
     return 0;
 }
