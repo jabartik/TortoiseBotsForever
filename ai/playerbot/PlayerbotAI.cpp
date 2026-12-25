@@ -600,6 +600,7 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // an attack from before the charm, is stood down even while this bot's AI is throttled or yielding.
     UpdateCharmedAllyPetHold();
     UpdateCharmedAllyAttackHold();
+    ai::GuideStopHeld(this);
 
     // One line when a creature takes this bot (Possess 17244, any creature charm) and one when it lets it go. Logging only.
     ObjectGuid const takenBy = bot->GetCharmerGUID();
@@ -617,6 +618,10 @@ void PlayerbotAI::UpdateAI(uint32 elapsed, bool minimal)
     // selection (a long channel skips the decision turns) and not to attack or pull orders (OnCombatStarted runs on
     // those before any fight, while the bot is still walking up).
     ObserveMageFightClock();
+
+    // AiPlayerbot.ReactionMetrics (#1281): the stay in a harmful ground effect, one look per 250 ms, also while the AI sleeps.
+    if (sPlayerbotAIConfig.reactionMetrics)
+        TickReactionHazard();
 
     // TEMP JUMP HACK (jump tests only, disabled): uncomment to make a running bot near a real player, in combat or not, jump
     // at every AI turn.
@@ -3412,6 +3417,9 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
 void PlayerbotAI::NoteTeleportAcked()
 {
     ++transitionGeneration;
+    // A stay a teleport breaks off is not counted: it is neither a walk out nor an ended effect.
+    if (sPlayerbotAIConfig.reactionMetrics)
+        m_reactionHazard.Reset();
     // SharedEnemyScan: nothing calculated after the landing reads the departure's scan.
     m_enemyScan.stamp = {};
 }

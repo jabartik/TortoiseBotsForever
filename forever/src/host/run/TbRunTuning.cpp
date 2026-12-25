@@ -118,6 +118,8 @@ bool corruptAbort = true;       // TortoiseBots.Run.CorruptAbort; world thread o
 bool ledgeHold = true;          // TortoiseBots.Run.LedgeHold; world thread only (read at config load, checked before any run scan)
 bool junkAtRests = false;       // TortoiseBots.Run.JunkAtRests; world thread only (read at config load, checked on each rest tick)
 bool holdClearOfIdle = false;   // TortoiseBots.Run.HoldClearOfIdle; world thread writes at config load, checked before any run read
+bool rangedWalkForSight = false;      // TortoiseBots.Run.RangedWalkForSight; written at config load
+bool tankHoldsKillFirstBoss = false;  // TortoiseBots.Run.TankHoldsKillFirstBoss; written at config load
 
 } // namespace
 
@@ -141,12 +143,24 @@ bool HoldClearOfIdleOn()
     return holdClearOfIdle;
 }
 
+bool RangedWalkForSightOn()
+{
+    return rangedWalkForSight;
+}
+
+bool TankHoldsKillFirstBossOn()
+{
+    return tankHoldsKillFirstBoss;
+}
+
 void LoadConfig()
 {
     corruptAbort = sConfigMgr->GetBoolDefault("TortoiseBots.Run.CorruptAbort", true);
     ledgeHold = sConfigMgr->GetBoolDefault("TortoiseBots.Run.LedgeHold", true);
     junkAtRests = sConfigMgr->GetBoolDefault("TortoiseBots.Run.JunkAtRests", false);
     holdClearOfIdle = sConfigMgr->GetBoolDefault("TortoiseBots.Run.HoldClearOfIdle", false);
+    rangedWalkForSight = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RangedWalkForSight", false);
+    tankHoldsKillFirstBoss = sConfigMgr->GetBoolDefault("TortoiseBots.Run.TankHoldsKillFirstBoss", false);
     RunTuning const defaults{};
     RunTuning tuning = defaults;
     std::string clamped;

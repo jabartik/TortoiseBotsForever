@@ -58,6 +58,16 @@ int main()
         CHECK(!ar::IsFightContact(s));
     }
 
+    // A bot mid far teleport is not found in the world: on the way for at most 20 s, then gone. A bot that logged out, or that
+    // is off the world without a teleport, is gone at once.
+    CHECK(ar::kAwayTimeoutMs == 20000);
+    CHECK(ar::kAwayTimeoutMs < ar::kTravelTimeoutMs);
+    CHECK(ar::StillOnTheWay(true, true, 0));
+    CHECK(ar::StillOnTheWay(true, true, ar::kAwayTimeoutMs - 1));
+    CHECK(!ar::StillOnTheWay(true, true, ar::kAwayTimeoutMs));
+    CHECK(!ar::StillOnTheWay(false, false, 0));
+    CHECK(!ar::StillOnTheWay(true, false, 0));
+
     CHECK(std::strcmp(ar::OutcomeName(ar::Outcome::Won), "won") == 0);
     CHECK(std::strcmp(ar::OutcomeName(ar::Outcome::Broke), "broke") == 0);
     CHECK(std::strcmp(ar::OutcomeName(ar::Outcome::Gone), "gone") == 0);

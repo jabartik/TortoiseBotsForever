@@ -1,5 +1,6 @@
 #pragma once
 #include "host/TbItemTemplateHelpers.h"
+#include "host/run/TbRunHooks.h"   // BotRunNoDrink
 #include "playerbot/PlayerbotAI.h"
 #include "playerbot/policy/combat/BandageSafetyPolicy.h"
 #include "playerbot/policy/combat/HealerItemPolicy.h"
@@ -781,6 +782,11 @@ namespace ai
                 SET_AI_VALUE(bool, "drink unfinished", true);
                 return true;
             }
+
+            // A run's gather waits for him: no new drink while he is well stocked.
+            if (bot->GetMaxPower(POWER_MANA) && TortoiseBots::run::BotRunNoDrink(bot,
+                    uint32(uint64(bot->GetPower(POWER_MANA)) * 100 / bot->GetMaxPower(POWER_MANA))))
+                return false;
 
             if (ai->HasCheat(BotCheatMask::item))
             {

@@ -15,6 +15,7 @@
 #include "host/run/TbRunStopPure.h"
 #include "host/run/TbRunHooks.h"
 #include "host/run/TbRunPlayerWaitPure.h"
+#include "host/run/TbRunGuidePure.h"
 #include "ai/playerbot/policy/dungeon/TankStillPolicy.h"
 #include "ai/playerbot/policy/dungeon/ReviveWaterPolicy.h"
 #include "runtime/DungeonRunTypes.h"
@@ -102,6 +103,9 @@ struct RunRec
     ObjectGuid commander;
     std::string commanderName;
     PlayerLed::State pl;
+    guide::State tankGuide;     // pl.guide: the player-tank guide's steps (TbRunGuidePure.h)
+    std::set<ObjectGuid> guideOut, guideHeld;   // ... its bots out since he went, and those it holds at the door
+    std::uint32_t guideCalmMs = 0;              // ... since when he has been out of combat (guide::ForgetHits)
     playerwait::Wait playerWait;   // the chat line of a player-led run that waits on its player
     playerwait::Tell told;         // #1265: the event lines already told (TellPlayer)
     // #351: a raid run (AiPlayerbot.DungeonRunRaid at its start, a raid group on a raid map). Read once, at the start: a group the core
@@ -249,7 +253,7 @@ struct RunRec
     std::set<ObjectGuid> potionsRefusedLogged;  // TortoiseBots.Run.StockPotions: a bot that could take no stack, one log line per run
 
     // #331: the roles this run's start set (named tank -> tank, other automatic tanks -> dps), put back at the run's end.
-    struct RoleChange { ObjectGuid guid; std::string name; uint8 previous = 0; uint8 set = 0; };
+    struct RoleChange { ObjectGuid guid; std::string name; uint8 previous = 0; uint8 set = 0; bool player = false; };
     std::vector<RoleChange> roleChanges;
     // #351: each member's last known raid role, by guid, kept while its slot is in the roster: a member out of the world has no Player to ask, and an
     // absent healer must still count into the raid's core-down test. Rebuilt each raid tick from the members in the world (a role changed mid-run is
@@ -359,6 +363,9 @@ StartOutcome WouldStart(Player* leader, ai::DungeonPlan const* plan, uint32 nowM
 // Codes: those of StartRun, plus disabled commander-is-bot not-grouped raid not-leader group-bound no-bots group-too-large not-controllable not-live
 // bot-bound tank-not-in-party tank-not-bot no-tank not-commanded.
 StartOutcome StartPlayerLedRun(Player* commander, Player* tank, ai::DungeonPlan const* plan, uint32 nowMs, size_t fromStep = 0);
+// The player-tank guide (TbRunGuidePure.h): the commander tanks; `keyBot` is the party's bot the run is filed under.
+bool PlayerTankGuideOn();
+StartOutcome StartGuideRun(Player* commander, Player* keyBot, ai::DungeonPlan const* plan, uint32 nowMs);
 
 struct StopOutcome
 {

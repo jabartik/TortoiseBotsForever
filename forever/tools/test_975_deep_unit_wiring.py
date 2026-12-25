@@ -49,7 +49,7 @@ class DeepUnitWiring(unittest.TestCase):
 
     def test_the_log_is_guarded_for_map_threads(self):
         wrapper = read("host/run/TbRunHurtLog.cpp")
-        self.assertEqual(wrapper.count("std::lock_guard<std::mutex> lock(LogMutex());"), 3)
+        self.assertEqual(wrapper.count("std::lock_guard<std::mutex> lock(LogMutex());"), 8)   # 3 of the hurt log, 5 of the guide's hits
         # Active is the lock-free gate: an atomic load, no lock.
         active = wrapper[wrapper.index("bool Active("):wrapper.index("void Note(")]
         self.assertNotIn("lock_guard", active)

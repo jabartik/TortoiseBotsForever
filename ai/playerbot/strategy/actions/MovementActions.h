@@ -114,6 +114,8 @@ namespace ai
     void StandLeashRouteSupervise(PlayerbotAI* ai, Player* bot);
     // A ranged reach's walk ends once its target is in sight and in reach.
     void RangedReachWalkSupervise(PlayerbotAI* ai, Player* bot);
+    // A bot-led run's ranged damage dealer out of sight of his target walks until he sees it.
+    void RangedSightSupervise(PlayerbotAI* ai, Player* bot);
     // The host's walk-backs (TbOrders.cpp): refused when the route to the point passes an idle pack; the move they start is recorded.
     bool StandLeashWalkBackVetoed(PlayerbotAI* ai, Player* bot, float x, float y, float z);
     // Records the launched point move AND reads the spline the core launched against the live idle packs at once (stopped on the spot when
@@ -640,6 +642,7 @@ namespace ai
         mutable AoeKeptStep keptStep;
         mutable bool ledgeStepExempt = false; // the walk under way is the step over a ledge line, exempt from its net
         bool hazardFlat = false;               // the cloud being stepped out of is judged on the floor (AoeHazardCircle::flat)
+        bool stepFromCloud = false; // #1281: the last read found a ground cloud (reaction metrics only)
         uint32 ledgeHealMs = 0;                // since when an urgent heal has held that step back (one cast's time)
         bool PackGuardOn() const;        // for the effect isUseful last found
         bool PackSearchBackedOff() const; // the last search found no way less than kAoePackRetryMs ago

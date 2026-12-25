@@ -8,6 +8,8 @@ Verifies:
    update `m_reactionGcd`.
 4. `BotMgr::Update` emits `TakeReactionMetricLines()` once per minute via `TC_LOG_INFO("tortoisebots", ...)`.
 5. Pure policy test (`tools/test_reaction_metrics_policy.cpp`) compiles and passes when g++ is available.
+6. #1281 hazard exit: the look runs from `UpdateAI` behind the same key, reads auras only, and the order, damage, line and run
+   report hooks are in place.
 """
 import re
 import shutil
@@ -93,6 +95,44 @@ class ReactionMetricsWiringTest(unittest.TestCase):
         self.assertIn("FormatKickWindowLines(agg.TakeKickSnapshot())", read("forever/src/host/TbEngineBrain.cpp"))
         for doc in ("docs/server/settings/logging.md", "forever/docs/TB-COMMANDS.md"):
             self.assertIn("[REACTION] interrupt", read(doc), doc)
+
+    def test_hazard_exit_hooks(self):
+        ai_cpp = read("ai/playerbot/PlayerbotAI.cpp")
+        update = ai_cpp[ai_cpp.index("void PlayerbotAI::UpdateAI(uint32 elapsed"):ai_cpp.index("void PlayerbotAI::UpdateAIInternal(")]
+        # Before the AI's own sleep, so a casting bot is looked at too; nothing runs with the key off.
+        self.assertRegex(update, r"if \(sPlayerbotAIConfig\.reactionMetrics\)\s+TickReactionHazard\(\);")
+        self.assertLess(update.index("TickReactionHazard();"), update.index("if(aiInternalUpdateDelay > elapsed)"))
+        values = read("ai/playerbot/strategy/values/NearestGameObjects.cpp")
+        body = values[values.index("void PlayerbotAI::TickReactionHazard()"):values.index("bool ai::StandsInGroundCloud(")]
+        self.assertIn("bot->GetAppliedAuras()", body)  # the aura is the truth
+        self.assertIn("DYNOBJ_AURA_TYPE", body)
+        # It only observes: nothing that moves the step-out's clocks, refreshes an AI value or fills the tick's fight scan.
+        for call in ("CollectDamaging", "IsSoughtCloudFor", "ScanBossTactics", "GetValue", "AI_VALUE"):
+            self.assertNotIn(call, body)
+        self.assertIn("ai::reaction::HazardLook(", body)  # the logic itself is run by the policy test
+        self.assertIn("ai::reaction::HazardAuraCounts(", body)
+        actions = read("ai/playerbot/strategy/actions/MovementActions.cpp")
+        # Only a cloud's step is an order, and it names the cloud: not a trap's or a trigger NPC's.
+        self.assertRegex(actions, r"if \(moved && stepFromCloud && sPlayerbotAIConfig\.reactionMetrics\)\s+"
+                                  r"ai->NoteReactionHazardOrder\(center\.getX\(\), center\.getY\(\)\);")
+        self.assertIn("walker->NoteReactionHazardOrder();", read("forever/src/host/run/TbRunOrders.cpp"))
+        # Both starts drop stays from before the run.
+        self.assertEqual(read("forever/src/host/run/TbRun.cpp").count("TakeHazardRunLine(HazardKeys(*rec));"), 2)
+        self.assertIn("engine::NoteHazardDamage(victim->ToPlayer(), spellInfo->Id, damage);", read("forever/src/TbScripts.cpp"))
+        self.assertIn("engine::TakeHazardStayLines()", read("forever/src/TbBotMgr.cpp"))
+        brain = read("forever/src/host/TbEngineBrain.cpp")
+        self.assertIn("FormatHazardWindowLines(agg.TakeHazardSnapshot())", brain)
+        for name in ("NoteHazardDamage(", "TakeHazardStayLines()", "TakeHazardRunLine("):
+            self.assertIn(name, brain[brain.index("#else   // not built with the slice"):], name)
+        run = read("forever/src/host/run/TbRun.cpp")
+        finish = run[run.index("uint32 Finish(RunRec& rec"):]
+        # Read while `rec.bound` still holds the party; the line comes before the stop/done event, which stays last.
+        self.assertLess(finish.index("TakeHazardRunLine(HazardKeys(rec), true)"), finish.index("ApplyStopCombatDrops(rec, nowMs);"))
+        self.assertLess(finish.index('Note(rec, nowMs, "report", current, hazardLine);'),
+                        finish.index('Note(rec, nowMs, stopped ? "stop" : "done", current, why);'))
+        for doc in ("docs/server/settings/logging.md", "forever/docs/TB-COMMANDS.md"):
+            self.assertIn("[REACTION] hazard", read(doc), doc)
+            self.assertIn("longest in a harmful effect", read(doc), doc)
 
     def test_docs_mention_reaction_metrics(self):
         self.assertIn("AiPlayerbot.ReactionMetrics", read("docs/server/settings/logging.md"))

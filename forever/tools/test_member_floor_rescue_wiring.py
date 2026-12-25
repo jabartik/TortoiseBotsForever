@@ -47,6 +47,12 @@ class MemberFloorRescueWiring(unittest.TestCase):
         tick = body(RUN_CPP, "void MemberFloorRescueTick(")
         self.assertIn("h4::TeleportBotNextTo(member, lead, false, answer, nullptr, true, false, true)", tick)
 
+    def test_a_member_an_enemy_can_reach_is_left(self):
+        self.assertIn("off.reachable = EnemyCanReach(member);", body(RUN_CPP, "void MemberFloorRescueTick("))
+        reach = body(RUN_CPP, "bool EnemyCanReach(Player* member)")
+        self.assertIn("member->getAttackers()", reach)
+        self.assertIn("!attacker->ToCreature()->CanNotReachTarget()", reach)
+
     def test_every_running_tick_asks_before_the_policy(self):
         tick = body(RUN_CPP, "void TickRun(RunRec& rec, uint32 nowMs)")
         self.assertIn("MemberFloorRescueTick(rec, lead, facts, nowMs);", tick)
