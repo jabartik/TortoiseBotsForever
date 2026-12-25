@@ -314,25 +314,30 @@ int main()
 """
 
 
+def build_source():
+    """The stand-ins, the real functions and the cases as one translation unit."""
+    world = WORLD.replace("CACHE_REFRESH", func(VALUE, "virtual void Refresh()"))
+    real = "\n\n".join([
+        "#define time(x) FakeTime()",
+        func(ACTIVITY, "ai::EnemyScanRead PlayerbotAI::NewEnemyScanRead(float range)"),
+        func(PLAYERBOT, "void PlayerbotAI::NoteTeleportAcked()"),
+        func(TARGETS, "std::list<ObjectGuid> PossibleTargetsValue::Calculate()"),
+        func(TARGETS, "void PossibleTargetsValue::SharedUnits("),
+        func(TARGETS, "void PossibleTargetsValue::NoteCopy("),
+        func(TARGETS, "void PossibleTargetsValue::Refresh()"),
+        "#undef time",
+    ])
+    return world + "\n" + real + "\n" + CASES
+
+
 class SharedScanBots(unittest.TestCase):
     def test_lists_and_bots_in_one_tick(self):
         if shutil.which("g++") is None:
             raise unittest.SkipTest("no g++")
-        world = WORLD.replace("CACHE_REFRESH", func(VALUE, "virtual void Refresh()"))
-        real = "\n\n".join([
-            "#define time(x) FakeTime()",
-            func(ACTIVITY, "ai::EnemyScanRead PlayerbotAI::NewEnemyScanRead(float range)"),
-            func(PLAYERBOT, "void PlayerbotAI::NoteTeleportAcked()"),
-            func(TARGETS, "std::list<ObjectGuid> PossibleTargetsValue::Calculate()"),
-            func(TARGETS, "void PossibleTargetsValue::SharedUnits("),
-            func(TARGETS, "void PossibleTargetsValue::NoteCopy("),
-            func(TARGETS, "void PossibleTargetsValue::Refresh()"),
-            "#undef time",
-        ])
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "shared_scan_bots.cpp"
             binary = Path(tmp) / "shared_scan_bots"
-            source.write_text(world + "\n" + real + "\n" + CASES, encoding="utf-8")
+            source.write_text(build_source(), encoding="utf-8")
             built = subprocess.run(["g++", "-std=c++20", "-O0", "-I", str(ROOT), str(source), "-o", str(binary)],
                                    capture_output=True, text=True, timeout=120)
             self.assertEqual(built.returncode, 0, "compile failed:\n" + built.stderr[:6000])
