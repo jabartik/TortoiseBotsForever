@@ -664,7 +664,6 @@ namespace ai
         bool isUseful() override;
 
     protected:
-        bool Execute(Event& event) override;
         uint32 GetItemId() override;
     };
 

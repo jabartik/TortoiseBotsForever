@@ -27,7 +27,6 @@
 #include "playerbot/strategy/values/ItemUsageValue.h"
 #include "playerbot/strategy/values/ItemCountValue.h"
 #include "playerbot/ProtectionPotionPolicy.h"
-#include "playerbot/policy/combat/ManaRecoveryPolicy.h"
 #include "playerbot/policy/gear/TrinketUsePolicy.h"
 #include "playerbot/strategy/actions/BossTacticsActions.h"
 #include "playerbot/strategy/triggers/HealthTriggers.h"
@@ -897,7 +896,7 @@ bool UseItemIdAction::isUseful()
 
 bool UseManaPotionAction::isUseful()
 {
-    return ManaRecoveryUseful(ai, ManaRecoveryItem::Potion) && UseItemIdAction::isUseful();
+    return ManaRecoveryUseful(ai) && UseItemIdAction::isUseful();
 }
 
 bool UseManaPotionAction::Execute(Event& event)
@@ -907,27 +906,20 @@ bool UseManaPotionAction::Execute(Event& event)
 
 bool UseDarkRuneAction::isUseful()
 {
-    if (!UseItemIdAction::isUseful() || !ManaRecoveryUseful(ai, ManaRecoveryItem::Rune))
+    if (!ai->HasStrategy("potions", BotState::BOT_STATE_REACTION) || !UseItemIdAction::isUseful())
         return false;
 
+    // Mana gems share a cooldown with the rune and cost no health.
     if (bot->GetClass() == CLASS_MAGE)
         for (uint32 gemId : { 8008u, 8007u, 5513u, 5514u })
             if (bot->HasItemCount(gemId, 1) && !HasItemCooldown(gemId))
                 return false;
-    return true;
-}
-
-bool UseDarkRuneAction::Execute(Event& event)
-{
-    return isUseful() && UseItemIdAction::Execute(event);
+    return bot->GetLevel() >= 50 && bot->GetHealth() > 1000;
 }
 
 uint32 UseDarkRuneAction::GetItemId()
 {
-    uint32 const darkRune = TortoiseBots::fieldkit::kDarkRuneItemId;
-    if (bot->HasItemCount(darkRune, 1))
-        return darkRune;
-    return bot->HasItemCount(kDemonicRuneItemId, 1) ? kDemonicRuneItemId : 0;
+    return TortoiseBots::fieldkit::kDarkRuneItemId;
 }
 
 uint32 ai::FindListedBossProtectionPotion(PlayerbotAI* ai, uint32* buffSpellId)

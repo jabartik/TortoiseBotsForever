@@ -11,12 +11,15 @@ public:
     {
         creators["healthstone"] = &healthstone;
         creators["healing potion"] = &healing_potion;
+        creators["dark rune"] = &dark_rune;
     }
 
 private:
     ACTION_NODE_A(healthstone, "healthstone", "healing potion");
 
     ACTION_NODE_A(healing_potion, "healing potion", "use bandage");
+
+    ACTION_NODE_A(dark_rune, "dark rune", "mana potion");
 };
 
 UsePotionsStrategy::UsePotionsStrategy(PlayerbotAI* ai) : Strategy(ai)
@@ -28,7 +31,7 @@ void UsePotionsStrategy::InitCombatTriggers(std::list<TriggerNode*> &triggers)
 {
     triggers.push_back(new TriggerNode(
         "medium mana",
-        NextAction::array(0, new NextAction("mana potion", ACTION_CRITICAL_HEAL), NULL)));
+        NextAction::array(0, new NextAction("mana potion", ACTION_CRITICAL_HEAL - 0.5f), NULL)));
     triggers.push_back(new TriggerNode(
         "medium mana",
         NextAction::array(0, new NextAction("dark rune", ACTION_CRITICAL_HEAL - 1), NULL)));
@@ -60,5 +63,4 @@ void UsePotionsStrategy::InitReactionTriggers(std::list<TriggerNode*>& triggers)
     triggers.push_back(new TriggerNode(
         "has poison debuff",
         NextAction::array(0, new NextAction("anti-venom", ACTION_DISPEL), NULL)));
-    InitCombatTriggers(triggers);
 }

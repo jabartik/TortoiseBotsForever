@@ -4,7 +4,6 @@
 #include "../../runtime/PlayerbotAIStorage.h" // Headless storage, not Player::GetPlayerbotAI
 #include "values/ItemUsageValue.h"
 #include "host/TbHostGuildOrders.h"
-#include "playerbot/policy/combat/ManaRecoveryPolicy.h"
 #include "runtime/policy/fieldkit/FieldKitPolicy.h"
 
 #include <algorithm>
@@ -351,7 +350,8 @@ namespace ai
         {
             bool const mana = effectId == SPELL_EFFECT_ENERGIZE;
             uint32 const itemId = proto->GetId();
-            if (mana && (itemId == TortoiseBots::fieldkit::kDarkRuneItemId || itemId == kDemonicRuneItemId ||
+            constexpr uint32 demonicRuneItemId = 12662;
+            if (mana && (itemId == TortoiseBots::fieldkit::kDarkRuneItemId || itemId == demonicRuneItemId ||
                     proto->HasFlag(ITEM_FLAG_LEGACY)))
                 return false;
 

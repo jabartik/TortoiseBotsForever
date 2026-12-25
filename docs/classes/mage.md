@@ -90,7 +90,7 @@ Mages provide high-burst ranged spell DPS, dependable crowd control (*Polymorph*
 - **Portals:** `.bot service <Name>` lists the portals the mage knows, and `.bot service <Name> portal <spellId>` casts one (the addon's service action does the same). Out of combat only, rune is free. Only the mage's group can use the portal, so invite the bot first.
 - **Portal Follow:** When you step through a party mage's city portal, your bots follow on their own: each walks to the portal and uses it, out of combat and with the follow strategy, and a mage bot that cast it goes last (at least five seconds). If the portal closes first, or forty-five seconds pass, the bot asks for the summon to you instead.
 - **Mana Gems & Runes:** Uses the strongest mana gem held (Ruby down to Agate) below 40% mana and makes more between
-  pulls. A [mana rune](overview.md#combat-mana-recovery) is an option when no ready gem is held.
+  pulls. A [Dark Rune](overview.md#combat-mana-recovery) is an option when no ready gem is held.
 - **Party Buffs:** Maintains *Arcane Intellect* (and *Arcane Brilliance*), refreshing expiring buffs (under 15 seconds) and coordinating buff claims with other mages.
 - **Defensive Wards:** Casts *Mana Shield* at low health (also requires mana above medium) and *Ice Block* at critical health.
 - **Decurse:** Casts *Remove Lesser Curse* on party members afflicted by debilitating curses.

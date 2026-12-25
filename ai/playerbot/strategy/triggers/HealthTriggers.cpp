@@ -5,6 +5,8 @@
 #include <algorithm>
 #include "CombatManager.h"
 #include "ObjectAccessor.h"
+#include "playerbot/InstanceBoss.h"
+#include "playerbot/policy/combat/ManaRecoveryPolicy.h"
 #include "playerbot/policy/heal/HealingCastPolicy.h"
 #include "playerbot/policy/heal/HealPacePolicy.h"
 #include "playerbot/policy/heal/GroupHealPolicy.h"
@@ -236,7 +238,7 @@ bool RunTankPotionTrigger::IsActive()
         TortoiseBots::BotCommands::IsInServerLedDungeonRun(bot), ai->IsTank(bot), health);
 }
 
-bool ai::ManaRecoveryUseful(PlayerbotAI* ai, ManaRecoveryItem item)
+bool ai::ManaRecoveryUseful(PlayerbotAI* ai)
 {
     Player* bot = ai->GetBot();
     bool const hasManaPool = bot->GetMaxPower(POWER_MANA) > 0;
@@ -251,19 +253,11 @@ bool ai::ManaRecoveryUseful(PlayerbotAI* ai, ManaRecoveryItem item)
 
     uint8 const health = ai->GetHealthPct();
     uint32 const criticalHealth = sPlayerbotAIConfig.criticalHealth;
-    if (item == ManaRecoveryItem::Rune)
-    {
-        if (bot->GetLevel() < 50 || !ManaRuneSafe(bot->GetHealth(), health, criticalHealth))
-            return false;
-    }
-    else
-    {
-        // Combat can run between reaction passes. Reserve the shared cooldown when healing is due.
-        bool const runTankPotionDue = health < TortoiseBots::RunPotions::kTankPotionHealthPct &&
-            RunTankPotionTrigger(ai).IsActive();
-        if (!ManaPotionMaySpendCooldown(health, criticalHealth, runTankPotionDue))
-            return false;
-    }
+    // Combat can run between reaction passes. Reserve the shared cooldown when healing is due.
+    bool const runTankPotionDue = health < TortoiseBots::RunPotions::kTankPotionHealthPct &&
+        RunTankPotionTrigger(ai).IsActive();
+    if (!ManaPotionMaySpendCooldown(health, criticalHealth, runTankPotionDue))
+        return false;
 
     // A healer may have no attack target. Read the nearby party's combat references as well as its own.
     Unit const* firstEnemy = nullptr;
@@ -274,7 +268,8 @@ bool ai::ManaRecoveryUseful(PlayerbotAI* ai, ManaRecoveryItem item)
             Unit const* enemy = ref ? ref->GetOther(member) : nullptr;
             if (!enemy || !enemy->IsAlive() || enemy == firstEnemy)
                 continue;
-            if (ManaRecoveryFightWorthwhile(firstEnemy ? 2 : 1, enemy->GetHealthPct(), criticalHealth))
+            if (ManaRecoveryFightWorthwhile(firstEnemy ? 2 : 1, enemy->GetHealthPct(), criticalHealth) ||
+                IsInstanceBoss(enemy->ToCreature()))
                 return true;
             firstEnemy = enemy;
         }

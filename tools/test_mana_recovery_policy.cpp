@@ -43,19 +43,9 @@ int main()
     for (HealthCase const& c : healthCases)
         CHECK(ai::ManaPotionMaySpendCooldown(c.pct, 20, c.runTankNeedsHealing) == c.manaPotion);
 
-    struct RuneCase { unsigned health; unsigned pct; bool safe; };
-    RuneCase const runeCases[] = {
-        { 1000, 50, false },
-        { 1001, 50, true },
-        { 2000, 19, false },
-        { 2000, 20, true },
-    };
-    for (RuneCase const& c : runeCases)
-        CHECK(ai::ManaRuneSafe(c.health, c.pct, 20) == c.safe);
-
     using namespace TortoiseBots::fieldkit;
     for (unsigned id : { 2455u, 3385u, 3827u, 6149u, 13443u, 13444u })
         CHECK(IsStockedManaPotion(id));
-    for (unsigned id : { 0u, 13446u, 8008u, kDarkRuneItemId, ai::kDemonicRuneItemId })
+    for (unsigned id : { 0u, 13446u, 8008u, kDarkRuneItemId, 12662u })
         CHECK(!IsStockedManaPotion(id));
 }
