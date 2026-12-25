@@ -61,6 +61,7 @@ Without an override, role detection uses:
 | **DPS Off-Healing** | An ally drops into a wound band (see below). | Casts emergency heals instead of attacking. Controlled by the `offheal` strategy. |
 | **Spell Downranking** | Friendly target wounded but not in critical danger. | Casts the lowest rank that covers the missing health. |
 | **Healer Positioning** | Party member out of heal range or line of sight. | Moves toward the tank or the injured member. |
+| **Dispelling** | An ally needs a dispel. | Walks into range for a dispel only when the bot can pay its mana cost. |
 | **Looting & Gathering** | Corpse or nearby gathering node. | Pool and party bots approach corpses, loot quest items, and roll on group loot. |
 
 ### Combat mana recovery
