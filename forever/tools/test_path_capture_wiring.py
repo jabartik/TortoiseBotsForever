@@ -29,11 +29,15 @@ def body(name):
 
 check(re.search(r"^TortoiseBots\.Dashboard\.PathCapture = 0$", CONF, re.M), "conf.dist ships the key at 0")
 check('GetBoolDefault("TortoiseBots.Dashboard.PathCapture", false)' in body("LoadFeeds"), "read with default off")
-check("s.paths.Clear()" in body("LoadFeeds"), "switching it off forgets what was seen")
+check("s.paths.Clear()" not in body("LoadFeeds"), "switching it off keeps what was sent until it is taken back")
 calls = [line.strip() for line in FEEDS.splitlines() if "SendPaths(" in line and not line.startswith("void ")]
-check(len(calls) == 1, "one call of SendPaths")
-check("if (s.pathCapture)\n            SendPaths(" in body("FillFeeds"), "and it is behind the key")
-check("SendPaths(binding, binding.run.present || watch.combat);" in body("FillFeeds"), "only a run or a fight is watched")
+check(len(calls) == 2, "two calls of SendPaths: the watch, and the take-back with the feeds off")
+fill = body("FillFeeds")
+check("if (s.pathCapture || s.paths.Size())\n            SendPaths(" in fill, "behind the key, or for what was sent before it went off")
+check("SendPaths(binding, s.pathCapture && (binding.run.present || watch.combat));" in fill,
+      "only a run or a fight is watched, and nothing with the key off")
+off = fill[:fill.index("s.paths.Clear();")]
+check("SendPaths(binding, false);" in off, "feeds off takes the records back before forgetting them")
 send = FEEDS[FEEDS.index("void SendPaths("):FEEDS.index("\n}\n", FEEDS.index("void SendPaths("))]
 check("BOT_PATHS" not in FEEDS, "the datagram is built only by the policy's BuildPayload")
 check(FEEDS.count("PC::BuildPayload") == 1 and "PC::BuildPayload" in send, "sent from SendPaths alone")
