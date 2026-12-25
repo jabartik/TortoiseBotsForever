@@ -75,7 +75,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - A refused `.bot` order names the `.bot` command that helps
 - A newer order or a fight cancels a kept jump order
 - Party invites: an owned bot, a hire or a claimed guild bot joins only its owner's, its hirer's or its guild controller's party, as with `.bot invite`; world bots nobody owns, and an alt set to play on its own, join as before
-- `.bot totem drop` refuses at once with the true reason when the shaman lacks mana or the slot holds another ordered totem
+- `.bot totem drop` refuses at once with the true reason when the shaman lacks mana or another totem holds the slot
 
 ### Classes
 
@@ -133,7 +133,7 @@ All notable changes to TortoiseBotsForever are documented here.
 - 3D fight view: creatures the plan expects at a pull are ringed, and a clicked bot says why it does not attack
 - Fight replays show each bot's decisions and are kept on disk over a dashboard restart (at most 50 files, 200 MB, 14 days), with keep, open and delete
 - `.tb trace` records up to four runs at once; a stop with a run id ends only that recording
-- Tortulua scripts can answer a `lua` step of a dungeon plan (run hooks); without the add-on such a step pauses the run with its reason
+- Tortulua scripts can answer a `lua` step of a dungeon plan (run hooks); without the add-on such a step pauses the run with its reason, or is skipped when the plan says so
 
 ### Fixes
 
