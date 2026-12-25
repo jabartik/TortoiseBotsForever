@@ -5,6 +5,7 @@
 #include "ai/playerbot/policy/combat/TankReachEnemyPolicy.h"
 
 #include <cstdio>
+#include <initializer_list>
 
 static int failures = 0;
 #define CHECK(x) do { if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failures; } } while (0)
