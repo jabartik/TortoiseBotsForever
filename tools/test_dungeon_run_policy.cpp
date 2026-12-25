@@ -42465,7 +42465,7 @@ static void TestLbrsChainResumeMemberAtAGoesOnFromA()
     Run r = Start(&plan, 3); // row 106 current, lead on B
     Pause(r, "paused after 105");
     CHECK(Resume(r));
-    CHECK(Tick(r, f) == "walk Late 61.5 -533.0 9.56 direct");
+    CHECK(Tick(r, f) == WalkOrder("Late", 61.5f, -533.0f, 9.56f) + " direct");
     CHECK(r.state == State::Running);
 }
 
@@ -42529,7 +42529,7 @@ static void TestLbrsChainTableFiveMembers()
     std::string const toA = "move 55.0 -547.0 22.9 direct";
     std::string const toB = "move 61.5 -533.0 9.56 direct";
     std::string const toC = "move 59.5 -530.0 -3.7 direct";
-    std::string const lateAtA = "walk Belly 61.5 -533.0 9.56 direct";
+    std::string const lateAtA = WalkOrder("Belly", 61.5f, -533.0f, 9.56f) + " direct";
     auto moveAll = [&](Facts& f, float x, float y, float z, std::size_t row)
     {
         setLead(f, row, x, y, z);
