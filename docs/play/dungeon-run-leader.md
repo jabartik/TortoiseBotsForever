@@ -825,14 +825,16 @@ The `comment` column of a plan's `ai_dungeon_plan` row is a short note written w
 A plan whose map, creature, object or item this world's database does not have, or whose unit row stands away from its creature's spawn, is refused at load with one line per plan (`ai_dungeon_plan: plan '<name>' refused: <why>`), and the plan is not loaded; `.tb plan reload` refuses the whole reload while an old set is live, so a good plan set is never replaced by a partial one.
 
 To check a plan offline, run `python3 forever/tools/plan_scout.py --plan <plan> --out <directory>`.
-C10 checks patrols from spawn and movement data. It cannot see movement driven by scripts, including escorts.
-C11 reports pull unit rows with no fixed spawn as hints. It also hints when a pull has only targets with no fixed
-spawn, some have no unit rows, and the plan can move on before they appear. Loot immediately before the pull can
-trigger the spawn. A units hold immediately after the pull can wait and fight if it covers those targets. The
-scout also looks back past movement and rest for an object wait, proof of an object's use, or a hold for the
-targets or an event condition. A `wait_clear` can finish with an empty area. The spawn list cannot tell when a
-creature appears or which event summons it. Spawn rows count even when their creatures appear only in a random
-group or during an event. Repeated C11 hints list all affected sequences on one line and rank below other checks.
+C10 checks patrols from spawn and movement data. Its wait estimate excludes time in the default pack-clear band.
+The run can try a pull or mop up a lone survivor before it pauses. Scripted movement, including escorts, is outside
+the scout's movement data.
+C11 reports pull unit rows with no fixed spawn as hints. It also lists targets with neither a fixed spawn nor a
+unit row, including on pulls with other targets that have fixed spawns. Loot immediately before the pull can
+trigger the spawn. A units hold immediately after the pull can wait and fight if it covers those targets. The scout
+looks back past movement and rest for a hold on the targets. A nearby door or event condition can belong to a
+different encounter, so the hint stays unless the plan identifies the targets. Spawn rows count even when their
+creatures appear only in a random group or during an event. Repeated hints list all affected sequences on one line
+and rank below other checks.
 
 Check the walking map with `python3 forever/tools/plan_mesh_holes.py --plan blackfathom_deeps --mmaps /path/to/mmaps`
 or pass `--dump-plan FILE` for a single plan in the plan scout's SQL format. The checker uses the core's 3 × 5 × 3 yd

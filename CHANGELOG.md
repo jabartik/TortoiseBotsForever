@@ -6,6 +6,10 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- The plan scout excludes the default pack-clear band from estimated patrol waits.
+- The plan scout explains that a run can try a pull before it pauses for a patrol.
+- The plan scout still flags missing pull targets after a door or event that does not name those targets.
+- The plan scout flags targets that may be missed even when other targets in the pull have fixed spawns.
 - A route can mark a rest point for the party to walk to, even with rest walks turned off globally.
 - Removed the unused setting that promised to keep the run's fallback skull off boss-tactic targets.
 - Removed the unused setting that promised to reserve assigned enemies for their raid tanks.
