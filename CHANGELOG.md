@@ -182,6 +182,7 @@ All notable changes to TortoiseBotsForever are documented here.
 ### Classes
 
 - Warlocks skip automatic Curse of Agony on their current target at 20% health or less in ordinary PvE fights.
+- `.tb gearup` gives Fury warriors two one-handed weapons when suitable weapons are available. It favors a slower main hand when weapons of the same quality score within five percent of the best. Across qualities, upgrades beat the worn weapon by score, then item level. Administrators can also gear player-owned bots they control.
 - Out of combat, druids save Rebirth only for nearby allies who have learned a resurrection spell.
 - Outside raids, warlocks who know Rain of Fire save Drain Soul for when at most two enemies are still fighting.
 - Healers and casters use mana potions in hard fights and put emergency healing first. Mana potions and Dark Runes wait for the current heal to finish.
