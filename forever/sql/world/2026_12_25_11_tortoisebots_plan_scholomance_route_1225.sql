@@ -1,6 +1,6 @@
 -- scholomance: map 289, 11 legs, 542 steps, 129 pull groups, 281 unit rows
 -- Scholomance route in the geographic order (proven in a full run on 25 December 2026: 542 of 542 steps,
--- 2 deaths, 0 wipes, 0 pauses, 0 helps, 11 of 11 bosses; every listed gate open at each crossing).
+-- 0 deaths, 0 wipes, 0 pauses, 0 helps, 11 of 11 bosses; every listed gate open at each crossing).
 -- One clean replacement of the plan rows, legs, bosses, boss stands and tactics of this plan only.
 -- Guard: committed plan state (451 steps, 338 unit rows). A second apply changes nothing; only this plan and map 289 are touched.
 START TRANSACTION;

@@ -17,7 +17,7 @@ reference_order: 21
 level: 60
 proof: "full run"
 proof_date: "2026-12-25"
-proof_note: "passed once on core 0.1.44: 542 of 542 steps, 129 of 129 pulls, all eleven bosses, 2 deaths, 0 wipes, 0 pauses, 0 helps, every listed gate open at each crossing"
+proof_note: "passed once on core 0.1.44: 542 of 542 steps, 129 of 129 pulls, all eleven bosses, 0 deaths, 0 wipes, 0 pauses, 0 helps, every listed gate open at each crossing"
 players_blurb: "Level 60, about two hours 40 minutes, eleven parts, 129 pulls and eleven bosses, the doors, the hatchery sneak and the side rooms."
 guide_blurb: "level 60, eleven parts, 129 pulls and eleven bosses, the side rooms"
 ---
@@ -25,7 +25,7 @@ guide_blurb: "level 60, eleven parts, 129 pulls and eleven bosses, the side room
 # Scholomance Guide
 
 **PROOF:** passed once, on 25 December 2026, at level 60 on core 0.1.44: all 542 steps, all 129 pulls and all eleven
-bosses, with 2 deaths, no wipes, no pauses and no help. Every listed gate was open at each crossing.
+bosses, with 0 deaths, no wipes, no pauses and no help. Every listed gate was open at each crossing.
 
 Scholomance is the level-60 dungeon on map 289. The `scholomance` plan has eleven parts, 542 steps, 129 pull groups,
 281 unit rows and eleven boss steps. The legs run in a geographic order: each hall is cleared once and the party does

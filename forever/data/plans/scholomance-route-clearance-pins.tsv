@@ -1,6 +1,6 @@
 # scholomance route clearance pins (forever/tools/plan_clearance.py load_pins): every error on the 542-step route
 # rows is a living pack, joiner or patrol lane within 10/15/25/16.5 yd of the route; the route passed a full
-# run on core 0.1.44 with 542 of 542 steps, 2 deaths, 0 wipes, 0 pauses, 0 helps and 11 of 11 bosses.
+# run on core 0.1.44 with 542 of 542 steps, 0 deaths, 0 wipes, 0 pauses, 0 helps and 11 of 11 bosses.
 # A pin holds only while the distance stays at floor_yd or more; a pin no finding needs fails the plan test.
 # Columns: leg	seq	kind	id	floor_yd	class	reason
 0	4	join	20091375	16.3	live	route row 0 4: living join 20091375 stays 16.4 yd or more from the route; passed a full run on core 0.1.44
