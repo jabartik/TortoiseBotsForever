@@ -4,8 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased
 
-- Dungeon plans: Blackrock Depths names its key doors and clicks the Supply Room Door, plays the Ring of Law to open the arena gate, and clears the packs behind the Seven after the event (#1265)
-- Dungeon plans: Shadowfang Keep opens the courtyard and cell doors with their levers and clears the pack behind the Sorcerer's Gate after the gate opens (#1265)
+- Dungeon plans: Blackrock Depths names its key doors and clicks the Supply Room Door, takes a full rest outside the Ring of Law before playing the event to open the arena gate, and clears the packs behind the Seven after the event (#1265)
+- Dungeon plans: Shadowfang Keep opens the Courtyard Door with lever 101812 for the later crossings (no cell-block detour) and clears the pack behind the Sorcerer's Gate after the gate opens (#1265)
 - Dungeon plans: Blackfathom Deeps clears the packs behind the Portal of Aku'Mai after the portal opens (#1265)
 - Dungeon plans: Gnomeregan clicks The Final Chamber door open before the last room (#1265)
 - Dungeon plans: Dire Maul West opens its self-closing door right before the crossing (#1265)

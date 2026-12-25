@@ -6,7 +6,9 @@ party points: moves, sneaks, plain pulls and bosses; a stand pull stays put),
 crosses the walked line with every shut door (gameobject_template.type 0) of
 the plan's map.  A crossing is a HIT unless an earlier row opens it (open /
 use_on row for that entry, a Door leg_need row, or a script opener whose
-earlier kill row triggers it).
+earlier kill row triggers it).  The straight pieces miss a way round a corner;
+pass --points FILE with a hop file (leg/seq rows of walked corners) or a trace
+of walked `x y z` lines to test the walked route instead.
 
 Per hit the verdict is one of:
   OPENED BY SCRIPT (kill entry and earlier row)
@@ -27,6 +29,12 @@ Data inputs:
   boxes     --display-boxes FILE (display_id, source, six GeoBox floats from
             the client DB2/VMO data); without a box the door is a 6 yd wide
             line across the opening, centered on the spawn, along local Y
+  points    --points FILE (repeatable): a hop file in the committed
+            <plan>-hops.tsv shape (leg, seq and space-separated x,y,z corners)
+            or lines `x y z` from a trace.  Hop rows test those corners in
+            place of the row's straight piece; trace lines test the walked
+            path against every shut door (the plan's open rows cannot be
+            timed against a trace and are only noted).
   scripts   --core DIR (ForeverCore scripts: instance script and map scripts
             are grepped for the door entry or its symbolic name; kill
             triggers are mapped through creature_template.ScriptName)
@@ -876,6 +884,101 @@ def read_hops(root, plan):
     return out
 
 
+def read_points(path):
+    """('hops', {(leg, seq): [(x, y, z)...]}) or ('trace', [(x, y, z)...]) from one points file.
+
+    A hop file has the committed <plan>-hops.tsv shape (tab-separated, cols 0-1 leg/seq, col 5
+    space-separated x,y,z corners).  Anything else is a trace: lines `x y z` (first three fields).
+    """
+    try:
+        fh = open(path, encoding='utf-8', errors='replace')
+    except OSError as exc:
+        raise SystemExit(f'cannot read points file {path}: {exc}')
+    hops, trace = {}, []
+    with fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith('#'):
+                continue
+            cols = raw.rstrip('\n').split('\t')
+            if len(cols) >= 6 and cols[0].strip().isdigit() and cols[1].strip().isdigit():
+                pts = []
+                for token in cols[5].split():
+                    parts = token.split(',')
+                    if len(parts) != 3:
+                        pts = []
+                        break
+                    try:
+                        pts.append(tuple(float(x) for x in parts))
+                    except ValueError:
+                        pts = []
+                        break
+                if pts:
+                    hops[(int(cols[0]), int(cols[1]))] = pts
+                continue
+            toks = line.split()
+            if len(toks) >= 3:
+                try:
+                    trace.append((float(toks[0]), float(toks[1]), float(toks[2])))
+                    continue
+                except ValueError:
+                    pass
+            raise SystemExit(f'points file {path}: line is neither a hop row nor "x y z": {line[:80]}')
+    if hops and trace:
+        raise SystemExit(f'points file {path}: mixes hop rows and x y z trace lines')
+    if hops:
+        return 'hops', hops
+    if trace:
+        return 'trace', trace
+    raise SystemExit(f'points file {path}: no walked points')
+
+
+def evaluate_points(plan, map_id, points, doors, boxes=None, locks=None, script_openers=None,
+                    loot=None, item_names=None, plan_open_entries=()):
+    """Walked trace points tested against every shut door of the plan's map.
+
+    Each consecutive pair is one walked piece: same 0.05 yd and 8 yd floor rules as
+    evaluate_plan.  A trace has no row timing, so no earlier kill or plan open row is
+    applied; the verdict is the door's own lock/script verdict.  A plan open/wait row
+    for the door is mentioned in the detail only.
+    """
+    boxes = boxes or {}
+    locks = locks or {}
+    script_openers = script_openers or {}
+    item_names = item_names or {}
+    doors_map = [d for d in doors if int(d.get('type', 0)) == 0 and d.get('state') == 1]
+    plan_open_entries = set(plan_open_entries)
+    findings = []
+    for idx, (a, b) in enumerate(zip(points, points[1:])):
+        if math.hypot(b[0] - a[0], b[1] - a[1]) <= 0.05:
+            continue
+        if abs(b[2] - a[2]) > SAME_FLOOR_YD:
+            continue
+        for d in doors_map:
+            line = door_line(d, boxes.get(d.get('display')))
+            cr = seg_cross(a, b, line[0], line[1])
+            if not cr:
+                continue
+            t, u = cr
+            zc = a[2] + (b[2] - a[2]) * t
+            if abs(zc - d['z']) > DOOR_HEIGHT_YD:
+                continue
+            verdict, detail = verdict_for_hit(
+                None, d, locks, script_openers, loot, item_names, {}, set())
+            if int(d.get('entry', 0)) in plan_open_entries:
+                detail += '; the plan has an open or wait row for it (timing with the trace not checked)'
+            findings.append(dict(
+                plan=plan, map=map_id, verdict=verdict, detail=detail, source='points',
+                row_from=0, row_to=0, leg=0, seq_from=idx, seq_to=idx + 1,
+                point_from=idx + 1, point_to=idx + 2, kind_from='walk', kind_to='walk',
+                door_entry=d.get('entry'), door_name=d.get('name', ''), door_guid=d.get('guid'),
+                x=d.get('x'), y=d.get('y'), z=d.get('z'), lock=d.get('lock', 0),
+                key_item=(locks.get(d.get('lock', 0)) or {}).get('key_item', 0),
+                pick=(locks.get(d.get('lock', 0)) or {}).get('pick', 0),
+                door_script=d.get('script', ''), u=u, z_cross=zc))
+    return findings
+
+
 def evaluate_plan(plan, map_id, steps, doors, units=(), boxes=None, locks=None, script_openers=None,
                   leg_needs=(), loot=None, item_names=None, hops=None):
     """All shut-door crossing findings for one plan.
@@ -1013,6 +1116,8 @@ def make_parser():
     ap.add_argument('--doors-tsv', default='', help='scratch door rows TSV instead of --mysql (scout export)')
     ap.add_argument('--display-boxes', default='', help='display-boxes TSV (display id and six GeoBox floats)')
     ap.add_argument('--lock-dbc', default='', help='Lock.dbc path')
+    ap.add_argument('--points', action='append', default=[], metavar='FILE',
+                    help='recorded/offline walked points: hop file rows or lines "x y z" (repeatable; needs --plan)')
     ap.add_argument('--core', default='', help='ForeverCore source tree for instance script openers')
     ap.add_argument('--item-names', default='', help='item names TSV or item_template SQL dump')
     return ap
@@ -1022,6 +1127,8 @@ def main(argv=None):
     args = make_parser().parse_args(argv)
     if not args.plan and not args.all:
         raise SystemExit('name --plan NAME or --all')
+    if args.points and (args.all or not args.plan):
+        raise SystemExit('--points needs one --plan NAME')
     T = load_plan_module(args.root)
     shipped = T.shipped()
     names = sorted(shipped) if args.all else [args.plan]
@@ -1040,6 +1147,16 @@ def main(argv=None):
         doors = load_doors_tsv(args.doors_tsv)
     else:
         raise SystemExit('world data needs --mysql COMMAND or --doors-tsv FILE')
+    point_hops = {}
+    point_traces = []
+    for ppath in args.points:
+        pmode, pdata = read_points(ppath)
+        if pmode == 'hops':
+            point_hops.update(pdata)
+        else:
+            point_traces.append((ppath, pdata))
+    if (point_hops or point_traces) and len(names) != 1:
+        raise SystemExit('--points needs one --plan NAME')
     key_ids = set()
     for mp in map_ids:
         for d in doors.get(mp, ()):
@@ -1070,8 +1187,20 @@ def main(argv=None):
                             op['click'] = True
                             break
         plugs = read_hops(args.root, name)
+        if point_hops:
+            plugs.update(point_hops)
         plan_findings = evaluate_plan(name, mp, steps, doors.get(mp, ()), units, boxes, locks, openers,
                                       leg_needs=needs, loot=loot, item_names=item_names, hops=plugs)
+        if point_traces:
+            plan_open_entries = {parse_int(r.get('entry')) for r in steps.values()
+                                 if r.get('kind') in ('open', 'use_on', 'wait_object') and parse_int(r.get('entry'))}
+            plan_open_entries.update(d['object'] for d in needs if parse_int(d.get('object')))
+            for _ppath, pts in point_traces:
+                pf = evaluate_points(name, mp, pts, doors.get(mp, ()), boxes, locks, openers,
+                                     loot=loot, item_names=item_names, plan_open_entries=plan_open_entries)
+                if pf:
+                    plans_with_hits.add(name)
+                plan_findings.extend(pf)
         if plan_findings:
             plans_with_hits.add(name)
         findings.extend(plan_findings)
@@ -1086,9 +1215,14 @@ def main(argv=None):
     print(f'plans {len(names)}; hits {len(findings)}; plans with hits {len(plans_with_hits)}')
     for v in ('KEY NEEDED', 'NO WAY FOUND', 'UNSURE', 'OPENED BY SCRIPT'):
         print(f'  {v}: {counts.get(v, 0)}')
+    print('straight lines: a way round a corner is not seen')
+    if point_hops or point_traces:
+        print(f"points: {sum(len(v) for v in point_hops.values())} hop corners, "
+              f"{sum(len(pts) for _p, pts in point_traces)} trace points in {len(args.points)} file(s)")
     for f in findings:
-        print(f"{f['verdict']:16s} {f['plan']:20s} rows {f['row_from']}->{f['row_to']} "
-              f"(leg {f['leg']} seq {f['seq_from']}->{f['seq_to']}) door {f['door_entry']} {f['door_name']} "
+        where = (f"points {f['point_from']}->{f['point_to']}" if f.get('source') == 'points'
+                 else f"rows {f['row_from']}->{f['row_to']} (leg {f['leg']} seq {f['seq_from']}->{f['seq_to']})")
+        print(f"{f['verdict']:16s} {f['plan']:20s} {where} door {f['door_entry']} {f['door_name']} "
               f"lock {f['lock']} | {f['detail']}")
     hit_plans = sorted({f['plan'] for f in findings})
     no_hit = sorted(set(names) - set(hit_plans))

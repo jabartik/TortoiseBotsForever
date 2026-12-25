@@ -1,5 +1,5 @@
--- shadowfang_keep: map 33, 10 legs, 325 steps, 64 pull groups, 138 unit rows
--- Shadowfang Keep: lever clicks for the Courtyard Door 18895 and both Cell Doors, and leg 7 rows 33-39 behind the wait for the Sorcerer's Gate 18972.
+-- shadowfang_keep: map 33, 10 legs, 305 steps, 64 pull groups, 138 unit rows
+-- Shadowfang Keep: lever 101812 opens the Courtyard Door 18895 before the leg 5 pulls (the cell detour and the Cell Door levers are gone), and leg 7 rows 33-39 wait behind the Sorcerer's Gate 18972.
 -- Generated for door-rows-1225: guarded on the plan counts and the moved rows; a second run changes nothing.
 
 START TRANSACTION;
@@ -11,6 +11,8 @@ SET @g_sfk := @g_sfk = 1
   AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` = 1 AND `kind` = 'move' AND `entry` = 0 AND ABS(`x` - (-251.733)) < 0.005 AND ABS(`y` - (2118.4)) < 0.005 AND ABS(`z` - (81.269)) < 0.005 AND ABS(`radius` - (0)) < 0.005 AND `item` = 0 AND `param` = 0 AND `door` = 0 AND `flags` = 0 AND `timeout_s` = 0 AND `entries` = '' AND `comment` = 'path') = 1
   AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` = 5 AND `kind` = 'move' AND `entry` = 0 AND ABS(`x` - (-245.867)) < 0.005 AND ABS(`y` - (2133.333)) < 0.005 AND ABS(`z` - (81.428)) < 0.005 AND ABS(`radius` - (0)) < 0.005 AND `item` = 0 AND `param` = 0 AND `door` = 0 AND `flags` = 0 AND `timeout_s` = 0 AND `entries` = '' AND `comment` = 'path') = 1
   AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` = 6 AND `kind` = 'move' AND `entry` = 0 AND ABS(`x` - (-234.667)) < 0.005 AND ABS(`y` - (2133.333)) < 0.005 AND ABS(`z` - (81.428)) < 0.005 AND ABS(`radius` - (0)) < 0.005 AND `item` = 0 AND `param` = 0 AND `door` = 0 AND `flags` = 0 AND `timeout_s` = 0 AND `entries` = '' AND `comment` = 'path') = 1
+  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` = 9 AND `kind` = 'move' AND `entry` = 0 AND ABS(`x` - (-238.4)) < 0.005 AND ABS(`y` - (2163.733)) < 0.005 AND ABS(`z` - (90.228)) < 0.005 AND ABS(`radius` - (0)) < 0.005 AND `item` = 0 AND `param` = 0 AND `door` = 0 AND `flags` = 0 AND `timeout_s` = 0 AND `entries` = '' AND `comment` = 'path') = 1
+  AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` = 10 AND `kind` = 'move' AND `entry` = 0 AND ABS(`x` - (-230.933)) < 0.005 AND ABS(`y` - (2177.866)) < 0.005 AND ABS(`z` - (82.494)) < 0.005 AND ABS(`radius` - (0)) < 0.005 AND `item` = 0 AND `param` = 0 AND `door` = 0 AND `flags` = 0 AND `timeout_s` = 0 AND `entries` = '' AND `comment` = 'path') = 1
   AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` = 88 AND `kind` = 'move' AND `entry` = 0 AND ABS(`x` - (-230.4)) < 0.005 AND ABS(`y` - (2133.333)) < 0.005 AND ABS(`z` - (77.269)) < 0.005 AND ABS(`radius` - (0)) < 0.005 AND `item` = 0 AND `param` = 0 AND `door` = 0 AND `flags` = 0 AND `timeout_s` = 0 AND `entries` = '' AND `comment` = 'approach path') = 1
   AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'shadowfang_keep' AND `leg` = 7 AND `seq` = 33 AND `kind` = 'move' AND `entry` = 0 AND ABS(`x` - (-128)) < 0.005 AND ABS(`y` - (2167.733)) < 0.005 AND ABS(`z` - (129.161)) < 0.005 AND ABS(`radius` - (0)) < 0.005 AND `item` = 0 AND `param` = 0 AND `door` = 0 AND `flags` = 0 AND `timeout_s` = 0 AND `entries` = '' AND `comment` = 'approach path') = 1
   AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'shadowfang_keep' AND `leg` = 7 AND `seq` = 34 AND `kind` = 'move' AND `entry` = 0 AND ABS(`x` - (-124.533)) < 0.005 AND ABS(`y` - (2166.933)) < 0.005 AND ABS(`z` - (129.161)) < 0.005 AND ABS(`radius` - (0)) < 0.005 AND `item` = 0 AND `param` = 0 AND `door` = 0 AND `flags` = 0 AND `timeout_s` = 0 AND `entries` = '' AND `comment` = 'approach path') = 1
@@ -49,24 +51,20 @@ SET @g_sfk := @g_sfk = 1
   AND (SELECT COUNT(*) FROM `ai_dungeon_step_unit` WHERE `plan` = 'shadowfang_keep' AND `leg` = 8) = 8
   AND (SELECT COUNT(*) FROM `ai_dungeon_step` WHERE `plan` = 'shadowfang_keep' AND `leg` = 9) = 4
   AND (SELECT COUNT(*) FROM `ai_dungeon_step_unit` WHERE `plan` = 'shadowfang_keep' AND `leg` = 9) = 3;
-UPDATE `ai_dungeon_step` SET `seq` = `seq` + 1000 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 4 AND `seq` BETWEEN 22 AND 27;
-UPDATE `ai_dungeon_step` SET `seq` = `seq` - 998 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 4 AND `seq` BETWEEN 1022 AND 1027;
-UPDATE `ai_dungeon_step` SET `seq` = `seq` + 2000 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` BETWEEN 6 AND 88;
-UPDATE `ai_dungeon_step_unit` SET `seq` = `seq` + 2000 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` BETWEEN 6 AND 88;
-UPDATE `ai_dungeon_step` SET `seq` = `seq` + 3000 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` BETWEEN 1 AND 5;
-UPDATE `ai_dungeon_step` SET `seq` = `seq` - 2998 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` BETWEEN 3001 AND 3005;
-UPDATE `ai_dungeon_step` SET `seq` = `seq` - 1996 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` BETWEEN 2006 AND 2088;
-UPDATE `ai_dungeon_step_unit` SET `seq` = `seq` - 1996 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` BETWEEN 2006 AND 2088;
+DELETE FROM `ai_dungeon_step` WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 4 AND `seq` BETWEEN 22 AND 27;
+DELETE FROM `ai_dungeon_step_unit` WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 4 AND `seq` BETWEEN 22 AND 27;
+DELETE FROM `ai_dungeon_step` WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` BETWEEN 0 AND 9;
+DELETE FROM `ai_dungeon_step_unit` WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` BETWEEN 0 AND 9;
+UPDATE `ai_dungeon_step` SET `seq` = `seq` + 1000 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` BETWEEN 10 AND 88;
+UPDATE `ai_dungeon_step_unit` SET `seq` = `seq` + 1000 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` BETWEEN 10 AND 88;
+UPDATE `ai_dungeon_step` SET `seq` = `seq` - 1010 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` BETWEEN 1010 AND 1088;
+UPDATE `ai_dungeon_step_unit` SET `seq` = `seq` - 1010 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 5 AND `seq` BETWEEN 1010 AND 1088;
 UPDATE `ai_dungeon_step` SET `seq` = `seq` + 1000 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 7 AND `seq` BETWEEN 33 AND 39;
 UPDATE `ai_dungeon_step_unit` SET `seq` = `seq` + 1000 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 7 AND `seq` BETWEEN 33 AND 39;
 UPDATE `ai_dungeon_step` SET `seq` = `seq` - 7 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 7 AND `seq` BETWEEN 40 AND 44;
 UPDATE `ai_dungeon_step_unit` SET `seq` = `seq` - 7 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 7 AND `seq` BETWEEN 40 AND 44;
 UPDATE `ai_dungeon_step` SET `seq` = `seq` - 995 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 7 AND `seq` BETWEEN 1033 AND 1039;
 UPDATE `ai_dungeon_step_unit` SET `seq` = `seq` - 995 WHERE @g_sfk = 1 AND `plan` = 'shadowfang_keep' AND `leg` = 7 AND `seq` = 1039;
-INSERT INTO `ai_dungeon_step` (`plan`,`leg`,`seq`,`kind`,`entry`,`x`,`y`,`z`,`radius`,`item`,`param`,`flags`,`timeout_s`,`entries`,`comment`) SELECT 'shadowfang_keep', 4, 22, 'open', 101812, -236.251, 2164.04, 91.1562, 0, 0, 0, 0, 0, '', 'open lever 101812 before row 95: opens the Courtyard Door 18895 from the near side' FROM DUAL WHERE @g_sfk = 1;
+INSERT INTO `ai_dungeon_step` (`plan`,`leg`,`seq`,`kind`,`entry`,`x`,`y`,`z`,`radius`,`item`,`param`,`flags`,`timeout_s`,`entries`,`comment`) SELECT 'shadowfang_keep', 4, 22, 'open', 101812, -236.251, 2164.04, 91.1562, 0, 0, 0, 0, 0, '', 'open lever 101812 on the near side: opens the Courtyard Door 18895 for the later crossings' FROM DUAL WHERE @g_sfk = 1;
 INSERT INTO `ai_dungeon_step` (`plan`,`leg`,`seq`,`kind`,`entry`,`x`,`y`,`z`,`radius`,`item`,`param`,`flags`,`timeout_s`,`entries`,`comment`) SELECT 'shadowfang_keep', 4, 23, 'wait_object', 18895, -242.581, 2159.05, 90.6226, 0, 0, 1, 0, 60, '', 'wait for object 18895 active after lever 101812 (Courtyard Door)' FROM DUAL WHERE @g_sfk = 1;
-INSERT INTO `ai_dungeon_step` (`plan`,`leg`,`seq`,`kind`,`entry`,`x`,`y`,`z`,`radius`,`item`,`param`,`flags`,`timeout_s`,`entries`,`comment`) SELECT 'shadowfang_keep', 5, 1, 'open', 18900, -252.696, 2114.22, 82.8052, 0, 0, 0, 0, 0, '', 'open lever 18900 beside the first Cell Door before the leg 5 crossing' FROM DUAL WHERE @g_sfk = 1;
-INSERT INTO `ai_dungeon_step` (`plan`,`leg`,`seq`,`kind`,`entry`,`x`,`y`,`z`,`radius`,`item`,`param`,`flags`,`timeout_s`,`entries`,`comment`) SELECT 'shadowfang_keep', 5, 2, 'wait_object', 18934, -251.244, 2116.38, 81.218, 0, 0, 1, 0, 60, '', 'wait for object 18934 active after lever 18900 (Cell Door)' FROM DUAL WHERE @g_sfk = 1;
-INSERT INTO `ai_dungeon_step` (`plan`,`leg`,`seq`,`kind`,`entry`,`x`,`y`,`z`,`radius`,`item`,`param`,`flags`,`timeout_s`,`entries`,`comment`) SELECT 'shadowfang_keep', 5, 8, 'open', 101811, -245.598, 2132.32, 82.8052, 0, 0, 0, 0, 0, '', 'open lever 101811 beside the second Cell Door before the leg 5 crossing' FROM DUAL WHERE @g_sfk = 1;
-INSERT INTO `ai_dungeon_step` (`plan`,`leg`,`seq`,`kind`,`entry`,`x`,`y`,`z`,`radius`,`item`,`param`,`flags`,`timeout_s`,`entries`,`comment`) SELECT 'shadowfang_keep', 5, 9, 'wait_object', 18935, -244.14, 2134.41, 81.0625, 0, 0, 1, 0, 60, '', 'wait for object 18935 active after lever 101811 (Cell Door)' FROM DUAL WHERE @g_sfk = 1;
 COMMIT;

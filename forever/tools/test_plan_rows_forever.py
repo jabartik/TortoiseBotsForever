@@ -37437,13 +37437,13 @@ def test_blackrock_depths_loregrain_row_1265():
     is a move to the next row's point. Red first: before the migration seq 55 is a pull of 9024."""
     problems = []
     final, final_units = final_plan('blackrock_depths')
-    r = final[(1, 55)]
+    r = final[(1, 59)]
     if r['kind'] != 'move' or str(r['entries']) or (float(r['x']), float(r['y']), float(r['z'])) != tuple(
-            float(final[(1, 56)][c]) for c in 'xyz'):
-        problems.append(f"leg 1 seq 55 is a {r['kind']} of '{r['entries']}', not a move to the point of seq 56")
+            float(final[(1, 60)][c]) for c in 'xyz'):
+        problems.append(f"leg 1 seq 59 is a {r['kind']} of '{r['entries']}', not a move to the point of seq 60")
     held = sorted((int(u['seq']), int(u['idx'])) for u in final_units if int(u['leg']) == 1 and int(u['entry']) == 9024)
-    if held != [(54, 2)] or str(final[(1, 54)]['entries']) != '8913,9024':
-        problems.append(f"9024 is held by leg 1 (seq, idx) {held}, seq 54 lists '{final[(1, 54)]['entries']}'")
+    if held != [(58, 2)] or str(final[(1, 58)]['entries']) != '8913,9024':
+        problems.append(f"9024 is held by leg 1 (seq, idx) {held}, seq 58 lists '{final[(1, 58)]['entries']}'")
     if not os.path.exists(BRD_LOREGRAIN):
         return problems + [f'{os.path.basename(BRD_LOREGRAIN)} is missing']
     name = os.path.basename(BRD_LOREGRAIN)
@@ -38354,24 +38354,29 @@ def test_door_rows_brd_1225():
     problems, before, got, (bu, gu) = _door_row_migration_problems('blackrock_depths', fn)
     if problems and len(problems) == 1 and 'missing' in problems[0]:
         return problems
-    # the arena gate rows: move onto trigger 1526, hold for data 0 DONE, then wait for ArenaGate03
+    # the full rest outside the arena, then the gate rows: move onto trigger 1526, hold for data 0 DONE, wait for ArenaGate03
+    rest = got.get((1, 27), {})
+    if (rest.get('kind'), int(rest.get('flags', 0)), int(rest.get('param', 0)), int(rest.get('timeout_s', 0)),
+            round(float(rest.get('x', 0)), 3), round(float(rest.get('y', 0)), 3),
+            round(float(rest.get('z', 0)), 3)) != ('rest', 1048576, 0, 0, 567.733, -182.667, -52.331):
+        problems.append(f'leg 1 seq 27 is not the full rest outside the Ring of Law: {rest!r}')
     for seq, want in (
-            (27, ('move', 1526, 596.285, -188.699, -54.132, 0)),
-            (28, ('hold', 0, 596.285, -188.699, -54.132, 1)),
-            (30, ('wait_object', 161524, 585.739, -147.762, -52.899, 0))):
+            (28, ('move', 1526, 596.285, -188.699, -54.132, 0)),
+            (29, ('hold', 0, 596.285, -188.699, -54.132, 1)),
+            (31, ('wait_object', 161524, 585.739, -147.762, -52.899, 0))):
         r = got.get((1, seq), {})
         if (r.get('kind'), int(r.get('entry', 0)), round(float(r.get('x', 0)), 3),
                 round(float(r.get('y', 0)), 3), round(float(r.get('z', 0)), 3),
                 1 if r.get('kind') == 'hold' else 0) != want:
             problems.append(f'leg 1 seq {seq} is not the gate row: {r!r}')
-    hold = got.get((1, 28), {})
+    hold = got.get((1, 29), {})
     if (int(hold.get('param', 0)), int(hold.get('flags', 0)), int(hold.get('timeout_s', 0)),
             sorted(str(hold.get('entries', '')).split(','))) != (
             3, 40, 900, sorted(['8925', '8926', '8927', '8928', '8932', '8933', '9027', '9028', '9029', '9030',
                                 '9031', '9032'])):
         problems.append(f'the Ring of Law hold is not set up: {hold!r}')
-    if (got.get((1, 29), {}).get('kind'), got.get((1, 29), {}).get('comment')) != ('move', 'approach path'):
-        problems.append('the approach move before the old gate crossing is not at leg 1 seq 29')
+    if (got.get((1, 30), {}).get('kind'), got.get((1, 30), {}).get('comment')) != ('move', 'approach path'):
+        problems.append('the approach move before the old gate crossing is not at leg 1 seq 30')
     if got.get((0, 11), {}).get('kind') != 'open' or int(got.get((0, 11), {}).get('entry', 0)) != 170561:
         problems.append('the Supply Room door open row is not at leg 0 seq 11')
     if got.get((0, 12), {}).get('kind') != 'wait_object' or int(got.get((0, 12), {}).get('entry', 0)) != 170561:
@@ -38384,7 +38389,7 @@ def test_door_rows_brd_1225():
         if leg == 1:
             if seq <= 26:
                 return (1, seq)
-            return (1, 29) if seq == 27 else (1, seq + 3)
+            return (1, 30) if seq == 27 else (1, seq + 4)
         if leg == 7:
             if seq <= 41:
                 return (7, seq)
@@ -38395,7 +38400,7 @@ def test_door_rows_brd_1225():
             return (8, seq) if seq <= 24 else (8, seq + 20)
         return k
     old_keys = {step_map(k) for k in before}
-    new_keys = set(got) - {(0, 11), (0, 12), (1, 27), (1, 28), (1, 30)}
+    new_keys = set(got) - {(0, 11), (0, 12), (1, 27), (1, 28), (1, 29), (1, 31)}
     if old_keys != new_keys:
         problems.append(f'the old steps are not all at their new keys: missing {sorted(old_keys - new_keys)[:4]}, '
                         f'extra {sorted(new_keys - old_keys)[:4]}')
@@ -38445,7 +38450,7 @@ def test_door_rows_brd_1225():
                          (8, 170558, 'Dark Iron Legacy quest')]:
         problems.append(f'the leg_need rows after two runs are {got_leg_needs}')
     # guards: a changed moved row or a changed plan count leaves everything alone
-    for leg, seq in ((0, 10), (1, 26), (7, 47), (7, 62), (8, 25)):
+    for leg, seq in ((0, 10), (1, 26), (1, 27), (7, 47), (7, 62), (8, 25)):
         wrong = {k: dict(v) for k, v in before.items()}
         wrong[(leg, seq)]['x'] = float(wrong[(leg, seq)]['x']) + 1.0
         text = open(os.path.join(ROOT, 'sql', 'world', fn), encoding='utf-8').read()
@@ -38462,27 +38467,31 @@ def test_door_rows_brd_1225():
 
 
 def test_door_rows_sfk_1225():
-    """Shadowfang Keep lever click rows and the leg 7 block behind the Sorcerer's Gate."""
+    """Shadowfang Keep: lever 101812 for the Courtyard Door 18895, the cell detour dropped, and the leg 7 block behind the Sorcerer's Gate."""
     fn = '2026_12_25_02_tortoisebots_plan_shadowfang_keep_doors.sql'
     problems, before, got, (bu, gu) = _door_row_migration_problems('shadowfang_keep', fn)
     if problems and len(problems) == 1 and 'missing' in problems[0]:
         return problems
-    for key, kind, entry in (((4, 22), 'open', 101812), ((4, 23), 'wait_object', 18895),
-                             ((5, 1), 'open', 18900), ((5, 2), 'wait_object', 18934),
-                             ((5, 8), 'open', 101811), ((5, 9), 'wait_object', 18935)):
+    for key, kind, entry in (((4, 22), 'open', 101812), ((4, 23), 'wait_object', 18895)):
         r = got.get(key, {})
         if (r.get('kind'), int(r.get('entry', 0))) != (kind, entry):
             problems.append(f'step {key} is not {kind} {entry}: {r!r}')
+    if any(int(r.get('entry', 0)) in (18900, 101811, 18934, 18935) for r in got.values()):
+        problems.append('a Cell Door lever or wait row is still in the plan')
+    if any(r.get('kind') == 'gossip' for r in got.values()):
+        problems.append('the cell gossip rows are still in the plan')
+    if max(s for leg, s in got if leg == 4) != 23:
+        problems.append('leg 4 does not end on the Courtyard Door wait at seq 23')
+    first5 = min(k for k in got if k[0] == 5)
+    if first5 != (5, 0) or float(got[(5, 0)]['x']) != float(before[(5, 10)]['x']) or \
+            float(got[(5, 0)]['y']) != float(before[(5, 10)]['y']):
+        problems.append('leg 5 does not start on the old seq 10 approach move')
     def step_map(k):
         leg, seq = k
         if leg == 4:
-            return (4, seq) if seq <= 21 else (4, seq + 2)
+            return (4, seq) if seq <= 21 else None
         if leg == 5:
-            if seq == 0:
-                return (5, 0)
-            if seq <= 5:
-                return (5, seq + 2)
-            return (5, seq + 4)
+            return None if seq <= 9 else (5, seq - 10)
         if leg == 7:
             if seq <= 32:
                 return (7, seq)
@@ -38490,20 +38499,28 @@ def test_door_rows_sfk_1225():
                 return (7, seq + 5)
             return (7, seq - 7)
         return k
-    old_keys = {step_map(k) for k in before}
-    new_keys = set(got) - {(4, 22), (4, 23), (5, 1), (5, 2), (5, 8), (5, 9)}
+    inserted = {(4, 22), (4, 23)}
+    old_keys = {step_map(k) for k in before if step_map(k) is not None}
+    new_keys = set(got) - inserted
     if old_keys != new_keys:
         problems.append(f'the old steps are not all at their new keys: missing {sorted(old_keys - new_keys)[:4]}, '
                         f'extra {sorted(new_keys - old_keys)[:4]}')
     for k, was in before.items():
-        target = got.get(step_map(k))
+        target_key = step_map(k)
+        if target_key is None:
+            if any(_same_body(got[gk], was) for gk in got if gk[0] == k[0]):
+                problems.append(f'dropped step {k} is still in the plan')
+            continue
+        target = got.get(target_key)
         if not target or not _same_body(target, was):
-            problems.append(f'step {k} is not kept at {step_map(k)} with its values')
+            problems.append(f'step {k} is not kept at {target_key} with its values')
             break
+    if any(step_map((int(u['leg']), int(u['seq']))) is None for u in bu):
+        problems.append('a unit row was on a dropped cell step')
     want_units = sorted((step_map((int(u['leg']), int(u['seq']))),) + _unit_key(u)[1:] for u in bu)
     if want_units != sorted(_unit_key(u) for u in gu):
         problems.append('the unit rows did not follow their steps')
-    for leg, seq in ((4, 21), (5, 6), (7, 39), (7, 44)):
+    for leg, seq in ((4, 21), (5, 6), (5, 9), (5, 10), (7, 39), (7, 44)):
         wrong = {k: dict(v) for k, v in before.items()}
         wrong[(leg, seq)]['x'] = float(wrong[(leg, seq)]['x']) + 1.0
         text = open(os.path.join(ROOT, 'sql', 'world', fn), encoding='utf-8').read()

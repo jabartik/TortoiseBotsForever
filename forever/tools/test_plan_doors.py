@@ -73,6 +73,27 @@ class PlanDoors(unittest.TestCase):
         plan = steps(step('move', -5, 0, z=0), step('move', 5, 0, z=0))
         self.assertEqual(PD.evaluate_plan('syn', 999, plan, [door(z=20.0)]), [])
 
+    def test_trace_points_find_a_corner_the_straight_line_misses(self):
+        # both row points lie south of the door's 6 yd line; the walked route goes round to y=0 and crosses it
+        plan = steps(step('move', -5, -4), step('move', 5, -4))
+        doors = [door()]
+        self.assertEqual(PD.evaluate_plan('syn', 999, plan, doors), [])
+        found = PD.evaluate_points('syn', 999, [(-5, -4, 0), (-2, -4, 0), (-2, 0, 0), (2, 0, 0)], doors)
+        self.assertEqual([(f['door_entry'], f['verdict'], f['source']) for f in found],
+                         [(900001, 'NO WAY FOUND', 'points')])
+
+    def test_read_points_hop_and_trace_shapes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hop = os.path.join(tmp, 'plan-hops.tsv')
+            with open(hop, 'w') as fh:
+                fh.write('# comment\n0\t2\tcomplete\t8.9\t0.0\t1,2,3 4,5,6\n')
+            self.assertEqual(PD.read_points(hop),
+                             ('hops', {(0, 2): [(1.0, 2.0, 3.0), (4.0, 5.0, 6.0)]}))
+            trace = os.path.join(tmp, 'walk.txt')
+            with open(trace, 'w') as fh:
+                fh.write('1 2 3\n4 5 6\n')
+            self.assertEqual(PD.read_points(trace), ('trace', [(1.0, 2.0, 3.0), (4.0, 5.0, 6.0)]))
+
     def test_key_needed_reports_dropper(self):
         plan = steps(step('move', -5, 0), step('move', 5, 0))
         lock = {42: dict(key_item=555, key_items=[555], pick=150, quick=False)}

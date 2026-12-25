@@ -2,7 +2,7 @@
 id: play-dungeons-shadowfang-keep
 title: "Shadowfang Keep Guide"
 category: play
-summary: "The Shadowfang Keep route for the run leader on map 33, with its level-24 party, ten legs, 325 steps, 64 pulls, eight boss steps, the run keys, the weak spots and the run."
+summary: "The Shadowfang Keep route for the run leader on map 33, with its level-24 party, ten legs, 305 steps, 64 pulls, eight boss steps, the run keys, the weak spots and the run."
 tags: [guide, dungeon, shadowfang-keep, run-leader, route, bosses]
 relates_to:
   - play-dungeon-reference
@@ -31,7 +31,7 @@ Shadowfang Keep is the Silverpine dungeon on map 33. The `shadowfang_keep` plan 
 
 - **Recommended level:** 24 (the level of the run).
 - **Party:** one tank, one healer and three damage dealers, all host bots, plus a GameMaster commander. The run used a protection warrior, a priest, a mage, a rogue and a hunter.
-- **Plan:** `shadowfang_keep` (10 legs, 325 steps, 64 pulls, 8 boss steps; the proof ran the earlier 319-step rows).
+- **Plan:** `shadowfang_keep` (10 legs, 305 steps, 64 pulls, 8 boss steps; the proof ran the earlier 319-step rows).
 - **Time:** about 63 min in the run on ForeverCore 0.1.44.
 
 ## Before you start
@@ -46,7 +46,7 @@ The run leader is a GameMaster tool. `<LeadBot>` is the party's leader bot (the 
 The plan's first step stands at -231.683 2111.820 76.994. It needs no key and no player hand.
 
 
-- **Courtyard and cell doors.** Leg 4 clicks lever 101812 just before the Courtyard Door crossing (object 18895), then talks to Sorcerer Ashcrombe for an Alliance party (menu 301, line 1) or to Deathstalker Adamant for a Horde party and waits up to 60 s for the door. The two Cell Doors in leg 5 are opened with levers 18900 and 101811. After Fenrus the party waits for the Sorcerer's Gate (object 18972) before pulling the pack behind it.
+- **Courtyard Door.** Leg 4 clicks lever 101812 on the near side; it opens the Courtyard Door (object 18895) for the later crossings on the way up the keep. The party stays out of the cell block (the two Cell Doors 18934 and 18935 stay shut). After Fenrus the party waits for the Sorcerer's Gate (object 18972) before pulling the pack behind it.
 - Keep 12 free bag slots per member: a run refuses to start with fewer.
 
 **Run keys.** The run set these in `aiplayerbot.conf`. Keys not listed stay at their shipped values.
@@ -70,8 +70,8 @@ The plan is ten legs, and the run plays them in order. Steps and pulls are the p
 | 1 | `razorclaw_the_butcher` | 32 | 16 | 16 pulls, boss step Razorclaw the Butcher (3886) at seq 31. |
 | 2 | `baron_silverlaine` | 17 | 9 | 9 pulls, boss step Baron Silverlaine (3887) at seq 16. |
 | 3 | `commander_springvale` | 16 | 4 | 4 pulls, boss step Commander Springvale (4278) at seq 15. |
-| 4 | `courtyard_door` | 30 | 0 | lever 101812 and its door wait at seq 22-23, then the gossip steps at seq 27-28. |
-| 5 | `odo_the_blindwatcher_yard` | 93 | 8 | 8 pulls, with levers 18900 and 101811 before the two Cell Doors. |
+| 4 | `courtyard_door` | 24 | 0 | lever 101812 and its Courtyard Door wait at seq 22-23; the party stays out of the cell block. |
+| 5 | `odo_the_blindwatcher_yard` | 79 | 8 | 8 pulls, no cell detour. |
 | 6 | `odo_the_blindwatcher` | 63 | 4 | 4 pulls, boss step Odo the Blindwatcher (4279) at seq 62. |
 | 7 | `fenrus_the_devourer` | 45 | 13 | 13 pulls up the stair, boss step Fenrus the Devourer (4274) at seq 35, the Sorcerer's Gate wait at seq 37 and the pack behind the gate at seq 38-44. |
 | 8 | `wolf_master_nandos` | 18 | 3 | 3 pulls, boss step Wolf Master Nandos (3927) at seq 17. |
