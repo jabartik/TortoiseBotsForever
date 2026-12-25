@@ -122655,18 +122655,18 @@ static void TestReturnFarDropSparesAChase()
     };
     {
         ReturnDropsFarTuningGuard guard(true);
-        // A chase: 0.075 yd a tick (3 yd in 10 s), for two minutes.
+        // A slow chase: 3 yd in each 10 s, for two minutes.
         Run chase = pending(true);
         float yd = 210.0f;
-        for (std::uint32_t i = 0; i < 12 * still; ++i, yd -= 0.075f)
+        for (std::uint32_t i = 0; i < 12 * still; ++i, yd -= 3.0f / still)
             CombatDropTick(chase, facts(yd), kTickMs);
         CHECK(chase.combatDroppedAt.empty() && yd > kFarHoldYd);
-        // A long way round: it goes 30 yd farther off for 8 s, then comes back toward the party.
+        // A long way round: it goes farther off for 8 s, then comes back toward the party for 12 s.
         Run round = pending(true);
         yd = 180.0f;
         for (std::uint32_t i = 0; i < 8 * still; ++i)
         {
-            yd += (i % (2 * still) < still * 4 / 5) ? 1.0f : -0.8f;
+            yd += (i % (2 * still) < still * 4 / 5) ? 3.0f : -3.0f;
             CombatDropTick(round, facts(yd), kTickMs);
         }
         CHECK(round.combatDroppedAt.empty());
