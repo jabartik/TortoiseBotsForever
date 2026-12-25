@@ -96,7 +96,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Playing with bots
 
-- A bot following you no longer counts a spot under or over you as its place; when its place is off your floor or a long way round, it walks to you. Runs led by bots are unchanged.
+- In your party a bot under or over you no longer counts as arrived in its place and walks on to you. A run trace records where each follower is wanted. Runs led by bots are unchanged.
 - In a party you lead, a healer who cannot reach a dead member stays beside you instead of running to the enemies and back, and a body behind a thin wall no longer leaves her waiting there.
 - `.bot add` for a bot in another party names `.bot logout` instead of a GameMaster command, and a rest your dungeon run orders is no longer held back by your last order.
 - A new character (hired bot, pool bot or your own) no longer picks up the saved orders of a deleted character that had the same number, which could leave a bot doing nothing.

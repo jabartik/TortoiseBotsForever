@@ -111,6 +111,12 @@
 
 using namespace ai;
 
+void ai::NoteFollowPlace(Player* bot, Unit* leader, float x, float y, float z, char const* why)
+{
+    if (TortoiseBots::RunTraceService::Instance().Active())
+        TortoiseBots::RunTraceService::Instance().NoteFollowPlace(bot, leader, x, y, z, why);
+}
+
 void ai::LogMovementReason(PlayerbotAI* ai, Player* bot, char const* actionName, char const* kind,
     uint32 mapId, float x, float y, float z)
 {
@@ -4653,18 +4659,12 @@ bool MovementAction::Follow(Unit* target, float distance, float angle)
     if (HoldFollowOutOfExit(target, distance, angle))
         return true;
 
-    // #1319: a follow spot off the player's floor, or one whose walk goes round, gives way to the walk to him. A running
-    // core follow keeps the spot it was started with, so it is ended first.
-    if (distance > 0.0f && ai::LeaderFloorRuleApplies(ai, bot, target))
+    // Run trace only: the spot this follow walks to (the core keeps it to itself).
+    if (TortoiseBots::RunTraceService::Instance().Active() && target->IsInWorld() && target->GetMapId() == bot->GetMapId())
     {
         float spotX = 0.0f, spotY = 0.0f, spotZ = 0.0f;
         StandLeashFollowDestination(target, bot, distance, angle, spotX, spotY, spotZ);
-        if (ai::LeaderFloorPlaceRefused(ai, bot, target, spotX, spotY, spotZ))
-        {
-            if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
-                ai->StopMoving();
-            return MoveTo2(WorldPosition(target), false, false, false, false, nullptr, "move_follow");
-        }
+        ai::NoteFollowPlace(bot, target, spotX, spotY, spotZ, "follow");
     }
 
     if (bot->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)

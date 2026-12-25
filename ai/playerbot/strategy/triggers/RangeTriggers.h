@@ -30,7 +30,7 @@ namespace ai
     void FormationEndSlotMove(Player* bot, Unit* leader, FormationStationMemory const& station);
     bool FormationWalkGuardOn(PlayerbotAI* ai, Player* bot);
     float LeaderFloorApartYd(PlayerbotAI* ai, Player* bot, Unit* leader);
-    bool LeaderFloorPlaceRefused(PlayerbotAI* ai, Player* bot, Unit* leader, float x, float y, float z);
+    void NoteFollowPlace(Player* bot, Unit* leader, float x, float y, float z, char const* why);
     // Defined in ReachTargetActions.cpp: whether a walk to `spot` wakes an idle pack (the leash's own route scan).
     bool HealSightWalkWakes(PlayerbotAI* ai, Player* bot, WorldPosition const& spot,
         std::vector<G3D::Vector3> const* launched);
@@ -548,6 +548,7 @@ namespace ai
             // This tick's verdict only: a stale walk is never replayed.
             memory.slotFresh = false;
             memory.wantWalk = false;
+            memory.toLeader = false;
 
             if (ai->IsStateActive(BotState::BOT_STATE_COMBAT))
             {
@@ -610,8 +611,22 @@ namespace ai
             if (memory.formation == formation->GetSerial() && memory.settled && !memory.walking &&
                 memory.slotRead != FormationSlotRead::Waiting && // a read still out goes on
                 memory.slotRead != FormationSlotRead::NoSpot && // a slot passed over while he walked is looked at again
-                leaderStillSinceSettle && (memory.gaveUp || (botStillSinceSettle && !(apartYd > 0.0f))))
+                leaderStillSinceSettle && !(apartYd > 0.0f) && (memory.gaveUp || botStillSinceSettle))
                 return false;
+
+            // #1319: the slot failed from another floor: the normal follow walk to the player's own point takes over.
+            if (leaderStillSinceSettle && FormationStationWalksToLeader(memory, formation->GetSerial(), apartYd,
+                    sServerFacade.isMoving(bot), WorldTimer::getMSTime()))
+            {
+                memory.slotX = leaderX;
+                memory.slotY = leaderY;
+                memory.slotZ = followTarget->GetPositionZ();
+                memory.slotMap = bot->GetMapId();
+                memory.slotFresh = true;
+                memory.wantWalk = true;
+                ai::NoteFollowPlace(bot, followTarget, memory.slotX, memory.slotY, memory.slotZ, "walk-to-player");
+                return true;
+            }
 
             WorldPosition loc = formation->GetLocation();
             if (Formation::IsNullLocation(loc) || loc.mapId == -1 || bot->GetMapId() != loc.mapId)
@@ -645,13 +660,6 @@ namespace ai
                 if (FormationStationDropsSlot(before, memory.slotRead))
                     FormationEndSlotMove(bot, followTarget, memory);
                 return false;
-            }
-            // #1319: a place off the player's floor, or one whose walk goes round, gives way to the point beside him.
-            if (ai::LeaderFloorPlaceRefused(ai, bot, followTarget, loc.x, loc.y, loc.z))
-            {
-                loc.x = leaderX;
-                loc.y = leaderY;
-                loc.z = followTarget->GetPositionZ();
             }
             // #1265: a slot an idle enemy would wake at is refused (a server-led dungeon run and a real player's party:
             // nothing is read elsewhere).
@@ -695,6 +703,8 @@ namespace ai
                         return FormationSlotRead::Replaced;
                     return read;
                 }, apartYd);
+            ai::NoteFollowPlace(bot, followTarget, memory.slotX, memory.slotY, memory.slotZ,
+                ai::FormationStationPlaceWhy(memory));
             bool const exitSlot = FormationStationDropExitSlot(memory, [&](float x, float y, float z) {
                 return ExitRefusesSpot(bot, bot->GetMap(), x, y, z); // the slot, and the walk to it
             });

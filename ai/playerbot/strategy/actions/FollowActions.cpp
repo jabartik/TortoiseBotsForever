@@ -348,6 +348,7 @@ bool FollowAction::WalkLeadTrail(Unit* followTarget, bool& moved)
         return false;
 
     ai::FollowTrailPoint const& point = trail[static_cast<std::size_t>(index)];
+    ai::NoteFollowPlace(bot, followTarget, point.x, point.y, point.z, "follow-trail");
     moved = MoveTo2(WorldPosition(bot->GetMapId(), point.x, point.y, point.z), false, false, false, false,
         nullptr, "move_follow");
     return moved;
@@ -492,9 +493,6 @@ bool FollowAction::isUseful()
         // Not beside an instance exit: Follow() replaces it there (the radius covers the widest formation spot).
         if (ai::FollowNearExit(bot, followTarget, ai->GetRange("follow") + kExitFollowSlackYd))
             return true;
-        // #1319: nor on another floor than the player: Follow() judges its spot again.
-        if (ai::LeaderFloorApartYd(ai, bot, followTarget) > 0.0f)
-            return true;
         // A running core follow is trusted, except where it can stand still
         // for good: inside a dungeon (partial path, DungeonFollowStallPolicy.h)
         // or in the open world on a navmesh gap (OpenFollowStepPolicy.h).
@@ -568,8 +566,7 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         WorldPosition loc = formation->GetLocation();
         FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
         bool const refused = station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial();
-        if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1 &&
-            !ai::LeaderFloorPlaceRefused(ai, bot, followTarget, loc.x, loc.y, loc.z))
+        if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
     if (ai::FormationWalkRefused(ai, bot, destination.getX(), destination.getY(), destination.getZ()))
@@ -579,6 +576,7 @@ bool FollowAction::RescueStalledDungeonFollow(Unit* followTarget, bool& moved)
         moved = false;
         return true;
     }
+    ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-rescue");
     moved = MoveTo2(destination, false, false, false, false, nullptr, "move_follow");
     followStallWatch.Walked(nowMs, moved);
     if (moved)
@@ -836,10 +834,10 @@ bool FollowAction::FollowHoldingBeforePacks(Unit* followTarget, bool& moved)
         WorldPosition loc = formation->GetLocation();
         FormationStationMemory const& station = AI_VALUE(LastMovement&, "last movement").formationStation;
         bool const refused = station.slotRead != FormationSlotRead::Clear && station.formation == formation->GetSerial();
-        if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1 &&
-            !ai::LeaderFloorPlaceRefused(ai, bot, followTarget, loc.x, loc.y, loc.z))
+        if (!refused && !Formation::IsNullLocation(loc) && loc.mapId != -1)
             destination = WorldPosition(loc);
     }
+    ai::NoteFollowPlace(bot, followTarget, destination.getX(), destination.getY(), destination.getZ(), "follow-hold");
     moved = MoveTo2(destination, false, false, false, false, &packHold, "move_follow");
 
     // MoveTo2 can return without launching a move (path collapsed, no route, a
@@ -1095,9 +1093,17 @@ bool FormationStationAction::Execute(Event& event)
         return false;
     }
 
-    bool const moved = MoveTo(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ,
-        true, false, false, false, "move_follow");
-    FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);
+    bool moved = false;
+    // #1319: the walk to the player's own point is the follow's walk; it spends no aim of the slot's.
+    if (memory.toLeader)
+        moved = MoveTo2(WorldPosition(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ), false, false, false,
+            false, nullptr, "move_follow");
+    else
+    {
+        moved = MoveTo(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ,
+            true, false, false, false, "move_follow");
+        FormationStationAimed(memory, bot->GetPositionX(), bot->GetPositionY(), WorldTimer::getMSTime(), moved);
+    }
     memory.wantWalk = false;
     return moved;
 }

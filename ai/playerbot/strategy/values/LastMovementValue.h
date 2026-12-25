@@ -443,8 +443,8 @@ namespace ai
         FormationPackRead formationPacks;
         // How long the real player who leads has stood (FormationPlayerStandTick); clear() leaves it alone.
         FormationPlayerStand formationStand;
-        // #1319: the kept answers of the player-floor rule (LeaderFloorPolicy.h); clear() leaves them alone.
-        LeaderFloorMemory leaderFloor;
+        // #1319: the kept answer of the player-floor rule (LeaderFloorPolicy.h); clear() leaves it alone.
+        LeaderFloorVerdict leaderFloor;
         // TortoiseBots.Run.HoldClearOfIdle: the released stand fight watched, its stall clock and the last engage look. clear() leaves it alone.
         ai::IdleClearMemory idleClear;
         // TortoiseBots.Run.SideRoomGates: the Gandling side-room fight scan, its cut-off answer and the two log clocks. clear() leaves it alone.

@@ -1,6 +1,7 @@
 """Wiring checks for the player-floor rule (#1319); the rule is tools/test_leader_floor_policy.cpp.
 
-The scope is a real player's party and never a bot-led run; the formation station and every follow walk ask it.
+The scope is a real player's party and never a bot-led run; the formation station asks it, and the walks record their
+wanted place only when a trace runs.
 """
 import pathlib
 import unittest
@@ -20,32 +21,33 @@ def body(text, start, end="\n}\n"):
 
 class LeaderFloorWiringTest(unittest.TestCase):
     def test_scope_is_a_real_players_party_outside_bot_led_runs(self):
-        scope = body(REACH, "bool ai::LeaderFloorRuleApplies(")
+        scope = body(REACH, "static bool LeaderFloorScope(")
         for key in ("TortoiseBots::run::RunRoleOf(bot) == ai::OwnerRunRole::BotLed", "FormationPlayerLead(ai, bot, leader)",
                     "bot->InBattleground()", "bot->GetTransport()", "bot->IsInWater()"):
             self.assertIn(key, scope)
-        for name in ("float ai::LeaderFloorApartYd(", "bool ai::LeaderFloorPlaceRefused("):
-            self.assertIn("ai::LeaderFloorRuleApplies(ai, bot, leader)", body(REACH, name))
 
     def test_the_height_is_asked_before_the_scope(self):
         apart = body(REACH, "float ai::LeaderFloorApartYd(")
-        self.assertLess(apart.index("ai::LeaderFloorApart("), apart.index("LeaderFloorRuleApplies("))
+        self.assertLess(apart.index("ai::LeaderFloorApart("), apart.index("LeaderFloorScope("))
 
-    def test_the_station_asks(self):
+    def test_the_station_asks_and_walks_to_the_player_after_giving_up(self):
         station = body(TRIGGERS, "class FormationStationTrigger", "class ExitFollowTrigger")
-        self.assertIn("botStillSinceSettle && !(apartYd > 0.0f)", station)
-        self.assertLess(station.index("FormationStationInReach("), station.index("ai::LeaderFloorPlaceRefused("))
-        self.assertLess(station.index("ai::LeaderFloorPlaceRefused("), station.index("FormationStationTick("))
+        self.assertIn("!(apartYd > 0.0f) && (memory.gaveUp || botStillSinceSettle)", station)
+        self.assertLess(station.index("FormationStationWalksToLeader("), station.index("formation->GetLocation()"))
         self.assertIn("}, apartYd);", station)
+        execute = body(FOLLOW, "bool FormationStationAction::Execute(Event& event)")
+        at = execute.index("if (memory.toLeader)")
+        self.assertIn("MoveTo2(", execute[at:at + 200])
+        self.assertLess(at, execute.index("FormationStationAimed("))
 
-    def test_every_follow_walk_asks(self):
+    def test_the_trace_record_costs_nothing_without_a_trace(self):
+        note = body(MOVE, "void ai::NoteFollowPlace(")
+        self.assertLess(note.index("Active()"), note.index("NoteFollowPlace(bot,"))
         follow = body(MOVE, "bool MovementAction::Follow(Unit* target, float distance, float angle)")
-        at = follow.index("ai::LeaderFloorPlaceRefused(")
-        self.assertLess(follow.index("ai::LeaderFloorRuleApplies(ai, bot, target)"), at)
-        self.assertLess(at, follow.index("Unit* currentTarget = sServerFacade.GetChaseTarget(bot);"))
-        self.assertIn("MoveTo2(WorldPosition(target)", follow[at:at + 400])
-        self.assertEqual(FOLLOW.count("!ai::LeaderFloorPlaceRefused("), 2)
-        self.assertIn("ai::LeaderFloorApartYd(ai, bot, followTarget) > 0.0f", body(FOLLOW, "bool FollowAction::isUseful()"))
+        at = follow.index('ai::NoteFollowPlace(bot, target, spotX, spotY, spotZ, "follow");')
+        self.assertIn("RunTraceService::Instance().Active()", follow[at - 400:at])
+        for why in ("follow-trail", "follow-rescue", "follow-hold"):
+            self.assertIn(why, FOLLOW)
 
 
 if __name__ == "__main__":

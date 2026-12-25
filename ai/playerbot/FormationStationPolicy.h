@@ -137,6 +137,9 @@ namespace ai
         FormationSightMemory sight; // the rays already read for this slot
         bool wakeRetrySet = false;  // a formation-place walk woke an idle pack: ask again once per 2 s
         std::uint32_t wakeRetryMs = 0;
+        float apartYd = 0.0f;       // #1319: the walk to the leader when the bot is on another floor, else 0
+        bool toLeader = false;      // this tick's walk is to the leader's own point (the slot failed from another floor)
+        std::uint32_t leaderWalkMs = 0; // when that walk was last asked for
     };
 
     // 2D distance between two points. The caller passes the bot and slot
@@ -174,6 +177,37 @@ namespace ai
         float const s = std::sin(angle);
         outX = cx + dx * c - dy * s;
         outY = cy + dx * s + dy * c;
+    }
+
+    // How far the bot is off a slot: from above, or the walk to the leader when it is on another floor (#1319).
+    inline float FormationStationOffYd(FormationStationMemory const& memory, float botX, float botY,
+        float slotX, float slotY)
+    {
+        float const flatYd = FormationStationDistance(botX, botY, slotX, slotY);
+        return memory.apartYd > flatYd ? memory.apartYd : flatYd;
+    }
+
+    // #1319: whether the walk to the leader's own point is due: the station gave the slot up and the bot is still on
+    // another floor. Asked again while it does not move, at most once per kFormationStationLeaderWalkMs.
+    constexpr std::uint32_t kFormationStationLeaderWalkMs = 2000;
+    inline bool FormationStationWalksToLeader(FormationStationMemory& memory, unsigned int formation, float apartYd,
+        bool botMoving, std::uint32_t nowMs)
+    {
+        if (memory.formation != formation || !memory.gaveUp || !(apartYd > 0.0f) || botMoving ||
+            (memory.leaderWalkMs && nowMs - memory.leaderWalkMs < kFormationStationLeaderWalkMs))
+            return false;
+        memory.leaderWalkMs = nowMs;
+        return true;
+    }
+
+    // Why the station's place of this tick is what it is, for the run trace.
+    inline char const* FormationStationPlaceWhy(FormationStationMemory const& memory)
+    {
+        if (memory.slotRead == FormationSlotRead::Waiting || memory.slotRead == FormationSlotRead::NoSpot)
+            return "station-refused";
+        if (memory.slotRead == FormationSlotRead::Replaced)
+            return "station-back-spot";
+        return memory.apartYd > 0.0f ? "station-other-floor" : "station";
     }
 
     // The trigger's fast path: the leader has neither moved nor turned far
@@ -646,8 +680,8 @@ namespace ai
 
         // #1319: `apartYd` is the walk to the leader when the bot is on another floor: it is that far off its slot,
         // however close the two look from above.
-        float const flatYd = FormationStationDistance(botX, botY, slotX, slotY);
-        float const distance = apartYd > flatYd ? apartYd : flatYd;
+        memory.apartYd = apartYd;
+        float const distance = FormationStationOffYd(memory, botX, botY, slotX, slotY);
         if (distance != distance) // NaN: no slot this tick
         {
             memory.walking = false;
@@ -755,7 +789,7 @@ namespace ai
     inline void FormationStationAimed(FormationStationMemory& memory, float botX, float botY,
         std::uint32_t nowMs, bool moved)
     {
-        float const distance = FormationStationDistance(botX, botY, memory.slotX, memory.slotY);
+        float const distance = FormationStationOffYd(memory, botX, botY, memory.slotX, memory.slotY);
         if (memory.aims > 0 && distance <= memory.aimDistanceYd - kFormationStationHeadwayYd)
             memory.aims = 0;
 
