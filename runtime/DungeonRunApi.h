@@ -446,7 +446,7 @@ enum class SightHoldExit : std::uint8_t
 };
 
 // The status line for the commander:
-//   TBM:RUN|<plan>|<state>|<step>/<steps>|<leg>|<kind>|<phase>|<note>[|left <K>][|label]
+//   TBM:RUN|<plan>|<state>|<step>/<steps>|<leg>|<kind>|<phase>|<note>[|left <K>][|door-walked-through <N>][|label]
 // <step> counts from 1 (0 before the first, steps+1 is never sent: a done run
 // shows the last). '|' and line breaks in the note become spaces. The label is
 // "speed <x> (test)" and "until <clause> (step N)", "; "-joined, either alone;
@@ -459,6 +459,7 @@ struct StatusFields
     std::string plan, state, leg, kind, phase, note;
     std::size_t step = 0, steps = 0;
     std::size_t left = 0;
+    std::size_t doorWalkedThrough = 0;
     std::string speed;
     std::string waived;
 };

@@ -78,7 +78,7 @@ class LockpickHostWiring(unittest.TestCase):
         self.assertIn("return f.doorNeedPicker;", policy)
         self.assertIn("bool const botsOpen = f.players.empty() || f.botKeysForPlayers;",
             text("forever/src/host/run/TbRunFactsPure.h"))
-        self.assertIn('event.name = "door-not-opened";', policy)
+        self.assertIn('event.name = "door-walked-through";', policy)
         self.assertIn("if (required && b.able && b.lockpicking >= required)", text("runtime/DungeonRunApi.h"))
         self.assertIn("f.carrierPicks = picking && carrier && !carrier->hasStepItem &&", text("forever/src/host/run/TbRunFactsPure.h"))
         self.assertIn("entry.alive = member->IsAlive();", text("forever/src/host/run/TbRunGiveItems.cpp"))

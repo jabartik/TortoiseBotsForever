@@ -269,6 +269,68 @@ int main()
                     ++failures;
                 }
             }
+    // Player + 0: a hold, a skip past the door, a regroup, then no second pause in the leg (dev keeps the decision).
+    {
+        DungeonPlan plan = DoorPlan(false);
+        Run r = Start(&plan);
+        Facts f = DoorFacts(PartyMode::Player0, Holder::Nobody);
+        Tick(r, f);
+        CHECK(r.state == State::Paused && r.doorPaused);
+        CHECK(Skip(r));
+        BeginRegroup(r);
+        CHECK(r.legNeedDecided.count(1) == 1);
+        Tick(r, f);
+        CHECK(r.legNeedDecided.count(1) == 1 && !(r.state == State::Paused && r.doorPaused));
+        ++cases;
+    }
+    // Bots only, no opener: door-walked-through event, counter in status and end line.
+    {
+        DungeonPlan plan = DoorPlan(false);
+        Run r = Start(&plan);
+        Facts f = DoorFacts(PartyMode::BotsOnly, Holder::Nobody);
+        Tick(r, f);
+        std::vector<Run::EventNote> const events = TakeRunEvents(r);
+        CHECK(events.size() == 1 && events[0].name == "door-walked-through");
+        CHECK(r.doorWalkedThrough == 1);
+        CHECK(DoneNote(r) == "plan done (1 door walked through)");
+        CHECK(StatusLine(r).find("|door-walked-through 1") != std::string::npos);
+        ++cases;
+    }
+    // A crossing walk under way at 40 yd is stopped before the open order once the lead is inside 25 yd.
+    {
+        DungeonPlan plan = DoorPlan(false);
+        Run r = Start(&plan);
+        Facts f = DoorFacts(PartyMode::BotsOnly, Holder::BotKey);
+        f.leadX = 15.0f;
+        f.doorNeedRead = false;
+        CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
+        CHECK(r.phase == Phase::Walk);
+        f.leadX = 40.0f;
+        f.doorNeedRead = true;
+        CHECK(Tick(r, f) == "stay");
+        CHECK(r.phase == Phase::Begin);
+        CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+        ++cases;
+    }
+    // The same door crossed twice in one leg: shut again, it is opened again.
+    {
+        DungeonPlan plan = DoorPlan(false);
+        PlanStep second = Step(PlanStepKind::Move, 60, 0, 0);
+        second.leg = 1;
+        plan.steps.insert(plan.steps.begin() + 1, second);
+        Run r = Start(&plan);
+        Facts f = DoorFacts(PartyMode::BotsOnly, Holder::BotKey);
+        CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+        f.doorNeedState = 1;
+        CHECK(Tick(r, f) == "move 50.0 0.0 0.0");
+        r.step = 1;
+        EnterPhase(r, Phase::Begin);
+        f.leadX = 50.0f;
+        f.doorNeedRead = true;
+        f.doorNeedState = 0;
+        CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
+        ++cases;
+    }
     CHECK(failures == 0);
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);
     return failures ? 1 : 0;
