@@ -2136,10 +2136,10 @@ TortoiseBots.Run.BlinkIdleGuard = 0
 #                     clearance of every pack nobody has pulled, not behind a shut door and over a floor within 5 yd of her
 #                     height. She may turn a quarter either way or around first; else she does not Blink. Rooted or stunned
 #                     under 35 % health only the ledge and the packs refuse it. Players' bots are not touched.
-#        Default:     0
+#        Default:     1
 #
 
-TortoiseBots.Run.BlinkMindsLanding = 0
+TortoiseBots.Run.BlinkMindsLanding = 1
 
 #
 #    TortoiseBots.Run.ChaseSlotFloor
