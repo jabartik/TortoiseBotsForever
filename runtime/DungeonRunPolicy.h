@@ -3927,7 +3927,7 @@ struct Run
     // names each of its steps so a live run is never silent about it (#904).
     struct EventNote
     {
-        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-ahead-blocked | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | pull-cancelled | pull-no-answer | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped | hook | hazard-rest | hazard-rest-end | kill-order | late-answer-dropped | leave-later
+        std::string name; // lead-corpse | lead-revive | stand-pull-away-regroup | stand-pull-ahead-blocked | stand-pull-hold-released | stand-pull-open | stand-pull-no-los | stand-pull-order | stand-pull-shot-abort | stand-pull-shot-recall | stand-pull-shot-los-failed | pull-cancelled | pull-no-answer | pull-skipped | stand-pull-tank-hold | stand-pull-tank-hold-lifted | stand-pull-tank-wait | stand-pull-tank-wait-end | post-clear-tether | post-clear-tether-end | guard-chase-skipped | hook | hazard-rest | hazard-rest-end | kill-order | late-answer-dropped | leave-later
         std::string why;  // the line the glue writes
     };
     std::vector<EventNote> runEvents;
@@ -4430,6 +4430,9 @@ struct Run
     std::set<std::uint64_t> pullOwed;
     std::unordered_set<std::uint64_t> mopUpTried; // TortoiseBots.Run.PackMopUp: units a mop-up pull went out for this step
     std::unordered_set<std::uint64_t> passed;
+    // The units of this row AwaitPull passed after the tries it gave them (a row that may be skipped): the row's end names
+    // the ones still alive as skipped, not cleared (CompletePullRowClear). ResetStep clears it with `passed`.
+    std::unordered_set<std::uint64_t> passedAlive;
     bool pullHop = false;           // the pull out is a hop pull (a move's or the walk back's)
     std::size_t openAtLastPull = 0;
     std::uint32_t fruitlessPulls = 0;
@@ -8646,6 +8649,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.pullOwed.clear();
     r.mopUpTried.clear();
     r.passed.clear();
+    r.passedAlive.clear();
     // TortoiseBots.Run.RespawnedPackClears: the spawns seen dead belong to the step pass (a step change, a resume, a skip, a wipe's regroup).
     for (auto const& kept : r.stepFightLast)
         if (kept.second.state == OwnUnitState::Dead)
@@ -28072,6 +28076,8 @@ inline void AwaitPull(Run& r, const Facts& f)
             return;
         }
         r.passed.insert(r.pullGuid);
+        if (!r.pullHop)
+            r.passedAlive.insert(r.pullGuid);
         if (r.patrolSeen.count(r.pullGuid))
             r.patrolGaveUp.insert(r.pullGuid); // a patroller that never came: not waited for again this run
     }
@@ -41000,10 +41006,29 @@ inline void CompletePullRowClear(Run& r, const Facts& f, const PlanStep& s, cons
     std::string const recordNote = FightRecordNote(r, f);
     r.stealthPassed.erase(r.step);
     std::size_t const clearedStep = r.step;
+    // A unit AwaitPull passed over that still lives: the row is skipped, never cleared.
+    std::string leftAlive;
+    for (const std::vector<UnitFact>* list : {&f.units, &f.packResidue})
+        for (const UnitFact& u : *list)
+            if (u.hostile && r.passedAlive.count(u.guid) && r.passed.count(u.guid))
+            {
+                leftAlive += (leftAlive.empty() ? "" : ", ") + std::to_string(u.entry);
+                Run::EventNote event;
+                event.name = "pull-skipped";
+                event.why = "entry=" + std::to_string(u.entry) + " step=" + std::to_string(clearedStep) +
+                    " distance=" + Num(u.distLead) + " yd";
+                r.runEvents.push_back(event);
+            }
+    if (!leftAlive.empty())
+    {
+        ++r.moveSkips;
+        r.notCleared.insert(clearedStep);
+    }
     ArmPostClearTether(r, f, s);
     bool const armPostClear = r.postClearOn;
     float const armX = r.postClearX, armY = r.postClearY, armZ = r.postClearZ, armYd = r.postClearYd;
-    NextStep(r, "pack cleared" + timedOut + passedNote + nearestNote + spawnNote + recordNote +
+    NextStep(r, (leftAlive.empty() ? std::string("pack cleared") : "pack skipped, not cleared: " + leftAlive + " left alive") +
+        timedOut + passedNote + nearestNote + spawnNote + recordNote +
         WaitSpawnDropNotes(r, f.stepPackSpawns));
     if (armPostClear)
     {
@@ -60945,6 +60970,7 @@ inline void RespawnedPackTick(Run& r, const Facts& f)
         {
             r.respawnPassed.erase(u.guid);
             r.passed.erase(u.guid);
+            r.passedAlive.erase(u.guid);
         }
     // `passed` is what every pull pick, residue band, leash-back and hold already skips, so the respawned guard is no candidate
     // for a new pull and no hold, wherever it stands.

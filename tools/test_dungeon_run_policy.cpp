@@ -72649,6 +72649,63 @@ static void TestAPullThatNeverAnswersIsPassedAfterOneTry()
     CHECK(again.pullGuid == 9 && !again.passed.count(9));
 }
 
+// A pull row whose unit AwaitPull passed over while it lives never ends as "pack cleared": the note names the entry, one
+// `pull-skipped` event carries entry, step and distance, and the run's skip count goes up by one.
+static void TestAPassedLivingUnitIsASkippedRowNotACleared()
+{
+    DungeonPlan plan = PatrolPullPlan();
+    plan.steps[1].flags = 0;
+    auto skippedEvents = [](Run const& r)
+    {
+        return std::count_if(r.runEvents.begin(), r.runEvents.end(),
+            [](Run::EventNote const& e) { return e.name == "pull-skipped"; });
+    };
+
+    // The last living unit of the row was passed over: skipped, not cleared.
+    {
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(6.0f);
+        r.passed.insert(9);
+        r.passedAlive.insert(9);
+        r.runEvents.clear();
+        CompletePullRowClear(r, f, plan.steps[1]);
+        CHECK(r.step == 2 && r.notCleared.count(1));
+        CHECK(Has(r.note, "pack skipped, not cleared: 14750 left alive") && !Has(r.note, "pack cleared"));
+        CHECK(skippedEvents(r) == 1);
+        auto const e = std::find_if(r.runEvents.begin(), r.runEvents.end(),
+            [](Run::EventNote const& ev) { return ev.name == "pull-skipped"; });
+        CHECK(e != r.runEvents.end() && Has(e->why, "entry=14750") && Has(e->why, "step=1") && Has(e->why, "distance=6"));
+        CHECK(r.moveSkips == 1 && Has(SkipCount(r), "1 skip"));
+    }
+
+    // Two of three killed, one left alive: the same note, one skip.
+    {
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(6.0f);
+        f.units.push_back(PatrolUnit(10, 11368, 30.0f, 100));
+        r.passed.insert(10);
+        r.passedAlive.insert(10);
+        f.units.erase(f.units.begin()); // the others are dead and out of the read
+        r.runEvents.clear();
+        CompletePullRowClear(r, f, plan.steps[1]);
+        CHECK(Has(r.note, "pack skipped, not cleared: 11368 left alive"));
+        CHECK(r.notCleared.count(1) && skippedEvents(r) == 1 && r.moveSkips == 1);
+    }
+
+    // All dead (the passed unit died too): "pack cleared" as before, no event, no skip.
+    {
+        Run r = Start(&plan, 1);
+        Facts f = PatrolPullFacts(6.0f);
+        r.passed.insert(9);
+        r.passedAlive.insert(9);
+        f.units.clear();
+        r.runEvents.clear();
+        CompletePullRowClear(r, f, plan.steps[1]);
+        CHECK(Has(r.note, "pack cleared") && !Has(r.note, "not cleared"));
+        CHECK(!r.notCleared.count(1) && skippedEvents(r) == 0 && r.moveSkips == 0);
+    }
+}
+
 // Through the row's own tick: a pack passed for no answer ends the row once; the next row is played, not skipped, and the
 // tank is not sent back. A patrol of the row that is still away keeps the row open.
 static void TestAPackPassedForNoAnswerPlaysTheNextRowOnce()
@@ -128435,6 +128492,7 @@ int main()
     TestHoldStandsTakeTheirOwnFloor();
     TestDeadZonePullCancelledSkipsATrashRowAfterTwo();
     TestAPullThatNeverAnswersIsPassedAfterOneTry();
+    TestAPassedLivingUnitIsASkippedRowNotACleared();
     TestAPackPassedForNoAnswerPlaysTheNextRowOnce();
     TestPullNoDeferRowPausesForNoAnswer();
     TestPullNoDeferRetryWithoutASwingPauses();
