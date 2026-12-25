@@ -3761,8 +3761,8 @@ bool ai::IdleClearReachHeld(PlayerbotAI* ai, Player* bot, Unit* target, float re
     bool const inReach = IdleClearPartyInReach(ai, bot, restRule, health);
     if (!ai::IdleClearStallTick(run.stall, inReach, health, WorldTimer::getMSTime()))
         return true;
-    sLog.outString("TortoiseBots: hold-clear-of-idle: nothing in reach while the party takes damage: off for this fight (%s)",
-        lead->GetName().c_str());
+    sLog.outString("TortoiseBots: %s: nothing in reach while the party takes damage: off for this fight (%s)",
+        restRule ? "rest-chase-clear" : "hold-clear-of-idle", lead->GetName().c_str());
     return false;
 }
 
