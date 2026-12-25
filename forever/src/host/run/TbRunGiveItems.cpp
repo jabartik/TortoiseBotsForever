@@ -372,27 +372,41 @@ void ReadNeedFacts(RunRec& rec, Player* lead, DungeonRun::Facts& f)
     if (items.empty())
         return;
     RunItemNeed::FillLegNeedFacts(rec.run, ReadNeedParty(lead, items), f);
+    auto nearest = [lead](uint32 entry) -> GameObject*
+    {
+        std::list<GameObject*> found;
+        lead->GetGameObjectListWithEntryInGrid(found, entry, DungeonRun::kDoorNearYd);
+        GameObject* best = nullptr;
+        float bestYd = 0.0f;
+        for (GameObject* go : found)
+        {
+            if (!go || !go->IsInWorld())
+                continue;
+            float const yd = lead->GetDistance(go);
+            if (yd > DungeonRun::kDoorNearYd)
+                continue;
+            if (!best || yd < bestYd)
+            {
+                best = go;
+                bestYd = yd;
+            }
+        }
+        return best;
+    };
+    // A leg with several doors: each one's state, so the run can watch them all (DungeonRun::WatchLegDoors).
+    if (std::vector<uint32> const doors = DungeonRun::LegWatchedDoors(rec.run); doors.size() > 1)
+    {
+        f.legDoorsRead = true;
+        for (uint32 const entry : doors)
+            if (GameObject* go = nearest(entry))
+                f.legDoors.push_back({entry, go->GetGoState() != GO_STATE_READY, go->GetPositionX(), go->GetPositionY(),
+                    go->GetPositionZ()});
+    }
     // The leg's door, found near the lead bot this tick (DoorNear): not found is NOT known closed, so nothing is held on it.
     ai::PlanLegNeed const* door = DungeonRun::LegDoorNeed(rec.run);
     if (!door || !door->object)
         return;
-    std::list<GameObject*> found;
-    lead->GetGameObjectListWithEntryInGrid(found, door->object, DungeonRun::kDoorNearYd);
-    GameObject* best = nullptr;
-    float bestYd = 0.0f;
-    for (GameObject* go : found)
-    {
-        if (!go || !go->IsInWorld())
-            continue;
-        float const yd = lead->GetDistance(go);
-        if (yd > DungeonRun::kDoorNearYd)
-            continue;
-        if (!best || yd < bestYd)
-        {
-            best = go;
-            bestYd = yd;
-        }
-    }
+    GameObject* best = nearest(door->object);
     if (!best)
         return;
     f.doorNeedRead = true;

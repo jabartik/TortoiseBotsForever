@@ -147,10 +147,31 @@ static void APausedRunReadsItsDoorOn()
     EXPECT(ReadPausedDoor(w.rec, nullptr, none) == DungeonRun::DoorRead::Unread, "no lead bot, but a door was read");
 }
 
+// A leg with several doors: every one found near the lead bot is read with its state; a leg with one door reads none.
+static void EveryDoorOfTheLegIsRead()
+{
+    World w;
+    DungeonRun::Facts one = w.Read();
+    EXPECT(!one.legDoorsRead && one.legDoors.empty(), "a leg with one door read a door list");
+    DungeonRun::LegWatchedDoorsStore() = { 170560u, 999u, 555u };
+    w.otherEntry.state = GO_STATE_ACTIVE;
+    DungeonRun::Facts two = w.Read();
+    EXPECT(two.legDoorsRead && two.legDoors.size() == 2, "the doors in reach of the leg were not all read");
+    if (two.legDoors.size() == 2)
+    {
+        EXPECT(two.legDoors[0].object == 170560 && !two.legDoors[0].open && two.legDoors[0].x == 5.0f,
+            "the nearest object of the first door was not read shut");
+        EXPECT(two.legDoors[1].object == 999 && two.legDoors[1].open && two.legDoors[1].x == 1.0f,
+            "the second door was not read open");
+    }
+    EXPECT(two.doorNeedRead && two.doorNeedX == 5.0f, "the present door's own read changed");
+}
+
 int main()
 {
     TheNearestDoorsLockAndALivingRogueBotOnTheLeadsMapPicks();
     APausedRunReadsItsDoorOn();
+    EveryDoorOfTheLegIsRead();
     std::printf("%s\n", gFailed ? "RESULT: FAIL" : "RESULT: PASS");
     return gFailed ? 1 : 0;
 }

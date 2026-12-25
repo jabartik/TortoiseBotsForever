@@ -10,6 +10,7 @@
 // rogue bot whose Lockpicking reaches the lock, unless the player opens it himself; else the hold asks.
 #include "../runtime/DungeonRunPolicy.h"
 
+#include <cmath>
 #include <cstdio>
 #include <iostream>
 #include <string>
@@ -219,6 +220,169 @@ Answer Expected(PartyMode mode, Holder holder, bool earlierLoot, const Run& devR
         a.hold = true;
     return a;
 }
+
+// A leg with two doors on the way east: 170560 at doorA, 170570 at doorB; `rows` are the x of the leg's move rows, the
+// first behind both doors. `bFirst`: the need row of the second door comes first in the plan.
+struct TwoDoors
+{
+    static constexpr std::uint32_t A = 170560, B = 170570;
+    DungeonPlan plan;
+    float doorA = 120.0f, doorB = 150.0f;
+    bool openA = false, openB = false;
+    std::uint32_t itemA = 11000, itemB = 11000;
+
+    TwoDoors(std::vector<float> const& rows, bool bFirst, std::uint32_t needB = 11000) : itemB(needB)
+    {
+        plan = DoorPlan(false);
+        plan.steps.clear();
+        for (float x : rows)
+        {
+            PlanStep move = Step(PlanStepKind::Move, x, 0, 0);
+            move.leg = 1;
+            plan.steps.push_back(move);
+        }
+        ai::PlanLegNeed second = plan.needs.front();
+        second.object = B;
+        second.item = needB;
+        plan.needs.push_back(second);
+        if (bFirst)
+            std::swap(plan.needs[0], plan.needs[1]);
+    }
+
+    // One tick as the glue runs it: every watched door within reach, then the present door's own facts. Only the key of
+    // item 11000 is carried.
+    std::string Tick(Run& r, float leadX)
+    {
+        Facts f = DoorFacts(PartyMode::BotsOnly, Holder::Nobody);
+        f.leadX = leadX;
+        f.doorNeedRead = false;
+        f.leadAlive = true;
+        if (LegWatchedDoors(r).size() > 1)
+        {
+            f.legDoorsRead = true;
+            for (std::uint32_t object : LegWatchedDoors(r))
+            {
+                float const x = object == A ? doorA : doorB;
+                if (std::fabs(x - leadX) <= kDoorNearYd)
+                    f.legDoors.push_back({object, object == A ? openA : openB, x, 0.0f, 0.0f});
+            }
+        }
+        if (const ai::PlanLegNeed* need = LegDoorNeed(r))
+        {
+            float const x = need->object == A ? doorA : doorB;
+            f.doorNeedRead = std::fabs(x - leadX) <= kDoorNearYd;
+            f.doorNeedState = (need->object == A ? openA : openB) ? 1 : 0;
+            f.doorNeedX = x;
+            if (need->item == 11000)
+                f.doorNeedCarrier = "Tanky";
+        }
+        return TortoiseBots::DungeonRun::Tick(r, f);
+    }
+
+    // The orders of `n` ticks at one spot, the empty ones left out.
+    std::vector<std::string> Ticks(Run& r, float leadX, int n = 4)
+    {
+        std::vector<std::string> orders;
+        for (int i = 0; i < n; ++i)
+        {
+            std::string const order = Tick(r, leadX);
+            if (!order.empty())
+                orders.push_back(order);
+        }
+        return orders;
+    }
+};
+
+bool Sent(std::vector<std::string> const& orders, std::string const& head)
+{
+    for (std::string const& order : orders)
+        if (order.compare(0, head.size(), head) == 0)
+            return true;
+    return false;
+}
+
+void TestSecondDoorShutsWhileWalking()
+{
+    TwoDoors w({80.0f, 200.0f}, false);
+    w.openA = w.openB = true;
+    Run r = Start(&w.plan);
+    CHECK(!Sent(w.Ticks(r, 80.0f), "open "));
+    CHECK(!Sent(w.Ticks(r, 110.0f), "open "));
+    CHECK(!Sent(w.Ticks(r, 127.0f), "open "));
+    w.openB = false;
+    std::vector<std::string> const orders = w.Ticks(r, 134.0f);
+    CHECK(Sent(orders, "stay"));
+    CHECK(Sent(orders, "open entry:170570@150.0,0.0,0.0 Tanky"));
+    // Open again: nothing more is sent for it.
+    w.openB = true;
+    CHECK(!Sent(w.Ticks(r, 134.0f), "open "));
+}
+
+// The row the lead has just begun starts right behind the first door, which shut as he came through it.
+void TestFirstDoorShutsBehind()
+{
+    TwoDoors w({80.0f, 125.0f, 200.0f}, false);
+    w.openA = w.openB = true;
+    Run r = Start(&w.plan);
+    w.Ticks(r, 80.0f);
+    w.Ticks(r, 110.0f);
+    w.openA = false;
+    std::vector<std::string> const orders = w.Ticks(r, 128.0f);
+    CHECK(r.step == 2);
+    CHECK(!Sent(orders, "open ") && !Sent(orders, "stay"));
+    CHECK(!LegDoorNeed(r) || LegDoorNeed(r)->object != TwoDoors::A);
+}
+
+// The door the way goes through next is opened first, whatever the plan order of the need rows.
+void TestNextCrossingOpensFirst()
+{
+    TwoDoors w({80.0f, 200.0f}, true);
+    Run r = Start(&w.plan);
+    std::vector<std::string> orders = w.Ticks(r, 80.0f);
+    CHECK(!Sent(orders, "open "));
+    orders = w.Ticks(r, 110.0f);
+    CHECK(Sent(orders, "open entry:170560@120.0,0.0,0.0 Tanky"));
+    CHECK(!Sent(orders, "open entry:170570"));
+    w.openA = true;
+    CHECK(Sent(w.Ticks(r, 130.0f), "open entry:170570@150.0,0.0,0.0 Tanky"));
+}
+
+// Two needs in one leg, the next door one nobody can open: as before the party walks on (one event), and the other door
+// is opened once the lead is past the first.
+void TestDoorNobodyOpensThenNext()
+{
+    TwoDoors w({80.0f, 200.0f}, true, 11000);
+    w.plan.needs[1].item = 12000; // door A: nobody carries its key
+    Run r = Start(&w.plan);
+    w.Ticks(r, 80.0f);
+    std::vector<std::string> orders = w.Ticks(r, 110.0f);
+    CHECK(!Sent(orders, "open "));
+    CHECK(TakeRunEvents(r).empty());
+    orders = w.Ticks(r, 130.0f);
+    CHECK(Sent(orders, "open entry:170570@150.0,0.0,0.0 Tanky"));
+    CHECK(!Sent(orders, "open entry:170560"));
+    CHECK(TakeRunEvents(r).size() == 1);
+    CHECK(r.doorWalkedThrough == 1);
+}
+
+// Doors all open: the orders are those of a leg with one door.
+void TestOpenDoorsCostNothing()
+{
+    TwoDoors two({80.0f, 125.0f, 200.0f}, false);
+    TwoDoors one({80.0f, 125.0f, 200.0f}, false);
+    one.plan.needs.pop_back();
+    two.openA = two.openB = one.openA = one.openB = true;
+    Run r2 = Start(&two.plan), r1 = Start(&one.plan);
+    std::vector<std::string> a, b;
+    for (float x : {80.0f, 100.0f, 110.0f, 125.0f, 130.0f, 150.0f, 170.0f})
+        for (int i = 0; i < 3; ++i)
+        {
+            a.push_back(two.Tick(r2, x));
+            b.push_back(one.Tick(r1, x));
+        }
+    CHECK(a == b);
+    CHECK(r2.step == r1.step && r2.state == r1.state);
+}
 }
 
 int main()
@@ -337,6 +501,12 @@ int main()
         CHECK(Tick(r, f) == "open entry:170560@55.0,0.0,0.0 Tanky");
         ++cases;
     }
+    TestSecondDoorShutsWhileWalking();
+    TestFirstDoorShutsBehind();
+    TestNextCrossingOpensFirst();
+    TestDoorNobodyOpensThenNext();
+    TestOpenDoorsCostNothing();
+    cases += 5;
     CHECK(failures == 0);
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);
     return failures ? 1 : 0;
