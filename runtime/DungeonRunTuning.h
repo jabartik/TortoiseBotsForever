@@ -117,6 +117,7 @@ struct RunTuning
     bool refusedTeleportRetry = false;                   // TortoiseBots.Run.RefusedTeleportRetry (off: a refused skip teleport stays approved on retry)
     bool noPathStepBack = false;                         // TortoiseBots.Run.NoPathStepBack (off: a NOPATH move of the lead bot pauses at once)
     bool retryRefusedMove = false;                       // TortoiseBots.Run.RetryRefusedMove (off: a refused walk of the lead bot pauses at once)
+    bool returnDropsFarCombat = false;                   // TortoiseBots.Run.ReturnDropsFarCombat (off: a wipe return waits for any fight)
     bool restFightIdleMates = false;                     // TortoiseBots.Run.RestFightIdleMates (off: one fighting unit engages its plan row)
     bool restWalksToPoint = false;                       // TortoiseBots.Run.RestWalksToPoint (off: a rest row rests where the party stands)
     bool reviveStandRead = false;                        // TortoiseBots.Run.ReviveStandRead (off: the old order; on: read the stand before an approach hop)
@@ -174,6 +175,7 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.ammoFreeSlotReserve == b.ammoFreeSlotReserve && a.standPullWanderWaitMs == b.standPullWanderWaitMs &&
         a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry &&
         a.noPathStepBack == b.noPathStepBack && a.retryRefusedMove == b.retryRefusedMove && a.restFightIdleMates == b.restFightIdleMates &&
+        a.returnDropsFarCombat == b.returnDropsFarCombat &&
         a.restWalksToPoint == b.restWalksToPoint && a.reviveStandRead == b.reviveStandRead &&
         a.stealthPassedDeadClear == b.stealthPassedDeadClear && a.heldLeadJoinsOwnRow == b.heldLeadJoinsOwnRow &&
         a.patrolGateDirection == b.patrolGateDirection && a.patrolGateEndPull == b.patrolGateEndPull &&

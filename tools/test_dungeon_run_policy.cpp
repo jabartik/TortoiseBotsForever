@@ -122503,7 +122503,8 @@ static void TestLedgeHoldV3CalmFightPausesAfterNinetySeconds()
 
 // Live Dire Maul West step 234 (25 Dec), real points: the party died at the stand (6, 540), the wipe return sent the
 // priest to (92, 531) and the other four waited at the entrance, the hunter in combat with a Spectre 182.8 yd from the
-// stand. No teleport went on and the ledge pause named the Spectre. The far unit now drops and the other four follow.
+// stand. No teleport went on and the ledge pause named the Spectre. With TortoiseBots.Run.ReturnDropsFarCombat the far
+// unit drops and the other four follow; with the key off no order goes out and nothing drops.
 // Fail-before: farOff was LeadFarFromPlan alone (no drop, the run paused "held: 11473 stays on the near side").
 static DungeonPlan DmwLedgePlan()
 {
@@ -122516,9 +122517,21 @@ static DungeonPlan DmwLedgePlan()
     return plan;
 }
 
-static void TestDireMaulWestSplitReturnBringsEveryone()
+struct ReturnDropsFarTuningGuard
 {
-    LedgeHoldTuningGuard guard(true);
+    explicit ReturnDropsFarTuningGuard(bool on)
+    {
+        RunTuning tuned = Tuning();
+        tuned.ledgeHold = true;
+        tuned.returnDropsFarCombat = on;
+        SetTuning(tuned);
+    }
+    ~ReturnDropsFarTuningGuard() { SetTuning(BeforeOnePointOh()); }
+};
+
+static void DireMaulWestSplitReturn(bool key)
+{
+    ReturnDropsFarTuningGuard guard(key);
     DungeonPlan plan = DmwLedgePlan();
     Run r = Start(&plan);
     r.step = 2; // walked in from the plan's start: step 1 is the point the party reached
@@ -122570,9 +122583,15 @@ static void TestDireMaulWestSplitReturnBringsEveryone()
         RescueReadClear(up, r);
         CHECK(Tick(r, up).empty());
         ++ticks;
+        if (!key && ticks == 60000 / kTickMs)
+        {
+            CHECK(r.state == State::Running && r.strandDue && r.combatDrops.empty() && r.combatDroppedAt.empty());
+            return;
+        }
     }
-    CHECK(r.state == State::Running && (r.combatDrops == std::vector<std::string>{"Hunty"}));
-    CHECK(ticks == kFarHoldGraceMs / kTickMs);
+    CHECK(key && r.state == State::Running && (r.combatDrops == std::vector<std::string>{"Hunty"}));
+    CHECK(ticks == kFarReturnStillMs / kTickMs);
+    CHECK(DropKindOf(r, "Hunty") == Run::CombatDropKind::FarReturn && DropCombatNames(r, up) == r.combatDrops);
     CHECK(r.note.find("Hunty dropped combat with entry 11473 (210.0 yd away)") != std::string::npos);
     // The glue dropped it: the rest of the party follows, the lead bot last.
     up.anyInCombat = false;
@@ -122590,6 +122609,93 @@ static void TestDireMaulWestSplitReturnBringsEveryone()
     CHECK(r.state == State::Running && sent.size() == 4);
     CHECK(sent[0].find("rescue Magey ") == 0 && sent[1].find("rescue Stabby ") == 0 && sent[2].find("rescue Hunty ") == 0);
     CHECK(sent[3].find("rescue from -65.7 159.6 -3.5 to 92.0 531.0 29.1") == 0);
+}
+
+static void TestDireMaulWestSplitReturnBringsEveryone()
+{
+    DireMaulWestSplitReturn(true);
+    DireMaulWestSplitReturn(false);
+}
+
+// The return's drop is only for a fight that stays away: a pack that chases on, however slowly, is never dropped; one
+// that came less than 2 yd nearer in 10 s is. Off with the key at 0, with no return pending, in a raid and with a player.
+static void TestReturnFarDropSparesAChase()
+{
+    DungeonPlan plan = DmwLedgePlan();
+    std::uint32_t const still = kFarReturnStillMs / kTickMs;
+    auto const facts = [](float yd)
+    {
+        Facts f = Party(-65.66f);
+        f.leadY = 159.56f;
+        UnitFact u = Engaged(Unit(0xF130002CD1000001ull, 11473, yd));
+        u.hostile = true;
+        u.attackable = true;
+        f.anyInCombat = true;
+        f.engagedRead = true;
+        f.engagedUnits = {u};
+        MemberFact m = Mem("Hunty", 16.0f);
+        m.inCombat = true;
+        m.engagedRead = true;
+        m.engaged = {u};
+        f.members = {m};
+        return f;
+    };
+    auto const pending = [&plan](bool wipe)
+    {
+        Run r = Start(&plan);
+        r.step = 2;
+        r.wipeReturnDue = wipe;
+        return r;
+    };
+    auto const dropped = [&](Run& r, Facts const& f, std::uint32_t ticks)
+    {
+        for (std::uint32_t i = 0; i < ticks; ++i)
+            CombatDropTick(r, f, kTickMs);
+        return r.combatDroppedAt.count("Hunty") != 0;
+    };
+    {
+        ReturnDropsFarTuningGuard guard(true);
+        // A chase: 0.075 yd a tick (3 yd in 10 s), for two minutes.
+        Run chase = pending(true);
+        float yd = 210.0f;
+        for (std::uint32_t i = 0; i < 12 * still; ++i, yd -= 0.075f)
+            CombatDropTick(chase, facts(yd), kTickMs);
+        CHECK(chase.combatDroppedAt.empty() && yd > kFarHoldYd);
+        // A long way round: it goes 30 yd farther off for 8 s, then comes back toward the party.
+        Run round = pending(true);
+        yd = 180.0f;
+        for (std::uint32_t i = 0; i < 8 * still; ++i)
+        {
+            yd += (i % (2 * still) < still * 4 / 5) ? 1.0f : -0.8f;
+            CombatDropTick(round, facts(yd), kTickMs);
+        }
+        CHECK(round.combatDroppedAt.empty());
+        // 1.5 yd nearer in 10 s is not coming.
+        Run stalls = pending(true);
+        yd = 210.0f;
+        for (std::uint32_t i = 0; i + 1 < still; ++i, yd -= 1.5f / still)
+            CombatDropTick(stalls, facts(yd), kTickMs);
+        CHECK(stalls.combatDroppedAt.empty());
+        CHECK(dropped(stalls, facts(yd), 1));
+        Run noReturn = pending(false);
+        CHECK(!dropped(noReturn, facts(210.0f), 4 * still));
+        Facts raid = facts(210.0f);
+        raid.raid.on = true;
+        Facts player = facts(210.0f);
+        PlayerFact human;
+        human.name = "Human";
+        player.players.push_back(human);
+        Facts close = facts(kFarHoldYd);
+        for (const Facts* g : {&raid, &player, &close})
+        {
+            Run r = pending(true);
+            CHECK(!dropped(r, *g, 4 * still));
+        }
+    }
+    ReturnDropsFarTuningGuard off(false);
+    Run r = pending(true);
+    CHECK(!dropped(r, facts(210.0f), 4 * still));
+    CHECK(kFarReturnStillMs == 10000 && kFarReturnCloserYd == 2.0f);
 }
 
 // The ledge row's 90 s pause is a whole party's: not while a living member is more than 100 yd from the stand.
@@ -130666,6 +130772,7 @@ int main()
     TestLedgeHoldV3KeyOffAndNoLineAreToday();
     TestLedgeHoldV3CalmFightPausesAfterNinetySeconds();
     TestDireMaulWestSplitReturnBringsEveryone();
+    TestReturnFarDropSparesAChase();
     TestLedgeHoldSplitPartyNoPause();
     TestLedgeHoldV3EventThrottleAndFloor();
     TestLedgeHoldV3RouteCrossesTheLine();
