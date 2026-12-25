@@ -8,7 +8,8 @@
 //   - a small step keeps the last spot until the sum is over 0.3 yd; a teleport, a map change or 3 s without a sample clears it
 //   - both heights hit the SAME door's own model = crossed; the door must have been shut at the previous sample too
 //   - report once for each member and door until the door has been open or 60 s passed; the watch writes its own set
-//   - every near shut DOOR/BUTTON with a collision model within 60 yd of a member is cached once a second for the own-step veto
+//   - a kept last spot is used only when it was taken after the door shut; else the spot is taken anew and nothing is reported
+//   - every near shut DOOR with a collision model within 60 yd of a member is cached once a second for the own-step veto
 // Plain data and arithmetic only (no core types); tools/test_run_door_watch_policy.cpp runs the table test.
 #include <cmath>
 #include <cstddef>
@@ -26,6 +27,12 @@ namespace DoorWatch
 {
 // The host samples at most this often.
 inline constexpr std::uint32_t kSampleMs = 250;
+// Only game objects of type DOOR (0) count, for the reader and the veto; BUTTON (1) is out.
+inline constexpr std::uint32_t kDoorType = 0;
+inline bool DoorTypeCounts(std::uint32_t type)
+{
+    return type == kDoorType;
+}
 // A member must move more than this and less than kMaxMoveYd to be judged; more is a teleport.
 inline constexpr float kMinMoveYd = 0.3f;
 inline constexpr float kMaxMoveYd = 12.0f;
@@ -145,10 +152,11 @@ struct Track
 {
     Spot last;
     std::uint32_t lastSampleMs = 0;
+    std::uint32_t lastTakenMs = 0; // when `last` was first taken
     bool has = false;
 };
 
-// A shut DOOR or BUTTON with a collision model near the run (the door watch caches these once a second).
+// A shut DOOR with a collision model near the run (the door watch caches these once a second).
 struct NearDoor
 {
     std::uint32_t entry = 0;
@@ -168,14 +176,21 @@ struct State
 {
     std::map<MemberId, Track> last;            // each member's last judged spot and its last sample
     std::map<std::uint32_t, DoorSeen> doors;   // by door entry: its report window and the members reported in it
-    std::map<DoorKey, bool> shutPrev;          // each near door's shut state at the previous sample
-    std::vector<NearDoor> nearDoors;           // shut DOOR/BUTTON with a model within kNearYd of a member (once a second)
+    std::map<DoorKey, std::uint32_t> shutSince; // each near door's shut-since time while shut at the previous sample
+    std::vector<NearDoor> nearDoors;           // shut DOOR with a model within kNearYd of a member (once a second)
     std::uint32_t nearDoorsMs = 0;
 };
 
 inline bool TrackStale(std::uint32_t lastSampleMs, std::uint32_t nowMs)
 {
     return nowMs < lastSampleMs || nowMs - lastSampleMs >= kStaleMs;
+}
+
+// A kept last spot is usable against a door only when it was taken after the door shut (it is younger than the door's
+// shut-since time); a spot from before the shut could have crossed while the door was still open.
+inline bool SpotTakenSinceShut(std::uint32_t spotTakenMs, std::uint32_t doorShutSinceMs)
+{
+    return spotTakenMs > doorShutSinceMs;
 }
 
 // One sample of a member's position. Judge with from/to set when the old spot and this one make a walk over kMinMoveYd;
@@ -192,6 +207,7 @@ inline MoveKind SampleStep(Track& track, Spot const& now, std::uint32_t nowMs, S
     {
         track.last = now;
         track.lastSampleMs = nowMs;
+        track.lastTakenMs = nowMs;
         track.has = true;
         return MoveKind::Ignore;
     }
@@ -200,6 +216,7 @@ inline MoveKind SampleStep(Track& track, Spot const& now, std::uint32_t nowMs, S
     if (kind == MoveKind::Teleport)
     {
         track.last = now;
+        track.lastTakenMs = nowMs;
         return kind;
     }
     if (kind == MoveKind::Ignore)
@@ -207,6 +224,7 @@ inline MoveKind SampleStep(Track& track, Spot const& now, std::uint32_t nowMs, S
     from = track.last;
     to = now;
     track.last = now;
+    track.lastTakenMs = nowMs;
     return kind;
 }
 

@@ -2039,10 +2039,12 @@ TortoiseBots.Run.BlinkIdleGuard = 0
 
 #
 #    TortoiseBots.Run.OwnStepsShutDoors
-#        Description: In a bot-led dungeon run, a bot's own step (any walk, chase or follow that is not the run's own ordered move)
-#                     is refused when its route hits the collision model of a shut DOOR or BUTTON at both heights of door-seen
-#                     (0.5 and 1.5 yd); the shut doors near the party are read once a second by the door watch. The run's own
-#                     rows and a walk back from the far side of a shut door are not refused. Off by default.
+#        Description: In a bot-led dungeon run, a fixed list of a bot's own steps (set behind, side steps, flee, blink back,
+#                     cloud and hazard exits, reach melee, reach spell, charge, formation station, loot walk, buff walk)
+#                     is refused when its route hits the collision model of a shut DOOR at both heights of door-seen
+#                     (0.5 and 1.5 yd); the shut doors near the party are read once a second by the door watch. Every run
+#                     order and every way back to the party is free. A refused destination and action is not asked again
+#                     for 2 s. Off by default.
 #        Default:     0
 #
 

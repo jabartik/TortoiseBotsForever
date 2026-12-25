@@ -1,8 +1,9 @@
 // The own-step shut-door veto table for runtime/OwnStepDoorVetoPolicy.h:
 //   - route through a shut door / an open door / a wall only / two doors
-//   - the run's own ordered move is not vetoed; a walk back from the far side is not vetoed; key 0 is the base
-//   - not asked again for 1 s for the same target; one log line per member and door in 10 s; one event per member,
-//     door and step
+//   - key 0 is the base; a player-led run is not vetoed
+//   - the destination memory: same action and destination within 2 yd for 2 s; another destination (the next cloud
+//     exit) or another action is asked anew; another map is asked anew
+//   - one log line per member and door in 10 s; one event per member, door and step
 #include "../runtime/OwnStepDoorVetoPolicy.h"
 
 #include <iostream>
@@ -25,13 +26,12 @@ static int cases = 0;
 
 namespace
 {
-Sighting Shut(bool low, bool high, bool farSideBack = false)
+Sighting Shut(bool low, bool high)
 {
     Sighting s;
     s.shut = true;
     s.lowHit = low;
     s.highHit = high;
-    s.farSideBack = farSideBack;
     return s;
 }
 
@@ -46,10 +46,9 @@ Sighting Open(bool low, bool high)
 
 void TestRouteTable()
 {
-    Gate const on{true, true, false};
-    Gate const own{true, true, true};
-    Gate const off{false, true, false};
-    Gate const playerLed{true, false, false};
+    Gate const on{true, true};
+    Gate const off{false, true};
+    Gate const playerLed{true, false};
     struct Row
     {
         const char* name;
@@ -65,9 +64,7 @@ void TestRouteTable()
         {"low ray hits the door only", on, {Shut(true, false)}, false},
         {"high ray hits the door only", on, {Shut(false, true)}, false},
         {"two doors, open then shut", on, {Open(true, true), Shut(true, true)}, true},
-        {"two doors, both shut", on, {Shut(true, true), Shut(true, true, true)}, true},
-        {"far door only is back from the far side", on, {Shut(true, true, true)}, false},
-        {"run's own ordered move", own, {Shut(true, true)}, false},
+        {"two doors, both shut", on, {Shut(true, true), Shut(true, true)}, true},
         {"key 0 is exactly the base", off, {Shut(true, true)}, false},
         {"not a bot-led run", playerLed, {Shut(true, true)}, false},
     };
@@ -83,32 +80,25 @@ void TestRouteTable()
     }
 }
 
-void TestFarSideBackTable()
-{
-    struct Row { const char* name; bool between; float botYd; float endYd; bool want; };
-    Row rows[] = {
-        {"door between and the walk ends closer to the party", true, 20.0f, 15.0f, true},
-        {"door between but the walk ends farther from the party", true, 20.0f, 25.0f, false},
-        {"door not between the member and the party", false, 20.0f, 5.0f, false},
-    };
-    for (Row const& row : rows)
-    {
-        ++cases;
-        CHECK(BackToPartyFromFarSide(row.between, row.botYd, row.endYd) == row.want);
-    }
-}
-
 void TestRefusalTable()
 {
     Ask ask;
     ++cases;
-    CHECK(!RefusedBefore(ask, 500, 1000)); // never refused yet
-    NoteRefused(ask, 500, 1000);
-    CHECK(RefusedBefore(ask, 500, 1500));   // same target inside 1 s
-    CHECK(RefusedBefore(ask, 600, 1000));   // no other order in the same tick
-    CHECK(!RefusedBefore(ask, 600, 1500));  // another target after that tick may be asked
-    CHECK(!RefusedBefore(ask, 500, 2000));  // 1 s gone: asked again
-    CHECK(RefusedBefore(ask, 500, 1999));
+    CHECK(!RefusedBefore(ask, 33, 10.0f, 10.0f, 0.0f, "reach melee", 1000)); // never refused yet
+    NoteRefused(ask, 33, 10.0f, 10.0f, 0.0f, "reach melee", 1000);
+    CHECK(RefusedBefore(ask, 33, 11.0f, 10.0f, 0.0f, "reach melee", 1500));  // same destination (within 2 yd)
+    CHECK(!RefusedBefore(ask, 33, 13.0f, 10.0f, 0.0f, "reach melee", 1500)); // another destination (3 yd)
+    CHECK(!RefusedBefore(ask, 33, 10.0f, 10.0f, 0.0f, "reach spell", 1500)); // another action
+    CHECK(!RefusedBefore(ask, 34, 10.0f, 10.0f, 0.0f, "reach melee", 1500)); // another map
+    CHECK(RefusedBefore(ask, 33, 10.0f, 10.0f, 0.0f, "reach melee", 2999));
+    CHECK(!RefusedBefore(ask, 33, 10.0f, 10.0f, 0.0f, "reach melee", 3000)); // 2 s gone: asked again
+    // A second cloud exit tries its next candidate point instead of giving up (same action, another destination).
+    NoteRefused(ask, 33, 20.0f, 20.0f, 0.0f, "avoid aoe", 4000);
+    CHECK(RefusedBefore(ask, 33, 21.0f, 20.0f, 0.0f, "avoid aoe", 4500));  // the same refused spot
+    CHECK(!RefusedBefore(ask, 33, 23.0f, 20.0f, 0.0f, "avoid aoe", 4500)); // the next candidate
+    CHECK(!RefusedBefore(ask, 33, 23.0f, 20.0f, 0.0f, "avoid aoe", 4000)); // same tick, another destination
+    // Another own action in the same tick is asked anew too.
+    CHECK(!RefusedBefore(ask, 33, 21.0f, 20.0f, 0.0f, "leave magma", 4500));
 }
 
 void TestLogAndEventTable()
@@ -139,7 +129,6 @@ void TestLogAndEventTable()
 int main()
 {
     TestRouteTable();
-    TestFarSideBackTable();
     TestRefusalTable();
     TestLogAndEventTable();
     std::printf("%s (%d cases)\n", failures ? "RESULT: FAIL" : "RESULT: PASS", cases);

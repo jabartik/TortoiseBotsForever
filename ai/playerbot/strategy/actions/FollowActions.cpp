@@ -1027,6 +1027,9 @@ bool FormationStationAction::Execute(Event& event)
             ai->StopMoving();
         return false;
     }
+    if (memory.slotMap == bot->GetMapId() &&
+        ai::OwnStepShutDoorPathVetoed(ai, bot, memory.slotX, memory.slotY, memory.slotZ, "formation station"))
+        return false;
 
     bool const moved = MoveTo(memory.slotMap, memory.slotX, memory.slotY, memory.slotZ,
         true, false, false, false, "move_follow");
