@@ -1,0 +1,154 @@
+"""Check startup verdicts with local log and link-count fixtures."""
+
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+SCRIPT = Path(__file__).with_name("start_verdict.py")
+START = "Updating World database...\n"
+BUILD = "TortoiseBots: building the bot travel map; it can take several minutes.\n"
+SAVE = "TortoiseBots: travel map saved (12 nodes). Later starts reuse the saved map.\n"
+LOAD = ">> Loaded 12 travelNodes.\n"
+READY = "World initialized in 0 minutes 42 seconds\n"
+FIRST = START + BUILD + SAVE + READY
+AGAIN = START + LOAD + READY
+LINKS = "type\tcount\n1\t90\n3\t2\n7\t4\n"
+SKIPS = ("TortoiseBots: skipped 7 travel points. Maps missing from loaded client data: 4 (2), 9 (5). "
+         "The client data may be outdated. Bots will not travel there. The saved travel map was kept.\n")
+
+
+class StartVerdictTest(unittest.TestCase):
+    def run_case(self, log=FIRST, links=LINKS, mode="first", before=None, start=None):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = ["--mode", mode]
+            for index, content in enumerate((log,) if isinstance(log, str) else log, 1):
+                path = root / f"log{index}"
+                path.write_text(content, encoding="utf-8")
+                args += ["--log", str(path)]
+            for option, content in (("links", links), ("before", before)):
+                if content is not None:
+                    path = root / option
+                    path.write_text(content, encoding="utf-8")
+                    args += [f"--{option}", str(path)]
+            if start is not None:
+                args += ["--start", str(start)]
+            result = subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, text=True)
+            self.assertEqual(result.stderr, "")
+            return result.returncode, result.stdout
+
+    def check(self, result, status, *evidence):
+        code, output = result
+        self.assertEqual(code, {"PASS": 0, "FAIL": 1, "NOT SEEN": 2}[status], output)
+        self.assertEqual(output.splitlines()[-1], f"START-VERDICT {status}", output)
+        for item in evidence:
+            self.assertIn(item, output)
+
+    def test_first_has_one_ready_start_and_builds_and_saves(self):
+        self.check(self.run_case(), "PASS", "PASS World", "log 1:4", "PASS Stability", "PASS SQL",
+                   "PASS Travel map", "log 1:2", "log 1:3", "PASS Ship links", "6 ship links",
+                   "NOT SEEN Skipped points")
+
+    def test_again_loads_without_building(self):
+        self.check(self.run_case(AGAIN, mode="again"), "PASS", "PASS Travel map", "Loaded 12 travelNodes.")
+
+    def test_split_log_keeps_line_locations(self):
+        self.check(self.run_case((START + BUILD, SAVE + READY)), "PASS", "log 1:2", "log 2:1", "log 2:2")
+
+    def test_assertion_and_crash_fail_with_safe_evidence(self):
+        for message, phrase in (("ASSERTION FAILED", "ASSERTION FAILED"),
+                                ("Thread 1 received signal SIGSEGV, Segmentation fault.", "received signal SIGSEGV"),
+                                ("Stack trace:", "Stack trace:")):
+            with self.subTest(message=message):
+                result = self.run_case(FIRST + message + " private-account private-password\n")
+                self.check(result, "FAIL", "FAIL Stability", "log 1:5", phrase)
+                self.assertNotIn("private-", result[1])
+
+    def test_sql_failures_hide_database_and_statement_details(self):
+        for message, phrase in (
+            ("Applying of file 'private-file.sql' to database 'private-user' failed", "Applying of file"),
+            ("Could not update the World database", "Could not update"),
+            ("Could not prepare statements of the World database private-password", "Could not prepare"),
+        ):
+            with self.subTest(message=message):
+                result = self.run_case(START + message + "\n")
+                self.check(result, "FAIL", "FAIL SQL", "log 1:2", phrase, "NOT SEEN World")
+                self.assertNotIn("private-", result[1])
+
+    def test_sql_missing_update_notice_is_harmless(self):
+        log = START + "The file 'old.sql' was applied but missing in your update directory!\n" + BUILD + SAVE + READY
+        self.check(self.run_case(log), "PASS", "PASS SQL")
+
+    def test_zero_saved_nodes_fail(self):
+        log = START + BUILD + (
+            "TortoiseBots: travel map build produced 0 nodes; the store remains empty and the next start will build again.\n"
+        ) + READY
+        self.check(self.run_case(log), "FAIL", "FAIL Travel map", "produced 0 nodes")
+
+    def test_zero_ship_links_fail_on_clean_start(self):
+        self.check(self.run_case(links="1\t90\n3\t0\n7\t0\n"), "FAIL", "PASS World", "FAIL Ship links",
+                   "0 ship links", "links:3")
+
+    def test_update_checks_old_and_new_ship_links_together(self):
+        old_links = "type\tcount\n3\t6\n"
+        for log in (FIRST, AGAIN):
+            with self.subTest(log=log):
+                self.check(self.run_case(log, mode="update", before=old_links), "PASS", "6 before", "before:2")
+        self.check(self.run_case(AGAIN, mode="update", before="3\t7\n"), "FAIL", "FAIL Ship links", "7 before")
+
+    def test_failed_ship_upgrade_fails_travel_check(self):
+        log = START + LOAD + "TortoiseBots: could not upgrade the stored ship routes: no usable ship routes were found.\n"
+        self.check(self.run_case(log + READY, mode="update", before=LINKS), "FAIL", "FAIL Travel map",
+                   "could not upgrade the stored ship routes", "log 1:3")
+
+    def test_skipped_points_include_maps_and_do_not_fail(self):
+        self.check(self.run_case(START + LOAD + SKIPS + READY, mode="again"), "PASS",
+                   "PASS Skipped points", "7 travel points", "4 (2), 9 (5)", "log 1:3")
+
+    def test_empty_log_is_unseen(self):
+        self.check(self.run_case(""), "NOT SEEN", "log 1 is empty")
+
+    def test_cut_log_is_unseen(self):
+        for log, reason in ((FIRST.removeprefix(START), "start marker"), (FIRST.removesuffix(READY), "ready line"),
+                            (FIRST.rstrip("\n"), "cut line")):
+            with self.subTest(log=log):
+                result = self.run_case(log)
+                self.check(result, "NOT SEEN", reason)
+                self.assertNotIn("PASS ", result[1])
+
+    def test_two_starts_require_an_explicit_selection(self):
+        self.check(self.run_case(FIRST + AGAIN), "NOT SEEN", "2 starts", "--start N")
+        self.check(self.run_case(FIRST + START), "NOT SEEN", "2 starts", "--start N")
+        self.check(self.run_case(FIRST + AGAIN, mode="again", start=2), "PASS", "log 1:7")
+        self.check(self.run_case(FIRST, start=2), "NOT SEEN", "start 2")
+
+    def test_doubled_ready_is_ambiguous(self):
+        self.check(self.run_case(FIRST + READY), "NOT SEEN", "2 ready lines")
+
+    def test_build_without_a_save_is_unseen(self):
+        self.check(self.run_case(START + BUILD + READY), "NOT SEEN", "NOT SEEN Travel map")
+
+    def test_wrong_mode_is_unseen(self):
+        for log, mode in ((AGAIN, "first"), (FIRST, "again")):
+            with self.subTest(mode=mode):
+                result = self.run_case(log, mode=mode)
+                self.check(result, "NOT SEEN", "wrong mode")
+                self.assertNotIn("PASS ", result[1])
+
+    def test_bad_link_counts_are_unseen(self):
+        for links, reason in (("", "empty"), ("type\tcount\n", "no count rows"), ("7\t4", "cut line"),
+                              ("3\t2\n3\t2\n", "repeated link type"), ("7\tprivate-password\n", "expected")):
+            with self.subTest(reason=reason):
+                result = self.run_case(links=links)
+                self.check(result, "NOT SEEN", "NOT SEEN Ship links", reason)
+                self.assertNotIn("private-", result[1])
+
+    def test_update_without_baseline_is_unseen(self):
+        self.check(self.run_case(AGAIN, mode="update"), "NOT SEEN", "NOT SEEN Ship links", "--before")
+
+
+if __name__ == "__main__":
+    unittest.main()

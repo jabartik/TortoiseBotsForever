@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Judge a world startup from saved logs and world database link counts."""
+
+import argparse
+from pathlib import Path
+import re
+
+
+RULES = ("World", "Stability", "SQL", "Travel map", "Ship links", "Skipped points")
+SHIP_TYPES = {3, 7}
+START_TEXT = "Updating World database..."
+START = re.compile(re.escape(START_TEXT) + r"\s*$")
+READY = re.compile(r"World initialized in \d+ minutes? \d+ seconds?\.?\s*$")
+BUILD = re.compile(r"TortoiseBots: building the bot travel map; it can take several minutes\.")
+SAVE = re.compile(r"TortoiseBots: travel map saved \(([0-9]+) nodes\)\. Later starts reuse the saved map\.")
+LOAD = re.compile(r">> Loaded ([0-9]+) travelNodes\.")
+SKIP = re.compile(r"TortoiseBots: skipped ([0-9]+) travel points\. Maps missing from loaded client data: "
+                  r"([0-9]+ \([0-9]+\)(?:, [0-9]+ \([0-9]+\))*)\.")
+STABILITY_ERRORS = re.compile(
+    r"ASSERTION FAILED|Assertion [^\n]* failed\.|Segmentation fault|received signal SIG(?:SEGV|ABRT)|"
+    r"\b(?:ABORTED|terminate called|Restarting worldserver)\b|(?:Stack trace|Call stack):|#0\s+0x[0-9a-f]+",
+    re.IGNORECASE,
+)
+SQL_ERRORS = re.compile(
+    r"Applying of file '[^']+' to database '[^']+' failed|Could not update the \w+ database|Could not prepare"
+)
+UPGRADE_ERROR = re.compile(r"TortoiseBots: could not upgrade the stored ship routes:")
+BUILD_ERRORS = re.compile(
+    r"TortoiseBots: travel map build produced 0 nodes|"
+    r"TortoiseBots: the travel-node tables are missing or incomplete; nothing saved|"
+    r"TortoiseBots: travel-node dataset is empty and AiPlayerbot\.GenerateTravelNodes=0"
+)
+
+
+class MissingEvidence(ValueError):
+    pass
+
+
+def read_lines(path, label):
+    try:
+        content = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError):
+        raise MissingEvidence(f"{label} could not be read as UTF-8 text") from None
+    if not content.strip():
+        raise MissingEvidence(f"{label} is empty")
+    if not content.endswith("\n"):
+        raise MissingEvidence(f"{label} has a cut line at the end")
+    return list(enumerate(content.splitlines(), 1))
+
+
+def matches(pattern, lines):
+    return [(location, match) for location, line in lines if (match := pattern.search(line))]
+
+
+def select_start(paths, start):
+    lines = [(f"log {index}:{number}", line)
+             for index, path in enumerate(paths, 1)
+             for number, line in read_lines(path, f"log {index}")]
+    starts = [index for index, (_, line) in enumerate(lines) if START.search(line)]
+    if len(starts) > 1 and start is None:
+        locations = ", ".join(lines[index][0] for index in starts)
+        raise MissingEvidence(f"{len(starts)} starts found at {locations}. Use --start N to choose one.")
+    if not starts:
+        if start is not None:
+            raise MissingEvidence(f"start {start} is outside the 0 recorded starts")
+        if any(READY.search(line) for _, line in lines):
+            raise MissingEvidence(f"no start marker ({START_TEXT}) before the ready line")
+        return lines, None
+    selected = 1 if start is None else start
+    if not 1 <= selected <= len(starts):
+        raise MissingEvidence(f"start {selected} is outside the {len(starts)} recorded starts")
+    begin = starts[selected - 1]
+    end = starts[selected] if selected < len(starts) else len(lines)
+    return lines[0 if selected == 1 else begin:end], lines[begin][0]
+
+
+def ship_count(path, label):
+    rows = read_lines(path, label)
+    if rows[0][1] == "type\tcount":
+        rows = rows[1:]
+    if not rows:
+        raise MissingEvidence(f"{label} has no count rows")
+    counts = {}
+    for number, line in rows:
+        if not re.fullmatch(r"[0-9]{1,3}\t[0-9]{1,20}", line):
+            raise MissingEvidence(f"{label}:{number} expected a numeric link type and count separated by a tab")
+        link_type, count = map(int, line.split("\t"))
+        if link_type > 255:
+            raise MissingEvidence(f"{label}:{number} link type is out of range")
+        if link_type in counts:
+            raise MissingEvidence(f"{label}:{number} repeated link type {link_type}")
+        counts[link_type] = (number, count)
+    ship_rows = [row for link_type, row in counts.items() if link_type in SHIP_TYPES]
+    if not ship_rows:
+        first, last = rows[0][0], rows[-1][0]
+        return 0, f"{label}:{first}-{last} has no type 3 or 7 rows"
+    return sum(count for _, count in ship_rows), ", ".join(f"{label}:{number}" for number, _ in ship_rows)
+
+
+def check_ships(args):
+    try:
+        count, locations = ship_count(args.links, "links")
+        evidence = f"{count} ship links at {locations}"
+        if not count:
+            return "FAIL", evidence
+        if args.mode == "update":
+            if args.before is None:
+                raise MissingEvidence(f"{evidence}. Update mode needs --before for comparison")
+            before, location = ship_count(args.before, "before")
+            evidence += f", {before} before at {location}"
+            if count < before:
+                return "FAIL", evidence
+    except MissingEvidence as error:
+        return "NOT SEEN", str(error)
+    return "PASS", evidence
+
+
+def safe_errors(pattern, lines, message):
+    return [f"{location} {message(match)}" for location, match in matches(pattern, lines)]
+
+
+def sql_message(match):
+    text = match[0]
+    if text.startswith("Applying of file"):
+        return "Applying of file … failed"
+    if text.startswith("Could not update"):
+        return "Could not update the database"
+    return "Could not prepare"
+
+
+def check_start(args):
+    result = {}
+    try:
+        lines, start_location = select_start(args.log, args.start)
+        positions = {location: index for index, (location, _) in enumerate(lines)}
+        ready = matches(READY, lines)
+        if len(ready) > 1:
+            locations = ", ".join(location for location, _ in ready)
+            raise MissingEvidence(f"{len(ready)} ready lines found at {locations}")
+        ready_index = positions[ready[0][0]] if ready else len(lines)
+        if start_location and ready_index < positions[start_location]:
+            raise MissingEvidence("ready line appears before the start marker")
+        startup = lines[:ready_index]
+        builds = matches(BUILD, startup)
+        saves = matches(SAVE, startup)
+        loads = matches(LOAD, startup)
+        if len(builds) > 1 or len(saves) > 1 or len(loads) > 1:
+            raise MissingEvidence("travel-map startup lines repeat")
+        if args.mode == "first" and loads and int(loads[0][1][1]) > 0:
+            raise MissingEvidence(f"wrong mode at {loads[0][0]}. First mode needs an empty travel map")
+        if args.mode == "again" and (builds or saves):
+            raise MissingEvidence(f"wrong mode at {(builds or saves)[0][0]}. Again mode needs a saved travel map")
+    except MissingEvidence as error:
+        return {rule: ("NOT SEEN", str(error)) for rule in RULES}
+
+    complete = bool(start_location and ready)
+    if complete:
+        window = f"{start_location} {START_TEXT} to {ready[0][0]} {ready[0][1][0].strip()}"
+        result["World"] = ("PASS", window)
+        clean = f"no matching lines in the selected log ({window})"
+    else:
+        reason = "no ready line after the start marker" if start_location else "no start marker or ready line"
+        result["World"] = ("NOT SEEN", reason)
+        clean = reason
+
+    for rule, pattern, message in (("Stability", STABILITY_ERRORS, stability_message), ("SQL", SQL_ERRORS, sql_message)):
+        errors = safe_errors(pattern, lines, message)
+        result[rule] = ("FAIL", ", ".join(errors)) if errors else ("PASS" if complete else "NOT SEEN", clean)
+
+    travel_errors = safe_errors(BUILD_ERRORS, startup, lambda match: match[0])
+    if args.mode == "update":
+        travel_errors += safe_errors(UPGRADE_ERROR, startup, lambda match: match[0].rstrip(":"))
+    if travel_errors:
+        result["Travel map"] = ("FAIL", ", ".join(travel_errors))
+    elif not complete:
+        result["Travel map"] = ("NOT SEEN", clean)
+    elif builds and saves and int(saves[0][1][1]) > 0 and positions[builds[0][0]] < positions[saves[0][0]]:
+        result["Travel map"] = ("PASS", f"{builds[0][0]} {builds[0][1][0]} {saves[0][0]} {saves[0][1][0]}")
+    elif args.mode != "first" and not builds and not saves and loads and int(loads[0][1][1]) > 0:
+        result["Travel map"] = ("PASS", f"{loads[0][0]} {loads[0][1][0]}")
+    else:
+        result["Travel map"] = ("NOT SEEN", "no mode-matching travel map with a positive node count")
+
+    result["Ship links"] = check_ships(args) if complete else ("NOT SEEN", clean)
+    skipped = safe_errors(SKIP, startup, lambda match: match[0])
+    result["Skipped points"] = (("PASS" if complete else "NOT SEEN", ", ".join(skipped)) if skipped
+                                else ("NOT SEEN", "no skipped travel points reported"))
+    return result
+
+
+def stability_message(match):
+    text = match[0]
+    if text.lower().startswith("assertion"):
+        return "ASSERTION FAILED"
+    if text.startswith("#0"):
+        return "crash stack frame #0"
+    return text
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--log", type=Path, action="append", required=True, help="log file, repeat in capture order")
+    parser.add_argument("--links", type=Path, required=True, help="TSV of link type and count after startup")
+    parser.add_argument("--mode", choices=("first", "update", "again"), required=True)
+    parser.add_argument("--before", type=Path, help="TSV of link type and count before an update")
+    parser.add_argument("--start", type=int, help="one-based start number in a log with several starts")
+    result = check_start(parser.parse_args(argv))
+    for rule in RULES:
+        status, evidence = result[rule]
+        print(f"{status} {rule} - {evidence}")
+    required = {result[rule][0] for rule in RULES[:-1]}
+    overall = "FAIL" if "FAIL" in required else "NOT SEEN" if "NOT SEEN" in required else "PASS"
+    print(f"START-VERDICT {overall}")
+    return {"PASS": 0, "FAIL": 1, "NOT SEEN": 2}[overall]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

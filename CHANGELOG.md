@@ -841,6 +841,9 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Tools and tests
 
+- An offline startup check reports readiness, crashes, SQL failures, travel map results, and saved boat and zeppelin links.
+- The startup check lists skipped travel points by map and checks for a drop in saved ship links after an update.
+
 - Pool checks share a simulated shutdown refusal for character creation.
 - The spell audit checks rescue leaps against warrior spells.
 - The dungeon policy test supports `--list` and one-based `--shard i/n` and reports how many cases ran.
