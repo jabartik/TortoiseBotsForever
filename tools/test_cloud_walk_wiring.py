@@ -32,14 +32,16 @@ class CloudWalkWiringTest(unittest.TestCase):
         self.assertLess(move.index("CloudWalkVerdict("), move.index("ResolveMovePath("))
         self.assertIn("movePath.addPath(cloudRoute)", move)
         dispatch = body("bool MovementAction::DispatchMovement(")
-        self.assertLess(dispatch.index("CloudWalkVerdict("), dispatch.index("mm.MovePoint("))
+        self.assertLess(dispatch.index("CloudWalkVerdict(clouds, checkedX"), dispatch.index("ai::RunDoorPoint("))
         self.assertIn("CloudWalkVerdict(clouds, pointPath.back()", dispatch)
 
     def test_native_follow_and_chase_check_before_starting(self):
         follow = body("bool MovementAction::Follow(Unit* target, float distance, float angle)")
-        self.assertLess(follow.index("CloudWalkVerdict("), follow.index("mm.MoveFollow("))
+        self.assertLess(follow.index("CloudWalkVerdict("), follow.index("return GuardedFollow("))
+        self.assertIn("->MoveFollow(", body("bool MovementAction::GuardedFollow("))
         chase = body("bool MovementAction::ChaseTo(")
-        self.assertLess(chase.index("CloudWalkVerdict("), chase.index("mm.MoveChase("))
+        self.assertLess(chase.index("CloudWalkVerdict("), chase.index("if (!GuardedChase("))
+        self.assertIn("MoveChaseCompat(", body("bool MovementAction::GuardedChase("))
 
     def test_cloud_blocked_follow_keeps_the_leader_in_reach_and_sight(self):
         follow = body("bool MovementAction::Follow(Unit* target, float distance, float angle)")

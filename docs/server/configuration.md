@@ -317,8 +317,8 @@ Raid diagnostics stay opt-in through
 | `TortoiseBots.Run.BlinkIdleGuard` | `0` | A mage's *Blink* in a dungeon run is cast only when its landing point (current position plus 20 yd along the facing, at ground height) is at least every idle pack's pull-aggro waking range away (a living aggressive hostile not in combat with the party and not crowd-controlled). Otherwise the mage does not Blink and may still walk. Outside dungeon runs nothing changes; `0` keeps today's Blink. Read at config load, so `.reload config` applies it on the next check. |
 | `TortoiseBots.Run.BlinkMindsLanding` | `1` | In a bot-led dungeon run (not a raid) a mage's *Blink* is cast only when its landing point (along the facing, the spell's range, stopped by walls) is on the near side of the step's ledge line, outside the walk's clearance of every pack nobody has pulled, not behind a shut door and over a floor within 5 yd of the mage's height. The mage may turn a quarter either way or around first; otherwise it does not Blink. Rooted or stunned under 35 % health, only the ledge line and the packs refuse it. Players' bots are not touched. With `1` it takes the place of `BlinkIdleGuard` and of the blink back's `HoldClearOfIdle` check; `0` turns it off. Read at config load; `.reload config` applies it on the next check. |
 | `TortoiseBots.Run.ChaseSlotFloor` | `0` | Checks for low chase destinations. See [details](#chase-floor-checks). |
-| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | In a bot-led run, a fixed list of a bot's own steps (set behind, side steps, flee, blink back, cloud and hazard exits, reach melee, reach spell, charge, formation station, loot walk, buff walk, hunter step out, freezing trap step, Sap approach, the straight follow rescue, the walk to the stand edge, the escape after revival, and the walk to raise a party member) is refused when its route hits the collision model of a shut DOOR at both 0.5 and 1.5 yd. The shut doors near the party are read once a second by the door watch; a refused destination and action is not asked again for 2 s (another destination or another action is asked anew), a refused step logs one line per member and door in 10 s with the action's name, and writes one `door-veto` run event per member, door and step. Fresh run orders can move right away. With a positive `TortoiseBots.Run.FollowShutDoorWaitSec`, a bot walking back to a stay place it has reached also checks for shut doors. In five-man runs, the fight tether and stand-pull walk back wait at a shut door until it opens or the wait expires. Raid maps also require `OwnStepsShutDoorsRaid`. See [Shut-door waits](#shut-door-waits). `0` disables the veto. Read at config load; `.reload config` applies it on the next check. A refusal ends: after `TortoiseBots.Run.FollowShutDoorWaitSec` (30 s when that is `0`), counted per member and door on the wait's own clock, the lead bot too, the step is allowed and the `gate-wait` event says "time is up, walk was refused". An inactive refusal clock starts over after more than 6 seconds without a check. Active waits and paused clocks keep their time. After the timer runs out, the same rules for passing a shut door apply as for followers. |
-| `TortoiseBots.Run.OwnStepsShutDoorsRaid` | `0` | Requires `OwnStepsShutDoors` and blocks the same steps in bot-led raids. Refusals expire after `FollowShutDoorWaitSec` seconds (30 if `0`). A return to a reached stay place also needs a positive wait time. Raid follow waits stay off. Not tried live yet. |
+| `TortoiseBots.Run.OwnStepsShutDoors` | `1` | Checks bot movement in bot-led runs before launch and while moving. A route that crosses the collision model of a shut door at 0.5 and 1.5 yd is refused while the door is shut. The run tries the lead’s recent track and uses the usual wait limits. A `door-veto` event names the order, door and distance at most once every 5 s per bot. Raid maps also require `OwnStepsShutDoorsRaid`. `.reload config` applies changes. |
+| `TortoiseBots.Run.OwnStepsShutDoorsRaid` | `0` | Requires `OwnStepsShutDoors` and applies the same movement check in bot-led raids. Raid follow waits stay off. |
 | `TortoiseBots.Run.FollowShutDoorWaitSec` | `30` | [Shut-door waits](#shut-door-waits) in bot-led dungeons. |
 | `TortoiseBots.Run.ReturnMindsGates` | `0` | Before a bot-led five-man party teleports back after a wipe, the way from the return point along the plan to the present step (at most 100 yd) is tested for a door that is shut now. A shut one: the party goes to the first point of the leg past it that is clear of living packs; with none it returns as before and the run pauses naming the gate. Doors the plan opens itself do not count. |
 | `TortoiseBots.Run.LeashLivePath` | `0` | When a stand-pull leash holds a dungeon run member whose point move is already running (launched before the leash took hold, so it has no guarded-route record), the supervision reads that move's live spline before it walks on: the remaining route must not pass an idle pack's waking range and the destination must pass the leash's stand and keep-out checks. A move that passes is recorded for the usual recheck; one that fails is stopped on the spot. Player-ordered moves and hazard step-outs are skipped. Bots in a running dungeon run only; `0` leaves a point move with no record alone as before. Read at config load, so `.reload config` applies it. |
@@ -379,28 +379,21 @@ the setting on the next chase.
 
 `TortoiseBots.Run.FollowShutDoorWaitSec` sets how long each member waits at each shut door in a bot-led five-man dungeon
 run. It defaults to 30 seconds and accepts 0–600 seconds. `0` disables the wait and `.reload config` applies changes.
-The wait covers follow and formation walks by members other than the lead bot. A walk from farther out stops 3 yd
-short, and the wait begins within 8 yd along the route. It ends if the door opens, the route no longer crosses it, or
-the member is in a fight. When the timer runs out, the member checks again for a route around the door.
-If it finds none it can pass. The next check starts a new wait if the door was seen open, if more than
-6 seconds have passed and the bot is over 10 yards from the door, or if a minute has passed since the last check.
+With `OwnStepsShutDoors` on, a member tries a safe route around a shut door before waiting where it stands.
+The wait can end when the door opens, the route clears, a fight starts or the timer expires. The movement check
+continues while the door is shut. With `OwnStepsShutDoors` off, the legacy follow and formation wait begins within
+8 yd along the route. A walk from farther out stops 3 yd short, and expiry lets that walk proceed.
 
 While a member waits out of combat, the run holds new pulls, walks and gathers. A fight already under way continues.
 The lead bot can come back only if its recent trail crossed that door. It returns to a point on its side within 15 yd
 of the door, with no unpulled pack within 25 yd. If the leg needs the door and the lead bot is there with no pack by it,
 the run tries to open it, then tries once more after 10 seconds if it is still shut. The status reads
-`N waits at the shut gate <entry>` and the `gate-wait` event records how the wait ended. Heal walks, come, wipe return,
-regroup and run teleports proceed as usual.
+`N waits at the shut gate <entry>` and the `gate-wait` event records how the wait ended.
 
-With `TortoiseBots.Run.OwnStepsShutDoors`, bots check for shut doors before taking a straight follow rescue step,
-walking to the edge of the stand area, escaping after revival, or walking to raise a party member.
-
-With `TortoiseBots.Run.OwnStepsShutDoors` on and a positive `FollowShutDoorWaitSec`, bots in bot-led dungeons
-check the route before walking back to a stay place they have reached. Bot-led raids also need
-`OwnStepsShutDoorsRaid`. Fresh run orders can move right away and cancel a pending detour.
-A member in a five-man run can use the lead bot's route around a shut door. A blocked return checks again after
-two seconds and can proceed when the door opens or the wait time runs out. The hold records a `door-veto` event
-and counts as a failed walk for the run leader. A bot already walking its checked return route keeps that walk.
+With `OwnStepsShutDoors` on, the check covers follow, formation, reach, loot, rest, catch-up and other bot walks.
+It checks the route again while the bot moves, so a door that closes ahead can stop it. A bot following or trying
+to reach the leader tries the leader’s recent track when its planned route crosses a shut door. On clear routes,
+follow and melee chase keep tracking their targets, and point walks can resume or adjust to changes in speed.
 
 The member first checks for a route round the door along the lead bot's trail, which records up to 64 points 3 yd
 apart. The member can join within 25 yd if the straight leg has sight and floor. Gaps over 10 yd in the trail are
@@ -410,7 +403,7 @@ second and uses the first path and trail that cross no shut door. The whole rout
 short of the lead. A refused reach behind a shut door or a blocked walk back can choose a route round during a fight.
 The first route recheck is due one second after the walk starts. A door that closes ahead can still stop the bot sooner.
 The walk stops before waking a sleeping pack (`HoldClearOfIdle`) or entering a side room during a fight. If the
-remaining route becomes unsafe, the member stops and checks for a safe route from where it stands. The door is free
+remaining route becomes unsafe, the member stops and checks for a safe route from where it stands. The round ends
 after the wait time without 5 yd of progress. A member who reaches the lead within 5 yd with a clear way stays there.
 
 The member can retry an interrupted walk once it is idle and able to move. In combat it goes round when its current

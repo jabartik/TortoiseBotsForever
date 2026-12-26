@@ -433,10 +433,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - `TortoiseBots.Run.ChaseSlotFloor` (off): in a run, a chase whose spot beside the target lies on a floor far below is not started; the bot walks at the target's height and no longer sinks through a street
 - Dungeon runs: what a fighting enemy summons is no longer taken for a sleeping pack, so bots do not stand back from it (the Illusionary Tutor's projections in Scholomance held a rogue behind a doorway)
 - A chat command that waits (a delayed one) is dropped when its sender has logged out in the meantime; the bot no longer keeps a pointer to him, which could crash the server.
-- Dungeon runs: a shut door beside the lead's way no longer holds a bot: he walks round it on the lead's own track, in a fight too, clear of sleeping groups; only without progress on the way for the wait's seconds is the door free for him
+- Dungeon runs: a bot can walk around a shut door on the leader's track, even in a fight, if the route stays clear of sleeping groups. The wait ends if the bot makes no progress before the timer expires. With `OwnStepsShutDoors` on, the bot still refuses to walk through the shut door.
 - Dungeon runs: the wait at a shut gate stays on when a player in the party of a bot-led run is its group leader
 - Dungeon runs: a bot walking to its formation station now waits at a shut gate like a follower, and is counted as waiting
-- Dungeon runs: a step refused at a shut door (`OwnStepsShutDoors`) is allowed after the wait's seconds, the lead bot too; a clock unasked for 6 s starts anew
+- Dungeon bots check every walk for shut doors, also while moving. Bots following or trying to reach the leader try the leader's recent route if a shut door blocks their path. They still refuse a shut door after the wait. Refusal events name the order, door and distance.
+- Follow and melee chase keep tracking moving targets on clear routes. Clear point walks keep their usual path, resume after interruptions and adjust when speed changes. Step checks look for shut doors within 60 yards and remember refused destinations for two seconds.
 - `TortoiseBots.Run.FightBackPassIdle` (off): an enemy that only stands no longer pauses a fight-back return; after 10 s without a fight the run goes on (#1265)
 - Now on, bot-led runs only: `TortoiseBots.Run.OwnStepsShutDoors`, `SideRoomGates`, `HoldClearOfIdle`, `IdlePackFloor`, `StandPullLeaveLaterRow`, `RetryRefusedMove`, `FollowShutDoorWaitSec` = 30.
 - Dungeon runs: with `OwnStepsShutDoors` and `FollowShutDoorWaitSec` a healer is no longer walked through a shut gate to get sight of the fighting tank; he waits and goes when it opens

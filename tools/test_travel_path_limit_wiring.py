@@ -54,7 +54,7 @@ class TravelPathLimitTest(unittest.TestCase):
                 body = gate[gate.index(admission):]
                 self.assert_before(body, "CanEnterSlice()", "++_running")
         self.assertIn("_sliceDebt -= repaid;", gate)
-        self.assertIn("_sliceDebt += elapsed - budget;", gate)
+        self.assertIn("_sliceDebt = std::min(_sliceDebt + (elapsed - budget), debtLimit);", gate)
         workers = (ROOT / "forever/src/host/travel/TbAsyncTravelPath.cpp").read_text()
         self.assertIn("RunSlice(std::chrono::microseconds(sPlayerbotAIConfig.travelPathSliceUs))", workers)
         self.assertIn("RunSlice(std::chrono::microseconds(2000), false)", workers)

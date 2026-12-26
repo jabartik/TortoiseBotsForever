@@ -4388,7 +4388,7 @@ struct Run
     };
     std::map<std::uint32_t, DoorSpot> doorSpots;
     std::map<std::uint32_t, std::size_t> doorPassedStep;
-    // A shut door a bots-only party goes on without having opened (no opener, three failed orders): it counts as walked
+    // A shut door the bots-only party has stopped trying to open: it counts as walked
     // through only once the lead stands behind it while it still reads shut (DoorLetGoTick). object 0: none pending.
     struct DoorLetGo
     {
@@ -15046,8 +15046,7 @@ inline void ClearDoorOpen(Run& r)
     r.doorOpenMs = 0;
 }
 
-// The bots-only run goes on although the door is shut (no opener, three failed orders). The door stays the leg's
-// current one, so it is still read: DoorLetGoTick decides whether the party really walked through it.
+// Stop sending open orders and let the row try its route. Keep reading the door for DoorLetGoTick.
 inline void LetDoorGo(Run& r, const Facts& f, std::uint8_t leg, const ai::PlanLegNeed& door, const std::string& why)
 {
     Run::DoorLetGo go;
@@ -15309,9 +15308,8 @@ inline bool DoorNeedHold(Run& r, const Facts& f)
 
 // The bot carrying the key, else a rogue bot whose own Lockpicking reaches the lock, opens the leg's door near it with
 // the `open` order: up to kDoorOpenTries orders kDoorOpenWaitMs apart. The door read open handles it; with a real player
-// in the party the last try failing pauses as the hold does, while a bots-only party walks on with one
-// `door-walked-through` run event and its counter once it is behind the shut door. The party stands meanwhile. True: this tick is the door's (order
-// holds the open order, or nothing while it waits).
+// in the party the last try failing pauses as the hold does. A bots-only party tries its route with the walk check
+// still in effect. True: this tick is the door's (order holds the open order, or nothing while it waits).
 inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
 {
     const PlanStep* s = Current(r);
@@ -15338,7 +15336,7 @@ inline bool DoorKeyOpen(Run& r, const Facts& f, std::uint32_t dt, std::string& o
         return false;
     }
     if (r.doorLetGo.object == door->object)
-        return false; // the party goes on without it (DoorLetGoTick)
+        return false; // The row can try its route without another open order.
     if (!DoorNear(r, f))
         return false;
     if (!DoorDueWalkCrosses(r, f, *s))

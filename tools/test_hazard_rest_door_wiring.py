@@ -59,8 +59,9 @@ class HazardRestDoors(unittest.TestCase):
         self.assertIn("WalkCrossesShutDoor(door, phase, route, &to)", walk)
         crossing = function_body(read(REACH), r"bool WalkCrossesShutDoor\(")
         self.assertIn("FollowDoorShut(door)", crossing)
-        self.assertIn("OwnStepDoorCrossed(door, phase, route[i - 1], route[i])", crossing)
-        self.assertIn("OwnStepDoorCrossed(door, phase, route.back(), *to)", crossing)
+        self.assertIn("crosses(route[i - 1], route[i])", crossing)
+        self.assertIn("OwnStepDoorCrossed(door, phase, a, b)", crossing)
+        self.assertIn("crosses(route.back(), *to)", crossing)
         self.assertNotIn("GetPathTo(", walk)
         self.assertNotIn("VetoHolds(", walk)
 

@@ -20,6 +20,7 @@
 #include "host/TbHostAhBotSeller.h"
 #include "host/TbHostAhBotSellerPolicy.h"
 #include "host/TbHostAhBotSlice.h"
+#include "host/TbPoolAuth.h"
 #include "host/pool/TbPoolRegistry.h"
 #include "playerbot/policy/world/PoolRegistryPolicy.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -449,8 +450,7 @@ std::optional<OwnerKind> OwnerKindFor(State& state, ObjectGuid const& owner)
     if (state.ownerRead)
         return std::nullopt;
 
-    std::string const sql = "SELECT `username` FROM `account` WHERE `id` = " + std::to_string(accountId);
-    state.ownerRead.emplace(LoginDatabase.AsyncQuery(sql.c_str()));
+    state.ownerRead.emplace(TortoiseBots::pool::ReadAccountNameAsync(accountId));
     state.ownerRead->WithCallback([&state, accountId](QueryResult rows)
     {
         if (rows)

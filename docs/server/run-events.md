@@ -170,7 +170,7 @@ A stand is the point where the party gathers to pull a pack and fight it.
 | `deferred-open-return` | The run turned back for a postponed open task. | Object, its row, needed item, return count, target row, and row to resume. | Current | Plan entry | Normal |
 | `deferred-open-done` | A postponed open task was settled. | Object, its row, needed item, return count, and how it finished. | Current | Plan entry | Normal |
 | `deferred-open-given-up` | An attempt at a postponed open ended without opening the object. | Object, its row, needed item, return count, and why it stopped. | Current | Plan entry | Look at it |
-| `door-veto` | A shut door blocked a movement action. | Door entry, member, row, and refused action. | Current | Plan entry | Look at it |
+| `door-veto` | A shut door blocked a movement action, at most once every 5 s per member. | Door entry, member, row, refused action and distance. | Current | Plan entry | Look at it |
 | `door-walked-through` | The party was seen past a door that had been read as shut. | Door entry and row, plus either the crossing member and distance or the reason the run tried to pass. | Current | — or plan entry | The run did not pass |
 | `gate-wait` | A wait behind a shut door was reported. | Member, door, wait time, and outcome. | Current | Plan entry | Look at it |
 | `return-gate` | A door affected the choice of where to return after a wipe. | Door entry, return points, and whether the gate blocked the way. | Current | Plan entry | Look at it |

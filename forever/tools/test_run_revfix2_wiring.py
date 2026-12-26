@@ -40,7 +40,7 @@ class RevFix2(unittest.TestCase):
         body = function_body(text("TbOrders.cpp"), r'if \(o\.verb == "move-direct"\)\s*\{')
         self.assertIn("PointOnBotMap(o.map, o.instance, bot->GetMapId(), bot->GetInstanceId())", body)
         self.assertLess(body.index("PointOnBotMap("), body.index("SegmentPrefixRefusedOnMap("))
-        self.assertLess(body.index("PointOnBotMap("), body.index("MovePoint("))
+        self.assertLess(body.index("PointOnBotMap("), body.index("ai::RunDoorPoint("))
         self.assertNotRegex(body, r"o\.map && bot->GetMapId\(\) != o\.map")
 
     def test_the_run_records_the_instance_with_the_point(self):

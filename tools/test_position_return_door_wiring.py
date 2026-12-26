@@ -8,7 +8,7 @@ POSITION = "ai/playerbot/strategy/actions/PositionAction.cpp"
 
 
 class PositionReturnDoors(unittest.TestCase):
-    def test_lead_and_member_orders_walk_freely_until_arrival(self):
+    def test_fresh_stay_order_uses_the_shared_launch(self):
         position = read(POSITION)
         stay = function_body(position, r"bool ReturnToStayPositionAction::Execute\(")
         shared = function_body(position, r"bool MoveToPositionAction::Execute\(")
@@ -23,7 +23,7 @@ class PositionReturnDoors(unittest.TestCase):
         orders = function_body(read("forever/src/host/TbOrders.cpp"), r"std::string RunVerb\(")
         come = orders[orders.index('if (o.verb == "come")'):orders.index('if (o.verb == "pull")')]
         self.assertIn("StayWalkOrdered(", come)
-        self.assertIn("MovePointCompat(", come)
+        self.assertIn("RunDoorPoint(", come)
 
     def test_fresh_order_cancels_a_deferred_stay_detour(self):
         reach = read(REACH)
@@ -60,30 +60,17 @@ class PositionReturnDoors(unittest.TestCase):
     def test_only_a_live_shut_door_on_a_walked_segment_blocks_the_return(self):
         reach = read(REACH)
         guard = function_body(reach, r"bool ai::FollowShutDoorHoldsPositionReturn\(")
-        self.assertIn("RunNearShutDoors(bot)", guard)
-        self.assertIn("WorldPosition(bot)", guard)
-        self.assertIn("i = 1", guard)
-        self.assertIn("WalkCrossesShutDoor(door, phase, route)", guard)
-        self.assertIn("FollowDoorWait::WalkRoundAt(", guard)
-        self.assertIn("FollowDoorWalkRound(", guard)
-        self.assertIn("FollowDoorFightAllowsRound(", guard)
-        self.assertIn("FollowDoorWait::VetoHolds(", guard)
-        self.assertRegex(guard, r"if \(!held\)\s+continue;")
-        self.assertLess(guard.index("if (!held)"), guard.index("NoteOwnStepDoorVeto(bot, memory, spot.entry"))
-        self.assertLess(guard.index("FollowDoorWait::VetoHolds("), guard.index("FollowDoorWait::Eligible("))
-        net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(")
-        self.assertIn("OwnStepDoorGate(steps, bot->GetMap()->IsRaid())", net)
-        self.assertIn("StandDown(door, bot->GetName(), bot->IsAlive(), keep", net)
+        self.assertIn("RunWalkDoorVetoed(ai, bot, vertices, action.c_str())", guard)
+        self.assertIn("wait.roundStayReturn = true;", guard)
+        shared = function_body(reach, r"bool ai::RunWalkDoorVetoed\(")
+        self.assertIn("WorldPosition(bot)", shared)
+        self.assertIn("i = 1", shared)
+        self.assertIn("RunRouteDoorVetoed(ai, bot, route, action, recover)", shared)
         collision = function_body(reach, r"bool WalkCrossesShutDoor\(")
-        with self.subTest("no door"):
-            self.assertRegex(guard, r"if \(!gates \|\| vertices.size\(\) < 2\)\s+return false;")
         with self.subTest("open door"):
-            self.assertRegex(collision, r"if \(!FollowDoorShut\(door\)\)\s+return false;")
+            self.assertRegex(collision, r"if \(!FollowDoorShut\(door\) \|\| route.empty\(\)\)\s+return false;")
         with self.subTest("shut door across the route"):
-            self.assertRegex(collision, r"OwnStepDoorCrossed\(door, phase, route\[i - 1\], route\[i\]\)\)\s+return true;")
-            self.assertRegex(guard, r"return true;\s+}\s+return false;")
-        with self.subTest("saved place on the same side"):
-            self.assertRegex(guard, r"if \(!WalkCrossesShutDoor\(door, phase, route\)\)\s+continue;")
+            self.assertRegex(collision, r"if \(crosses\(route\[i - 1\], route\[i\]\)\)\s+return true;")
         self.assertNotIn("GetPathTo(", guard)
 
 

@@ -136,7 +136,7 @@ class IdleClearWiring(unittest.TestCase):
         follow = body("ai/playerbot/strategy/actions/MovementActions.cpp", "bool MovementAction::Follow(Unit* target, float distance, float angle)")
         self.assertIn("StandLeashFollowDestination(target, bot, distance, angle, slotX, slotY, slotZ)", follow)
         self.assertLess(follow.index("FormationWalkRefused(ai, bot, slotX, slotY, slotZ)"),
-                        follow.index("mm.MoveFollow(target, distance, ChaseAngle(angle))"))
+                        follow.index("GuardedFollow(target, distance, angle)"))
         rescues = body("ai/playerbot/strategy/actions/FollowActions.cpp", "bool FollowAction::RescueStalledDungeonFollow(")
         self.assertIn("FormationWalkRefused(ai, bot, destination.getX()", rescues)
         holds = body("ai/playerbot/strategy/actions/FollowActions.cpp", "bool FollowAction::FollowHoldingBeforePacks(")

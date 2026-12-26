@@ -111,7 +111,7 @@ class FleePackGlue(unittest.TestCase):
                          r"#    TortoiseBots\.Player\.RunnerGuard\n(?:#[^\n]*\n)+\n"
                          r"TortoiseBots\.Player\.RunnerGuard = 0\n")
         self.assertIn("bool playerRunnerGuard = false;", repo("runtime/DungeonRunTuning.h"))
-        self.assertIn('GetBoolDefault("TortoiseBots.Player.RunnerGuard", defaults.playerRunnerGuard)',
+        self.assertIn('GetBoolDefault("TortoiseBots.Player.RunnerGuard", defaults.playerRunnerGuard, true)',
                       text("host/run/TbRunTuning.cpp"))
 
     def test_the_policy_withdraws_and_gives_a_silent_read_two_seconds(self):

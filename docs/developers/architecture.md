@@ -80,8 +80,8 @@ The `isBot` flag is read by generic mechanics that must treat a socketless actor
 ## 4. One world thread
 
 The engine checks for a deferred walk round a shut door after the bot's ordinary actions on the world thread.
-The shut-door check samples the remainder of a running round before those actions. A stopped round can retry once the
-bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.
+The shared shut-door check reads the final launch vertices and the remaining vertices of running movement before the maps update.
+A stopped round can retry once the bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.
 The hazard rest checks each candidate walk against the same door collision models within the existing walk budget.
 Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
 Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.

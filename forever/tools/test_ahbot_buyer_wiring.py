@@ -199,8 +199,10 @@ def check_buyer_wiring(service, guild, pure, purchase, cmake, migration, sources
         raise AssertionError("the scan must wait for the owner lookup before stepping past the listing")
     if not (0 <= step.find("if (!candidate)") < step.find("job.candidateIds.pop_back()")):
         raise AssertionError("the purchase step must keep a picked candidate while its owner lookup is pending")
-    require(owner, "OwnerKindFor", "OwnerKind::Unknown", "LoginDatabase.AsyncQuery", "AccountRegistered",
+    require(owner, "OwnerKindFor", "OwnerKind::Unknown", "ReadAccountNameAsync(accountId)", "AccountRegistered",
             "IsPoolAccountName", "state.ownerRetryMs[accountId] = NowMs()")
+    auth_lookup = function_body(read("forever/src/host/TbPoolAuth.h"), "inline QueryCallback ReadAccountNameAsync(")
+    require(auth_lookup, "ReadAccountNameAsync", "LoginDatabase.AsyncQuery", "SELECT `username` FROM `account`")
     require(facts, "CandidateFactsFor", "if (!owner)", "return std::nullopt")
     require(guild, "ClassifyPoolOwnership", "IsPoolAccountName", "AccountRegistered")
 

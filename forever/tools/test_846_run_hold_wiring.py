@@ -240,7 +240,7 @@ class TheSkullDefersToTheTanksFight(unittest.TestCase):
 
     def test_the_held_unit_rule_is_asked_at_the_skull_and_the_boss_plan_twin(self):
         dps = (ROOT / "ai" / "playerbot" / "strategy" / "values" / "DpsTargetValue.cpp").read_text()
-        helper = block(dps, "bool SkullDefersToTank(", "\n    // Whether a live, unpulled pack")
+        helper = block(dps, "bool SkullDefersToTank(", "\n    }")
         self.assertIn("ai::SkullHeldByOtherLivingTank(", helper)
         self.assertIn("TortoiseBots::bossplan::IsRunMark(group, skullGuid)", helper)
         self.assertIn("ai::SkullYieldsToTank(true, tankTarget != nullptr,", helper)

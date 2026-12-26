@@ -1025,9 +1025,8 @@ bool SuperviseStandLeash(Player* bot, PlayerbotAI* ai)
     {
         if (!PartyWalkAllowed(ai, wx, wy, wz) || ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz))
             return false;
-        if (ai::FollowShutDoorHoldsWalkBack(ai, bot, wx, wy, wz))
+        if (!ai::RunDoorPoint(ai, bot, 0, wx, wy, wz, true, "stand leash step out"))
             return false;
-        MovePointCompat(*bot->GetMotionMaster(), 0, wx, wy, wz, MOVE_PATHFINDING);
         if (!ai::StandLeashWalkBackRemember(ai, bot)) // Codex r18: the core's launched route is read first; a failing one is stopped (hold in place)
             return false;
         RecordGuardedPartyWalk(bot, wx, wy, wz);
@@ -1056,10 +1055,8 @@ bool SuperviseStandLeash(Player* bot, PlayerbotAI* ai)
     // Codex r15: the walk back takes the idle-pack route guard like every other walk of a member under the leash.
     if (ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz))
         return false;
-    // TortoiseBots.Run.OwnStepsShutDoors: not through a shut door the member waits at.
-    if (ai::FollowShutDoorHoldsWalkBack(ai, bot, wx, wy, wz))
+    if (!ai::RunDoorPoint(ai, bot, 0, wx, wy, wz, true, "stand leash walk back"))
         return false;
-    MovePointCompat(*bot->GetMotionMaster(), 0, wx, wy, wz, MOVE_PATHFINDING);
     if (!ai::StandLeashWalkBackRemember(ai, bot))
         return false;
     RecordGuardedPartyWalk(bot, wx, wy, wz);
@@ -1079,14 +1076,11 @@ void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)
         return;
     if (ai::StandLeashWalkBackVetoed(ai, bot, wx, wy, wz)) // Codex r15: the same idle-pack route guard
         return;
-    // TortoiseBots.Run.OwnStepsShutDoors: a healer behind a shut door has no sight of the tank and is "outside" however
-    // near (Stratholme's trap gate): no walk through it while he waits there, and it is asked again soon.
-    if (ai::FollowShutDoorHoldsWalkBack(ai, bot, wx, wy, wz))
+    if (!ai::RunDoorPoint(ai, bot, ai::kFightTetherGuardMoveId, wx, wy, wz, true, "fight tether walk back"))
     {
         ai::FightTetherWalkHeld(bot);
         return;
     }
-    MovePointCompat(*bot->GetMotionMaster(), ai::kFightTetherGuardMoveId, wx, wy, wz, MOVE_PATHFINDING);
     if (!ai::StandLeashWalkBackRemember(ai, bot))
         return;
     if (!ai::FightTetherIdleGuardRemember(ai, bot, wx, wy, wz))
@@ -2071,7 +2065,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
             }
             if (bot->IsSitState())
                 bot->SetStandState(UNIT_STAND_STATE_STAND);
-            MovePointCompat(*bot->GetMotionMaster(), 0, o.x, o.y, o.z, MOVE_PATHFINDING);
+            if (!ai::RunDoorPoint(ai, bot, 0, o.x, o.y, o.z, true, o.verb.c_str()))
+                return "fail:walk-refused";
         }
         return staying ? "ok" : "fail:strategy-not-registered:stay";
     }
@@ -2436,6 +2431,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
             append(landing);
             if (route.size() < 2)
                 route.push_back(landing);
+            if (ai::RunWalkDoorVetoed(ai, bot, route, "move-direct"))
+                return "fail:shut-door";
             ai->DropQueuedMovementOrders();
             // The stay at the landing is the run's, only for a follower on its lift list on a marked drop over 3 yd; every
             // other direct row (a short or upward row, or a person's own order) gives follow as before.
@@ -2490,7 +2487,8 @@ std::string RunVerb(Player* bot, PlayerbotAI* ai, Order const& o, uint32& direct
             ApplyReturnPositionEvent(bot, true, ai::ReturnPositionEvent::RunMove, o.x, o.y, o.z, o.map);
         TortoiseBots::StayWalkOrdered(ai->GetAiObjectContext()->GetValue<ai::LastMovement&>("last movement")->Get().stayWalk);
         bot->GetMotionMaster()->Clear();
-        bot->GetMotionMaster()->MovePoint(0, o.x, o.y, o.z, false);
+        if (!ai::RunDoorPoint(ai, bot, 0, o.x, o.y, o.z, false, "move-direct"))
+            return "fail:shut-door";
         // #1265: the run's own direct walk is an ordered one: the ledge hold's net leaves exactly this movement alone until it ends.
         ai::StandLeashRouteExempt(bot);
         {

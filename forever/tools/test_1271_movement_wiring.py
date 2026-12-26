@@ -28,7 +28,7 @@ class OpenFollowStepWiringTest(unittest.TestCase):
         self.assertIn("ai::OpenFollowStepSampleOk(", step)
         self.assertIn("FollowGroundHeight(map, x, y, lineZ + 0.5f)", step)
         self.assertIn("ai::kOpenFollowStepSampleYd", step)
-        self.assertIn("MovePoint(bot->GetMapId(), step.x, step.y, stepGroundZ,", step)
+        self.assertIn("RunDoorPoint(ai, bot, bot->GetMapId(), step.x, step.y, stepGroundZ,", step)
         self.assertNotIn("step.y, bot->GetPositionZ()", step)
 
 

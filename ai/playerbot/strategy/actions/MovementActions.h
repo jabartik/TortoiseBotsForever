@@ -377,7 +377,7 @@ namespace ai
         // replay (which both re-path it) are skipped.
         bool DispatchMovement(TravelPath movePath, bool generatePath, bool masterWalking, bool exactRoute = false,
             bool supportWalkRouteGuard = false, bool travelDispatch = false, bool walkStartRestored = false,
-            std::vector<AoeHazardCircle> const* clouds = nullptr);
+            std::vector<AoeHazardCircle> const* clouds = nullptr, bool leadTrackPath = false);
         std::vector<AoeHazardCircle> const* CloudsForWalk();
         CloudWalk CloudWalkVerdict(std::vector<AoeHazardCircle> const* clouds, float x, float y, float z,
             Unit* target = nullptr);
@@ -433,6 +433,8 @@ namespace ai
         // answer is NORMAL (or an INCOMPLETE that closes the gap); NOPATH, a
         // shortcut and not-using-path refuse. In water, on a transport, flying
         // or dead the checked walk does not apply (false, the caller decides).
+        bool GuardedFollow(Unit* target, float distance, float angle);
+        bool GuardedChase(Unit* target, float distance, float angle);
         bool WalkChecked(const WorldPosition& endPos, bool walk = false, bool checkCloud = true);
         float GetFollowAngle();
         bool Follow(Unit* target, float distance = 0);

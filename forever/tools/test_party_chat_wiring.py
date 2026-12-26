@@ -1116,7 +1116,7 @@ int main()
         page = read(DOC_PARTY_CHAT)
         for needle in ("Drinking", "Ready.", "<name> is down.", "nobody here can raise",
                        ".bot use", "TortoiseBots.PartyChat.Enable", "I will come back from the entrance",
-                       "2026_12_24_18_tortoisebots_party_chat_texts.sql", "loot` behaviour"):
+                       "2026_12_24_18_tortoisebots_party_chat_texts.sql", "`.bot behavior <Name> loot off`"):
             self.assertIn(needle, page, f"docs/play/party-chat.md missing {needle!r}")
         self.assertNotIn("I will raise", page)
         self.assertNotIn("2026_12_24_14_tortoisebots_party_chat_texts.sql", read(DOC_SETTINGS))

@@ -127,8 +127,8 @@ class RunningWalkSupervision(unittest.TestCase):
         self.assertLess(tick.index("ai::StandLeashRouteSupervise(ai, bot);"), tick.index("ai::FightTetherIdleGuardSupervise(ai, bot);"))
         self.assertLess(tick.index("ai::FightTetherIdleGuardSupervise(ai, bot);"), tick.index("SuperviseFightTether(bot, ai, leashWalked);"))
         walk = function_body(orders, "void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)")
-        self.assertIn("MovePointCompat(*bot->GetMotionMaster(), ai::kFightTetherGuardMoveId,", walk)
-        self.assertLess(walk.index("MovePointCompat("), walk.index("ai::FightTetherIdleGuardRemember(ai, bot, wx, wy, wz)"))
+        self.assertIn("RunDoorPoint(ai, bot, ai::kFightTetherGuardMoveId,", walk)
+        self.assertLess(walk.index("RunDoorPoint("), walk.index("ai::FightTetherIdleGuardRemember(ai, bot, wx, wy, wz)"))
         self.assertLess(walk.index("if (!ai::StandLeashWalkBackRemember(ai, bot))"),
                         walk.index("ai::FightTetherIdleGuardRemember(ai, bot, wx, wy, wz)"))
 
@@ -139,7 +139,7 @@ class RunningWalkSupervision(unittest.TestCase):
         gate = sup.index("if (!FightTetherHoldAwaitsWalk(tether))")
         self.assertLess(gate, sup.index("FightTetherHoldTarget(", gate))
         walk = function_body(orders, "void SuperviseFightTether(Player* bot, PlayerbotAI* ai, bool leashWalked)")
-        move = walk.index("MovePointCompat(")
+        move = walk.index("RunDoorPoint(")
         veto = walk.index("ai::StandLeashWalkBackVetoed(")
         remember = walk.index("ai::StandLeashWalkBackRemember(")
         guard = walk.index("ai::FightTetherIdleGuardRemember(")
