@@ -4052,6 +4052,7 @@ struct Run
     // the run once leadOffFloorMs reaches kLeadOffFloorPauseMs, whichever summon site was refused (LeadOffFloorPauseTick).
     bool summonRefusedOffFloor = false;
     std::uint32_t stepIdleMs = 0;
+    std::uint32_t bossDoorGatherMs = 0;
     std::uint32_t playerGatherMs = 0; // a regroup's wait for a living player (RegroupPlayerWait)
     std::uint32_t playerRaiseMs = 0;      // a dead player's wait for a raise (PlayerRaiseTick), and the next walk to him
     std::uint32_t playerRaiseWalkMs = 0;
@@ -8813,6 +8814,7 @@ TB_RUN_FN void ResetStep(Run& r)
     r.standArrivalSendDue = false;
     EnterPhase(r, Phase::Begin);
     r.stepIdleMs = 0;
+    r.bossDoorGatherMs = 0;
     r.routeCapDueMs = 0;
     r.restDue = true;
     r.eatWaitMs = 0;
@@ -43010,16 +43012,40 @@ inline bool StandPullOwnSpawnsDead(const Run& r, const Facts& f, const PlanStep&
     return scanOk;
 }
 
+struct PatrolSpawnRelease
+{
+    const char* reason = nullptr;
+    bool leftAlive = false;
+};
+
+inline PatrolSpawnRelease PatrolPullSpawnRelease(const Run& r, const PackSpawnFact& spawn)
+{
+    if (spawn.poolInactive || !spawn.alive || !spawn.hostile)
+        return {};
+    if (!spawn.engaged && RespawnedSpawnProven(r, spawn.spawnId, spawn.respawnSec, spawn.entry))
+        return {"respawned", false};
+    if (r.unreachable.count(spawn.guid))
+        return {"unreachable", true};
+    if (r.residueOutOfReach.count(spawn.guid))
+        return {"gave up on reaching it", true};
+    return {};
+}
+
 inline bool PatrolPullSpawnPending(const Run& r, const PackSpawnFact& spawn)
 {
-    return !spawn.poolInactive && (spawn.unread ||
+    return !spawn.poolInactive && !PatrolPullSpawnRelease(r, spawn).reason && (spawn.unread ||
         (spawn.alive && spawn.hostile && !r.passed.count(spawn.guid) && !r.patrolGaveUp.count(spawn.guid) &&
          !r.spawnPatrolGaveUp.count(spawn.guid)));
 }
 
+inline bool AbsentPatrolWaitEnabled(const PlanStep& s)
+{
+    return s.kind == PlanStepKind::Pull && s.patrolWaitS.value_or(0) && !(s.flags & ai::kPlanFlagStandPull);
+}
+
 inline bool PatrolPullPending(const Run& r, const Facts& f, const PlanStep& s)
 {
-    if (s.kind != PlanStepKind::Pull || !s.patrolWaitS.value_or(0) || (s.flags & ai::kPlanFlagStandPull))
+    if (!AbsentPatrolWaitEnabled(s))
         return false;
     // A named patrol pull can have no exact spawn match. Its empty scan is only conclusive after a recorded kill.
     if (f.stepPackSpawns.empty())
@@ -43040,13 +43066,13 @@ inline bool WaitForAbsentPatroller(Run& r, const Facts& f, const PlanStep& s, st
         !PatrolPullPending(r, f, s) || StepFightUnitsHold(r, f))
         return false;
     std::uint32_t const capMs = PatrolWaitCapMs(s);
+    std::string missing;
+    for (const PackSpawnFact& spawn : f.stepPackSpawns)
+        if (PatrolPullSpawnPending(r, spawn))
+            missing += (missing.empty() ? "" : ", ") + std::to_string(spawn.entry) + " spawn " +
+                std::to_string(spawn.spawnId) + (spawn.unread ? " (not read)" : "");
     if (r.patrolWaitMs >= capMs)
     {
-        std::string missing;
-        for (const PackSpawnFact& spawn : f.stepPackSpawns)
-            if (PatrolPullSpawnPending(r, spawn))
-                missing += (missing.empty() ? "" : ", ") + std::to_string(spawn.entry) + " spawn " +
-                    std::to_string(spawn.spawnId) + (spawn.unread ? " (not read)" : "");
         std::string const reason = missing.empty() ? "still out of reach after " : missing + " did not come within ";
         r.notCleared.insert(r.step);
         NextStep(r, "patrol skipped: " + reason + std::to_string(capMs / 1000) + " s" + timedOut);
@@ -43054,8 +43080,10 @@ inline bool WaitForAbsentPatroller(Run& r, const Facts& f, const PlanStep& s, st
     }
     r.patrolWaitMs += std::min(dt, capMs - r.patrolWaitMs);
     r.stepIdleMs = dt > r.stepIdleMs ? 0 : r.stepIdleMs - dt;
-    r.note = "waiting for the patroller (" + std::to_string(r.patrolWaitMs / 1000) + " of " +
-        std::to_string(capMs / 1000) + " s)";
+    if (missing.empty())
+        missing = std::to_string(s.entry ? s.entry : s.entries.front());
+    r.note = "waiting for the patroller " + missing + " (" + std::to_string((capMs - r.patrolWaitMs + 999) / 1000) +
+        " s left)";
     return true;
 }
 
@@ -43464,8 +43492,28 @@ inline void CompletePullRowClear(Run& r, const Facts& f, const PlanStep& s, cons
         }
         listedNote += ", " + std::to_string(unread) + " not read, " + std::to_string(pooled) + " not in the pool";
     }
-    NextStep(r, (leftAlive.empty() ? std::string("pack cleared") : "pack skipped, not cleared: " + leftAlive + " left alive") +
-        timedOut + passedNote + nearestNote + spawnNote + recordNote + dropNote + listedNote);
+    std::string patrolReleaseNote;
+    bool patrolLeftAlive = false;
+    if (AbsentPatrolWaitEnabled(s))
+        for (const PackSpawnFact& spawn : f.stepPackSpawns)
+        {
+            PatrolSpawnRelease const release = PatrolPullSpawnRelease(r, spawn);
+            if (!release.reason)
+                continue;
+            patrolReleaseNote += "; " + std::to_string(spawn.entry) + " spawn " + std::to_string(spawn.spawnId) +
+                " " + release.reason;
+            auto const reach = r.residueOutOfReach.find(spawn.guid);
+            if (release.leftAlive && reach != r.residueOutOfReach.end() && !reach->second.empty())
+                patrolReleaseNote += " (" + reach->second + ")";
+            patrolLeftAlive |= release.leftAlive;
+        }
+    if (patrolLeftAlive)
+        r.notCleared.insert(r.step);
+    std::string result = leftAlive.empty() && !patrolLeftAlive ? "pack cleared" : "pack skipped, not cleared";
+    if (!leftAlive.empty())
+        result += ": " + leftAlive + " left alive";
+    NextStep(r, result + timedOut + passedNote + nearestNote + spawnNote + recordNote + dropNote + listedNote +
+        patrolReleaseNote);
     if (armPostClear)
     {
         const PlanStep* const next = Current(r);
@@ -44559,9 +44607,20 @@ inline bool TankFetchTick(Run& r, const Facts& f, std::uint32_t dt, std::string&
     return true;
 }
 
+constexpr std::uint32_t kBossDoorGatherMs = 90000;
+
 inline bool BossDoorOpen(const Facts& f)
 {
     return f.objectReadable && f.objectIsDoor && f.objectState == 1;
+}
+
+inline bool BossDoorBlocksMember(const Facts& f, std::uint32_t door)
+{
+    auto const blocked = [door](const MemberFact& m)
+    {
+        return m.doorWait && m.doorWaitDoor == door;
+    };
+    return f.objectIsDoor && f.objectState == 0 && std::any_of(f.members.begin(), f.members.end(), blocked);
 }
 
 inline bool BossDoorClosedHold(Run& r, const Facts& f, std::uint32_t dt, std::string& order)
@@ -44578,12 +44637,13 @@ inline bool BossDoorClosedHold(Run& r, const Facts& f, std::uint32_t dt, std::st
     }
     r.note = "waiting for boss door " + std::to_string(boss->door) + " to open";
     r.stepIdleMs += dt;
-    if (r.stepIdleMs >= kGatherCapMs)
+    if (!r.bossDoorGatherMs && r.stepIdleMs >= kGatherCapMs && !BossDoorBlocksMember(f, boss->door))
         Pause(r, r.note);
     return true;
 }
 
-inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::string& order)
+inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::string& order,
+    std::uint32_t dt = kTickMs, bool held = false)
 {
     const PlanStep* const boss = BossDoorRow(r);
     if (!boss || f.anyInCombat || f.leadInCombat || (boss == &s && BossDownEvidence(r, f)))
@@ -44592,31 +44652,104 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
     const PlanStep* const point = staging ? &s : (r.step ? &r.plan->steps[r.step - 1] : nullptr);
     if (!point || point->kind != PlanStepKind::Move || point->leg != boss->leg)
     {
-        Pause(r, "boss door " + std::to_string(boss->door) + " has no gathering point inside");
-        return true;
+        if (!held)
+            Pause(r, "boss door " + std::to_string(boss->door) + " has no gathering point inside");
+        return !held;
     }
-    if (FactStep(r) != Current(r) || !BossDoorOpen(f))
+    bool const open = BossDoorOpen(f);
+    if (FactStep(r) != Current(r) || (!open && !r.bossDoorGatherMs && !BossDoorBlocksMember(f, boss->door)))
     {
-        r.note = "waiting for an open read of boss door " + std::to_string(boss->door);
-        return true;
+        if (!held)
+            r.note = "waiting for an open read of boss door " + std::to_string(boss->door);
+        return !held;
     }
     auto const atPoint = [point](float x, float y, float z)
     {
         return ai::PlanDistance(x, y, z, point->x, point->y, point->z) <= kExactArriveYd;
     };
-    bool const botsReady = f.leadAlive && !f.leadFalling && !f.dead && !f.unreadMemberSlots &&
-        f.members.size() == f.alive && atPoint(f.leadX, f.leadY, f.leadZ) &&
-        std::all_of(f.members.begin(), f.members.end(), [&](const MemberFact& m)
-        {
-            return !m.offPlanMap && !m.otherCopy && !m.spirit && !m.airborne && !m.doorWait && atPoint(m.x, m.y, m.z);
-        });
-    bool const playersReady = std::all_of(f.players.begin(), f.players.end(), [&](const PlayerFact& p)
+    auto const botAtPoint = [&](const MemberFact& m)
+    {
+        return !m.offPlanMap && !m.otherCopy && !m.spirit && !m.airborne && !m.doorWait && atPoint(m.x, m.y, m.z);
+    };
+    auto const playerAtPoint = [&](const PlayerFact& p)
     {
         return p.online && p.alive && p.onMap && !p.otherCopy && !p.transferring && atPoint(p.x, p.y, p.z);
-    });
+    };
+    bool const leadReady = f.leadAlive && !f.leadFalling && atPoint(f.leadX, f.leadY, f.leadZ);
+    bool const botsReady = leadReady && !f.dead && !f.unreadMemberSlots && f.members.size() == f.alive &&
+        std::all_of(f.members.begin(), f.members.end(), botAtPoint);
+    bool const playersReady = std::all_of(f.players.begin(), f.players.end(), playerAtPoint);
+    std::string const door = "boss door " + std::to_string(boss->door);
     if (!botsReady || !playersReady)
     {
-        r.note = "gathering the party inside boss door " + std::to_string(boss->door);
+        std::string missing;
+        auto const add = [&](const std::string& name, const std::string& why, const std::string& where)
+        {
+            missing += (missing.empty() ? "" : ", ") + (name.empty() ? "unnamed member" : name) +
+                " (" + why + (where.empty() ? "" : ", " + where) + ")";
+        };
+        auto const place = [&](float x, float y, float z)
+        {
+            float const dz = z - point->z;
+            return Num(ai::PlanDistance(x, y, z, point->x, point->y, point->z)) + " yd from the gathering point, " +
+                Num(std::fabs(dz)) + (dz < 0.0f ? " yd below" : " yd above");
+        };
+        bool leadListed = false;
+        for (const MemberFact& m : f.members)
+        {
+            bool const lead = !m.name.empty() && m.name == f.carrier;
+            if (botAtPoint(m) && (!lead || leadReady))
+                continue;
+            leadListed |= lead;
+            auto const still = r.still.find(m.name);
+            bool const walking = lead ? f.leadMoving : r.bossDoorGatherMs && still != r.still.end() && !still->second.ms;
+            std::string const why = m.spirit ? "dead"
+                : m.doorWait ? "on the other side of shut door " + std::to_string(m.doorWaitDoor)
+                : m.offPlanMap ? "outside the instance" : m.otherCopy ? "in another copy"
+                : m.airborne || (lead && f.leadFalling) ? "in the air" : walking ? "walking" : "standing";
+            add(m.name, why, m.offPlanMap || m.otherCopy ? "position unavailable" : place(m.x, m.y, m.z));
+        }
+        for (const std::string& name : f.deadNames)
+        {
+            leadListed |= !name.empty() && name == f.carrier;
+            auto const body = std::find_if(f.rezMembers.begin(), f.rezMembers.end(), [&](const auto& m)
+            {
+                return m.name == name && m.dead && m.placed && m.corpseYd < 1000.0f;
+            });
+            bool const absent = std::find(f.absentNames.begin(), f.absentNames.end(), name) != f.absentNames.end();
+            add(name, absent ? "out of the world" : "dead",
+                body == f.rezMembers.end() ? "position unavailable" : place(body->bodyX, body->bodyY, body->bodyZ));
+        }
+        if (!leadReady && !leadListed)
+            add(f.carrier.empty() ? "lead bot" : f.carrier,
+                !f.leadAlive ? "dead" : f.leadFalling ? "in the air" : f.leadMoving ? "walking" : "standing",
+                f.leadAlive ? place(f.leadX, f.leadY, f.leadZ) : "position unavailable");
+        for (const PlayerFact& p : f.players)
+            if (!playerAtPoint(p))
+            {
+                bool const placed = p.online && p.onMap && !p.otherCopy && !p.transferring;
+                add(p.name, !p.online ? "offline" : !p.alive ? "dead" : "away",
+                    placed ? place(p.x, p.y, p.z) : "position unavailable");
+            }
+        if (f.unreadMemberSlots || f.members.size() != f.alive || f.dead > f.deadNames.size())
+            add("unread party members", "names or positions unavailable", "");
+
+        r.bossDoorGatherMs += std::min(dt, kBossDoorGatherMs - r.bossDoorGatherMs);
+        std::uint32_t const leftMs = kBossDoorGatherMs - r.bossDoorGatherMs;
+        if (!leftMs)
+        {
+            Pause(r, "the party did not gather inside " + door + " within " +
+                std::to_string(kBossDoorGatherMs / 1000) + " s: " + missing);
+            if (order.compare(0, 4, "stay") != 0)
+                order.clear();
+            return true;
+        }
+        r.note = "gathering inside " + door + ": waiting for " + missing + " (" +
+            std::to_string((leftMs + 999) / 1000) + " s left)";
+        if (!open)
+            r.note += f.objectIsDoor && f.objectState == 0 ? ", boss door shut" : ", waiting for an open door read";
+        if (held || !open)
+            return true;
         if (!botsReady && (r.phase != Phase::Gather || r.phaseMs >= kWalkRetryMs))
         {
             float const bossYd = ai::PlanDistance(point->x, point->y, point->z, f.bossWakeX, f.bossWakeY, f.bossWakeZ);
@@ -44628,6 +44761,14 @@ inline bool BossDoorGatherTick(Run& r, const Facts& f, const PlanStep& s, std::s
             EnterPhase(r, Phase::Gather);
             order = WithStayRange(MoveOrder(point->x, point->y, point->z, false), kExactStayRangeYd);
         }
+        return true;
+    }
+    r.bossDoorGatherMs = 0;
+    if (held)
+        return false;
+    if (!open)
+    {
+        r.note = "waiting for an open read of " + door;
         return true;
     }
     if (r.phase == Phase::Gather)
@@ -44718,7 +44859,7 @@ inline void FightStep(Run& r, const Facts& f, const PlanStep& s, const std::vect
     // TortoiseBots.Run.BossDeadNeedsRecord: his body is there but not yet proof.
     if (BossFallHold(r, f, s, dt))
         return;
-    if (s.kind == PlanStepKind::Boss && BossDoorGatherTick(r, f, s, order))
+    if (s.kind == PlanStepKind::Boss && BossDoorGatherTick(r, f, s, order, dt))
         return;
     // The last fight ended with its outcome still pending (the grace watches a low-health enemy or a runner): no new
     // pull goes out, the count's own re-pull included, until the grace settles it (a kill, or the round it holds).
@@ -62044,9 +62185,11 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
         ClearLootAheadRespawnedGuids(r, raw);
     const Facts& base = *facts;
     BossFallTick(r, base, dt);
+    PlanStep const* pointUse = Current(r);
+    if (r.bossDoorGatherMs && pointUse && pointUse->kind == PlanStepKind::Boss && BossDownEvidence(r, base))
+        r.bossDoorGatherMs = 0;
     // A summoned creature can appear and die entirely during combat.
     // Capture proof before any combat, task-busy or regroup early return.
-    PlanStep const* pointUse = Current(r);
     if (raw.proofRead && raw.proofUp && pointUse && pointUse == FactStep(r) &&
         pointUse->kind == PlanStepKind::UseItem && pointUse->openProof)
         r.itemProofStep = r.step;
@@ -62234,7 +62377,9 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
     r.standHoldWalkWhy.clear();
     r.standHoldRecallOrder.clear();
     r.standHoldRecallWhy.clear();
-    if (BossDoorClosedHold(r, f, dt, order) || GateHoldTick(r, f, order, dt))
+    PlanStep const* const stepBeforeBody = Current(r);
+    bool const doorHeld = BossDoorClosedHold(r, f, dt, order) || GateHoldTick(r, f, order, dt);
+    if (doorHeld)
     {
         r.runMs += dt;
         r.noPathBack.phase = NoPathBack::StepPhase::Idle;
@@ -62275,6 +62420,14 @@ TB_RUN_FN std::string Tick(Run& r, const Facts& raw, std::uint32_t dt = kTickMs,
             r.runMs += dt; // the run's clock goes on while the step holds the tick
         else
             order = TickBodyGuarded(r, f, dt, lines, combatForRounds);
+    }
+    // Gate and resurrection orders keep their priority while the gathering point still waits for the same party.
+    if (r.state == State::Running && Current(r) == stepBeforeBody && BossDoorRow(r) &&
+        (doorHeld || (r.regroup && (f.dead || r.bossDoorGatherMs) && !WipeReturnInFlight(r))))
+    {
+        if (doorHeld)
+            UpdateStill(r, f, dt);
+        BossDoorGatherTick(r, f, *stepBeforeBody, order, dt, true);
     }
     // TortoiseBots.Run.FollowShutDoorWaitSec: with a member at a shut gate a fight goes on, no new pull follows it.
     if (GateWaiter(f) && order.compare(0, 4, "pull") == 0)
@@ -66734,7 +66887,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     // cap (kRestCapMs, 3 x that for a full-flag row under RestCapExtend), so several rests in one step cannot pause
     // it on the step's idle ceiling.
     // A hold for a real player (PlayerHoldNote) is not idle time either: it ends by itself when he is back.
-    if (!r.walkBack && r.phase != Phase::Rest && PlayerHoldNote(r, f, *s).empty())
+    if (!r.walkBack && !r.bossDoorGatherMs && r.phase != Phase::Rest && PlayerHoldNote(r, f, *s).empty())
         r.stepIdleMs += dt;
     // An escort guard that holds a rest-phase tick never reaches the rest gate below, so its rest cap cannot end that
     // rest: the guard counts those ticks into stepIdleMs, and the ceiling is the step's or the rest cap, whichever is
@@ -67293,6 +67446,8 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
                 return order;
             }
             r.note = playerHold;
+            if (r.bossDoorGatherMs)
+                BossDoorGatherTick(r, f, *s, order, dt, true);
             return order;
         }
         r.playerHoldMs = 0;
@@ -67347,7 +67502,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
     {
         case PlanStepKind::Move:
         case PlanStepKind::MoveDirect:
-            if (s->kind != PlanStepKind::Move || !BossDoorGatherTick(r, f, *s, order))
+            if (s->kind != PlanStepKind::Move || !BossDoorGatherTick(r, f, *s, order, dt))
                 MoveStep(r, f, *s, dt, order);
             break;
         case PlanStepKind::Pull:

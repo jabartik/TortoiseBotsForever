@@ -28,9 +28,9 @@ relates_to:
 | Kind | What happened | `why` | `step` | `unit` | How to read it |
 | --- | --- | --- | --- | --- | --- |
 | `start` | A run started. | Plan name and, for a player-led run or guide, its mode and commander. | Starting row | Plan entry | Normal |
-| `step` | The run advanced, or recorded a row it left uncleared. | Previous row's end note or a `not-cleared` reason. | Entered row, or row left uncleared | Plan entry | Normal. Look at it if a row was left uncleared |
+| `step` | The run advanced, or recorded a row it left uncleared. | Previous row's end note or a `not-cleared` reason. Patrol steps name any unreachable, abandoned or proven respawned enemy that was left behind. | Entered row, or row left uncleared | Plan entry | Normal. Look at it if a row was left uncleared |
 | `replan` | The run reloaded its plan and restarted. | Change count and restart step. | Restart row | — | Normal |
-| `pause` | The run paused. | Pause code or the run's reason. | Current | Plan entry | Look at it |
+| `pause` | The run paused. | Pause code or the run's reason. A boss-door gather timeout lists the missing members, their states, and their distances and height differences when known. | Current | Plan entry | Look at it |
 | `resume` | The run returned to running. | Empty. | Current | Plan entry | Normal |
 | `roster` | A member left the run's roster. | Member, reason, and that the run no longer orders it. | — | — | Look at it |
 | `left` | A member left the world. | Member that logged out or disconnected. | Current | Plan entry | Look at it |
