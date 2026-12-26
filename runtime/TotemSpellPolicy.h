@@ -1,7 +1,6 @@
 #pragma once
 
-// What a bot casts at a hostile totem, and what it crowd-controls (issue #999:
-// Zul'Farrak's Greater Healing Ward 8179 is a totem).
+// What a bot casts at a hostile totem, and what it crowd-controls.
 //
 // The spell rule mirrors the core exactly: Totem::IsImmuneToSpellEffect in
 // tortoise-wow src/game/Objects/Totem.cpp:190-235. A totem is immune, effect
