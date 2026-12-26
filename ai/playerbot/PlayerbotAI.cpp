@@ -2164,11 +2164,12 @@ void PlayerbotAI::NotePlayerPull(Player* leader, Unit* target)
 {
     if (isWaiting || !bot->IsAlive() || !IsTank(bot) || !bot->IsWithinDistInMap(target, sPlayerbotAIConfig.sightDistance) ||
         !bot->IsValidAttackTarget(target) || !TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty() ||
-        PlayerPullTarget())
+        PlayerPullTarget() || playerPullTarget_ == target->GetGUID())
         return;
 
     playerPullLeader_ = leader->GetGUID();
     playerPullTarget_ = target->GetGUID();
+    playerPullStartedMs_ = WorldTimer::getMSTime();
     playerPullChanged_ = true;
 }
 
@@ -2196,6 +2197,10 @@ Unit* PlayerbotAI::PlayerPullTarget()
         playerPullTarget_.Clear();
         return nullptr;
     }
+
+    // Keep the expired target so another hit on it cannot restart its priority.
+    if (!ai::PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime()))
+        return nullptr;
 
     ai::TankWatchFacts watch;
     watch.tank = IsTank(bot);

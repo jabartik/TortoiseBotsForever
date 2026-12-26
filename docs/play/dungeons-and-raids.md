@@ -33,7 +33,8 @@ A bot party on **ForeverCore** fights with the same class AI it uses in the open
 
 ## Pulling
 
-When you open a dungeon fight while your tank is out of combat, it gives the enemy you hit priority until it lands a hit.
+When you open a dungeon fight while your tank is out of combat, it gives the enemy you hit priority for up to eight seconds.
+That priority ends when the tank hits it. An enemy attacking a healer goes first if your opening target threatens no healer.
 Attack orders and marks take precedence.
 
 | You want | Order | What happens |

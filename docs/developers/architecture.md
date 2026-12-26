@@ -223,6 +223,7 @@ attacks until the tank returns and an enemy reaches the fight point, or until th
 The healer can cast support during the hold.
 
 The tank remembers the enemy the player opened on and wakes before its action delay expires.
+The opening priority lasts at most eight seconds and yields to a valid enemy attacking the healer.
 
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
 

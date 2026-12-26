@@ -1520,8 +1520,12 @@ bool HasNoAuraTrigger::IsActive()
 bool TankAssistTrigger::IsActive()
 {
     if (Unit* const opened = ai->PlayerPullTarget())
-        if (AI_VALUE(Unit*, "tank target") == opened && AI_VALUE(Unit*, "current target") != opened)
+    {
+        Unit* const tankTarget = AI_VALUE(Unit*, "tank target");
+        if (tankTarget != AI_VALUE(Unit*, "current target") &&
+            (tankTarget == opened || PlayerOpeningYieldsToHealer(ai, opened, tankTarget)))
             return true;
+    }
 
     if (!AI_VALUE(bool, "has attackers"))
         return false;

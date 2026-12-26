@@ -60,6 +60,14 @@ int main()
     CHECK(!TankWatchesPlayers(f));
     std::cout << "  [PASS] only a free tank watches the players\n";
 
+    CHECK(ai::PlayerOpeningPriorityActive(100, 8099));
+    CHECK(!ai::PlayerOpeningPriorityActive(100, 8100));
+    CHECK(ai::PlayerOpeningPriorityActive(UINT32_MAX - 1, 1));
+    CHECK(ai::PlayerOpeningYieldsToHealer(0, 2));
+    CHECK(ai::PlayerOpeningYieldsToHealer(1, 2));
+    CHECK(!ai::PlayerOpeningYieldsToHealer(1, 1));
+    CHECK(!ai::PlayerOpeningYieldsToHealer(2, 2));
+
     PlayerAttackerFacts enemy;
     enemy.alive = true;
     enemy.hostile = true;

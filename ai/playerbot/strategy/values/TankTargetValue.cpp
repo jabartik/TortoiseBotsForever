@@ -12,6 +12,7 @@
 #include "playerbot/BossPlanTarget.h"   // DamageDealerRefusal
 #include "playerbot/strategy/actions/PatchwerkSoakerActions.h"
 #include "playerbot/policy/combat/AttackerOfNonTankPolicy.h"
+#include "playerbot/policy/combat/TankPlayerPullPolicy.h"
 #include "PossibleAttackTargetsValue.h"
 #include "AttackersValue.h"
 #include "playerbot/ServerFacade.h"
@@ -238,6 +239,12 @@ bool ai::HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* fo
     return HeldBossTankMayTake(facts);
 }
 
+bool ai::PlayerOpeningYieldsToHealer(PlayerbotAI* ai, Unit* opened, Unit* candidate)
+{
+    Player* const bot = ai->GetBot();
+    return PlayerOpeningYieldsToHealer(LooseAddVictimRank(ai, bot, opened), LooseAddVictimRank(ai, bot, candidate));
+}
+
 // mod-playerbots FindTankTargetSmartStrategy (a63c6b67, refined by 0a76fc1d):
 // bucket attackers by GetIntervalLevel instead of a flat lowest-threat
 // tournament. Loose mobs (nothing held) come first so adds get picked up;
@@ -246,8 +253,8 @@ bool ai::HeldBossLetsTankTake(PlayerbotAI* ai, Player* bot, Unit* boss, Unit* fo
 class FindTankTargetSmartStrategy : public FindNonCcTargetStrategy
 {
 public:
-    FindTankTargetSmartStrategy(PlayerbotAI* ai, Unit* heldBoss = nullptr) : FindNonCcTargetStrategy(ai),
-        heldBoss(heldBoss) {}
+    FindTankTargetSmartStrategy(PlayerbotAI* ai, Unit* heldBoss = nullptr, Unit* opening = nullptr)
+        : FindNonCcTargetStrategy(ai), heldBoss(heldBoss), opening(opening) {}
 
 public:
     virtual void CheckAttacker(Unit* attacker, ThreatManager* /*threatManager*/) override
@@ -256,6 +263,10 @@ public:
         AiObjectContext* context = ai->GetAiObjectContext();
 
         if (!attacker || !attacker->IsAlive())
+            return;
+
+        if (opening && (!PlayerOpeningYieldsToHealer(ai, opening, attacker) ||
+            attacker->IsImmunedToDamage(SPELL_SCHOOL_MASK_ALL) || AttackersValue::IsKeepoutSetAside(attacker, bot)))
             return;
 
         // The tank keeps the boss's place while a possessed party member is being broken free: the damage dealers
@@ -395,6 +406,7 @@ public:
 
 private:
     Unit* const heldBoss;
+    Unit* const opening;
 
 public:
     // An enemy the tank leaves alone: a protected CC mark, or one crowd-controlled now.
@@ -765,7 +777,12 @@ Unit* TankTargetValue::Calculate()
         {
             strategy.CheckAttacker(opened, &sServerFacade.GetThreatManager(opened));
             if (strategy.GetResult())
+            {
+                FindTankTargetSmartStrategy healerTargets(ai, heldBoss, opened);
+                if (Unit* const healerTarget = FindTarget(&healerTargets))
+                    return pick(healerTarget, targetchange::TargetPick::TankPick);
                 return pick(opened, targetchange::TargetPick::TankPick);
+            }
         }
     }
     if (Unit* target = FindTarget(&strategy))

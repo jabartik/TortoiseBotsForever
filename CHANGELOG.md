@@ -4,7 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
-- In dungeons you lead, the tank reacts to the enemy you hit first and gives it priority until it lands a hit.
+- In dungeons you lead, the tank gives the enemy you hit first up to eight seconds of priority, ending when the tank hits it.
+- The tank gives an enemy attacking a healer priority over a different opening target that threatens no healer.
 - Four dungeon route updates clear false skip notices when the database already has the shipped routes.
 - A player order given before a guide's door-opening walk takes priority over the walk.
 - A bot opening a door for the player-tank guide waits if a party member starts fighting in the same instance.

@@ -115,9 +115,31 @@ class PlayerOpenedTargetWiring(unittest.TestCase):
         self.assertLess(calc.index("pickMark(rti)"), calc.index("ai->PlayerPullTarget()"))
         self.assertLess(calc.index("strategy.CheckAttacker(opened,"), calc.index("FindTarget(&strategy)"))
         assist = ASSIST.split("bool TankAssistTrigger::IsActive()", 1)[1].split("\n}", 1)[0]
-        self.assertIn('AI_VALUE(Unit*, "tank target") == opened', assist)
-        self.assertIn('AI_VALUE(Unit*, "current target") != opened', assist)
+        self.assertIn("tankTarget == opened", assist)
+        self.assertIn('tankTarget != AI_VALUE(Unit*, "current target")', assist)
         self.assertLess(assist.index("ai->PlayerPullTarget()"), assist.index('if (!AI_VALUE(bool, "has attackers"))'))
+
+    def test_the_tank_checks_for_a_valid_healer_enemy_before_picking_the_opening(self):
+        calc = TANK_TARGET.split("Unit* TankTargetValue::Calculate()", 1)[1]
+        self.assertIn("FindTarget(&healerTargets)", calc)
+        self.assertLess(calc.index("FindTarget(&healerTargets)"), calc.index("return pick(opened,"))
+        self.assertIn("healerTargets(ai, heldBoss, opened)", calc)
+        check = TANK_TARGET.split("class FindTankTargetSmartStrategy", 1)[1].split("bool IsBetter(", 1)[0]
+        self.assertIn("!PlayerOpeningYieldsToHealer(ai, opening, attacker)", check)
+        self.assertLess(check.index("SkipsCrowdControlledTarget(ai, attacker)"), check.index("result = attacker;"))
+
+    def test_the_tank_can_leave_the_opened_enemy_to_help_the_healer_before_its_first_hit(self):
+        assist = ASSIST.split("bool TankAssistTrigger::IsActive()", 1)[1].split("\n}", 1)[0]
+        self.assertIn("PlayerOpeningYieldsToHealer(ai, opened, tankTarget)", assist)
+        self.assertLess(assist.index("PlayerOpeningYieldsToHealer(ai, opened, tankTarget)"),
+                        assist.index("TankPeelsToLooseAdd("))
+
+    def test_the_opening_expires_without_renewal_from_more_hits_on_that_enemy(self):
+        record = ENGINE.split("void PlayerbotAI::NotePlayerPull(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("playerPullTarget_ == target->GetGUID()", record)
+        self.assertLess(record.index("playerPullTarget_ == target->GetGUID()"), record.index("playerPullStartedMs_ ="))
+        read = ENGINE.split("Unit* PlayerbotAI::PlayerPullTarget()", 1)[1].split("\n}", 1)[0]
+        self.assertIn("PlayerOpeningPriorityActive(playerPullStartedMs_, WorldTimer::getMSTime())", read)
 
 
 class HeldTankStays(unittest.TestCase):

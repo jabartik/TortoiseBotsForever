@@ -1528,6 +1528,7 @@ protected:
     bool isWaiting = false;
     ObjectGuid playerPullLeader_;
     ObjectGuid playerPullTarget_;
+    uint32 playerPullStartedMs_ = 0;
     bool playerPullChanged_ = false;
     void UpdatePlayerPull();
     // #1296: the channel WaitForSpellCast put the AI to sleep for (0: no channel wait). The sleep is the channel's full
