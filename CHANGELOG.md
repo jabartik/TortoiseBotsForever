@@ -14,8 +14,6 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - A group finder listing you took down no longer keeps you from queuing with `.bot lfg join` after its last bot left (#1319).
 
-- `doquest` followed by words with no quest number in them is now refused; before, it cleared the bot's quest focus and ended its trip (#1319).
-
 - A bot's quest list no longer counts a quest it cannot show (#1319).
 
 - Changing a bot's formation is safe also when the new one looks at the present place.

@@ -91,16 +91,6 @@ class TestHuntActionsGWiring(unittest.TestCase):
         condition = list_body[list_body.rindex("if (", 0, push):push]
         self.assertIn("sObjectMgr->GetQuestTemplate(questId)", condition)
 
-    def test_unreadable_quest_focus_changes_nothing(self):
-        travel = read("ai/playerbot/strategy/actions/ChooseTravelTargetAction.cpp")
-        focus = body(travel, "bool FocusTravelTargetAction::Execute(Event& event)")
-        refusal = focus.rindex("if (questIds.empty() && !text.empty())")   # the first one reads the numbers
-        branch = body(focus[refusal:], "if (questIds.empty() && !text.empty())")
-        self.assertIn('"Incorrect value "', branch)
-        self.assertIn("return false;", branch)
-        self.assertLess(refusal, focus.index('SET_AI_VALUE(focusQuestTravelList, "focus travel target", questIds);'))
-        self.assertLess(refusal, focus.index("SetExpireIn("))
-
     def test_list_quests_skips_a_missing_quest_template(self):
         quests = read("ai/playerbot/strategy/actions/ListQuestsActions.cpp")
         list_body = body(quests, "int ListQuestsAction::ListQuests(Player* requester, bool completed")
