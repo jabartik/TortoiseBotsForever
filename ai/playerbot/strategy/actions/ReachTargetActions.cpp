@@ -62,6 +62,7 @@
 #include <cstring>
 #include <list>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -2968,8 +2969,10 @@ void NoteRunWalkWait(PlayerbotAI* ai, Player* bot, DoorWatch::NearDoor const& sp
     else
     {
         float const yd = FollowDoorWait::DistanceToDoor(world.Self(), spot);
+        bool const reportExpiry = bot->GetMap()->IsRaid() ||
+            bot->GetGUID() != TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot);
         bool const waiting = FollowDoorWait::VetoHolds(wait, bot->GetName(), spot,
-            FollowDoorWait::VetoWaitMs(sec), nowMs, ended, yd);
+            FollowDoorWait::VetoWaitMs(sec), nowMs, ended, yd, reportExpiry);
         if (waiting && !fighting && FollowDoorWait::Eligible(gate))
         {
             auto const track = world.LeadTrack();
@@ -3082,14 +3085,18 @@ bool ai::FollowShutDoorWaitBeforeFollow(PlayerbotAI* ai, Player* bot, float x, f
     if (!memory || !bot || !bot->IsInWorld() || !bot->IsAlive())
         return false;
     FollowDoorWait::Point const dest{x, y, z};
-    FollowDoorWorld world{bot, *memory, ai->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get(), &dest};
+    Unit* const target = ai->GetAiObjectContext()->GetValue<Unit*>("follow target")->Get();
+    std::optional<FollowDoorWait::Point> goal;
+    if (!target || x != target->GetPositionX() || y != target->GetPositionY() || z != target->GetPositionZ())
+        goal = dest;
+    FollowDoorWorld world{bot, *memory, target, &dest};
     std::vector<FollowDoorWait::Ending> ended;
     std::uint32_t const nowMs = WorldTimer::getMSTime();
     FollowDoorWait::Gate const gate = FollowDoorGateOf(bot, sec);
     FollowDoorWait::Memory& door = memory->followShutDoor;
     FollowDoorUpdateRound(ai, bot, door, nowMs, gate.waitMs);
     FollowDoorWait::Action const action = FollowDoorWait::BeforeFollow(door, gate,
-        bot->GetName(), FollowDoorInFight(bot), nowMs, world, ended);
+        bot->GetName(), FollowDoorInFight(bot), nowMs, world, ended, goal);
     FollowDoorNotes(bot, ended);
     if ((door.roundLaunch || door.roundSplineId || door.roundSend) &&
         FollowDoorWait::Free(door.state, bot->GetName(), door.roundSpot.entry))
@@ -3149,14 +3156,17 @@ void ai::FollowShutDoorWaitNet(PlayerbotAI* ai, Player* bot)
 {
     std::int32_t const sec = TortoiseBots::run::tuning::FollowShutDoorWaitSec();
     bool const steps = TortoiseBots::run::tuning::OwnStepsShutDoorsOn();
-    if (sec <= 0 && !steps)
-        return;
+    bool const disabled = sec <= 0 && !steps;
     LastMovement* const memory = FollowDoorMemoryOf(ai);
     if (!memory || !bot || !bot->IsInWorld())
         return;
+    FollowDoorWait::Memory& door = memory->followShutDoor;
+    if (disabled && door.state.entries.empty() && !door.roundSplineId && !door.pointSplineId &&
+        !door.netMs && !door.routeMs && !memory->ownStepDoorAsk.has && memory->ownStepDoorLog.empty() &&
+        memory->runDoorAction == "move")
+        return;
     std::uint32_t const nowMs = WorldTimer::getMSTime();
     FollowDoorWait::Gate const gate = FollowDoorGateOf(bot, sec);
-    FollowDoorWait::Memory& door = memory->followShutDoor;
     std::vector<FollowDoorWait::Ending> ended;
     if (!bot->IsAlive() || !FollowDoorWait::Eligible(gate))
     {
@@ -3174,7 +3184,8 @@ void ai::FollowShutDoorWaitNet(PlayerbotAI* ai, Player* bot)
         if (door.roundSplineId)
             TortoiseBots::run::NoteGateWait(bot, FollowDoorRoundNote(bot, door,
                 !bot->IsAlive() ? "dead" : bot->IsBeingTeleported() ? "teleport" : "cancelled"));
-        FollowDoorWait::StandDown(door, bot->GetName(), bot->IsAlive(), keep, nowMs, world, ended);
+        FollowDoorWait::StandDown(door, bot->GetName(), bot->IsAlive(), keep, nowMs, world, ended,
+            disabled ? FollowDoorWait::Why::Disabled : FollowDoorWait::Why::RunEnded);
         FollowDoorNotes(bot, ended);
         return;
     }
@@ -3308,7 +3319,7 @@ ai::FollowShutDoorWalkScope::~FollowShutDoorWalkScope()
         memory->followShutDoor.pointSplineId = bot->movespline->GetId();
 }
 
-std::vector<std::string> ai::FollowShutDoorEndRun(Player* bot, std::uint32_t nowMs)
+std::vector<std::string> ai::FollowShutDoorEndRun(Player* bot)
 {
     std::vector<std::string> out;
     if (!bot)
@@ -3327,7 +3338,8 @@ std::vector<std::string> ai::FollowShutDoorEndRun(Player* bot, std::uint32_t now
     if (memory->followShutDoor.roundSplineId)
         out.push_back(FollowDoorRoundNote(bot, memory->followShutDoor, "run ended"));
     std::vector<FollowDoorWait::Ending> ended;
-    FollowDoorWait::EndAll(memory->followShutDoor, bot->GetName(), FollowDoorWait::Why::RunEnded, nowMs, ended);
+    FollowDoorWait::EndAll(memory->followShutDoor, bot->GetName(), FollowDoorWait::Why::RunEnded,
+        WorldTimer::getMSTime(), ended);
     for (FollowDoorWait::Ending const& e : ended)
         out.push_back(FollowDoorWait::EventText(bot->GetName(), e.door, e.waitedMs, e.why));
     return out;

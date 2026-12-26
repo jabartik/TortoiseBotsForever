@@ -166,6 +166,9 @@ In a run with a real player, the run says in your chat when the lead bot dies or
 <a id="run-leader"></a>
 ## The run leader
 
+At a marked boss door, members confirmed inside count within normal gathering distance.
+If the boss is down, the door gather ends on the approach step or the boss step.
+
 The run leader walks a stored dungeon plan with your party. Players use it with `.bot run` in the game chat:
 
 ```text

@@ -140,15 +140,48 @@ class Glue(unittest.TestCase):
         stop = function_body(run, r"StopOutcome StopRun\(RunRec& rec,")
         self.assertIn("Finish(rec,", stop)
         finish = function_body(run, r"uint32 Finish\(RunRec& rec,")
-        self.assertIn("ai::FollowShutDoorEndRun(bot, nowMs)", finish)
+        self.assertIn("ai::FollowShutDoorEndRun(bot)", finish)
 
-    def test_key_zero_returns_first_and_lead_never_asks(self):
+    def test_door_wait_end_uses_the_wait_clock(self):
+        end = function_body(read(REACH), r"std::vector<std::string> ai::FollowShutDoorEndRun\(")
+        self.assertIn("WorldTimer::getMSTime()", end)
+        self.assertIn("ai::FollowShutDoorEndRun(bot)", read(RUN))
+
+    def test_a_raise_stop_has_a_separate_refusal_marker(self):
+        policy = read(POLICY)
+        raise_walk = function_body(policy, r"inline bool RaisedWalkTick\(")
+        self.assertIn("w.order.clear()", raise_walk)
+        self.assertNotIn('order = w.order = "stay"', raise_walk)
+
+    def test_shut_gate_blocks_pull_before_accounting(self):
+        policy = read(POLICY)
+        pull = function_body(policy, r"inline void PullUnit\(")
+        self.assertIn("GateBlocksPull(", pull[:pull.index("++tries")])
+        fight = function_body(policy, r"inline void FightStep\(")
+        self.assertIn("GateBlocksPull(", fight[:fight.index("++r.fruitlessPulls")])
+
+    def test_disabled_keys_still_clear_existing_waits(self):
+        net = function_body(read(REACH), r"void ai::FollowShutDoorWaitNet\(")
+        self.assertIn("disabled ? FollowDoorWait::Why::Disabled", net)
+        self.assertIn("FollowDoorWait::StandDown(", net)
+
+    def test_lead_veto_expiry_is_quiet(self):
+        wait = function_body(read(REACH), r"void NoteRunWalkWait\([^;]+?\)\s*\{")
+        self.assertIn("bot->GetGUID() != TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot)", wait)
+        self.assertIn("ended, yd, reportExpiry", wait)
+
+    def test_formation_goal_reaches_the_wait_policy(self):
+        before = function_body(read(REACH), r"bool ai::FollowShutDoorWaitBeforeFollow\(")
+        self.assertIn("world, ended, goal", before)
+        self.assertIn("e.goal ? world.PathTo(*e.goal) : world.WayToLead()", read(PURE))
+
+    def test_key_zero_skips_new_waits_and_lead_never_asks(self):
         reach = read(REACH)
         before = function_body(reach, r"bool ai::FollowShutDoorWaitBeforeFollow\(PlayerbotAI\* ai, Player\* bot, float x, float y, float z\)\s*\{")
         net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
         wait_of = function_body(reach, r"bool ai::FollowShutDoorWaitOf\(Player\* bot, TortoiseBots::DoorWatch::NearDoor\* spot\)\s*\{")
         gate = function_body(reach, r"FollowDoorWait::Gate FollowDoorGateOf\(Player\* bot, std::int32_t sec\)\s*\{")
-        for body in (before, net, wait_of):
+        for body in (before, wait_of):
             key = body.index("FollowShutDoorWaitSec()")
             state = body.index("FollowDoorMemoryOf")
             self.assertLess(key, state)
@@ -218,7 +251,7 @@ class Glue(unittest.TestCase):
         note = function_body(reach, r"void NoteRunRouteDoorVeto\(")
         self.assertRegex(note, r"if \(recover\)\s*NoteRunWalkWait\(ai, bot, spot, action, nowMs\);")
         net = function_body(reach, r"void ai::FollowShutDoorWaitNet\(PlayerbotAI\* ai, Player\* bot\)\s*\{")
-        self.assertIn("if (sec <= 0 && !steps)", net)
+        self.assertIn("disabled && door.state.entries.empty()", net)
         self.assertIn("FollowDoorWait::StandDown(", net)
         self.assertNotIn("FollowDoorWait::EndAll(", net)
 
@@ -375,7 +408,7 @@ class Glue(unittest.TestCase):
         self.assertIn("ReadGateWaitFacts(rec, lead, facts, nowMs)", run)
         self.assertIn('Note(*rec, nowMs, "gate-wait", int32(rec->run.step), note.text)', run)
         self.assertIn("DrainDoorWaitNotes()", run)
-        self.assertIn("FollowShutDoorEndRun(bot, nowMs)", run)
+        self.assertIn("FollowShutDoorEndRun(bot)", run)
         self.assertNotIn('"door-wait"', run)
         policy = function_body(read(POLICY), r"TB_RUN_FN std::string Tick\(")
         self.assertIn("r.doorWaitStatus = DoorWaitStatusText(raw)", policy)

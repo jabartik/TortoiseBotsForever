@@ -333,6 +333,11 @@ void SetReturnGateReader(Player* lead, DungeonRun::Facts& f)
     };
 }
 
+DoorWatch::DoorBox ReadBossDoorBox(GameObject const& door)
+{
+    return door.m_model ? ReadDoorBox(*door.m_model) : DoorWatch::DoorBox{};
+}
+
 void DoorWatchTick(RunRec& rec, uint32 nowMs)
 {
     DoorWatch::State& state = rec.doorWatch;

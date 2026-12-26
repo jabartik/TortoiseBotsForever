@@ -15,16 +15,16 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
-- Only pulls at enemies still alive in the planned pack spend retries. Resting, regrouping or pausing keeps the try.
-- After fighting only extra enemies, the party tries the planned pack again once it is ready.
-- A step pauses if it needs another pull after 20 orders, including orders that were interrupted or refused.
-- Pulls settle after the window for late deaths, and a confirmed kill or fewer enemies left resets the failed-pull count.
-- When failed pulls leave the planned pack unchanged, the run names the targets it tried.
+- Up to three pulls per step stay off the failed-pull count when only extra enemies fought and at least one died.
+- Boss door gathers count nearby members who are already inside and end if the boss is down.
 - With tank fetch enabled, the tank returns if the waiting party is attacked or a member dies.
 - With tank fetch enabled, a fallback pull still checks for another patrol on the way.
 - Ranged bots in player-led dungeons check for sleeping enemies before stepping off a ledge.
 - Refusing an escape route through a shut door lets the bot try another route without queuing a walk back to the leader.
 - A bot that touches a shut door and leaves on the same side no longer counts as crossing it.
+- Bot-led dungeons recheck door waits against the current formation spot, clear the stop after a resurrection walk,
+  count only sent pulls, use one wait clock, end waits when both door settings are off, and omit wait expiry for the lead bot.
+
 - The player-led check counts completed resurrection casts from living party bots when the player returns to life in time.
 - The dungeon picker receives long plan lists in one system message.
 - Lists over 4,000 bytes omit whole entries from the end, report the count sent, and warn once in the server log.
@@ -87,6 +87,17 @@ All notable changes to TortoiseBotsForever are documented here.
 - An absent patrol stops holding a pull when the run cannot reach it, gave up on reaching it, or has proof it respawned with respawn clearing enabled.
 - The boss-door gather and absent patrol wait show who is missing and how many seconds are left.
 - During dungeon runs, damage from an idle boss's aura no longer starts a self-defense attack.
+- The log guide quotes the current travel map startup message.
+- The resurrection test supplies the base action's current reach method.
+- The surfacing test records movement through the current point movement helper.
+- The boss door report test loads when run by file path.
+- The Blackrock Depths group 11 trial test loads when run by file path.
+- The combined Blackrock Depths trials test loads when run by file path.
+- The Blackrock Depths throne trial test loads when run by file path.
+- The hazard chase test supplies the cloud and door checks needed to reach the movement update.
+- The delayed chat test supplies the player and raid warning checks used when a queued command runs.
+- The hazard scan test checks the object type masks with the current search radius.
+- The shared creator test can find the bot turn timing header.
 - Boats and zeppelins on older saved travel maps drop bots off at the intended stop with the startup upgrade off.
 - A bot removed with `.bot uninvite` stays online and stops following its former master.
 - A bot sent by the player-tank guide waits to open a door if the tank or a party bot dies.
@@ -683,6 +694,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - Slow travel searches reduce the time available for searches in later server passes.
 - Slow travel searches can delay new searches by at most 10 passes at the current time limit. Runner events count enemies that arrive in stages, even if the runner dies during those arrivals.
 - Bot travel maps keep saved locations and write route points and flight costs only when they differ at database precision.
+- The first travel map build checks newly loaded navigation tiles for docks and keeps ship links during cleanup.
+- Travel map builds and stored ship route updates log how many ship links and walkable docks they found.
+- A failed ship route update counts any old links it kept and warns that boats are unavailable only if no links remain.
+- The first build saves the map even when no ship routes are found, and the log explains how to retry.
 - The first bot travel map build checks redundant paths faster and reports progress every 15 seconds during that stage.
 - Hires with an empty ranged slot use the first thrown weapon they can equip from their bags, or try a starter weapon.
 - Hires retry starter thrown weapons at the next restock after casting, stun, combat or item cooldown refusals, or after a level or thrown skill change for lasting refusals.
@@ -841,6 +856,10 @@ All notable changes to TortoiseBotsForever are documented here.
 - 3D view and fight debugger: the recording hint names `.tb trace`, a refused keep or delete says why, and a long fight's saved replay keeps early decisions.
 
 ### Tools and tests
+
+- An offline startup check reports readiness, crashes, SQL failures, travel map results, and saved boat and zeppelin links.
+- The startup check uses the server's final ready message and reads travel map results logged after core initialization.
+- The startup check lists skipped travel points by map and checks for a drop in saved ship links after an update.
 
 - Pool checks share a simulated shutdown refusal for character creation.
 - The spell audit checks rescue leaps against warrior spells.

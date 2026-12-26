@@ -29,6 +29,7 @@ STUBS = r'''
 #include <vector>
 using uint32 = std::uint32_t;
 static const uint32 CHAT_MSG_WHISPER = 7;
+static const uint32 CHAT_MSG_RAID_WARNING = 0x29;
 static time_t now = 100;
 static time_t fakeTime(int) { return now; }
 struct ObjectGuid
@@ -65,6 +66,8 @@ struct PlayerbotAI
     int aiObjectContext = 0;
     Player* bot = nullptr;
     std::queue<ChatCommandHolder> chatCommands;
+    bool IsRealPlayer(Player* player) { return !player->GetSession()->IsBot(); }
+    void ClearPartyReclaimHold() {}
     void TellPlayer(Player*, char const*) {}
     void HandleCommands();
 };

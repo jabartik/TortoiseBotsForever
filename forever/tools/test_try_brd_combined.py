@@ -4,8 +4,10 @@
 from collections import Counter
 from itertools import permutations, product
 from pathlib import Path
+import sys
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import plan_scout as scout
 from test_plan_rows_forever import apply_migration
 

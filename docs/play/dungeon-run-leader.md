@@ -390,11 +390,7 @@ Once a second the run reads the party and the current step's surroundings and an
 | `rest`, `ritual` | Rests through the rest gate, and a ritual answer starts the event while an error or no answer pauses. A gather that times out names the party bots not at the altar and is retried once on the same step without them; the lead bot that carries the order stays in the retry even when the timeout named it. A second timeout, or any other answer, pauses. |
 | `hold` | See Events. |
 
-- A rest or regroup still counts an outstanding pull at the planned pack. A refusal that pauses the run keeps the try.
-- A fight with only extra enemies gives back the interrupted try so the party can pull the planned pack again.
-- A fight's window for late deaths holds its pull open. A confirmed kill or fewer enemies left resets the failed-pull count.
-- Three failed pulls without progress can end the row, with the attempted targets and remaining enemies in the reason.
-- A step pauses if it needs another pull after 20 orders, including orders that were interrupted or refused.
+- Up to three pulls per step stay off the failed-pull count if an extra enemy dies and the planned pack never fights.
 - If the carrier cannot take an item from a remembered corpse, the bot whose loot turn it is tries next, followed by each other eligible bot once. If none can take it, the run pauses and names the bots it asked. Players receive no orders.
 - If combat stops a loot order sent before its planned step, the run tries it once after the fight if the corpse has at least 20 seconds left.
 
@@ -789,8 +785,13 @@ It finishes by flag `8` when the instance data reads `param` (with flag `32` rea
 
 ### Keys and doors
 
-Inside a marked boss door, the party has up to 90 seconds to gather at the plan point. The status names the missing members and shows how many seconds are left. If time runs out, the pause lists each missing member's state, distance and height difference from the gathering point when known.
-If the boss dies during the gather on the boss step, the gather ends and the normal step idle limit applies again.
+Inside a marked boss door, the party has up to 90 seconds to gather.
+A member confirmed inside counts within 20 yd of the point on the same floor.
+If the door's sides cannot be read, the arrival distance is 1.5 yd.
+The status names the missing members and shows how many seconds are left.
+If time runs out, the pause lists each missing member's state, distance and height difference when known.
+If the boss is down, the door gather ends on the approach step or the boss step.
+The normal step idle limit then applies again.
 
 The plan's locked-door and item rows (`ai_dungeon_leg_need`) are read. Before a start the party's bags are checked against every need from the start step, including an item an `open`, `use_on` or `use_item` step needs that no earlier step makes. A bot-only party with `AiPlayerbot.DungeonRunGiveItems = 0` and a blocking item nobody carries is refused with the item named; a door key never refuses the start (a rogue bot may pick it and the locked door is reported at the door later). A party with a real player is never refused, and the start line carries a warning naming the key or item the run will stop for (the player's own key or Lockpicking opens the door). With `AiPlayerbot.DungeonRunGiveItems = 1` (the default) the run hands every needed item to the bots that lack it; a real player's party only gets that with `AiPlayerbot.DungeonRunBotKeysForPlayers = 1` (rule 5: the bots carry the keys). A given item is a new soulbound instance in its own slot, held in memory only (never saved); the run takes it back when it ends, when the bot leaves the party, and when a real player joins (the run pauses for the player). With bots alone or `AiPlayerbot.DungeonRunBotKeysForPlayers = 1`, a rogue bot whose Lockpicking reaches the lock picks it itself when no bot has the key: at a leg's locked door (unless a player can open it himself) and at an `open` row; with a real player and the switch 0 no bot picks a lock either (the player's own key or Lockpicking, else the door hold asks him). A full bag is noted and the leg gate or step pause covers it. Every tick the current leg's optional and door items are read once from the party's bags for the door hold.
 

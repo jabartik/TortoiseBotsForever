@@ -87,6 +87,8 @@ account's real session begins loading, so an owner reclaiming the character keep
 The engine checks for a deferred walk round a shut door after the bot's ordinary actions on the world thread.
 The shared shut-door check reads the final launch vertices and the remaining vertices of running movement before the maps update.
 A stopped round can retry once the bot is idle. The run event queue records the launched spline and its ending as a `gate-wait` event.
+A formation wait rechecks the latest formation spot supplied by follow, or the route to the leader if the spot is cleared.
+Turning both door settings off clears active waits and refusal clocks.
 The hazard rest checks each candidate walk against the same door collision models within the existing walk budget.
 Its shut-door fallback adds near-edge candidates to the current scan and shares that scan's expiry and read budget.
 Each dungeon run tick uses the existing combat facts and queued guard actions to record what happened to fleeing enemies.
@@ -242,7 +244,8 @@ The opening priority lasts at most eight seconds and yields to a valid enemy att
 The patrol wait can end a pull as uncleared while a patrol is alive. Later patrol checks can still see it.
 If an enemy still holds loot the route needs, the run handles that enemy before skipping the pull.
 
-Before pulling a boss with a marked door, a bot-led run checks the door state and each member's arrival at the preceding
-move point. Damage memory excludes idle bosses from self-defense during a running dungeon plan.
+Before pulling a boss with a marked door, a bot-led run checks the door state and which side each member is on.
+It reads the boss's defeat on the approach and boss steps. Damage memory excludes idle bosses from self-defense
+during a running dungeon plan.
 
 Run combat orders release movement in the host order layer, before native attack dispatch. An event policy emitting an attack is not evidence that stay was released: host dispatch and the subsequent out-of-combat leader hook are both covered by `forever/tools/test_run_attack_release.py`. Only registered run leaders suppress restored follow; other members keep it after attack/assist orders. This does not change core movement or navigation.

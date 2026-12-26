@@ -100,8 +100,9 @@ class SharedCreators(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             src, exe = Path(tmp) / "h.cpp", Path(tmp) / "h"
             src.write_text(HARNESS)
-            build = subprocess.run(["g++", "-std=c++17", "-O1", "-I", str(ROOT / "ai"), str(src), "-o", str(exe), "-pthread"],
-                                   capture_output=True, text=True)
+            build = subprocess.run(
+                ["g++", "-std=c++17", "-O1", "-I", str(ROOT / "ai"), "-I", str(ROOT / "forever/src"),
+                 str(src), "-o", str(exe), "-pthread"], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             run = subprocess.run([str(exe)], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

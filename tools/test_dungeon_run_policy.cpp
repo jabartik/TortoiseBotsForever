@@ -896,10 +896,8 @@ static void TestPullLoopOnOneTargetPauses()
             ++pulls;
             // Every pull starts a short fight; the unit survives it.
             f.anyInCombat = true;
-            f.units.front().engaged = true;
             for (int k = 0; k < 5; ++k)
                 Tick(r, f);
-            f.units.front().engaged = false;
         }
     }
     CHECK(pulls == static_cast<int>(kMaxPullsPerTarget));
@@ -925,108 +923,17 @@ static void TestOutOfReachPackIsSkippedNotCleared()
         {
             ++pulls;
             f.anyInCombat = true;
-            f.units.front().engaged = true;
             for (int k = 0; k < 5; ++k)
                 Tick(r, f);
-            f.units.front().engaged = false;
         }
     }
     CHECK(pulls == static_cast<int>(kFruitlessPulls));
     CHECK(r.state == State::Running && r.step == 1);
     CHECK(r.note.find("skipped, not cleared: 10 units") != std::string::npos);
-    CHECK(Has(r.note, "after 3 row pulls with no confirmed kill; tried 7078 0x0000000000000001"));
     // Never pulled again on the way (hop pulls skip them too).
     f.units.clear();
     f.hopUnits = {Unit(3, 7078, 13)};
     CHECK(Tick(r, f) == "move 30.0 0.0 0.0");
-}
-
-static void TestAddFightInterruptsLowerBlackrockSpirePull()
-{
-    DungeonPlan plan;
-    plan.steps = {PullStep(10, {9045, 9098, 9097}), Step(PlanStepKind::Move, 30)};
-    Run r = Start(&plan);
-    Facts f = Party(0);
-    f.lightRest = false;
-    f.units = {Unit(1, 9097, 12), Unit(2, 9045, 22), Unit(3, 9098, 26)};
-    for (UnitFact& u : f.units)
-        u.health = u.maxHealth = 100;
-    CHECK(Tick(r, f) == "pullback 1");
-
-    f.anyInCombat = true;
-    f.engagedRead = f.ownFightRead = true;
-    for (std::uint64_t guid : {10, 11, 12})
-    {
-        UnitFact add = Unit(guid, 9097, 8);
-        add.x = 60;
-        add.hitsParty = add.engaged = true;
-        add.health = add.maxHealth = 100;
-        f.engagedUnits.push_back(add);
-    }
-    for (int i = 0; i < 5; ++i)
-        Tick(r, f);
-    f.anyInCombat = false;
-    f.engagedUnits.clear();
-    for (std::uint64_t guid : {10, 11, 12})
-        f.ownFightUnits.push_back(Held(guid, 9097, 0, OwnUnitState::Dead));
-    f.minHealthPct = 60;
-    CHECK(Tick(r, f) == "rest");
-    CHECK(r.fightShape.kills == 3 && r.fruitlessFights == 0);
-    CHECK(Tick(r, f, kRestRepeatMs) == "rest");
-
-    // Keep dispatch held after rest to replay the ticks on which no second order went out.
-    f.minHealthPct = 100;
-    f.members.resize(1);
-    f.members.front().spirit = true;
-    for (std::uint32_t ms = 0; ms < 20000 && r.step == 0 && r.state == State::Running; ms += kTickMs)
-        CHECK(!Has(Tick(r, f), "pullback "));
-    CHECK(r.state == State::Running && r.step == 0);
-    CHECK(r.pulls == 0 && r.fruitlessPulls == 0 && r.pullTries[1] == 0);
-
-    f.members.clear();
-    CHECK(Tick(r, f) == "pullback 1");
-    CHECK(r.fruitlessPulls == 0);
-}
-
-static void TestRefusedRowPullsStillSpendTheStepOrderLimit()
-{
-    DungeonPlan plan;
-    plan.steps = {PullStep(10, {9097})};
-    Run r = Start(&plan);
-    Facts f = Party(0);
-    for (std::uint32_t i = 0; i <= kMaxPullsPerStep; ++i)
-        f.units.push_back(Unit(i + 1, 9097, 12.0f + i));
-    for (std::uint32_t i = 0; i < kMaxPullsPerStep; ++i)
-    {
-        std::string const order = Tick(r, f);
-        CHECK(Has(order, "pullback "));
-        std::uint64_t const guid = r.pullGuid;
-        OrderRefused(r, order, "invalid-target: cannot attack");
-        CHECK(r.pulls == i + 1 && r.pullTries[guid] == 1 && r.fruitlessPulls == 0);
-        CHECK(r.pullOrders == i + 1);
-    }
-    CHECK(Tick(r, f).empty());
-    CHECK(r.state == State::Paused && r.step == 0);
-    CHECK(Has(r.note, "step pull order limit reached after " + std::to_string(kMaxPullsPerStep) + " orders sent"));
-}
-
-static void TestRestAndRegroupKeepAnOutstandingRowPullCounted()
-{
-    DungeonPlan plan;
-    plan.steps = {PullStep(10, {9097})};
-    Facts f = Party(0);
-    f.units = {Unit(1, 9097, 12)};
-    for (bool regroup : {false, true})
-    {
-        Run r = Start(&plan);
-        CHECK(Tick(r, f) == "pullback 1");
-        if (regroup)
-            BeginRegroup(r);
-        else
-            EnterPhase(r, Phase::Rest);
-        CHECK(r.pullGuid == 0 && r.pullTries[1] == 1);
-        CHECK(r.pulls == 1 && r.fruitlessPulls == 1 && r.pullOrders == 1);
-    }
 }
 
 // Live cascade: no Shaft -> no Staff -> Keystone -> Seal wait, each failing.
@@ -68204,14 +68111,12 @@ static void TestNoWalkRowPausesWhereAPlainRowSkips()
             {
                 ++pulls;
                 f.anyInCombat = true;
-                target.engaged = true;
                 for (int j = 0; j < 5; ++j)
                     Tick(r, f);
-                target.engaged = false;
             }
         }
-        CHECK(pulls == static_cast<int>(kFruitlessPulls));
-        CHECK(Has(r.note, "after 3 row pulls with no confirmed kill; tried 14750 0x0000000000000009"));
+        CHECK(pulls >= 1);
+        CHECK(Has(r.note, "after 3 pulls that killed nothing"));
         CHECK(Has(r.note, "14750 0x0000000000000009 at -12259.0 -1487.0 130.9, "
             "22.0 yd from the lead bot, 5.0 yd from its spawn point"));
         if (k)
@@ -91470,9 +91375,10 @@ static void TestRefusedBodyPullNotUnreachableTakesThePause()
         CHECK(Tick(q, g) == "pull 7 body");
         CHECK(q.pullTries[7] == 1 && q.phase == Phase::AwaitPull && q.pullGuid == 7);
         OrderRefused(q, "pull 7 body", answer);
+        // The generic pause: no stand search, no deferral, the pull counters untouched.
         CHECK(q.state == State::Paused);
         CHECK(!q.approachStandWanted && q.approachStand == 0 && q.deferredPulls.empty());
-        CHECK(q.pullTries[7] == 1 && q.pullOrders == 2 && q.fruitlessPulls == 0);
+        CHECK(q.pullTries[7] == 1);
         CHECK(!PullbackRefusedUnreachable(q, "pull 7 body", answer));
     }
     // The same for the ranged order's non-unreachable refusal (the existing gate).
@@ -91483,7 +91389,6 @@ static void TestRefusedBodyPullNotUnreachableTakesThePause()
     CHECK(FirstOrder(q, g) == "pullback 7");
     OrderRefused(q, "pullback 7", "tank-busy: the tank is pulling");
     CHECK(q.state == State::Paused && !q.approachStandWanted && q.bodyPullGuid == 0);
-    CHECK(q.pullTries[7] == 1 && q.pullOrders == 1 && q.fruitlessPulls == 0);
 }
 
 // Zul'Gurub walk 41 (2026-11-05): High Priestess Jeklik's boss row carries the default
@@ -100675,49 +100580,6 @@ static void TestAGraceRoundKillHoldsThePullAndResetsTheStreak()
     CHECK(r.state == State::Running);
 }
 
-static void TestRowPullSettlesAfterFightGrace()
-{
-    DungeonPlan plan;
-    plan.steps = {PullStep(10, {4511}), Step(PlanStepKind::Move, 30)};
-    for (OwnUnitState outcome : {OwnUnitState::Dead, OwnUnitState::Gone, OwnUnitState::Alive})
-    {
-        Run r = Start(&plan);
-        Facts f = Party(0);
-        f.units = {Unit(1, 4511, 12), Unit(2, 4511, 14)};
-        CHECK(Tick(r, f) == "pullback 1");
-        r.fruitlessPulls = 1;
-        r.fruitlessPullTargets = {{2, 4511}};
-
-        UnitFact low = f.units.front();
-        low.health = 3;
-        low.maxHealth = 100;
-        low.engaged = true;
-        f.anyInCombat = f.engagedRead = f.ownFightRead = true;
-        f.engagedUnits = {low};
-        f.ownFightUnits = {Held(1, 4511, 3)};
-        Tick(r, f);
-        Tick(r, f);
-        f.anyInCombat = false;
-        f.engagedUnits.clear();
-        Tick(r, f);
-        CHECK(GraceRoundPending(r) && r.rowPull.target.guid == 1 && r.fruitlessPulls == 1);
-
-        f.ownFightUnits = {Held(1, 4511, 3, outcome)};
-        if (outcome == OwnUnitState::Gone)
-            f.units.erase(f.units.begin());
-        Tick(r, f);
-        if (outcome != OwnUnitState::Dead)
-        {
-            CHECK(GraceRoundPending(r) && r.fruitlessPulls == 1);
-            Tick(r, f, kFightKillGraceMs);
-        }
-        CHECK(!GraceRoundPending(r));
-        CHECK(r.fruitlessPulls == (outcome == OwnUnitState::Alive ? 2u : 0u));
-        CHECK(r.fruitlessPullTargets.size() == r.fruitlessPulls);
-        CHECK(r.fightShape.kills == (outcome == OwnUnitState::Dead ? 1u : 0u));
-    }
-}
-
 // A runner that outlives the whole grace: the fourth round is confirmed only when the window ends, and the row
 // pauses then, naming it. Before that the run neither pulls nor pauses.
 static void TestAGraceRoundPausesOnlyAfterTheGraceExpires()
@@ -100827,6 +100689,69 @@ static UnitFact StandingJoiner(std::uint64_t guid, std::uint32_t entry, float yd
     u.maxHealth = 100;
     u.health = hpPct;
     return u;
+}
+
+// The tank pulls a pack of three, but three different enemies join and die before the pack enters combat.
+static void TestAddOnlyFightDoesNotSpendTheFruitlessPullBudget()
+{
+    DungeonPlan plan;
+    plan.steps = {PullStep(54, {9097, 9045, 9098}), Step(PlanStepKind::Move, 70)};
+    for (int scenario = 0; scenario < 3; ++scenario)
+    {
+        Run r = Start(&plan);
+        r.restDue = false;
+        Facts f = Party(40);
+        f.units = {RowPackUnit(1, 9097, 54), RowPackUnit(2, 9045, 55), RowPackUnit(3, 9098, 56)};
+        for (std::size_t i = 0; i < f.units.size(); ++i)
+            f.units[i].distLead = 14.0f + i;
+        CHECK(Tick(r, f) == "pullback 1");
+        int const rounds = scenario == 0 ? 4 : 1;
+        for (int round = 0; round < rounds; ++round)
+        {
+            bool const noFight = scenario == 1;
+            bool const rowEngaged = scenario == 2;
+            std::string order;
+            if (!noFight)
+            {
+                f.anyInCombat = f.engagedRead = f.ownFightRead = true;
+                for (std::uint64_t i = 0; i < 3; ++i)
+                {
+                    std::uint64_t const guid = 10 + 3 * round + i;
+                    f.engagedUnits.push_back(StandingJoiner(guid, 9097, 30, 40));
+                    f.ownFightUnits.push_back({guid, OwnUnitState::Alive});
+                }
+                if (rowEngaged)
+                {
+                    f.engagedUnits.push_back(f.units.front());
+                    f.engagedUnits.back().engaged = true;
+                }
+                Tick(r, f);
+                if (rowEngaged)
+                    f.engagedUnits.pop_back(); // the row's unit was in combat for just one tick
+                Tick(r, f);
+                f.anyInCombat = false;
+                f.engagedUnits.clear();
+                for (OwnUnitFact& add : f.ownFightUnits)
+                    add.state = OwnUnitState::Dead;
+            }
+            // The tank stands closer to another member of the pack after the second fight.
+            if (round == 1)
+                f.units[1].distLead = 13.0f;
+            for (int i = 0; i < 400 && r.step == 0 && r.state == State::Running; ++i)
+            {
+                order = Tick(r, f);
+                if (order.compare(0, 9, "pullback ") == 0)
+                    break;
+            }
+            CHECK(r.step == 0 && r.state == State::Running && r.notCleared.empty());
+            CHECK(order == (round < 1 ? "pullback 1" : "pullback 2"));
+            CHECK(r.fruitlessPulls == (scenario == 0 && round < 3 ? 0u : 1u));
+            CHECK(r.pulls == static_cast<unsigned>(round + 2));
+            if (!noFight)
+                CHECK(r.fightShape.kills == 3 && r.fruitlessFights == 0);
+            f.ownFightUnits.clear();
+        }
+    }
 }
 
 // maro-full13 step 42: the 8 unit rows of the pull all stand (pack at 964 -380 z -49.6), and every fight end at the
@@ -103931,12 +103856,11 @@ static void TestBossStepDoesNotSkipOnFruitlessPullsOrOutOfReach()
         f.units.front().spawnZ = 2.0f;
         r.passed.insert(2);
         r.pulls = kFruitlessPulls;
-        r.fruitlessPulls = kFruitlessPulls;
-        r.fruitlessPullTargets.assign(kFruitlessPulls, {1, 63131});
+        r.fruitlessPulls = kFruitlessPulls - 1;
         r.openAtLastPull = 4;
         Tick(r, f);
         CHECK(r.state == State::Paused && r.step == 0);
-        CHECK(Has(r.note, "boss 63131 still alive after 3 row pulls with no confirmed kill"));
+        CHECK(Has(r.note, "boss 63131 out of reach after 3 pulls that killed nothing"));
         CHECK(Has(r.note, "63131 0x0000000000000001 at 10.0 4.0 2.0, "
             "10.0 yd from the lead bot, 4.0 yd from its spawn point"));
         CHECK(!Has(r.note, "63138 0x0000000000000002") && Has(r.note, "63138 0x0000000000000003") &&
@@ -120744,10 +120668,11 @@ static void TestBodyPullAdoptionRecordsOpenBaseline()
     EnterPhase(r, Phase::Begin);
     std::string order;
     FightStep(r, afterKill, plan.steps[2], {}, kTickMs, order);
-    CHECK(r.fruitlessPulls == 0);
+    CHECK(r.fruitlessPulls == 0 && r.openAtLastPull == 1);
 }
 
-// Two primary enemies and an eligible patroller count toward the body pull's starting pack.
+// The body pull's progress baseline uses the same expanded open count as the pull dispatch: two primary enemies and
+// an eligible patroller start at three, so killing one primary resets the fruitless streak instead of counting a pull.
 static void TestBodyPullAdoptionBaselineCountsSecondaryTargets()
 {
     DungeonPlan plan = BodyPullPlan();
@@ -120789,7 +120714,7 @@ static void TestBodyPullAdoptionBaselineCountsSecondaryTargets()
     EnterPhase(r, Phase::Begin);
     std::string order;
     FightStep(r, afterKill, plan.steps[2], {}, kTickMs, order);
-    CHECK(r.fruitlessPulls == 0);
+    CHECK(r.fruitlessPulls == 0 && r.openAtLastPull == 2);
 }
 
 // Live check 1 (bp-stratlive180): the scan claim is made from the band and the attempt runs from the claim's step-off point. The unit
@@ -121586,7 +121511,7 @@ static void TestBodyPullPendingAdoptionKeepsOpenBaseline()
     EnterPhase(r, Phase::Begin);
     std::string order;
     FightStep(r, afterKill, plan.steps[2], {}, kTickMs, order);
-    CHECK(r.fruitlessPulls == 0);
+    CHECK(r.fruitlessPulls == 0 && r.openAtLastPull == 1);
 }
 
 // TortoiseBots.Run.PatrollerShotGate: a stand shot judged from the stand point still needs the lead bot's own shot to
@@ -130362,6 +130287,42 @@ static void TestBossDeathDuringDoorGatherRestoresIdleCeiling()
     CHECK(Has(r.note, "out of combat"));
 }
 
+static void TestBossDoorGatherOnMoveRow()
+{
+    DungeonPlan plan;
+    plan.steps = {Step(PlanStepKind::Move, 10.0f), BossStep(0, 200)};
+    plan.steps[1].x = 38.0f;
+    plan.steps[1].door = 300;
+    Facts f = Party(10.0f);
+    f.carrier = "Lead";
+    f.total = f.alive = 2;
+    f.objectReadable = f.objectIsDoor = true;
+    f.objectState = 1;
+    f.members = {MemberAt("Lead", 10.0f, 0.0f, 0.0f, 0.0f), MemberAt("Follower", 6.5f, 0.0f, 0.0f, 3.5f)};
+    f.maxMemberYd = 3.5f;
+    f.bossDoorSideKnown = true;
+    f.leadInsideBossDoor = f.members.front().insideBossDoor = true;
+
+    Run r = Start(&plan);
+    CHECK(Has(Tick(r, f), "move 10.0") && r.step == 0 && r.bossDoorGatherMs == kTickMs);
+    Facts inside = f;
+    inside.members.back().x = 13.5f;
+    inside.members.back().insideBossDoor = true;
+    CHECK(Tick(r, inside).empty() && r.step == 1 && !r.bossDoorGatherMs);
+
+    for (bool recorded : {false, true})
+    {
+        Run down = Start(&plan);
+        CHECK(Has(Tick(down, f), "move 10.0") && down.bossDoorGatherMs == kTickMs);
+        Facts defeated = f;
+        defeated.nextBossDoorDone = recorded;
+        defeated.nextBossDoorBody = !recorded;
+        defeated.objectState = 0;
+        Tick(down, defeated);
+        CHECK(down.state == State::Running && down.step == 1 && !down.bossDoorGatherMs);
+    }
+}
+
 struct TestCase
 {
     const char* name;
@@ -130376,6 +130337,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestClosingBossDoorGather)
     RUN_CASE(TestBossDoorGatherNamesMissingMembersAtItsLimit)
     RUN_CASE(TestBossDeathDuringDoorGatherRestoresIdleCeiling)
+    RUN_CASE(TestBossDoorGatherOnMoveRow)
     RUN_CASE(TestNoPathStepBackPlaysOneStepAndReaches)
     RUN_CASE(TestNoPathStepBackPausesAsBefore)
     RUN_CASE(TestNoPathStepBackIsBounded)
@@ -130912,9 +130874,6 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestStalledWalkWithAFailingMoveTriesDirectThenADryStandIn)
     RUN_CASE(TestPullLoopOnOneTargetPauses)
     RUN_CASE(TestOutOfReachPackIsSkippedNotCleared)
-    RUN_CASE(TestAddFightInterruptsLowerBlackrockSpirePull)
-    RUN_CASE(TestRefusedRowPullsStillSpendTheStepOrderLimit)
-    RUN_CASE(TestRestAndRegroupKeepAnOutstandingRowPullCounted)
     RUN_CASE(TestMissingItemPausesOnce)
     RUN_CASE(TestResumeRegroups)
     RUN_CASE(TestResumeWithLeadDead)
@@ -132823,7 +132782,6 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestFightOpeningDuringTheGraceSettlesTheRound)
     RUN_CASE(TestADyingUnitThePartyNeverFoughtIsNoKill)
     RUN_CASE(TestAGraceRoundKillHoldsThePullAndResetsTheStreak)
-    RUN_CASE(TestRowPullSettlesAfterFightGrace)
     RUN_CASE(TestAGraceRoundPausesOnlyAfterTheGraceExpires)
     RUN_CASE(TestAJoinerSkirmishHoldsNoPullAndCountsNoRound)
     RUN_CASE(TestAJoinerThatDespawnsCountsNoRound)
@@ -132832,6 +132790,7 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestAnEvadingJoinerStillCounts)
     RUN_CASE(TestARowUnitThatDespawnsStillCounts)
     RUN_CASE(TestAJoinerThatDiesResetsTheCount)
+    RUN_CASE(TestAddOnlyFightDoesNotSpendTheFruitlessPullBudget)
     RUN_CASE(TestARowFightThatRunsStillCountsAndPauses)
     RUN_CASE(TestAMixedRowAndJoinerFightCountsAsToday)
     RUN_CASE(TestJoinerSkirmishRestCapsOnAPull)

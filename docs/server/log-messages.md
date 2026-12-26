@@ -53,7 +53,7 @@ for the database updater messages.
 | `TortoiseBots: config reload: <path> could not be read again; the reloaded keys keep their values.` | error | The reload could not read the engine settings file. The settings it tried to reload keep their old values. | Fix the path or file access and retry. |
 | `AiPlayerbot.RandomBotFactionRatio <n> is out of range (0-100), clamping to <n>` | error | The pool uses `0` or `100` in place of the out-of-range faction percentage. | Set a value from `0` to `100`. |
 | `TortoiseBots: run tuning clamped (<settings>); a value outside its range is clamped, never refused` | warning | The module adjusts out-of-range settings and uses defaults for values it cannot use. | Check the listed settings against the shipped template. |
-| `TortoiseBots: building the bot travel map; it can take several minutes, with long quiet stretches.` | info | The saved travel map is empty, so the engine is building it. | Wait for startup to continue. |
+| `TortoiseBots: building the bot travel map; it can take several minutes.` | info | The saved travel map is empty, so the engine is building it. | Wait for startup to continue. |
 | `TortoiseBots: travel map build produced 0 nodes; the store remains empty and the next start will build again.` | info | The build had no travel points to save. | Report it, with the lines around it. |
 
 ## Bot characters and login
