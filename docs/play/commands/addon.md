@@ -88,6 +88,26 @@ At server start the module asks GitLab once, in the background, for the newest r
 
 The handshake sends `TBM:CAPS` with the features this server really has. What does not fit one 255-byte message follows in `TBM:CAPS_MORE` lines, which add to the list (addons up to 1.3.0 read only the first line, so the flags of server switches come first). Always: `claimed-roster`, `min-addon=1.1.0`, `inventory`, `professions`, `loot-log`, `behavior`, `service`, `totem`, `blessing`, `blessing-player`, `choice`, `ai`, `pull-seconds`, `flee`, `engage`, `use-object`, `armory`, `guild-orders`, `guild-order-steps`; in the engine build also `dungeon-run` (the `run` verb) and `focus-mark` (the direct `focus` verb). Live-config capabilities are appended only when their switch is enabled: `downtime` (`TortoiseBots.World.Downtime`), `autogear` (`AiPlayerbot.OwnedBotAutogearEnabled`), and `upkeep` (`AiPlayerbot.OwnedBotMaintenanceEnabled`), `dungeon-teleport` (`TortoiseBots.Player.DungeonTeleport`), `campfire` and `campfire-pick` (`AiPlayerbot.CampEnabled`), and `boss-plans` (`TortoiseBots.Player.BossPlans`; off hides the Boss plans entry, and the Server features list names the switch). `guild-order-nobuy` is added while `AiPlayerbot.GuildOrderPlayerBuy` is off, so the addon hides its Buy option; with the switch on the token is absent and Buy is offered. `guild-order-farm` is added while `AiPlayerbot.GuildOrderPlayerFarm` allows any Farm order; without it the addon hides Farm. The token carries no source filter: the addon offers every Farm filter, and the server names the unsupported source when a give is refused. The addon's Farm window offers the Herbs, Ore, Cloth, Leather and Fish filters; a server that refuses a source says so when the player gives it. For a GameMaster: `tb-gm`. When companion hiring is on: `hiring`; when `.bot hire` works away from a recruiter: `hire-anywhere`. The addon only lights a button whose capability is on the line.
 
+The Raid Hire page needs `hire-raid`, sent on each handshake when `AiPlayerbot.HireEnabled`,
+`AiPlayerbot.HireAnywhere`, and `TortoiseBots.Raid.Enable` are all enabled. The shipped settings hide the page.
+
+### Raid hire
+
+- After the capability lines and before `TRANSPORT`, a handshake with `hire-raid` sends
+  `TBM:HIRE_INFO|<maxCompanions>|<free>|<feesEnabled>|<highestUnlockedTier>|<raidsEnabled>|<default20>|<default40>|<spread>`.
+  Flags are 0 or 1. The `free` flag follows the player's fee waiver and `feesEnabled` reflects the configured fees.
+  Unlocked tiers are 0 to 6. The default compositions come from the `zg` and `mc` presets.
+  The spread field is empty if it would exceed the 255-byte limit.
+- `hire raid quote <composition> [tier]` returns `TBM:HIRE_RAID_QUOTE|<planned>|<feeCopper>|<free>|<reason>`.
+  An empty reason means the plan passed. A quote creates no hires, charges no fee, and leaves the group as it was.
+- `hire raid stop` ends the current job with its normal
+  `TBM:HIRE_RAID|partial|<hired>|<planned>|<t>|<h>|<d>|<tier>|<fee>|stopped by player` summary.
+  With no active job it returns a refusal.
+- Each attempted seat sends `TBM:HIRE_RAID_STEP|<n>|<planned>|<class>|<role>|<spec>|<ok or err>|<reason>`.
+  Progress and summaries use the addon channel and each command also receives one action ACK or ERR.
+- Explicit entries such as `3 warrior:tank:protection:orc:male` carry the requested class, role, spec, race, and gender.
+  See the full [raid hire command](roster-and-hiring.md#bot-hire-raid).
+
 ## Transport
 
 - The client sends addon messages on the prefix `TBM`. The server accepts them when they arrive as your own self-whisper or on the group addon channel.

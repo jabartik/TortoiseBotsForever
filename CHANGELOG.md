@@ -4,6 +4,15 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+### Raid hiring
+
+- The addon shows Raid Hire when hiring, hiring away from a recruiter, and raid groups are enabled.
+- The Raid Hire page receives your companion limit, fee settings, unlocked tier, roster defaults, and class spread.
+- Quote checks the planned roster and total fee without hiring companions, spending gold, or changing your group.
+- Stop ends the current raid hire and reports how many companions were already hired.
+- The addon shows progress for each attempted seat and the final summary while chat keeps its readable summary.
+- Raid hire entries can specify a class, role, spec, race, and gender.
+
 ### Dungeons
 
 - The player-led check counts completed resurrection casts from living party bots when the player returns to life in time.

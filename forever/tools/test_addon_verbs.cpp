@@ -186,6 +186,29 @@ int main()
         CHECK(caps.size() == 3 && caps[0] == "downtime" && caps[1] == "autogear" && caps[2] == "upkeep");
     }
 
+    for (unsigned switches = 0; switches < 8; ++switches)
+    {
+        std::vector<std::string> caps = { "hiring" };
+        v::AppendHireRaidCap(caps, switches & 1, switches & 2, switches & 4);
+        CHECK(caps.size() == (switches == 7 ? 2 : 1));
+        CHECK(caps.back() == (switches == 7 ? "hire-raid" : "hiring"));
+    }
+
+    {
+        auto const start = v::Summarize("hire", {"TortoiseBots: hire raid: hiring 3 companions: 1 tank."});
+        CHECK(start.answered && start.ok && start.scope == "party");
+        auto const quote = v::Summarize("hire", {"TBM:HIRE_RAID_QUOTE|3|400|0|",
+            "TortoiseBots: hire: ok Raid quote for 3 companions."});
+        CHECK(quote.answered && quote.ok);
+        auto const stop = v::Summarize("hire", {"TortoiseBots: hire: ok Raid hire stopped."});
+        CHECK(stop.answered && stop.ok);
+        auto const refused = v::Summarize("hire", {"TBM:HIRE_RAID_QUOTE|0|0|0|Tier locked.",
+            "TortoiseBots: hire: refused tier-locked: Tier locked."});
+        CHECK(refused.answered && !refused.ok && refused.code == "tier-locked");
+        auto const noJob = v::Summarize("hire", {"TortoiseBots: hire: refused no-job: No raid hire is running."});
+        CHECK(noJob.answered && !noJob.ok && noJob.code == "no-job");
+    }
+
     std::printf("%d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

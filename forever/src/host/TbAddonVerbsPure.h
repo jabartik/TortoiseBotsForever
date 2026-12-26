@@ -115,6 +115,12 @@ inline ReplyLine ParseReplyLine(std::string_view verb, std::string_view line)
             out.kind = ReplyLine::Kind::Ok;
             return out;
         }
+        if (canonical == "hire" && name == "raid" && StartsWith(rest, "hiring "))
+        {
+            out.kind = ReplyLine::Kind::Ok;
+            out.text = std::string(rest);
+            return out;
+        }
         if (rest == "ok" || StartsWith(rest, "ok "))
         {
             out.kind = ReplyLine::Kind::Ok;
@@ -299,6 +305,12 @@ inline void AppendFeatureCaps(std::vector<std::string>& caps, bool downtimeEnabl
         caps.push_back("autogear");
     if (upkeepEnabled)
         caps.push_back("upkeep");
+}
+
+inline void AppendHireRaidCap(std::vector<std::string>& caps, bool hiring, bool hireAnywhere, bool raidsEnabled)
+{
+    if (hiring && hireAnywhere && raidsEnabled)
+        caps.push_back("hire-raid");
 }
 
 } // namespace addonverbs
