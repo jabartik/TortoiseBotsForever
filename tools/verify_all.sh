@@ -121,7 +121,11 @@ if command -v g++ >/dev/null 2>&1; then
         local src="$1" name
         name="$(basename "${src}" .cpp)"
         [[ -x "${BUILD_DIR}/${name}" ]] || return 0 # compile failure already reported
-        if ! "${BUILD_DIR}/${name}" > "${BUILD_DIR}/${name}.run.log" 2>&1; then
+        local -a command=("${BUILD_DIR}/${name}")
+        if [[ "${name}" == test_dungeon_run_policy ]]; then
+            command=(python3 tools/run_dungeon_run_policy.py "${BUILD_DIR}/${name}")
+        fi
+        if ! "${command[@]}" > "${BUILD_DIR}/${name}.run.log" 2>&1; then
             echo "TEST FAILED: ${name} (output):"
             sed 's/^/    /' "${BUILD_DIR}/${name}.run.log"
             return 1

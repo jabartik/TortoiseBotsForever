@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import call, patch
 
 SELECTOR = Path(__file__).with_name("tests_for_change.py").resolve()
 
@@ -289,6 +290,21 @@ class TestsForChangeTest(unittest.TestCase):
         self.assertIn("-std=c++17 -Wall -Wextra -I. -Iforever/src forever/tools/test_door.cpp", output)
         self.assertIn("arguments=1", output)
         self.assertIn("2 passed, 0 failed, 0 not run", output)
+
+
+class StandaloneCppTest(unittest.TestCase):
+    def test_dungeon_policy_uses_one_build_and_the_shard_runner(self):
+        with patch.object(sys, "path", [str(SELECTOR.parent), *sys.path]):
+            from tools.tests_for_change import run_cpp
+
+        source = "tools/test_dungeon_run_policy.cpp"
+        binary = "scratch/test_dungeon_run_policy"
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            self.assertTrue(run_cpp(source, "g++", "scratch"))
+        self.assertEqual(run.call_args_list, [
+            call(["g++", "-std=c++17", "-Wall", "-Wextra", "-I.", "-Iforever/src", source, "-o", binary]),
+            call([sys.executable, "tools/run_dungeon_run_policy.py", binary]),
+        ])
 
 
 if __name__ == "__main__":
