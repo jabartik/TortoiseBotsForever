@@ -6,6 +6,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Dungeons
 
+- In bot-led dungeon and raid runs, healers stay in place to attack. They still move to heal, avoid danger and follow.
 - Added an offline report that shows when a pull has no enemy in reach, even as its patrols move.
 - Route tests replay a full run with 5, 20 and 40 bots and cover late arrivals, deaths and low healer mana.
 - Hunters stepping back to shooting range in bot-led dungeons check up to three spots for a route that avoids shut doors.
