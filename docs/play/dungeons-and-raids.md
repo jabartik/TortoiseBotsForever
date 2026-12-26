@@ -36,6 +36,13 @@ The pull waits are `AiPlayerbot.PullDpsJoinDelay` (10 seconds before damage deal
 
 While it waits, a bot moves out to casting distance on its own side of the enemy, never to a spot or along a way that would wake an enemy that is not fighting yet, and not through the enemy it is waiting on. With no such spot it stays put.
 
+## Fleeing enemies
+
+- `TortoiseBots.Player.RunnerGuard` is off by default. With it on, bots use the runner guard in five-player dungeons when their master is a player in the group and they are outside an active dungeon run.
+- Damage dealers prioritize enemies that can flee below 30% health and use available slows or stuns. Bots and pets stop chasing a runner near an unpulled group. Bots in range keep attacking from where they stand.
+- The tank stays with the other enemies. Bots obey a player's attack order.
+- Active dungeon runs use `TortoiseBots.Run.RunnerGuard`.
+
 ## Crowd control
 
 - Bots use their own class control: Polymorph, Sap, Shackle Undead, Banish, Hibernate, Freezing Trap and fear effects. A bot keeps damage off a unit it is holding.

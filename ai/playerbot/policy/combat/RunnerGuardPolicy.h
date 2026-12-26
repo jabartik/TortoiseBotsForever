@@ -1,6 +1,6 @@
 #pragma once
 
-// RunnerGuardPolicy - TortoiseBots.Run.RunnerGuard (default 0), dungeon runs only. A creature that can flee (the core's
+// Runner guard for dungeon runs and player-led dungeon parties. A creature that can flee (the core's
 // flee-for-assistance script, or one seen running) is slowed and finished below 30 %, and nobody, pets included, walks
 // after a running one into the reach of an idle pack: whoever hits it from where he stands goes on. The tank keeps the
 // others; while a mob is on a healer nobody walks after a runner. Pure data (tools/test_runner_guard_policy.cpp); the
@@ -10,6 +10,16 @@
 
 namespace ai
 {
+    enum class RunnerGuardScope { Off, Run, PlayerDungeon };
+
+    template <typename InPlayerDungeonFn>
+    inline RunnerGuardScope RunnerGuardScopeFor(bool runGuardOfMember, bool playerGuard, InPlayerDungeonFn inPlayerDungeon)
+    {
+        if (runGuardOfMember)
+            return RunnerGuardScope::Run;
+        return playerGuard && inPlayerDungeon() ? RunnerGuardScope::PlayerDungeon : RunnerGuardScope::Off;
+    }
+
     constexpr float kRunnerNovaRadiusYd = 10.0f;  // Frost Nova
     constexpr float kRunnerNovaMarginYd = 2.0f;
 
