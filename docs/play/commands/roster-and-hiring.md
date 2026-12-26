@@ -48,7 +48,7 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 .bot list
 ```
 
-Prints the count, then one line per online bot you may order: name, level, class, map id, movement (`follow`, `stay` or `free`) and brain (`engine` or `spike`). A GameMaster's `.bot who all` lists every bot in the world.
+`.bot who` and `.bot list` print the count and one line per online bot you may order, with the name, level, class, map id, movement (`follow`, `stay` or `free`) and brain (`engine` or `spike`). A GameMaster's `.bot who all` lists every bot in the world. `.bot roster` gives the same chat list until your character sends TBM during this server run, when it becomes a [chat fallback for the addon](addon.md#transport).
 
 `.bot status <bot>` reads one bot in more detail (lifecycle, AI, movement, focus mark and master), and `.bot lease [status]` shows the activity lease each online bot holds; both are on the [Bot Panel](bot-panel.md#bot-status) page.
 

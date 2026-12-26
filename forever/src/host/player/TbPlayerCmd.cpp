@@ -26,8 +26,10 @@
 
 #include "TbBotMgr.h"
 #include "ai/playerbot/policy/world/ForeverRacePairs.h"
+#include "host/TbAddonChannel.h"
 #include "host/TbEngineBrain.h"
 #include "host/TbPerfGuard.h"
+#include "host/TbHostAddonHint.h"
 #include "host/TbHostAltBots.h"
 #include "host/TbHostCamp.h"
 #include "host/TbHostMail.h"
@@ -2509,6 +2511,36 @@ bool Dispatch(Player* player, std::string_view rest)
     {
         Refuse(player, verb.empty() ? "bot" : verb, "players-off", "player commands are off (TortoiseBots.Player.Commands = 0)");
         return true;
+    }
+
+    if (verb == "roster" || verb == "inv" || verb == "inventory" || verb == "item" || verb == "professions" ||
+        verb == "lootlog" || verb == "bossplan" || verb == "order")
+    {
+        if (!player->GetSession() || player->GetSession()->IsBot() || BotMgr::Instance().IsBot(player->GetGUID()))
+            return true;
+        if (addonhint::HasSeenAddon(player->GetGUID()))
+        {
+            addon::QueueFromChat(player, rest);
+            return true;
+        }
+        if (verb != "roster")
+        {
+            std::string line = "TortoiseBots: " + verb + " needs the game addon";
+            if (verb == "inv" || verb == "inventory")
+                line += ", or use .bot command <bot> inventory to list items";
+            else if (verb == "item")
+                line += ", or use .bot command <bot> equip <item> to equip an item";
+            else if (verb == "professions")
+                line += ", or use .bot command <bot> skill to list skills";
+            else if (verb == "bossplan")
+                line += ", or use .bot tactics to view and change boss settings";
+            else if (caller.gm && verb == "lootlog")
+                line += ", or use .tb lootlog to view loot history";
+            else if (caller.gm && verb == "order")
+                line += ", or use .tb guildorder to manage guild orders";
+            Say(player, line + ".");
+            return true;
+        }
     }
 
     // These verbs use cached ownership for logged-in bots to avoid blocking login-DB reads on the world thread.

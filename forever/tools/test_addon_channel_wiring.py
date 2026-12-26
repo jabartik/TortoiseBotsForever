@@ -7,6 +7,7 @@ Run:
   python3 forever/tools/test_addon_channel_wiring.py --mutate
 """
 import pathlib
+import re
 import sys
 import unittest
 
@@ -67,6 +68,20 @@ class AddonChannelWiring(unittest.TestCase):
         check_hooks(CHANNEL_CPP)
         self.assertIn("FindConnectedPlayer", CHANNEL_CPP)
         self.assertIn("not available on this server yet", CHANNEL_CPP)
+
+    def test_chat_flood_uses_the_same_fifo_and_128_request_limit(self):
+        for entry in ("QueueFromChat", "OnAddonText"):
+            with self.subTest(entry=entry):
+                body = re.search(rf"void {entry}\([^\n]+\)\n\{{(.*?)\n\}}", CHANNEL_CPP, re.S)
+                self.assertIsNotNone(body)
+                self.assertIn("Enqueue(player, text);", body[1])
+        self.assertEqual(CHANNEL_CPP.count("g_queue.Enqueue(KeyOf(player),"), 1)
+        self.assertIn("g_queue.Drain(", CHANNEL_CPP)
+        self.assertIn("pure::Parse(command.text)", CHANNEL_CPP)
+        self.assertIn("handler(requester, parsed.args);", CHANNEL_CPP)
+        self.assertIn('Err(requester, "-", "flood", pure::FloodMessage(dropped.count));', CHANNEL_CPP)
+        self.assertIn("kMaxPendingPerRequester = 128", PURE_H)
+        self.assertIn("if (pending >= kMaxPendingPerRequester)", PURE_H)
 
     def test_guards(self):
         check_guards(CHANNEL_CPP)

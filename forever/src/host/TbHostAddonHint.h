@@ -6,8 +6,8 @@
 // it once across relogs and restarts. The rule without the core is
 // host/TbHostAddonHintPure.h; this is the live half.
 //
-// Threading: NoteAddonSeen touches only a mutex-guarded set, and the world
-// tick takes that set, decides and answers one pending character under the
+// Threading: NoteAddonSeen touches only mutex-guarded sets, and the world
+// tick checks for new observations, decides and answers one pending character under the
 // same mutex: an observation that lands before the decision always wins, one
 // that lands after it comes from a character already told. ForeverCore
 // dispatches the addon opcode as PROCESS_THREADUNSAFE (world thread), so today
@@ -44,6 +44,9 @@ void NoteLogin(Player* player);
 
 // A TBM addon message arrived from a character (guid halves, hook thread).
 void NoteAddonSeen(uint64_t lo, uint64_t hi);
+
+// Whether this character has sent TBM during the current server run.
+bool HasSeenAddon(ObjectGuid guid);
 
 // World tick: send the hints that are due and persist what was seen.
 void Tick(uint32_t nowMs);

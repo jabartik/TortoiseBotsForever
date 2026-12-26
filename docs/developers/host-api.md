@@ -171,13 +171,16 @@ The module is inert when `TortoiseBots.Enable = 0`: no bot is created or logged 
 | :--- | :--- | :--- |
 | `.tb …` | `forever/src/TbScripts.cpp` and `host/player/TbTbPlayerCmd.cpp` | See the permission rules below. |
 | `.bot …` | `host/player/TbPlayerCmd.cpp` | Player words (help/version/features, who/roster/list, add, logout/remove, follow/stay/attack/flee, summon, revive, stats, maintenance, choice/service/totem/blessing/behavior, autogear, lfg). Inline on the world thread. |
-| TBM addon messages | `host/TbAddonChannel.cpp` plus the `TbAddon*` verb services | Prefix `TBM`; bounded queue; a separate world `OnUpdate` drain; Send/Ack/Err answers. |
+| TBM addon messages | `host/TbAddonChannel.cpp` plus the `TbAddon*` verb services | Prefix `TBM`, bounded queue shared with supported `.bot` fallback commands, separate world `OnUpdate` drain and Send/Ack/Err answers. |
 | Bot chat | `host/chat/TbChatIn.cpp` | `PlayerScript::OnChat` copies the line; the engine's `chat` strategy turns registered words into triggers/actions. |
 
 `.tb` provides the server operator's test and administration commands. The console may use most command table rows.
 `.tb create` needs the account-creation permission. `.tb pool prune` needs GM permission, and its `confirm` form also
 needs the account-deletion permission. Players can use `.tb los` and the scope-checked subset in
 `host/player/TbTbPlayerCmd.cpp`. `.bot` is the main player command.
+
+The chat fallback requires a TBM message from the same character during the current server run.
+The observation is kept in memory even when the one-time addon hint is off.
 
 The `.bot dungeon` order takes its landing and same-map outside portal from the meeting stone, safe location and exit data.
 It reads the caller's destination during a teleport and rechecks party membership while late bots are pending.

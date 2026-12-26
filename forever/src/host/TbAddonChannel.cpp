@@ -53,7 +53,7 @@ pure::RequesterKey KeyOf(Player const* player)
     return pure::RequesterKey{ guid.GetRawValue(0), guid.GetRawValue(1) };
 }
 
-void Enqueue(Player* player, std::string const& text)
+void Enqueue(Player* player, std::string_view text)
 {
     if (!player || !player->GetSession())
         return;
@@ -63,7 +63,7 @@ void Enqueue(Player* player, std::string const& text)
         return;
     // The cap counts the drop for one Err at the drain; the hook thread never
     // sends (it may not be the world thread).
-    g_queue.Enqueue(KeyOf(player), text);
+    g_queue.Enqueue(KeyOf(player), std::string(text));
 }
 
 void OnAddonText(Player* player, std::string const& prefix, std::string const& text)
@@ -154,6 +154,11 @@ public:
     }
 };
 } // namespace
+
+void QueueFromChat(Player* player, std::string_view text)
+{
+    Enqueue(player, text);
+}
 
 void RegisterVerb(std::string_view verb, VerbHandler handler)
 {
