@@ -112,6 +112,42 @@ inline bool IsAmmoCall(SayKind kind)
     return kind == SayKind::LowAmmo || kind == SayKind::NoAmmo;
 }
 
+enum class AmmoWarning : std::uint8_t { None, Low, VeryLow, Empty };
+
+struct AmmoWarningState
+{
+    std::uint64_t weapon = 0;
+    AmmoWarning lowSaid = AmmoWarning::None;
+    bool emptySaid = false;
+};
+
+inline void ObserveAmmo(AmmoWarningState& state, std::uint64_t weapon, std::uint32_t rounds)
+{
+    if (state.weapon != weapon || rounds >= 100)
+        state = {weapon};
+}
+
+inline AmmoWarning PendingAmmoWarning(AmmoWarningState const& state, SayKind kind, std::uint32_t rounds)
+{
+    if (kind == SayKind::NoAmmo && rounds == 0 && !state.emptySaid)
+        return AmmoWarning::Empty;
+    if (kind != SayKind::LowAmmo || rounds == 0)
+        return AmmoWarning::None;
+    if (rounds < 30 && state.lowSaid != AmmoWarning::VeryLow)
+        return AmmoWarning::VeryLow;
+    if (rounds < 100 && state.lowSaid == AmmoWarning::None)
+        return AmmoWarning::Low;
+    return AmmoWarning::None;
+}
+
+inline void MarkAmmoWarningSaid(AmmoWarningState& state, AmmoWarning step)
+{
+    if (step == AmmoWarning::Empty)
+        state.emptySaid = true;
+    else if (step != AmmoWarning::None)
+        state.lowSaid = step;
+}
+
 inline char const* AmmoWord(std::uint32_t weaponSubclass)
 {
     if (ai::RangedSubUsesArrows(weaponSubclass))

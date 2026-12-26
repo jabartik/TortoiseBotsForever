@@ -896,6 +896,8 @@ void AddClassNonCombatKit(Player* player, PlayerbotAI* const facade, Engine* non
 
 void AiFactory::AddDefaultNonCombatStrategies(Player* player, PlayerbotAI* const facade, Engine* nonCombatEngine)
 {
+    if (nonCombatEngine && player->GetClass() == CLASS_HUNTER && tbhost::botsay::Enabled())
+        nonCombatEngine->addStrategy("say");
     AtScopeExit const battlegroundKit([&] { ApplyBattlegroundNonCombatKit(player, facade, nonCombatEngine); });
     // The jump rows sit in the full factory's shared tail; a scope guard gives them the same reach past the free-bot
     // branch's return and every class kit.
