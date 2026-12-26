@@ -4,7 +4,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
-- Runner events show outcomes, active early slows, holds, and refused slow and finish orders with the main reason.
+- Runner events include early refusals, report spell failure details, and avoid duplicate fetch reports. With the run guard enabled, bots can slow runners while waiting for the tank, and mages skip Frost Nova beyond 10 yards.
 - The settings documentation check counts table rows with no default to compare and lists their locations on request.
 - The settings documentation check reports unknown keys in grouped rows, and the population guide identifies legacy settings that have no effect.
 - The test selector reports files skipped because too many tests read them and says when the comparison starts at the branch's pushed tip.

@@ -67,6 +67,25 @@ class RunnerWatchWiringTest(unittest.TestCase):
         self.assertIn("NoteSlowRunnerVeto(ai, action, multiplier->getName(), event)", engine)
         self.assertIn('NoteSlowRunnerVeto(ai, action, "failure backoff", event)', engine)
 
+    def test_frostbolt_refusal_takes_priority_over_nova(self):
+        slow = body(read("ai/playerbot/strategy/actions/GenericActions.cpp"), "bool SlowRunnerAction::Execute(")
+        self.assertLess(slow.index("bot->GetDistance(target) > ai::kRunnerNovaRadiusYd"),
+                        slow.index('AI_VALUE2(uint32, "spell id", spell)'))
+        self.assertIn('refusal.empty() || std::strcmp(spell, "frostbolt") == 0', slow)
+        self.assertIn('std::to_string(static_cast<unsigned>(failed))', slow)
+
+    def test_early_slow_refusals_wait_for_a_fight_read(self):
+        watch = body(read("forever/src/host/run/TbRun.cpp"), "void TickRunnerWatch(")
+        self.assertRegex(watch, r"else if \(!facts && \(note.kind == RunnerWatch::RunnerNote::EarlySlow \|\|\s*"
+                                r"note.kind == RunnerWatch::RunnerNote::SlowRefused\)\)")
+
+    def test_pull_wait_allows_slow_only_with_run_guard(self):
+        strategy = read("ai/playerbot/strategy/generic/CombatStrategy.cpp")
+        wait = body(strategy, "float WaitForAttackMultiplier::GetValue(")
+        self.assertIn('if (actionName == "slow runner" && TortoiseBots::run::RunnerGuardOfMember(ai->GetBot()))', wait)
+        run = read("forever/src/host/run/TbRun.cpp")
+        self.assertIn("!DungeonRun::Tuning().runnerGuard", body(run, "bool RunnerGuardOfMember("))
+
     def test_runner_is_documented_and_does_not_count_as_run_help(self):
         self.assertIn("| `runner` |", read("docs/server/run-events.md"))
         verdict = read("tools/run_verdict.py").split("NO_HELP = ", 1)[1].split("}", 1)[0]

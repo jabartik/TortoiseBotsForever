@@ -53,7 +53,9 @@ int main()
         {{0, {Runner(), Joiner(2, 0)}}, {1000, {Runner(27), Joiner(2, 27)}},
             {5000, {Runner(27), Joiner(3, 57), Joiner(4, 29), Joiner(5, 30), Joiner(6, 31), Joiner(7, 32)}, {},
                 "runner 8896 at 12 %, ran 27 yd, 5 s, fetched 5"},
-            {6000, {Runner(28), Joiner(8, 28)}}},
+            {6000, {Runner(28, false), Joiner(8, 28)}}, {7000, {Runner(29)}},
+            {8000, {Runner(30, false)}}, {11000, {Runner(30, false)}},
+            {12000, {Runner(30)}}, {13000, {}, {{1, {34, 0, 0}}}, "runner 8896 at 12 %, ran 4 yd, 1 s, dead"}},
         {{0, {Runner()}}, {9999, {}}, {10000, {}, {}, "runner 8896 at 12 %, ran 0 yd, 10 s, lost"}, {11000, {}}},
         {{0, {Runner()}}, {1000, {Joiner(2, 4)}}, {10000, {}, {}, "runner 8896 at 12 %, ran 0 yd, 10 s, lost"}},
         {{0, {Runner()}}, {1000, {Joiner(2, 47)}, {{1, {7, 0, 0}}}, "runner 8896 at 12 %, ran 7 yd, 1 s, dead"}},
@@ -132,6 +134,21 @@ int main()
     reports = Tick(watch, 1000, {}, {{1, {0, 0, 0}}}, true, {});
     CHECK(reports.size() == 1);
     CHECK(reports[0].slowed == 0);
+
+    for (bool const leftFight : {false, true})
+    {
+        watch = {};
+        CHECK(Tick(watch, 0, {Runner(0, false)}, {}, true,
+            {{1, 3, RunnerNote::SlowRefused, 0, "spell cast result 7"},
+                {1, 4, RunnerNote::SlowRefused, 0, "cooldown"},
+                {1, 3, RunnerNote::SlowRefused, 0, "spell cast result 7"}}).empty());
+        CHECK(Tick(watch, 1000, {}, {}, true, {}, leftFight).empty());
+        CHECK(Tick(watch, 2000, {Runner()}, {}, true, {}).empty());
+        reports = Tick(watch, 3000, {}, {{1, {4, 0, 0}}}, true, {});
+        CHECK(reports.size() == 1);
+        CHECK(reports[0].slowRefused == (leftFight ? 0u : 3u));
+        CHECK(reports[0].mainRefusal == (leftFight ? "" : "spell cast result 7"));
+    }
 
     std::cout << "Runner watch policy checks passed\n";
 }

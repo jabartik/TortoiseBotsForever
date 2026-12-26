@@ -912,36 +912,46 @@ bool SlowRunnerAction::Execute(Event& event)
     ObjectGuid const guid = target->GetGUID();
     auto const castNote = observe && !AttackersValue::IsRunningMob(target) ? RunnerNote::EarlySlow : RunnerNote::Slowed;
     uint32 castSpell = 0;
-    char const* refusal = nullptr;
+    std::string refusal;
     bool const slowed = ai::PickRunnerSlow([&](char const* spell)
     {
+        bool const nova = std::strcmp(spell, "frost nova") == 0;
+        if (nova && bot->GetDistance(target) > ai::kRunnerNovaRadiusYd)
+            return false;
         uint32 const spellId = observe ? ai->PayableRank(AI_VALUE2(uint32, "spell id", spell)) : 0;
         bool const learned = spellId && ai->HasSpell(spellId);
         // Frost Nova goes out around the bot: only with the runner in it and no sheep or idle pack.
-        bool const nova = std::strcmp(spell, "frost nova") == 0;
-        bool const beyondNova = nova && bot->GetDistance(target) > ai::kRunnerNovaRadiusYd;
-        if (nova && (beyondNova || !ai::RunnerGuardNovaSafe(ai, bot)))
+        if (nova && !ai::RunnerGuardNovaSafe(ai, bot))
         {
-            if (learned && !refusal)
-                refusal = beyondNova ? "out of range" : "unsafe nova";
+            if (learned && refusal.empty())
+                refusal = "unsafe nova";
             return false;
         }
-        if (ai->CanCastSpell(spell, target) && ai->CastSpell(spell, target))
+        auto const previous = ai->GetLastCastCheckFail();
+        // A cast can refuse without setting a result. Preserve the last result for other callers.
+        if (learned)
+            ai->ClearLastCastCheckFail();
+        bool const cast = ai->CanCastSpell(spell, target) && ai->CastSpell(spell, target);
+        auto const failed = ai->GetLastCastCheckFail();
+        if (learned && failed == SPELL_CAST_OK)
+            ai->NoteCastCheckFail(previous);
+        if (cast)
         {
             castSpell = spellId;
             return true;
         }
-        if (learned && !refusal)
+        if (learned && (refusal.empty() || std::strcmp(spell, "frostbolt") == 0))
         {
-            auto const failed = ai->GetLastCastCheckFail();
             if (failed == SPELL_FAILED_OUT_OF_RANGE)
                 refusal = "out of range";
             else if (failed == SPELL_FAILED_LINE_OF_SIGHT)
                 refusal = "not in sight";
-            else if (!sServerFacade.IsSpellReady(bot, spellId) || failed == SPELL_FAILED_NOT_READY)
+            else if (failed == SPELL_FAILED_NOT_READY && !sServerFacade.IsSpellReady(bot, spellId))
                 refusal = "cooldown";
+            else if (failed != SPELL_CAST_OK)
+                refusal = "spell cast result " + std::to_string(static_cast<unsigned>(failed));
             else
-                refusal = "veto: spell cast check";
+                refusal = "cast refused";
         }
         return false;
     }) != nullptr;
@@ -951,7 +961,7 @@ bool SlowRunnerAction::Execute(Event& event)
             TortoiseBots::run::NoteRunnerGuard(bot, guid, castNote, castSpell);
         else
             TortoiseBots::run::NoteRunnerGuard(bot, guid, RunnerNote::SlowRefused, 0,
-                refusal ? refusal : "no spell learned");
+                refusal.empty() ? "no eligible spell learned" : refusal);
     }
     return slowed;
 }

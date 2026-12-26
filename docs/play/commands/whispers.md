@@ -225,7 +225,7 @@ In party chat, prefix the word with the bot's name or `all` (`Tanky bank -12345`
 | `pull back` | none | Group member | Pulls your target and returns to the spot. |
 | `pull rti` | `<mark>` | Group member | A tank pulls the enemy with that raid mark. |
 | `stance` | `[stance]` | Group member | Shows or sets the combat stance (near, tank, turnback, behind). |
-| `wait for attack time` | `<seconds>` | Group member | Sets how long the bot holds its attacks for the tank's swing timer (1-99). |
+| `wait for attack time` | `<seconds>` | Group member | Sets how long the bot holds its attacks for the tank's swing timer (1-99). When the dungeon run's runner guard is on, the bot can still slow a runner. |
 | `buff` | none | Owner or GM | Lists the buff items the bot carries (elixirs, flasks, scrolls, food, enchants). |
 | `emote` | `[emote name]` | Group member | Plays an emote at your selected target, or a random one. |
 | `chat` | `[channel]` | Owner or GM | Shows or sets the channel the bot chats in. |

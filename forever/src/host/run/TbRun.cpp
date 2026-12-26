@@ -1719,13 +1719,17 @@ void TickRunnerWatch(RunRec& rec, uint32 nowMs, DungeonRun::Facts const* facts)
         {
             if (auto const handle = handles.find(note.target); handle != handles.end())
                 actions.push_back({handle->second, note.member, note.kind, note.spell, std::move(note.reason)});
-            else if (!facts && note.kind == RunnerWatch::RunnerNote::EarlySlow)
+            else if (!facts && (note.kind == RunnerWatch::RunnerNote::EarlySlow ||
+                note.kind == RunnerWatch::RunnerNote::SlowRefused))
                 unread.push_back(std::move(note));
         }
         if (!unread.empty())
         {
             std::lock_guard<std::mutex> lock(LedgeHoldNoteMutex());
-            PendingRunnerGuardNotes()[rec.runId] = std::move(unread);
+            auto& pending = PendingRunnerGuardNotes()[rec.runId];
+            for (auto& note : unread)
+                if (pending.size() < 512)
+                    pending.push_back(std::move(note));
         }
     }
 
