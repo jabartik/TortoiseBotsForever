@@ -32,6 +32,16 @@ Technical documentation, architecture invariants, strategy engine details, host 
 - [Gear Enchants Generator](../../tools/hire_gear/enchants/README.md): Tier-scaled enchantment generator tools.
 - [Observability Daemon](../../tools/observability/README.md): Telemetry pipeline, Prometheus metrics, and live monitoring.
 
+## Offline plan checks
+
+- Run `python3 forever/tools/plan_raid_report.py --out DIR` for one Markdown report per shipped raid.
+- Use `--plan NAME [NAME ...]` or repeat `--plan` to select shipped plans, including dungeons.
+- Each report lists which checks ran and up to 15 places to review, starting with hits immediately before boss steps.
+- Each leg lists separate counts for hits and infos, plus the number of known hits. Warnings are outside these counts.
+- It summarizes rest points, pull reach and boss proximity, and counts new hits against `scout-known.tsv`.
+- The report cannot verify line of sight, terrain height or scripted behavior.
+- The [plan guide](../play/dungeon-run-leader.md#plans-on-the-server) lists the individual scout, rest and pull checks.
+
 ## Publishing a release
 
 Run the matching manual release job on `main` (`release-patch`, `release-minor`, or `release-major`).
