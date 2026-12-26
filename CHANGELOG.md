@@ -732,6 +732,7 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ### Tools and tests
 
+- The player-led dungeon check starts at dungeon entry, tolerates skipped combat record numbers without lost time, recognizes recovery during breaks, and describes what the player did when a bot was idle or left behind.
 - The all-plan scout reports hits without a spawn or entry as moved in row order when their new and gone counts match within a leg and check.
 - Debug builds flag misordered input to the fast decision comparison. Release builds compare that input by field name.
 - Decision recording tests check state around keyframes, after size limits and when replay restarts after a cut line.
