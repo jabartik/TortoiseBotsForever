@@ -588,11 +588,7 @@ namespace ai
     public:
         ProtectPartyMemberTrigger(PlayerbotAI* ai) : Trigger(ai, "protect party member") {}
         virtual std::string GetTargetName() override { return "party member to protect"; }
-
-        virtual bool IsActive() override
-        {
-            return AI_VALUE(Unit*, "party member to protect");
-        }
+        bool IsActive() override;
     };
 
     // The paladin's Blessing of Protection trigger: the same target as the action (#1082), the caster included.

@@ -182,6 +182,41 @@ int main()
         CHECK(!TankLooseAddBetter(0, 1.0f, 2, 30.0f));
     }
 
+    {
+        struct Case
+        {
+            bool dungeon, realLeader, botLed, leaderIsTank, bossHeld, onLeader, onHealer;
+            float leaderHealth, victimHealth;
+            unsigned attackers;
+            int rank;
+        };
+        Case const cases[] = {
+            { true,  true,  false, false, false, true,  false, 70, 70, 1, 1 },
+            { true,  true,  false, false, false, true,  false, 50, 50, 1, 3 },
+            { true,  true,  false, false, false, true,  false, 60, 60, 2, 1 },
+            { true,  true,  false, false, false, true,  false, 70, 70, 3, 3 },
+            { true,  true,  false, false, false, false, true,  70, 30, 3, 4 },
+            { true,  true,  false, false, false, false, true,  70, 40, 3, 2 },
+            { true,  true,  false, false, false, false, true,  70, 30, 1, 2 },
+            { true,  true,  false, false, false, false, false, 50, 30, 1, 1 },
+            { true,  true,  false, false, true,  true,  false, 50, 50, 3, 1 },
+            { true,  true,  false, true,  false, true,  false, 50, 50, 3, 0 },
+            { true,  true,  true,  false, false, true,  false, 50, 50, 3, 1 },
+            { true,  false, false, false, false, true,  false, 50, 50, 3, 1 },
+            { false, true,  false, false, false, true,  false, 50, 50, 3, 1 },
+        };
+        for (Case const& c : cases)
+        {
+            bool const urgent = TankPlayerRescueWanted(c.dungeon, c.realLeader, c.botLed,
+                c.leaderIsTank, c.leaderHealth, c.attackers);
+            CHECK(TankPlayerRescueRank(urgent, c.bossHeld, !(c.onLeader && c.leaderIsTank),
+                c.onLeader, c.onHealer, c.victimHealth) == c.rank);
+        }
+        CHECK(TankPlayerRescueInRange(31.0f));
+        CHECK(TankPlayerRescueInRange(40.0f));
+        CHECK(!TankPlayerRescueInRange(40.1f));
+    }
+
     // The run's escort NPC (the Disciple of Naralex): a unit on him outranks every party member's attacker, whatever its
     // distance and the victim's role, and a healer's attacker stays the second pick. The taunt the tank casts on it is
     // the same class taunt the kit uses on a party member's attacker ("attacker of non-tank target").

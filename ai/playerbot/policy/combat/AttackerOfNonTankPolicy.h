@@ -118,6 +118,33 @@ namespace ai
         return victimIsHealer ? 2 : 1;
     }
 
+    inline bool TankPlayerRescueWanted(bool fivePlayerDungeon, bool realLeader, bool botLed, bool leaderIsTank,
+        float leaderHealthPct, unsigned leaderAttackers)
+    {
+        return fivePlayerDungeon && realLeader && !botLed && !leaderIsTank && leaderAttackers != 0 &&
+            (leaderHealthPct < 60.0f || leaderAttackers >= 3);
+    }
+
+    inline int TankPlayerRescueRank(bool urgent, bool bossHeld, bool nonTankMember, bool leader, bool healer,
+        float healthPct)
+    {
+        if (urgent && !bossHeld && nonTankMember)
+        {
+            if (healer && healthPct < 40.0f)
+                return 4;
+            if (leader)
+                return 3;
+        }
+        return TankLooseAddVictimRank(nonTankMember, healer);
+    }
+
+    constexpr float kTankPlayerRescueRange = 40.0f;
+
+    inline bool TankPlayerRescueInRange(float distance)
+    {
+        return distance <= kTankPlayerRescueRange;
+    }
+
     // Whether a loose add outranks another for the tank's pick: the higher
     // victim rank first, then the nearer mob (the tank's own distance).
     inline bool TankLooseAddBetter(int newRank, float newDistance, int oldRank, float oldDistance)
