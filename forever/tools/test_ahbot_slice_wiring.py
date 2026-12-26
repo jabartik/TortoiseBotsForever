@@ -73,6 +73,31 @@ class AhBotSliceWiring(unittest.TestCase):
         buy = function_body(self.service, "void EnqueueBuyCycle(")
         self.assertNotIn("ItemPool::Instance().Load(", buy)
 
+    def test_retired_listing_uses_the_account_counter_and_refunds_bids(self):
+        retired = function_body(self.service, "bool IsRetiredListing(")
+        self.assertIn("posting.OwnerAccount.GetCounter()", retired)
+        for caller in ("bool StepExpireRemoval(", "std::uint32_t Empty()"):
+            self.assertIn("RemoveSellerListing(", function_body(self.service, caller))
+        remove = function_body(self.service, "bool RemoveSellerListing(")
+        refund = remove.index("SendAuctionCancelledToBidder(auction, trans)")
+        self.assertLess(remove.index("return false;"), refund)
+        self.assertLess(refund, remove.index("RemoveAuction(trans, auction)"))
+
+    def test_unconfirmed_commit_reads_listing_presence_and_remaining_work(self):
+        status = function_body(self.service, "std::string Status()")
+        self.assertIn("seller-stopped=", status)
+        read = function_body(self.service, "std::string SellRoundReadSql(")
+        checkpoint_sql = read.split('std::string sql =\n', 1)[1].split(";", 1)[0]
+        checkpoint = "".join(line.strip().strip('"') for line in checkpoint_sql.splitlines())
+        listings = read.split('sql += "', 1)[1].split('"', 1)[0]
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE tortoise_bots_ahbot_sell_round (house_id int, remaining int)")
+            db.execute("CREATE TABLE auctionhouse (id int PRIMARY KEY)")
+            self.assertEqual(db.execute(checkpoint + listings + "7)").fetchall(), [(None, None, None)])
+            db.execute("INSERT INTO tortoise_bots_ahbot_sell_round VALUES (2, 3)")
+            db.execute("INSERT INTO auctionhouse VALUES (7), (8)")
+            self.assertCountEqual(db.execute(checkpoint + listings + "7)").fetchall(), [(2, 3, None), (None, None, 7)])
+
 
 if __name__ == "__main__":
     unittest.main()

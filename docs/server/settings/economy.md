@@ -311,6 +311,10 @@ The seller and buyer share this budget for scanning listings and acting on them 
 When another round is due, the running round continues with its original listing limit.
 The seller builds its item pool at startup and sends routine database reads and listing writes to database workers.
 Each batch saves the remaining listing count with its auction changes, so a restart resumes the unfinished sell round.
+After an unconfirmed write, the seller waits 60 seconds and reads the affected listings and saved round before resuming.
+Missing sell round migrations and database read failures are reported in `seller-stopped=` in `.tb ahbot status`.
+Seller cancellations with bids include a refund in the same transaction.
+If the seller cannot refund safely, the listing is left to expire.
 
 ### `AiPlayerbot.AhBot.Buyer.Enabled`
 The seller's characters buy players' auction listings out at TB's fair price, or bid on them when bidding is on.

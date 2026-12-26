@@ -69,6 +69,7 @@ constexpr std::uint32_t kExpireSweepIntervalMs = 15000;
 constexpr std::int64_t kEarlyExpireBufferSec = 60;
 constexpr std::uint32_t kMailPurgeBatchSize = 50;
 constexpr std::uint64_t kOwnerLookupRetryMs = 60000;
+constexpr std::uint64_t kSellerReadRetryMs = 60000;
 struct ItemState
 {
     std::uint32_t seller = 0;
@@ -244,6 +245,23 @@ struct BuyScan
     bool doneThisCycle = false;      // this house's part of the current cycle is over
 };
 
+enum class SellerListingChange { Added, Expired, Retired, Emptied };
+
+struct SellerListingWrite
+{
+    ~SellerListingWrite()
+    {
+        if (!node.empty())
+            for (Item* item : node.mapped().Items)
+                delete item;
+    }
+
+    std::uint32_t houseId = 0;
+    SellerListingChange change = SellerListingChange::Added;
+    bool stored = false;
+    CoreBuy::Node node;
+};
+
 struct State
 {
     bool coreAhBotWarned = false;
@@ -265,9 +283,16 @@ struct State
     SystemTimePoint expireBefore{};
     bool resumingSales = false;
     bool checkpointReady = false;
-    bool writesFailed = false;
+    bool checkpointSchemaReady = false;
+    char const* sellerStopped = nullptr;
+    std::uint64_t sellerReadAfterMs = 0;
+    std::optional<QueryCallback> sellerRead;
+    QueryResult sellerRows;
     bool sellWritePending = false;
+    bool sellerSettling = false;
     std::future<bool> sliceCommit;
+    std::map<std::uint32_t, SellerListingWrite> sellerListings;
+    std::vector<CoreBuy::Node> reloadedSellerListings;
     bool mailDue = false;
     std::optional<QueryCallback> mailRead;
     QueryResult mailRows;
@@ -529,14 +554,19 @@ bool ListOne(std::uint32_t houseId, AuctionHouseObject* house, ItemTemplate cons
     posting.EndTime = posting.StartTime + Seconds(etime);
     posting.Deposit = AuctionHouseMgr::GetCommodityAuctionDeposit(proto, Minutes(minutes), count, entry->DepositRate);
 
+    std::uint32_t const auctionId = posting.Id;
     item->SaveToDB(trans);
     house->AddAuction(trans, std::move(posting));
 
     State& state = Get();
+    // A player must only be able to buy a listing once its creation is durable.
+    auto discard = CharacterDatabase.BeginTransaction();
+    auto& write = state.sellerListings[auctionId];
+    write.houseId = houseId;
+    write.node = house->RemoveAuction(discard, house->GetAuction(auctionId));
     HouseState& houseState = state.houses[houseId];
     ++houseState.count;
     ++houseState.items[proto->GetId()].seller;
-    ++state.listed;
     return true;
 }
 
@@ -757,9 +787,30 @@ bool IsRetiredListing(State const& state, AuctionPosting const& posting)
         return false;
 
     // The core may reuse the character's GUID. The new owner's auctions do not belong to the retired seller.
-    if (!posting.OwnerAccount.IsEmpty())
+    if (posting.OwnerAccount.GetCounter() != 0)
         return posting.OwnerAccount == SellerAccountGuid();
     return !sCharacterCache->HasCharacterCacheEntry(posting.Owner);
+}
+
+bool RemoveSellerListing(State& state, AuctionHouseObject* house, AuctionPosting* auction,
+    CharacterDatabaseTransaction trans, SellerListingChange change)
+{
+    if (!auction->Bidder.IsEmpty())
+    {
+        // The core gives mail directly to a connected bidder before the transaction commits.
+        if (ObjectAccessor::FindConnectedPlayer(auction->Bidder) ||
+            !sCharacterCache->GetCharacterAccountIdByGuid(auction->Bidder) || auction->Items.empty())
+            return false;
+        house->SendAuctionCancelledToBidder(auction, trans);
+    }
+
+    auto& write = state.sellerListings[auction->Id];
+    write.houseId = house->GetAuctionHouseId();
+    write.change = change;
+    write.node = house->RemoveAuction(trans, auction);
+    for (Item* item : write.node.mapped().Items)
+        Item::DeleteFromDB(trans, item->GetGUID().GetCounter());
+    return true;
 }
 
 bool StepExpireRemoval(State& state, CharacterDatabaseTransaction trans)
@@ -780,17 +831,9 @@ bool StepExpireRemoval(State& state, CharacterDatabaseTransaction trans)
         return true;
 
     std::uint32_t const itemId = auction->Items.empty() ? 0 : auction->Items[0]->GetEntry();
-    auto removed = house->RemoveAuction(trans, auction);
-    for (Item* item : removed.mapped().Items)
-    {
-        item->FSetState(ITEM_REMOVED);
-        item->SaveToDB(trans);
-    }
-    DropFromSnapshot(state, houseId, itemId, !retired);
-    if (retired)
-        ++state.retiredRemoved;
-    else
-        ++state.expired;
+    auto const change = retired ? SellerListingChange::Retired : SellerListingChange::Expired;
+    if (RemoveSellerListing(state, house, auction, trans, change))
+        DropFromSnapshot(state, houseId, itemId, !retired);
     return true;
 }
 
@@ -893,32 +936,72 @@ void SaveSellRound(State const& state, CharacterDatabaseTransaction const& trans
     trans->Append(sql.c_str());
 }
 
+std::string SellRoundReadSql(State const& state)
+{
+    std::string sql =
+        "SELECT `house_id`, `remaining`, NULL AS `id` FROM (SELECT 1) AS `ready` "
+        "LEFT JOIN `tortoise_bots_ahbot_sell_round` ON 1 = 1";
+    if (!state.sellerListings.empty())
+    {
+        sql += " UNION ALL SELECT NULL, NULL, `id` FROM `auctionhouse` WHERE `id` IN (";
+        for (auto const& [id, write] : state.sellerListings)
+            sql += std::to_string(id) + ",";
+        sql.back() = ')';
+    }
+    return "SELECT * FROM (" + sql + ") AS `round_state` ORDER BY FIELD(`house_id`, 2, 6, 1)";
+}
+
+void RetrySellerRead(State& state, char const* reason)
+{
+    if (state.sellerStopped != reason)
+        TC_LOG_ERROR("tortoisebots", "TortoiseBots: AhBot seller paused: {}", reason);
+    state.sellerStopped = reason;
+    state.sellerReadAfterMs = NowMs() + kSellerReadRetryMs;
+}
+
 void LoadSellRound(State& state)
 {
-    if (state.checkpointReady)
+    if (state.checkpointReady || NowMs() < state.sellerReadAfterMs)
         return;
-    if (!TbCharStore::HasColumns("tortoise_bots_ahbot_sell_round", { "house_id", "remaining" }))
+    if (!state.sellerRead)
     {
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: AhBot needs the sell round table; apply the characters migrations");
+        state.sellerRead.emplace(TbCharStore::QueryAsync(state.checkpointSchemaReady ? SellRoundReadSql(state) :
+            "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+            "AND TABLE_NAME = 'tortoise_bots_ahbot_sell_round' AND COLUMN_NAME IN ('house_id', 'remaining')"));
+        state.sellerRead->WithCallback([&state](QueryResult rows) { state.sellerRows = std::move(rows); });
         return;
     }
-    auto const rows = TbCharStore::Query(
-        "SELECT `house_id`, `remaining` FROM (SELECT 1) AS `ready` "
-        "LEFT JOIN `tortoise_bots_ahbot_sell_round` ON 1 = 1 "
-        "ORDER BY FIELD(`house_id`, 2, 6, 1)");
+    if (!state.sellerRead->InvokeIfReady())
+        return;
+    state.sellerRead.reset();
+    auto const rows = std::move(state.sellerRows);
     if (!rows)
     {
-        TC_LOG_ERROR("tortoisebots", "TortoiseBots: AhBot could not read the unfinished sell round");
+        RetrySellerRead(state, "could not read seller data, retrying in 60 seconds");
         return;
     }
+    if (!state.checkpointSchemaReady)
+    {
+        state.checkpointSchemaReady = rows->Fetch()[0].GetUInt64() == 2;
+        if (!state.checkpointSchemaReady)
+            RetrySellerRead(state, "sell round table missing, apply the characters migrations");
+        return;
+    }
+
     state.checkpointReady = true;
+    state.sellerSettling = true;
+    state.pendingSell.clear();
     do
     {
         Field const* fields = rows->Fetch();
-        if (!fields[0].IsNull() && fields[1].GetUInt32() > 0)
+        if (!fields[2].IsNull())
+            state.sellerListings.at(fields[2].GetUInt32()).stored = true;
+        else if (!fields[0].IsNull() && fields[1].GetUInt32() > 0)
             state.pendingSell.push_back({ fields[0].GetUInt32(), fields[1].GetUInt32() });
     } while (rows->NextRow());
     state.resumingSales = !state.pendingSell.empty();
+    if (state.resumingSales)
+        BeginSellScan(state);
 }
 
 // Candidate ids only. The scan is a bounded step through the enabled houses' listing indexes: the tick budget is
@@ -1142,20 +1225,56 @@ void StepMailPurge(State& state, CharacterDatabaseTransaction const& trans)
     trans->Append(("DELETE FROM `mail` WHERE `id` IN (" + ids + ")").c_str());
 }
 
-bool SellerWritesReady(State& state)
+bool SellerWritesReady(State& state, std::chrono::steady_clock::time_point started, std::uint64_t budgetUs)
 {
     if (state.sliceCommit.valid())
     {
         if (state.sliceCommit.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
             return false;
-        state.sellWritePending = false;
         if (!state.sliceCommit.get())
         {
-            state.writesFailed = true;
-            TC_LOG_ERROR("tortoisebots", "TortoiseBots: AhBot seller writes were not confirmed; restart the server");
+            state.checkpointReady = false;
+            state.sellScanning = false;
+            state.resumingSales = false;
+            RetrySellerRead(state, "a write was not confirmed, checking listings in 60 seconds");
+        }
+        else
+        {
+            state.sellerSettling = true;
+            for (auto& [id, write] : state.sellerListings)
+                write.stored = write.change == SellerListingChange::Added;
         }
     }
-    return state.checkpointReady && !state.writesFailed;
+    if (!state.checkpointReady)
+        LoadSellRound(state);
+    if (!state.sellerSettling)
+        return state.checkpointReady;
+
+    while (!state.sellerListings.empty())
+    {
+        if (SliceSpent(started, budgetUs))
+            return false;
+        auto entry = state.sellerListings.extract(state.sellerListings.begin());
+        SellerListingWrite& write = entry.mapped();
+        if (write.stored)
+        {
+            if (AuctionHouseObject* house = HouseById(write.houseId); house && !house->GetAuction(entry.key()))
+            {
+                house->AddAuction(nullptr, std::move(write.node.mapped()));
+                write.node.mapped().Items.clear();
+            }
+        }
+        if (write.change == SellerListingChange::Added && write.stored)
+            ++state.listed;
+        else if (write.change == SellerListingChange::Retired && !write.stored)
+            ++state.retiredRemoved;
+        else if (write.change == SellerListingChange::Expired && !write.stored)
+            ++state.expired;
+    }
+    state.sellWritePending = false;
+    state.sellerSettling = false;
+    state.sellerStopped = nullptr;
+    return true;
 }
 
 void RunBudgetedSlice(State& state, std::chrono::steady_clock::time_point started)
@@ -1168,7 +1287,7 @@ void RunBudgetedSlice(State& state, std::chrono::steady_clock::time_point starte
         return;
     if (state.ownerRead && state.ownerRead->InvokeIfReady())
         state.ownerRead.reset();
-    bool const canWrite = SellerWritesReady(state);
+    bool const canWrite = SellerWritesReady(state, started, budgetUs);
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     bool saveRound = false;
 
@@ -1237,6 +1356,15 @@ public:
         State& state = Get();
         if (state.indexSeeded)
             state.auctionIds[house->GetAuctionHouseId()].insert(auction->Id);
+        if (state.sellerListings.count(auction->Id))
+        {
+            auto discard = CharacterDatabase.BeginTransaction();
+            auto& copy = state.reloadedSellerListings.emplace_back(house->RemoveAuction(discard, auction));
+            for (Item* item : copy.mapped().Items)
+                state.core.FreeItem(item);
+            copy.mapped().Items.clear();
+            return;
+        }
         state.purchase.Reloaded(state.core, *house, *auction);
     }
 
@@ -1309,12 +1437,19 @@ void Update(std::uint32_t diff)
     State& state = Get();
     BuyerRefusal(state);
     FinishPurchase(state);
+    state.reloadedSellerListings.clear();
 
     if (!Enabled())
+    {
+        if (state.sliceCommit.valid() || state.sellerSettling || !state.sellerListings.empty())
+            SellerWritesReady(state, started, sPlayerbotAIConfig.ahBotTickBudgetUs);
         return;
+    }
 
     if (CoreAhBotConfigured())
     {
+        if (state.sliceCommit.valid() || state.sellerSettling || !state.sellerListings.empty())
+            SellerWritesReady(state, started, sPlayerbotAIConfig.ahBotTickBudgetUs);
         if (!state.coreAhBotWarned)
         {
             state.coreAhBotWarned = true;
@@ -1327,10 +1462,13 @@ void Update(std::uint32_t diff)
 
     Seller::Instance().Update(diff);
     if (!Seller::Instance().Ready())
+    {
+        SellerWritesReady(state, started, sPlayerbotAIConfig.ahBotTickBudgetUs);
         return;
+    }
 
     state.expireElapsedMs += diff;
-    if (state.checkpointReady && !state.writesFailed &&
+    if (state.checkpointReady &&
         (state.expireElapsedMs >= kExpireSweepIntervalMs || Seller::Instance().HasRetired()))
     {
         state.expireElapsedMs = 0;
@@ -1344,7 +1482,7 @@ void Update(std::uint32_t diff)
     {
         state.sellElapsedMs = 0;
         state.sellIntervalMs = RollIntervalMs(sPlayerbotAIConfig.ahBotMinutesBetweenSellCycle);
-        if (state.checkpointReady && !state.writesFailed && !state.sellScanning &&
+        if (state.checkpointReady && !state.sellScanning &&
             state.pendingSell.empty() && !state.sellWritePending)
         {
             BeginSellScan(state);
@@ -1361,9 +1499,10 @@ void Update(std::uint32_t diff)
             state.buyCyclePending = true;
     }
 
-    bool const sellerWork = !state.writesFailed &&
-        (state.sellScanning || state.maintenanceScanning || !state.expireIds.empty() || !state.retired.empty() ||
-        !state.pendingSell.empty() || state.mailDue || state.mailRead);
+    bool const sellerWork = state.sellerSettling ||
+        (!state.checkpointReady && NowMs() >= state.sellerReadAfterMs) ||
+        (state.checkpointReady && (state.sellScanning || state.maintenanceScanning || !state.expireIds.empty() ||
+        !state.retired.empty() || !state.pendingSell.empty() || state.mailDue || state.mailRead));
     if (sellerWork || state.sliceCommit.valid() || state.buyCyclePending || state.buyCycleActive ||
         !state.pendingBuy.empty())
         RunBudgetedSlice(state, started);
@@ -1409,7 +1548,8 @@ std::uint32_t Empty()
     State& state = Get();
     if (state.sliceCommit.valid())
         state.sliceCommit.wait();
-    SellerWritesReady(state);
+    if (!SellerWritesReady(state, std::chrono::steady_clock::now(), sPlayerbotAIConfig.ahBotTickBudgetUs))
+        return 0;
 
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
     std::uint32_t removed = 0;
@@ -1419,25 +1559,13 @@ std::uint32_t Empty()
         AuctionHouseObject* house = HouseById(houseId);
         if (!house)
             continue;
-        std::vector<AuctionPosting*> doomed;
-        for (auto it = house->GetAuctionsBegin(); it != house->GetAuctionsEnd(); ++it)
+        for (auto it = house->GetAuctionsBegin(); it != house->GetAuctionsEnd();)
         {
-            AuctionPosting* auction = &it->second;
-            if (!Seller::Instance().IsSeller(auction->Owner))
-                continue;
-            if (!auction->Bidder.IsEmpty())
-                house->SendAuctionCancelledToBidder(auction, trans);
-            doomed.push_back(auction);
-        }
-        for (AuctionPosting* auction : doomed)
-        {
-            std::map<std::uint32_t, AuctionPosting>::node_type removedNode = house->RemoveAuction(trans, auction);
-            for (Item* item : removedNode.mapped().Items)
-            {
-                item->FSetState(ITEM_REMOVED);
-                item->SaveToDB(trans);  // ITEM_REMOVED: SaveToDB deletes the item itself
-            }
-            ++removed;
+            std::uint32_t const id = (it++)->first;
+            AuctionPosting* auction = house->GetAuction(id);
+            if (auction && Seller::Instance().IsSeller(auction->Owner) &&
+                RemoveSellerListing(state, house, auction, trans, SellerListingChange::Emptied))
+                ++removed;
         }
     }
     state.pendingSell.clear();
@@ -1473,9 +1601,9 @@ void ForceUpdate()
     state.sellElapsedMs = 0;
     state.buyElapsedMs = 0;
     state.expireElapsedMs = 0;
-    if (state.checkpointReady && !state.writesFailed)
+    if (state.checkpointReady)
         BeginMaintenanceScan(state);
-    if (state.checkpointReady && !state.writesFailed && !state.sellScanning)
+    if (state.checkpointReady && !state.sellScanning)
     {
         if (state.resumingSales)
             BeginSellScan(state);
@@ -1496,8 +1624,18 @@ std::string Status()
     char const* buyerStopped = BuyerRefusal(state);
     if (state.purchase.Stopped())
         buyerStopped = "a purchase was not confirmed by the database, restart the server";
+    char const* sellerStopped = state.sellerStopped;
+    if (!Enabled())
+        sellerStopped = "disabled by configuration";
+    else if (CoreAhBotConfigured())
+        sellerStopped = "the core auction house bot is enabled";
+    else if (!sellerStopped && !state.checkpointReady)
+        sellerStopped = "reading the sell round";
+    else if (!sellerStopped && !Seller::Instance().Ready())
+        sellerStopped = "seller characters are not ready";
     std::ostringstream out;
-    out << "seller=" << (Enabled() ? "on" : "off")
+    out << "seller=" << (sellerStopped ? "off" : "on")
+        << " seller-stopped=[" << (sellerStopped ? sellerStopped : "no") << "]"
         << " core-ahbot=" << (CoreAhBotConfigured() ? "on (TortoiseBots seller refused)" : "off")
         << " account=[" << Seller::Instance().Status() << "]"
         << " item-pool=[" << ItemPool::Instance().Status() << "]";

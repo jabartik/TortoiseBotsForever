@@ -147,6 +147,7 @@ With portal return enabled, both door picks use the copy the bot manager recorde
 Mail, trade, bank and auction paths use the hire kit guard for items registered as temporary. Replaced gear can use
 direct mail when the bags are full, so that path checks the temporary item registry before creating an attachment.
 Hire restock uses the guarded equip path for bagged thrown weapons and logs an equip refusal once per hire.
+The offline seller uses the core's cancellation mail in the same transaction as listing removal.
 
 | Group | Files (representative) | What they answer |
 | :--- | :--- | :--- |
