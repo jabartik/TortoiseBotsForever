@@ -151,17 +151,19 @@ python3 tools/run_verdict.py events.txt --status status.txt --trace run.jsonl.gz
 
 Save the event reads for one run in a single file with the final `.tb run status` line there or in `--status`.
 The reader accepts both event print forms, decodes reasons, and joins overlapping reads by sequence number.
+An unreadable event leaves a gap unless another read supplies its sequence. Status needs a final state, `ev=`, and elapsed time matching the end event.
 Use `--plan NAME` to supply the shipped plan name when it is missing from the status and start event.
 Repeat `--trace` for plain or gzip JSONL from the same party trace. Align trace time zero with the run start.
+Rule 5 is `NOT SEEN` if the trace names another map or extends beyond the run by more than the larger of five seconds or ten percent.
 
-1. The run must start at step 0 and finish with `done`. Stopping before an `until` step fails.
-2. A wipe or pause in the events or status fails.
-3. A bring, floor rescue, shut door crossing, self-recovery, help, wipe return landing or skip fails.
-4. Every required boss row must show dead in the final status. The plan's explicit boss exceptions are listed.
-5. Living bot positions over 12 yd apart flat or over 6 yd up within 1.5 seconds count as jumps. Rides, lifts and marked hops explain them.
+1. The file must describe one run that starts at step 0 and finishes with `done`. Stopping before an `until` step fails.
+2. A wipe, a pause, or two tank deaths at the same step fails. The line shows total tank deaths and the number of `lead-dead` notices.
+3. Bring, wipe return, shut door crossing, move skip, rescue teleport, unstuck placement, ride placement, catch-up, floor rescue, self-recovery, and help all fail. A revive teleport fails when it moves the bot. A portal bring needs a crossing on that plan step. Status skips fail. An unclassified event makes this rule `NOT SEEN` and is named.
+4. Each required boss row needs a death in the final status. A waived boss fails unless its plan row allows the waiver. Allowed exceptions are listed by entry. A plan without boss rows gives `NOT SEEN`.
+5. Living bot positions over 12 yd apart flat or over 6 yd up within 1.5 seconds count as jumps. Plan rides, lifts, marked hops and portal crossings explain them.
 
 Each rule shows up to three places with elapsed time, the zero-based step and a reason.
-Missing evidence shows as `NOT SEEN` on the affected rule, and known failures still count. Deaths are reported without failing a run.
+Missing evidence shows as `NOT SEEN` on the affected rule, and known failures still count. The last line always shows total party deaths.
 The last line is `RUN-VERDICT PASS|FAIL|INCOMPLETE plan= steps= deaths= secs=` with unknown values shown as `-`.
 The exits are 0 for five passing rules, 1 for a failure and 3 for incomplete evidence.
 Use `--json` for the same result as a JSON object. The tool reads files and writes its report to standard output.
