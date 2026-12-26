@@ -59,6 +59,23 @@ class TravelPathLimitTest(unittest.TestCase):
         self.assertIn("RunSlice(std::chrono::microseconds(sPlayerbotAIConfig.travelPathSliceUs))", workers)
         self.assertIn("RunSlice(std::chrono::microseconds(2000), false)", workers)
 
+    def test_slow_path_line_times_tiles_setup_and_core_query_separately(self):
+        step = between("ai/playerbot/WorldPosition.cpp", "WorldPosition::PathStepFrom(",
+                       "WorldPosition::getPathStepFrom(")
+        boundaries = ("PathSearchClock searchClock", "loadMapAndVMaps(startPos, instanceId);",
+                      "searchClock.TilesLoaded();", "navLock.emplace();", "searchClock.QueryStarted();",
+                      "pathfinder->CalculatePath(", "searchClock.Done(")
+        for before, after in zip(boundaries, boundaries[1:]):
+            with self.subTest(before=before, after=after):
+                self.assert_before(step, before, after)
+
+        log = between("forever/src/host/TbPerfGuard.cpp", "void PathSearchClock::Done(", "void LoadConfig(")
+        for field, duration in (("tiles_ms", "_tilesLoadedMs - _startMs"),
+                                ("setup_ms", "_queryStartedMs - _tilesLoadedMs"),
+                                ("query_ms", "now - _queryStartedMs")):
+            with self.subTest(field=field):
+                self.assert_before(log, "rule.ShouldLog(ms, now)", f'" {field}=" + std::to_string({duration})')
+
 
 if __name__ == "__main__":
     unittest.main()
