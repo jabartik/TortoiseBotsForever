@@ -4,6 +4,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 ## Unreleased (1.0)
 
+- A dungeon trace check compares ranged movement and positioning, reactions to enemy turns, and area spell channels.
+
 - The player defaults check lists undecided values, blocks releases while any remain, and flags new unlisted settings with enabled or nonnumeric values.
 - The player-led check times idle bots from when the player leaves a break and reports distances to one decimal place.
 - The test selector reports every skipped file after the test list or results and shows how to run the full check.
