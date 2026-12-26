@@ -109,6 +109,7 @@ struct RunRec
     std::string commanderName;
     PlayerLed::State pl;
     guide::State tankGuide;     // pl.guide: the player-tank guide's steps (TbRunGuidePure.h)
+    guide::Companions guideCompanions;
     std::set<ObjectGuid> guideOut, guideHeld;   // ... its bots out since he went, and those it holds at the door
     std::uint32_t guideCalmMs = 0;              // ... since when he has been out of combat (guide::ForgetHits)
     playerwait::Wait playerWait;   // the chat line of a player-led run that waits on its player

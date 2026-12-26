@@ -57,10 +57,31 @@ inline bool OwnsBot(bool isLeader, bool inStartRoster, bool inParty)
     return (isLeader || inStartRoster) && inParty;
 }
 
+// The names, four at most.
+inline std::string DeadNames(std::vector<std::string> const& names)
+{
+    std::string out;
+    for (std::size_t i = 0; i < names.size() && i < 4; ++i)
+        out += (i ? ", " : "") + names[i];
+    if (names.size() > 4)
+        out += " and " + std::to_string(names.size() - 4) + " more";
+    return out;
+}
+
+enum class CompanionLife : std::uint8_t { Unseen, Alive, Fallen };
+
+inline CompanionLife ReadCompanionLife(bool alive, bool inInstance)
+{
+    if (alive)
+        return CompanionLife::Alive;
+    return inInstance ? CompanionLife::Fallen : CompanionLife::Unseen;
+}
+
 struct Companion
 {
     std::string name;
     bool connected = false;
+    CompanionLife life = CompanionLife::Unseen;
 };
 
 using Companions = std::map<std::uint64_t, Companion>;
@@ -69,8 +90,9 @@ inline std::vector<std::string> CompanionChanges(Companions& seen, Companions pa
 {
     std::vector<std::string> lines;
     std::string joined;
+    std::vector<std::string> fallen;
     std::size_t count = 0;
-    for (auto const& [guid, member] : party)
+    for (auto& [guid, member] : party)
     {
         auto const was = seen.find(guid);
         if (was == seen.end())
@@ -80,6 +102,11 @@ inline std::vector<std::string> CompanionChanges(Companions& seen, Companions pa
         }
         else if (was->second.connected && !member.connected)
             lines.push_back(member.name + " logged out.");
+        bool const wasFallen = was != seen.end() && was->second.life == CompanionLife::Fallen;
+        if (member.life == CompanionLife::Fallen && !wasFallen)
+            fallen.push_back(member.name);
+        if (member.life == CompanionLife::Unseen && wasFallen)
+            member.life = CompanionLife::Fallen;
     }
     for (auto const& [guid, member] : seen)
         if (!party.count(guid))
@@ -87,6 +114,8 @@ inline std::vector<std::string> CompanionChanges(Companions& seen, Companions pa
     if (count)
         lines.push_back(joined + (count == 1 ? " plays along: the bots do not wait for him." :
             " play along: the bots do not wait for them."));
+    if (!fallen.empty())
+        lines.push_back("TortoiseBots: " + DeadNames(fallen) + (fallen.size() == 1 ? " is dead." : " are dead."));
     seen = std::move(party);
     return lines;
 }
@@ -103,12 +132,12 @@ inline std::string CommanderRefusal(std::string const& bot, std::string const& c
 
 inline bool MayControl(std::uint64_t caller, std::uint64_t tank)
 {
-    return caller && caller == tank;
+    return caller == 0 || caller == tank;
 }
 
-inline bool NamesFallen(bool dead, bool companion, bool inInstance)
+inline bool HoldsOnDeath(bool dead, bool companion)
 {
-    return dead && (!companion || inInstance);
+    return dead && !companion;
 }
 
 // The guide's hold at the door is lifted: the run's hold is always given back, but only a bot the guide owns is sent
@@ -224,17 +253,6 @@ inline bool DeadLineDue(Deaths& d, std::vector<std::string> const& names, std::u
         return false;
     d.said = true;
     return true;
-}
-
-// The names, four at most.
-inline std::string DeadNames(std::vector<std::string> const& names)
-{
-    std::string out;
-    for (std::size_t i = 0; i < names.size() && i < 4; ++i)
-        out += (i ? ", " : "") + names[i];
-    if (names.size() > 4)
-        out += " and " + std::to_string(names.size() - 4) + " more";
-    return out;
 }
 
 // A loot row asks only when something later needs its item.
@@ -438,7 +456,6 @@ struct State
     // The host's: what it has said once.
     bool saidSkip = false;
     Deaths dead;
-    Companions companions;
     std::string line; // the named step's chat line, the status note between waits
     ActState act;     // the named step's deed (#1318)
 };
@@ -455,8 +472,8 @@ struct News
 // A step is done when the world reads it done, whoever did it. A pack or boss that dies passes the open steps before it that
 // he has stood near (never a `needed` one), so a pack he walked by hides nothing later. An absent one is not named, and a later kill closes it
 // without a word. Only an open step takes the done mark: one already passed or skipped keeps that mark, so a boss passed and
-// killed later still counts as passed. The first read passes nothing. While anybody of the party is dead nothing moves: the same step stays.
-inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
+// killed later still counts as passed. The first read passes nothing. A dead tank or bot holds the current step.
+inline News Update(State& s, std::vector<Sight> const& steps, bool heldOnDeath)
 {
     News n;
     if (s.mark.size() != steps.size())
@@ -469,8 +486,8 @@ inline News Update(State& s, std::vector<Sight> const& steps, bool anyDead)
     for (std::size_t i = 0; i < steps.size(); ++i)
         if (steps[i].beside)
             s.been[i] = true;
-    s.recovering = anyDead;
-    if (anyDead)
+    s.recovering = heldOnDeath;
+    if (heldOnDeath)
     {
         if (s.current < s.announced.size())
             s.announced[s.current].reset();

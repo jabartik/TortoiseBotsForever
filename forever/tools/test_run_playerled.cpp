@@ -644,20 +644,40 @@ void TestGuideCompanionChanges()
     CHECK(gd::CompanionChanges(seen, party).empty());
 }
 
-void TestGuideCompanionDeathAndControl()
+void TestGuideCompanionDeath()
 {
-    CHECK(gd::NamesFallen(true, true, true));
-    CHECK(!gd::NamesFallen(true, true, false));
-    CHECK(!gd::NamesFallen(false, true, true));
-    CHECK(gd::NamesFallen(true, false, false));
-    gd::Deaths deaths;
-    std::vector<std::string> const fallen{ "Companion" };
-    CHECK(!gd::DeadLineDue(deaths, fallen, 1000));
-    CHECK(gd::DeadLineDue(deaths, fallen, 1000 + gd::kDeadSettleMs));
-    CHECK(gd::DeadNames(fallen) == "Companion");
+    gd::Companions seen;
+    gd::Companions party{ { 2, { "Companion", true } } };
+    gd::CompanionChanges(seen, party);
+    auto& life = party.at(2).life;
+    life = gd::ReadCompanionLife(false, false);
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    life = gd::ReadCompanionLife(false, true);
+    CHECK(gd::CompanionChanges(seen, party) == std::vector<std::string>{ "TortoiseBots: Companion is dead." });
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    life = gd::ReadCompanionLife(false, false);
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    life = gd::ReadCompanionLife(false, true);
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    life = gd::ReadCompanionLife(true, true);
+    CHECK(gd::CompanionChanges(seen, party).empty());
+    life = gd::ReadCompanionLife(false, true);
+    CHECK(gd::CompanionChanges(seen, party) == std::vector<std::string>{ "TortoiseBots: Companion is dead." });
+
+    gd::State state;
+    std::vector<gd::Sight> steps{ Pack(), Door() };
+    CHECK(gd::Update(state, steps, false).current == 0);
+    steps[0].done = true;
+    CHECK(gd::Update(state, steps, gd::HoldsOnDeath(true, true)).current == 1);
+    CHECK(gd::HoldsOnDeath(true, false));
+    CHECK(!gd::HoldsOnDeath(false, false));
+}
+
+void TestGuideControl()
+{
     CHECK(gd::MayControl(1, 1));
     CHECK(!gd::MayControl(2, 1));
-    CHECK(!gd::MayControl(0, 1));
+    CHECK(gd::MayControl(0, 1));
 }
 
 void TestGuideForeignBots()
@@ -1080,7 +1100,8 @@ int main()
     TestGuideLift();
     TestGuideNamesAllTheDead();
     TestGuideCompanionChanges();
-    TestGuideCompanionDeathAndControl();
+    TestGuideCompanionDeath();
+    TestGuideControl();
     TestGuideForeignBots();
     TestGuideCompanionHold();
     TestGuideEndLineNamesThePlan();

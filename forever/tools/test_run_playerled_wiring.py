@@ -180,9 +180,8 @@ class GuideCompanions(unittest.TestCase):
         changes = func(RUN_CPP, "void GuideCompanions(")
         self.assertIn("slot.guid != rec.commander && !BotMgr::Instance().IsBot(slot.guid)", changes)
         self.assertIn("FindConnectedPlayer(slot.guid)", changes)
-        self.assertIn("guide::CompanionChanges(rec.tankGuide.companions", changes)
+        self.assertIn("guide::CompanionChanges(rec.guideCompanions", changes)
         self.assertIn("ChatHandler(player->GetSession()).SendSysMessage", changes)
-        self.assertNotIn("IsInWorld()", changes)
         for change in ("EndEarly(", "Pause", "run.state"):
             self.assertNotIn(change, changes)
 
@@ -198,12 +197,15 @@ class GuideCompanions(unittest.TestCase):
         self.assertIn("GetCharacterNameByGuid(master, name)", refusal)
         self.assertIn("guide::CommanderRefusal(slot.name, name)", refusal)
 
-    def test_death_is_named_in_the_tanks_instance(self):
+    def test_companion_death_is_named_without_holding_steps_or_doors(self):
+        changes = func(RUN_CPP, "void GuideCompanions(")
+        self.assertIn("guide::ReadCompanionLife(", changes)
+        self.assertIn("member->IsInMap(player)", changes)
         tick = func(RUN_CPP, "void GuideRunTick(")
-        self.assertIn("guide::NamesFallen(!member->IsAlive(),", tick)
-        self.assertIn("member->IsInMap(player)", tick)
-        self.assertIn("fallen.push_back(member->GetName());", tick)
+        self.assertIn("guide::HoldsOnDeath(!member->IsAlive(),", tick)
+        self.assertIn("guide::Update(g, sights, !fallen.empty())", tick)
         self.assertIn("guide::DeadLineDue(g.dead, fallen, nowMs)", tick)
+        self.assertIn("GuideStepAct(rec, player, group, afterOpens, nowMs)", tick)
         self.assertIn("if (!rec || Ended(*rec) || rec->pl.guide)",
                       func(RUN_CPP, "RunRec* RunOfBot(Player* bot)"))
         self.assertIn("!TortoiseBots::spelltarget::TargetsEnemy(", func(HOLD, "bool GuideHoldsSpell("))
@@ -224,14 +226,17 @@ class GuideCompanions(unittest.TestCase):
         nearest = func(RUN_CPP, "bool GuideNearestMelee(")
         self.assertIn("GuideRosterBot(*rec, slot.guid, group)", nearest)
 
-    def test_the_tank_controls_the_guide(self):
+    def test_the_tank_console_and_scripts_control_the_guide(self):
         control = func(RUN_CPP, "bool PreflightRunControl(")
         self.assertIn("if (rec->pl.guide)", control)
-        self.assertIn("guide::MayControl(", control)
         self.assertIn("h3::SenderPlayer(handler)", control)
-        self.assertIn("rec->commander", control)
+        self.assertIn("guide::MayControl(caller ? GuidKeyCompat(caller->GetGUID()) : 0, "
+                      "GuidKeyCompat(rec->commander))", control)
+        self.assertIn("return caller == 0 || caller == tank;", func(GUIDE, "inline bool MayControl("))
         self.assertIn("run::PreflightRunControl(&handler, rec", func(PLAYER_CMD, "void ControlRun("))
         self.assertIn("PreflightRunControl(handler, rec, leaderName", CMDS)
+        lua = (ROOT / "forever/src/host/TbLuaBots.cpp").read_text()
+        self.assertEqual(lua.count("run::PreflightRunControl(nullptr, rec"), 2)
 
 
 class GuideDeeds(unittest.TestCase):
@@ -293,7 +298,7 @@ class GuideDeeds(unittest.TestCase):
 
     def test_recovery_clears_only_the_current_steps_announcements(self):
         update = func(GUIDE, "inline News Update(")
-        dead = update.split("if (anyDead)", 1)[1].split("return n;", 1)[0]
+        dead = update.split("if (heldOnDeath)", 1)[1].split("return n;", 1)[0]
         self.assertRegex(dead, r"if \(s.current < s.announced.size\(\)\)\s+s.announced\[s.current\].reset\(\);")
 
     def test_known_event_objects_stay_with_the_player_and_warn_what_follows(self):

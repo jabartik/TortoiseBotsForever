@@ -3242,11 +3242,17 @@ void MemberFloorRescueTick(RunRec& rec, Player* lead, DungeonRun::Facts const& f
 void GuideCompanions(RunRec& rec, Player* player, Group* group)
 {
     guide::Companions companions;
+    bool const inDungeon = player->IsInWorld() && player->GetMapId() == rec.run.plan->map &&
+        player->GetInstanceId() == rec.instanceId;
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
         if (slot.guid != rec.commander && !BotMgr::Instance().IsBot(slot.guid))
-            companions.emplace(GuidKeyCompat(slot.guid),
-                guide::Companion{ slot.name, ObjectAccessor::FindConnectedPlayer(slot.guid) != nullptr });
-    for (std::string const& line : guide::CompanionChanges(rec.tankGuide.companions, std::move(companions)))
+        {
+            Player* const member = ObjectAccessor::FindConnectedPlayer(slot.guid);
+            bool const inInstance = inDungeon && member && member->IsInWorld() && member->IsInMap(player);
+            guide::CompanionLife const life = guide::ReadCompanionLife(member && member->IsAlive(), inInstance);
+            companions.emplace(GuidKeyCompat(slot.guid), guide::Companion{ slot.name, member != nullptr, life });
+        }
+    for (std::string const& line : guide::CompanionChanges(rec.guideCompanions, std::move(companions)))
         ChatHandler(player->GetSession()).SendSysMessage(line.c_str());
 }
 
@@ -3594,10 +3600,9 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
     auto const say = [player](std::string const& line) { ChatHandler(player->GetSession()).SendSysMessage(line.c_str()); };
     std::vector<std::string> fallen;
     for (Group::MemberSlot const& slot : group->GetMemberSlots())
-        if (Player* const member = InWorld(slot.guid); member && guide::NamesFallen(!member->IsAlive(),
-            slot.guid != rec.commander && !BotMgr::Instance().IsBot(slot.guid), member->IsInMap(player)))
+        if (Player* const member = InWorld(slot.guid); member && guide::HoldsOnDeath(!member->IsAlive(),
+            slot.guid != rec.commander && !BotMgr::Instance().IsBot(slot.guid)))
             fallen.push_back(member->GetName());
-    std::string const dead = guide::DeadNames(fallen);
     std::vector<midbind::StepObs> const obs = ReadMidBindSteps(player->GetMap(), *run.plan, player, group);
     using K = ai::PlanStepKind;
     guide::State& g = rec.tankGuide;
@@ -3642,12 +3647,12 @@ void GuideRunTick(RunRec& rec, uint32 nowMs)
             s.done = s.progress == guide::Progress::Done;
         }
     }
-    guide::News const news = guide::Update(g, sights, !dead.empty());
-    if (!dead.empty())
+    guide::News const news = guide::Update(g, sights, !fallen.empty());
+    if (!fallen.empty())
     {
         GuideActStop(rec);
-        run.note = "waiting: " + dead + " dead. A bot healer raises them out of combat; with nobody to, a bot releases "
-            "after a few minutes and comes back at the entrance";
+        run.note = "waiting: " + guide::DeadNames(fallen) + " dead. A bot healer raises them out of combat. "
+            "If nobody can raise a bot, it releases after a few minutes and comes back at the entrance";
         if (guide::DeadLineDue(g.dead, fallen, nowMs))
             say("TortoiseBots: " + run.note + ".");
         return;
