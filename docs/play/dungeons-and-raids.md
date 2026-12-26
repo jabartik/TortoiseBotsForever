@@ -77,6 +77,13 @@ Your orders and a healer's walk to a party member take priority.
 
 ## Crowd control
 
+- In a five-player dungeon you lead, bots avoid harming a party member under creature control, that member's pet, or a pet under creature control itself.
+- Bots stop swings, Auto Shot, wand shots and queued strikes aimed at the controlled member, and skip area or multi-target attacks that would hit them.
+- Bot pets stand down during the charm, and other bots keep fighting hostile creatures, preferring the charmer when they can attack it safely.
+- Bots may use ready crowd control that deals no damage, such as Polymorph, Fear or Sap.
+- A controlled bot lets the creature drive it, and it still counts as alive for wipes while it is alive.
+- Normal targeting and pet stances resume when the charm ends.
+
 - Bots use their own class control: Polymorph, Sap, Shackle Undead, Banish, Hibernate, Freezing Trap and fear effects. A bot keeps damage off a unit it is holding.
 - `cc <mark> [bot]` puts a crowd-control mark on your target and `cc clear` removes it (see [Party Actions](commands/party-actions.md)).
 - By default (no switch needed), bots check a cylinder of the spell's blast radius plus 2 yd (including the target's combat reach) before casting an enemy-area spell, cone, or chain jump (Flare does no damage and is exempt; Frost Trap, Magma Totem and Fire Nova count with their 10, 8 and 10 yd, Fire Nova around the fire totem) and skip it if it would hit damage-breakable crowd control or held CC marks (5 yd margin for wandering Polymorph or confuse effects) or any unpulled hostile or neutral enemy (except a tank's own-position areas such as Thunder Clap, Consecration, Whirlwind, or Swipe, direct player orders such as `do blizzard`, and neutral mobs on emergency Frost Nova or Psychic Scream while hit in melee). Running area channels (Blizzard, Volley, Rain of Fire, Hurricane) check every 0.5 s and stop if breakable CC enters (with 2 yd hysteresis on the start limit) or if no fighting enemy stands inside for 1 s (player orders get a 3 s target grace); you can still call AoE off with `aoe`.

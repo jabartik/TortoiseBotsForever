@@ -31,7 +31,8 @@ have no shipped boss rows.
 - **Stay behind**: a non-tank outside melee leaves the boss's front cone/marked radius.
 - **Avoid cast**: a bot inside a listed blast's radius walks out of it while the cast runs. A tank the caster is on
   holds position unless `AiPlayerbot.DungeonRunAvoidCastAll` is on, which sends every role out.
-- **Charmed ally**: while a creature charms a party member, the party's area spells and harmful bolts skip that member
+- **Charmed ally**: for [dungeons you lead](dungeons-and-raids.md#crowd-control), bots protect charmed allies automatically.
+  In other groups, while a creature charms a party member, the party's area spells and harmful bolts skip that member
   (`AiPlayerbot.DungeonRunCharmYield`). A member possessed by a damage-breaking possess (Baroness Anastari's Possess)
   is the exception: damage dealers hit it with direct single-target damage only (no area damage, crowd control,
   interrupts, damage-over-time, channels or big finishers; a snare on a damage spell such as Frostbolt still counts

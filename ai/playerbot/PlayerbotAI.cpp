@@ -1424,7 +1424,8 @@ bool PlayerbotAI::UpdateAIReaction(uint32 elapsed, bool minimal, bool isStunned)
         ObjectGuid const charmer = bot->GetCharmerGUID();
         bool const damageBreakCharm = !charmer.IsEmpty() && !charmer.IsPlayer() &&
             ai::HeldCharmBreakBelowPct([this](std::uint32_t spellId) { return bot->HasAura(spellId); }) != 0;
-        if (ai::CreatureCharmYields(sPlayerbotAIConfig.dungeonRunCharmYield, !charmer.IsEmpty(),
+        if (ai::CreatureCharmYields(sPlayerbotAIConfig.dungeonRunCharmYield ||
+                (charmer.IsCreatureOrVehicle() && PlayerLedCharmProtection()), !charmer.IsEmpty(),
                 charmer.IsPlayer(), damageBreakCharm))
         {
             reactionEngine->Reset();
@@ -2783,7 +2784,7 @@ Unit* PlayerbotAI::RecentHostileDamager()
         if (!unit || unit == bot || !unit->IsInWorld() || unit->GetMapId() != bot->GetMapId() ||
             !unit->IsAlive() || sServerFacade.IsFriendlyTo(bot, unit))
             continue;
-        if (WalkIgnoresUnattackable(unit) || IdleRunBoss(bot, unit))
+        if (WalkIgnoresUnattackable(unit) || IdleRunBoss(bot, unit) || AttackersValue::PlayerLedCharmedAlly(unit, bot))
             continue;
         return unit;
     }
@@ -2803,7 +2804,7 @@ Unit* PlayerbotAI::SelfDefenceTarget()
             attacker->GetMapId() != bot->GetMapId() || !attacker->IsAlive() ||
             sServerFacade.IsFriendlyTo(bot, attacker))
             continue;
-        if (WalkIgnoresUnattackable(attacker))
+        if (WalkIgnoresUnattackable(attacker) || AttackersValue::PlayerLedCharmedAlly(attacker, bot))
             continue;
         if (attacker->GetVictim() == bot)
             return attacker;
@@ -2833,7 +2834,7 @@ Unit* PlayerbotAI::SelfDefenceTarget()
                 continue;
             if (!bot->IsWithinDistInMap(attacker, sPlayerbotAIConfig.reactDistance))
                 continue;
-            if (WalkIgnoresUnattackable(attacker))
+            if (WalkIgnoresUnattackable(attacker) || AttackersValue::PlayerLedCharmedAlly(attacker, bot))
                 continue;
             controlledFight = attacker;
             return;
@@ -3558,7 +3559,8 @@ void PlayerbotAI::UpdateAIInternal(uint32 elapsed, bool minimal)
     ObjectGuid const charmer = bot->GetCharmerGUID();
     bool const damageBreakCharm = !charmer.IsEmpty() && !charmer.IsPlayer() &&
         ai::HeldCharmBreakBelowPct([this](std::uint32_t spellId) { return bot->HasAura(spellId); }) != 0;
-    if (ai::CreatureCharmYields(sPlayerbotAIConfig.dungeonRunCharmYield, !charmer.IsEmpty(),
+    if (ai::CreatureCharmYields(sPlayerbotAIConfig.dungeonRunCharmYield ||
+            (charmer.IsCreatureOrVehicle() && PlayerLedCharmProtection()), !charmer.IsEmpty(),
             charmer.IsPlayer(), damageBreakCharm))
         return;
 
@@ -7185,11 +7187,16 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
     };
     // The bot itself counts: when a creature charms this bot, its own pet and guardians must stand down too.
     noteMember(bot, true);
+    bool const playerLed = PlayerLedCharmProtection();
     if (bot->GetGroup())
         for (Player* member : LiveGroupMembers(bot->GetGroup()))
+        {
             noteMember(member, member && member->GetMap() == bot->GetMap());
+            if (playerLed && member && AttackersValue::PlayerLedCharmedAlly(member->GetPet(), bot))
+                charmedAllyUp = true;
+        }
 
-    if (!CharmedAllyParksPet(sPlayerbotAIConfig.dungeonRunCharmYield, charmedAllyUp, damageBreakAllyUp))
+    if (!CharmedAllyParksPet(sPlayerbotAIConfig.dungeonRunCharmYield || playerLed, charmedAllyUp, damageBreakAllyUp))
     {
         if (!charmHoldActive_)
             return;
@@ -7265,6 +7272,15 @@ void PlayerbotAI::UpdateCharmedAllyPetHold()
         // The stance keeps the core's PetAI from re-acquiring the member after this update; the stop takes the
         // attack already under way now. Both are needed: AttackStop does not reset the strike timer.
         pet->AttackStop();
+        if (playerLed)
+        {
+            if (CharmInfo* const charm = pet->GetCharmInfo())
+                charm->SetIsCommandAttack(false);
+            for (CurrentSpellTypes const slot : {CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL})
+                if (Spell* const spell = pet->GetCurrentSpell(slot);
+                    spell && AttackersValue::PlayerLedCharmedAlly(GetUnit(spell->m_targets.GetUnitTargetGUID()), bot))
+                    pet->InterruptSpell(slot);
+        }
     }
 
     struct ParkGuardian
@@ -7317,28 +7333,32 @@ void PlayerbotAI::UpdateCharmedAllyAttackHold()
         return;
     }
 
-    if (Unit* const victim = bot->GetVictim())
-    {
-        if (victim->IsPlayer() && AttackersValue::CharmedAllyShouldStopAttack(victim, bot, true))
-            bot->AttackStop();
-    }
+    Unit* const victim = bot->GetVictim();
+    bool const protectedVictim = AttackersValue::PlayerLedCharmedAlly(victim, bot);
+    if (protectedVictim || (victim && victim->IsPlayer() && AttackersValue::CharmedAllyShouldStopAttack(victim, bot, true)))
+        bot->AttackStop();
 
+    bool const playerLed = PlayerLedCharmProtection();
     bool const hasSweeping = bot->HasAura(12292u) || HasAura("sweeping strikes", bot);
     bool const hasBladeFlurry = bot->HasAura(13877u) || HasAura("blade flurry", bot);
     if (hasSweeping || hasBladeFlurry)
     {
-        bool const keyOn = sPlayerbotAIConfig.dungeonRunCharmYield;
+        bool const keyOn = sPlayerbotAIConfig.dungeonRunCharmYield || playerLed;
         for (Player* member : LiveGroupMembers(bot->GetGroup()))
         {
             if (!member || member == bot || !member->IsAlive() || !member->IsInWorld() ||
-                member->GetMapId() != bot->GetMapId())
+                member->GetMapId() != bot->GetMapId() || (playerLed && member->FindMap() != bot->FindMap()))
                 continue;
             ObjectGuid const charmer = member->GetCharmerGUID();
-            if (charmer.IsEmpty() || charmer.IsPlayer())
+            Pet* const pet = playerLed ? member->GetPet() : nullptr;
+            bool const petInReach = AttackersValue::PlayerLedCharmedAlly(pet, bot) &&
+                bot->GetDistance(pet) <= ai::kCharmedAllyAreaYd;
+            if (!petInReach && (charmer.IsEmpty() || charmer.IsPlayer()))
                 continue;
             std::uint32_t const breakBelowPct = ai::HeldCharmBreakBelowPct(
                 [member](std::uint32_t spellId) { return member->HasAura(spellId); });
-            if (ai::CharmedAllyShouldCancelCleaveBuff(keyOn, breakBelowPct != 0, true, bot->GetDistance(member)))
+            if (petInReach ||
+                ai::CharmedAllyShouldCancelCleaveBuff(keyOn, breakBelowPct != 0, true, bot->GetDistance(member)))
             {
                 if (hasSweeping)
                 {
@@ -7361,9 +7381,13 @@ void PlayerbotAI::UpdateCharmedAllyAttackHold()
         Spell* const spell = bot->GetCurrentSpell(slot);
         if (!spell || !spell->m_spellInfo)
             continue;
-        bool stop = false;
         ObjectGuid const targetGuid = spell->m_targets.GetUnitTargetGUID();
-        if (targetGuid.IsPlayer())
+        bool const melee = slot == CURRENT_MELEE_SPELL;
+        bool const repeat = slot == CURRENT_AUTOREPEAT_SPELL;
+        bool stop = protectedVictim && (melee || (repeat && targetGuid.IsEmpty()));
+        if (playerLed && !stop)
+            stop = ai::PlayerLedCharmBlocksRunningSpell(this, spell, melee || repeat);
+        if (!playerLed && targetGuid.IsPlayer())
         {
             if (Unit* const target = ObjectAccessor::GetUnit(*bot, targetGuid))
             {
@@ -7373,7 +7397,7 @@ void PlayerbotAI::UpdateCharmedAllyAttackHold()
                 stop = AttackersValue::CharmedAllyShouldStopAttack(target, bot, autoAttack, harmful);
             }
         }
-        if (!stop && slot == CURRENT_AUTOREPEAT_SPELL && spell->m_spellInfo->IsAutoRepeatRangedSpell())
+        if (!playerLed && !stop && slot == CURRENT_AUTOREPEAT_SPELL && spell->m_spellInfo->IsAutoRepeatRangedSpell())
         {
             for (Player* member : LiveGroupMembers(bot->GetGroup()))
             {
@@ -7402,7 +7426,7 @@ void PlayerbotAI::UpdateCharmedAllyAttackHold()
         }
         bool atTarget = false;
         float radius = 0.0f;
-        if (!stop && ai::EnemyAreaOf(spell->m_spellInfo, atTarget, radius) && radius > 0.0f)
+        if (!playerLed && !stop && ai::EnemyAreaOf(spell->m_spellInfo, atTarget, radius) && radius > 0.0f)
         {
             float x = bot->GetPositionX();
             float y = bot->GetPositionY();
@@ -8122,6 +8146,20 @@ TortoiseBots::partyraise::RaiseScope PlayerbotAI::PlayerPartyRaiseScope() const
 bool PlayerbotAI::InPlayerLedDungeon() const
 {
     return PlayerPartyRaiseScope() == TortoiseBots::partyraise::RaiseScope::Dungeon;
+}
+
+bool PlayerbotAI::PlayerLedCharmProtection() const
+{
+    if (!bot || bot->duel || !bot->IsInWorld() || bot->InBattleground() || !bot->GetGroup() ||
+        bot->GetCharmerGUID().IsPlayer())
+        return false;
+    Map* const map = bot->FindMap();
+    if (!map || !map->IsNonRaidDungeon())
+        return false;
+    Player* const leader = ObjectAccessor::FindPlayer(bot->GetGroup()->GetLeaderGUID());
+    return leader && leader->IsInWorld() && leader->FindMap() == map && leader->GetSession() &&
+        HasNetworkTransportCompat(leader->GetSession()) &&
+        TortoiseBots::BotCommands::BotLedRunLeadOfParty(bot).IsEmpty();
 }
 
 bool PlayerbotAI::InPlayerLedOutdoors() const

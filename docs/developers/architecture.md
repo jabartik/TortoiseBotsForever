@@ -175,6 +175,8 @@ order or a living player within 100 yards clears the hold. Raise walks, hazard e
 
 `OnUnitDeath` runs before the core changes the dying unit's death state. It cancels a pending pet load on the bot's update thread, using only the dying bot and its attached pet. The pending database callback owns the pet object and disposes of it after cancellation.
 
+Creature charm in a player-led dungeon blocks damage in the map-thread unit hook and stops ongoing attacks on the next bot update.
+
 `BotMgr` owns every bot record and session. Logout paths drop the engine brain before the `Player` is deleted,
 because the legacy engine holds a `Player` pointer. At server shutdown the module saves and logs out every bot while
 the world is still up. A bot whose master logs out normally waits for the configured grace period, then logs out. An

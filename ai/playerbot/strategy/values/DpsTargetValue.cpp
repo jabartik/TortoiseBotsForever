@@ -1194,6 +1194,11 @@ Unit* DpsTargetValue::Calculate()
 
     if (!tankTargetRead)
         tankTarget = GetGroupTankTarget(ai);
+    if (!PlayerbotAI::IsTank(bot) && !PlayerbotAI::IsHeal(bot))
+        if (Unit* const charmer = AttackersValue::PlayerLedEnemyCharmer(ai, bot);
+            charmer && !ccProbe.IsCcTarget(charmer) && !HeldDpsTarget(ai, bot, charmer) &&
+            !RunnerNotPicked(ai, bot, charmer) && !KillWakesPack(ai, bot, charmer))
+            return pick(charmer, targetchange::TargetPick::Tournament);
     if (tankTarget)
     {
         if (!ccProbe.IsCcTarget(tankTarget) &&

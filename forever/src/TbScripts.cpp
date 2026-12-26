@@ -847,6 +847,10 @@ public:
     // is classified from the blow that caused it.
     void OnDamage(Unit* attacker, Unit* victim, uint32& damage) override
     {
+#if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
+        // A shot or periodic effect can resolve before the next bot update observes the charm.
+        tbhost::botai::FilterPlayerLedCharmDamage(attacker, victim, damage);
+#endif
         TortoiseBots::arena::OnDamage(attacker, victim, damage);
 #if defined(TORTOISEBOTS_SLICE1) && TORTOISEBOTS_SLICE1
         tbhost::botai::NoteDamager(victim, attacker);
