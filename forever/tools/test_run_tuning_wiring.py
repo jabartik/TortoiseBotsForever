@@ -222,7 +222,8 @@ class RunTuningWiring(unittest.TestCase):
     def test_a_listed_follower_does_not_need_a_waypoint_path_to_hold_the_wait(self):
         policy = POLICY.read_text()
         pending = function_body(policy, r"inline bool PatrolPullPending\(")
-        self.assertIn("!s.patrolWaitS.value_or(0)", pending)
+        self.assertIn("if (!AbsentPatrolWaitEnabled(s))", pending)
+        self.assertIn("s.patrolWaitS.value_or(0)", function_body(policy, r"inline bool AbsentPatrolWaitEnabled\("))
         self.assertIn("PatrolPullSpawnPending(r, spawn)", pending)
         self.assertNotIn("walksPath", pending)
 
