@@ -21,6 +21,11 @@ All notable changes to TortoiseBotsForever are documented here.
 - Up to three pulls per step stay off the failed-pull count when only extra enemies fought and at least one died.
 
 - Boss door gathers count nearby members who are already inside and end if the boss is down.
+- In bot-led dungeons, followers try formation places on the leader's floor with short, clear walks, then the leader's spot.
+- Followers whose return is blocked by a shut door retry the leader's trail during the wait and take it when clear.
+- Followers remember checked formation places and try up to three paths when choosing a place again.
+- Followers use the leader's spot if a sight check keeps them waiting for more than one second.
+- An opening door ends a blocked return wait immediately, even when the leader's trail is still unusable.
 - With tank fetch enabled, the tank returns if the waiting party is attacked or a member dies.
 - With tank fetch enabled, a fallback pull still checks for another patrol on the way.
 - Ranged bots in player-led dungeons check for sleeping enemies before stepping off a ledge.

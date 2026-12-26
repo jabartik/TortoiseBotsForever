@@ -3,6 +3,7 @@
 #include "playerbot/strategy/AiObjectContext.h"
 #include "playerbot/strategy/Value.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/FormationStationPolicy.h"
 #include "playerbot/strategy/actions/GenericActions.h"
 
 class Map;
@@ -10,6 +11,13 @@ namespace G3D { class Vector3; }
 
 namespace ai
 {
+    class LastMovement;
+
+    bool RunFormationStationApplies(Player* bot, Unit* leader);
+    FormationStationShutDoors RunFormationStationShutDoors(Player* bot);
+    bool RunFormationStationRouteClear(Player* bot, LastMovement const& memory, float leaderZ,
+        float x, float y, float z, unsigned int& searchesLeft);
+
     // Raid/dungeon follow wedge (AiPlayerbot.RaidFollowWedge, RaidFollowWedgePolicy.h):
     // a group inside an instance follows in the near formation behind the leader.
     bool UsesRaidFollowWedge(PlayerbotAI* ai);
