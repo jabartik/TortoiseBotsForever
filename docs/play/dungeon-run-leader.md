@@ -724,6 +724,12 @@ Every member near a fighting party member enters the fight on its own, also one 
 
 A stand-pull row's fight that opens at the stand before its pullback went out is not that row's pull, unless `TortoiseBots.Run.StandPullAdoptArrival` is on (default `1`). On, the fight is the row's pull: the leash and the tank's hold arm as after a pullback, it counts as one pull round (so the stalled-pull guard does not fire on it), and the run logs `stand-pull-adopt` (the unit that drew the fight and its distance from the lead bot). The row's own pullback still goes out for the units left once that fight is over.
 
+- In bot-led five-player dungeons, `TortoiseBots.Run.StandPullAdoptMaxYd` sets a distance limit of up to 60 yards for adopting early fights. The default `0` allows any distance.
+- If all engaged enemies of the row are outside the configured distance, the tank and members fight together without an adoption leash, a tank hold, a counted pull, or a fight point.
+- The run checks each tick and adopts the fight once if any engaged enemy of the row enters the distance.
+- The run logs `stand-pull-adopt-far` once per fight with the entry and stand distance of the row's nearest engaged enemy.
+- If the fight ends before adoption, the row sends its own pullback for surviving enemies and skips the wait for any enemy confirmed dead.
+
 With `TortoiseBots.Run.TankFetchPath = 1` (default `0`), a body pull tries the tank's walking path toward the
 nearest enemy in the row when the normal step-off search finds no point. The tank takes the first point in sight and
 range of an enemy in the row within 45 yd of walking. The route must stay outside the waking range of other groups.

@@ -227,6 +227,7 @@ inline constexpr char const* kConfigKeys[] = {
     "TortoiseBots.Run.StandHoldRecallSec",
     "TortoiseBots.Run.StandHoldWalkFirst",
     "TortoiseBots.Run.StandPullAdoptArrival",
+    "TortoiseBots.Run.StandPullAdoptMaxYd",
     "TortoiseBots.Run.StandPullAwayLocate",
     "TortoiseBots.Run.StandPullBodyAfterLap",
     "TortoiseBots.Run.StandPullLeaveLaterRow",

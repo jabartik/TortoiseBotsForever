@@ -112,6 +112,7 @@ struct RunTuning
     std::uint32_t ammoFreeSlotReserve = 0;               // TortoiseBots.Run.AmmoFreeSlotReserve (0-16)
     std::uint32_t standPullWanderWaitMs = 20000;         // TortoiseBots.Run.StandPullWanderWaitSec (0: off)
     bool standPullAdoptArrival = true;                   // TortoiseBots.Run.StandPullAdoptArrival (off: a fight at the stand before its pullback is no pull)
+    float standPullAdoptMaxYd = 0.0f;                    // TortoiseBots.Run.StandPullAdoptMaxYd (0: any distance)
     bool standPullAwayLocate = false;                    // TortoiseBots.Run.StandPullAwayLocate (off: an unlocated off-lap formation pauses at the wait's end)
     bool standPullLeaveLaterRow = true;                  // TortoiseBots.Run.StandPullLeaveLaterRow (off: an own formation alive only on later rows still waits)
     bool refusedTeleportRetry = false;                   // TortoiseBots.Run.RefusedTeleportRetry (off: a refused skip teleport stays approved on retry)
@@ -179,7 +180,8 @@ constexpr bool operator==(RunTuning const& a, RunTuning const& b)
         a.standHoldRecallMs == b.standHoldRecallMs && a.standHoldRangedHitKeep == b.standHoldRangedHitKeep &&
         a.ammoForeverCrafted == b.ammoForeverCrafted && a.stockPotions == b.stockPotions &&
         a.ammoFreeSlotReserve == b.ammoFreeSlotReserve && a.standPullWanderWaitMs == b.standPullWanderWaitMs &&
-        a.standPullAdoptArrival == b.standPullAdoptArrival && a.refusedTeleportRetry == b.refusedTeleportRetry &&
+        a.standPullAdoptArrival == b.standPullAdoptArrival &&
+        a.standPullAdoptMaxYd == b.standPullAdoptMaxYd && a.refusedTeleportRetry == b.refusedTeleportRetry &&
         a.noPathStepBack == b.noPathStepBack && a.retryRefusedMove == b.retryRefusedMove && a.restFightIdleMates == b.restFightIdleMates &&
         a.returnDropsFarCombat == b.returnDropsFarCombat &&
         a.restWalksToPoint == b.restWalksToPoint && a.reviveStandRead == b.reviveStandRead &&

@@ -85,6 +85,7 @@ A stand is the point where the party gathers to pull a pack and fight it.
 | `stand-pull-order` | The run sent the pullback order from the stand. | Tank and stand positions and their separation. With the sight-ahead check on, includes the walker and samples. | Current | Plan entry | Normal |
 | `stand-pull-open` | Combat confirmed that the pull from the stand opened. | Tank position and distance from the stand, plus how the pull opened. | Current | Plan entry | Normal |
 | `stand-pull-adopt` | The run took over a fight that reached the stand before the pullback. | Enemy entry and handle, and its distance from the lead bot. | Current | Plan entry | Normal |
+| `stand-pull-adopt-far` | Every engaged enemy of the row is beyond the configured adoption distance. Logged once per fight. | Entry and distance from the stand for the nearest engaged enemy of the row. | Current | Plan entry | Normal |
 | `stand-pull-fight-back` | The run set the fight point behind the stand, or kept it at the stand. | Fight point, or why the stand itself was used. | Current | Plan entry | Normal |
 | `stand-pull-intercept` | The run chose where the tank would meet a pack with a keep-out rule. | Intercept point and its relation to the stand and pack. | Current | Plan entry | Normal |
 | `stand-pull-away-regroup` | The party headed back to the stand to wait for the patrol. | Formation handle when known, and distance from the stand. | Current | Plan entry | Look at it |

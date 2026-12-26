@@ -275,6 +275,9 @@ void LoadConfig()
     tuning.ammoForeverCrafted = sConfigMgr->GetBoolDefault("TortoiseBots.Run.AmmoForeverCrafted", defaults.ammoForeverCrafted, true);
     tuning.stockPotions = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StockPotions", defaults.stockPotions, true);
     tuning.standPullAdoptArrival = sConfigMgr->GetBoolDefault("TortoiseBots.Run.StandPullAdoptArrival", defaults.standPullAdoptArrival, true);
+    tuning.standPullAdoptMaxYd = BoundedFloat("TortoiseBots.Run.StandPullAdoptMaxYd",
+        sConfigMgr->GetFloatDefault("TortoiseBots.Run.StandPullAdoptMaxYd", defaults.standPullAdoptMaxYd, true),
+        0.0f, 60.0f, defaults.standPullAdoptMaxYd, clamped);
     tuning.refusedTeleportRetry = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RefusedTeleportRetry", defaults.refusedTeleportRetry, true);
     tuning.noPathStepBack = sConfigMgr->GetBoolDefault("TortoiseBots.Run.NoPathStepBack", defaults.noPathStepBack, true);
     tuning.retryRefusedMove = sConfigMgr->GetBoolDefault("TortoiseBots.Run.RetryRefusedMove", defaults.retryRefusedMove, true);

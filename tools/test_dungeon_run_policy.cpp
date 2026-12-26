@@ -121876,6 +121876,176 @@ static void TestStandPullAdoptArrivalFightEndFreesThePullback()
     CHECK(r.standLeashOn && r.standLeashStep == 1);
 }
 
+static void SetStandPullAdoptMaxYd(float yd = 20.0f)
+{
+    RunTuning tuned = Tuning();
+    tuned.standPullAdoptArrival = true;
+    tuned.standPullAdoptMaxYd = yd;
+    SetTuning(tuned);
+}
+
+static DungeonPlan ArrivalFightBackPlan()
+{
+    DungeonPlan plan = ArrivalPlan();
+    plan.killFirst.clear();
+    plan.steps[1].flags |= ai::kPlanFlagStandPullFightBack;
+    PlanStep fight = plan.steps[0];
+    fight.y -= 34.0f;
+    plan.steps.insert(plan.steps.begin(), fight);
+    return plan;
+}
+
+static Facts ArrivalFightAt(float yd)
+{
+    Facts f = ArrivalFight();
+    f.engagedUnits[0].x = kArrivalStandX - yd;
+    f.engagedUnits[0].distLead = yd;
+    f.units = f.engagedUnits;
+    return f;
+}
+
+static void CheckFarArrivalHasNoPull(const Run& r)
+{
+    CHECK(r.state == State::Running && r.fighting);
+    CHECK(!StandLeashFor(r).on && !StandTankHoldKeeps(r) && !StandLeashFightBack(r));
+    CHECK(r.standHoldStep != r.step && r.standFightBackStep != r.step);
+    CHECK(r.pulls == 0 && r.pullGuid == 0);
+    CHECK(CountEvents(r, "stand-pull-adopt") == 0 && CountEvents(r, "stand-pull-order") == 0 &&
+        CountEvents(r, "stand-pull-fight-back") == 0);
+}
+
+static void TestStandPullAdoptFarLeavesTankAndMembersFree()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptMaxYd();
+    DungeonPlan plan = ArrivalFightBackPlan();
+    for (int mode = 0; mode < 3; ++mode)
+    {
+        Run r = Start(&plan, 2);
+        Facts f = ArrivalFightAt(44.0f);
+        f.members.push_back(ArrivalMemberAt("rogue", kArrivalStandX, kArrivalStandY, kArrivalStandZ));
+        UnitFact& u = f.engagedUnits[0];
+        u.victimLead = mode != 1;
+        u.victimBot = f.members[u.victimLead ? 0 : 1].name;
+        u.caster = u.castingAtRange = mode == 2;
+        u.hitting = u.reachesTarget = u.castingAtRange;
+        f.leadInCombat = u.victimLead;
+        f.leadHasAttacker = u.victimLead;
+        f.members[0].inCombat = u.victimLead;
+        f.members[1].inCombat = !u.victimLead;
+        for (int tick = 0; tick < 3; ++tick)
+        {
+            CHECK(Tick(r, f).empty());
+            CheckFarArrivalHasNoPull(r);
+            CHECK(CountEvents(r, "stand-pull-adopt-far") == (tick == 0 ? 1u : 0u));
+            for (const Run::EventNote& e : TakeRunEvents(r))
+                if (e.name == "stand-pull-adopt-far")
+                    CHECK(e.why.find("10489") != std::string::npos &&
+                        e.why.find("44.0 yd from the stand") != std::string::npos);
+            --u.health;
+        }
+    }
+}
+
+static void TestStandPullAdoptFarComesInside()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptMaxYd();
+    DungeonPlan plan = ArrivalFightBackPlan();
+    Run r = Start(&plan, 2);
+    Tick(r, ArrivalFightAt(44.0f));
+    CheckFarArrivalHasNoPull(r);
+    Tick(r, ArrivalFightAt(18.0f));
+    Tick(r, ArrivalFightAt(18.0f));
+    CHECK(r.pulls == 1 && r.standHoldStep == r.step && StandLeashFightBack(r));
+    CHECK(CountEvents(r, "stand-pull-adopt") == 1 && CountEvents(r, "stand-pull-adopt-far") == 1);
+}
+
+static void TestStandPullAdoptFarDeathLeavesTheRowItsPullback()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptMaxYd();
+    DungeonPlan plan = ArrivalFightBackPlan();
+    Run r = Start(&plan, 2);
+    Facts fight = ArrivalFightAt(44.0f);
+    Facts calm = ArrivalCalm();
+    calm.units[0].guid = 10;
+    calm.units[0].x = plan.steps[2].x;
+    calm.units[0].y = kArrivalStandY;
+    calm.standPatrols = calm.units;
+    fight.units.push_back(calm.units[0]);
+    Tick(r, fight);
+    CheckFarArrivalHasNoPull(r);
+    calm.ownFightRead = calm.stepFightRead = true;
+    OwnUnitFact dead = Held(9, 10489, 0, OwnUnitState::Dead);
+    dead.x = fight.units[0].x;
+    dead.y = kArrivalStandY;
+    dead.z = kArrivalStandZ;
+    calm.ownFightUnits = calm.stepFightUnits = {dead};
+    std::string order;
+    for (int i = 0; i < 3 && order.empty(); ++i)
+        order = Tick(r, calm);
+    CHECK(order == "pullback 10");
+    CHECK(StepFightDeathProven(r, calm, 9) && r.pullGuid == 10 && r.pulls == 1);
+    CHECK(r.stallFightEnds == 0 && r.stallIdleEnds == 0 && r.fruitlessFights == 0);
+    CHECK(CountEvents(r, "stand-pull-adopt") == 0 && CountEvents(r, "stand-pull-order") == 1);
+}
+
+static void TestStandPullAdoptFarWithOneUnitNearTheStand()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptMaxYd();
+    DungeonPlan plan = ArrivalFightBackPlan();
+    Run r = Start(&plan, 2);
+    Facts f = ArrivalFightAt(44.0f);
+    UnitFact near = f.engagedUnits.front();
+    near.guid = 10;
+    near.x = kArrivalStandX - 18.0f;
+    f.leadX += 8.0f;
+    f.members.front().x = f.leadX;
+    near.distLead = 26.0f;
+    f.engagedUnits.front().distLead = 52.0f;
+    f.units.push_back(near);
+    f.partyAttackers.push_back(near);
+    Tick(r, f);
+    CHECK(r.pulls == 1 && StandLeashFightBack(r));
+    CHECK(CountEvents(r, "stand-pull-adopt") == 1 && CountEvents(r, "stand-pull-adopt-far") == 0);
+}
+
+static void TestStandPullAdoptFarOnALedge()
+{
+    AdoptTuningGuard guard;
+    SetStandPullAdoptMaxYd();
+    RunTuning tuned = Tuning();
+    tuned.ledgeHold = true;
+    SetTuning(tuned);
+    DungeonPlan plan = ArrivalFightBackPlan();
+    plan.steps[2].ledge = "241 45 241 95";
+    Run r = Start(&plan, 2);
+    Tick(r, ArrivalFightAt(44.0f));
+    CheckFarArrivalHasNoPull(r);
+    CHECK(CountEvents(r, "stand-pull-adopt-far") == 1);
+}
+
+static void TestStandPullAdoptFarZeroKeepsArrivalOrdersAndEvents()
+{
+    AdoptTuningGuard guard;
+    SetTuning(RunTuning{});
+    DungeonPlan plan = ArrivalFightBackPlan();
+    Facts f = ArrivalFightAt(44.0f);
+    Run shipped = Start(&plan, 2);
+    std::string const shippedOrder = Tick(shipped, f);
+    SetStandPullAdoptMaxYd(0.0f);
+    Run zero = Start(&plan, 2);
+    CHECK(Tick(zero, f) == shippedOrder && zero.note == shipped.note);
+    CHECK(zero.pulls == 1 && zero.standHoldStep == zero.step && StandLeashFightBack(zero));
+    CHECK(CountEvents(zero, "stand-pull-adopt") == 1 && CountEvents(zero, "stand-pull-order") == 1 &&
+        CountEvents(zero, "stand-pull-fight-back") == 1 && CountEvents(zero, "stand-pull-adopt-far") == 0);
+    CHECK(zero.runEvents.size() == shipped.runEvents.size());
+    for (std::size_t i = 0; i < zero.runEvents.size(); ++i)
+        CHECK(zero.runEvents[i].name == shipped.runEvents[i].name && zero.runEvents[i].why == shipped.runEvents[i].why);
+}
+
 // Adopt then stall: the fight keeps opening at the stand and ending with the pack left, no pullback goes out (the pack
 // evades), and the pull counter must move for each adopted fight. Frozen at zero, the fight-end cycles fill the stalled
 // pull round window (five fight-ends) and pause the step; each adopted fight is one pull round, so the window never opens.
@@ -132306,6 +132476,12 @@ static constexpr TestCase kCases[] =
     RUN_CASE(TestStandPullAdoptArrivalSkipsBodyRows)
     RUN_CASE(TestStandPullAdoptArrivalIsOncePerFight)
     RUN_CASE(TestStandPullAdoptArrivalFightEndFreesThePullback)
+    RUN_CASE(TestStandPullAdoptFarLeavesTankAndMembersFree)
+    RUN_CASE(TestStandPullAdoptFarComesInside)
+    RUN_CASE(TestStandPullAdoptFarDeathLeavesTheRowItsPullback)
+    RUN_CASE(TestStandPullAdoptFarWithOneUnitNearTheStand)
+    RUN_CASE(TestStandPullAdoptFarOnALedge)
+    RUN_CASE(TestStandPullAdoptFarZeroKeepsArrivalOrdersAndEvents)
     RUN_CASE(TestStandPullAdoptArrivalCountsAsAPullRoundThroughTheStallGuard)
     RUN_CASE(TestStandPullAdoptArrivalNeedsAPullRow)
     RUN_CASE(TestStandPullAdoptArrivalNeedsALiveTankOutsideARaid)
