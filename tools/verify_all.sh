@@ -115,9 +115,10 @@ if command -v g++ >/dev/null 2>&1; then
         -o "${BUILD_DIR}/test_combat_monitor_service"
     "${BUILD_DIR}/test_combat_monitor_service"
 
-    # Special case: the decision capture's tick-time assertion (2 ms per tick)
-    # is a release-build budget, so this test is built with -O2. It is enforced
-    # unless TB_RELAX_TIMING=1 is set on a busy shared box (see the test's header comment).
+    # The recorder test uses -O2 and judges the median of five block averages after warm-up.
+    # Strict mode requires under 2000 us of thread CPU time per tick and a 2x plan-pointer speedup.
+    # TB_RELAX_TIMING=1 enforces under 2300 us per tick and reports the plan timings without enforcing their ratio.
+    # Both modes print the measured tick time, limit, and mode.
     g++ -std=c++17 -O2 -Wall -Wextra tools/test_decision_capture_codec.cpp \
         -o "${BUILD_DIR}/test_decision_capture_codec"
     "${BUILD_DIR}/test_decision_capture_codec"
