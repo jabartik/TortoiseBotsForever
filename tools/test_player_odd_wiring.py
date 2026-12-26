@@ -88,7 +88,7 @@ def main():
           "InvalidTargetValue checks the rule after the possible-target fallback")
 
     dps = read("ai/playerbot/strategy/values/DpsTargetValue.cpp")
-    tank_assist = body(dps, "Unit* GetGroupTankTarget(PlayerbotAI* ai", "\n    // Whether a live, unpulled pack")
+    tank_assist = body(dps, "Unit* GetGroupTankTarget(PlayerbotAI* ai", "\n    ai::RunnerGuardScope RunnerGuardScopeOf")
     check("AttackersValue::FriendlyQuestGiverBlocked(target, bot)" in tank_assist,
           "GetGroupTankTarget does not ask the friendly quest-giver rule")
 
