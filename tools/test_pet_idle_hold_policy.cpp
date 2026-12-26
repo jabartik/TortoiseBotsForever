@@ -46,11 +46,73 @@ StandPullWalkPoint P(float x, float y, float z = 0.0f)
 {
     return StandPullWalkPoint{x, y, z};
 }
+
+void PullHoldPetSwap(bool idleHold, bool pullEndsFirst)
+{
+    constexpr int none = -1, passive = 0, defensive = 1, aggressive = 2;
+    constexpr std::uint32_t petA = 11, petB = 12;
+    bool pullHeld = true;
+    auto const pullOwns = [&](std::uint32_t pet) { return PullHoldOwnsPet(pullHeld, petA, pet); };
+
+    CHECK(pullOwns(petA));
+    CHECK(!pullOwns(petB));
+    int const pullSaved = pullOwns(petB) ? aggressive : none;
+    CHECK(StandLeashSavedStanceToKeep(passive, true, pullSaved, none, none) == passive);
+    int const savedB = StandLeashSavedStanceToKeep(defensive, false, pullSaved, none, none);
+    int liveB = passive;
+    CHECK(StandLeashSaveKeepsLiveHold(true, pullOwns(petA), false));
+    bool const keepLiveB = StandLeashSaveKeepsLiveHold(true, pullOwns(petB), false) || idleHold;
+    int const stanceAtSave = keepLiveB ? liveB : savedB;
+    CHECK(stanceAtSave == (idleHold ? passive : defensive));
+
+    PetOwedStance owed;
+    auto const releasePull = [&] {
+        pullHeld = false;
+        owed.Owe(petA, aggressive);
+    };
+    if (pullEndsFirst)
+        releasePull();
+    if (!pullOwns(petB))
+        liveB = savedB;
+    CHECK(liveB == defensive);
+    if (!pullEndsFirst)
+        releasePull();
+
+    CHECK(!pullOwns(petA));
+    CHECK(owed.Take(petB, true) == none);
+    CHECK(owed.Take(petA, true) == aggressive); // A was dismissed and returns with the same pet number.
+}
+
+void GroundHoldPetOrders()
+{
+    constexpr std::uint32_t petA = 11, petB = 12;
+    PetStanceOrders orders;
+    orders.Record(petA);
+    auto const parkedAt = orders.Count(petA);
+
+    orders.Record(petB);
+    CHECK(orders.Count(petA) == parkedAt);
+    CHECK(orders.Count(petB) == 1);
+
+    PetOwedStance owed;
+    if (orders.Count(petA) == parkedAt)
+        owed.Owe(petA, 1);
+    CHECK(owed.Take(petB, true) == -1);
+    CHECK(owed.Take(petA, true) == 1);
+
+    orders.Record(petA); // An order on the new summon of A still takes priority.
+    CHECK(orders.Count(petA) != parkedAt);
+}
 }
 
 int main()
 {
     std::cout << "Starting pet idle-pack hold policy tests...\n";
+
+    for (bool idleHold : {false, true})
+        for (bool pullEndsFirst : {false, true})
+            PullHoldPetSwap(idleHold, pullEndsFirst);
+    GroundHoldPetOrders();
 
     // Refused: an order whose walk wakes a pack starts the hold.
     {

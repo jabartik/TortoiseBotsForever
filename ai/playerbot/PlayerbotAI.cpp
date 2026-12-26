@@ -6892,6 +6892,11 @@ void PlayerbotAI::ParkPetForPullHold()
         pet->SetReactState(REACT_PASSIVE);
 }
 
+bool PlayerbotAI::PullHoldOwnsPet(Pet* pet) const
+{
+    return ai::PullHoldOwnsPet(pullHoldPetStance_ != kNoSavedStance, pullHoldPetNumber_, PetNumberOf(pet));
+}
+
 void PlayerbotAI::ParkPetForStandLeash()
 {
     if (!bot)
@@ -6905,7 +6910,7 @@ void PlayerbotAI::ParkPetForStandLeash()
     if (standLeashPetStance_ == kNoSavedStance || standLeashPetGuid_ != guid)
     {
         int const charmSaved = charmHoldPetGuid_ == guid ? charmHoldPetStance_ : kNoSavedStance;
-        int const pullSaved = pullHoldPetStance_ != kNoSavedStance ? pullHoldPetStance_
+        int const pullSaved = PullHoldOwnsPet(pet) ? pullHoldPetStance_
             : (idlePetHoldStance_ != kNoSavedStance && idlePetHoldGuid_ == guid ? idlePetHoldStance_ : kNoSavedStance);
         standLeashPetStance_ = ai::StandLeashSavedStanceToKeep(static_cast<int>(pet->GetReactState()),
             pet->GetReactState() == REACT_PASSIVE, pullSaved, charmSaved, kNoSavedStance);
@@ -6938,7 +6943,7 @@ void PlayerbotAI::RestoreStandLeashPet()
     if (pet->GetReactState() != REACT_PASSIVE)
         return;
     // Another hold still owns the pet: hand it the stance it should put back, never restore under it.
-    if (pullHoldPetStance_ != kNoSavedStance)
+    if (PullHoldOwnsPet(pet))
         return;
     if (idlePetHold_.held)
         return;
@@ -6967,7 +6972,7 @@ void PlayerbotAI::ParkPetForIdleHold()
     {
         int const standSaved = standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid
             ? standLeashPetStance_ : kNoSavedStance;
-        int const pullSaved = pullHoldPetStance_ != kNoSavedStance ? pullHoldPetStance_ : standSaved;
+        int const pullSaved = PullHoldOwnsPet(pet) ? pullHoldPetStance_ : standSaved;
         int const charmSaved = charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid
             ? charmHoldPetStance_ : kNoSavedStance;
         idlePetHoldStance_ = ai::StandLeashSavedStanceToKeep(static_cast<int>(pet->GetReactState()),
@@ -6997,7 +7002,7 @@ void PlayerbotAI::ReleaseIdlePetHoldStance()
     // Only undo our own park: a stance the player (or another hold) set meanwhile is theirs.
     if (pet->GetReactState() != REACT_PASSIVE)
         return;
-    if (pullHoldPetStance_ != kNoSavedStance)
+    if (PullHoldOwnsPet(pet))
         return;
     if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid)
         return;
@@ -7069,18 +7074,19 @@ void PlayerbotAI::PersistStandLeashPetStance(bool keepLiveHold)
     }
     ObjectGuid const guid = pet->GetGUID();
     int const groundStance = TortoiseBots::onyxia::GroundPetStance(bot, pet, this);
+    bool const pullHeld = PullHoldOwnsPet(pet);
     bool const charmHeld = charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid;
     bool const idleHeld = idlePetHold_.held && idlePetHoldStance_ != kNoSavedStance && idlePetHoldGuid_ == guid;
     // The core saves the live stance. The ground hold recognises the save and parks the pet again on its next tick.
     if (groundStance == kNoSavedStance && keepLiveHold &&
-        (ai::StandLeashSaveKeepsLiveHold(keepLiveHold, pullHoldPetStance_ != kNoSavedStance, charmHeld) || idleHeld))
+        (ai::StandLeashSaveKeepsLiveHold(keepLiveHold, pullHeld, charmHeld) || idleHeld))
         return;
     int stance = kNoSavedStance;
     if (standLeashPetStance_ != kNoSavedStance && standLeashPetGuid_ == guid)
         stance = standLeashPetStance_;
     else if (charmHoldPetStance_ != kNoSavedStance && charmHoldPetGuid_ == guid)
         stance = charmHoldPetStance_;
-    else if (pullHoldPetStance_ != kNoSavedStance)
+    else if (pullHeld)
         stance = pullHoldPetStance_;
     else if (idleHeld)
         stance = idlePetHoldStance_;
@@ -7123,14 +7129,15 @@ void PlayerbotAI::FinishPetDismiss(int prevReact, bool dismissed)
 
 void PlayerbotAI::YieldPetStanceHolds()
 {
-    ++petStanceOrders_;
+    std::uint32_t const petNumber = PetNumberOf(bot ? bot->GetPet() : nullptr);
+    petStanceOrders_.Record(petNumber);
     standLeashPetStance_ = kNoSavedStance;
     standLeashPetGuid_.Clear();
     pullHoldPetStance_ = kNoSavedStance;
     charmHoldPetStance_ = kNoSavedStance;
     charmHoldPetGuid_.Clear();
     ClearIdlePetHold(false);
-    owedPetStance_.Forget(PetNumberOf(bot ? bot->GetPet() : nullptr));   // the ordered pet; another pet's debt stays
+    owedPetStance_.Forget(petNumber);
 }
 
 // A hold whose pet is not the owner's pet any more (dismissed, dead, mounted away, another pet) ends here and owes that pet its stance,
