@@ -8,6 +8,8 @@ All notable changes to TortoiseBotsForever are documented here.
 
 - The startup check now accepts a smaller saved ship link total after an update when the ship upgrade only removed old links, with no new links and no "Nothing to change." line, while the saved full rides are kept.
 
+- After a fight a bot no longer stands still in the combat state because a healer of its own party had walked to it; it follows you again at once.
+
 - In a five-player dungeon you lead, after a wipe the healer also finds the way back to you when you lie more than 300 yards from the entrance.
 
 - A bot doing the roleplay enchant action for a player without a bot AI no longer stops the server; it does nothing instead.

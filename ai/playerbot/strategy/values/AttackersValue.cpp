@@ -1114,9 +1114,14 @@ bool AttackersValue::IsValid(Unit* target, Player* player, Player* owner, bool c
 
         const bool isDuelOpponent = DuelOpponentGuid(player) == target->GetGUID();
 
-        // Don't check distance on duel opponents
+        // Don't check friendliness or distance on duel opponents
         if (!isDuelOpponent)
         {
+            // A party healer walking to the bot holds it as her victim (the core's chase needs that),
+            // and self-defence skipped the friendly check above.
+            if (sServerFacade.IsFriendlyTo(playerToCheckAgainst, target))
+                return false;
+
             // If the enemy player is not within sight distance
             if (!enemyPlayer->IsWithinDist(playerToCheckAgainst, EnemyPlayerValue::GetMaxAttackDistance(playerToCheckAgainst), false))
             {
