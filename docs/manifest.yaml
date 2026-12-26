@@ -322,6 +322,10 @@ nodes:
     path: server/install.md
     category: server
     summary: How to build, install and update TortoiseBots for ForeverCore, including configuration and database delivery.
+  - id: server-first-hour
+    path: server/first-hour.md
+    category: server
+    summary: Prepare the files, start the server, check the bot pool, try a dungeon and shut down safely.
   - id: server-release-notes-1.0
     path: server/release-notes-1.0.md
     category: server

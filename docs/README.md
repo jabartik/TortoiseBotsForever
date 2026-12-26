@@ -25,6 +25,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 - [Known limitations](play/known-limitations.md) — what is not built yet, deliberate gaps, and timers.
 - [Glossary](play/glossary.md) — what the abbreviations and bot terms mean.
 - [Install (for admins)](server/install.md) — build and configure TortoiseBots for ForeverCore.
+- [Your first hour (for admins)](server/first-hour.md) — start the server, check the bots and try a dungeon.
 
 ## I Want To...
 
@@ -158,6 +159,7 @@ Welcome to the TortoiseBots documentation catalog for **ForeverCore**. This know
 | Page | What you find there |
 | :--- | :--- |
 | [Installation](server/install.md) | CMake build for ForeverCore, config and SQL delivery, version checks. |
+| [Your first hour](server/first-hour.md) | First startup, bot population, a first dungeon and safe shutdown. |
 | [1.0 release notes (draft)](server/release-notes-1.0.md) | Update steps, player changes and known limits. |
 | [Configuration](server/configuration.md) | Config files, templates, restart and reload rules, presets. |
 | [1.0 behaviour switches](server/switches.md) | Which switches ship on or off, why, and how to change them. |
