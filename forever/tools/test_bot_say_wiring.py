@@ -166,9 +166,9 @@ class TestBotSayWiring(unittest.TestCase):
         self.assertIn("FindKind(qualifier)", useful)
         self.assertIn("IsAmmoCall(row->kind)", execute)
         self.assertIn("IsAmmoCall(row->kind)", useful)
-        self.assertIn("ReadAmmoWarning(context, ranged, row->kind)", execute)
-        self.assertIn("ReadAmmoWarning(context, ranged, row->kind)", useful)
-        self.assertIn("pure::PendingAmmoWarning(state, kind, rounds)", action)
+        self.assertIn("ReadAmmoWarning(context, ranged, row->kind, bot->GetGroup())", execute)
+        self.assertIn("ReadAmmoWarning(context, ranged, row->kind, bot->GetGroup())", useful)
+        self.assertIn("pure::PendingAmmoWarning(state, kind, rounds, grouped)", action)
         self.assertIn("!bot->IsAlive()", execute)
         self.assertIn("!bot->IsAlive()", useful)
         self.assertIn('HasStrategy("silent", BotState::BOT_STATE_NON_COMBAT)', gate)
@@ -187,7 +187,19 @@ class TestBotSayWiring(unittest.TestCase):
         self.assertIn('creators["ammo warning"]', read(GENERATED))
         action = read(ACTION_CPP)
         empty = action[action.index("bool AmmoWarningEmptyTrigger::IsActive"):]
-        self.assertIn("ReadAmmoWarning(context, ranged, pure::SayKind::NoAmmo) == pure::AmmoWarning::Empty", empty)
+        self.assertIn(
+            "ReadAmmoWarning(context, ranged, pure::SayKind::NoAmmo, bot->GetGroup()) == pure::AmmoWarning::Empty",
+            empty,
+        )
+
+    def test_empty_ammo_warning_uses_the_bots_group(self):
+        action = read(ACTION_CPP)
+        empty = action.split("bool AmmoWarningEmptyTrigger::IsActive", 1)[1].split("namespace", 1)[0]
+        self.assertIn("ReadAmmoWarning(context, ranged, pure::SayKind::NoAmmo, bot->GetGroup())", empty)
+
+    def test_ammo_warning_observes_weapon_subclass(self):
+        action = read(ACTION_CPP)
+        self.assertIn("pure::ObserveAmmo(state, subclass, rounds)", action)
 
     def test_slice_build_and_generated_context(self):
         self.assertIn("ai/playerbot/strategy/generic/SayStrategy.cpp", read(SLICE_LIST).splitlines())

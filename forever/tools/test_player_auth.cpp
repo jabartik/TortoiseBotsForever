@@ -38,8 +38,22 @@ p::BotFacts OtherBot()
 }
 }
 
+static void SummonUsageListsAbsentOwnedBots()
+{
+    CHECK(p::SummonUsageText({}) == ".bot summon <bot>");
+    CHECK(p::SummonUsageText({{"A", true, 41}}) == ".bot summon <bot>. Your bots that are not with you: A.");
+    CHECK(p::SummonUsageText({{"A", true, 40}, {"B", true, 10}}) == ".bot summon <bot>. All your bots are with you.");
+    CHECK(p::SummonUsageText({{"A", false, 0}, {"B", true, 39}}) ==
+        ".bot summon <bot>. Your bots that are not with you: A.");
+    CHECK(p::SummonUsageText({{"A", false, 0}, {"B", true, 41}, {"C", false, 0}, {"D", false, 0}, {"E", false, 0},
+        {"F", false, 0}, {"G", false, 0}, {"H", false, 0}, {"I", false, 0}}) ==
+        ".bot summon <bot>. Your bots that are not with you: A, B, C, D, E, F, G, H.");
+}
+
 int main()
 {
+    SummonUsageListsAbsentOwnedBots();
+
     // THE FAILING CASE: the owner (the bot's own Battle.net account) may order its alt, and follow is a tactical verb.
     // case: owner_same_account_follow_allowed
     {

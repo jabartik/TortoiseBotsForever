@@ -1070,6 +1070,25 @@ bool HandleInvite(Player* player, Caller const& caller, OwnerScope const& scope,
     return true;
 }
 
+std::string SummonUsage(Player* player, Caller const& caller, OwnerScope const& scope)
+{
+    std::vector<SummonRosterBot> bots;
+    for (ObjectGuid const& guid : BotMgr::Instance().BotGuids())
+    {
+        Player* bot = ObjectAccessor::FindPlayer(guid);
+        if (!bot || !bot->IsInWorld())
+            continue;
+        BotFacts const facts = FactsOf(player, bot, scope);
+        bool const hired = facts.hirer != 0 && facts.hirer == caller.guid;
+        if (!OwnsBnet(caller.account, facts.account) && !hired)
+            continue;
+        bool const sameMap = bot->GetMap() == player->GetMap();
+        bots.push_back({bot->GetName(), sameMap, sameMap ? bot->GetDistance(player) : 0.0f});
+    }
+    std::sort(bots.begin(), bots.end(), [](auto const& left, auto const& right) { return left.name < right.name; });
+    return SummonUsageText(bots);
+}
+
 // D-8: an owner (or a GM) brings one bot to its own side through the one teleport path `.tb tele` uses; the per-bot cooldown is
 // stamped only when that teleport started. All map, instance, combat and death rules are TeleportBotNextTo's (see TbH4.cpp).
 bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope, std::string_view tail)
@@ -1077,7 +1096,7 @@ bool HandleSummon(Player* player, Caller const& caller, OwnerScope const& scope,
     std::string_view const name = FirstWord(tail);
     if (name.empty())
     {
-        Refuse(player, "summon", "usage", ".bot summon <bot>");
+        Refuse(player, "summon", "usage", SummonUsage(player, caller, scope));
         return true;
     }
     Player* bot = nullptr;
