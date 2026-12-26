@@ -461,6 +461,8 @@ bool RpgEnchantAction::Execute(Event& event)
     if (!ai->IsSafe(player))
         return false;
 
+    PlayerbotAI* playerAi = PlayerbotAIStorage::Instance().GetAI(player);
+
     std::list<Item*> items = AI_VALUE(std::list<Item*>, "items useful to enchant");
 
     if (items.empty())
@@ -473,9 +475,11 @@ bool RpgEnchantAction::Execute(Event& event)
 
     for (auto& spellId : enchantSpells)
     {
-        Item* item = PAI_VALUE2(Item*, "item for spell", spellId);
+        Item* item = nullptr;
+        if (playerAi)
+            item = PAI_VALUE2(Item*, "item for spell", spellId);
 
-        if (std::find(items.begin(), items.end(), item) == items.end())
+        if (!item || std::find(items.begin(), items.end(), item) == items.end())
             continue;
 
         std::ostringstream param;
@@ -494,8 +498,11 @@ bool RpgEnchantAction::Execute(Event& event)
 
         if (!player->GetTradeData() || !player->GetTradeData()->HasItem(item->GetGUID()))
         {
-            ai->TellDebug(ai->GetMaster(), "starting trade", "debug rpg");
-            PlayerbotAIStorage::Instance().GetAI(player)->DoSpecificAction("trade", Event("rpg action", param.str().c_str()), true);
+            if (playerAi)
+            {
+                ai->TellDebug(ai->GetMaster(), "starting trade", "debug rpg");
+                playerAi->DoSpecificAction("trade", Event("rpg action", param.str().c_str()), true);
+            }
         }
 
         bool isTrading = bot->GetTradeData();
