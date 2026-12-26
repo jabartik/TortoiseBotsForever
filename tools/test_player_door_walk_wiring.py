@@ -40,7 +40,7 @@ class PlayerDoorWalkWiringTest(unittest.TestCase):
 
     def test_every_reach_to_an_enemy_asks_before_it_moves(self):
         execute = body(ACTIONS, "virtual bool ExecuteReach(Event& event)", "\n        // How a reach action closes")
-        ask = execute.index("if (!isFriend && ai::PlayerDungeonEnemyBehindDoor(ai, bot, target))")
+        ask = execute.index("if (!isFriend && ai::PlayerDungeonEnemyBehindDoor(ai, bot, target, false, range))")
         for move in ("StepDownOffLedge(", "MoveIntoRange(", "MoveNear("):
             self.assertLess(ask, execute.index(move))
         # Before the give-up clock: a shut door does not put the enemy's kind on the "unreachable" list.
@@ -71,6 +71,13 @@ class PlayerDoorWalkWiringTest(unittest.TestCase):
             self.assertIn(word, said)
         action = body(ACTIONS, "class ReachPartyMemberToResurrectAction", "class ReachPartyMemberForTotemAction")
         self.assertIn("ai->PartyRaiseSayNoWayOnce(target, false, true)", action)
+
+    def test_a_walk_up_to_an_enemy_is_checked_at_its_start_and_while_it_runs(self):
+        walk = body(MOVEMENT, "bool MovementAction::MoveTo2(")
+        self.assertRegex(walk, re.compile(r'enemyWalk = [^;]*?"move_reach"[^;]*?StandLeashSource::SupportWalk;', re.S))
+        self.assertIn("checkedWalk = followWalk || enemyWalk;", walk)
+        self.assertIn("if (checkedWalk && bot->movespline)", walk)
+        self.assertRegex(walk, r"playerDungeonDoor = checkedWalk && ")
 
     def test_the_company_walk_is_a_follow_walk(self):
         """The others who go with the healer are checked at launch by the follow rule."""

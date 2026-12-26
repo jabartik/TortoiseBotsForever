@@ -36,7 +36,10 @@ namespace ai
     bool PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<WorldPosition> const& route);
     // Whether the way to this enemy goes through a shut door: then it is not walked to. `notedOnly`, for the target list:
     // only an enemy whose way was already found shut, and only while the bot cannot hit or cast on it from where it stands.
-    bool PlayerDungeonEnemyBehindDoor(PlayerbotAI* ai, Player* bot, Unit* enemy, bool notedOnly = false);
+    // `reach` is the asking walk's range: for a bot that fights from range the way counts only up to where that walk ends.
+    // 0 (a melee reach) takes the whole way.
+    bool PlayerDungeonEnemyBehindDoor(PlayerbotAI* ai, Player* bot, Unit* enemy, bool notedOnly = false,
+        float reach = 0.0f);
     FormationSlotRead PlayerDungeonFollowSpot(PlayerbotAI* ai, Player* bot, WorldPosition& goal, bool station);
     bool PlayerDungeonFollowRouteBlocked(PlayerbotAI* ai, Player* bot, std::vector<G3D::Vector3> const& points,
         WorldPosition const& goal);

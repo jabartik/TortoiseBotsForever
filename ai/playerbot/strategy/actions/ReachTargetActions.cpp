@@ -3402,9 +3402,38 @@ void PlayerDungeonFollowDoorNet(PlayerbotAI* ai, Player* bot, LastMovement& move
         if (enemy && !sServerFacade.IsFriendlyTo(bot, enemy))
             movement.playerDungeonDoors.enemies[enemy->GetGUID()] = {WorldTimer::getMSTime(), bot->GetPositionX(),
                 bot->GetPositionY(), bot->GetPositionZ(), enemy->GetPositionX(), enemy->GetPositionY(),
-                enemy->GetPositionZ(), true};
+                enemy->GetPositionZ(), true, 0.0f, true};
         FollowDoorStop(ai, bot);
     }
+}
+
+// The part of a way from the bot to the first point within `within` yards of the enemy with sight to it: the path's
+// points, and steps of 3 yd between two far ones. False without such a point, or after 12 sight tests.
+bool WayToFiringPoint(Player* bot, Unit* enemy, std::vector<WorldPosition> const& way, float within,
+    std::vector<WorldPosition>& part)
+{
+    WorldPosition const spot(enemy);
+    int sights = 0;
+    part.clear();
+    for (WorldPosition const& end : way)
+    {
+        WorldPosition const start = part.empty() ? end : part.back();
+        int const steps = std::max(1, static_cast<int>(std::ceil(start.distance(end) / 3.0f)));
+        for (int step = 1; step <= steps; ++step)
+        {
+            float const t = static_cast<float>(step) / steps;
+            WorldPosition const point(bot->GetMapId(), start.x + t * (end.x - start.x),
+                start.y + t * (end.y - start.y), start.z + t * (end.z - start.z));
+            part.push_back(point);
+            if (point.distance(spot) > within)
+                continue;
+            if (++sights > 12)
+                return false;
+            if (enemy->IsWithinLOS(point.x, point.y, point.z + bot->GetCollisionHeight(), LINEOFSIGHT_ALL_CHECKS))
+                return true;
+        }
+    }
+    return false;
 }
 }
 
@@ -3537,7 +3566,7 @@ bool ai::PlayerDungeonShutDoorOnWay(PlayerbotAI* ai, Player* bot, std::vector<Wo
         FirstShutDoorOnRoute(bot, &FollowDoorMemoryOf(ai)->playerDungeonDoors.nearby, route) != nullptr;
 }
 
-bool ai::PlayerDungeonEnemyBehindDoor(PlayerbotAI* ai, Player* bot, Unit* enemy, bool notedOnly)
+bool ai::PlayerDungeonEnemyBehindDoor(PlayerbotAI* ai, Player* bot, Unit* enemy, bool notedOnly, float reach)
 {
     if (!ai || !bot || !enemy || !enemy->IsInWorld() || enemy->GetMapId() != bot->GetMapId())
         return false;
@@ -3558,14 +3587,24 @@ bool ai::PlayerDungeonEnemyBehindDoor(PlayerbotAI* ai, Player* bot, Unit* enemy,
     if (notedOnly && bot->IsWithinLOSInMap(enemy, LINEOFSIGHT_ALL_CHECKS) &&
         (bot->IsWithinMeleeRange(enemy) || (ai->IsRanged(bot) && bot->GetDistance(enemy) <= ai->GetRange("spell"))))
         return false;
+    // A bot that fights from range does not walk all the way. The target list has no walk: it asks with the spell range.
+    if (notedOnly)
+        reach = ai->GetRange("spell");
+    if (reach <= ATTACK_DISTANCE || !ai->IsRanged(bot))
+        reach = 0.0f;
     DoorVeto::EnemyWay const now{WorldTimer::getMSTime(), bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
-        enemy->GetPositionX(), enemy->GetPositionY(), enemy->GetPositionZ(), false};
+        enemy->GetPositionX(), enemy->GetPositionY(), enemy->GetPositionZ(), false, std::round(reach)};
     return DoorVeto::EnemyWayShut(doors.enemies, guid, now, [&] {
         WorldPosition const from(bot);
         WorldPosition const to(bot->GetMapId(), enemy->GetPositionX(), enemy->GetPositionY(), enemy->GetPositionZ());
         std::vector<WorldPosition> route = from.GetPathTo(to, bot);
         if (route.size() < 2)
             route = {from, to};
+        // The walk goes on to its stop distance, not only into range: a door before that would refuse it at launch.
+        std::vector<WorldPosition> part;
+        float const stop = RangedApproachStopDistance(reach) - sPlayerbotAIConfig.contactDistance;
+        if (reach > 0.0f && WayToFiringPoint(bot, enemy, route, stop, part))
+            return FirstShutDoorOnRoute(bot, &doors.nearby, part) != nullptr;
         return FirstShutDoorOnRoute(bot, &doors.nearby, route, &to) != nullptr;
     });
 }
