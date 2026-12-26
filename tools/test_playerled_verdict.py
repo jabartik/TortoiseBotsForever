@@ -82,7 +82,7 @@ class PlayerLedVerdict(unittest.TestCase):
                   gap=(), split=False, openers=False, extra_events=(), window=False, json_output=True,
                   lost_event=False, sample=None, missed=(), actions=(), client_gap=(), max_gap=None, combat_cut=None,
                   classes=(None, None), server_alive=None, chat=(), trace_rows=None, client_cut=False,
-                  event_rows=None, after=None):
+                  event_rows=None, after=None, client_unreadable=()):
         kills = [(10, BOSSES[0], 'server-enemy'), (81, BOSSES[1], 'server-boss')]
         if missing_boss:
             kills.pop()
@@ -104,6 +104,8 @@ class PlayerLedVerdict(unittest.TestCase):
                                bots={TANK: unit(dead=everyone_dead), HEAL: unit(x=41 if left else 0, dead=everyone_dead)}))
             if sample:
                 sample(t, client[-1])
+            if t in client_unreadable:
+                client.append(None)
         events = [*extra_events, combat(end, 'spell_aura_removed')]
         for i, t in enumerate(range(6, 77, 7)):
             target = 'client-enemy' if openers and i == 0 else f'client-{i}'
@@ -150,6 +152,34 @@ class PlayerLedVerdict(unittest.TestCase):
         self.check(self.recording(wipe=True), 1, 1)
         report = self.check(self.recording(wipe=True, client_gap=(83,)), 1, 1)
         self.assertEqual(report['rules'][0]['wipes'], 1)
+
+    def test_all_dead_after_client_gap_counts_as_wipe(self):
+        for options in (dict(client_gap=(88,)), dict(client_unreadable=(88,))):
+            with self.subTest(options=options):
+                report = self.check(self.recording(wipe=True, **options), 1, 1)
+                self.assertEqual(report['rules'][0]['wipes'], 1)
+
+    def test_all_dead_after_unknown_life_state_counts_as_wipe(self):
+        def sample(t, row):
+            row['me']['c'] = 86 <= t < 89
+            if t == 88:
+                del row['bots'][HEAL]['dead']
+
+        report = self.check(self.recording(wipe=True, sample=sample), 1, 1)
+        self.assertEqual(report['rules'][0]['wipes'], 1)
+
+    def test_wipe_after_unknown_life_state_and_early_release(self):
+        def sample(t, row):
+            row['me'].update(c=t == 1, dead=t == 2, ghost=t == 3)
+            row['bots'][TANK]['dead'] = 5 <= t <= 6
+            row['bots'][HEAL].update(c=1 <= t < 6, dead=t == 6)
+            if t == 4:
+                del row['bots'][TANK]['dead']
+
+        for after in (None, '23:59:37'):
+            with self.subTest(after=after):
+                report = self.check(self.recording(sample=sample, after=after), 1, 1)
+                self.assertEqual(report['rules'][0]['wipes'], 1)
 
     def test_zero_health_bots_count_toward_wipe_even_with_a_gap(self):
         for gap in ((), (83,)):
@@ -228,6 +258,29 @@ class PlayerLedVerdict(unittest.TestCase):
 
         report = self.check(self.recording(sample=sample), 1, 1)
         self.assertEqual(report['rules'][0]['wipes'], 1)
+
+    def test_wipe_after_early_release_with_healer_dead_at_start(self):
+        for raised, dies_again in ((False, False), (True, False), (True, True)):
+            with self.subTest(raised=raised, dies_again=dies_again):
+                def sample(t, row):
+                    row['me']['c'] = t in (80, 81) or 86 <= t < 90
+                    if 90 <= t < 93:
+                        row['me'].update(dead=True, ghost=True)
+                    row['bots'][TANK]['hp'] = 0 if t == 88 else 100
+                    healer_dead = 81 <= t < (87 if raised else 93) or (dies_again and 90 <= t < 93)
+                    row['bots'][HEAL]['hp'] = 0 if healer_dead else 100
+
+                wiped = not raised or dies_again
+                report = self.check(self.recording(sample=sample), int(wiped), 1, 'FAIL' if wiped else 'PASS')
+                self.assertEqual(report['rules'][0]['wipes'], int(wiped))
+
+    def test_same_dead_member_does_not_make_a_wipe_in_two_fights(self):
+        def sample(t, row):
+            row['me']['c'] = 80 <= t <= 82 or 86 <= t <= 89
+            row['bots'][HEAL]['hp'] = 0 if t >= 81 else 100
+
+        report = self.check(self.recording(sample=sample), 0, 1, 'PASS')
+        self.assertEqual(report['rules'][0]['wipes'], 0)
 
     def test_wipe_counts_after_bots_drop_combat_while_player_is_dead(self):
         def sample(t, row):
@@ -818,6 +871,18 @@ class PlayerLedVerdict(unittest.TestCase):
         result = self.recording(client_gap=range(41, 48), max_gap=9, json_output=False)
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.count('client gap limit 9 s'), 2)
+
+    def test_client_gaps_before_from_do_not_affect_verdict(self):
+        for options in (dict(client_gap=(2, 3)), dict(client_gap=(4,)), dict(client_unreadable=(3,))):
+            with self.subTest(options=options):
+                report = self.check(self.recording(after='23:59:35', **options), 0)
+                self.assertEqual([report['rules'][i]['status'] for i in (0, 3, 4)], ['PASS', 'PASS', 'NOT NEEDED'])
+
+    def test_client_gaps_after_from_leave_verdict_not_seen(self):
+        for options in (dict(client_gap=(59, 60)), dict(client_gap=range(4, 7)), dict(client_unreadable=(59,))):
+            with self.subTest(options=options):
+                report = self.check(self.recording(after='23:59:35', **options), 3)
+                self.assertEqual([report['rules'][i]['status'] for i in (0, 3, 4)], ['NOT SEEN'] * 3)
 
     def test_client_gap_limit_keeps_trace_gap(self):
         report = self.check(self.recording(missing_boss=True, gap=(45,), max_gap=9), 3, 2, 'NOT SEEN')
