@@ -146,6 +146,8 @@ It reads the caller's destination during a teleport and rechecks party membershi
 With portal return enabled, both door picks use the copy the bot manager recorded on exit.
 The bot manager sends grouped notices for followers outside portal reach in player-led dungeons through the existing system chat.
 
+`.bot uninvite` and the matching addon verb use the same owner check as invite and delegate removal to the bot manager.
+
 ## 7. Host services
 
 `forever/src/host` holds the server-side features the engine and the commands ask about. The main groups:

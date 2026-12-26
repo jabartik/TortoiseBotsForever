@@ -25,12 +25,10 @@ inline std::string Lower(std::string_view text)
 
 // Every `.bot` word the addon sends that the player layer answers. `remove` is the logout alias (the layer prints `logout`
 // lines for both). `follow`/`stay`/`attack`/`flee` ride the `action` verb (f-actions); `roster`/`list`/`alts` ride f-roster;
-// `action`, `run`, `features`, `config` ride f-actions/f-info; `uninvite` and the rest have no player-layer handler, so the
-// channel answers them `unsupported` (f-chan). `formation`, `strategy`, `downtime`, `armory`, `role` and `talents` are the
-// player entry's own words (host/player/TbPlayerOps.cpp, host/TbArmory.cpp, host/player/TbPlayerCmd.cpp), so the channel
-// passes them through. The lifecycle reads (`status`, `lease`) and the direct verbs (`command`, `cc`, `ready`, `loot`,
-// `focus`, `release`, `corpse`, `corpserun`, `learn`) answer through the player entry too. The panel's role and spec pickers
-// send `role <bot> <word>`; a spec word is one of its accepted words.
+// `action`, `run`, `features`, `config` ride f-actions/f-info. `formation`, `strategy`, `downtime`, `armory`, `role`
+// and `talents` pass through the player entry. The lifecycle reads (`status`, `lease`) and the direct verbs
+// (`command`, `cc`, `ready`, `loot`, `focus`, `release`, `corpse`, `corpserun`, `learn`) use that entry too.
+// The panel sends `role <bot> <word>` for both role and spec picks.
 inline bool IsPassthroughVerb(std::string_view verb)
 {
     std::string const word = Lower(verb);
@@ -39,7 +37,7 @@ inline bool IsPassthroughVerb(std::string_view verb)
            word == "formation" || word == "strategy" || word == "downtime" || word == "armory" ||
            word == "role" || word == "talents" || word == "status" || word == "lease" || word == "command" ||
            word == "cc" || word == "ready" || word == "loot" || word == "focus" || word == "release" ||
-           word == "corpse" || word == "corpserun" || word == "learn" || word == "dungeon";
+           word == "corpse" || word == "corpserun" || word == "learn" || word == "dungeon" || word == "uninvite";
 }
 
 // The advertised TBM:VERBS tokens: one per registered word, sorted. Registering the word advertises the bare verb itself.
@@ -47,7 +45,7 @@ inline std::vector<std::string> PassthroughVerbs()
 {
     return {"add", "armory", "autogear", "cc", "command", "corpse", "corpserun", "downtime", "dungeon", "focus", "formation", "hire",
         "invite", "learn", "lease", "logout", "loot", "maintenance", "ready", "release", "remove", "revive", "role", "stats",
-        "status", "strategy", "summon", "talents", "who"};
+        "status", "strategy", "summon", "talents", "uninvite", "who"};
 }
 
 // The word the player layer prints for a sent verb (`remove` answers with `logout` lines).

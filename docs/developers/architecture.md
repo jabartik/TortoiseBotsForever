@@ -130,6 +130,8 @@ Player-facing entry points:
 
 The `.bot dungeon` trip checks pending summons on the world thread. Automatic portal following runs independently.
 
+`.bot uninvite` uses the core's group hooks for commander bindings and leaves instance eviction to the core.
+
 ## Lifecycle and shutdown
 
 In builds with the bot engine, the world script loads the module's log level at startup and on config reload.

@@ -25,6 +25,7 @@ On ForeverCore you bring your own characters into the world as bots, a GameMaste
 | [`.bot hire`](#hiring-a-companion) | player | Hires a temporary companion at a recruiter (anywhere only with `AiPlayerbot.HireAnywhere`). |
 | [`.bot summon`](#summon) | owner, hirer, guild bot controller or GM; a party member for a world bot nobody owns | Brings a bot to your side. |
 | [`.bot invite`](#guild-bots) | owner, guild bot controller or GM | Your own bot, or a guild bot you control, joins your party. |
+| [`.bot uninvite`](#uninvite) | owner, guild bot controller or GM | Removes a bot from your party and keeps it online. |
 | [`.bot revive`](#revive) | owner, hirer or GM | Raises a dead bot of yours, or all your dead ones; `here` also brings it over. |
 | [`.bot goto`](#go-to) | owner, a hire's recorded master, or GM | Takes you to one of your own bots (server switch, wait and fee). |
 | [`.bot dungeon`](#dungeon) | any player with a full group; GM for the rest | Teleports you to a dungeon's meeting stone, then summons the party bots. |
@@ -150,6 +151,14 @@ Invite a wandering pool bot into your guild with the normal guild invite. When i
 - **Release:** remove it from the guild (the Guild tab's Release does this) and it is an ordinary pool bot again.
 
 Your own alts are never guild bots: they stay yours only.
+
+## Uninvite
+
+- Use `.bot uninvite <bot>` or the addon's **Kick from group** button to remove a bot you control and keep it online.
+- You can be a regular member of the party. A bot outside your party is refused with `not-in-your-party`.
+- A hired companion would be dismissed if removed. Use `.bot logout <bot>` to dismiss it on purpose.
+- If the bot is in a running dungeon run, use `.bot run stop` first.
+- You can remove a bot inside a dungeon. The reply warns you when the game will send the bot out in about a minute.
 
 ## Summon
 
@@ -375,4 +384,4 @@ Guild orders are not a `.bot` chat command on Forever. Use `.tb guildorder creat
 
 ## Not on ForeverCore Yet
 
-`.bot uninvite`, `.bot gear` tier and preset names and role spec ids are not in this build.
+`.bot gear` tier and preset names and role spec ids are not in this build.
