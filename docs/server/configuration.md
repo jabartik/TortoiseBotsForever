@@ -58,7 +58,7 @@ A fresh install of the engine build (`TORTOISEBOTS_SLICE1=ON`) is populated: the
 
 | Switch | File | Default | What it turns on |
 | :--- | :--- | :---: | :--- |
-| `TortoiseBots.Enable` | `tortoisebots.conf` | `1` | Master switch for bot services. At `0` the module loads and its services stay idle. GameMasters can still use `.tb status` and `.tb version`. |
+| `TortoiseBots.Enable` | `tortoisebots.conf` | `1` | Master switch for bot services. At `0` the module loads and its services stay idle and new bot logins are refused. GameMasters can still use `.tb status` and `.tb version`. |
 | `TortoiseBots.Pool.Enable` | `tortoisebots.conf` | `1` | The bot pool: it creates its own characters and logs them in and out. |
 | `TortoiseBots.Pool.TargetOnline` | `tortoisebots.conf` | `20` | How many pool bots stay online; `0` keeps the schedule idle even with the pool on. |
 | `TortoiseBots.Bg.Enable` | `tortoisebots.conf` | `1` | Battleground fill for player queues. Bot-only matches need `TortoiseBots.Bg.Autonomous = 1`. |
@@ -169,7 +169,6 @@ Raid diagnostics stay opt-in through
 
 | Key | Default | Meaning |
 | :--- | :--- | :--- |
-| `TortoiseBots.Enable` | `1` | Master switch for bot services. With it off new bot logins are refused; `.tb status` and `.tb version` still answer. |
 | `TortoiseBots.Spike.FollowDistance` | `3` | Follow distance in yards for a bot using simple follow and assist. |
 | `TortoiseBots.SpellSchool.Enable` | `0` | Damage casters in supported specializations may use another spell school against immune or vulnerable targets. |
 | `TortoiseBots.SpellSchool.VulnerableMinPct` | `10` | Extra damage a target must take from a fallback school to switch, in percentage points above the main school. Immunity to the main school always permits a switch. |
