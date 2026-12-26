@@ -256,6 +256,8 @@ Without a plan the one plan loaded for the map is used (the lead bot's map for a
 
 The answer is one human line, `TortoiseBots: run <Lead>: <plan> <state>, step <N>/<steps> (<kind> <leg>)`, with the stop reason, the pause note and the verbs that go on (`resume`, `skip`), or what a player-led run waits for; `events` prints `#<seq> +<s>s <kind> step=<N> leg=<N> unit=<entry> <why>` rows (at most the event ring). Each answer ends with one wire line, `TBM:ACTION_ACK|run <verb>|party|<n>|<detail>` or `TBM:ACTION_ERR|run <verb>|<code>|<text>`. The addon's `run` verb sends the same lines for `start`, `pause`, `resume`, `stop` and `events`; `status` also reads a Remote binding's run (the caller is outside its party), and `here` and `list` are unchanged.
 
+Player run status and events leave out internal unit handles, coordinates and spawn IDs from their reasons.
+
 The first refusal that applies:
 
 | Code | When |

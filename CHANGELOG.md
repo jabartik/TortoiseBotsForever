@@ -28,6 +28,8 @@ All notable changes to TortoiseBotsForever are documented here.
 - Rogues skip Sap for 30 seconds when a shut door blocks their approach in a bot-led dungeon.
 - Hunters check for shut doors before stepping into Freezing Trap range in bot-led dungeons.
 - Hunter bots temporarily skip Explosive Trap while grouped in dungeons or raids because the blast can hurt the hunter and allies.
+- Hunters explain why they refuse a request to cast Explosive Trap before stopping or standing.
+- Player run status and events leave out internal unit handles, coordinates and spawn IDs.
 - In bot-led dungeons, hunters check up to three routes to shooting range and prefer a new direction if a door blocks one.
 - Dire Maul East pulls a Phase Lasher and a nearby three-enemy patrol separately.
 - Ruins of Lordaeron adjusts two pulls so the party can fight a wandering enemy without a second wait.

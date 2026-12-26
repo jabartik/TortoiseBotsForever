@@ -59,15 +59,24 @@ class HunterTrapWiringTest(unittest.TestCase):
         self.assertIn("getAttackers()", hits)
         self.assertIn("SPELL_AURA_PERIODIC_DAMAGE", hits)
 
-    def test_explosive_trap_is_held_only_in_grouped_dungeons_and_raids(self):
-        policy = ROOT / "ai/playerbot/HunterTrapPolicy.h"
-        self.assertTrue(policy.is_file(), "Explosive Trap needs a shared cast guard")
-        code = policy.read_text()
-        rule = between(code, "bool ExplosiveTrapHeld(", "\n    }")
-        self.assertIn("spellId != 13813 && spellId != 14316 && spellId != 14317", rule)
-        self.assertIn("|| !bot->GetGroup()", rule)
-        self.assertIn("return false;", rule)
-        self.assertIn("return map && (map->IsDungeon() || map->IsRaid());", rule)
+    def test_live_cast_uses_the_pure_trap_rule(self):
+        code = (ROOT / "ai/playerbot/HunterTrapPolicy.h").read_text()
+        rule = between(code, "bool ExplosiveTrapHeld(Player", "\n    }")
+        self.assertIn("bot->GetGroup()", rule)
+        self.assertIn("bot->FindMap()", rule)
+        self.assertIn("return ExplosiveTrapHeld(spellId, grouped,", rule)
+        self.assertIn("map && map->IsDungeon(), map && map->IsRaid()", rule)
+
+    def test_a_requested_trap_is_refused_before_the_bot_stops(self):
+        path = ROOT / "ai/playerbot/strategy/actions/CastCustomSpellAction.cpp"
+        command = between(path.read_text(), "bool CastCustomSpellAction::Execute", "\n}\n")
+        self.assertIn("if (ExplosiveTrapHeld(bot, spellId))", command)
+        held = between(command, "if (ExplosiveTrapHeld(bot, spellId))", "\n    }")
+        self.assertIn("event.GetOwner() ? event.GetOwner() : ai->GetMaster()", held)
+        self.assertIn("TellPlayerNoFacing(requester, kExplosiveTrapHeldText", held)
+        self.assertIn("return false;", held)
+        for action in ("ai->StopMoving()", "bot->SetStandState(", "ai->CastSpell("):
+            self.assertLess(command.index(held) + len(held), command.index(action))
 
     def test_every_bot_cast_gate_checks_explosive_trap(self):
         code = (ROOT / "ai/playerbot/PlayerbotAISpells.cpp").read_text()

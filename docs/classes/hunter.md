@@ -110,6 +110,7 @@ Hunters deliver consistent ranged physical damage, pet management, crowd control
   - Lays *Immolation Trap*, *Frost Trap*, or *Explosive Trap* straight in combat, without *Feign Death*, from the level it knows the trap. It lays one only where an enemy sets it off (about 2.5 yards, plus the enemy's size) or walks over it on its way to the hunter; it does not walk up to the tank's mob for it. The traps share one 30 second cooldown: *Freezing* wins, then *Explosive*, *Frost* and *Immolation*.
   - *Freezing Trap* is not laid under or on a mob the party is hitting or one with damage over time on it.
   - Until the core is fixed, hunter bots skip *Explosive Trap* while grouped in a dungeon or raid because the trap's blast can hurt the hunter and allies. They can still use it solo or in the open world.
+  - If you order *Explosive Trap* in a dungeon or raid group, the hunter explains the risk without stopping.
 - **Snares:** Uses *Concussive Shot* and *Wing Clip* to slow fleeing or pursuing enemies.
 - **Flare:** a hunter with *Flare* learned throws it at the ground where a stealthed or invisible enemy was last seen — in combat as a high-priority row and out of combat as a normal one — revealing a stealthing rogue or druid. It only throws when an enemy that fights the group (or that was seen in the last 10 seconds) is hidden now and its last seen spot is within 30 yards, remembers spots only for the attackers it already tracks, and never throws without such an enemy.
 
