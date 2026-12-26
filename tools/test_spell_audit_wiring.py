@@ -121,7 +121,7 @@ class ExtractTest(unittest.TestCase):
         self.assertEqual(lines.count('names = {}'), 1)
 
     def test_talent_ids_come_from_the_talent_row_not_from_another_class(self):
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'forever', 'tools'))
+        sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'forever', 'tools'))
         import spell_audit_extract as ex
         names = {16188: "nature's swiftness", 17116: "nature's swiftness", 99: 'shaman only'}
         abilities = [(134, 17116, 0), (373, 16188, 0), (373, 99, 0)]

@@ -401,6 +401,7 @@ RAID_ONLY = (
 )
 
 UNPROVEN = (
+    'TortoiseBots.Run.LeaveFarPatroller',
     'AiPlayerbot.DungeonRunAggroEstimate', 'AiPlayerbot.DungeonRunAggroWalkRing',
     'AiPlayerbot.DungeonRunAuraGatedTargets', 'AiPlayerbot.DungeonRunAvoidCastAll',
     'AiPlayerbot.DungeonRunBossProtectionPotion', 'AiPlayerbot.DungeonRunBossSpread',

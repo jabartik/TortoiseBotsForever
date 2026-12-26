@@ -472,7 +472,7 @@ class DocsListsTest(unittest.TestCase):
             self.assertIn("cannot apply plan row deletion", result.stdout)
 
     def test_plan_rows_shipped_uses_effective_map_after_metadata_migrations(self):
-        sys.path.insert(0, str(REPO / "forever/tools"))
+        sys.path.append(str(REPO / "forever/tools"))
         import test_plan_rows_forever as plan_rows
         with tempfile.TemporaryDirectory(prefix="tbf-docs-lists-") as name:
             root = Path(name)
@@ -510,7 +510,7 @@ class DocsListsTest(unittest.TestCase):
             self.assertIn("guide link outside the generated rows", result.stdout)
 
     def test_plan_definition_reads_leading_comma_rows(self):
-        sys.path.insert(0, str(REPO / "forever/tools"))
+        sys.path.append(str(REPO / "forever/tools"))
         import test_plan_rows_forever as plan_rows
         text = (
             "INSERT INTO `ai_dungeon_plan` (`plan`, `map`, `comment`) VALUES\n"
@@ -573,7 +573,7 @@ class DocsListsTest(unittest.TestCase):
             self.assertIn("new_plan", result.stdout)
 
     def test_multi_plan_file_checks_and_writes_each_plan_only(self):
-        sys.path.insert(0, str(REPO / "forever/tools"))
+        sys.path.append(str(REPO / "forever/tools"))
         import plan_rows_forever as PR
         import test_plan_rows_forever as plan_rows
         with tempfile.TemporaryDirectory(prefix="tbf-docs-lists-") as name:
@@ -704,7 +704,7 @@ class DocsListsTest(unittest.TestCase):
             self.assertIn("no boss steps", result.stdout)
 
     def test_plan_rows_shipped_prefilter_matches_accented_plan_predicate(self):
-        sys.path.insert(0, str(REPO / "forever/tools"))
+        sys.path.append(str(REPO / "forever/tools"))
         import test_plan_rows_forever as plan_rows
         with tempfile.TemporaryDirectory(prefix="tbf-docs-lists-") as name:
             root = Path(name)
@@ -722,7 +722,7 @@ class DocsListsTest(unittest.TestCase):
             self.assertEqual(maps["ref_plan"][1], 1001)
 
     def test_leading_comma_plan_rows_work_with_check_and_tsv(self):
-        sys.path.insert(0, str(REPO / "forever/tools"))
+        sys.path.append(str(REPO / "forever/tools"))
         import plan_rows_forever as PR
         import test_plan_rows_forever as plan_rows
         with tempfile.TemporaryDirectory(prefix="tbf-docs-lists-") as name:
