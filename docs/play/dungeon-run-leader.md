@@ -194,6 +194,7 @@ With `RestWalksToPoint` enabled or flag `64` on the row, the tank walks to a res
 For a point over 45 yd and up to 120 yd, the nearest earlier step with a point must be within 45 yd of the rest point.
 The route is checked before the first move and again after every 40 yd the tank gets closer on a longer walk.
 The tank waits for each check before getting another move order. A fight takes priority.
+A longer walk needs a complete path. If the walk is abandoned, the party waits for the tank to stop before resting.
 The party follows the tank, and the usual move arrival rule applies (3 yd, or 6 yd if stalled).
 The party rests in place and records `rest-walk-skipped` if the point fails the distance rules, the path is missing,
 the scan cannot clear the path, a sleeping pack's waking reach plus 8 yd meets the path, or the walk times out.

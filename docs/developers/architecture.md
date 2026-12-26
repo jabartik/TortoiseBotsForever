@@ -89,6 +89,8 @@ The one exception is the travel path workers (`host/travel/TbAsyncTravelPath.h`,
 
 The dashboard run feed takes step coordinates from the run’s in-memory dungeon plan. The 3D viewer uses the reported world height to choose a floor, so the sender needs no terrain query.
 
+Long rest walks request route reads on the world thread before moving and after each 40 yd gained toward the point.
+
 Player-facing entry points:
 
 | Entry | Thread and handling |

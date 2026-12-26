@@ -4024,16 +4024,14 @@ public:
         return true;
     }
 
-    // TortoiseBots.Run.RestWalksToPoint: the way from the lead bot to a rest row's point. A complete navmesh path must
-    // reach it, and no living hostile's waking reach plus kLiveHostileMarginYd may meet the route (a sleeping pack on
-    // the walk line). A scan the grids cannot read clear answers blocked with no entry: rest where the party stands.
-    bool RestWalkRoute(float x, float y, float z, fx::RestWalkRouteObs& out) override
+    // Long rest walks need a complete navmesh path. A scan that cannot clear the route answers blocked with no entry.
+    bool RestWalkRoute(float x, float y, float z, fx::RestWalkRouteObs& out, bool requireComplete) override
     {
         out = fx::RestWalkRouteObs();
         if (!_c.map || !_c.lead || !_c.lead->IsAlive() || !_c.state)
             return false;
         fx::PathObs const path = QueryPath(_c, _c.lead, x, y, z);
-        if (!fx::RestWalkPathOk(path, x, y, z))
+        if (!fx::RestWalkPathOk(path, x, y, z, requireComplete))
             return true;
         out.pathOk = true;
         out.points = path.points;
@@ -4046,8 +4044,10 @@ public:
         constexpr float kRestWalkSampleStepYd = 10.0f;
         constexpr float kRestWalkScanMaxYd = 240.0f;
         float const aggroRate = sWorld ? std::max(0.0f, sWorld->getRate(RATE_CREATURE_AGGRO)) : 1.0f;
+        // A skipped sample can be a full step from the last scan, on top of the half-gap between samples.
+        float const samplePaddingYd = kRestWalkSampleStepYd * (requireComplete ? 1.5f : 0.5f);
         float const scanYd = kRestWalkAggroCapYd * aggroRate * aggroRate + kRestWalkCombatOtherYd +
-            DungeonRun::kLiveHostileMarginYd + kRestWalkSampleStepYd * 0.5f;
+            DungeonRun::kLiveHostileMarginYd + samplePaddingYd;
         if (scanYd > kRestWalkScanMaxYd)
         {
             out.blocked = true;

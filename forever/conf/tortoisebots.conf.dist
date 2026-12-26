@@ -1783,6 +1783,7 @@ TortoiseBots.Run.ReplanWalkToStand = 0
 #                     Over 45 yd and up to 120 yd, the nearest earlier step with a point must be within 45 yd of it.
 #                     The route is checked before the first move and again after every 40 yd closer on a longer walk.
 #                     The tank waits for each check before getting another move order. A fight takes priority.
+#                     A longer walk needs a complete path. If the walk is abandoned, the tank stops before the party rests.
 #                     The usual arrival rule applies (3 yd, or 6 yd if stalled).
 #                     The party rests in place and logs an event if the point fails these distance rules, the path is
 #                     missing, the scan cannot clear the path, a sleeping pack's waking reach plus 8 yd meets the path,

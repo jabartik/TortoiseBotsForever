@@ -128426,12 +128426,25 @@ static void TestRestWalkLongStalePointsRestInPlace()
     }
 }
 
-static void TestRestWalkLongPointReadsAgainAndStopsForPack()
+static void TestRestWalkLongPointStopsWhenTheRouteIsRefused()
 {
-    for (bool const enabled : {true, false})
+    struct Case
     {
-        RestWalkKeyGuard guard(enabled);
-        DungeonPlan plan = RestWalkPlan(60.0f, 0.0f, 0.0f, enabled ? 0 : ai::kPlanFlagExact);
+        bool enabled;
+        bool pathOk;
+        std::uint32_t pack;
+        const char* reason;
+    };
+    const Case cases[] = {
+        {true, true, 1234, "a sleeping pack 1234"},
+        {false, true, 1234, "a sleeping pack 1234"},
+        {true, false, 0, "no path reaches the rest point"},
+        {true, true, 0, "the way could not be read clear of packs"},
+    };
+    for (const Case& test : cases)
+    {
+        RestWalkKeyGuard guard(test.enabled);
+        DungeonPlan plan = RestWalkPlan(60.0f, 0.0f, 0.0f, test.enabled ? 0 : ai::kPlanFlagExact);
         plan.steps.insert(plan.steps.begin(), {Step(PlanStepKind::Move, 15.0f), Step(PlanStepKind::Rest)});
         Run r = Start(&plan, 2);
         Facts f = RestWalkFacts(0.0f);
@@ -128449,13 +128462,26 @@ static void TestRestWalkLongPointReadsAgainAndStopsForPack()
         f.restWalkRead = false;
         CHECK(Tick(r, f).empty() && r.restWalkWanted == 2 && !r.stepRested);
         f.restWalkRead = true;
-        f.restWalkBlocked = true;
-        f.restWalkBlockEntry = 1234;
-        CHECK(Tick(r, f) == "rest" && !r.restWalkOn && r.restWalkRefused);
+        f.restWalkPathOk = test.pathOk;
+        f.restWalkBlocked = test.pathOk;
+        f.restWalkBlockEntry = test.pack;
+        f.leadMoving = true;
+        f.members.front().staying = true;
+        f.members.front().stayKnown = true;
+        f.members.front().stayX = 60.0f;
+        CHECK(Tick(r, f) == "stay " + f.carrier && !r.restWalkOn && r.restWalkRefused && !r.stepRested);
+        CHECK(Tick(r, f).empty() && !r.stepRested);
+        f.leadMoving = false;
+        CHECK(Tick(r, f).empty() && !r.stepRested);
+        f.members.front().stayX = f.leadX;
+        f.leadMoving = true;
+        CHECK(Tick(r, f).empty() && !r.stepRested);
+        f.leadMoving = false;
+        CHECK(Tick(r, f) == "rest" && r.phase == Phase::Rest && r.stepRested);
         CHECK(CountEvents(r, "rest-walk-skipped") == 1);
-        CHECK(std::any_of(r.runEvents.begin(), r.runEvents.end(), [](const Run::EventNote& e)
+        CHECK(std::any_of(r.runEvents.begin(), r.runEvents.end(), [&](const Run::EventNote& e)
         {
-            return e.name == "rest-walk-skipped" && e.why.find("a sleeping pack 1234") != std::string::npos;
+            return e.name == "rest-walk-skipped" && e.why.find(test.reason) != std::string::npos;
         }));
     }
 }
@@ -128502,9 +128528,14 @@ static void TestRestWalkRefusedMoveRestsAndPathRule()
     p.endY = 0.0f;
     p.endZ = 0.0f;
     CHECK(fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f));
+    CHECK(fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f, true));
+    p.points.back().x = 12.0f;
+    CHECK(!fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f, true));
+    p.points.back().x = 20.0f;
     p.incomplete = true;
     p.endX = 12.0f; // 8 yd short: within the move row's reach tolerance
     CHECK(fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f));
+    CHECK(!fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f, true));
     p.endX = 8.0f; // 12 yd short: no path reaches
     CHECK(!fx::RestWalkPathOk(p, 20.0f, 0.0f, 0.0f));
     p.endX = 20.0f;
@@ -131464,7 +131495,7 @@ int main()
     TestRestWalkSleepingPackNoPointStandPointAndKeyOff();
     TestRestWalkShortPointNeedsOnlyOneRead();
     TestRestWalkLongStalePointsRestInPlace();
-    TestRestWalkLongPointReadsAgainAndStopsForPack();
+    TestRestWalkLongPointStopsWhenTheRouteIsRefused();
     TestRestWalkLongPointRechecksEvery40Yd();
     TestRestWalkRefusedMoveRestsAndPathRule();
     RetryRefusedMoveCases();

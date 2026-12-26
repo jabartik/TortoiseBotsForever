@@ -4086,6 +4086,8 @@ struct Run
     bool restWalkRefused = false;
     std::size_t restWalkWanted = static_cast<std::size_t>(-1);
     float restWalkLastReadYd = 0.0f; // distance to the point at the last route read, 0 for a short walk
+    bool restWalkMoveSent = false; // a long walk sent a move and must stop before resting on refusal
+    bool restWalkStopSent = false;
     bool restWalkPauseGuard = false;
     bool restWalkPauseHit = false;
     bool stepRested = false; // a `rest` step has had its gate
@@ -8794,6 +8796,8 @@ TB_RUN_FN void ResetStep(Run& r)
     r.restWalkRefused = false;
     r.restWalkWanted = static_cast<std::size_t>(-1);
     r.restWalkLastReadYd = 0.0f;
+    r.restWalkMoveSent = false;
+    r.restWalkStopSent = false;
     r.restWalkPauseGuard = false;
     r.restWalkPauseHit = false;
     r.orderSent = false;
@@ -63437,16 +63441,42 @@ inline bool RestWalkHasNearPriorPoint(const Run& r, const PlanStep& rest)
     return false;
 }
 
+inline bool RestWalkStopTick(Run& r, const Facts& f, std::string& order)
+{
+    if (!r.restWalkMoveSent || r.playerLed || !f.players.empty())
+        return false;
+    if (!f.leadAlive || f.anyInCombat || f.leadInCombat)
+        return true;
+    const MemberFact* const lead = MemberNamed(f, f.carrier);
+    // The old move also uses stay. Only a stay at the tank's feet keeps it from walking on during rest.
+    if (r.restWalkStopSent && !f.leadMoving && lead && lead->staying && lead->stayKnown &&
+        ai::PlanDistance(lead->stayX, lead->stayY, lead->stayZ, f.leadX, f.leadY, f.leadZ) <= kArriveYd)
+    {
+        r.restWalkMoveSent = false;
+        r.restWalkStopSent = false;
+        return false;
+    }
+    if (!r.restWalkStopSent && !f.carrier.empty())
+    {
+        order = "stay " + f.carrier;
+        r.restWalkStopSent = true;
+        r.stepIdleMs = 0; // the walk can have spent the step's idle time before the stop went out
+    }
+    r.note = "waiting for the lead bot to stop before resting";
+    return true;
+}
+
 // A fight goes first: the fight block returns before this helper, so the walk can resume when the fight ends.
 inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::uint32_t dt, bool wipeReturnComing,
     std::string& order)
 {
-    if (!(Tuning().restWalksToPoint || (s.flags & ai::kPlanFlagExact)) || s.kind != PlanStepKind::Rest ||
-        r.stepRested || r.phase == Phase::Rest)
-        return false;
-    if (s.x == 0.0f && s.y == 0.0f && s.z == 0.0f)
+    if (s.kind != PlanStepKind::Rest || r.stepRested || r.phase == Phase::Rest)
         return false;
     if (r.restWalkRefused)
+        return RestWalkStopTick(r, f, order);
+    if (!(Tuning().restWalksToPoint || (s.flags & ai::kPlanFlagExact)))
+        return false;
+    if (s.x == 0.0f && s.y == 0.0f && s.z == 0.0f)
         return false;
     bool const blocked = f.anyInCombat || f.leadInCombat || !f.leadAlive || f.dead > 0 || !f.players.empty() ||
         r.playerLed || InEvent(r) || EscortEventOn(r) || EventRestHolds(r, f) || wipeReturnComing || r.regroup ||
@@ -63461,7 +63491,7 @@ inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::
             if (r.phase == Phase::Walk)
                 EnterPhase(r, Phase::Begin);
         }
-        return false;
+        return RestWalkStopTick(r, f, order);
     }
     std::string const step = "step " + std::to_string(r.step + 1);
     std::string const point = Num(s.x) + " " + Num(s.y) + " " + Num(s.z);
@@ -63477,7 +63507,7 @@ inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::
         event.name = "rest-walk-skipped";
         event.why = "rest walk: " + why + " (" + step + " " + point + "); resting where the party stands";
         r.runEvents.push_back(std::move(event));
-        return false;
+        return RestWalkStopTick(r, f, order);
     };
     float const yd = ai::PlanDistance(f.leadX, f.leadY, f.leadZ, s.x, s.y, s.z);
     bool const recheck = r.restWalkWanted != r.step && r.restWalkLastReadYd - yd >= kRestWalkRecheckYd;
@@ -63531,6 +63561,7 @@ inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::
     {
         r.restWalkOn = false;
         r.restWalkRefused = true;
+        r.restWalkMoveSent = false;
         r.restWalkWanted = static_cast<std::size_t>(-1);
         if (r.phase == Phase::Walk)
             EnterPhase(r, Phase::Begin);
@@ -63538,6 +63569,8 @@ inline bool RestWalkToPointTick(Run& r, const Facts& f, const PlanStep& s, std::
     }
     if (pauseHit || r.stepIdleMs > kStepIdleCapMs)
         return giveUp("the lead bot did not reach the rest point within the walk's limit");
+    if (r.restWalkLastReadYd > 0.0f && !order.empty())
+        r.restWalkMoveSent = true;
     if (r.state != State::Running)
         r.restWalkOn = false;
     return true;
@@ -65777,6 +65810,7 @@ inline std::string TickBody(Run& r, const Facts& f, std::uint32_t dt, const Rest
         // A joiner skirmish that leaves a member under the walk floor still owes the rest: a pull, boss or hold step
         // has no walk-floor gate of its own, and the spent sum alone would let the pull go out at that health.
         r.restDue = !fleeLive && (!skirmishEnd || r.skirmishRestMs < kRestCapMs || f.minHealthPct < kWalkFloorHealthPct);
+        r.restWalkStopSent = false; // a fight can replace the stay the rest walk is waiting for
         r.eatWaitMs = 0;
         r.restForPullMana = false; // a fight ended the hold's rest: the rest due now is an ordinary rest, not the mana line's
         // The wait so far does not eat the rest's cap after the fight (each stretch given back once); the 30 s stay
